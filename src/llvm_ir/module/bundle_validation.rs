@@ -94,7 +94,7 @@ impl Module {
                 }
                 Kind::PtrAuth if values.len() == 2 => {
                     if !self.is_bundle_i32_constant(values[0])?
-                        || self.value(values[1])?.ty != Type::Integer(64)
+                        || self.value(values[1])?.ty != TypeRef::I64
                         || self.called_function_for_instruction(instruction)?.is_some()
                     {
                         return Err(IrError::InvalidCall);
@@ -111,7 +111,7 @@ impl Module {
                     };
                     let setup = self.instruction(setup)?;
                     let function = self.called_function_for_instruction(setup)?;
-                    if self.value(values[0])?.ty != Type::Token
+                    if self.value(values[0])?.ty != TypeRef::TOKEN
                         || setup.opcode != Opcode::Call
                         || !self
                             .function_has_bundle_name(function, b"llvm.call.preallocated.setup")?
@@ -124,7 +124,7 @@ impl Module {
                     let ValueKind::Instruction(producer) = token.kind else {
                         return Err(IrError::InvalidCall);
                     };
-                    if token.ty != Type::Token {
+                    if token.ty != TypeRef::TOKEN {
                         return Err(IrError::InvalidCall);
                     }
                     if self.convergence_control(producer)?.is_none() {
@@ -139,9 +139,9 @@ impl Module {
                         return Err(IrError::InvalidCall);
                     }
                     if !matches!(
-                        properties.return_type,
+                        self.types[properties.return_type],
                         Type::Pointer { .. } | Type::TypedPointer { .. }
-                    ) && (properties.return_type != Type::Void
+                    ) && (properties.return_type != TypeRef::VOID
                         || !self
                             .call_has_control_attribute(instruction, AttributeKind::NoReturn)?)
                     {
@@ -156,7 +156,7 @@ impl Module {
 
     fn is_bundle_i32_constant(&self, value: ValueId) -> Result<bool, IrError> {
         let value = self.value(value)?;
-        Ok(value.ty == Type::Integer(32)
+        Ok(value.ty == TypeRef::I32
             && matches!(
                 value.constant,
                 Some(Constant::Integer(_) | Constant::ZeroInitializer)

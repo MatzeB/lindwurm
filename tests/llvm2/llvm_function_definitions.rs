@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 fn function(module: &Module, name: &str) -> FunctionId {
@@ -108,9 +109,9 @@ fn declaration_only_properties_can_change_atomically_when_defining() {
 #[test]
 fn native_definition_can_supply_an_ifunc_resolver_without_replacing_identity() {
     let mut module = Module::new();
-    let ptr = Type::Pointer { address_space: 0 };
+    let ptr = TypeRef::PTR;
     let resolver = module
-        .add_function_signature("resolver", ptr.clone(), false, true)
+        .add_function_signature("resolver", ptr, false, true)
         .unwrap();
     let value = module.function(resolver).unwrap().value;
     let entry = module
@@ -121,11 +122,11 @@ fn native_definition_can_supply_an_ifunc_resolver_without_replacing_identity() {
             "dynamic",
             IndirectSymbolKind::IFunc,
             Type::Function {
-                result: Box::new(Type::Void),
+                result: TypeRef::VOID,
                 parameters: vec![],
                 variadic: false,
             },
-            ptr.clone(),
+            ptr,
             IndirectSymbolProperties::default(),
         )
         .unwrap();
@@ -244,7 +245,10 @@ fn joint_definition_properties_support_comdat_and_checked_address_spaces() {
         .unwrap();
     assert_eq!(
         module.value(value).unwrap().ty,
-        Type::Pointer { address_space: 1 }
+        module
+            .types()
+            .lookup(&Type::Pointer { address_space: 1 })
+            .unwrap()
     );
     assert_eq!(module.function(f).unwrap().properties().comdat, Some(group));
     module

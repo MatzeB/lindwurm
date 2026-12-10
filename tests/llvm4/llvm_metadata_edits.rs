@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     FunctionId, InstructionData, InstructionId, IrError, MetadataAttachment, MetadataNodeData,
     MetadataValue, Module, Opcode, Type,
@@ -189,7 +190,7 @@ fn numbered_metadata_definitions_cannot_publish_local_values_even_with_a_local_a
             false,
             MetadataNodeData::Tuple {
                 operands: vec![MetadataValue::TypedValue {
-                    ty: Type::Integer(32),
+                    ty: TypeRef::I32,
                     operand,
                 }],
             },

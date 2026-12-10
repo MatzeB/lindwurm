@@ -1,4 +1,5 @@
 use llparse::hash::{HashMap, HashSet};
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{BlockId, InstructionData, IrError, Module, Opcode, Type};
 use llparse::{llvm_parse, llvm_print};
 
@@ -165,7 +166,7 @@ fn placement_results_drive_native_phi_construction_and_operand_repair() {
         .insert_instruction_with_operands_before(
             ret,
             Opcode::Phi,
-            Some((Type::Integer(32), None)),
+            Some((TypeRef::I32, None)),
             InstructionData::Phi(FastMathFlags::default()),
             &operands,
         )

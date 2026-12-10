@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 const SOURCE: &str = include_str!("../fixtures/preallocated_frame.ll");
@@ -67,7 +68,7 @@ fn call_property_edits_reject_mismatched_counts_and_tail_markers() {
     let mut changed = properties.clone();
     changed.argument_attributes[1].push(Attribute::Type {
         kind: AttributeKind::Preallocated,
-        ty: Type::Integer(32),
+        ty: TypeRef::I32,
     });
     assert_eq!(
         module.set_call_properties(id, changed),
@@ -93,11 +94,11 @@ fn call_property_edits_reject_mismatched_counts_and_tail_markers() {
 fn callee_and_parameter_contract_can_change_together() {
     let mut module = llvm_parse::parse_module(SOURCE).unwrap();
     let id = consumer(&module);
-    let ptr = Type::Pointer { address_space: 0 };
+    let ptr = TypeRef::PTR;
     let plain = module
         .add_function_signature("plain", Type::Void, false, true)
         .unwrap();
-    module.add_argument(plain, ptr.clone(), None).unwrap();
+    module.add_argument(plain, ptr, None).unwrap();
     module.add_argument(plain, ptr, None).unwrap();
     let target = module.function(plain).unwrap().value;
     let mut properties = module
@@ -108,7 +109,7 @@ fn callee_and_parameter_contract_can_change_together() {
         .clone();
     properties.argument_attributes[1].push(Attribute::Type {
         kind: AttributeKind::Preallocated,
-        ty: Type::Integer(32),
+        ty: TypeRef::I32,
     });
     let slot = module.instruction(id).unwrap().operands()[0];
     let before = format!("{module:?}");
@@ -202,7 +203,7 @@ fn inherited_attribute_edits_recheck_call_frame_consumers() {
             1,
             vec![Attribute::Type {
                 kind: AttributeKind::Preallocated,
-                ty: Type::Integer(32)
+                ty: TypeRef::I32
             }]
         ),
         Err(IrError::InvalidPreallocated)
@@ -222,7 +223,7 @@ fn inherited_attribute_edits_recheck_call_frame_consumers() {
             0,
             vec![Attribute::Type {
                 kind: AttributeKind::Preallocated,
-                ty: Type::Integer(32)
+                ty: TypeRef::I32
             }]
         ),
         Err(IrError::InvalidPreallocated)
@@ -273,8 +274,8 @@ fn cloning_a_frame_copies_its_setup_and_rejects_an_isolated_consumer() {
     );
     assert_eq!(format!("{module:?}"), before);
     let copy = module.add_function("copy");
-    let ptr = Type::Pointer { address_space: 0 };
-    let p = module.add_argument(copy, ptr.clone(), None).unwrap();
+    let ptr = TypeRef::PTR;
+    let p = module.add_argument(copy, ptr, None).unwrap();
     let function = module.add_argument(copy, ptr, None).unwrap();
     let copied = module
         .clone_block_to_end(
@@ -315,35 +316,33 @@ fn native_construction_and_staged_setup_count_links_need_no_source() {
         .append_instruction_with_operands(
             block,
             Opcode::Call,
-            Some((Type::Token, None)),
+            Some((TypeRef::TOKEN, None)),
             InstructionData::Call(Some(CallProperties::new(
-                Type::Token,
-                vec![Type::Integer(32)],
+                TypeRef::TOKEN,
+                vec![TypeRef::I32],
             ))),
             &[module.function(setup_fn).unwrap().value, one],
         )
         .unwrap();
     let token = module.instruction(id).unwrap().result.unwrap();
-    let ptr = Type::Pointer { address_space: 0 };
+    let ptr = TypeRef::PTR;
     let take = module
         .add_function_signature("take", Type::Void, false, true)
         .unwrap();
-    module.add_argument(take, ptr.clone(), None).unwrap();
+    module.add_argument(take, ptr, None).unwrap();
     module
         .set_argument_attributes(
             take,
             0,
             vec![Attribute::Type {
                 kind: AttributeKind::Preallocated,
-                ty: Type::Integer(32),
+                ty: TypeRef::I32,
             }],
         )
         .unwrap();
     let callee = module.function(take).unwrap().value;
-    let value = module
-        .add_constant_value(ptr.clone(), Constant::Null)
-        .unwrap();
-    let mut properties = CallProperties::new(Type::Void, vec![ptr]);
+    let value = module.add_constant_value(ptr, Constant::Null).unwrap();
+    let mut properties = CallProperties::new(TypeRef::VOID, vec![ptr]);
     let before = format!("{module:?}");
     assert_eq!(
         module.append_instruction_with_operands(
@@ -358,7 +357,7 @@ fn native_construction_and_staged_setup_count_links_need_no_source() {
     assert_eq!(format!("{module:?}"), before);
     properties.operand_bundles.push(OperandBundle::new(
         OperandBundleKind::Preallocated,
-        vec![Type::Token],
+        vec![TypeRef::TOKEN],
     ));
     module
         .append_instruction_with_operands(

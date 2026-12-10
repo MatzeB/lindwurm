@@ -1,3 +1,5 @@
+use llparse::llvm_ir::TypeRef;
+use llparse::llvm_ir::TypeTable;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 fn extension(name: &[u8]) -> Type {
@@ -32,13 +34,17 @@ fn properties_distinguish_layout_zero_initializers_and_global_storage() {
         assert_eq!(info.has_zero_initializer, zero, "{name:?}");
         assert_eq!(info.can_be_global, global, "{name:?}");
         assert_eq!(ty.target_extension_layout(), Some(info.layout_type));
-        assert_eq!(Constant::ZeroInitializer.fits_type(&ty), zero);
         assert_eq!(
-            llvm_parse::parse_literal_constant(&ty, "zeroinitializer").is_some(),
+            Constant::ZeroInitializer.fits_type(TypeTable::fixed(), &ty),
             zero
         );
-        assert!(Constant::Undef.fits_type(&ty));
-        assert!(Constant::Poison.fits_type(&ty));
+        assert_eq!(
+            llvm_parse::parse_literal_constant(TypeTable::fixed(), &ty, "zeroinitializer")
+                .is_some(),
+            zero
+        );
+        assert!(Constant::Undef.fits_type(TypeTable::fixed(), &ty));
+        assert!(Constant::Poison.fits_type(TypeTable::fixed(), &ty));
     }
     let mut parameterized = extension(b"spirv.Image");
     let Type::TargetExt {
@@ -49,7 +55,7 @@ fn properties_distinguish_layout_zero_initializers_and_global_storage() {
     else {
         panic!()
     };
-    type_parameters.extend([Type::Void, Type::Integer(32)]);
+    type_parameters.extend([TypeRef::VOID, TypeRef::I32]);
     int_parameters.push(u32::MAX);
     assert_eq!(
         parameterized.target_extension_info(),
@@ -62,6 +68,7 @@ fn native_construction_rejects_invalid_constants_and_globals_without_mutation() 
     let mut module = Module::new();
     for name in [b"spirv.Image".as_slice(), b"unknown_target_type".as_slice()] {
         let ty = extension(name);
+        module.intern(ty.clone());
         let before = format!("{module:?}");
         assert_eq!(
             module.add_constant_value(ty.clone(), Constant::ZeroInitializer),
@@ -78,6 +85,7 @@ fn native_construction_rejects_invalid_constants_and_globals_without_mutation() 
         b"unknown_target_type".as_slice(),
     ] {
         for definition in [false, true] {
+            module.intern(extension(name));
             let before = format!("{module:?}");
             assert_eq!(
                 module.add_global_with_properties(
@@ -144,6 +152,7 @@ fn named_aliases_do_not_bypass_zero_and_global_properties() {
         module
             .add_type_definition(name, Some(extension(target.as_bytes())))
             .unwrap();
+        module.intern(Type::Named(name.into()));
         let before = format!("{module:?}");
         assert_eq!(
             module.add_constant_value(Type::Named(name.into()), Constant::ZeroInitializer),

@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeTable;
 use llparse::llvm_ir::{
     DataLayout, FunctionPointerAlignment, FunctionPointerAlignmentKind as Kind, ManglingMode, Type,
 };
@@ -32,7 +33,7 @@ fn function_pointer_rules_retain_kind_and_do_not_change_pointer_storage() {
         assert_eq!(layout.pointer_preferred_alignment(0).unwrap(), 8);
         assert_eq!(
             layout
-                .alloc_size(&Type::Pointer { address_space: 0 })
+                .alloc_size(TypeTable::fixed(), &Type::Pointer { address_space: 0 })
                 .unwrap(),
             8
         );

@@ -1,5 +1,5 @@
 //! Type spelling in a temporary module namespace.
-use crate::llvm_ir::{IrError, Module, NamedTypeId, Type, TypeName};
+use crate::llvm_ir::{IrError, Module, NamedTypeId, Type, TypeName, TypeRef, TypeTable};
 use std::fmt;
 
 /// A type spelling using the surrounding module's declaration namespace.
@@ -7,6 +7,8 @@ use std::fmt;
 /// available for diagnostics; nominal handles need a module namespace.
 pub struct TypeDisplay<'a> {
     pub(crate) ty: &'a Type,
+    /// The table the type's contained types are in.
+    pub(crate) types: &'a TypeTable,
     pub(crate) module: Option<&'a Module>,
 }
 
@@ -18,20 +20,30 @@ impl fmt::Display for NamedTypeDisplay<'_> {
     }
 }
 
-impl fmt::Display for Type {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Type {
+    /// The spelling of a type of `types`, for diagnostics: a nominal handle has no name
+    /// without its module ([`display_type`]).
+    pub fn display<'a>(&'a self, types: &'a TypeTable) -> TypeDisplay<'a> {
         TypeDisplay {
             ty: self,
+            types,
             module: None,
         }
-        .fmt(f)
+    }
+}
+
+impl TypeRef {
+    /// The spelling of this type of `types` ([`Type::display`]).
+    pub fn display(self, types: &TypeTable) -> TypeDisplay<'_> {
+        types[self].display(types)
     }
 }
 
 impl fmt::Display for TypeDisplay<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let display = |ty| TypeDisplay {
-            ty,
+        let display = |ty: &TypeRef| TypeDisplay {
+            ty: &self.types[*ty],
+            types: self.types,
             module: self.module,
         };
         match self.ty {
@@ -149,12 +161,22 @@ impl fmt::Display for TypeDisplay<'_> {
 
 /// Format a type using a module namespace, permitting staged unresolved names.
 /// Checks structural validity and handle ownership without expanding bodies.
-pub fn display_type<'a>(module: &'a Module, ty: &'a Type) -> Result<TypeDisplay<'a>, IrError> {
+pub fn display_type<'a>(
+    module: &'a Module,
+    ty: &'a (impl crate::llvm_ir::TypeLike + ?Sized),
+) -> Result<TypeDisplay<'a>, IrError> {
+    let ty = ty.get_in(module.types());
     module.validate_type_structure(ty)?;
     Ok(TypeDisplay {
         ty,
+        types: module.types(),
         module: Some(module),
     })
+}
+
+/// [`display_type`] of a type of the module.
+pub fn display_type_ref(module: &Module, ty: TypeRef) -> Result<TypeDisplay<'_>, IrError> {
+    display_type(module, module.ty(ty))
 }
 
 /// Spell a nominal declaration handle in its owning module's namespace.

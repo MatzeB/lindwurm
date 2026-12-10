@@ -924,7 +924,8 @@ impl<'p> Legalizer<'p> {
 }
 
 pub fn t_store_size(cx: &RewriteContext<'_, ()>, ty: &LlvmType) -> Option<u64> {
-    ty.to_llvm().and_then(|t| cx.layout.store_size(&t).ok())
+    ty.to_llvm()
+        .and_then(|t| cx.layout.store_size(&t.types, t.get()).ok())
 }
 
 fn gcd(a: i64, b: i64) -> i64 {
@@ -1073,7 +1074,10 @@ impl Legalizer<'_> {
                 matchers::data_inputs(cx.context, operation)[0]
             };
             let llvm = cx.value_type(value).to_llvm().expect("a sized type");
-            align = cx.layout.abi_alignment(&llvm).expect("an alignment") as i64;
+            align = cx
+                .layout
+                .abi_alignment(&llvm.types, llvm.get())
+                .expect("an alignment") as i64;
         }
         gcd(align, offset)
     }
@@ -1777,8 +1781,8 @@ pub fn const_text(constant: &Const, element: &LlvmType) -> String {
         Const::Float(ty, t) => ty
             .to_llvm()
             .and_then(|llvm| {
-                let bits = crate::llvm_text::floating::parse_value_literal(&llvm, t)?;
-                crate::llvm_text::floating::format_floating_bits(&llvm, bits)
+                let bits = crate::llvm_text::floating::parse_value_literal(llvm.get(), t)?;
+                crate::llvm_text::floating::format_floating_bits(llvm.get(), bits)
             })
             .unwrap_or_else(|| t.clone()),
         Const::Null(_) => "null".into(),
@@ -2292,9 +2296,9 @@ impl Legalizer<'_> {
         let size_of = |cx: &RewriteContext<'_, ()>, t: &LlvmType, store: bool| -> i64 {
             let llvm = t.to_llvm().expect("a sized type");
             (if store {
-                cx.layout.store_size(&llvm)
+                cx.layout.store_size(&llvm.types, llvm.get())
             } else {
-                cx.layout.alloc_size(&llvm)
+                cx.layout.alloc_size(&llvm.types, llvm.get())
             })
             .expect("a size") as i64
         };
@@ -2304,10 +2308,9 @@ impl Legalizer<'_> {
                 stride = size_of(cx, &current, false);
             } else {
                 if let LlvmType::Named(_) = &current
-                    && let Some(resolved) = current
-                        .to_llvm()
-                        .and_then(|t| cx.layout.resolve_named(&t).ok())
-                    && let Some(body) = LlvmType::from_llvm(&resolved)
+                    && let Some(llvm) = current.to_llvm()
+                    && let Ok((types, resolved)) = cx.layout.resolve_named(&llvm.types, llvm.get())
+                    && let Some(body) = LlvmType::from_llvm(types, resolved)
                 {
                     current = body;
                 }
@@ -2320,7 +2323,7 @@ impl Legalizer<'_> {
                         let llvm = current.to_llvm().expect("a struct");
                         let offset = cx
                             .layout
-                            .struct_layout(&llvm)
+                            .struct_layout(&llvm.types, llvm.get())
                             .expect("a layout")
                             .field_offsets[field] as i64;
                         base = self.address(cx, anchor, base, offset);
@@ -3807,7 +3810,10 @@ impl Legalizer<'_> {
     /// at most the stack's.
     fn stack_slot(&mut self, cx: Cx<'_, '_>, ty: &LlvmType) -> (ValueId, i64) {
         let llvm = ty.to_llvm().expect("a sized vector");
-        let mut align = cx.layout.abi_alignment(&llvm).expect("an alignment");
+        let mut align = cx
+            .layout
+            .abi_alignment(&llvm.types, llvm.get())
+            .expect("an alignment");
         if let Some(stack) = cx.layout.stack_alignment() {
             align = align.min(stack);
         }
@@ -3843,7 +3849,10 @@ impl Legalizer<'_> {
         let mut state = cx.context.block(block).arguments()[0];
         assert!(cx.context.value(state).ty == Type::State);
         let llvm = ty.to_llvm().expect("a sized vector");
-        let alloc = cx.layout.alloc_size(&llvm).expect("a size") as i64;
+        let alloc = cx
+            .layout
+            .alloc_size(&llvm.types, llvm.get())
+            .expect("a size") as i64;
         let (mut offset, mut start) = (0i64, 0u64);
         for (n, part_type) in self.part_types(&ty, lanes).iter().enumerate() {
             let part = if lanes {
@@ -4007,7 +4016,10 @@ impl Legalizer<'_> {
         let state = store_state;
         let ty = cx.value_type(cx.result(operation));
         let llvm = ty.to_llvm().expect("a sized vector");
-        let alloc = cx.layout.alloc_size(&llvm).expect("a size") as i64;
+        let alloc = cx
+            .layout
+            .alloc_size(&llvm.types, llvm.get())
+            .expect("a size") as i64;
         let mut parts = Vec::new();
         let (mut offset, mut start) = (0i64, 0u64);
         for part_type in self.part_types(&ty, lanes) {
@@ -4051,7 +4063,10 @@ fn scaled_lanes(cx: Cx<'_, '_>, anchor: OperationId, index: ValueId) -> Option<V
     };
     let source = LlvmType::from_mir_text(&text);
     let llvm = source.to_llvm().expect("a sized type");
-    let stride = cx.layout.alloc_size(&llvm).expect("a size") as i128;
+    let stride = cx
+        .layout
+        .alloc_size(&llvm.types, llvm.get())
+        .expect("a size") as i128;
     let index_type = cx.value_type(index);
     let LlvmType::Vector { element, .. } = &index_type else {
         return None;

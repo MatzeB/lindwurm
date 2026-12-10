@@ -34,11 +34,12 @@ impl Module {
     pub fn set_function_return_type_and_returns(
         &mut self,
         function: FunctionId,
-        return_type: Type,
+        return_type: impl IntoTypeRef,
         returns: &[(InstructionId, Option<ValueId>)],
     ) -> Result<(), IrError> {
         self.function(function)?;
-        let return_type = self.prepare_type(return_type)?;
+        let return_ref = self.prepare_type(return_type)?;
+        let return_type = self.types[return_ref].clone();
         if !return_type.is_valid_return_type() {
             return Err(IrError::InvalidType);
         }
@@ -90,7 +91,7 @@ impl Module {
 
         let mut plans = Vec::new();
         let mut encountered = HashSet::default();
-        let expects_value = return_type != Type::Void;
+        let expects_value = return_ref != TypeRef::VOID;
         for &block in original.blocks() {
             let block_data = self.block(block)?;
             if block_data.parent != function {
@@ -142,7 +143,7 @@ impl Module {
                 }
                 if let Some(value) = value {
                     let candidate = self.value(value)?;
-                    if candidate.ty != return_type {
+                    if candidate.ty != return_ref {
                         return Err(IrError::TypeMismatch);
                     }
                     if matches!(candidate.kind, ValueKind::InlineAsm(_)) {
@@ -175,7 +176,7 @@ impl Module {
         {
             return Err(IrError::BrokenLink);
         }
-        let changed = original.return_type != return_type
+        let changed = original.return_type != return_ref
             || plans
                 .iter()
                 .any(|plan| plan.slot.is_some() != plan.has_value || plan.previous != plan.value);
@@ -229,7 +230,7 @@ impl Module {
                 (None, false) => {}
             }
         }
-        self.functions[function.slot].as_mut().unwrap().return_type = return_type;
+        self.functions[function.slot].as_mut().unwrap().return_type = return_ref;
         self.discard_use_list_orders();
         Ok(())
     }

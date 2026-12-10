@@ -1,9 +1,10 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{DataLayout, Type};
 use llparse::{llvm_parse, llvm_print};
 
 const SOURCE: &str = include_str!("../fixtures/layout_target_properties.ll");
 
-fn ty(source: &str) -> Type {
+fn ty(source: &str) -> llparse::llvm_ir::OwnedType {
     llvm_parse::parse_type(source).unwrap().0
 }
 
@@ -48,7 +49,7 @@ fn non_integrality_is_explicit_and_independent_of_pointer_layout_fallback() {
         assert!(!layout.is_non_integral_pointer_type(&Type::Pointer { address_space }));
     }
     assert!(layout.is_non_integral_pointer_type(&Type::TypedPointer {
-        pointee: Box::new(Type::Integer(8)),
+        pointee: TypeRef::I8,
         address_space: 5,
     }));
     for source in [
@@ -58,7 +59,7 @@ fn non_integrality_is_explicit_and_independent_of_pointer_layout_fallback() {
         "<2 x ptr addrspace(3)>",
         "<vscale x 2 x ptr addrspace(3)>",
     ] {
-        assert!(!layout.is_non_integral_pointer_type(&ty(source)));
+        assert!(!layout.is_non_integral_pointer_type(ty(source).get()));
     }
     assert_eq!(layout.pointer_size_bits(3).unwrap(), 128);
     assert_eq!(layout.index_size_bits(3).unwrap(), 32);

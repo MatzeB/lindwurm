@@ -54,7 +54,7 @@ impl Module {
             order.push(value);
             let data = self.value(value)?;
             if !matches!(
-                self.attribute_type(&data.ty)?,
+                self.attribute_type(&self.types[data.ty])?,
                 Some(Type::Pointer { .. } | Type::TypedPointer { .. })
             ) {
                 return Err(IrError::TypeMismatch);
@@ -93,7 +93,8 @@ impl Module {
                         return Err(IrError::BrokenLink);
                     }
                     let child = slot.value.ok_or(IrError::BrokenLink)?;
-                    if !Self::valid_cast_types(opcode, &self.value(child)?.ty, &data.ty) {
+                    if !self.valid_cast_types(opcode, self.value_type(child)?, &self.types[data.ty])
+                    {
                         return Err(IrError::InvalidConstant);
                     }
                     Some(vec![child])

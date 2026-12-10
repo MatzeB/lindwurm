@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{BranchOperands, IrError, Module, Opcode, OperandId, Type, ValueId};
 use llparse::{llvm_parse, llvm_print};
 
@@ -277,18 +278,13 @@ fn views_support_staged_construction_without_resolving_unfilled_slots() {
         .append_instruction(block, Opcode::Switch, None, 2)
         .unwrap();
     let phi = module
-        .append_instruction(block, Opcode::Phi, Some((Type::Integer(32), None)), 0)
+        .append_instruction(block, Opcode::Phi, Some((TypeRef::I32, None)), 0)
         .unwrap();
     let gep = module
-        .append_instruction(
-            block,
-            Opcode::GetElementPtr,
-            Some((Type::Pointer { address_space: 0 }, None)),
-            1,
-        )
+        .append_instruction(block, Opcode::GetElementPtr, Some((TypeRef::PTR, None)), 1)
         .unwrap();
     let call = module
-        .append_instruction(block, Opcode::Call, Some((Type::Integer(32), None)), 3)
+        .append_instruction(block, Opcode::Call, Some((TypeRef::I32, None)), 3)
         .unwrap();
     assert!(
         module

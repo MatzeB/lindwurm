@@ -320,7 +320,7 @@ impl Facts<'_> {
     }
 
     fn integer_bits(&self, value: ValueId) -> Option<u32> {
-        match self.module.value(value).ok()?.ty {
+        match *self.module.value_type(value).ok()? {
             Type::Integer(bits) => Some(bits),
             _ => None,
         }
@@ -351,7 +351,7 @@ impl Facts<'_> {
 
     fn pointer_heuristic(&self, compare: InstructionId) -> Option<[u64; 2]> {
         let left = self.operand(compare, 0)?;
-        if !matches!(self.module.value(left).ok()?.ty, Type::Pointer { .. }) {
+        if !matches!(*self.module.value_type(left).ok()?, Type::Pointer { .. }) {
             return None;
         }
         let likely = taken_probabilities(PH_TAKEN_WEIGHT, PH_NONTAKEN_WEIGHT);

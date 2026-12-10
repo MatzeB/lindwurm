@@ -1,3 +1,5 @@
+use llparse::llvm_ir::TypeRef;
+use llparse::llvm_ir::TypeTable;
 use llparse::llvm_ir::{
     Alignment, DataLayout, FunctionPointerAlignment, FunctionPointerAlignmentKind, LayoutError,
     ManglingMode, Module, ModuleItem, PointerLayout, Type,
@@ -63,7 +65,12 @@ fn native_target_properties_print_and_reparse_without_losing_any_fields() {
     assert_eq!(decoded.pointer_size_bits(2).unwrap(), 32);
     assert_eq!(decoded.index_size_bits(2).unwrap(), 16);
     assert_eq!(decoded.pointer_preferred_alignment(3).unwrap(), 32);
-    assert_eq!(decoded.abi_alignment(&Type::Integer(3)).unwrap(), 2);
+    assert_eq!(
+        decoded
+            .abi_alignment(TypeTable::fixed(), &Type::Integer(3))
+            .unwrap(),
+        2
+    );
     assert!(printed.contains("Fn0"));
     let mut module = Module::new();
     module.set_target_data_layout(layout.clone());
@@ -84,7 +91,7 @@ fn absence_and_explicit_defaults_have_distinct_fallback_and_directive_behavior()
     assert_eq!(module.data_layout(), &DataLayout::default());
     assert_eq!(
         DataLayout::for_module_with_default(&module, fallback)
-            .abi_alignment(&Type::Integer(64))
+            .abi_alignment(TypeTable::fixed(), &Type::Integer(64))
             .unwrap(),
         8
     );
@@ -99,14 +106,19 @@ fn absence_and_explicit_defaults_have_distinct_fallback_and_directive_behavior()
             1
         );
         let layout = DataLayout::for_module_with_default(&module, fallback);
-        assert_eq!(layout.abi_alignment(&Type::Integer(64)).unwrap(), 4);
+        assert_eq!(
+            layout
+                .abi_alignment(TypeTable::fixed(), &Type::Integer(64))
+                .unwrap(),
+            4
+        );
         let text = llvm_print::print_module(&module).unwrap();
         assert!(text.contains("target datalayout = \"\""));
         let parsed = llvm_parse::parse_module(&text).unwrap();
         assert_eq!(parsed.target_data_layout(), Some(&DataLayout::default()));
         assert_eq!(
             DataLayout::for_module_with_default(&parsed, fallback)
-                .abi_alignment(&Type::Integer(64))
+                .abi_alignment(TypeTable::fixed(), &Type::Integer(64))
                 .unwrap(),
             4
         );
@@ -124,7 +136,7 @@ fn absence_and_explicit_defaults_have_distinct_fallback_and_directive_behavior()
     );
     assert_eq!(
         DataLayout::for_module_with_default(&module, fallback)
-            .abi_alignment(&Type::Integer(64))
+            .abi_alignment(TypeTable::fixed(), &Type::Integer(64))
             .unwrap(),
         8
     );
@@ -225,20 +237,20 @@ fn installing_snapshots_copies_target_properties_without_foreign_type_context() 
         .add_type_definition(
             "S",
             Some(Type::Struct {
-                fields: vec![Type::Integer(64)],
+                fields: vec![TypeRef::I64],
                 packed: false,
             }),
         )
         .unwrap();
     let foreign_ty = other.named_type_ref(foreign).unwrap();
     let source = DataLayout::for_module(&other);
-    assert_eq!(source.alloc_size(&foreign_ty).unwrap(), 8);
+    assert_eq!(source.alloc_size(other.types(), &foreign_ty).unwrap(), 8);
     let mut module = Module::new();
     let local = module
         .add_type_definition(
             "S",
             Some(Type::Struct {
-                fields: vec![Type::Integer(8)],
+                fields: vec![TypeRef::I8],
                 packed: false,
             }),
         )
@@ -246,15 +258,38 @@ fn installing_snapshots_copies_target_properties_without_foreign_type_context() 
     let local_ty = module.named_type_ref(local).unwrap();
     module.set_target_data_layout(source.clone());
     assert_eq!(module.target_data_layout(), Some(&DataLayout::default()));
-    assert!(module.data_layout().alloc_size(&foreign_ty).is_err());
+    assert!(
+        module
+            .data_layout()
+            .alloc_size(module.types(), &Type::Identified(foreign))
+            .is_err()
+    );
     let snapshot = DataLayout::for_module(&module);
-    assert_eq!(snapshot.alloc_size(&local_ty).unwrap(), 1);
-    assert!(snapshot.alloc_size(&foreign_ty).is_err());
+    assert_eq!(snapshot.alloc_size(module.types(), &local_ty).unwrap(), 1);
+    assert!(
+        snapshot
+            .alloc_size(module.types(), &Type::Identified(foreign))
+            .is_err()
+    );
     module.clear_target_data_layout();
     let fallback_snapshot = DataLayout::for_module_with_default(&module, &source);
-    assert_eq!(fallback_snapshot.alloc_size(&local_ty).unwrap(), 1);
-    assert!(fallback_snapshot.alloc_size(&foreign_ty).is_err());
-    assert_eq!(source.alloc_size(&foreign_ty).unwrap(), 8);
+    assert_eq!(
+        fallback_snapshot
+            .alloc_size(module.types(), &local_ty)
+            .unwrap(),
+        1
+    );
+    assert!(
+        fallback_snapshot
+            .alloc_size(module.types(), &Type::Identified(foreign))
+            .is_err()
+    );
+    assert_eq!(
+        source
+            .alloc_size(module.types(), &Type::Identified(foreign))
+            .unwrap(),
+        8
+    );
 }
 
 #[test]

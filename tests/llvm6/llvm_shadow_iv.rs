@@ -1,5 +1,6 @@
 use llparse::llvm_analysis::lsr_policy::X86StrengthReductionPolicy;
-use llparse::llvm_ir::{Constant, FunctionId, InstructionId, Module, Opcode, Type};
+use llparse::llvm_ir::TypeRef;
+use llparse::llvm_ir::{Constant, FunctionId, InstructionId, Module, Opcode};
 use llparse::{llvm_parse, llvm_print, llvm_transform};
 const SOURCE: &str = include_str!("../fixtures/lsr_shadow_iv.ll");
 fn function(m: &Module, name: &str) -> FunctionId {
@@ -109,7 +110,7 @@ fn shadow_counters_require_target_precision_and_nonwrapping_defined_reads() {
                 let start = m
                     .value(m.operand(entry.value).unwrap().value.unwrap())
                     .unwrap();
-                assert_eq!(start.ty, Type::X86Fp80);
+                assert_eq!(start.ty, TypeRef::X86_FP80);
                 // 2^64-8, exactly represented in x87's 64-bit significand.
                 assert_eq!(
                     start.constant,

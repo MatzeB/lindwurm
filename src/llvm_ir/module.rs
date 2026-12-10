@@ -11,6 +11,7 @@ mod block_cloning;
 mod block_erasure;
 mod block_merging;
 mod block_order;
+use crate::llvm_ir::TypeLike;
 pub use block_address_targets::BlockAddressTargets;
 mod bundle_validation;
 mod call_edits;
@@ -99,8 +100,8 @@ mod use_queries;
 use super::{
     AtomicOrdering, AtomicRmwOperation, AttributeForm, AttributeKind, AttributePosition,
     CallingConvention, CaptureClause, CaptureComponent, ComdatName, DebugRecordKind, FcmpPredicate,
-    IcmpPredicate, InitializationRange, MemoryEffects, MetadataName, Opcode, OperandBundleKind,
-    SummaryDefinition, SummaryEntry, Type, TypeName,
+    IcmpPredicate, InitializationRange, IntoTypeRef, MemoryEffects, MetadataName, Opcode,
+    OperandBundleKind, SummaryDefinition, SummaryEntry, Type, TypeName, TypeRef, TypeTable,
 };
 use crate::graph::dominance::DominatorTree;
 use crate::hash::{HashMap, HashSet};
@@ -230,7 +231,7 @@ pub enum MetadataAsValueData {
     Null,
     String(Vec<u8>),
     Node(MetadataId),
-    Value { ty: Type, operand: OperandId },
+    Value { ty: TypeRef, operand: OperandId },
 }
 
 #[derive(Debug)]
@@ -269,7 +270,7 @@ pub struct InlineAsmProperties {
 #[derive(Debug)]
 pub struct InlineAsm {
     pub value: ValueId,
-    pub function_type: Type,
+    pub function_type: TypeRef,
     pub properties: InlineAsmProperties,
 }
 
@@ -286,7 +287,7 @@ pub enum Attribute {
     },
     Type {
         kind: AttributeKind,
-        ty: Type,
+        ty: TypeRef,
     },
     AllocationSize {
         element_size_argument: u32,
@@ -364,7 +365,8 @@ impl Attribute {
                     && maximum
                         .is_none_or(|maximum| maximum.is_power_of_two() && maximum >= *minimum)
             }
-            Self::Type { kind, ty } => kind.form() == AttributeForm::Type && ty.validate().is_ok(),
+            // The type itself is checked as the module takes it (`prepare_attribute`).
+            Self::Type { kind, .. } => kind.form() == AttributeForm::Type,
             Self::Memory(_) => true,
             Self::NoFpClass(mask) => !mask.is_empty(),
             Self::AllocationKind(kinds) => {
@@ -427,7 +429,7 @@ pub enum MetadataValue {
     Boolean(bool),
     Symbols(Vec<super::DebugSymbol>),
     Node(MetadataId),
-    TypedValue { ty: Type, operand: OperandId },
+    TypedValue { ty: TypeRef, operand: OperandId },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -530,10 +532,12 @@ impl MetadataNodeData {
         Ok(())
     }
 
-    fn validate_types(&self) -> Result<(), IrError> {
+    fn validate_types(&self, types: &TypeTable) -> Result<(), IrError> {
         for value in self.values() {
             if let MetadataValue::TypedValue { ty, .. } = value {
-                ty.validate().map_err(|_| IrError::InvalidType)?;
+                types[*ty]
+                    .validate(types)
+                    .map_err(|_| IrError::InvalidType)?;
             }
         }
         Ok(())
@@ -751,10 +755,10 @@ impl ConstantPredicate {
         }
     }
 
-    pub fn result_type(self, operand: &Type) -> Option<Type> {
+    pub fn result_type(self, types: &TypeTable, operand: &Type) -> Option<Type> {
         match self {
-            Self::Integer(_) => comparison_result_type(operand),
-            Self::Floating(_) => float_comparison_result_type(operand),
+            Self::Integer(_) => comparison_result_type(types, operand),
+            Self::Floating(_) => float_comparison_result_type(types, operand),
         }
     }
 }
@@ -808,7 +812,7 @@ impl Constant {
         }
     }
 
-    pub fn fits_type(&self, ty: &Type) -> bool {
+    pub fn fits_type(&self, types: &TypeTable, ty: &Type) -> bool {
         match self {
             Self::Integer(_) => matches!(ty, Type::Integer(_) | Type::Byte(_)),
             Self::Floating(bits) => ty
@@ -837,11 +841,11 @@ impl Constant {
                 matches!(ty, Type::Vector { count, scalable: true, .. } if *count > 0)
             }
             Self::ByteString(bytes) => matches!(ty, Type::Array { count, element }
-                if *count == bytes.len() as u64 && matches!(**element, Type::Integer(8) | Type::Byte(8))),
-            Self::GetElementPtr { .. } => gep_pointer_shape(ty).is_some(),
+                if *count == bytes.len() as u64 && matches!(types[*element], Type::Integer(8) | Type::Byte(8))),
+            Self::GetElementPtr { .. } => gep_pointer_shape(types, ty).is_some(),
             Self::Cast { .. } => true,
-            Self::Binary { .. } => integer_type(ty),
-            Self::Compare { .. } => comparison_result_type(ty).as_ref() == Some(ty),
+            Self::Binary { .. } => integer_type(types, ty),
+            Self::Compare { .. } => comparison_result_type(types, ty).as_ref() == Some(ty),
             Self::VectorOperation { .. } => true,
             Self::SymbolModifier { .. } => {
                 matches!(ty, Type::Pointer { .. } | Type::TypedPointer { .. })
@@ -860,10 +864,10 @@ pub struct IntegerFlags {
     pub disjoint: bool,
 }
 
-fn integer_type(ty: &Type) -> bool {
+fn integer_type(types: &TypeTable, ty: &Type) -> bool {
     match ty {
         Type::Integer(_) => true,
-        Type::Vector { element, .. } => matches!(element.as_ref(), Type::Integer(_)),
+        Type::Vector { element, .. } => matches!(types[*element], Type::Integer(_)),
         _ => false,
     }
 }
@@ -887,7 +891,7 @@ fn valid_integer_flags(opcode: &Opcode, flags: IntegerFlags) -> bool {
 
 #[derive(Debug)]
 pub struct Value {
-    pub ty: Type,
+    pub ty: TypeRef,
     pub kind: ValueKind,
     pub constant: Option<Constant>,
     uses: Vec<OperandId>,
@@ -983,15 +987,15 @@ pub enum InstructionData {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CallProperties {
-    pub return_type: Type,
-    pub argument_types: Vec<Type>,
+    pub return_type: TypeRef,
+    pub argument_types: Vec<TypeRef>,
     pub return_attributes: Vec<Attribute>,
     pub argument_attributes: Vec<Vec<Attribute>>,
     pub fast_math: FastMathFlags,
     pub tail_kind: TailCallKind,
     pub calling_convention: CallingConvention,
     pub address_space: u32,
-    pub function_type: Option<Type>,
+    pub function_type: Option<TypeRef>,
     pub forward_varargs: bool,
     pub operand_bundles: Vec<OperandBundle>,
     pub attributes: Vec<Attribute>,
@@ -1001,13 +1005,13 @@ pub struct CallProperties {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OperandBundle {
     pub tag: Vec<u8>,
-    pub input_types: Vec<Type>,
+    pub input_types: Vec<TypeRef>,
 }
 
 impl OperandBundle {
     /// Construct a built-in bundle; its input values occupy ordinary operand
     /// slots in the containing call, in this type order.
-    pub fn new(kind: OperandBundleKind, input_types: Vec<Type>) -> Self {
+    pub fn new(kind: OperandBundleKind, input_types: Vec<TypeRef>) -> Self {
         Self {
             tag: kind.tag().to_vec(),
             input_types,
@@ -1024,7 +1028,7 @@ impl CallProperties {
     /// Properties for an ordinary C call in address space zero, without
     /// attributes or operand bundles.
     /// Module construction and edits validate the supplied types and callee.
-    pub fn new(return_type: Type, argument_types: Vec<Type>) -> Self {
+    pub fn new(return_type: TypeRef, argument_types: Vec<TypeRef>) -> Self {
         let argument_attributes = vec![Vec::new(); argument_types.len()];
         Self {
             return_type,
@@ -1043,7 +1047,7 @@ impl CallProperties {
         }
     }
 
-    pub fn input_types(&self) -> impl Iterator<Item = &Type> {
+    pub fn input_types(&self) -> impl Iterator<Item = &TypeRef> {
         self.argument_types.iter().chain(
             self.operand_bundles
                 .iter()
@@ -1134,69 +1138,69 @@ pub struct FcmpProperties {
     pub flags: FastMathFlags,
 }
 
-fn float_type(ty: &Type) -> bool {
+fn float_type(types: &TypeTable, ty: &Type) -> bool {
     match ty {
-        Type::Vector { element, .. } => float_width(element).is_some(),
+        Type::Vector { element, .. } => float_width(&types[*element]).is_some(),
         _ => float_width(ty).is_some(),
     }
 }
 
-fn supports_fast_math_type(ty: &Type) -> bool {
+fn supports_fast_math_type(types: &TypeTable, ty: &Type) -> bool {
     match ty {
-        Type::Array { element, .. } => supports_fast_math_type(element),
+        Type::Array { element, .. } => supports_fast_math_type(types, &types[*element]),
         Type::Struct { fields, .. }
             if !fields.is_empty() && fields.iter().all(|field| field == &fields[0]) =>
         {
-            supports_fast_math_type(&fields[0])
+            supports_fast_math_type(types, &types[fields[0]])
         }
-        _ => float_type(ty),
+        _ => float_type(types, ty),
     }
 }
 
-fn float_comparison_result_type(operand: &Type) -> Option<Type> {
+fn float_comparison_result_type(types: &TypeTable, operand: &Type) -> Option<Type> {
     match operand {
         Type::Vector {
             count,
             scalable,
             element,
-        } if float_width(element).is_some() => Some(Type::Vector {
+        } if float_width(&types[*element]).is_some() => Some(Type::Vector {
             count: *count,
             scalable: *scalable,
-            element: Box::new(Type::Integer(1)),
+            element: TypeRef::I1,
         }),
         ty if float_width(ty).is_some() => Some(Type::Integer(1)),
         _ => None,
     }
 }
 
-fn gep_pointer_shape(ty: &Type) -> Option<(u32, Option<(u64, bool)>)> {
+fn gep_pointer_shape(types: &TypeTable, ty: &Type) -> Option<(u32, Option<(u64, bool)>)> {
     match ty {
         Type::Pointer { address_space } => Some((*address_space, None)),
         Type::Vector {
             count,
             scalable,
             element,
-        } => match element.as_ref() {
-            Type::Pointer { address_space } => Some((*address_space, Some((*count, *scalable)))),
+        } => match types[*element] {
+            Type::Pointer { address_space } => Some((address_space, Some((*count, *scalable)))),
             _ => None,
         },
         _ => None,
     }
 }
 
-fn gep_integer_shape(ty: &Type) -> Option<Option<(u64, bool)>> {
+fn gep_integer_shape(types: &TypeTable, ty: &Type) -> Option<Option<(u64, bool)>> {
     match ty {
         Type::Integer(_) => Some(None),
         Type::Vector {
             count,
             scalable,
             element,
-        } if matches!(element.as_ref(), Type::Integer(_)) => Some(Some((*count, *scalable))),
+        } if matches!(types[*element], Type::Integer(_)) => Some(Some((*count, *scalable))),
         _ => None,
     }
 }
 
-fn comparison_result_type(operand: &Type) -> Option<Type> {
+fn comparison_result_type(types: &TypeTable, operand: &Type) -> Option<Type> {
     let integer_or_pointer = |ty: &Type| {
         matches!(
             ty,
@@ -1209,10 +1213,10 @@ fn comparison_result_type(operand: &Type) -> Option<Type> {
             count,
             scalable,
             element,
-        } if integer_or_pointer(element) => Some(Type::Vector {
+        } if integer_or_pointer(&types[*element]) => Some(Type::Vector {
             count: *count,
             scalable: *scalable,
-            element: Box::new(Type::Integer(1)),
+            element: TypeRef::I1,
         }),
         _ => None,
     }
@@ -1224,7 +1228,7 @@ fn valid_select_condition(condition: &Type, result: &Type) -> bool {
     }
     matches!((condition, result),
         (Type::Vector { count: a, scalable: sa, element }, Type::Vector { count: b, scalable: sb, .. })
-        if a == b && sa == sb && **element == Type::Integer(1))
+        if a == b && sa == sb && *element == TypeRef::I1)
 }
 
 fn valid_cast_flags(opcode: &Opcode, flags: CastFlags) -> bool {
@@ -1328,7 +1332,7 @@ pub struct CatchSwitchProperties {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AllocaProperties {
-    pub allocated_type: Type,
+    pub allocated_type: TypeRef,
     pub inalloca: bool,
     pub swifterror: bool,
     pub alignment: Option<u64>,
@@ -1357,7 +1361,7 @@ impl GepInRange {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GepProperties {
-    pub source_element_type: Type,
+    pub source_element_type: TypeRef,
     pub inbounds: bool,
     pub nusw: bool,
     pub nuw: bool,
@@ -1537,6 +1541,7 @@ impl InstructionForm {
     }
 
     fn for_signature(
+        types: &TypeTable,
         opcode: &Opcode,
         result_type: Option<&Type>,
         operand_count: usize,
@@ -1561,22 +1566,30 @@ impl InstructionForm {
                 Err(IrError::TypeMismatch)
             }
             Self::Phi if result_type.is_none() => Err(IrError::TypeMismatch),
-            Self::IntegerBinary if !result_type.is_some_and(integer_type) => {
+            Self::IntegerBinary if !result_type.is_some_and(|ty| integer_type(types, ty)) => {
                 Err(IrError::TypeMismatch)
             }
-            Self::FloatingNegate | Self::FloatingBinary if !result_type.is_some_and(float_type) => {
+            Self::FloatingNegate | Self::FloatingBinary
+                if !result_type.is_some_and(|ty| float_type(types, ty)) =>
+            {
                 Err(IrError::TypeMismatch)
             }
-            Self::IntegerCompare if !result_type.is_some_and(|ty| {
-                *ty == Type::Integer(1)
-                    || matches!(ty, Type::Vector { element, .. } if **element == Type::Integer(1))
-            }) => {
+            Self::IntegerCompare
+                if !result_type.is_some_and(|ty| {
+                    *ty == Type::Integer(1)
+                        || matches!(ty, Type::Vector { element, .. } if *element == TypeRef::I1)
+                }) =>
+            {
                 Err(IrError::TypeMismatch)
             }
-            Self::FloatingCompare if !result_type.is_some_and(|ty| {
-                *ty == Type::Integer(1)
-                    || matches!(ty, Type::Vector { element, .. } if **element == Type::Integer(1))
-            }) => Err(IrError::TypeMismatch),
+            Self::FloatingCompare
+                if !result_type.is_some_and(|ty| {
+                    *ty == Type::Integer(1)
+                        || matches!(ty, Type::Vector { element, .. } if *element == TypeRef::I1)
+                }) =>
+            {
+                Err(IrError::TypeMismatch)
+            }
             Self::Select
             | Self::Freeze
             | Self::ExtractValue
@@ -1592,7 +1605,9 @@ impl InstructionForm {
             Self::Alloca if !matches!(result_type, Some(Type::Pointer { .. })) => {
                 Err(IrError::TypeMismatch)
             }
-            Self::GetElementPtr if result_type.is_none_or(|ty| gep_pointer_shape(ty).is_none()) => {
+            Self::GetElementPtr
+                if result_type.is_none_or(|ty| gep_pointer_shape(types, ty).is_none()) =>
+            {
                 Err(IrError::TypeMismatch)
             }
             Self::Load if result_type.is_none() => Err(IrError::TypeMismatch),
@@ -1611,11 +1626,39 @@ impl InstructionForm {
                 Err(IrError::TypeMismatch)
             }
             Self::Store | Self::Fence if result_type.is_some() => Err(IrError::TypeMismatch),
-            Self::CmpXchg if !matches!(result_type, Some(Type::Struct { fields, packed: false }) if fields.len() == 2 && fields[1] == Type::Integer(1)) => Err(IrError::TypeMismatch),
+            Self::CmpXchg if !matches!(result_type, Some(Type::Struct { fields, packed: false }) if fields.len() == 2 && fields[1] == TypeRef::I1) => {
+                Err(IrError::TypeMismatch)
+            }
             Self::AtomicRmw if result_type.is_none() => Err(IrError::TypeMismatch),
-            Self::LandingPad if result_type.is_none_or(|ty| matches!(ty, Type::Void | Type::Label | Type::Metadata | Type::Function { .. })) => Err(IrError::TypeMismatch),
-            Self::CatchSwitch | Self::CatchPad | Self::CleanupPad if result_type != Some(&Type::Token) => Err(IrError::TypeMismatch),
-            Self::VAArg if result_type.is_none_or(|ty| matches!(ty, Type::Void | Type::Label | Type::Metadata | Type::Token | Type::Function { .. })) => Err(IrError::TypeMismatch),
+            Self::LandingPad
+                if result_type.is_none_or(|ty| {
+                    matches!(
+                        ty,
+                        Type::Void | Type::Label | Type::Metadata | Type::Function { .. }
+                    )
+                }) =>
+            {
+                Err(IrError::TypeMismatch)
+            }
+            Self::CatchSwitch | Self::CatchPad | Self::CleanupPad
+                if result_type != Some(&Type::Token) =>
+            {
+                Err(IrError::TypeMismatch)
+            }
+            Self::VAArg
+                if result_type.is_none_or(|ty| {
+                    matches!(
+                        ty,
+                        Type::Void
+                            | Type::Label
+                            | Type::Metadata
+                            | Type::Token
+                            | Type::Function { .. }
+                    )
+                }) =>
+            {
+                Err(IrError::TypeMismatch)
+            }
             _ => Ok(form),
         }
     }
@@ -1867,7 +1910,7 @@ impl Block {
 #[derive(Debug)]
 pub struct Function {
     pub value: ValueId,
-    pub return_type: Type,
+    pub return_type: TypeRef,
     pub variadic: bool,
     pub declaration: bool,
     pub calling_convention: CallingConvention,
@@ -1929,14 +1972,14 @@ impl FunctionDataKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FunctionData {
     pub kind: FunctionDataKind,
-    pub ty: Type,
+    pub ty: TypeRef,
     pub operand: OperandId,
 }
 
 #[derive(Debug)]
 pub struct Global {
     pub value: ValueId,
-    pub value_type: Type,
+    pub value_type: TypeRef,
     pub constant: bool,
     pub initializer: Option<OperandId>,
     pub alignment: Option<u64>,
@@ -1982,7 +2025,7 @@ pub struct IndirectSymbolProperties {
 pub struct IndirectSymbol {
     pub value: ValueId,
     pub kind: IndirectSymbolKind,
-    pub value_type: Type,
+    pub value_type: TypeRef,
     pub target: OperandId,
     pub properties: IndirectSymbolProperties,
     metadata: Vec<MetadataAttachment>,
@@ -2183,7 +2226,7 @@ impl GlobalProperties {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NamedTypeDefinition {
     pub name: TypeName,
-    pub body: Option<Type>,
+    pub body: Option<TypeRef>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2388,6 +2431,8 @@ pub struct Module {
     /// a body), so that tables derived from them can be cached (`named_types_stamp`).
     named_types_version: u64,
     type_indices: HashMap<TypeName, usize>,
+    /// Every type of the module, once each; the module's records hold refs into it.
+    types: TypeTable,
     defer_type_binding: bool,
     defer_instruction_metadata_contracts: bool,
     /// Fresh-reader construction: the function-local values in metadata are checked once, at
@@ -2409,7 +2454,7 @@ pub struct Module {
     blocks: Vec<Option<Block>>,
     instructions: Vec<Option<Instruction>>,
     values: Vec<Value>,
-    literal_constants: HashMap<(Type, LiteralConstantKey), ValueId>,
+    literal_constants: HashMap<(TypeRef, LiteralConstantKey), ValueId>,
     names: HashMap<ValueId, super::ValueName>,
     global_names: HashMap<Vec<u8>, ValueId>,
     operands: Vec<Option<Operand>>,
@@ -2446,6 +2491,7 @@ impl Module {
             named_types: Vec::new(),
             named_types_version: 0,
             type_indices: HashMap::default(),
+            types: TypeTable::new(),
             defer_type_binding: false,
             defer_instruction_metadata_contracts: false,
             defer_metadata_scopes: false,
@@ -2846,7 +2892,7 @@ impl Module {
             return Err(IrError::InvalidMetadata);
         }
         let data = self.prepare_metadata_data(data)?;
-        data.validate_types()?;
+        data.validate_types(&self.types)?;
         data.validate_debug(distinct)?;
         let owner = self
             .metadata_numbers
@@ -2874,7 +2920,7 @@ impl Module {
         data: MetadataNodeData,
     ) -> Result<MetadataId, IrError> {
         let data = self.prepare_metadata_data(data)?;
-        data.validate_types()?;
+        data.validate_types(&self.types)?;
         data.validate_debug(distinct)?;
         let id = MetadataId {
             module: self.id,
@@ -3139,13 +3185,13 @@ impl Module {
     }
 
     /// A nominal struct reference or the semantic type of a transparent alias.
-    pub fn named_type_ref(&self, id: NamedTypeId) -> Result<Type, IrError> {
+    pub fn named_type_ref(&mut self, id: NamedTypeId) -> Result<TypeRef, IrError> {
         self.named_type(id)?;
-        self.bind_type(&Type::Identified(id))
+        self.bind_type(Type::Identified(id))
     }
 
     pub fn declare_struct(&mut self, name: impl Into<TypeName>) -> Result<NamedTypeId, IrError> {
-        self.add_type_definition(name, None)
+        self.add_type_definition(name, None::<TypeRef>)
     }
 
     /// Fill an opaque identified struct once. Referenced declarations must
@@ -3154,12 +3200,15 @@ impl Module {
     pub fn define_struct_body(
         &mut self,
         id: NamedTypeId,
-        fields: Vec<Type>,
+        fields: Vec<impl IntoTypeRef>,
         packed: bool,
     ) -> Result<(), IrError> {
         let fields = fields
             .into_iter()
-            .map(|ty| self.prepare_type(ty))
+            .map(|ty| {
+                let ty = ty.into_type_ref(&mut self.types);
+                self.prepare_type(ty)
+            })
             .collect::<Result<Vec<_>, _>>()?;
         if self.named_type(id)?.body.is_some() {
             return Err(IrError::InvalidTypeDefinition);
@@ -3167,6 +3216,7 @@ impl Module {
         let body = Type::Struct { fields, packed };
         self.validate_type(&body)
             .map_err(|_| IrError::InvalidType)?;
+        let body = self.types.intern(body);
         self.named_types[id.slot].body = Some(body);
         self.named_types_version += 1;
         Ok(())
@@ -3175,11 +3225,16 @@ impl Module {
     pub fn add_type_definition(
         &mut self,
         name: impl Into<TypeName>,
-        body: Option<Type>,
+        body: Option<impl IntoTypeRef>,
     ) -> Result<NamedTypeId, IrError> {
-        let body = body.map(|ty| self.prepare_type(ty)).transpose()?;
-        if let Some(ty) = &body {
-            self.check_type_structure(ty)?;
+        let body = body
+            .map(|ty| {
+                let ty = ty.into_type_ref(&mut self.types);
+                self.prepare_type(ty)
+            })
+            .transpose()?;
+        if let Some(ty) = body {
+            self.check_type_structure(&self.types[ty])?;
         }
         let name = name.into();
         if !name.is_valid() {
@@ -3234,9 +3289,9 @@ impl Module {
     ) -> Result<(), IrError> {
         let value = self.function(id)?.value;
         self.check_function_property_assignment(id, self.function(id)?.declaration, &properties)?;
-        let ty = Type::Pointer {
+        let ty = self.types.intern(Type::Pointer {
             address_space: properties.address_space,
-        };
+        });
         self.values[value.slot].ty = ty;
         self.functions[id.slot].as_mut().unwrap().properties = properties;
         Ok(())
@@ -3246,10 +3301,11 @@ impl Module {
         &mut self,
         function: FunctionId,
         kind: FunctionDataKind,
-        ty: Type,
+        ty: impl IntoTypeRef,
     ) -> Result<OperandId, IrError> {
+        let ty = ty.into_type_ref(&mut self.types);
         let ty = self.prepare_type(ty)?;
-        self.check_type_structure(&ty)?;
+        self.check_type_structure(&self.types[ty])?;
         if self
             .function(function)?
             .data
@@ -3283,7 +3339,7 @@ impl Module {
     ) -> Result<(), IrError> {
         let attributes = self.prepare_attributes(attributes)?;
         let data = self.function(function)?;
-        let parameters = self.function_parameter_types(function)?;
+        let parameters = self.function_parameter_refs(function)?;
         self.check_function_attribute_set(
             &attributes,
             &data.attribute_groups,
@@ -3302,7 +3358,11 @@ impl Module {
     ) -> Result<(), IrError> {
         let attributes = self.prepare_attributes(attributes)?;
         let data = self.function(function)?;
-        self.check_value_attributes(&attributes, AttributePosition::Return, &data.return_type)?;
+        self.check_value_attributes(
+            &attributes,
+            AttributePosition::Return,
+            &self.types[data.return_type],
+        )?;
         self.functions[function.slot]
             .as_mut()
             .unwrap()
@@ -3332,7 +3392,7 @@ impl Module {
         self.check_value_attributes(
             &attributes,
             AttributePosition::Parameter,
-            &self.value(argument)?.ty,
+            self.value_type(argument)?,
         )?;
         self.check_function_signature_attributes(function, Some((index, &attributes)))?;
         if !self.defer_instruction_metadata_contracts {
@@ -3388,7 +3448,7 @@ impl Module {
         let data = self.function(function)?;
         let mut groups = data.attribute_groups.clone();
         groups.push(group);
-        let parameters = self.function_parameter_types(function)?;
+        let parameters = self.function_parameter_refs(function)?;
         self.check_function_attribute_set(
             &data.attributes,
             &groups,
@@ -3505,9 +3565,12 @@ impl Module {
 
     pub fn add_value_as_metadata(&mut self, target: ValueId) -> Result<MetadataAsValueId, IrError> {
         let target_value = self.value(target)?;
-        let ty = target_value.ty.clone();
+        let ty = target_value.ty;
         if matches!(target_value.kind, ValueKind::InlineAsm(_))
-            || matches!(ty, Type::Void | Type::Metadata | Type::Function { .. })
+            || matches!(
+                self.types[ty],
+                Type::Void | Type::Metadata | Type::Function { .. }
+            )
         {
             return Err(IrError::InvalidMetadata);
         }
@@ -3564,16 +3627,17 @@ impl Module {
 
     pub fn add_inline_asm(
         &mut self,
-        function_type: Type,
+        function_type: impl IntoTypeRef,
         address_space: u32,
         properties: InlineAsmProperties,
     ) -> Result<InlineAsmId, IrError> {
+        let function_type = function_type.into_type_ref(&mut self.types);
         let function_type = self.prepare_type(function_type)?;
-        self.check_type_structure(&function_type)?;
+        self.check_type_structure(&self.types[function_type])?;
         Type::Pointer { address_space }
-            .validate()
+            .validate(&self.types)
             .map_err(|_| IrError::InvalidType)?;
-        if !matches!(function_type, Type::Function { .. }) {
+        if !matches!(self.types[function_type], Type::Function { .. }) {
             return Err(IrError::InvalidCall);
         }
         let id = InlineAsmId {
@@ -3622,15 +3686,17 @@ impl Module {
         &mut self,
         name: impl Into<super::ValueName>,
         kind: IndirectSymbolKind,
-        value_type: Type,
-        target_type: Type,
+        value_type: impl IntoTypeRef,
+        target_type: impl IntoTypeRef,
         properties: IndirectSymbolProperties,
     ) -> Result<IndirectSymbolId, IrError> {
+        let value_type = value_type.into_type_ref(&mut self.types);
+        let target_type = target_type.into_type_ref(&mut self.types);
         let value_type = self.prepare_type(value_type)?;
         let target_type = self.prepare_type(target_type)?;
-        self.check_type_structure(&value_type)?;
-        self.check_type_structure(&target_type)?;
-        if !matches!(target_type, Type::Pointer { .. }) {
+        self.check_type_structure(&self.types[value_type])?;
+        self.check_type_structure(&self.types[target_type])?;
+        if !matches!(self.types[target_type], Type::Pointer { .. }) {
             return Err(IrError::InvalidIndirectSymbol);
         }
         self.check_indirect_symbol_properties(kind, &properties)?;
@@ -3956,6 +4022,32 @@ impl Module {
             .ok_or(IrError::InvalidHandle)
     }
 
+    /// The type of value `id`.
+    pub fn value_type(&self, id: ValueId) -> Result<&Type, IrError> {
+        Ok(&self.types[self.value(id)?.ty])
+    }
+
+    /// The module's types.
+    pub fn types(&self) -> &TypeTable {
+        &self.types
+    }
+
+    /// The type `r` of this module.
+    pub fn ty(&self, r: TypeRef) -> &Type {
+        &self.types[r]
+    }
+
+    /// The ref of `ty` in this module, added to its types if new.
+    pub fn intern(&mut self, ty: impl IntoTypeRef) -> TypeRef {
+        ty.into_type_ref(&mut self.types)
+    }
+
+    /// The module's types, to intern new ones: a reader parses its types straight into them.
+    /// Interning only adds types, so every ref handed out stays valid.
+    pub fn types_mut(&mut self) -> &mut TypeTable {
+        &mut self.types
+    }
+
     /// The name's bytes, when it has one; numeric assembly slots are available through
     /// `value_name`.
     pub fn name(&self, id: ValueId) -> Result<Option<&crate::bytes::ByteStr>, IrError> {
@@ -4055,11 +4147,17 @@ impl Module {
         self.operands.reserve(values);
     }
 
-    fn add_value(&mut self, ty: Type, name: Option<super::ValueName>, kind: ValueKind) -> ValueId {
+    fn add_value(
+        &mut self,
+        ty: impl IntoTypeRef,
+        name: Option<super::ValueName>,
+        kind: ValueKind,
+    ) -> ValueId {
         let id = ValueId {
             module: self.id,
             slot: self.values.len(),
         };
+        let ty = ty.into_type_ref(&mut self.types);
         self.values.push(Value {
             ty,
             kind,
@@ -4079,7 +4177,7 @@ impl Module {
     pub fn add_function_with_type(
         &mut self,
         name: impl Into<super::ValueName>,
-        return_type: Type,
+        return_type: impl IntoTypeRef,
     ) -> Result<FunctionId, IrError> {
         let return_type = self.prepare_type(return_type)?;
         self.add_function_signature(name, return_type, false, false)
@@ -4088,10 +4186,11 @@ impl Module {
     pub fn add_function_signature(
         &mut self,
         name: impl Into<super::ValueName>,
-        return_type: Type,
+        return_type: impl IntoTypeRef,
         variadic: bool,
         declaration: bool,
     ) -> Result<FunctionId, IrError> {
+        let return_type = return_type.into_type_ref(&mut self.types);
         let name = name.into();
         if !declaration
             && !self.defer_instruction_metadata_contracts
@@ -4100,12 +4199,12 @@ impl Module {
             return Err(IrError::InvalidIntrinsicUse);
         }
         let return_type = self.prepare_type(return_type)?;
-        self.check_type_structure(&return_type)?;
-        if !return_type.is_valid_return_type() {
+        self.check_type_structure(&self.types[return_type])?;
+        if !self.types[return_type].is_valid_return_type() {
             return Err(IrError::InvalidType);
         }
         if !self.defer_instruction_metadata_contracts {
-            self.check_special_function_signature(Some(&name), &return_type, &[])?;
+            self.check_special_function_signature(Some(&name), &self.types[return_type], &[])?;
         }
         let schema = name
             .as_str()
@@ -4113,10 +4212,14 @@ impl Module {
             .filter(|_| !PYTHON_DECLARATIONS.with(std::cell::Cell::get));
         let attributes = schema.map(|s| s.function_attributes()).unwrap_or_default();
         let return_attributes = schema
-            .map(|s| s.return_attributes(&return_type))
+            .map(|s| s.return_attributes(&self.types, &self.types[return_type]))
             .transpose()?
             .unwrap_or_default();
-        self.check_value_attributes(&return_attributes, AttributePosition::Return, &return_type)?;
+        self.check_value_attributes(
+            &return_attributes,
+            AttributePosition::Return,
+            &self.types[return_type],
+        )?;
         let id = FunctionId {
             module: self.id,
             slot: self.functions.len(),
@@ -4150,7 +4253,7 @@ impl Module {
     pub(crate) fn add_implicit_function_signature(
         &mut self,
         name: super::ValueName,
-        return_type: Type,
+        return_type: impl IntoTypeRef,
         variadic: bool,
     ) -> Result<FunctionId, IrError> {
         let return_type = self.prepare_type(return_type)?;
@@ -4187,7 +4290,7 @@ impl Module {
     pub fn add_global_definition(
         &mut self,
         name: impl Into<super::ValueName>,
-        value_type: Type,
+        value_type: impl IntoTypeRef,
         constant: bool,
     ) -> Result<GlobalId, IrError> {
         let value_type = self.prepare_type(value_type)?;
@@ -4203,7 +4306,7 @@ impl Module {
     pub fn add_global_declaration(
         &mut self,
         name: impl Into<super::ValueName>,
-        value_type: Type,
+        value_type: impl IntoTypeRef,
         constant: bool,
     ) -> Result<GlobalId, IrError> {
         let value_type = self.prepare_type(value_type)?;
@@ -4219,15 +4322,15 @@ impl Module {
     pub fn add_global_with_properties(
         &mut self,
         name: impl Into<super::ValueName>,
-        value_type: Type,
+        value_type: impl IntoTypeRef,
         constant: bool,
         definition: bool,
         properties: GlobalProperties,
     ) -> Result<GlobalId, IrError> {
         let value_type = self.prepare_type(value_type)?;
-        self.check_type_structure(&value_type)?;
+        self.check_type_structure(&self.types[value_type])?;
         if matches!(
-            value_type,
+            self.types[value_type],
             Type::Void
                 | Type::Label
                 | Type::Metadata
@@ -4237,7 +4340,7 @@ impl Module {
         ) {
             return Err(IrError::InvalidType);
         }
-        if value_type
+        if self.types[value_type]
             .target_extension_info()
             .is_some_and(|info| !info.can_be_global)
         {
@@ -4246,16 +4349,16 @@ impl Module {
         Type::Pointer {
             address_space: properties.address_space,
         }
-        .validate()
+        .validate(&self.types)
         .map_err(|_| IrError::InvalidType)?;
-        self.check_global_properties(&properties, definition, &value_type, constant)?;
+        self.check_global_properties(&properties, definition, &self.types[value_type], constant)?;
         Ok(self.add_global(name.into(), value_type, constant, definition, properties))
     }
 
     fn add_global(
         &mut self,
         name: super::ValueName,
-        value_type: Type,
+        value_type: TypeRef,
         constant: bool,
         definition: bool,
         properties: GlobalProperties,
@@ -4311,7 +4414,7 @@ impl Module {
         Type::Pointer {
             address_space: properties.address_space,
         }
-        .validate()
+        .validate(&self.types)
         .map_err(|_| IrError::InvalidType)?;
         if !definition && !matches!(properties.linkage, Linkage::External | Linkage::ExternWeak)
             || properties.linkage.is_local()
@@ -4348,7 +4451,7 @@ impl Module {
         self.check_global_properties(
             &properties,
             global.initializer.is_some(),
-            &global.value_type,
+            &self.types[global.value_type],
             global.constant,
         )?;
         if let Some(slot) = global.initializer
@@ -4356,7 +4459,7 @@ impl Module {
         {
             self.check_global_initializer_linkage(&properties, input)?;
         }
-        if self.value(global.value)?.ty
+        if *self.value_type(global.value)?
             != (Type::Pointer {
                 address_space: properties.address_space,
             })
@@ -4388,7 +4491,7 @@ impl Module {
     }
 
     /// Return the shared undef constant, rejecting invalid or non-value types.
-    pub fn add_constant(&mut self, ty: Type) -> Result<ValueId, IrError> {
+    pub fn add_constant(&mut self, ty: impl IntoTypeRef) -> Result<ValueId, IrError> {
         let ty = self.prepare_type(ty)?;
         self.add_constant_value(ty, Constant::Undef)
     }
@@ -4397,13 +4500,17 @@ impl Module {
     /// Integer values wrap to their bit width; scalar zero and i1 spellings
     /// normalize before interning. Constants with operands use separate builders.
     /// x87 encodings normalize through APFloat's unnormal/pseudo-denormal rules.
-    pub fn add_constant_value(&mut self, ty: Type, constant: Constant) -> Result<ValueId, IrError> {
+    pub fn add_constant_value(
+        &mut self,
+        ty: impl IntoTypeRef,
+        constant: Constant,
+    ) -> Result<ValueId, IrError> {
         let ty = self.prepare_type(ty)?;
-        self.check_type_structure(&ty)?;
-        if !self.constant_fits_type(&constant, &ty) {
+        self.check_type_structure(&self.types[ty])?;
+        if !self.constant_fits_type(&constant, &self.types[ty]) {
             return Err(IrError::InvalidConstant);
         }
-        let constant = match (&ty, constant) {
+        let constant = match (&self.types[ty], constant) {
             (Type::X86Fp80, Constant::Floating(bits)) => {
                 Constant::Floating(super::floating::canonical_x86_fp80_bits(bits))
             }
@@ -4418,12 +4525,12 @@ impl Module {
             }
             (_, constant) => constant,
         };
-        let constant = match (&ty, constant) {
+        let constant = match (&self.types[ty], constant) {
             (Type::Integer(bits) | Type::Byte(bits), Constant::Integer(value)) => {
                 let value = value
                     .normalized_to_bits(*bits)
                     .ok_or(IrError::InvalidConstant)?;
-                if ty == Type::Integer(1) {
+                if ty == TypeRef::I1 {
                     Constant::Bool(!value.is_zero())
                 } else {
                     Constant::Integer(value)
@@ -4432,7 +4539,7 @@ impl Module {
             (_, constant) => constant,
         };
         let key = (
-            ty.clone(),
+            ty,
             LiteralConstantKey::new(&constant).ok_or(IrError::InvalidConstant)?,
         );
         if let Some(&id) = self.literal_constants.get(&key) {
@@ -4453,14 +4560,14 @@ impl Module {
         {
             return info.has_zero_initializer;
         }
-        if constant.fits_type(ty) {
+        if constant.fits_type(&self.types, ty) {
             return true;
         }
         if !matches!(ty, Type::Named(_) | Type::Identified(_)) {
             return false;
         }
         self.resolve_named_type(ty)
-            .is_ok_and(|resolved| constant.fits_type(resolved))
+            .is_ok_and(|resolved| constant.fits_type(&self.types, resolved))
     }
 
     /// Intern a scalar integer, wrapping its signed or unsigned value to the
@@ -4468,9 +4575,10 @@ impl Module {
     /// Non-integer types are rejected by the ordinary typed constant checks.
     pub fn add_integer_constant(
         &mut self,
-        ty: Type,
+        ty: impl IntoTypeRef,
         value: impl Into<IntegerValue>,
     ) -> Result<ValueId, IrError> {
+        let ty = ty.into_type_ref(&mut self.types);
         self.add_constant_value(ty, Constant::Integer(value.into()))
     }
 
@@ -4487,7 +4595,7 @@ impl Module {
             .constant
             .clone()
             .ok_or(IrError::InvalidConstant)?;
-        let ty = original_value.ty.clone();
+        let ty = self.types[original_value.ty].clone();
         if constant.operands().len() != values.len() {
             return Err(IrError::InvalidOperandCount);
         }
@@ -4516,7 +4624,11 @@ impl Module {
                 self.add_binary_constant(ty, opcode, flags, [values[0], values[1]])
             }
             Constant::Compare { predicate, .. } => {
-                if predicate.result_type(&self.value(values[0])?.ty).as_ref() != Some(&ty) {
+                if predicate
+                    .result_type(&self.types, self.value_type(values[0])?)
+                    .as_ref()
+                    != Some(&ty)
+                {
                     return Err(IrError::TypeMismatch);
                 }
                 self.add_compare_constant(predicate, [values[0], values[1]])
@@ -4525,7 +4637,7 @@ impl Module {
                 self.add_vector_operation_constant(ty, opcode, values.to_vec())
             }
             Constant::SymbolModifier { kind, .. } => {
-                if self.value(values[0])?.ty != ty {
+                if *self.value_type(values[0])? != ty {
                     return Err(IrError::TypeMismatch);
                 }
                 self.add_symbol_modifier_constant(kind, values[0])
@@ -4538,7 +4650,7 @@ impl Module {
                 let ValueKind::Block(block) = self.value(values[1])?.kind else {
                     return Err(IrError::InvalidBlockAddress);
                 };
-                if self.value(values[0])?.ty != ty {
+                if *self.value_type(values[0])? != ty {
                     return Err(IrError::TypeMismatch);
                 }
                 self.add_block_address_constant(function, block)
@@ -4665,7 +4777,7 @@ impl Module {
             let Some(constant) = &candidate.constant else {
                 return Ok(false);
             };
-            if candidate.ty != *ty || !same_properties(constant) {
+            if self.types[candidate.ty] != *ty || !same_properties(constant) {
                 return Ok(false);
             }
             let slots = constant.operands();
@@ -4711,11 +4823,15 @@ impl Module {
 
     /// Repeat a scalar over a vector. Fixed vectors use ordinary aggregate
     /// element slots; scalable vectors retain one linked scalar operand.
-    pub fn add_splat_constant(&mut self, ty: Type, element: ValueId) -> Result<ValueId, IrError> {
+    pub fn add_splat_constant(
+        &mut self,
+        ty: impl IntoTypeRef,
+        element: ValueId,
+    ) -> Result<ValueId, IrError> {
         let ty = self.prepare_type(ty)?;
-        self.check_type_structure(&ty)?;
+        self.check_type_structure(&self.types[ty])?;
         let resolved = self
-            .resolve_named_type(&ty)
+            .resolve_named_type(&self.types[ty])
             .map_err(|_| IrError::InvalidConstant)?;
         let Type::Vector {
             count,
@@ -4725,7 +4841,7 @@ impl Module {
         else {
             return Err(IrError::TypeMismatch);
         };
-        if *count == 0 || self.value(element)?.ty != **element_type {
+        if *count == 0 || self.value(element)?.ty != *element_type {
             return Err(IrError::TypeMismatch);
         }
         self.check_constant_input(element)?;
@@ -4733,7 +4849,7 @@ impl Module {
             let count = usize::try_from(*count).map_err(|_| IrError::InvalidConstant)?;
             return self.add_aggregate_constant(ty, vec![element; count]);
         }
-        if let Some(id) = self.find_operand_constant(&ty, &[element], |constant| {
+        if let Some(id) = self.find_operand_constant(&self.types[ty], &[element], |constant| {
             matches!(constant, Constant::Splat(_))
         })? {
             return Ok(id);
@@ -4755,19 +4871,19 @@ impl Module {
 
     pub fn add_aggregate_constant(
         &mut self,
-        ty: Type,
+        ty: impl IntoTypeRef,
         elements: Vec<ValueId>,
     ) -> Result<ValueId, IrError> {
         let ty = self.prepare_type(ty)?;
-        self.check_type_structure(&ty)?;
-        let expected = self.aggregate_element_types(&ty, elements.len())?;
+        self.check_type_structure(&self.types[ty])?;
+        let expected = self.aggregate_element_types(&self.types[ty], elements.len())?;
         for (&element, ty) in elements.iter().zip(&expected) {
             if self.value(element)?.ty != *ty {
                 return Err(IrError::TypeMismatch);
             }
             self.check_constant_input(element)?;
         }
-        if let Some(id) = self.find_operand_constant(&ty, &elements, |constant| {
+        if let Some(id) = self.find_operand_constant(&self.types[ty], &elements, |constant| {
             matches!(constant, Constant::Aggregate(_))
         })? {
             return Ok(id);
@@ -4796,19 +4912,18 @@ impl Module {
 
     pub fn add_gep_constant(
         &mut self,
-        ty: Type,
+        ty: impl IntoTypeRef,
         properties: GepProperties,
         values: Vec<ValueId>,
     ) -> Result<ValueId, IrError> {
         let ty = self.prepare_type(ty)?;
         let mut properties = properties;
         properties.source_element_type = self.prepare_type(properties.source_element_type)?;
-        self.check_type_structure(&ty)?;
-        properties
-            .source_element_type
-            .validate()
+        self.check_type_structure(&self.types[ty])?;
+        self.types[properties.source_element_type]
+            .validate(&self.types)
             .map_err(|_| IrError::InvalidType)?;
-        if gep_pointer_shape(&ty).is_none()
+        if gep_pointer_shape(&self.types, &self.types[ty]).is_none()
             || values.is_empty()
             || properties
                 .inrange
@@ -4817,19 +4932,22 @@ impl Module {
         {
             return Err(IrError::InvalidGep);
         }
-        let (address_space, result_shape) = gep_pointer_shape(&ty).ok_or(IrError::InvalidGep)?;
+        let (address_space, result_shape) =
+            gep_pointer_shape(&self.types, &self.types[ty]).ok_or(IrError::InvalidGep)?;
         let mut observed_shape = None;
         for (index, &value) in values.iter().enumerate() {
             let candidate = self.value(value)?;
             let shape = if index == 0 {
                 let (candidate_address_space, shape) =
-                    gep_pointer_shape(&candidate.ty).ok_or(IrError::TypeMismatch)?;
+                    gep_pointer_shape(&self.types, &self.types[candidate.ty])
+                        .ok_or(IrError::TypeMismatch)?;
                 if candidate_address_space != address_space {
                     return Err(IrError::TypeMismatch);
                 }
                 shape
             } else {
-                gep_integer_shape(&candidate.ty).ok_or(IrError::TypeMismatch)?
+                gep_integer_shape(&self.types, &self.types[candidate.ty])
+                    .ok_or(IrError::TypeMismatch)?
             };
             if let Some(shape) = shape {
                 if observed_shape.is_some_and(|observed| observed != shape) {
@@ -4843,7 +4961,7 @@ impl Module {
             return Err(IrError::TypeMismatch);
         }
         self.check_gep_path_values(&properties, &values[1..])?;
-        if let Some(id) = self.find_operand_constant(&ty, &values, |constant| matches!(constant, Constant::GetElementPtr { properties: existing, .. } if *existing == properties))? {
+        if let Some(id) = self.find_operand_constant(&self.types[ty], &values, |constant| matches!(constant, Constant::GetElementPtr { properties: existing, .. } if *existing == properties))? {
             return Ok(id);
         }
         let id = self.add_value(ty, None, ValueKind::Constant);
@@ -4873,17 +4991,17 @@ impl Module {
 
     pub fn add_vector_operation_constant(
         &mut self,
-        ty: Type,
+        ty: impl IntoTypeRef,
         opcode: Opcode,
         values: Vec<ValueId>,
     ) -> Result<ValueId, IrError> {
         let ty = self.prepare_type(ty)?;
-        self.check_type_structure(&ty)?;
-        self.check_vector_constant_operands(&ty, opcode, &values)?;
+        self.check_type_structure(&self.types[ty])?;
+        self.check_vector_constant_operands(&self.types[ty], opcode, &values)?;
         for &value in &values {
             self.check_constant_input(value)?;
         }
-        if let Some(id) = self.find_operand_constant(&ty, &values, |constant| matches!(constant, Constant::VectorOperation { opcode: existing, .. } if *existing == opcode))? {
+        if let Some(id) = self.find_operand_constant(&self.types[ty], &values, |constant| matches!(constant, Constant::VectorOperation { opcode: existing, .. } if *existing == opcode))? {
             return Ok(id);
         }
         let id = self.add_value(ty, None, ValueKind::Constant);
@@ -4921,10 +5039,12 @@ impl Module {
     ) -> Result<(), IrError> {
         match (opcode, values) {
             (Opcode::ExtractElement, [vector, index]) => {
-                let Type::Vector { element, .. } = &self.value(*vector)?.ty else {
+                let Type::Vector { element, .. } = self.value_type(*vector)? else {
                     return Err(IrError::TypeMismatch);
                 };
-                if element.as_ref() != ty || !matches!(self.value(*index)?.ty, Type::Integer(_)) {
+                if self.types[*element] != *ty
+                    || !matches!(*self.value_type(*index)?, Type::Integer(_))
+                {
                     return Err(IrError::TypeMismatch);
                 }
             }
@@ -4935,9 +5055,9 @@ impl Module {
                 else {
                     return Err(IrError::TypeMismatch);
                 };
-                if self.value(*vector)?.ty != *ty
-                    || self.value(*element)?.ty != **expected
-                    || !matches!(self.value(*index)?.ty, Type::Integer(_))
+                if *self.value_type(*vector)? != *ty
+                    || self.value(*element)?.ty != *expected
+                    || !matches!(*self.value_type(*index)?, Type::Integer(_))
                 {
                     return Err(IrError::TypeMismatch);
                 }
@@ -4951,7 +5071,7 @@ impl Module {
                 else {
                     return Err(IrError::TypeMismatch);
                 };
-                let source = &self.value(*left)?.ty;
+                let source = self.value_type(*left)?;
                 let Type::Vector {
                     element: source_element,
                     ..
@@ -4959,14 +5079,14 @@ impl Module {
                 else {
                     return Err(IrError::TypeMismatch);
                 };
-                if self.value(*right)?.ty != *source || source_element != element {
+                if *self.value_type(*right)? != *source || source_element != element {
                     return Err(IrError::TypeMismatch);
                 }
-                if self.value(*mask)?.ty
+                if *self.value_type(*mask)?
                     != (Type::Vector {
                         count: *count,
                         scalable: *scalable,
-                        element: Box::new(Type::Integer(32)),
+                        element: TypeRef::I32,
                     })
                 {
                     return Err(IrError::TypeMismatch);
@@ -4986,7 +5106,7 @@ impl Module {
         if !self.valid_symbol_modifier_target(kind, target)? {
             return Err(IrError::InvalidConstant);
         }
-        let ty = self.value(target)?.ty.clone();
+        let ty = self.value_type(target)?.clone();
         if let Some(id) = self.find_operand_constant(&ty, &[target], |constant| matches!(constant, Constant::SymbolModifier { kind: existing, .. } if *existing == kind))? {
             return Ok(id);
         }
@@ -5016,7 +5136,7 @@ impl Module {
             ValueKind::IndirectSymbol(symbol) => {
                 kind == SymbolModifierKind::NoCfi
                     || matches!(
-                        self.indirect_symbol(symbol)?.value_type,
+                        self.types[self.indirect_symbol(symbol)?.value_type],
                         Type::Function { .. }
                     )
             }
@@ -5061,7 +5181,7 @@ impl Module {
             return Err(IrError::InvalidOperandCount);
         }
         for (index, &value) in values.iter().enumerate() {
-            let ty = &self.value(value)?.ty;
+            let ty = self.value_type(value)?;
             let expected = match index {
                 0 | 3 => Type::Pointer { address_space: 0 },
                 1 => Type::Integer(32),
@@ -5078,13 +5198,13 @@ impl Module {
 
     pub fn add_cast_constant(
         &mut self,
-        ty: Type,
+        ty: impl IntoTypeRef,
         opcode: Opcode,
         source: ValueId,
     ) -> Result<ValueId, IrError> {
         let ty = self.prepare_type(ty)?;
-        self.check_type_structure(&ty)?;
-        let source_type = &self.value(source)?.ty;
+        self.check_type_structure(&self.types[ty])?;
+        let source_type = self.value_type(source)?;
         self.check_constant_input(source)?;
         if !matches!(
             opcode,
@@ -5094,11 +5214,11 @@ impl Module {
                 | Opcode::IntToPtr
                 | Opcode::PtrToInt
                 | Opcode::PtrToAddr
-        ) || !Self::valid_cast_types(&opcode, source_type, &ty)
+        ) || !self.valid_cast_types(&opcode, source_type, &self.types[ty])
         {
             return Err(IrError::InvalidConstant);
         }
-        if let Some(id) = self.find_operand_constant(&ty, &[source], |constant| matches!(constant, Constant::Cast { opcode: existing, .. } if *existing == opcode))? {
+        if let Some(id) = self.find_operand_constant(&self.types[ty], &[source], |constant| matches!(constant, Constant::Cast { opcode: existing, .. } if *existing == opcode))? {
             return Ok(id);
         }
         let id = self.add_value(ty, None, ValueKind::Constant);
@@ -5118,13 +5238,13 @@ impl Module {
 
     pub fn add_binary_constant(
         &mut self,
-        ty: Type,
+        ty: impl IntoTypeRef,
         opcode: Opcode,
         flags: IntegerFlags,
         values: [ValueId; 2],
     ) -> Result<ValueId, IrError> {
         let ty = self.prepare_type(ty)?;
-        if !integer_type(&ty)
+        if !integer_type(&self.types, &self.types[ty])
             || !matches!(
                 opcode,
                 Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::Shl | Opcode::Xor
@@ -5139,7 +5259,7 @@ impl Module {
             }
             self.check_constant_input(value)?;
         }
-        if let Some(id) = self.find_operand_constant(&ty, &values, |constant| matches!(constant, Constant::Binary { opcode: existing_opcode, flags: existing_flags, .. } if *existing_opcode == opcode && *existing_flags == flags))? {
+        if let Some(id) = self.find_operand_constant(&self.types[ty], &values, |constant| matches!(constant, Constant::Binary { opcode: existing_opcode, flags: existing_flags, .. } if *existing_opcode == opcode && *existing_flags == flags))? {
             return Ok(id);
         }
         let id = self.add_value(ty, None, ValueKind::Constant);
@@ -5172,7 +5292,7 @@ impl Module {
         values: [ValueId; 2],
     ) -> Result<ValueId, IrError> {
         let ty = predicate
-            .result_type(&self.value(values[0])?.ty)
+            .result_type(&self.types, self.value_type(values[0])?)
             .ok_or(IrError::TypeMismatch)?;
         if self.value(values[0])?.ty != self.value(values[1])?.ty {
             return Err(IrError::TypeMismatch);
@@ -5224,7 +5344,11 @@ impl Module {
             .operand(operands[0])?
             .value
             .ok_or(IrError::BrokenLink)?;
-        if predicate.result_type(&self.value(operand)?.ty).as_ref() != Some(&value.ty) {
+        if predicate
+            .result_type(&self.types, self.value_type(operand)?)
+            .as_ref()
+            != Some(&self.types[value.ty])
+        {
             return Err(IrError::TypeMismatch);
         }
         if previous == predicate {
@@ -5260,7 +5384,7 @@ impl Module {
             return Err(IrError::InvalidBlockAddress);
         }
         let block_value = target.value;
-        let ty = self.value(function_value)?.ty.clone();
+        let ty = self.value_type(function_value)?.clone();
         if let Some(id) =
             self.find_operand_constant(&ty, &[function_value, block_value], |constant| {
                 matches!(constant, Constant::BlockAddress(_))
@@ -5287,9 +5411,9 @@ impl Module {
         Ok(id)
     }
 
-    fn valid_cast_types(opcode: &Opcode, source: &Type, dest: &Type) -> bool {
+    fn valid_cast_types(&self, opcode: &Opcode, source: &Type, dest: &Type) -> bool {
         if *opcode == Opcode::BitCast {
-            return Self::valid_bitcast_types(source, dest);
+            return Self::valid_bitcast_types(&self.types, source, dest);
         }
         if let (
             Type::Vector {
@@ -5307,7 +5431,11 @@ impl Module {
             if source_count != dest_count || source_scalable != dest_scalable {
                 return false;
             }
-            return Self::valid_cast_types(opcode, source_element, dest_element);
+            return self.valid_cast_types(
+                opcode,
+                &self.types[*source_element],
+                &self.types[*dest_element],
+            );
         }
         let pointer = |ty: &Type| matches!(ty, Type::Pointer { .. } | Type::TypedPointer { .. });
         match opcode {
@@ -5338,8 +5466,8 @@ impl Module {
         }
     }
 
-    fn valid_bitcast_types(source: &Type, dest: &Type) -> bool {
-        fn pointer_lanes(ty: &Type) -> Option<(u32, u64, bool)> {
+    fn valid_bitcast_types(types: &TypeTable, source: &Type, dest: &Type) -> bool {
+        let pointer_lanes = |ty: &Type| -> Option<(u32, u64, bool)> {
             match ty {
                 Type::Pointer { address_space } | Type::TypedPointer { address_space, .. } => {
                     Some((*address_space, 1, false))
@@ -5348,20 +5476,22 @@ impl Module {
                     count,
                     scalable,
                     element,
-                } => {
-                    let (address_space, _, _) = pointer_lanes(element)?;
-                    Some((address_space, *count, *scalable))
-                }
+                } => match types[*element] {
+                    Type::Pointer { address_space } | Type::TypedPointer { address_space, .. } => {
+                        Some((address_space, *count, *scalable))
+                    }
+                    _ => None,
+                },
                 _ => None,
             }
-        }
+        };
         fn primitive_width(ty: &Type) -> Option<u128> {
             match ty {
                 Type::Integer(bits) | Type::Byte(bits) => Some(u128::from(*bits)),
                 _ => float_width(ty).map(u128::from),
             }
         }
-        fn numeric_width(ty: &Type) -> Option<(u128, bool)> {
+        let numeric_width = |ty: &Type| -> Option<(u128, bool)> {
             match ty {
                 Type::X86Mmx => Some((64, false)),
                 Type::X86Amx => Some((8192, false)),
@@ -5370,12 +5500,12 @@ impl Module {
                     scalable,
                     element,
                 } => Some((
-                    primitive_width(element)?.checked_mul(u128::from(*count))?,
+                    primitive_width(&types[*element])?.checked_mul(u128::from(*count))?,
                     *scalable,
                 )),
                 _ => Some((primitive_width(ty)?, false)),
             }
-        }
+        };
         match (pointer_lanes(source), pointer_lanes(dest)) {
             (Some(source), Some(dest)) => source == dest,
             (Some(_), None) | (None, Some(_)) => false,
@@ -5428,7 +5558,9 @@ impl Module {
                 count: size,
                 scalable: false,
                 element,
-            } if usize::try_from(*size).ok() == Some(count) => Ok(AggregateShape::Uniform(element)),
+            } if usize::try_from(*size).ok() == Some(count) => {
+                Ok(AggregateShape::Uniform(*element))
+            }
             Type::Struct { fields, .. } if fields.len() == count => {
                 Ok(AggregateShape::Fields(fields))
             }
@@ -5436,9 +5568,9 @@ impl Module {
         }
     }
 
-    fn aggregate_element_types(&self, ty: &Type, count: usize) -> Result<Vec<Type>, IrError> {
+    fn aggregate_element_types(&self, ty: &Type, count: usize) -> Result<Vec<TypeRef>, IrError> {
         Ok(match self.aggregate_shape(ty, count)? {
-            AggregateShape::Uniform(element) => vec![element.clone(); count],
+            AggregateShape::Uniform(element) => vec![element; count],
             AggregateShape::Fields(fields) => fields.to_vec(),
         })
     }
@@ -5449,9 +5581,9 @@ impl Module {
         ty: &Type,
         count: usize,
         index: usize,
-    ) -> Result<Type, IrError> {
+    ) -> Result<TypeRef, IrError> {
         match self.aggregate_shape(ty, count)? {
-            AggregateShape::Uniform(element) => Ok(element.clone()),
+            AggregateShape::Uniform(element) => Ok(element),
             AggregateShape::Fields(fields) => {
                 fields.get(index).cloned().ok_or(IrError::InvalidConstant)
             }
@@ -5463,31 +5595,35 @@ impl Module {
     pub fn add_argument(
         &mut self,
         function: FunctionId,
-        ty: Type,
+        ty: impl IntoTypeRef,
         name: Option<super::ValueName>,
     ) -> Result<ValueId, IrError> {
         let ty = self.prepare_type(ty)?;
-        self.check_type_structure(&ty)?;
-        if !ty.is_first_class() {
+        self.check_type_structure(&self.types[ty])?;
+        if !self.types[ty].is_first_class() {
             return Err(IrError::InvalidType);
         }
         let index = self.function(function)?.arguments.len();
         let initial_attributes = self
             .intrinsic_attributes(function)?
             .filter(|_| !PYTHON_DECLARATIONS.with(std::cell::Cell::get))
-            .map(|s| s.parameter_attributes(index, &ty))
+            .map(|s| s.parameter_attributes(&self.types, index, &self.types[ty]))
             .transpose()?
             .unwrap_or_default();
-        self.check_value_attributes(&initial_attributes, AttributePosition::Parameter, &ty)?;
+        self.check_value_attributes(
+            &initial_attributes,
+            AttributePosition::Parameter,
+            &self.types[ty],
+        )?;
         if !self.defer_type_binding {
             let data = self.function(function)?;
             let mut parameters = self.function_parameter_types(function)?;
-            parameters.push(&ty);
+            parameters.push(&self.types[ty]);
             let mut attributes: Vec<_> =
                 data.argument_attributes.iter().map(Vec::as_slice).collect();
             attributes.push(&initial_attributes);
             self.check_parameter_attribute_signature(
-                &data.return_type,
+                &self.types[data.return_type],
                 &parameters,
                 &attributes,
                 SignatureAttributeContext::Function,
@@ -5496,10 +5632,10 @@ impl Module {
         if !self.defer_instruction_metadata_contracts {
             let data = self.function(function)?;
             let mut parameters = self.function_parameter_types(function)?;
-            parameters.push(&ty);
+            parameters.push(&self.types[ty]);
             self.check_special_function_signature(
                 self.value_name(data.value)?,
-                &data.return_type,
+                &self.types[data.return_type],
                 &parameters,
             )?;
         }
@@ -5574,7 +5710,7 @@ impl Module {
         &mut self,
         block: BlockId,
         opcode: Opcode,
-        result: Option<(Type, Option<super::ValueName>)>,
+        result: Option<(TypeRef, Option<super::ValueName>)>,
         operand_count: usize,
     ) -> Result<InstructionId, IrError> {
         let result = result
@@ -5592,7 +5728,7 @@ impl Module {
         &mut self,
         anchor: InstructionId,
         opcode: Opcode,
-        result: Option<(Type, Option<super::ValueName>)>,
+        result: Option<(TypeRef, Option<super::ValueName>)>,
         operand_count: usize,
     ) -> Result<InstructionId, IrError> {
         let result = result
@@ -5969,7 +6105,7 @@ impl Module {
         block: BlockId,
         position: usize,
         opcode: Opcode,
-        result: Option<(Type, Option<super::ValueName>)>,
+        result: Option<(TypeRef, Option<super::ValueName>)>,
         operand_count: usize,
     ) -> Result<InstructionId, IrError> {
         let result = result
@@ -5977,9 +6113,14 @@ impl Module {
             .transpose()?;
         // `prepare_type` checked the type's structure.
         if let Some((ty, _)) = &result {
-            self.check_instruction_result_type(&opcode, ty)?;
+            self.check_instruction_result_type(&opcode, &self.types[*ty])?;
         }
-        InstructionForm::for_signature(&opcode, result.as_ref().map(|(ty, _)| ty), operand_count)?;
+        InstructionForm::for_signature(
+            &self.types,
+            &opcode,
+            result.as_ref().map(|(ty, _)| &self.types[*ty]),
+            operand_count,
+        )?;
         let id = InstructionId {
             module: self.id,
             slot: self.instructions.len(),
@@ -6316,19 +6457,13 @@ impl Module {
                 }
                 let ty = match instruction.opcode {
                     Opcode::LandingPad => {
-                        &self
-                            .value(instruction.result.ok_or(IrError::InvalidException)?)?
-                            .ty
+                        self.value_type(instruction.result.ok_or(IrError::InvalidException)?)?
                     }
-                    Opcode::Resume => {
-                        &self
-                            .value(
-                                self.operand(instruction.operands[0])?
-                                    .value
-                                    .ok_or(IrError::BrokenLink)?,
-                            )?
-                            .ty
-                    }
+                    Opcode::Resume => self.value_type(
+                        self.operand(instruction.operands[0])?
+                            .value
+                            .ok_or(IrError::BrokenLink)?,
+                    )?,
                     _ => continue,
                 };
                 if exception_type.is_some_and(|existing| existing != ty) {
@@ -6463,8 +6598,9 @@ impl Module {
             Opcode::Select
                 if flags == FastMathFlags::default()
                     || instruction.result.is_some_and(|result| {
-                        self.value(result)
-                            .is_ok_and(|value| supports_fast_math_type(&value.ty))
+                        self.value(result).is_ok_and(|value| {
+                            supports_fast_math_type(&self.types, &self.types[value.ty])
+                        })
                     }) =>
             {
                 InstructionData::Select(flags)
@@ -6472,8 +6608,9 @@ impl Module {
             Opcode::Phi
                 if flags == FastMathFlags::default()
                     || instruction.result.is_some_and(|result| {
-                        self.value(result)
-                            .is_ok_and(|value| supports_fast_math_type(&value.ty))
+                        self.value(result).is_ok_and(|value| {
+                            supports_fast_math_type(&self.types, &self.types[value.ty])
+                        })
                     }) =>
             {
                 InstructionData::Phi(flags)
@@ -6491,7 +6628,7 @@ impl Module {
                     .ok_or(IrError::InvalidCall)?
                     .clone();
                 if flags != FastMathFlags::default()
-                    && !supports_fast_math_type(&properties.return_type)
+                    && !supports_fast_math_type(&self.types, &self.types[properties.return_type])
                 {
                     return Err(IrError::InvalidFlags);
                 }
@@ -6601,9 +6738,8 @@ impl Module {
     ) -> Result<(), IrError> {
         let mut properties = properties;
         properties.source_element_type = self.prepare_type(properties.source_element_type)?;
-        properties
-            .source_element_type
-            .validate()
+        self.types[properties.source_element_type]
+            .validate(&self.types)
             .map_err(|_| IrError::InvalidType)?;
         let instruction = self.instruction(id)?;
         if instruction.opcode != Opcode::GetElementPtr || properties.inrange.is_some() {
@@ -6615,7 +6751,7 @@ impl Module {
             .map(|&slot| self.operand(slot).map(|operand| operand.value))
             .collect::<Result<Option<Vec<_>>, _>>()?;
         if let Some(values) = values {
-            self.verify_gep_source_type(&properties.source_element_type)?;
+            self.verify_gep_source_type(&self.types[properties.source_element_type])?;
             self.check_gep_path_values(&properties, &values[1..])?;
         }
         if !self.defer_instruction_metadata_contracts
@@ -6655,7 +6791,7 @@ impl Module {
         if instruction.operands.len() != values.len() {
             return Err(IrError::InvalidOperandCount);
         }
-        self.verify_gep_source_type(&properties.source_element_type)?;
+        self.verify_gep_source_type(&self.types[properties.source_element_type])?;
         let assignments: Vec<_> = instruction
             .operands
             .iter()
@@ -6692,11 +6828,11 @@ impl Module {
             return Err(IrError::UnsupportedOpcode);
         }
         let result = instruction.result.ok_or(IrError::TypeMismatch)?;
-        let result_type = &self.value(result)?.ty;
+        let result_type = self.value_type(result)?;
         let aggregate_type = if form == InstructionForm::InsertValue {
             result_type
         } else if let Some(aggregate) = self.operand(instruction.operands[0])?.value {
-            &self.value(aggregate)?.ty
+            self.value_type(aggregate)?
         } else {
             self.instructions[id.slot]
                 .as_mut()
@@ -6705,7 +6841,7 @@ impl Module {
             return Ok(());
         };
         let member = self.aggregate_member_type(aggregate_type, &indices)?;
-        if form == InstructionForm::ExtractValue && &member != result_type {
+        if form == InstructionForm::ExtractValue && self.types[member] != *result_type {
             return Err(IrError::TypeMismatch);
         }
         if form == InstructionForm::InsertValue
@@ -6728,14 +6864,13 @@ impl Module {
     ) -> Result<(), IrError> {
         let mut properties = properties;
         properties.allocated_type = self.prepare_type(properties.allocated_type)?;
-        properties
-            .allocated_type
-            .validate()
+        self.types[properties.allocated_type]
+            .validate(&self.types)
             .map_err(|_| IrError::InvalidType)?;
         Type::Pointer {
             address_space: properties.address_space,
         }
-        .validate()
+        .validate(&self.types)
         .map_err(|_| IrError::InvalidType)?;
         let instruction = self.instruction(id)?;
         if instruction.opcode != Opcode::Alloca
@@ -6743,14 +6878,14 @@ impl Module {
                 .alignment
                 .is_some_and(|align| !valid_alignment(align))
             || matches!(
-                properties.allocated_type,
+                self.types[properties.allocated_type],
                 Type::Void | Type::Label | Type::Metadata | Type::Token | Type::Function { .. }
             )
         {
             return Err(IrError::InvalidAlloca);
         }
         let result = instruction.result.ok_or(IrError::TypeMismatch)?;
-        if self.value(result)?.ty
+        if *self.value_type(result)?
             != (Type::Pointer {
                 address_space: properties.address_space,
             })
@@ -6759,7 +6894,7 @@ impl Module {
         }
         if let Some(&slot) = instruction.operands.first()
             && let Some(count) = self.operand(slot)?.value
-            && !matches!(self.value(count)?.ty, Type::Integer(_))
+            && !matches!(*self.value_type(count)?, Type::Integer(_))
         {
             return Err(IrError::TypeMismatch);
         }
@@ -6842,10 +6977,14 @@ impl Module {
         Ok(())
     }
 
-    fn atomic_element_type(ty: &Type, elementwise: bool) -> Option<&Type> {
+    fn atomic_element_type<'a>(
+        types: &'a TypeTable,
+        ty: &'a Type,
+        elementwise: bool,
+    ) -> Option<&'a Type> {
         if elementwise {
             if let Type::Vector { element, .. } = ty {
-                Some(element)
+                Some(&types[*element])
             } else {
                 None
             }
@@ -6859,9 +6998,20 @@ impl Module {
     /// Validate an atomic access type and return its scalar access size in bits.
     /// Elementwise operations require a vector and check its element type.
     /// Pointer sizes use this module's current data layout and address space.
-    pub fn atomic_access_size_bits(&self, ty: &Type, elementwise: bool) -> Result<u64, IrError> {
-        let ty = self.bind_type(ty)?;
-        let element = Self::atomic_element_type(&ty, elementwise).ok_or(IrError::InvalidAtomic)?;
+    pub fn atomic_access_size_bits(
+        &self,
+        ty: &(impl TypeLike + ?Sized),
+        elementwise: bool,
+    ) -> Result<u64, IrError> {
+        let ty = ty.get_in(&self.types);
+        // As `bind_type` would: the type must bind, and aliases are looked through.
+        self.bound_shape(ty)?;
+        let ty = self.resolve_type(ty).map_err(|_| IrError::InvalidType)?;
+        let element = Self::atomic_element_type(&self.types, ty, elementwise)
+            .ok_or(IrError::InvalidAtomic)?;
+        let element = self
+            .resolve_type(element)
+            .map_err(|_| IrError::InvalidType)?;
         let bits = match element {
             Type::Integer(bits) | Type::Byte(bits) => u64::from(*bits),
             Type::Pointer { address_space } | Type::TypedPointer { address_space, .. } => self
@@ -6902,7 +7052,7 @@ impl Module {
                 self.operand(instruction.operands[0])?.value
             };
             if let Some(value) = value {
-                self.atomic_access_size_bits(&self.value(value)?.ty, access.elementwise)?;
+                self.atomic_access_size_bits(self.value_type(value)?, access.elementwise)?;
             }
         }
         Ok(())
@@ -6957,20 +7107,20 @@ impl Module {
         let Type::Struct {
             fields,
             packed: false,
-        } = &result.ty
+        } = &self.types[result.ty]
         else {
             return Err(IrError::TypeMismatch);
         };
         if fields.len() != 2
-            || fields[1] != Type::Integer(1)
+            || fields[1] != TypeRef::I1
             || !matches!(
-                fields[0],
+                self.types[fields[0]],
                 Type::Integer(_) | Type::Pointer { .. } | Type::TypedPointer { .. }
             )
         {
             return Err(IrError::TypeMismatch);
         }
-        self.atomic_access_size_bits(&fields[0], false)?;
+        self.atomic_access_size_bits(&self.types[fields[0]], false)?;
         Ok(())
     }
 
@@ -6997,18 +7147,16 @@ impl Module {
         if !properties.atomic.ordering.valid_rmw() {
             return Err(IrError::InvalidAtomic);
         }
-        let ty = &self
-            .value(instruction.result.ok_or(IrError::TypeMismatch)?)?
-            .ty;
-        let element = Self::atomic_element_type(ty, properties.atomic.elementwise)
+        let ty = self.value_type(instruction.result.ok_or(IrError::TypeMismatch)?)?;
+        let element = Self::atomic_element_type(&self.types, ty, properties.atomic.elementwise)
             .ok_or(IrError::InvalidAtomic)?;
         let valid = if properties.operation == AtomicRmwOperation::Xchg {
             matches!(
                 element,
                 Type::Integer(_) | Type::Pointer { .. } | Type::TypedPointer { .. }
-            ) || float_type(element)
+            ) || float_type(&self.types, element)
         } else if properties.operation.is_floating() {
-            float_type(element)
+            float_type(&self.types, element)
         } else {
             matches!(element, Type::Integer(_))
         };
@@ -7035,16 +7183,16 @@ impl Module {
         }
         let result_type = instruction
             .result
-            .map(|value| self.value(value).map(|value| &value.ty))
+            .map(|value| self.value(value).map(|value| &self.types[value.ty]))
             .transpose()?;
-        if (properties.return_type == Type::Void && result_type.is_some())
-            || (properties.return_type != Type::Void
-                && result_type != Some(&properties.return_type))
+        if (properties.return_type == TypeRef::VOID && result_type.is_some())
+            || (properties.return_type != TypeRef::VOID
+                && result_type != Some(&self.types[properties.return_type]))
         {
             return Err(IrError::TypeMismatch);
         }
         if properties.fast_math != FastMathFlags::default()
-            && !supports_fast_math_type(&properties.return_type)
+            && !supports_fast_math_type(&self.types, &self.types[properties.return_type])
         {
             return Err(IrError::InvalidFlags);
         }
@@ -7058,7 +7206,7 @@ impl Module {
             .zip(properties.input_types())
         {
             if let Some(value) = self.operand(slot)?.value
-                && &self.value(value)?.ty != expected
+                && self.value(value)?.ty != *expected
             {
                 return Err(IrError::TypeMismatch);
             }
@@ -7096,17 +7244,17 @@ impl Module {
         let properties = instruction.call_properties().ok_or(IrError::InvalidCall)?;
         let result_type = instruction
             .result
-            .map(|value| self.value(value).map(|value| &value.ty))
+            .map(|value| self.value(value).map(|value| &self.types[value.ty]))
             .transpose()?;
-        if (properties.return_type == Type::Void && result_type.is_some())
-            || (properties.return_type != Type::Void
-                && result_type != Some(&properties.return_type))
+        if (properties.return_type == TypeRef::VOID && result_type.is_some())
+            || (properties.return_type != TypeRef::VOID
+                && result_type != Some(&self.types[properties.return_type]))
         {
             return Err(IrError::TypeMismatch);
         }
         self.check_call_properties(instruction, properties)?;
         if properties.fast_math != FastMathFlags::default()
-            && !supports_fast_math_type(&properties.return_type)
+            && !supports_fast_math_type(&self.types, &self.types[properties.return_type])
         {
             return Err(IrError::InvalidFlags);
         }
@@ -7125,23 +7273,22 @@ impl Module {
         instruction: &Instruction,
         properties: &CallProperties,
     ) -> Result<(), IrError> {
-        properties
-            .return_type
-            .validate()
+        self.types[properties.return_type]
+            .validate(&self.types)
             .map_err(|_| IrError::InvalidType)?;
-        if !properties.return_type.is_valid_return_type() {
+        if !self.types[properties.return_type].is_valid_return_type() {
             return Err(IrError::InvalidType);
         }
         Type::Pointer {
             address_space: properties.address_space,
         }
-        .validate()
+        .validate(&self.types)
         .map_err(|_| IrError::InvalidType)?;
         for ty in properties
             .input_types()
             .chain(properties.function_type.iter())
         {
-            self.check_type_structure(ty)?;
+            self.check_type_structure(&self.types[*ty])?;
         }
         let input_count = properties.input_types().count() + 1;
         if properties
@@ -7175,16 +7322,16 @@ impl Module {
         for &group in &properties.attribute_groups {
             self.attribute_group(group)?;
         }
-        if let Some(function_type) = &properties.function_type {
+        if let Some(function_type) = properties.function_type {
             let Type::Function {
                 result,
                 parameters,
                 variadic,
-            } = function_type
+            } = &self.types[function_type]
             else {
                 return Err(IrError::InvalidCall);
             };
-            if result.as_ref() != &properties.return_type
+            if *result != properties.return_type
                 || parameters.len() > properties.argument_types.len()
                 || !variadic && parameters.len() != properties.argument_types.len()
             {
@@ -7217,7 +7364,7 @@ impl Module {
         callee: ValueId,
         properties: &CallProperties,
     ) -> Result<(), IrError> {
-        let address_space = match &self.value(callee)?.ty {
+        let address_space = match self.value_type(callee)? {
             Type::Pointer { address_space } | Type::TypedPointer { address_space, .. } => {
                 *address_space
             }
@@ -7231,11 +7378,11 @@ impl Module {
                 result,
                 parameters,
                 variadic,
-            } = &self.inline_asm(id)?.function_type
+            } = &self.types[self.inline_asm(id)?.function_type]
             else {
                 return Err(IrError::InvalidCall);
             };
-            if result.as_ref() != &properties.return_type
+            if *result != properties.return_type
                 || parameters.len() > properties.argument_types.len()
                 || !variadic && parameters.len() != properties.argument_types.len()
                 || parameters
@@ -7283,12 +7430,17 @@ impl Module {
         let instruction = self.instruction(id)?;
         let result_type = instruction
             .result
-            .map(|result| self.value(result).map(|value| &value.ty))
+            .map(|result| self.value(result).map(|value| &self.types[value.ty]))
             .transpose()?;
         if let Some(ty) = result_type {
             self.check_instruction_result_type(&instruction.opcode, ty)?;
         }
-        InstructionForm::for_signature(&instruction.opcode, result_type, instruction.operands.len())
+        InstructionForm::for_signature(
+            &self.types,
+            &instruction.opcode,
+            result_type,
+            instruction.operands.len(),
+        )
     }
 
     fn check_instruction_result_type(&self, opcode: &Opcode, ty: &Type) -> Result<(), IrError> {
@@ -7321,6 +7473,7 @@ impl Module {
         let instruction = self.instruction(owner)?;
         let function = self.block(instruction.parent)?.parent;
         let candidate = self.value(value)?;
+        let candidate_type = &self.types[candidate.ty];
         if matches!(candidate.kind, ValueKind::InlineAsm(_))
             && !(instruction.opcode.is_call_like()
                 && operand.index == 0
@@ -7330,13 +7483,13 @@ impl Module {
         }
         let result_type = instruction
             .result
-            .map(|result| self.value(result).map(|value| &value.ty))
+            .map(|result| self.value(result).map(|value| &self.types[value.ty]))
             .transpose()?;
         let expected = match self.instruction_form(owner)? {
             InstructionForm::ReturnVoid | InstructionForm::Unreachable | InstructionForm::Fence => {
                 return Err(IrError::InvalidOperandCount);
             }
-            InstructionForm::ReturnValue => &self.function(function)?.return_type,
+            InstructionForm::ReturnValue => &self.types[self.function(function)?.return_type],
             InstructionForm::Branch => &Type::Label,
             InstructionForm::ConditionalBranch => {
                 if operand.index == 0 {
@@ -7349,22 +7502,22 @@ impl Module {
                 if operand.index % 2 == 1 {
                     &Type::Label
                 } else if operand.index == 0 {
-                    if !matches!(candidate.ty, Type::Integer(_)) {
+                    if !matches!(*candidate_type, Type::Integer(_)) {
                         return Err(IrError::TypeMismatch);
                     }
                     for &slot in instruction.operands.iter().skip(2).step_by(2) {
                         if let Some(case) = self.operand(slot)?.value
-                            && self.value(case)?.ty != candidate.ty
+                            && *self.value_type(case)? != *candidate_type
                         {
                             return Err(IrError::TypeMismatch);
                         }
                     }
-                    &candidate.ty
+                    candidate_type
                 } else {
                     let condition_type = self
                         .operand(instruction.operands[0])?
                         .value
-                        .map(|value| self.value(value).map(|value| &value.ty))
+                        .map(|value| self.value(value).map(|value| &self.types[value.ty]))
                         .transpose()?;
                     let candidate_integer = self.switch_case_integer(value)?;
                     for &case_slot in instruction.operands.iter().skip(2).step_by(2) {
@@ -7375,18 +7528,18 @@ impl Module {
                             return Err(IrError::InvalidSwitch);
                         }
                     }
-                    condition_type.unwrap_or(&candidate.ty)
+                    condition_type.unwrap_or(candidate_type)
                 }
             }
             InstructionForm::IndirectBranch => {
                 if operand.index == 0 {
                     if !matches!(
-                        candidate.ty,
+                        *candidate_type,
                         Type::Pointer { .. } | Type::TypedPointer { .. }
                     ) {
                         return Err(IrError::TypeMismatch);
                     }
-                    &candidate.ty
+                    candidate_type
                 } else {
                     &Type::Label
                 }
@@ -7403,38 +7556,39 @@ impl Module {
                 result_type.ok_or(IrError::TypeMismatch)?
             }
             InstructionForm::IntegerCompare => {
-                if comparison_result_type(&candidate.ty).as_ref() != result_type {
+                if comparison_result_type(&self.types, candidate_type).as_ref() != result_type {
                     return Err(IrError::TypeMismatch);
                 }
                 let other = instruction.operands[1 - operand.index];
                 if let Some(other_value) = self.operand(other)?.value
-                    && self.value(other_value)?.ty != candidate.ty
+                    && *self.value_type(other_value)? != *candidate_type
                 {
                     return Err(IrError::TypeMismatch);
                 }
-                &candidate.ty
+                candidate_type
             }
             InstructionForm::FloatingCompare => {
-                if float_comparison_result_type(&candidate.ty).as_ref() != result_type {
+                if float_comparison_result_type(&self.types, candidate_type).as_ref() != result_type
+                {
                     return Err(IrError::TypeMismatch);
                 }
                 let other = instruction.operands[1 - operand.index];
                 if let Some(other_value) = self.operand(other)?.value
-                    && self.value(other_value)?.ty != candidate.ty
+                    && *self.value_type(other_value)? != *candidate_type
                 {
                     return Err(IrError::TypeMismatch);
                 }
-                &candidate.ty
+                candidate_type
             }
             InstructionForm::Select => {
                 if operand.index == 0 {
                     if !valid_select_condition(
-                        &candidate.ty,
+                        candidate_type,
                         result_type.ok_or(IrError::TypeMismatch)?,
                     ) {
                         return Err(IrError::TypeMismatch);
                     }
-                    &candidate.ty
+                    candidate_type
                 } else {
                     result_type.ok_or(IrError::TypeMismatch)?
                 }
@@ -7444,11 +7598,11 @@ impl Module {
                 let indices = instruction
                     .aggregate_indices()
                     .ok_or(IrError::InvalidAggregateIndex)?;
-                let member = self.aggregate_member_type(&candidate.ty, indices)?;
-                if Some(&member) != result_type {
+                let member = self.aggregate_member_type(candidate_type, indices)?;
+                if Some(&self.types[member]) != result_type {
                     return Err(IrError::TypeMismatch);
                 }
-                &candidate.ty
+                candidate_type
             }
             InstructionForm::InsertValue => {
                 let aggregate = result_type.ok_or(IrError::TypeMismatch)?;
@@ -7459,25 +7613,27 @@ impl Module {
                 if operand.index == 0 {
                     aggregate
                 } else {
-                    if candidate.ty != member {
+                    if *candidate_type != self.types[member] {
                         return Err(IrError::TypeMismatch);
                     }
-                    &candidate.ty
+                    candidate_type
                 }
             }
             InstructionForm::ExtractElement => {
                 if operand.index == 0 {
-                    match &candidate.ty {
-                        Type::Vector { element, .. } if Some(element.as_ref()) == result_type => {
-                            &candidate.ty
+                    match candidate_type {
+                        Type::Vector { element, .. }
+                            if Some(&self.types[*element]) == result_type =>
+                        {
+                            candidate_type
                         }
                         _ => return Err(IrError::TypeMismatch),
                     }
                 } else {
-                    if !matches!(candidate.ty, Type::Integer(_)) {
+                    if !matches!(*candidate_type, Type::Integer(_)) {
                         return Err(IrError::TypeMismatch);
                     }
-                    &candidate.ty
+                    candidate_type
                 }
             }
             InstructionForm::InsertElement => {
@@ -7487,12 +7643,12 @@ impl Module {
                 };
                 match operand.index {
                     0 => vector,
-                    1 => element,
+                    1 => &self.types[*element],
                     _ => {
-                        if !matches!(candidate.ty, Type::Integer(_)) {
+                        if !matches!(*candidate_type, Type::Integer(_)) {
                             return Err(IrError::TypeMismatch);
                         }
-                        &candidate.ty
+                        candidate_type
                     }
                 }
             }
@@ -7509,67 +7665,69 @@ impl Module {
                     let mask = Type::Vector {
                         count: *count,
                         scalable: *scalable,
-                        element: Box::new(Type::Integer(32)),
+                        element: TypeRef::I32,
                     };
-                    if candidate.ty != mask {
+                    if *candidate_type != mask {
                         return Err(IrError::TypeMismatch);
                     }
                     if let Some(source) = self.operand(instruction.operands[0])?.value {
-                        self.check_shuffle_mask(value, &self.value(source)?.ty)?;
+                        self.check_shuffle_mask(value, self.value_type(source)?)?;
                     }
                 } else {
-                    if !matches!(&candidate.ty, Type::Vector { element, scalable: source_scalable, .. }
+                    if !matches!(candidate_type, Type::Vector { element, scalable: source_scalable, .. }
                         if element == result_element && source_scalable == scalable)
                     {
                         return Err(IrError::TypeMismatch);
                     }
                     let other = instruction.operands[1 - operand.index];
                     if let Some(other_value) = self.operand(other)?.value
-                        && self.value(other_value)?.ty != candidate.ty
+                        && *self.value_type(other_value)? != *candidate_type
                     {
                         return Err(IrError::TypeMismatch);
                     }
                     if let Some(mask) = self.operand(instruction.operands[2])?.value {
-                        self.check_shuffle_mask(mask, &candidate.ty)?;
+                        self.check_shuffle_mask(mask, candidate_type)?;
                     }
                 }
-                &candidate.ty
+                candidate_type
             }
             InstructionForm::Alloca => {
-                if !matches!(candidate.ty, Type::Integer(_)) {
+                if !matches!(*candidate_type, Type::Integer(_)) {
                     return Err(IrError::TypeMismatch);
                 }
-                &candidate.ty
+                candidate_type
             }
             InstructionForm::Cast => {
-                if !Self::valid_cast_types(
+                if !self.valid_cast_types(
                     &instruction.opcode,
-                    &candidate.ty,
+                    candidate_type,
                     result_type.ok_or(IrError::TypeMismatch)?,
                 ) {
                     return Err(IrError::TypeMismatch);
                 }
-                &candidate.ty
+                candidate_type
             }
             InstructionForm::GetElementPtr => {
                 let result = result_type.ok_or(IrError::TypeMismatch)?;
                 let (result_address_space, result_shape) =
-                    gep_pointer_shape(result).ok_or(IrError::TypeMismatch)?;
+                    gep_pointer_shape(&self.types, result).ok_or(IrError::TypeMismatch)?;
                 let mut observed_shape = None;
                 let mut complete = true;
                 for (index, &slot) in instruction.operands.iter().enumerate() {
                     let ty = if slot == id {
-                        &candidate.ty
+                        candidate_type
                     } else if let Some(value) = self.operand(slot)?.value {
-                        &self.value(value)?.ty
+                        self.value_type(value)?
                     } else {
                         complete = false;
                         continue;
                     };
                     let shape = if index == 0 {
-                        gep_pointer_shape(ty).ok_or(IrError::TypeMismatch)?.1
+                        gep_pointer_shape(&self.types, ty)
+                            .ok_or(IrError::TypeMismatch)?
+                            .1
                     } else {
-                        gep_integer_shape(ty).ok_or(IrError::TypeMismatch)?
+                        gep_integer_shape(&self.types, ty).ok_or(IrError::TypeMismatch)?
                     };
                     if let Some(shape) = shape {
                         if observed_shape.is_some_and(|observed| observed != shape) {
@@ -7597,20 +7755,21 @@ impl Module {
                     self.check_gep_path_values(properties, &indices)?;
                 }
                 if operand.index == 0 {
-                    let (address_space, shape) =
-                        gep_pointer_shape(&candidate.ty).ok_or(IrError::TypeMismatch)?;
+                    let (address_space, shape) = gep_pointer_shape(&self.types, candidate_type)
+                        .ok_or(IrError::TypeMismatch)?;
                     if address_space != result_address_space
                         || shape.is_some_and(|shape| Some(shape) != result_shape)
                     {
                         return Err(IrError::TypeMismatch);
                     }
-                    &candidate.ty
+                    candidate_type
                 } else {
-                    let shape = gep_integer_shape(&candidate.ty).ok_or(IrError::TypeMismatch)?;
+                    let shape = gep_integer_shape(&self.types, candidate_type)
+                        .ok_or(IrError::TypeMismatch)?;
                     if shape.is_some_and(|shape| Some(shape) != result_shape) {
                         return Err(IrError::TypeMismatch);
                     }
-                    &candidate.ty
+                    candidate_type
                 }
             }
             InstructionForm::CatchSwitch
@@ -7628,14 +7787,14 @@ impl Module {
                         matches!(candidate.constant, Some(Constant::TokenNone))
                             || matches!(parent, Some(Opcode::CatchPad | Opcode::CleanupPad))
                     };
-                    if candidate.ty != Type::Token || !valid {
+                    if *candidate_type != Type::Token || !valid {
                         return Err(IrError::InvalidException);
                     }
                     &Type::Token
                 } else if instruction.opcode == Opcode::CatchSwitch {
                     &Type::Label
                 } else {
-                    &candidate.ty
+                    candidate_type
                 }
             }
             InstructionForm::CatchRet | InstructionForm::CleanupRet => {
@@ -7656,7 +7815,7 @@ impl Module {
                     &Type::Label
                 }
             }
-            InstructionForm::Resume => &candidate.ty,
+            InstructionForm::Resume => candidate_type,
             InstructionForm::LandingPad => {
                 let properties = instruction
                     .landing_pad_properties()
@@ -7668,7 +7827,7 @@ impl Module {
                 {
                     LandingPadClause::Catch => {
                         if !matches!(
-                            candidate.ty,
+                            *candidate_type,
                             Type::Pointer { .. } | Type::TypedPointer { .. }
                         ) || !matches!(
                             candidate.kind,
@@ -7694,23 +7853,23 @@ impl Module {
                         }
                     }
                 }
-                &candidate.ty
+                candidate_type
             }
             InstructionForm::VAArg => {
                 if !matches!(
-                    candidate.ty,
+                    *candidate_type,
                     Type::Pointer { .. } | Type::TypedPointer { .. }
                 ) {
                     return Err(IrError::TypeMismatch);
                 }
-                &candidate.ty
+                candidate_type
             }
             InstructionForm::Load => {
                 let result_type = result_type.ok_or(IrError::TypeMismatch)?;
-                match &candidate.ty {
-                    Type::Pointer { .. } => &candidate.ty,
-                    Type::TypedPointer { pointee, .. } if **pointee == *result_type => {
-                        &candidate.ty
+                match candidate_type {
+                    Type::Pointer { .. } => candidate_type,
+                    Type::TypedPointer { pointee, .. } if self.types[*pointee] == *result_type => {
+                        candidate_type
                     }
                     _ => return Err(IrError::TypeMismatch),
                 }
@@ -7721,10 +7880,10 @@ impl Module {
                         .memory_properties()
                         .and_then(|properties| properties.atomic)
                     {
-                        self.atomic_access_size_bits(&candidate.ty, atomic.elementwise)?;
+                        self.atomic_access_size_bits(candidate_type, atomic.elementwise)?;
                     }
                     if matches!(
-                        candidate.ty,
+                        *candidate_type,
                         Type::Void
                             | Type::Label
                             | Type::Metadata
@@ -7734,22 +7893,22 @@ impl Module {
                         return Err(IrError::TypeMismatch);
                     }
                     if let Some(pointer) = self.operand(instruction.operands[1])?.value
-                        && let Type::TypedPointer { pointee, .. } = &self.value(pointer)?.ty
-                        && **pointee != candidate.ty
+                        && let Type::TypedPointer { pointee, .. } = self.value_type(pointer)?
+                        && self.types[*pointee] != *candidate_type
                     {
                         return Err(IrError::TypeMismatch);
                     }
-                    &candidate.ty
+                    candidate_type
                 } else {
                     let stored = self.operand(instruction.operands[0])?.value;
-                    match &candidate.ty {
-                        Type::Pointer { .. } => &candidate.ty,
+                    match candidate_type {
+                        Type::Pointer { .. } => candidate_type,
                         Type::TypedPointer { pointee, .. }
                             if stored.is_none_or(|value| {
-                                self.value(value).is_ok_and(|value| value.ty == **pointee)
+                                self.value(value).is_ok_and(|value| value.ty == *pointee)
                             }) =>
                         {
-                            &candidate.ty
+                            candidate_type
                         }
                         _ => return Err(IrError::TypeMismatch),
                     }
@@ -7761,15 +7920,17 @@ impl Module {
                     let Type::Struct { fields, .. } = result else {
                         return Err(IrError::TypeMismatch);
                     };
-                    &fields[0]
+                    &self.types[fields[0]]
                 } else {
                     result
                 };
                 if operand.index == 0 {
-                    match &candidate.ty {
-                        Type::Pointer { .. } => &candidate.ty,
-                        Type::TypedPointer { pointee, .. } if pointee.as_ref() == memory_type => {
-                            &candidate.ty
+                    match candidate_type {
+                        Type::Pointer { .. } => candidate_type,
+                        Type::TypedPointer { pointee, .. }
+                            if self.types[*pointee] == *memory_type =>
+                        {
+                            candidate_type
                         }
                         _ => return Err(IrError::TypeMismatch),
                     }
@@ -7780,7 +7941,7 @@ impl Module {
             InstructionForm::Call | InstructionForm::Invoke | InstructionForm::CallBr => {
                 if operand.index == 0 {
                     if !matches!(
-                        candidate.ty,
+                        *candidate_type,
                         Type::Pointer { .. } | Type::TypedPointer { .. }
                     ) {
                         return Err(IrError::TypeMismatch);
@@ -7789,11 +7950,11 @@ impl Module {
                         value,
                         instruction.call_properties().ok_or(IrError::InvalidCall)?,
                     )?;
-                    &candidate.ty
+                    candidate_type
                 } else {
                     let properties = instruction.call_properties().ok_or(IrError::InvalidCall)?;
                     if let Some(ty) = properties.input_types().nth(operand.index - 1) {
-                        ty
+                        &self.types[*ty]
                     } else if matches!(instruction.opcode, Opcode::Invoke | Opcode::CallBr) {
                         &Type::Label
                     } else {
@@ -7802,7 +7963,7 @@ impl Module {
                 }
             }
         };
-        if candidate.ty != *expected {
+        if *candidate_type != *expected {
             return Err(IrError::TypeMismatch);
         }
         if *expected == Type::Label && !matches!(candidate.kind, ValueKind::Block(_)) {
@@ -7821,26 +7982,27 @@ impl Module {
 
     pub fn aggregate_member_type(
         &self,
-        aggregate: &Type,
+        aggregate: &(impl TypeLike + ?Sized),
         indices: &[u64],
-    ) -> Result<Type, IrError> {
-        if indices.is_empty() {
-            return Err(IrError::InvalidAggregateIndex);
-        }
+    ) -> Result<TypeRef, IrError> {
+        let aggregate = aggregate.get_in(&self.types);
         let mut current = aggregate;
+        let mut member = Err(IrError::InvalidAggregateIndex);
         for &index in indices {
-            current = self
+            let resolved = self
                 .resolve_named_type(current)
                 .map_err(|_| IrError::InvalidAggregateIndex)?;
-            current = match current {
-                Type::Array { count, element } if index < *count => element,
-                Type::Struct { fields, .. } => fields
+            let next = match resolved {
+                Type::Array { count, element } if index < *count => *element,
+                Type::Struct { fields, .. } => *fields
                     .get(usize::try_from(index).map_err(|_| IrError::InvalidAggregateIndex)?)
                     .ok_or(IrError::InvalidAggregateIndex)?,
                 _ => return Err(IrError::InvalidAggregateIndex),
             };
+            member = Ok(next);
+            current = &self.types[next];
         }
-        Ok(current.clone())
+        member
     }
 
     fn check_gep_path_values(
@@ -7848,7 +8010,11 @@ impl Module {
         properties: &GepProperties,
         indices: &[ValueId],
     ) -> Result<(), IrError> {
-        self.walk_gep_types(&properties.source_element_type, indices, |_, _, _, _| {})
+        self.walk_gep_types(
+            &self.types[properties.source_element_type],
+            indices,
+            |_, _, _, _| {},
+        )
     }
 
     fn verify_gep_path(
@@ -7856,9 +8022,8 @@ impl Module {
         properties: &GepProperties,
         operands: &[OperandId],
     ) -> Result<(), IrError> {
-        properties
-            .source_element_type
-            .validate()
+        self.types[properties.source_element_type]
+            .validate(&self.types)
             .map_err(|_| IrError::InvalidType)?;
         let indices = operands
             .iter()
@@ -8047,13 +8212,13 @@ impl Module {
                     )?;
                     self.read_noalias_scope_declaration(instruction, true, Some((id, value)))?;
                     if operand.index == 0
-                        || candidate.ty == Type::Token
+                        || self.types[candidate.ty] == Type::Token
                         || self
                             .preallocated_call_kind(owner, StorageContractView::default())?
                             .is_some()
-                        || instruction
-                            .result
-                            .is_some_and(|result| self.values[result.slot].ty == Type::Token)
+                        || instruction.result.is_some_and(|result| {
+                            self.types[self.values[result.slot].ty] == Type::Token
+                        })
                     {
                         self.check_preallocated_instruction(
                             owner,
@@ -8088,7 +8253,7 @@ impl Module {
                 if record.operands.get(operand.index) != Some(&id) {
                     return Err(IrError::BrokenLink);
                 }
-                if candidate.ty != Type::Metadata {
+                if self.types[candidate.ty] != Type::Metadata {
                     return Err(IrError::TypeMismatch);
                 }
                 let function = self.block(record.parent)?.parent;
@@ -8105,7 +8270,7 @@ impl Module {
                 if global.initializer != Some(id) {
                     return Err(IrError::BrokenLink);
                 }
-                self.check_global_initializer_value(&global.value_type, value)?;
+                self.check_global_initializer_value(&self.types[global.value_type], value)?;
                 self.check_global_initializer_linkage(&global.properties, value)
             }
             OperandOwner::Function(owner) => {
@@ -8155,7 +8320,7 @@ impl Module {
                 let Some(MetadataValue::TypedValue { ty, operand: slot }) = field else {
                     return Err(IrError::BrokenLink);
                 };
-                if *slot != id || &candidate.ty != ty {
+                if *slot != id || candidate.ty != *ty {
                     return Err(IrError::TypeMismatch);
                 }
                 // Verification and fresh readers check every node at once
@@ -8186,7 +8351,7 @@ impl Module {
                 if *slot != id || operand.index != 0 {
                     return Err(IrError::BrokenLink);
                 }
-                if &candidate.ty != ty {
+                if candidate.ty != *ty {
                     return Err(IrError::TypeMismatch);
                 }
                 if self
@@ -8260,11 +8425,11 @@ impl Module {
                             element,
                             scalable: true,
                             ..
-                        } = self.resolve_named_type(&constant.ty)?
+                        } = self.resolve_named_type(&self.types[constant.ty])?
                         else {
                             return Err(IrError::InvalidConstant);
                         };
-                        if candidate.ty != **element {
+                        if candidate.ty != *element {
                             return Err(IrError::TypeMismatch);
                         }
                         if check_consumers {
@@ -8275,8 +8440,11 @@ impl Module {
                         if slots.get(operand.index) != Some(&id) {
                             return Err(IrError::BrokenLink);
                         }
-                        let element =
-                            self.aggregate_element_type(&constant.ty, slots.len(), operand.index)?;
+                        let element = self.aggregate_element_type(
+                            &self.types[constant.ty],
+                            slots.len(),
+                            operand.index,
+                        )?;
                         if candidate.ty != element {
                             return Err(IrError::TypeMismatch);
                         }
@@ -8292,16 +8460,19 @@ impl Module {
                             return Err(IrError::BrokenLink);
                         }
                         let (result_address_space, result_shape) =
-                            gep_pointer_shape(&constant.ty).ok_or(IrError::InvalidGep)?;
+                            gep_pointer_shape(&self.types, &self.types[constant.ty])
+                                .ok_or(IrError::InvalidGep)?;
                         let shape = if operand.index == 0 {
                             let (address_space, shape) =
-                                gep_pointer_shape(&candidate.ty).ok_or(IrError::TypeMismatch)?;
+                                gep_pointer_shape(&self.types, &self.types[candidate.ty])
+                                    .ok_or(IrError::TypeMismatch)?;
                             if address_space != result_address_space {
                                 return Err(IrError::TypeMismatch);
                             }
                             shape
                         } else {
-                            gep_integer_shape(&candidate.ty).ok_or(IrError::TypeMismatch)?
+                            gep_integer_shape(&self.types, &self.types[candidate.ty])
+                                .ok_or(IrError::TypeMismatch)?
                         };
                         if shape.is_some_and(|shape| Some(shape) != result_shape) {
                             return Err(IrError::TypeMismatch);
@@ -8336,7 +8507,11 @@ impl Module {
                             })
                             .collect::<Option<Vec<_>>>();
                         if let Some(values) = values {
-                            self.check_vector_constant_operands(&constant.ty, *opcode, &values)?;
+                            self.check_vector_constant_operands(
+                                &self.types[constant.ty],
+                                *opcode,
+                                &values,
+                            )?;
                         }
                     }
                     Some(Constant::SymbolModifier {
@@ -8363,7 +8538,7 @@ impl Module {
                             2 => Type::Integer(64),
                             _ => return Err(IrError::InvalidOperandCount),
                         };
-                        if candidate.ty != expected {
+                        if self.types[candidate.ty] != expected {
                             return Err(IrError::TypeMismatch);
                         }
                         let values = operands
@@ -8387,7 +8562,11 @@ impl Module {
                         if operand.index != 0 || *slot != id {
                             return Err(IrError::BrokenLink);
                         }
-                        if !Self::valid_cast_types(opcode, &candidate.ty, &constant.ty) {
+                        if !self.valid_cast_types(
+                            opcode,
+                            &self.types[candidate.ty],
+                            &self.types[constant.ty],
+                        ) {
                             return Err(IrError::InvalidConstant);
                         }
                     }
@@ -8406,7 +8585,11 @@ impl Module {
                         if operands.get(operand.index) != Some(&id) {
                             return Err(IrError::BrokenLink);
                         }
-                        if predicate.result_type(&candidate.ty).as_ref() != Some(&constant.ty) {
+                        if predicate
+                            .result_type(&self.types, &self.types[candidate.ty])
+                            .as_ref()
+                            != Some(&self.types[constant.ty])
+                        {
                             return Err(IrError::TypeMismatch);
                         }
                         for &other in operands {
@@ -8577,7 +8760,7 @@ impl Module {
             }
             for involved in previous.into_iter().chain(std::iter::once(value)) {
                 let involved = self.value(involved)?;
-                whole |= involved.ty == Type::Token;
+                whole |= self.types[involved.ty] == Type::Token;
                 if let ValueKind::Instruction(definition) = involved.kind
                     && seen.insert(definition)
                 {
@@ -8601,7 +8784,7 @@ impl Module {
                     .call_properties()
                     .is_some_and(|properties| !properties.operand_bundles.is_empty())
                 || match instruction.result {
-                    Some(result) => self.value(result)?.ty == Type::Token,
+                    Some(result) => self.value(result)?.ty == TypeRef::TOKEN,
                     None => false,
                 };
         }
@@ -9293,15 +9476,17 @@ impl Module {
             (Opcode::Select, InstructionData::Select(flags))
                 if *flags == FastMathFlags::default()
                     || instruction.result.is_some_and(|result| {
-                        self.value(result)
-                            .is_ok_and(|value| supports_fast_math_type(&value.ty))
+                        self.value(result).is_ok_and(|value| {
+                            supports_fast_math_type(&self.types, &self.types[value.ty])
+                        })
                     }) => {}
             (Opcode::Select, _) => return Err(IrError::InvalidFlags),
             (Opcode::Phi, InstructionData::Phi(flags))
                 if *flags == FastMathFlags::default()
                     || instruction.result.is_some_and(|result| {
-                        self.value(result)
-                            .is_ok_and(|value| supports_fast_math_type(&value.ty))
+                        self.value(result).is_ok_and(|value| {
+                            supports_fast_math_type(&self.types, &self.types[value.ty])
+                        })
                     }) => {}
             (Opcode::Phi, _) => return Err(IrError::InvalidFlags),
             (
@@ -9332,11 +9517,13 @@ impl Module {
                     .value
                     .ok_or(IrError::BrokenLink)?;
                 let (address_space, mut shape) =
-                    gep_pointer_shape(&self.value(base)?.ty).ok_or(IrError::InvalidGep)?;
+                    gep_pointer_shape(&self.types, self.value_type(base)?)
+                        .ok_or(IrError::InvalidGep)?;
                 for &slot in instruction.operands.iter().skip(1) {
                     let index = self.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
                     if let Some(index_shape) =
-                        gep_integer_shape(&self.value(index)?.ty).ok_or(IrError::InvalidGep)?
+                        gep_integer_shape(&self.types, self.value_type(index)?)
+                            .ok_or(IrError::InvalidGep)?
                     {
                         if shape.is_some_and(|shape| shape != index_shape) {
                             return Err(IrError::InvalidGep);
@@ -9344,16 +9531,20 @@ impl Module {
                         shape = Some(index_shape);
                     }
                 }
-                let expected = match shape {
-                    Some((count, scalable)) => Type::Vector {
-                        count,
-                        scalable,
-                        element: Box::new(Type::Pointer { address_space }),
-                    },
-                    None => Type::Pointer { address_space },
-                };
+                let pointer = Type::Pointer { address_space };
                 let result = instruction.result.ok_or(IrError::BrokenLink)?;
-                if self.value(result)?.ty != expected {
+                let result_type = self.value_type(result)?;
+                let expected = match shape {
+                    Some((count, scalable)) => matches!(
+                        result_type,
+                        Type::Vector { count: lanes, scalable: lanes_scalable, element }
+                            if *lanes == count
+                                && *lanes_scalable == scalable
+                                && self.types[*element] == pointer
+                    ),
+                    None => *result_type == pointer,
+                };
+                if !expected {
                     return Err(IrError::TypeMismatch);
                 }
             }
@@ -9370,7 +9561,7 @@ impl Module {
                     .alignment
                     .is_some_and(|align| !valid_alignment(align))
                     || matches!(
-                        properties.allocated_type,
+                        self.types[properties.allocated_type],
                         Type::Void
                             | Type::Label
                             | Type::Metadata
@@ -9379,7 +9570,7 @@ impl Module {
                     )
                     || instruction.result.is_none_or(|id| {
                         !self.value(id).is_ok_and(|value| {
-                            value.ty
+                            self.types[value.ty]
                                 == (Type::Pointer {
                                     address_space: properties.address_space,
                                 })
@@ -9455,47 +9646,52 @@ impl Module {
         {
             return Err(IrError::InvalidComdat);
         }
+        // Each distinct type once: every failure is the same error.
+        let mut checked = HashSet::default();
         for ty in self
             .values
             .iter()
             .filter(|value| value.kind != ValueKind::Erased)
-            .map(|value| &value.ty)
+            .map(|value| value.ty)
             .chain(
                 self.named_types
                     .iter()
-                    .filter_map(|definition| definition.body.as_ref()),
+                    .filter_map(|definition| definition.body),
             )
             .chain(
                 self.globals
                     .iter()
                     .flatten()
-                    .map(|global| &global.value_type),
+                    .map(|global| global.value_type),
             )
             .chain(
                 self.indirect_symbols
                     .iter()
                     .flatten()
-                    .map(|symbol| &symbol.value_type),
+                    .map(|symbol| symbol.value_type),
             )
             .chain(
                 self.inline_asm
                     .iter()
-                    .map(|assembly| &assembly.function_type),
+                    .map(|assembly| assembly.function_type),
             )
             .chain(
                 self.functions
                     .iter()
                     .flatten()
-                    .map(|function| &function.return_type),
+                    .map(|function| function.return_type),
             )
             .chain(
                 self.functions
                     .iter()
                     .flatten()
-                    .flat_map(|function| function.data.iter().map(|data| &data.ty)),
+                    .flat_map(|function| function.data.iter().map(|data| data.ty)),
             )
         {
-            self.validate_type(ty).map_err(|_| IrError::InvalidType)?;
+            if checked.insert(ty) {
+                self.validate_type(&self.types[ty])
+                    .map_err(|_| IrError::InvalidType)?;
+            }
         }
         self.verify_type_annotations()?;
         self.check_attribute_uses(None)?;
@@ -9524,7 +9720,7 @@ impl Module {
                 slot,
             };
             if self.value(wrapper.value)?.kind != ValueKind::MetadataAsValue(id)
-                || self.value(wrapper.value)?.ty != Type::Metadata
+                || self.value(wrapper.value)?.ty != TypeRef::METADATA
             {
                 return Err(IrError::BrokenLink);
             }
@@ -9581,7 +9777,8 @@ impl Module {
                             .ok_or(IrError::InvalidMetadata)?;
                     }
                     MetadataValue::TypedValue { operand, ty } => {
-                        self.validate_type(ty).map_err(|_| IrError::InvalidType)?;
+                        self.validate_type(&self.types[*ty])
+                            .map_err(|_| IrError::InvalidType)?;
                         self.check_installed_operand(
                             *operand,
                             self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?,
@@ -9605,7 +9802,7 @@ impl Module {
         self.check_module_flags()?;
         for global in self.globals.iter().flatten() {
             let ty = self
-                .resolve_type(&global.value_type)
+                .resolve_type(&self.types[global.value_type])
                 .map_err(|_| IrError::InvalidType)?;
             if matches!(
                 ty,
@@ -9619,7 +9816,7 @@ impl Module {
                 .target_extension_info()
                 .is_some_and(|info| !info.can_be_global)
                 || self
-                    .contains_scalable_type(&global.value_type)
+                    .contains_scalable_type(&self.types[global.value_type])
                     .map_err(|_| IrError::InvalidType)?
             {
                 return Err(IrError::InvalidType);
@@ -9642,17 +9839,16 @@ impl Module {
         for (slot, value) in self.values.iter().enumerate() {
             if value.kind == ValueKind::Constant {
                 let ty = self
-                    .resolve_type(&value.ty)
+                    .resolve_type(&self.types[value.ty])
                     .map_err(|_| IrError::InvalidType)?;
                 if !ty.is_first_class() || matches!(ty, Type::Label) {
                     return Err(IrError::InvalidConstant);
                 }
             }
             if value.kind == ValueKind::Constant
-                && !value
-                    .constant
-                    .as_ref()
-                    .is_some_and(|constant| self.constant_fits_type(constant, &value.ty))
+                && !value.constant.as_ref().is_some_and(|constant| {
+                    self.constant_fits_type(constant, &self.types[value.ty])
+                })
             {
                 return Err(IrError::InvalidConstant);
             }
@@ -9661,7 +9857,7 @@ impl Module {
                     module: self.id,
                     slot,
                 };
-                self.aggregate_shape(&value.ty, elements.len())?;
+                self.aggregate_shape(&self.types[value.ty], elements.len())?;
                 for &element in elements {
                     if self.operand(element)?.owner != OperandOwner::Constant(owner) {
                         return Err(IrError::BrokenLink);
@@ -9698,7 +9894,7 @@ impl Module {
                 self.verify_gep_path(properties, operands)?;
                 if operands.len() > 1
                     && !self
-                        .is_type_sized(&properties.source_element_type)
+                        .is_type_sized(&self.types[properties.source_element_type])
                         .map_err(|_| IrError::InvalidType)?
                 {
                     return Err(IrError::UnsizedType);
@@ -9729,7 +9925,7 @@ impl Module {
                     self.check_installed_operand(operand, linked)?;
                     values.push(linked);
                 }
-                self.check_vector_constant_operands(&value.ty, *opcode, &values)?;
+                self.check_vector_constant_operands(&self.types[value.ty], *opcode, &values)?;
             }
             if let Some(Constant::SymbolModifier { operand, .. }) = &value.constant {
                 let owner = ValueId {
@@ -9766,7 +9962,7 @@ impl Module {
                 operands,
             }) = &value.constant
             {
-                if !integer_type(&value.ty)
+                if !integer_type(&self.types, &self.types[value.ty])
                     || !matches!(
                         opcode,
                         Opcode::Add | Opcode::Sub | Opcode::Mul | Opcode::Shl | Opcode::Xor
@@ -9811,10 +10007,10 @@ impl Module {
             self.check_global_properties(
                 global.properties(),
                 global.initializer.is_some(),
-                &global.value_type,
+                &self.types[global.value_type],
                 global.constant,
             )?;
-            if self.value(global.value)?.ty
+            if *self.value_type(global.value)?
                 != (Type::Pointer {
                     address_space: global.properties.address_space,
                 })
@@ -9888,7 +10084,7 @@ impl Module {
     ) -> Result<(), IrError> {
         self.verify_preallocated_function(function_id, StorageContractView::default())?;
         if !self
-            .resolve_type(&function.return_type)
+            .resolve_type(&self.types[function.return_type])
             .map_err(|_| IrError::InvalidType)?
             .is_valid_return_type()
         {
@@ -9896,14 +10092,14 @@ impl Module {
         }
         for &argument in function.arguments() {
             if !self
-                .resolve_type(&self.value(argument)?.ty)
+                .resolve_type(self.value_type(argument)?)
                 .map_err(|_| IrError::InvalidType)?
                 .is_first_class()
             {
                 return Err(IrError::InvalidType);
             }
         }
-        if self.value(function.value)?.ty
+        if *self.value_type(function.value)?
             != (Type::Pointer {
                 address_space: function.properties.address_space,
             })
@@ -9998,7 +10194,7 @@ impl Module {
         {
             return Err(IrError::BrokenLink);
         }
-        if matches!(form, InstructionForm::ReturnVoid) && function.return_type != Type::Void {
+        if matches!(form, InstructionForm::ReturnVoid) && function.return_type != TypeRef::VOID {
             return Err(IrError::TypeMismatch);
         }
         for &operand in instruction.operands() {
@@ -10169,6 +10365,6 @@ enum OperandVerification<'a> {
 
 /// The element types of an aggregate type: all one type, or one per field.
 enum AggregateShape<'a> {
-    Uniform(&'a Type),
-    Fields(&'a [Type]),
+    Uniform(TypeRef),
+    Fields(&'a [TypeRef]),
 }

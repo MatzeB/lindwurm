@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     Constant, IntegerConstantFold, IrError, Module, ShuffleMaskLane, Type, ValueId,
 };
@@ -179,7 +180,7 @@ fn lane_queries_check_types_ownership_constants_and_minimum_bounds() {
             Type::Vector {
                 count: 2,
                 scalable: false,
-                element: Box::new(Type::Float),
+                element: TypeRef::FLOAT,
             },
             Constant::ZeroInitializer,
         )

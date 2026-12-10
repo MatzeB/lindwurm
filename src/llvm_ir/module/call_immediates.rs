@@ -96,7 +96,10 @@ impl Module {
             properties,
             operands,
         } = constant
-            && matches!(value.ty, Type::Pointer { .. } | Type::TypedPointer { .. })
+            && matches!(
+                self.types[value.ty],
+                Type::Pointer { .. } | Type::TypedPointer { .. }
+            )
         {
             let (&base, indices) = operands.split_first().ok_or(IrError::InvalidGep)?;
             let input = self.operand(base)?.value.ok_or(IrError::BrokenLink)?;
@@ -120,7 +123,7 @@ impl Module {
                     // The reader retires folded construction temporaries. Do
                     // not let normalization erase an invalid source type.
                     if !self
-                        .is_type_sized(&properties.source_element_type)
+                        .is_type_sized(&self.types[properties.source_element_type])
                         .map_err(|_| IrError::InvalidType)?
                     {
                         return Err(IrError::UnsizedType);
@@ -139,7 +142,7 @@ impl Module {
                 ScalarConstantFold::Unevaluated
             });
         }
-        let ty = &value.ty;
+        let ty = &self.types[value.ty];
         let mut folder = IntegerFolder::new(self);
         let replacement = if matches!(ty, Type::Integer(_) | Type::Byte(_)) {
             match folder.fold(root)? {
@@ -183,7 +186,7 @@ impl Module {
         if constant.operands().is_empty() && !matches!(constant, Constant::ZeroInitializer) {
             return Ok(root);
         }
-        let ty = value.ty.clone();
+        let ty = value.ty;
         match self.fold_scalar_constant(root)? {
             ScalarConstantFold::Literal(literal) => self.add_constant_value(ty, literal),
             ScalarConstantFold::Value(value) => Ok(value),
@@ -256,12 +259,12 @@ impl Module {
             {
                 continue;
             }
-            let literal = if matches!(root.ty, Type::Integer(_) | Type::Byte(_)) {
+            let literal = if matches!(self.types[root.ty], Type::Integer(_) | Type::Byte(_)) {
                 match folder.fold(value)? {
                     IntegerConstantFold::Value(integer) => Some(Constant::Integer(integer)),
                     _ => None,
                 }
-            } else if float_width(&root.ty).is_some() {
+            } else if float_width(&self.types[root.ty]).is_some() {
                 self.fold_immediate_float(value, &mut folder)?
             } else {
                 None
@@ -270,10 +273,10 @@ impl Module {
                 literal @ (Constant::Integer(_) | Constant::Bool(_) | Constant::Floating(_)),
             ) = literal
             {
-                if !self.constant_fits_type(&literal, &root.ty) {
+                if !self.constant_fits_type(&literal, &self.types[root.ty]) {
                     return Err(IrError::InvalidConstant);
                 }
-                plan.push((slot, root.ty.clone(), literal));
+                plan.push((slot, root.ty, literal));
             }
         }
         let value_count = self.values.len();
@@ -301,7 +304,7 @@ impl Module {
         root: ValueId,
         folder: &mut IntegerFolder<'_>,
     ) -> Result<Option<Constant>, IrError> {
-        let ty = &self.value(root)?.ty;
+        let ty = self.value_type(root)?;
         let bits = float_width(ty).ok_or(IrError::TypeMismatch)?;
         let mut current = root;
         let mut seen = HashSet::default();
@@ -321,11 +324,11 @@ impl Module {
                     if matches!(source.constant, Some(Constant::Undef | Constant::Poison)) {
                         return Ok(source.constant.clone());
                     }
-                    if &source.ty == ty {
+                    if &self.types[source.ty] == ty {
                         current = input;
                         continue;
                     }
-                    if matches!(source.ty, Type::Integer(width) | Type::Byte(width) if width == bits)
+                    if matches!(self.types[source.ty], Type::Integer(width) | Type::Byte(width) if width == bits)
                     {
                         match folder.fold(input)? {
                             IntegerConstantFold::Undef => return Ok(Some(Constant::Undef)),
@@ -349,7 +352,7 @@ impl Module {
                                 }
                             }
                         }
-                    } else if float_width(&source.ty) == Some(bits)
+                    } else if float_width(&self.types[source.ty]) == Some(bits)
                         && matches!(
                             source.constant,
                             Some(Constant::Floating(0) | Constant::ZeroInitializer)

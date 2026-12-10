@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 fn function(module: &Module, name: &str) -> FunctionId {
@@ -250,7 +251,7 @@ fn invalid_handles_roles_types_and_assembly_inputs_fail_before_any_mutation() {
     let asm = module
         .add_inline_asm(
             Type::Function {
-                result: Box::new(Type::Void),
+                result: TypeRef::VOID,
                 parameters: vec![],
                 variadic: false,
             },
@@ -264,13 +265,16 @@ fn invalid_handles_roles_types_and_assembly_inputs_fail_before_any_mutation() {
     let foreign_value = other.add_integer_constant(Type::Integer(64), 1).unwrap();
     let foreign_type = other.declare_struct("foreign").unwrap();
     let foreign_type = other.named_type_ref(foreign_type).unwrap();
+    // Interning a type is no mutation of the IR; intern before the snapshot.
+    module.intern(other.ty(foreign_type).clone());
+    module.intern(Type::Integer(0));
     let before = format!("{module:?}");
     assert_eq!(
         module.set_function_return_type(foreign_function, Type::Void),
         Err(IrError::ForeignHandle)
     );
     assert_eq!(
-        module.set_function_return_type(f, foreign_type),
+        module.set_function_return_type(f, other.ty(foreign_type).clone()),
         Err(IrError::ForeignHandle)
     );
     assert_eq!(
@@ -365,7 +369,7 @@ fn native_return_reduction_composes_with_dce_and_unused_parameter_removal() {
         .append_instruction_with_operands(
             block,
             Opcode::Add,
-            Some((Type::Integer(32), Some("sum".into()))),
+            Some((TypeRef::I32, Some("sum".into()))),
             InstructionData::IntegerArithmetic(IntegerFlags::default()),
             &[x, one],
         )

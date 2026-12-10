@@ -47,7 +47,7 @@ fn rewritable(form: InstructionForm) -> bool {
 
 impl Module {
     pub(super) fn prepare_instruction_data(
-        &self,
+        &mut self,
         data: InstructionData,
     ) -> Result<InstructionData, IrError> {
         Ok(match data {
@@ -89,7 +89,8 @@ impl Module {
                 .chain(properties.input_types())
                 .chain(properties.function_type.iter())
             {
-                self.validate_type(ty).map_err(|_| IrError::InvalidType)?;
+                self.validate_type(&self.types[*ty])
+                    .map_err(|_| IrError::InvalidType)?;
             }
             self.verify_attribute_type_annotations(
                 self.call_attributes(id)?
@@ -126,9 +127,10 @@ impl Module {
         let original = self.instruction(id)?;
         let result_type = original
             .result
-            .map(|value| self.value(value).map(|value| &value.ty))
+            .map(|value| self.value(value).map(|value| &self.types[value.ty]))
             .transpose()?;
-        let new_form = InstructionForm::for_signature(&opcode, result_type, values.len())?;
+        let new_form =
+            InstructionForm::for_signature(&self.types, &opcode, result_type, values.len())?;
         if !rewritable(self.instruction_form(id)?) || !rewritable(new_form) {
             return Err(IrError::InvalidInstructionRewrite);
         }

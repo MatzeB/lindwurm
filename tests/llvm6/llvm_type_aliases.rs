@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{Module, Type};
 use llparse::{llvm_parse, llvm_print};
 
@@ -17,7 +18,7 @@ fn aliases_are_transparent_through_instructions_constants_and_metadata() {
         printed
     );
     for (_, global) in module.globals() {
-        assert!(!matches!(global.value_type, Type::Named(_)));
+        assert!(!matches!(module.ty(global.value_type), Type::Named(_)));
     }
 }
 
@@ -28,11 +29,11 @@ fn native_alias_references_share_semantic_types_and_constant_interning() {
         .add_type_definition("I", Some(Type::Integer(32)))
         .unwrap();
     let alias = module.named_type_ref(integer).unwrap();
-    assert_eq!(alias, Type::Integer(32));
+    assert_eq!(alias, TypeRef::I32);
     let value = module
         .add_integer_constant(Type::Named("I".into()), 7)
         .unwrap();
-    assert_eq!(module.value(value).unwrap().ty, Type::Integer(32));
+    assert_eq!(module.value(value).unwrap().ty, TypeRef::I32);
     assert_eq!(
         module.add_integer_constant(Type::Integer(32), 7).unwrap(),
         value
@@ -43,7 +44,7 @@ fn native_alias_references_share_semantic_types_and_constant_interning() {
         .unwrap();
     assert_eq!(
         module.named_type_ref(alias).unwrap(),
-        Type::Identified(structure)
+        module.types().lookup(&Type::Identified(structure)).unwrap()
     );
     let other = module.declare_struct("Other").unwrap();
     assert_ne!(
@@ -51,7 +52,7 @@ fn native_alias_references_share_semantic_types_and_constant_interning() {
         module.named_type_ref(other).unwrap()
     );
     module.rename_named_type(integer, "Renamed").unwrap();
-    assert_eq!(module.value(value).unwrap().ty, Type::Integer(32));
+    assert_eq!(module.value(value).unwrap().ty, TypeRef::I32);
     module.verify().unwrap();
 }
 
@@ -78,8 +79,8 @@ fn defining_a_forward_alias_normalizes_existing_values_and_interning_keys() {
     let id = module
         .add_type_definition("Later", Some(Type::Integer(32)))
         .unwrap();
-    assert_eq!(module.named_type_ref(id).unwrap(), Type::Integer(32));
-    assert_eq!(module.value(staged).unwrap().ty, Type::Integer(32));
+    assert_eq!(module.named_type_ref(id).unwrap(), TypeRef::I32);
+    assert_eq!(module.value(staged).unwrap().ty, TypeRef::I32);
     assert_eq!(
         module
             .add_constant_value(Type::Integer(32), llparse::llvm_ir::Constant::Undef)
@@ -100,15 +101,15 @@ fn cyclic_alias_binding_fails_without_rewriting_staged_declarations() {
         .add_type_definition("B", Some(Type::Named("A".into())))
         .unwrap();
     let before = [
-        module.named_type(a).unwrap().body.clone(),
-        module.named_type(b).unwrap().body.clone(),
+        module.named_type(a).unwrap().body,
+        module.named_type(b).unwrap().body,
     ];
     assert_eq!(module.bind_type_names(), Err(IrError::InvalidType));
     assert_eq!(module.named_type_ref(a), Err(IrError::InvalidType));
     assert_eq!(
         [
-            module.named_type(a).unwrap().body.clone(),
-            module.named_type(b).unwrap().body.clone()
+            module.named_type(a).unwrap().body,
+            module.named_type(b).unwrap().body
         ],
         before
     );

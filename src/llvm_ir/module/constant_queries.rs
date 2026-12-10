@@ -92,7 +92,7 @@ impl Module {
     pub fn array_constant_form(&self, value: ValueId) -> Result<ArrayConstantForm, IrError> {
         let root = self.value(value)?;
         let ty = self
-            .resolve_type(&root.ty)
+            .resolve_type(&self.types[root.ty])
             .map_err(|_| IrError::InvalidType)?;
         if !matches!(ty, Type::Array { .. }) {
             return Err(IrError::TypeMismatch);
@@ -194,7 +194,7 @@ impl Module {
                         Poison
                     } else if child_categories.contains(&Unevaluated) {
                         Unevaluated
-                    } else if matches!(self.resolve_type(&value.ty).map_err(|_| IrError::InvalidType)?, Type::Array { element, .. } if self.resolve_type(element).is_ok_and(data_element))
+                    } else if matches!(self.resolve_type(&self.types[value.ty]).map_err(|_| IrError::InvalidType)?, Type::Array { element, .. } if self.resolve_type(&self.types[*element]).is_ok_and(data_element))
                         && child_categories
                             .iter()
                             .all(|category| matches!(category, Zero | Integer | Floating))
@@ -224,7 +224,7 @@ impl Module {
                 Some(Constant::BlockAddress(_)) => Other,
                 Some(_)
                     if matches!(
-                        self.resolve_type(&value.ty)
+                        self.resolve_type(&self.types[value.ty])
                             .map_err(|_| IrError::InvalidType)?,
                         Type::Integer(_) | Type::Byte(_)
                     ) =>

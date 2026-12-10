@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 fn function(module: &Module, name: &str) -> FunctionId {
@@ -183,7 +184,7 @@ fn forward_nodes_and_inputs_can_be_completed_without_source_reconstruction() {
                 operands: vec![
                     MetadataValue::String(b"synthetic_function_entry_count".to_vec()),
                     MetadataValue::TypedValue {
-                        ty: Type::Integer(64),
+                        ty: TypeRef::I64,
                         operand,
                     },
                 ],

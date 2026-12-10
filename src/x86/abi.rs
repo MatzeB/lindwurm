@@ -805,7 +805,7 @@ pub fn plan_x86_abi(module: &mut Module, index: usize) -> Result<(), String> {
                 .arguments()
                 .iter()
                 .map(|&a| {
-                    LlvmType::from_llvm_identified(Some(data))(&data.value(a).unwrap().ty)
+                    LlvmType::from_llvm_identified(Some(data))(data.value_type(a).unwrap())
                         .unwrap_or(LlvmType::Other(String::new()))
                 })
                 .collect();
@@ -813,7 +813,7 @@ pub fn plan_x86_abi(module: &mut Module, index: usize) -> Result<(), String> {
                 .map(|i| llvm_names(source.argument_attributes(i).unwrap_or(&[])))
                 .collect();
             (
-                LlvmType::from_llvm_identified(Some(data))(&source.return_type)
+                LlvmType::from_llvm_identified(Some(data))(data.ty(source.return_type))
                     .unwrap_or(LlvmType::Other(String::new())),
                 parameter_types,
                 source.variadic,

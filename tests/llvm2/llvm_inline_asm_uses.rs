@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     CallProperties, CastProperties, Constant, FunctionId, InlineAsmProperties, InstructionData,
     IrError, MemoryProperties, MetadataNodeData, MetadataValue, Module, Opcode, OperandBundle,
@@ -9,7 +10,7 @@ fn assembly(module: &mut Module) -> ValueId {
     let id = module
         .add_inline_asm(
             Type::Function {
-                result: Box::new(Type::Void),
+                result: TypeRef::VOID,
                 parameters: vec![],
                 variadic: false,
             },
@@ -36,7 +37,7 @@ fn state(module: &Module) -> String {
         .map(|(id, value)| {
             (
                 id,
-                value.ty.clone(),
+                value.ty,
                 value.kind,
                 value.constant.clone(),
                 value.uses().to_vec(),
@@ -104,7 +105,7 @@ fn pointer_data_roles_reject_assembly_and_related_edits_roll_back() {
         if !instruction.opcode.is_call_like() {
             slots.extend(instruction.operands().iter().copied().filter(|&slot| {
                 let value = module.operand(slot).unwrap().value.unwrap();
-                module.value(value).unwrap().ty == (Type::Pointer { address_space: 0 })
+                module.value(value).unwrap().ty == TypeRef::PTR
             }));
         }
     }
@@ -136,13 +137,13 @@ fn pointer_data_roles_reject_assembly_and_related_edits_roll_back() {
 #[test]
 fn complete_constructors_reject_loads_arguments_and_bundles_before_exposing_state() {
     let mut module = Module::new();
-    let ptr = Type::Pointer { address_space: 0 };
+    let ptr = TypeRef::PTR;
     let f = module.add_function_with_type("f", Type::Void).unwrap();
     let block = module.append_block(f, Some("entry".into())).unwrap();
     let sink = module
         .add_function_signature("sink", Type::Void, false, true)
         .unwrap();
-    module.add_argument(sink, ptr.clone(), None).unwrap();
+    module.add_argument(sink, ptr, None).unwrap();
     let sink_value = module.function(sink).unwrap().value;
     let asm = assembly(&mut module);
     let before = state(&module);
@@ -150,7 +151,7 @@ fn complete_constructors_reject_loads_arguments_and_bundles_before_exposing_stat
         module.append_instruction_with_operands(
             block,
             Opcode::Load,
-            Some((ptr.clone(), Some("bad".into()))),
+            Some((ptr, Some("bad".into()))),
             InstructionData::Memory(MemoryProperties::default()),
             &[asm]
         ),
@@ -162,13 +163,13 @@ fn complete_constructors_reject_loads_arguments_and_bundles_before_exposing_stat
             block,
             Opcode::Call,
             None,
-            InstructionData::Call(Some(CallProperties::new(Type::Void, vec![ptr.clone()]))),
+            InstructionData::Call(Some(CallProperties::new(TypeRef::VOID, vec![ptr]))),
             &[sink_value, asm]
         ),
         Err(IrError::InvalidInlineAsmUse)
     );
     assert_eq!(state(&module), before);
-    let mut properties = CallProperties::new(Type::Void, vec![]);
+    let mut properties = CallProperties::new(TypeRef::VOID, vec![]);
     properties.operand_bundles.push(OperandBundle {
         tag: b"deopt".to_vec(),
         input_types: vec![ptr],
@@ -189,7 +190,7 @@ fn complete_constructors_reject_loads_arguments_and_bundles_before_exposing_stat
             block,
             Opcode::Call,
             None,
-            InstructionData::Call(Some(CallProperties::new(Type::Void, vec![]))),
+            InstructionData::Call(Some(CallProperties::new(TypeRef::VOID, vec![]))),
             &[asm],
         )
         .unwrap();
@@ -231,7 +232,7 @@ fn call_signature_edits_and_instruction_rewrites_check_operand_roles() {
     let mut expanded = properties;
     expanded.operand_bundles.push(OperandBundle {
         tag: b"extra".to_vec(),
-        input_types: vec![Type::Pointer { address_space: 0 }],
+        input_types: vec![TypeRef::PTR],
     });
     assert_eq!(
         module.set_call_properties_and_operands(call, expanded, &[callee, p, asm]),
@@ -261,10 +262,8 @@ fn metadata_cannot_wrap_or_publish_inline_assembly_addresses() {
         Err(IrError::InvalidMetadata)
     );
     assert_eq!(format!("{module:?}"), before);
-    let ptr = Type::Pointer { address_space: 0 };
-    let null = module
-        .add_constant_value(ptr.clone(), Constant::Null)
-        .unwrap();
+    let ptr = TypeRef::PTR;
+    let null = module.add_constant_value(ptr, Constant::Null).unwrap();
     let wrapper = module.add_value_as_metadata(null).unwrap();
     let wrapper_slot = match module.metadata_as_value(wrapper).unwrap().data() {
         llparse::llvm_ir::MetadataAsValueData::Value { operand, .. } => *operand,
@@ -322,7 +321,7 @@ fn shared_assembly_does_not_emit_an_address_based_use_list_directive() {
                 block,
                 Opcode::Call,
                 None,
-                InstructionData::Call(Some(CallProperties::new(Type::Void, vec![]))),
+                InstructionData::Call(Some(CallProperties::new(TypeRef::VOID, vec![]))),
                 &[asm],
             )
             .unwrap();

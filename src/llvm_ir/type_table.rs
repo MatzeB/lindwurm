@@ -242,7 +242,153 @@ impl TypeTable {
         if r.is_fixed() {
             return r;
         }
-        self.intern(from.get(r).clone())
+        let Ok(ty) = from
+            .get(r)
+            .map_children::<std::convert::Infallible>(|child| Ok(self.import(from, child)));
+        self.intern(ty)
+    }
+
+    /// A shared table of the fixed scalars only, for types whose children are all fixed.
+    pub fn fixed() -> &'static TypeTable {
+        static FIXED_TABLE: std::sync::LazyLock<TypeTable> =
+            std::sync::LazyLock::new(TypeTable::new);
+        &FIXED_TABLE
+    }
+}
+
+/// A type with a table of its own: a type outside of any module, as a parser or a test makes
+/// it.
+#[derive(Clone, Debug)]
+pub struct OwnedType {
+    pub types: TypeTable,
+    pub ty: TypeRef,
+}
+
+impl OwnedType {
+    /// `ty`, whose children are fixed scalars, in a table of its own.
+    pub fn new(ty: Type) -> Self {
+        let mut types = TypeTable::new();
+        let ty = types.intern(ty);
+        Self { types, ty }
+    }
+
+    /// The type itself.
+    pub fn get(&self) -> &Type {
+        &self.types[self.ty]
+    }
+
+    /// [`Type::validate`] in its own table.
+    pub fn validate(&self) -> Result<(), super::TypeValidationError> {
+        self.get().validate(&self.types)
+    }
+}
+
+/// Equal when the types are, each read in its own table.
+impl PartialEq for OwnedType {
+    fn eq(&self, other: &Self) -> bool {
+        let mut types = self.types.clone();
+        types.import(&other.types, other.ty) == self.ty
+    }
+}
+
+impl Eq for OwnedType {}
+
+/// Equal to a type whose children are fixed scalars when the types are.
+impl PartialEq<Type> for OwnedType {
+    fn eq(&self, other: &Type) -> bool {
+        self.types.lookup(other).is_some_and(|r| r == self.ty)
+    }
+}
+
+impl std::fmt::Display for OwnedType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.ty.display(&self.types).fmt(f)
+    }
+}
+
+/// A type together with the table its children are in, as the layout queries take it: a
+/// type or a ref of the table given with it, or an [`OwnedType`] with its own.
+pub trait LayoutType {
+    fn parts<'a>(&'a self, types: &'a TypeTable) -> (&'a TypeTable, &'a Type);
+}
+
+impl LayoutType for Type {
+    fn parts<'a>(&'a self, types: &'a TypeTable) -> (&'a TypeTable, &'a Type) {
+        (types, self)
+    }
+}
+
+impl LayoutType for TypeRef {
+    fn parts<'a>(&'a self, types: &'a TypeTable) -> (&'a TypeTable, &'a Type) {
+        (types, &types[*self])
+    }
+}
+
+impl LayoutType for OwnedType {
+    fn parts<'a>(&'a self, _: &'a TypeTable) -> (&'a TypeTable, &'a Type) {
+        (&self.types, self.get())
+    }
+}
+
+/// A type given to a module: a ref of its table, or a type it interns.
+pub trait IntoTypeRef {
+    fn into_type_ref(self, types: &mut TypeTable) -> TypeRef;
+}
+
+impl IntoTypeRef for TypeRef {
+    fn into_type_ref(self, _: &mut TypeTable) -> TypeRef {
+        self
+    }
+}
+
+impl IntoTypeRef for Type {
+    fn into_type_ref(self, types: &mut TypeTable) -> TypeRef {
+        types.intern(self)
+    }
+}
+
+impl IntoTypeRef for &TypeRef {
+    fn into_type_ref(self, _: &mut TypeTable) -> TypeRef {
+        *self
+    }
+}
+
+/// An owned type moves into a table with its children.
+impl IntoTypeRef for &OwnedType {
+    fn into_type_ref(self, types: &mut TypeTable) -> TypeRef {
+        types.import(&self.types, self.ty)
+    }
+}
+
+impl IntoTypeRef for OwnedType {
+    fn into_type_ref(self, types: &mut TypeTable) -> TypeRef {
+        types.import(&self.types, self.ty)
+    }
+}
+
+impl IntoTypeRef for &Type {
+    fn into_type_ref(self, types: &mut TypeTable) -> TypeRef {
+        match types.lookup(self) {
+            Some(r) => r,
+            None => types.intern(self.clone()),
+        }
+    }
+}
+
+/// A type, or a reference to one in a table: what the queries that only read a type take.
+pub trait TypeLike {
+    fn get_in<'a>(&'a self, types: &'a TypeTable) -> &'a Type;
+}
+
+impl TypeLike for Type {
+    fn get_in<'a>(&'a self, _: &'a TypeTable) -> &'a Type {
+        self
+    }
+}
+
+impl TypeLike for TypeRef {
+    fn get_in<'a>(&'a self, types: &'a TypeTable) -> &'a Type {
+        &types[*self]
     }
 }
 

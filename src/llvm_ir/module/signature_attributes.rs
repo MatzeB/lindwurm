@@ -88,8 +88,8 @@ impl Module {
         else {
             return Ok(true); // Deferred aliases are checked again by verify.
         };
-        if self.bind_type(source).map_err(|_| IrError::InvalidType)?
-            == self.bind_type(dest).map_err(|_| IrError::InvalidType)?
+        if self.bound_shape(source).map_err(|_| IrError::InvalidType)?
+            == self.bound_shape(dest).map_err(|_| IrError::InvalidType)?
         {
             return Ok(true);
         }
@@ -121,7 +121,7 @@ impl Module {
                     else {
                         unreachable!()
                     };
-                    let Some(element) = self.attribute_type(element)? else {
+                    let Some(element) = self.attribute_type(&self.types[*element])? else {
                         return Ok(None);
                     };
                     // LLVM's primitive size query reports zero for pointers;
@@ -153,7 +153,7 @@ impl Module {
                     element,
                 },
             ) => {
-                let Some(element) = self.attribute_type(element)? else {
+                let Some(element) = self.attribute_type(&self.types[*element])? else {
                     return Ok(true);
                 };
                 let bits = match element {
@@ -255,7 +255,7 @@ impl Module {
             *attributes.get_mut(index).ok_or(IrError::InvalidHandle)? = proposed;
         }
         self.check_parameter_attribute_signature(
-            &function.return_type,
+            &self.types[function.return_type],
             &parameters,
             &attributes,
             SignatureAttributeContext::Function,
@@ -267,13 +267,17 @@ impl Module {
         properties: &CallProperties,
         statepoint: Option<bool>,
     ) -> Result<(), IrError> {
-        let fixed_parameters = match properties.function_type.as_ref() {
+        let fixed_parameters = match properties.function_type.map(|ty| &self.types[ty]) {
             Some(Type::Function { parameters, .. }) => parameters.len(),
             _ => properties.argument_types.len(),
         };
         self.check_parameter_attribute_signature(
-            &properties.return_type,
-            &properties.argument_types.iter().collect::<Vec<_>>(),
+            &self.types[properties.return_type],
+            &properties
+                .argument_types
+                .iter()
+                .map(|&ty| &self.types[ty])
+                .collect::<Vec<_>>(),
             &properties
                 .argument_attributes
                 .iter()

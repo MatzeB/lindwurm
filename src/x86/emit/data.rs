@@ -23,7 +23,7 @@ use super::format::{
 };
 use crate::llvm_ir::{
     ComdatSelectionKind, Constant, DataLayout, FunctionId, GlobalId, Linkage, Module as IrModule,
-    ModuleItem, Opcode, OperandId, Type, ValueId, ValueKind, Visibility,
+    ModuleItem, Opcode, OperandId, Type, TypeTable, ValueId, ValueKind, Visibility,
 };
 use crate::llvm_print::ValuePrinter;
 
@@ -259,8 +259,8 @@ impl<'a> Evaluator<'a> {
         Ok(self.ir.value(value).map_err(ir_err)?.constant.as_ref())
     }
 
-    fn type_of(&self, value: ValueId) -> Result<Type> {
-        Ok(self.ir.value(value).map_err(ir_err)?.ty.clone())
+    fn type_of(&self, value: ValueId) -> Result<&'a Type> {
+        self.ir.value_type(value).map_err(ir_err)
     }
 
     fn is_zeros(&self, value: ValueId) -> Result<bool> {
@@ -270,8 +270,15 @@ impl<'a> Evaluator<'a> {
         ))
     }
 
-    fn resolve(&self, ty: &Type) -> Result<Type> {
-        self.layout.resolve_named(ty).map_err(ir_err)
+    /// `ty` of the module with its name resolved: only its top level, whose children may
+    /// be in another table.
+    fn resolve(&self, ty: &'a Type) -> Result<&'a Type> {
+        Ok(self.resolve_in(self.ir.types(), ty)?.1)
+    }
+
+    /// `ty` of `types` with its name resolved, and the table it is in then.
+    fn resolve_in(&self, types: &'a TypeTable, ty: &'a Type) -> Result<(&'a TypeTable, &'a Type)> {
+        self.layout.resolve_named(types, ty).map_err(ir_err)
     }
 
     fn evaluate(&mut self, value: ValueId) -> Result<Relocatable> {
@@ -330,7 +337,11 @@ impl<'a> Evaluator<'a> {
                 if *opcode == Opcode::Trunc {
                     let inner = self.evaluate(operand)?;
                     if !inner.symbolic() {
-                        let bits = self.layout.store_size(&v.ty).map_err(ir_err)? * 8;
+                        let bits = self
+                            .layout
+                            .store_size(self.ir.types(), self.ir.ty(v.ty))
+                            .map_err(ir_err)?
+                            * 8;
                         let mask = (BigInt::from(1) << bits) - 1;
                         return Ok(Relocatable::number(inner.offset & mask));
                     }
@@ -371,12 +382,12 @@ impl<'a> Evaluator<'a> {
             } => {
                 let vector = self.operand(operands[0])?;
                 let index = self.operand(operands[1])?;
-                let ty = self.resolve(&self.type_of(vector)?)?;
+                let ty = self.resolve(self.type_of(vector)?)?;
                 let Some(Constant::Integer(index)) = self.constant(index)? else {
                     return Err("extractelement with a variable index".into());
                 };
                 let index = index.as_bigint().to_usize().ok_or("bad index")?;
-                let elements = self.elements(vector, &ty)?;
+                let elements = self.elements(vector, ty)?;
                 elements
                     .get(index)
                     .cloned()
@@ -423,24 +434,24 @@ impl<'a> Evaluator<'a> {
             }) => {
                 let operands = self.operands(value)?;
                 let (first, second, mask) = (operands[0], operands[1], operands[2]);
-                let first_type = self.resolve(&self.type_of(first)?)?;
-                let mut inputs = self.elements(first, &first_type)?;
-                inputs.extend(self.elements(second, &first_type)?);
-                let mask_type = self.resolve(&self.type_of(mask)?)?;
+                let first_type = self.resolve(self.type_of(first)?)?;
+                let mut inputs = self.elements(first, first_type)?;
+                inputs.extend(self.elements(second, first_type)?);
+                let mask_type = self.resolve(self.type_of(mask)?)?;
                 let mask_undef = matches!(
                     self.constant(mask)?,
                     Some(Constant::Undef | Constant::Poison)
                 );
                 let Type::Vector {
                     count: mask_count, ..
-                } = &mask_type
+                } = mask_type
                 else {
                     return Err("bad shuffle mask".into());
                 };
                 let picks = if mask_undef {
                     vec![Relocatable::number(BigInt::from(-1)); *mask_count as usize]
                 } else {
-                    self.elements_lenient(mask, &mask_type)?
+                    self.elements_lenient(mask, mask_type)?
                 };
                 Ok(picks
                     .into_iter()
@@ -467,9 +478,9 @@ impl<'a> Evaluator<'a> {
                 operand,
             }) => {
                 let operand = self.operand(*operand)?;
-                let operand_type = self.resolve(&self.type_of(operand)?)?;
+                let operand_type = self.resolve(self.type_of(operand)?)?;
                 if matches!(operand_type, Type::Vector { .. }) {
-                    return self.elements(operand, &operand_type);
+                    return self.elements(operand, operand_type);
                 }
                 Err("Cannot emit vector Cast".into())
             }
@@ -482,9 +493,9 @@ impl<'a> Evaluator<'a> {
 
     /// The integer in lane `lane` of an index operand, a vector's element or a scalar.
     fn lane_integer(&mut self, value: ValueId, lane: usize) -> Result<BigInt> {
-        let ty = self.resolve(&self.type_of(value)?)?;
+        let ty = self.resolve(self.type_of(value)?)?;
         let relocatable = if matches!(ty, Type::Vector { .. }) {
-            self.elements(value, &ty)?.swap_remove(lane)
+            self.elements(value, ty)?.swap_remove(lane)
         } else {
             self.evaluate(value)?
         };
@@ -501,38 +512,39 @@ impl<'a> Evaluator<'a> {
         };
         let operands = self.operands(value)?;
         let result_type = self.type_of(value)?;
-        let address_space = match &result_type {
-            Type::Vector { element, .. } => match **element {
-                Type::Pointer { address_space } => address_space,
+        let address_space = match result_type {
+            Type::Vector { element, .. } => match self.ir.ty(*element) {
+                Type::Pointer { address_space } => *address_space,
                 _ => 0,
             },
             Type::Pointer { address_space } => *address_space,
             _ => 0,
         };
         let bits = self.layout.index_size_bits(address_space).map_err(ir_err)?;
-        let base_type = self.resolve(&self.type_of(operands[0])?)?;
+        let base_type = self.resolve(self.type_of(operands[0])?)?;
         let base = if matches!(base_type, Type::Vector { .. }) {
-            self.elements(operands[0], &base_type)?.swap_remove(lane)
+            self.elements(operands[0], base_type)?.swap_remove(lane)
         } else {
             self.evaluate(operands[0])?
         };
-        let mut current = properties.source_element_type.clone();
+        let (mut types, mut current) =
+            (self.ir.types(), self.ir.ty(properties.source_element_type));
         let mut constant = BigInt::zero();
         for (position, &index) in operands[1..].iter().enumerate() {
             let literal = self.lane_integer(index, lane)?;
             let stride = if position == 0 {
-                self.layout.alloc_size(&current).map_err(ir_err)?
+                self.layout.alloc_size(types, current).map_err(ir_err)?
             } else {
-                current = self.resolve(&current)?;
-                match current.clone() {
+                (types, current) = self.resolve_in(types, current)?;
+                match current {
                     Type::Struct { fields, .. } => {
                         let field = literal.to_usize().ok_or("bad struct index")?;
                         constant += self
                             .layout
-                            .struct_layout(&current)
+                            .struct_layout(types, current)
                             .map_err(ir_err)?
                             .field_offsets[field];
-                        current = fields.get(field).ok_or("bad struct index")?.clone();
+                        current = &types[*fields.get(field).ok_or("bad struct index")?];
                         continue;
                     }
                     Type::Array { element, .. }
@@ -541,8 +553,8 @@ impl<'a> Evaluator<'a> {
                         scalable: false,
                         ..
                     } => {
-                        current = *element;
-                        self.layout.alloc_size(&current).map_err(ir_err)?
+                        current = &types[*element];
+                        self.layout.alloc_size(types, current).map_err(ir_err)?
                     }
                     _ => return Err("bad getelementptr type".into()),
                 }
@@ -626,8 +638,8 @@ impl<'a, 'o> DataWriter<'a, 'o> {
         }
     }
 
-    fn scalar(&mut self, value: &Relocatable, ty: &Type) -> Result<()> {
-        let size = self.eval.layout.store_size(ty).map_err(ir_err)?;
+    fn scalar(&mut self, value: &Relocatable, types: &TypeTable, ty: &Type) -> Result<()> {
+        let size = self.eval.layout.store_size(types, ty).map_err(ir_err)?;
         if !value.symbolic() {
             self.integer(&value.offset, size);
             return Ok(());
@@ -642,10 +654,10 @@ impl<'a, 'o> DataWriter<'a, 'o> {
     }
 
     /// `constant`, taking exactly the allocation size of `ty`.
-    fn constant(&mut self, constant: ValueId, ty: &Type) -> Result<()> {
-        let ty = self.eval.resolve(ty)?;
+    fn constant(&mut self, constant: ValueId, types: &'a TypeTable, ty: &'a Type) -> Result<()> {
+        let (types, ty) = self.eval.resolve_in(types, ty)?;
         let layout = self.eval.layout;
-        let size = layout.alloc_size(&ty).map_err(ir_err)?;
+        let size = layout.alloc_size(types, ty).map_err(ir_err)?;
         let start = self.written;
         let kind = self.eval.constant(constant)?;
         if self.eval.is_zeros(constant)? {
@@ -665,14 +677,14 @@ impl<'a, 'o> DataWriter<'a, 'o> {
                 );
             }
         } else {
-            match &ty {
+            match ty {
                 Type::Array { element, .. } => {
                     for item in self.eval.operands(constant)? {
-                        self.constant(item, element)?;
+                        self.constant(item, types, &types[*element])?;
                     }
                 }
                 Type::Struct { fields, .. } => {
-                    let struct_layout = layout.struct_layout(&ty).map_err(ir_err)?;
+                    let struct_layout = layout.struct_layout(types, ty).map_err(ir_err)?;
                     let items = self.eval.operands(constant)?;
                     for ((item, offset), field) in items
                         .into_iter()
@@ -680,17 +692,18 @@ impl<'a, 'o> DataWriter<'a, 'o> {
                         .zip(fields)
                     {
                         self.add_zeros((start + offset).saturating_sub(self.written));
-                        self.constant(item, field)?;
+                        self.constant(item, types, &types[*field])?;
                     }
                 }
                 Type::Vector { element, .. } => {
                     // Elements are packed at their bit width, without the padding the
                     // allocation size would add: `<9 x i1>` takes two bytes.
-                    let elements = self.eval.elements(constant, &ty)?;
-                    let width = layout.size_in_bits(element).map_err(ir_err)?;
-                    if width == 8 * layout.store_size(element).map_err(ir_err)? {
+                    let elements = self.eval.elements(constant, ty)?;
+                    let element = &types[*element];
+                    let width = layout.size_in_bits(types, element).map_err(ir_err)?;
+                    if width == 8 * layout.store_size(types, element).map_err(ir_err)? {
                         for item in &elements {
-                            self.scalar(item, element)?;
+                            self.scalar(item, types, element)?;
                         }
                     } else {
                         let mut bits = BigInt::zero();
@@ -703,13 +716,13 @@ impl<'a, 'o> DataWriter<'a, 'o> {
                             let masked = &item.offset & ((BigInt::from(1) << width) - 1);
                             bits |= masked << (index as u64 * width);
                         }
-                        let store = layout.store_size(&ty).map_err(ir_err)?;
+                        let store = layout.store_size(types, ty).map_err(ir_err)?;
                         self.integer(&bits, store);
                     }
                 }
                 _ => {
                     let value = self.eval.evaluate(constant)?;
-                    self.scalar(&value, &ty)?;
+                    self.scalar(&value, types, ty)?;
                 }
             }
         }
@@ -895,7 +908,7 @@ impl<'a, 'o> Emitter<'a, 'o> {
             Some(alignment) if alignment != 0 => Ok(alignment),
             _ => self
                 .layout
-                .abi_alignment(&global.value_type)
+                .abi_alignment(self.ir.types(), self.ir.ty(global.value_type))
                 .map_err(ir_err),
         }
     }
@@ -1106,8 +1119,11 @@ impl<'a, 'o> Emitter<'a, 'o> {
     ) -> Result<()> {
         let format = self.format;
         let global = self.ir.global(id).map_err(ir_err)?;
-        let value_type = global.value_type.clone();
-        let size = self.layout.alloc_size(&value_type).map_err(ir_err)?;
+        let value_type = self.ir.ty(global.value_type);
+        let size = self
+            .layout
+            .alloc_size(self.ir.types(), value_type)
+            .map_err(ir_err)?;
         let alignment = self.alignment(id)?;
         let mut linkage = global.properties().linkage;
         if linkage == Linkage::Common {
@@ -1133,7 +1149,7 @@ impl<'a, 'o> Emitter<'a, 'o> {
             bwrite!(self.out, "{}:\n", Raw(symbol));
             let evaluator = self.evaluator();
             let mut writer = DataWriter::new(self.out, evaluator);
-            writer.constant(initializer, &value_type)?;
+            writer.constant(initializer, self.ir.types(), value_type)?;
             writer.finish();
             debug_assert_eq!(writer.written, size);
             self.out
@@ -1164,7 +1180,7 @@ impl<'a, 'o> Emitter<'a, 'o> {
             bwrite!(self.out, "{}:\n", image);
             let evaluator = self.evaluator();
             let mut writer = DataWriter::new(self.out, evaluator);
-            writer.constant(initializer, &value_type)?;
+            writer.constant(initializer, self.ir.types(), value_type)?;
             writer.finish();
         }
         self.out
@@ -1217,8 +1233,11 @@ impl<'a, 'o> Emitter<'a, 'o> {
         if properties.thread_local.is_some() {
             return self.emit_thread_local(id, &symbol, initializer);
         }
-        let value_type = global.value_type.clone();
-        let size = self.layout.alloc_size(&value_type).map_err(ir_err)?;
+        let value_type = self.ir.ty(global.value_type);
+        let size = self
+            .layout
+            .alloc_size(self.ir.types(), value_type)
+            .map_err(ir_err)?;
         let alignment = self.alignment(id)?;
         if linkage == Linkage::Common {
             if !format.global_prefix.is_empty() {
@@ -1247,7 +1266,7 @@ impl<'a, 'o> Emitter<'a, 'o> {
         bwrite!(self.out, "{}:\n", symbol);
         let evaluator = self.evaluator();
         let mut writer = DataWriter::new(self.out, evaluator);
-        writer.constant(initializer, &value_type)?;
+        writer.constant(initializer, self.ir.types(), value_type)?;
         writer.finish();
         if writer.written != size {
             return Err(format!(

@@ -1,4 +1,5 @@
 use llparse::llvm_analysis::recurrence::MinMaxKind;
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     Constant, DataLayout, FunctionId, InstructionId, IntegerConstantFold, IntegerFlags, Module,
     Opcode, Type, ValueId, ValueKind,
@@ -267,7 +268,7 @@ fn folds_constants_reuses_plain_ops_and_hoists_only_available_values() {
         .insert_instruction_with_operands_before(
             anchor,
             Opcode::Add,
-            Some((Type::Integer(64), Some("flagged".into()))),
+            Some((TypeRef::I64, Some("flagged".into()))),
             llparse::llvm_ir::InstructionData::IntegerArithmetic(IntegerFlags {
                 nsw: true,
                 ..Default::default()

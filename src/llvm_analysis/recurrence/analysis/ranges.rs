@@ -111,7 +111,7 @@ impl LoopRecurrences<'_> {
         let ty = self
             .expressions
             .module
-            .resolve_type(&self.expressions.module.value(lhs)?.ty)?;
+            .resolve_type(self.expressions.module.value_type(lhs)?)?;
         if !matches!(ty, Type::Integer(_) | Type::Byte(_)) {
             return Ok(());
         }

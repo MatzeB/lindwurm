@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     Constant, FastMathFlags, InstructionData, IrError, Module, Opcode, Type, ValueId,
 };
@@ -138,7 +139,7 @@ fn native_shared_dags_are_iterative_and_deduplicate_repeated_block_addresses() {
             .append_instruction_with_operands(
                 entry,
                 Opcode::Select,
-                Some((Type::Pointer { address_space: 0 }, None)),
+                Some((TypeRef::PTR, None)),
                 InstructionData::Select(FastMathFlags::default()),
                 &[c, root, root],
             )
@@ -185,12 +186,7 @@ fn foreign_nonpointer_and_unfilled_inputs_return_errors_without_changes() {
     let f = m.functions().next().unwrap().0;
     let staged = m.append_block(f, Some("staged".into())).unwrap();
     let id = m
-        .append_instruction(
-            staged,
-            Opcode::Select,
-            Some((Type::Pointer { address_space: 0 }, None)),
-            3,
-        )
+        .append_instruction(staged, Opcode::Select, Some((TypeRef::PTR, None)), 3)
         .unwrap();
     let root = m.instruction(id).unwrap().result.unwrap();
     let before = format!("{m:?}");
@@ -216,7 +212,7 @@ fn completeness_does_not_claim_same_function_destination_validity() {
         .append_instruction_with_operands(
             f_entry,
             Opcode::Select,
-            Some((Type::Pointer { address_space: 0 }, None)),
+            Some((TypeRef::PTR, None)),
             InstructionData::Select(FastMathFlags::default()),
             &[c, a, b],
         )

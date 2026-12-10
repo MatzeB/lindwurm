@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 const DECL: &str = "declare void @llvm.experimental.noalias.scope.decl(metadata)\n";
@@ -288,8 +289,8 @@ fn exhaustive_four_block_cfgs_match_an_independent_path_removal_oracle() {
                             Opcode::Call,
                             None,
                             InstructionData::Call(Some(CallProperties::new(
-                                Type::Void,
-                                vec![Type::Metadata],
+                                TypeRef::VOID,
+                                vec![TypeRef::METADATA],
                             ))),
                             &[callee, argument],
                         )

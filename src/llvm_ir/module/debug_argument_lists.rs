@@ -8,11 +8,14 @@ impl Module {
         for &value in values {
             let data = self.value(value)?;
             if matches!(data.kind, ValueKind::InlineAsm(_))
-                || matches!(data.ty, Type::Void | Type::Metadata | Type::Function { .. })
+                || matches!(
+                    self.types[data.ty],
+                    Type::Void | Type::Metadata | Type::Function { .. }
+                )
             {
                 return Err(IrError::InvalidMetadata);
             }
-            self.check_type_structure(&data.ty)?;
+            self.check_type_structure(&self.types[data.ty])?;
             if let Some(function) = self.value_function(value)? {
                 if scope.is_some_and(|scope| scope != function) {
                     return Err(IrError::CrossFunction);
@@ -42,7 +45,7 @@ impl Module {
             return Err(IrError::InvalidMetadata);
         }
         let data = metadata.data.as_ref().unwrap();
-        data.validate_types()?;
+        data.validate_types(&self.types)?;
         data.validate_debug(metadata.distinct)?;
         self.check_metadata_inputs(node, data)?;
         let mut slots = vec![];
@@ -161,7 +164,7 @@ impl Module {
             fields.push((
                 None,
                 MetadataValue::TypedValue {
-                    ty: self.values[value.slot].ty.clone(),
+                    ty: self.values[value.slot].ty,
                     operand: slot,
                 },
             ));

@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     Constant, IntegerConstantFold, IrError, Module, Opcode, ShuffleMaskLane, Type, ValueId,
 };
@@ -157,12 +158,12 @@ fn scalable_broadcasts_are_uniform_even_when_the_selected_input_is_not() {
     let input = Type::Vector {
         count: 1,
         scalable: true,
-        element: Box::new(Type::Integer(32)),
+        element: TypeRef::I32,
     };
     let output = Type::Vector {
         count: 4,
         scalable: true,
-        element: Box::new(Type::Integer(32)),
+        element: TypeRef::I32,
     };
     let poison = module
         .add_constant_value(input.clone(), Constant::Poison)
@@ -207,17 +208,11 @@ fn deeply_nested_shuffle_dependencies_stay_iterative_and_symbolic_lanes_unknown(
     .unwrap();
     let mut value = global(&module, 0);
     let mask = global(&module, 1);
-    let ty = module.value(value).unwrap().ty.clone();
-    let poison = module
-        .add_constant_value(ty.clone(), Constant::Poison)
-        .unwrap();
+    let ty = module.value(value).unwrap().ty;
+    let poison = module.add_constant_value(ty, Constant::Poison).unwrap();
     for _ in 0..256 {
         value = module
-            .add_vector_operation_constant(
-                ty.clone(),
-                Opcode::ShuffleVector,
-                vec![value, poison, mask],
-            )
+            .add_vector_operation_constant(ty, Opcode::ShuffleVector, vec![value, poison, mask])
             .unwrap();
     }
     assert_eq!(module.fold_integer_vector_lane(value, 0), Ok(number("7")));
@@ -234,12 +229,12 @@ fn whole_poison_masks_do_not_expand_large_vectors() {
     let input = Type::Vector {
         count: 1,
         scalable: false,
-        element: Box::new(Type::Integer(32)),
+        element: TypeRef::I32,
     };
     let output = Type::Vector {
         count: 1_000_000,
         scalable: false,
-        element: Box::new(Type::Integer(32)),
+        element: TypeRef::I32,
     };
     let source = module
         .add_constant_value(input, Constant::ZeroInitializer)

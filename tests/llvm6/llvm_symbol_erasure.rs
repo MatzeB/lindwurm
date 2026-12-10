@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     Constant, FunctionId, GlobalId, GlobalProperties, IndirectSymbolKind, IndirectSymbolProperties,
     IrError, Module, OperandOwner, Type, ValueId, ValueKind,
@@ -81,10 +82,8 @@ fn mixed_function_variable_alias_and_ifunc_sets_retire_with_stable_survivors() {
 #[test]
 fn native_mutual_initializers_retire_dependent_constants_and_wrappers() {
     let mut module = Module::new();
-    let ptr = Type::Pointer { address_space: 0 };
-    let a = module
-        .add_global_definition("a", ptr.clone(), false)
-        .unwrap();
+    let ptr = TypeRef::PTR;
+    let a = module.add_global_definition("a", ptr, false).unwrap();
     let b = module.add_global_definition("b", ptr, false).unwrap();
     let av = module.global(a).unwrap().value;
     let bv = module.global(b).unwrap().value;
@@ -210,13 +209,13 @@ fn staged_foreign_stale_wrong_kind_and_empty_selections_have_checked_semantics()
         Err(IrError::InvalidGlobalValue)
     );
     assert!(module.global(g).is_ok());
-    let ptr = Type::Pointer { address_space: 0 };
+    let ptr = TypeRef::PTR;
     let alias = module
         .add_indirect_symbol(
             "a",
             IndirectSymbolKind::Alias,
             Type::Integer(32),
-            ptr.clone(),
+            ptr,
             IndirectSymbolProperties::default(),
         )
         .unwrap();
@@ -225,7 +224,7 @@ fn staged_foreign_stale_wrong_kind_and_empty_selections_have_checked_semantics()
             "i",
             IndirectSymbolKind::IFunc,
             Type::Function {
-                result: Box::new(Type::Void),
+                result: TypeRef::VOID,
                 parameters: vec![],
                 variadic: false,
             },

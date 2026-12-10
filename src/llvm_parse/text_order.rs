@@ -169,9 +169,11 @@ fn is_sized(graph: &Module, ty: &Type, visiting: &mut Vec<usize>) -> bool {
     match ty {
         Type::Vector {
             scalable, element, ..
-        } => !scalable && is_sized(graph, element, visiting),
-        Type::Array { element, .. } => is_sized(graph, element, visiting),
-        Type::Struct { fields, .. } => fields.iter().all(|field| is_sized(graph, field, visiting)),
+        } => !scalable && is_sized(graph, graph.ty(*element), visiting),
+        Type::Array { element, .. } => is_sized(graph, graph.ty(*element), visiting),
+        Type::Struct { fields, .. } => fields
+            .iter()
+            .all(|field| is_sized(graph, graph.ty(*field), visiting)),
         Type::Named(_) => false,
         Type::Identified(id) => {
             if is_opaque_struct(graph, ty) || visiting.contains(&id.definition_index()) {
@@ -180,12 +182,12 @@ fn is_sized(graph: &Module, ty: &Type, visiting: &mut Vec<usize>) -> bool {
             let Some(body) = graph
                 .named_type(*id)
                 .ok()
-                .and_then(|definition| definition.body.clone())
+                .and_then(|definition| definition.body)
             else {
                 return false;
             };
             visiting.push(id.definition_index());
-            let sized = is_sized(graph, &body, visiting);
+            let sized = is_sized(graph, graph.ty(body), visiting);
             visiting.pop();
             sized
         }

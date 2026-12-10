@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     Constant, ConstantPredicate, GepProperties, IcmpPredicate, InlineAsmProperties, IrError,
     Module, Opcode, Type, ValueId,
@@ -8,7 +9,7 @@ fn assembly(module: &mut Module) -> ValueId {
     let id = module
         .add_inline_asm(
             Type::Function {
-                result: Box::new(Type::Void),
+                result: TypeRef::VOID,
                 parameters: vec![],
                 variadic: false,
             },
@@ -20,7 +21,7 @@ fn assembly(module: &mut Module) -> ValueId {
 }
 fn gep() -> GepProperties {
     GepProperties {
-        source_element_type: Type::Integer(8),
+        source_element_type: TypeRef::I8,
         inbounds: false,
         nusw: false,
         nuw: false,
@@ -55,26 +56,34 @@ fn inline_assembly_is_not_a_constant_cast_operand() {
 fn all_pointer_constant_builders_reject_nonconstants_before_allocating() {
     let mut module = Module::new();
     let asm = assembly(&mut module);
-    let ptr = Type::Pointer { address_space: 0 };
-    let null = module
-        .add_constant_value(ptr.clone(), Constant::Null)
-        .unwrap();
+    let ptr = TypeRef::PTR;
+    let null = module.add_constant_value(ptr, Constant::Null).unwrap();
     let index = module.add_integer_constant(Type::Integer(32), 0).unwrap();
     let vector_ty = Type::Vector {
         count: 2,
         scalable: false,
-        element: Box::new(ptr.clone()),
+        element: ptr,
     };
     let vector = module
         .add_aggregate_constant(vector_ty.clone(), vec![null, null])
         .unwrap();
+    // Interning a type is no mutation of the IR; intern before the snapshot.
+    module.intern(Type::Array {
+        count: 2,
+        element: ptr,
+    });
+    module.intern(Type::Vector {
+        count: 2,
+        scalable: true,
+        element: ptr,
+    });
     let before = format!("{module:?}");
     for operation in 0..7 {
         let result = match operation {
             0 => module.add_aggregate_constant(
                 Type::Array {
                     count: 2,
-                    element: Box::new(ptr.clone()),
+                    element: ptr,
                 },
                 vec![null, asm],
             ),
@@ -82,12 +91,12 @@ fn all_pointer_constant_builders_reject_nonconstants_before_allocating() {
                 Type::Vector {
                     count: 2,
                     scalable: true,
-                    element: Box::new(ptr.clone()),
+                    element: ptr,
                 },
                 asm,
             ),
             2 => module.add_splat_constant(vector_ty.clone(), asm),
-            3 => module.add_gep_constant(ptr.clone(), gep(), vec![asm, index]),
+            3 => module.add_gep_constant(ptr, gep(), vec![asm, index]),
             4 => module
                 .add_compare_constant(ConstantPredicate::Integer(IcmpPredicate::Eq), [null, asm]),
             5 => module.add_vector_operation_constant(
@@ -111,10 +120,8 @@ fn all_pointer_constant_builders_reject_nonconstants_before_allocating() {
 fn constant_operand_edits_and_batches_reject_assembly_without_changing_links_or_hints() {
     let mut module = Module::new();
     let asm = assembly(&mut module);
-    let ptr = Type::Pointer { address_space: 0 };
-    let null = module
-        .add_constant_value(ptr.clone(), Constant::Null)
-        .unwrap();
+    let ptr = TypeRef::PTR;
+    let null = module.add_constant_value(ptr, Constant::Null).unwrap();
     let other = module
         .add_global_declaration("other", Type::Integer(8), false)
         .unwrap();
@@ -123,7 +130,7 @@ fn constant_operand_edits_and_batches_reject_assembly_without_changing_links_or_
         .add_aggregate_constant(
             Type::Array {
                 count: 2,
-                element: Box::new(ptr),
+                element: ptr,
             },
             vec![null, null],
         )
@@ -168,7 +175,7 @@ fn alias_and_ifunc_targets_require_constants_too() {
             Type::Integer(8)
         } else {
             Type::Function {
-                result: Box::new(Type::Void),
+                result: TypeRef::VOID,
                 parameters: vec![],
                 variadic: false,
             }
@@ -214,24 +221,22 @@ fn foreign_stale_and_function_local_inputs_retain_checked_handle_and_scope_error
     let mut module = Module::new();
     let mut foreign = Module::new();
     let asm = assembly(&mut foreign);
-    let ptr = Type::Pointer { address_space: 0 };
+    let ptr = TypeRef::PTR;
     let before = format!("{module:?}");
     assert_eq!(
-        module.add_cast_constant(ptr.clone(), Opcode::BitCast, asm),
+        module.add_cast_constant(ptr, Opcode::BitCast, asm),
         Err(IrError::ForeignHandle)
     );
     assert_eq!(format!("{module:?}"), before);
     let f = module.add_function_with_type("f", Type::Void).unwrap();
-    let local = module.add_argument(f, ptr.clone(), None).unwrap();
+    let local = module.add_argument(f, ptr, None).unwrap();
     let before = format!("{module:?}");
     assert_eq!(
-        module.add_cast_constant(ptr.clone(), Opcode::BitCast, local),
+        module.add_cast_constant(ptr, Opcode::BitCast, local),
         Err(IrError::CrossFunction)
     );
     assert_eq!(format!("{module:?}"), before);
-    let stale = module
-        .add_constant_value(ptr.clone(), Constant::Null)
-        .unwrap();
+    let stale = module.add_constant_value(ptr, Constant::Null).unwrap();
     module.erase_constant(stale).unwrap();
     let before = format!("{module:?}");
     assert_eq!(

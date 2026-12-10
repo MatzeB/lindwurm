@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 fn function(module: &Module, name: &str) -> FunctionId {
@@ -296,7 +297,7 @@ fn context_metadata_local_uses_pin_a_body_until_explicitly_repaired() {
             false,
             MetadataNodeData::Tuple {
                 operands: vec![MetadataValue::TypedValue {
-                    ty: Type::Integer(32),
+                    ty: TypeRef::I32,
                     operand: slot,
                 }],
             },
@@ -333,7 +334,7 @@ fn staged_bodies_and_noop_declarations_keep_lifecycle_operations_composable() {
         .append_instruction(
             entry,
             Opcode::Add,
-            Some((Type::Integer(32), Some("unfinished".into()))),
+            Some((TypeRef::I32, Some("unfinished".into()))),
             2,
         )
         .unwrap();

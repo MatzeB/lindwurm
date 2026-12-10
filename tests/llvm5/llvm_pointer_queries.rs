@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 fn named(module: &Module, name: &str) -> ValueId {
@@ -64,7 +65,7 @@ fn instruction_pointer_walks_stop_at_offsets_dynamic_indices_and_integer_casts()
 #[test]
 fn constant_pointer_walks_follow_aliases_only_when_requested_and_keep_ifuncs() {
     let mut module = llvm_parse::parse_module("@data = global i8 0\n@a = alias i8, ptr @data\n@b = alias i8, ptr getelementptr (i8, ptr @a, i64 0)\n@dynamic = ifunc void (), ptr @resolver\ndefine ptr @resolver() {\nentry:\n ret ptr null\n}\n").unwrap();
-    let ptr = Type::Pointer { address_space: 0 };
+    let ptr = TypeRef::PTR;
     let b = named(&module, "b");
     let cast = module
         .add_cast_constant(Type::Pointer { address_space: 1 }, Opcode::AddrSpaceCast, b)
@@ -138,11 +139,11 @@ fn returned_argument_queries_cover_invoke_and_callbr() {
 #[test]
 fn native_staged_links_cycles_and_handles_are_checked_without_mutation() {
     let mut module = Module::new();
-    let ptr = Type::Pointer { address_space: 0 };
-    let f = module.add_function_with_type("f", ptr.clone()).unwrap();
+    let ptr = TypeRef::PTR;
+    let f = module.add_function_with_type("f", ptr).unwrap();
     let block = module.append_block(f, None).unwrap();
     let cast = module
-        .append_instruction(block, Opcode::BitCast, Some((ptr.clone(), None)), 1)
+        .append_instruction(block, Opcode::BitCast, Some((ptr, None)), 1)
         .unwrap();
     let value = result(&module, cast);
     let slot = module.instruction(cast).unwrap().operands()[0];
@@ -168,7 +169,7 @@ fn native_staged_links_cycles_and_handles_are_checked_without_mutation() {
             "a",
             IndirectSymbolKind::Alias,
             Type::Integer(8),
-            ptr.clone(),
+            ptr,
             IndirectSymbolProperties::default(),
         )
         .unwrap();
@@ -195,7 +196,7 @@ fn native_staged_links_cycles_and_handles_are_checked_without_mutation() {
             Type::Vector {
                 count: 2,
                 scalable: false,
-                element: Box::new(ptr),
+                element: ptr,
             },
             Constant::ZeroInitializer,
         )
@@ -295,23 +296,19 @@ fn phis_selects_freezes_and_nonzero_constant_geps_are_endpoints() {
 #[test]
 fn native_construction_and_rauw_are_visible_to_pointer_queries() {
     let mut module = Module::new();
-    let ptr = Type::Pointer { address_space: 0 };
-    let f = module.add_function_with_type("f", ptr.clone()).unwrap();
-    let p = module
-        .add_argument(f, ptr.clone(), Some("p".into()))
-        .unwrap();
-    let q = module
-        .add_argument(f, ptr.clone(), Some("q".into()))
-        .unwrap();
+    let ptr = TypeRef::PTR;
+    let f = module.add_function_with_type("f", ptr).unwrap();
+    let p = module.add_argument(f, ptr, Some("p".into())).unwrap();
+    let q = module.add_argument(f, ptr, Some("q".into())).unwrap();
     let block = module.append_block(f, Some("entry".into())).unwrap();
     let zero = module.add_integer_constant(Type::Integer(64), 0).unwrap();
     let gep = module
         .append_instruction_with_operands(
             block,
             Opcode::GetElementPtr,
-            Some((ptr.clone(), Some("zero".into()))),
+            Some((ptr, Some("zero".into()))),
             InstructionData::GetElementPtr(Some(GepProperties {
-                source_element_type: Type::Integer(8),
+                source_element_type: TypeRef::I8,
                 inbounds: false,
                 nusw: false,
                 nuw: false,

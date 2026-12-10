@@ -227,7 +227,7 @@ fn fixed_entry_alloca(
     }
     let alignment = match properties.alignment {
         Some(a) if a != 0 => a,
-        _ => match layout.abi_alignment(&properties.allocated_type) {
+        _ => match layout.abi_alignment(llvm.types(), llvm.ty(properties.allocated_type)) {
             Ok(a) => a,
             Err(_) => return false,
         },
@@ -259,10 +259,10 @@ fn safe_division(llvm: &LlvmModule, instruction: InstructionId) -> bool {
     let Some(result) = data.result else {
         return false;
     };
-    let ty = llvm.value(result).map(|v| v.ty.clone());
+    let ty = llvm.value_type(result);
     let unsigned = matches!(data.opcode, Opcode::UDiv | Opcode::URem);
-    if let Ok(LlvmType::Vector { element, .. }) = &ty
-        && let LlvmType::Integer(width) = **element
+    if let Ok(LlvmType::Vector { element, .. }) = ty
+        && let LlvmType::Integer(width) = *llvm.ty(*element)
     {
         // Every lane a constant that cannot trap, as LLVM's isSafeToSpeculativelyExecute() takes
         // a vector divisor: nonzero, and for a signed division not -1, whatever the dividend's
@@ -284,7 +284,7 @@ fn safe_division(llvm: &LlvmModule, instruction: InstructionId) -> bool {
                 })
             });
     }
-    let Ok(LlvmType::Integer(width)) = ty else {
+    let Ok(&LlvmType::Integer(width)) = ty else {
         return false;
     };
     if width == 0 {
@@ -387,13 +387,14 @@ fn constant_global_load(
     let Some(result) = data.result else {
         return false;
     };
-    let Ok(ty) = llvm.value(result).map(|v| v.ty.clone()) else {
+    let Ok(ty) = llvm.value_type(result) else {
         return false;
     };
+    let types = llvm.types();
     let (Ok(size), Ok(available), Ok(abi)) = (
-        layout.store_size(&ty),
-        layout.alloc_size(&global.value_type),
-        layout.abi_alignment(&ty),
+        layout.store_size(types, ty),
+        layout.alloc_size(types, llvm.ty(global.value_type)),
+        layout.abi_alignment(types, ty),
     ) else {
         return false;
     };
@@ -402,7 +403,7 @@ fn constant_global_load(
         .and_then(|m| m.alignment)
         .filter(|&a| a != 0)
         .unwrap_or(abi);
-    let Ok(base_abi) = layout.abi_alignment(&global.value_type) else {
+    let Ok(base_abi) = layout.abi_alignment(types, llvm.ty(global.value_type)) else {
         return false;
     };
     let base = global.alignment.filter(|&a| a != 0).unwrap_or(base_abi);
@@ -726,7 +727,7 @@ impl Transfer<'_> {
             Some(crate::llvm_ir::Constant::Bool(b)) => Some(u8::from(*b).to_string()),
             _ => None,
         }
-        .map(|v| (self.printer.type_text(&value.ty), v));
+        .map(|v| (self.printer.type_text(self.llvm.ty(value.ty)), v));
         if let Some((Ok(ty), v)) = &key
             && let Some(&known) = self.iconsts.get(&(ty.clone(), v.clone()))
         {
@@ -767,7 +768,7 @@ impl Transfer<'_> {
         let value = self.llvm.value(source)?;
         let ValueKind::MetadataAsValue(id) = value.kind else {
             let (name, properties) = self.constant_definition(source)?;
-            let ty = self.value_type(&value.ty)?;
+            let ty = self.value_type(self.llvm.ty(value.ty))?;
             let result = crate::isel::generic_build::build_constant_of(
                 self.context,
                 self.entry,
@@ -797,7 +798,7 @@ impl Transfer<'_> {
         self.context.move_operation(operation, self.entry, 0);
         let result = self
             .context
-            .add_result(operation, self.value_type(&value.ty)?);
+            .add_result(operation, self.value_type(self.llvm.ty(value.ty))?);
         self.name_value(result, source)?;
         // A value in a metadata operand is a use like any other.
         if let crate::llvm_ir::MetadataAsValueData::Value { operand, .. } = data {
@@ -814,7 +815,7 @@ impl Transfer<'_> {
         match (&value.kind, &value.constant) {
             (ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_), _) => {
                 let symbol = ByteString::from(self.llvm.name(source)?.unwrap_or_default());
-                let ty = self.printer.type_text(&value.ty)?;
+                let ty = self.printer.type_text(self.llvm.ty(value.ty))?;
                 let payload = if ty == "ptr" {
                     DataValue::Symbol(symbol)
                 } else {
@@ -841,7 +842,9 @@ impl Transfer<'_> {
                     }),
                 ))
             }
-            (ValueKind::Constant, Some(constant)) => self.constant(source, constant, &value.ty),
+            (ValueKind::Constant, Some(constant)) => {
+                self.constant(source, constant, self.llvm.ty(value.ty))
+            }
             _ => unsupported("LLVM value kind without a MIR definition"),
         }
     }
@@ -1076,21 +1079,21 @@ pub fn llvm2mir(
                 landing_pads.entry(source).or_insert(instruction);
             }
             let result = data.result.ok_or(crate::llvm_ir::IrError::BrokenLink)?;
-            let ty = transfer.value_type(&llvm.value(result)?.ty)?;
+            let ty = transfer.value_type(llvm.value_type(result)?)?;
             let argument = transfer.context.add_argument(block, ty);
             transfer.values.insert(result, argument);
             transfer.name_value(argument, result)?;
         }
     }
     for &argument in function.arguments() {
-        let ty = transfer.value_type(&llvm.value(argument)?.ty)?;
+        let ty = transfer.value_type(llvm.value_type(argument)?)?;
         let value = transfer.context.add_argument(entry, ty);
         transfer.values.insert(argument, value);
         transfer.name_value(value, argument)?;
     }
     transfer.context.add_argument(exit_block, Type::State);
-    if function.return_type != LlvmType::Void {
-        let ty = transfer.value_type(&function.return_type)?;
+    if function.return_type != crate::llvm_ir::TypeRef::VOID {
+        let ty = transfer.value_type(transfer.llvm.ty(function.return_type))?;
         transfer.context.add_argument(exit_block, ty);
     }
     if !transfer.plan.independent.is_empty() {
@@ -1131,7 +1134,7 @@ pub fn llvm2mir(
             );
             transfer.operations.insert(instruction, operation);
             if let Some(result) = data.result {
-                let ty = transfer.value_type(&llvm.value(result)?.ty)?;
+                let ty = transfer.value_type(llvm.value_type(result)?)?;
                 let value = transfer.context.add_result(operation, ty);
                 transfer.values.insert(result, value);
                 transfer.name_value(value, result)?;
@@ -1287,7 +1290,7 @@ pub fn llvm2mir(
                 .instruction(landing_pad)?
                 .result
                 .ok_or(crate::llvm_ir::IrError::BrokenLink)?;
-            let ty = transfer.value_type(&llvm.value(result)?.ty)?;
+            let ty = transfer.value_type(llvm.value_type(result)?)?;
             let exception = transfer.context.add_argument(pad, ty.clone());
             let arbitrary = transfer.context.add_operation(
                 block,
@@ -1463,7 +1466,7 @@ fn landing_pad_actions(llvm: &LlvmModule, landing_pad: InstructionId) -> Result<
         }
         let infos = match &llvm.value(value)?.constant {
             Some(Constant::ZeroInitializer) => {
-                let count = match llvm.resolve_type(&llvm.value(value)?.ty) {
+                let count = match llvm.resolve_type(llvm.value_type(value)?) {
                     Ok(LlvmType::Array { count, .. }) => *count as usize,
                     _ => 0,
                 };
@@ -1651,14 +1654,14 @@ fn call_fields(
     let properties = data
         .call_properties()
         .ok_or_else(|| Error::Unsupported("call without properties".into()))?;
-    let function_type = properties
-        .function_type
-        .clone()
-        .unwrap_or_else(|| LlvmType::Function {
-            result: Box::new(properties.return_type.clone()),
+    let function_type = properties.function_type.map_or_else(
+        || LlvmType::Function {
+            result: properties.return_type,
             parameters: properties.argument_types.clone(),
             variadic: false,
-        });
+        },
+        |ty| llvm.ty(ty).clone(),
+    );
     fields.set("function_type", llvm_type(printer, &function_type)?);
     fields.set("num_arguments", properties.argument_types.len() as i64);
     fields.set_if(
@@ -1842,7 +1845,7 @@ fn instruction_properties(
                 .ok_or_else(|| Error::Unsupported("alloca without properties".into()))?;
             fields.set(
                 "allocated_type",
-                llvm_type(printer, &properties.allocated_type)?,
+                llvm_type(printer, llvm.ty(properties.allocated_type))?,
             );
             fields.set_if(
                 "align",
@@ -1860,7 +1863,7 @@ fn instruction_properties(
                 .ok_or_else(|| Error::Unsupported("gep without properties".into()))?;
             fields.set(
                 "source_element_type",
-                llvm_type(printer, &properties.source_element_type)?,
+                llvm_type(printer, llvm.ty(properties.source_element_type))?,
             );
             fields.set_if("inbounds", properties.inbounds, || DataValue::Bool(true));
             fields.set_if("nusw", properties.nusw, || DataValue::Bool(true));

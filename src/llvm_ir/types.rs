@@ -1,3 +1,5 @@
+use super::TypeRef;
+
 mod validation;
 pub use validation::TypeValidationError;
 
@@ -23,15 +25,15 @@ pub enum Type {
     },
     Array {
         count: u64,
-        element: Box<Type>,
+        element: TypeRef,
     },
     Vector {
         count: u64,
         scalable: bool,
-        element: Box<Type>,
+        element: TypeRef,
     },
     Struct {
-        fields: Vec<Type>,
+        fields: Vec<TypeRef>,
         packed: bool,
     },
     /// Unresolved type-reader spelling; bind with Module::bind_type.
@@ -39,20 +41,20 @@ pub enum Type {
     /// Nominal reference owned by a module, independent of its printed name.
     Identified(super::NamedTypeId),
     Function {
-        result: Box<Type>,
-        parameters: Vec<Type>,
+        result: TypeRef,
+        parameters: Vec<TypeRef>,
         variadic: bool,
     },
     TargetExt {
         /// LLVM string bytes, including names that are not UTF-8.
         name: Vec<u8>,
         /// Type parameters precede integer parameters in assembly.
-        type_parameters: Vec<Type>,
+        type_parameters: Vec<TypeRef>,
         int_parameters: Vec<u32>,
     },
     /// Older LLVM's typed pointer syntax.
     TypedPointer {
-        pointee: Box<Type>,
+        pointee: TypeRef,
         address_space: u32,
     },
 }
@@ -67,6 +69,108 @@ pub struct TargetExtensionInfo {
 }
 
 impl Type {
+    /// The contained types of a type other than a function.
+    fn children(&self) -> &[TypeRef] {
+        match self {
+            Self::Array { element, .. } | Self::Vector { element, .. } => {
+                std::slice::from_ref(element)
+            }
+            Self::TypedPointer { pointee, .. } => std::slice::from_ref(pointee),
+            Self::Struct { fields, .. } => fields,
+            Self::TargetExt {
+                type_parameters, ..
+            } => type_parameters,
+            _ => &[],
+        }
+    }
+
+    /// Every contained type in order, a function's result before its parameters.
+    pub fn for_each_child(&self, mut visit: impl FnMut(TypeRef)) {
+        if let Self::Function {
+            result, parameters, ..
+        } = self
+        {
+            visit(*result);
+            parameters.iter().copied().for_each(visit);
+        } else {
+            self.children().iter().copied().for_each(visit);
+        }
+    }
+
+    /// Whether any contained type satisfies `test`.
+    pub fn any_child(&self, mut test: impl FnMut(TypeRef) -> bool) -> bool {
+        if let Self::Function {
+            result, parameters, ..
+        } = self
+        {
+            test(*result) || parameters.iter().any(|&parameter| test(parameter))
+        } else {
+            self.children().iter().any(|&child| test(child))
+        }
+    }
+
+    /// This type with each contained type replaced by `map` of it, in the order of
+    /// `for_each_child`.
+    pub fn map_children<E>(
+        &self,
+        mut map: impl FnMut(TypeRef) -> Result<TypeRef, E>,
+    ) -> Result<Self, E> {
+        Ok(match self {
+            Self::Array { count, element } => Self::Array {
+                count: *count,
+                element: map(*element)?,
+            },
+            Self::Vector {
+                count,
+                scalable,
+                element,
+            } => Self::Vector {
+                count: *count,
+                scalable: *scalable,
+                element: map(*element)?,
+            },
+            Self::TypedPointer {
+                pointee,
+                address_space,
+            } => Self::TypedPointer {
+                pointee: map(*pointee)?,
+                address_space: *address_space,
+            },
+            Self::Struct { fields, packed } => Self::Struct {
+                fields: fields
+                    .iter()
+                    .map(|&field| map(field))
+                    .collect::<Result<_, _>>()?,
+                packed: *packed,
+            },
+            Self::Function {
+                result,
+                parameters,
+                variadic,
+            } => Self::Function {
+                result: map(*result)?,
+                parameters: parameters
+                    .iter()
+                    .map(|&parameter| map(parameter))
+                    .collect::<Result<_, _>>()?,
+                variadic: *variadic,
+            },
+            Self::TargetExt {
+                name,
+                type_parameters,
+                int_parameters,
+            } => Self::TargetExt {
+                name: name.clone(),
+                type_parameters: type_parameters
+                    .iter()
+                    .map(|&parameter| map(parameter))
+                    .collect::<Result<_, _>>()?,
+                int_parameters: int_parameters.clone(),
+            },
+            other => other.clone(),
+        })
+    }
+
     /// Bit width of a scalar floating encoding; vectors and non-floats return None.
     pub fn floating_bit_width(&self) -> Option<u32> {
         match self {
@@ -112,7 +216,7 @@ impl Type {
                 layout_type: Self::Vector {
                     count: 16,
                     scalable: true,
-                    element: Box::new(Self::Integer(1)),
+                    element: TypeRef::I1,
                 },
                 has_zero_initializer: true,
                 can_be_global: false,
@@ -126,52 +230,22 @@ impl Type {
         })
     }
 
-    /// Canonical LLVM IR type used by the editable value graph.
-    pub fn into_opaque_pointers(self) -> Self {
-        match self {
-            Self::TypedPointer { address_space, .. } => Self::Pointer { address_space },
-            Self::Array { count, element } => Self::Array {
-                count,
-                element: Box::new((*element).into_opaque_pointers()),
+    /// Canonical LLVM IR type used by the editable value graph: typed pointers become
+    /// opaque ones, also inside aggregates and signatures.
+    pub fn into_opaque_pointers(types: &mut super::TypeTable, ty: TypeRef) -> TypeRef {
+        let opaque = match &types[ty] {
+            Self::TypedPointer { address_space, .. } => Self::Pointer {
+                address_space: *address_space,
             },
-            Self::Vector {
-                count,
-                scalable,
-                element,
-            } => Self::Vector {
-                count,
-                scalable,
-                element: Box::new((*element).into_opaque_pointers()),
-            },
-            Self::Struct { fields, packed } => Self::Struct {
-                fields: fields.into_iter().map(Self::into_opaque_pointers).collect(),
-                packed,
-            },
-            Self::Function {
-                result,
-                parameters,
-                variadic,
-            } => Self::Function {
-                result: Box::new((*result).into_opaque_pointers()),
-                parameters: parameters
-                    .into_iter()
-                    .map(Self::into_opaque_pointers)
-                    .collect(),
-                variadic,
-            },
-            Self::TargetExt {
-                name,
-                type_parameters,
-                int_parameters,
-            } => Self::TargetExt {
-                name,
-                type_parameters: type_parameters
-                    .into_iter()
-                    .map(Self::into_opaque_pointers)
-                    .collect(),
-                int_parameters,
-            },
-            other => other,
-        }
+            other if other.any_child(|_| true) => {
+                let other = other.clone();
+                let Ok(opaque) = other.map_children::<std::convert::Infallible>(|child| {
+                    Ok(Self::into_opaque_pointers(types, child))
+                });
+                opaque
+            }
+            _ => return ty,
+        };
+        types.intern(opaque)
     }
 }

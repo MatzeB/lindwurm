@@ -1,6 +1,6 @@
 //! Nonmutating constant normalization and assembly-visible operand census.
 use super::*;
-use crate::llvm_ir::{IntegerValue, OperandId, OperandOwner, ScalarConstantFold};
+use crate::llvm_ir::{IntegerValue, OperandId, OperandOwner, ScalarConstantFold, TypeRef};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum LiteralAtom {
@@ -53,7 +53,7 @@ impl LiteralAtom {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum CanonicalValue {
     Native(ValueId),
-    Literal(Type, LiteralAtom),
+    Literal(TypeRef, LiteralAtom),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -77,7 +77,7 @@ enum ExpressionKind {
     Compare(crate::llvm_ir::ConstantPredicate),
     VectorOperation(Opcode),
     Gep {
-        source: Type,
+        source: TypeRef,
         inbounds: bool,
         nusw: bool,
         nuw: bool,
@@ -91,7 +91,7 @@ enum ExpressionKind {
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct ExpressionKey {
-    ty: Type,
+    ty: TypeRef,
     kind: ExpressionKind,
     inputs: Vec<SourceValue>,
 }
@@ -245,7 +245,7 @@ impl ConstantPlan {
             Constant::Compare { predicate, .. } => ExpressionKind::Compare(*predicate),
             Constant::VectorOperation { opcode, .. } => ExpressionKind::VectorOperation(*opcode),
             Constant::GetElementPtr { properties, .. } => ExpressionKind::Gep {
-                source: properties.source_element_type.clone(),
+                source: properties.source_element_type,
                 inbounds: properties.inbounds,
                 nusw: !properties.inbounds && properties.nusw,
                 nuw: properties.nuw,
@@ -273,7 +273,7 @@ impl ConstantPlan {
             inputs.push(self.source_value(key));
         }
         let key = ExpressionKey {
-            ty: data.ty.clone(),
+            ty: data.ty,
             kind,
             inputs,
         };
@@ -318,14 +318,14 @@ impl ConstantPlan {
             match module.fold_scalar_constant(current)? {
                 ScalarConstantFold::Literal(value) => {
                     break CanonicalValue::Literal(
-                        data.ty.clone(),
+                        data.ty,
                         LiteralAtom::new(&value).ok_or(IrError::InvalidConstant)?,
                     );
                 }
                 ScalarConstantFold::Value(input) => current = input,
                 ScalarConstantFold::Unevaluated => {
                     break if let Some(literal) = data.constant.as_ref().and_then(LiteralAtom::new) {
-                        CanonicalValue::Literal(data.ty.clone(), literal)
+                        CanonicalValue::Literal(data.ty, literal)
                     } else {
                         CanonicalValue::Native(current)
                     };

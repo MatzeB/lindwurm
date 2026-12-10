@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 fn stable(module: &Module) {
@@ -252,7 +253,7 @@ fn exhaustive_four_node_graphs_match_an_independent_path_reachability_oracle() {
                 if seeds & (1 << i) != 0 {
                     let operand = module.add_metadata_value_operand(root, 1).unwrap();
                     fields.push(MetadataValue::TypedValue {
-                        ty: Type::Integer(32),
+                        ty: TypeRef::I32,
                         operand,
                     });
                     assignments.push((operand, old));
@@ -315,7 +316,7 @@ fn deep_metadata_paths_are_cloned_without_recursive_graph_walks() {
             let operand = module.add_metadata_value_operand(node, 0).unwrap();
             (
                 MetadataValue::TypedValue {
-                    ty: Type::Integer(32),
+                    ty: TypeRef::I32,
                     operand,
                 },
                 vec![(operand, old)],

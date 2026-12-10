@@ -1,5 +1,5 @@
 //! LLVM type grammar; semantic type validation stays in llvm_ir.
-use crate::llvm_ir::{Type, TypeName};
+use crate::llvm_ir::{OwnedType, Type, TypeName, TypeRef, TypeTable};
 use std::fmt;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,10 +20,20 @@ fn ascii(bytes: &[u8]) -> &str {
     std::str::from_utf8(bytes).expect("ASCII")
 }
 
-/// Parse one LLVM type at the start of `input`, returning its byte length.
-pub fn parse_type(input: impl AsRef<[u8]>) -> Result<(Type, usize), TypeError> {
+/// Parse one LLVM type at the start of `input`, in a table of its own, returning its byte length.
+pub fn parse_type(input: impl AsRef<[u8]>) -> Result<(OwnedType, usize), TypeError> {
+    let mut types = TypeTable::new();
+    let (ty, consumed) = parse_type_in(&mut types, input)?;
+    Ok((OwnedType { types, ty }, consumed))
+}
+
+/// [`parse_type`] into `types`.
+pub fn parse_type_in(
+    types: &mut TypeTable,
+    input: impl AsRef<[u8]>,
+) -> Result<(TypeRef, usize), TypeError> {
     let input = input.as_ref();
-    parse_type_with_address_spaces(input, AddressSpaces::default())
+    parse_type_with_address_spaces(types, input, AddressSpaces::default())
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -35,19 +45,23 @@ pub struct AddressSpaces {
 
 /// Resolve symbolic `G`, `A`, and `P` address spaces while parsing types.
 pub fn parse_type_with_address_spaces(
+    types: &mut TypeTable,
     input: impl AsRef<[u8]>,
     address_spaces: AddressSpaces,
-) -> Result<(Type, usize), TypeError> {
+) -> Result<(TypeRef, usize), TypeError> {
     let input = input.as_ref();
     let mut parser = Parser {
         input,
         pos: 0,
         address_spaces,
         names: Vec::new(),
+        types,
     };
     parser.ws();
     let ty = parser.ty()?;
-    ty.validate().map_err(|err| parser.error(err.to_string()))?;
+    parser.types[ty]
+        .validate(parser.types)
+        .map_err(|err| parser.error(err.to_string()))?;
     for name in &parser.names {
         super::text_order::record(name, None);
     }
@@ -55,6 +69,8 @@ pub fn parse_type_with_address_spaces(
 }
 
 struct Parser<'a> {
+    /// The table the types are interned in.
+    types: &'a mut TypeTable,
     input: &'a [u8],
     pos: usize,
     address_spaces: AddressSpaces,
@@ -192,9 +208,9 @@ impl Parser<'_> {
             self.error("address space out of range".into())
         })
     }
-    fn ty(&mut self) -> Result<Type, TypeError> {
+    fn ty(&mut self) -> Result<TypeRef, TypeError> {
         self.ws();
-        let mut ty = if self.eat("<{") {
+        let ty = if self.eat("<{") {
             let fields = self.fields("}")?;
             self.require(">")?;
             Type::Struct {
@@ -209,7 +225,7 @@ impl Parser<'_> {
         } else if self.eat("[") {
             let count = self.number()?;
             self.require("x")?;
-            let element = Box::new(self.ty()?);
+            let element = self.ty()?;
             self.require("]")?;
             Type::Array { count, element }
         } else if self.eat("<") {
@@ -219,7 +235,7 @@ impl Parser<'_> {
             }
             let count = self.number()?;
             self.require("x")?;
-            let element = Box::new(self.ty()?);
+            let element = self.ty()?;
             self.require(">")?;
             Type::Vector {
                 count,
@@ -277,6 +293,7 @@ impl Parser<'_> {
                 _ => return Err(self.error(format!("unknown type {word:?}"))),
             }
         };
+        let mut ty = self.types.intern(ty);
         loop {
             let old = self.pos;
             if self.eat("(") {
@@ -296,18 +313,18 @@ impl Parser<'_> {
                         self.require(",")?;
                     }
                 }
-                ty = Type::Function {
-                    result: Box::new(ty),
+                ty = self.types.intern(Type::Function {
+                    result: ty,
                     parameters,
                     variadic,
-                };
+                });
             } else {
                 let address_space = self.address_space()?;
                 if self.eat("*") {
-                    ty = Type::TypedPointer {
-                        pointee: Box::new(ty),
+                    ty = self.types.intern(Type::TypedPointer {
+                        pointee: ty,
                         address_space,
-                    };
+                    });
                 } else {
                     self.pos = old;
                     break;
@@ -316,7 +333,7 @@ impl Parser<'_> {
         }
         Ok(ty)
     }
-    fn fields(&mut self, end: &str) -> Result<Vec<Type>, TypeError> {
+    fn fields(&mut self, end: &str) -> Result<Vec<TypeRef>, TypeError> {
         let mut fields = Vec::new();
         if self.eat(end) {
             return Ok(fields);

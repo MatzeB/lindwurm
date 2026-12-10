@@ -203,12 +203,12 @@ fn store_cas_result(
         properties.align as u64
     } else {
         cx.layout
-            .abi_alignment(&cas_result)
+            .abi_alignment(&cas_result.types, cas_result.get())
             .map_err(|e| format!("{e:?}"))?
     };
     let offsets = cx
         .layout
-        .struct_layout(&cas_result)
+        .struct_layout(&cas_result.types, cas_result.get())
         .map_err(|e| format!("{e:?}"))?
         .field_offsets;
     for (value, offset) in [parts.0, parts.1].into_iter().zip(offsets) {

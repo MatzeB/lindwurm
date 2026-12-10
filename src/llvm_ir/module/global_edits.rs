@@ -42,10 +42,10 @@ impl Module {
         self.check_global_properties(
             &properties,
             initializer.is_some(),
-            &global.value_type,
+            &self.types[global.value_type],
             global.constant,
         )?;
-        if value.ty
+        if self.types[value.ty]
             != (Type::Pointer {
                 address_space: properties.address_space,
             })
@@ -53,7 +53,7 @@ impl Module {
             return Err(IrError::TypeMismatch);
         }
         if let Some(input) = initializer {
-            self.check_global_initializer_value(&global.value_type, input)?;
+            self.check_global_initializer_value(&self.types[global.value_type], input)?;
             self.check_global_initializer_linkage(&properties, input)?;
         }
         let old_slot = global.initializer;
@@ -144,7 +144,7 @@ impl Module {
         self.check_global_properties(
             &global.properties,
             global.initializer.is_some(),
-            &global.value_type,
+            &self.types[global.value_type],
             constant,
         )?;
         self.globals[id.slot].as_mut().unwrap().constant = constant;
@@ -171,7 +171,7 @@ impl Module {
     ) -> Result<(), IrError> {
         let candidate = self.value(value)?;
         self.check_constant_input(value)?;
-        if candidate.ty != *value_type {
+        if self.types[candidate.ty] != *value_type {
             return Err(IrError::TypeMismatch);
         }
         if !self.defer_instruction_metadata_contracts {

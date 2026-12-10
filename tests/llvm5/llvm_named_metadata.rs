@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 fn stable(module: &Module) -> String {
@@ -149,7 +150,7 @@ fn publication_scope_tracks_all_live_roots_after_erasure_and_operand_replacement
     let slot = module.add_metadata_value_operand(node, 0).unwrap();
     let data = MetadataNodeData::Tuple {
         operands: vec![MetadataValue::TypedValue {
-            ty: Type::Integer(32),
+            ty: TypeRef::I32,
             operand: slot,
         }],
     };

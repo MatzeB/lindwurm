@@ -3875,10 +3875,11 @@ impl Selector<'_> {
                     "undef" | "poison" => 0,
                     other => {
                         let llvm = element.to_llvm().ok_or("a float lane type")?;
+                        let llvm = llvm.get();
                         // `f0x…` and `0x…` bit words, `1.5e+00` and `0x1.8p+3` values.
-                        crate::llvm_text::floating::parse_floating_bits(&llvm, other)
+                        crate::llvm_text::floating::parse_floating_bits(llvm, other)
                             .or_else(|| {
-                                crate::llvm_text::floating::parse_value_literal(&llvm, other)
+                                crate::llvm_text::floating::parse_value_literal(llvm, other)
                             })
                             .ok_or_else(|| format!("unsupported vector lane {other}"))?
                             as i128

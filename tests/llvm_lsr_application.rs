@@ -6,9 +6,8 @@ use llparse::llvm_analysis::{
     lsr_uses::UseKind,
     recurrence::{Expression, LoopRecurrences},
 };
-use llparse::llvm_ir::{
-    BlockId, FunctionId, InstructionId, Module, Opcode, Type, ValueId, ValueKind,
-};
+use llparse::llvm_ir::TypeRef;
+use llparse::llvm_ir::{BlockId, FunctionId, InstructionId, Module, Opcode, ValueId, ValueKind};
 use llparse::llvm_transform::{
     self,
     lsr_expand::{ApplicationPlan, ExpansionInputs, ExpressionExpander},
@@ -290,7 +289,7 @@ fn integerizes_pointer_compares_and_materializes_phi_values_on_incoming_edges() 
         m.value(m.operand(operand).unwrap().value.unwrap())
             .unwrap()
             .ty,
-        Type::Integer(64)
+        TypeRef::I64
     );
     let mut text = stable(&m);
     text.push_str("\ndefine i32 @main() {\nentry:\n");
@@ -383,18 +382,18 @@ fn explicit_symbols_use_integer_offset_counters_and_load_the_same_bytes() {
             || m.value(m.instruction(i).unwrap().result.unwrap())
                 .unwrap()
                 .ty
-                == Type::Integer(64)
+                == TypeRef::I64
             || m.value(m.instruction(i).unwrap().result.unwrap())
                 .unwrap()
                 .ty
-                == Type::Integer(8)
+                == TypeRef::I8
     }));
     assert!(report.inserted.iter().any(|&i| {
         m.instruction(i).unwrap().opcode == Opcode::Phi
             && m.value(m.instruction(i).unwrap().result.unwrap())
                 .unwrap()
                 .ty
-                == Type::Integer(64)
+                == TypeRef::I64
     }));
     let mut text = stable(&m);
     text.push_str("\ndefine i32 @main() {\nentry:\n");
@@ -556,8 +555,7 @@ fn narrow_exit_compare_shares_the_address_counter_update() {
         .flat_map(|&b| m.block(b).unwrap().instructions())
         .filter(|&&i| {
             let inst = m.instruction(i).unwrap();
-            inst.opcode == Opcode::Phi
-                && m.value(inst.result.unwrap()).unwrap().ty == Type::Integer(64)
+            inst.opcode == Opcode::Phi && m.value(inst.result.unwrap()).unwrap().ty == TypeRef::I64
         })
         .count();
     assert_eq!(wide_phis, 1, "{}", stable(&m));
@@ -630,7 +628,7 @@ fn delayed_phis_do_not_keep_an_extra_source_counter_cycle_alive() {
             .filter(|&&i| {
                 let inst = m.instruction(i).unwrap();
                 inst.opcode == Opcode::Phi
-                    && m.value(inst.result.unwrap()).unwrap().ty == Type::Integer(32)
+                    && m.value(inst.result.unwrap()).unwrap().ty == TypeRef::I32
             })
             .count();
         assert_eq!(counters, 1, "budget={max_states}\n{}", stable(&m));
@@ -1110,7 +1108,7 @@ fn a_guarded_stable_outer_counter_does_not_need_a_second_offset_counter() {
                 .filter(|&&id| {
                     let i = m.instruction(id).unwrap();
                     i.opcode == Opcode::Phi
-                        && m.value(i.result.unwrap()).unwrap().ty == Type::Integer(32)
+                        && m.value(i.result.unwrap()).unwrap().ty == TypeRef::I32
                 })
                 .count();
             assert_eq!(

@@ -1,3 +1,5 @@
+use llparse::llvm_ir::TypeRef;
+use llparse::llvm_ir::TypeTable;
 use llparse::llvm_ir::{
     AllocaProperties, Attribute, AttributeKind, FunctionProperties, GepProperties, IrError,
     MetadataNodeData, MetadataValue, Module, Opcode, Type, TypeValidationError,
@@ -60,20 +62,22 @@ fn parser_rejects_invalid_type_shapes_before_pointer_upgrade() {
     }
     assert!(llvm_parse::parse("declare void @f(void*)\n").is_err());
     assert_eq!(
-        Type::Integer(0).validate(),
+        Type::Integer(0).validate(TypeTable::fixed()),
         Err(TypeValidationError::IntegerWidth(0))
     );
     assert_eq!(
-        Type::Byte(0).validate(),
+        Type::Byte(0).validate(TypeTable::fixed()),
         Err(TypeValidationError::ByteWidth(0))
     );
+    let mut types = TypeTable::new();
+    let element = types.intern(Type::Integer(0));
     assert_eq!(
         Type::Vector {
             count: 1,
             scalable: false,
-            element: Box::new(Type::Integer(0))
+            element,
         }
-        .validate(),
+        .validate(&types),
         Err(TypeValidationError::IntegerWidth(0))
     );
 }
@@ -100,8 +104,9 @@ fn invalid_builder_types_fail_without_allocating_symbols_values_or_slots() {
     let invalid = Type::Vector {
         count: 0,
         scalable: false,
-        element: Box::new(Type::Integer(8)),
+        element: TypeRef::I8,
     };
+    let invalid_ref = module.intern(invalid.clone());
     let before = llvm_print::print_module(&module).unwrap();
     let item_count = module.items().len();
     assert_eq!(
@@ -140,7 +145,7 @@ fn invalid_builder_types_fail_without_allocating_symbols_values_or_slots() {
         module.append_instruction(
             block,
             Opcode::Freeze,
-            Some((invalid.clone(), Some("bad".into()))),
+            Some((invalid_ref, Some("bad".into()))),
             1
         ),
         Err(IrError::InvalidType)
@@ -149,7 +154,7 @@ fn invalid_builder_types_fail_without_allocating_symbols_values_or_slots() {
         module.set_alloca_properties(
             instructions[0],
             AllocaProperties {
-                allocated_type: invalid.clone(),
+                allocated_type: invalid_ref,
                 ..alloca
             }
         ),
@@ -159,7 +164,7 @@ fn invalid_builder_types_fail_without_allocating_symbols_values_or_slots() {
         module.set_gep_properties(
             instructions[1],
             GepProperties {
-                source_element_type: invalid.clone(),
+                source_element_type: invalid_ref,
                 ..gep
             }
         ),
@@ -180,14 +185,14 @@ fn invalid_builder_types_fail_without_allocating_symbols_values_or_slots() {
             function,
             vec![Attribute::Type {
                 kind: AttributeKind::ByVal,
-                ty: invalid.clone()
+                ty: invalid_ref
             }]
         ),
         Err(IrError::InvalidAttribute)
     );
     let metadata = MetadataNodeData::Tuple {
         operands: vec![MetadataValue::TypedValue {
-            ty: invalid,
+            ty: invalid_ref,
             operand: module.instruction(instructions[1]).unwrap().operands()[0],
         }],
     };

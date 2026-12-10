@@ -12,7 +12,7 @@ pub struct BranchWeightProfile {
 impl Module {
     fn check_profile_weight(&self, value: ValueId) -> Result<(), IrError> {
         let data = self.value(value)?;
-        if !matches!(data.ty, Type::Integer(_)) || data.kind != ValueKind::Constant {
+        if !matches!(self.types[data.ty], Type::Integer(_)) || data.kind != ValueKind::Constant {
             return Err(IrError::InvalidBranchWeights);
         }
         match self.fold_integer_constant(value)? {
@@ -82,11 +82,10 @@ impl Module {
         let mut weights = vec![];
         let mut pending = false;
         for (index, field) in operands.iter().enumerate().skip(offset) {
-            let MetadataValue::TypedValue {
-                ty: Type::Integer(bits),
-                operand,
-            } = field
-            else {
+            let MetadataValue::TypedValue { ty, operand } = field else {
+                return Err(IrError::InvalidBranchWeights);
+            };
+            let Type::Integer(bits) = &self.types[*ty] else {
                 return Err(IrError::InvalidBranchWeights);
             };
             let slot = self.operand(*operand)?;
@@ -107,7 +106,7 @@ impl Module {
                 pending = true;
                 continue;
             };
-            if self.value(value)?.ty != Type::Integer(*bits) {
+            if *self.value_type(value)? != Type::Integer(*bits) {
                 return Err(IrError::InvalidBranchWeights);
             }
             self.check_profile_weight(value)?;
@@ -287,7 +286,7 @@ impl Module {
         }
         let mut assignments = vec![];
         for &value in &profile.weights {
-            let ty = self.value(value)?.ty.clone();
+            let ty = self.value(value)?.ty;
             let operand = self.add_metadata_value_operand(node, fields.len())?;
             fields.push(MetadataValue::TypedValue { ty, operand });
             assignments.push((operand, value));

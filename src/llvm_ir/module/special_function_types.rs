@@ -39,7 +39,7 @@ impl Module {
         };
         self.check_special_function_signature(
             name,
-            &data.return_type,
+            &self.types[data.return_type],
             &self.function_parameter_types(function)?,
         )
     }
@@ -57,14 +57,14 @@ impl Module {
             ValueKind::Function(function) => self.is_intrinsic_function(function)?,
             _ => false,
         };
-        let fixed = match &properties.function_type {
+        let fixed = match properties.function_type.map(|ty| &self.types[ty]) {
             Some(Type::Function { parameters, .. }) => parameters,
             _ => &properties.argument_types,
         };
         if !intrinsic {
             for ty in fixed {
                 if self
-                    .attribute_type(ty)?
+                    .attribute_type(&self.types[*ty])?
                     .is_some_and(|ty| matches!(ty, Type::Metadata | Type::Token))
                 {
                     return Err(IrError::InvalidCall);
@@ -72,7 +72,7 @@ impl Module {
             }
         }
         if self
-            .attribute_type(&properties.return_type)?
+            .attribute_type(&self.types[properties.return_type])?
             .is_some_and(|ty| matches!(ty, Type::Token | Type::X86Amx))
             && self
                 .called_function_for_signature(properties, callee)?
@@ -87,7 +87,7 @@ impl Module {
         for (id, data) in self.functions() {
             self.check_special_function_signature(
                 self.value_name(data.value)?,
-                &data.return_type,
+                &self.types[data.return_type],
                 &self.function_parameter_types(id)?,
             )?;
         }

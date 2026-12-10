@@ -129,7 +129,7 @@ impl ChainExpansionPlan {
                 Registers::new(analysis, header)?.check(&link.increment)?;
                 Registers::new(analysis, header)?.check(&link.use_.expression)?;
             }
-            let ty = module.value(source)?.ty.clone();
+            let ty = module.value_type(source)?.clone();
             let bits = analysis
                 .expressions()
                 .value_bits(source)?
@@ -258,7 +258,7 @@ impl ChainExpansionPlan {
                     delta,
                     before,
                     slots: use_.slots.clone(),
-                    operand_type: module.value(use_.operand)?.ty.clone(),
+                    operand_type: module.value_type(use_.operand)?.clone(),
                 });
             }
             if chain
@@ -344,9 +344,9 @@ impl ExpressionExpander<'_, '_, '_> {
         let mut algebra =
             RecurrenceExpressions::for_expansion(self.emitter.module, self.emitter.layout, data);
         let result = (|| {
-            let ty = self.emitter.module.value(source)?.ty.clone();
+            let ty = self.emitter.module.value_type(source)?.clone();
             let pointer = self.emitter.pointer(&ty)?.is_some();
-            let step_type = self.emitter.module.value(step_value)?.ty.clone();
+            let step_type = self.emitter.module.value_type(step_value)?.clone();
             let step = algebra
                 .unknown(step_value)?
                 .ok_or(ExpansionError::UnsupportedType(step_type))?;

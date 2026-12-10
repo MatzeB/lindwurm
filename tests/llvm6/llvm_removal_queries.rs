@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print, llvm_transform};
 
 fn function(module: &Module, name: &str) -> FunctionId {
@@ -150,8 +151,8 @@ fn native_contract_edits_and_checked_handles_work_without_source_construction() 
         .append_instruction_with_operands(
             block,
             Opcode::Call,
-            Some((Type::Integer(32), Some("unused".into()))),
-            InstructionData::Call(Some(CallProperties::new(Type::Integer(32), vec![]))),
+            Some((TypeRef::I32, Some("unused".into()))),
+            InstructionData::Call(Some(CallProperties::new(TypeRef::I32, vec![]))),
             &[callee_value],
         )
         .unwrap();

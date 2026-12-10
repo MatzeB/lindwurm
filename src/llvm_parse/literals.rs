@@ -1,5 +1,7 @@
 //! Source literals decoded into typed constants.
-use crate::llvm_ir::{Constant, IntegerValue, IrError, Module, Type, ValueId};
+use crate::llvm_ir::{
+    Constant, IntegerValue, IntoTypeRef, IrError, Module, Type, TypeTable, ValueId,
+};
 pub use crate::llvm_text::floating::parse_floating_bits;
 use num_bigint::{BigInt, BigUint};
 
@@ -43,12 +45,16 @@ pub fn parse_integer_literal(text: impl AsRef<[u8]>) -> Option<IntegerValue> {
 }
 
 /// Decode an operand-free literal; expressions and symbols need a module reader.
-pub fn parse_literal_constant(ty: &Type, text: impl AsRef<[u8]>) -> Option<Constant> {
+pub fn parse_literal_constant(
+    types: &TypeTable,
+    ty: &Type,
+    text: impl AsRef<[u8]>,
+) -> Option<Constant> {
     let text = text.as_ref();
     if text.starts_with(b"c\"") {
         let bytes = super::decode_llvm_bytes(&text[1..])?;
         let constant = Constant::ByteString(bytes);
-        return constant.fits_type(ty).then_some(constant);
+        return constant.fits_type(types, ty).then_some(constant);
     }
     // The other literals are ASCII.
     let text = std::str::from_utf8(text).ok()?;
@@ -61,7 +67,7 @@ pub fn parse_literal_constant(ty: &Type, text: impl AsRef<[u8]>) -> Option<Const
         }
         (ty, "zeroinitializer") if ty.floating_bit_width().is_some() => Some(Constant::Floating(0)),
         (_, "zeroinitializer") => Constant::ZeroInitializer
-            .fits_type(ty)
+            .fits_type(types, ty)
             .then_some(Constant::ZeroInitializer),
         (Type::Pointer { .. } | Type::TypedPointer { .. }, "null") => Some(Constant::Null),
         (Type::Token, "none") => Some(Constant::TokenNone),
@@ -80,13 +86,14 @@ pub fn parse_literal_constant(ty: &Type, text: impl AsRef<[u8]>) -> Option<Const
 /// Read and intern an operand-free source literal in a module.
 pub fn add_literal_constant(
     module: &mut Module,
-    ty: Type,
+    ty: impl IntoTypeRef,
     text: impl AsRef<[u8]>,
 ) -> Result<ValueId, IrError> {
     let text = text.as_ref();
 
     let ty = module.prepare_type(ty)?;
-    module.validate_type_structure(&ty)?;
-    let constant = parse_literal_constant(&ty, text).ok_or(IrError::InvalidConstant)?;
+    module.validate_type_structure(module.ty(ty))?;
+    let constant = parse_literal_constant(module.types(), module.ty(ty), text)
+        .ok_or(IrError::InvalidConstant)?;
     module.add_constant_value(ty, constant)
 }

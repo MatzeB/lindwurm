@@ -178,8 +178,8 @@ pub fn operand_const(ty: &LlvmType, value: &str) -> Option<Const> {
             // A floating lane or operand is a floating constant, spelled as `llvm2mir` spells
             // them, whatever LLVM wrote (`0x40091EB851EB851F`, `f0x…`, `1.5e+00`).
             let llvm = ty.to_llvm()?;
-            let bits = crate::llvm_text::floating::parse_floating_bits(&llvm, text)?;
-            match crate::llvm_print::format_value_literal(&llvm, bits) {
+            let bits = crate::llvm_text::floating::parse_floating_bits(llvm.get(), text)?;
+            match crate::llvm_print::format_value_literal(llvm.get(), bits) {
                 Some(spelling) => Const::Float(ty.clone(), spelling),
                 None => Const::Text(ty.clone(), text.to_string()),
             }

@@ -180,7 +180,7 @@ fn failures_and_empty_sets_preserve_declarations_operands_names_and_active_hints
     let text = stable(&module);
     let values: Vec<_> = module
         .values()
-        .map(|(id, v)| (id, v.kind, v.ty.clone(), v.uses().to_vec()))
+        .map(|(id, v)| (id, v.kind, v.ty, v.uses().to_vec()))
         .collect();
     let operands: Vec<_> = module.operands().map(|(id, op)| (id, *op)).collect();
     let mut other = Module::new();
@@ -198,7 +198,7 @@ fn failures_and_empty_sets_preserve_declarations_operands_names_and_active_hints
         assert_eq!(
             module
                 .values()
-                .map(|(id, v)| (id, v.kind, v.ty.clone(), v.uses().to_vec()))
+                .map(|(id, v)| (id, v.kind, v.ty, v.uses().to_vec()))
                 .collect::<Vec<_>>(),
             values
         );

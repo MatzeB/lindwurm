@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 use std::io::Write;
 use std::process::{Command, Stdio};
@@ -148,10 +149,10 @@ fn variadic_legacy_declaration_uses_concrete_fixed_inputs_for_the_replacement() 
         .call_properties()
         .unwrap();
     assert_eq!(
-        properties.function_type,
-        Some(Type::Function {
-            result: Box::new(Type::Integer(8)),
-            parameters: vec![Type::Integer(8), Type::Integer(1)],
+        properties.function_type.map(|t| m.ty(t)),
+        Some(&Type::Function {
+            result: TypeRef::I8,
+            parameters: vec![TypeRef::I8, TypeRef::I1],
             variadic: false,
         })
     );

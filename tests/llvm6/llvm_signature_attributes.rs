@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{Attribute, AttributeKind, IrError, Module, Type};
 use llparse::{llvm_parse, llvm_print};
 
@@ -124,7 +125,7 @@ fn rejected_native_edits_do_not_allocate_arguments_or_change_existing_attributes
             1,
             vec![Attribute::Type {
                 kind: AttributeKind::InAlloca,
-                ty: Type::Integer(32),
+                ty: TypeRef::I32,
             }],
         )
         .unwrap();

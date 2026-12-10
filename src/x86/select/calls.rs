@@ -317,10 +317,13 @@ impl Selector<'_> {
                 return Err("A tail call returning in memory".into());
             }
             let llvm = result.to_llvm().ok_or("a result the layout cannot size")?;
-            let size = self.layout.alloc_size(&llvm).map_err(|e| e.to_string())?;
+            let size = self
+                .layout
+                .alloc_size(&llvm.types, llvm.get())
+                .map_err(|e| e.to_string())?;
             let align = self
                 .layout
-                .abi_alignment(&llvm)
+                .abi_alignment(&llvm.types, llvm.get())
                 .map_err(|e| e.to_string())?;
             let slot = self.argument_slot(None, None);
             self.slots[slot].size = size;

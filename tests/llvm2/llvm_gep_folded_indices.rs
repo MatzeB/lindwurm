@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     Constant, DataLayout, GepError, IrError, Module, Opcode, Type, decompose_gep,
     decompose_gep_constant,
@@ -91,7 +92,7 @@ fn fixed_vector_selectors_require_equal_folded_i32_lanes() {
             Type::Vector {
                 count: 2,
                 scalable: true,
-                element: Box::new(Type::Integer(32)),
+                element: TypeRef::I32,
             },
             Constant::ZeroInitializer,
         )
@@ -172,7 +173,7 @@ fn lowering_handles_folded_constant_indices_and_preserves_shared_global_users() 
                         .gep_properties()
                         .unwrap()
                         .source_element_type
-                        == Type::Integer(8)
+                        == TypeRef::I8
             )
     );
 }

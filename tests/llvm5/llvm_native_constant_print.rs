@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     Constant, ConstantPredicate, IcmpPredicate, InstructionData, IntegerFlags, IrError,
     MetadataNodeData, MetadataValue, Module, Opcode, ScalarConstantFold, Type, UseListTarget,
@@ -6,7 +7,7 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 fn global(module: &mut Module, name: &str, value: ValueId) {
-    let ty = module.value(value).unwrap().ty.clone();
+    let ty = module.value(value).unwrap().ty;
     let id = module.add_global_definition(name, ty, false).unwrap();
     module.set_global_initializer(id, Some(value)).unwrap();
 }
@@ -173,7 +174,7 @@ fn literal_merges_drop_affected_hints_and_preserve_unrelated_argument_hints() {
         .append_instruction_with_operands(
             entry,
             Opcode::Add,
-            Some((Type::Integer(32), Some("v".into()))),
+            Some((TypeRef::I32, Some("v".into()))),
             InstructionData::IntegerArithmetic(IntegerFlags::default()),
             &[x, x],
         )
@@ -226,7 +227,7 @@ fn metadata_only_expressions_are_normalized_and_their_eliminated_inputs_are_hidd
             false,
             MetadataNodeData::Tuple {
                 operands: vec![MetadataValue::TypedValue {
-                    ty: Type::Integer(32),
+                    ty: TypeRef::I32,
                     operand: slot,
                 }],
             },
@@ -264,9 +265,9 @@ fn rejected_identity_cycle_edits_preserve_canonical_printing() {
         .add_global_declaration("g", Type::Integer(8), false)
         .unwrap();
     let base = module.global(g).unwrap().value;
-    let ptr = Type::Pointer { address_space: 0 };
+    let ptr = TypeRef::PTR;
     let a = module
-        .add_cast_constant(ptr.clone(), Opcode::BitCast, base)
+        .add_cast_constant(ptr, Opcode::BitCast, base)
         .unwrap();
     let b = module.add_cast_constant(ptr, Opcode::BitCast, a).unwrap();
     global(&mut module, "cycle", b);

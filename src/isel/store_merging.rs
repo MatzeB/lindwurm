@@ -84,7 +84,7 @@ fn is_store<X>(cx: &RewriteContext<'_, X>, operation: OperationId) -> bool {
 fn constant_bits<X>(cx: &RewriteContext<'_, X>, value: ValueId, size: u64) -> Option<BigInt> {
     let ty = cx.value_type(value);
     let llvm = ty.to_llvm()?;
-    if cx.layout.size_in_bits(&llvm).ok()? != 8 * size {
+    if cx.layout.size_in_bits(&llvm.types, llvm.get()).ok()? != 8 * size {
         return None;
     }
     let mask = (BigInt::from(1) << (8 * size)) - 1;
@@ -92,7 +92,7 @@ fn constant_bits<X>(cx: &RewriteContext<'_, X>, value: ValueId, size: u64) -> Op
         return Some(constant & mask);
     }
     if let Some(text) = matchers::float_constant(cx.context, value) {
-        let bits = crate::llvm_text::floating::parse_floating_bits(&llvm, text)?;
+        let bits = crate::llvm_text::floating::parse_floating_bits(llvm.get(), text)?;
         return Some(BigInt::from(bits) & mask);
     }
     if matchers::is_null_pointer(cx.context, value)
@@ -110,10 +110,8 @@ fn pointer<X>(cx: &RewriteContext<'_, X>, store: OperationId) -> ValueId {
 
 fn store<X>(cx: &RewriteContext<'_, X>, position: usize, operation: OperationId) -> Option<Store> {
     let value = matchers::data_inputs(cx.context, operation)[0];
-    let size = cx
-        .layout
-        .store_size(&cx.value_type(value).to_llvm()?)
-        .ok()?;
+    let llvm = cx.value_type(value).to_llvm()?;
+    let size = cx.layout.store_size(&llvm.types, llvm.get()).ok()?;
     let bits = constant_bits(cx, value, size);
     let address = match bits {
         Some(_) => memory_address(cx, pointer(cx, operation)),
@@ -433,11 +431,19 @@ fn sole_user<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Option<OperationI
 fn copy_lane<X>(cx: &RewriteContext<'_, X>, ty: &LlvmType) -> Option<u64> {
     match ty {
         LlvmType::Integer(bits @ (32 | 64)) => Some(u64::from(*bits) / 8),
-        LlvmType::Float | LlvmType::Double => cx.layout.store_size(&ty.to_llvm()?).ok(),
+        LlvmType::Float | LlvmType::Double => {
+            let t = ty.to_llvm()?;
+            cx.layout.store_size(&t.types, t.get())
+        }
+        .ok(),
         LlvmType::Pointer { address_space }
             if matches!(cx.layout.pointer_size_bits(*address_space), Ok(32 | 64)) =>
         {
-            cx.layout.store_size(&ty.to_llvm()?).ok()
+            {
+                let t = ty.to_llvm()?;
+                cx.layout.store_size(&t.types, t.get())
+            }
+            .ok()
         }
         _ => None,
     }

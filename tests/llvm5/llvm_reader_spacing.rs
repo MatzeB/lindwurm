@@ -224,9 +224,10 @@ fn symbolic_address_spaces_allow_whitespace_and_upgrade_legacy_pointer_types() {
         ("ptr addrspace ( \"P\" )", 8),
         ("ptr addrspace ( \"A\" )", 9),
     ] {
-        let (ty, consumed) = parse_type_with_address_spaces(source, spaces).unwrap();
+        let mut types = llparse::llvm_ir::TypeTable::new();
+        let (ty, consumed) = parse_type_with_address_spaces(&mut types, source, spaces).unwrap();
         assert_eq!(
-            ty,
+            types[ty],
             Type::Pointer {
                 address_space: expected
             }

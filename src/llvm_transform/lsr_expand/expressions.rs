@@ -363,7 +363,7 @@ impl Nodes {
                 let mut operands = Vec::new();
                 if let Some(base) = base {
                     operands.push(self.make(
-                        e.module.value(base)?.ty.clone(),
+                        e.module.value_type(base)?.clone(),
                         Kind::Unknown(base),
                         e,
                     )?);
@@ -423,9 +423,11 @@ impl Nodes {
                 let deps = self.dependencies(key, data, e)?;
                 let mut operands: Vec<_> = deps.iter().map(|k| self.projected[k]).collect();
                 match data.term(*id)? {
-                    Term::Value(value) => {
-                        self.make(e.module.value(*value)?.ty.clone(), Kind::Unknown(*value), e)
-                    }
+                    Term::Value(value) => self.make(
+                        e.module.value_type(*value)?.clone(),
+                        Kind::Unknown(*value),
+                        e,
+                    ),
                     Term::Recurrence {
                         header,
                         start,
@@ -532,7 +534,7 @@ impl Nodes {
         }
         if let Some(base) = expression.base
             && (e.pointer(&expression.ty)?.is_none()
-                || e.pointer(&e.module.value(base)?.ty)? != e.pointer(&expression.ty)?)
+                || e.pointer(e.module.value_type(base)?)? != e.pointer(&expression.ty)?)
         {
             return Err(IrError::TypeMismatch.into());
         }

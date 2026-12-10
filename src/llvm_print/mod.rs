@@ -9,7 +9,7 @@ mod names;
 mod types;
 pub use literals::{format_floating_bits, format_value_literal, literal_spelling};
 pub use names::{format_llvm_bytes, format_llvm_string, format_name};
-pub use types::{TypeDisplay, display_named_type, display_type};
+pub use types::{TypeDisplay, display_named_type, display_type, display_type_ref};
 
 mod data_layout;
 pub use data_layout::format_data_layout;

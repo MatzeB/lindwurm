@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 fn alias(module: &Module, name: &str) -> IndirectSymbolId {
@@ -111,13 +112,13 @@ fn native_forward_definitions_and_query_handle_checks() {
 #[test]
 fn subtraction_with_an_object_on_the_right_does_not_inspect_the_left() {
     let mut module = Module::new();
-    let ptr = Type::Pointer { address_space: 0 };
+    let ptr = TypeRef::PTR;
     let pending = module
         .add_indirect_symbol(
             "pending",
             IndirectSymbolKind::Alias,
             Type::Integer(8),
-            ptr.clone(),
+            ptr,
             IndirectSymbolProperties::default(),
         )
         .unwrap();
@@ -143,7 +144,7 @@ fn subtraction_with_an_object_on_the_right_does_not_inspect_the_left() {
         )
         .unwrap();
     let target = module
-        .add_cast_constant(ptr.clone(), Opcode::IntToPtr, sub)
+        .add_cast_constant(ptr, Opcode::IntToPtr, sub)
         .unwrap();
     let alias = module
         .add_indirect_symbol(

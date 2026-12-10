@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 const SOURCE: &str = "define ptr @f(ptr %p) {\nentry:\n %x = load ptr, ptr %p, align 8, !nonnull !0, !align !1, !dereferenceable !2, !dereferenceable_or_null !3, !annotation !4\n ret ptr %x\n}\n!0 = !{}\n!1 = !{i64 32}\n!2 = !{i64 0}\n!3 = !{i64 -1}\n!4 = !{!\"keep\"}\n";
@@ -66,9 +67,9 @@ fn queries_preserve_unsigned_byte_counts_and_do_not_infer_other_pointer_facts() 
 #[test]
 fn native_construction_and_joint_edits_preserve_unchanged_nodes_and_other_attachments() {
     let mut module = Module::new();
-    let pointer = Type::Pointer { address_space: 0 };
-    let f = module.add_function_with_type("f", pointer.clone()).unwrap();
-    let p = module.add_argument(f, pointer.clone(), None).unwrap();
+    let pointer = TypeRef::PTR;
+    let f = module.add_function_with_type("f", pointer).unwrap();
+    let p = module.add_argument(f, pointer, None).unwrap();
     let block = module.append_block(f, None).unwrap();
     let id = module
         .append_instruction_with_operands(
@@ -230,7 +231,7 @@ fn operand_constant_payload_and_reference_edits_recheck_every_shared_consumer() 
             false,
             MetadataNodeData::Tuple {
                 operands: vec![MetadataValue::TypedValue {
-                    ty: Type::Integer(64),
+                    ty: TypeRef::I64,
                     operand: input,
                 }],
             },
@@ -305,7 +306,7 @@ fn forward_construction_and_operandless_specialized_nodes_follow_metadata_contra
             false,
             MetadataNodeData::Tuple {
                 operands: vec![MetadataValue::TypedValue {
-                    ty: Type::Integer(64),
+                    ty: TypeRef::I64,
                     operand: slot,
                 }],
             },

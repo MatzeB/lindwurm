@@ -196,7 +196,7 @@ pub(super) fn parse_module_tokens(
                 let body = if p.eat_keyword("opaque")? {
                     None
                 } else {
-                    Some(context_type_unprepared(&mut p)?)
+                    Some(context_type_unprepared(&mut p, graph.types_mut())?)
                 };
                 graph
                     .add_type_definition(name, body)
@@ -290,7 +290,14 @@ pub(super) fn parse_module_tokens(
                 let body = inside_braces(&spelling);
                 let mut groups = Vec::new();
                 let mut attributes = Vec::new();
-                parse_attribute_suffix(body, line, &mut groups, &mut attributes, p.spaces)?;
+                parse_attribute_suffix(
+                    graph.types_mut(),
+                    body,
+                    line,
+                    &mut groups,
+                    &mut attributes,
+                    p.spaces,
+                )?;
                 if !groups.is_empty() {
                     return Err(error(line, "attribute group cannot reference a group"));
                 }
@@ -299,7 +306,7 @@ pub(super) fn parse_module_tokens(
                     .map_err(|err| error(line, format!("{err:?}")))?;
             }
             Token::Symbol(_) | Token::SymbolId(_) => {
-                match parse_global_definition(&mut p, &graph)? {
+                match parse_global_definition(&mut p, &mut graph)? {
                     GlobalDefinition::Indirect(ParsedIndirectSymbol {
                         name,
                         kind,
@@ -318,7 +325,7 @@ pub(super) fn parse_module_tokens(
                                 name.clone(),
                                 kind,
                                 value_type,
-                                target_type.clone(),
+                                target_type,
                                 properties,
                             )
                             .map_err(|err| error(line, format!("{err:?}")))?;
@@ -369,7 +376,7 @@ pub(super) fn parse_module_tokens(
                         let id = graph
                             .add_global_with_properties(
                                 name.clone(),
-                                ty.clone(),
+                                ty,
                                 constant,
                                 initializer.is_some(),
                                 properties,
@@ -429,7 +436,7 @@ pub(super) fn parse_module_tokens(
                     attributes,
                     return_attributes,
                     attribute_groups,
-                } = parse_function_header(&mut p, &graph)?;
+                } = parse_function_header(&mut p, &mut graph)?;
                 properties.comdat = comdat
                     .map(|name| {
                         graph
@@ -464,7 +471,7 @@ pub(super) fn parse_module_tokens(
                 }
                 for (kind, ty, spelling) in data {
                     let slot = graph
-                        .add_function_data(function, kind, ty.clone())
+                        .add_function_data(function, kind, ty)
                         .map_err(|err| error(line, format!("{err:?}")))?;
                     pending_globals.push(PendingGlobal {
                         slot,
@@ -584,7 +591,7 @@ pub(super) fn parse_module_tokens(
                         let mut arguments = Vec::new();
                         if !p.eat_punct(")")? {
                             loop {
-                                arguments.push(metadata_operand(&mut p)?);
+                                arguments.push(metadata_operand(&mut p, graph.types_mut())?);
                                 if p.eat_punct(")")? {
                                     break;
                                 }
@@ -604,7 +611,7 @@ pub(super) fn parse_module_tokens(
                         });
                         continue;
                     }
-                    let parsed = parse_instruction_tokens(&mut p, &graph)?;
+                    let parsed = parse_instruction_tokens(&mut p, &mut graph)?;
                     let result_source_name = parsed
                         .result_type
                         .as_ref()
@@ -612,7 +619,6 @@ pub(super) fn parse_module_tokens(
                         .transpose()?;
                     let result = parsed
                         .result_type
-                        .clone()
                         .zip(result_source_name.as_ref().cloned())
                         .map(|(ty, name)| (ty, Some(name)));
                     let id = graph

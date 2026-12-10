@@ -1,10 +1,11 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     Constant, IrError, Module, Opcode, OperandOwner, Type, UseListTarget, ValueId,
 };
 use llparse::{llvm_parse, llvm_print};
 
 fn binary(module: &mut Module, opcode: Opcode, inputs: [ValueId; 2]) -> ValueId {
-    let ty = module.value(inputs[0]).unwrap().ty.clone();
+    let ty = module.value(inputs[0]).unwrap().ty;
     module
         .add_binary_constant(ty, opcode, Default::default(), inputs)
         .unwrap()
@@ -72,7 +73,7 @@ fn literal_families_and_empty_composites_can_be_explicitly_retired_and_reinterne
         (
             Type::Array {
                 count: 3,
-                element: Box::new(Type::Integer(8)),
+                element: TypeRef::I8,
             },
             "c\"abc\"",
         ),
@@ -80,7 +81,7 @@ fn literal_families_and_empty_composites_can_be_explicitly_retired_and_reinterne
             Type::Vector {
                 count: 2,
                 scalable: false,
-                element: Box::new(Type::Integer(32)),
+                element: TypeRef::I32,
             },
             "zeroinitializer",
         ),
@@ -129,7 +130,7 @@ fn failures_and_noops_preserve_arenas_links_cache_identity_names_and_use_hints()
         .map(|(id, value)| {
             (
                 id,
-                value.ty.clone(),
+                value.ty,
                 value.kind,
                 value.constant.clone(),
                 value.uses().to_vec(),
@@ -156,7 +157,7 @@ fn failures_and_noops_preserve_arenas_links_cache_identity_names_and_use_hints()
                 .values()
                 .map(|(id, value)| (
                     id,
-                    value.ty.clone(),
+                    value.ty,
                     value.kind,
                     value.constant.clone(),
                     value.uses().to_vec()
@@ -294,7 +295,7 @@ fn large_repeated_inputs_keep_surviving_use_order_and_deep_cleanup_is_iterative(
         .add_aggregate_constant(
             Type::Array {
                 count: 1024,
-                element: Box::new(Type::Integer(32)),
+                element: TypeRef::I32,
             },
             vec![zero; 1024],
         )
@@ -359,7 +360,7 @@ fn alias_binding_duplicates_survive_cache_representative_and_non_representative_
         .unwrap();
     module.bind_type_names().unwrap();
     for value in [a, b, c] {
-        assert_eq!(module.value(value).unwrap().ty, Type::Integer(32));
+        assert_eq!(module.value(value).unwrap().ty, TypeRef::I32);
         assert_eq!(module.value(value).unwrap().constant, Some(Constant::Undef));
     }
     let canonical = module

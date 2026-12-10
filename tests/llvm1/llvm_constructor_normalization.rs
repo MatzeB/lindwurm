@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     Attribute, AttributeKind, Constant, InstructionId, IrError, Module, Opcode, Type, UseListTarget,
 };
@@ -63,9 +64,9 @@ fn native_materialization_only_changes_declared_immediates_and_keeps_context_con
     let f = module.instruction(call).unwrap().parent;
     let f = module.block(f).unwrap().parent;
     let x = module.function(f).unwrap().arguments()[0];
-    let ty = Type::Integer(32);
-    let two = module.add_integer_constant(ty.clone(), 2).unwrap();
-    let three = module.add_integer_constant(ty.clone(), 3).unwrap();
+    let ty = TypeRef::I32;
+    let two = module.add_integer_constant(ty, 2).unwrap();
+    let three = module.add_integer_constant(ty, 3).unwrap();
     let sum = module
         .add_binary_constant(ty, Opcode::Add, Default::default(), [two, three])
         .unwrap();
@@ -128,6 +129,7 @@ fn integer_to_float_bitcasts_preserve_raw_bits_across_scalar_formats() {
         (Type::Fp128, 128, 1 << 127),
         (Type::PpcFp128, 128, 0),
     ] {
+        let ty = llparse::llvm_ir::OwnedType::new(ty);
         let source = format!(
             "declare void @llvm.test({ty} immarg)\ndefine void @f() {{\nentry:\n call void @llvm.test({ty} zeroinitializer)\n ret void\n}}\n"
         );

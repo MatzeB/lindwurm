@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 fn source(callback: &str) -> String {
     format!(
@@ -18,7 +19,7 @@ fn gep(module: &mut Module, base: ValueId, index: ValueId) -> ValueId {
         .add_gep_constant(
             Type::Pointer { address_space: 0 },
             GepProperties {
-                source_element_type: Type::Integer(8),
+                source_element_type: TypeRef::I8,
                 inbounds: false,
                 nusw: false,
                 nuw: false,

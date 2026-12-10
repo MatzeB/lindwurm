@@ -1,3 +1,5 @@
+use llparse::llvm_ir::TypeRef;
+use llparse::llvm_ir::TypeTable;
 use llparse::llvm_ir::{Constant, IntegerValue, IrError, Module, Type, ValueName};
 use llparse::{llvm_parse, llvm_print};
 use num_bigint::BigInt;
@@ -155,7 +157,7 @@ fn literal_printer_and_reader_preserve_exact_floating_and_byte_encodings() {
         assert_eq!(ty.floating_bit_width(), Some(width));
         let spelling = llvm_print::format_floating_bits(&ty, bits).unwrap();
         assert_eq!(
-            llvm_parse::parse_literal_constant(&ty, &spelling),
+            llvm_parse::parse_literal_constant(TypeTable::fixed(), &ty, &spelling),
             Some(Constant::Floating(bits))
         );
     }
@@ -164,10 +166,10 @@ fn literal_printer_and_reader_preserve_exact_floating_and_byte_encodings() {
     let spelling = llvm_print::literal_spelling(&constant).unwrap();
     let ty = Type::Array {
         count: 4,
-        element: Box::new(Type::Integer(8)),
+        element: TypeRef::I8,
     };
     assert_eq!(
-        llvm_parse::parse_literal_constant(&ty, &spelling),
+        llvm_parse::parse_literal_constant(TypeTable::fixed(), &ty, &spelling),
         Some(constant)
     );
 }
@@ -195,10 +197,7 @@ fn staged_type_validation_and_printing_share_the_semantic_ownership_checks() {
     let source = llvm_parse::parse_type("%\"node\"").unwrap().0;
     assert_eq!(module.bind_type(&source).unwrap(), native);
     let mut other = Module::new();
-    let foreign = Type::Array {
-        count: 2,
-        element: Box::new(Type::Identified(other.declare_struct("node").unwrap())),
-    };
+    let foreign = Type::Identified(other.declare_struct("node").unwrap());
     assert_eq!(
         module.validate_type_structure(&foreign),
         Err(IrError::ForeignHandle)

@@ -68,7 +68,7 @@ impl Module {
             return Err(IrError::InvalidMetadata);
         }
         let data = self.prepare_metadata_data(data)?;
-        data.validate_types()?;
+        data.validate_types(&self.types)?;
         data.validate_debug(distinct)?;
         if let Some(old_data) = &original.data {
             self.check_metadata_inputs(id, old_data)?;

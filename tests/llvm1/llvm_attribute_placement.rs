@@ -1,4 +1,5 @@
-use llparse::llvm_ir::{Attribute, AttributeKind, AttributePosition, IrError, Module, Type};
+use llparse::llvm_ir::TypeRef;
+use llparse::llvm_ir::{Attribute, AttributeKind, AttributePosition, IrError, Module};
 use llparse::{llvm_parse, llvm_print};
 
 fn stable(module: &Module) -> String {
@@ -99,7 +100,7 @@ fn invalid_native_attribute_edits_preserve_function_call_and_graph_state() {
             vec![
                 Attribute::Type {
                     kind: AttributeKind::ByVal,
-                    ty: Type::Integer(32)
+                    ty: TypeRef::I32
                 },
                 Attribute::Flag(AttributeKind::InReg)
             ]

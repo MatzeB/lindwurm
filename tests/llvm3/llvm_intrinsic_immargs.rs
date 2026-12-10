@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 fn function(m: &Module, name: &str) -> FunctionId {
     m.functions()
@@ -180,10 +181,10 @@ fn native_construction_installs_constraints_and_checked_edits_preserve_them() {
         .append_instruction_with_operands(
             entry,
             Opcode::Call,
-            Some((Type::Integer(32), Some("a".into()))),
+            Some((TypeRef::I32, Some("a".into()))),
             InstructionData::Call(Some(CallProperties::new(
-                Type::Integer(32),
-                vec![Type::Integer(32), Type::Integer(1)],
+                TypeRef::I32,
+                vec![TypeRef::I32, TypeRef::I1],
             ))),
             &[m.function(abs).unwrap().value, x, flag],
         )

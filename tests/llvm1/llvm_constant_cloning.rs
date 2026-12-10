@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 fn inputs(module: &Module, value: ValueId) -> Vec<ValueId> {
@@ -49,7 +50,7 @@ fn nested_blockaddresses_retarget_functions_and_blocks_without_touching_sources(
         .unwrap();
     let ty = Type::Array {
         count: 2,
-        element: Box::new(Type::Integer(64)),
+        element: TypeRef::I64,
     };
     let root = m.add_aggregate_constant(ty, vec![cast, cast]).unwrap();
     let map = [
@@ -81,7 +82,7 @@ fn nested_blockaddresses_retarget_functions_and_blocks_without_touching_sources(
     assert_eq!(format!("{m:?}"), before);
     for (name, value) in [("original", root), ("copied", copied[0])] {
         let global = m
-            .add_global_definition(name, m.value(value).unwrap().ty.clone(), true)
+            .add_global_definition(name, m.value(value).unwrap().ty, true)
             .unwrap();
         m.set_operand(m.global(global).unwrap().initializer.unwrap(), value)
             .unwrap();
@@ -95,12 +96,12 @@ fn nested_blockaddresses_retarget_functions_and_blocks_without_touching_sources(
 #[test]
 fn substitutions_are_simultaneous_and_explicit_roots_stop_descent() {
     let mut m = Module::new();
-    let ty = Type::Integer(32);
-    let a = m.add_integer_constant(ty.clone(), 1).unwrap();
-    let b = m.add_integer_constant(ty.clone(), 2).unwrap();
-    let c = m.add_integer_constant(ty.clone(), 3).unwrap();
+    let ty = TypeRef::I32;
+    let a = m.add_integer_constant(ty, 1).unwrap();
+    let b = m.add_integer_constant(ty, 2).unwrap();
+    let c = m.add_integer_constant(ty, 3).unwrap();
     let expression = m
-        .add_binary_constant(ty.clone(), Opcode::Sub, IntegerFlags::default(), [a, b])
+        .add_binary_constant(ty, Opcode::Sub, IntegerFlags::default(), [a, b])
         .unwrap();
     let result = m
         .clone_constants_with_values(&[expression, a], &[(a, b), (b, c)])
@@ -155,9 +156,9 @@ fn late_invalid_gep_restores_new_constants_existing_uses_and_active_hints() {
     let mut m =
         llvm_parse::parse_module("define void @f(i32 %x) {\n %y = add i32 %x, %x\n ret void\n}\n")
             .unwrap();
-    let ptr = Type::Pointer { address_space: 0 };
-    let null = m.add_constant_value(ptr.clone(), Constant::Null).unwrap();
-    let poison = m.add_constant_value(ptr.clone(), Constant::Poison).unwrap();
+    let ptr = TypeRef::PTR;
+    let null = m.add_constant_value(ptr, Constant::Null).unwrap();
+    let poison = m.add_constant_value(ptr, Constant::Poison).unwrap();
     let cast = m
         .add_cast_constant(Type::Integer(64), Opcode::PtrToInt, null)
         .unwrap();
@@ -169,7 +170,7 @@ fn late_invalid_gep_restores_new_constants_existing_uses_and_active_hints() {
         .add_aggregate_constant(
             Type::Array {
                 count: 2,
-                element: Box::new(Type::Integer(64)),
+                element: TypeRef::I64,
             },
             vec![cast, cast],
         )
@@ -177,14 +178,15 @@ fn late_invalid_gep_restores_new_constants_existing_uses_and_active_hints() {
     let zero = m.add_integer_constant(Type::Integer(32), 0).unwrap();
     let one = m.add_integer_constant(Type::Integer(32), 1).unwrap();
     let bad = m.add_integer_constant(Type::Integer(32), 99).unwrap();
+    let pair = m.intern(Type::Struct {
+        packed: false,
+        fields: vec![TypeRef::I32, TypeRef::I32],
+    });
     let gep = m
         .add_gep_constant(
             ptr,
             GepProperties {
-                source_element_type: Type::Struct {
-                    packed: false,
-                    fields: vec![Type::Integer(32), Type::Integer(32)],
-                },
+                source_element_type: pair,
                 inbounds: false,
                 nusw: false,
                 nuw: false,
@@ -215,10 +217,10 @@ fn late_invalid_gep_restores_new_constants_existing_uses_and_active_hints() {
 #[test]
 fn deep_shared_graphs_remap_iteratively_and_keep_original_links() {
     let mut m = Module::new();
-    let ty = Type::Integer(64);
-    let zero = m.add_integer_constant(ty.clone(), 0).unwrap();
-    let one = m.add_integer_constant(ty.clone(), 1).unwrap();
-    let two = m.add_integer_constant(ty.clone(), 2).unwrap();
+    let ty = TypeRef::I64;
+    let zero = m.add_integer_constant(ty, 0).unwrap();
+    let one = m.add_integer_constant(ty, 1).unwrap();
+    let two = m.add_integer_constant(ty, 2).unwrap();
     let mut source = one;
     let depth = 1024;
     let flags = IntegerFlags {
@@ -227,7 +229,7 @@ fn deep_shared_graphs_remap_iteratively_and_keep_original_links() {
     };
     for _ in 0..depth {
         source = m
-            .add_binary_constant(ty.clone(), Opcode::Add, flags, [source, zero])
+            .add_binary_constant(ty, Opcode::Add, flags, [source, zero])
             .unwrap();
     }
     let copy = m

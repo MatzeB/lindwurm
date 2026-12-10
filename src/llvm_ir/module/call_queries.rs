@@ -70,7 +70,7 @@ impl Module {
             return Ok(None);
         };
         let target = self.function(function)?;
-        let (parameters, variadic) = match &properties.function_type {
+        let (parameters, variadic) = match properties.function_type.map(|ty| &self.types[ty]) {
             Some(Type::Function {
                 parameters,
                 variadic,
@@ -81,8 +81,8 @@ impl Module {
         Ok((target.return_type == properties.return_type
             && target.variadic == variadic
             && self
-                .function_parameter_types(function)?
-                .into_iter()
+                .function_parameter_refs(function)?
+                .iter()
                 .eq(parameters.iter()))
         .then_some(function))
     }
@@ -200,8 +200,8 @@ impl Module {
                     value.constant,
                     Some(Constant::Integer(_) | Constant::Bool(_) | Constant::Floating(_))
                 ) || matches!(value.constant, Some(Constant::ZeroInitializer))
-                    && (matches!(value.ty, Type::Integer(_) | Type::Byte(_))
-                        || float_width(&value.ty).is_some());
+                    && (matches!(self.types[value.ty], Type::Integer(_) | Type::Byte(_))
+                        || float_width(&self.types[value.ty]).is_some());
                 if !immediate {
                     return Err(IrError::InvalidCall);
                 }

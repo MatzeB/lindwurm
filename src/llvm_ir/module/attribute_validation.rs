@@ -103,7 +103,7 @@ impl Module {
             };
             let pointer = matches!(ty, Type::Pointer { .. } | Type::TypedPointer { .. });
             let scalar = match ty {
-                Type::Vector { element, .. } => self.attribute_type(element)?,
+                Type::Vector { element, .. } => self.attribute_type(&self.types[*element])?,
                 _ => Some(ty),
             };
             let compatible = match kind {
@@ -190,10 +190,10 @@ impl Module {
                 return Ok(true);
             };
             match resolved {
-                Type::Array { element, .. } => ty = element,
+                Type::Array { element, .. } => ty = &self.types[*element],
                 Type::Vector { element, .. } => {
                     return Ok(self
-                        .attribute_type(element)?
+                        .attribute_type(&self.types[*element])?
                         .is_none_or(|ty| super::float_width(ty).is_some()));
                 }
                 _ => return Ok(super::float_width(resolved).is_some()),
@@ -236,7 +236,7 @@ impl Module {
         &self,
         attributes: &[Attribute],
         groups: &[AttributeGroupId],
-        parameter_types: Option<&[&Type]>,
+        parameter_types: Option<&[TypeRef]>,
         allow_function_alignment: bool,
         replacement: GroupReplacement<'_>,
     ) -> Result<(), IrError> {
@@ -261,7 +261,7 @@ impl Module {
                             .get(index as usize)
                             .ok_or(IrError::InvalidAttribute)?;
                         if self
-                            .attribute_type(ty)?
+                            .attribute_type(&self.types[*ty])?
                             .is_some_and(|ty| !matches!(ty, Type::Integer(_) | Type::Byte(_)))
                         {
                             return Err(IrError::InvalidAttribute);
@@ -273,6 +273,18 @@ impl Module {
         Ok(())
     }
 
+    /// The parameter types of `function`, as references into the module's type table.
+    pub(super) fn function_parameter_refs(
+        &self,
+        function: FunctionId,
+    ) -> Result<Vec<TypeRef>, IrError> {
+        self.function(function)?
+            .arguments
+            .iter()
+            .map(|&value| self.value(value).map(|value| value.ty))
+            .collect()
+    }
+
     pub(super) fn function_parameter_types(
         &self,
         function: FunctionId,
@@ -280,7 +292,7 @@ impl Module {
         self.function(function)?
             .arguments
             .iter()
-            .map(|&value| self.value(value).map(|value| &value.ty))
+            .map(|&value| self.value(value).map(|value| &self.types[value.ty]))
             .collect()
     }
 
@@ -289,28 +301,32 @@ impl Module {
         properties: &CallProperties,
         replacement: GroupReplacement<'_>,
     ) -> Result<(), IrError> {
-        let parameter_types = match properties.function_type.as_ref() {
-            Some(Type::Function { parameters, .. }) => parameters.iter().collect::<Vec<_>>(),
-            _ => properties.argument_types.iter().collect(),
+        let parameter_types = match properties.function_type.map(|ty| &self.types[ty]) {
+            Some(Type::Function { parameters, .. }) => parameters.as_slice(),
+            _ => properties.argument_types.as_slice(),
         };
         self.check_function_attribute_set(
             &properties.attributes,
             &properties.attribute_groups,
-            Some(&parameter_types),
+            Some(parameter_types),
             false,
             replacement,
         )?;
         self.check_value_attributes(
             &properties.return_attributes,
             AttributePosition::Return,
-            &properties.return_type,
+            &self.types[properties.return_type],
         )?;
         for (index, attributes) in properties.argument_attributes.iter().enumerate() {
             let ty = properties
                 .argument_types
                 .get(index)
                 .ok_or(IrError::InvalidCall)?;
-            self.check_value_attributes(attributes, AttributePosition::Parameter, ty)?;
+            self.check_value_attributes(
+                attributes,
+                AttributePosition::Parameter,
+                &self.types[*ty],
+            )?;
         }
         self.check_call_signature_attributes(properties, None)?;
         Ok(())
@@ -341,7 +357,7 @@ impl Module {
         }
         for (id, function) in self.functions() {
             if replacement.is_none_or(|(id, _)| function.attribute_groups.contains(&id)) {
-                let parameters = self.function_parameter_types(id)?;
+                let parameters = self.function_parameter_refs(id)?;
                 self.check_function_signature_attributes(id, None)?;
                 self.check_function_attribute_set(
                     &function.attributes,
@@ -353,10 +369,14 @@ impl Module {
                 self.check_value_attributes(
                     &function.return_attributes,
                     AttributePosition::Return,
-                    &function.return_type,
+                    &self.types[function.return_type],
                 )?;
                 for (attributes, ty) in function.argument_attributes.iter().zip(parameters) {
-                    self.check_value_attributes(attributes, AttributePosition::Parameter, ty)?;
+                    self.check_value_attributes(
+                        attributes,
+                        AttributePosition::Parameter,
+                        &self.types[ty],
+                    )?;
                 }
             }
         }

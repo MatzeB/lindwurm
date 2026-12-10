@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeTable;
 use llparse::llvm_ir::{
     ComdatSelectionKind, DataLayout, IrError, Module, Type, TypeName, TypeValidationError,
 };
@@ -41,19 +42,24 @@ entry:
     let a = module.named_type_ref(numbered).unwrap();
     let b = module.named_type_ref(named).unwrap();
     let layout = DataLayout::for_module(&module);
-    assert_eq!(layout.alloc_size(&a).unwrap(), 1);
-    assert_eq!(layout.alloc_size(&b).unwrap(), 8);
+    assert_eq!(layout.alloc_size(module.types(), &a).unwrap(), 1);
+    assert_eq!(layout.alloc_size(module.types(), &b).unwrap(), 8);
     let output = stable(&module);
     assert!(output.contains("%0 = type { i8 }"));
     assert!(output.contains("%\"0\" = type { i64 }"));
     // Layout also resolves unbound named references with their namespace tags.
     assert_eq!(
         layout
-            .alloc_size(&Type::Named(TypeName::Number(0)))
+            .alloc_size(TypeTable::fixed(), &Type::Named(TypeName::Number(0)))
             .unwrap(),
         1
     );
-    assert_eq!(layout.alloc_size(&Type::Named("0".into())).unwrap(), 8);
+    assert_eq!(
+        layout
+            .alloc_size(TypeTable::fixed(), &Type::Named("0".into()))
+            .unwrap(),
+        8
+    );
     module.rename_named_type(numbered, "Renamed").unwrap();
     assert_eq!(module.named_type_ref(numbered).unwrap(), a);
     assert_eq!(module.named_type_id("0"), Some(named));
@@ -163,7 +169,7 @@ fn type_reader_preserves_name_tags_and_rejects_invalid_llvm_names() {
     assert!(parse_type("%\"a\\00b\"").is_err());
     assert!(parse_type("%  name").is_err());
     assert_eq!(
-        Type::Named(vec![0].into()).validate(),
+        Type::Named(vec![0].into()).validate(TypeTable::fixed()),
         Err(TypeValidationError::TypeName)
     );
     for source in [

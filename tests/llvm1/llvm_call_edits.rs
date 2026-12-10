@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     Attribute, AttributeKind, CallProperties, FunctionId, InlineAsmProperties, InstructionId,
     IrError, Module, OperandBundle, OperandBundleKind as Bundle, Type, ValueId,
@@ -61,13 +62,13 @@ fn invoke_edits_preserve_edge_slots_result_phi_links_metadata_and_surviving_role
     let successors = module.successors(parent).unwrap();
     let (original, values) = data(&module, id);
     let mut properties = original.clone();
-    properties.argument_types = vec![Type::Integer(64), Type::Integer(32)];
+    properties.argument_types = vec![TypeRef::I64, TypeRef::I32];
     properties.argument_attributes = vec![vec![], vec![]];
     properties.operand_bundles = vec![
-        OperandBundle::new(Bundle::Deopt, vec![Type::Integer(32), Type::Integer(64)]),
+        OperandBundle::new(Bundle::Deopt, vec![TypeRef::I32, TypeRef::I64]),
         OperandBundle {
             tag: b"extra".to_vec(),
-            input_types: vec![Type::Integer(32)],
+            input_types: vec![TypeRef::I32],
         },
     ];
     let wide = module.named_global(b"wide").unwrap();
@@ -151,8 +152,8 @@ fn callbr_arguments_and_bundles_can_grow_without_reallocating_indirect_edges() {
     let asm = module
         .add_inline_asm(
             Type::Function {
-                result: Box::new(Type::Integer(32)),
-                parameters: vec![Type::Integer(32)],
+                result: TypeRef::I32,
+                parameters: vec![TypeRef::I32],
                 variadic: false,
             },
             0,
@@ -165,11 +166,11 @@ fn callbr_arguments_and_bundles_can_grow_without_reallocating_indirect_edges() {
     let callee = module.inline_asm(asm).unwrap().value;
     let seven = module.add_integer_constant(Type::Integer(32), 7).unwrap();
     let mut properties = original.clone();
-    properties.argument_types.push(Type::Integer(32));
+    properties.argument_types.push(TypeRef::I32);
     properties.argument_attributes.push(vec![]);
     properties.operand_bundles.push(OperandBundle {
         tag: b"custom".to_vec(),
-        input_types: vec![Type::Integer(32)],
+        input_types: vec![TypeRef::I32],
     });
     module
         .set_call_properties_and_operands(id, properties, &[callee, seven, seven])
@@ -232,7 +233,7 @@ fn invalid_call_contracts_cannot_partially_replace_properties_or_slots() {
     let mut properties = original.clone();
     properties
         .operand_bundles
-        .push(OperandBundle::new(Bundle::Kcfi, vec![Type::Integer(32)]));
+        .push(OperandBundle::new(Bundle::Kcfi, vec![TypeRef::I32]));
     let mut dynamic_key = values.clone();
     dynamic_key.push(values[1]);
     assert_eq!(
@@ -240,7 +241,7 @@ fn invalid_call_contracts_cannot_partially_replace_properties_or_slots() {
         Err(IrError::InvalidCall)
     );
     let mut properties = original.clone();
-    properties.return_type = Type::Integer(64);
+    properties.return_type = TypeRef::I64;
     assert_eq!(
         module.set_call_properties_and_operands(id, properties, &values),
         Err(IrError::TypeMismatch)

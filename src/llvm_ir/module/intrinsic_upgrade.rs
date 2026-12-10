@@ -22,7 +22,8 @@ impl MemoryIntrinsic {
         }
     }
 
-    fn signature(self, types: &[Type]) -> Result<String, IrError> {
+    fn signature(self, table: &TypeTable, types: &[TypeRef]) -> Result<String, IrError> {
+        let types: Vec<&Type> = types.iter().map(|&ty| &table[ty]).collect();
         let [
             Type::Pointer {
                 address_space: dest,
@@ -30,7 +31,7 @@ impl MemoryIntrinsic {
             source,
             Type::Integer(length),
             Type::Integer(1),
-        ] = types
+        ] = types.as_slice()
         else {
             return Err(IrError::InvalidCall);
         };
@@ -69,7 +70,7 @@ impl Module {
             let mut types: Vec<_> = function
                 .arguments
                 .iter()
-                .map(|&id| self.value(id).map(|v| v.ty.clone()))
+                .map(|&id| self.value(id).map(|v| v.ty))
                 .collect::<Result<_, _>>()?;
             if types.len() != 4 && types.len() != 5 {
                 continue;
@@ -78,15 +79,23 @@ impl Module {
                 // LLVM recognizes the old form by fixed parameter count and
                 // constructs its replacement from just the first three types.
                 types.truncate(3);
-                types.push(Type::Integer(1));
+                types.push(TypeRef::I1);
                 if !function.declaration {
                     return Err(IrError::InvalidDeclaration);
                 }
-                legacy.push((id, kind, kind.signature(&types)?, types, name.to_vec()));
-            } else if let Ok(canonical) = kind.signature(&types)
+                legacy.push((
+                    id,
+                    kind,
+                    kind.signature(&self.types, &types)?,
+                    types,
+                    name.to_vec(),
+                ));
+            } else if let Ok(canonical) = kind.signature(&self.types, &types)
                 && canonical.as_bytes() == name
             {
-                if !function.declaration || function.variadic || function.return_type != Type::Void
+                if !function.declaration
+                    || function.variadic
+                    || function.return_type != TypeRef::VOID
                 {
                     return Err(IrError::InvalidCall);
                 }
@@ -121,9 +130,10 @@ impl Module {
                 let actual: Vec<_> = f
                     .arguments
                     .iter()
-                    .map(|&id| self.value(id).map(|v| v.ty.clone()))
+                    .map(|&id| self.value(id).map(|v| v.ty))
                     .collect::<Result<_, _>>()?;
-                if !f.declaration || f.variadic || f.return_type != Type::Void || actual != types {
+                if !f.declaration || f.variadic || f.return_type != TypeRef::VOID || actual != types
+                {
                     return Err(IrError::InvalidCall);
                 }
                 id
@@ -135,7 +145,7 @@ impl Module {
                 };
                 self.set_function_properties(id, properties)?;
                 for ty in &types {
-                    self.add_argument(id, ty.clone(), None)?;
+                    self.add_argument(id, *ty, None)?;
                 }
                 id
             };
@@ -161,7 +171,7 @@ impl Module {
                     .call_properties()
                     .ok_or(IrError::InvalidCall)?
                     .clone();
-                if operands.arguments.len() != 5 || properties.return_type != Type::Void {
+                if operands.arguments.len() != 5 || properties.return_type != TypeRef::VOID {
                     return Err(IrError::InvalidCall);
                 }
                 let alignment = self
@@ -169,7 +179,7 @@ impl Module {
                     .value
                     .ok_or(IrError::BrokenLink)?;
                 let alignment = self.value(alignment)?;
-                let align = match (&alignment.ty, &alignment.constant) {
+                let align = match (&self.types[alignment.ty], &alignment.constant) {
                     (Type::Integer(1), Some(Constant::Bool(value))) => u64::from(*value),
                     (Type::Integer(bits), Some(Constant::Integer(integer))) => {
                         let raw = integer.to_bigint();
@@ -215,11 +225,11 @@ impl Module {
                     }
                 }
                 if properties.function_type.is_some() {
-                    properties.function_type = Some(Type::Function {
-                        result: Box::new(Type::Void),
+                    properties.function_type = Some(self.types.intern(Type::Function {
+                        result: TypeRef::VOID,
                         parameters: types.clone(),
                         variadic: false,
-                    });
+                    }));
                 }
                 properties.forward_varargs = false;
                 properties.address_space = self.function(new)?.properties.address_space;

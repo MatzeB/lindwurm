@@ -453,8 +453,8 @@ pub enum AttributeArgument {
     None,
     Integer(BigInt),
     Text(crate::bytes::ByteString),
-    /// A type argument, as an LLVM IR type.
-    Type(Option<crate::llvm_ir::Type>),
+    /// A type argument, as the MIR spells an LLVM IR type.
+    Type(Option<crate::mir::LlvmType>),
 }
 
 /// An attribute of the MIR's call records, `Attribute(name=..., argument=..., is_string=...)`.
@@ -470,9 +470,7 @@ pub fn attribute_of_data(data: &DataValue) -> Option<AttributeView> {
         None | Some(DataValue::Null) => AttributeArgument::None,
         Some(DataValue::Number(n)) => AttributeArgument::Integer(n.parse().ok()?),
         Some(DataValue::String(text)) => AttributeArgument::Text(text.clone()),
-        Some(DataValue::Type(ty)) => {
-            AttributeArgument::Type(super::context::logical_type(ty).and_then(|ty| ty.to_llvm()))
-        }
+        Some(DataValue::Type(ty)) => AttributeArgument::Type(super::context::logical_type(ty)),
         Some(_) => return None,
     };
     let is_string = matches!(field("is_string"), Some(DataValue::Bool(true)));
@@ -485,7 +483,10 @@ pub fn attribute_of_data(data: &DataValue) -> Option<AttributeView> {
 
 /// An attribute of the LLVM IR as Python's parser gives it: integer arguments as integers, type
 /// arguments as types, and other parenthesized arguments as the text between the parentheses.
-pub fn attribute_of_llvm(attribute: &crate::llvm_ir::Attribute) -> AttributeView {
+pub fn attribute_of_llvm(
+    types: &crate::llvm_ir::TypeTable,
+    attribute: &crate::llvm_ir::Attribute,
+) -> AttributeView {
     use crate::llvm_ir::Attribute as A;
     let named = |name: String, argument| AttributeView {
         name: name.into(),
@@ -505,7 +506,10 @@ pub fn attribute_of_llvm(attribute: &crate::llvm_ir::Attribute) -> AttributeView
             kind.to_string(),
             AttributeArgument::Integer(BigInt::from(*value)),
         ),
-        A::Type { kind, ty } => named(kind.to_string(), AttributeArgument::Type(Some(ty.clone()))),
+        A::Type { kind, ty } => named(
+            kind.to_string(),
+            AttributeArgument::Type(crate::mir::LlvmType::from_llvm(types, &types[*ty])),
+        ),
         A::Range {
             bit_width,
             lower,
@@ -599,11 +603,13 @@ pub fn annotated_range(sx: &Sx<'_>, term: &Term) -> Option<ConstantRange> {
         return None;
     };
     if let Some(index) = entry_argument(sx, term) {
-        let attributes: Vec<AttributeView> = argument_attributes(sx, index)
-            .unwrap_or(&[])
-            .iter()
-            .map(attribute_of_llvm)
-            .collect();
+        let attributes: Vec<AttributeView> = match (argument_attributes(sx, index), sx.data) {
+            (Some(attributes), Some(data)) => attributes
+                .iter()
+                .map(|a| attribute_of_llvm(data.types(), a))
+                .collect(),
+            _ => Vec::new(),
+        };
         return attribute_range(&attributes, bits);
     }
     let ValueProducer::Operation(operation) = sx.mir.value(*value).owner else {
@@ -623,7 +629,12 @@ pub fn annotated_range(sx: &Sx<'_>, term: &Term) -> Option<ConstantRange> {
             && let Some(data) = sx.data
             && let Ok(function) = data.function(function)
         {
-            attributes.extend(function.return_attributes().iter().map(attribute_of_llvm));
+            attributes.extend(
+                function
+                    .return_attributes()
+                    .iter()
+                    .map(|a| attribute_of_llvm(data.types(), a)),
+            );
         }
         if let Some(attribute) = attribute_range(&attributes, bits) {
             result = Some(match result {

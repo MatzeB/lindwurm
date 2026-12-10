@@ -45,7 +45,7 @@ fn constant_integer(
     if depth > 16 {
         return Ok(None);
     }
-    let Type::Integer(bits) = module.value(value)?.ty else {
+    let Type::Integer(bits) = *module.value_type(value)? else {
         return Ok(None);
     };
     if let Some(number) = literal(module, value)? {
@@ -179,9 +179,10 @@ impl Snapshot {
                     .collect::<Result<_, _>>()?;
                 for &value in &operands {
                     let data = module.value(value)?;
+                    let ty = module.value_type(value)?;
                     if !matches!(data.kind, ValueKind::Instruction(_)) {
                         leaves.entry(value).or_insert_with(|| Leaf {
-                            ty: data.ty.clone(),
+                            ty: ty.clone(),
                             kind: data.kind,
                             constant: data.constant.clone(),
                         });
@@ -221,7 +222,7 @@ impl Snapshot {
                             .unwrap_or_default(),
                         result_type: inst
                             .result
-                            .map(|value| module.value(value).map(|v| v.ty.clone()))
+                            .map(|value| module.value_type(value).cloned())
                             .transpose()?,
                         parent: block,
                         block_index,
@@ -274,7 +275,7 @@ impl Snapshot {
             && source.result_type
                 == inst
                     .result
-                    .map(|value| module.value(value).map(|v| v.ty.clone()))
+                    .map(|value| module.value_type(value).cloned())
                     .transpose()?)
     }
     fn uses_equivalent(&self, module: &Module, id: InstructionId) -> Result<bool, IrError> {
@@ -577,9 +578,10 @@ impl Snapshot {
                 continue;
             }
             let current = module.value(value)?;
+            let current_type = module.value_type(value)?;
             let ValueKind::Instruction(id) = current.kind else {
                 if !self.leaves.get(&value).is_some_and(|old| {
-                    old.ty == current.ty
+                    old.ty == *current_type
                         && old.kind == current.kind
                         && old.constant == current.constant
                 }) {

@@ -279,9 +279,9 @@ pub fn decompose_indices(
     let size_of = |ty: &LlvmType, store: bool| -> Option<i128> {
         let llvm = ty.to_llvm()?;
         let size = if store {
-            layout.store_size(&llvm)
+            layout.store_size(&llvm.types, llvm.get())
         } else {
-            layout.alloc_size(&llvm)
+            layout.alloc_size(&llvm.types, llvm.get())
         };
         size.ok().map(i128::from)
     };
@@ -292,11 +292,10 @@ pub fn decompose_indices(
         let stride;
         if position > 0
             && let LlvmType::Named(_) = &current
-            && let Some(resolved) = current
-                .to_llvm()
-                .and_then(|t| layout.resolve_named(&t).ok())
+            && let Some(llvm) = current.to_llvm()
+            && let Ok((types, resolved)) = layout.resolve_named(&llvm.types, llvm.get())
             // A member that is itself an identified structure goes by its name.
-            && let Some(body) = LlvmType::from_llvm(&layout.identified_by_name(&resolved))
+            && let Some(body) = LlvmType::from_llvm_in_layout(layout, types, resolved)
         {
             // The member types of a named structure, which may name others.
             current = body;
@@ -312,7 +311,7 @@ pub fn decompose_indices(
             let llvm = current.to_llvm()?;
             constant += i128::from(
                 layout
-                    .struct_layout(&llvm)
+                    .struct_layout(&llvm.types, llvm.get())
                     .ok()?
                     .field_offsets
                     .get(field)

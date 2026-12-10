@@ -325,7 +325,7 @@ impl<'m> RecurrenceExpressions<'m> {
     /// Scalar integer and pointer widths use native types and the supplied
     /// target layout. Other types are outside this expression domain.
     pub fn value_bits(&self, value: ValueId) -> Result<Option<u32>, RecurrenceError> {
-        self.type_bits(&self.module.value(value)?.ty)
+        self.type_bits(self.module.value_type(value)?)
     }
     /// Scalar widths of a native type in this context's target layout.
     pub fn type_bits(&self, ty: &Type) -> Result<Option<u32>, RecurrenceError> {
@@ -967,7 +967,7 @@ impl<'m> RecurrenceExpressions<'m> {
             && coefficient.to_bigint() == BigInt::from(1)
             && let Term::Value(source) = self.term(*term)?
         {
-            let ty = self.module.resolve_type(&self.module.value(*source)?.ty)?;
+            let ty = self.module.resolve_type(self.module.value_type(*source)?)?;
             plain = !matches!(ty, Type::Pointer { .. } | Type::TypedPointer { .. })
                 && self.value_bits(*source)? == Some(value.bits);
         }

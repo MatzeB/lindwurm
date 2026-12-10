@@ -1,3 +1,5 @@
+use llparse::llvm_ir::TypeRef;
+use llparse::llvm_ir::TypeTable;
 use llparse::llvm_ir::{DataLayout, Module, Type, decompose_gep};
 use llparse::{llvm_parse, llvm_print};
 const SOURCE: &str = include_str!("../fixtures/legacy_layout_fields.ll");
@@ -14,13 +16,23 @@ fn stable(module: &Module) -> String {
 fn module_layout_canonicalizes_legacy_spelling_and_drives_typed_size_and_gep_queries() {
     let module = llvm_parse::parse_module(SOURCE).unwrap();
     let layout = DataLayout::for_module(&module);
-    assert_eq!(layout.abi_alignment(&Type::X86Fp80).unwrap(), 16);
-    assert_eq!(layout.alloc_size(&Type::X86Fp80).unwrap(), 16);
+    assert_eq!(
+        layout
+            .abi_alignment(TypeTable::fixed(), &Type::X86Fp80)
+            .unwrap(),
+        16
+    );
+    assert_eq!(
+        layout
+            .alloc_size(TypeTable::fixed(), &Type::X86Fp80)
+            .unwrap(),
+        16
+    );
     assert_eq!(layout.pointer_size_bits(3).unwrap(), 64);
     assert_eq!(layout.index_size_bits(3).unwrap(), 32);
     assert_eq!(
         layout
-            .abi_alignment(&Type::Pointer { address_space: 3 })
+            .abi_alignment(TypeTable::fixed(), &Type::Pointer { address_space: 3 })
             .unwrap(),
         8
     );
@@ -51,7 +63,7 @@ fn type_alignment_suffixes_are_ignored_after_valid_known_fields() {
             Type::Vector {
                 count: 3,
                 scalable: false,
-                element: Box::new(Type::Integer(8)),
+                element: TypeRef::I8,
             },
             8,
         ),
@@ -78,7 +90,7 @@ fn type_alignment_suffixes_are_ignored_after_valid_known_fields() {
         assert_eq!(
             llvm_parse::parse_data_layout(specification)
                 .unwrap()
-                .abi_alignment(&ty)
+                .abi_alignment(TypeTable::fixed(), &ty)
                 .unwrap(),
             expected,
             "{specification}"
@@ -110,7 +122,7 @@ fn pointer_suffixes_follow_index_width_without_bypassing_pointer_checks() {
         assert_eq!(layout.index_size_bits(3).unwrap(), 32);
         assert_eq!(
             layout
-                .abi_alignment(&Type::Pointer { address_space: 3 })
+                .abi_alignment(TypeTable::fixed(), &Type::Pointer { address_space: 3 })
                 .unwrap(),
             8
         );

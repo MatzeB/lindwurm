@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 const SOURCE: &str = include_str!("../fixtures/swift_error.ll");
@@ -59,9 +60,9 @@ fn inalloca_and_swifterror_markers_can_coexist_without_weakening_shape_checks() 
     let mut module = Module::new();
     let function = module.add_function("f");
     let block = module.append_block(function, None).unwrap();
-    let ptr = Type::Pointer { address_space: 0 };
+    let ptr = TypeRef::PTR;
     let properties = AllocaProperties {
-        allocated_type: ptr.clone(),
+        allocated_type: ptr,
         inalloca: true,
         swifterror: true,
         alignment: None,
@@ -72,7 +73,7 @@ fn inalloca_and_swifterror_markers_can_coexist_without_weakening_shape_checks() 
         .append_instruction_with_operands(
             block,
             Opcode::Alloca,
-            Some((ptr.clone(), Some("combined".into()))),
+            Some((ptr, Some("combined".into()))),
             InstructionData::Alloca(Some(properties.clone())),
             &[one],
         )
@@ -80,7 +81,7 @@ fn inalloca_and_swifterror_markers_can_coexist_without_weakening_shape_checks() 
     let value = module.instruction(instruction).unwrap().result.unwrap();
     assert_eq!(module.is_swift_error_value(value), Ok(true));
     let mut invalid = properties.clone();
-    invalid.allocated_type = Type::Integer(64);
+    invalid.allocated_type = TypeRef::I64;
     let before = format!("{module:?}");
     assert_eq!(
         module.append_instruction_with_operands(
@@ -294,9 +295,9 @@ fn native_construction_and_staged_calls_use_the_same_contract_checks() {
     let mut module = Module::new();
     let f = module.add_function("f");
     let block = module.append_block(f, None).unwrap();
-    let ptr = Type::Pointer { address_space: 0 };
+    let ptr = TypeRef::PTR;
     let alloca = AllocaProperties {
-        allocated_type: ptr.clone(),
+        allocated_type: ptr,
         inalloca: false,
         swifterror: true,
         alignment: None,
@@ -306,7 +307,7 @@ fn native_construction_and_staged_calls_use_the_same_contract_checks() {
         .append_instruction_with_operands(
             block,
             Opcode::Alloca,
-            Some((ptr.clone(), Some("err".into()))),
+            Some((ptr, Some("err".into()))),
             InstructionData::Alloca(Some(alloca)),
             &[],
         )
@@ -317,7 +318,7 @@ fn native_construction_and_staged_calls_use_the_same_contract_checks() {
         module.append_instruction_with_operands(
             block,
             Opcode::Freeze,
-            Some((ptr.clone(), None)),
+            Some((ptr, None)),
             InstructionData::Plain,
             &[value]
         ),
@@ -327,7 +328,7 @@ fn native_construction_and_staged_calls_use_the_same_contract_checks() {
     let callee = module
         .add_function_signature("take", Type::Void, false, true)
         .unwrap();
-    module.add_argument(callee, ptr.clone(), None).unwrap();
+    module.add_argument(callee, ptr, None).unwrap();
     module
         .set_argument_attributes(callee, 0, vec![Attribute::Flag(AttributeKind::SwiftError)])
         .unwrap();
@@ -335,7 +336,7 @@ fn native_construction_and_staged_calls_use_the_same_contract_checks() {
         .append_instruction(block, Opcode::Call, None, 2)
         .unwrap();
     module
-        .set_call_properties(call, CallProperties::new(Type::Void, vec![ptr]))
+        .set_call_properties(call, CallProperties::new(TypeRef::VOID, vec![ptr]))
         .unwrap();
     // The unfilled callee might provide an inherited attribute.
     module

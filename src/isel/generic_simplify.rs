@@ -285,7 +285,9 @@ pub fn constant_definition(
             GenericProps::FConst(FConst {
                 text: ty
                     .to_llvm()
-                    .and_then(|llvm| crate::llvm_text::floating::format_value_literal(&llvm, *bits))
+                    .and_then(|llvm| {
+                        crate::llvm_text::floating::format_value_literal(llvm.get(), *bits)
+                    })
                     .unwrap_or_else(|| format!("0x{bits:x}")),
             }),
         ),

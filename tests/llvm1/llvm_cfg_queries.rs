@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{IrError, Module, Opcode, Type};
 use llparse::{llvm_parse, llvm_print};
 
@@ -85,7 +86,7 @@ fn adjacency_can_be_queried_before_non_cfg_operands_are_initialized() {
     let entry = module.append_block(function, Some("entry".into())).unwrap();
     let exit = module.append_block(function, Some("exit".into())).unwrap();
     let load = module
-        .append_instruction(entry, Opcode::Load, Some((Type::Integer(32), None)), 1)
+        .append_instruction(entry, Opcode::Load, Some((TypeRef::I32, None)), 1)
         .unwrap();
     let branch = module
         .append_instruction(entry, Opcode::Br, None, 1)

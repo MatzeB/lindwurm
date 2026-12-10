@@ -5,7 +5,7 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 
 const SOURCE: &str = include_str!("../fixtures/gep_type_path.ll");
-fn ty(source: &str) -> Type {
+fn ty(source: &str) -> llparse::llvm_ir::OwnedType {
     llvm_parse::parse_type(source).unwrap().0
 }
 fn gep(module: &Module) -> InstructionId {
@@ -51,15 +51,17 @@ fn linked_paths_distinguish_every_step_and_preserve_nominal_type_identity() {
             Kind::Vector
         ]
     );
-    let outer = module.bind_type(&ty("%Outer")).unwrap();
-    let leaf = module.bind_type(&ty("%Leaf")).unwrap();
-    assert!(matches!(outer, Type::Identified(_)));
+    let outer = module.bind_type(ty("%Outer")).unwrap();
+    let leaf = module.bind_type(ty("%Leaf")).unwrap();
+    let array = module.bind_type(ty("[4 x <3 x i16>]")).unwrap();
+    let vector = module.bind_type(ty("<3 x i16>")).unwrap();
+    assert!(matches!(module.ty(outer), Type::Identified(_)));
     assert_eq!(path[0].container_type, path[0].result_type);
-    assert_eq!(path[1].result_type, outer);
-    assert_eq!(path[2].container_type, outer);
-    assert_eq!(path[2].result_type, leaf);
-    assert_eq!(path[3].result_type, ty("[4 x <3 x i16>]"));
-    assert_eq!(path[4].result_type, ty("<3 x i16>"));
+    assert_eq!(path[1].result_type, *module.ty(outer));
+    assert_eq!(path[2].container_type, *module.ty(outer));
+    assert_eq!(path[2].result_type, *module.ty(leaf));
+    assert_eq!(path[3].result_type, *module.ty(array));
+    assert_eq!(path[4].result_type, *module.ty(vector));
     assert_eq!(path[5].result_type, Type::Integer(16));
     let constant = module
         .constant_gep_type_path(initializer(&module, "field"))
@@ -79,7 +81,7 @@ fn linked_paths_distinguish_every_step_and_preserve_nominal_type_identity() {
         .add_gep_constant(
             Type::Pointer { address_space: 0 },
             GepProperties {
-                source_element_type: outer.clone(),
+                source_element_type: outer,
                 inbounds: false,
                 nusw: false,
                 nuw: false,
@@ -165,7 +167,7 @@ fn raw_type_paths_validate_index_types_shapes_and_fold_struct_fields() {
             [one, izero],
         )
         .unwrap();
-    let source = ty("{ i8, i64 }");
+    let source = ty("{ i8, i64 }").get().clone();
     let path = module.gep_type_path(&source, &[zero, folded]).unwrap();
     assert_eq!(path[0].kind, Kind::Pointer);
     assert_eq!(path[1].kind, Kind::StructField(1));
@@ -196,7 +198,7 @@ fn raw_type_paths_validate_index_types_shapes_and_fold_struct_fields() {
         Err(IrError::InvalidGep)
     );
     assert_eq!(
-        module.gep_type_path(&ty("{ ptr }"), &[zero, izero, zero]),
+        module.gep_type_path(ty("{ ptr }").get(), &[zero, izero, zero]),
         Err(IrError::InvalidGep)
     );
     let fixed = module
@@ -217,7 +219,7 @@ fn raw_type_paths_validate_index_types_shapes_and_fold_struct_fields() {
         Err(IrError::TypeMismatch)
     );
     let path = module
-        .gep_type_path(&ty("<vscale x 4 x i32>"), &[zero, zero])
+        .gep_type_path(ty("<vscale x 4 x i32>").get(), &[zero, zero])
         .unwrap();
     assert_eq!(path[1].kind, Kind::Vector);
     assert_eq!(path[1].result_type, Type::Integer(32));
@@ -226,7 +228,7 @@ fn raw_type_paths_validate_index_types_shapes_and_fold_struct_fields() {
         .unwrap();
     assert_eq!(
         module
-            .gep_type_path(&ty("[0 x i8]"), &[negative, negative])
+            .gep_type_path(ty("[0 x i8]").get(), &[negative, negative])
             .unwrap()[1]
             .result_type,
         Type::Integer(8)
@@ -271,13 +273,11 @@ fn staged_base_queries_and_missing_indices_wrong_kinds_or_handles_are_explicit()
         Err(IrError::InvalidGep)
     );
     assert_eq!(
-        module.gep_type_path(&ty("%Opaque"), &[]),
+        module.gep_type_path(ty("%Opaque").get(), &[]),
         Err(IrError::InvalidGep)
     );
     let other = llvm_parse::parse_module(SOURCE).unwrap();
-    let foreign_type = other
-        .named_type_ref(other.named_type_id("Outer").unwrap())
-        .unwrap();
+    let foreign_type = Type::Identified(other.named_type_id("Outer").unwrap());
     assert_eq!(
         module.gep_type_path(&foreign_type, &[]),
         Err(IrError::ForeignHandle)
@@ -288,7 +288,7 @@ fn staged_base_queries_and_missing_indices_wrong_kinds_or_handles_are_explicit()
     );
     let foreign = other.functions().next().unwrap().1.arguments()[1];
     assert_eq!(
-        module.gep_type_path(&ty("i8"), &[foreign]),
+        module.gep_type_path(ty("i8").get(), &[foreign]),
         Err(IrError::ForeignHandle)
     );
     stable(&module);

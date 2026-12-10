@@ -47,7 +47,9 @@ pub use names::{
     decode_llvm_bytes, decode_name, parse_comdat_name, parse_metadata_name, parse_type_name,
     parse_value_name, quoted_name_end,
 };
-pub use types::{AddressSpaces, TypeError, parse_type, parse_type_with_address_spaces};
+pub use types::{
+    AddressSpaces, TypeError, parse_type, parse_type_in, parse_type_with_address_spaces,
+};
 
 mod data_layout;
 pub use data_layout::parse_data_layout;

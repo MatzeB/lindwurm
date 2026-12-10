@@ -25,7 +25,7 @@ fn float_constant_bits<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Option<
     let text = matchers::float_constant(cx.context, value)?;
     let ty = cx.value_type(value);
     let llvm = ty.to_llvm()?;
-    crate::llvm_text::floating::parse_value_literal(&llvm, text)
+    crate::llvm_text::floating::parse_value_literal(llvm.get(), text)
 }
 
 /// `bits` of a `width`-bit integer, as a signed value.

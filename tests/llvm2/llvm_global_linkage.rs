@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     ComdatSelectionKind, Constant, GlobalProperties, IntegerFlags, IrError, Linkage, Module,
     Opcode, Type,
@@ -278,7 +279,7 @@ fn comparison_predicate_edits_preserve_dependent_common_initializers() {
         .unwrap();
     let array_type = Type::Array {
         count: 1,
-        element: Box::new(Type::Integer(1)),
+        element: TypeRef::I1,
     };
     let aggregate = module
         .add_aggregate_constant(array_type.clone(), vec![comparison])

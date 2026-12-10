@@ -179,7 +179,7 @@ pub(super) enum GlobalDefinition {
 /// `@name = ...` (Python's `_parse_global_definition`).
 pub(super) fn parse_global_definition(
     p: &mut Parser<'_>,
-    graph: &Module,
+    graph: &mut Module,
 ) -> PResult<GlobalDefinition> {
     let name = global_name(p)?;
     p.expect("=")?;
@@ -187,10 +187,15 @@ pub(super) fn parse_global_definition(
     if is_word(p, "alias") || is_word(p, "ifunc") {
         return parse_alias_or_ifunc(p, graph, name, prefix).map(GlobalDefinition::Indirect);
     }
-    parse_global(p, name, prefix).map(GlobalDefinition::Variable)
+    parse_global(p, graph, name, prefix).map(GlobalDefinition::Variable)
 }
 
-fn parse_global(p: &mut Parser<'_>, name: ValueName, prefix: Prefix) -> PResult<ParsedGlobal> {
+fn parse_global(
+    p: &mut Parser<'_>,
+    graph: &mut Module,
+    name: ValueName,
+    prefix: Prefix,
+) -> PResult<ParsedGlobal> {
     let line = p.line;
     let explicit_linkage = prefix.linkage.is_some();
     let mut properties = GlobalProperties {
@@ -211,7 +216,7 @@ fn parse_global(p: &mut Parser<'_>, name: ValueName, prefix: Prefix) -> PResult<
     } else {
         return Err(p.error(format!("Expected global or constant, got '{}'", p.t)));
     };
-    let ty = context_type_unprepared(p)?;
+    let ty = context_type_unprepared(p, graph.types_mut())?;
     // A spelled out declaration linkage says there is no initializer.
     let declaration =
         explicit_linkage && matches!(properties.linkage, Linkage::External | Linkage::ExternWeak);
@@ -266,7 +271,7 @@ fn parse_global(p: &mut Parser<'_>, name: ValueName, prefix: Prefix) -> PResult<
         }
     }
     let mut attribute_groups = Vec::new();
-    let attributes = function_attributes(p, &mut attribute_groups, false)?;
+    let attributes = function_attributes(p, graph.types_mut(), &mut attribute_groups, false)?;
     let _ = line;
     Ok(ParsedGlobal {
         name,
@@ -285,7 +290,7 @@ fn parse_global(p: &mut Parser<'_>, name: ValueName, prefix: Prefix) -> PResult<
 /// `alias <type>, <aliasee>` or `ifunc <type>, <resolver>`, and the target's type.
 fn parse_alias_or_ifunc(
     p: &mut Parser<'_>,
-    graph: &Module,
+    graph: &mut Module,
     name: ValueName,
     prefix: Prefix,
 ) -> PResult<ParsedIndirectSymbol> {
@@ -308,31 +313,35 @@ fn parse_alias_or_ifunc(
     // Read the source type before pointer upgrading: pre-3.8 aliases spell the aliasee's type
     // as the pointee of their single typed target operand.
     let type_line = p.line;
-    let source_type = p.parse_source_type()?;
-    source_type
-        .validate()
+    let source_type = p.parse_source_type(graph.types_mut())?;
+    graph
+        .ty(source_type)
+        .validate(graph.types())
         .map_err(|err| error(type_line, err.to_string()))?;
     let spaces = p.spaces;
     let (value_type, target_type, target) = if !p.is_punct(",") {
-        let Type::TypedPointer {
+        let &Type::TypedPointer {
             pointee,
             address_space,
-        } = source_type
+        } = graph.ty(source_type)
         else {
             return Err(p.error("legacy alias target requires a typed pointer"));
         };
         if kind != IndirectSymbolKind::Alias {
             return Err(p.error("missing indirect symbol target"));
         }
+        let pointee = Type::into_opaque_pointers(graph.types_mut(), pointee);
         let value_type = graph
-            .prepare_type(pointee.into_opaque_pointers())
+            .prepare_type(pointee)
             .map_err(|err| error(line, format!("{err:?}")))?;
         let target = p.skip_value()?.into_owned();
-        (value_type, Type::Pointer { address_space }, target)
+        let target_type = graph.intern(Type::Pointer { address_space });
+        (value_type, target_type, target)
     } else {
         p.expect(",")?;
+        let source_type = Type::into_opaque_pointers(graph.types_mut(), source_type);
         let value_type = graph
-            .prepare_type(source_type.into_opaque_pointers())
+            .prepare_type(source_type)
             .map_err(|err| error(line, format!("{err:?}")))?;
         let opcode = word(p).and_then(Opcode::from_keyword);
         let (target_type, target) = match opcode {
@@ -345,6 +354,7 @@ fn parse_alias_or_ifunc(
                     .position(|&ch| ch.is_ascii_whitespace() || ch == b'(')
                     .unwrap_or(target.len());
                 let (_, ty) = parse_constant_cast_parts(
+                    graph.types_mut(),
                     target[keyword_end..].trim_ascii_start(),
                     line,
                     spaces,
@@ -354,11 +364,12 @@ fn parse_alias_or_ifunc(
             }
             Some(Opcode::GetElementPtr) => {
                 let target = p.skip_value()?.into_owned();
-                let (_, operands) = parse_gep_constant_parts(&target, line, spaces)?;
-                let ty = operands[0].0.clone();
+                let (_, operands) =
+                    parse_gep_constant_parts(graph.types_mut(), &target, line, spaces)?;
+                let ty = operands[0].0;
                 if operands
                     .iter()
-                    .any(|(ty, _)| matches!(ty, Type::Vector { .. }))
+                    .any(|(ty, _)| matches!(graph.ty(*ty), Type::Vector { .. }))
                 {
                     return Err(p.error("indirect symbol target must have scalar pointer type"));
                 }
@@ -371,7 +382,7 @@ fn parse_alias_or_ifunc(
         };
         (value_type, target_type, target)
     };
-    if !matches!(target_type, Type::Pointer { .. }) {
+    if !matches!(graph.ty(target_type), Type::Pointer { .. }) {
         return Err(p.error("indirect symbol target must have pointer type"));
     }
     let mut metadata = Vec::new();
@@ -401,7 +412,10 @@ fn parse_alias_or_ifunc(
 }
 
 /// `define` or `declare` and the header up to the body (Python's `_parse_function_header`).
-pub(super) fn parse_function_header(p: &mut Parser<'_>, graph: &Module) -> PResult<ParsedHeader> {
+pub(super) fn parse_function_header(
+    p: &mut Parser<'_>,
+    graph: &mut Module,
+) -> PResult<ParsedHeader> {
     let declaration = if eat_word(p, "declare")? {
         true
     } else {
@@ -426,12 +440,12 @@ pub(super) fn parse_function_header(p: &mut Parser<'_>, graph: &Module) -> PResu
     properties.visibility = visibility(p)?;
     properties.dll_storage = dll_storage(p)?;
     let calling_convention = calling_convention(p)?;
-    let return_attributes = parameter_attributes(p)?;
+    let return_attributes = parameter_attributes(p, graph.types_mut())?;
     let return_type = context_type(p, graph)?;
     let name = global_name(p)?;
     // `(type [attributes] [%name], ...)`
     p.expect("(")?;
-    let mut parameters: Vec<(Type, Option<ValueName>, Vec<Attribute>)> = Vec::new();
+    let mut parameters: Vec<(TypeRef, Option<ValueName>, Vec<Attribute>)> = Vec::new();
     let mut variadic = false;
     if !p.eat_punct(")")? {
         loop {
@@ -442,7 +456,7 @@ pub(super) fn parse_function_header(p: &mut Parser<'_>, graph: &Module) -> PResu
                 break;
             }
             let ty = context_type(p, graph)?;
-            let attributes = parameter_attributes(p)?;
+            let attributes = parameter_attributes(p, graph.types_mut())?;
             let parameter = match &p.t {
                 Token::ValueName(name) => {
                     let name = ValueName::Named(name.to_vec());
@@ -474,7 +488,12 @@ pub(super) fn parse_function_header(p: &mut Parser<'_>, graph: &Module) -> PResu
     let mut attributes = Vec::new();
     let mut attribute_groups = Vec::new();
     loop {
-        attributes.extend(function_attributes(p, &mut attribute_groups, true)?);
+        attributes.extend(function_attributes(
+            p,
+            graph.types_mut(),
+            &mut attribute_groups,
+            true,
+        )?);
         // `align N` may also stand between the attributes.
         if !eat_word(p, "align")? {
             break;

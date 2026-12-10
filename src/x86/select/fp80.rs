@@ -797,7 +797,7 @@ impl Selector<'_> {
             }
             .to_llvm()
             .expect("a float type");
-            let literal = crate::llvm_text::floating::format_floating_bits(&llvm, bits)
+            let literal = crate::llvm_text::floating::format_floating_bits(llvm.get(), bits)
                 .expect("a float literal");
             let type_text = if width == 32 { "float" } else { "double" };
             self.pool_entries.push(format!(

@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{CallingConvention, Constant, IndirectSymbolKind, Type, ValueKind};
 use llparse::{llvm_parse, llvm_print};
 
@@ -58,10 +59,13 @@ fn old_aliases_preserve_value_types_address_spaces_and_forward_target_links() {
     let aliases: Vec<_> = module.indirect_symbols().map(|(id, _)| id).collect();
     let old = module.indirect_symbol(aliases[0]).unwrap();
     assert_eq!(old.kind, IndirectSymbolKind::Alias);
-    assert_eq!(old.value_type, Type::Integer(32));
+    assert_eq!(old.value_type, TypeRef::I32);
     assert_eq!(
         module.value(old.value).unwrap().ty,
-        Type::Pointer { address_space: 3 }
+        module
+            .types()
+            .lookup(&Type::Pointer { address_space: 3 })
+            .unwrap()
     );
     let slot = old.target;
     let original = module.operand(slot).unwrap().value.unwrap();
@@ -71,15 +75,18 @@ fn old_aliases_preserve_value_types_address_spaces_and_forward_target_links() {
     ));
     assert_eq!(
         module.indirect_symbol(aliases[1]).unwrap().value_type,
-        Type::Function {
-            result: Box::new(Type::Integer(32)),
-            parameters: vec![Type::Integer(32)],
-            variadic: false,
-        }
+        module
+            .types()
+            .lookup(&Type::Function {
+                result: TypeRef::I32,
+                parameters: vec![TypeRef::I32],
+                variadic: false,
+            })
+            .unwrap()
     );
     assert_eq!(
         module.indirect_symbol(aliases[2]).unwrap().value_type,
-        Type::Pointer { address_space: 0 }
+        TypeRef::PTR
     );
     let replacement = module.named_global(b"replacement").unwrap();
     module.replace_all_uses(original, replacement).unwrap();
@@ -104,7 +111,7 @@ fn legacy_alias_constant_expressions_and_trailing_properties_become_graph_data()
     )
     .unwrap();
     let aliases: Vec<_> = module.indirect_symbols().map(|(_, a)| a).collect();
-    assert_eq!(aliases[0].value_type, Type::Integer(8));
+    assert_eq!(aliases[0].value_type, TypeRef::I8);
     assert_eq!(
         aliases[0].properties.partition.as_deref(),
         Some(b"part".as_slice())
@@ -118,7 +125,7 @@ fn legacy_alias_constant_expressions_and_trailing_properties_become_graph_data()
         module.value(target).unwrap().constant,
         Some(Constant::GetElementPtr { .. })
     ));
-    assert_eq!(aliases[2].value_type, Type::Pointer { address_space: 0 });
+    assert_eq!(aliases[2].value_type, TypeRef::PTR);
     assert!(stable(&module).contains("@cast = alias i8, ptr @g, partition \"part\""));
 }
 

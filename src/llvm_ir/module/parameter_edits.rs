@@ -78,6 +78,7 @@ impl Module {
         }
         let mut mapping = vec![None; original.arguments.len()];
         let mut parameter_types = Vec::new();
+        let mut parameter_refs = Vec::new();
         let mut parameter_attributes = Vec::new();
         for (new, &argument) in arguments.iter().enumerate() {
             let value = self.value(argument)?;
@@ -97,7 +98,8 @@ impl Module {
             if mapping[index].replace(new).is_some() {
                 return Err(IrError::InvalidArgumentList);
             }
-            parameter_types.push(&value.ty);
+            parameter_types.push(&self.types[value.ty]);
+            parameter_refs.push(value.ty);
             parameter_attributes.push(original.argument_attributes[index].clone());
         }
         if original.arguments == arguments && original.variadic == variadic {
@@ -153,7 +155,7 @@ impl Module {
         }
         let attribute_slices: Vec<_> = parameter_attributes.iter().map(Vec::as_slice).collect();
         self.check_parameter_attribute_signature(
-            &original.return_type,
+            &self.types[original.return_type],
             &parameter_types,
             &attribute_slices,
             SignatureAttributeContext::Function,
@@ -166,7 +168,7 @@ impl Module {
             &parameter_attributes,
         )?;
         // Check the planned effective list without allocating any group handles.
-        self.check_function_attribute_set(&effective, &[], Some(&parameter_types), true, None)?;
+        self.check_function_attribute_set(&effective, &[], Some(&parameter_refs), true, None)?;
 
         // Everything below is an infallible commit of the prevalidated plan.
         let mut group_ids = Vec::new();

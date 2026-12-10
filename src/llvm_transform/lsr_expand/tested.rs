@@ -73,7 +73,7 @@ pub(super) fn capture(
                 if natural.contains(module.instruction(source)?.parent)
                     || analysis
                         .expressions()
-                        .type_bits(&module.value(value)?.ty)?
+                        .type_bits(module.value_type(value)?)?
                         .is_none()
                 {
                     continue;

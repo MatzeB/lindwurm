@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 fn range(bits: u32, intervals: &[(i64, i64)]) -> IntegerRangeSet {
@@ -106,7 +107,7 @@ fn native_construction_attachment_and_replacement_do_not_modify_shared_old_nodes
         .append_instruction_with_operands(
             block,
             Opcode::Load,
-            Some((Type::Integer(8), None)),
+            Some((TypeRef::I8, None)),
             InstructionData::Memory(MemoryProperties::default()),
             &[p],
         )
@@ -268,7 +269,7 @@ fn transitive_constant_edits_and_clone_attachment_overrides_cannot_break_ranges(
         .insert_instruction_with_operands_before(
             ret,
             Opcode::Add,
-            Some((Type::Integer(8), None)),
+            Some((TypeRef::I8, None)),
             InstructionData::IntegerArithmetic(IntegerFlags::default()),
             &[zero, zero],
         )

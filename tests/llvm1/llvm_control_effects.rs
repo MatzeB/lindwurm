@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     Attribute, AttributeKind, CallBehavior, CallProperties, Constant, FunctionId, InstructionId,
     IrError, Module, Opcode, Type, UnwindMode,
@@ -244,14 +245,14 @@ fn missing_callees_unwind_destinations_and_foreign_handles_are_errors() {
         .unwrap();
     assert_eq!(module.call_behavior(call), Err(IrError::InvalidCall));
     module
-        .set_call_properties(call, CallProperties::new(Type::Void, vec![]))
+        .set_call_properties(call, CallProperties::new(TypeRef::VOID, vec![]))
         .unwrap();
     assert_eq!(module.call_behavior(call), Err(IrError::BrokenLink));
     let invoke = module
         .append_instruction(entry, Opcode::Invoke, None, 3)
         .unwrap();
     module
-        .set_call_properties(invoke, CallProperties::new(Type::Void, vec![]))
+        .set_call_properties(invoke, CallProperties::new(TypeRef::VOID, vec![]))
         .unwrap();
     assert_eq!(
         module.instruction_may_unwind(invoke, UnwindMode::CleanupOnly),

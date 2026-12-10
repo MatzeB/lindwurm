@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{FunctionDataKind, IrError, Type};
 use llparse::{llvm_parse, llvm_print};
 use llvm_parse::parse_type;
@@ -16,7 +17,7 @@ fn personality_data_accepts_typed_nonpointer_constants_and_tracks_uses() {
     assert_eq!(data.kind, FunctionDataKind::Personality);
     let slot = data.operand;
     let original = module.operand(slot).unwrap().value.unwrap();
-    assert_eq!(module.value(original).unwrap().ty, Type::Integer(8));
+    assert_eq!(module.value(original).unwrap().ty, TypeRef::I8);
     let replacement = module.add_integer_constant(Type::Integer(8), 0).unwrap();
     module.set_operand(slot, replacement).unwrap();
     let wrong = module.add_integer_constant(Type::Integer(32), 0).unwrap();
@@ -39,7 +40,7 @@ fn personality_inputs_require_constants_even_when_the_value_has_pointer_type() {
     let assembly = module
         .add_inline_asm(
             Type::Function {
-                result: Box::new(Type::Void),
+                result: TypeRef::VOID,
                 parameters: vec![],
                 variadic: false,
             },
@@ -83,7 +84,7 @@ fn target_extension_parameters_preserve_byte_names_and_unsigned_integers() {
         name,
         type_parameters,
         int_parameters,
-    } = &ty
+    } = ty.get()
     else {
         panic!("expected target extension type");
     };
@@ -145,7 +146,7 @@ fn linked_parser_normalizes_legacy_pointers_throughout_the_module() {
     );
     // The standalone type reader still supports inspecting the old dialect.
     assert!(matches!(
-        parse_type("i32*").unwrap().0,
+        parse_type("i32*").unwrap().0.get(),
         Type::TypedPointer { .. }
     ));
 }

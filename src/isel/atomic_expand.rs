@@ -263,7 +263,7 @@ fn bits_of<X>(
         let constant = cx
             .value_type(value)
             .to_llvm()
-            .and_then(|llvm| crate::llvm_text::floating::parse_value_literal(&llvm, &text))
+            .and_then(|llvm| crate::llvm_text::floating::parse_value_literal(llvm.get(), &text))
             .expect("the bits of a floating-point constant");
         return build_iconst(cx.context, cx.function, bits, constant);
     }

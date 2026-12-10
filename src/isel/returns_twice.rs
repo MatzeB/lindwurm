@@ -733,9 +733,10 @@ impl Repair<'_> {
             return;
         }
         let ty = matchers::value_type(context, self.value);
+        let llvm = ty.to_llvm().expect("a data type");
         let align = self
             .layout
-            .abi_alignment(&ty.to_llvm().expect("a data type"))
+            .abi_alignment(&llvm.types, llvm.get())
             .expect("an alignment") as i64;
         let entry = self.function.entry(context).expect("an entry block");
         let one = crate::isel::generic_build::build_iconst(

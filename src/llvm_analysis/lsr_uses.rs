@@ -252,16 +252,15 @@ pub(crate) fn memory_access(
             InstructionOperands::Load { address } | InstructionOperands::AtomicRmw { address, .. },
         ) if address == slot => Some(
             module
-                .value(instruction.result.ok_or(IrError::BrokenLink)?)?
-                .ty
+                .value_type(instruction.result.ok_or(IrError::BrokenLink)?)?
                 .clone(),
         ),
         Some(InstructionOperands::Store { value, address }) if address == slot => {
-            Some(module.value(input(module, value)?)?.ty.clone())
+            Some(module.value_type(input(module, value)?)?.clone())
         }
         Some(InstructionOperands::CmpXchg {
             address, expected, ..
-        }) if address == slot => Some(module.value(input(module, expected)?)?.ty.clone()),
+        }) if address == slot => Some(module.value_type(input(module, expected)?)?.clone()),
         _ => None,
     })
 }

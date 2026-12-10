@@ -7,7 +7,8 @@
 //! the program's back, or the bytes hold an address, which only the linker knows. Undefined and
 //! padding bytes read as zero, as the emitted data has them.
 use crate::llvm_ir::{
-    Constant, DataLayout, GlobalId, LayoutError, Linkage, Module, OperandId, Type, ValueKind,
+    Constant, DataLayout, GlobalId, LayoutError, Linkage, Module, OperandId, Type, TypeTable,
+    ValueKind,
 };
 use num_bigint::{BigInt, Sign};
 
@@ -48,7 +49,8 @@ pub fn constant_global_bytes(
     let initializer = global.initializer?;
     let start = u64::try_from(offset).ok()?;
     let end = start.checked_add(size)?;
-    if end > layout.alloc_size(&global.value_type).ok()? {
+    let value_type = data.ty(global.value_type);
+    if end > layout.alloc_size(data.types(), value_type).ok()? {
         return None;
     }
     let mut reader = Reader {
@@ -59,7 +61,7 @@ pub fn constant_global_bytes(
         bytes: vec![0; size as usize],
     };
     reader
-        .constant(initializer, &global.value_type, 0)
+        .constant(initializer, data.types(), value_type, 0)
         .ok()?
         .then_some(reader.bytes)
 }
@@ -81,7 +83,7 @@ fn integer_bytes(value: &BigInt, size: usize) -> Vec<u8> {
     bytes
 }
 
-impl Reader<'_> {
+impl<'a> Reader<'a> {
     fn integer(&mut self, value: &BigInt, at: u64, size: u64) {
         let encoded = integer_bytes(value, size as usize);
         for index in at.max(self.start)..(at + size).min(self.end) {
@@ -90,9 +92,16 @@ impl Reader<'_> {
     }
 
     /// Whether the constant, of type `ty` at offset `at`, is a plain number in its window.
-    fn constant(&mut self, operand: OperandId, ty: &Type, at: u64) -> Result<bool, LayoutError> {
+    /// `ty` is of `types`, the module's or the layout's for the body of a named type.
+    fn constant(
+        &mut self,
+        operand: OperandId,
+        types: &'a TypeTable,
+        ty: &'a Type,
+        at: u64,
+    ) -> Result<bool, LayoutError> {
         let layout = self.layout;
-        let size = layout.alloc_size(ty)?;
+        let size = layout.alloc_size(types, ty)?;
         if at >= self.end || at + size <= self.start {
             return Ok(true);
         }
@@ -105,21 +114,25 @@ impl Reader<'_> {
         if matches!(value.kind, ValueKind::Global(_) | ValueKind::Function(_)) {
             return Ok(false);
         }
-        let ty = layout.resolve_named(ty)?;
+        let (types, ty) = layout.resolve_named(types, ty)?;
         match value.constant.as_ref() {
             Some(
                 Constant::Undef | Constant::Poison | Constant::ZeroInitializer | Constant::Null,
             ) => Ok(true),
             Some(Constant::Integer(integer)) => {
-                self.integer(integer.as_bigint(), at, layout.store_size(&ty)?);
+                self.integer(integer.as_bigint(), at, layout.store_size(types, ty)?);
                 Ok(true)
             }
             Some(Constant::Bool(flag)) => {
-                self.integer(&BigInt::from(u8::from(*flag)), at, layout.store_size(&ty)?);
+                self.integer(
+                    &BigInt::from(u8::from(*flag)),
+                    at,
+                    layout.store_size(types, ty)?,
+                );
                 Ok(true)
             }
             Some(Constant::Floating(bits)) => {
-                self.integer(&BigInt::from(*bits), at, layout.store_size(&ty)?);
+                self.integer(&BigInt::from(*bits), at, layout.store_size(types, ty)?);
                 Ok(true)
             }
             Some(Constant::ByteString(data)) => {
@@ -131,32 +144,34 @@ impl Reader<'_> {
             }
             Some(Constant::Aggregate(elements)) => {
                 let elements = elements.clone();
-                match &ty {
+                match ty {
                     Type::Array { element, .. } => {
-                        let stride = layout.alloc_size(element)?;
+                        let element = &types[*element];
+                        let stride = layout.alloc_size(types, element)?;
                         for (index, &item) in elements.iter().enumerate() {
-                            if !self.constant(item, element, at + index as u64 * stride)? {
+                            if !self.constant(item, types, element, at + index as u64 * stride)? {
                                 return Ok(false);
                             }
                         }
                         Ok(true)
                     }
                     Type::Struct { fields, .. } => {
-                        let offsets = layout.struct_layout(&ty)?.field_offsets;
+                        let offsets = layout.struct_layout(types, ty)?.field_offsets;
                         for ((&item, field), offset) in elements.iter().zip(fields).zip(offsets) {
-                            if !self.constant(item, field, at + offset)? {
+                            if !self.constant(item, types, &types[*field], at + offset)? {
                                 return Ok(false);
                             }
                         }
                         Ok(true)
                     }
                     Type::Vector { element, .. } => {
-                        let stride = layout.store_size(element)?;
-                        if layout.size_in_bits(element)? != 8 * stride {
+                        let element = &types[*element];
+                        let stride = layout.store_size(types, element)?;
+                        if layout.size_in_bits(types, element)? != 8 * stride {
                             return Ok(false);
                         }
                         for (index, &item) in elements.iter().enumerate() {
-                            if !self.constant(item, element, at + index as u64 * stride)? {
+                            if !self.constant(item, types, element, at + index as u64 * stride)? {
                                 return Ok(false);
                             }
                         }

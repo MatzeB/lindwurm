@@ -107,7 +107,7 @@ impl Module {
 
     fn check_profile_count(&self, value: ValueId) -> Result<(), IrError> {
         self.check_constant_input(value)?;
-        if !matches!(self.value(value)?.ty, Type::Integer(_)) {
+        if !matches!(*self.value_type(value)?, Type::Integer(_)) {
             return Err(IrError::InvalidModuleFlag);
         }
         Ok(())

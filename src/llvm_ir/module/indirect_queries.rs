@@ -81,7 +81,7 @@ impl Module {
                 {
                     return Err(IrError::InvalidIndirectSymbol);
                 }
-                match self.attribute_type(&function.return_type)? {
+                match self.attribute_type(&self.types[function.return_type])? {
                     Some(Type::Pointer { .. }) => Ok(()),
                     None if allow_pending => Ok(()),
                     _ => Err(IrError::InvalidIndirectSymbol),
@@ -133,7 +133,7 @@ mod tests {
                 "dynamic",
                 IndirectSymbolKind::IFunc,
                 Type::Function {
-                    result: Box::new(Type::Void),
+                    result: TypeRef::VOID,
                     parameters: vec![],
                     variadic: false,
                 },

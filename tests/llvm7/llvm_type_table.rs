@@ -1,10 +1,7 @@
-use llparse::llvm_ir::{Type, TypeRef, TypeTable};
+use llparse::llvm_ir::{OwnedType, Type, TypeRef, TypeTable};
 
-fn array(count: u64, element: Type) -> Type {
-    Type::Array {
-        count,
-        element: Box::new(element),
-    }
+fn array(count: u64, element: TypeRef) -> Type {
+    Type::Array { count, element }
 }
 
 #[test]
@@ -45,15 +42,15 @@ fn interning_stores_each_type_once_in_order() {
     let mut table = TypeTable::new();
     let base = table.len();
     let i7 = table.intern(Type::Integer(7));
-    let a = table.intern(array(4, Type::Integer(7)));
+    let a = table.intern(array(4, i7));
     assert_eq!(table.intern(Type::Integer(7)), i7);
-    assert_eq!(table.intern(array(4, Type::Integer(7))), a);
+    assert_eq!(table.intern(array(4, i7)), a);
     assert_ne!(a, i7);
     assert!(!a.is_fixed());
     assert_eq!(usize::try_from(i7.index()).unwrap(), base);
     assert_eq!(usize::try_from(a.index()).unwrap(), base + 1);
     assert_eq!(table.len(), base + 2);
-    assert_eq!(table[a], array(4, Type::Integer(7)));
+    assert_eq!(table[a], array(4, i7));
     assert_eq!(table.lookup(&Type::Integer(9)), None);
     let listed: Vec<_> = table.iter().skip(base).map(|(r, _)| r).collect();
     assert_eq!(listed, [i7, a]);
@@ -64,11 +61,56 @@ fn import_reinterns_into_the_other_table() {
     let mut from = TypeTable::new();
     let mut to = TypeTable::new();
     to.intern(Type::Integer(3));
-    let a = from.intern(array(2, Type::Double));
+    let a = from.intern(array(2, TypeRef::DOUBLE));
     let b = to.import(&from, a);
-    assert_eq!(to[b], array(2, Type::Double));
+    assert_eq!(to[b], array(2, TypeRef::DOUBLE));
     assert_eq!(to.import(&from, TypeRef::I32), TypeRef::I32);
     assert_eq!(to.import(&from, a), b);
+}
+
+#[test]
+fn import_reinterns_children_that_are_not_fixed() {
+    let mut from = TypeTable::new();
+    from.intern(Type::Integer(5));
+    let i3 = from.intern(Type::Integer(3));
+    let inner = from.intern(array(2, i3));
+    let outer = from.intern(array(4, inner));
+    let mut to = TypeTable::new();
+    let imported = to.import(&from, outer);
+    let Type::Array { count: 4, element } = to[imported] else {
+        panic!("an array");
+    };
+    let Type::Array { count: 2, element } = to[element] else {
+        panic!("an array");
+    };
+    assert_eq!(to[element], Type::Integer(3));
+}
+
+#[test]
+fn owned_types_compare_display_and_move_into_tables() {
+    let mut types = TypeTable::new();
+    let i3 = types.intern(Type::Integer(3));
+    let a = types.intern(array(2, i3));
+    let owned = OwnedType { types, ty: a };
+    assert_eq!(owned.to_string(), "[2 x i3]");
+    let mut other = TypeTable::new();
+    other.intern(Type::Double);
+    let i3 = other.intern(Type::Integer(3));
+    let b = other.intern(array(2, i3));
+    assert_eq!(
+        owned,
+        OwnedType {
+            types: other,
+            ty: b
+        }
+    );
+    assert_eq!(OwnedType::new(array(3, TypeRef::I8)), array(3, TypeRef::I8));
+    let mut module_types = TypeTable::new();
+    let r = llparse::llvm_ir::IntoTypeRef::into_type_ref(&owned, &mut module_types);
+    assert_eq!(
+        module_types[r].clone(),
+        array(2, module_types.lookup(&Type::Integer(3)).unwrap())
+    );
 }
 
 #[cfg(debug_assertions)]

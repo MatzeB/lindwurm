@@ -1,8 +1,10 @@
 use TypeSize::{Fixed, Scalable};
+use llparse::llvm_ir::TypeRef;
+use llparse::llvm_ir::TypeTable;
 use llparse::llvm_ir::{DataLayout, Module, StructLayout, Type, TypeSize};
 use llparse::llvm_parse::parse_type;
 
-fn ty(text: &str) -> Type {
+fn ty(text: &str) -> llparse::llvm_ir::OwnedType {
     parse_type(text).unwrap().0
 }
 
@@ -28,7 +30,7 @@ fn vector_store_and_allocation_sizes_preserve_vscale_and_padding() {
         let vector = Type::Vector {
             count: 3,
             scalable,
-            element: Box::new(Type::Integer(8)),
+            element: TypeRef::I8,
         };
         let size = |value| {
             if scalable {
@@ -37,39 +39,68 @@ fn vector_store_and_allocation_sizes_preserve_vscale_and_padding() {
                 Fixed(value)
             }
         };
-        assert_eq!(layout.type_size_in_bits(&vector).unwrap(), size(24));
-        assert_eq!(layout.type_store_size(&vector).unwrap(), size(3));
-        assert_eq!(layout.type_alloc_size(&vector).unwrap(), size(4));
-        assert_eq!(layout.abi_alignment(&vector).unwrap(), 4);
+        assert_eq!(
+            layout
+                .type_size_in_bits(TypeTable::fixed(), &vector)
+                .unwrap(),
+            size(24)
+        );
+        assert_eq!(
+            layout.type_store_size(TypeTable::fixed(), &vector).unwrap(),
+            size(3)
+        );
+        assert_eq!(
+            layout.type_alloc_size(TypeTable::fixed(), &vector).unwrap(),
+            size(4)
+        );
+        assert_eq!(
+            layout.abi_alignment(TypeTable::fixed(), &vector).unwrap(),
+            4
+        );
     }
     let vector = ty("<vscale x 3 x i8>");
-    assert!(layout.size_in_bits(&vector).is_err());
-    assert!(layout.store_size(&vector).is_err());
-    assert!(layout.alloc_size(&vector).is_err());
+    assert!(layout.size_in_bits(TypeTable::fixed(), &vector).is_err());
+    assert!(layout.store_size(TypeTable::fixed(), &vector).is_err());
+    assert!(layout.alloc_size(TypeTable::fixed(), &vector).is_err());
     assert_eq!(
-        layout.type_store_size(&ty("<vscale x 1 x i1>")).unwrap(),
+        layout
+            .type_store_size(TypeTable::fixed(), &ty("<vscale x 1 x i1>"))
+            .unwrap(),
         Scalable(1)
     );
     assert_eq!(
         layout
-            .type_size_in_bits(&ty("[5 x <vscale x 3 x i8>]"))
+            .type_size_in_bits(TypeTable::fixed(), &ty("[5 x <vscale x 3 x i8>]"))
             .unwrap(),
         Scalable(160)
     );
     assert_eq!(
         layout
-            .type_alloc_size(&ty("[0 x <vscale x 3 x i8>]"))
+            .type_alloc_size(TypeTable::fixed(), &ty("[0 x <vscale x 3 x i8>]"))
             .unwrap(),
         Scalable(0)
     );
     assert!(
         layout
-            .type_alloc_size(&ty("[18446744073709551615 x <vscale x 4 x i32>]"))
+            .type_alloc_size(
+                TypeTable::fixed(),
+                &ty("[18446744073709551615 x <vscale x 4 x i32>]")
+            )
             .is_err()
     );
     let overridden = llparse::llvm_parse::parse_data_layout("v24:64").unwrap();
-    assert_eq!(overridden.abi_alignment(&vector).unwrap(), 8);
-    assert_eq!(overridden.type_alloc_size(&vector).unwrap(), Scalable(8));
+    assert_eq!(
+        overridden
+            .abi_alignment(TypeTable::fixed(), &vector)
+            .unwrap(),
+        8
+    );
+    assert_eq!(
+        overridden
+            .type_alloc_size(TypeTable::fixed(), &vector)
+            .unwrap(),
+        Scalable(8)
+    );
 }
 
 #[test]
@@ -82,15 +113,26 @@ fn homogeneous_scalable_structs_have_scaled_offsets_and_fixed_structs_keep_old_a
         let structure = ty(spelling);
         let alignment = if spelling.starts_with("<{") { 1 } else { 4 };
         assert_eq!(
-            layout.type_struct_layout(&structure).unwrap(),
+            layout
+                .type_struct_layout(TypeTable::fixed(), &structure)
+                .unwrap(),
             StructLayout {
                 size_bytes: Scalable(8),
                 alignment,
                 field_offsets: vec![Scalable(0), Scalable(4)],
             }
         );
-        assert_eq!(layout.type_size_in_bits(&structure).unwrap(), Scalable(64));
-        assert!(layout.struct_layout(&structure).is_err());
+        assert_eq!(
+            layout
+                .type_size_in_bits(TypeTable::fixed(), &structure)
+                .unwrap(),
+            Scalable(64)
+        );
+        assert!(
+            layout
+                .struct_layout(TypeTable::fixed(), &structure)
+                .is_err()
+        );
     }
     for spelling in [
         "{ i8, <vscale x 3 x i8> }",
@@ -98,13 +140,15 @@ fn homogeneous_scalable_structs_have_scaled_offsets_and_fixed_structs_keep_old_a
         "{ { <vscale x 3 x i8>, <vscale x 3 x i8> } }",
     ] {
         assert!(
-            layout.type_struct_layout(&ty(spelling)).is_err(),
+            layout
+                .type_struct_layout(TypeTable::fixed(), &ty(spelling))
+                .is_err(),
             "{spelling}"
         );
     }
     let fixed = ty("{ i8, i32 }");
     assert_eq!(
-        layout.struct_layout(&fixed).unwrap(),
+        layout.struct_layout(TypeTable::fixed(), &fixed).unwrap(),
         StructLayout {
             size_bytes: 8,
             alignment: 4,
@@ -112,7 +156,9 @@ fn homogeneous_scalable_structs_have_scaled_offsets_and_fixed_structs_keep_old_a
         }
     );
     assert_eq!(
-        layout.type_struct_layout(&fixed).unwrap(),
+        layout
+            .type_struct_layout(TypeTable::fixed(), &fixed)
+            .unwrap(),
         StructLayout {
             size_bytes: Fixed(8),
             alignment: 4,
@@ -132,48 +178,135 @@ fn named_vector_elements_and_struct_fields_resolve_through_layout_snapshot() {
         .add_type_definition("S", Some(ty("{ %V, <vscale x 3 x i8> }")))
         .unwrap();
     let layout = DataLayout::for_module(&module);
-    assert_eq!(layout.type_alloc_size(&ty("%S")).unwrap(), Scalable(8));
-    assert_eq!(layout.size_in_bits(&ty("<4 x %Byte>")).unwrap(), 32);
-    assert_eq!(layout.type_size_in_bits(&ty("%V")).unwrap(), Scalable(24));
     assert_eq!(
-        layout.type_struct_layout(&ty("%S")).unwrap().field_offsets,
+        layout
+            .type_alloc_size(TypeTable::fixed(), &ty("%S"))
+            .unwrap(),
+        Scalable(8)
+    );
+    assert_eq!(
+        layout
+            .size_in_bits(TypeTable::fixed(), &ty("<4 x %Byte>"))
+            .unwrap(),
+        32
+    );
+    assert_eq!(
+        layout
+            .type_size_in_bits(TypeTable::fixed(), &ty("%V"))
+            .unwrap(),
+        Scalable(24)
+    );
+    assert_eq!(
+        layout
+            .type_struct_layout(TypeTable::fixed(), &ty("%S"))
+            .unwrap()
+            .field_offsets,
         vec![Scalable(0), Scalable(4)]
     );
-    assert!(layout.type_alloc_size(&ty("<4 x %S>")).is_err());
+    assert!(
+        layout
+            .type_alloc_size(TypeTable::fixed(), &ty("<4 x %S>"))
+            .is_err()
+    );
 }
 
 #[test]
 fn register_and_target_extension_layouts_use_their_llvm_storage_rules() {
     let layout = DataLayout::default();
-    assert_eq!(layout.size_in_bits(&Type::X86Mmx).unwrap(), 64);
-    assert_eq!(layout.alloc_size(&Type::X86Mmx).unwrap(), 8);
-    assert_eq!(layout.abi_alignment(&Type::X86Mmx).unwrap(), 8);
-    assert_eq!(layout.size_in_bits(&Type::X86Amx).unwrap(), 8192);
-    assert_eq!(layout.alloc_size(&Type::X86Amx).unwrap(), 1024);
-    assert_eq!(layout.abi_alignment(&Type::X86Amx).unwrap(), 64);
+    assert_eq!(
+        layout
+            .size_in_bits(TypeTable::fixed(), &Type::X86Mmx)
+            .unwrap(),
+        64
+    );
+    assert_eq!(
+        layout
+            .alloc_size(TypeTable::fixed(), &Type::X86Mmx)
+            .unwrap(),
+        8
+    );
+    assert_eq!(
+        layout
+            .abi_alignment(TypeTable::fixed(), &Type::X86Mmx)
+            .unwrap(),
+        8
+    );
+    assert_eq!(
+        layout
+            .size_in_bits(TypeTable::fixed(), &Type::X86Amx)
+            .unwrap(),
+        8192
+    );
+    assert_eq!(
+        layout
+            .alloc_size(TypeTable::fixed(), &Type::X86Amx)
+            .unwrap(),
+        1024
+    );
+    assert_eq!(
+        layout
+            .abi_alignment(TypeTable::fixed(), &Type::X86Amx)
+            .unwrap(),
+        64
+    );
     let overridden = llparse::llvm_parse::parse_data_layout("p:32:32-v64:128-v16:64").unwrap();
-    assert_eq!(overridden.store_size(&Type::X86Mmx).unwrap(), 8);
-    assert_eq!(overridden.alloc_size(&Type::X86Mmx).unwrap(), 16);
-    assert_eq!(overridden.abi_alignment(&Type::X86Amx).unwrap(), 64);
     assert_eq!(
         overridden
-            .type_size_in_bits(&ty("target(\"spirv.Image\", void)"))
+            .store_size(TypeTable::fixed(), &Type::X86Mmx)
+            .unwrap(),
+        8
+    );
+    assert_eq!(
+        overridden
+            .alloc_size(TypeTable::fixed(), &Type::X86Mmx)
+            .unwrap(),
+        16
+    );
+    assert_eq!(
+        overridden
+            .abi_alignment(TypeTable::fixed(), &Type::X86Amx)
+            .unwrap(),
+        64
+    );
+    assert_eq!(
+        overridden
+            .type_size_in_bits(TypeTable::fixed(), &ty("target(\"spirv.Image\", void)"))
             .unwrap(),
         Fixed(32)
     );
     let count = ty("target(\"aarch64.svcount\")");
-    assert_eq!(overridden.type_size_in_bits(&count).unwrap(), Scalable(16));
-    assert_eq!(overridden.type_store_size(&count).unwrap(), Scalable(2));
-    assert_eq!(overridden.type_alloc_size(&count).unwrap(), Scalable(8));
-    assert_eq!(overridden.abi_alignment(&count).unwrap(), 8);
     assert_eq!(
-        count.target_extension_layout(),
-        Some(ty("<vscale x 16 x i1>"))
+        overridden
+            .type_size_in_bits(TypeTable::fixed(), &count)
+            .unwrap(),
+        Scalable(16)
+    );
+    assert_eq!(
+        overridden
+            .type_store_size(TypeTable::fixed(), &count)
+            .unwrap(),
+        Scalable(2)
+    );
+    assert_eq!(
+        overridden
+            .type_alloc_size(TypeTable::fixed(), &count)
+            .unwrap(),
+        Scalable(8)
+    );
+    assert_eq!(
+        overridden
+            .abi_alignment(TypeTable::fixed(), &count)
+            .unwrap(),
+        8
+    );
+    assert_eq!(
+        count.get().target_extension_layout(),
+        Some(ty("<vscale x 16 x i1>").get().clone())
     );
     assert_eq!(Type::Integer(32).target_extension_layout(), None);
     assert!(
         overridden
-            .type_alloc_size(&ty("target(\"unknown\")"))
+            .type_alloc_size(TypeTable::fixed(), &ty("target(\"unknown\")"))
             .is_err()
     );
 }

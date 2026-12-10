@@ -102,7 +102,7 @@ impl Module {
                     MetadataValue::Node(child) => self.check_metadata_node_class(*child, false)?,
                     MetadataValue::TypedValue { operand, .. } => {
                         let value = self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?;
-                        if self.value(value)?.ty == Type::Metadata
+                        if self.value(value)?.ty == TypeRef::METADATA
                             || class == MetadataClass::Node && self.value_function(value)?.is_some()
                         {
                             return Err(IrError::InvalidMetadata);

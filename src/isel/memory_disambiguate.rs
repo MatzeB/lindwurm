@@ -399,7 +399,11 @@ pub fn unordered_load(cx: &impl MemoryCx, operation: OperationId) -> bool {
 
 /// The bytes a value of the type occupies in memory, where the layout knows.
 pub fn store_size(cx: &impl MemoryCx, ty: &LlvmType) -> Option<u64> {
-    cx.layout().store_size(&ty.to_llvm()?).ok()
+    {
+        let t = ty.to_llvm()?;
+        cx.layout().store_size(&t.types, t.get())
+    }
+    .ok()
 }
 
 /// The bytes a load reads or a store writes: its explicit memory width, else the store size of
@@ -466,7 +470,7 @@ fn argument_attribute_names(cx: &impl MemoryCx, argument: ValueId) -> Option<Vec
     }
     let source = declaration.arguments()[value.number - 1];
     if !matches!(
-        data.resolve_type(&data.value(source).ok()?.ty).ok()?,
+        data.resolve_type(data.value_type(source).ok()?).ok()?,
         crate::llvm_ir::Type::Pointer { .. }
     ) {
         return None;

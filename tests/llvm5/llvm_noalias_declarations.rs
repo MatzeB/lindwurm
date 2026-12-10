@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 const SOURCE: &str = "declare void @llvm.experimental.noalias.scope.decl(metadata)\ndefine void @f() {\nentry:\n call void @llvm.experimental.noalias.scope.decl(metadata !0)\n ret void\n}\n!0 = !{!1}\n!1 = distinct !{!1, !2}\n!2 = distinct !{!2}\n";
@@ -52,7 +53,10 @@ fn native_calls_use_owned_scope_graphs_and_reuse_intrinsic_declarations() {
             block,
             Opcode::Call,
             None,
-            InstructionData::Call(Some(CallProperties::new(Type::Void, vec![Type::Metadata]))),
+            InstructionData::Call(Some(CallProperties::new(
+                TypeRef::VOID,
+                vec![TypeRef::METADATA],
+            ))),
             &[callee, value],
         )
         .unwrap();
@@ -226,7 +230,10 @@ fn forward_scope_construction_is_allowed_but_complete_queries_require_definition
             block,
             Opcode::Call,
             None,
-            InstructionData::Call(Some(CallProperties::new(Type::Void, vec![Type::Metadata]))),
+            InstructionData::Call(Some(CallProperties::new(
+                TypeRef::VOID,
+                vec![TypeRef::METADATA],
+            ))),
             &[callee, arg],
         )
         .unwrap();

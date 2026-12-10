@@ -80,7 +80,7 @@ pub fn decompose_gep(
     let result = instruction.result.ok_or(IrError::InvalidGep)?;
     decompose(
         module,
-        &module.value(result)?.ty,
+        module.value_type(result)?,
         instruction.gep_properties().ok_or(IrError::InvalidGep)?,
         instruction.gep_operands().ok_or(IrError::InvalidGep)?,
         layout,
@@ -104,7 +104,7 @@ pub fn decompose_gep_constant(
     let (&base, indices) = operands.split_first().ok_or(IrError::InvalidGep)?;
     decompose(
         module,
-        &value.ty,
+        &module.types()[value.ty],
         properties,
         GepOperands { base, indices },
         layout,
@@ -133,7 +133,7 @@ fn decompose(
         .operand(operands.base)?
         .value
         .ok_or(IrError::BrokenLink)?;
-    if !matches!(&module.value(base)?.ty, Type::Pointer { address_space: space } | Type::TypedPointer { address_space: space, .. } if *space == address_space)
+    if !matches!(module.value_type(base)?, Type::Pointer { address_space: space } | Type::TypedPointer { address_space: space, .. } if *space == address_space)
     {
         return Err(IrError::TypeMismatch.into());
     }
@@ -141,46 +141,56 @@ fn decompose(
         .ok()
         .filter(|&bits| bits != 0)
         .ok_or_else(|| LayoutError("GEP index width cannot be represented".into()))?;
-    let mut current = properties.source_element_type.clone();
+    let types = module.types();
+    // The current type and the table it belongs to: a named type followed through the
+    // layout continues in the layout's table.
+    let mut current_types = types;
+    let mut current = &types[properties.source_element_type];
     // Even a GEP with no indices needs a fixed, sized source element.
-    layout.alloc_size(&current)?;
+    layout.alloc_size(current_types, current)?;
     let mut terms = Vec::new();
     let mut constant = BigInt::from(0);
     for (position, &slot) in operands.indices.iter().enumerate() {
         let index = module.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
         let value = module.value(index)?;
-        let Type::Integer(source_bits) = value.ty else {
+        let Type::Integer(source_bits) = module.types()[value.ty] else {
             return Err(GepError::NonScalarIndex);
         };
         if source_bits == 0 {
             return Err(IrError::InvalidGep.into());
         }
         let stride = if position == 0 {
-            layout.alloc_size(&current)?
+            layout.alloc_size(current_types, current)?
         } else {
-            current = layout.resolve_named(&current)?;
-            match &current {
+            let (resolved_types, resolved) = layout.resolve_named(current_types, current)?;
+            current_types = resolved_types;
+            match resolved {
                 Type::Struct { fields, .. } => {
                     let field = module.gep_struct_index(index)?;
-                    let member = fields.get(field).ok_or(IrError::InvalidGep)?.clone();
-                    constant += layout.struct_layout(&current)?.field_offsets[field];
-                    current = member;
+                    let member = *fields.get(field).ok_or(IrError::InvalidGep)?;
+                    constant += layout
+                        .struct_layout(resolved_types, resolved)?
+                        .field_offsets[field];
+                    current = &resolved_types[member];
                     continue;
                 }
                 Type::Array { element, .. } => {
-                    current = element.as_ref().clone();
-                    layout.alloc_size(&current)?
+                    current = &resolved_types[*element];
+                    layout.alloc_size(resolved_types, current)?
                 }
                 Type::Vector {
                     element,
                     scalable: false,
                     ..
                 } => {
-                    current = element.as_ref().clone();
-                    if !layout.size_in_bits(&current)?.is_multiple_of(8) {
+                    current = &resolved_types[*element];
+                    if !layout
+                        .size_in_bits(resolved_types, current)?
+                        .is_multiple_of(8)
+                    {
                         return Err(GepError::NonByteAddressableElement);
                     }
-                    layout.store_size(&current)?
+                    layout.store_size(resolved_types, current)?
                 }
                 _ => return Err(IrError::InvalidGep.into()),
             }

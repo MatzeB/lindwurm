@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 fn named(module: &Module, name: &str) -> ValueId {
@@ -85,7 +86,7 @@ fn arguments_calls_loads_and_allocas_use_producer_facts() {
     ));
     for (id, value) in module.values() {
         if let Some(name) = module.name_str(id).unwrap()
-            && matches!(value.ty, Type::Pointer { .. })
+            && matches!(module.ty(value.ty), Type::Pointer { .. })
         {
             assert_eq!(
                 module.pointer_alignment(id),
@@ -105,9 +106,9 @@ fn native_edits_and_layout_snapshots_update_alignment_without_source_io() {
         .append_instruction_with_operands(
             block,
             Opcode::Alloca,
-            Some((Type::Pointer { address_space: 0 }, Some("a".into()))),
+            Some((TypeRef::PTR, Some("a".into()))),
             InstructionData::Alloca(Some(AllocaProperties {
-                allocated_type: Type::Integer(32),
+                allocated_type: TypeRef::I32,
                 inalloca: false,
                 swifterror: false,
                 alignment: None,
@@ -215,18 +216,10 @@ fn query_errors_preserve_native_state_and_unsized_declarations_are_conservative(
     let function = module.add_function("unfinished");
     let block = module.append_block(function, None).unwrap();
     let call = module
-        .append_instruction(
-            block,
-            Opcode::Call,
-            Some((Type::Pointer { address_space: 0 }, None)),
-            1,
-        )
+        .append_instruction(block, Opcode::Call, Some((TypeRef::PTR, None)), 1)
         .unwrap();
     module
-        .set_call_properties(
-            call,
-            CallProperties::new(Type::Pointer { address_space: 0 }, vec![]),
-        )
+        .set_call_properties(call, CallProperties::new(TypeRef::PTR, vec![]))
         .unwrap();
     let pending = module.instruction(call).unwrap().result.unwrap();
     let mut foreign_module = Module::new();

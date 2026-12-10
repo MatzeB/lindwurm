@@ -90,13 +90,14 @@ fn native_attribute_edits_and_layout_snapshots_update_facts() {
     let p = module
         .add_argument(f, Type::Pointer { address_space: 0 }, Some("p".into()))
         .unwrap();
+    let i24 = module.intern(Type::Integer(24));
     module
         .set_argument_attributes(
             f,
             0,
             vec![Attribute::Type {
                 kind: AttributeKind::ByRef,
-                ty: Type::Integer(24),
+                ty: i24,
             }],
         )
         .unwrap();

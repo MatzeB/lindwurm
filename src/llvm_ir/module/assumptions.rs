@@ -72,12 +72,12 @@ impl Module {
         let data = self.function(function)?;
         if !data.declaration
             || data.variadic
-            || data.return_type != Type::Void
+            || data.return_type != TypeRef::VOID
             || data.arguments.len() != 1
         {
             return Err(IrError::InvalidAssumption);
         }
-        let ty = &self.value(data.arguments[0])?.ty;
+        let ty = self.value(data.arguments[0])?.ty;
         if !self.assume_type_matches(ty, pending, |ty| *ty == Type::Integer(1))? {
             return Err(IrError::InvalidAssumption);
         }
@@ -101,11 +101,13 @@ impl Module {
 
     fn assume_type_matches(
         &self,
-        ty: &Type,
+        ty: TypeRef,
         pending: bool,
         predicate: impl FnOnce(&Type) -> bool,
     ) -> Result<bool, IrError> {
-        Ok(self.attribute_type(ty)?.map_or(pending, predicate))
+        Ok(self
+            .attribute_type(&self.types[ty])?
+            .map_or(pending, predicate))
     }
 
     fn assume_target(
@@ -144,10 +146,10 @@ impl Module {
             return Ok(None);
         }
         self.check_assume_function(function, pending)?;
-        if instruction.opcode != Opcode::Call || properties.return_type != Type::Void
+        if instruction.opcode != Opcode::Call || properties.return_type != TypeRef::VOID
             || properties.argument_types.len() != 1
-            || !self.assume_type_matches(&properties.argument_types[0], pending, |ty| *ty == Type::Integer(1))?
-            || properties.function_type.as_ref().is_some_and(|ty| !matches!(ty,Type::Function {result,parameters,variadic:false} if **result == Type::Void && parameters == &[Type::Integer(1)])) {
+            || !self.assume_type_matches(properties.argument_types[0], pending, |ty| *ty == Type::Integer(1))?
+            || properties.function_type.is_some_and(|ty| !matches!(&self.types[ty], Type::Function {result,parameters,variadic:false} if *result == TypeRef::VOID && parameters == &[TypeRef::I1])) {
             return Err(IrError::InvalidAssumption);
         }
         Ok(Some(function))
@@ -165,12 +167,12 @@ impl Module {
             return Err(IrError::InvalidCall);
         }
         let pointer = |index: usize| {
-            self.assume_type_matches(&bundle.input_types[index], pending, |ty| {
+            self.assume_type_matches(bundle.input_types[index], pending, |ty| {
                 matches!(ty, Type::Pointer { .. } | Type::TypedPointer { .. })
             })
         };
         let integer = |index: usize| {
-            self.assume_type_matches(&bundle.input_types[index], pending, |ty| {
+            self.assume_type_matches(bundle.input_types[index], pending, |ty| {
                 matches!(ty, Type::Integer(_) | Type::Byte(_))
             })
         };
@@ -356,7 +358,7 @@ impl Module {
                 tag,
                 input_types: values
                     .iter()
-                    .map(|&v| self.value(v).map(|v| v.ty.clone()))
+                    .map(|&v| self.value(v).map(|v| v.ty))
                     .collect::<Result<Vec<_>, _>>()?,
             };
             self.decode_assume_fact(

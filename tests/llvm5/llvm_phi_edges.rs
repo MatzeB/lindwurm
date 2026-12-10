@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     Constant, FastMathFlags, InstructionData, IrError, Module, Opcode, OperandId, PhiIncomingEdge,
     Type,
@@ -81,7 +82,7 @@ fn native_construction_and_phi_slot_splitting_keep_all_existing_identities() {
         .append_instruction_with_operands(
             join,
             Opcode::Phi,
-            Some((Type::Integer(32), Some("result".into()))),
+            Some((TypeRef::I32, Some("result".into()))),
             InstructionData::Phi(FastMathFlags::default()),
             &[x, e, zero, o],
         )
@@ -175,7 +176,7 @@ fn staged_value_slots_resolve_but_label_and_non_phi_slots_are_rejected() {
         .add_aggregate_constant(
             Type::Array {
                 count: 1,
-                element: Box::new(Type::Integer(32)),
+                element: TypeRef::I32,
             },
             vec![zero],
         )

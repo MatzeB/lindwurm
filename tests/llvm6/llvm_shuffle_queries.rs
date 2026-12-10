@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{Constant, IrError, Module, Opcode, ShuffleMaskLane, Type};
 use llparse::{llvm_parse, llvm_print};
 
@@ -65,7 +66,7 @@ fn query_separates_lane_decoding_from_input_bounds_and_checks_handles() {
     let ty = Type::Vector {
         count: 4,
         scalable: false,
-        element: Box::new(Type::Integer(32)),
+        element: TypeRef::I32,
     };
     for (text, expected) in [
         ("zeroinitializer", ShuffleMaskLane::Index(0)),
@@ -150,7 +151,7 @@ fn nested_expression_edits_revalidate_instruction_and_constant_shuffle_users() {
     let instruction = module.block(function.blocks()[0]).unwrap().instructions()[0];
     let result = module.instruction(instruction).unwrap().result.unwrap();
     let poison = module
-        .add_constant_value(module.value(result).unwrap().ty.clone(), Constant::Poison)
+        .add_constant_value(module.value(result).unwrap().ty, Constant::Poison)
         .unwrap();
     module.replace_all_uses(result, poison).unwrap();
     module.erase_instruction(instruction).unwrap();
@@ -209,12 +210,12 @@ fn native_constant_shuffles_require_matching_scalability() {
     let fixed = Type::Vector {
         count: 2,
         scalable: false,
-        element: Box::new(Type::Integer(32)),
+        element: TypeRef::I32,
     };
     let scalable = Type::Vector {
         count: 2,
         scalable: true,
-        element: Box::new(Type::Integer(32)),
+        element: TypeRef::I32,
     };
     let a = module
         .add_constant_value(fixed.clone(), Constant::ZeroInitializer)

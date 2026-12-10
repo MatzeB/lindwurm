@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 fn stable(module: &Module) {
@@ -338,7 +339,7 @@ fn forward_weight_links_and_removal_allow_native_completion_and_repair() {
                 operands: vec![
                     MetadataValue::String(b"branch_weights".to_vec()),
                     MetadataValue::TypedValue {
-                        ty: Type::Integer(32),
+                        ty: TypeRef::I32,
                         operand,
                     },
                 ],

@@ -383,14 +383,14 @@ impl CandidatePlan {
                     fully_outside_loop: outside,
                 }];
                 let register = if matches!(
-                    module.resolve_type(&module.value(value)?.ty)?,
+                    module.resolve_type(module.value_type(value)?)?,
                     crate::llvm_ir::Type::Pointer { .. }
                         | crate::llvm_ir::Type::TypedPointer { .. }
                 ) {
                     Registers::new(analysis, self.header)?.from_base(value, bits)?
                 } else {
                     Register {
-                        ty: module.value(value)?.ty.clone(),
+                        ty: module.value_type(value)?.clone(),
                         start: analysis
                             .expressions_mut()
                             .unknown(value)?

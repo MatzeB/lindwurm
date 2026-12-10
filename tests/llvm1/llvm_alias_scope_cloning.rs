@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 const SOURCE: &str = "declare void @llvm.experimental.noalias.scope.decl(metadata)
@@ -356,7 +357,10 @@ fn native_cross_function_clone_updates_declaration_and_attachments_together() {
             first,
             Opcode::Call,
             None,
-            InstructionData::Call(Some(CallProperties::new(Type::Void, vec![Type::Metadata]))),
+            InstructionData::Call(Some(CallProperties::new(
+                TypeRef::VOID,
+                vec![TypeRef::METADATA],
+            ))),
             &[callee, argument],
         )
         .unwrap();

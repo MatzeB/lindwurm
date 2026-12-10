@@ -1,4 +1,5 @@
-use llparse::llvm_ir::{InstructionId, Module, Opcode, Type, ValueKind};
+use llparse::llvm_ir::TypeRef;
+use llparse::llvm_ir::{InstructionId, Module, Opcode, ValueKind};
 use llparse::{llvm_parse, llvm_print};
 const SOURCE: &str = include_str!("../fixtures/instruction_comparison.ll");
 fn instruction(m: &Module, name: &str) -> InstructionId {
@@ -173,7 +174,7 @@ fn invalid_and_unfilled_handles_are_errors_even_when_comparing_to_themselves() {
         .insert_instruction_before(
             original,
             Opcode::Add,
-            Some((Type::Integer(32), Some("empty".into()))),
+            Some((TypeRef::I32, Some("empty".into()))),
             2,
         )
         .unwrap();

@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     Constant, ConstantPredicate, FastMathFlags, FcmpPredicate as F, IcmpPredicate as I, IrError,
     Module, Opcode, Type,
@@ -223,7 +224,7 @@ fn missing_predicates_inputs_and_wrong_kinds_fail_without_edits() {
         .append_instruction(
             block,
             Opcode::FCmp,
-            Some((Type::Integer(1), Some("c".into()))),
+            Some((TypeRef::I1, Some("c".into()))),
             2,
         )
         .unwrap();

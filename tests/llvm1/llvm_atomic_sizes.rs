@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     AtomicAccess, AtomicOrdering, InstructionData, IrError, MemoryProperties, Module, Opcode, Type,
 };
@@ -53,7 +54,7 @@ fn atomic_instruction_families_enforce_byte_sized_power_of_two_accesses() {
 #[test]
 fn pointer_access_size_uses_the_value_address_space_and_current_layout() {
     let mut module = Module::new();
-    let p0 = Type::Pointer { address_space: 0 };
+    let p0 = TypeRef::PTR;
     let p1 = Type::Pointer { address_space: 1 };
     assert_eq!(module.atomic_access_size_bits(&p0, false), Ok(64));
     module.set_target_data_layout(llvm_parse::parse_data_layout("e-p:64:64-p1:24:32").unwrap());
@@ -84,16 +85,17 @@ fn pointer_access_size_uses_the_value_address_space_and_current_layout() {
 
 #[test]
 fn elementwise_accesses_check_elements_instead_of_total_vector_width() {
-    let module = Module::new();
+    let mut module = Module::new();
     for (element, valid) in [
         (Type::Integer(32), true),
         (Type::Integer(24), false),
         (Type::X86Fp80, false),
     ] {
+        let element = module.intern(element);
         let ty = Type::Vector {
             count: 3,
             scalable: false,
-            element: Box::new(element),
+            element,
         };
         assert_eq!(module.atomic_access_size_bits(&ty, true).is_ok(), valid);
         assert_eq!(
@@ -191,12 +193,12 @@ fn atomic_size_queries_bind_aliases_and_reject_foreign_or_non_scalar_types() {
         Type::Void,
         Type::Token,
         Type::Struct {
-            fields: vec![Type::Integer(32)],
+            fields: vec![TypeRef::I32],
             packed: false,
         },
         Type::Array {
             count: 2,
-            element: Box::new(Type::Integer(32)),
+            element: TypeRef::I32,
         },
     ] {
         assert_eq!(

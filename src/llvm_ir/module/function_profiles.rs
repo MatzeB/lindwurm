@@ -15,7 +15,7 @@ pub struct FunctionEntryProfile {
 impl Module {
     fn check_entry_profile_integer(&self, value: ValueId) -> Result<(), IrError> {
         let data = self.value(value)?;
-        if !matches!(data.ty, Type::Integer(_)) || data.kind != ValueKind::Constant {
+        if !matches!(self.types[data.ty], Type::Integer(_)) || data.kind != ValueKind::Constant {
             return Err(IrError::InvalidFunctionProfile);
         }
         match self.fold_integer_constant(value)? {
@@ -53,11 +53,10 @@ impl Module {
         }
         let mut values = vec![];
         for (index, field) in operands.iter().enumerate().skip(1) {
-            let MetadataValue::TypedValue {
-                ty: Type::Integer(bits),
-                operand,
-            } = field
-            else {
+            let MetadataValue::TypedValue { ty, operand } = field else {
+                return Err(IrError::InvalidFunctionProfile);
+            };
+            let Type::Integer(bits) = &self.types[*ty] else {
                 return Err(IrError::InvalidFunctionProfile);
             };
             let slot = self.operand(*operand)?;
@@ -65,7 +64,7 @@ impl Module {
                 return Err(IrError::BrokenLink);
             }
             let value = slot.value.ok_or(IrError::BrokenLink)?;
-            if self.value(value)?.ty != Type::Integer(*bits) {
+            if *self.value_type(value)? != Type::Integer(*bits) {
                 return Err(IrError::InvalidFunctionProfile);
             }
             self.check_entry_profile_integer(value)?;
@@ -102,7 +101,7 @@ impl Module {
 
     fn entry_profile_u64(&self, value: ValueId) -> Result<u64, IrError> {
         self.check_entry_profile_integer(value)?;
-        let Type::Integer(bits) = self.value(value)?.ty else {
+        let Type::Integer(bits) = *self.value_type(value)? else {
             unreachable!()
         };
         let IntegerConstantFold::Value(integer) = self.fold_integer_constant(value)? else {
@@ -199,7 +198,7 @@ impl Module {
         let mut fields = vec![MetadataValue::String(kind.to_vec())];
         let mut assignments = vec![];
         for &value in std::iter::once(&profile.count).chain(&profile.import_guids) {
-            let ty = self.value(value)?.ty.clone();
+            let ty = self.value(value)?.ty;
             let operand = self.add_metadata_value_operand(node, fields.len())?;
             fields.push(MetadataValue::TypedValue { ty, operand });
             assignments.push((operand, value));

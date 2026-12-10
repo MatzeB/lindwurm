@@ -1,5 +1,5 @@
 //! Structured target layout and fixed/scalable module type-layout snapshots.
-use super::{Module, NamedTypeId, Type, TypeName};
+use super::{LayoutType, Module, NamedTypeId, Type, TypeName, TypeRef, TypeTable};
 use crate::hash::HashMap;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -179,16 +179,30 @@ pub struct DataLayout {
     function_pointer_alignment: FunctionPointerAlignment,
     mangling_mode: Option<ManglingMode>,
     vectors_element_aligned: bool,
-    named_structs: Arc<BTreeMap<TypeName, Option<Type>>>,
+    named_structs: Arc<NamedBodies>,
     identified_names: Arc<HashMap<NamedTypeId, TypeName>>,
 }
 
+/// The bodies of a module's named types by name, in a table of the layout's own: a layout
+/// answers for types of any table, and follows a name into this one.
+#[derive(Debug, Default)]
+struct NamedBodies {
+    types: TypeTable,
+    bodies: BTreeMap<TypeName, Option<TypeRef>>,
+}
+
+/// Two snapshots are equal when they are one, or both know no named types.
+impl PartialEq for NamedBodies {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other) || self.bodies.is_empty() && other.bodies.is_empty()
+    }
+}
+
+impl Eq for NamedBodies {}
+
 /// The type maps of a module, built once per state of its named types
 /// (`Module::named_types_stamp`): layouts are made per function and stage, and each copied them.
-type ModuleTypeMaps = (
-    Arc<BTreeMap<TypeName, Option<Type>>>,
-    Arc<HashMap<NamedTypeId, TypeName>>,
-);
+type ModuleTypeMaps = (Arc<NamedBodies>, Arc<HashMap<NamedTypeId, TypeName>>);
 
 std::thread_local! {
     static MODULE_TYPE_MAPS: std::cell::RefCell<Option<((u64, u64), ModuleTypeMaps)>> =
@@ -207,14 +221,17 @@ fn module_type_maps(module: &Module) -> ModuleTypeMaps {
     }) {
         return maps;
     }
-    let mut named_structs = BTreeMap::new();
+    let mut named_structs = NamedBodies::default();
     let mut identified_names = HashMap::default();
     for definition in types {
         identified_names.insert(
             module.named_type_id(&definition.name).unwrap(),
             definition.name.clone(),
         );
-        named_structs.insert(definition.name.clone(), definition.body.clone());
+        let body = definition
+            .body
+            .map(|body| named_structs.types.import(module.types(), body));
+        named_structs.bodies.insert(definition.name.clone(), body);
     }
     let maps = (Arc::new(named_structs), Arc::new(identified_names));
     MODULE_TYPE_MAPS.with(|cache| *cache.borrow_mut() = Some((key, maps.clone())));
@@ -367,46 +384,86 @@ impl DataLayout {
     pub fn pointer_preferred_alignment(&self, address_space: u32) -> Result<u64, LayoutError> {
         Ok(self.pointer(address_space)?.alignment.preferred)
     }
-    pub fn size_in_bits(&self, ty: &Type) -> Result<u64, LayoutError> {
-        self.type_size_in_bits(ty)?.require_fixed()
+    pub fn size_in_bits(
+        &self,
+        types: &TypeTable,
+        ty: &(impl LayoutType + ?Sized),
+    ) -> Result<u64, LayoutError> {
+        let (types, ty) = ty.parts(types);
+        self.type_size_in_bits(types, ty)?.require_fixed()
     }
-    pub fn store_size(&self, ty: &Type) -> Result<u64, LayoutError> {
-        self.type_store_size(ty)?.require_fixed()
+    pub fn store_size(
+        &self,
+        types: &TypeTable,
+        ty: &(impl LayoutType + ?Sized),
+    ) -> Result<u64, LayoutError> {
+        let (types, ty) = ty.parts(types);
+        self.type_store_size(types, ty)?.require_fixed()
     }
-    pub fn alloc_size(&self, ty: &Type) -> Result<u64, LayoutError> {
-        self.type_alloc_size(ty)?.require_fixed()
+    pub fn alloc_size(
+        &self,
+        types: &TypeTable,
+        ty: &(impl LayoutType + ?Sized),
+    ) -> Result<u64, LayoutError> {
+        let (types, ty) = ty.parts(types);
+        self.type_alloc_size(types, ty)?.require_fixed()
     }
-    pub fn type_size_in_bits(&self, ty: &Type) -> Result<TypeSize, LayoutError> {
-        ty.validate().map_err(|err| invalid(err.to_string()))?;
-        Ok(self.type_layout(ty, &mut BTreeSet::new())?.0)
+    pub fn type_size_in_bits(
+        &self,
+        types: &TypeTable,
+        ty: &(impl LayoutType + ?Sized),
+    ) -> Result<TypeSize, LayoutError> {
+        let (types, ty) = ty.parts(types);
+        ty.validate(types).map_err(|err| invalid(err.to_string()))?;
+        Ok(self.type_layout(types, ty, &mut BTreeSet::new())?.0)
     }
-    pub fn type_store_size(&self, ty: &Type) -> Result<TypeSize, LayoutError> {
-        Ok(self.type_size_in_bits(ty)?.bytes())
+    pub fn type_store_size(
+        &self,
+        types: &TypeTable,
+        ty: &(impl LayoutType + ?Sized),
+    ) -> Result<TypeSize, LayoutError> {
+        let (types, ty) = ty.parts(types);
+        Ok(self.type_size_in_bits(types, ty)?.bytes())
     }
-    pub fn type_alloc_size(&self, ty: &Type) -> Result<TypeSize, LayoutError> {
-        ty.validate().map_err(|err| invalid(err.to_string()))?;
-        let (bits, alignment) = self.type_layout(ty, &mut BTreeSet::new())?;
+    pub fn type_alloc_size(
+        &self,
+        types: &TypeTable,
+        ty: &(impl LayoutType + ?Sized),
+    ) -> Result<TypeSize, LayoutError> {
+        let (types, ty) = ty.parts(types);
+        ty.validate(types).map_err(|err| invalid(err.to_string()))?;
+        let (bits, alignment) = self.type_layout(types, ty, &mut BTreeSet::new())?;
         bits.bytes().aligned(alignment)
     }
-    pub fn abi_alignment(&self, ty: &Type) -> Result<u64, LayoutError> {
-        ty.validate().map_err(|err| invalid(err.to_string()))?;
-        Ok(self.type_layout(ty, &mut BTreeSet::new())?.1)
+    pub fn abi_alignment(
+        &self,
+        types: &TypeTable,
+        ty: &(impl LayoutType + ?Sized),
+    ) -> Result<u64, LayoutError> {
+        let (types, ty) = ty.parts(types);
+        ty.validate(types).map_err(|err| invalid(err.to_string()))?;
+        Ok(self.type_layout(types, ty, &mut BTreeSet::new())?.1)
     }
 
     /// Preferred alignment in bytes, distinct from ABI alignment and padding.
     /// Arrays inherit element preference. Structs use aggregate preference and
     /// their natural ABI layout, including packed structs. Scalable vectors use
     /// their known minimum size. Unsized or unresolved storage types are errors.
-    pub fn preferred_alignment(&self, ty: &Type) -> Result<u64, LayoutError> {
-        ty.validate().map_err(|err| invalid(err.to_string()))?;
+    pub fn preferred_alignment(
+        &self,
+        types: &TypeTable,
+        ty: &(impl LayoutType + ?Sized),
+    ) -> Result<u64, LayoutError> {
+        let (types, ty) = ty.parts(types);
+        ty.validate(types).map_err(|err| invalid(err.to_string()))?;
         // Validate sizedness and by-value cycles before following preference.
-        self.type_layout(ty, &mut BTreeSet::new())?;
-        let mut ty = ty;
+        self.type_layout(types, ty, &mut BTreeSet::new())?;
+        let (mut types, mut ty) = (types, ty);
         loop {
-            ty = self.resolve_named_ref(ty)?;
+            (types, ty) = self.resolve_named(types, ty)?;
             return Ok(match ty {
                 Type::Array { element, .. } => {
-                    ty = element;
+                    ty = &types[*element];
                     continue;
                 }
                 Type::Integer(bits) | Type::Byte(bits) => {
@@ -428,32 +485,37 @@ impl DataLayout {
                 | Type::X86Fp80
                 | Type::Fp128
                 | Type::PpcFp128 => {
-                    let bits = self.size_in_bits(ty)?;
+                    let bits = self.size_in_bits(types, ty)?;
                     self.floats
                         .get(&bits)
                         .map_or(bits.div_ceil(8).next_power_of_two(), |a| a.preferred)
                 }
                 Type::Vector { .. } => {
-                    let (bits, fallback) = self.type_layout(ty, &mut BTreeSet::new())?;
+                    let (bits, fallback) = self.type_layout(types, ty, &mut BTreeSet::new())?;
                     self.vectors
                         .get(&bits.minimum())
                         .map_or(fallback, |a| a.preferred)
                 }
                 Type::Struct { .. } => self
-                    .struct_layout_inner(ty, &mut BTreeSet::new())?
+                    .struct_layout_inner(types, ty, &mut BTreeSet::new())?
                     .alignment
                     .max(self.aggregate_alignment.preferred),
                 Type::X86Mmx => self.vectors.get(&64).map_or(8, |a| a.preferred),
                 Type::X86Amx => 64,
                 Type::TargetExt { .. } => {
-                    return self.preferred_alignment(&ty.target_extension_layout().unwrap());
+                    return self.preferred_alignment(types, &ty.target_extension_layout().unwrap());
                 }
                 _ => return Err(invalid("type has no supported layout")),
             });
         }
     }
-    pub fn struct_layout(&self, ty: &Type) -> Result<StructLayout, LayoutError> {
-        let layout = self.type_struct_layout(ty)?;
+    pub fn struct_layout(
+        &self,
+        types: &TypeTable,
+        ty: &(impl LayoutType + ?Sized),
+    ) -> Result<StructLayout, LayoutError> {
+        let (types, ty) = ty.parts(types);
+        let layout = self.type_struct_layout(types, ty)?;
         Ok(StructLayout {
             size_bytes: layout.size_bytes.require_fixed()?,
             alignment: layout.alignment,
@@ -464,42 +526,49 @@ impl DataLayout {
                 .collect::<Result<_, _>>()?,
         })
     }
-    pub fn type_struct_layout(&self, ty: &Type) -> Result<StructLayout<TypeSize>, LayoutError> {
-        ty.validate().map_err(|err| invalid(err.to_string()))?;
-        self.struct_layout_inner(ty, &mut BTreeSet::new())
+    pub fn type_struct_layout(
+        &self,
+        types: &TypeTable,
+        ty: &(impl LayoutType + ?Sized),
+    ) -> Result<StructLayout<TypeSize>, LayoutError> {
+        let (types, ty) = ty.parts(types);
+        ty.validate(types).map_err(|err| invalid(err.to_string()))?;
+        self.struct_layout_inner(types, ty, &mut BTreeSet::new())
     }
 
-    /// `ty` with each identified type in it by its name, which the layout knows it by.
-    pub fn identified_by_name(&self, ty: &Type) -> Type {
-        match ty {
-            Type::Identified(id) => match self.identified_names.get(id) {
-                Some(name) => Type::Named(name.clone()),
-                None => ty.clone(),
-            },
-            Type::Struct { fields, packed } => Type::Struct {
-                fields: fields.iter().map(|f| self.identified_by_name(f)).collect(),
-                packed: *packed,
-            },
-            Type::Array { count, element } => Type::Array {
-                count: *count,
-                element: Box::new(self.identified_by_name(element)),
-            },
-            Type::Vector {
-                count,
-                scalable,
-                element,
-            } => Type::Vector {
-                count: *count,
-                scalable: *scalable,
-                element: Box::new(self.identified_by_name(element)),
-            },
-            other => other.clone(),
+    /// The name the layout knows the identified type `id` by.
+    pub fn identified_name(&self, id: NamedTypeId) -> Option<&TypeName> {
+        self.identified_names.get(&id)
+    }
+
+    /// Resolve a chain of named types to its first concrete definition, with the table it is
+    /// in: `types`, or the layout's own for a named type's body.
+    pub fn resolve_named<'a>(
+        &'a self,
+        types: &'a TypeTable,
+        ty: &'a Type,
+    ) -> Result<(&'a TypeTable, &'a Type), LayoutError> {
+        let (mut types, mut current) = (types, ty);
+        let mut visited = BTreeSet::new();
+        while let Some(name) = self.named_key(current)? {
+            if !visited.insert(name) {
+                return Err(invalid("recursive named type"));
+            }
+            (types, current) = self.named_body(name)?;
         }
+        Ok((types, current))
     }
 
-    /// Resolve a chain of named types to its first concrete definition.
-    pub fn resolve_named(&self, ty: &Type) -> Result<Type, LayoutError> {
-        Ok(self.resolve_named_ref(ty)?.clone())
+    /// The body of the named type `name`, in the layout's table.
+    fn named_body(&self, name: &TypeName) -> Result<(&TypeTable, &Type), LayoutError> {
+        let body = self
+            .named_structs
+            .bodies
+            .get(name)
+            .ok_or_else(|| invalid(format!("unknown named type %{name}")))?
+            .ok_or_else(|| invalid("opaque struct has no layout"))?;
+        let types = &self.named_structs.types;
+        Ok((types, &types[body]))
     }
 
     fn named_key<'a>(&'a self, ty: &'a Type) -> Result<Option<&'a TypeName>, LayoutError> {
@@ -514,25 +583,9 @@ impl DataLayout {
         }
     }
 
-    fn resolve_named_ref<'a>(&'a self, ty: &'a Type) -> Result<&'a Type, LayoutError> {
-        let mut current = ty;
-        let mut visited = BTreeSet::new();
-        while let Some(name) = self.named_key(current)? {
-            if !visited.insert(name) {
-                return Err(invalid("recursive named type"));
-            }
-            current = self
-                .named_structs
-                .get(name)
-                .ok_or_else(|| invalid(format!("unknown named type %{name}")))?
-                .as_ref()
-                .ok_or_else(|| invalid("opaque struct has no layout"))?;
-        }
-        Ok(current)
-    }
-
     fn type_layout(
         &self,
+        types: &TypeTable,
         ty: &Type,
         visiting: &mut BTreeSet<TypeName>,
     ) -> Result<(TypeSize, u64), LayoutError> {
@@ -579,10 +632,10 @@ impl DataLayout {
             )),
             Type::X86Amx => Ok((TypeSize::Fixed(8192), 64)),
             Type::TargetExt { .. } => {
-                self.type_layout(&ty.target_extension_layout().unwrap(), visiting)
+                self.type_layout(types, &ty.target_extension_layout().unwrap(), visiting)
             }
             Type::Array { count, element } => {
-                let (bits, alignment) = self.type_layout(element, visiting)?;
+                let (bits, alignment) = self.type_layout(types, &types[*element], visiting)?;
                 let stride = bits.bytes().aligned(alignment)?;
                 let size = stride
                     .checked_mul(*count)
@@ -598,7 +651,7 @@ impl DataLayout {
                 if *count == 0 {
                     return Err(invalid("vector element count must be positive"));
                 }
-                let element = self.resolve_named_ref(element)?;
+                let (types, element) = self.resolve_named(types, &types[*element])?;
                 if !matches!(
                     element,
                     Type::Integer(_)
@@ -615,7 +668,8 @@ impl DataLayout {
                 ) {
                     return Err(invalid("unsupported vector element type"));
                 }
-                let (element_bits, element_alignment) = self.type_layout(element, visiting)?;
+                let (element_bits, element_alignment) =
+                    self.type_layout(types, element, visiting)?;
                 let bits = element_bits
                     .require_fixed()?
                     .checked_mul(*count)
@@ -634,7 +688,7 @@ impl DataLayout {
                 Ok((size, self.vectors.get(&bits).map_or(fallback, |a| a.abi)))
             }
             Type::Struct { packed, .. } => {
-                let layout = self.struct_layout_inner(ty, visiting)?;
+                let layout = self.struct_layout_inner(types, ty, visiting)?;
                 let alignment = if *packed {
                     1
                 } else {
@@ -653,14 +707,10 @@ impl DataLayout {
                 if !visiting.insert(name.clone()) {
                     return Err(invalid("recursive by-value struct"));
                 }
-                let body = self
-                    .named_structs
-                    .get(name)
-                    .ok_or_else(|| invalid(format!("unknown named type %{name}")))?
-                    .as_ref()
-                    .ok_or_else(|| invalid("opaque struct has no layout"))?;
-                body.validate().map_err(|err| invalid(err.to_string()))?;
-                let result = self.type_layout(body, visiting);
+                let (types, body) = self.named_body(name)?;
+                body.validate(types)
+                    .map_err(|err| invalid(err.to_string()))?;
+                let result = self.type_layout(types, body, visiting);
                 visiting.remove(name);
                 result
             }
@@ -670,6 +720,7 @@ impl DataLayout {
 
     fn struct_layout_inner(
         &self,
+        types: &TypeTable,
         ty: &Type,
         visiting: &mut BTreeSet<TypeName>,
     ) -> Result<StructLayout<TypeSize>, LayoutError> {
@@ -677,14 +728,10 @@ impl DataLayout {
             if !visiting.insert(name.clone()) {
                 return Err(invalid("recursive by-value struct"));
             }
-            let body = self
-                .named_structs
-                .get(name)
-                .ok_or_else(|| invalid(format!("unknown named type %{name}")))?
-                .as_ref()
-                .ok_or_else(|| invalid("opaque struct has no layout"))?;
-            body.validate().map_err(|err| invalid(err.to_string()))?;
-            let result = self.struct_layout_inner(body, visiting);
+            let (types, body) = self.named_body(name)?;
+            body.validate(types)
+                .map_err(|err| invalid(err.to_string()))?;
+            let result = self.struct_layout_inner(types, body, visiting);
             visiting.remove(name);
             return result;
         }
@@ -692,7 +739,7 @@ impl DataLayout {
             return Err(invalid("expected struct type"));
         };
         let mut offsets = Vec::new();
-        let homogeneous = self.homogeneous_scalable_vectors(fields)?;
+        let homogeneous = self.homogeneous_scalable_vectors(types, fields)?;
         let mut size = if homogeneous {
             TypeSize::Scalable(0)
         } else {
@@ -700,7 +747,7 @@ impl DataLayout {
         };
         let mut alignment = 1u64;
         for field in fields {
-            let (bits, field_abi) = self.type_layout(field, visiting)?;
+            let (bits, field_abi) = self.type_layout(types, &types[*field], visiting)?;
             if bits.is_scalable() && !homogeneous {
                 return Err(invalid("mixed or nested scalable struct is unsized"));
             }
@@ -720,29 +767,41 @@ impl DataLayout {
         })
     }
 
-    fn homogeneous_scalable_vectors(&self, fields: &[Type]) -> Result<bool, LayoutError> {
+    fn homogeneous_scalable_vectors(
+        &self,
+        types: &TypeTable,
+        fields: &[TypeRef],
+    ) -> Result<bool, LayoutError> {
         let Some(first) = fields.first() else {
             return Ok(false);
         };
+        let (first_types, first) = self.resolve_named(types, &types[*first])?;
         let Type::Vector {
             count,
             scalable: true,
             element,
-        } = self.resolve_named_ref(first)?
+        } = first
         else {
             return Ok(false);
         };
-        let element = self.resolve_named_ref(element)?;
+        let element = self.resolve_named(first_types, &first_types[*element])?.1;
         for field in &fields[1..] {
+            let (other_types, other) = self.resolve_named(types, &types[*field])?;
             let Type::Vector {
                 count: other_count,
                 scalable: true,
                 element: other_element,
-            } = self.resolve_named_ref(field)?
+            } = other
             else {
                 return Ok(false);
             };
-            if count != other_count || element != self.resolve_named_ref(other_element)? {
+            // Vector elements are scalars, equal across tables.
+            if count != other_count
+                || element
+                    != self
+                        .resolve_named(other_types, &other_types[*other_element])?
+                        .1
+            {
                 return Ok(false);
             }
         }

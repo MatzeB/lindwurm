@@ -92,7 +92,7 @@ impl Module {
             }
             let node = self.metadata_node(original)?;
             let data = node.data.as_ref().ok_or(IrError::BrokenLink)?;
-            data.validate_types()?;
+            data.validate_types(&self.types)?;
             data.validate_debug(node.distinct)?;
             self.check_metadata_inputs(original, data)?;
             self.check_metadata_class_users(original)?;
@@ -127,7 +127,7 @@ impl Module {
                         if matches!(value.kind, ValueKind::InlineAsm(_))
                             || matches!(self.value(old)?.kind, ValueKind::InlineAsm(_))
                             || matches!(
-                                value.ty,
+                                self.types[value.ty],
                                 Type::Void | Type::Metadata | Type::Function { .. }
                             )
                         {

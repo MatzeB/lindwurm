@@ -1,4 +1,5 @@
 use llparse::hash::HashSet;
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     CatchSwitchProperties, InstructionOperands as Roles, IrError, Module, Opcode, OperandId, Type,
     ValueId,
@@ -196,7 +197,10 @@ fn unified_view_covers_all_supported_instruction_families() {
                     {
                         assert_eq!(handlers, instruction.catch_switch_handlers().unwrap());
                         assert!(!handlers.is_empty());
-                        assert_eq!(module.value(value(module, parent)).unwrap().ty, Type::Token);
+                        assert_eq!(
+                            module.value(value(module, parent)).unwrap().ty,
+                            TypeRef::TOKEN
+                        );
                         assert!(unwind_destination.is_some());
                     }
                 }
@@ -217,21 +221,21 @@ fn staged_roles_keep_unfilled_slots_and_distinguish_optional_exception_destinati
     let function = module.add_function("staged");
     let block = module.append_block(function, None).unwrap();
     let load = module
-        .append_instruction(block, Opcode::Load, Some((Type::Integer(32), None)), 1)
+        .append_instruction(block, Opcode::Load, Some((TypeRef::I32, None)), 1)
         .unwrap();
     let Roles::Load { address } = module.instruction(load).unwrap().operand_roles().unwrap() else {
         panic!()
     };
     assert!(module.operand(address).unwrap().value.is_none());
     let phi = module
-        .append_instruction(block, Opcode::Phi, Some((Type::Integer(32), None)), 0)
+        .append_instruction(block, Opcode::Phi, Some((TypeRef::I32, None)), 0)
         .unwrap();
     let Roles::Phi(view) = module.instruction(phi).unwrap().operand_roles().unwrap() else {
         panic!()
     };
     assert_eq!(view.incomings().len(), 0);
     let catch = module
-        .append_instruction(block, Opcode::CatchSwitch, Some((Type::Token, None)), 2)
+        .append_instruction(block, Opcode::CatchSwitch, Some((TypeRef::TOKEN, None)), 2)
         .unwrap();
     assert!(module.instruction(catch).unwrap().operand_roles().is_none());
     module

@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     Constant, DataLayout, GepError, IrError, Module, Opcode, Type, ValueId, decompose_gep_constant,
 };
@@ -113,7 +114,7 @@ fn compact_uniform_expression_queries_do_not_expand_large_fixed_vectors() {
     let ty = Type::Vector {
         count: 1_000_000,
         scalable: false,
-        element: Box::new(Type::Integer(32)),
+        element: TypeRef::I32,
     };
     let zero = module
         .add_constant_value(ty.clone(), Constant::ZeroInitializer)

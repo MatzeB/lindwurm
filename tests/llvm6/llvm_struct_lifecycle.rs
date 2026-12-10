@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{DataLayout, IrError, Module, Type, TypeSizeKind};
 use llparse::{llvm_parse, llvm_print};
 
@@ -17,7 +18,7 @@ fn filling_bodies_updates_queries_layout_and_existing_memory_uses() {
     let old_layout = DataLayout::for_module(&module);
     assert_eq!(module.verify(), Err(IrError::UnsizedType));
     module
-        .define_struct_body(a, vec![b_ref, Type::Pointer { address_space: 0 }], false)
+        .define_struct_body(a, vec![b_ref, TypeRef::PTR], false)
         .unwrap();
     assert_eq!(module.type_size_kind(&a_ref), Ok(TypeSizeKind::Unsized));
     let intermediate_layout = DataLayout::for_module(&module);
@@ -27,14 +28,20 @@ fn filling_bodies_updates_queries_layout_and_existing_memory_uses() {
     assert_eq!(module.type_size_kind(&a_ref), Ok(TypeSizeKind::Fixed));
     assert_eq!(
         module.aggregate_member_type(&a_ref, &[0, 0]).unwrap(),
-        Type::Integer(64)
+        TypeRef::I64
     );
     assert_eq!(
-        DataLayout::for_module(&module).alloc_size(&a_ref).unwrap(),
+        DataLayout::for_module(&module)
+            .alloc_size(module.types(), &a_ref)
+            .unwrap(),
         16
     );
-    assert!(old_layout.alloc_size(&a_ref).is_err());
-    assert!(intermediate_layout.alloc_size(&a_ref).is_err());
+    assert!(old_layout.alloc_size(module.types(), &a_ref).is_err());
+    assert!(
+        intermediate_layout
+            .alloc_size(module.types(), &a_ref)
+            .is_err()
+    );
     assert_eq!(module.items(), items);
     assert_eq!(module.named_type_ref(a).unwrap(), a_ref);
     assert_eq!(module.globals().next().unwrap().1.value, global);
@@ -62,7 +69,7 @@ fn struct_declarations_support_mutual_recursion_and_stable_handles() {
         .define_struct_body(left, vec![right_ref], false)
         .unwrap();
     module
-        .define_struct_body(right, vec![left_ref.clone()], true)
+        .define_struct_body(right, vec![left_ref], true)
         .unwrap();
     assert_eq!(module.type_size_kind(&left_ref), Ok(TypeSizeKind::Unsized));
     assert_eq!(module.validate_type(&left_ref), Ok(()));
@@ -106,11 +113,11 @@ fn foreign_handles_redefinitions_and_invalid_bodies_leave_declarations_unchanged
     );
     let before = llvm_print::print_module(&module).unwrap();
     assert_eq!(
-        module.define_struct_body(foreign, vec![], false),
+        module.define_struct_body(foreign, Vec::<TypeRef>::new(), false),
         Err(IrError::ForeignHandle)
     );
     assert_eq!(
-        module.define_struct_body(alias, vec![], false),
+        module.define_struct_body(alias, Vec::<TypeRef>::new(), false),
         Err(IrError::InvalidTypeDefinition)
     );
     assert_eq!(
@@ -122,7 +129,9 @@ fn foreign_handles_redefinitions_and_invalid_bodies_leave_declarations_unchanged
         Err(IrError::InvalidType)
     );
     assert_eq!(llvm_print::print_module(&module).unwrap(), before);
-    module.define_struct_body(node, vec![], false).unwrap();
+    module
+        .define_struct_body(node, Vec::<TypeRef>::new(), false)
+        .unwrap();
     let defined = llvm_print::print_module(&module).unwrap();
     assert_eq!(
         module.define_struct_body(node, vec![Type::Integer(64)], true),

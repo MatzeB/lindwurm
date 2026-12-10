@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     DebugField as F, DebugNodeKind as K, FunctionId, InstructionId, IrError, MetadataAsValueData,
     MetadataId, MetadataNodeData as D, MetadataValue as V, Module, OperandId, OperandOwner, Type,
@@ -8,7 +9,7 @@ const LOCAL: &str = include_str!("../fixtures/metadata_edits.ll");
 fn tuple(operands: Vec<V>) -> D {
     D::Tuple { operands }
 }
-fn typed(ty: Type, operand: OperandId) -> V {
+fn typed(ty: TypeRef, operand: OperandId) -> V {
     V::TypedValue { ty, operand }
 }
 fn function(module: &Module, name: &str) -> FunctionId {
@@ -45,7 +46,7 @@ fn stable(module: &Module) -> String {
     );
     output
 }
-fn subrange(ty: Type, operand: OperandId) -> D {
+fn subrange(ty: TypeRef, operand: OperandId) -> D {
     D::Specialized {
         kind: K::Subrange,
         fields: vec![(Some(F::Count), typed(ty, operand))],
@@ -81,8 +82,8 @@ fn numbered_replacement_reorders_retires_and_adds_sparse_slots_without_changing_
             true,
             tuple(vec![
                 V::String(b"new".to_vec()),
-                typed(Type::Integer(64), old[1]),
-                typed(Type::Integer(64), new_slot),
+                typed(TypeRef::I64, old[1]),
+                typed(TypeRef::I64, new_slot),
             ]),
             &[(new_slot, nine)],
         )
@@ -125,12 +126,7 @@ fn specialized_types_and_value_links_can_change_together_and_keep_operand_ids() 
     let old = module.add_integer_constant(Type::Integer(64), 7).unwrap();
     let new = module.add_integer_constant(Type::Integer(32), 8).unwrap();
     module
-        .rewrite_metadata_data(
-            node,
-            false,
-            subrange(Type::Integer(64), slot),
-            &[(slot, old)],
-        )
+        .rewrite_metadata_data(node, false, subrange(TypeRef::I64, slot), &[(slot, old)])
         .unwrap();
     module
         .add_named_metadata("test".into(), vec![node])
@@ -138,18 +134,13 @@ fn specialized_types_and_value_links_can_change_together_and_keep_operand_ids() 
     let before = stable(&module);
     let old_data = data(&module, node);
     assert_eq!(
-        module.set_metadata_data(node, false, subrange(Type::Integer(32), slot)),
+        module.set_metadata_data(node, false, subrange(TypeRef::I32, slot)),
         Err(IrError::TypeMismatch)
     );
     assert_eq!(data(&module, node), old_data);
     assert_eq!(stable(&module), before);
     module
-        .rewrite_metadata_data(
-            node,
-            false,
-            subrange(Type::Integer(32), slot),
-            &[(slot, new)],
-        )
+        .rewrite_metadata_data(node, false, subrange(TypeRef::I32, slot), &[(slot, new)])
         .unwrap();
     assert_eq!(module.operand(slot).unwrap().value, Some(new));
     assert!(!module.value(old).unwrap().uses().contains(&slot));
@@ -191,9 +182,9 @@ fn noops_and_failed_rewrites_preserve_payloads_use_order_sparse_indices_and_hint
     assert!(module.use_list_order_is_active(hint).unwrap());
     let wrong = module.add_integer_constant(Type::Integer(64), 1).unwrap();
     let moved = tuple(vec![
-        typed(Type::Integer(32), old_slots[1]),
+        typed(TypeRef::I32, old_slots[1]),
         V::String(b"moved".to_vec()),
-        typed(Type::Integer(32), old_slots[0]),
+        typed(TypeRef::I32, old_slots[0]),
     ]);
     assert_eq!(
         module.rewrite_metadata_data(node, true, moved, &[(old_slots[1], wrong)]),
@@ -221,9 +212,9 @@ fn noops_and_failed_rewrites_preserve_payloads_use_order_sparse_indices_and_hint
             node,
             false,
             tuple(vec![
-                typed(Type::Integer(32), old_slots[0]),
+                typed(TypeRef::I32, old_slots[0]),
                 V::String(b"changed".to_vec()),
-                typed(Type::Integer(32), old_slots[1]),
+                typed(TypeRef::I32, old_slots[1]),
             ]),
         )
         .unwrap();
@@ -240,7 +231,7 @@ fn rejected_new_slots_restore_their_staged_state_and_can_be_retried() {
     let wrong = module.add_integer_constant(Type::Integer(64), 9).unwrap();
     let right = module.add_integer_constant(Type::Integer(32), 9).unwrap();
     let wrong_uses = module.value(wrong).unwrap().uses().to_vec();
-    let proposed = tuple(vec![typed(Type::Integer(32), slot)]);
+    let proposed = tuple(vec![typed(TypeRef::I32, slot)]);
     assert_eq!(
         module.rewrite_metadata_data(node, false, proposed.clone(), &[(slot, wrong)]),
         Err(IrError::TypeMismatch)
@@ -348,19 +339,12 @@ fn duplicate_foreign_and_unrelated_inputs_fail_before_link_changes() {
         module.set_metadata_data(
             node,
             false,
-            tuple(vec![
-                typed(Type::Integer(32), slot),
-                typed(Type::Integer(32), slot)
-            ])
+            tuple(vec![typed(TypeRef::I32, slot), typed(TypeRef::I32, slot)])
         ),
         Err(IrError::ConflictingOperandAssignment)
     );
     assert_eq!(
-        module.set_metadata_data(
-            node,
-            false,
-            tuple(vec![typed(Type::Integer(32), other_slot)])
-        ),
+        module.set_metadata_data(node, false, tuple(vec![typed(TypeRef::I32, other_slot)])),
         Err(IrError::BrokenLink)
     );
     assert_eq!(
@@ -411,12 +395,9 @@ fn specialized_schema_distinctness_and_foreign_type_failures_preserve_installed_
     let mut foreign = Module::new();
     let foreign_type = foreign.declare_struct("T").unwrap();
     let slot = module.add_metadata_value_operand(node, 42).unwrap();
+    let foreign_ref = module.intern(Type::Identified(foreign_type));
     assert_eq!(
-        module.set_metadata_data(
-            node,
-            false,
-            tuple(vec![typed(Type::Identified(foreign_type), slot)])
-        ),
+        module.set_metadata_data(node, false, tuple(vec![typed(foreign_ref, slot)])),
         Err(IrError::ForeignHandle)
     );
     assert_eq!(module.metadata_node(node).unwrap(), &original);
@@ -426,7 +407,7 @@ fn specialized_schema_distinctness_and_foreign_type_failures_preserve_installed_
         .rewrite_metadata_data(
             node,
             false,
-            tuple(vec![typed(Type::Integer(32), slot)]),
+            tuple(vec![typed(TypeRef::I32, slot)]),
             &[(slot, zero)],
         )
         .unwrap();
@@ -448,7 +429,7 @@ fn forward_nodes_and_unfilled_inputs_remain_staged_but_numbered_shells_need_defi
         .set_metadata_data(
             node,
             false,
-            tuple(vec![V::Node(shell), typed(Type::Integer(32), slot)]),
+            tuple(vec![V::Node(shell), typed(TypeRef::I32, slot)]),
         )
         .unwrap();
     assert_eq!(module.operand(slot).unwrap().index, 1);
@@ -483,7 +464,7 @@ fn unrelated_forward_ifunc_metadata_does_not_block_local_payload_edits() {
             false,
             tuple(vec![
                 V::String(b"edited".to_vec()),
-                typed(Type::Integer(32), slot),
+                typed(TypeRef::I32, slot),
             ]),
         )
         .unwrap();
@@ -534,7 +515,7 @@ fn local_cycles_have_a_print_scope_error_and_unpublished_cycles_are_not_emitted(
             unpublished,
             false,
             tuple(vec![
-                typed(Type::Integer(32), input),
+                typed(TypeRef::I32, input),
                 V::Node(unpublished),
                 V::String(b"unpublished".to_vec()),
             ]),
@@ -546,7 +527,7 @@ fn local_cycles_have_a_print_scope_error_and_unpublished_cycles_are_not_emitted(
         .set_metadata_data(
             local,
             false,
-            tuple(vec![typed(Type::Integer(32), slot), V::Node(local)]),
+            tuple(vec![typed(TypeRef::I32, slot), V::Node(local)]),
         )
         .unwrap();
     assert_eq!(module.verify(), Err(IrError::InvalidMetadata));

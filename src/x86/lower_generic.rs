@@ -973,7 +973,7 @@ fn lower_libm_call(
 fn float_const(ty: &LlvmType, bits: BigInt) -> Const {
     let llvm = ty.to_llvm().expect("a float type");
     let bits = u128::try_from(bits).expect("a bit pattern");
-    let text = crate::llvm_print::format_value_literal(&llvm, bits).expect("a float literal");
+    let text = crate::llvm_print::format_value_literal(llvm.get(), bits).expect("a float literal");
     Const::Float(ty.clone(), text)
 }
 
@@ -1445,10 +1445,12 @@ fn lower_float_pair(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
         [(&stored_type).result_type(), crate::mir::Type::State],
         &[slot_value, state],
         Load {
-            align: cx
-                .layout
-                .abi_alignment(&stored_type.to_llvm().expect("a data type"))
-                .expect("an alignment") as i64,
+            align: {
+                let llvm = stored_type.to_llvm().expect("a data type");
+                cx.layout
+                    .abi_alignment(&llvm.types, llvm.get())
+                    .expect("an alignment") as i64
+            },
             ..Load::new()
         },
     )[..] else {
@@ -2001,24 +2003,25 @@ fn aggregate_leaf<X>(
 fn aggregate_fields<X>(cx: &RewriteContext<'_, X>, ty: &LlvmType) -> Option<Vec<(LlvmType, u64)>> {
     let mut body = ty.clone();
     if let LlvmType::Named(_) = ty {
-        let resolved = ty
-            .to_llvm()
-            .and_then(|t| cx.layout.resolve_named(&t).ok())?;
-        body = LlvmType::from_llvm(&cx.layout.identified_by_name(&resolved))?;
+        let llvm = ty.to_llvm()?;
+        let (types, resolved) = cx.layout.resolve_named(&llvm.types, llvm.get()).ok()?;
+        body = LlvmType::from_llvm_in_layout(&cx.layout, types, resolved)?;
     }
     match &body {
         LlvmType::Struct { fields, .. } => {
+            let llvm = ty.to_llvm().expect("a sized type");
             let offsets = cx
                 .layout
-                .struct_layout(&ty.to_llvm().expect("a sized type"))
+                .struct_layout(&llvm.types, llvm.get())
                 .expect("a struct layout")
                 .field_offsets;
             Some(fields.iter().cloned().zip(offsets).collect())
         }
         LlvmType::Array { count, element } => {
+            let element_llvm = element.to_llvm().expect("a sized type");
             let stride = cx
                 .layout
-                .alloc_size(&element.to_llvm().expect("a sized type"))
+                .alloc_size(&element_llvm.types, element_llvm.get())
                 .expect("a size");
             Some(
                 (0..*count)
@@ -2893,7 +2896,9 @@ fn alloca_alignment(cx: &RewriteContext<'_, GenericExtra>, alloca: OperationId) 
     let llvm = LlvmType::from_mir_text(text)
         .to_llvm()
         .expect("a sized type");
-    cx.layout.abi_alignment(&llvm).expect("an alignment")
+    cx.layout
+        .abi_alignment(&llvm.types, llvm.get())
+        .expect("an alignment")
 }
 
 /// Rewrite each dynamic alloca, and each aligned beyond 16 bytes, into an `alloca i8` of its size
@@ -2936,7 +2941,10 @@ fn lower_dynamic_allocas(cx: &mut RewriteContext<'_, GenericExtra>) -> bool {
         let element = LlvmType::from_mir_text(text)
             .to_llvm()
             .expect("a sized type");
-        let element_size = cx.layout.alloc_size(&element).expect("a size");
+        let element_size = cx
+            .layout
+            .alloc_size(&element.types, element.get())
+            .expect("a size");
         let count = matchers::operand_value(cx.context, cx.context.operation(alloca).operands()[0]);
         let size: ValueId = if let Some(constant) =
             matchers::int_constant(cx.context, count).cloned()
@@ -3126,8 +3134,9 @@ fn fold_subtracted_constant_divisions<X>(cx: &mut RewriteContext<'_, X>) -> bool
             let inputs = matchers::data_inputs(cx.context, operation);
             let (constant, quotient) = (inputs[0], inputs[1]);
             let bits_of = |cx: &RewriteContext<'_, X>, value| {
-                matchers::float_constant(cx.context, value)
-                    .and_then(|text| crate::llvm_text::floating::parse_value_literal(&llvm, text))
+                matchers::float_constant(cx.context, value).and_then(|text| {
+                    crate::llvm_text::floating::parse_value_literal(llvm.get(), text)
+                })
             };
             let Some(bits) = bits_of(cx, constant) else {
                 continue;
@@ -3156,8 +3165,9 @@ fn fold_subtracted_constant_divisions<X>(cx: &mut RewriteContext<'_, X>) -> bool
                 continue;
             }
             let sign = 1u128 << (exponent_bits + mantissa_bits);
-            let text = crate::llvm_text::floating::format_value_literal(&llvm, divisor_bits ^ sign)
-                .expect("a float literal");
+            let text =
+                crate::llvm_text::floating::format_value_literal(llvm.get(), divisor_bits ^ sign)
+                    .expect("a float literal");
             let negative = crate::isel::generic_build::build_constant(
                 cx.context,
                 cx.function,

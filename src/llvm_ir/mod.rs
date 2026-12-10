@@ -141,5 +141,5 @@ pub use summary::{
     SummaryTypeId, SummaryVTableFunction, SummaryVirtualFunction, TypeIdSummary, TypeTestKind,
     TypeTestResolution, VariableSummary, VariableSummaryFlags,
 };
-pub use type_table::{TypeIndex, TypeRef, TypeTable};
+pub use type_table::{IntoTypeRef, LayoutType, OwnedType, TypeIndex, TypeLike, TypeRef, TypeTable};
 pub use types::{TargetExtensionInfo, Type, TypeValidationError};

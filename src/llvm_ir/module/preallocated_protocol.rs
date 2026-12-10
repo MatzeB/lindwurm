@@ -19,11 +19,11 @@ impl PreallocatedIntrinsic {
         }
     }
 
-    fn parameters(self) -> &'static [Type] {
+    fn parameters(self) -> &'static [TypeRef] {
         match self {
-            Self::Setup => &[Type::Integer(32)],
-            Self::Argument => &[Type::Token, Type::Integer(32)],
-            Self::Teardown => &[Type::Token],
+            Self::Setup => &[TypeRef::I32],
+            Self::Argument => &[TypeRef::TOKEN, TypeRef::I32],
+            Self::Teardown => &[TypeRef::TOKEN],
         }
     }
 
@@ -79,7 +79,7 @@ impl Module {
         };
         if !function.declaration
             || function.variadic
-            || !kind.accepts_return(&function.return_type)
+            || !kind.accepts_return(&self.types[function.return_type])
             || function.arguments.len() != kind.parameters().len()
         {
             return Err(IrError::InvalidPreallocated);
@@ -123,7 +123,7 @@ impl Module {
         };
         let value = self.value(value)?;
         match &value.constant {
-            Some(Constant::Integer(integer)) if value.ty == Type::Integer(32) => {
+            Some(Constant::Integer(integer)) if value.ty == TypeRef::I32 => {
                 Ok(Some(integer.clone()))
             }
             _ => Err(IrError::InvalidPreallocated),
@@ -137,8 +137,8 @@ impl Module {
         view: StorageContractView<'_>,
     ) -> Result<(), IrError> {
         let properties = view.call(self, id)?.ok_or(IrError::InvalidCall)?;
-        if self.instruction(id)?.opcode != Opcode::Call || !kind.accepts_return(&properties.return_type) || properties.argument_types != kind.parameters()
-            || properties.function_type.as_ref().is_some_and(|ty| !matches!(ty, Type::Function { result, parameters, variadic: false } if kind.accepts_return(result) && parameters == kind.parameters()))
+        if self.instruction(id)?.opcode != Opcode::Call || !kind.accepts_return(&self.types[properties.return_type]) || properties.argument_types != kind.parameters()
+            || properties.function_type.is_some_and(|ty| !matches!(&self.types[ty], Type::Function { result, parameters, variadic: false } if kind.accepts_return(&self.types[*result]) && parameters == kind.parameters()))
         {
             return Err(IrError::InvalidPreallocated);
         }
@@ -162,7 +162,7 @@ impl Module {
         let ValueKind::Instruction(id) = value.kind else {
             return Err(IrError::InvalidPreallocated);
         };
-        if value.ty != Type::Token || self.instruction(id)?.opcode != Opcode::Call {
+        if value.ty != TypeRef::TOKEN || self.instruction(id)?.opcode != Opcode::Call {
             return Err(IrError::InvalidPreallocated);
         }
         let Some(callee) = self.preallocated_input(id, 0, view, allow_pending)? else {
@@ -251,7 +251,7 @@ impl Module {
             let Some(value) = view.input(self, slot)? else {
                 continue;
             };
-            if self.value(value)?.ty != Type::Token {
+            if self.value(value)?.ty != TypeRef::TOKEN {
                 continue;
             }
             let ValueKind::Instruction(producer) = self.value(value)?.kind else {
@@ -270,7 +270,7 @@ impl Module {
                     .enumerate()
                     .any(|(bundle_index, bundle)| {
                         bundle.kind() == Some(OperandBundleKind::Preallocated)
-                            && bundle.input_types == [Type::Token]
+                            && bundle.input_types == [TypeRef::TOKEN]
                             && properties
                                 .bundle_operand_range(bundle_index)
                                 .is_some_and(|range| range.start == index)

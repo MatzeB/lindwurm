@@ -38,16 +38,19 @@ impl Module {
         {
             return Ok(alignment);
         }
-        let preferred = layout.preferred_alignment(&global.value_type)?;
+        let preferred = layout.preferred_alignment(&self.types, &self.types[global.value_type])?;
         Ok(if let Some(explicit) = global.alignment {
             if explicit >= preferred {
                 explicit
             } else {
-                explicit.max(layout.abi_alignment(&global.value_type)?)
+                explicit.max(layout.abi_alignment(&self.types, &self.types[global.value_type])?)
             }
         } else if global.initializer.is_some()
             && preferred < 16
-            && layout.type_size_in_bits(&global.value_type)?.minimum() > 128
+            && layout
+                .type_size_in_bits(&self.types, &self.types[global.value_type])?
+                .minimum()
+                > 128
         {
             16
         } else {
@@ -72,7 +75,7 @@ impl Module {
         layout: &DataLayout,
     ) -> Result<u64, AlignmentQueryError> {
         let bound = self.value(value)?;
-        let address_space = match self.resolve_type(&bound.ty)? {
+        let address_space = match self.resolve_type(&self.types[bound.ty])? {
             Type::Pointer { address_space } | Type::TypedPointer { address_space, .. } => {
                 *address_space
             }
@@ -86,12 +89,12 @@ impl Module {
                 let data = self.global(global)?;
                 if let Some(alignment) = data.alignment {
                     alignment
-                } else if !self.is_type_sized(&data.value_type)? {
+                } else if !self.is_type_sized(&self.types[data.value_type])? {
                     1
                 } else if self.global_value_is_strong_definition_for_linker(value)? {
                     self.global_preferred_alignment_with_layout(global, layout)?
                 } else {
-                    layout.abi_alignment(&data.value_type)?
+                    layout.abi_alignment(&self.types, &self.types[data.value_type])?
                 }
             }
             ValueKind::Argument { function, index } => {
@@ -113,8 +116,8 @@ impl Module {
                             _ => None,
                         })
                 {
-                    if self.is_type_sized(ty)? {
-                        layout.abi_alignment(ty)?
+                    if self.is_type_sized(&self.types[*ty])? {
+                        layout.abi_alignment(&self.types, &self.types[*ty])?
                     } else {
                         1
                     }
@@ -131,7 +134,10 @@ impl Module {
                             .ok_or(IrError::InvalidAlloca)?;
                         match properties.alignment {
                             Some(alignment) => alignment,
-                            None => layout.abi_alignment(&properties.allocated_type)?,
+                            None => layout.abi_alignment(
+                                &self.types,
+                                &self.types[properties.allocated_type],
+                            )?,
                         }
                     }
                     Opcode::Call | Opcode::Invoke | Opcode::CallBr => {
@@ -177,7 +183,7 @@ impl Module {
                             let raw = integer.to_bigint();
                             // Zero folds directly to null even across widths.
                             if raw.is_zero()
-                                || matches!(self.resolve_type(&self.value(input)?.ty)?, Type::Integer(width) | Type::Byte(width) if u64::from(*width) == bits)
+                                || matches!(self.resolve_type(self.value_type(input)?)?, Type::Integer(width) | Type::Byte(width) if u64::from(*width) == bits)
                             {
                                 1 << raw.trailing_zeros().unwrap_or(bits).min(bits).min(32)
                             } else {

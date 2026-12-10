@@ -6,7 +6,8 @@ use crate::llvm_analysis::{
 };
 use crate::llvm_ir::{
     AttributeKind, BlockId, BranchOperands, Constant, DataLayout, FastMathFlags, IcmpPredicate,
-    InstructionData, InstructionId, IrError, Module, Opcode, OperandId, Type, ValueId, ValueKind,
+    InstructionData, InstructionId, IrError, Module, Opcode, OperandId, TypeRef, ValueId,
+    ValueKind,
 };
 use num_bigint::BigInt;
 use num_traits::Signed;
@@ -47,7 +48,7 @@ struct Plan {
     phi: InstructionId,
     increment: InstructionId,
     incoming: Vec<(bool, BlockId)>,
-    destination: Type,
+    destination: TypeRef,
     start: BigInt,
     step: BigInt,
     operation: Opcode,
@@ -137,7 +138,7 @@ fn exit_count_computable(
             let module = analysis.module();
             let Some(bits) = analysis
                 .expressions()
-                .type_bits(&module.value(operand)?.ty)?
+                .type_bits(module.value_type(operand)?)?
             else {
                 return Ok(false);
             };
@@ -180,10 +181,7 @@ fn plan(
             Opcode::UIToFP => false,
             _ => continue,
         };
-        let destination = module
-            .value(cast.result.ok_or(IrError::BrokenLink)?)?
-            .ty
-            .clone();
+        let destination = module.value(cast.result.ok_or(IrError::BrokenLink)?)?.ty;
         let destination_type = module
             .resolve_type(&destination)
             .map_err(|_| IrError::InvalidType)?;
@@ -210,7 +208,7 @@ fn plan(
         }
         let Some(bits) = analysis
             .expressions()
-            .type_bits(&module.value(source)?.ty)?
+            .type_bits(module.value_type(source)?)?
         else {
             continue;
         };
@@ -335,17 +333,17 @@ pub fn reduce_shadow_induction_in_loop(
     };
     drop(analysis);
     let start = module
-        .add_exact_integer_float_constant(plan.destination.clone(), plan.start)?
+        .add_exact_integer_float_constant(plan.destination, plan.start)?
         .ok_or(IrError::InvalidConstant)?;
     let step = module
-        .add_exact_integer_float_constant(plan.destination.clone(), plan.step)?
+        .add_exact_integer_float_constant(plan.destination, plan.step)?
         .ok_or(IrError::InvalidConstant)?;
     let mut inserted = vec![];
     let emitted = (|| -> Result<_, IrError> {
         let phi = module.insert_instruction_with_operands_before(
             plan.phi,
             Opcode::Phi,
-            Some((plan.destination.clone(), Some("IV.S.".into()))),
+            Some((plan.destination, Some("IV.S.".into()))),
             InstructionData::Phi(FastMathFlags::default()),
             &[],
         )?;

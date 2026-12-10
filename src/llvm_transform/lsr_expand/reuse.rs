@@ -3,6 +3,7 @@ use super::expressions::{Kind, NodeId, Nodes};
 use super::*;
 use crate::bytes::ByteStrExt;
 use crate::llvm_analysis::recurrence::{Expression, ExpressionData, LoopRecurrences};
+use crate::llvm_ir::TypeRef;
 use crate::llvm_ir::{Attribute, AttributeKind, Instruction};
 
 pub(super) struct Candidate {
@@ -253,7 +254,7 @@ impl ExpansionInputs {
         for candidate in &self.candidates {
             let ty = e
                 .module
-                .resolve_type(&e.module.value(candidate.counter.phi)?.ty)?;
+                .resolve_type(e.module.value_type(candidate.counter.phi)?)?;
             if layout.is_non_integral_pointer_type(ty) {
                 continue;
             }
@@ -372,7 +373,7 @@ impl ExpansionInputs {
             if integral_only
                 && e.layout.is_non_integral_pointer_type(
                     e.module
-                        .resolve_type(&e.module.value(candidate.counter.phi)?.ty)?,
+                        .resolve_type(e.module.value_type(candidate.counter.phi)?)?,
                 )
             {
                 continue;
@@ -419,7 +420,7 @@ fn plain_chain(
             matches!(update.opcode, Opcode::Add | Opcode::Sub) && update.integer_flags().is_some();
         let byte_gep = update.opcode == Opcode::GetElementPtr
             && update.gep_properties().is_some_and(|p| {
-                p.source_element_type == Type::Integer(8)
+                p.source_element_type == TypeRef::I8
                     && !p.inbounds
                     && !p.nuw
                     && !p.nusw

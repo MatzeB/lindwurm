@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{BlockId, InstructionData, IrError, Module, Opcode, Type};
 use llparse::{llvm_parse, llvm_print};
 
@@ -176,7 +177,7 @@ fn constant_use_query_follows_users_and_ignores_dead_chains_and_metadata() {
     }
     let ty = Type::Array {
         count: 2,
-        element: Box::new(Type::Pointer { address_space: 0 }),
+        element: TypeRef::PTR,
     };
     let array = module
         .add_aggregate_constant(ty.clone(), vec![tip, tip])

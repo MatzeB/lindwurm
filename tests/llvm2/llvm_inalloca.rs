@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 const SOURCE: &str = include_str!("../fixtures/inalloca_provenance.ll");
@@ -183,7 +184,7 @@ fn return_contract_and_callee_attribute_edits_use_proposed_properties() {
             0,
             vec![Attribute::Type {
                 kind: AttributeKind::InAlloca,
-                ty: Type::Integer(8)
+                ty: TypeRef::I8
             }]
         ),
         Err(IrError::InvalidInAlloca)
@@ -235,9 +236,9 @@ fn native_creation_rejects_a_bad_frame_and_supports_staged_reconfiguration() {
     let mut module = Module::new();
     let f = module.add_function("f");
     let block = module.append_block(f, None).unwrap();
-    let ptr = Type::Pointer { address_space: 0 };
+    let ptr = TypeRef::PTR;
     let mut properties = AllocaProperties {
-        allocated_type: Type::Integer(8),
+        allocated_type: TypeRef::I8,
         inalloca: false,
         swifterror: false,
         alignment: None,
@@ -247,7 +248,7 @@ fn native_creation_rejects_a_bad_frame_and_supports_staged_reconfiguration() {
         .append_instruction_with_operands(
             block,
             Opcode::Alloca,
-            Some((ptr.clone(), None)),
+            Some((ptr, None)),
             InstructionData::Alloca(Some(properties.clone())),
             &[],
         )
@@ -256,19 +257,19 @@ fn native_creation_rejects_a_bad_frame_and_supports_staged_reconfiguration() {
     let take = module
         .add_function_signature("take", Type::Void, false, true)
         .unwrap();
-    module.add_argument(take, ptr.clone(), None).unwrap();
+    module.add_argument(take, ptr, None).unwrap();
     module
         .set_argument_attributes(
             take,
             0,
             vec![Attribute::Type {
                 kind: AttributeKind::InAlloca,
-                ty: Type::Integer(8),
+                ty: TypeRef::I8,
             }],
         )
         .unwrap();
     let target = module.function(take).unwrap().value;
-    let call_properties = CallProperties::new(Type::Void, vec![ptr]);
+    let call_properties = CallProperties::new(TypeRef::VOID, vec![ptr]);
     let before = format!("{module:?}");
     assert_eq!(
         module.append_instruction_with_operands(

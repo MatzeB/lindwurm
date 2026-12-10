@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     BlockItem, FunctionId, InstructionData, InstructionId, IrError, Module, Opcode, Type,
 };
@@ -352,7 +353,7 @@ fn invalid_remapped_properties_roll_back_after_allocation_and_staged_sources_nee
     stable(&module);
     let block = module.function(f).unwrap().blocks()[0];
     let staged = module
-        .append_instruction(block, Opcode::Add, Some((Type::Integer(32), None)), 2)
+        .append_instruction(block, Opcode::Add, Some((TypeRef::I32, None)), 2)
         .unwrap();
     let order = module.block(block).unwrap().instructions().to_vec();
     assert_eq!(

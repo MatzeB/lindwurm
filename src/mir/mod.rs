@@ -17,7 +17,7 @@ pub mod x86_ops;
 use crate::bytes::{ByteStrExt, ByteString};
 use crate::ir::{self, BlockId, OperandId, OperandOwner, OperationId, RegionId, Trait, ValueId};
 pub use generic::{GenericOp, GenericProps};
-pub use llvm_type::{LlvmType, with_identified_types};
+pub use llvm_type::{LlvmType, ScratchType, with_identified_types};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 

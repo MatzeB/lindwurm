@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 const SOURCE: &str = include_str!("../fixtures/special_function_types.ll");
 fn function(module: &Module, name: &str) -> FunctionId {
@@ -32,6 +33,7 @@ fn ordinary_function_construction_and_signature_edits_reject_special_types_befor
         .add_function_signature("ordinary", Type::Void, false, true)
         .unwrap();
     for ty in [Type::Token, Type::X86Amx] {
+        module.intern(ty.clone());
         let before = format!("{module:?}");
         assert_eq!(
             module.add_function_signature("bad", ty.clone(), false, true),
@@ -44,13 +46,18 @@ fn ordinary_function_construction_and_signature_edits_reject_special_types_befor
         assert_eq!(format!("{module:?}"), before);
     }
     for ty in [Type::Metadata, Type::Token, Type::X86Amx] {
+        module.intern(ty.clone());
         let before = format!("{module:?}");
         assert_eq!(module.add_argument(f, ty, None), Err(IrError::InvalidType));
         assert_eq!(format!("{module:?}"), before);
     }
     let ty = Type::Function {
-        result: Box::new(Type::Token),
-        parameters: vec![Type::Metadata, Type::Token, Type::X86Amx],
+        result: TypeRef::TOKEN,
+        parameters: vec![
+            TypeRef::METADATA,
+            TypeRef::TOKEN,
+            module.types().lookup(&Type::X86Amx).unwrap(),
+        ],
         variadic: false,
     };
     // The generic type representation must still express intrinsic prototypes.
@@ -121,7 +128,7 @@ fn indirect_callee_edits_and_dependent_constant_edits_restore_exact_graphs() {
         .add_gep_constant(
             Type::Pointer { address_space: 0 },
             GepProperties {
-                source_element_type: Type::Integer(8),
+                source_element_type: TypeRef::I8,
                 inbounds: false,
                 nusw: false,
                 nuw: false,
@@ -172,11 +179,16 @@ fn joint_edits_can_move_special_arguments_from_fixed_to_variadic_positions() {
     );
     assert_eq!(format!("{module:?}"), before);
     let mut properties = old;
-    properties.function_type = Some(Type::Function {
-        result: Box::new(Type::Void),
-        parameters: vec![],
-        variadic: true,
-    });
+    properties.function_type = Some(
+        module
+            .types()
+            .lookup(&Type::Function {
+                result: TypeRef::VOID,
+                parameters: vec![],
+                variadic: true,
+            })
+            .unwrap(),
+    );
     let mut replacement = values;
     replacement[0] = fp;
     module
@@ -200,7 +212,10 @@ fn complete_native_constructors_reject_bad_calls_and_staged_links_remain_repaira
             b,
             Opcode::Call,
             None,
-            InstructionData::Call(Some(CallProperties::new(Type::Void, vec![Type::Token]))),
+            InstructionData::Call(Some(CallProperties::new(
+                TypeRef::VOID,
+                vec![TypeRef::TOKEN]
+            ))),
             &[fp, none]
         ),
         Err(IrError::InvalidCall)

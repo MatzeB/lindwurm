@@ -10,12 +10,10 @@ impl Module {
         ) {
             return Err(IrError::InvalidRangeMetadata);
         }
-        let ty = &self
-            .value(instruction.result.ok_or(IrError::InvalidRangeMetadata)?)?
-            .ty;
+        let ty = self.value_type(instruction.result.ok_or(IrError::InvalidRangeMetadata)?)?;
         match ty {
             Type::Integer(bits) => Ok(*bits),
-            Type::Vector { element, .. } => match **element {
+            Type::Vector { element, .. } => match self.types[*element] {
                 Type::Integer(bits) => Ok(bits),
                 _ => Err(IrError::InvalidRangeMetadata),
             },
@@ -48,11 +46,10 @@ impl Module {
         let mut pending = false;
         let mut bounds = vec![];
         for (index, field) in operands.iter().enumerate() {
-            let MetadataValue::TypedValue {
-                ty: Type::Integer(width),
-                operand,
-            } = field
-            else {
+            let MetadataValue::TypedValue { ty, operand } = field else {
+                return Err(IrError::InvalidRangeMetadata);
+            };
+            let Type::Integer(width) = &self.types[*ty] else {
                 return Err(IrError::InvalidRangeMetadata);
             };
             if !(1..=Type::MAX_INTEGER_BITS).contains(width) {
@@ -80,7 +77,7 @@ impl Module {
                 pending = true;
                 continue;
             };
-            if self.value(value)?.ty != Type::Integer(*width)
+            if *self.value_type(value)? != Type::Integer(*width)
                 || self.value(value)?.kind != ValueKind::Constant
             {
                 return Err(IrError::InvalidRangeMetadata);
@@ -144,8 +141,8 @@ impl Module {
         let mut operands = vec![];
         let mut assignments = vec![];
         for bound in range.intervals().iter().flat_map(|(low, high)| [low, high]) {
-            let ty = Type::Integer(range.bit_width());
-            let value = self.add_integer_constant(ty.clone(), bound.clone())?;
+            let ty = self.types.intern(Type::Integer(range.bit_width()));
+            let value = self.add_integer_constant(ty, bound.clone())?;
             let operand = self.add_metadata_value_operand(node, operands.len())?;
             operands.push(MetadataValue::TypedValue { ty, operand });
             assignments.push((operand, value));

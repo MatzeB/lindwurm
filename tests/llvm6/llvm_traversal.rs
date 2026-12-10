@@ -1,4 +1,5 @@
 use llparse::hash::HashSet;
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     Constant, IrError, MetadataNodeData, MetadataValue, Opcode, OperandOwner, Type, ValueKind,
 };
@@ -137,7 +138,7 @@ fn traversal_distinguishes_container_membership_from_operand_edges() {
     {
         assert!(module.value_operand_owner(value).unwrap().is_none());
         assert_eq!(module.value_operands(value).unwrap().count(), 0);
-        assert_eq!(data.ty, Type::Pointer { address_space: 0 });
+        assert_eq!(data.ty, TypeRef::PTR);
     }
     let result = module
         .instruction(block.instructions()[0])
@@ -242,7 +243,7 @@ fn staged_links_and_retired_handles_are_visible_or_rejected_as_appropriate() {
                     MetadataValue::Null,
                     MetadataValue::String(b"x".to_vec()),
                     MetadataValue::TypedValue {
-                        ty: Type::Integer(32),
+                        ty: TypeRef::I32,
                         operand: slot,
                     },
                 ],
@@ -291,7 +292,7 @@ fn snapshotting_context_values_supports_a_native_constant_transformation() {
     module.set_operand(slot, product).unwrap();
     let roots: Vec<_> = module
         .values()
-        .filter(|(_, value)| value.kind == ValueKind::Constant && value.ty == Type::Integer(32))
+        .filter(|(_, value)| value.kind == ValueKind::Constant && value.ty == TypeRef::I32)
         .map(|(id, _)| id)
         .collect();
     let mut changed = 0;
@@ -358,7 +359,7 @@ fn owner_input_order_follows_roles_after_call_growth_instead_of_arena_slots() {
     let old = instruction.operands().to_vec();
     let callee = module.operand(old[0]).unwrap().value.unwrap();
     let mut properties = instruction.call_properties().unwrap().clone();
-    properties.argument_types = vec![Type::Integer(32)];
+    properties.argument_types = vec![TypeRef::I32];
     properties.argument_attributes = vec![vec![]];
     module
         .set_call_properties_and_operands(call, properties, &[callee, x, x])

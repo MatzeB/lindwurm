@@ -1,4 +1,5 @@
 use ArrayConstantForm::*;
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{ArrayConstantForm, Constant, IrError, Module, Type};
 use llparse::{llvm_parse, llvm_print};
 
@@ -171,7 +172,7 @@ fn queries_bind_aliases_validate_ownership_and_expose_expression_limits() {
         .add_constant_value(
             Type::Array {
                 count: 0,
-                element: Box::new(Type::Integer(1)),
+                element: TypeRef::I1,
             },
             Constant::ZeroInitializer,
         )
@@ -191,7 +192,7 @@ fn queries_bind_aliases_validate_ownership_and_expose_expression_limits() {
             function,
             Type::Array {
                 count: 1,
-                element: Box::new(Type::Integer(32)),
+                element: TypeRef::I32,
             },
             None,
         )
@@ -204,7 +205,7 @@ fn queries_bind_aliases_validate_ownership_and_expose_expression_limits() {
         .add_aggregate_constant(
             Type::Array {
                 count: 1,
-                element: Box::new(Type::Integer(32)),
+                element: TypeRef::I32,
             },
             vec![scalar],
         )

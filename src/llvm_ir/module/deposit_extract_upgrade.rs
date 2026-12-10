@@ -54,9 +54,13 @@ impl Module {
     /// Whether `function` has the type `iN (iN, iN)`.
     fn has_word_signature(&self, function: FunctionId, bits: u32) -> Result<bool, IrError> {
         let f = self.function(function)?;
-        let word = Type::Integer(bits);
+        let word = self.types.lookup(&Type::Integer(bits));
         Ok(!f.variadic
-            && f.return_type == word
-            && self.function_parameter_types(function)? == [&word, &word])
+            && Some(f.return_type) == word
+            && self
+                .function_parameter_refs(function)?
+                .iter()
+                .all(|&parameter| Some(parameter) == word)
+            && f.arguments.len() == 2)
     }
 }

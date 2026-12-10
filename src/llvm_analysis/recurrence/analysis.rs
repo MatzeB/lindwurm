@@ -445,7 +445,7 @@ impl<'m> LoopRecurrences<'m> {
     ) -> Result<Expression, RecurrenceError> {
         let Some(extension) = extension else {
             let bits = self.expressions.value_bits(value)?.expect("a scalar value");
-            let ty = self.expressions.module.value(value)?.ty.clone();
+            let ty = self.expressions.module.value_type(value)?.clone();
             let zero = self.expressions.constant(bits, 0)?;
             if self.is_pointer(value)? {
                 return Ok(Expression {
@@ -500,7 +500,7 @@ impl<'m> LoopRecurrences<'m> {
         if let Some(extension) = extension {
             return self.compute_extended(header, value, extension);
         }
-        let ty = self.expressions.module.value(value)?.ty.clone();
+        let ty = self.expressions.module.value_type(value)?.clone();
         if let Some(number) = self.constant_int(value)? {
             return self.constant_expression(ty, bits, number).map(Some);
         }
@@ -512,7 +512,7 @@ impl<'m> LoopRecurrences<'m> {
             // that addresses into one global share it.
             let base = self.describe_key(header, pointer, None)?;
             if let (Some(base), Some(offset)) = (base, offset) {
-                let offset_type = self.expressions.module.value(offset)?.ty.clone();
+                let offset_type = self.expressions.module.value_type(offset)?.clone();
                 let number = self.constant_int(offset)?.expect("a constant offset");
                 let offset = self.constant_expression(offset_type, bits, number)?;
                 if let Some(combined) = self.combine(ty, &base, &offset, 1)? {
@@ -596,7 +596,7 @@ impl<'m> LoopRecurrences<'m> {
         id: InstructionId,
     ) -> Result<Option<Expression>, RecurrenceError> {
         let bits = self.expressions.value_bits(value)?.expect("a scalar value");
-        let ty = self.expressions.module.value(value)?.ty.clone();
+        let ty = self.expressions.module.value_type(value)?.clone();
         match self.opcode(id)? {
             Opcode::Trunc => {
                 let Some(operand) = self.describe_key(header, self.operand(id, 0)?, None)? else {
@@ -614,7 +614,7 @@ impl<'m> LoopRecurrences<'m> {
                 let pointer_type = self
                     .expressions
                     .module
-                    .resolve_type(&self.expressions.module.value(pointer)?.ty)?;
+                    .resolve_type(self.expressions.module.value_type(pointer)?)?;
                 if self
                     .expressions
                     .layout
@@ -712,7 +712,7 @@ impl<'m> LoopRecurrences<'m> {
         Ok(matches!(
             self.expressions
                 .module
-                .resolve_type(&self.expressions.module.value(value)?.ty)?,
+                .resolve_type(self.expressions.module.value_type(value)?)?,
             Type::Pointer { .. } | Type::TypedPointer { .. }
         ))
     }
@@ -720,7 +720,7 @@ impl<'m> LoopRecurrences<'m> {
         Ok(matches!(
             self.expressions
                 .module
-                .resolve_type(&self.expressions.module.value(value)?.ty)?,
+                .resolve_type(self.expressions.module.value_type(value)?)?,
             Type::Integer(_) | Type::Byte(_)
         ))
     }
@@ -824,7 +824,7 @@ impl<'m> LoopRecurrences<'m> {
         let Some(result) = instruction.result else {
             return Ok(None);
         };
-        let Type::Integer(bits) = module.resolve_type(&module.value(result)?.ty)? else {
+        let Type::Integer(bits) = module.resolve_type(module.value_type(result)?)? else {
             return Ok(None);
         };
         if instruction.opcode == Opcode::Call {
@@ -877,7 +877,7 @@ impl<'m> LoopRecurrences<'m> {
                 }
             }
             for &argument in call.arguments {
-                if module.resolve_type(&module.value(self.input(argument)?)?.ty)?
+                if module.resolve_type(module.value_type(self.input(argument)?)?)?
                     != &Type::Integer(*bits)
                 {
                     return Ok(None);
@@ -892,7 +892,7 @@ impl<'m> LoopRecurrences<'m> {
                 return Ok(None);
             }
             for &argument in function.arguments() {
-                if module.resolve_type(&module.value(argument)?.ty)? != &Type::Integer(*bits) {
+                if module.resolve_type(module.value_type(argument)?)? != &Type::Integer(*bits) {
                     return Ok(None);
                 }
             }

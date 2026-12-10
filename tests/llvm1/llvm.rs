@@ -1,3 +1,5 @@
+use llparse::llvm_ir::TypeRef;
+use llparse::llvm_ir::TypeTable;
 use llparse::llvm_ir::{
     Attribute, AttributeKind, Constant, DataLayout, FunctionId, InstructionId, MetadataNodeData,
     MetadataValue, Module, ModuleItem, Opcode, StructLayout, Type, ValueId, ValueKind,
@@ -158,16 +160,13 @@ fn named_type_in_parameter_attribute_is_not_a_parameter_name() {
     for (index, &argument) in args.iter().enumerate() {
         // Numeric assembly slots are derived by the printer, not stored names.
         assert_eq!(module.name(argument).unwrap(), None);
-        assert_eq!(
-            module.value(argument).unwrap().ty,
-            Type::Pointer { address_space: 0 }
-        );
+        assert_eq!(module.value(argument).unwrap().ty, TypeRef::PTR);
         assert!(
             f.argument_attributes(index)
                 .unwrap()
                 .iter()
                 .any(|attribute| matches!(attribute,
-            Attribute::Type {kind: AttributeKind::ByVal, ty} if *ty == structure))
+            Attribute::Type {kind: AttributeKind::ByVal, ty} if *module.ty(*ty) == structure))
         );
     }
     stable(&module);
@@ -201,7 +200,7 @@ fn data_layout_matches_python_reference_cases() {
             Type::Vector {
                 count: 3,
                 scalable: false,
-                element: Box::new(Type::Integer(32)),
+                element: TypeRef::I32,
             },
             12,
             16,
@@ -209,9 +208,21 @@ fn data_layout_matches_python_reference_cases() {
         ),
     ];
     for (ty, store, alloc, align) in cases {
-        assert_eq!(default.store_size(&ty).unwrap(), store, "{ty}");
-        assert_eq!(default.alloc_size(&ty).unwrap(), alloc, "{ty}");
-        assert_eq!(default.abi_alignment(&ty).unwrap(), align, "{ty}");
+        assert_eq!(
+            default.store_size(TypeTable::fixed(), &ty).unwrap(),
+            store,
+            "{ty:?}"
+        );
+        assert_eq!(
+            default.alloc_size(TypeTable::fixed(), &ty).unwrap(),
+            alloc,
+            "{ty:?}"
+        );
+        assert_eq!(
+            default.abi_alignment(TypeTable::fixed(), &ty).unwrap(),
+            align,
+            "{ty:?}"
+        );
     }
     let layout =
         llvm_parse::parse_data_layout("p:32:32-p3:128:64:128:32-i64:64-ve-v128:128").unwrap();
@@ -220,10 +231,12 @@ fn data_layout_matches_python_reference_cases() {
     assert_eq!(layout.pointer_size_bits(7).unwrap(), 32);
     let structure = Type::Struct {
         packed: false,
-        fields: vec![Type::Integer(8), Type::Integer(64), Type::Integer(8)],
+        fields: vec![TypeRef::I8, TypeRef::I64, TypeRef::I8],
     };
     assert_eq!(
-        layout.struct_layout(&structure).unwrap(),
+        layout
+            .struct_layout(TypeTable::fixed(), &structure)
+            .unwrap(),
         StructLayout {
             size_bytes: 24,
             alignment: 8,
@@ -232,15 +245,23 @@ fn data_layout_matches_python_reference_cases() {
     );
     let module = llvm_parse::parse("%s = type { i8, i64 }\n").unwrap();
     let named = DataLayout::for_module(&module);
-    assert_eq!(named.alloc_size(&Type::Named("s".into())).unwrap(), 12);
+    assert_eq!(
+        named
+            .alloc_size(TypeTable::fixed(), &Type::Named("s".into()))
+            .unwrap(),
+        12
+    );
     assert!(llvm_parse::parse_data_layout("i8:16").is_err());
     assert!(
         default
-            .alloc_size(&Type::Vector {
-                count: 4,
-                scalable: true,
-                element: Box::new(Type::Integer(32))
-            })
+            .alloc_size(
+                TypeTable::fixed(),
+                &Type::Vector {
+                    count: 4,
+                    scalable: true,
+                    element: TypeRef::I32
+                }
+            )
             .is_err()
     );
 }
@@ -295,8 +316,8 @@ entry:
                 .value(module.instruction(id).unwrap().result.unwrap())
                 .unwrap()
                 .ty
-                .clone()
         })
+        .map(|ty| module.ty(ty).clone())
         .collect();
     assert_eq!(
         types,
@@ -309,7 +330,7 @@ entry:
             Type::Vector {
                 count: 2,
                 scalable: false,
-                element: Box::new(Type::Integer(1))
+                element: TypeRef::I1
             },
             Type::Pointer { address_space: 0 }
         ]
@@ -382,11 +403,14 @@ cleanup:
             .function(function(&module, "vector_call"))
             .unwrap()
             .return_type,
-        Type::Vector {
-            count: 2,
-            scalable: false,
-            element: Box::new(Type::Integer(32))
-        }
+        module
+            .types()
+            .lookup(&Type::Vector {
+                count: 2,
+                scalable: false,
+                element: TypeRef::I32
+            })
+            .unwrap()
     );
     let f = function(&module, "f");
     let blocks = module.function(f).unwrap().blocks();
@@ -400,7 +424,7 @@ cleanup:
                 .value(module.instruction(id).unwrap().result.unwrap())
                 .unwrap()
                 .ty,
-            Type::Integer(32)
+            TypeRef::I32
         );
     }
     stable(&module);

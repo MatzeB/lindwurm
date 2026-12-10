@@ -1,4 +1,5 @@
-use llparse::llvm_ir::{FunctionId, InstructionId, Module, Opcode, Type};
+use llparse::llvm_ir::TypeRef;
+use llparse::llvm_ir::{FunctionId, InstructionId, Module, Opcode};
 use llparse::{llvm_parse, llvm_print};
 
 fn calls(module: &Module) -> Vec<InstructionId> {
@@ -43,7 +44,7 @@ fn inferred_stackmap_and_patchpoint_prototypes_preserve_fixed_parameters_and_var
     assert!(module.function(patchpoint).unwrap().variadic);
     assert_eq!(
         module.function(patchpoint).unwrap().return_type,
-        Type::Integer(64)
+        TypeRef::I64
     );
     assert_eq!(module.functions().count(), 4);
     let text = llvm_print::print_module(&module).unwrap();

@@ -7,7 +7,7 @@ use crate::llvm_analysis::{
     recurrence::{LoopRecurrences, RecurrenceError},
 };
 use crate::llvm_ir::{
-    BlockId, BranchOperands, DataLayout, InstructionId, IrError, Module, Opcode, OperandId, Type,
+    BlockId, BranchOperands, DataLayout, InstructionId, IrError, Module, Opcode, OperandId,
     ValueId, ValueKind,
 };
 use num_bigint::BigInt;
@@ -177,7 +177,7 @@ fn joined_exit_test(
         || module
             .value(instruction.result.ok_or(IrError::BrokenLink)?)?
             .ty
-            != Type::Integer(1)
+            != crate::llvm_ir::TypeRef::I1
     {
         return Ok(None);
     }

@@ -26,7 +26,7 @@ fn scalar_bits(ty: &LlvmType) -> Option<u32> {
     match ty {
         LlvmType::Integer(bits) => Some(*bits),
         ty if is_float_format(ty) || *ty == LlvmType::PpcFp128 => {
-            crate::llvm_text::floating::float_type_bits(&ty.to_llvm()?)
+            crate::llvm_text::floating::float_type_bits(ty.to_llvm()?.get())
         }
         _ => None,
     }
@@ -157,7 +157,11 @@ fn lanes_constant(lanes: &[Lane], ty: &LlvmType, element: &LlvmType) -> C {
 }
 
 fn size_in_bits(layout: &DataLayout, ty: &LlvmType) -> Option<u64> {
-    layout.size_in_bits(&ty.to_llvm()?).ok()
+    {
+        let t = ty.to_llvm()?;
+        layout.size_in_bits(&t.types, t.get())
+    }
+    .ok()
 }
 
 /// `cast.constant` for bitcasts: the same bits as a constant of `ty`.

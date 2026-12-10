@@ -23,11 +23,11 @@ impl Module {
         }
         let function = self.block(instruction.parent)?.parent;
         let result = instruction.result.ok_or(IrError::TypeMismatch)?;
-        let ty = &self.value(result)?.ty;
+        let ty = self.value_type(result)?;
         let mut predecessors = HashMap::default();
         let mut values = Vec::new();
         for &(value, predecessor) in incoming {
-            if &self.value(value)?.ty != ty {
+            if self.value_type(value)? != ty {
                 return Err(IrError::TypeMismatch);
             }
             let block = self.block(predecessor)?;

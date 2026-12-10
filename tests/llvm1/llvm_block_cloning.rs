@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 fn function(module: &Module, name: &str) -> FunctionId {
@@ -39,7 +40,7 @@ fn native_self_loop_phi_and_forward_definitions_map_to_fresh_local_values() {
         .append_instruction(
             source,
             Opcode::Phi,
-            Some((Type::Integer(32), Some("i".into()))),
+            Some((TypeRef::I32, Some("i".into()))),
             2,
         )
         .unwrap();

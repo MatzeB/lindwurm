@@ -1,29 +1,29 @@
 //! Build, inspect, edit and transform LLVM IR without reading LLVM source.
 use llparse::llvm_ir::{
     InstructionData, IntegerFlags, MetadataNodeData, MetadataValue, Module, Opcode, OperandOwner,
-    Type,
+    TypeRef,
 };
 use llparse::{llvm_print, llvm_transform};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut module = Module::new();
-    let i32 = Type::Integer(32);
-    let function = module.add_function_with_type("increment", i32.clone())?;
-    let x = module.add_argument(function, i32.clone(), Some("x".into()))?;
+    let i32 = TypeRef::I32;
+    let function = module.add_function_with_type("increment", i32)?;
+    let x = module.add_argument(function, i32, Some("x".into()))?;
     let block = module.append_block(function, Some("entry".into()))?;
-    let one = module.add_integer_constant(i32.clone(), 1)?;
-    let two = module.add_integer_constant(i32.clone(), 2)?;
+    let one = module.add_integer_constant(i32, 1)?;
+    let two = module.add_integer_constant(i32, 2)?;
     let sum = module.append_instruction_with_operands(
         block,
         Opcode::Add,
-        Some((i32.clone(), Some("sum".into()))),
+        Some((i32, Some("sum".into()))),
         InstructionData::IntegerArithmetic(IntegerFlags::default()),
         &[x, one],
     )?;
     let dead = module.append_instruction_with_operands(
         block,
         Opcode::Add,
-        Some((i32.clone(), Some("unused".into()))),
+        Some((i32, Some("unused".into()))),
         InstructionData::IntegerArithmetic(IntegerFlags::default()),
         &[x, x],
     )?;

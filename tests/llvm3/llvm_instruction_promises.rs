@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 const SOURCE: &str = include_str!("../fixtures/instruction_promises.ll");
@@ -266,9 +267,9 @@ fn custom_retention_is_exact_and_noops_and_invalid_handles_preserve_hints() {
 #[test]
 fn native_construction_and_incomplete_calls_need_no_source_or_resolved_properties() {
     let mut module = Module::new();
-    let ptr = Type::Pointer { address_space: 0 };
-    let f = module.add_function_with_type("f", ptr.clone()).unwrap();
-    let p = module.add_argument(f, ptr.clone(), None).unwrap();
+    let ptr = TypeRef::PTR;
+    let f = module.add_function_with_type("f", ptr).unwrap();
+    let p = module.add_argument(f, ptr, None).unwrap();
     let block = module.append_block(f, None).unwrap();
     let load = module
         .append_instruction_with_operands(

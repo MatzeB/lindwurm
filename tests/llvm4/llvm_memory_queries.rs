@@ -1,7 +1,7 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     Attribute, AttributeKind, CallProperties, FunctionId, InstructionId, IrError,
     MemoryAccess as Access, MemoryEffects as Effects, MemoryLocation as Location, Module, Opcode,
-    Type,
 };
 use llparse::{llvm_parse, llvm_print};
 
@@ -237,12 +237,12 @@ fn incomplete_instructions_and_foreign_handles_report_errors() {
         .unwrap();
     assert_eq!(module.call_memory_effects(call), Err(IrError::InvalidCall));
     let load = module
-        .append_instruction(block, Opcode::Load, Some((Type::Integer(32), None)), 1)
+        .append_instruction(block, Opcode::Load, Some((TypeRef::I32, None)), 1)
         .unwrap();
     // The direction is known before a load's pointer operand is filled.
     assert_eq!(module.instruction_memory_access(load), Ok(Access::Read));
     module
-        .set_call_properties(call, CallProperties::new(Type::Void, vec![]))
+        .set_call_properties(call, CallProperties::new(TypeRef::VOID, vec![]))
         .unwrap();
     assert_eq!(module.call_memory_effects(call), Err(IrError::BrokenLink));
     let other = llvm_parse::parse_module(SOURCE).unwrap();

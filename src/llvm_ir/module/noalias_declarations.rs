@@ -22,7 +22,7 @@ impl Module {
     fn check_noalias_scope_intrinsic_signature(&self, function: FunctionId) -> Result<(), IrError> {
         let data = self.function(function)?;
         if !data.declaration
-            || data.return_type != Type::Void
+            || data.return_type != TypeRef::VOID
             || data.variadic
             || self
                 .function_parameter_types(function)?
@@ -91,10 +91,10 @@ impl Module {
         }
         self.check_noalias_scope_intrinsic_signature(function)?;
         let properties = instruction.call_properties().ok_or(IrError::InvalidCall)?;
-        if instruction.opcode != Opcode::Call || properties.return_type != Type::Void
-            || properties.argument_types != [Type::Metadata]
-            || properties.function_type.as_ref().is_some_and(|ty| !matches!(ty,
-                Type::Function { result, parameters, variadic: false } if **result == Type::Void && parameters == &[Type::Metadata])) {
+        if instruction.opcode != Opcode::Call || properties.return_type != TypeRef::VOID
+            || properties.argument_types != [TypeRef::METADATA]
+            || properties.function_type.is_some_and(|ty| !matches!(&self.types[ty],
+                Type::Function { result, parameters, variadic: false } if *result == TypeRef::VOID && parameters == &[TypeRef::METADATA])) {
             return Err(IrError::InvalidNoAliasScopeDeclaration);
         }
         Ok(Some(

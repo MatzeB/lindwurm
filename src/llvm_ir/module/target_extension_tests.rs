@@ -29,7 +29,8 @@ fn verification_rejects_illegal_global_storage_even_with_valid_links() {
         .add_global_declaration("g", extension("spirv.DeviceEvent"), false)
         .unwrap();
     module.verify().unwrap();
-    module.globals[global.slot].as_mut().unwrap().value_type = extension("unknown_target_type");
+    let unknown = module.intern(extension("unknown_target_type"));
+    module.globals[global.slot].as_mut().unwrap().value_type = unknown;
     module.verify_links().unwrap();
     assert_eq!(module.verify(), Err(IrError::InvalidType));
 }

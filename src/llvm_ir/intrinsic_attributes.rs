@@ -1,7 +1,7 @@
 //! LLVM intrinsic declaration attributes decoded from pinned TableGen records.
 use super::{
     Attribute, AttributeKind, CaptureClause, CaptureComponent, CaptureLocation, IntegerValue,
-    IrError, MemoryAccess, MemoryEffects, MemoryLocation, Type,
+    IrError, MemoryAccess, MemoryEffects, MemoryLocation, Type, TypeTable,
 };
 mod generated;
 
@@ -87,13 +87,23 @@ impl IntrinsicAttributes {
     }
     /// Instantiate return attributes at the scalar integer width of `ty` when
     /// the schema includes a range. Named types must first be resolved.
-    pub fn return_attributes(self, ty: &Type) -> Result<Vec<Attribute>, IrError> {
-        self.value_attributes(0, ty)
+    pub fn return_attributes(
+        self,
+        types: &TypeTable,
+        ty: &Type,
+    ) -> Result<Vec<Attribute>, IrError> {
+        self.value_attributes(types, 0, ty)
     }
-    pub fn parameter_attributes(self, index: usize, ty: &Type) -> Result<Vec<Attribute>, IrError> {
-        index
-            .checked_add(1)
-            .map_or_else(|| Ok(Vec::new()), |index| self.value_attributes(index, ty))
+    pub fn parameter_attributes(
+        self,
+        types: &TypeTable,
+        index: usize,
+        ty: &Type,
+    ) -> Result<Vec<Attribute>, IrError> {
+        index.checked_add(1).map_or_else(
+            || Ok(Vec::new()),
+            |index| self.value_attributes(types, index, ty),
+        )
     }
     /// Nonempty parameter positions in parameter-index order; return attributes are
     /// separate. These are schema positions, not proof of a valid prototype.
@@ -103,7 +113,12 @@ impl IntrinsicAttributes {
             .iter()
             .filter_map(|schema| schema.index.checked_sub(1))
     }
-    fn value_attributes(self, index: usize, ty: &Type) -> Result<Vec<Attribute>, IrError> {
+    fn value_attributes(
+        self,
+        types: &TypeTable,
+        index: usize,
+        ty: &Type,
+    ) -> Result<Vec<Attribute>, IrError> {
         let Some(schema) = self
             .schema
             .values
@@ -121,7 +136,7 @@ impl IntrinsicAttributes {
         }
         if let Some((lower, upper)) = schema.range {
             let scalar = match ty {
-                Type::Vector { element, .. } => element.as_ref(),
+                Type::Vector { element, .. } => &types[*element],
                 ty => ty,
             };
             let (Type::Integer(bits) | Type::Byte(bits)) = scalar else {

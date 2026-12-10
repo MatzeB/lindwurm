@@ -1,7 +1,7 @@
 //! Complete instruction construction using the shared local IR validators.
 use super::{
     BlockId, BlockItem, InstructionData, InstructionForm, InstructionId, IrError, Module, Opcode,
-    Type, ValueId,
+    TypeRef, ValueId,
 };
 use crate::hash::HashMap;
 use crate::llvm_ir::ValueName;
@@ -16,7 +16,7 @@ impl Module {
         &mut self,
         block: BlockId,
         opcode: Opcode,
-        result: Option<(Type, Option<ValueName>)>,
+        result: Option<(TypeRef, Option<ValueName>)>,
         data: InstructionData,
         values: &[ValueId],
     ) -> Result<InstructionId, IrError> {
@@ -30,7 +30,7 @@ impl Module {
         &mut self,
         anchor: InstructionId,
         opcode: Opcode,
-        result: Option<(Type, Option<ValueName>)>,
+        result: Option<(TypeRef, Option<ValueName>)>,
         data: InstructionData,
         values: &[ValueId],
     ) -> Result<InstructionId, IrError> {
@@ -49,7 +49,7 @@ impl Module {
         block: BlockId,
         position: usize,
         opcode: Opcode,
-        result: Option<(Type, Option<ValueName>)>,
+        result: Option<(TypeRef, Option<ValueName>)>,
         data: InstructionData,
         values: &[ValueId],
     ) -> Result<InstructionId, IrError> {
@@ -73,7 +73,7 @@ impl Module {
         }
         let checked = self.check_linked_instruction(id).and_then(|()| {
             if self.instruction_form(id)? == InstructionForm::ReturnVoid
-                && self.function(self.block(block)?.parent)?.return_type != Type::Void
+                && self.function(self.block(block)?.parent)?.return_type != TypeRef::VOID
             {
                 return Err(IrError::TypeMismatch);
             }
@@ -109,6 +109,7 @@ impl Module {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::llvm_ir::Type;
 
     #[test]
     fn rejected_creation_restores_all_arena_lengths_and_names() {
@@ -129,7 +130,7 @@ mod tests {
                 module.append_instruction_with_operands(
                     block,
                     Opcode::Freeze,
-                    Some((Type::Integer(32), Some("rejected".into()))),
+                    Some((TypeRef::I32, Some("rejected".into()))),
                     InstructionData::Memory(super::super::MemoryProperties::default()),
                     &[x]
                 ),

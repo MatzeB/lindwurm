@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     CallProperties, FastMathFlags, InstructionData, IntegerFlags, IrError, Module, Opcode, Type,
 };
@@ -16,22 +17,22 @@ fn stable(module: &Module) -> String {
 #[test]
 fn complete_native_instructions_have_typed_properties_and_reciprocal_uses() {
     let mut module = Module::new();
-    let i32 = Type::Integer(32);
+    let i32 = TypeRef::I32;
     let callee = module
-        .add_function_signature("callee", i32.clone(), false, true)
+        .add_function_signature("callee", i32, false, true)
         .unwrap();
-    module.add_argument(callee, i32.clone(), None).unwrap();
+    module.add_argument(callee, i32, None).unwrap();
     let callee = module.function(callee).unwrap().value;
-    let function = module.add_function_with_type("f", i32.clone()).unwrap();
+    let function = module.add_function_with_type("f", i32).unwrap();
     let x = module
-        .add_argument(function, i32.clone(), Some("x".into()))
+        .add_argument(function, i32, Some("x".into()))
         .unwrap();
     let entry = module.append_block(function, Some("entry".into())).unwrap();
     let product = module
         .append_instruction_with_operands(
             entry,
             Opcode::Mul,
-            Some((i32.clone(), Some("product".into()))),
+            Some((i32, Some("product".into()))),
             InstructionData::IntegerArithmetic(IntegerFlags {
                 nsw: true,
                 ..IntegerFlags::default()
@@ -44,8 +45,8 @@ fn complete_native_instructions_have_typed_properties_and_reciprocal_uses() {
         .append_instruction_with_operands(
             entry,
             Opcode::Call,
-            Some((i32.clone(), Some("call".into()))),
-            InstructionData::Call(Some(CallProperties::new(i32, vec![Type::Integer(32)]))),
+            Some((i32, Some("call".into()))),
+            InstructionData::Call(Some(CallProperties::new(i32, vec![TypeRef::I32]))),
             &[callee, product],
         )
         .unwrap();
@@ -110,7 +111,7 @@ fn complete_cfg_and_phi_construction_can_finish_a_native_function() {
         .append_instruction_with_operands(
             join,
             Opcode::Phi,
-            Some((Type::Integer(32), Some("phi".into()))),
+            Some((TypeRef::I32, Some("phi".into()))),
             InstructionData::Phi(FastMathFlags::default()),
             &[x, left_value, x, right_value],
         )
@@ -143,14 +144,14 @@ fn rejected_insertions_preserve_names_order_uses_and_use_list_hints() {
     for (opcode, result, data, values, expected) in [
         (
             Opcode::Add,
-            Some((Type::Integer(64), Some("bad".into()))),
+            Some((TypeRef::I64, Some("bad".into()))),
             InstructionData::IntegerArithmetic(IntegerFlags::default()),
             vec![x, x],
             IrError::TypeMismatch,
         ),
         (
             Opcode::Freeze,
-            Some((Type::Integer(32), Some("bad".into()))),
+            Some((TypeRef::I32, Some("bad".into()))),
             InstructionData::IntegerArithmetic(IntegerFlags::default()),
             vec![x],
             IrError::InvalidInstructionData,
@@ -181,7 +182,7 @@ fn rejected_insertions_preserve_names_order_uses_and_use_list_hints() {
         module.insert_instruction_with_operands_before(
             anchor,
             Opcode::Freeze,
-            Some((Type::Integer(32), None)),
+            Some((TypeRef::I32, None)),
             InstructionData::Plain,
             &[foreign_value]
         ),
@@ -196,7 +197,7 @@ fn rejected_insertions_preserve_names_order_uses_and_use_list_hints() {
         module.insert_instruction_with_operands_before(
             anchor,
             Opcode::Freeze,
-            Some((Type::Integer(32), None)),
+            Some((TypeRef::I32, None)),
             InstructionData::Plain,
             &[other]
         ),
@@ -208,7 +209,7 @@ fn rejected_insertions_preserve_names_order_uses_and_use_list_hints() {
         .insert_instruction_with_operands_before(
             anchor,
             Opcode::Freeze,
-            Some((Type::Integer(32), Some("new".into()))),
+            Some((TypeRef::I32, Some("new".into()))),
             InstructionData::Plain,
             &[x],
         )

@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{Constant, IrError, Module, Opcode, Type};
 use llparse::{llvm_parse, llvm_print};
 use num_bigint::BigInt;
@@ -88,6 +89,7 @@ fn precision_and_exponent_limits_decline_without_mutating_the_module() {
             -(&limit + 1_u8),
             (BigInt::from(1) << (max_exponent + 1)),
         ] {
+            m.intern(ty.clone());
             let before = format!("{m:?}");
             assert!(
                 m.add_exact_integer_float_constant(ty.clone(), number)
@@ -100,6 +102,7 @@ fn precision_and_exponent_limits_decline_without_mutating_the_module() {
     }
     assert_eq!(Type::PpcFp128.floating_precision(), None);
     assert_eq!(Type::Integer(32).floating_precision(), None);
+    m.intern(Type::PpcFp128);
     let before = format!("{m:?}");
     assert!(
         m.add_exact_integer_float_constant(Type::PpcFp128, 1)
@@ -113,9 +116,11 @@ fn precision_and_exponent_limits_decline_without_mutating_the_module() {
         Type::Vector {
             count: 2,
             scalable: false,
-            element: Box::new(Type::Float),
+            element: TypeRef::FLOAT,
         },
     ] {
+        m.intern(ty.clone());
+        let before = format!("{m:?}");
         assert_eq!(
             m.add_exact_integer_float_constant(ty, 1),
             Err(IrError::InvalidConstant)
@@ -219,7 +224,7 @@ fn numeric_float_construction_resolves_module_type_aliases() {
     let mut m = llvm_parse::parse_module("%F = type fp128\n").unwrap();
     let alias = m.named_type_ref(m.named_type_id("F").unwrap()).unwrap();
     let value = m
-        .add_exact_integer_float_constant(alias.clone(), (BigInt::from(1) << 113) - 1_u8)
+        .add_exact_integer_float_constant(alias, (BigInt::from(1) << 113) - 1_u8)
         .unwrap()
         .unwrap();
     assert_eq!(m.value(value).unwrap().ty, alias);

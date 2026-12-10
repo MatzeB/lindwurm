@@ -22,14 +22,19 @@ impl Family {
             None
         }
     }
-    fn signature(self, result: &Type, parameters: &[Type]) -> Result<(String, Vec<Type>), IrError> {
+    fn signature(
+        self,
+        table: &TypeTable,
+        result: &Type,
+        parameters: &[Type],
+    ) -> Result<(String, Vec<Type>), IrError> {
         let mut types = parameters.to_vec();
         let name = match self {
             Self::LeadingZeros | Self::TrailingZeros => {
                 if types.len() != 1 || &types[0] != result {
                     return Err(IrError::InvalidCall);
                 }
-                let suffix = suffix(result, false).ok_or(IrError::InvalidCall)?;
+                let suffix = suffix(result, table, false).ok_or(IrError::InvalidCall)?;
                 types.push(Type::Integer(1));
                 format!(
                     "llvm.{}.{}",
@@ -47,8 +52,8 @@ impl Family {
                 {
                     return Err(IrError::InvalidCall);
                 }
-                let result = suffix(result, false).ok_or(IrError::InvalidCall)?;
-                let pointer = suffix(&types[0], true).ok_or(IrError::InvalidCall)?;
+                let result = suffix(result, table, false).ok_or(IrError::InvalidCall)?;
+                let pointer = suffix(&types[0], table, true).ok_or(IrError::InvalidCall)?;
                 types.resize(4, Type::Integer(1));
                 format!("llvm.objectsize.{result}.{pointer}")
             }
@@ -68,7 +73,7 @@ impl Family {
 
 // Intrinsic overload names are semantic symbol data, independent of type
 // assembly spelling. Integer/vector and pointer/vector overloads suffice here.
-fn suffix(ty: &Type, pointer: bool) -> Option<String> {
+fn suffix(ty: &Type, types: &TypeTable, pointer: bool) -> Option<String> {
     match ty {
         Type::Integer(bits) | Type::Byte(bits) if !pointer => Some(format!("i{bits}")),
         Type::Pointer { address_space } | Type::TypedPointer { address_space, .. } if pointer => {
@@ -81,7 +86,7 @@ fn suffix(ty: &Type, pointer: bool) -> Option<String> {
         } => Some(format!(
             "{}{count}{}",
             if *scalable { "nxv" } else { "v" },
-            suffix(element, pointer)?
+            suffix(&types[*element], types, pointer)?
         )),
         _ => None,
     }
@@ -89,7 +94,7 @@ fn suffix(ty: &Type, pointer: bool) -> Option<String> {
 struct Plan {
     old: FunctionId,
     name: String,
-    result: Type,
+    result: TypeRef,
     parameters: Vec<Type>,
 }
 impl Module {
@@ -110,7 +115,7 @@ impl Module {
             let parameters: Vec<_> = function
                 .arguments
                 .iter()
-                .map(|&a| self.value(a).map(|a| a.ty.clone()))
+                .map(|&a| self.value(a).map(|a| self.types[a.ty].clone()))
                 .collect::<Result<_, _>>()?;
             let legacy = match family {
                 Family::LeadingZeros | Family::TrailingZeros => parameters.len() == 1,
@@ -120,7 +125,8 @@ impl Module {
             if !legacy {
                 continue;
             }
-            let (canonical, parameters) = family.signature(&function.return_type, &parameters)?;
+            let (canonical, parameters) =
+                family.signature(&self.types, &self.types[function.return_type], &parameters)?;
             if family == Family::ObjectSize
                 && function.arguments.len() == 4
                 && canonical.as_bytes() == name
@@ -133,7 +139,7 @@ impl Module {
             plans.push(Plan {
                 old: id,
                 name: canonical,
-                result: function.return_type.clone(),
+                result: function.return_type,
                 parameters,
             });
         }
@@ -153,6 +159,11 @@ impl Module {
         }
         let mut count = 0;
         for plan in plans {
+            let parameters: Vec<TypeRef> = plan
+                .parameters
+                .into_iter()
+                .map(|ty| self.types.intern(ty))
+                .collect();
             let new = if let Some(value) = self.named_global(plan.name.as_bytes()) {
                 let ValueKind::Function(id) = self.value(value)?.kind else {
                     return Err(IrError::InvalidCall);
@@ -161,22 +172,20 @@ impl Module {
                 if !f.declaration
                     || f.variadic
                     || f.return_type != plan.result
-                    || self.function_parameter_types(id)?
-                        != plan.parameters.iter().collect::<Vec<_>>()
+                    || self.function_parameter_refs(id)? != parameters
                 {
                     return Err(IrError::InvalidCall);
                 }
                 id
             } else {
-                let id =
-                    self.add_function_signature(plan.name, plan.result.clone(), false, true)?;
+                let id = self.add_function_signature(plan.name, plan.result, false, true)?;
                 let properties = FunctionProperties {
                     address_space: self.data_layout().program_address_space(),
                     ..FunctionProperties::default()
                 };
                 self.set_function_properties(id, properties)?;
-                for ty in &plan.parameters {
-                    self.add_argument(id, ty.clone(), None)?;
+                for &ty in &parameters {
+                    self.add_argument(id, ty, None)?;
                 }
                 id
             };
@@ -201,7 +210,7 @@ impl Module {
                 let old_properties = instruction.call_properties().ok_or(IrError::InvalidCall)?;
                 let old_count = self.function(plan.old)?.arguments.len();
                 if operands.arguments.len() != old_count
-                    || old_properties.argument_types != plan.parameters[..old_count]
+                    || old_properties.argument_types != parameters[..old_count]
                     || old_properties.return_type != plan.result
                 {
                     return Err(IrError::InvalidCall);
@@ -215,20 +224,19 @@ impl Module {
                     .iter()
                     .map(|&s| self.operand(s)?.value.ok_or(IrError::BrokenLink))
                     .collect::<Result<Vec<_>, _>>()?;
-                let mut properties =
-                    CallProperties::new(plan.result.clone(), plan.parameters.clone());
+                let mut properties = CallProperties::new(plan.result, parameters.clone());
                 properties.operand_bundles = old_properties.operand_bundles.clone();
                 properties.address_space = self.function(new)?.properties.address_space;
                 if old_properties.function_type.is_some() {
-                    properties.function_type = Some(Type::Function {
-                        result: Box::new(plan.result.clone()),
-                        parameters: plan.parameters.clone(),
+                    properties.function_type = Some(self.types.intern(Type::Function {
+                        result: plan.result,
+                        parameters: parameters.clone(),
                         variadic: false,
-                    });
+                    }));
                 }
-                while values.len() < plan.parameters.len() + 1 {
-                    let ty = plan.parameters[values.len() - 1].clone();
-                    let constant = if ty == Type::Token {
+                while values.len() < parameters.len() + 1 {
+                    let ty = parameters[values.len() - 1];
+                    let constant = if ty == TypeRef::TOKEN {
                         Constant::TokenNone
                     } else {
                         Constant::Bool(false)
@@ -265,21 +273,21 @@ mod tests {
             .add_argument(f, Type::Integer(32), Some("x".into()))
             .unwrap();
         let block = m.append_block(f, Some("entry".into())).unwrap();
-        let mut properties = CallProperties::new(Type::Integer(32), vec![Type::Integer(32)]);
-        properties.function_type = Some(Type::Function {
-            result: Box::new(Type::Integer(32)),
-            parameters: vec![Type::Integer(32)],
+        let mut properties = CallProperties::new(TypeRef::I32, vec![TypeRef::I32]);
+        properties.function_type = Some(m.intern(Type::Function {
+            result: TypeRef::I32,
+            parameters: vec![TypeRef::I32],
             variadic: false,
-        });
+        }));
         properties.operand_bundles.push(OperandBundle::new(
             crate::llvm_ir::OperandBundleKind::Deopt,
-            vec![Type::Integer(32)],
+            vec![TypeRef::I32],
         ));
         let call = m
             .append_instruction_with_operands(
                 block,
                 Opcode::Call,
-                Some((Type::Integer(32), Some("count".into()))),
+                Some((TypeRef::I32, Some("count".into()))),
                 InstructionData::Call(Some(properties)),
                 &[old_value, x, x],
             )

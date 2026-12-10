@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 const SOURCE: &str = "define i32 @f(i1 %c) {
@@ -184,11 +185,11 @@ fn forward_nodes_and_weight_inputs_are_staged_but_definite_shape_errors_are_reje
     let fields = vec![
         MetadataValue::String(b"branch_weights".to_vec()),
         MetadataValue::TypedValue {
-            ty: Type::Integer(32),
+            ty: TypeRef::I32,
             operand: first,
         },
         MetadataValue::TypedValue {
-            ty: Type::Integer(32),
+            ty: TypeRef::I32,
             operand: second,
         },
     ];
@@ -254,7 +255,7 @@ fn transitive_constant_changes_cloning_and_instruction_rewrites_observe_profile_
         .insert_instruction_with_operands_before(
             ids[1],
             Opcode::Add,
-            Some((Type::Integer(32), None)),
+            Some((TypeRef::I32, None)),
             InstructionData::IntegerArithmetic(IntegerFlags::default()),
             &[zero, zero],
         )

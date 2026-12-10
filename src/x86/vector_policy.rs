@@ -62,8 +62,9 @@ pub fn zero_lane_insert(context: &Context, operation: OperationId) -> bool {
             _ if matches!(*element, LlvmType::Float | LlvmType::Double) => {
                 let llvm = LlvmType::from_mir_text(&ty).to_llvm();
                 llvm.and_then(|llvm| {
-                    crate::llvm_text::floating::parse_floating_bits(&llvm, &text)
-                        .or_else(|| crate::llvm_text::floating::parse_value_literal(&llvm, &text))
+                    crate::llvm_text::floating::parse_floating_bits(llvm.get(), &text).or_else(
+                        || crate::llvm_text::floating::parse_value_literal(llvm.get(), &text),
+                    )
                 }) == Some(0)
             }
             _ => false,

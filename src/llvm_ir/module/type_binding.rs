@@ -1,75 +1,55 @@
 //! Resolve reader type names to module-owned declaration handles.
 use super::type_aliases::AliasResolver;
 use super::{
-    Attribute, CallProperties, Constant, InstructionData, IrError, MetadataAsValueData,
-    MetadataNodeData, MetadataValue, Module, NamedTypeId, Type, TypeName, ValueKind,
+    Attribute, CallProperties, Constant, InstructionData, IntoTypeRef, IrError,
+    MetadataAsValueData, MetadataNodeData, MetadataValue, Module, NamedTypeId, Type, TypeName,
+    TypeRef, TypeTable, ValueKind,
 };
-use crate::hash::HashMap;
+use crate::hash::{HashMap, HashSet};
 
-fn remap_type(
-    ty: &mut Type,
-    visitor: &mut impl FnMut(&mut Type) -> Result<(), IrError>,
-) -> Result<(), IrError> {
-    match ty {
-        Type::Array { element, .. } | Type::Vector { element, .. } => remap_type(element, visitor)?,
-        Type::TypedPointer { pointee, .. } => remap_type(pointee, visitor)?,
-        Type::Struct { fields, .. } => {
-            for field in fields {
-                remap_type(field, visitor)?;
-            }
-        }
-        Type::Function {
-            result, parameters, ..
-        } => {
-            remap_type(result, visitor)?;
-            for parameter in parameters {
-                remap_type(parameter, visitor)?;
-            }
-        }
-        Type::TargetExt {
-            type_parameters, ..
-        } => {
-            for parameter in type_parameters {
-                remap_type(parameter, visitor)?;
-            }
-        }
-        _ => {}
-    }
-    visitor(ty)
-}
-
+/// `ty` with each name it mentions bound to its declaration in `names`.
 pub(super) fn bind(
-    ty: &mut Type,
+    types: &mut TypeTable,
+    ty: TypeRef,
     module: u64,
     count: usize,
     names: &HashMap<TypeName, usize>,
     allow_unknown: bool,
-) -> Result<(), IrError> {
-    remap_type(ty, &mut |ty| {
-        match ty {
-            Type::Named(name) => {
-                if let Some(&slot) = names.get(name) {
-                    *ty = Type::Identified(NamedTypeId { module, slot });
-                } else if !allow_unknown {
-                    return Err(IrError::InvalidType);
-                }
+) -> Result<TypeRef, IrError> {
+    let bound = match &types[ty] {
+        Type::Named(name) => {
+            if let Some(&slot) = names.get(name) {
+                Type::Identified(NamedTypeId { module, slot })
+            } else if !allow_unknown {
+                return Err(IrError::InvalidType);
+            } else {
+                return Ok(ty);
             }
-            Type::Identified(id) if id.module != module => return Err(IrError::ForeignHandle),
-            Type::Identified(id) if id.slot >= count => return Err(IrError::InvalidHandle),
-            _ => {}
         }
-        Ok(())
-    })
+        Type::Identified(id) if id.module != module => return Err(IrError::ForeignHandle),
+        Type::Identified(id) if id.slot >= count => return Err(IrError::InvalidHandle),
+        other if other.any_child(|_| true) => {
+            let other = other.clone();
+            let mapped = other
+                .map_children(|child| bind(types, child, module, count, names, allow_unknown))?;
+            if mapped == other {
+                return Ok(ty);
+            }
+            mapped
+        }
+        _ => return Ok(ty),
+    };
+    Ok(types.intern(bound))
 }
 
-fn attributes<'a>(out: &mut Vec<&'a mut Type>, attributes: &'a mut [Attribute]) {
+fn attributes<'a>(out: &mut Vec<&'a mut TypeRef>, attributes: &'a mut [Attribute]) {
     for attribute in attributes {
         if let Attribute::Type { ty, .. } = attribute {
             out.push(ty);
         }
     }
 }
-fn metadata<'a>(out: &mut Vec<&'a mut Type>, value: &'a mut MetadataValue) {
+fn metadata<'a>(out: &mut Vec<&'a mut TypeRef>, value: &'a mut MetadataValue) {
     if let MetadataValue::TypedValue { ty, .. } = value {
         out.push(ty);
     }
@@ -80,16 +60,21 @@ impl Module {
         self.defer_type_binding = true;
     }
 
-    pub(crate) fn prepare_type(&self, ty: Type) -> Result<Type, IrError> {
-        self.check_type_structure(&ty)?;
+    pub(crate) fn prepare_type(&mut self, ty: impl IntoTypeRef) -> Result<TypeRef, IrError> {
+        let ty = ty.into_type_ref(&mut self.types);
+        self.check_type_structure(&self.types[ty])?;
         self.prepare_checked_type(ty)
     }
 
     /// [`Module::prepare_type`] of a type that passed [`Type::validate`] (or
     /// `check_type_structure`) already, as the reader's types have: only a type that names
     /// another needs its names bound and checking again; the others stay as they are.
-    pub(crate) fn prepare_checked_type(&self, ty: Type) -> Result<Type, IrError> {
-        if !mentions_names(&ty) {
+    pub(crate) fn prepare_checked_type(
+        &mut self,
+        ty: impl IntoTypeRef,
+    ) -> Result<TypeRef, IrError> {
+        let ty = ty.into_type_ref(&mut self.types);
+        if !self.mentions_names(ty) {
             return Ok(ty);
         }
         let mut resolver = AliasResolver::new(
@@ -99,14 +84,17 @@ impl Module {
             true,
             self.defer_type_binding,
         );
-        let ty = resolver.normalize(&ty)?;
-        self.check_type_structure(&ty)?;
+        let ty = resolver.normalize(&mut self.types, ty)?;
+        self.check_type_structure(&self.types[ty])?;
         Ok(ty)
     }
 
-    pub(super) fn prepare_attribute(&self, mut attribute: Attribute) -> Result<Attribute, IrError> {
+    pub(super) fn prepare_attribute(
+        &mut self,
+        mut attribute: Attribute,
+    ) -> Result<Attribute, IrError> {
         if let Attribute::Type { ty, .. } = &mut attribute {
-            *ty = self.prepare_type(ty.clone()).map_err(|error| match error {
+            *ty = self.prepare_type(*ty).map_err(|error| match error {
                 IrError::InvalidType => IrError::InvalidAttribute,
                 other => other,
             })?;
@@ -115,7 +103,7 @@ impl Module {
     }
 
     pub(super) fn prepare_attributes(
-        &self,
+        &mut self,
         list: Vec<Attribute>,
     ) -> Result<Vec<Attribute>, IrError> {
         list.into_iter()
@@ -124,7 +112,7 @@ impl Module {
     }
 
     pub(super) fn prepare_call_properties(
-        &self,
+        &mut self,
         mut properties: CallProperties,
     ) -> Result<CallProperties, IrError> {
         properties.return_type = self.prepare_type(properties.return_type)?;
@@ -154,7 +142,7 @@ impl Module {
     }
 
     pub(super) fn prepare_metadata_data(
-        &self,
+        &mut self,
         mut data: MetadataNodeData,
     ) -> Result<MetadataNodeData, IrError> {
         let values: Vec<_> = match &mut data {
@@ -165,7 +153,7 @@ impl Module {
         };
         for value in values {
             if let MetadataValue::TypedValue { ty, .. } = value {
-                *ty = self.prepare_type(ty.clone())?;
+                *ty = self.prepare_type(*ty)?;
             }
         }
         Ok(data)
@@ -200,13 +188,71 @@ impl Module {
 
     /// Bind nominal structs and expand transparent aliases recursively.
     /// Unknown names, alias cycles, and foreign declaration handles fail.
-    pub fn bind_type(&self, ty: &Type) -> Result<Type, IrError> {
-        ty.validate().map_err(|_| IrError::InvalidType)?;
+    pub fn bind_type(&mut self, ty: impl IntoTypeRef) -> Result<TypeRef, IrError> {
+        let ty = ty.into_type_ref(&mut self.types);
+        self.types[ty]
+            .validate(&self.types)
+            .map_err(|_| IrError::InvalidType)?;
         let mut resolver =
             AliasResolver::new(self.id, &self.named_types, &self.type_indices, false, false);
-        let bound = resolver.normalize(ty)?;
-        bound.validate().map_err(|_| IrError::InvalidType)?;
+        let bound = resolver.normalize(&mut self.types, ty)?;
+        self.types[bound]
+            .validate(&self.types)
+            .map_err(|_| IrError::InvalidType)?;
         Ok(bound)
+    }
+
+    /// What `ty` binds to, as a sequence: each type with its contained types left out, in
+    /// preorder, aliases expanded and nominal structs by identity. Two types bind to the same
+    /// type exactly when their sequences are equal; unlike [`Module::bind_type`], this leaves
+    /// the module as it is.
+    pub(crate) fn bound_shape(&self, ty: &Type) -> Result<Vec<Type>, IrError> {
+        ty.validate(&self.types).map_err(|_| IrError::InvalidType)?;
+        let mut out = Vec::new();
+        self.push_bound_shape(ty, &mut HashSet::default(), &mut out)?;
+        Ok(out)
+    }
+
+    fn push_bound_shape(
+        &self,
+        ty: &Type,
+        active: &mut HashSet<usize>,
+        out: &mut Vec<Type>,
+    ) -> Result<(), IrError> {
+        let slot = match ty {
+            Type::Named(name) => *self.type_indices.get(name).ok_or(IrError::InvalidType)?,
+            Type::Identified(id) if id.module != self.id => return Err(IrError::ForeignHandle),
+            Type::Identified(id) => id.slot,
+            _ => {
+                let Ok(shape) = ty.map_children::<std::convert::Infallible>(|_| Ok(TypeRef::VOID));
+                out.push(shape);
+                let mut result = Ok(());
+                ty.for_each_child(|child| {
+                    if result.is_ok() {
+                        result = self.push_bound_shape(&self.types[child], active, out);
+                    }
+                });
+                return result;
+            }
+        };
+        let definition = self.named_types.get(slot).ok_or(IrError::InvalidHandle)?;
+        match definition.body {
+            Some(body) if !matches!(self.types[body], Type::Struct { .. }) => {
+                if !active.insert(slot) {
+                    return Err(IrError::InvalidType);
+                }
+                let result = self.push_bound_shape(&self.types[body], active, out);
+                active.remove(&slot);
+                result
+            }
+            _ => {
+                out.push(Type::Identified(NamedTypeId {
+                    module: self.id,
+                    slot,
+                }));
+                Ok(())
+            }
+        }
     }
 
     /// Bind every stored type annotation in one preflighted operation. Values,
@@ -223,23 +269,43 @@ impl Module {
         let module = self.id;
         let definitions = self.named_types.clone();
         let names = self.type_indices.clone();
+        // The table is set aside while the stored refs are borrowed, and back before returning.
+        let mut table = std::mem::take(&mut self.types);
+        let literal_types: Vec<TypeRef> =
+            self.literal_constants.keys().map(|(ty, _)| *ty).collect();
+        let stored = self.stored_types_mut();
+        // Each distinct stored type is bound once, all before any changes.
+        let mut seen = HashSet::default();
         let mut resolver = AliasResolver::new(module, &definitions, &names, allow_unknown, false);
-        let types = self.stored_types_mut();
-        let mut replacements = Vec::with_capacity(types.len());
-        for ty in &types {
-            replacements.push(resolver.normalize(ty)?);
+        let mut replacements: HashMap<TypeRef, TypeRef> = HashMap::default();
+        for ty in stored.iter().map(|ty| **ty).chain(literal_types) {
+            if seen.insert(ty) {
+                match resolver.normalize(&mut table, ty) {
+                    Ok(bound) if bound != ty => {
+                        replacements.insert(ty, bound);
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        self.types = table;
+                        return Err(error);
+                    }
+                }
+            }
         }
-        for (ty, bound) in types.into_iter().zip(replacements) {
-            *ty = bound;
+        for ty in stored {
+            if let Some(&bound) = replacements.get(ty) {
+                *ty = bound;
+            }
         }
+        self.types = table;
         // Literal interning keys must use the same identities as value types.
         self.literal_constants = std::mem::take(&mut self.literal_constants)
             .into_iter()
             .map(|((ty, literal), value)| {
-                let ty = resolver
-                    .normalize(&ty)
-                    .expect("preflighted literal value type");
-                ((ty, literal), value)
+                (
+                    (replacements.get(&ty).copied().unwrap_or(ty), literal),
+                    value,
+                )
             })
             .collect();
         self.defer_type_binding = false;
@@ -248,40 +314,29 @@ impl Module {
 
     // Validate ownership even for staged types containing unknown names.
     pub(super) fn check_type_structure(&self, ty: &Type) -> Result<(), IrError> {
-        ty.validate().map_err(|_| IrError::InvalidType)?;
-        fn check(ty: &Type, module: u64, count: usize) -> Result<(), IrError> {
+        ty.validate(&self.types).map_err(|_| IrError::InvalidType)?;
+        let (module, count) = (self.id, self.named_types.len());
+        let mut pending = vec![ty];
+        while let Some(ty) = pending.pop() {
             match ty {
                 Type::Identified(id) if id.module != module => return Err(IrError::ForeignHandle),
                 Type::Identified(id) if id.slot >= count => return Err(IrError::InvalidHandle),
-                Type::Array { element, .. } | Type::Vector { element, .. } => {
-                    check(element, module, count)?
-                }
-                Type::TypedPointer { pointee, .. } => check(pointee, module, count)?,
-                Type::Struct { fields, .. }
-                | Type::TargetExt {
-                    type_parameters: fields,
-                    ..
-                } => {
-                    for field in fields {
-                        check(field, module, count)?;
-                    }
-                }
-                Type::Function {
-                    result, parameters, ..
-                } => {
-                    check(result, module, count)?;
-                    for parameter in parameters {
-                        check(parameter, module, count)?;
-                    }
-                }
-                _ => {}
+                _ => ty.for_each_child(|child| pending.push(&self.types[child])),
             }
-            Ok(())
         }
-        check(ty, self.id, self.named_types.len())
+        Ok(())
     }
 
-    fn stored_types_mut(&mut self) -> Vec<&mut Type> {
+    /// Whether `ty` refers to a named or identified type anywhere: what alias normalization
+    /// can change.
+    pub(super) fn mentions_names(&self, ty: TypeRef) -> bool {
+        match &self.types[ty] {
+            Type::Named(_) | Type::Identified(_) => true,
+            other => other.any_child(|child| self.mentions_names(child)),
+        }
+    }
+
+    fn stored_types_mut(&mut self) -> Vec<&mut TypeRef> {
         let mut out = Vec::new();
         for value in &mut self.values {
             if value.kind == ValueKind::Erased {
@@ -368,24 +423,5 @@ impl Module {
             }
         }
         out
-    }
-}
-
-/// Whether `ty` refers to a named or identified type anywhere: what alias normalization can
-/// change.
-fn mentions_names(ty: &Type) -> bool {
-    match ty {
-        Type::Named(_) | Type::Identified(_) => true,
-        Type::Array { element, .. } | Type::Vector { element, .. } => mentions_names(element),
-        Type::TypedPointer { pointee, .. } => mentions_names(pointee),
-        Type::Struct { fields, .. }
-        | Type::TargetExt {
-            type_parameters: fields,
-            ..
-        } => fields.iter().any(mentions_names),
-        Type::Function {
-            result, parameters, ..
-        } => mentions_names(result) || parameters.iter().any(mentions_names),
-        _ => false,
     }
 }

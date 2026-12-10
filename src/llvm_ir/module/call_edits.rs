@@ -24,11 +24,11 @@ impl Module {
         properties: CallProperties,
         values: &[ValueId],
     ) -> Result<(), IrError> {
-        let instruction = self.instruction(id)?;
-        if !instruction.opcode.is_call_like() {
+        if !self.instruction(id)?.opcode.is_call_like() {
             return Err(IrError::InvalidCall);
         }
         let properties = self.prepare_call_properties(properties)?;
+        let instruction = self.instruction(id)?;
         let input_count = properties
             .input_types()
             .count()
@@ -93,13 +93,13 @@ mod tests {
             let uses: Vec<_> = module.values.iter().map(|v| v.uses.clone()).collect();
             let before = crate::llvm_print::print_module(&module).unwrap();
             let values = if grow {
-                properties.argument_types.push(Type::Integer(64));
+                properties.argument_types.push(TypeRef::I64);
                 properties.argument_attributes.push(vec![]);
                 vec![callee, x, x, x, x]
             } else {
                 properties.argument_types.clear();
                 properties.argument_attributes.clear();
-                properties.operand_bundles[0].input_types[0] = Type::Integer(64);
+                properties.operand_bundles[0].input_types[0] = TypeRef::I64;
                 vec![callee, x]
             };
             assert_eq!(

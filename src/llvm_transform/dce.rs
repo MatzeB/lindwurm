@@ -428,7 +428,7 @@ fn eliminate_dead_code_impl(
     }
     for &id in &dead {
         if let Some(result) = module.instruction(id)?.result {
-            let ty = module.value(result)?.ty.clone();
+            let ty = module.value(result)?.ty;
             let undef = module.add_constant_value(ty, Constant::Undef)?;
             module.replace_all_uses(result, undef)?;
         }

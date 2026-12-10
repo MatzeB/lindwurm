@@ -449,7 +449,7 @@ fn enclosing_constant_offsets_share_a_counter_and_execute_in_both_phases() {
                     stable(expander.module())
                 );
                 drop(expander);
-                let ty = m.value(values[0]).unwrap().ty.clone();
+                let ty = m.value(values[0]).unwrap().ty;
                 let mut emitter = InstructionEmitter::new(&mut m, f, layout).unwrap();
                 let mut sum = emitter.integer_constant(64, 0).unwrap();
                 for value in values {
@@ -656,7 +656,7 @@ fn enclosing_symbolic_offsets_require_a_defined_invariant() {
                     stable(expander.module())
                 );
                 drop(expander);
-                let ty = m.value(a).unwrap().ty.clone();
+                let ty = m.value(a).unwrap().ty;
                 let mut emitter = InstructionEmitter::new(&mut m, f, layout).unwrap();
                 let a = emitter.convert(a, Type::Integer(64), ret).unwrap();
                 let b = emitter.convert(b, Type::Integer(64), ret).unwrap();

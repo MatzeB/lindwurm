@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     DebugField as F, DebugFieldType, DebugNodeForm, DebugNodeKind as K, DebugSymbol as S,
     DebugSymbolKind, IrError, MetadataNodeData as Data, MetadataValue as V, Module, OperandOwner,
@@ -330,7 +331,7 @@ fn sparse_metadata_value_slots_keep_uses_and_reject_other_owners_before_installa
                     (
                         F::Count,
                         V::TypedValue {
-                            ty: Type::Integer(64),
+                            ty: TypeRef::I64,
                             operand: slot,
                         },
                     ),
@@ -357,7 +358,7 @@ fn sparse_metadata_value_slots_keep_uses_and_reject_other_owners_before_installa
                 vec![(
                     F::Count,
                     V::TypedValue {
-                        ty: Type::Integer(64),
+                        ty: TypeRef::I64,
                         operand: slot
                     }
                 )]

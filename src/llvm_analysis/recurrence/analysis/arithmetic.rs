@@ -8,9 +8,9 @@ impl LoopRecurrences<'_> {
         let instruction = self.expressions.module.instruction(id)?;
         if instruction.opcode != Opcode::GetElementPtr
             || instruction.operands().len() != 2
-            || !instruction
-                .gep_properties()
-                .is_some_and(|properties| properties.source_element_type == Type::Integer(8))
+            || !instruction.gep_properties().is_some_and(|properties| {
+                properties.source_element_type == crate::llvm_ir::TypeRef::I8
+            })
         {
             return Ok(false);
         }
@@ -18,7 +18,7 @@ impl LoopRecurrences<'_> {
         let space = match self
             .expressions
             .module
-            .resolve_type(&self.expressions.module.value(base)?.ty)?
+            .resolve_type(self.expressions.module.value_type(base)?)?
         {
             Type::Pointer { address_space } | Type::TypedPointer { address_space, .. } => {
                 *address_space
@@ -42,7 +42,7 @@ impl LoopRecurrences<'_> {
         let flags = instruction.integer_flags().unwrap_or_default();
         let ptr_add = self.is_ptr_add(id)?;
         let ty = match extension {
-            None => self.expressions.module.value(value)?.ty.clone(),
+            None => self.expressions.module.value_type(value)?.clone(),
             Some(extension) => Type::Integer(extension.bits),
         };
         if let Some(extension) = extension {
@@ -184,7 +184,7 @@ impl LoopRecurrences<'_> {
         else {
             return Ok(None);
         };
-        let ty = self.expressions.module.value(value)?.ty.clone();
+        let ty = self.expressions.module.value_type(value)?.clone();
         let bits = operand.start.bits;
         let start = match self.opcode(id)? {
             Opcode::UDiv => self.expressions.unsigned_divide(&operand.start, constant)?,

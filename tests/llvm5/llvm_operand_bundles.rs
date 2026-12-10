@@ -1,4 +1,5 @@
-use llparse::llvm_ir::{IrError, Module, Opcode, OperandBundle, OperandBundleKind, Type};
+use llparse::llvm_ir::TypeRef;
+use llparse::llvm_ir::{IrError, Module, Opcode, OperandBundle, OperandBundleKind};
 use llparse::{llvm_parse, llvm_print};
 
 fn stable(source: &str) -> Module {
@@ -31,7 +32,7 @@ fn rejected_with_error(source: &str, expected: IrError) {
 #[test]
 fn builtins_are_classified_without_closing_the_extension_namespace() {
     for &kind in OperandBundleKind::ALL {
-        let bundle = OperandBundle::new(kind, vec![Type::Integer(32)]);
+        let bundle = OperandBundle::new(kind, vec![TypeRef::I32]);
         assert_eq!(bundle.kind(), Some(kind));
         assert_eq!(OperandBundleKind::from_tag(kind.tag()), Some(kind));
     }

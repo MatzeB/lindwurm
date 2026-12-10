@@ -1373,10 +1373,13 @@ fn split_memory<X>(
         align as u64
     } else {
         cx.layout
-            .abi_alignment(&llvm)
+            .abi_alignment(&llvm.types, llvm.get())
             .map_err(|e| format!("{e:?}"))?
     };
-    let size = cx.layout.store_size(&llvm).map_err(|e| format!("{e:?}"))?;
+    let size = cx
+        .layout
+        .store_size(&llvm.types, llvm.get())
+        .map_err(|e| format!("{e:?}"))?;
     let mut offset = 0u64;
     let opcode = opcode_of(cx, operation);
     while offset < size {

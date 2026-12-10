@@ -165,7 +165,10 @@ impl Lanes {
             return Err("Masked memory lanes must be whole bytes".into());
         }
         let llvm = element.to_llvm().ok_or("an element type")?;
-        let size = cx.layout.store_size(&llvm).map_err(|e| format!("{e:?}"))?;
+        let size = cx
+            .layout
+            .store_size(&llvm.types, llvm.get())
+            .map_err(|e| format!("{e:?}"))?;
         Ok(Self {
             stored: parts.stored,
             pointer: parts.pointer,
@@ -828,9 +831,10 @@ pub fn lower_masked_memory_masks<X>(cx: &mut RewriteContext<'_, X>) -> Result<bo
             expand_constant(cx, call, &parts, &lanes);
             continue;
         }
+        let element_llvm = element.to_llvm().ok_or("a data type")?;
         let data_bits = cx
             .layout
-            .store_size(&element.to_llvm().ok_or("a data type")?)
+            .store_size(&element_llvm.types, element_llvm.get())
             .map_err(|e| format!("{e:?}"))? as u32
             * 8;
         let total = lanes.len();

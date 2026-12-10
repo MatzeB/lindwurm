@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 fn stable(module: &Module) -> String {
@@ -50,7 +51,7 @@ fn native_integer_promises_can_be_dropped_without_rebuilding_values_or_uses() {
             .append_instruction_with_operands(
                 block,
                 opcode,
-                Some((Type::Integer(32), None)),
+                Some((TypeRef::I32, None)),
                 InstructionData::IntegerArithmetic(flags),
                 &[current, x],
             )

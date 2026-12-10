@@ -81,7 +81,7 @@ impl Module {
         if !properties.swifterror {
             return Ok(());
         }
-        match self.resolve_type(&properties.allocated_type) {
+        match self.resolve_type(&self.types[properties.allocated_type]) {
             Ok(Type::Pointer { .. } | Type::TypedPointer { .. }) => {}
             Err(TypeQueryError::UnknownName(_)) if allow_pending => return Ok(()),
             _ => return Err(IrError::InvalidAlloca),
@@ -214,7 +214,7 @@ impl Module {
         if swift && contract == Some(false) || swift && contract.is_none() && !allow_pending {
             return Err(IrError::InvalidSwiftError);
         }
-        let fixed = match &properties.function_type {
+        let fixed = match properties.function_type.map(|ty| &self.types[ty]) {
             Some(Type::Function { parameters, .. }) => parameters.len(),
             _ => properties.argument_types.len(),
         };

@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{Constant, InstructionId, IrError, Module, Opcode, Type};
 use llparse::{llvm_parse, llvm_print};
 
@@ -211,7 +212,7 @@ fn new_blocks_can_receive_the_first_incoming_value_in_a_staged_phi() {
         .append_instruction(
             target,
             Opcode::Phi,
-            Some((Type::Integer(32), Some("p".into()))),
+            Some((TypeRef::I32, Some("p".into()))),
             0,
         )
         .unwrap();
@@ -269,7 +270,7 @@ fn invoke_normal_and_callbr_default_edges_preserve_call_inputs_and_properties() 
             .append_instruction(
                 target,
                 Opcode::Phi,
-                Some((Type::Integer(32), Some("received".into()))),
+                Some((TypeRef::I32, Some("received".into()))),
                 0,
             )
             .unwrap();

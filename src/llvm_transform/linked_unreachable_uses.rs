@@ -28,7 +28,7 @@ pub fn poison_unreachable_counter_uses(
             if !tree.is_reachable(user.parent)
                 || !tree.is_reachable(module.operand_use_block(slot)?)
             {
-                unreachable.push((slot, module.value(use_.operand)?.ty.clone()));
+                unreachable.push((slot, module.value(use_.operand)?.ty));
             }
         }
     }

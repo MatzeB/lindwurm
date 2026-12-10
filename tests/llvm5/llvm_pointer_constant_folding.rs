@@ -1,8 +1,9 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 fn properties() -> GepProperties {
     GepProperties {
-        source_element_type: Type::Integer(8),
+        source_element_type: TypeRef::I8,
         inbounds: false,
         nusw: false,
         nuw: false,
@@ -76,10 +77,10 @@ fn zero_undef_poison_and_folded_indices_preserve_values_uses_and_hints() {
         }
     }
     let mut properties = properties();
-    properties.source_element_type = Type::Array {
+    properties.source_element_type = module.intern(Type::Array {
         count: 4,
-        element: Box::new(Type::Integer(8)),
-    };
+        element: TypeRef::I8,
+    });
     let root = module
         .add_gep_constant(
             Type::Pointer { address_space: 0 },
@@ -260,7 +261,7 @@ fn identity_folding_does_not_erase_invalid_gep_source_types() {
     let (mut module, base) = base_module();
     let zero = module.add_integer_constant(Type::Integer(64), 0).unwrap();
     let mut properties = properties();
-    properties.source_element_type = Type::Void;
+    properties.source_element_type = TypeRef::VOID;
     let root = module
         .add_gep_constant(
             Type::Pointer { address_space: 0 },

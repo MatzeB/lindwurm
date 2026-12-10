@@ -47,9 +47,9 @@ impl Module {
         let count = original.blocks.len();
         let value = original.value;
         self.erase_function_body_contents(function)?;
-        self.values[value.slot].ty = Type::Pointer {
+        self.values[value.slot].ty = self.types.intern(Type::Pointer {
             address_space: properties.address_space,
-        };
+        });
         let declaration = self.functions[function.slot].as_mut().unwrap();
         declaration.declaration = true;
         declaration.properties = properties;
@@ -109,9 +109,9 @@ impl Module {
         }
         self.check_function_property_assignment(function, false, &properties)?;
         let value = original.value;
-        self.values[value.slot].ty = Type::Pointer {
+        self.values[value.slot].ty = self.types.intern(Type::Pointer {
             address_space: properties.address_space,
-        };
+        });
         let definition = self.functions[function.slot].as_mut().unwrap();
         definition.properties = properties;
         definition.declaration = false;
@@ -173,7 +173,7 @@ impl Module {
             return Err(IrError::InvalidIntrinsicUse);
         }
         self.check_function_properties(declaration, properties)?;
-        if self.value(value)?.ty
+        if *self.value_type(value)?
             != (Type::Pointer {
                 address_space: properties.address_space,
             })
@@ -207,7 +207,7 @@ mod tests {
             .append_instruction_with_operands(
                 entry,
                 Opcode::Add,
-                Some((Type::Integer(32), Some("sum".into()))),
+                Some((TypeRef::I32, Some("sum".into()))),
                 InstructionData::IntegerArithmetic(IntegerFlags::default()),
                 &[x, x],
             )

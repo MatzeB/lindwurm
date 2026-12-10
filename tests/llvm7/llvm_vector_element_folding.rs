@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     Constant, IntegerConstantFold, IrError, Module, Opcode, ShuffleMaskLane, Type, ValueId,
 };
@@ -127,7 +128,7 @@ fn scalable_queries_use_minimum_bounds_without_assuming_runtime_uniformity() {
     let ty = Type::Vector {
         count: 1,
         scalable: true,
-        element: Box::new(Type::Integer(32)),
+        element: TypeRef::I32,
     };
     let poison = module
         .add_constant_value(ty.clone(), Constant::Poison)
@@ -208,7 +209,7 @@ fn dependent_mask_validation_rolls_back_edits_that_produce_invalid_selectors() {
             Type::Vector {
                 count: 1,
                 scalable: false,
-                element: Box::new(Type::Integer(32)),
+                element: TypeRef::I32,
             },
             vec![three],
         )
@@ -254,7 +255,7 @@ fn dynamic_lane_dependencies_share_deep_dags_and_keep_symbolic_indices_unknown()
     let ty = Type::Vector {
         count: 2,
         scalable: false,
-        element: Box::new(Type::Integer(32)),
+        element: TypeRef::I32,
     };
     let mut vector = module
         .add_constant_value(ty.clone(), Constant::Poison)

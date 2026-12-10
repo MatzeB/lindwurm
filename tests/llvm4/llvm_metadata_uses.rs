@@ -202,7 +202,7 @@ fn function_header_inline_metadata_is_not_a_body_and_retains_constant_operands()
 fn local_node(module: &mut Module, value: ValueId) -> MetadataId {
     let node = module.reserve_inline_metadata(false);
     let slot = module.add_metadata_value_operand(node, 0).unwrap();
-    let ty = module.value(value).unwrap().ty.clone();
+    let ty = module.value(value).unwrap().ty;
     module
         .rewrite_metadata_data(
             node,

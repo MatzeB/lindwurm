@@ -25,7 +25,11 @@ const I8: LlvmType = LlvmType::Integer(8);
 
 /// `layout.alloc_size()`; None where Python's raises LayoutError.
 fn alloc_size(sx: &Sx<'_>, ty: &LlvmType) -> Option<u64> {
-    sx.layout.alloc_size(&ty.to_llvm()?).ok()
+    {
+        let t = ty.to_llvm()?;
+        sx.layout.alloc_size(&t.types, t.get())
+    }
+    .ok()
 }
 
 /// The field types of a struct type, named or literal; None for any other type.
@@ -340,7 +344,11 @@ fn constant_offset(sx: &Sx<'_>, source: &LlvmType, indices: &[C]) -> Option<BigI
         if position == 0 {
             offset += &value * alloc_size(sx, &ty)?;
         } else if let Some(fields) = struct_fields(sx, &ty) {
-            let layout = sx.layout.struct_layout(&ty.to_llvm()?).ok()?;
+            let layout = {
+                let t = ty.to_llvm()?;
+                sx.layout.struct_layout(&t.types, t.get())
+            }
+            .ok()?;
             let field = amount.to_usize()?;
             offset += *layout.field_offsets.get(field)?;
             ty = fields.get(field)?.clone();
@@ -398,8 +406,12 @@ fn fold(
         }
         let size = sx
             .data
-            .and_then(|data| data.global(id).ok())
-            .and_then(|global| sx.layout.alloc_size(&global.value_type).ok())
+            .and_then(|data| {
+                let global = data.global(id).ok()?;
+                sx.layout
+                    .alloc_size(data.types(), data.ty(global.value_type))
+                    .ok()
+            })
             .map_or(BigInt::from(-1), BigInt::from);
         let within = BigInt::zero() <= offset && offset <= size;
         let inbounds = inbounds || within;

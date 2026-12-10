@@ -45,10 +45,12 @@ pub(super) struct IntegerFolder<'a> {
 
 fn width(module: &Module, key: FoldKey) -> Result<Option<u32>, IrError> {
     let ty = module
-        .resolve_type(&module.value(key.value)?.ty)
+        .resolve_type(module.value_type(key.value)?)
         .map_err(|_| IrError::InvalidType)?;
     let ty = match (key.lane, ty) {
-        (Some(lane), Type::Vector { count, element, .. }) if lane < *count => element.as_ref(),
+        (Some(lane), Type::Vector { count, element, .. }) if lane < *count => {
+            &module.types[*element]
+        }
         (Some(_), _) => return Err(IrError::InvalidAggregateIndex),
         (None, ty) => ty,
     };
@@ -113,7 +115,7 @@ impl Module {
         lane: u64,
     ) -> Result<IntegerConstantFold, IrError> {
         let candidate = self.value(root)?;
-        if !matches!(&candidate.ty, Type::Vector { element, .. } if matches!(element.as_ref(), Type::Integer(_) | Type::Byte(_)))
+        if !matches!(self.types[candidate.ty], Type::Vector { element, .. } if matches!(self.types[element], Type::Integer(_) | Type::Byte(_)))
         {
             return Err(IrError::TypeMismatch);
         }
@@ -221,7 +223,12 @@ impl<'a> IntegerFolder<'a> {
                         .ok_or(IrError::BrokenLink)?;
                     // Lane repacking and vector pointer/FP casts need a broader
                     // evaluator; do not assume the same numeric lane maps across.
-                    let supported = match (id.lane, &node.ty, &self.module.value(source)?.ty) {
+                    let types = &self.module.types;
+                    let supported = match (
+                        id.lane,
+                        &types[node.ty],
+                        &types[self.module.value(source)?.ty],
+                    ) {
                         (None, _, _) => true,
                         (
                             Some(_),
@@ -237,8 +244,8 @@ impl<'a> IntegerFolder<'a> {
                             },
                         ) if a == b
                             && sa == sb
-                            && matches!(ea.as_ref(), Type::Integer(_) | Type::Byte(_))
-                            && matches!(eb.as_ref(), Type::Integer(_) | Type::Byte(_)) =>
+                            && matches!(types[*ea], Type::Integer(_) | Type::Byte(_))
+                            && matches!(types[*eb], Type::Integer(_) | Type::Byte(_)) =>
                         {
                             *opcode == Opcode::Trunc || *opcode == Opcode::BitCast && ea == eb
                         }
@@ -337,7 +344,7 @@ impl<'a> IntegerFolder<'a> {
             let value = self.module.value(id)?;
             let Type::Vector {
                 count, scalable, ..
-            } = &value.ty
+            } = &self.module.types[value.ty]
             else {
                 return Ok(false);
             };
@@ -366,7 +373,7 @@ impl<'a> IntegerFolder<'a> {
                         .operand(*operand)?
                         .value
                         .ok_or(IrError::BrokenLink)?;
-                    if !matches!(&self.module.value(source)?.ty, Type::Vector { count: n, scalable: s, .. } if n == count && s == scalable)
+                    if !matches!(self.module.value_type(source)?, Type::Vector { count: n, scalable: s, .. } if n == count && s == scalable)
                     {
                         return Ok(false);
                     }
@@ -415,7 +422,7 @@ impl<'a> IntegerFolder<'a> {
         let vector_value = self.module.value(vector)?;
         let Type::Vector {
             count, scalable, ..
-        } = &vector_value.ty
+        } = &self.module.types[vector_value.ty]
         else {
             return Err(IrError::TypeMismatch);
         };
@@ -508,7 +515,7 @@ impl<'a> IntegerFolder<'a> {
         let (left, right, mask) = (input(*left)?, input(*right)?, input(*mask)?);
         let Type::Vector {
             count, scalable, ..
-        } = self.module.value(left)?.ty
+        } = *self.module.value_type(left)?
         else {
             return Err(IrError::TypeMismatch);
         };
@@ -525,7 +532,7 @@ impl<'a> IntegerFolder<'a> {
                 if self.uniform_vector_expression(mask)? {
                     return Ok(ElementFold::Ready(Poison));
                 }
-                let Type::Vector { count, .. } = self.module.value(mask)?.ty else {
+                let Type::Vector { count, .. } = *self.module.value_type(mask)? else {
                     return Err(IrError::TypeMismatch);
                 };
                 return Ok(self.poison_mask_lane(mask, count));
@@ -756,7 +763,7 @@ impl<'a> IntegerFolder<'a> {
                 if *raw == 0
                     || self
                         .module
-                        .resolve_type(&source.ty)
+                        .resolve_type(&self.module.types[source.ty])
                         .map_err(|_| IrError::InvalidType)?
                         != &Type::PpcFp128 =>
             {

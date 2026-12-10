@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{IrError, Module, Opcode, Type};
 use llparse::{llvm_parse, llvm_print};
 
@@ -35,7 +36,7 @@ fn invalid_instruction_result_kinds_fail_before_allocating_or_changing_the_block
     let ret = module.block(block).unwrap().instructions()[0];
     let before = stable(&module);
     let function_type = Type::Function {
-        result: Box::new(Type::Void),
+        result: TypeRef::VOID,
         parameters: vec![],
         variadic: false,
     };
@@ -48,6 +49,7 @@ fn invalid_instruction_result_kinds_fail_before_allocating_or_changing_the_block
         (Opcode::CallBr, 2),
     ] {
         for ty in [Type::Void, function_type.clone(), Type::Metadata] {
+            let ty = module.intern(ty);
             assert_eq!(
                 module.insert_instruction_before(
                     ret,
@@ -66,7 +68,7 @@ fn invalid_instruction_result_kinds_fail_before_allocating_or_changing_the_block
             module.append_instruction(
                 block,
                 opcode,
-                Some((Type::Token, Some("bad".into()))),
+                Some((TypeRef::TOKEN, Some("bad".into()))),
                 count
             ),
             Err(IrError::TypeMismatch)
@@ -79,7 +81,7 @@ fn invalid_instruction_result_kinds_fail_before_allocating_or_changing_the_block
         .insert_instruction_before(
             ret,
             Opcode::Freeze,
-            Some((Type::Integer(32), Some("bad".into()))),
+            Some((TypeRef::I32, Some("bad".into()))),
             1,
         )
         .unwrap();
@@ -95,7 +97,7 @@ fn result_kind_checks_follow_known_and_later_defined_aliases() {
         Type::Metadata,
         Type::Token,
         Type::Function {
-            result: Box::new(Type::Void),
+            result: TypeRef::VOID,
             parameters: vec![],
             variadic: false,
         },
@@ -105,13 +107,9 @@ fn result_kind_checks_follow_known_and_later_defined_aliases() {
         let function = module.add_function("f");
         let block = module.append_block(function, Some("entry".into())).unwrap();
         // Forward references remain constructible until the type is defined.
+        let later = module.intern(Type::Named("Later".into()));
         let phi = module
-            .append_instruction(
-                block,
-                Opcode::Phi,
-                Some((Type::Named("Later".into()), Some("p".into()))),
-                0,
-            )
+            .append_instruction(block, Opcode::Phi, Some((later, Some("p".into()))), 0)
             .unwrap();
         module
             .append_instruction(block, Opcode::Ret, None, 0)
@@ -126,7 +124,10 @@ fn result_kind_checks_follow_known_and_later_defined_aliases() {
             module.insert_instruction_before(
                 phi,
                 Opcode::Phi,
-                Some((Type::Named("Later".into()), Some("bad".into()))),
+                Some((
+                    module.types().lookup(&Type::Named("Later".into())).unwrap(),
+                    Some("bad".into())
+                )),
                 0
             ),
             Err(IrError::TypeMismatch)

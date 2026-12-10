@@ -242,7 +242,7 @@ impl RecurrenceExpressions<'_> {
         use crate::llvm_ir::IntegerConstantFold;
         if self.module.value(value)?.kind != ValueKind::Constant
             || !matches!(
-                self.module.resolve_type(&self.module.value(value)?.ty)?,
+                self.module.resolve_type(self.module.value_type(value)?)?,
                 Type::Integer(_) | Type::Byte(_)
             )
         {
@@ -359,7 +359,7 @@ impl RecurrenceExpressions<'_> {
         depth: usize,
     ) -> Result<Option<ValueRange>, RecurrenceError> {
         if !matches!(
-            self.module.resolve_type(&self.module.value(value)?.ty)?,
+            self.module.resolve_type(self.module.value_type(value)?)?,
             Type::Integer(_) | Type::Byte(_)
         ) {
             return Ok(None);

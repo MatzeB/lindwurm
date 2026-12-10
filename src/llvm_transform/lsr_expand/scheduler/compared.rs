@@ -193,7 +193,7 @@ pub(super) fn compared_invariant(
                     continue;
                 };
                 upper.push(result);
-                let same_type = analysis.module().value(result)?.ty == register.ty;
+                let same_type = *analysis.module().value_type(result)? == register.ty;
                 if same_type
                     && described(analysis, header, &members, result)?.as_ref() == Some(register)
                 {

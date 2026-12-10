@@ -43,6 +43,9 @@ pub enum LlvmType {
     Other(String),
 }
 
+/// An LLVM IR type made from an [`LlvmType`], with the table it is in.
+pub use crate::llvm_ir::OwnedType as ScratchType;
+
 std::thread_local! {
     /// The bodies of the module's identified struct types by name, set while a pass that has to
     /// look through them runs (`with_identified_types`).
@@ -88,12 +91,14 @@ fn identified_table(
     }
     let mut table = crate::hash::HashMap::default();
     for definition in types {
-        let Some(crate::llvm_ir::Type::Struct { fields, packed }) = &definition.body else {
+        let Some(crate::llvm_ir::Type::Struct { fields, packed }) =
+            definition.body.map(|body| module.ty(body))
+        else {
             continue;
         };
         let Some(fields) = fields
             .iter()
-            .map(LlvmType::from_llvm_identified(data))
+            .map(|&field| LlvmType::from_llvm_identified(data)(module.ty(field)))
             .collect::<Option<Vec<_>>>()
         else {
             continue;
@@ -124,35 +129,36 @@ impl LlvmType {
         std::borrow::Cow::Borrowed(self)
     }
 
-    /// [`from_llvm`](Self::from_llvm), through the identified types of `data` to their bodies.
+    /// [`from_llvm`](Self::from_llvm) of a type of `data`, through its identified types to
+    /// their bodies.
     pub fn from_llvm_identified<'a>(
         data: Option<&'a crate::llvm_ir::Module>,
     ) -> impl Fn(&crate::llvm_ir::Type) -> Option<LlvmType> + 'a {
-        move |ty| Self::resolve_llvm(data, ty)
+        move |ty| Self::resolve_llvm(data?, ty)
     }
 
     fn resolve_llvm(
-        data: Option<&crate::llvm_ir::Module>,
+        module: &crate::llvm_ir::Module,
         ty: &crate::llvm_ir::Type,
     ) -> Option<LlvmType> {
         use crate::llvm_ir::Type as T;
         match ty {
             T::Identified(id) => {
-                let body = data?.named_type(*id).ok()?.body.as_ref()?;
-                Self::resolve_llvm(data, body)
+                let body = module.named_type(*id).ok()?.body?;
+                Self::resolve_llvm(module, module.ty(body))
             }
             T::Struct { fields, packed } => Some(Self::Struct {
                 fields: fields
                     .iter()
-                    .map(|f| Self::resolve_llvm(data, f))
+                    .map(|&f| Self::resolve_llvm(module, module.ty(f)))
                     .collect::<Option<_>>()?,
                 packed: *packed,
             }),
             T::Array { count, element } => Some(Self::Array {
                 count: *count,
-                element: Box::new(Self::resolve_llvm(data, element)?),
+                element: Box::new(Self::resolve_llvm(module, module.ty(*element))?),
             }),
-            other => Self::from_llvm(other),
+            other => Self::from_llvm(module.types(), other),
         }
     }
 
@@ -192,10 +198,21 @@ impl LlvmType {
         }
     }
 
-    /// The same type as the LLVM IR model has it; `None` for a named or unmodeled type.
-    pub fn to_llvm(&self) -> Option<crate::llvm_ir::Type> {
+    /// The same type as the LLVM IR model has it, in a table of its own; `None` for an
+    /// unmodeled type.
+    pub fn to_llvm(&self) -> Option<ScratchType> {
+        let mut types = crate::llvm_ir::TypeTable::new();
+        let ty = self.intern_llvm(&mut types)?;
+        Some(ScratchType { types, ty })
+    }
+
+    /// [`to_llvm`](Self::to_llvm) into `types`.
+    pub fn intern_llvm(
+        &self,
+        types: &mut crate::llvm_ir::TypeTable,
+    ) -> Option<crate::llvm_ir::TypeRef> {
         use crate::llvm_ir::Type as T;
-        Some(match self {
+        let ty = match self {
             Self::Void => T::Void,
             Self::Token => T::Token,
             Self::Metadata => T::Metadata,
@@ -217,14 +234,17 @@ impl LlvmType {
             } => T::Vector {
                 count: *count,
                 scalable: *scalable,
-                element: Box::new(element.to_llvm()?),
+                element: element.intern_llvm(types)?,
             },
             Self::Array { count, element } => T::Array {
                 count: *count,
-                element: Box::new(element.to_llvm()?),
+                element: element.intern_llvm(types)?,
             },
             Self::Struct { fields, packed } => T::Struct {
-                fields: fields.iter().map(Self::to_llvm).collect::<Option<_>>()?,
+                fields: fields
+                    .iter()
+                    .map(|field| field.intern_llvm(types))
+                    .collect::<Option<_>>()?,
                 packed: *packed,
             },
             Self::Function {
@@ -232,10 +252,10 @@ impl LlvmType {
                 parameters,
                 variadic,
             } => T::Function {
-                result: Box::new(result.to_llvm()?),
+                result: result.intern_llvm(types)?,
                 parameters: parameters
                     .iter()
-                    .map(Self::to_llvm)
+                    .map(|parameter| parameter.intern_llvm(types))
                     .collect::<Option<_>>()?,
                 variadic: *variadic,
             },
@@ -243,11 +263,32 @@ impl LlvmType {
                 name.as_bytes().strip_prefix(b"%")?,
             )?),
             Self::Other(_) => return None,
-        })
+        };
+        Some(types.intern(ty))
     }
 
-    /// The type of the LLVM IR model; `None` for a named or unmodeled one.
-    pub fn from_llvm(ty: &crate::llvm_ir::Type) -> Option<Self> {
+    /// The type of the LLVM IR model, a type of `types`; `None` for an unmodeled one.
+    pub fn from_llvm(types: &crate::llvm_ir::TypeTable, ty: &crate::llvm_ir::Type) -> Option<Self> {
+        Self::from_llvm_naming(types, ty, &|_| None)
+    }
+
+    /// [`from_llvm`](Self::from_llvm), with each identified type by the name `layout` knows
+    /// it by.
+    pub fn from_llvm_in_layout(
+        layout: &crate::llvm_ir::DataLayout,
+        types: &crate::llvm_ir::TypeTable,
+        ty: &crate::llvm_ir::Type,
+    ) -> Option<Self> {
+        Self::from_llvm_naming(types, ty, &|id| layout.identified_name(id).cloned())
+    }
+
+    fn from_llvm_naming(
+        types: &crate::llvm_ir::TypeTable,
+        ty: &crate::llvm_ir::Type,
+        name: &dyn Fn(crate::llvm_ir::NamedTypeId) -> Option<crate::llvm_ir::TypeName>,
+    ) -> Option<Self> {
+        let from =
+            |child: &crate::llvm_ir::TypeRef| Self::from_llvm_naming(types, &types[*child], name);
         use crate::llvm_ir::Type as T;
         Some(match ty {
             T::Void => Self::Void,
@@ -271,14 +312,14 @@ impl LlvmType {
             } => Self::Vector {
                 count: *count,
                 scalable: *scalable,
-                element: Box::new(Self::from_llvm(element)?),
+                element: Box::new(from(element)?),
             },
             T::Array { count, element } => Self::Array {
                 count: *count,
-                element: Box::new(Self::from_llvm(element)?),
+                element: Box::new(from(element)?),
             },
             T::Struct { fields, packed } => Self::Struct {
-                fields: fields.iter().map(Self::from_llvm).collect::<Option<_>>()?,
+                fields: fields.iter().map(from).collect::<Option<_>>()?,
                 packed: *packed,
             },
             T::Function {
@@ -286,14 +327,12 @@ impl LlvmType {
                 parameters,
                 variadic,
             } => Self::Function {
-                result: Box::new(Self::from_llvm(result)?),
-                parameters: parameters
-                    .iter()
-                    .map(Self::from_llvm)
-                    .collect::<Option<_>>()?,
+                result: Box::new(from(result)?),
+                parameters: parameters.iter().map(from).collect::<Option<_>>()?,
                 variadic: *variadic,
             },
             T::Named(name) => Self::Named(format!("%{name}")),
+            T::Identified(id) => Self::Named(format!("%{}", name(*id)?)),
             _ => return None,
         })
     }

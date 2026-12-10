@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     AtomicOrdering, Attribute, AttributeKind, CastProperties, FastMathFlags, GepProperties,
     InstructionData, IntegerFlags, IrError, MemoryProperties, Module, Opcode, Type,
@@ -192,8 +193,9 @@ fn property_and_operand_rewrites_bind_types_and_rollback_invalid_gep_paths() {
     let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
     let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
     let two = module.add_integer_constant(Type::Integer(32), 2).unwrap();
+    let named = module.intern(Type::Named("S".into()));
     let properties = GepProperties {
-        source_element_type: Type::Named("S".into()),
+        source_element_type: named,
         inbounds: true,
         nusw: false,
         nuw: false,
@@ -221,12 +223,12 @@ fn property_and_operand_rewrites_bind_types_and_rollback_invalid_gep_paths() {
         .unwrap();
     assert_eq!(module.instruction(id).unwrap().operands()[0], slot);
     assert!(matches!(
-        module
+        module.ty(module
             .instruction(id)
             .unwrap()
             .gep_properties()
             .unwrap()
-            .source_element_type,
+            .source_element_type),
         Type::Identified(_)
     ));
     assert!(stable(&module).contains("getelementptr inbounds %S"));
@@ -345,7 +347,7 @@ fn calls_can_replace_value_operations_and_require_complete_matching_signatures()
     assert_eq!(module.instruction(id).unwrap().operands(), slots);
     assert!(stable(&module).contains("%r = call i32 @callee(i32 %x)"));
     let before = stable(&module);
-    properties.return_type = Type::Pointer { address_space: 0 };
+    properties.return_type = TypeRef::PTR;
     assert_eq!(
         module.rewrite_instruction(
             id,
@@ -412,9 +414,10 @@ fn call_rewrites_cannot_bypass_type_annotations_or_unresolved_attribute_groups()
         .unwrap()
         .clone();
     let mut properties = original.clone();
+    let opaque = module.intern(Type::Named("Opaque".into()));
     properties.argument_attributes[0] = vec![Attribute::Type {
         kind: AttributeKind::ByVal,
-        ty: Type::Named("Opaque".into()),
+        ty: opaque,
     }];
     let before = stable(&module);
     assert_eq!(

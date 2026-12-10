@@ -335,7 +335,7 @@ pub fn read_constant(mir: &Context, value: ValueId) -> Option<C> {
             };
             let ty = value_type()?;
             let bits =
-                crate::llvm_text::floating::parse_value_literal(&ty.to_llvm()?, &record.text)?;
+                crate::llvm_text::floating::parse_value_literal(ty.to_llvm()?.get(), &record.text)?;
             Some(Const::fp(ty, bits))
         }
         // ARBITRARY is legalized undef and poison: no use may rely on its bits.
@@ -990,8 +990,8 @@ pub fn entry_argument(sx: &Sx<'_>, term: &Term) -> Option<usize> {
         return None;
     }
     let index = info.number - 1;
-    let argument_type = data.value(arguments[index]).ok()?.ty.clone();
-    let argument_type = LlvmType::from_llvm(data.resolve_type(&argument_type).ok()?)?;
+    let argument_type = data.value(arguments[index]).ok()?.ty;
+    let argument_type = LlvmType::from_llvm(data.types(), data.resolve_type(&argument_type).ok()?)?;
     (value_type(sx, value)? == argument_type).then_some(index)
 }
 

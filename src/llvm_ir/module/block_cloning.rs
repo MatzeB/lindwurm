@@ -42,7 +42,7 @@ struct CopyInstruction {
     original: InstructionId,
     parent: BlockId,
     opcode: Opcode,
-    result: Option<(Type, Option<super::super::ValueName>)>,
+    result: Option<(TypeRef, Option<super::super::ValueName>)>,
     data: InstructionData,
     inputs: Vec<ValueId>,
     metadata: Vec<MetadataAttachment>,
@@ -149,7 +149,7 @@ impl Module {
             source_parent = Some(block.parent);
             if source_membership.get(&source) != Some(&1)
                 || self.value(block.value)?.kind != ValueKind::Block(source)
-                || self.value(block.value)?.ty != Type::Label
+                || self.value(block.value)?.ty != TypeRef::LABEL
             {
                 return Err(IrError::BrokenLink);
             }
@@ -172,10 +172,7 @@ impl Module {
                                     return Err(IrError::BrokenLink);
                                 }
                                 owned.insert(value);
-                                Ok((
-                                    self.value(value)?.ty.clone(),
-                                    self.value_name(value)?.cloned(),
-                                ))
+                                Ok((self.value(value)?.ty, self.value_name(value)?.cloned()))
                             })
                             .transpose()?;
                         let inputs = data
@@ -313,7 +310,7 @@ impl Module {
                     continue;
                 }
                 let wrapper = self.metadata_as_value(id)?;
-                if wrapper.value != value || self.value(value)?.ty != Type::Metadata {
+                if wrapper.value != value || self.value(value)?.ty != TypeRef::METADATA {
                     return Err(IrError::BrokenLink);
                 }
                 let input = match &wrapper.data {
@@ -413,7 +410,7 @@ impl Module {
                 let id = self.append_instruction(
                     block_map[&plan.parent],
                     plan.opcode,
-                    plan.result.as_ref().map(|(ty, _)| (ty.clone(), None)),
+                    plan.result.as_ref().map(|(ty, _)| (*ty, None)),
                     plan.inputs.len(),
                 )?;
                 self.instructions[id.slot].as_mut().unwrap().data = plan.data.clone();
@@ -536,7 +533,7 @@ impl Module {
             for &(_, id) in &copied.instructions {
                 self.check_linked_instruction(id)?;
                 if self.instruction_form(id)? == InstructionForm::ReturnVoid
-                    && self.function(destination)?.return_type != Type::Void
+                    && self.function(destination)?.return_type != TypeRef::VOID
                 {
                     return Err(IrError::TypeMismatch);
                 }

@@ -88,20 +88,23 @@ fn all_ones_of(ty: &LlvmType) -> Option<C> {
     Some(lane)
 }
 
-fn llvm(ty: &LlvmType) -> Option<crate::llvm_ir::Type> {
+fn llvm(ty: &LlvmType) -> Option<crate::mir::ScratchType> {
     ty.to_llvm()
 }
 
 fn alloc_size(layout: &DataLayout, ty: &LlvmType) -> Option<u64> {
-    layout.alloc_size(&llvm(ty)?).ok()
+    let llvm = ty.to_llvm()?;
+    layout.alloc_size(&llvm.types, llvm.get()).ok()
 }
 
 fn store_size(layout: &DataLayout, ty: &LlvmType) -> Option<u64> {
-    layout.store_size(&llvm(ty)?).ok()
+    let llvm = ty.to_llvm()?;
+    layout.store_size(&llvm.types, llvm.get()).ok()
 }
 
 fn size_in_bits(layout: &DataLayout, ty: &LlvmType) -> Option<u64> {
-    layout.size_in_bits(&llvm(ty)?).ok()
+    let llvm = llvm(ty)?;
+    layout.size_in_bits(&llvm.types, llvm.get()).ok()
 }
 
 /// LLVM's ConstantFoldLoadFromUniformValue.
@@ -136,7 +139,8 @@ fn element_at(layout: &DataLayout, constant: &C, offset: &BigInt) -> Option<C> {
     }
     match &**constant {
         Const::Struct { ty, fields } => {
-            let struct_layout = layout.struct_layout(&llvm(ty)?).ok()?;
+            let llvm = llvm(ty)?;
+            let struct_layout = layout.struct_layout(&llvm.types, llvm.get()).ok()?;
             assert_eq!(
                 fields.len(),
                 struct_layout.field_offsets.len(),
@@ -258,7 +262,8 @@ impl Reader<'_> {
                 Ok(true)
             }
             Const::Struct { fields, .. } => {
-                let struct_layout = need(llvm(ty).and_then(|t| layout.struct_layout(&t).ok()))?;
+                let struct_layout =
+                    need(llvm(ty).and_then(|t| layout.struct_layout(&t.types, t.get()).ok()))?;
                 assert_eq!(
                     fields.len(),
                     struct_layout.field_offsets.len(),
@@ -528,5 +533,5 @@ pub fn simplify_load(
 /// The type of a global's value: its pointer type.
 fn data_value_type(sx: &Sx<'_>, value: crate::llvm_ir::ValueId) -> Option<LlvmType> {
     let data = sx.data?;
-    LlvmType::from_llvm(&data.value(value).ok()?.ty)
+    LlvmType::from_llvm(data.types(), data.value_type(value).ok()?)
 }

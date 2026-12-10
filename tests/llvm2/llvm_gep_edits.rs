@@ -1,10 +1,11 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{DataLayout, GepProperties, IrError, Module, Opcode, Type, decompose_gep};
 use llparse::{llvm_parse, llvm_print};
 use llvm_parse::parse_type;
 
-fn properties(source: &str) -> GepProperties {
+fn properties(module: &mut Module, source: &str) -> GepProperties {
     GepProperties {
-        source_element_type: parse_type(source).unwrap().0,
+        source_element_type: module.intern(&parse_type(source).unwrap().0),
         inbounds: false,
         nusw: false,
         nuw: false,
@@ -48,7 +49,10 @@ fn complete_gep_property_edits_check_paths_and_preserve_links_and_use_orders() {
         ),
     ] {
         assert_eq!(
-            module.set_gep_properties(gep, properties(new_type)),
+            {
+                let p = properties(&mut module, new_type);
+                module.set_gep_properties(gep, p)
+            },
             Err(expected),
             "{new_type}"
         );
@@ -67,9 +71,8 @@ fn complete_gep_property_edits_check_paths_and_preserve_links_and_use_orders() {
             .to_string(),
         "5"
     );
-    module
-        .set_gep_properties(gep, properties("{ i32, [2 x i16] }"))
-        .unwrap();
+    let p = properties(&mut module, "{ i32, [2 x i16] }");
+    module.set_gep_properties(gep, p).unwrap();
     assert_eq!(
         decompose_gep(&module, gep, &layout)
             .unwrap()
@@ -110,29 +113,24 @@ fn gep_properties_can_be_installed_before_inputs_and_named_bodies_exist() {
         .append_instruction(
             entry,
             Opcode::GetElementPtr,
-            Some((Type::Pointer { address_space: 0 }, Some("g".into()))),
+            Some((TypeRef::PTR, Some("g".into()))),
             4,
         )
         .unwrap();
-    module
-        .set_gep_properties(gep, properties("%Pending"))
-        .unwrap();
+    let p = properties(&mut module, "%Pending");
+    module.set_gep_properties(gep, p).unwrap();
     let pending = module.declare_struct("Pending").unwrap();
+    let bytes = module.intern(&parse_type("[2 x i8]").unwrap().0);
     module
-        .define_struct_body(
-            pending,
-            vec![Type::Integer(32), parse_type("[2 x i8]").unwrap().0],
-            false,
-        )
+        .define_struct_body(pending, vec![TypeRef::I32, bytes], false)
         .unwrap();
     let zero = module.add_integer_constant(Type::Integer(64), 0).unwrap();
     let field = module.add_integer_constant(Type::Integer(32), 1).unwrap();
     let element = module.add_integer_constant(Type::Integer(64), 1).unwrap();
     let slots = module.instruction(gep).unwrap().operands().to_vec();
     module.set_operand(slots[0], base).unwrap();
-    module
-        .set_gep_properties(gep, properties("%Pending"))
-        .unwrap();
+    let p = properties(&mut module, "%Pending");
+    module.set_gep_properties(gep, p).unwrap();
     module
         .set_operands(&[(slots[1], zero), (slots[2], field), (slots[3], element)])
         .unwrap();
@@ -159,9 +157,8 @@ fn valid_scalable_vector_source_edits_remain_supported() {
     let mut module = llvm_parse::parse(source).unwrap();
     let (_, function) = module.functions().next().unwrap();
     let gep = module.block(function.blocks()[0]).unwrap().instructions()[0];
-    module
-        .set_gep_properties(gep, properties("<vscale x 4 x i8>"))
-        .unwrap();
+    let p = properties(&mut module, "<vscale x 4 x i8>");
+    module.set_gep_properties(gep, p).unwrap();
     module.verify().unwrap();
     let output = llvm_print::print_module(&module).unwrap();
     assert!(output.contains("getelementptr <vscale x 4 x i8>"));
@@ -200,7 +197,7 @@ fn atomic_gep_rewrites_validate_the_final_properties_and_operands_and_roll_back_
         .map(|value| (value, module.value(value).unwrap().uses().to_vec()))
         .collect();
     let before = llvm_print::print_module(&module).unwrap();
-    let new_properties = properties("{ [4 x i16] }");
+    let new_properties = properties(&mut module, "{ [4 x i16] }");
     assert_eq!(
         module.set_gep_properties(gep, new_properties.clone()),
         Err(IrError::InvalidGep)
@@ -280,12 +277,13 @@ fn atomic_gep_initialization_restores_unfilled_state_on_failure() {
         .append_instruction(
             entry,
             Opcode::GetElementPtr,
-            Some((Type::Pointer { address_space: 0 }, Some("g".into()))),
+            Some((TypeRef::PTR, Some("g".into()))),
             2,
         )
         .unwrap();
+    let p = properties(&mut module, "i8");
     assert_eq!(
-        module.set_gep_properties_and_operands(gep, properties("i8"), &[base, base]),
+        module.set_gep_properties_and_operands(gep, p, &[base, base]),
         Err(IrError::TypeMismatch)
     );
     assert!(module.instruction(gep).unwrap().gep_properties().is_none());
@@ -300,8 +298,9 @@ fn atomic_gep_initialization_restores_unfilled_state_on_failure() {
     assert!(module.value(base).unwrap().uses().is_empty());
     module.verify_links().unwrap();
     let zero = module.add_integer_constant(Type::Integer(64), 0).unwrap();
+    let p = properties(&mut module, "i8");
     module
-        .set_gep_properties_and_operands(gep, properties("i8"), &[base, zero])
+        .set_gep_properties_and_operands(gep, p, &[base, zero])
         .unwrap();
     module
         .append_instruction(entry, Opcode::Ret, None, 0)

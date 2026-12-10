@@ -1,3 +1,5 @@
+use llparse::llvm_ir::TypeRef;
+use llparse::llvm_ir::TypeTable;
 use llparse::llvm_ir::{
     Attribute, AttributeKind, CallingConvention, Constant, FastMathFlags, FcmpPredicate,
     FcmpProperties, InstructionForm, IrError, MetadataNodeData, MetadataValue, Module, Opcode,
@@ -13,19 +15,19 @@ fn module_layout_defaults_resolve_named_types_and_defer_to_explicit_layouts() {
     let pair = Type::Named("Pair".into());
     let layout = DataLayout::for_module_with_default(&module, &fallback);
     assert_eq!(layout.pointer_size_bits(0).unwrap(), 32);
-    assert_eq!(layout.alloc_size(&pair).unwrap(), 12);
+    assert_eq!(layout.alloc_size(TypeTable::fixed(), &pair).unwrap(), 12);
     module.set_target_data_layout(llvm_parse::parse_data_layout("e-p:64:64-i64:64").unwrap());
     let layout = DataLayout::for_module_with_default(&module, &fallback);
     assert_eq!(layout.pointer_size_bits(0).unwrap(), 64);
-    assert_eq!(layout.alloc_size(&pair).unwrap(), 16);
+    assert_eq!(layout.alloc_size(TypeTable::fixed(), &pair).unwrap(), 16);
     module.set_target_data_layout(DataLayout::default());
     let explicit = DataLayout::for_module_with_default(&module, &fallback);
-    assert_eq!(explicit.alloc_size(&pair).unwrap(), 12);
+    assert_eq!(explicit.alloc_size(TypeTable::fixed(), &pair).unwrap(), 12);
     assert_eq!(explicit.pointer_size_bits(0).unwrap(), 64);
     module.clear_target_data_layout();
     assert_eq!(
         DataLayout::for_module_with_default(&module, &fallback)
-            .alloc_size(&pair)
+            .alloc_size(TypeTable::fixed(), &pair)
             .unwrap(),
         12
     );
@@ -82,7 +84,10 @@ fn symbol_modifiers_preserve_target_address_spaces_and_global_kinds() {
         .unwrap();
     assert_eq!(
         module.value(constant).unwrap().ty,
-        Type::Pointer { address_space: 3 }
+        module
+            .types()
+            .lookup(&Type::Pointer { address_space: 3 })
+            .unwrap()
     );
     let other = module
         .add_global_declaration("other", Type::Integer(32), false)
@@ -202,7 +207,7 @@ fn scalable_splats_link_scalar_values_and_reject_cycles_or_wrong_types() {
     let ty = Type::Vector {
         count: 2,
         scalable: true,
-        element: Box::new(Type::Integer(32)),
+        element: TypeRef::I32,
     };
     let scalar = module.add_integer_constant(Type::Integer(32), 7).unwrap();
     let vector = module.add_splat_constant(ty.clone(), scalar).unwrap();
@@ -273,7 +278,7 @@ fn scalable_shuffle_masks_validate_scalar_edits_through_constant_users() {
     let ty = Type::Vector {
         count: 2,
         scalable: true,
-        element: Box::new(Type::Integer(32)),
+        element: TypeRef::I32,
     };
     let first = module
         .add_constant_value(ty.clone(), Constant::Poison)
@@ -284,7 +289,7 @@ fn scalable_shuffle_masks_validate_scalar_edits_through_constant_users() {
             Type::Vector {
                 count: 4,
                 scalable: true,
-                element: Box::new(Type::Integer(32)),
+                element: TypeRef::I32,
             },
             Opcode::ShuffleVector,
             vec![first, second, mask],
@@ -292,7 +297,7 @@ fn scalable_shuffle_masks_validate_scalar_edits_through_constant_users() {
         .unwrap();
     let result = module.instruction(shuffle).unwrap().result.unwrap();
     let undef = module
-        .add_constant_value(module.value(result).unwrap().ty.clone(), Constant::Undef)
+        .add_constant_value(module.value(result).unwrap().ty, Constant::Undef)
         .unwrap();
     module.replace_all_uses(result, undef).unwrap();
     module.erase_instruction(shuffle).unwrap();
@@ -651,12 +656,7 @@ fn printer_derives_slots_after_names_are_removed_and_instructions_change() {
         module.set_name(value, None).unwrap();
     }
     let inserted = module
-        .insert_instruction_before(
-            instructions[0],
-            Opcode::Add,
-            Some((Type::Integer(32), None)),
-            2,
-        )
+        .insert_instruction_before(instructions[0], Opcode::Add, Some((TypeRef::I32, None)), 2)
         .unwrap();
     let result = module.instruction(inserted).unwrap().result.unwrap();
     let slots = module.instruction(inserted).unwrap().operands().to_vec();
@@ -812,20 +812,32 @@ fn untyped_alias_expressions_infer_pointer_address_spaces() {
         .collect();
     assert_eq!(
         module.value(aliases[0].value).unwrap().ty,
-        Type::Pointer { address_space: 3 }
+        module
+            .types()
+            .lookup(&Type::Pointer { address_space: 3 })
+            .unwrap()
     );
     assert_eq!(
         module.value(aliases[1].value).unwrap().ty,
-        Type::Pointer { address_space: 1 }
+        module
+            .types()
+            .lookup(&Type::Pointer { address_space: 1 })
+            .unwrap()
     );
     assert_eq!(
         module.value(aliases[2].value).unwrap().ty,
-        Type::Pointer { address_space: 1 }
+        module
+            .types()
+            .lookup(&Type::Pointer { address_space: 1 })
+            .unwrap()
     );
     let target = module.operand(aliases[0].target).unwrap().value.unwrap();
     assert_eq!(
         module.value(target).unwrap().ty,
-        Type::Pointer { address_space: 3 }
+        module
+            .types()
+            .lookup(&Type::Pointer { address_space: 3 })
+            .unwrap()
     );
     let constant = module.value(target).unwrap().constant.as_ref().unwrap();
     let global = module.globals().next().unwrap().1.value;
@@ -1287,7 +1299,7 @@ fn literal_constants_share_identity_and_use_lists_across_spellings() {
         (
             Type::Array {
                 count: 1,
-                element: Box::new(Type::Integer(8)),
+                element: TypeRef::I8,
             },
             vec!["c\"a\"", "c\"\\61\""],
         ),
@@ -1642,7 +1654,7 @@ fn landingpad_tokens_are_linked_exception_values() {
     let (_, function) = module.functions().nth(2).unwrap();
     let instructions = module.block(function.blocks()[2]).unwrap().instructions();
     let pad = module.instruction(instructions[0]).unwrap().result.unwrap();
-    assert_eq!(module.value(pad).unwrap().ty, Type::Token);
+    assert_eq!(module.value(pad).unwrap().ty, TypeRef::TOKEN);
     assert_eq!(module.value(pad).unwrap().uses().len(), 1);
     let output = llvm_print::print_module(&module).unwrap();
     assert_eq!(
@@ -2031,7 +2043,10 @@ fn symbolic_address_spaces_resolve_from_the_module_layout() {
             .value(module.function(functions[0]).unwrap().value)
             .unwrap()
             .ty,
-        Type::Pointer { address_space: 1 }
+        module
+            .types()
+            .lookup(&Type::Pointer { address_space: 1 })
+            .unwrap()
     );
     let block = module.function(functions[1]).unwrap().blocks()[0];
     let call = module.block(block).unwrap().instructions()[1];
@@ -2078,7 +2093,7 @@ fn calls_keep_explicit_signatures_and_variadic_forwarding() {
     let properties = module.instruction(call).unwrap().call_properties().unwrap();
     assert!(properties.forward_varargs);
     assert!(matches!(
-        properties.function_type,
+        properties.function_type.map(|t| module.ty(t)),
         Some(Type::Function { variadic: true, .. })
     ));
     assert!(llvm_parse::parse_module(source.replace("musttail call", "call")).is_err());
@@ -2101,7 +2116,7 @@ fn inline_assembly_is_a_typed_value_with_call_uses() {
     };
     let assembly = module.inline_asm(id).unwrap();
     assert_eq!(assembly.properties.assembly, b"bswap $0");
-    let signature = assembly.function_type.clone();
+    let signature = assembly.function_type;
     assert_eq!(module.value(target).unwrap().uses(), &[target_slot]);
     let replacement = module
         .add_inline_asm(
@@ -2124,7 +2139,7 @@ fn inline_assembly_is_a_typed_value_with_call_uses() {
     let invalid = module
         .add_inline_asm(
             Type::Function {
-                result: Box::new(Type::Void),
+                result: TypeRef::VOID,
                 parameters: vec![],
                 variadic: false,
             },
@@ -2642,11 +2657,14 @@ fn vector_gep_lanes_follow_base_and_index_operands() {
     let result = module.instruction(first).unwrap().result.unwrap();
     assert_eq!(
         module.value(result).unwrap().ty,
-        Type::Vector {
-            count: 2,
-            scalable: false,
-            element: Box::new(Type::Pointer { address_space: 0 }),
-        }
+        module
+            .types()
+            .lookup(&Type::Vector {
+                count: 2,
+                scalable: false,
+                element: TypeRef::PTR,
+            })
+            .unwrap()
     );
     let base_slot = module.instruction(first).unwrap().operands()[0];
     module.set_operand(base_slot, arguments[1]).unwrap();
@@ -2834,7 +2852,10 @@ fn global_linkage_and_placement_are_typed_and_mutable() {
     );
     assert_eq!(
         module.value(global.value).unwrap().ty,
-        Type::Pointer { address_space: 2 }
+        module
+            .types()
+            .lookup(&Type::Pointer { address_space: 2 })
+            .unwrap()
     );
     let mut properties = global.properties().clone();
     properties.visibility = llparse::llvm_ir::Visibility::Hidden;
@@ -2979,10 +3000,13 @@ fn gep_source_type_flags_and_indices_are_structured() {
     let properties = module.instruction(row).unwrap().gep_properties().unwrap();
     assert_eq!(
         properties.source_element_type,
-        Type::Array {
-            count: 4,
-            element: Box::new(Type::Integer(32))
-        }
+        module
+            .types()
+            .lookup(&Type::Array {
+                count: 4,
+                element: TypeRef::I32
+            })
+            .unwrap()
     );
     assert!(properties.inbounds);
     assert_eq!(
@@ -3400,9 +3424,10 @@ fn named_types_resolve_gep_paths_and_keep_module_order() {
             .type_definition("pair")
             .unwrap()
             .body
-            .as_ref()
-            .unwrap()
-            .to_string(),
+            .map(|body| llvm_print::display_type_ref(&module, body)
+                .unwrap()
+                .to_string())
+            .unwrap(),
         "{ i32, [4 x i64] }"
     );
     let wrong_field = source.replace("i32 1, i64 2", "i32 2, i64 2");
@@ -4037,7 +4062,10 @@ fn alloca_instructions_link_counts_and_keep_typed_properties() {
             .value(module.instruction(elsewhere).unwrap().result.unwrap())
             .unwrap()
             .ty,
-        Type::Pointer { address_space: 5 }
+        module
+            .types()
+            .lookup(&Type::Pointer { address_space: 5 })
+            .unwrap()
     );
     let slot = module.instruction(variable).unwrap().operands()[0];
     assert_eq!(module.set_operand(slot, count), Ok(()));
@@ -4176,7 +4204,10 @@ fn blockaddresses_share_identity_and_follow_function_address_spaces() {
     assert_eq!(module.value(constant).unwrap().uses().len(), 2);
     assert_eq!(
         module.value(constant).unwrap().ty,
-        Type::Pointer { address_space: 5 }
+        module
+            .types()
+            .lookup(&Type::Pointer { address_space: 5 })
+            .unwrap()
     );
     assert_eq!(
         module.add_block_address_constant(function, one),
@@ -4422,11 +4453,14 @@ fn vector_icmp_and_select_use_typed_lanes() {
     let compare_result = module.instruction(compare).unwrap().result.unwrap();
     assert_eq!(
         module.value(compare_result).unwrap().ty,
-        Type::Vector {
-            count: 4,
-            scalable: false,
-            element: Box::new(Type::Integer(1))
-        }
+        module
+            .types()
+            .lookup(&Type::Vector {
+                count: 4,
+                scalable: false,
+                element: TypeRef::I1
+            })
+            .unwrap()
     );
     let data_value = vector_function.arguments()[0];
     let condition_slot = module.instruction(select).unwrap().operands()[0];
@@ -4492,7 +4526,7 @@ fn insertion_and_cfg_queries_keep_instruction_handles_stable() {
         .insert_instruction_before(
             ret,
             Opcode::Add,
-            Some((Type::Integer(64), Some("extra".into()))),
+            Some((TypeRef::I64, Some("extra".into()))),
             2,
         )
         .unwrap();
@@ -4646,7 +4680,7 @@ fn values_track_each_operand_use_and_replacement() {
         .append_instruction(
             block,
             Opcode::Add,
-            Some((Type::Integer(32), Some("sum".into()))),
+            Some((TypeRef::I32, Some("sum".into()))),
             2,
         )
         .unwrap();
@@ -4681,7 +4715,7 @@ fn forward_and_backedge_values_and_erasure() {
         .append_instruction(
             block,
             Opcode::Phi,
-            Some((Type::Integer(64), Some("i".into()))),
+            Some((TypeRef::I64, Some("i".into()))),
             2,
         )
         .unwrap();
@@ -4689,7 +4723,7 @@ fn forward_and_backedge_values_and_erasure() {
         .append_instruction(
             block,
             Opcode::Add,
-            Some((Type::Integer(64), Some("next".into()))),
+            Some((TypeRef::I64, Some("next".into()))),
             2,
         )
         .unwrap();
@@ -4732,7 +4766,7 @@ fn handles_and_local_values_cannot_cross_modules_or_functions() {
         .add_argument(other_function, Type::Integer(8), None)
         .unwrap();
     let instruction = first
-        .append_instruction(first_block, Opcode::Add, Some((Type::Integer(8), None)), 2)
+        .append_instruction(first_block, Opcode::Add, Some((TypeRef::I8, None)), 2)
         .unwrap();
     let operand = first.instruction(instruction).unwrap().operands()[0];
     assert_eq!(
@@ -4764,12 +4798,12 @@ fn instruction_contracts_reject_invalid_edits_without_changing_links() {
     let wrong = module.add_constant(Type::Integer(1)).unwrap();
     let label = module.block(block).unwrap().value;
     assert_eq!(
-        module.append_instruction(block, Opcode::Add, Some((Type::Integer(32), None)), 1),
+        module.append_instruction(block, Opcode::Add, Some((TypeRef::I32, None)), 1),
         Err(IrError::InvalidOperandCount)
     );
     assert!(module.block(block).unwrap().instructions().is_empty());
     let add = module
-        .append_instruction(block, Opcode::Add, Some((Type::Integer(32), None)), 2)
+        .append_instruction(block, Opcode::Add, Some((TypeRef::I32, None)), 2)
         .unwrap();
     assert_eq!(
         module.instruction_form(add),

@@ -553,7 +553,7 @@ impl Selector<'_> {
     fn known_float_bits(&self, value: ValueId) -> Option<u128> {
         let ty = matchers::value_type(self.cx, value);
         if let Some(text) = matchers::float_constant(self.cx, value) {
-            return crate::llvm_text::floating::parse_value_literal(&ty.to_llvm()?, text);
+            return crate::llvm_text::floating::parse_value_literal(ty.to_llvm()?.get(), text);
         }
         if !matchers::matches(self.cx, value, &[GenericOp::Load]) {
             return None;
@@ -589,7 +589,7 @@ impl Selector<'_> {
         }
         // The pool spells the constant as LLVM IR does (`0x7FF0000000000000`).
         let literal = rest.get(1)?.trim_end_matches(',');
-        crate::llvm_text::floating::parse_floating_bits(&ty.to_llvm()?, literal)
+        crate::llvm_text::floating::parse_floating_bits(ty.to_llvm()?.get(), literal)
     }
 
     /// The bits of a float in a general register: an immediate for a known constant, which needs

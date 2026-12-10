@@ -239,7 +239,7 @@ pub fn call_order_of(
         name.as_deref(),
         &attributes,
         !properties.operand_bundles.is_empty(),
-        properties.return_type == Type::Void,
+        properties.return_type == crate::llvm_ir::TypeRef::VOID,
     ))
 }
 
@@ -412,11 +412,14 @@ pub fn library_function(
         return None;
     }
     let declared = crate::mir::LlvmType::Function {
-        result: Box::new(crate::mir::LlvmType::from_llvm(&declaration.return_type)?),
+        result: Box::new(crate::mir::LlvmType::from_llvm(
+            data.types(),
+            data.ty(declaration.return_type),
+        )?),
         parameters: declaration
             .arguments()
             .iter()
-            .map(|&a| crate::mir::LlvmType::from_llvm(&data.value(a).ok()?.ty))
+            .map(|&a| crate::mir::LlvmType::from_llvm(data.types(), data.value_type(a).ok()?))
             .collect::<Option<_>>()?,
         variadic: declaration.variadic,
     };

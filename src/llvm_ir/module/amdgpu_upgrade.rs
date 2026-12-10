@@ -29,7 +29,7 @@ impl LegacyAtomic {
 impl Module {
     fn legacy_atomic_order(&self, value: ValueId) -> Result<AtomicOrdering, IrError> {
         let value = self.value(value)?;
-        let code = match (&value.ty, &value.constant) {
+        let code = match (&self.types[value.ty], &value.constant) {
             (Type::Integer(1), Some(Constant::Bool(value))) => Some(u64::from(*value)),
             (Type::Integer(bits), Some(Constant::Integer(value))) => {
                 let raw = value.to_bigint();
@@ -110,7 +110,7 @@ impl Module {
                 let flag = self.value(input(operands.arguments[4])?)?;
                 let volatile = !matches!(&flag.constant, Some(Constant::Bool(false)))
                     && !matches!(&flag.constant, Some(Constant::Integer(value)) if value.to_bigint() == BigInt::from(0));
-                let bits = self.atomic_access_size_bits(&self.value(value)?.ty, false)?;
+                let bits = self.atomic_access_size_bits(self.value_type(value)?, false)?;
                 let properties = AtomicRmwProperties {
                     operation: kind.operation(),
                     volatile,

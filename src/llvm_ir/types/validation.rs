@@ -1,4 +1,5 @@
 use super::Type;
+use crate::llvm_ir::TypeTable;
 use std::fmt;
 
 /// A structural type error, independent of named-type lookup or data layout.
@@ -66,7 +67,7 @@ impl Type {
 
     /// Validate widths, counts, and contained-type kinds. Named references are
     /// leaves: this does not resolve their definitions or require sized types.
-    pub fn validate(&self) -> Result<(), TypeValidationError> {
+    pub fn validate(&self, types: &TypeTable) -> Result<(), TypeValidationError> {
         use TypeValidationError as Error;
         let mut pending = vec![self];
         while let Some(ty) = pending.pop() {
@@ -82,8 +83,9 @@ impl Type {
                     return Err(Error::AddressSpace(*address_space));
                 }
                 Self::TypedPointer { pointee, .. } => {
+                    let pointee = &types[*pointee];
                     if matches!(
-                        pointee.as_ref(),
+                        pointee,
                         Self::Void | Self::Label | Self::Metadata | Self::Token | Self::X86Amx
                     ) {
                         return Err(Error::PointerElement);
@@ -94,8 +96,9 @@ impl Type {
                     if !(1..=u64::from(u32::MAX)).contains(count) {
                         return Err(Error::VectorLength(*count));
                     }
+                    let element = &types[*element];
                     if !matches!(
-                        element.as_ref(),
+                        element,
                         Self::Integer(_)
                             | Self::Byte(_)
                             | Self::Half
@@ -115,13 +118,15 @@ impl Type {
                     pending.push(element);
                 }
                 Self::Array { element, .. } => {
-                    if !valid_struct_element(element) || matches!(element.as_ref(), Self::X86Amx) {
+                    let element = &types[*element];
+                    if !valid_struct_element(element) || matches!(element, Self::X86Amx) {
                         return Err(Error::ArrayElement);
                     }
                     pending.push(element);
                 }
                 Self::Struct { fields, .. } => {
                     for (index, field) in fields.iter().enumerate() {
+                        let field = &types[*field];
                         if !valid_struct_element(field) {
                             return Err(Error::StructElement(index));
                         }
@@ -131,11 +136,13 @@ impl Type {
                 Self::Function {
                     result, parameters, ..
                 } => {
+                    let result = &types[*result];
                     if !result.is_valid_return_type() {
                         return Err(Error::FunctionResult);
                     }
                     pending.push(result);
                     for (index, parameter) in parameters.iter().enumerate() {
+                        let parameter = &types[*parameter];
                         if !parameter.is_first_class() {
                             return Err(Error::FunctionArgument(index));
                         }
@@ -144,7 +151,7 @@ impl Type {
                 }
                 Self::TargetExt {
                     type_parameters, ..
-                } => pending.extend(type_parameters),
+                } => pending.extend(type_parameters.iter().map(|parameter| &types[*parameter])),
                 _ => {}
             }
         }

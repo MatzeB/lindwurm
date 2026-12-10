@@ -32,7 +32,7 @@ impl Module {
             let value = self.value(id)?;
             let constant = value.constant.as_ref().unwrap();
             if let Some(key) = LiteralConstantKey::new(constant) {
-                let key = (value.ty.clone(), key);
+                let key = (value.ty, key);
                 // Alias binding can give separate stable literal handles the
                 // same normalized key. Only retire a mapping owned by this ID.
                 if self.literal_constants.get(&key) == Some(&id) {
@@ -87,10 +87,7 @@ impl Module {
         let mut literal_replacements: HashMap<_, Option<ValueId>> =
             literals.into_iter().map(|key| (key, None)).collect();
         if !literal_replacements.is_empty() {
-            let types: HashSet<_> = literal_replacements
-                .keys()
-                .map(|(ty, _)| ty.clone())
-                .collect();
+            let types: HashSet<_> = literal_replacements.keys().map(|(ty, _)| *ty).collect();
             for (slot, value) in self.values.iter().enumerate() {
                 let id = ValueId {
                     module: self.id,
@@ -103,8 +100,7 @@ impl Module {
                     continue;
                 }
                 if let Some(key) = value.constant.as_ref().and_then(LiteralConstantKey::new)
-                    && let Some(replacement) =
-                        literal_replacements.get_mut(&(value.ty.clone(), key))
+                    && let Some(replacement) = literal_replacements.get_mut(&(value.ty, key))
                     && replacement.is_none()
                 {
                     *replacement = Some(id);

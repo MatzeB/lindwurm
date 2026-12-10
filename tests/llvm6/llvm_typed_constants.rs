@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{Constant, IntegerValue, Module, Type};
 use llparse::{llvm_parse, llvm_print};
 use num_bigint::BigInt;
@@ -120,15 +121,15 @@ fn zero_initializers_normalize_without_parsing_and_keep_exact_float_bits() {
     for ty in [
         Type::Array {
             count: 3,
-            element: Box::new(Type::Integer(8)),
+            element: TypeRef::I8,
         },
         Type::Vector {
             count: 4,
             scalable: true,
-            element: Box::new(Type::Integer(32)),
+            element: TypeRef::I32,
         },
         Type::Struct {
-            fields: vec![Type::Double, Type::Integer(32)],
+            fields: vec![TypeRef::DOUBLE, TypeRef::I32],
             packed: false,
         },
     ] {
@@ -154,7 +155,7 @@ fn typed_integer_builder_rejects_noninteger_and_invalid_types_without_values() {
         Type::Vector {
             count: 2,
             scalable: false,
-            element: Box::new(Type::Integer(32)),
+            element: TypeRef::I32,
         },
     ] {
         assert!(module.add_integer_constant(ty, 1).is_err());

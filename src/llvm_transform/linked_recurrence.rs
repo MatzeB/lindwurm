@@ -64,7 +64,7 @@ pub(super) fn analyze_affine_recurrences_impl(
                 break;
             }
             let phi_value = instruction.result.ok_or(IrError::InvalidPhi)?;
-            let Type::Integer(bits) = module.value(phi_value)?.ty else {
+            let Type::Integer(bits) = *module.value_type(phi_value)? else {
                 continue;
             };
             let inputs = instruction.phi_incomings().ok_or(IrError::InvalidPhi)?;
@@ -89,7 +89,7 @@ pub(super) fn analyze_affine_recurrences_impl(
             };
             let update_instruction = module.instruction(update)?;
             if update_instruction.parent != latch
-                || module.value(backedge)?.ty != Type::Integer(bits)
+                || *module.value_type(backedge)? != Type::Integer(bits)
                 || !matches!(update_instruction.opcode, Opcode::Add | Opcode::Sub)
             {
                 continue;

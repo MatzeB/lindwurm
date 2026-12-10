@@ -24,7 +24,7 @@ use crate::llvm_ir::{
     CaptureClause, CaptureComponent, CaptureLocation, InitializationRange, MemoryAccess,
     MemoryEffects, MemoryLocation,
 };
-use crate::llvm_ir::{ComdatName, TypeName, ValueName};
+use crate::llvm_ir::{ComdatName, TypeName, TypeRef, TypeTable, ValueName};
 use crate::llvm_parse::text_order;
 use crate::llvm_parse::{
     AddressSpaces, decode_llvm_bytes,
@@ -44,24 +44,25 @@ fn module_address_spaces(graph: &Module) -> AddressSpaces {
     }
 }
 
-fn parse_type(text: &[u8]) -> Result<(Type, usize), TypeError> {
-    parse_graph_type(text, AddressSpaces::default())
+fn parse_type(types: &mut TypeTable, text: &[u8]) -> Result<(TypeRef, usize), TypeError> {
+    parse_graph_type(types, text, AddressSpaces::default())
 }
 
 fn parse_graph_type(
+    types: &mut TypeTable,
     text: &[u8],
     address_spaces: AddressSpaces,
-) -> Result<(Type, usize), TypeError> {
-    let (ty, consumed) = parse_source_type_with_address_spaces(text, address_spaces)?;
-    Ok((ty.into_opaque_pointers(), consumed))
+) -> Result<(TypeRef, usize), TypeError> {
+    let (ty, consumed) = parse_source_type_with_address_spaces(types, text, address_spaces)?;
+    Ok((Type::into_opaque_pointers(types, ty), consumed))
 }
 
 fn parse_context_type(
     text: &[u8],
     spaces: AddressSpaces,
-    graph: &Module,
-) -> Result<(Type, usize), TypeError> {
-    let (ty, consumed) = parse_graph_type(text, spaces)?;
+    graph: &mut Module,
+) -> Result<(TypeRef, usize), TypeError> {
+    let (ty, consumed) = parse_graph_type(graph.types_mut(), text, spaces)?;
     let ty = graph.prepare_type(ty).map_err(|err| TypeError {
         offset: 0,
         message: format!("{err:?}"),
@@ -73,7 +74,7 @@ fn context_typed_value(
     text: &[u8],
     line: usize,
     spaces: AddressSpaces,
-    graph: &Module,
+    graph: &mut Module,
 ) -> Result<TypedOperand, ParseError> {
     let (ty, consumed) =
         parse_context_type(text, spaces, graph).map_err(|err| error(line, err.to_string()))?;
@@ -139,18 +140,18 @@ fn source_value_name(
     }
 }
 
-type TypedOperand = (Type, Vec<u8>);
+type TypedOperand = (TypeRef, Vec<u8>);
 
 struct ParsedHeader {
     name: ValueName,
-    return_type: Type,
-    parameters: Vec<(Type, Option<ValueName>, Vec<Attribute>)>,
+    return_type: TypeRef,
+    parameters: Vec<(TypeRef, Option<ValueName>, Vec<Attribute>)>,
     variadic: bool,
     declaration: bool,
     calling_convention: CallingConvention,
     properties: FunctionProperties,
     comdat: Option<ComdatName>,
-    data: Vec<(FunctionDataKind, Type, Vec<u8>)>,
+    data: Vec<(FunctionDataKind, TypeRef, Vec<u8>)>,
     metadata: Vec<(MetadataName, Vec<u8>)>,
     attributes: Vec<Attribute>,
     return_attributes: Vec<Attribute>,
@@ -160,7 +161,7 @@ struct ParsedHeader {
 struct ParsedInstruction {
     name: Option<ValueName>,
     opcode: Opcode,
-    result_type: Option<Type>,
+    result_type: Option<TypeRef>,
     operands: Vec<TypedOperand>,
     flags: IntegerFlags,
     fast_math_flags: FastMathFlags,
@@ -206,7 +207,7 @@ struct PendingDebugRecord {
 }
 
 enum ParsedUseListTarget {
-    Value(Type, Vec<u8>),
+    Value(TypeRef, Vec<u8>),
     Block {
         function: ValueName,
         block: ValueName,
@@ -256,10 +257,12 @@ fn parse_use_list_order(
             block: parsed_value_name(block, line, "block", false)?,
         }
     } else {
+        let spaces = module_address_spaces(graph);
         let (ty, value) = typed_value_with_address_spaces(
+            graph.types_mut(),
             fields[0].trim_ascii(),
             line,
-            module_address_spaces(graph),
+            spaces,
         )?;
         ParsedUseListTarget::Value(ty, value)
     };
@@ -294,7 +297,7 @@ fn parse_use_list_order(
     })
 }
 
-fn intrinsic_type_suffix(ty: &Type) -> String {
+fn intrinsic_type_suffix(types: &TypeTable, ty: &Type) -> String {
     match ty {
         Type::Integer(bits) | Type::Byte(bits) => format!("i{bits}"),
         Type::Pointer { address_space } | Type::TypedPointer { address_space, .. } => {
@@ -307,9 +310,11 @@ fn intrinsic_type_suffix(ty: &Type) -> String {
         } => format!(
             "{}{count}{}",
             if *scalable { "nxv" } else { "v" },
-            intrinsic_type_suffix(element)
+            intrinsic_type_suffix(types, &types[*element])
         ),
-        Type::Array { count, element } => format!("a{count}{}", intrinsic_type_suffix(element)),
+        Type::Array { count, element } => {
+            format!("a{count}{}", intrinsic_type_suffix(types, &types[*element]))
+        }
         Type::Half => "f16".into(),
         Type::BFloat => "bf16".into(),
         Type::Float => "f32".into(),
@@ -364,14 +369,14 @@ fn infer_intrinsic_declarations(
                     groups.push((name.clone(), Vec::new()));
                     groups.len() - 1
                 });
-            let prototype = properties
-                .function_type
-                .clone()
-                .unwrap_or_else(|| Type::Function {
-                    result: Box::new(properties.return_type.clone()),
+            let prototype = properties.function_type.map_or_else(
+                || Type::Function {
+                    result: properties.return_type,
                     parameters: properties.argument_types.clone(),
                     variadic: false,
-                });
+                },
+                |ty| graph.ty(ty).clone(),
+            );
             let signatures = &mut groups[group_index].1;
             if let Some(signature) = signatures
                 .iter_mut()
@@ -404,10 +409,10 @@ fn infer_intrinsic_declarations(
                     "invalid inferred intrinsic prototype",
                 ));
             };
-            let overloaded_type = if *result != Type::Void {
-                result.as_ref()
+            let overloaded_type = if result != TypeRef::VOID {
+                result
             } else {
-                parameters.first().unwrap_or(&Type::Void)
+                parameters.first().copied().unwrap_or(TypeRef::VOID)
             };
             let name = if overloaded {
                 // The suffix replaces one the name was written with.
@@ -418,7 +423,7 @@ fn infer_intrinsic_declarations(
                 [
                     base,
                     b".",
-                    intrinsic_type_suffix(overloaded_type).as_bytes(),
+                    intrinsic_type_suffix(graph.types(), graph.ty(overloaded_type)).as_bytes(),
                 ]
                 .concat()
             } else {
@@ -427,14 +432,14 @@ fn infer_intrinsic_declarations(
             let value = if let Some(&value) = globals.get(&ValueName::from(name.clone())) {
                 let compatible = if let ValueKind::Function(id) = graph.value(value).unwrap().kind {
                     let target = graph.function(id).unwrap();
-                    target.return_type == *result
+                    target.return_type == result
                         && target.variadic == variadic
                         && target.arguments().len() == parameters.len()
                         && target
                             .arguments()
                             .iter()
                             .zip(&parameters)
-                            .all(|(&argument, ty)| &graph.value(argument).unwrap().ty == ty)
+                            .all(|(&argument, ty)| graph.value(argument).unwrap().ty == *ty)
                         && target.properties().address_space == signature.address_space
                 } else {
                     false
@@ -451,7 +456,7 @@ fn infer_intrinsic_declarations(
                 value
             } else {
                 let function = graph
-                    .add_implicit_function_signature(name.clone().into(), *result, variadic)
+                    .add_implicit_function_signature(name.clone().into(), result, variadic)
                     .map_err(|err| error(signature.line, format!("{err:?}")))?;
                 graph
                     .set_function_properties(
@@ -481,7 +486,7 @@ fn infer_intrinsic_declarations(
 
 struct PendingGlobal {
     slot: crate::llvm_ir::OperandId,
-    ty: Type,
+    ty: TypeRef,
     spelling: Vec<u8>,
     line: usize,
     /// The named types defined when it was read (`text_order`).
@@ -492,7 +497,7 @@ struct PendingGlobal {
 
 struct PendingIndirectSymbol {
     slot: OperandId,
-    ty: Type,
+    ty: TypeRef,
     spelling: Vec<u8>,
     line: usize,
     /// The named types defined when it was read (`text_order`).
@@ -502,8 +507,8 @@ struct PendingIndirectSymbol {
 struct ParsedIndirectSymbol {
     name: ValueName,
     kind: IndirectSymbolKind,
-    value_type: Type,
-    target_type: Type,
+    value_type: TypeRef,
+    target_type: TypeRef,
     target: Vec<u8>,
     properties: IndirectSymbolProperties,
     metadata: Vec<(MetadataName, Vec<u8>)>,
@@ -511,7 +516,7 @@ struct ParsedIndirectSymbol {
 
 struct ParsedGlobal {
     name: ValueName,
-    ty: Type,
+    ty: TypeRef,
     constant: bool,
     initializer: Option<Vec<u8>>,
     alignment: Option<u64>,
@@ -636,11 +641,12 @@ fn written_argument(argument: &[u8]) -> Vec<u8> {
 }
 
 fn parse_attribute(
+    types: &mut TypeTable,
     token: &[u8],
     line: usize,
     spaces: AddressSpaces,
 ) -> Result<Attribute, ParseError> {
-    match parse_known_attribute(token, line, spaces) {
+    match parse_known_attribute(types, token, line, spaces) {
         Err(failure) => {
             let (name, argument) = match token.split_once_at(b'(') {
                 Some((name, argument)) => (name.trim_ascii_end(), argument.strip_suffix(b")")),
@@ -664,6 +670,7 @@ fn parse_attribute(
 }
 
 fn parse_known_attribute(
+    types: &mut TypeTable,
     token: &[u8],
     line: usize,
     spaces: AddressSpaces,
@@ -827,8 +834,9 @@ fn parse_known_attribute(
                 Some(Attribute::Initializes(ranges))
             }
             "range" => {
-                let (ty, consumed) = parse_type(arg).map_err(|err| error(line, err.to_string()))?;
-                let Type::Integer(bit_width) = ty else {
+                let (ty, consumed) =
+                    parse_type(types, arg).map_err(|err| error(line, err.to_string()))?;
+                let Type::Integer(bit_width) = types[ty] else {
                     return Err(error(line, "range requires integer type"));
                 };
                 let (lower, upper) = arg[consumed..]
@@ -892,7 +900,7 @@ fn parse_known_attribute(
                 value,
             });
         }
-        if let Ok((ty, consumed)) = parse_graph_type(arg, spaces)
+        if let Ok((ty, consumed)) = parse_graph_type(types, arg, spaces)
             && consumed == arg.len()
         {
             return Ok(Attribute::Type {
@@ -923,6 +931,7 @@ fn parse_known_attribute(
 }
 
 fn parse_attribute_suffix(
+    types: &mut TypeTable,
     text: &[u8],
     line: usize,
     groups: &mut Vec<u64>,
@@ -941,13 +950,14 @@ fn parse_attribute_suffix(
             );
             index += 1;
         } else {
-            attributes.push(take_attribute(&tokens, &mut index, line, spaces)?);
+            attributes.push(take_attribute(types, &tokens, &mut index, line, spaces)?);
         }
     }
     Ok(())
 }
 
 fn take_attribute(
+    types: &mut TypeTable,
     tokens: &[&[u8]],
     index: &mut usize,
     line: usize,
@@ -970,12 +980,12 @@ fn take_attribute(
             value,
         });
     }
-    parse_attribute(token, line, spaces)
+    parse_attribute(types, token, line, spaces)
 }
 
 struct PendingMetadataValue {
     slot: OperandId,
-    ty: Type,
+    ty: TypeRef,
     spelling: Vec<u8>,
     line: usize,
     locals: Option<Locals>,
@@ -1097,7 +1107,6 @@ fn parse_metadata_value(
     bare_tuple: bool,
 ) -> Result<MetadataValue, ParseError> {
     let spaces = module_address_spaces(graph);
-    let parse_type = |text: &[u8]| parse_graph_type(text, spaces);
     if text == b"null" {
         return Ok(MetadataValue::Null);
     }
@@ -1130,7 +1139,7 @@ fn parse_metadata_value(
     if let Some(integer) = parse_decimal_integer(text) {
         return Ok(MetadataValue::Integer(integer));
     }
-    if let Ok((ty, consumed)) = parse_type(text) {
+    if let Ok((ty, consumed)) = parse_graph_type(graph.types_mut(), text, spaces) {
         let spelling = text[consumed..].trim_ascii();
         if !spelling.is_empty() {
             let slot = graph
@@ -1138,7 +1147,7 @@ fn parse_metadata_value(
                 .map_err(|err| error(line, format!("{err:?}")))?;
             pending.push(PendingMetadataValue {
                 slot,
-                ty: ty.clone(),
+                ty,
                 spelling: spelling.to_vec(),
                 line,
                 locals: None,
@@ -1186,7 +1195,7 @@ fn resolve_metadata_operand(
                 .get(&name)
                 .ok_or_else(|| error(line, format!("unknown metadata value %{name}")))?
         } else {
-            resolve_constant(graph, globals, ty.clone(), value, line)?
+            resolve_constant(graph, globals, ty, value, line)?
         };
         if graph.value(target).unwrap().ty != ty {
             return Err(error(line, "metadata value type mismatch"));
@@ -1218,12 +1227,13 @@ fn resolve_metadata_operand(
 }
 
 fn typed_value_with_address_spaces(
+    types: &mut TypeTable,
     text: &[u8],
     line: usize,
     address_spaces: AddressSpaces,
 ) -> Result<TypedOperand, ParseError> {
-    let (ty, consumed) =
-        parse_graph_type(text, address_spaces).map_err(|err| error(line, err.to_string()))?;
+    let (ty, consumed) = parse_graph_type(types, text, address_spaces)
+        .map_err(|err| error(line, err.to_string()))?;
     let value = text[consumed..].trim_ascii();
     if value.is_empty() {
         return Err(error(line, "expected one LLVM value"));
@@ -1231,9 +1241,9 @@ fn typed_value_with_address_spaces(
     Ok((ty, value.to_vec()))
 }
 
-fn floating_type(ty: &Type) -> bool {
+fn floating_type(types: &TypeTable, ty: &Type) -> bool {
     match ty {
-        Type::Vector { element, .. } => floating_type(element),
+        Type::Vector { element, .. } => floating_type(types, &types[*element]),
         Type::Half
         | Type::BFloat
         | Type::Float
@@ -1245,23 +1255,23 @@ fn floating_type(ty: &Type) -> bool {
     }
 }
 
-fn floating_comparison_type(ty: &Type) -> Option<Type> {
+fn floating_comparison_type(types: &TypeTable, ty: &Type) -> Option<Type> {
     match ty {
         Type::Vector {
             count,
             scalable,
             element,
-        } if floating_type(element) => Some(Type::Vector {
+        } if floating_type(types, &types[*element]) => Some(Type::Vector {
             count: *count,
             scalable: *scalable,
-            element: Box::new(Type::Integer(1)),
+            element: TypeRef::I1,
         }),
-        ty if floating_type(ty) => Some(Type::Integer(1)),
+        ty if floating_type(types, ty) => Some(Type::Integer(1)),
         _ => None,
     }
 }
 
-fn gep_shape(ty: &Type, pointer: bool) -> Option<Option<(u64, bool)>> {
+fn gep_shape(types: &TypeTable, ty: &Type, pointer: bool) -> Option<Option<(u64, bool)>> {
     let scalar = if pointer {
         matches!(ty, Type::Pointer { .. })
     } else {
@@ -1275,8 +1285,8 @@ fn gep_shape(ty: &Type, pointer: bool) -> Option<Option<(u64, bool)>> {
             count,
             scalable,
             element,
-        } if (pointer && matches!(element.as_ref(), Type::Pointer { .. }))
-            || (!pointer && matches!(element.as_ref(), Type::Integer(_))) =>
+        } if (pointer && matches!(types[*element], Type::Pointer { .. }))
+            || (!pointer && matches!(types[*element], Type::Integer(_))) =>
         {
             Some(Some((*count, *scalable)))
         }
@@ -1332,7 +1342,7 @@ fn parse_gep_flags(mut rest: &[u8], line: usize) -> Result<(bool, bool, bool, &[
 fn resolve_constant(
     graph: &mut Module,
     symbols: &HashMap<ValueName, ValueId>,
-    ty: Type,
+    ty: TypeRef,
     spelling: &[u8],
     line: usize,
 ) -> Result<ValueId, ParseError> {
@@ -1354,7 +1364,7 @@ fn resolve_constant(
 fn resolve_constant_inner(
     graph: &mut Module,
     symbols: &HashMap<ValueName, ValueId>,
-    ty: Type,
+    ty: TypeRef,
     spelling: &[u8],
     line: usize,
 ) -> Result<ValueId, ParseError> {
@@ -1363,7 +1373,7 @@ fn resolve_constant_inner(
         .map_err(|err| error(line, format!("{err:?}")))?;
     let spaces = module_address_spaces(graph);
     let spelling = spelling.trim_ascii();
-    if text_order::is_opaque_struct(graph, &ty) {
+    if text_order::is_opaque_struct(graph, graph.ty(ty)) {
         check_opaque_struct_constant(graph, symbols, spelling, line)?;
     }
     let opcode_end = spelling
@@ -1452,7 +1462,10 @@ fn resolve_constant_inner(
         ("no_cfi ", SymbolModifierKind::NoCfi),
     ] {
         if let Some(target) = spelling.strip_prefix(prefix.as_bytes()) {
-            if !matches!(ty, Type::Pointer { .. } | Type::TypedPointer { .. }) {
+            if !matches!(
+                graph.ty(ty),
+                Type::Pointer { .. } | Type::TypedPointer { .. }
+            ) {
                 return Err(error(line, "symbol modifier requires ptr type"));
             }
             let value = resolve_constant(graph, symbols, ty, target, line)?;
@@ -1465,7 +1478,7 @@ fn resolve_constant_inner(
         .strip_prefix(b"ptrauth (")
         .and_then(|text| text.strip_suffix(b")"))
     {
-        if ty != (Type::Pointer { address_space: 0 }) {
+        if *graph.ty(ty) != (Type::Pointer { address_space: 0 }) {
             return Err(error(line, "ptrauth requires ptr type"));
         }
         let mut values = Vec::new();
@@ -1543,7 +1556,11 @@ fn resolve_constant_inner(
         for field in [left, right] {
             let (operand_type, spelling) =
                 context_typed_value(field.trim_ascii(), line, spaces, graph)?;
-            if predicate.result_type(&operand_type).as_ref() != Some(&ty) {
+            if predicate
+                .result_type(graph.types(), graph.ty(operand_type))
+                .as_ref()
+                != Some(graph.ty(ty))
+            {
                 return Err(error(line, "comparison constant result type mismatch"));
             }
             operands.push(resolve_constant(
@@ -1568,7 +1585,7 @@ fn resolve_constant_inner(
     ) = opcode
     {
         let ((source_type, source), destination_type) =
-            parse_constant_cast_parts(arguments, line, spaces)?;
+            parse_constant_cast_parts(graph.types_mut(), arguments, line, spaces)?;
         let destination_type = graph
             .prepare_type(destination_type)
             .map_err(|err| error(line, format!("{err:?}")))?;
@@ -1580,16 +1597,16 @@ fn resolve_constant_inner(
             .add_cast_constant(ty, opcode, value)
             .map_err(|err| error(line, format!("{err:?}")));
     }
-    if let Some(constant) = parse_literal_constant(&ty, spelling) {
+    if let Some(constant) = parse_literal_constant(graph.types(), graph.ty(ty), spelling) {
         return graph
             .add_constant_value(ty, constant)
             .map_err(|err| error(line, format!("{err:?}")));
     }
     let resolved = graph
-        .resolve_type(&ty)
+        .resolve_type(graph.ty(ty))
         .map_err(|err| error(line, format!("{err:?}")))?
         .clone();
-    if let Some(constant) = parse_literal_constant(&resolved, spelling) {
+    if let Some(constant) = parse_literal_constant(graph.types(), &resolved, spelling) {
         return graph
             .add_constant_value(ty, constant)
             .map_err(|err| error(line, format!("{err:?}")));
@@ -1600,7 +1617,7 @@ fn resolve_constant_inner(
             .and_then(|text| text.strip_suffix(b")"))
     {
         let (actual, source) = context_typed_value(contents, line, spaces, graph)?;
-        if actual != **element {
+        if actual != *element {
             return Err(error(line, "splat element type mismatch"));
         }
         let value = resolve_constant(graph, symbols, actual, &source, line)?;
@@ -1608,7 +1625,7 @@ fn resolve_constant_inner(
             .add_splat_constant(ty, value)
             .map_err(|err| error(line, format!("{err:?}")));
     }
-    let (contents, field_types): (&[u8], Vec<Type>) = match &resolved {
+    let (contents, field_types): (&[u8], Vec<TypeRef>) = match &resolved {
         Type::Array { count, element } => {
             let contents = spelling
                 .strip_prefix(b"[")
@@ -1616,7 +1633,7 @@ fn resolve_constant_inner(
                 .ok_or_else(|| error(line, "expected array constant"))?;
             let count =
                 usize::try_from(*count).map_err(|_| error(line, "array constant too large"))?;
-            (contents, vec![*element.clone(); count])
+            (contents, vec![*element; count])
         }
         Type::Vector {
             count,
@@ -1629,7 +1646,7 @@ fn resolve_constant_inner(
                 .ok_or_else(|| error(line, "expected vector constant"))?;
             let count =
                 usize::try_from(*count).map_err(|_| error(line, "vector constant too large"))?;
-            (contents, vec![*element.clone(); count])
+            (contents, vec![*element; count])
         }
         Type::Struct { fields, packed } => {
             let Some((elements, spelled_packed)) = struct_constant_elements(spelling) else {
@@ -1783,10 +1800,11 @@ fn check_opaque_struct_constant(
 }
 
 fn parse_constant_cast_parts(
+    types: &mut TypeTable,
     arguments: &[u8],
     line: usize,
     spaces: AddressSpaces,
-) -> Result<(TypedOperand, Type), ParseError> {
+) -> Result<(TypedOperand, TypeRef), ParseError> {
     let contents = arguments
         .strip_prefix(b"(")
         .and_then(|text| text.strip_suffix(b")"))
@@ -1794,9 +1812,9 @@ fn parse_constant_cast_parts(
     let (source, destination) = split_top_level_keyword(contents, "to")
         .ok_or_else(|| error(line, "expected cast destination"))?;
     let destination = destination.trim_ascii_start();
-    let source = typed_value_with_address_spaces(source.trim_ascii(), line, spaces)?;
+    let source = typed_value_with_address_spaces(types, source.trim_ascii(), line, spaces)?;
     let (destination_type, consumed) =
-        parse_graph_type(destination, spaces).map_err(|err| error(line, err.to_string()))?;
+        parse_graph_type(types, destination, spaces).map_err(|err| error(line, err.to_string()))?;
     if !destination[consumed..].trim_ascii().is_empty() {
         return Err(error(line, "unexpected cast destination suffix"));
     }
@@ -1804,11 +1822,12 @@ fn parse_constant_cast_parts(
 }
 
 fn parse_gep_constant_parts(
+    types: &mut TypeTable,
     spelling: &[u8],
     line: usize,
     spaces: AddressSpaces,
 ) -> Result<(GepProperties, Vec<TypedOperand>), ParseError> {
-    let parse_type = |text: &[u8]| parse_graph_type(text, spaces);
+    let mut parse_type = |text: &[u8]| parse_graph_type(types, text, spaces);
     let rest = spelling
         .strip_prefix(b"getelementptr")
         .ok_or_else(|| error(line, "expected getelementptr constant"))?
@@ -1895,12 +1914,13 @@ fn parse_gep_constant_parts(
 fn resolve_gep_constant(
     graph: &mut Module,
     symbols: &HashMap<ValueName, ValueId>,
-    ty: Type,
+    ty: TypeRef,
     spelling: &[u8],
     line: usize,
 ) -> Result<ValueId, ParseError> {
+    let spaces = module_address_spaces(graph);
     let (properties, sources) =
-        parse_gep_constant_parts(spelling, line, module_address_spaces(graph))?;
+        parse_gep_constant_parts(graph.types_mut(), spelling, line, spaces)?;
     let operands = sources
         .into_iter()
         .map(|(ty, source)| resolve_constant(graph, symbols, ty, &source, line))
@@ -1913,7 +1933,7 @@ fn resolve_gep_constant(
 fn resolve_binary_constant(
     graph: &mut Module,
     symbols: &HashMap<ValueName, ValueId>,
-    ty: Type,
+    ty: TypeRef,
     opcode: Opcode,
     mut rest: &[u8],
     line: usize,
@@ -2134,13 +2154,13 @@ fn resolve_operands(
     {
         text_order::set_visible_types(types);
         text_order::set_line(line);
-        let value = resolve_constant(graph, global_names, ty.clone(), &spelling, line)?;
+        let value = resolve_constant(graph, global_names, ty, &spelling, line)?;
         // Python's `_parse_global` asks for a sized type once it has read the initializer.
         if definition {
             let ty = graph
                 .prepare_type(ty)
                 .map_err(|err| error(line, format!("{err:?}")))?;
-            if text_order::is_sized_global_type(graph, &ty) == Some(false) {
+            if text_order::is_sized_global_type(graph, graph.ty(ty)) == Some(false) {
                 return Err(error(line, text_order::UNSIZED_GLOBAL));
             }
         }
@@ -2203,18 +2223,19 @@ fn resolve_operands(
                         .call_properties()
                         .unwrap()
                         .clone();
-                    let function_type =
-                        properties.function_type.unwrap_or_else(|| Type::Function {
-                            result: Box::new(properties.return_type),
+                    let function_type = properties.function_type.unwrap_or_else(|| {
+                        graph.intern(Type::Function {
+                            result: properties.return_type,
                             parameters: properties.argument_types,
                             variadic: false,
-                        });
+                        })
+                    });
                     let assembly = parse_inline_asm(&spelling, line)?;
                     let asm = graph
                         .add_inline_asm(function_type, properties.address_space, assembly)
                         .map_err(|err| error(line, format!("{err:?}")))?;
                     graph.inline_asm(asm).unwrap().value
-                } else if expected == Type::Metadata {
+                } else if expected == TypeRef::METADATA {
                     let scope = graph
                         .block(graph.instruction(id).unwrap().parent)
                         .unwrap()
@@ -2233,10 +2254,10 @@ fn resolve_operands(
                     *named
                         .get(&name)
                         .ok_or_else(|| error(line, format!("unknown value %{name}")))?
-                } else if expected == Type::Label {
+                } else if expected == TypeRef::LABEL {
                     return Err(error(line, "block operand must name a block"));
                 } else {
-                    resolve_constant(graph, global_names, expected.clone(), &spelling, line)?
+                    resolve_constant(graph, global_names, expected, &spelling, line)?
                 };
                 if graph.value(value).unwrap().ty != expected {
                     return Err(error(
@@ -2308,7 +2329,7 @@ fn resolve_operands(
                 .and_then(|names| names.get(&name))
                 .ok_or_else(|| error(line, format!("unknown metadata value %{name}")))?
         } else {
-            resolve_constant(graph, global_names, ty.clone(), &spelling, line)?
+            resolve_constant(graph, global_names, ty, &spelling, line)?
         };
         let ty = graph
             .prepare_type(ty)
@@ -2396,7 +2417,7 @@ fn finish_module(
                         .and_then(|names| names.get(&name))
                         .ok_or_else(|| error(line, "unknown use-list value"))?
                 } else {
-                    resolve_constant(&mut graph, &global_names, ty.clone(), &spelling, line)?
+                    resolve_constant(&mut graph, &global_names, ty, &spelling, line)?
                 };
                 if graph.value(value).unwrap().ty != ty {
                     return Err(error(line, "use-list value type mismatch"));

@@ -8,6 +8,7 @@ use crate::llvm_analysis::{
     lsr_uses::UseKind,
     recurrence::{LoopRecurrences, RecurrenceError},
 };
+use crate::llvm_ir::TypeRef;
 use crate::llvm_ir::{IcmpPredicate, OperandId, OperandOwner};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,7 +112,7 @@ fn cheap_counter_source(module: &Module, header: BlockId, value: ValueId) -> Res
                     || update.opcode == Opcode::GetElementPtr
                         && !update
                             .gep_properties()
-                            .is_some_and(|p| p.source_element_type == Type::Integer(8))
+                            .is_some_and(|p| p.source_element_type == TypeRef::I8)
                 {
                     break;
                 }
@@ -130,7 +131,7 @@ fn cheap_counter_source(module: &Module, header: BlockId, value: ValueId) -> Res
         || instruction.opcode == Opcode::GetElementPtr
             && !instruction
                 .gep_properties()
-                .is_some_and(|p| p.source_element_type == Type::Integer(8))
+                .is_some_and(|p| p.source_element_type == TypeRef::I8)
     {
         return Ok(false);
     }
@@ -182,7 +183,7 @@ impl ApplicationPlan {
                 .or_else(|| formula.scaled.as_ref().map(|r| r.register.ty.clone()))
                 .or(formula
                     .base_global
-                    .map(|v| module.value(v).map(|v| v.ty.clone()))
+                    .map(|v| module.value_type(v).cloned())
                     .transpose()?);
             let mut fixups = Vec::new();
             for fixup in group.fixups.iter().flat_map(Fixup::per_slot) {
@@ -199,7 +200,7 @@ impl ApplicationPlan {
                 if module.block(user.parent)?.parent != analysis.function() {
                     return Err(IrError::CrossFunction.into());
                 }
-                let original_type = module.value(fixup.operand)?.ty.clone();
+                let original_type = module.value_type(fixup.operand)?.clone();
                 let mut computation_type = natural_type
                     .clone()
                     .unwrap_or_else(|| original_type.clone());
@@ -378,7 +379,7 @@ pub struct ApplicationReport {
 impl ExpressionExpander<'_, '_, '_> {
     fn unknown_node(&mut self, value: ValueId) -> Result<NodeId, ExpansionError> {
         self.nodes.make(
-            self.emitter.module.value(value)?.ty.clone(),
+            self.emitter.module.value_type(value)?.clone(),
             Kind::Unknown(value),
             &self.emitter,
         )

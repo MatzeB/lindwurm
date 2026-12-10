@@ -86,7 +86,7 @@ fn integer_attribute(attributes: &[Attribute], kind: AttributeKind) -> u64 {
 
 impl Module {
     fn pointer_fact_address_space(&self, value: ValueId) -> Result<u32, PointerQueryError> {
-        match self.resolve_type(&self.value(value)?.ty)? {
+        match self.resolve_type(self.value_type(value)?)? {
             Type::Pointer { address_space } | Type::TypedPointer { address_space, .. } => {
                 Ok(*address_space)
             }
@@ -201,8 +201,9 @@ impl Module {
                                     _ => None,
                                 })
                         {
+                            let ty = &self.types[*ty];
                             if self.is_type_sized(ty)? {
-                                result.bytes = layout.type_store_size(ty)?.minimum();
+                                result.bytes = layout.type_store_size(&self.types, ty)?.minimum();
                             }
                             break;
                         }
@@ -272,7 +273,10 @@ impl Module {
                         };
                         if single {
                             result.bytes = layout
-                                .type_store_size(&properties.allocated_type)?
+                                .type_store_size(
+                                    &self.types,
+                                    &self.types[properties.allocated_type],
+                                )?
                                 .minimum();
                             result.can_be_freed = false;
                         }
@@ -283,9 +287,10 @@ impl Module {
             ValueKind::Global(global) => {
                 let global = self.global(global)?;
                 if global.properties.linkage != Linkage::ExternWeak
-                    && self.is_type_sized(&global.value_type)?
+                    && self.is_type_sized(&self.types[global.value_type])?
                 {
-                    let size = layout.type_store_size(&global.value_type)?;
+                    let size =
+                        layout.type_store_size(&self.types, &self.types[global.value_type])?;
                     result.bytes = size.fixed().ok_or_else(|| {
                         LayoutError("scalable global has no fixed dereferenceable size".into())
                     })?;

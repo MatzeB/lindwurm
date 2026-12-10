@@ -1,7 +1,8 @@
 //! Typed shuffle-mask queries and shared operand validation.
 use super::integer_folding::IntegerFolder;
 use super::{
-    Constant, IntegerConstantFold, IrError, Module, Opcode, OperandId, OperandOwner, Type, ValueId,
+    Constant, IntegerConstantFold, IrError, Module, Opcode, OperandId, OperandOwner, Type, TypeRef,
+    ValueId,
 };
 use num_traits::ToPrimitive;
 
@@ -37,11 +38,11 @@ impl Module {
             count,
             scalable,
             element,
-        } = &value.ty
+        } = &self.types[value.ty]
         else {
             return Err(IrError::TypeMismatch);
         };
-        if **element != Type::Integer(32) {
+        if *element != TypeRef::I32 {
             return Err(IrError::TypeMismatch);
         }
         if lane >= *count {
@@ -75,7 +76,7 @@ impl Module {
         } else {
             self.operand(slot)?.value.ok_or(IrError::BrokenLink)?
         };
-        if self.value(child)?.ty != Type::Integer(32) {
+        if self.value(child)?.ty != TypeRef::I32 {
             return Err(IrError::TypeMismatch);
         }
         Self::decoded_shuffle_lane(folder.fold(child)?)
@@ -130,7 +131,7 @@ impl Module {
             if let Some(source) = self.operand(source)?.value {
                 self.check_shuffle_mask_with_replacement(
                     mask,
-                    &self.value(source)?.ty,
+                    self.value_type(source)?,
                     Some((slot, value)),
                 )?;
             }
@@ -151,8 +152,8 @@ impl Module {
             return Err(IrError::TypeMismatch);
         };
         let value = self.value(mask)?;
-        if !matches!(&value.ty, Type::Vector { scalable: mask_scalable, element, .. }
-            if mask_scalable == scalable && **element == Type::Integer(32))
+        if !matches!(self.types[value.ty], Type::Vector { scalable: mask_scalable, element, .. }
+            if mask_scalable == *scalable && element == TypeRef::I32)
         {
             return Err(IrError::TypeMismatch);
         }
@@ -189,7 +190,7 @@ impl Module {
                     ..
                 },
             ) if !scalable => {
-                let Type::Vector { count: lanes, .. } = value.ty else {
+                let Type::Vector { count: lanes, .. } = self.types[value.ty] else {
                     unreachable!()
                 };
                 let limit = count.checked_mul(2).ok_or(IrError::InvalidShuffleMask)?;
@@ -226,7 +227,7 @@ mod tests {
             let ty = Type::Vector {
                 count: 2,
                 scalable,
-                element: Box::new(Type::Integer(32)),
+                element: TypeRef::I32,
             };
             let source = module
                 .add_constant_value(ty.clone(), Constant::Undef)
@@ -253,6 +254,7 @@ mod tests {
             } else {
                 let f = module.add_function("f");
                 let block = module.append_block(f, None).unwrap();
+                let ty = module.intern(ty);
                 module
                     .append_instruction_with_operands(
                         block,

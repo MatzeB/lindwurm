@@ -233,7 +233,7 @@ fn exit_count(
         return Err(IrError::InvalidOperandCount.into());
     };
     let compared_type = module
-        .resolve_type(&module.value(input(module, *left)?)?.ty)
+        .resolve_type(module.value_type(input(module, *left)?)?)
         .map_err(|_| IrError::InvalidType)?;
     if layout.is_non_integral_pointer_type(compared_type) {
         return Ok(None);
@@ -384,7 +384,7 @@ pub fn rewrite_lsr_exit_values(
         }
         let value = result(module, phi)?;
         let ty = module
-            .resolve_type(&module.value(value)?.ty)
+            .resolve_type(module.value_type(value)?)
             .map_err(|_| IrError::InvalidType)?;
         if layout.is_non_integral_pointer_type(ty) {
             continue;
@@ -393,7 +393,7 @@ pub fn rewrite_lsr_exit_values(
             || module.ordinary_uses(value)?.is_empty()
             || analysis
                 .expressions()
-                .type_bits(&module.value(value)?.ty)?
+                .type_bits(module.value_type(value)?)?
                 .is_none()
         {
             continue;

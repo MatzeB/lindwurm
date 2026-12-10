@@ -34,7 +34,7 @@ impl Registers<'_, '_> {
     pub fn from_base(&mut self, base: ValueId, bits: u32) -> Result<Register, RecurrenceError> {
         let zero = self.analysis.expressions_mut().constant(bits, 0)?;
         let result = Expression {
-            ty: self.analysis.module().value(base)?.ty.clone(),
+            ty: self.analysis.module().value_type(base)?.clone(),
             start: zero.clone(),
             step: zero,
             base: Some(base),
@@ -136,7 +136,7 @@ impl Registers<'_, '_> {
                 parts.extend(inner.into_iter().map(|part| (3, part)));
                 let step = self.analysis.expressions_mut().constant(bits, 0)?;
                 let ty = match kept {
-                    Some(kept) => self.analysis.module().value(kept)?.ty.clone(),
+                    Some(kept) => self.analysis.module().value_type(kept)?.clone(),
                     None => Type::Integer(bits),
                 };
                 parts.push((
@@ -214,7 +214,7 @@ impl Registers<'_, '_> {
             let zero = self.analysis.expressions_mut().constant(bits, 0)?;
             let whole = Expression {
                 ty: match base {
-                    Some(base) => self.analysis.module().value(base)?.ty.clone(),
+                    Some(base) => self.analysis.module().value_type(base)?.clone(),
                     None => Type::Integer(bits),
                 },
                 start: start.clone(),

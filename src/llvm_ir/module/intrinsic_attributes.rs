@@ -28,19 +28,29 @@ impl Module {
         let data = self.function(function)?;
         let attributes = schema.function_attributes();
         let parameters = self.function_parameter_types(function)?;
-        let returns = schema.return_attributes(&data.return_type)?;
+        let returns = schema.return_attributes(&self.types, &self.types[data.return_type])?;
         let arguments: Vec<_> = parameters
             .iter()
             .enumerate()
-            .map(|(i, ty)| schema.parameter_attributes(i, ty))
+            .map(|(i, ty)| schema.parameter_attributes(&self.types, i, ty))
             .collect::<Result<_, _>>()?;
-        self.check_function_attribute_set(&attributes, &[], Some(&parameters), true, None)?;
-        self.check_value_attributes(&returns, AttributePosition::Return, &data.return_type)?;
+        self.check_function_attribute_set(
+            &attributes,
+            &[],
+            Some(&self.function_parameter_refs(function)?),
+            true,
+            None,
+        )?;
+        self.check_value_attributes(
+            &returns,
+            AttributePosition::Return,
+            &self.types[data.return_type],
+        )?;
         for (ty, attrs) in parameters.iter().zip(&arguments) {
             self.check_value_attributes(attrs, AttributePosition::Parameter, ty)?;
         }
         self.check_parameter_attribute_signature(
-            &data.return_type,
+            &self.types[data.return_type],
             &parameters,
             &arguments.iter().map(Vec::as_slice).collect::<Vec<_>>(),
             SignatureAttributeContext::Function,

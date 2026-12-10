@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 const SOURCE: &str = include_str!("../fixtures/assumption_facts.ll");
 fn function(module: &Module, name: &str) -> FunctionId {
@@ -56,7 +57,7 @@ fn typed_views_preserve_all_fact_families_repeated_order_and_wide_values() {
     else {
         panic!()
     };
-    assert_eq!(module.value(wide).unwrap().ty, Type::Integer(128));
+    assert_eq!(module.value(wide).unwrap().ty, TypeRef::I128);
     let IntegerConstantFold::Value(integer) = module.fold_integer_constant(wide).unwrap() else {
         panic!()
     };
@@ -284,10 +285,7 @@ fn native_declaration_and_construction_need_no_source_and_unused_bad_prototypes_
             block,
             Opcode::Call,
             None,
-            InstructionData::Call(Some(CallProperties::new(
-                Type::Void,
-                vec![Type::Integer(1)],
-            ))),
+            InstructionData::Call(Some(CallProperties::new(TypeRef::VOID, vec![TypeRef::I1]))),
             &[target, yes],
         )
         .unwrap();

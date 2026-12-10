@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 fn block(module: &Module, name: &str) -> BlockId {
@@ -36,7 +37,7 @@ fn native_merge_folds_phi_metadata_uses_and_preserves_surviving_handles() {
         .append_instruction_with_operands(
             body,
             Opcode::Phi,
-            Some((Type::Integer(32), Some("p".into()))),
+            Some((TypeRef::I32, Some("p".into()))),
             InstructionData::Phi(FastMathFlags::default()),
             &[x, module.block(entry).unwrap().value],
         )
@@ -52,7 +53,7 @@ fn native_merge_folds_phi_metadata_uses_and_preserves_surviving_handles() {
         .append_instruction_with_operands(
             body,
             Opcode::Add,
-            Some((Type::Integer(32), Some("sum".into()))),
+            Some((TypeRef::I32, Some("sum".into()))),
             InstructionData::IntegerArithmetic(IntegerFlags::default()),
             &[phi_value, x],
         )

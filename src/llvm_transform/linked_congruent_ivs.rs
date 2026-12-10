@@ -198,7 +198,7 @@ pub fn replace_congruent_ivs(
             continue;
         };
         let ty = module
-            .resolve_type(&module.value(value)?.ty)
+            .resolve_type(module.value_type(value)?)
             .map_err(|_| IrError::InvalidType)?;
         if expression.is_constant()
             && matches!(
@@ -229,7 +229,7 @@ pub fn replace_congruent_ivs(
     }
     let mut report = CongruentIvReport::default();
     for (value, constant) in constants {
-        let constant = module.add_integer_constant(module.value(value)?.ty.clone(), constant)?;
+        let constant = module.add_integer_constant(module.value_type(value)?.clone(), constant)?;
         if replace(module, value, constant)? {
             report.constant_phis += 1;
         }
@@ -445,7 +445,7 @@ pub(super) fn share_chain_tails(
         };
         let mut analysis = super::loop_analysis::open(module, function, layout)?;
         let described = analysis.describe(header, source)?;
-        let ty = module.value(source)?.ty.clone();
+        let ty = module.value(source)?.ty;
         let mut assignments = Vec::new();
         for &phi in module.block(header)?.instructions() {
             let instruction = module.instruction(phi)?;
@@ -482,7 +482,7 @@ pub(super) fn share_chain_tails(
 /// Python's `_phi_width`: wide before narrow, pointers last.
 fn phi_width(module: &Module, value: ValueId) -> Result<(bool, i64), IrError> {
     let ty = module
-        .resolve_type(&module.value(value)?.ty)
+        .resolve_type(module.value_type(value)?)
         .map_err(|_| IrError::InvalidType)?;
     Ok(match ty {
         crate::llvm_ir::Type::Pointer { .. } => (true, -64),
@@ -561,7 +561,7 @@ fn merge_congruent_phis(
         let Some(expression) = described[&value].clone() else {
             continue;
         };
-        let ty = module.value(value)?.ty.clone();
+        let ty = module.value(value)?.ty;
         let pointer = matches!(
             module.resolve_type(&ty).map_err(|_| IrError::InvalidType)?,
             crate::llvm_ir::Type::Pointer { .. }

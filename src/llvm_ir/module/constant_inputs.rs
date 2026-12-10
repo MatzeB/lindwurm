@@ -34,7 +34,7 @@ mod tests {
         let asm = module
             .add_inline_asm(
                 Type::Function {
-                    result: Box::new(Type::Void),
+                    result: TypeRef::VOID,
                     parameters: vec![],
                     variadic: false,
                 },
@@ -77,7 +77,7 @@ mod tests {
         let asm = module
             .add_inline_asm(
                 Type::Function {
-                    result: Box::new(Type::Void),
+                    result: TypeRef::VOID,
                     parameters: vec![],
                     variadic: false,
                 },

@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 const SOURCE: &str = "@data = global i8 0\n@alias = alias i8, ptr @data\ndeclare ptr @id(ptr returned)\ndefine ptr @f(ptr %p, i64 %i) {\nentry:\n %zero = getelementptr i8, ptr %p, i64 0\n %constant = getelementptr inbounds i8, ptr %p, i64 -1\n %dynamic = getelementptr inbounds i8, ptr %constant, i64 %i\n %undef = getelementptr inbounds i8, ptr %p, i64 undef\n %poison = getelementptr inbounds i8, ptr %p, i64 poison\n %stop = getelementptr i8, ptr %dynamic, i64 0\n %outer = getelementptr inbounds i8, ptr %zero, i64 4\n %returned = call ptr @id(ptr %dynamic)\n %as = addrspacecast ptr %returned to ptr addrspace(1)\n %back = addrspacecast ptr addrspace(1) %as to ptr\n %alias_offset = getelementptr inbounds i8, ptr @alias, i64 1\n %freeze = freeze ptr %dynamic\n ret ptr %back\n}\n";
@@ -12,7 +13,7 @@ fn named(module: &Module, name: &str) -> ValueId {
 
 fn properties(inbounds: bool) -> GepProperties {
     GepProperties {
-        source_element_type: Type::Integer(8),
+        source_element_type: TypeRef::I8,
         inbounds,
         nusw: false,
         nuw: false,
@@ -70,7 +71,7 @@ fn native_constants_and_folded_indices_share_the_walk_without_publication() {
         .add_global_declaration("g", Type::Integer(8), false)
         .unwrap();
     let base = module.global(global).unwrap().value;
-    let ptr = Type::Pointer { address_space: 0 };
+    let ptr = TypeRef::PTR;
     let one = module.add_integer_constant(Type::Integer(64), 1).unwrap();
     let two = module.add_integer_constant(Type::Integer(64), 2).unwrap();
     let folded = module
@@ -82,10 +83,10 @@ fn native_constants_and_folded_indices_share_the_walk_without_publication() {
         )
         .unwrap();
     let gep = module
-        .add_gep_constant(ptr.clone(), properties(true), vec![base, folded])
+        .add_gep_constant(ptr, properties(true), vec![base, folded])
         .unwrap();
     let unbounded = module
-        .add_gep_constant(ptr.clone(), properties(false), vec![gep, one])
+        .add_gep_constant(ptr, properties(false), vec![gep, one])
         .unwrap();
     let cast = module
         .add_cast_constant(
@@ -118,8 +119,8 @@ fn native_constants_and_folded_indices_share_the_walk_without_publication() {
 fn staged_links_cycles_and_native_edits_are_observed_without_mutation() {
     let mut module = Module::new();
     let f = module.add_function("f");
-    let ptr = Type::Pointer { address_space: 0 };
-    let p = module.add_argument(f, ptr.clone(), None).unwrap();
+    let ptr = TypeRef::PTR;
+    let p = module.add_argument(f, ptr, None).unwrap();
     let block = module.append_block(f, None).unwrap();
     let gep = module
         .append_instruction(block, Opcode::GetElementPtr, Some((ptr, None)), 2)

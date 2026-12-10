@@ -26,7 +26,7 @@ impl Module {
         )?;
         let mut count = 0;
         let mut fixed_marked = false;
-        let fixed = match &properties.function_type {
+        let fixed = match properties.function_type.map(|ty| &self.types[ty]) {
             Some(Type::Function { parameters, .. }) => parameters.len(),
             _ => properties.argument_types.len(),
         };
@@ -51,7 +51,7 @@ impl Module {
         let Some((index, bundle)) = bundle else {
             return Ok(());
         };
-        if bundle.input_types != [Type::Token] {
+        if bundle.input_types != [TypeRef::TOKEN] {
             return Err(IrError::InvalidPreallocated);
         }
         let range = properties
@@ -131,7 +131,7 @@ impl Module {
                 {
                     self.check_preallocated_call(id, view, true)?;
                     if let Some(result) = self.instruction(id)?.result
-                        && self.value(result)?.ty == Type::Token
+                        && self.value(result)?.ty == TypeRef::TOKEN
                     {
                         for &user in self.value(result)?.uses() {
                             if let OperandOwner::Instruction(consumer) = self.operand(user)?.owner {
@@ -152,7 +152,7 @@ impl Module {
     ) -> Result<(), IrError> {
         self.check_preallocated_call(id, view, true)?;
         if let Some(result) = self.instruction(id)?.result
-            && self.value(result)?.ty == Type::Token
+            && self.value(result)?.ty == TypeRef::TOKEN
         {
             self.check_preallocated_users(result, view)?;
         }

@@ -102,7 +102,7 @@ fn legalize_float_constant(cx: Scx<'_, '_>, operation: OperationId) -> bool {
         return false;
     };
     let llvm = ty.to_llvm().expect("a float type");
-    let bits = crate::llvm_text::floating::parse_value_literal(&llvm, &text)
+    let bits = crate::llvm_text::floating::parse_value_literal(llvm.get(), &text)
         .unwrap_or_else(|| panic!("a float literal: {text}"));
     if bits == 0 {
         // +0.0 is directly selectable as a zeroing idiom. -0.0 is not.
@@ -133,8 +133,8 @@ fn legalize_float_constant(cx: Scx<'_, '_>, operation: OperationId) -> bool {
     if existing {
         return pooled_load(cx, operation, &name, width);
     }
-    let literal =
-        crate::llvm_text::floating::format_floating_bits(&llvm, bits).expect("a float literal");
+    let literal = crate::llvm_text::floating::format_floating_bits(llvm.get(), bits)
+        .expect("a float literal");
     let type_text = if width == 32 { "float" } else { "double" };
     let line = format!(
         "@{spelled} = private unnamed_addr constant {type_text} {literal}, align {}",

@@ -15,7 +15,7 @@ pub(super) fn safe_constant_operation(
     {
         return Ok(false);
     }
-    let bits = match module.resolve_type(&module.value(value)?.ty)? {
+    let bits = match module.resolve_type(module.value_type(value)?)? {
         Type::Integer(bits) | Type::Byte(bits) => *bits,
         _ => return Ok(false),
     };

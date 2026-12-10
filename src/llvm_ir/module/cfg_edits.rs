@@ -476,7 +476,7 @@ impl Module {
                 }
                 if retained.is_empty() {
                     let result = phi.result.ok_or(IrError::InvalidPhi)?;
-                    let ty = &self.value(result)?.ty;
+                    let ty = self.value_type(result)?;
                     self.validate_type(ty).map_err(|_| IrError::InvalidType)?;
                     let resolved = self.resolve_type(ty).map_err(|_| IrError::InvalidType)?;
                     if !resolved.is_first_class()
@@ -514,7 +514,7 @@ impl Module {
                     .result
                     .ok_or(IrError::InvalidPhi)?;
                 let poison =
-                    self.add_constant_value(self.value(result)?.ty.clone(), Constant::Poison)?;
+                    self.add_constant_value(self.value_type(result)?.clone(), Constant::Poison)?;
                 replacements.insert(result, poison);
                 assignments.extend(
                     self.value(result)?

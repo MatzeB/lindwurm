@@ -30,8 +30,8 @@ fn parameter_abi_attributes(attributes: &[Attribute]) -> Vec<&Attribute> {
 
 impl Module {
     fn musttail_types_congruent(&self, left: &Type, right: &Type) -> Result<bool, IrError> {
-        if self.bind_type(left).map_err(|_| IrError::InvalidType)?
-            == self.bind_type(right).map_err(|_| IrError::InvalidType)?
+        if self.bound_shape(left).map_err(|_| IrError::InvalidType)?
+            == self.bound_shape(right).map_err(|_| IrError::InvalidType)?
         {
             return Ok(true);
         }
@@ -62,7 +62,7 @@ impl Module {
         if matches!(self.value(callee)?.kind, ValueKind::InlineAsm(_)) {
             return Err(IrError::InvalidCall);
         }
-        let (parameters, variadic) = match &properties.function_type {
+        let (parameters, variadic) = match properties.function_type.map(|ty| &self.types[ty]) {
             Some(Type::Function {
                 parameters,
                 variadic,
@@ -72,7 +72,10 @@ impl Module {
         };
         if caller.variadic != variadic
             || caller.calling_convention != properties.calling_convention
-            || !self.musttail_types_congruent(&caller.return_type, &properties.return_type)?
+            || !self.musttail_types_congruent(
+                &self.types[caller.return_type],
+                &self.types[properties.return_type],
+            )?
         {
             return Err(IrError::InvalidCall);
         }
@@ -158,7 +161,7 @@ impl Module {
                     return Err(IrError::InvalidCall);
                 }
                 for (left, right) in caller_parameters.iter().zip(parameters) {
-                    if !self.musttail_types_congruent(left, right)? {
+                    if !self.musttail_types_congruent(left, &self.types[*right])? {
                         return Err(IrError::InvalidCall);
                     }
                 }

@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 const SOURCE: &str = include_str!("../fixtures/preallocated_protocol.ll");
@@ -224,7 +225,7 @@ fn attribute_group_changes_validate_the_proposed_callsite_contents() {
             1,
             vec![Attribute::Type {
                 kind: AttributeKind::Preallocated,
-                ty: Type::Integer(32)
+                ty: TypeRef::I32
             }]
         ),
         Err(IrError::InvalidPreallocated)
@@ -238,7 +239,7 @@ fn native_forward_group_construction_and_staged_indices_are_supported() {
     let mut module = Module::new();
     let f = module.add_function("f");
     let block = module.append_block(f, None).unwrap();
-    let ptr = Type::Pointer { address_space: 0 };
+    let ptr = TypeRef::PTR;
     let setup_fn = module
         .add_function_signature("llvm.call.preallocated.setup", Type::Token, false, true)
         .unwrap();
@@ -246,7 +247,7 @@ fn native_forward_group_construction_and_staged_indices_are_supported() {
         .add_argument(setup_fn, Type::Integer(32), None)
         .unwrap();
     let arg_fn = module
-        .add_function_signature("llvm.call.preallocated.arg", ptr.clone(), false, true)
+        .add_function_signature("llvm.call.preallocated.arg", ptr, false, true)
         .unwrap();
     module.add_argument(arg_fn, Type::Token, None).unwrap();
     module
@@ -262,17 +263,17 @@ fn native_forward_group_construction_and_staged_indices_are_supported() {
         .append_instruction_with_operands(
             block,
             Opcode::Call,
-            Some((Type::Token, None)),
+            Some((TypeRef::TOKEN, None)),
             InstructionData::Call(Some(CallProperties::new(
-                Type::Token,
-                vec![Type::Integer(32)],
+                TypeRef::TOKEN,
+                vec![TypeRef::I32],
             ))),
             &[module.function(setup_fn).unwrap().value, one],
         )
         .unwrap();
     let token = module.instruction(setup).unwrap().result.unwrap();
     let group = module.attribute_group_reference(0);
-    let mut properties = CallProperties::new(ptr.clone(), vec![Type::Token, Type::Integer(32)]);
+    let mut properties = CallProperties::new(ptr, vec![TypeRef::TOKEN, TypeRef::I32]);
     properties.attribute_groups.push(group);
     let argument = module
         .append_instruction(block, Opcode::Call, Some((ptr, None)), 3)
@@ -297,7 +298,7 @@ fn native_forward_group_construction_and_staged_indices_are_supported() {
             0,
             vec![Attribute::Type {
                 kind: AttributeKind::Preallocated,
-                ty: Type::Integer(32),
+                ty: TypeRef::I32,
             }],
         )
         .unwrap();

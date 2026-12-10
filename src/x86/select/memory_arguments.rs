@@ -42,7 +42,7 @@ pub fn declared_memory_arguments(
     let mut sret = None;
     for index in 0..count {
         let attributes = function.argument_attributes(index).unwrap_or(&[]);
-        byval.push(memory_argument(attributes, layout)?);
+        byval.push(memory_argument(data.types(), attributes, layout)?);
         if attributes
             .iter()
             .any(|a| a.kind().is_some_and(|k| k.as_str() == "sret"))
@@ -63,6 +63,7 @@ pub fn declared_memory_arguments(
 /// The memory a `byval` argument with these attributes passes: the type's allocation size, at
 /// least 8 bytes aligned, or more as its `align` attribute, else the type's ABI alignment, asks.
 pub fn memory_argument(
+    types: &crate::llvm_ir::TypeTable,
     attributes: &[Attribute],
     layout: &crate::llvm_ir::DataLayout,
 ) -> Result<Option<(i64, i64)>> {
@@ -88,9 +89,13 @@ pub fn memory_argument(
     });
     let align = match align {
         Some(a) => a,
-        None => layout.abi_alignment(ty).map_err(|e| e.to_string())?,
+        None => layout
+            .abi_alignment(types, &types[*ty])
+            .map_err(|e| e.to_string())?,
     };
-    let size = layout.alloc_size(ty).map_err(|e| e.to_string())?;
+    let size = layout
+        .alloc_size(types, &types[*ty])
+        .map_err(|e| e.to_string())?;
     Ok(Some((size.max(1) as i64, align.max(8) as i64)))
 }
 
@@ -138,9 +143,13 @@ pub fn call_site_memory_argument(
         .ok_or("a byval type the layout cannot size")?;
     let align = match align {
         Some(a) => a,
-        None => layout.abi_alignment(&ty).map_err(|e| e.to_string())?,
+        None => layout
+            .abi_alignment(&ty.types, ty.get())
+            .map_err(|e| e.to_string())?,
     };
-    let size = layout.alloc_size(&ty).map_err(|e| e.to_string())?;
+    let size = layout
+        .alloc_size(&ty.types, ty.get())
+        .map_err(|e| e.to_string())?;
     Ok(Some((size.max(1) as i64, align.max(8) as i64)))
 }
 
@@ -408,7 +417,7 @@ impl Selector<'_> {
         let offsets: Vec<i64> = if let crate::mir::LlvmType::Struct { .. } = ty {
             let llvm = ty.to_llvm().ok_or("a struct the layout cannot size")?;
             self.layout
-                .struct_layout(&llvm)
+                .struct_layout(&llvm.types, llvm.get())
                 .map_err(|e| e.to_string())?
                 .field_offsets
                 .iter()
@@ -416,10 +425,12 @@ impl Selector<'_> {
                 .collect()
         } else {
             let size = match members.first() {
-                Some(m) => self
-                    .layout
-                    .alloc_size(&m.to_llvm().ok_or("a member the layout cannot size")?)
-                    .map_err(|e| e.to_string())? as i64,
+                Some(m) => {
+                    let llvm = m.to_llvm().ok_or("a member the layout cannot size")?;
+                    self.layout
+                        .alloc_size(&llvm.types, llvm.get())
+                        .map_err(|e| e.to_string())? as i64
+                }
                 None => 0,
             };
             (0..members.len() as i64).map(|i| i * size).collect()
@@ -547,7 +558,7 @@ pub(crate) fn byval_source_alignment(
         for attribute in function.argument_attributes(index).unwrap_or(&[]) {
             match attribute {
                 Attribute::Type { kind, ty } if *kind == AttributeKind::ByVal => {
-                    declared_type.get_or_insert(ty.clone());
+                    declared_type.get_or_insert(*ty);
                 }
                 Attribute::Integer {
                     kind: AttributeKind::Alignment,
@@ -562,12 +573,20 @@ pub(crate) fn byval_source_alignment(
     if let Some(align) = align {
         return Ok(align);
     }
-    let ty = match byval.take() {
-        Some(ty) => ty
-            .resolved()
-            .to_llvm()
-            .ok_or("a byval type the layout cannot size")?,
-        None => declared_type.ok_or("byval without a type")?,
+    let scratch;
+    let (types, ty) = match byval.take() {
+        Some(ty) => {
+            scratch = ty
+                .resolved()
+                .to_llvm()
+                .ok_or("a byval type the layout cannot size")?;
+            (&scratch.types, scratch.get())
+        }
+        None => {
+            let ty = declared_type.ok_or("byval without a type")?;
+            let data = data.ok_or("byval without a type")?;
+            (data.types(), data.ty(ty))
+        }
     };
-    layout.abi_alignment(&ty).map_err(|e| e.to_string())
+    layout.abi_alignment(types, ty).map_err(|e| e.to_string())
 }

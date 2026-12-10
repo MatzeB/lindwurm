@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 fn stable(module: &Module) -> String {
@@ -112,7 +113,7 @@ fn gep_and_cast_edits_recheck_resolvers_and_final_batches() {
         .add_gep_constant(
             Type::Pointer { address_space: 0 },
             GepProperties {
-                source_element_type: Type::Integer(8),
+                source_element_type: TypeRef::I8,
                 inbounds: false,
                 nusw: false,
                 nuw: false,
@@ -206,9 +207,9 @@ fn function_linkage_edits_preserve_resolver_definitions() {
 #[test]
 fn native_forward_construction_and_query_handle_checks() {
     let mut module = Module::new();
-    let ptr = Type::Pointer { address_space: 0 };
+    let ptr = TypeRef::PTR;
     let signature = Type::Function {
-        result: Box::new(Type::Void),
+        result: TypeRef::VOID,
         parameters: vec![],
         variadic: false,
     };
@@ -217,7 +218,7 @@ fn native_forward_construction_and_query_handle_checks() {
             "dynamic",
             IndirectSymbolKind::IFunc,
             signature.clone(),
-            ptr.clone(),
+            ptr,
             IndirectSymbolProperties::default(),
         )
         .unwrap();
@@ -226,7 +227,7 @@ fn native_forward_construction_and_query_handle_checks() {
             "alias",
             IndirectSymbolKind::Alias,
             signature,
-            ptr.clone(),
+            ptr,
             IndirectSymbolProperties::default(),
         )
         .unwrap();
@@ -242,9 +243,7 @@ fn native_forward_construction_and_query_handle_checks() {
         Module::new().ifunc_resolver_function(dynamic),
         Err(IrError::ForeignHandle)
     );
-    let resolver = module
-        .add_function_with_type("resolver", ptr.clone())
-        .unwrap();
+    let resolver = module.add_function_with_type("resolver", ptr).unwrap();
     let resolver_value = module.function(resolver).unwrap().value;
     let alias_slot = module.indirect_symbol(alias).unwrap().target;
     module.set_operand(alias_slot, resolver_value).unwrap();
@@ -280,7 +279,7 @@ fn predicate_edits_and_rauw_preserve_resolver_paths_and_use_orders() {
         .add_gep_constant(
             Type::Pointer { address_space: 0 },
             GepProperties {
-                source_element_type: Type::Integer(8),
+                source_element_type: TypeRef::I8,
                 inbounds: false,
                 nusw: false,
                 nuw: false,

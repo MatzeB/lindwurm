@@ -11,7 +11,7 @@ use std::borrow::Cow;
 use super::scanner::{IntegerText, Scanner, Token};
 use super::types::AddressSpaces;
 use super::{ParseError, error};
-use crate::llvm_ir::{Type, TypeName};
+use crate::llvm_ir::{Type, TypeName, TypeRef, TypeTable};
 
 pub(super) type PResult<T> = Result<T, ParseError>;
 
@@ -195,7 +195,7 @@ impl<'a> Parser<'a> {
     }
 
     /// After the `[` or `<`: `N x type` and the closing bracket.
-    fn parse_array_vector_type(&mut self, is_vector: bool) -> PResult<Type> {
+    fn parse_array_vector_type(&mut self, types: &mut TypeTable, is_vector: bool) -> PResult<Type> {
         let mut scalable = false;
         if is_vector && self.eat_keyword("vscale")? {
             scalable = true;
@@ -203,7 +203,7 @@ impl<'a> Parser<'a> {
         }
         let count = self.parse_unsigned("Type dimension")?;
         self.expect("x")?;
-        let element = Box::new(self.parse_type()?);
+        let element = self.parse_type(types)?;
         if !is_vector {
             self.expect("]")?;
             return Ok(Type::Array { count, element });
@@ -216,7 +216,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_struct_body(&mut self) -> PResult<Vec<Type>> {
+    fn parse_struct_body(&mut self, types: &mut TypeTable) -> PResult<Vec<TypeRef>> {
         self.expect("{")?;
         let mut fields = Vec::new();
         if self.eat_punct("}")? {
@@ -224,7 +224,7 @@ impl<'a> Parser<'a> {
         }
         loop {
             self.error_on_eos()?;
-            fields.push(self.parse_type()?);
+            fields.push(self.parse_type(types)?);
             if self.eat_punct("}")? {
                 return Ok(fields);
             }
@@ -233,7 +233,7 @@ impl<'a> Parser<'a> {
     }
 
     /// `target("name", types..., ints...)`
-    fn parse_target_ext_type(&mut self) -> PResult<Type> {
+    fn parse_target_ext_type(&mut self, types: &mut TypeTable) -> PResult<Type> {
         self.expect("target")?;
         self.expect("(")?;
         let Token::StringLiteral(name) = &self.t else {
@@ -255,7 +255,7 @@ impl<'a> Parser<'a> {
             } else if !int_parameters.is_empty() {
                 return Err(self.error("Expected integer, types come before the integers"));
             } else {
-                type_parameters.push(self.parse_type()?);
+                type_parameters.push(self.parse_type(types)?);
             }
         }
         self.expect(")")?;
@@ -268,8 +268,8 @@ impl<'a> Parser<'a> {
 
     /// A type as written, typed pointers of old IR included (Python's `_parse_type`); the
     /// module makes those opaque and binds the names.
-    pub fn parse_source_type(&mut self) -> PResult<Type> {
-        let mut ty = match &self.t {
+    pub fn parse_source_type(&mut self, types: &mut TypeTable) -> PResult<TypeRef> {
+        let ty = match &self.t {
             Token::Keyword(word) => {
                 let word = *word;
                 let basic = match word {
@@ -296,7 +296,7 @@ impl<'a> Parser<'a> {
                         address_space: self.maybe_parse_addrspace(0)?,
                     }
                 } else if word == "target" {
-                    self.parse_target_ext_type()?
+                    self.parse_target_ext_type(types)?
                 } else {
                     return Err(self.error(format!("Expected type, got '{}'", self.t)));
                 }
@@ -320,23 +320,23 @@ impl<'a> Parser<'a> {
             }
             Token::Punct("[") => {
                 self.next()?;
-                self.parse_array_vector_type(false)?
+                self.parse_array_vector_type(types, false)?
             }
             Token::Punct("<") => {
                 self.next()?;
                 if self.is_punct("{") {
-                    let fields = self.parse_struct_body()?;
+                    let fields = self.parse_struct_body(types)?;
                     self.expect(">")?;
                     Type::Struct {
                         fields,
                         packed: true,
                     }
                 } else {
-                    self.parse_array_vector_type(true)?
+                    self.parse_array_vector_type(types, true)?
                 }
             }
             Token::Punct("{") => Type::Struct {
-                fields: self.parse_struct_body()?,
+                fields: self.parse_struct_body(types)?,
                 packed: false,
             },
             Token::ValueName(name) => {
@@ -359,36 +359,41 @@ impl<'a> Parser<'a> {
             }
             _ => return Err(self.error(format!("Expected type, got '{}'", self.t))),
         };
+        let mut ty = types.intern(ty);
         // Suffixes: a function type, or the pointer spellings of old IR.
         loop {
-            if self.is_punct("(") {
-                let (parameters, variadic) = self.parse_function_type_parameters()?;
-                ty = Type::Function {
-                    result: Box::new(ty),
+            let suffixed = if self.is_punct("(") {
+                let (parameters, variadic) = self.parse_function_type_parameters(types)?;
+                Type::Function {
+                    result: ty,
                     parameters,
                     variadic,
-                };
+                }
             } else if self.eat_punct("*")? {
-                ty = Type::TypedPointer {
-                    pointee: Box::new(ty),
+                Type::TypedPointer {
+                    pointee: ty,
                     address_space: 0,
-                };
+                }
             } else if self.is_keyword("addrspace") {
                 // `T addrspace(N)*` of old IR.
                 let address_space = self.maybe_parse_addrspace(0)?;
                 self.expect("*")?;
-                ty = Type::TypedPointer {
-                    pointee: Box::new(ty),
+                Type::TypedPointer {
+                    pointee: ty,
                     address_space,
-                };
+                }
             } else {
                 return Ok(ty);
-            }
+            };
+            ty = types.intern(suffixed);
         }
     }
 
     /// The parameter list of a function type: `(types[, ...])`.
-    fn parse_function_type_parameters(&mut self) -> PResult<(Vec<Type>, bool)> {
+    fn parse_function_type_parameters(
+        &mut self,
+        types: &mut TypeTable,
+    ) -> PResult<(Vec<TypeRef>, bool)> {
         self.expect("(")?;
         let mut parameters = Vec::new();
         if self.eat_punct(")")? {
@@ -400,7 +405,7 @@ impl<'a> Parser<'a> {
                 self.expect(")")?;
                 return Ok((parameters, true));
             }
-            parameters.push(self.parse_type()?);
+            parameters.push(self.parse_type(types)?);
             if self.eat_punct(")")? {
                 return Ok((parameters, false));
             }
@@ -409,8 +414,9 @@ impl<'a> Parser<'a> {
     }
 
     /// A type, with the pointers of old IR made opaque.
-    pub fn parse_type(&mut self) -> PResult<Type> {
-        Ok(self.parse_source_type()?.into_opaque_pointers())
+    pub fn parse_type(&mut self, types: &mut TypeTable) -> PResult<TypeRef> {
+        let ty = self.parse_source_type(types)?;
+        Ok(Type::into_opaque_pointers(types, ty))
     }
 
     /// Step over one value (Python's `_parse_value` and `_parse_constant`), and return its

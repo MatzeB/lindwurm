@@ -1,9 +1,10 @@
 //! GEP struct selectors shared by operand validation and layout analysis.
 use super::integer_folding::IntegerFolder;
 use super::{
-    Constant, InstructionId, IntegerConstantFold, IrError, Module, Opcode, Type, ValueId,
+    Constant, InstructionId, IntegerConstantFold, IrError, Module, Opcode, Type, TypeRef, ValueId,
     gep_integer_shape,
 };
+use crate::llvm_ir::TypeLike;
 use num_bigint::BigInt;
 use num_traits::ToPrimitive;
 
@@ -37,13 +38,14 @@ impl Module {
     /// address space, and inbounds proofs belong to other GEP checks/analyses.
     pub fn gep_type_path(
         &self,
-        source: &Type,
+        source: &(impl TypeLike + ?Sized),
         indices: &[ValueId],
     ) -> Result<Vec<GepTypeStep>, IrError> {
-        source.validate().map_err(|_| IrError::InvalidType)?;
-        let source = self.bind_type(source)?;
+        let source = source.get_in(&self.types);
+        // The module's types are bound already; this checks that `source` binds.
+        self.bound_shape(source)?;
         let mut path = Vec::with_capacity(indices.len());
-        self.walk_gep_types(&source, indices, |index, kind, container, result| {
+        self.walk_gep_types(source, indices, |index, kind, container, result| {
             path.push(GepTypeStep {
                 index,
                 kind,
@@ -71,7 +73,7 @@ impl Module {
             .iter()
             .map(|&slot| self.operand(slot)?.value.ok_or(IrError::BrokenLink))
             .collect::<Result<Vec<_>, _>>()?;
-        self.gep_type_path(&properties.source_element_type, &indices)
+        self.gep_type_path(&self.types[properties.source_element_type], &indices)
     }
 
     /// Current linked GEP constant-expression path.
@@ -88,7 +90,7 @@ impl Module {
             .iter()
             .map(|&slot| self.operand(slot)?.value.ok_or(IrError::BrokenLink))
             .collect::<Result<Vec<_>, _>>()?;
-        self.gep_type_path(&properties.source_element_type, &indices)
+        self.gep_type_path(&self.types[properties.source_element_type], &indices)
     }
 
     pub(super) fn walk_gep_types(
@@ -101,8 +103,8 @@ impl Module {
         self.resolve_named_type(current)?;
         let mut vector_shape = None;
         for (position, &index) in indices.iter().enumerate() {
-            if let Some(shape) =
-                gep_integer_shape(&self.value(index)?.ty).ok_or(IrError::TypeMismatch)?
+            if let Some(shape) = gep_integer_shape(&self.types, self.value_type(index)?)
+                .ok_or(IrError::TypeMismatch)?
             {
                 if vector_shape.is_some_and(|previous| previous != shape) {
                     return Err(IrError::TypeMismatch);
@@ -113,13 +115,13 @@ impl Module {
                 (GepIndexKind::Pointer, current)
             } else {
                 match self.resolve_named_type(current)? {
-                    Type::Array { element, .. } => (GepIndexKind::Array, element.as_ref()),
-                    Type::Vector { element, .. } => (GepIndexKind::Vector, element.as_ref()),
+                    Type::Array { element, .. } => (GepIndexKind::Array, &self.types[*element]),
+                    Type::Vector { element, .. } => (GepIndexKind::Vector, &self.types[*element]),
                     Type::Struct { fields, .. } => {
                         let field = self.gep_struct_index(index)?;
                         (
                             GepIndexKind::StructField(field),
-                            fields.get(field).ok_or(IrError::InvalidGep)?,
+                            &self.types[*fields.get(field).ok_or(IrError::InvalidGep)?],
                         )
                     }
                     _ => return Err(IrError::InvalidGep),
@@ -138,13 +140,13 @@ impl Module {
     /// Undef, poison, symbolic, non-uniform, and scalable selectors are invalid.
     pub fn gep_struct_index(&self, value: ValueId) -> Result<usize, IrError> {
         let candidate = self.value(value)?;
-        match &candidate.ty {
+        match &self.types[candidate.ty] {
             Type::Integer(32) => self.scalar_struct_index(value),
             Type::Vector {
                 count,
                 scalable: false,
                 element,
-            } if *count > 0 && **element == Type::Integer(32) => {
+            } if *count > 0 && *element == TypeRef::I32 => {
                 let mut folder = IntegerFolder::new(self);
                 let common = struct_field(
                     folder
@@ -176,7 +178,7 @@ impl Module {
     }
 
     fn scalar_struct_index(&self, value: ValueId) -> Result<usize, IrError> {
-        if self.value(value)?.ty != Type::Integer(32) {
+        if self.value(value)?.ty != TypeRef::I32 {
             return Err(IrError::InvalidGep);
         }
         struct_field(

@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 fn stable(module: &Module) {
@@ -38,7 +39,7 @@ fn linkage_matrix_and_native_initializer_guarantees() {
         let ty = if linkage == Linkage::Appending {
             Type::Array {
                 count: 1,
-                element: Box::new(Type::Integer(32)),
+                element: TypeRef::I32,
             }
         } else {
             Type::Integer(32)

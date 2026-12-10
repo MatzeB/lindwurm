@@ -9,12 +9,12 @@ impl Module {
     /// constant is created on None; zero always has the positive-zero encoding.
     pub fn add_exact_integer_float_constant(
         &mut self,
-        ty: Type,
+        ty: impl IntoTypeRef,
         value: impl Into<BigInt>,
     ) -> Result<Option<ValueId>, IrError> {
         let ty = self.prepare_type(ty)?;
-        self.check_type_structure(&ty)?;
-        let resolved = self.resolve_named_type(&ty)?;
+        self.check_type_structure(&self.types[ty])?;
+        let resolved = self.resolve_named_type(&self.types[ty])?;
         if resolved.floating_bit_width().is_none() {
             return Err(IrError::InvalidConstant);
         }

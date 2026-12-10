@@ -84,7 +84,7 @@ impl Module {
         let ValueKind::Instruction(producer) = token.kind else {
             return Err(IrError::InvalidCall);
         };
-        if token.ty != Type::Token || self.convergence_control(producer)?.is_none() {
+        if token.ty != TypeRef::TOKEN || self.convergence_control(producer)?.is_none() {
             return Err(IrError::InvalidCall);
         }
         Ok(Some(producer))
@@ -164,12 +164,11 @@ impl Module {
                 let token = self.convergence_token_for_instruction(instruction)?;
                 let convergent = self.instruction_is_convergent(id)?;
                 if kind.is_some()
-                    && (properties.return_type != Type::Token
+                    && (properties.return_type != TypeRef::TOKEN
                         || !properties.argument_types.is_empty()
-                        || properties
-                            .function_type
-                            .as_ref()
-                            .is_some_and(|ty| matches!(ty, Type::Function { variadic: true, .. })))
+                        || properties.function_type.is_some_and(|ty| {
+                            matches!(self.types[ty], Type::Function { variadic: true, .. })
+                        }))
                 {
                     return Err(IrError::InvalidConvergence);
                 }

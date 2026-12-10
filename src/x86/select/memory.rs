@@ -128,7 +128,7 @@ impl Selector<'_> {
             .ok_or("an alloca of a type the layout cannot size")?;
         let size = self
             .layout
-            .alloc_size(&allocated)
+            .alloc_size(&allocated.types, allocated.get())
             .map_err(|e| e.to_string())?
             * elements
                 .to_u64()
@@ -137,7 +137,7 @@ impl Selector<'_> {
             props.align as u64
         } else {
             self.layout
-                .abi_alignment(&allocated)
+                .abi_alignment(&allocated.types, allocated.get())
                 .map_err(|e| e.to_string())?
         };
         if alignment > 16 {

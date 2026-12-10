@@ -176,7 +176,7 @@ impl Module {
                 let merged = self.append_instruction_with_operands(
                     split,
                     Opcode::Phi,
-                    Some((self.value(result)?.ty.clone(), Some(merged_name.into()))),
+                    Some((self.value(result)?.ty, Some(merged_name.into()))),
                     InstructionData::Phi(FastMathFlags::default()),
                     &inputs,
                 )?;

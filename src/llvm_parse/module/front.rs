@@ -30,17 +30,21 @@ pub(super) fn word<'a>(p: &Parser<'a>) -> Option<&'a str> {
 
 /// A type as the module reads it: validated, opaque, and with its names bound
 /// (`parse_context_type`).
-pub(super) fn context_type(p: &mut Parser<'_>, graph: &Module) -> PResult<Type> {
+pub(super) fn context_type(p: &mut Parser<'_>, graph: &mut Module) -> PResult<TypeRef> {
     let line = p.line;
-    let ty = p.parse_source_type()?;
-    ty.validate().map_err(|err| error(line, err.to_string()))?;
+    let ty = p.parse_source_type(graph.types_mut())?;
     graph
-        .prepare_checked_type(ty.into_opaque_pointers())
+        .ty(ty)
+        .validate(graph.types())
+        .map_err(|err| error(line, err.to_string()))?;
+    let ty = Type::into_opaque_pointers(graph.types_mut(), ty);
+    graph
+        .prepare_checked_type(ty)
         .map_err(|err| error(line, format!("{err:?}")))
 }
 
 /// A type and a value's spelling (`context_typed_value`).
-pub(super) fn typed_value(p: &mut Parser<'_>, graph: &Module) -> PResult<TypedOperand> {
+pub(super) fn typed_value(p: &mut Parser<'_>, graph: &mut Module) -> PResult<TypedOperand> {
     let ty = context_type(p, graph)?;
     let value = p.skip_value()?.into_owned();
     Ok((ty, value))
@@ -48,7 +52,7 @@ pub(super) fn typed_value(p: &mut Parser<'_>, graph: &Module) -> PResult<TypedOp
 
 /// The value of an operand of type `metadata`: a metadata node, or a typed value wrapped as
 /// metadata (Python's `_parse_metadata_operand`).
-pub(super) fn metadata_operand(p: &mut Parser<'_>) -> PResult<Vec<u8>> {
+pub(super) fn metadata_operand(p: &mut Parser<'_>, types: &mut TypeTable) -> PResult<Vec<u8>> {
     let start = p.start;
     if matches!(
         p.t,
@@ -56,7 +60,7 @@ pub(super) fn metadata_operand(p: &mut Parser<'_>) -> PResult<Vec<u8>> {
     ) {
         p.skip_metadata()?;
     } else {
-        p.parse_source_type()?;
+        p.parse_source_type(types)?;
         p.skip_value()?;
     }
     Ok(p.spelling(start).into_owned())
@@ -246,9 +250,9 @@ fn optional_alignment(p: &mut Parser<'_>) -> PResult<(Option<u64>, bool)> {
 }
 
 /// A `label %name` operand.
-fn label(p: &mut Parser<'_>, graph: &Module, what: &str) -> PResult<TypedOperand> {
+fn label(p: &mut Parser<'_>, graph: &mut Module, what: &str) -> PResult<TypedOperand> {
     let operand = typed_value(p, graph)?;
-    if operand.0 != Type::Label {
+    if operand.0 != TypeRef::LABEL {
         return Err(p.error(format!("{what} must be a label")));
     }
     Ok(operand)
@@ -258,22 +262,24 @@ fn label(p: &mut Parser<'_>, graph: &Module, what: &str) -> PResult<TypedOperand
 /// the properties, the operands (callee, arguments, bundle inputs) and the attribute groups.
 fn call_site(
     p: &mut Parser<'_>,
-    graph: &Module,
+    graph: &mut Module,
     opcode: Opcode,
     tail_kind: TailCallKind,
     fast_math: FastMathFlags,
 ) -> PResult<(CallProperties, Vec<TypedOperand>, Vec<u64>)> {
     let calling_convention = calling_convention(p)?;
-    let return_attributes = parameter_attributes(p)?;
+    let return_attributes = parameter_attributes(p, graph.types_mut())?;
     let address_space = p.maybe_parse_addrspace(p.spaces.program)?;
     let parsed_type = context_type(p, graph)?;
-    let (return_type, function_type) = if let Type::Function { result, .. } = &parsed_type {
-        ((**result).clone(), Some(parsed_type))
+    let (return_type, function_type) = if let Type::Function { result, .. } = graph.ty(parsed_type)
+    {
+        (*result, Some(parsed_type))
     } else {
         (parsed_type, None)
     };
     let callee = p.skip_value()?.into_owned();
-    let mut operands = vec![(Type::Pointer { address_space }, callee)];
+    let callee_type = graph.intern(Type::Pointer { address_space });
+    let mut operands = vec![(callee_type, callee)];
     // `(type [attributes] value, ...)`, possibly ending in `...`.
     p.expect("(")?;
     let mut argument_attributes = Vec::new();
@@ -287,10 +293,10 @@ fn call_site(
                 p.expect(")")?;
                 break;
             }
-            let ty = context_type_unprepared(p)?;
-            let attributes = parameter_attributes(p)?;
-            let value = if ty == Type::Metadata {
-                metadata_operand(p)?
+            let ty = context_type_unprepared(p, graph.types_mut())?;
+            let attributes = parameter_attributes(p, graph.types_mut())?;
+            let value = if ty == TypeRef::METADATA {
+                metadata_operand(p, graph.types_mut())?
             } else {
                 p.skip_value()?.into_owned()
             };
@@ -302,9 +308,9 @@ fn call_site(
             p.expect(",")?;
         }
     }
-    let argument_types = operands.iter().skip(1).map(|(ty, _)| ty.clone()).collect();
+    let argument_types = operands.iter().skip(1).map(|&(ty, _)| ty).collect();
     let mut attribute_groups = Vec::new();
-    let attributes = function_attributes(p, &mut attribute_groups, false)?;
+    let attributes = function_attributes(p, graph.types_mut(), &mut attribute_groups, false)?;
     // `[ "tag"(type value, ...), ... ]`
     let mut operand_bundles = Vec::new();
     if p.eat_punct("[")? {
@@ -320,12 +326,12 @@ fn call_site(
             if !p.eat_punct(")")? {
                 loop {
                     let ty = context_type(p, graph)?;
-                    let value = if ty == Type::Metadata {
-                        metadata_operand(p)?
+                    let value = if ty == TypeRef::METADATA {
+                        metadata_operand(p, graph.types_mut())?
                     } else {
                         p.skip_value()?.into_owned()
                     };
-                    input_types.push(ty.clone());
+                    input_types.push(ty);
                     operands.push((ty, value));
                     if p.eat_punct(")")? {
                         break;
@@ -364,11 +370,16 @@ fn call_site(
 
 /// A call argument's type: what `call_argument` read, without the module's binding (as the
 /// old reader did, through `parse_graph_type`).
-pub(super) fn context_type_unprepared(p: &mut Parser<'_>) -> PResult<Type> {
+pub(super) fn context_type_unprepared(
+    p: &mut Parser<'_>,
+    types: &mut TypeTable,
+) -> PResult<TypeRef> {
     let line = p.line;
-    let ty = p.parse_source_type()?;
-    ty.validate().map_err(|err| error(line, err.to_string()))?;
-    Ok(ty.into_opaque_pointers())
+    let ty = p.parse_source_type(types)?;
+    types[ty]
+        .validate(types)
+        .map_err(|err| error(line, err.to_string()))?;
+    Ok(Type::into_opaque_pointers(types, ty))
 }
 
 /// `fastcc` and its like, `cc N`, `ccN` or `riscv_vls_cc(N)`; C if there is none (Python's
@@ -518,7 +529,12 @@ fn at_attribute_word(p: &Parser<'_>) -> bool {
 }
 
 /// One attribute from its spelling, as the old reader made it (`take_attribute`).
-fn attribute_from(p: &Parser<'_>, spelling: &[u8], line: usize) -> PResult<Attribute> {
+fn attribute_from(
+    p: &Parser<'_>,
+    types: &mut TypeTable,
+    spelling: &[u8],
+    line: usize,
+) -> PResult<Attribute> {
     if let Some((keyword, number)) = spelling.split_once_at(b' ')
         && matches!(keyword, b"align" | b"alignstack")
         && let Some(value) = parse_attribute_integer(number.trim_ascii())
@@ -530,12 +546,15 @@ fn attribute_from(p: &Parser<'_>, spelling: &[u8], line: usize) -> PResult<Attri
             value,
         });
     }
-    parse_attribute(spelling, line, p.spaces)
+    parse_attribute(types, spelling, line, p.spaces)
 }
 
 /// The attributes of a parameter, an argument or a return value (Python's
 /// `_maybe_parse_argument_attrs`).
-pub(super) fn parameter_attributes(p: &mut Parser<'_>) -> PResult<Vec<Attribute>> {
+pub(super) fn parameter_attributes(
+    p: &mut Parser<'_>,
+    types: &mut TypeTable,
+) -> PResult<Vec<Attribute>> {
     let mut attributes = Vec::new();
     loop {
         let start = p.start;
@@ -560,7 +579,7 @@ pub(super) fn parameter_attributes(p: &mut Parser<'_>) -> PResult<Vec<Attribute>
             return Ok(attributes);
         }
         let spelling = p.spelling(start);
-        attributes.push(attribute_from(p, &spelling, line)?);
+        attributes.push(attribute_from(p, types, &spelling, line)?);
     }
 }
 
@@ -569,6 +588,7 @@ pub(super) fn parameter_attributes(p: &mut Parser<'_>) -> PResult<Vec<Attribute>
 /// function, written behind its attributes (`in_function_header`).
 pub(super) fn function_attributes(
     p: &mut Parser<'_>,
+    types: &mut TypeTable,
     groups: &mut Vec<u64>,
     in_function_header: bool,
 ) -> PResult<Vec<Attribute>> {
@@ -608,7 +628,7 @@ pub(super) fn function_attributes(
             return Ok(attributes);
         }
         let spelling = p.spelling(start);
-        attributes.push(attribute_from(p, &spelling, line)?);
+        attributes.push(attribute_from(p, types, &spelling, line)?);
     }
 }
 
@@ -616,7 +636,7 @@ pub(super) fn function_attributes(
 /// its metadata attachments.
 pub(super) fn parse_instruction_tokens(
     p: &mut Parser<'_>,
-    graph: &Module,
+    graph: &mut Module,
 ) -> PResult<ParsedInstruction> {
     let line = p.line;
     let name = if matches!(p.t, Token::ValueName(_) | Token::ValueId(_)) {
@@ -700,7 +720,7 @@ pub(super) fn parse_instruction_tokens(
 /// attachment was eaten (Python's `_parse_operation`).
 fn operation(
     p: &mut Parser<'_>,
-    graph: &Module,
+    graph: &mut Module,
     parsed: &mut ParsedInstruction,
     tail_kind: TailCallKind,
 ) -> PResult<bool> {
@@ -711,7 +731,7 @@ fn operation(
         Opcode::Ret => {
             // `void` may also be the start of a function type: `ret void ()* null`.
             let ty = context_type(p, graph)?;
-            if ty == Type::Void {
+            if ty == TypeRef::VOID {
                 (None, Vec::new())
             } else {
                 (None, vec![(ty, p.skip_value()?.into_owned())])
@@ -719,14 +739,14 @@ fn operation(
         }
         Opcode::Br => {
             let first = typed_value(p, graph)?;
-            if first.0 == Type::Label {
+            if first.0 == TypeRef::LABEL {
                 (None, vec![first])
             } else {
                 p.expect(",")?;
                 let yes = typed_value(p, graph)?;
                 p.expect(",")?;
                 let no = typed_value(p, graph)?;
-                if first.0 != Type::Integer(1) || yes.0 != Type::Label || no.0 != Type::Label {
+                if first.0 != TypeRef::I1 || yes.0 != TypeRef::LABEL || no.0 != TypeRef::LABEL {
                     return Err(p.error("branch operand types are invalid"));
                 }
                 (None, vec![first, yes, no])
@@ -736,20 +756,15 @@ fn operation(
             let condition = typed_value(p, graph)?;
             p.expect(",")?;
             let default = typed_value(p, graph)?;
-            if !matches!(condition.0, Type::Integer(_)) || default.0 != Type::Label {
+            if !matches!(graph.ty(condition.0), Type::Integer(_)) || default.0 != TypeRef::LABEL {
                 return Err(p.error("invalid switch condition or default destination"));
             }
             p.expect("[")?;
             let mut operands = vec![condition.clone(), default];
             while !p.eat_punct("]")? {
                 p.error_on_eos()?;
-                let line = p.line;
-                let case_type = p.parse_source_type()?;
-                case_type
-                    .validate()
-                    .map_err(|err| error(line, err.to_string()))?;
-                let case_type = case_type.into_opaque_pointers();
-                if !matches!(case_type, Type::Integer(_)) {
+                let case_type = context_type_unprepared(p, graph.types_mut())?;
+                if !matches!(graph.ty(case_type), Type::Integer(_)) {
                     return Err(p.error("switch case requires an integer type"));
                 }
                 if case_type != condition.0 {
@@ -764,7 +779,10 @@ fn operation(
         }
         Opcode::IndirectBr => {
             let address = typed_value(p, graph)?;
-            if !matches!(address.0, Type::Pointer { .. } | Type::TypedPointer { .. }) {
+            if !matches!(
+                graph.ty(address.0),
+                Type::Pointer { .. } | Type::TypedPointer { .. }
+            ) {
                 return Err(p.error("indirectbr address must be a pointer"));
             }
             p.expect(",")?;
@@ -792,8 +810,8 @@ fn operation(
                 p.expect(",")?;
                 let block = p.skip_value()?.into_owned();
                 p.expect("]")?;
-                operands.push((ty.clone(), value));
-                operands.push((Type::Label, block));
+                operands.push((ty, value));
+                operands.push((TypeRef::LABEL, block));
                 if !p.eat_punct(",")? {
                     break;
                 }
@@ -815,31 +833,29 @@ fn operation(
                 samesign,
             });
             let ty = context_type(p, graph)?;
-            let result = match &ty {
-                Type::Integer(_) | Type::Pointer { .. } | Type::TypedPointer { .. } => {
-                    Type::Integer(1)
-                }
-                Type::Vector {
+            let result = match graph.ty(ty) {
+                Type::Integer(_) | Type::Pointer { .. } | Type::TypedPointer { .. } => TypeRef::I1,
+                &Type::Vector {
                     count,
                     scalable,
                     element,
                 } if matches!(
-                    element.as_ref(),
+                    graph.ty(element),
                     Type::Integer(_) | Type::Pointer { .. } | Type::TypedPointer { .. }
                 ) =>
                 {
-                    Type::Vector {
-                        count: *count,
-                        scalable: *scalable,
-                        element: Box::new(Type::Integer(1)),
-                    }
+                    graph.intern(Type::Vector {
+                        count,
+                        scalable,
+                        element: TypeRef::I1,
+                    })
                 }
                 _ => return Err(p.error("icmp requires integer or pointer operands")),
             };
             let left = p.skip_value()?.into_owned();
             p.expect(",")?;
             let right = p.skip_value()?.into_owned();
-            (Some(result), vec![(ty.clone(), left), (ty, right)])
+            (Some(result), vec![(ty, left), (ty, right)])
         }
         Opcode::FCmp => {
             let flags = fast_math_flags(p)?;
@@ -849,31 +865,32 @@ fn operation(
             p.next()?;
             parsed.fcmp_properties = Some(FcmpProperties { predicate, flags });
             let ty = context_type(p, graph)?;
-            let result = floating_comparison_type(&ty)
+            let result = floating_comparison_type(graph.types(), graph.ty(ty))
                 .ok_or_else(|| p.error("fcmp requires floating operands"))?;
+            let result = graph.intern(result);
             let left = p.skip_value()?.into_owned();
             p.expect(",")?;
             let right = p.skip_value()?.into_owned();
-            (Some(result), vec![(ty.clone(), left), (ty, right)])
+            (Some(result), vec![(ty, left), (ty, right)])
         }
         Opcode::FNeg => {
             parsed.fast_math_flags = fast_math_flags(p)?;
             let operand = typed_value(p, graph)?;
-            if !floating_type(&operand.0) {
+            if !floating_type(graph.types(), graph.ty(operand.0)) {
                 return Err(p.error("fneg requires floating operand"));
             }
-            (Some(operand.0.clone()), vec![operand])
+            (Some(operand.0), vec![operand])
         }
         Opcode::FAdd | Opcode::FSub | Opcode::FMul | Opcode::FDiv | Opcode::FRem => {
             parsed.fast_math_flags = fast_math_flags(p)?;
             let ty = context_type(p, graph)?;
-            if !floating_type(&ty) {
+            if !floating_type(graph.types(), graph.ty(ty)) {
                 return Err(p.error("floating arithmetic requires floating operands"));
             }
             let left = p.skip_value()?.into_owned();
             p.expect(",")?;
             let right = p.skip_value()?.into_owned();
-            (Some(ty.clone()), vec![(ty.clone(), left), (ty, right)])
+            (Some(ty), vec![(ty, left), (ty, right)])
         }
         Opcode::Select => {
             parsed.fast_math_flags = fast_math_flags(p)?;
@@ -882,17 +899,17 @@ fn operation(
             let yes = typed_value(p, graph)?;
             p.expect(",")?;
             let no = typed_value(p, graph)?;
-            let vector_condition = matches!((&condition.0, &yes.0),
+            let vector_condition = matches!((graph.ty(condition.0), graph.ty(yes.0)),
                 (Type::Vector { count: a, scalable: sa, element }, Type::Vector { count: b, scalable: sb, .. })
-                    if a == b && sa == sb && **element == Type::Integer(1));
-            if !(condition.0 == Type::Integer(1) || vector_condition) || yes.0 != no.0 {
+                    if a == b && sa == sb && *element == TypeRef::I1);
+            if !(condition.0 == TypeRef::I1 || vector_condition) || yes.0 != no.0 {
                 return Err(p.error("select operand types are invalid"));
             }
-            (Some(yes.0.clone()), vec![condition, yes, no])
+            (Some(yes.0), vec![condition, yes, no])
         }
         Opcode::Freeze => {
             let value = typed_value(p, graph)?;
-            (Some(value.0.clone()), vec![value])
+            (Some(value.0), vec![value])
         }
         Opcode::ExtractValue | Opcode::InsertValue => {
             let aggregate = typed_value(p, graph)?;
@@ -910,7 +927,7 @@ fn operation(
                 indices.push(p.parse_unsigned("Index")?);
             }
             let member_type = graph
-                .aggregate_member_type(&aggregate.0, &indices)
+                .aggregate_member_type(graph.ty(aggregate.0), &indices)
                 .map_err(|err| p.error(format!("{err:?}")))?;
             let result = if opcode == Opcode::InsertValue {
                 if operands[1].0 != member_type {
@@ -936,47 +953,48 @@ fn operation(
                 }
                 operands.push(typed_value(p, graph)?);
             }
-            let Type::Vector {
+            let &Type::Vector {
                 count: _,
                 scalable,
                 element,
-            } = &operands[0].0
+            } = graph.ty(operands[0].0)
             else {
                 return Err(p.error("expected vector operand"));
             };
+            let integer = |ty: TypeRef| matches!(graph.ty(ty), Type::Integer(_));
             let result = match opcode {
                 Opcode::ExtractElement => {
-                    if !matches!(operands[1].0, Type::Integer(_)) {
+                    if !integer(operands[1].0) {
                         return Err(p.error("vector index must be an integer"));
                     }
-                    *element.clone()
+                    element
                 }
                 Opcode::InsertElement => {
-                    if operands[1].0 != **element || !matches!(operands[2].0, Type::Integer(_)) {
+                    if operands[1].0 != element || !integer(operands[2].0) {
                         return Err(p.error("invalid inserted element or index type"));
                     }
-                    operands[0].0.clone()
+                    operands[0].0
                 }
                 _ => {
                     if operands[1].0 != operands[0].0 {
                         return Err(p.error("shuffle vectors must have the same type"));
                     }
-                    let Type::Vector {
+                    let &Type::Vector {
                         count: mask_count,
                         scalable: mask_scalable,
                         element: mask_element,
-                    } = &operands[2].0
+                    } = graph.ty(operands[2].0)
                     else {
                         return Err(p.error("shuffle mask must be a vector"));
                     };
-                    if *mask_scalable != *scalable || **mask_element != Type::Integer(32) {
+                    if mask_scalable != scalable || mask_element != TypeRef::I32 {
                         return Err(p.error("invalid shuffle mask type"));
                     }
-                    Type::Vector {
-                        count: *mask_count,
-                        scalable: *scalable,
-                        element: element.clone(),
-                    }
+                    graph.intern(Type::Vector {
+                        count: mask_count,
+                        scalable,
+                        element,
+                    })
                 }
             };
             (Some(result), operands)
@@ -1008,11 +1026,11 @@ fn operation(
             let source_element_type = context_type(p, graph)?;
             p.expect(",")?;
             let base = typed_value(p, graph)?;
-            let mut shape = gep_shape(&base.0, true)
+            let mut shape = gep_shape(graph.types(), graph.ty(base.0), true)
                 .ok_or_else(|| p.error("GEP base must be a pointer or vector of pointers"))?;
-            let address_space = match &base.0 {
+            let address_space = match graph.ty(base.0) {
                 Type::Pointer { address_space } => *address_space,
-                Type::Vector { element, .. } => match element.as_ref() {
+                Type::Vector { element, .. } => match graph.ty(*element) {
                     Type::Pointer { address_space } => *address_space,
                     _ => unreachable!(),
                 },
@@ -1025,7 +1043,7 @@ fn operation(
                     break;
                 }
                 let operand = typed_value(p, graph)?;
-                let index_shape = gep_shape(&operand.0, false)
+                let index_shape = gep_shape(graph.types(), graph.ty(operand.0), false)
                     .ok_or_else(|| p.error("GEP index must be an integer or vector of integers"))?;
                 if let Some(index_shape) = index_shape {
                     if shape.is_some_and(|shape| shape != index_shape) {
@@ -1035,13 +1053,14 @@ fn operation(
                 }
                 operands.push(operand);
             }
+            let pointer = graph.intern(Type::Pointer { address_space });
             let result_type = match shape {
-                Some((count, scalable)) => Type::Vector {
+                Some((count, scalable)) => graph.intern(Type::Vector {
                     count,
                     scalable,
-                    element: Box::new(Type::Pointer { address_space }),
-                },
-                None => Type::Pointer { address_space },
+                    element: pointer,
+                }),
+                None => pointer,
             };
             parsed.gep_properties = Some(GepProperties {
                 source_element_type,
@@ -1081,7 +1100,10 @@ fn operation(
             };
             p.expect(",")?;
             let pointer = typed_value(p, graph)?;
-            if !matches!(pointer.0, Type::Pointer { .. } | Type::TypedPointer { .. }) {
+            if !matches!(
+                graph.ty(pointer.0),
+                Type::Pointer { .. } | Type::TypedPointer { .. }
+            ) {
                 return Err(p.error("memory access requires pointer"));
             }
             let (scope, orderings) = if atomic {
@@ -1110,12 +1132,12 @@ fn operation(
         Opcode::CatchSwitch | Opcode::CatchPad | Opcode::CleanupPad => {
             p.expect("within")?;
             let parent = p.skip_value()?.into_owned();
-            let mut operands = vec![(Type::Token, parent)];
+            let mut operands = vec![(TypeRef::TOKEN, parent)];
             p.expect("[")?;
             if !p.eat_punct("]")? {
                 loop {
                     let operand = typed_value(p, graph)?;
-                    if opcode == Opcode::CatchSwitch && operand.0 != Type::Label {
+                    if opcode == Opcode::CatchSwitch && operand.0 != TypeRef::LABEL {
                         return Err(p.error("catchswitch handler must be a label"));
                     }
                     operands.push(operand);
@@ -1136,20 +1158,20 @@ fn operation(
                 };
                 parsed.catch_switch_properties = Some(CatchSwitchProperties { unwind_to_caller });
             }
-            (Some(Type::Token), operands)
+            (Some(TypeRef::TOKEN), operands)
         }
         Opcode::CatchRet => {
             p.expect("from")?;
             let pad = p.skip_value()?.into_owned();
             p.expect("to")?;
             let destination = label(p, graph, "catchret destination")?;
-            (None, vec![(Type::Token, pad), destination])
+            (None, vec![(TypeRef::TOKEN, pad), destination])
         }
         Opcode::CleanupRet => {
             p.expect("from")?;
             let pad = p.skip_value()?.into_owned();
             p.expect("unwind")?;
-            let mut operands = vec![(Type::Token, pad)];
+            let mut operands = vec![(TypeRef::TOKEN, pad)];
             if eat_word(p, "to")? {
                 p.expect("caller")?;
             } else {
@@ -1225,10 +1247,10 @@ fn operation(
             let (scope, orderings) = atomic_suffix(p, 2)?;
             let (alignment, eaten) = optional_alignment(p)?;
             comma_eaten = eaten;
-            let result = Type::Struct {
-                fields: vec![old.0.clone(), Type::Integer(1)],
+            let result = graph.intern(Type::Struct {
+                fields: vec![old.0, TypeRef::I1],
                 packed: false,
-            };
+            });
             parsed.sync_scope = scope;
             parsed.cmpxchg_properties = Some(CmpXchgProperties {
                 weak,
@@ -1281,7 +1303,7 @@ fn operation(
                 },
                 alignment,
             });
-            (Some(value.0.clone()), vec![pointer, value])
+            (Some(value.0), vec![pointer, value])
         }
         Opcode::Alloca => {
             let mut inalloca = false;
@@ -1319,7 +1341,7 @@ fn operation(
                     address_space = Some(p.maybe_parse_addrspace(0)?);
                 } else if count.is_none() {
                     let operand = typed_value(p, graph)?;
-                    if !matches!(operand.0, Type::Integer(_)) {
+                    if !matches!(graph.ty(operand.0), Type::Integer(_)) {
                         return Err(p.error("alloca count must be integer"));
                     }
                     count = Some(operand);
@@ -1336,7 +1358,7 @@ fn operation(
                 address_space,
             });
             (
-                Some(Type::Pointer { address_space }),
+                Some(graph.intern(Type::Pointer { address_space })),
                 count.into_iter().collect(),
             )
         }
@@ -1363,11 +1385,11 @@ fn operation(
                     }
                 }
             }
-            let return_type = properties.return_type.clone();
+            let return_type = properties.return_type;
             parsed.call_properties = Some(properties);
             parsed.call_attribute_groups = groups;
             (
-                if return_type == Type::Void {
+                if return_type == TypeRef::VOID {
                     None
                 } else {
                     Some(return_type)
@@ -1390,15 +1412,15 @@ fn operation(
         | Opcode::Xor => {
             parsed.flags = integer_flags(p)?;
             let ty = context_type(p, graph)?;
-            if !(matches!(ty, Type::Integer(_))
-                || matches!(&ty, Type::Vector { element, .. } if matches!(element.as_ref(), Type::Integer(_))))
+            if !(matches!(graph.ty(ty), Type::Integer(_))
+                || matches!(graph.ty(ty), Type::Vector { element, .. } if matches!(graph.ty(*element), Type::Integer(_))))
             {
                 return Err(p.error("integer arithmetic requires an integer type"));
             }
             let left = p.skip_value()?.into_owned();
             p.expect(",")?;
             let right = p.skip_value()?.into_owned();
-            (Some(ty.clone()), vec![(ty.clone(), left), (ty, right)])
+            (Some(ty), vec![(ty, left), (ty, right)])
         }
         _ => return Err(p.error(format!("unsupported value opcode: {:?}", parsed.opcode))),
     };

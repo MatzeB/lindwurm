@@ -1,5 +1,7 @@
 //! Emit native schemas in a simple protocol for the compiled LLVM oracle.
-use llparse::llvm_ir::{Attribute, IntrinsicAttributes, MemoryAccess, MemoryLocation, Type};
+use llparse::llvm_ir::{
+    Attribute, IntrinsicAttributes, MemoryAccess, MemoryLocation, Type, TypeTable,
+};
 fn emit(index: u32, attributes: &[Attribute]) {
     for attribute in attributes {
         let value = match attribute {
@@ -45,11 +47,16 @@ fn main() {
     for schema in IntrinsicAttributes::all() {
         println!("F\t{}\t{}", schema.name(), schema.is_overloaded());
         emit(u32::MAX, &schema.function_attributes());
-        emit(0, &schema.return_attributes(&ty).unwrap());
+        emit(
+            0,
+            &schema.return_attributes(TypeTable::fixed(), &ty).unwrap(),
+        );
         for index in schema.parameter_attribute_indices() {
             emit(
                 u32::try_from(index + 1).unwrap(),
-                &schema.parameter_attributes(index, &ty).unwrap(),
+                &schema
+                    .parameter_attributes(TypeTable::fixed(), index, &ty)
+                    .unwrap(),
             );
         }
     }

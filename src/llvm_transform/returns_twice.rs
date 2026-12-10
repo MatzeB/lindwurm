@@ -33,7 +33,7 @@
 use crate::llvm_ir::{
     Attribute, AttributeKind, BlockId, CallProperties, FastMathFlags, FunctionId, GepProperties,
     InlineAsmProperties, InstructionData, InstructionId, MemoryProperties, Module, Opcode, Type,
-    ValueName,
+    TypeRef, ValueName,
 };
 use crate::llvm_transform::stack_protector::Namer;
 
@@ -92,15 +92,15 @@ pub fn lower_builtin_sjlj(module: &mut Module, function: FunctionId) -> Result<V
 /// frame pointer from `buf[0]`, the stack pointer from `buf[2]`, then a jump to the receiver at
 /// `buf[1]`.
 pub fn lower_builtin_longjmp(module: &mut Module, function: FunctionId) -> Result<()> {
-    let pointer = Type::Pointer { address_space: 0 };
+    let pointer = TypeRef::PTR;
     for block in ir(module.function(function))?.blocks().to_vec() {
         for call in ir(module.block(block))?.instructions().to_vec() {
             if intrinsic(module, call)? != Some(SJLJ_LONGJMP.as_bytes()) {
                 continue;
             }
             let function_type = Type::Function {
-                result: Box::new(Type::Void),
-                parameters: vec![pointer.clone()],
+                result: TypeRef::VOID,
+                parameters: vec![pointer],
                 variadic: false,
             };
             let jump = ir(module.add_inline_asm(
@@ -120,7 +120,7 @@ pub fn lower_builtin_longjmp(module: &mut Module, function: FunctionId) -> Resul
             let buffer = ir(module.operand(data.operands()[1]))?
                 .value
                 .ok_or("a longjmp without its buffer")?;
-            let mut properties = CallProperties::new(Type::Void, vec![pointer.clone()]);
+            let mut properties = CallProperties::new(TypeRef::VOID, vec![pointer]);
             properties.attributes = vec![
                 Attribute::Flag(AttributeKind::NoReturn),
                 Attribute::Flag(AttributeKind::NoUnwind),
@@ -193,14 +193,14 @@ fn lower_builtin_setjmp(
         .value
         .ok_or("a setjmp without its buffer")?;
     let result = data.result.ok_or("a setjmp without its result")?;
-    let pointer = Type::Pointer { address_space: 0 };
+    let pointer = TypeRef::PTR;
     let offset = ir(module.add_integer_constant(Type::Integer(64), 8u64))?;
     let slot = ir(module.insert_instruction_with_operands_before(
         call,
         Opcode::GetElementPtr,
-        Some((pointer.clone(), None)),
+        Some((pointer, None)),
         InstructionData::GetElementPtr(Some(GepProperties {
-            source_element_type: Type::Integer(8),
+            source_element_type: TypeRef::I8,
             inbounds: false,
             nusw: false,
             nuw: false,
@@ -222,9 +222,9 @@ fn lower_builtin_setjmp(
         }),
         &[address, slot],
     ))?;
-    let ty = ir(module.value(result))?.ty.clone();
-    let zero = ir(module.add_integer_constant(ty.clone(), 0u64))?;
-    let one = ir(module.add_integer_constant(ty.clone(), 1u64))?;
+    let ty = ir(module.value(result))?.ty;
+    let zero = ir(module.add_integer_constant(ty, 0u64))?;
+    let one = ir(module.add_integer_constant(ty, 1u64))?;
     let block_value = ir(module.block(block))?.value;
     let receiver_value = ir(module.block(receiver))?.value;
     let name = match ir(module.value_name(result))? {

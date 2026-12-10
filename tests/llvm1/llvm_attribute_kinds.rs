@@ -1,4 +1,5 @@
 use llparse::hash::HashSet;
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{Attribute, AttributeKind, IrError, Module, Type};
 use llparse::{llvm_parse, llvm_print};
 
@@ -61,7 +62,7 @@ fn rejected_payload_edits_preserve_existing_attributes_and_graph() {
         Attribute::Flag(AttributeKind::Memory),
         Attribute::Type {
             kind: AttributeKind::NoUnwind,
-            ty: Type::Integer(32),
+            ty: TypeRef::I32,
         },
         Attribute::Integer {
             kind: AttributeKind::ByVal,
@@ -127,6 +128,7 @@ fn enum_edits_bind_type_payloads_and_survive_type_renaming() {
     let mut module = llvm_parse::parse("%S = type { i32 }\ndeclare void @f(ptr)\n").unwrap();
     let function = module.functions().next().unwrap().0;
     let structure = module.named_type_id("S").unwrap();
+    let named = module.intern(Type::Named("S".into()));
     module
         .set_argument_attributes(
             function,
@@ -134,7 +136,7 @@ fn enum_edits_bind_type_payloads_and_survive_type_renaming() {
             vec![
                 Attribute::Type {
                     kind: AttributeKind::ByVal,
-                    ty: Type::Named("S".into()),
+                    ty: named,
                 },
                 Attribute::Integer {
                     kind: AttributeKind::Alignment,
@@ -154,7 +156,7 @@ fn enum_edits_bind_type_payloads_and_survive_type_renaming() {
             .unwrap()[0],
         Attribute::Type {
             kind: AttributeKind::ByVal,
-            ty: Type::Identified(structure)
+            ty: module.types().lookup(&Type::Identified(structure)).unwrap()
         }
     );
     module.rename_named_type(structure, "Renamed").unwrap();

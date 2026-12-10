@@ -5,8 +5,9 @@ use crate::hash::{HashMap, HashSet};
 use crate::llvm_analysis::recurrence::MinMaxKind;
 use crate::llvm_ir::{
     BlockId, CastProperties, Constant, DataLayout, FastMathFlags, FunctionId, GepProperties,
-    IcmpPredicate, IcmpProperties, InstructionData, InstructionId, IntegerFlags, IrError,
-    LayoutError, Module, Opcode, OperandOwner, Type, TypeQueryError, ValueId, ValueKind,
+    IcmpPredicate, IcmpProperties, InstructionData, InstructionId, IntegerFlags, IntoTypeRef,
+    IrError, LayoutError, Module, Opcode, OperandOwner, Type, TypeQueryError, TypeRef, ValueId,
+    ValueKind,
 };
 use num_bigint::BigInt;
 use num_traits::ToPrimitive;
@@ -92,7 +93,7 @@ pub struct EmittedCounter {
     phi: InstructionId,
     increment: InstructionId,
     step: ValueId,
-    ty: Type,
+    ty: TypeRef,
     direction: IncrementDirection,
 }
 impl EmittedCounter {
@@ -156,7 +157,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             .module
             .add_integer_constant(Type::Integer(bits), value.into())?)
     }
-    pub fn null_pointer(&mut self, ty: Type) -> Result<ValueId, ExpansionError> {
+    pub fn null_pointer(&mut self, ty: impl IntoTypeRef) -> Result<ValueId, ExpansionError> {
         Ok(self.module.add_constant_value(ty, Constant::Null)?)
     }
     pub fn inserted(&self) -> &[InstructionId] {
@@ -196,6 +197,12 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             _ => Err(ExpansionError::UnsupportedType(ty.clone())),
         }
     }
+    fn bits_of(&self, ty: TypeRef) -> Result<u32, ExpansionError> {
+        self.bits(self.module.ty(ty))
+    }
+    fn pointer_of(&self, ty: TypeRef) -> Result<Option<u32>, ExpansionError> {
+        self.pointer(self.module.ty(ty))
+    }
     fn pointer(&self, ty: &Type) -> Result<Option<u32>, ExpansionError> {
         Ok(match self.module.resolve_type(ty)? {
             Type::Pointer { address_space } | Type::TypedPointer { address_space, .. } => {
@@ -221,7 +228,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
     fn emit(
         &mut self,
         opcode: Opcode,
-        ty: Type,
+        ty: TypeRef,
         data: InstructionData,
         values: &[ValueId],
         before: InstructionId,
@@ -292,16 +299,16 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         if opcode == Opcode::UDiv && self.integer(rhs)?.is_none_or(|n| n == BigInt::from(0)) {
             at = before;
         }
-        let ty = self.module.value(lhs)?.ty.clone();
-        if self.module.resolve_type(&ty)?
-            != self.module.resolve_type(&self.module.value(rhs)?.ty)?
-            || self.pointer(&ty)?.is_some()
+        let ty = self.module.value(lhs)?.ty;
+        if self.module.resolve_type(self.module.ty(ty))?
+            != self.module.resolve_type(self.module.value_type(rhs)?)?
+            || self.pointer_of(ty)?.is_some()
         {
             return Err(IrError::TypeMismatch.into());
         }
-        self.bits(&ty)?;
+        self.bits_of(ty)?;
         if let (Some(a), Some(b)) = (self.integer(lhs)?, self.integer(rhs)?) {
-            let bits = self.bits(&ty)?;
+            let bits = self.bits_of(ty)?;
             let mask = (BigInt::from(1) << bits) - 1;
             let ua = &a & &mask;
             let ub = &b & &mask;
@@ -324,7 +331,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         if !self.exact
             && matches!(opcode, Opcode::Add | Opcode::Sub)
             && self.integer(rhs)?.is_some_and(|n| {
-                let bits = self.bits(&ty).unwrap_or(64);
+                let bits = self.bits_of(ty).unwrap_or(64);
                 (n & ((BigInt::from(1) << bits) - 1)) == BigInt::from(0)
             })
         {
@@ -362,7 +369,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         before: InstructionId,
         opcode: Opcode,
         value: ValueId,
-        ty: &Type,
+        ty: TypeRef,
     ) -> Result<Option<ValueId>, ExpansionError> {
         let block = self.module.instruction(before)?.parent;
         let instructions = self.module.block(block)?.instructions();
@@ -378,7 +385,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
                 && self.module.operand(instruction.operands()[0])?.value == Some(value)
                 && instruction
                     .result
-                    .is_some_and(|result| self.module.value(result).is_ok_and(|v| &v.ty == ty))
+                    .is_some_and(|result| self.module.value(result).is_ok_and(|v| v.ty == ty))
             {
                 return Ok(instruction.result);
             }
@@ -406,7 +413,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             let plain_soon = self.plain_soon.borrow().contains(&candidate);
             let flags_ok = if opcode == Opcode::GetElementPtr {
                 instruction.gep_properties().is_some_and(|p| {
-                    p.source_element_type == Type::Integer(8)
+                    p.source_element_type == TypeRef::I8
                         && ((!p.inbounds && !p.nuw && !p.nusw) || plain_soon)
                         && p.inrange.is_none()
                 })
@@ -433,16 +440,17 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         &mut self,
         opcode: Opcode,
         value: ValueId,
-        ty: Type,
+        ty: impl IntoTypeRef,
         before: InstructionId,
     ) -> Result<ValueId, ExpansionError> {
+        let ty = ty.into_type_ref(self.module.types_mut());
         self.atomic(|e| e.cast_inner(opcode, value, ty, before))
     }
     fn cast_inner(
         &mut self,
         opcode: Opcode,
         value: ValueId,
-        ty: Type,
+        ty: TypeRef,
         before: InstructionId,
     ) -> Result<ValueId, ExpansionError> {
         if !matches!(
@@ -457,39 +465,43 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             return Err(IrError::UnsupportedOpcode.into());
         }
         let at = self.operands(before, &[value])?;
-        let from = self.module.value(value)?.ty.clone();
+        let from = self.module.value(value)?.ty;
         if opcode == Opcode::PtrToInt
             && self
                 .layout
-                .is_non_integral_pointer_type(self.module.resolve_type(&from)?)
+                .is_non_integral_pointer_type(self.module.resolve_type(self.module.ty(from))?)
         {
-            return Err(ExpansionError::NonIntegralPointer(from));
+            return Err(ExpansionError::NonIntegralPointer(
+                self.module.ty(from).clone(),
+            ));
         }
         if opcode == Opcode::IntToPtr
             && self
                 .layout
-                .is_non_integral_pointer_type(self.module.resolve_type(&ty)?)
+                .is_non_integral_pointer_type(self.module.resolve_type(self.module.ty(ty))?)
         {
-            return Err(ExpansionError::NonIntegralPointer(ty));
+            return Err(ExpansionError::NonIntegralPointer(
+                self.module.ty(ty).clone(),
+            ));
         }
         // Delegate cast legality to the native constant/instruction validators.
         if let Some(number) = self.integer(value)?
             && matches!(opcode, Opcode::Trunc | Opcode::ZExt | Opcode::SExt)
         {
-            if self.pointer(&ty)?.is_some() {
+            if self.pointer_of(ty)?.is_some() {
                 return Err(ExpansionError::InvalidConversion {
-                    from: Box::new(from),
-                    to: Box::new(ty),
+                    from: Box::new(self.module.ty(from).clone()),
+                    to: Box::new(self.module.ty(ty).clone()),
                 });
             }
-            let own = self.bits(&from)?;
-            let destination = self.bits(&ty)?;
+            let own = self.bits_of(from)?;
+            let destination = self.bits_of(ty)?;
             if (opcode == Opcode::Trunc && own <= destination)
                 || (opcode != Opcode::Trunc && own >= destination)
             {
                 return Err(ExpansionError::InvalidConversion {
-                    from: Box::new(from),
-                    to: Box::new(ty),
+                    from: Box::new(self.module.ty(from).clone()),
+                    to: Box::new(self.module.ty(ty).clone()),
                 });
             }
             let modulus = BigInt::from(1) << own;
@@ -503,7 +515,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         }
         // Python's `_cast`: out of the loops the operand allows, reusing an
         // identical cast among the six instructions just before.
-        if let Some(result) = self.scan_cast(at, opcode, value, &ty)? {
+        if let Some(result) = self.scan_cast(at, opcode, value, ty)? {
             return Ok(result);
         }
         self.emit(
@@ -521,49 +533,51 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
     pub fn convert(
         &mut self,
         value: ValueId,
-        ty: Type,
+        ty: impl IntoTypeRef,
         before: InstructionId,
     ) -> Result<ValueId, ExpansionError> {
+        let ty = ty.into_type_ref(self.module.types_mut());
         self.atomic(|e| e.convert_inner(value, ty, before))
     }
     fn convert_inner(
         &mut self,
         mut value: ValueId,
-        ty: Type,
+        ty: TypeRef,
         before: InstructionId,
     ) -> Result<ValueId, ExpansionError> {
         let ty = self.module.prepare_type(ty)?;
         self.operands(before, &[value])?;
-        let from = self.module.value(value)?.ty.clone();
+        let from = self.module.value(value)?.ty;
         if from == ty {
             return Ok(value);
         }
-        if let Some(space) = self.pointer(&ty)? {
-            if let Some(from_space) = self.pointer(&from)? {
+        if let Some(space) = self.pointer_of(ty)? {
+            if let Some(from_space) = self.pointer_of(from)? {
                 if from_space != space {
                     return Err(ExpansionError::InvalidConversion {
-                        from: Box::new(from),
-                        to: Box::new(ty),
+                        from: Box::new(self.module.ty(from).clone()),
+                        to: Box::new(self.module.ty(ty).clone()),
                     });
                 }
                 return self.cast_inner(Opcode::BitCast, value, ty, before);
             }
             return self.cast_inner(Opcode::IntToPtr, value, ty, before);
         }
-        if self.pointer(&from)?.is_some() {
-            let bits = self.bits(&from)?;
-            value = self.cast_inner(Opcode::PtrToInt, value, Type::Integer(bits), before)?;
+        if self.pointer_of(from)?.is_some() {
+            let bits = self.bits_of(from)?;
+            let integer = self.module.intern(Type::Integer(bits));
+            value = self.cast_inner(Opcode::PtrToInt, value, integer, before)?;
         }
-        let own = self.bits(&self.module.value(value)?.ty)?;
-        let bits = self.bits(&ty)?;
+        let own = self.bits(self.module.value_type(value)?)?;
+        let bits = self.bits_of(ty)?;
         if own > bits {
             self.cast_inner(Opcode::Trunc, value, ty, before)
         } else if self.module.value(value)?.ty == ty {
             Ok(value)
         } else {
             Err(ExpansionError::InvalidConversion {
-                from: Box::new(from),
-                to: Box::new(ty),
+                from: Box::new(self.module.ty(from).clone()),
+                to: Box::new(self.module.ty(ty).clone()),
             })
         }
     }
@@ -582,27 +596,27 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         before: InstructionId,
     ) -> Result<ValueId, ExpansionError> {
         let mut at = self.operands(before, &[base, offset])?;
-        let original = self.module.value(base)?.ty.clone();
+        let original = self.module.value(base)?.ty;
         let space = self
-            .pointer(&original)?
-            .ok_or_else(|| ExpansionError::UnsupportedType(original.clone()))?;
-        let offset_type = self.module.value(offset)?.ty.clone();
-        if self.pointer(&offset_type)?.is_some() {
+            .pointer_of(original)?
+            .ok_or_else(|| ExpansionError::UnsupportedType(self.module.ty(original).clone()))?;
+        let offset_type = self.module.value(offset)?.ty;
+        if self.pointer_of(offset_type)?.is_some() {
             return Err(IrError::TypeMismatch.into());
         }
-        self.bits(&offset_type)?;
+        self.bits_of(offset_type)?;
         let byte_type = if matches!(
-            self.module.resolve_type(&original)?,
+            self.module.resolve_type(self.module.ty(original))?,
             Type::TypedPointer { .. }
         ) {
-            Type::TypedPointer {
-                pointee: Box::new(Type::Integer(8)),
+            self.module.intern(Type::TypedPointer {
+                pointee: TypeRef::I8,
                 address_space: space,
-            }
+            })
         } else {
-            original.clone()
+            original
         };
-        let converted = self.convert_inner(base, byte_type.clone(), at)?;
+        let converted = self.convert_inner(base, byte_type, at)?;
         // Python's `_binop` hoists once, out of the loops around the place it was asked
         // for; the block it arrives in may lie in further loops.
         if converted != base {
@@ -623,7 +637,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
                 Opcode::GetElementPtr,
                 byte_type,
                 InstructionData::GetElementPtr(Some(GepProperties {
-                    source_element_type: Type::Integer(8),
+                    source_element_type: TypeRef::I8,
                     inbounds: false,
                     nusw: false,
                     nuw: false,
@@ -655,11 +669,11 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             return Err(IrError::InvalidOperandCount.into());
         };
         self.operands(before, values)?;
-        let ty = self.module.value(last)?.ty.clone();
-        if self.pointer(&ty)?.is_some() {
-            return Err(ExpansionError::UnsupportedType(ty));
+        let ty = self.module.value(last)?.ty;
+        if self.pointer_of(ty)?.is_some() {
+            return Err(ExpansionError::UnsupportedType(self.module.ty(ty).clone()));
         }
-        self.bits(&ty)?;
+        self.bits_of(ty)?;
         for &value in values {
             if self.module.value(value)?.ty != ty {
                 return Err(IrError::TypeMismatch.into());
@@ -682,7 +696,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             let at = self.operands(before, &[total, value])?;
             let compare = self.emit(
                 Opcode::ICmp,
-                Type::Integer(1),
+                TypeRef::I1,
                 InstructionData::IntegerCompare(Some(IcmpProperties {
                     predicate,
                     samesign: false,
@@ -693,7 +707,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             )?;
             total = self.emit(
                 Opcode::Select,
-                ty.clone(),
+                ty,
                 InstructionData::Select(FastMathFlags::default()),
                 &[compare, total, value],
                 at,
@@ -712,10 +726,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         &mut self,
         request: RecurrenceRequest,
     ) -> Result<EmittedCounter, ExpansionError> {
-        let request = RecurrenceRequest {
-            ty: self.module.prepare_type(request.ty)?,
-            ..request
-        };
+        let counter_type = self.module.prepare_type(&request.ty)?;
         if self.module.block(request.header)?.parent != self.placement.function {
             return Err(IrError::CrossFunction.into());
         }
@@ -740,21 +751,24 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         self.placement.anchor(self.module, before, false)?;
         self.available(request.start, entry)?;
         self.available(request.step, before)?;
-        let pointer = self.pointer(&request.ty)?.is_some();
+        let pointer = self.pointer_of(counter_type)?.is_some();
         if pointer && request.direction == IncrementDirection::Subtract {
             return Err(IrError::UnsupportedOpcode.into());
         }
-        let bits = self.bits(&request.ty)?;
-        let start = self.convert_inner(request.start, request.ty.clone(), entry)?;
+        let bits = self.bits_of(counter_type)?;
+        let start = self.convert_inner(request.start, counter_type, entry)?;
         let step = if pointer {
-            let ty = self.module.value(request.step)?.ty.clone();
-            if self.pointer(&ty)?.is_some() {
+            let ty = self.module.value(request.step)?.ty;
+            if self.pointer_of(ty)?.is_some() {
                 return Err(IrError::TypeMismatch.into());
             }
-            self.bits(&ty)?;
+            self.bits_of(ty)?;
             request.step
         } else {
-            self.convert_inner(request.step, Type::Integer(bits), before)?
+            {
+                let integer = self.module.intern(Type::Integer(bits));
+                self.convert_inner(request.step, integer, before)?
+            }
         };
         let first = *self
             .module
@@ -764,7 +778,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             .ok_or(IrError::BrokenLink)?;
         let phi_value = self.emit(
             Opcode::Phi,
-            request.ty.clone(),
+            counter_type,
             InstructionData::Phi(FastMathFlags::default()),
             &[],
             first,
@@ -830,7 +844,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             phi,
             increment,
             step,
-            ty: request.ty.clone(),
+            ty: counter_type,
             direction: request.direction,
         };
         Ok(counter)
@@ -862,7 +876,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             }
             e.available(value, before)?;
             e.available(counter.step, before)?;
-            if e.pointer(&counter.ty)?.is_some() {
+            if e.pointer_of(counter.ty)?.is_some() {
                 e.byte_gep_inner(value, counter.step, before)
             } else {
                 e.name_override = Some("lsr.iv.next");

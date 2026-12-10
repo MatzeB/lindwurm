@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 fn function(module: &mut Module, name: &str) -> (FunctionId, ValueId) {
@@ -115,7 +116,7 @@ fn shells_and_installed_unfilled_inputs_can_be_completed() {
                 fields: vec![(
                     None,
                     MetadataValue::TypedValue {
-                        ty: Type::Integer(32),
+                        ty: TypeRef::I32,
                         operand: slot,
                     },
                 )],

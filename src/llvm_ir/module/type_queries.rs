@@ -1,8 +1,9 @@
 use super::{
     Attribute, AttributeKind, Instruction, InstructionOperands, IrError, Module,
-    NamedTypeDefinition, NamedTypeId, Opcode, Type, TypeName,
+    NamedTypeDefinition, NamedTypeId, Opcode, Type, TypeName, TypeRef,
 };
 use crate::hash::HashSet;
+use crate::llvm_ir::TypeLike;
 use crate::llvm_ir::TypeValidationError;
 use std::fmt;
 
@@ -68,7 +69,8 @@ impl Module {
                     .input_types()
                     .chain(properties.function_type.iter())
                 {
-                    self.validate_type(ty).map_err(|_| IrError::InvalidType)?;
+                    self.validate_type(&self.types[*ty])
+                        .map_err(|_| IrError::InvalidType)?;
                 }
             }
         }
@@ -81,6 +83,7 @@ impl Module {
     ) -> Result<(), IrError> {
         for attribute in attributes {
             if let Attribute::Type { kind, ty } = attribute {
+                let ty = &self.types[*ty];
                 self.validate_type(ty).map_err(|_| IrError::InvalidType)?;
                 if matches!(
                     kind,
@@ -103,30 +106,24 @@ impl Module {
     ) -> Result<(), IrError> {
         let ty = match instruction.opcode {
             Opcode::Alloca => {
-                &instruction
+                &self.types[instruction
                     .alloca_properties()
                     .ok_or(IrError::InvalidAlloca)?
-                    .allocated_type
+                    .allocated_type]
             }
             Opcode::GetElementPtr => {
-                &instruction
+                &self.types[instruction
                     .gep_properties()
                     .ok_or(IrError::InvalidGep)?
-                    .source_element_type
+                    .source_element_type]
             }
-            Opcode::Load => {
-                &self
-                    .value(instruction.result.ok_or(IrError::TypeMismatch)?)?
-                    .ty
-            }
+            Opcode::Load => self.value_type(instruction.result.ok_or(IrError::TypeMismatch)?)?,
             Opcode::Store => {
                 let Some(InstructionOperands::Store { value, .. }) = instruction.operand_roles()
                 else {
                     return Err(IrError::InvalidOperandCount);
                 };
-                &self
-                    .value(self.operand(value)?.value.ok_or(IrError::BrokenLink)?)?
-                    .ty
+                self.value_type(self.operand(value)?.value.ok_or(IrError::BrokenLink)?)?
             }
             _ => return Ok(()),
         };
@@ -158,16 +155,20 @@ impl Module {
     /// Resolve the outer named references. An opaque identified type remains
     /// Named; a struct body is inspected without expanding its fields or
     /// changing nominal type identity in the module.
-    pub fn resolve_type<'a>(&'a self, mut ty: &'a Type) -> Result<&'a Type, TypeQueryError> {
+    pub fn resolve_type<'a>(
+        &'a self,
+        ty: &'a (impl TypeLike + ?Sized),
+    ) -> Result<&'a Type, TypeQueryError> {
+        let mut ty = ty.get_in(&self.types);
         let mut seen = HashSet::default();
         while let Some((id, definition)) = self.type_declaration(ty)? {
             if !seen.insert(id) {
                 return Err(TypeQueryError::AliasCycle(definition.name.clone()));
             }
-            let Some(body) = &definition.body else {
+            let Some(body) = definition.body else {
                 return Ok(ty);
             };
-            ty = body;
+            ty = &self.types[body];
         }
         Ok(ty)
     }
@@ -192,16 +193,18 @@ impl Module {
     /// Check type structure and module handle ownership without resolving names.
     /// Staged unresolved names and opaque declarations are permitted. Use
     /// validate_type to require complete name resolution and alias validation.
-    pub fn validate_type_structure(&self, ty: &Type) -> Result<(), IrError> {
+    pub fn validate_type_structure(&self, ty: &(impl TypeLike + ?Sized)) -> Result<(), IrError> {
+        let ty = ty.get_in(&self.types);
         self.check_type_structure(ty)
     }
 
     /// Validate contained types after resolving aliases. Opaque declarations
     /// and recursive identified structs are permitted; missing names and pure
     /// alias cycles are errors. This does not require the type to be sized.
-    pub fn validate_type(&self, ty: &Type) -> Result<(), TypeQueryError> {
+    pub fn validate_type(&self, ty: &(impl TypeLike + ?Sized)) -> Result<(), TypeQueryError> {
+        let ty = ty.get_in(&self.types);
         use TypeValidationError as Error;
-        ty.validate()?;
+        ty.validate(&self.types)?;
         let mut pending = vec![TypeVisit::Type(ty, 0)];
         let mut seen = HashSet::default();
         let mut active_aliases = HashSet::default();
@@ -222,7 +225,7 @@ impl Module {
                     continue;
                 }
                 if !matches!(resolved, Type::Named(_) | Type::Identified(_)) {
-                    resolved.validate()?;
+                    resolved.validate(&self.types)?;
                     let nominal = matches!(resolved, Type::Struct { .. });
                     if !nominal {
                         active_aliases.insert((id, depth));
@@ -234,7 +237,7 @@ impl Module {
             }
             match ty {
                 Type::Vector { element, .. } => {
-                    let element_type = self.resolve_type(element)?;
+                    let element_type = self.resolve_type(&self.types[*element])?;
                     if !matches!(
                         element_type,
                         Type::Integer(_)
@@ -251,71 +254,87 @@ impl Module {
                     ) {
                         return Err(Error::VectorElement.into());
                     }
-                    pending.push(TypeVisit::Type(element, depth));
+                    pending.push(TypeVisit::Type(&self.types[*element], depth));
                 }
                 Type::Array { element, .. } => {
-                    if !valid_struct_element(self.resolve_type(element)?)
-                        || matches!(self.resolve_type(element)?, Type::X86Amx)
+                    if !valid_struct_element(self.resolve_type(&self.types[*element])?)
+                        || matches!(self.resolve_type(&self.types[*element])?, Type::X86Amx)
                     {
                         return Err(Error::ArrayElement.into());
                     }
-                    pending.push(TypeVisit::Type(element, depth));
+                    pending.push(TypeVisit::Type(&self.types[*element], depth));
                 }
                 Type::Struct { fields, .. } => {
                     for (index, field) in fields.iter().enumerate() {
-                        if !valid_struct_element(self.resolve_type(field)?) {
+                        if !valid_struct_element(self.resolve_type(&self.types[*field])?) {
                             return Err(Error::StructElement(index).into());
                         }
-                        pending.push(TypeVisit::Type(field, depth));
+                        pending.push(TypeVisit::Type(&self.types[*field], depth));
                     }
                 }
                 Type::TypedPointer { pointee, .. } => {
                     if matches!(
-                        self.resolve_type(pointee)?,
+                        self.resolve_type(&self.types[*pointee])?,
                         Type::Void | Type::Label | Type::Metadata | Type::Token | Type::X86Amx
                     ) {
                         return Err(Error::PointerElement.into());
                     }
-                    pending.push(TypeVisit::Type(pointee, depth));
+                    pending.push(TypeVisit::Type(&self.types[*pointee], depth));
                 }
                 Type::Function {
                     result, parameters, ..
                 } => {
-                    if !self.resolve_type(result)?.is_valid_return_type() {
+                    if !self
+                        .resolve_type(&self.types[*result])?
+                        .is_valid_return_type()
+                    {
                         return Err(Error::FunctionResult.into());
                     }
-                    pending.push(TypeVisit::Type(result, depth));
+                    pending.push(TypeVisit::Type(&self.types[*result], depth));
                     for (index, parameter) in parameters.iter().enumerate() {
-                        if !self.resolve_type(parameter)?.is_first_class() {
+                        if !self.resolve_type(&self.types[*parameter])?.is_first_class() {
                             return Err(Error::FunctionArgument(index).into());
                         }
-                        pending.push(TypeVisit::Type(parameter, depth));
+                        pending.push(TypeVisit::Type(&self.types[*parameter], depth));
                     }
                 }
                 Type::TargetExt {
                     type_parameters, ..
-                } => pending.extend(type_parameters.iter().map(|ty| TypeVisit::Type(ty, depth))),
+                } => pending.extend(
+                    type_parameters
+                        .iter()
+                        .map(|ty| TypeVisit::Type(&self.types[*ty], depth)),
+                ),
                 _ => {}
             }
         }
         Ok(())
     }
 
-    pub fn type_size_kind(&self, ty: &Type) -> Result<TypeSizeKind, TypeQueryError> {
+    pub fn type_size_kind(
+        &self,
+        ty: &(impl TypeLike + ?Sized),
+    ) -> Result<TypeSizeKind, TypeQueryError> {
+        let ty = ty.get_in(&self.types);
         self.validate_type(ty)?;
         self.type_size_kind_inner(ty, &mut HashSet::default())
     }
 
     /// Scalable vectors and homogeneous structs of them are sized, even though
     /// they have no fixed byte size. Opaque and recursive by-value types are not.
-    pub fn is_type_sized(&self, ty: &Type) -> Result<bool, TypeQueryError> {
+    pub fn is_type_sized(&self, ty: &(impl TypeLike + ?Sized)) -> Result<bool, TypeQueryError> {
+        let ty = ty.get_in(&self.types);
         Ok(self.type_size_kind(ty)? != TypeSizeKind::Unsized)
     }
 
     /// Look through storage aggregates and named bodies, but not pointers or
     /// function signatures. Unlike sizedness, this is true for mixed unsized
     /// structs containing scalable data as well.
-    pub fn contains_scalable_type(&self, ty: &Type) -> Result<bool, TypeQueryError> {
+    pub fn contains_scalable_type(
+        &self,
+        ty: &(impl TypeLike + ?Sized),
+    ) -> Result<bool, TypeQueryError> {
+        let ty = ty.get_in(&self.types);
         self.validate_type(ty)?;
         let mut pending = vec![ty];
         let mut seen = HashSet::default();
@@ -339,8 +358,10 @@ impl Module {
                 {
                     return Ok(true);
                 }
-                Type::Array { element, .. } => pending.push(element),
-                Type::Struct { fields, .. } => pending.extend(fields),
+                Type::Array { element, .. } => pending.push(&self.types[*element]),
+                Type::Struct { fields, .. } => {
+                    pending.extend(fields.iter().map(|field| &self.types[*field]))
+                }
                 _ => {}
             }
         }
@@ -357,8 +378,8 @@ impl Module {
             if !active.insert(id) {
                 return Ok(Unsized);
             }
-            let result = match &definition.body {
-                Some(body) => self.type_size_kind_inner(body, active)?,
+            let result = match definition.body {
+                Some(body) => self.type_size_kind_inner(&self.types[body], active)?,
                 None => Unsized,
             };
             active.remove(&id);
@@ -368,7 +389,9 @@ impl Module {
             Type::Void | Type::Label | Type::Metadata | Type::Token | Type::Function { .. } => {
                 Unsized
             }
-            Type::Array { element, .. } => self.type_size_kind_inner(element, active)?,
+            Type::Array { element, .. } => {
+                self.type_size_kind_inner(&self.types[*element], active)?
+            }
             Type::Vector { scalable, .. } => {
                 if *scalable {
                     Scalable
@@ -381,7 +404,7 @@ impl Module {
                     return Ok(Scalable);
                 }
                 for field in fields {
-                    if self.type_size_kind_inner(field, active)? != Fixed {
+                    if self.type_size_kind_inner(&self.types[*field], active)? != Fixed {
                         return Ok(Unsized);
                     }
                 }
@@ -396,7 +419,7 @@ impl Module {
         })
     }
 
-    fn homogeneous_scalable_vectors(&self, fields: &[Type]) -> Result<bool, TypeQueryError> {
+    fn homogeneous_scalable_vectors(&self, fields: &[TypeRef]) -> Result<bool, TypeQueryError> {
         let Some(first) = fields.first() else {
             return Ok(false);
         };
@@ -404,21 +427,21 @@ impl Module {
             count,
             scalable: true,
             element,
-        } = self.resolve_type(first)?
+        } = self.resolve_type(&self.types[*first])?
         else {
             return Ok(false);
         };
-        let element = self.resolve_type(element)?;
+        let element = self.resolve_type(&self.types[*element])?;
         for field in &fields[1..] {
             let Type::Vector {
                 count: other_count,
                 scalable: true,
                 element: other_element,
-            } = self.resolve_type(field)?
+            } = self.resolve_type(&self.types[*field])?
             else {
                 return Ok(false);
             };
-            if count != other_count || element != self.resolve_type(other_element)? {
+            if count != other_count || element != self.resolve_type(&self.types[*other_element])? {
                 return Ok(false);
             }
         }

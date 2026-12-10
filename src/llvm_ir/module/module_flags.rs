@@ -246,7 +246,7 @@ impl Module {
             data: Some(MetadataNodeData::Tuple {
                 operands: vec![
                     MetadataValue::TypedValue {
-                        ty: Type::Integer(32),
+                        ty: TypeRef::I32,
                         operand: behavior_slot,
                     },
                     MetadataValue::String(key),
@@ -305,7 +305,7 @@ impl Module {
             unreachable!()
         };
         let behavior_slot = *operand;
-        let mut behavior_type = ty.clone();
+        let mut behavior_type = *ty;
         let old_value_slot = match operands[2] {
             MetadataValue::TypedValue { operand, .. } => Some(operand),
             _ => None,
@@ -313,7 +313,7 @@ impl Module {
         if old.behavior != behavior {
             let new_value = self.add_integer_constant(Type::Integer(32), behavior.code())?;
             self.relink_flag_slot(behavior_slot, new_value);
-            behavior_type = Type::Integer(32);
+            behavior_type = TypeRef::I32;
         }
         let value = self.commit_module_flag_value(node, 2, old_value_slot, value);
         self.metadata_nodes[node.slot].data = Some(MetadataNodeData::Tuple {
@@ -424,7 +424,7 @@ impl Module {
         let ModuleFlagValue::Value(value) = *value else {
             return Err(IrError::InvalidModuleFlag);
         };
-        let Type::Integer(bits) = self.value(value)?.ty else {
+        let Type::Integer(bits) = *self.value_type(value)? else {
             return Err(IrError::InvalidModuleFlag);
         };
         match self.fold_integer_constant(value)? {
@@ -448,7 +448,7 @@ impl Module {
             ModuleFlagValue::Value(value) => {
                 self.check_constant_input(*value)?;
                 if matches!(
-                    self.value(*value)?.ty,
+                    *self.value_type(*value)?,
                     Type::Void | Type::Metadata | Type::Function { .. }
                 ) {
                     return Err(IrError::InvalidModuleFlag);
@@ -546,7 +546,7 @@ impl Module {
                 self.new_flag_slot(node, index, value)
             };
             return MetadataValue::TypedValue {
-                ty: self.values[value.slot].ty.clone(),
+                ty: self.values[value.slot].ty,
                 operand: slot,
             };
         }

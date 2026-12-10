@@ -1,3 +1,5 @@
+use llparse::llvm_ir::TypeRef;
+use llparse::llvm_ir::TypeTable;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 fn function(m: &Module, name: &str) -> FunctionId {
@@ -62,7 +64,10 @@ fn generated_catalogue_has_complete_boundaries_and_consistent_immediate_position
                     .supports_position(AttributePosition::Function)
             );
         }
-        for attr in schema.return_attributes(&Type::Integer(64)).unwrap() {
+        for attr in schema
+            .return_attributes(TypeTable::fixed(), &Type::Integer(64))
+            .unwrap()
+        {
             assert!(attr.is_well_formed());
             assert!(
                 attr.kind()
@@ -71,7 +76,10 @@ fn generated_catalogue_has_complete_boundaries_and_consistent_immediate_position
             );
         }
         for i in schema.parameter_attribute_indices() {
-            for attr in schema.parameter_attributes(i, &Type::Integer(64)).unwrap() {
+            for attr in schema
+                .parameter_attributes(TypeTable::fixed(), i, &Type::Integer(64))
+                .unwrap()
+            {
                 assert!(attr.is_well_formed());
                 assert!(
                     attr.kind()
@@ -89,7 +97,7 @@ fn generated_catalogue_has_complete_boundaries_and_consistent_immediate_position
         }
         assert!(
             schema
-                .parameter_attributes(usize::MAX, &Type::Integer(64))
+                .parameter_attributes(TypeTable::fixed(), usize::MAX, &Type::Integer(64))
                 .unwrap()
                 .is_empty()
         );
@@ -99,7 +107,7 @@ fn generated_catalogue_has_complete_boundaries_and_consistent_immediate_position
         for i in imm.indices() {
             assert!(
                 schema
-                    .parameter_attributes(i, &Type::Integer(64))
+                    .parameter_attributes(TypeTable::fixed(), i, &Type::Integer(64))
                     .unwrap()
                     .contains(&Attribute::Flag(AttributeKind::ImmArg))
             );
@@ -136,13 +144,13 @@ fn native_defaults_drive_dce_but_side_effects_and_nonreturning_calls_survive() {
     for (i, &callee) in declarations.iter().enumerate() {
         let (result, ty, types, mut inputs) = if i == 0 {
             (
-                Some((Type::Integer(32), Some("unused".into()))),
-                Type::Integer(32),
-                vec![Type::Integer(32)],
+                Some((TypeRef::I32, Some("unused".into()))),
+                TypeRef::I32,
+                vec![TypeRef::I32],
                 vec![x],
             )
         } else {
-            (None, Type::Void, vec![], vec![])
+            (None, TypeRef::VOID, vec![], vec![])
         };
         inputs.insert(0, m.function(callee).unwrap().value);
         calls.push(
@@ -340,15 +348,18 @@ fn range_defaults_use_scalar_integer_width_for_scalar_and_vector_overloads() {
     }
     let schema = IntrinsicAttributes::lookup("llvm.scmp").unwrap();
     assert_eq!(
-        schema.return_attributes(&Type::Integer(0)),
+        schema.return_attributes(TypeTable::fixed(), &Type::Integer(0)),
         Err(IrError::InvalidType)
     );
     assert_eq!(
-        schema.return_attributes(&Type::Integer(Type::MAX_INTEGER_BITS + 1)),
+        schema.return_attributes(
+            TypeTable::fixed(),
+            &Type::Integer(Type::MAX_INTEGER_BITS + 1)
+        ),
         Err(IrError::InvalidType)
     );
     assert_eq!(
-        schema.return_attributes(&Type::Float),
+        schema.return_attributes(TypeTable::fixed(), &Type::Float),
         Err(IrError::InvalidType)
     );
 }

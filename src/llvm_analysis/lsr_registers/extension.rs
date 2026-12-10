@@ -144,7 +144,7 @@ impl Registers<'_, '_> {
                     if matches!(
                         self.analysis
                             .module()
-                            .resolve_type(&self.analysis.module().value(value)?.ty)?,
+                            .resolve_type(self.analysis.module().value_type(value)?)?,
                         Type::Integer(_) | Type::Byte(_)
                     ) =>
                 {

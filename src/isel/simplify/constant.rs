@@ -342,7 +342,7 @@ impl Const {
 /// A floating-point value as LLVM's printer writes it.
 pub fn format_float(ty: &LlvmType, bits: u128) -> String {
     ty.to_llvm()
-        .and_then(|llvm| crate::llvm_text::floating::format_floating_bits(&llvm, bits))
+        .and_then(|llvm| crate::llvm_text::floating::format_floating_bits(llvm.get(), bits))
         .unwrap_or_else(|| format!("0x{bits:X}"))
 }
 
@@ -558,10 +558,9 @@ impl ConstParser<'_> {
             ty if ty.is_float() => {
                 let start = self.pos;
                 let word = self.word().to_string();
-                if let Some(bits) = ty
-                    .to_llvm()
-                    .and_then(|llvm| crate::llvm_text::floating::parse_floating_bits(&llvm, &word))
-                {
+                if let Some(bits) = ty.to_llvm().and_then(|llvm| {
+                    crate::llvm_text::floating::parse_floating_bits(llvm.get(), &word)
+                }) {
                     return Some(Const::fp(ty.clone(), bits));
                 }
                 self.pos = start;

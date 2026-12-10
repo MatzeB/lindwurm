@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeTable;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 fn declaration(module: &mut Module, name: &str) -> FunctionId {
@@ -147,7 +148,7 @@ fn function_pointer_alignment_obeys_independent_and_multiple_rules_natively() {
                 assert_eq!(
                     module
                         .data_layout()
-                        .alloc_size(&Type::Pointer { address_space: 0 })
+                        .alloc_size(TypeTable::fixed(), &Type::Pointer { address_space: 0 })
                         .unwrap(),
                     8
                 );

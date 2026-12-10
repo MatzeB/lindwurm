@@ -1,4 +1,5 @@
 use llparse::hash::HashSet;
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     CastProperties, FastMathFlags, InstructionData, InstructionForm, IntegerFlags, Module, Opcode,
     Type,
@@ -106,7 +107,7 @@ fn arithmetic_classes_drive_native_construction_and_form_validation() {
             assert!(!opcode.is_floating_binary_operator());
             integer_count += 1;
             (
-                Type::Integer(32),
+                TypeRef::I32,
                 if matches!(
                     opcode,
                     Opcode::URem | Opcode::SRem | Opcode::And | Opcode::Xor
@@ -121,7 +122,7 @@ fn arithmetic_classes_drive_native_construction_and_form_validation() {
         } else {
             floating_count += 1;
             (
-                Type::Float,
+                TypeRef::FLOAT,
                 InstructionData::FloatingArithmetic(FastMathFlags::default()),
                 [fzero, fone],
                 InstructionForm::FloatingBinary,
@@ -168,6 +169,7 @@ fn every_cast_category_constructs_a_checked_cast_form() {
             _ => panic!("new cast needs a legal construction example"),
         };
         let input = llvm_parse::add_literal_constant(&mut module, source, literal).unwrap();
+        let result = module.intern(result);
         let id = module
             .append_instruction_with_operands(
                 block,

@@ -189,7 +189,7 @@ fn old_prototypes_are_canonicalized_and_new_call_defaults_match_llvm_upgrade() {
         assert_eq!(props.tail_kind, TailCallKind::None);
         assert_eq!(alignment(props, 0), Some(4));
         assert!(
-            matches!(&props.function_type, Some(Type::Function { parameters, variadic: false, .. }) if parameters.len() == 4)
+            matches!(props.function_type.map(|t| module.ty(t)), Some(Type::Function { parameters, variadic: false, .. }) if parameters.len() == 4)
         );
         module.verify().unwrap();
     }

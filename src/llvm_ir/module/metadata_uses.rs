@@ -297,7 +297,7 @@ impl Module {
             let owner = self.metadata_node(node)?;
             let Some(data) = &owner.data else { continue };
             self.check_metadata_contract_users(node, Some(data), None)?;
-            data.validate_types()?;
+            data.validate_types(&self.types)?;
             data.validate_debug(owner.distinct)?;
             self.check_metadata_inputs(node, data)?;
             for value in data.values() {
@@ -356,7 +356,7 @@ mod tests {
                 false,
                 MetadataNodeData::Tuple {
                     operands: vec![MetadataValue::TypedValue {
-                        ty: Type::Integer(32),
+                        ty: TypeRef::I32,
                         operand: slot,
                     }],
                 },

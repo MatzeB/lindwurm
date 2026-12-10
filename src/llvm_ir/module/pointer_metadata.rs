@@ -96,7 +96,10 @@ impl Module {
             .map(|id| self.value(id))
             .transpose()?
             .is_some_and(|value| {
-                matches!(value.ty, Type::Pointer { .. } | Type::TypedPointer { .. })
+                matches!(
+                    self.types[value.ty],
+                    Type::Pointer { .. } | Type::TypedPointer { .. }
+                )
             });
         if !allowed || !pointer {
             return Err(IrError::InvalidPointerMetadata);
@@ -134,15 +137,12 @@ impl Module {
         let MetadataNodeData::Tuple { operands } = data else {
             return Err(IrError::InvalidPointerMetadata);
         };
-        let [
-            MetadataValue::TypedValue {
-                ty: Type::Integer(64),
-                operand,
-            },
-        ] = operands.as_slice()
-        else {
+        let [MetadataValue::TypedValue { ty, operand }] = operands.as_slice() else {
             return Err(IrError::InvalidPointerMetadata);
         };
+        if *ty != TypeRef::I64 {
+            return Err(IrError::InvalidPointerMetadata);
+        }
         let slot = self.operand(*operand)?;
         if slot.owner != OperandOwner::Metadata(node) || slot.index != 0 {
             return Err(IrError::BrokenLink);
@@ -162,7 +162,7 @@ impl Module {
             };
         };
         let bound = self.value(value)?;
-        if bound.kind != ValueKind::Constant || bound.ty != Type::Integer(64) {
+        if bound.kind != ValueKind::Constant || bound.ty != TypeRef::I64 {
             return Err(IrError::InvalidPointerMetadata);
         }
         let IntegerConstantFold::Value(integer) = self.fold_integer_constant(value)? else {
@@ -238,7 +238,7 @@ impl Module {
             false,
             MetadataNodeData::Tuple {
                 operands: vec![MetadataValue::TypedValue {
-                    ty: Type::Integer(64),
+                    ty: TypeRef::I64,
                     operand,
                 }],
             },

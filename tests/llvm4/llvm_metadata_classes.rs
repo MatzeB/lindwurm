@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 const DEBUG: &str = "source_filename = \"debug.c\"\ndefine void @f(i32 %x) !dbg !4 {\nentry:\n #dbg_value(!DIArgList(i32 %x), !7, !DIExpression(DW_OP_LLVM_arg, 0), !8)\n ret void, !dbg !8\n}\n!llvm.dbg.cu = !{!0}\n!llvm.module.flags = !{!9, !10}\n!0 = distinct !DICompileUnit(language: DW_LANG_C11, file: !1, producer: \"test\", isOptimized: false, runtimeVersion: 0, emissionKind: FullDebug)\n!1 = !DIFile(filename: \"debug.c\", directory: \"\")\n!2 = !{null}\n!3 = !DISubroutineType(types: !2)\n!4 = distinct !DISubprogram(name: \"f\", scope: !1, file: !1, line: 1, type: !3, scopeLine: 1, spFlags: DISPFlagDefinition, unit: !0, retainedNodes: !5)\n!5 = !{!7}\n!6 = !DIBasicType(name: \"int\", size: 32, encoding: DW_ATE_signed)\n!7 = !DILocalVariable(name: \"x\", arg: 1, scope: !4, file: !1, line: 1, type: !6)\n!8 = !DILocation(line: 1, column: 1, scope: !4)\n!9 = !{i32 2, !\"Dwarf Version\", i32 5}\n!10 = !{i32 2, !\"Debug Info Version\", i32 3}\n";
@@ -156,7 +157,7 @@ fn provisional_local_tuples_fail_verification_and_can_be_repaired_without_changi
     let node = module.reserve_inline_metadata(false);
     let slot = module.add_metadata_value_operand(node, 0).unwrap();
     let value = MetadataValue::TypedValue {
-        ty: Type::Integer(32),
+        ty: TypeRef::I32,
         operand: slot,
     };
     module
@@ -316,7 +317,7 @@ fn metadata_values_cannot_be_wrapped_again_as_value_as_metadata() {
             list,
             false,
             args(vec![MetadataValue::TypedValue {
-                ty: Type::Metadata,
+                ty: TypeRef::METADATA,
                 operand: slot,
             }]),
             &[(slot, value)],

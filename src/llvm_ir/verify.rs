@@ -46,7 +46,7 @@ fn block_labels(
         labels.insert(block, label);
         for &id in module.block(block)?.instructions() {
             if let Some(result) = module.instruction(id)?.result
-                && module.value(result)?.ty != Type::Void
+                && *module.value_type(result)? != Type::Void
                 && named(result)?.is_none()
             {
                 number += 1;

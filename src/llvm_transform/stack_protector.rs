@@ -28,7 +28,7 @@ use crate::llvm_ir::decompose_gep;
 use crate::llvm_ir::{
     Attribute, AttributeKind, BlockId, CallProperties, Constant, DataLayout, FunctionId,
     IcmpPredicate, IcmpProperties, InstructionData, InstructionId, MemoryProperties, Module,
-    Opcode, OperandOwner, TailCallKind, Type, ValueId, ValueKind, ValueName,
+    Opcode, OperandOwner, TailCallKind, Type, TypeRef, TypeTable, ValueId, ValueKind, ValueName,
 };
 
 pub const STACK_CHECK_FAIL: &str = "__stack_chk_fail";
@@ -169,7 +169,7 @@ pub fn requires_stack_protector(
                 && value != num_bigint::BigInt::from(1)
             {
                 // An array allocation; LLVM reads the count as unsigned.
-                let Type::Integer(bits) = ir(module.value(count))?.ty else {
+                let Type::Integer(bits) = *module.ty(ir(module.value(count))?.ty) else {
                     return Err("an alloca counts an integer".into());
                 };
                 let modulus = num_bigint::BigInt::from(1) << bits;
@@ -178,15 +178,17 @@ pub fn requires_stack_protector(
                     return Ok(true);
                 }
             }
-            let allocated = &instruction
+            let allocated = module.ty(instruction
                 .alloca_properties()
                 .ok_or("an alloca without its record")?
-                .allocated_type;
+                .allocated_type);
             if protectable_array(module, allocated, layout, size, strong)? {
                 return Ok(true);
             }
             if strong {
-                let alloc_size = layout.alloc_size(allocated).map_err(|e| e.to_string())?;
+                let alloc_size = layout
+                    .alloc_size(module.types(), allocated)
+                    .map_err(|e| e.to_string())?;
                 let result = instruction.result.ok_or("an alloca without its result")?;
                 if address_taken(
                     module,
@@ -221,14 +223,18 @@ fn protectable_array(
     };
     match ty {
         Type::Array { element, .. } => {
-            if !matches!(**element, Type::Integer(8)) {
+            if !matches!(module.ty(*element), Type::Integer(8)) {
                 return Ok(strong);
             }
-            Ok(strong || layout.alloc_size(ty).map_err(|e| e.to_string())? >= size)
+            Ok(strong
+                || layout
+                    .alloc_size(module.types(), ty)
+                    .map_err(|e| e.to_string())?
+                    >= size)
         }
         Type::Struct { fields, .. } => {
             for field in fields {
-                if protectable_array(module, field, layout, size, strong)? {
+                if protectable_array(module, module.ty(*field), layout, size, strong)? {
                     return Ok(true);
                 }
             }
@@ -239,11 +245,13 @@ fn protectable_array(
 }
 
 /// Python's legacy `Type.size_bytes()`, 0 where it has none.
-fn python_size_bytes(ty: &Type) -> i128 {
+fn python_size_bytes(types: &TypeTable, ty: &Type) -> i128 {
     match ty {
         Type::Integer(bits) | Type::Byte(bits) => (i128::from(*bits) + 7) / 8,
         Type::Pointer { .. } => 8,
-        Type::Array { count, element } => i128::from(*count) * python_size_bytes(element),
+        Type::Array { count, element } => {
+            i128::from(*count) * python_size_bytes(types, &types[*element])
+        }
         Type::Half | Type::BFloat => 2,
         Type::Float => 4,
         Type::Double => 8,
@@ -267,11 +275,11 @@ fn address_taken(
         };
         let index = operand.index;
         let instruction = ir(module.instruction(user))?;
-        let result_type = |module: &Module| -> Result<Type> {
+        let result_type = |module: &Module| -> Result<TypeRef> {
             let result = instruction
                 .result
                 .ok_or("an instruction without its result")?;
-            Ok(ir(module.value(result))?.ty.clone())
+            Ok(ir(module.value(result))?.ty)
         };
         match instruction.opcode {
             Opcode::Store => {
@@ -281,12 +289,13 @@ fn address_taken(
                 let stored = ir(module.operand(instruction.operands()[0]))?
                     .value
                     .ok_or("a store without its value")?;
-                if python_size_bytes(&ir(module.value(stored))?.ty) > size {
+                if python_size_bytes(module.types(), module.ty(ir(module.value(stored))?.ty)) > size
+                {
                     return Ok(true);
                 }
             }
             Opcode::Load => {
-                if python_size_bytes(&result_type(module)?) > size {
+                if python_size_bytes(module.types(), module.ty(result_type(module)?)) > size {
                     return Ok(true);
                 }
             }
@@ -407,15 +416,15 @@ pub fn protect_stack(
         return Ok(false);
     }
     let mut namer = Namer::new(module, function)?;
-    let pointer = Type::Pointer { address_space: 0 };
+    let pointer = TypeRef::PTR;
     let first = ir(module.block(blocks[0]))?.instructions()[0];
     let slot_name = namer.name("StackGuardSlot");
     let slot = ir(module.insert_instruction_with_operands_before(
         first,
         Opcode::Alloca,
-        Some((pointer.clone(), Some(slot_name))),
+        Some((pointer, Some(slot_name))),
         InstructionData::Alloca(Some(crate::llvm_ir::AllocaProperties {
-            allocated_type: pointer.clone(),
+            allocated_type: pointer,
             inalloca: false,
             swifterror: false,
             alignment: Some(8),
@@ -426,14 +435,9 @@ pub fn protect_stack(
     let slot = ir(module.instruction(slot))?.result.expect("the slot");
     let guard_name = namer.name("StackGuard");
     let value = load_guard(module, guard, first, guard_name)?;
-    let protector = declaration(
-        module,
-        "llvm.stackprotector",
-        &[pointer.clone(), pointer.clone()],
-        &[],
-    )?;
+    let protector = declaration(module, "llvm.stackprotector", &[pointer, pointer], &[])?;
     let callee = ir(module.function(protector))?.value;
-    let properties = CallProperties::new(Type::Void, vec![pointer.clone(), pointer.clone()]);
+    let properties = CallProperties::new(TypeRef::VOID, vec![pointer, pointer]);
     ir(module.insert_instruction_with_operands_before(
         first,
         Opcode::Call,
@@ -516,7 +520,7 @@ fn load_guard(
     anchor: InstructionId,
     name: ValueName,
 ) -> Result<ValueId> {
-    let pointer = Type::Pointer { address_space: 0 };
+    let pointer = TypeRef::PTR;
     let address = match guard.address_space {
         Some(space) => {
             let offset = ir(module.add_integer_constant(Type::Integer(64), guard.offset))?;
@@ -531,11 +535,8 @@ fn load_guard(
         None => match module.named_global(guard.symbol.as_bytes()) {
             Some(existing) => existing,
             None => {
-                let global = ir(module.add_global_declaration(
-                    guard.symbol.as_str(),
-                    pointer.clone(),
-                    false,
-                ))?;
+                let global =
+                    ir(module.add_global_declaration(guard.symbol.as_str(), pointer, false))?;
                 ir(module.global(global))?.value
             }
         },
@@ -559,7 +560,7 @@ fn load_guard(
 fn declaration(
     module: &mut Module,
     name: &str,
-    parameters: &[Type],
+    parameters: &[TypeRef],
     attributes: &[Attribute],
 ) -> Result<FunctionId> {
     if let Some(existing) = module.named_global(name.as_bytes()) {
@@ -567,20 +568,20 @@ fn declaration(
             return Err(format!("@{name} is declared as a variable"));
         };
         let data = ir(module.function(function))?;
-        let types: Vec<Type> = data
+        let types: Vec<TypeRef> = data
             .arguments()
             .iter()
-            .map(|&argument| module.value(argument).map(|v| v.ty.clone()))
+            .map(|&argument| module.value(argument).map(|v| v.ty))
             .collect::<std::result::Result<_, _>>()
             .map_err(|e| e.to_string())?;
-        if data.return_type != Type::Void || data.variadic || types != parameters {
+        if data.return_type != TypeRef::VOID || data.variadic || types != parameters {
             return Err(format!("@{name} is declared with another type"));
         }
         return Ok(function);
     }
-    let function = ir(module.add_function_signature(name, Type::Void, false, true))?;
+    let function = ir(module.add_function_signature(name, TypeRef::VOID, false, true))?;
     for parameter in parameters {
-        ir(module.add_argument(function, parameter.clone(), None))?;
+        ir(module.add_argument(function, *parameter, None))?;
     }
     if name.starts_with("llvm.") {
         ir(module.reset_intrinsic_attributes(function))?;
@@ -599,7 +600,7 @@ fn failure_block(module: &mut Module, function: FunctionId, namer: &mut Namer) -
     ];
     let fail = declaration(module, STACK_CHECK_FAIL, &[], &noreturn)?;
     let callee = ir(module.function(fail))?.value;
-    let mut properties = CallProperties::new(Type::Void, vec![]);
+    let mut properties = CallProperties::new(TypeRef::VOID, vec![]);
     properties.attributes = noreturn;
     ir(module.append_instruction_with_operands(
         block,
@@ -641,7 +642,7 @@ fn insert_check(
     let stored = ir(module.insert_instruction_with_operands_before(
         old_branch,
         Opcode::Load,
-        Some((Type::Pointer { address_space: 0 }, Some(stored_name))),
+        Some((TypeRef::PTR, Some(stored_name))),
         InstructionData::Memory(MemoryProperties {
             volatile: true,
             alignment: Some(8),
@@ -654,7 +655,7 @@ fn insert_check(
     let same = ir(module.insert_instruction_with_operands_before(
         old_branch,
         Opcode::ICmp,
-        Some((Type::Integer(1), Some(same_name))),
+        Some((TypeRef::I1, Some(same_name))),
         InstructionData::IntegerCompare(Some(IcmpProperties {
             predicate: IcmpPredicate::Eq,
             samesign: false,

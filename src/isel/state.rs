@@ -72,7 +72,7 @@ pub fn is_parallel_load(module: &Module, instruction: InstructionId) -> Result<b
     Ok(!memory.volatile
         && memory.atomic.is_none()
         && matches!(
-            module.value(pointer)?.ty,
+            module.value_type(pointer)?,
             Type::Pointer { address_space: 0 }
         ))
 }

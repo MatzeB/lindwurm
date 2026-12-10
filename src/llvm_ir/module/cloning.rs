@@ -3,7 +3,7 @@ use super::*;
 
 struct InstructionClone {
     opcode: Opcode,
-    result: Option<(Type, Option<super::super::ValueName>)>,
+    result: Option<(TypeRef, Option<super::super::ValueName>)>,
     data: InstructionData,
     values: Vec<ValueId>,
     metadata: Vec<MetadataAttachment>,
@@ -131,7 +131,7 @@ impl Module {
             .collect::<Result<Vec<_>, IrError>>()?;
         let result = instruction
             .result
-            .map(|value| self.value(value).map(|value| (value.ty.clone(), name)))
+            .map(|value| self.value(value).map(|value| (value.ty, name)))
             .transpose()?;
         Ok(InstructionClone {
             opcode: instruction.opcode,

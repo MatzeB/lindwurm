@@ -729,7 +729,12 @@ pub fn is_noalias_call(sx: &Sx<'_>, term: &Term) -> bool {
         && let Some(data) = sx.data
         && let Ok(function) = data.function(function)
     {
-        attributes.extend(function.return_attributes().iter().map(attribute_of_llvm));
+        attributes.extend(
+            function
+                .return_attributes()
+                .iter()
+                .map(|a| attribute_of_llvm(data.types(), a)),
+        );
     }
     attributes
         .iter()
@@ -757,11 +762,17 @@ pub fn is_alloc_like_call(sx: &Sx<'_>, term: &Term) -> bool {
     let mut attributes: Vec<AttributeView> = function
         .attributes()
         .iter()
-        .map(attribute_of_llvm)
+        .map(|a| attribute_of_llvm(data.types(), a))
         .collect();
     for &group in function.attribute_groups() {
         if let Ok(group) = data.attribute_group(group) {
-            attributes.extend(group.attributes.iter().flatten().map(attribute_of_llvm));
+            attributes.extend(
+                group
+                    .attributes
+                    .iter()
+                    .flatten()
+                    .map(|a| attribute_of_llvm(data.types(), a)),
+            );
         }
     }
     for attribute in &attributes {
@@ -798,7 +809,10 @@ pub fn is_alloc_disjoint(sx: &Sx<'_>, term: &Term) -> bool {
 /// `layout.alloc_size()` of a MIR type; None where Python's raises LayoutError.
 fn alloc_size(sx: &Sx<'_>, ty: &LlvmType) -> Option<BigInt> {
     let ty = ty.to_llvm()?;
-    sx.layout.alloc_size(&ty).ok().map(BigInt::from)
+    sx.layout
+        .alloc_size(&ty.types, ty.get())
+        .ok()
+        .map(BigInt::from)
 }
 
 /// The smallest size of what `term` points to (getObjectSize in Min mode): allocas, globals,
@@ -823,9 +837,10 @@ pub fn object_size(sx: &Sx<'_>, term: &Term) -> Option<BigInt> {
             unreachable!("a variable");
         };
         let global = sx.data?.global(id).ok()?;
+        let data = sx.data?;
         return sx
             .layout
-            .alloc_size(&global.value_type)
+            .alloc_size(data.types(), data.ty(global.value_type))
             .ok()
             .map(BigInt::from);
     }
@@ -833,7 +848,12 @@ pub fn object_size(sx: &Sx<'_>, term: &Term) -> Option<BigInt> {
         if let Some(byval) = argument_attribute(sx, index, "byval")
             && let crate::llvm_ir::Attribute::Type { ty, .. } = byval
         {
-            return sx.layout.alloc_size(ty).ok().map(BigInt::from);
+            let data = sx.data?;
+            return sx
+                .layout
+                .alloc_size(data.types(), data.ty(*ty))
+                .ok()
+                .map(BigInt::from);
         }
         if let Some(crate::llvm_ir::Attribute::Integer { value, .. }) =
             argument_attribute(sx, index, "dereferenceable")
@@ -928,7 +948,11 @@ fn constant_gep_offset(sx: &Sx<'_>, operation: OperationId) -> Option<BigInt> {
                     amount.clone()
                 };
                 let field = field.to_usize().filter(|&f| f < fields.len())?;
-                let layout = sx.layout.struct_layout(&ty.to_llvm()?).ok()?;
+                let layout = {
+                    let t = ty.to_llvm()?;
+                    sx.layout.struct_layout(&t.types, t.get())
+                }
+                .ok()?;
                 offset += BigInt::from(*layout.field_offsets.get(field)?);
                 ty = fields[field].clone();
             }

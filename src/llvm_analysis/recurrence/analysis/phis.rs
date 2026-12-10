@@ -62,7 +62,7 @@ impl LoopRecurrences<'_> {
             return self.merge(header, phi, id, extension);
         }
         let ty = match extension {
-            None => self.expressions.module.value(phi)?.ty.clone(),
+            None => self.expressions.module.value_type(phi)?.clone(),
             Some(extension) => Type::Integer(extension.bits),
         };
         let natural = self.loops.loop_for_header(header)?.unwrap();

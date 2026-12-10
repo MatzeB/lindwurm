@@ -97,7 +97,7 @@ impl Module {
 
     pub(super) fn is_storage_pointer(&self, value: ValueId) -> Result<bool, IrError> {
         Ok(matches!(
-            self.attribute_type(&self.value(value)?.ty)?,
+            self.attribute_type(self.value_type(value)?)?,
             Some(Type::Pointer { .. } | Type::TypedPointer { .. })
         ))
     }

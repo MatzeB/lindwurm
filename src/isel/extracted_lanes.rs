@@ -96,7 +96,7 @@ fn load_word(cx: &mut RewriteContext<'_, ()>, extract: OperationId) -> bool {
     let bits = u64::from(lane_bits) * count;
     let store_bits = typ
         .to_llvm()
-        .and_then(|t| cx.layout.store_size(&t).ok())
+        .and_then(|t| cx.layout.store_size(&t.types, t.get()).ok())
         .map(|size| size * 8);
     if ![16, 32, 64].contains(&bits) || store_bits != Some(bits) {
         return false;

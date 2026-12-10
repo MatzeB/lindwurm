@@ -275,9 +275,9 @@ fn add_gep<X>(
     let size_of = |ty: &LlvmType, store: bool| -> R<i128> {
         let llvm = ty.to_llvm().ok_or("a type with a size")?;
         let size = if store {
-            layout.store_size(&llvm)
+            layout.store_size(&llvm.types, llvm.get())
         } else {
-            layout.alloc_size(&llvm)
+            layout.alloc_size(&llvm.types, llvm.get())
         };
         size.map(i128::from).map_err(|e| format!("{e:?}"))
     };
@@ -290,7 +290,7 @@ fn add_gep<X>(
             let field = splat_constant(cx, index).ok_or("a constant field index")? as usize;
             let llvm = current.to_llvm().ok_or("a struct type")?;
             let offsets = layout
-                .struct_layout(&llvm)
+                .struct_layout(&llvm.types, llvm.get())
                 .map_err(|e| format!("{e:?}"))?
                 .field_offsets;
             address.constant += i128::from(offsets[field]);

@@ -193,7 +193,7 @@ fn poison_only_from_operands(
     }
     if shift(instruction.opcode) {
         let bits = match instruction.result {
-            Some(result) => match module.resolve_type(&module.value(result)?.ty) {
+            Some(result) => match module.resolve_type(module.value_type(result)?) {
                 Ok(Type::Integer(bits)) => i64::from(*bits),
                 _ => return Ok(false),
             },

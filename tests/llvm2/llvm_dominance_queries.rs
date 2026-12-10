@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{Constant, IrError, Module, Opcode, Type};
 use llparse::{llvm_parse, llvm_print};
 
@@ -217,7 +218,7 @@ fn queries_accept_unfilled_body_slots_and_report_scope_and_owner_errors() {
         .unwrap();
     let entry = module.append_block(function, None).unwrap();
     let load = module
-        .append_instruction(entry, Opcode::Load, Some((Type::Integer(32), None)), 1)
+        .append_instruction(entry, Opcode::Load, Some((TypeRef::I32, None)), 1)
         .unwrap();
     let ret = module
         .append_instruction(entry, Opcode::Ret, None, 1)
@@ -230,7 +231,7 @@ fn queries_accept_unfilled_body_slots_and_report_scope_and_owner_errors() {
         .add_aggregate_constant(
             Type::Array {
                 count: 1,
-                element: Box::new(Type::Integer(32)),
+                element: TypeRef::I32,
             },
             vec![literal],
         )
@@ -305,7 +306,7 @@ fn phi_use_blocks_need_predecessors_but_not_filled_incoming_values() {
     let entry = module.append_block(f, None).unwrap();
     let block = module.append_block(f, None).unwrap();
     let phi = module
-        .append_instruction(block, Opcode::Phi, Some((Type::Integer(32), None)), 4)
+        .append_instruction(block, Opcode::Phi, Some((TypeRef::I32, None)), 4)
         .unwrap();
     let slots = module.instruction(phi).unwrap().operands().to_vec();
     module
@@ -372,7 +373,7 @@ fn insertion_point_queries_match_actual_results_at_every_anchor_and_phi_edge() {
             .insert_instruction_with_operands_before(
                 anchor,
                 Opcode::Add,
-                Some((Type::Integer(32), None)),
+                Some((TypeRef::I32, None)),
                 InstructionData::IntegerArithmetic(IntegerFlags::default()),
                 &[one, one],
             )
@@ -423,7 +424,7 @@ fn cached_invoke_edge_queries_agree_with_edge_removal_across_generated_cfgs() {
                 .append_instruction_with_operands(
                     block,
                     Opcode::Add,
-                    Some((Type::Integer(32), None)),
+                    Some((TypeRef::I32, None)),
                     InstructionData::IntegerArithmetic(IntegerFlags::default()),
                     &[zero, zero],
                 )
@@ -435,8 +436,8 @@ fn cached_invoke_edge_queries_agree_with_edge_removal_across_generated_cfgs() {
                     .append_instruction_with_operands(
                         block,
                         Opcode::Invoke,
-                        Some((Type::Integer(32), None)),
-                        InstructionData::Call(Some(CallProperties::new(Type::Integer(32), vec![]))),
+                        Some((TypeRef::I32, None)),
+                        InstructionData::Call(Some(CallProperties::new(TypeRef::I32, vec![]))),
                         &[callee, targets[2], targets[3 + state as usize % 5]],
                     )
                     .unwrap();

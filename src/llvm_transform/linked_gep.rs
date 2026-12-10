@@ -3,7 +3,7 @@ use crate::hash::{HashMap, HashSet};
 use crate::llvm_ir::{
     CastProperties, Constant, DataLayout, FunctionId, GepError, GepOffset, GepProperties,
     InstructionData, InstructionId, IntegerFlags, IrError, MetadataAttachment, Module, Opcode,
-    Type, ValueId, ValueName, decompose_gep, decompose_gep_constant,
+    Type, TypeRef, ValueId, ValueName, decompose_gep, decompose_gep_constant,
 };
 use std::fmt;
 
@@ -106,9 +106,7 @@ fn plan(
         let instruction = module.instruction(id)?;
         if instruction.opcode == Opcode::GetElementPtr
             && !matches!(
-                module
-                    .value(instruction.result.ok_or(IrError::InvalidGep)?)?
-                    .ty,
+                module.value_type(instruction.result.ok_or(IrError::InvalidGep)?)?,
                 Type::Vector { .. }
             )
         {
@@ -137,7 +135,7 @@ fn plan(
             continue;
         }
         if matches!(constant, Constant::GetElementPtr { .. })
-            && !matches!(data.ty, Type::Vector { .. })
+            && !matches!(module.ty(data.ty), Type::Vector { .. })
         {
             let offset = decompose_gep_constant(module, value, layout)?;
             // As in Python, a constant GEP with symbolic indices stays a typed
@@ -167,7 +165,7 @@ fn plan(
 
 fn byte_properties() -> GepProperties {
     GepProperties {
-        source_element_type: Type::Integer(8),
+        source_element_type: TypeRef::I8,
         inbounds: false,
         nusw: false,
         nuw: false,
@@ -181,7 +179,7 @@ fn apply(module: &mut Module, plan: Plan) -> Result<bool, GepPreparationError> {
     let mut replacements = HashMap::default();
     for original in plan.constants {
         let old = module.value(original)?;
-        let ty = old.ty.clone();
+        let ty = old.ty;
         let values = old
             .constant
             .as_ref()
@@ -252,7 +250,7 @@ fn apply(module: &mut Module, plan: Plan) -> Result<bool, GepPreparationError> {
         };
         let instruction = module.instruction(id)?;
         let result = instruction.result.ok_or(IrError::InvalidGep)?;
-        let ty = module.value(result)?.ty.clone();
+        let ty = module.value(result)?.ty;
         let properties = instruction.gep_properties().unwrap().clone();
         let mut base = module
             .operand(instruction.operands()[0])?
@@ -270,9 +268,7 @@ fn apply(module: &mut Module, plan: Plan) -> Result<bool, GepPreparationError> {
                 .iter()
                 .all(|attachment| attachment.kind.as_bytes() == b"dbg")
             && instruction.operands().len() == 2
-            && module
-                .value(module.operand(instruction.operands()[1])?.value.unwrap())?
-                .ty
+            && *module.value_type(module.operand(instruction.operands()[1])?.value.unwrap())?
                 == Type::Integer(offset.index_bits)
             && (!offset.terms.is_empty() || offset.constant.to_usize() != Some(0))
         {
@@ -286,7 +282,7 @@ fn apply(module: &mut Module, plan: Plan) -> Result<bool, GepPreparationError> {
             let mut back = Vec::new();
             for &slot in &slots {
                 let value = module.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
-                let ty = module.value(value)?.ty.clone();
+                let ty = module.value(value)?.ty;
                 parked.push((slot, module.add_constant_value(ty, Constant::Poison)?));
                 back.push((slot, value));
             }
@@ -301,12 +297,12 @@ fn apply(module: &mut Module, plan: Plan) -> Result<bool, GepPreparationError> {
             .filter(|attachment| attachment.kind.as_bytes() == b"dbg")
             .cloned()
             .collect();
-        let index_type = Type::Integer(offset.index_bits);
+        let index_type = module.intern(Type::Integer(offset.index_bits));
         let mut emitted = false;
         for term in &offset.terms {
             let mut index = *replacements.get(&term.index).unwrap_or(&term.index);
             if module.value(index)?.ty != index_type {
-                let Type::Integer(bits) = module.value(index)?.ty else {
+                let Type::Integer(bits) = *module.value_type(index)? else {
                     return Err(IrError::TypeMismatch.into());
                 };
                 let opcode = if bits < offset.index_bits {
@@ -318,22 +314,20 @@ fn apply(module: &mut Module, plan: Plan) -> Result<bool, GepPreparationError> {
                     module,
                     id,
                     opcode,
-                    index_type.clone(),
+                    index_type,
                     &[index],
                     &debug,
                     fresh(&mut names, &mut serial),
                 )?;
             }
             if term.stride.to_usize() != Some(1) {
-                let stride = module.add_constant_value(
-                    index_type.clone(),
-                    Constant::Integer(term.stride.clone()),
-                )?;
+                let stride = module
+                    .add_constant_value(index_type, Constant::Integer(term.stride.clone()))?;
                 let value = emit(
                     module,
                     id,
                     Opcode::Mul,
-                    index_type.clone(),
+                    index_type,
                     &[index, stride],
                     &debug,
                     fresh(&mut names, &mut serial),
@@ -355,7 +349,7 @@ fn apply(module: &mut Module, plan: Plan) -> Result<bool, GepPreparationError> {
                 module,
                 id,
                 Opcode::GetElementPtr,
-                ty.clone(),
+                ty,
                 &[base, index],
                 &debug,
                 fresh(&mut names, &mut serial),
@@ -381,7 +375,7 @@ fn apply(module: &mut Module, plan: Plan) -> Result<bool, GepPreparationError> {
             // Zero-offset alias cycles may collapse to this case as earlier
             // GEPs are removed. Break the dead cycle instead of erasing a live
             // self reference or leaving the pass half-applied.
-            base = module.add_constant(module.value(result)?.ty.clone())?;
+            base = module.add_constant(module.value_type(result)?.clone())?;
         }
         module.replace_all_uses(result, base)?;
         module.erase_instruction(id)?;
@@ -407,7 +401,7 @@ fn emit(
     module: &mut Module,
     anchor: InstructionId,
     opcode: Opcode,
-    ty: Type,
+    ty: TypeRef,
     values: &[ValueId],
     debug: &[MetadataAttachment],
     name: ValueName,

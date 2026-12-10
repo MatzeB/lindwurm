@@ -33,7 +33,7 @@ fn exit_phi(
     module.insert_instruction_with_operands_before(
         anchor,
         Opcode::Phi,
-        Some((module.value(value)?.ty.clone(), Some(name.into()))),
+        Some((module.value(value)?.ty, Some(name.into()))),
         InstructionData::Phi(FastMathFlags::default()),
         &operands,
     )
@@ -84,7 +84,7 @@ pub fn form_lcssa(
             let Some(value) = module.instruction(id)?.result else {
                 continue;
             };
-            if module.value(value)?.ty == Type::Token {
+            if *module.value_type(value)? == Type::Token {
                 continue;
             }
             let mut uses = Vec::new();
@@ -113,7 +113,7 @@ pub fn form_lcssa(
             if uses.is_empty() {
                 continue;
             }
-            if module.value(value)?.ty == Type::Metadata || module.is_swift_error_value(value)? {
+            if *module.value_type(value)? == Type::Metadata || module.is_swift_error_value(value)? {
                 return Ok(None);
             }
             // The exits the value is available at: it dominates them and reaches them on every

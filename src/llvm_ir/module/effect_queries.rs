@@ -77,12 +77,12 @@ impl Module {
             return Ok(false);
         }
         if let Some(result) = instruction.result
-            && self.value(result)?.ty == Type::Token
+            && self.value(result)?.ty == TypeRef::TOKEN
         {
             return Ok(false);
         }
         if let Some(properties) = instruction.call_properties()
-            && properties.argument_types.contains(&Type::Metadata)
+            && properties.argument_types.contains(&TypeRef::METADATA)
         {
             return Ok(false);
         }
@@ -210,7 +210,7 @@ impl Module {
             }
             if kind == LandingPadClause::Filter
                 && matches!(
-                    self.resolve_type(&clause.ty)
+                    self.resolve_type(&self.types[clause.ty])
                         .map_err(|_| IrError::InvalidType)?,
                     Type::Array { count: 0, .. }
                 )

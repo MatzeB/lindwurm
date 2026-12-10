@@ -914,8 +914,16 @@ impl Planner<'_> {
         ResultExpression::Table {
             result_type: result.clone(),
             storage_type: storage.clone(),
-            stride: i128::from(self.layout.alloc_size(&llvm).expect("a size")),
-            alignment: i128::from(self.layout.abi_alignment(&llvm).expect("an alignment")),
+            stride: i128::from(
+                self.layout
+                    .alloc_size(&llvm.types, llvm.get())
+                    .expect("a size"),
+            ),
+            alignment: i128::from(
+                self.layout
+                    .abi_alignment(&llvm.types, llvm.get())
+                    .expect("an alignment"),
+            ),
             entries: entries.to_vec(),
         }
     }
@@ -1037,9 +1045,10 @@ impl Planner<'_> {
                 if *width < element_bits {
                     continue;
                 }
+                let llvm = candidate.to_llvm().expect("a type");
                 let size = i128::from(
                     self.layout
-                        .alloc_size(&candidate.to_llvm().expect("a type"))
+                        .alloc_size(&llvm.types, llvm.get())
                         .expect("a size"),
                 );
                 let key = (size, *width);

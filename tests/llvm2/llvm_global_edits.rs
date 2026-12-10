@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     Constant, GlobalId, GlobalProperties, InlineAsmProperties, IrError, Linkage, Module,
     ModuleItem, OperandOwner, Type,
@@ -135,17 +136,15 @@ fn failed_inputs_do_not_allocate_slots_or_change_properties_uses_items_or_names(
 #[test]
 fn ordinary_operand_assignment_and_new_setters_reject_inline_assembly_initializers() {
     let mut module = Module::new();
-    let ptr = Type::Pointer { address_space: 0 };
-    let g = module
-        .add_global_definition("g", ptr.clone(), false)
-        .unwrap();
+    let ptr = TypeRef::PTR;
+    let g = module.add_global_definition("g", ptr, false).unwrap();
     let slot = module.global(g).unwrap().initializer.unwrap();
     let null = module.add_constant_value(ptr, Constant::Null).unwrap();
     module.set_operand(slot, null).unwrap();
     let asm = module
         .add_inline_asm(
             Type::Function {
-                result: Box::new(Type::Void),
+                result: TypeRef::VOID,
                 parameters: vec![],
                 variadic: false,
             },

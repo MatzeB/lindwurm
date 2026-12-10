@@ -155,12 +155,17 @@ impl<'a, X> RewriteContext<'a, X> {
         else {
             panic!("a function type");
         };
-        let to_llvm = |ty: &crate::mir::LlvmType| ty.to_llvm().expect("a type the data can hold");
+        let to_llvm = |data: &mut llvm_ir::Module, ty: &crate::mir::LlvmType| {
+            ty.intern_llvm(data.types_mut())
+                .expect("a type the data can hold")
+        };
+        let result = to_llvm(data, result);
         let function = data
-            .add_function_signature(name, to_llvm(result), *variadic, true)
+            .add_function_signature(name, result, *variadic, true)
             .expect("a new declaration");
         for parameter in parameters {
-            data.add_argument(function, to_llvm(parameter), None)
+            let parameter = to_llvm(data, parameter);
+            data.add_argument(function, parameter, None)
                 .expect("a parameter");
         }
     }

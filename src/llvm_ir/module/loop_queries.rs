@@ -142,7 +142,7 @@ impl LoopInfo<'_> {
                 let Some(value) = module.instruction(id)?.result else {
                     continue;
                 };
-                if module.value(value)?.ty == Type::Token {
+                if *module.value_type(value)? == Type::Token {
                     continue;
                 }
                 for use_ in module.value_uses(value)? {

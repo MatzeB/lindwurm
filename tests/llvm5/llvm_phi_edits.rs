@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{InstructionData, InstructionId, IrError, Module, Opcode, Type};
 use llparse::{llvm_parse, llvm_print};
 
@@ -229,7 +230,7 @@ fn staged_inputs_can_be_replaced_while_reusing_existing_operand_slots() {
         .unwrap();
     let block = module.append_block(f, None).unwrap();
     let phi = module
-        .append_instruction(block, Opcode::Phi, Some((Type::Integer(32), None)), 2)
+        .append_instruction(block, Opcode::Phi, Some((TypeRef::I32, None)), 2)
         .unwrap();
     let value = module.add_integer_constant(Type::Integer(32), 0).unwrap();
     let slots = module.instruction(phi).unwrap().operands().to_vec();

@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print};
 
 fn stable(module: &Module) -> String {
@@ -139,7 +140,7 @@ fn native_values_and_forward_requirement_nodes_need_no_source_fragments() {
                 operands: vec![
                     MetadataValue::String(b"target".to_vec()),
                     MetadataValue::TypedValue {
-                        ty: Type::Integer(32),
+                        ty: TypeRef::I32,
                         operand: slot,
                     },
                 ],

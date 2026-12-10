@@ -88,7 +88,7 @@ pub fn collect_counter_uses_with_processed(
                     results.push(false);
                     continue;
                 };
-                let supported = match module.resolve_type(&module.value(value)?.ty)? {
+                let supported = match module.resolve_type(module.value_type(value)?)? {
                     Type::Integer(bits) | Type::Byte(bits) => matches!(bits, 8 | 16 | 32 | 64),
                     Type::Pointer { .. } | Type::TypedPointer { .. } => true,
                     _ => false,

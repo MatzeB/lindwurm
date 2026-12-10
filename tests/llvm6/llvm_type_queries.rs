@@ -4,8 +4,13 @@ use llparse::llvm_ir::{
 use llparse::{llvm_parse, llvm_print};
 use llvm_parse::parse_type;
 
-fn ty(text: &str) -> Type {
+fn ty(text: &str) -> llparse::llvm_ir::OwnedType {
     parse_type(text).unwrap().0
+}
+
+/// `text` as a type of `module`.
+fn ty_in(module: &mut Module, text: &str) -> llparse::llvm_ir::TypeRef {
+    module.intern(ty(text))
 }
 
 #[test]
@@ -23,24 +28,38 @@ fn named_resolution_reports_unknowns_alias_cycles_and_invalid_contained_aliases(
     ] {
         module.add_type_definition(name, body.map(ty)).unwrap();
     }
+    let alias = ty_in(&mut module, "%Alias");
+    assert_eq!(module.resolve_type(&alias).unwrap(), &Type::Integer(32));
+    let opaque = ty_in(&mut module, "%Opaque");
+    assert_eq!(module.resolve_type(&opaque).unwrap(), module.ty(opaque));
     assert_eq!(
-        module.resolve_type(&ty("%Alias")).unwrap(),
-        &Type::Integer(32)
-    );
-    assert_eq!(module.resolve_type(&ty("%Opaque")).unwrap(), &ty("%Opaque"));
-    assert_eq!(
-        module.validate_type(&ty("%Missing")),
+        {
+            let t = ty_in(&mut module, "%Missing");
+            module.validate_type(&t)
+        },
         Err(TypeQueryError::UnknownName("Missing".into()))
     );
     assert!(matches!(
-        module.validate_type(&ty("%A")),
+        {
+            let t = ty_in(&mut module, "%A");
+            module.validate_type(&t)
+        },
         Err(TypeQueryError::AliasCycle(_))
     ));
     assert!(matches!(
-        module.type_size_kind(&ty("%ArrayCycle")),
+        {
+            let t = ty_in(&mut module, "%ArrayCycle");
+            module.type_size_kind(&t)
+        },
         Err(TypeQueryError::AliasCycle(_))
     ));
-    assert_eq!(module.validate_type(&ty("<2 x %Alias>")), Ok(()));
+    assert_eq!(
+        {
+            let t = ty_in(&mut module, "<2 x %Alias>");
+            module.validate_type(&t)
+        },
+        Ok(())
+    );
     for (spelling, error) in [
         ("<2 x %Opaque>", TypeValidationError::VectorElement),
         ("[1 x %AMX]", TypeValidationError::ArrayElement),
@@ -49,7 +68,10 @@ fn named_resolution_reports_unknowns_alias_cycles_and_invalid_contained_aliases(
         ("%V*", TypeValidationError::PointerElement),
     ] {
         assert_eq!(
-            module.validate_type(&ty(spelling)),
+            {
+                let t = ty_in(&mut module, spelling);
+                module.validate_type(&t)
+            },
             Err(TypeQueryError::InvalidType(error)),
             "{spelling}"
         );
@@ -72,23 +94,40 @@ fn opaque_and_recursive_structures_are_valid_but_may_be_unsized() {
         module.add_type_definition(name, body.map(ty)).unwrap();
     }
     for spelling in ["%Opaque", "%Loop", "%Left", "%A", "[0 x %Opaque]"] {
-        assert_eq!(module.validate_type(&ty(spelling)), Ok(()), "{spelling}");
         assert_eq!(
-            module.type_size_kind(&ty(spelling)),
+            {
+                let t = ty_in(&mut module, spelling);
+                module.validate_type(&t)
+            },
+            Ok(()),
+            "{spelling}"
+        );
+        assert_eq!(
+            {
+                let t = ty_in(&mut module, spelling);
+                module.type_size_kind(&t)
+            },
             Ok(TypeSizeKind::Unsized),
             "{spelling}"
         );
     }
     for spelling in ["%Node", "%LegacyNode", "ptr", "%Opaque*", "[2 x %Node]"] {
         assert_eq!(
-            module.type_size_kind(&ty(spelling)),
+            {
+                let t = ty_in(&mut module, spelling);
+                module.type_size_kind(&t)
+            },
             Ok(TypeSizeKind::Fixed),
             "{spelling}"
         );
     }
-    let huge = ty("[18446744073709551615 x i64]");
+    let huge = ty_in(&mut module, "[18446744073709551615 x i64]");
     assert_eq!(module.is_type_sized(&huge), Ok(true));
-    assert!(DataLayout::for_module(&module).alloc_size(&huge).is_err());
+    assert!(
+        DataLayout::for_module(&module)
+            .alloc_size(module.types(), &huge)
+            .is_err()
+    );
 }
 
 #[test]
@@ -103,28 +142,64 @@ fn scalable_storage_distinguishes_vectors_homogeneous_structs_and_mixed_structs(
         .unwrap();
     for spelling in ["%V", "%S", "[2 x %S]", "target(\"aarch64.svcount\")"] {
         assert_eq!(
-            module.type_size_kind(&ty(spelling)),
+            {
+                let t = ty_in(&mut module, spelling);
+                module.type_size_kind(&t)
+            },
             Ok(TypeSizeKind::Scalable),
             "{spelling}"
         );
-        assert_eq!(module.is_type_sized(&ty(spelling)), Ok(true));
-        assert_eq!(module.contains_scalable_type(&ty(spelling)), Ok(true));
+        assert_eq!(
+            {
+                let t = ty_in(&mut module, spelling);
+                module.is_type_sized(&t)
+            },
+            Ok(true)
+        );
+        assert_eq!(
+            {
+                let t = ty_in(&mut module, spelling);
+                module.contains_scalable_type(&t)
+            },
+            Ok(true)
+        );
     }
     for spelling in ["{ %V, i32 }", "{ %S }", "{ %V, <vscale x 2 x i32> }"] {
         assert_eq!(
-            module.type_size_kind(&ty(spelling)),
+            {
+                let t = ty_in(&mut module, spelling);
+                module.type_size_kind(&t)
+            },
             Ok(TypeSizeKind::Unsized),
             "{spelling}"
         );
-        assert_eq!(module.contains_scalable_type(&ty(spelling)), Ok(true));
+        assert_eq!(
+            {
+                let t = ty_in(&mut module, spelling);
+                module.contains_scalable_type(&t)
+            },
+            Ok(true)
+        );
     }
-    assert_eq!(module.contains_scalable_type(&ty("%S*")), Ok(false));
     assert_eq!(
-        module.type_size_kind(&ty("target(\"spirv.Image\", void)")),
+        {
+            let t = ty_in(&mut module, "%S*");
+            module.contains_scalable_type(&t)
+        },
+        Ok(false)
+    );
+    assert_eq!(
+        {
+            let t = ty_in(&mut module, "target(\"spirv.Image\", void)");
+            module.type_size_kind(&t)
+        },
         Ok(TypeSizeKind::Fixed)
     );
     assert_eq!(
-        module.type_size_kind(&ty("target(\"unknown\")")),
+        {
+            let t = ty_in(&mut module, "target(\"unknown\")");
+            module.type_size_kind(&t)
+        },
         Ok(TypeSizeKind::Unsized)
     );
 }

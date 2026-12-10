@@ -80,8 +80,10 @@ impl Module {
         let mut seen = HashSet::default();
         loop {
             let data = self.value(value)?;
-            if !matches!(self.attribute_type(&data.ty)?, Some(Type::Pointer { .. }))
-                || !seen.insert(value)
+            if !matches!(
+                self.attribute_type(&self.types[data.ty])?,
+                Some(Type::Pointer { .. })
+            ) || !seen.insert(value)
             {
                 return Ok(value);
             }
@@ -178,7 +180,7 @@ impl Module {
                     let bound = self.value(value)?;
                     if bound.kind != ValueKind::Constant
                         || !matches!(
-                            self.attribute_type(&bound.ty)?,
+                            self.attribute_type(&self.types[bound.ty])?,
                             Some(Type::Integer(_) | Type::Byte(_))
                         )
                         || !matches!(

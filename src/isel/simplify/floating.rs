@@ -196,7 +196,7 @@ pub(crate) fn encode_magnitude(fmt: Format, negative: bool, magnitude: &Fraction
 
 /// The format of a floating scalar or vector type.
 pub(crate) fn float_format(ty: &LlvmType) -> Option<Format> {
-    binary_format(&scalar(ty).to_llvm()?)
+    binary_format(scalar(ty).to_llvm()?.get())
 }
 
 // Encodings

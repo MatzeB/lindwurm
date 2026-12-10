@@ -45,7 +45,7 @@ impl<'a, 'm> Registers<'a, 'm> {
             && (!matches!(
                 self.analysis
                     .module()
-                    .resolve_type(&self.analysis.module().value(base)?.ty)?,
+                    .resolve_type(self.analysis.module().value_type(base)?)?,
                 Type::Pointer { .. } | Type::TypedPointer { .. }
             ) || self.analysis.expressions().value_bits(base)? != Some(value.start.bits()))
         {

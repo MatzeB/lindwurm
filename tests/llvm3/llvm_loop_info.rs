@@ -1,3 +1,4 @@
+use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{BlockId, FunctionId, IrError, Module, Opcode, Type};
 use llparse::{llvm_parse, llvm_print, llvm_transform};
 fn block(module: &Module, name: &str) -> BlockId {
@@ -168,7 +169,7 @@ fn ordinary_unfilled_operands_are_allowed_and_dead_cycles_are_omitted() {
     let header = module.append_block(f, None).unwrap();
     let dead = module.append_block(f, None).unwrap();
     let load = module
-        .append_instruction(header, Opcode::Load, Some((Type::Integer(32), None)), 1)
+        .append_instruction(header, Opcode::Load, Some((TypeRef::I32, None)), 1)
         .unwrap();
     for (source, target) in [(entry, header), (header, header), (dead, dead)] {
         let branch = module
