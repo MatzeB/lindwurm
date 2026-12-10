@@ -30,7 +30,7 @@ pub struct DebugFunction {
     pub variables: Vec<MetadataId>,
     pub begin: String,
     pub end: String,
-    pub section: String,
+    pub section: crate::bytes::ByteString,
     /// The function's position among all the module's emitted functions: functions next to
     /// each other share a range.
     pub number: usize,
@@ -116,7 +116,7 @@ pub struct UnitBuilder<'m, 't> {
     pub tree: Dies,
     /// The DW_TAG_compile_unit.
     pub die: DieId,
-    pub ranges: Vec<(String, String, String)>,
+    pub ranges: Vec<(String, String, crate::bytes::ByteString)>,
 }
 
 impl<'m, 't> UnitBuilder<'m, 't> {
@@ -827,7 +827,11 @@ impl<'m, 't> UnitBuilder<'m, 't> {
     pub fn add_function(&mut self, function: &DebugFunction) {
         let node = function.subprogram;
         let die = self.subprogram_die(node);
-        self.add(die, "low_pc", Value::Address(function.begin.clone()));
+        self.add(
+            die,
+            "low_pc",
+            Value::Address(function.begin.as_str().into()),
+        );
         self.add(
             die,
             "high_pc",
@@ -985,7 +989,7 @@ impl<'m, 't> UnitBuilder<'m, 't> {
             };
             let name = self
                 .module
-                .name_str(data.value)
+                .name(data.value)
                 .ok()
                 .flatten()
                 .unwrap_or_default();

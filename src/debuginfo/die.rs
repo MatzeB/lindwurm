@@ -24,11 +24,11 @@ pub enum Part {
     Bytes(Vec<u8>),
     /// `DW_OP_addr symbol`; with split DWARF `DW_OP_addrx` (`DW_OP_GNU_addr_index` in version
     /// 4) of its `.debug_addr` entry.
-    AddressOperation(String),
+    AddressOperation(crate::bytes::ByteString),
     /// `DW_OP_const8u` of an address-sized value the assembler fills in, such as
     /// `.quad x@DTPOFF` (the directive); with split DWARF `DW_OP_GNU_const_index` of its
     /// `.debug_addr` entry, as llc writes.
-    ConstantOperation(String),
+    ConstantOperation(crate::bytes::ByteString),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,7 +42,7 @@ pub enum Value {
     String(Vec<u8>),
     Flag,
     /// The address of `symbol`, an assembly expression such as `f` or `.Lfunc_begin0`.
-    Address(String),
+    Address(crate::bytes::ByteString),
     /// `end - begin`, two labels of one section.
     Length {
         end: String,

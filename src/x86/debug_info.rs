@@ -1,13 +1,14 @@
 //! x86's `DebugTarget` (debuginfo/target.rs): how DWARF directives are spelled in x86-64 ELF
 //! assembly (Python `x86/debug_info.py`). Mach-O, whose debug sections are `__DWARF,__debug_*`
 //! and whose offsets are differences from a section start label, is a later step.
+use crate::bytes::{ByteString, Raw};
 use crate::debuginfo::target::DebugTarget;
 use crate::hash::HashMap;
 
 /// `symbols` gives the assembly spelling of an LLVM global, as emission decides it; a name it
 /// does not hold is spelled as it is.
 pub struct X86DebugTarget<'a> {
-    pub symbols: &'a HashMap<String, String>,
+    pub symbols: &'a HashMap<ByteString, ByteString>,
 }
 
 impl DebugTarget for X86DebugTarget<'_> {
@@ -32,21 +33,21 @@ impl DebugTarget for X86DebugTarget<'_> {
     fn private_label(&self, name: &str) -> String {
         format!(".L{name}")
     }
-    fn symbol(&self, name: &str) -> String {
+    fn symbol(&self, name: &[u8]) -> ByteString {
         self.symbols
             .get(name)
             .cloned()
-            .unwrap_or_else(|| name.to_string())
+            .unwrap_or_else(|| name.into())
     }
-    fn address(&self, expression: &str) -> String {
-        format!(".quad\t{expression}")
+    fn address(&self, expression: &[u8]) -> ByteString {
+        crate::bformat!(".quad\t{}", Raw(expression))
     }
     fn section_offset(&self, label: &str, _section: &str) -> String {
         // The assembler relocates a label of another section.
         format!(".long\t{label}")
     }
-    fn thread_local_offset(&self, symbol: &str) -> Option<String> {
-        Some(format!(".quad\t{symbol}@DTPOFF"))
+    fn thread_local_offset(&self, symbol: &[u8]) -> Option<ByteString> {
+        Some(crate::bformat!(".quad\t{}@DTPOFF", Raw(symbol)))
     }
 }
 

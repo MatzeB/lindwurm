@@ -12,6 +12,7 @@ use super::die::{DieId, Dies, Part, Value};
 use super::dwarf::{AT, FORM, OP, RLE, TAG, UT};
 use super::leb128::{sleb128, uleb128};
 use super::target::DebugTarget;
+use crate::bytes::ByteString;
 use crate::hash::HashMap;
 use std::fmt::Write;
 
@@ -83,7 +84,7 @@ struct Abbreviation {
 }
 
 struct Writer<'a> {
-    out: String,
+    out: ByteString,
     target: &'a dyn DebugTarget,
     version: i128,
     /// Writes the split unit: strings and addresses as indexes.
@@ -99,14 +100,14 @@ struct Writer<'a> {
     indexed_strings: Vec<Vec<u8>>,
     indexed_string_index: HashMap<Vec<u8>, usize>,
     /// The `.debug_addr` entries (address directives) and their indexes.
-    addresses: Vec<String>,
-    address_indexes: HashMap<String, usize>,
+    addresses: Vec<ByteString>,
+    address_indexes: HashMap<ByteString, usize>,
 }
 
 impl<'a> Writer<'a> {
     fn new(target: &'a dyn DebugTarget, version: i128, split: bool) -> Self {
         Self {
-            out: String::new(),
+            out: ByteString::new(),
             target,
             version,
             split,
@@ -132,13 +133,13 @@ impl<'a> Writer<'a> {
         index
     }
 
-    fn address_index(&mut self, directive: &str) -> usize {
+    fn address_index(&mut self, directive: &[u8]) -> usize {
         if let Some(&index) = self.address_indexes.get(directive) {
             return index;
         }
         let index = self.addresses.len();
-        self.addresses.push(directive.to_string());
-        self.address_indexes.insert(directive.to_string(), index);
+        self.addresses.push(directive.into());
+        self.address_indexes.insert(directive.into(), index);
         index
     }
 
@@ -211,7 +212,7 @@ impl<'a> Writer<'a> {
 
     /// The opcode of an operation whose operand the assembler fills in, and the `.debug_addr`
     /// entry or operand directive.
-    fn operation(&self, part: &Part) -> (u32, String) {
+    fn operation(&self, part: &Part) -> (u32, ByteString) {
         match part {
             Part::AddressOperation(symbol) => {
                 let directive = self.target.address(symbol);
@@ -315,16 +316,13 @@ impl<'a> Writer<'a> {
         label
     }
 
-    fn line(&mut self, directive: &str, comment: &str) {
-        if comment.is_empty() {
-            writeln!(self.out, "\t{directive}").unwrap();
+    fn line(&mut self, directive: impl AsRef<[u8]>, comment: &str) {
+        self.out.push('\t');
+        self.out.push_bytes(directive.as_ref());
+        if !comment.is_empty() {
+            writeln!(self.out, "\t{} {comment}", self.target.comment()).unwrap();
         } else {
-            writeln!(
-                self.out,
-                "\t{directive}\t{} {comment}",
-                self.target.comment()
-            )
-            .unwrap();
+            self.out.push('\n');
         }
     }
 
@@ -332,10 +330,10 @@ impl<'a> Writer<'a> {
         let name = AT.name(attribute);
         if let Some(size) = fixed_size(form) {
             match value {
-                Value::Length { end, begin } => self.line(&format!(".long\t{end}-{begin}"), &name),
+                Value::Length { end, begin } => self.line(format!(".long\t{end}-{begin}"), &name),
                 Value::Constant { value, .. } => {
                     let number = value.rem_euclid(1i128 << (8 * size));
-                    self.line(&format!("{}\t{number}", directive(size)), &name);
+                    self.line(format!("{}\t{number}", directive(size)), &name);
                 }
                 _ => panic!("a fixed form of {value:?}"),
             }
@@ -343,10 +341,10 @@ impl<'a> Writer<'a> {
         }
         match (form, value) {
             ("udata", Value::Constant { value, .. }) => {
-                self.line(&format!(".uleb128\t{value}"), &name)
+                self.line(format!(".uleb128\t{value}"), &name)
             }
             ("sdata", Value::Constant { value, .. }) => {
-                self.line(&format!(".sleb128\t{value}"), &name)
+                self.line(format!(".sleb128\t{value}"), &name)
             }
             ("strp", Value::String(bytes)) => {
                 let label = self.string_label(bytes);
@@ -356,21 +354,21 @@ impl<'a> Writer<'a> {
             ("strx1" | "strx2" | "strx4", Value::String(bytes)) => {
                 let size = (form.as_bytes()[4] - b'0') as usize;
                 let index = self.indexed_string(bytes);
-                self.line(&format!("{}\t{index}", directive(size)), &name);
+                self.line(format!("{}\t{index}", directive(size)), &name);
             }
             ("GNU_str_index", Value::String(bytes)) => {
                 let index = self.indexed_string(bytes);
-                self.line(&format!(".uleb128\t{index}"), &name);
+                self.line(format!(".uleb128\t{index}"), &name);
             }
             ("addrx" | "GNU_addr_index", Value::Address(symbol)) => {
                 let directive = self.target.address(symbol);
                 let index = self.address_index(&directive);
-                self.line(&format!(".uleb128\t{index}"), &name);
+                self.line(format!(".uleb128\t{index}"), &name);
             }
             ("ref4", Value::Reference(die)) => {
                 let offset = dies.dies[*die].offset;
                 assert!(offset >= 0, "reference to a DIE of another unit");
-                self.line(&format!(".long\t0x{offset:x}"), &name);
+                self.line(format!(".long\t0x{offset:x}"), &name);
             }
             ("sec_offset", Value::SectionOffset(label)) => {
                 let mut section = offset_section(attribute);
@@ -386,19 +384,19 @@ impl<'a> Writer<'a> {
             }
             ("exprloc", Value::Expression(parts)) => {
                 let size = self.expression_size(parts);
-                self.line(&format!(".uleb128\t{size}"), &name);
+                self.line(format!(".uleb128\t{size}"), &name);
                 for part in parts {
                     if let Part::Bytes(bytes) = part {
                         for byte in bytes {
-                            self.line(&format!(".byte\t{byte}"), "");
+                            self.line(format!(".byte\t{byte}"), "");
                         }
                         continue;
                     }
                     let (opcode, directive) = self.operation(part);
-                    self.line(&format!(".byte\t{opcode}"), &OP.name(opcode));
+                    self.line(format!(".byte\t{opcode}"), &OP.name(opcode));
                     if self.split {
                         let index = self.address_index(&directive);
-                        self.line(&format!(".uleb128\t{index}"), "");
+                        self.line(format!(".uleb128\t{index}"), "");
                     } else {
                         self.line(&directive, "");
                     }
@@ -417,7 +415,7 @@ impl<'a> Writer<'a> {
         };
         let data = &dies.dies[die];
         self.line(
-            &format!(".uleb128\t{code}"),
+            format!(".uleb128\t{code}"),
             &format!("Abbrev [{code}] 0x{:x} {}", data.offset, TAG.name(data.tag)),
         );
         for ((attribute, form, _), (_, value)) in attributes.iter().zip(&data.attributes) {
@@ -438,15 +436,15 @@ impl<'a> Writer<'a> {
         let abbreviations = std::mem::take(&mut self.abbreviations);
         for abbreviation in &abbreviations {
             self.line(
-                &format!(".uleb128\t{}", abbreviation.code),
+                format!(".uleb128\t{}", abbreviation.code),
                 "Abbreviation Code",
             );
             self.line(
-                &format!(".uleb128\t{}", abbreviation.tag),
+                format!(".uleb128\t{}", abbreviation.tag),
                 &TAG.name(abbreviation.tag),
             );
             self.line(
-                &format!(".byte\t{}", u8::from(abbreviation.children)),
+                format!(".byte\t{}", u8::from(abbreviation.children)),
                 if abbreviation.children {
                     "DW_CHILDREN_yes"
                 } else {
@@ -454,13 +452,13 @@ impl<'a> Writer<'a> {
                 },
             );
             for &(attribute, form, implicit) in &abbreviation.attributes {
-                self.line(&format!(".uleb128\t{attribute}"), &AT.name(attribute));
+                self.line(format!(".uleb128\t{attribute}"), &AT.name(attribute));
                 self.line(
-                    &format!(".uleb128\t{}", FORM.get(form)),
+                    format!(".uleb128\t{}", FORM.get(form)),
                     &format!("DW_FORM_{form}"),
                 );
                 if let Some(implicit) = implicit {
-                    self.line(&format!(".sleb128\t{implicit}"), "");
+                    self.line(format!(".sleb128\t{implicit}"), "");
                 }
             }
             self.line(".byte\t0", "EOM(1)");
@@ -499,16 +497,16 @@ impl<'a> Writer<'a> {
             target.section_offset(&section_start(target, "debug_abbrev"), "debug_abbrev")
         };
         writeln!(self.out, "{begin}:").unwrap();
-        self.line(&format!(".long\t{finish}-{start}"), "Length of Unit");
+        self.line(format!(".long\t{finish}-{start}"), "Length of Unit");
         writeln!(self.out, "{start}:").unwrap();
-        self.line(&format!(".short\t{}", self.version), "DWARF version number");
+        self.line(format!(".short\t{}", self.version), "DWARF version number");
         let address_size = format!(".byte\t{}", target.address_size());
         if self.version >= 5 {
-            self.line(&format!(".byte\t{}", UT.get(unit_type)), "DWARF Unit Type");
+            self.line(format!(".byte\t{}", UT.get(unit_type)), "DWARF Unit Type");
             self.line(&address_size, "Address Size (in bytes)");
             self.line(&abbreviations, "Offset Into Abbrev. Section");
             if let Some(dwo_id) = dwo_id {
-                self.line(&format!(".quad\t{dwo_id}"), "DWO ID");
+                self.line(format!(".quad\t{dwo_id}"), "DWO ID");
             }
         } else {
             self.line(&abbreviations, "Offset Into Abbrev. Section");
@@ -525,8 +523,9 @@ impl<'a> Writer<'a> {
         writeln!(self.out, "{}", self.target.section("debug_str")).unwrap();
         for (value, label) in std::mem::take(&mut self.strings) {
             writeln!(self.out, "{label}:").unwrap();
+            // Python decodes the comment with "replace".
             self.line(
-                &format!(".asciz\t{}", asm_string(&value)),
+                format!(".asciz\t{}", asm_string(&value)),
                 &String::from_utf8_lossy(&value),
             );
         }
@@ -566,7 +565,7 @@ pub fn ranges_label(target: &dyn DebugTarget, index: usize) -> String {
 /// Write the debug sections of `units`. A unit's `DW_AT_ranges` value must be the
 /// `SectionOffset` of the label `ranges_label(index)`.
 pub fn write_units(
-    out: &mut String,
+    out: &mut ByteString,
     units: &mut [EncodedUnit],
     version: i128,
     target: &dyn DebugTarget,
@@ -588,7 +587,7 @@ pub fn write_units(
     let ranges: Vec<_> = units.iter().map(|unit| unit.ranges.as_ref()).collect();
     write_ranges_of(&mut writer, &ranges);
     writer.string_table();
-    out.push_str(&writer.out);
+    out.push_bytes(&writer.out);
 }
 
 /// A unit of split DWARF: the skeleton stays in the object and says where the code is (line
@@ -614,7 +613,7 @@ fn python_repr(text: &[u8], is_bytes: bool) -> String {
         out.push('b');
     }
     out.push(quote);
-    let mut push = |c: char| match c {
+    let push = |c: char, out: &mut String| match c {
         '\\' => out.push_str("\\\\"),
         '\t' => out.push_str("\\t"),
         '\n' => out.push_str("\\n"),
@@ -633,19 +632,25 @@ fn python_repr(text: &[u8], is_bytes: bool) -> String {
     };
     if is_bytes {
         for &byte in text {
-            push(byte as char);
+            push(byte as char, &mut out);
         }
     } else {
-        for c in String::from_utf8_lossy(text).chars() {
-            push(c);
+        // A byte that is no UTF-8 is a surrogate of Python's `str`, which repr() escapes.
+        for chunk in text.utf8_chunks() {
+            for c in chunk.valid().chars() {
+                push(c, &mut out);
+            }
+            for byte in chunk.invalid() {
+                write!(out, "\\udc{byte:02x}").unwrap();
+            }
         }
     }
     out.push(quote);
     out
 }
 
-fn str_repr(text: &str) -> String {
-    python_repr(text.as_bytes(), false)
+fn str_repr(text: impl AsRef<[u8]>) -> String {
+    python_repr(text.as_ref(), false)
 }
 
 /// Python's `repr()` of an attribute value (die.py's dataclasses).
@@ -718,7 +723,7 @@ fn add_after(dies: &mut Dies, die: DieId, anchor: u32, attribute: u32, value: Va
 /// sections, all into `out`. A skeleton's `DW_AT_ranges` value must be the `SectionOffset` of
 /// the label `ranges_label(index)`.
 pub fn write_split_units(
-    out: &mut String,
+    out: &mut ByteString,
     units: &mut [SplitUnit],
     version: i128,
     target: &dyn DebugTarget,
@@ -775,7 +780,7 @@ pub fn write_split_units(
     let ranges: Vec<_> = units.iter().map(|unit| unit.ranges.as_ref()).collect();
     write_ranges_of(&mut skeleton, &ranges);
     skeleton.string_table();
-    out.push_str(&skeleton.out);
+    out.push_bytes(&skeleton.out);
 
     write_string_offsets(&mut split);
     split.abbreviation_table("debug_abbrev.dwo");
@@ -784,7 +789,7 @@ pub fn write_split_units(
         split.unit(index, &unit.dies, unit.unit, "split_compile", Some(number));
     }
     write_address_table(&mut split, &addr_base);
-    out.push_str(&split.out);
+    out.push_bytes(&split.out);
 }
 
 /// `.debug_str.dwo` and its offsets by index, plain numbers in the `.dwo` file. Version 5's
@@ -795,7 +800,7 @@ fn write_string_offsets(writer: &mut Writer<'_>) {
     writeln!(writer.out, "{}", target.section("debug_str_offsets.dwo")).unwrap();
     if writer.version >= 5 {
         writer.line(
-            &format!(".long\t{}", 4 + 4 * strings.len()),
+            format!(".long\t{}", 4 + 4 * strings.len()),
             "Length of String Offsets Set",
         );
         writer.line(".short\t5", "Version");
@@ -803,13 +808,14 @@ fn write_string_offsets(writer: &mut Writer<'_>) {
     }
     let mut offset = 0;
     for value in &strings {
-        writer.line(&format!(".long\t{offset}"), "");
+        writer.line(format!(".long\t{offset}"), "");
         offset += value.len() + 1;
     }
     writeln!(writer.out, "{}", target.section("debug_str.dwo")).unwrap();
     for value in &strings {
+        // Python decodes the comment with "replace".
         writer.line(
-            &format!(".asciz\t{}", asm_string(value)),
+            format!(".asciz\t{}", asm_string(value)),
             &String::from_utf8_lossy(value),
         );
     }
@@ -824,10 +830,10 @@ fn write_address_table(writer: &mut Writer<'_>, base: &str) {
     if writer.version >= 5 {
         let start = target.private_label("debug_addr_start0");
         let end = target.private_label("debug_addr_end0");
-        writer.line(&format!(".long\t{end}-{start}"), "Length of contribution");
+        writer.line(format!(".long\t{end}-{start}"), "Length of contribution");
         writeln!(writer.out, "{start}:").unwrap();
         writer.line(".short\t5", "DWARF version number");
-        writer.line(&format!(".byte\t{}", target.address_size()), "Address size");
+        writer.line(format!(".byte\t{}", target.address_size()), "Address size");
         writer.line(".byte\t0", "Segment selector size");
         writeln!(writer.out, "{base}:").unwrap();
         for directive in &addresses {
@@ -861,11 +867,11 @@ fn write_ranges(writer: &mut Writer<'_>, units: &[Option<&Vec<(String, String)>>
         };
         writeln!(writer.out, "{}:", ranges_label(target, index)).unwrap();
         for (begin, end) in ranges {
-            writer.line(&target.address(begin), "");
-            writer.line(&target.address(end), "");
+            writer.line(target.address(begin.as_bytes()), "");
+            writer.line(target.address(end.as_bytes()), "");
         }
-        writer.line(&target.address("0"), "");
-        writer.line(&target.address("0"), "");
+        writer.line(target.address(b"0"), "");
+        writer.line(target.address(b"0"), "");
     }
 }
 
@@ -874,10 +880,10 @@ fn write_rnglists(writer: &mut Writer<'_>, units: &[Option<&Vec<(String, String)
     let start = target.private_label("debug_list_header_start0");
     let end = target.private_label("debug_list_header_end0");
     writeln!(writer.out, "{}", target.section("debug_rnglists")).unwrap();
-    writer.line(&format!(".long\t{end}-{start}"), "Length");
+    writer.line(format!(".long\t{end}-{start}"), "Length");
     writeln!(writer.out, "{start}:").unwrap();
     writer.line(".short\t5", "Version");
-    writer.line(&format!(".byte\t{}", target.address_size()), "Address size");
+    writer.line(format!(".byte\t{}", target.address_size()), "Address size");
     writer.line(".byte\t0", "Segment selector size");
     writer.line(".long\t0", "Offset entry count");
     for (index, unit) in units.iter().enumerate() {
@@ -887,14 +893,14 @@ fn write_rnglists(writer: &mut Writer<'_>, units: &[Option<&Vec<(String, String)
         writeln!(writer.out, "{}:", ranges_label(target, index)).unwrap();
         for (begin, finish) in ranges {
             writer.line(
-                &format!(".byte\t{}", RLE.get("start_end")),
+                format!(".byte\t{}", RLE.get("start_end")),
                 "DW_RLE_start_end",
             );
-            writer.line(&target.address(begin), "");
-            writer.line(&target.address(finish), "");
+            writer.line(target.address(begin.as_bytes()), "");
+            writer.line(target.address(finish.as_bytes()), "");
         }
         writer.line(
-            &format!(".byte\t{}", RLE.get("end_of_list")),
+            format!(".byte\t{}", RLE.get("end_of_list")),
             "DW_RLE_end_of_list",
         );
     }

@@ -256,18 +256,10 @@ pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), Stri
         true,
     )?;
     if let Some(debug) = &mut writer.debug {
-        // The debug information writes text until it writes bytes.
-        let symbols: crate::hash::HashMap<String, String> = writer
-            .global_names
-            .symbols
-            .names
-            .iter()
-            .map(|(name, symbol)| (name.to_text(), symbol.to_text()))
-            .collect();
-        let target = crate::x86::debug_info::X86DebugTarget { symbols: &symbols };
-        let mut text = String::new();
-        debug.finish(&mut text, ir, &target);
-        writer.out.push_str(&text);
+        let target = crate::x86::debug_info::X86DebugTarget {
+            symbols: &writer.global_names.symbols.names,
+        };
+        debug.finish(&mut writer.out, ir, &target);
     }
     Ok(())
 }

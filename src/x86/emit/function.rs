@@ -1948,10 +1948,7 @@ pub fn emit_function_text(
         out.push_str(&format!("{function_begin}:\n"));
     }
     if let (Some((debug, data)), Some(subprogram)) = (&mut debug, subprogram) {
-        // The debug information writes text until it writes bytes.
-        let mut text = String::new();
-        debug.begin_function(&mut text, data, subprogram);
-        out.push_str(&text);
+        debug.begin_function(&mut out, data, subprogram);
     }
     if unwind_table {
         out.push_str("\t.cfi_startproc\n");
@@ -2120,8 +2117,7 @@ pub fn emit_function_text(
                 .collect(),
             begin: function_begin.clone(),
             end: end_label.clone(),
-            // The debug information takes text until it writes bytes.
-            section: text_section.to_text(),
+            section: text_section.clone(),
             number,
         });
     }

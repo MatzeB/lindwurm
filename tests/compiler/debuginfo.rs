@@ -208,7 +208,7 @@ fn hand_unit() -> EncodedUnit {
 }
 
 fn hand_assembly(version: i128, unit: EncodedUnit, prologue: &str) -> String {
-    let mut out = prologue.to_string();
+    let mut out = llparse::bytes::ByteString::from(prologue);
     let names = HashMap::default();
     write_units(
         &mut out,
@@ -216,7 +216,7 @@ fn hand_assembly(version: i128, unit: EncodedUnit, prologue: &str) -> String {
         version,
         &X86DebugTarget { symbols: &names },
     );
-    out
+    out.to_str().expect("ASCII assembly").to_string()
 }
 
 const FUNCTION: &str =
@@ -395,7 +395,7 @@ fn split_assembly(version: i128) -> String {
             begin: "f".into(),
         },
     );
-    let mut out = format!("{FUNCTION}.data\ng:\n\t.long\t0\n");
+    let mut out = llparse::bytes::ByteString::from(format!("{FUNCTION}.data\ng:\n\t.long\t0\n"));
     let names = HashMap::default();
     write_split_units(
         &mut out,
@@ -408,7 +408,7 @@ fn split_assembly(version: i128) -> String {
         version,
         &X86DebugTarget { symbols: &names },
     );
-    out
+    out.to_str().expect("ASCII assembly").to_string()
 }
 
 #[test]

@@ -24,6 +24,7 @@ use super::emit::{
 };
 use super::metadata::{DI, debug_units, dwarf_version, is_kind};
 use super::target::DebugTarget;
+use crate::bytes::ByteString;
 use crate::hash::HashMap;
 use crate::llvm_ir::{DebugNodeKind as K, GlobalId, MetadataId, Module};
 use std::cell::RefCell;
@@ -93,7 +94,7 @@ impl FileTable {
         self.pending.push(directive);
     }
 
-    fn flush(&mut self, out: &mut String) {
+    fn flush(&mut self, out: &mut ByteString) {
         for directive in self.pending.drain(..) {
             writeln!(out, "\t{directive}").unwrap();
         }
@@ -177,7 +178,12 @@ impl ModuleDebug {
 
     /// The line-table row of a function's entry: its subprogram's file and scope line, as
     /// llc writes before the first instruction.
-    pub fn begin_function(&mut self, out: &mut String, module: &Module, subprogram: MetadataId) {
+    pub fn begin_function(
+        &mut self,
+        out: &mut ByteString,
+        module: &Module,
+        subprogram: MetadataId,
+    ) {
         let view = DI::new(module, subprogram);
         if let Some(unit) = view.node("unit")
             && !self.units.contains(&unit)
@@ -200,7 +206,7 @@ impl ModuleDebug {
     // ------------------------------------------------------------ module
 
     /// Write the remaining `.file` directives and the debug sections.
-    pub fn finish(&mut self, out: &mut String, module: &Module, target: &dyn DebugTarget) {
+    pub fn finish(&mut self, out: &mut ByteString, module: &Module, target: &dyn DebugTarget) {
         let units: Vec<MetadataId> = self
             .units
             .iter()
@@ -322,7 +328,7 @@ impl ModuleDebug {
 
     /// A line table of the file table only, for a module without code: version 5
     /// (directories and files with path forms, and checksums) or 4.
-    fn write_line_table(&self, out: &mut String, target: &dyn DebugTarget) {
+    fn write_line_table(&self, out: &mut ByteString, target: &dyn DebugTarget) {
         let begin = target.private_label("line_table_begin0");
         let header = target.private_label("line_table_header0");
         let prologue = target.private_label("line_table_prologue0");
@@ -393,7 +399,9 @@ impl ModuleDebug {
             lines.push("\t.byte\t0\n".into());
         }
         lines.push(format!("{prologue}:\n{end}:\n"));
-        out.extend(lines);
+        for line in lines {
+            out.push_str(&line);
+        }
     }
 
     fn unit_attributes(
@@ -476,7 +484,7 @@ impl ModuleDebug {
             tree.add(
                 die,
                 AT.get("low_pc"),
-                Value::Address(functions[0].begin.clone()),
+                Value::Address(functions[0].begin.as_str().into()),
             );
             tree.add(
                 die,
@@ -497,14 +505,14 @@ impl ModuleDebug {
         // A function that follows the last one in its section extends its range, as llc's
         // addRange() does.
         let mut ranges: Vec<(String, String)> = Vec::new();
-        let mut previous: Option<(usize, &str)> = None;
+        let mut previous: Option<(usize, &[u8])> = None;
         for (&position, function) in positions.iter().zip(functions) {
-            if previous == Some((position.wrapping_sub(1), function.section.as_str())) {
+            if previous == Some((position.wrapping_sub(1), function.section.as_bytes())) {
                 ranges.last_mut().unwrap().1 = function.end.clone();
             } else {
                 ranges.push((function.begin.clone(), function.end.clone()));
             }
-            previous = Some((position, function.section.as_str()));
+            previous = Some((position, function.section.as_bytes()));
         }
         Some(ranges)
     }
