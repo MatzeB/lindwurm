@@ -535,10 +535,11 @@ def _i128_unsigned_product(
     return product, overflow
 
 
-def expand_i128_overflow(operation: Operation, kind: str) -> tuple[Value, Value]:
+def i128_overflow_parts(
+    operation: Operation, kind: str, first: Value, second: Value
+) -> tuple[Value, Value]:
     """Compute an i128 result and overflow bit using carry operations."""
     block = operation.block
-    first, second = g.call_arguments(operation)
     if kind == "umul":
         return _i128_unsigned_product(block, first, second)
     if kind == "smul":

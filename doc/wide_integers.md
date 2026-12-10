@@ -253,8 +253,13 @@ Ranked by how likely code needs them; TODO.md item 3 tracks them:
 3. Division and remainder beyond i128, which LLVM expands into a loop
    (`ExpandLargeDivRem`); runtime helpers for i65..i127.
 4. Bit counts, byte swaps and bit reversal at wide widths other than i128.
-   Funnel shifts, rotates, overflow and saturating intrinsics on wide
-   integers.
+   Funnel shifts at non-power-of-two widths, overflow intrinsics above
+   i128 or with whole aggregate uses above i64, and wide saturating
+   intrinsics. For directly extracted overflow results at i65 through
+   i127, x86 extends both operands to i128. Overflow is either overflow
+   of that carrier or a result that fails to round-trip through the
+   original width. The same rule uses an i64 carrier for multiplication
+   at i33 through i63.
 5. The packed-vector form of wide equality and extending subtraction chains
    for ordered comparisons beyond the two-limb counter use. The carry
    chains could also skip

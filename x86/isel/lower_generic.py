@@ -110,7 +110,7 @@ from isel.rewrite_utils import (
     replace_pure,
 )
 from isel.vector_legalize import constant_lane
-from isel.wide_integers import expand_i128_bit_intrinsic, expand_i128_overflow
+from isel.wide_integers import expand_i128_bit_intrinsic, i128_overflow_parts
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
@@ -521,9 +521,42 @@ R_EXPAND_PTRMASK = RewriteRule(
 )
 
 
+def _narrow_overflow_result(
+    block: Block,
+    typ: IntegerType,
+    result: Value,
+    overflow: Value | None,
+    extend: MIOperationName,
+) -> tuple[Value, Value]:
+    """Detect overflow of the original width as well as the carrier width."""
+    narrow = build_value(block, ops.I_Trunc, typ, (result,), CastProperties())
+    extended = build_value(
+        block, extend, g.value_type(result), (narrow,), CastProperties()
+    )
+    flag_type = IntegerType(1)
+    lost = build_value(
+        block,
+        ops.I_ICmp,
+        flag_type,
+        (extended, result),
+        CompareProperties(pred=Predicate.NE),
+    )
+    if overflow is not None:
+        lost = build_value(
+            block, ops.I_Or, flag_type, (overflow, lost), BinOpProperties()
+        )
+    return narrow, lost
+
+
 def _expand_overflow(ctx: RewriteContext, operation: Operation) -> bool:
-    _, kind, _, _, width = callee_name(operation).split(".", 4)
-    if width != "i128":
+    kind = callee_name(operation).split(".")[1]
+    pair = g.call_properties(operation).function_type.return_type
+    if not isinstance(pair, StructType) or len(pair.contained_types) != 2:
+        return False
+    typ = pair.contained_types[0]
+    if not isinstance(typ, IntegerType) or typ.bits > 128:
+        return False
+    if typ.bits <= 64:
         return kind == "umul" and _expand_intrinsic(
             ctx, operation, expand_narrow_umul_overflow
         )
@@ -534,7 +567,19 @@ def _expand_overflow(ctx: RewriteContext, operation: Operation) -> bool:
         if not isinstance(use, OpOperand) or use.owner.name is not ops.I_ExtractValue:
             return False
         extracts.append(use.owner)
-    parts = expand_i128_overflow(operation, kind)
+    first, second = g.call_arguments(operation)
+    if typ.bits < 128:
+        block = operation.block
+        carrier = IntegerType(128)
+        extend = ops.I_SExt if kind.startswith("s") else ops.I_ZExt
+        first, second = (
+            build_value(block, extend, carrier, (operand,), CastProperties())
+            for operand in (first, second)
+        )
+        result, overflow = i128_overflow_parts(operation, kind, first, second)
+        parts = _narrow_overflow_result(block, typ, result, overflow, extend)
+    else:
+        parts = i128_overflow_parts(operation, kind, first, second)
     for extract in extracts:
         (index,) = extract.props(IndicesProperties).indices
         replace_pure(extract, parts[index])
@@ -1077,12 +1122,37 @@ _OVERFLOW_WIDTHS = {
 _OVERFLOW_OPERATIONS = {"add": ops.I_Add, "sub": ops.I_Sub, "mul": ops.I_Mul}
 
 
+def _native_multiply_with_overflow(
+    block: Block, kind: str, typ: IntegerType, first: Value, second: Value
+) -> tuple[Value, Value]:
+    flag_type = IntegerType(1)
+    pair_type = StructType((typ, flag_type))
+    pair = build_value(
+        block,
+        ops.I_BuiltinCall,
+        pair_type,
+        (first, second),
+        BuiltinCallProperties(
+            callee_name=f"llvm.{kind}.with.overflow.i{typ.bits}",
+            function_type=FunctionType(pair_type, (typ, typ), False),
+            num_arguments=2,
+            attributes=UNORDERED_ATTRIBUTES,
+        ),
+    )
+    return (
+        build_value(block, ops.I_ExtractValue, typ, (pair,), IndicesProperties((0,))),
+        build_value(
+            block, ops.I_ExtractValue, flag_type, (pair,), IndicesProperties((1,))
+        ),
+    )
+
+
 def _widen_overflow_arithmetic(_ctx: RewriteContext, operation: Operation) -> bool:
     """`llvm.{s,u}{add,sub,mul}.with.overflow` of a width without an
     instruction that reports the overflow in its flags, such as i4, which
     clang makes of a switch on a narrow field, or an i8 multiplication: the
-    arithmetic in a wider type that holds every result, where it overflowed
-    if extending the narrow result again does not give the wide one."""
+    arithmetic in a wider type. It overflowed if the carrier overflows or
+    extending the narrowed result does not give the wide one."""
     name = callee_name(operation)
     kind = name.removeprefix("llvm.").split(".")[0]
     signed, arithmetic = kind[0] == "s", kind[1:]
@@ -1102,30 +1172,30 @@ def _widen_overflow_arithmetic(_ctx: RewriteContext, operation: Operation) -> bo
     # A sum or difference needs one more bit, a product twice as many.
     needed = 2 * typ.bits if arithmetic == "mul" else typ.bits + 1
     bits = next((n for n in (8, 16, 32, 64) if n >= needed), None)
-    if bits is None:
+    if bits is None and not (arithmetic == "mul" and typ.bits < 64):
         return False
-    wide = IntegerType(bits)
+    wide = IntegerType(bits or 64)
     block = operation.block
     extend = ops.I_SExt if signed else ops.I_ZExt
     first, second = (
         build_value(block, extend, wide, (argument,), CastProperties())
         for argument in g.call_arguments(operation)
     )
-    exact = build_value(
-        block,
-        _OVERFLOW_OPERATIONS[arithmetic],
-        wide,
-        (first, second),
-        BinOpProperties(),
-    )
-    narrow = build_value(block, ops.I_Trunc, typ, (exact,), CastProperties())
-    again = build_value(block, extend, wide, (narrow,), CastProperties())
-    overflow = build_value(
-        block,
-        ops.I_ICmp,
-        IntegerType(1),
-        (again, exact),
-        CompareProperties(pred=Predicate.NE),
+    if bits is None:
+        result, carrier_overflow = _native_multiply_with_overflow(
+            block, kind, wide, first, second
+        )
+    else:
+        result = build_value(
+            block,
+            _OVERFLOW_OPERATIONS[arithmetic],
+            wide,
+            (first, second),
+            BinOpProperties(),
+        )
+        carrier_overflow = None
+    narrow, overflow = _narrow_overflow_result(
+        block, typ, result, carrier_overflow, extend
     )
     pair = build_value(
         block,
