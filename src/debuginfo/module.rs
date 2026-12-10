@@ -69,12 +69,17 @@ impl FileTable {
         let directory = view.map_or(&b""[..], |v| v.string("directory"));
         let filename = view.map_or(&b""[..], |v| v.string("filename"));
         self.files.insert(path(directory, filename), index);
-        let checksum = md5(module, file);
+        // Every file the table can reach was checked when the table was made.
+        let checksum = if self.md5 {
+            md5(module, file).unwrap_or_else(|error| panic!("{}", error.0))
+        } else {
+            None
+        };
         self.entries.push((
             index,
             directory.to_vec(),
             filename.to_vec(),
-            if self.md5 { checksum.clone() } else { None },
+            checksum.clone(),
         ));
         let mut directive;
         if self.version >= 5 {
@@ -83,7 +88,7 @@ impl FileTable {
                 asm_string(directory),
                 asm_string(filename)
             );
-            if let Some(checksum) = checksum.filter(|_| self.md5) {
+            if let Some(checksum) = checksum {
                 write!(directive, " md5 0x{checksum}").unwrap();
             }
         } else {
@@ -102,7 +107,7 @@ impl FileTable {
 }
 
 /// Debug information the writer does not support, such as DWARF 3.
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnsupportedDebugInfoError(pub String);
 
 pub struct ModuleDebug {
@@ -129,7 +134,7 @@ impl ModuleDebug {
     pub fn create_split(
         module: &Module,
         split_dwarf_file: Option<Vec<u8>>,
-        files_md5: Option<bool>,
+        files_md5: Option<Result<bool, UnsupportedDebugInfoError>>,
     ) -> Result<Option<Self>, UnsupportedDebugInfoError> {
         let units: Vec<MetadataId> = debug_units(module)
             .into_iter()
@@ -150,12 +155,16 @@ impl ModuleDebug {
         }
         let unit_file = DI::new(module, units[0]).node("file");
         // Directives are streamed before their first .loc. Decide the whole table's checksum
-        // format before writing any of them.
-        let md5 = version >= 5
-            && units
-                .iter()
-                .all(|&unit| md5(module, DI::new(module, unit).node("file")).is_some())
-            && files_md5.unwrap_or_else(|| all_debug_files_md5(module));
+        // format before writing any of them; every file's checksum is checked first.
+        let files_have_md5 = files_md5.unwrap_or_else(|| all_debug_files_md5(module))?;
+        let mut md5 = version >= 5;
+        for &unit in &units {
+            if !md5 {
+                break;
+            }
+            md5 = self::md5(module, DI::new(module, unit).node("file"))?.is_some();
+        }
+        let md5 = md5 && files_have_md5;
         Ok(Some(Self {
             version,
             files: RefCell::new(FileTable {
@@ -599,8 +608,9 @@ fn debug_roots(module: &Module) -> Vec<MetadataId> {
 }
 
 /// Whether every `DIFile` the writer may reach has an MD5 checksum (Python's `_debug_files`
-/// under `all(_md5(file) ...)`).
-pub fn all_debug_files_md5(module: &Module) -> bool {
+/// under `_md5`), after checking the checksum of each.
+pub fn all_debug_files_md5(module: &Module) -> Result<bool, UnsupportedDebugInfoError> {
+    let mut all = true;
     for root in debug_roots(module) {
         let mut pending = vec![root];
         while let Some(node) = pending.pop() {
@@ -614,8 +624,8 @@ pub fn all_debug_files_md5(module: &Module) -> bool {
             let children: Vec<&crate::llvm_ir::MetadataValue> = match data {
                 crate::llvm_ir::MetadataNodeData::Specialized { kind, fields } => {
                     if *kind == K::File {
-                        if md5(module, Some(node)).is_none() {
-                            return false;
+                        if md5(module, Some(node))?.is_none() {
+                            all = false;
                         }
                         continue;
                     }
@@ -635,20 +645,34 @@ pub fn all_debug_files_md5(module: &Module) -> bool {
             }
         }
     }
-    true
+    Ok(all)
 }
 
-fn md5(module: &Module, file: Option<MetadataId>) -> Option<String> {
-    let view = DI::new(module, file?);
-    if view.keyword("checksumkind").as_deref() != Some("CSK_MD5") {
-        return None;
+/// Check a `DIFile`'s checksum, and return it if it can be written as MD5.
+fn md5(
+    module: &Module,
+    file: Option<MetadataId>,
+) -> Result<Option<String>, UnsupportedDebugInfoError> {
+    let Some(file) = file else {
+        return Ok(None);
+    };
+    let view = DI::new(module, file);
+    if view.field("checksumkind").is_none() && view.field("checksum").is_none() {
+        return Ok(None);
     }
-    let checksum: String = view
-        .string("checksum")
-        .iter()
-        .map(|&b| if b.is_ascii() { b as char } else { '\u{FFFD}' })
-        .collect();
-    (!checksum.is_empty()).then_some(checksum)
+    let kind = view.keyword("checksumkind");
+    let checksum = view.string("checksum");
+    let length = match kind.as_deref() {
+        Some("CSK_MD5") => Some(32),
+        Some("CSK_SHA1") => Some(40),
+        Some("CSK_SHA256") => Some(64),
+        _ => None,
+    };
+    if Some(checksum.len()) != length || !checksum.iter().all(u8::is_ascii_hexdigit) {
+        return Err(UnsupportedDebugInfoError("invalid checksum".into()));
+    }
+    Ok((kind.as_deref() == Some("CSK_MD5"))
+        .then(|| String::from_utf8(checksum.to_vec()).expect("hex digits")))
 }
 
 fn hex_bytes(text: &str) -> Vec<u8> {

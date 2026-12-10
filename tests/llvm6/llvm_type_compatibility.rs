@@ -99,6 +99,19 @@ fn target_extension_parameters_preserve_byte_names_and_unsigned_integers() {
 }
 
 #[test]
+fn target_extension_names_with_distinct_bytes_print_distinctly() {
+    // Python's test/llvm_parse/parser.target_names_bytes.t.
+    let source = "%first = type { target(\"unknown\\FE\") }\n\
+                  %second = type { target(\"unknown\\FF\") }\n\
+                  \n\
+                  declare void @f(ptr)\n";
+    let module = llvm_parse::parse(source).unwrap();
+    let printed = llvm_print::print_module(&module).unwrap();
+    assert!(printed.contains("%first = type { target(\"unknown\\FE\") }\n"));
+    assert!(printed.contains("%second = type { target(\"unknown\\FF\") }\n"));
+}
+
+#[test]
 fn target_extension_integer_parameters_reject_invalid_ranges_and_order() {
     for spelling in [
         r#"target("test", -1)"#,

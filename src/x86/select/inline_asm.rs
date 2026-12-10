@@ -314,8 +314,11 @@ impl Selector<'_> {
             return Err("inline asm that may unwind".into());
         }
         let constraints = parse_constraints(
-            std::str::from_utf8(&record.constraints)
-                .map_err(|_| "inline asm constraints that are not UTF-8")?,
+            crate::llvm_ir::keywords::decode_keyword(
+                &record.constraints,
+                "inline asm constraint string",
+            )
+            .map_err(|error| error.to_string())?,
         )?;
         let direct_outputs = constraints
             .operands

@@ -121,8 +121,12 @@ pub(super) fn parse_module_tokens(
                 };
                 let value = value.to_vec();
                 if kind == "datalayout" {
-                    let specification = String::from_utf8(value)
-                        .map_err(|_| p.error("invalid target datalayout"))?;
+                    // Python reads the layout when the module's target is resolved, and reports
+                    // its errors for the module as a whole.
+                    if !value.is_ascii() {
+                        return Err(super::super::error(0, "Data layout must be ASCII"));
+                    }
+                    let specification = String::from_utf8(value).expect("ASCII");
                     let layout = super::super::parse_data_layout(&specification)
                         .map_err(|err| p.error(err.to_string()))?;
                     graph.set_target_data_layout_with_text(layout, specification);

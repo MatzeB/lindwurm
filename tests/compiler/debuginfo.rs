@@ -273,7 +273,9 @@ fn dump(assembly: &str, name: &str) -> Option<String> {
         .status()
         .unwrap();
     assert!(status.success());
-    let dump = dump_object(&std::fs::read(&object).unwrap());
+    let dump = dump_object(&std::fs::read(&object).unwrap())
+        .into_utf8()
+        .unwrap();
     std::fs::remove_dir_all(&directory).unwrap();
     Some(dump)
 }

@@ -76,7 +76,7 @@ impl AsmWriter {
                 match crate::debuginfo::module::ModuleDebug::create_split(
                     ir,
                     split,
-                    module.debug_files_md5,
+                    module.debug_files_md5.clone(),
                 ) {
                     Ok(debug) => writer.debug = debug,
                     Err(error) => writer.debug_error = Some(error.0),

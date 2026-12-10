@@ -151,14 +151,6 @@ fn specialized_node_contracts_reject_missing_duplicate_wrong_and_out_of_range_fi
             ],
         ),
         (
-            K::File,
-            vec![
-                (F::Filename, V::FieldString(vec![])),
-                (F::Directory, V::FieldString(vec![])),
-                (F::ChecksumKind, V::Symbols(vec![S::CskMd5])),
-            ],
-        ),
-        (
             K::BasicType,
             vec![(F::Encoding, V::Symbols(vec![S::DwTagBaseType]))],
         ),
@@ -177,6 +169,23 @@ fn specialized_node_contracts_reject_missing_duplicate_wrong_and_out_of_range_fi
             )],
         ),
     ];
+    // A checksum kind without a checksum is read as Python reads it; the debug writer refuses it
+    // (`invalid checksum`).
+    assert!(
+        module
+            .add_inline_metadata(
+                false,
+                node(
+                    K::File,
+                    vec![
+                        (F::Filename, V::FieldString(vec![])),
+                        (F::Directory, V::FieldString(vec![])),
+                        (F::ChecksumKind, V::Symbols(vec![S::CskMd5])),
+                    ],
+                ),
+            )
+            .is_ok()
+    );
     let before = stable(&module);
     for (kind, fields) in invalid {
         assert_eq!(

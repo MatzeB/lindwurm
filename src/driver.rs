@@ -78,6 +78,11 @@ type Result<T> = std::result::Result<T, DriverError>;
 fn fail<T>(message: impl Into<String>) -> Result<T> {
     Err(DriverError(message.into()))
 }
+/// Run `work`, reporting an `InvalidKeywordError` raised in it as its error (Python's drivers
+/// catch it around `main`).
+fn catching_keywords<T>(work: impl FnOnce() -> Result<T>) -> Result<T> {
+    crate::llvm_ir::keywords::catch(work).unwrap_or_else(|error| Err(DriverError(error.0)))
+}
 /// Any error of the stages, by its message.
 trait Context<T> {
     fn ctx(self) -> Result<T>;
@@ -404,7 +409,9 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
 /// Compile LLVM IR text through the selected stages and print the result.
 pub fn compile_llvm(text: impl AsRef<[u8]>, options: &Options) -> Result<ByteString> {
     let text = text.as_ref();
-    crate::deep_stack::run(|| compile_llvm_marked(text, options).map(|(text, _)| text))
+    crate::deep_stack::run(|| {
+        catching_keywords(|| compile_llvm_marked(text, options)).map(|(text, _)| text)
+    })
 }
 
 /// Where each function's output, and with `None` the module's, starts in assembly.
@@ -1535,7 +1542,7 @@ fn run_stage(
 
 /// Run MIR text through the passes its options select and print it.
 pub fn run_mir(text: impl AsRef<[u8]>, options: &Options) -> Result<ByteString> {
-    run_mir_marked(text.as_ref(), options).map(|(text, _)| text)
+    catching_keywords(|| run_mir_marked(text.as_ref(), options)).map(|(text, _)| text)
 }
 
 fn run_mir_marked(text: &[u8], options: &Options) -> Result<(ByteString, OutputMarks)> {
@@ -1655,7 +1662,7 @@ pub fn compile_marked(
     text: &[u8],
     options: &Options,
 ) -> Result<(ByteString, OutputMarks)> {
-    crate::deep_stack::run(|| compile_marked_here(path, text, options))
+    crate::deep_stack::run(|| catching_keywords(|| compile_marked_here(path, text, options)))
 }
 
 /// [`compile_marked`] on the stack it runs on.
@@ -1726,7 +1733,7 @@ fn with_dwarf_dump(output: &[u8], marks: &OutputMarks) -> Result<ByteString> {
     let _ = std::fs::remove_dir_all(&directory);
     let dump = crate::debuginfo::verify::dump_object(&object?);
     let mut out = ByteString::from(&output[..start]);
-    out.push_str(&dump);
+    out.push_bytes(&dump);
     Ok(out)
 }
 
@@ -1851,7 +1858,7 @@ fn target_triple(llvm: &crate::llvm_ir::Module, default: &str) -> Result<String>
         None => Ok(default.to_string()),
         Some(triple) => std::str::from_utf8(triple)
             .map(str::to_string)
-            .map_err(|_| DriverError("a target triple that is not UTF-8".into())),
+            .map_err(|_| DriverError("invalid target triple: expected UTF-8".into())),
     }
 }
 
@@ -1859,6 +1866,11 @@ fn target_triple(llvm: &crate::llvm_ir::Module, default: &str) -> Result<String>
 /// its own, simplified (`isel/generic_simplify`), freed of dead code and printed.
 pub fn simplify_test(text: impl AsRef<[u8]>) -> Result<ByteString> {
     let text = text.as_ref();
+    catching_keywords(|| simplify_test_here(text))
+}
+
+/// [`simplify_test`] inside its catch of keyword errors.
+fn simplify_test_here(text: &[u8]) -> Result<ByteString> {
     use crate::isel::generic_simplify::{Filters, SimplifyEnv, simplify_generic_mir};
     let mut llvm = llvm_parse::parse_module_with_options(
         text,

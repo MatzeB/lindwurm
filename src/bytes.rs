@@ -543,6 +543,56 @@ impl fmt::Debug for Escaped<'_> {
     }
 }
 
+/// Python's `repr()` of a `bytes` (`is_bytes`, with its `b` prefix) or of a `str` whose bytes
+/// that are no UTF-8 are surrogates.
+pub fn python_repr(text: &[u8], is_bytes: bool) -> String {
+    use std::fmt::Write as _;
+    let quote = if text.contains(&b'\'') && !text.contains(&b'"') {
+        '"'
+    } else {
+        '\''
+    };
+    let mut out = String::new();
+    if is_bytes {
+        out.push('b');
+    }
+    out.push(quote);
+    let push = |c: char, out: &mut String| match c {
+        '\\' => out.push_str("\\\\"),
+        '\t' => out.push_str("\\t"),
+        '\n' => out.push_str("\\n"),
+        '\r' => out.push_str("\\r"),
+        c if c == quote => {
+            out.push('\\');
+            out.push(c);
+        }
+        c if (c as u32) < 0x20 || c as u32 == 0x7F || (is_bytes && c as u32 >= 0x80) => {
+            write!(out, "\\x{:02x}", c as u32).unwrap();
+        }
+        c if (0x80..=0xA0).contains(&(c as u32)) || c as u32 == 0xAD => {
+            write!(out, "\\x{:02x}", c as u32).unwrap();
+        }
+        c => out.push(c),
+    };
+    if is_bytes {
+        for &byte in text {
+            push(byte as char, &mut out);
+        }
+    } else {
+        // A byte that is no UTF-8 is a surrogate of Python's `str`, which repr() escapes.
+        for chunk in text.utf8_chunks() {
+            for c in chunk.valid().chars() {
+                push(c, &mut out);
+            }
+            for byte in chunk.invalid() {
+                write!(out, "\\udc{byte:02x}").unwrap();
+            }
+        }
+    }
+    out.push(quote);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

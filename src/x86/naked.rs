@@ -195,8 +195,11 @@ pub fn naked_body(
                     return Err("unsupported inline asm options in naked function".into());
                 }
                 let constraints = parse_constraints(
-                    std::str::from_utf8(&asm.constraints)
-                        .map_err(|_| "inline asm constraints that are not UTF-8")?,
+                    crate::llvm_ir::keywords::decode_keyword(
+                        &asm.constraints,
+                        "inline asm constraint string",
+                    )
+                    .map_err(|error| error.to_string())?,
                 )?;
                 let arguments = matchers::call_arguments(cx, operation);
                 let literal = || "naked inline asm requires literal or immediate operands";

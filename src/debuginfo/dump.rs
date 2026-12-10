@@ -11,6 +11,8 @@ use super::leb128::uleb128;
 use super::reader::{
     AttributeValue, Cursor, Die, ElfObject, LineFile, Target, Unit, read_line_files, unit_base,
 };
+use crate::bformat;
+use crate::bytes::{ByteString, join};
 use std::fmt::Write;
 
 fn enumerated(name: u32) -> Option<&'static Constants> {
@@ -130,7 +132,7 @@ impl UnitContext<'_> {
                 .unwrap_or(8) as usize;
             (base, "")
         };
-        let offsets = self.obj.section(&format!(".debug_str_offsets{suffix}"));
+        let offsets = self.obj.section(format!(".debug_str_offsets{suffix}"));
         let offset = Cursor::new(offsets, base + 4 * number)
             .fixed(4)
             .unwrap_or(0) as usize;
@@ -164,10 +166,10 @@ impl UnitContext<'_> {
         Address::Number(number)
     }
 
-    fn describe_address(&self, value: &Address) -> String {
+    fn describe_address(&self, value: &Address) -> ByteString {
         match value {
             Address::Target(target) => self.obj.describe(target),
-            Address::Number(number) => format!("0x{number:x}"),
+            Address::Number(number) => format!("0x{number:x}").into(),
         }
     }
 }
@@ -226,17 +228,17 @@ pub fn describe_reference(die: Option<&Die>, ctx: &UnitContext<'_>, depth: usize
 
 /// The operations of a DWARF expression whose bytes start at offset `start` of
 /// `.debug_info`.
-pub fn decode_expression(block: &[u8], start: i128, ctx: &UnitContext<'_>) -> String {
-    decode(block, start, ctx).unwrap_or_else(|error| format!("<{}>", error.0))
+pub fn decode_expression(block: &[u8], start: i128, ctx: &UnitContext<'_>) -> ByteString {
+    decode(block, start, ctx).unwrap_or_else(|error| format!("<{}>", error.0).into())
 }
 
 fn decode(
     block: &[u8],
     start: i128,
     ctx: &UnitContext<'_>,
-) -> Result<String, super::reader::DwarfError> {
+) -> Result<ByteString, super::reader::DwarfError> {
     let mut cursor = Cursor::new(block, 0);
-    let mut parts: Vec<String> = Vec::new();
+    let mut parts: Vec<ByteString> = Vec::new();
     let section = if ctx.unit.split {
         ".debug_info.dwo"
     } else {
@@ -251,19 +253,15 @@ fn decode(
     while cursor.position < block.len() {
         let opcode = cursor.fixed(1)? as u32;
         if (op("reg0")..op("reg0") + 32).contains(&opcode) {
-            parts.push(format!("DW_OP_reg{}", opcode - op("reg0")));
+            parts.push(format!("DW_OP_reg{}", opcode - op("reg0")).into());
             continue;
         }
         if (op("breg0")..op("breg0") + 32).contains(&opcode) {
-            parts.push(format!(
-                "DW_OP_breg{} {}",
-                opcode - op("breg0"),
-                cursor.sleb()?
-            ));
+            parts.push(format!("DW_OP_breg{} {}", opcode - op("breg0"), cursor.sleb()?).into());
             continue;
         }
         if (op("lit0")..op("lit0") + 32).contains(&opcode) {
-            parts.push(format!("DW_OP_lit{}", opcode - op("lit0")));
+            parts.push(format!("DW_OP_lit{}", opcode - op("lit0")).into());
             continue;
         }
         let name = OP.name(opcode);
@@ -274,25 +272,26 @@ fn decode(
                 Some(target) => Address::Target(target.clone()),
                 None => Address::Number(i128::from(value)),
             };
-            parts.push(format!("{name} {}", ctx.describe_address(&address)));
+            parts.push(bformat!("{} {}", name, ctx.describe_address(&address)));
         } else if opcode == op("const8u") || opcode == op("const4u") {
             let place = start + cursor.position as i128;
             let value = cursor.fixed(if opcode == op("const8u") { 8 } else { 4 })?;
             match target(place) {
-                Some(target) => parts.push(format!(
-                    "{name} {}",
+                Some(target) => parts.push(bformat!(
+                    "{} {}",
+                    name,
                     ctx.describe_address(&Address::Target(target.clone()))
                 )),
-                None => parts.push(format!("{name} {value}")),
+                None => parts.push(format!("{name} {value}").into()),
             }
         } else if opcode == op("const1u") || opcode == op("const1s") {
-            parts.push(format!("{name} {}", cursor.fixed(1)?));
+            parts.push(format!("{name} {}", cursor.fixed(1)?).into());
         } else if opcode == op("const2u") || opcode == op("const2s") {
-            parts.push(format!("{name} {}", cursor.fixed(2)?));
+            parts.push(format!("{name} {}", cursor.fixed(2)?).into());
         } else if [op("plus_uconst"), op("constu"), op("regx"), op("piece")].contains(&opcode) {
-            parts.push(format!("{name} {}", cursor.uleb()?));
+            parts.push(format!("{name} {}", cursor.uleb()?).into());
         } else if opcode == op("consts") || opcode == op("fbreg") {
-            parts.push(format!("{name} {}", cursor.sleb()?));
+            parts.push(format!("{name} {}", cursor.sleb()?).into());
         } else if [
             op("addrx"),
             op("constx"),
@@ -303,26 +302,30 @@ fn decode(
         {
             let index = cursor.uleb()? as i128;
             let address = ctx.address(FORM.get("addrx"), &AttributeValue::Integer(index));
-            parts.push(format!("{name} {}", ctx.describe_address(&address)));
+            parts.push(bformat!("{} {}", name, ctx.describe_address(&address)));
         } else if opcode == op("entry_value") {
             let size = cursor.uleb()? as usize;
             let inner = cursor.take(size)?;
-            parts.push(format!("{name}({})", decode(inner, -(1i128 << 40), ctx)?));
+            parts.push(bformat!(
+                "{}({})",
+                name,
+                decode(inner, -(1i128 << 40), ctx)?
+            ));
         } else if opcode == op("deref_size") {
-            parts.push(format!("{name} {}", cursor.fixed(1)?));
+            parts.push(format!("{name} {}", cursor.fixed(1)?).into());
         } else if opcode == op("bit_piece") {
             let size = cursor.uleb()?;
-            parts.push(format!("{name} {size} {}", cursor.uleb()?));
+            parts.push(format!("{name} {size} {}", cursor.uleb()?).into());
         } else if opcode == op("implicit_value") {
             let size = cursor.uleb()? as usize;
             let bytes = cursor.take(size)?;
             let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-            parts.push(format!("{name} {hex}"));
+            parts.push(format!("{name} {hex}").into());
         } else {
-            parts.push(name);
+            parts.push(name.into());
         }
     }
-    Ok(parts.join(", "))
+    Ok(join(&parts, ", "))
 }
 
 fn low_pc(die: &Die, ctx: &UnitContext<'_>) -> Option<Address> {
@@ -330,7 +333,7 @@ fn low_pc(die: &Die, ctx: &UnitContext<'_>) -> Option<Address> {
     Some(ctx.address(attribute.form, &attribute.value))
 }
 
-pub fn format_value(die: &Die, index: usize, ctx: &UnitContext<'_>) -> String {
+pub fn format_value(die: &Die, index: usize, ctx: &UnitContext<'_>) -> ByteString {
     let attribute = &die.attributes[index];
     let (name, form, value) = (attribute.name, attribute.form, &attribute.value);
     if is_base(name) {
@@ -341,7 +344,7 @@ pub fn format_value(die: &Die, index: usize, ctx: &UnitContext<'_>) -> String {
         return "<dwo id>".into();
     }
     if is_string_form(form) {
-        return quote(&ctx.string(form, value));
+        return quote(&ctx.string(form, value)).into();
     }
     let truthy = !matches!(value, AttributeValue::Integer(0))
         && !matches!(value, AttributeValue::Bytes(b) if b.is_empty());
@@ -353,7 +356,7 @@ pub fn format_value(die: &Die, index: usize, ctx: &UnitContext<'_>) -> String {
     }
     if is_reference_form(form) {
         let target = ctx.unit.at(value.integer().unwrap_or(-1));
-        return format!("-> {}", describe_reference(target, ctx, 0));
+        return format!("-> {}", describe_reference(target, ctx, 0)).into();
     }
     if form == FORM.get("addr") || is_addrx_form(form) {
         return ctx.describe_address(&ctx.address(form, value));
@@ -370,11 +373,11 @@ pub fn format_value(die: &Die, index: usize, ctx: &UnitContext<'_>) -> String {
                 tls: None,
             };
             if let Some(function) = ctx.obj.function_end(&end) {
-                return format!("end of {function}");
+                return bformat!("end of {}", function);
             }
-            return format!("{} + {length}", ctx.obj.describe(&low));
+            return bformat!("{} + {}", ctx.obj.describe(&low), length);
         }
-        return format!("low_pc + {length}");
+        return format!("low_pc + {length}").into();
     }
     if name == AT.get("stmt_list") {
         return "<line table>".into();
@@ -387,7 +390,7 @@ pub fn format_value(die: &Die, index: usize, ctx: &UnitContext<'_>) -> String {
             return "<no block>".into();
         };
         let prefix = block_prefix(form).unwrap_or_else(|| uleb128(bytes.len() as u128).len());
-        return format!(
+        return bformat!(
             "({})",
             decode_expression(bytes, (attribute.offset + prefix) as i128, ctx)
         );
@@ -404,27 +407,31 @@ pub fn format_value(die: &Die, index: usize, ctx: &UnitContext<'_>) -> String {
             && let Ok(index) = usize::try_from(*number)
             && let Some(Some(entry)) = files.get(index)
         {
-            return quote(&file_path(entry));
+            return quote(&file_path(entry)).into();
         }
-        return format!("<file {number}>");
+        return format!("<file {number}>").into();
     }
     if let Some(table) = enumerated(name)
         && let AttributeValue::Integer(number) = value
     {
-        return table.name(*number as u32);
+        return table.name(*number as u32).into();
     }
     match value {
         AttributeValue::Target(target) => ctx.obj.describe(target),
-        AttributeValue::Bytes(bytes) => bytes.iter().map(|b| format!("{b:02x}")).collect(),
-        AttributeValue::Integer(number) => number.to_string(),
+        AttributeValue::Bytes(bytes) => bytes
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+            .into(),
+        AttributeValue::Integer(number) => number.to_string().into(),
     }
 }
 
-fn ranges(form: u32, value: &AttributeValue, ctx: &UnitContext<'_>) -> String {
+fn ranges(form: u32, value: &AttributeValue, ctx: &UnitContext<'_>) -> ByteString {
     let start = value.integer().unwrap_or(0) as usize;
     let unit = ctx.unit;
     let size = unit.address_size;
-    let read = |section: &str| -> Option<Vec<String>> {
+    let read = |section: &str| -> Option<Vec<ByteString>> {
         let mut pieces = Vec::new();
         let data = ctx.obj.section(section);
         let at = |place: usize| ctx.obj.target_at(section, place as u64).cloned();
@@ -463,7 +470,7 @@ fn ranges(form: u32, value: &AttributeValue, ctx: &UnitContext<'_>) -> String {
                 });
                 pieces.push(range(begin, end, ctx));
             } else {
-                return Some(vec![format!("\0{kind}")]);
+                return Some(vec![format!("\0{kind}").into()]);
             }
         }
         Some(pieces)
@@ -472,28 +479,28 @@ fn ranges(form: u32, value: &AttributeValue, ctx: &UnitContext<'_>) -> String {
         read(".debug_ranges").unwrap_or_default()
     } else {
         if form == FORM.get("rnglistx") {
-            return format!("<range list {start}>");
+            return format!("<range list {start}>").into();
         }
         let read = read(".debug_rnglists").unwrap_or_default();
         if let [only] = read.as_slice()
-            && let Some(kind) = only.strip_prefix('\0')
+            && let Some(kind) = only.strip_prefix(b"\0")
         {
-            return format!("<range list with entry kind {kind}>");
+            return bformat!("<range list with entry kind {}>", crate::bytes::Raw(kind));
         }
         read
     };
-    format!("[{}]", pieces.join(", "))
+    bformat!("[{}]", join(&pieces, ", "))
 }
 
-fn range(begin: Option<Target>, end: Option<Target>, ctx: &UnitContext<'_>) -> String {
+fn range(begin: Option<Target>, end: Option<Target>, ctx: &UnitContext<'_>) -> ByteString {
     let (Some(begin), Some(end)) = (begin, end) else {
         return "<unrelocated range>".into();
     };
     let closing = match ctx.obj.function_end(&end) {
-        Some(function) if !function.is_empty() => format!("end of {function}"),
+        Some(function) if !function.is_empty() => bformat!("end of {}", function),
         _ => ctx.obj.describe(&end),
     };
-    format!("{} to {closing}", ctx.obj.describe(&begin))
+    bformat!("{} to {}", ctx.obj.describe(&begin), closing)
 }
 
 /// The context of `unit` and its skeleton, if it is a split unit that has one.
@@ -517,13 +524,14 @@ pub fn unit_context<'a>(
     }
 }
 
-fn dump_die(index: usize, ctx: &UnitContext<'_>, depth: usize, lines: &mut Vec<String>) {
+fn dump_die(index: usize, ctx: &UnitContext<'_>, depth: usize, lines: &mut Vec<ByteString>) {
     let die = &ctx.unit.dies[index];
     let indent = "  ".repeat(depth);
-    lines.push(format!("{indent}{}", TAG.name(die.tag)));
+    lines.push(format!("{indent}{}", TAG.name(die.tag)).into());
     for (position, attribute) in die.attributes.iter().enumerate() {
-        lines.push(format!(
-            "{indent}  {} {}",
+        lines.push(bformat!(
+            "{}  {} {}",
+            &indent,
             AT.name(attribute.name),
             format_value(die, position, ctx)
         ));
@@ -533,7 +541,7 @@ fn dump_die(index: usize, ctx: &UnitContext<'_>, depth: usize, lines: &mut Vec<S
     }
 }
 
-pub fn dump_units(obj: &ElfObject, units: &[Unit]) -> Vec<String> {
+pub fn dump_units(obj: &ElfObject, units: &[Unit]) -> Vec<ByteString> {
     let mut lines = Vec::new();
     for unit in units {
         let skeleton = unit.skeleton.map(|index| &units[index]);
@@ -549,10 +557,13 @@ pub fn dump_units(obj: &ElfObject, units: &[Unit]) -> Vec<String> {
         } else {
             "unit"
         };
-        lines.push(format!(
-            "{kind} DWARF {}, {}-byte addresses",
-            unit.version, unit.address_size
-        ));
+        lines.push(
+            format!(
+                "{kind} DWARF {}, {}-byte addresses",
+                unit.version, unit.address_size
+            )
+            .into(),
+        );
         if let Some(files) = &ctx.files {
             let names: Vec<String> = files
                 .iter()
@@ -565,7 +576,7 @@ pub fn dump_units(obj: &ElfObject, units: &[Unit]) -> Vec<String> {
                     )
                 })
                 .collect();
-            lines.push(format!("line table files: {}", names.join(", ")));
+            lines.push(format!("line table files: {}", names.join(", ")).into());
         }
         dump_die(0, &ctx, 0, &mut lines);
     }

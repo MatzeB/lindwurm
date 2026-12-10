@@ -240,7 +240,12 @@ fn parse_global(p: &mut Parser<'_>, name: ValueName, prefix: Prefix) -> PResult<
                 std::str::from_utf8(&value)
                     .ok()
                     .and_then(|value| value.parse().ok())
-                    .ok_or_else(|| p.error("invalid global code model"))?,
+                    .ok_or_else(|| {
+                        let literal = crate::llvm_parse::scanner::Token::StringLiteral(
+                            std::borrow::Cow::Borrowed(&value),
+                        );
+                        p.error(format!("Invalid code model {literal}"))
+                    })?,
             );
         } else if is_word(p, "comdat") {
             comdat = Some(comdat_reference(p, &name)?);

@@ -13,10 +13,9 @@ const FS: u32 = 257;
 pub fn x86_stack_guard(module: &Module) -> Result<StackGuard, String> {
     for flag in module.module_flags().unwrap_or_default() {
         if flag.key.starts_with(b"stack-protector-guard") {
-            // Python decodes the key with "replace".
             return Err(format!(
-                "Unsupported module flag \"{}\"",
-                String::from_utf8_lossy(&flag.key)
+                "Unsupported module flag {}",
+                crate::bytes::python_repr(&flag.key, true)
             ));
         }
     }

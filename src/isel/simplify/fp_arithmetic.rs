@@ -520,22 +520,28 @@ binary_rules! {
     simplify_frem => Frem,
 }
 
-/// The string of a `metadata !"..."` argument.
-fn metadata_string(sx: &Sx<'_>, term: &Term) -> Option<crate::bytes::ByteString> {
+/// The string of a `metadata !"..."` argument, as text. One that is not UTF-8 raises
+/// [`InvalidKeywordError`](crate::llvm_ir::keywords::InvalidKeywordError) naming `what`.
+fn metadata_string(sx: &Sx<'_>, term: &Term, what: &str) -> Option<String> {
     let operation = producer(sx, term, GenericOp::MetadataAsValue)?;
     match crate::isel::rewrite::matchers::generic(sx.mir, operation) {
         crate::mir::generic::GenericProps::LlvmSource(crate::mir::generic::LlvmSource {
             payload: crate::mir::DataValue::String(text),
             ..
-        }) => Some(text.clone()),
+        }) => Some(
+            crate::llvm_ir::keywords::decode_keyword(text, what)
+                .unwrap_or_else(|error| crate::llvm_ir::keywords::raise(error))
+                .to_string(),
+        ),
         _ => None,
     }
 }
 
 /// The environment of a constrained call's metadata arguments.
 fn environment(sx: &Sx<'_>, rounding: &Term, exceptions: &Term) -> Option<FpEnvironment> {
-    let mode = metadata_string(sx, rounding)?;
-    let behaviour = metadata_string(sx, exceptions)?;
+    let mode = metadata_string(sx, rounding, "constrained FP rounding mode");
+    let behaviour = metadata_string(sx, exceptions, "constrained FP exception behavior");
+    let (mode, behaviour) = (mode?, behaviour?);
     Some(FpEnvironment {
         rounding: mode.strip_prefix("round.")?.into(),
         exceptions: behaviour.strip_prefix("fpexcept.")?.into(),

@@ -629,7 +629,7 @@ pub struct Module {
     pub initializers: crate::isel::simplify::context::Initializers,
     /// Whether every `DIFile` of the LLVM module had an MD5 checksum before its debug records
     /// were detached (`debuginfo::module::all_debug_files_md5`); None where not taken.
-    pub debug_files_md5: Option<bool>,
+    pub debug_files_md5: Option<Result<bool, crate::debuginfo::module::UnsupportedDebugInfoError>>,
 }
 
 impl Module {

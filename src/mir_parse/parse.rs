@@ -1386,7 +1386,12 @@ impl<'a> Parser<'a> {
                 return Err(self.error("expected target triple or datalayout"));
             }
             self.expect('=')?;
-            let value = self.quoted()?;
+            let value = match self.quoted_bytes()?.into_utf8() {
+                Ok(value) => value,
+                Err(_) => {
+                    return Err(self.error(format!("invalid target {key}: expected UTF-8")));
+                }
+            };
             if value.trim().is_empty() {
                 return Err(self.error("target declaration must be nonempty"));
             }

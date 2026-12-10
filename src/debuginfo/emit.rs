@@ -316,11 +316,14 @@ impl<'a> Writer<'a> {
         label
     }
 
-    fn line(&mut self, directive: impl AsRef<[u8]>, comment: &str) {
+    fn line(&mut self, directive: impl AsRef<[u8]>, comment: impl AsRef<[u8]>) {
         self.out.push('\t');
         self.out.push_bytes(directive.as_ref());
+        let comment = comment.as_ref();
         if !comment.is_empty() {
-            writeln!(self.out, "\t{} {comment}", self.target.comment()).unwrap();
+            write!(self.out, "\t{} ", self.target.comment()).unwrap();
+            self.out.push_bytes(comment);
+            self.out.push('\n');
         } else {
             self.out.push('\n');
         }
@@ -393,7 +396,7 @@ impl<'a> Writer<'a> {
                         continue;
                     }
                     let (opcode, directive) = self.operation(part);
-                    self.line(format!(".byte\t{opcode}"), &OP.name(opcode));
+                    self.line(format!(".byte\t{opcode}"), OP.name(opcode));
                     if self.split {
                         let index = self.address_index(&directive);
                         self.line(format!(".uleb128\t{index}"), "");
@@ -416,7 +419,7 @@ impl<'a> Writer<'a> {
         let data = &dies.dies[die];
         self.line(
             format!(".uleb128\t{code}"),
-            &format!("Abbrev [{code}] 0x{:x} {}", data.offset, TAG.name(data.tag)),
+            format!("Abbrev [{code}] 0x{:x} {}", data.offset, TAG.name(data.tag)),
         );
         for ((attribute, form, _), (_, value)) in attributes.iter().zip(&data.attributes) {
             self.value(dies, *attribute, form, value);
@@ -441,7 +444,7 @@ impl<'a> Writer<'a> {
             );
             self.line(
                 format!(".uleb128\t{}", abbreviation.tag),
-                &TAG.name(abbreviation.tag),
+                TAG.name(abbreviation.tag),
             );
             self.line(
                 format!(".byte\t{}", u8::from(abbreviation.children)),
@@ -452,10 +455,10 @@ impl<'a> Writer<'a> {
                 },
             );
             for &(attribute, form, implicit) in &abbreviation.attributes {
-                self.line(format!(".uleb128\t{attribute}"), &AT.name(attribute));
+                self.line(format!(".uleb128\t{attribute}"), AT.name(attribute));
                 self.line(
                     format!(".uleb128\t{}", FORM.get(form)),
-                    &format!("DW_FORM_{form}"),
+                    format!("DW_FORM_{form}"),
                 );
                 if let Some(implicit) = implicit {
                     self.line(format!(".sleb128\t{implicit}"), "");
@@ -523,11 +526,7 @@ impl<'a> Writer<'a> {
         writeln!(self.out, "{}", self.target.section("debug_str")).unwrap();
         for (value, label) in std::mem::take(&mut self.strings) {
             writeln!(self.out, "{label}:").unwrap();
-            // Python decodes the comment with "replace".
-            self.line(
-                format!(".asciz\t{}", asm_string(&value)),
-                &String::from_utf8_lossy(&value),
-            );
+            self.line(format!(".asciz\t{}", asm_string(&value)), &value);
         }
     }
 }
@@ -601,56 +600,8 @@ pub struct SplitUnit {
     pub ranges: Option<Vec<(String, String)>>,
 }
 
-/// Python's `repr()` of a `str` or `bytes`, without the `b` prefix.
-fn python_repr(text: &[u8], is_bytes: bool) -> String {
-    let quote = if text.contains(&b'\'') && !text.contains(&b'"') {
-        '"'
-    } else {
-        '\''
-    };
-    let mut out = String::new();
-    if is_bytes {
-        out.push('b');
-    }
-    out.push(quote);
-    let push = |c: char, out: &mut String| match c {
-        '\\' => out.push_str("\\\\"),
-        '\t' => out.push_str("\\t"),
-        '\n' => out.push_str("\\n"),
-        '\r' => out.push_str("\\r"),
-        c if c == quote => {
-            out.push('\\');
-            out.push(c);
-        }
-        c if (c as u32) < 0x20 || c as u32 == 0x7F || (is_bytes && c as u32 >= 0x80) => {
-            write!(out, "\\x{:02x}", c as u32).unwrap();
-        }
-        c if (0x80..=0xA0).contains(&(c as u32)) || c as u32 == 0xAD => {
-            write!(out, "\\x{:02x}", c as u32).unwrap();
-        }
-        c => out.push(c),
-    };
-    if is_bytes {
-        for &byte in text {
-            push(byte as char, &mut out);
-        }
-    } else {
-        // A byte that is no UTF-8 is a surrogate of Python's `str`, which repr() escapes.
-        for chunk in text.utf8_chunks() {
-            for c in chunk.valid().chars() {
-                push(c, &mut out);
-            }
-            for byte in chunk.invalid() {
-                write!(out, "\\udc{byte:02x}").unwrap();
-            }
-        }
-    }
-    out.push(quote);
-    out
-}
-
 fn str_repr(text: impl AsRef<[u8]>) -> String {
-    python_repr(text.as_ref(), false)
+    crate::bytes::python_repr(text.as_ref(), false)
 }
 
 /// Python's `repr()` of an attribute value (die.py's dataclasses).
@@ -660,7 +611,7 @@ fn value_repr(dies: &Dies, value: &Value) -> String {
             "Constant(value={value}, form={})",
             form.map_or("None".to_string(), str_repr)
         ),
-        Value::String(bytes) => format!("String(value={})", python_repr(bytes, true)),
+        Value::String(bytes) => format!("String(value={})", crate::bytes::python_repr(bytes, true)),
         Value::Flag => "Flag()".to_string(),
         Value::Address(symbol) => format!("Address(symbol={})", str_repr(symbol)),
         Value::Length { end, begin } => {
@@ -671,7 +622,7 @@ fn value_repr(dies: &Dies, value: &Value) -> String {
             let items: Vec<String> = parts
                 .iter()
                 .map(|part| match part {
-                    Part::Bytes(bytes) => python_repr(bytes, true),
+                    Part::Bytes(bytes) => crate::bytes::python_repr(bytes, true),
                     Part::AddressOperation(symbol) => {
                         format!("AddressOperation(symbol={})", str_repr(symbol))
                     }
@@ -813,11 +764,7 @@ fn write_string_offsets(writer: &mut Writer<'_>) {
     }
     writeln!(writer.out, "{}", target.section("debug_str.dwo")).unwrap();
     for value in &strings {
-        // Python decodes the comment with "replace".
-        writer.line(
-            format!(".asciz\t{}", asm_string(value)),
-            &String::from_utf8_lossy(value),
-        );
+        writer.line(format!(".asciz\t{}", asm_string(value)), value);
     }
 }
 

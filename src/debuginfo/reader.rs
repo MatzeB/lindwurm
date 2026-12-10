@@ -10,6 +10,7 @@
 //! Python decompresses `SHF_COMPRESSED` sections (zlib, zstd); this port has no zlib and
 //! reports them as an error: `--dwarf-dump` asks the assembler for uncompressed sections.
 use super::dwarf::{AT, FORM, UT};
+use crate::bytes::ByteString;
 use crate::hash::HashMap;
 
 const SHT_SYMTAB: u32 = 2;
@@ -33,10 +34,10 @@ fn fail<T>(message: impl Into<String>) -> Result<T> {
 
 #[derive(Clone, Debug)]
 pub struct Symbol {
-    pub name: String,
+    pub name: ByteString,
     pub value: u64,
     pub size: u64,
-    pub section: Option<String>,
+    pub section: Option<ByteString>,
     pub kind: u8,
 }
 
@@ -44,43 +45,43 @@ pub struct Symbol {
 /// the symbol.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
-    pub section: String,
+    pub section: ByteString,
     pub offset: i128,
-    pub tls: Option<String>,
+    pub tls: Option<ByteString>,
 }
 
 #[derive(Default)]
 pub struct ElfObject {
-    pub sections: HashMap<String, Vec<u8>>,
+    pub sections: HashMap<ByteString, Vec<u8>>,
     pub symbols: Vec<Symbol>,
     /// Per section, the relocated places that point into code or data.
-    pub targets: HashMap<String, HashMap<u64, Target>>,
+    pub targets: HashMap<ByteString, HashMap<u64, Target>>,
     /// The debug sections that have relocations at all.
-    pub relocated: Vec<String>,
+    pub relocated: Vec<ByteString>,
 }
 
 impl ElfObject {
-    pub fn section(&self, name: &str) -> &[u8] {
-        self.sections.get(name).map_or(&[], Vec::as_slice)
+    pub fn section(&self, name: impl AsRef<[u8]>) -> &[u8] {
+        self.sections.get(name.as_ref()).map_or(&[], Vec::as_slice)
     }
 
-    pub fn targets_of(&self, name: &str) -> Option<&HashMap<u64, Target>> {
-        self.targets.get(name)
+    pub fn targets_of(&self, name: impl AsRef<[u8]>) -> Option<&HashMap<u64, Target>> {
+        self.targets.get(name.as_ref())
     }
 
-    pub fn target_at(&self, section: &str, place: u64) -> Option<&Target> {
-        self.targets.get(section)?.get(&place)
+    pub fn target_at(&self, section: impl AsRef<[u8]>, place: u64) -> Option<&Target> {
+        self.targets.get(section.as_ref())?.get(&place)
     }
 
     /// `f`, `f+4` or `.text+0x10` for an address.
-    pub fn describe(&self, target: &Target) -> String {
+    pub fn describe(&self, target: &Target) -> ByteString {
         if let Some(tls) = &target.tls {
-            return format!("{tls}@dtpoff");
+            return crate::bformat!("{}@dtpoff", tls);
         }
         // Python's max() keeps the first of equal values.
         let mut best: Option<&Symbol> = None;
         for symbol in &self.symbols {
-            if symbol.section.as_deref() == Some(target.section.as_str())
+            if symbol.section.as_ref() == Some(&target.section)
                 && !symbol.name.is_empty()
                 && symbol.kind != 3
                 && i128::from(symbol.value) <= target.offset
@@ -91,22 +92,22 @@ impl ElfObject {
             }
         }
         let Some(best) = best else {
-            return format!("{}+0x{:x}", target.section, target.offset);
+            return crate::bformat!("{}+0x{}", &target.section, format!("{:x}", target.offset));
         };
         let delta = target.offset - i128::from(best.value);
         if delta == 0 {
             best.name.clone()
         } else {
-            format!("{}+{delta}", best.name)
+            crate::bformat!("{}+{}", &best.name, delta)
         }
     }
 
     /// The function whose end `target` is, if any.
-    pub fn function_end(&self, target: &Target) -> Option<String> {
+    pub fn function_end(&self, target: &Target) -> Option<ByteString> {
         self.symbols
             .iter()
             .find(|symbol| {
-                symbol.section.as_deref() == Some(target.section.as_str())
+                symbol.section.as_ref() == Some(&target.section)
                     && symbol.kind == 2
                     && symbol.size != 0
                     && i128::from(symbol.value + symbol.size) == target.offset
@@ -135,14 +136,13 @@ fn write(data: &mut [u8], offset: usize, size: usize, value: u64) -> Result<()> 
     Ok(())
 }
 
-fn name_at(data: &[u8], table: usize, offset: usize) -> String {
+fn name_at(data: &[u8], table: usize, offset: usize) -> ByteString {
     let start = table + offset;
     let end = data[start.min(data.len())..]
         .iter()
         .position(|&b| b == 0)
         .map_or(data.len(), |n| start + n);
-    // Python decodes the section name with "replace".
-    String::from_utf8_lossy(&data[start.min(end)..end]).into_owned()
+    data[start.min(end)..end].into()
 }
 
 struct Header {
@@ -182,21 +182,22 @@ pub fn read_object(data: &[u8]) -> Result<ElfObject> {
         .get(shstrndx)
         .ok_or_else(|| DwarfError("no section name table".into()))?
         .offset;
-    let section_names: Vec<String> = headers
+    let section_names: Vec<ByteString> = headers
         .iter()
         .map(|h| name_at(data, names_offset, h.name))
         .collect();
-    let mut raw: HashMap<String, Vec<u8>> = HashMap::default();
+    let mut raw: HashMap<ByteString, Vec<u8>> = HashMap::default();
     for (name, header) in section_names.iter().zip(&headers) {
         let contents = if header.kind == SHT_NOBITS {
             vec![0; header.size]
         } else if header.flags & SHF_COMPRESSED != 0 {
             return fail(format!(
-                "{name} is compressed, which the Rust reader does not read"
+                "{} is compressed, which the Rust reader does not read",
+                name.escaped()
             ));
         } else {
             data.get(header.offset..header.offset + header.size)
-                .ok_or_else(|| DwarfError(format!("{name} lies outside the object")))?
+                .ok_or_else(|| DwarfError(format!("{} lies outside the object", name.escaped())))?
                 .to_vec()
         };
         raw.insert(name.clone(), contents);
@@ -225,7 +226,7 @@ pub fn read_object(data: &[u8]) -> Result<ElfObject> {
             let mut symbol_name = if name != 0 {
                 name_at(data, strings, name)
             } else {
-                String::new()
+                ByteString::new()
             };
             if kind == 3
                 && let Some(section) = &section
@@ -246,7 +247,7 @@ pub fn read_object(data: &[u8]) -> Result<ElfObject> {
             continue;
         }
         let target_section = &section_names[header.info];
-        if !target_section.starts_with(".debug") {
+        if !target_section.starts_with(b".debug") {
             continue;
         }
         let contents = raw.get_mut(target_section).unwrap();
@@ -291,12 +292,13 @@ pub fn read_object(data: &[u8]) -> Result<ElfObject> {
                 }
                 _ => {
                     return fail(format!(
-                        "unexpected relocation type {kind} in {target_section}"
+                        "unexpected relocation type {kind} in {}",
+                        target_section.escaped()
                     ));
                 }
             }
             if let Some(section) = &symbol.section
-                && !section.starts_with(".debug")
+                && !section.starts_with(b".debug")
             {
                 places.insert(
                     place,

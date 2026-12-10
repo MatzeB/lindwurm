@@ -52,6 +52,7 @@ mod gep;
 mod integer_range;
 mod intrinsic_attributes;
 mod intrinsic_immargs;
+pub mod keywords;
 mod module;
 pub mod names;
 mod opcode;

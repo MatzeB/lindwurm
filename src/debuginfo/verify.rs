@@ -18,6 +18,8 @@ use super::dwarf::{AT, FORM, TAG};
 use super::reader::{
     AttributeValue, Cursor, Die, ElfObject, Target, Unit, read_object, read_units,
 };
+use crate::bformat;
+use crate::bytes::ByteString;
 
 const VERSION_5_FORMS: [&str; 18] = [
     "strx",
@@ -98,16 +100,16 @@ fn code_range(die: &Die, ctx: &UnitContext<'_>) -> Option<(Target, i128)> {
     Some((low.clone(), high.value.integer().unwrap_or(0)))
 }
 
-pub fn verify_units(obj: &ElfObject, units: &[Unit]) -> Vec<String> {
-    let mut relocated: Vec<&String> = obj
+pub fn verify_units(obj: &ElfObject, units: &[Unit]) -> Vec<ByteString> {
+    let mut relocated: Vec<&ByteString> = obj
         .relocated
         .iter()
-        .filter(|section| section.ends_with(".dwo"))
+        .filter(|section| section.ends_with(b".dwo"))
         .collect();
     relocated.sort();
-    let mut errors: Vec<String> = relocated
+    let mut errors: Vec<ByteString> = relocated
         .into_iter()
-        .map(|section| format!("{section} has relocations"))
+        .map(|section| bformat!("{} has relocations", section))
         .collect();
     let strings = obj.section(".debug_str");
     for unit in units {
@@ -116,20 +118,17 @@ pub fn verify_units(obj: &ElfObject, units: &[Unit]) -> Vec<String> {
             if unit.split { "split " } else { "" },
             unit.offset
         );
-        errors.extend(unit.problems.iter().map(|p| format!("{place}: {p}")));
+        errors.extend(unit.problems.iter().map(|p| format!("{place}: {p}").into()));
         let tops: &[&str] = if unit.dwo_id.is_some() && !unit.split && unit.version >= 5 {
             &["skeleton_unit"]
         } else {
             &["compile_unit", "partial_unit"]
         };
         if !tops.iter().any(|top| TAG.get(top) == unit.root().tag) {
-            errors.push(format!(
-                "{place}: its top DIE is {}",
-                TAG.name(unit.root().tag)
-            ));
+            errors.push(format!("{place}: its top DIE is {}", TAG.name(unit.root().tag)).into());
         }
         if unit.split && unit.skeleton.is_none() {
-            errors.push(format!("{place}: no skeleton unit has its DWO ID"));
+            errors.push(format!("{place}: no skeleton unit has its DWO ID").into());
         }
         let skeleton = unit.skeleton.map(|index| &units[index]);
         let ctx = unit_context(obj, unit, skeleton);
@@ -141,7 +140,7 @@ pub fn verify_units(obj: &ElfObject, units: &[Unit]) -> Vec<String> {
             let name = format!("{place}, DIE 0x{:x} {}", die.offset, TAG.name(die.tag));
             if die.has_children && die.children.is_empty() {
                 // An empty children list is valid but wasteful; llc avoids it.
-                errors.push(format!("{name}: has an empty children list"));
+                errors.push(format!("{name}: has an empty children list").into());
             }
             for (position, attribute) in die.attributes.iter().enumerate() {
                 let label = format!("{name} {}", AT.name(attribute.name));
@@ -150,41 +149,50 @@ pub fn verify_units(obj: &ElfObject, units: &[Unit]) -> Vec<String> {
                         .iter()
                         .any(|f| FORM.get(f) == attribute.form)
                 {
-                    errors.push(format!(
-                        "{label}: {} needs DWARF 5",
-                        FORM.name(attribute.form)
-                    ));
+                    errors.push(
+                        format!("{label}: {} needs DWARF 5", FORM.name(attribute.form)).into(),
+                    );
                 }
                 if is_reference_form(attribute.form) {
                     let offset = attribute.value.integer().unwrap_or(-1);
                     let Some(target) = unit.at(offset) else {
-                        errors.push(format!("{label}: refers to 0x{offset:x}, which is no DIE"));
+                        errors.push(
+                            format!("{label}: refers to 0x{offset:x}, which is no DIE").into(),
+                        );
                         continue;
                     };
                     if (attribute.name == AT.get("type")
                         || attribute.name == AT.get("containing_type"))
                         && !TYPES.iter().any(|t| TAG.get(t) == target.tag)
                     {
-                        errors.push(format!("{label}: refers to a {}", TAG.name(target.tag)));
+                        errors
+                            .push(format!("{label}: refers to a {}", TAG.name(target.tag)).into());
                     }
                     if attribute.name == AT.get("specification")
                         && target.get(AT.get("declaration")).is_none()
                     {
-                        errors.push(format!("{label}: refers to a DIE that is no declaration"));
+                        errors.push(
+                            format!("{label}: refers to a DIE that is no declaration").into(),
+                        );
                     }
                 } else if attribute.form == FORM.get("strp") {
                     let offset = attribute.value.integer().unwrap_or(0) as usize;
                     if offset >= strings.len() || (offset != 0 && strings[offset - 1] != 0) {
-                        errors.push(format!("{label}: 0x{offset:x} is no string in .debug_str"));
+                        errors.push(
+                            format!("{label}: 0x{offset:x} is no string in .debug_str").into(),
+                        );
                     }
                 } else if attribute.name == AT.get("decl_file") {
                     if ctx.files.is_none() {
-                        errors.push(format!("{label}: the unit has no line table"));
+                        errors.push(format!("{label}: the unit has no line table").into());
                     } else if format_value(die, position, &ctx).starts_with("<file") {
-                        errors.push(format!(
-                            "{label}: no file {} in the line table",
-                            attribute.value.integer().unwrap_or(0)
-                        ));
+                        errors.push(
+                            format!(
+                                "{label}: no file {} in the line table",
+                                attribute.value.integer().unwrap_or(0)
+                            )
+                            .into(),
+                        );
                     }
                 }
             }
@@ -193,7 +201,11 @@ pub fn verify_units(obj: &ElfObject, units: &[Unit]) -> Vec<String> {
             {
                 let size = obj.section(&begin.section).len() as i128;
                 if begin.offset + length > size {
-                    errors.push(format!("{name}: its range ends beyond {}", begin.section));
+                    errors.push(bformat!(
+                        "{}: its range ends beyond {}",
+                        &name,
+                        &begin.section
+                    ));
                 }
                 subprogram_ranges.push((begin, length, index));
             }
@@ -211,10 +223,13 @@ pub fn verify_units(obj: &ElfObject, units: &[Unit]) -> Vec<String> {
                         && begin.offset + length <= *high
                 })
             {
-                errors.push(format!(
-                    "{place}, DIE 0x{:x}: its range is outside the unit's",
-                    unit.dies[*index].offset
-                ));
+                errors.push(
+                    format!(
+                        "{place}, DIE 0x{:x}: its range is outside the unit's",
+                        unit.dies[*index].offset
+                    )
+                    .into(),
+                );
             }
         }
         let mut ordered = subprogram_ranges.clone();
@@ -222,10 +237,13 @@ pub fn verify_units(obj: &ElfObject, units: &[Unit]) -> Vec<String> {
         for pair in ordered.windows(2) {
             let ((first, length, die), (second, _, other)) = (&pair[0], &pair[1]);
             if first.section == second.section && first.offset + length > second.offset {
-                errors.push(format!(
-                    "{place}: the ranges of DIEs 0x{:x} and 0x{:x} overlap",
-                    unit.dies[*die].offset, unit.dies[*other].offset
-                ));
+                errors.push(
+                    format!(
+                        "{place}: the ranges of DIEs 0x{:x} and 0x{:x} overlap",
+                        unit.dies[*die].offset, unit.dies[*other].offset
+                    )
+                    .into(),
+                );
             }
         }
     }
@@ -237,7 +255,7 @@ fn unit_spans(
     obj: &ElfObject,
     unit: &Unit,
     unit_range: Option<(Target, i128)>,
-) -> Option<Vec<(String, i128, i128)>> {
+) -> Option<Vec<(ByteString, i128, i128)>> {
     if let Some((begin, length)) = unit_range {
         return Some(vec![(
             begin.section.clone(),
@@ -299,16 +317,19 @@ fn unit_spans(
 
 /// The dump of the object file `data` (dump.rs), then the verifier's errors, each line
 /// `error: ...`.
-pub fn dump_object(data: &[u8]) -> String {
+pub fn dump_object(data: &[u8]) -> ByteString {
     let (obj, units) = match read_object(data).and_then(|obj| read_units(&obj).map(|u| (obj, u))) {
         Ok(read) => read,
-        Err(error) => return format!("error: {}\n", error.0),
+        Err(error) => return format!("error: {}\n", error.0).into(),
     };
     let mut lines = dump_units(&obj, &units);
     lines.extend(
         verify_units(&obj, &units)
             .into_iter()
-            .map(|problem| format!("error: {problem}")),
+            .map(|problem| bformat!("error: {}", problem)),
     );
-    lines.iter().map(|line| format!("{line}\n")).collect()
+    lines
+        .into_iter()
+        .map(|line| bformat!("{}\n", line))
+        .collect()
 }

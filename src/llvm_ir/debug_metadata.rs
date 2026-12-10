@@ -219,12 +219,8 @@ impl DebugNodeKind {
                 {
                     return Err(IrError::InvalidMetadata);
                 }
-                if self == Self::File
-                    && seen.contains(&DebugField::ChecksumKind)
-                        != seen.contains(&DebugField::Checksum)
-                {
-                    return Err(IrError::InvalidMetadata);
-                }
+                // A `DIFile` with only one of `checksumkind` and `checksum`, which LLVM refuses,
+                // is read as Python does; the debug writer refuses it (`invalid checksum`).
                 if self == Self::Subprogram && !distinct {
                     let definition = subprogram_flags(fields)?
                         & DebugSymbol::SpFlagDefinition.value() as u32

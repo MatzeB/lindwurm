@@ -1,6 +1,7 @@
 //! Merged test crate `compiler`: one module per former test file (scripts/merge_tests.py).
 mod assembly_bytes;
 mod block_merging;
+mod byte_keywords;
 mod debuginfo;
 mod driver;
 mod graph;
