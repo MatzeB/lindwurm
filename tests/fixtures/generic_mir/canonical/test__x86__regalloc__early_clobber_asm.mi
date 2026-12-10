@@ -8,6 +8,10 @@ declare i32 @memory(ptr)
 declare i64 @pressure(i64, i64, i64, i64)
 declare i8 @byte(i8)
 declare i32 @loop(ptr, i64)
+declare i32 @fixed_beside(i32, i32)
+declare i32 @weigh(i32, i32, i32, i32)
+declare i32 @class_beside_fixed(i32, i32)
+declare i32 @class_beside_clobber(i32, i32)
 }
 g = import generic
 func @sum3 {
@@ -112,4 +116,44 @@ func @loop {
     g.return
     > ^abi_exit %8, %next
   ^abi_exit(%9:state, %10:llvm<i32>):
+}
+func @fixed_beside {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %r:llvm<{ i32, i32, i32, i32 }>, %1:state = g.inline_asm_call [asm_string=b"movl $$5, $1\n\tmovl $$11, %edx\n\taddl %ecx, %eax\n\tmovl $$13, %ecx", constraints=b"={ax},=&r,={cx},={dx},0,2,~{cc}", function_type=llvm<"{ i32, i32, i32, i32 } (i32, i32)">] %x, %y, %0
+    %a:llvm<i32> = g.extract_value [indices=(0)] %r
+    %b:llvm<i32> = g.extract_value [indices=(1)] %r
+    %2:llvm<i32> = g.iconst [7]
+    %b7:llvm<i32> = g.mul %b, %2
+    %s0:llvm<i32> = g.add %a, %b7
+    %c:llvm<i32> = g.extract_value [indices=(2)] %r
+    %3:llvm<i32> = g.iconst [31]
+    %c31:llvm<i32> = g.mul %c, %3
+    %s1:llvm<i32> = g.add %s0, %c31
+    %d:llvm<i32> = g.extract_value [indices=(3)] %r
+    %4:llvm<i32> = g.iconst [131]
+    %d131:llvm<i32> = g.mul %d, %4
+    %s2:llvm<i32> = g.add %s1, %d131
+    g.return
+    > ^exit %1, %s2
+  ^exit(%5:state, %6:llvm<i32>):
+}
+func @class_beside_fixed {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %r:llvm<{ i32, i32 }>, %1:state = g.inline_asm_call [asm_string=b"movl $$11, %edx\n\tleal 1($2), $0", constraints=b"=r,={dx},r", function_type=llvm<"{ i32, i32 } (i32)">] %x, %0
+    %weigh:llvm<ptr> = g.global [@weigh]
+    %d:llvm<i32> = g.extract_value [indices=(1)] %r
+    %a:llvm<i32> = g.extract_value [indices=(0)] %r
+    %w:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (i32, i32, i32, i32)">] %weigh, %y, %d, %a, %x, %1
+    g.return
+    > ^exit %2, %w
+  ^exit(%3:state, %4:llvm<i32>):
+}
+func @class_beside_clobber {
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %a:llvm<i32>, %1:state = g.inline_asm_call [asm_string=b"leal 1($1), $0\n\tmovl $$11, %edx", constraints=b"=r,r,~{edx}", function_type=llvm<"i32 (i32)">] %x, %0
+    %weigh:llvm<ptr> = g.global [@weigh]
+    %w:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (i32, i32, i32, i32)">] %weigh, %y, %x, %a, %x, %1
+    g.return
+    > ^exit %2, %w
+  ^exit(%3:state, %4:llvm<i32>):
 }

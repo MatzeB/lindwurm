@@ -16,9 +16,9 @@ declare void @dmul_avx2(ptr, ptr, ptr) #2
 declare void @dmul_short(ptr, ptr, ptr) #1
 declare void @dmul_volatile(ptr, ptr, ptr) #1
 declare void @dmul_avx128(ptr, ptr, ptr) #2
+attributes #0 = { "target-features"="+sse2,-sse4.1,-avx,-avx2" }
 attributes #1 = { "target-features"="+sse4.1,-avx,-avx2" }
 attributes #2 = { "target-features"="+avx2" }
-attributes #0 = { "target-features"="+sse2,-sse4.1,-avx,-avx2" }
 }
 g = import generic
 x = import x86

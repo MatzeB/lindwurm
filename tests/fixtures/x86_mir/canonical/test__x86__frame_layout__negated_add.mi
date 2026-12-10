@@ -73,3 +73,43 @@ func @copied_narrow_unknown scheduled registers_assigned {
     > ^exit %s, %r
   ^exit(%out_s:state, %out:x.rax):
 }
+func @lea_copied scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rdi, %n:x.rsi):
+    %copy:x.gr64[x.rax] = x.MOV64rr %n:x.gr64
+    %negated:x.gr64[x.rax], %f1:x.eflags = x.NEG64r %copy:x.gr64
+    %q:x.gr64[x.rdx] = x.LEA64r [(#0,#1)] %negated:x.gr64, %p:x.gr64
+    %r:x.gr64[x.rdx], %f3:x.eflags = x.ADD64rr %q:x.gr64, %n:x.gr64
+    x.RET64
+    > ^exit %s, %r, %p
+  ^exit(%out_s:state, %out:x.rdx, %out2:x.rdi):
+}
+func @lea_copied_index scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rdi, %n:x.rsi):
+    %copy:x.gr64[x.rax] = x.MOV64rr %n:x.gr64
+    %negated:x.gr64[x.rax], %f1:x.eflags = x.NEG64r %copy:x.gr64
+    %q:x.gr64[x.rdx] = x.LEA64r [(#0,#1)] %p:x.gr64, %negated:x.gr64
+    %r:x.gr64[x.rdx], %f3:x.eflags = x.ADD64rr %q:x.gr64, %n:x.gr64
+    x.RET64
+    > ^exit %s, %r, %p
+  ^exit(%out_s:state, %out:x.rdx, %out2:x.rdi):
+}
+func @lea_flags_live scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rdi, %n:x.rsi):
+    %copy:x.gr64[x.rax] = x.MOV64rr %n:x.gr64
+    %negated:x.gr64[x.rax], %f1:x.eflags = x.NEG64r %copy:x.gr64
+    %f0:x.eflags = x.CMP64rr %p:x.gr64, %n:x.gr64
+    %q:x.gr64[x.rdx] = x.LEA64r [(#0,#1)] %negated:x.gr64, %p:x.gr64
+    %c:x.gr8[x.cl] = x.SETCCr [$x.below] %f0:x.eflags
+    x.RET64
+    > ^exit %s, %q, %c
+  ^exit(%out_s:state, %out:x.rdx, %out2:x.cl):
+}
+func @lea_scaled scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rdi, %n:x.rsi):
+    %copy:x.gr64[x.rax] = x.MOV64rr %n:x.gr64
+    %negated:x.gr64[x.rax], %f1:x.eflags = x.NEG64r %copy:x.gr64
+    %q:x.gr64[x.rdx] = x.LEA64r [(#0,#1,2)] %p:x.gr64, %negated:x.gr64
+    x.RET64
+    > ^exit %s, %q
+  ^exit(%out_s:state, %out:x.rdx):
+}

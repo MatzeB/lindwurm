@@ -5,8 +5,8 @@ declare void @toffoli_v3(ptr, i64, i64) #1
 declare void @toffoli_two(ptr, i64, i64) #0
 declare void @unread(ptr) #0
 declare i1 @before_store(ptr, i64) #0
-attributes #1 = { nounwind "target-cpu"="x86-64-v3" }
 attributes #0 = { nounwind "target-cpu"="x86-64" }
+attributes #1 = { nounwind "target-cpu"="x86-64-v3" }
 }
 g = import generic
 func @toffoli_v3 {

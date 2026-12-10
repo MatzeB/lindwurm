@@ -12,9 +12,9 @@ declare void @ssub_sse42(ptr, ptr) #3
 declare void @select_usub(ptr, ptr) #0
 declare void @max_usub(ptr, ptr) #0
 declare void @select_uadd(ptr, ptr) #0
-attributes #2 = { "target-features"="+avx2" }
 attributes #0 = { "target-features"="+sse2" }
 attributes #1 = { "target-features"="+sse4.1" }
+attributes #2 = { "target-features"="+avx2" }
 attributes #3 = { "target-features"="+sse4.2" }
 }
 g = import generic

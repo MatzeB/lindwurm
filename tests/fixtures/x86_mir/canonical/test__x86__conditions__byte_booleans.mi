@@ -103,3 +103,30 @@ func @returned {
     > ^exit %0, %5
   ^exit(%6:state, %7:i32[x.rax]):
 }
+func @frozen_split {
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %c:i64<ptr>[x.rdx], %d:i64<ptr>[x.rcx]):
+    %1:i32<i1> = g.icmp [pred=$g.ult] %a, %b
+    %2:i32<i1> = g.icmp [pred=$g.ult] %c, %a
+    %3:i32<i1> = g.and [bits=32] %1, %2
+    %4:i32<i1> = g.freeze %3
+    %5:i32<i1> = g.icmp [pred=$g.ult] %a, %d
+    %6:i32<i1> = g.icmp [pred=$g.ult] %b, %a
+    %7:i32<i1> = g.and [bits=32] %5, %6
+    %8:i32 = g.iconst [1]
+    %9:i32 = g.iconst [0]
+    g.br %4
+    > ^yes %0
+    > ^split %0
+  ^split(%10:state):
+    %11:i32<i1> = g.freeze %7
+    g.br %11
+    > ^yes %10
+    > ^no %10
+  ^yes(%12:state):
+    g.return
+    > ^exit %12, %8
+  ^no(%13:state):
+    g.return
+    > ^exit %13, %9
+  ^exit(%14:state, %15:i32[x.eax]):
+}

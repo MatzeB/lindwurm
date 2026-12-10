@@ -230,7 +230,9 @@ fn builder_reproduces_the_instructions_python_made() {
     eprintln!("{same} of {total} rebuilt identically");
     // What differs is the ABI's, the frame's and the allocator's: extra operands and results
     // (call arguments, return values, the stack pointer of push and pop), a stack pointer or
-    // CL/RCX operand a pass pinned, and operands of other classes that tests spell by hand.
+    // CL/RCX operand a pass pinned, operands of other classes that tests spell by hand, and the
+    // `contents(stack.N)` a memory operand reads once the stack slots are values
+    // (`x86_reconstruct_stack_contents`).
     let explained = [
         "SUB64rr",
         "SHL64rCL",
@@ -246,6 +248,7 @@ fn builder_reproduces_the_instructions_python_made() {
         .filter(|(name, (_, why))| {
             !why.starts_with("operand count")
                 && !why.starts_with("result count")
+                && !why.contains(": contents(stack.")
                 && !explained.contains(&name.as_str())
         })
         .collect();

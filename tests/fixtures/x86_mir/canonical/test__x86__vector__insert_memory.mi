@@ -20,8 +20,8 @@ declare void @insert_barrier(ptr, ptr, ptr) #1
 declare void @insert_shared(ptr, ptr, ptr) #1
 declare void @insert_i32wide(ptr, ptr, ptr) #1
 declare void @insert_f64wide(ptr, ptr, ptr) #1
-attributes #1 = { "target-features"="+avx2" }
 attributes #0 = { "target-features"="+sse2,-sse4.1,-avx,-avx2" }
+attributes #1 = { "target-features"="+avx2" }
 }
 g = import generic
 x = import x86
