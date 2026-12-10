@@ -187,7 +187,10 @@ def zmm_unit_broadcast(operation: Operation, features: X86Feature) -> int | None
                       <64 x i32> <0, 1, 2, 3, poison x 12, 0, 1, 2, 3, ...>
 
     at the bottom of every 128-bit lane is `vpbroadcastd`. None for any
-    other operation."""
+    other operation, and for a shuffle whose defined lanes all lie in the
+    first unit: that only widens its source, which a broadcast would serve
+    but is no reason to take ZMM pieces for (a reduction tree that widens a
+    `<4 x i32>` sum to 16 lanes stays cheaper on YMM)."""
     if operation.name is not ops.I_ShuffleVector:
         return None
     source = g.value_type(g.data_inputs(operation)[0])
@@ -210,6 +213,8 @@ def zmm_unit_broadcast(operation: Operation, features: X86Feature) -> int | None
             continue
         step = unit // width
         if all(lane == i % step for i, lane in defined):
+            if all(i < step for i, _ in defined):
+                return None
             if unit < 32 and X86Feature.FeatureBWI not in features:
                 return None
             return unit
