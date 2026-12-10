@@ -209,12 +209,11 @@ class CompilationHandler(JSONHandler):
         try:
             with tempfile.TemporaryDirectory(prefix="llpc-job-") as directory:
                 source = Path(directory) / "input.ll"
-                source.write_text(llvm_ir, encoding="utf-8")
+                source.write_text(llvm_ir, encoding="utf-8", errors="surrogateescape")
                 result = subprocess.run(
                     [sys.executable, "cg_test.py", *args, str(source)],
                     cwd=self.server.root,
                     capture_output=True,
-                    text=True,
                     timeout=self.server.timeout,
                 )
             status, data = (
@@ -222,8 +221,8 @@ class CompilationHandler(JSONHandler):
                 {
                     "source_sha256": actual,
                     "returncode": result.returncode,
-                    "stdout": result.stdout,
-                    "stderr": result.stderr,
+                    "stdout": result.stdout.decode("utf-8", errors="surrogateescape"),
+                    "stderr": result.stderr.decode("utf-8", errors="surrogateescape"),
                 },
             )
         except subprocess.TimeoutExpired:

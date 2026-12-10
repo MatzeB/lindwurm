@@ -232,11 +232,14 @@ def main() -> None:
             result = compile_remote(
                 args.server,
                 expected,
-                args.llvm_ir.read_text(encoding="utf-8"),
+                args.llvm_ir.read_text(encoding="utf-8", errors="surrogateescape"),
                 args.compiler_args,
                 revision=revision,
                 pristine=pristine,
             )
+            returncode = result.returncode
+            output = result.stdout.encode("utf-8", errors="surrogateescape")
+            diagnostics = result.stderr.encode("utf-8", errors="surrogateescape")
         except AdmissionRejectedError:
             if args.remote_fallback != "local":
                 raise
@@ -244,7 +247,7 @@ def main() -> None:
                 raise RuntimeError(
                     "local fallback compiler revision mismatch"
                 ) from None
-            result = subprocess.run(
+            local = subprocess.run(
                 [
                     sys.executable,
                     "cg_test.py",
@@ -253,15 +256,19 @@ def main() -> None:
                 ],
                 cwd=root,
                 capture_output=True,
-                text=True,
             )
-        sys.stderr.write(result.stderr)
-        if result.returncode == 0:
+            returncode, output, diagnostics = (
+                local.returncode,
+                local.stdout,
+                local.stderr,
+            )
+        sys.stderr.buffer.write(diagnostics)
+        if returncode == 0:
             if args.output == "-":
-                sys.stdout.write(result.stdout)
+                sys.stdout.buffer.write(output)
             else:
-                Path(args.output).write_text(result.stdout, encoding="utf-8")
-        raise SystemExit(result.returncode)
+                Path(args.output).write_bytes(output)
+        raise SystemExit(returncode)
     except (RuntimeError, OSError) as error:
         parser.exit(1, f"cg_client.py: {error}\n")
 

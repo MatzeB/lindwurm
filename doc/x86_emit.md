@@ -4,6 +4,10 @@ The x86 emitter writes GNU-style AT&T assembly for either ELF or Mach-O. The
 object format is a presentation choice: instruction selection, scheduling,
 register allocation, and frame layout are shared.
 
+Inline assembly and names can carry bytes outside UTF-8. The emitter retains
+them as surrogate escapes while formatting text, and the driver writes the
+original bytes when it encodes the assembly.
+
 `cg_test.py` normally derives the format from the LLVM module target triple.
 Apple Darwin and macOS triples select Mach-O; an empty or unrecognized triple
 keeps the historical ELF default. `--object-format=elf` and

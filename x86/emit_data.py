@@ -561,7 +561,7 @@ def _section(global_variable: GlobalVariable, format: _AssemblyFormat) -> str:
     )
     explicit = global_variable.section
     if explicit is not None:
-        name = explicit.decode(errors="replace")
+        name = explicit.decode(errors="surrogateescape")
         if not format.comdat_groups:
             return f".section\t{name}"
         flags, type = ("a", "progbits") if kind == "constant" else ("aw", "progbits")
@@ -595,7 +595,7 @@ def _elf_thread_local_section(global_variable: GlobalVariable) -> str:
     type = "nobits" if bss else "progbits"
     explicit = global_variable.section
     name = (
-        explicit.decode(errors="replace")
+        explicit.decode(errors="surrogateescape")
         if explicit is not None
         else ".tbss"
         if bss

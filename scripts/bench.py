@@ -4218,7 +4218,7 @@ def _compile_assembly(
         result = compile_remote(
             endpoint,
             source,
-            ll.read_text(encoding="utf-8"),
+            ll.read_text(encoding="utf-8", errors="surrogateescape"),
             list(config.args),
             timeout=remote_timeout,
             revision=config.source_revision
@@ -4228,7 +4228,7 @@ def _compile_assembly(
             else not checkout_dirty(config.root),
         )
         if result.returncode == 0:
-            out.write_text(result.stdout, encoding="utf-8")
+            out.write_bytes(result.stdout.encode("utf-8", errors="surrogateescape"))
     elif config.kind == "llpc":
         python = compiler_python(config.root)
         command = [str(python), "cg_test.py", *config.args, "-o", str(out), str(ll)]
@@ -4500,15 +4500,16 @@ def padded(asm: Path, offset: int) -> Path:
     """`asm` with `offset` bytes nothing executes at the start of `.text`."""
     if offset == 0:
         return asm
-    text = asm.read_text(encoding="utf-8")
-    match = re.search(r"^\s*\.text\s*$", text, re.MULTILINE)
+    text = asm.read_bytes()
+    match = re.search(rb"^\s*\.text\s*$", text, re.MULTILINE)
+    padding = f"\t.skip\t{offset}, 0xcc\n".encode("ascii")
     if match is None:
-        text = f"\t.text\n\t.skip\t{offset}, 0xcc\n" + text
+        text = b"\t.text\n" + padding + text
     else:
         end = match.end()
-        text = text[:end] + f"\n\t.skip\t{offset}, 0xcc" + text[end:]
+        text = text[:end] + b"\n" + padding[:-1] + text[end:]
     out = asm.with_name(f"{asm.stem}.pad{offset}.s")
-    out.write_text(text)
+    out.write_bytes(text)
     return out
 
 
@@ -4849,7 +4850,8 @@ def static_counts(asms: list[Path]) -> dict[str, int]:
         row
         for asm in asms
         for row in asm_summary.assembly_rows(
-            asm.read_text(encoding="utf-8"), include_unscoped=True
+            asm.read_text(encoding="utf-8", errors="surrogateescape"),
+            include_unscoped=True,
         )
     )
     total = asm_summary.total(functions.values())

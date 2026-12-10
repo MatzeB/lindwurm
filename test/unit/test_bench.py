@@ -79,10 +79,11 @@ def _shell_path(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_padding_goes_in_front_of_all_code(tmp_path: Path) -> None:
     asm = tmp_path / "x.s"
-    asm.write_text("\t.text\n\t.globl\tf\nf:\n\tretq\n")
+    asm.write_bytes(b"\t.text\n\t.globl\tf\nf:\n\t# \xff\rend\n\tretq\n")
     assert bench.padded(asm, 0) == asm
-    text = bench.padded(asm, 8).read_text()
-    assert text.index(".skip\t8, 0xcc") < text.index("f:")
+    text = bench.padded(asm, 8).read_bytes()
+    assert text.index(b".skip\t8, 0xcc") < text.index(b"f:")
+    assert b"# \xff\rend\n" in text
 
 
 def test_padding_without_a_text_directive(tmp_path: Path) -> None:
@@ -360,9 +361,14 @@ def test_assembly_cache_reuses_pre_timeout_policy_key(
     benchmark = bench.Benchmark("unit", ll)
     config = bench.Config("local", "llpc", tmp_path, remote=False)
     monkeypatch.setattr(bench, "compiler_identity", lambda _config: {"test": "llpc"})
-    # Model a different deadline after the existing entry was written.
+    # Model the recipe just after the deadline moved out of its key. A
+    # later change to the actual compilation recipe has a different key.
     monkeypatch.setattr(bench, "COMPILE_TIMEOUT", 2700)
-    bench.code_identity.cache_clear()
+    monkeypatch.setattr(
+        bench,
+        "code_identity",
+        lambda _: "14e1a19158b84fb017cf2058a8ff921f036240d782573de661794c19b309440f",
+    )
     key = bench.assembly_key(config, ll)
     previous = {
         **key,
@@ -374,7 +380,6 @@ def test_assembly_cache_reuses_pre_timeout_policy_key(
         entry.write_text("retq\n")
     assert not bench.distinct_assembly([benchmark], [config], {"unit": [ll]}, state)
     assert bench.assembly(benchmark, config, ll, state).read_text() == "retq\n"
-    bench.code_identity.cache_clear()
 
 
 def _fake_gcc(

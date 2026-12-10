@@ -25,7 +25,7 @@ from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from functools import partial
-from io import StringIO
+from io import StringIO, TextIOWrapper
 from pathlib import Path
 from sys import stderr
 from typing import TextIO
@@ -930,7 +930,7 @@ def _check_output_blocks(
                 check_text(test, output, str(path), str(path), **parts, updating=True)
             )
             temporary = path.with_name(path.name + ".tmp")
-            temporary.write_text(updated, encoding="utf-8")
+            temporary.write_text(updated, encoding="utf-8", errors="surrogateescape")
             temporary.replace(path)
             sys.stdout.write(f"{path}: updated\n")
             return
@@ -942,7 +942,11 @@ def _check_output_blocks(
         output.functions = {
             name: lines for name, lines in output.functions.items() if name in defined
         }
-        error_path.write_text(update_text(test, output, **parts), encoding="utf-8")
+        error_path.write_text(
+            update_text(test, output, **parts),
+            encoding="utf-8",
+            errors="surrogateescape",
+        )
     except OutputBlockError as error:
         sys.stderr.write(f"{path}: {error}\n")
         sys.exit(1)
@@ -962,7 +966,9 @@ def _with_dwarf_dump(output: str, marks: list[tuple[str | None, int]]) -> str:
     with tempfile.TemporaryDirectory() as directory:
         source = Path(directory) / "out.s"
         target = Path(directory) / "out.o"
-        source.write_text(output, encoding="utf-8")
+        source.write_text(
+            output, encoding="utf-8", errors="surrogateescape", newline="\n"
+        )
         result = subprocess.run(
             [assembler, "--64", "-o", str(target), str(source)],
             capture_output=True,
@@ -994,7 +1000,9 @@ def _write_output(
     elif args.output == "-":
         sys.stdout.write(output)
     else:
-        Path(args.output).write_text(output, encoding="utf-8")
+        Path(args.output).write_text(
+            output, encoding="utf-8", errors="surrogateescape", newline="\n"
+        )
 
 
 def _rewrite_limit_argument(text: str) -> tuple[str, int]:
@@ -1476,7 +1484,7 @@ def main(argv: list[str] | None = None) -> None:
         return
     if args.llvm_ir is None:
         parser.error("an input file is required")
-    text = Path(args.llvm_ir).read_text(encoding="utf-8")
+    text = Path(args.llvm_ir).read_text(encoding="utf-8", errors="surrogateescape")
     try:
         header = _header_options(text)
     except ValueError as error:
@@ -1583,6 +1591,10 @@ def main(argv: list[str] | None = None) -> None:
     if (args.check or args.update) and mir_module is None:
         parser.error("--check/--update require MIR input")
     asm_lines = args.asm or ("body" if mir_module is not None else "full")
+    # Inline asm and names carry arbitrary LLVM bytes through the text emitter
+    # as UTF-8 with surrogate escapes. Restore those bytes at the output.
+    if isinstance(sys.stdout, TextIOWrapper):
+        sys.stdout.reconfigure(encoding="utf-8", errors="surrogateescape", newline="\n")
     # Output blocks are compared, and the lines that frame each function's
     # assembly left out, once all of it is there.
     if args.check or args.update or asm_lines == "body" or args.dwarf_dump:
@@ -1590,7 +1602,9 @@ def main(argv: list[str] | None = None) -> None:
     elif args.output == "-":
         asm_out = sys.stdout
     else:
-        asm_out = open(args.output, "w", encoding="utf-8")  # noqa: SIM115
+        asm_out = open(  # noqa: SIM115
+            args.output, "w", encoding="utf-8", errors="surrogateescape", newline="\n"
+        )
 
     print_after = ["*"] if args.verbose else args.print_after
     with asm_out, _watched_rewrites(args):

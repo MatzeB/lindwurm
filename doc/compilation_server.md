@@ -74,6 +74,8 @@ The server checks the expected hash before launching a compiler and returns
 HTTP 409 on mismatch, including when the expectation is missing. A completed
 compilation returns `source_sha256`, `returncode`, `stdout` (assembly on success)
 and `stderr`. Compiler failures retain their diagnostics and exit status.
+The JSON text uses UTF-8 surrogate escapes for assembly bytes that are
+invalid UTF-8. The client and benchmark builder restore the original bytes.
 
 Each job starts a fresh `cg_test.py` subprocess, avoiding shared compiler globals
 between jobs. At most `--jobs` compilations run concurrently; a busy service

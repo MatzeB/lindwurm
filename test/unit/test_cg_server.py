@@ -61,17 +61,17 @@ def test_compile_and_diagnostics(
     service: tuple[cg_server.CompilationServer, str],
 ) -> None:
     _, endpoint = service
-    source = (ROOT / "test/inputs/minimal.ll").read_text(encoding="utf-8")
+    path = ROOT / "test/x86/emit/assembly_bytes.ll"
+    source = path.read_text(encoding="utf-8")
     local = subprocess.run(
-        [sys.executable, "cg_test.py", "test/inputs/minimal.ll"],
+        [sys.executable, "cg_test.py", str(path)],
         cwd=ROOT,
         capture_output=True,
-        text=True,
         check=True,
     )
     remote = cg_client.compile_remote(endpoint, "expected", source, [])
     assert remote.returncode == 0
-    assert remote.stdout == local.stdout
+    assert remote.stdout.encode("utf-8", errors="surrogateescape") == local.stdout
     failed = cg_client.compile_remote(endpoint, "expected", "this is not LLVM", [])
     assert failed.returncode != 0
     assert failed.stderr
@@ -118,10 +118,10 @@ def test_slots_and_client_retry(
 
     def compile_stub(
         *_args: object, **_kwargs: object
-    ) -> subprocess.CompletedProcess[str]:
+    ) -> subprocess.CompletedProcess[bytes]:
         entered.set()
         assert release.wait(10)
-        return subprocess.CompletedProcess([], 0, "assembly", "diagnostic")
+        return subprocess.CompletedProcess([], 0, b"assembly", b"diagnostic")
 
     monkeypatch.setattr(cg_server.subprocess, "run", compile_stub)
     with ThreadPoolExecutor(2) as pool:
@@ -240,7 +240,7 @@ def test_the_slot_is_free_when_the_reply_is_sent(
     monkeypatch.setattr(
         cg_server.subprocess,
         "run",
-        lambda *_args, **_kwargs: subprocess.CompletedProcess([], 0, "asm", ""),
+        lambda *_args, **_kwargs: subprocess.CompletedProcess([], 0, b"asm", b""),
     )
     monkeypatch.setattr(cg_server.CompilationHandler, "reply", checked_reply)
     for _ in range(2):
