@@ -191,12 +191,8 @@ func @expand_w {
 }
 // ```output
 // expand_w:
-// 	movzwl	%cx, %ecx
-// 	kmovw	%ecx, %k0
+// 	kmovw	%ecx, %k1
 // 	vmovups	(%rsi), %ymm0
-// 	vpmovm2d	%k0, %zmm1
-// 	vpmovdw	%zmm1, %ymm1
-// 	vpmovw2m	%ymm1, %k1
 // 	vmovups	(%rdx), %ymm1
 // 	vpexpandw	%ymm0, %ymm1 {%k1}
 // 	vmovups	%ymm1, (%rdi)
@@ -216,7 +212,6 @@ func @expandload_q {
 }
 // ```output
 // expandload_q:
-// 	movzbl	%dl, %edx
 // 	kmovb	%edx, %k1
 // 	vpexpandq	(%rsi), %zmm0 {%k1} {z}
 // 	vmovups	%zmm0, (%rdi)
@@ -235,7 +230,6 @@ func @compressstore_ps {
 }
 // ```output
 // compressstore_ps:
-// 	movzwl	%dx, %edx
 // 	kmovw	%edx, %k1
 // 	vmovups	(%rsi), %zmm0
 // 	vcompressps	%zmm0, (%rdi) {%k1}

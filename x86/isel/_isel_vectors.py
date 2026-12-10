@@ -60,6 +60,7 @@ from x86.gen import instructions as ins
 from x86.gen.features import X86Feature
 from x86.gen.registers import (
     CLS_VR128,
+    CLS_VR128X,
     CLS_VR256,
     CLS_VR256X,
     CLS_VR512,
@@ -75,6 +76,7 @@ from x86.isel.vector import (
     MASK_LANES,
     TARGET_INSTRUCTIONS,
     TERNARY_LOGIC,
+    TRUNCATING_STORES,
     ZMM_JOIN,
     element_bits,
     lane_index,
@@ -83,6 +85,7 @@ from x86.isel.vector import (
     zmm_permute,
     zmm_subvector,
     zmm_truncation,
+    zmm_unit_broadcast,
     zmm_zero_upper,
 )
 
@@ -102,7 +105,6 @@ from .integer_minmax import abs_opcode, clamp_bounds, minmax_opcode, unsigned_bo
 from .integer_multiply import PMADD_INTRINSICS, qword_product_opcode
 from .integer_saturation import saturation_opcode
 from .legalize import vector_pool_entry
-from .pmaddubsw import pmaddubsw_arguments
 from .vector_shifts import (
     funnel_shift_form,
     immediate_shifts,
@@ -1778,8 +1780,9 @@ def _zmm_shuffle(
     one read as the ZMM register around it), a 256-bit half taken out
     (`vextracti64x4`), the low 128 or 256 bits kept with zeros above
     (`zmm_zero_upper()`), every second, fourth or eighth lane kept by a
-    truncation of wider lanes (`zmm_truncation()`) and the lanes of one or
-    two vectors put anywhere in the result (`zmm_permute()`)."""
+    truncation of wider lanes (`zmm_truncation()`), the start of a narrow
+    vector repeated (`zmm_unit_broadcast()`) and the lanes of one or two
+    vectors put anywhere in the result (`zmm_permute()`)."""
     typ = g.value_type(a)
     assert isinstance(typ, VectorType)
     if (
@@ -1788,6 +1791,9 @@ def _zmm_shuffle(
         and g.int_constant(g.input_value(a, 2)) == 0
     ):
         return _broadcast_zmm(ctx, block, a, typ)
+    unit = zmm_unit_broadcast(instruction, ctx.policy.features)
+    if unit is not None:
+        return _unit_broadcast_zmm(ctx, block, instruction, a, typ, unit)
     kept = zmm_zero_upper(instruction)
     if kept is not None:
         return _zero_upper_zmm(ctx, block, a, kept)
@@ -1950,6 +1956,63 @@ def _broadcast_zmm(ctx: X86ISel, block: Block, insert: Value, typ: VectorType) -
         64: ins.I_VPBROADCASTQrZrr,
     }[width]
     return isel._register_move(ctx, block, op, scalar)
+
+
+def _unit_broadcast_zmm(
+    ctx: X86ISel,
+    block: Block,
+    instruction: Operation,
+    value: Value,
+    typ: VectorType,
+    unit: int,
+) -> Value:
+    """The first `unit` bits of the vector `value` of at most 128 bits in
+    every `unit` bits of a ZMM register (`zmm_unit_broadcast()`): from
+    memory where a load of just those bits that only the shuffle reads
+    gives it (`vpbroadcastd (%rdi), %zmm0`, `vbroadcasti32x4`), else from
+    its XMM register (`vpbroadcastd`, `vshufi64x2 $0` of the ZMM register
+    around it for 128 bits). Lanes of floats take `vbroadcastss` and
+    `vbroadcastsd` where the unit is one lane."""
+    floating = typ.element_type in (typ_float, typ_double) and unit == element_bits(typ)
+    match = (
+        isel._match_load_address_operand(ctx, value, hoist_consumer=instruction)
+        if vector_bits(typ) == unit
+        else None
+    )
+    if match is not None:
+        load, address = match
+        op = {
+            8: ins.I_VPBROADCASTBZrm,
+            16: ins.I_VPBROADCASTWZrm,
+            32: ins.I_VBROADCASTSSZrm if floating else ins.I_VPBROADCASTDZrm,
+            64: ins.I_VBROADCASTSDZrm if floating else ins.I_VPBROADCASTQZrm,
+            128: ins.I_VBROADCASTI32X4Zrm,
+        }[unit]
+        operation = new_mi_operation(op, block)
+        isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, load))
+        isel._isel_address_op(ctx, operation, op.OP_src, address)
+        isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
+        return add_reg_res(operation, op.RES_dst)
+    if unit < 128:
+        op = {
+            8: ins.I_VPBROADCASTBZrr,
+            16: ins.I_VPBROADCASTWZrr,
+            32: ins.I_VBROADCASTSSZrr if floating else ins.I_VPBROADCASTDZrr,
+            64: ins.I_VBROADCASTSDZrr if floating else ins.I_VPBROADCASTQZrr,
+        }[unit]
+        operation = new_mi_operation(op, block)
+        _reg_op(ctx, operation, op.OP_src, value)
+        return add_reg_res(operation, op.RES_dst)
+    op = ins.I_VSHUFI64X2Zrri
+    operation = new_mi_operation(op, block, op.properties_type(src3=0))
+    for spec in (op.OP_src1, op.OP_src2):
+        _reg_op(ctx, operation, spec, value)
+    # Both read the XMM register inside a ZMM one.
+    for constraint in operand_constraints(operation)[:2]:
+        assert isinstance(constraint, RegisterClassOperand)
+        constraint.register_class = CLS_VR128X
+        constraint.outer_class = CLS_VR512
+    return add_reg_res(operation, op.RES_dst)
 
 
 def _zero_lane_zmm(ctx: X86ISel, block: Block, scalar: Value, typ: VectorType) -> Value:
@@ -2427,19 +2490,24 @@ def _mask_register(ctx: X86ISel, block: Block, value: Value) -> Value:
     """The mask register with the sign bit of each lane of the
     vector `value`: that of the compare whose mask `value` is, made in the
     mask register directly, a constant's bits through a general register
-    (`kmov`), else `vpmov*2m` of it."""
+    (`kmov`), the integer's of lanes made of one (`MASK_LANES`, truncated
+    or not), else `vpmov*2m` of it."""
     source = value
     while g.matches(source, generic_ops.I_BitCast):
         source = g.data_inputs(g.operation(source))[0]
+    lanes = source
+    while g.matches(lanes, generic_ops.I_Trunc):
+        # Lanes of all ones or zeros keep their sign bit when truncated.
+        lanes = g.data_inputs(g.operation(lanes))[0]
     typ, source_type = g.value_type(value), g.value_type(source)
     assert isinstance(typ, VectorType) and isinstance(source_type, VectorType)
     size = vector_bits(typ)
     if (
-        g.matches(source, generic_ops.I_BuiltinCall)
-        and g.operation(source).props(BuiltinCallProperties).callee_name in MASK_LANES
+        g.matches(lanes, generic_ops.I_BuiltinCall)
+        and g.operation(lanes).props(BuiltinCallProperties).callee_name in MASK_LANES
     ):
         # The integer's bits are the mask register's.
-        return _bits_into_mask(ctx, block, g.operation(source))
+        return _bits_into_mask(ctx, block, g.operation(lanes))
     if (bits := _constant_mask_bits(value)) is not None:
         lanes = typ.num_elements
         move = {8: ins.I_KMOVBkr, 16: ins.I_KMOVWkr, 32: ins.I_KMOVDkr}.get(
@@ -2518,17 +2586,13 @@ def _mask_lanes(ctx: X86ISel, block: Block, call: Operation) -> Value:
 
 def _bits_into_mask(ctx: X86ISel, block: Block, call: Operation) -> Value:
     """The mask register with the bits of the integer of `MASK_LANES` call
-    `call`: `kmov` from a general register."""
+    `call`: `kmov` from a general register, which scalar legalization made
+    32 bits wide for an i8 or i16."""
     _width, bits = MASK_LANES[call.props(BuiltinCallProperties).callee_name]
     (source,) = g.call_arguments(call)
     move = {8: ins.I_KMOVBkr, 16: ins.I_KMOVWkr, 32: ins.I_KMOVDkr, 64: ins.I_KMOVQkr}[
         bits
     ]
-    if bits < 32:
-        # `kmovb`/`kmovw` read a 32-bit register.
-        source = isel._register_move(
-            ctx, block, ins.I_MOVZX32rr8 if bits == 8 else ins.I_MOVZX32rr16, source
-        )
     return isel._register_move(ctx, block, move, source)
 
 
@@ -4255,29 +4319,7 @@ def _funnel_shift(
     return _binary(ctx, block, ins.I_PORrr, high, low)
 
 
-def _pmaddubsw(ctx: X86ISel, call: Operation, name: str) -> Value:
-    _, lhs, rhs = pmaddubsw_arguments(ctx.policy.features, call, name)
-    folded = _fold_binary_load(
-        ctx, call, ins.I_PMADDUBSWrr, lhs, rhs, commutative=False, hoist=True
-    )
-    if folded is not None:
-        return folded
-    return _binary(ctx, isel_parent(ctx, call), ins.I_PMADDUBSWrr, lhs, rhs)
-
-
-def isel_x86_ssse3_pmadd_ub_sw_128(ctx: X86ISel, call: Operation) -> Value:
-    return _pmaddubsw(ctx, call, "llvm.x86.ssse3.pmadd.ub.sw.128")
-
-
-def isel_x86_avx2_pmadd_ub_sw(ctx: X86ISel, call: Operation) -> Value:
-    return _pmaddubsw(ctx, call, "llvm.x86.avx2.pmadd.ub.sw")
-
-
 def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
-    if name == "llvm.x86.ssse3.pmadd.ub.sw.128":
-        return isel_x86_ssse3_pmadd_ub_sw_128(ctx, call)
-    if name == "llvm.x86.avx2.pmadd.ub.sw":
-        return isel_x86_avx2_pmadd_ub_sw(ctx, call)
     if name in PMADD_INTRINSICS:
         lanes = PMADD_INTRINSICS[name]
         arguments = g.call_arguments(call)
@@ -4631,6 +4673,68 @@ def select_compress_expand(
     if not parts.expand and memory:
         return state, None
     return state, add_reg_res(operation, op.RES_dst)
+
+
+def select_truncating_store(ctx: X86ISel, call: Operation, name: str) -> Value:
+    """The `TRUNCATING_STORES` intrinsic `name`: `vpmovdb`, `vpmovsdb`,
+    ... of the 512-bit data to memory under the mask register of the
+    integer mask, unmasked where the mask is constant with every lane's bit
+    set, as LLVM. The state after the store."""
+    wide, narrow, saturation = TRUNCATING_STORES[name]
+    lanes = 512 // wide
+    if wide == 16 and X86Feature.FeatureBWI not in ctx.policy.features:
+        raise ValueError(f"{name} requires the avx512bw target feature")
+    if X86Feature.FeatureAVX512 not in ctx.policy.features:
+        raise ValueError(f"{name} requires the avx512f target feature")
+    pointer, data, mask = g.call_arguments(call)
+    function_type = g.call_properties(call).function_type
+    if function_type.variable_arguments or tuple(function_type.parameter_types) != (
+        g.value_type(pointer),
+        VectorType(IntegerType(wide), lanes),
+        IntegerType(max(8, lanes)),
+    ):
+        raise ValueError(f"Invalid signature for {name}")
+    block = isel_parent(ctx, call)
+    bits = g.int_constant(mask)
+    every = (1 << lanes) - 1
+    whole = bits is not None and bits & every == every
+    letter = {8: "B", 16: "W", 32: "D", 64: "Q"}
+    op = getattr(
+        ins,
+        f"I_VPMOV{saturation}{letter[wide]}{letter[narrow]}Z"
+        + ("mr" if whole else "mrk"),
+    )
+    register = None if whole else _integer_mask(ctx, block, mask, lanes)
+    address = match_address(pointer, ctx.data_layout, protected=ctx.protected_addresses)
+    operation = new_mi_operation(op, block)
+    isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, call))
+    if register is not None:
+        add_reg_op(operation, op.OP_mask, register)
+    isel._isel_reg_op(ctx, operation, op.OP_src, data)
+    isel._isel_address_op(ctx, operation, op.OP_dst, address)
+    state = add_state_res(operation, op.RES_state)
+    isel_map_state(ctx, call, state)
+    return state
+
+
+def _integer_mask(ctx: X86ISel, block: Block, mask: Value, lanes: int) -> Value:
+    """The mask register with the low `lanes` bits of the integer `mask`:
+    `kmov` from a general register, `kmovw` for up to 16 lanes, which needs
+    no DQ, the integer's bits above those lanes left as they come. Scalar
+    legalization has put an i8 or i16 into a 32-bit register."""
+    move = {8: ins.I_KMOVWkr, 16: ins.I_KMOVWkr, 32: ins.I_KMOVDkr}.get(
+        lanes, ins.I_KMOVQkr
+    )
+    bits = g.int_constant(mask)
+    if bits is not None:
+        load = ins.I_MOV64ri if lanes == 64 else ins.I_MOV32ri
+        operation = new_mi_operation(
+            load, ctx.entry, load.properties_type(src=bits & ((1 << lanes) - 1))
+        )
+        return isel._register_move(
+            ctx, block, move, add_reg_res(operation, load.RES_dst)
+        )
+    return isel._register_move(ctx, block, move, mask)
 
 
 # The instruction name of compress or expand ({}) by lane width and whether

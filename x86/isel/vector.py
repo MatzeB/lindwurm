@@ -23,6 +23,7 @@ from llvm_ir.types import (
     VectorType,
     typ_double,
     typ_float,
+    typ_i1,
     typ_x86_fp80,
 )
 from mir.mifunction import MIFunction
@@ -175,6 +176,46 @@ def zmm_permute(operation: Operation, features: X86Feature) -> int | None:
     return element_bits(source)
 
 
+def zmm_unit_broadcast(operation: Operation, features: X86Feature) -> int | None:
+    """The bits of the unit a shuffle repeats in a 512-bit result: the first
+    8, 16, 32, 64 or 128 bits of a source of at most 128 bits, in every unit
+    of that width where the result's lanes are defined, the smallest such
+    unit (`vpbroadcastb` to `vpbroadcastq`, `vshufi64x2 $0` or
+    `vbroadcasti32x4`; bytes and words need BW). For example the dword of
+
+        shufflevector <4 x i8> %v, <4 x i8> poison,
+                      <64 x i32> <0, 1, 2, 3, poison x 12, 0, 1, 2, 3, ...>
+
+    at the bottom of every 128-bit lane is `vpbroadcastd`. None for any
+    other operation."""
+    if operation.name is not ops.I_ShuffleVector:
+        return None
+    source = g.value_type(g.data_inputs(operation)[0])
+    mask = g.vector_mask(operation.results[0])
+    if (
+        mask is None
+        or not isinstance(source, VectorType)
+        or source.element_type == typ_i1
+        or element_bits(source) not in (8, 16, 32, 64)
+        or element_bits(source) * source.num_elements > 128
+        or element_bits(source) * len(mask) != 512
+    ):
+        return None
+    width = element_bits(source)
+    defined = [(i, lane) for i, lane in enumerate(mask) if lane is not None]
+    if not defined or any(lane >= source.num_elements for _, lane in defined):
+        return None
+    for unit in (8, 16, 32, 64, 128):
+        if unit < width:
+            continue
+        step = unit // width
+        if all(lane == i % step for i, lane in defined):
+            if unit < 32 and X86Feature.FeatureBWI not in features:
+                return None
+            return unit
+    return None
+
+
 def _zero_lane(constant: object, index: int) -> bool:
     """Whether lane `index` of the vector constant `constant` is zero or
     undefined."""
@@ -253,6 +294,31 @@ MASK_LANES: dict[str, tuple[int, int]] = {
     "llvm.x86.avx512.cvtmask2d.512": (32, 16),
     "llvm.x86.avx512.cvtmask2w.512": (16, 32),
     "llvm.x86.avx512.cvtmask2b.512": (8, 64),
+}
+
+_LANE_BITS = {"b": 8, "w": 16, "d": 32, "q": 64}
+
+# The masked truncating stores of 512-bit vectors by name: the lane width
+# of the data, the width each lane is stored with and the saturation of
+# the instruction (`vpmovdb`, `vpmovsdb`, `vpmovusdb`). For example
+# `llvm.x86.avx512.mask.pmov.db.mem.512(ptr %p, <16 x i32> %v, i16 %m)`
+# stores the low byte of each lane of `%v` whose bit of `%m` is set:
+# `vpmovdb %zmm0, (%rdi) {%k1}`. Words need BW.
+TRUNCATING_STORES: dict[str, tuple[int, int, str]] = {
+    f"llvm.x86.avx512.mask.pmov{kind}.{wide}{narrow}.mem.512": (
+        _LANE_BITS[wide],
+        _LANE_BITS[narrow],
+        kind.upper(),
+    )
+    for kind in ("", "s", "us")
+    for wide, narrow in (
+        ("q", "b"),
+        ("q", "w"),
+        ("q", "d"),
+        ("d", "b"),
+        ("d", "w"),
+        ("w", "b"),
+    )
 }
 
 

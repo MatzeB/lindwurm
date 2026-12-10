@@ -72,8 +72,21 @@ def select_simd_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value:
         folded = _fold_binary_load(ctx, call, op, a, b, commutative=False, hoist=True)
         return folded if folded is not None else _binary(ctx, block, op, a, b)
     if kind is SimdKind.PERMUTE:
-        # The indices come first: `vpermd table, indices, dst`.
+        # The indices come first: `vpermd table, indices, dst`. A load of
+        # the table that only the call reads is the memory operand.
         a, indices = arguments
+        match = _foldable_load(ctx, a, hoist_consumer=call)
+        if match is not None:
+            load, address = match
+            op = _PERMUTE_MEMORY[op]
+            operation = new_mi_operation(op, block)
+            isel._isel_state_op(
+                ctx, operation, op.OP_state, isel._state_input(ctx, load)
+            )
+            isel._isel_reg_op(ctx, operation, op.OP_src1, indices)
+            isel._isel_address_op(ctx, operation, op.OP_src2, address)
+            isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
+            return add_reg_res(operation, op.RES_dst)
         operation = new_mi_operation(op, block)
         isel._isel_reg_op(ctx, operation, op.OP_src1, indices)
         isel._isel_reg_op(ctx, operation, op.OP_src2, a)
@@ -102,6 +115,17 @@ def select_simd_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value:
     flags = add_reg_res(operation, op.RES_EFLAGS)
     return isel._setcc(ctx, block, flags, intrinsic.condition)
 
+
+_PERMUTE_MEMORY = {
+    ins.I_VPERMDYrr: ins.I_VPERMDYrm,
+    ins.I_VPERMPSYrr: ins.I_VPERMPSYrm,
+    ins.I_VPERMBZrr: ins.I_VPERMBZrm,
+    ins.I_VPERMWZrr: ins.I_VPERMWZrm,
+    ins.I_VPERMDZrr: ins.I_VPERMDZrm,
+    ins.I_VPERMPSZrr: ins.I_VPERMPSZrm,
+    ins.I_VPERMQZrr: ins.I_VPERMQZrm,
+    ins.I_VPERMPDZrr: ins.I_VPERMPDZrm,
+}
 
 _CONVERT_MEMORY = {
     ins.I_VCVTTPD2DQYrr: ins.I_VCVTTPD2DQYrm,

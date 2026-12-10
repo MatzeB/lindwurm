@@ -106,7 +106,6 @@ from x86.isel.integer_multiply import (
 from x86.isel.integer_saturation import expands_saturation, saturation_opcode
 from x86.isel.lower_generic import R_SPLIT_VOLATILE_AGGREGATE_STORE, expand_round
 from x86.isel.memops import has_narrow_masked_moves
-from x86.isel.pmaddubsw import PMADDUBSW_INTRINSICS
 from x86.isel.simd_intrinsics import SIMD_INTRINSICS
 from x86.isel.vector import (
     AES_INSTRUCTIONS,
@@ -115,6 +114,7 @@ from x86.isel.vector import (
     MASK_LANES,
     TARGET_INSTRUCTIONS,
     TERNARY_LOGIC,
+    TRUNCATING_STORES,
     element_bits,
     lane_only,
     require_vector_features,
@@ -123,6 +123,7 @@ from x86.isel.vector import (
     zmm_registers,
     zmm_subvector,
     zmm_truncation,
+    zmm_unit_broadcast,
     zmm_zero_upper,
 )
 from x86.isel.vector_shifts import (
@@ -754,8 +755,6 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
             return AES_INSTRUCTIONS[target][1] == 256
         if target in TERNARY_LOGIC:
             return TERNARY_LOGIC[target] == 256
-        if target in PMADDUBSW_INTRINSICS:
-            return PMADDUBSW_INTRINSICS[target][0] == 16
         if target in PMADD_INTRINSICS:
             # One of ZMM registers becomes two of YMM ones
             # (`narrow_target_intrinsics()`).
@@ -942,8 +941,9 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
     512-bit ones of `SIMD_INTRINSICS`, integer
     add/and/or/xor reductions, conversions (`_zmm_conversion()`), splats of
     a scalar, a scalar put into lane 0 of zeros, the shuffles that join or
-    take apart 256-bit halves, and those that truncate wider lanes
-    (`zmm_truncation()`). The AVX-512 form of a lane-wise one works
+    take apart 256-bit halves, those that truncate wider lanes
+    (`zmm_truncation()`) and those that repeat the start of a narrow vector
+    (`zmm_unit_broadcast()`). The AVX-512 form of a lane-wise one works
     on the whole register, lane by lane, so the 128-bit selection of the
     operation means the same with it (`zmm_form()` in
     x86/isel/_isel_vectors.py)."""
@@ -1018,6 +1018,7 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
             or zmm_zero_upper(operation) is not None
             or zmm_permute(operation, features) is not None
             or zmm_truncation(operation, features) is not None
+            or zmm_unit_broadcast(operation, features) is not None
         )
     if name in (ops.I_BitCast, ops.I_PtrToInt, ops.I_IntToPtr):
         # Between vectors of qword lanes or of any lanes: the same register.
@@ -1049,6 +1050,8 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
             return _zmm_mask_lanes(MASK_BITS[target][0], features)
         if target in MASK_LANES:
             return _zmm_mask_lanes(MASK_LANES[target][0], features)
+        if target in TRUNCATING_STORES:
+            return TRUNCATING_STORES[target][0] != 16 or has_bw
         if target in CARRYLESS_MULTIPLY:
             return CARRYLESS_MULTIPLY[target] == 512
         if target in TERNARY_LOGIC:

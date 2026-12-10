@@ -1066,7 +1066,15 @@ lanes of one or two vectors anywhere in the result (`vpermw`, `vpermd`,
 `vpermt2q` for two, of byte lanes `vpermb` and `vpermt2b` with VBMI,
 `zmm_permute()`), those that keep every second, fourth or eighth lane
 of one vector from the first, a truncation of wider lanes (`vpmovqd`,
-`zmm_truncation()`), the
+`zmm_truncation()`), those that repeat the first 8 to 128 bits of a
+vector of at most 128 bits in every unit of that width, the rest
+undefined (`vpbroadcastd`, from memory where the load is just those
+bits, `vshufi64x2 $0` for 128 bits, `zmm_unit_broadcast()`; openzl
+decodes with a dword at the bottom of every 128-bit lane), the masked
+truncating stores of 512 bits (`llvm.x86.avx512.mask.pmov{,s,us}.*.mem.512`,
+`TRUNCATING_STORES`: `vpmovdb %zmm0, (%rdi) {%k1}`, unmasked under a
+constant mask of every lane, the mask's `kmov` straight from the
+general register), the
 divisions of word and dword lanes by one constant (the multiply-high
 sequences, with one `vpermt2d` for SSE4.1's `psrlq` and `pblendw` and
 `vpminud` and an add for the saturating increment's compare, which would
@@ -1183,9 +1191,13 @@ the mask register where its readers take it:
   masked move, where it went lane by lane before. A graph that does not
   take ZMM pieces expands it as LLVM does without mask registers
   (`_narrow_mask_lanes()`): the integer's bytes spread over the lanes, each
-  lane's bit tested by `and` and `pcmpeqb`. A mask of an integer's bits
-  whose lanes are only extracted stays `<N x i1>`: bit tests of the
-  integer;
+  lane's bit tested by `and` and `pcmpeqb`. A reader that takes the mask
+  register of a truncation of those lanes, as a masked byte load of a
+  `<16 x i1>` made at dword width, takes the `kmov` too. A mask of an
+  integer's bits whose lanes are only extracted stays `<N x i1>`: bit
+  tests of the integer. Without DQ there is no `vpmovm2d`/`vpmovm2q`, so
+  a mask of 8 or 16 lanes made of an integer stays `<N x i1>`, and a masked
+  load under it goes lane by lane, where a `kmovw` would do (TODO.md);
 - compress and expand (x86/isel/compress_expand.py), the register forms
   `llvm.x86.avx512.mask.{compress,expand}` and `llvm.masked.expandload`
   and `llvm.masked.compressstore`, read their mask in a mask register, as

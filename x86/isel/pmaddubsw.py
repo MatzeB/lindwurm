@@ -1,4 +1,9 @@
-"""Validate and fold the XMM and YMM unsigned-byte multiply-add intrinsics."""
+"""Fold the literal lanes of the unsigned-byte multiply-add intrinsics.
+
+`llvm.x86.ssse3.pmadd.ub.sw.128(<16 x i8> <1, 2, ...>, <16 x i8> <3, 4, ...>)`
+becomes `<8 x i16> <11, ...>`: each lane the saturated sum of a pair of
+unsigned-times-signed byte products. Their selection is that of
+`SIMD_INTRINSICS` (x86/isel/simd_intrinsics.py), which lists them."""
 
 from __future__ import annotations
 
@@ -19,35 +24,35 @@ from llvm_ir.constants import (
     PoisonValue,
     UndefValue,
 )
-from llvm_ir.types import IntegerType, VectorType
+from llvm_ir.types import VectorType
 
 from ..gen.features import X86Feature
 from ..policy import X86Policy
+from .simd_intrinsics import SIMD_INTRINSICS
 
-PMADDUBSW_INTRINSICS = {
-    "llvm.x86.ssse3.pmadd.ub.sw.128": (8, X86Feature.FeatureSSSE3, "ssse3"),
-    "llvm.x86.avx2.pmadd.ub.sw": (16, X86Feature.FeatureAVX2, "avx2"),
-}
+PMADDUBSW_INTRINSICS = (
+    "llvm.x86.ssse3.pmadd.ub.sw.128",
+    "llvm.x86.avx2.pmadd.ub.sw",
+    "llvm.x86.avx512.pmaddubs.w.512",
+)
 
 
 def pmaddubsw_arguments(
     features: X86Feature, call: Operation, name: str
 ) -> tuple[VectorType, Value, Value]:
-    lanes, feature, spelling = PMADDUBSW_INTRINSICS[name]
-    if feature not in features:
-        raise ValueError(f"{name} requires the {spelling} target feature")
+    intrinsic = SIMD_INTRINSICS[name]
+    if intrinsic.feature not in features:
+        raise ValueError(f"{name} requires the {intrinsic.spelling} target feature")
     args = g.call_arguments(call)
     function_type = g.call_properties(call).function_type
-    result = VectorType(IntegerType(16), lanes)
-    source = VectorType(IntegerType(8), lanes * 2)
     if (
-        function_type.return_type != result
+        function_type.return_type != intrinsic.result
         or function_type.variable_arguments
-        or len(args) != 2
-        or any(g.value_type(arg) != source for arg in args)
+        or tuple(g.value_type(arg) for arg in args) != intrinsic.arguments
     ):
         raise ValueError(f"Invalid signature for {name}")
-    return result, args[0], args[1]
+    assert isinstance(intrinsic.result, VectorType)
+    return intrinsic.result, args[0], args[1]
 
 
 def _literal_vector(value: Value) -> Constant | None:

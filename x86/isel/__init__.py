@@ -546,6 +546,7 @@ from .isel_context import VarArgs, X86ISel
 from .memops import memory_lowering_policy
 from .simd_intrinsics import SIMD_INTRINSICS
 from .vector import (
+    TRUNCATING_STORES,
     require_vector_features,
     vector_bits,
 )
@@ -2099,6 +2100,9 @@ def _isel_builtin(
         if state is None:
             state = _isel_builtin_state(ctx, llvm_call)
         return state, result
+    if target_name in TRUNCATING_STORES:
+        state = _isel_vectors.select_truncating_store(ctx, llvm_call, target_name)
+        return state, None
     if masked_kind(llvm_call) in (MaskedKind.LOAD, MaskedKind.STORE):
         state, loaded = _isel_vectors.select_masked_memory(ctx, llvm_call)
         if loaded is not None:

@@ -209,6 +209,17 @@ for _direction, _suffix, _op, _element, _feature in (
         _element,
     )
 _binary("ssse3.pshuf.b.128", "avx2.pshuf.b", ins.I_PSHUFBrr, _SSSE3, _AVX2, _I8, _I8)
+# Unsigned bytes times signed bytes, pairs added with signed saturation;
+# x86/isel/pmaddubsw.py folds literal lanes.
+_binary(
+    "ssse3.pmadd.ub.sw.128",
+    "avx2.pmadd.ub.sw",
+    ins.I_PMADDUBSWrr,
+    _SSSE3,
+    _AVX2,
+    _I16,
+    _I8,
+)
 _binary(
     "ssse3.pmul.hr.sw.128",
     "avx2.pmul.hr.sw",
@@ -337,6 +348,39 @@ _add(
     _vector(typ_float, 256),
     _vector(_I32, 256),
 )
+# Lanes from anywhere in the whole vector, chosen by the indices of the
+# second operand: AVX-512's of 512 bits, bytes with VBMI.
+for _suffix, _op, _element, _index, _feature in (
+    ("qi", ins.I_VPERMBZrr, _I8, _I8, (X86Feature.FeatureVBMI, "avx512vbmi")),
+    ("hi", ins.I_VPERMWZrr, _I16, _I16, _AVX512BW),
+    ("si", ins.I_VPERMDZrr, _I32, _I32, _AVX512F),
+    ("sf", ins.I_VPERMPSZrr, typ_float, _I32, _AVX512F),
+    ("di", ins.I_VPERMQZrr, _I64, _I64, _AVX512F),
+    ("df", ins.I_VPERMPDZrr, typ_double, _I64, _AVX512F),
+):
+    _add(
+        f"avx512.permvar.{_suffix}.512",
+        SimdKind.PERMUTE,
+        _op,
+        512,
+        _feature,
+        _vector(_element, 512),
+        _vector(_element, 512),
+        _vector(_index, 512),
+    )
+# Bytes of each qword of the second operand from the bit offsets the first
+# gives: `vpmultishiftqb`, which needs VBMI. The EVEX instruction of 128
+# bits, whose ZMM form selection takes.
+_add(
+    "avx512.pmultishift.qb.512",
+    SimdKind.BINARY,
+    ins.I_VPMULTISHIFTQBZ128rr,
+    512,
+    (X86Feature.FeatureVBMI, "avx512vbmi"),
+    _vector(_I8, 512),
+    _vector(_I8, 512),
+    _vector(_I8, 512),
+)
 # Shifts of all lanes by one count.
 for _kind, _letters, _ops in (
     ("psll", "wdq", (ins.I_PSLLWrr, ins.I_PSLLDrr, ins.I_PSLLQrr)),
@@ -441,6 +485,7 @@ def _double(typ: Type) -> VectorType:
 for _stem in ("packsswb", "packssdw", "packuswb", "packusdw"):
     _zmm(f"avx512.{_stem}.512", f"avx2.{_stem}", _AVX512BW)
 _zmm("avx512.pshuf.b.512", "avx2.pshuf.b", _AVX512BW)
+_zmm("avx512.pmaddubs.w.512", "avx2.pmadd.ub.sw", _AVX512BW)
 _zmm("avx512.psad.bw.512", "avx2.psad.bw", _AVX512BW)
 _zmm("avx512.pmul.hr.sw.512", "avx2.pmul.hr.sw", _AVX512BW)
 _zmm("avx512.pavg.b.512", "avx2.pavg.b", _AVX512BW)

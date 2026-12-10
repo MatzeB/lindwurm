@@ -2217,6 +2217,17 @@ the AVX2 gather fallback; no minimized nbench compile-time fixture exists.
 Separate missing target forms from allocator quality when comparing against
 llc on AVX-512 hosts. See doc/x86_vectors.md and the benchmark log for the
 measured expansion and compile-time costs.
+A mask made of the bits of an integer needs `vpmovm2*` of its lane width
+(`X86MaskTarget.from_bits()`), which for 8 and 16 lanes (dwords, qwords)
+needs DQ: openzl's pivco kernels are AVX-512 F/BW/VL/VBMI without DQ, so
+`mergeFlatDepth`'s `<16 x i8>` masked load under `bitcast i16` goes lane
+by lane (16 branches and `vpinsrb`), and `mergeVectorVector`'s
+`<8 x i1>` compare mask of a masked `<8 x i8>` load keeps those
+functions on YMM pieces; llc uses one `kmovw` and `vmovdqu8`. A group
+whose readers all take the mask register needs no lanes at all; byte or
+word lanes (`vpmovm2b`/`vpmovm2w` with BW, 128 or 256 bits with VL) would
+serve the others. The 128- and 256-bit forms of the AVX-512 permutes,
+multishift and truncating stores (VL) are missing too.
 Shuffles of vectors wider than 512 bits never take ZMM pieces: libjpeg's
 `h2v2_fancy_upsample` keeps YMM pieces for its `<32 x i32>` recurrence
 (lanes 31 to 62 of two vectors, a `valignd` per ZMM piece in llc), and
