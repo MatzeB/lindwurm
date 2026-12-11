@@ -123,9 +123,15 @@ it writes when it wants an object. It compiles as `cg_test` does, with `--enable
 `-split-dwarf-output PATH` is accepted and ignored. `-function-sections`, `-data-sections` and
 `-unique-section-names=false` (Clang's `-ffunction-sections`, `-fdata-sections` and
 `-fno-unique-section-names`) choose llc's ELF section layout, as they do for `cg_test`
-(`x86/elf_sections.rs`). Code models other than small, relocation
-models other than static and PIC, emulated TLS and any other option are refused with exit
-status 1.
+(`x86/elf_sections.rs`), with `-nozero-initialized-in-bss` and `-separate-named-sections`.
+`-addrsig` writes the address-significance table (`x86/addrsig.rs`; its snapshot of the LLVM use
+lists stays in MIR as `addrsig [...]`), `-stack-size-section` the `.stack_sizes` records and
+`-stack-usage-file=PATH` the `.su` rows (`x86/stack_metadata.rs`; an empty file when nothing is
+emitted), `-use-ctors` puts constructors in `.ctors`/`.dtors`, and `-align-loops=N` aligns loops
+to N bytes; `-function-splitting=none` is accepted. Code models other than small, relocation
+models other than static and PIC, emulated TLS, the basic-block section and address-map
+switches, `-partition-static-data-sections`, `-call-graph-section`, `-x86-asm-syntax` and any
+other option are refused with exit status 1.
 
 ## Checks
 

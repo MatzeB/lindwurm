@@ -22,6 +22,10 @@ pub struct SectionOptions {
     pub functions: bool,
     pub data: bool,
     pub unique_names: bool,
+    /// `-nozero-initialized-in-bss`: zero-initialized variables in `.data` and `.tdata`.
+    pub nozero_bss: bool,
+    /// `-separate-named-sections`: explicitly named sections get an identity per symbol.
+    pub separate_named: bool,
 }
 
 impl Default for SectionOptions {
@@ -30,13 +34,15 @@ impl Default for SectionOptions {
             functions: false,
             data: false,
             unique_names: true,
+            nozero_bss: false,
+            separate_named: false,
         }
     }
 }
 
 impl SectionOptions {
     pub fn enabled(&self) -> bool {
-        self.functions || self.data || !self.unique_names
+        self.functions || self.data || !self.unique_names || self.nozero_bss || self.separate_named
     }
 
     /// The options as the command line spells them.
@@ -403,10 +409,20 @@ impl ElfSections {
     ) -> ByteString {
         let retained = retain && self.retained.contains(&value.name);
         if let Some(explicit) = explicit {
-            let named_kind = kind.explicit(explicit);
-            let number = if retained { self.unique() } else { 0 };
-            let separate_named =
-                named_kind.entry_size != 0 && !named_kind.name.starts_with(&kind.name);
+            let mut named_kind = kind.explicit(explicit);
+            let native_merge =
+                named_kind.entry_size != 0 && named_kind.name.starts_with(&kind.name);
+            let numeric_group = comdat.is_none_or(|comdat| !comdat.no_deduplicate);
+            let separate =
+                (retained || (self.options.separate_named && !native_merge)) && numeric_group;
+            if self.options.separate_named && !native_merge && !numeric_group {
+                // The assemblers require COMDAT selection for a grouped section with a numeric
+                // identifier.
+                named_kind.name.push('.');
+                named_kind.name.push_bytes(&value.section_name());
+            }
+            let number = if separate { self.unique() } else { 0 };
+            let separate_named = named_kind.entry_size != 0 && !native_merge && numeric_group;
             return self.directive(
                 &named_kind,
                 DirectiveOptions {

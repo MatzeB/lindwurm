@@ -132,6 +132,98 @@ pub struct Selection {
     /// `-function-sections`, `-data-sections` and `-unique-section-names=false`: the ELF section
     /// layout, as LLVM's backend spells the switches.
     pub sections: crate::x86::elf_sections::SectionOptions,
+    /// The other LLVM backend switches Clang's external code generator forwards.
+    pub codegen: CodegenOptions,
+}
+
+/// LLVM's backend switches beyond the section layout (Python `x86/codegen_options.py`), in
+/// LLVM's spelling: `-addrsig`, `-use-ctors`, `-stack-size-section`, `-align-loops=N`,
+/// `-stack-usage-file=PATH` and `-function-splitting=none` are taken (with
+/// `-nozero-initialized-in-bss` and `-separate-named-sections` in [`Selection::sections`]); the
+/// ones still unsupported are refused (`error`).
+#[derive(Clone, Debug, Default)]
+pub struct CodegenOptions {
+    pub addrsig: bool,
+    pub use_ctors: bool,
+    pub stack_size_section: bool,
+    /// `-align-loops=N` as given; the policy takes a valid nonzero one.
+    pub align_loops: Option<i64>,
+    pub stack_usage_file: Option<String>,
+    /// `-function-splitting`, `none` when absent.
+    pub function_splitting: Option<String>,
+    /// The unsupported switches given, by their index in `UNSUPPORTED_FLAGS`.
+    pub unsupported_flags: [bool; 4],
+    /// The unsupported options with a value (`UNSUPPORTED_VALUES`) and their values.
+    pub unsupported_values: [Option<String>; 2],
+}
+
+/// LLVM switches the backend refuses, in the order they are diagnosed.
+pub const UNSUPPORTED_FLAGS: [&str; 4] = [
+    "-basic-block-address-map",
+    "-unique-basic-block-section-names",
+    "-partition-static-data-sections",
+    "-call-graph-section",
+];
+/// LLVM options with a value the backend refuses.
+pub const UNSUPPORTED_VALUES: [&str; 2] = ["-basic-block-sections", "-x86-asm-syntax"];
+
+impl CodegenOptions {
+    /// The options of `explicit` after those of `header`, as argparse reads a RUN header's
+    /// options before the command line's.
+    pub fn after(header: &Self, explicit: &Self) -> Self {
+        let mut flags = header.unsupported_flags;
+        for (flag, &given) in flags.iter_mut().zip(&explicit.unsupported_flags) {
+            *flag |= given;
+        }
+        let values = [0, 1].map(|i| {
+            explicit.unsupported_values[i]
+                .clone()
+                .or_else(|| header.unsupported_values[i].clone())
+        });
+        Self {
+            addrsig: header.addrsig || explicit.addrsig,
+            use_ctors: header.use_ctors || explicit.use_ctors,
+            stack_size_section: header.stack_size_section || explicit.stack_size_section,
+            align_loops: explicit.align_loops.or(header.align_loops),
+            stack_usage_file: explicit
+                .stack_usage_file
+                .clone()
+                .or_else(|| header.stack_usage_file.clone()),
+            function_splitting: explicit
+                .function_splitting
+                .clone()
+                .or_else(|| header.function_splitting.clone()),
+            unsupported_flags: flags,
+            unsupported_values: values,
+        }
+    }
+
+    /// Why the options cannot be taken, if they cannot (Python `codegen_argument_error`).
+    pub fn error(&self) -> Option<String> {
+        for (flag, &given) in UNSUPPORTED_FLAGS.iter().zip(&self.unsupported_flags) {
+            if given {
+                return Some(format!("unsupported option {flag}"));
+            }
+        }
+        for (option, value) in UNSUPPORTED_VALUES.iter().zip(&self.unsupported_values) {
+            if let Some(value) = value {
+                return Some(format!("unsupported option {option}={value}"));
+            }
+        }
+        if let Some(splitting) = &self.function_splitting
+            && splitting != "none"
+        {
+            return Some(format!(
+                "unsupported option -function-splitting={splitting}"
+            ));
+        }
+        if let Some(alignment) = self.align_loops
+            && (!(0..1i64 << 32).contains(&alignment) || alignment & (alignment - 1) != 0)
+        {
+            return Some("-align-loops requires zero or a 32-bit power of two".into());
+        }
+        None
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -168,13 +260,23 @@ pub fn header_options(text: &str) -> Result<Vec<String>> {
     Ok(arguments)
 }
 
+/// The LLVM options in single-dash spelling that take a value.
+pub const SINGLE_DASH_VALUES: [&str; 6] = [
+    "-unique-section-names",
+    "-align-loops",
+    "-stack-usage-file",
+    "-function-splitting",
+    "-basic-block-sections",
+    "-x86-asm-syntax",
+];
+
 /// Fill `selection` from `--name=value` style arguments; other arguments are returned.
 pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Result<Vec<String>> {
     let mut rest = Vec::new();
     let mut iter = arguments.iter();
     while let Some(argument) = iter.next() {
         let (name, inline) = match argument.split_once('=') {
-            Some((name, value)) if name.starts_with("--") || name == "-unique-section-names" => {
+            Some((name, value)) if name.starts_with("--") || SINGLE_DASH_VALUES.contains(&name) => {
                 (name, Some(value.to_string()))
             }
             _ => (argument.as_str(), None),
@@ -372,6 +474,30 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                     .map_err(|_| DriverError(format!("{name}: '{text}' is not a number")))?;
                 selection.policy.early_tail_duplication_frame_frequency = Some(frequency);
             }
+            "-nozero-initialized-in-bss" => selection.sections.nozero_bss = true,
+            "-separate-named-sections" => selection.sections.separate_named = true,
+            "-addrsig" => selection.codegen.addrsig = true,
+            "-use-ctors" => selection.codegen.use_ctors = true,
+            "-stack-size-section" => selection.codegen.stack_size_section = true,
+            "-align-loops" => {
+                let text = value(&mut iter)?;
+                let alignment: i64 = text.parse().map_err(|_| {
+                    DriverError(format!(
+                        "argument -align-loops: invalid int value: '{text}'"
+                    ))
+                })?;
+                selection.codegen.align_loops = Some(alignment);
+            }
+            "-stack-usage-file" => selection.codegen.stack_usage_file = Some(value(&mut iter)?),
+            "-function-splitting" => selection.codegen.function_splitting = Some(value(&mut iter)?),
+            "-basic-block-sections" => {
+                selection.codegen.unsupported_values[0] = Some(value(&mut iter)?)
+            }
+            "-x86-asm-syntax" => selection.codegen.unsupported_values[1] = Some(value(&mut iter)?),
+            _ if UNSUPPORTED_FLAGS.contains(&name) => {
+                let index = UNSUPPORTED_FLAGS.iter().position(|f| *f == name).unwrap();
+                selection.codegen.unsupported_flags[index] = true;
+            }
             "-function-sections" => selection.sections.functions = true,
             "-data-sections" => selection.sections.data = true,
             "-unique-section-names" => {
@@ -506,6 +632,12 @@ fn compile_llvm_marked(text: &[u8], options: &Options) -> Result<(ByteString, Ou
             }
         }
     }
+    // `-addrsig`: the snapshot of the use lists, before any pass changes them.
+    let addrsig = options
+        .selection
+        .codegen
+        .addrsig
+        .then(|| crate::x86::addrsig::address_significant_symbols(&llvm, &Default::default()));
     let layout =
         DataLayout::for_module_with_default(&llvm, llvm_transform::x86_default_data_layout());
     // Functions are numbered in the module, selected or not (the numbers label jump tables).
@@ -634,6 +766,7 @@ fn compile_llvm_marked(text: &[u8], options: &Options) -> Result<(ByteString, Ou
         data_layout,
     });
     module.debug_files_md5 = debug_files_md5;
+    module.addrsig = addrsig;
     // The data block that starts the file holds what the functions still to come need; a stop
     // right after the transfer keeps the definitions whole, and so needs everything. Later, the
     // function in hand has been transferred and its definition stripped.
@@ -722,7 +855,14 @@ fn write_functions(
     from_mir: bool,
     numbers: Vec<usize>,
 ) -> Result<(ByteString, OutputMarks)> {
-    let overrides = &selection.policy;
+    // `-align-loops=N` replaces the loop alignment of the policy.
+    let mut overrides = selection.policy.clone();
+    overrides.align_loops = selection
+        .codegen
+        .align_loops
+        .filter(|&alignment| alignment > 0)
+        .map(|alignment| alignment as usize);
+    let overrides = &overrides;
     crate::x86::policy::set_active_overrides(overrides);
     if selection.sections.enabled() {
         let object_format = selection
@@ -732,6 +872,35 @@ fn write_functions(
         if object_format != crate::x86::policy::ObjectFormat::Elf {
             return fail("section layout options require an ELF target");
         }
+    }
+    let codegen = &selection.codegen;
+    if (codegen.addrsig || codegen.stack_size_section || codegen.use_ctors)
+        && selection
+            .policy
+            .object_format
+            .unwrap_or_else(|| crate::x86::policy::module_object_format(&module.target.triple))
+            != crate::x86::policy::ObjectFormat::Elf
+    {
+        return fail("specified codegen flags require ELF");
+    }
+    if codegen.addrsig && module.addrsig.is_none() {
+        // MIR without a snapshot: the uses of the data, and what the functions refer to.
+        if let Some(data) = &module.data {
+            let uses: crate::hash::HashSet<ByteString> = module
+                .functions
+                .iter()
+                .zip(&module.contexts)
+                .flat_map(|(f, context)| {
+                    crate::mir_print::function_references(context, f, data, false)
+                })
+                .filter_map(|value| data.name(value).ok().flatten().map(ByteString::from))
+                .collect();
+            module.addrsig = Some(crate::x86::addrsig::address_significant_symbols(
+                data, &uses,
+            ));
+        }
+    }
+    if selection.sections.enabled() {
         // The section layout keeps what `llvm.used` retains, so the data block names it.
         if let Some(used) = module
             .data
@@ -774,6 +943,17 @@ fn write_functions(
             retained,
             selection.policy.static_relocation,
         ));
+    }
+    if codegen.stack_size_section {
+        writer.stack_sizes = Some(Default::default());
+    }
+    if codegen.stack_usage_file.is_some() {
+        writer.stack_usage = Some(ByteString::new());
+        writer.input_name = STACK_USAGE.with(|usage| usage.borrow().0.clone());
+    }
+    writer.use_ctors = codegen.use_ctors;
+    if codegen.addrsig {
+        writer.addrsig = Some(module.addrsig.clone().unwrap_or_default());
     }
     // Python writes the bare body for MIR input, the framing lines for LLVM input. With
     // `--dwarf-dump` the assembler reads all of it, and the body is cut out of the result.
@@ -862,16 +1042,21 @@ fn write_functions(
             printer.function_with_notes(module, index, &notes)
         }));
     }
+    if let Some(rows) = writer.stack_usage.take() {
+        STACK_USAGE.with(|usage| usage.borrow_mut().1 = rows);
+    }
     // From MIR, what follows the functions is written after one of them, or for a module of
-    // file-scope assembly alone when the pipeline runs to its end (Python `main`).
+    // file-scope assembly or an address-significance table alone when the pipeline runs to its
+    // end (Python `main`).
     let finish = !from_mir
         || writer.emitted
         || (module.functions.is_empty()
-            && module
-                .data
-                .as_ref()
-                .or(writer.data_ir.as_ref())
-                .is_some_and(|data| !data.module_asm().is_empty())
+            && (codegen.addrsig
+                || module
+                    .data
+                    .as_ref()
+                    .or(writer.data_ir.as_ref())
+                    .is_some_and(|data| !data.module_asm().is_empty()))
             && selection.stop_before.is_none()
             && selection.stop_after.is_none());
     if emitting && finish {
@@ -1832,12 +2017,19 @@ pub fn compile_marked(
     crate::deep_stack::run(|| catching_keywords(|| compile_marked_here(path, text, options)))
 }
 
+thread_local! {
+    /// The input's path, which a `.su` row names without debug information, and the rows of
+    /// the emitted functions (`-stack-usage-file`), for the compilation in progress.
+    static STACK_USAGE: std::cell::RefCell<(ByteString, ByteString)> = Default::default();
+}
+
 /// [`compile_marked`] on the stack it runs on.
 fn compile_marked_here(
     path: &str,
     text: &[u8],
     options: &Options,
 ) -> Result<(ByteString, OutputMarks)> {
+    STACK_USAGE.with(|usage| *usage.borrow_mut() = (path.as_bytes().into(), ByteString::new()));
     let result = if path.ends_with(".mi") {
         timing::time("(parse MIR and run)", || run_mir_marked(text, options))
     } else {
@@ -1845,6 +2037,15 @@ fn compile_marked_here(
     };
     if let Some(report) = timing::report() {
         eprint!("{report}");
+    }
+    // The `.su` file, empty when nothing was emitted (Python `_write_output`).
+    if result.is_ok()
+        && let Some(file) = &options.selection.codegen.stack_usage_file
+    {
+        let rows = STACK_USAGE.with(|usage| std::mem::take(&mut usage.borrow_mut().1));
+        std::fs::write(file, &rows).map_err(|error| {
+            DriverError(format!("error: cannot write stack usage file: {error}"))
+        })?;
     }
     result
 }

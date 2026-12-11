@@ -1842,6 +1842,8 @@ pub struct FunctionContext<'a> {
     pub fp80_stack_regions: bool,
     /// The module's ELF section layout, when one is asked for.
     pub sections: Option<&'a mut crate::x86::elf_sections::ElfSections>,
+    /// `-stack-size-section`: the module's stack-size records.
+    pub stack_sizes: Option<&'a mut crate::x86::stack_metadata::StackSizeSections>,
 }
 
 /// Emit the assembly of function `index` (Python `x86_emit_function` with `footer=False`).
@@ -1906,6 +1908,8 @@ pub fn emit_function_text(
             .iter()
             .any(|&b| cx.block(b).properties.jump_table.is_some());
     let mut sectioned = false;
+    // The group of the stack-size record; with the section layout also a non-deduplicating one.
+    let mut group = group;
     if let Some(sections) = writer.sections.as_deref_mut()
         && let Some(data) = writer.data
         && let Some(value) = data.named_global(name)
@@ -1921,6 +1925,13 @@ pub fn emit_function_text(
             linkage: properties.linkage,
         };
         let comdat = SectionComdat::of(data, properties.comdat);
+        if let Some(comdat) = &comdat {
+            let mut text = quoted(&comdat.name);
+            if !comdat.no_deduplicate {
+                text.push_str(",comdat");
+            }
+            group = Some(text);
+        }
         let separate = sections.options.functions;
         text_section = sections.for_symbol(
             &SectionKind::new(".text", "ax"),
@@ -1982,7 +1993,12 @@ pub fn emit_function_text(
         visibility,
         &text_section,
     );
+    let function_begin = format.private_label(&format!("func_begin{number}"));
+    let mut stack_sizes = writer.stack_sizes.take();
     if naked {
+        if stack_sizes.is_some() {
+            out.push_str(&format!("{function_begin}:\n"));
+        }
         for line in crate::x86::naked::naked_body(module, index, number)? {
             out.push('\t');
             out.push_bytes(&line);
@@ -1995,6 +2011,15 @@ pub fn emit_function_text(
             &emitted_name,
             end_label.as_bytes(),
         ));
+        if let Some(stack_sizes) = stack_sizes.as_deref_mut() {
+            stack_sizes.emit(
+                &mut out,
+                function,
+                &text_section,
+                &function_begin,
+                group.as_deref(),
+            );
+        }
         return Ok(out);
     }
     let unwind_table = has_unwind_table(function);
@@ -2003,13 +2028,16 @@ pub fn emit_function_text(
     } else {
         None
     };
-    let function_begin = format.private_label(&format!("func_begin{number}"));
     let mut debug = writer.debug.zip(writer.data);
     let subprogram = debug
         .as_ref()
         .and(function.debug.as_ref())
         .and_then(|d| d.subprogram.id);
-    if lsda.is_some() || subprogram.is_some() {
+    let stack_record = stack_sizes.is_some()
+        && !function
+            .properties
+            .contains(&crate::mir::FunctionProperty::DynamicStack);
+    if lsda.is_some() || subprogram.is_some() || stack_record {
         out.push_str(&format!("{function_begin}:\n"));
     }
     if let (Some((debug, data)), Some(subprogram)) = (&mut debug, subprogram) {
@@ -2188,6 +2216,15 @@ pub fn emit_function_text(
     }
     if unwind_table {
         emitter.out.push_str("\t.cfi_endproc\n");
+    }
+    if let Some(stack_sizes) = stack_sizes {
+        stack_sizes.emit(
+            &mut emitter.out,
+            function,
+            &text_section,
+            &function_begin,
+            group.as_deref(),
+        );
     }
     if let Some(plan) = emitter.lsda.take() {
         writer

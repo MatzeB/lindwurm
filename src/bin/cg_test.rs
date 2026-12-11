@@ -109,7 +109,12 @@ fn parse_arguments(
             | "--regalloc-experiment"
             | "--asm"
             | "--object-format"
-            | "-unique-section-names" => {
+            | "-unique-section-names"
+            | "-align-loops"
+            | "-stack-usage-file"
+            | "-function-splitting"
+            | "-basic-block-sections"
+            | "-x86-asm-syntax" => {
                 selection_args.push(arg.clone());
                 if inline.is_none() {
                     selection_args.push(iter.next().ok_or(format!("{name} requires a value"))?);
@@ -174,6 +179,10 @@ fn parse_arguments(
         .clone()
         .or_else(|| selection.split_dwarf_file.clone());
     let verify_each = selection.verify_each || explicit_selection.verify_each;
+    let (header_codegen, explicit_codegen) = (
+        selection.codegen.clone(),
+        explicit_selection.codegen.clone(),
+    );
     // The header's options come first, the explicit ones after them, as argparse reads them.
     let explicit_unique = selection_args
         .iter()
@@ -181,6 +190,9 @@ fn parse_arguments(
     let sections = llparse::x86::elf_sections::SectionOptions {
         functions: selection.sections.functions || explicit_selection.sections.functions,
         data: selection.sections.data || explicit_selection.sections.data,
+        nozero_bss: selection.sections.nozero_bss || explicit_selection.sections.nozero_bss,
+        separate_named: selection.sections.separate_named
+            || explicit_selection.sections.separate_named,
         unique_names: if explicit_unique {
             explicit_selection.sections.unique_names
         } else {
@@ -202,6 +214,7 @@ fn parse_arguments(
     options.selection.split_dwarf_file = split_dwarf_file;
     options.selection.verify_each = verify_each;
     options.selection.sections = sections;
+    options.selection.codegen = driver::CodegenOptions::after(&header_codegen, &explicit_codegen);
     // Policy choices combine: an explicit one replaces the header's.
     options.selection.policy = header_policy;
     options.selection.policy.tls_descriptors |= explicit_policy.tls_descriptors;
@@ -328,6 +341,11 @@ fn main() {
             std::process::exit(2);
         }
     };
+    // Forwarded LLVM options the backend cannot take yet end the run with status 1.
+    if let Some(error) = arguments.options.selection.codegen.error() {
+        eprintln!("cg_test: error: {error}");
+        std::process::exit(1);
+    }
     let text = match std::fs::read(&arguments.input) {
         Ok(text) => text,
         Err(error) => {

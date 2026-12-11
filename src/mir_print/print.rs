@@ -702,12 +702,23 @@ pub fn print_function_with_notes(
     out.push_str("}\n");
     out
 }
+/// The module's `addrsig [...]` line, if it has a snapshot (Python `print_addrsig`).
+pub fn addrsig_line(module: &Module) -> ByteString {
+    let mut out = ByteString::new();
+    if let Some(names) = &module.addrsig {
+        let symbols: Vec<String> = names.iter().map(|name| format_string(name)).collect();
+        writeln!(out, "addrsig [{}]", symbols.join(", ")).unwrap();
+    }
+    out
+}
+
 pub fn print_file(module: &Module) -> ByteString {
     let mut out = bformat!(
         "target triple = {}\ntarget datalayout = {}\n",
         quote_string(&module.target.triple),
         quote_string(&module.target.data_layout)
     );
+    out.push_bytes(&addrsig_line(module));
     if let Some(data) = &module.data {
         let text = data_text(module, data);
         if !text.is_empty() {
@@ -868,6 +879,18 @@ pub fn function_roots(
     function: &MIFunction,
     data: &crate::llvm_ir::Module,
 ) -> Vec<crate::llvm_ir::ValueId> {
+    function_references(context, function, data, true)
+}
+
+/// The globals of the module's data that one function refers to, with its own declaration
+/// only where `own` asks for it or the function refers to itself (Python
+/// `_function_references` without).
+pub fn function_references(
+    context: &crate::mir::Context,
+    function: &MIFunction,
+    data: &crate::llvm_ir::Module,
+    own: bool,
+) -> Vec<crate::llvm_ir::ValueId> {
     let mut roots = Vec::new();
     let mut seen = crate::hash::HashSet::default();
     let mut add = |name: &[u8], roots: &mut Vec<crate::llvm_ir::ValueId>| {
@@ -878,7 +901,9 @@ pub fn function_roots(
             roots.push(value);
         }
     };
-    add(&function.name, &mut roots);
+    if own {
+        add(&function.name, &mut roots);
+    }
     if let Some(personality) = &function.personality {
         for name in symbols_in(personality) {
             add(name.as_bytes(), &mut roots);
@@ -949,10 +974,22 @@ fn data_text(module: &Module, data: &crate::llvm_ir::Module) -> String {
         roots.extend(function_roots(context, function, data));
         nodes.extend(debug_nodes(function));
     }
+    roots.extend(addrsig_roots(module, data));
     roots.extend(module_asm_roots(data));
     crate::llvm_print::DataPrinter::default()
         .print_with_debug(data, &roots, &nodes)
         .unwrap_or_default()
+}
+
+/// The symbols of the module's address-significance snapshot, which the first data block holds
+/// (Python `data_block`).
+fn addrsig_roots(module: &Module, data: &crate::llvm_ir::Module) -> Vec<crate::llvm_ir::ValueId> {
+    module
+        .addrsig
+        .iter()
+        .flatten()
+        .filter_map(|name| data.named_global(name))
+        .collect()
 }
 
 /// What the first data block holds beyond what the functions need: with module asm, all of the
@@ -992,11 +1029,12 @@ pub struct FilePrinter {
 impl FilePrinter {
     /// The target lines, and the printer for the functions.
     pub fn new(module: &Module, extra: Vec<crate::llvm_ir::ValueId>) -> (Self, ByteString) {
-        let header = bformat!(
+        let mut header = bformat!(
             "target triple = {}\ntarget datalayout = {}\n",
             quote_string(&module.target.triple),
             quote_string(&module.target.data_layout)
         );
+        header.push_bytes(&addrsig_line(module));
         (
             Self {
                 data: Default::default(),
@@ -1028,6 +1066,7 @@ impl FilePrinter {
             let mut roots = function_roots(&module.contexts[index], function, data);
             if !self.started {
                 roots.extend(self.extra.iter().copied());
+                roots.extend(addrsig_roots(module, data));
                 roots.extend(module_asm_roots(data));
             }
             self.started = true;

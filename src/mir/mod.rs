@@ -633,6 +633,9 @@ pub struct Module {
     /// Whether every `DIFile` of the LLVM module had an MD5 checksum before its debug records
     /// were detached (`debuginfo::module::all_debug_files_md5`); None where not taken.
     pub debug_files_md5: Option<Result<bool, crate::debuginfo::module::UnsupportedDebugInfoError>>,
+    /// `-addrsig`: the LLVM use-list snapshot of the address-significant symbols, by name, which
+    /// standalone MIR keeps (`addrsig [...]`).
+    pub addrsig: Option<Vec<ByteString>>,
 }
 
 impl Module {
@@ -665,6 +668,7 @@ impl Module {
             functions: Vec::new(),
             initializers: Default::default(),
             debug_files_md5: None,
+            addrsig: None,
         }
     }
     /// Make `data` the module's data, with no initializers read from it yet.

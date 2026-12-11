@@ -173,6 +173,8 @@ pub struct PolicyOverrides {
     pub merge_blocks: Option<bool>,
     /// `--layout-ties`.
     pub layout_ties: Option<LayoutTies>,
+    /// `-align-loops=N`: loops aligned to N bytes, without line runs, where loops are aligned.
+    pub align_loops: Option<usize>,
     /// `--line-run-rounds`, `--line-run-entry-jump`.
     pub line_run_rounds: Option<i64>,
     pub line_run_entry_jump: Option<i64>,
@@ -284,6 +286,14 @@ impl PolicyOverrides {
         }
         if let Some(ties) = self.layout_ties {
             policy.layout_ties = ties;
+        }
+        if let Some(alignment) = self.align_loops
+            && alignment != 0
+            && policy.loop_alignment > 1
+        {
+            policy.loop_alignment = alignment;
+            policy.small_loop_alignment = alignment;
+            policy.line_runs = false;
         }
         if let Some(rounds) = self.line_run_rounds {
             policy.line_run_rounds = rounds;

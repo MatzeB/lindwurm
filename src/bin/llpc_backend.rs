@@ -4,7 +4,10 @@
 //!     llpc_backend -mcmodel=M -mrelocation-model=R -mtls-dialect=gnu|gnu2
 //!         -femulated-tls|-fno-emulated-tls [-split-dwarf-file=NAME]
 //!         [-split-dwarf-output=PATH] [-function-sections] [-data-sections]
-//!         [-unique-section-names=true|false] [-S] input.ll -o output
+//!         [-unique-section-names=true|false] [-nozero-initialized-in-bss]
+//!         [-separate-named-sections] [-addrsig] [-use-ctors] [-stack-size-section]
+//!         [-align-loops=N] [-stack-usage-file=PATH] [-function-splitting=none] [-S]
+//!         input.ll -o output
 //!
 //! and assembles the assembly it writes when it wants an object. The module carries the triple,
 //! data layout and function attributes; the options only say what the IR does not. Anything
@@ -59,6 +62,8 @@ struct Arguments {
     split_dwarf_file: Option<String>,
     /// LLVM's section layout switches.
     sections: llparse::x86::elf_sections::SectionOptions,
+    /// LLVM's other backend switches.
+    codegen: llparse::driver::CodegenOptions,
     input: String,
     output: String,
 }
@@ -69,6 +74,8 @@ fn parse(args: impl IntoIterator<Item = String>) -> Arguments {
     let mut relocation_model = None;
     let mut split_dwarf_file = None;
     let mut sections = llparse::x86::elf_sections::SectionOptions::default();
+    // The other LLVM switches, as `cg_test` reads them.
+    let mut codegen_args = Vec::new();
     let (mut input, mut output) = (None, None);
     let mut unrecognized = Vec::new();
     while let Some(arg) = args.next() {
@@ -123,6 +130,24 @@ fn parse(args: impl IntoIterator<Item = String>) -> Arguments {
                     &["true", "false"],
                 ) == "true";
             }
+            "-nozero-initialized-in-bss"
+            | "-separate-named-sections"
+            | "-addrsig"
+            | "-use-ctors"
+            | "-stack-size-section"
+                if inline.is_none() =>
+            {
+                codegen_args.push(arg.clone())
+            }
+            _ if inline.is_none() && driver::UNSUPPORTED_FLAGS.contains(&name.as_str()) => {
+                codegen_args.push(arg.clone())
+            }
+            _ if driver::SINGLE_DASH_VALUES.contains(&name.as_str())
+                && name != "-unique-section-names" =>
+            {
+                let value = text_value(&name, inline, &mut args);
+                codegen_args.push(format!("{name}={value}"));
+            }
             // Assembly is all it writes, whether Clang wants assembly or an object.
             "-S" if inline.is_none() => {}
             "-o" => output = Some(text_value("-o", inline, &mut args)),
@@ -147,6 +172,15 @@ fn parse(args: impl IntoIterator<Item = String>) -> Arguments {
             unrecognized.join(" ")
         ));
     }
+    let mut selection = driver::Selection::default();
+    if let Err(error) = driver::parse_selection(&codegen_args, &mut selection) {
+        fail(&error.to_string());
+    }
+    if let Some(error) = selection.codegen.error() {
+        fail(&error);
+    }
+    sections.nozero_bss = selection.sections.nozero_bss;
+    sections.separate_named = selection.sections.separate_named;
     if emulated_tls == Some(true) {
         fail("-femulated-tls is unsupported");
     }
@@ -155,6 +189,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Arguments {
         static_relocation: relocation_model.as_deref() == Some("static"),
         split_dwarf_file,
         sections,
+        codegen: selection.codegen,
         input: input.expect("checked above"),
         output: output.expect("checked above"),
     }
@@ -174,6 +209,8 @@ fn main() {
     options.selection.split_dwarf_file = arguments.split_dwarf_file;
     // `cg_test -function-sections -data-sections -unique-section-names=false`.
     options.selection.sections = arguments.sections;
+    // `cg_test -addrsig -align-loops=N -stack-usage-file=PATH ...`.
+    options.selection.codegen = arguments.codegen;
     match driver::compile(&arguments.input, &text, &options) {
         Ok(assembly) => std::fs::write(&arguments.output, assembly)
             .unwrap_or_else(|error| fail(&format!("{}: {error}", arguments.output))),

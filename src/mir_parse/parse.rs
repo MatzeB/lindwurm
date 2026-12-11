@@ -1412,6 +1412,20 @@ impl<'a> Parser<'a> {
                 .remove("datalayout")
                 .ok_or_else(|| self.error("missing required target datalayout declaration"))?,
         };
+        if self.word_is("addrsig") {
+            self.bump();
+            self.expect('[')?;
+            let mut names = Vec::new();
+            while !self.eat(']') {
+                names.push(self.quoted_bytes()?);
+                if !self.eat(',') {
+                    self.expect(']')?;
+                    break;
+                }
+            }
+            self.module.addrsig = Some(names);
+            self.end_line()?;
+        }
         while self.token().kind != Kind::End {
             if self.word_is("func") {
                 self.function()?;

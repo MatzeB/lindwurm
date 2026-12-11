@@ -45,6 +45,16 @@ pub struct AsmWriter {
     pub emitted: bool,
     /// The ELF section layout of `-function-sections` and its relatives, when one is asked for.
     pub sections: Option<crate::x86::elf_sections::ElfSections>,
+    /// `-stack-size-section`: the stack-size records.
+    pub stack_sizes: Option<crate::x86::stack_metadata::StackSizeSections>,
+    /// `-stack-usage-file`: the rows of the `.su` file, one per emitted function.
+    pub stack_usage: Option<ByteString>,
+    /// The input's path as given, which a `.su` row names without debug information.
+    pub input_name: ByteString,
+    /// `-use-ctors`: constructors and destructors in `.ctors` and `.dtors`.
+    pub use_ctors: bool,
+    /// `-addrsig`: the address-significant symbols, by LLVM name, written at the module's end.
+    pub addrsig: Option<Vec<ByteString>>,
 }
 
 impl AsmWriter {
@@ -184,8 +194,16 @@ pub fn emit_function(
             data: module.data.as_ref().or(writer.data_ir.as_ref()),
             fp80_stack_regions: writer.fp80_stack_regions,
             sections: writer.sections.as_mut(),
+            stack_sizes: writer.stack_sizes.as_mut(),
         },
     )?;
+    if let Some(rows) = &mut writer.stack_usage {
+        rows.push_bytes(&crate::x86::stack_metadata::stack_usage_entry(
+            &module.functions[index],
+            module.data.as_ref().or(writer.data_ir.as_ref()),
+            &writer.input_name,
+        ));
+    }
     if let Some(pool) = module.functions[index].constant_pool.as_deref() {
         let layout = crate::isel::rewrite::module_layout(&module.target, module.data.as_ref());
         // With the ELF section layout, the entries follow the function's sections.
@@ -309,12 +327,27 @@ pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), Stri
         true,
         writer.sections.as_mut(),
         None,
+        writer.use_ctors,
     )?;
     if let Some(debug) = &mut writer.debug {
         let target = crate::x86::debug_info::X86DebugTarget {
             symbols: &writer.global_names.symbols.names,
         };
         debug.finish(&mut writer.out, ir, &target);
+    }
+    if let Some(names) = &writer.addrsig {
+        writer.out.push_str("\t.addrsig\n");
+        for name in names {
+            let symbol = writer.global_names.symbols.names.get(name).ok_or_else(|| {
+                format!(
+                    "address-significant symbol @{} is not in the module",
+                    name.escaped()
+                )
+            })?;
+            writer.out.push_str("\t.addrsig_sym ");
+            writer.out.push_bytes(symbol);
+            writer.out.push('\n');
+        }
     }
     Ok(())
 }

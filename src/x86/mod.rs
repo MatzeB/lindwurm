@@ -1,6 +1,7 @@
 //! The x86-64 backend's passes.
 pub mod abi;
 pub mod access;
+pub mod addrsig;
 pub mod atomic_pairs;
 pub mod atomic_rewrites;
 pub mod backedge_shifts;
@@ -57,6 +58,7 @@ pub mod setcc_spill;
 pub mod shared_vector_rewrites;
 pub mod simd_intrinsics;
 pub mod stack_coloring;
+pub mod stack_metadata;
 pub mod stack_protector;
 pub mod stack_ssa;
 pub mod tail_duplication;

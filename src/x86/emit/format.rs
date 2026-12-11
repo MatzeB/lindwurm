@@ -39,13 +39,20 @@ pub struct StructorSections {
     /// the linker orders by priority. Without, all go to one section, in the order of their
     /// priorities.
     pub priorities: bool,
+    /// `-use-ctors`: `.ctors`/`.dtors`, whose priority suffix is 65535 minus the priority in
+    /// five digits.
+    pub legacy: bool,
 }
 
 impl StructorSections {
     /// The directive for an entry of `priority`, keyed to the symbol `group` if it is not None.
     pub fn section(&self, priority: u64, group: Option<&[u8]>) -> ByteString {
         let suffix = if self.priorities && priority != 65535 {
-            format!(".{priority}")
+            if self.legacy {
+                format!(".{:05}", 65535 - priority)
+            } else {
+                format!(".{priority}")
+            }
         } else {
             String::new()
         };
@@ -140,11 +147,13 @@ static ELF: AssemblyFormat = AssemblyFormat {
         directive: ".section\t.init_array{priority},\"aw\",@init_array",
         grouped: Some(".section\t.init_array{priority},\"awG\",@init_array,{group},comdat"),
         priorities: true,
+        legacy: false,
     },
     destructors: Some(StructorSections {
         directive: ".section\t.fini_array{priority},\"aw\",@fini_array",
         grouped: Some(".section\t.fini_array{priority},\"awG\",@fini_array,{group},comdat"),
         priorities: true,
+        legacy: false,
     }),
     thread_local_descriptors: false,
     lsda_section: ".section\t.gcc_except_table,\"a\",@progbits",
@@ -176,6 +185,7 @@ static MACHO: AssemblyFormat = AssemblyFormat {
         directive: ".section\t__DATA,__mod_init_func,mod_init_funcs",
         grouped: None,
         priorities: false,
+        legacy: false,
     },
     destructors: None,
     thread_local_descriptors: true,

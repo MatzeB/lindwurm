@@ -18,8 +18,8 @@ use num_bigint::BigInt;
 use num_traits::{Signed, ToPrimitive, Zero};
 
 use super::format::{
-    AssemblyFormat, SymbolNames, block_address_assembly_label, fill_name, fill_size, quoted,
-    symbol_directives,
+    AssemblyFormat, StructorSections, SymbolNames, block_address_assembly_label, fill_name,
+    fill_size, quoted, symbol_directives,
 };
 use crate::llvm_ir::{
     ComdatSelectionKind, Constant, DataLayout, FunctionId, GlobalId, Linkage, Module as IrModule,
@@ -804,6 +804,8 @@ struct Emitter<'a, 'o> {
     sections: Option<&'o mut ElfSections>,
     /// The function whose constant pool this is.
     pool_function: Option<&'a PoolFunction>,
+    /// `-use-ctors`.
+    use_ctors: bool,
 }
 
 impl<'a, 'o> Emitter<'a, 'o> {
@@ -1008,8 +1010,9 @@ impl<'a, 'o> Emitter<'a, 'o> {
     fn partitioned_data_kind(&self, id: GlobalId, initializer: ValueId) -> Result<SectionKind> {
         let global = self.ir.global(id).map_err(ir_err)?;
         let properties = global.properties();
+        let nozero_bss = self.sections.as_ref().is_some_and(|s| s.options.nozero_bss);
         if properties.thread_local.is_some() {
-            return Ok(if self.thread_local_bss(id, initializer)? {
+            return Ok(if !nozero_bss && self.thread_local_bss(id, initializer)? {
                 SectionKind::nobits(".tbss", "awT")
             } else {
                 SectionKind::new(".tdata", "awT")
@@ -1017,7 +1020,10 @@ impl<'a, 'o> Emitter<'a, 'o> {
         }
         if !global.constant {
             return Ok(
-                if properties.section.is_none() && all_zero(&self.evaluator(), initializer)? {
+                if !nozero_bss
+                    && properties.section.is_none()
+                    && all_zero(&self.evaluator(), initializer)?
+                {
                     SectionKind::nobits(".bss", "aw")
                 } else {
                     SectionKind::new(".data", "aw")
@@ -1398,7 +1404,25 @@ impl<'a, 'o> Emitter<'a, 'o> {
             return Ok(());
         }
         let format = self.format;
-        let sections = if name == b"llvm.global_ctors" {
+        let constructors = name == b"llvm.global_ctors";
+        // `-use-ctors`: the legacy `.ctors`/`.dtors` sections, run in reverse.
+        let legacy = StructorSections {
+            directive: if constructors {
+                ".section\t.ctors{priority},\"aw\",@progbits"
+            } else {
+                ".section\t.dtors{priority},\"aw\",@progbits"
+            },
+            grouped: Some(if constructors {
+                ".section\t.ctors{priority},\"awG\",@progbits,{group},comdat"
+            } else {
+                ".section\t.dtors{priority},\"awG\",@progbits,{group},comdat"
+            }),
+            priorities: true,
+            legacy: true,
+        };
+        let sections = if self.use_ctors {
+            Some(&legacy)
+        } else if constructors {
             Some(&format.constructors)
         } else {
             format.destructors.as_ref()
@@ -1426,6 +1450,9 @@ impl<'a, 'o> Emitter<'a, 'o> {
             entries.push((value, function, self.structor_key(key)?));
         }
         entries.sort_by_key(|&(priority, _, _)| priority);
+        if self.use_ctors {
+            entries.reverse();
+        }
         let mut current: Option<ByteString> = None;
         let mut ev = self.evaluator();
         for (priority, function, key) in entries {
@@ -1740,6 +1767,7 @@ pub fn emit_globals(
     footer: bool,
     sections: Option<&mut ElfSections>,
     pool_function: Option<&PoolFunction>,
+    use_ctors: bool,
 ) -> Result<()> {
     let mut emitter = Emitter {
         out,
@@ -1750,6 +1778,7 @@ pub fn emit_globals(
         unique_sections: HashMap::default(),
         sections,
         pool_function,
+        use_ctors,
     };
     let declared: HashSet<FunctionId> = declarations.iter().copied().collect();
     let items: Vec<ModuleItem> = ir.items().to_vec();
@@ -1826,6 +1855,7 @@ pub fn emit_constant_pool(
         false,
         sections,
         pool_function,
+        false,
     )
 }
 
