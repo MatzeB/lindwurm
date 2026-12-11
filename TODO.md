@@ -889,6 +889,17 @@ constant from memory") cover the constant pool only. Two extensions:
   while allocating, with the commutation `_fold_reload()` does, ran into
   the join problem the post-allocation fold avoids.
 
+Loop exits that reload from the stack: in zlib's `deflate_slow`, with
+`longest_match` inlined (imagecodecs `png-write`, PGO+ThinLTO), the exits
+of the match-compare loop back into the hash-chain loop reload the scan
+base (`sub 0x10(%rsp)`) and `best_len` (`mov (%rsp)`, on every exit
+whose match is no longer) instead of keeping them in registers. llc keeps
+both in registers, using rbp as a general register. `deflate_slow` makes
+102M stack accesses against llc's 63M; the chain exits account for about
+40M of its 3.6G instructions. Small (estimated at most 0.5% of the
+workload's cycles), and the allocator's exit-path choices are not cheap
+to change. Report in `~/bench_reports_keep/claude_2_png_pgo/report.md`.
+
 ## BMI2: what is left
 
 The BMI2 selections are described in doc/x86_isel.md and measured in
