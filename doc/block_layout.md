@@ -316,7 +316,11 @@ ordered by:
 2. the frequency of branches taken into and out of it: the edge from the
    new last block out of the loop, minus the most frequent edge into the
    new first block from outside, which compaction of the parent may let
-   fall through;
+   fall through. Only a block that greedy placement put in front of a
+   member counts: one that falls into another block, as a test in front
+   of a loop falls into the return that skips it, jumps into the loop
+   wherever it is cut, and the credit would keep the loop's exit test
+   off the back edge (libstdc++'s digit count in `std::to_string`);
 3. the frequency of conditional branches not taken, so that a `while` loop
    keeps its test at the bottom: `jmp test; body: ...; test: jcc body` takes
    as many branches as `test: jcc exit; body: ...; jmp test`, but executes

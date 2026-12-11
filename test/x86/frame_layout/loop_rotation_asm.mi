@@ -1,10 +1,13 @@
-// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --function=clear_bits --function=sum_matching --function=sieve --function=place
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --function=clear_bits --function=sum_matching --function=sieve --function=place --function=digits
 // Loops whose body skips a rarely executed arm, as in nsieve-bits, ks and
 // sieve, are cut in front of their latch (doc/block_layout.md, "Rotation"):
 // the branch over the arm is the back edge, the arm jumps back, and each
 // iteration takes one branch whichever way it goes. The loop is entered by a
 // jump into its middle and leaves from its top. A loop around a call of the
 // function itself is entered once per call and keeps falling in and out.
+// libstdc++'s digit count (`digits`) is entered by a jump, as the entry
+// falls into its return: its last exit test is the back edge, and the
+// division on the back edge falls into the header.
 // loop_rotation.mi has the layout pass alone.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
@@ -14,6 +17,7 @@ declare void @clear_bits(ptr, i32, i32)
 declare float @sum_matching(ptr, i64)
 declare i32 @sieve(ptr, i64)
 declare void @place(ptr, i32, i32)
+declare i32 @digits(i64)
 }
 g = import generic
 func @clear_bits {
@@ -323,6 +327,106 @@ func @place {
 // 	.cfi_restore %r14
 // 	.cfi_restore %r13
 // 	.cfi_restore %rbx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @digits {
+  ^entry(%0:state, %1:llvm<i64>):
+    %2:llvm<i64> = g.iconst [10]
+    %3:llvm<i1> = g.icmp [pred=$g.ult] %1, %2
+    %4:llvm<i32> = g.iconst [1]
+    %5:llvm<i64> = g.iconst [100]
+    %6:llvm<i64> = g.iconst [1000]
+    %7:llvm<i32> = g.iconst [2]
+    %8:llvm<i64> = g.iconst [10000]
+    %9:llvm<i32> = g.iconst [3]
+    %10:llvm<i64> = g.iconst [100000]
+    %11:state = g.arbitrary_state
+    %12:llvm<i32> = g.iconst [4]
+    g.br [probabilities=(0x40000000, 0x40000000)] %3
+    > ^bb10 %0, %4
+    > ^.preheader %0
+  ^.preheader(%13:state):
+    g.br
+    > ^bb2 %13, %1, %4
+  ^bb2(%14:state, %15:llvm<i64>, %16:llvm<i32>):
+    %17:llvm<i1> = g.icmp [pred=$g.ult] %15, %5
+    g.br [probabilities=(0x04000000, 0x7c000000)] %17
+    > ^bb3 %14
+    > ^bb4 %14
+  ^bb3(%18:state):
+    %19:llvm<i32> = g.add %16, %4
+    g.br
+    > ^bb10 %18, %19
+  ^bb4(%20:state):
+    %21:llvm<i1> = g.icmp [pred=$g.ult] %15, %6
+    g.br [probabilities=(0x04000000, 0x7c000000)] %21
+    > ^bb5 %20
+    > ^bb6 %20
+  ^bb5(%22:state):
+    %23:llvm<i32> = g.add %16, %7
+    g.br
+    > ^bb10 %22, %23
+  ^bb6(%24:state):
+    %25:llvm<i1> = g.icmp [pred=$g.ult] %15, %8
+    g.br [probabilities=(0x04000000, 0x7c000000)] %25
+    > ^bb7 %24
+    > ^bb8 %24
+  ^bb7(%26:state):
+    %27:llvm<i32> = g.add %16, %9
+    g.br
+    > ^bb10 %26, %27
+  ^bb8(%28:state):
+    %29:llvm<i1> = g.icmp [pred=$g.ult] %15, %10
+    %30:llvm<i64> = g.udiv %15, %8, %11
+    %31:llvm<i32> = g.add %16, %12
+    g.br [probabilities=(0x04000000, 0x7c000000)] %29
+    > ^.loopexit %28
+    > ^bb2 %28, %30, %31
+  ^.loopexit(%32:state):
+    g.br
+    > ^bb10 %32, %31
+  ^bb10(%33:state, %34:llvm<i32>):
+    g.return
+    > ^exit %33, %34
+  ^exit(%35:state, %36:llvm<i32>):
+}
+// ```output
+// digits:
+// 	.cfi_startproc
+// 	movabsq	$3777893186295716171, %rcx
+// 	movl	$1, %esi
+// 	movq	%rdi, %rax
+// 	cmpq	$10, %rdi
+// 	jae	.LBB4_3
+// 	movl	$1, %eax
+// 	retq
+// 	.p2align	4
+// 	.p2align	6,,57
+// .LBB4_2:
+// 	mulq	%rcx
+// 	movq	%rdx, %rax
+// 	shrq	$11, %rax
+// .LBB4_3:
+// 	cmpq	$100, %rax
+// 	jb	.LBB4_8
+// 	cmpq	$1000, %rax
+// 	jb	.LBB4_9
+// 	cmpq	$10000, %rax
+// 	jb	.LBB4_10
+// 	addl	$4, %esi
+// 	cmpq	$100000, %rax
+// 	jae	.LBB4_2
+// 	movl	%esi, %eax
+// 	retq
+// .LBB4_8:
+// 	leal	1(%rsi), %eax
+// 	retq
+// .LBB4_9:
+// 	leal	2(%rsi), %eax
+// 	retq
+// .LBB4_10:
+// 	leal	3(%rsi), %eax
 // 	retq
 // 	.cfi_endproc
 // ```

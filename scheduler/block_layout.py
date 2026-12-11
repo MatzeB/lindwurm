@@ -861,6 +861,7 @@ def _rotate_loop(
     boundaries: list[int],
     preferred: int,
     fallthrough_in: dict[Block, list[tuple[Block, float]]],
+    greedy_next: dict[Block, Block],
     forward: dict[Block, Block],
     frequencies: BlockFrequencyInfo[Block],
 ) -> list[Block]:
@@ -869,7 +870,8 @@ def _rotate_loop(
     The loop's cyclic order stays, and inner loops stay whole. Every cut in
     front of a member makes the edge across it a taken branch, lets the new
     last block fall out of the loop and a block outside fall into the new
-    first one. Choose the cut that takes the fewest branches within the loop,
+    first one, if greedy placement put that block in front of a member
+    (`greedy_next`). Choose the cut that takes the fewest branches within the loop,
     then the fewest into and out of it, then executes the fewest branches not
     taken, then puts the most frequent block first, the one loop alignment
     pads; on a tie the `preferred` cut.
@@ -896,7 +898,7 @@ def _rotate_loop(
             (
                 weight
                 for source, weight in fallthrough_in.get(first, ())
-                if source not in inside
+                if source not in inside and greedy_next.get(source) in inside
             ),
             default=0.0,
         )
@@ -1191,7 +1193,13 @@ def _compact_loops(
                     ):
                         cut, best_frequency = boundary, frequency
             result = _rotate_loop(
-                result, boundaries, cut, fallthrough_in, forward, frequencies
+                result,
+                boundaries,
+                cut,
+                fallthrough_in,
+                greedy_next,
+                forward,
+                frequencies,
             )
         orders[scope] = result
     if not cold:
