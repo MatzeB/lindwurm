@@ -37,7 +37,11 @@ Clang or LLD assembles it for object output.
   definitions retain their section rules. `-separate-named-sections`
   gives explicit sections independent assembler identities.
 - `-align-loops=N` overrides the preferred loop alignment in bytes, with
-  a power of two or zero for the default. `-use-ctors` requests the ELF
+  a power of two or zero for the default. Clang forwards it only for an
+  explicit `-falign-loops=N`. Without it, the backend chooses each loop's
+  alignment and cache-line placement itself (line runs); an explicit N
+  replaces both with a fixed alignment for every loop, as llc does.
+  `-use-ctors` requests the ELF
   `.ctors` and `.dtors` initialization scheme.
 - `-stack-size-section` adds ELF records linked to each function's text
   section. Functions with dynamic stack allocations are omitted.
