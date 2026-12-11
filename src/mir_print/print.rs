@@ -190,6 +190,9 @@ fn format_machine_value(value: &crate::x86::operands::PropValue) -> ByteString {
                     .collect();
                 write!(text, ", ties=({})", ties.join(", ")).unwrap();
             }
+            if asm.intel_dialect {
+                text.push_str(", intel");
+            }
             text
         }
         PropValue::Clobbers(units) => {

@@ -296,6 +296,13 @@ impl Parser<'_> {
                 }
             }
         }
+        let intel_follows = self.is(',')
+            && matches!(&self.tokens.get(self.pos + 1).map(|t| &t.kind), Some(Kind::Word(w)) if w == "intel");
+        if intel_follows {
+            self.expect(',')?;
+            self.eat_word("intel");
+            asm.intel_dialect = true;
+        }
         Ok(asm)
     }
     fn register_units(&mut self) -> Result<RegisterUnits> {

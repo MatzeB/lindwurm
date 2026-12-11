@@ -307,9 +307,6 @@ impl Selector<'_> {
         let record = matchers::asm_record(self.cx, call)
             .ok_or("an inline asm without its record")?
             .clone();
-        if record.intel_dialect {
-            return Err("inline asm in Intel syntax".into());
-        }
         if record.can_unwind {
             return Err("inline asm that may unwind".into());
         }
@@ -517,7 +514,14 @@ impl Selector<'_> {
         if labels.next().is_some() {
             return Err("asm goto destination without a label constraint".into());
         }
-        builder = builder.value("asm", PropValue::Asm(AsmOperands { entries, ties }));
+        builder = builder.value(
+            "asm",
+            PropValue::Asm(AsmOperands {
+                entries,
+                ties,
+                intel_dialect: record.intel_dialect,
+            }),
+        );
         let built = self.build(builder)?;
         let mut results: Vec<ValueId> = self.cx.operation(built.op).results()[1..].to_vec();
         // Python moves a float output out of its general-purpose register as it adds the result.

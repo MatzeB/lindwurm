@@ -128,9 +128,11 @@ it writes when it wants an object. It compiles as `cg_test` does, with `--enable
 lists stays in MIR as `addrsig [...]`), `-stack-size-section` the `.stack_sizes` records and
 `-stack-usage-file=PATH` the `.su` rows (`x86/stack_metadata.rs`; an empty file when nothing is
 emitted), `-use-ctors` puts constructors in `.ctors`/`.dtors`, and `-align-loops=N` aligns loops
-to N bytes; `-function-splitting=none` is accepted. Code models other than small, relocation
+to N bytes; `-function-splitting=none` is accepted. With `-x86-asm-syntax=intel` (Clang's
+`-masm=intel`) the output starts with `.att_syntax prefix` and the module asm is kept in Intel
+syntax. Code models other than small, relocation
 models other than static and PIC, emulated TLS, the basic-block section and address-map
-switches, `-partition-static-data-sections`, `-call-graph-section`, `-x86-asm-syntax` and any
+switches, `-partition-static-data-sections`, `-call-graph-section`, other `-x86-asm-syntax` values and any
 other option are refused with exit status 1.
 
 ## Checks

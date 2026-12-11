@@ -666,19 +666,23 @@ fn operand_sub_register(bits: u32, modifier: Option<&str>) -> Res<Option<SubRegI
     }
 }
 
-/// The lines of the expanded template, AT&T variants chosen; `operand(N, modifier)` renders `$N`.
+/// The lines of the expanded template, the variants of its dialect chosen (AT&T, or with `intel`
+/// the second); `operand(N, modifier)` renders `$N`. An Intel template switches the assembler's
+/// dialect for its own lines: generated instructions outside it always use AT&T syntax.
 pub(crate) fn format_inline_asm(
     template: &[u8],
     operand: &mut dyn FnMut(usize, Option<&str>) -> Res<ByteString>,
     unique_id: usize,
+    intel: bool,
 ) -> Res<Vec<ByteString>> {
     let bytes = template;
     // The ASCII text of `bytes[from..to]`, which holds only digits or letters.
     let ascii = |from: usize, to: usize| std::str::from_utf8(&bytes[from..to]).unwrap_or_default();
     let mut pieces = ByteString::new();
     let mut position = 0;
-    // Inside `$(att$|intel$)`: whether the text belongs to the second variant.
-    let mut variant: Option<u8> = None;
+    let selected = u32::from(intel);
+    // Inside `$(att$|intel$)`: the variant the text belongs to.
+    let mut variant: Option<u32> = None;
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] != b'$' || i + 1 >= bytes.len() {
@@ -741,7 +745,7 @@ pub(crate) fn format_inline_asm(
             i += 1;
             continue;
         }
-        if variant != Some(1) {
+        if variant.is_none_or(|v| v == selected) {
             pieces.push_bytes(&bytes[position..start]);
         }
         position = end;
@@ -749,16 +753,18 @@ pub(crate) fn format_inline_asm(
         if let Some(marker) = marker {
             variant = match marker {
                 b'(' => Some(0),
-                b'|' => Some(1),
+                b'|' => Some(variant.unwrap_or(0) + 1),
                 _ => None,
             };
             continue;
         }
-        if variant == Some(1) {
+        if variant.is_some_and(|v| v != selected) {
             continue;
         }
         if dollar {
-            pieces.push('$');
+            if !intel {
+                pieces.push('$');
+            }
         } else if let Some(number) = number {
             pieces.push_bytes(&operand(number, None)?);
         } else if let Some(digits) = braced.filter(|d| !d.is_empty()) {
@@ -775,15 +781,24 @@ pub(crate) fn format_inline_asm(
             }
         }
     }
-    if variant != Some(1) {
+    if variant.is_none_or(|v| v == selected) {
         pieces.push_bytes(&bytes[position..]);
     }
-    Ok(pieces
-        .split(|&c| c == b'\n')
-        .map(ByteStrExt::trim_text)
-        .filter(|l| !l.is_empty())
-        .map(ByteString::from)
-        .collect())
+    let mut lines = Vec::new();
+    if intel {
+        lines.push(ByteString::from(".intel_syntax noprefix"));
+    }
+    lines.extend(
+        pieces
+            .split(|&c| c == b'\n')
+            .map(ByteStrExt::trim_text)
+            .filter(|l| !l.is_empty())
+            .map(ByteString::from),
+    );
+    if intel {
+        lines.push(ByteString::from(".att_syntax prefix"));
+    }
+    Ok(lines)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1318,11 +1333,16 @@ impl<'a> Emitter<'a> {
                 }
                 return Ok(label.into());
             }
-            inline_asm_operand(cx, operation, entry, modifier, &|name| {
-                symbols.symbol_name(format, name)
-            })
+            inline_asm_operand(
+                cx,
+                operation,
+                entry,
+                modifier,
+                &|name| symbols.symbol_name(format, name),
+                asm.intel_dialect,
+            )
         };
-        for line in format_inline_asm(template, &mut render, unique)? {
+        for line in format_inline_asm(template, &mut render, unique, asm.intel_dialect)? {
             self.out.push('\t');
             self.out.push_bytes(&line);
             self.out.push('\n');
@@ -1680,6 +1700,7 @@ fn inline_asm_operand(
     entry: &AsmOperand,
     modifier: Option<&str>,
     symbol_name: &dyn Fn(&[u8]) -> ByteString,
+    intel: bool,
 ) -> Res<ByteString> {
     if entry.kind == AsmOperandKind::FlagOutput {
         return Err(format!(
@@ -1698,28 +1719,40 @@ fn inline_asm_operand(
         }
         return match modifier {
             Some("c" | "P") => Ok(text),
+            Some("p") if intel => Ok(text),
+            Some("a") if intel => Ok(bformat!("[rip + {}]", text)),
             Some("a") => Ok(bformat!("{}(%rip)", text)),
             Some(m) => Err(format!("inline asm modifier {m} of a symbol")),
+            None if intel => Ok(bformat!("offset {}", text)),
             None => Ok(bformat!("${}", text)),
         };
     }
     if entry.kind == AsmOperandKind::Immediate {
-        return crate::x86::inline_asm::format_immediate(i128::from(entry.index), modifier)
+        return crate::x86::inline_asm::format_immediate(i128::from(entry.index), modifier, intel)
             .map(Into::into);
     }
     let mut register = inline_asm_register(cx, operation, entry)?;
-    if entry.kind == AsmOperandKind::Address {
-        if modifier != Some("a") {
-            return Err("inline asm address operand requires modifier a".into());
-        }
-        return Ok(format!("({})", att_register(register)?).into());
-    }
-    if entry.kind == AsmOperandKind::Memory {
-        if let Some(m) = modifier {
+    if matches!(entry.kind, AsmOperandKind::Address | AsmOperandKind::Memory) {
+        if entry.kind == AsmOperandKind::Address {
+            if modifier != Some("a") {
+                return Err("inline asm address operand requires modifier a".into());
+            }
+        } else if let Some(m) = modifier
+            && !(intel && matches!(m, "b" | "h" | "w" | "k" | "q"))
+        {
             return Err(format!("inline asm modifier {m} of memory"));
         }
-        return Ok(format!("({})", att_register(register)?).into());
+        return Ok(if intel {
+            format!("[{}]", register.info().asm_name).into()
+        } else {
+            format!("({})", att_register(register)?).into()
+        });
     }
+    let modifier = match modifier {
+        Some("V") if intel => Some("q"),
+        Some("A" | "c") if intel => None,
+        other => other,
+    };
     if CLS_GR64.contains(register) {
         if let Some(sub) = operand_sub_register(entry.bits, modifier)? {
             register = register
@@ -1728,6 +1761,9 @@ fn inline_asm_operand(
         }
     } else if let Some(modifier) = modifier {
         register = vector_register_width(register, modifier)?;
+    }
+    if intel {
+        return Ok(register.info().asm_name.into());
     }
     att_register(register).map(Into::into)
 }

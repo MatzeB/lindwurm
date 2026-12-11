@@ -190,8 +190,7 @@ pub fn naked_body(
                 let GenericProps::InlineAsmCall(asm) = matchers::generic(cx, operation) else {
                     return Err("an inline asm without its record".into());
                 };
-                if asm.intel_dialect || asm.can_unwind || asm.align_stack || !asm.bundles.is_empty()
-                {
+                if asm.can_unwind || asm.align_stack || !asm.bundles.is_empty() {
                     return Err("unsupported inline asm options in naked function".into());
                 }
                 let constraints = parse_constraints(
@@ -222,18 +221,20 @@ pub fn naked_body(
                 }
                 asm_number += 1;
                 lines.push("#APP".into());
+                let intel = asm.intel_dialect;
                 let mut render = |number: usize,
                                   modifier: Option<&str>|
                  -> Result<crate::bytes::ByteString, String> {
                     let Some(&value) = values.get(number) else {
                         return Err(format!("inline asm template refers to operand {number}"));
                     };
-                    format_immediate(value, modifier).map(Into::into)
+                    format_immediate(value, modifier, intel).map(Into::into)
                 };
                 lines.extend(crate::x86::emit::function::format_inline_asm(
                     &asm.asm_string,
                     &mut render,
                     function_number * 1000 + asm_number,
+                    intel,
                 )?);
                 lines.push("#NO_APP".into());
             }

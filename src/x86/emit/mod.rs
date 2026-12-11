@@ -53,6 +53,9 @@ pub struct AsmWriter {
     pub input_name: ByteString,
     /// `-use-ctors`: constructors and destructors in `.ctors` and `.dtors`.
     pub use_ctors: bool,
+    /// `-x86-asm-syntax=intel`: the preamble selects AT&T for the generated code, and the
+    /// module asm stays in Intel syntax.
+    pub intel_asm: bool,
     /// `-addrsig`: the address-significant symbols, by LLVM name, written at the module's end.
     pub addrsig: Option<Vec<ByteString>>,
 }
@@ -243,9 +246,10 @@ pub fn emit_function(
         text = body;
     }
     if !writer.emitted {
-        emit_module_asm(
+        emit_module_preamble(
             &mut writer.out,
             module.data.as_ref().or(writer.data_ir.as_ref()),
+            writer.intel_asm,
         );
     }
     writer
@@ -256,13 +260,23 @@ pub fn emit_function(
     Ok(())
 }
 
-/// The module's file-scope assembler text, written before any generated function (Python
-/// `x86_emit_module_asm`).
-pub fn emit_module_asm(out: &mut ByteString, module: Option<&crate::llvm_ir::Module>) {
+/// The dialect of the generated code and the module's file-scope assembler text, written before
+/// any generated function (Python `x86_emit_module_preamble`).
+pub fn emit_module_preamble(
+    out: &mut ByteString,
+    module: Option<&crate::llvm_ir::Module>,
+    intel: bool,
+) {
+    if intel {
+        out.push_str("\t.att_syntax prefix\n");
+    }
     let Some(module) = module.filter(|m| !m.module_asm().is_empty()) else {
         return;
     };
     out.push_str("\t.text\n\t#APP\n");
+    if intel {
+        out.push_str("\t.intel_syntax noprefix\n");
+    }
     // LLVM uses each fragment's target_cpu/target_features for its integrated assembler, with
     // no X86 feature directives in textual output. As with llc -no-integrated-as, the
     // downstream assembler reads the fragments.
@@ -272,7 +286,13 @@ pub fn emit_module_asm(out: &mut ByteString, module: Option<&crate::llvm_ir::Mod
             out.push_str("\n");
         }
     }
-    out.push_str("\t#NO_APP\n\t.att_syntax\n\t.text\n");
+    out.push_str("\t#NO_APP\n");
+    out.push_str(if intel {
+        "\t.att_syntax prefix\n"
+    } else {
+        "\t.att_syntax\n"
+    });
+    out.push_str("\t.text\n");
 }
 
 /// What follows the functions: exception data, globals, declarations' directives and the footer
@@ -282,9 +302,10 @@ pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), Stri
         &module.target.triple,
     ))?;
     if !writer.emitted {
-        emit_module_asm(
+        emit_module_preamble(
             &mut writer.out,
             module.data.as_ref().or(writer.data_ir.as_ref()),
+            writer.intel_asm,
         );
     }
     writer.marks.push((None, writer.out.len()));

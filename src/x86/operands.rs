@@ -390,6 +390,9 @@ impl AsmOperand {
 pub struct AsmOperands {
     pub entries: Vec<AsmOperand>,
     pub ties: Vec<(i64, i64)>,
+    /// The template is in Intel syntax (`inteldialect`; Python's
+    /// `InlineAsmProperties.intel_dialect`), written `, intel` after the operands.
+    pub intel_dialect: bool,
 }
 
 impl PropValue {

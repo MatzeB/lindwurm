@@ -151,10 +151,13 @@ pub struct CodegenOptions {
     pub stack_usage_file: Option<String>,
     /// `-function-splitting`, `none` when absent.
     pub function_splitting: Option<String>,
+    /// `-x86-asm-syntax`, `att` when absent: `intel` keeps the module asm in Intel syntax and
+    /// switches to AT&T for the generated code.
+    pub x86_asm_syntax: Option<String>,
     /// The unsupported switches given, by their index in `UNSUPPORTED_FLAGS`.
     pub unsupported_flags: [bool; 4],
     /// The unsupported options with a value (`UNSUPPORTED_VALUES`) and their values.
-    pub unsupported_values: [Option<String>; 2],
+    pub unsupported_values: [Option<String>; 1],
 }
 
 /// LLVM switches the backend refuses, in the order they are diagnosed.
@@ -165,7 +168,7 @@ pub const UNSUPPORTED_FLAGS: [&str; 4] = [
     "-call-graph-section",
 ];
 /// LLVM options with a value the backend refuses.
-pub const UNSUPPORTED_VALUES: [&str; 2] = ["-basic-block-sections", "-x86-asm-syntax"];
+pub const UNSUPPORTED_VALUES: [&str; 1] = ["-basic-block-sections"];
 
 impl CodegenOptions {
     /// The options of `explicit` after those of `header`, as argparse reads a RUN header's
@@ -175,7 +178,7 @@ impl CodegenOptions {
         for (flag, &given) in flags.iter_mut().zip(&explicit.unsupported_flags) {
             *flag |= given;
         }
-        let values = [0, 1].map(|i| {
+        let values = [0].map(|i| {
             explicit.unsupported_values[i]
                 .clone()
                 .or_else(|| header.unsupported_values[i].clone())
@@ -193,9 +196,18 @@ impl CodegenOptions {
                 .function_splitting
                 .clone()
                 .or_else(|| header.function_splitting.clone()),
+            x86_asm_syntax: explicit
+                .x86_asm_syntax
+                .clone()
+                .or_else(|| header.x86_asm_syntax.clone()),
             unsupported_flags: flags,
             unsupported_values: values,
         }
+    }
+
+    /// Whether Clang assembles in Intel mode (`-x86-asm-syntax=intel`).
+    pub fn intel_asm(&self) -> bool {
+        self.x86_asm_syntax.as_deref() == Some("intel")
     }
 
     /// Why the options cannot be taken, if they cannot (Python `codegen_argument_error`).
@@ -216,6 +228,12 @@ impl CodegenOptions {
             return Some(format!(
                 "unsupported option -function-splitting={splitting}"
             ));
+        }
+        if let Some(syntax) = &self.x86_asm_syntax
+            && syntax != "att"
+            && syntax != "intel"
+        {
+            return Some(format!("unsupported option -x86-asm-syntax={syntax}"));
         }
         if let Some(alignment) = self.align_loops
             && (!(0..1i64 << 32).contains(&alignment) || alignment & (alignment - 1) != 0)
@@ -493,7 +511,7 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
             "-basic-block-sections" => {
                 selection.codegen.unsupported_values[0] = Some(value(&mut iter)?)
             }
-            "-x86-asm-syntax" => selection.codegen.unsupported_values[1] = Some(value(&mut iter)?),
+            "-x86-asm-syntax" => selection.codegen.x86_asm_syntax = Some(value(&mut iter)?),
             _ if UNSUPPORTED_FLAGS.contains(&name) => {
                 let index = UNSUPPORTED_FLAGS.iter().position(|f| *f == name).unwrap();
                 selection.codegen.unsupported_flags[index] = true;
@@ -952,6 +970,7 @@ fn write_functions(
         writer.input_name = STACK_USAGE.with(|usage| usage.borrow().0.clone());
     }
     writer.use_ctors = codegen.use_ctors;
+    writer.intel_asm = codegen.intel_asm();
     if codegen.addrsig {
         writer.addrsig = Some(module.addrsig.clone().unwrap_or_default());
     }
