@@ -107,6 +107,7 @@ from .emit import (
     _assembly_format,
     _AssemblyFormat,
     _quoted,
+    _StructorSections,
     block_address_assembly_label,
     symbol_directives,
     x86_symbol_names,
@@ -491,6 +492,7 @@ def _emit_structors(
     writer: _DataWriter,
     format: _AssemblyFormat,
     declared: Collection[Function],
+    use_ctors: bool,
 ) -> None:
     """`llvm.global_ctors` and `llvm.global_dtors`: an array of `{ priority,
     function, key }`, written as LLVM's emitXXStructorList() does.
@@ -513,6 +515,14 @@ def _emit_structors(
         return
     constructors = global_variable.name == "llvm.global_ctors"
     sections = format.constructors if constructors else format.destructors
+    if use_ctors:
+        name = ".ctors" if constructors else ".dtors"
+        sections = _StructorSections(
+            f'.section\t{name}{{priority}},"aw",@progbits',
+            f'.section\t{name}{{priority}},"awG",@progbits,{{group}},comdat',
+            priorities=True,
+            legacy=True,
+        )
     entries: list[tuple[int, Value, GlobalValue | None]] = []
     for entry in initializer.operands:
         assert isinstance(entry, ConstantStruct)
@@ -526,7 +536,9 @@ def _emit_structors(
         entries.append((value, function, _structor_key(key)))
     entries.sort(key=itemgetter(0))
     current = None
-    for priority_value, function, key_global in entries:
+    for priority_value, function, key_global in (
+        reversed(entries) if use_ctors else entries
+    ):
         group = None
         if key_global is not None:
             if _declaration_for_linker(key_global, declared):
@@ -619,15 +631,15 @@ def _string_entry_size(value: Value) -> int:
 
 
 def _partitioned_data_kind(
-    value: GlobalVariable, layout: DataLayout, static_relocation: bool
+    value: GlobalVariable, layout: DataLayout, static_relocation: bool, nozero_bss: bool
 ) -> SectionKind:
     initializer = value.operands[0]
     if value.thread_local_mode is not None:
-        if _thread_local_bss(value):
+        if not nozero_bss and _thread_local_bss(value):
             return SectionKind(".tbss", "awT", "nobits")
         return SectionKind(".tdata", "awT")
     if not value.constant:
-        if value.section is None and _all_zero(initializer):
+        if not nozero_bss and value.section is None and _all_zero(initializer):
             return SectionKind(".bss", "aw", "nobits")
         return SectionKind(".data", "aw")
     # An address still needs relocation even when statically linked, so it
@@ -707,7 +719,9 @@ def _partitioned_data_section(
     layout: DataLayout,
     pool_function: Function | None,
 ) -> str:
-    kind = _partitioned_data_kind(value, layout, sections.static_relocation)
+    kind = _partitioned_data_kind(
+        value, layout, sections.static_relocation, sections.options.nozero_bss
+    )
     explicit = value.section
     if explicit is None:
         attribute = {
@@ -895,6 +909,7 @@ def _emit_global(
     unique_sections: Mapping[str, int],
     sections: ELFSections | None,
     pool_function: Function | None,
+    use_ctors: bool,
 ) -> None:
     name = global_variable.name
     linkage = global_variable.linkage
@@ -903,7 +918,7 @@ def _emit_global(
     writer = _DataWriter(out, layout, symbol_names, format, block_labels)
     if linkage is Linkage.APPENDING:
         if name in ("llvm.global_ctors", "llvm.global_dtors"):
-            _emit_structors(out, global_variable, writer, format, declared)
+            _emit_structors(out, global_variable, writer, format, declared, use_ctors)
             return
         raise ValueError(f"Cannot emit appending global {name}")
     symbol = symbol_names.get(name, format.symbol_name(name, linkage))
@@ -1056,6 +1071,7 @@ def x86_emit_globals(
     declarations: Iterable[Function] = (),
     sections: ELFSections | None = None,
     pool_function: Function | None = None,
+    use_ctors: bool = False,
 ) -> None:
     """Write `globals_` out, and the directives `declarations`, functions
     only declared here, need; `footer` ends the module, which writing a
@@ -1086,6 +1102,7 @@ def x86_emit_globals(
                 unique,
                 sections,
                 pool_function,
+                use_ctors,
             )
     # After every definition, as llc does: an alias names one.
     for global_value in global_values:

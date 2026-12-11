@@ -32,6 +32,8 @@ class MIModule:
     functions: list[MIFunction] = field(default_factory=list, repr=False)
     # The LLVM module the data is in; None for MIR that refers to no data.
     data: Module | None = field(default=None, repr=False)
+    # The LLVM use-list snapshot for ELF address-significance emission.
+    addrsig: tuple[str, ...] | None = None
     # The declared MIR target is authoritative. Reuse the LLVM module's
     # parsed layout when its specification matches; otherwise parse it once.
     data_layout: DataLayout = field(init=False, repr=False)

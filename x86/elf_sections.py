@@ -45,10 +45,18 @@ class SectionOptions:
     functions: bool = False
     data: bool = False
     unique_names: bool = True
+    nozero_bss: bool = False
+    separate_named: bool = False
 
     @property
     def enabled(self) -> bool:
-        return self.functions or self.data or not self.unique_names
+        return (
+            self.functions
+            or self.data
+            or not self.unique_names
+            or self.nozero_bss
+            or self.separate_named
+        )
 
     def arguments(self) -> list[str]:
         options: list[str] = []
@@ -204,14 +212,33 @@ class ELFSections:
         retained = retain and value.name in self.retained
         if explicit is not None:
             named_kind = kind.explicit(explicit.decode("utf-8", "surrogateescape"))
+            native_merge = bool(named_kind.entry_size) and named_kind.name.startswith(
+                kind.name
+            )
+            numeric_group = comdat is None or (
+                comdat.selection_kind is not ComdatSelectionKind.NO_DEDUPLICATE
+            )
+            separate = (
+                retained or (self.options.separate_named and not native_merge)
+            ) and numeric_group
+            if self.options.separate_named and not native_merge and not numeric_group:
+                # The assemblers require COMDAT selection for a grouped
+                # section with a numeric identifier.
+                named_kind = SectionKind(
+                    f"{named_kind.name}.{section_symbol(value)}",
+                    named_kind.flags,
+                    named_kind.type,
+                    named_kind.entry_size,
+                )
             return self.directive(
                 named_kind,
                 comdat=comdat,
-                number=self._unique() if retained else 0,
+                number=self._unique() if separate else 0,
                 retained=retained,
                 named=True,
                 separate_named=bool(named_kind.entry_size)
-                and not named_kind.name.startswith(kind.name),
+                and not native_merge
+                and numeric_group,
             )
         separate |= comdat is not None or retained
         name = kind.name

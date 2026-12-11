@@ -28,6 +28,25 @@ Clang or LLD assembles it for object output.
   regular builds and LTO. The switches are absent from the input IR.
   `cg_test.py` and `llc` accept the same backend spellings for standalone
   comparisons. Lindwurm implements this layout for ELF.
+- `-addrsig` emits the ELF address-significance table for the input module,
+  including post-LTO modules. Clang and LLD normally pass it for ELF.
+  `-fno-addrsig` on the Clang side suppresses the argument. Assembly with
+  these directives requires LLVM MC.
+- `-nozero-initialized-in-bss` puts ordinary zero-initialized definitions
+  in file-backed sections. Common symbols and explicitly placed
+  definitions retain their section rules. `-separate-named-sections`
+  gives explicit sections independent assembler identities.
+- `-align-loops=N` overrides the preferred loop alignment in bytes, with
+  a power of two or zero for the default. `-use-ctors` requests the ELF
+  `.ctors` and `.dtors` initialization scheme.
+- `-stack-size-section` adds ELF records linked to each function's text
+  section. Functions with dynamic stack allocations are omitted.
+  `-stack-usage-file=PATH` writes LLVM-style `.su` rows for all emitted
+  functions and creates the file even when there are no rows. Paths for
+  side outputs are local to the invocation and stay out of MIR captures.
+- `-function-splitting=none` is accepted. The remaining block-section,
+  partitioning, call-graph and Intel-syntax options are listed in TODO.md
+  and diagnosed as unsupported by both drivers.
 - `-split-dwarf-file NAME` turns on split DWARF (`-gsplit-dwarf`): NAME,
   the logical name LLVM passes (task-specific under LTO), becomes the
   skeleton unit's `DW_AT_dwo_name` (`DW_AT_GNU_dwo_name` for DWARF 4). The

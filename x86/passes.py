@@ -406,6 +406,7 @@ class X86PipelineOptions:
     cmov_conversion: bool = True
     merge_blocks: bool = True
     layout_ties: LayoutTies = LayoutTies.LADDERS
+    align_loops: int = 0
     line_run_rounds: int | None = None
     line_run_entry_jump: int | None = None
     prologue_spill_pushes: bool = True
@@ -721,6 +722,13 @@ def configured_policy(ctx: X86PipelineOptions, policy: X86Policy) -> X86Policy:
         policy = replace(policy, merge_blocks=False)
     if ctx.layout_ties is not LayoutTies.LADDERS:
         policy = replace(policy, layout_ties=ctx.layout_ties)
+    if ctx.align_loops and policy.loop_alignment > 1:
+        policy = replace(
+            policy,
+            loop_alignment=ctx.align_loops,
+            small_loop_alignment=ctx.align_loops,
+            line_runs=False,
+        )
     if ctx.line_run_rounds is not None:
         policy = replace(policy, line_run_rounds=ctx.line_run_rounds)
     if ctx.line_run_entry_jump is not None:

@@ -328,9 +328,18 @@ def print_target(out: PrintContext, target: MITarget) -> None:
     out.write(f"target datalayout = {quote_string(target.data_layout)}\n")
 
 
+def print_addrsig(out: PrintContext, names: tuple[str, ...] | None) -> None:
+    if names is not None:
+        symbols = ", ".join(
+            format_string(name.encode("utf-8", "surrogateescape")) for name in names
+        )
+        out.write(f"addrsig [{symbols}]\n")
+
+
 def print_file(out: PrintContext, module: MIModule) -> None:
     """A complete MIR file; print_function() alone is a diagnostic fragment."""
     print_target(out, module.target)
+    print_addrsig(out, module.addrsig)
     out.write(data_block(module))
     used = set().union(*(function_dialects(function) for function in module.functions))
     for dialect, alias in (("generic", "g"), ("x86", "x")):

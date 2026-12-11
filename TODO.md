@@ -1,5 +1,12 @@
 # TODO
 
+## External-codegen options
+
+- Support `-basic-block-sections=all` and the list-file form, along with
+  `-basic-block-address-map` and `-unique-basic-block-section-names`.
+- Support `-partition-static-data-sections` and `-function-splitting=all`.
+- Support `-call-graph-section` and `-x86-asm-syntax=intel`.
+
 ## Benchmark harness: stable external PGO training keys
 
 - Keep frozen measurement campaigns on explicitly pinned original profiles;

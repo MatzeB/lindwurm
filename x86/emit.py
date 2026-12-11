@@ -33,6 +33,7 @@ from mir.infinite_loops import emitted_blocks
 from mir.jump_table import MIJumpTable, jump_tables
 from mir.mifunction import (
     BLOCKS_LAYOUTED,
+    DYNAMIC_STACK,
     REGISTERS_ASSIGNED,
     SCHEDULED,
     MIFunction,
@@ -144,6 +145,7 @@ from .operands import (
     ccode_needs_parity,
 )
 from .setcc import I_SETCC32r
+from .stack_metadata import StackSizeSections
 from .traits import LOCK_PREFIX
 from .unwind import CFIDirective, CFIRows, cfi_rows
 
@@ -169,11 +171,14 @@ class _StructorSections:
     # section of its own, which the linker orders by priority. Without, all
     # go to one section, in the order of their priorities.
     priorities: bool
+    legacy: bool = False
 
     def section(self, priority: int, group: str | None) -> str:
         """The directive for an entry of `priority`, keyed to the symbol
         `group` if it is not None."""
-        suffix = f".{priority}" if self.priorities and priority != 65535 else ""
+        suffix = ""
+        if self.priorities and priority != 65535:
+            suffix = f".{65535 - priority:05d}" if self.legacy else f".{priority}"
         if group is None or self.grouped is None:
             return self.directive.format(priority=suffix)
         return self.grouped.format(priority=suffix, group=group)
@@ -1500,6 +1505,7 @@ def x86_emit_function(
     debug: ModuleDebug | None = None,
     line_run_entry_jump: int = 0,
     sections: ELFSections | None = None,
+    stack_sizes: StackSizeSections | None = None,
 ) -> None:
     """Emit assembly using the function's laid-out block order and rewritten CFG.
     A function in the section group `comdat` (`function_comdat_group()`)
@@ -1551,6 +1557,13 @@ def x86_emit_function(
             f'.section\t{_quoted(".gcc_except_table." + stem)},"aG",@progbits,{group}'
         )
     if sections is not None and (declaration := function.declaration) is not None:
+        if declaration.comdat is not None:
+            group = _quoted(declaration.comdat.name)
+            if (
+                declaration.comdat.selection_kind
+                is not ComdatSelectionKind.NO_DEDUPLICATE
+            ):
+                group += ",comdat"
         text_section = sections.for_symbol(
             SectionKind(".text", "ax"),
             declaration,
@@ -1587,22 +1600,30 @@ def x86_emit_function(
     _begin_function(
         out, emitted_name, linkage, alignment, format, visibility, text_section
     )
+    function_begin = format.private_label(f"func_begin{function_number}")
     if naked:
+        if stack_sizes is not None:
+            out.write(f"{function_begin}:\n")
         out.writelines(f"\t{line}\n" for line in naked_body(function, function_number))
         end_label = format.private_label(f"func_end{function_number}")
         out.write(f"{end_label}:\n")
         out.write(format.function_size.format(name=emitted_name, end_label=end_label))
+        if stack_sizes is not None:
+            stack_sizes.emit(out, function, text_section, function_begin, group)
         if footer:
             out.write(format.module_footer)
         return
     lsda = lsda_plan(function) if unwind_table else None
-    function_begin = format.private_label(f"func_begin{function_number}")
     subprogram = (
         function.debug.subprogram
         if debug is not None and function.debug is not None
         else None
     )
-    if lsda is not None or subprogram is not None:
+    if (
+        lsda is not None
+        or subprogram is not None
+        or (stack_sizes is not None and not function.has_property(DYNAMIC_STACK))
+    ):
         out.write(f"{function_begin}:\n")
     if debug is not None and subprogram is not None:
         debug.begin_function(out, subprogram)
@@ -1709,6 +1730,8 @@ def x86_emit_function(
         )
     if unwind_table:
         out.write("\t.cfi_endproc\n")
+    if stack_sizes is not None:
+        stack_sizes.emit(out, function, text_section, function_begin, group)
     if lsda is not None:
         own_module = module_exceptions is None
         module = ModuleExceptions() if module_exceptions is None else module_exceptions

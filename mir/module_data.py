@@ -103,6 +103,15 @@ def llvm_references(functions: Iterable[Function]) -> list[GlobalValue]:
     return roots
 
 
+def mir_symbol_uses(module: MIModule) -> set[str]:
+    """Symbol uses when hand-written MIR has no LLVM use-list snapshot."""
+    return {
+        str(value) if isinstance(value, str) else value.name
+        for function in module.functions
+        for value in _function_references(function)
+    }
+
+
 def referenced_globals(
     module: MIModule,
     functions: Iterable[MIFunction] | None = None,
@@ -149,6 +158,11 @@ def data_block(
     if printer is None:
         printer = DataPrinter(data)
     assert printer.module is data
+    if not printer.started and module.addrsig is not None:
+        extra = chain(
+            extra,
+            (data.symbols[name] for name in module.addrsig if name in data.symbols),
+        )
     if not printer.started and data.module_asm:
         # Assembler text can name any of the module's symbols.
         extra = chain(extra, data.globals)

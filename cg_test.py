@@ -70,7 +70,7 @@ from mir.cfg_analyses import dominator_notes, frequency_notes, postdominator_not
 from mir.mifunction import MIFunction
 from mir.mimodule import MIModule
 from mir.mitarget import MITarget
-from mir.module_data import data_block, llvm_references
+from mir.module_data import data_block, llvm_references, mir_symbol_uses
 from mir.notes import Analysis, NotesPrinter
 from mir.output_blocks import (
     OutputBlockError,
@@ -82,7 +82,7 @@ from mir.output_blocks import (
 )
 from mir.verify import MIVerifyContext, check_function
 from mir_parse.parse import ParseError
-from mir_print.print import function_dialects, print_target
+from mir_print.print import function_dialects, print_addrsig, print_target
 from mir_print.print import print_file as print_mir_file
 from mir_print.print import print_function as print_mir_function
 from mir_print.print import setup_dunder_str as mir_setup_dunder_str
@@ -103,6 +103,13 @@ from regalloc.regalloc import REGALLOC_EXPERIMENTS
 from scheduler.block_layout import LayoutTies, layout_blocks
 from scheduler.edge_moves import hoist_edge_moves
 from scheduler.pressure import PressureScheduleStatistics, print_schedule_statistics
+from x86.addrsig import address_significant_symbols, emit_addrsig
+from x86.codegen_options import (
+    add_codegen_arguments,
+    capture_codegen_argument,
+    codegen_argument_error,
+    codegen_arguments,
+)
 from x86.combine import x86_combine
 from x86.cost import X86CostModel, estimate_layout_cost
 from x86.debug_info import X86DebugTarget
@@ -147,6 +154,7 @@ from x86.regalloc import (
 )
 from x86.regalloc_analyses import x86_flow_notes, x86_pressure_notes
 from x86.register_pressure import x86_register_pressure
+from x86.stack_metadata import StackSizeSections, stack_usage_entry
 from x86.target_info import effective_target, resolve_module_target, resolve_target
 from x86.unwind import cfi_notes
 
@@ -164,6 +172,12 @@ class CGContext(X86PipelineOptions):
     symbol_names: dict[str, str]
     object_format: ObjectFormat = ObjectFormat.ELF
     elf_sections: ELFSections | None = None
+    addrsig: tuple[str, ...] | None = None
+    capture_codegen_flags: tuple[str, ...] = ()
+    stack_sizes: StackSizeSections | None = None
+    stack_usage: list[bytes] | None = None
+    input_name: str = ""
+    use_ctors: bool = False
     pass_context: PassRunContext = field(default_factory=PassRunContext, repr=False)
     regalloc_cost_out: TextIO | None = None
     emit_cost_out: TextIO | None = None
@@ -452,6 +466,7 @@ def _mir_module(ctx: CGContext, llvm_module: Module) -> MIModule:
                 llvm_module.target_triple, llvm_module.data_layout.specification_bytes
             ),
             data=llvm_module,
+            addrsig=ctx.addrsig,
         )
         ctx.mir_module_source = llvm_module
     return ctx.mir_module
@@ -585,7 +600,10 @@ def _emit_function(ctx: CGContext, state: StageContext) -> None:
         debug=ctx.debug,
         line_run_entry_jump=policy.line_run_entry_jump,
         sections=ctx.elf_sections,
+        stack_sizes=ctx.stack_sizes,
     )
+    if ctx.stack_usage is not None:
+        ctx.stack_usage.append(stack_usage_entry(function, ctx.input_name))
     if constant_pool:
         x86_emit_globals(
             out,
@@ -647,6 +665,7 @@ def write_mir(ctx: CGContext, state: StageContext, function: MIFunction) -> None
     out = print_context(ctx.asm_out)
     if ctx.output_target is None:
         print_target(out, target)
+        print_addrsig(out, state.module.addrsig)
         ctx.output_target = target
     elif target != ctx.output_target:
         raise ValueError("MIR output functions must share a target")
@@ -711,7 +730,7 @@ def write_stopped(
         )
         if ctx.static_relocation:
             header = header.rstrip("\n") + " --relocation-model=static\n"
-        section_flags = ctx.section_options.arguments()
+        section_flags = [*ctx.section_options.arguments(), *ctx.capture_codegen_flags]
         if section_flags:
             header = header.rstrip("\n") + " " + " ".join(section_flags) + "\n"
         if ctx.capture_header is None:
@@ -893,6 +912,7 @@ def _header_options(text: str) -> list[str]:
                 "-data-sections",
                 "-unique-section-names=false",
             )
+            and not capture_codegen_argument(option)
         )
         or option.split("=", 1)[0] in forbidden
         for option in options
@@ -932,9 +952,12 @@ def _emit_module(
         data_layout=module.data_layout,
         declarations=[f for f in module.functions if f.name not in defined],
         sections=ctx.elf_sections,
+        use_ctors=ctx.use_ctors,
     )
     if ctx.debug is not None:
         ctx.debug.finish(ctx.asm_out)
+    if ctx.addrsig is not None:
+        emit_addrsig(ctx.asm_out, ctx.addrsig, ctx.symbol_names)
 
 
 def _check_output_blocks(
@@ -1022,6 +1045,12 @@ def _write_output(
     "body" as the view asm_body() gives, compared with the test's output
     blocks or written into them with --check or --update, else to --output.
     Output written straight to --output is already there."""
+    if args.stack_usage_file is not None:
+        assert ctx.stack_usage is not None
+        try:
+            Path(args.stack_usage_file).write_bytes(b"".join(ctx.stack_usage))
+        except OSError as error:
+            sys.exit(f"error: cannot write stack usage file: {error}")
     if not isinstance(ctx.asm_out, StringIO):
         return
     output, marks = ctx.asm_out.getvalue(), ctx.output_marks
@@ -1513,6 +1542,7 @@ def main(argv: list[str] | None = None) -> None:
         help="report costs after block layout, including stack adjustments, to stderr",
     )
     add_section_arguments(parser)
+    add_codegen_arguments(parser)
     args = parser.parse_args(argv)
     if args.list_passes:
         print("\n".join(stage_specifiers(pipeline_stages())))
@@ -1533,6 +1563,8 @@ def main(argv: list[str] | None = None) -> None:
         ]
     if header:
         args = parser.parse_args([*header, *argv])
+    if error := codegen_argument_error(args):
+        parser.exit(1, f"{parser.prog}: error: {error}\n")
     if args.stop_before == "*" or args.stop_after == "*":
         parser.error("'*' is only supported by the print options")
     if (args.preamble or args.postamble) and not (args.check or args.update):
@@ -1652,10 +1684,30 @@ def main(argv: list[str] | None = None) -> None:
             functions=args.function_sections,
             data=args.data_sections,
             unique_names=args.unique_section_names == "true",
+            nozero_bss=args.nozero_initialized_in_bss,
+            separate_named=args.separate_named_sections,
         )
         if section_options.enabled and object_format is not ObjectFormat.ELF:
             parser.error("section layout options require an ELF target")
+        if object_format is not ObjectFormat.ELF and any(
+            (args.addrsig, args.stack_size_section, args.use_ctors)
+        ):
+            parser.exit(
+                1,
+                f"{parser.prog}: error: specified codegen flags require ELF\n",
+            )
         llvm_module.name_unnamed_globals()
+        addrsig = None
+        if args.addrsig:
+            if mir_module is None:
+                addrsig = address_significant_symbols(llvm_module)
+            else:
+                addrsig = mir_module.addrsig
+                if addrsig is None:
+                    addrsig = address_significant_symbols(
+                        llvm_module, mir_symbol_uses(mir_module)
+                    )
+                    mir_module.addrsig = addrsig
         symbol_names = x86_symbol_names(llvm_module.globals, object_format)
         cg_context = CGContext(
             asm_out,
@@ -1671,6 +1723,13 @@ def main(argv: list[str] | None = None) -> None:
                 else None
             ),
             section_options=section_options,
+            addrsig=addrsig,
+            capture_codegen_flags=tuple(codegen_arguments(args)),
+            stack_sizes=StackSizeSections() if args.stack_size_section else None,
+            stack_usage=[] if args.stack_usage_file is not None else None,
+            input_name=llvm_ir,
+            use_ctors=args.use_ctors,
+            align_loops=args.align_loops or 0,
             capture=args.capture,
             strip_definitions=True,
             module_exceptions=ModuleExceptions(),
@@ -1775,7 +1834,7 @@ def main(argv: list[str] | None = None) -> None:
                     cg_mir(cg_context, function, number)
             if cg_context.emitted or (
                 not mir_module.functions
-                and llvm_module.module_asm
+                and (llvm_module.module_asm or args.addrsig)
                 and args.stop_before is None
                 and args.stop_after is None
                 and any(

@@ -50,6 +50,11 @@ func @f {
 }
 ```
 
+An optional `addrsig ["f", "g"]` line follows the target declarations.
+It stores the symbols with significant addresses and LLVM IR uses before
+transfer strips the bodies. Resuming with `-addrsig` emits the stored
+list. The data block includes declarations for those symbols.
+
 The block ends at a `}` alone at the start of a line. `llvm_print` writes
 the data and the LLVM parser reads it. A declaration for a function defined
 in MIR preserves its linkage, including `declare internal`; the `.mi`

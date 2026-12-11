@@ -395,6 +395,17 @@ class Parser:
         self.skip_newlines()
         module = MIModule(self._parse_target())
         self.module = module
+        if self.maybe_name("addrsig"):
+            self.expect(LBRACKET)
+            names: list[str] = []
+            while not self.maybe(RBRACKET):
+                names.append(self._quoted_text("an address-significant symbol"))
+                if not self.maybe(COMMA):
+                    self.expect(RBRACKET)
+                    break
+            module.addrsig = tuple(names)
+            self.end_of_line()
+            self.skip_newlines()
         while self.token is not EOS:
             # A dump written function by function imports a dialect, and
             # adds data, where a function first needs it.

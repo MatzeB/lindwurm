@@ -8,6 +8,11 @@ from typing import NoReturn
 
 from cg_test import main as codegen
 from llvm_ir.keywords import InvalidKeywordError
+from x86.codegen_options import (
+    add_codegen_arguments,
+    codegen_argument_error,
+    codegen_arguments,
+)
 from x86.elf_sections import SectionOptions, add_section_arguments
 
 
@@ -42,7 +47,10 @@ def main() -> None:
     parser.add_argument("llvm_ir")
     parser.add_argument("-o", required=True, help="path for the generated assembly")
     add_section_arguments(parser)
+    add_codegen_arguments(parser)
     args = parser.parse_args()
+    if error := codegen_argument_error(args):
+        parser.error(error)
     if args.femulated_tls:
         parser.error("-femulated-tls is unsupported")
 
@@ -58,6 +66,7 @@ def main() -> None:
             args.unique_section_names == "true",
         ).arguments()
     )
+    options.extend(codegen_arguments(args, include_output=True))
     try:
         codegen([*options, f"--output={args.o}", "--", args.llvm_ir])
     except (OSError, UnicodeError, InvalidKeywordError) as error:
