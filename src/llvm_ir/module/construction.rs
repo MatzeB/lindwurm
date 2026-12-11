@@ -64,9 +64,10 @@ impl Module {
         let operand_count = self.operands.len();
         let value_count = self.values.len();
         let instruction_count = self.instructions.len();
+        let payload_marks = self.payloads.marks();
         let id = self.insert_instruction_at(block, position, opcode, result, values.len())?;
-        let instruction = self.instructions[id.slot()].as_mut().unwrap();
-        instruction.data = data;
+        self.set_instruction_data(id, data)?;
+        let instruction = self.instructions[id.slot()].as_ref().unwrap();
         for (&slot, &value) in instruction.operands.iter().zip(values) {
             self.operands[slot.slot()].as_mut().unwrap().value = Some(value);
             self.values[value.slot()].uses.push(slot);
@@ -94,6 +95,7 @@ impl Module {
                 .items
                 .retain(|item| *item != BlockItem::Instruction(id));
             self.instructions.truncate(instruction_count);
+            self.payloads.truncate(payload_marks);
             self.operands.truncate(operand_count);
             self.values.truncate(value_count);
             for (value, uses) in original_uses {

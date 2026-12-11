@@ -4,7 +4,7 @@ use super::*;
 use crate::bytes::ByteStrExt;
 use crate::llvm_analysis::recurrence::{Expression, ExpressionData, LoopRecurrences};
 use crate::llvm_ir::TypeRef;
-use crate::llvm_ir::{Attribute, AttributeKind, Instruction};
+use crate::llvm_ir::{Attribute, AttributeKind, InstructionRef};
 
 pub(super) struct Candidate {
     header: BlockId,
@@ -518,7 +518,7 @@ fn poison_attributes(attributes: &[Attribute]) -> bool {
         )
     })
 }
-pub(super) fn plain_properties(i: &Instruction) -> bool {
+pub(super) fn plain_properties(i: InstructionRef<'_>) -> bool {
     !i.has_poison_generating_flags_or_metadata()
         && i.gep_properties().is_none_or(|p| p.inrange.is_none())
         && i.call_properties().is_none_or(|p| {
@@ -670,7 +670,7 @@ fn structurally_congruent(module: &Module, left: ValueId, right: ValueId) -> Res
         if !module.instructions_have_same_operation(a_id, b_id)? {
             return Ok(false);
         }
-        let metadata = |i: &Instruction| {
+        let metadata = |i: InstructionRef<'_>| {
             i.metadata()
                 .iter()
                 .filter(|m| !matches!(m.kind.as_bytes(), b"dbg" | b"annotation"))
@@ -684,7 +684,7 @@ fn structurally_congruent(module: &Module, left: ValueId, right: ValueId) -> Res
             if a_i.parent != b_i.parent {
                 return Ok(false);
             }
-            let incoming = |i: &Instruction| -> Result<HashMap<ValueId, ValueId>, IrError> {
+            let incoming = |i: InstructionRef<'_>| -> Result<HashMap<ValueId, ValueId>, IrError> {
                 i.phi_incomings()
                     .ok_or(IrError::InvalidPhi)?
                     .map(|p| Ok((input(module, p.predecessor)?, input(module, p.value)?)))

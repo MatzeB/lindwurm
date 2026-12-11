@@ -45,7 +45,7 @@ impl Module {
             }
             values.extend([value, block.value]);
         }
-        let data = instruction.data.clone();
+        let data = instruction.data();
         self.replace_instruction_state(phi, Opcode::Phi, data, &values, false)?;
         Ok(())
     }

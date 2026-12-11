@@ -47,7 +47,12 @@ impl Module {
                     .map(|a| (a.node, Reach::Function(id))),
             );
         }
-        for instruction in self.instructions.iter().flatten() {
+        for instruction in self
+            .instructions
+            .iter()
+            .flatten()
+            .map(|i| self.instruction_ref(i))
+        {
             let function = Reach::Function(self.block(instruction.parent)?.parent);
             pending.extend(instruction.metadata.iter().map(|a| (a.node, function)));
         }

@@ -56,7 +56,7 @@ impl Module {
 
     fn noalias_scope_argument(
         &self,
-        instruction: &Instruction,
+        instruction: InstructionRef<'_>,
         allow_pending: bool,
         replacement: Option<(OperandId, ValueId)>,
     ) -> Result<Option<OperandId>, IrError> {
@@ -104,7 +104,7 @@ impl Module {
 
     pub(super) fn read_noalias_scope_declaration(
         &self,
-        instruction: &Instruction,
+        instruction: InstructionRef<'_>,
         allow_pending: bool,
         replacement: Option<(OperandId, ValueId)>,
     ) -> Result<Option<NoAliasScopeDeclaration>, IrError> {
@@ -219,7 +219,12 @@ impl Module {
         &self,
         changed: MetadataId,
     ) -> Result<(), IrError> {
-        for instruction in self.instructions.iter().flatten() {
+        for instruction in self
+            .instructions
+            .iter()
+            .flatten()
+            .map(|i| self.instruction_ref(i))
+        {
             let Some(operands) = instruction.call_operands() else {
                 continue;
             };

@@ -62,7 +62,10 @@ impl Module {
         Ok(arc_callback_name(view.name(self, root)?).then_some(function))
     }
 
-    pub(super) fn verify_call_bundles(&self, instruction: &Instruction) -> Result<(), IrError> {
+    pub(super) fn verify_call_bundles(
+        &self,
+        instruction: InstructionRef<'_>,
+    ) -> Result<(), IrError> {
         use OperandBundleKind as Kind;
         let properties = instruction.call_properties().ok_or(IrError::InvalidCall)?;
         let mut seen = HashSet::default();

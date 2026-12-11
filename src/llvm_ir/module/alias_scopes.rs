@@ -358,7 +358,12 @@ impl Module {
     }
 
     pub(super) fn check_alias_scope_consumers(&self, changed: MetadataId) -> Result<(), IrError> {
-        for instruction in self.instructions.iter().flatten() {
+        for instruction in self
+            .instructions
+            .iter()
+            .flatten()
+            .map(|i| self.instruction_ref(i))
+        {
             for attachment in instruction.metadata() {
                 if matches!(attachment.kind.as_bytes(), b"alias.scope" | b"noalias")
                     && self.alias_scope_list_depends_on(attachment.node, changed)?

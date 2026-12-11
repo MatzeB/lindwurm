@@ -388,7 +388,7 @@ impl Module {
                     instruction.as_ref().map(|instruction| (slot, instruction))
                 })
         {
-            if let Some(properties) = instruction.call_properties()
+            if let Some(properties) = self.instruction_ref(instruction).call_properties()
                 && replacement.is_none_or(|(id, _)| properties.attribute_groups.contains(&id))
             {
                 self.check_call_attributes(properties, replacement)?;

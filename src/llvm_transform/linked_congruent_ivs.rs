@@ -290,7 +290,7 @@ fn same_increment(
     {
         return Ok(false);
     }
-    let operand = |instruction: &crate::llvm_ir::Instruction, index: usize| {
+    let operand = |instruction: crate::llvm_ir::InstructionRef<'_>, index: usize| {
         module
             .operand(instruction.operands()[index])
             .map(|operand| operand.value)

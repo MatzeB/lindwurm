@@ -270,7 +270,7 @@ impl Snapshot {
         };
         let inst = module.instruction(id)?;
         Ok(source.opcode == inst.opcode
-            && source.data == *inst.data()
+            && source.data == inst.data()
             && source.metadata == inst.metadata()
             && source.result_type
                 == inst
@@ -359,7 +359,7 @@ impl Snapshot {
         }
         for &id in phis {
             let inst = module.instruction(id)?;
-            if inst.data() != &InstructionData::Phi(Default::default())
+            if inst.data() != InstructionData::Phi(Default::default())
                 || !inst.metadata().is_empty()
             {
                 return Ok(None);

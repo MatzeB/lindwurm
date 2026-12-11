@@ -1,6 +1,6 @@
 //! Borrowed views of instruction operand roles. These expose existing slots;
 //! assigning values still goes through Module's checked mutation methods.
-use super::{Instruction, InstructionForm, Opcode, OperandId};
+use super::{InstructionForm, InstructionRef, Opcode, OperandId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BranchOperands {
@@ -206,16 +206,17 @@ impl<'a> PhiOperands<'a> {
     }
 }
 
-impl Instruction {
+impl<'a> InstructionRef<'a> {
     /// Named roles for all supported primary instruction shapes. This is a
     /// structural view: it permits unfilled slots and does not verify types,
     /// dominance, or property values. Call and catchswitch need initialized
     /// properties to distinguish argument/bundle/destination roles.
-    pub fn operand_roles(&self) -> Option<InstructionOperands<'_>> {
+    pub fn operand_roles(self) -> Option<InstructionOperands<'a>> {
         use InstructionForm::*;
         use InstructionOperands as Roles;
-        let form = InstructionForm::for_operands(&self.opcode, self.operands.len()).ok()?;
-        let slots = self.operands.as_slice();
+        let form =
+            InstructionForm::for_operands(&self.opcode, self.instruction.operands.len()).ok()?;
+        let slots = self.instruction.operands.as_slice();
         // The shared form classifier has checked every index/slice below.
         // This match is exhaustive so a new supported form requires roles too.
         Some(match form {
@@ -327,11 +328,11 @@ impl Instruction {
     /// Operand roles for either branch shape. An unexpected opcode or shape
     /// returns None. Slots may be unfilled during staged construction; this
     /// view does not resolve values or perform semantic verification.
-    pub fn branch_operands(&self) -> Option<BranchOperands> {
+    pub fn branch_operands(self) -> Option<BranchOperands> {
         if self.opcode != Opcode::Br {
             return None;
         }
-        match *self.operands.as_slice() {
+        match *self.instruction.operands.as_slice() {
             [destination] => Some(BranchOperands::Unconditional { destination }),
             [condition, true_destination, false_destination] => Some(BranchOperands::Conditional {
                 condition,
@@ -343,11 +344,13 @@ impl Instruction {
     }
 
     /// Switch roles, with default separated from the non-default case list.
-    pub fn switch_operands(&self) -> Option<SwitchOperands<'_>> {
+    pub fn switch_operands(self) -> Option<SwitchOperands<'a>> {
         if self.opcode != Opcode::Switch {
             return None;
         }
-        let &[condition, default_destination, ref cases @ ..] = self.operands.as_slice() else {
+        let &[condition, default_destination, ref cases @ ..] =
+            self.instruction.operands.as_slice()
+        else {
             return None;
         };
         cases.len().is_multiple_of(2).then_some(SwitchOperands {
@@ -360,40 +363,40 @@ impl Instruction {
     /// PHI incoming pairs in instruction order, including repeated predecessors.
     /// Empty PHIs under construction produce an empty iterator.
     pub fn phi_incomings(
-        &self,
-    ) -> Option<impl ExactSizeIterator<Item = PhiIncoming> + DoubleEndedIterator + Clone + '_> {
+        self,
+    ) -> Option<impl ExactSizeIterator<Item = PhiIncoming> + DoubleEndedIterator + Clone + 'a> {
         Some(self.phi_operands()?.incomings())
     }
 
     /// Borrowed PHI pairs; unlike an incoming iterator this view is copyable.
-    pub fn phi_operands(&self) -> Option<PhiOperands<'_>> {
-        if self.opcode != Opcode::Phi || !self.operands.len().is_multiple_of(2) {
+    pub fn phi_operands(self) -> Option<PhiOperands<'a>> {
+        if self.opcode != Opcode::Phi || !self.instruction.operands.len().is_multiple_of(2) {
             return None;
         }
         Some(PhiOperands {
-            pairs: &self.operands,
+            pairs: &self.instruction.operands,
         })
     }
 
     /// GEP base and ordered indices. Source element type and flags live in
     /// gep_properties; uninitialized properties do not hide operand roles.
-    pub fn gep_operands(&self) -> Option<GepOperands<'_>> {
+    pub fn gep_operands(self) -> Option<GepOperands<'a>> {
         if self.opcode != Opcode::GetElementPtr {
             return None;
         }
-        let (&base, indices) = self.operands.split_first()?;
+        let (&base, indices) = self.instruction.operands.split_first()?;
         Some(GepOperands { base, indices })
     }
 
     /// Separate callee, ordinary arguments, bundle inputs, and CFG destinations
     /// for call/invoke/callbr. Requires initialized call properties and a
     /// compatible operand count, but allows unfilled slots during construction.
-    pub fn call_operands(&self) -> Option<CallOperands<'_>> {
+    pub fn call_operands(self) -> Option<CallOperands<'a>> {
         if !matches!(self.opcode, Opcode::Call | Opcode::Invoke | Opcode::CallBr) {
             return None;
         }
         let properties = self.call_properties()?;
-        let (&callee, remaining) = self.operands.split_first()?;
+        let (&callee, remaining) = self.instruction.operands.split_first()?;
         let (arguments, remaining) = remaining.split_at_checked(properties.argument_types.len())?;
         let bundle_count = properties
             .operand_bundles

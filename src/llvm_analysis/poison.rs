@@ -48,7 +48,7 @@ fn shift(opcode: Opcode) -> bool {
 }
 
 /// Python's `_POISON_FLAGS`: nsw, nuw, exact, disjoint, nneg and samesign.
-fn poison_flags(instruction: &crate::llvm_ir::Instruction) -> bool {
+fn poison_flags(instruction: crate::llvm_ir::InstructionRef<'_>) -> bool {
     instruction
         .integer_flags()
         .is_some_and(|f| f.nuw || f.nsw || f.exact || f.disjoint)
@@ -60,7 +60,7 @@ fn poison_flags(instruction: &crate::llvm_ir::Instruction) -> bool {
 
 fn operand_values(
     module: &Module,
-    instruction: &crate::llvm_ir::Instruction,
+    instruction: crate::llvm_ir::InstructionRef<'_>,
 ) -> Result<Vec<ValueId>, IrError> {
     instruction
         .operands()
@@ -137,7 +137,7 @@ fn may_be_poison_at(
 /// width, and address arithmetic without `inbounds` and wrap flags.
 fn poison_only_from_operands(
     module: &Module,
-    instruction: &crate::llvm_ir::Instruction,
+    instruction: crate::llvm_ir::InstructionRef<'_>,
     flagless: bool,
 ) -> Result<bool, IrError> {
     match instruction.opcode {
@@ -411,7 +411,7 @@ pub fn post_increment_adds_poison(
 
 fn phi_incoming_values(
     module: &Module,
-    instruction: &crate::llvm_ir::Instruction,
+    instruction: crate::llvm_ir::InstructionRef<'_>,
 ) -> Result<Vec<(ValueId, crate::llvm_ir::BlockId)>, IrError> {
     let mut values = Vec::new();
     for pair in instruction.phi_incomings().ok_or(IrError::InvalidPhi)? {
@@ -668,7 +668,7 @@ pub struct PhiPoison {
     gep: [bool; 3],
 }
 
-fn flag_bits(instruction: &crate::llvm_ir::Instruction) -> [bool; 6] {
+fn flag_bits(instruction: crate::llvm_ir::InstructionRef<'_>) -> [bool; 6] {
     let integer = instruction.integer_flags().unwrap_or_default();
     let cast = instruction.cast_flags().unwrap_or_default();
     let samesign = instruction.icmp_properties().is_some_and(|p| p.samesign);
@@ -793,7 +793,7 @@ pub fn expression_values(
 /// `noundef` parameter and the callee of a call, the address of a memory access, and a divisor.
 pub fn undefined_if_poison(
     module: &Module,
-    instruction: &crate::llvm_ir::Instruction,
+    instruction: crate::llvm_ir::InstructionRef<'_>,
 ) -> Result<Vec<ValueId>, IrError> {
     use crate::llvm_ir::InstructionOperands as Roles;
     let value = |slot| -> Result<ValueId, IrError> {

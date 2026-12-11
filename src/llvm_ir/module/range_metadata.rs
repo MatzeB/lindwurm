@@ -3,7 +3,7 @@ use super::super::IntegerRangeSet;
 use super::*;
 
 impl Module {
-    fn range_result_bits(&self, instruction: &Instruction) -> Result<u32, IrError> {
+    fn range_result_bits(&self, instruction: InstructionRef<'_>) -> Result<u32, IrError> {
         if !matches!(
             instruction.opcode,
             Opcode::Load | Opcode::Call | Opcode::Invoke
@@ -218,7 +218,7 @@ impl Module {
 
     pub(super) fn check_instruction_range_attachments(
         &self,
-        instruction: &Instruction,
+        instruction: InstructionRef<'_>,
         metadata: &[MetadataAttachment],
         allow_pending: bool,
     ) -> Result<(), IrError> {
@@ -237,7 +237,7 @@ impl Module {
 
     pub(super) fn check_range_metadata_data(
         &self,
-        instruction: &Instruction,
+        instruction: InstructionRef<'_>,
         node: MetadataId,
         data: Option<&MetadataNodeData>,
         replacement: Option<(OperandId, ValueId)>,

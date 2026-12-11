@@ -360,13 +360,13 @@ fn exception_pad_blocks_preserve_clauses_and_remap_resume_aggregates() {
     let source = block(&module, f, 2);
     let pad = module.block(source).unwrap().instructions()[0];
     let old = module.instruction(pad).unwrap().result.unwrap();
-    let properties = module.instruction(pad).unwrap().data().clone();
+    let properties = module.instruction(pad).unwrap().data();
     let copy = module
         .clone_block_to_end(source, f, Some("pad.copy".into()), &[])
         .unwrap();
     assert_eq!(
         module.instruction(copy.instructions[0].1).unwrap().data(),
-        &properties
+        properties
     );
     let resume = module.instruction(copy.instructions[1].1).unwrap();
     assert_eq!(

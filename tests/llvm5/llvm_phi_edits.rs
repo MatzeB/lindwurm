@@ -46,7 +46,7 @@ fn replacing_parallel_inputs_preserves_phi_identity_flags_metadata_and_slots() {
     let current = module.instruction(id).unwrap();
     assert_eq!(current.result, Some(result));
     assert_eq!(current.operands(), slots);
-    assert_eq!(current.data(), &data);
+    assert_eq!(current.data(), data);
     assert_eq!(current.metadata(), metadata);
     assert_eq!(module.name_str(result).unwrap(), Some("result"));
     assert_eq!(module.value(result).unwrap().uses(), result_uses);

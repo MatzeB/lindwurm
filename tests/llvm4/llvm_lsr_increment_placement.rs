@@ -116,7 +116,7 @@ fn constant_updates_move_only_when_the_point_reaches_every_use() {
         let after = m.instruction(id).unwrap();
         assert_eq!(after.result, before.0);
         assert_eq!(after.operands(), before.1);
-        assert_eq!(after.data(), &before.2);
+        assert_eq!(after.data(), before.2);
         assert_eq!(after.metadata(), before.3);
         if expected == 0 {
             assert_eq!(stable(&m), before_text, "{name}");

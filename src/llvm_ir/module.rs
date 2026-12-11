@@ -11,6 +11,7 @@ mod block_cloning;
 mod block_erasure;
 mod block_merging;
 mod block_order;
+mod payloads;
 use crate::llvm_ir::TypeLike;
 pub use block_address_targets::BlockAddressTargets;
 mod bundle_validation;
@@ -133,6 +134,7 @@ pub use operand_views::{
     BranchOperands, CallOperands, GepOperands, InstructionOperands, PhiIncoming, PhiOperands,
     SwitchCase, SwitchOperands,
 };
+use payloads::{Payload, Payloads};
 pub use pointer_facts::{PointerDereferenceability, PointerQueryError};
 pub use pointer_metadata::PointerResultMetadata;
 pub use post_dominance::PostDominanceInfo;
@@ -157,7 +159,7 @@ pub(crate) fn valid_alignment(value: u64) -> bool {
 // (doc/llvm_ir_layout.md). Debug builds add a module tag to every handle.
 #[cfg(not(debug_assertions))]
 const _: () = {
-    assert!(std::mem::size_of::<Instruction>() == 240);
+    assert!(std::mem::size_of::<Instruction>() == 80);
     assert!(std::mem::size_of::<Value>() == 144);
     assert!(std::mem::size_of::<Operand>() == 24);
     assert!(std::mem::size_of::<Constant>() == 96);
@@ -1008,21 +1010,57 @@ pub struct Instruction {
     pub parent: BlockId,
     operands: Vec<OperandId>,
     pub result: Option<ValueId>,
-    data: InstructionData,
+    data: Payload,
     metadata: Vec<MetadataAttachment>,
 }
 
 impl Instruction {
+    pub fn operands(&self) -> &[OperandId] {
+        &self.operands
+    }
+
     pub fn metadata(&self) -> &[MetadataAttachment] {
         &self.metadata
     }
+}
 
-    pub fn bundle_inputs(&self, index: usize) -> Option<&[OperandId]> {
-        self.operands
+/// An instruction together with the module tables its data may live in: what
+/// [`Module::instruction`] gives. It reads as the [`Instruction`] it points to, and its
+/// accessors return borrows of the module, not of the view.
+#[derive(Clone, Copy, Debug)]
+pub struct InstructionRef<'a> {
+    instruction: &'a Instruction,
+    payloads: &'a Payloads,
+}
+
+impl<'a> std::ops::Deref for InstructionRef<'a> {
+    type Target = Instruction;
+    fn deref(&self) -> &Instruction {
+        self.instruction
+    }
+}
+
+impl<'a> InstructionRef<'a> {
+    /// The instruction itself.
+    pub fn get(self) -> &'a Instruction {
+        self.instruction
+    }
+
+    pub fn operands(self) -> &'a [OperandId] {
+        &self.instruction.operands
+    }
+
+    pub fn metadata(self) -> &'a [MetadataAttachment] {
+        &self.instruction.metadata
+    }
+
+    pub fn bundle_inputs(self, index: usize) -> Option<&'a [OperandId]> {
+        self.instruction
+            .operands
             .get(self.call_properties()?.bundle_operand_range(index)?)
     }
 
-    pub fn call_destinations(&self) -> Option<&[OperandId]> {
+    pub fn call_destinations(self) -> Option<&'a [OperandId]> {
         if !matches!(self.opcode, Opcode::Invoke | Opcode::CallBr) {
             return None;
         }
@@ -1731,13 +1769,13 @@ impl InstructionForm {
     }
 }
 
-impl Instruction {
+impl<'a> InstructionRef<'a> {
     /// Conservative removal eligibility when the result has no semantic uses.
     /// Calls, synchronization, volatile memory, exception pads, and control
     /// flow require preservation. Ordinary unused loads may be removed.
     /// Module::instruction_is_removable_if_unused additionally uses linked
     /// call contracts and memory ordering to make a contextual decision.
-    pub fn is_removable_if_unused(&self) -> bool {
+    pub fn is_removable_if_unused(self) -> bool {
         match self.opcode {
             Opcode::FNeg
             | Opcode::Add
@@ -1792,149 +1830,131 @@ impl Instruction {
         }
     }
 
-    pub fn operands(&self) -> &[OperandId] {
-        &self.operands
-    }
-
-    pub fn fence_properties(&self) -> Option<FenceProperties> {
-        if let InstructionData::Fence(properties) = self.data {
-            properties
-        } else {
-            None
+    pub fn fence_properties(self) -> Option<FenceProperties> {
+        match self.instruction.data {
+            Payload::Fence(properties) => properties,
+            _ => None,
         }
     }
-    pub fn cmpxchg_properties(&self) -> Option<CmpXchgProperties> {
-        if let InstructionData::CmpXchg(properties) = self.data {
-            properties
-        } else {
-            None
-        }
+    pub fn cmpxchg_properties(self) -> Option<CmpXchgProperties> {
+        self.payloads.cmpxchg(&self.instruction.data)
     }
-    pub fn atomic_rmw_properties(&self) -> Option<AtomicRmwProperties> {
-        if let InstructionData::AtomicRmw(properties) = self.data {
-            properties
-        } else {
-            None
-        }
+    pub fn atomic_rmw_properties(self) -> Option<AtomicRmwProperties> {
+        self.payloads.atomic_rmw(&self.instruction.data)
     }
 
-    pub fn data(&self) -> &InstructionData {
-        &self.data
+    /// The instruction's data, assembled from its inline part or its row.
+    pub fn data(self) -> InstructionData {
+        self.payloads.load(&self.instruction.data)
     }
 
-    pub fn landing_pad_properties(&self) -> Option<&LandingPadProperties> {
-        if let InstructionData::LandingPad(ref properties) = self.data {
-            properties.as_ref()
-        } else {
-            None
-        }
+    /// Whether the two instructions, of one module, have equal data.
+    pub fn same_data(self, other: InstructionRef<'_>) -> bool {
+        self.payloads
+            .equal(&self.instruction.data, &other.instruction.data)
     }
 
-    pub fn catch_switch_properties(&self) -> Option<CatchSwitchProperties> {
-        if let InstructionData::CatchSwitch(properties) = self.data {
-            properties
-        } else {
-            None
+    /// The data of a kind stored inline (flags, casts, compares, fences), without copying a
+    /// table row; `None` for the kinds with a row of their own.
+    pub fn small_data(self) -> Option<InstructionData> {
+        self.instruction
+            .data
+            .is_inline()
+            .then(|| self.payloads.load(&self.instruction.data))
+    }
+
+    pub fn landing_pad_properties(self) -> Option<&'a LandingPadProperties> {
+        self.payloads.landing_pad(&self.instruction.data)
+    }
+
+    pub fn catch_switch_properties(self) -> Option<CatchSwitchProperties> {
+        match self.instruction.data {
+            Payload::CatchSwitch(properties) => properties,
+            _ => None,
         }
     }
 
-    pub fn catch_switch_handlers(&self) -> Option<&[OperandId]> {
+    pub fn catch_switch_handlers(self) -> Option<&'a [OperandId]> {
         match self.operand_roles()? {
             InstructionOperands::CatchSwitch { handlers, .. } => Some(handlers),
             _ => None,
         }
     }
 
-    pub fn integer_flags(&self) -> Option<IntegerFlags> {
-        match self.data {
-            InstructionData::IntegerArithmetic(flags) => Some(flags),
+    pub fn integer_flags(self) -> Option<IntegerFlags> {
+        match self.instruction.data {
+            Payload::IntegerArithmetic(flags) => Some(flags),
             _ => None,
         }
     }
 
-    pub fn cast_flags(&self) -> Option<CastFlags> {
-        match self.data {
-            InstructionData::Cast(properties) => Some(properties.flags),
+    pub fn cast_flags(self) -> Option<CastFlags> {
+        self.cast_properties().map(|properties| properties.flags)
+    }
+
+    pub fn cast_properties(self) -> Option<CastProperties> {
+        match self.instruction.data {
+            Payload::Cast(properties) => Some(properties),
             _ => None,
         }
     }
 
-    pub fn cast_properties(&self) -> Option<CastProperties> {
-        match self.data {
-            InstructionData::Cast(properties) => Some(properties),
-            _ => None,
-        }
-    }
-
-    pub fn icmp_predicate(&self) -> Option<IcmpPredicate> {
+    pub fn icmp_predicate(self) -> Option<IcmpPredicate> {
         self.icmp_properties()
             .map(|properties| properties.predicate)
     }
 
-    pub fn icmp_properties(&self) -> Option<IcmpProperties> {
-        match self.data {
-            InstructionData::IntegerCompare(properties) => properties,
+    pub fn icmp_properties(self) -> Option<IcmpProperties> {
+        match self.instruction.data {
+            Payload::IntegerCompare(properties) => properties,
             _ => None,
         }
     }
 
-    pub fn fast_math_flags(&self) -> Option<FastMathFlags> {
-        match self.data {
-            InstructionData::FloatingArithmetic(flags)
-            | InstructionData::Select(flags)
-            | InstructionData::Phi(flags) => Some(flags),
-            InstructionData::Cast(properties) => Some(properties.fast_math),
-            InstructionData::Call(Some(ref properties)) => Some(properties.fast_math),
-            InstructionData::FloatingCompare(Some(properties)) => Some(properties.flags),
+    pub fn fast_math_flags(self) -> Option<FastMathFlags> {
+        match self.instruction.data {
+            Payload::FloatingArithmetic(flags) | Payload::Select(flags) | Payload::Phi(flags) => {
+                Some(flags)
+            }
+            Payload::Cast(properties) => Some(properties.fast_math),
+            Payload::Call(_) => self
+                .call_properties()
+                .map(|properties| properties.fast_math),
+            Payload::FloatingCompare(Some(properties)) => Some(properties.flags),
             _ => None,
         }
     }
 
-    pub fn fcmp_properties(&self) -> Option<FcmpProperties> {
-        match self.data {
-            InstructionData::FloatingCompare(properties) => properties,
+    pub fn fcmp_properties(self) -> Option<FcmpProperties> {
+        match self.instruction.data {
+            Payload::FloatingCompare(properties) => properties,
             _ => None,
         }
     }
 
-    pub fn fcmp_predicate(&self) -> Option<FcmpPredicate> {
+    pub fn fcmp_predicate(self) -> Option<FcmpPredicate> {
         self.fcmp_properties()
             .map(|properties| properties.predicate)
     }
 
-    pub fn gep_properties(&self) -> Option<&GepProperties> {
-        match &self.data {
-            InstructionData::GetElementPtr(properties) => properties.as_ref(),
-            _ => None,
-        }
+    pub fn gep_properties(self) -> Option<&'a GepProperties> {
+        self.payloads.gep(&self.instruction.data)
     }
 
-    pub fn aggregate_indices(&self) -> Option<&[u64]> {
-        match &self.data {
-            InstructionData::AggregateIndices(Some(indices)) => Some(indices),
-            _ => None,
-        }
+    pub fn aggregate_indices(self) -> Option<&'a [u64]> {
+        self.payloads.aggregate_indices(&self.instruction.data)
     }
 
-    pub fn alloca_properties(&self) -> Option<&AllocaProperties> {
-        match &self.data {
-            InstructionData::Alloca(Some(properties)) => Some(properties),
-            _ => None,
-        }
+    pub fn alloca_properties(self) -> Option<&'a AllocaProperties> {
+        self.payloads.alloca(&self.instruction.data)
     }
 
-    pub fn memory_properties(&self) -> Option<MemoryProperties> {
-        match self.data {
-            InstructionData::Memory(properties) => Some(properties),
-            _ => None,
-        }
+    pub fn memory_properties(self) -> Option<MemoryProperties> {
+        self.payloads.memory(&self.instruction.data)
     }
 
-    pub fn call_properties(&self) -> Option<&CallProperties> {
-        match &self.data {
-            InstructionData::Call(properties) => properties.as_ref(),
-            _ => None,
-        }
+    pub fn call_properties(self) -> Option<&'a CallProperties> {
+        self.payloads.call(&self.instruction.data)
     }
 }
 
@@ -2520,6 +2540,8 @@ pub struct Module {
     summary_numbers: HashMap<u64, SummaryId>,
     blocks: Vec<Option<Block>>,
     instructions: Vec<Option<Instruction>>,
+    /// The data of the large instruction kinds, by kind.
+    payloads: Payloads,
     values: Vec<Value>,
     literal_constants: HashMap<(TypeRef, LiteralConstantKey), ValueId>,
     names: HashMap<ValueId, super::ValueName>,
@@ -2576,6 +2598,7 @@ impl Module {
             summary_numbers: HashMap::default(),
             blocks: Vec::new(),
             instructions: Vec::new(),
+            payloads: Payloads::default(),
             values: Vec::new(),
             literal_constants: HashMap::default(),
             names: HashMap::default(),
@@ -4001,12 +4024,39 @@ impl Module {
         Ok(())
     }
 
-    pub fn instruction(&self, id: InstructionId) -> Result<&Instruction, IrError> {
+    pub fn instruction(&self, id: InstructionId) -> Result<InstructionRef<'_>, IrError> {
         self.check(id)?;
         self.instructions
             .get(id.slot())
             .and_then(Option::as_ref)
+            .map(|instruction| self.instruction_ref(instruction))
             .ok_or(IrError::InvalidHandle)
+    }
+
+    /// Replace the data of instruction `id`, in its table row where the kind stays the same.
+    fn set_instruction_data(
+        &mut self,
+        id: InstructionId,
+        data: InstructionData,
+    ) -> Result<(), IrError> {
+        let instruction = self
+            .instructions
+            .get_mut(id.slot())
+            .and_then(Option::as_mut)
+            .ok_or(IrError::InvalidHandle)?;
+        self.payloads.replace(&mut instruction.data, data);
+        Ok(())
+    }
+
+    /// The view of `instruction`, one of the module's.
+    pub(crate) fn instruction_ref<'a>(
+        &'a self,
+        instruction: &'a Instruction,
+    ) -> InstructionRef<'a> {
+        InstructionRef {
+            instruction,
+            payloads: &self.payloads,
+        }
     }
 
     pub fn value(&self, id: ValueId) -> Result<&Value, IrError> {
@@ -6093,6 +6143,7 @@ impl Module {
             })
             .collect();
         let data = Self::default_instruction_data(&opcode);
+        let data = self.payloads.store(data);
         self.instructions.push(Some(Instruction {
             opcode,
             parent: block,
@@ -6467,10 +6518,7 @@ impl Module {
         {
             return Err(IrError::InvalidFlags);
         }
-        let instruction = self.instructions[id.slot()]
-            .as_mut()
-            .ok_or(IrError::InvalidHandle)?;
-        instruction.data = InstructionData::IntegerArithmetic(flags);
+        self.set_instruction_data(id, InstructionData::IntegerArithmetic(flags))?;
         Ok(())
     }
 
@@ -6483,10 +6531,7 @@ impl Module {
         }
         let mut properties = instruction.cast_properties().ok_or(IrError::InvalidFlags)?;
         properties.flags = flags;
-        self.instructions[id.slot()]
-            .as_mut()
-            .ok_or(IrError::InvalidHandle)?
-            .data = InstructionData::Cast(properties);
+        self.set_instruction_data(id, InstructionData::Cast(properties))?;
         Ok(())
     }
 
@@ -6502,13 +6547,13 @@ impl Module {
             .instruction(id)?
             .icmp_properties()
             .is_some_and(|properties| properties.samesign);
-        self.instructions[id.slot()]
-            .as_mut()
-            .ok_or(IrError::InvalidHandle)?
-            .data = InstructionData::IntegerCompare(Some(IcmpProperties {
-            predicate,
-            samesign,
-        }));
+        self.set_instruction_data(
+            id,
+            InstructionData::IntegerCompare(Some(IcmpProperties {
+                predicate,
+                samesign,
+            })),
+        )?;
         Ok(())
     }
 
@@ -6520,10 +6565,7 @@ impl Module {
         if self.instruction(id)?.opcode != Opcode::ICmp {
             return Err(IrError::InvalidPredicate);
         }
-        self.instructions[id.slot()]
-            .as_mut()
-            .ok_or(IrError::InvalidHandle)?
-            .data = InstructionData::IntegerCompare(Some(properties));
+        self.set_instruction_data(id, InstructionData::IntegerCompare(Some(properties)))?;
         Ok(())
     }
 
@@ -6589,10 +6631,7 @@ impl Module {
             }
             _ => return Err(IrError::InvalidFlags),
         };
-        self.instructions[id.slot()]
-            .as_mut()
-            .ok_or(IrError::InvalidHandle)?
-            .data = data;
+        self.set_instruction_data(id, data)?;
         Ok(())
     }
 
@@ -6604,10 +6643,7 @@ impl Module {
         if self.instruction(id)?.opcode != Opcode::FCmp {
             return Err(IrError::InvalidPredicate);
         }
-        self.instructions[id.slot()]
-            .as_mut()
-            .ok_or(IrError::InvalidHandle)?
-            .data = InstructionData::FloatingCompare(Some(properties));
+        self.set_instruction_data(id, InstructionData::FloatingCompare(Some(properties)))?;
         Ok(())
     }
 
@@ -6648,7 +6684,7 @@ impl Module {
             }
             _ => return Err(IrError::InvalidPredicate),
         };
-        self.instructions[id.slot()].as_mut().unwrap().data = data;
+        self.set_instruction_data(id, data)?;
         Ok(())
     }
 
@@ -6677,7 +6713,7 @@ impl Module {
         let left = self.operand(slots[0])?.value.ok_or(IrError::BrokenLink)?;
         let right = self.operand(slots[1])?.value.ok_or(IrError::BrokenLink)?;
         self.set_operands(&[(slots[0], right), (slots[1], left)])?;
-        self.instructions[id.slot()].as_mut().unwrap().data = data;
+        self.set_instruction_data(id, data)?;
         Ok(())
     }
 
@@ -6717,10 +6753,7 @@ impl Module {
                 },
             )?;
         }
-        self.instructions[id.slot()]
-            .as_mut()
-            .ok_or(IrError::InvalidHandle)?
-            .data = InstructionData::GetElementPtr(Some(properties));
+        self.set_instruction_data(id, InstructionData::GetElementPtr(Some(properties)))?;
         Ok(())
     }
 
@@ -6750,12 +6783,10 @@ impl Module {
             .copied()
             .zip(values.iter().copied())
             .collect();
-        let old_data = std::mem::replace(
-            &mut self.instructions[id.slot()].as_mut().unwrap().data,
-            InstructionData::GetElementPtr(Some(properties)),
-        );
+        let old_data = self.instruction(id)?.data();
+        self.set_instruction_data(id, InstructionData::GetElementPtr(Some(properties)))?;
         if let Err(error) = self.set_operands(&assignments) {
-            self.instructions[id.slot()].as_mut().unwrap().data = old_data;
+            self.set_instruction_data(id, old_data)?;
             return Err(error);
         }
         Ok(())
@@ -6786,10 +6817,7 @@ impl Module {
         } else if let Some(aggregate) = self.operand(instruction.operands[0])?.value {
             self.value_type(aggregate)?
         } else {
-            self.instructions[id.slot()]
-                .as_mut()
-                .ok_or(IrError::InvalidHandle)?
-                .data = InstructionData::AggregateIndices(Some(indices));
+            self.set_instruction_data(id, InstructionData::AggregateIndices(Some(indices)))?;
             return Ok(());
         };
         let member = self.aggregate_member_type(aggregate_type, &indices)?;
@@ -6802,10 +6830,7 @@ impl Module {
         {
             return Err(IrError::TypeMismatch);
         }
-        self.instructions[id.slot()]
-            .as_mut()
-            .ok_or(IrError::InvalidHandle)?
-            .data = InstructionData::AggregateIndices(Some(indices));
+        self.set_instruction_data(id, InstructionData::AggregateIndices(Some(indices)))?;
         Ok(())
     }
 
@@ -6859,10 +6884,7 @@ impl Module {
             self.check_swift_error_users(result, view)?;
             self.check_inalloca_users(result, view)?;
         }
-        self.instructions[id.slot()]
-            .as_mut()
-            .ok_or(IrError::InvalidHandle)?
-            .data = InstructionData::Alloca(Some(properties));
+        self.set_instruction_data(id, InstructionData::Alloca(Some(properties)))?;
         Ok(())
     }
 
@@ -6878,8 +6900,7 @@ impl Module {
         if instruction.operands.len() < if properties.unwind_to_caller { 2 } else { 3 } {
             return Err(IrError::InvalidException);
         }
-        self.instructions[id.slot()].as_mut().unwrap().data =
-            InstructionData::CatchSwitch(Some(properties));
+        self.set_instruction_data(id, InstructionData::CatchSwitch(Some(properties)))?;
         Ok(())
     }
 
@@ -6897,8 +6918,7 @@ impl Module {
         {
             return Err(IrError::InvalidException);
         }
-        self.instructions[id.slot()].as_mut().unwrap().data =
-            InstructionData::LandingPad(Some(properties));
+        self.set_instruction_data(id, InstructionData::LandingPad(Some(properties)))?;
         Ok(())
     }
 
@@ -6908,10 +6928,7 @@ impl Module {
         properties: MemoryProperties,
     ) -> Result<(), IrError> {
         self.check_memory_properties(self.instruction(id)?, properties)?;
-        self.instructions[id.slot()]
-            .as_mut()
-            .ok_or(IrError::InvalidHandle)?
-            .data = InstructionData::Memory(properties);
+        self.set_instruction_data(id, InstructionData::Memory(properties))?;
         Ok(())
     }
 
@@ -6980,7 +6997,7 @@ impl Module {
 
     fn check_memory_properties(
         &self,
-        instruction: &Instruction,
+        instruction: InstructionRef<'_>,
         properties: MemoryProperties,
     ) -> Result<(), IrError> {
         if !matches!(instruction.opcode, Opcode::Load | Opcode::Store) {
@@ -7019,8 +7036,7 @@ impl Module {
             return Err(IrError::UnsupportedOpcode);
         }
         self.check_fence_properties(properties)?;
-        self.instructions[id.slot()].as_mut().unwrap().data =
-            InstructionData::Fence(Some(properties));
+        self.set_instruction_data(id, InstructionData::Fence(Some(properties)))?;
         Ok(())
     }
 
@@ -7041,14 +7057,13 @@ impl Module {
             return Err(IrError::UnsupportedOpcode);
         }
         self.check_cmpxchg_properties(self.instruction(id)?, properties)?;
-        self.instructions[id.slot()].as_mut().unwrap().data =
-            InstructionData::CmpXchg(Some(properties));
+        self.set_instruction_data(id, InstructionData::CmpXchg(Some(properties)))?;
         Ok(())
     }
 
     fn check_cmpxchg_properties(
         &self,
-        instruction: &Instruction,
+        instruction: InstructionRef<'_>,
         properties: CmpXchgProperties,
     ) -> Result<(), IrError> {
         self.check_atomic_scope_alignment(properties.sync_scope, properties.alignment)?;
@@ -7085,14 +7100,13 @@ impl Module {
             return Err(IrError::UnsupportedOpcode);
         }
         self.check_atomic_rmw_properties(self.instruction(id)?, properties)?;
-        self.instructions[id.slot()].as_mut().unwrap().data =
-            InstructionData::AtomicRmw(Some(properties));
+        self.set_instruction_data(id, InstructionData::AtomicRmw(Some(properties)))?;
         Ok(())
     }
 
     fn check_atomic_rmw_properties(
         &self,
-        instruction: &Instruction,
+        instruction: InstructionRef<'_>,
         properties: AtomicRmwProperties,
     ) -> Result<(), IrError> {
         self.check_atomic_scope_alignment(properties.atomic.sync_scope, properties.alignment)?;
@@ -7185,14 +7199,11 @@ impl Module {
                 self.check_inalloca_users(result, view)?;
             }
         }
-        self.instructions[id.slot()]
-            .as_mut()
-            .ok_or(IrError::InvalidHandle)?
-            .data = InstructionData::Call(Some(properties));
+        self.set_instruction_data(id, InstructionData::Call(Some(properties)))?;
         Ok(())
     }
 
-    fn verify_call_signature(&self, instruction: &Instruction) -> Result<(), IrError> {
+    fn verify_call_signature(&self, instruction: InstructionRef<'_>) -> Result<(), IrError> {
         let properties = instruction.call_properties().ok_or(IrError::InvalidCall)?;
         let result_type = instruction
             .result
@@ -7222,7 +7233,7 @@ impl Module {
 
     fn check_call_properties(
         &self,
-        instruction: &Instruction,
+        instruction: InstructionRef<'_>,
         properties: &CallProperties,
     ) -> Result<(), IrError> {
         self.types[properties.return_type]
@@ -8058,7 +8069,12 @@ impl Module {
                 }
             }
         }
-        for instruction in self.instructions.iter().flatten() {
+        for instruction in self
+            .instructions
+            .iter()
+            .flatten()
+            .map(|i| self.instruction_ref(i))
+        {
             for attachment in &instruction.metadata {
                 if self.block(instruction.parent)?.parent != function
                     && self.metadata_reaches(attachment.node, target, seen)?
@@ -9337,7 +9353,7 @@ impl Module {
     /// Validate the initialized property schema for one instruction.
     fn verify_instruction_data(
         &self,
-        instruction: &Instruction,
+        instruction: InstructionRef<'_>,
         allow_pending_metadata: bool,
     ) -> Result<(), IrError> {
         self.check_instruction_metadata_contracts(
@@ -9348,12 +9364,13 @@ impl Module {
         if !self.defer_instruction_metadata_contracts {
             self.read_noalias_scope_declaration(instruction, allow_pending_metadata, None)?;
         }
-        if std::mem::discriminant(instruction.data())
+        let data = instruction.data();
+        if std::mem::discriminant(&data)
             != std::mem::discriminant(&Self::default_instruction_data(&instruction.opcode))
         {
             return Err(IrError::InvalidInstructionData);
         }
-        match (&instruction.opcode, instruction.data()) {
+        match (&instruction.opcode, &data) {
             (
                 Opcode::Add
                 | Opcode::Sub
@@ -9757,7 +9774,12 @@ impl Module {
                     .ok_or(IrError::InvalidMetadata)?;
             }
         }
-        for instruction in self.instructions.iter().flatten() {
+        for instruction in self
+            .instructions
+            .iter()
+            .flatten()
+            .map(|i| self.instruction_ref(i))
+        {
             for attachment in &instruction.metadata {
                 self.metadata_node(attachment.node)?
                     .data

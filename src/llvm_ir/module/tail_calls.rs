@@ -47,7 +47,10 @@ impl Module {
             (Some(left), Some(right)) if left == right))
     }
 
-    pub(super) fn verify_musttail_call(&self, instruction: &Instruction) -> Result<(), IrError> {
+    pub(super) fn verify_musttail_call(
+        &self,
+        instruction: InstructionRef<'_>,
+    ) -> Result<(), IrError> {
         let properties = instruction.call_properties().ok_or(IrError::InvalidCall)?;
         if properties.tail_kind != TailCallKind::MustTail {
             return Ok(());

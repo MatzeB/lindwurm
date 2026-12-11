@@ -77,7 +77,7 @@ fn samesign_compares_keep_their_flag() {
         .map(|&slot| module.operand(slot).unwrap().value)
         .collect::<Vec<_>>();
     assert!(x86_strength_reduce(&mut module, f).is_ok());
-    assert_eq!(module.instruction(compare).unwrap().data(), &properties);
+    assert_eq!(module.instruction(compare).unwrap().data(), properties);
     assert_eq!(
         module
             .instruction(compare)

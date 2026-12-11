@@ -79,7 +79,7 @@ fn metadata_and_flags_are_distinct_poison_sources_and_keep_other_promises() {
     );
     assert_eq!(module.instruction(ids[0]).unwrap().result, result);
     assert_eq!(module.instruction(ids[0]).unwrap().operands(), inputs);
-    assert_eq!(module.instruction(ids[0]).unwrap().data(), &data);
+    assert_eq!(module.instruction(ids[0]).unwrap().data(), data);
     module
         .drop_poison_generating_flags_and_metadata(ids[1])
         .unwrap();

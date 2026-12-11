@@ -85,7 +85,7 @@ impl PointerResultMetadata {
 impl Module {
     fn check_pointer_metadata_placement(
         &self,
-        instruction: &Instruction,
+        instruction: InstructionRef<'_>,
         kind: Kind,
     ) -> Result<(), IrError> {
         let allowed = instruction.opcode == Opcode::Load
@@ -109,7 +109,7 @@ impl Module {
 
     fn read_pointer_fact(
         &self,
-        instruction: &Instruction,
+        instruction: InstructionRef<'_>,
         kind: Kind,
         node: MetadataId,
         data: Option<&MetadataNodeData>,
@@ -326,7 +326,7 @@ impl Module {
 
     pub(super) fn check_instruction_pointer_attachments(
         &self,
-        instruction: &Instruction,
+        instruction: InstructionRef<'_>,
         metadata: &[MetadataAttachment],
         allow_pending: bool,
     ) -> Result<(), IrError> {
@@ -347,7 +347,7 @@ impl Module {
 
     pub(super) fn check_pointer_metadata_data(
         &self,
-        instruction: &Instruction,
+        instruction: InstructionRef<'_>,
         name: &[u8],
         node: MetadataId,
         data: Option<&MetadataNodeData>,

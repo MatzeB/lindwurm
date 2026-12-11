@@ -67,7 +67,7 @@ fn copies_preserve_properties_metadata_and_original_uses_with_fresh_identity() {
     let result = cloned.result.unwrap();
     assert_ne!(copy, source);
     assert_ne!(result, original_result);
-    assert_eq!(cloned.data(), &original_data);
+    assert_eq!(cloned.data(), original_data);
     assert_eq!(cloned.metadata(), metadata);
     for (&old, &new) in original_slots.iter().zip(cloned.operands()) {
         assert_ne!(old, new);

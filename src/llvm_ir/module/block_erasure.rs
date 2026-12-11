@@ -63,7 +63,7 @@ impl Module {
         // stale referenced value after another selected owner was removed.
         for slots in instructions
             .iter()
-            .map(|&id| self.instruction(id).map(Instruction::operands))
+            .map(|&id| self.instruction(id).map(InstructionRef::operands))
             .chain(
                 records
                     .iter()

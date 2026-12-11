@@ -2,9 +2,9 @@
 use super::Handle;
 use super::type_aliases::AliasResolver;
 use super::{
-    Attribute, CallProperties, Constant, InstructionData, IntoTypeRef, IrError,
-    MetadataAsValueData, MetadataNodeData, MetadataValue, Module, NamedTypeId, Type, TypeName,
-    TypeRef, TypeTable, ValueKind,
+    Attribute, CallProperties, Constant, IntoTypeRef, IrError, MetadataAsValueData,
+    MetadataNodeData, MetadataValue, Module, NamedTypeId, Type, TypeName, TypeRef, TypeTable,
+    ValueKind,
 };
 use crate::hash::{HashMap, HashSet};
 
@@ -398,28 +398,24 @@ impl Module {
                 }
             }
         }
-        for instruction in self.instructions.iter_mut().flatten() {
-            match &mut instruction.data {
-                InstructionData::Alloca(Some(properties)) => {
-                    out.push(&mut properties.allocated_type)
+        let mut rows = self.payloads.rows_mut();
+        for instruction in self.instructions.iter().flatten() {
+            if let Some(properties) = rows.alloca(&instruction.data) {
+                out.push(&mut properties.allocated_type);
+            } else if let Some(properties) = rows.gep(&instruction.data) {
+                out.push(&mut properties.source_element_type);
+            } else if let Some(properties) = rows.call(&instruction.data) {
+                out.push(&mut properties.return_type);
+                out.extend(&mut properties.argument_types);
+                out.extend(properties.function_type.iter_mut());
+                for bundle in &mut properties.operand_bundles {
+                    out.extend(&mut bundle.input_types);
                 }
-                InstructionData::GetElementPtr(Some(properties)) => {
-                    out.push(&mut properties.source_element_type)
+                attributes(&mut out, &mut properties.attributes);
+                attributes(&mut out, &mut properties.return_attributes);
+                for list in &mut properties.argument_attributes {
+                    attributes(&mut out, list);
                 }
-                InstructionData::Call(Some(properties)) => {
-                    out.push(&mut properties.return_type);
-                    out.extend(&mut properties.argument_types);
-                    out.extend(properties.function_type.iter_mut());
-                    for bundle in &mut properties.operand_bundles {
-                        out.extend(&mut bundle.input_types);
-                    }
-                    attributes(&mut out, &mut properties.attributes);
-                    attributes(&mut out, &mut properties.return_attributes);
-                    for list in &mut properties.argument_attributes {
-                        attributes(&mut out, list);
-                    }
-                }
-                _ => {}
             }
         }
         out

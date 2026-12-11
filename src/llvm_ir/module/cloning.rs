@@ -136,7 +136,7 @@ impl Module {
         Ok(InstructionClone {
             opcode: instruction.opcode,
             result,
-            data: instruction.data.clone(),
+            data: instruction.data(),
             values,
             metadata,
         })

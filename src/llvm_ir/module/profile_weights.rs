@@ -120,7 +120,7 @@ impl Module {
 
     pub(super) fn check_profile_metadata_data(
         &self,
-        instruction: &Instruction,
+        instruction: InstructionRef<'_>,
         node: MetadataId,
         data: Option<&MetadataNodeData>,
         allow_pending: bool,
@@ -163,7 +163,7 @@ impl Module {
 
     pub(super) fn check_instruction_profile_attachments(
         &self,
-        instruction: &Instruction,
+        instruction: InstructionRef<'_>,
         metadata: &[MetadataAttachment],
         allow_pending: bool,
     ) -> Result<(), IrError> {
@@ -181,7 +181,7 @@ impl Module {
 
     fn check_branch_weight_count(
         &self,
-        instruction: &Instruction,
+        instruction: InstructionRef<'_>,
         count: usize,
     ) -> Result<(), IrError> {
         let expected = match instruction

@@ -6,7 +6,7 @@ use num_traits::ToPrimitive;
 pub(super) fn safe_constant_operation(
     module: &Module,
     value: ValueId,
-    instruction: &crate::llvm_ir::Instruction,
+    instruction: crate::llvm_ir::InstructionRef<'_>,
 ) -> Result<bool, ExpansionError> {
     if !matches!(
         instruction.opcode,

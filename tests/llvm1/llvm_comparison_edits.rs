@@ -147,7 +147,7 @@ fn native_comparison_edits_preserve_flags_results_metadata_and_operand_slots() {
         let original = module.instruction(id).unwrap().data().clone();
         module.invert_comparison(id).unwrap();
         module.invert_comparison(id).unwrap();
-        assert_eq!(module.instruction(id).unwrap().data(), &original);
+        assert_eq!(module.instruction(id).unwrap().data(), original);
         if id == instructions[0] {
             assert!(module.use_list_order_is_active(order).unwrap());
         }
@@ -259,7 +259,7 @@ fn missing_predicates_inputs_and_wrong_kinds_fail_without_edits() {
         module.swap_comparison_operands(compare),
         Err(IrError::BrokenLink)
     );
-    assert_eq!(module.instruction(compare).unwrap().data(), &original);
+    assert_eq!(module.instruction(compare).unwrap().data(), original);
     assert_eq!(module.value(left).unwrap().uses(), uses);
     assert!(module.operand(slots[1]).unwrap().value.is_none());
     module.set_operand(slots[1], right).unwrap();

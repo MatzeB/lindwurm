@@ -91,7 +91,12 @@ impl Module {
                 &self.function_parameter_types(id)?,
             )?;
         }
-        for instruction in self.instructions.iter().flatten() {
+        for instruction in self
+            .instructions
+            .iter()
+            .flatten()
+            .map(|i| self.instruction_ref(i))
+        {
             if instruction.opcode.is_call_like()
                 && let Some(properties) = instruction.call_properties()
             {

@@ -49,7 +49,7 @@ impl Module {
 
     pub(super) fn called_function_for_instruction(
         &self,
-        instruction: &Instruction,
+        instruction: InstructionRef<'_>,
     ) -> Result<Option<FunctionId>, IrError> {
         let properties = instruction.call_properties().ok_or(IrError::InvalidCall)?;
         let operands = instruction.call_operands().ok_or(IrError::InvalidCall)?;
@@ -178,7 +178,7 @@ impl Module {
 
     pub(super) fn verify_immediate_call_arguments(
         &self,
-        instruction: &Instruction,
+        instruction: InstructionRef<'_>,
     ) -> Result<(), IrError> {
         let properties = instruction.call_properties().ok_or(IrError::InvalidCall)?;
         let operands = instruction.call_operands().ok_or(IrError::InvalidCall)?;

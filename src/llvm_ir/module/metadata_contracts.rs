@@ -22,7 +22,7 @@ impl Module {
     }
     pub(super) fn check_instruction_metadata_contracts(
         &self,
-        instruction: &Instruction,
+        instruction: InstructionRef<'_>,
         metadata: &[MetadataAttachment],
         allow_pending: bool,
     ) -> Result<(), IrError> {
@@ -46,7 +46,12 @@ impl Module {
         }
         self.check_alias_scope_consumers(node)?;
         self.check_noalias_scope_declaration_consumers(node)?;
-        for instruction in self.instructions.iter().flatten() {
+        for instruction in self
+            .instructions
+            .iter()
+            .flatten()
+            .map(|i| self.instruction_ref(i))
+        {
             for attachment in instruction.metadata().iter().filter(|a| a.node == node) {
                 if attachment.kind.as_bytes() == b"range" {
                     self.check_range_metadata_data(instruction, node, data, replacement)?;

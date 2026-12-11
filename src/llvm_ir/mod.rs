@@ -112,7 +112,7 @@ pub use module::{
     GlobalSanitizer, HeldGraph, IcmpProperties, IndirectSymbol, IndirectSymbolId,
     IndirectSymbolKind, IndirectSymbolProperties, InlineAsm, InlineAsmId, InlineAsmProperties,
     Instruction, InstructionData, InstructionForm, InstructionId, InstructionOperands,
-    IntegerConstantFold, IntegerFlags, IntegerValue, IrError, LandingPadClause,
+    InstructionRef, IntegerConstantFold, IntegerFlags, IntegerValue, IrError, LandingPadClause,
     LandingPadProperties, Linkage, Loop, LoopInfo, MemoryProperties, MetadataAsValue,
     MetadataAsValueData, MetadataAsValueId, MetadataAttachment, MetadataId, MetadataNode,
     MetadataNodeData, MetadataValue, Module, ModuleFlag, ModuleFlagBehavior, ModuleFlagRequirement,

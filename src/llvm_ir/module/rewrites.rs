@@ -204,7 +204,7 @@ impl Module {
             .map(|&slot| self.operand(slot).map(|operand| (slot, *operand)))
             .collect::<Result<Vec<_>, _>>()?;
         if original.opcode == opcode
-            && original.data == data
+            && original.data() == data
             && slots
                 .iter()
                 .copied()
@@ -254,6 +254,9 @@ impl Module {
             self.values[value.slot()].uses.push(slot);
         }
         let original = self.instructions[id.slot()].take().unwrap();
+        // The new data gets a row of its own, so that a failure can restore the original.
+        let payload_marks = self.payloads.marks();
+        let data = self.payloads.store(data);
         self.instructions[id.slot()] = Some(Instruction {
             opcode,
             data,
@@ -272,6 +275,7 @@ impl Module {
         });
         if let Err(error) = self.check_linked_instruction(id) {
             self.instructions[id.slot()] = Some(original);
+            self.payloads.truncate(payload_marks);
             for (slot, operand) in old_operands {
                 self.operands[slot.slot()] = Some(operand);
             }

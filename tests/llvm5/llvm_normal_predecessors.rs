@@ -99,7 +99,7 @@ fn groups_mixed_normal_edges_and_parallel_branches_with_live_invoke_results() {
     assert_eq!(m.instruction(phi).unwrap().operands(), &slots[..4]);
     for (id, slots, data, metadata) in original {
         assert_eq!(m.instruction(id).unwrap().operands(), slots);
-        assert_eq!(m.instruction(id).unwrap().data(), &data);
+        assert_eq!(m.instruction(id).unwrap().data(), data);
         assert_eq!(m.instruction(id).unwrap().metadata(), metadata);
     }
     let merge = m.block(split).unwrap().instructions()[0];

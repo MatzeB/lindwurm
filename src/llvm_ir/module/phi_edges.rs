@@ -138,6 +138,7 @@ impl Module {
             .into_iter()
             .map(|slot| self.operand(slot).map(|o| (slot, o.value)))
             .collect::<Result<Vec<_>, _>>()?;
+        let payload_marks = self.payloads.marks();
         let counts = (
             self.blocks.len(),
             self.instructions.len(),
@@ -157,6 +158,7 @@ impl Module {
             self.functions[function.slot()].as_mut().unwrap().blocks = layout;
             self.blocks.truncate(counts.0);
             self.instructions.truncate(counts.1);
+            self.payloads.truncate(payload_marks);
             self.values.truncate(counts.2);
             self.operands.truncate(counts.3);
             self.names = names;

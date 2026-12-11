@@ -16,17 +16,18 @@ fn ub_implying_attribute(attribute: &Attribute) -> bool {
     )
 }
 
-impl Instruction {
+impl<'a> InstructionRef<'a> {
     /// Whether an attachment can produce poison from otherwise defined inputs.
     /// Matches LLVM's range, nonnull and align metadata classification; this
     /// does not inspect call attributes or immediate-UB metadata such as noundef.
-    pub fn has_poison_generating_metadata(&self) -> bool {
-        self.metadata
+    pub fn has_poison_generating_metadata(self) -> bool {
+        self.instruction
+            .metadata
             .iter()
             .any(|entry| poison_metadata(&entry.kind))
     }
 
-    pub fn has_poison_generating_flags_or_metadata(&self) -> bool {
+    pub fn has_poison_generating_flags_or_metadata(self) -> bool {
         self.has_poison_generating_flags() || self.has_poison_generating_metadata()
     }
 
@@ -34,7 +35,7 @@ impl Instruction {
     /// inputs. Includes integer/cast/GEP promises and fast-math nnan/ninf.
     /// Does not infer intrinsic argument semantics or inspect attributes,
     /// metadata, or operands. Unfinished optional properties contribute none.
-    pub fn has_poison_generating_flags(&self) -> bool {
+    pub fn has_poison_generating_flags(self) -> bool {
         let integer = self
             .integer_flags()
             .is_some_and(|flags| flags.nuw || flags.nsw || flags.exact || flags.disjoint);
@@ -104,7 +105,7 @@ impl Module {
             changed |= !retain;
             retain
         });
-        if let InstructionData::Call(Some(properties)) = &mut instruction.data {
+        if let Some(properties) = self.payloads.call_mut(&instruction.data) {
             for attributes in std::iter::once(&mut properties.return_attributes)
                 .chain(properties.argument_attributes.iter_mut())
             {
@@ -152,8 +153,8 @@ impl Module {
         if !self.instruction(id)?.has_poison_generating_flags() {
             return Ok(false);
         }
-        let instruction = self.instructions[id.slot()].as_mut().unwrap();
-        match &mut instruction.data {
+        let mut data = self.instruction(id)?.data();
+        match &mut data {
             InstructionData::IntegerArithmetic(flags) => *flags = IntegerFlags::default(),
             InstructionData::Cast(properties) => properties.flags = CastFlags::default(),
             InstructionData::IntegerCompare(Some(properties)) => properties.samesign = false,
@@ -164,7 +165,7 @@ impl Module {
             }
             _ => {}
         }
-        let fast_math = match &mut instruction.data {
+        let fast_math = match &mut data {
             InstructionData::FloatingArithmetic(flags)
             | InstructionData::Phi(flags)
             | InstructionData::Select(flags) => Some(flags),
@@ -177,7 +178,8 @@ impl Module {
             flags.nnan = false;
             flags.ninf = false;
         }
-        debug_assert!(!instruction.has_poison_generating_flags());
+        self.set_instruction_data(id, data)?;
+        debug_assert!(!self.instruction(id)?.has_poison_generating_flags());
         self.discard_use_list_orders();
         Ok(true)
     }

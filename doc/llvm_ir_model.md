@@ -178,8 +178,13 @@ have an `InstructionId` and no result value. An instruction stores ordered
 ValueId -> Value { type, kind: ValueKind, uses: [OperandId] }
 Module.names: ValueId -> optional printed name
 OperandId -> Operand { owner: InstructionId | GlobalId | Constant ValueId, position, value: ValueId }
-InstructionId -> Instruction { opcode, parent: BlockId, operands, result }
+InstructionId -> Instruction { opcode, parent: BlockId, operands, result, data }
 ```
+
+An instruction's data beyond its opcode (flags, predicates, GEP and call
+properties, ...) is either inline in the instruction or, for the large kinds, a
+row of a per-module table; `Module::instruction` returns an `InstructionRef`
+that reads both, and `InstructionRef::data()` gives the whole `InstructionData`.
 
 `Module::values()` borrows all live arena values in allocation order, including
 unused constants and metadata wrappers. `Module::operands()` similarly borrows

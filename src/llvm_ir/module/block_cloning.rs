@@ -202,7 +202,7 @@ impl Module {
                             parent: source,
                             opcode: data.opcode,
                             result,
-                            data: data.data.clone(),
+                            data: data.data(),
                             inputs,
                             metadata: data.metadata.clone(),
                         });
@@ -379,6 +379,7 @@ impl Module {
             .into_iter()
             .map(|value| self.value(value).map(|data| (value, data.uses.clone())))
             .collect::<Result<_, _>>()?;
+        let payload_marks = self.payloads.marks();
         let counts = (
             self.blocks.len(),
             self.instructions.len(),
@@ -413,7 +414,7 @@ impl Module {
                     plan.result.as_ref().map(|(ty, _)| (*ty, None)),
                     plan.inputs.len(),
                 )?;
-                self.instructions[id.slot()].as_mut().unwrap().data = plan.data.clone();
+                self.set_instruction_data(id, plan.data.clone())?;
                 if let Some(old) = self.instruction(plan.original)?.result {
                     let new = self.instruction(id)?.result.unwrap();
                     mapped.insert(old, new);
@@ -566,6 +567,7 @@ impl Module {
                 .truncate(layout_len);
             self.blocks.truncate(counts.0);
             self.instructions.truncate(counts.1);
+            self.payloads.truncate(payload_marks);
             self.debug_records.truncate(counts.2);
             self.values.truncate(counts.3);
             self.operands.truncate(counts.4);

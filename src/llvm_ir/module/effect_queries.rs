@@ -193,7 +193,11 @@ impl Module {
         }
     }
 
-    fn landing_pad_may_unwind(&self, pad: &Instruction, mode: UnwindMode) -> Result<bool, IrError> {
+    fn landing_pad_may_unwind(
+        &self,
+        pad: InstructionRef<'_>,
+        mode: UnwindMode,
+    ) -> Result<bool, IrError> {
         let properties = pad
             .landing_pad_properties()
             .ok_or(IrError::InvalidException)?;

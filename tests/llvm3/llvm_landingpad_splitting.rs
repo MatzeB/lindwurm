@@ -79,7 +79,7 @@ fn clones_unwind_dispatch_and_preserves_existing_phi_and_exception_identities() 
         assert_eq!(m.successors(split.block).unwrap(), [handler]);
         let clone = m.instruction(split.landing_pad).unwrap();
         assert_eq!(clone.opcode, Opcode::LandingPad);
-        assert_eq!(clone.data(), &pad_data);
+        assert_eq!(clone.data(), pad_data);
         assert_eq!(clone.metadata(), pad_metadata);
         assert_eq!(
             m.instruction(
@@ -233,7 +233,7 @@ fn single_predecessor_keeps_catch_filter_clauses_and_valid_attachment_facts() {
     let splits = m.split_landingpad_predecessors(handler).unwrap();
     assert_eq!(splits.len(), 1);
     let clone = m.instruction(splits[0].landing_pad).unwrap();
-    assert_eq!(clone.data(), &data);
+    assert_eq!(clone.data(), data);
     assert_eq!(clone.metadata(), metadata);
     assert_eq!(
         clone

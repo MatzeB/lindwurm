@@ -131,9 +131,9 @@ fn cloned_compares_preserve_typed_promises_metadata_and_original_users() {
         panic!("one clone")
     };
     assert_eq!(source, original);
-    assert_eq!(m.instruction(cloned).unwrap().data(), &data);
+    assert_eq!(m.instruction(cloned).unwrap().data(), data);
     assert_eq!(m.instruction(cloned).unwrap().metadata(), metadata);
-    assert_eq!(m.instruction(original).unwrap().data(), &data);
+    assert_eq!(m.instruction(original).unwrap().data(), data);
     assert_eq!(m.value(result).unwrap().uses().len(), before.len() - 1);
     assert_eq!(branch_condition(&m, header), cloned);
     m.verify().unwrap();

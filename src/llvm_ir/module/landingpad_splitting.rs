@@ -164,7 +164,7 @@ impl Module {
         let pad = self.instruction(plan.pad)?;
         let pad_state = (
             pad.opcode,
-            pad.data.clone(),
+            self.payloads.save(&pad.data),
             pad.operands.clone(),
             pad.metadata.clone(),
         );
@@ -190,6 +190,7 @@ impl Module {
             .into_iter()
             .map(|v| (v, self.values[v.slot()].uses.clone()))
             .collect();
+        let payload_marks = self.payloads.marks();
         let counts = (
             self.blocks.len(),
             self.instructions.len(),
@@ -204,13 +205,16 @@ impl Module {
         let result = edit(self);
         if result.is_err() {
             self.functions[function.slot()].as_mut().unwrap().blocks = layout;
+            let (opcode, data, pad_operands, metadata) = pad_state;
             let pad = self.instructions[plan.pad.slot()].as_mut().unwrap();
-            (pad.opcode, pad.data, pad.operands, pad.metadata) = pad_state;
+            self.payloads.restore(&mut pad.data, data);
+            (pad.opcode, pad.operands, pad.metadata) = (opcode, pad_operands, metadata);
             for (slot, operand) in operands {
                 self.operands[slot.slot()] = operand;
             }
             self.blocks.truncate(counts.0);
             self.instructions.truncate(counts.1);
+            self.payloads.truncate(payload_marks);
             self.values.truncate(counts.2);
             self.operands.truncate(counts.3);
             for (value, uses) in uses {

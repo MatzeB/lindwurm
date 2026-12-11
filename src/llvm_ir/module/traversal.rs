@@ -111,7 +111,7 @@ impl Module {
     fn operand_iter_for_owner(&self, owner: OperandOwner) -> Result<OwnerOperands<'_>, IrError> {
         Ok(match owner {
             OperandOwner::Instruction(id) => {
-                OwnerOperands::Slots(self.instruction(id)?.operands.iter())
+                OwnerOperands::Slots(self.instruction(id)?.operands().iter())
             }
             OperandOwner::Global(id) => OwnerOperands::Single(self.global(id)?.initializer),
             OperandOwner::Function(id) => OwnerOperands::Function(self.function(id)?.data.iter()),

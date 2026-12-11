@@ -1,5 +1,5 @@
 use super::{
-    Attribute, AttributeKind, Instruction, InstructionOperands, IrError, Module,
+    Attribute, AttributeKind, InstructionOperands, InstructionRef, IrError, Module,
     NamedTypeDefinition, NamedTypeId, Opcode, Type, TypeName, TypeRef,
 };
 use crate::hash::HashSet;
@@ -60,7 +60,12 @@ impl Module {
             attributes.extend(&function.return_attributes);
             attributes.extend(function.argument_attributes.iter().flatten());
         }
-        for instruction in self.instructions.iter().flatten() {
+        for instruction in self
+            .instructions
+            .iter()
+            .flatten()
+            .map(|i| self.instruction_ref(i))
+        {
             if let Some(properties) = instruction.call_properties() {
                 attributes.extend(&properties.attributes);
                 attributes.extend(&properties.return_attributes);
@@ -102,7 +107,7 @@ impl Module {
 
     pub(super) fn verify_instruction_sizedness(
         &self,
-        instruction: &Instruction,
+        instruction: InstructionRef<'_>,
     ) -> Result<(), IrError> {
         let ty = match instruction.opcode {
             Opcode::Alloca => {

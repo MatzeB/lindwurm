@@ -60,7 +60,7 @@ impl Module {
 
     fn convergence_token_for_instruction(
         &self,
-        instruction: &Instruction,
+        instruction: InstructionRef<'_>,
     ) -> Result<Option<InstructionId>, IrError> {
         let properties = instruction.call_properties().ok_or(IrError::InvalidCall)?;
         let mut bundles = properties
@@ -107,7 +107,7 @@ impl Module {
     // bitcast and does not require getCalledFunction's prototype equality.
     pub(super) fn call_has_control_attribute(
         &self,
-        instruction: &Instruction,
+        instruction: InstructionRef<'_>,
         kind: AttributeKind,
     ) -> Result<bool, IrError> {
         let properties = instruction.call_properties().ok_or(IrError::InvalidCall)?;

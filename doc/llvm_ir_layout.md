@@ -81,8 +81,18 @@ Sources:
 1. **32-bit handles.** `handle!` makes `{ slot: Index }`, plus the module tag in debug builds;
    tables grow through `Index::try_from(len).expect(..)`. Handles hash by their row only, so a
    hash map of handles has the same order in debug and release builds.
-2. Typed accessors over `InstructionData`; the large kinds move to per-module side tables, so
-   that `Instruction` has a fixed size. Attribute lists interned.
+2. **Side tables for the large kinds.** `Instruction` keeps a private `Payload`
+   (`module/payloads.rs`): flags, casts, compares, fences and catchswitch data inline, and for
+   GEPs, aggregate indices, allocas, loads and stores, cmpxchg, atomicrmw, landing pads and calls
+   a row of the kind's table in the module's `Payloads`. `Module::instruction` returns an
+   `InstructionRef`, the instruction together with those tables, whose accessors
+   (`call_properties()`, `gep_properties()`, ...) borrow the row; `data()` assembles an owned
+   `InstructionData` for the places that match on all kinds. A row belongs to one instruction
+   (`Payload` is not `Clone`); changing an instruction's data writes its row in place when the
+   kind stays the same and takes a new row otherwise. A failed edit truncates the tables to
+   where they were and puts a saved row back, so it leaves no trace. Attribute lists are not
+   interned yet: they sit in the call rows, out of the instruction, and interning them is left
+   for a later step.
 3. The operand pool with intrusive use lists.
 
 ## Measurements
@@ -94,3 +104,4 @@ and with `--stop-after=isel.llvm2mir.llvm2mir`; peak memory is macOS's peak foot
 |---|---|---|---|---|---|---|---|---|
 | before (rusty `f11a2e7c`) | 272 | 160 | 56 | 96 | 16 | 567 MB | 4.67 s | 9.7–11.2 s |
 | 1. 32-bit handles | 240 | 144 | 24 | 96 | 4 | 487 MB | 4.64 s | 8.2 s |
+| 2. side tables for the large kinds | 80 | 144 | 24 | 96 | 4 | 472 MB | 4.25 s | 7.4 s |

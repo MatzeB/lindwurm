@@ -19,12 +19,12 @@ impl Module {
         let left = self.instruction(left)?;
         let right = self.instruction(right)?;
         if left.opcode != right.opcode
-            || left.data != right.data
+            || !left.same_data(right)
             || left.operands.len() != right.operands.len()
         {
             return Ok(false);
         }
-        let result_type = |instruction: &Instruction| {
+        let result_type = |instruction: InstructionRef<'_>| {
             instruction
                 .result
                 .map(|v| self.value(v).map(|v| &v.ty))
@@ -71,10 +71,10 @@ impl Module {
     }
 }
 
-fn metadata(instruction: &Instruction) -> HashMap<(&[u8], MetadataId), usize> {
+fn metadata(instruction: InstructionRef<'_>) -> HashMap<(&[u8], MetadataId), usize> {
     let mut entries = HashMap::default();
     for attachment in instruction
-        .metadata
+        .metadata()
         .iter()
         .filter(|m| m.kind.as_bytes() != b"dbg")
     {

@@ -71,7 +71,7 @@ fn unsupported<T>(message: impl Into<String>) -> Result<T, Error> {
 /// The generic opcode an LLVM instruction becomes.
 fn instruction_op(
     llvm: &LlvmModule,
-    data: &crate::llvm_ir::Instruction,
+    data: crate::llvm_ir::InstructionRef<'_>,
 ) -> Result<Option<GenericOp>, Error> {
     if data.opcode == Opcode::GetElementPtr && data.gep_properties().is_some_and(|p| p.ptr_add) {
         return Ok(Some(GenericOp::PtrAdd));
@@ -1796,7 +1796,7 @@ fn instruction_properties(
     op: GenericOp,
 ) -> Result<OperationProperties, Error> {
     let data = llvm.instruction(instruction)?;
-    let flags = flags_of(data.data());
+    let flags = data.small_data().map_or(Flags(0), |data| flags_of(&data));
     let mut fields = Fields::default();
     let none = |fields: &mut Fields| fields.set_if("flags", flags.0 != 0, || flags.to_data());
     match op.info().props {

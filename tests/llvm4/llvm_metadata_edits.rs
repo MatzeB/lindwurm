@@ -91,7 +91,7 @@ fn replacement_removal_and_noops_preserve_order_nodes_and_instruction_identity()
         .attach_instruction_metadata(id, "new".into(), original[1].node)
         .unwrap();
     assert_eq!(module.instruction(id).unwrap().result, result);
-    assert_eq!(module.instruction(id).unwrap().data(), &data);
+    assert_eq!(module.instruction(id).unwrap().data(), data);
     assert_eq!(module.instruction(id).unwrap().operands(), slots);
     stable(&module);
 }

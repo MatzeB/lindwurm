@@ -77,7 +77,12 @@ impl Module {
         for (_, function) in self.functions() {
             roots.extend(function.metadata.iter().map(|a| a.node));
         }
-        for instruction in self.instructions.iter().flatten() {
+        for instruction in self
+            .instructions
+            .iter()
+            .flatten()
+            .map(|i| self.instruction_ref(i))
+        {
             roots.extend(instruction.metadata.iter().map(|a| a.node));
         }
         for node in roots {
@@ -137,7 +142,12 @@ impl Module {
                 self.check_metadata_node_class(attachment.node, false)?;
             }
         }
-        for instruction in self.instructions.iter().flatten() {
+        for instruction in self
+            .instructions
+            .iter()
+            .flatten()
+            .map(|i| self.instruction_ref(i))
+        {
             for attachment in &instruction.metadata {
                 self.check_metadata_node_class(attachment.node, false)?;
             }

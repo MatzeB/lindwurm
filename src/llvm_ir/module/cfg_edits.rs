@@ -47,10 +47,10 @@ impl Module {
             destination == target && index == occurrence
         })?;
         self.apply_phi_edge_plans(plans)?;
+        self.set_instruction_data(terminator, InstructionData::Plain)?;
         let instruction = self.instructions[terminator.slot()].as_mut().unwrap();
         let old = std::mem::replace(&mut instruction.operands, vec![edge]);
         instruction.opcode = Opcode::Br;
-        instruction.data = InstructionData::Plain;
         instruction.metadata.retain(|attachment| {
             matches!(
                 attachment.kind.as_bytes(),
