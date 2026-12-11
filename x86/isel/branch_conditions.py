@@ -48,13 +48,14 @@ _THREE = frozenset(
 
 def latency(operation: Operation) -> int:
     """Roughly what x86's TTI reports as TCK_Latency: 4 for a load (the
-    generic estimate), 3 for floating-point arithmetic and selects and for
+    generic estimate) and a floating-point comparison (`cmpsd`, also with
+    AVX-512), 3 for floating-point arithmetic and selects and for
     integer multiplication, nothing for casts that need no instruction and
     addresses that fold into their users, 1 for the rest."""
     name = operation.name
     if name in _FREE:
         return 0
-    if name is ops.I_Load:
+    if name is ops.I_Load or name is ops.I_FCmp:
         return 4
     if name in (ops.I_UDiv, ops.I_SDiv, ops.I_URem, ops.I_SRem):
         return 20

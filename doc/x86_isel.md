@@ -2855,9 +2855,15 @@ with LLVM's `x86-br-merging-*` defaults without CCMP: a budget of 2 latency
 units for what only the right-hand part needs, 3 for an `and` of two
 equality tests, never for an `or` of two equality tests, and a split
 wherever the branch probably needs only the first part. `latency()`
-approximates LLVM's TCK_Latency costs: 4 for a load, 3 for floating-point
-arithmetic and selects and integer multiplication, 0 for casts that need no
-instruction and for address arithmetic, 1 otherwise. See `doc/isel.md`.
+approximates LLVM's TCK_Latency costs: 4 for a load and a floating-point
+comparison, 3 for floating-point arithmetic and selects and integer
+multiplication, 0 for casts that need no instruction and for address
+arithmetic, 1 otherwise. See `doc/isel.md`. A floating-point comparison
+on the right is thus never worth computing along: folly's
+`tryTo<float>(double)` tests `!isinf(x) && fabs(x) > FLT_MAX`, which
+became `setne`, `setp`, `or`, `seta`, `and` and one branch, a longer chain
+than LLVM's two branches, the first on an integer test of the bits
+(`expand_infinity_compare()`, doc/intrinsic_lowering.md).
 
 SQLite's `patternCompare` illustrates why cross-block comparison leaves
 matter. Its branch on `(%escaped != 0) | (%escape != %character)` reuses

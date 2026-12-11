@@ -8,6 +8,8 @@ that precondition. Callee/type checks still select among the expansion families.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from ir.ir import Block, Operation, Value
 from isel import generic_ops
 from isel import matchers as g
@@ -1062,6 +1064,66 @@ def expand_is_fpclass(value: Operation) -> Value | None:
             BinOpProperties(),
         )
     return result
+
+
+# What a comparison of a magnitude with +infinity becomes on its bits.
+_INFINITY_TESTS = {
+    Predicate.OEQ: Predicate.EQ,
+    Predicate.UNE: Predicate.NE,
+    Predicate.UEQ: Predicate.UGE,
+    Predicate.ONE: Predicate.ULT,
+}
+
+
+def fabs_source(value: Value) -> Value | None:
+    """x where `value` is `llvm.fabs(x)` of a `float` or `double`."""
+    if not g.matches(value, generic_ops.I_BuiltinCall) or g.operation(value).props(
+        BuiltinCallProperties
+    ).callee_name not in ("llvm.fabs.f32", "llvm.fabs.f64"):
+        return None
+    return g.call_arguments(g.operation(value))[0]
+
+
+def expand_infinity_compare(
+    value: Operation, absolute_source: Callable[[Value], Value | None] = fabs_source
+) -> Value | None:
+    """`fcmp oeq/une/ueq/one (fabs x), +inf` of a `float` or `double` as an
+    integer comparison of x's bits without the sign with those of infinity,
+    as LLVM's SimplifySetCC() makes it an IS_FPCLASS test: `isinf(x)` is
+    `(bits & 0x7fff...) == 0x7ff0...`, a NaN magnitude lies above infinity's.
+    That spares the floating-point comparison its parity test and the
+    `fabs` its constant. `absolute_source` gives the x of a magnitude, a
+    target's form of `fabs` too."""
+    predicate = _INFINITY_TESTS.get(value.props(CompareProperties).pred)
+    magnitude, bound = g.data_inputs(value)
+    typ = g.value_type(magnitude)
+    if predicate is None or typ not in (typ_float, typ_double):
+        return None
+    bits = 32 if typ is typ_float else 64
+    mantissa = 23 if bits == 32 else 52
+    infinity = ((1 << (bits - mantissa - 1)) - 1) << mantissa
+    if g.float_constant_bits(bound) != infinity:
+        return None
+    source = absolute_source(magnitude)
+    if source is None:
+        return None
+    block = value.block
+    integer = IntegerType(bits)
+    pattern = build_value(
+        block,
+        generic_ops.I_BitCast,
+        integer,
+        (source,),
+        CastProperties(),
+    )
+    masked = build_value(
+        block,
+        generic_ops.I_And,
+        integer,
+        (pattern, build_iconst(function_of(block), integer, (1 << (bits - 1)) - 1)),
+        BinOpProperties(),
+    )
+    return _compare(block, predicate, masked, infinity)
 
 
 def expand_abs_difference(value: Operation) -> Value | None:

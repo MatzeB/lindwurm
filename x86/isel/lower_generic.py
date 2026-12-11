@@ -37,6 +37,7 @@ from isel.expand import (
     expand_deposit_extract,
     expand_float_minmax,
     expand_fmuladd,
+    expand_infinity_compare,
     expand_integer_intrinsic,
     expand_is_fpclass,
     expand_minmax,
@@ -45,6 +46,7 @@ from isel.expand import (
     expand_odd_bit_count,
     expand_odd_bitreverse,
     expand_three_way_compare,
+    fabs_source,
 )
 from isel.fma_negation import fold_fma_negations
 from isel.generic_build import (
@@ -601,6 +603,29 @@ R_EXPAND_OVERFLOW = RewriteRule(
 R_EXPAND_IS_FPCLASS = RewriteRule(
     partial(_expand_intrinsic, expand=expand_is_fpclass),
     callees=("llvm.is.fpclass.f32", "llvm.is.fpclass.f64"),
+)
+
+
+def _absolute_source(value: Value) -> Value | None:
+    """x of `fabs(x)`, as the call or as the `I_FloatAbs` it lowers to."""
+    if not g.matches(value, I_FloatAbs):
+        return fabs_source(value)
+    source, mask = g.data_inputs(g.operation(value))
+    bits = 32 if g.value_type(source) is typ_float else 64
+    return source if g.float_constant_bits(mask) == (1 << (bits - 1)) - 1 else None
+
+
+def _expand_infinity_compare(_ctx: RewriteContext, operation: Operation) -> bool:
+    """`fcmp (fabs x), +inf` as an integer test of x's bits."""
+    replacement = expand_infinity_compare(operation, _absolute_source)
+    if replacement is None:
+        return False
+    replace_pure(operation, replacement)
+    return True
+
+
+R_EXPAND_INFINITY_COMPARE = RewriteRule(
+    _expand_infinity_compare, operations=(ops.I_FCmp,)
 )
 R_EXPAND_FLOAT_MINMAX = RewriteRule(
     partial(_expand_intrinsic, expand=expand_float_minmax),
@@ -1845,6 +1870,7 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
         R_EXPAND_PTRMASK,
         R_EXPAND_OVERFLOW,
         R_EXPAND_IS_FPCLASS,
+        R_EXPAND_INFINITY_COMPARE,
         R_EXPAND_FLOAT_MINMAX,
         # Before the expansion, which would make their RMWs loops.
         R_ATOMIC_BIT_TEST,

@@ -1,0 +1,191 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// infinity_compare.ll from the transfer to emission: isinf() and isfinite()
+// as integer tests of the bits, and the split branch of folly::tryTo<float>.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @llvm.fabs.f64(double)
+declare float @llvm.fabs.f32(float)
+declare void @fail()
+declare i32 @isinf_f64(double)
+declare i32 @not_isinf_f32(float)
+declare i32 @isfinite_f64(double)
+declare i32 @inf_or_nan_f32(float)
+declare i32 @plus_inf_f64(double)
+declare float @narrow(double)
+}
+g = import generic
+func @isinf_f64 {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:state = g.arbitrary_state
+    %a:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.fabs.f64", function_type=llvm<"double (double)">] %x, %1
+    %3:llvm<double> = g.fconst [inf]
+    %c:llvm<i1> = g.fcmp [pred=$g.oeq] %a, %3
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// isinf_f64:
+// 	.cfi_startproc
+// 	movq	%xmm0, %rax
+// 	movabsq	$9223372036854775807, %rcx
+// 	andq	%rcx, %rax
+// 	movabsq	$9218868437227405312, %rcx
+// 	cmpq	%rcx, %rax
+// 	sete	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @not_isinf_f32 {
+  ^entry(%0:state, %x:llvm<float>):
+    %1:state = g.arbitrary_state
+    %a:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.fabs.f32", function_type=llvm<"float (float)">] %x, %1
+    %3:llvm<float> = g.fconst [inf]
+    %c:llvm<i1> = g.fcmp [pred=$g.une] %a, %3
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// not_isinf_f32:
+// 	.cfi_startproc
+// 	movd	%xmm0, %eax
+// 	andl	$2147483647, %eax
+// 	cmpl	$2139095040, %eax
+// 	setne	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @isfinite_f64 {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:state = g.arbitrary_state
+    %a:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.fabs.f64", function_type=llvm<"double (double)">] %x, %1
+    %3:llvm<double> = g.fconst [inf]
+    %c:llvm<i1> = g.fcmp [pred=$g.one] %a, %3
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// isfinite_f64:
+// 	.cfi_startproc
+// 	movq	%xmm0, %rax
+// 	movabsq	$9223372036854775807, %rcx
+// 	andq	%rcx, %rax
+// 	movabsq	$9218868437227405312, %rcx
+// 	cmpq	%rcx, %rax
+// 	setb	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @inf_or_nan_f32 {
+  ^entry(%0:state, %x:llvm<float>):
+    %1:state = g.arbitrary_state
+    %a:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.fabs.f32", function_type=llvm<"float (float)">] %x, %1
+    %3:llvm<float> = g.fconst [inf]
+    %c:llvm<i1> = g.fcmp [pred=$g.ueq] %a, %3
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// inf_or_nan_f32:
+// 	.cfi_startproc
+// 	movd	%xmm0, %eax
+// 	andl	$2147483647, %eax
+// 	cmpl	$2139095040, %eax
+// 	setae	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @plus_inf_f64 {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [inf]
+    %c:llvm<i1> = g.fcmp [pred=$g.oeq] %x, %1
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// plus_inf_f64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	xorl	%ecx, %ecx
+// 	ucomisd	.Lconst.plus_inf_f64.f64.7ff0000000000000(%rip), %xmm0
+// 	sete	%al
+// 	setnp	%cl
+// 	andl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.plus_inf_f64.f64.7ff0000000000000:
+// 	.quad	9218868437227405312
+// ```
+func @narrow {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:state = g.arbitrary_state
+    %a:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.fabs.f64", function_type=llvm<"double (double)">] %x, %1
+    %3:llvm<double> = g.fconst [inf]
+    %finite:llvm<i1> = g.fcmp [pred=$g.une] %a, %3
+    %4:llvm<double> = g.fconst [0x1.fffffep+127]
+    %big:llvm<i1> = g.fcmp [pred=$g.ogt] %a, %4
+    %both:llvm<i1> = g.and %finite, %big
+    %fail:llvm<ptr> = g.global [@fail]
+    g.br [probabilities=(0x40000000, 0x40000000)] %both
+    > ^overflow %0
+    > ^done %0
+  ^overflow(%5:state):
+    %6:state = g.call [function_type=llvm<"void ()">] %fail, %5
+    g.br
+    > ^done %6
+  ^done(%7:state):
+    %f:llvm<float> = g.fptrunc %x
+    g.return
+    > ^exit %7, %f
+  ^exit(%8:state, %9:llvm<float>):
+}
+// ```output
+// narrow:
+// 	.cfi_startproc
+// 	movq	%xmm0, %rax
+// 	movabsq	$9223372036854775807, %rcx
+// 	andq	%rcx, %rax
+// 	movabsq	$9218868437227405312, %rcx
+// 	cmpq	%rcx, %rax
+// 	je	.LBB5_4
+// 	movsd	.Lconst.narrow.f64.7fffffffffffffff(%rip), %xmm1
+// 	andps	%xmm0, %xmm1
+// 	ucomisd	.Lconst.narrow.f64.47efffffe0000000(%rip), %xmm1
+// 	cvtsd2ss	%xmm0, %xmm0
+// 	jbe	.LBB5_3
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movups	%xmm0, (%rsp)
+// 	callq	fail@PLT
+// 	movups	(%rsp), %xmm0
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB5_3:
+// 	retq
+// .LBB5_4:
+// 	cvtsd2ss	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.narrow.f64.7fffffffffffffff:
+// 	.quad	9223372036854775807
+// .section	.rodata
+// .Lconst.narrow.f64.47efffffe0000000:
+// 	.quad	5183643170566569984
+// ```
