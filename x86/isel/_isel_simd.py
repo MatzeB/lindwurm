@@ -29,6 +29,7 @@ from ._isel_vectors import (
     vector_form,
 )
 from .isel_context import X86ISel
+from .masked_conversions import canonical_conversion
 from .simd_intrinsics import SIMD_INTRINSICS, SimdIntrinsic, SimdKind
 
 
@@ -55,8 +56,20 @@ def select_simd_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value:
     block = isel_parent(ctx, call)
     op = intrinsic.op
     kind = intrinsic.kind
+    if kind is SimdKind.CONVERT_IMMEDIATE:
+        source, immediate = arguments
+        value = g.int_constant(immediate)
+        if value is None:
+            raise ValueError(f"{name} needs a constant rounding control")
+        operation = new_mi_operation(op, block, op.properties_type(src2=value & 0xFF))
+        isel._isel_reg_op(ctx, operation, op.OP_src1, source)
+        return add_reg_res(operation, op.RES_dst)
     if kind is SimdKind.CONVERT:
-        (source,) = arguments
+        # The masked AVX-512 form converts all lanes in the current
+        # rounding mode (x86/isel/masked_conversions.py).
+        source = arguments[0]
+        if len(arguments) > 1 and not canonical_conversion(call):
+            raise ValueError(f"{name} must convert all lanes in the current mode")
         match = _foldable_load(ctx, source, hoist_consumer=call)
         if match is None:
             return isel._register_move(ctx, block, op, source)
@@ -130,6 +143,10 @@ _PERMUTE_MEMORY = {
 _CONVERT_MEMORY = {
     ins.I_VCVTTPD2DQYrr: ins.I_VCVTTPD2DQYrm,
     ins.I_VCVTTPS2DQYrr: ins.I_VCVTTPS2DQYrm,
+    ins.I_VCVTPS2DQYrr: ins.I_VCVTPS2DQYrm,
+    ins.I_VCVTPS2DQZrr: ins.I_VCVTPS2DQZrm,
+    ins.I_VCVTPH2PSYrr: ins.I_VCVTPH2PSYrm,
+    ins.I_VCVTPH2PSZrr: ins.I_VCVTPH2PSZrm,
 }
 
 

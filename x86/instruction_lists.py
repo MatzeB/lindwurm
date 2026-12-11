@@ -666,6 +666,7 @@ VEX_SAME_INPUTS: frozendict[MIOperationName, MIOperationName] = frozendict(
         ins.I_CVTPD2PSrr: ins.I_VCVTPD2PSrr,
         ins.I_CVTTPS2DQrr: ins.I_VCVTTPS2DQrr,
         ins.I_CVTTPD2DQrr: ins.I_VCVTTPD2DQrr,
+        ins.I_CVTPS2DQrr: ins.I_VCVTPS2DQrr,
         # The target intrinsics of x86/isel/simd_intrinsics.py.
         ins.I_PSLLWrr: ins.I_VPSLLWrr,
         ins.I_PSLLDrr: ins.I_VPSLLDrr,

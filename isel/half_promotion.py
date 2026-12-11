@@ -1,0 +1,262 @@
+"""`half` and `bfloat` as their i16 bits in generic MIR, for a target without
+arithmetic of them, as LLVM's SoftPromoteHalf type action does.
+
+A target that has no 16-bit floating-point registers holds these values as
+integers: loads and stores move i16, `bitcast` to and from i16 goes away,
+and what computes with them converts to `float` and back:
+
+    %h = load half, ptr %p                %b = load i16, ptr %p
+    %f = fpext half %h to double     ->   %f = fpext float (to_float %b) to double
+    %c = fcmp olt half %h, %g             %c = fcmp olt float (fpext %h), (fpext %g)
+
+The conversions are the target's (`HalfConversions`): by default the
+integer arithmetic of isel/half_bits.py, `to_float()` and `from_float()`;
+an instruction where the target has one, as x86's F16C. `fptrunc` of a
+`float` rounds once; one of a `double` would round twice through `float`
+and stays unsupported, as do vectors the target converts no lanes of.
+`fcmp` compares the exact `float` values. Values of other kinds
+(arguments, returns, block arguments, selects of `half`) keep their type.
+`half_promotion_rules()` gives the rewrite rules.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from functools import partial
+
+from ir.ir import Block, Operation, Value
+from ir.mutate import invalidate_operation, replace_uses_with
+from isel import generic_ops as ops
+from isel import matchers as g
+from isel.generic_build import (
+    build_iconst,
+    build_poison,
+    build_value,
+    build_values,
+    function_of,
+)
+from isel.generic_ops import CastProperties, CompareProperties, LoadProperties
+from isel.half_bits import HALF_TYPES, from_float, to_float
+from isel.rewrite import RewriteContext, RewriteRule
+from isel.rewrite_utils import replace_pure
+from llvm_ir.types import IntegerType, Type, VectorType, typ_float
+from mir.mioperation import MIOperationProperties
+from mir.mistate import type_state
+
+_I16 = IntegerType(16)
+
+
+def _no_vectors(_block: Block, _typ: Type, _bits: Value) -> Value | None:
+    return None
+
+
+@dataclass(frozen=True, slots=True)
+class HalfConversions:
+    """How the target converts: `to_float(block, typ, bits)` gives the
+    `float` of the i16 `bits` of a `typ` (`half` or `bfloat`) value,
+    `from_float(block, typ, value)` the i16 bits nearest to a `float`, and
+    `vector_to_float(block, typ, bits)` the `<N x float>` of `<N x i16>`
+    `bits`, or None where it has no conversion of those lanes."""
+
+    to_float: Callable[[Block, Type, Value], Value] = to_float
+    from_float: Callable[[Block, Type, Value], Value] = from_float
+    vector_to_float: Callable[[Block, Type, Value], Value | None] = _no_vectors
+
+
+def _element(typ: Type) -> Type:
+    return typ.element_type if isinstance(typ, VectorType) else typ
+
+
+def _bits_type(typ: Type) -> Type:
+    if isinstance(typ, VectorType):
+        return VectorType(_I16, typ.num_elements)
+    return _I16
+
+
+def _is_half(typ: Type) -> bool:
+    return _element(typ) in HALF_TYPES
+
+
+def bits_of(block: Block, value: Value) -> Value:
+    """The i16 bits, or lanes of them, of a `half` or `bfloat` `value`: what
+    a bitcast made it from where that has the bits' width, poison for an
+    undefined value, a scalar constant's encoding, else a bitcast."""
+    typ = _bits_type(g.value_type(value))
+    if g.matches(value, ops.I_BitCast):
+        source = g.input_value(value, 0)
+        if g.value_type(source) == typ:
+            return source
+        value = source
+    if g.is_undef_or_poison(value):
+        return build_poison(function_of(block), typ)
+    encoding = g.float_constant_bits(value)
+    if encoding is not None and typ == _I16:
+        signed = encoding - (1 << 16) if encoding >> 15 else encoding
+        return build_iconst(function_of(block), _I16, signed)
+    return build_value(block, ops.I_BitCast, typ, (value,), CastProperties())
+
+
+def _from_bits(block: Block, typ: Type, bits: Value) -> Value:
+    return build_value(block, ops.I_BitCast, typ, (bits,), CastProperties())
+
+
+def _drop_unread(value: Value) -> None:
+    """Remove the pure operation of `value` once nothing reads it: a
+    `half` value left behind must not reach the target's type checks."""
+    if (
+        isinstance(value.owner, Operation)
+        and value.owner.name in (ops.I_BitCast, ops.I_ShuffleVector)
+        and not any(result.uses for result in value.owner.results)
+    ):
+        invalidate_operation(value.owner)
+
+
+def _promote_load(_ctx: RewriteContext, load: Operation) -> bool:
+    typ = g.value_type(load.results[0])
+    if not _is_half(typ):
+        return False
+    pointer, state = (operand.value for operand in load.operands)
+    bits, new_state = build_values(
+        load.block,
+        ops.I_Load,
+        (_bits_type(typ), type_state),
+        (pointer, state),
+        load.props(LoadProperties),
+    )
+    replace_uses_with(load.results[0], _from_bits(load.block, typ, bits))
+    replace_uses_with(load.results[1], new_state)
+    invalidate_operation(load)
+    return True
+
+
+def _promote_store(_ctx: RewriteContext, store: Operation) -> bool:
+    value = store.operands[0].value
+    if g.value_type(value) not in HALF_TYPES:
+        return False
+    store.operands[0].set(bits_of(store.block, value))
+    return True
+
+
+def _promote_fpext(
+    conversions: HalfConversions, _ctx: RewriteContext, extend: Operation
+) -> bool:
+    source = extend.operands[0].value
+    typ = g.value_type(source)
+    if not _is_half(typ):
+        return False
+    block = extend.block
+    bits = bits_of(block, source)
+    if isinstance(typ, VectorType):
+        result = conversions.vector_to_float(block, typ, bits)
+        if result is None:
+            return False
+        wide: Type = VectorType(typ_float, typ.num_elements)
+    else:
+        result = conversions.to_float(block, typ, bits)
+        wide = typ_float
+    target = g.value_type(extend.results[0])
+    if target != wide:
+        result = build_value(block, ops.I_FPExt, target, (result,), CastProperties())
+    replace_pure(extend, result)
+    _drop_unread(source)
+    return True
+
+
+def _promote_fptrunc(
+    conversions: HalfConversions, _ctx: RewriteContext, truncate: Operation
+) -> bool:
+    typ = g.value_type(truncate.results[0])
+    source = truncate.operands[0].value
+    if typ not in HALF_TYPES or g.value_type(source) is not typ_float:
+        return False
+    bits = conversions.from_float(truncate.block, typ, source)
+    replace_pure(truncate, _from_bits(truncate.block, typ, bits))
+    return True
+
+
+def _promote_fcmp(_ctx: RewriteContext, compare: Operation) -> bool:
+    """`fcmp` of the two values extended to `float`, which holds them
+    exactly; the extensions become conversions in their turn."""
+    first, second = g.data_inputs(compare)
+    typ = g.value_type(first)
+    if not _is_half(typ):
+        return False
+    block = compare.block
+    wide: Type = (
+        VectorType(typ_float, typ.num_elements)
+        if isinstance(typ, VectorType)
+        else typ_float
+    )
+    first, second = (
+        build_value(block, ops.I_FPExt, wide, (value,), CastProperties())
+        for value in (first, second)
+    )
+    replace_pure(
+        compare,
+        build_value(
+            block,
+            ops.I_FCmp,
+            g.value_type(compare.results[0]),
+            (first, second),
+            compare.props(CompareProperties),
+        ),
+    )
+    return True
+
+
+def _promote_shuffle(_ctx: RewriteContext, shuffle: Operation) -> bool:
+    """A shuffle of `half` lanes moves their bits."""
+    typ = g.value_type(shuffle.results[0])
+    if not _is_half(typ):
+        return False
+    first, second, indices = g.data_inputs(shuffle)
+    block = shuffle.block
+    bits = build_value(
+        block,
+        ops.I_ShuffleVector,
+        _bits_type(typ),
+        (bits_of(block, first), bits_of(block, second), indices),
+        shuffle.props(MIOperationProperties),
+    )
+    replace_pure(shuffle, _from_bits(block, typ, bits))
+    for value in (first, second):
+        _drop_unread(value)
+    return True
+
+
+def _fold_bits(_ctx: RewriteContext, bitcast: Operation) -> bool:
+    """`bitcast (bitcast x to half) to i16` is x, and so for lanes; one
+    of a vector of another kind becomes a bitcast of it, the `half` one
+    left unread."""
+    source = bitcast.operands[0].value
+    if not _is_half(g.value_type(source)) or not g.matches(source, ops.I_BitCast):
+        return False
+    inner = g.input_value(source, 0)
+    if g.value_type(inner) == g.value_type(bitcast.results[0]):
+        replace_pure(bitcast, inner)
+    else:
+        bitcast.operands[0].set(inner)
+    if not g.operation(source).results[0].uses:
+        invalidate_operation(g.operation(source))
+    return True
+
+
+def half_promotion_rules(
+    conversions: HalfConversions | None = None,
+) -> tuple[RewriteRule[RewriteContext], ...]:
+    """The rules that hold `half` and `bfloat` as bits, converting with
+    `conversions`, by default `HalfConversions()`."""
+    if conversions is None:
+        conversions = HalfConversions()
+    return (
+        RewriteRule(_promote_load, operations=(ops.I_Load,)),
+        RewriteRule(_promote_store, operations=(ops.I_Store,)),
+        RewriteRule(partial(_promote_fpext, conversions), operations=(ops.I_FPExt,)),
+        RewriteRule(
+            partial(_promote_fptrunc, conversions), operations=(ops.I_FPTrunc,)
+        ),
+        RewriteRule(_promote_fcmp, operations=(ops.I_FCmp,)),
+        RewriteRule(_promote_shuffle, operations=(ops.I_ShuffleVector,)),
+        RewriteRule(_fold_bits, operations=(ops.I_BitCast,)),
+    )

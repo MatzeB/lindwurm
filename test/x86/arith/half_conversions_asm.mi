@@ -1,0 +1,396 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// half_conversions.ll from the transfer to emission: half held as i16,
+// converted by integer arithmetic or by F16C's vcvtph2ps and vcvtps2ph.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare float @soft_ext(i16)
+declare float @f16c_ext(i16) #0
+declare double @soft_ext_double(ptr)
+declare double @f16c_ext_double(ptr) #0
+declare i16 @soft_trunc(float)
+declare void @f16c_trunc(ptr, float) #0
+declare i32 @soft_less(ptr, ptr)
+declare i32 @f16c_unordered_or_equal(ptr, ptr) #0
+declare i32 @soft_not_one(i16)
+declare void @f16c_ext8(ptr, ptr) #0
+declare void @f16c_ext4(ptr, ptr) #0
+declare void @f16c_ext16(ptr, ptr) #0
+attributes #0 = { "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma" }
+}
+g = import generic
+func @soft_ext {
+  ^entry(%0:state, %x:llvm<i16>):
+    %h:llvm<half> = g.bitcast %x
+    %f:llvm<float> = g.fpext %h
+    g.return
+    > ^exit %0, %f
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// soft_ext:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	andl	$32767, %eax
+// 	shll	$13, %eax
+// 	movl	%eax, %ecx
+// 	andl	$260046848, %ecx
+// 	cmpl	$260046848, %ecx
+// 	leal	939524096(%rax), %edx
+// 	leal	1879048192(%rax), %esi
+// 	cmovel	%esi, %edx
+// 	testl	%ecx, %ecx
+// 	leal	947912704(%rax), %eax
+// 	movd	%eax, %xmm0
+// 	subss	.Lconst.soft_ext.f32.38800000(%rip), %xmm0
+// 	movd	%xmm0, %eax
+// 	cmovel	%eax, %edx
+// 	andl	$32768, %edi
+// 	shll	$16, %edi
+// 	orl	%edi, %edx
+// 	movd	%edx, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.soft_ext.f32.38800000:
+// 	.long	947912704
+// ```
+func @f16c_ext {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %x:llvm<i16>):
+    %h:llvm<half> = g.bitcast %x
+    %f:llvm<float> = g.fpext %h
+    g.return
+    > ^exit %0, %f
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// f16c_ext:
+// 	.cfi_startproc
+// 	vmovd	%edi, %xmm0
+// 	vcvtph2ps	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @soft_ext_double {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %h:llvm<half>, %1:state = g.load %p, %0
+    %f:llvm<double> = g.fpext %h
+    g.return
+    > ^exit %1, %f
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// soft_ext_double:
+// 	.cfi_startproc
+// 	movzwl	(%rdi), %edi
+// 	movl	%edi, %eax
+// 	andl	$32767, %eax
+// 	shll	$13, %eax
+// 	movl	%eax, %ecx
+// 	andl	$260046848, %ecx
+// 	cmpl	$260046848, %ecx
+// 	leal	939524096(%rax), %edx
+// 	leal	1879048192(%rax), %esi
+// 	cmovel	%esi, %edx
+// 	testl	%ecx, %ecx
+// 	leal	947912704(%rax), %eax
+// 	movd	%eax, %xmm0
+// 	subss	.Lconst.soft_ext_double.f32.38800000(%rip), %xmm0
+// 	movd	%xmm0, %eax
+// 	cmovel	%eax, %edx
+// 	andl	$32768, %edi
+// 	shll	$16, %edi
+// 	orl	%edi, %edx
+// 	movd	%edx, %xmm0
+// 	cvtss2sd	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.soft_ext_double.f32.38800000:
+// 	.long	947912704
+// ```
+func @f16c_ext_double {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %h:llvm<half>, %1:state = g.load %p, %0
+    %f:llvm<double> = g.fpext %h
+    g.return
+    > ^exit %1, %f
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// f16c_ext_double:
+// 	.cfi_startproc
+// 	movzwl	(%rdi), %edi
+// 	vmovd	%edi, %xmm0
+// 	vcvtph2ps	%xmm0, %xmm0
+// 	vcvtss2sd	%xmm0, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @soft_trunc {
+  ^entry(%0:state, %f:llvm<float>):
+    %h:llvm<half> = g.fptrunc %f
+    %b:llvm<i16> = g.bitcast %h
+    g.return
+    > ^exit %0, %b
+  ^exit(%1:state, %2:llvm<i16>):
+}
+// ```output
+// soft_trunc:
+// 	.cfi_startproc
+// 	movd	%xmm0, %eax
+// 	movl	%eax, %ecx
+// 	andl	$2147483647, %ecx
+// 	movd	%ecx, %xmm0
+// 	addss	.Lconst.soft_trunc.f32.3f000000(%rip), %xmm0
+// 	movd	%xmm0, %edx
+// 	subl	$1056964608, %edx
+// 	movl	%ecx, %esi
+// 	shrl	$13, %esi
+// 	andl	$1, %esi
+// 	leal	(%rcx,%rsi), %esi
+// 	addl	$-939520001, %esi
+// 	shrl	$13, %esi
+// 	cmpl	$947912704, %ecx
+// 	cmovbl	%edx, %esi
+// 	xorl	%edx, %edx
+// 	cmpl	$2139095040, %ecx
+// 	seta	%dl
+// 	shll	$9, %edx
+// 	cmpl	$1199570944, %ecx
+// 	leal	31744(%rdx), %edx
+// 	cmovael	%edx, %esi
+// 	andl	$2147483648, %eax
+// 	shrl	$16, %eax
+// 	orl	%esi, %eax
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.soft_trunc.f32.3f000000:
+// 	.long	1056964608
+// ```
+func @f16c_trunc {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %p:llvm<ptr>, %f:llvm<float>):
+    %h:llvm<half> = g.fptrunc %f
+    %1:state = g.store %h, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// f16c_trunc:
+// 	.cfi_startproc
+// 	vcvtps2ph	$4, %xmm0, %xmm0
+// 	vmovd	%xmm0, %eax
+// 	movw	%ax, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @soft_less {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<half>, %1:state = g.load %p, %0
+    %b:llvm<half>, %2:state = g.load %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %c:llvm<i1> = g.fcmp [pred=$g.olt] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// soft_less:
+// 	.cfi_startproc
+// 	movzwl	(%rsi), %esi
+// 	movl	%esi, %eax
+// 	andl	$32767, %eax
+// 	shll	$13, %eax
+// 	movl	%eax, %ecx
+// 	andl	$260046848, %ecx
+// 	cmpl	$260046848, %ecx
+// 	leal	939524096(%rax), %edx
+// 	leal	1879048192(%rax), %r8d
+// 	cmovel	%r8d, %edx
+// 	testl	%ecx, %ecx
+// 	leal	947912704(%rax), %eax
+// 	movd	%eax, %xmm0
+// 	movss	.Lconst.soft_less.f32.38800000(%rip), %xmm1
+// 	subss	%xmm1, %xmm0
+// 	movd	%xmm0, %eax
+// 	cmovel	%eax, %edx
+// 	andl	$32768, %esi
+// 	shll	$16, %esi
+// 	orl	%esi, %edx
+// 	movzwl	(%rdi), %edi
+// 	movl	%edi, %eax
+// 	andl	$32767, %eax
+// 	shll	$13, %eax
+// 	movl	%eax, %ecx
+// 	andl	$260046848, %ecx
+// 	cmpl	$260046848, %ecx
+// 	leal	939524096(%rax), %esi
+// 	leal	1879048192(%rax), %r8d
+// 	cmovel	%r8d, %esi
+// 	testl	%ecx, %ecx
+// 	leal	947912704(%rax), %eax
+// 	movd	%eax, %xmm0
+// 	subss	%xmm1, %xmm0
+// 	movd	%edx, %xmm1
+// 	movd	%xmm0, %eax
+// 	cmovel	%eax, %esi
+// 	andl	$32768, %edi
+// 	shll	$16, %edi
+// 	orl	%edi, %esi
+// 	movd	%esi, %xmm0
+// 	xorl	%eax, %eax
+// 	ucomiss	%xmm0, %xmm1
+// 	seta	%al
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.soft_less.f32.38800000:
+// 	.long	947912704
+// ```
+func @f16c_unordered_or_equal {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<half>, %1:state = g.load %p, %0
+    %b:llvm<half>, %2:state = g.load %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %c:llvm<i1> = g.fcmp [pred=$g.ueq] %a, %b
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// f16c_unordered_or_equal:
+// 	.cfi_startproc
+// 	movzwl	(%rdi), %edi
+// 	vmovd	%edi, %xmm0
+// 	vcvtph2ps	%xmm0, %xmm0
+// 	movzwl	(%rsi), %esi
+// 	vmovd	%esi, %xmm1
+// 	vcvtph2ps	%xmm1, %xmm1
+// 	xorl	%eax, %eax
+// 	vucomiss	%xmm1, %xmm0
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @soft_not_one {
+  ^entry(%0:state, %x:llvm<i16>):
+    %h:llvm<half> = g.bitcast %x
+    %1:llvm<half> = g.fconst [0x1p+0]
+    %c:llvm<i1> = g.fcmp [pred=$g.une] %h, %1
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// soft_not_one:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	andl	$32767, %eax
+// 	shll	$13, %eax
+// 	movl	%eax, %ecx
+// 	andl	$260046848, %ecx
+// 	cmpl	$260046848, %ecx
+// 	leal	939524096(%rax), %edx
+// 	leal	1879048192(%rax), %esi
+// 	cmovel	%esi, %edx
+// 	testl	%ecx, %ecx
+// 	leal	947912704(%rax), %eax
+// 	movd	%eax, %xmm0
+// 	subss	.Lconst.soft_not_one.f32.38800000(%rip), %xmm0
+// 	movd	%xmm0, %eax
+// 	cmovel	%eax, %edx
+// 	andl	$32768, %edi
+// 	shll	$16, %edi
+// 	orl	%edi, %edx
+// 	movd	%edx, %xmm0
+// 	xorl	%eax, %eax
+// 	xorl	%ecx, %ecx
+// 	ucomiss	.Lconst.soft_not_one.f32.3f800000(%rip), %xmm0
+// 	setne	%al
+// 	setp	%cl
+// 	orl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.soft_not_one.f32.38800000:
+// 	.long	947912704
+// .section	.rodata
+// .Lconst.soft_not_one.f32.3f800000:
+// 	.long	1065353216
+// ```
+func @f16c_ext8 {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %d:llvm<ptr>, %p:llvm<ptr>):
+    %v:llvm<<2 x i64>>, %1:state = g.load %p, %0
+    %h:llvm<<8 x half>> = g.bitcast %v
+    %f:llvm<<8 x float>> = g.fpext %h
+    %2:state = g.store %f, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// f16c_ext8:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %xmm0
+// 	vcvtph2ps	%xmm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @f16c_ext4 {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %d:llvm<ptr>, %p:llvm<ptr>):
+    %v:llvm<<2 x i64>>, %1:state = g.load %p, %0
+    %h:llvm<<8 x half>> = g.bitcast %v
+    %2:llvm<<8 x half>> = g.poison
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+    %s:llvm<<4 x half>> = g.shuffle_vector %h, %2, %3
+    %f:llvm<<4 x float>> = g.fpext %s
+    %4:state = g.store %f, %d, %1
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// f16c_ext4:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %xmm0
+// 	vcvtph2ps	%xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @f16c_ext16 {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %d:llvm<ptr>, %p:llvm<ptr>):
+    %h:llvm<<16 x half>>, %1:state = g.load %p, %0
+    %f:llvm<<16 x float>> = g.fpext %h
+    %2:state = g.store %f, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// f16c_ext16:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %ymm0
+// 	vcvtph2ps	%xmm0, %ymm1
+// 	vmovups	%ymm1, (%rdi)
+// 	vextracti128	$1, %ymm0, %xmm0
+// 	vcvtph2ps	%xmm0, %ymm0
+// 	vmovups	%ymm0, 32(%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```

@@ -417,6 +417,8 @@ def adjust(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
             "CVTTPD2DQrr",
             "CVTTPS2DQrm",
             "CVTTPD2DQrm",
+            "CVTPS2DQrr",
+            "CVTPS2DQrm",
         ]
         # llvm.fmuladd of vectors, with signed factors and addends.
         + [
@@ -477,6 +479,14 @@ def adjust(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
         for name in packed_fp
         for stem, form in [_split_form("V" + name.removeprefix("V"))]
         if f"{stem}Y{form}" in data
+    ]
+    # The F16C conversions between half and float lanes; the EVEX forms
+    # follow these (model_evex_like_vex()).
+    vex_fp += [
+        f"VCVT{kind}{width}{form}"
+        for kind, forms in (("PS2PH", ("rr",)), ("PH2PS", ("rr", "rm")))
+        for width in ("", "Y")
+        for form in forms
     ]
     for name in scalar_fp + packed_fp + vex_fp + ymm_fp + evex_fp:
         instance = data[name]

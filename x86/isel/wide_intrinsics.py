@@ -53,6 +53,7 @@ from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import optional_input_state, state_result, type_state
 from x86.gen.features import X86Feature
+from x86.isel.masked_conversions import canonical_conversion
 from x86.isel.simd_intrinsics import SIMD_INTRINSICS
 from x86.isel.vector import zmm_registers
 from x86.policy import X86Policy
@@ -183,12 +184,14 @@ def _split_into_halves(
     name: str,
     arity: int,
     immediates: tuple[IntegerType, ...],
+    drop_rest: bool = False,
 ) -> tuple[Operation, Operation]:
     """Replace `call` by two of `name` on the halves of its `arity` vector
-    operands, its `immediates` unchanged, and join their results."""
+    operands, its `immediates` unchanged or, with `drop_rest`, left out,
+    and join their results."""
     arguments = g.call_arguments(call)
     vectors = arguments[:arity]
-    selector = tuple(arguments[arity:])
+    selector = () if drop_rest else tuple(arguments[arity:])
     block = call.block
     state = optional_input_state(call)
     wide = call.props(BuiltinCallProperties).function_type.return_type
@@ -199,6 +202,7 @@ def _split_into_halves(
         call.props(BuiltinCallProperties),
         callee_name=name,
         function_type=FunctionType(half, halves_of + immediates, False),
+        num_arguments=len(vectors) + len(selector),
     )
 
     calls = []
@@ -263,8 +267,16 @@ def _split_simd(function: MIFunction, call: Operation, widest: int) -> None:
         intrinsic.result, intrinsic.arguments, False
     ):
         raise ValueError(f"Cannot split {props.callee_name}")
-    arity = len(intrinsic.arguments)
-    for half in _split_into_halves(function, call, intrinsic.narrower, arity, ()):
+    # The masked AVX-512 conversion's narrower form takes only the source:
+    # the pass-through, mask and rounding of its canonical form drop out
+    # (x86/isel/masked_conversions.py).
+    arity = len(SIMD_INTRINSICS[intrinsic.narrower].arguments)
+    drop_rest = arity < len(intrinsic.arguments)
+    if drop_rest and not canonical_conversion(call):
+        raise ValueError(f"Cannot split {props.callee_name}")
+    for half in _split_into_halves(
+        function, call, intrinsic.narrower, arity, (), drop_rest
+    ):
         _split_simd(function, half, widest)
 
 

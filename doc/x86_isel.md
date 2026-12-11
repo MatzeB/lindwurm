@@ -2382,6 +2382,33 @@ not match this rewrite.
 precisions, SSE and AVX, exceptional inputs, signed-zero results and the
 unmodified shared quotient.
 
+## Half precision
+
+x86 has no `half` or `bfloat` arithmetic before AVX512-FP16, so these
+values live as their i16 bits, as with LLVM's SoftPromoteHalf type action.
+`legalize_x86_vectors` first runs the rules of isel/half_promotion.py to
+a fixed point: loads and stores move the bits, bitcasts to and from i16
+and shuffles of `half` lanes move them unchanged, `fpext` converts to
+`float` (then extends), `fptrunc` of a `float` converts back, and `fcmp`
+compares the two values extended to `float`, which holds every `half`
+exactly. The vector checks that follow then never meet a `half` lane.
+Arguments, returns, block arguments and selects of `half` keep their type,
+and `fptrunc` of a `double`, which would round twice through `float`,
+stays unsupported.
+
+The conversions are the target's choice (`HalfConversions`). Without F16C
+they are the integer arithmetic of isel/half_bits.py, shared with the
+atomics of `half`. With F16C (x86/isel/half_conversions.py) a scalar
+converts in lane 0 of an XMM register, `vmovd` and `vcvtph2ps` one way,
+`vcvtps2ph $4` and `vmovd` the other, as llc; `<8 x half>` is one
+`vcvtph2ps` to YMM that folds its load, `<4 x half>` the XMM form, and
+`<16 x half>` one ZMM conversion with 512-bit vectors and two YMM ones
+otherwise. These are the shapes in which Clang 23 emits `_cvtsh_ss()`,
+`_mm_cvtph_ps()`, `_mm256_cvtph_ps()` and `_mm512_cvtph_ps()`: as `fpext`
+of `half`, while the opposite direction keeps its target intrinsics.
+`bfloat` always takes the integer arithmetic, and `half` arithmetic
+(`fadd half`) is not promoted yet.
+
 ## Floating-point environment
 
 The rounding mode is kept twice, in the x87 control word (bits 10 and 11)

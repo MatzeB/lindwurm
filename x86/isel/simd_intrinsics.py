@@ -22,6 +22,11 @@ arguments `<16 x i16>`. The kinds:
   `getTargetVShiftNode()` does.
 - `BLEND`: BLENDVPS/PD, the second argument where the third's lane has its
   sign bit set; the legacy form takes that mask in XMM0.
+- `CONVERT`: a conversion of the lanes of its one argument, for
+  `avx512.mask.cvtps2dq.512` of all lanes in the current rounding mode,
+  the form x86/isel/masked_conversions.py gives it.
+- `CONVERT_IMMEDIATE`: VCVTPS2PH, `float` lanes to the i16 bits of `half`
+  ones, rounding as its immediate (the intrinsic's second argument) says.
 - `TEST`: PTEST and VTESTPS/PD, an i32 that is a condition of their flags:
   ZF for `testz`, CF for `testc`, neither for `testnzc`.
 
@@ -45,6 +50,7 @@ from ..operands import CCODE
 
 class SimdKind(Enum):
     CONVERT = auto()
+    CONVERT_IMMEDIATE = auto()
     BINARY = auto()
     PERMUTE = auto()
     SHIFT = auto()
@@ -86,6 +92,7 @@ _SSE41 = (X86Feature.FeatureSSE41, "sse4.1")
 _AVX = (X86Feature.FeatureAVX, "avx")
 _AVX2 = (X86Feature.FeatureAVX2, "avx2")
 _AVX512F = (X86Feature.FeatureAVX512, "avx512f")
+_F16C = (X86Feature.FeatureF16C, "f16c")
 _AVX512BW = (X86Feature.FeatureBWI, "avx512bw")
 
 
@@ -173,6 +180,79 @@ _add(
     VectorType(_I32, 8),
     VectorType(typ_float, 8),
 )
+
+
+# Conversions in the current rounding mode, also with the indefinite integer.
+_add(
+    "sse2.cvtps2dq",
+    SimdKind.CONVERT,
+    ins.I_CVTPS2DQrr,
+    128,
+    _SSE2,
+    VectorType(_I32, 4),
+    VectorType(typ_float, 4),
+)
+_add(
+    "avx.cvt.ps2dq.256",
+    SimdKind.CONVERT,
+    ins.I_VCVTPS2DQYrr,
+    256,
+    _AVX,
+    VectorType(_I32, 8),
+    VectorType(typ_float, 8),
+)
+
+
+_add(
+    "avx512.mask.cvtps2dq.512",
+    SimdKind.CONVERT,
+    ins.I_VCVTPS2DQZrr,
+    512,
+    _AVX512F,
+    VectorType(_I32, 16),
+    VectorType(typ_float, 16),
+    VectorType(_I32, 16),
+    IntegerType(16),
+    _I32,
+    narrower="avx.cvt.ps2dq.256",
+)
+# F16C: `half` bits to `float` lanes, the 128-bit form from the low four of
+# eight (x86/isel/half_conversions.py names these, as LLVM once did).
+for _bits, _op in ((128, ins.I_VCVTPH2PSrr), (256, ins.I_VCVTPH2PSYrr)):
+    _add(
+        f"vcvtph2ps.{_bits}",
+        SimdKind.CONVERT,
+        _op,
+        _bits,
+        _F16C,
+        _vector(typ_float, _bits),
+        VectorType(_I16, 8),
+    )
+_add(
+    "avx512.mask.vcvtph2ps.512",
+    SimdKind.CONVERT,
+    ins.I_VCVTPH2PSZrr,
+    512,
+    _AVX512F,
+    VectorType(typ_float, 16),
+    VectorType(_I16, 16),
+    VectorType(typ_float, 16),
+    IntegerType(16),
+    _I32,
+    narrower="vcvtph2ps.256",
+)
+# F16C: `float` lanes to `half` bits, the upper half of a 128-bit result zero.
+for _bits, _op in ((128, ins.I_VCVTPS2PHrr), (256, ins.I_VCVTPS2PHYrr)):
+    _add(
+        f"vcvtps2ph.{_bits}",
+        SimdKind.CONVERT_IMMEDIATE,
+        _op,
+        _bits,
+        _F16C,
+        VectorType(_I16, 8),
+        _vector(typ_float, _bits),
+        _I32,
+    )
 
 
 # Packs: signed words to signed or unsigned bytes, dwords to words.

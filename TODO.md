@@ -370,9 +370,9 @@ doc/x86_isel.md, "Internal extended precision", and doc/x86_vectors.md.
 compare-exchange loops, and x86/isel/atomic_rewrites.py the single-bit
 ones locked bit tests and those whose result is only compared the LOCK
 forms' flags. `half`/`bfloat` RMWs are computed in `float` through integer
-conversions of the bits (isel/half_bits.py); with F16C, `vcvtph2ps` and
-`vcvtps2ph` would convert a `half` in two instructions, once `half` values
-can live in XMM registers. `float_minmax()` of isel/expand.py freezes a
+conversions of the bits (isel/half_bits.py); with F16C they could take
+the `vcvtph2ps` and `vcvtps2ph` of x86/isel/half_conversions.py, as
+`fpext` and `fptrunc` of `half` do. `float_minmax()` of isel/expand.py freezes a
 cast of the loop's loaded value that cannot be undef, which keeps a cast
 round trip. The flags of a locked instruction that a clobber separates
 from their readers come again from a byte a SETcc keeps
@@ -519,9 +519,14 @@ unpaired bytes and shared intermediates retain individual inserts. Left:
   their bits (doc/vector_legalization.md). A mask bitcast to two-bit lanes,
   libquantum's `quantum_gate2`, compares each lane on its own where one
   `movmsk` and a test would do, as LLVM combines it. Floating-point lanes
-  other than float and double (`half`, `bfloat`, `x86_fp80`) still stop
-  compilation in `element_bits()`; scalar `half` has no legalization
-  either (LLVM promotes it to float, with F16C or libcalls).
+  other than float and double (`bfloat`, `x86_fp80`) still stop
+  compilation in `element_bits()`. `half` is held as its bits
+  (isel/half_promotion.py, doc/x86_isel.md "Half precision") for loads,
+  stores, `fpext`, `fptrunc` of a scalar `float` and `fcmp`; arithmetic
+  on `half`, `fptrunc` of a `double` or of lanes, `half` selects, block
+  arguments and call boundaries still stop. The atomics of `half` keep
+  the integer conversions where F16C has instructions
+  (x86_half_conversions()).
 - A widened load of an odd lane count on SSE2 puts its last lanes in with
   constant masks, a shift and an `or` (`<3 x i32>`: `movsd`, `movd`, two
   `andps`, `pslldq`, `orps`; test/x86/vector/odd_masks_asm.mi) where LLVM

@@ -32,6 +32,7 @@ from isel.generic_ops import (
     CompareProperties,
     LLVMValueType,
 )
+from isel.half_promotion import half_promotion_rules
 from isel.loaded_bytes import combine_loaded_bytes
 from isel.masked_memory import (
     MaskedKind,
@@ -89,6 +90,7 @@ from x86.instruction_lists import ROUNDING_IMMEDIATES
 from x86.isel._isel_gather import gather_zmm_legal
 from x86.isel.byte_shuffles import byte_shuffle_rule
 from x86.isel.compress_expand import compress_expand, compress_expand_legal
+from x86.isel.half_conversions import x86_half_conversions
 from x86.isel.integer_minmax import (
     abs_opcode,
     expands_abs,
@@ -2339,7 +2341,9 @@ def legalize_x86_vectors(
     *,
     parallel_loads: bool = True,
 ) -> bool:
-    """Check vector features, then legalize the function's vectors with the
+    """Hold `half` values as their bits (isel/half_promotion.py, with F16C's
+    conversions of x86/isel/half_conversions.py), check vector features,
+    then legalize the function's vectors with the
     x86 policy (doc/vector_legalization.md): a small integer vector whose
     lanes scalar code reads in the load's block is loaded as one word
     (isel/extracted_lanes.py), a lane of a truncation read on its own is
@@ -2362,6 +2366,16 @@ def legalize_x86_vectors(
     them so (`lower_masked_memory_masks()`)."""
     ctx = RewriteContext(function)
     expanded = _run_rules(ctx, R_SPLIT_VOLATILE_AGGREGATE_STORE)
+    # `half` and `bfloat` as their bits, before the check meets vectors of
+    # them; a comparison's extensions convert in a later scan.
+    expanded = (
+        apply_rewrites(
+            rewrites_of(*half_promotion_rules(x86_half_conversions(policy.features))),
+            ctx,
+            fixpoint=True,
+        )
+        or expanded
+    )
     require_vector_features(function, policy)
     features = policy.features
     expanded = combine_loaded_bytes(function, 32, policy.disambiguation) or expanded

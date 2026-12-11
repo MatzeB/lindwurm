@@ -11,9 +11,9 @@ InstCombine implementations cited below are from the same pinned source.
 
 | Coverage | Intrinsics | Meaning |
 |---|---:|---|
-| Handled well | 167 | Direct lowering has the relevant operand forms and no specific parity gap identified in this audit. |
-| Handled but incomplete | 128 | Direct lowering exists, with a concrete feature, operand-form, or simplification gap described below. |
-| Missing | 1,390 | A call with that LLVM 23 name has no selection or lowering route. |
+| Handled well | 189 | Direct lowering has the relevant operand forms and no specific parity gap identified in this audit. |
+| Handled but incomplete | 132 | Direct lowering exists, with a concrete feature, operand-form, or simplification gap described below. |
+| Missing | 1,364 | A call with that LLVM 23 name has no selection or lowering route. |
 | Total | 1,685 | One row per TableGen intrinsic ID. |
 
 Coverage is for **calls to the named intrinsic**. Selecting the same machine
@@ -121,6 +121,26 @@ groups address reported inputs. Before selection, the reader upgrades older
   index has fewer lanes than the result (`gather.q.d`, `gather.q.ps`) the
   upper half is zero. That zero is an explicit unpack where the
   instruction already gives it.
+- The eight AVX-512 gathers `llvm.x86.avx512.mask.gather.{d,q}p{i,d,s,q}.512`
+  become `llvm.masked.gather` of `base + sext(index) * scale` under their
+  `<N x i1>` mask (x86/isel/gather_intrinsics.py) and select as masked
+  gathers do: one VGATHER/VPGATHER under a mask register. Those with 64-bit
+  indices and 32-bit data (`qpi`, `qps`) become two VEX gathers of the
+  index halves where llc uses one with a ZMM index.
+- The 16 AVX and AVX2 mask moves `llvm.x86.avx{,2}.mask{load,store}.*`
+  become `llvm.masked.load` and `store` (x86/isel/maskmov_intrinsics.py),
+  their integer mask passed on as sign bits, a constant one as `<N x i1>`,
+  and select as VMASKMOVPS/PD and VPMASKMOVD/Q, as llc.
+- CVTPS2DQ at 128 and 256 bits and the F16C conversions
+  `llvm.x86.vcvtps2ph.{128,256}` (with their immediate) are
+  `SIMD_INTRINSICS`; the 256-bit forms fold a load. The 512-bit
+  `llvm.x86.avx512.mask.cvtps2dq.512` and `mask.vcvtph2ps.512` with all
+  lanes in the current rounding mode are VCVTPS2DQ/VCVTPH2PS on ZMM, or two
+  YMM halves without 512-bit vectors (x86/isel/masked_conversions.py). A
+  static rounding of 9 to 11 rounds with `llvm.floor`, `ceil` or `trunc`
+  first; a variable mask becomes a `select` with the pass-through, which
+  selects as VPMOVM2D and VPTERNLOG where llc writes under the mask
+  register. That select is the gap of both.
 - RDTSC, RDTSCP, RDPMC, RDPRU and RDPID use
   `x86/isel/_isel_counters.py`. Their state edges order the reads with
   surrounding effects, including when their results are discarded. EDX:EAX
@@ -488,14 +508,14 @@ constant-folding switches. Their individual preconditions still apply.
 | Intrinsic | LLVM signature | Memory | Immarg | Results and properties | Coverage |
 |---|---|---|---|---|---|
 | `llvm.x86.avx.ldu.dq.256` | `<32 x i8> (ptr)` | `read` | — | D | Well |
-| `llvm.x86.avx.maskload.pd` | `<2 x double> (ptr, <2 x i64>)` | `argmem: read` | — | D, IC | Missing |
-| `llvm.x86.avx.maskload.pd.256` | `<4 x double> (ptr, <4 x i64>)` | `argmem: read` | — | D, IC | Missing |
-| `llvm.x86.avx.maskload.ps` | `<4 x float> (ptr, <4 x i32>)` | `argmem: read` | — | D, IC | Missing |
-| `llvm.x86.avx.maskload.ps.256` | `<8 x float> (ptr, <8 x i32>)` | `argmem: read` | — | D, IC | Missing |
-| `llvm.x86.avx.maskstore.pd` | `void (ptr, <2 x i64>, <2 x double>)` | `argmem: readwrite` | — | IC | Missing |
-| `llvm.x86.avx.maskstore.pd.256` | `void (ptr, <4 x i64>, <4 x double>)` | `argmem: readwrite` | — | IC | Missing |
-| `llvm.x86.avx.maskstore.ps` | `void (ptr, <4 x i32>, <4 x float>)` | `argmem: readwrite` | — | IC | Missing |
-| `llvm.x86.avx.maskstore.ps.256` | `void (ptr, <8 x i32>, <8 x float>)` | `argmem: readwrite` | — | IC | Missing |
+| `llvm.x86.avx.maskload.pd` | `<2 x double> (ptr, <2 x i64>)` | `argmem: read` | — | D, IC | Well |
+| `llvm.x86.avx.maskload.pd.256` | `<4 x double> (ptr, <4 x i64>)` | `argmem: read` | — | D, IC | Well |
+| `llvm.x86.avx.maskload.ps` | `<4 x float> (ptr, <4 x i32>)` | `argmem: read` | — | D, IC | Well |
+| `llvm.x86.avx.maskload.ps.256` | `<8 x float> (ptr, <8 x i32>)` | `argmem: read` | — | D, IC | Well |
+| `llvm.x86.avx.maskstore.pd` | `void (ptr, <2 x i64>, <2 x double>)` | `argmem: readwrite` | — | IC | Well |
+| `llvm.x86.avx.maskstore.pd.256` | `void (ptr, <4 x i64>, <4 x double>)` | `argmem: readwrite` | — | IC | Well |
+| `llvm.x86.avx.maskstore.ps` | `void (ptr, <4 x i32>, <4 x float>)` | `argmem: readwrite` | — | IC | Well |
+| `llvm.x86.avx.maskstore.ps.256` | `void (ptr, <8 x i32>, <8 x float>)` | `argmem: readwrite` | — | IC | Well |
 | `llvm.x86.avx10.vmovrsb128` | `<16 x i8> (ptr)` | `read` | — | D | Missing |
 | `llvm.x86.avx10.vmovrsb256` | `<32 x i8> (ptr)` | `read` | — | D | Missing |
 | `llvm.x86.avx10.vmovrsb512` | `<64 x i8> (ptr)` | `read` | — | D | Missing |
@@ -508,14 +528,14 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.avx10.vmovrsw128` | `<8 x i16> (ptr)` | `read` | — | D | Missing |
 | `llvm.x86.avx10.vmovrsw256` | `<16 x i16> (ptr)` | `read` | — | D | Missing |
 | `llvm.x86.avx10.vmovrsw512` | `<32 x i16> (ptr)` | `read` | — | D | Missing |
-| `llvm.x86.avx2.maskload.d` | `<4 x i32> (ptr, <4 x i32>)` | `argmem: read` | — | D, IC | Missing |
-| `llvm.x86.avx2.maskload.d.256` | `<8 x i32> (ptr, <8 x i32>)` | `argmem: read` | — | D, IC | Missing |
-| `llvm.x86.avx2.maskload.q` | `<2 x i64> (ptr, <2 x i64>)` | `argmem: read` | — | D, IC | Missing |
-| `llvm.x86.avx2.maskload.q.256` | `<4 x i64> (ptr, <4 x i64>)` | `argmem: read` | — | D, IC | Missing |
-| `llvm.x86.avx2.maskstore.d` | `void (ptr, <4 x i32>, <4 x i32>)` | `argmem: readwrite` | — | IC | Missing |
-| `llvm.x86.avx2.maskstore.d.256` | `void (ptr, <8 x i32>, <8 x i32>)` | `argmem: readwrite` | — | IC | Missing |
-| `llvm.x86.avx2.maskstore.q` | `void (ptr, <2 x i64>, <2 x i64>)` | `argmem: readwrite` | — | IC | Missing |
-| `llvm.x86.avx2.maskstore.q.256` | `void (ptr, <4 x i64>, <4 x i64>)` | `argmem: readwrite` | — | IC | Missing |
+| `llvm.x86.avx2.maskload.d` | `<4 x i32> (ptr, <4 x i32>)` | `argmem: read` | — | D, IC | Well |
+| `llvm.x86.avx2.maskload.d.256` | `<8 x i32> (ptr, <8 x i32>)` | `argmem: read` | — | D, IC | Well |
+| `llvm.x86.avx2.maskload.q` | `<2 x i64> (ptr, <2 x i64>)` | `argmem: read` | — | D, IC | Well |
+| `llvm.x86.avx2.maskload.q.256` | `<4 x i64> (ptr, <4 x i64>)` | `argmem: read` | — | D, IC | Well |
+| `llvm.x86.avx2.maskstore.d` | `void (ptr, <4 x i32>, <4 x i32>)` | `argmem: readwrite` | — | IC | Well |
+| `llvm.x86.avx2.maskstore.d.256` | `void (ptr, <8 x i32>, <8 x i32>)` | `argmem: readwrite` | — | IC | Well |
+| `llvm.x86.avx2.maskstore.q` | `void (ptr, <2 x i64>, <2 x i64>)` | `argmem: readwrite` | — | IC | Well |
+| `llvm.x86.avx2.maskstore.q.256` | `void (ptr, <4 x i64>, <4 x i64>)` | `argmem: readwrite` | — | IC | Well |
 | `llvm.x86.directstore32` | `void (ptr, i32)` | `unknown` | — | — | Missing |
 | `llvm.x86.directstore64` | `void (ptr, i64)` | `unknown` | — | — | Missing |
 | `llvm.x86.movdir64b` | `void (ptr, ptr)` | `unknown` | — | — | Missing |
@@ -584,14 +604,14 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.avx512.gather3siv8.si` | `<8 x i32> (<8 x i32>, ptr, <8 x i32>, i8, i32)` | `read` | 4 | D | Missing |
 | `llvm.x86.avx512.mask.compress` | `V (V, V, mask(V))` | `none` | — | D, overloaded | Well |
 | `llvm.x86.avx512.mask.expand` | `V (V, V, mask(V))` | `none` | — | D, overloaded | Well |
-| `llvm.x86.avx512.mask.gather.dpd.512` | `<8 x double> (<8 x double>, ptr, <8 x i32>, <8 x i1>, i32)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx512.mask.gather.dpi.512` | `<16 x i32> (<16 x i32>, ptr, <16 x i32>, <16 x i1>, i32)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx512.mask.gather.dpq.512` | `<8 x i64> (<8 x i64>, ptr, <8 x i32>, <8 x i1>, i32)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx512.mask.gather.dps.512` | `<16 x float> (<16 x float>, ptr, <16 x i32>, <16 x i1>, i32)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx512.mask.gather.qpd.512` | `<8 x double> (<8 x double>, ptr, <8 x i64>, <8 x i1>, i32)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx512.mask.gather.qpi.512` | `<8 x i32> (<8 x i32>, ptr, <8 x i64>, <8 x i1>, i32)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx512.mask.gather.qpq.512` | `<8 x i64> (<8 x i64>, ptr, <8 x i64>, <8 x i1>, i32)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx512.mask.gather.qps.512` | `<8 x float> (<8 x float>, ptr, <8 x i64>, <8 x i1>, i32)` | `read` | 4 | D | Missing |
+| `llvm.x86.avx512.mask.gather.dpd.512` | `<8 x double> (<8 x double>, ptr, <8 x i32>, <8 x i1>, i32)` | `read` | 4 | D | Well |
+| `llvm.x86.avx512.mask.gather.dpi.512` | `<16 x i32> (<16 x i32>, ptr, <16 x i32>, <16 x i1>, i32)` | `read` | 4 | D | Well |
+| `llvm.x86.avx512.mask.gather.dpq.512` | `<8 x i64> (<8 x i64>, ptr, <8 x i32>, <8 x i1>, i32)` | `read` | 4 | D | Well |
+| `llvm.x86.avx512.mask.gather.dps.512` | `<16 x float> (<16 x float>, ptr, <16 x i32>, <16 x i1>, i32)` | `read` | 4 | D | Well |
+| `llvm.x86.avx512.mask.gather.qpd.512` | `<8 x double> (<8 x double>, ptr, <8 x i64>, <8 x i1>, i32)` | `read` | 4 | D | Well |
+| `llvm.x86.avx512.mask.gather.qpi.512` | `<8 x i32> (<8 x i32>, ptr, <8 x i64>, <8 x i1>, i32)` | `read` | 4 | D | Incomplete |
+| `llvm.x86.avx512.mask.gather.qpq.512` | `<8 x i64> (<8 x i64>, ptr, <8 x i64>, <8 x i1>, i32)` | `read` | 4 | D | Well |
+| `llvm.x86.avx512.mask.gather.qps.512` | `<8 x float> (<8 x float>, ptr, <8 x i64>, <8 x i1>, i32)` | `read` | 4 | D | Incomplete |
 | `llvm.x86.avx512.mask.gather3div2.df` | `<2 x double> (<2 x double>, ptr, <2 x i64>, <2 x i1>, i32)` | `read` | 4 | D | Missing |
 | `llvm.x86.avx512.mask.gather3div2.di` | `<2 x i64> (<2 x i64>, ptr, <2 x i64>, <2 x i1>, i32)` | `read` | 4 | D | Missing |
 | `llvm.x86.avx512.mask.gather3div4.df` | `<4 x double> (<4 x double>, ptr, <4 x i64>, <4 x i1>, i32)` | `read` | 4 | D | Missing |
@@ -1176,7 +1196,7 @@ constant-folding switches. Their individual preconditions still apply.
 |---|---|---|---|---|---|
 | `llvm.x86.avx.cvt.pd2.ps.256` | `<4 x float> (<4 x double>)` | `none` | — | D | Missing |
 | `llvm.x86.avx.cvt.pd2dq.256` | `<4 x i32> (<4 x double>)` | `none` | — | D | Missing |
-| `llvm.x86.avx.cvt.ps2dq.256` | `<8 x i32> (<8 x float>)` | `none` | — | D | Missing |
+| `llvm.x86.avx.cvt.ps2dq.256` | `<8 x i32> (<8 x float>)` | `none` | — | D | Well |
 | `llvm.x86.avx.cvtt.pd2dq.256` | `<4 x i32> (<4 x double>)` | `none` | — | D | Well |
 | `llvm.x86.avx.cvtt.ps2dq.256` | `<8 x i32> (<8 x float>)` | `none` | — | D | Well |
 | `llvm.x86.avx.round.pd.256` | `<4 x double> (<4 x double>, i32)` | `none` | 1 | D | Missing |
@@ -1332,7 +1352,7 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.avx512.mask.cvtpd2uqq.512` | `<8 x i64> (<8 x double>, <8 x i64>, i8, i32)` | `none` | 3 | D | Missing |
 | `llvm.x86.avx512.mask.cvtps2dq.128` | `<4 x i32> (<4 x float>, <4 x i32>, i8)` | `none` | — | D | Missing |
 | `llvm.x86.avx512.mask.cvtps2dq.256` | `<8 x i32> (<8 x float>, <8 x i32>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.cvtps2dq.512` | `<16 x i32> (<16 x float>, <16 x i32>, i16, i32)` | `none` | 3 | D | Missing |
+| `llvm.x86.avx512.mask.cvtps2dq.512` | `<16 x i32> (<16 x float>, <16 x i32>, i16, i32)` | `none` | 3 | D | Incomplete |
 | `llvm.x86.avx512.mask.cvtps2pd.512` | `<8 x double> (<8 x float>, <8 x double>, i8, i32)` | `none` | 3 | D | Missing |
 | `llvm.x86.avx512.mask.cvtps2qq.128` | `<2 x i64> (<4 x float>, <2 x i64>, i8)` | `none` | — | D | Missing |
 | `llvm.x86.avx512.mask.cvtps2qq.256` | `<4 x i64> (<4 x float>, <4 x i64>, i8)` | `none` | — | D | Missing |
@@ -1416,7 +1436,7 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.avx512.mask.rndscale.ps.512` | `<16 x float> (<16 x float>, i32, <16 x float>, i16, i32)` | `none` | 1, 4 | D | Missing |
 | `llvm.x86.avx512.mask.rndscale.sd` | `<2 x double> (<2 x double>, <2 x double>, <2 x double>, i8, i32, i32)` | `none` | 4, 5 | D | Missing |
 | `llvm.x86.avx512.mask.rndscale.ss` | `<4 x float> (<4 x float>, <4 x float>, <4 x float>, i8, i32, i32)` | `none` | 4, 5 | D | Missing |
-| `llvm.x86.avx512.mask.vcvtph2ps.512` | `<16 x float> (<16 x i16>, <16 x float>, i16, i32)` | `none` | 3 | D | Missing |
+| `llvm.x86.avx512.mask.vcvtph2ps.512` | `<16 x float> (<16 x i16>, <16 x float>, i16, i32)` | `none` | 3 | D | Incomplete |
 | `llvm.x86.avx512.mask.vcvtps2ph.128` | `<8 x i16> (<4 x float>, i32, <8 x i16>, i8)` | `none` | 1 | D | Missing |
 | `llvm.x86.avx512.mask.vcvtps2ph.256` | `<8 x i16> (<8 x float>, i32, <8 x i16>, i8)` | `none` | 1 | D | Missing |
 | `llvm.x86.avx512.mask.vcvtps2ph.512` | `<16 x i16> (<16 x float>, i32, <16 x i16>, i16)` | `none` | 1 | D | Missing |
@@ -1536,7 +1556,7 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.sse.cvttss2si64` | `i64 (<4 x float>)` | `none` | — | D, IC, CF | Missing |
 | `llvm.x86.sse2.cvtpd2dq` | `<4 x i32> (<2 x double>)` | `none` | — | D | Missing |
 | `llvm.x86.sse2.cvtpd2ps` | `<4 x float> (<2 x double>)` | `none` | — | D | Missing |
-| `llvm.x86.sse2.cvtps2dq` | `<4 x i32> (<4 x float>)` | `none` | — | D | Missing |
+| `llvm.x86.sse2.cvtps2dq` | `<4 x i32> (<4 x float>)` | `none` | — | D | Well |
 | `llvm.x86.sse2.cvtsd2si` | `i32 (<2 x double>)` | `none` | — | D, IC, CF | Missing |
 | `llvm.x86.sse2.cvtsd2si64` | `i64 (<2 x double>)` | `none` | — | D, IC, CF | Missing |
 | `llvm.x86.sse2.cvtsd2ss` | `<4 x float> (<4 x float>, <2 x double>)` | `none` | — | D | Missing |
@@ -1550,8 +1570,8 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.sse41.round.ss` | `<4 x float> (<4 x float>, <4 x float>, i32)` | `none` | 2 | D, IC | Missing |
 | `llvm.x86.vcvtneps2bf16128` | `<8 x bfloat> (<4 x float>)` | `none` | — | D | Missing |
 | `llvm.x86.vcvtneps2bf16256` | `<8 x bfloat> (<8 x float>)` | `none` | — | D | Missing |
-| `llvm.x86.vcvtps2ph.128` | `<8 x i16> (<4 x float>, i32)` | `none` | 1 | D | Missing |
-| `llvm.x86.vcvtps2ph.256` | `<8 x i16> (<8 x float>, i32)` | `none` | 1 | D | Missing |
+| `llvm.x86.vcvtps2ph.128` | `<8 x i16> (<4 x float>, i32)` | `none` | 1 | D | Well |
+| `llvm.x86.vcvtps2ph.256` | `<8 x i16> (<8 x float>, i32)` | `none` | 1 | D | Well |
 
 ### Floating-point arithmetic, fused operations and approximations
 
