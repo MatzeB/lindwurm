@@ -53,7 +53,7 @@ successful module with no function still creates the stack-usage file.
 Both drivers reject the unsupported options before trying to compile.
 
   $ for tool in llpc_backend.py cg_test.py; do
-  >   for flag in -basic-block-sections=all -basic-block-sections=bb.list -basic-block-address-map -unique-basic-block-section-names -partition-static-data-sections -function-splitting=all -call-graph-section -x86-asm-syntax=intel; do
+  >   for flag in -basic-block-sections=all -basic-block-sections=bb.list -basic-block-address-map -unique-basic-block-section-names -partition-static-data-sections -function-splitting=all -call-graph-section -x86-asm-syntax=unsupported; do
   >     "$tool" "$flag" "$input" -o rejected.s 2> diagnostic
   >     [ "$?" -eq 1 ] && grep -qF "unsupported option $flag" diagnostic || exit 1
   >   done

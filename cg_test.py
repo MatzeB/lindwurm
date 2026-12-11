@@ -124,7 +124,7 @@ from x86.emit import (
     function_comdat_group,
     x86_emit_exception_data,
     x86_emit_function,
-    x86_emit_module_asm,
+    x86_emit_module_preamble,
     x86_symbol_names,
 )
 from x86.emit_data import x86_emit_globals
@@ -178,6 +178,7 @@ class CGContext(X86PipelineOptions):
     stack_usage: list[bytes] | None = None
     input_name: str = ""
     use_ctors: bool = False
+    intel_asm: bool = False
     pass_context: PassRunContext = field(default_factory=PassRunContext, repr=False)
     regalloc_cost_out: TextIO | None = None
     emit_cost_out: TextIO | None = None
@@ -616,7 +617,7 @@ def _emit_function(ctx: CGContext, state: StageContext) -> None:
             pool_function=declaration,
         )
     if not ctx.emitted:
-        x86_emit_module_asm(ctx.asm_out, state.module.data)
+        x86_emit_module_preamble(ctx.asm_out, state.module.data, intel=ctx.intel_asm)
     _mark_output(ctx, function.name)
     ctx.asm_out.write(out.getvalue())
     state.emitted = True
@@ -935,7 +936,7 @@ def _emit_module(
     to, the module's globals, by default all it has, and the directives of
     the functions it only declares, those not named in `defined`."""
     if not ctx.emitted:
-        x86_emit_module_asm(ctx.asm_out, module)
+        x86_emit_module_preamble(ctx.asm_out, module, intel=ctx.intel_asm)
     _mark_output(ctx, None)
     if ctx.module_exceptions is not None:
         x86_emit_exception_data(
@@ -1729,6 +1730,7 @@ def main(argv: list[str] | None = None) -> None:
             stack_usage=[] if args.stack_usage_file is not None else None,
             input_name=llvm_ir,
             use_ctors=args.use_ctors,
+            intel_asm=args.x86_asm_syntax == "intel",
             align_loops=args.align_loops or 0,
             capture=args.capture,
             strip_definitions=True,

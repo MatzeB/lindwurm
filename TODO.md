@@ -5,7 +5,7 @@
 - Support `-basic-block-sections=all` and the list-file form, along with
   `-basic-block-address-map` and `-unique-basic-block-section-names`.
 - Support `-partition-static-data-sections` and `-function-splitting=all`.
-- Support `-call-graph-section` and `-x86-asm-syntax=intel`.
+- Support `-call-graph-section`.
 
 ## Benchmark harness: stable external PGO training keys
 
@@ -480,7 +480,7 @@ backend fixtures. Alias-aware load folding is tracked under performance item
 `x86/isel/_isel_inline_asm.py:select_inline_asm()` and `x86/inline_asm.py`
 lack early-clobber outputs in a named register (`=&{eax}`; class registers
 are supported), direct value-memory operands, x87 outputs, vector
-operands of 512 bits or other than 128 and 256 bits, `alignstack`, Intel syntax, unwinding asm, and flag outputs or outputs
+operands of 512 bits or other than 128 and 256 bits, `alignstack`, unwinding asm, and flag outputs or outputs
 needing a register move in `callbr`/asm goto. Indirect
 memory operands also materialize an address register instead of using a
 folded x86 memory operand. Regressions: `test/x86/isel/inline_asm.mi`,

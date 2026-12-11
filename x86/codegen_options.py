@@ -17,7 +17,7 @@ _UNSUPPORTED_FLAGS = (
     "-partition-static-data-sections",
     "-call-graph-section",
 )
-_UNSUPPORTED_VALUES = ("-basic-block-sections", "-x86-asm-syntax")
+_UNSUPPORTED_VALUES = ("-basic-block-sections",)
 
 
 def add_codegen_arguments(parser: argparse.ArgumentParser) -> None:
@@ -28,6 +28,7 @@ def add_codegen_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("-align-loops", type=int)
     parser.add_argument("-stack-usage-file")
     parser.add_argument("-function-splitting", default="none")
+    parser.add_argument("-x86-asm-syntax", default="att")
 
 
 def _destination(option: str) -> str:
@@ -43,6 +44,8 @@ def codegen_argument_error(args: argparse.Namespace) -> str | None:
             )
     if args.function_splitting != "none":
         return f"unsupported option -function-splitting={args.function_splitting}"
+    if args.x86_asm_syntax not in ("att", "intel"):
+        return f"unsupported option -x86-asm-syntax={args.x86_asm_syntax}"
     alignment = args.align_loops
     if alignment is not None and (
         not 0 <= alignment < 1 << 32 or alignment & (alignment - 1)
@@ -61,10 +64,16 @@ def codegen_arguments(
     ]
     if args.align_loops:
         result.append(f"-align-loops={args.align_loops}")
+    if args.x86_asm_syntax == "intel":
+        result.append("-x86-asm-syntax=intel")
     if include_output and args.stack_usage_file is not None:
         result.append(f"-stack-usage-file={args.stack_usage_file}")
     return result
 
 
 def capture_codegen_argument(option: str) -> bool:
-    return option in _CAPTURE_SWITCHES or option.startswith("-align-loops=")
+    return (
+        option in _CAPTURE_SWITCHES
+        or option.startswith("-align-loops=")
+        or option == "-x86-asm-syntax=intel"
+    )

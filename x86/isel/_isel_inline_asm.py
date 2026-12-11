@@ -284,8 +284,6 @@ def select_inline_asm(
     output; several are the parts of the call's struct. `name` is
     `INLINEASM_BR` for a `callbr`, whose edges its caller adds."""
     asm = call.props(InlineAsmCallProperties)
-    if asm.intel_dialect:
-        raise InlineAsmError("inline asm in Intel syntax")
     if asm.can_unwind:
         raise InlineAsmError("inline asm that may unwind")
     constraints = parse_constraints(asm.constraints)
@@ -301,6 +299,7 @@ def select_inline_asm(
     properties = InlineAsmProperties(
         template=asm.asm_string.decode("utf-8", errors="surrogateescape"),
         clobbers=constraints.clobbers,
+        intel_dialect=asm.intel_dialect,
     )
     operation = new_mi_operation(name, block, properties)
     isel._isel_state_op(ctx, operation, name.OP_state, isel._state_input(ctx, call))

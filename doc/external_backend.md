@@ -49,8 +49,13 @@ Clang or LLD assembles it for object output.
   functions and creates the file even when there are no rows. Paths for
   side outputs are local to the invocation and stay out of MIR captures.
 - `-function-splitting=none` is accepted. The remaining block-section,
-  partitioning, call-graph and Intel-syntax options are listed in TODO.md
+  partitioning and call-graph options are listed in TODO.md
   and diagnosed as unsupported by both drivers.
+- `-x86-asm-syntax=intel` is the Clang adapter's spelling for
+  `-masm=intel`. The assembly starts with `.att_syntax prefix` so the
+  Intel-mode assembler reads Lindwurm's generated instructions correctly.
+  File-scope assembly uses the requested Intel dialect. Function inline
+  assembly follows the dialect on each LLVM `asm` call.
 - `-split-dwarf-file NAME` turns on split DWARF (`-gsplit-dwarf`): NAME,
   the logical name LLVM passes (task-specific under LTO), becomes the
   skeleton unit's `DW_AT_dwo_name` (`DW_AT_GNU_dwo_name` for DWARF 4). The

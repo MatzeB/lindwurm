@@ -628,6 +628,14 @@ its original bytes. Fragment options such as `target_cpu` and
 external-assembler path, those options do not add X86 directives to the
 assembly stream.
 
+The target emits its generated instructions in AT&T syntax. With
+`-x86-asm-syntax=intel`, the preamble explicitly selects AT&T before that
+code and selects Intel syntax inside the file-scope assembly block. An
+LLVM `asm inteldialect` call stores its dialect through selection and MIR
+printing. Its template selects the Intel alternatives, substitutes Intel
+registers, addresses and immediates, and restores AT&T before any
+generated instructions or flag reads.
+
 A call of inline assembly becomes `INLINEASM` (`x86/inline_asm.py`,
 selection in `x86/isel/_isel_inline_asm.py`). ABI planning leaves such a
 call alone: its constraints say where its operands go. The operation takes

@@ -1,0 +1,31 @@
+// RUN: --start-before=x86.combine.x86_combine
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @mixed_dialects(ptr)
+}
+x = import x86
+func @mixed_dialects {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state, %10:x.gr64<sub_32bit> = x.INLINEASM ["$(movl $1, $0$|mov ${0:k}, $1$)\nadd $0, $2", ("r1:32", "m1:32", "i5:32"), intel, 0x800000000000] %0:state, %1:x.gr64
+    %11:state, %12:x.gr64<sub_32bit> = x.INLINEASM ["$(movl $1, $0$|mov $0, $1$)\naddl $$2, $0", ("r1:32", "o1:32"), 0x800000000000] %9:state, %10:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %11, %12, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+}
+// ```output
+// mixed_dialects:
+// 	.cfi_startproc
+// 	#APP
+// 	.intel_syntax noprefix
+// 	mov edi, [rdi]
+// 	add edi, 5
+// 	.att_syntax prefix
+// 	#NO_APP
+// 	#APP
+// 	movl %edi, %eax
+// 	addl $2, %eax
+// 	#NO_APP
+// 	retq
+// 	.cfi_endproc
+// ```

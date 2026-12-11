@@ -23,7 +23,7 @@ say what each `$N` of the text stands for (`AsmOperands`):
 then one edge per label, in the order of the `!i` constraints.
 
 The clobbered registers are a clobber mask, as for a call. The text is the
-LLVM template, AT&T syntax only; `format_inline_asm()` expands it.
+LLVM template in its original dialect. `format_inline_asm()` expands it.
 """
 
 from __future__ import annotations
@@ -139,6 +139,7 @@ class InlineAsmProperties(MIOperationProperties):
     template: str = ""
     asm: AsmOperands = field(default_factory=AsmOperands, hash=False)
     clobbers: RegisterUnits = 0
+    intel_dialect: bool = False
 
     def symbol_references(self, _name: OperationName) -> Iterable[SymbolName]:
         for entry in self.asm.entries:
@@ -392,30 +393,38 @@ def operand_sub_register(bits: int, modifier: str | None) -> X86SubReg | None:
     return sub_register
 
 
-def format_immediate(value: int, modifier: str | None) -> str:
-    """Render an integer operand in an AT&T inline-assembly template."""
+def format_immediate(value: int, modifier: str | None, *, intel: bool = False) -> str:
+    """Render the integer with its dialect's immediate spelling."""
     if modifier in ("a", "c", "P"):
         return str(value)
     if modifier == "n":
         return str(-value)
+    if intel and modifier in ("b", "h", "w", "k", "q", "V", "x", "t", "g"):
+        return str(value)
     if modifier is not None:
         raise InlineAsmError(f"inline asm modifier {modifier} of an immediate")
-    return f"${value}"
+    return str(value) if intel else f"${value}"
 
 
 def format_inline_asm(
     template: str,
     operand: Callable[[int, str | None], str],
     unique_id: int,
+    *,
+    intel: bool = False,
 ) -> Iterator[str]:
-    """The lines of the expanded template, AT&T variants chosen;
-    `operand(N, modifier)` renders `$N`."""
+    """Expand `$N` using `operand(N, modifier)` and select the matching variant.
+
+    An Intel template changes the assembler's dialect for its own lines.
+    Generated instructions outside it always use AT&T syntax.
+    """
     pieces: list[str] = []
     position = 0
+    selected = int(intel)
     # Inside `$(att$|intel$)`: whether the text belongs to the second variant.
     variant: int | None = None
     for match in _TEMPLATE.finditer(template):
-        if variant != 1:
+        if variant is None or variant == selected:
             pieces.append(template[position : match.start()])
         position = match.end()
         number, braced, modifier, dollar, marker = match.groups()
@@ -423,14 +432,15 @@ def format_inline_asm(
             if marker == "(":
                 variant = 0
             elif marker == "|":
-                variant = 1
+                variant = (variant or 0) + 1
             else:
                 variant = None
             continue
-        if variant == 1:
+        if variant is not None and variant != selected:
             continue
         if dollar is not None:
-            pieces.append("$")
+            if not intel:
+                pieces.append("$")
         elif number is not None:
             pieces.append(operand(int(number), None))
         elif braced:
@@ -443,12 +453,16 @@ def format_inline_asm(
             pieces.append(".L")
         else:
             raise InlineAsmError(f"inline asm template ${{:{modifier}}}")
-    if variant != 1:
+    if variant is None or variant == selected:
         pieces.append(template[position:])
+    if intel:
+        yield ".intel_syntax noprefix"
     for line in "".join(pieces).split("\n"):
         line = line.strip()
         if line:
             yield line
+    if intel:
+        yield ".att_syntax prefix"
 
 
 def asm_operands_text(properties: InlineAsmProperties) -> str:

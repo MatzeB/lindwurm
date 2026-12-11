@@ -465,11 +465,17 @@ def function_alignment(declaration: Function, default: int) -> int:
     return max(preferred, declaration.alignment, 1)
 
 
-def x86_emit_module_asm(out: TextIO, module: Module | None) -> None:
-    """Emit file-scope assembler text before any generated functions."""
+def x86_emit_module_preamble(
+    out: TextIO, module: Module | None, *, intel: bool = False
+) -> None:
+    """Set generated code's dialect and emit any file-scope assembler text."""
+    if intel:
+        out.write("\t.att_syntax prefix\n")
     if module is None or not module.module_asm:
         return
     out.write("\t.text\n\t#APP\n")
+    if intel:
+        out.write("\t.intel_syntax noprefix\n")
     # LLVM uses each fragment's target_cpu/target_features for its integrated
     # assembler, with no X86 feature directives in textual output. As with
     # llc -no-integrated-as, the downstream assembler reads the fragments.
@@ -477,7 +483,9 @@ def x86_emit_module_asm(out: TextIO, module: Module | None) -> None:
         out.write(fragment.decode("utf-8", "surrogateescape"))
         if not fragment.endswith(b"\n"):
             out.write("\n")
-    out.write("\t#NO_APP\n\t.att_syntax\n\t.text\n")
+    out.write("\t#NO_APP\n")
+    out.write("\t.att_syntax prefix\n" if intel else "\t.att_syntax\n")
+    out.write("\t.text\n")
 
 
 def _begin_function(
@@ -1070,6 +1078,7 @@ def _inline_asm_operand(
 ) -> str:
     """`$number` of an `INLINEASM` template, with its modifier."""
     properties = operation.props(InlineAsmProperties)
+    intel = properties.intel_dialect
     entries = properties.asm.entries
     if number >= len(entries):
         raise InlineAsmError(f"inline asm template refers to operand {number}")
@@ -1088,24 +1097,31 @@ def _inline_asm_operand(
         text = _symbol_name(ctx, entry.symbol)
         if entry.index:
             text += f"{entry.index:+d}"
-        if modifier in ("c", "P"):
+        if modifier in ("c", "P") or (intel and modifier == "p"):
             return text
         if modifier == "a":
+            if intel:
+                return f"[rip + {text}]"
             return f"{text}(%rip)"
         if modifier is not None:
             raise InlineAsmError(f"inline asm modifier {modifier} of a symbol")
-        return f"${text}"
+        return f"offset {text}" if intel else f"${text}"
     if entry.kind is AsmOperandKind.IMMEDIATE:
-        return format_immediate(entry.index, modifier)
+        return format_immediate(entry.index, modifier, intel=intel)
     register = _inline_asm_register(operation, entry)
-    if entry.kind is AsmOperandKind.ADDRESS:
-        if modifier != "a":
-            raise InlineAsmError("inline asm address operand requires modifier a")
-        return f"({_att_register(register)})"
-    if entry.kind is AsmOperandKind.MEMORY:
-        if modifier is not None:
+    if entry.kind in (AsmOperandKind.ADDRESS, AsmOperandKind.MEMORY):
+        if entry.kind is AsmOperandKind.ADDRESS:
+            if modifier != "a":
+                raise InlineAsmError("inline asm address operand requires modifier a")
+        elif modifier is not None and not (
+            intel and modifier in ("b", "h", "w", "k", "q")
+        ):
             raise InlineAsmError(f"inline asm modifier {modifier} of memory")
-        return f"({_att_register(register)})"
+        return f"[{register.asmname}]" if intel else f"({_att_register(register)})"
+    if intel and modifier == "V":
+        modifier = "q"
+    if intel and modifier in ("A", "c"):
+        modifier = None
     if register in CLS_GR64:
         index = operand_sub_register(entry.bits, modifier)
         if index is not None:
@@ -1114,7 +1130,7 @@ def _inline_asm_operand(
             register = sub_register
     elif modifier is not None:
         register = _vector_register_width(register, modifier)
-    return _att_register(register)
+    return register.asmname if intel else _att_register(register)
 
 
 _VECTOR_WIDTHS = {"x": CLS_VR128X, "t": CLS_VR256X, "g": CLS_VR512}
@@ -1140,6 +1156,7 @@ def _emit_inline_asm(ctx: _EmitContext, operation: MIOperation) -> None:
         properties.template,
         partial(_inline_asm_operand, ctx, operation),
         ctx.function_number * 1000 + ctx.inline_asm_count,
+        intel=properties.intel_dialect,
     ):
         out.write(f"\t{line}\n")
     out.write("\t#NO_APP\n")

@@ -591,6 +591,9 @@ def _parse_inline_asm(
                 parse.expect(RPAREN)
                 break
         parse.expect(COMMA)
+    intel_dialect = parse.maybe_name("intel")
+    if intel_dialect:
+        parse.expect(COMMA)
     clobbers = parse.expect_number("the clobbered register units")
     if parse.maybe(COMMA):
         _parse_successor_probabilities(parse, name, block)
@@ -599,6 +602,7 @@ def _parse_inline_asm(
         template=template,
         asm=AsmOperands(tuple(entries), tuple(ties)),
         clobbers=clobbers,
+        intel_dialect=intel_dialect,
     )
 
 

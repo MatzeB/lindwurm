@@ -168,9 +168,11 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
         # `INLINEASM_BR` is a terminator: its successors' probabilities follow.
         probabilities = format_successor_probabilities(operation)
         tail = "" if probabilities is None else f", {probabilities}"
+        dialect = "intel, " if properties.intel_dialect else ""
         out.write(
             f" [{quote_string(properties.template)}, "
-            f"{asm_operands_text(properties)}, {hex(properties.clobbers)}{tail}]"
+            f"{asm_operands_text(properties)}, {dialect}"
+            f"{hex(properties.clobbers)}{tail}]"
         )
         return
     if isinstance(properties, TrapProperties):

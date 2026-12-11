@@ -55,10 +55,12 @@ def check_naked_body(function: Function) -> None:
         )
 
 
-def _immediate(values: list[int], number: int, modifier: str | None) -> str:
+def _immediate(
+    values: list[int], number: int, modifier: str | None, *, intel: bool
+) -> str:
     if number >= len(values):
         raise InlineAsmError(f"inline asm template refers to operand {number}")
-    return format_immediate(values[number], modifier)
+    return format_immediate(values[number], modifier, intel=intel)
 
 
 def _return_constant(function: MIFunction) -> str | None:
@@ -106,7 +108,7 @@ def naked_body(function: MIFunction, function_number: int) -> Iterator[str]:
         name = operation.name
         if name is ops.I_InlineAsmCall:
             asm = operation.props(ops.InlineAsmCallProperties)
-            if asm.intel_dialect or asm.can_unwind or asm.align_stack or asm.bundles:
+            if asm.can_unwind or asm.align_stack or asm.bundles:
                 raise InlineAsmError("unsupported inline asm options in naked function")
             constraints = parse_constraints(asm.constraints)
             arguments = g.call_arguments(operation)
@@ -133,8 +135,9 @@ def naked_body(function: MIFunction, function_number: int) -> Iterator[str]:
             yield "#APP"
             yield from format_inline_asm(
                 asm.asm_string.decode(errors="surrogateescape"),
-                partial(_immediate, values),
+                partial(_immediate, values, intel=asm.intel_dialect),
                 function_number * 1000 + asm_number,
+                intel=asm.intel_dialect,
             )
             yield "#NO_APP"
         elif name is ops.I_Return:
