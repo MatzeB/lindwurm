@@ -333,6 +333,7 @@ class MIFunction(Region):
     # The function attributes that code generation reads, such as the target
     # CPU, and the personality, a constant of the module's data or None.
     attributes: tuple[Attribute, ...] = field(init=False, default=(), repr=False)
+    section_prefix: str | None = field(init=False, default=None)
     personality: Constant | None = field(init=False, default=None, repr=False)
     names: set[str] = field(init=False, default_factory=set)
     # Block labels and SSA names occupy separate namespaces in MIR text, but

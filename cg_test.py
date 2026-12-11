@@ -106,6 +106,12 @@ from scheduler.pressure import PressureScheduleStatistics, print_schedule_statis
 from x86.combine import x86_combine
 from x86.cost import X86CostModel, estimate_layout_cost
 from x86.debug_info import X86DebugTarget
+from x86.elf_sections import (
+    ELFSections,
+    SectionOptions,
+    add_section_arguments,
+    retained_names,
+)
 from x86.emit import (
     function_alignment,
     function_comdat_group,
@@ -157,6 +163,7 @@ class CGContext(X86PipelineOptions):
     asm_out: TextIO
     symbol_names: dict[str, str]
     object_format: ObjectFormat = ObjectFormat.ELF
+    elf_sections: ELFSections | None = None
     pass_context: PassRunContext = field(default_factory=PassRunContext, repr=False)
     regalloc_cost_out: TextIO | None = None
     emit_cost_out: TextIO | None = None
@@ -577,6 +584,7 @@ def _emit_function(ctx: CGContext, state: StageContext) -> None:
         fp80_stack_regions=ctx.fp80_stack_regions,
         debug=ctx.debug,
         line_run_entry_jump=policy.line_run_entry_jump,
+        sections=ctx.elf_sections,
     )
     if constant_pool:
         x86_emit_globals(
@@ -586,6 +594,8 @@ def _emit_function(ctx: CGContext, state: StageContext) -> None:
             object_format=ctx.object_format,
             data_layout=state.layout,
             footer=False,
+            sections=ctx.elf_sections,
+            pool_function=declaration,
         )
     if not ctx.emitted:
         x86_emit_module_asm(ctx.asm_out, state.module.data)
@@ -651,6 +661,11 @@ def write_mir(ctx: CGContext, state: StageContext, function: MIFunction) -> None
             extra = llvm_references(ctx.data_definitions)
             if ctx.capture_all_data:
                 extra.extend(data.globals)
+            elif (
+                ctx.elf_sections is not None
+                and (used := data.symbols.get("llvm.used")) is not None
+            ):
+                extra.append(used)
             out.write(data_block(state.module, printer=ctx.data_printer, extra=extra))
         out.write(data_block(state.module, [function], ctx.data_printer))
     # Functions are written as they are done, so a dialect is imported where
@@ -696,6 +711,9 @@ def write_stopped(
         )
         if ctx.static_relocation:
             header = header.rstrip("\n") + " --relocation-model=static\n"
+        section_flags = ctx.section_options.arguments()
+        if section_flags:
+            header = header.rstrip("\n") + " " + " ".join(section_flags) + "\n"
         if ctx.capture_header is None:
             ctx.asm_out.write(header)
             ctx.capture_header = header
@@ -867,7 +885,16 @@ def _header_options(text: str) -> list[str]:
         "--postamble",
     }
     if any(
-        not option.startswith("--") or option.split("=", 1)[0] in forbidden
+        (
+            not option.startswith("--")
+            and option
+            not in (
+                "-function-sections",
+                "-data-sections",
+                "-unique-section-names=false",
+            )
+        )
+        or option.split("=", 1)[0] in forbidden
         for option in options
     ):
         raise ValueError("RUN headers accept driver options in --name=value form")
@@ -904,6 +931,7 @@ def _emit_module(
         object_format=ctx.object_format,
         data_layout=module.data_layout,
         declarations=[f for f in module.functions if f.name not in defined],
+        sections=ctx.elf_sections,
     )
     if ctx.debug is not None:
         ctx.debug.finish(ctx.asm_out)
@@ -1484,6 +1512,7 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="report costs after block layout, including stack adjustments, to stderr",
     )
+    add_section_arguments(parser)
     args = parser.parse_args(argv)
     if args.list_passes:
         print("\n".join(stage_specifiers(pipeline_stages())))
@@ -1619,12 +1648,29 @@ def main(argv: list[str] | None = None) -> None:
             if args.object_format == "auto"
             else ObjectFormat(args.object_format)
         )
+        section_options = SectionOptions(
+            functions=args.function_sections,
+            data=args.data_sections,
+            unique_names=args.unique_section_names == "true",
+        )
+        if section_options.enabled and object_format is not ObjectFormat.ELF:
+            parser.error("section layout options require an ELF target")
         llvm_module.name_unnamed_globals()
         symbol_names = x86_symbol_names(llvm_module.globals, object_format)
         cg_context = CGContext(
             asm_out,
             symbol_names,
             object_format,
+            elf_sections=(
+                ELFSections(
+                    section_options,
+                    retained_names(llvm_module),
+                    args.relocation_model == "static",
+                )
+                if section_options.enabled
+                else None
+            ),
+            section_options=section_options,
             capture=args.capture,
             strip_definitions=True,
             module_exceptions=ModuleExceptions(),

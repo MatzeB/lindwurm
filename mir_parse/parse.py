@@ -550,6 +550,11 @@ class Parser:
         if type(self.token) is not Name or function.blocks:
             return False
         keyword = self.token.text
+        if keyword == "section_prefix":
+            self.advance()
+            function.section_prefix = self._quoted_text("a text section prefix")
+            self.end_of_line()
+            return True
         if keyword == "constant_pool":
             self.advance()
             if self.token is not LBRACE:

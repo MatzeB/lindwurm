@@ -1192,6 +1192,7 @@ def llvm2mir(
     parallel_memory_free_intrinsics: Container[str] = (),
     module: MIModule | None = None,
     kept_attribute: Callable[[str], bool] | None = None,
+    section_prefix: Callable[[Function, MIFunction], str | None] | None = None,
     simplify: bool = False,
 ) -> MIFunction:
     """Copy a defined LLVM function into unscheduled MIR with planned state,
@@ -1490,4 +1491,6 @@ def llvm2mir(
     end_infinite_loops(function)
     if simplify:
         simplify_transferred(function, llvm_function)
+    if section_prefix is not None:
+        function.section_prefix = section_prefix(llvm_function, function)
     return function

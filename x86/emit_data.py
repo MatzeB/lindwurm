@@ -58,6 +58,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
+from enum import IntEnum
 from operator import itemgetter
 from typing import TextIO
 
@@ -96,10 +97,12 @@ from llvm_ir.linkage import Linkage
 from llvm_ir.target import ObjectFormat
 from llvm_ir.transform import BlockLabelCache
 from llvm_ir.types import ArrayType, IntegerType, StructType, Type, VectorType
+from llvm_ir.unnamed_addr import UnnamedAddr
 from llvm_ir.values import Value
 from llvm_ir.visibility import Visibility
 from mir.block_address import constant_block_address_symbol
 
+from .elf_sections import ELFSections, SectionKind
 from .emit import (
     _assembly_format,
     _AssemblyFormat,
@@ -451,6 +454,14 @@ def _alignment(global_variable: GlobalVariable, layout: DataLayout) -> int:
     return global_variable.alignment or layout.abi_alignment(global_variable.value_type)
 
 
+def _partitioned_alignment(value: GlobalVariable, layout: DataLayout) -> int:
+    """ELF's preferred alignment, also part of a string section's name."""
+    alignment = layout.abi_alignment(value.value_type)
+    if value.alignment:
+        return value.alignment if value.section else max(alignment, value.alignment)
+    return max(alignment, 16) if layout.alloc_size(value.value_type) > 16 else alignment
+
+
 def _structor_key(key: Value) -> GlobalValue | None:
     """The global an entry of `llvm.global_ctors` or `llvm.global_dtors` is
     keyed to, under pointer casts, as LLVM's stripPointerCasts() finds it;
@@ -579,6 +590,165 @@ def _section(global_variable: GlobalVariable, format: _AssemblyFormat) -> str:
     return f'.section\t{name},"{flags}G",@{type},{_quoted(group)},comdat'
 
 
+def _string_entry_size(value: Value) -> int:
+    type = value.type
+    if not isinstance(type, ArrayType) or type.num_elements == 0:
+        return 0
+    element = type.element_type
+    if not isinstance(element, IntegerType) or element.bits not in (8, 16, 32):
+        return 0
+    width = element.bits // 8
+    if isinstance(value, ConstantDataSequential):
+        if (
+            value.data_elements.endswith(b"\0")
+            and b"\0" not in value.data_elements[:-1]
+        ):
+            return width
+    elif isinstance(value, ConstantAggregateZero):
+        if type.num_elements == 1:
+            return width
+    elif isinstance(value, ConstantArray):
+        elements = value.operands
+        if (
+            all(isinstance(item, ConstantInt) and item.value for item in elements[:-1])
+            and isinstance(last := elements[-1], ConstantInt)
+            and last.value == 0
+        ):
+            return width
+    return 0
+
+
+def _partitioned_data_kind(
+    value: GlobalVariable, layout: DataLayout, static_relocation: bool
+) -> SectionKind:
+    initializer = value.operands[0]
+    if value.thread_local_mode is not None:
+        if _thread_local_bss(value):
+            return SectionKind(".tbss", "awT", "nobits")
+        return SectionKind(".tdata", "awT")
+    if not value.constant:
+        if value.section is None and _all_zero(initializer):
+            return SectionKind(".bss", "aw", "nobits")
+        return SectionKind(".data", "aw")
+    # An address still needs relocation even when statically linked, so it
+    # cannot be in an SHF_MERGE section.
+    relocation = _relocation_kind(initializer)
+    if relocation is _Relocation.DYNAMIC and not static_relocation:
+        return SectionKind(".data.rel.ro", "aw")
+    if relocation is _Relocation.NONE and value.unnamed_addr is UnnamedAddr.GLOBAL:
+        if width := _string_entry_size(initializer):
+            align = _partitioned_alignment(value, layout)
+            return SectionKind(f".rodata.str{width}.{align}", "aMS", entry_size=width)
+        size = layout.alloc_size(value.value_type)
+        if size in (4, 8, 16, 32):
+            return SectionKind(f".rodata.cst{size}", "aM", entry_size=size)
+    return SectionKind(".rodata", "a")
+
+
+class _Relocation(IntEnum):
+    NONE = 0
+    LOCAL = 1
+    DYNAMIC = 2
+
+
+def _pointer_integer_base(value: Value) -> Value | None:
+    if not isinstance(value, ConstantExpr) or value.opcode not in (
+        ConstantExprOpcode.PTRTOINT,
+        ConstantExprOpcode.PTRTOADDR,
+    ):
+        return None
+    base = value.operands[0]
+    while isinstance(base, GetElementPtrConstantExpr) and base.inbounds:
+        base = base.operands[0]
+    return base
+
+
+def _relocation_kind(value: Value) -> _Relocation:
+    if isinstance(value, (GlobalValue, BlockAddress)):
+        return _Relocation.DYNAMIC
+    if isinstance(value, ConstantExpr) and value.opcode is ConstantExprOpcode.SUB:
+        lhs, rhs = map(_pointer_integer_base, value.operands)
+        if (
+            isinstance(lhs, BlockAddress)
+            and isinstance(rhs, BlockAddress)
+            and lhs.operands[0] is rhs.operands[0]
+        ):
+            return _Relocation.NONE
+        if (
+            isinstance(rhs, GlobalValue)
+            and rhs.dso_local
+            and (
+                isinstance(lhs, DSOLocalEquivalent)
+                or (isinstance(lhs, GlobalValue) and lhs.dso_local)
+            )
+        ):
+            return _Relocation.LOCAL
+    if isinstance(
+        value,
+        (
+            ConstantExpr,
+            ConstantArray,
+            ConstantStruct,
+            ConstantVector,
+            DSOLocalEquivalent,
+            NoCFIValue,
+        ),
+    ):
+        return max(
+            (_relocation_kind(operand) for operand in value.operands),
+            default=_Relocation.NONE,
+        )
+    return _Relocation.NONE
+
+
+def _partitioned_data_section(
+    sections: ELFSections,
+    value: GlobalVariable,
+    layout: DataLayout,
+    pool_function: Function | None,
+) -> str:
+    kind = _partitioned_data_kind(value, layout, sections.static_relocation)
+    explicit = value.section
+    if explicit is None:
+        attribute = {
+            ".bss": "bss-section",
+            ".data": "data-section",
+            ".data.rel.ro": "relro-section",
+        }.get(kind.name, "rodata-section" if kind.name.startswith(".rodata") else "")
+        if attribute:
+            attributes = (
+                *value.attributes,
+                *(
+                    item
+                    for group in value.attribute_groups
+                    for item in group.attributes
+                ),
+            )
+            for item in attributes:
+                if item.name == attribute and isinstance(item.argument, str):
+                    explicit = item.argument.encode("utf-8", "surrogateescape")
+                    break
+    if pool_function is not None:
+        # Mergeable pool entries have no address identity. A non-mergeable
+        # pool for a removable function follows its jump table's section.
+        if not kind.entry_size and (sections.options.functions or pool_function.comdat):
+            return sections.for_symbol(
+                kind,
+                pool_function,
+                separate=True,
+                comdat=pool_function.comdat,
+                retain=False,
+            )
+        return sections.directive(kind)
+    return sections.for_symbol(
+        kind,
+        value,
+        separate=sections.options.data and not kind.entry_size,
+        explicit=explicit,
+        comdat=value.comdat,
+    )
+
+
 def _thread_local_bss(global_variable: GlobalVariable) -> bool:
     """Whether the variable's image is all zeros and can be left out of the
     object, as LLVM's isSuitableForBSS(): not for a constant or one with a
@@ -654,6 +824,7 @@ def _emit_thread_local(
     format: _AssemblyFormat,
     layout: DataLayout,
     unique_sections: Mapping[str, int],
+    sections: ELFSections | None,
 ) -> None:
     """A thread-local variable's initial image, and on Mach-O its descriptor.
 
@@ -665,13 +836,22 @@ def _emit_thread_local(
     initializer = global_variable.operands[0]
     value_type = global_variable.value_type
     size = layout.alloc_size(value_type)
-    alignment = _alignment(global_variable, layout)
+    alignment = (
+        _alignment(global_variable, layout)
+        if sections is None
+        else _partitioned_alignment(global_variable, layout)
+    )
     linkage = global_variable.linkage
     if linkage is Linkage.COMMON:
         linkage = Linkage.WEAK_ANY
     directives = symbol_directives(format, symbol, linkage, global_variable.visibility)
     if not format.thread_local_descriptors:
-        _write_section(out, _elf_thread_local_section(global_variable), unique_sections)
+        section = (
+            _elf_thread_local_section(global_variable)
+            if sections is None
+            else _partitioned_data_section(sections, global_variable, layout, None)
+        )
+        _write_section(out, section, unique_sections)
         if alignment > 1:
             out.write(f".p2align\t{alignment.bit_length() - 1}\n")
         out.write(directives)
@@ -713,6 +893,8 @@ def _emit_global(
     block_labels: BlockLabelCache,
     declared: Collection[Function],
     unique_sections: Mapping[str, int],
+    sections: ELFSections | None,
+    pool_function: Function | None,
 ) -> None:
     name = global_variable.name
     linkage = global_variable.linkage
@@ -734,14 +916,25 @@ def _emit_global(
         return
     if global_variable.thread_local_mode is not None:
         _emit_thread_local(
-            out, global_variable, symbol, writer, format, layout, unique_sections
+            out,
+            global_variable,
+            symbol,
+            writer,
+            format,
+            layout,
+            unique_sections,
+            sections,
         )
         return
 
     initializer = operands[0]
     value_type = global_variable.value_type
     size = layout.alloc_size(value_type)
-    alignment = _alignment(global_variable, layout)
+    alignment = (
+        _alignment(global_variable, layout)
+        if sections is None
+        else _partitioned_alignment(global_variable, layout)
+    )
     if linkage is Linkage.COMMON:
         if format.global_prefix:
             out.write(f".comm\t{symbol},{size},{alignment.bit_length() - 1}\n")
@@ -749,7 +942,12 @@ def _emit_global(
             out.write(f".comm\t{symbol},{size},{alignment}\n")
         return
 
-    _write_section(out, _section(global_variable, format), unique_sections)
+    section = (
+        _section(global_variable, format)
+        if sections is None
+        else _partitioned_data_section(sections, global_variable, layout, pool_function)
+    )
+    _write_section(out, section, unique_sections)
     if alignment > 1:
         out.write(f".p2align\t{alignment.bit_length() - 1}\n")
     out.write(symbol_directives(format, symbol, linkage, global_variable.visibility))
@@ -856,6 +1054,8 @@ def x86_emit_globals(
     data_layout: DataLayout | None = None,
     footer: bool = True,
     declarations: Iterable[Function] = (),
+    sections: ELFSections | None = None,
+    pool_function: Function | None = None,
 ) -> None:
     """Write `globals_` out, and the directives `declarations`, functions
     only declared here, need; `footer` ends the module, which writing a
@@ -870,7 +1070,7 @@ def x86_emit_globals(
     declared_set = set(declared)
     unique = (
         _unique_explicit_sections(global_values, format)
-        if object_format is ObjectFormat.ELF
+        if sections is None and object_format is ObjectFormat.ELF
         else {}
     )
     for global_value in global_values:
@@ -884,6 +1084,8 @@ def x86_emit_globals(
                 block_labels,
                 declared_set,
                 unique,
+                sections,
+                pool_function,
             )
     # After every definition, as llc does: an alias names one.
     for global_value in global_values:

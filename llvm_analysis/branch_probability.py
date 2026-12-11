@@ -124,6 +124,7 @@ def function_entry_count(metadata: Iterable[tuple[str, Metadata]]) -> int | None
 # `ProfileSummaryCutoffHot`: a count is hot when the counts at least as
 # large make up 99% of all counted executions.
 HOT_CUTOFF = 990000
+COLD_CUTOFF = 999999
 
 
 def _metadata_int(node: Metadata | None) -> int | None:
@@ -133,35 +134,41 @@ def _metadata_int(node: Metadata | None) -> int | None:
 
 
 def profile_hot_count(flags: Iterable[Metadata | None]) -> int | None:
-    """The smallest hot count of a module's `ProfileSummary` flag among
-    `flags`, the operands of `!llvm.module.flags`, as LLVM's
-    `ProfileSummaryInfo::isHotCount()` decides it: the minimum count of the
-    first `DetailedSummary` entry whose cutoff reaches `HOT_CUTOFF`. None
-    without a summary."""
+    """The smallest count that the module's instrumentation profile calls hot."""
+    summary = profile_summary(flags)
+    return profile_count_at_cutoff(summary, HOT_CUTOFF) if summary is not None else None
+
+
+def profile_summary(
+    flags: Iterable[Metadata | None], key_name: bytes = b"ProfileSummary"
+) -> MDTuple | None:
+    """The requested summary among the operands of `!llvm.module.flags`."""
     for flag in flags:
         if not isinstance(flag, MDTuple) or len(flag.operands) != 3:
             continue
         key, summary = flag.operands[1:]
-        if not isinstance(key, MDString) or key.value != b"ProfileSummary":
+        if isinstance(key, MDString) and key.value == key_name:
+            return summary if isinstance(summary, MDTuple) else None
+    return None
+
+
+def profile_count_at_cutoff(summary: MDTuple, percentile: int) -> int | None:
+    """The lowest count of the first detailed entry reaching the percentile."""
+    for field in summary.operands:
+        if not isinstance(field, MDTuple) or len(field.operands) != 2:
             continue
-        if not isinstance(summary, MDTuple):
+        name, entries = field.operands
+        if not isinstance(name, MDString) or name.value != b"DetailedSummary":
+            continue
+        if not isinstance(entries, MDTuple):
             return None
-        for field in summary.operands:
-            if not isinstance(field, MDTuple) or len(field.operands) != 2:
+        for entry in entries.operands:
+            if not isinstance(entry, MDTuple) or len(entry.operands) != 3:
                 continue
-            name, entries = field.operands
-            if not isinstance(name, MDString) or name.value != b"DetailedSummary":
-                continue
-            if not isinstance(entries, MDTuple):
-                return None
-            for entry in entries.operands:
-                if not isinstance(entry, MDTuple) or len(entry.operands) != 3:
-                    continue
-                cutoff = _metadata_int(entry.operands[0])
-                count = _metadata_int(entry.operands[1])
-                if cutoff is not None and count is not None and cutoff >= HOT_CUTOFF:
-                    return count & ((1 << 64) - 1)
-        return None
+            cutoff = _metadata_int(entry.operands[0])
+            count = _metadata_int(entry.operands[1])
+            if cutoff is not None and count is not None and cutoff >= percentile:
+                return count & ((1 << 64) - 1)
     return None
 
 

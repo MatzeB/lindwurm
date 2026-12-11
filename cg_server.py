@@ -40,6 +40,7 @@ VALUE_OPTIONS = frozenset(
         "--early-tail-duplication-frame-frequency",
         "--no-place-fold",
         "--rewrite-limit",
+        "-unique-section-names",
     )
 )
 BOOL_OPTIONS = frozenset(
@@ -55,6 +56,8 @@ BOOL_OPTIONS = frozenset(
         "--regalloc-cost",
         "--no-flag-reuse",
         "--emit-cost",
+        "-function-sections",
+        "-data-sections",
     )
 )
 TOGGLE_OPTIONS = frozenset(

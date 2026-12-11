@@ -589,6 +589,35 @@ for a branch after a call or a join, the scheduler adds one right after
 the locked instruction and tests its byte there (`_capture_flags()`,
 doc/x86_flags.md).
 
+## ELF function and data sections
+
+`-function-sections` and `-data-sections` give definitions separate input
+sections for linker garbage collection. Their names use the LLVM
+section-kind prefix and the ELF symbol spelling. A function's profile or
+attributes can choose `.text.hot` or `.text.unlikely`. An IR section
+prefix such as `startup` also survives transfer and MIR captures.
+An explicit section keeps its name and can collect multiple definitions
+with compatible flags. Ordinary and thread-local data use their own
+read-only, writable, zero-fill, and relocatable read-only section kinds.
+Address-insignificant literals can share mergeable string or fixed-width
+constant sections. A common symbol still uses `.comm`.
+
+`-unique-section-names=false` keeps the section-kind name and uses the
+assembler's `unique` identifier when independent sections need the same
+name. A non-deduplicating group keeps the symbol suffix because both
+assemblers require COMDAT selection for a grouped section with a numeric
+identifier. `llvm.used` symbols get ELF retention flags.
+
+Jump tables belonging to a separately sectioned function go in their own
+read-only section. Mergeable pool constants can be shared and any remaining
+pool constants of a removable function follow its jump table. The function
+and its associated data keep their COMDAT membership where applicable.
+The FDE refers to the function's code section. Its LSDA, when present,
+uses the corresponding `.gcc_except_table` section and links to the
+function with `SHF_LINK_ORDER`, as llc does with modern binutils enabled.
+DWARF groups ranges by the actual section identity, including numeric
+identifiers when section names repeat.
+
 ## Inline assembly
 
 File-scope `module asm` is emitted once before generated functions and data.

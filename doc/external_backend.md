@@ -21,6 +21,13 @@ Clang or LLD assembles it for object output.
   `-mtls-dialect=gnu2` forwards `--enable-tlsdesc`.
   `-fno-emulated-tls` is accepted. Emulated TLS is unsupported.
 - `-S` is optional. Supply the input path and `-o` for the assembly path.
+- Clang's external-codegen adapter must forward `-ffunction-sections`,
+  `-fdata-sections`, and `-fno-unique-section-names` as
+  `-function-sections`, `-data-sections`, and
+  `-unique-section-names=false`, using the effective target options for
+  regular builds and LTO. The switches are absent from the input IR.
+  `cg_test.py` and `llc` accept the same backend spellings for standalone
+  comparisons. Lindwurm implements this layout for ELF.
 - `-split-dwarf-file NAME` turns on split DWARF (`-gsplit-dwarf`): NAME,
   the logical name LLVM passes (task-specific under LTO), becomes the
   skeleton unit's `DW_AT_dwo_name` (`DW_AT_GNU_dwo_name` for DWARF 4). The

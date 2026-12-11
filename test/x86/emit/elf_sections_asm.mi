@@ -1,0 +1,53 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls -function-sections -data-sections --asm=full
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@retained_data = internal global i32 31
+@llvm.used = appending global [2 x ptr] [ptr @retained, ptr @retained_data], section "llvm.metadata"
+declare internal void @retained()
+declare void @startup()
+!llvm.module.flags = !{!3}
+!3 = !{i32 1, !"ProfileSummary", !4}
+!4 = !{!5, !6, !7, !8, !9, !10, !11, !12}
+!5 = !{!"ProfileFormat", !"InstrProf"}
+!6 = !{!"TotalCount", i64 5002}
+!7 = !{!"MaxCount", i64 5000}
+!8 = !{!"MaxInternalCount", i64 0}
+!9 = !{!"MaxFunctionCount", i64 5000}
+!10 = !{!"NumCounts", i64 3}
+!11 = !{!"NumFunctions", i64 3}
+!12 = !{!"DetailedSummary", !13}
+!13 = !{!14, !15}
+!14 = !{i32 990000, i64 1000, i32 1}
+!15 = !{i32 999999, i64 2, i32 3}
+}
+g = import generic
+func @startup {
+  section_prefix "startup"
+  ^entry(%0:state):
+    g.return
+    > ^exit %0
+  ^exit(%1:state):
+}
+// ```output
+// .section	.text.startup.startup,"ax",@progbits
+// .globl	startup
+// .p2align	4, 0x90
+// .type	startup,@function
+// startup:
+// 	.cfi_startproc
+// 	retq
+// .Lfunc_end0:
+// .size	startup, .Lfunc_end0-startup
+// 	.cfi_endproc
+// ```
+// ```postamble
+// .section	.data.retained_data,"awR",@progbits
+// .p2align	2
+// .type	retained_data,@object
+// retained_data:
+// 	.long	31
+// .size	retained_data, 4
+// .ident	"lindwurm 0.1.0"
+// .section	.note.GNU-stack,"",@progbits
+// ```

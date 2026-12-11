@@ -66,6 +66,7 @@ from passes.version import IDENT
 
 from . import fp80_expression, fp80_regions
 from .division import GUARDED_DIVISIONS
+from .elf_sections import ELFSections, SectionKind
 from .gen.instructions import (
     I_AVX2_SETALLONES,
     I_AVX512_128_SET0,
@@ -1498,6 +1499,7 @@ def x86_emit_function(
     fp80_stack_regions: bool = True,
     debug: ModuleDebug | None = None,
     line_run_entry_jump: int = 0,
+    sections: ELFSections | None = None,
 ) -> None:
     """Emit assembly using the function's laid-out block order and rewritten CFG.
     A function in the section group `comdat` (`function_comdat_group()`)
@@ -1532,6 +1534,7 @@ def x86_emit_function(
     if symbol_names is None:
         symbol_names = {}
     emitted_name = symbol_names.get(name, format.symbol_name(name, linkage))
+    tables = list(jump_tables(function)) if not naked else []
     text_section = ".text"
     table_section = format.constant_section
     lsda_section = format.lsda_section
@@ -1547,7 +1550,31 @@ def x86_emit_function(
         lsda_section = (
             f'.section\t{_quoted(".gcc_except_table." + stem)},"aG",@progbits,{group}'
         )
-    if (
+    if sections is not None and (declaration := function.declaration) is not None:
+        text_section = sections.for_symbol(
+            SectionKind(".text", "ax"),
+            declaration,
+            separate=sections.options.functions,
+            explicit=declaration.section,
+            comdat=declaration.comdat,
+            prefix=function.section_prefix,
+        )
+        if tables:
+            table_section = sections.for_symbol(
+                SectionKind(".rodata", "a"),
+                declaration,
+                separate=sections.options.functions,
+                comdat=declaration.comdat,
+                retain=False,
+            )
+        if sections.options.functions or declaration.comdat is not None:
+            suffix = "." + name if sections.options.unique_names else ""
+            lsda_section = sections.directive(
+                SectionKind(".gcc_except_table" + suffix, "a"),
+                comdat=declaration.comdat,
+                linked_to=emitted_name if sections.options.functions else None,
+            )
+    elif (
         naked
         and (declaration := function.declaration) is not None
         and declaration.section is not None
@@ -1620,7 +1647,6 @@ def x86_emit_function(
             for index, bridge in enumerate(bridges.values())
         }
     )
-    tables = list(jump_tables(function))
     ctx = _EmitContext(
         out,
         symbol_names,

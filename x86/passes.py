@@ -71,6 +71,7 @@ from scheduler.tail_duplication import (
 from x86.cmov_conversion import x86_convert_cmovs
 from x86.combine import x86_combine
 from x86.cse import X86CSE
+from x86.elf_sections import SectionOptions, function_section_prefix
 from x86.emit import x86_emit_function
 from x86.entry_alignment import x86_align_hot_entry
 from x86.evex import x86_use_evex_forms
@@ -414,6 +415,7 @@ class X86PipelineOptions:
     reassociate: bool = True
     tls_descriptors: bool = False
     static_relocation: bool = False
+    section_options: SectionOptions = field(default_factory=SectionOptions)
     early_tail_duplication: int | None = None
     tail_duplication: int | None = None
     early_tail_duplication_frame_frequency: float | None = None
@@ -480,6 +482,12 @@ def _transfer(ctx: PassRunContext, state: StageContext) -> None:
         no_code_intrinsic_state=state.options.no_code_intrinsic_state,
         parallel_read_calls=state.options.parallel_read_calls,
         parallel_memory_free_intrinsics=parallel_wide_intrinsics(state.policy.features),
+        section_prefix=(
+            function_section_prefix
+            if state.options.section_options.enabled
+            and state.policy.object_format is ObjectFormat.ELF
+            else None
+        ),
         simplify=True,
     )
     if state.detached_debug:
