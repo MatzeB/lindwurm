@@ -45,10 +45,7 @@ fn state(module: &Module) -> String {
             )
         })
         .collect();
-    let operands: Vec<_> = module
-        .operands()
-        .map(|(id, operand)| (id, *operand))
-        .collect();
+    let operands: Vec<_> = module.operands().collect();
     let blocks: Vec<_> = module
         .functions()
         .flat_map(|(_, f)| f.blocks())

@@ -496,22 +496,20 @@ impl Module {
             owner: OperandOwner::Metadata(node),
             index,
             value: Some(value),
-            next: Link::NONE,
-            prev: Link::NONE,
         }));
         self.link_use(value, slot);
         slot
     }
 
     fn relink_flag_slot(&mut self, slot: OperandId, value: ValueId) {
-        let previous = self.operands[slot.slot()].as_ref().unwrap().value;
+        let previous = self.operands.get(slot.slot()).as_ref().unwrap().value;
         if previous == Some(value) {
             return;
         }
         if let Some(previous) = previous {
             self.unlink_use(previous, slot);
         }
-        self.operands[slot.slot()].as_mut().unwrap().value = Some(value);
+        self.operands.set_value(slot.slot(), Some(value));
         self.link_use(value, slot);
     }
 
@@ -535,10 +533,10 @@ impl Module {
             };
         }
         if let Some(slot) = old_slot {
-            if let Some(value) = self.operands[slot.slot()].as_ref().unwrap().value {
+            if let Some(value) = self.operands.get(slot.slot()).as_ref().unwrap().value {
                 self.unlink_use(value, slot);
             }
-            self.operands[slot.slot()] = None;
+            self.operands.set(slot.slot(), None);
         }
         match value {
             ModuleFlagValue::Null => MetadataValue::Null,

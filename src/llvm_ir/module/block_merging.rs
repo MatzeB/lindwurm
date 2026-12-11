@@ -107,9 +107,9 @@ impl Module {
         for id in erased {
             let instruction = self.instructions[id.slot()].take().unwrap();
             for slot in instruction.operands {
-                let value = self.operands[slot.slot()].unwrap().value.unwrap();
+                let value = self.operands.get(slot.slot()).unwrap().value.unwrap();
                 self.unlink_use(value, slot);
-                self.operands[slot.slot()] = None;
+                self.operands.set(slot.slot(), None);
             }
             if let Some(result) = instruction.result {
                 debug_assert!(self.values[result.slot()].uses.is_empty());

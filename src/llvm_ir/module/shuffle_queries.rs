@@ -285,7 +285,7 @@ mod tests {
             // Bypass mutation checks while preserving reciprocal links. The
             // verifier must diagnose the installed mask at its actual consumer.
             module.unlink_use(zero, slot);
-            module.operands[slot.slot()].as_mut().unwrap().value = Some(bad);
+            module.operands.set_value(slot.slot(), Some(bad));
             module.link_use(bad, slot);
             module.verify_links().unwrap();
             assert_eq!(module.verify(), Err(IrError::InvalidShuffleMask));

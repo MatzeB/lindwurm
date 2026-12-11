@@ -112,7 +112,7 @@ impl Module {
             self.retain_uses(input, |slot| !removed.contains(slot));
         }
         for slot in slots {
-            self.operands[slot.slot()] = None;
+            self.operands.set(slot.slot(), None);
         }
         for (key, replacement) in literal_replacements {
             match replacement {

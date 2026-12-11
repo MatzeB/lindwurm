@@ -81,15 +81,14 @@ impl Module {
     /// role-preserving instruction edits. Iteration borrows without allocating.
     pub fn operands(
         &self,
-    ) -> impl DoubleEndedIterator<Item = (OperandId, &Operand)> + FusedIterator {
+    ) -> impl DoubleEndedIterator<Item = (OperandId, Operand)> + FusedIterator + '_ {
         self.operands
             .iter()
             .enumerate()
             .filter_map(|(slot, operand)| {
-                operand
-                    .as_ref()
-                    .map(|operand| (OperandId::new(self.id, slot), operand))
+                operand.map(|operand| (OperandId::new(self.id, slot), operand))
             })
+            .fuse()
     }
 
     /// The input-owning role of a value. Arguments, blocks and inline assembly

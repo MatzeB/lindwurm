@@ -375,7 +375,7 @@ mod tests {
             .unwrap();
         let old = module.operand(slot).unwrap().value.unwrap();
         let bad = module.add_integer_constant(Type::Integer(64), 3).unwrap();
-        module.operands[slot.slot()].as_mut().unwrap().value = Some(bad);
+        module.operands.set_value(slot.slot(), Some(bad));
         module.unlink_use(old, slot);
         module.link_use(bad, slot);
         module.verify_links().unwrap();

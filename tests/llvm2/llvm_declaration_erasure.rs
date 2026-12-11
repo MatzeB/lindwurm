@@ -185,7 +185,7 @@ fn failures_and_empty_sets_preserve_declarations_operands_names_and_active_hints
         .values()
         .map(|(id, v)| (id, v.kind, v.ty, module.uses(id).unwrap().to_vec()))
         .collect();
-    let operands: Vec<_> = module.operands().map(|(id, op)| (id, *op)).collect();
+    let operands: Vec<_> = module.operands().collect();
     let mut other = Module::new();
     let foreign = other
         .add_function_signature("foreign", Type::Void, false, true)
@@ -205,13 +205,7 @@ fn failures_and_empty_sets_preserve_declarations_operands_names_and_active_hints
                 .collect::<Vec<_>>(),
             values
         );
-        assert_eq!(
-            module
-                .operands()
-                .map(|(id, op)| (id, *op))
-                .collect::<Vec<_>>(),
-            operands
-        );
+        assert_eq!(module.operands().collect::<Vec<_>>(), operands);
     }
     assert_eq!(module.erase_function_declarations(&[]), Ok(0));
     assert!(module.use_list_order_is_active(hint).unwrap());

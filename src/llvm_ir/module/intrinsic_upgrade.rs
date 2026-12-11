@@ -255,7 +255,7 @@ impl Module {
         // input slots; metadata-as-value canonicalizes null to an empty node.
         let uses = self.uses(old_value)?.to_vec();
         for &slot in &uses {
-            let operand = *self.operand(slot)?;
+            let operand = self.operand(slot)?;
             if operand.value != Some(old_value) {
                 return Err(IrError::BrokenLink);
             }
@@ -299,7 +299,7 @@ impl Module {
                 _ => return Err(IrError::InvalidCall),
             }
             self.unlink_use(old_value, slot);
-            self.operands[slot.slot()] = None;
+            self.operands.set(slot.slot(), None);
         }
         self.clear_uses(old_value);
         self.erase_function_declaration(old)?;

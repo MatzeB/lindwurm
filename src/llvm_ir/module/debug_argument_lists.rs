@@ -137,7 +137,7 @@ impl Module {
         if original.data.is_some()
             && slots.len() == values.len()
             && slots.iter().zip(values).all(|(&slot, &value)| {
-                self.operands[slot.slot()].as_ref().unwrap().value == Some(value)
+                self.operands.get(slot.slot()).as_ref().unwrap().value == Some(value)
             })
         {
             return Ok(());

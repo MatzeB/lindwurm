@@ -120,7 +120,7 @@ impl Module {
         let slots: HashSet<_> = old_slots.union(&new_slots).copied().collect();
         let original_operands = slots
             .iter()
-            .map(|&slot| self.operand(slot).map(|operand| (slot, *operand)))
+            .map(|&slot| self.operand(slot).map(|operand| (slot, operand)))
             .collect::<Result<Vec<_>, _>>()?;
         for &(slot, operand) in &original_operands {
             if let Some(value) = operand.value
@@ -133,7 +133,7 @@ impl Module {
         let changes: Vec<_> = normalized
             .into_iter()
             .filter(|&(slot, value)| {
-                self.operands[slot.slot()].as_ref().unwrap().value != Some(value)
+                self.operands.get(slot.slot()).as_ref().unwrap().value != Some(value)
             })
             .collect();
         let detached: HashSet<_> = removed
@@ -144,7 +144,7 @@ impl Module {
         let mut original_uses = HashMap::default();
         for value in detached
             .iter()
-            .filter_map(|slot| self.operands[slot.slot()].as_ref().unwrap().value)
+            .filter_map(|slot| self.operands.get(slot.slot()).as_ref().unwrap().value)
             .chain(changes.iter().map(|&(_, value)| value))
         {
             original_uses
@@ -158,13 +158,13 @@ impl Module {
             self.retain_uses(value, |slot| !detached.contains(slot));
         }
         for slot in removed {
-            self.operands[slot.slot()] = None;
+            self.operands.set(slot.slot(), None);
         }
         for (slot, index) in positions {
-            self.operands[slot.slot()].as_mut().unwrap().index = index;
+            self.operands.set_index(slot.slot(), index);
         }
         for &(slot, value) in &changes {
-            self.operands[slot.slot()].as_mut().unwrap().value = Some(value);
+            self.operands.set_value(slot.slot(), Some(value));
             self.link_use(value, slot);
         }
         self.metadata_nodes[id.slot()].distinct = distinct;
@@ -202,7 +202,7 @@ impl Module {
         if let Err(error) = validation {
             self.metadata_nodes[id.slot()] = original;
             for (slot, operand) in original_operands {
-                self.operands[slot.slot()] = Some(operand);
+                self.operands.set(slot.slot(), Some(operand));
             }
             for (_, uses) in original_uses {
                 self.restore_uses(uses);

@@ -52,7 +52,7 @@ mod tests {
             .operands()[0];
         // Reproduce the formerly accepted graph directly, bypassing API checks.
         module.unlink_use(null, slot);
-        module.operands[slot.slot()].as_mut().unwrap().value = Some(asm_value);
+        module.operands.set_value(slot.slot(), Some(asm_value));
         module.link_use(asm_value, slot);
         module.verify_links().unwrap();
         assert_eq!(module.verify(), Err(IrError::InvalidConstant));
@@ -88,7 +88,7 @@ mod tests {
         let value = module.inline_asm(asm).unwrap().value;
         let slot = module.instruction(ret).unwrap().operands()[0];
         module.unlink_use(null, slot);
-        module.operands[slot.slot()].as_mut().unwrap().value = Some(value);
+        module.operands.set_value(slot.slot(), Some(value));
         module.link_use(value, slot);
         module.verify_links().unwrap();
         assert_eq!(module.verify(), Err(IrError::InvalidInlineAsmUse));

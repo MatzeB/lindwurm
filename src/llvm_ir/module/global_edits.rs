@@ -104,8 +104,6 @@ impl Module {
                     owner: OperandOwner::Global(id),
                     index: 0,
                     value: None,
-                    next: Link::NONE,
-                    prev: Link::NONE,
                 }));
                 Some(slot)
             }
@@ -119,9 +117,9 @@ impl Module {
             }
         }
         if let Some(slot) = new_slot {
-            self.operands[slot.slot()].as_mut().unwrap().value = initializer;
+            self.operands.set_value(slot.slot(), initializer);
         } else if let Some(slot) = old_slot {
-            self.operands[slot.slot()] = None;
+            self.operands.set(slot.slot(), None);
         }
         let global = self.globals[id.slot()].as_mut().unwrap();
         global.initializer = new_slot;
@@ -194,11 +192,10 @@ mod tests {
             let old = module.operand(slot).unwrap().value.unwrap();
             let new = module.add_integer_constant(Type::Integer(32), 2).unwrap();
             match corruption {
-                0 => {
-                    module.operands[slot.slot()].as_mut().unwrap().owner =
-                        OperandOwner::Global(globals[1])
-                }
-                1 => module.operands[slot.slot()].as_mut().unwrap().index = 1,
+                0 => module
+                    .operands
+                    .set_owner(slot.slot(), OperandOwner::Global(globals[1])),
+                1 => module.operands.set_index(slot.slot(), 1),
                 2 => module.unlink_use(old, slot),
                 3 => module.link_use(old, slot),
                 4 => module.link_use(new, slot),

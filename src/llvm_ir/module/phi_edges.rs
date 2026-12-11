@@ -153,7 +153,7 @@ impl Module {
         let result = edit(self);
         if result.is_err() {
             for (slot, value) in operands {
-                self.operands[slot.slot()].as_mut().unwrap().value = value;
+                self.operands.set_value(slot.slot(), value);
             }
             self.functions[function.slot()].as_mut().unwrap().blocks = layout;
             self.blocks.truncate(counts.0);

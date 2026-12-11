@@ -201,7 +201,7 @@ impl Module {
         }
         let old_operands = old_slots
             .iter()
-            .map(|&slot| self.operand(slot).map(|operand| (slot, *operand)))
+            .map(|&slot| self.operand(slot).map(|operand| (slot, operand)))
             .collect::<Result<Vec<_>, _>>()?;
         if original.opcode == opcode
             && original.data() == data
@@ -232,16 +232,17 @@ impl Module {
             if let Some(value) = operand.value {
                 unlinked.extend(self.unlink_use_logged(value, slot));
             }
-            self.operands[slot.slot()] = None;
+            self.operands.set(slot.slot(), None);
         }
         for (index, (&slot, &value)) in new_slots.iter().zip(values).enumerate() {
-            self.operands[slot.slot()] = Some(Operand {
-                owner: OperandOwner::Instruction(id),
-                index,
-                value: Some(value),
-                next: Link::NONE,
-                prev: Link::NONE,
-            });
+            self.operands.set(
+                slot.slot(),
+                Some(Operand {
+                    owner: OperandOwner::Instruction(id),
+                    index,
+                    value: Some(value),
+                }),
+            );
             self.link_use(value, slot);
         }
         let original = self.instructions[id.slot()].take().unwrap();
@@ -273,7 +274,7 @@ impl Module {
             }
             self.payloads.truncate(payload_marks);
             for (slot, operand) in old_operands {
-                self.operands[slot.slot()] = Some(operand);
+                self.operands.set(slot.slot(), Some(operand));
             }
             self.operands.truncate(arena_length);
             for removed in unlinked.into_iter().rev() {

@@ -144,7 +144,7 @@ mod tests {
         let null = module.add_constant_value(ptr, Constant::Null).unwrap();
         let slot = module.indirect_symbol(symbol).unwrap().target;
         // Model the previously accepted graph independently of checked setters.
-        module.operands[slot.slot()].as_mut().unwrap().value = Some(null);
+        module.operands.set_value(slot.slot(), Some(null));
         module.link_use(null, slot);
         module.verify_links().unwrap();
         assert_eq!(module.ifunc_resolver_function(symbol), Ok(None));

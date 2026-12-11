@@ -248,8 +248,7 @@ impl Module {
     }
 }
 
-// Its test passes handles of another module, which only debug builds detect.
-#[cfg(all(test, debug_assertions))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -276,20 +275,18 @@ mod tests {
             .call_operands()
             .unwrap()
             .arguments[0];
-        let mut foreign = Module::new();
-        let f = foreign.add_function("foreign");
-        let block = foreign.append_block(f, None).unwrap();
-        let bad_owner = foreign
-            .append_instruction_with_operands(block, Opcode::Ret, None, InstructionData::Plain, &[])
-            .unwrap();
+        // An owner row past the end of the module's instructions: the operands keep their
+        // owner's row only, so this is how a broken owner looks.
+        let bad_owner = InstructionId::new(module.id, module.instructions.len() + 100);
         // Role/metadata preflight succeeds, but the final operand transaction
         // rejects this owner after all selected attachments/wrappers are staged.
-        module.operands[argument.slot()].as_mut().unwrap().owner =
-            OperandOwner::Instruction(bad_owner);
+        module
+            .operands
+            .set_owner(argument.slot(), OperandOwner::Instruction(bad_owner));
         let before = format!("{module:?}");
         assert_eq!(
             module.remap_alias_scopes(&ids[..2], &[(old, fresh)]),
-            Err(IrError::ForeignHandle)
+            Err(IrError::InvalidHandle)
         );
         assert_eq!(format!("{module:?}"), before);
         assert!(module.use_list_order_is_active(hint).unwrap());

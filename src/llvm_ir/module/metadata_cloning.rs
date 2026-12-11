@@ -212,7 +212,7 @@ impl Module {
                         MetadataValue::TypedValue { operand, .. } => {
                             let value = *inputs.next().unwrap();
                             let slot = self.add_metadata_value_operand(new, index)?;
-                            self.operands[slot.slot()].as_mut().unwrap().value = Some(value);
+                            self.operands.set_value(slot.slot(), Some(value));
                             self.link_use(value, slot);
                             *operand = slot;
                         }

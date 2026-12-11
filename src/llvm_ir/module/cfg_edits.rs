@@ -1,6 +1,6 @@
 use super::{
     BlockId, Constant, InstructionData, InstructionForm, InstructionId, InstructionOperands,
-    IrError, Link, Module, Opcode, Operand, OperandId, OperandOwner, Type, ValueId, ValueKind,
+    IrError, Module, Opcode, Operand, OperandId, OperandOwner, Type, ValueId, ValueKind,
 };
 use crate::hash::{HashMap, HashSet};
 
@@ -60,7 +60,7 @@ impl Module {
         for slot in old.into_iter().filter(|&slot| slot != edge) {
             self.retire_cfg_operand(slot);
         }
-        self.operands[edge.slot()].as_mut().unwrap().index = 0;
+        self.operands.set_index(edge.slot(), 0);
         Ok(terminator)
     }
 
@@ -182,7 +182,7 @@ impl Module {
             .iter()
             .enumerate()
         {
-            self.operands[slot.slot()].as_mut().unwrap().index = index;
+            self.operands.set_index(slot.slot(), index);
         }
         self.drop_switch_weights(switch);
         Ok(())
@@ -372,8 +372,6 @@ impl Module {
             owner: OperandOwner::Instruction(instruction),
             index: operands.len(),
             value: Some(value),
-            next: Link::NONE,
-            prev: Link::NONE,
         }));
         operands.push(slot);
         self.link_use(value, slot);
@@ -556,16 +554,20 @@ impl Module {
                 .iter()
                 .enumerate()
             {
-                self.operands[slot.slot()].as_mut().unwrap().index = index;
+                self.operands.set_index(slot.slot(), index);
             }
         }
         Ok(replacements)
     }
 
     fn retire_cfg_operand(&mut self, id: OperandId) {
-        if let Some(value) = self.operands[id.slot()].and_then(|operand| operand.value) {
+        if let Some(value) = self
+            .operands
+            .get(id.slot())
+            .and_then(|operand| operand.value)
+        {
             self.unlink_use(value, id);
         }
-        self.operands[id.slot()] = None;
+        self.operands.set(id.slot(), None);
     }
 }

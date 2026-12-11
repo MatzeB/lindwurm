@@ -68,7 +68,7 @@ impl Module {
             .operands
             .clone();
         for (&slot, &value) in slots.iter().zip(values) {
-            self.operands[slot.slot()].as_mut().unwrap().value = Some(value);
+            self.operands.set_value(slot.slot(), Some(value));
             self.link_use(value, slot);
         }
         let checked = self.check_linked_instruction(id).and_then(|()| {

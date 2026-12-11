@@ -179,7 +179,7 @@ impl Module {
         touched.dedup();
         let operands: Vec<_> = touched
             .into_iter()
-            .map(|slot| (slot, self.operands[slot.slot()]))
+            .map(|slot| (slot, self.operands.get(slot.slot())))
             .collect();
         let mut values: HashSet<_> = operands
             .iter()
@@ -207,7 +207,7 @@ impl Module {
             self.payloads.restore(&mut pad.data, data);
             (pad.opcode, pad.operands, pad.metadata) = (opcode, pad_operands, metadata);
             for (slot, operand) in operands {
-                self.operands[slot.slot()] = operand;
+                self.operands.set(slot.slot(), operand);
             }
             self.blocks.truncate(counts.0);
             self.instructions.truncate(counts.1);

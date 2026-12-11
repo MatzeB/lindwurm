@@ -138,10 +138,7 @@ fn failures_and_noops_preserve_arenas_links_cache_identity_names_and_use_hints()
             )
         })
         .collect();
-    let operands: Vec<_> = module
-        .operands()
-        .map(|(id, operand)| (id, *operand))
-        .collect();
+    let operands: Vec<_> = module.operands().collect();
     let before = stable(&module);
     let global = module.globals().next().unwrap().1.value;
     let mut foreign = Module::new();
@@ -166,13 +163,7 @@ fn failures_and_noops_preserve_arenas_links_cache_identity_names_and_use_hints()
                 .collect::<Vec<_>>(),
             values
         );
-        assert_eq!(
-            module
-                .operands()
-                .map(|(id, operand)| (id, *operand))
-                .collect::<Vec<_>>(),
-            operands
-        );
+        assert_eq!(module.operands().collect::<Vec<_>>(), operands);
         assert!(module.use_list_order_is_active(hint).unwrap());
         assert_eq!(stable(&module), before);
         assert_eq!(

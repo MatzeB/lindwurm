@@ -229,7 +229,6 @@ impl Module {
                     let target = self
                         .operands
                         .get(instruction.operands[index].slot())
-                        .and_then(Option::as_ref)
                         .and_then(|operand| operand.value)
                         .and_then(|value| self.values.get(value.slot()))
                         .and_then(|value| match value.kind {

@@ -191,7 +191,7 @@ impl Module {
             }
             match (plan.slot, plan.has_value) {
                 (Some(slot), false) => {
-                    self.operands[slot.slot()] = None;
+                    self.operands.set(slot.slot(), None);
                     self.instructions[plan.instruction.slot()]
                         .as_mut()
                         .unwrap()
@@ -207,8 +207,6 @@ impl Module {
                             owner: OperandOwner::Instruction(plan.instruction),
                             index: 0,
                             value: None,
-                            next: Link::NONE,
-                            prev: Link::NONE,
                         }));
                         self.instructions[plan.instruction.slot()]
                             .as_mut()
@@ -217,7 +215,7 @@ impl Module {
                             .push(slot);
                         slot
                     };
-                    self.operands[slot.slot()].as_mut().unwrap().value = plan.value;
+                    self.operands.set_value(slot.slot(), plan.value);
                     if let Some(value) = plan.value {
                         self.link_use(value, slot);
                     }

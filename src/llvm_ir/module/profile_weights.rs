@@ -512,7 +512,7 @@ mod tests {
                 let poison = module
                     .add_constant_value(Type::Integer(32), Constant::Poison)
                     .unwrap();
-                module.operands[slot.slot()].as_mut().unwrap().value = Some(poison);
+                module.operands.set_value(slot.slot(), Some(poison));
                 module.unlink_use(old, slot);
                 module.link_use(poison, slot);
             }
@@ -540,7 +540,6 @@ mod tests {
         assert!(crate::llvm_parse::parse_module(text).is_err());
     }
 
-    #[cfg(debug_assertions)]
     #[test]
     fn late_branch_operand_failure_restores_weight_nodes_slots_uses_and_hints() {
         let mut module = crate::llvm_parse::parse_module("define void @f(i1 %c) {\nentry:\n %not = xor i1 %c, true\n br i1 %c, label %a, label %b, !prof !0\na: ret void\nb: ret void\n uselistorder i1 %c, {1, 0}\n}\n!0 = !{!\"branch_weights\", i32 10, i64 90}\n").unwrap();
@@ -548,20 +547,19 @@ mod tests {
         let hint = function.use_list_orders()[0];
         let branch = module.block(function.blocks()[0]).unwrap().instructions()[1];
         let slot = module.instruction(branch).unwrap().operands()[1];
-        let mut foreign = Module::new();
-        let f = foreign.add_function("foreign");
-        let block = foreign.append_block(f, None).unwrap();
-        let owner = foreign
-            .append_instruction_with_operands(block, Opcode::Ret, None, InstructionData::Plain, &[])
-            .unwrap();
+        // An owner row past the end of the module's instructions: the operands keep their
+        // owner's row only, so this is how a broken owner looks.
+        let owner = InstructionId::new(module.id, module.instructions.len() + 100);
         // Metadata preflight succeeds; operand assignment fails after the fresh
         // reversed tuple has installed its new reciprocal constant uses.
-        module.operands[slot.slot()].as_mut().unwrap().owner = OperandOwner::Instruction(owner);
+        module
+            .operands
+            .set_owner(slot.slot(), OperandOwner::Instruction(owner));
         let before = format!("{module:?}");
         assert!(module.use_list_order_is_active(hint).unwrap());
         assert_eq!(
             module.swap_branch_successors(branch),
-            Err(IrError::ForeignHandle)
+            Err(IrError::InvalidHandle)
         );
         assert_eq!(format!("{module:?}"), before);
         assert!(module.use_list_order_is_active(hint).unwrap());

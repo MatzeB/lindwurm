@@ -14,9 +14,11 @@ and adds a row to the measurements below. Only the LLVM IR is in scope, not MIR.
   other kinds with data beyond a few flags keep it in a per-module table of their own, reached
   through typed accessors instead of a `match` on a payload enum. Repetitive data is interned,
   as types already are (`TypeTable`); attribute lists are the next candidate.
-- **One operand pool with intrusive use lists.** Operands live in a shared pool of 16-byte `Use`
-  records `{ value, next, prev, owner }`; an instruction owns a contiguous range of it, and the
-  uses of a value are threaded through the pool, as LLVM's `Use` with `Prev`/`Next`.
+- **One operand pool with intrusive use lists.** Operands live in a shared pool of `Use`
+  records `{ value, next, prev, owner, position }`, and the uses of a value are threaded through
+  the pool, as LLVM's `Use` with `Prev`/`Next`. The target was 16 bytes without the position,
+  each owner holding a contiguous range; see the decisions below for why handles stay stable
+  instead.
 - **32-bit handles.** Every handle is a row number of type `Index` (`u32`). Debug builds also
   keep the module the handle belongs to.
 
@@ -39,6 +41,14 @@ and adds a row to the measurements below. Only the LLVM IR is in scope, not MIR.
   release builds such a handle reads the row with its number, or fails as an invalid handle when
   there is none. The tests of foreign handles are `#[cfg(debug_assertions)]`, so the debug
   `cargo test` keeps running them; `TypeRef` made the same trade.
+- **Operand handles stay stable.** The target's 16-byte `Use` keeps no position: it derives
+  one from a contiguous range per owner. A range has to move when its owner grows (a PHI gains
+  an incoming) or loses an operand in the middle (a switch case), and moving it gives the
+  operands new handles. Passes hold operand handles across such edits, as Python holds the
+  operand objects, and `rewrite_instruction` promises that slots survive by position. So a
+  `Use` keeps its position and its handle (20 bytes), and only the list of an instruction's
+  handles is a range of a pool, which may move without changing a handle. Ranges of `Use`
+  records stay an option if the numbers justify the change of identity.
 - **Sizes are pinned.** Static assertions in `module.rs` fix the release sizes of the most
   numerous nodes, as rustc's `static_assert_size!` do; each step updates them.
 
@@ -106,8 +116,13 @@ Sources:
      instead of a copy of every affected list; the other transactions still save the lists they
      touch. Edits that validate before they change anything walk the lists with link checks, so a
      broken list is `IrError::BrokenLink` rather than a shorter walk.
-   - 3b: the operand pool: an instruction's operands as a contiguous range of 16-byte `Use`
-     records, and a module-level undo log for the remaining transactions.
+   - 3b-1: operands are stored as 20-byte `Use` records (`module/use_pool.rs`): the value, the
+     two links, the owner packed into 32 bits (a 3-bit kind and a 29-bit row; a row that does
+     not fit panics instead of wrapping) and the position in the owner. A retired operand is a
+     sentinel owner, not an `Option`. `Module::operand()` and `Module::operands()` return
+     `Operand` by value, a view assembled from the record.
+   - 3b-2: an instruction's list of operand handles as a range of a per-module pool instead of
+     a `Vec`, and a module-level undo log for the transactions that still save use lists.
 
 ## Measurements
 
@@ -120,6 +135,9 @@ and with `--stop-after=isel.llvm2mir.llvm2mir`; peak memory is macOS's peak foot
 | 1. 32-bit handles | 240 | 144 | 24 | 96 | 4 | 487 MB | 4.64 s | 8.2 s |
 | 2. side tables for the large kinds | 80 | 144 | 24 | 96 | 4 | 472 MB | 4.25 s | 7.4 s |
 | 3a. intrusive use lists | 80 | 128 | 32 | 96 | 4 | 460 MB | 4.27 s | 8.4 s¹ |
+| 3b-1. 20-byte `Use` records | 80 | 128 | 20² | 96 | 4 | 457 MB | 4.28 s | 8.2 s¹ |
+
+² From 3b-1 the column is the stored `Use`; `Operand` is a 24-byte view returned by value.
 
 ¹ The run that stops after `llvm2mir` prints the MIR of each function, and the printer scans all
 values of the module once per function. With `Value` at 128 bytes that scan is slower: padding

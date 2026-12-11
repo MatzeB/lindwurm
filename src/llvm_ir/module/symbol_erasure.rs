@@ -289,7 +289,7 @@ impl Module {
             self.retain_uses(input, |slot| !removed.contains(slot));
         }
         for slot in slots {
-            self.operands[slot.slot()] = None;
+            self.operands.set(slot.slot(), None);
         }
         for value in values {
             debug_assert!(self.values[value.slot()].uses.is_empty());

@@ -296,7 +296,7 @@ mod tests {
             .unwrap();
         let symbol = module.indirect_symbol(alias).unwrap();
         let (value, slot) = (symbol.value, symbol.target);
-        module.operands[slot.slot()].as_mut().unwrap().value = Some(value);
+        module.operands.set_value(slot.slot(), Some(value));
         module.link_use(value, slot);
         module.verify_links().unwrap();
         let before = format!("{module:?}");
