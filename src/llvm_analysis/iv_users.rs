@@ -54,7 +54,16 @@ pub fn collect_counter_uses_with_processed(
         }
     }
     let mut entered = processed.clone();
-    let mut positions = Positions::default();
+    let mut span: Option<(usize, usize)> = None;
+    for &block in module.function(function)?.blocks() {
+        for &id in module.block(block)?.instructions() {
+            let index = id.creation_index();
+            span = Some(span.map_or((index, index), |(low, high)| {
+                (low.min(index), high.max(index))
+            }));
+        }
+    }
+    let mut positions = Positions::new(span);
     let mut count = 0;
     for &block in module.function(function)?.blocks() {
         for &id in module.block(block)?.instructions() {
@@ -166,21 +175,31 @@ struct User {
 }
 /// The position of each instruction of the function in layout order, by the instruction's
 /// creation index: this is made for every collection, where hashing every handle of a large
-/// function showed up as a cost of its own.
-#[derive(Default)]
-struct Positions(Vec<usize>);
+/// function showed up as a cost of its own. The table covers the span of the function's
+/// creation indices only, allocated once: a table of the whole module, grown as it was
+/// filled, cost as much as the module was large for every collection.
+struct Positions {
+    first: usize,
+    table: Vec<usize>,
+}
 impl Positions {
-    fn set(&mut self, id: InstructionId, position: usize) {
-        let index = id.creation_index();
-        if index >= self.0.len() {
-            self.0.resize(index + 1, usize::MAX);
+    /// A table for the creation indices `low..=high`.
+    fn new(span: Option<(usize, usize)>) -> Self {
+        let (first, len) = span.map_or((0, 0), |(low, high)| (low, high - low + 1));
+        Positions {
+            first,
+            table: vec![usize::MAX; len],
         }
-        self.0[index] = position;
+    }
+    /// `id` is an instruction of the function, in the span.
+    fn set(&mut self, id: InstructionId, position: usize) {
+        self.table[id.creation_index() - self.first] = position;
     }
     /// `None` for an instruction that is not of the function.
     fn get(&self, id: InstructionId) -> Option<usize> {
-        self.0
-            .get(id.creation_index())
+        id.creation_index()
+            .checked_sub(self.first)
+            .and_then(|index| self.table.get(index))
             .copied()
             .filter(|&position| position != usize::MAX)
     }
