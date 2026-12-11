@@ -2732,7 +2732,13 @@ does, and a constant's, a load's and logic or a select of such booleans
 above bit 0 as they were, so a branch or select on any other boolean tests
 bit 0 alone (`testb $1`), where LLVM zero-extends its promoted boolean
 in-register; the extensions that scalar legalization inserts for other
-readers mask with `and $1` the same way.
+readers mask with `and $1` the same way. A `trunc` of a source known to be
+0 or 1 tests the byte as LLVM does: `trunc nuw`, a byte loaded with range
+metadata within [0,2) (a C++ `bool`), a zero-extended boolean, or a value
+whose bounds say so. The source must be a byte or wider: the carrier of a
+narrower one may hold other bits in its low byte. On Zen 4, folly's
+`Try<void>` move loop was much slower with `testb $1` on its loaded `bool`
+than with `testb %al, %al`, the only difference in the loop.
 
 For a logical select lowered to AND/OR, that proof must inspect both logical
 operands, including the select condition. Canonical select arms alone do not

@@ -4131,6 +4131,17 @@ def _zero_or_one(value: Value, depth: int = 0) -> bool:
     owner = value.owner
     if owner.name in (generic_ops.I_ICmp, generic_ops.I_FCmp, generic_ops.I_Load):
         return True
+    if owner.name is generic_ops.I_Trunc:
+        # `trunc nuw` promises a source of 0 or 1, and a source known to be
+        # one (a bool loaded with range [0,2), a zext of i1) keeps the bits
+        # above bit 0 clear too: `test r, r` as LLVM, not `test $1`. Only
+        # for a source of a byte or more: the carrier of a narrower one may
+        # hold other bits in the rest of its low byte.
+        source = g.input_value(value, 0)
+        return g.integer_bits(source) >= 8 and (
+            owner.props(generic_ops.CastProperties).flags & FLAG_NUW != 0
+            or _integer_zero_or_one(source, depth + 1)
+        )
     if owner.name is generic_ops.I_Freeze or owner.name in _BOOLEAN_LOGIC:
         inputs = g.data_inputs(owner)
     elif owner.name is generic_ops.I_Select:
@@ -4144,6 +4155,27 @@ def _zero_or_one(value: Value, depth: int = 0) -> bool:
     else:
         return False
     return all(_zero_or_one(v, depth + 1) for v in inputs)
+
+
+def _integer_zero_or_one(value: Value, depth: int) -> bool:
+    """Whether the integer `value` is 0 or 1: a load or result with range
+    metadata within [0,2), a zext of such a value or of a 0/1 boolean, or
+    an integer whose bounds say so."""
+    if not isinstance(value.owner, Operation) or depth > 4:
+        return False
+    owner = value.owner
+    ranges = g.range_bounds(owner)
+    if ranges and all(
+        0 <= low < high <= 2
+        for low, high in zip(ranges[::2], ranges[1::2], strict=True)
+    ):
+        return True
+    if owner.name is generic_ops.I_ZExt:
+        source = g.input_value(value, 0)
+        if g.value_type(source) == LLVMIntegerType(1):
+            return _zero_or_one(source, depth + 1)
+        return _integer_zero_or_one(source, depth + 1)
+    return unsigned_upper_bound(value) <= 1
 
 
 def _isel_loop_infinite(ctx: X86ISel, source: Operation) -> None:
