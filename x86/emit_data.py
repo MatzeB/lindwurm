@@ -94,6 +94,7 @@ from llvm_ir.globals import (
     GlobalVariable,
 )
 from llvm_ir.linkage import Linkage
+from llvm_ir.module import Module
 from llvm_ir.target import ObjectFormat
 from llvm_ir.transform import BlockLabelCache
 from llvm_ir.types import ArrayType, IntegerType, StructType, Type, VectorType
@@ -104,23 +105,17 @@ from mir.block_address import constant_block_address_symbol
 
 from .elf_sections import ELFSections, SectionKind
 from .emit import (
+    _asm_string,
     _assembly_format,
     _AssemblyFormat,
     _quoted,
     _StructorSections,
     block_address_assembly_label,
     symbol_directives,
+    x86_emit_module_footer,
     x86_symbol_names,
 )
 from .target_info import DEFAULT_DATA_LAYOUT as DEFAULT_DATA_LAYOUT
-
-_ASCII_ESCAPES = {
-    ord("\\"): "\\\\",
-    ord('"'): '\\"',
-    ord("\n"): "\\n",
-    ord("\t"): "\\t",
-    ord("\r"): "\\r",
-}
 
 # Directives for little-endian integers of each size.
 _DIRECTIVES = {1: ".byte", 2: ".short", 4: ".long", 8: ".quad"}
@@ -130,19 +125,6 @@ _ZEROS = (ConstantAggregateZero, ConstantPointerNull, UndefValue)
 
 # Names LLVM gives globals that are instructions to itself, not data.
 _LLVM_ONLY = frozenset(("llvm.used", "llvm.compiler.used"))
-
-
-def _asm_string(data: bytes) -> str:
-    out = []
-    for byte in data:
-        escape = _ASCII_ESCAPES.get(byte)
-        if escape is not None:
-            out.append(escape)
-        elif 0x20 <= byte < 0x7F:
-            out.append(chr(byte))
-        else:
-            out.append(f"\\{byte:03o}")
-    return "".join(out)
 
 
 class _DataWriter:
@@ -1068,6 +1050,7 @@ def x86_emit_globals(
     object_format: ObjectFormat = ObjectFormat.ELF,
     data_layout: DataLayout | None = None,
     footer: bool = True,
+    module: Module | None = None,
     declarations: Iterable[Function] = (),
     sections: ELFSections | None = None,
     pool_function: Function | None = None,
@@ -1119,4 +1102,4 @@ def x86_emit_globals(
         out.write(_declaration_directives(format, symbol, function))
 
     if footer:
-        out.write(format.module_footer)
+        x86_emit_module_footer(out, object_format, module)

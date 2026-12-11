@@ -24,6 +24,7 @@ from ir.print import format_operation_name
 from llvm_ir.function import Function
 from llvm_ir.globals import ComdatSelectionKind, GlobalValue, is_local_linkage
 from llvm_ir.linkage import Linkage
+from llvm_ir.metadata import MDString, MDTuple
 from llvm_ir.module import Module
 from llvm_ir.target import ObjectFormat
 from llvm_ir.visibility import Visibility
@@ -463,6 +464,50 @@ def function_alignment(declaration: Function, default: int) -> int:
     """
     preferred = declaration.preferred_alignment or default
     return max(preferred, declaration.alignment, 1)
+
+
+_ASCII_ESCAPES = {
+    ord("\\"): "\\\\",
+    ord('"'): '\\"',
+    ord("\n"): "\\n",
+    ord("\t"): "\\t",
+    ord("\r"): "\\r",
+}
+
+_IDENT_ESCAPES = {**_ASCII_ESCAPES, 8: "\\b", 12: "\\f"}
+
+
+def _asm_string(data: bytes, escapes: Mapping[int, str] = _ASCII_ESCAPES) -> str:
+    out = []
+    for byte in data:
+        escape = escapes.get(byte)
+        if escape is not None:
+            out.append(escape)
+        elif 0x20 <= byte < 0x7F:
+            out.append(chr(byte))
+        else:
+            out.append(f"\\{byte:03o}")
+    return "".join(out)
+
+
+def x86_emit_module_footer(
+    out: TextIO, object_format: ObjectFormat, module: Module | None = None
+) -> None:
+    """Emit frontend identities before the target's own module footer."""
+    if object_format is ObjectFormat.ELF and module is not None:
+        strings = dict.fromkeys(
+            node.operands[0].value
+            for named in module.named_metadata
+            if named.name == "llvm.ident"
+            for node in named.operands
+            if isinstance(node, MDTuple)
+            and len(node.operands) == 1
+            and isinstance(node.operands[0], MDString)
+        )
+        out.writelines(
+            f'\t.ident\t"{_asm_string(value, _IDENT_ESCAPES)}"\n' for value in strings
+        )
+    out.write(_assembly_format(object_format).module_footer)
 
 
 def x86_emit_module_preamble(
@@ -1628,7 +1673,9 @@ def x86_emit_function(
         if stack_sizes is not None:
             stack_sizes.emit(out, function, text_section, function_begin, group)
         if footer:
-            out.write(format.module_footer)
+            x86_emit_module_footer(
+                out, object_format, function.module.data if function.module else None
+            )
         return
     lsda = lsda_plan(function) if unwind_table else None
     subprogram = (
@@ -1788,4 +1835,6 @@ def x86_emit_function(
                 else:
                     out.write(f"\t.long\t{target}-{label}\n")
     if footer:
-        out.write(format.module_footer)
+        x86_emit_module_footer(
+            out, object_format, function.module.data if function.module else None
+        )

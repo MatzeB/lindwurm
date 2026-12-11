@@ -60,6 +60,10 @@ the data and the LLVM parser reads it. A declaration for a function defined
 in MIR preserves its linkage, including `declare internal`; the `.mi`
 reader permits this inside `data`.
 
+The data block keeps `!llvm.ident` for the ELF assembly footer. Frontend
+identities use LLVM's assembler string escaping and appear in metadata
+order before Lindwurm's identity, once per distinct byte string.
+
 Capture includes the data its functions reference, closed over constant
 initializers. When a module has file-scope assembly, its first data block
 retains all symbol declarations and global variables, since the assembly

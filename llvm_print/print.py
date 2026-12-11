@@ -1655,26 +1655,7 @@ def _reached_nodes(roots: Iterable[Metadata | None]) -> list[MDNode]:
     return sorted(nodes, key=lambda node: node.number or 0)
 
 
-def _module_flag_nodes(module: Module) -> list[MDNode]:
-    """The numbered nodes that `!llvm.module.flags` reaches."""
-    nodes: dict[MDNode, None] = {}
-    worklist: list[Metadata | None] = [
-        node
-        for named in module.named_metadata
-        if named.name == "llvm.module.flags"
-        for node in named.operands
-    ]
-    while worklist:
-        metadata = worklist.pop()
-        if not isinstance(metadata, MDNode) or metadata in nodes:
-            continue
-        if metadata.number is not None:
-            nodes[metadata] = None
-        if isinstance(metadata, MDTuple):
-            worklist.extend(metadata.operands)
-        elif isinstance(metadata, MDSpecializedNode):
-            worklist.extend(field for _, field in metadata.fields)
-    return sorted(nodes, key=lambda node: node.number or 0)
+_MODULE_DATA_METADATA = frozenset(("llvm.module.flags", "llvm.ident"))
 
 
 @dataclass(slots=True)
@@ -1684,7 +1665,7 @@ class DataPrinter:
     mir_self_contained.md).
 
     The first part has module asm, the identified struct types and the
-    module flags. Every part has the comdats and attribute groups its
+    module flags and identities. Every part has the comdats and attribute groups its
     globals use and those globals in module order: functions as the symbols
     of print_function(symbol_only=True), the others without metadata
     attachments, which nothing reads from data. The target lines are the
@@ -1795,7 +1776,7 @@ class DataPrinter:
         if not first:
             return
         for named in module.named_metadata:
-            if named.name != "llvm.module.flags":
+            if named.name not in _MODULE_DATA_METADATA:
                 continue
             out.write(f"!{format_metadata_name(named.name)} = !{{")
             for index, node in enumerate(named.operands):
@@ -1803,7 +1784,12 @@ class DataPrinter:
                     out.write(", ")
                 print_metadata_node_or_reference(ctx, node)
             out.write("}\n")
-        for node in _module_flag_nodes(module):
+        for node in _reached_nodes(
+            node
+            for named in module.named_metadata
+            if named.name in _MODULE_DATA_METADATA
+            for node in named.operands
+        ):
             if node in self.printed_nodes:
                 continue
             self.printed_nodes.add(node)

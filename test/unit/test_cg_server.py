@@ -57,11 +57,13 @@ def test_mismatch_never_compiles(
             )
 
 
+@pytest.mark.parametrize("name", ["assembly_bytes.ll", "module_ident.ll"])
 def test_compile_and_diagnostics(
     service: tuple[cg_server.CompilationServer, str],
+    name: str,
 ) -> None:
     _, endpoint = service
-    path = ROOT / "test/x86/emit/assembly_bytes.ll"
+    path = ROOT / "test/x86/emit" / name
     source = path.read_text(encoding="utf-8")
     local = subprocess.run(
         [sys.executable, "cg_test.py", str(path)],

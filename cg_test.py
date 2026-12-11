@@ -951,6 +951,7 @@ def _emit_module(
         ctx.symbol_names,
         object_format=ctx.object_format,
         data_layout=module.data_layout,
+        module=module,
         declarations=[f for f in module.functions if f.name not in defined],
         sections=ctx.elf_sections,
         use_ctors=ctx.use_ctors,
