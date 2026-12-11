@@ -793,7 +793,19 @@ fn write_functions(
             printer.function_with_notes(module, index, &notes)
         }));
     }
-    if emitting {
+    // From MIR, what follows the functions is written after one of them, or for a module of
+    // file-scope assembly alone when the pipeline runs to its end (Python `main`).
+    let finish = !from_mir
+        || writer.emitted
+        || (module.functions.is_empty()
+            && module
+                .data
+                .as_ref()
+                .or(writer.data_ir.as_ref())
+                .is_some_and(|data| !data.module_asm().is_empty())
+            && selection.stop_before.is_none()
+            && selection.stop_after.is_none());
+    if emitting && finish {
         crate::x86::emit::finish_module(module, &mut writer).map_err(DriverError)?;
         if selection.dwarf_dump {
             let dumped = with_dwarf_dump(&writer.out, &writer.marks)?;

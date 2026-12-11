@@ -41,6 +41,8 @@ pub struct AsmWriter {
     pub debug_error: Option<String>,
     /// `--no-fp80-stack-regions` makes it false: no shared extended values kept on the x87 stack.
     pub fp80_stack_regions: bool,
+    /// Whether a function has been written, and with it the module's file-scope assembly.
+    pub emitted: bool,
 }
 
 impl AsmWriter {
@@ -202,11 +204,37 @@ pub fn emit_function(
         }
         text = body;
     }
+    if !writer.emitted {
+        emit_module_asm(
+            &mut writer.out,
+            module.data.as_ref().or(writer.data_ir.as_ref()),
+        );
+    }
     writer
         .marks
         .push((Some(module.functions[index].name.clone()), writer.out.len()));
     writer.out.push_bytes(&text);
+    writer.emitted = true;
     Ok(())
+}
+
+/// The module's file-scope assembler text, written before any generated function (Python
+/// `x86_emit_module_asm`).
+pub fn emit_module_asm(out: &mut ByteString, module: Option<&crate::llvm_ir::Module>) {
+    let Some(module) = module.filter(|m| !m.module_asm().is_empty()) else {
+        return;
+    };
+    out.push_str("\t.text\n\t#APP\n");
+    // LLVM uses each fragment's target_cpu/target_features for its integrated assembler, with
+    // no X86 feature directives in textual output. As with llc -no-integrated-as, the
+    // downstream assembler reads the fragments.
+    for fragment in module.module_asm() {
+        out.push_bytes(fragment);
+        if !fragment.ends_with(b"\n") {
+            out.push_str("\n");
+        }
+    }
+    out.push_str("\t#NO_APP\n\t.att_syntax\n\t.text\n");
 }
 
 /// What follows the functions: exception data, globals, declarations' directives and the footer
@@ -215,6 +243,12 @@ pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), Stri
     let format = format::assembly_format(crate::x86::policy::module_object_format(
         &module.target.triple,
     ))?;
+    if !writer.emitted {
+        emit_module_asm(
+            &mut writer.out,
+            module.data.as_ref().or(writer.data_ir.as_ref()),
+        );
+    }
     writer.marks.push((None, writer.out.len()));
     if format.eh_stubs {
         let names = &writer.global_names.symbols;

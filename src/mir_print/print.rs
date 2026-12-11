@@ -946,9 +946,19 @@ fn data_text(module: &Module, data: &crate::llvm_ir::Module) -> String {
         roots.extend(function_roots(context, function, data));
         nodes.extend(debug_nodes(function));
     }
+    roots.extend(module_asm_roots(data));
     crate::llvm_print::DataPrinter::default()
         .print_with_debug(data, &roots, &nodes)
         .unwrap_or_default()
+}
+
+/// What the first data block holds beyond what the functions need: with module asm, all of the
+/// module's globals, since the assembler text can name any of its symbols (Python `data_block`).
+fn module_asm_roots(data: &crate::llvm_ir::Module) -> Vec<crate::llvm_ir::ValueId> {
+    if data.module_asm().is_empty() {
+        return Vec::new();
+    }
+    crate::x86::emit::data::global_values(data)
 }
 
 /// The metadata nodes of a function's debug entry: its subprogram and variables.
@@ -1015,6 +1025,7 @@ impl FilePrinter {
             let mut roots = function_roots(&module.contexts[index], function, data);
             if !self.started {
                 roots.extend(self.extra.iter().copied());
+                roots.extend(module_asm_roots(data));
             }
             self.started = true;
             let text = self
