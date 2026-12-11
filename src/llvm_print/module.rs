@@ -33,6 +33,24 @@ impl<'a> ValuePrintContext<'a> {
         Ok(self.constants.get_or_init(|| plan))
     }
 
+    /// A context from what one worked out before ([`ValuePrinter::resume`]).
+    fn resume(module: &'a Module, state: PrintState) -> Self {
+        ValuePrintContext {
+            module,
+            names: state.names,
+            metadata: state.metadata,
+            constants: state.constants,
+        }
+    }
+
+    fn into_state(self) -> PrintState {
+        PrintState {
+            names: self.names,
+            metadata: self.metadata,
+            constants: self.constants,
+        }
+    }
+
     /// The naming of a module's values. Without `bodies`, the locals of functions are left
     /// unnamed, for printing declarations alone.
     fn new(module: &'a Module, bodies: bool) -> Result<Self, IrError> {
@@ -725,7 +743,17 @@ fn print_items(
 ) -> Result<String, IrError> {
     // The labels of blocks a `blockaddress` names are the one thing of a body that data prints.
     let bodies = !symbol_only || has_block_address(module, &items)?;
-    let context = &ValuePrintContext::new(module, bodies)?;
+    let context = ValuePrintContext::new(module, bodies)?;
+    print_items_in(&context, items, symbol_only)
+}
+
+/// Print `items` as a module's text with the naming of `context`.
+fn print_items_in(
+    context: &ValuePrintContext<'_>,
+    items: Vec<ModuleItem>,
+    symbol_only: bool,
+) -> Result<String, IrError> {
+    let module = context.module;
     let program_address_space = module.data_layout().program_address_space();
     let mut out = String::new();
     for item in &items {
@@ -2161,29 +2189,14 @@ impl<'a> ValuePrinter<'a> {
 
     /// What the printer worked out, for [`Self::resume`].
     pub fn into_state(self) -> PrintState {
-        let ValuePrintContext {
-            names,
-            metadata,
-            constants,
-            ..
-        } = self.context;
-        PrintState {
-            names,
-            metadata,
-            constants,
-        }
+        self.context.into_state()
     }
 
     /// A printer of `module` from what one worked out before. Values the module gained since
     /// have no names and constants made since no place: the caller prints only what was there.
     pub fn resume(module: &'a Module, state: PrintState) -> Self {
         Self {
-            context: ValuePrintContext {
-                module,
-                names: state.names,
-                metadata: state.metadata,
-                constants: state.constants,
-            },
+            context: ValuePrintContext::resume(module, state),
         }
     }
 
@@ -2267,6 +2280,9 @@ pub struct DataPrinter {
     groups: HashSet<crate::llvm_ir::AttributeGroupId>,
     started: bool,
     printed_nodes: HashSet<MetadataId>,
+    /// The naming of the module, without and with function bodies, and the
+    /// `Module::arena_lengths` it was made at.
+    naming: [Option<([u64; 5], PrintState)>; 2],
 }
 
 impl DataPrinter {
@@ -2466,7 +2482,7 @@ impl DataPrinter {
             }
         }
         if !first {
-            return print_items(module, ordered, true);
+            return self.print_items(module, ordered);
         }
         let mut flags_roots = Vec::new();
         for item in all.iter().filter(|_| first) {
@@ -2509,7 +2525,33 @@ impl DataPrinter {
                 ordered.push(ModuleItem::Metadata(node));
             }
         }
-        print_items(module, ordered, true)
+        self.print_items(module, ordered)
+    }
+
+    /// `print_items` of a part, with the naming of the module kept from the part before
+    /// while the module has gained nothing (`Module::arena_lengths`). Python's parts share the
+    /// numbers of the unnamed globals the same way; names the module has are its objects'
+    /// there. The stages between parts add declarations at most, which the lengths show;
+    /// debug builds check the kept naming against a new one.
+    fn print_items(&mut self, module: &Module, items: Vec<ModuleItem>) -> Result<String, IrError> {
+        // The labels of blocks a `blockaddress` names are the one thing of a body data prints.
+        let bodies = has_block_address(module, &items)?;
+        let key = module.arena_lengths();
+        let context = match self.naming[usize::from(bodies)].take() {
+            Some((kept, state)) if kept == key => ValuePrintContext::resume(module, state),
+            _ => ValuePrintContext::new(module, bodies)?,
+        };
+        #[cfg(debug_assertions)]
+        {
+            let fresh = ValuePrintContext::new(module, bodies)?;
+            assert!(
+                fresh.names == context.names && fresh.metadata == context.metadata,
+                "the kept naming of the data is the module's"
+            );
+        }
+        let text = print_items_in(&context, items, true);
+        self.naming[usize::from(bodies)] = Some((key, context.into_state()));
+        text
     }
 }
 

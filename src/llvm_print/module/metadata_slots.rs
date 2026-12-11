@@ -1,7 +1,7 @@
 //! Temporary assembly identities for shared and cyclic anonymous metadata.
 use super::*;
 
-#[derive(Default)]
+#[derive(Default, PartialEq)]
 pub(super) struct MetadataSlots {
     pub numbers: HashMap<MetadataId, u64>,
     pub definitions: Vec<MetadataId>,

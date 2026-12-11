@@ -3303,6 +3303,19 @@ impl Module {
         self.set_instruction_metadata_scoped(instruction, metadata)
     }
 
+    /// The lengths of the module's arenas of values, metadata nodes, items and instructions,
+    /// and its named types' version: what grows when the module gains something, for caches
+    /// of what a reader worked out about the module.
+    pub(crate) fn arena_lengths(&self) -> [u64; 5] {
+        [
+            self.values.len() as u64,
+            self.metadata_nodes.len() as u64,
+            self.items.len() as u64,
+            self.instructions.len() as u64,
+            self.named_types_version,
+        ]
+    }
+
     pub fn source_filename(&self) -> Option<&[u8]> {
         self.source_filename.as_deref()
     }

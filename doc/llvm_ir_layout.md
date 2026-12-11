@@ -148,4 +148,5 @@ and with `--stop-after=isel.llvm2mir.llvm2mir`; peak memory is macOS's peak foot
 ¹ The run that stops after `llvm2mir` prints the MIR of each function, and the printer scans all
 values of the module once per function. With `Value` at 128 bytes that scan is slower: padding
 `Value` back to 144 bytes takes the run back to 7.4 s with nothing else changed. The full run
-does not print and is not affected.
+does not print and is not affected. Since the data printer keeps its naming of the module between
+functions (after 3b-2), the run takes 1.5 s.
