@@ -47,6 +47,40 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-11 02:12 UTC `478b67984` — imagecodecs PNG decoding: llpc ahead of llc
+
+Why `imagecodecs/png-read`, `png-errors` and `png-image` run faster with
+llpc than with llc (doc/llvm_comparison.md, "Headroom", the imagecodecs
+entry). main `478b67984` against llc, LLVM 23.1.0, Zen 5,
+`--march native`, compilerbench `f2abb98` (the training run covers every
+PNG path the workloads take, so PGO no longer favors llc as on
+2026-12-08).
+
+Executed instructions, DynamoRIO, and cycles, `perf stat -e cycles:u` on
+CPU 4 of an idle machine, median of five interleaved runs (untimed, one
+code position):
+
+| Workload | instructions llc/main plain | PGO+ThinLTO | cycles llc/main plain | PGO+ThinLTO |
+| --- | ---: | ---: | ---: | ---: |
+| `png-read` | 1.149 | 1.077 | 1.032 (1.580G / 1.631G) | 1.020 (1.423G / 1.451G) |
+| `png-errors` | 1.091 | 1.056 | 1.022 (2.054G / 2.100G) | 1.017 (1.880G / 1.912G) |
+| `png-image` | 1.152 | 1.049 | 1.057 (1.611G / 1.703G) | 1.029 (1.486G / 1.530G) |
+
+Where llc executes more instructions in `png-read` (`bench_diff.py
+dynamic`), B - A of main's total:
+
+| Function | plain | PGO+ThinLTO | What llc does |
+| --- | ---: | ---: | --- |
+| `xxh64` (harness checksum) | +279M | (in `decode_read`) +15M | plain: keeps SLP's byte shuffles; PGO: three loop copies |
+| Paeth filter (`paeth_multibyte` plain, inlined into `png_read_row` with PGO) | +119M | +105M | i8 `abdu` with `sbb` |
+| `inflate_fast` | +90M | +54M | spilled `lmask`, `setb` loop condition |
+| `inflate` | +53M | +117M | re-extensions, copies, `mov $1` per dispatch |
+| `png_do_read_interlace`, `png_combine_row` | +43M | +8M | copies |
+| `png_do_expand` | -33M | -33M | branches where we use `setb`/`cmove`, shifts |
+| `crc32_z` | -18M | -18M | AVX-512 `vpgatherqd` where we build an AVX2 gather mask |
+
+Reports and scripts: `~/bench_reports_keep/claude_3_png_read`.
+
 ## 2026-12-09 21:40 UTC `7548cea83` — AVX-512 lane-local intrinsics, compress/expand, integer masks; PSHUFB load folds
 
 The 512-bit SIMD intrinsics, compress/expand and masks made from an

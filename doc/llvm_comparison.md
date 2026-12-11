@@ -669,7 +669,9 @@ names the hand change and how it was checked: the reference output, several
 code positions, and the [benchmark log](benchmark_log.md) for the counts. It
 also names the pass that could produce the change and what that pass would
 have to prove. An entry stays until a compiler change takes it, and then
-says so.
+says so. An entry may also record why llpc's own build is ahead of llc's,
+naming the passes that earn it, so that a change to them is checked against
+it.
 
 ### Rodinia pathfinder: store the loop-carried index first
 
@@ -766,6 +768,67 @@ first in the walk and took the whole message schedule with it
 SHA-1 faster than llc; its ledger changes no other benchmark. Numbers: the openssl entries of 2026-11-17 and the
 SHA-1 scheduler entry of 2026-11-18 in the
 [benchmark log](benchmark_log.md).
+
+### imagecodecs PNG decoding: llpc ahead of llc
+
+**Workloads:** `imagecodecs/png-read`, `png-errors`, `png-image` (libpng
+1.6 and zlib reading the corpus). llc executes 5-8% more instructions with
+PGO+ThinLTO and 9-15% more in plain builds, and takes 2-3% and 2-6% more
+cycles; most of its extra instructions are copies and extensions, which
+cost little. The functions and counts are in the [benchmark
+log](benchmark_log.md) entry of 2026-12-11. Most of the lead comes from
+generic MIR seeing a whole function where SelectionDAG sees one block:
+
+- **Paeth filter** (`png_read_filter_row_paeth_*`, inlined into
+  `png_read_row` with PGO). Each pixel takes `abs` of differences of
+  zero-extended bytes, `abs(sub nsw (zext a), (zext b))` on i32. LLVM's
+  DAGCombiner narrows that to an i8 `abdu`, which x86 has no instruction
+  for, so the generic expansion gives `sub`, `sbb`, `xor`, `sub` and a
+  `movzbl` back to 32 bits for each of two of the three differences, 33
+  instructions per byte against our 28. We keep the i32 subtraction, and
+  `R_EXPAND_ABS` (`expand_abs_difference()` in isel/expand.py, applied by
+  [generic lowering](x86_isel.md#generic-expansion-boundary)) gives both
+  differences and a `cmovs`. **Owner:** generic lowering; llc would need
+  x86 to lower a scalar i8 `abdu` through its i32 form, as we do.
+- **zlib `inflate`**. Its fields of the `code` struct (`op`, `bits`,
+  `val`) are loaded as bytes and words in one block and read in others.
+  llc extends them again in each reader (`movzbl %cl,%edx` after a
+  `movzbl` load, `movzwl %si,%eax`): a value crossing blocks is an i8
+  virtual register with unknown upper bits. Scalar legalization gives
+  ours a 32-bit carrier whose [known
+  extension](x86_isel.md#known-register-extensions) the load already
+  establishes. The other half of the gap is copies: llc moves the state
+  pointer between `r15`, `rbp` and `r8` around the mode switch, and
+  materializes a constant block argument (`mov $0x1,%r12d`) at every
+  dispatch, where our allocator keeps the values in place. **Owners:**
+  scalar legalization and the extension analysis; the
+  [register allocator](regalloc.md).
+- **`inflate_fast`**. `lmask = (1 << lenbits) - 1` is computed once at
+  the entry; the loop reads `hold & lmask`. Selecting the loop block,
+  SelectionDAG cannot see the mask's definition, keeps the mask, spills
+  it and reads it with `and -0x8(%rsp)`. Our selection sees the mask's
+  form in the entry block and emits `bzhi hold, lenbits` (`_bzhi()` in
+  x86/isel/__init__.py). llc also evaluates the loop condition
+  `in < last && out < end` with a `setb` it tests later, where
+  [branch condition splitting](x86_isel.md#branches-on-an-andor) gives
+  two branches. **Owners:** x86 selection, branch condition splitting.
+- **The harness checksum `xxh64`**. In plain builds SLP vectorizes the
+  little-endian reads of four words into masked byte loads, shuffles,
+  extensions, shifts and ORs. [Masked memory
+  expansion](isel.md#masked-memory-intrinsics) turns the loads into byte
+  loads, and `combine_loaded_bytes()` (isel/loaded_bytes.py, run by vector
+  legalization; [isel.md](isel.md#recovering-loaded-words-from-vector-byte-reconstruction))
+  recovers the one 256-bit load they tile: one `vpmullq` with a memory
+  operand per iteration, against more than 50 shuffles in llc's loop.
+  With PGO the function is inlined into `decode_read`, and there llc
+  keeps three copies per iteration of the loop (the induction variable
+  and the accumulator, live across their redefinition), which our
+  allocator coalesces. **Owners:** loaded-byte recovery, the register
+  allocator.
+
+llc keeps two advantages here: `png_do_expand` branches where we compute
+`setb`, `cmove` and shifts, and `crc32_z` uses AVX-512's `vpgatherqd`
+under `kxnorw` where we build an AVX2 gather mask.
 
 ## Frame and stack placement
 
