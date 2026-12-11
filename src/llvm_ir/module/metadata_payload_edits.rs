@@ -42,6 +42,22 @@ impl Module {
         )
     }
 
+    /// [`Self::rewrite_metadata_data`] of a node that the caller has just reserved and that
+    /// nothing refers to yet (no attachment, node, wrapper or named metadata): the checks of the
+    /// instructions that use the node would scan the whole module for none.
+    pub(super) fn rewrite_fresh_metadata_data(
+        &mut self,
+        node: MetadataId,
+        data: MetadataNodeData,
+        assignments: &[(OperandId, ValueId)],
+    ) -> Result<(), IrError> {
+        debug_assert!(self.metadata_uses(node).is_ok_and(|uses| uses.is_empty()));
+        let outer = self.unreferenced_metadata.replace(node);
+        let result = self.rewrite_metadata_data(node, false, data, assignments);
+        self.unreferenced_metadata = outer;
+        result
+    }
+
     /// Fill a reserved inline node or replace an installed payload and assign
     /// its typed LLVM inputs in one checked edit. Numbering, node identity and
     /// module-item order survive. Numbered shells first use define_metadata.

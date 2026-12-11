@@ -233,9 +233,8 @@ impl Module {
         let value = self.add_integer_constant(Type::Integer(64), value)?;
         let node = self.reserve_inline_metadata(false);
         let operand = self.add_metadata_value_operand(node, 0)?;
-        self.rewrite_metadata_data(
+        self.rewrite_fresh_metadata_data(
             node,
-            false,
             MetadataNodeData::Tuple {
                 operands: vec![MetadataValue::TypedValue {
                     ty: TypeRef::I64,

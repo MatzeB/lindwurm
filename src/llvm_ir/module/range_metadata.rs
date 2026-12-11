@@ -147,12 +147,7 @@ impl Module {
             operands.push(MetadataValue::TypedValue { ty, operand });
             assignments.push((operand, value));
         }
-        self.rewrite_metadata_data(
-            node,
-            false,
-            MetadataNodeData::Tuple { operands },
-            &assignments,
-        )?;
+        self.rewrite_fresh_metadata_data(node, MetadataNodeData::Tuple { operands }, &assignments)?;
         Ok(node)
     }
 

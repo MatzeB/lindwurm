@@ -41,7 +41,7 @@ impl Module {
         data: Option<&MetadataNodeData>,
         replacement: Option<(OperandId, ValueId)>,
     ) -> Result<(), IrError> {
-        if self.defer_instruction_metadata_contracts {
+        if self.defer_instruction_metadata_contracts || self.unreferenced_metadata == Some(node) {
             return Ok(());
         }
         self.check_alias_scope_consumers(node)?;

@@ -2694,6 +2694,10 @@ pub struct Module {
     types: TypeTable,
     defer_type_binding: bool,
     defer_instruction_metadata_contracts: bool,
+    /// A node being filled by the builder that reserved it, which nothing refers to yet: no
+    /// instruction or call can depend on it, so its edits skip `check_metadata_contract_users`
+    /// and the module-wide scans it does (`rewrite_fresh_metadata_data`).
+    unreferenced_metadata: Option<MetadataId>,
     /// Fresh-reader construction: the function-local values in metadata are checked once, at
     /// the end (`check_metadata_scopes`), not as each operand or wrapper is added.
     defer_metadata_scopes: bool,
@@ -2756,6 +2760,7 @@ impl Module {
             types: TypeTable::new(),
             defer_type_binding: false,
             defer_instruction_metadata_contracts: false,
+            unreferenced_metadata: None,
             defer_metadata_scopes: false,
             functions: Vec::new(),
             globals: Vec::new(),
