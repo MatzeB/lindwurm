@@ -145,7 +145,7 @@ mod tests {
         let slot = module.indirect_symbol(symbol).unwrap().target;
         // Model the previously accepted graph independently of checked setters.
         module.operands[slot.slot()].as_mut().unwrap().value = Some(null);
-        module.values[null.slot()].uses.push(slot);
+        module.link_use(null, slot);
         module.verify_links().unwrap();
         assert_eq!(module.ifunc_resolver_function(symbol), Ok(None));
         assert_eq!(module.verify(), Err(IrError::InvalidIndirectSymbol));

@@ -52,7 +52,7 @@ fn clones_unwind_dispatch_and_preserves_existing_phi_and_exception_identities() 
     let pad = original[1];
     let slots = m.instruction(phi).unwrap().operands().to_vec();
     let pad_result = m.instruction(pad).unwrap().result.unwrap();
-    let uses = m.value(pad_result).unwrap().uses().to_vec();
+    let uses = m.uses(pad_result).unwrap().to_vec();
     let pad_data = m.instruction(pad).unwrap().data().clone();
     let pad_metadata = m.instruction(pad).unwrap().metadata().to_vec();
     let sources = [block(&m, "a"), block(&m, "b")];
@@ -72,7 +72,7 @@ fn clones_unwind_dispatch_and_preserves_existing_phi_and_exception_identities() 
     assert_eq!(m.instruction(pad).unwrap().opcode, Opcode::Phi);
     assert_eq!(m.instruction(pad).unwrap().result, Some(pad_result));
     assert_eq!(m.name_str(pad_result).unwrap(), Some("pad"));
-    assert_eq!(m.value(pad_result).unwrap().uses(), uses);
+    assert_eq!(m.uses(pad_result).unwrap(), uses);
     for (index, split) in splits.iter().enumerate() {
         assert_eq!(split.source, sources[index]);
         assert_eq!(m.successors(split.source).unwrap()[1], split.block);

@@ -442,9 +442,9 @@ fn constant_global_based_load(llvm: &LlvmModule, instruction: InstructionId) -> 
         return false;
     };
     if let Some(result) = data.result
-        && let Ok(value) = llvm.value(result)
+        && let Ok(uses) = llvm.uses(result)
     {
-        for &use_ in value.uses() {
+        for use_ in uses {
             let Ok(operand) = llvm.operand(use_) else {
                 continue;
             };
@@ -1966,7 +1966,7 @@ fn transfer_block_addresses(
 ) -> Result<(), Error> {
     let layout = llvm.function(function_id)?.blocks().to_vec();
     let is_taken = |block: BlockId| -> Result<bool, Error> {
-        for &operand in llvm.value(llvm.block(block)?.value)?.uses() {
+        for operand in llvm.uses(llvm.block(block)?.value)? {
             if let crate::llvm_ir::OperandOwner::Constant(user) = llvm.operand(operand)?.owner
                 && matches!(
                     llvm.value(user)?.constant,

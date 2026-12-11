@@ -29,10 +29,8 @@ impl Module {
     /// Snapshot uses in reverse-use-list order, including constant, metadata,
     /// debug, and symbol-property users as well as instruction operands.
     pub fn value_uses(&self, value: ValueId) -> Result<Vec<ValueUse>, IrError> {
-        self.value(value)?
-            .uses()
-            .iter()
-            .map(|&id| self.linked_value_use(value, id))
+        self.uses(value)?
+            .map(|id| self.linked_value_use(value, id))
             .collect()
     }
 
@@ -42,7 +40,7 @@ impl Module {
     pub fn value_users(&self, value: ValueId) -> Result<Vec<OperandOwner>, IrError> {
         let mut seen = HashSet::default();
         let mut users = Vec::new();
-        for &id in self.value(value)?.uses() {
+        for id in self.uses(value)? {
             let owner = self.linked_value_use(value, id)?.owner;
             if seen.insert(owner) {
                 users.push(owner);
@@ -71,7 +69,7 @@ impl Module {
             return Ok(0);
         }
         let mut assignments = Vec::new();
-        for &id in self.value(old)?.uses() {
+        for id in self.uses(old)? {
             let use_ = self.linked_value_use(old, id)?;
             if predicate(self, &use_) {
                 assignments.push((id, new));

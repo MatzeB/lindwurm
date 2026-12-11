@@ -22,7 +22,7 @@ fn personality_data_accepts_typed_nonpointer_constants_and_tracks_uses() {
     module.set_operand(slot, replacement).unwrap();
     let wrong = module.add_integer_constant(Type::Integer(32), 0).unwrap();
     assert_eq!(module.set_operand(slot, wrong), Err(IrError::TypeMismatch));
-    assert!(module.value(original).unwrap().uses().is_empty());
+    assert!(module.uses(original).unwrap().is_empty());
     let output = llvm_print::print_module(&module).unwrap();
     assert!(output.contains("personality i8 0"));
     assert_eq!(

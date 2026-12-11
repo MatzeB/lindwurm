@@ -178,8 +178,8 @@ fn native_constant_edits_reach_the_printer_through_live_operand_links() {
         .add_integer_constant(ty, IntegerValue::from_bigint(&negative))
         .unwrap();
     module.replace_all_uses(original, replacement).unwrap();
-    assert!(module.value(original).unwrap().uses().is_empty());
-    assert_eq!(module.value(replacement).unwrap().uses(), &[slot]);
+    assert!(module.uses(original).unwrap().is_empty());
+    assert_eq!(module.uses(replacement).unwrap(), &[slot]);
     module.verify().unwrap();
     let printed = llvm_print::print_module(&module).unwrap();
     let reparsed = llvm_parse::parse_module(&printed).unwrap();

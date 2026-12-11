@@ -84,7 +84,7 @@ fn arena_and_owner_traversals_cover_every_live_link_including_non_value_users() 
             assert_eq!(operand.owner, owner);
             let value = operand.value.unwrap();
             assert!(all_values.contains(&value));
-            assert!(module.value(value).unwrap().uses().contains(&id));
+            assert!(module.uses(value).unwrap().contains(&id));
         }
     }
     assert_eq!(visited, slots.into_iter().collect());
@@ -259,7 +259,7 @@ fn staged_links_and_retired_handles_are_visible_or_rejected_as_appropriate() {
     );
     module.set_operand(slot, undef).unwrap();
     module.verify().unwrap();
-    assert!(module.value(undef).unwrap().uses().contains(&slot));
+    assert!(module.uses(undef).unwrap().contains(&slot));
     assert!(matches!(
         module.owner_operands(OperandOwner::Constant(result)),
         Err(IrError::InvalidHandle)

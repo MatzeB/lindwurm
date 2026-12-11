@@ -178,8 +178,8 @@ fn placement_results_drive_native_phi_construction_and_operand_repair() {
     let return_slot = module.instruction(ret).unwrap().operands()[0];
     module.set_operand(return_slot, result).unwrap();
     module.verify().unwrap();
-    assert!(module.value(definitions[0]).unwrap().uses().len() == 1);
-    assert!(module.value(definitions[1]).unwrap().uses().len() == 1);
+    assert!(module.uses(definitions[0]).unwrap().len() == 1);
+    assert!(module.uses(definitions[1]).unwrap().len() == 1);
     let text = llvm_print::print_module(&module).unwrap();
     assert!(text.contains("phi i32"));
     assert_eq!(

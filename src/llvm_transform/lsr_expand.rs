@@ -816,11 +816,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         // Python reads the header's predecessors in use order: the blocks whose terminator
         // names the header, once per edge, as the uses were made.
         let mut predecessors = Vec::new();
-        for &slot in self
-            .module
-            .value(self.module.block(request.header)?.value)?
-            .uses()
-        {
+        for slot in self.module.uses(self.module.block(request.header)?.value)? {
             let OperandOwner::Instruction(user) = self.module.operand(slot)?.owner else {
                 continue;
             };

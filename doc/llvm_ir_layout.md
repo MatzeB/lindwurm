@@ -93,7 +93,21 @@ Sources:
    where they were and puts a saved row back, so it leaves no trace. Attribute lists are not
    interned yet: they sit in the call rows, out of the instruction, and interning them is left
    for a later step.
-3. The operand pool with intrusive use lists.
+3. **Intrusive use lists**, in two commits.
+   - 3a: the use list of a value is threaded through its operands. `Operand` gains `next` and
+     `prev` links, and `Value` keeps the ends and the length (`UseList`) where it had a
+     `Vec<OperandId>`. A link is a bare row number (`Index::MAX` for none): the module tag of a
+     debug handle is the list's own module. Uses are appended at the tail and unlinked where they
+     are, so the order is the one the `Vec` had. `Module::uses(value)` iterates a list (in both
+     directions, with an exact length) and replaces `Value::uses()`; `Value::use_count()` and
+     `has_no_uses()` read the length. Unlinking a use is O(1), so `set_operands` no longer sweeps
+     the old value's whole list. `set_operands`, instruction insertion and instruction rewrites
+     roll back with an undo log (each unlinked use with its old neighbors, put back in reverse)
+     instead of a copy of every affected list; the other transactions still save the lists they
+     touch. Edits that validate before they change anything walk the lists with link checks, so a
+     broken list is `IrError::BrokenLink` rather than a shorter walk.
+   - 3b: the operand pool: an instruction's operands as a contiguous range of 16-byte `Use`
+     records, and a module-level undo log for the remaining transactions.
 
 ## Measurements
 
@@ -105,3 +119,9 @@ and with `--stop-after=isel.llvm2mir.llvm2mir`; peak memory is macOS's peak foot
 | before (rusty `f11a2e7c`) | 272 | 160 | 56 | 96 | 16 | 567 MB | 4.67 s | 9.7–11.2 s |
 | 1. 32-bit handles | 240 | 144 | 24 | 96 | 4 | 487 MB | 4.64 s | 8.2 s |
 | 2. side tables for the large kinds | 80 | 144 | 24 | 96 | 4 | 472 MB | 4.25 s | 7.4 s |
+| 3a. intrusive use lists | 80 | 128 | 32 | 96 | 4 | 460 MB | 4.27 s | 8.4 s¹ |
+
+¹ The run that stops after `llvm2mir` prints the MIR of each function, and the printer scans all
+values of the module once per function. With `Value` at 128 bytes that scan is slower: padding
+`Value` back to 144 bytes takes the run back to 7.4 s with nothing else changed. The full run
+does not print and is not affected.

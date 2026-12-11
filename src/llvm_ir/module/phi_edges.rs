@@ -115,7 +115,7 @@ impl Module {
         let destination_value = self.block(edge.destination)?.value;
         let uses = [source_value, destination_value]
             .into_iter()
-            .map(|value| self.value(value).map(|data| (value, data.uses.clone())))
+            .map(|value| self.value(value).map(|_| self.save_uses(value)))
             .collect::<Result<Vec<_>, _>>()?;
         let terminator = *self
             .block(edge.source)?
@@ -162,8 +162,8 @@ impl Module {
             self.values.truncate(counts.2);
             self.operands.truncate(counts.3);
             self.names = names;
-            for (value, uses) in uses {
-                self.values[value.slot()].uses = uses;
+            for uses in uses {
+                self.restore_uses(uses);
             }
             for (hint, discarded) in self.use_list_orders.iter_mut().zip(hints) {
                 hint.discarded = discarded;

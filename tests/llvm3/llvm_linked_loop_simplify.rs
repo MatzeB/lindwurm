@@ -200,7 +200,7 @@ fn shared_landingpad_exits_become_dedicated_without_replacing_exception_results(
     let function = module.block(header).unwrap().parent;
     let pad = module.block(unwind).unwrap().instructions()[0];
     let result = module.instruction(pad).unwrap().result.unwrap();
-    let uses = module.value(result).unwrap().uses().to_vec();
+    let uses = module.uses(result).unwrap().to_vec();
     let order = module.function(function).unwrap().blocks().to_vec();
     let original: Vec<_> = order
         .iter()
@@ -217,7 +217,7 @@ fn shared_landingpad_exits_become_dedicated_without_replacing_exception_results(
     assert!(!natural.exit_blocks().contains(&unwind));
     assert_eq!(module.instruction(pad).unwrap().opcode, Opcode::Phi);
     assert_eq!(module.instruction(pad).unwrap().result, Some(result));
-    assert_eq!(module.value(result).unwrap().uses(), uses);
+    assert_eq!(module.uses(result).unwrap(), uses);
     for (id, result) in original {
         assert_eq!(module.instruction(id).unwrap().result, result);
     }

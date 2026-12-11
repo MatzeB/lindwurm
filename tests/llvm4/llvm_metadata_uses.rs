@@ -56,7 +56,7 @@ fn queries_and_replacement_cover_every_immediate_owner_and_repeated_edge() {
     assert_eq!(format!("{module:?}"), before);
     let value_uses: Vec<_> = module
         .values()
-        .map(|(id, value)| (id, value.uses().to_vec()))
+        .map(|(id, _)| (id, module.uses(id).unwrap().to_vec()))
         .collect();
     assert_eq!(module.replace_all_metadata_uses(old, new), Ok(10));
     assert!(module.metadata_uses(old).unwrap().is_empty());
@@ -72,7 +72,7 @@ fn queries_and_replacement_cover_every_immediate_owner_and_repeated_edge() {
     assert_eq!(
         module
             .values()
-            .map(|(id, value)| (id, value.uses().to_vec()))
+            .map(|(id, _)| (id, module.uses(id).unwrap().to_vec()))
             .collect::<Vec<_>>(),
         value_uses
     );
@@ -275,8 +275,8 @@ fn joint_graph_edits_can_move_local_scopes_when_individual_edits_cannot() {
     assert_eq!(module.verify(), Err(IrError::InvalidMetadata));
     assert_eq!(module.function(f).unwrap().metadata()[0].node, b);
     assert_eq!(module.function(g).unwrap().metadata()[0].node, a);
-    assert_eq!(module.value(x).unwrap().uses().len(), 1);
-    assert_eq!(module.value(y).unwrap().uses().len(), 1);
+    assert_eq!(module.uses(x).unwrap().len(), 1);
+    assert_eq!(module.uses(y).unwrap().len(), 1);
     // Local tuples exercise provisional native scope contracts. Ordinary LLVM
     // MDNodes cannot contain local values; clear them before source I/O.
     module

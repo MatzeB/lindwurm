@@ -75,7 +75,7 @@ impl Module {
             if !seen.insert(value) {
                 continue;
             }
-            for &slot in self.value(value)?.uses() {
+            for slot in self.uses(value)? {
                 match self.operand(slot)?.owner {
                     OperandOwner::Instruction(id) if checked.insert(id) => {
                         self.check_inalloca_call(id, view, true)?;

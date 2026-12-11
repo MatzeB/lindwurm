@@ -132,7 +132,7 @@ fn metadata_symbol_references_are_repaired_and_result_users_keep_the_rmw_definit
     let block = module.block(f.blocks()[0]).unwrap();
     let rmw = module.instruction(block.instructions()[0]).unwrap();
     let result = rmw.result.unwrap();
-    assert_eq!(module.value(result).unwrap().uses().len(), 2);
+    assert_eq!(module.uses(result).unwrap().len(), 2);
     let sum = module.instruction(block.instructions()[1]).unwrap();
     assert!(
         sum.operands()
@@ -157,9 +157,9 @@ fn no_op_constant_pointer_casts_are_constructor_identities_for_direct_callee_dis
     let cast = module
         .add_cast_constant(Type::Pointer { address_space: 0 }, Opcode::BitCast, value)
         .unwrap();
-    let uses = module.value(value).unwrap().uses().to_vec();
+    let uses = module.uses(value).unwrap().to_vec();
     assert_eq!(module.materialize_scalar_constant(cast), Ok(value));
-    assert_eq!(module.value(value).unwrap().uses(), uses);
+    assert_eq!(module.uses(value).unwrap(), uses);
     assert!(matches!(
         module.value(cast).unwrap().constant,
         Some(Constant::Cast { .. })

@@ -184,13 +184,7 @@ impl Module {
                                 let value = operand.value.ok_or(IrError::BrokenLink)?;
                                 if operand.owner != OperandOwner::Instruction(id)
                                     || operand.index != index
-                                    || self
-                                        .value(value)?
-                                        .uses()
-                                        .iter()
-                                        .filter(|&&use_| use_ == slot)
-                                        .count()
-                                        != 1
+                                    || self.uses(value)?.filter(|&use_| use_ == slot).count() != 1
                                 {
                                     return Err(IrError::BrokenLink);
                                 }
@@ -220,13 +214,7 @@ impl Module {
                             let value = self.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
                             if self.operand(slot)?.owner != OperandOwner::DebugRecord(id)
                                 || self.operand(slot)?.index != index
-                                || self
-                                    .value(value)?
-                                    .uses()
-                                    .iter()
-                                    .filter(|&&use_| use_ == slot)
-                                    .count()
-                                    != 1
+                                || self.uses(value)?.filter(|&use_| use_ == slot).count() != 1
                             {
                                 return Err(IrError::BrokenLink);
                             }
@@ -320,13 +308,7 @@ impl Module {
                         if slot.owner != OperandOwner::MetadataAsValue(id)
                             || slot.index != 0
                             || self.value(target)?.ty != *ty
-                            || self
-                                .value(target)?
-                                .uses()
-                                .iter()
-                                .filter(|&&use_| use_ == *operand)
-                                .count()
-                                != 1
+                            || self.uses(target)?.filter(|&use_| use_ == *operand).count() != 1
                         {
                             return Err(IrError::BrokenLink);
                         }
@@ -377,7 +359,7 @@ impl Module {
         }
         let original_uses: Vec<_> = touched
             .into_iter()
-            .map(|value| self.value(value).map(|data| (value, data.uses.clone())))
+            .map(|value| self.value(value).map(|_| self.save_uses(value)))
             .collect::<Result<_, _>>()?;
         let payload_marks = self.payloads.marks();
         let counts = (
@@ -573,8 +555,8 @@ impl Module {
             self.operands.truncate(counts.4);
             self.metadata_nodes.truncate(counts.5);
             self.metadata_values.truncate(counts.6);
-            for (value, uses) in original_uses {
-                self.values[value.slot()].uses = uses;
+            for uses in original_uses {
+                self.restore_uses(uses);
             }
             for (hint, discarded) in self.use_list_orders.iter_mut().zip(hints) {
                 hint.discarded = discarded;

@@ -263,7 +263,7 @@ mod tests {
             .unwrap()
             .next()
             .unwrap();
-        module.values[count.slot()].uses.retain(|&s| s != slot);
+        module.unlink_use(count, slot);
         let before = format!("{module:?}");
         assert_eq!(
             module.add_call_graph_profile_entry(None, None, count),

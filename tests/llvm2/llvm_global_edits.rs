@@ -30,27 +30,27 @@ fn declaration_initializer_lifecycle_preserves_symbol_identity_and_external_user
     .unwrap();
     let g = global(&module, "g");
     let value = module.global(g).unwrap().value;
-    let uses = module.value(value).unwrap().uses().to_vec();
+    let uses = module.uses(value).unwrap().to_vec();
     let items = module.items().to_vec();
     let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
     let two = module.add_integer_constant(Type::Integer(32), 2).unwrap();
     module.set_global_initializer(g, Some(one)).unwrap();
     let slot = module.global(g).unwrap().initializer.unwrap();
     assert_eq!(module.operand(slot).unwrap().owner, OperandOwner::Global(g));
-    assert_eq!(module.value(one).unwrap().uses(), &[slot]);
+    assert_eq!(module.uses(one).unwrap(), &[slot]);
     assert!(stable(&module).contains("@g = global i32 1, align 8"));
     module.set_global_initializer(g, Some(two)).unwrap();
     assert_eq!(module.global(g).unwrap().initializer, Some(slot));
-    assert!(module.value(one).unwrap().uses().is_empty());
-    assert_eq!(module.value(two).unwrap().uses(), &[slot]);
+    assert!(module.uses(one).unwrap().is_empty());
+    assert_eq!(module.uses(two).unwrap(), &[slot]);
     module.set_global_initializer(g, None).unwrap();
     assert!(module.operand(slot).is_err());
-    assert!(module.value(two).unwrap().uses().is_empty());
+    assert!(module.uses(two).unwrap().is_empty());
     assert!(stable(&module).contains("@g = external global i32, align 8"));
     module.set_global_initializer(g, Some(one)).unwrap();
     let fresh_slot = module.global(g).unwrap().initializer.unwrap();
     assert_ne!(fresh_slot, slot);
-    assert_eq!(module.value(value).unwrap().uses(), uses);
+    assert_eq!(module.uses(value).unwrap(), uses);
     assert_eq!(module.items(), items);
     assert_eq!(module.named_global(b"g"), Some(value));
     stable(&module);
@@ -86,7 +86,7 @@ fn linkage_and_initializer_edits_validate_the_final_configuration_atomically() {
         .set_global_properties_and_initializer(g, GlobalProperties::default(), None)
         .unwrap();
     assert!(module.operand(slot).is_err());
-    assert!(module.value(one).unwrap().uses().is_empty());
+    assert!(module.uses(one).unwrap().is_empty());
     assert_eq!(
         module.global(g).unwrap().properties().linkage,
         Linkage::External
@@ -197,7 +197,7 @@ fn noops_preserve_hints_and_use_order_while_changes_retire_only_the_removed_slot
     let g = global(&module, "g");
     let slot = module.global(g).unwrap().initializer.unwrap();
     let input = module.operand(slot).unwrap().value.unwrap();
-    let uses = module.value(input).unwrap().uses().to_vec();
+    let uses = module.uses(input).unwrap().to_vec();
     let hint = module
         .items()
         .iter()
@@ -211,7 +211,7 @@ fn noops_preserve_hints_and_use_order_while_changes_retire_only_the_removed_slot
         .set_global_properties_and_initializer(g, properties, Some(input))
         .unwrap();
     assert!(module.use_list_order_is_active(hint).unwrap());
-    assert_eq!(module.value(input).unwrap().uses(), uses);
+    assert_eq!(module.uses(input).unwrap(), uses);
     let bad = module.add_integer_constant(Type::Integer(64), 1).unwrap();
     assert_eq!(
         module.set_global_initializer(g, Some(bad)),
@@ -221,7 +221,7 @@ fn noops_preserve_hints_and_use_order_while_changes_retire_only_the_removed_slot
     module.set_global_initializer(g, None).unwrap();
     assert!(!module.use_list_order_is_active(hint).unwrap());
     assert_eq!(
-        module.value(input).unwrap().uses(),
+        module.uses(input).unwrap(),
         uses.into_iter().filter(|&s| s != slot).collect::<Vec<_>>()
     );
     stable(&module);

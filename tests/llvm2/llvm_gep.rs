@@ -167,8 +167,8 @@ fn rebuilding_shared_constants_does_not_rewrite_existing_users() {
         module.rebuild_constant(original, &[global, global]),
         Ok(rebuilt)
     );
-    assert_eq!(module.value(original).unwrap().uses().len(), 2);
-    assert!(module.value(rebuilt).unwrap().uses().is_empty());
+    assert_eq!(module.uses(original).unwrap().len(), 2);
+    assert!(module.uses(rebuilt).unwrap().is_empty());
     assert_eq!(llvm_print::print_module(&module).unwrap(), source);
     let one = module
         .add_constant_value(

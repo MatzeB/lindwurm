@@ -53,10 +53,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     module.verify()?;
 
     // Replacement updates both the instruction and the metadata input.
-    assert_eq!(module.value(one)?.uses().len(), 2);
+    assert_eq!(module.uses(one)?.len(), 2);
     module.replace_all_uses(one, two)?;
-    assert!(module.value(one)?.uses().is_empty());
-    assert_eq!(module.value(two)?.uses().len(), 2);
+    assert!(module.uses(one)?.is_empty());
+    assert_eq!(module.uses(two)?.len(), 2);
     assert_eq!(module.operand(slot)?.value, Some(two));
     assert_eq!(module.value_function(x)?, Some(function));
     assert_eq!(

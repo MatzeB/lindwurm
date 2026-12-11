@@ -74,7 +74,7 @@ fn parser_binds_types_and_rename_preserves_identity_layout_and_interning() {
     let instructions = module.block(block).unwrap().instructions().to_vec();
     let result = module.instruction(instructions[2]).unwrap().result.unwrap();
     assert_eq!(module.value(result).unwrap().ty, ty);
-    let uses = module.value(result).unwrap().uses().to_vec();
+    let uses = module.uses(result).unwrap().to_vec();
     let slots: Vec<_> = instructions
         .iter()
         .flat_map(|&id| module.instruction(id).unwrap().operands().to_vec())
@@ -85,7 +85,7 @@ fn parser_binds_types_and_rename_preserves_identity_layout_and_interning() {
     assert_eq!(module.named_type_id("S"), None);
     assert_eq!(module.named_type_id("New Name"), Some(s));
     assert_eq!(module.named_type_ref(s).unwrap(), ty);
-    assert_eq!(module.value(result).unwrap().uses(), uses);
+    assert_eq!(module.uses(result).unwrap(), uses);
     assert_eq!(module.block(block).unwrap().instructions(), instructions);
     assert_eq!(
         instructions

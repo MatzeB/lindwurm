@@ -170,8 +170,7 @@ fn joined_exit_test(
     if !matches!(instruction.opcode, Opcode::Or | Opcode::And)
         || instruction.parent != block
         || module
-            .value(instruction.result.ok_or(IrError::BrokenLink)?)?
-            .uses()
+            .uses(instruction.result.ok_or(IrError::BrokenLink)?)?
             .len()
             != 1
         || module
@@ -346,7 +345,7 @@ pub fn prepare_lsr_exit_conditions(
                     .instruction(decision.condition)?
                     .result
                     .ok_or(IrError::BrokenLink)?;
-                if module.value(result)?.uses().len() == 1 {
+                if module.uses(result)?.len() == 1 {
                     module.move_instruction_before_and_verify_function(
                         decision.condition,
                         decision.branch,

@@ -411,7 +411,11 @@ mod tests {
         let operands = module.operands.clone();
         let count = module.values.len();
         let cache = module.literal_constants.clone();
-        let uses: Vec<_> = module.values.iter().map(|v| v.uses.clone()).collect();
+        let uses: Vec<_> = module
+            .values
+            .iter()
+            .map(|v| module.use_list(v.uses).to_vec())
+            .collect();
         assert_eq!(
             module.materialize_call_immediates(call),
             Err(IrError::BrokenLink)
@@ -423,7 +427,7 @@ mod tests {
             module
                 .values
                 .iter()
-                .map(|v| v.uses.clone())
+                .map(|v| module.use_list(v.uses).to_vec())
                 .collect::<Vec<_>>(),
             uses
         );

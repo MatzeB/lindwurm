@@ -3,7 +3,6 @@ use super::{
     BlockId, BlockItem, InstructionData, InstructionForm, InstructionId, IrError, Module, Opcode,
     TypeRef, ValueId,
 };
-use crate::hash::HashMap;
 use crate::llvm_ir::ValueName;
 
 impl Module {
@@ -53,12 +52,8 @@ impl Module {
         data: InstructionData,
         values: &[ValueId],
     ) -> Result<InstructionId, IrError> {
-        let mut original_uses = HashMap::default();
         for &value in values {
-            let entry = self.value(value)?;
-            original_uses
-                .entry(value)
-                .or_insert_with(|| entry.uses.clone());
+            self.value(value)?;
         }
         let data = self.prepare_instruction_data(data)?;
         let operand_count = self.operands.len();
@@ -67,10 +62,14 @@ impl Module {
         let payload_marks = self.payloads.marks();
         let id = self.insert_instruction_at(block, position, opcode, result, values.len())?;
         self.set_instruction_data(id, data)?;
-        let instruction = self.instructions[id.slot()].as_ref().unwrap();
-        for (&slot, &value) in instruction.operands.iter().zip(values) {
+        let slots = self.instructions[id.slot()]
+            .as_ref()
+            .unwrap()
+            .operands
+            .clone();
+        for (&slot, &value) in slots.iter().zip(values) {
             self.operands[slot.slot()].as_mut().unwrap().value = Some(value);
-            self.values[value.slot()].uses.push(slot);
+            self.link_use(value, slot);
         }
         let checked = self.check_linked_instruction(id).and_then(|()| {
             if self.instruction_form(id)? == InstructionForm::ReturnVoid
@@ -94,13 +93,15 @@ impl Module {
                 .unwrap()
                 .items
                 .retain(|item| *item != BlockItem::Instruction(id));
+            // The new operands were appended to their values' lists; taking them off in
+            // reverse leaves each list as it was.
+            for (&slot, &value) in slots.iter().zip(values).rev() {
+                self.unlink_use(value, slot);
+            }
             self.instructions.truncate(instruction_count);
             self.payloads.truncate(payload_marks);
             self.operands.truncate(operand_count);
             self.values.truncate(value_count);
-            for (value, uses) in original_uses {
-                self.values[value.slot()].uses = uses;
-            }
             return Err(error);
         }
         self.discard_use_list_orders();
@@ -148,7 +149,7 @@ mod tests {
             );
             assert_eq!(module.names, names);
             assert!(module.block(block).unwrap().items().is_empty());
-            assert!(module.value(x).unwrap().uses().is_empty());
+            assert!(module.uses(x).unwrap().is_empty());
         }
     }
 }

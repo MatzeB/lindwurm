@@ -168,7 +168,7 @@ fn native_atomic_edits_reject_bad_sizes_without_changing_links_or_properties() {
         module.set_operand(store_slot, odd),
         Err(IrError::InvalidAtomic)
     );
-    assert!(module.value(odd).unwrap().uses().is_empty());
+    assert!(module.uses(odd).unwrap().is_empty());
     assert_eq!(llvm_print::print_module(&module).unwrap(), before);
     module.verify().unwrap();
 }

@@ -92,7 +92,7 @@ fn old_aliases_preserve_value_types_address_spaces_and_forward_target_links() {
     module.replace_all_uses(original, replacement).unwrap();
     assert_eq!(module.indirect_symbol(aliases[0]).unwrap().target, slot);
     assert_eq!(module.operand(slot).unwrap().value, Some(replacement));
-    assert!(module.value(original).unwrap().uses().is_empty());
+    assert!(module.uses(original).unwrap().is_empty());
     let text = stable(&module);
     assert!(text.contains("@old = internal alias i32, ptr addrspace(3) @replacement"));
     assert!(text.contains("@function = alias i32 (i32), ptr @f"));

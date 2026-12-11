@@ -206,11 +206,8 @@ fn metadata_accepts_direct_and_cast_references_but_rejects_pointer_arithmetic() 
     let one = module.add_integer_constant(Type::Integer(64), 1).unwrap();
     let root = gep(&mut module, intrinsic, one);
     let slot = module
-        .value(intrinsic)
+        .uses(intrinsic)
         .unwrap()
-        .uses()
-        .iter()
-        .copied()
         .find(|&slot| {
             matches!(
                 module.operand(slot).unwrap().owner,

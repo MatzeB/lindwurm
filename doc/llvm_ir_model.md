@@ -162,7 +162,8 @@ memory layout and where it is headed are in
 
 Every entity usable as an operand has a `ValueId`: globals, functions,
 arguments, basic blocks, instruction results, and constants. The value stores
-its type, a `ValueKind` tag, and reverse uses. A separate module-owned map
+its type, a `ValueKind` tag, and reverse uses: a list threaded through its
+operands (`Module::uses(value)` walks it). A separate module-owned map
 assigns optional byte-valued debug names to value handles. Quoted numeric
 names are distinct from numeric source slots. Source slots are discarded once
 references resolve; the printer derives fresh slots in a temporary context.
@@ -175,9 +176,9 @@ have an `InstructionId` and no result value. An instruction stores ordered
 `ValueId`. A repeated operand creates two distinct uses.
 
 ```text
-ValueId -> Value { type, kind: ValueKind, uses: [OperandId] }
+ValueId -> Value { type, kind: ValueKind, uses: first/last OperandId, count }
 Module.names: ValueId -> optional printed name
-OperandId -> Operand { owner: InstructionId | GlobalId | Constant ValueId, position, value: ValueId }
+OperandId -> Operand { owner: InstructionId | GlobalId | Constant ValueId, position, value: ValueId, next/prev use }
 InstructionId -> Instruction { opcode, parent: BlockId, operands, result, data }
 ```
 

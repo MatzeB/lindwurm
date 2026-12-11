@@ -105,7 +105,7 @@ impl Module {
         slot: OperandId,
         value: ValueId,
     ) -> Result<(), IrError> {
-        for &use_slot in self.value(mask)?.uses() {
+        for use_slot in self.uses(mask)? {
             let use_operand = self.operand(use_slot)?;
             if use_operand.index != 2 {
                 continue;
@@ -284,9 +284,9 @@ mod tests {
                 .operands()[0];
             // Bypass mutation checks while preserving reciprocal links. The
             // verifier must diagnose the installed mask at its actual consumer.
-            module.values[zero.slot()].uses.retain(|&use_| use_ != slot);
+            module.unlink_use(zero, slot);
             module.operands[slot.slot()].as_mut().unwrap().value = Some(bad);
-            module.values[bad.slot()].uses.push(slot);
+            module.link_use(bad, slot);
             module.verify_links().unwrap();
             assert_eq!(module.verify(), Err(IrError::InvalidShuffleMask));
         }

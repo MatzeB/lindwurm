@@ -63,19 +63,13 @@ impl Module {
                 return Err(IrError::BrokenLink);
             }
             if let Some(input) = operand.value
-                && self
-                    .value(input)?
-                    .uses
-                    .iter()
-                    .filter(|&&s| s == slot)
-                    .count()
-                    != 1
+                && !self.checked_uses(input)?.contains(&slot)
             {
                 return Err(IrError::BrokenLink);
             }
             if initializer != operand.value
                 && let Some(input) = initializer
-                && self.value(input)?.uses.contains(&slot)
+                && self.checked_uses(input)?.contains(&slot)
             {
                 return Err(IrError::BrokenLink);
             }
@@ -110,16 +104,18 @@ impl Module {
                     owner: OperandOwner::Global(id),
                     index: 0,
                     value: None,
+                    next: Link::NONE,
+                    prev: Link::NONE,
                 }));
                 Some(slot)
             }
         };
         if old_value != initializer {
             if let (Some(input), Some(slot)) = (old_value, old_slot) {
-                self.values[input.slot()].uses.retain(|&s| s != slot);
+                self.unlink_use(input, slot);
             }
             if let (Some(input), Some(slot)) = (initializer, new_slot) {
-                self.values[input.slot()].uses.push(slot);
+                self.link_use(input, slot);
             }
         }
         if let Some(slot) = new_slot {
@@ -203,9 +199,9 @@ mod tests {
                         OperandOwner::Global(globals[1])
                 }
                 1 => module.operands[slot.slot()].as_mut().unwrap().index = 1,
-                2 => module.values[old.slot()].uses.retain(|&s| s != slot),
-                3 => module.values[old.slot()].uses.push(slot),
-                4 => module.values[new.slot()].uses.push(slot),
+                2 => module.unlink_use(old, slot),
+                3 => module.link_use(old, slot),
+                4 => module.link_use(new, slot),
                 _ => unreachable!(),
             }
             let hint = module.reserve_use_list_order(None, vec![1, 0]).unwrap();

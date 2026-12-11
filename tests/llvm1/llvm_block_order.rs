@@ -187,7 +187,7 @@ fn constant_use_query_follows_users_and_ignores_dead_chains_and_metadata() {
         .add_aggregate_constant(ty.clone(), vec![tip, tip])
         .unwrap();
     module.add_value_as_metadata(array).unwrap();
-    assert!(!module.value(address).unwrap().uses().is_empty());
+    assert!(!module.uses(address).unwrap().is_empty());
     assert!(!module.constant_is_used(address).unwrap());
     stable(&module); // a dead entry-block address is allowed
     let global = module

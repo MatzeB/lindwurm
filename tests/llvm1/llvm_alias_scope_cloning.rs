@@ -330,8 +330,8 @@ fn shared_declaration_wrappers_are_replaced_for_selected_uses_only() {
     assert_ne!(new1.metadata, old.metadata);
     let new_value = module.metadata_as_value(new1.metadata).unwrap().value;
     let old_value = module.metadata_as_value(old.metadata).unwrap().value;
-    assert_eq!(module.value(new_value).unwrap().uses().len(), 2);
-    assert_eq!(module.value(old_value).unwrap().uses().len(), 1);
+    assert_eq!(module.uses(new_value).unwrap().len(), 2);
+    assert_eq!(module.uses(old_value).unwrap().len(), 1);
     checked(&module);
 }
 

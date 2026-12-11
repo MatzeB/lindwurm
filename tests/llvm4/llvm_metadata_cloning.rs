@@ -50,7 +50,7 @@ fn affected_cycles_and_shared_paths_are_copied_without_mutating_source_publicati
         .map(|&n| module.metadata_node(n).unwrap().clone())
         .collect();
     let old = inputs(&module, roots[1]);
-    let old_uses = module.value(old[0]).unwrap().uses().to_vec();
+    let old_uses = module.uses(old[0]).unwrap().to_vec();
     let two = module.add_integer_constant(Type::Integer(32), 2).unwrap();
     let mapped = module
         .clone_metadata_with_values(
@@ -71,7 +71,7 @@ fn affected_cycles_and_shared_paths_are_copied_without_mutating_source_publicati
     for (&id, data) in roots.iter().zip(&old_data) {
         assert_eq!(module.metadata_node(id).unwrap(), data);
     }
-    assert_eq!(module.value(old[0]).unwrap().uses(), old_uses);
+    assert_eq!(module.uses(old[0]).unwrap(), old_uses);
     module.add_named_metadata("copy".into(), mapped).unwrap();
     stable(&module);
 }

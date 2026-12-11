@@ -112,13 +112,7 @@ impl Module {
                         let old = slot.value.ok_or(IrError::BrokenLink)?;
                         if slot.index != index
                             || self.value(old)?.ty != *ty
-                            || self
-                                .value(old)?
-                                .uses()
-                                .iter()
-                                .filter(|&&id| id == *operand)
-                                .count()
-                                != 1
+                            || self.uses(old)?.filter(|&id| id == *operand).count() != 1
                         {
                             return Err(IrError::BrokenLink);
                         }
@@ -181,8 +175,7 @@ impl Module {
             .filter(|plan| affected.contains(&plan.original))
         {
             for &value in &plan.inputs {
-                uses.entry(value)
-                    .or_insert_with(|| self.values[value.slot()].uses.clone());
+                uses.entry(value).or_insert_with(|| self.save_uses(value));
             }
         }
         let counts = (self.metadata_nodes.len(), self.operands.len());
@@ -220,7 +213,7 @@ impl Module {
                             let value = *inputs.next().unwrap();
                             let slot = self.add_metadata_value_operand(new, index)?;
                             self.operands[slot.slot()].as_mut().unwrap().value = Some(value);
-                            self.values[value.slot()].uses.push(slot);
+                            self.link_use(value, slot);
                             *operand = slot;
                         }
                         _ => {}
@@ -259,8 +252,8 @@ impl Module {
         if result.is_err() {
             self.metadata_nodes.truncate(counts.0);
             self.operands.truncate(counts.1);
-            for (value, original) in uses {
-                self.values[value.slot()].uses = original;
+            for (_, original) in uses {
+                self.restore_uses(original);
             }
             for (hint, discarded) in self.use_list_orders.iter_mut().zip(hints) {
                 hint.discarded = discarded;

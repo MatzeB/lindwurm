@@ -345,9 +345,9 @@ fn sparse_metadata_value_slots_keep_uses_and_reject_other_owners_before_installa
         OperandOwner::Metadata(owner)
     );
     assert_eq!(module.value_operands(seven).unwrap().count(), 0);
-    assert!(module.value(seven).unwrap().uses().contains(&slot));
+    assert!(module.uses(seven).unwrap().contains(&slot));
     module.replace_all_uses(seven, eight).unwrap();
-    assert!(module.value(eight).unwrap().uses().contains(&slot));
+    assert!(module.uses(eight).unwrap().contains(&slot));
     let other = module.reserve_inline_metadata(false);
     assert_eq!(
         module.set_metadata_data(

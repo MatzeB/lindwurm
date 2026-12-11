@@ -200,7 +200,7 @@ impl Registers<'_, '_> {
                     if !seen.insert(current) {
                         continue;
                     }
-                    for &slot in module.value(current)?.uses() {
+                    for slot in module.uses(current)? {
                         let crate::llvm_ir::OperandOwner::Instruction(user_id) =
                             module.operand(slot)?.owner
                         else {

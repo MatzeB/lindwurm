@@ -153,7 +153,7 @@ exit:
             old_phi_slots[i]
         );
     }
-    assert!(module.value(seven).unwrap().uses().is_empty());
+    assert!(module.uses(seven).unwrap().is_empty());
     stable(&module);
 }
 
@@ -262,7 +262,7 @@ fn invalid_new_cases_and_phi_inputs_leave_the_module_unchanged() {
         .add_constant_value(Type::Integer(8), Constant::Poison)
         .unwrap();
     let before = stable(&module);
-    let uses = module.value(x).unwrap().uses().to_vec();
+    let uses = module.uses(x).unwrap().to_vec();
     for case in [tag, duplicate, wide, poison] {
         assert!(
             module
@@ -270,7 +270,7 @@ fn invalid_new_cases_and_phi_inputs_leave_the_module_unchanged() {
                 .is_err()
         );
         assert_eq!(stable(&module), before);
-        assert_eq!(module.value(x).unwrap().uses(), uses);
+        assert_eq!(module.uses(x).unwrap(), uses);
     }
     for inputs in [
         vec![],
@@ -284,7 +284,7 @@ fn invalid_new_cases_and_phi_inputs_leave_the_module_unchanged() {
                 .is_err()
         );
         assert_eq!(stable(&module), before);
-        assert_eq!(module.value(x).unwrap().uses(), uses);
+        assert_eq!(module.uses(x).unwrap(), uses);
     }
     let foreign = llvm_parse::parse("define i32 @g(i32 %x) {\nentry:\n  ret i32 %x\n}\n").unwrap();
     let (_, f) = foreign.functions().next().unwrap();

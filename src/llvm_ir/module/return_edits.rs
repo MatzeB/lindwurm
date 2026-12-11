@@ -120,13 +120,7 @@ impl Module {
                         return Err(IrError::BrokenLink);
                     }
                     if let Some(value) = operand.value
-                        && self
-                            .value(value)?
-                            .uses()
-                            .iter()
-                            .filter(|&&s| s == slot)
-                            .count()
-                            != 1
+                        && self.uses(value)?.filter(|&s| s == slot).count() != 1
                     {
                         return Err(IrError::BrokenLink);
                     }
@@ -156,7 +150,9 @@ impl Module {
                         return Err(IrError::CrossFunction);
                     }
                     if previous != Some(value)
-                        && slot.is_some_and(|slot| candidate.uses().contains(&slot))
+                        && slot.is_some_and(|slot| {
+                            self.uses(value).is_ok_and(|uses| uses.contains(&slot))
+                        })
                     {
                         return Err(IrError::BrokenLink);
                     }
@@ -191,7 +187,7 @@ impl Module {
                 continue;
             }
             if let (Some(slot), Some(previous)) = (plan.slot, plan.previous) {
-                self.values[previous.slot()].uses.retain(|&s| s != slot);
+                self.unlink_use(previous, slot);
             }
             match (plan.slot, plan.has_value) {
                 (Some(slot), false) => {
@@ -211,6 +207,8 @@ impl Module {
                             owner: OperandOwner::Instruction(plan.instruction),
                             index: 0,
                             value: None,
+                            next: Link::NONE,
+                            prev: Link::NONE,
                         }));
                         self.instructions[plan.instruction.slot()]
                             .as_mut()
@@ -221,7 +219,7 @@ impl Module {
                     };
                     self.operands[slot.slot()].as_mut().unwrap().value = plan.value;
                     if let Some(value) = plan.value {
-                        self.values[value.slot()].uses.push(slot);
+                        self.link_use(value, slot);
                     }
                 }
                 (None, false) => {}
@@ -269,7 +267,7 @@ mod tests {
             .unwrap();
         module.verify().unwrap();
         let slot = module.instruction(second).unwrap().operands()[0];
-        module.values[one.slot()].uses.retain(|&s| s != slot);
+        module.unlink_use(one, slot);
         let before = format!("{module:?}");
         assert_eq!(
             module.set_function_return_type_and_returns(

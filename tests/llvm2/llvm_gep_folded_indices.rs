@@ -134,14 +134,14 @@ fn expression_edits_revalidate_full_gep_paths_and_rollback_invalid_selectors() {
     };
     let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
     let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
-    let uses = module.value(one).unwrap().uses().to_vec();
+    let uses = module.uses(one).unwrap().to_vec();
     let before = stable(&module);
     assert_eq!(
         module.set_operand(operands[1], zero),
         Err(IrError::InvalidGep)
     );
     assert_eq!(module.gep_struct_index(selector), Ok(1));
-    assert_eq!(module.value(one).unwrap().uses(), uses);
+    assert_eq!(module.uses(one).unwrap(), uses);
     assert_eq!(stable(&module), before);
     module
         .set_operands(&[(operands[0], one), (operands[1], zero)])

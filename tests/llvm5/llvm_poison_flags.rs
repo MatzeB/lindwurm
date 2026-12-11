@@ -68,7 +68,7 @@ fn native_integer_promises_can_be_dropped_without_rebuilding_values_or_uses() {
             &[current],
         )
         .unwrap();
-    let before_uses = module.value(x).unwrap().uses().to_vec();
+    let before_uses = module.uses(x).unwrap().to_vec();
     for id in operations {
         let original = module.instruction(id).unwrap();
         assert!(original.has_poison_generating_flags());
@@ -81,7 +81,7 @@ fn native_integer_promises_can_be_dropped_without_rebuilding_values_or_uses() {
         assert_eq!(edited.integer_flags(), Some(IntegerFlags::default()));
         assert!(!edited.has_poison_generating_flags());
     }
-    assert_eq!(module.value(x).unwrap().uses(), before_uses);
+    assert_eq!(module.uses(x).unwrap(), before_uses);
     stable(&module);
 }
 

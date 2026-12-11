@@ -111,13 +111,13 @@ fn expression_edits_reject_new_duplicates_and_batches_can_swap_cases() {
     };
     let minus_one = module.add_integer_constant(Type::Integer(8), -1).unwrap();
     let one = module.operand(a[1]).unwrap().value.unwrap();
-    let original_uses = module.value(one).unwrap().uses().to_vec();
+    let original_uses = module.uses(one).unwrap().to_vec();
     let before = stable(&module);
     assert_eq!(
         module.set_operand(a[1], minus_one),
         Err(IrError::InvalidSwitch)
     );
-    assert_eq!(module.value(one).unwrap().uses(), original_uses);
+    assert_eq!(module.uses(one).unwrap(), original_uses);
     assert_eq!(stable(&module), before);
     module
         .set_operands(&[(a[1], minus_one), (b[1], minus_one)])

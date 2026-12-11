@@ -119,7 +119,7 @@ fn cloned_compares_preserve_typed_promises_metadata_and_original_users() {
     let data = m.instruction(original).unwrap().data().clone();
     let metadata = m.instruction(original).unwrap().metadata().to_vec();
     let result = m.instruction(original).unwrap().result.unwrap();
-    let before = m.value(result).unwrap().uses().to_vec();
+    let before = m.uses(result).unwrap().to_vec();
     let report = llvm_transform::prepare_lsr_exit_conditions(
         &mut m,
         header,
@@ -134,7 +134,7 @@ fn cloned_compares_preserve_typed_promises_metadata_and_original_users() {
     assert_eq!(m.instruction(cloned).unwrap().data(), data);
     assert_eq!(m.instruction(cloned).unwrap().metadata(), metadata);
     assert_eq!(m.instruction(original).unwrap().data(), data);
-    assert_eq!(m.value(result).unwrap().uses().len(), before.len() - 1);
+    assert_eq!(m.uses(result).unwrap().len(), before.len() - 1);
     assert_eq!(branch_condition(&m, header), cloned);
     m.verify().unwrap();
 }

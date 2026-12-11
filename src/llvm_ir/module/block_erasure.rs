@@ -44,7 +44,7 @@ impl Module {
         let selected_instructions: HashSet<_> = instructions.iter().copied().collect();
         let selected_records: HashSet<_> = records.iter().copied().collect();
         for value in values {
-            for &slot in self.value(value)?.uses() {
+            for slot in self.uses(value)? {
                 let operand = self.operand(slot)?;
                 if operand.value != Some(value) {
                     return Err(IrError::BrokenLink);

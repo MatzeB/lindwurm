@@ -64,8 +64,8 @@ fn native_edges_retain_wide_counts_duplicates_and_reciprocal_uses() {
         ]
     );
     assert_eq!(module.module_flag(b"CG Profile").unwrap().unwrap(), flag);
-    assert_eq!(module.value(f).unwrap().uses().len(), 2);
-    assert_eq!(module.value(count).unwrap().uses().len(), 3);
+    assert_eq!(module.uses(f).unwrap().len(), 2);
+    assert_eq!(module.uses(count).unwrap().len(), 3);
     let before = format!("{module:?}");
     assert_eq!(module.call_graph_profile().unwrap(), entries);
     assert_eq!(format!("{module:?}"), before);
@@ -113,7 +113,7 @@ fn rewrites_keep_identity_and_slots_and_retire_null_endpoint_slots() {
         .collect();
     assert_ne!(new_slots[0], slots[0]);
     assert_eq!(&new_slots[1..], &slots[1..]);
-    assert!(module.value(count).unwrap().uses().is_empty());
+    assert!(module.uses(count).unwrap().is_empty());
     stable(&module);
 }
 

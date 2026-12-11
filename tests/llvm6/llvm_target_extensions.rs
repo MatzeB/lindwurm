@@ -112,7 +112,7 @@ fn native_construction_rejects_invalid_constants_and_globals_without_mutation() 
         .add_global_declaration("image", extension(b"spirv.Image"), false)
         .unwrap();
     assert_eq!(module.global_preferred_alignment(image), Ok(8));
-    assert_eq!(module.value(zero).unwrap().uses().len(), 1);
+    assert_eq!(module.uses(zero).unwrap().len(), 1);
     stable(&module);
 }
 

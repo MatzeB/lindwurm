@@ -86,12 +86,12 @@ fn deleting_recursive_loop_bodies_preserves_symbols_parameters_and_callers() {
     let survivors: Vec<_> = module
         .values()
         .filter(|(id, _)| !retired_values.contains(id))
-        .map(|(id, v)| {
+        .map(|(id, _)| {
             (
                 id,
-                v.uses()
-                    .iter()
-                    .copied()
+                module
+                    .uses(id)
+                    .unwrap()
                     .filter(|slot| !slots.contains(slot))
                     .collect::<Vec<_>>(),
             )
@@ -111,7 +111,7 @@ fn deleting_recursive_loop_bodies_preserves_symbols_parameters_and_callers() {
     assert_eq!(declaration.properties().comdat, None);
     assert_eq!(module.items(), items);
     for (id, uses) in survivors {
-        assert_eq!(module.value(id).unwrap().uses(), uses);
+        assert_eq!(module.uses(id).unwrap(), uses);
     }
     for id in blocks {
         assert!(module.block(id).is_err());

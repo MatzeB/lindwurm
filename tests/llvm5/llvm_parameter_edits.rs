@@ -97,7 +97,7 @@ fn reordering_live_parameters_moves_attributes_without_rewriting_their_users() {
         .collect();
     let uses: Vec<_> = args
         .iter()
-        .map(|&a| module.value(a).unwrap().uses().to_vec())
+        .map(|&a| module.uses(a).unwrap().to_vec())
         .collect();
     assert_eq!(
         module
@@ -121,7 +121,7 @@ fn reordering_live_parameters_moves_attributes_without_rewriting_their_users() {
                 .unwrap(),
             attributes[old]
         );
-        assert_eq!(module.value(args[old]).unwrap().uses(), uses[old]);
+        assert_eq!(module.uses(args[old]).unwrap(), uses[old]);
     }
     assert!(stable(&module).contains("@f(i64 zeroext %b, i32 signext returned %a)"));
 }

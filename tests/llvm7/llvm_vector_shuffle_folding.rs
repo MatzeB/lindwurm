@@ -123,14 +123,14 @@ fn nested_shuffle_mask_users_revalidate_selected_input_edits() {
     };
     let slot = lanes[1];
     let previous = module.operand(slot).unwrap().value.unwrap();
-    let uses = module.value(previous).unwrap().uses().to_vec();
+    let uses = module.uses(previous).unwrap().to_vec();
     let four = module.add_integer_constant(Type::Integer(32), 4).unwrap();
     let before = stable(&module);
     assert_eq!(
         module.set_operand(slot, four),
         Err(IrError::InvalidShuffleMask)
     );
-    assert_eq!(module.value(previous).unwrap().uses(), uses);
+    assert_eq!(module.uses(previous).unwrap(), uses);
     assert_eq!(stable(&module), before);
     let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
     module.set_operand(slot, one).unwrap();

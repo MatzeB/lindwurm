@@ -153,7 +153,7 @@ impl Module {
             let old_value = self.function(old)?.value;
             let new_value = self.function(new)?.value;
             let mut calls = Vec::new();
-            for &slot in self.value(old_value)?.uses() {
+            for slot in self.uses(old_value)? {
                 let operand = self.operand(slot)?;
                 if let OperandOwner::Instruction(id) = operand.owner
                     && self
@@ -253,7 +253,7 @@ impl Module {
         // LLVM deletion nulls weak metadata references to the old function.
         // Keep the native wrapper identities, but retire their old value
         // input slots; metadata-as-value canonicalizes null to an empty node.
-        let uses = self.value(old_value)?.uses().to_vec();
+        let uses = self.uses(old_value)?.to_vec();
         for &slot in &uses {
             let operand = *self.operand(slot)?;
             if operand.value != Some(old_value) {
@@ -298,9 +298,10 @@ impl Module {
                 }
                 _ => return Err(IrError::InvalidCall),
             }
+            self.unlink_use(old_value, slot);
             self.operands[slot.slot()] = None;
         }
-        self.values[old_value.slot()].uses.clear();
+        self.clear_uses(old_value);
         self.erase_function_declaration(old)?;
         Ok(())
     }

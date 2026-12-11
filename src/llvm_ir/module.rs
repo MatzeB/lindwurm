@@ -160,8 +160,8 @@ pub(crate) fn valid_alignment(value: u64) -> bool {
 #[cfg(not(debug_assertions))]
 const _: () = {
     assert!(std::mem::size_of::<Instruction>() == 80);
-    assert!(std::mem::size_of::<Value>() == 144);
-    assert!(std::mem::size_of::<Operand>() == 24);
+    assert!(std::mem::size_of::<Value>() == 128);
+    assert!(std::mem::size_of::<Operand>() == 32);
     assert!(std::mem::size_of::<Constant>() == 96);
     assert!(std::mem::size_of::<ValueId>() == 4);
 };
@@ -963,7 +963,175 @@ pub struct Value {
     pub ty: TypeRef,
     pub kind: ValueKind,
     pub constant: Option<Constant>,
-    uses: Vec<OperandId>,
+    uses: UseList,
+}
+
+/// The ends and length of a value's use list, whose members are linked through their
+/// [`Operand`]s (doc/llvm_ir_layout.md). The order is the order uses were added in, with
+/// removed ones unlinked in place, as the `Vec` it replaces kept it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct UseList {
+    first: Link,
+    last: Link,
+    len: Index,
+}
+
+impl Default for UseList {
+    fn default() -> Self {
+        UseList {
+            first: Link::NONE,
+            last: Link::NONE,
+            len: 0,
+        }
+    }
+}
+
+/// A use-list link: the row of an operand, or none. The module tag of a debug build's handle
+/// is the list's own module, so a link keeps only the row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Link(Index);
+
+impl Link {
+    const NONE: Link = Link(Index::MAX);
+
+    fn to(slot: Option<OperandId>) -> Link {
+        slot.map_or(Link::NONE, |slot| Link(slot.slot))
+    }
+
+    fn get(self, module: u64) -> Option<OperandId> {
+        (self != Link::NONE).then(|| OperandId::new(module, self.0 as usize))
+    }
+}
+
+impl UseList {
+    fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    fn len(&self) -> usize {
+        usize::try_from(self.len).expect("a use count fits usize")
+    }
+}
+
+/// The uses of a value, first to last: an iterator over its use list.
+#[derive(Clone)]
+pub struct Uses<'a> {
+    operands: &'a [Option<Operand>],
+    module: u64,
+    front: Option<OperandId>,
+    back: Option<OperandId>,
+    len: usize,
+}
+
+impl Uses<'_> {
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    pub fn contains(&self, slot: &OperandId) -> bool {
+        self.clone().any(|use_| use_ == *slot)
+    }
+
+    pub fn to_vec(&self) -> Vec<OperandId> {
+        self.clone().collect()
+    }
+
+    fn links(&self, slot: OperandId) -> &Operand {
+        self.operands[slot.slot()]
+            .as_ref()
+            .expect("a use list links live operands")
+    }
+}
+
+impl Iterator for Uses<'_> {
+    type Item = OperandId;
+
+    fn next(&mut self) -> Option<OperandId> {
+        if self.len == 0 {
+            return None;
+        }
+        let slot = self.front?;
+        self.len -= 1;
+        self.front = self.links(slot).next.get(self.module);
+        Some(slot)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.len, Some(self.len))
+    }
+}
+
+impl DoubleEndedIterator for Uses<'_> {
+    fn next_back(&mut self) -> Option<OperandId> {
+        if self.len == 0 {
+            return None;
+        }
+        let slot = self.back?;
+        self.len -= 1;
+        self.back = self.links(slot).prev.get(self.module);
+        Some(slot)
+    }
+}
+
+impl ExactSizeIterator for Uses<'_> {}
+
+impl std::fmt::Debug for Uses<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.clone()).finish()
+    }
+}
+
+impl PartialEq<[OperandId]> for Uses<'_> {
+    fn eq(&self, other: &[OperandId]) -> bool {
+        self.len == other.len() && self.clone().eq(other.iter().copied())
+    }
+}
+
+impl PartialEq<&[OperandId]> for Uses<'_> {
+    fn eq(&self, other: &&[OperandId]) -> bool {
+        *self == **other
+    }
+}
+
+impl<const N: usize> PartialEq<[OperandId; N]> for Uses<'_> {
+    fn eq(&self, other: &[OperandId; N]) -> bool {
+        *self == other[..]
+    }
+}
+
+impl<const N: usize> PartialEq<&[OperandId; N]> for Uses<'_> {
+    fn eq(&self, other: &&[OperandId; N]) -> bool {
+        *self == other[..]
+    }
+}
+
+impl PartialEq<Vec<OperandId>> for Uses<'_> {
+    fn eq(&self, other: &Vec<OperandId>) -> bool {
+        *self == other[..]
+    }
+}
+
+impl PartialEq<&Vec<OperandId>> for Uses<'_> {
+    fn eq(&self, other: &&Vec<OperandId>) -> bool {
+        *self == other[..]
+    }
+}
+
+/// Where an unlinked use was, for [`Module::relink_use`].
+#[derive(Clone, Copy, Debug)]
+struct UnlinkedUse {
+    value: ValueId,
+    slot: OperandId,
+    prev: Link,
+    next: Link,
+}
+
+/// A value's use list as it was, for [`Module::restore_uses`] after a failed edit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SavedUses {
+    value: ValueId,
+    list: UseList,
+    links: Vec<(OperandId, Link, Link)>,
 }
 
 impl Value {
@@ -980,8 +1148,14 @@ impl Value {
         )
     }
 
-    pub fn uses(&self) -> &[OperandId] {
-        &self.uses
+    /// The number of uses.
+    pub fn use_count(&self) -> usize {
+        self.uses.len()
+    }
+
+    /// Whether the value has no uses.
+    pub fn has_no_uses(&self) -> bool {
+        self.uses.is_empty()
     }
 }
 
@@ -990,6 +1164,9 @@ pub struct Operand {
     pub owner: OperandOwner,
     pub index: usize,
     pub value: Option<ValueId>,
+    /// The neighbors in the use list of `value`, while the operand is linked into it.
+    next: Link,
+    prev: Link,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -2697,7 +2874,7 @@ impl Module {
     /// transformations can find and replace every reference.
     pub fn ordinary_uses(&self, value: ValueId) -> Result<Vec<OperandId>, IrError> {
         let mut uses = Vec::new();
-        for &slot in self.value(value)?.uses() {
+        for slot in self.uses(value)? {
             let operand = self.operand(slot)?;
             match operand.owner {
                 OperandOwner::Metadata(_)
@@ -2724,6 +2901,7 @@ impl Module {
             return Err(IrError::InvalidUseListOrder);
         }
         let value = self.use_list_target_value(target)?;
+        let current = self.uses(value)?.to_vec();
         let previous: Vec<_> = self
             .use_list_orders
             .iter()
@@ -2733,7 +2911,7 @@ impl Module {
                     .target
                     .and_then(|target| self.use_list_target_value(target).ok())
                     == Some(value)
-                    && entry.uses == self.values[value.slot()].uses
+                    && entry.uses == current
                 {
                     Some(slot)
                 } else {
@@ -2762,13 +2940,15 @@ impl Module {
             ranked.sort_by_key(|&(rank, _)| rank);
             let mut reordered = ranked.into_iter().map(|(_, operand)| operand);
             let ordinary: HashSet<_> = ordinary.into_iter().collect();
-            for slot in &mut self.values[value.slot()].uses {
+            let mut uses = current;
+            for slot in &mut uses {
                 if ordinary.contains(slot) {
                     *slot = reordered.next().unwrap();
                 }
             }
+            self.set_uses(value, &uses);
         }
-        let uses = self.value(value)?.uses.clone();
+        let uses = self.uses(value)?.to_vec();
         for slot in previous {
             self.use_list_orders[slot].uses = uses.clone();
         }
@@ -2788,8 +2968,8 @@ impl Module {
         Ok(self
             .use_list_target_value(target)
             .ok()
-            .and_then(|value| self.value(value).ok())
-            .is_some_and(|value| value.uses == order.uses))
+            .and_then(|value| self.uses(value).ok())
+            .is_some_and(|uses| uses.eq(order.uses.iter().copied())))
     }
 
     /// Use-order directives describe the original assembly traversal. Operand,
@@ -3063,6 +3243,8 @@ impl Module {
             owner: OperandOwner::Metadata(node),
             index,
             value: None,
+            next: Link::NONE,
+            prev: Link::NONE,
         }));
         Ok(id)
     }
@@ -3377,6 +3559,8 @@ impl Module {
             owner: OperandOwner::Function(function),
             index,
             value: None,
+            next: Link::NONE,
+            prev: Link::NONE,
         }));
         self.functions[function.slot()]
             .as_mut()
@@ -3621,6 +3805,8 @@ impl Module {
             owner: OperandOwner::MetadataAsValue(id),
             index: 0,
             value: None,
+            next: Link::NONE,
+            prev: Link::NONE,
         }));
         self.metadata_values.push(Some(MetadataAsValue {
             value,
@@ -3634,18 +3820,14 @@ impl Module {
     pub fn erase_metadata_as_value(&mut self, id: MetadataAsValueId) -> Result<(), IrError> {
         let wrapper = self.metadata_as_value(id)?;
         let value = wrapper.value;
-        if !self.value(value)?.uses.is_empty() {
+        if !self.uses(value)?.is_empty() {
             return Err(IrError::LiveUses);
         }
         if let MetadataAsValueData::Value { operand, .. } = wrapper.data {
-            let linked = self.operands[operand.slot()]
-                .take()
-                .and_then(|operand| operand.value);
-            if let Some(linked) = linked {
-                self.values[linked.slot()]
-                    .uses
-                    .retain(|&use_id| use_id != operand);
+            if let Some(linked) = self.operands[operand.slot()].and_then(|operand| operand.value) {
+                self.unlink_use(linked, operand);
             }
+            self.operands[operand.slot()] = None;
         }
         self.discard_use_list_orders();
         self.metadata_values[id.slot()] = None;
@@ -3735,6 +3917,8 @@ impl Module {
             owner: OperandOwner::IndirectSymbol(id),
             index: 0,
             value: None,
+            next: Link::NONE,
+            prev: Link::NONE,
         }));
         self.indirect_symbols.push(Some(IndirectSymbol {
             value,
@@ -3890,6 +4074,8 @@ impl Module {
                     owner: OperandOwner::DebugRecord(id),
                     index,
                     value: None,
+                    next: Link::NONE,
+                    prev: Link::NONE,
                 }));
                 slot
             })
@@ -3942,19 +4128,16 @@ impl Module {
         self.discard_use_list_orders();
         let mut values: Vec<ValueId> = Vec::new();
         let mut seen: HashSet<ValueId> = HashSet::default();
+        // Unlink each removed operand where it is before dropping it, which leaves the lists
+        // as removing the operands from each list in one sweep did.
         for &operand in &removed_operands {
-            if let Some(value) = self.operands[operand.slot()]
-                .take()
-                .and_then(|operand| operand.value)
-                && seen.insert(value)
-            {
-                values.push(value);
+            if let Some(value) = self.operands[operand.slot()].and_then(|operand| operand.value) {
+                self.unlink_use(value, operand);
+                if seen.insert(value) {
+                    values.push(value);
+                }
             }
-        }
-        for &value in &values {
-            self.values[value.slot()]
-                .uses
-                .retain(|use_id| !removed_operands.contains(use_id));
+            self.operands[operand.slot()] = None;
         }
         // A value a record describes, `metadata i32 %x`, is the operand of the record's wrapper:
         // once nothing reads the wrapper, its use goes as well, or passes that count uses would
@@ -4006,14 +4189,10 @@ impl Module {
         let operands = record.operands.clone();
         self.discard_use_list_orders();
         for slot in operands {
-            if let Some(value) = self.operands[slot.slot()]
-                .take()
-                .and_then(|operand| operand.value)
-            {
-                self.values[value.slot()]
-                    .uses
-                    .retain(|&use_id| use_id != slot);
+            if let Some(value) = self.operands[slot.slot()].and_then(|operand| operand.value) {
+                self.unlink_use(value, slot);
             }
+            self.operands[slot.slot()] = None;
         }
         self.blocks[parent.slot()]
             .as_mut()
@@ -4065,6 +4244,219 @@ impl Module {
             .get(id.slot())
             .filter(|value| value.kind != ValueKind::Erased)
             .ok_or(IrError::InvalidHandle)
+    }
+
+    /// The uses of value `id`, in use-list order.
+    pub fn uses(&self, id: ValueId) -> Result<Uses<'_>, IrError> {
+        let list = self.value(id)?.uses;
+        Ok(self.use_list(list))
+    }
+
+    fn use_list(&self, list: UseList) -> Uses<'_> {
+        Uses {
+            operands: &self.operands,
+            module: self.id,
+            front: list.first.get(self.id),
+            back: list.last.get(self.id),
+            len: list.len(),
+        }
+    }
+
+    fn operand_links_mut(&mut self, slot: OperandId) -> &mut Operand {
+        self.operands[slot.slot()]
+            .as_mut()
+            .expect("a use list links live operands")
+    }
+
+    /// Append `slot` to the use list of `value`; the slot is in no list.
+    fn link_use(&mut self, value: ValueId, slot: OperandId) {
+        let list = &mut self.values[value.slot()].uses;
+        let last = std::mem::replace(&mut list.last, Link::to(Some(slot)));
+        if list.first == Link::NONE {
+            list.first = Link::to(Some(slot));
+        }
+        list.len += 1;
+        if let Some(last) = last.get(self.id) {
+            self.operand_links_mut(last).next = Link::to(Some(slot));
+        }
+        let operand = self.operand_links_mut(slot);
+        operand.prev = last;
+        operand.next = Link::NONE;
+    }
+
+    /// Remove `slot` from the use list of `value`, where it is, if it is in it.
+    fn unlink_use(&mut self, value: ValueId, slot: OperandId) {
+        let Some(operand) = self.operands.get(slot.slot()).copied().flatten() else {
+            return;
+        };
+        let list = self.values[value.slot()].uses;
+        let this = Link::to(Some(slot));
+        let (prev, next) = (operand.prev.get(self.id), operand.next.get(self.id));
+        let linked = match prev {
+            Some(prev) => self.operands[prev.slot()].is_some_and(|p| p.next == this),
+            None => list.first == this,
+        };
+        if !linked || (next.is_none() && list.last != this) {
+            return;
+        }
+        match prev {
+            Some(prev) => self.operand_links_mut(prev).next = operand.next,
+            None => self.values[value.slot()].uses.first = operand.next,
+        }
+        match next {
+            Some(next) => self.operand_links_mut(next).prev = operand.prev,
+            None => self.values[value.slot()].uses.last = operand.prev,
+        }
+        self.values[value.slot()].uses.len -= 1;
+        let operand = self.operand_links_mut(slot);
+        operand.prev = Link::NONE;
+        operand.next = Link::NONE;
+    }
+
+    /// As [`Self::unlink_use`], returning where the slot was, for [`Self::relink_use`].
+    fn unlink_use_logged(&mut self, value: ValueId, slot: OperandId) -> Option<UnlinkedUse> {
+        let operand = self.operands.get(slot.slot()).copied().flatten()?;
+        let before = self.values[value.slot()].uses.len;
+        self.unlink_use(value, slot);
+        (self.values[value.slot()].uses.len != before).then_some(UnlinkedUse {
+            value,
+            slot,
+            prev: operand.prev,
+            next: operand.next,
+        })
+    }
+
+    /// Put an unlinked use back where it was. Undoing edits in reverse order makes its old
+    /// neighbors its neighbors again.
+    fn relink_use(&mut self, unlinked: UnlinkedUse) {
+        let UnlinkedUse {
+            value,
+            slot,
+            prev,
+            next,
+        } = unlinked;
+        let this = Link::to(Some(slot));
+        match prev.get(self.id) {
+            Some(prev) => self.operand_links_mut(prev).next = this,
+            None => self.values[value.slot()].uses.first = this,
+        }
+        match next.get(self.id) {
+            Some(next) => self.operand_links_mut(next).prev = this,
+            None => self.values[value.slot()].uses.last = this,
+        }
+        self.values[value.slot()].uses.len += 1;
+        let operand = self.operand_links_mut(slot);
+        operand.prev = prev;
+        operand.next = next;
+    }
+
+    /// Unlink the uses of `value` that `keep` rejects, as `Vec::retain` on the list.
+    fn retain_uses(&mut self, value: ValueId, mut keep: impl FnMut(&OperandId) -> bool) {
+        let slots: Vec<_> = self.use_list(self.values[value.slot()].uses).collect();
+        for slot in slots {
+            if !keep(&slot) {
+                self.unlink_use(value, slot);
+            }
+        }
+    }
+
+    /// The uses of `value` as [`Self::uses`], for edits that validate before they change
+    /// anything: a broken list is `IrError::BrokenLink` instead of a shorter walk.
+    pub(crate) fn checked_uses(&self, value: ValueId) -> Result<Vec<OperandId>, IrError> {
+        self.checked_use_list(self.value(value)?.uses)
+    }
+
+    /// The members of `list`, checking its links instead of trusting them: every member is a
+    /// live operand whose `prev` is the member before, and the walk ends at `last` after `len`
+    /// members.
+    fn checked_use_list(&self, list: UseList) -> Result<Vec<OperandId>, IrError> {
+        let mut slots = Vec::with_capacity(list.len());
+        self.walk_checked_use_list(list, |slot, _| {
+            slots.push(slot);
+            Ok(())
+        })?;
+        Ok(slots)
+    }
+
+    /// Call `visit` on each member of `list` with its operand, checking the links as
+    /// [`Self::checked_use_list`] does, without collecting them.
+    fn walk_checked_use_list(
+        &self,
+        list: UseList,
+        mut visit: impl FnMut(OperandId, &Operand) -> Result<(), IrError>,
+    ) -> Result<(), IrError> {
+        let mut count = 0;
+        let mut prev = Link::NONE;
+        let mut next = list.first.get(self.id);
+        while let Some(slot) = next {
+            if count == list.len() {
+                return Err(IrError::BrokenLink);
+            }
+            let operand = self
+                .operands
+                .get(slot.slot())
+                .and_then(Option::as_ref)
+                .ok_or(IrError::BrokenLink)?;
+            if operand.prev != prev {
+                return Err(IrError::BrokenLink);
+            }
+            visit(slot, operand)?;
+            count += 1;
+            prev = Link::to(Some(slot));
+            next = operand.next.get(self.id);
+        }
+        if count != list.len() || prev != list.last {
+            return Err(IrError::BrokenLink);
+        }
+        Ok(())
+    }
+
+    /// Empty the use list of `value`, unlinking every member.
+    fn clear_uses(&mut self, value: ValueId) {
+        let slots: Vec<_> = self.use_list(self.values[value.slot()].uses).collect();
+        for slot in slots {
+            let operand = self.operand_links_mut(slot);
+            operand.prev = Link::NONE;
+            operand.next = Link::NONE;
+        }
+        self.values[value.slot()].uses = UseList::default();
+    }
+
+    /// Make `slots` the use list of `value`, in that order; each slot is in no other list.
+    fn set_uses(&mut self, value: ValueId, slots: &[OperandId]) {
+        self.clear_uses(value);
+        for &slot in slots {
+            self.link_use(value, slot);
+        }
+    }
+
+    /// The use list of `value` as it is, for [`Self::restore_uses`].
+    fn save_uses(&self, value: ValueId) -> SavedUses {
+        let list = self.values[value.slot()].uses;
+        SavedUses {
+            value,
+            list,
+            links: self
+                .use_list(list)
+                .map(|slot| {
+                    let operand = self.operands[slot.slot()].unwrap();
+                    (slot, operand.next, operand.prev)
+                })
+                .collect(),
+        }
+    }
+
+    /// Put back a use list saved before a failed edit: its ends and the links of its members.
+    /// The edit's new operands are dropped or restored by the caller, so that every list is
+    /// as it was however the restores are ordered.
+    fn restore_uses(&mut self, saved: SavedUses) {
+        self.values[saved.value.slot()].uses = saved.list;
+        for (slot, next, prev) in saved.links {
+            if let Some(Some(operand)) = self.operands.get_mut(slot.slot()) {
+                operand.next = next;
+                operand.prev = prev;
+            }
+        }
     }
 
     /// The type of value `id`.
@@ -4204,7 +4596,7 @@ impl Module {
             ty,
             kind,
             constant: None,
-            uses: Vec::new(),
+            uses: UseList::default(),
         });
         self.set_value_name(id, name)
             .expect("a newly allocated value has a valid handle");
@@ -4416,6 +4808,8 @@ impl Module {
                 owner: OperandOwner::Global(id),
                 index: 0,
                 value: None,
+                next: Link::NONE,
+                prev: Link::NONE,
             }));
             slot
         });
@@ -4824,15 +5218,18 @@ impl Module {
             }
             Ok(true)
         };
-        let mut least_used: Option<&[OperandId]> = None;
+        let mut least_used: Option<Uses<'_>> = None;
         for &value in values {
-            let uses = self.value(value)?.uses();
-            if least_used.is_none_or(|previous| uses.len() < previous.len()) {
+            let uses = self.uses(value)?;
+            if least_used
+                .as_ref()
+                .is_none_or(|previous| uses.len() < previous.len())
+            {
                 least_used = Some(uses);
             }
         }
         if let Some(uses) = least_used {
-            for &slot in uses {
+            for slot in uses {
                 if let OperandOwner::Constant(owner) = self.operand(slot)?.owner
                     && matches(owner)?
                 {
@@ -4890,6 +5287,8 @@ impl Module {
             owner: OperandOwner::Constant(id),
             index: 0,
             value: None,
+            next: Link::NONE,
+            prev: Link::NONE,
         }));
         self.values[id.slot()].constant = Some(Constant::Splat(operand));
         self.set_operand(operand, element)?;
@@ -4923,6 +5322,8 @@ impl Module {
                     owner: OperandOwner::Constant(id),
                     index,
                     value: None,
+                    next: Link::NONE,
+                    prev: Link::NONE,
                 }));
                 slot
             })
@@ -4996,6 +5397,8 @@ impl Module {
                     owner: OperandOwner::Constant(id),
                     index,
                     value: None,
+                    next: Link::NONE,
+                    prev: Link::NONE,
                 }));
                 slot
             })
@@ -5035,6 +5438,8 @@ impl Module {
                     owner: OperandOwner::Constant(id),
                     index,
                     value: None,
+                    next: Link::NONE,
+                    prev: Link::NONE,
                 }));
                 slot
             })
@@ -5134,6 +5539,8 @@ impl Module {
             owner: OperandOwner::Constant(id),
             index: 0,
             value: None,
+            next: Link::NONE,
+            prev: Link::NONE,
         }));
         self.values[id.slot()].constant = Some(Constant::SymbolModifier { kind, operand });
         self.set_operand(operand, target)?;
@@ -5177,6 +5584,8 @@ impl Module {
                     owner: OperandOwner::Constant(id),
                     index,
                     value: None,
+                    next: Link::NONE,
+                    prev: Link::NONE,
                 }));
                 slot
             })
@@ -5239,6 +5648,8 @@ impl Module {
             owner: OperandOwner::Constant(id),
             index: 0,
             value: None,
+            next: Link::NONE,
+            prev: Link::NONE,
         }));
         self.values[id.slot()].constant = Some(Constant::Cast { opcode, operand });
         self.set_operand(operand, source)?;
@@ -5278,6 +5689,8 @@ impl Module {
                 owner: OperandOwner::Constant(id),
                 index,
                 value: None,
+                next: Link::NONE,
+                prev: Link::NONE,
             }));
             slot
         });
@@ -5316,6 +5729,8 @@ impl Module {
                 owner: OperandOwner::Constant(id),
                 index,
                 value: None,
+                next: Link::NONE,
+                prev: Link::NONE,
             }));
             slot
         });
@@ -5402,6 +5817,8 @@ impl Module {
                 owner: OperandOwner::Constant(id),
                 index,
                 value: None,
+                next: Link::NONE,
+                prev: Link::NONE,
             }));
             slot
         });
@@ -6138,6 +6555,8 @@ impl Module {
                     owner: OperandOwner::Instruction(id),
                     index,
                     value: None,
+                    next: Link::NONE,
+                    prev: Link::NONE,
                 }));
                 operand
             })
@@ -8594,7 +9013,7 @@ impl Module {
         }
         if old.value != Some(value)
             && let OperandOwner::Constant(owner) = old.owner
-            && !self.value(owner)?.uses().is_empty()
+            && !self.uses(owner)?.is_empty()
         {
             return self.set_operands(&[(id, value)]);
         }
@@ -8604,15 +9023,13 @@ impl Module {
         }
         self.discard_use_list_orders();
         if let Some(previous) = old.value {
-            self.values[previous.slot()]
-                .uses
-                .retain(|&use_id| use_id != id);
+            self.unlink_use(previous, id);
         }
         self.operands[id.slot()]
             .as_mut()
             .ok_or(IrError::InvalidHandle)?
             .value = Some(value);
-        self.values[value.slot()].uses.push(id);
+        self.link_use(value, id);
         Ok(())
     }
 
@@ -8855,17 +9272,11 @@ impl Module {
             }
         }
         let mut changes = Vec::new();
-        let mut original_uses = HashMap::default();
         let mut dependent_roots = HashSet::default();
         for &(slot, value) in &normalized {
             let operand = self.operand(slot)?;
             if operand.value == Some(value) {
                 continue;
-            }
-            for affected in operand.value.into_iter().chain(std::iter::once(value)) {
-                original_uses
-                    .entry(affected)
-                    .or_insert_with(|| self.values[affected.slot()].uses.clone());
             }
             match operand.owner {
                 OperandOwner::Constant(owner) => {
@@ -8878,15 +9289,15 @@ impl Module {
             }
             changes.push((slot, operand.value, value));
         }
-        let changed_slots: HashSet<_> = changes.iter().map(|&(slot, _, _)| slot).collect();
-        for &value in original_uses.keys() {
-            self.values[value.slot()]
-                .uses
-                .retain(|slot| !changed_slots.contains(slot));
+        let mut unlinked = Vec::new();
+        for &(slot, previous, _) in &changes {
+            if let Some(previous) = previous {
+                unlinked.extend(self.unlink_use_logged(previous, slot));
+            }
         }
         for &(slot, _, value) in &changes {
             self.operands[slot.slot()].as_mut().unwrap().value = Some(value);
-            self.values[value.slot()].uses.push(slot);
+            self.link_use(value, slot);
         }
         let previous: HashMap<_, _> = changes
             .iter()
@@ -8930,11 +9341,14 @@ impl Module {
             }
         })();
         if let Err(error) = validation {
-            for &(slot, previous, _) in &changes {
+            // Undo the links in reverse: the appended uses come off the tails, then the removed
+            // ones go back between their old neighbors.
+            for &(slot, previous, value) in changes.iter().rev() {
+                self.unlink_use(value, slot);
                 self.operands[slot.slot()].as_mut().unwrap().value = previous;
             }
-            for (value, uses) in original_uses {
-                self.values[value.slot()].uses = uses;
+            for removed in unlinked.into_iter().rev() {
+                self.relink_use(removed);
             }
             return Err(error);
         }
@@ -8954,7 +9368,7 @@ impl Module {
             if !seen.insert(value) {
                 continue;
             }
-            for &slot in self.value(value)?.uses() {
+            for slot in self.uses(value)? {
                 self.check_operand_assignment(slot, value)?;
                 match self.operand(slot)?.owner {
                     OperandOwner::Constant(owner) => pending.push(owner),
@@ -8979,7 +9393,7 @@ impl Module {
         if let Some(value) = previous {
             self.value(value)?;
             self.discard_use_list_orders();
-            self.values[value.slot()].uses.retain(|&slot| slot != id);
+            self.unlink_use(value, id);
             self.operands[id.slot()].as_mut().unwrap().value = None;
         }
         Ok(previous)
@@ -9009,7 +9423,7 @@ impl Module {
         }
         for &id in &ordered {
             if let Some(result) = self.instruction(id)?.result {
-                for &slot in self.value(result)?.uses() {
+                for slot in self.uses(result)? {
                     if !matches!(self.operand(slot)?.owner, OperandOwner::Instruction(user) if selected.contains(&user))
                     {
                         return Err(IrError::LiveUses);
@@ -9064,6 +9478,8 @@ impl Module {
                 owner: OperandOwner::Instruction(phi),
                 index: start + offset,
                 value: None,
+                next: Link::NONE,
+                prev: Link::NONE,
             }));
             id
         });
@@ -9101,14 +9517,10 @@ impl Module {
             .drain(start..start + 2)
             .collect();
         for slot in removed {
-            if let Some(value) = self.operands[slot.slot()]
-                .take()
-                .and_then(|operand| operand.value)
-            {
-                self.values[value.slot()]
-                    .uses
-                    .retain(|&use_id| use_id != slot);
+            if let Some(value) = self.operands[slot.slot()].and_then(|operand| operand.value) {
+                self.unlink_use(value, slot);
             }
+            self.operands[slot.slot()] = None;
         }
         let remaining = self.instructions[phi.slot()]
             .as_ref()
@@ -9131,12 +9543,7 @@ impl Module {
         if old == new {
             return Ok(());
         }
-        let assignments: Vec<_> = self
-            .value(old)?
-            .uses
-            .iter()
-            .map(|&slot| (slot, new))
-            .collect();
+        let assignments: Vec<_> = self.uses(old)?.map(|slot| (slot, new)).collect();
         self.set_operands(&assignments)
     }
 
@@ -9152,14 +9559,10 @@ impl Module {
         let operands = instruction.operands.clone();
         self.discard_use_list_orders();
         for operand in operands {
-            if let Some(value) = self.operands[operand.slot()]
-                .take()
-                .and_then(|operand| operand.value)
-            {
-                self.values[value.slot()]
-                    .uses
-                    .retain(|&use_id| use_id != operand);
+            if let Some(value) = self.operands[operand.slot()].and_then(|operand| operand.value) {
+                self.unlink_use(value, operand);
             }
+            self.operands[operand.slot()] = None;
         }
         if let Some(result) = self.instructions[id.slot()]
             .as_ref()
@@ -9266,15 +9669,16 @@ impl Module {
                 continue;
             }
             let id = ValueId::new(self.id, slot);
-            for &use_id in &value.uses {
-                if self.operand(use_id)?.value != Some(id) {
+            self.walk_checked_use_list(value.uses, |use_id, operand| {
+                if operand.value != Some(id) {
                     return Err(IrError::BrokenLink);
                 }
                 // Each use list entry points back at its value (above), so an operand appears only
                 // in its value's list: counting entries per operand checks "exactly once" without
                 // scanning a long use list per operand.
                 listed[use_id.slot()] += 1;
-            }
+                Ok(())
+            })?;
         }
         for (slot, operand) in self.operands.iter().enumerate() {
             let Some(operand) = operand else { continue };

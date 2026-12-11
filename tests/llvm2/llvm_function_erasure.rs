@@ -58,11 +58,8 @@ fn recursive_function_sets_retire_bodies_arguments_and_names_with_stable_survivo
             .filter_map(|&i| module.instruction(i).unwrap().result),
     );
     let survivor_uses: Vec<_> = module
-        .value(external_value)
+        .uses(external_value)
         .unwrap()
-        .uses()
-        .iter()
-        .copied()
         .filter(|slot| !slots.contains(slot))
         .collect();
     let before = stable(&module);
@@ -73,7 +70,7 @@ fn recursive_function_sets_retire_bodies_arguments_and_names_with_stable_survivo
         module.functions().map(|(id, _)| id).collect::<Vec<_>>(),
         [external, keep]
     );
-    assert_eq!(module.value(external_value).unwrap().uses(), survivor_uses);
+    assert_eq!(module.uses(external_value).unwrap(), survivor_uses);
     for value in values {
         assert!(matches!(module.value(value), Err(IrError::InvalidHandle)));
     }

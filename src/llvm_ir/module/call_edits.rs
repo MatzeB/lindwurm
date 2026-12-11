@@ -90,7 +90,11 @@ mod tests {
             let mut properties = original.call_properties().unwrap().clone();
             let metadata = original.metadata.clone();
             let operands = module.operands.clone();
-            let uses: Vec<_> = module.values.iter().map(|v| v.uses.clone()).collect();
+            let uses: Vec<_> = module
+                .values
+                .iter()
+                .map(|v| module.use_list(v.uses).to_vec())
+                .collect();
             let before = crate::llvm_print::print_module(&module).unwrap();
             let values = if grow {
                 properties.argument_types.push(TypeRef::I64);
@@ -111,7 +115,7 @@ mod tests {
                 module
                     .values
                     .iter()
-                    .map(|v| v.uses.clone())
+                    .map(|v| module.use_list(v.uses).to_vec())
                     .collect::<Vec<_>>(),
                 uses
             );

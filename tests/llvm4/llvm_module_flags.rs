@@ -102,7 +102,7 @@ fn native_construction_and_rewrites_preserve_flag_node_and_retained_slots() {
         .collect::<Vec<_>>();
     assert_eq!(new_slots[0], slots[0]);
     assert_ne!(new_slots[1], slots[1]);
-    assert_eq!(module.value(two).unwrap().uses(), [new_slots[1]]);
+    assert_eq!(module.uses(two).unwrap(), [new_slots[1]]);
     stable(&module);
 }
 

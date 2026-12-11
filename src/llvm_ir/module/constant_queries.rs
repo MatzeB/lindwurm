@@ -61,7 +61,7 @@ impl Module {
             if !seen.insert(value) {
                 continue;
             }
-            for &slot in self.value(value)?.uses() {
+            for slot in self.uses(value)? {
                 let operand = self.operand(slot)?;
                 if operand.value != Some(value) {
                     return Err(IrError::BrokenLink);

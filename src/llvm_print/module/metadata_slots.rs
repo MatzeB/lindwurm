@@ -53,7 +53,7 @@ impl MetadataSlots {
             if let ValueKind::MetadataAsValue(id) = value.kind
                 && let MetadataAsValueData::Node(node) = module.metadata_as_value(id)?.data()
             {
-                roots.extend(std::iter::repeat_n(*node, value.uses().len()));
+                roots.extend(std::iter::repeat_n(*node, value.use_count()));
             }
         }
         let mut references = HashMap::<MetadataId, usize>::default();

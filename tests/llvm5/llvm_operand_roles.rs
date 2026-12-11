@@ -139,8 +139,8 @@ fn role_views_support_native_edits_without_operand_offsets() {
     let expected = atomic_expected.unwrap();
     let lhs = binary_lhs.unwrap();
     assert_eq!(value(&module, expected), b);
-    assert!(module.value(b).unwrap().uses().contains(&expected));
-    assert!(!module.value(a).unwrap().uses().contains(&expected));
+    assert!(module.uses(b).unwrap().contains(&expected));
+    assert!(!module.uses(a).unwrap().contains(&expected));
     let before = stable(&module);
     assert_eq!(module.set_operand(address, a), Err(IrError::TypeMismatch));
     assert_eq!(stable(&module), before);

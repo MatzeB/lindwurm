@@ -193,7 +193,7 @@ impl Module {
             let old = self.function(plan.old)?.value;
             let target = self.function(new)?.value;
             let mut calls = Vec::new();
-            for &slot in self.value(old)?.uses() {
+            for slot in self.uses(old)? {
                 let operand = self.operand(slot)?;
                 if let OperandOwner::Instruction(id) = operand.owner
                     && self

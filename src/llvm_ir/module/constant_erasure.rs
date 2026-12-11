@@ -39,7 +39,7 @@ impl Module {
                     literals.push(key);
                 }
             }
-            for &slot in value.uses() {
+            for slot in self.checked_uses(id)? {
                 let operand = self.operand(slot)?;
                 if operand.value != Some(id) {
                     return Err(IrError::BrokenLink);
@@ -71,7 +71,7 @@ impl Module {
         // Repeated inputs in a large aggregate must not cause quadratic scans.
         for (&input, removed) in &disconnect {
             let mut found = HashSet::default();
-            for &slot in self.value(input)?.uses() {
+            for slot in self.checked_uses(input)? {
                 if removed.contains(&slot) && !found.insert(slot) {
                     return Err(IrError::BrokenLink);
                 }
@@ -109,9 +109,7 @@ impl Module {
         }
         self.discard_use_list_orders();
         for (input, removed) in disconnect {
-            self.values[input.slot()]
-                .uses
-                .retain(|slot| !removed.contains(slot));
+            self.retain_uses(input, |slot| !removed.contains(slot));
         }
         for slot in slots {
             self.operands[slot.slot()] = None;
@@ -156,7 +154,7 @@ impl Module {
         let mut ordered = Vec::new();
         let mut pending = vec![value];
         while let Some(input) = pending.pop() {
-            for &slot in self.value(input)?.uses() {
+            for slot in self.checked_uses(input)? {
                 let operand = self.operand(slot)?;
                 if operand.value != Some(input) {
                     return Err(IrError::BrokenLink);
@@ -181,7 +179,7 @@ impl Module {
         // through its inputs, keeping shared dependencies of retained users.
         let mut live = HashSet::default();
         for &id in &ordered {
-            for &slot in self.value(id)?.uses() {
+            for slot in self.checked_uses(id)? {
                 if !matches!(self.operand(slot)?.owner,
                     OperandOwner::Constant(owner) if candidates.contains(&owner))
                 {
@@ -239,16 +237,16 @@ mod tests {
                 .unwrap();
             let slot = module.value_operands(second).unwrap().nth(1).unwrap();
             if duplicate {
-                module.values[other.slot()].uses.push(slot);
+                module.link_use(other, slot);
             } else {
-                module.values[other.slot()].uses.clear();
+                module.clear_uses(other);
             }
             let cache = module.literal_constants.clone();
             let operands = module.operands.clone();
             let values: Vec<_> = module
                 .values
                 .iter()
-                .map(|v| (v.kind, v.constant.clone(), v.uses.clone()))
+                .map(|v| (v.kind, v.constant.clone(), module.use_list(v.uses).to_vec()))
                 .collect();
             for cleanup in [false, true] {
                 let result = if cleanup {
@@ -263,7 +261,7 @@ mod tests {
                     module
                         .values
                         .iter()
-                        .map(|v| (v.kind, v.constant.clone(), v.uses.clone()))
+                        .map(|v| (v.kind, v.constant.clone(), module.use_list(v.uses).to_vec()))
                         .collect::<Vec<_>>(),
                     values
                 );

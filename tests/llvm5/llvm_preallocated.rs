@@ -238,8 +238,8 @@ fn frame_tokens_can_be_swapped_atomically_but_not_shared_by_two_calls() {
     let mut module = llvm_parse::parse_module(source).unwrap();
     let first = named(&module, "first");
     let second = named(&module, "second");
-    let first_use = module.value(first).unwrap().uses()[0];
-    let second_use = module.value(second).unwrap().uses()[0];
+    let first_use = module.uses(first).unwrap().next().unwrap();
+    let second_use = module.uses(second).unwrap().next().unwrap();
     let before = format!("{module:?}");
     assert_eq!(
         module.set_operand(first_use, second),
@@ -293,8 +293,8 @@ fn cloning_a_frame_copies_its_setup_and_rejects_an_isolated_consumer() {
         .unwrap()
         .1;
     assert_ne!(token, original);
-    assert_eq!(module.value(original).unwrap().uses().len(), 1);
-    assert_eq!(module.value(token).unwrap().uses().len(), 1);
+    assert_eq!(module.uses(original).unwrap().len(), 1);
+    assert_eq!(module.uses(token).unwrap().len(), 1);
     stable(&module);
 }
 

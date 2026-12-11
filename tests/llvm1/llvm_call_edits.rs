@@ -50,7 +50,7 @@ fn invoke_edits_preserve_edge_slots_result_phi_links_metadata_and_surviving_role
     let before = stable(&module);
     let instruction = module.instruction(id).unwrap();
     let result = instruction.result.unwrap();
-    let result_uses = module.value(result).unwrap().uses().to_vec();
+    let result_uses = module.uses(result).unwrap().to_vec();
     let parent = instruction.parent;
     let positions = module.block(parent).unwrap().instructions().to_vec();
     let metadata = instruction.metadata().to_vec();
@@ -101,7 +101,7 @@ fn invoke_edits_preserve_edge_slots_result_phi_links_metadata_and_surviving_role
     assert_eq!(instruction.result, Some(result));
     assert_eq!(instruction.metadata(), metadata);
     assert_eq!(module.block(parent).unwrap().instructions(), positions);
-    assert_eq!(module.value(result).unwrap().uses(), result_uses);
+    assert_eq!(module.uses(result).unwrap(), result_uses);
     assert_eq!(module.successors(parent).unwrap(), successors);
     for (index, &slot) in instruction.operands().iter().enumerate() {
         assert_eq!(module.operand(slot).unwrap().index, index);
@@ -148,7 +148,7 @@ fn callbr_arguments_and_bundles_can_grow_without_reallocating_indirect_edges() {
         .destinations
         .to_vec();
     let result = module.instruction(id).unwrap().result;
-    let uses = module.value(result.unwrap()).unwrap().uses().to_vec();
+    let uses = module.uses(result.unwrap()).unwrap().to_vec();
     let asm = module
         .add_inline_asm(
             Type::Function {
@@ -178,7 +178,7 @@ fn callbr_arguments_and_bundles_can_grow_without_reallocating_indirect_edges() {
     let instruction = module.instruction(id).unwrap();
     assert_eq!(instruction.call_operands().unwrap().destinations, edges);
     assert_eq!(instruction.result, result);
-    assert_eq!(module.value(result.unwrap()).unwrap().uses(), uses);
+    assert_eq!(module.uses(result.unwrap()).unwrap(), uses);
     stable(&module);
     module
         .set_call_properties_and_operands(id, original, &values)
@@ -203,14 +203,14 @@ fn noops_keep_use_order_hints_and_real_edits_invalidate_them() {
     let f = module.function(function(&module, "ordinary")).unwrap();
     let hint = f.use_list_orders()[0];
     let x = f.arguments()[0];
-    let uses = module.value(x).unwrap().uses().to_vec();
+    let uses = module.uses(x).unwrap().to_vec();
     let slots = module.instruction(id).unwrap().operands().to_vec();
     let before = stable(&module);
     module
         .set_call_properties_and_operands(id, properties.clone(), &values)
         .unwrap();
     assert!(module.use_list_order_is_active(hint).unwrap());
-    assert_eq!(module.value(x).unwrap().uses(), uses);
+    assert_eq!(module.uses(x).unwrap(), uses);
     assert_eq!(module.instruction(id).unwrap().operands(), slots);
     assert_eq!(stable(&module), before);
     let mut properties = properties;

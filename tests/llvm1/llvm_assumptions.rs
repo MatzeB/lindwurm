@@ -111,7 +111,7 @@ fn fact_edits_reuse_call_identity_and_slots_keep_attributes_and_noops_keep_hints
     let p = args[0];
     let q = args[1];
     let alignment = args[2];
-    let uses = module.value(p).unwrap().uses().len();
+    let uses = module.uses(p).unwrap().len();
     let hint = module
         .reserve_use_list_order(Some(f), (0..uses).rev().map(|index| index as u32).collect())
         .unwrap();

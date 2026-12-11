@@ -72,7 +72,7 @@ fn numbered_replacement_reorders_retires_and_adds_sparse_slots_without_changing_
     let old = slots(&module, node);
     let removed_value = module.operand(old[0]).unwrap().value.unwrap();
     let retained_value = module.operand(old[1]).unwrap().value.unwrap();
-    let retained_uses = module.value(retained_value).unwrap().uses().to_vec();
+    let retained_uses = module.uses(retained_value).unwrap().to_vec();
     let new_slot = module.add_metadata_value_operand(node, 999).unwrap();
     let nine = module.add_integer_constant(Type::Integer(64), 9).unwrap();
     let items = module.items().to_vec();
@@ -92,15 +92,9 @@ fn numbered_replacement_reorders_retires_and_adds_sparse_slots_without_changing_
     assert_eq!(module.items(), items);
     assert!(module.metadata_node(node).unwrap().distinct);
     assert_eq!(module.operand(old[0]), Err(IrError::InvalidHandle));
-    assert!(
-        !module
-            .value(removed_value)
-            .unwrap()
-            .uses()
-            .contains(&old[0])
-    );
+    assert!(!module.uses(removed_value).unwrap().contains(&old[0]));
     assert_eq!(module.operand(old[1]).unwrap().index, 1);
-    assert_eq!(module.value(retained_value).unwrap().uses(), retained_uses);
+    assert_eq!(module.uses(retained_value).unwrap(), retained_uses);
     assert_eq!(module.operand(new_slot).unwrap().index, 2);
     assert_eq!(module.operand(new_slot).unwrap().value, Some(nine));
     assert_eq!(slots(&module, node), [old[1], new_slot]);
@@ -114,7 +108,7 @@ fn numbered_replacement_reorders_retires_and_adds_sparse_slots_without_changing_
         .unwrap();
     assert_eq!(module.operand(old[1]), Err(IrError::InvalidHandle));
     assert_eq!(module.operand(new_slot), Err(IrError::InvalidHandle));
-    assert!(module.value(nine).unwrap().uses().is_empty());
+    assert!(module.uses(nine).unwrap().is_empty());
     stable(&module);
 }
 
@@ -143,8 +137,8 @@ fn specialized_types_and_value_links_can_change_together_and_keep_operand_ids() 
         .rewrite_metadata_data(node, false, subrange(TypeRef::I32, slot), &[(slot, new)])
         .unwrap();
     assert_eq!(module.operand(slot).unwrap().value, Some(new));
-    assert!(!module.value(old).unwrap().uses().contains(&slot));
-    assert!(module.value(new).unwrap().uses().contains(&slot));
+    assert!(!module.uses(old).unwrap().contains(&slot));
+    assert!(module.uses(new).unwrap().contains(&slot));
     assert!(stable(&module).contains("!DISubrange(count: i32 8)"));
 }
 
@@ -161,7 +155,7 @@ fn noops_and_failed_rewrites_preserve_payloads_use_order_sparse_indices_and_hint
         .collect();
     let uses: Vec<_> = values
         .iter()
-        .map(|&value| module.value(value).unwrap().uses().to_vec())
+        .map(|&value| module.uses(value).unwrap().to_vec())
         .collect();
     let hint = module
         .function(function(&module, "scale"))
@@ -202,7 +196,7 @@ fn noops_and_failed_rewrites_preserve_payloads_use_order_sparse_indices_and_hint
     for (index, &slot) in old_slots.iter().enumerate() {
         assert_eq!(module.operand(slot).unwrap().index, index * 2);
         assert_eq!(module.operand(slot).unwrap().value, Some(values[index]));
-        assert_eq!(module.value(values[index]).unwrap().uses(), uses[index]);
+        assert_eq!(module.uses(values[index]).unwrap(), uses[index]);
     }
     assert_eq!(data(&module, node), original);
     assert!(module.use_list_order_is_active(hint).unwrap());
@@ -230,7 +224,7 @@ fn rejected_new_slots_restore_their_staged_state_and_can_be_retried() {
     let slot = module.add_metadata_value_operand(node, 123).unwrap();
     let wrong = module.add_integer_constant(Type::Integer(64), 9).unwrap();
     let right = module.add_integer_constant(Type::Integer(32), 9).unwrap();
-    let wrong_uses = module.value(wrong).unwrap().uses().to_vec();
+    let wrong_uses = module.uses(wrong).unwrap().to_vec();
     let proposed = tuple(vec![typed(TypeRef::I32, slot)]);
     assert_eq!(
         module.rewrite_metadata_data(node, false, proposed.clone(), &[(slot, wrong)]),
@@ -239,7 +233,7 @@ fn rejected_new_slots_restore_their_staged_state_and_can_be_retried() {
     assert_eq!(data(&module, node), original);
     assert_eq!(module.operand(slot).unwrap().index, 123);
     assert_eq!(module.operand(slot).unwrap().value, None);
-    assert_eq!(module.value(wrong).unwrap().uses(), wrong_uses);
+    assert_eq!(module.uses(wrong).unwrap(), wrong_uses);
     module
         .rewrite_metadata_data(node, false, proposed, &[(slot, right)])
         .unwrap();
@@ -254,13 +248,13 @@ fn graph_publication_checks_descendants_and_shared_ancestors_not_just_changed_in
     let g_node = attached(&module, "g");
     let f_slot = slots(&module, f_node)[0];
     let x = module.operand(f_slot).unwrap().value.unwrap();
-    let uses = module.value(x).unwrap().uses().to_vec();
+    let uses = module.uses(x).unwrap().to_vec();
     let before = staged_roundtrip(&module);
     assert_eq!(
         module.set_metadata_data(f_node, false, tuple(vec![V::Node(g_node)])),
         Err(IrError::CrossFunction)
     );
-    assert_eq!(module.value(x).unwrap().uses(), uses);
+    assert_eq!(module.uses(x).unwrap(), uses);
     assert_eq!(module.operand(f_slot).unwrap().value, Some(x));
     assert_eq!(staged_roundtrip(&module), before);
     let bridge = module.add_inline_metadata(false, tuple(vec![])).unwrap();

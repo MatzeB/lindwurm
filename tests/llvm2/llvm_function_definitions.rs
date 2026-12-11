@@ -29,7 +29,7 @@ fn definition_preserves_symbol_parameters_callers_attributes_and_hints() {
     let value = original.value;
     let parameters = original.arguments().to_vec();
     let groups = original.attribute_groups().to_vec();
-    let uses = module.value(value).unwrap().uses().to_vec();
+    let uses = module.uses(value).unwrap().to_vec();
     let items = module.items().to_vec();
     let caller = function(&module, "caller");
     let call = module
@@ -45,7 +45,7 @@ fn definition_preserves_symbol_parameters_callers_attributes_and_hints() {
     assert_eq!(module.function(callee).unwrap().value, value);
     assert_eq!(module.function(callee).unwrap().arguments(), parameters);
     assert_eq!(module.function(callee).unwrap().attribute_groups(), groups);
-    assert_eq!(module.value(value).unwrap().uses(), uses);
+    assert_eq!(module.uses(value).unwrap(), uses);
     assert_eq!(module.items(), items);
     assert_eq!(module.called_function(call), Ok(Some(callee)));
     assert_eq!(

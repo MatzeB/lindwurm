@@ -33,7 +33,7 @@ fn complete_gep_property_edits_check_paths_and_preserve_links_and_use_orders() {
         .iter()
         .map(|&slot| {
             let value = module.operand(slot).unwrap().value.unwrap();
-            (slot, value, module.value(value).unwrap().uses().to_vec())
+            (slot, value, module.uses(value).unwrap().to_vec())
         })
         .collect();
     let before = llvm_print::print_module(&module).unwrap();
@@ -84,7 +84,7 @@ fn complete_gep_property_edits_check_paths_and_preserve_links_and_use_orders() {
     assert_eq!(module.instruction(gep).unwrap().operands(), slots);
     for (slot, value, uses) in links {
         assert_eq!(module.operand(slot).unwrap().value, Some(value));
-        assert_eq!(module.value(value).unwrap().uses(), uses);
+        assert_eq!(module.uses(value).unwrap(), uses);
     }
     assert!(module.use_list_order_is_active(order).unwrap());
     let output = llvm_print::print_module(&module).unwrap();
@@ -195,7 +195,7 @@ fn atomic_gep_rewrites_validate_the_final_properties_and_operands_and_roll_back_
         .iter()
         .copied()
         .chain([replacement, field_zero, bad_field])
-        .map(|value| (value, module.value(value).unwrap().uses().to_vec()))
+        .map(|value| (value, module.uses(value).unwrap().to_vec()))
         .collect();
     let before = llvm_print::print_module(&module).unwrap();
     let new_properties = properties(&mut module, "{ [4 x i16] }");
@@ -235,7 +235,7 @@ fn atomic_gep_rewrites_validate_the_final_properties_and_operands_and_roll_back_
         assert_eq!(module.operand(*slot).unwrap().value, Some(*value));
     }
     for (value, uses) in snapshots {
-        assert_eq!(module.value(value).unwrap().uses(), uses);
+        assert_eq!(module.uses(value).unwrap(), uses);
     }
     assert!(module.use_list_order_is_active(order).unwrap());
     assert_eq!(llvm_print::print_module(&module).unwrap(), before);
@@ -245,8 +245,8 @@ fn atomic_gep_rewrites_validate_the_final_properties_and_operands_and_roll_back_
         .unwrap();
     assert_eq!(module.instruction(gep).unwrap().result, result);
     assert_eq!(module.instruction(gep).unwrap().operands(), slots);
-    assert_eq!(module.value(field_zero).unwrap().uses(), &[slots[2]]);
-    assert!(module.value(values[2]).unwrap().uses().is_empty());
+    assert_eq!(module.uses(field_zero).unwrap(), &[slots[2]]);
+    assert!(module.uses(values[2]).unwrap().is_empty());
     assert!(!module.use_list_order_is_active(order).unwrap());
     assert_eq!(
         decompose_gep(&module, gep, &DataLayout::for_module(&module))
@@ -296,7 +296,7 @@ fn atomic_gep_initialization_restores_unfilled_state_on_failure() {
             .iter()
             .all(|&slot| module.operand(slot).unwrap().value.is_none())
     );
-    assert!(module.value(base).unwrap().uses().is_empty());
+    assert!(module.uses(base).unwrap().is_empty());
     module.verify_links().unwrap();
     let zero = module.add_integer_constant(Type::Integer(64), 0).unwrap();
     let p = properties(&mut module, "i8");

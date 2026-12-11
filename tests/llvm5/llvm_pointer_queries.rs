@@ -346,10 +346,10 @@ fn native_construction_and_rauw_are_visible_to_pointer_queries() {
             Err(IrError::InvalidCall)
         );
     });
-    let uses = module.value(p).unwrap().uses().to_vec();
+    let uses = module.uses(p).unwrap().to_vec();
     module.replace_all_uses(p, q).unwrap();
-    assert!(module.value(p).unwrap().uses().is_empty());
-    assert_eq!(module.value(q).unwrap().uses(), uses);
+    assert!(module.uses(p).unwrap().is_empty());
+    assert_eq!(module.uses(q).unwrap(), uses);
     unchanged(&module, || {
         assert_eq!(module.strip_pointer_casts(value), Ok(q))
     });

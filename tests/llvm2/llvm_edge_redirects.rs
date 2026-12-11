@@ -100,7 +100,7 @@ fn noops_and_rejected_parallel_values_leave_metadata_use_orders_and_links_unchan
     let p = first(&module, old);
     let q = first(&module, new);
     let before = stable(&module);
-    let uses = module.value(x).unwrap().uses().to_vec();
+    let uses = module.uses(x).unwrap().to_vec();
     module.redirect_successor(entry, 1, new, &[]).unwrap();
     module.redirect_successor(entry, 1, new, &[(q, y)]).unwrap();
     for (index, incoming, error) in [
@@ -116,7 +116,7 @@ fn noops_and_rejected_parallel_values_leave_metadata_use_orders_and_links_unchan
             module.redirect_successor(entry, index, new, &incoming),
             Err(error)
         );
-        assert_eq!(module.value(x).unwrap().uses(), uses);
+        assert_eq!(module.uses(x).unwrap(), uses);
         assert!(module.use_list_order_is_active(order).unwrap());
         assert_eq!(stable(&module), before);
     }

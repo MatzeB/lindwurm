@@ -423,11 +423,9 @@ fn materializes_counter_links_post_reads_and_makes_a_new_phi_each_time() {
     stable(e.module());
     assert!(
         e.module()
-            .value(phi_value)
+            .uses(phi_value)
             .unwrap()
-            .uses()
-            .iter()
-            .any(|&slot| e.module().operand(slot).unwrap().owner
+            .any(|slot| e.module().operand(slot).unwrap().owner
                 == llparse::llvm_ir::OperandOwner::Instruction(counter.increment()))
     );
 }

@@ -407,7 +407,7 @@ impl Module {
             if !seen.insert(value) {
                 continue;
             }
-            for &slot in self.value(value)?.uses() {
+            for slot in self.uses(value)? {
                 match self.operand(slot)?.owner {
                     OperandOwner::Constant(owner) => pending.push(owner),
                     OperandOwner::Instruction(id) => self.check_assume_call(id, view, true)?,

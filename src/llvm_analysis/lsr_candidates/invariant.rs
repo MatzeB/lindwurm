@@ -321,10 +321,8 @@ impl CandidatePlan {
             // were made, and takes the user of the first use that qualifies: a read the header
             // dominates. A phi that holds the value in several entries is asked once per entry.
             let users: Vec<_> = module
-                .value(value)?
-                .uses()
-                .iter()
-                .filter_map(|&slot| {
+                .uses(value)?
+                .filter_map(|slot| {
                     let OperandOwner::Instruction(id) = module.operand(slot).ok()?.owner else {
                         return None;
                     };

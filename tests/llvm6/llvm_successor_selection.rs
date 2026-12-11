@@ -85,7 +85,7 @@ fn switch_selection_keeps_the_corresponding_parallel_phi_occurrence() {
             module.instruction(term).unwrap().operands(),
             &[term_slots[1 + selected * 2]]
         );
-        assert!(module.value(tag).unwrap().uses().is_empty());
+        assert!(module.uses(tag).unwrap().is_empty());
         let expected = match selected {
             0 => vec![phi_slots[0], phi_slots[1], phi_slots[6], phi_slots[7]],
             1 => vec![phi_slots[6], phi_slots[7]],

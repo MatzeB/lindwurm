@@ -19,11 +19,9 @@ fn instruction(module: &Module, name: &str) -> InstructionId {
 fn call_named(module: &Module, name: &str) -> InstructionId {
     let target = named(module, name);
     module
-        .value(target)
+        .uses(target)
         .unwrap()
-        .uses()
-        .iter()
-        .find_map(|&slot| match module.operand(slot).unwrap().owner {
+        .find_map(|slot| match module.operand(slot).unwrap().owner {
             OperandOwner::Instruction(id) => Some(id),
             _ => None,
         })

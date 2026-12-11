@@ -54,12 +54,7 @@ fn replace(module: &mut Module, from: ValueId, to: ValueId) -> Result<bool, IrEr
     if from == to {
         return Ok(false);
     }
-    let assignments: Vec<_> = module
-        .value(from)?
-        .uses()
-        .iter()
-        .map(|&slot| (slot, to))
-        .collect();
+    let assignments: Vec<_> = module.uses(from)?.map(|slot| (slot, to)).collect();
     if assignments.is_empty() {
         return Ok(false);
     }
@@ -84,7 +79,7 @@ fn dominates_uses(
     function: crate::llvm_ir::FunctionId,
 ) -> Result<bool, IrError> {
     let dominance = module.dominance_info(function)?;
-    for &slot in module.value(other)?.uses() {
+    for slot in module.uses(other)? {
         if matches!(module.operand(slot)?.owner, OperandOwner::Instruction(_))
             && !dominance.value_dominates_use(value, slot)?
         {
@@ -100,7 +95,7 @@ fn merge_increment(
     source: ValueId,
     target: ValueId,
 ) -> Result<(bool, bool), CongruentIvError> {
-    if source == target || module.value(target)?.uses().is_empty() {
+    if source == target || module.uses(target)?.is_empty() {
         return Ok((false, false));
     }
     let (ValueKind::Instruction(source_id), ValueKind::Instruction(target_id)) =
@@ -191,7 +186,7 @@ pub fn replace_congruent_ivs(
     let mut constants = vec![];
     for phi in phis {
         let value = result(module, phi)?;
-        if module.value(value)?.uses().is_empty() {
+        if module.uses(value)?.is_empty() {
             continue;
         }
         let Some(expression) = analysis.describe(header, value)? else {
@@ -353,10 +348,8 @@ pub(super) fn sink_joined_increments(
         for &increment in &incomings {
             // Uses of sums like this increment that it dominates read it.
             let copies: Vec<_> = module
-                .value(phi)?
-                .uses()
-                .iter()
-                .filter_map(|&slot| match module.operand(slot).ok()?.owner {
+                .uses(phi)?
+                .filter_map(|slot| match module.operand(slot).ok()?.owner {
                     OperandOwner::Instruction(user) => Some(user),
                     _ => None,
                 })
@@ -378,8 +371,8 @@ pub(super) fn sink_joined_increments(
             }
         }
         let only_join = incomings.iter().all(|&increment| {
-            module.value(increment).is_ok_and(|v| {
-                v.uses().iter().all(|&slot| {
+            module.uses(increment).is_ok_and(|mut uses| {
+                uses.all(|slot| {
                     module
                         .operand(slot)
                         .is_ok_and(|o| o.owner == OperandOwner::Instruction(join_id))
@@ -404,10 +397,8 @@ pub(super) fn sink_joined_increments(
         // The edges' incoming values stop dominating until the join is gone.
         module.move_instruction_before(first, target)?;
         let assignments: Vec<_> = module
-            .value(join)?
-            .uses()
-            .iter()
-            .map(|&slot| (slot, incomings[0]))
+            .uses(join)?
+            .map(|slot| (slot, incomings[0]))
             .collect();
         module.set_operands(&assignments)?;
         module.erase_instruction(join_id)?;

@@ -171,12 +171,12 @@ fn statepoint_vararg_sret_exception_is_checked_when_linking_or_replacing_the_cal
         .unwrap();
     let ordinary = module.named_global(b"ordinary").unwrap();
     let before = stable(&module);
-    let uses = module.value(statepoint).unwrap().uses().to_vec();
+    let uses = module.uses(statepoint).unwrap().to_vec();
     assert_eq!(
         module.replace_all_uses(statepoint, ordinary),
         Err(IrError::InvalidAttribute)
     );
-    assert_eq!(module.value(statepoint).unwrap().uses(), uses);
+    assert_eq!(module.uses(statepoint).unwrap(), uses);
     assert_eq!(stable(&module), before);
     let invalid = include_str!("../fixtures/value_graph_signature_attributes.ll").replace(
         "@llvm.experimental.gc.statepoint.p0(i64 0",

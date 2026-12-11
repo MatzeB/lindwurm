@@ -111,7 +111,7 @@ fn query_separates_lane_decoding_from_input_bounds_and_checks_handles() {
 fn nested_expression_edits_revalidate_instruction_and_constant_shuffle_users() {
     let mut module = llvm_parse::parse_module(SOURCE).unwrap();
     let fixed = mask(&module, 0);
-    assert_eq!(module.value(fixed).unwrap().uses().len(), 2);
+    assert_eq!(module.uses(fixed).unwrap().len(), 2);
     let Some(Constant::Aggregate(lanes)) = &module.value(fixed).unwrap().constant else {
         panic!()
     };
@@ -132,13 +132,13 @@ fn nested_expression_edits_revalidate_instruction_and_constant_shuffle_users() {
     };
     let four = module.add_integer_constant(Type::Integer(32), 4).unwrap();
     let one = module.operand(operands[1]).unwrap().value.unwrap();
-    let uses = module.value(one).unwrap().uses().to_vec();
+    let uses = module.uses(one).unwrap().to_vec();
     let before = stable(&module);
     assert_eq!(
         module.set_operand(operands[1], four),
         Err(IrError::InvalidShuffleMask)
     );
-    assert_eq!(module.value(one).unwrap().uses(), uses);
+    assert_eq!(module.uses(one).unwrap(), uses);
     assert_eq!(stable(&module), before);
     let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
     module
@@ -156,7 +156,7 @@ fn nested_expression_edits_revalidate_instruction_and_constant_shuffle_users() {
         .unwrap();
     module.replace_all_uses(result, poison).unwrap();
     module.erase_instruction(instruction).unwrap();
-    assert_eq!(module.value(fixed).unwrap().uses().len(), 1);
+    assert_eq!(module.uses(fixed).unwrap().len(), 1);
     assert_eq!(
         module.set_operand(operands[1], four),
         Err(IrError::InvalidShuffleMask)

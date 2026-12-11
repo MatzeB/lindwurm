@@ -137,7 +137,7 @@ impl<P: StrengthReductionPolicy> Instance<'_, P> {
                     continue;
                 }
                 if let Some(result) = instruction.result
-                    && module.value(result)?.uses().is_empty()
+                    && module.uses(result)?.is_empty()
                 {
                     unused.push(id);
                 }

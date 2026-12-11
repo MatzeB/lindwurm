@@ -151,9 +151,8 @@ fn rewrites_drop_samesign_and_stale_metadata_but_preserve_annotations_and_other_
     let h = header(&m, f);
     let compare = instruction(&m, f, "stop");
     let uses = m
-        .value(m.instruction(compare).unwrap().result.unwrap())
+        .uses(m.instruction(compare).unwrap().result.unwrap())
         .unwrap()
-        .uses()
         .to_vec();
     let metadata: Vec<_> = m
         .instruction(compare)
@@ -178,9 +177,8 @@ fn rewrites_drop_samesign_and_stale_metadata_but_preserve_annotations_and_other_
     );
     assert_eq!(m.instruction(compare).unwrap().metadata(), metadata);
     assert_eq!(
-        m.value(m.instruction(compare).unwrap().result.unwrap())
-            .unwrap()
-            .uses(),
+        m.uses(m.instruction(compare).unwrap().result.unwrap())
+            .unwrap(),
         uses
     );
     m.verify().unwrap();
@@ -250,7 +248,7 @@ fn debug_references_do_not_suppress_rewriting_and_survive_until_dce() {
     let h = header(&m, f);
     let max = instruction(&m, f, "max");
     let value = m.instruction(max).unwrap().result.unwrap();
-    assert_eq!(m.value(value).unwrap().uses().len(), 2);
+    assert_eq!(m.uses(value).unwrap().len(), 2);
     let rewritten = llvm_transform::simplify_lsr_maximum_bounds(
         &mut m,
         h,

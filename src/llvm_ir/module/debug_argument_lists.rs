@@ -54,13 +54,7 @@ impl Module {
                 unreachable!()
             };
             if let Some(value) = self.operand(*operand)?.value
-                && self
-                    .value(value)?
-                    .uses()
-                    .iter()
-                    .filter(|&&slot| slot == *operand)
-                    .count()
-                    != 1
+                && self.uses(value)?.filter(|&slot| slot == *operand).count() != 1
             {
                 return Err(IrError::BrokenLink);
             }
@@ -188,7 +182,7 @@ mod tests {
         let mut module = Module::new();
         let value = module.add_integer_constant(Type::Integer(32), 1).unwrap();
         let list = module.add_debug_argument_list(&[value]).unwrap();
-        module.values[value.slot()].uses.clear();
+        module.clear_uses(value);
         let before = format!("{module:?}");
         assert_eq!(module.debug_argument_list(list), Err(IrError::BrokenLink));
         assert_eq!(

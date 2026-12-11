@@ -340,7 +340,7 @@ fn native_scalar_materialization_preserves_handles_users_and_hints() {
     module
         .set_use_list_target(hint, UseListTarget::Value(x))
         .unwrap();
-    let before_uses = module.value(two).unwrap().uses().to_vec();
+    let before_uses = module.uses(two).unwrap().to_vec();
     let result = module.materialize_scalar_constant(sum).unwrap();
     assert_ne!(result, sum);
     assert_eq!(module.materialize_scalar_constant(sum).unwrap(), result);
@@ -348,7 +348,7 @@ fn native_scalar_materialization_preserves_handles_users_and_hints() {
         module.value(sum).unwrap().constant,
         Some(Constant::Binary { .. })
     ));
-    assert_eq!(module.value(two).unwrap().uses(), before_uses);
+    assert_eq!(module.uses(two).unwrap(), before_uses);
     assert!(module.use_list_order_is_active(hint).unwrap());
     assert_eq!(
         module.materialize_scalar_constant(x),

@@ -150,7 +150,7 @@ fn canonical_modern_memory_declarations_receive_schema_attributes_without_being_
     let (id, data) = module.functions().find(|(_, f)| f.declaration).unwrap();
     let call = calls(&module)[0];
     assert_eq!(module.called_function(call).unwrap(), Some(id));
-    assert!(module.value(data.value).unwrap().uses().len() == 1);
+    assert!(module.uses(data.value).unwrap().len() == 1);
     assert!(text.contains("memory(argmem: write)"));
     let bad = source
         .replace("i1 immarg false", "i1 %v")

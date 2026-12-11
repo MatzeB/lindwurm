@@ -227,7 +227,7 @@ impl Module {
                 }
                 _ => {}
             }
-            for &slot in self.value(value)?.uses() {
+            for slot in self.checked_uses(value)? {
                 let operand = self.operand(slot)?;
                 if operand.value != Some(value) {
                     return Err(IrError::BrokenLink);
@@ -259,7 +259,7 @@ impl Module {
             }
         }
         for &value in &values {
-            for &slot in self.value(value)?.uses() {
+            for slot in self.checked_uses(value)? {
                 if !slots.contains(&slot) {
                     return Err(IrError::LiveUses);
                 }
@@ -269,7 +269,7 @@ impl Module {
         // before teardown. Grouped filtering preserves surviving use order.
         for (&input, removed) in &disconnect {
             let mut found = HashSet::default();
-            for &slot in self.value(input)?.uses() {
+            for slot in self.checked_uses(input)? {
                 if removed.contains(&slot) && !found.insert(slot) {
                     return Err(IrError::BrokenLink);
                 }
@@ -286,9 +286,7 @@ impl Module {
             }
         }
         for (input, removed) in disconnect {
-            self.values[input.slot()]
-                .uses
-                .retain(|slot| !removed.contains(slot));
+            self.retain_uses(input, |slot| !removed.contains(slot));
         }
         for slot in slots {
             self.operands[slot.slot()] = None;
@@ -385,13 +383,13 @@ mod tests {
             let mut module = crate::llvm_parse::parse_module("declare void @external()\ndefine void @first() {\nentry:\n ret void\n}\ndefine void @second() {\nentry:\n call void @external()\n ret void\n}\n").unwrap();
             let ids: Vec<_> = module.functions().map(|(id, _)| id).collect();
             let value = module.function(ids[0]).unwrap().value;
-            let slot = module.value(value).unwrap().uses()[0];
+            let slot = module.uses(value).unwrap().next().unwrap();
             if duplicate {
-                module.values[value.slot()].uses.push(slot);
+                module.link_use(value, slot);
             } else {
-                module.values[value.slot()].uses.clear();
+                module.clear_uses(value);
             }
-            let uses = module.values[value.slot()].uses.clone();
+            let uses = module.save_uses(value);
             let hint = module
                 .reserve_use_list_order(Some(ids[1]), vec![1, 0])
                 .unwrap();
@@ -401,7 +399,7 @@ mod tests {
                 module.instructions.len(),
             );
             assert_eq!(module.erase_functions(&ids[1..]), Err(IrError::BrokenLink));
-            assert_eq!(module.values[value.slot()].uses, uses);
+            assert_eq!(module.save_uses(value), uses);
             assert_eq!(
                 (
                     module.values.len(),
@@ -441,11 +439,11 @@ mod tests {
                         .value
                         .unwrap()
                 };
-                let slot = *module.value(input).unwrap().uses().last().unwrap();
+                let slot = module.uses(input).unwrap().next_back().unwrap();
                 if duplicate {
-                    module.values[input.slot()].uses.push(slot);
+                    module.link_use(input, slot);
                 } else {
-                    module.values[input.slot()].uses.retain(|&s| s != slot);
+                    module.unlink_use(input, slot);
                 }
                 let hint = module.reserve_use_list_order(None, vec![1, 0]).unwrap();
                 let before = format!("{module:?}");

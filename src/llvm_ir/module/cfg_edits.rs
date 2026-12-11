@@ -1,6 +1,6 @@
 use super::{
     BlockId, Constant, InstructionData, InstructionForm, InstructionId, InstructionOperands,
-    IrError, Module, Opcode, Operand, OperandId, OperandOwner, Type, ValueId, ValueKind,
+    IrError, Link, Module, Opcode, Operand, OperandId, OperandOwner, Type, ValueId, ValueKind,
 };
 use crate::hash::{HashMap, HashSet};
 
@@ -372,9 +372,11 @@ impl Module {
             owner: OperandOwner::Instruction(instruction),
             index: operands.len(),
             value: Some(value),
+            next: Link::NONE,
+            prev: Link::NONE,
         }));
         operands.push(slot);
-        self.values[value.slot()].uses.push(slot);
+        self.link_use(value, slot);
         slot
     }
 
@@ -482,7 +484,7 @@ impl Module {
                     {
                         return Err(IrError::InvalidPhi);
                     }
-                    for &slot in self.value(result)?.uses() {
+                    for slot in self.uses(result)? {
                         self.check_operand_assignment(slot, result)?;
                     }
                 }
@@ -513,12 +515,7 @@ impl Module {
                 let poison =
                     self.add_constant_value(self.value_type(result)?.clone(), Constant::Poison)?;
                 replacements.insert(result, poison);
-                assignments.extend(
-                    self.value(result)?
-                        .uses()
-                        .iter()
-                        .map(|&slot| (slot, poison)),
-                );
+                assignments.extend(self.uses(result)?.map(|slot| (slot, poison)));
             }
             self.set_operands(&assignments)?;
             Ok(replacements)
@@ -566,11 +563,9 @@ impl Module {
     }
 
     fn retire_cfg_operand(&mut self, id: OperandId) {
-        if let Some(value) = self.operands[id.slot()]
-            .take()
-            .and_then(|operand| operand.value)
-        {
-            self.values[value.slot()].uses.retain(|&slot| slot != id);
+        if let Some(value) = self.operands[id.slot()].and_then(|operand| operand.value) {
+            self.unlink_use(value, id);
         }
+        self.operands[id.slot()] = None;
     }
 }

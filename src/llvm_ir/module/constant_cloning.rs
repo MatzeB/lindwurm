@@ -78,13 +78,7 @@ impl Module {
                     let input = operand.value.ok_or(IrError::BrokenLink)?;
                     if operand.owner != OperandOwner::Constant(id)
                         || operand.index != index
-                        || self
-                            .value(input)?
-                            .uses()
-                            .iter()
-                            .filter(|&&use_| use_ == slot)
-                            .count()
-                            != 1
+                        || self.uses(input)?.filter(|&use_| use_ == slot).count() != 1
                     {
                         return Err(IrError::BrokenLink);
                     }
@@ -113,8 +107,7 @@ impl Module {
                 // the source graph. Snapshot its uses if a later parent uses it.
                 for &input in &remapped {
                     if input.slot() < counts.0 {
-                        uses.entry(input)
-                            .or_insert_with(|| self.values[input.slot()].uses.clone());
+                        uses.entry(input).or_insert_with(|| self.save_uses(input));
                     }
                 }
                 let new = self.rebuild_constant(original, &remapped)?;
@@ -132,8 +125,8 @@ impl Module {
         if result.is_err() {
             self.values.truncate(counts.0);
             self.operands.truncate(counts.1);
-            for (value, prior) in uses {
-                self.values[value.slot()].uses = prior;
+            for (_, prior) in uses {
+                self.restore_uses(prior);
             }
             for (hint, prior) in self.use_list_orders.iter_mut().zip(hints) {
                 hint.discarded = prior;

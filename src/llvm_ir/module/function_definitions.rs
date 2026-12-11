@@ -63,7 +63,7 @@ impl Module {
             if !seen.insert(value) {
                 continue;
             }
-            for &slot in self.value(value)?.uses() {
+            for slot in self.uses(value)? {
                 let operand = self.operand(slot)?;
                 if operand.value != Some(value) {
                     return Err(IrError::BrokenLink);
@@ -177,7 +177,7 @@ impl Module {
             != (Type::Pointer {
                 address_space: properties.address_space,
             })
-            && !self.value(value)?.uses.is_empty()
+            && !self.uses(value)?.is_empty()
         {
             return Err(IrError::LiveUses);
         }
@@ -216,7 +216,7 @@ mod tests {
             .append_instruction_with_operands(entry, Opcode::Ret, None, InstructionData::Plain, &[])
             .unwrap();
         let slot = module.instruction(add).unwrap().operands()[1];
-        module.values[x.slot()].uses.retain(|&s| s != slot);
+        module.unlink_use(x, slot);
         let before = format!("{module:?}");
         assert_eq!(module.delete_function_body(f), Err(IrError::BrokenLink));
         assert_eq!(format!("{module:?}"), before);

@@ -299,14 +299,7 @@ impl Module {
                     MetadataValue::Node(node) => pending.push(*node),
                     MetadataValue::TypedValue { operand, .. } => {
                         if let Some(value) = self.operand(*operand)?.value {
-                            if self
-                                .value(value)?
-                                .uses()
-                                .iter()
-                                .filter(|&&slot| slot == *operand)
-                                .count()
-                                != 1
-                            {
+                            if self.uses(value)?.filter(|&slot| slot == *operand).count() != 1 {
                                 return Err(IrError::BrokenLink);
                             }
                             self.check_operand_assignment(*operand, value)?;
@@ -357,9 +350,7 @@ mod tests {
                 &[(slot, count)],
             )
             .unwrap();
-        module.values[count.slot()]
-            .uses
-            .retain(|&use_| use_ != slot);
+        module.unlink_use(count, slot);
         let before = format!("{module:?}");
         assert_eq!(
             module.replace_all_metadata_uses(old, new),

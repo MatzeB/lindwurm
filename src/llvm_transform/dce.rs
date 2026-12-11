@@ -47,7 +47,7 @@ impl LiveInstructions {
             let Some(result) = module.instruction(current)?.result else {
                 continue;
             };
-            for &slot in module.value(result)?.uses() {
+            for slot in module.uses(result)? {
                 match module.operand(slot)?.owner {
                     OperandOwner::Instruction(user) => {
                         if seen.insert(user) {
@@ -145,7 +145,7 @@ fn unused_removable(module: &Module, id: InstructionId) -> Result<bool, IrError>
     let instruction = module.instruction(id)?;
     Ok(strength_reduction_removes(&instruction.opcode)
         && match instruction.result {
-            Some(result) => module.value(result)?.uses().is_empty(),
+            Some(result) => module.uses(result)?.is_empty(),
             None => false,
         })
 }
@@ -188,7 +188,7 @@ fn dead_cycle(module: &Module, phi: InstructionId) -> Result<Option<Vec<Instruct
         let Some(result) = module.instruction(current)?.result else {
             return Ok(None);
         };
-        for &slot in module.value(result)?.uses() {
+        for slot in module.uses(result)? {
             let OperandOwner::Instruction(user) = module.operand(slot)?.owner else {
                 return Ok(None);
             };

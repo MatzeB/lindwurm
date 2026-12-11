@@ -101,7 +101,7 @@ impl Module {
             }
             break;
         }
-        for &slot in self.value(block.value)?.uses() {
+        for slot in self.uses(block.value)? {
             if let OperandOwner::Constant(user) = self.operand(slot)?.owner
                 && matches!(self.value(user)?.constant, Some(Constant::BlockAddress(_)))
                 && self.constant_is_used(user)?

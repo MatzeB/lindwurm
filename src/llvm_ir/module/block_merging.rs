@@ -49,7 +49,7 @@ impl Module {
         self.verify()?;
         // A blockaddress must retain the identity of its target block. Other
         // label uses (PHI labels and local metadata wrappers) can be redirected.
-        for &slot in self.value(label)?.uses() {
+        for slot in self.uses(label)? {
             if matches!(self.operand(slot)?.owner, OperandOwner::Constant(_)) {
                 return Ok(None);
             }
@@ -92,7 +92,7 @@ impl Module {
         }
         let mut assignments = vec![];
         for &(old, new) in &replacements {
-            for &slot in self.value(old)?.uses() {
+            for slot in self.uses(old)? {
                 assignments.push((slot, new));
             }
         }
@@ -107,9 +107,9 @@ impl Module {
         for id in erased {
             let instruction = self.instructions[id.slot()].take().unwrap();
             for slot in instruction.operands {
-                let operand = self.operands[slot.slot()].take().unwrap();
-                let value = operand.value.unwrap();
-                self.values[value.slot()].uses.retain(|&use_| use_ != slot);
+                let value = self.operands[slot.slot()].unwrap().value.unwrap();
+                self.unlink_use(value, slot);
+                self.operands[slot.slot()] = None;
             }
             if let Some(result) = instruction.result {
                 debug_assert!(self.values[result.slot()].uses.is_empty());

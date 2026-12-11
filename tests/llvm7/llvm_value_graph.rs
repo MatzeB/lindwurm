@@ -195,7 +195,7 @@ fn scalable_splats_link_scalar_values_and_reject_cycles_or_wrong_types() {
     let Constant::Splat(slot) = *module.value(splat).unwrap().constant.as_ref().unwrap() else {
         panic!()
     };
-    assert_eq!(module.value(globals[0]).unwrap().uses(), &[slot]);
+    assert_eq!(module.uses(globals[0]).unwrap(), &[slot]);
     module.replace_all_uses(globals[0], globals[1]).unwrap();
     assert!(
         llvm_print::print_module(&module)
@@ -301,7 +301,7 @@ fn scalable_shuffle_masks_validate_scalar_edits_through_constant_users() {
         .unwrap();
     module.replace_all_uses(result, undef).unwrap();
     module.erase_instruction(shuffle).unwrap();
-    assert_eq!(module.value(mask).unwrap().uses().len(), 1);
+    assert_eq!(module.uses(mask).unwrap().len(), 1);
     assert_eq!(
         module.set_operand(slot, one),
         Err(IrError::InvalidShuffleMask)
@@ -321,13 +321,13 @@ fn instruction_order_edits_discard_use_permutations_without_changing_uses() {
         .unwrap()
         .instructions()
         .to_vec();
-    let uses = module.value(x).unwrap().uses().to_vec();
+    let uses = module.uses(x).unwrap().to_vec();
     module.set_operand(uses[0], x).unwrap();
     assert!(module.use_list_order_is_active(order).unwrap());
     module
         .move_instruction_before(instructions[1], instructions[0])
         .unwrap();
-    assert_eq!(module.value(x).unwrap().uses(), uses);
+    assert_eq!(module.uses(x).unwrap(), uses);
     assert!(!module.use_list_order_is_active(order).unwrap());
     let output = llvm_print::print_module(&module).unwrap();
     assert!(!output.contains("uselistorder"));
@@ -411,11 +411,11 @@ fn explicit_operand_disconnection_preserves_slots_and_reverse_uses() {
     assert_eq!(module.clear_operand(slots[0]).unwrap(), Some(x));
     assert_eq!(module.clear_operand(slots[0]).unwrap(), None);
     assert_eq!(module.operand(slots[0]).unwrap().owner, owner);
-    assert_eq!(module.value(x).unwrap().uses(), &[slots[1]]);
+    assert_eq!(module.uses(x).unwrap(), &[slots[1]]);
     assert_eq!(module.verify_links(), Ok(()));
     assert!(module.verify().is_err());
     module.drop_instruction_references(sum).unwrap();
-    assert!(module.value(x).unwrap().uses().is_empty());
+    assert!(module.uses(x).unwrap().is_empty());
     assert_eq!(module.instruction(sum).unwrap().operands(), slots);
     assert_eq!(module.erase_instruction(sum), Err(IrError::LiveUses));
     for slot in slots {
@@ -512,7 +512,7 @@ fn splitting_blocks_preserves_handles_records_and_repeated_phi_edges() {
     let sum = instructions[1];
     let result = module.instruction(sum).unwrap().result.unwrap();
     let operands = module.instruction(sum).unwrap().operands().to_vec();
-    let uses = module.value(result).unwrap().uses().to_vec();
+    let uses = module.uses(result).unwrap().to_vec();
     let phi = module.block(join).unwrap().instructions()[0];
     let phi_slots = module.instruction(phi).unwrap().operands().to_vec();
     let continuation = module.split_block_before(sum, None).unwrap();
@@ -523,7 +523,7 @@ fn splitting_blocks_preserves_handles_records_and_repeated_phi_edges() {
     assert_eq!(module.instruction(sum).unwrap().parent, continuation);
     assert_eq!(module.instruction(sum).unwrap().result, Some(result));
     assert_eq!(module.instruction(sum).unwrap().operands(), operands);
-    assert_eq!(module.value(result).unwrap().uses(), uses);
+    assert_eq!(module.uses(result).unwrap(), uses);
     assert_eq!(module.instruction(phi).unwrap().operands(), phi_slots);
     for index in [1, 3] {
         assert_eq!(
@@ -601,12 +601,12 @@ fn instruction_moves_preserve_operands_and_reject_cross_function_mutations() {
     let ret = module.block(body).unwrap().instructions()[1];
     let operands = module.instruction(b).unwrap().operands().to_vec();
     let a_value = module.instruction(a).unwrap().result.unwrap();
-    let uses = module.value(a_value).unwrap().uses().to_vec();
+    let uses = module.uses(a_value).unwrap().to_vec();
     module.move_instruction_before(b, branch).unwrap();
     assert_eq!(module.block(entry).unwrap().instructions(), &[a, b, branch]);
     assert_eq!(module.instruction(b).unwrap().parent, entry);
     assert_eq!(module.instruction(b).unwrap().operands(), operands);
-    assert_eq!(module.value(a_value).unwrap().uses(), uses);
+    assert_eq!(module.uses(a_value).unwrap(), uses);
     assert_eq!(module.verify(), Ok(()));
     module.move_instruction_before(b, b).unwrap();
     module.move_instruction_to_end(b, body).unwrap();
@@ -957,10 +957,10 @@ fn comparison_constants_link_operands_and_validate_predicate_edits() {
         module.set_operand(operands[0], wrong),
         Err(IrError::TypeMismatch)
     );
-    let before = module.value(globals[0].0).unwrap().uses().len();
+    let before = module.uses(globals[0].0).unwrap().len();
     module.replace_all_uses(globals[0].0, globals[1].0).unwrap();
     assert!(before >= 2);
-    assert!(module.value(globals[0].0).unwrap().uses().is_empty());
+    assert!(module.uses(globals[0].0).unwrap().is_empty());
     let printed = llvm_print::print_module(&module).unwrap();
     assert!(printed.contains("icmp ne (ptr @right, ptr @right)"));
     assert!(printed.contains("ptrtoint (ptr @right to i64)"));
@@ -1251,8 +1251,8 @@ fn literal_constants_share_identity_and_use_lists_across_spellings() {
     let mut module = llvm_parse::parse_module(source).unwrap();
     assert_eq!(llvm_print::print_module(&module).unwrap(), source);
     let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
-    assert_eq!(module.value(one).unwrap().uses().len(), 2);
-    let uses = module.value(one).unwrap().uses().to_vec();
+    assert_eq!(module.uses(one).unwrap().len(), 2);
+    let uses = module.uses(one).unwrap().to_vec();
     assert_eq!(
         llvm_parse::add_literal_constant(&mut module, Type::Integer(32), "4294967297").unwrap(),
         one
@@ -1279,7 +1279,7 @@ fn literal_constants_share_identity_and_use_lists_across_spellings() {
         zero
     );
     module.replace_all_uses(one, zero).unwrap();
-    assert!(module.value(one).unwrap().uses().is_empty());
+    assert!(module.uses(one).unwrap().is_empty());
     assert!(
         uses.iter()
             .all(|&slot| module.operand(slot).unwrap().value == Some(zero))
@@ -1504,8 +1504,8 @@ fn use_list_orders_reorder_existing_uses_and_expire_after_mutation() {
     let join = module.block(function.blocks()[2]).unwrap().value;
     let add = module.block(function.blocks()[0]).unwrap().instructions()[0];
     let operands = module.instruction(add).unwrap().operands().to_vec();
-    assert_eq!(module.value(x).unwrap().uses(), &[operands[1], operands[0]]);
-    assert_eq!(module.value(join).unwrap().uses().len(), 2);
+    assert_eq!(module.uses(x).unwrap(), &[operands[1], operands[0]]);
+    assert_eq!(module.uses(join).unwrap().len(), 2);
     module.set_name(join, Some("merge".into())).unwrap();
     assert!(
         llvm_print::print_module(&module)
@@ -1616,7 +1616,7 @@ fn funclets_link_parent_tokens_arguments_and_control_flow() {
     assert_eq!(handlers.len(), 1);
     let pad = module.block(blocks[2]).unwrap().instructions()[0];
     let pad_value = module.instruction(pad).unwrap().result.unwrap();
-    assert_eq!(module.value(pad_value).unwrap().uses().len(), 2);
+    assert_eq!(module.uses(pad_value).unwrap().len(), 2);
     let catchret = module.block(blocks[2]).unwrap().instructions()[2];
     let cleanup = module.block(blocks[3]).unwrap().instructions()[0];
     let cleanup_value = module.instruction(cleanup).unwrap().result.unwrap();
@@ -1660,7 +1660,7 @@ fn landingpad_tokens_are_linked_exception_values() {
     let instructions = module.block(function.blocks()[2]).unwrap().instructions();
     let pad = module.instruction(instructions[0]).unwrap().result.unwrap();
     assert_eq!(module.value(pad).unwrap().ty, TypeRef::TOKEN);
-    assert_eq!(module.value(pad).unwrap().uses().len(), 1);
+    assert_eq!(module.uses(pad).unwrap().len(), 1);
     let output = llvm_print::print_module(&module).unwrap();
     assert_eq!(
         llvm_print::print_module(&llvm_parse::parse_module(&output).unwrap()).unwrap(),
@@ -1691,7 +1691,7 @@ fn landingpads_link_clauses_and_check_exception_value_types() {
         Err(IrError::InvalidException)
     );
     let globals: Vec<_> = module.globals().map(|(_, global)| global.value).collect();
-    assert_eq!(module.value(globals[0]).unwrap().uses().len(), 2);
+    assert_eq!(module.uses(globals[0]).unwrap().len(), 2);
     module.replace_all_uses(globals[0], globals[1]).unwrap();
     assert!(
         llvm_print::print_module(&module)
@@ -1875,7 +1875,7 @@ fn metadata_arguments_link_forward_values_without_ssa_dominance() {
     let operand = *operand;
     let later = module.instruction(instructions[1]).unwrap().result.unwrap();
     assert_eq!(module.operand(operand).unwrap().value, Some(later));
-    assert_eq!(module.value(later).unwrap().uses().len(), 2);
+    assert_eq!(module.uses(later).unwrap().len(), 2);
     assert_eq!(module.ordinary_uses(later).unwrap().len(), 1);
     let other = module
         .add_function_signature("other", Type::Void, false, true)
@@ -1920,11 +1920,11 @@ fn operand_bundles_share_instruction_use_and_mutation_rules() {
         .unwrap()
         .to_vec();
     assert_eq!(inputs.len(), 2);
-    assert_eq!(module.value(x).unwrap().uses(), &[inputs[0]]);
+    assert_eq!(module.uses(x).unwrap(), &[inputs[0]]);
     assert_eq!(module.set_operand(inputs[0], p), Err(IrError::TypeMismatch));
     module.erase_instruction(call).unwrap();
-    assert!(module.value(x).unwrap().uses().is_empty());
-    assert!(module.value(p).unwrap().uses().is_empty());
+    assert!(module.uses(x).unwrap().is_empty());
+    assert!(module.uses(p).unwrap().is_empty());
     assert_eq!(module.verify(), Ok(()));
     let invalid = "declare void @plain()\ndefine void @f(i32 %x) {\nentry:\n  call void @plain() [ \"deopt\"(i32 %later) ]\n  %later = add i32 %x, 1\n  ret void\n}\n";
     assert!(
@@ -2006,7 +2006,7 @@ fn function_properties_and_data_are_editable_graph_members() {
     );
     let personality = module.function(functions[0]).unwrap().value;
     let replacement = module.function(functions[1]).unwrap().value;
-    assert_eq!(module.value(personality).unwrap().uses().len(), 1);
+    assert_eq!(module.uses(personality).unwrap().len(), 1);
     module.replace_all_uses(personality, replacement).unwrap();
     let mut properties = module.function(function).unwrap().properties().clone();
     properties.section = Some("new-section".into());
@@ -2083,7 +2083,7 @@ fn undeclared_intrinsic_overloads_get_distinct_linked_declarations() {
     assert!(printed.contains("declare i32 @llvm.umax.i32(i32, i32)"));
     assert!(printed.contains("declare i64 @llvm.umax.i64(i64, i64)"));
     for (_, function) in module.functions().skip(1) {
-        assert_eq!(module.value(function.value).unwrap().uses().len(), 1);
+        assert_eq!(module.uses(function.value).unwrap().len(), 1);
     }
     assert!(llvm_parse::parse_module(&printed).is_ok());
 }
@@ -2122,7 +2122,7 @@ fn inline_assembly_is_a_typed_value_with_call_uses() {
     let assembly = module.inline_asm(id).unwrap();
     assert_eq!(assembly.properties.assembly, b"bswap $0");
     let signature = assembly.function_type;
-    assert_eq!(module.value(target).unwrap().uses(), &[target_slot]);
+    assert_eq!(module.uses(target).unwrap(), &[target_slot]);
     let replacement = module
         .add_inline_asm(
             signature,
@@ -2166,8 +2166,8 @@ fn metadata_nodes_attach_and_link_typed_values() {
     assert_eq!(llvm_print::print_module(&module).unwrap(), source);
     let (_, global) = module.globals().next().unwrap();
     let global_value = global.value;
-    assert_eq!(module.value(global_value).unwrap().uses().len(), 1);
-    let metadata_operand = module.value(global_value).unwrap().uses()[0];
+    assert_eq!(module.uses(global_value).unwrap().len(), 1);
+    let metadata_operand = module.uses(global_value).unwrap().next().unwrap();
     assert!(matches!(
         module.operand(metadata_operand).unwrap().owner,
         llparse::llvm_ir::OperandOwner::Metadata(_)
@@ -2197,7 +2197,7 @@ fn inline_instruction_metadata_tracks_local_uses() {
     );
     let (_, function) = module.functions().next().unwrap();
     let arg = function.arguments()[0];
-    assert_eq!(module.value(arg).unwrap().uses().len(), 2);
+    assert_eq!(module.uses(arg).unwrap().len(), 2);
     let replacement = module.add_integer_constant(Type::Integer(32), 7).unwrap();
     module.replace_all_uses(arg, replacement).unwrap();
     let printed = llvm_print::print_module(&module).unwrap();
@@ -2213,7 +2213,7 @@ fn metadata_rejects_cross_function_local_values() {
         .functions()
         .map(|(_, function)| function.arguments()[0])
         .collect();
-    let metadata_use = module.value(functions[0]).unwrap().uses()[0];
+    let metadata_use = module.uses(functions[0]).unwrap().next().unwrap();
     assert_eq!(
         module.set_operand(metadata_use, functions[1]),
         Err(IrError::CrossFunction)
@@ -2351,7 +2351,7 @@ fn aliases_and_ifuncs_have_linked_targets() {
         Err(IrError::TypeMismatch)
     );
     let base = module.globals().next().unwrap().1.value;
-    assert_eq!(module.value(base).unwrap().uses().len(), 3);
+    assert_eq!(module.uses(base).unwrap().len(), 3);
     let other = module.globals().nth(1).unwrap().1.value;
     module.replace_all_uses(base, other).unwrap();
     assert!(
@@ -2373,7 +2373,7 @@ fn unnamed_globals_and_numeric_ids_follow_module_order() {
         "@0 = global i32 10\n@1 = private constant ptr @0\n@2 = global i32 12\n@3 = global ptr @2\n@defined_later = global i32 5\n"
     );
     let globals: Vec<_> = module.globals().map(|(_, global)| global.value).collect();
-    assert_eq!(module.value(globals[2]).unwrap().uses().len(), 1);
+    assert_eq!(module.uses(globals[2]).unwrap().len(), 1);
 }
 
 #[test]
@@ -2436,7 +2436,7 @@ fn symbol_modifier_and_ptrauth_constants_link_targets() {
         .functions()
         .map(|(_, function)| function.value)
         .collect();
-    assert_eq!(module.value(functions[0]).unwrap().uses().len(), 3);
+    assert_eq!(module.uses(functions[0]).unwrap().len(), 3);
     module.replace_all_uses(functions[0], functions[1]).unwrap();
     let printed = llvm_print::print_module(&module).unwrap();
     assert!(printed.contains("dso_local_equivalent @other"));
@@ -2468,7 +2468,7 @@ fn parsed_values_print_from_links_after_replacement() {
     let loop_block = function.blocks()[1];
     let update = module.block(loop_block).unwrap().instructions()[1];
     let next = module.instruction(update).unwrap().result.unwrap();
-    assert_eq!(module.value(next).unwrap().uses().len(), 2);
+    assert_eq!(module.uses(next).unwrap().len(), 2);
     module.replace_all_uses(next, seed).unwrap();
     let printed = llvm_print::print_module(&module).unwrap();
     assert!(printed.contains("%i = phi i64 [ %seed, %entry ], [ %seed, %loop ]"));
@@ -2716,10 +2716,10 @@ fn vector_bitcasts_check_total_width_and_keep_constant_links() {
     assert_eq!(*opcode, Opcode::BitCast);
     let operand = *operand;
     let original = module.operand(operand).unwrap().value.unwrap();
-    assert_eq!(module.value(original).unwrap().uses(), &[operand]);
+    assert_eq!(module.uses(original).unwrap(), &[operand]);
     let replacement = module.add_integer_constant(Type::Integer(128), 7).unwrap();
     module.set_operand(operand, replacement).unwrap();
-    assert_eq!(module.value(original).unwrap().uses().len(), 0);
+    assert_eq!(module.uses(original).unwrap().len(), 0);
     assert!(
         llvm_print::print_module(&module)
             .unwrap()
@@ -2754,18 +2754,15 @@ fn floating_literals_store_exact_bits_and_print_canonically() {
         Some(Constant::Floating(0x3f80_0000))
     );
     let negative_zero = llvm_parse::add_literal_constant(&mut module, Type::Float, "-0.0").unwrap();
-    let original_use_count = module.value(original).unwrap().uses().len();
+    let original_use_count = module.uses(original).unwrap().len();
     module.set_operand(slot, negative_zero).unwrap();
     assert!(
         llvm_print::print_module(&module)
             .unwrap()
             .contains("@float = global float -0.000000e+00")
     );
-    assert_eq!(
-        module.value(original).unwrap().uses().len(),
-        original_use_count - 1
-    );
-    assert!(!module.value(original).unwrap().uses().contains(&slot));
+    assert_eq!(module.uses(original).unwrap().len(), original_use_count - 1);
+    assert!(!module.uses(original).unwrap().contains(&slot));
     assert!(
         module
             .add_constant_value(Type::Half, Constant::Floating(0x1_0000))
@@ -2935,7 +2932,7 @@ fn literal_values_and_arithmetic_flags_roundtrip() {
     assert!(add.integer_flags().unwrap().nsw);
     let literal = module.operand(add.operands()[1]).unwrap().value.unwrap();
     assert_eq!(module.value(literal).unwrap().kind, ValueKind::Constant);
-    assert_eq!(module.value(literal).unwrap().uses().len(), 1);
+    assert_eq!(module.uses(literal).unwrap().len(), 1);
     assert_eq!(
         llvm_parse::parse_decimal_integer("-00000000000042")
             .unwrap()
@@ -3114,9 +3111,9 @@ fn batch_operand_updates_validate_final_types_and_support_unfilled_slots() {
             (slots[0], args[2]),
         ])
         .unwrap();
-    assert!(module.value(args[0]).unwrap().uses().is_empty());
-    assert!(module.value(args[1]).unwrap().uses().is_empty());
-    assert_eq!(module.value(args[2]).unwrap().uses(), &[slots[0]]);
+    assert!(module.uses(args[0]).unwrap().is_empty());
+    assert!(module.uses(args[1]).unwrap().is_empty());
+    assert_eq!(module.uses(args[2]).unwrap(), &[slots[0]]);
     let output = llvm_print::print_module(&module).unwrap();
     assert!(output.contains("%cmp = icmp eq i64 %a, %b"));
     assert_eq!(
@@ -3131,7 +3128,7 @@ fn batch_operand_updates_validate_final_types_and_support_unfilled_slots() {
         Err(IrError::TypeMismatch)
     );
     assert_eq!(module.operand(slots[1]).unwrap().value, None);
-    assert_eq!(module.value(args[2]).unwrap().uses(), &[slots[0]]);
+    assert_eq!(module.uses(args[2]).unwrap(), &[slots[0]]);
     module
         .set_operands(&[(slots[0], args[0]), (slots[1], args[1])])
         .unwrap();
@@ -3196,7 +3193,7 @@ fn failed_batch_constant_edits_restore_links_use_order_and_hints() {
         })
         .collect();
     let one = module.operand(slots[0]).unwrap().value.unwrap();
-    let uses = module.value(one).unwrap().uses().to_vec();
+    let uses = module.uses(one).unwrap().to_vec();
     let hint = module
         .items()
         .iter()
@@ -3214,7 +3211,7 @@ fn failed_batch_constant_edits_restore_links_use_order_and_hints() {
         module.set_operands(&[(slots[0], constants[1]), (slots[1], constants[0])]),
         Err(IrError::InvalidConstant)
     );
-    assert_eq!(module.value(one).unwrap().uses(), uses);
+    assert_eq!(module.uses(one).unwrap(), uses);
     assert!(module.use_list_order_is_active(hint).unwrap());
     assert_eq!(llvm_print::print_module(&module).unwrap(), source);
     let mut other = Module::new();
@@ -3245,14 +3242,14 @@ fn editing_struct_selector_constants_rechecks_gep_users_without_mutation_on_fail
     };
     let slots = slots.clone();
     let zero = module.operand(slots[0]).unwrap().value.unwrap();
-    let uses = module.value(zero).unwrap().uses().to_vec();
+    let uses = module.uses(zero).unwrap().to_vec();
     let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
     assert_eq!(module.set_operand(slots[0], one), Err(IrError::InvalidGep));
-    assert_eq!(module.value(zero).unwrap().uses(), uses);
+    assert_eq!(module.uses(zero).unwrap(), uses);
     assert_eq!(llvm_print::print_module(&module).unwrap(), source);
     module.replace_all_uses(zero, one).unwrap();
     assert_eq!(module.verify(), Ok(()));
-    assert!(module.value(zero).unwrap().uses().is_empty());
+    assert!(module.uses(zero).unwrap().is_empty());
     let output = llvm_print::print_module(&module).unwrap();
     assert!(output.contains("<2 x i32> <i32 1, i32 1>"));
     assert_eq!(
@@ -3487,7 +3484,7 @@ fn load_store_properties_and_value_links_roundtrip() {
     assert_eq!(module.verify(), Err(IrError::NonDominatingUse));
     module.set_operand(store_value, value).unwrap();
     assert_eq!(module.verify(), Ok(()));
-    assert_eq!(module.value(address).unwrap().uses().len(), 2);
+    assert_eq!(module.uses(address).unwrap().len(), 2);
     assert_eq!(
         module.set_memory_properties(
             load,
@@ -3548,12 +3545,12 @@ fn direct_indirect_and_variadic_calls_use_linked_callees() {
     let direct = module.block(entry).unwrap().instructions()[0];
     let target = module.instruction(direct).unwrap().operands()[0];
     assert_eq!(module.instruction_form(direct), Ok(InstructionForm::Call));
-    assert_eq!(module.value(later).unwrap().uses(), &[target]);
-    assert_eq!(module.value(format).unwrap().uses().len(), 1);
+    assert_eq!(module.uses(later).unwrap(), &[target]);
+    assert_eq!(module.uses(format).unwrap().len(), 1);
     module.set_operand(target, format).unwrap();
     assert_eq!(module.operand(target).unwrap().value, Some(format));
-    assert!(module.value(later).unwrap().uses().is_empty());
-    assert_eq!(module.value(format).unwrap().uses().len(), 2);
+    assert!(module.uses(later).unwrap().is_empty());
+    assert_eq!(module.uses(format).unwrap().len(), 2);
     assert!(
         llvm_print::print_module(&module)
             .unwrap()
@@ -3563,7 +3560,7 @@ fn direct_indirect_and_variadic_calls_use_linked_callees() {
     module.set_operand(target, callback).unwrap();
     let printed = llvm_print::print_module(&module).unwrap();
     assert!(printed.contains("%direct = call i32 %callback(i32 %value)"));
-    assert!(module.value(later).unwrap().uses().is_empty());
+    assert!(module.uses(later).unwrap().is_empty());
     assert_eq!(llvm_parse::parse_module(&printed).unwrap().verify(), Ok(()));
     let different_declaration = source.replace("@later(i32)", "@later(i64)");
     assert_eq!(
@@ -3608,11 +3605,8 @@ fn global_initializers_are_operand_users_and_resolve_forward_symbols() {
         module.operand(initializer).unwrap().owner,
         llparse::llvm_ir::OperandOwner::Global(globals[2].0)
     );
-    assert_eq!(module.value(target).unwrap().uses(), &[initializer]);
-    assert_eq!(
-        module.value(later).unwrap().uses(),
-        &[copy.initializer.unwrap()]
-    );
+    assert_eq!(module.uses(target).unwrap(), &[initializer]);
+    assert_eq!(module.uses(later).unwrap(), &[copy.initializer.unwrap()]);
     let read = module.functions().nth(1).unwrap().1;
     let local = module
         .instruction(module.block(read.blocks()[0]).unwrap().instructions()[0])
@@ -3657,7 +3651,7 @@ fn aggregate_constants_keep_element_uses_and_print_recursively() {
         panic!("expected aggregate")
     };
     assert_eq!(module.operand(ptr_slots[0]).unwrap().value, Some(target));
-    assert_eq!(module.value(target).unwrap().uses().len(), 2);
+    assert_eq!(module.uses(target).unwrap().len(), 2);
     let other = module.functions().nth(1).unwrap().1.value;
     module.replace_all_uses(target, other).unwrap();
     let printed = llvm_print::print_module(&module).unwrap();
@@ -3710,7 +3704,7 @@ fn gep_constant_expressions_are_linked_and_mutable() {
     assert!(properties.inbounds);
     let base_slot = operands[0];
     assert_eq!(module.operand(base_slot).unwrap().value, Some(array));
-    assert_eq!(module.value(array).unwrap().uses().len(), 4);
+    assert_eq!(module.uses(array).unwrap().len(), 4);
     assert_eq!(
         module.set_operand(base_slot, pointer),
         Err(IrError::InvalidConstant)
@@ -3719,7 +3713,7 @@ fn gep_constant_expressions_are_linked_and_mutable() {
     module.replace_all_uses(array, other).unwrap();
     let printed = llvm_print::print_module(&module).unwrap();
     assert!(printed.contains("ptr @other, i64 0, i64 2)"));
-    assert_eq!(module.value(array).unwrap().uses().len(), 0);
+    assert_eq!(module.uses(array).unwrap().len(), 0);
     assert_eq!(llvm_parse::parse_module(&printed).unwrap().verify(), Ok(()));
     let invalid_range = source.replace("inrange(-8, 16)", "inrange(16, -8)");
     assert!(llvm_parse::parse_module(&invalid_range).is_err());
@@ -3733,7 +3727,7 @@ fn shared_constants_keep_structural_identity_and_use_lists() {
     let mut module = llvm_parse::parse_module(source).unwrap();
     let (_, first_function) = module.functions().next().unwrap();
     let loop_block = module.block(first_function.blocks()[1]).unwrap().value;
-    assert_eq!(module.value(loop_block).unwrap().uses().len(), 3);
+    assert_eq!(module.uses(loop_block).unwrap().len(), 3);
     assert_eq!(module.ordinary_uses(loop_block).unwrap().len(), 2);
     let (_, alias) = module.indirect_symbols().next().unwrap();
     let constant = module.operand(alias.target).unwrap().value.unwrap();
@@ -3741,7 +3735,7 @@ fn shared_constants_keep_structural_identity_and_use_lists() {
     let load = module.block(function.blocks()[0]).unwrap().instructions()[0];
     let pointer = module.instruction(load).unwrap().operands()[0];
     assert_eq!(module.operand(pointer).unwrap().value, Some(constant));
-    assert_eq!(module.value(constant).unwrap().uses().len(), 2);
+    assert_eq!(module.uses(constant).unwrap().len(), 2);
     let Constant::GetElementPtr {
         properties,
         operands,
@@ -3755,7 +3749,7 @@ fn shared_constants_keep_structural_identity_and_use_lists() {
         .iter()
         .map(|&slot| module.operand(slot).unwrap().value.unwrap())
         .collect();
-    let base_uses = module.value(values[0]).unwrap().uses().to_vec();
+    let base_uses = module.uses(values[0]).unwrap().to_vec();
     assert_eq!(
         module.add_gep_constant(
             Type::Pointer { address_space: 0 },
@@ -3764,7 +3758,7 @@ fn shared_constants_keep_structural_identity_and_use_lists() {
         ),
         Ok(constant)
     );
-    assert_eq!(module.value(values[0]).unwrap().uses(), base_uses);
+    assert_eq!(module.uses(values[0]).unwrap(), base_uses);
     let output = llvm_print::print_module(&module).unwrap();
     assert!(output.contains("uselistorder ptr getelementptr"));
     assert_eq!(
@@ -3795,7 +3789,7 @@ fn use_list_directives_exclude_debug_references_without_losing_graph_links() {
     let (_, function) = module.functions().next().unwrap();
     let x = function.arguments()[0];
     let order = function.use_list_orders()[0];
-    assert!(module.value(x).unwrap().uses().len() > 2);
+    assert!(module.uses(x).unwrap().len() > 2);
     let uses = module.ordinary_uses(x).unwrap();
     assert_eq!(uses.len(), 2);
     assert!(module.use_list_order_is_active(order).unwrap());
@@ -3807,7 +3801,7 @@ fn use_list_directives_exclude_debug_references_without_losing_graph_links() {
     );
     let replacement = module.add_integer_constant(Type::Integer(32), 7).unwrap();
     module.replace_all_uses(x, replacement).unwrap();
-    assert!(module.value(x).unwrap().uses().is_empty());
+    assert!(module.uses(x).unwrap().is_empty());
     assert!(!module.use_list_order_is_active(order).unwrap());
     let output = llvm_print::print_module(&module).unwrap();
     assert!(output.contains("#dbg_value(!DIArgList(i32 7,"));
@@ -3877,11 +3871,9 @@ fn composite_constant_reuse_respects_types_opcodes_flags_and_predicates() {
         assert_eq!(pair[0], pair[1]);
         assert_eq!(
             module
-                .value(pair[0])
+                .uses(pair[0])
                 .unwrap()
-                .uses()
-                .iter()
-                .filter(|&&slot| matches!(
+                .filter(|&slot| matches!(
                     module.operand(slot).unwrap().owner,
                     llparse::llvm_ir::OperandOwner::Global(_)
                         | llparse::llvm_ir::OperandOwner::Instruction(_)
@@ -3908,11 +3900,11 @@ fn cast_constant_expressions_are_linked_and_type_checked() {
     let number = globals[0].1.value;
     let other = globals[1].1.value;
     // All occurrences share the same ptrtoint constant, which alone uses @number.
-    assert_eq!(module.value(number).unwrap().uses().len(), 1);
+    assert_eq!(module.uses(number).unwrap().len(), 1);
     module.replace_all_uses(number, other).unwrap();
     let printed = llvm_print::print_module(&module).unwrap();
     assert_eq!(printed.matches("ptr @other to i64").count(), 6);
-    assert_eq!(module.value(number).unwrap().uses().len(), 0);
+    assert_eq!(module.uses(number).unwrap().len(), 0);
     assert_eq!(llvm_parse::parse_module(&printed).unwrap().verify(), Ok(()));
     let invalid = source.replace("i32 trunc (i64", "i32 ptrtoint (i64");
     assert!(llvm_parse::parse_module(&invalid).is_err());
@@ -3930,12 +3922,12 @@ fn cast_instructions_check_types_and_use_links() {
         panic!("expected three arguments")
     };
     let (pointer, replacement, integer) = (*pointer, *replacement, *integer);
-    assert_eq!(module.value(pointer).unwrap().uses().len(), 1);
+    assert_eq!(module.uses(pointer).unwrap().len(), 1);
     assert_eq!(
         module.replace_all_uses(pointer, integer),
         Err(IrError::TypeMismatch)
     );
-    assert_eq!(module.value(pointer).unwrap().uses().len(), 1);
+    assert_eq!(module.uses(pointer).unwrap().len(), 1);
     module.replace_all_uses(pointer, replacement).unwrap();
     let printed = llvm_print::print_module(&module).unwrap();
     assert!(printed.contains("ptrtoint ptr %q to i64"));
@@ -3975,7 +3967,7 @@ fn aggregate_value_instructions_check_paths_and_links() {
     module.replace_all_uses(aggregate, replacement).unwrap();
     let printed = llvm_print::print_module(&module).unwrap();
     assert!(printed.contains("extractvalue %pair %other, 1, 0"));
-    assert_eq!(module.value(aggregate).unwrap().uses().len(), 0);
+    assert_eq!(module.uses(aggregate).unwrap().len(), 0);
     assert_eq!(llvm_parse::parse_module(&printed).unwrap().verify(), Ok(()));
     let missing_index = source.replace("extractvalue %pair %agg, 0", "extractvalue %pair %agg");
     assert!(llvm_parse::parse_module(&missing_index).is_err());
@@ -3992,7 +3984,7 @@ fn vector_lane_instructions_keep_operand_links() {
     let block = function.blocks()[0];
     let extract = module.block(block).unwrap().instructions()[0];
     let shuffle = module.block(block).unwrap().instructions()[2];
-    assert_eq!(module.value(first_vector).unwrap().uses().len(), 2);
+    assert_eq!(module.uses(first_vector).unwrap().len(), 2);
     let mask_slot = module.instruction(shuffle).unwrap().operands()[2];
     let mask = module.operand(mask_slot).unwrap().value.unwrap();
     let Constant::Aggregate(elements) = module.value(mask).unwrap().constant.as_ref().unwrap()
@@ -4075,7 +4067,7 @@ fn alloca_instructions_link_counts_and_keep_typed_properties() {
     );
     let slot = module.instruction(variable).unwrap().operands()[0];
     assert_eq!(module.set_operand(slot, count), Ok(()));
-    assert_eq!(module.value(other).unwrap().uses().len(), 0);
+    assert_eq!(module.uses(other).unwrap().len(), 0);
     let printed = llvm_print::print_module(&module).unwrap();
     assert!(printed.contains("alloca i8, i32 %n, align 16"));
     assert_eq!(llvm_parse::parse_module(&printed).unwrap().verify(), Ok(()));
@@ -4207,7 +4199,7 @@ fn blockaddresses_share_identity_and_follow_function_address_spaces() {
         .collect();
     assert_eq!(constants[0], constants[1]);
     let constant = constants[0];
-    assert_eq!(module.value(constant).unwrap().uses().len(), 2);
+    assert_eq!(module.uses(constant).unwrap().len(), 2);
     assert_eq!(
         module.value(constant).unwrap().ty,
         module
@@ -4289,13 +4281,13 @@ fn blockaddress_constants_link_functions_and_blocks() {
         module.set_operand(block_slot, foreign_block),
         Err(IrError::InvalidBlockAddress)
     );
-    assert_eq!(module.value(left_value).unwrap().uses().len(), 2);
+    assert_eq!(module.uses(left_value).unwrap().len(), 2);
     module.replace_all_uses(left_value, right_value).unwrap();
     let printed = llvm_print::print_module(&module).unwrap();
     assert!(
         printed.contains("[ptr blockaddress(@target, %right), ptr blockaddress(@target, %right)]")
     );
-    assert_eq!(module.value(left_value).unwrap().uses().len(), 0);
+    assert_eq!(module.uses(left_value).unwrap().len(), 0);
     assert_eq!(llvm_parse::parse_module(&printed).unwrap().verify(), Ok(()));
     let invalid = source.replace(
         "blockaddress(@target, %left)",
@@ -4693,7 +4685,7 @@ fn values_track_each_operand_use_and_replacement() {
     let operands = module.instruction(add).unwrap().operands().to_vec();
     module.set_operand(operands[0], left).unwrap();
     module.set_operand(operands[1], left).unwrap();
-    assert_eq!(module.value(left).unwrap().uses(), operands);
+    assert_eq!(module.uses(left).unwrap(), operands);
     assert_eq!(
         module.value(left).unwrap().kind,
         ValueKind::Argument { function, index: 0 }
@@ -4703,10 +4695,10 @@ fn values_track_each_operand_use_and_replacement() {
         module.replace_all_uses(left, wrong_type),
         Err(IrError::TypeMismatch)
     );
-    assert_eq!(module.value(left).unwrap().uses(), operands);
+    assert_eq!(module.uses(left).unwrap(), operands);
     module.replace_all_uses(left, right).unwrap();
-    assert!(module.value(left).unwrap().uses().is_empty());
-    assert_eq!(module.value(right).unwrap().uses(), operands);
+    assert!(module.uses(left).unwrap().is_empty());
+    assert_eq!(module.uses(right).unwrap(), operands);
     assert_eq!(module.operand(operands[0]).unwrap().value, Some(right));
     assert_eq!(module.operand(operands[1]).unwrap().value, Some(right));
     assert_eq!(module.verify_links(), Ok(()));
@@ -4757,7 +4749,7 @@ fn forward_and_backedge_values_and_erasure() {
         module.value(update_value),
         Err(IrError::InvalidHandle)
     ));
-    assert_eq!(module.value(phi_value).unwrap().uses().len(), 0);
+    assert_eq!(module.uses(phi_value).unwrap().len(), 0);
     assert_eq!(module.verify_links(), Ok(()));
 }
 
@@ -4827,7 +4819,7 @@ fn instruction_contracts_reject_invalid_edits_without_changing_links() {
         Err(IrError::TypeMismatch)
     );
     assert_eq!(module.operand(operands[0]).unwrap().value, Some(value));
-    assert_eq!(module.value(value).unwrap().uses(), &[operands[0]]);
+    assert_eq!(module.uses(value).unwrap(), &[operands[0]]);
     let branch = module
         .append_instruction(block, Opcode::Br, None, 1)
         .unwrap();

@@ -216,16 +216,6 @@ impl Module {
         {
             return self.check_linked_instruction(id).map(|()| false);
         }
-        let mut original_uses = HashMap::default();
-        for value in old_operands
-            .iter()
-            .filter_map(|(_, operand)| operand.value)
-            .chain(values.iter().copied())
-        {
-            original_uses
-                .entry(value)
-                .or_insert_with(|| self.values[value.slot()].uses.clone());
-        }
         let arena_length = self.operands.len();
         let new_slots = slots
             .iter()
@@ -237,11 +227,10 @@ impl Module {
                 })
             })
             .collect::<Vec<_>>();
+        let mut unlinked = Vec::new();
         for &(slot, operand) in &old_operands {
             if let Some(value) = operand.value {
-                self.values[value.slot()]
-                    .uses
-                    .retain(|&use_id| use_id != slot);
+                unlinked.extend(self.unlink_use_logged(value, slot));
             }
             self.operands[slot.slot()] = None;
         }
@@ -250,8 +239,10 @@ impl Module {
                 owner: OperandOwner::Instruction(id),
                 index,
                 value: Some(value),
+                next: Link::NONE,
+                prev: Link::NONE,
             });
-            self.values[value.slot()].uses.push(slot);
+            self.link_use(value, slot);
         }
         let original = self.instructions[id.slot()].take().unwrap();
         // The new data gets a row of its own, so that a failure can restore the original.
@@ -274,14 +265,19 @@ impl Module {
                 .collect(),
         });
         if let Err(error) = self.check_linked_instruction(id) {
-            self.instructions[id.slot()] = Some(original);
+            // Undo the links in reverse: the new uses come off the tails, then the old ones
+            // go back between their old neighbors.
+            let rewritten = self.instructions[id.slot()].replace(original).unwrap();
+            for (&slot, &value) in rewritten.operands.iter().zip(values).rev() {
+                self.unlink_use(value, slot);
+            }
             self.payloads.truncate(payload_marks);
             for (slot, operand) in old_operands {
                 self.operands[slot.slot()] = Some(operand);
             }
             self.operands.truncate(arena_length);
-            for (value, uses) in original_uses {
-                self.values[value.slot()].uses = uses;
+            for removed in unlinked.into_iter().rev() {
+                self.relink_use(removed);
             }
             return Err(error);
         }

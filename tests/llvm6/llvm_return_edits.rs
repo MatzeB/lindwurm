@@ -38,7 +38,7 @@ fn declaration_edits_preserve_identity_and_leave_callsite_repair_explicit() {
     let f = function(&module, "f");
     let value = module.function(f).unwrap().value;
     let args = module.function(f).unwrap().arguments().to_vec();
-    let uses = module.value(value).unwrap().uses().to_vec();
+    let uses = module.uses(value).unwrap().to_vec();
     let items = module.items().to_vec();
     let caller = function(&module, "caller");
     let call = module
@@ -57,7 +57,7 @@ fn declaration_edits_preserve_identity_and_leave_callsite_repair_explicit() {
         .unwrap();
     assert_eq!(module.function(f).unwrap().value, value);
     assert_eq!(module.function(f).unwrap().arguments(), args);
-    assert_eq!(module.value(value).unwrap().uses(), uses);
+    assert_eq!(module.uses(value).unwrap(), uses);
     assert_eq!(module.items(), items);
     assert_eq!(module.called_function(call), Ok(None));
     let text = stable(&module);
@@ -110,8 +110,8 @@ fn joint_edits_preserve_ret_identity_and_metadata_and_reuse_or_retire_slots() {
     for &slot in &slots {
         assert!(module.operand(slot).is_err());
     }
-    assert!(module.value(x).unwrap().uses().is_empty());
-    assert!(module.value(seven).unwrap().uses().is_empty());
+    assert!(module.uses(x).unwrap().is_empty());
+    assert!(module.uses(seven).unwrap().is_empty());
     stable(&module);
     let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
     module
@@ -383,13 +383,13 @@ fn native_return_reduction_composes_with_dce_and_unused_parameter_removal() {
     module
         .set_function_return_type_and_returns(f, Type::Void, &[(ret, None)])
         .unwrap();
-    assert!(module.value(sum).unwrap().uses().is_empty());
+    assert!(module.uses(sum).unwrap().is_empty());
     assert_eq!(
         llparse::llvm_transform::eliminate_dead_code(&mut module, f),
         Ok(1)
     );
     assert!(module.instruction(add).is_err());
-    assert!(module.value(x).unwrap().uses().is_empty());
+    assert!(module.uses(x).unwrap().is_empty());
     assert_eq!(
         module.set_function_parameters(f, &[], false),
         Ok(vec![None])

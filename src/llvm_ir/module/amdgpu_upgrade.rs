@@ -79,7 +79,7 @@ impl Module {
         for (function, kind) in declarations {
             let function_value = self.function(function)?.value;
             let mut calls = Vec::new();
-            for &slot in self.value(function_value)?.uses() {
+            for slot in self.uses(function_value)? {
                 let operand = self.operand(slot)?;
                 if let OperandOwner::Instruction(id) = operand.owner
                     && self

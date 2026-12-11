@@ -186,10 +186,7 @@ impl Module {
             .filter_map(|(_, o)| o.and_then(|o| o.value))
             .collect();
         values.insert(self.block(plan.destination)?.value);
-        let uses: Vec<_> = values
-            .into_iter()
-            .map(|v| (v, self.values[v.slot()].uses.clone()))
-            .collect();
+        let uses: Vec<_> = values.into_iter().map(|v| (v, self.save_uses(v))).collect();
         let payload_marks = self.payloads.marks();
         let counts = (
             self.blocks.len(),
@@ -217,8 +214,8 @@ impl Module {
             self.payloads.truncate(payload_marks);
             self.values.truncate(counts.2);
             self.operands.truncate(counts.3);
-            for (value, uses) in uses {
-                self.values[value.slot()].uses = uses;
+            for (_, uses) in uses {
+                self.restore_uses(uses);
             }
             for (hint, discarded) in self.use_list_orders.iter_mut().zip(hints) {
                 hint.discarded = discarded;

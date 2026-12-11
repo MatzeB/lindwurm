@@ -78,7 +78,7 @@ impl Module {
         // One setup frame belongs to at most one consuming call. Include this
         // candidate explicitly: a proposed operand has no reverse use yet.
         let mut consumers = HashSet::from_iter([id]);
-        for &usage in self.value(token)?.uses() {
+        for usage in self.uses(token)? {
             let OperandOwner::Instruction(user) = self.operand(usage)?.owner else {
                 continue;
             };
@@ -121,7 +121,7 @@ impl Module {
             if !seen_values.insert(value) {
                 continue;
             }
-            for &slot in self.value(value)?.uses() {
+            for slot in self.uses(value)? {
                 if let OperandOwner::Constant(owner) = self.operand(slot)?.owner {
                     pending.push(owner);
                 }
@@ -133,7 +133,7 @@ impl Module {
                     if let Some(result) = self.instruction(id)?.result
                         && self.value(result)?.ty == TypeRef::TOKEN
                     {
-                        for &user in self.value(result)?.uses() {
+                        for user in self.uses(result)? {
                             if let OperandOwner::Instruction(consumer) = self.operand(user)?.owner {
                                 self.check_preallocated_call(consumer, view, true)?;
                             }

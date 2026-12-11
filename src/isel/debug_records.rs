@@ -22,7 +22,7 @@ pub fn is_debug_call(llvm: &Module, instruction: InstructionId) -> bool {
     if data.opcode != Opcode::Call
         || data
             .result
-            .is_some_and(|result| llvm.value(result).is_ok_and(|v| !v.uses().is_empty()))
+            .is_some_and(|result| llvm.value(result).is_ok_and(|v| !v.has_no_uses()))
     {
         return false;
     }

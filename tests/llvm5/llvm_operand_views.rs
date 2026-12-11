@@ -162,8 +162,8 @@ fn gep_indices_are_ordered_slots_and_changes_are_visible_to_the_printer() {
     let index_slot = view.indices[1];
     let three = module.add_integer_constant(Type::Integer(64), 3).unwrap();
     module.set_operand(index_slot, three).unwrap();
-    assert!(module.value(index).unwrap().uses().is_empty());
-    assert_eq!(module.value(three).unwrap().uses(), &[index_slot]);
+    assert!(module.uses(index).unwrap().is_empty());
+    assert_eq!(module.uses(three).unwrap(), &[index_slot]);
     assert!(stable(&module).contains("getelementptr [4 x i32], ptr %base, i64 0, i64 3"));
 }
 

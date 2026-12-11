@@ -24,8 +24,8 @@ fn snapshots_distinguish_repeated_operands_from_unique_users_of_every_owner_kind
     let uses = module.value_uses(anchor).unwrap();
     assert_eq!(uses.len(), 9);
     assert_eq!(
-        uses.iter().map(|use_| use_.operand).collect::<Vec<_>>(),
-        module.value(anchor).unwrap().uses()
+        module.uses(anchor).unwrap(),
+        uses.iter().map(|use_| use_.operand).collect::<Vec<_>>()
     );
     for use_ in &uses {
         let operand = module.operand(use_.operand).unwrap();
@@ -88,7 +88,7 @@ fn selective_replacement_inspects_the_unchanged_graph_and_keeps_unselected_users
     let snapshot = module.value_uses(old).unwrap();
     let mut visited = Vec::new();
     let changed = module.replace_uses_where(old, new, |module, use_| {
-        assert_eq!(module.value(old).unwrap().uses().len(), snapshot.len());
+        assert_eq!(module.uses(old).unwrap().len(), snapshot.len());
         assert_eq!(module.operand(use_.operand).unwrap().value, Some(old));
         visited.push(use_.operand);
         matches!(use_.owner, OperandOwner::Instruction(id) if module.instruction(id).unwrap().opcode == Opcode::Call)

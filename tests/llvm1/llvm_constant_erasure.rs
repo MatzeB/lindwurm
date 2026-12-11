@@ -42,8 +42,8 @@ fn constant_batch_erasure_retires_exactly_selected_handles_slots_and_cache_entri
         assert!(matches!(module.operand(slot), Err(IrError::InvalidHandle)));
         assert!(!module.operands().any(|(id, _)| id == slot));
     }
-    assert!(module.value(two).unwrap().uses().is_empty());
-    assert!(module.value(three).unwrap().uses().is_empty());
+    assert!(module.uses(two).unwrap().is_empty());
+    assert!(module.uses(three).unwrap().is_empty());
     let replacement = binary(&mut module, Opcode::Add, [two, three]);
     assert_ne!(replacement, sum);
     module.erase_constant(replacement).unwrap();
@@ -134,7 +134,7 @@ fn failures_and_noops_preserve_arenas_links_cache_identity_names_and_use_hints()
                 value.ty,
                 value.kind,
                 value.constant.clone(),
-                value.uses().to_vec(),
+                module.uses(id).unwrap().to_vec(),
             )
         })
         .collect();
@@ -161,7 +161,7 @@ fn failures_and_noops_preserve_arenas_links_cache_identity_names_and_use_hints()
                     value.ty,
                     value.kind,
                     value.constant.clone(),
-                    value.uses().to_vec()
+                    module.uses(id).unwrap().to_vec()
                 ))
                 .collect::<Vec<_>>(),
             values
@@ -220,7 +220,7 @@ fn dead_user_cleanup_keeps_shared_live_dependencies_and_the_queried_root() {
     let zero = module.add_integer_constant(Type::Integer(64), 0).unwrap();
     module.set_operand(slot, zero).unwrap();
     assert_eq!(module.remove_dead_constant_users(root), Ok(2));
-    assert!(module.value(root).unwrap().uses().is_empty());
+    assert!(module.uses(root).unwrap().is_empty());
     assert!(module.value(one).is_ok());
     assert!(module.value(zero).is_ok());
     assert_eq!(module.remove_dead_constant_users(one), Ok(0));
@@ -291,7 +291,7 @@ fn removing_dead_blockaddresses_enables_checked_block_deletion() {
 fn large_repeated_inputs_keep_surviving_use_order_and_deep_cleanup_is_iterative() {
     let mut module = llvm_parse::parse_module("@pin = global i32 0\n").unwrap();
     let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
-    let before = module.value(zero).unwrap().uses().to_vec();
+    let before = module.uses(zero).unwrap().to_vec();
     let array = module
         .add_aggregate_constant(
             Type::Array {
@@ -302,7 +302,7 @@ fn large_repeated_inputs_keep_surviving_use_order_and_deep_cleanup_is_iterative(
         )
         .unwrap();
     module.erase_constant(array).unwrap();
-    assert_eq!(module.value(zero).unwrap().uses(), before);
+    assert_eq!(module.uses(zero).unwrap(), before);
     module.verify().unwrap();
     let mut module = llvm_parse::parse_module("@root = external global i8\n").unwrap();
     let root = pointer(&module, "root");
@@ -313,7 +313,7 @@ fn large_repeated_inputs_keep_surviving_use_order_and_deep_cleanup_is_iterative(
             .unwrap();
     }
     assert_eq!(module.remove_dead_constant_users(root), Ok(512));
-    assert!(module.value(root).unwrap().uses().is_empty());
+    assert!(module.uses(root).unwrap().is_empty());
     assert!(matches!(module.value(next), Err(IrError::InvalidHandle)));
     module.verify().unwrap();
 }
@@ -332,8 +332,8 @@ fn teardown_accepts_unfilled_inputs_and_invalidates_hints_targeting_erased_value
         .unwrap();
     module.erase_constant(sum).unwrap();
     assert!(!module.use_list_order_is_active(hint).unwrap());
-    assert!(module.value(two).unwrap().uses().is_empty());
-    assert!(module.value(three).unwrap().uses().is_empty());
+    assert!(module.uses(two).unwrap().is_empty());
+    assert!(module.uses(three).unwrap().is_empty());
     assert!(matches!(
         module.value(two).unwrap().constant,
         Some(Constant::Integer(_))

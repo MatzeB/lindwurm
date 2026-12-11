@@ -25,7 +25,7 @@ fn arithmetic_rewrite_keeps_result_debug_records_slots_and_position() {
     let positions = module.block(block).unwrap().instructions().to_vec();
     let instruction = positions[0];
     let result = module.instruction(instruction).unwrap().result.unwrap();
-    let result_uses = module.value(result).unwrap().uses().to_vec();
+    let result_uses = module.uses(result).unwrap().to_vec();
     let original_data = module.instruction(instruction).unwrap().data().clone();
     let slots = module.instruction(instruction).unwrap().operands().to_vec();
     let original_values: Vec<_> = slots
@@ -57,7 +57,7 @@ fn arithmetic_rewrite_keeps_result_debug_records_slots_and_position() {
         Some(result)
     );
     assert_eq!(module.name_str(result).unwrap(), Some("r"));
-    assert_eq!(module.value(result).unwrap().uses(), result_uses);
+    assert_eq!(module.uses(result).unwrap(), result_uses);
     assert_eq!(module.instruction(instruction).unwrap().operands(), slots);
     assert_eq!(module.block(block).unwrap().instructions(), positions);
     assert_eq!(
@@ -125,8 +125,8 @@ fn rejected_rewrites_restore_links_use_order_metadata_and_property_state() {
     let id = module.block(f.blocks()[0]).unwrap().instructions()[0];
     let before = stable(&module);
     let slots = module.instruction(id).unwrap().operands().to_vec();
-    let x_uses = module.value(x).unwrap().uses().to_vec();
-    let y_uses = module.value(y).unwrap().uses().to_vec();
+    let x_uses = module.uses(x).unwrap().to_vec();
+    let y_uses = module.uses(y).unwrap().to_vec();
     let boolean = module
         .add_constant_value(Type::Integer(1), llparse::llvm_ir::Constant::Bool(true))
         .unwrap();
@@ -176,8 +176,8 @@ fn rejected_rewrites_restore_links_use_order_metadata_and_property_state() {
             Err(error)
         );
         assert_eq!(module.instruction(id).unwrap().operands(), slots);
-        assert_eq!(module.value(x).unwrap().uses(), x_uses);
-        assert_eq!(module.value(y).unwrap().uses(), y_uses);
+        assert_eq!(module.uses(x).unwrap(), x_uses);
+        assert_eq!(module.uses(y).unwrap(), y_uses);
         assert!(module.use_list_order_is_active(order).unwrap());
         assert_eq!(stable(&module), before);
     }

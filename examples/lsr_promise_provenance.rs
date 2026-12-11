@@ -198,21 +198,15 @@ impl Snapshot {
                         constant_inputs,
                         uses: inst
                             .result
-                            .map(|value| {
-                                module
-                                    .value(value)
-                                    .map(|v| v.uses().iter().copied().collect())
-                            })
+                            .map(|value| module.uses(value).map(|uses| uses.collect()))
                             .transpose()?
                             .unwrap_or_default(),
                         use_sites: inst
                             .result
                             .map(|value| {
                                 module
-                                    .value(value)?
-                                    .uses()
-                                    .iter()
-                                    .map(|&slot| {
+                                    .uses(value)?
+                                    .map(|slot| {
                                         let operand = module.operand(slot)?;
                                         Ok((operand.owner, operand.index))
                                     })
@@ -286,7 +280,7 @@ impl Snapshot {
             return Ok(false);
         };
         let mut remaining = source.use_sites.clone();
-        for &slot in module.value(value)?.uses() {
+        for slot in module.uses(value)? {
             let operand = module.operand(slot)?;
             if remaining.remove(&(operand.owner, operand.index)) {
                 continue;
@@ -319,7 +313,7 @@ impl Snapshot {
         let Some(value) = module.instruction(id)?.result else {
             return Ok(false);
         };
-        for &slot in module.value(value)?.uses() {
+        for slot in module.uses(value)? {
             let operand = module.operand(slot)?;
             if !source.use_sites.contains(&(operand.owner, operand.index)) {
                 return Ok(false);
@@ -369,7 +363,7 @@ impl Snapshot {
         if let ValueKind::Instruction(id) = module.value(value)?.kind
             && module.instruction(id)?.parent == block
         {
-            if !phis.contains(&id) || module.value(value)?.uses().len() != 1 {
+            if !phis.contains(&id) || module.uses(value)?.len() != 1 {
                 return Ok(None);
             }
             for (index, pair) in inputs(module, id)?.chunks_exact(2).enumerate() {
@@ -483,7 +477,7 @@ impl Snapshot {
             }
         }
         let mut remaining = source.use_sites.clone();
-        for &slot in module.value(value)?.uses() {
+        for slot in module.uses(value)? {
             let operand = module.operand(slot)?;
             let site = (operand.owner, operand.index);
             let OperandOwner::Instruction(user) = operand.owner else {
@@ -711,7 +705,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             let source = snapshot.instructions.get(&id);
             let uses_unchanged = if let (Some(source), Some(value)) = (source, inst.result) {
-                source.uses == module.value(value)?.uses().iter().copied().collect()
+                source.uses == module.uses(value)?.collect()
             } else {
                 false
             };
@@ -741,7 +735,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         })
                         .collect();
                     let mut after = Vec::new();
-                    for &slot in module.value(value)?.uses() {
+                    for slot in module.uses(value)? {
                         let operand = module.operand(slot)?;
                         if let OperandOwner::Instruction(user) = operand.owner {
                             let instruction = module.instruction(user)?;

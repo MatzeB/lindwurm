@@ -40,11 +40,11 @@ fn native_arguments_retain_order_duplicates_types_and_value_uses() {
         .unwrap();
     assert_eq!(module.debug_argument_list(list), Ok(Some(vec![x, wide, x])));
     let old = slots(&module, list);
-    assert_eq!(module.value(x).unwrap().uses(), &[old[0], old[2]]);
+    assert_eq!(module.uses(x).unwrap(), &[old[0], old[2]]);
     module.set_debug_argument_list(list, &[wide, x]).unwrap();
     assert_eq!(slots(&module, list), old[..2]);
     assert!(module.operand(old[2]).is_err());
-    assert_eq!(module.value(x).unwrap().uses(), &[old[1]]);
+    assert_eq!(module.uses(x).unwrap(), &[old[1]]);
     assert_eq!(module.debug_argument_list(list), Ok(Some(vec![wide, x])));
     assert_eq!(
         module.metadata_users(list).unwrap(),
@@ -63,8 +63,8 @@ fn native_arguments_retain_order_duplicates_types_and_value_uses() {
     assert_eq!(format!("{module:?}"), before);
     module.set_debug_argument_list(list, &[]).unwrap();
     assert_eq!(module.debug_argument_list(list), Ok(Some(vec![])));
-    assert!(module.value(x).unwrap().uses().is_empty());
-    assert!(module.value(wide).unwrap().uses().is_empty());
+    assert!(module.uses(x).unwrap().is_empty());
+    assert!(module.uses(wide).unwrap().is_empty());
     stable(&module);
 }
 

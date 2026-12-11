@@ -259,10 +259,10 @@ pub fn simplify_lsr_maximum_bounds(
             .instruction(rewrite.select)?
             .result
             .ok_or(IrError::BrokenLink)?;
-        if module.value(select_value)?.uses().is_empty() {
+        if module.uses(select_value)?.is_empty() {
             module.erase_instruction(rewrite.select)?;
         }
-        if module.value(select_condition)?.uses().is_empty()
+        if module.uses(select_condition)?.is_empty()
             && let Some(id) = instruction(module, select_condition)?
         {
             module.erase_instruction(id)?;

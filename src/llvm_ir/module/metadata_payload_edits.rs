@@ -124,13 +124,7 @@ impl Module {
             .collect::<Result<Vec<_>, _>>()?;
         for &(slot, operand) in &original_operands {
             if let Some(value) = operand.value
-                && self
-                    .value(value)?
-                    .uses()
-                    .iter()
-                    .filter(|&&use_id| use_id == slot)
-                    .count()
-                    != 1
+                && self.uses(value)?.filter(|&use_id| use_id == slot).count() != 1
             {
                 return Err(IrError::BrokenLink);
             }
@@ -155,15 +149,13 @@ impl Module {
         {
             original_uses
                 .entry(value)
-                .or_insert_with(|| self.values[value.slot()].uses.clone());
+                .or_insert_with(|| self.save_uses(value));
         }
         let changed = original.distinct != distinct
             || original.data.as_ref() != Some(&data)
             || !changes.is_empty();
         for &value in original_uses.keys() {
-            self.values[value.slot()]
-                .uses
-                .retain(|slot| !detached.contains(slot));
+            self.retain_uses(value, |slot| !detached.contains(slot));
         }
         for slot in removed {
             self.operands[slot.slot()] = None;
@@ -173,7 +165,7 @@ impl Module {
         }
         for &(slot, value) in &changes {
             self.operands[slot.slot()].as_mut().unwrap().value = Some(value);
-            self.values[value.slot()].uses.push(slot);
+            self.link_use(value, slot);
         }
         self.metadata_nodes[id.slot()].distinct = distinct;
         self.metadata_nodes[id.slot()].data = Some(data);
@@ -212,8 +204,8 @@ impl Module {
             for (slot, operand) in original_operands {
                 self.operands[slot.slot()] = Some(operand);
             }
-            for (value, uses) in original_uses {
-                self.values[value.slot()].uses = uses;
+            for (_, uses) in original_uses {
+                self.restore_uses(uses);
             }
             return Err(error);
         }

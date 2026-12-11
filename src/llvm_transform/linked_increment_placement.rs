@@ -144,7 +144,7 @@ pub fn place_lsr_increments(
         }
         let dominance = module.dominance_info(function)?;
         let mut dominates = true;
-        for &slot in module.value(increment)?.uses() {
+        for slot in module.uses(increment)? {
             if !matches!(module.operand(slot)?.owner, OperandOwner::Instruction(_))
                 || !dominance.insertion_point_dominates_use(position, slot)?
             {

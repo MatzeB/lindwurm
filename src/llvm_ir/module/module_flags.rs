@@ -391,13 +391,7 @@ impl Module {
                 if slot.owner != OperandOwner::Metadata(node)
                     || slot.index != index
                     || self.value(value)?.ty != *ty
-                    || self
-                        .value(value)?
-                        .uses()
-                        .iter()
-                        .filter(|&&s| s == *operand)
-                        .count()
-                        != 1
+                    || self.uses(value)?.filter(|&s| s == *operand).count() != 1
                 {
                     return Err(IrError::BrokenLink);
                 }
@@ -502,8 +496,10 @@ impl Module {
             owner: OperandOwner::Metadata(node),
             index,
             value: Some(value),
+            next: Link::NONE,
+            prev: Link::NONE,
         }));
-        self.values[value.slot()].uses.push(slot);
+        self.link_use(value, slot);
         slot
     }
 
@@ -513,10 +509,10 @@ impl Module {
             return;
         }
         if let Some(previous) = previous {
-            self.values[previous.slot()].uses.retain(|&s| s != slot);
+            self.unlink_use(previous, slot);
         }
         self.operands[slot.slot()].as_mut().unwrap().value = Some(value);
-        self.values[value.slot()].uses.push(slot);
+        self.link_use(value, slot);
     }
 
     fn commit_module_flag_value(
@@ -540,7 +536,7 @@ impl Module {
         }
         if let Some(slot) = old_slot {
             if let Some(value) = self.operands[slot.slot()].as_ref().unwrap().value {
-                self.values[value.slot()].uses.retain(|&s| s != slot);
+                self.unlink_use(value, slot);
             }
             self.operands[slot.slot()] = None;
         }
@@ -573,7 +569,7 @@ mod tests {
             .unwrap()
             .nth(1)
             .unwrap();
-        module.values[one.slot()].uses.retain(|&s| s != slot);
+        module.unlink_use(one, slot);
         let before = format!("{module:?}");
         assert_eq!(
             module.rewrite_module_flag(

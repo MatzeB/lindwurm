@@ -157,7 +157,7 @@ fn a_selected_declaration_set_can_drop_internal_prefix_cycles_and_preserve_input
     for slot in [pa, pb, data] {
         assert!(matches!(module.operand(slot), Err(IrError::InvalidHandle)));
     }
-    assert!(module.value(zero).unwrap().uses().is_empty());
+    assert!(module.uses(zero).unwrap().is_empty());
     assert_eq!(
         module.add_integer_constant(Type::Integer(32), 0).unwrap(),
         zero
@@ -183,7 +183,7 @@ fn failures_and_empty_sets_preserve_declarations_operands_names_and_active_hints
     let text = stable(&module);
     let values: Vec<_> = module
         .values()
-        .map(|(id, v)| (id, v.kind, v.ty, v.uses().to_vec()))
+        .map(|(id, v)| (id, v.kind, v.ty, module.uses(id).unwrap().to_vec()))
         .collect();
     let operands: Vec<_> = module.operands().map(|(id, op)| (id, *op)).collect();
     let mut other = Module::new();
@@ -201,7 +201,7 @@ fn failures_and_empty_sets_preserve_declarations_operands_names_and_active_hints
         assert_eq!(
             module
                 .values()
-                .map(|(id, v)| (id, v.kind, v.ty, v.uses().to_vec()))
+                .map(|(id, v)| (id, v.kind, v.ty, module.uses(id).unwrap().to_vec()))
                 .collect::<Vec<_>>(),
             values
         );

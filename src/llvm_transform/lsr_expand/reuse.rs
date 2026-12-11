@@ -199,7 +199,7 @@ impl ExpansionInputs {
                 .collect();
             for phi in phis {
                 let value = module.instruction(phi)?.result.ok_or(IrError::InvalidPhi)?;
-                if module.value(value)?.uses().is_empty() {
+                if module.uses(value)?.is_empty() {
                     continue;
                 }
                 let mut increments = HashSet::default();

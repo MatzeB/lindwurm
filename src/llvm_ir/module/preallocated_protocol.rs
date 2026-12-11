@@ -294,7 +294,7 @@ impl Module {
             && let Some(token) = self.instruction(id)?.result
         {
             let mut checked = HashSet::default();
-            for &slot in self.value(token)?.uses() {
+            for slot in self.uses(token)? {
                 if view.input(self, slot)? != Some(token) {
                     continue;
                 }

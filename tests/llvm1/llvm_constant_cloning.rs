@@ -202,14 +202,14 @@ fn late_invalid_gep_restores_new_constants_existing_uses_and_active_hints() {
     m.set_use_list_target(hint, UseListTarget::Value(x))
         .unwrap();
     assert!(m.use_list_order_is_active(hint).unwrap());
-    let old_uses = m.value(existing).unwrap().uses().to_vec();
+    let old_uses = m.uses(existing).unwrap().to_vec();
     let before = format!("{m:?}");
     assert!(
         m.clone_constants_with_values(&[root, gep], &[(null, poison), (one, bad)])
             .is_err()
     );
     assert_eq!(format!("{m:?}"), before);
-    assert_eq!(m.value(existing).unwrap().uses(), old_uses);
+    assert_eq!(m.uses(existing).unwrap(), old_uses);
     assert!(m.use_list_order_is_active(hint).unwrap());
     stable(&m);
 }

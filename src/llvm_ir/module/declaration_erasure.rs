@@ -66,7 +66,7 @@ impl Module {
             return Err(IrError::LiveUses);
         }
         for &value in &values {
-            for &slot in self.value(value)?.uses() {
+            for slot in self.checked_uses(value)? {
                 let operand = self.operand(slot)?;
                 if operand.value != Some(value) {
                     return Err(IrError::BrokenLink);
@@ -105,7 +105,7 @@ impl Module {
         }
         for (&input, removed) in &disconnect {
             let mut found = HashSet::default();
-            for &slot in self.value(input)?.uses() {
+            for slot in self.checked_uses(input)? {
                 if removed.contains(&slot) && !found.insert(slot) {
                     return Err(IrError::BrokenLink);
                 }
@@ -122,9 +122,7 @@ impl Module {
             }
         }
         for (input, removed) in disconnect {
-            self.values[input.slot()]
-                .uses
-                .retain(|slot| !removed.contains(slot));
+            self.retain_uses(input, |slot| !removed.contains(slot));
         }
         for slot in slots {
             self.operands[slot.slot()] = None;
@@ -174,9 +172,9 @@ mod tests {
                 .reserve_use_list_order(Some(first), vec![1, 0])
                 .unwrap();
             if duplicate {
-                module.values[one.slot()].uses.push(slot);
+                module.link_use(one, slot);
             } else {
-                module.values[one.slot()].uses.clear();
+                module.clear_uses(one);
             }
             let names = module.names.clone();
             let symbols = module.global_names.clone();
@@ -185,7 +183,7 @@ mod tests {
             let values: Vec<_> = module
                 .values
                 .iter()
-                .map(|v| (v.kind, v.uses.clone()))
+                .map(|v| (v.kind, module.use_list(v.uses).to_vec()))
                 .collect();
             assert_eq!(
                 module.erase_function_declarations(&[first, second]),
@@ -201,7 +199,7 @@ mod tests {
                 module
                     .values
                     .iter()
-                    .map(|v| (v.kind, v.uses.clone()))
+                    .map(|v| (v.kind, module.use_list(v.uses).to_vec()))
                     .collect::<Vec<_>>(),
                 values
             );

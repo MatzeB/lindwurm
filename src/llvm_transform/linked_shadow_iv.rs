@@ -371,12 +371,7 @@ pub fn reduce_shadow_induction_in_loop(
             .instruction(plan.cast)?
             .result
             .ok_or(IrError::BrokenLink)?;
-        let assignments: Vec<_> = module
-            .value(original)?
-            .uses()
-            .iter()
-            .map(|&slot| (slot, shadow))
-            .collect();
+        let assignments: Vec<_> = module.uses(original)?.map(|slot| (slot, shadow)).collect();
         module.set_function_operands_and_verify(function, &assignments)?;
         Ok((phi, increment))
     })();

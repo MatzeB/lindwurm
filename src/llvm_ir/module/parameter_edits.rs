@@ -113,7 +113,7 @@ impl Module {
             .map(|(_, &id)| id)
             .collect();
         for &argument in &removed {
-            if !self.value(argument)?.uses.is_empty() {
+            if !self.uses(argument)?.is_empty() {
                 return Err(IrError::LiveUses);
             }
         }

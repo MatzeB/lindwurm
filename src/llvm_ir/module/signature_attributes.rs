@@ -59,7 +59,7 @@ impl Module {
             if !seen.insert(value) {
                 continue;
             }
-            for &slot in self.value(value)?.uses() {
+            for slot in self.uses(value)? {
                 if let OperandOwner::Constant(owner) = self.operand(slot)?.owner {
                     pending.push(owner);
                 }

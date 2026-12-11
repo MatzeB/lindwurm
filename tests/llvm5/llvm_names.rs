@@ -95,14 +95,14 @@ fn local_name_collisions_print_uniquely_without_changing_debug_names_or_uses() {
         module.set_name(value, Some("x".into())).unwrap();
     }
     module.set_name(args[2], Some("x.1".into())).unwrap();
-    let uses = module.value(args[0]).unwrap().uses().to_vec();
+    let uses = module.uses(args[0]).unwrap().to_vec();
     let output = stable(&module);
     assert!(output.contains("define i32 @f(i32 %x, i32 %x.2, i32 %x.1)"));
     assert!(output.contains("x.3:\n  %x.4 = add i32 %x, %x.2\n  %x.5 = add i32 %x.4, %x.1"));
     for value in [args[0], args[1], block_value, results[0], results[1]] {
         assert_eq!(module.name_str(value).unwrap(), Some("x"));
     }
-    assert_eq!(module.value(args[0]).unwrap().uses(), uses);
+    assert_eq!(module.uses(args[0]).unwrap(), uses);
 }
 
 #[test]
@@ -178,7 +178,7 @@ fn rejected_intrinsic_renames_preserve_symbol_lookup_names_and_call_uses() {
         .unwrap();
     let ordinary = module.named_global(b"ordinary").unwrap();
     let before = stable(&module);
-    let uses = module.value(statepoint).unwrap().uses().to_vec();
+    let uses = module.uses(statepoint).unwrap().to_vec();
     for name in [None, Some("renamed".into()), Some("ordinary".into())] {
         assert_eq!(
             module.set_name(statepoint, name),
@@ -191,7 +191,7 @@ fn rejected_intrinsic_renames_preserve_symbol_lookup_names_and_call_uses() {
         assert_eq!(module.named_global(b"ordinary"), Some(ordinary));
         assert_eq!(module.named_global(b"ordinary.1"), None);
         assert_eq!(module.named_global(b"renamed"), None);
-        assert_eq!(module.value(statepoint).unwrap().uses(), uses);
+        assert_eq!(module.uses(statepoint).unwrap(), uses);
         assert_eq!(stable(&module), before);
     }
     module

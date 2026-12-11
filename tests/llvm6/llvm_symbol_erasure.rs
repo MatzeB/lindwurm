@@ -64,7 +64,7 @@ fn mixed_function_variable_alias_and_ifunc_sets_retire_with_stable_survivors() {
     for id in functions {
         assert!(module.function(id).is_err());
     }
-    assert_eq!(module.value(external).unwrap().uses(), &[retained_use]);
+    assert_eq!(module.uses(external).unwrap(), &[retained_use]);
     assert_eq!(
         module.globals().map(|(id, _)| id).collect::<Vec<_>>(),
         [keep]
@@ -135,7 +135,7 @@ fn outside_users_pin_the_entire_selection_without_changing_links_or_names() {
             .collect();
         let uses: Vec<_> = values
             .iter()
-            .map(|&v| module.value(v).unwrap().uses().to_vec())
+            .map(|&v| module.uses(v).unwrap().to_vec())
             .collect();
         let items = module.items().to_vec();
         let before = stable(&module);
@@ -143,7 +143,7 @@ fn outside_users_pin_the_entire_selection_without_changing_links_or_names() {
         assert_eq!(module.items(), items);
         assert_eq!(stable(&module), before);
         for (&value, uses) in values.iter().zip(&uses) {
-            assert_eq!(module.value(value).unwrap().uses(), uses);
+            assert_eq!(module.uses(value).unwrap(), uses);
         }
     }
 }
@@ -165,8 +165,8 @@ fn erasing_aliases_and_ifuncs_unlinks_targets_and_preserves_their_definitions() 
         module.erase_indirect_symbols(&[ids[2], ids[1], ids[0], ids[2]]),
         Ok(3)
     );
-    assert!(module.value(data).unwrap().uses().is_empty());
-    assert!(module.value(resolver).unwrap().uses().is_empty());
+    assert!(module.uses(data).unwrap().is_empty());
+    assert!(module.uses(resolver).unwrap().is_empty());
     for slot in slots {
         assert!(module.operand(slot).is_err());
     }

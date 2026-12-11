@@ -263,10 +263,8 @@ mod tests {
         let low = module.operand(slots[0]).unwrap().value.unwrap();
         let high = module.operand(slots[1]).unwrap().value.unwrap();
         module.operands[slots[1].slot()].as_mut().unwrap().value = Some(low);
-        module.values[high.slot()]
-            .uses
-            .retain(|&slot| slot != slots[1]);
-        module.values[low.slot()].uses.push(slots[1]);
+        module.unlink_use(high, slots[1]);
+        module.link_use(low, slots[1]);
         module.verify_links().unwrap();
         assert_eq!(module.verify(), Err(IrError::InvalidRangeMetadata));
     }

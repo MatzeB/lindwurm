@@ -22,7 +22,7 @@ impl Module {
             if !seen.insert(value) {
                 continue;
             }
-            for &slot in self.value(value)?.uses() {
+            for slot in self.uses(value)? {
                 let operand = self.operand(slot)?;
                 if operand.value != Some(value) {
                     return Err(IrError::BrokenLink);
@@ -297,7 +297,7 @@ mod tests {
         let symbol = module.indirect_symbol(alias).unwrap();
         let (value, slot) = (symbol.value, symbol.target);
         module.operands[slot.slot()].as_mut().unwrap().value = Some(value);
-        module.values[value.slot()].uses.push(slot);
+        module.link_use(value, slot);
         module.verify_links().unwrap();
         let before = format!("{module:?}");
         assert_eq!(module.alias_aliasee_object(alias), Ok(None));

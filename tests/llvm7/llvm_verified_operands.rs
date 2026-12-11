@@ -55,8 +55,8 @@ fn related_pointer_compare_operands_commit_against_their_final_integer_types() {
     assert_eq!(format!("{m:?}"), before);
     m.set_operands_and_verify(&[(slots[0], one), (slots[1], zero)])
         .unwrap();
-    assert_eq!(m.value(one).unwrap().uses(), &[slots[0]]);
-    assert_eq!(m.value(zero).unwrap().uses(), &[slots[1]]);
+    assert_eq!(m.uses(one).unwrap(), &[slots[0]]);
+    assert_eq!(m.uses(zero).unwrap(), &[slots[1]]);
     m.verify().unwrap();
 }
 #[test]

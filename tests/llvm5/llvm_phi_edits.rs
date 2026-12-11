@@ -31,7 +31,7 @@ fn replacing_parallel_inputs_preserves_phi_identity_flags_metadata_and_slots() {
     let data = original.data().clone();
     let metadata = original.metadata().to_vec();
     let result = original.result.unwrap();
-    let result_uses = module.value(result).unwrap().uses().to_vec();
+    let result_uses = module.uses(result).unwrap().to_vec();
     let before = stable(&module);
     let x_uses = module.value_uses(x).unwrap();
     module
@@ -49,7 +49,7 @@ fn replacing_parallel_inputs_preserves_phi_identity_flags_metadata_and_slots() {
     assert_eq!(current.data(), data);
     assert_eq!(current.metadata(), metadata);
     assert_eq!(module.name_str(result).unwrap(), Some("result"));
-    assert_eq!(module.value(result).unwrap().uses(), result_uses);
+    assert_eq!(module.uses(result).unwrap(), result_uses);
     assert!(module.value_uses(x).unwrap().is_empty());
     assert_eq!(module.value_uses(y).unwrap().len(), 2);
     assert!(!module.use_list_order_is_active(order).unwrap());

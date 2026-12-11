@@ -172,7 +172,7 @@ pub(super) fn compared_invariant(
     for _ in 0..4 {
         let mut upper = Vec::new();
         for &value in &frontier {
-            let uses: Vec<_> = analysis.module().value(value)?.uses().to_vec();
+            let uses: Vec<_> = analysis.module().uses(value)?.to_vec();
             for slot in uses {
                 let OperandOwner::Instruction(user_id) = analysis.module().operand(slot)?.owner
                 else {

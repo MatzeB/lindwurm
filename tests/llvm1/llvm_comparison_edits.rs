@@ -137,7 +137,7 @@ fn native_comparison_edits_preserve_flags_results_metadata_and_operand_slots() {
     let order = module.functions().next().unwrap().1.use_list_orders()[0];
     for &id in &instructions {
         let result = module.instruction(id).unwrap().result;
-        let result_uses = module.value(result.unwrap()).unwrap().uses().to_vec();
+        let result_uses = module.uses(result.unwrap()).unwrap().to_vec();
         let metadata = module.instruction(id).unwrap().metadata().to_vec();
         let slots = module.instruction(id).unwrap().operands().to_vec();
         let values: Vec<_> = slots
@@ -156,7 +156,7 @@ fn native_comparison_edits_preserve_flags_results_metadata_and_operand_slots() {
         assert_eq!(module.operand(slots[0]).unwrap().value, values[1]);
         assert_eq!(module.operand(slots[1]).unwrap().value, values[0]);
         assert_eq!(module.instruction(id).unwrap().result, result);
-        assert_eq!(module.value(result.unwrap()).unwrap().uses(), result_uses);
+        assert_eq!(module.uses(result.unwrap()).unwrap(), result_uses);
         assert_eq!(module.instruction(id).unwrap().metadata(), metadata);
     }
     assert!(
@@ -254,13 +254,13 @@ fn missing_predicates_inputs_and_wrong_kinds_fail_without_edits() {
     let slots = module.instruction(compare).unwrap().operands().to_vec();
     module.set_operand(slots[0], left).unwrap();
     let original = module.instruction(compare).unwrap().data().clone();
-    let uses = module.value(left).unwrap().uses().to_vec();
+    let uses = module.uses(left).unwrap().to_vec();
     assert_eq!(
         module.swap_comparison_operands(compare),
         Err(IrError::BrokenLink)
     );
     assert_eq!(module.instruction(compare).unwrap().data(), original);
-    assert_eq!(module.value(left).unwrap().uses(), uses);
+    assert_eq!(module.uses(left).unwrap(), uses);
     assert!(module.operand(slots[1]).unwrap().value.is_none());
     module.set_operand(slots[1], right).unwrap();
     let ret = module
@@ -313,7 +313,7 @@ fn constant_predicate_transforms_build_new_constants_without_changing_old_users(
         .unwrap()
         .value
         .unwrap();
-    let old_uses = module.value(old).unwrap().uses().to_vec();
+    let old_uses = module.uses(old).unwrap().to_vec();
     let predicate = ConstantPredicate::Integer(I::Ult);
     let swapped = module
         .add_compare_constant(predicate.swapped(), [globals[1].0, globals[0].0])
@@ -329,7 +329,7 @@ fn constant_predicate_transforms_build_new_constants_without_changing_old_users(
             .set_operand(module.global(global).unwrap().initializer.unwrap(), value)
             .unwrap();
     }
-    assert_eq!(module.value(old).unwrap().uses(), old_uses);
+    assert_eq!(module.uses(old).unwrap(), old_uses);
     assert!(matches!(
         module.value(old).unwrap().constant,
         Some(Constant::Compare {

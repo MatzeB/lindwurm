@@ -58,7 +58,7 @@ fn function_local_constant_lowering_keeps_shared_globals_and_other_functions() {
     let layout = DataLayout::for_module_with_default(&module, x86_default_data_layout());
     let initializer_slot = module.globals().nth(1).unwrap().1.initializer.unwrap();
     let original = module.operand(initializer_slot).unwrap().value.unwrap();
-    assert_eq!(module.value(original).unwrap().uses().len(), 3);
+    assert_eq!(module.uses(original).unwrap().len(), 3);
     assert!(lower_scalar_geps(&mut module, function, &layout).unwrap());
     assert_eq!(
         module.operand(initializer_slot).unwrap().value,
@@ -100,7 +100,7 @@ fn zero_offset_replacement_updates_debug_and_metadata_uses() {
     assert!(output.contains("#dbg_value(ptr %p,"));
     assert!(output.contains("ret ptr %p"));
     let (_, function) = module.functions().next().unwrap();
-    assert!(module.value(function.arguments()[0]).unwrap().uses().len() >= 2);
+    assert!(module.uses(function.arguments()[0]).unwrap().len() >= 2);
 }
 
 #[test]

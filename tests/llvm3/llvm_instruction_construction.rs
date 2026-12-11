@@ -62,9 +62,9 @@ fn complete_native_instructions_have_typed_properties_and_reciprocal_uses() {
             &[result],
         )
         .unwrap();
-    assert_eq!(module.value(x).unwrap().uses().len(), 2);
-    assert_eq!(module.value(product).unwrap().uses().len(), 1);
-    assert_eq!(module.value(result).unwrap().uses().len(), 1);
+    assert_eq!(module.uses(x).unwrap().len(), 2);
+    assert_eq!(module.uses(product).unwrap().len(), 1);
+    assert_eq!(module.uses(result).unwrap().len(), 1);
     let text = stable(&module);
     assert!(text.contains("mul nsw i32 %x, %x"));
     assert!(text.contains("call i32 @callee(i32 %product)"));
@@ -142,7 +142,7 @@ fn rejected_insertions_preserve_names_order_uses_and_use_list_hints() {
     let order = f.use_list_orders()[0];
     let anchor = module.block(block).unwrap().instructions()[1];
     let items = module.block(block).unwrap().items().to_vec();
-    let uses = module.value(x).unwrap().uses().to_vec();
+    let uses = module.uses(x).unwrap().to_vec();
     let before = stable(&module);
     for (opcode, result, data, values, expected) in [
         (
@@ -172,7 +172,7 @@ fn rejected_insertions_preserve_names_order_uses_and_use_list_hints() {
             Err(expected)
         );
         assert_eq!(module.block(block).unwrap().items(), items);
-        assert_eq!(module.value(x).unwrap().uses(), uses);
+        assert_eq!(module.uses(x).unwrap(), uses);
         assert!(module.use_list_order_is_active(order).unwrap());
         assert_eq!(stable(&module), before);
     }
@@ -206,7 +206,7 @@ fn rejected_insertions_preserve_names_order_uses_and_use_list_hints() {
         ),
         Err(IrError::CrossFunction)
     );
-    assert!(module.value(other).unwrap().uses().is_empty());
+    assert!(module.uses(other).unwrap().is_empty());
     let other_block = module.append_block(other_function, None).unwrap(); // Still staged during insertion below.
     let inserted = module
         .insert_instruction_with_operands_before(

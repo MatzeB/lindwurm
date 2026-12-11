@@ -65,7 +65,7 @@ fn metadata_and_flags_are_distinct_poison_sources_and_keep_other_promises() {
         .collect();
     let uses: Vec<_> = module
         .values()
-        .map(|(id, v)| (id, v.uses().to_vec()))
+        .map(|(id, _)| (id, module.uses(id).unwrap().to_vec()))
         .collect();
     assert_eq!(module.drop_poison_generating_metadata(ids[0]), Ok(true));
     assert_eq!(
@@ -110,7 +110,7 @@ fn metadata_and_flags_are_distinct_poison_sources_and_keep_other_promises() {
     assert_eq!(
         module
             .values()
-            .map(|(id, v)| (id, v.uses().to_vec()))
+            .map(|(id, _)| (id, module.uses(id).unwrap().to_vec()))
             .collect::<Vec<_>>(),
         uses
     );

@@ -74,14 +74,14 @@ fn literal_array_forms_follow_current_links_without_rewriting_the_graph() {
         let value = initializer(&module);
         let before = llvm_print::print_module(&module).unwrap();
         let constant = module.value(value).unwrap().constant.clone();
-        let uses = module.value(value).unwrap().uses().to_vec();
+        let uses = module.uses(value).unwrap().to_vec();
         assert_eq!(
             module.array_constant_form(value),
             Ok(expected),
             "{ty} {spelling}"
         );
         assert_eq!(module.value(value).unwrap().constant, constant);
-        assert_eq!(module.value(value).unwrap().uses(), uses);
+        assert_eq!(module.uses(value).unwrap(), uses);
         assert_eq!(llvm_print::print_module(&module).unwrap(), before);
     }
 }
@@ -114,7 +114,7 @@ fn array_element_edits_revalidate_filter_users_and_restore_failed_transactions()
     };
     let slots = slots.clone();
     let zero = module.operand(slots[0]).unwrap().value.unwrap();
-    let original_uses = module.value(zero).unwrap().uses().to_vec();
+    let original_uses = module.uses(zero).unwrap().to_vec();
     let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
     let undef = module
         .add_constant_value(Type::Integer(32), Constant::Undef)
@@ -128,9 +128,9 @@ fn array_element_edits_revalidate_filter_users_and_restore_failed_transactions()
         module.set_operands(&[(slots[0], undef), (slots[1], undef)]),
         Err(IrError::InvalidException)
     );
-    assert_eq!(module.value(zero).unwrap().uses(), original_uses);
-    assert!(module.value(one).unwrap().uses().is_empty());
-    assert!(module.value(undef).unwrap().uses().is_empty());
+    assert_eq!(module.uses(zero).unwrap(), original_uses);
+    assert!(module.uses(one).unwrap().is_empty());
+    assert!(module.uses(undef).unwrap().is_empty());
     assert_eq!(module.array_constant_form(array), Ok(Zero));
     assert_eq!(llvm_print::print_module(&module).unwrap(), before);
     module.set_operand(slots[0], undef).unwrap();

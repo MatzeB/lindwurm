@@ -268,7 +268,7 @@ fn address_taken(
     size: i128,
     visited: &mut HashSet<ValueId>,
 ) -> Result<bool> {
-    for &use_id in ir(module.value(value))?.uses() {
+    for use_id in ir(module.uses(value))? {
         let operand = ir(module.operand(use_id))?;
         let OperandOwner::Instruction(user) = operand.owner else {
             continue;
