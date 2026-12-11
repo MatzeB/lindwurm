@@ -224,17 +224,14 @@ impl Module {
         {
             original_uses
                 .entry(value)
-                .or_insert_with(|| self.values[value.slot].uses.clone());
+                .or_insert_with(|| self.values[value.slot()].uses.clone());
         }
         let arena_length = self.operands.len();
         let new_slots = slots
             .iter()
             .map(|slot| {
                 slot.unwrap_or_else(|| {
-                    let slot = OperandId {
-                        module: self.id,
-                        slot: self.operands.len(),
-                    };
+                    let slot = OperandId::new(self.id, self.operands.len());
                     self.operands.push(None);
                     slot
                 })
@@ -242,22 +239,22 @@ impl Module {
             .collect::<Vec<_>>();
         for &(slot, operand) in &old_operands {
             if let Some(value) = operand.value {
-                self.values[value.slot]
+                self.values[value.slot()]
                     .uses
                     .retain(|&use_id| use_id != slot);
             }
-            self.operands[slot.slot] = None;
+            self.operands[slot.slot()] = None;
         }
         for (index, (&slot, &value)) in new_slots.iter().zip(values).enumerate() {
-            self.operands[slot.slot] = Some(Operand {
+            self.operands[slot.slot()] = Some(Operand {
                 owner: OperandOwner::Instruction(id),
                 index,
                 value: Some(value),
             });
-            self.values[value.slot].uses.push(slot);
+            self.values[value.slot()].uses.push(slot);
         }
-        let original = self.instructions[id.slot].take().unwrap();
-        self.instructions[id.slot] = Some(Instruction {
+        let original = self.instructions[id.slot()].take().unwrap();
+        self.instructions[id.slot()] = Some(Instruction {
             opcode,
             data,
             operands: new_slots,
@@ -274,13 +271,13 @@ impl Module {
                 .collect(),
         });
         if let Err(error) = self.check_linked_instruction(id) {
-            self.instructions[id.slot] = Some(original);
+            self.instructions[id.slot()] = Some(original);
             for (slot, operand) in old_operands {
-                self.operands[slot.slot] = Some(operand);
+                self.operands[slot.slot()] = Some(operand);
             }
             self.operands.truncate(arena_length);
             for (value, uses) in original_uses {
-                self.values[value.slot].uses = uses;
+                self.values[value.slot()].uses = uses;
             }
             return Err(error);
         }

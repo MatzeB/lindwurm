@@ -112,9 +112,9 @@ impl Module {
                 // Rebuilders may find an existing interned expression outside
                 // the source graph. Snapshot its uses if a later parent uses it.
                 for &input in &remapped {
-                    if input.slot < counts.0 {
+                    if input.slot() < counts.0 {
                         uses.entry(input)
-                            .or_insert_with(|| self.values[input.slot].uses.clone());
+                            .or_insert_with(|| self.values[input.slot()].uses.clone());
                     }
                 }
                 let new = self.rebuild_constant(original, &remapped)?;
@@ -133,7 +133,7 @@ impl Module {
             self.values.truncate(counts.0);
             self.operands.truncate(counts.1);
             for (value, prior) in uses {
-                self.values[value.slot].uses = prior;
+                self.values[value.slot()].uses = prior;
             }
             for (hint, prior) in self.use_list_orders.iter_mut().zip(hints) {
                 hint.discarded = prior;

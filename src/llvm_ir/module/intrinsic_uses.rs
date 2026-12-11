@@ -393,7 +393,7 @@ impl Module {
         // published. It has no users to constrain at that construction stage.
         if self
             .functions
-            .get(function.slot)
+            .get(function.slot())
             .and_then(Option::as_ref)
             .is_none()
         {

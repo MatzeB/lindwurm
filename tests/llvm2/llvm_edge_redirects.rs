@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{Constant, InstructionId, IrError, Module, Opcode, Type};
 use llparse::{llvm_parse, llvm_print};
@@ -321,6 +323,7 @@ fn indirect_branch_targets_can_be_redirected_without_changing_the_address_slot()
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn foreign_handles_cross_function_inputs_and_malformed_phis_fail_before_edits() {
     let source = include_str!("../fixtures/value_graph_redirect.ll");

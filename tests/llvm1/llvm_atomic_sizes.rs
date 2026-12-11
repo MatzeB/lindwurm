@@ -173,6 +173,7 @@ fn native_atomic_edits_reject_bad_sizes_without_changing_links_or_properties() {
     module.verify().unwrap();
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn atomic_size_queries_bind_aliases_and_reject_foreign_or_non_scalar_types() {
     let mut module = Module::new();

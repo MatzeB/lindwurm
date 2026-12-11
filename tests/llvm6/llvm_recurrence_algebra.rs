@@ -309,6 +309,7 @@ fn modular_arithmetic_and_extensions_agree_with_independent_bitvector_evaluation
     );
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn normalization_interning_and_ownership_checks_preserve_context_state() {
     let mut module = Module::new();

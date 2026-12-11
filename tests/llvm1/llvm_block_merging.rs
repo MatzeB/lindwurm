@@ -230,6 +230,7 @@ fn ineligible_cfgs_and_address_taken_blocks_preserve_the_entire_context() {
     }
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn foreign_and_retired_handles_fail_without_changing_a_valid_context() {
     let source = "define void @f() {\nentry:\n br label %body\nbody:\n ret void\n}\n";

@@ -394,10 +394,7 @@ impl Module {
                 self.check_call_attributes(properties, replacement)?;
                 if replacement.is_some() && !self.defer_instruction_metadata_contracts {
                     self.check_preallocated_instruction(
-                        InstructionId {
-                            module: self.id,
-                            slot,
-                        },
+                        InstructionId::new(self.id, slot),
                         StorageContractView {
                             group: replacement,
                             ..StorageContractView::default()

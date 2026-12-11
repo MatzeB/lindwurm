@@ -151,10 +151,14 @@ lib/IR/Metadata.cpp, include/llvm/IR/Intrinsics.td and IntrinsicInst.h.
 ## Ownership and identity
 
 An editable module owns arenas for functions, blocks, instructions, values,
-and operand slots. Handles such as `ValueId` and `InstructionId` contain an
-arena identity and a slot number. They are stable for the life of the module;
-erased objects leave tombstones. No `Rc<RefCell<_>>` or borrowed pointers are
-needed, and a handle from another module is rejected.
+and operand slots. Handles such as `ValueId` and `InstructionId` are 32-bit
+slot numbers; debug builds also keep the module they belong to. They are
+stable for the life of the module; erased objects leave tombstones. No
+`Rc<RefCell<_>>` or borrowed pointers are needed. In debug builds a handle
+from another module is rejected (`IrError::ForeignHandle`); release builds
+cannot tell it apart from the module's own handle with the same number. The
+memory layout and where it is headed are in
+[llvm_ir_layout.md](llvm_ir_layout.md).
 
 Every entity usable as an operand has a `ValueId`: globals, functions,
 arguments, basic blocks, instruction results, and constants. The value stores

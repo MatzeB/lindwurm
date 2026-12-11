@@ -379,7 +379,7 @@ mod tests {
     fn final_verification_checks_domain_shape_independently_of_metadata_edges() {
         let mut module = crate::llvm_parse::parse_module("define void @f() {\nentry:\n ret void, !alias.scope !0\n}\n!0 = !{!1}\n!1 = distinct !{!1, !2}\n!2 = distinct !{!2}\n").unwrap();
         let domain = module.metadata_reference(2);
-        module.metadata_nodes[domain.slot].data = Some(MetadataNodeData::Tuple {
+        module.metadata_nodes[domain.slot()].data = Some(MetadataNodeData::Tuple {
             operands: vec![MetadataValue::Null],
         });
         module.verify_links().unwrap();

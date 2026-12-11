@@ -159,7 +159,8 @@ Module errors implement Rust's `Error` trait. Explicit `parse_module_unverified`
 and `print_module_unverified` entry points support linked intermediate IR while
 retaining handle and link checks.
 
-See the [LLVM IR model](doc/llvm_ir_model.md) for its capabilities.
+See the [LLVM IR model](doc/llvm_ir_model.md) for its capabilities and
+[its memory layout](doc/llvm_ir_layout.md) for how a module is stored.
 
 Run the corpus driver inside the Nix shell with one or more `.ll` paths:
 

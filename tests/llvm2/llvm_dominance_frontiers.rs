@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::hash::{HashMap, HashSet};
 use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{BlockId, InstructionData, IrError, Module, Opcode, Type};
@@ -95,6 +97,7 @@ fn queries_ignore_parallel_edges_and_follow_layout_after_reordering() {
     module.verify().unwrap();
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn scope_checks_apply_even_to_unused_live_in_blocks_and_empty_seeds() {
     let mut module = Module::new();

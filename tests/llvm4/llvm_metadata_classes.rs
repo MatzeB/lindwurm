@@ -258,6 +258,7 @@ fn argument_lists_cannot_be_numbered_nested_or_attached_and_replacement_rolls_ba
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn forward_class_completion_and_payload_edits_recheck_existing_users() {
     let mut module = Module::new();

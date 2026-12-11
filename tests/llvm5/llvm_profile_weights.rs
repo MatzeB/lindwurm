@@ -269,6 +269,7 @@ fn no_profile_unknown_profile_and_symmetric_parallel_swaps_have_precise_noops() 
     }
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn malformed_schemas_pending_inputs_and_foreign_handles_are_readonly_errors() {
     for tuple in [

@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::{IrError, Module, SummaryDefinition, SummaryKind};
 use llparse::{llvm_parse, llvm_print};
 
@@ -88,6 +90,7 @@ fn source_scalar_summaries_are_unsigned_64_bit_values() {
     }
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn native_summary_edits_preserve_identity_and_duplicate_definitions_are_atomic() {
     let mut module = Module::new();

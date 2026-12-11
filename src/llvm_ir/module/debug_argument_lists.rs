@@ -128,10 +128,7 @@ impl Module {
             if operand
                 .as_ref()
                 .is_some_and(|operand| operand.owner == OperandOwner::Metadata(node))
-                && !declared.contains(&OperandId {
-                    module: self.id,
-                    slot: index,
-                })
+                && !declared.contains(&OperandId::new(self.id, index))
             {
                 return Err(IrError::BrokenLink);
             }
@@ -146,7 +143,7 @@ impl Module {
         if original.data.is_some()
             && slots.len() == values.len()
             && slots.iter().zip(values).all(|(&slot, &value)| {
-                self.operands[slot.slot].as_ref().unwrap().value == Some(value)
+                self.operands[slot.slot()].as_ref().unwrap().value == Some(value)
             })
         {
             return Ok(());
@@ -164,7 +161,7 @@ impl Module {
             fields.push((
                 None,
                 MetadataValue::TypedValue {
-                    ty: self.values[value.slot].ty,
+                    ty: self.values[value.slot()].ty,
                     operand: slot,
                 },
             ));
@@ -191,7 +188,7 @@ mod tests {
         let mut module = Module::new();
         let value = module.add_integer_constant(Type::Integer(32), 1).unwrap();
         let list = module.add_debug_argument_list(&[value]).unwrap();
-        module.values[value.slot].uses.clear();
+        module.values[value.slot()].uses.clear();
         let before = format!("{module:?}");
         assert_eq!(module.debug_argument_list(list), Err(IrError::BrokenLink));
         assert_eq!(

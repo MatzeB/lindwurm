@@ -121,6 +121,7 @@ fn splits_edge_edits_and_construction_work_after_erased_arena_slots() {
     ));
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn external_edges_entry_and_foreign_or_stale_ids_fail_before_any_mutation() {
     let mut module = llvm_parse::parse_module(SOURCE).unwrap();

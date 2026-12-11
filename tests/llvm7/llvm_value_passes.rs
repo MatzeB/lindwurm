@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::{IrError, Opcode};
 use llparse::llvm_transform::eliminate_dead_code;
 use llparse::{llvm_parse, llvm_print};
@@ -69,6 +71,7 @@ fn graph_dce_follows_call_metadata_values_and_cyclic_attachments() {
     assert!(llvm_parse::parse_module(&output).is_ok());
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn graph_dce_retains_exception_structure_and_checks_inputs_before_editing() {
     let source = include_str!("../fixtures/value_graph_landingpad.ll");

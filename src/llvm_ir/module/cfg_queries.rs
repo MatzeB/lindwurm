@@ -195,7 +195,7 @@ impl Module {
             same
         };
         for &block in owner.blocks() {
-            let Some(Some(data)) = self.blocks.get(block.slot) else {
+            let Some(Some(data)) = self.blocks.get(block.slot()) else {
                 return false;
             };
             if data.parent != function {
@@ -204,10 +204,10 @@ impl Module {
             let Some(&terminator) = data.instructions.last() else {
                 return false;
             };
-            let Some(Some(instruction)) = self.instructions.get(terminator.slot) else {
+            let Some(Some(instruction)) = self.instructions.get(terminator.slot()) else {
                 return false;
             };
-            if !next(block.slot) || !next(terminator.slot) {
+            if !next(block.slot()) || !next(terminator.slot()) {
                 return false;
             }
             let hoistable = matches!(
@@ -228,16 +228,16 @@ impl Module {
                 for &index in indices {
                     let target = self
                         .operands
-                        .get(instruction.operands[index].slot)
+                        .get(instruction.operands[index].slot())
                         .and_then(Option::as_ref)
                         .and_then(|operand| operand.value)
-                        .and_then(|value| self.values.get(value.slot))
+                        .and_then(|value| self.values.get(value.slot()))
                         .and_then(|value| match value.kind {
                             ValueKind::Block(target) => Some(target),
                             _ => None,
                         });
                     match target {
-                        Some(target) if next(target.slot) => {}
+                        Some(target) if next(target.slot()) => {}
                         _ => return false,
                     }
                 }
@@ -248,7 +248,7 @@ impl Module {
                 if self
                     .each_successor(block, |target| {
                         count += 1;
-                        going = going && next(target.slot);
+                        going = going && next(target.slot());
                     })
                     .is_err()
                     || !going
@@ -290,14 +290,14 @@ impl Module {
                 instruction.opcode,
                 Opcode::Br | Opcode::Switch | Opcode::IndirectBr
             );
-            if !item(block.slot) || !item(terminator.slot) {
+            if !item(block.slot()) || !item(terminator.slot()) {
                 return Ok(false);
             }
             let mut count = 0;
             let mut going = true;
             self.each_successor(block, |target| {
                 count += 1;
-                going = going && item(target.slot);
+                going = going && item(target.slot());
             })?;
             if !going
                 || !item(

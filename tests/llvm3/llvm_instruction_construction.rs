@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     CallProperties, FastMathFlags, InstructionData, IntegerFlags, IrError, Module, Opcode, Type,
@@ -130,6 +132,7 @@ fn complete_cfg_and_phi_construction_can_finish_a_native_function() {
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn rejected_insertions_preserve_names_order_uses_and_use_list_hints() {
     let mut module = llvm_parse::parse("define i32 @f(i32 %x) {\nentry:\n %sum = add i32 %x, %x\n ret i32 %sum\n uselistorder i32 %x, { 1, 0 }\n}\n").unwrap();

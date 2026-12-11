@@ -135,6 +135,7 @@ fn native_editing_preserves_identity_distinctness_numbering_and_noop_hints() {
     assert!(!text.contains("uselistorder"));
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn shells_wrong_kinds_foreign_handles_and_failures_follow_metadata_transactions() {
     let mut module = Module::new();

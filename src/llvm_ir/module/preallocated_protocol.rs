@@ -209,7 +209,7 @@ impl Module {
             let pending_groups = allow_pending
                 && properties.attribute_groups.iter().any(|&group| {
                     view.group.is_none_or(|(changed, _)| changed != group)
-                        && self.attribute_groups[group.slot].attributes.is_none()
+                        && self.attribute_groups[group.slot()].attributes.is_none()
                 });
             let callee_pending =
                 allow_pending && self.preallocated_input(id, 0, view, true)?.is_none();

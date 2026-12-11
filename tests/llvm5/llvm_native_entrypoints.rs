@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::{FunctionId, IrError, Module};
 use llparse::llvm_transform::{
     GepPreparationError, StrengthReduceError, prepare_scalar_geps_with_layout,
@@ -18,6 +20,7 @@ fn stable(module: &Module) -> String {
     text
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn primary_gep_preparation_and_layout_driver_preserve_typed_errors_and_ownership() {
     let mut module = llvm_parse::parse("define void @f() {\nentry:\n ret void\n}\n").unwrap();

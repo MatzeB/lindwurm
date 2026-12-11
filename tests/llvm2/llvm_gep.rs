@@ -125,6 +125,7 @@ fn vector_element_stride_uses_store_size_and_rejects_bit_addressing() {
     );
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn unsupported_shapes_and_foreign_handles_fail_without_changes() {
     let source = "define <2 x ptr> @v(<2 x ptr> %p, i64 %i) {\nentry:\n  %q = getelementptr i32, <2 x ptr> %p, i64 %i\n  ret <2 x ptr> %q\n}\n";

@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::{
     ArrayConstantForm, Constant, IntegerConstantFold, IrError, Module, Opcode, Type,
 };
@@ -159,6 +161,7 @@ fn folded_array_forms_and_filter_edits_track_expression_inputs() {
     module.verify().unwrap();
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn symbolic_roots_and_invalid_ownership_have_explicit_results() {
     let module = llvm_parse::parse_module(

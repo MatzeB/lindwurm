@@ -76,6 +76,7 @@ fn named_roots_have_stable_owned_handles_across_rename_replace_erase_and_name_re
     assert!(stable(&module).contains("!c = !{}"));
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn rejected_edits_and_noops_preserve_nodes_items_and_active_hints() {
     let mut module = llvm_parse::parse_module("define i32 @f(i32 %x) {\nentry:\n %sum = add i32 %x, %x\n ret i32 %sum\n uselistorder i32 %x, { 1, 0 }\n}\n!root = !{!0}\n!other = !{!1}\n!0 = !{!\"root\"}\n!1 = !{!\"other\"}\n").unwrap();

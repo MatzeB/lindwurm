@@ -322,6 +322,7 @@ fn cyclic_module_roots_and_scoped_wrappers_cannot_publish_local_descendants() {
     staged_roundtrip(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn duplicate_foreign_and_unrelated_inputs_fail_before_link_changes() {
     let mut module = llvm_parse::parse_module("!0 = !{i32 1}\n!1 = !{i32 2}\n").unwrap();
@@ -363,6 +364,7 @@ fn duplicate_foreign_and_unrelated_inputs_fail_before_link_changes() {
     assert_eq!(stable(&module), before);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn specialized_schema_distinctness_and_foreign_type_failures_preserve_installed_nodes() {
     let mut module =

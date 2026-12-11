@@ -245,6 +245,7 @@ fn self_loop_case_addition_and_removal_keep_backedge_phi_handles() {
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn invalid_new_cases_and_phi_inputs_leave_the_module_unchanged() {
     let mut module = llvm_parse::parse(PARALLEL).unwrap();

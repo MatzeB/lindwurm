@@ -369,6 +369,7 @@ fn calls_can_replace_value_operations_and_require_complete_matching_signatures()
     assert!(stable(&module).contains("%r = sub i32 %y, %x"));
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn foreign_handles_and_cross_function_inputs_fail_without_changing_the_body() {
     let mut module = llvm_parse::parse("define i32 @f(i32 %x) {\nentry:\n  %r = freeze i32 %x\n  ret i32 %r\n}\ndefine i32 @g(i32 %y) {\nentry:\n  ret i32 %y\n}\n").unwrap();

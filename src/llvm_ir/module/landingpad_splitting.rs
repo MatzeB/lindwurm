@@ -175,11 +175,11 @@ impl Module {
             .chain(plan.labels.iter().map(|&(slot, _)| slot))
             .chain(pad.operands.iter().copied())
             .collect();
-        touched.sort_by_key(|slot| slot.slot);
+        touched.sort_by_key(|slot| slot.slot());
         touched.dedup();
         let operands: Vec<_> = touched
             .into_iter()
-            .map(|slot| (slot, self.operands[slot.slot]))
+            .map(|slot| (slot, self.operands[slot.slot()]))
             .collect();
         let mut values: HashSet<_> = operands
             .iter()
@@ -188,7 +188,7 @@ impl Module {
         values.insert(self.block(plan.destination)?.value);
         let uses: Vec<_> = values
             .into_iter()
-            .map(|v| (v, self.values[v.slot].uses.clone()))
+            .map(|v| (v, self.values[v.slot()].uses.clone()))
             .collect();
         let counts = (
             self.blocks.len(),
@@ -203,18 +203,18 @@ impl Module {
             .collect();
         let result = edit(self);
         if result.is_err() {
-            self.functions[function.slot].as_mut().unwrap().blocks = layout;
-            let pad = self.instructions[plan.pad.slot].as_mut().unwrap();
+            self.functions[function.slot()].as_mut().unwrap().blocks = layout;
+            let pad = self.instructions[plan.pad.slot()].as_mut().unwrap();
             (pad.opcode, pad.data, pad.operands, pad.metadata) = pad_state;
             for (slot, operand) in operands {
-                self.operands[slot.slot] = operand;
+                self.operands[slot.slot()] = operand;
             }
             self.blocks.truncate(counts.0);
             self.instructions.truncate(counts.1);
             self.values.truncate(counts.2);
             self.operands.truncate(counts.3);
             for (value, uses) in uses {
-                self.values[value.slot].uses = uses;
+                self.values[value.slot()].uses = uses;
             }
             for (hint, discarded) in self.use_list_orders.iter_mut().zip(hints) {
                 hint.discarded = discarded;

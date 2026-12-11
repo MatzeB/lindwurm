@@ -180,10 +180,7 @@ impl Module {
         }
         let behavior =
             self.add_integer_constant(Type::Integer(32), ModuleFlagBehavior::Require.code())?;
-        let pair = MetadataId {
-            module: self.id,
-            slot: self.metadata_nodes.len(),
-        };
+        let pair = MetadataId::new(self.id, self.metadata_nodes.len());
         let value = self.commit_module_flag_value(pair, 1, None, value);
         self.metadata_nodes.push(MetadataNode {
             number: None,
@@ -221,7 +218,7 @@ impl Module {
             _ => None,
         };
         let value = self.commit_module_flag_value(old.node, 1, slot, value);
-        self.metadata_nodes[old.node.slot].data = Some(MetadataNodeData::Tuple {
+        self.metadata_nodes[old.node.slot()].data = Some(MetadataNodeData::Tuple {
             operands: vec![MetadataValue::String(key), value],
         });
         self.discard_use_list_orders();
@@ -234,10 +231,7 @@ impl Module {
         key: Vec<u8>,
         value: ModuleFlagValue,
     ) -> MetadataId {
-        let node = MetadataId {
-            module: self.id,
-            slot: self.metadata_nodes.len(),
-        };
+        let node = MetadataId::new(self.id, self.metadata_nodes.len());
         let behavior_slot = self.new_flag_slot(node, 0, behavior_value);
         let value = self.commit_module_flag_value(node, 2, None, value);
         self.metadata_nodes.push(MetadataNode {
@@ -255,16 +249,13 @@ impl Module {
             }),
         });
         if let Some(root) = self.named_metadata_id("llvm.module.flags") {
-            self.named_metadata[root.slot]
+            self.named_metadata[root.slot()]
                 .as_mut()
                 .unwrap()
                 .operands
                 .push(node);
         } else {
-            let root = NamedMetadataId {
-                module: self.id,
-                slot: self.named_metadata.len(),
-            };
+            let root = NamedMetadataId::new(self.id, self.named_metadata.len());
             self.named_metadata.push(Some(NamedMetadata {
                 name: "llvm.module.flags".into(),
                 operands: vec![node],
@@ -316,7 +307,7 @@ impl Module {
             behavior_type = TypeRef::I32;
         }
         let value = self.commit_module_flag_value(node, 2, old_value_slot, value);
-        self.metadata_nodes[node.slot].data = Some(MetadataNodeData::Tuple {
+        self.metadata_nodes[node.slot()].data = Some(MetadataNodeData::Tuple {
             operands: vec![
                 MetadataValue::TypedValue {
                     ty: behavior_type,
@@ -506,29 +497,26 @@ impl Module {
     }
 
     fn new_flag_slot(&mut self, node: MetadataId, index: usize, value: ValueId) -> OperandId {
-        let slot = OperandId {
-            module: self.id,
-            slot: self.operands.len(),
-        };
+        let slot = OperandId::new(self.id, self.operands.len());
         self.operands.push(Some(Operand {
             owner: OperandOwner::Metadata(node),
             index,
             value: Some(value),
         }));
-        self.values[value.slot].uses.push(slot);
+        self.values[value.slot()].uses.push(slot);
         slot
     }
 
     fn relink_flag_slot(&mut self, slot: OperandId, value: ValueId) {
-        let previous = self.operands[slot.slot].as_ref().unwrap().value;
+        let previous = self.operands[slot.slot()].as_ref().unwrap().value;
         if previous == Some(value) {
             return;
         }
         if let Some(previous) = previous {
-            self.values[previous.slot].uses.retain(|&s| s != slot);
+            self.values[previous.slot()].uses.retain(|&s| s != slot);
         }
-        self.operands[slot.slot].as_mut().unwrap().value = Some(value);
-        self.values[value.slot].uses.push(slot);
+        self.operands[slot.slot()].as_mut().unwrap().value = Some(value);
+        self.values[value.slot()].uses.push(slot);
     }
 
     fn commit_module_flag_value(
@@ -546,15 +534,15 @@ impl Module {
                 self.new_flag_slot(node, index, value)
             };
             return MetadataValue::TypedValue {
-                ty: self.values[value.slot].ty,
+                ty: self.values[value.slot()].ty,
                 operand: slot,
             };
         }
         if let Some(slot) = old_slot {
-            if let Some(value) = self.operands[slot.slot].as_ref().unwrap().value {
-                self.values[value.slot].uses.retain(|&s| s != slot);
+            if let Some(value) = self.operands[slot.slot()].as_ref().unwrap().value {
+                self.values[value.slot()].uses.retain(|&s| s != slot);
             }
-            self.operands[slot.slot] = None;
+            self.operands[slot.slot()] = None;
         }
         match value {
             ModuleFlagValue::Null => MetadataValue::Null,
@@ -585,7 +573,7 @@ mod tests {
             .unwrap()
             .nth(1)
             .unwrap();
-        module.values[one.slot].uses.retain(|&s| s != slot);
+        module.values[one.slot()].uses.retain(|&s| s != slot);
         let before = format!("{module:?}");
         assert_eq!(
             module.rewrite_module_flag(

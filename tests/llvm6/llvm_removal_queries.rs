@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::TypeRef;
 use llparse::{llvm_ir::*, llvm_parse, llvm_print, llvm_transform};
 
@@ -138,6 +140,7 @@ fn live_pure_results_survive_while_debug_only_results_become_undef() {
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn native_contract_edits_and_checked_handles_work_without_source_construction() {
     let mut module = Module::new();

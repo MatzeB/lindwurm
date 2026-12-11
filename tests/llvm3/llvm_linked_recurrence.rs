@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::{FunctionId, IrError, Module, ValueKind};
 use llparse::llvm_transform::analyze_affine_recurrences;
 use llparse::{llvm_parse, llvm_print};
@@ -162,6 +164,7 @@ fn skips_symbolic_poison_and_non_affine_updates() {
     }
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn rejects_foreign_handles_and_reports_unlinked_updates() {
     let source = loop_source(32, "add i32 %i, 1");

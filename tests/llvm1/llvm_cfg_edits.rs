@@ -144,6 +144,7 @@ fn callbr_default_edges_can_split_without_retargeting_indirect_destinations() {
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn edge_split_failures_preserve_the_module_and_reject_unsafe_terminators() {
     let source = "define void @f(i1 %c) {\nentry:\n  br i1 %c, label %left, label %right\nleft:\n  ret void\nright:\n  ret void\n}\n";

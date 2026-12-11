@@ -4,30 +4,22 @@ use crate::llvm_ir::{GlobalSummaryData, SummaryKind, SummaryTypeId};
 
 impl Module {
     pub fn summary_entry(&self, id: SummaryId) -> Result<&SummaryEntry, IrError> {
-        self.check(id.module)?;
-        self.summaries.get(id.slot).ok_or(IrError::InvalidHandle)
+        self.check(id)?;
+        self.summaries.get(id.slot()).ok_or(IrError::InvalidHandle)
     }
 
     pub fn summary_entries(&self) -> impl Iterator<Item = (SummaryId, &SummaryEntry)> {
-        self.summaries.iter().enumerate().map(|(slot, entry)| {
-            (
-                SummaryId {
-                    module: self.id,
-                    slot,
-                },
-                entry,
-            )
-        })
+        self.summaries
+            .iter()
+            .enumerate()
+            .map(|(slot, entry)| (SummaryId::new(self.id, slot), entry))
     }
 
     pub fn summary_reference(&mut self, number: u64) -> SummaryId {
         if let Some(&id) = self.summary_numbers.get(&number) {
             return id;
         }
-        let id = SummaryId {
-            module: self.id,
-            slot: self.summaries.len(),
-        };
+        let id = SummaryId::new(self.id, self.summaries.len());
         self.summaries.push(SummaryEntry {
             number,
             definition: None,
@@ -200,7 +192,7 @@ impl Module {
         target: SummaryId,
         replacement: Option<(SummaryId, &'a SummaryDefinition)>,
     ) -> Result<Option<&'a SummaryDefinition>, IrError> {
-        self.check(target.module)?;
+        self.check(target)?;
         if let Some((_, definition)) = replacement.filter(|(id, _)| *id == target) {
             return Ok(Some(definition));
         }
@@ -275,10 +267,7 @@ impl Module {
             .summary_numbers
             .get(&number)
             .copied()
-            .unwrap_or(SummaryId {
-                module: self.id,
-                slot: self.summaries.len(),
-            });
+            .unwrap_or(SummaryId::new(self.id, self.summaries.len()));
         if self.summary_numbers.contains_key(&number)
             && self.summary_entry(candidate)?.definition.is_some()
         {
@@ -286,7 +275,7 @@ impl Module {
         }
         self.check_summary_edit(candidate, &definition)?;
         let id = self.summary_reference(number);
-        self.summaries[id.slot].definition = Some(definition);
+        self.summaries[id.slot()].definition = Some(definition);
         self.items.push(ModuleItem::Summary(id));
         Ok(id)
     }
@@ -300,7 +289,7 @@ impl Module {
             return Err(IrError::InvalidSummary);
         }
         self.check_summary_edit(id, &definition)?;
-        self.summaries[id.slot].definition = Some(definition);
+        self.summaries[id.slot()].definition = Some(definition);
         Ok(())
     }
 }

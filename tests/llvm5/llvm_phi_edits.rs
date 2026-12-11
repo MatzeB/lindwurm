@@ -120,6 +120,7 @@ fn resizing_reuses_prefix_slots_and_retires_removed_slots_without_recycling() {
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn invalid_lists_preserve_uses_hints_and_the_complete_original_phi() {
     let mut module = llvm_parse::parse_module(SOURCE).unwrap();

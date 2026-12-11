@@ -221,6 +221,7 @@ fn constants_and_unknown_producers_do_not_inherit_storage_guarantees() {
     );
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn invalid_inputs_and_unresolved_contracts_fail_without_mutation() {
     let mut module = Module::new();

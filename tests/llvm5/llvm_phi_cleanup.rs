@@ -118,6 +118,7 @@ fn lcssa_exit_phis_can_be_cleaned_without_erasing_original_loop_phis() {
     assert_eq!(stable(&module), original);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn invalid_candidates_are_checked_before_any_valid_candidate_is_folded() {
     let mut module = llvm_parse::parse_module(CASCADE).unwrap();

@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     Attribute, AttributeKind, CallBehavior, CallProperties, Constant, FunctionId, InstructionId,
@@ -235,6 +237,7 @@ fn native_edits_and_constant_bitcasts_update_promises_without_memory_inference()
     assert!(module.call_behavior(ids[0]).unwrap().no_unwind);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn missing_callees_unwind_destinations_and_foreign_handles_are_errors() {
     let mut module = Module::new();

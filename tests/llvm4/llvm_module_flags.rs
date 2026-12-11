@@ -286,6 +286,7 @@ fn generic_metadata_edits_are_rechecked_and_repeated_requirement_nodes_cannot_be
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn invalid_shapes_domains_and_foreign_inputs_fail_before_allocating_or_discarding_hints() {
     let mut module = llvm_parse::parse_module("define i32 @f(i32 %x) {\nentry:\n %sum = add i32 %x, %x\n ret i32 %sum\n uselistorder i32 %x, { 1, 0 }\n}\n!llvm.module.flags = !{!0}\n!0 = !{i32 1, !\"existing\", i32 1}\n").unwrap();

@@ -376,6 +376,7 @@ fn sparse_metadata_value_slots_keep_uses_and_reject_other_owners_before_installa
     assert!(stable(&module).contains("count: i64 8"));
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn native_metadata_references_reject_foreign_handles_without_installing_nodes() {
     let mut module = Module::new();

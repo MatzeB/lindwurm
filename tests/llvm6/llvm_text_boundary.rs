@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::TypeTable;
 use llparse::llvm_ir::{Constant, IntegerValue, IrError, Module, Type, ValueName};
@@ -174,6 +176,7 @@ fn literal_printer_and_reader_preserve_exact_floating_and_byte_encodings() {
     );
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn staged_type_validation_and_printing_share_the_semantic_ownership_checks() {
     let mut module = Module::new();

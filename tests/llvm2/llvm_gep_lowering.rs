@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::{DataLayout, GepError, IrError, Module, Opcode};
 use llparse::llvm_transform::{
     GepPreparationError, lower_scalar_geps, lower_scalar_geps_in_module, x86_default_data_layout,
@@ -116,6 +118,7 @@ fn generated_instructions_keep_debug_locations_and_avoid_existing_names() {
     );
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn unsupported_decomposition_in_later_function_precedes_all_mutation() {
     let source = "define ptr @good(ptr %p, i64 %i) {\nentry:\n  %q = getelementptr i32, ptr %p, i64 %i\n  ret ptr %q\n}\ndefine ptr @scalable(ptr %p, i64 %i) {\nentry:\n  %q = getelementptr <vscale x 4 x i32>, ptr %p, i64 %i\n  ret ptr %q\n}\n";

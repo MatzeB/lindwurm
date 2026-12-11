@@ -51,9 +51,9 @@ mod tests {
             .unwrap()
             .operands()[0];
         // Reproduce the formerly accepted graph directly, bypassing API checks.
-        module.values[null.slot].uses.retain(|&s| s != slot);
-        module.operands[slot.slot].as_mut().unwrap().value = Some(asm_value);
-        module.values[asm_value.slot].uses.push(slot);
+        module.values[null.slot()].uses.retain(|&s| s != slot);
+        module.operands[slot.slot()].as_mut().unwrap().value = Some(asm_value);
+        module.values[asm_value.slot()].uses.push(slot);
         module.verify_links().unwrap();
         assert_eq!(module.verify(), Err(IrError::InvalidConstant));
     }
@@ -87,9 +87,9 @@ mod tests {
             .unwrap();
         let value = module.inline_asm(asm).unwrap().value;
         let slot = module.instruction(ret).unwrap().operands()[0];
-        module.values[null.slot].uses.retain(|&s| s != slot);
-        module.operands[slot.slot].as_mut().unwrap().value = Some(value);
-        module.values[value.slot].uses.push(slot);
+        module.values[null.slot()].uses.retain(|&s| s != slot);
+        module.operands[slot.slot()].as_mut().unwrap().value = Some(value);
+        module.values[value.slot()].uses.push(slot);
         module.verify_links().unwrap();
         assert_eq!(module.verify(), Err(IrError::InvalidInlineAsmUse));
     }

@@ -260,6 +260,7 @@ fn invalid_call_contracts_cannot_partially_replace_properties_or_slots() {
     assert_eq!(stable(&module), before);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn cross_function_foreign_and_non_call_edits_are_rejected() {
     let mut module = llvm_parse::parse_module(SOURCE).unwrap();

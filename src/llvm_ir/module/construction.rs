@@ -65,11 +65,11 @@ impl Module {
         let value_count = self.values.len();
         let instruction_count = self.instructions.len();
         let id = self.insert_instruction_at(block, position, opcode, result, values.len())?;
-        let instruction = self.instructions[id.slot].as_mut().unwrap();
+        let instruction = self.instructions[id.slot()].as_mut().unwrap();
         instruction.data = data;
         for (&slot, &value) in instruction.operands.iter().zip(values) {
-            self.operands[slot.slot].as_mut().unwrap().value = Some(value);
-            self.values[value.slot].uses.push(slot);
+            self.operands[slot.slot()].as_mut().unwrap().value = Some(value);
+            self.values[value.slot()].uses.push(slot);
         }
         let checked = self.check_linked_instruction(id).and_then(|()| {
             if self.instruction_form(id)? == InstructionForm::ReturnVoid
@@ -80,15 +80,15 @@ impl Module {
             Ok(())
         });
         if let Err(error) = checked {
-            if let Some(result) = self.instructions[id.slot].as_ref().unwrap().result {
+            if let Some(result) = self.instructions[id.slot()].as_ref().unwrap().result {
                 self.names.remove(&result);
             }
-            self.blocks[block.slot]
+            self.blocks[block.slot()]
                 .as_mut()
                 .unwrap()
                 .instructions
                 .remove(position);
-            self.blocks[block.slot]
+            self.blocks[block.slot()]
                 .as_mut()
                 .unwrap()
                 .items
@@ -97,7 +97,7 @@ impl Module {
             self.operands.truncate(operand_count);
             self.values.truncate(value_count);
             for (value, uses) in original_uses {
-                self.values[value.slot].uses = uses;
+                self.values[value.slot()].uses = uses;
             }
             return Err(error);
         }

@@ -34,7 +34,7 @@ impl Module {
         name: Option<&super::super::ValueName>,
     ) -> Result<(), IrError> {
         // Initial naming precedes publication of a fresh Function record.
-        let Some(Some(data)) = self.functions.get(function.slot) else {
+        let Some(Some(data)) = self.functions.get(function.slot()) else {
             return Ok(());
         };
         self.check_special_function_signature(

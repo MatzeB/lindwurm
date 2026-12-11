@@ -71,13 +71,7 @@ impl Module {
     /// mutating the module; iteration itself borrows it without allocating.
     pub fn values(&self) -> impl DoubleEndedIterator<Item = (ValueId, &Value)> + FusedIterator {
         self.values.iter().enumerate().filter_map(|(slot, value)| {
-            (value.kind != ValueKind::Erased).then_some((
-                ValueId {
-                    module: self.id,
-                    slot,
-                },
-                value,
-            ))
+            (value.kind != ValueKind::Erased).then_some((ValueId::new(self.id, slot), value))
         })
     }
 
@@ -92,15 +86,9 @@ impl Module {
             .iter()
             .enumerate()
             .filter_map(|(slot, operand)| {
-                operand.as_ref().map(|operand| {
-                    (
-                        OperandId {
-                            module: self.id,
-                            slot,
-                        },
-                        operand,
-                    )
-                })
+                operand
+                    .as_ref()
+                    .map(|operand| (OperandId::new(self.id, slot), operand))
             })
     }
 

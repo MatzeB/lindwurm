@@ -1,4 +1,5 @@
 //! Resolve reader type names to module-owned declaration handles.
+use super::Handle;
 use super::type_aliases::AliasResolver;
 use super::{
     Attribute, CallProperties, Constant, InstructionData, IntoTypeRef, IrError,
@@ -19,15 +20,15 @@ pub(super) fn bind(
     let bound = match &types[ty] {
         Type::Named(name) => {
             if let Some(&slot) = names.get(name) {
-                Type::Identified(NamedTypeId { module, slot })
+                Type::Identified(NamedTypeId::new(module, slot))
             } else if !allow_unknown {
                 return Err(IrError::InvalidType);
             } else {
                 return Ok(ty);
             }
         }
-        Type::Identified(id) if id.module != module => return Err(IrError::ForeignHandle),
-        Type::Identified(id) if id.slot >= count => return Err(IrError::InvalidHandle),
+        Type::Identified(id) if !id.belongs_to(module) => return Err(IrError::ForeignHandle),
+        Type::Identified(id) if id.slot() >= count => return Err(IrError::InvalidHandle),
         other if other.any_child(|_| true) => {
             let other = other.clone();
             let mapped = other
@@ -180,8 +181,8 @@ impl Module {
         }
         self.bind_type_names()?;
         self.type_indices.remove(&old);
-        self.type_indices.insert(name.clone(), id.slot);
-        self.named_types[id.slot].name = name;
+        self.type_indices.insert(name.clone(), id.slot());
+        self.named_types[id.slot()].name = name;
         self.named_types_version += 1;
         Ok(())
     }
@@ -221,8 +222,8 @@ impl Module {
     ) -> Result<(), IrError> {
         let slot = match ty {
             Type::Named(name) => *self.type_indices.get(name).ok_or(IrError::InvalidType)?,
-            Type::Identified(id) if id.module != self.id => return Err(IrError::ForeignHandle),
-            Type::Identified(id) => id.slot,
+            Type::Identified(id) if !id.belongs_to(self.id) => return Err(IrError::ForeignHandle),
+            Type::Identified(id) => id.slot(),
             _ => {
                 let Ok(shape) = ty.map_children::<std::convert::Infallible>(|_| Ok(TypeRef::VOID));
                 out.push(shape);
@@ -246,10 +247,7 @@ impl Module {
                 result
             }
             _ => {
-                out.push(Type::Identified(NamedTypeId {
-                    module: self.id,
-                    slot,
-                }));
+                out.push(Type::Identified(NamedTypeId::new(self.id, slot)));
                 Ok(())
             }
         }
@@ -319,8 +317,10 @@ impl Module {
         let mut pending = vec![ty];
         while let Some(ty) = pending.pop() {
             match ty {
-                Type::Identified(id) if id.module != module => return Err(IrError::ForeignHandle),
-                Type::Identified(id) if id.slot >= count => return Err(IrError::InvalidHandle),
+                Type::Identified(id) if !id.belongs_to(module) => {
+                    return Err(IrError::ForeignHandle);
+                }
+                Type::Identified(id) if id.slot() >= count => return Err(IrError::InvalidHandle),
                 _ => ty.for_each_child(|child| pending.push(&self.types[child])),
             }
         }

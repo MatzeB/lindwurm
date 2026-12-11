@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     Attribute, AttributeKind, CallProperties, FunctionId, InstructionId, IrError,
@@ -227,6 +229,7 @@ fn queries_follow_live_attribute_and_callee_edits_without_caches() {
     assert_eq!(effects.access(Location::Argument), Access::Read);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn incomplete_instructions_and_foreign_handles_report_errors() {
     let mut module = Module::new();

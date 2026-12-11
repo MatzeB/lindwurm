@@ -36,6 +36,7 @@ fn gep(module: &mut Module, base: ValueId, index: ValueId) -> ValueId {
         .unwrap()
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn native_namespace_query_and_definition_preflight_preserve_the_context() {
     let mut module = Module::new();

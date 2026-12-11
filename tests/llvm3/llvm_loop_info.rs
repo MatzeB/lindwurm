@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{BlockId, FunctionId, IrError, Module, Opcode, Type};
 use llparse::{llvm_parse, llvm_print, llvm_transform};
@@ -195,6 +197,7 @@ fn ordinary_unfilled_operands_are_allowed_and_dead_cycles_are_omitted() {
     assert!(info.innermost_loop(dead).unwrap().is_none());
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn empty_functions_and_scope_errors_have_explicit_results() {
     let mut module =

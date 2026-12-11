@@ -235,6 +235,7 @@ fn raw_type_paths_validate_index_types_shapes_and_fold_struct_fields() {
     );
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn staged_base_queries_and_missing_indices_wrong_kinds_or_handles_are_explicit() {
     let mut module = llvm_parse::parse_module(SOURCE).unwrap();

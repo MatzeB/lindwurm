@@ -148,6 +148,7 @@ fn replacement_failure_rolls_back_all_selected_owners_and_use_order() {
     assert_eq!(stable(&module), before);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn noops_types_and_foreign_values_are_checked_before_the_predicate_runs() {
     let mut module = llvm_parse::parse_module(SOURCE).unwrap();

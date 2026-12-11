@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{Constant, IrError, Module, Opcode, Type};
 use llparse::{llvm_parse, llvm_print};
@@ -135,6 +137,7 @@ fn invoke_normal_edge_checks_allow_dominated_backedges_and_ignore_dead_predecess
     );
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn edge_availability_distinguishes_invoke_paths_bypasses_dead_edges_and_scope_errors() {
     let source = "declare i32 @callee()\ndeclare i32 @personality(...)\ndefine i32 @f(i1 %condition) personality ptr @personality {\nentry:\n br i1 %condition, label %invoke, label %bypass\ninvoke:\n %result = invoke i32 @callee() to label %normal unwind label %unwind\nbypass:\n br label %normal\nnormal:\n %merged = phi i32 [%result, %invoke], [0, %bypass], [0, %dead]\n br label %exit\nexit:\n ret i32 %merged\nunwind:\n %exception = landingpad {ptr, i32} cleanup\n resume {ptr, i32} %exception\ndead:\n %deadvalue = add i32 1, 2\n br label %normal\n}\ndefine i32 @other(i32 %x) {\notherentry:\n ret i32 %x\n}\n";
@@ -207,6 +210,7 @@ fn edge_availability_distinguishes_invoke_paths_bypasses_dead_edges_and_scope_er
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn queries_accept_unfilled_body_slots_and_report_scope_and_owner_errors() {
     let mut module = Module::new();

@@ -239,7 +239,7 @@ impl Module {
         self.discard_use_list_orders();
         let changed = plans.len();
         for plan in plans {
-            self.instructions[plan.instruction.slot]
+            self.instructions[plan.instruction.slot()]
                 .as_mut()
                 .unwrap()
                 .metadata = plan.metadata;
@@ -248,7 +248,8 @@ impl Module {
     }
 }
 
-#[cfg(test)]
+// Its test passes handles of another module, which only debug builds detect.
+#[cfg(all(test, debug_assertions))]
 mod tests {
     use super::*;
 
@@ -283,7 +284,7 @@ mod tests {
             .unwrap();
         // Role/metadata preflight succeeds, but the final operand transaction
         // rejects this owner after all selected attachments/wrappers are staged.
-        module.operands[argument.slot].as_mut().unwrap().owner =
+        module.operands[argument.slot()].as_mut().unwrap().owner =
             OperandOwner::Instruction(bad_owner);
         let before = format!("{module:?}");
         assert_eq!(

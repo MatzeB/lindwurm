@@ -340,6 +340,7 @@ fn global_publication_shared_roots_and_cross_function_wrappers_roll_back() {
     assert_eq!(module.verify(), Err(IrError::InvalidMetadata));
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn cycles_forward_targets_and_foreign_or_retired_owners_are_supported_safely() {
     let mut module = Module::new();

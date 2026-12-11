@@ -122,23 +122,23 @@ impl Module {
             }
         }
         for (input, removed) in disconnect {
-            self.values[input.slot]
+            self.values[input.slot()]
                 .uses
                 .retain(|slot| !removed.contains(slot));
         }
         for slot in slots {
-            self.operands[slot.slot] = None;
+            self.operands[slot.slot()] = None;
         }
         for value in values {
-            debug_assert!(self.values[value.slot].uses.is_empty());
-            self.values[value.slot].kind = ValueKind::Erased;
+            debug_assert!(self.values[value.slot()].uses.is_empty());
+            self.values[value.slot()].kind = ValueKind::Erased;
             self.names.remove(&value);
         }
         for name in names {
             self.global_names.remove(&name);
         }
         for &id in &ordered {
-            self.functions[id.slot] = None;
+            self.functions[id.slot()] = None;
         }
         self.items
             .retain(|item| !matches!(item, ModuleItem::Function(id) if selected.contains(id)));
@@ -174,9 +174,9 @@ mod tests {
                 .reserve_use_list_order(Some(first), vec![1, 0])
                 .unwrap();
             if duplicate {
-                module.values[one.slot].uses.push(slot);
+                module.values[one.slot()].uses.push(slot);
             } else {
-                module.values[one.slot].uses.clear();
+                module.values[one.slot()].uses.clear();
             }
             let names = module.names.clone();
             let symbols = module.global_names.clone();

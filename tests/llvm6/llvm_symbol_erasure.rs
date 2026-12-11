@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     Constant, FunctionId, GlobalId, GlobalProperties, IndirectSymbolKind, IndirectSymbolProperties,
@@ -187,6 +189,7 @@ fn erasing_aliases_and_ifuncs_unlinks_targets_and_preserves_their_definitions() 
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn staged_foreign_stale_wrong_kind_and_empty_selections_have_checked_semantics() {
     let mut module = Module::new();

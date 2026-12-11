@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::{
     CallingConvention, FunctionDataKind, FunctionId, IrError, MetadataAsValueData, Module,
     OperandOwner, Type, UseListTarget,
@@ -164,6 +166,7 @@ fn a_selected_declaration_set_can_drop_internal_prefix_cycles_and_preserve_input
     assert_eq!(stable(&module), "");
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn failures_and_empty_sets_preserve_declarations_operands_names_and_active_hints() {
     let mut module = llvm_parse::parse_module("declare void @free(i32 %a)\ndeclare void @used()\ndefine void @caller(i32 %x) {\nentry:\n %twice = add i32 %x, %x\n call void @used()\n ret void\n}\n").unwrap();

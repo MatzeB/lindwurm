@@ -375,9 +375,9 @@ mod tests {
             .unwrap();
         let old = module.operand(slot).unwrap().value.unwrap();
         let bad = module.add_integer_constant(Type::Integer(64), 3).unwrap();
-        module.operands[slot.slot].as_mut().unwrap().value = Some(bad);
-        module.values[old.slot].uses.retain(|&s| s != slot);
-        module.values[bad.slot].uses.push(slot);
+        module.operands[slot.slot()].as_mut().unwrap().value = Some(bad);
+        module.values[old.slot()].uses.retain(|&s| s != slot);
+        module.values[bad.slot()].uses.push(slot);
         module.verify_links().unwrap();
         assert_eq!(module.verify(), Err(IrError::InvalidPointerMetadata));
     }

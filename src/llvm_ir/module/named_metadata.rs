@@ -3,9 +3,9 @@ use super::*;
 
 impl Module {
     pub fn named_metadata(&self, id: NamedMetadataId) -> Result<&NamedMetadata, IrError> {
-        self.check(id.module)?;
+        self.check(id)?;
         self.named_metadata
-            .get(id.slot)
+            .get(id.slot())
             .and_then(Option::as_ref)
             .ok_or(IrError::InvalidHandle)
     }
@@ -25,15 +25,9 @@ impl Module {
             .iter()
             .enumerate()
             .filter_map(|(slot, entry)| {
-                entry.as_ref().map(|entry| {
-                    (
-                        NamedMetadataId {
-                            module: self.id,
-                            slot,
-                        },
-                        entry,
-                    )
-                })
+                entry
+                    .as_ref()
+                    .map(|entry| (NamedMetadataId::new(self.id, slot), entry))
             })
     }
 
@@ -56,7 +50,7 @@ impl Module {
         if self.named_metadata_id(name.clone()).is_some() {
             return Err(IrError::DuplicateName);
         }
-        self.named_metadata[id.slot].as_mut().unwrap().name = name;
+        self.named_metadata[id.slot()].as_mut().unwrap().name = name;
         self.discard_use_list_orders();
         Ok(())
     }
@@ -79,7 +73,7 @@ impl Module {
         if original.operands == operands {
             return Ok(());
         }
-        self.named_metadata[id.slot].as_mut().unwrap().operands = operands;
+        self.named_metadata[id.slot()].as_mut().unwrap().operands = operands;
         self.discard_use_list_orders();
         Ok(())
     }
@@ -91,7 +85,7 @@ impl Module {
     pub fn erase_named_metadata(&mut self, id: NamedMetadataId) -> Result<(), IrError> {
         self.named_metadata(id)?;
         self.check_named_metadata_item(id)?;
-        self.named_metadata[id.slot] = None;
+        self.named_metadata[id.slot()] = None;
         self.items
             .retain(|item| *item != ModuleItem::NamedMetadata(id));
         self.discard_use_list_orders();
@@ -156,6 +150,7 @@ mod tests {
         assert_eq!(format!("{module:?}"), before);
     }
 
+    #[cfg(debug_assertions)]
     #[test]
     fn retired_or_foreign_root_items_cannot_be_verified_as_local_roots() {
         let mut module = Module::new();

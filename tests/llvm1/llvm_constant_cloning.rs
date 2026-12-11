@@ -252,6 +252,7 @@ fn deep_shared_graphs_remap_iteratively_and_keep_original_links() {
     m.verify_links().unwrap();
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn invalid_maps_and_nonconstant_roots_are_readonly_errors() {
     let mut m = Module::new();

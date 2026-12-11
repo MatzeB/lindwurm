@@ -202,6 +202,7 @@ fn alias_and_ifunc_definition_users_require_repair_before_demotion() {
     }
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn properties_and_handle_failures_preserve_complete_bodies() {
     let mut module =

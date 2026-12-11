@@ -261,7 +261,7 @@ impl Module {
             }
             match operand.owner {
                 OperandOwner::Metadata(id) => {
-                    let data = self.metadata_nodes[id.slot]
+                    let data = self.metadata_nodes[id.slot()]
                         .data
                         .as_mut()
                         .ok_or(IrError::InvalidMetadata)?;
@@ -284,7 +284,7 @@ impl Module {
                             operands: Vec::new(),
                         },
                     )?;
-                    let wrapper = self.metadata_values[id.slot]
+                    let wrapper = self.metadata_values[id.slot()]
                         .as_mut()
                         .ok_or(IrError::InvalidHandle)?;
                     if !matches!(wrapper.data, MetadataAsValueData::Value { operand: actual, .. } if actual == slot)
@@ -298,9 +298,9 @@ impl Module {
                 }
                 _ => return Err(IrError::InvalidCall),
             }
-            self.operands[slot.slot] = None;
+            self.operands[slot.slot()] = None;
         }
-        self.values[old_value.slot].uses.clear();
+        self.values[old_value.slot()].uses.clear();
         self.erase_function_declaration(old)?;
         Ok(())
     }

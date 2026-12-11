@@ -185,10 +185,7 @@ impl Module {
             } else {
                 None
             };
-        let node = MetadataId {
-            module: self.id,
-            slot: self.metadata_nodes.len(),
-        };
+        let node = MetadataId::new(self.id, self.metadata_nodes.len());
         let data = self.commit_profile_data(node, None, from, to, count);
         self.metadata_nodes.push(MetadataNode {
             number: None,
@@ -197,16 +194,13 @@ impl Module {
         });
         if let Some(list) = list {
             let Some(MetadataNodeData::Tuple { operands }) =
-                &mut self.metadata_nodes[list.slot].data
+                &mut self.metadata_nodes[list.slot()].data
             else {
                 unreachable!()
             };
             operands.push(MetadataValue::Node(node));
         } else {
-            let list = MetadataId {
-                module: self.id,
-                slot: self.metadata_nodes.len(),
-            };
+            let list = MetadataId::new(self.id, self.metadata_nodes.len());
             self.metadata_nodes.push(MetadataNode {
                 number: None,
                 distinct: false,
@@ -247,7 +241,7 @@ impl Module {
         }
         let data = self.metadata_node(node)?.data.clone().unwrap();
         let data = self.commit_profile_data(node, Some(&data), from, to, count);
-        self.metadata_nodes[node.slot].data = Some(data);
+        self.metadata_nodes[node.slot()].data = Some(data);
         self.discard_use_list_orders();
         Ok(())
     }
@@ -269,7 +263,7 @@ mod tests {
             .unwrap()
             .next()
             .unwrap();
-        module.values[count.slot].uses.retain(|&s| s != slot);
+        module.values[count.slot()].uses.retain(|&s| s != slot);
         let before = format!("{module:?}");
         assert_eq!(
             module.add_call_graph_profile_entry(None, None, count),

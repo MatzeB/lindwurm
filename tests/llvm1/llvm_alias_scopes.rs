@@ -269,6 +269,7 @@ fn malformed_graphs_fail_verification_but_remain_inspectable_unverified() {
     }
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn foreign_and_invalid_scope_arguments_fail_before_allocations() {
     let mut module = llvm_parse::parse_module(SOURCE).unwrap();

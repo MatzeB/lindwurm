@@ -217,6 +217,7 @@ fn outside_metadata_and_calls_reject_without_mutating_any_selected_function() {
     }
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn empty_foreign_stale_and_staged_sets_preserve_checked_handle_rules() {
     let mut module = Module::new();

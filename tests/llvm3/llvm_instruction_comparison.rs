@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{InstructionId, Module, Opcode, ValueKind};
 use llparse::{llvm_parse, llvm_print};
@@ -155,6 +157,7 @@ fn metadata_order_and_debug_locations_are_ignored_but_other_node_identities_are_
     assert!(!m.instructions_are_identical(original, copy).unwrap());
     stable(&m);
 }
+#[cfg(debug_assertions)]
 #[test]
 fn invalid_and_unfilled_handles_are_errors_even_when_comparing_to_themselves() {
     let mut m = llvm_parse::parse_module(SOURCE).unwrap();

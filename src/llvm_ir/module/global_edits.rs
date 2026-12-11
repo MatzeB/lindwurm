@@ -105,10 +105,7 @@ impl Module {
             (_, None) => None,
             (Some(slot), Some(_)) => Some(slot),
             (None, Some(_)) => {
-                let slot = OperandId {
-                    module: self.id,
-                    slot: self.operands.len(),
-                };
+                let slot = OperandId::new(self.id, self.operands.len());
                 self.operands.push(Some(Operand {
                     owner: OperandOwner::Global(id),
                     index: 0,
@@ -119,18 +116,18 @@ impl Module {
         };
         if old_value != initializer {
             if let (Some(input), Some(slot)) = (old_value, old_slot) {
-                self.values[input.slot].uses.retain(|&s| s != slot);
+                self.values[input.slot()].uses.retain(|&s| s != slot);
             }
             if let (Some(input), Some(slot)) = (initializer, new_slot) {
-                self.values[input.slot].uses.push(slot);
+                self.values[input.slot()].uses.push(slot);
             }
         }
         if let Some(slot) = new_slot {
-            self.operands[slot.slot].as_mut().unwrap().value = initializer;
+            self.operands[slot.slot()].as_mut().unwrap().value = initializer;
         } else if let Some(slot) = old_slot {
-            self.operands[slot.slot] = None;
+            self.operands[slot.slot()] = None;
         }
-        let global = self.globals[id.slot].as_mut().unwrap();
+        let global = self.globals[id.slot()].as_mut().unwrap();
         global.initializer = new_slot;
         global.properties = properties;
         self.discard_use_list_orders();
@@ -147,7 +144,7 @@ impl Module {
             &self.types[global.value_type],
             constant,
         )?;
-        self.globals[id.slot].as_mut().unwrap().constant = constant;
+        self.globals[id.slot()].as_mut().unwrap().constant = constant;
         Ok(())
     }
 
@@ -202,13 +199,13 @@ mod tests {
             let new = module.add_integer_constant(Type::Integer(32), 2).unwrap();
             match corruption {
                 0 => {
-                    module.operands[slot.slot].as_mut().unwrap().owner =
+                    module.operands[slot.slot()].as_mut().unwrap().owner =
                         OperandOwner::Global(globals[1])
                 }
-                1 => module.operands[slot.slot].as_mut().unwrap().index = 1,
-                2 => module.values[old.slot].uses.retain(|&s| s != slot),
-                3 => module.values[old.slot].uses.push(slot),
-                4 => module.values[new.slot].uses.push(slot),
+                1 => module.operands[slot.slot()].as_mut().unwrap().index = 1,
+                2 => module.values[old.slot()].uses.retain(|&s| s != slot),
+                3 => module.values[old.slot()].uses.push(slot),
+                4 => module.values[new.slot()].uses.push(slot),
                 _ => unreachable!(),
             }
             let hint = module.reserve_use_list_order(None, vec![1, 0]).unwrap();
@@ -222,7 +219,7 @@ mod tests {
                 Err(IrError::BrokenLink)
             );
             assert_eq!(format!("{module:?}"), before);
-            assert!(!module.use_list_orders[hint.slot].discarded);
+            assert!(!module.use_list_orders[hint.slot()].discarded);
         }
     }
 }

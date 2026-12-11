@@ -60,6 +60,7 @@ fn folded_fixed_and_scalable_lanes_are_typed_immutable_queries() {
     }
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn query_separates_lane_decoding_from_input_bounds_and_checks_handles() {
     let mut module = Module::new();

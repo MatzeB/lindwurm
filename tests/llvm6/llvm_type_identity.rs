@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::{
     Attribute, AttributeKind, Constant, DataLayout, IrError, Module, Opcode, Type, TypeQueryError,
 };
@@ -180,6 +182,7 @@ fn binding_forward_references_is_atomic_and_rebuilds_literal_keys() {
     assert_eq!(stable(&module), before);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn foreign_type_handles_fail_before_mutation_in_builders_and_properties() {
     let mut module = llvm_parse::parse(SOURCE).unwrap();

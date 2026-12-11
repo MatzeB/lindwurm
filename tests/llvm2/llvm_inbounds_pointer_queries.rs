@@ -115,6 +115,7 @@ fn native_constants_and_folded_indices_share_the_walk_without_publication() {
     module.verify().unwrap();
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn staged_links_cycles_and_native_edits_are_observed_without_mutation() {
     let mut module = Module::new();

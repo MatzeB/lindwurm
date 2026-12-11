@@ -180,10 +180,7 @@ impl Module {
                         group_ids.push(id);
                         continue;
                     }
-                    let id = AttributeGroupId {
-                        module: self.id,
-                        slot: self.attribute_groups.len(),
-                    };
+                    let id = AttributeGroupId::new(self.id, self.attribute_groups.len());
                     self.attribute_groups.push(AttributeGroup {
                         number,
                         attributes: Some(attributes),
@@ -195,13 +192,13 @@ impl Module {
             }
         }
         for (index, &argument) in arguments.iter().enumerate() {
-            self.values[argument.slot].kind = ValueKind::Argument { function, index };
+            self.values[argument.slot()].kind = ValueKind::Argument { function, index };
         }
         for argument in removed {
             self.names.remove(&argument);
-            self.values[argument.slot].kind = ValueKind::Erased;
+            self.values[argument.slot()].kind = ValueKind::Erased;
         }
-        let data = self.functions[function.slot].as_mut().unwrap();
+        let data = self.functions[function.slot()].as_mut().unwrap();
         data.arguments = arguments.to_vec();
         data.argument_attributes = parameter_attributes;
         data.variadic = variadic;

@@ -192,6 +192,7 @@ fn malformed_source_schema_and_generic_edits_are_rejected() {
     assert_eq!(format!("{module:?}"), before);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn construction_and_edits_reject_wrong_roles_and_foreign_values_atomically() {
     let (mut module, f, g, count) = setup();

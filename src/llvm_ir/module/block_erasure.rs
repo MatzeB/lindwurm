@@ -85,12 +85,12 @@ impl Module {
         self.erase_instructions(&instructions)?;
         self.discard_use_list_orders();
         for &id in &ordered {
-            let block = self.blocks[id.slot].take().unwrap();
+            let block = self.blocks[id.slot()].take().unwrap();
             self.names.remove(&block.value);
-            self.values[block.value.slot].kind = ValueKind::Erased;
+            self.values[block.value.slot()].kind = ValueKind::Erased;
         }
         for parent in parents {
-            self.functions[parent.slot]
+            self.functions[parent.slot()]
                 .as_mut()
                 .unwrap()
                 .blocks

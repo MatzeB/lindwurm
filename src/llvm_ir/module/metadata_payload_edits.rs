@@ -139,7 +139,7 @@ impl Module {
         let changes: Vec<_> = normalized
             .into_iter()
             .filter(|&(slot, value)| {
-                self.operands[slot.slot].as_ref().unwrap().value != Some(value)
+                self.operands[slot.slot()].as_ref().unwrap().value != Some(value)
             })
             .collect();
         let detached: HashSet<_> = removed
@@ -150,33 +150,33 @@ impl Module {
         let mut original_uses = HashMap::default();
         for value in detached
             .iter()
-            .filter_map(|slot| self.operands[slot.slot].as_ref().unwrap().value)
+            .filter_map(|slot| self.operands[slot.slot()].as_ref().unwrap().value)
             .chain(changes.iter().map(|&(_, value)| value))
         {
             original_uses
                 .entry(value)
-                .or_insert_with(|| self.values[value.slot].uses.clone());
+                .or_insert_with(|| self.values[value.slot()].uses.clone());
         }
         let changed = original.distinct != distinct
             || original.data.as_ref() != Some(&data)
             || !changes.is_empty();
         for &value in original_uses.keys() {
-            self.values[value.slot]
+            self.values[value.slot()]
                 .uses
                 .retain(|slot| !detached.contains(slot));
         }
         for slot in removed {
-            self.operands[slot.slot] = None;
+            self.operands[slot.slot()] = None;
         }
         for (slot, index) in positions {
-            self.operands[slot.slot].as_mut().unwrap().index = index;
+            self.operands[slot.slot()].as_mut().unwrap().index = index;
         }
         for &(slot, value) in &changes {
-            self.operands[slot.slot].as_mut().unwrap().value = Some(value);
-            self.values[value.slot].uses.push(slot);
+            self.operands[slot.slot()].as_mut().unwrap().value = Some(value);
+            self.values[value.slot()].uses.push(slot);
         }
-        self.metadata_nodes[id.slot].distinct = distinct;
-        self.metadata_nodes[id.slot].data = Some(data);
+        self.metadata_nodes[id.slot()].distinct = distinct;
+        self.metadata_nodes[id.slot()].data = Some(data);
         // A changed node edge can publish local values from a descendant even
         // when none of this node's own typed slots changed. Follow its final
         // descendants and check their publication roots. Removing an edge only
@@ -208,12 +208,12 @@ impl Module {
             Ok(())
         })();
         if let Err(error) = validation {
-            self.metadata_nodes[id.slot] = original;
+            self.metadata_nodes[id.slot()] = original;
             for (slot, operand) in original_operands {
-                self.operands[slot.slot] = Some(operand);
+                self.operands[slot.slot()] = Some(operand);
             }
             for (value, uses) in original_uses {
-                self.values[value.slot].uses = uses;
+                self.values[value.slot()].uses = uses;
             }
             return Err(error);
         }

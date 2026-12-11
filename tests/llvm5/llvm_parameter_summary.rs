@@ -235,6 +235,7 @@ fn full_range_input_from_llvm_writer_preserves_full_semantics() {
     }
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn parameter_calls_reject_foreign_handles_wrong_kinds_and_invalidating_edits() {
     let mut module = Module::new();

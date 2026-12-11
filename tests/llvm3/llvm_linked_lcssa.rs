@@ -178,6 +178,7 @@ fn unreachable_uses_and_debug_names_do_not_require_exit_phis() {
     assert_eq!(stable(&module), before);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn foreign_headers_are_rejected_and_non_loop_headers_decline() {
     let mut module = llvm_parse::parse_module(SOURCE).unwrap();

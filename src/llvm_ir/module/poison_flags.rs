@@ -64,7 +64,7 @@ impl Module {
         if !self.instruction(id)?.has_poison_generating_metadata() {
             return Ok(false);
         }
-        self.instructions[id.slot]
+        self.instructions[id.slot()]
             .as_mut()
             .unwrap()
             .metadata
@@ -96,7 +96,7 @@ impl Module {
         known: &[MetadataName],
     ) -> Result<bool, IrError> {
         self.instruction(id)?;
-        let instruction = self.instructions[id.slot].as_mut().unwrap();
+        let instruction = self.instructions[id.slot()].as_mut().unwrap();
         let mut changed = false;
         instruction.metadata.retain(|entry| {
             let retain = matches!(entry.kind.as_bytes(), b"dbg" | b"DIAssignID")
@@ -152,7 +152,7 @@ impl Module {
         if !self.instruction(id)?.has_poison_generating_flags() {
             return Ok(false);
         }
-        let instruction = self.instructions[id.slot].as_mut().unwrap();
+        let instruction = self.instructions[id.slot()].as_mut().unwrap();
         match &mut instruction.data {
             InstructionData::IntegerArithmetic(flags) => *flags = IntegerFlags::default(),
             InstructionData::Cast(properties) => properties.flags = CastFlags::default(),

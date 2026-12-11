@@ -89,10 +89,7 @@ impl Module {
         if !literal_replacements.is_empty() {
             let types: HashSet<_> = literal_replacements.keys().map(|(ty, _)| *ty).collect();
             for (slot, value) in self.values.iter().enumerate() {
-                let id = ValueId {
-                    module: self.id,
-                    slot,
-                };
+                let id = ValueId::new(self.id, slot);
                 if value.kind != ValueKind::Constant
                     || selected.contains(&id)
                     || !types.contains(&value.ty)
@@ -112,12 +109,12 @@ impl Module {
         }
         self.discard_use_list_orders();
         for (input, removed) in disconnect {
-            self.values[input.slot]
+            self.values[input.slot()]
                 .uses
                 .retain(|slot| !removed.contains(slot));
         }
         for slot in slots {
-            self.operands[slot.slot] = None;
+            self.operands[slot.slot()] = None;
         }
         for (key, replacement) in literal_replacements {
             match replacement {
@@ -130,9 +127,9 @@ impl Module {
             }
         }
         for &id in &ordered {
-            debug_assert!(self.values[id.slot].uses.is_empty());
-            self.values[id.slot].kind = ValueKind::Erased;
-            self.values[id.slot].constant = None;
+            debug_assert!(self.values[id.slot()].uses.is_empty());
+            self.values[id.slot()].kind = ValueKind::Erased;
+            self.values[id.slot()].constant = None;
             self.names.remove(&id);
         }
         Ok(ordered.len())
@@ -242,9 +239,9 @@ mod tests {
                 .unwrap();
             let slot = module.value_operands(second).unwrap().nth(1).unwrap();
             if duplicate {
-                module.values[other.slot].uses.push(slot);
+                module.values[other.slot()].uses.push(slot);
             } else {
-                module.values[other.slot].uses.clear();
+                module.values[other.slot()].uses.clear();
             }
             let cache = module.literal_constants.clone();
             let operands = module.operands.clone();

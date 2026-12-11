@@ -252,6 +252,7 @@ fn maps_apply_once_and_shared_lists_are_reused_only_among_selected_consumers() {
     checked(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn noop_and_rejected_edits_preserve_exact_state_including_unused_mapping_checks() {
     let (mut module, _, ids) = setup();

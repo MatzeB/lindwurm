@@ -54,7 +54,7 @@ impl Module {
         // A node's reach only rises (none, one function, the module), so each node is entered at
         // most twice.
         while let Some((node, from)) = pending.pop() {
-            let current = &mut reach[node.slot];
+            let current = &mut reach[node.slot()];
             let joined = match *current {
                 None => from,
                 Some(old) if old == from => continue,
@@ -74,7 +74,7 @@ impl Module {
             }
         }
         for (node, metadata) in self.metadata_nodes() {
-            let Some(reach) = reach[node.slot] else {
+            let Some(reach) = reach[node.slot()] else {
                 continue;
             };
             let Some(data) = metadata.data.as_ref() else {

@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use ArrayConstantForm::*;
 use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{ArrayConstantForm, Constant, IrError, Module, Type};
@@ -140,6 +142,7 @@ fn array_element_edits_revalidate_filter_users_and_restore_failed_transactions()
     );
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn queries_bind_aliases_validate_ownership_and_expose_expression_limits() {
     let module = llvm_parse::parse_module(

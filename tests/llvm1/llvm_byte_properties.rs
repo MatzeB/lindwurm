@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::{CodeModel, IrError, Linkage, Module, ModuleItem, ThreadLocalMode};
 use llparse::{llvm_parse, llvm_print};
 
@@ -141,6 +143,7 @@ fn code_models_have_a_finite_native_representation_and_canonical_spelling() {
     assert!(stable(&module).contains("code_model \"large\""));
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn indirect_symbol_property_failures_preserve_properties_and_target_links() {
     let mut module =

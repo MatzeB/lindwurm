@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::{Attribute, AttributeKind, IrError, Module, Opcode};
 use llparse::{llvm_parse, llvm_print};
 
@@ -10,6 +12,7 @@ fn calls(module: &Module) -> Vec<llparse::llvm_ir::InstructionId> {
         .collect()
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn queries_combine_call_site_and_direct_declaration_attributes() {
     let module = llvm_parse::parse_module(

@@ -43,6 +43,7 @@ fn borrowed_cfg_preserves_edge_occurrences_and_supports_repeated_analysis_querie
     module.verify().unwrap();
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn declarations_and_blocks_outside_the_view_have_explicit_query_results() {
     let module = llvm_parse::parse("declare void @declaration()\ndefine void @f() {\nentry:\n  ret void\n}\ndefine void @g() {\nentry:\n  ret void\n}\n").unwrap();

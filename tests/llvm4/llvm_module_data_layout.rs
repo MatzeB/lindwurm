@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::TypeTable;
 use llparse::llvm_ir::{
@@ -230,6 +232,7 @@ fn canonical_specifications_discard_order_redundancy_and_ignored_legacy_fields()
     }
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn installing_snapshots_copies_target_properties_without_foreign_type_context() {
     let mut other = Module::new();

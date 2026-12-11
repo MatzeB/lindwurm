@@ -266,6 +266,7 @@ fn forward_scope_construction_is_allowed_but_complete_queries_require_definition
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn conflicting_symbols_prototypes_and_foreign_scope_handles_fail_without_changes() {
     let mut module = llvm_parse::parse_module_unverified(

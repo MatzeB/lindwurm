@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{BlockId, InstructionData, IrError, Module, Opcode, Type};
 use llparse::{llvm_parse, llvm_print};
@@ -77,6 +79,7 @@ fn layout_moves_preserve_links_phis_names_and_blockaddress_identity() {
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn invalid_permutations_and_handles_leave_layout_and_hints_unchanged() {
     let mut module = llvm_parse::parse_module(SOURCE).unwrap();
@@ -163,6 +166,7 @@ fn entry_changes_reject_incoming_edges_and_live_addresses_but_allow_new_prologue
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn constant_use_query_follows_users_and_ignores_dead_chains_and_metadata() {
     let mut module = llvm_parse::parse_module(SOURCE).unwrap();

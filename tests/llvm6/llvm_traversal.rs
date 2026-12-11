@@ -317,6 +317,7 @@ fn snapshotting_context_values_supports_a_native_constant_transformation() {
     );
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn owner_and_value_queries_check_module_identity_and_constant_tags() {
     let mut module = llvm_parse::parse_module(SOURCE).unwrap();

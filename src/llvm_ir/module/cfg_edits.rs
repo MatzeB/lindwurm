@@ -47,7 +47,7 @@ impl Module {
             destination == target && index == occurrence
         })?;
         self.apply_phi_edge_plans(plans)?;
-        let instruction = self.instructions[terminator.slot].as_mut().unwrap();
+        let instruction = self.instructions[terminator.slot()].as_mut().unwrap();
         let old = std::mem::replace(&mut instruction.operands, vec![edge]);
         instruction.opcode = Opcode::Br;
         instruction.data = InstructionData::Plain;
@@ -60,7 +60,7 @@ impl Module {
         for slot in old.into_iter().filter(|&slot| slot != edge) {
             self.retire_cfg_operand(slot);
         }
-        self.operands[edge.slot].as_mut().unwrap().index = 0;
+        self.operands[edge.slot()].as_mut().unwrap().index = 0;
         Ok(terminator)
     }
 
@@ -166,7 +166,7 @@ impl Module {
             self.plan_phi_edge_retention(source, &[destination], |_, index| index != occurrence)?;
         self.apply_phi_edge_plans(plans)?;
         let start = 2 + case_index * 2;
-        let removed: Vec<_> = self.instructions[switch.slot]
+        let removed: Vec<_> = self.instructions[switch.slot()]
             .as_mut()
             .unwrap()
             .operands
@@ -175,14 +175,14 @@ impl Module {
         for slot in removed {
             self.retire_cfg_operand(slot);
         }
-        for (index, &slot) in self.instructions[switch.slot]
+        for (index, &slot) in self.instructions[switch.slot()]
             .as_ref()
             .unwrap()
             .operands
             .iter()
             .enumerate()
         {
-            self.operands[slot.slot].as_mut().unwrap().index = index;
+            self.operands[slot.slot()].as_mut().unwrap().index = index;
         }
         self.drop_switch_weights(switch);
         Ok(())
@@ -363,26 +363,23 @@ impl Module {
     }
 
     fn append_cfg_operand(&mut self, instruction: InstructionId, value: ValueId) -> OperandId {
-        let operands = &mut self.instructions[instruction.slot]
+        let operands = &mut self.instructions[instruction.slot()]
             .as_mut()
             .unwrap()
             .operands;
-        let slot = OperandId {
-            module: self.id,
-            slot: self.operands.len(),
-        };
+        let slot = OperandId::new(self.id, self.operands.len());
         self.operands.push(Some(Operand {
             owner: OperandOwner::Instruction(instruction),
             index: operands.len(),
             value: Some(value),
         }));
         operands.push(slot);
-        self.values[value.slot].uses.push(slot);
+        self.values[value.slot()].uses.push(slot);
         slot
     }
 
     fn drop_switch_weights(&mut self, switch: InstructionId) {
-        self.instructions[switch.slot]
+        self.instructions[switch.slot()]
             .as_mut()
             .unwrap()
             .metadata
@@ -530,7 +527,7 @@ impl Module {
             Ok(replacements) => replacements,
             Err(error) => {
                 self.literal_constants
-                    .retain(|_, value| value.slot < value_count);
+                    .retain(|_, value| value.slot() < value_count);
                 self.values.truncate(value_count);
                 return Err(error);
             }
@@ -546,7 +543,7 @@ impl Module {
         for plan in plans.into_iter().filter(|plan| !plan.retained.is_empty()) {
             let retained: HashSet<_> = plan.retained.iter().copied().collect();
             let old = std::mem::replace(
-                &mut self.instructions[plan.instruction.slot]
+                &mut self.instructions[plan.instruction.slot()]
                     .as_mut()
                     .unwrap()
                     .operands,
@@ -555,25 +552,25 @@ impl Module {
             for slot in old.into_iter().filter(|slot| !retained.contains(slot)) {
                 self.retire_cfg_operand(slot);
             }
-            for (index, &slot) in self.instructions[plan.instruction.slot]
+            for (index, &slot) in self.instructions[plan.instruction.slot()]
                 .as_ref()
                 .unwrap()
                 .operands
                 .iter()
                 .enumerate()
             {
-                self.operands[slot.slot].as_mut().unwrap().index = index;
+                self.operands[slot.slot()].as_mut().unwrap().index = index;
             }
         }
         Ok(replacements)
     }
 
     fn retire_cfg_operand(&mut self, id: OperandId) {
-        if let Some(value) = self.operands[id.slot]
+        if let Some(value) = self.operands[id.slot()]
             .take()
             .and_then(|operand| operand.value)
         {
-            self.values[value.slot].uses.retain(|&slot| slot != id);
+            self.values[value.slot()].uses.retain(|&slot| slot != id);
         }
     }
 }

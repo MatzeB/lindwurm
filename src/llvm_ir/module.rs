@@ -153,12 +153,79 @@ pub(crate) fn valid_alignment(value: u64) -> bool {
     value.is_power_of_two() && value <= MAX_ALIGNMENT
 }
 
+// The sizes of the most numerous nodes, pinned so that a change that grows them is noticed
+// (doc/llvm_ir_layout.md). Debug builds add a module tag to every handle.
+#[cfg(not(debug_assertions))]
+const _: () = {
+    assert!(std::mem::size_of::<Instruction>() == 240);
+    assert!(std::mem::size_of::<Value>() == 144);
+    assert!(std::mem::size_of::<Operand>() == 24);
+    assert!(std::mem::size_of::<Constant>() == 96);
+    assert!(std::mem::size_of::<ValueId>() == 4);
+};
+
+/// The row of a handle in its module's table. Switching to `u64` is this one line.
+pub type Index = u32;
+
+/// What every handle of a module offers (Python has none; its objects are their own handles).
+pub(crate) trait Handle: Copy {
+    /// Whether the handle belongs to the module `module`. Release builds keep no module tag
+    /// and take every handle for the module's own.
+    fn belongs_to(self, module: u64) -> bool;
+}
+
+/// A 32-bit handle into one of a module's tables. Debug builds also keep the module it belongs
+/// to, which catches handles of another module (`IrError::ForeignHandle`); release builds
+/// cannot tell them apart. Hashing covers the row only, so that the order of a hash map of
+/// handles is the same in both builds.
 macro_rules! handle {
     ($name:ident) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub struct $name {
+            #[cfg(debug_assertions)]
             module: u64,
-            slot: usize,
+            slot: Index,
+        }
+
+        impl $name {
+            /// The handle of row `slot` of a table of module `module`.
+            #[inline]
+            #[cfg_attr(not(debug_assertions), allow(unused_variables))]
+            pub(crate) fn new(module: u64, slot: usize) -> Self {
+                Self {
+                    #[cfg(debug_assertions)]
+                    module,
+                    slot: Index::try_from(slot)
+                        .expect(concat!(stringify!($name), " table overflow")),
+                }
+            }
+
+            /// The row in the module's table.
+            #[inline]
+            pub(crate) fn slot(self) -> usize {
+                usize::try_from(self.slot).expect("an index fits usize")
+            }
+        }
+
+        impl Handle for $name {
+            #[inline]
+            #[cfg_attr(not(debug_assertions), allow(unused_variables))]
+            fn belongs_to(self, module: u64) -> bool {
+                #[cfg(debug_assertions)]
+                {
+                    self.module == module
+                }
+                #[cfg(not(debug_assertions))]
+                {
+                    true
+                }
+            }
+        }
+
+        impl std::hash::Hash for $name {
+            fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+                self.slot.hash(state);
+            }
         }
     };
 }
@@ -172,7 +239,7 @@ handle!(InstructionId);
 impl InstructionId {
     /// Instructions are numbered in the order they were created.
     pub(crate) fn creation_index(self) -> usize {
-        self.slot
+        self.slot()
     }
 }
 handle!(ValueId);
@@ -180,7 +247,7 @@ handle!(ValueId);
 impl ValueId {
     /// Values are numbered in the order they were created.
     pub(crate) fn creation_index(self) -> usize {
-        self.slot
+        self.slot()
     }
 }
 handle!(OperandId);
@@ -189,7 +256,7 @@ handle!(MetadataId);
 impl MetadataId {
     /// Metadata nodes are numbered in the order they were created.
     pub(crate) fn creation_index(self) -> usize {
-        self.slot
+        self.slot()
     }
 }
 handle!(NamedMetadataId);
@@ -206,7 +273,7 @@ handle!(NamedTypeId);
 impl NamedTypeId {
     /// Named types are numbered in the order they were defined.
     pub(crate) fn definition_index(self) -> usize {
-        self.slot
+        self.slot()
     }
 }
 handle!(ComdatId);
@@ -2535,8 +2602,8 @@ impl Module {
         self.python_constant_pooling = enabled;
     }
 
-    fn check(&self, module: u64) -> Result<(), IrError> {
-        if module == self.id {
+    fn check(&self, handle: impl Handle) -> Result<(), IrError> {
+        if handle.belongs_to(self.id) {
             Ok(())
         } else {
             Err(IrError::ForeignHandle)
@@ -2548,9 +2615,9 @@ impl Module {
     }
 
     pub fn use_list_order(&self, id: UseListOrderId) -> Result<&UseListOrder, IrError> {
-        self.check(id.module)?;
+        self.check(id)?;
         self.use_list_orders
-            .get(id.slot)
+            .get(id.slot())
             .ok_or(IrError::InvalidHandle)
     }
 
@@ -2562,10 +2629,7 @@ impl Module {
         if let Some(scope) = scope {
             self.function(scope)?;
         }
-        let id = UseListOrderId {
-            module: self.id,
-            slot: self.use_list_orders.len(),
-        };
+        let id = UseListOrderId::new(self.id, self.use_list_orders.len());
         self.use_list_orders.push(UseListOrder {
             scope,
             target: None,
@@ -2574,7 +2638,7 @@ impl Module {
             discarded: false,
         });
         if let Some(scope) = scope {
-            self.functions[scope.slot]
+            self.functions[scope.slot()]
                 .as_mut()
                 .unwrap()
                 .use_list_orders
@@ -2646,7 +2710,7 @@ impl Module {
                     .target
                     .and_then(|target| self.use_list_target_value(target).ok())
                     == Some(value)
-                    && entry.uses == self.values[value.slot].uses
+                    && entry.uses == self.values[value.slot()].uses
                 {
                     Some(slot)
                 } else {
@@ -2675,7 +2739,7 @@ impl Module {
             ranked.sort_by_key(|&(rank, _)| rank);
             let mut reordered = ranked.into_iter().map(|(_, operand)| operand);
             let ordinary: HashSet<_> = ordinary.into_iter().collect();
-            for slot in &mut self.values[value.slot].uses {
+            for slot in &mut self.values[value.slot()].uses {
                 if ordinary.contains(slot) {
                     *slot = reordered.next().unwrap();
                 }
@@ -2685,8 +2749,8 @@ impl Module {
         for slot in previous {
             self.use_list_orders[slot].uses = uses.clone();
         }
-        self.use_list_orders[id.slot].uses = uses;
-        self.use_list_orders[id.slot].target = Some(target);
+        self.use_list_orders[id.slot()].uses = uses;
+        self.use_list_orders[id.slot()].target = Some(target);
         Ok(())
     }
 
@@ -2720,19 +2784,16 @@ impl Module {
         if let Some(&id) = self.sync_scope_ids.get(&name) {
             return id;
         }
-        let id = SyncScopeId {
-            module: self.id,
-            slot: self.sync_scopes.len(),
-        };
+        let id = SyncScopeId::new(self.id, self.sync_scopes.len());
         self.sync_scopes.push(name.clone());
         self.sync_scope_ids.insert(name, id);
         id
     }
 
     pub fn sync_scope(&self, id: SyncScopeId) -> Result<&[u8], IrError> {
-        self.check(id.module)?;
+        self.check(id)?;
         self.sync_scopes
-            .get(id.slot)
+            .get(id.slot())
             .map(Vec::as_slice)
             .ok_or(IrError::InvalidHandle)
     }
@@ -2743,9 +2804,9 @@ impl Module {
     }
 
     pub fn attribute_group(&self, id: AttributeGroupId) -> Result<&AttributeGroup, IrError> {
-        self.check(id.module)?;
+        self.check(id)?;
         self.attribute_groups
-            .get(id.slot)
+            .get(id.slot())
             .ok_or(IrError::InvalidHandle)
     }
 
@@ -2753,10 +2814,7 @@ impl Module {
         if let Some(&id) = self.attribute_group_numbers.get(&number) {
             return id;
         }
-        let id = AttributeGroupId {
-            module: self.id,
-            slot: self.attribute_groups.len(),
-        };
+        let id = AttributeGroupId::new(self.id, self.attribute_groups.len());
         self.attribute_groups.push(AttributeGroup {
             number,
             attributes: None,
@@ -2789,7 +2847,7 @@ impl Module {
             return Err(IrError::InvalidAttribute);
         }
         if let Some(&id) = self.attribute_group_numbers.get(&number) {
-            let mut proposed = self.attribute_groups[id.slot]
+            let mut proposed = self.attribute_groups[id.slot()]
                 .attributes
                 .clone()
                 .unwrap_or_default();
@@ -2798,11 +2856,11 @@ impl Module {
             if !self.items.contains(&ModuleItem::AttributeGroup(id)) {
                 self.items.push(ModuleItem::AttributeGroup(id));
             }
-            self.attribute_groups[id.slot].attributes = Some(proposed);
+            self.attribute_groups[id.slot()].attributes = Some(proposed);
             return Ok(id);
         }
         let id = self.attribute_group_reference(number);
-        self.attribute_groups[id.slot].attributes = Some(attributes);
+        self.attribute_groups[id.slot()].attributes = Some(attributes);
         self.items.push(ModuleItem::AttributeGroup(id));
         Ok(id)
     }
@@ -2816,7 +2874,7 @@ impl Module {
         let mut groups = data.attribute_groups.clone();
         groups.push(group);
         self.check_global_attribute_set(&data.attributes, &groups, None)?;
-        self.globals[global.slot]
+        self.globals[global.slot()]
             .as_mut()
             .unwrap()
             .attribute_groups
@@ -2834,45 +2892,37 @@ impl Module {
         let mut attributes = data.attributes.clone();
         attributes.push(attribute);
         self.check_global_attribute_set(&attributes, &data.attribute_groups, None)?;
-        self.globals[global.slot].as_mut().unwrap().attributes = attributes;
+        self.globals[global.slot()].as_mut().unwrap().attributes = attributes;
         Ok(())
     }
 
     pub fn metadata_node(&self, id: MetadataId) -> Result<&MetadataNode, IrError> {
-        self.check(id.module)?;
+        self.check(id)?;
         self.metadata_nodes
-            .get(id.slot)
+            .get(id.slot())
             .ok_or(IrError::InvalidHandle)
     }
 
     /// Context-owned metadata nodes in allocation order, including forward
     /// shells. Collect handles before editing; iteration borrows the arena.
     pub fn metadata_nodes(&self) -> impl DoubleEndedIterator<Item = (MetadataId, &MetadataNode)> {
-        self.metadata_nodes.iter().enumerate().map(|(slot, node)| {
-            (
-                MetadataId {
-                    module: self.id,
-                    slot,
-                },
-                node,
-            )
-        })
+        self.metadata_nodes
+            .iter()
+            .enumerate()
+            .map(|(slot, node)| (MetadataId::new(self.id, slot), node))
     }
 
     /// The numbered node `!number`, if the module defines it.
     pub fn numbered_metadata(&self, number: u64) -> Option<MetadataId> {
         let id = *self.metadata_numbers.get(&number)?;
-        self.metadata_nodes[id.slot].data.is_some().then_some(id)
+        self.metadata_nodes[id.slot()].data.is_some().then_some(id)
     }
 
     pub fn metadata_reference(&mut self, number: u64) -> MetadataId {
         if let Some(&id) = self.metadata_numbers.get(&number) {
             return id;
         }
-        let id = MetadataId {
-            module: self.id,
-            slot: self.metadata_nodes.len(),
-        };
+        let id = MetadataId::new(self.id, self.metadata_nodes.len());
         self.metadata_nodes.push(MetadataNode {
             number: Some(number),
             distinct: false,
@@ -2898,18 +2948,15 @@ impl Module {
             .metadata_numbers
             .get(&number)
             .copied()
-            .unwrap_or(MetadataId {
-                module: self.id,
-                slot: self.metadata_nodes.len(),
-            });
+            .unwrap_or(MetadataId::new(self.id, self.metadata_nodes.len()));
         self.check_metadata_inputs(owner, &data)?;
         let id = self.metadata_reference(number);
-        if self.metadata_nodes[id.slot].data.is_some() {
+        if self.metadata_nodes[id.slot()].data.is_some() {
             return Err(IrError::InvalidMetadata);
         }
         self.discard_use_list_orders();
-        self.metadata_nodes[id.slot].distinct = distinct;
-        self.metadata_nodes[id.slot].data = Some(data);
+        self.metadata_nodes[id.slot()].distinct = distinct;
+        self.metadata_nodes[id.slot()].data = Some(data);
         self.items.push(ModuleItem::Metadata(id));
         Ok(id)
     }
@@ -2922,10 +2969,7 @@ impl Module {
         let data = self.prepare_metadata_data(data)?;
         data.validate_types(&self.types)?;
         data.validate_debug(distinct)?;
-        let id = MetadataId {
-            module: self.id,
-            slot: self.metadata_nodes.len(),
-        };
+        let id = MetadataId::new(self.id, self.metadata_nodes.len());
         self.check_metadata_inputs(id, &data)?;
         self.metadata_nodes.push(MetadataNode {
             number: None,
@@ -2936,10 +2980,7 @@ impl Module {
     }
 
     pub fn reserve_inline_metadata(&mut self, distinct: bool) -> MetadataId {
-        let id = MetadataId {
-            module: self.id,
-            slot: self.metadata_nodes.len(),
-        };
+        let id = MetadataId::new(self.id, self.metadata_nodes.len());
         self.metadata_nodes.push(MetadataNode {
             number: None,
             distinct,
@@ -2980,10 +3021,7 @@ impl Module {
             self.check_metadata_node_class(operand, true)?;
             self.check_metadata_attachment_scope(operand, None)?;
         }
-        let id = NamedMetadataId {
-            module: self.id,
-            slot: self.named_metadata.len(),
-        };
+        let id = NamedMetadataId::new(self.id, self.named_metadata.len());
         self.discard_use_list_orders();
         self.named_metadata
             .push(Some(NamedMetadata { name, operands }));
@@ -2997,10 +3035,7 @@ impl Module {
         index: usize,
     ) -> Result<OperandId, IrError> {
         self.metadata_node(node)?;
-        let id = OperandId {
-            module: self.id,
-            slot: self.operands.len(),
-        };
+        let id = OperandId::new(self.id, self.operands.len());
         self.operands.push(Some(Operand {
             owner: OperandOwner::Metadata(node),
             index,
@@ -3022,7 +3057,7 @@ impl Module {
         self.check_metadata_attachment_scope(node, None)?;
         self.global(global)?;
         self.discard_use_list_orders();
-        self.globals[global.slot]
+        self.globals[global.slot()]
             .as_mut()
             .unwrap()
             .metadata
@@ -3173,15 +3208,14 @@ impl Module {
     pub fn named_type_id(&self, name: impl Into<TypeName>) -> Option<NamedTypeId> {
         self.type_indices
             .get(&name.into())
-            .map(|&slot| NamedTypeId {
-                module: self.id,
-                slot,
-            })
+            .map(|&slot| NamedTypeId::new(self.id, slot))
     }
 
     pub fn named_type(&self, id: NamedTypeId) -> Result<&NamedTypeDefinition, IrError> {
-        self.check(id.module)?;
-        self.named_types.get(id.slot).ok_or(IrError::InvalidHandle)
+        self.check(id)?;
+        self.named_types
+            .get(id.slot())
+            .ok_or(IrError::InvalidHandle)
     }
 
     /// A nominal struct reference or the semantic type of a transparent alias.
@@ -3217,7 +3251,7 @@ impl Module {
         self.validate_type(&body)
             .map_err(|_| IrError::InvalidType)?;
         let body = self.types.intern(body);
-        self.named_types[id.slot].body = Some(body);
+        self.named_types[id.slot()].body = Some(body);
         self.named_types_version += 1;
         Ok(())
     }
@@ -3250,10 +3284,7 @@ impl Module {
             body,
         });
         self.type_indices.insert(name, index);
-        let id = NamedTypeId {
-            module: self.id,
-            slot: index,
-        };
+        let id = NamedTypeId::new(self.id, index);
         self.items.push(ModuleItem::TypeDefinition(id));
         if !self.defer_type_binding {
             // New declarations resolve any earlier staged references. Every
@@ -3265,9 +3296,9 @@ impl Module {
     }
 
     pub fn function(&self, id: FunctionId) -> Result<&Function, IrError> {
-        self.check(id.module)?;
+        self.check(id)?;
         self.functions
-            .get(id.slot)
+            .get(id.slot())
             .and_then(Option::as_ref)
             .ok_or(IrError::InvalidHandle)
     }
@@ -3278,7 +3309,10 @@ impl Module {
         convention: CallingConvention,
     ) -> Result<(), IrError> {
         self.function(id)?;
-        self.functions[id.slot].as_mut().unwrap().calling_convention = convention;
+        self.functions[id.slot()]
+            .as_mut()
+            .unwrap()
+            .calling_convention = convention;
         Ok(())
     }
 
@@ -3292,8 +3326,8 @@ impl Module {
         let ty = self.types.intern(Type::Pointer {
             address_space: properties.address_space,
         });
-        self.values[value.slot].ty = ty;
-        self.functions[id.slot].as_mut().unwrap().properties = properties;
+        self.values[value.slot()].ty = ty;
+        self.functions[id.slot()].as_mut().unwrap().properties = properties;
         Ok(())
     }
 
@@ -3314,17 +3348,14 @@ impl Module {
         {
             return Err(IrError::InvalidFunctionProperties);
         }
-        let index = self.functions[function.slot].as_mut().unwrap().data.len();
-        let operand = OperandId {
-            module: self.id,
-            slot: self.operands.len(),
-        };
+        let index = self.functions[function.slot()].as_mut().unwrap().data.len();
+        let operand = OperandId::new(self.id, self.operands.len());
         self.operands.push(Some(Operand {
             owner: OperandOwner::Function(function),
             index,
             value: None,
         }));
-        self.functions[function.slot]
+        self.functions[function.slot()]
             .as_mut()
             .unwrap()
             .data
@@ -3347,7 +3378,7 @@ impl Module {
             true,
             None,
         )?;
-        self.functions[function.slot].as_mut().unwrap().attributes = attributes;
+        self.functions[function.slot()].as_mut().unwrap().attributes = attributes;
         Ok(())
     }
 
@@ -3363,7 +3394,7 @@ impl Module {
             AttributePosition::Return,
             &self.types[data.return_type],
         )?;
-        self.functions[function.slot]
+        self.functions[function.slot()]
             .as_mut()
             .unwrap()
             .return_attributes = attributes;
@@ -3430,7 +3461,7 @@ impl Module {
                 self.check_preallocated_users(data.value, view)?;
             }
         }
-        let entry = self.functions[function.slot]
+        let entry = self.functions[function.slot()]
             .as_mut()
             .unwrap()
             .argument_attributes
@@ -3456,7 +3487,7 @@ impl Module {
             true,
             None,
         )?;
-        self.functions[function.slot]
+        self.functions[function.slot()]
             .as_mut()
             .unwrap()
             .attribute_groups
@@ -3477,7 +3508,7 @@ impl Module {
         self.check_metadata_node_class(node, true)?;
         self.check_metadata_attachment_scope(node, Some(function))?;
         self.discard_use_list_orders();
-        self.functions[function.slot]
+        self.functions[function.slot()]
             .as_mut()
             .unwrap()
             .metadata
@@ -3490,22 +3521,16 @@ impl Module {
             .iter()
             .enumerate()
             .filter_map(|(slot, function)| {
-                function.as_ref().map(|function| {
-                    (
-                        FunctionId {
-                            module: self.id,
-                            slot,
-                        },
-                        function,
-                    )
-                })
+                function
+                    .as_ref()
+                    .map(|function| (FunctionId::new(self.id, slot), function))
             })
     }
 
     pub fn global(&self, id: GlobalId) -> Result<&Global, IrError> {
-        self.check(id.module)?;
+        self.check(id)?;
         self.globals
-            .get(id.slot)
+            .get(id.slot())
             .and_then(Option::as_ref)
             .ok_or(IrError::InvalidHandle)
     }
@@ -3515,22 +3540,16 @@ impl Module {
             .iter()
             .enumerate()
             .filter_map(|(slot, global)| {
-                global.as_ref().map(|global| {
-                    (
-                        GlobalId {
-                            module: self.id,
-                            slot,
-                        },
-                        global,
-                    )
-                })
+                global
+                    .as_ref()
+                    .map(|global| (GlobalId::new(self.id, slot), global))
             })
     }
 
     pub fn metadata_as_value(&self, id: MetadataAsValueId) -> Result<&MetadataAsValue, IrError> {
-        self.check(id.module)?;
+        self.check(id)?;
         self.metadata_values
-            .get(id.slot)
+            .get(id.slot())
             .and_then(Option::as_ref)
             .ok_or(IrError::InvalidHandle)
     }
@@ -3553,10 +3572,7 @@ impl Module {
             MetadataAsValueData::Value { .. } => return Err(IrError::InvalidMetadata),
             _ => {}
         }
-        let id = MetadataAsValueId {
-            module: self.id,
-            slot: self.metadata_values.len(),
-        };
+        let id = MetadataAsValueId::new(self.id, self.metadata_values.len());
         let value = self.add_value(Type::Metadata, None, ValueKind::MetadataAsValue(id));
         self.metadata_values
             .push(Some(MetadataAsValue { value, data, scope }));
@@ -3575,15 +3591,9 @@ impl Module {
             return Err(IrError::InvalidMetadata);
         }
         let scope = self.value_function(target)?;
-        let id = MetadataAsValueId {
-            module: self.id,
-            slot: self.metadata_values.len(),
-        };
+        let id = MetadataAsValueId::new(self.id, self.metadata_values.len());
         let value = self.add_value(Type::Metadata, None, ValueKind::MetadataAsValue(id));
-        let operand = OperandId {
-            module: self.id,
-            slot: self.operands.len(),
-        };
+        let operand = OperandId::new(self.id, self.operands.len());
         self.operands.push(Some(Operand {
             owner: OperandOwner::MetadataAsValue(id),
             index: 0,
@@ -3605,24 +3615,24 @@ impl Module {
             return Err(IrError::LiveUses);
         }
         if let MetadataAsValueData::Value { operand, .. } = wrapper.data {
-            let linked = self.operands[operand.slot]
+            let linked = self.operands[operand.slot()]
                 .take()
                 .and_then(|operand| operand.value);
             if let Some(linked) = linked {
-                self.values[linked.slot]
+                self.values[linked.slot()]
                     .uses
                     .retain(|&use_id| use_id != operand);
             }
         }
         self.discard_use_list_orders();
-        self.metadata_values[id.slot] = None;
-        self.values[value.slot].kind = ValueKind::Erased;
+        self.metadata_values[id.slot()] = None;
+        self.values[value.slot()].kind = ValueKind::Erased;
         Ok(())
     }
 
     pub fn inline_asm(&self, id: InlineAsmId) -> Result<&InlineAsm, IrError> {
-        self.check(id.module)?;
-        self.inline_asm.get(id.slot).ok_or(IrError::InvalidHandle)
+        self.check(id)?;
+        self.inline_asm.get(id.slot()).ok_or(IrError::InvalidHandle)
     }
 
     pub fn add_inline_asm(
@@ -3640,10 +3650,7 @@ impl Module {
         if !matches!(self.types[function_type], Type::Function { .. }) {
             return Err(IrError::InvalidCall);
         }
-        let id = InlineAsmId {
-            module: self.id,
-            slot: self.inline_asm.len(),
-        };
+        let id = InlineAsmId::new(self.id, self.inline_asm.len());
         let value = self.add_value(
             Type::Pointer { address_space },
             None,
@@ -3658,9 +3665,9 @@ impl Module {
     }
 
     pub fn indirect_symbol(&self, id: IndirectSymbolId) -> Result<&IndirectSymbol, IrError> {
-        self.check(id.module)?;
+        self.check(id)?;
         self.indirect_symbols
-            .get(id.slot)
+            .get(id.slot())
             .and_then(Option::as_ref)
             .ok_or(IrError::InvalidHandle)
     }
@@ -3670,15 +3677,9 @@ impl Module {
             .iter()
             .enumerate()
             .filter_map(|(slot, symbol)| {
-                symbol.as_ref().map(|symbol| {
-                    (
-                        IndirectSymbolId {
-                            module: self.id,
-                            slot,
-                        },
-                        symbol,
-                    )
-                })
+                symbol
+                    .as_ref()
+                    .map(|symbol| (IndirectSymbolId::new(self.id, slot), symbol))
             })
     }
 
@@ -3700,19 +3701,13 @@ impl Module {
             return Err(IrError::InvalidIndirectSymbol);
         }
         self.check_indirect_symbol_properties(kind, &properties)?;
-        let id = IndirectSymbolId {
-            module: self.id,
-            slot: self.indirect_symbols.len(),
-        };
+        let id = IndirectSymbolId::new(self.id, self.indirect_symbols.len());
         let value = self.add_value(
             target_type,
             Some(name.into()),
             ValueKind::IndirectSymbol(id),
         );
-        let target = OperandId {
-            module: self.id,
-            slot: self.operands.len(),
-        };
+        let target = OperandId::new(self.id, self.operands.len());
         self.operands.push(Some(Operand {
             owner: OperandOwner::IndirectSymbol(id),
             index: 0,
@@ -3744,7 +3739,10 @@ impl Module {
             return Ok(());
         }
         let previous = std::mem::replace(
-            &mut self.indirect_symbols[id.slot].as_mut().unwrap().properties,
+            &mut self.indirect_symbols[id.slot()]
+                .as_mut()
+                .unwrap()
+                .properties,
             properties,
         );
         let validation = (|| {
@@ -3755,7 +3753,10 @@ impl Module {
             self.check_dependent_value_uses(std::iter::once(symbol.value))
         })();
         if let Err(error) = validation {
-            self.indirect_symbols[id.slot].as_mut().unwrap().properties = previous;
+            self.indirect_symbols[id.slot()]
+                .as_mut()
+                .unwrap()
+                .properties = previous;
             return Err(error);
         }
         Ok(())
@@ -3803,7 +3804,7 @@ impl Module {
             return Err(IrError::InvalidMetadata);
         }
         self.discard_use_list_orders();
-        self.indirect_symbols[symbol.slot]
+        self.indirect_symbols[symbol.slot()]
             .as_mut()
             .unwrap()
             .metadata
@@ -3812,17 +3813,17 @@ impl Module {
     }
 
     pub fn block(&self, id: BlockId) -> Result<&Block, IrError> {
-        self.check(id.module)?;
+        self.check(id)?;
         self.blocks
-            .get(id.slot)
+            .get(id.slot())
             .and_then(Option::as_ref)
             .ok_or(IrError::InvalidHandle)
     }
 
     pub fn debug_record(&self, id: DebugRecordId) -> Result<&DebugRecord, IrError> {
-        self.check(id.module)?;
+        self.check(id)?;
         self.debug_records
-            .get(id.slot)
+            .get(id.slot())
             .and_then(Option::as_ref)
             .ok_or(IrError::InvalidHandle)
     }
@@ -3858,16 +3859,10 @@ impl Module {
         kind: DebugRecordKind,
     ) -> Result<DebugRecordId, IrError> {
         self.block(block)?;
-        let id = DebugRecordId {
-            module: self.id,
-            slot: self.debug_records.len(),
-        };
+        let id = DebugRecordId::new(self.id, self.debug_records.len());
         let operands = (0..kind.argument_count())
             .map(|index| {
-                let slot = OperandId {
-                    module: self.id,
-                    slot: self.operands.len(),
-                };
+                let slot = OperandId::new(self.id, self.operands.len());
                 self.operands.push(Some(Operand {
                     owner: OperandOwner::DebugRecord(id),
                     index,
@@ -3881,7 +3876,7 @@ impl Module {
             kind,
             operands,
         }));
-        self.blocks[block.slot]
+        self.blocks[block.slot()]
             .as_mut()
             .unwrap()
             .items
@@ -3906,7 +3901,7 @@ impl Module {
                     let instruction = self.instruction(id)?;
                     if instruction
                         .result
-                        .is_some_and(|result| !self.values[result.slot].uses.is_empty())
+                        .is_some_and(|result| !self.values[result.slot()].uses.is_empty())
                     {
                         return Err(IrError::LiveUses);
                     }
@@ -3925,7 +3920,7 @@ impl Module {
         let mut values: Vec<ValueId> = Vec::new();
         let mut seen: HashSet<ValueId> = HashSet::default();
         for &operand in &removed_operands {
-            if let Some(value) = self.operands[operand.slot]
+            if let Some(value) = self.operands[operand.slot()]
                 .take()
                 .and_then(|operand| operand.value)
                 && seen.insert(value)
@@ -3934,7 +3929,7 @@ impl Module {
             }
         }
         for &value in &values {
-            self.values[value.slot]
+            self.values[value.slot()]
                 .uses
                 .retain(|use_id| !removed_operands.contains(use_id));
         }
@@ -3944,10 +3939,10 @@ impl Module {
         // `-g`).
         let mut wrappers: Vec<MetadataAsValueId> = Vec::new();
         for &value in &values {
-            if let ValueKind::MetadataAsValue(id) = self.values[value.slot].kind
-                && self.values[value.slot].uses.is_empty()
+            if let ValueKind::MetadataAsValue(id) = self.values[value.slot()].kind
+                && self.values[value.slot()].uses.is_empty()
                 && matches!(
-                    self.metadata_values[id.slot].as_ref().map(|w| &w.data),
+                    self.metadata_values[id.slot()].as_ref().map(|w| &w.data),
                     Some(MetadataAsValueData::Value { .. })
                 )
             {
@@ -3959,21 +3954,21 @@ impl Module {
         }
         for &item in &removed {
             match item {
-                BlockItem::DebugRecord(id) => self.debug_records[id.slot] = None,
+                BlockItem::DebugRecord(id) => self.debug_records[id.slot()] = None,
                 BlockItem::Instruction(id) => {
-                    if let Some(result) = self.instructions[id.slot]
+                    if let Some(result) = self.instructions[id.slot()]
                         .as_ref()
                         .and_then(|instruction| instruction.result)
                     {
-                        self.values[result.slot].kind = ValueKind::Erased;
+                        self.values[result.slot()].kind = ValueKind::Erased;
                         self.names.remove(&result);
                     }
-                    self.instructions[id.slot] = None;
+                    self.instructions[id.slot()] = None;
                 }
             }
         }
         for block in blocks {
-            let block = self.blocks[block.slot].as_mut().unwrap();
+            let block = self.blocks[block.slot()].as_mut().unwrap();
             block
                 .instructions
                 .retain(|&instruction| !removed.contains(&BlockItem::Instruction(instruction)));
@@ -3988,36 +3983,36 @@ impl Module {
         let operands = record.operands.clone();
         self.discard_use_list_orders();
         for slot in operands {
-            if let Some(value) = self.operands[slot.slot]
+            if let Some(value) = self.operands[slot.slot()]
                 .take()
                 .and_then(|operand| operand.value)
             {
-                self.values[value.slot]
+                self.values[value.slot()]
                     .uses
                     .retain(|&use_id| use_id != slot);
             }
         }
-        self.blocks[parent.slot]
+        self.blocks[parent.slot()]
             .as_mut()
             .unwrap()
             .items
             .retain(|item| *item != BlockItem::DebugRecord(id));
-        self.debug_records[id.slot] = None;
+        self.debug_records[id.slot()] = None;
         Ok(())
     }
 
     pub fn instruction(&self, id: InstructionId) -> Result<&Instruction, IrError> {
-        self.check(id.module)?;
+        self.check(id)?;
         self.instructions
-            .get(id.slot)
+            .get(id.slot())
             .and_then(Option::as_ref)
             .ok_or(IrError::InvalidHandle)
     }
 
     pub fn value(&self, id: ValueId) -> Result<&Value, IrError> {
-        self.check(id.module)?;
+        self.check(id)?;
         self.values
-            .get(id.slot)
+            .get(id.slot())
             .filter(|value| value.kind != ValueKind::Erased)
             .ok_or(IrError::InvalidHandle)
     }
@@ -4132,9 +4127,9 @@ impl Module {
     }
 
     pub fn operand(&self, id: OperandId) -> Result<&Operand, IrError> {
-        self.check(id.module)?;
+        self.check(id)?;
         self.operands
-            .get(id.slot)
+            .get(id.slot())
             .and_then(Option::as_ref)
             .ok_or(IrError::InvalidHandle)
     }
@@ -4153,10 +4148,7 @@ impl Module {
         name: Option<super::ValueName>,
         kind: ValueKind,
     ) -> ValueId {
-        let id = ValueId {
-            module: self.id,
-            slot: self.values.len(),
-        };
+        let id = ValueId::new(self.id, self.values.len());
         let ty = ty.into_type_ref(&mut self.types);
         self.values.push(Value {
             ty,
@@ -4220,10 +4212,7 @@ impl Module {
             AttributePosition::Return,
             &self.types[return_type],
         )?;
-        let id = FunctionId {
-            module: self.id,
-            slot: self.functions.len(),
-        };
+        let id = FunctionId::new(self.id, self.functions.len());
         self.items.push(ModuleItem::Function(id));
         let value = self.add_value(
             Type::Pointer { address_space: 0 },
@@ -4363,10 +4352,7 @@ impl Module {
         definition: bool,
         properties: GlobalProperties,
     ) -> GlobalId {
-        let id = GlobalId {
-            module: self.id,
-            slot: self.globals.len(),
-        };
+        let id = GlobalId::new(self.id, self.globals.len());
         let value = self.add_value(
             Type::Pointer {
                 address_space: properties.address_space,
@@ -4375,10 +4361,7 @@ impl Module {
             ValueKind::Global(id),
         );
         let initializer = definition.then(|| {
-            let slot = OperandId {
-                module: self.id,
-                slot: self.operands.len(),
-            };
+            let slot = OperandId::new(self.id, self.operands.len());
             self.operands.push(Some(Operand {
                 owner: OperandOwner::Global(id),
                 index: 0,
@@ -4473,7 +4456,7 @@ impl Module {
                 global.initializer.is_none(),
             )?;
         }
-        self.globals[id.slot].as_mut().unwrap().properties = properties;
+        self.globals[id.slot()].as_mut().unwrap().properties = properties;
         Ok(())
     }
 
@@ -4486,7 +4469,7 @@ impl Module {
             return Err(IrError::InvalidAlignment);
         }
         self.global(id)?;
-        self.globals[id.slot].as_mut().unwrap().alignment = alignment;
+        self.globals[id.slot()].as_mut().unwrap().alignment = alignment;
         Ok(())
     }
 
@@ -4546,7 +4529,7 @@ impl Module {
             return Ok(id);
         }
         let id = self.add_value(ty, None, ValueKind::Constant);
-        self.values[id.slot].constant = Some(constant);
+        self.values[id.slot()].constant = Some(constant);
         self.literal_constants.insert(key, id);
         Ok(id)
     }
@@ -4809,10 +4792,7 @@ impl Module {
         } else {
             // Empty aggregates have no input whose reverse uses can index them.
             for (slot, value) in self.values.iter().enumerate() {
-                let id = ValueId {
-                    module: self.id,
-                    slot,
-                };
+                let id = ValueId::new(self.id, slot);
                 if value.kind == ValueKind::Constant && matches(id)? {
                     return Ok(Some(id));
                 }
@@ -4855,16 +4835,13 @@ impl Module {
             return Ok(id);
         }
         let id = self.add_value(ty, None, ValueKind::Constant);
-        let operand = OperandId {
-            module: self.id,
-            slot: self.operands.len(),
-        };
+        let operand = OperandId::new(self.id, self.operands.len());
         self.operands.push(Some(Operand {
             owner: OperandOwner::Constant(id),
             index: 0,
             value: None,
         }));
-        self.values[id.slot].constant = Some(Constant::Splat(operand));
+        self.values[id.slot()].constant = Some(Constant::Splat(operand));
         self.set_operand(operand, element)?;
         Ok(id)
     }
@@ -4891,10 +4868,7 @@ impl Module {
         let id = self.add_value(ty, None, ValueKind::Constant);
         let slots: Vec<_> = (0..elements.len())
             .map(|index| {
-                let slot = OperandId {
-                    module: self.id,
-                    slot: self.operands.len(),
-                };
+                let slot = OperandId::new(self.id, self.operands.len());
                 self.operands.push(Some(Operand {
                     owner: OperandOwner::Constant(id),
                     index,
@@ -4903,7 +4877,7 @@ impl Module {
                 slot
             })
             .collect();
-        self.values[id.slot].constant = Some(Constant::Aggregate(slots.clone()));
+        self.values[id.slot()].constant = Some(Constant::Aggregate(slots.clone()));
         for (slot, element) in slots.into_iter().zip(elements) {
             self.set_operand(slot, element)?;
         }
@@ -4967,10 +4941,7 @@ impl Module {
         let id = self.add_value(ty, None, ValueKind::Constant);
         let slots: Vec<_> = (0..values.len())
             .map(|index| {
-                let slot = OperandId {
-                    module: self.id,
-                    slot: self.operands.len(),
-                };
+                let slot = OperandId::new(self.id, self.operands.len());
                 self.operands.push(Some(Operand {
                     owner: OperandOwner::Constant(id),
                     index,
@@ -4979,7 +4950,7 @@ impl Module {
                 slot
             })
             .collect();
-        self.values[id.slot].constant = Some(Constant::GetElementPtr {
+        self.values[id.slot()].constant = Some(Constant::GetElementPtr {
             properties,
             operands: slots.clone(),
         });
@@ -5009,10 +4980,7 @@ impl Module {
             .iter()
             .enumerate()
             .map(|(index, _)| {
-                let slot = OperandId {
-                    module: self.id,
-                    slot: self.operands.len(),
-                };
+                let slot = OperandId::new(self.id, self.operands.len());
                 self.operands.push(Some(Operand {
                     owner: OperandOwner::Constant(id),
                     index,
@@ -5021,7 +4989,7 @@ impl Module {
                 slot
             })
             .collect();
-        self.values[id.slot].constant = Some(Constant::VectorOperation {
+        self.values[id.slot()].constant = Some(Constant::VectorOperation {
             opcode,
             operands: operands.clone(),
         });
@@ -5111,16 +5079,13 @@ impl Module {
             return Ok(id);
         }
         let id = self.add_value(ty, None, ValueKind::Constant);
-        let operand = OperandId {
-            module: self.id,
-            slot: self.operands.len(),
-        };
+        let operand = OperandId::new(self.id, self.operands.len());
         self.operands.push(Some(Operand {
             owner: OperandOwner::Constant(id),
             index: 0,
             value: None,
         }));
-        self.values[id.slot].constant = Some(Constant::SymbolModifier { kind, operand });
+        self.values[id.slot()].constant = Some(Constant::SymbolModifier { kind, operand });
         self.set_operand(operand, target)?;
         Ok(id)
     }
@@ -5157,10 +5122,7 @@ impl Module {
             .iter()
             .enumerate()
             .map(|(index, _)| {
-                let slot = OperandId {
-                    module: self.id,
-                    slot: self.operands.len(),
-                };
+                let slot = OperandId::new(self.id, self.operands.len());
                 self.operands.push(Some(Operand {
                     owner: OperandOwner::Constant(id),
                     index,
@@ -5169,7 +5131,7 @@ impl Module {
                 slot
             })
             .collect();
-        self.values[id.slot].constant = Some(Constant::PtrAuth(operands.clone()));
+        self.values[id.slot()].constant = Some(Constant::PtrAuth(operands.clone()));
         for (slot, value) in operands.into_iter().zip(values) {
             self.set_operand(slot, value)?;
         }
@@ -5222,16 +5184,13 @@ impl Module {
             return Ok(id);
         }
         let id = self.add_value(ty, None, ValueKind::Constant);
-        let operand = OperandId {
-            module: self.id,
-            slot: self.operands.len(),
-        };
+        let operand = OperandId::new(self.id, self.operands.len());
         self.operands.push(Some(Operand {
             owner: OperandOwner::Constant(id),
             index: 0,
             value: None,
         }));
-        self.values[id.slot].constant = Some(Constant::Cast { opcode, operand });
+        self.values[id.slot()].constant = Some(Constant::Cast { opcode, operand });
         self.set_operand(operand, source)?;
         Ok(id)
     }
@@ -5264,10 +5223,7 @@ impl Module {
         }
         let id = self.add_value(ty, None, ValueKind::Constant);
         let operands = [0, 1].map(|index| {
-            let slot = OperandId {
-                module: self.id,
-                slot: self.operands.len(),
-            };
+            let slot = OperandId::new(self.id, self.operands.len());
             self.operands.push(Some(Operand {
                 owner: OperandOwner::Constant(id),
                 index,
@@ -5275,7 +5231,7 @@ impl Module {
             }));
             slot
         });
-        self.values[id.slot].constant = Some(Constant::Binary {
+        self.values[id.slot()].constant = Some(Constant::Binary {
             opcode,
             flags,
             operands,
@@ -5305,10 +5261,7 @@ impl Module {
         }
         let id = self.add_value(ty, None, ValueKind::Constant);
         let operands = [0, 1].map(|index| {
-            let slot = OperandId {
-                module: self.id,
-                slot: self.operands.len(),
-            };
+            let slot = OperandId::new(self.id, self.operands.len());
             self.operands.push(Some(Operand {
                 owner: OperandOwner::Constant(id),
                 index,
@@ -5316,7 +5269,7 @@ impl Module {
             }));
             slot
         });
-        self.values[id.slot].constant = Some(Constant::Compare {
+        self.values[id.slot()].constant = Some(Constant::Compare {
             predicate,
             operands,
         });
@@ -5356,14 +5309,14 @@ impl Module {
         }
         if let Some(Constant::Compare {
             predicate: stored, ..
-        }) = self.values[id.slot].constant.as_mut()
+        }) = self.values[id.slot()].constant.as_mut()
         {
             *stored = predicate;
         }
         if let Err(error) = self.check_dependent_value_uses(std::iter::once(id)) {
             if let Some(Constant::Compare {
                 predicate: stored, ..
-            }) = self.values[id.slot].constant.as_mut()
+            }) = self.values[id.slot()].constant.as_mut()
             {
                 *stored = previous;
             }
@@ -5394,10 +5347,7 @@ impl Module {
         }
         let id = self.add_value(ty, None, ValueKind::Constant);
         let operands = [0, 1].map(|index| {
-            let slot = OperandId {
-                module: self.id,
-                slot: self.operands.len(),
-            };
+            let slot = OperandId::new(self.id, self.operands.len());
             self.operands.push(Some(Operand {
                 owner: OperandOwner::Constant(id),
                 index,
@@ -5405,7 +5355,7 @@ impl Module {
             }));
             slot
         });
-        self.values[id.slot].constant = Some(Constant::BlockAddress(operands));
+        self.values[id.slot()].constant = Some(Constant::BlockAddress(operands));
         self.set_operand(operands[0], function_value)?;
         self.set_operand(operands[1], block_value)?;
         Ok(id)
@@ -5640,12 +5590,12 @@ impl Module {
             )?;
         }
         let value = self.add_value(ty, name, ValueKind::Argument { function, index });
-        self.functions[function.slot]
+        self.functions[function.slot()]
             .as_mut()
             .unwrap()
             .arguments
             .push(value);
-        self.functions[function.slot]
+        self.functions[function.slot()]
             .as_mut()
             .unwrap()
             .argument_attributes
@@ -5685,10 +5635,7 @@ impl Module {
         function: FunctionId,
         name: Option<super::ValueName>,
     ) -> BlockId {
-        let id = BlockId {
-            module: self.id,
-            slot: self.blocks.len(),
-        };
+        let id = BlockId::new(self.id, self.blocks.len());
         let value = self.add_value(Type::Label, name.clone(), ValueKind::Block(id));
         self.blocks.push(Some(Block {
             parent: function,
@@ -5696,7 +5643,7 @@ impl Module {
             instructions: Vec::new(),
             items: Vec::new(),
         }));
-        self.functions[function.slot]
+        self.functions[function.slot()]
             .as_mut()
             .unwrap()
             .blocks
@@ -5801,17 +5748,17 @@ impl Module {
             }
         }
         self.discard_use_list_orders();
-        self.blocks[source.slot]
+        self.blocks[source.slot()]
             .as_mut()
             .unwrap()
             .instructions
             .remove(source_index);
-        self.blocks[source.slot]
+        self.blocks[source.slot()]
             .as_mut()
             .unwrap()
             .items
             .remove(source_item);
-        let block = self.blocks[target.slot].as_mut().unwrap();
+        let block = self.blocks[target.slot()].as_mut().unwrap();
         let index = anchor.map_or(block.instructions.len(), |anchor| {
             block
                 .instructions
@@ -5830,7 +5777,10 @@ impl Module {
         block
             .items
             .insert(item, BlockItem::Instruction(instruction));
-        self.instructions[instruction.slot].as_mut().unwrap().parent = target;
+        self.instructions[instruction.slot()]
+            .as_mut()
+            .unwrap()
+            .parent = target;
         Ok(())
     }
 
@@ -5931,32 +5881,36 @@ impl Module {
             }
         }
         let target = self.append_block(function, name)?;
-        self.functions[function.slot].as_mut().unwrap().blocks.pop();
-        self.functions[function.slot]
+        self.functions[function.slot()]
+            .as_mut()
+            .unwrap()
+            .blocks
+            .pop();
+        self.functions[function.slot()]
             .as_mut()
             .unwrap()
             .blocks
             .insert(block_index + 1, target);
-        let instructions = self.blocks[source.slot]
+        let instructions = self.blocks[source.slot()]
             .as_mut()
             .unwrap()
             .instructions
             .split_off(index);
-        let items = self.blocks[source.slot]
+        let items = self.blocks[source.slot()]
             .as_mut()
             .unwrap()
             .items
             .split_off(item_index);
         for &id in &instructions {
-            self.instructions[id.slot].as_mut().unwrap().parent = target;
+            self.instructions[id.slot()].as_mut().unwrap().parent = target;
         }
         for item in &items {
             if let BlockItem::DebugRecord(id) = *item {
-                self.debug_records[id.slot].as_mut().unwrap().parent = target;
+                self.debug_records[id.slot()].as_mut().unwrap().parent = target;
             }
         }
-        self.blocks[target.slot].as_mut().unwrap().instructions = instructions;
-        self.blocks[target.slot].as_mut().unwrap().items = items;
+        self.blocks[target.slot()].as_mut().unwrap().instructions = instructions;
+        self.blocks[target.slot()].as_mut().unwrap().items = items;
         let branch = self.append_instruction(source, Opcode::Br, None, 1)?;
         let target_value = self.block(target)?.value;
         self.set_operand(self.instruction(branch)?.operands[0], target_value)?;
@@ -6080,8 +6034,12 @@ impl Module {
             phi_labels.push(labels[occurrence]);
         }
         let split = self.append_block(function, name)?;
-        self.functions[function.slot].as_mut().unwrap().blocks.pop();
-        self.functions[function.slot]
+        self.functions[function.slot()]
+            .as_mut()
+            .unwrap()
+            .blocks
+            .pop();
+        self.functions[function.slot()]
             .as_mut()
             .unwrap()
             .blocks
@@ -6121,17 +6079,11 @@ impl Module {
             result.as_ref().map(|(ty, _)| &self.types[*ty]),
             operand_count,
         )?;
-        let id = InstructionId {
-            module: self.id,
-            slot: self.instructions.len(),
-        };
+        let id = InstructionId::new(self.id, self.instructions.len());
         let result = result.map(|(ty, name)| self.add_value(ty, name, ValueKind::Instruction(id)));
         let operands = (0..operand_count)
             .map(|index| {
-                let operand = OperandId {
-                    module: self.id,
-                    slot: self.operands.len(),
-                };
+                let operand = OperandId::new(self.id, self.operands.len());
                 self.operands.push(Some(Operand {
                     owner: OperandOwner::Instruction(id),
                     index,
@@ -6149,7 +6101,7 @@ impl Module {
             data,
             metadata: Vec::new(),
         }));
-        let block = self.blocks[block.slot].as_mut().unwrap();
+        let block = self.blocks[block.slot()].as_mut().unwrap();
         block.instructions.insert(position, id);
         let item_position = block
             .instructions
@@ -6515,7 +6467,7 @@ impl Module {
         {
             return Err(IrError::InvalidFlags);
         }
-        let instruction = self.instructions[id.slot]
+        let instruction = self.instructions[id.slot()]
             .as_mut()
             .ok_or(IrError::InvalidHandle)?;
         instruction.data = InstructionData::IntegerArithmetic(flags);
@@ -6531,7 +6483,7 @@ impl Module {
         }
         let mut properties = instruction.cast_properties().ok_or(IrError::InvalidFlags)?;
         properties.flags = flags;
-        self.instructions[id.slot]
+        self.instructions[id.slot()]
             .as_mut()
             .ok_or(IrError::InvalidHandle)?
             .data = InstructionData::Cast(properties);
@@ -6550,7 +6502,7 @@ impl Module {
             .instruction(id)?
             .icmp_properties()
             .is_some_and(|properties| properties.samesign);
-        self.instructions[id.slot]
+        self.instructions[id.slot()]
             .as_mut()
             .ok_or(IrError::InvalidHandle)?
             .data = InstructionData::IntegerCompare(Some(IcmpProperties {
@@ -6568,7 +6520,7 @@ impl Module {
         if self.instruction(id)?.opcode != Opcode::ICmp {
             return Err(IrError::InvalidPredicate);
         }
-        self.instructions[id.slot]
+        self.instructions[id.slot()]
             .as_mut()
             .ok_or(IrError::InvalidHandle)?
             .data = InstructionData::IntegerCompare(Some(properties));
@@ -6637,7 +6589,7 @@ impl Module {
             }
             _ => return Err(IrError::InvalidFlags),
         };
-        self.instructions[id.slot]
+        self.instructions[id.slot()]
             .as_mut()
             .ok_or(IrError::InvalidHandle)?
             .data = data;
@@ -6652,7 +6604,7 @@ impl Module {
         if self.instruction(id)?.opcode != Opcode::FCmp {
             return Err(IrError::InvalidPredicate);
         }
-        self.instructions[id.slot]
+        self.instructions[id.slot()]
             .as_mut()
             .ok_or(IrError::InvalidHandle)?
             .data = InstructionData::FloatingCompare(Some(properties));
@@ -6696,7 +6648,7 @@ impl Module {
             }
             _ => return Err(IrError::InvalidPredicate),
         };
-        self.instructions[id.slot].as_mut().unwrap().data = data;
+        self.instructions[id.slot()].as_mut().unwrap().data = data;
         Ok(())
     }
 
@@ -6725,7 +6677,7 @@ impl Module {
         let left = self.operand(slots[0])?.value.ok_or(IrError::BrokenLink)?;
         let right = self.operand(slots[1])?.value.ok_or(IrError::BrokenLink)?;
         self.set_operands(&[(slots[0], right), (slots[1], left)])?;
-        self.instructions[id.slot].as_mut().unwrap().data = data;
+        self.instructions[id.slot()].as_mut().unwrap().data = data;
         Ok(())
     }
 
@@ -6765,7 +6717,7 @@ impl Module {
                 },
             )?;
         }
-        self.instructions[id.slot]
+        self.instructions[id.slot()]
             .as_mut()
             .ok_or(IrError::InvalidHandle)?
             .data = InstructionData::GetElementPtr(Some(properties));
@@ -6799,11 +6751,11 @@ impl Module {
             .zip(values.iter().copied())
             .collect();
         let old_data = std::mem::replace(
-            &mut self.instructions[id.slot].as_mut().unwrap().data,
+            &mut self.instructions[id.slot()].as_mut().unwrap().data,
             InstructionData::GetElementPtr(Some(properties)),
         );
         if let Err(error) = self.set_operands(&assignments) {
-            self.instructions[id.slot].as_mut().unwrap().data = old_data;
+            self.instructions[id.slot()].as_mut().unwrap().data = old_data;
             return Err(error);
         }
         Ok(())
@@ -6834,7 +6786,7 @@ impl Module {
         } else if let Some(aggregate) = self.operand(instruction.operands[0])?.value {
             self.value_type(aggregate)?
         } else {
-            self.instructions[id.slot]
+            self.instructions[id.slot()]
                 .as_mut()
                 .ok_or(IrError::InvalidHandle)?
                 .data = InstructionData::AggregateIndices(Some(indices));
@@ -6850,7 +6802,7 @@ impl Module {
         {
             return Err(IrError::TypeMismatch);
         }
-        self.instructions[id.slot]
+        self.instructions[id.slot()]
             .as_mut()
             .ok_or(IrError::InvalidHandle)?
             .data = InstructionData::AggregateIndices(Some(indices));
@@ -6907,7 +6859,7 @@ impl Module {
             self.check_swift_error_users(result, view)?;
             self.check_inalloca_users(result, view)?;
         }
-        self.instructions[id.slot]
+        self.instructions[id.slot()]
             .as_mut()
             .ok_or(IrError::InvalidHandle)?
             .data = InstructionData::Alloca(Some(properties));
@@ -6926,7 +6878,7 @@ impl Module {
         if instruction.operands.len() < if properties.unwind_to_caller { 2 } else { 3 } {
             return Err(IrError::InvalidException);
         }
-        self.instructions[id.slot].as_mut().unwrap().data =
+        self.instructions[id.slot()].as_mut().unwrap().data =
             InstructionData::CatchSwitch(Some(properties));
         Ok(())
     }
@@ -6945,7 +6897,7 @@ impl Module {
         {
             return Err(IrError::InvalidException);
         }
-        self.instructions[id.slot].as_mut().unwrap().data =
+        self.instructions[id.slot()].as_mut().unwrap().data =
             InstructionData::LandingPad(Some(properties));
         Ok(())
     }
@@ -6956,7 +6908,7 @@ impl Module {
         properties: MemoryProperties,
     ) -> Result<(), IrError> {
         self.check_memory_properties(self.instruction(id)?, properties)?;
-        self.instructions[id.slot]
+        self.instructions[id.slot()]
             .as_mut()
             .ok_or(IrError::InvalidHandle)?
             .data = InstructionData::Memory(properties);
@@ -7067,7 +7019,7 @@ impl Module {
             return Err(IrError::UnsupportedOpcode);
         }
         self.check_fence_properties(properties)?;
-        self.instructions[id.slot].as_mut().unwrap().data =
+        self.instructions[id.slot()].as_mut().unwrap().data =
             InstructionData::Fence(Some(properties));
         Ok(())
     }
@@ -7089,7 +7041,7 @@ impl Module {
             return Err(IrError::UnsupportedOpcode);
         }
         self.check_cmpxchg_properties(self.instruction(id)?, properties)?;
-        self.instructions[id.slot].as_mut().unwrap().data =
+        self.instructions[id.slot()].as_mut().unwrap().data =
             InstructionData::CmpXchg(Some(properties));
         Ok(())
     }
@@ -7133,7 +7085,7 @@ impl Module {
             return Err(IrError::UnsupportedOpcode);
         }
         self.check_atomic_rmw_properties(self.instruction(id)?, properties)?;
-        self.instructions[id.slot].as_mut().unwrap().data =
+        self.instructions[id.slot()].as_mut().unwrap().data =
             InstructionData::AtomicRmw(Some(properties));
         Ok(())
     }
@@ -7233,7 +7185,7 @@ impl Module {
                 self.check_inalloca_users(result, view)?;
             }
         }
-        self.instructions[id.slot]
+        self.instructions[id.slot()]
             .as_mut()
             .ok_or(IrError::InvalidHandle)?
             .data = InstructionData::Call(Some(properties));
@@ -8217,7 +8169,7 @@ impl Module {
                             .preallocated_call_kind(owner, StorageContractView::default())?
                             .is_some()
                         || instruction.result.is_some_and(|result| {
-                            self.types[self.values[result.slot].ty] == Type::Token
+                            self.types[self.values[result.slot()].ty] == Type::Token
                         })
                     {
                         self.check_preallocated_instruction(
@@ -8636,15 +8588,15 @@ impl Module {
         }
         self.discard_use_list_orders();
         if let Some(previous) = old.value {
-            self.values[previous.slot]
+            self.values[previous.slot()]
                 .uses
                 .retain(|&use_id| use_id != id);
         }
-        self.operands[id.slot]
+        self.operands[id.slot()]
             .as_mut()
             .ok_or(IrError::InvalidHandle)?
             .value = Some(value);
-        self.values[value.slot].uses.push(id);
+        self.values[value.slot()].uses.push(id);
         Ok(())
     }
 
@@ -8897,7 +8849,7 @@ impl Module {
             for affected in operand.value.into_iter().chain(std::iter::once(value)) {
                 original_uses
                     .entry(affected)
-                    .or_insert_with(|| self.values[affected.slot].uses.clone());
+                    .or_insert_with(|| self.values[affected.slot()].uses.clone());
             }
             match operand.owner {
                 OperandOwner::Constant(owner) => {
@@ -8912,13 +8864,13 @@ impl Module {
         }
         let changed_slots: HashSet<_> = changes.iter().map(|&(slot, _, _)| slot).collect();
         for &value in original_uses.keys() {
-            self.values[value.slot]
+            self.values[value.slot()]
                 .uses
                 .retain(|slot| !changed_slots.contains(slot));
         }
         for &(slot, _, value) in &changes {
-            self.operands[slot.slot].as_mut().unwrap().value = Some(value);
-            self.values[value.slot].uses.push(slot);
+            self.operands[slot.slot()].as_mut().unwrap().value = Some(value);
+            self.values[value.slot()].uses.push(slot);
         }
         let previous: HashMap<_, _> = changes
             .iter()
@@ -8963,10 +8915,10 @@ impl Module {
         })();
         if let Err(error) = validation {
             for &(slot, previous, _) in &changes {
-                self.operands[slot.slot].as_mut().unwrap().value = previous;
+                self.operands[slot.slot()].as_mut().unwrap().value = previous;
             }
             for (value, uses) in original_uses {
-                self.values[value.slot].uses = uses;
+                self.values[value.slot()].uses = uses;
             }
             return Err(error);
         }
@@ -9011,8 +8963,8 @@ impl Module {
         if let Some(value) = previous {
             self.value(value)?;
             self.discard_use_list_orders();
-            self.values[value.slot].uses.retain(|&slot| slot != id);
-            self.operands[id.slot].as_mut().unwrap().value = None;
+            self.values[value.slot()].uses.retain(|&slot| slot != id);
+            self.operands[id.slot()].as_mut().unwrap().value = None;
         }
         Ok(previous)
     }
@@ -9085,16 +9037,13 @@ impl Module {
             return Err(IrError::InvalidSwiftError);
         }
         let label = self.block(predecessor)?.value;
-        let start = self.instructions[phi.slot]
+        let start = self.instructions[phi.slot()]
             .as_ref()
             .ok_or(IrError::InvalidHandle)?
             .operands
             .len();
         let slots = [0, 1].map(|offset| {
-            let id = OperandId {
-                module: self.id,
-                slot: self.operands.len(),
-            };
+            let id = OperandId::new(self.id, self.operands.len());
             self.operands.push(Some(Operand {
                 owner: OperandOwner::Instruction(phi),
                 index: start + offset,
@@ -9102,7 +9051,7 @@ impl Module {
             }));
             id
         });
-        self.instructions[phi.slot]
+        self.instructions[phi.slot()]
             .as_mut()
             .ok_or(IrError::InvalidHandle)?
             .operands
@@ -9129,29 +9078,29 @@ impl Module {
         if instruction.operands.len() <= 2 || start + 1 >= instruction.operands.len() {
             return Err(IrError::InvalidOperandCount);
         }
-        let removed: Vec<_> = self.instructions[phi.slot]
+        let removed: Vec<_> = self.instructions[phi.slot()]
             .as_mut()
             .ok_or(IrError::InvalidHandle)?
             .operands
             .drain(start..start + 2)
             .collect();
         for slot in removed {
-            if let Some(value) = self.operands[slot.slot]
+            if let Some(value) = self.operands[slot.slot()]
                 .take()
                 .and_then(|operand| operand.value)
             {
-                self.values[value.slot]
+                self.values[value.slot()]
                     .uses
                     .retain(|&use_id| use_id != slot);
             }
         }
-        let remaining = self.instructions[phi.slot]
+        let remaining = self.instructions[phi.slot()]
             .as_ref()
             .ok_or(IrError::InvalidHandle)?
             .operands
             .clone();
         for (index, slot) in remaining.into_iter().enumerate() {
-            self.operands[slot.slot]
+            self.operands[slot.slot()]
                 .as_mut()
                 .ok_or(IrError::BrokenLink)?
                 .index = index;
@@ -9179,7 +9128,7 @@ impl Module {
         let instruction = self.instruction(id)?;
         if instruction
             .result
-            .is_some_and(|result| !self.values[result.slot].uses.is_empty())
+            .is_some_and(|result| !self.values[result.slot()].uses.is_empty())
         {
             return Err(IrError::LiveUses);
         }
@@ -9187,33 +9136,33 @@ impl Module {
         let operands = instruction.operands.clone();
         self.discard_use_list_orders();
         for operand in operands {
-            if let Some(value) = self.operands[operand.slot]
+            if let Some(value) = self.operands[operand.slot()]
                 .take()
                 .and_then(|operand| operand.value)
             {
-                self.values[value.slot]
+                self.values[value.slot()]
                     .uses
                     .retain(|&use_id| use_id != operand);
             }
         }
-        if let Some(result) = self.instructions[id.slot]
+        if let Some(result) = self.instructions[id.slot()]
             .as_ref()
             .and_then(|instruction| instruction.result)
         {
-            self.values[result.slot].kind = ValueKind::Erased;
+            self.values[result.slot()].kind = ValueKind::Erased;
             self.names.remove(&result);
         }
-        self.blocks[block.slot]
+        self.blocks[block.slot()]
             .as_mut()
             .unwrap()
             .instructions
             .retain(|&instruction| instruction != id);
-        self.blocks[block.slot]
+        self.blocks[block.slot()]
             .as_mut()
             .unwrap()
             .items
             .retain(|item| *item != BlockItem::Instruction(id));
-        self.instructions[id.slot] = None;
+        self.instructions[id.slot()] = None;
         Ok(())
     }
 
@@ -9234,10 +9183,7 @@ impl Module {
         }
         for (slot, definition) in self.named_types.iter().enumerate() {
             if self.type_indices.get(&definition.name) != Some(&slot)
-                || !type_items.contains(&NamedTypeId {
-                    module: self.id,
-                    slot,
-                })
+                || !type_items.contains(&NamedTypeId::new(self.id, slot))
             {
                 return Err(IrError::BrokenLink);
             }
@@ -9254,7 +9200,7 @@ impl Module {
         }
         for (&value, name) in &self.names {
             if matches!(
-                self.values[value.slot].kind,
+                self.values[value.slot()].kind,
                 ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_)
             ) && let super::ValueName::Named(name) = name
                 && self.global_names.get(name) != Some(&value)
@@ -9267,10 +9213,7 @@ impl Module {
             let Some(block) = block else {
                 continue;
             };
-            let id = BlockId {
-                module: self.id,
-                slot,
-            };
+            let id = BlockId::new(self.id, slot);
             let instructions: Vec<_> = block
                 .items
                 .iter()
@@ -9294,12 +9237,7 @@ impl Module {
             }
         }
         for (slot, record) in self.debug_records.iter().enumerate() {
-            if record.is_some()
-                && !record_items.contains(&DebugRecordId {
-                    module: self.id,
-                    slot,
-                })
-            {
+            if record.is_some() && !record_items.contains(&DebugRecordId::new(self.id, slot)) {
                 return Err(IrError::BrokenLink);
             }
         }
@@ -9311,10 +9249,7 @@ impl Module {
                 }
                 continue;
             }
-            let id = ValueId {
-                module: self.id,
-                slot,
-            };
+            let id = ValueId::new(self.id, slot);
             for &use_id in &value.uses {
                 if self.operand(use_id)?.value != Some(id) {
                     return Err(IrError::BrokenLink);
@@ -9322,15 +9257,12 @@ impl Module {
                 // Each use list entry points back at its value (above), so an operand appears only
                 // in its value's list: counting entries per operand checks "exactly once" without
                 // scanning a long use list per operand.
-                listed[use_id.slot] += 1;
+                listed[use_id.slot()] += 1;
             }
         }
         for (slot, operand) in self.operands.iter().enumerate() {
             let Some(operand) = operand else { continue };
-            let id = OperandId {
-                module: self.id,
-                slot,
-            };
+            let id = OperandId::new(self.id, slot);
             match operand.owner {
                 OperandOwner::Instruction(owner) => {
                     if self.instruction(owner)?.operands.get(operand.index) != Some(&id) {
@@ -9715,10 +9647,7 @@ impl Module {
         }
         for (slot, wrapper) in self.metadata_values.iter().enumerate() {
             let Some(wrapper) = wrapper else { continue };
-            let id = MetadataAsValueId {
-                module: self.id,
-                slot,
-            };
+            let id = MetadataAsValueId::new(self.id, slot);
             if self.value(wrapper.value)?.kind != ValueKind::MetadataAsValue(id)
                 || self.value(wrapper.value)?.ty != TypeRef::METADATA
             {
@@ -9853,10 +9782,7 @@ impl Module {
                 return Err(IrError::InvalidConstant);
             }
             if let Some(Constant::Aggregate(elements)) = &value.constant {
-                let owner = ValueId {
-                    module: self.id,
-                    slot,
-                };
+                let owner = ValueId::new(self.id, slot);
                 self.aggregate_shape(&self.types[value.ty], elements.len())?;
                 for &element in elements {
                     if self.operand(element)?.owner != OperandOwner::Constant(owner) {
@@ -9878,10 +9804,7 @@ impl Module {
                 {
                     return Err(IrError::InvalidGep);
                 }
-                let owner = ValueId {
-                    module: self.id,
-                    slot,
-                };
+                let owner = ValueId::new(self.id, slot);
                 for &operand in operands {
                     if self.operand(operand)?.owner != OperandOwner::Constant(owner) {
                         return Err(IrError::BrokenLink);
@@ -9902,20 +9825,14 @@ impl Module {
             }
             if let Some(Constant::Cast { operand, .. } | Constant::Splat(operand)) = &value.constant
             {
-                let owner = ValueId {
-                    module: self.id,
-                    slot,
-                };
+                let owner = ValueId::new(self.id, slot);
                 if self.operand(*operand)?.owner != OperandOwner::Constant(owner) {
                     return Err(IrError::BrokenLink);
                 }
                 self.check_installed_constant_operand(*operand)?;
             }
             if let Some(Constant::VectorOperation { opcode, operands }) = &value.constant {
-                let owner = ValueId {
-                    module: self.id,
-                    slot,
-                };
+                let owner = ValueId::new(self.id, slot);
                 let mut values = Vec::new();
                 for &operand in operands {
                     if self.operand(operand)?.owner != OperandOwner::Constant(owner) {
@@ -9928,10 +9845,7 @@ impl Module {
                 self.check_vector_constant_operands(&self.types[value.ty], *opcode, &values)?;
             }
             if let Some(Constant::SymbolModifier { operand, .. }) = &value.constant {
-                let owner = ValueId {
-                    module: self.id,
-                    slot,
-                };
+                let owner = ValueId::new(self.id, slot);
                 if self.operand(*operand)?.owner != OperandOwner::Constant(owner) {
                     return Err(IrError::BrokenLink);
                 }
@@ -9941,10 +9855,7 @@ impl Module {
                 )?;
             }
             if let Some(Constant::PtrAuth(operands)) = &value.constant {
-                let owner = ValueId {
-                    module: self.id,
-                    slot,
-                };
+                let owner = ValueId::new(self.id, slot);
                 let mut values = Vec::new();
                 for &operand in operands {
                     if self.operand(operand)?.owner != OperandOwner::Constant(owner) {
@@ -9971,10 +9882,7 @@ impl Module {
                 {
                     return Err(IrError::InvalidConstant);
                 }
-                let owner = ValueId {
-                    module: self.id,
-                    slot,
-                };
+                let owner = ValueId::new(self.id, slot);
                 for &operand in operands {
                     if self.operand(operand)?.owner != OperandOwner::Constant(owner) {
                         return Err(IrError::BrokenLink);
@@ -9988,10 +9896,7 @@ impl Module {
             if let Some(Constant::BlockAddress(operands) | Constant::Compare { operands, .. }) =
                 &value.constant
             {
-                let owner = ValueId {
-                    module: self.id,
-                    slot,
-                };
+                let owner = ValueId::new(self.id, slot);
                 for &operand in operands {
                     if self.operand(operand)?.owner != OperandOwner::Constant(owner) {
                         return Err(IrError::BrokenLink);
@@ -10059,10 +9964,7 @@ impl Module {
     /// The use-list orders agree with the uses of their values.
     fn verify_use_list_orders(&self) -> Result<(), IrError> {
         for (slot, order) in self.use_list_orders.iter().enumerate() {
-            let id = UseListOrderId {
-                module: self.id,
-                slot,
-            };
+            let id = UseListOrderId::new(self.id, slot);
             if self.use_list_order_is_active(id)? {
                 let target = order.target.ok_or(IrError::InvalidUseListOrder)?;
                 let value = self.use_list_target_value(target)?;

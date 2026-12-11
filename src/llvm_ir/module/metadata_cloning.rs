@@ -182,7 +182,7 @@ impl Module {
         {
             for &value in &plan.inputs {
                 uses.entry(value)
-                    .or_insert_with(|| self.values[value.slot].uses.clone());
+                    .or_insert_with(|| self.values[value.slot()].uses.clone());
             }
         }
         let counts = (self.metadata_nodes.len(), self.operands.len());
@@ -219,14 +219,14 @@ impl Module {
                         MetadataValue::TypedValue { operand, .. } => {
                             let value = *inputs.next().unwrap();
                             let slot = self.add_metadata_value_operand(new, index)?;
-                            self.operands[slot.slot].as_mut().unwrap().value = Some(value);
-                            self.values[value.slot].uses.push(slot);
+                            self.operands[slot.slot()].as_mut().unwrap().value = Some(value);
+                            self.values[value.slot()].uses.push(slot);
                             *operand = slot;
                         }
                         _ => {}
                     }
                 }
-                self.metadata_nodes[new.slot].data = Some(plan.data.clone());
+                self.metadata_nodes[new.slot()].data = Some(plan.data.clone());
             }
             for plan in plans
                 .iter()
@@ -260,7 +260,7 @@ impl Module {
             self.metadata_nodes.truncate(counts.0);
             self.operands.truncate(counts.1);
             for (value, original) in uses {
-                self.values[value.slot].uses = original;
+                self.values[value.slot()].uses = original;
             }
             for (hint, discarded) in self.use_list_orders.iter_mut().zip(hints) {
                 hint.discarded = discarded;
@@ -338,6 +338,7 @@ mod tests {
         }
     }
 
+    #[cfg(debug_assertions)]
     #[test]
     fn scope_reachability_keeps_depth_first_error_order_and_forward_leaf_behavior() {
         let mut module = Module::new();
@@ -372,7 +373,8 @@ mod tests {
             .unwrap();
         let mut foreign = Module::new();
         let bad = foreign.reserve_inline_metadata(false);
-        let Some(MetadataNodeData::Tuple { operands }) = &mut module.metadata_nodes[root.slot].data
+        let Some(MetadataNodeData::Tuple { operands }) =
+            &mut module.metadata_nodes[root.slot()].data
         else {
             panic!()
         };
@@ -391,6 +393,7 @@ mod tests {
         );
     }
 
+    #[cfg(debug_assertions)]
     #[test]
     fn late_scope_failure_restores_all_copy_allocations_uses_and_active_hints() {
         let mut module = crate::llvm_parse::parse_module("define void @f(i32 %x) {\n %sum = add i32 %x, %x\n ret void\n uselistorder i32 %x, {1, 0}\n}\ndefine void @g(i32 %y) { ret void }\n").unwrap();
@@ -413,8 +416,10 @@ mod tests {
             .unwrap();
         let mut foreign = Module::new();
         let bad = foreign.reserve_inline_metadata(false);
-        module.metadata_values[wrapper.slot].as_mut().unwrap().data =
-            MetadataAsValueData::Node(bad);
+        module.metadata_values[wrapper.slot()]
+            .as_mut()
+            .unwrap()
+            .data = MetadataAsValueData::Node(bad);
         // The unrelated corrupt publication is only visited by the final local
         // scope check, after the fresh list and its reciprocal uses are staged.
         let before = format!("{module:?}");

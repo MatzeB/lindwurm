@@ -290,6 +290,7 @@ fn compatible_vtables_link_cycles_and_forward_targets_and_guard_native_edits() {
     );
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn compatible_vtables_reject_foreign_references_before_allocating_entries() {
     let mut module = Module::new();

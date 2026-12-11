@@ -191,12 +191,12 @@ impl Module {
                 continue;
             }
             if let (Some(slot), Some(previous)) = (plan.slot, plan.previous) {
-                self.values[previous.slot].uses.retain(|&s| s != slot);
+                self.values[previous.slot()].uses.retain(|&s| s != slot);
             }
             match (plan.slot, plan.has_value) {
                 (Some(slot), false) => {
-                    self.operands[slot.slot] = None;
-                    self.instructions[plan.instruction.slot]
+                    self.operands[slot.slot()] = None;
+                    self.instructions[plan.instruction.slot()]
                         .as_mut()
                         .unwrap()
                         .operands
@@ -206,31 +206,31 @@ impl Module {
                     let slot = if let Some(slot) = slot {
                         slot
                     } else {
-                        let slot = OperandId {
-                            module: self.id,
-                            slot: self.operands.len(),
-                        };
+                        let slot = OperandId::new(self.id, self.operands.len());
                         self.operands.push(Some(Operand {
                             owner: OperandOwner::Instruction(plan.instruction),
                             index: 0,
                             value: None,
                         }));
-                        self.instructions[plan.instruction.slot]
+                        self.instructions[plan.instruction.slot()]
                             .as_mut()
                             .unwrap()
                             .operands
                             .push(slot);
                         slot
                     };
-                    self.operands[slot.slot].as_mut().unwrap().value = plan.value;
+                    self.operands[slot.slot()].as_mut().unwrap().value = plan.value;
                     if let Some(value) = plan.value {
-                        self.values[value.slot].uses.push(slot);
+                        self.values[value.slot()].uses.push(slot);
                     }
                 }
                 (None, false) => {}
             }
         }
-        self.functions[function.slot].as_mut().unwrap().return_type = return_ref;
+        self.functions[function.slot()]
+            .as_mut()
+            .unwrap()
+            .return_type = return_ref;
         self.discard_use_list_orders();
         Ok(())
     }
@@ -269,7 +269,7 @@ mod tests {
             .unwrap();
         module.verify().unwrap();
         let slot = module.instruction(second).unwrap().operands()[0];
-        module.values[one.slot].uses.retain(|&s| s != slot);
+        module.values[one.slot()].uses.retain(|&s| s != slot);
         let before = format!("{module:?}");
         assert_eq!(
             module.set_function_return_type_and_returns(

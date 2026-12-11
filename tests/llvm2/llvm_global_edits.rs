@@ -94,6 +94,7 @@ fn linkage_and_initializer_edits_validate_the_final_configuration_atomically() {
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn failed_inputs_do_not_allocate_slots_or_change_properties_uses_items_or_names() {
     let mut module = Module::new();

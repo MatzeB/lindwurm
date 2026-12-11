@@ -135,6 +135,7 @@ fn unreachable_slots_are_poisoned_without_changing_live_phi_inputs_or_native_ide
         llvm_check(&once, false);
     }
 }
+#[cfg(debug_assertions)]
 #[test]
 fn invalid_and_foreign_headers_leave_the_source_unchanged() {
     let mut m = llvm_parse::parse_module(SOURCE).unwrap();

@@ -136,6 +136,7 @@ fn returned_argument_queries_cover_invoke_and_callbr() {
     });
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn native_staged_links_cycles_and_handles_are_checked_without_mutation() {
     let mut module = Module::new();
@@ -208,6 +209,7 @@ fn native_staged_links_cycles_and_handles_are_checked_without_mutation() {
     );
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn returned_queries_prioritize_explicit_attributes_and_only_require_traversed_links() {
     let mut module = llvm_parse::parse_module("declare ptr @id(ptr returned, ptr)\ndeclare i64 @integer_id(i64 returned)\ndefine ptr @f(ptr %p, ptr %q, i64 %x) {\nentry:\n %explicit = call ptr @id(ptr %p, ptr returned %q) [\"deopt\"(ptr %p)]\n %inherited = call ptr @id(ptr %p, ptr %q)\n %integer = call i64 @integer_id(i64 %x)\n ret ptr %explicit\n}\n").unwrap();

@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::{
     Attribute, AttributeKind, FunctionId, IrError, MetadataAttachment, Module, Type, ValueKind,
 };
@@ -267,6 +269,7 @@ fn noops_preserve_hints_and_variadic_changes_and_empty_signatures_are_supported(
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn malformed_foreign_and_cross_function_lists_leave_signatures_unchanged() {
     let mut module =
@@ -301,6 +304,7 @@ fn malformed_foreign_and_cross_function_lists_leave_signatures_unchanged() {
     assert_eq!(stable(&module), before);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn function_metadata_lists_allow_repeated_type_kinds_and_check_scope_atomically() {
     let mut module = llvm_parse::parse_module_unverified("define i32 @f(i32 %x) !type !0 !type !1 {\nentry:\n %r = add i32 %x, %x\n ret i32 %r\n uselistorder i32 %x, {1, 0}\n}\ndefine i32 @g(i32 %y) {\nentry:\n %r = add i32 %y, 1, !custom !{i32 %y}\n ret i32 %r\n}\n!0 = !{i64 0, !\"type.a\"}\n!1 = !{i64 0, !\"type.b\"}\n").unwrap();

@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::TypeTable;
 use llparse::llvm_ir::{DataLayout, Module, Type, TypeSize, decompose_gep};
 use llparse::{llvm_parse, llvm_print};
@@ -279,6 +281,7 @@ fn omitted_zero_and_legacy_preferences_and_storage_types_are_preserved() {
     );
     assert_eq!(layout.pointer_preferred_alignment(3).unwrap(), 32);
 }
+#[cfg(debug_assertions)]
 #[test]
 fn named_type_snapshots_and_layout_failures_match_abi_query_contracts() {
     let mut module = llvm_parse::parse_module(SOURCE).unwrap();

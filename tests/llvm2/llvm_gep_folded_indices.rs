@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     Constant, DataLayout, GepError, IrError, Module, Opcode, Type, decompose_gep,
@@ -52,6 +54,7 @@ fn struct_selectors_and_offsets_use_folded_values_without_rewriting_inputs() {
     assert!(offset.terms.is_empty());
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn fixed_vector_selectors_require_equal_folded_i32_lanes() {
     let source = "%S = type { i32, [4 x i8] }\n@g = global %S zeroinitializer\n@p = global <2 x ptr> getelementptr (%S, ptr @g, i64 0, <2 x i32> <i32 add (i32 0, i32 1), i32 sub (i32 3, i32 2)>)\n";

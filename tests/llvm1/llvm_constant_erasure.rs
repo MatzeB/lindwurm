@@ -111,6 +111,7 @@ fn literal_families_and_empty_composites_can_be_explicitly_retired_and_reinterne
     module.verify().unwrap();
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn failures_and_noops_preserve_arenas_links_cache_identity_names_and_use_hints() {
     let mut module = llvm_parse::parse_module("@g = global i32 2\ndefine void @f(i32 %x) {\nentry:\n %unused = add i32 %x, %x\n ret void\n}\n").unwrap();

@@ -130,6 +130,7 @@ fn shells_and_installed_unfilled_inputs_can_be_completed() {
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn invalid_categories_foreign_handles_and_wrong_node_kinds_do_not_mutate() {
     let mut module = Module::new();

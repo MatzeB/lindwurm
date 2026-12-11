@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     Constant, FastMathFlags, InstructionData, IrError, Module, Opcode, Type, ValueId,
@@ -169,6 +171,7 @@ fn native_shared_dags_are_iterative_and_deduplicate_repeated_block_addresses() {
         .unwrap();
     assert_eq!(m.block_address_targets(cast).unwrap().blocks, [target]);
 }
+#[cfg(debug_assertions)]
 #[test]
 fn foreign_nonpointer_and_unfilled_inputs_return_errors_without_changes() {
     let mut m = llvm_parse::parse_module(SOURCE).unwrap();

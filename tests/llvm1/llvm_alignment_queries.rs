@@ -209,6 +209,7 @@ fn numeric_constants_use_pointer_width_and_clamp_alignment() {
     module.verify().unwrap();
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn query_errors_preserve_native_state_and_unsized_declarations_are_conservative() {
     let mut module = Module::new();

@@ -389,7 +389,7 @@ impl Module {
         let ValueKind::Function(function) = self.value(value)?.kind else {
             return Ok(());
         };
-        let Some(Some(_)) = self.functions.get(function.slot) else {
+        let Some(Some(_)) = self.functions.get(function.slot()) else {
             return Ok(());
         };
         let view = StorageContractView {
@@ -422,10 +422,7 @@ impl Module {
         for (slot, data) in self.instructions.iter().enumerate() {
             if data.is_some() {
                 self.check_assume_call(
-                    InstructionId {
-                        module: self.id,
-                        slot,
-                    },
+                    InstructionId::new(self.id, slot),
                     StorageContractView::default(),
                     false,
                 )?;

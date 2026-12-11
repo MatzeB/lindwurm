@@ -52,15 +52,18 @@ impl Module {
             .move_instruction_before(instruction, anchor)
             .and_then(|()| self.verify_scope(scope));
         if result.is_err() {
-            let block = self.blocks[source.slot].as_mut().unwrap();
+            let block = self.blocks[source.slot()].as_mut().unwrap();
             block.instructions = source_order;
             block.items = source_items;
             if let Some((instructions, items)) = target_layout {
-                let block = self.blocks[target.slot].as_mut().unwrap();
+                let block = self.blocks[target.slot()].as_mut().unwrap();
                 block.instructions = instructions;
                 block.items = items;
             }
-            self.instructions[instruction.slot].as_mut().unwrap().parent = source;
+            self.instructions[instruction.slot()]
+                .as_mut()
+                .unwrap()
+                .parent = source;
             for (order, discarded) in self.use_list_orders.iter_mut().zip(hints) {
                 order.discarded = discarded;
             }

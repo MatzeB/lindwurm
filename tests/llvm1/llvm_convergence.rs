@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::{ConvergenceControlKind as Kind, InstructionId, IrError, Module, Opcode};
 use llparse::{llvm_parse, llvm_print};
 
@@ -34,6 +36,7 @@ fn instructions(module: &Module) -> Vec<InstructionId> {
         .collect()
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn queries_expose_linked_control_identity_and_implicit_intrinsic_convergence() {
     let mut module = stable(&source(

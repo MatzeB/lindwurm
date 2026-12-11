@@ -161,6 +161,7 @@ fn modern_cast_gep_comparison_and_all_fast_math_payloads_keep_unrelated_properti
     assert!(text.contains("nounwind"));
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn flag_free_noops_keep_hints_and_foreign_or_erased_handles_leave_state_unchanged() {
     let mut module = llvm_parse::parse_module("define i32 @f(i32 %x) {\nentry:\n %a = add i32 %x, %x\n ret i32 %a\n uselistorder i32 %x, { 1, 0 }\n}\n").unwrap();

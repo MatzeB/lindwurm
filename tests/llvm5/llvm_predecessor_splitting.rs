@@ -142,6 +142,7 @@ fn backedges_and_mixed_entry_backedge_groups_keep_cyclic_value_links_valid() {
     }
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn invalid_groups_are_rejected_before_allocating_or_changing_any_edges() {
     let mut module = llvm_parse::parse_module(SOURCE).unwrap();

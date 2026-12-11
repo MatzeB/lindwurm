@@ -131,6 +131,7 @@ fn invalid_callback_links_indices_and_names_fail_before_changing_graph_or_hints(
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn callback_queries_distinguish_absent_malformed_foreign_and_staged_bundles() {
     let name = "objc_retainAutoreleasedReturnValue";

@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::{ComdatSelectionKind as Kind, IrError, Module, ModuleItem, Type};
 use llparse::{llvm_parse, llvm_print};
 
@@ -157,6 +159,7 @@ fn native_forward_references_support_stable_renaming_and_policy_edits() {
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn foreign_handles_collisions_and_invalid_names_fail_without_edits() {
     let mut module =

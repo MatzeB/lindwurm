@@ -186,6 +186,7 @@ fn parsed_declarations_and_definitions_have_the_same_effective_alignment() {
     }
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn invalid_handles_fail_without_changing_the_module() {
     let mut module = Module::new();

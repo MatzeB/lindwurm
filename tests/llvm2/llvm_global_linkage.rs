@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     ComdatSelectionKind, Constant, GlobalProperties, IntegerFlags, IrError, Linkage, Module,
@@ -212,6 +214,7 @@ fn common_and_declaration_comdat_checks_apply_to_installed_properties() {
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn null_value_queries_are_native_nonmutating_and_distinguish_unknown_from_nonnull() {
     for (ty, source, expected) in [

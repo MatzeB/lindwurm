@@ -181,6 +181,7 @@ fn dropping_a_closed_unreachable_backedge_erases_cyclic_zero_input_phis() {
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn invalid_indices_foreign_blocks_and_unsupported_terminators_do_not_change_state() {
     for source in [

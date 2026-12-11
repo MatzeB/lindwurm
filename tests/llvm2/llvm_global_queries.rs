@@ -257,6 +257,7 @@ fn function_exactness_includes_group_attributes_and_symbol_kinds() {
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn invalid_and_retired_handles_are_not_classified_as_symbols() {
     let mut module = Module::new();

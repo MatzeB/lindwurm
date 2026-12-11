@@ -253,7 +253,7 @@ impl Module {
         for &value in weights {
             self.check_profile_weight(value)?;
             uses.entry(value)
-                .or_insert_with(|| self.values[value.slot].uses.clone());
+                .or_insert_with(|| self.values[value.slot()].uses.clone());
         }
         let counts = (self.metadata_nodes.len(), self.operands.len());
         let hints: Vec<_> = self
@@ -266,7 +266,7 @@ impl Module {
             self.metadata_nodes.truncate(counts.0);
             self.operands.truncate(counts.1);
             for (value, original) in uses {
-                self.values[value.slot].uses = original;
+                self.values[value.slot()].uses = original;
             }
             for (hint, discarded) in self.use_list_orders.iter_mut().zip(hints) {
                 hint.discarded = discarded;
@@ -478,7 +478,7 @@ impl Module {
                 // Last fallible operation; it restores slots/reverse uses on error.
                 module.set_operands(&[(true_destination, right), (false_destination, left)])?;
                 if changed_weights {
-                    module.instructions[id.slot].as_mut().unwrap().metadata = metadata;
+                    module.instructions[id.slot()].as_mut().unwrap().metadata = metadata;
                     module.discard_use_list_orders();
                 }
                 Ok(())
@@ -498,7 +498,7 @@ mod tests {
             let node = module.metadata_reference(0);
             if corrupt_header {
                 let Some(MetadataNodeData::Tuple { operands }) =
-                    &mut module.metadata_nodes[node.slot].data
+                    &mut module.metadata_nodes[node.slot()].data
                 else {
                     panic!()
                 };
@@ -513,9 +513,9 @@ mod tests {
                 let poison = module
                     .add_constant_value(Type::Integer(32), Constant::Poison)
                     .unwrap();
-                module.operands[slot.slot].as_mut().unwrap().value = Some(poison);
-                module.values[old.slot].uses.retain(|&s| s != slot);
-                module.values[poison.slot].uses.push(slot);
+                module.operands[slot.slot()].as_mut().unwrap().value = Some(poison);
+                module.values[old.slot()].uses.retain(|&s| s != slot);
+                module.values[poison.slot()].uses.push(slot);
             }
             module.verify_links().unwrap();
             assert_eq!(module.verify(), Err(IrError::InvalidBranchWeights));
@@ -541,6 +541,7 @@ mod tests {
         assert!(crate::llvm_parse::parse_module(text).is_err());
     }
 
+    #[cfg(debug_assertions)]
     #[test]
     fn late_branch_operand_failure_restores_weight_nodes_slots_uses_and_hints() {
         let mut module = crate::llvm_parse::parse_module("define void @f(i1 %c) {\nentry:\n %not = xor i1 %c, true\n br i1 %c, label %a, label %b, !prof !0\na: ret void\nb: ret void\n uselistorder i1 %c, {1, 0}\n}\n!0 = !{!\"branch_weights\", i32 10, i64 90}\n").unwrap();
@@ -556,7 +557,7 @@ mod tests {
             .unwrap();
         // Metadata preflight succeeds; operand assignment fails after the fresh
         // reversed tuple has installed its new reciprocal constant uses.
-        module.operands[slot.slot].as_mut().unwrap().owner = OperandOwner::Instruction(owner);
+        module.operands[slot.slot()].as_mut().unwrap().owner = OperandOwner::Instruction(owner);
         let before = format!("{module:?}");
         assert!(module.use_list_order_is_active(hint).unwrap());
         assert_eq!(

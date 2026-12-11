@@ -239,6 +239,7 @@ fn native_staged_return_slots_can_be_refined_and_no_return_bodies_need_no_rewrit
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn invalid_handles_roles_types_and_assembly_inputs_fail_before_any_mutation() {
     let mut module = llvm_parse::parse_module(TWO_RETURNS).unwrap();

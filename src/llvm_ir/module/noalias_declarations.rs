@@ -255,7 +255,8 @@ impl Module {
     }
 }
 
-#[cfg(test)]
+// Its test passes handles of another module, which only debug builds detect.
+#[cfg(all(test, debug_assertions))]
 mod tests {
     use super::*;
 
@@ -279,7 +280,7 @@ mod tests {
         let bad_parent = foreign.append_block(f, None).unwrap();
         // Corrupt just the parent so the role preflight succeeds and the final
         // set_operand rejects after fresh wrapper/list allocation.
-        module.instructions[call.slot].as_mut().unwrap().parent = bad_parent;
+        module.instructions[call.slot()].as_mut().unwrap().parent = bad_parent;
         let before = format!("{module:?}");
         assert_eq!(
             module.set_noalias_scope_declaration(call, scope),

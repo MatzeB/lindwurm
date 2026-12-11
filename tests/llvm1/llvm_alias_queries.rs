@@ -73,6 +73,7 @@ fn invalid_alias_definitions_are_rejected_including_nested_declarations() {
     stable(&valid);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn native_forward_definitions_and_query_handle_checks() {
     let mut module = Module::new();

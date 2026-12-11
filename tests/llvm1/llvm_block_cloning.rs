@@ -418,6 +418,7 @@ fn callbr_blocks_can_target_explicitly_mapped_external_exits() {
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn invalid_maps_foreign_targets_and_unmapped_cross_function_inputs_are_readonly_failures() {
     let mut module = llvm_parse::parse_module("define i32 @f(i32 %x) {\n %y = add i32 %x, %x\n ret i32 %y\n uselistorder i32 %x, {1, 0}\n}\ndefine i32 @g(i32 %x) { ret i32 %x }\ndeclare void @decl()\n").unwrap();

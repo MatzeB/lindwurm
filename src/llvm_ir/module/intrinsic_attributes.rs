@@ -66,7 +66,7 @@ impl Module {
         {
             return Ok(false);
         }
-        let data = self.functions[function.slot].as_mut().unwrap();
+        let data = self.functions[function.slot()].as_mut().unwrap();
         data.attributes = attributes;
         data.return_attributes = returns;
         data.argument_attributes = arguments;

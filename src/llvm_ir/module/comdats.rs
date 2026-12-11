@@ -17,8 +17,8 @@ impl Module {
     }
 
     pub fn named_comdat(&self, id: ComdatId) -> Result<&NamedComdat, IrError> {
-        self.check(id.module)?;
-        self.comdats.get(id.slot).ok_or(IrError::InvalidHandle)
+        self.check(id)?;
+        self.comdats.get(id.slot()).ok_or(IrError::InvalidHandle)
     }
 
     /// Reference a group before or after its definition. An unresolved group
@@ -31,10 +31,7 @@ impl Module {
         if let Some(id) = self.comdat_id(&name) {
             return Ok(id);
         }
-        let id = ComdatId {
-            module: self.id,
-            slot: self.comdats.len(),
-        };
+        let id = ComdatId::new(self.id, self.comdats.len());
         self.comdats.push(NamedComdat {
             name: name.clone(),
             selection_kind: None,
@@ -52,7 +49,7 @@ impl Module {
         if self.named_comdat(id)?.selection_kind.is_some() {
             return Err(IrError::DuplicateName);
         }
-        self.comdats[id.slot].selection_kind = Some(selection_kind);
+        self.comdats[id.slot()].selection_kind = Some(selection_kind);
         self.items.push(ModuleItem::Comdat(id));
         Ok(())
     }
@@ -77,7 +74,7 @@ impl Module {
         if self.named_comdat(id)?.selection_kind.is_none() {
             return Err(IrError::InvalidComdat);
         }
-        self.comdats[id.slot].selection_kind = Some(selection_kind);
+        self.comdats[id.slot()].selection_kind = Some(selection_kind);
         Ok(())
     }
 
@@ -100,7 +97,7 @@ impl Module {
         }
         self.comdat_indices.remove(&old);
         self.comdat_indices.insert(name.clone(), id);
-        self.comdats[id.slot].name = name;
+        self.comdats[id.slot()].name = name;
         Ok(())
     }
 
@@ -117,10 +114,7 @@ impl Module {
             }
         }
         for (slot, group) in self.comdats.iter().enumerate() {
-            let id = ComdatId {
-                module: self.id,
-                slot,
-            };
+            let id = ComdatId::new(self.id, slot);
             if !group.name.is_valid()
                 || self.comdat_id(&group.name) != Some(id)
                 || group.selection_kind.is_some() != definitions.contains(&id)

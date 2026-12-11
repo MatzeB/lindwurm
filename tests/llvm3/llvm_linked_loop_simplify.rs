@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::{BlockId, IrError, Module, Opcode};
 use llparse::llvm_transform::{form_lcssa, remove_trivial_phis, simplify_loop};
 use llparse::{llvm_parse, llvm_print};
@@ -121,6 +123,7 @@ fn a_late_unsupported_exit_prevents_all_planned_preheader_and_exit_edits() {
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn foreign_non_loop_and_irreducible_headers_are_rejected_without_edits() {
     let source = "define void @f(i1 %c) {\nentry:\n br i1 %c, label %a, label %b\na:\n br label %b\nb:\n br i1 %c, label %a, label %exit\nexit:\n ret void\n}\n";

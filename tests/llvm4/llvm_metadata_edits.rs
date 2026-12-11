@@ -96,6 +96,7 @@ fn replacement_removal_and_noops_preserve_order_nodes_and_instruction_identity()
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn failed_lists_leave_all_attachments_hints_and_links_unchanged() {
     let mut module =

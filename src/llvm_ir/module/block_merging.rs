@@ -105,45 +105,45 @@ impl Module {
         erased.push(connecting);
         let erased_set: HashSet<_> = erased.iter().copied().collect();
         for id in erased {
-            let instruction = self.instructions[id.slot].take().unwrap();
+            let instruction = self.instructions[id.slot()].take().unwrap();
             for slot in instruction.operands {
-                let operand = self.operands[slot.slot].take().unwrap();
+                let operand = self.operands[slot.slot()].take().unwrap();
                 let value = operand.value.unwrap();
-                self.values[value.slot].uses.retain(|&use_| use_ != slot);
+                self.values[value.slot()].uses.retain(|&use_| use_ != slot);
             }
             if let Some(result) = instruction.result {
-                debug_assert!(self.values[result.slot].uses.is_empty());
-                self.values[result.slot].kind = ValueKind::Erased;
+                debug_assert!(self.values[result.slot()].uses.is_empty());
+                self.values[result.slot()].kind = ValueKind::Erased;
                 self.names.remove(&result);
             }
         }
-        let mut moved = self.blocks[block.slot].take().unwrap();
+        let mut moved = self.blocks[block.slot()].take().unwrap();
         moved.instructions.retain(|id| !erased_set.contains(id));
         moved
             .items
             .retain(|item| !matches!(item, BlockItem::Instruction(id) if erased_set.contains(id)));
         for &id in &moved.instructions {
-            self.instructions[id.slot].as_mut().unwrap().parent = predecessor;
+            self.instructions[id.slot()].as_mut().unwrap().parent = predecessor;
         }
         for item in &moved.items {
             if let BlockItem::DebugRecord(id) = *item {
-                self.debug_records[id.slot].as_mut().unwrap().parent = predecessor;
+                self.debug_records[id.slot()].as_mut().unwrap().parent = predecessor;
             }
         }
-        let retained = self.blocks[predecessor.slot].as_mut().unwrap();
+        let retained = self.blocks[predecessor.slot()].as_mut().unwrap();
         retained.instructions.retain(|&id| id != connecting);
         retained
             .items
             .retain(|&item| item != BlockItem::Instruction(connecting));
         retained.instructions.extend(moved.instructions);
         retained.items.extend(moved.items);
-        self.functions[function.slot]
+        self.functions[function.slot()]
             .as_mut()
             .unwrap()
             .blocks
             .retain(|&id| id != block);
-        debug_assert!(self.values[label.slot].uses.is_empty());
-        self.values[label.slot].kind = ValueKind::Erased;
+        debug_assert!(self.values[label.slot()].uses.is_empty());
+        self.values[label.slot()].kind = ValueKind::Erased;
         self.names.remove(&label);
         self.discard_use_list_orders();
         debug_assert!(self.verify().is_ok());

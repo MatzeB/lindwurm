@@ -140,6 +140,7 @@ fn native_definition_can_supply_an_ifunc_resolver_without_replacing_identity() {
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn final_property_failures_do_not_allocate_an_entry_or_change_names_links_or_hints() {
     let mut module = llvm_parse::parse_module(SOURCE).unwrap();

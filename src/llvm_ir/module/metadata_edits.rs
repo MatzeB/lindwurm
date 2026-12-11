@@ -67,7 +67,7 @@ impl Module {
             return Ok(());
         }
         self.discard_use_list_orders();
-        self.instructions[instruction.slot]
+        self.instructions[instruction.slot()]
             .as_mut()
             .unwrap()
             .metadata = metadata;
@@ -149,7 +149,7 @@ impl Module {
             return Ok(());
         }
         self.discard_use_list_orders();
-        self.functions[function.slot].as_mut().unwrap().metadata = metadata;
+        self.functions[function.slot()].as_mut().unwrap().metadata = metadata;
         Ok(())
     }
 
@@ -172,7 +172,7 @@ impl Module {
             return Ok(());
         }
         self.discard_use_list_orders();
-        self.globals[global.slot].as_mut().unwrap().metadata = metadata;
+        self.globals[global.slot()].as_mut().unwrap().metadata = metadata;
         Ok(())
     }
 }

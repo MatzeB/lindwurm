@@ -47,10 +47,10 @@ impl Module {
         let count = original.blocks.len();
         let value = original.value;
         self.erase_function_body_contents(function)?;
-        self.values[value.slot].ty = self.types.intern(Type::Pointer {
+        self.values[value.slot()].ty = self.types.intern(Type::Pointer {
             address_space: properties.address_space,
         });
-        let declaration = self.functions[function.slot].as_mut().unwrap();
+        let declaration = self.functions[function.slot()].as_mut().unwrap();
         declaration.declaration = true;
         declaration.properties = properties;
         Ok(count)
@@ -109,10 +109,10 @@ impl Module {
         }
         self.check_function_property_assignment(function, false, &properties)?;
         let value = original.value;
-        self.values[value.slot].ty = self.types.intern(Type::Pointer {
+        self.values[value.slot()].ty = self.types.intern(Type::Pointer {
             address_space: properties.address_space,
         });
-        let definition = self.functions[function.slot].as_mut().unwrap();
+        let definition = self.functions[function.slot()].as_mut().unwrap();
         definition.properties = properties;
         definition.declaration = false;
         Ok(self.allocate_function_block(function, entry_name))
@@ -216,7 +216,7 @@ mod tests {
             .append_instruction_with_operands(entry, Opcode::Ret, None, InstructionData::Plain, &[])
             .unwrap();
         let slot = module.instruction(add).unwrap().operands()[1];
-        module.values[x.slot].uses.retain(|&s| s != slot);
+        module.values[x.slot()].uses.retain(|&s| s != slot);
         let before = format!("{module:?}");
         assert_eq!(module.delete_function_body(f), Err(IrError::BrokenLink));
         assert_eq!(format!("{module:?}"), before);
@@ -231,7 +231,7 @@ mod tests {
             .append_instruction_with_operands(entry, Opcode::Ret, None, InstructionData::Plain, &[])
             .unwrap();
         module.verify().unwrap();
-        module.functions[f.slot]
+        module.functions[f.slot()]
             .as_mut()
             .unwrap()
             .properties

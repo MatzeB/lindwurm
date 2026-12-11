@@ -204,6 +204,7 @@ fn function_linkage_edits_preserve_resolver_definitions() {
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn native_forward_construction_and_query_handle_checks() {
     let mut module = Module::new();

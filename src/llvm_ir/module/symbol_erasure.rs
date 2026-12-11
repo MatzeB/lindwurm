@@ -189,10 +189,7 @@ impl Module {
                 .scope
                 .is_some_and(|scope| selected.contains(&scope) && Some(scope) != retained_function)
             {
-                let id = MetadataAsValueId {
-                    module: self.id,
-                    slot,
-                };
+                let id = MetadataAsValueId::new(self.id, slot);
                 if self.value(wrapper.value)?.kind != ValueKind::MetadataAsValue(id) {
                     return Err(IrError::BrokenLink);
                 }
@@ -289,47 +286,47 @@ impl Module {
             }
         }
         for (input, removed) in disconnect {
-            self.values[input.slot]
+            self.values[input.slot()]
                 .uses
                 .retain(|slot| !removed.contains(slot));
         }
         for slot in slots {
-            self.operands[slot.slot] = None;
+            self.operands[slot.slot()] = None;
         }
         for value in values {
-            debug_assert!(self.values[value.slot].uses.is_empty());
-            self.values[value.slot].kind = ValueKind::Erased;
-            self.values[value.slot].constant = None;
+            debug_assert!(self.values[value.slot()].uses.is_empty());
+            self.values[value.slot()].kind = ValueKind::Erased;
+            self.values[value.slot()].constant = None;
             self.names.remove(&value);
         }
         for id in wrappers {
-            self.metadata_values[id.slot] = None;
+            self.metadata_values[id.slot()] = None;
         }
         for id in records {
-            self.debug_records[id.slot] = None;
+            self.debug_records[id.slot()] = None;
         }
         for id in instructions {
-            self.instructions[id.slot] = None;
+            self.instructions[id.slot()] = None;
         }
         for id in blocks {
-            self.blocks[id.slot] = None;
+            self.blocks[id.slot()] = None;
         }
         for &id in &ordered {
             if Some(id) == retained_function {
-                let function = self.functions[id.slot].as_mut().unwrap();
+                let function = self.functions[id.slot()].as_mut().unwrap();
                 function.blocks.clear();
                 function.data.clear();
                 function.metadata.clear();
                 function.use_list_orders.clear();
             } else {
-                self.functions[id.slot] = None;
+                self.functions[id.slot()] = None;
             }
         }
         for &id in &globals {
-            self.globals[id.slot] = None;
+            self.globals[id.slot()] = None;
         }
         for &id in &indirect {
-            self.indirect_symbols[id.slot] = None;
+            self.indirect_symbols[id.slot()] = None;
         }
         for name in names {
             self.global_names.remove(&name);
@@ -390,11 +387,11 @@ mod tests {
             let value = module.function(ids[0]).unwrap().value;
             let slot = module.value(value).unwrap().uses()[0];
             if duplicate {
-                module.values[value.slot].uses.push(slot);
+                module.values[value.slot()].uses.push(slot);
             } else {
-                module.values[value.slot].uses.clear();
+                module.values[value.slot()].uses.clear();
             }
-            let uses = module.values[value.slot].uses.clone();
+            let uses = module.values[value.slot()].uses.clone();
             let hint = module
                 .reserve_use_list_order(Some(ids[1]), vec![1, 0])
                 .unwrap();
@@ -404,7 +401,7 @@ mod tests {
                 module.instructions.len(),
             );
             assert_eq!(module.erase_functions(&ids[1..]), Err(IrError::BrokenLink));
-            assert_eq!(module.values[value.slot].uses, uses);
+            assert_eq!(module.values[value.slot()].uses, uses);
             assert_eq!(
                 (
                     module.values.len(),
@@ -413,7 +410,7 @@ mod tests {
                 ),
                 lengths
             );
-            assert!(!module.use_list_orders[hint.slot].discarded);
+            assert!(!module.use_list_orders[hint.slot()].discarded);
             for id in ids {
                 assert!(module.function(id).is_ok());
             }
@@ -446,9 +443,9 @@ mod tests {
                 };
                 let slot = *module.value(input).unwrap().uses().last().unwrap();
                 if duplicate {
-                    module.values[input.slot].uses.push(slot);
+                    module.values[input.slot()].uses.push(slot);
                 } else {
-                    module.values[input.slot].uses.retain(|&s| s != slot);
+                    module.values[input.slot()].uses.retain(|&s| s != slot);
                 }
                 let hint = module.reserve_use_list_order(None, vec![1, 0]).unwrap();
                 let before = format!("{module:?}");
@@ -457,7 +454,7 @@ mod tests {
                     Err(IrError::BrokenLink)
                 );
                 assert_eq!(format!("{module:?}"), before);
-                assert!(!module.use_list_orders[hint.slot].discarded);
+                assert!(!module.use_list_orders[hint.slot()].discarded);
             }
         }
     }

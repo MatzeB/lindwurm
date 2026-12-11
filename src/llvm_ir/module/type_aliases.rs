@@ -1,4 +1,5 @@
 //! Bind nominal structs while expanding transparent reader type aliases.
+use super::Handle;
 use super::{IrError, NamedTypeDefinition, NamedTypeId, Type, TypeName, TypeRef, TypeTable};
 use crate::hash::{HashMap, HashSet};
 
@@ -65,10 +66,7 @@ impl<'a> AliasResolver<'a> {
             return Ok(types.intern(if self.keep_names {
                 Type::Named(definition.name.clone())
             } else {
-                Type::Identified(NamedTypeId {
-                    module: self.module,
-                    slot,
-                })
+                Type::Identified(NamedTypeId::new(self.module, slot))
             }));
         }
         if let Some(&ty) = self.resolved.get(&slot) {
@@ -95,10 +93,10 @@ impl<'a> AliasResolver<'a> {
                 None => return Err(IrError::InvalidType),
             },
             Type::Identified(id) => {
-                if id.module != self.module {
+                if !id.belongs_to(self.module) {
                     return Err(IrError::ForeignHandle);
                 }
-                let slot = id.slot;
+                let slot = id.slot();
                 return self.reference(types, slot);
             }
             other if other.any_child(|_| true) => {

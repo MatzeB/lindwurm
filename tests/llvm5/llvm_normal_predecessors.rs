@@ -130,6 +130,7 @@ fn groups_mixed_normal_edges_and_parallel_branches_with_live_invoke_results() {
     llvm_check(&text, true);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn unsupported_and_foreign_queries_and_groups_leave_all_state_unchanged() {
     let mut m = llvm_parse::parse_module(SOURCE).unwrap();

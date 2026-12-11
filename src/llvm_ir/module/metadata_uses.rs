@@ -48,10 +48,7 @@ impl Module {
             }) = wrapper
             {
                 add(
-                    MetadataUseOwner::MetadataAsValue(MetadataAsValueId {
-                        module: self.id,
-                        slot,
-                    }),
+                    MetadataUseOwner::MetadataAsValue(MetadataAsValueId::new(self.id, slot)),
                     0,
                     *target,
                 );
@@ -76,10 +73,7 @@ impl Module {
             if let Some(instruction) = instruction {
                 for (index, attachment) in instruction.metadata.iter().enumerate() {
                     add(
-                        MetadataUseOwner::Instruction(InstructionId {
-                            module: self.id,
-                            slot,
-                        }),
+                        MetadataUseOwner::Instruction(InstructionId::new(self.id, slot)),
                         index,
                         attachment.node,
                     );
@@ -174,7 +168,7 @@ impl Module {
     fn metadata_use_target_mut(&mut self, use_: MetadataUse) -> &mut MetadataId {
         let attachments = match use_.owner {
             MetadataUseOwner::Metadata(id) => {
-                let value = match self.metadata_nodes[id.slot].data.as_mut().unwrap() {
+                let value = match self.metadata_nodes[id.slot()].data.as_mut().unwrap() {
                     MetadataNodeData::Tuple { operands } => &mut operands[use_.index],
                     MetadataNodeData::Specialized { fields, .. } => &mut fields[use_.index].1,
                 };
@@ -184,25 +178,25 @@ impl Module {
                 return node;
             }
             MetadataUseOwner::NamedMetadata(id) => {
-                return &mut self.named_metadata[id.slot].as_mut().unwrap().operands[use_.index];
+                return &mut self.named_metadata[id.slot()].as_mut().unwrap().operands[use_.index];
             }
             MetadataUseOwner::MetadataAsValue(id) => {
                 let MetadataAsValueData::Node(node) =
-                    &mut self.metadata_values[id.slot].as_mut().unwrap().data
+                    &mut self.metadata_values[id.slot()].as_mut().unwrap().data
                 else {
                     unreachable!()
                 };
                 return node;
             }
-            MetadataUseOwner::Global(id) => &mut self.globals[id.slot].as_mut().unwrap().metadata,
+            MetadataUseOwner::Global(id) => &mut self.globals[id.slot()].as_mut().unwrap().metadata,
             MetadataUseOwner::IndirectSymbol(id) => {
-                &mut self.indirect_symbols[id.slot].as_mut().unwrap().metadata
+                &mut self.indirect_symbols[id.slot()].as_mut().unwrap().metadata
             }
             MetadataUseOwner::Function(id) => {
-                &mut self.functions[id.slot].as_mut().unwrap().metadata
+                &mut self.functions[id.slot()].as_mut().unwrap().metadata
             }
             MetadataUseOwner::Instruction(id) => {
-                &mut self.instructions[id.slot].as_mut().unwrap().metadata
+                &mut self.instructions[id.slot()].as_mut().unwrap().metadata
             }
         };
         &mut attachments[use_.index].node
@@ -363,7 +357,9 @@ mod tests {
                 &[(slot, count)],
             )
             .unwrap();
-        module.values[count.slot].uses.retain(|&use_| use_ != slot);
+        module.values[count.slot()]
+            .uses
+            .retain(|&use_| use_ != slot);
         let before = format!("{module:?}");
         assert_eq!(
             module.replace_all_metadata_uses(old, new),

@@ -152,16 +152,16 @@ impl Module {
         let result = edit(self);
         if result.is_err() {
             for (slot, value) in operands {
-                self.operands[slot.slot].as_mut().unwrap().value = value;
+                self.operands[slot.slot()].as_mut().unwrap().value = value;
             }
-            self.functions[function.slot].as_mut().unwrap().blocks = layout;
+            self.functions[function.slot()].as_mut().unwrap().blocks = layout;
             self.blocks.truncate(counts.0);
             self.instructions.truncate(counts.1);
             self.values.truncate(counts.2);
             self.operands.truncate(counts.3);
             self.names = names;
             for (value, uses) in uses {
-                self.values[value.slot].uses = uses;
+                self.values[value.slot()].uses = uses;
             }
             for (hint, discarded) in self.use_list_orders.iter_mut().zip(hints) {
                 hint.discarded = discarded;

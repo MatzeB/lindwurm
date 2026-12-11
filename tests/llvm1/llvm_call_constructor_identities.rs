@@ -245,6 +245,7 @@ fn folded_callees_do_not_hide_parameter_or_protocol_rename_edits() {
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn native_identity_query_validates_ownership_and_preserves_nonconstant_values() {
     let mut module = Module::new();

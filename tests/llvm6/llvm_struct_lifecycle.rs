@@ -90,6 +90,7 @@ fn struct_declarations_support_mutual_recursion_and_stable_handles() {
     assert_eq!(module.named_type_id("Right"), Some(right));
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn foreign_handles_redefinitions_and_invalid_bodies_leave_declarations_unchanged() {
     let mut module = Module::new();

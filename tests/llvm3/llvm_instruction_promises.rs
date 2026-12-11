@@ -196,6 +196,7 @@ fn ub_weakening_keeps_poison_facts_debug_identity_flags_and_function_contracts()
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn custom_retention_is_exact_and_noops_and_invalid_handles_preserve_hints() {
     let mut module = llvm_parse::parse_module("define i32 @f(i32 %x) { %a = add i32 %x, %x, !custom !0, !annotation !0\n ret i32 %a\n uselistorder i32 %x, {1,0}\n}\n!0 = !{!\"fact\"}").unwrap();

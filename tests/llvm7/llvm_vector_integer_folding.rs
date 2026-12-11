@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::llvm_ir::TypeRef;
 use llparse::llvm_ir::{
     Constant, IntegerConstantFold, IrError, Module, ShuffleMaskLane, Type, ValueId,
@@ -149,6 +151,7 @@ fn vector_expression_masks_validate_transitive_edits_and_final_batches() {
     );
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn lane_queries_check_types_ownership_constants_and_minimum_bounds() {
     let module = llvm_parse::parse_module(SOURCE).unwrap();

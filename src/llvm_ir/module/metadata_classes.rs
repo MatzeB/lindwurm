@@ -171,11 +171,17 @@ mod tests {
             .add_named_metadata("root".into(), vec![node])
             .unwrap();
         // Bypass the checked publication APIs to exercise the verifier itself.
-        module.named_metadata[root.slot].as_mut().unwrap().operands[0] = list;
+        module.named_metadata[root.slot()]
+            .as_mut()
+            .unwrap()
+            .operands[0] = list;
         module.verify_links().unwrap();
         assert_eq!(module.verify(), Err(IrError::InvalidMetadata));
-        module.named_metadata[root.slot].as_mut().unwrap().operands[0] = node;
-        module.metadata_nodes[node.slot].data = Some(MetadataNodeData::Tuple {
+        module.named_metadata[root.slot()]
+            .as_mut()
+            .unwrap()
+            .operands[0] = node;
+        module.metadata_nodes[node.slot()].data = Some(MetadataNodeData::Tuple {
             operands: vec![MetadataValue::Node(list)],
         });
         module.verify_links().unwrap();

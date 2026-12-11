@@ -209,7 +209,7 @@ impl Module {
             if id == result {
                 continue;
             }
-            let value = &self.values[id.slot];
+            let value = &self.values[id.slot()];
             if value.kind != ValueKind::Constant || !value.uses.is_empty() {
                 continue;
             }
@@ -294,7 +294,7 @@ impl Module {
         if result.is_err() {
             self.values.truncate(value_count);
             self.literal_constants
-                .retain(|_, value| value.slot < value_count);
+                .retain(|_, value| value.slot() < value_count);
         }
         result
     }

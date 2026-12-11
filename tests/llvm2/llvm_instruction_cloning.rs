@@ -268,6 +268,7 @@ fn phi_branch_landingpad_resume_and_callbr_copies_support_staged_cfg_work() {
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn invalid_maps_names_and_handles_fail_without_modifying_the_original_graph() {
     let mut module =

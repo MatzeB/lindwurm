@@ -58,6 +58,7 @@ fn uses_behind_several_exits_decline_and_change_nothing() {
     }
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn closure_query_checks_scope_and_distinguishes_non_loop_headers() {
     let mut module = llvm_parse::parse_module(MERGE).unwrap();

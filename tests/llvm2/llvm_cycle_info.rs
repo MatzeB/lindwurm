@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::hash::{HashMap, HashSet};
 use llparse::llvm_ir::{BlockId, IrError, Module};
 use llparse::{llvm_parse, llvm_print};
@@ -166,6 +168,7 @@ dead:
     assert!(info.cycles()[0].is_reducible());
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn empty_forests_and_foreign_function_queries_are_checked() {
     let module = analyze(

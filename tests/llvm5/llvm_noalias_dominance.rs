@@ -167,6 +167,7 @@ fn groups_above_llvm_verifier_cutoff_are_checked_and_fresh_scopes_repair_clones(
     assert_eq!(checked(&module, f), None);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn handle_and_incomplete_schema_errors_are_readonly() {
     let (mut module, f) = parse(&format!("entry:\n{CALL}ret void"));

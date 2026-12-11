@@ -168,6 +168,7 @@ fn valid_scalable_vector_source_edits_remain_supported() {
     );
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn atomic_gep_rewrites_validate_the_final_properties_and_operands_and_roll_back_failures() {
     let source = "define ptr @f(ptr %base, ptr %replacement) {\nentry:\n  %g = getelementptr { i32, [2 x i8] }, ptr %base, i64 0, i32 1, i64 1\n  %other = getelementptr i8, ptr %base, i64 2\n  ret ptr %g\n  uselistorder ptr %base, { 1, 0 }\n}\n";

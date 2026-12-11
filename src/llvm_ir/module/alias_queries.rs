@@ -296,8 +296,8 @@ mod tests {
             .unwrap();
         let symbol = module.indirect_symbol(alias).unwrap();
         let (value, slot) = (symbol.value, symbol.target);
-        module.operands[slot.slot].as_mut().unwrap().value = Some(value);
-        module.values[value.slot].uses.push(slot);
+        module.operands[slot.slot()].as_mut().unwrap().value = Some(value);
+        module.values[value.slot()].uses.push(slot);
         module.verify_links().unwrap();
         let before = format!("{module:?}");
         assert_eq!(module.alias_aliasee_object(alias), Ok(None));

@@ -356,6 +356,7 @@ fn batch_erasure_preserves_external_debug_uses_until_explicit_replacement() {
     assert!(llvm_parse::parse_module(&printed).is_ok());
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn batch_erasure_tears_down_dead_phi_cycles_and_stale_use_hints() {
     let source = "define void @cycle() {\nentry:\n  br label %loop\nloop:\n  %a = phi i32 [ 0, %entry ], [ %b, %loop ]\n  %b = add i32 %a, %a\n  br label %loop\n  uselistorder i32 %a, { 1, 0 }\n}\n";
@@ -586,6 +587,7 @@ fn block_splits_redirect_loop_phi_backedges_and_reject_phi_anchors() {
     assert_eq!(llvm_print::print_module(&module).unwrap(), before);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn instruction_moves_preserve_operands_and_reject_cross_function_mutations() {
     let source = "define i32 @f(i32 %x) {\nentry:\n  %a = add i32 %x, 1\n  br label %body\nbody:\n  #dbg_label(!0, !1)\n  %b = mul i32 %a, 2\n  ret i32 %b\n}\n!0 = !{!\"label\"}\n!1 = !{!\"location\"}\n";
@@ -908,6 +910,7 @@ fn floating_class_masks_and_unwind_table_kinds_are_typed() {
     assert!(llvm_parse::parse_module("declare void @bad() uwtable(unsync)\n").is_err());
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn comparison_constants_link_operands_and_validate_predicate_edits() {
     use llparse::llvm_ir::{ConstantPredicate, IcmpPredicate};
@@ -1318,6 +1321,7 @@ fn literal_constants_share_identity_and_use_lists_across_spellings() {
     assert_eq!(module.verify(), Ok(()));
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn summary_reference_access_is_typed_linked_and_editable() {
     use llparse::llvm_ir::{GlobalSummaryData, SummaryAccess, SummaryDefinition, SummaryReference};
@@ -1393,6 +1397,7 @@ fn summary_reference_access_is_typed_linked_and_editable() {
     }
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn summary_entries_have_typed_trees_and_linked_forward_references() {
     use llparse::llvm_ir::{
@@ -3133,6 +3138,7 @@ fn batch_operand_updates_validate_final_types_and_support_unfilled_slots() {
     assert_eq!(llvm_print::print_module(&module).unwrap(), source);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn failed_batch_constant_edits_restore_links_use_order_and_hints() {
     use llparse::llvm_ir::{ModuleItem, UseListTarget};
@@ -4755,6 +4761,7 @@ fn forward_and_backedge_values_and_erasure() {
     assert_eq!(module.verify_links(), Ok(()));
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn handles_and_local_values_cannot_cross_modules_or_functions() {
     let mut first = Module::new();

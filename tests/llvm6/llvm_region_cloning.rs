@@ -268,6 +268,7 @@ fn late_failure_rolls_back_every_block_metadata_use_name_and_hint() {
     assert!(m.use_list_order_is_active(hint).unwrap());
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn duplicate_mixed_foreign_and_owned_selections_fail_and_empty_maps_are_noops() {
     let mut m =

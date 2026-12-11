@@ -216,6 +216,7 @@ fn addresses_and_blockaddress_labels_keep_their_constant_roles() {
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn foreign_stale_and_function_local_inputs_retain_checked_handle_and_scope_errors() {
     let mut module = Module::new();

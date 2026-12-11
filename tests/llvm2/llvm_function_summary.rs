@@ -167,6 +167,7 @@ fn type_identity_references_keep_their_kinds_through_forward_resolution_and_edit
     );
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn every_type_identity_position_rejects_foreign_targets_before_publication() {
     let mut module = Module::new();

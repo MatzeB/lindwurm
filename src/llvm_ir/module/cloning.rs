@@ -54,7 +54,7 @@ impl Module {
             plan.data,
             &plan.values,
         )?;
-        self.instructions[id.slot].as_mut().unwrap().metadata = plan.metadata;
+        self.instructions[id.slot()].as_mut().unwrap().metadata = plan.metadata;
         Ok(id)
     }
 
@@ -89,7 +89,7 @@ impl Module {
             plan.data,
             &plan.values,
         )?;
-        self.instructions[id.slot].as_mut().unwrap().metadata = plan.metadata;
+        self.instructions[id.slot()].as_mut().unwrap().metadata = plan.metadata;
         Ok(id)
     }
 

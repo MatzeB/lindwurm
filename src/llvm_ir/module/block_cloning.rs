@@ -413,7 +413,7 @@ impl Module {
                     plan.result.as_ref().map(|(ty, _)| (*ty, None)),
                     plan.inputs.len(),
                 )?;
-                self.instructions[id.slot].as_mut().unwrap().data = plan.data.clone();
+                self.instructions[id.slot()].as_mut().unwrap().data = plan.data.clone();
                 if let Some(old) = self.instruction(plan.original)?.result {
                     let new = self.instruction(id)?.result.unwrap();
                     mapped.insert(old, new);
@@ -473,7 +473,7 @@ impl Module {
                 } else {
                     let id = if let Some(value) = input {
                         let id = self.add_value_as_metadata(value)?;
-                        self.metadata_values[id.slot].as_mut().unwrap().scope = scope;
+                        self.metadata_values[id.slot()].as_mut().unwrap().scope = scope;
                         id
                     } else {
                         self.add_metadata_as_value(scope, data)?
@@ -495,7 +495,7 @@ impl Module {
                         node: metadata_map[&attachment.node],
                     })
                     .collect();
-                self.instructions[id.slot].as_mut().unwrap().metadata = metadata;
+                self.instructions[id.slot()].as_mut().unwrap().metadata = metadata;
                 operand_assignments.extend(
                     self.instruction(id)?.operands().iter().copied().zip(
                         plan.inputs
@@ -520,7 +520,7 @@ impl Module {
             let instruction_map: HashMap<_, _> = copied.instructions.iter().copied().collect();
             for plan in &blocks {
                 let block = block_map[&plan.original];
-                self.blocks[block.slot].as_mut().unwrap().items = plan
+                self.blocks[block.slot()].as_mut().unwrap().items = plan
                     .items
                     .iter()
                     .map(|item| match item {
@@ -547,7 +547,11 @@ impl Module {
             }
             for (plan, &(_, id)) in instructions.iter().zip(&copied.instructions) {
                 if let Some((_, Some(name))) = &plan.result {
-                    let result = self.instructions[id.slot].as_ref().unwrap().result.unwrap();
+                    let result = self.instructions[id.slot()]
+                        .as_ref()
+                        .unwrap()
+                        .result
+                        .unwrap();
                     self.names.insert(result, name.clone());
                 }
             }
@@ -555,7 +559,7 @@ impl Module {
             Ok(copied)
         })();
         if result.is_err() {
-            self.functions[destination.slot]
+            self.functions[destination.slot()]
                 .as_mut()
                 .unwrap()
                 .blocks
@@ -568,7 +572,7 @@ impl Module {
             self.metadata_nodes.truncate(counts.5);
             self.metadata_values.truncate(counts.6);
             for (value, uses) in original_uses {
-                self.values[value.slot].uses = uses;
+                self.values[value.slot()].uses = uses;
             }
             for (hint, discarded) in self.use_list_orders.iter_mut().zip(hints) {
                 hint.discarded = discarded;

@@ -135,6 +135,7 @@ fn native_debug_argument_lists_can_move_functions_with_a_complete_value_map() {
     stable(&module);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn unused_and_identity_maps_are_noops_while_conflicts_foreign_and_pending_links_error() {
     let mut module =

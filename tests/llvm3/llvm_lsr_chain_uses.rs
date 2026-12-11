@@ -1,3 +1,5 @@
+// Some tests here pass handles of another module, which only debug builds detect.
+#![cfg_attr(not(debug_assertions), allow(unused_imports))]
 use llparse::hash::HashSet;
 use llparse::llvm_analysis::{
     iv_users::collect_counter_uses,
@@ -107,6 +109,7 @@ fn empty_processed_sets_still_offer_latch_phis_but_not_body_uses() {
     assert_eq!(inventory.uses.len(), 1);
     assert_eq!(inventory.uses[0].kind, ChainUseKind::LatchPhi);
 }
+#[cfg(debug_assertions)]
 #[test]
 fn invalid_headers_and_foreign_or_cross_function_processed_handles_are_errors() {
     let m = llvm_parse::parse_module(SOURCE).unwrap();

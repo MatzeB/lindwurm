@@ -329,6 +329,7 @@ fn aliases_require_a_definition_in_the_same_module_after_edits() {
     module.verify().unwrap();
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn native_global_edges_reject_foreign_handles_without_allocating_entries() {
     let mut module = Module::new();
@@ -479,6 +480,7 @@ fn distributed_aliases_retain_explicit_absence_without_inventing_a_target() {
     assert_eq!(llvm_print::print_module(&reparsed).unwrap(), output);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn alias_target_edits_distinguish_absent_from_unresolved_and_validate_present_targets() {
     let mut module = Module::new();
