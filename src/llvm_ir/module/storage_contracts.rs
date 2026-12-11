@@ -98,7 +98,7 @@ impl StorageContractView<'_> {
                 .any(|attribute| attribute.kind() == Some(AttributeKind::Returned))
             {
                 let slot = *instruction
-                    .operands
+                    .operands()
                     .get(index + 1)
                     .ok_or(IrError::InvalidCall)?;
                 return self
@@ -107,7 +107,7 @@ impl StorageContractView<'_> {
                     .map(Some);
             }
         }
-        let slot = *instruction.operands.first().ok_or(IrError::InvalidCall)?;
+        let slot = *instruction.operands().first().ok_or(IrError::InvalidCall)?;
         let callee = self.input(module, slot)?.ok_or(IrError::BrokenLink)?;
         let Some(callee) = module.constant_identity_if_ready(callee)? else {
             return Ok(None);
@@ -125,7 +125,7 @@ impl StorageContractView<'_> {
                 })
             {
                 let slot = *instruction
-                    .operands
+                    .operands()
                     .get(index + 1)
                     .ok_or(IrError::InvalidCall)?;
                 return self

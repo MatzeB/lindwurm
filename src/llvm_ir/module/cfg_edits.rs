@@ -48,8 +48,8 @@ impl Module {
         })?;
         self.apply_phi_edge_plans(plans)?;
         self.set_instruction_data(terminator, InstructionData::Plain)?;
+        let old = self.replace_instruction_operands(terminator, &[edge])?;
         let instruction = self.instructions[terminator.slot()].as_mut().unwrap();
-        let old = std::mem::replace(&mut instruction.operands, vec![edge]);
         instruction.opcode = Opcode::Br;
         instruction.metadata.retain(|attachment| {
             matches!(
@@ -151,7 +151,7 @@ impl Module {
         case_index: usize,
     ) -> Result<(), IrError> {
         let source = self.checked_switch_source(switch)?;
-        let count = self.instruction(switch)?.operands.len() / 2 - 1;
+        let count = self.instruction(switch)?.operands().len() / 2 - 1;
         if case_index >= count {
             return Err(IrError::InvalidSwitch);
         }
@@ -166,20 +166,15 @@ impl Module {
             self.plan_phi_edge_retention(source, &[destination], |_, index| index != occurrence)?;
         self.apply_phi_edge_plans(plans)?;
         let start = 2 + case_index * 2;
-        let removed: Vec<_> = self.instructions[switch.slot()]
-            .as_mut()
-            .unwrap()
-            .operands
-            .drain(start..start + 2)
-            .collect();
+        let removed = self.drain_instruction_operands(switch, start..start + 2)?;
         for slot in removed {
             self.retire_cfg_operand(slot);
         }
-        for (index, &slot) in self.instructions[switch.slot()]
-            .as_ref()
-            .unwrap()
-            .operands
-            .iter()
+        for (index, slot) in self
+            .instruction(switch)?
+            .operands()
+            .to_vec()
+            .into_iter()
             .enumerate()
         {
             self.operands.set_index(slot.slot(), index);
@@ -353,7 +348,7 @@ impl Module {
                 return Err(IrError::InvalidEdgeSelection);
             }
         }
-        for &slot in &self.instruction(terminator)?.operands {
+        for &slot in self.instruction(terminator)?.operands() {
             self.check_operand_assignment(
                 slot,
                 self.operand(slot)?.value.ok_or(IrError::BrokenLink)?,
@@ -363,17 +358,15 @@ impl Module {
     }
 
     fn append_cfg_operand(&mut self, instruction: InstructionId, value: ValueId) -> OperandId {
-        let operands = &mut self.instructions[instruction.slot()]
-            .as_mut()
-            .unwrap()
-            .operands;
+        let index = self.instruction_operands(instruction).len();
         let slot = OperandId::new(self.id, self.operands.len());
         self.operands.push(Some(Operand {
             owner: OperandOwner::Instruction(instruction),
-            index: operands.len(),
+            index,
             value: Some(value),
         }));
-        operands.push(slot);
+        self.push_instruction_operands(instruction, &[slot])
+            .expect("the instruction exists");
         self.link_use(value, slot);
         slot
     }
@@ -537,23 +530,13 @@ impl Module {
             .expect("preflighted PHIs have no result users after RAUW");
         for plan in plans.into_iter().filter(|plan| !plan.retained.is_empty()) {
             let retained: HashSet<_> = plan.retained.iter().copied().collect();
-            let old = std::mem::replace(
-                &mut self.instructions[plan.instruction.slot()]
-                    .as_mut()
-                    .unwrap()
-                    .operands,
-                plan.retained,
-            );
+            let old = self
+                .replace_instruction_operands(plan.instruction, &plan.retained)
+                .expect("the PHI exists");
             for slot in old.into_iter().filter(|slot| !retained.contains(slot)) {
                 self.retire_cfg_operand(slot);
             }
-            for (index, &slot) in self.instructions[plan.instruction.slot()]
-                .as_ref()
-                .unwrap()
-                .operands
-                .iter()
-                .enumerate()
-            {
+            for (index, &slot) in plan.retained.iter().enumerate() {
                 self.operands.set_index(slot.slot(), index);
             }
         }

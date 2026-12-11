@@ -24,7 +24,7 @@ impl Module {
         };
         let callee = view.input(
             self,
-            *instruction.operands.first().ok_or(IrError::InvalidCall)?,
+            *instruction.operands().first().ok_or(IrError::InvalidCall)?,
         )?;
         if !view.call_attribute(self, properties, callee, last, AttributeKind::InAlloca)? {
             return Ok(());
@@ -33,7 +33,7 @@ impl Module {
         // fixed parameter here, which underflows for a zero-fixed variadic call
         // and can check a different operand when the marked argument is variadic.
         let slot = *instruction
-            .operands
+            .operands()
             .get(last + 1)
             .ok_or(IrError::InvalidCall)?;
         let Some(value) = view.input(self, slot)? else {

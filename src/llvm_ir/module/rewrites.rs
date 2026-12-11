@@ -156,7 +156,7 @@ impl Module {
     ) -> Result<bool, IrError> {
         let original = self.instruction(id)?;
         let slots: Vec<_> = (0..values.len())
-            .map(|i| original.operands.get(i).copied())
+            .map(|i| original.operands().get(i).copied())
             .collect();
         self.replace_instruction_state_with_slots(
             id,
@@ -184,7 +184,7 @@ impl Module {
             self.value(value)?;
         }
         let original = self.instruction(id)?;
-        let old_slots = original.operands.clone();
+        let old_slots = original.operands().to_vec();
         if slots.len() != values.len() {
             return Err(IrError::InvalidOperandCount);
         }
@@ -249,10 +249,11 @@ impl Module {
         // The new data gets a row of its own, so that a failure can restore the original.
         let payload_marks = self.payloads.marks();
         let data = self.payloads.store(data);
+        let operands = self.payloads.store_operands(new_slots.iter().copied());
         self.instructions[id.slot()] = Some(Instruction {
             opcode,
             data,
-            operands: new_slots,
+            operands,
             result: original.result,
             parent: original.parent,
             metadata: original
@@ -268,8 +269,8 @@ impl Module {
         if let Err(error) = self.check_linked_instruction(id) {
             // Undo the links in reverse: the new uses come off the tails, then the old ones
             // go back between their old neighbors.
-            let rewritten = self.instructions[id.slot()].replace(original).unwrap();
-            for (&slot, &value) in rewritten.operands.iter().zip(values).rev() {
+            self.instructions[id.slot()] = Some(original);
+            for (&slot, &value) in new_slots.iter().zip(values).rev() {
                 self.unlink_use(value, slot);
             }
             self.payloads.truncate(payload_marks);

@@ -62,11 +62,7 @@ impl Module {
         let payload_marks = self.payloads.marks();
         let id = self.insert_instruction_at(block, position, opcode, result, values.len())?;
         self.set_instruction_data(id, data)?;
-        let slots = self.instructions[id.slot()]
-            .as_ref()
-            .unwrap()
-            .operands
-            .clone();
+        let slots = self.instruction_operands(id).to_vec();
         for (&slot, &value) in slots.iter().zip(values) {
             self.operands.set_value(slot.slot(), Some(value));
             self.link_use(value, slot);

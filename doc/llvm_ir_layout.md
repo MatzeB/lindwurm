@@ -121,8 +121,13 @@ Sources:
      not fit panics instead of wrapping) and the position in the owner. A retired operand is a
      sentinel owner, not an `Option`. `Module::operand()` and `Module::operands()` return
      `Operand` by value, a view assembled from the record.
-   - 3b-2: an instruction's list of operand handles as a range of a per-module pool instead of
-     a `Vec`, and a module-level undo log for the transactions that still save use lists.
+   - 3b-2: an instruction's list of operand handles is a range of a per-module pool
+     (`Payloads::operand_lists`) instead of a `Vec`. A list that changes is written anew at the
+     end of the pool, so a range taken before an edit still reads the list it read then; a list
+     that ends the pool grows in place, unless it started before the last `Payloads::marks`, so
+     that a failed edit can truncate the pool without leaving a list that reaches past its end.
+     The old copies stay unused until the module is dropped, as erased instructions do.
+   - Next: a module-level undo log for the transactions that still save use lists.
 
 ## Measurements
 
@@ -136,6 +141,7 @@ and with `--stop-after=isel.llvm2mir.llvm2mir`; peak memory is macOS's peak foot
 | 2. side tables for the large kinds | 80 | 144 | 24 | 96 | 4 | 472 MB | 4.25 s | 7.4 s |
 | 3a. intrusive use lists | 80 | 128 | 32 | 96 | 4 | 460 MB | 4.27 s | 8.4 s¹ |
 | 3b-1. 20-byte `Use` records | 80 | 128 | 20² | 96 | 4 | 457 MB | 4.28 s | 8.2 s¹ |
+| 3b-2. operand lists in a pool | 64 | 128 | 20² | 96 | 4 | 452 MB | 4.31 s | 8.2 s¹ |
 
 ² From 3b-1 the column is the stored `Use`; `Operand` is a 24-byte view returned by value.
 

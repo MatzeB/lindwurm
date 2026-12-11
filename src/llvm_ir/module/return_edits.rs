@@ -192,11 +192,7 @@ impl Module {
             match (plan.slot, plan.has_value) {
                 (Some(slot), false) => {
                     self.operands.set(slot.slot(), None);
-                    self.instructions[plan.instruction.slot()]
-                        .as_mut()
-                        .unwrap()
-                        .operands
-                        .clear();
+                    self.replace_instruction_operands(plan.instruction, &[])?;
                 }
                 (slot, true) => {
                     let slot = if let Some(slot) = slot {
@@ -208,11 +204,7 @@ impl Module {
                             index: 0,
                             value: None,
                         }));
-                        self.instructions[plan.instruction.slot()]
-                            .as_mut()
-                            .unwrap()
-                            .operands
-                            .push(slot);
+                        self.push_instruction_operands(plan.instruction, &[slot])?;
                         slot
                     };
                     self.operands.set_value(slot.slot(), plan.value);

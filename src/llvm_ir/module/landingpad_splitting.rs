@@ -165,7 +165,7 @@ impl Module {
         let pad_state = (
             pad.opcode,
             self.payloads.save(&pad.data),
-            pad.operands.clone(),
+            pad.operands,
             pad.metadata.clone(),
         );
         let mut touched: Vec<_> = plan
@@ -173,7 +173,7 @@ impl Module {
             .iter()
             .map(|&(_, slot)| slot)
             .chain(plan.labels.iter().map(|&(slot, _)| slot))
-            .chain(pad.operands.iter().copied())
+            .chain(pad.operands().iter().copied())
             .collect();
         touched.sort_by_key(|slot| slot.slot());
         touched.dedup();

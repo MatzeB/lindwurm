@@ -205,7 +205,7 @@ impl Module {
                         let data = self.debug_record(id)?;
                         if data.parent != source
                             || !seen_records.insert(id)
-                            || data.operands.len() != data.kind.argument_count()
+                            || data.operands().len() != data.kind.argument_count()
                         {
                             return Err(IrError::InvalidDebugRecord);
                         }

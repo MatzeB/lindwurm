@@ -6,6 +6,7 @@ use super::{
     AllocaProperties, AtomicRmwProperties, CallProperties, CastProperties, CatchSwitchProperties,
     CmpXchgProperties, FastMathFlags, FcmpProperties, FenceProperties, GepProperties,
     IcmpProperties, Index, InstructionData, IntegerFlags, LandingPadProperties, MemoryProperties,
+    OperandId,
 };
 
 /// An instruction's data as it is stored: small kinds inline, the others a row of their table
@@ -46,6 +47,43 @@ pub(crate) struct Payloads {
     atomic_rmw: Vec<Option<AtomicRmwProperties>>,
     landing_pads: Vec<Option<LandingPadProperties>>,
     calls: Vec<Option<CallProperties>>,
+    /// The operand handles of the instructions, each instruction's a range of them. A list
+    /// that changes is written anew at the end, so a range taken before an edit still reads
+    /// the list it read then; only a list that ends the pool and starts at or after
+    /// `operand_floor` grows in place.
+    operand_lists: Vec<OperandId>,
+    /// The length of `operand_lists` at the last `marks`. A list from before the marks never
+    /// grows in place, so that `truncate` leaves no list reaching past the end, whatever list
+    /// the failed edit grew and did not restore.
+    operand_floor: OperandFloor,
+}
+
+/// See [`Payloads::operand_floor`]. Its debug form is constant, so that a failed edit that
+/// takes marks prints the module as before.
+#[derive(Default)]
+struct OperandFloor(usize);
+
+impl std::fmt::Debug for OperandFloor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OperandFloor")
+    }
+}
+
+/// The operand handles of an instruction: a range of [`Payloads::operand_lists`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct OperandRange {
+    start: Index,
+    len: Index,
+}
+
+impl OperandRange {
+    pub(crate) fn len(self) -> usize {
+        row(self.len)
+    }
+
+    fn end(self) -> usize {
+        row(self.start) + row(self.len)
+    }
 }
 
 fn push<T>(table: &mut Vec<T>, row: T) -> Index {
@@ -56,6 +94,17 @@ fn push<T>(table: &mut Vec<T>, row: T) -> Index {
 
 fn row(index: Index) -> usize {
     usize::try_from(index).expect("an index fits usize")
+}
+
+fn index(row: usize) -> Index {
+    Index::try_from(row).expect("instruction operand lists overflow")
+}
+
+fn range(start: usize, len: usize) -> OperandRange {
+    OperandRange {
+        start: index(start),
+        len: index(len),
+    }
 }
 
 /// A payload saved by [`Payloads::save`].
@@ -82,6 +131,39 @@ impl Payload {
 }
 
 impl Payloads {
+    /// Store an instruction's operand list.
+    pub(crate) fn store_operands(
+        &mut self,
+        operands: impl IntoIterator<Item = OperandId>,
+    ) -> OperandRange {
+        let start = self.operand_lists.len();
+        self.operand_lists.extend(operands);
+        range(start, self.operand_lists.len() - start)
+    }
+
+    /// The operand handles in `range`.
+    pub(crate) fn operands(&self, range: OperandRange) -> &[OperandId] {
+        &self.operand_lists[row(range.start)..range.end()]
+    }
+
+    /// Append `operands` to the list in `range`: in place where the list ends the pool,
+    /// otherwise as a copy at the end.
+    pub(crate) fn push_operands(&mut self, list: &mut OperandRange, operands: &[OperandId]) {
+        if list.end() != self.operand_lists.len() || row(list.start) < self.operand_floor.0 {
+            let start = self.operand_lists.len();
+            self.operand_lists
+                .extend_from_within(row(list.start)..list.end());
+            list.start = index(start);
+        }
+        self.operand_lists.extend_from_slice(operands);
+        list.len = index(list.len() + operands.len());
+    }
+
+    /// Make `operands` the list in `range`, written anew.
+    pub(crate) fn replace_operands(&mut self, list: &mut OperandRange, operands: &[OperandId]) {
+        *list = self.store_operands(operands.iter().copied());
+    }
+
     /// Store `data`, in a new row where its kind has a table.
     pub(crate) fn store(&mut self, data: InstructionData) -> Payload {
         match data {
@@ -121,8 +203,10 @@ impl Payloads {
     }
 
     /// The lengths of the tables, for [`Self::truncate`] to undo what was stored since.
-    pub(crate) fn marks(&self) -> [usize; 8] {
+    pub(crate) fn marks(&mut self) -> [usize; 9] {
+        self.operand_floor.0 = self.operand_lists.len();
         [
+            self.operand_lists.len(),
             self.geps.len(),
             self.aggregate_indices.len(),
             self.allocas.len(),
@@ -135,8 +219,9 @@ impl Payloads {
     }
 
     /// Drop the rows stored since `marks` were taken; a failed edit leaves no trace.
-    pub(crate) fn truncate(&mut self, marks: [usize; 8]) {
+    pub(crate) fn truncate(&mut self, marks: [usize; 9]) {
         let [
+            operand_lists,
             geps,
             aggregate_indices,
             allocas,
@@ -146,6 +231,7 @@ impl Payloads {
             landing_pads,
             calls,
         ] = marks;
+        self.operand_lists.truncate(operand_lists);
         self.geps.truncate(geps);
         self.aggregate_indices.truncate(aggregate_indices);
         self.allocas.truncate(allocas);

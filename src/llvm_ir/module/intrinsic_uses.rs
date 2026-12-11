@@ -142,7 +142,7 @@ impl Module {
         if instruction.opcode != Opcode::Call {
             return Ok(false);
         }
-        let Some(target) = view.input(self, instruction.operands[0])? else {
+        let Some(target) = view.input(self, instruction.operands()[0])? else {
             return Ok(false);
         };
         let target = match self.intrinsic_use_normal_form(target) {

@@ -214,21 +214,19 @@ impl Module {
                 instruction.opcode,
                 Opcode::Br | Opcode::Switch | Opcode::IndirectBr
             );
-            let quick: Option<&[usize]> = match (
-                instruction.opcode,
-                instruction.operands.len(),
-                instruction.result,
-            ) {
-                (Opcode::Br, 1, None) => Some(&[0]),
-                (Opcode::Br, 3, None) => Some(&[1, 2]),
-                (Opcode::Ret, 0 | 1, None) | (Opcode::Unreachable, 0, None) => Some(&[]),
-                _ => None,
-            };
+            let operands = self.payloads.operands(instruction.operands);
+            let quick: Option<&[usize]> =
+                match (instruction.opcode, operands.len(), instruction.result) {
+                    (Opcode::Br, 1, None) => Some(&[0]),
+                    (Opcode::Br, 3, None) => Some(&[1, 2]),
+                    (Opcode::Ret, 0 | 1, None) | (Opcode::Unreachable, 0, None) => Some(&[]),
+                    _ => None,
+                };
             let count = if let Some(indices) = quick {
                 for &index in indices {
                     let target = self
                         .operands
-                        .get(instruction.operands[index].slot())
+                        .get(operands[index].slot())
                         .and_then(|operand| operand.value)
                         .and_then(|value| self.values.get(value.slot()))
                         .and_then(|value| match value.kind {

@@ -127,7 +127,7 @@ impl Module {
                 Err(IrError::InvalidCall)
             };
         };
-        let Some(callee) = view.input(self, instruction.operands[0])? else {
+        let Some(callee) = view.input(self, instruction.operands()[0])? else {
             return if pending {
                 Ok(None)
             } else {
@@ -271,7 +271,7 @@ impl Module {
                 .checked_add(bundle.input_types.len())
                 .ok_or(IrError::InvalidOperandCount)?;
             let slots = instruction
-                .operands
+                .operands()
                 .get(start..end)
                 .ok_or(IrError::InvalidCall)?;
             let values = slots
@@ -313,7 +313,7 @@ impl Module {
             .call_properties()
             .ok_or(IrError::InvalidCall)?
             .clone();
-        let mut inputs = instruction.operands[..2]
+        let mut inputs = instruction.operands()[..2]
             .iter()
             .map(|&slot| self.operand(slot)?.value.ok_or(IrError::BrokenLink))
             .collect::<Result<Vec<_>, _>>()?;

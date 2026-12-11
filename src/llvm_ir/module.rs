@@ -135,7 +135,7 @@ pub use operand_views::{
     BranchOperands, CallOperands, GepOperands, InstructionOperands, PhiIncoming, PhiOperands,
     SwitchCase, SwitchOperands,
 };
-use payloads::{Payload, Payloads};
+use payloads::{OperandRange, Payload, Payloads};
 pub use pointer_facts::{PointerDereferenceability, PointerQueryError};
 pub use pointer_metadata::PointerResultMetadata;
 pub use post_dominance::PostDominanceInfo;
@@ -161,7 +161,7 @@ pub(crate) fn valid_alignment(value: u64) -> bool {
 // (doc/llvm_ir_layout.md). Debug builds add a module tag to every handle.
 #[cfg(not(debug_assertions))]
 const _: () = {
-    assert!(std::mem::size_of::<Instruction>() == 80);
+    assert!(std::mem::size_of::<Instruction>() == 64);
     assert!(std::mem::size_of::<Value>() == 128);
     // An operand is stored as a 20-byte `Use` (use_pool.rs); `Operand` is the view of one.
     assert!(std::mem::size_of::<Use>() == 20);
@@ -1185,17 +1185,13 @@ pub enum OperandOwner {
 pub struct Instruction {
     pub opcode: Opcode,
     pub parent: BlockId,
-    operands: Vec<OperandId>,
+    operands: OperandRange,
     pub result: Option<ValueId>,
     data: Payload,
     metadata: Vec<MetadataAttachment>,
 }
 
 impl Instruction {
-    pub fn operands(&self) -> &[OperandId] {
-        &self.operands
-    }
-
     pub fn metadata(&self) -> &[MetadataAttachment] {
         &self.metadata
     }
@@ -1224,7 +1220,7 @@ impl<'a> InstructionRef<'a> {
     }
 
     pub fn operands(self) -> &'a [OperandId] {
-        &self.instruction.operands
+        self.payloads.operands(self.instruction.operands)
     }
 
     pub fn metadata(self) -> &'a [MetadataAttachment] {
@@ -1232,8 +1228,7 @@ impl<'a> InstructionRef<'a> {
     }
 
     pub fn bundle_inputs(self, index: usize) -> Option<&'a [OperandId]> {
-        self.instruction
-            .operands
+        self.operands()
             .get(self.call_properties()?.bundle_operand_range(index)?)
     }
 
@@ -4109,7 +4104,7 @@ impl Module {
                     {
                         return Err(IrError::LiveUses);
                     }
-                    (instruction.parent, instruction.operands.clone())
+                    (instruction.parent, instruction.operands().to_vec())
                 }
             };
             if removed.insert(item) && blocks.last() != Some(&parent) {
@@ -4213,6 +4208,57 @@ impl Module {
             .and_then(Option::as_ref)
             .map(|instruction| self.instruction_ref(instruction))
             .ok_or(IrError::InvalidHandle)
+    }
+
+    /// The operand handles of instruction `id`, which exists.
+    fn instruction_operands(&self, id: InstructionId) -> &[OperandId] {
+        let instruction = self.instructions[id.slot()].as_ref().unwrap();
+        self.payloads.operands(instruction.operands)
+    }
+
+    /// Append `operands` to the operand handles of instruction `id`.
+    fn push_instruction_operands(
+        &mut self,
+        id: InstructionId,
+        operands: &[OperandId],
+    ) -> Result<(), IrError> {
+        let instruction = self
+            .instructions
+            .get_mut(id.slot())
+            .and_then(Option::as_mut)
+            .ok_or(IrError::InvalidHandle)?;
+        self.payloads
+            .push_operands(&mut instruction.operands, operands);
+        Ok(())
+    }
+
+    /// Make `operands` the operand handles of instruction `id`, returning the old ones.
+    fn replace_instruction_operands(
+        &mut self,
+        id: InstructionId,
+        operands: &[OperandId],
+    ) -> Result<Vec<OperandId>, IrError> {
+        let instruction = self
+            .instructions
+            .get_mut(id.slot())
+            .and_then(Option::as_mut)
+            .ok_or(IrError::InvalidHandle)?;
+        let old = self.payloads.operands(instruction.operands).to_vec();
+        self.payloads
+            .replace_operands(&mut instruction.operands, operands);
+        Ok(old)
+    }
+
+    /// Remove the operand handles at `positions` of instruction `id`, returning them.
+    fn drain_instruction_operands(
+        &mut self,
+        id: InstructionId,
+        positions: std::ops::Range<usize>,
+    ) -> Result<Vec<OperandId>, IrError> {
+        let mut operands = self.instruction(id)?.operands().to_vec();
+        let removed = operands.drain(positions).collect();
+        self.replace_instruction_operands(id, &operands)?;
+        Ok(removed)
     }
 
     /// Replace the data of instruction `id`, in its table row where the kind stays the same.
@@ -6321,7 +6367,7 @@ impl Module {
                 if phi.opcode != Opcode::Phi {
                     break;
                 }
-                for &slot in phi.operands.iter().skip(1).step_by(2) {
+                for &slot in phi.operands().iter().skip(1).step_by(2) {
                     if self.operand(slot)?.value == Some(source_value) {
                         self.check_operand_assignment(slot, source_value)?;
                         phi_labels.push(slot);
@@ -6362,7 +6408,7 @@ impl Module {
         self.blocks[target.slot()].as_mut().unwrap().items = items;
         let branch = self.append_instruction(source, Opcode::Br, None, 1)?;
         let target_value = self.block(target)?.value;
-        self.set_operand(self.instruction(branch)?.operands[0], target_value)?;
+        self.set_operand(self.instruction(branch)?.operands()[0], target_value)?;
         for slot in phi_labels {
             self.set_operand(slot, target_value)?;
         }
@@ -6395,12 +6441,12 @@ impl Module {
         }
         let instruction = self.instruction(terminator)?;
         let edge = match self.instruction_form(terminator)? {
-            InstructionForm::Branch if successor_index == 0 => instruction.operands[0],
+            InstructionForm::Branch if successor_index == 0 => instruction.operands()[0],
             InstructionForm::ConditionalBranch if successor_index < 2 => {
-                instruction.operands[successor_index + 1]
+                instruction.operands()[successor_index + 1]
             }
             InstructionForm::Switch => *instruction
-                .operands
+                .operands()
                 .iter()
                 .skip(1)
                 .step_by(2)
@@ -6464,7 +6510,7 @@ impl Module {
             self.instruction_form(id)?;
             let mut labels = Vec::new();
             let mut common = None;
-            for pair in phi.operands.chunks_exact(2) {
+            for pair in phi.operands().chunks_exact(2) {
                 if self.operand(pair[1])?.value == Some(source_value) {
                     let value = self.operand(pair[0])?.value.ok_or(IrError::BrokenLink)?;
                     if let Some(previous) = common
@@ -6494,7 +6540,7 @@ impl Module {
             .blocks
             .insert(position + 1, split);
         let branch = self.append_instruction(split, Opcode::Br, None, 1)?;
-        self.set_operand(self.instruction(branch)?.operands[0], target_value)?;
+        self.set_operand(self.instruction(branch)?.operands()[0], target_value)?;
         for attachment in debug {
             self.attach_instruction_metadata(branch, attachment.kind, attachment.node)?;
         }
@@ -6540,7 +6586,8 @@ impl Module {
                 }));
                 operand
             })
-            .collect();
+            .collect::<Vec<_>>();
+        let operands = self.payloads.store_operands(operands);
         let data = Self::default_instruction_data(&opcode);
         let data = self.payloads.store(data);
         self.instructions.push(Some(Instruction {
@@ -6640,7 +6687,7 @@ impl Module {
         // instruction's whole form (as `instruction_form` would, the same way).
         let quick: Option<&[usize]> = match (
             instruction.opcode,
-            instruction.operands.len(),
+            instruction.operands().len(),
             instruction.result,
         ) {
             (Opcode::Br, 1, None) => Some(&[0]),
@@ -6684,7 +6731,7 @@ impl Module {
                             | Opcode::CatchRet
                             | Opcode::CleanupRet
                     ) {
-                        &instruction.operands[1..]
+                        &instruction.operands()[1..]
                     } else {
                         instruction
                             .call_destinations()
@@ -6711,7 +6758,7 @@ impl Module {
             },
         };
         for &index in indices {
-            let operand = self.operand(instruction.operands[index])?;
+            let operand = self.operand(instruction.operands()[index])?;
             let value = self.value(operand.value.ok_or(IrError::BrokenLink)?)?;
             let ValueKind::Block(target) = value.kind else {
                 return Err(IrError::TypeMismatch);
@@ -6810,7 +6857,7 @@ impl Module {
                             };
                             let pad = self.instruction(self.first_non_phi(block)?)?;
                             if pad.opcode != Opcode::CatchPad
-                                || self.operand(pad.operands[0])?.value != instruction.result
+                                || self.operand(pad.operands()[0])?.value != instruction.result
                             {
                                 return Err(IrError::InvalidException);
                             }
@@ -6823,7 +6870,7 @@ impl Module {
                             let target = self
                                 .operand(
                                     *instruction
-                                        .operands
+                                        .operands()
                                         .last()
                                         .ok_or(IrError::InvalidException)?,
                                 )?
@@ -6847,7 +6894,7 @@ impl Module {
                             return Err(IrError::InvalidException);
                         }
                         let parent = self
-                            .operand(self.instruction(current)?.operands[0])?
+                            .operand(self.instruction(current)?.operands()[0])?
                             .value
                             .ok_or(IrError::BrokenLink)?;
                         if let ValueKind::Instruction(parent) = self.value(parent)?.kind {
@@ -6862,7 +6909,7 @@ impl Module {
                         self.value_type(instruction.result.ok_or(IrError::InvalidException)?)?
                     }
                     Opcode::Resume => self.value_type(
-                        self.operand(instruction.operands[0])?
+                        self.operand(instruction.operands()[0])?
                             .value
                             .ok_or(IrError::BrokenLink)?,
                     )?,
@@ -7108,7 +7155,7 @@ impl Module {
             }
             _ => return Err(IrError::InvalidPredicate),
         };
-        let slots = [instruction.operands[0], instruction.operands[1]];
+        let slots = [instruction.operands()[0], instruction.operands()[1]];
         let left = self.operand(slots[0])?.value.ok_or(IrError::BrokenLink)?;
         let right = self.operand(slots[1])?.value.ok_or(IrError::BrokenLink)?;
         self.set_operands(&[(slots[0], right), (slots[1], left)])?;
@@ -7133,7 +7180,7 @@ impl Module {
             return Err(IrError::InvalidGep);
         }
         let values = instruction
-            .operands
+            .operands()
             .iter()
             .map(|&slot| self.operand(slot).map(|operand| operand.value))
             .collect::<Result<Option<Vec<_>>, _>>()?;
@@ -7172,12 +7219,12 @@ impl Module {
         if instruction.opcode != Opcode::GetElementPtr || properties.inrange.is_some() {
             return Err(IrError::InvalidGep);
         }
-        if instruction.operands.len() != values.len() {
+        if instruction.operands().len() != values.len() {
             return Err(IrError::InvalidOperandCount);
         }
         self.verify_gep_source_type(&self.types[properties.source_element_type])?;
         let assignments: Vec<_> = instruction
-            .operands
+            .operands()
             .iter()
             .copied()
             .zip(values.iter().copied())
@@ -7213,7 +7260,7 @@ impl Module {
         let result_type = self.value_type(result)?;
         let aggregate_type = if form == InstructionForm::InsertValue {
             result_type
-        } else if let Some(aggregate) = self.operand(instruction.operands[0])?.value {
+        } else if let Some(aggregate) = self.operand(instruction.operands()[0])?.value {
             self.value_type(aggregate)?
         } else {
             self.set_instruction_data(id, InstructionData::AggregateIndices(Some(indices)))?;
@@ -7224,7 +7271,7 @@ impl Module {
             return Err(IrError::TypeMismatch);
         }
         if form == InstructionForm::InsertValue
-            && let Some(inserted) = self.operand(instruction.operands[1])?.value
+            && let Some(inserted) = self.operand(instruction.operands()[1])?.value
             && self.value(inserted)?.ty != member
         {
             return Err(IrError::TypeMismatch);
@@ -7268,7 +7315,7 @@ impl Module {
         {
             return Err(IrError::TypeMismatch);
         }
-        if let Some(&slot) = instruction.operands.first()
+        if let Some(&slot) = instruction.operands().first()
             && let Some(count) = self.operand(slot)?.value
             && !matches!(*self.value_type(count)?, Type::Integer(_))
         {
@@ -7296,7 +7343,7 @@ impl Module {
         if instruction.opcode != Opcode::CatchSwitch {
             return Err(IrError::UnsupportedOpcode);
         }
-        if instruction.operands.len() < if properties.unwind_to_caller { 2 } else { 3 } {
+        if instruction.operands().len() < if properties.unwind_to_caller { 2 } else { 3 } {
             return Err(IrError::InvalidException);
         }
         self.set_instruction_data(id, InstructionData::CatchSwitch(Some(properties)))?;
@@ -7312,7 +7359,7 @@ impl Module {
         if instruction.opcode != Opcode::LandingPad {
             return Err(IrError::UnsupportedOpcode);
         }
-        if properties.clauses.len() != instruction.operands.len()
+        if properties.clauses.len() != instruction.operands().len()
             || !properties.cleanup && properties.clauses.is_empty()
         {
             return Err(IrError::InvalidException);
@@ -7417,7 +7464,7 @@ impl Module {
             let value = if instruction.opcode == Opcode::Load {
                 instruction.result
             } else {
-                self.operand(instruction.operands[0])?.value
+                self.operand(instruction.operands()[0])?.value
             };
             if let Some(value) = value {
                 self.atomic_access_size_bits(self.value_type(value)?, access.elementwise)?;
@@ -7561,11 +7608,11 @@ impl Module {
         {
             return Err(IrError::InvalidFlags);
         }
-        if let Some(callee) = self.operand(instruction.operands[0])?.value {
+        if let Some(callee) = self.operand(instruction.operands()[0])?.value {
             self.check_call_target(callee, &properties)?;
         }
         for (&slot, expected) in instruction
-            .operands
+            .operands()
             .iter()
             .skip(1)
             .zip(properties.input_types())
@@ -7621,7 +7668,7 @@ impl Module {
             return Err(IrError::InvalidFlags);
         }
         let callee = self
-            .operand(instruction.operands[0])?
+            .operand(instruction.operands()[0])?
             .value
             .ok_or(IrError::BrokenLink)?;
         self.check_call_target(callee, properties)?;
@@ -7663,9 +7710,9 @@ impl Module {
             return Err(IrError::InvalidAttribute);
         }
         let count_valid = match instruction.opcode {
-            Opcode::Call => instruction.operands.len() == input_count,
-            Opcode::Invoke => instruction.operands.len() == input_count + 2,
-            Opcode::CallBr => instruction.operands.len() > input_count,
+            Opcode::Call => instruction.operands().len() == input_count,
+            Opcode::Invoke => instruction.operands().len() == input_count + 2,
+            Opcode::CallBr => instruction.operands().len() > input_count,
             _ => false,
         };
         if !count_valid
@@ -7801,7 +7848,7 @@ impl Module {
             &self.types,
             &instruction.opcode,
             result_type,
-            instruction.operands.len(),
+            instruction.operands().len(),
         )
     }
 
@@ -7839,7 +7886,7 @@ impl Module {
         if matches!(candidate.kind, ValueKind::InlineAsm(_))
             && !(instruction.opcode.is_call_like()
                 && operand.index == 0
-                && instruction.operands.first() == Some(&id))
+                && instruction.operands().first() == Some(&id))
         {
             return Err(IrError::InvalidInlineAsmUse);
         }
@@ -7867,7 +7914,7 @@ impl Module {
                     if !matches!(*candidate_type, Type::Integer(_)) {
                         return Err(IrError::TypeMismatch);
                     }
-                    for &slot in instruction.operands.iter().skip(2).step_by(2) {
+                    for &slot in instruction.operands().iter().skip(2).step_by(2) {
                         if let Some(case) = self.operand(slot)?.value
                             && *self.value_type(case)? != *candidate_type
                         {
@@ -7877,12 +7924,12 @@ impl Module {
                     candidate_type
                 } else {
                     let condition_type = self
-                        .operand(instruction.operands[0])?
+                        .operand(instruction.operands()[0])?
                         .value
                         .map(|value| self.value(value).map(|value| &self.types[value.ty]))
                         .transpose()?;
                     let candidate_integer = self.switch_case_integer(value)?;
-                    for &case_slot in instruction.operands.iter().skip(2).step_by(2) {
+                    for &case_slot in instruction.operands().iter().skip(2).step_by(2) {
                         if case_slot != id
                             && let Some(other) = self.operand(case_slot)?.value
                             && self.switch_case_integer(other)? == candidate_integer
@@ -7921,7 +7968,7 @@ impl Module {
                 if comparison_result_type(&self.types, candidate_type).as_ref() != result_type {
                     return Err(IrError::TypeMismatch);
                 }
-                let other = instruction.operands[1 - operand.index];
+                let other = instruction.operands()[1 - operand.index];
                 if let Some(other_value) = self.operand(other)?.value
                     && *self.value_type(other_value)? != *candidate_type
                 {
@@ -7934,7 +7981,7 @@ impl Module {
                 {
                     return Err(IrError::TypeMismatch);
                 }
-                let other = instruction.operands[1 - operand.index];
+                let other = instruction.operands()[1 - operand.index];
                 if let Some(other_value) = self.operand(other)?.value
                     && *self.value_type(other_value)? != *candidate_type
                 {
@@ -8032,7 +8079,7 @@ impl Module {
                     if *candidate_type != mask {
                         return Err(IrError::TypeMismatch);
                     }
-                    if let Some(source) = self.operand(instruction.operands[0])?.value {
+                    if let Some(source) = self.operand(instruction.operands()[0])?.value {
                         self.check_shuffle_mask(value, self.value_type(source)?)?;
                     }
                 } else {
@@ -8041,13 +8088,13 @@ impl Module {
                     {
                         return Err(IrError::TypeMismatch);
                     }
-                    let other = instruction.operands[1 - operand.index];
+                    let other = instruction.operands()[1 - operand.index];
                     if let Some(other_value) = self.operand(other)?.value
                         && *self.value_type(other_value)? != *candidate_type
                     {
                         return Err(IrError::TypeMismatch);
                     }
-                    if let Some(mask) = self.operand(instruction.operands[2])?.value {
+                    if let Some(mask) = self.operand(instruction.operands()[2])?.value {
                         self.check_shuffle_mask(mask, candidate_type)?;
                     }
                 }
@@ -8075,7 +8122,7 @@ impl Module {
                     gep_pointer_shape(&self.types, result).ok_or(IrError::TypeMismatch)?;
                 let mut observed_shape = None;
                 let mut complete = true;
-                for (index, &slot) in instruction.operands.iter().enumerate() {
+                for (index, &slot) in instruction.operands().iter().enumerate() {
                     let ty = if slot == id {
                         candidate_type
                     } else if let Some(value) = self.operand(slot)?.value {
@@ -8103,7 +8150,7 @@ impl Module {
                 }
                 if complete && let Some(properties) = instruction.gep_properties() {
                     let indices = instruction
-                        .operands
+                        .operands()
                         .iter()
                         .skip(1)
                         .map(|&slot| {
@@ -8254,7 +8301,7 @@ impl Module {
                     ) {
                         return Err(IrError::TypeMismatch);
                     }
-                    if let Some(pointer) = self.operand(instruction.operands[1])?.value
+                    if let Some(pointer) = self.operand(instruction.operands()[1])?.value
                         && let Type::TypedPointer { pointee, .. } = self.value_type(pointer)?
                         && self.types[*pointee] != *candidate_type
                     {
@@ -8262,7 +8309,7 @@ impl Module {
                     }
                     candidate_type
                 } else {
-                    let stored = self.operand(instruction.operands[0])?.value;
+                    let stored = self.operand(instruction.operands()[0])?.value;
                     match candidate_type {
                         Type::Pointer { .. } => candidate_type,
                         Type::TypedPointer { pointee, .. }
@@ -9379,7 +9426,7 @@ impl Module {
 
     /// Disconnect an instruction's inputs without changing any handles.
     pub fn drop_instruction_references(&mut self, id: InstructionId) -> Result<(), IrError> {
-        let slots = self.instruction(id)?.operands.clone();
+        let slots = self.instruction(id)?.operands().to_vec();
         for slot in slots {
             self.clear_operand(slot)?;
         }
@@ -9445,11 +9492,7 @@ impl Module {
             return Err(IrError::InvalidSwiftError);
         }
         let label = self.block(predecessor)?.value;
-        let start = self.instructions[phi.slot()]
-            .as_ref()
-            .ok_or(IrError::InvalidHandle)?
-            .operands
-            .len();
+        let start = self.instruction(phi)?.operands().len();
         let slots = [0, 1].map(|offset| {
             let id = OperandId::new(self.id, self.operands.len());
             self.operands.push(Some(Operand {
@@ -9459,11 +9502,7 @@ impl Module {
             }));
             id
         });
-        self.instructions[phi.slot()]
-            .as_mut()
-            .ok_or(IrError::InvalidHandle)?
-            .operands
-            .extend(slots);
+        self.push_instruction_operands(phi, &slots)?;
         self.set_operand(slots[0], value)?;
         self.set_operand(slots[1], label)?;
         Ok(slots)
@@ -9483,15 +9522,10 @@ impl Module {
         let start = pair_index
             .checked_mul(2)
             .ok_or(IrError::InvalidOperandCount)?;
-        if instruction.operands.len() <= 2 || start + 1 >= instruction.operands.len() {
+        if instruction.operands().len() <= 2 || start + 1 >= instruction.operands().len() {
             return Err(IrError::InvalidOperandCount);
         }
-        let removed: Vec<_> = self.instructions[phi.slot()]
-            .as_mut()
-            .ok_or(IrError::InvalidHandle)?
-            .operands
-            .drain(start..start + 2)
-            .collect();
+        let removed = self.drain_instruction_operands(phi, start..start + 2)?;
         for slot in removed {
             if let Some(value) = self
                 .operands
@@ -9502,11 +9536,7 @@ impl Module {
             }
             self.operands.set(slot.slot(), None);
         }
-        let remaining = self.instructions[phi.slot()]
-            .as_ref()
-            .ok_or(IrError::InvalidHandle)?
-            .operands
-            .clone();
+        let remaining = self.instruction(phi)?.operands().to_vec();
         for (index, slot) in remaining.into_iter().enumerate() {
             self.operands.get(slot.slot()).ok_or(IrError::BrokenLink)?;
             self.operands.set_index(slot.slot(), index);
@@ -9534,7 +9564,7 @@ impl Module {
             return Err(IrError::LiveUses);
         }
         let block = instruction.parent;
-        let operands = instruction.operands.clone();
+        let operands = instruction.operands().to_vec();
         self.discard_use_list_orders();
         for operand in operands {
             if let Some(value) = self
@@ -9667,7 +9697,7 @@ impl Module {
             let id = OperandId::new(self.id, slot);
             match operand.owner {
                 OperandOwner::Instruction(owner) => {
-                    if self.instruction(owner)?.operands.get(operand.index) != Some(&id) {
+                    if self.instruction(owner)?.operands().get(operand.index) != Some(&id) {
                         return Err(IrError::BrokenLink);
                     }
                 }
@@ -9848,13 +9878,13 @@ impl Module {
                 }
                 self.verify_gep_path(properties, instruction.operands())?;
                 let base = self
-                    .operand(instruction.operands[0])?
+                    .operand(instruction.operands()[0])?
                     .value
                     .ok_or(IrError::BrokenLink)?;
                 let (address_space, mut shape) =
                     gep_pointer_shape(&self.types, self.value_type(base)?)
                         .ok_or(IrError::InvalidGep)?;
-                for &slot in instruction.operands.iter().skip(1) {
+                for &slot in instruction.operands().iter().skip(1) {
                     let index = self.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
                     if let Some(index_shape) =
                         gep_integer_shape(&self.types, self.value_type(index)?)
@@ -9938,7 +9968,7 @@ impl Module {
                 return Err(IrError::InvalidCall);
             }
             (Opcode::LandingPad, InstructionData::LandingPad(Some(properties))) => {
-                if properties.clauses.len() != instruction.operands.len()
+                if properties.clauses.len() != instruction.operands().len()
                     || !properties.cleanup && properties.clauses.is_empty()
                 {
                     return Err(IrError::InvalidException);
@@ -9946,7 +9976,7 @@ impl Module {
             }
             (Opcode::LandingPad, _) => return Err(IrError::InvalidException),
             (Opcode::CatchSwitch, InstructionData::CatchSwitch(Some(properties))) => {
-                if instruction.operands.len() < if properties.unwind_to_caller { 2 } else { 3 } {
+                if instruction.operands().len() < if properties.unwind_to_caller { 2 } else { 3 } {
                     return Err(IrError::InvalidException);
                 }
             }
@@ -10622,7 +10652,7 @@ impl Module {
             for item in self.block(block)?.items() {
                 let slots = match item {
                     BlockItem::DebugRecord(record) => &self.debug_record(*record)?.operands,
-                    BlockItem::Instruction(id) => &self.instruction(*id)?.operands,
+                    BlockItem::Instruction(id) => self.instruction(*id)?.operands(),
                 };
                 for &slot in slots {
                     if let Some(value) = self.operand(slot)?.value {

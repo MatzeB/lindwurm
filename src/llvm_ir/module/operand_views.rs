@@ -214,9 +214,8 @@ impl<'a> InstructionRef<'a> {
     pub fn operand_roles(self) -> Option<InstructionOperands<'a>> {
         use InstructionForm::*;
         use InstructionOperands as Roles;
-        let form =
-            InstructionForm::for_operands(&self.opcode, self.instruction.operands.len()).ok()?;
-        let slots = self.instruction.operands.as_slice();
+        let form = InstructionForm::for_operands(&self.opcode, self.operands().len()).ok()?;
+        let slots = self.operands();
         // The shared form classifier has checked every index/slice below.
         // This match is exhaustive so a new supported form requires roles too.
         Some(match form {
@@ -332,7 +331,7 @@ impl<'a> InstructionRef<'a> {
         if self.opcode != Opcode::Br {
             return None;
         }
-        match *self.instruction.operands.as_slice() {
+        match *self.operands() {
             [destination] => Some(BranchOperands::Unconditional { destination }),
             [condition, true_destination, false_destination] => Some(BranchOperands::Conditional {
                 condition,
@@ -348,9 +347,7 @@ impl<'a> InstructionRef<'a> {
         if self.opcode != Opcode::Switch {
             return None;
         }
-        let &[condition, default_destination, ref cases @ ..] =
-            self.instruction.operands.as_slice()
-        else {
+        let &[condition, default_destination, ref cases @ ..] = self.operands() else {
             return None;
         };
         cases.len().is_multiple_of(2).then_some(SwitchOperands {
@@ -370,11 +367,11 @@ impl<'a> InstructionRef<'a> {
 
     /// Borrowed PHI pairs; unlike an incoming iterator this view is copyable.
     pub fn phi_operands(self) -> Option<PhiOperands<'a>> {
-        if self.opcode != Opcode::Phi || !self.instruction.operands.len().is_multiple_of(2) {
+        if self.opcode != Opcode::Phi || !self.operands().len().is_multiple_of(2) {
             return None;
         }
         Some(PhiOperands {
-            pairs: &self.instruction.operands,
+            pairs: self.operands(),
         })
     }
 
@@ -384,7 +381,7 @@ impl<'a> InstructionRef<'a> {
         if self.opcode != Opcode::GetElementPtr {
             return None;
         }
-        let (&base, indices) = self.instruction.operands.split_first()?;
+        let (&base, indices) = self.operands().split_first()?;
         Some(GepOperands { base, indices })
     }
 
@@ -396,7 +393,7 @@ impl<'a> InstructionRef<'a> {
             return None;
         }
         let properties = self.call_properties()?;
-        let (&callee, remaining) = self.instruction.operands.split_first()?;
+        let (&callee, remaining) = self.operands().split_first()?;
         let (arguments, remaining) = remaining.split_at_checked(properties.argument_types.len())?;
         let bundle_count = properties
             .operand_bundles

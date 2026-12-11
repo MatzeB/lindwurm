@@ -51,7 +51,7 @@ impl Module {
             return Ok(Some(true));
         }
         let instruction = self.instruction(id)?;
-        let Some(&callee) = instruction.operands.first() else {
+        let Some(&callee) = instruction.operands().first() else {
             return Err(IrError::InvalidCall);
         };
         let Some(callee) = view.input(self, callee)? else {
@@ -135,11 +135,11 @@ impl Module {
             Opcode::Store => {
                 // LLVM checks the store as a User: a self-store is permitted
                 // because its address is the swifterror value too.
-                let Some(&address) = instruction.operands.get(1) else {
+                let Some(&address) = instruction.operands().get(1) else {
                     return Err(IrError::InvalidOperandCount);
                 };
                 let address = view.input(self, address)?;
-                let stored = view.input(self, instruction.operands[0])?;
+                let stored = view.input(self, instruction.operands()[0])?;
                 if is_swift && address.is_some_and(|address| address != value) {
                     return Err(IrError::InvalidSwiftError);
                 }
@@ -166,7 +166,7 @@ impl Module {
                 };
                 if operand.index == 0 {
                     for (index, &argument) in instruction
-                        .operands
+                        .operands()
                         .iter()
                         .skip(1)
                         .take(properties.argument_types.len())
@@ -236,7 +236,7 @@ impl Module {
         if instruction.opcode == Opcode::Alloca {
             self.check_swift_error_alloca(id, view, allow_pending)?;
         }
-        for &slot in &instruction.operands {
+        for &slot in instruction.operands() {
             if let Some(value) = view.input(self, slot)? {
                 self.check_swift_error_operand(slot, value, view, allow_pending)?;
             }

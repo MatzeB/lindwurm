@@ -116,10 +116,10 @@ impl Module {
                                 .collect(),
                         ),
                         Opcode::Select => {
-                            Some(instruction.operands.iter().skip(1).copied().collect())
+                            Some(instruction.operands().iter().skip(1).copied().collect())
                         }
                         Opcode::BitCast | Opcode::AddrSpaceCast => {
-                            Some(instruction.operands.clone())
+                            Some(instruction.operands().to_vec())
                         }
                         _ => None,
                     };

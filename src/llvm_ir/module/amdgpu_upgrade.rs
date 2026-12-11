@@ -96,7 +96,7 @@ impl Module {
                 // LLVM rejects malformed operand counts here. In particular,
                 // replacing invoke/callbr with a non-terminator would break CFG.
                 if instruction.opcode != Opcode::Call
-                    || instruction.operands.len() != 6
+                    || instruction.operands().len() != 6
                     || operands.arguments.len() != 5
                 {
                     return Err(IrError::InvalidCall);

@@ -122,7 +122,7 @@ impl Module {
             .instructions
             .last()
             .ok_or(IrError::BrokenLink)?;
-        let mut slots = self.instruction(terminator)?.operands.clone();
+        let mut slots = self.instruction(terminator)?.operands().to_vec();
         for &id in self.block(edge.destination)?.instructions() {
             let phi = self.instruction(id)?;
             if phi.opcode != Opcode::Phi {

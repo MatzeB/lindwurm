@@ -53,7 +53,7 @@ impl Module {
         if !instruction.opcode.is_call_like() {
             return Ok(None);
         }
-        let Some(&slot) = instruction.operands.first() else {
+        let Some(&slot) = instruction.operands().first() else {
             return Err(IrError::InvalidCall);
         };
         let Some(target) = view.input(self, slot)? else {
@@ -101,7 +101,7 @@ impl Module {
     ) -> Result<Option<ValueId>, IrError> {
         let slot = *self
             .instruction(id)?
-            .operands
+            .operands()
             .get(index)
             .ok_or(IrError::InvalidCall)?;
         let value = view.input(self, slot)?;
@@ -247,7 +247,7 @@ impl Module {
         }
         // Token uses in debug/metadata wrappers are not LLVM instruction users.
         // Ordinary IR uses require the designated arg/teardown input or bundle.
-        for (index, &slot) in instruction.operands.iter().enumerate() {
+        for (index, &slot) in instruction.operands().iter().enumerate() {
             let Some(value) = view.input(self, slot)? else {
                 continue;
             };

@@ -22,7 +22,7 @@ impl Module {
         };
         let callee = view.input(
             self,
-            *instruction.operands.first().ok_or(IrError::InvalidCall)?,
+            *instruction.operands().first().ok_or(IrError::InvalidCall)?,
         )?;
         let mut count = 0;
         let mut fixed_marked = false;
@@ -58,7 +58,7 @@ impl Module {
             .bundle_operand_range(index)
             .ok_or(IrError::InvalidCall)?;
         let slot = *instruction
-            .operands
+            .operands()
             .get(range.start)
             .ok_or(IrError::InvalidCall)?;
         let Some(token) = view.input(self, slot)? else {
@@ -93,7 +93,7 @@ impl Module {
                     .bundle_operand_range(index)
                     .ok_or(IrError::InvalidCall)?;
                 let instruction = self.instruction(user)?;
-                if let Some(&slot) = instruction.operands.get(range.start)
+                if let Some(&slot) = instruction.operands().get(range.start)
                     && view.input(self, slot)? == Some(token)
                 {
                     consumers.insert(user);

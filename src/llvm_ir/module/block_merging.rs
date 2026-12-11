@@ -105,8 +105,9 @@ impl Module {
         erased.push(connecting);
         let erased_set: HashSet<_> = erased.iter().copied().collect();
         for id in erased {
+            let operands = self.instruction_operands(id).to_vec();
             let instruction = self.instructions[id.slot()].take().unwrap();
-            for slot in instruction.operands {
+            for slot in operands {
                 let value = self.operands.get(slot.slot()).unwrap().value.unwrap();
                 self.unlink_use(value, slot);
                 self.operands.set(slot.slot(), None);

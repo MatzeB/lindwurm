@@ -20,7 +20,7 @@ impl Module {
         let right = self.instruction(right)?;
         if left.opcode != right.opcode
             || !left.same_data(right)
-            || left.operands.len() != right.operands.len()
+            || left.operands().len() != right.operands().len()
         {
             return Ok(false);
         }
@@ -33,7 +33,7 @@ impl Module {
         if result_type(left)? != result_type(right)? {
             return Ok(false);
         }
-        for (&a, &b) in left.operands.iter().zip(&right.operands) {
+        for (&a, &b) in left.operands().iter().zip(right.operands()) {
             let a = self.operand(a)?.value.ok_or(IrError::BrokenLink)?;
             let b = self.operand(b)?.value.ok_or(IrError::BrokenLink)?;
             if self.value(a)?.ty != self.value(b)?.ty {
@@ -62,7 +62,7 @@ impl Module {
         }
         let left = self.instruction(left)?;
         let right = self.instruction(right)?;
-        for (&a, &b) in left.operands.iter().zip(&right.operands) {
+        for (&a, &b) in left.operands().iter().zip(right.operands()) {
             if self.operand(a)?.value != self.operand(b)?.value {
                 return Ok(false);
             }

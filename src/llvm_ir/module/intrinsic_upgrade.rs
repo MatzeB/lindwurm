@@ -322,7 +322,7 @@ mod tests {
         let call = module.block(block).unwrap().instructions[0];
         let p = module.function(f).unwrap().arguments[0];
         let instruction = module.instruction(call).unwrap();
-        let slots = instruction.operands.clone();
+        let slots = instruction.operands().to_vec();
         let metadata = instruction.metadata.clone();
         let bundle = instruction.bundle_inputs(0).unwrap()[0];
         // Renaming into a known intrinsic now requires its immediate
@@ -338,7 +338,7 @@ mod tests {
         assert_eq!(instruction.parent, block);
         assert_eq!(instruction.metadata, metadata);
         assert_eq!(instruction.bundle_inputs(0), Some(&[bundle][..]));
-        assert_eq!(&instruction.operands[..5], &slots[..5]);
+        assert_eq!(&instruction.operands()[..5], &slots[..5]);
         assert!(matches!(
             module.operand(slots[5]),
             Err(IrError::InvalidHandle)

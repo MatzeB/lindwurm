@@ -172,14 +172,17 @@ therefore needs no stored-number repair. The tag
 lets a pass distinguish an argument, block, instruction result, constant, or
 global without interpreting the printed name. Void instructions
 have an `InstructionId` and no result value. An instruction stores ordered
-`OperandId`s, not names. Each operand slot stores its owner, position, and
-`ValueId`. A repeated operand creates two distinct uses.
+`OperandId`s, not names, as a range of a per-module list pool. Each operand
+slot is a 20-byte `Use` record of its owner, position, `ValueId` and its links
+in the value's use list; `Module::operand` returns an `Operand` view of it by
+value. Operand handles stay the same when an instruction's list grows or
+shrinks. A repeated operand creates two distinct uses.
 
 ```text
 ValueId -> Value { type, kind: ValueKind, uses: first/last OperandId, count }
 Module.names: ValueId -> optional printed name
-OperandId -> Operand { owner: InstructionId | GlobalId | Constant ValueId, position, value: ValueId, next/prev use }
-InstructionId -> Instruction { opcode, parent: BlockId, operands, result, data }
+OperandId -> Use { owner: InstructionId | GlobalId | Constant ValueId, position, value: ValueId, next/prev use }
+InstructionId -> Instruction { opcode, parent: BlockId, operands: range of OperandIds, result, data }
 ```
 
 An instruction's data beyond its opcode (flags, predicates, GEP and call
@@ -188,7 +191,7 @@ row of a per-module table; `Module::instruction` returns an `InstructionRef`
 that reads both, and `InstructionRef::data()` gives the whole `InstructionData`.
 
 `Module::values()` borrows all live arena values in allocation order, including
-unused constants and metadata wrappers. `Module::operands()` similarly borrows
+unused constants and metadata wrappers. `Module::operands()` similarly yields
 all live operand slots, including unfilled slots during staged construction.
 Both skip tombstones, support reverse iteration, and allocate no snapshots.
 Their order is context allocation order, which differs from program layout and
