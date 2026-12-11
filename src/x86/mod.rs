@@ -16,6 +16,7 @@ pub mod combine;
 pub mod compress_expand;
 pub mod debug_info;
 pub mod edge_moves;
+pub mod elf_sections;
 pub mod emit;
 pub mod entry_alignment;
 pub mod extension_analysis;

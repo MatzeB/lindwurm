@@ -3,7 +3,8 @@
 //!
 //!     llpc_backend -mcmodel=M -mrelocation-model=R -mtls-dialect=gnu|gnu2
 //!         -femulated-tls|-fno-emulated-tls [-split-dwarf-file=NAME]
-//!         [-split-dwarf-output=PATH] [-S] input.ll -o output
+//!         [-split-dwarf-output=PATH] [-function-sections] [-data-sections]
+//!         [-unique-section-names=true|false] [-S] input.ll -o output
 //!
 //! and assembles the assembly it writes when it wants an object. The module carries the triple,
 //! data layout and function attributes; the options only say what the IR does not. Anything
@@ -56,6 +57,8 @@ struct Arguments {
     static_relocation: bool,
     /// Split DWARF: the `.dwo` file's name as the skeleton records it.
     split_dwarf_file: Option<String>,
+    /// LLVM's section layout switches.
+    sections: llparse::x86::elf_sections::SectionOptions,
     input: String,
     output: String,
 }
@@ -65,6 +68,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Arguments {
     let (mut tls_dialect, mut emulated_tls) = ("gnu".to_string(), None::<bool>);
     let mut relocation_model = None;
     let mut split_dwarf_file = None;
+    let mut sections = llparse::x86::elf_sections::SectionOptions::default();
     let (mut input, mut output) = (None, None);
     let mut unrecognized = Vec::new();
     while let Some(arg) = args.next() {
@@ -109,6 +113,16 @@ fn parse(args: impl IntoIterator<Item = String>) -> Arguments {
             "-split-dwarf-output" => {
                 text_value("-split-dwarf-output", inline, &mut args);
             }
+            "-function-sections" if inline.is_none() => sections.functions = true,
+            "-data-sections" if inline.is_none() => sections.data = true,
+            "-unique-section-names" => {
+                sections.unique_names = choice(
+                    "-unique-section-names",
+                    inline,
+                    &mut args,
+                    &["true", "false"],
+                ) == "true";
+            }
             // Assembly is all it writes, whether Clang wants assembly or an object.
             "-S" if inline.is_none() => {}
             "-o" => output = Some(text_value("-o", inline, &mut args)),
@@ -140,6 +154,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Arguments {
         tls_descriptors: tls_dialect == "gnu2",
         static_relocation: relocation_model.as_deref() == Some("static"),
         split_dwarf_file,
+        sections,
         input: input.expect("checked above"),
         output: output.expect("checked above"),
     }
@@ -157,6 +172,8 @@ fn main() {
     options.selection.policy.static_relocation = arguments.static_relocation;
     // `cg_test --split-dwarf-file=` for `-split-dwarf-file`.
     options.selection.split_dwarf_file = arguments.split_dwarf_file;
+    // `cg_test -function-sections -data-sections -unique-section-names=false`.
+    options.selection.sections = arguments.sections;
     match driver::compile(&arguments.input, &text, &options) {
         Ok(assembly) => std::fs::write(&arguments.output, assembly)
             .unwrap_or_else(|error| fail(&format!("{}: {error}", arguments.output))),

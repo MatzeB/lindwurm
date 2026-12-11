@@ -377,6 +377,7 @@ impl<'a> Selector<'a> {
         let mut function = MIFunction::new(cx, source.name.clone());
         function.attributes = source.attributes.clone();
         function.policy = source.policy.clone();
+        function.section_prefix = source.section_prefix.clone();
         function.personality = source.personality.clone();
         function.block_addresses = source.block_addresses.clone();
         function.debug = source.debug.clone();

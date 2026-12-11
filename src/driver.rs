@@ -129,6 +129,9 @@ pub struct Selection {
     /// `--verify-each` (or `LLPARSE_VERIFY_EACH=1`): verify the result of every pass, whatever
     /// `LLPARSE_VERIFY` says.
     pub verify_each: bool,
+    /// `-function-sections`, `-data-sections` and `-unique-section-names=false`: the ELF section
+    /// layout, as LLVM's backend spells the switches.
+    pub sections: crate::x86::elf_sections::SectionOptions,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -171,7 +174,9 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
     let mut iter = arguments.iter();
     while let Some(argument) = iter.next() {
         let (name, inline) = match argument.split_once('=') {
-            Some((name, value)) if name.starts_with("--") => (name, Some(value.to_string())),
+            Some((name, value)) if name.starts_with("--") || name == "-unique-section-names" => {
+                (name, Some(value.to_string()))
+            }
             _ => (argument.as_str(), None),
         };
         let value = |iter: &mut std::slice::Iter<'_, String>| -> Result<String> {
@@ -366,6 +371,19 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                     .parse()
                     .map_err(|_| DriverError(format!("{name}: '{text}' is not a number")))?;
                 selection.policy.early_tail_duplication_frame_frequency = Some(frequency);
+            }
+            "-function-sections" => selection.sections.functions = true,
+            "-data-sections" => selection.sections.data = true,
+            "-unique-section-names" => {
+                selection.sections.unique_names = match value(&mut iter)?.as_str() {
+                    "true" => true,
+                    "false" => false,
+                    other => {
+                        return fail(format!(
+                            "{name}: invalid choice: '{other}' (choose from 'true', 'false')"
+                        ));
+                    }
+                };
             }
             "--strip-debug-info" => selection.strip_debug_info = true,
             "--dwarf-dump" => selection.dwarf_dump = true,
@@ -635,7 +653,7 @@ fn compile_llvm_marked(text: &[u8], options: &Options) -> Result<(ByteString, Ou
     }
     {
         let printer = ValuePrinter::new(&llvm).ctx()?;
-        for function in targets {
+        for &function in &targets {
             // The x86 policy's features decide which wide intrinsics join the reads.
             let features = llvm2mir::policy_attribute_text(&llvm, &printer, function)
                 .ok()
@@ -666,6 +684,22 @@ fn compile_llvm_marked(text: &[u8], options: &Options) -> Result<(ByteString, Ou
     module.set_data(llvm);
     // The transfer ends with simplifying what it built (Python's `llvm2mir(simplify=True)`).
     timing::time(STAGES[3], || simplify_transferred(&mut module))?;
+    // With the ELF section layout, a function's text section prefix comes from its attributes
+    // and profile, read off the simplified CFG.
+    if options.selection.sections.enabled() {
+        let mir::Module {
+            contexts,
+            functions,
+            data,
+            ..
+        } = &mut module;
+        let llvm = data.as_ref().expect("the module's data");
+        debug_assert_eq!(targets.len(), functions.len());
+        for ((&target, context), function) in targets.iter().zip(contexts).zip(functions) {
+            function.section_prefix =
+                crate::x86::elf_sections::function_section_prefix(llvm, target, context, function);
+        }
+    }
     // The data block of a transfer that stops here holds everything the functions reach.
     let extra = roots;
     write_functions(
@@ -683,13 +717,31 @@ fn compile_llvm_marked(text: &[u8], options: &Options) -> Result<(ByteString, Ou
 fn write_functions(
     module: &mut mir::Module,
     stages: impl Iterator<Item = usize> + Clone,
-    extra: Vec<crate::llvm_ir::ValueId>,
+    mut extra: Vec<crate::llvm_ir::ValueId>,
     selection: &Selection,
     from_mir: bool,
     numbers: Vec<usize>,
 ) -> Result<(ByteString, OutputMarks)> {
     let overrides = &selection.policy;
     crate::x86::policy::set_active_overrides(overrides);
+    if selection.sections.enabled() {
+        let object_format = selection
+            .policy
+            .object_format
+            .unwrap_or_else(|| crate::x86::policy::module_object_format(&module.target.triple));
+        if object_format != crate::x86::policy::ObjectFormat::Elf {
+            return fail("section layout options require an ELF target");
+        }
+        // The section layout keeps what `llvm.used` retains, so the data block names it.
+        if let Some(used) = module
+            .data
+            .as_ref()
+            .and_then(|data| data.named_global(b"llvm.used"))
+            && !extra.contains(&used)
+        {
+            extra.push(used);
+        }
+    }
     let (mut printer, mut out) = crate::mir_print::FilePrinter::new(module, extra);
     // With LLPARSE_KEEP_GOING a function a stage cannot handle is reported on standard error
     // (`unsupported @name: message`) and left out, so that the others can be compared.
@@ -705,6 +757,23 @@ fn write_functions(
     );
     if let Some(error) = writer.debug_error.take() {
         return fail(error);
+    }
+    if selection.sections.enabled() {
+        let retained = module
+            .data
+            .as_ref()
+            .or(writer.data_ir.as_ref())
+            .map(|ir| {
+                crate::x86::elf_sections::retained_names(ir, |value| {
+                    writer.global_names.name(ir, value)
+                })
+            })
+            .unwrap_or_default();
+        writer.sections = Some(crate::x86::elf_sections::ElfSections::new(
+            selection.sections,
+            retained,
+            selection.policy.static_relocation,
+        ));
     }
     // Python writes the bare body for MIR input, the framing lines for LLVM input. With
     // `--dwarf-dump` the assembler reads all of it, and the body is cut out of the result.

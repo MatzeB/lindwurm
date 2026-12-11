@@ -1840,6 +1840,8 @@ pub struct FunctionContext<'a> {
     pub data: Option<&'a crate::llvm_ir::Module>,
     /// Plan the x87 stack regions; without, none.
     pub fp80_stack_regions: bool,
+    /// The module's ELF section layout, when one is asked for.
+    pub sections: Option<&'a mut crate::x86::elf_sections::ElfSections>,
 }
 
 /// Emit the assembly of function `index` (Python `x86_emit_function` with `footer=False`).
@@ -1847,7 +1849,7 @@ pub fn emit_function_text(
     module: &Module,
     index: usize,
     policy: &X86Policy,
-    writer: FunctionContext<'_>,
+    mut writer: FunctionContext<'_>,
 ) -> Res<ByteString> {
     let cx = &module.contexts[index];
     let function = &module.functions[index];
@@ -1897,7 +1899,70 @@ pub fn emit_function_text(
             group
         );
     }
-    if naked && let Some(section) = declared_section(module, name) {
+    // Python `jump_tables(function)`; a naked function has none.
+    let has_tables = !naked
+        && function
+            .blocks(cx)
+            .iter()
+            .any(|&b| cx.block(b).properties.jump_table.is_some());
+    let mut sectioned = false;
+    if let Some(sections) = writer.sections.as_deref_mut()
+        && let Some(data) = writer.data
+        && let Some(value) = data.named_global(name)
+        && let Ok(crate::llvm_ir::ValueKind::Function(id)) = data.value(value).map(|v| v.kind)
+        && let Ok(declaration) = data.function(id)
+    {
+        use crate::x86::elf_sections::{
+            DirectiveOptions, SectionComdat, SectionKind, SectionSymbol,
+        };
+        let properties = declaration.properties();
+        let symbol = SectionSymbol {
+            name: name.into(),
+            linkage: properties.linkage,
+        };
+        let comdat = SectionComdat::of(data, properties.comdat);
+        let separate = sections.options.functions;
+        text_section = sections.for_symbol(
+            &SectionKind::new(".text", "ax"),
+            &symbol,
+            separate,
+            properties.section.as_deref(),
+            comdat.as_ref(),
+            function.section_prefix.as_deref(),
+            true,
+        );
+        if has_tables {
+            table_section = sections.for_symbol(
+                &SectionKind::new(".rodata", "a"),
+                &symbol,
+                separate,
+                None,
+                comdat.as_ref(),
+                None,
+                false,
+            );
+        }
+        if separate || comdat.is_some() {
+            let mut lsda_name = ByteString::from(".gcc_except_table");
+            if sections.options.unique_names {
+                lsda_name.push('.');
+                lsda_name.push_bytes(name);
+            }
+            lsda_section = sections.directive(
+                &SectionKind::new(lsda_name, "a"),
+                DirectiveOptions {
+                    comdat: comdat.as_ref(),
+                    linked_to: separate.then_some(&emitted_name[..]),
+                    ..Default::default()
+                },
+            );
+        }
+        sectioned = true;
+    }
+    if !sectioned
+        && naked
+        && let Some(section) = declared_section(module, name)
+    {
         if policy.object_format != crate::x86::policy::ObjectFormat::Elf {
             return Err("a custom section on a non-ELF naked function".into());
         }

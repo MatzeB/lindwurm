@@ -1287,6 +1287,10 @@ impl<'a> Parser<'a> {
                     variables,
                 });
                 self.end_line()?;
+            } else if s.order.is_empty() && self.word_is("section_prefix") {
+                self.bump();
+                s.function.section_prefix = Some(self.quoted_bytes()?);
+                self.end_line()?;
             } else if s.order.is_empty() && self.word_is("block_addresses") {
                 self.bump();
                 self.expect('[')?;

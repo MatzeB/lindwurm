@@ -175,9 +175,11 @@ pub fn function_entry_count(module: &Module, function: crate::llvm_ir::FunctionI
 /// `ProfileSummaryCutoffHot`: a count is hot when the counts at least as large make up 99% of all
 /// counted executions.
 pub const HOT_CUTOFF: i64 = 990000;
+/// `ProfileSummaryCutoffCold`.
+pub const COLD_CUTOFF: i64 = 999999;
 
 /// The integer of a typed metadata operand, as Python's `ConstantInt.value`.
-fn metadata_int(module: &Module, value: &MetadataValue) -> Option<num_bigint::BigInt> {
+pub fn metadata_int(module: &Module, value: &MetadataValue) -> Option<num_bigint::BigInt> {
     let MetadataValue::TypedValue { operand, .. } = value else {
         return None;
     };
@@ -189,25 +191,35 @@ fn metadata_int(module: &Module, value: &MetadataValue) -> Option<num_bigint::Bi
 }
 
 /// The operands of the tuple node `value` refers to, if it is one.
-fn tuple_operands<'a>(module: &'a Module, value: &MetadataValue) -> Option<&'a [MetadataValue]> {
+pub fn tuple_operands<'a>(
+    module: &'a Module,
+    value: &MetadataValue,
+) -> Option<&'a [MetadataValue]> {
     let MetadataValue::Node(id) = value else {
         return None;
     };
     tuple_of(module, *id)
 }
 
-fn tuple_of(module: &Module, id: MetadataId) -> Option<&[MetadataValue]> {
+pub fn tuple_of(module: &Module, id: MetadataId) -> Option<&[MetadataValue]> {
     match module.metadata_node(id).ok()?.data.as_ref()? {
         MetadataNodeData::Tuple { operands } => Some(operands),
         _ => None,
     }
 }
 
-/// The smallest hot count of the module's `ProfileSummary` flag (in `!llvm.module.flags`), as
-/// LLVM's `ProfileSummaryInfo::isHotCount()` decides it: the minimum count of the first
-/// `DetailedSummary` entry whose cutoff reaches `HOT_CUTOFF`. None without a summary (Python
-/// `profile_hot_count` of `_module_hot_count`).
+/// The smallest count that the module's instrumentation profile calls hot (Python
+/// `profile_hot_count` of `_module_hot_count`): the minimum count of the first `DetailedSummary`
+/// entry whose cutoff reaches `HOT_CUTOFF`, as LLVM's `ProfileSummaryInfo::isHotCount()` decides
+/// it. None without a summary.
 pub fn module_hot_count(module: &Module) -> Option<u64> {
+    let summary = profile_summary(module, b"ProfileSummary")?;
+    profile_count_at_cutoff(module, summary, HOT_CUTOFF)
+}
+
+/// The summary flag `key_name` among the operands of `!llvm.module.flags`: the operands of the
+/// first flag with that key, none if its summary is no tuple.
+pub fn profile_summary<'a>(module: &'a Module, key_name: &[u8]) -> Option<&'a [MetadataValue]> {
     let flags = module
         .named_metadata_entries()
         .find(|(_, named)| named.name == "llvm.module.flags".into())?
@@ -219,37 +231,44 @@ pub fn module_hot_count(module: &Module) -> Option<u64> {
         if operands.len() != 3 {
             continue;
         }
-        if !matches!(&operands[1], MetadataValue::String(key) if key == b"ProfileSummary") {
+        if matches!(&operands[1], MetadataValue::String(key) if key == key_name) {
+            return tuple_operands(module, &operands[2]);
+        }
+    }
+    None
+}
+
+/// The lowest count of the first detailed entry of `summary` reaching `percentile`.
+pub fn profile_count_at_cutoff(
+    module: &Module,
+    summary: &[MetadataValue],
+    percentile: i64,
+) -> Option<u64> {
+    for field in summary {
+        let Some(field) = tuple_operands(module, field) else {
+            continue;
+        };
+        if field.len() != 2
+            || !matches!(&field[0], MetadataValue::String(name) if name == b"DetailedSummary")
+        {
             continue;
         }
-        let summary = tuple_operands(module, &operands[2])?;
-        for field in summary {
-            let Some(field) = tuple_operands(module, field) else {
+        let entries = tuple_operands(module, &field[1])?;
+        for entry in entries {
+            let Some(entry) = tuple_operands(module, entry) else {
                 continue;
             };
-            if field.len() != 2
-                || !matches!(&field[0], MetadataValue::String(name) if name == b"DetailedSummary")
-            {
+            if entry.len() != 3 {
                 continue;
             }
-            let entries = tuple_operands(module, &field[1])?;
-            for entry in entries {
-                let Some(entry) = tuple_operands(module, entry) else {
-                    continue;
-                };
-                if entry.len() != 3 {
-                    continue;
-                }
-                if let (Some(cutoff), Some(count)) = (
-                    metadata_int(module, &entry[0]),
-                    metadata_int(module, &entry[1]),
-                ) && cutoff >= num_bigint::BigInt::from(HOT_CUTOFF)
-                {
-                    return (count & num_bigint::BigInt::from(u64::MAX)).to_u64();
-                }
+            if let (Some(cutoff), Some(count)) = (
+                metadata_int(module, &entry[0]),
+                metadata_int(module, &entry[1]),
+            ) && cutoff >= num_bigint::BigInt::from(percentile)
+            {
+                return (count & num_bigint::BigInt::from(u64::MAX)).to_u64();
             }
         }
-        return None;
     }
     None
 }

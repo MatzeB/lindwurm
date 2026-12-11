@@ -43,6 +43,8 @@ pub struct AsmWriter {
     pub fp80_stack_regions: bool,
     /// Whether a function has been written, and with it the module's file-scope assembly.
     pub emitted: bool,
+    /// The ELF section layout of `-function-sections` and its relatives, when one is asked for.
+    pub sections: Option<crate::x86::elf_sections::ElfSections>,
 }
 
 impl AsmWriter {
@@ -170,17 +172,6 @@ pub fn emit_function(
         data::name_constant_pool(pool, &mut writer.global_names.symbols, format)?;
     }
     // The pool's symbols are named before the code refers to them, its text follows the code.
-    let mut pool_text = ByteString::new();
-    if let Some(pool) = module.functions[index].constant_pool.as_deref() {
-        let layout = crate::isel::rewrite::module_layout(&module.target, module.data.as_ref());
-        data::emit_constant_pool(
-            &mut pool_text,
-            pool,
-            &mut writer.global_names.symbols,
-            format,
-            &layout,
-        )?;
-    }
     let mut text = function::emit_function_text(
         module,
         index,
@@ -192,9 +183,38 @@ pub fn emit_function(
             debug: writer.debug.as_mut(),
             data: module.data.as_ref().or(writer.data_ir.as_ref()),
             fp80_stack_regions: writer.fp80_stack_regions,
+            sections: writer.sections.as_mut(),
         },
     )?;
-    text.push_bytes(&pool_text);
+    if let Some(pool) = module.functions[index].constant_pool.as_deref() {
+        let layout = crate::isel::rewrite::module_layout(&module.target, module.data.as_ref());
+        // With the ELF section layout, the entries follow the function's sections.
+        let pool_function = writer.sections.as_ref().and_then(|_| {
+            let data = module.data.as_ref().or(writer.data_ir.as_ref())?;
+            let name = &module.functions[index].name;
+            let value = data.named_global(name)?;
+            let crate::llvm_ir::ValueKind::Function(id) = data.value(value).ok()?.kind else {
+                return None;
+            };
+            let properties = data.function(id).ok()?.properties();
+            Some(crate::x86::elf_sections::PoolFunction {
+                symbol: crate::x86::elf_sections::SectionSymbol {
+                    name: name.clone(),
+                    linkage: properties.linkage,
+                },
+                comdat: crate::x86::elf_sections::SectionComdat::of(data, properties.comdat),
+            })
+        });
+        data::emit_constant_pool(
+            &mut text,
+            pool,
+            &mut writer.global_names.symbols,
+            format,
+            &layout,
+            writer.sections.as_mut(),
+            pool_function.as_ref(),
+        )?;
+    }
     if writer.asm_body {
         let mut body = ByteString::with_capacity(text.len());
         for line in text.split_inclusive(|&c| c == b'\n') {
@@ -287,6 +307,8 @@ pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), Stri
         &layout,
         &declarations,
         true,
+        writer.sections.as_mut(),
+        None,
     )?;
     if let Some(debug) = &mut writer.debug {
         let target = crate::x86::debug_info::X86DebugTarget {

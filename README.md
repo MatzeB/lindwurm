@@ -120,7 +120,10 @@ it writes when it wants an object. It compiles as `cg_test` does, with `--enable
 `-mtls-dialect=gnu2`. `-split-dwarf-file NAME` (`-gsplit-dwarf`) turns on split DWARF, as
 `cg_test --split-dwarf-file=NAME`: NAME becomes the skeleton unit's `DW_AT_dwo_name`, and the
 `.dwo` sections go into the same assembly, for LLVM's assembler to move into the `.dwo` file.
-`-split-dwarf-output PATH` is accepted and ignored. Code models other than small, relocation
+`-split-dwarf-output PATH` is accepted and ignored. `-function-sections`, `-data-sections` and
+`-unique-section-names=false` (Clang's `-ffunction-sections`, `-fdata-sections` and
+`-fno-unique-section-names`) choose llc's ELF section layout, as they do for `cg_test`
+(`x86/elf_sections.rs`). Code models other than small, relocation
 models other than static and PIC, emulated TLS and any other option are refused with exit
 status 1.
 

@@ -26,6 +26,10 @@ use crate::llvm_ir::{
     ModuleItem, Opcode, OperandId, Type, TypeTable, ValueId, ValueKind, Visibility,
 };
 use crate::llvm_print::ValuePrinter;
+use crate::x86::elf_sections::{
+    DirectiveOptions, ElfSections, PoolFunction, SectionComdat, SectionKind, SectionSymbol,
+    is_constant_expr,
+};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -780,6 +784,14 @@ fn all_zero(ev: &Evaluator, value: ValueId) -> Result<bool> {
     }
 }
 
+/// Whether and how a constant needs relocation (Python `_Relocation`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Relocation {
+    None,
+    Local,
+    Dynamic,
+}
+
 struct Emitter<'a, 'o> {
     out: &'o mut ByteString,
     ir: &'a IrModule,
@@ -788,9 +800,335 @@ struct Emitter<'a, 'o> {
     format: &'a AssemblyFormat,
     /// The assembler identities of conflicting explicit ELF section declarations.
     unique_sections: HashMap<ByteString, usize>,
+    /// The ELF section layout, when one is asked for.
+    sections: Option<&'o mut ElfSections>,
+    /// The function whose constant pool this is.
+    pool_function: Option<&'a PoolFunction>,
 }
 
 impl<'a, 'o> Emitter<'a, 'o> {
+    /// ELF's preferred alignment, also part of a string section's name (Python
+    /// `_partitioned_alignment`).
+    fn partitioned_alignment(&self, id: GlobalId) -> Result<u64> {
+        let global = self.ir.global(id).map_err(ir_err)?;
+        let value_type = self.ir.ty(global.value_type);
+        let alignment = self
+            .layout
+            .abi_alignment(self.ir.types(), value_type)
+            .map_err(ir_err)?;
+        if let Some(explicit) = global.alignment.filter(|&a| a != 0) {
+            return Ok(if global.properties().section.is_some() {
+                explicit
+            } else {
+                alignment.max(explicit)
+            });
+        }
+        let size = self
+            .layout
+            .alloc_size(self.ir.types(), value_type)
+            .map_err(ir_err)?;
+        Ok(if size > 16 {
+            alignment.max(16)
+        } else {
+            alignment
+        })
+    }
+
+    /// The element width of a NUL-terminated string without inner NULs, else 0 (Python
+    /// `_string_entry_size`).
+    fn string_entry_size(&self, id: GlobalId, initializer: ValueId) -> Result<u64> {
+        let global = self.ir.global(id).map_err(ir_err)?;
+        let Type::Array { count, element } = self.ir.ty(global.value_type) else {
+            return Ok(0);
+        };
+        let (count, element) = (*count, *element);
+        if count == 0 {
+            return Ok(0);
+        }
+        let width = match self.ir.ty(element) {
+            Type::Integer(bits @ (8 | 16 | 32)) => u64::from(*bits / 8),
+            _ => return Ok(0),
+        };
+        let ev = self.evaluator();
+        Ok(match ev.constant(initializer)? {
+            Some(Constant::ByteString(data)) => {
+                let terminated = data.last() == Some(&0) && !data[..data.len() - 1].contains(&0);
+                if terminated { width } else { 0 }
+            }
+            Some(Constant::ZeroInitializer) if count == 1 => width,
+            Some(Constant::Aggregate(_)) => {
+                let elements = ev.operands(initializer)?;
+                let integer = |value: ValueId| -> Result<Option<bool>> {
+                    Ok(match ev.constant(value)? {
+                        Some(Constant::Integer(integer)) => Some(integer.is_zero()),
+                        _ => None,
+                    })
+                };
+                let Some((&last, rest)) = elements.split_last() else {
+                    return Ok(0);
+                };
+                let mut nonzero = true;
+                for &item in rest {
+                    if integer(item)? != Some(false) {
+                        nonzero = false;
+                        break;
+                    }
+                }
+                if nonzero && integer(last)? == Some(true) {
+                    width
+                } else {
+                    0
+                }
+            }
+            _ => 0,
+        })
+    }
+
+    /// Whether a global value is known to be in this DSO, as Python's `dso_local` (which
+    /// includes what linkage and visibility imply).
+    fn dso_local(&self, value: ValueId) -> bool {
+        match self.ir.value(value).map(|v| v.kind) {
+            Ok(ValueKind::Global(id)) => self.ir.global(id).is_ok_and(|g| {
+                let p = g.properties();
+                p.dso_local || p.implicit_dso_local()
+            }),
+            Ok(ValueKind::Function(id)) => self.ir.function(id).is_ok_and(|f| {
+                let p = f.properties();
+                p.dso_local || p.implicit_dso_local()
+            }),
+            Ok(ValueKind::IndirectSymbol(id)) => self.ir.indirect_symbol(id).is_ok_and(|s| {
+                let p = &s.properties;
+                p.dso_local
+                    || p.linkage.is_local()
+                    || p.visibility != Visibility::Default && p.linkage != Linkage::ExternWeak
+            }),
+            _ => false,
+        }
+    }
+
+    fn is_global_value(&self, value: ValueId) -> bool {
+        matches!(
+            self.ir.value(value).map(|v| v.kind),
+            Ok(ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_))
+        )
+    }
+
+    /// The pointer under `ptrtoint`/`ptrtoaddr` and inbounds GEPs (Python
+    /// `_pointer_integer_base`).
+    fn pointer_integer_base(&self, value: ValueId) -> Result<Option<ValueId>> {
+        let ev = self.evaluator();
+        let Some(Constant::Cast {
+            opcode: Opcode::PtrToInt | Opcode::PtrToAddr,
+            operand,
+        }) = ev.constant(value)?
+        else {
+            return Ok(None);
+        };
+        let mut base = ev.operand(*operand)?;
+        while let Some(Constant::GetElementPtr {
+            properties,
+            operands,
+        }) = ev.constant(base)?
+            && properties.inbounds
+            && !properties.ptr_add
+            && let Some(&pointer) = operands.first()
+        {
+            base = ev.operand(pointer)?;
+        }
+        Ok(Some(base))
+    }
+
+    /// Python `_relocation_kind`.
+    fn relocation_kind(&self, value: ValueId) -> Result<Relocation> {
+        if self.is_global_value(value) {
+            return Ok(Relocation::Dynamic);
+        }
+        let ev = self.evaluator();
+        let Some(constant) = ev.constant(value)? else {
+            return Ok(Relocation::None);
+        };
+        match constant {
+            Constant::BlockAddress(_) => return Ok(Relocation::Dynamic),
+            Constant::Binary {
+                opcode: Opcode::Sub,
+                operands,
+                ..
+            } => {
+                let lhs = self.pointer_integer_base(ev.operand(operands[0])?)?;
+                let rhs = self.pointer_integer_base(ev.operand(operands[1])?)?;
+                let block_function = |value: Option<ValueId>| -> Result<Option<ValueId>> {
+                    let Some(value) = value else {
+                        return Ok(None);
+                    };
+                    Ok(match ev.constant(value)? {
+                        Some(Constant::BlockAddress([function, _])) => Some(ev.operand(*function)?),
+                        _ => None,
+                    })
+                };
+                if let (Some(left), Some(right)) = (block_function(lhs)?, block_function(rhs)?)
+                    && left == right
+                {
+                    return Ok(Relocation::None);
+                }
+                if let (Some(lhs), Some(rhs)) = (lhs, rhs)
+                    && self.is_global_value(rhs)
+                    && self.dso_local(rhs)
+                {
+                    let equivalent = matches!(
+                        ev.constant(lhs)?,
+                        Some(Constant::SymbolModifier {
+                            kind: crate::llvm_ir::SymbolModifierKind::DsoLocalEquivalent,
+                            ..
+                        })
+                    );
+                    if equivalent || (self.is_global_value(lhs) && self.dso_local(lhs)) {
+                        return Ok(Relocation::Local);
+                    }
+                }
+            }
+            _ => {}
+        }
+        if is_constant_expr(constant)
+            || matches!(
+                constant,
+                Constant::Aggregate(_) | Constant::SymbolModifier { .. }
+            )
+        {
+            let mut kind = Relocation::None;
+            for operand in ev.operands(value)? {
+                kind = kind.max(self.relocation_kind(operand)?);
+            }
+            return Ok(kind);
+        }
+        Ok(Relocation::None)
+    }
+
+    /// The section kind of a variable in the ELF section layout (Python
+    /// `_partitioned_data_kind`).
+    fn partitioned_data_kind(&self, id: GlobalId, initializer: ValueId) -> Result<SectionKind> {
+        let global = self.ir.global(id).map_err(ir_err)?;
+        let properties = global.properties();
+        if properties.thread_local.is_some() {
+            return Ok(if self.thread_local_bss(id, initializer)? {
+                SectionKind::nobits(".tbss", "awT")
+            } else {
+                SectionKind::new(".tdata", "awT")
+            });
+        }
+        if !global.constant {
+            return Ok(
+                if properties.section.is_none() && all_zero(&self.evaluator(), initializer)? {
+                    SectionKind::nobits(".bss", "aw")
+                } else {
+                    SectionKind::new(".data", "aw")
+                },
+            );
+        }
+        // An address still needs relocation even when statically linked, so it cannot be in an
+        // SHF_MERGE section.
+        let relocation = self.relocation_kind(initializer)?;
+        let static_relocation = self.sections.as_ref().is_some_and(|s| s.static_relocation);
+        if relocation == Relocation::Dynamic && !static_relocation {
+            return Ok(SectionKind::new(".data.rel.ro", "aw"));
+        }
+        if relocation == Relocation::None
+            && properties.unnamed_addr == crate::llvm_ir::UnnamedAddr::Global
+        {
+            let width = self.string_entry_size(id, initializer)?;
+            if width != 0 {
+                let align = self.partitioned_alignment(id)?;
+                return Ok(SectionKind::merged(
+                    format!(".rodata.str{width}.{align}"),
+                    "aMS",
+                    width,
+                ));
+            }
+            let size = self
+                .layout
+                .alloc_size(self.ir.types(), self.ir.ty(global.value_type))
+                .map_err(ir_err)?;
+            if matches!(size, 4 | 8 | 16 | 32) {
+                return Ok(SectionKind::merged(
+                    format!(".rodata.cst{size}"),
+                    "aM",
+                    size,
+                ));
+            }
+        }
+        Ok(SectionKind::new(".rodata", "a"))
+    }
+
+    /// The section directive of a variable in the ELF section layout (Python
+    /// `_partitioned_data_section`); `pool` for an entry of a function's constant pool.
+    fn partitioned_data_section(
+        &mut self,
+        id: GlobalId,
+        initializer: ValueId,
+        pool: bool,
+    ) -> Result<ByteString> {
+        let kind = self.partitioned_data_kind(id, initializer)?;
+        let global = self.ir.global(id).map_err(ir_err)?;
+        let mut explicit: Option<Vec<u8>> = global.properties().section.clone();
+        if explicit.is_none() {
+            let attribute: &[u8] = match &kind.name[..] {
+                b".bss" => b"bss-section",
+                b".data" => b"data-section",
+                b".data.rel.ro" => b"relro-section",
+                name if name.starts_with(b".rodata") => b"rodata-section",
+                _ => b"",
+            };
+            if !attribute.is_empty() {
+                for item in self.ir.global_attributes(id).map_err(ir_err)? {
+                    if let crate::llvm_ir::Attribute::String {
+                        name,
+                        value: Some(value),
+                    } = item
+                        && name == attribute
+                    {
+                        explicit = Some(value.clone());
+                        break;
+                    }
+                }
+            }
+        }
+        let symbol = SectionSymbol {
+            name: self.names.name(self.ir, global.value),
+            linkage: global.properties().linkage,
+        };
+        let comdat = SectionComdat::of(self.ir, global.properties().comdat);
+        let pool_function = if pool { self.pool_function } else { None };
+        let sections = self
+            .sections
+            .as_deref_mut()
+            .expect("the ELF section layout");
+        if let Some(function) = pool_function {
+            // Mergeable pool entries have no address identity. A non-mergeable pool for a
+            // removable function follows its jump table's section.
+            if kind.entry_size == 0 && (sections.options.functions || function.comdat.is_some()) {
+                return Ok(sections.for_symbol(
+                    &kind,
+                    &function.symbol,
+                    true,
+                    None,
+                    function.comdat.as_ref(),
+                    None,
+                    false,
+                ));
+            }
+            return Ok(sections.directive(&kind, DirectiveOptions::default()));
+        }
+        let separate = sections.options.data && kind.entry_size == 0;
+        Ok(sections.for_symbol(
+            &kind,
+            &symbol,
+            separate,
+            explicit.as_deref(),
+            comdat.as_ref(),
+            None,
+            true,
+        ))
+    }
+
     /// The ELF section directive of a thread-local variable.
     fn elf_thread_local_section(&self, id: GlobalId, initializer: ValueId) -> Result<ByteString> {
         let global = self.ir.global(id).map_err(ir_err)?;
@@ -1124,7 +1462,11 @@ impl<'a, 'o> Emitter<'a, 'o> {
             .layout
             .alloc_size(self.ir.types(), value_type)
             .map_err(ir_err)?;
-        let alignment = self.alignment(id)?;
+        let alignment = if self.sections.is_none() {
+            self.alignment(id)?
+        } else {
+            self.partitioned_alignment(id)?
+        };
         let mut linkage = global.properties().linkage;
         if linkage == Linkage::Common {
             linkage = Linkage::Weak;
@@ -1139,7 +1481,11 @@ impl<'a, 'o> Emitter<'a, 'o> {
         let bss = self.thread_local_bss(id, initializer)?;
         let section_bytes = global.properties().section.clone();
         if !format.thread_local_descriptors {
-            let section = self.elf_thread_local_section(id, initializer)?;
+            let section = if self.sections.is_none() {
+                self.elf_thread_local_section(id, initializer)?
+            } else {
+                self.partitioned_data_section(id, initializer, false)?
+            };
             self.write_section(&section);
             if alignment > 1 {
                 writeln!(self.out, ".p2align\t{}", bit_length_minus_one(alignment)).unwrap();
@@ -1238,7 +1584,11 @@ impl<'a, 'o> Emitter<'a, 'o> {
             .layout
             .alloc_size(self.ir.types(), value_type)
             .map_err(ir_err)?;
-        let alignment = self.alignment(id)?;
+        let alignment = if self.sections.is_none() {
+            self.alignment(id)?
+        } else {
+            self.partitioned_alignment(id)?
+        };
         if linkage == Linkage::Common {
             if !format.global_prefix.is_empty() {
                 bwrite!(
@@ -1253,7 +1603,11 @@ impl<'a, 'o> Emitter<'a, 'o> {
             }
             return Ok(());
         }
-        let section = self.section(id, initializer)?;
+        let section = if self.sections.is_none() {
+            self.section(id, initializer)?
+        } else {
+            self.partitioned_data_section(id, initializer, true)?
+        };
         self.write_section(&section);
         if alignment > 1 {
             writeln!(self.out, ".p2align\t{}", bit_length_minus_one(alignment)).unwrap();
@@ -1373,6 +1727,9 @@ impl<'a, 'o> Emitter<'a, 'o> {
 
 /// Python `x86_emit_globals`: the variables, then aliases and ifuncs, then the directives of
 /// the `declarations` (functions only declared here), and with `footer` the format's footer.
+/// With `sections`, the ELF section layout places them; `pool_function` is the function whose
+/// constant pool they are.
+#[allow(clippy::too_many_arguments)] // Python's keywords
 pub fn emit_globals(
     out: &mut ByteString,
     ir: &IrModule,
@@ -1381,6 +1738,8 @@ pub fn emit_globals(
     layout: &DataLayout,
     declarations: &[FunctionId],
     footer: bool,
+    sections: Option<&mut ElfSections>,
+    pool_function: Option<&PoolFunction>,
 ) -> Result<()> {
     let mut emitter = Emitter {
         out,
@@ -1389,10 +1748,12 @@ pub fn emit_globals(
         names,
         format,
         unique_sections: HashMap::default(),
+        sections,
+        pool_function,
     };
     let declared: HashSet<FunctionId> = declarations.iter().copied().collect();
     let items: Vec<ModuleItem> = ir.items().to_vec();
-    if format.is_elf() {
+    if emitter.sections.is_none() && format.is_elf() {
         emitter.unique_sections = emitter.unique_explicit_sections(&items)?;
     }
     for item in &items {
@@ -1449,11 +1810,23 @@ pub fn emit_constant_pool(
     names: &mut SymbolNames,
     format: &AssemblyFormat,
     layout: &DataLayout,
+    sections: Option<&mut ElfSections>,
+    pool_function: Option<&PoolFunction>,
 ) -> Result<()> {
     let ir = crate::llvm_parse::parse_module(pool).map_err(|e| format!("constant pool: {e:?}"))?;
     let pool_names = GlobalNames::new(&ir, format);
     names.names.extend(pool_names.symbols.names.clone());
-    emit_globals(out, &ir, &pool_names, format, layout, &[], false)
+    emit_globals(
+        out,
+        &ir,
+        &pool_names,
+        format,
+        layout,
+        &[],
+        false,
+        sections,
+        pool_function,
+    )
 }
 
 /// Drop the pool entries no final address of the function refers to (Python

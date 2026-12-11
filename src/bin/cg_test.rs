@@ -108,7 +108,8 @@ fn parse_arguments(
             | "--print-analysis"
             | "--regalloc-experiment"
             | "--asm"
-            | "--object-format" => {
+            | "--object-format"
+            | "-unique-section-names" => {
                 selection_args.push(arg.clone());
                 if inline.is_none() {
                     selection_args.push(iter.next().ok_or(format!("{name} requires a value"))?);
@@ -173,6 +174,19 @@ fn parse_arguments(
         .clone()
         .or_else(|| selection.split_dwarf_file.clone());
     let verify_each = selection.verify_each || explicit_selection.verify_each;
+    // The header's options come first, the explicit ones after them, as argparse reads them.
+    let explicit_unique = selection_args
+        .iter()
+        .any(|a| a == "-unique-section-names" || a.starts_with("-unique-section-names="));
+    let sections = llparse::x86::elf_sections::SectionOptions {
+        functions: selection.sections.functions || explicit_selection.sections.functions,
+        data: selection.sections.data || explicit_selection.sections.data,
+        unique_names: if explicit_unique {
+            explicit_selection.sections.unique_names
+        } else {
+            selection.sections.unique_names
+        },
+    };
     let (header_policy, explicit_policy) =
         (selection.policy.clone(), explicit_selection.policy.clone());
     options.selection = if any_explicit {
@@ -187,6 +201,7 @@ fn parse_arguments(
     options.selection.dwarf_dump = dwarf_dump;
     options.selection.split_dwarf_file = split_dwarf_file;
     options.selection.verify_each = verify_each;
+    options.selection.sections = sections;
     // Policy choices combine: an explicit one replaces the header's.
     options.selection.policy = header_policy;
     options.selection.policy.tls_descriptors |= explicit_policy.tls_descriptors;

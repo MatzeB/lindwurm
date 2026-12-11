@@ -547,6 +547,9 @@ pub struct MIFunction {
     pub attributes: Option<String>,
     /// The personality constant, in LLVM syntax.
     pub personality: Option<String>,
+    /// The text section prefix (`hot`, `unlikely`, ...) chosen at the transfer when ELF section
+    /// layout is on: `.text.PREFIX.name`.
+    pub section_prefix: Option<ByteString>,
     /// The type infos the landing pads name by type ID (the one at index i has ID i + 1): their
     /// symbols, none for a catch-all's null. Present for a function with landing pads.
     pub type_infos: Option<Vec<Option<ByteString>>>,
@@ -577,6 +580,7 @@ impl MIFunction {
             name: name.into(),
             attributes: None,
             personality: None,
+            section_prefix: None,
             type_infos: None,
             block_addresses: Vec::new(),
             debug: None,

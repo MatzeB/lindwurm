@@ -466,6 +466,9 @@ pub fn print_function_with_notes(
         write!(out, " {}", p.keyword()).unwrap();
     }
     out.push_str(" {\n");
+    if let Some(prefix) = &function.section_prefix {
+        writeln!(out, "  section_prefix {}", format_string(prefix)).unwrap();
+    }
     if let Some(attributes) = &function.attributes {
         writeln!(out, "  attributes {attributes}").unwrap();
     }
