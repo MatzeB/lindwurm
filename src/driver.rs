@@ -804,9 +804,55 @@ fn compile_llvm_marked(text: &[u8], options: &Options) -> Result<(ByteString, Ou
             roots.push(callee);
         }
     }
-    {
-        let printer = ValuePrinter::new(&llvm).ctx()?;
-        for &function in &targets {
+    // The transfer runs as the first stage of each function's own pipeline, as Python's
+    // `cg_function` does: the module holds the MIR of one function at a time (its arena is freed
+    // once it is written), and what the passes of one function add to the data is there when the
+    // next one is transferred.
+    let printing = ValuePrinter::new(&llvm).ctx()?.into_state();
+    module.set_data(llvm);
+    let mut transfer = Transfer {
+        targets,
+        detached,
+        receivers,
+        printing: Some(printing),
+        sections: options.selection.sections.enabled(),
+    };
+    // The data block of a transfer that stops here holds everything the functions reach.
+    let extra = roots;
+    write_functions(
+        &mut module,
+        4..last,
+        extra,
+        &options.selection,
+        false,
+        numbers,
+        Some(&mut transfer),
+    )
+}
+
+/// What the transfer of the functions of an LLVM module needs, one function at a time.
+struct Transfer {
+    targets: Vec<crate::llvm_ir::FunctionId>,
+    /// What the debug records said, which the first stage took off each LLVM function.
+    detached: crate::hash::HashMap<crate::llvm_ir::FunctionId, Option<mir::FunctionDebug>>,
+    /// The receivers of `__builtin_setjmp` that lowering found in each function.
+    receivers: crate::hash::HashMap<crate::llvm_ir::FunctionId, Vec<crate::llvm_ir::BlockId>>,
+    /// What the value printer worked out about the module, kept between functions.
+    printing: Option<crate::llvm_print::PrintState>,
+    sections: bool,
+}
+
+impl Transfer {
+    /// Transfer function `index` of the targets into `module`, where it becomes function
+    /// `index`, and simplify it (Python's `llvm2mir(simplify=True)`); with the ELF section
+    /// layout, give it its text section prefix, from its attributes and profile, read off the
+    /// simplified CFG.
+    fn next(&mut self, module: &mut mir::Module, index: usize) -> Result<()> {
+        let function = self.targets[index];
+        let llvm = module.data.take().expect("the module's data");
+        let transferred = {
+            let printer =
+                ValuePrinter::resume(&llvm, self.printing.take().expect("the printer's state"));
             // The x86 policy's features decide which wide intrinsics join the reads.
             let features = llvm2mir::policy_attribute_text(&llvm, &printer, function)
                 .ok()
@@ -818,55 +864,44 @@ fn compile_llvm_marked(text: &[u8], options: &Options) -> Result<(ByteString, Ou
                 parallel_memory_free_intrinsics: features
                     .map(|f| crate::x86::wide_intrinsics::parallel_wide_intrinsics(&f))
                     .unwrap_or_default(),
-                receivers: receivers.remove(&function).unwrap_or_default(),
+                receivers: self.receivers.remove(&function).unwrap_or_default(),
                 ..TransferOptions::default()
             };
-            timing::time(STAGES[3], || {
-                llvm2mir::llvm2mir(&llvm, &printer, function, &mut module, &options)
-            })
-            .map_err(|error| DriverError(error.to_string()))?;
-            if let Some(debug) = detached.remove(&function) {
-                module
-                    .functions
-                    .last_mut()
-                    .expect("the transferred function")
-                    .debug = debug;
-            }
+            let result = timing::time(STAGES[3], || {
+                llvm2mir::llvm2mir(&llvm, &printer, function, module, &options)
+            });
+            self.printing = Some(printer.into_state());
+            result
+        };
+        module.data = Some(llvm);
+        transferred.map_err(|error| DriverError(error.to_string()))?;
+        debug_assert_eq!(module.functions.len(), index + 1);
+        if let Some(debug) = self.detached.remove(&function) {
+            module.functions[index].debug = debug;
         }
-    }
-    module.set_data(llvm);
-    // The transfer ends with simplifying what it built (Python's `llvm2mir(simplify=True)`).
-    timing::time(STAGES[3], || simplify_transferred(&mut module))?;
-    // With the ELF section layout, a function's text section prefix comes from its attributes
-    // and profile, read off the simplified CFG.
-    if options.selection.sections.enabled() {
-        let mir::Module {
-            contexts,
-            functions,
-            data,
-            ..
-        } = &mut module;
-        let llvm = data.as_ref().expect("the module's data");
-        debug_assert_eq!(targets.len(), functions.len());
-        for ((&target, context), function) in targets.iter().zip(contexts).zip(functions) {
-            function.section_prefix =
-                crate::x86::elf_sections::function_section_prefix(llvm, target, context, function);
+        timing::time(STAGES[3], || simplify_transferred(module, index))?;
+        if self.sections {
+            let mir::Module {
+                contexts,
+                functions,
+                data,
+                ..
+            } = module;
+            let llvm = data.as_ref().expect("the module's data");
+            functions[index].section_prefix = crate::x86::elf_sections::function_section_prefix(
+                llvm,
+                function,
+                &contexts[index],
+                &functions[index],
+            );
         }
+        Ok(())
     }
-    // The data block of a transfer that stops here holds everything the functions reach.
-    let extra = roots;
-    write_functions(
-        &mut module,
-        4..last,
-        extra,
-        &options.selection,
-        false,
-        numbers,
-    )
 }
 
 /// Run the MIR passes `stages` on each function in turn, as the driver does: a function is
-/// done, and written, before the next one starts.
+/// done, and written, before the next one starts; with `transfer`, it is transferred from LLVM
+/// first.
 fn write_functions(
     module: &mut mir::Module,
     stages: impl Iterator<Item = usize> + Clone,
@@ -874,6 +909,7 @@ fn write_functions(
     selection: &Selection,
     from_mir: bool,
     numbers: Vec<usize>,
+    mut transfer: Option<&mut Transfer>,
 ) -> Result<(ByteString, OutputMarks)> {
     // `-align-loops=N` replaces the loop alignment of the policy.
     let mut overrides = selection.policy.clone();
@@ -991,7 +1027,14 @@ fn write_functions(
             .next()
             .zip(plan_stage)
             .is_some_and(|(first, plan)| first > plan);
-    for index in 0..module.functions.len() {
+    let count = match &transfer {
+        Some(transfer) => transfer.targets.len(),
+        None => module.functions.len(),
+    };
+    for index in 0..count {
+        if let Some(transfer) = transfer.as_deref_mut() {
+            transfer.next(module, index)?;
+        }
         if plan_first && module.functions[index].abi_plan.is_none() {
             let function = &module.functions[index];
             let context = &module.contexts[index];
@@ -1061,6 +1104,8 @@ fn write_functions(
         out.push_bytes(&timing::time("(print MIR)", || {
             printer.function_with_notes(module, index, &notes)
         }));
+        // As after emission: printed, the function's arena is done with.
+        module.contexts[index] = mir::Context::default();
     }
     if let Some(rows) = writer.stack_usage.take() {
         STACK_USAGE.with(|usage| usage.borrow_mut().1 = rows);
@@ -2025,6 +2070,7 @@ fn run_mir_marked(text: &[u8], options: &Options) -> Result<(ByteString, OutputM
         &options.selection,
         true,
         numbers,
+        None,
     )
 }
 
@@ -2389,8 +2435,8 @@ fn append_pool_entries(function: &mut mir::MIFunction, entries: Vec<String>) {
     }
 }
 
-/// Simplify the functions the transfer just built (`simplify_transferred`).
-fn simplify_transferred(module: &mut mir::Module) -> Result<()> {
+/// Simplify function `index`, which the transfer just built (`simplify_transferred`).
+fn simplify_transferred(module: &mut mir::Module, index: usize) -> Result<()> {
     let mir::Module {
         contexts,
         functions,
@@ -2399,12 +2445,15 @@ fn simplify_transferred(module: &mut mir::Module) -> Result<()> {
         initializers,
         ..
     } = module;
-    for (context, function) in contexts.iter_mut().zip(functions.iter()) {
-        let layout = crate::isel::rewrite::module_layout(target, data.as_ref());
-        let mut cx = crate::isel::rewrite::RewriteContext::new(context, function, data, ())
-            .with_layout(layout);
-        cx.initializers = Some(initializers.clone());
-        crate::isel::generic_simplify::simplify_transferred(&mut cx).map_err(DriverError)?;
-    }
+    let layout = crate::isel::rewrite::module_layout(target, data.as_ref());
+    let mut cx = crate::isel::rewrite::RewriteContext::new(
+        &mut contexts[index],
+        &functions[index],
+        data,
+        (),
+    )
+    .with_layout(layout);
+    cx.initializers = Some(initializers.clone());
+    crate::isel::generic_simplify::simplify_transferred(&mut cx).map_err(DriverError)?;
     Ok(())
 }
