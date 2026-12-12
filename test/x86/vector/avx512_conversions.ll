@@ -58,6 +58,14 @@ define <4 x i64> @compress256(<4 x i64> %a, <4 x i64> %s, i8 %k) #0 {
   ret <4 x i64> %r
 }
 
+; The EVEX conversion reads its source from memory.
+define <4 x i64> @cvtpd2uqq256_load(ptr %p) #0 {
+  %a = load <4 x double>, ptr %p, align 8
+  %r = call <4 x i64> @llvm.x86.avx512.mask.cvtpd2uqq.256(<4 x double> %a, <4 x i64> poison, i8 -1)
+  ret <4 x i64> %r
+}
+
+declare <4 x i64> @llvm.x86.avx512.mask.cvtpd2uqq.256(<4 x double>, <4 x i64>, i8)
 declare <4 x i64> @llvm.x86.avx512.mask.compress.v4i64(<4 x i64>, <4 x i64>, <4 x i1>)
 declare <2 x i64> @llvm.x86.avx512.mask.cvtpd2qq.128(<2 x double>, <2 x i64>, i8)
 declare <4 x i64> @llvm.x86.avx512.mask.cvttps2uqq.256(<4 x float>, <4 x i64>, i8)

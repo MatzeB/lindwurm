@@ -151,6 +151,35 @@ define <2 x i64> @cmpeq_epi32(<2 x i64> %a, <2 x i64> %b) #1 {
   ret <2 x i64> %r
 }
 
+; A load folds into the conversion: under AVX at any alignment, the legacy
+; SSE form only from 16-byte aligned memory.
+define <4 x i32> @cvtps2dq_load(ptr %p) #0 {
+  %x = load <4 x float>, ptr %p, align 4
+  %r = call <4 x i32> @llvm.x86.sse2.cvtps2dq(<4 x float> %x)
+  ret <4 x i32> %r
+}
+
+define <4 x float> @cvtph2ps_load(ptr %p) #0 {
+  %x = load <8 x i16>, ptr %p, align 2
+  %r = call <4 x float> @llvm.x86.vcvtph2ps.128(<8 x i16> %x)
+  ret <4 x float> %r
+}
+
+define <4 x i32> @cvtpd2dq_load_aligned(ptr %p) {
+  %x = load <2 x double>, ptr %p, align 16
+  %r = call <4 x i32> @llvm.x86.sse2.cvtpd2dq(<2 x double> %x)
+  ret <4 x i32> %r
+}
+
+define <4 x i32> @cvttps2dq_load_unaligned(ptr %p) {
+  %x = load <4 x float>, ptr %p, align 4
+  %r = call <4 x i32> @llvm.x86.sse2.cvttps2dq(<4 x float> %x)
+  ret <4 x i32> %r
+}
+
+declare <4 x i32> @llvm.x86.sse2.cvtps2dq(<4 x float>)
+declare <4 x float> @llvm.x86.vcvtph2ps.128(<8 x i16>)
+declare <4 x i32> @llvm.x86.sse2.cvtpd2dq(<2 x double>)
 declare <8 x float> @llvm.x86.avx.rcp.ps.256(<8 x float>)
 declare <8 x float> @llvm.x86.avx.rsqrt.ps.256(<8 x float>)
 declare <4 x float> @llvm.x86.sse.rcp.ps(<4 x float>)

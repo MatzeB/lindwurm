@@ -186,13 +186,23 @@ _PERMUTE_MEMORY = {
     ins.I_VPERMPDZrr: ins.I_VPERMPDZrm,
 }
 
+
+def _memory_form(op: MIOperationName) -> MIOperationName | None:
+    """The form of the conversion `op` that reads its source from memory:
+    `rr` becomes `rm`, `r` becomes `m`. VCVTPH2PS reads only the half of
+    the source register it converts, which the load of a whole one holds."""
+    name = op.name.rsplit(".", 1)[-1]
+    if name.endswith("_Int"):
+        return None
+    memory = name[:-2] + "rm" if name.endswith("rr") else name[:-1] + "m"
+    return getattr(ins, f"I_{memory}", None)
+
+
 _CONVERT_MEMORY = {
-    ins.I_VCVTTPD2DQYrr: ins.I_VCVTTPD2DQYrm,
-    ins.I_VCVTTPS2DQYrr: ins.I_VCVTTPS2DQYrm,
-    ins.I_VCVTPS2DQYrr: ins.I_VCVTPS2DQYrm,
-    ins.I_VCVTPS2DQZrr: ins.I_VCVTPS2DQZrm,
-    ins.I_VCVTPH2PSYrr: ins.I_VCVTPH2PSYrm,
-    ins.I_VCVTPH2PSZrr: ins.I_VCVTPH2PSZrm,
+    intrinsic.op: memory
+    for intrinsic in SIMD_INTRINSICS.values()
+    if intrinsic.kind is SimdKind.CONVERT
+    and (memory := _memory_form(intrinsic.op)) is not None
 }
 
 

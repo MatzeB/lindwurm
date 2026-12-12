@@ -12,6 +12,8 @@ declare void @cvtps2pd512(ptr, ptr) #0
 declare <4 x float> @rcp14(<4 x float>, <4 x float>, i8) #0
 declare void @rsqrt14_512(ptr, ptr) #0
 declare <4 x i64> @compress256(<4 x i64>, <4 x i64>, i8) #0
+declare <4 x i64> @cvtpd2uqq256_load(ptr) #0
+declare <4 x i64> @llvm.x86.avx512.mask.cvtpd2uqq.256(<4 x double>, <4 x i64>, i8)
 declare <4 x i64> @llvm.x86.avx512.mask.compress.v4i64(<4 x i64>, <4 x i64>, <4 x i1>)
 declare <2 x i64> @llvm.x86.avx512.mask.cvtpd2qq.128(<2 x double>, <2 x i64>, i8)
 declare <4 x i64> @llvm.x86.avx512.mask.cvttps2uqq.256(<4 x float>, <4 x i64>, i8)
@@ -108,8 +110,7 @@ func @cvtpd2udq512 {
 // 	.cfi_startproc
 // 	kmovb	%ecx, %k0
 // 	vmovups	(%rdx), %ymm0
-// 	vmovups	(%rsi), %zmm1
-// 	vcvttpd2udq	%zmm1, %ymm1
+// 	vcvttpd2udq	(%rsi), %ymm1
 // 	vpmovm2q	%k0, %zmm2
 // 	vpmovqd	%zmm2, %ymm2
 // 	vandnps	%ymm0, %ymm2, %ymm0
@@ -179,8 +180,7 @@ func @rsqrt14_512 {
 // ```output
 // rsqrt14_512:
 // 	.cfi_startproc
-// 	vmovups	(%rsi), %zmm0
-// 	vrsqrt14pd	%zmm0, %zmm0
+// 	vrsqrt14pd	(%rsi), %zmm0
 // 	vmovups	%zmm0, (%rdi)
 // 	vzeroupper
 // 	retq
@@ -207,6 +207,24 @@ func @compress256 {
 // 	vpmovq2m	%ymm2, %k1
 // 	vpcompressq	%ymm0, %ymm1 {%k1}
 // 	vmovaps	%ymm1, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cvtpd2uqq256_load {
+  attributes "target-cpu"="znver4" "min-legal-vector-width"="512" "target-features"="+avx,+avx2,+f16c,+avx512f,+avx512vl,+avx512bw,+avx512dq,+evex512"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %a:llvm<<4 x double>>, %1:state = g.load [align=8] %p, %0
+    %2:llvm<<4 x i64>> = g.poison
+    %3:llvm<i8> = g.iconst [-1]
+    %r:llvm<<4 x i64>>, %4:state = g.builtin_call [callee_name="llvm.x86.avx512.mask.cvtpd2uqq.256", function_type=llvm<"<4 x i64> (<4 x double>, <4 x i64>, i8)">] %a, %2, %3, %1
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<<4 x i64>>):
+}
+// ```output
+// cvtpd2uqq256_load:
+// 	.cfi_startproc
+// 	vcvtpd2uqq	(%rdi), %ymm0
 // 	retq
 // 	.cfi_endproc
 // ```

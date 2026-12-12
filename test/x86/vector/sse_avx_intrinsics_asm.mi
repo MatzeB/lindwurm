@@ -31,6 +31,13 @@ declare i32 @ucomige_sd(<2 x double>, <2 x double>)
 declare <8 x float> @fmaddsub256(<8 x float>, <8 x float>, <8 x float>) #0
 declare <2 x double> @fmaddsub_pd(<2 x double>, <2 x double>, <2 x double>) #0
 declare <2 x i64> @cmpeq_epi32(<2 x i64>, <2 x i64>) #1
+declare <4 x i32> @cvtps2dq_load(ptr) #0
+declare <4 x float> @cvtph2ps_load(ptr) #0
+declare <4 x i32> @cvtpd2dq_load_aligned(ptr)
+declare <4 x i32> @cvttps2dq_load_unaligned(ptr)
+declare <4 x i32> @llvm.x86.sse2.cvtps2dq(<4 x float>)
+declare <4 x float> @llvm.x86.vcvtph2ps.128(<8 x i16>)
+declare <4 x i32> @llvm.x86.sse2.cvtpd2dq(<2 x double>)
 declare <8 x float> @llvm.x86.avx.rcp.ps.256(<8 x float>)
 declare <8 x float> @llvm.x86.avx.rsqrt.ps.256(<8 x float>)
 declare <4 x float> @llvm.x86.sse.rcp.ps(<4 x float>)
@@ -478,6 +485,69 @@ func @cmpeq_epi32 {
 // cmpeq_epi32:
 // 	.cfi_startproc
 // 	pcmpeqd	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cvtps2dq_load {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<<4 x float>>, %1:state = g.load [align=4] %p, %0
+    %r:llvm<<4 x i32>>, %2:state = g.builtin_call [callee_name="llvm.x86.sse2.cvtps2dq", function_type=llvm<"<4 x i32> (<4 x float>)">] %x, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<4 x i32>>):
+}
+// ```output
+// cvtps2dq_load:
+// 	.cfi_startproc
+// 	vcvtps2dq	(%rdi), %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cvtph2ps_load {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<<8 x i16>>, %1:state = g.load [align=2] %p, %0
+    %r:llvm<<4 x float>>, %2:state = g.builtin_call [callee_name="llvm.x86.vcvtph2ps.128", function_type=llvm<"<4 x float> (<8 x i16>)">] %x, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<4 x float>>):
+}
+// ```output
+// cvtph2ps_load:
+// 	.cfi_startproc
+// 	vcvtph2ps	(%rdi), %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cvtpd2dq_load_aligned {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<<2 x double>>, %1:state = g.load [align=16] %p, %0
+    %r:llvm<<4 x i32>>, %2:state = g.builtin_call [callee_name="llvm.x86.sse2.cvtpd2dq", function_type=llvm<"<4 x i32> (<2 x double>)">] %x, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<4 x i32>>):
+}
+// ```output
+// cvtpd2dq_load_aligned:
+// 	.cfi_startproc
+// 	cvtpd2dq	(%rdi), %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cvttps2dq_load_unaligned {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<<4 x float>>, %1:state = g.load [align=4] %p, %0
+    %r:llvm<<4 x i32>>, %2:state = g.builtin_call [callee_name="llvm.x86.sse2.cvttps2dq", function_type=llvm<"<4 x i32> (<4 x float>)">] %x, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<4 x i32>>):
+}
+// ```output
+// cvttps2dq_load_unaligned:
+// 	.cfi_startproc
+// 	movups	(%rdi), %xmm0
+// 	cvttps2dq	%xmm0, %xmm0
 // 	retq
 // 	.cfi_endproc
 // ```

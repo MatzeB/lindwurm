@@ -549,6 +549,12 @@ def adjust(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
         for precision in ("PS", "PD")
         for width in ("Z128", "Z256", "Z")
     ]
+    # And their memory forms, into which a load of the source folds.
+    intrinsic_fp += [
+        name[:-2] + "rm" if name.endswith("rr") else name[:-1] + "m"
+        for name in intrinsic_fp
+        if name.endswith(("rr", "r"))
+    ]
     intrinsic_fp = [name for name in dict.fromkeys(intrinsic_fp) if name in data]
     for name in scalar_fp + packed_fp + vex_fp + ymm_fp + evex_fp + intrinsic_fp:
         instance = data[name]
