@@ -134,6 +134,10 @@ Sources:
    borrows the row. A row belongs to one value; an erased value's row is emptied and stays unused.
    A failed edit drops the values it added through `truncate_values`, which drops their constants
    with them. The position of an argument in its `ValueKind` is 32 bits wide.
+5. **Small integers inline.** An `IntegerValue` (`integer_value.rs`) is an `i64`, or a boxed
+   `BigInt` for a number that does not fit one; each number has one representation, so equality
+   and hashing compare it directly. Strings and symbol lists of metadata are boxed slices.
+   `MetadataValue` is 24 bytes, `Constant` 64, as the bounds of a GEP's `inrange` are integers.
 
 ## Measurements
 
@@ -150,13 +154,15 @@ and with `--stop-after=isel.llvm2mir.llvm2mir`; peak memory is macOS's peak foot
 | 3b-2. operand lists in a pool | 64 | 128 | 20² | 96 | 4 | 452 MB | 4.31 s | 8.2 s¹ |
 
 From step 4 on, peak footprint of sqlite3 without and with debug information, of the parse alone and
-of the full run, and the instructions the full run executes. Other work between the two tables
+of the full run (the median of nine runs, which differ by up to 8 MB), and the instructions the full
+run executes. Other work between the two tables
 lowered the peak.
 
 | Step | `Instruction` | `Value` | `MetadataValue` | parse peak | full run peak | full run |
 |---|---|---|---|---|---|---|
-| before (rusty `5ca34ced`) | 64 | 128 | 32 | 72 / 187 MB | 236 / 320 MB | 76.0 / 82.2 G |
+| before (rusty `5ca34ced`) | 64 | 128 | 32 | 72 / 187 MB | 238 / 319 MB | 76.0 / 82.2 G |
 | 4. constants in a table | 64 | 32 | 32 | 63 / 164 MB | 227 / 292 MB | 76.0 / 82.2 G |
+| 5. small integers inline | 64 | 32 | 24 | 61 / 153 MB | 224 / 280 MB | 76.0 / 82.0 G |
 
 ² From 3b-1 the column is the stored `Use`; `Operand` is a 24-byte view returned by value.
 
@@ -174,8 +180,8 @@ lists on the stack and borrow from the text, a good part of what remains stays i
 
 | | no debug information | debug information |
 |---|---|---|
-| allocations, before and after | 3.74 M, 0.47 M | 7.34 M, 1.16 M |
-| blocks live after the parse | 143 k | 802 k |
+| allocations, before and after | 3.74 M, 0.44 M | 7.34 M, 0.82 M |
+| blocks live after the parse | 143 k | 498 k |
 | values; constants and metadata values among them | 101,778; 4,086 | 245,232; 147,540 |
 | operands | 242,472 | 422,582 |
 | metadata nodes; the values in them; integers among those | 2,407; 8,119; 0 | 156,429; 565,704; 311,629 |
@@ -183,5 +189,5 @@ lists on the stack and borrow from the text, a good part of what remains stays i
 | non-empty attribute lists of calls; distinct ones | 16,450; 98 | 16,450; 98 |
 | calls; distinct lists of argument attributes | 7,049; 293 | 7,049; 293 |
 
-Every metadata integer (all but 4
-below 64 bits) and the kind name of every attachment is a heap block of its own.
+The kind name of every attachment is a heap block of its own. All but 4 of the metadata integers fit
+an `i64`, and take none.

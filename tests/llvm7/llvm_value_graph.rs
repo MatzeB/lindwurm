@@ -2243,7 +2243,7 @@ fn metadata_strings_preserve_non_utf8_bytes() {
     else {
         panic!("expected tuple")
     };
-    assert_eq!(operands[0], MetadataValue::String(vec![0xff, 0]));
+    assert_eq!(operands[0], MetadataValue::String(vec![0xff, 0].into()));
     let MetadataValue::Node(file) = operands[1] else {
         panic!("expected file node")
     };
@@ -2252,7 +2252,7 @@ fn metadata_strings_preserve_non_utf8_bytes() {
     else {
         panic!("expected specialized node")
     };
-    assert_eq!(fields[0].1, MetadataValue::FieldString(vec![0x80]));
+    assert_eq!(fields[0].1, MetadataValue::FieldString(vec![0x80].into()));
 }
 
 #[test]

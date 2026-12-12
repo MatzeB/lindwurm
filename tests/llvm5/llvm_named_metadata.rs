@@ -16,7 +16,7 @@ fn node(module: &mut Module, bytes: &[u8]) -> MetadataId {
         .add_inline_metadata(
             false,
             MetadataNodeData::Tuple {
-                operands: vec![MetadataValue::String(bytes.to_vec())],
+                operands: vec![MetadataValue::String(bytes.to_vec().into())],
             },
         )
         .unwrap()
@@ -219,7 +219,7 @@ fn forward_and_cyclic_metadata_keep_native_identity_and_only_live_roots_are_prin
             MetadataNodeData::Tuple {
                 operands: vec![
                     MetadataValue::Node(b),
-                    MetadataValue::String(b"anonymous-cycle".to_vec()),
+                    MetadataValue::String(b"anonymous-cycle".to_vec().into()),
                 ],
             },
         )

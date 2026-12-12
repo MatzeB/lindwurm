@@ -1038,7 +1038,7 @@ pub fn expression_operations(
             }
             pending = words.into_iter().next();
         } else if let (MetadataValue::Integer(number), Some(name)) = (value, pending.as_ref()) {
-            let number = num_traits::ToPrimitive::to_i128(number.as_bigint()).unwrap_or(0);
+            let number = num_traits::ToPrimitive::to_i128(number).unwrap_or(0);
             result.push((name.clone(), number));
             pending = None;
         } else {

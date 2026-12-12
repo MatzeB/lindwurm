@@ -24,9 +24,7 @@ impl Module {
                 return Err(IrError::InvalidMetadata);
             }
             let word = match value {
-                MetadataValue::Integer(value) => {
-                    value.as_bigint().to_u64().ok_or(IrError::InvalidMetadata)?
-                }
+                MetadataValue::Integer(value) => value.to_u64().ok_or(IrError::InvalidMetadata)?,
                 MetadataValue::Symbols(words)
                     if words.len() == 1
                         && matches!(
@@ -94,7 +92,7 @@ fn expression_metadata_data(expression: DebugExpression) -> MetadataNodeData {
         operations
             .into_iter()
             .flat_map(|operation| {
-                let mut words = vec![(None, MetadataValue::Symbols(vec![operation.opcode()]))];
+                let mut words = vec![(None, MetadataValue::Symbols([operation.opcode()].into()))];
                 words.extend(
                     operation
                         .arguments()

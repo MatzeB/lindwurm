@@ -126,7 +126,7 @@ pub fn irr_loop_header_weight(module: &Module, instruction: InstructionId) -> Op
         else {
             continue;
         };
-        if name != b"loop_header_weight" {
+        if **name != *b"loop_header_weight" {
             continue;
         }
         let Some(value) = module.operand(*operand).ok()?.value else {
@@ -156,7 +156,7 @@ pub fn function_entry_count(module: &Module, function: crate::llvm_ir::FunctionI
         let [crate::llvm_ir::MetadataValue::String(name), count, ..] = operands.as_slice() else {
             continue;
         };
-        if name != b"function_entry_count" {
+        if **name != *b"function_entry_count" {
             continue;
         }
         let crate::llvm_ir::MetadataValue::TypedValue { operand, .. } = count else {
@@ -231,7 +231,7 @@ pub fn profile_summary<'a>(module: &'a Module, key_name: &[u8]) -> Option<&'a [M
         if operands.len() != 3 {
             continue;
         }
-        if matches!(&operands[1], MetadataValue::String(key) if key == key_name) {
+        if matches!(&operands[1], MetadataValue::String(key) if **key == *key_name) {
             return tuple_operands(module, &operands[2]);
         }
     }
@@ -249,7 +249,7 @@ pub fn profile_count_at_cutoff(
             continue;
         };
         if field.len() != 2
-            || !matches!(&field[0], MetadataValue::String(name) if name == b"DetailedSummary")
+            || !matches!(&field[0], MetadataValue::String(name) if **name == *b"DetailedSummary")
         {
             continue;
         }

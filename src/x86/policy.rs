@@ -773,7 +773,7 @@ impl X86Policy {
             let flag = |key: &[u8]| {
                 data.module_flag(key).ok().flatten().is_some_and(|flag| {
                     data.module_flag_integer(&flag.value)
-                        .is_ok_and(|(_, v)| v.as_bigint() != &num_bigint::BigInt::from(0))
+                        .is_ok_and(|(_, v)| !v.is_zero())
                 })
             };
             policy.shared_library = flag(b"PIC Level") && !flag(b"PIE Level");

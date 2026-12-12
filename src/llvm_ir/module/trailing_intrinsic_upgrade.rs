@@ -306,7 +306,7 @@ mod tests {
             .add_inline_metadata(
                 false,
                 MetadataNodeData::Tuple {
-                    operands: vec![MetadataValue::String(b"upgrade".to_vec())],
+                    operands: vec![MetadataValue::String(b"upgrade".as_slice().into())],
                 },
             )
             .unwrap();

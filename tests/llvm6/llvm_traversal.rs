@@ -241,7 +241,7 @@ fn staged_links_and_retired_handles_are_visible_or_rejected_as_appropriate() {
             MetadataNodeData::Tuple {
                 operands: vec![
                     MetadataValue::Null,
-                    MetadataValue::String(b"x".to_vec()),
+                    MetadataValue::String(b"x".to_vec().into()),
                     MetadataValue::TypedValue {
                         ty: TypeRef::I32,
                         operand: slot,

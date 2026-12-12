@@ -51,14 +51,14 @@ impl Module {
     ) -> Result<AliasScopeIdentity, IrError> {
         match value {
             MetadataValue::Node(id) if *id == node => Ok(AliasScopeIdentity::SelfReference),
-            MetadataValue::String(name) => Ok(AliasScopeIdentity::Name(name.clone())),
+            MetadataValue::String(name) => Ok(AliasScopeIdentity::Name(name.to_vec())),
             _ => Err(IrError::InvalidAliasScope),
         }
     }
 
     fn scope_description(value: Option<&MetadataValue>) -> Result<Option<Vec<u8>>, IrError> {
         match value {
-            Some(MetadataValue::String(bytes)) => Ok(Some(bytes.clone())),
+            Some(MetadataValue::String(bytes)) => Ok(Some(bytes.to_vec())),
             None => Ok(None),
             _ => Err(IrError::InvalidAliasScope),
         }
@@ -160,13 +160,13 @@ impl Module {
         let unique = identity == AliasScopeIdentity::SelfReference;
         let mut operands = vec![];
         if let AliasScopeIdentity::Name(name) = identity {
-            operands.push(MetadataValue::String(name));
+            operands.push(MetadataValue::String(name.into()));
         }
         if let Some(domain) = domain {
             operands.push(MetadataValue::Node(domain));
         }
         if let Some(description) = description {
-            operands.push(MetadataValue::String(description));
+            operands.push(MetadataValue::String(description.into()));
         }
         if !unique {
             let data = MetadataNodeData::Tuple {

@@ -516,9 +516,7 @@ pub fn attribute_of_llvm(
             upper,
         } => named(
             "range".into(),
-            AttributeArgument::Text(
-                format!("i{bit_width} {}, {}", lower.as_bigint(), upper.as_bigint()).into(),
-            ),
+            AttributeArgument::Text(format!("i{bit_width} {}, {}", lower, upper).into()),
         ),
         A::AllocationKind(kinds) => named(
             "allockind".into(),

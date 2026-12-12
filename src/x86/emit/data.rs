@@ -301,7 +301,7 @@ impl<'a> Evaluator<'a> {
                 if !gep.terms.is_empty() {
                     return Err("getelementptr with variable indices in data".into());
                 }
-                Ok(self.evaluate(gep.base)?.add(gep.constant.as_bigint()))
+                Ok(self.evaluate(gep.base)?.add(&gep.constant.to_bigint()))
             }
             Constant::BlockAddress(_) => {
                 if self.printer.is_none() {
@@ -374,7 +374,7 @@ impl<'a> Evaluator<'a> {
                 let Some(Constant::Integer(index)) = self.constant(index)? else {
                     return Err("extractelement with a variable index".into());
                 };
-                let index = index.as_bigint().to_usize().ok_or("bad index")?;
+                let index = index.to_usize().ok_or("bad index")?;
                 let elements = self.elements(vector, ty)?;
                 elements
                     .get(index)
@@ -411,7 +411,7 @@ impl<'a> Evaluator<'a> {
                 let Some(Constant::Integer(index)) = self.constant(index)? else {
                     return Err("insertelement with a variable index".into());
                 };
-                let index = index.as_bigint().to_usize().ok_or("bad index")?;
+                let index = index.to_usize().ok_or("bad index")?;
                 let mut elements = self.elements(vector, ty)?;
                 elements[index] = self.evaluate(element)?;
                 Ok(elements)
@@ -1435,7 +1435,6 @@ impl<'a, 'o> Emitter<'a, 'o> {
             };
             // The unsigned value, at most 65535, the default.
             let value = priority
-                .as_bigint()
                 .to_u64()
                 .filter(|&value| value <= 65535)
                 .unwrap_or(65535);

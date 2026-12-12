@@ -1148,7 +1148,9 @@ fn parse_metadata_value(
     if let Some(value) = text.strip_prefix(b"!") {
         if value.starts_with(b"\"") {
             return Ok(MetadataValue::String(
-                decode_llvm_bytes(value).ok_or_else(|| error(line, "invalid metadata string"))?,
+                decode_llvm_bytes(value)
+                    .ok_or_else(|| error(line, "invalid metadata string"))?
+                    .into(),
             ));
         }
         return Ok(MetadataValue::Node(parse_metadata_node(
@@ -1157,7 +1159,9 @@ fn parse_metadata_value(
     }
     if text.starts_with(b"\"") {
         return Ok(MetadataValue::FieldString(
-            decode_llvm_bytes(text).ok_or_else(|| error(line, "invalid metadata string"))?,
+            decode_llvm_bytes(text)
+                .ok_or_else(|| error(line, "invalid metadata string"))?
+                .into(),
         ));
     }
     if (bare_tuple && text.starts_with(b"{")) || text.starts_with(b"distinct ") {
@@ -1187,7 +1191,7 @@ fn parse_metadata_value(
             return Ok(MetadataValue::TypedValue { ty, operand: slot });
         }
     }
-    let words: Option<Vec<_>> = text
+    let words: Option<SmallVec<[_; 4]>> = text
         .split_at_byte(b'|')
         .map(<[u8]>::trim_ascii)
         .map(|word| {
@@ -1200,7 +1204,7 @@ fn parse_metadata_value(
         })
         .collect();
     if let Some(words) = words {
-        return Ok(MetadataValue::Symbols(words));
+        return Ok(MetadataValue::Symbols(words.as_slice().into()));
     }
     Err(error(line, "unsupported metadata value"))
 }

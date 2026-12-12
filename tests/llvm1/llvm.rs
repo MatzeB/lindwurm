@@ -73,6 +73,7 @@ fn metadata_field(module: &Module, key: llparse::llvm_ir::DebugField) -> Vec<u8>
             })
         })
         .unwrap()
+        .into()
 }
 
 #[test]

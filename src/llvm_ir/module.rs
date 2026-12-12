@@ -13,7 +13,7 @@ mod block_merging;
 mod block_order;
 mod payloads;
 mod use_pool;
-use crate::llvm_ir::TypeLike;
+use crate::llvm_ir::{IntegerValue, TypeLike};
 pub use block_address_targets::BlockAddressTargets;
 mod bundle_validation;
 mod call_edits;
@@ -164,9 +164,11 @@ pub(crate) fn valid_alignment(value: u64) -> bool {
 const _: () = {
     assert!(std::mem::size_of::<Instruction>() == 64);
     assert!(std::mem::size_of::<Value>() == 32);
+    assert!(std::mem::size_of::<MetadataValue>() == 24);
+    assert!(std::mem::size_of::<IntegerValue>() == 16);
     // An operand is stored as a 20-byte `Use` (use_pool.rs); `Operand` is the view of one.
     assert!(std::mem::size_of::<Use>() == 20);
-    assert!(std::mem::size_of::<Constant>() == 96);
+    assert!(std::mem::size_of::<Constant>() == 64);
     assert!(std::mem::size_of::<ValueId>() == 4);
 };
 
@@ -496,11 +498,11 @@ pub struct AttributeGroup {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MetadataValue {
     Null,
-    String(Vec<u8>),
-    FieldString(Vec<u8>),
+    String(Box<[u8]>),
+    FieldString(Box<[u8]>),
     Integer(IntegerValue),
     Boolean(bool),
-    Symbols(Vec<super::DebugSymbol>),
+    Symbols(Box<[super::DebugSymbol]>),
     Node(MetadataId),
     TypedValue { ty: TypeRef, operand: OperandId },
 }
@@ -655,106 +657,6 @@ impl ValueKind {
     pub(crate) fn argument(function: FunctionId, index: usize) -> Self {
         let index = u32::try_from(index).expect("fewer than 2^32 arguments");
         ValueKind::Argument { function, index }
-    }
-}
-
-/// Signed integer of arbitrary precision. Module builders apply LLVM type widths.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct IntegerValue(BigInt);
-
-impl IntegerValue {
-    /// Borrow the signed integer without cloning or applying a width conversion.
-    pub fn as_bigint(&self) -> &BigInt {
-        &self.0
-    }
-
-    /// Return the signed arbitrary-precision integer, without a width conversion.
-    pub fn to_bigint(&self) -> BigInt {
-        self.0.clone()
-    }
-
-    /// Construct an arbitrary-precision integer; module builders apply type widths.
-    pub fn from_bigint(value: &BigInt) -> Self {
-        Self(value.clone())
-    }
-
-    pub fn is_zero(&self) -> bool {
-        self.0.is_zero()
-    }
-
-    pub fn is_negative(&self) -> bool {
-        self.0.sign() == Sign::Minus
-    }
-
-    pub(crate) fn fits_bits(&self, bits: u32) -> bool {
-        if bits == 0 {
-            return false;
-        }
-        let value = self.to_bigint();
-        if self.is_negative() {
-            value >= -(BigInt::from(1_u8) << (bits - 1))
-        } else {
-            value.bits() <= u64::from(bits)
-        }
-    }
-
-    pub(crate) fn normalized_to_bits(&self, bits: u32) -> Option<Self> {
-        Self::normalize_bigint(self.to_bigint(), bits).map(Self)
-    }
-
-    pub(crate) fn normalize_bigint(value: BigInt, bits: u32) -> Option<BigInt> {
-        if bits == 0 {
-            return None;
-        }
-        // A value of fewer than `bits - 1` significant bits is its own representative: the
-        // usual case, without the modulus.
-        if value.bits() + 1 < u64::from(bits) {
-            return Some(value);
-        }
-        let modulus = BigInt::from(1_u8) << bits;
-        let mut wrapped = value % &modulus;
-        if wrapped < BigInt::from(0_u8) {
-            wrapped += &modulus;
-        }
-        if wrapped >= (&modulus >> 1) {
-            wrapped -= &modulus;
-        }
-        Some(wrapped)
-    }
-
-    pub fn to_usize(&self) -> Option<usize> {
-        self.0.to_usize()
-    }
-}
-
-macro_rules! integer_value_from {
-    ($($ty:ty),+ $(,)?) => {
-        $(impl From<$ty> for IntegerValue {
-            fn from(value: $ty) -> Self {
-                Self(BigInt::from(value))
-            }
-        })+
-    };
-}
-integer_value_from!(
-    i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize
-);
-
-impl From<BigInt> for IntegerValue {
-    fn from(value: BigInt) -> Self {
-        Self(value)
-    }
-}
-
-impl From<&BigInt> for IntegerValue {
-    fn from(value: &BigInt) -> Self {
-        Self::from_bigint(value)
-    }
-}
-
-impl std::fmt::Display for IntegerValue {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        std::fmt::Display::fmt(&self.0, f)
     }
 }
 

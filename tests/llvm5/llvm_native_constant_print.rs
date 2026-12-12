@@ -340,7 +340,7 @@ fn unverified_printing_retains_numbered_metadata_references_during_staging() {
             42,
             false,
             MetadataNodeData::Tuple {
-                operands: vec![MetadataValue::String(b"done".to_vec())],
+                operands: vec![MetadataValue::String(b"done".to_vec().into())],
             },
         )
         .unwrap();

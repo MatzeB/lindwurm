@@ -59,16 +59,13 @@ impl IntegerRangeSet {
                 Ok((lower, upper))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        if intervals
-            .windows(2)
-            .any(|pair| pair[0].0.as_bigint() >= pair[1].0.as_bigint())
-        {
+        if intervals.windows(2).any(|pair| pair[0].0 >= pair[1].0) {
             return Err(E::Unordered);
         }
         let modulus = BigInt::from(1u8) << bit_width;
         let unsigned = |bound: &IntegerValue| {
             if bound.is_negative() {
-                bound.as_bigint() + &modulus
+                bound.to_bigint() + &modulus
             } else {
                 bound.to_bigint()
             }
@@ -116,11 +113,10 @@ impl IntegerRangeSet {
     pub fn contains(&self, value: &IntegerValue) -> bool {
         let value = value.normalized_to_bits(self.bit_width).unwrap();
         self.intervals.iter().any(|(lower, upper)| {
-            let (lower, upper, value) = (lower.as_bigint(), upper.as_bigint(), value.as_bigint());
             if lower < upper {
-                lower <= value && value < upper
+                *lower <= value && value < *upper
             } else {
-                lower <= value || value < upper
+                *lower <= value || value < *upper
             }
         })
     }

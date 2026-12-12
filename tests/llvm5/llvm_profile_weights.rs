@@ -338,7 +338,7 @@ fn forward_weight_links_and_removal_allow_native_completion_and_repair() {
             false,
             MetadataNodeData::Tuple {
                 operands: vec![
-                    MetadataValue::String(b"branch_weights".to_vec()),
+                    MetadataValue::String(b"branch_weights".to_vec().into()),
                     MetadataValue::TypedValue {
                         ty: TypeRef::I32,
                         operand,

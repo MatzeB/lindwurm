@@ -138,7 +138,7 @@ fn native_values_and_forward_requirement_nodes_need_no_source_fragments() {
             false,
             MetadataNodeData::Tuple {
                 operands: vec![
-                    MetadataValue::String(b"target".to_vec()),
+                    MetadataValue::String(b"target".to_vec().into()),
                     MetadataValue::TypedValue {
                         ty: TypeRef::I32,
                         operand: slot,

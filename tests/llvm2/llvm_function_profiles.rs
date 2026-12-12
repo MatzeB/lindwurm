@@ -182,7 +182,7 @@ fn forward_nodes_and_inputs_can_be_completed_without_source_reconstruction() {
             false,
             MetadataNodeData::Tuple {
                 operands: vec![
-                    MetadataValue::String(b"synthetic_function_entry_count".to_vec()),
+                    MetadataValue::String(b"synthetic_function_entry_count".to_vec().into()),
                     MetadataValue::TypedValue {
                         ty: TypeRef::I64,
                         operand,

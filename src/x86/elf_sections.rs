@@ -494,7 +494,7 @@ fn recorded_section_prefix(module: &IrModule, function: FunctionId) -> Option<By
             continue;
         }
         if let Some([_, MetadataValue::String(prefix)]) = tuple_of(module, attachment.node) {
-            return Some(prefix.as_slice().into());
+            return Some((&**prefix).into());
         }
     }
     None
@@ -532,7 +532,7 @@ fn sample_call_count(module: &IrModule, function: FunctionId) -> u128 {
                     continue;
                 }
                 if let MetadataValue::String(name) = &operands[0]
-                    && name == b"VP"
+                    && **name == *b"VP"
                     && let Some(count) = metadata_int(module, &operands[2])
                 {
                     let masked = count & num_bigint::BigInt::from(u64::MAX);
@@ -564,7 +564,7 @@ fn profile_section_prefix(
         matches!(
             tuple_operands(module, node),
             Some([MetadataValue::String(name), MetadataValue::String(value)])
-                if name == b"ProfileFormat" && value == b"SampleProfile"
+                if **name == *b"ProfileFormat" && **value == *b"SampleProfile"
         )
     });
     let calls = if sample {

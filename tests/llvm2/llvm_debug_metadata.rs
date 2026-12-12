@@ -81,7 +81,7 @@ fn native_debug_nodes_build_forward_links_and_query_fields_without_strings() {
             true,
             node(
                 K::Subprogram,
-                vec![(F::Name, V::FieldString(b"function".to_vec()))],
+                vec![(F::Name, V::FieldString(b"function".to_vec().into()))],
             ),
         )
         .unwrap();
@@ -112,7 +112,7 @@ fn specialized_node_contracts_reject_missing_duplicate_wrong_and_out_of_range_fi
             K::Location,
             vec![
                 (F::Scope, V::Node(scope)),
-                (F::Filename, V::FieldString(vec![])),
+                (F::Filename, V::FieldString(vec![].into())),
             ],
         ),
         (
@@ -147,19 +147,19 @@ fn specialized_node_contracts_reject_missing_duplicate_wrong_and_out_of_range_fi
         (
             K::File,
             vec![
-                (F::Filename, V::String(vec![])),
-                (F::Directory, V::FieldString(vec![])),
+                (F::Filename, V::String(vec![].into())),
+                (F::Directory, V::FieldString(vec![].into())),
             ],
         ),
         (
             K::BasicType,
-            vec![(F::Encoding, V::Symbols(vec![S::DwTagBaseType]))],
+            vec![(F::Encoding, V::Symbols(vec![S::DwTagBaseType].into()))],
         ),
         (
             K::BasicType,
             vec![(
                 F::Encoding,
-                V::Symbols(vec![S::DwAteSigned, S::DwAteUnsigned]),
+                V::Symbols(vec![S::DwAteSigned, S::DwAteUnsigned].into()),
             )],
         ),
         (
@@ -179,9 +179,9 @@ fn specialized_node_contracts_reject_missing_duplicate_wrong_and_out_of_range_fi
                 node(
                     K::File,
                     vec![
-                        (F::Filename, V::FieldString(vec![])),
-                        (F::Directory, V::FieldString(vec![])),
-                        (F::ChecksumKind, V::Symbols(vec![S::CskMd5])),
+                        (F::Filename, V::FieldString(vec![].into())),
+                        (F::Directory, V::FieldString(vec![].into())),
+                        (F::ChecksumKind, V::Symbols(vec![S::CskMd5].into())),
                     ],
                 ),
             )
@@ -231,7 +231,7 @@ fn specialized_node_contracts_reject_missing_duplicate_wrong_and_out_of_range_fi
             node(
                 K::Subprogram,
                 vec![
-                    (F::SpFlags, V::Symbols(vec![S::SpFlagDefinition])),
+                    (F::SpFlags, V::Symbols(vec![S::SpFlagDefinition].into())),
                     (F::IsDefinition, V::Boolean(false))
                 ]
             )
@@ -251,7 +251,7 @@ fn typed_symbols_and_numeric_flag_terms_roundtrip_with_their_domains() {
     let V::Symbols(flags) = data.debug_field(F::Flags).unwrap() else {
         panic!("typed flags")
     };
-    assert_eq!(flags.as_slice(), [S::DiFlagArtificial, S::Integer(4)]);
+    assert_eq!(**flags, [S::DiFlagArtificial, S::Integer(4)]);
     assert_eq!(
         flags.iter().map(|flag| flag.value()).fold(0, |a, b| a | b),
         (1 << 6) | 4
@@ -268,7 +268,7 @@ fn positional_expression_and_argument_forms_have_distinct_operand_contracts() {
         },
         Data::Specialized {
             kind: K::Expression,
-            fields: vec![(None, V::Symbols(vec![S::DwTagBaseType]))],
+            fields: vec![(None, V::Symbols(vec![S::DwTagBaseType].into()))],
         },
         node(K::Expression, vec![(F::Line, V::Integer(1.into()))]),
         Data::Specialized {
@@ -301,7 +301,7 @@ fn positional_expression_and_argument_forms_have_distinct_operand_contracts() {
             Data::Specialized {
                 kind: K::Expression,
                 fields: vec![
-                    (None, V::Symbols(vec![S::DwOpPlusUconst])),
+                    (None, V::Symbols(vec![S::DwOpPlusUconst].into())),
                     (None, V::Integer(8.into())),
                 ],
             },
@@ -486,8 +486,8 @@ fn field_queries_preserve_explicit_values_and_do_not_materialize_omitted_default
             node(
                 K::File,
                 vec![
-                    (F::Filename, V::FieldString(b"native.rs".to_vec())),
-                    (F::Directory, V::FieldString(vec![])),
+                    (F::Filename, V::FieldString(b"native.rs".to_vec().into())),
+                    (F::Directory, V::FieldString(vec![].into())),
                 ],
             ),
         )
@@ -561,7 +561,7 @@ fn effective_subprogram_flags_convert_legacy_fields_and_honor_explicit_precedenc
                     );
                     for explicit in [
                         V::Integer(0.into()),
-                        V::Symbols(vec![S::SpFlagPure, S::SpFlagOptimized]),
+                        V::Symbols(vec![S::SpFlagPure, S::SpFlagOptimized].into()),
                     ] {
                         let mut fields = fields.clone();
                         fields.push((F::SpFlags, explicit.clone()));
@@ -581,7 +581,7 @@ fn effective_subprogram_flags_convert_legacy_fields_and_honor_explicit_precedenc
     }
     for fields in [
         vec![(F::SpFlags, V::Integer((-1).into()))],
-        vec![(F::SpFlags, V::Symbols(vec![S::DiFlagArtificial]))],
+        vec![(F::SpFlags, V::Symbols(vec![S::DiFlagArtificial].into()))],
         vec![(F::IsLocal, V::Integer(1.into()))],
         vec![(F::Virtuality, V::Integer(3.into()))],
         vec![

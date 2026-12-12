@@ -263,7 +263,7 @@ impl Module {
                             let value = self.operand(count)?.value.ok_or(IrError::BrokenLink)?;
                             match self.value(value)?.constant() {
                                 Some(Constant::Integer(integer)) => {
-                                    integer.as_bigint() == &BigInt::from(1_u8)
+                                    *integer == IntegerValue::from(1_u8)
                                 }
                                 Some(Constant::Bool(true)) => true,
                                 _ => false,

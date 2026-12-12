@@ -45,7 +45,7 @@ impl Module {
     }
 
     fn branch_weight_offset(fields: &[MetadataValue]) -> usize {
-        if matches!(fields.get(1), Some(MetadataValue::String(kind)) if kind == b"expected") {
+        if matches!(fields.get(1), Some(MetadataValue::String(kind)) if **kind == *b"expected") {
             2
         } else {
             1
@@ -72,7 +72,7 @@ impl Module {
         let Some(MetadataValue::String(kind)) = operands.first() else {
             return Err(IrError::InvalidBranchWeights);
         };
-        if kind != b"branch_weights" {
+        if **kind != *b"branch_weights" {
             return Ok(None);
         }
         let offset = Self::branch_weight_offset(operands);
@@ -148,10 +148,10 @@ impl Module {
         };
         // LLVM's verifier wants a second operand on all but `!{!"unknown"}`, whose pass name
         // (`!{!"unknown", !"instcombine"}`) is newer; Python reads neither.
-        if operands.len() < 2 && kind != b"unknown" {
+        if operands.len() < 2 && **kind != *b"unknown" {
             return Err(IrError::InvalidBranchWeights);
         }
-        if kind == b"branch_weights" {
+        if **kind == *b"branch_weights" {
             self.check_branch_weight_count(
                 instruction,
                 operands.len() - Self::branch_weight_offset(operands),
@@ -279,9 +279,9 @@ impl Module {
         profile: &BranchWeightProfile,
     ) -> Result<MetadataId, IrError> {
         let node = self.reserve_inline_metadata(false);
-        let mut fields = vec![MetadataValue::String(b"branch_weights".to_vec())];
+        let mut fields = vec![MetadataValue::String(b"branch_weights".as_slice().into())];
         if profile.expected {
-            fields.push(MetadataValue::String(b"expected".to_vec()));
+            fields.push(MetadataValue::String(b"expected".as_slice().into()));
         }
         let mut assignments = vec![];
         for &value in &profile.weights {
@@ -373,7 +373,7 @@ impl Module {
             {
                 match &self.metadata_node(profile.node)?.data {
                     Some(MetadataNodeData::Tuple { operands }) => matches!(operands.first(),
-                        Some(MetadataValue::String(kind)) if kind == b"branch_weights"),
+                        Some(MetadataValue::String(kind)) if **kind == *b"branch_weights"),
                     _ => false,
                 }
             } else {

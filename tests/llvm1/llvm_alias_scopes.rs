@@ -156,7 +156,7 @@ fn editing_shared_domains_scopes_and_lists_checks_transitive_instruction_consume
             list,
             false,
             MetadataNodeData::Tuple {
-                operands: vec![MetadataValue::String(b"not a scope".to_vec())]
+                operands: vec![MetadataValue::String(b"not a scope".to_vec().into())]
             }
         ),
         Err(IrError::InvalidAliasScope)

@@ -27,7 +27,7 @@ fn integer_readers_preserve_decimal_and_llvm_hexadecimal_grammars() {
         assert_eq!(integer, IntegerValue::from(expected));
         assert_eq!(integer.is_zero(), expected == 0);
         assert_eq!(integer.is_negative(), expected < 0);
-        assert_eq!(integer.as_bigint(), &BigInt::from(expected));
+        assert_eq!(integer.to_bigint(), BigInt::from(expected));
     }
     for source in [
         "", "-", "+1", " 1", "1 ", "1_000", "--1", "0xff", "u0x", "s0xgg", "１",
@@ -39,11 +39,11 @@ fn integer_readers_preserve_decimal_and_llvm_hexadecimal_grammars() {
     }
     assert!(llvm_parse::parse_decimal_integer("u0x1").is_none());
     let wide = llvm_parse::parse_integer_literal("u0x100000000000000000000000000000000").unwrap();
-    assert_eq!(wide.as_bigint(), &(BigInt::from(1) << 128_u32));
+    assert_eq!(wide.to_bigint(), BigInt::from(1) << 128_u32);
     assert!(wide.to_usize().is_none());
     let wide_signed =
         llvm_parse::parse_integer_literal("s0x100000000000000000000000000000000").unwrap();
-    assert_eq!(wide_signed.as_bigint(), &-(BigInt::from(1) << 128_u32));
+    assert_eq!(wide_signed.to_bigint(), -(BigInt::from(1) << 128_u32));
 }
 
 #[test]

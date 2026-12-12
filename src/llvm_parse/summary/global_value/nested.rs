@@ -208,7 +208,7 @@ fn offset_range(
     let signed = |text: &[u8]| {
         crate::llvm_parse::parse_integer_literal(text.trim_ascii())
             .and_then(|integer| integer.normalized_to_bits(64))
-            .and_then(|integer| integer.as_bigint().to_i64())
+            .and_then(|integer| integer.to_i64())
             .ok_or_else(|| error(line, "invalid parameter offset integer"))
     };
     let lower = signed(lower)?;

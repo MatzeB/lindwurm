@@ -99,7 +99,7 @@ impl Module {
                 };
             };
             let one = match self.value(value)?.constant() {
-                Some(Constant::Integer(integer)) => integer.as_bigint() == &BigInt::from(1_u8),
+                Some(Constant::Integer(integer)) => *integer == IntegerValue::from(1_u8),
                 Some(Constant::Bool(value)) => *value,
                 _ => false,
             };

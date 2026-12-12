@@ -50,6 +50,7 @@ mod debug_metadata;
 pub(crate) mod floating;
 mod gep;
 mod integer_range;
+mod integer_value;
 mod intrinsic_attributes;
 mod intrinsic_immargs;
 pub mod keywords;
@@ -83,6 +84,7 @@ pub use debug_metadata::{
 };
 pub use gep::{GepError, GepOffset, GepTerm, decompose_gep, decompose_gep_constant};
 pub use integer_range::{IntegerRangeError, IntegerRangeSet};
+pub use integer_value::IntegerValue;
 pub use intrinsic_attributes::IntrinsicAttributes;
 pub use intrinsic_immargs::IntrinsicImmediateParameters;
 pub use module::AlignmentQueryError;
@@ -112,7 +114,7 @@ pub use module::{
     GlobalSanitizer, HeldGraph, IcmpProperties, IndirectSymbol, IndirectSymbolId,
     IndirectSymbolKind, IndirectSymbolProperties, InlineAsm, InlineAsmId, InlineAsmProperties,
     Instruction, InstructionData, InstructionForm, InstructionId, InstructionOperands,
-    InstructionRef, IntegerConstantFold, IntegerFlags, IntegerValue, IrError, LandingPadClause,
+    InstructionRef, IntegerConstantFold, IntegerFlags, IrError, LandingPadClause,
     LandingPadProperties, Linkage, Loop, LoopInfo, MemoryProperties, MetadataAsValue,
     MetadataAsValueData, MetadataAsValueId, MetadataAttachment, MetadataId, MetadataNode,
     MetadataNodeData, MetadataValue, Module, ModuleFlag, ModuleFlagBehavior, ModuleFlagRequirement,

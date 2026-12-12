@@ -81,7 +81,7 @@ fn numbered_replacement_reorders_retires_and_adds_sparse_slots_without_changing_
             node,
             true,
             tuple(vec![
-                V::String(b"new".to_vec()),
+                V::String(b"new".to_vec().into()),
                 typed(TypeRef::I64, old[1]),
                 typed(TypeRef::I64, new_slot),
             ]),
@@ -104,7 +104,7 @@ fn numbered_replacement_reorders_retires_and_adds_sparse_slots_without_changing_
     module.replace_all_uses(retained_value, nine).unwrap();
     assert_eq!(module.operand(old[1]).unwrap().value, Some(nine));
     module
-        .set_metadata_data(node, false, tuple(vec![V::String(b"done".to_vec())]))
+        .set_metadata_data(node, false, tuple(vec![V::String(b"done".to_vec().into())]))
         .unwrap();
     assert_eq!(module.operand(old[1]), Err(IrError::InvalidHandle));
     assert_eq!(module.operand(new_slot), Err(IrError::InvalidHandle));
@@ -177,7 +177,7 @@ fn noops_and_failed_rewrites_preserve_payloads_use_order_sparse_indices_and_hint
     let wrong = module.add_integer_constant(Type::Integer(64), 1).unwrap();
     let moved = tuple(vec![
         typed(TypeRef::I32, old_slots[1]),
-        V::String(b"moved".to_vec()),
+        V::String(b"moved".to_vec().into()),
         typed(TypeRef::I32, old_slots[0]),
     ]);
     assert_eq!(
@@ -207,7 +207,7 @@ fn noops_and_failed_rewrites_preserve_payloads_use_order_sparse_indices_and_hint
             false,
             tuple(vec![
                 typed(TypeRef::I32, old_slots[0]),
-                V::String(b"changed".to_vec()),
+                V::String(b"changed".to_vec().into()),
                 typed(TypeRef::I32, old_slots[1]),
             ]),
         )
@@ -459,7 +459,7 @@ fn unrelated_forward_ifunc_metadata_does_not_block_local_payload_edits() {
             node,
             false,
             tuple(vec![
-                V::String(b"edited".to_vec()),
+                V::String(b"edited".to_vec().into()),
                 typed(TypeRef::I32, slot),
             ]),
         )
@@ -473,7 +473,7 @@ fn unrelated_forward_ifunc_metadata_does_not_block_local_payload_edits() {
 fn shared_anonymous_identity_is_numbered_without_mutating_module_handles_or_items() {
     let mut module = llvm_parse::parse_module("!0 = !{}\n").unwrap();
     let shared = module
-        .add_inline_metadata(true, tuple(vec![V::String(b"shared".to_vec())]))
+        .add_inline_metadata(true, tuple(vec![V::String(b"shared".to_vec().into())]))
         .unwrap();
     module
         .add_named_metadata("shared".into(), vec![shared, shared])
@@ -513,7 +513,7 @@ fn local_cycles_have_a_print_scope_error_and_unpublished_cycles_are_not_emitted(
             tuple(vec![
                 typed(TypeRef::I32, input),
                 V::Node(unpublished),
-                V::String(b"unpublished".to_vec()),
+                V::String(b"unpublished".to_vec().into()),
             ]),
             &[(input, x)],
         )
@@ -558,14 +558,22 @@ fn named_debug_field_edits_use_the_kind_schema_and_preserve_identity() {
         llvm_parse::parse_module("!0 = !DIFile(filename: \"old\", directory: \"dir\")\n").unwrap();
     let node = module.metadata_reference(0);
     module
-        .set_debug_metadata_field(node, F::Filename, Some(V::FieldString(b"new\xff".to_vec())))
+        .set_debug_metadata_field(
+            node,
+            F::Filename,
+            Some(V::FieldString(b"new\xff".to_vec().into())),
+        )
         .unwrap();
     assert_eq!(
         data(&module, node).debug_field(F::Filename),
-        Some(&V::FieldString(b"new\xff".to_vec()))
+        Some(&V::FieldString(b"new\xff".to_vec().into()))
     );
     module
-        .set_debug_metadata_field(node, F::Source, Some(V::FieldString(b"source".to_vec())))
+        .set_debug_metadata_field(
+            node,
+            F::Source,
+            Some(V::FieldString(b"source".to_vec().into())),
+        )
         .unwrap();
     module
         .set_debug_metadata_field(node, F::Source, None)

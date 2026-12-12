@@ -9,8 +9,8 @@
 //! [`debug_units`] gives the compile units of a module, [`dwarf_version`] the version its
 //! module flag asks for, and [`subprogram_of`] the subprogram attached to a function.
 use crate::llvm_ir::{
-    Constant, DebugNodeKind, DebugSymbol, MetadataAttachment, MetadataId, MetadataNodeData,
-    MetadataValue, Module,
+    Constant, DebugNodeKind, DebugSymbol, IntegerValue, MetadataAttachment, MetadataId,
+    MetadataNodeData, MetadataValue, Module,
 };
 
 /// A view of one debug-info node; a tuple's view has no kind and no fields.
@@ -69,7 +69,7 @@ impl<'m> DI<'m> {
 
     pub fn integer_or(&self, name: &str, default: i128) -> i128 {
         match self.field(name) {
-            Some(MetadataValue::Integer(value)) => big(value.as_bigint()),
+            Some(MetadataValue::Integer(value)) => big(value),
             Some(MetadataValue::Boolean(value)) => i128::from(*value),
             Some(MetadataValue::TypedValue { operand, .. }) => {
                 constant_integer(self.module, *operand).unwrap_or(default)
@@ -81,7 +81,7 @@ impl<'m> DI<'m> {
     /// The integer of a field that is a plain integer (Python's `MDInteger`), None otherwise.
     pub fn plain_integer(&self, name: &str) -> Option<i128> {
         match self.field(name) {
-            Some(MetadataValue::Integer(value)) => Some(big(value.as_bigint())),
+            Some(MetadataValue::Integer(value)) => Some(big(value)),
             _ => None,
         }
     }
@@ -148,7 +148,7 @@ pub fn words(value: &MetadataValue) -> Vec<String> {
     }
 }
 
-fn big(value: &num_bigint::BigInt) -> i128 {
+fn big(value: &IntegerValue) -> i128 {
     num_traits::ToPrimitive::to_i128(value).unwrap_or(0)
 }
 
@@ -156,7 +156,7 @@ fn big(value: &num_bigint::BigInt) -> i128 {
 pub fn constant_integer(module: &Module, operand: crate::llvm_ir::OperandId) -> Option<i128> {
     let value = module.operand(operand).ok()?.value?;
     match module.value(value).ok()?.constant() {
-        Some(Constant::Integer(value)) => Some(big(value.as_bigint())),
+        Some(Constant::Integer(value)) => Some(big(value)),
         Some(Constant::Bool(value)) => Some(i128::from(*value)),
         _ => None,
     }
@@ -207,7 +207,7 @@ pub fn module_flag(module: &Module, name: &[u8]) -> Option<i128> {
             else {
                 continue;
             };
-            if key.as_slice() == name
+            if **key == *name
                 && let Some(value) = constant_integer(module, *operand)
             {
                 return Some(value);

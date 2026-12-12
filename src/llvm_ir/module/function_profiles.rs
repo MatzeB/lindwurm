@@ -43,7 +43,7 @@ impl Module {
         let Some(MetadataValue::String(kind)) = operands.first() else {
             return Err(IrError::InvalidFunctionProfile);
         };
-        let synthetic = match kind.as_slice() {
+        let synthetic = match &**kind {
             b"function_entry_count" => false,
             b"synthetic_function_entry_count" => true,
             _ => return Ok(None),
@@ -194,7 +194,7 @@ impl Module {
         } else {
             b"function_entry_count".as_slice()
         };
-        let mut fields = vec![MetadataValue::String(kind.to_vec())];
+        let mut fields = vec![MetadataValue::String(kind.into())];
         let mut assignments = vec![];
         for &value in std::iter::once(&profile.count).chain(&profile.import_guids) {
             let ty = self.value(value)?.ty;

@@ -141,7 +141,7 @@ impl Module {
         };
         Ok(Some(ModuleFlagRequirement {
             node: pair,
-            key: key.clone(),
+            key: key.to_vec(),
             value: self.read_flag_value(pair, 1, value)?,
         }))
     }
@@ -186,7 +186,7 @@ impl Module {
             number: None,
             distinct: false,
             data: Some(MetadataNodeData::Tuple {
-                operands: vec![MetadataValue::String(required_key), value],
+                operands: vec![MetadataValue::String(required_key.into()), value],
             }),
         });
         Ok(self.commit_new_module_flag(behavior, key, ModuleFlagValue::Node(pair)))
@@ -219,7 +219,7 @@ impl Module {
         };
         let value = self.commit_module_flag_value(old.node, 1, slot, value);
         self.metadata_nodes[old.node.slot()].data = Some(MetadataNodeData::Tuple {
-            operands: vec![MetadataValue::String(key), value],
+            operands: vec![MetadataValue::String(key.into()), value],
         });
         self.discard_use_list_orders();
         Ok(())
@@ -243,7 +243,7 @@ impl Module {
                         ty: TypeRef::I32,
                         operand: behavior_slot,
                     },
-                    MetadataValue::String(key),
+                    MetadataValue::String(key.into()),
                     value,
                 ],
             }),
@@ -313,7 +313,7 @@ impl Module {
                     ty: behavior_type,
                     operand: behavior_slot,
                 },
-                MetadataValue::String(key),
+                MetadataValue::String(key.into()),
                 value,
             ],
         });
@@ -367,7 +367,7 @@ impl Module {
         Ok(ModuleFlag {
             node,
             behavior,
-            key: key.clone(),
+            key: key.to_vec(),
             value: self.read_flag_value(node, 2, value)?,
         })
     }
@@ -380,7 +380,7 @@ impl Module {
     ) -> Result<ModuleFlagValue, IrError> {
         Ok(match value {
             MetadataValue::Null => ModuleFlagValue::Null,
-            MetadataValue::String(bytes) => ModuleFlagValue::String(bytes.clone()),
+            MetadataValue::String(bytes) => ModuleFlagValue::String(bytes.to_vec()),
             MetadataValue::Node(node) => {
                 self.metadata_node(*node)?;
                 ModuleFlagValue::Node(*node)
@@ -540,7 +540,7 @@ impl Module {
         }
         match value {
             ModuleFlagValue::Null => MetadataValue::Null,
-            ModuleFlagValue::String(bytes) => MetadataValue::String(bytes),
+            ModuleFlagValue::String(bytes) => MetadataValue::String(bytes.into()),
             ModuleFlagValue::Node(node) => MetadataValue::Node(node),
             ModuleFlagValue::Value(_) => unreachable!(),
         }

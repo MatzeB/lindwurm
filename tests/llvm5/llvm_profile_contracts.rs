@@ -183,7 +183,7 @@ fn forward_nodes_and_weight_inputs_are_staged_but_definite_shape_errors_are_reje
     let first = module.add_metadata_value_operand(node, 1).unwrap();
     let second = module.add_metadata_value_operand(node, 2).unwrap();
     let fields = vec![
-        MetadataValue::String(b"branch_weights".to_vec()),
+        MetadataValue::String(b"branch_weights".to_vec().into()),
         MetadataValue::TypedValue {
             ty: TypeRef::I32,
             operand: first,

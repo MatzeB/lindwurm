@@ -10,7 +10,7 @@ fn unsigned(text: &[u8], line: usize) -> Result<u64, ParseError> {
     if text.starts_with(b"u0x") {
         use num_traits::ToPrimitive;
         return super::parse_integer_literal(text)
-            .map(|value| value.as_bigint().to_u64().unwrap_or(u64::MAX))
+            .map(|value| value.to_u64().unwrap_or(u64::MAX))
             .ok_or_else(|| error(line, "invalid unsigned summary integer"));
     }
     if text.is_empty() || !text.iter().all(|byte| byte.is_ascii_digit()) {

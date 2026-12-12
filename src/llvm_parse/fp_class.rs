@@ -10,9 +10,7 @@ pub fn parse_fp_class_mask(text: impl AsRef<[u8]>) -> Option<FpClassMask> {
     let text = std::str::from_utf8(text).ok()?.trim();
     if text.starts_with("u0x") || !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
     {
-        let bits = super::parse_integer_literal(text.as_bytes())?
-            .as_bigint()
-            .to_u16()?;
+        let bits = super::parse_integer_literal(text.as_bytes())?.to_u16()?;
 
         return FpClassMask::from_bits(bits);
     }

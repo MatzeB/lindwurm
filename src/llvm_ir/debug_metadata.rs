@@ -146,8 +146,8 @@ pub use generated::{DebugField, DebugNodeKind, DebugSymbol};
 
 impl DebugFieldType {
     pub fn accepts(self, value: &MetadataValue) -> bool {
-        let unsigned = |max| matches!(value, MetadataValue::Integer(integer) if integer.as_bigint().to_u64().is_some_and(|v|v<=max));
-        let signed = |min, max| matches!(value, MetadataValue::Integer(integer) if integer.as_bigint().to_i64().is_some_and(|v|min<=v && v<=max));
+        let unsigned = |max| matches!(value, MetadataValue::Integer(integer) if integer.to_u64().is_some_and(|v|v<=max));
+        let signed = |min, max| matches!(value, MetadataValue::Integer(integer) if integer.to_i64().is_some_and(|v|min<=v && v<=max));
         let metadata = |allow_null| {
             matches!(
                 value,
@@ -236,7 +236,7 @@ impl DebugNodeKind {
             DebugNodeForm::Expression => {
                 for (name, value) in fields {
                     let valid = match value {
-                        MetadataValue::Integer(integer) => integer.as_bigint().to_u64().is_some(),
+                        MetadataValue::Integer(integer) => integer.to_u64().is_some(),
                         MetadataValue::Symbols(words) => {
                             words.len() == 1
                                 && matches!(
@@ -278,9 +278,7 @@ pub(super) fn subprogram_flags(
     };
     let numeric = |value: &MetadataValue| -> Result<u32, IrError> {
         match value {
-            MetadataValue::Integer(integer) => {
-                integer.as_bigint().to_u32().ok_or(IrError::InvalidMetadata)
-            }
+            MetadataValue::Integer(integer) => integer.to_u32().ok_or(IrError::InvalidMetadata),
             MetadataValue::Symbols(words) => {
                 u32::try_from(words.iter().fold(0, |mask, word| mask | word.value()))
                     .map_err(|_| IrError::InvalidMetadata)

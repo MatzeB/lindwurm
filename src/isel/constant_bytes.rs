@@ -120,7 +120,7 @@ impl<'a> Reader<'a> {
                 Constant::Undef | Constant::Poison | Constant::ZeroInitializer | Constant::Null,
             ) => Ok(true),
             Some(Constant::Integer(integer)) => {
-                self.integer(integer.as_bigint(), at, layout.store_size(types, ty)?);
+                self.integer(&integer.to_bigint(), at, layout.store_size(types, ty)?);
                 Ok(true)
             }
             Some(Constant::Bool(flag)) => {
