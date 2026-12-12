@@ -65,8 +65,9 @@ pub fn verify_function(module: &Module, function: FunctionId) -> Result<(), Stri
         .map_err(error)?
         .map(ToString::to_string)
         .unwrap_or_default();
+    let mut incoming = None;
     for &block in module.function(function).map_err(error)?.blocks() {
-        if let Some(problem) = block_problem(module, block).map_err(error)? {
+        if let Some(problem) = block_problem(module, block, &mut incoming).map_err(error)? {
             return Err(format!(
                 "Invalid IR in @{name}, block %{}: {problem}",
                 labels[&block]
@@ -76,7 +77,29 @@ pub fn verify_function(module: &Module, function: FunctionId) -> Result<(), Stri
     Ok(())
 }
 
-fn block_problem(module: &Module, block: BlockId) -> Result<Option<String>, IrError> {
+/// Per block, the blocks that branch to it, each with its number of edges.
+type IncomingEdges = HashMap<BlockId, HashMap<BlockId, usize>>;
+
+/// The [`IncomingEdges`] of all blocks of `function`, in one pass over its terminators.
+fn incoming_edges(module: &Module, function: FunctionId) -> Result<IncomingEdges, IrError> {
+    let mut incoming = IncomingEdges::default();
+    for &block in module.function(function)?.blocks() {
+        module.each_successor(block, |target| {
+            let counts = incoming.entry(target).or_default();
+            *counts.entry(block).or_default() += 1;
+        })?;
+    }
+    Ok(incoming)
+}
+
+/// What is wrong with `block`. `incoming` holds the edges of its function once a phi needed
+/// them: asking the module for the predecessors of each block with phis scans all blocks each
+/// time.
+fn block_problem(
+    module: &Module,
+    block: BlockId,
+    incoming: &mut Option<IncomingEdges>,
+) -> Result<Option<String>, IrError> {
     let instructions = module.block(block)?.instructions();
     match instructions.last() {
         Some(&last) if module.instruction(last)?.opcode.is_terminator() => {}
@@ -100,7 +123,6 @@ fn block_problem(module: &Module, block: BlockId) -> Result<Option<String>, IrEr
     };
     let mut phis = true;
     let mut first = true;
-    let mut predecessors: Option<HashMap<BlockId, usize>> = None;
     for &item in module.block(block)?.items() {
         let id = match item {
             BlockItem::DebugRecord(_) => {
@@ -117,22 +139,19 @@ fn block_problem(module: &Module, block: BlockId) -> Result<Option<String>, IrEr
                     phi_name(id)?
                 )));
             }
-            if predecessors.is_none() {
-                let mut counts = HashMap::default();
-                for predecessor in module.predecessors(block)? {
-                    *counts.entry(predecessor).or_default() += 1;
-                }
-                predecessors = Some(counts);
+            if incoming.is_none() {
+                *incoming = Some(incoming_edges(module, module.block(block)?.parent)?);
             }
-            let mut incoming = HashMap::<BlockId, usize>::default();
+            let mut named = HashMap::<BlockId, usize>::default();
             for pair in instruction.operands().chunks_exact(2) {
                 let value = module.operand(pair[1])?.value.ok_or(IrError::BrokenLink)?;
                 let ValueKind::Block(from) = module.value(value)?.kind else {
                     return Err(IrError::InvalidPhi);
                 };
-                *incoming.entry(from).or_default() += 1;
+                *named.entry(from).or_default() += 1;
             }
-            if Some(&incoming) != predecessors.as_ref() {
+            let edges = incoming.as_ref().and_then(|incoming| incoming.get(&block));
+            if edges.map_or(!named.is_empty(), |edges| *edges != named) {
                 return Ok(Some(format!(
                     "phi {} does not match the predecessors",
                     phi_name(id)?
@@ -180,6 +199,39 @@ exit:
     fn valid() {
         let (module, function, _) = parsed();
         assert_eq!(verify_function(&module, function), Ok(()));
+    }
+
+    /// Every block with phis is checked against its own edges, parallel ones counted each.
+    #[test]
+    fn parallel_edges_into_several_blocks_with_phis() {
+        let source = "define i32 @f(i32 %n, i1 %c) {
+entry:
+  switch i32 %n, label %a [ i32 1, label %b
+                            i32 2, label %b ]
+a:
+  %x = phi i32 [ 0, %entry ], [ %y, %b ]
+  ret i32 %x
+b:
+  %y = phi i32 [ 1, %entry ], [ 1, %entry ]
+  br i1 %c, label %a, label %dead
+dead:
+  ret i32 0
+}
+";
+        let mut module = crate::llvm_parse::parse_module(source).unwrap();
+        let (function, data) = module.functions().next().unwrap();
+        let blocks = data.blocks().to_vec();
+        assert_eq!(verify_function(&module, function), Ok(()));
+        // One of the two edges from %entry named as one from %a.
+        let phi = module.block(blocks[2]).unwrap().instructions()[0];
+        let slot = module.instruction(phi).unwrap().operands()[3];
+        let a = module.block(blocks[1]).unwrap().value;
+        module.set_operands(&[(slot, a)]).unwrap();
+        let error = verify_function(&module, function).unwrap_err();
+        assert_eq!(
+            error,
+            "Invalid IR in @f, block %b: phi 'y' does not match the predecessors"
+        );
     }
 
     #[test]
