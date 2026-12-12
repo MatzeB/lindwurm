@@ -128,17 +128,7 @@ impl Selector<'_> {
                 {
                     return Err(format!("{name} must convert all lanes in the current mode"));
                 }
-                // A load folds only into those with a memory form here (Python's
-                // `_CONVERT_MEMORY`).
-                let memory = match op {
-                    VCVTTPD2DQYrr => Some(VCVTTPD2DQYrm),
-                    VCVTTPS2DQYrr => Some(VCVTTPS2DQYrm),
-                    VCVTPS2DQYrr => Some(VCVTPS2DQYrm),
-                    VCVTPS2DQZrr => Some(VCVTPS2DQZrm),
-                    VCVTPH2PSYrr => Some(VCVTPH2PSYrm),
-                    VCVTPH2PSZrr => Some(VCVTPH2PSZrm),
-                    _ => None,
-                };
+                let memory = memory_form(op);
                 let fold = super::fold::Fold {
                     hoist_consumer: Some(call),
                     ..super::fold::Fold::default()
@@ -323,4 +313,19 @@ impl Selector<'_> {
         };
         Ok(built.result("dst"))
     }
+}
+
+/// The form of the conversion `op` that reads its source from memory (Python's `_memory_form`):
+/// `rr` becomes `rm`, `r` becomes `m`. VCVTPH2PS reads only the half of the source register it
+/// converts, which the load of a whole one holds. The scalar `_Int` conversions have none.
+fn memory_form(op: Opcode) -> Option<Opcode> {
+    let name = op.name();
+    if name.ends_with("_Int") {
+        return None;
+    }
+    let memory = match name.strip_suffix("rr") {
+        Some(stem) => format!("{stem}rm"),
+        None => format!("{}m", &name[..name.len() - 1]),
+    };
+    Opcode::by_name(&memory)
 }

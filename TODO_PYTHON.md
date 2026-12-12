@@ -73,10 +73,13 @@ Found on corpus seed 2027 (`30a37ed4…`, `charsequence_reset`). Rust copies it 
   start block's `arbitrary_state` counts as an instruction although emission writes nothing for
   it. `charsequence_reset` counts 17 instead of 16 and keeps 16-byte alignment where 64 was meant.
 
-## SIMD conversions with a load (pin bcdc8bfe)
+## Conversion memory forms that keep MXCSR (pin 2059f001)
 
-- [ ] `x86/isel/_isel_simd.py` folds a load into a `CONVERT` intrinsic and then looks the memory
-  form up in `_CONVERT_MEMORY`, which has none for the 128-bit `CVTPS2DQrr` and `VCVTPH2PSrr`:
-  `llvm.x86.sse2.cvtps2dq` or `llvm.x86.vcvtph2ps.128` of a load only the call reads fails with
-  `KeyError` (with AVX; the legacy SSE form does not fold). Rust fails there too, with the
-  selection error `KeyError: CVTPS2DQrr`.
+- [ ] `x86/llvmtables/make_instruction_defs.py` drops the MXCSR use of the conversions in
+  `intrinsic_fp` and of their memory forms, but `CVTPD2PSrr` and `VCVTPD2PSYrr` are not in that
+  list, and the memory forms `VCVTPD2PSZrm` and `VCVTPS2PDZrm` keep it too. `_isel_simd.py` folds a
+  load into a `CONVERT` intrinsic with `new_mi_operation` and fills no MXCSR operand, so
+  `llvm.x86.sse2.cvtpd2ps` of an aligned load (or any load with AVX), `llvm.x86.avx.cvt.pd2.ps.256`
+  of a load and `llvm.x86.avx512.mask.cvtpd2ps.512` of a load fail the function check after
+  selection ("operand 1 (MXCSR) must be in mxcsr"). Rust fails there too, with the selection error
+  "missing register operand 'mxcsr'".
