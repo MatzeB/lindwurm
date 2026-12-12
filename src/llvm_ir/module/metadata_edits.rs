@@ -114,9 +114,10 @@ impl Module {
         scopes: bool,
     ) -> Result<(), IrError> {
         self.function(function)?;
-        let mut kinds = HashSet::default();
-        for attachment in metadata {
-            if attachment.kind.is_empty() || !kinds.insert(&attachment.kind) {
+        for (index, attachment) in metadata.iter().enumerate() {
+            // An instruction has few attachments.
+            let repeated = |earlier: &MetadataAttachment| earlier.kind == attachment.kind;
+            if attachment.kind.is_empty() || metadata[..index].iter().any(repeated) {
                 return Err(IrError::InvalidMetadata);
             }
             self.check_metadata_node_class(attachment.node, true)?;

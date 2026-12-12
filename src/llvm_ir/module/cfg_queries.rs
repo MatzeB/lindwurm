@@ -135,8 +135,8 @@ impl ControlFlowGraph<'_> {
             .get_or_init(|| {
                 Some(compute_dominator_tree(
                     self.entry()?,
-                    |block| self.data.predecessors[&block].clone(),
-                    |block| self.data.successors[&block].clone(),
+                    |block| self.data.predecessors[&block].iter().copied(),
+                    |block| self.data.successors[&block].iter().copied(),
                 ))
             })
             .as_ref()

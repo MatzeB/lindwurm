@@ -142,6 +142,7 @@ pub use post_dominance::PostDominanceInfo;
 pub use profile_weights::BranchWeightProfile;
 pub use shuffle_queries::ShuffleMaskLane;
 use signature_attributes::SignatureAttributeContext;
+use smallvec::{SmallVec, smallvec};
 use std::sync::atomic::{AtomicU64, Ordering};
 use storage_contracts::StorageContractView;
 pub use type_queries::{TypeQueryError, TypeSizeKind};
@@ -5184,7 +5185,7 @@ impl Module {
     /// Whether `value` is a constant that Python's pool would own: a literal, or a constant
     /// whose operands all are.
     fn is_pooled_constant(&self, value: ValueId) -> Result<bool, IrError> {
-        let mut pending = vec![value];
+        let mut pending: SmallVec<[_; 8]> = smallvec![value];
         while let Some(value) = pending.pop() {
             let data = self.value(value)?;
             if data.kind != ValueKind::Constant {
@@ -5999,6 +6000,13 @@ impl Module {
     }
 
     fn constant_reaches(&self, start: ValueId, target: ValueId) -> Result<bool, IrError> {
+        if start == target {
+            return Ok(true);
+        }
+        let constant = self.value(start)?.constant.as_ref();
+        if constant.is_none_or(|constant| constant.operands().is_empty()) {
+            return Ok(false);
+        }
         let mut pending = vec![start];
         let mut seen = HashSet::default();
         while let Some(value) = pending.pop() {
@@ -6624,7 +6632,7 @@ impl Module {
                 }));
                 operand
             })
-            .collect::<Vec<_>>();
+            .collect::<SmallVec<[_; 4]>>();
         let operands = self.payloads.store_operands(operands);
         let data = Self::default_instruction_data(&opcode);
         let data = self.payloads.store(data);
@@ -8198,7 +8206,7 @@ impl Module {
                                 self.operand(slot)?.value.ok_or(IrError::BrokenLink)
                             }
                         })
-                        .collect::<Result<Vec<_>, IrError>>()?;
+                        .collect::<Result<SmallVec<[_; 4]>, IrError>>()?;
                     self.check_gep_path_values(properties, &indices)?;
                 }
                 if operand.index == 0 {
@@ -8476,7 +8484,7 @@ impl Module {
             .iter()
             .skip(1)
             .map(|&slot| self.operand(slot)?.value.ok_or(IrError::BrokenLink))
-            .collect::<Result<Vec<_>, _>>()?;
+            .collect::<Result<SmallVec<[_; 4]>, _>>()?;
         self.check_gep_path_values(properties, &indices)
     }
 
@@ -8586,6 +8594,17 @@ impl Module {
         node: MetadataId,
         function: Option<FunctionId>,
     ) -> Result<(), IrError> {
+        // Most attachments have no value in reach and no nodes below them.
+        let links = |value: &MetadataValue| {
+            matches!(
+                value,
+                MetadataValue::Node(_) | MetadataValue::TypedValue { .. }
+            )
+        };
+        match &self.metadata_node(node)?.data {
+            Some(data) if data.values().any(links) => {}
+            _ => return Ok(()),
+        }
         let mut pending = vec![node];
         let mut seen = HashSet::default();
         while let Some(current) = pending.pop() {
@@ -9683,18 +9702,14 @@ impl Module {
                 continue;
             };
             let id = BlockId::new(self.id, slot);
-            let instructions: Vec<_> = block
-                .items
-                .iter()
-                .filter_map(|item| {
-                    if let BlockItem::Instruction(id) = item {
-                        Some(*id)
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            if instructions != block.instructions {
+            let instructions = block.items.iter().filter_map(|item| {
+                if let BlockItem::Instruction(id) = item {
+                    Some(*id)
+                } else {
+                    None
+                }
+            });
+            if !instructions.eq(block.instructions.iter().copied()) {
                 return Err(IrError::BrokenLink);
             }
             for item in &block.items {
@@ -9817,6 +9832,10 @@ impl Module {
         )?;
         if !self.defer_instruction_metadata_contracts {
             self.read_noalias_scope_declaration(instruction, allow_pending_metadata, None)?;
+        }
+        // The other kinds' data is small; a call's is not copied for this.
+        if instruction.opcode.is_call_like() && instruction.call_properties().is_some() {
+            return self.verify_call_signature(instruction);
         }
         let data = instruction.data();
         if std::mem::discriminant(&data)
@@ -9998,9 +10017,6 @@ impl Module {
             }
             (Opcode::Fence | Opcode::CmpXchg | Opcode::AtomicRmw, _) => {
                 return Err(IrError::InvalidAtomic);
-            }
-            (Opcode::Call | Opcode::Invoke | Opcode::CallBr, InstructionData::Call(Some(_))) => {
-                self.verify_call_signature(instruction)?;
             }
             (Opcode::Call | Opcode::Invoke | Opcode::CallBr, _) => {
                 return Err(IrError::InvalidCall);
@@ -10597,17 +10613,18 @@ impl Module {
     ) -> Result<(), IrError> {
         {
             let block = self.block(block_id)?;
-            let mut incoming_edges = HashMap::<BlockId, usize>::default();
-            for &predecessor in cfg.predecessors(block_id)? {
-                *incoming_edges.entry(predecessor).or_default() += 1;
-            }
-            if function.blocks().first() == Some(&block_id) && !incoming_edges.is_empty() {
+            let predecessors = cfg.predecessors(block_id)?;
+            if function.blocks().first() == Some(&block_id) && !predecessors.is_empty() {
                 return Err(IrError::InvalidEntryBlock);
             }
             if function.blocks().first() == Some(&block_id) {
                 self.check_entry_block_constraints(block_id)?;
             }
             let mut past_phis = false;
+            // The edges into the block by source, counted at its first PHI, and those of one PHI.
+            let mut incoming_edges = HashMap::<BlockId, usize>::default();
+            let mut incoming = HashMap::<BlockId, usize>::default();
+            let mut incoming_values = HashMap::default();
             for &id in block.instructions() {
                 let instruction = self.instruction(id)?;
                 if instruction.opcode != Opcode::Phi {
@@ -10617,8 +10634,13 @@ impl Module {
                 if past_phis {
                     return Err(IrError::InvalidPhi);
                 }
-                let mut incoming = HashMap::<BlockId, usize>::default();
-                let mut incoming_values = HashMap::default();
+                if incoming_edges.is_empty() {
+                    for &predecessor in predecessors {
+                        *incoming_edges.entry(predecessor).or_default() += 1;
+                    }
+                }
+                incoming.clear();
+                incoming_values.clear();
                 for pair in instruction.operands().chunks_exact(2) {
                     let value = self.operand(pair[1])?.value.ok_or(IrError::BrokenLink)?;
                     let ValueKind::Block(predecessor) = self.value(value)?.kind else {

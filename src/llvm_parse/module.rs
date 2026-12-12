@@ -2220,7 +2220,7 @@ fn resolve_operands(
             let PendingInstruction { id, line, .. } = pending;
             text_order::set_line(line);
             begun.insert(graph.instruction(id).unwrap().parent);
-            let slots = graph.instruction(id).unwrap().operands().to_vec();
+            let slots: SmallVec<[_; 4]> = graph.instruction(id).unwrap().operands().into();
             for (slot, &(expected, ref spelling)) in
                 slots.into_iter().zip(pending.operands(&operands))
             {
@@ -2314,7 +2314,7 @@ fn resolve_operands(
         {
             text_order::set_line(line);
             let record = graph.debug_record(id).unwrap();
-            let slots = record.operands().to_vec();
+            let slots: SmallVec<[_; 4]> = record.operands().into();
             let scope = graph.block(record.parent).unwrap().parent;
             for (slot, spelling) in slots.into_iter().zip(arguments) {
                 let value = resolve_metadata_operand(
