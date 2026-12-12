@@ -959,7 +959,6 @@ fn write_functions(
         writer.sections = Some(crate::x86::elf_sections::ElfSections::new(
             selection.sections,
             retained,
-            selection.policy.static_relocation,
         ));
     }
     if codegen.stack_size_section {

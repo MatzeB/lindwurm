@@ -1021,8 +1021,9 @@ impl<'a, 'o> Emitter<'a, 'o> {
         // An address still needs relocation even when statically linked, so it cannot be in an
         // SHF_MERGE section.
         let relocation = self.relocation_kind(initializer)?;
-        let static_relocation = self.sections.as_ref().is_some_and(|s| s.static_relocation);
-        if relocation == Relocation::Dynamic && !static_relocation {
+        // As in `section`, keep potentially dynamic relocations in RELRO regardless of the
+        // code's relocation model.
+        if relocation == Relocation::Dynamic {
             return Ok(SectionKind::new(".data.rel.ro", "aw"));
         }
         if relocation == Relocation::None
@@ -1250,6 +1251,10 @@ impl<'a, 'o> Emitter<'a, 'o> {
         let format = self.format;
         let ev = self.evaluator();
         let kind = if global.constant {
+            // LLVM's Static rule assumes link-time resolution. A non-PIE can still need dynamic
+            // relocations for shared-library symbols that cannot be copy-relocated. Keep the
+            // patches together in RELRO to avoid text relocations and scattered copy-on-write
+            // faults.
             if holds_addresses(&ev, initializer)? {
                 "relro"
             } else {

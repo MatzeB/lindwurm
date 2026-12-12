@@ -289,7 +289,6 @@ type NamedVariant = (Option<ByteString>, String, &'static str, u64);
 pub struct ElfSections {
     pub options: SectionOptions,
     pub retained: HashSet<ByteString>,
-    pub static_relocation: bool,
     next_unique: u64,
     named: HashMap<ByteString, Vec<(NamedVariant, u64)>>,
     separated: HashMap<(ByteString, ByteString), u64>,
@@ -307,15 +306,10 @@ pub struct DirectiveOptions<'a> {
 }
 
 impl ElfSections {
-    pub fn new(
-        options: SectionOptions,
-        retained: HashSet<ByteString>,
-        static_relocation: bool,
-    ) -> Self {
+    pub fn new(options: SectionOptions, retained: HashSet<ByteString>) -> Self {
         Self {
             options,
             retained,
-            static_relocation,
             next_unique: 1,
             named: HashMap::default(),
             separated: HashMap::default(),
