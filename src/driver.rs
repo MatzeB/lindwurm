@@ -830,12 +830,14 @@ fn compile_llvm_marked(
     // next one is transferred.
     let printing = ValuePrinter::new(&llvm).ctx()?.into_state();
     module.set_data(llvm);
+    // The printer's naming of the module, which the transfer keeps between functions, is the
+    // one the load folding reads initializers with: one naming, one constant plan.
+    module.initializers.borrow_mut().printing = Some(printing);
     let mut transfer = Transfer {
         targets,
         naked,
         detached,
         receivers,
-        printing: Some(printing),
         sections: options.selection.sections.enabled(),
     };
     // The data block of a transfer that stops here holds everything the functions reach.
@@ -859,8 +861,6 @@ struct Transfer {
     detached: crate::hash::HashMap<crate::llvm_ir::FunctionId, Option<mir::FunctionDebug>>,
     /// The receivers of `__builtin_setjmp` that lowering found in each function.
     receivers: crate::hash::HashMap<crate::llvm_ir::FunctionId, Vec<crate::llvm_ir::BlockId>>,
-    /// What the value printer worked out about the module, kept between functions.
-    printing: Option<crate::llvm_print::PrintState>,
     sections: bool,
 }
 
@@ -878,8 +878,10 @@ impl Transfer {
         )?;
         let llvm = module.data.take().expect("the module's data");
         let transferred = {
-            let printer =
-                ValuePrinter::resume(&llvm, self.printing.take().expect("the printer's state"));
+            // What the value printer worked out about the module, kept between functions in the
+            // module's initializer cache (`InitializerCache::printing`).
+            let state = module.initializers.borrow_mut().printing.take();
+            let printer = ValuePrinter::resume(&llvm, state.expect("the printer's state"));
             // The x86 policy's features decide which wide intrinsics join the reads.
             let features = llvm2mir::policy_attribute_text(&llvm, &printer, function)
                 .ok()
@@ -897,7 +899,7 @@ impl Transfer {
             let result = timing::time(STAGES[3], || {
                 llvm2mir::llvm2mir(&llvm, &printer, function, module, &options)
             });
-            self.printing = Some(printer.into_state());
+            module.initializers.borrow_mut().printing = Some(printer.into_state());
             result
         };
         module.data = Some(llvm);

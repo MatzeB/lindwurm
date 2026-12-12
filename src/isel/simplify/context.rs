@@ -162,7 +162,9 @@ pub type Initializers = std::rc::Rc<RefCell<InitializerCache>>;
 #[derive(Default, Debug)]
 pub struct InitializerCache {
     pub constants: HashMap<crate::llvm_ir::GlobalId, Option<C>>,
-    /// The printer's naming of the module, made for the first initializer read.
+    /// The printer's naming of the module: the transfer's, where the driver transfers LLVM
+    /// functions (the stripped definitions keep the labels a `blockaddress` names), else made
+    /// for the first initializer read.
     pub printing: Option<crate::llvm_print::PrintState>,
 }
 
