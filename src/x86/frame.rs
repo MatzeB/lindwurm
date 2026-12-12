@@ -5,11 +5,13 @@
 //! callee-saved registers the prologue pushes, and in which block the frame is set up.
 //! `x86_layout_frame` decides the offsets and the pushes; prologue/epilogue lowering emits the
 //! instructions, setting the frame up in the block [`save_point`] chooses.
+use std::cell::OnceCell;
+
 use crate::hash::{HashMap, HashSet};
 
 use crate::graph::block_frequency::{BlockFrequencyInfo, compute_block_frequencies};
 use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
-use crate::graph::loops::compute_loopinfo;
+use crate::graph::loops::{LoopInfo, compute_loopinfo};
 use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId};
 use crate::mir::branch_probability::mir_branch_probabilities;
 use crate::mir::generic::GenericOp;
@@ -145,15 +147,50 @@ pub fn dominated(
         .collect()
 }
 
-fn block_frequencies(cx: &Context, function: &MIFunction) -> BlockFrequencyInfo<BlockId> {
-    let entry = function.entry(cx).expect("an entry block");
-    let loops = compute_loopinfo(
-        entry,
-        |b| cx.predecessors_iter(b),
-        |b| cx.successors_iter(b),
-    );
-    let probabilities = mir_branch_probabilities(cx, function, &loops);
-    compute_block_frequencies(&loops, &probabilities)
+/// Lazy results shared only within a frame-layout pass (Python's `_FrameAnalysis`).
+///
+/// Choosing pushes and assigning offsets leaves the CFG and branch weights intact. Prologue and
+/// epilogue lowering computes its own results.
+pub struct FrameAnalysis {
+    entry: BlockId,
+    dominators: OnceCell<DominatorTree<BlockId>>,
+    loops: OnceCell<LoopInfo<BlockId>>,
+    frequencies: OnceCell<BlockFrequencyInfo<BlockId>>,
+}
+
+impl FrameAnalysis {
+    pub fn new(entry: BlockId) -> Self {
+        FrameAnalysis {
+            entry,
+            dominators: OnceCell::new(),
+            loops: OnceCell::new(),
+            frequencies: OnceCell::new(),
+        }
+    }
+    fn dominators(&self, cx: &Context) -> &DominatorTree<BlockId> {
+        self.dominators.get_or_init(|| {
+            compute_dominator_tree(
+                self.entry,
+                |b| cx.predecessors_iter(b),
+                |b| cx.successors_iter(b),
+            )
+        })
+    }
+    fn loops(&self, cx: &Context) -> &LoopInfo<BlockId> {
+        self.loops.get_or_init(|| {
+            compute_loopinfo(
+                self.entry,
+                |b| cx.predecessors_iter(b),
+                |b| cx.successors_iter(b),
+            )
+        })
+    }
+    fn frequencies(&self, cx: &Context, function: &MIFunction) -> &BlockFrequencyInfo<BlockId> {
+        self.frequencies.get_or_init(|| {
+            let loops = self.loops(cx);
+            compute_block_frequencies(loops, &mir_branch_probabilities(cx, function, loops))
+        })
+    }
 }
 
 /// Where to set the frame up instead of the entry, or None for the entry.
@@ -168,6 +205,7 @@ pub fn save_point(
     function: &MIFunction,
     setup: OperationId,
     pushes: &[CalleeSave],
+    analysis: Option<&FrameAnalysis>,
 ) -> Option<BlockId> {
     let references = stack_addresses(cx, function).expect("stack addresses");
     let users = frame_users(cx, &references, setup)?;
@@ -175,11 +213,15 @@ pub fn save_point(
     if users.is_empty() {
         return None;
     }
-    let dominators = compute_dominator_tree(
-        entry,
-        |b| cx.predecessors_iter(b),
-        |b| cx.successors_iter(b),
-    );
+    let local;
+    let analysis = match analysis {
+        Some(analysis) => analysis,
+        None => {
+            local = FrameAnalysis::new(entry);
+            &local
+        }
+    };
+    let dominators = analysis.dominators(cx);
     if !users.iter().all(|&block| dominators.is_reachable(block)) {
         return None;
     }
@@ -187,11 +229,7 @@ pub fn save_point(
     for &block in &users[1..] {
         save = dominators.nearest_common_dominator(save, block);
     }
-    let loops = compute_loopinfo(
-        entry,
-        |b| cx.predecessors_iter(b),
-        |b| cx.successors_iter(b),
-    );
+    let loops = analysis.loops(cx);
     let mut loop_id = loops.node_to_loop[&save];
     while loops.loops[loop_id.0].parent.is_some() {
         let header = loops.header(loop_id);
@@ -201,12 +239,12 @@ pub fn save_point(
     if save == entry {
         return None;
     }
-    let frequencies = block_frequencies(cx, function);
-    if bounded_weight(&frequencies, save) >= bounded_weight(&frequencies, entry) {
+    let frequencies = analysis.frequencies(cx, function);
+    if bounded_weight(frequencies, save) >= bounded_weight(frequencies, entry) {
         return None;
     }
     let exit = function.exit(cx).expect("an exit block");
-    let region = dominated(cx, function, &dominators, save);
+    let region = dominated(cx, function, dominators, save);
     for &block in &region {
         for &edge in cx.block(block).outgoing() {
             let dest = cx.edge(edge).dest;
@@ -286,6 +324,7 @@ fn pushes(
     function: &MIFunction,
     policy: &X86Policy,
     references: &[StackReference],
+    analysis: &FrameAnalysis,
 ) -> Vec<CalleeSave> {
     let frame_pointer = policy.decide_frame_pointer(cx, function) == FramePointerKind::All;
     let slots = spill_slots(cx, function, references);
@@ -298,9 +337,9 @@ fn pushes(
     }
     let setup_state = frame_setup(cx, function);
     let setup = crate::x86::access::owner_of(cx, setup_state).expect("an operation result");
-    let at = setup_block(cx, function, policy, setup, &saves);
-    let frequencies = block_frequencies(cx, function);
-    let setup_weight = bounded_weight(&frequencies, at);
+    let at = setup_block(cx, function, policy, setup, &saves, analysis);
+    let frequencies = analysis.frequencies(cx, function);
+    let setup_weight = bounded_weight(frequencies, at);
     saves
         .into_iter()
         .filter(|save| {
@@ -308,7 +347,7 @@ fn pushes(
                 slots[&save.slot]
                     .stores
                     .iter()
-                    .map(|&store| bounded_weight(&frequencies, block_of(cx, store))),
+                    .map(|&store| bounded_weight(frequencies, block_of(cx, store))),
             ) >= setup_weight
         })
         .collect()
@@ -416,11 +455,12 @@ fn by_density(
     units: Vec<Unit>,
     colors: &Coloring,
     from_top: bool,
+    analysis: &FrameAnalysis,
 ) -> Vec<Unit> {
     if units.len() < 2 {
         return units;
     }
-    let frequencies = block_frequencies(cx, function);
+    let frequencies = analysis.frequencies(cx, function);
     let position: HashMap<Unit, usize> = units.iter().enumerate().map(|(i, &u)| (u, i)).collect();
     let mut weights = vec![0.0f64; units.len()];
     for reference in references {
@@ -429,7 +469,7 @@ fn by_density(
             None => Unit::Object(reference.slot),
         };
         if let Some(&i) = position.get(&unit) {
-            weights[i] += bounded_weight(&frequencies, block_of(cx, reference.operation));
+            weights[i] += bounded_weight(frequencies, block_of(cx, reference.operation));
         }
     }
     let sign = if from_top { 1.0 } else { -1.0 };
@@ -475,8 +515,9 @@ pub fn x86_layout_frame(
         return Err("Frame is already laid out".into());
     }
     let references = stack_addresses(cx, function)?;
-    let pushes = pushes(cx, function, policy, &references);
-    let mut spill_pushes = spill_pushes(cx, function, policy, &pushes)?;
+    let analysis = FrameAnalysis::new(function.entry(cx).expect("an entry block"));
+    let pushes = pushes(cx, function, policy, &references, &analysis);
+    let mut spill_pushes = spill_pushes(cx, function, policy, &pushes, &analysis)?;
 
     // Collect objects in first-use order, which breaks ties of density.
     let mut stack_objects: Vec<usize> = Vec::new();
@@ -519,6 +560,7 @@ pub fn x86_layout_frame(
         references: &references,
         stack_objects: &stack_objects,
         pushes: &pushes,
+        analysis: &analysis,
     };
     let (mut offsets, mut frame_size) = layout.offsets(cx, function, policy, &colors, &[])?;
     if !spill_pushes.is_empty() {
@@ -706,12 +748,13 @@ pub fn setup_block(
     policy: &X86Policy,
     setup: OperationId,
     pushes: &[CalleeSave],
+    analysis: &FrameAnalysis,
 ) -> BlockId {
     let entry = function.entry(cx).expect("an entry block");
     if !may_shrink_wrap(cx, function, policy) {
         return entry;
     }
-    save_point(cx, function, setup, pushes).unwrap_or(entry)
+    save_point(cx, function, setup, pushes, Some(analysis)).unwrap_or(entry)
 }
 
 /// Whether the frame may be set up elsewhere than at the entry ([`save_point`]): not with both a
@@ -729,6 +772,7 @@ fn spill_pushes(
     function: &MIFunction,
     policy: &X86Policy,
     pushes: &[CalleeSave],
+    analysis: &FrameAnalysis,
 ) -> Result<Vec<usize>, String> {
     if !policy.prologue_spill_pushes
         || function
@@ -745,7 +789,7 @@ fn spill_pushes(
     else {
         return Ok(Vec::new());
     };
-    let block = setup_block(cx, function, policy, setup, pushes);
+    let block = setup_block(cx, function, policy, setup, pushes, analysis);
     let saved: HashSet<usize> = pushes.iter().map(|push| push.slot).collect();
     setup_stores(cx, function, setup, block, &saved)?
         .into_iter()
@@ -858,6 +902,7 @@ struct Layout<'a> {
     references: &'a [StackReference],
     stack_objects: &'a [usize],
     pushes: &'a [CalleeSave],
+    analysis: &'a FrameAnalysis,
 }
 impl Layout<'_> {
     /// The `candidates` whose push saves bytes: not one whose reloads would need a 32-bit
@@ -985,7 +1030,15 @@ impl Layout<'_> {
         // Alignment padding left behind, as [start, end) ranges a later, smaller unit can take.
         let mut holes: Vec<(i64, i64)> = Vec::new();
         let from_top = policy.decide_frame_pointer(cx, function) == FramePointerKind::All;
-        for unit in by_density(cx, function, references, units, colors, from_top) {
+        for unit in by_density(
+            cx,
+            function,
+            references,
+            units,
+            colors,
+            from_top,
+            self.analysis,
+        ) {
             let (unit_size, unit_alignment) = match unit {
                 Unit::Color(c) => (
                     colors.colors[c].size_bytes as i64,

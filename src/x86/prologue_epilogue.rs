@@ -62,7 +62,9 @@ fn save_point(
     setup: OperationId,
     pushes: &[CalleeSave],
 ) -> Result<Option<BlockId>> {
-    Ok(crate::x86::frame::save_point(cx, function, setup, pushes))
+    Ok(crate::x86::frame::save_point(
+        cx, function, setup, pushes, None,
+    ))
 }
 
 fn dominator_tree(cx: &Context, entry: BlockId) -> DominatorTree<BlockId> {
