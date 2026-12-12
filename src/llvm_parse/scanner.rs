@@ -21,6 +21,15 @@ pub enum IntegerText<'a> {
 }
 
 impl IntegerText<'_> {
+    /// The value if it fits in 64 bits unsigned.
+    pub fn to_u64(&self) -> Option<u64> {
+        match self {
+            IntegerText::Decimal(text) => text.parse().ok(),
+            IntegerText::Hex { .. } => None,
+        }
+        .or_else(|| self.value().try_into().ok())
+    }
+
     /// The value, as Python's `int` reads it.
     pub fn value(&self) -> num_bigint::BigInt {
         use num_bigint::BigInt;

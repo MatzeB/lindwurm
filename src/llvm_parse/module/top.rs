@@ -30,6 +30,10 @@ fn label_name(p: &Parser<'_>) -> PResult<Option<ValueName>> {
     })
 }
 
+fn pool_index(index: usize) -> u32 {
+    u32::try_from(index).expect("fewer than 2^32 operands in a function")
+}
+
 /// Read `input` into a module, statement by statement.
 pub(super) fn parse_module_tokens(
     input: &[u8],
@@ -85,7 +89,7 @@ pub(super) fn parse_module_tokens(
                 } else {
                     p.next()?;
                 }
-                let value = p.spelling(start).into_owned();
+                let value = p.spelling(start);
                 let definition = super::super::summary::parse_summary_definition(
                     &mut graph, kind, &value, line,
                 )?;
@@ -209,15 +213,14 @@ pub(super) fn parse_module_tokens(
                     return Err(p.error(format!("Expected IntegerLiteral, got '{}'", p.t)));
                 };
                 let number = number
-                    .value()
-                    .try_into()
-                    .map_err(|_| p.error("invalid metadata number"))?;
+                    .to_u64()
+                    .ok_or_else(|| p.error("invalid metadata number"))?;
                 p.next()?;
                 p.expect("=")?;
                 let distinct = p.eat_keyword("distinct")?;
                 let start = p.start;
                 p.skip_metadata()?;
-                let body = p.spelling(start).into_owned();
+                let body = p.spelling(start);
                 let owner = graph.metadata_reference(number);
                 let data = parse_metadata_data(
                     &mut graph,
@@ -242,7 +245,7 @@ pub(super) fn parse_module_tokens(
                     loop {
                         let start = p.start;
                         p.skip_metadata()?;
-                        let entry = p.spelling(start).into_owned();
+                        let entry = p.spelling(start);
                         operands.push(parse_metadata_node(
                             &mut graph,
                             &entry,
@@ -521,6 +524,7 @@ pub(super) fn parse_module_tokens(
                 }
                 p.expect("{")?;
                 let mut pending = Vec::new();
+                let mut pending_operands = Vec::new();
                 let mut pending_debug_records = Vec::new();
                 let metadata_start = pending_metadata_values.len();
                 let use_order_start = pending_use_list_orders.len();
@@ -588,7 +592,7 @@ pub(super) fn parse_module_tokens(
                             .map_err(|_| p.error("unknown debug record kind"))?;
                         p.next()?;
                         p.expect("(")?;
-                        let mut arguments = Vec::new();
+                        let mut arguments = SmallVec::new();
                         if !p.eat_punct(")")? {
                             loop {
                                 arguments.push(metadata_operand(&mut p, graph.types_mut())?);
@@ -624,15 +628,15 @@ pub(super) fn parse_module_tokens(
                     let id = graph
                         .append_instruction(block, parsed.opcode, result, parsed.operands.len())
                         .map_err(|err| error(line, format!("{err:?}")))?;
-                    for (kind, spelling) in &parsed.metadata {
+                    for (kind, spelling) in parsed.metadata {
                         let node = parse_metadata_node(
                             &mut graph,
-                            spelling,
+                            &spelling,
                             line,
                             &mut pending_metadata_values,
                         )?;
                         graph
-                            .attach_instruction_metadata(id, kind.clone(), node)
+                            .attach_instruction_metadata(id, kind, node)
                             .map_err(|err| error(line, format!("{err:?}")))?;
                     }
                     if parsed.flags != IntegerFlags::default() {
@@ -730,9 +734,12 @@ pub(super) fn parse_module_tokens(
                             return Err(error(line, format!("duplicate local %{name}")));
                         }
                     }
+                    let first_operand = pending_operands.len();
+                    pending_operands.extend(parsed.operands);
                     pending.push(PendingInstruction {
                         id,
-                        operands: parsed.operands,
+                        first_operand: pool_index(first_operand),
+                        operand_count: pool_index(pending_operands.len() - first_operand),
                         line,
                     });
                     if graph.instruction(id).unwrap().opcode.is_terminator() {
@@ -746,9 +753,13 @@ pub(super) fn parse_module_tokens(
                 for order in &mut pending_use_list_orders[use_order_start..] {
                     order.locals = Some(named.clone());
                 }
+                // They stay until the whole text is read.
+                pending.shrink_to_fit();
+                pending_operands.shrink_to_fit();
                 pending_functions.push(PendingFunction {
                     named,
                     instructions: pending,
+                    operands: pending_operands,
                     debug_records: pending_debug_records,
                     types: graph.named_types().len(),
                 });

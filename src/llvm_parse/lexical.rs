@@ -1,5 +1,8 @@
-pub(super) fn split_top_level(text: &[u8], separator: u8) -> Vec<&[u8]> {
-    let mut result = Vec::new();
+use smallvec::SmallVec;
+
+/// The parts of `text` between the separators outside of brackets and quotes.
+pub(super) fn split_top_level(text: &[u8], separator: u8) -> SmallVec<[&[u8]; 16]> {
+    let mut result = SmallVec::new();
     let mut depth = 0i32;
     let mut quote = false;
     let mut begin = 0;

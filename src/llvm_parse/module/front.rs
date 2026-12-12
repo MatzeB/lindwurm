@@ -5,6 +5,7 @@
 use super::*;
 use crate::llvm_parse::parser::{PResult, Parser};
 use crate::llvm_parse::scanner::Token;
+use smallvec::smallvec;
 
 /// Whether the token under the cursor is the word `word`, a keyword or not.
 pub(super) fn is_word(p: &Parser<'_>, word: &str) -> bool {
@@ -44,15 +45,18 @@ pub(super) fn context_type(p: &mut Parser<'_>, graph: &mut Module) -> PResult<Ty
 }
 
 /// A type and a value's spelling (`context_typed_value`).
-pub(super) fn typed_value(p: &mut Parser<'_>, graph: &mut Module) -> PResult<TypedOperand> {
+pub(super) fn typed_value<'a>(p: &mut Parser<'a>, graph: &mut Module) -> PResult<TypedOperand<'a>> {
     let ty = context_type(p, graph)?;
-    let value = p.skip_value()?.into_owned();
+    let value = p.skip_value()?;
     Ok((ty, value))
 }
 
 /// The value of an operand of type `metadata`: a metadata node, or a typed value wrapped as
 /// metadata (Python's `_parse_metadata_operand`).
-pub(super) fn metadata_operand(p: &mut Parser<'_>, types: &mut TypeTable) -> PResult<Vec<u8>> {
+pub(super) fn metadata_operand<'a>(
+    p: &mut Parser<'a>,
+    types: &mut TypeTable,
+) -> PResult<Spelling<'a>> {
     let start = p.start;
     if matches!(
         p.t,
@@ -63,7 +67,7 @@ pub(super) fn metadata_operand(p: &mut Parser<'_>, types: &mut TypeTable) -> PRe
         p.parse_source_type(types)?;
         p.skip_value()?;
     }
-    Ok(p.spelling(start).into_owned())
+    Ok(p.spelling(start))
 }
 
 /// A `%name` or `%N` being defined.
@@ -250,7 +254,7 @@ fn optional_alignment(p: &mut Parser<'_>) -> PResult<(Option<u64>, bool)> {
 }
 
 /// A `label %name` operand.
-fn label(p: &mut Parser<'_>, graph: &mut Module, what: &str) -> PResult<TypedOperand> {
+fn label<'a>(p: &mut Parser<'a>, graph: &mut Module, what: &str) -> PResult<TypedOperand<'a>> {
     let operand = typed_value(p, graph)?;
     if operand.0 != TypeRef::LABEL {
         return Err(p.error(format!("{what} must be a label")));
@@ -260,13 +264,13 @@ fn label(p: &mut Parser<'_>, graph: &mut Module, what: &str) -> PResult<TypedOpe
 
 /// What `call`, `invoke` and `callbr` share (Python's `_parse_call_site`), behind the opcode:
 /// the properties, the operands (callee, arguments, bundle inputs) and the attribute groups.
-fn call_site(
-    p: &mut Parser<'_>,
+fn call_site<'a>(
+    p: &mut Parser<'a>,
     graph: &mut Module,
     opcode: Opcode,
     tail_kind: TailCallKind,
     fast_math: FastMathFlags,
-) -> PResult<(CallProperties, Vec<TypedOperand>, Vec<u64>)> {
+) -> PResult<(CallProperties, Operands<'a>, Vec<u64>)> {
     let calling_convention = calling_convention(p)?;
     let return_attributes = parameter_attributes(p, graph.types_mut())?;
     let address_space = p.maybe_parse_addrspace(p.spaces.program)?;
@@ -277,9 +281,9 @@ fn call_site(
     } else {
         (parsed_type, None)
     };
-    let callee = p.skip_value()?.into_owned();
+    let callee = p.skip_value()?;
     let callee_type = graph.intern(Type::Pointer { address_space });
-    let mut operands = vec![(callee_type, callee)];
+    let mut operands: Operands<'_> = smallvec![(callee_type, callee)];
     // `(type [attributes] value, ...)`, possibly ending in `...`.
     p.expect("(")?;
     let mut argument_attributes = Vec::new();
@@ -298,7 +302,7 @@ fn call_site(
             let value = if ty == TypeRef::METADATA {
                 metadata_operand(p, graph.types_mut())?
             } else {
-                p.skip_value()?.into_owned()
+                p.skip_value()?
             };
             operands.push((ty, value));
             argument_attributes.push(attributes);
@@ -329,7 +333,7 @@ fn call_site(
                     let value = if ty == TypeRef::METADATA {
                         metadata_operand(p, graph.types_mut())?
                     } else {
-                        p.skip_value()?.into_owned()
+                        p.skip_value()?
                     };
                     input_types.push(ty);
                     operands.push((ty, value));
@@ -634,10 +638,10 @@ pub(super) fn function_attributes(
 
 /// One instruction (Python's `_parse_instruction`): an optional `%name =`, the operation and
 /// its metadata attachments.
-pub(super) fn parse_instruction_tokens(
-    p: &mut Parser<'_>,
+pub(super) fn parse_instruction_tokens<'a>(
+    p: &mut Parser<'a>,
     graph: &mut Module,
-) -> PResult<ParsedInstruction> {
+) -> PResult<ParsedInstruction<'a>> {
     let line = p.line;
     let name = if matches!(p.t, Token::ValueName(_) | Token::ValueId(_)) {
         let name = defined_name(p)?;
@@ -667,7 +671,7 @@ pub(super) fn parse_instruction_tokens(
         name,
         opcode,
         result_type: None,
-        operands: Vec::new(),
+        operands: Operands::new(),
         flags: IntegerFlags::default(),
         fast_math_flags: FastMathFlags::default(),
         cast_flags: CastFlags::default(),
@@ -685,7 +689,7 @@ pub(super) fn parse_instruction_tokens(
         alloca_properties: None,
         call_properties: None,
         call_attribute_groups: Vec::new(),
-        metadata: Vec::new(),
+        metadata: SmallVec::new(),
     };
     let comma_eaten = operation(p, graph, &mut parsed, tail_kind)?;
     // `, !kind !node` attachments.
@@ -708,7 +712,7 @@ pub(super) fn parse_instruction_tokens(
         p.next()?;
         let start = p.start;
         p.skip_metadata()?;
-        parsed.metadata.push((kind, p.spelling(start).into_owned()));
+        parsed.metadata.push((kind, p.spelling(start)));
     }
     if parsed.name.is_some() && parsed.result_type.is_none() {
         return Err(error(line, "instruction result does not match its opcode"));
@@ -718,29 +722,29 @@ pub(super) fn parse_instruction_tokens(
 
 /// The operation behind the opcode, into `parsed`; whether the comma of a metadata
 /// attachment was eaten (Python's `_parse_operation`).
-fn operation(
-    p: &mut Parser<'_>,
+fn operation<'a>(
+    p: &mut Parser<'a>,
     graph: &mut Module,
-    parsed: &mut ParsedInstruction,
+    parsed: &mut ParsedInstruction<'a>,
     tail_kind: TailCallKind,
 ) -> PResult<bool> {
     let opcode = parsed.opcode;
     let mut comma_eaten = false;
-    let (result_type, operands) = match opcode {
-        Opcode::Unreachable => (None, Vec::new()),
+    let (result_type, operands): (_, Operands<'a>) = match opcode {
+        Opcode::Unreachable => (None, Operands::new()),
         Opcode::Ret => {
             // `void` may also be the start of a function type: `ret void ()* null`.
             let ty = context_type(p, graph)?;
             if ty == TypeRef::VOID {
-                (None, Vec::new())
+                (None, Operands::new())
             } else {
-                (None, vec![(ty, p.skip_value()?.into_owned())])
+                (None, smallvec![(ty, p.skip_value()?)])
             }
         }
         Opcode::Br => {
             let first = typed_value(p, graph)?;
             if first.0 == TypeRef::LABEL {
-                (None, vec![first])
+                (None, smallvec![first])
             } else {
                 p.expect(",")?;
                 let yes = typed_value(p, graph)?;
@@ -749,7 +753,7 @@ fn operation(
                 if first.0 != TypeRef::I1 || yes.0 != TypeRef::LABEL || no.0 != TypeRef::LABEL {
                     return Err(p.error("branch operand types are invalid"));
                 }
-                (None, vec![first, yes, no])
+                (None, smallvec![first, yes, no])
             }
         }
         Opcode::Switch => {
@@ -760,7 +764,7 @@ fn operation(
                 return Err(p.error("invalid switch condition or default destination"));
             }
             p.expect("[")?;
-            let mut operands = vec![condition.clone(), default];
+            let mut operands: Operands<'_> = smallvec![condition.clone(), default];
             while !p.eat_punct("]")? {
                 p.error_on_eos()?;
                 let case_type = context_type_unprepared(p, graph.types_mut())?;
@@ -770,7 +774,7 @@ fn operation(
                 if case_type != condition.0 {
                     return Err(p.error("switch case type mismatch"));
                 }
-                let value = p.skip_value()?.into_owned();
+                let value = p.skip_value()?;
                 operands.push((case_type, value));
                 p.expect(",")?;
                 operands.push(label(p, graph, "switch case destination")?);
@@ -787,7 +791,7 @@ fn operation(
             }
             p.expect(",")?;
             p.expect("[")?;
-            let mut operands = vec![address];
+            let mut operands: Operands<'_> = smallvec![address];
             if !p.eat_punct("]")? {
                 loop {
                     operands.push(label(p, graph, "indirectbr destination")?);
@@ -802,13 +806,13 @@ fn operation(
         Opcode::Phi => {
             parsed.fast_math_flags = fast_math_flags(p)?;
             let ty = context_type(p, graph)?;
-            let mut operands = Vec::new();
+            let mut operands: Operands<'_> = Operands::new();
             // A phi of an unreachable block may have no incoming value.
             while p.is_punct("[") {
                 p.expect("[")?;
-                let value = p.skip_value()?.into_owned();
+                let value = p.skip_value()?;
                 p.expect(",")?;
-                let block = p.skip_value()?.into_owned();
+                let block = p.skip_value()?;
                 p.expect("]")?;
                 operands.push((ty, value));
                 operands.push((TypeRef::LABEL, block));
@@ -852,10 +856,10 @@ fn operation(
                 }
                 _ => return Err(p.error("icmp requires integer or pointer operands")),
             };
-            let left = p.skip_value()?.into_owned();
+            let left = p.skip_value()?;
             p.expect(",")?;
-            let right = p.skip_value()?.into_owned();
-            (Some(result), vec![(ty, left), (ty, right)])
+            let right = p.skip_value()?;
+            (Some(result), smallvec![(ty, left), (ty, right)])
         }
         Opcode::FCmp => {
             let flags = fast_math_flags(p)?;
@@ -868,10 +872,10 @@ fn operation(
             let result = floating_comparison_type(graph.types(), graph.ty(ty))
                 .ok_or_else(|| p.error("fcmp requires floating operands"))?;
             let result = graph.intern(result);
-            let left = p.skip_value()?.into_owned();
+            let left = p.skip_value()?;
             p.expect(",")?;
-            let right = p.skip_value()?.into_owned();
-            (Some(result), vec![(ty, left), (ty, right)])
+            let right = p.skip_value()?;
+            (Some(result), smallvec![(ty, left), (ty, right)])
         }
         Opcode::FNeg => {
             parsed.fast_math_flags = fast_math_flags(p)?;
@@ -879,7 +883,7 @@ fn operation(
             if !floating_type(graph.types(), graph.ty(operand.0)) {
                 return Err(p.error("fneg requires floating operand"));
             }
-            (Some(operand.0), vec![operand])
+            (Some(operand.0), smallvec![operand])
         }
         Opcode::FAdd | Opcode::FSub | Opcode::FMul | Opcode::FDiv | Opcode::FRem => {
             parsed.fast_math_flags = fast_math_flags(p)?;
@@ -887,10 +891,10 @@ fn operation(
             if !floating_type(graph.types(), graph.ty(ty)) {
                 return Err(p.error("floating arithmetic requires floating operands"));
             }
-            let left = p.skip_value()?.into_owned();
+            let left = p.skip_value()?;
             p.expect(",")?;
-            let right = p.skip_value()?.into_owned();
-            (Some(ty), vec![(ty, left), (ty, right)])
+            let right = p.skip_value()?;
+            (Some(ty), smallvec![(ty, left), (ty, right)])
         }
         Opcode::Select => {
             parsed.fast_math_flags = fast_math_flags(p)?;
@@ -905,15 +909,15 @@ fn operation(
             if !(condition.0 == TypeRef::I1 || vector_condition) || yes.0 != no.0 {
                 return Err(p.error("select operand types are invalid"));
             }
-            (Some(yes.0), vec![condition, yes, no])
+            (Some(yes.0), smallvec![condition, yes, no])
         }
         Opcode::Freeze => {
             let value = typed_value(p, graph)?;
-            (Some(value.0), vec![value])
+            (Some(value.0), smallvec![value])
         }
         Opcode::ExtractValue | Opcode::InsertValue => {
             let aggregate = typed_value(p, graph)?;
-            let mut operands = vec![aggregate.clone()];
+            let mut operands: Operands<'_> = smallvec![aggregate.clone()];
             if opcode == Opcode::InsertValue {
                 p.expect(",")?;
                 operands.push(typed_value(p, graph)?);
@@ -946,7 +950,7 @@ fn operation(
             } else {
                 3
             };
-            let mut operands = Vec::new();
+            let mut operands: Operands<'_> = Operands::new();
             for index in 0..count {
                 if index > 0 {
                     p.expect(",")?;
@@ -1019,7 +1023,7 @@ fn operation(
             let source = typed_value(p, graph)?;
             p.expect("to")?;
             let ty = context_type(p, graph)?;
-            (Some(ty), vec![source])
+            (Some(ty), smallvec![source])
         }
         Opcode::GetElementPtr => {
             let (inbounds, nusw, nuw) = gep_flags(p)?;
@@ -1036,7 +1040,7 @@ fn operation(
                 },
                 _ => unreachable!(),
             };
-            let mut operands = vec![base];
+            let mut operands: Operands<'_> = smallvec![base];
             while p.eat_punct(",")? {
                 if at_attachment(p) {
                     comma_eaten = true;
@@ -1094,7 +1098,7 @@ fn operation(
             }
             let first = if opcode == Opcode::Load {
                 let ty = context_type(p, graph)?;
-                (ty, Vec::new())
+                (ty, Spelling::default())
             } else {
                 typed_value(p, graph)?
             };
@@ -1124,15 +1128,15 @@ fn operation(
                 }),
             });
             if opcode == Opcode::Load {
-                (Some(first.0), vec![pointer])
+                (Some(first.0), smallvec![pointer])
             } else {
-                (None, vec![first, pointer])
+                (None, smallvec![first, pointer])
             }
         }
         Opcode::CatchSwitch | Opcode::CatchPad | Opcode::CleanupPad => {
             p.expect("within")?;
-            let parent = p.skip_value()?.into_owned();
-            let mut operands = vec![(TypeRef::TOKEN, parent)];
+            let parent = p.skip_value()?;
+            let mut operands: Operands<'_> = smallvec![(TypeRef::TOKEN, parent)];
             p.expect("[")?;
             if !p.eat_punct("]")? {
                 loop {
@@ -1162,16 +1166,16 @@ fn operation(
         }
         Opcode::CatchRet => {
             p.expect("from")?;
-            let pad = p.skip_value()?.into_owned();
+            let pad = p.skip_value()?;
             p.expect("to")?;
             let destination = label(p, graph, "catchret destination")?;
-            (None, vec![(TypeRef::TOKEN, pad), destination])
+            (None, smallvec![(TypeRef::TOKEN, pad), destination])
         }
         Opcode::CleanupRet => {
             p.expect("from")?;
-            let pad = p.skip_value()?.into_owned();
+            let pad = p.skip_value()?;
             p.expect("unwind")?;
-            let mut operands = vec![(TypeRef::TOKEN, pad)];
+            let mut operands: Operands<'_> = smallvec![(TypeRef::TOKEN, pad)];
             if eat_word(p, "to")? {
                 p.expect("caller")?;
             } else {
@@ -1179,12 +1183,12 @@ fn operation(
             }
             (None, operands)
         }
-        Opcode::Resume => (None, vec![typed_value(p, graph)?]),
+        Opcode::Resume => (None, smallvec![typed_value(p, graph)?]),
         Opcode::LandingPad => {
             let ty = context_type(p, graph)?;
             let mut cleanup = false;
             let mut clauses = Vec::new();
-            let mut operands = Vec::new();
+            let mut operands: Operands<'_> = Operands::new();
             loop {
                 let kind = match word(p) {
                     Some("cleanup") => {
@@ -1210,7 +1214,7 @@ fn operation(
             let pointer = typed_value(p, graph)?;
             p.expect(",")?;
             let ty = context_type(p, graph)?;
-            (Some(ty), vec![pointer])
+            (Some(ty), smallvec![pointer])
         }
         Opcode::Fence => {
             let (scope, orderings) = atomic_suffix(p, 1)?;
@@ -1219,7 +1223,7 @@ fn operation(
                 ordering: orderings[0],
                 sync_scope: None,
             });
-            (None, Vec::new())
+            (None, Operands::new())
         }
         Opcode::CmpXchg => {
             let mut weak = false;
@@ -1260,7 +1264,7 @@ fn operation(
                 sync_scope: None,
                 alignment,
             });
-            (Some(result), vec![pointer, old, new])
+            (Some(result), smallvec![pointer, old, new])
         }
         Opcode::AtomicRmw => {
             let mut volatile = false;
@@ -1303,7 +1307,7 @@ fn operation(
                 },
                 alignment,
             });
-            (Some(value.0), vec![pointer, value])
+            (Some(value.0), smallvec![pointer, value])
         }
         Opcode::Alloca => {
             let mut inalloca = false;
@@ -1417,10 +1421,10 @@ fn operation(
             {
                 return Err(p.error("integer arithmetic requires an integer type"));
             }
-            let left = p.skip_value()?.into_owned();
+            let left = p.skip_value()?;
             p.expect(",")?;
-            let right = p.skip_value()?.into_owned();
-            (Some(ty), vec![(ty, left), (ty, right)])
+            let right = p.skip_value()?;
+            (Some(ty), smallvec![(ty, left), (ty, right)])
         }
         _ => return Err(p.error(format!("unsupported value opcode: {:?}", parsed.opcode))),
     };

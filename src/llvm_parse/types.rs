@@ -78,7 +78,7 @@ struct Parser<'a> {
     names: Vec<TypeName>,
 }
 
-impl Parser<'_> {
+impl<'a> Parser<'a> {
     fn rest(&self) -> &[u8] {
         &self.input[self.pos..]
     }
@@ -140,14 +140,14 @@ impl Parser<'_> {
         self.pos += n;
         Ok(value)
     }
-    fn word(&mut self) -> String {
+    fn word(&mut self) -> &'a str {
         self.ws();
         let n = self
             .rest()
             .iter()
             .take_while(|b| b.is_ascii_alphanumeric() || matches!(*b, b'_' | b'.' | b'$' | b'-'))
             .count();
-        let word = ascii(&self.rest()[..n]).to_string();
+        let word = ascii(&self.input[self.pos..self.pos + n]);
         self.pos += n;
         word
     }
@@ -248,7 +248,7 @@ impl Parser<'_> {
             Type::Named(name)
         } else {
             let word = self.word();
-            match word.as_str() {
+            match word {
                 "void" => Type::Void,
                 "label" => Type::Label,
                 "metadata" => Type::Metadata,

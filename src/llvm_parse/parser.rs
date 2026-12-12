@@ -12,6 +12,7 @@ use super::scanner::{IntegerText, Scanner, Token};
 use super::types::AddressSpaces;
 use super::{ParseError, error};
 use crate::llvm_ir::{Type, TypeName, TypeRef, TypeTable};
+use smallvec::SmallVec;
 
 pub(super) type PResult<T> = Result<T, ParseError>;
 
@@ -502,7 +503,7 @@ impl<'a> Parser<'a> {
 
     /// From an opening bracket to the one that closes it.
     pub fn skip_group(&mut self) -> PResult<()> {
-        let mut open: Vec<&'static str> = Vec::new();
+        let mut open: SmallVec<[&'static str; 8]> = SmallVec::new();
         loop {
             let closing = match self.t {
                 Token::Punct("(") => Some(")"),

@@ -30,6 +30,8 @@ use crate::llvm_parse::{
     AddressSpaces, decode_llvm_bytes,
     parse_type_with_address_spaces as parse_source_type_with_address_spaces, quoted_name_end,
 };
+use smallvec::SmallVec;
+use std::borrow::Cow;
 
 mod front;
 mod globals;
@@ -70,19 +72,19 @@ fn parse_context_type(
     Ok((ty, consumed))
 }
 
-fn context_typed_value(
-    text: &[u8],
+fn context_typed_value<'a>(
+    text: &'a [u8],
     line: usize,
     spaces: AddressSpaces,
     graph: &mut Module,
-) -> Result<TypedOperand, ParseError> {
+) -> Result<TypedOperand<'a>, ParseError> {
     let (ty, consumed) =
         parse_context_type(text, spaces, graph).map_err(|err| error(line, err.to_string()))?;
     let value = text[consumed..].trim_ascii();
     if value.is_empty() {
         return Err(error(line, "expected one LLVM value"));
     }
-    Ok((ty, value.to_vec()))
+    Ok((ty, Cow::Borrowed(value)))
 }
 
 fn parsed_definition_name(
@@ -140,7 +142,12 @@ fn source_value_name(
     }
 }
 
-type TypedOperand = (TypeRef, Vec<u8>);
+/// A value as the text spells it: a piece of the text, or owned where the text breaks it with a
+/// line end or a comment.
+type Spelling<'a> = Cow<'a, [u8]>;
+type TypedOperand<'a> = (TypeRef, Spelling<'a>);
+/// The operands of one instruction; most have up to three.
+type Operands<'a> = SmallVec<[TypedOperand<'a>; 3]>;
 
 struct ParsedHeader {
     name: ValueName,
@@ -158,11 +165,11 @@ struct ParsedHeader {
     attribute_groups: Vec<u64>,
 }
 
-struct ParsedInstruction {
+struct ParsedInstruction<'a> {
     name: Option<ValueName>,
     opcode: Opcode,
     result_type: Option<TypeRef>,
-    operands: Vec<TypedOperand>,
+    operands: Operands<'a>,
     flags: IntegerFlags,
     fast_math_flags: FastMathFlags,
     cast_flags: CastFlags,
@@ -180,29 +187,39 @@ struct ParsedInstruction {
     alloca_properties: Option<AllocaProperties>,
     call_properties: Option<CallProperties>,
     call_attribute_groups: Vec<u64>,
-    metadata: Vec<(MetadataName, Vec<u8>)>,
+    metadata: SmallVec<[(MetadataName, Spelling<'a>); 2]>,
 }
 
 struct PendingInstruction {
     id: InstructionId,
-    operands: Vec<TypedOperand>,
+    /// Where its operands start in [`PendingFunction::operands`], and how many there are.
+    first_operand: u32,
+    operand_count: u32,
     line: usize,
 }
 
 /// The local names of a function, shared by what refers to them until the module is complete.
 type Locals = std::rc::Rc<HashMap<ValueName, ValueId>>;
 
-struct PendingFunction {
+impl PendingInstruction {
+    fn operands<'f, 'a>(&self, function: &'f [TypedOperand<'a>]) -> &'f [TypedOperand<'a>] {
+        &function[self.first_operand as usize..][..self.operand_count as usize]
+    }
+}
+
+struct PendingFunction<'a> {
     named: Locals,
     instructions: Vec<PendingInstruction>,
-    debug_records: Vec<PendingDebugRecord>,
+    /// The operands of all instructions, one after the other.
+    operands: Vec<TypedOperand<'a>>,
+    debug_records: Vec<PendingDebugRecord<'a>>,
     /// The named types defined when it was read (`text_order`).
     types: usize,
 }
 
-struct PendingDebugRecord {
+struct PendingDebugRecord<'a> {
     id: DebugRecordId,
-    arguments: Vec<Vec<u8>>,
+    arguments: SmallVec<[Spelling<'a>; 4]>,
     line: usize,
 }
 
@@ -264,7 +281,7 @@ fn parse_use_list_order(
             line,
             spaces,
         )?;
-        ParsedUseListTarget::Value(ty, value)
+        ParsedUseListTarget::Value(ty, value.into_owned())
     };
     let order = fields
         .last()
@@ -329,7 +346,7 @@ fn intrinsic_type_suffix(types: &TypeTable, ty: &Type) -> String {
 
 fn infer_intrinsic_declarations(
     graph: &mut Module,
-    functions: &[PendingFunction],
+    functions: &[PendingFunction<'_>],
     globals: &mut HashMap<ValueName, ValueId>,
 ) -> Result<HashMap<InstructionId, ValueId>, ParseError> {
     struct Signature {
@@ -345,7 +362,7 @@ fn infer_intrinsic_declarations(
             let Some(properties) = instruction.call_properties() else {
                 continue;
             };
-            let Some((_, spelling)) = pending.operands.first() else {
+            let Some((_, spelling)) = pending.operands(&function.operands).first() else {
                 continue;
             };
             let Some(name) = spelling.strip_prefix(b"@") else {
@@ -1226,19 +1243,19 @@ fn resolve_metadata_operand(
     Ok(graph.metadata_as_value(wrapper).unwrap().value)
 }
 
-fn typed_value_with_address_spaces(
+fn typed_value_with_address_spaces<'a>(
     types: &mut TypeTable,
-    text: &[u8],
+    text: &'a [u8],
     line: usize,
     address_spaces: AddressSpaces,
-) -> Result<TypedOperand, ParseError> {
+) -> Result<TypedOperand<'a>, ParseError> {
     let (ty, consumed) = parse_graph_type(types, text, address_spaces)
         .map_err(|err| error(line, err.to_string()))?;
     let value = text[consumed..].trim_ascii();
     if value.is_empty() {
         return Err(error(line, "expected one LLVM value"));
     }
-    Ok((ty, value.to_vec()))
+    Ok((ty, Cow::Borrowed(value)))
 }
 
 fn floating_type(types: &TypeTable, ty: &Type) -> bool {
@@ -1681,7 +1698,7 @@ fn resolve_constant_inner(
         _ => return Err(error(line, "unsupported constant")),
     };
     let fields = if contents.trim_ascii().is_empty() {
-        Vec::new()
+        SmallVec::new()
     } else {
         split_top_level(contents, b',')
     };
@@ -1709,7 +1726,7 @@ fn resolve_constant_inner(
 
 /// The elements of a struct constant, `{ ... }` or `<{ ... }>`, and whether it is the packed
 /// spelling.
-fn struct_constant_elements(spelling: &[u8]) -> Option<(Vec<&[u8]>, bool)> {
+fn struct_constant_elements(spelling: &[u8]) -> Option<(SmallVec<[&[u8]; 16]>, bool)> {
     let (contents, packed) = if let Some(contents) = spelling
         .strip_prefix(b"<{")
         .and_then(|text| text.strip_suffix(b"}>"))
@@ -1722,7 +1739,7 @@ fn struct_constant_elements(spelling: &[u8]) -> Option<(Vec<&[u8]>, bool)> {
         (contents, false)
     };
     let elements = if contents.trim_ascii().is_empty() {
-        Vec::new()
+        SmallVec::new()
     } else {
         split_top_level(contents, b',')
             .into_iter()
@@ -1799,12 +1816,12 @@ fn check_opaque_struct_constant(
     Ok(())
 }
 
-fn parse_constant_cast_parts(
+fn parse_constant_cast_parts<'a>(
     types: &mut TypeTable,
-    arguments: &[u8],
+    arguments: &'a [u8],
     line: usize,
     spaces: AddressSpaces,
-) -> Result<(TypedOperand, TypeRef), ParseError> {
+) -> Result<(TypedOperand<'a>, TypeRef), ParseError> {
     let contents = arguments
         .strip_prefix(b"(")
         .and_then(|text| text.strip_suffix(b")"))
@@ -1821,12 +1838,12 @@ fn parse_constant_cast_parts(
     Ok((source, destination_type))
 }
 
-fn parse_gep_constant_parts(
+fn parse_gep_constant_parts<'a>(
     types: &mut TypeTable,
-    spelling: &[u8],
+    spelling: &'a [u8],
     line: usize,
     spaces: AddressSpaces,
-) -> Result<(GepProperties, Vec<TypedOperand>), ParseError> {
+) -> Result<(GepProperties, Vec<TypedOperand<'a>>), ParseError> {
     let mut parse_type = |text: &[u8]| parse_graph_type(types, text, spaces);
     let rest = spelling
         .strip_prefix(b"getelementptr")
@@ -1896,7 +1913,7 @@ fn parse_gep_constant_parts(
         if value_text.is_empty() {
             return Err(error(line, "missing GEP operand"));
         }
-        operands.push((operand_type, value_text.to_vec()));
+        operands.push((operand_type, Cow::Borrowed(value_text)));
     }
     Ok((
         GepProperties {
@@ -2137,7 +2154,7 @@ fn parse_module_impl(
 fn resolve_operands(
     graph: &mut Module,
     global_names: &mut HashMap<ValueName, ValueId>,
-    pending_functions: Vec<PendingFunction>,
+    pending_functions: Vec<PendingFunction<'_>>,
     pending_globals: Vec<PendingGlobal>,
     pending_indirect_symbols: Vec<PendingIndirectSymbol>,
     mut pending_metadata_values: Vec<PendingMetadataValue>,
@@ -2186,6 +2203,7 @@ fn resolve_operands(
     for PendingFunction {
         named,
         instructions,
+        operands,
         debug_records,
         types,
     } in pending_functions
@@ -2198,11 +2216,14 @@ fn resolve_operands(
         let mut defined = HashSet::default();
         let mut begun = HashSet::default();
         let mut forward = Vec::new();
-        for PendingInstruction { id, operands, line } in instructions {
+        for pending in instructions {
+            let PendingInstruction { id, line, .. } = pending;
             text_order::set_line(line);
             begun.insert(graph.instruction(id).unwrap().parent);
             let slots = graph.instruction(id).unwrap().operands().to_vec();
-            for (slot, (expected, spelling)) in slots.into_iter().zip(operands) {
+            for (slot, &(expected, ref spelling)) in
+                slots.into_iter().zip(pending.operands(&operands))
+            {
                 let expected = graph
                     .prepare_type(expected)
                     .map_err(|err| error(line, format!("{err:?}")))?;
@@ -2230,7 +2251,7 @@ fn resolve_operands(
                             variadic: false,
                         })
                     });
-                    let assembly = parse_inline_asm(&spelling, line)?;
+                    let assembly = parse_inline_asm(spelling, line)?;
                     let asm = graph
                         .add_inline_asm(function_type, properties.address_space, assembly)
                         .map_err(|err| error(line, format!("{err:?}")))?;
@@ -2245,7 +2266,7 @@ fn resolve_operands(
                         global_names,
                         &named,
                         scope,
-                        &spelling,
+                        spelling,
                         line,
                         &mut pending_metadata_values,
                     )?
@@ -2257,7 +2278,7 @@ fn resolve_operands(
                 } else if expected == TypeRef::LABEL {
                     return Err(error(line, "block operand must name a block"));
                 } else {
-                    resolve_constant(graph, global_names, expected, &spelling, line)?
+                    resolve_constant(graph, global_names, expected, spelling, line)?
                 };
                 if graph.value(value).unwrap().ty != expected {
                     return Err(error(
@@ -2352,7 +2373,7 @@ fn resolve_operands(
 fn finish_module(
     mut graph: Module,
     mut global_names: HashMap<ValueName, ValueId>,
-    pending_functions: Vec<PendingFunction>,
+    pending_functions: Vec<PendingFunction<'_>>,
     pending_globals: Vec<PendingGlobal>,
     pending_indirect_symbols: Vec<PendingIndirectSymbol>,
     pending_metadata_values: Vec<PendingMetadataValue>,
