@@ -473,21 +473,8 @@ func @copied cold {
 // .type	copied,@function
 // copied:
 // 	.cfi_startproc
-// 	movups	(%rsi), %xmm0
-// 	movups	%xmm0, (%rdi)
-// 	movups	16(%rsi), %xmm0
-// 	movups	%xmm0, 16(%rdi)
-// 	movups	32(%rsi), %xmm0
-// 	movups	%xmm0, 32(%rdi)
-// 	movups	48(%rsi), %xmm0
-// 	movups	%xmm0, 48(%rdi)
-// 	movups	64(%rsi), %xmm0
-// 	movups	%xmm0, 64(%rdi)
-// 	movups	80(%rsi), %xmm0
-// 	movups	%xmm0, 80(%rdi)
-// 	movl	96(%rsi), %esi
-// 	movl	%esi, 96(%rdi)
-// 	retq
+// 	movl	$100, %edx
+// 	jmp	memcpy@PLT
 // .Lfunc_end6:
 // .size	copied, .Lfunc_end6-copied
 // 	.cfi_endproc

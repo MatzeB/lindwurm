@@ -53,6 +53,13 @@ cases for 40% of its range instead of 10%, as with `optsize`. A sparser
 switch becomes compares: somewhat more code, and much less read-only data,
 four bytes for each value of the range.
 
+**Instruction forms.** In a cold function selection takes these choices of
+`optsize`: memory intrinsics are expanded to half as many stores before a
+call is shorter, a wide division is not guarded by a test for narrow
+operands, a select of expensive arms does not become a branch, and an
+indirect call reads its target from memory where the CPU would rather have
+it in a register.
+
 ## What is left
 
 - The instruction forms in cold blocks of warm functions. LLVM decides these
