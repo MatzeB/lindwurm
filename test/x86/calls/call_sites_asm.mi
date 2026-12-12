@@ -1,0 +1,365 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=full
+// The call-site tables of call_sites.ll: in one_cleanup the first two invokes
+// take one entry over the nounwind call between them, the call without a
+// landing pad its own; in two_actions the entries lead to one block and
+// differ in the action; in two_values one landing pad moves a value into
+// place and keeps its block.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@_ZTIi = external constant ptr
+@cleaned = external global i32
+declare void @step(i32)
+declare void @quiet() nounwind
+declare i32 @__gxx_personality_v0(...)
+declare i32 @llvm.eh.typeid.for.p0(ptr)
+declare ptr @__cxa_begin_catch(ptr)
+declare void @__cxa_end_catch()
+declare void @one_cleanup()
+declare i32 @two_actions()
+declare void @two_values(i32)
+}
+g = import generic
+func @one_cleanup {
+  personality ptr @__gxx_personality_v0
+  ^entry(%0:state):
+    %step:llvm<ptr> = g.global [@step]
+    %1:llvm<i32> = g.iconst [1]
+    %2:llvm<{ ptr, i32 }> = g.arbitrary [state]
+    %quiet:llvm<ptr> = g.global [@quiet]
+    %3:llvm<i32> = g.iconst [2]
+    %4:llvm<i32> = g.iconst [3]
+    %5:llvm<i32> = g.iconst [4]
+    %cleaned:llvm<ptr> = g.global [@cleaned]
+    %6:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %step, %1, %0
+    > ^a %6
+    > ^cleanup.pad %6, %2
+  ^a(%7:state):
+    %8:state = g.call [function_type=llvm<"void ()">] %quiet, %7
+    %9:llvm<{ ptr, i32 }> = g.arbitrary [state]
+    %10:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %step, %3, %8
+    > ^b %10
+    > ^cleanup.pad.0 %10, %9
+  ^b(%11:state):
+    %12:state = g.call [function_type=llvm<"void (i32)">] %step, %4, %11
+    %13:llvm<{ ptr, i32 }> = g.arbitrary [state]
+    %14:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %step, %5, %12
+    > ^c %14
+    > ^cleanup.pad.1 %14, %13
+  ^c(%15:state):
+    %16:state = g.call [function_type=llvm<"void ()">] %quiet, %15
+    g.return
+    > ^exit %16
+  ^cleanup.pad(%17:state, %18:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^cleanup %17, %18
+  ^cleanup.pad.0(%19:state, %20:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^cleanup %19, %20
+  ^cleanup.pad.1(%21:state, %22:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^cleanup %21, %22
+  ^cleanup(%23:state, %pad:llvm<{ ptr, i32 }>):
+    %n:llvm<i32>, %24:state = g.load %cleaned, %23
+    %next:llvm<i32> = g.add %n, %1
+    %25:state = g.store %next, %cleaned, %24
+    g.resume %pad, %25
+  ^exit(%26:state):
+}
+// ```output
+// .text
+// .globl	one_cleanup
+// .p2align	4, 0x90
+// .type	one_cleanup,@function
+// one_cleanup:
+// .Lfunc_begin0:
+// 	.cfi_startproc
+// 	.cfi_personality 155, DW.ref.__gxx_personality_v0
+// 	.cfi_lsda 27, .Lexception0
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movl	$1, %edi
+// .Leh0_1:
+// 	callq	step@PLT
+// .Leh0_2:
+// 	callq	quiet@PLT
+// 	movl	$2, %edi
+// .Leh0_3:
+// 	callq	step@PLT
+// .Leh0_4:
+// 	movl	$3, %edi
+// 	callq	step@PLT
+// 	movl	$4, %edi
+// .Leh0_5:
+// 	callq	step@PLT
+// .Leh0_6:
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	jmp	quiet@PLT
+// .LBB0_4:
+// 	.cfi_def_cfa_offset 16
+// 	movq	cleaned@GOTPCREL(%rip), %rcx
+// 	incl	(%rcx)
+// 	movq	%rax, %rdi
+// 	callq	_Unwind_Resume@PLT
+// 	ud2
+// .Lfunc_end0:
+// .size	one_cleanup, .Lfunc_end0-one_cleanup
+// 	.cfi_endproc
+// .section	.gcc_except_table,"a",@progbits
+// 	.p2align	2, 0x0
+// GCC_except_table0:
+// .Lexception0:
+// 	.byte	255
+// 	.byte	255
+// 	.byte	1
+// 	.uleb128 .Lcst_end0-.Lcst_begin0
+// .Lcst_begin0:
+// 	.uleb128 .Leh0_1-.Lfunc_begin0
+// 	.uleb128 .Leh0_4-.Leh0_1
+// 	.uleb128 .LBB0_4-.Lfunc_begin0
+// 	.uleb128 0
+// 	.uleb128 .Leh0_4-.Lfunc_begin0
+// 	.uleb128 .Leh0_5-.Leh0_4
+// 	.byte	0
+// 	.uleb128 0
+// 	.uleb128 .Leh0_5-.Lfunc_begin0
+// 	.uleb128 .Leh0_6-.Leh0_5
+// 	.uleb128 .LBB0_4-.Lfunc_begin0
+// 	.uleb128 0
+// 	.uleb128 .Leh0_6-.Lfunc_begin0
+// 	.uleb128 .Lfunc_end0-.Leh0_6
+// 	.byte	0
+// 	.uleb128 0
+// .Lcst_end0:
+// ```
+func @two_actions {
+  personality ptr @__gxx_personality_v0
+  ^entry(%0:state):
+    %step:llvm<ptr> = g.global [@step]
+    %1:llvm<i32> = g.iconst [1]
+    %2:llvm<{ ptr, i32 }> = g.arbitrary [state]
+    %3:llvm<i32> = g.iconst [2]
+    %4:llvm<i32> = g.iconst [0]
+    %_ZTIi:llvm<ptr> = g.global [@_ZTIi]
+    %__cxa_begin_catch:llvm<ptr> = g.global [@__cxa_begin_catch]
+    %__cxa_end_catch:llvm<ptr> = g.global [@__cxa_end_catch]
+    %cleaned:llvm<ptr> = g.global [@cleaned]
+    %5:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %step, %1, %0
+    > ^a %5
+    > ^catching.pad %5, %2
+  ^a(%6:state):
+    %7:llvm<{ ptr, i32 }> = g.arbitrary [state]
+    %8:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %step, %3, %6
+    > ^b %8
+    > ^cleaning.pad %8, %7
+  ^b(%9:state):
+    g.return
+    > ^exit %9, %4
+  ^catching.pad(%10:state, %11:llvm<{ ptr, i32 }>) landing_pad(catch @_ZTIi):
+    g.br
+    > ^catching %10
+  ^catching(%12:state):
+    g.br
+    > ^landed %12, %11
+  ^cleaning.pad(%13:state, %14:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^cleaning %13
+  ^cleaning(%15:state):
+    g.br
+    > ^landed %15, %14
+  ^landed(%16:state, %pad:llvm<{ ptr, i32 }>):
+    %int:llvm<i32>, %17:state = g.builtin_call [callee_name="llvm.eh.typeid.for.p0", function_type=llvm<"i32 (ptr)">] %_ZTIi, %16
+    %selector:llvm<i32> = g.extract_value [indices=(1)] %pad
+    %is_int:llvm<i1> = g.icmp [pred=$g.eq] %selector, %int
+    g.br [probabilities=(0x40000000, 0x40000000)] %is_int
+    > ^caught %17
+    > ^out %17
+  ^caught(%18:state):
+    %exception:llvm<ptr> = g.extract_value [indices=(0)] %pad
+    %object:llvm<ptr>, %19:state = g.call [function_type=llvm<"ptr (ptr)">] %__cxa_begin_catch, %exception, %18
+    %20:state = g.call [function_type=llvm<"void ()">] %__cxa_end_catch, %19
+    g.return
+    > ^exit %20, %1
+  ^out(%21:state):
+    %n:llvm<i32>, %22:state = g.load %cleaned, %21
+    %next:llvm<i32> = g.add %n, %1
+    %23:state = g.store %next, %cleaned, %22
+    g.resume %pad, %23
+  ^exit(%24:state, %25:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	two_actions
+// .p2align	4, 0x90
+// .type	two_actions,@function
+// two_actions:
+// .Lfunc_begin1:
+// 	.cfi_startproc
+// 	.cfi_personality 155, DW.ref.__gxx_personality_v0
+// 	.cfi_lsda 27, .Lexception1
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movl	$1, %edi
+// .Leh1_1:
+// 	callq	step@PLT
+// .Leh1_2:
+// 	movl	$2, %edi
+// .Leh1_3:
+// 	callq	step@PLT
+// .Leh1_4:
+// 	xorl	%eax, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB1_3:
+// 	.cfi_def_cfa_offset 16
+// 	cmpl	$1, %edx
+// 	je	.LBB1_5
+// 	movq	cleaned@GOTPCREL(%rip), %rcx
+// 	incl	(%rcx)
+// 	movq	%rax, %rdi
+// 	callq	_Unwind_Resume@PLT
+// 	ud2
+// .LBB1_5:
+// 	movq	%rax, %rdi
+// 	callq	__cxa_begin_catch@PLT
+// 	callq	__cxa_end_catch@PLT
+// 	movl	$1, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end1:
+// .size	two_actions, .Lfunc_end1-two_actions
+// 	.cfi_endproc
+// .section	.gcc_except_table,"a",@progbits
+// 	.p2align	2, 0x0
+// GCC_except_table1:
+// .Lexception1:
+// 	.byte	255
+// 	.byte	155
+// 	.uleb128 .Lttbase1-.Lttbaseref1
+// .Lttbaseref1:
+// 	.byte	1
+// 	.uleb128 .Lcst_end1-.Lcst_begin1
+// .Lcst_begin1:
+// 	.uleb128 .Leh1_1-.Lfunc_begin1
+// 	.uleb128 .Leh1_2-.Leh1_1
+// 	.uleb128 .LBB1_3-.Lfunc_begin1
+// 	.uleb128 1
+// 	.uleb128 .Leh1_3-.Lfunc_begin1
+// 	.uleb128 .Leh1_4-.Leh1_3
+// 	.uleb128 .LBB1_3-.Lfunc_begin1
+// 	.uleb128 0
+// 	.uleb128 .Leh1_4-.Lfunc_begin1
+// 	.uleb128 .Lfunc_end1-.Leh1_4
+// 	.byte	0
+// 	.uleb128 0
+// .Lcst_end1:
+// 	.sleb128 1
+// 	.sleb128 0
+// 	.p2align	2, 0x0
+// 	.long	.L_ZTIi.DW.stub-.
+// .Lttbase1:
+// ```
+func @two_values {
+  personality ptr @__gxx_personality_v0
+  ^entry(%0:state, %x:llvm<i32>):
+    %step:llvm<ptr> = g.global [@step]
+    %1:llvm<i32> = g.iconst [1]
+    %2:llvm<{ ptr, i32 }> = g.arbitrary [state]
+    %3:llvm<i32> = g.iconst [2]
+    %4:llvm<i32> = g.iconst [7]
+    %cleaned:llvm<ptr> = g.global [@cleaned]
+    %5:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %step, %1, %0
+    > ^a %5
+    > ^first.pad %5, %2
+  ^a(%6:state):
+    %7:llvm<{ ptr, i32 }> = g.arbitrary [state]
+    %8:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %step, %3, %6
+    > ^b %8
+    > ^second.pad %8, %7
+  ^b(%9:state):
+    g.return
+    > ^exit %9
+  ^first.pad(%10:state, %11:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^first %10
+  ^first(%12:state):
+    g.br
+    > ^cleanup %12, %11, %x
+  ^second.pad(%13:state, %14:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^second %13
+  ^second(%15:state):
+    g.br
+    > ^cleanup %15, %14, %4
+  ^cleanup(%16:state, %pad:llvm<{ ptr, i32 }>, %by:llvm<i32>):
+    %n:llvm<i32>, %17:state = g.load %cleaned, %16
+    %next:llvm<i32> = g.add %n, %by
+    %18:state = g.store %next, %cleaned, %17
+    g.resume %pad, %18
+  ^exit(%19:state):
+}
+// ```output
+// .text
+// .globl	two_values
+// .p2align	4, 0x90
+// .type	two_values,@function
+// two_values:
+// .Lfunc_begin2:
+// 	.cfi_startproc
+// 	.cfi_personality 155, DW.ref.__gxx_personality_v0
+// 	.cfi_lsda 27, .Lexception2
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movl	%edi, (%rsp)
+// 	movl	$1, %edi
+// .Leh2_1:
+// 	callq	step@PLT
+// .Leh2_2:
+// 	movl	$2, %edi
+// .Leh2_3:
+// 	callq	step@PLT
+// .Leh2_4:
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB2_3:
+// 	.cfi_def_cfa_offset 16
+// 	movl	(%rsp), %ecx
+// .LBB2_4:
+// 	movq	cleaned@GOTPCREL(%rip), %rdx
+// 	addl	%ecx, (%rdx)
+// 	movq	%rax, %rdi
+// 	callq	_Unwind_Resume@PLT
+// 	ud2
+// .LBB2_5:
+// 	movl	$7, %ecx
+// 	jmp	.LBB2_4
+// .Lfunc_end2:
+// .size	two_values, .Lfunc_end2-two_values
+// 	.cfi_endproc
+// .section	.gcc_except_table,"a",@progbits
+// 	.p2align	2, 0x0
+// GCC_except_table2:
+// .Lexception2:
+// 	.byte	255
+// 	.byte	255
+// 	.byte	1
+// 	.uleb128 .Lcst_end2-.Lcst_begin2
+// .Lcst_begin2:
+// 	.uleb128 .Leh2_1-.Lfunc_begin2
+// 	.uleb128 .Leh2_2-.Leh2_1
+// 	.uleb128 .LBB2_3-.Lfunc_begin2
+// 	.uleb128 0
+// 	.uleb128 .Leh2_3-.Lfunc_begin2
+// 	.uleb128 .Leh2_4-.Leh2_3
+// 	.uleb128 .LBB2_5-.Lfunc_begin2
+// 	.uleb128 0
+// 	.uleb128 .Leh2_4-.Lfunc_begin2
+// 	.uleb128 .Lfunc_end2-.Leh2_4
+// 	.byte	0
+// 	.uleb128 0
+// .Lcst_end2:
+// ```

@@ -10,17 +10,14 @@ unwind tables (doc/x86_unwind.md), stays alive through the loop as well.
 The background is in doc/infinite_loops.md. Being generic, the operation is
 the same before and after instruction selection; emission writes the jump
 along its first edge, and leaves out the block behind the second
-(`emitted_blocks()`).
+(`emitted_blocks()` in mir/emitted_blocks.py).
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-
 from ir.ir import TERMINATOR, Block
 
 from .mioperation import ControlFlowShape, MIOperationProperties, mioperation_name
-from .returns_twice import is_dispatch
 
 LOOP_INFINITE = mioperation_name(
     "loop_infinite",
@@ -52,12 +49,3 @@ def never_reached(block: Block) -> bool:
         and source.operations[-1].name is LOOP_INFINITE
         and source.outs[1] is edge
     )
-
-
-def emitted_blocks(blocks: Iterable[Block]) -> list[Block]:
-    """The laid-out blocks that code is emitted for: not a trap nothing
-    reaches, nor the dispatch block of abnormal edges, which no instruction
-    takes (mir/returns_twice.py)."""
-    return [
-        block for block in blocks if not never_reached(block) and not is_dispatch(block)
-    ]

@@ -4,9 +4,10 @@ A function with landing pads and unwind tables gets `.cfi_personality` and
 `.cfi_lsda` and an LSDA in `.gcc_except_table`: a header, the call-site
 table, which the emitter fills in as it writes the code (`CallSite`), and
 the action records, types and exception specifications of
-`mir/exceptions.py`. Every gap between invokes that holds a call gets an
-entry without a landing pad, as a call the table does not cover would make
-the personality terminate.
+`mir/exceptions.py`. Every gap between invokes that holds a call that may
+unwind gets an entry without a landing pad, as an exception from a call the
+table does not cover makes the personality terminate. Neighbouring entries
+with one landing pad and action become one (`add_call_site()`).
 
 Encodings are those of position-independent code, as LLVM's for x86-64.
 On ELF the personality is reached through `DW.ref.<personality>`, a hidden
@@ -90,6 +91,21 @@ def is_invoke(operation: object) -> bool:
         isinstance(name, MIOperationName)
         and name.control_flow is ControlFlowShape.INVOKE
     )
+
+
+def add_call_site(call_sites: list[CallSite], site: CallSite) -> None:
+    """Append `site`, or extend the entry before it where both lead to the
+    same landing pad with the same action, or both to none. Between two
+    entries stands only code that cannot unwind, as a call that may gets an
+    entry of its own, so the code in the middle may have any entry. For
+    example `invoke a() unwind %pad`, a call of a `nounwind` function and
+    `invoke b() unwind %pad` take one entry."""
+    if call_sites:
+        last = call_sites[-1]
+        if last.pad == site.pad and last.action == site.action:
+            last.end = site.end
+            return
+    call_sites.append(site)
 
 
 def stub_name(type_info: str, private_label: Callable[[str], str]) -> str:

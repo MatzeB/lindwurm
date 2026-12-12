@@ -41,7 +41,7 @@ from typing import cast
 
 from graph.dfs import postorder
 from ir.ir import TERMINATOR, Block, Operation, Value, successor_blocks
-from mir.infinite_loops import emitted_blocks
+from mir.emitted_blocks import emitted_blocks
 from mir.mifunction import BLOCKS_LAYOUTED, MIFunction
 from mir.mioperation import (
     IS_CALL,

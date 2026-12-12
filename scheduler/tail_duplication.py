@@ -101,7 +101,7 @@ from ir.ssa_construction import (
 )
 from mir.block_address import is_block_address_branch
 from mir.branch_probability import mir_branch_probabilities
-from mir.infinite_loops import emitted_blocks
+from mir.emitted_blocks import emitted_blocks
 from mir.jump_table import block_jump_table
 from mir.mifunction import (
     BLOCKS_LAYOUTED,

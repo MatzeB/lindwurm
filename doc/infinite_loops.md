@@ -226,7 +226,7 @@ How the pitfalls above are met:
    frequencies made such loops infinite and only `bounded_weight()`'s cap
    kept that finite. The trap's block is as cold as a block after a loop
    that runs 4096 times. Emission leaves out the blocks only a never-taken
-   edge reaches (`emitted_blocks()` in mir/infinite_loops.py), and so do
+   edge reaches (`emitted_blocks()` in mir/emitted_blocks.py), and so do
    the unwind rows, which follow the emitted addresses.
 7. **Registers kept alive.** The trap carries only the caller's values of
    the callee-saved registers, which the function's unwind information has

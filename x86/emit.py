@@ -23,6 +23,7 @@ from ir.ir import (
 from ir.print import format_operation_name
 from llvm_ir.function import Function
 from llvm_ir.globals import ComdatSelectionKind, GlobalValue, is_local_linkage
+from llvm_ir.intrinsics import function_attributes
 from llvm_ir.linkage import Linkage
 from llvm_ir.metadata import MDString, MDTuple
 from llvm_ir.module import Module
@@ -30,7 +31,7 @@ from llvm_ir.target import ObjectFormat
 from llvm_ir.visibility import Visibility
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, is_arbitrary
 from mir.block_address import block_address_symbol, split_block_address_symbol
-from mir.infinite_loops import emitted_blocks
+from mir.emitted_blocks import emitted_blocks, landing_block
 from mir.jump_table import MIJumpTable, jump_tables
 from mir.mifunction import (
     BLOCKS_LAYOUTED,
@@ -124,6 +125,7 @@ from .lsda import (
     CallSite,
     LSDAPlan,
     ModuleExceptions,
+    add_call_site,
     is_invoke,
     lsda_plan,
     personality_reference,
@@ -370,6 +372,9 @@ class _EmitContext:
     call_sites: list[CallSite] = field(default_factory=list)
     gap_start: str = ""
     gap_has_call: bool = False
+    # The module's functions and variables by name, for what the LLVM
+    # declaration of a callee promises.
+    globals: Mapping[str, GlobalValue] = field(default_factory=dict)
     labels: int = 0
     # The inline assembly so far, for `${:uid}`.
     inline_asm_count: int = 0
@@ -1236,13 +1241,30 @@ def _begin_call_site(ctx: _EmitContext, operation: Operation) -> str | None:
     if ctx.lsda is None:
         return None
     if not is_invoke(operation):
-        if operation.has_trait(IS_CALL):
+        if operation.has_trait(IS_CALL) and not _cannot_unwind(ctx, operation):
             ctx.gap_has_call = True
         return None
     begin = _call_site_label(ctx)
     if ctx.gap_has_call:
-        ctx.call_sites.append(CallSite(ctx.gap_start, begin, None, 0))
+        add_call_site(ctx.call_sites, CallSite(ctx.gap_start, begin, None, 0))
     return begin
+
+
+def _cannot_unwind(ctx: _EmitContext, call: Operation) -> bool:
+    """Whether `call` names a function declared `nounwind`. An indirect call,
+    a runtime function without a declaration and `_Unwind_Resume`, which
+    unwinds this very frame again, may all unwind."""
+    for operand in cast(MIOperationName, call.name).operands_results:
+        if isinstance(operand, CallTargetOperand):
+            assert operand.name is not None
+            target = getattr(call.properties, operand.name)
+            assert isinstance(target, ConstantAddress)
+            callee = ctx.globals.get(str(target.symbol_or_stackaddress))
+            return isinstance(callee, Function) and any(
+                not attribute.is_string and attribute.name == "nounwind"
+                for attribute in function_attributes(callee)
+            )
+    return False
 
 
 def _end_call_site(ctx: _EmitContext, operation: Operation, begin: str) -> None:
@@ -1251,10 +1273,14 @@ def _end_call_site(ctx: _EmitContext, operation: Operation, begin: str) -> None:
     end = _call_site_label(ctx)
     pad = operation.block.outs[1].dest
     action = lsda.action.get(pad)
-    ctx.call_sites.append(
+    add_call_site(
+        ctx.call_sites,
         CallSite(
-            begin, end, None if action is None else _block_label(ctx, pad), action or 0
-        )
+            begin,
+            end,
+            None if action is None else _block_label(ctx, landing_block(pad)),
+            action or 0,
+        ),
     )
     ctx.gap_start = end
     ctx.gap_has_call = False
@@ -1521,7 +1547,7 @@ def _referenced_blocks(layout: list[Block]) -> set[Block]:
             referenced.add(targets[0])
         if name.control_flow is ControlFlowShape.INVOKE:
             # The call-site table names the landing pad wherever it is.
-            referenced.add(targets[1])
+            referenced.add(landing_block(targets[1]))
         if name.control_flow is ControlFlowShape.ASM_GOTO:
             # The template names its indirect targets wherever they are.
             referenced.update(targets[1:])
@@ -1754,6 +1780,11 @@ def x86_emit_function(
         cfi_rows(function) if unwind_table else None,
         lsda,
         gap_start=function_begin,
+        globals=(
+            function.module.data.symbols
+            if function.module is not None and function.module.data is not None
+            else {}
+        ),
         fp80_plan=region_plan,
         fp80_bridges=bridges,
         line_run_entry_jump=line_run_entry_jump,
@@ -1788,7 +1819,7 @@ def x86_emit_function(
     end_label = format.private_label(f"func_end{function_number}")
     out.write(f"{end_label}:\n")
     if lsda is not None and ctx.gap_has_call:
-        ctx.call_sites.append(CallSite(ctx.gap_start, end_label, None, 0))
+        add_call_site(ctx.call_sites, CallSite(ctx.gap_start, end_label, None, 0))
     out.write(format.function_size.format(name=emitted_name, end_label=end_label))
     if debug is not None and function.debug is not None and subprogram is not None:
         debug.add_function(

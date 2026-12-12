@@ -393,11 +393,26 @@ no exception table.
 llc does, and starts the function with `.Lfunc_begin<N>`. The call-site
 table lists each invoke's range with its landing pad and action, and, where
 a stretch of code between invokes or after the last one holds a call, that
-stretch with landing pad 0. llc leaves out stretches whose calls are all
-`nounwind`; we do not carry `nounwind` on calls, and an entry for such a
-stretch only costs a few bytes, while a missing entry for a call that does
-throw would make the personality terminate. Each invoke has a landing pad
-block of its own, so no two entries share a landing pad to be merged.
+stretch with landing pad 0. As in llc, a stretch whose calls all name
+functions declared `nounwind` takes none; the emitter reads that off the
+declaration of a direct call's target. Anything else counts as a call that
+may unwind: an indirect call, also one marked `nounwind` itself, as calls do
+not carry that, a runtime function without a declaration, and
+`_Unwind_Resume`, which starts by unwinding the frame that calls it. A
+missing entry for a call that does throw would make the personality
+terminate.
+
+Where an entry has the landing pad and action of the one before it, the two
+become one (`add_call_site()` of `x86/lsda.py`), and so do two without a
+landing pad. The range then covers the code in between as well. That code
+cannot unwind, or it would have an entry of its own, so it does not matter
+which entry it has. Every invoke has a landing pad block of its own, also in
+the laid-out MIR, but the pads of one `try` or of one object's scope often
+only jump to common code. Emission leaves such a pad out, and its entry
+names the block behind it (`landing_block()` of `mir/emitted_blocks.py`),
+which is how neighbours come to share one. The registers are the same either
+way, the jump transfers nothing, and the frame description is that of the
+block landed in.
 
 **Actions and types** follow LLVM's `computeActionsTable()`, `getFilterIDFor()`
 and `emitTypeInfos()` (`action_table()` in mir/exceptions.py): a cleanup
@@ -417,7 +432,8 @@ the table that do not depend on addresses next to what they describe: the
 types, filters and action records on the entry block, each landing pad's
 action on it, the landing pad of each invoke on the invoke
 (`exception_table.mi`). The emitted tables show in the `.t` assembly of
-functions with landing pads, and `cg.unwind_frames.t` runs them.
+functions with landing pads, and `cg.unwind_frames.t` and `cg.call_sites.t`
+   run them.
 
 ## Mach-O
 

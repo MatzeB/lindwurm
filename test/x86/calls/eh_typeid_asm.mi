@@ -99,9 +99,9 @@ func @dispatch {
 // .LBB0_2:
 // 	.cfi_def_cfa_offset 16
 // 	cmpl	$4, %edx
-// 	je	.LBB0_6
+// 	je	.LBB0_5
 // 	cmpl	$3, %edx
-// 	je	.LBB0_7
+// 	je	.LBB0_6
 // 	movq	%rax, %rdi
 // 	movl	%edx, (%rsp)
 // 	callq	__cxa_begin_catch@PLT
@@ -113,7 +113,7 @@ func @dispatch {
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
-// .LBB0_6:
+// .LBB0_5:
 // 	.cfi_def_cfa_offset 16
 // 	movq	%rax, %rdi
 // 	callq	__cxa_begin_catch@PLT
@@ -122,7 +122,7 @@ func @dispatch {
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
-// .LBB0_7:
+// .LBB0_6:
 // 	.cfi_def_cfa_offset 16
 // 	movq	%rax, %rdi
 // 	callq	__cxa_begin_catch@PLT
