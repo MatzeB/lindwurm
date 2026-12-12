@@ -102,6 +102,8 @@ pub(super) struct ConstantPlan {
     classes: HashMap<ValueId, SourceValue>,
     uses: HashMap<SourceValue, HashSet<OperandId>>,
     observations: Vec<(OperandId, CanonicalValue)>,
+    /// Whether `uses` was made: only `uselistorder` directives ask for it.
+    use_lists: bool,
 }
 
 enum Visit {
@@ -111,8 +113,17 @@ enum Visit {
 }
 
 impl ConstantPlan {
-    pub fn new(module: &Module, metadata: &metadata_slots::MetadataSlots) -> Result<Self, IrError> {
-        let mut plan = Self::default();
+    /// The plan of `module`'s constants; with `use_lists`, also the uses of each that
+    /// [`Self::preserves_uses`] compares.
+    pub fn new(
+        module: &Module,
+        metadata: &metadata_slots::MetadataSlots,
+        use_lists: bool,
+    ) -> Result<Self, IrError> {
+        let mut plan = Self {
+            use_lists,
+            ..Self::default()
+        };
         let mut pending = Vec::new();
         // Constants and metadata wrappers are followed only from published roots;
         // unused context graphs do not become source operands merely by existing.
@@ -292,7 +303,7 @@ impl ConstantPlan {
     ) -> Result<(), IrError> {
         let value = module.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
         let key = self.canonical(module, value)?;
-        if ordinary {
+        if ordinary && self.use_lists {
             self.observations.push((slot, key));
         }
         pending.push(Visit::Value(value));
@@ -339,6 +350,7 @@ impl ConstantPlan {
     }
 
     pub fn preserves_uses(&self, module: &Module, value: ValueId) -> Result<bool, IrError> {
+        assert!(self.use_lists, "a constant plan made without its use lists");
         // Inline assembly has no standalone address spelling for a directive;
         // its spelling belongs only in a call's callee position.
         if matches!(module.value(value)?.kind, ValueKind::InlineAsm(_)) {

@@ -22,6 +22,9 @@ struct ValuePrintContext<'a> {
     metadata: metadata_slots::MetadataSlots,
     /// Made on first use: printing only symbols never needs it.
     constants: std::cell::OnceCell<constant_plan::ConstantPlan>,
+    /// Whether the plan keeps the uses of each constant, which only `uselistorder` directives
+    /// need: a printer of values ([`ValuePrinter`]) prints none.
+    use_lists: bool,
 }
 
 impl<'a> ValuePrintContext<'a> {
@@ -29,7 +32,7 @@ impl<'a> ValuePrintContext<'a> {
         if let Some(plan) = self.constants.get() {
             return Ok(plan);
         }
-        let plan = constant_plan::ConstantPlan::new(self.module, &self.metadata)?;
+        let plan = constant_plan::ConstantPlan::new(self.module, &self.metadata, self.use_lists)?;
         Ok(self.constants.get_or_init(|| plan))
     }
 
@@ -40,6 +43,7 @@ impl<'a> ValuePrintContext<'a> {
             names: state.names,
             metadata: state.metadata,
             constants: state.constants,
+            use_lists: state.use_lists,
         }
     }
 
@@ -48,6 +52,7 @@ impl<'a> ValuePrintContext<'a> {
             names: self.names,
             metadata: self.metadata,
             constants: self.constants,
+            use_lists: self.use_lists,
         }
     }
 
@@ -60,6 +65,7 @@ impl<'a> ValuePrintContext<'a> {
             names: HashMap::default(),
             metadata,
             constants: std::cell::OnceCell::new(),
+            use_lists: true,
         };
         let mut number = 0;
         for item in module.items() {
@@ -2172,6 +2178,7 @@ pub struct PrintState {
     names: HashMap<ValueId, ValueName>,
     metadata: metadata_slots::MetadataSlots,
     constants: std::cell::OnceCell<constant_plan::ConstantPlan>,
+    use_lists: bool,
 }
 
 impl std::fmt::Debug for PrintState {
@@ -2182,9 +2189,9 @@ impl std::fmt::Debug for PrintState {
 
 impl<'a> ValuePrinter<'a> {
     pub fn new(module: &'a Module) -> Result<Self, IrError> {
-        Ok(Self {
-            context: ValuePrintContext::new(module, true)?,
-        })
+        let mut context = ValuePrintContext::new(module, true)?;
+        context.use_lists = false;
+        Ok(Self { context })
     }
 
     /// What the printer worked out, for [`Self::resume`].
