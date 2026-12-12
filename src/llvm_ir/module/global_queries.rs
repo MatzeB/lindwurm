@@ -84,7 +84,8 @@ impl Module {
     pub fn global_value_is_declaration(&self, value: ValueId) -> Result<bool, IrError> {
         match self.value(value)?.kind {
             ValueKind::Global(id) => Ok(self.global(id)?.initializer.is_none()),
-            ValueKind::Function(id) => Ok(self.function(id)?.declaration),
+            // A stripped definition is still the module's definition.
+            ValueKind::Function(id) => Ok(!self.function(id)?.defined_in_module()),
             ValueKind::IndirectSymbol(id) => {
                 self.indirect_symbol(id)?;
                 Ok(false)

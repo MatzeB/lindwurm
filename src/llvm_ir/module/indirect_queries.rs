@@ -76,7 +76,7 @@ impl Module {
                 // Python, and the MIR data block it writes, take a declared resolver (the data
                 // block declares the functions it defines elsewhere).
                 let python = crate::llvm_ir::PYTHON_DECLARATIONS.with(std::cell::Cell::get);
-                if (function.declaration && !python)
+                if (function.declaration && !function.definition_stripped && !python)
                     || function.properties.linkage == Linkage::AvailableExternally
                 {
                     return Err(IrError::InvalidIndirectSymbol);

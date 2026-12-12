@@ -264,6 +264,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_stripped_definition_keeps_the_properties_of_a_definition() {
+        let mut module = crate::llvm_parse::parse_module(
+            "@g = global ptr blockaddress(@f, %next)\n\
+             define internal i32 @f(i32 %x) {\nentry:\n  br label %next\nnext:\n  ret i32 %x\n}\n",
+        )
+        .unwrap();
+        let (f, _) = module.functions().next().unwrap();
+        module.strip_definition(f).unwrap();
+        let function = module.function(f).unwrap();
+        assert!(function.declaration && function.defined_in_module());
+        assert!(!module.global_value_is_declaration(function.value).unwrap());
+        // Internal linkage and the label of the block `@g` names stay valid for it, and passes
+        // after the transfer still change its properties (`x86_align_hot_entry`), whatever the
+        // last parse read.
+        crate::llvm_ir::PYTHON_DECLARATIONS.with(|flag| flag.set(false));
+        module.verify().unwrap();
+        let mut properties = module.function(f).unwrap().properties().clone();
+        properties.preferred_alignment = Some(64);
+        module.set_function_properties(f, properties).unwrap();
+        assert_eq!(
+            module.function(f).unwrap().properties().preferred_alignment,
+            Some(64)
+        );
+        module.verify().unwrap();
+    }
+
+    #[test]
     fn late_body_input_link_failures_preserve_symbols_arguments_arenas_and_properties() {
         let mut module = Module::new();
         let f = module.add_function("f");

@@ -3554,7 +3554,11 @@ impl Module {
         properties: FunctionProperties,
     ) -> Result<(), IrError> {
         let value = self.function(id)?.value;
-        self.check_function_property_assignment(id, self.function(id)?.declaration, &properties)?;
+        // A stripped definition is still defined in the module: its properties stay those of a
+        // definition (internal linkage, a comdat), which a pass may change as before.
+        let function = self.function(id)?;
+        let declaration = function.declaration && !function.definition_stripped;
+        self.check_function_property_assignment(id, declaration, &properties)?;
         let ty = self.types.intern(Type::Pointer {
             address_space: properties.address_space,
         });
@@ -10480,7 +10484,9 @@ impl Module {
         {
             return Err(IrError::TypeMismatch);
         }
-        self.check_function_properties(function.declaration, &function.properties)?;
+        // A stripped definition keeps the properties of a definition.
+        let declaration = function.declaration && !function.definition_stripped;
+        self.check_function_properties(declaration, &function.properties)?;
         if function.argument_attributes.len() != function.arguments.len() {
             return Err(IrError::BrokenLink);
         }
@@ -10502,7 +10508,8 @@ impl Module {
             self.attribute_group(group)?;
         }
         if function.declaration {
-            if !function.blocks().is_empty() {
+            // The blocks of a stripped definition are the labels a `blockaddress` names.
+            if !function.blocks().is_empty() && !function.definition_stripped {
                 return Err(IrError::InvalidDeclaration);
             }
             return Ok(());
