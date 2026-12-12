@@ -224,10 +224,13 @@ pub fn masked_memory_legality(policy: &X86Policy) -> impl Fn(&MaskedAccess) -> b
     }
 }
 
-/// Expand memory intrinsics, then masked accesses, after tail returns, taking the AVX2 gather
-/// intrinsics as `g.gather` (`x86/gather_intrinsics.rs`) and gathering the bytes of wide masked
-/// byte loads through ZMM pieces first where the CPU can (`x86/masked_byte_gather.rs`); then
-/// rewrite `lddqu`, constant PMADDUBSW and lane-independent ZMM intrinsics.
+/// Expand memory intrinsics, then masked accesses, after tail returns, taking the AVX masked moves
+/// and the AVX-512 gathers as `llvm.masked.*` (`x86/maskmov_intrinsics.rs`,
+/// `x86/gather_intrinsics.rs`), the masked AVX-512 conversions to their canonical form
+/// (`x86/masked_conversions.rs`) and the AVX2 gather intrinsics as `g.gather`
+/// (`x86/gather_intrinsics.rs`) and gathering the bytes of wide masked byte loads through ZMM
+/// pieces first where the CPU can (`x86/masked_byte_gather.rs`); then rewrite `lddqu`, constant
+/// PMADDUBSW and lane-independent ZMM intrinsics.
 pub fn x86_rewrite_memory_calls(module: &mut Module, function: usize) -> Result<bool, String> {
     let policy = X86Policy::of_function(&module.functions[function])?;
     let memory = rewrites_of(vec![memory_intrinsic_rule(
@@ -237,6 +240,11 @@ pub fn x86_rewrite_memory_calls(module: &mut Module, function: usize) -> Result<
     let legal: std::rc::Rc<crate::isel::masked_memory::MaskedMemoryLegality> =
         std::rc::Rc::new(masked_memory_legality(&policy));
     let refused = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let intrinsics = rewrites_of(vec![
+        super::maskmov_intrinsics::maskmov_intrinsic_rule(policy.clone()),
+        super::gather_intrinsics::avx512_gather_intrinsic_rule(policy.clone()),
+        super::masked_conversions::masked_conversion_rule(policy.clone()),
+    ]);
     let mut masked_rules = vec![
         super::gather_intrinsics::gather_intrinsic_rule(policy.clone(), refused.clone()),
         super::masked_byte_gather::masked_byte_gather_rule(policy.clone()),
@@ -248,7 +256,7 @@ pub fn x86_rewrite_memory_calls(module: &mut Module, function: usize) -> Result<
         super::pmaddubsw::pmaddubsw_rule(policy.features.clone(), refused.clone()),
         super::wide_intrinsics::split_wide_intrinsic_rule(policy.clone(), refused.clone()),
     ]);
-    let changed = rewrite_families(module, function, &[memory, masked, unaligned])?;
+    let changed = rewrite_families(module, function, &[memory, intrinsics, masked, unaligned])?;
     match refused.take() {
         Some(message) => Err(message),
         None => Ok(changed),

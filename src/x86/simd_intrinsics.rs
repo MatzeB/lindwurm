@@ -9,7 +9,12 @@
 //! `<32 x i8>` and two arguments `<16 x i16>`. The kinds:
 //!
 //! - `Convert`: `op a` of the one argument, the AVX truncating conversions of 256 bits (`op` is
-//!   their YMM instruction), which return the x86 indefinite integer on overflow.
+//!   their YMM instruction), which return the x86 indefinite integer on overflow, the conversions
+//!   in the current rounding mode and F16C's of `half` bits to `float`; also
+//!   `avx512.mask.cvtps2dq.512` and `avx512.mask.vcvtph2ps.512` of all lanes in the current
+//!   rounding mode, the form `x86/masked_conversions.rs` gives them.
+//! - `ConvertImmediate`: VCVTPS2PH, `float` lanes to the i16 bits of `half` ones, rounding as its
+//!   immediate (the intrinsic's second argument) says.
 //! - `Binary`: `op a, b` of the two arguments: the packs, PSADBW, PSHUFB, the horizontal additions and
 //!   subtractions, PMULHRSW, PSIGN, PAVG, the per-lane shifts of AVX2 and VPERMILPS/PD by a
 //!   variable control.
@@ -33,6 +38,7 @@ use std::sync::OnceLock;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SimdKind {
     Convert,
+    ConvertImmediate,
     Binary,
     Permute,
     Shift,
@@ -66,6 +72,7 @@ const SSE41: FeatureName = (FeatureSSE41, "sse4.1");
 const AVX: FeatureName = (FeatureAVX, "avx");
 const AVX2: FeatureName = (FeatureAVX2, "avx2");
 const AVX512F: FeatureName = (FeatureAVX512, "avx512f");
+const F16C: FeatureName = (FeatureF16C, "f16c");
 const AVX512BW: FeatureName = (FeatureBWI, "avx512bw");
 const AVX512VBMI: FeatureName = (FeatureVBMI, "avx512vbmi");
 
@@ -202,6 +209,86 @@ fn build() -> HashMap<String, SimdIntrinsic> {
         vec![vector(LlvmType::Float, 256)],
         None,
     );
+    // Conversions in the current rounding mode, also with the indefinite integer.
+    t.add(
+        "sse2.cvtps2dq",
+        SimdKind::Convert,
+        CVTPS2DQrr,
+        128,
+        SSE2,
+        vector(int(32), 128),
+        vec![vector(LlvmType::Float, 128)],
+        None,
+    );
+    t.add(
+        "avx.cvt.ps2dq.256",
+        SimdKind::Convert,
+        VCVTPS2DQYrr,
+        256,
+        AVX,
+        vector(int(32), 256),
+        vec![vector(LlvmType::Float, 256)],
+        None,
+    );
+    t.add_narrowing(
+        "avx512.mask.cvtps2dq.512",
+        SimdKind::Convert,
+        VCVTPS2DQZrr,
+        512,
+        AVX512F,
+        vector(int(32), 512),
+        vec![
+            vector(LlvmType::Float, 512),
+            vector(int(32), 512),
+            int(16),
+            int(32),
+        ],
+        None,
+        Some("avx.cvt.ps2dq.256"),
+    );
+    // F16C: `half` bits to `float` lanes, the 128-bit form from the low four of eight
+    // (`x86/half_conversions.rs` names these, as LLVM once did).
+    for (bits, op) in [(128, VCVTPH2PSrr), (256, VCVTPH2PSYrr)] {
+        t.add(
+            &format!("vcvtph2ps.{bits}"),
+            SimdKind::Convert,
+            op,
+            bits,
+            F16C,
+            vector(LlvmType::Float, bits),
+            vec![vector(int(16), 128)],
+            None,
+        );
+    }
+    t.add_narrowing(
+        "avx512.mask.vcvtph2ps.512",
+        SimdKind::Convert,
+        VCVTPH2PSZrr,
+        512,
+        AVX512F,
+        vector(LlvmType::Float, 512),
+        vec![
+            vector(int(16), 256),
+            vector(LlvmType::Float, 512),
+            int(16),
+            int(32),
+        ],
+        None,
+        Some("vcvtph2ps.256"),
+    );
+    // F16C: `float` lanes to `half` bits, the upper half of a 128-bit result zero.
+    for (bits, op) in [(128, VCVTPS2PHrr), (256, VCVTPS2PHYrr)] {
+        t.add(
+            &format!("vcvtps2ph.{bits}"),
+            SimdKind::ConvertImmediate,
+            op,
+            bits,
+            F16C,
+            vector(int(16), 128),
+            vec![vector(LlvmType::Float, bits), int(32)],
+            None,
+        );
+    }
     // Packs: signed words to signed or unsigned bytes, dwords to words.
     for (stem, op, from, to, feature) in [
         ("packsswb", PACKSSWBrr, 16, 8, SSE2),

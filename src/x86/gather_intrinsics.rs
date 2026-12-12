@@ -1,5 +1,5 @@
-//! Rewrite the AVX2 gather intrinsics as `g.gather` (`isel/gather.rs`; Python's
-//! `x86/isel/gather_intrinsics.py`).
+//! Rewrite the AVX2 gather intrinsics as `g.gather` (`isel/gather.rs`), and the AVX-512 ones as
+//! `llvm.masked.gather` (Python's `x86/isel/gather_intrinsics.py`).
 //!
 //! `llvm.x86.avx2.gather.d.ps.256(src, base, index, mask, scale)` loads lane `i` from
 //! `base + sext(index[i]) * scale` where lane `i` of `mask` has its sign bit set, and takes lane
@@ -11,16 +11,23 @@
 //! from the low lanes of `src` and `mask`, and the rest of the result is zero, as the instruction
 //! leaves it. Selection then takes the VGATHER of the shapes (`select/gather.rs`), as for
 //! `llvm.masked.gather`.
+//!
+//! `llvm.x86.avx512.mask.gather.dpi.512(src, base, index, mask, scale)` has an `<N x i1>` mask,
+//! as `llvm.masked.gather` does; it becomes that of the addresses
+//! `getelementptr iS, ptr base, sext(index)`, S the scale in bits, which the masked memory
+//! rewrite keeps for the ZMM gather and `isel/gather.rs` takes apart into base, index and scale
+//! again. Its name says the index (`d`, `q`) and data lanes (`i`, `q` integers, `s`, `d`
+//! floating-point) of 512 bits for the wider of the two.
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::features::FeatureAVX2;
+use super::features::{FeatureAVX2, FeatureAVX512};
 use super::policy::X86Policy;
 use crate::ir::{OperationId, ValueId};
 use crate::isel::generic_build::{Const, ResultType, build_constant, build_poison, build_values};
 use crate::isel::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::mir::generic::{Cast, Gather, Plain};
-use crate::mir::state::{input_state, state_result};
+use crate::mir::state::{input_state, optional_input_state, state_result};
 use crate::mir::{DataValue, GenericOp, GenericProps, LlvmType, Type};
 
 fn vector(element: LlvmType, count: u64) -> LlvmType {
@@ -297,4 +304,136 @@ fn rewrite<X>(
     cx.context.replace_uses_with(old_state, Some(state));
     cx.context.invalidate_operation(call);
     Ok(true)
+}
+
+/// The rule of the AVX-512 gathers (Python's `avx512_gather_intrinsic_rule`).
+pub fn avx512_gather_intrinsic_rule<X: 'static>(policy: X86Policy) -> RewriteRule<X> {
+    RewriteRule::new("AVX-512 gather intrinsics", move |cx, call| {
+        rewrite_wide(&policy, cx, call)
+    })
+    .on_callee_prefixes(&["llvm.x86.avx512.mask.gather."])
+}
+
+/// The index and data letters of `name`,
+/// `llvm\.x86\.avx512\.mask\.gather\.([dq])p([idsq])\.512`.
+fn wide_letters(name: &str) -> Option<(char, char)> {
+    let rest = name
+        .strip_prefix("llvm.x86.avx512.mask.gather.")?
+        .strip_suffix(".512")?;
+    let mut letters = rest.chars();
+    let (index, p, data) = (letters.next()?, letters.next()?, letters.next()?);
+    (letters.next().is_none()
+        && matches!(index, 'd' | 'q')
+        && p == 'p'
+        && matches!(data, 'i' | 'd' | 's' | 'q'))
+    .then_some((index, data))
+}
+
+/// `llvm.x86.avx512.mask.gather.dpi.512(src, base, index, mask, scale)` and its kin as
+/// `llvm.masked.gather` of the lanes' addresses `base + sext(index[i]) * scale` under its
+/// `<N x i1>` mask, with `src` passing through: the masked memory rewrite keeps it for
+/// `vpgatherdd` and the others (`isel/gather.rs` takes the addresses apart again).
+fn rewrite_wide<X>(policy: &X86Policy, cx: &mut RewriteContext<'_, X>, call: OperationId) -> bool {
+    let name = cx.callee_name(call).unwrap_or_default();
+    let Some((index_letter, data_letter)) = wide_letters(&name) else {
+        crate::raise::value_error(format!("Unknown gather intrinsic {name}"));
+    };
+    if !policy.features.contains(FeatureAVX512) {
+        crate::raise::value_error(format!("{name} requires the avx512f target feature"));
+    }
+    let (element, mangled) = match data_letter {
+        'i' => (LlvmType::Integer(32), "i32"),
+        's' => (LlvmType::Float, "f32"),
+        'd' => (LlvmType::Double, "f64"),
+        _ => (LlvmType::Integer(64), "i64"),
+    };
+    let index_bits: u64 = if index_letter == 'd' { 32 } else { 64 };
+    let data_bits: u64 = if matches!(data_letter, 'i' | 's') {
+        32
+    } else {
+        64
+    };
+    let lanes = 512 / index_bits.max(data_bits);
+    let data = vector(element, lanes);
+    let index_type = vector(LlvmType::Integer(index_bits as u32), lanes);
+    let mask_type = vector(LlvmType::Integer(1), lanes);
+    let pointer = LlvmType::Pointer { address_space: 0 };
+    let signature = match matchers::call_view(cx.context, call).map(|view| view.function_type) {
+        Some(Type::Llvm(text)) => match LlvmType::from_mir_text(text) {
+            LlvmType::Function {
+                result, variadic, ..
+            } => Some((*result, variadic)),
+            _ => None,
+        },
+        _ => None,
+    };
+    let arguments = cx.call_arguments(call);
+    let argument_types: Vec<LlvmType> = arguments.iter().map(|&a| cx.value_type(a)).collect();
+    if signature != Some((data.clone(), false))
+        || argument_types
+            != [
+                data.clone(),
+                pointer.clone(),
+                index_type,
+                mask_type.clone(),
+                LlvmType::Integer(32),
+            ]
+    {
+        crate::raise::value_error(format!("Invalid signature for {name}"));
+    }
+    let (source, base, mut index, mask, scale_value) = (
+        arguments[0],
+        arguments[1],
+        arguments[2],
+        arguments[3],
+        arguments[4],
+    );
+    let scale = matchers::int_constant(cx.context, scale_value)
+        .and_then(num_traits::ToPrimitive::to_i64)
+        .filter(|scale| [1, 2, 4, 8].contains(scale));
+    let Some(scale) = scale else {
+        crate::raise::value_error(format!("{name} needs a constant scale of 1, 2, 4 or 8"));
+    };
+    let block = cx.block_of(call);
+    if index_bits == 32 {
+        index = cx.build_value(
+            block,
+            GenericOp::Sext,
+            vector(LlvmType::Integer(64), lanes),
+            &[index],
+            Cast::new(),
+        );
+    }
+    let pointers_type = vector(pointer, lanes);
+    let pointers = cx.build_value(
+        block,
+        GenericOp::Gep,
+        &pointers_type,
+        &[base, index],
+        crate::mir::generic::Gep::new(Type::Llvm(LlvmType::Integer((scale * 8) as u32).mir_text())),
+    );
+    let gather_type = LlvmType::Function {
+        result: Box::new(data.clone()),
+        parameters: vec![pointers_type, mask_type, data.clone()],
+        variadic: false,
+    };
+    let state = optional_input_state(cx.context, call);
+    let gather = cx.build_external_call(
+        block,
+        &format!("llvm.masked.gather.v{lanes}{mangled}.v{lanes}p0"),
+        &gather_type,
+        &[pointers, mask, source],
+        state,
+        None,
+    );
+    if state.is_some() {
+        let old = state_result(cx.context, call);
+        let new = state_result(cx.context, gather);
+        cx.context.replace_uses_with(old, Some(new));
+    }
+    let old = cx.result(call);
+    let new = cx.result(gather);
+    cx.context.replace_uses_with(old, Some(new));
+    cx.context.invalidate_operation(call);
+    true
 }

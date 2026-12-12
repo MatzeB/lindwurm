@@ -31,6 +31,7 @@ const VEX_SAME_INPUTS: &[(Opcode, Opcode)] = &[
     (CVTDQ2PDrr, VCVTDQ2PDrr),
     (CVTDQ2PSrr, VCVTDQ2PSrr),
     (CVTPD2PSrr, VCVTPD2PSrr),
+    (CVTPS2DQrr, VCVTPS2DQrr),
     (CVTPS2PDrr, VCVTPS2PDrr),
     (CVTTPD2DQrr, VCVTTPD2DQrr),
     (CVTTPS2DQrr, VCVTTPS2DQrr),

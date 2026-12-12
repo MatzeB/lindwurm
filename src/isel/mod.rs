@@ -26,6 +26,7 @@ pub mod generic_simplify;
 pub mod generic_type_verify;
 pub mod guarded_loads;
 pub mod half_bits;
+pub mod half_promotion;
 pub mod indirect_dispatch;
 pub mod infinite_loops;
 pub mod legalize;

@@ -68,3 +68,11 @@ Found on corpus seed 2027 (`30a37ed4…`, `charsequence_reset`). Rust copies it 
   `NO_CODE`, and `g.arbitrary_state` has none (`mir/arbitrary.py`: `KEEP, UNSCHEDULED`), so a
   start block's `arbitrary_state` counts as an instruction although emission writes nothing for
   it. `charsequence_reset` counts 17 instead of 16 and keeps 16-byte alignment where 64 was meant.
+
+## SIMD conversions with a load (pin bcdc8bfe)
+
+- [ ] `x86/isel/_isel_simd.py` folds a load into a `CONVERT` intrinsic and then looks the memory
+  form up in `_CONVERT_MEMORY`, which has none for the 128-bit `CVTPS2DQrr` and `VCVTPH2PSrr`:
+  `llvm.x86.sse2.cvtps2dq` or `llvm.x86.vcvtph2ps.128` of a load only the call reads fails with
+  `KeyError` (with AVX; the legacy SSE form does not fold). Rust fails there too, with the
+  selection error `KeyError: CVTPS2DQrr`.

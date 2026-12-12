@@ -292,6 +292,15 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
         &mut cx,
         false,
     )?;
+    // `half` and `bfloat` as their bits, before the vectors of them are legalized; a comparison's
+    // extensions convert in a later scan.
+    changed |= apply_rewrites(
+        &rewrites_of(crate::isel::half_promotion::half_promotion_rules(
+            crate::x86::half_conversions::x86_half_conversions(&policy.features),
+        )),
+        &mut cx,
+        true,
+    )?;
     changed |= crate::isel::loaded_bytes::combine_loaded_bytes(&mut cx, 32);
     changed |= apply_rewrites(
         &rewrites_of(vec![

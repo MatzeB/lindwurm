@@ -231,6 +231,7 @@ pub fn split_wide_intrinsic(
         &format!("{}.256", name.strip_suffix(".512").unwrap_or(&name)),
         arity,
         &immediates,
+        false,
     )?;
     Ok(())
 }
@@ -305,21 +306,27 @@ pub fn split_lane_local_ymm(
     {
         return Err(invalid());
     }
-    split_into_halves(cx, call, narrow, 2, &[])?;
+    split_into_halves(cx, call, narrow, 2, &[], false)?;
     Ok(true)
 }
 
 /// Replace `call` by two of `name` on the halves of its `arity` vector operands, its
-/// `immediates` unchanged, and join their results.
+/// `immediates` unchanged or, with `drop_rest`, left out, and join their results.
 fn split_into_halves(
     cx: &mut RewriteContext<'_, ()>,
     call: OperationId,
     name: &str,
     arity: usize,
     immediates: &[LlvmType],
+    drop_rest: bool,
 ) -> Result<(OperationId, OperationId), String> {
     let arguments = matchers::call_arguments(cx.context, call);
-    let (vectors, selector) = (&arguments[..arity], &arguments[arity..]);
+    let vectors = &arguments[..arity];
+    let selector = if drop_rest {
+        &[][..]
+    } else {
+        &arguments[arity..]
+    };
     let block = cx.block_of(call);
     let mut state = optional_input_state(cx.context, call);
     let wide = match &matchers::call_view(cx.context, call)
@@ -346,6 +353,7 @@ fn split_into_halves(
     if let GenericProps::BuiltinCall(record) = &mut properties {
         record.callee_name = name.to_string().into();
         record.function_type = Type::Llvm(signature.mir_text());
+        record.num_arguments = (vectors.len() + selector.len()) as i64;
     }
 
     let mut calls = Vec::new();
@@ -453,8 +461,17 @@ fn split_simd(
     if function_type != Some(expected) {
         return Err(format!("Cannot split {name}"));
     }
-    let arity = intrinsic.arguments.len();
-    let (first, second) = split_into_halves(cx, call, narrower, arity, &[])?;
+    // The masked AVX-512 conversion's narrower form takes only the source: the pass-through,
+    // mask and rounding of its canonical form drop out (`x86/masked_conversions.rs`).
+    let arity = super::simd_intrinsics::simd_intrinsic(narrower)
+        .expect("the narrower form")
+        .arguments
+        .len();
+    let drop_rest = arity < intrinsic.arguments.len();
+    if drop_rest && !super::masked_conversions::canonical_conversion(cx.context, call) {
+        return Err(format!("Cannot split {name}"));
+    }
+    let (first, second) = split_into_halves(cx, call, narrower, arity, &[], drop_rest)?;
     split_simd(cx, first, widest)?;
     split_simd(cx, second, widest)
 }

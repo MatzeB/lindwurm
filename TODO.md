@@ -6,10 +6,10 @@ The pinned revision is the submodule's (`git submodule status`); how the pin mov
 [AGENTS.md](AGENTS.md).
 
 At the pin: every `.mi` test with a RUN line passes `target/debug/cg_test --check`; the whole-pipeline
-assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on all compared test inputs (964; 13
+assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on all compared test inputs (967; 13
 skipped, mostly inputs Python or real LLVM rejects), also with Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
--nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added: 960 each;
+-nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added: 963 each;
 the 4 more skipped are Mach-O inputs, which these switches refuse); corpus samples of seeds 2026-2039 at the current pin
 (and 2026-2039 at `494be0d1`) are exact with debug verification on (50 of 50 each). At Python `b7d90f61`, before the strength-reduction poison guards, the whole corpus (14,935
 files, slices 0-14 of `--sample 1000 --seed 1`) was exact, but for 6 files Python fails on and 3 that take
@@ -45,6 +45,10 @@ thread-local, so the rule renames such a `g.global` to `g.thread_local`, which P
 
 ## Not ported yet
 
+- [ ] Python's `check_attributes` (`x86/policy.py`, since `70571e97`): a function attribute that is
+  in none of its lists (`_HANDLED`, `_NO_EFFECT`, `_KNOWN_GAPS`) stops the compilation with
+  `UnsupportedAttributeError`; Rust has no such check and compiles the function, e.g. with
+  `"prefer-vector-width"`.
 - [ ] `split_after` (`isel/rewrite/split_block.rs`) moves the outgoing edges and successor
   probabilities to the new block but not the block's jump table, which Python's `split_after`
   moves too (`isel/split_block.py`). No rule splits a block that has one yet, so no output

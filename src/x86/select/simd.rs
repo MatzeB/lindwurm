@@ -73,8 +73,28 @@ impl Selector<'_> {
         let block = self.parent(call);
         let op = intrinsic.op;
         match intrinsic.kind {
+            SimdKind::ConvertImmediate => {
+                let (source, immediate) = (arguments[0], arguments[1]);
+                let value = matchers::int_constant(self.cx, immediate)
+                    .ok_or_else(|| format!("{name} needs a constant rounding control"))?;
+                let low = i128::try_from(value & num_bigint::BigInt::from(0xFF)).expect("a byte");
+                let source = self.vector_input(source);
+                let built = self.build(
+                    MachineBuilder::new(op, block)
+                        .imm("src2", low)
+                        .reg("src1", source),
+                )?;
+                Ok(built.result("dst"))
+            }
             SimdKind::Convert => {
+                // The masked AVX-512 form converts all lanes in the current rounding mode
+                // (`x86/masked_conversions.rs`).
                 let source = arguments[0];
+                if arguments.len() > 1
+                    && !crate::x86::masked_conversions::canonical_conversion(self.cx, call)
+                {
+                    return Err(format!("{name} must convert all lanes in the current mode"));
+                }
                 let fold = super::fold::Fold {
                     hoist_consumer: Some(call),
                     ..super::fold::Fold::default()
@@ -85,7 +105,13 @@ impl Selector<'_> {
                 let opcode = match op {
                     VCVTTPD2DQYrr => VCVTTPD2DQYrm,
                     VCVTTPS2DQYrr => VCVTTPS2DQYrm,
-                    _ => unreachable!("a truncating conversion"),
+                    VCVTPS2DQYrr => VCVTPS2DQYrm,
+                    VCVTPS2DQZrr => VCVTPS2DQZrm,
+                    VCVTPH2PSYrr => VCVTPH2PSYrm,
+                    VCVTPH2PSZrr => VCVTPH2PSZrm,
+                    // Python's `_CONVERT_MEMORY[op]` has no memory form of the 128-bit ones, and
+                    // fails with a KeyError (TODO_PYTHON.md).
+                    _ => return Err(format!("KeyError: {}", op.name())),
                 };
                 let state = self.state_input(load);
                 let builder = MachineBuilder::new(opcode, block).state(Input::Later(state));

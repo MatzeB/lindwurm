@@ -21,7 +21,7 @@ fn is_op<X>(cx: &RewriteContext<'_, X>, operation: OperationId, op: GenericOp) -
 }
 
 /// The encoding of a floating-point constant, an `fconst` of a float or double.
-fn float_constant_bits<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Option<u128> {
+pub(crate) fn float_constant_bits<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Option<u128> {
     let text = matchers::float_constant(cx.context, value)?;
     let ty = cx.value_type(value);
     let llvm = ty.to_llvm()?;

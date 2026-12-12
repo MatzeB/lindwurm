@@ -170,6 +170,55 @@ impl<'a, X> RewriteContext<'a, X> {
         }
     }
 
+    /// A call of the external function `name` of `function_type` at the end of `block`, as
+    /// Python's rewrites build one: the declaration ([`Self::declare_function`]), the callee's
+    /// constant, then `build_call` of a call whose properties have no callee name, which
+    /// `specialize_call` makes a builtin call of the declaration. `arguments` are the call's,
+    /// `state` its state input if it orders; `attributes` its call-site attributes, if any. The
+    /// result is the call's value of the function type's result unless that is `void`; a call
+    /// with a state input gets a state result after it.
+    pub fn build_external_call(
+        &mut self,
+        block: BlockId,
+        name: &str,
+        function_type: &crate::mir::LlvmType,
+        arguments: &[ValueId],
+        state: Option<ValueId>,
+        attributes: Option<crate::mir::DataValue>,
+    ) -> OperationId {
+        use crate::mir::LlvmType;
+        let crate::mir::LlvmType::Function { result, .. } = function_type else {
+            panic!("a function type");
+        };
+        self.declare_function(name, function_type);
+        let callee = crate::isel::generic_build::build_constant(
+            self.context,
+            self.function,
+            &crate::isel::generic_build::Const::Global(
+                LlvmType::Pointer { address_space: 0 },
+                name.to_string(),
+            ),
+        );
+        let mut fields = crate::mir::generic::Fields::new()
+            .function_type(function_type)
+            .num_arguments(arguments.len());
+        if let Some(attributes) = attributes {
+            fields.set("attributes", attributes);
+        }
+        let properties = crate::isel::calls::build_call_properties(GenericOp::Call, fields, None)
+            .expect("a call");
+        let mut operands = vec![callee];
+        operands.extend_from_slice(arguments);
+        operands.extend(state);
+        let call = self
+            .build_call(block, &**result, &operands, properties)
+            .expect("a call of a declared function");
+        if state.is_some() {
+            self.context.add_result(call, crate::mir::Type::State);
+        }
+        call
+    }
+
     /// The block of a placed operation.
     pub fn block_of(&self, op: OperationId) -> BlockId {
         self.context

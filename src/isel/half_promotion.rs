@@ -1,0 +1,348 @@
+//! `half` and `bfloat` as their i16 bits in generic MIR, for a target without arithmetic of them,
+//! as LLVM's SoftPromoteHalf type action does (Python's `isel/half_promotion.py`).
+//!
+//! A target that has no 16-bit floating-point registers holds these values as integers: loads and
+//! stores move i16, `bitcast` to and from i16 goes away, and what computes with them converts to
+//! `float` and back:
+//!
+//! ```text
+//!     %h = load half, ptr %p                %b = load i16, ptr %p
+//!     %f = fpext half %h to double     ->   %f = fpext float (to_float %b) to double
+//!     %c = fcmp olt half %h, %g             %c = fcmp olt float (fpext %h), (fpext %g)
+//! ```
+//!
+//! The conversions are the target's ([`HalfConversions`]): by default the integer arithmetic of
+//! `isel/half_bits.rs`, `to_float()` and `from_float()`; an instruction where the target has one,
+//! as x86's F16C. `fptrunc` of a `float` rounds once; one of a `double` would round twice through
+//! `float` and stays unsupported, as do vectors the target converts no lanes of. `fcmp` compares
+//! the exact `float` values. Values of other kinds (arguments, returns, block arguments, selects
+//! of `half`) keep their type. [`half_promotion_rules`] gives the rewrite rules.
+use std::rc::Rc;
+
+use super::generic_build::{ResultType, build_iconst, build_poison, build_values};
+use super::half_bits::{from_float, is_half_type, to_float};
+use super::rewrite::builder::replace_pure;
+use super::rewrite::{RewriteContext, RewriteRule, matchers};
+use crate::ir::{BlockId, OperationId, ValueId};
+use crate::mir::generic::Cast;
+use crate::mir::{GenericOp, LlvmType, Type};
+
+/// A conversion of a `half` or `bfloat` value of the type, or of lanes of them, from or to `float`:
+/// `(cx, block, ty, value)`.
+pub type Conversion = fn(&mut RewriteContext<'_, ()>, BlockId, &LlvmType, ValueId) -> ValueId;
+/// A conversion of lanes that the target may not have: none where it has no conversion of them.
+pub type VectorConversion =
+    fn(&mut RewriteContext<'_, ()>, BlockId, &LlvmType, ValueId) -> Option<ValueId>;
+
+/// How the target converts: `to_float(cx, block, ty, bits)` gives the `float` of the i16 `bits` of
+/// a `ty` (`half` or `bfloat`) value, `from_float(cx, block, ty, value)` the i16 bits nearest to a
+/// `float`, and `vector_to_float(cx, block, ty, bits)` the `<N x float>` of `<N x i16>` `bits`, or
+/// none where it has no conversion of those lanes.
+#[derive(Clone, Copy)]
+pub struct HalfConversions {
+    pub to_float: Conversion,
+    pub from_float: Conversion,
+    pub vector_to_float: VectorConversion,
+}
+
+fn no_vectors(
+    _cx: &mut RewriteContext<'_, ()>,
+    _block: BlockId,
+    _ty: &LlvmType,
+    _bits: ValueId,
+) -> Option<ValueId> {
+    None
+}
+
+impl Default for HalfConversions {
+    fn default() -> Self {
+        Self {
+            to_float: to_float::<()>,
+            from_float: from_float::<()>,
+            vector_to_float: no_vectors,
+        }
+    }
+}
+
+fn element(ty: &LlvmType) -> &LlvmType {
+    match ty {
+        LlvmType::Vector { element, .. } => element,
+        other => other,
+    }
+}
+
+fn bits_type(ty: &LlvmType) -> LlvmType {
+    match ty {
+        LlvmType::Vector {
+            count, scalable, ..
+        } => LlvmType::Vector {
+            count: *count,
+            scalable: *scalable,
+            element: Box::new(LlvmType::Integer(16)),
+        },
+        _ => LlvmType::Integer(16),
+    }
+}
+
+fn float_type(ty: &LlvmType) -> LlvmType {
+    match ty {
+        LlvmType::Vector {
+            count, scalable, ..
+        } => LlvmType::Vector {
+            count: *count,
+            scalable: *scalable,
+            element: Box::new(LlvmType::Float),
+        },
+        _ => LlvmType::Float,
+    }
+}
+
+fn is_half(ty: &LlvmType) -> bool {
+    is_half_type(element(ty))
+}
+
+/// The i16 bits, or lanes of them, of a `half` or `bfloat` `value`: what a bitcast made it from
+/// where that has the bits' width, poison for an undefined value, a scalar constant's encoding,
+/// else a bitcast.
+pub fn bits_of<X>(cx: &mut RewriteContext<'_, X>, block: BlockId, mut value: ValueId) -> ValueId {
+    let ty = bits_type(&cx.value_type(value));
+    if matchers::matches(cx.context, value, &[GenericOp::Bitcast]) {
+        let source = matchers::input_value(cx.context, value, 0);
+        if cx.value_type(source) == ty {
+            return source;
+        }
+        value = source;
+    }
+    if matchers::is_undef_or_poison(cx.context, value) {
+        return build_poison(cx.context, cx.function, &ty);
+    }
+    let encoding = super::float_bits::float_constant_bits(cx, value);
+    if let Some(encoding) = encoding
+        && ty == LlvmType::Integer(16)
+    {
+        let signed = if encoding >> 15 != 0 {
+            encoding as i64 - (1 << 16)
+        } else {
+            encoding as i64
+        };
+        return build_iconst(cx.context, cx.function, LlvmType::Integer(16), signed);
+    }
+    cx.build_value(block, GenericOp::Bitcast, &ty, &[value], Cast::new())
+}
+
+fn from_bits<X>(
+    cx: &mut RewriteContext<'_, X>,
+    block: BlockId,
+    ty: &LlvmType,
+    bits: ValueId,
+) -> ValueId {
+    cx.build_value(block, GenericOp::Bitcast, ty, &[bits], Cast::new())
+}
+
+/// Remove the pure operation of `value` once nothing reads it: a `half` value left behind must
+/// not reach the target's type checks.
+fn drop_unread<X>(cx: &mut RewriteContext<'_, X>, value: ValueId) {
+    let Some(owner) = matchers::defining_op(cx.context, value) else {
+        return;
+    };
+    let opcode = cx.context.opcode(owner);
+    if (opcode == GenericOp::Bitcast.id() || opcode == GenericOp::ShuffleVector.id())
+        && cx
+            .context
+            .operation(owner)
+            .results()
+            .iter()
+            .all(|&result| cx.context.value(result).uses().is_empty())
+    {
+        cx.context.invalidate_operation(owner);
+    }
+}
+
+fn operand(cx: &RewriteContext<'_, ()>, operation: OperationId, index: usize) -> ValueId {
+    matchers::operand_value(
+        cx.context,
+        cx.context.operation(operation).operands()[index],
+    )
+}
+
+fn promote_load(cx: &mut RewriteContext<'_, ()>, load: OperationId) -> bool {
+    let ty = cx.value_type(cx.result(load));
+    if !is_half(&ty) {
+        return false;
+    }
+    let (pointer, state) = (operand(cx, load, 0), operand(cx, load, 1));
+    let block = cx.block_of(load);
+    let properties = matchers::generic(cx.context, load).clone();
+    let results = build_values(
+        cx.context,
+        block,
+        GenericOp::Load,
+        [bits_type(&ty).result_type(), Type::State],
+        &[pointer, state],
+        properties,
+    );
+    let value = from_bits(cx, block, &ty, results[0]);
+    let old = cx.context.operation(load).results().to_vec();
+    cx.context.replace_uses_with(old[0], Some(value));
+    cx.context.replace_uses_with(old[1], Some(results[1]));
+    cx.context.invalidate_operation(load);
+    true
+}
+
+fn promote_store(cx: &mut RewriteContext<'_, ()>, store: OperationId) -> bool {
+    let value = operand(cx, store, 0);
+    if !is_half_type(&cx.value_type(value)) {
+        return false;
+    }
+    let block = cx.block_of(store);
+    let bits = bits_of(cx, block, value);
+    let slot = cx.context.operation(store).operands()[0];
+    cx.context.set_operand(slot, Some(bits));
+    true
+}
+
+fn promote_fpext(
+    conversions: &HalfConversions,
+    cx: &mut RewriteContext<'_, ()>,
+    extend: OperationId,
+) -> bool {
+    let source = operand(cx, extend, 0);
+    let ty = cx.value_type(source);
+    if !is_half(&ty) {
+        return false;
+    }
+    let block = cx.block_of(extend);
+    let bits = bits_of(cx, block, source);
+    let mut result = if matches!(ty, LlvmType::Vector { .. }) {
+        match (conversions.vector_to_float)(cx, block, &ty, bits) {
+            Some(result) => result,
+            None => return false,
+        }
+    } else {
+        (conversions.to_float)(cx, block, &ty, bits)
+    };
+    let wide = float_type(&ty);
+    let target = cx.value_type(cx.result(extend));
+    if target != wide {
+        result = cx.build_value(block, GenericOp::Fpext, &target, &[result], Cast::new());
+    }
+    replace_pure(cx.context, extend, result);
+    drop_unread(cx, source);
+    true
+}
+
+fn promote_fptrunc(
+    conversions: &HalfConversions,
+    cx: &mut RewriteContext<'_, ()>,
+    truncate: OperationId,
+) -> bool {
+    let ty = cx.value_type(cx.result(truncate));
+    let source = operand(cx, truncate, 0);
+    if !is_half_type(&ty) || cx.value_type(source) != LlvmType::Float {
+        return false;
+    }
+    let block = cx.block_of(truncate);
+    let bits = (conversions.from_float)(cx, block, &ty, source);
+    let value = from_bits(cx, block, &ty, bits);
+    replace_pure(cx.context, truncate, value);
+    true
+}
+
+/// `fcmp` of the two values extended to `float`, which holds them exactly; the extensions become
+/// conversions in their turn.
+fn promote_fcmp(cx: &mut RewriteContext<'_, ()>, compare: OperationId) -> bool {
+    let inputs = matchers::data_inputs(cx.context, compare);
+    let (first, second) = (inputs[0], inputs[1]);
+    let ty = cx.value_type(first);
+    if !is_half(&ty) {
+        return false;
+    }
+    let block = cx.block_of(compare);
+    let wide = float_type(&ty);
+    let first = cx.build_value(block, GenericOp::Fpext, &wide, &[first], Cast::new());
+    let second = cx.build_value(block, GenericOp::Fpext, &wide, &[second], Cast::new());
+    let result_type = cx.value_type(cx.result(compare));
+    let properties = matchers::generic(cx.context, compare).clone();
+    let value = cx.build_value(
+        block,
+        GenericOp::Fcmp,
+        &result_type,
+        &[first, second],
+        properties,
+    );
+    replace_pure(cx.context, compare, value);
+    true
+}
+
+/// A shuffle of `half` lanes moves their bits.
+fn promote_shuffle(cx: &mut RewriteContext<'_, ()>, shuffle: OperationId) -> bool {
+    let ty = cx.value_type(cx.result(shuffle));
+    if !is_half(&ty) {
+        return false;
+    }
+    let inputs = matchers::data_inputs(cx.context, shuffle);
+    let (first, second, indices) = (inputs[0], inputs[1], inputs[2]);
+    let block = cx.block_of(shuffle);
+    let first_bits = bits_of(cx, block, first);
+    let second_bits = bits_of(cx, block, second);
+    let properties = matchers::generic(cx.context, shuffle).clone();
+    let bits = cx.build_value(
+        block,
+        GenericOp::ShuffleVector,
+        bits_type(&ty),
+        &[first_bits, second_bits, indices],
+        properties,
+    );
+    let value = from_bits(cx, block, &ty, bits);
+    replace_pure(cx.context, shuffle, value);
+    drop_unread(cx, first);
+    drop_unread(cx, second);
+    true
+}
+
+/// `bitcast (bitcast x to half) to i16` is x, and so for lanes; one of a vector of another kind
+/// becomes a bitcast of it, the `half` one left unread.
+fn fold_bits(cx: &mut RewriteContext<'_, ()>, bitcast: OperationId) -> bool {
+    let source = operand(cx, bitcast, 0);
+    if !is_half(&cx.value_type(source))
+        || !matchers::matches(cx.context, source, &[GenericOp::Bitcast])
+    {
+        return false;
+    }
+    let inner = matchers::input_value(cx.context, source, 0);
+    if cx.value_type(inner) == cx.value_type(cx.result(bitcast)) {
+        replace_pure(cx.context, bitcast, inner);
+    } else {
+        let slot = cx.context.operation(bitcast).operands()[0];
+        cx.context.set_operand(slot, Some(inner));
+    }
+    let owner = matchers::defining_op(cx.context, source).expect("the bitcast");
+    let first = cx.context.operation(owner).results()[0];
+    if cx.context.value(first).uses().is_empty() {
+        cx.context.invalidate_operation(owner);
+    }
+    true
+}
+
+/// The rules that hold `half` and `bfloat` as bits, converting with `conversions`.
+pub fn half_promotion_rules(conversions: HalfConversions) -> Vec<RewriteRule<()>> {
+    let conversions = Rc::new(conversions);
+    let extend = conversions.clone();
+    let truncate = conversions;
+    vec![
+        RewriteRule::new("_promote_load", promote_load).on_operations(&[GenericOp::Load]),
+        RewriteRule::new("_promote_store", promote_store).on_operations(&[GenericOp::Store]),
+        RewriteRule::new("_promote_fpext", move |cx, op| {
+            promote_fpext(&extend, cx, op)
+        })
+        .on_operations(&[GenericOp::Fpext]),
+        RewriteRule::new("_promote_fptrunc", move |cx, op| {
+            promote_fptrunc(&truncate, cx, op)
+        })
+        .on_operations(&[GenericOp::Fptrunc]),
+        RewriteRule::new("_promote_fcmp", promote_fcmp).on_operations(&[GenericOp::Fcmp]),
+        RewriteRule::new("_promote_shuffle", promote_shuffle)
+            .on_operations(&[GenericOp::ShuffleVector]),
+        RewriteRule::new("_fold_bits", fold_bits).on_operations(&[GenericOp::Bitcast]),
+    ]
+}
