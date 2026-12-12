@@ -211,7 +211,7 @@ fn main() {
     options.selection.sections = arguments.sections;
     // `cg_test -addrsig -align-loops=N -stack-usage-file=PATH ...`.
     options.selection.codegen = arguments.codegen;
-    match driver::compile(&arguments.input, &text, &options) {
+    match driver::compile(&arguments.input, text, &options) {
         Ok(assembly) => std::fs::write(&arguments.output, assembly)
             .unwrap_or_else(|error| fail(&format!("{}: {error}", arguments.output))),
         Err(error) => {

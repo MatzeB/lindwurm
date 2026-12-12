@@ -38,9 +38,21 @@ counts requested bytes, so it can exceed the footprint, which leaves out pages n
 | Step | peak footprint | full run | peak live heap | live before llvm2mir | live after llvm2mir | live blocks before / after |
 |---|---|---|---|---|---|---|
 | before (rusty `236408a0`) | 461 MB | 4.13 s | 487 MB | 252 MB | 461 MB | 0.79 M / 2.29 M |
+| one function at a time (rusty `08ce13bd`) | 366 MB | ¹ | 417 MB | | | |
+| LLVM source text freed after the parse | 347 MB | ¹ | 397 MB | | | |
 
 "After llvm2mir" is after all functions are transferred and simplified, which is when the driver
-starts the MIR passes. The peak of the live heap falls into that simplification.
+started the MIR passes at `236408a0`; the peak of the live heap fell into that simplification. Since
+functions are compiled one at a time there is no such point, and the peak of the live heap is in
+register allocation.
+
+The source text (20 MB for sqlite3) lived as long as the compile. The entry points of the driver
+take the text by value: a caller that passes its `Vec<u8>`, as `cg_test` and `llpc_backend` do, has
+it freed once it is parsed, and one that passes a reference keeps it. `cg_test --check` and
+`--update`, which take only `.mi` files, keep a copy to compare with.
+
+¹ Not comparable: measured on a busy machine. The two rows execute the same number of instructions
+(82.9 G).
 
 ## Measuring
 

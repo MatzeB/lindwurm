@@ -357,6 +357,8 @@ fn main() {
             std::process::exit(2);
         }
     };
+    // The compilation frees the text once it is parsed; a check compares with it afterwards.
+    let checked_text = (arguments.check || arguments.update).then(|| text.clone());
     // Watch the rewrite runners as the options ask, and report after a compilation that came
     // to its end.
     let watch = (arguments.check_rewrites
@@ -371,7 +373,7 @@ fn main() {
     // On the driver's deep thread, where the compilation then runs in place.
     let (compiled, watch) = llparse::deep_stack::run(|| {
         rewrite_debugging(watch, || {
-            driver::compile_marked(&arguments.input, &text, &arguments.options)
+            driver::compile_marked(&arguments.input, text, &arguments.options)
         })
     });
     if let (Ok(_), Some(debug)) = (&compiled, &watch) {
@@ -382,8 +384,8 @@ fn main() {
         print_rewrite_limits(debug, &mut report);
         eprint!("{report}");
     }
-    match compiled {
-        Ok((actual, marks)) if arguments.check || arguments.update => {
+    match (compiled, checked_text) {
+        (Ok((actual, marks)), Some(text)) => {
             let mode = driver::BlockMode {
                 update: arguments.update,
                 preamble: arguments.preamble,
@@ -409,7 +411,7 @@ fn main() {
                 std::process::exit(1);
             }
         }
-        Ok((text, _)) => match &arguments.output {
+        (Ok((text, _)), None) => match &arguments.output {
             Some(path) if path != "-" => std::fs::write(path, text).expect("writable output"),
             _ => {
                 use std::io::Write;
@@ -420,7 +422,7 @@ fn main() {
                     .expect("writable standard output");
             }
         },
-        Err(error) => {
+        (Err(error), _) => {
             eprintln!("cg_test: {error}");
             std::process::exit(1);
         }

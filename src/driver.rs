@@ -582,9 +582,14 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
     Ok(rest)
 }
 
-/// Compile LLVM IR text through the selected stages and print the result.
-pub fn compile_llvm(text: impl AsRef<[u8]>, options: &Options) -> Result<ByteString> {
-    let text = text.as_ref();
+/// The text of an input, dropped as soon as it is parsed: a caller that hands over its buffer has
+/// it freed before the passes run, one that lends it keeps it.
+type InputText<'a> = Box<dyn AsRef<[u8]> + Send + 'a>;
+
+/// Compile LLVM IR text through the selected stages and print the result. Text passed by value
+/// (a `Vec<u8>`) is freed once it is parsed.
+pub fn compile_llvm(text: impl AsRef<[u8]> + Send, options: &Options) -> Result<ByteString> {
+    let text: InputText = Box::new(text);
     crate::deep_stack::run(|| {
         catching_raised(|| compile_llvm_marked(text, options)).map(|(text, _)| text)
     })
@@ -593,7 +598,10 @@ pub fn compile_llvm(text: impl AsRef<[u8]>, options: &Options) -> Result<ByteStr
 /// Where each function's output, and with `None` the module's, starts in assembly.
 pub type OutputMarks = Vec<(Option<ByteString>, usize)>;
 
-fn compile_llvm_marked(text: &[u8], options: &Options) -> Result<(ByteString, OutputMarks)> {
+fn compile_llvm_marked(
+    text: InputText<'_>,
+    options: &Options,
+) -> Result<(ByteString, OutputMarks)> {
     if options.selection.verify_each {
         VERIFY_EACH.store(true, std::sync::atomic::Ordering::Relaxed);
     }
@@ -617,7 +625,7 @@ fn compile_llvm_marked(text: &[u8], options: &Options) -> Result<(ByteString, Ou
     }
     let mut llvm = timing::time("(parse LLVM)", || {
         llvm_parse::parse_module_with_options(
-            text,
+            (*text).as_ref(),
             // Python keeps intrinsic declarations as written.
             llvm_parse::ParseOptions {
                 llvm_intrinsic_attributes: false,
@@ -628,6 +636,7 @@ fn compile_llvm_marked(text: &[u8], options: &Options) -> Result<(ByteString, Ou
         )
     })
     .map_err(parse_error)?;
+    drop(text);
     if selection.strip_debug_info {
         crate::isel::debug_records::strip_debug_info(&mut llvm).ctx()?;
     }
@@ -1999,12 +2008,14 @@ fn run_stage(
     Ok(())
 }
 
-/// Run MIR text through the passes its options select and print it.
-pub fn run_mir(text: impl AsRef<[u8]>, options: &Options) -> Result<ByteString> {
-    catching_raised(|| run_mir_marked(text.as_ref(), options)).map(|(text, _)| text)
+/// Run MIR text through the passes its options select and print it. Text passed by value is freed
+/// once it is parsed.
+pub fn run_mir(text: impl AsRef<[u8]> + Send, options: &Options) -> Result<ByteString> {
+    let text: InputText = Box::new(text);
+    catching_raised(|| run_mir_marked(text, options)).map(|(text, _)| text)
 }
 
-fn run_mir_marked(text: &[u8], options: &Options) -> Result<(ByteString, OutputMarks)> {
+fn run_mir_marked(text: InputText<'_>, options: &Options) -> Result<(ByteString, OutputMarks)> {
     if options.selection.verify_each {
         VERIFY_EACH.store(true, std::sync::atomic::Ordering::Relaxed);
     }
@@ -2030,7 +2041,8 @@ fn run_mir_marked(text: &[u8], options: &Options) -> Result<(ByteString, OutputM
     if stages.iter().any(|&stage| stage < 4) {
         return fail("the passes before llvm2mir take LLVM input");
     }
-    let mut module = crate::mir_parse::parse_file(text).ctx()?;
+    let mut module = crate::mir_parse::parse_file((*text).as_ref()).ctx()?;
+    drop(text);
     if let Some(error) = module
         .verify_with(&crate::x86::regalloc::prelude::UNSPILLABLE_REGISTERS)
         .first()
@@ -2111,17 +2123,19 @@ fn run_mir_marked(text: &[u8], options: &Options) -> Result<(ByteString, OutputM
     )
 }
 
-/// Compile a file of either kind; MIR is recognized by its extension.
-pub fn compile(path: &str, text: impl AsRef<[u8]>, options: &Options) -> Result<ByteString> {
-    compile_marked(path, text.as_ref(), options).map(|(text, _)| text)
+/// Compile a file of either kind; MIR is recognized by its extension. Text passed by value (a
+/// `Vec<u8>`) is freed once it is parsed.
+pub fn compile(path: &str, text: impl AsRef<[u8]> + Send, options: &Options) -> Result<ByteString> {
+    compile_marked(path, text, options).map(|(text, _)| text)
 }
 
 /// `compile`, and for assembly where the parts of the output start (for `--check`).
 pub fn compile_marked(
     path: &str,
-    text: &[u8],
+    text: impl AsRef<[u8]> + Send,
     options: &Options,
 ) -> Result<(ByteString, OutputMarks)> {
+    let text: InputText = Box::new(text);
     crate::deep_stack::run(|| catching_raised(|| compile_marked_here(path, text, options)))
 }
 
@@ -2134,7 +2148,7 @@ thread_local! {
 /// [`compile_marked`] on the stack it runs on.
 fn compile_marked_here(
     path: &str,
-    text: &[u8],
+    text: InputText<'_>,
     options: &Options,
 ) -> Result<(ByteString, OutputMarks)> {
     STACK_USAGE.with(|usage| *usage.borrow_mut() = (path.as_bytes().into(), ByteString::new()));
