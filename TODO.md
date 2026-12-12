@@ -1462,21 +1462,16 @@ places to measure first.
 
 `scripts/bench.py --pgo` (doc/bench_pgo.md) gives both backends IR clang
 optimized with a training profile. llpc already takes its `!prof` branch
-weights. The next stage, which waits for confirmation:
+weights, and compiles what the profile calls cold for size. What is left:
 
-- **Entry counts and the summary into MIR.** llvm2mir records only
-  whether a function has a `!prof function_entry_count` above 0
-  (`PROFILED`, which block layout reads for its join thresholds,
-  doc/block_layout.md, "Joins and profile data"), and per branch whether
-  its probabilities are its own weights. The count itself and the
-  `ProfileSummary` module flag are dropped. Hot and cold thresholds as ProfileSummaryInfo
-  computes them need both.
-- **llc's section prefixes, exactly.** `.text.hot.` and `.text.unlikely.`
-  as CodeGenPrepare chooses them. llc does this with every profile, and
-  llpc writes everything into `.text`.
-- **Cold code for size.** llc's profile-guided size optimization (PGSO)
-  shrinks cold blocks and functions: no alignment, no tail duplication,
-  smaller instruction choices. llpc treats them like hot code.
+- **Section prefixes by default.** `function_section_prefix()`
+  (x86/elf_sections.py) puts functions into `.text.hot.` and
+  `.text.unlikely.` as CodeGenPrepare does, but only where a section option
+  is given (`-function-sections` and the like); otherwise everything goes
+  to `.text`. llc does it with every profile.
+- **Cold blocks of warm functions.** Cold functions are compiled for size,
+  and cold blocks get no padding and few copies (doc/cold_code.md). llc
+  chooses smaller instructions by block too.
 - **The frequency cap under real counts.**
   `BlockFrequencyInfo.bounded_weight()` caps at 10^6 visits per entry,
   which flattens the hot loop nests of a `main`.

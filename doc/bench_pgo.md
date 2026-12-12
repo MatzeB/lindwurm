@@ -329,28 +329,22 @@ as probabilities marked `profiled`, and one they give more than 99% to one
 side becomes a branch (doc/isel.md, "Select diamonds"), as CodeGenPrepare
 makes one for llc. `!irr_loop` header weights
 become the blocks' `irr_loop_weight`, which block frequencies hold fixed in
-the large irreducible regions they approximate (analysis/README.md). What
-profile-guided IR adds beyond that is dropped at the transfer for now:
+the large irreducible regions they approximate (analysis/README.md).
 
-- `!prof function_entry_count` on functions;
-- the `ProfileSummary` module flag.
+`!prof function_entry_count` and the `ProfileSummary` module flag say which
+code is hot and cold (llvm_analysis/profile_summary.py):
 
-llc uses both:
-
-- it puts functions into `.text.hot.` and `.text.unlikely.`
-  (CodeGenPrepare's section prefixes);
-- it optimizes cold code for size.
-
-Carrying them into MIR and matching llc's sections is the next stage.
-The surpass-LLVM ideas beyond that are in TODO.md.
+- a function entered as often as hot code runs gets its entry aligned
+  (doc/x86_emit.md);
+- cold functions and blocks are compiled for size (doc/cold_code.md);
+- functions go into `.text.hot.` and `.text.unlikely.` as with llc, but only
+  where a section option such as `-function-sections` is given. llc does it
+  with every profile.
 
 ## What is left
 
 1. **Profile hotness in llpc:**
-   - entry counts and the summary in MIR;
-   - hot and cold thresholds as ProfileSummaryInfo computes them;
-   - `.text.hot.` and `.text.unlikely.` sections as llc gives them;
-   - a size policy for cold code;
+   - `.text.hot.` and `.text.unlikely.` sections without a section option;
    - a look at the frequency cap of `BlockFrequencyInfo.bounded_weight()`
      under real counts;
    - the rules tuned on the static estimates.
