@@ -1,6 +1,8 @@
 //! Register pressure of scheduled SSA MIR by bank (Python `analysis/register_pressure.py` and
 //! `x86/register_pressure.py`), and block liveness (`regalloc/liveness.py`).
 
+use std::cell::Cell;
+
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, IdMap, OperationId, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
@@ -17,9 +19,35 @@ use crate::x86::registers::*;
 pub struct PressureBank {
     pub name: &'static str,
     pub registers: Vec<Register>,
+    /// The masks of `domain`, filled on first use (Python's `_masks`): one per register, then
+    /// one per register class; `UNKNOWN` until computed.
+    masks: Vec<Cell<u64>>,
 }
 
+/// A mask no bank has: banks have fewer than 64 registers.
+const UNKNOWN: u64 = u64::MAX;
+
 impl PressureBank {
+    pub fn new(name: &'static str, registers: Vec<Register>) -> Self {
+        assert!(registers.len() < 64, "a bank of more than 63 registers");
+        PressureBank {
+            name,
+            registers,
+            masks: vec![Cell::new(UNKNOWN); REGISTERS.len() + CLASSES.len()],
+        }
+    }
+
+    /// `mask(units)`, remembered at `slot` of the cache.
+    fn cached_mask(&self, slot: usize, units: impl FnOnce() -> RegisterUnits) -> u64 {
+        let cached = self.masks[slot].get();
+        if cached != UNKNOWN {
+            return cached;
+        }
+        let result = self.mask(&units());
+        self.masks[slot].set(result);
+        result
+    }
+
     /// The positions of the registers that share a unit with `units`, as bits.
     pub fn mask(&self, units: &RegisterUnits) -> u64 {
         let mut result = 0;
@@ -34,8 +62,13 @@ impl PressureBank {
     /// The positions a value or operand of this type may use, as bits.
     pub fn domain(&self, constraint: Option<&Type>) -> u64 {
         match constraint {
-            Some(Type::Register(fixed)) => self.mask(&fixed.register.units()),
-            Some(Type::Class(class)) => self.mask(&class.class.info().units),
+            Some(Type::Register(fixed)) => {
+                self.cached_mask(usize::from(fixed.register.0), || fixed.register.units())
+            }
+            Some(Type::Class(class)) => self
+                .cached_mask(REGISTERS.len() + usize::from(class.class.0), || {
+                    class.class.info().units
+                }),
             _ => 0,
         }
     }
@@ -53,17 +86,14 @@ pub fn x86_pressure_banks(
         excluded.push(R_RBP);
     }
     vec![
-        PressureBank {
-            name: "GPR",
-            registers: CLS_GR64
+        PressureBank::new(
+            "GPR",
+            CLS_GR64
                 .members()
                 .filter(|r| !excluded.contains(r))
                 .collect(),
-        },
-        PressureBank {
-            name: "XMM",
-            registers: CLS_VR128.members().collect(),
-        },
+        ),
+        PressureBank::new("XMM", CLS_VR128.members().collect()),
     ]
 }
 

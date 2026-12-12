@@ -73,16 +73,7 @@ pub fn x86_allocate_registers(
     } else {
         CLS_VR128X.members().collect()
     };
-    let banks = vec![
-        PressureBank {
-            name: "GPR",
-            registers: gpr,
-        },
-        PressureBank {
-            name: "XMM",
-            registers: xmm,
-        },
-    ];
+    let banks = vec![PressureBank::new("GPR", gpr), PressureBank::new("XMM", xmm)];
     let cheaper: HashMap<_, _> = prelude::cheaper_registers(policy).into_iter().collect();
     let ctx = RegAllocContext::new(
         liveness,
