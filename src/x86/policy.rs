@@ -142,7 +142,8 @@ pub struct X86Policy {
     pub line_run_rounds: i64,
     /// Where emission jumps over a line run's padding on a fall-through (`emit_line_run`): 0
     /// wherever it pads, otherwise only where the fetch-line directive may add at least that many
-    /// bytes beyond the block's own alignment; a directive that can add none goes.
+    /// bytes beyond the block's own alignment; a directive that can add none goes. -1: a row
+    /// entered by falling through gets no directive and no jump.
     pub line_run_entry_jump: i64,
     /// The `"frame-pointer"` attribute; `decide_frame_pointer` turns it into what the function
     /// at hand keeps.

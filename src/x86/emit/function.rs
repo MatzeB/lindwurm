@@ -209,8 +209,8 @@ fn cycle_text<'t>(text: &'t [u8], label: Option<&str>) -> &'t [u8] {
 
 struct Emitter<'a> {
     /// The least bytes a line run's fetch-line directive must be able to add beyond the block's
-    /// own alignment for a fall-through to jump over the padding; 0 jumps wherever it pads
-    /// (`emit_line_run`).
+    /// own alignment for a fall-through to jump over the padding; 0 jumps wherever it pads, -1
+    /// drops the directive on a fall-through entry (`emit_line_run`).
     line_run_entry_jump: i64,
     /// The x87 stack regions (Python `fp80_plan`).
     plan: RegionPlan,
@@ -1553,6 +1553,12 @@ impl<'a> Emitter<'a> {
                     prefix = relocated;
                 } else if self.line_run_entry_jump != 0 && reach == 0 {
                     // The directive could never pad: neither it nor the jump.
+                } else if self.line_run_entry_jump < 0
+                    && start != 0
+                    && alignment != 1
+                    && self.falls_into_line_run(layout[start - 1], first)
+                {
+                    // A fall-through entry keeps only the row's own alignment.
                 } else {
                     let previous = start.checked_sub(1).map(|i| layout[i]);
                     // A row without an alignment of its own pads only where it would cross a
