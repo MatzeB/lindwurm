@@ -18,16 +18,21 @@
 //! in which it visits operations puts the lists into it first
 //! ([`sort_into_definition_order`]), so that it does the same before and after a dump was read
 //! back.
+use smallvec::SmallVec;
+
 use crate::hash::{HashMap, HashSet};
 
 use crate::ir::{BlockId, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::{Context, FunctionProperty, MIFunction, Type};
 
+/// The values an operation reads: nearly always a few.
+type Reads = SmallVec<[ValueId; 6]>;
+
 /// What `operation` reads, states first; a terminator also reads what its block hands to the
 /// edges.
-fn read_values(cx: &Context, operation: OperationId) -> Vec<ValueId> {
+fn read_values(cx: &Context, operation: OperationId) -> Reads {
     let data = cx.operation(operation);
-    let mut values: Vec<ValueId> = data
+    let mut values: Reads = data
         .operands()
         .iter()
         .filter_map(|&operand| cx.operand(operand).value)
@@ -44,26 +49,31 @@ fn read_values(cx: &Context, operation: OperationId) -> Vec<ValueId> {
             );
         }
     }
-    let (mut states, others): (Vec<ValueId>, Vec<ValueId>) = values
-        .into_iter()
-        .partition(|&value| cx.value(value).ty == Type::State);
-    states.extend(others);
-    states
+    // The states first, both parts in their order.
+    let is_state = |&value: &ValueId| cx.value(value).ty == Type::State;
+    let mut sorted: Reads = values.iter().copied().filter(is_state).collect();
+    if sorted.is_empty() {
+        return values;
+    }
+    values.retain(|value| !is_state(value));
+    sorted.extend(values);
+    sorted
 }
 
 /// Add `root` and what it reads to the lists of their blocks, each behind everything it reads.
-/// Terminators are held back for the end.
+/// Terminators are held back for the end. `stack` is room for the walk, empty between walks.
 fn walk(
     cx: &Context,
     root: OperationId,
     order: &mut HashMap<BlockId, Vec<OperationId>>,
     seen: &mut HashSet<OperationId>,
     terminators: &HashSet<OperationId>,
+    stack: &mut Vec<(OperationId, Reads, usize)>,
 ) {
     if !seen.insert(root) {
         return;
     }
-    let mut stack: Vec<(OperationId, Vec<ValueId>, usize)> = vec![(root, read_values(cx, root), 0)];
+    stack.push((root, read_values(cx, root), 0));
     while let Some((operation, values, next)) = stack.last_mut() {
         let mut found = None;
         while *next < values.len() {
@@ -101,6 +111,7 @@ pub fn definition_order(cx: &Context, blocks: &[BlockId]) -> HashMap<BlockId, Ve
     let mut order: HashMap<BlockId, Vec<OperationId>> =
         blocks.iter().map(|&block| (block, Vec::new())).collect();
     let mut seen: HashSet<OperationId> = HashSet::default();
+    let mut stack = Vec::new();
     let last_terminator = |block: BlockId| {
         cx.block(block)
             .operations()
@@ -112,12 +123,19 @@ pub fn definition_order(cx: &Context, blocks: &[BlockId]) -> HashMap<BlockId, Ve
         blocks.iter().filter_map(|&b| last_terminator(b)).collect();
     for &block in blocks {
         if let Some(last) = last_terminator(block) {
-            walk(cx, last, &mut order, &mut seen, &terminators);
+            walk(cx, last, &mut order, &mut seen, &terminators, &mut stack);
         }
     }
     for &block in blocks {
         for &operation in cx.block(block).operations() {
-            walk(cx, operation, &mut order, &mut seen, &terminators);
+            walk(
+                cx,
+                operation,
+                &mut order,
+                &mut seen,
+                &terminators,
+                &mut stack,
+            );
         }
     }
     for &block in blocks {
