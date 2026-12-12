@@ -37,6 +37,13 @@ everything for size that is not among the 95% most executed, which includes
 code that runs often. llpc does not: what it does for size is cheap only
 where the code does not run.
 
+A profile knows only what its training ran. Code that the training left out
+is cold by this rule however often the program runs it later, and pays for
+the bytes saved with a jump here and there. Counts after inlining can also
+be too low: LLVM takes the calls it inlined off the callee's entry count,
+which then may reach zero while other callers remain. llc relies on the same
+counts, for its sections too.
+
 ## Who asks
 
 A mechanism for a whole cold function goes through `cold_policy()`

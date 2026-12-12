@@ -87,6 +87,40 @@ builds, so it is not from the code this changes.
 Compile time (`instructions:u`): DynamicBenchmark.cpp of folly
 63.47G → 62.65G (-1.3%), AsyncSocket.cpp 450.1G → 448.0G (-0.5%).
 
+## 2026-12-12 20:05 UTC `46ceb2d83`..`af82446be` (measured before the rebase, on `e1a053381`) — Cold code for size
+
+doc/cold_code.md. PGO+ThinLTO, `-march=native` (Zen 5), LLVM 23.1.0. Bytes
+of `.text` over all units of a program (35 of folly, 213 of CPython), each
+step on top of the one before; counts are DynamoRIO's of the main image,
+summed over the workloads and against the base:
+
+| | folly | CPython | sqlite3 | executed: folly | CPython | sqlite3 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `e1a053381` | 281246 | 5155579 | 690854 | 58.52G | 154.24G | 11.33G |
+| no padding | 278234 | 5110627 | 684126 | -0.00% | -0.05% | 0 |
+| tail copies | 276711 | 5062328 | 676811 | +0.02% | +0.08% | +0.00% |
+| common tails | 275226 | 5009704 | 659921 | +0.02% | +0.21% | +0.00% |
+| jump tables | 275226 | 5013984 | 660242 | +0.02% | +0.18% | +0.00% |
+| instruction forms | 275008 | 5011643 | 659023 | +0.02% | +0.18% | +0.00% |
+| all | -2.22% | -2.79% | -4.61% | | | |
+
+`.eh_frame` shrinks by 2.2%, 9.0% and 9.3%, and the jump tables take 55856
+bytes off CPython's `.rodata` and 1104 off sqlite3's.
+
+- The first step changes no instruction, yet moves single CPython workloads
+  by up to 0.6%: `gen_dealloc` and others branch on addresses. Smaller
+  differences there mean nothing.
+- Beyond that are regex_dna +1.36%, coroutines +0.89%, regex_effbot +0.70%.
+  All of regex_dna's is jumps and loop padding in `sre_ucs1_match` and
+  `sre_ucs1_charset`: the training enters the matcher 160 times by its
+  count, and 711 of its 843 blocks are cold.
+- folly conv's +0.06% is in warm code: with fewer copies of cold returns
+  layout orders `main` differently.
+- Tail copies: with all of them off, folly saves 1.09%, CPython (without
+  ceval) 1.22% and sqlite3 1.59%. Leaving out the ones in cold code gets
+  0.55%, 0.89% and 1.07% of that, between half and three quarters, and half
+  of their `.eh_frame` on CPython and sqlite3.
+
 ## 2026-12-12 06:52 UTC `18a0a6c29`, `10ef0703d`, `90c243d6d` — Folly cycles: loop rotation credit, conditional tails, line-run entry jump off
 
 Cycles (perf, P-cores, `--offsets 4 -r 3 --remeasure-perf`) on the six
