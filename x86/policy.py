@@ -94,8 +94,9 @@ class X86Policy:
     # (`_emit_line_run()` of x86/emit.py): 0 wherever it pads, otherwise
     # only where the fetch-line directive may add at least that many bytes
     # beyond the block's own alignment; a directive that can add none goes.
-    # -1: a row entered by falling through gets no directive and no jump.
-    line_run_entry_jump: int = 1
+    # -1, the default: a row entered by falling through gets no directive
+    # and no jump, only its own alignment, as llc aligns loops.
+    line_run_entry_jump: int = -1
     # Inline ordinary constant-size memory intrinsics before MIR legalization.
     # Zero keeps the libcall path for every size. The store budgets below are
     # LLVM's for x86 (a copy also needs one load per store), and decide

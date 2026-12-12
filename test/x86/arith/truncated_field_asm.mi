@@ -52,9 +52,7 @@ func @field_loop {
 // 	xorl	%eax, %eax
 // 	movl	$8222, %ecx
 // 	xorl	%edx, %edx
-// 	jmp	.LBB0_1
 // 	.p2align	4
-// 	.p2align	6,,32
 // .LBB0_1:
 // 	movq	(%rdi,%rdx,8), %r8
 // 	movq	%r8, %r9
@@ -105,9 +103,7 @@ func @signed_field_loop {
 // 	xorl	%eax, %eax
 // 	movl	$8222, %ecx
 // 	xorl	%edx, %edx
-// 	jmp	.LBB1_1
 // 	.p2align	4
-// 	.p2align	6,,32
 // .LBB1_1:
 // 	movq	(%rdi,%rdx,8), %r8
 // 	movq	%r8, %r9
@@ -238,9 +234,7 @@ func @keep_shared_shift {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	xorl	%ecx, %ecx
-// 	jmp	.LBB3_1
 // 	.p2align	4
-// 	.p2align	6,,34
 // .LBB3_1:
 // 	movq	(%rdi,%rcx,8), %r8
 // 	movq	%r8, %r9
@@ -291,9 +285,7 @@ func @keep_overrun {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	xorl	%ecx, %ecx
-// 	jmp	.LBB4_1
 // 	.p2align	4
-// 	.p2align	6,,30
 // .LBB4_1:
 // 	movq	(%rdi,%rcx,8), %rdx
 // 	movq	%rdx, %r8
@@ -343,9 +335,7 @@ func @keep_without_bmi {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	xorl	%ecx, %ecx
-// 	jmp	.LBB5_1
 // 	.p2align	4
-// 	.p2align	6,,30
 // .LBB5_1:
 // 	movq	(%rdi,%rcx,8), %rdx
 // 	movq	%rdx, %r8

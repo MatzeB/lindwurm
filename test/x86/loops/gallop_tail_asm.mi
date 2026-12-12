@@ -212,9 +212,7 @@ func @sweep {
 // 	cmpq	%rax, %r11
 // 	jae	.LBB0_17
 // 	movl	$1, %r11d
-// 	jmp	.LBB0_13
 // 	.p2align	4
-// 	.p2align	6,,35
 // .LBB0_13:
 // 	leaq	(%r15,%r11,4), %r14
 // 	cmpl	%r12d, (%r15,%r11,4)

@@ -42,9 +42,7 @@ func @probe_slot {
 // ```output
 // probe_slot:
 // 	.cfi_startproc
-// 	jmp	.LBB0_1
 // 	.p2align	4
-// 	.p2align	6,,34
 // .LBB0_1:
 // 	movq	%rdx, %rax
 // 	andq	%rsi, %rax
@@ -197,9 +195,7 @@ func @probe_with_perturb {
 // probe_with_perturb:
 // 	.cfi_startproc
 // 	movq	%rdx, %rax
-// 	jmp	.LBB4_1
 // 	.p2align	4
-// 	.p2align	6,,52
 // .LBB4_1:
 // 	movq	%rax, %r8
 // 	andq	%rsi, %r8

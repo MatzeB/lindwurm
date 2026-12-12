@@ -47,7 +47,40 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
-## 2026-12-12 06:13 UTC on `64d119c2e` — Conditional tails copied after layout
+## 2026-12-12 06:52 UTC `18a0a6c29`, `10ef0703d`, `90c243d6d` — Folly cycles: loop rotation credit, conditional tails, line-run entry jump off
+
+Cycles (perf, P-cores, `--offsets 4 -r 3 --remeasure-perf`) on the six
+folly binaries, ratio to main `120a46760`; measured before the rebase onto
+`08bc36212` as `9afc3664e` (d) and `b03866d55` (cf), each also with
+`--line-run-entry-jump=-1` (de, cfe). Spread (max-min over offsets) is
+0.1–0.9% per binary, f14 PGO 1.0–1.3%.
+
+| PGO+ThinLTO | d | de | cf | cfe |
+|---|---|---|---|---|
+| checksum | 1.0003 | 0.9987 | 0.9978 | 0.9983 |
+| conv | 1.0021 | 0.9994 | 1.0040 | 1.0051 |
+| f14 | 1.0045 | 1.0022 | 1.0005 | 0.9953 |
+| hash | 1.0007 | 1.0007 | 1.0007 | 1.0006 |
+| iobuf | 1.0001 | 0.9991 | 1.0003 | 1.0001 |
+| varint | 0.9983 | 0.9974 | 0.9961 | 0.9961 |
+| total | 1.0013 | 1.0000 | 1.0007 | 0.9999 |
+
+| plain | d | de | cf | cfe |
+|---|---|---|---|---|
+| checksum | 0.9995 | 1.0011 | 0.9982 | 0.9975 |
+| conv | 0.9985 | 0.9990 | 1.0030 | 0.9977 |
+| f14 | 1.0003 | 1.0035 | 1.0078 | 1.0006 |
+| hash | 1.0007 | 0.9999 | 1.0018 | 1.0007 |
+| iobuf | 1.0007 | 1.0013 | 1.0034 | 1.0027 |
+| varint | 1.0003 | 1.0010 | 0.9799 | 0.9802 |
+| total | 1.0001 | 1.0007 | 1.0008 | 0.9980 |
+
+The rotation credit is neutral; the conditional tails give varint plain
+−2.0% and conv PGO +0.4–0.5%, the rest within the spread; dropping the
+entry jump is slightly ahead in both modes (cfe against cf: PGO −0.08%,
+plain −0.28%). Landed with the entry jump off by default (cfe).
+
+## 2026-12-12 06:13 UTC on `64d119c2e` (rebased `6d6e160b8`) — Conditional tails copied after layout
 
 DynamoRIO counts, base `64d119c2e` (loop rotation and the line-run option)
 against `--branch-tail-duplication=3` and `=6`, folly plain and PGO+ThinLTO,

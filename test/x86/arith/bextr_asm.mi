@@ -571,9 +571,7 @@ func @fields_nested {
 // .LBB10_1:
 // 	xorl	%eax, %eax
 // 	xorl	%edi, %edi
-// 	jmp	.LBB10_2
 // 	.p2align	4
-// 	.p2align	6,,18
 // .LBB10_2:
 // 	movl	(%rbx,%rax,4), %ecx
 // 	shrl	$5, %ecx

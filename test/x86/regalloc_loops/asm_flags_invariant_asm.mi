@@ -80,9 +80,7 @@ func @hashes scheduled {
 // .LBB0_2:
 // 	xorl	%r9d, %r9d
 // 	movabsq	$14695981039346656037, %r8
-// 	jmp	.LBB0_3
 // 	.p2align	4
-// 	.p2align	6,,19
 // .LBB0_3:
 // 	imulq	%rcx, %r8
 // 	movsbq	(%rdi,%r9), %r10

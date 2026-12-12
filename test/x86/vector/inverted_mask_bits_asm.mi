@@ -67,9 +67,7 @@ func @first_outside {
 // 	xorl	%eax, %eax
 // 	vmovups	.Lconst.first_outside.v128.00000d00000a09000000000000000020(%rip), %xmm0
 // 	vmovups	.Lconst.first_outside.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm1
-// 	jmp	.LBB0_2
 // 	.p2align	4
-// 	.p2align	6,,47
 // .LBB0_2:
 // 	vmovups	(%rdi,%rax), %xmm2
 // 	vandps	%xmm1, %xmm2, %xmm3

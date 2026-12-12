@@ -806,9 +806,7 @@ func @edge {
 // 	vmovups	544(%rsi), %ymm21
 // 	vshufpd	$10, %ymm1, %ymm0, %ymm12
 // 	vmovaps	%ymm12, %ymm13
-// 	jmp	.LBB5_1
 // 	.p2align	4
-// 	.p2align	6,,54
 // .LBB5_1:
 // 	vmulpd	%ymm0, %ymm13, %ymm22
 // 	vmulpd	%ymm1, %ymm22, %ymm22

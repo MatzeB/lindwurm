@@ -252,9 +252,7 @@ func @region_edge {
 // 	fld	%st(0)
 // 	fstpt	16(%rsp)
 // 	movups	16(%rsp), %xmm0
-// 	jmp	.LBB4_1
 // 	.p2align	5
-// 	.p2align	6,,37
 // .LBB4_1:
 // 	fld1
 // 	faddp	%st, %st(1)

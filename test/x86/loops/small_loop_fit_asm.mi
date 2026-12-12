@@ -153,9 +153,7 @@ func @wide_dot_rows scheduled registers_assigned frame_layouted frame_lowered {
 // .LBB1_1:
 // 	xorl	%r10d, %r10d
 // 	vxorps	%xmm0, %xmm0, %xmm0
-// 	jmp	.LBB1_2
 // 	.p2align	4
-// 	.p2align	6,,33
 // .LBB1_2:
 // 	movslq	(%rdi,%r10,4), %r11
 // 	vmovsd	(%rsi,%r11,8), %xmm1

@@ -84,9 +84,7 @@ func @crc {
 // 	.cfi_startproc
 // 	movq	%rcx, %rax
 // 	xorl	%ecx, %ecx
-// 	jmp	.LBB0_1
 // 	.p2align	4
-// 	.p2align	6,,39
 // .LBB0_1:
 // 	movq	%rax, %r8
 // 	shrl	$24, %r8d

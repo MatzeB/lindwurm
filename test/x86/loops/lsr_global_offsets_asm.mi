@@ -79,9 +79,7 @@ func @gather {
 // 	movslq	%esi, %rsi
 // 	decq	%rsi
 // 	leaq	data(%rip), %rax
-// 	jmp	.LBB0_1
 // 	.p2align	4
-// 	.p2align	6,,56
 // .LBB0_1:
 // 	movl	$1023, %ecx
 // 	subl	4(%rdi,%rsi,4), %ecx
@@ -293,9 +291,7 @@ func @rows {
 // 	.p2align	4
 // .LBB3_1:
 // 	movq	$-522240, %rdx
-// 	jmp	.LBB3_2
 // 	.p2align	4
-// 	.p2align	6,,35
 // .LBB3_2:
 // 	movsd	-4096(%rax,%rdx), %xmm0
 // 	addsd	522240(%rax,%rdx), %xmm0

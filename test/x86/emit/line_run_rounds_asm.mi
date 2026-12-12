@@ -1,10 +1,11 @@
-// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --line-run-rounds=16
-// line_run_asm.mi's @hash with --line-run-rounds=16: a hot innermost loop
-// is kept within its fetch lines only where it runs at least 16 rounds per
-// fall-through into it (doc/block_layout.md, "Line runs"). @hash, at 32
-// estimated rounds, keeps its directive and entry jump; @short_trips, the
-// same loop leaving after about 10 rounds, as the static estimate gives a
-// search loop with three exits, falls into its ordinary alignment.
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --line-run-rounds=16 --line-run-entry-jump=1
+// line_run_asm.mi's @hash with --line-run-rounds=16 and the entry jump on: a
+// hot innermost loop is kept within its fetch lines only where it runs at
+// least 16 rounds per fall-through into it (doc/block_layout.md, "Line
+// runs"). @hash, at 32 estimated rounds, keeps its directive and entry jump;
+// @short_trips, the same loop leaving after about 10 rounds, as the static
+// estimate gives a search loop with three exits, falls into its ordinary
+// alignment.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {

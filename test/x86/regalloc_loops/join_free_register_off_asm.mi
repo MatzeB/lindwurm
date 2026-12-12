@@ -292,9 +292,7 @@ func @cols scheduled {
 // 	movq	%rdi, %rax
 // 	movq	%rdx, %rdi
 // 	movq	(%rsp), %rdx
-// 	jmp	.LBB0_8
 // 	.p2align	4
-// 	.p2align	6,,26
 // .LBB0_8:
 // 	movaps	%xmm0, %xmm1
 // 	mulss	(%rsi,%rdx,4), %xmm1

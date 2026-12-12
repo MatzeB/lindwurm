@@ -700,8 +700,9 @@ there instead. This requires the prefix, the row and the worst-case
 padding of the row's ordinary alignment to fit in the same number of
 lines as the row itself. The row's ordinary alignment stays in place.
 
-Otherwise, when emission adds the fetch-line directive on a fall-through
-path into a row with an alignment of its own, it puts a jump to the row's
+Otherwise, a fall-through path into a row with an alignment of its own
+would run the directive's padding. By default emission then drops the
+directive (below); with the entry jump on, it puts a jump to the row's
 entry label before both alignment directives. Taken entries and backedges
 already target the label. The entry jump costs one instruction even if the
 assembler needs no padding at that address. A row without an alignment of
@@ -710,23 +711,28 @@ with K = 17, in 47 of the 64 positions it does not pad at all, and a jump
 there would go to the next instruction. A fall-through into such a row
 runs the padding instead.
 
-Behind the block's own alignment A, the directive pads 0 bytes or a
-multiple of A, so it can add at most K - K % A. A directive that can add
-nothing goes, as does its jump, which would skip only the ordinary
-alignment that every other aligned loop falls through
-(`X86Policy.line_run_entry_jump` = 1). Two experiments bound the entry
-jump further. `--line-run-entry-jump=MIN` jumps only where the directive
-can add at least MIN bytes and falls through the padding elsewhere; 0
-keeps every directive and its jump; -1 drops the directive of a row
-entered by falling through, which then keeps only its own alignment and
-pads as llc does, so no entry jumps over padding and a row may cross one
-more line. Where the padding really is a few bytes, which only the
-assembler knows, the jump cannot pay for its taken branch, but the jump
-has to be written before the address is known. `--line-run-rounds=N`
-replaces the five rounds per fall-through. The static estimate gives a
-loop with one exit about 32 rounds and a search loop that leaves on any
-of three tests about 11, so a bound between them keeps the entry jump
-off loops whose trip count the IR does not say. That is where a hot entry
+By default (`X86Policy.line_run_entry_jump` = -1) a row with an
+alignment of its own that is entered by falling through has neither: it
+drops the fetch-line directive and keeps only its own alignment, padding
+as llc does, so no entry jumps over padding and such a row may cross one
+more line. Rows entered only by branches and rows without an alignment
+of their own keep it. The entry jump is a taken branch on every entry,
+written before the address is known: where the padding really is a few
+bytes, which only the assembler knows, it cannot pay for itself, and on
+folly the line a row may cross by falling through cost less than the
+jumps did (doc/benchmark_log.md).
+
+`--line-run-entry-jump=MIN` restores the entry jump where the directive
+can add at least MIN bytes beyond the block's own alignment A, falling
+through the padding elsewhere. Behind A the directive pads 0 bytes or a
+multiple of A, so it can add at most K - K % A; with 1, a directive that
+can add nothing goes, as does its jump, which would skip only the
+ordinary alignment that every other aligned loop falls through. 0 keeps
+every directive and its jump. `--line-run-rounds=N` replaces the five
+rounds per fall-through. The static estimate gives a loop with one exit
+about 32 rounds and a search loop that leaves on any of three tests
+about 11, so with the entry jump on, a bound between them keeps it off
+loops whose trip count the IR does not say. That is where a hot entry
 into a short loop pays the most: an outer loop around a search that
 usually stops at once. A profile gives the real rounds.
 

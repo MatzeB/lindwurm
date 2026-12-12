@@ -36,9 +36,7 @@ func @sum {
 // sum:
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
-// 	jmp	.LBB0_1
 // 	.p2align	4
-// 	.p2align	6,,23
 // .LBB0_1:
 // 	#APP
 // 	#NO_APP
@@ -95,9 +93,7 @@ func @unobserved_sum {
 // 	.cfi_startproc
 // 	addq	$4, %rdi
 // 	movl	%edx, %eax
-// 	jmp	.LBB1_1
 // 	.p2align	4
-// 	.p2align	6,,25
 // .LBB1_1:
 // 	movzwl	-4(%rdi), %ecx
 // 	addl	%ecx, %eax
