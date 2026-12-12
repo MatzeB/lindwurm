@@ -664,32 +664,28 @@ impl ConstParser<'_> {
             }
             return Some(Rc::new(Const::Expr(expr)));
         }
-        // Anything else stays as written, up to the end of this operand.
+        // Anything else (`blockaddress(...)`, `dso_local_equivalent @f`, `no_cfi @f`,
+        // `ptrauth (...)`) stays as written: a keyword, then a parenthesized group or a global.
         self.pos = start;
-        let rest = self.rest();
-        let mut depth = 0i32;
-        let mut end = rest.len();
-        for (i, c) in rest.char_indices() {
-            match c {
-                '(' | '[' | '{' | '<' => depth += 1,
-                ')' | ']' | '}' | '>' if depth == 0 => {
-                    end = i;
-                    break;
-                }
-                ')' | ']' | '}' | '>' => depth -= 1,
-                ',' if depth == 0 => {
-                    end = i;
-                    break;
-                }
-                _ => {}
-            }
-        }
-        let text = rest[..end].trim_end().to_string();
-        if text.is_empty() {
+        let keyword = self
+            .rest()
+            .bytes()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == b'_')
+            .count();
+        if keyword == 0 {
             return None;
         }
-        self.pos += end;
-        let _ = self.balanced(b')');
+        self.pos += keyword;
+        let after = self.pos;
+        self.skip_space();
+        if self.eat("(") {
+            self.balanced(b')')?;
+        } else if self.eat("@") {
+            self.global_name()?;
+        } else {
+            self.pos = after;
+        }
+        let text = self.text[start..self.pos].to_string();
         Some(Rc::new(Const::Other { ty, text }))
     }
 }
@@ -716,6 +712,11 @@ mod tests {
             "<vscale x 2 x i64> splat (i64 1)",
             "<2 x i64> zeroinitializer",
             "token none",
+            "{ ptr, ptr, i64 } { ptr blockaddress(@f, %b), ptr @g, i64 7 }",
+            "{ i64, ptr, ptr } { i64 3, ptr dso_local_equivalent @h, ptr @g }",
+            "[2 x ptr] [ptr no_cfi @\"a b\", ptr @g]",
+            "[1 x { ptr, ptr }] [{ ptr, ptr } { ptr ptrauth (ptr @h, i32 1), ptr @h }]",
+            "{ i64, ptr } { i64 ptrtoint (ptr blockaddress(@f, %b) to i64), ptr @g }",
         ] {
             let constant = Const::parse_typed(text).unwrap_or_else(|| panic!("{text}"));
             assert_eq!(constant.typed_text(), text);

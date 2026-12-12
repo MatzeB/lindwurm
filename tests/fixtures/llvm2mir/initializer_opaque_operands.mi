@@ -1,0 +1,162 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@first = internal constant { ptr, ptr, i64 } { ptr blockaddress(@f, %b), ptr @g, i64 7 }
+@middle = internal constant { i64, ptr, ptr } { i64 3, ptr dso_local_equivalent @h, ptr @g }
+@last = internal constant { ptr, i32, ptr } { ptr @g, i32 5, ptr no_cfi @h }
+@array = internal constant [3 x ptr] [ptr @g, ptr blockaddress(@f, %b), ptr @h]
+@nested = internal constant [2 x { ptr, ptr }] [{ ptr, ptr } { ptr blockaddress(@f, %b), ptr @g }, { ptr, ptr } { ptr ptrauth (ptr @h, i32 1), ptr @h }]
+@cast = internal constant { i64, ptr } { i64 ptrtoint (ptr blockaddress(@f, %b) to i64), ptr @g }
+@g = global i32 1
+declare void @h()
+declare void @f(ptr)
+declare ptr @first_opaque()
+declare ptr @first_after()
+declare i64 @first_last()
+declare i64 @middle_before()
+declare ptr @middle_opaque()
+declare ptr @middle_after()
+declare i32 @last_before()
+declare ptr @last_opaque()
+declare ptr @array_after()
+declare ptr @array_opaque()
+declare ptr @nested_after()
+declare ptr @nested_second()
+declare ptr @nested_ptrauth()
+declare ptr @cast_after()
+declare i64 @cast_opaque()
+}
+g = import generic
+func @f {
+  block_addresses ["b"]
+  ^entry(%0:state, %p:llvm<ptr>):
+    g.indirect_br %p
+    > ^b %0
+  ^b(%1:state) block_address="b":
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @first_opaque {
+  ^entry(%0:state):
+    %1:state = g.arbitrary_state
+    %first:llvm<ptr> = g.global [@first]
+    %v:llvm<ptr>, %2:state = g.load %first, %1
+    g.return
+    > ^exit %0, %v
+  ^exit(%3:state, %4:llvm<ptr>):
+}
+func @first_after {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.global [@g]
+    %2:state = g.arbitrary_state
+    g.return
+    > ^exit %0, %1
+  ^exit(%3:state, %4:llvm<ptr>):
+}
+func @first_last {
+  ^entry(%0:state):
+    %1:llvm<i64> = g.iconst [7]
+    %2:state = g.arbitrary_state
+    g.return
+    > ^exit %0, %1
+  ^exit(%3:state, %4:llvm<i64>):
+}
+func @middle_before {
+  ^entry(%0:state):
+    %1:llvm<i64> = g.iconst [3]
+    %2:state = g.arbitrary_state
+    g.return
+    > ^exit %0, %1
+  ^exit(%3:state, %4:llvm<i64>):
+}
+func @middle_opaque {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.constant [constant="ptr dso_local_equivalent @h"]
+    %2:state = g.arbitrary_state
+    g.return
+    > ^exit %0, %1
+  ^exit(%3:state, %4:llvm<ptr>):
+}
+func @middle_after {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.global [@g]
+    %2:state = g.arbitrary_state
+    g.return
+    > ^exit %0, %1
+  ^exit(%3:state, %4:llvm<ptr>):
+}
+func @last_before {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [5]
+    %2:state = g.arbitrary_state
+    g.return
+    > ^exit %0, %1
+  ^exit(%3:state, %4:llvm<i32>):
+}
+func @last_opaque {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.constant [constant="ptr no_cfi @h"]
+    %2:state = g.arbitrary_state
+    g.return
+    > ^exit %0, %1
+  ^exit(%3:state, %4:llvm<ptr>):
+}
+func @array_after {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.global [@h]
+    %2:state = g.arbitrary_state
+    g.return
+    > ^exit %0, %1
+  ^exit(%3:state, %4:llvm<ptr>):
+}
+func @array_opaque {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.constant [constant="ptr blockaddress(@f, %b)"]
+    %2:state = g.arbitrary_state
+    g.return
+    > ^exit %0, %1
+  ^exit(%3:state, %4:llvm<ptr>):
+}
+func @nested_after {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.global [@g]
+    %2:state = g.arbitrary_state
+    g.return
+    > ^exit %0, %1
+  ^exit(%3:state, %4:llvm<ptr>):
+}
+func @nested_second {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.global [@h]
+    %2:state = g.arbitrary_state
+    g.return
+    > ^exit %0, %1
+  ^exit(%3:state, %4:llvm<ptr>):
+}
+func @nested_ptrauth {
+  ^entry(%0:state):
+    %1:state = g.arbitrary_state
+    %2:llvm<ptr> = g.constant [constant="ptr getelementptr inbounds nuw (i8, ptr @nested, i64 16)"]
+    %v:llvm<ptr>, %3:state = g.load %2, %1
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<ptr>):
+}
+func @cast_after {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.global [@g]
+    %2:state = g.arbitrary_state
+    g.return
+    > ^exit %0, %1
+  ^exit(%3:state, %4:llvm<ptr>):
+}
+func @cast_opaque {
+  ^entry(%0:state):
+    %1:state = g.arbitrary_state
+    %cast:llvm<ptr> = g.global [@cast]
+    %v:llvm<i64>, %2:state = g.load %cast, %1
+    g.return
+    > ^exit %0, %v
+  ^exit(%3:state, %4:llvm<i64>):
+}
