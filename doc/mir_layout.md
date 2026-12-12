@@ -40,6 +40,7 @@ counts requested bytes, so it can exceed the footprint, which leaves out pages n
 | before (rusty `236408a0`) | 461 MB | 4.13 s | 487 MB | 252 MB | 461 MB | 0.79 M / 2.29 M |
 | one function at a time (rusty `08ce13bd`) | 366 MB | ¹ | 417 MB | | | |
 | LLVM source text freed after the parse | 347 MB | ¹ | 397 MB | | | |
+| and each LLVM body stripped after its transfer | 343–346 MB | ¹ | 385 MB | | | |
 
 "After llvm2mir" is after all functions are transferred and simplified, which is when the driver
 started the MIR passes at `236408a0`; the peak of the live heap fell into that simplification. Since
@@ -51,8 +52,8 @@ take the text by value: a caller that passes its `Vec<u8>`, as `cg_test` and `ll
 it freed once it is parsed, and one that passes a reference keeps it. `cg_test --check` and
 `--update`, which take only `.mi` files, keep a copy to compare with.
 
-¹ Not comparable: measured on a busy machine. The two rows execute the same number of instructions
-(82.9 G).
+¹ Not comparable: measured on a busy machine. The first two of these rows execute the same number
+of instructions (82.9 G), the third 84.0 G.
 
 ## Measuring
 
@@ -79,10 +80,12 @@ it freed once it is parsed, and one that passes a reference keeps it. `cg_test -
 
 ## Findings
 
-- **All functions are live at once.** The driver transfers every function before the first MIR
-  pass runs, so the peak is the LLVM module plus the generic MIR of the whole module. That MIR is
-  about 209 MB and 1.5 M blocks for 134 k operations (165 k values, 266 k operands, 21.5 k blocks,
-  33 k edges): 1.5 KB and 11 blocks per operation.
+The first four were measured at `236408a0`, where all functions were transferred before the first
+MIR pass ran.
+
+- **The generic MIR is large.** For the whole module it is about 209 MB and 1.5 M blocks for 134 k
+  operations (165 k values, 266 k operands, 21.5 k blocks, 33 k edges): 1.5 KB and 11 blocks per
+  operation.
 - **Most of it is not in the nodes.** The tables of operations, values, operands and blocks take
   about 50 MB. The rest is behind them: about 40 MB of `DataValue` trees and attribute data (the
   largest item), 20 MB of operand constraints, 17 MB of property boxes.
@@ -95,16 +98,26 @@ it freed once it is parsed, and one that passes a reference keeps it. `cg_test -
   samples, then hashing in maps local to a pass, and cloning, comparing and parsing string types.
   Expect a few per cent from this work, not the factor the LLVM IR work brought to `llvm2mir`.
 
+With one function at a time (`08ce13bd`), the peak is in the register allocation of the largest
+function. Sampled live heap there, without the parsed module:
+
+- **About 124 MB belongs to that function.** 70 MB of it are the summaries of the allocator's flow
+  analysis (`x86/regalloc/flow.rs`), cloned for every value live in a block where Python shares the
+  objects. The function's MIR is only about 15 MB.
+- **About 42 MB accumulates over the functions.** 27 MB of it are a second `ValuePrinter` over the
+  whole module, made by the folding of loads from constants, and the constant plan of the first.
+- **The LLVM bodies hold about 100 MB**, but the tables only grow, so stripping a body frees just
+  what its rows own. Getting the rest back takes tables per function.
+
 ## Plan
 
 A draft; sizes and savings are estimates until measured. The rules are those of the LLVM IR work:
 fixed-size nodes with small payloads inline and the rest in typed side tables, 32-bit handles, use
 lists kept. In the suggested order:
 
-1. **One function at a time.** Transfer a function, run its passes, emit it, free it, then the
-   next one, as Python's `cg_function` does. This takes the MIR share of the peak from 209 MB to
-   the largest function, with no change of layout; the steps below then matter for the working set
-   of a function and the number of allocations.
+1. **One function at a time.** Done in `08ce13bd`: a function is transferred, compiled, emitted and
+   freed before the next one, as Python's `cg_function` does. The steps below now matter for the
+   working set of a function and the number of allocations, not for the peak of the module.
 2. **Typed properties.** A table of `OperationProperties` in the context instead of `Box<dyn Any>`,
    and the operand constraints and machine fields as ranges of two pools per context.
 3. **Interned record data.** TBAA tags, alias-scope lists, call attribute lists, sync scopes and
