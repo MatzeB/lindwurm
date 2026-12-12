@@ -4668,12 +4668,12 @@ impl Module {
         self.operands.get(id.slot()).ok_or(IrError::InvalidHandle)
     }
 
-    /// Room for `instructions` more instructions and `values` more values and operands, as a
-    /// reader expects them, so that the arenas need not grow (and copy) as it adds them.
-    pub fn reserve(&mut self, instructions: usize, values: usize) {
+    /// Room for so many more instructions, values and operands, as a reader expects them, so that
+    /// the arenas need not grow (and copy) as it adds them.
+    pub fn reserve(&mut self, instructions: usize, values: usize, operands: usize) {
         self.instructions.reserve(instructions);
         self.values.reserve(values);
-        self.operands.reserve(values);
+        self.operands.reserve(operands);
     }
 
     fn add_value(

@@ -150,3 +150,23 @@ values of the module once per function. With `Value` at 128 bytes that scan is s
 `Value` back to 144 bytes takes the run back to 7.4 s with nothing else changed. The full run
 does not print and is not affected. Since the data printer keeps its naming of the module between
 functions (after 3b-2), the run takes 1.5 s.
+
+## What a parsed module holds
+
+`parse_module` of sqlite3 (107,763 instructions), without and with debug information. Nearly all
+allocations of the parse used to be temporary; since the reader and the builder keep their short
+lists on the stack and borrow from the text, a good part of what remains stays in the module.
+
+| | no debug information | debug information |
+|---|---|---|
+| allocations, before and after | 3.74 M, 0.47 M | 7.34 M, 1.16 M |
+| blocks live after the parse | 143 k | 802 k |
+| values; constants and metadata values among them | 101,778; 4,086 | 245,232; 147,540 |
+| operands | 242,472 | 422,582 |
+| metadata nodes; the values in them; integers among those | 2,407; 8,119; 0 | 156,429; 565,704; 311,629 |
+| instruction metadata attachments; distinct kinds | 28,746; 10 | 130,206; 12 |
+| non-empty attribute lists of calls; distinct ones | 16,450; 98 | 16,450; 98 |
+| calls; distinct lists of argument attributes | 7,049; 293 | 7,049; 293 |
+
+Every `Value` has room for a 96-byte `Constant`, which few use. Every metadata integer (all but 4
+below 64 bits) and the kind name of every attachment is a heap block of its own.
