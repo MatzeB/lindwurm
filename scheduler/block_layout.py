@@ -870,11 +870,12 @@ def _rotate_loop(
     The loop's cyclic order stays, and inner loops stay whole. Every cut in
     front of a member makes the edge across it a taken branch, lets the new
     last block fall out of the loop and a block outside fall into the new
-    first one, if greedy placement put that block in front of a member
-    (`greedy_next`). Choose the cut that takes the fewest branches within the loop,
-    then the fewest into and out of it, then executes the fewest branches not
-    taken, then puts the most frequent block first, the one loop alignment
-    pads; on a tie the `preferred` cut.
+    first one, unless greedy placement put behind that block another one
+    outside the loop that it falls into (`greedy_next`). Choose the cut that
+    takes the fewest branches within the loop, then the fewest into and out
+    of it, then executes the fewest branches not taken, then puts the most
+    frequent block first, the one loop alignment pads; on a tie the
+    `preferred` cut.
     """
     inside = set(order)
     size = len(order)
@@ -898,7 +899,8 @@ def _rotate_loop(
             (
                 weight
                 for source, weight in fallthrough_in.get(first, ())
-                if source not in inside and greedy_next.get(source) in inside
+                if source not in inside
+                and not _falls_elsewhere(source, inside, greedy_next, forward)
             ),
             default=0.0,
         )
@@ -910,6 +912,27 @@ def _rotate_loop(
         elif cut == preferred % size and not _less(best, key, tolerance):
             best_cut = cut
     return order[best_cut:] + order[:best_cut]
+
+
+def _falls_elsewhere(
+    source: Block,
+    inside: set[Block],
+    greedy_next: dict[Block, Block],
+    forward: dict[Block, Block],
+) -> bool:
+    """Whether greedy placement put a block outside `inside` behind `source`
+    that `source` can fall into: then `source` jumps into the loop wherever
+    it is cut."""
+    following = greedy_next.get(source)
+    return (
+        following is not None
+        and following not in inside
+        and any(
+            forward.get(edge.dest, edge.dest) is following
+            and _can_fall_through(source, index)
+            for index, edge in enumerate(source.outs)
+        )
+    )
 
 
 def _less(key: list[float], other: list[float], tolerance: float) -> bool:
