@@ -47,6 +47,46 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-12 21:32 UTC `8fbfbdcd5` — Stack slots shared across paths that do not return
+
+Base `e1a053381`, candidate `9b8c483b7` (the same change before its rebase;
+three large units compile to the same assembly with `8fbfbdcd5`).
+No cycles measured yet.
+
+Size of the 420 units of the seven suites (the modules of the code growth
+report), summed over the object files:
+
+| | base | candidate |
+|---|---|---|
+| text, every copy of a function counted | 10,959,942 | 10,240,185 |
+| text, each function counted once | 7,949,568 | 7,232,553 |
+| `.gcc_except_table` | 779,810 | 766,362 |
+
+Nearly all of it is in the initializers of the benchmark binaries, which go
+from 34.9% larger than llc's to 0.3%; other code shrinks by 0.2%.
+
+Executed instructions (DynamoRIO, main image) of the workloads whose
+assembly changed; all outputs are right:
+
+| suite | PGO+ThinLTO | | plain | |
+|---|---|---|---|---|
+| | changed | geomean | changed | geomean |
+| imagecodecs | 5 of 9 | +0.00% | 9 of 9 | +0.00% |
+| default | 4 of 126 | +0.00% | 32 of 126 | +0.00% |
+| folly | 18 of 18 | -0.00% | 18 of 18 | -0.01% |
+| zstd | 4 of 4 | +0.00% | 4 of 4 | -0.00% |
+| spec2006-redist | 17 of 21 | +0.00% | 2 of 21 | -0.00% |
+| openssl | 22 of 22 | -0.00% | 22 of 22 | -0.00% |
+| cpython | 26 of 26 | +0.01% | 26 of 26 | +0.00% |
+
+Two workloads move by 0.2% or more, both PGO+ThinLTO CPython: coroutines
++0.5% and json_loads -0.2%. The difference is in `gen_dealloc`,
+`unicode_dealloc` and other functions whose code is the same in both
+builds, so it is not from the code this changes.
+
+Compile time (`instructions:u`): DynamicBenchmark.cpp of folly
+63.47G → 62.65G (-1.3%), AsyncSocket.cpp 450.1G → 448.0G (-0.5%).
+
 ## 2026-12-12 06:52 UTC `18a0a6c29`, `10ef0703d`, `90c243d6d` — Folly cycles: loop rotation credit, conditional tails, line-run entry jump off
 
 Cycles (perf, P-cores, `--offsets 4 -r 3 --remeasure-perf`) on the six
