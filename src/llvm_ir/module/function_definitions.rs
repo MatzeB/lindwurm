@@ -56,6 +56,74 @@ impl Module {
         Ok(count)
     }
 
+    /// Make a defined function its declaration once it has been transferred (Python's
+    /// `strip_definition`): drop the body, the metadata attachments and the personality, prefix
+    /// and prologue, with the uses they made of other values. The properties and attributes
+    /// stay, as a declaration has them for its callers. A block that a `blockaddress` names
+    /// stays, empty, as a label of the declaration (as [`Self::add_detached_block_label`]
+    /// makes one), named by the label it had, so that the constant keeps its spelling: Python's
+    /// `BlockLabel`.
+    pub fn strip_definition(&mut self, function: FunctionId) -> Result<(), IrError> {
+        let data = self.function(function)?;
+        if data.declaration {
+            return Ok(());
+        }
+        let mut labels = HashSet::default();
+        let mut names = Vec::new();
+        let mut numbering = None;
+        for &block in data.blocks() {
+            let value = self.block(block)?.value;
+            let addressed = self.uses(value)?.any(|slot| {
+                self.operand(slot)
+                    .is_ok_and(|operand| matches!(operand.owner, OperandOwner::Constant(_)))
+            });
+            if !addressed {
+                continue;
+            }
+            labels.insert(block);
+            if !matches!(
+                self.value_name(value)?,
+                Some(super::super::ValueName::Named(_))
+            ) {
+                if numbering.is_none() {
+                    numbering = Some(super::super::verify::block_labels(self, function)?);
+                }
+                let label = &numbering.as_ref().unwrap()[&block];
+                let number = label.parse().map_err(|_| IrError::BrokenLink)?;
+                names.push((value, super::super::ValueName::Number(number)));
+            }
+        }
+        // Metadata that names a value of the body (an argument list of a debug record) is
+        // function-local and nothing reads it after the transfer: it lets go of the value, where
+        // Python's goes on naming the dead instruction.
+        let mut local_metadata = Vec::new();
+        for &block in self.function(function)?.blocks() {
+            for &instruction in self.block(block)?.instructions() {
+                let Some(result) = self.instruction(instruction)?.result else {
+                    continue;
+                };
+                for slot in self.uses(result)? {
+                    if matches!(self.operand(slot)?.owner, OperandOwner::Metadata(_)) {
+                        local_metadata.push((result, slot));
+                    }
+                }
+            }
+        }
+        for (value, slot) in local_metadata {
+            self.unlink_use(value, slot);
+            self.operands.set_value(slot.slot(), None);
+        }
+        self.strip_function_body(function, &labels)?;
+        for (value, name) in names {
+            self.names.insert(value, name);
+        }
+        let stripped = self.functions[function.slot()].as_mut().unwrap();
+        stripped.declaration = true;
+        stripped.definition_stripped = true;
+        self.stripped_definitions += 1;
+        Ok(())
+    }
+
     fn check_definition_users(&self, function: FunctionId) -> Result<(), IrError> {
         let mut pending = vec![self.function(function)?.value];
         let mut seen = HashSet::default();

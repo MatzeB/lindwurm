@@ -148,7 +148,7 @@ pub fn may_jump_back(
     let data = data.expect("a callee's module");
     if data
         .function(id)
-        .is_ok_and(|function| !function.declaration)
+        .is_ok_and(|function| function.defined_in_module())
     {
         return Ok(true);
     }

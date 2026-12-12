@@ -17,7 +17,7 @@ use crate::hash::HashMap;
 
 /// The name of each block as written behind `%`: its own, or its number among the unnamed values
 /// of the function, as the printer numbers them (Python's `block_labels`).
-fn block_labels(
+pub(crate) fn block_labels(
     module: &Module,
     function: FunctionId,
 ) -> Result<HashMap<BlockId, String>, IrError> {

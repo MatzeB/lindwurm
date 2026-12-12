@@ -1,0 +1,54 @@
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@table = internal constant [3 x ptr] [ptr blockaddress(@dispatch, %one), ptr blockaddress(@dispatch, %2), ptr blockaddress(@dispatch, %"two words")]
+@later = global ptr blockaddress(@after, %target)
+declare i32 @dispatch(i32, i32)
+declare void @after()
+declare ptr @reader()
+}
+g = import generic
+func @dispatch {
+  block_addresses ["one", "2", "\"two words\""]
+  ^entry(%0:state, %i:llvm<i32>, %1:llvm<i32>):
+    %table:llvm<ptr> = g.global [@table]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i32> = g.add %i, %1
+    %slot:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<[3 x ptr]>] %table, %2, %3
+    %dest:llvm<ptr>, %4:state = g.load %slot, %0
+    %5:llvm<i32> = g.iconst [1]
+    %6:llvm<i32> = g.iconst [3]
+    %7:llvm<i32> = g.iconst [2]
+    g.indirect_br [probabilities=(0x2aaaaaab, 0x2aaaaaab, 0x2aaaaaab)] %dest
+    > ^one %4
+    > ^bb2 %4
+    > ^"two words" %4
+  ^one(%8:state) block_address="one":
+    g.return
+    > ^exit %8, %5
+  ^bb2(%9:state) block_address="2":
+    g.return
+    > ^exit %9, %6
+  ^"two words"(%10:state) block_address="\"two words\"":
+    g.return
+    > ^exit %10, %7
+  ^exit(%11:state, %12:llvm<i32>):
+}
+func @after {
+  block_addresses ["target"]
+  ^entry(%0:state):
+    g.br
+    > ^target %0
+  ^target(%1:state):
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+func @reader {
+  ^entry(%0:state):
+    %later:llvm<ptr> = g.global [@later]
+    %p:llvm<ptr>, %1:state = g.load %later, %0
+    g.return
+    > ^exit %1, %p
+  ^exit(%2:state, %3:llvm<ptr>):
+}

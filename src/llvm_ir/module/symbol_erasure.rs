@@ -35,7 +35,7 @@ impl Module {
     /// and retires value/object/operand handles without reusing their slots.
     /// Returns the number of distinct selected symbols, excluding dependents.
     pub fn erase_global_values(&mut self, symbols: &[ValueId]) -> Result<usize, IrError> {
-        self.erase_symbol_graph(symbols, None)
+        self.erase_symbol_graph(symbols, None, None)
     }
 
     pub(super) fn erase_function_body_contents(
@@ -43,7 +43,20 @@ impl Module {
         function: FunctionId,
     ) -> Result<(), IrError> {
         let value = self.function(function)?.value;
-        self.erase_symbol_graph(&[value], Some(function))
+        self.erase_symbol_graph(&[value], Some(function), None)
+            .map(|_| ())
+    }
+
+    /// The body of `function` erased as [`Self::erase_function_body_contents`] does, except
+    /// that the blocks in `labels` stay, empty, as the function's labels, and that the module's
+    /// use-list orders stay as they are (see [`Self::strip_definition`]).
+    pub(super) fn strip_function_body(
+        &mut self,
+        function: FunctionId,
+        labels: &HashSet<BlockId>,
+    ) -> Result<(), IrError> {
+        let value = self.function(function)?.value;
+        self.erase_symbol_graph(&[value], Some(function), Some(labels))
             .map(|_| ())
     }
 
@@ -51,7 +64,9 @@ impl Module {
         &mut self,
         symbols: &[ValueId],
         retained_function: Option<FunctionId>,
+        labels: Option<&HashSet<BlockId>>,
     ) -> Result<usize, IrError> {
+        let kept = |block: BlockId| labels.is_some_and(|labels| labels.contains(&block));
         let mut function_ids = Vec::new();
         let mut globals = HashSet::default();
         let mut indirect = HashSet::default();
@@ -141,7 +156,9 @@ impl Module {
                 {
                     return Err(IrError::BrokenLink);
                 }
-                values.push(block.value);
+                if !kept(block_id) {
+                    values.push(block.value);
+                }
                 let mut item_instructions = Vec::new();
                 for item in &block.items {
                     match *item {
@@ -182,8 +199,16 @@ impl Module {
             return Ok(0);
         }
         // Scoped wrappers can retain a function without an operand reference.
-        // Include even unused wrappers, so no context scope outlives its owner.
-        for (slot, wrapper) in self.metadata_values.iter().enumerate() {
+        // Include even unused wrappers, so no context scope outlives its owner. Only the
+        // retained function selected: there are none to find.
+        let only_retained =
+            selected.len() == 1 && retained_function.is_some_and(|f| selected.contains(&f));
+        for (slot, wrapper) in self
+            .metadata_values
+            .iter()
+            .enumerate()
+            .filter(|_| !only_retained)
+        {
             let Some(wrapper) = wrapper else { continue };
             if wrapper
                 .scope
@@ -278,7 +303,9 @@ impl Module {
                 return Err(IrError::BrokenLink);
             }
         }
-        self.discard_use_list_orders();
+        if labels.is_none() {
+            self.discard_use_list_orders();
+        }
         for order in &mut self.use_list_orders {
             if order.scope.is_some_and(|scope| selected.contains(&scope)) {
                 order.discarded = true;
@@ -307,12 +334,18 @@ impl Module {
             self.instructions[id.slot()] = None;
         }
         for id in blocks {
-            self.blocks[id.slot()] = None;
+            if kept(id) {
+                let block = self.blocks[id.slot()].as_mut().unwrap();
+                block.instructions.clear();
+                block.items.clear();
+            } else {
+                self.blocks[id.slot()] = None;
+            }
         }
         for &id in &ordered {
             if Some(id) == retained_function {
                 let function = self.functions[id.slot()].as_mut().unwrap();
-                function.blocks.clear();
+                function.blocks.retain(|&block| kept(block));
                 function.data.clear();
                 function.metadata.clear();
                 function.use_list_orders.clear();
@@ -328,6 +361,9 @@ impl Module {
         }
         for name in names {
             self.global_names.remove(&name);
+        }
+        if only_retained && globals.is_empty() && indirect.is_empty() {
+            return Ok(symbol_set.len());
         }
         self.items.retain(|item| match item {
             ModuleItem::Function(id) => Some(*id) == retained_function || !selected.contains(id),

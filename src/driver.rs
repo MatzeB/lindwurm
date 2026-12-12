@@ -908,6 +908,16 @@ impl Transfer {
                 &functions[index],
             );
         }
+        // What follows reads MIR: whatever still reaches the LLVM function finds a declaration,
+        // whose body is given back (Python's `strip_definition`).
+        timing::time(STAGES[3], || {
+            module
+                .data
+                .as_mut()
+                .expect("the module's data")
+                .strip_definition(function)
+        })
+        .ctx()?;
         Ok(())
     }
 }

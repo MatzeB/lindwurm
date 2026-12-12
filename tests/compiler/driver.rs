@@ -889,3 +889,33 @@ fn mir_keeps_bytes_that_are_no_utf8() {
     assert!(contains(b"\"# \xff\x80\\rend\""));
     assert!(contains(b"\"next\xfe\""));
 }
+
+#[test]
+fn data_names_the_blocks_of_stripped_definitions() {
+    // The data is written after every function: by then each definition has been stripped,
+    // and a `blockaddress` names a label that keeps the name or number the block had.
+    let llvm = include_str!("../fixtures/llvm2mir/stripped_block_labels.ll");
+    let asm = driver::compile_llvm(llvm, &Options::default())
+        .unwrap()
+        .into_utf8()
+        .unwrap();
+    let table = &asm[asm.find("\ntable:\n").expect("the table")..];
+    assert!(
+        table.starts_with(
+            "\ntable:\n\t.quad\t.LBA8_dispatch_one\n\t.quad\t.LBA8_dispatch_2\n\
+             \t.quad\t\".LBA8_dispatch_\\\"two words\\\"\"\n"
+        ),
+        "{asm}"
+    );
+    assert!(
+        asm.contains("\nlater:\n\t.quad\t.LBA5_after_target\n"),
+        "{asm}"
+    );
+    for label in [
+        "\n.LBA8_dispatch_one:\n",
+        "\n.LBA8_dispatch_2:\n",
+        "\n.LBA5_after_target:\n",
+    ] {
+        assert!(asm.contains(label), "{asm}");
+    }
+}

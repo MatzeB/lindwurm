@@ -123,6 +123,14 @@ impl<'a> ValuePrintContext<'a> {
             }
             for &block in function.blocks() {
                 let block = module.block(block)?;
+                // The labels of a declaration keep the number they were given: a stripped
+                // definition's (Python's `BlockLabel`).
+                if function.declaration
+                    && let Some(name @ ValueName::Number(_)) = module.value_name(block.value)?
+                {
+                    context.names.insert(block.value, name.clone());
+                    continue;
+                }
                 context.assign(block.value, &mut number)?;
                 for &instruction in block.instructions() {
                     if let Some(value) = module.instruction(instruction)?.result {
@@ -2289,7 +2297,7 @@ pub struct DataPrinter {
     printed_nodes: HashSet<MetadataId>,
     /// The naming of the module, without and with function bodies, and the
     /// `Module::arena_lengths` it was made at.
-    naming: [Option<([u64; 5], PrintState)>; 2],
+    naming: [Option<([u64; 6], PrintState)>; 2],
 }
 
 impl DataPrinter {

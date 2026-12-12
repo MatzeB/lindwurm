@@ -2172,6 +2172,10 @@ pub struct Function {
     pub return_type: TypeRef,
     pub variadic: bool,
     pub declaration: bool,
+    /// A definition whose body [`Module::strip_definition`] dropped after its transfer: a
+    /// declaration from then on, but still defined in the module (Python's
+    /// `definition_stripped`).
+    pub definition_stripped: bool,
     pub calling_convention: CallingConvention,
     properties: FunctionProperties,
     data: Vec<FunctionData>,
@@ -2555,6 +2559,12 @@ pub enum ModuleItem {
 }
 
 impl Function {
+    /// Whether the module defines the function, now or before
+    /// [`Module::strip_definition`] dropped its body (Python's `defined_in_module`).
+    pub fn defined_in_module(&self) -> bool {
+        !self.declaration || self.definition_stripped
+    }
+
     pub fn use_list_orders(&self) -> &[UseListOrderId] {
         &self.use_list_orders
     }
@@ -2732,6 +2742,9 @@ pub struct Module {
     analyses: cfg_queries::AnalysisCache,
     /// See [`Module::set_python_constant_pooling`].
     python_constant_pooling: bool,
+    /// The definitions [`Module::strip_definition`] has stripped: a strip changes names and
+    /// leaves the arenas as long as they were (`arena_lengths`).
+    stripped_definitions: u64,
 }
 
 impl Default for Module {
@@ -2789,6 +2802,7 @@ impl Module {
             attribute_group_numbers: HashMap::default(),
             analyses: cfg_queries::AnalysisCache::default(),
             python_constant_pooling: false,
+            stripped_definitions: 0,
         }
     }
 
@@ -3306,8 +3320,9 @@ impl Module {
     /// The lengths of the module's arenas of values, metadata nodes, items and instructions,
     /// and its named types' version: what grows when the module gains something, for caches
     /// of what a reader worked out about the module.
-    pub(crate) fn arena_lengths(&self) -> [u64; 5] {
+    pub(crate) fn arena_lengths(&self) -> [u64; 6] {
         [
+            self.stripped_definitions,
             self.values.len() as u64,
             self.metadata_nodes.len() as u64,
             self.items.len() as u64,
@@ -4734,6 +4749,7 @@ impl Module {
             return_type,
             variadic,
             declaration,
+            definition_stripped: false,
             calling_convention: CallingConvention::C,
             properties: FunctionProperties::default(),
             data: Vec::new(),
