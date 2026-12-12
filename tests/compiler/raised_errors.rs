@@ -78,3 +78,15 @@ fn inalloca_allocations_are_an_error_of_the_driver() {
         "inalloca and swifterror allocations are not supported"
     );
 }
+
+/// Python runs each function's whole pipeline before it looks at the next one's attributes: the
+/// first function's error comes first, though the second has an attribute no target takes.
+#[test]
+fn an_earlier_function_fails_first() {
+    let input = format!(
+        "{}define void @second() \"no-such-attribute-for-x86\" {{\n  ret void\n}}\n",
+        inputs()[0]
+    );
+    let error = driver::compile_llvm(input, &Options::default()).unwrap_err();
+    assert_eq!(error.to_string(), MESSAGE);
+}

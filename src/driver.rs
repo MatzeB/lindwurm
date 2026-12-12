@@ -695,13 +695,22 @@ fn compile_llvm_marked(text: &[u8], options: &Options) -> Result<(ByteString, Ou
         .copied()
         .filter(|&f| crate::x86::naked::is_naked_function(&llvm, f))
         .collect();
-    for &function in &targets {
-        // Python's `x86_policy()` refuses unknown attributes before the naked body is checked.
-        crate::x86::policy::check_attributes(&llvm, function).map_err(DriverError)?;
-        if naked.contains(&function) {
-            crate::x86::naked::check_naked_body(&llvm, function).map_err(DriverError)?;
+    // Python checks a function's attributes and naked body at the start of its own pipeline:
+    // when the functions are transferred one by one, each just before its transfer
+    // (`Transfer::next`), so that an earlier function's errors come first; here when the
+    // pipeline stops before the transfer.
+    if last < 4 {
+        for &function in &targets {
+            check_function(&llvm, function, naked.contains(&function))?;
         }
     }
+    // The data block that starts the file holds what the functions still to come need, as
+    // Python's first `write_mir` finds them: untouched, before any of their stages has run.
+    let later_roots = if last >= 4 {
+        llvm2mir::llvm_references(&llvm, &targets[targets.len().min(1)..]).ctx()?
+    } else {
+        Vec::new()
+    };
     if last >= 1 {
         for (position, &function) in targets.iter().enumerate() {
             if position > 0 {
@@ -787,18 +796,15 @@ fn compile_llvm_marked(text: &[u8], options: &Options) -> Result<(ByteString, Ou
     });
     module.debug_files_md5 = debug_files_md5;
     module.addrsig = addrsig;
-    // The data block that starts the file holds what the functions still to come need; a stop
-    // right after the transfer keeps the definitions whole, and so needs everything. Later, the
-    // function in hand has been transferred and its definition stripped.
-    let mut roots = llvm2mir::llvm_references(
-        &llvm,
-        if last == 4 {
-            &targets
-        } else {
-            &targets[targets.len().min(1)..]
-        },
-    )
-    .ctx()?;
+    // A stop right after the transfer keeps the first function's definition whole, as its
+    // stages left it, and so the data block needs what it refers to too. Later, the function in
+    // hand has been transferred and its definition stripped.
+    let mut roots = if last == 4 {
+        llvm2mir::llvm_references(&llvm, &targets[..targets.len().min(1)]).ctx()?
+    } else {
+        Vec::new()
+    };
+    roots.extend(later_roots);
     for callee in debug_callees {
         if !roots.contains(&callee) {
             roots.push(callee);
@@ -812,6 +818,7 @@ fn compile_llvm_marked(text: &[u8], options: &Options) -> Result<(ByteString, Ou
     module.set_data(llvm);
     let mut transfer = Transfer {
         targets,
+        naked,
         detached,
         receivers,
         printing: Some(printing),
@@ -833,6 +840,7 @@ fn compile_llvm_marked(text: &[u8], options: &Options) -> Result<(ByteString, Ou
 /// What the transfer of the functions of an LLVM module needs, one function at a time.
 struct Transfer {
     targets: Vec<crate::llvm_ir::FunctionId>,
+    naked: crate::hash::HashSet<crate::llvm_ir::FunctionId>,
     /// What the debug records said, which the first stage took off each LLVM function.
     detached: crate::hash::HashMap<crate::llvm_ir::FunctionId, Option<mir::FunctionDebug>>,
     /// The receivers of `__builtin_setjmp` that lowering found in each function.
@@ -849,6 +857,11 @@ impl Transfer {
     /// simplified CFG.
     fn next(&mut self, module: &mut mir::Module, index: usize) -> Result<()> {
         let function = self.targets[index];
+        check_function(
+            module.data.as_ref().expect("the module's data"),
+            function,
+            self.naked.contains(&function),
+        )?;
         let llvm = module.data.take().expect("the module's data");
         let transferred = {
             let printer =
@@ -897,6 +910,20 @@ impl Transfer {
         }
         Ok(())
     }
+}
+
+/// The checks at the start of a function's pipeline: Python's `x86_policy()` refuses unknown
+/// attributes, then the body of a naked function is checked.
+fn check_function(
+    llvm: &crate::llvm_ir::Module,
+    function: crate::llvm_ir::FunctionId,
+    naked: bool,
+) -> Result<()> {
+    crate::x86::policy::check_attributes(llvm, function).map_err(DriverError)?;
+    if naked {
+        crate::x86::naked::check_naked_body(llvm, function).map_err(DriverError)?;
+    }
+    Ok(())
 }
 
 /// Run the MIR passes `stages` on each function in turn, as the driver does: a function is
