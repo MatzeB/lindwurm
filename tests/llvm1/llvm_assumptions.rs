@@ -178,13 +178,7 @@ fn invalid_fact_setters_and_operand_edits_are_atomic_and_respect_owner_scope() {
         .unwrap();
     let argument = module.instruction(id).unwrap().bundle_inputs(6).unwrap()[1];
     module.set_operand(argument, folded).unwrap();
-    let constant_input = module
-        .value(folded)
-        .unwrap()
-        .constant
-        .as_ref()
-        .unwrap()
-        .operands()[0];
+    let constant_input = module.value(folded).unwrap().constant().unwrap().operands()[0];
     let before = format!("{module:?}");
     for fact in [
         AssumeFact::SeparateStorage {

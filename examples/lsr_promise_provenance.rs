@@ -20,7 +20,7 @@ enum ConstantInteger {
     },
 }
 fn literal(module: &Module, value: ValueId) -> Result<Option<BigInt>, IrError> {
-    Ok(match &module.value(value)?.constant {
+    Ok(match module.value(value)?.constant() {
         Some(Constant::Integer(value)) => Some(value.to_bigint()),
         Some(Constant::Bool(value)) => Some(BigInt::from(u8::from(*value))),
         _ => None,
@@ -184,7 +184,7 @@ impl Snapshot {
                         leaves.entry(value).or_insert_with(|| Leaf {
                             ty: ty.clone(),
                             kind: data.kind,
-                            constant: data.constant.clone(),
+                            constant: data.constant().cloned(),
                         });
                     }
                 }
@@ -577,7 +577,7 @@ impl Snapshot {
                 if !self.leaves.get(&value).is_some_and(|old| {
                     old.ty == *current_type
                         && old.kind == current.kind
-                        && old.constant == current.constant
+                        && old.constant.as_ref() == current.constant()
                 }) {
                     return Ok(Some(format!("leaf {value:?} changed")));
                 }

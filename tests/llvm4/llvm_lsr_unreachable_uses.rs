@@ -115,7 +115,7 @@ fn unreachable_slots_are_poisoned_without_changing_live_phi_inputs_or_native_ide
                 }
                 if new != old {
                     changed += 1;
-                    assert_eq!(m.value(new).unwrap().constant, Some(Constant::Poison));
+                    assert_eq!(m.value(new).unwrap().constant(), Some(&Constant::Poison));
                     assert_eq!(m.value(new).unwrap().ty, m.value(old).unwrap().ty);
                 }
             }

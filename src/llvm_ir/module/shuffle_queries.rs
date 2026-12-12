@@ -48,7 +48,7 @@ impl Module {
         if lane >= *count {
             return Err(IrError::InvalidShuffleMask);
         }
-        let slot = match &value.constant {
+        let slot = match value.constant() {
             Some(Constant::ZeroInitializer) => return Ok(ShuffleMaskLane::Index(0)),
             Some(Constant::Undef) => return Ok(ShuffleMaskLane::Undef),
             Some(Constant::Poison) => return Ok(ShuffleMaskLane::Poison),
@@ -120,7 +120,7 @@ impl Module {
                     let Some(Constant::VectorOperation {
                         opcode: Opcode::ShuffleVector,
                         operands,
-                    }) = self.value(user)?.constant.as_ref()
+                    }) = self.value(user)?.constant()
                     else {
                         continue;
                     };
@@ -157,7 +157,7 @@ impl Module {
         {
             return Err(IrError::TypeMismatch);
         }
-        match value.constant.as_ref() {
+        match value.constant() {
             Some(Constant::ZeroInitializer | Constant::Undef | Constant::Poison) => Ok(()),
             Some(
                 Constant::Splat(_)
@@ -275,13 +275,7 @@ mod tests {
                     .unwrap();
             }
             module.verify().unwrap();
-            let slot = module
-                .value(mask)
-                .unwrap()
-                .constant
-                .as_ref()
-                .unwrap()
-                .operands()[0];
+            let slot = module.value(mask).unwrap().constant().unwrap().operands()[0];
             // Bypass mutation checks while preserving reciprocal links. The
             // verifier must diagnose the installed mask at its actual consumer.
             module.unlink_use(zero, slot);

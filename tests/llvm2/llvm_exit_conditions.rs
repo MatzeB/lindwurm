@@ -357,7 +357,7 @@ fn a_poison_stride_cannot_taint_a_defined_first_exit_read() {
             })
             .unwrap();
         let initial = m.operand(incoming.value).unwrap().value.unwrap();
-        assert!(m.value(initial).unwrap().constant.as_ref().is_some_and(|constant| matches!(constant, llparse::llvm_ir::Constant::Integer(value) if value.is_zero())));
+        assert!(m.value(initial).unwrap().constant().is_some_and(|constant| matches!(constant, llparse::llvm_ir::Constant::Integer(value) if value.is_zero())));
         let text = llvm_print::print_module(&m).unwrap();
         let reparsed = llvm_parse::parse_module(&text).unwrap();
         reparsed.verify().unwrap();

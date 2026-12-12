@@ -28,7 +28,7 @@ fn instruction(module: &Module, value: ValueId) -> Result<Option<InstructionId>,
 }
 fn constant(module: &Module, value: ValueId, number: i64) -> Result<bool, IrError> {
     Ok(
-        matches!(&module.value(value)?.constant, Some(Constant::Integer(value)) if value.to_bigint() == BigInt::from(number)),
+        matches!(module.value(value)?.constant(), Some(Constant::Integer(value)) if value.to_bigint() == BigInt::from(number)),
     )
 }
 /// Python's `_select_maximum`: `select (icmp a, b), a, b` as a maximum, whether it is signed,
@@ -71,7 +71,7 @@ fn select_maximum(
     }) {
         return Ok(None);
     }
-    let lhs_constant = matches!(module.value(lhs)?.constant, Some(Constant::Integer(_)));
+    let lhs_constant = matches!(module.value(lhs)?.constant(), Some(Constant::Integer(_)));
     Ok(Some(if lhs_constant {
         (signed, lhs, rhs)
     } else {

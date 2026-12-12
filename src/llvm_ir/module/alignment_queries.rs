@@ -100,7 +100,7 @@ impl Module {
             ValueKind::Argument { function, index } => {
                 let attributes = self
                     .function(function)?
-                    .argument_attributes(index)
+                    .argument_attributes(index as usize)
                     .ok_or(IrError::BrokenLink)?;
                 if let Some(alignment) = attribute_alignment(attributes) {
                     alignment
@@ -163,7 +163,7 @@ impl Module {
             ValueKind::Constant => {
                 let stripped = self.strip_pointer_casts(value)?;
                 let constant = self.value(stripped)?;
-                match &constant.constant {
+                match constant.constant() {
                     Some(Constant::Null | Constant::ZeroInitializer) => {
                         1 << layout.pointer_size_bits(address_space)?.min(32)
                     }

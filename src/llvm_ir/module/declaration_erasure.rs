@@ -42,12 +42,7 @@ impl Module {
                 names.push(name.clone());
             }
             for (index, &argument) in function.arguments.iter().enumerate() {
-                if self.value(argument)?.kind
-                    != (ValueKind::Argument {
-                        function: id,
-                        index,
-                    })
-                {
+                if self.value(argument)?.kind != ValueKind::argument(id, index) {
                     return Err(IrError::BrokenLink);
                 }
                 values.push(argument);

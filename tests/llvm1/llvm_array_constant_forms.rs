@@ -73,14 +73,14 @@ fn literal_array_forms_follow_current_links_without_rewriting_the_graph() {
         let module = llvm_parse::parse_module(global_source(ty, spelling)).unwrap();
         let value = initializer(&module);
         let before = llvm_print::print_module(&module).unwrap();
-        let constant = module.value(value).unwrap().constant.clone();
+        let constant = module.value(value).unwrap().constant().cloned();
         let uses = module.uses(value).unwrap().to_vec();
         assert_eq!(
             module.array_constant_form(value),
             Ok(expected),
             "{ty} {spelling}"
         );
-        assert_eq!(module.value(value).unwrap().constant, constant);
+        assert_eq!(module.value(value).unwrap().constant(), constant.as_ref());
         assert_eq!(module.uses(value).unwrap(), uses);
         assert_eq!(llvm_print::print_module(&module).unwrap(), before);
     }
@@ -109,7 +109,7 @@ fn array_element_edits_revalidate_filter_users_and_restore_failed_transactions()
     let lp = module.block(f.blocks()[2]).unwrap().instructions()[0];
     let clause = module.instruction(lp).unwrap().operands()[0];
     let array = module.operand(clause).unwrap().value.unwrap();
-    let Some(Constant::Aggregate(slots)) = &module.value(array).unwrap().constant else {
+    let Some(Constant::Aggregate(slots)) = module.value(array).unwrap().constant() else {
         panic!()
     };
     let slots = slots.clone();
@@ -213,13 +213,7 @@ fn queries_bind_aliases_validate_ownership_and_expose_expression_limits() {
             vec![scalar],
         )
         .unwrap();
-    let slot = other
-        .value(array)
-        .unwrap()
-        .constant
-        .as_ref()
-        .unwrap()
-        .operands()[0];
+    let slot = other.value(array).unwrap().constant().unwrap().operands()[0];
     other.clear_operand(slot).unwrap();
     assert_eq!(other.array_constant_form(array), Err(IrError::BrokenLink));
     other.set_operand(slot, scalar).unwrap();
@@ -245,19 +239,12 @@ fn mixed_filters_and_nested_literal_edits_use_the_same_classification() {
         .unwrap()
         .value
         .unwrap();
-    let array_slots = module
-        .value(array)
-        .unwrap()
-        .constant
-        .as_ref()
-        .unwrap()
-        .operands();
+    let array_slots = module.value(array).unwrap().constant().unwrap().operands();
     let structure = module.operand(array_slots[0]).unwrap().value.unwrap();
     let field = module
         .value(structure)
         .unwrap()
-        .constant
-        .as_ref()
+        .constant()
         .unwrap()
         .operands()[0];
     let original = module.operand(field).unwrap().value;

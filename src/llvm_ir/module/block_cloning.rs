@@ -551,7 +551,7 @@ impl Module {
             self.instructions.truncate(counts.1);
             self.payloads.truncate(payload_marks);
             self.debug_records.truncate(counts.2);
-            self.values.truncate(counts.3);
+            self.truncate_values(counts.3);
             self.operands.truncate(counts.4);
             self.metadata_nodes.truncate(counts.5);
             self.metadata_values.truncate(counts.6);

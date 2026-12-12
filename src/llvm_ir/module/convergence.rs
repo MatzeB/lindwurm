@@ -127,7 +127,7 @@ impl Module {
         if let Some(Constant::Cast {
             opcode: Opcode::BitCast,
             operand,
-        }) = &self.value(callee)?.constant
+        }) = self.value(callee)?.constant()
         {
             callee = self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?;
             callee = self.strip_constant_identities(callee)?;

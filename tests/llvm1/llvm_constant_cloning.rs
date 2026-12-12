@@ -5,8 +5,7 @@ fn inputs(module: &Module, value: ValueId) -> Vec<ValueId> {
     module
         .value(value)
         .unwrap()
-        .constant
-        .as_ref()
+        .constant()
         .unwrap()
         .operands()
         .iter()
@@ -239,7 +238,7 @@ fn deep_shared_graphs_remap_iteratively_and_keep_original_links() {
     for _ in 0..depth {
         assert_ne!(old, new);
         assert!(
-            matches!(m.value(new).unwrap().constant.as_ref(), Some(Constant::Binary { flags: stored, .. }) if *stored == flags)
+            matches!(m.value(new).unwrap().constant(), Some(Constant::Binary { flags: stored, .. }) if *stored == flags)
         );
         let before = inputs(&m, old);
         let after = inputs(&m, new);

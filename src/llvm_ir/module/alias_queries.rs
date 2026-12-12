@@ -118,46 +118,43 @@ impl Module {
                             }
                             Some(symbol.target)
                         }
-                        ValueKind::Constant => {
-                            match data.constant.as_ref().ok_or(IrError::BrokenLink)? {
-                                Constant::Cast {
-                                    opcode: Opcode::BitCast | Opcode::PtrToInt | Opcode::IntToPtr,
-                                    operand,
-                                } => Some(*operand),
-                                Constant::GetElementPtr { operands, .. } => {
-                                    Some(*operands.first().ok_or(IrError::BrokenLink)?)
-                                }
-                                Constant::Binary {
-                                    opcode: Opcode::Add | Opcode::Sub,
-                                    operands,
-                                    ..
-                                } => {
-                                    let left = self
-                                        .operand(operands[0])?
-                                        .value
-                                        .ok_or(IrError::BrokenLink)?;
-                                    let right = self
-                                        .operand(operands[1])?
-                                        .value
-                                        .ok_or(IrError::BrokenLink)?;
-                                    let Constant::Binary { opcode, .. } =
-                                        data.constant.as_ref().unwrap()
-                                    else {
-                                        unreachable!()
-                                    };
-                                    if *opcode == Opcode::Add {
-                                        tasks.push(ObjectTask::Add);
-                                        tasks.push(ObjectTask::Visit(right));
-                                        tasks.push(ObjectTask::Visit(left));
-                                    } else {
-                                        tasks.push(ObjectTask::SubLeft(left));
-                                        tasks.push(ObjectTask::Visit(right));
-                                    }
-                                    continue;
-                                }
-                                _ => None,
+                        ValueKind::Constant => match data.constant().ok_or(IrError::BrokenLink)? {
+                            Constant::Cast {
+                                opcode: Opcode::BitCast | Opcode::PtrToInt | Opcode::IntToPtr,
+                                operand,
+                            } => Some(*operand),
+                            Constant::GetElementPtr { operands, .. } => {
+                                Some(*operands.first().ok_or(IrError::BrokenLink)?)
                             }
-                        }
+                            Constant::Binary {
+                                opcode: Opcode::Add | Opcode::Sub,
+                                operands,
+                                ..
+                            } => {
+                                let left = self
+                                    .operand(operands[0])?
+                                    .value
+                                    .ok_or(IrError::BrokenLink)?;
+                                let right = self
+                                    .operand(operands[1])?
+                                    .value
+                                    .ok_or(IrError::BrokenLink)?;
+                                let Constant::Binary { opcode, .. } = data.constant().unwrap()
+                                else {
+                                    unreachable!()
+                                };
+                                if *opcode == Opcode::Add {
+                                    tasks.push(ObjectTask::Add);
+                                    tasks.push(ObjectTask::Visit(right));
+                                    tasks.push(ObjectTask::Visit(left));
+                                } else {
+                                    tasks.push(ObjectTask::SubLeft(left));
+                                    tasks.push(ObjectTask::Visit(right));
+                                }
+                                continue;
+                            }
+                            _ => None,
+                        },
                         _ => None,
                     };
                     if let Some(slot) = next {
@@ -201,7 +198,7 @@ impl Module {
             target_data.kind,
             ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_)
         ) && !matches!(
-            target_data.constant,
+            target_data.constant(),
             Some(
                 Constant::GetElementPtr { .. }
                     | Constant::Cast { .. }
@@ -262,7 +259,7 @@ impl Module {
                 } else if !allow_pending {
                     return Err(IrError::BrokenLink);
                 }
-            } else if let Some(constant) = &data.constant {
+            } else if let Some(constant) = data.constant() {
                 active.insert(value);
                 pending.push((value, true));
                 for &slot in constant.operands().iter().rev() {

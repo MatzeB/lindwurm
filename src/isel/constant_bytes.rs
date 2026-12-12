@@ -115,7 +115,7 @@ impl<'a> Reader<'a> {
             return Ok(false);
         }
         let (types, ty) = layout.resolve_named(types, ty)?;
-        match value.constant.as_ref() {
+        match value.constant() {
             Some(
                 Constant::Undef | Constant::Poison | Constant::ZeroInitializer | Constant::Null,
             ) => Ok(true),

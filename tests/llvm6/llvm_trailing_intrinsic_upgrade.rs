@@ -60,7 +60,7 @@ fn argument_constant(m: &Module, call: InstructionId, index: usize) -> &Constant
         .unwrap()
         .arguments[index];
     let value = m.operand(slot).unwrap().value.unwrap();
-    m.value(value).unwrap().constant.as_ref().unwrap()
+    m.value(value).unwrap().constant().unwrap()
 }
 
 #[test]

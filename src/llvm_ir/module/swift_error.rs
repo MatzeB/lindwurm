@@ -23,7 +23,7 @@ impl Module {
     ) -> Result<bool, IrError> {
         Ok(match self.value(value)?.kind {
             ValueKind::Argument { function, index } => marked(
-                view.parameter(self, function, index)?
+                view.parameter(self, function, index as usize)?
                     .ok_or(IrError::BrokenLink)?,
             ),
             ValueKind::Instruction(id) if self.instruction(id)?.opcode == Opcode::Alloca => view
@@ -98,7 +98,7 @@ impl Module {
                     Err(IrError::BrokenLink)
                 };
             };
-            let one = match self.value(value)?.constant.as_ref() {
+            let one = match self.value(value)?.constant() {
                 Some(Constant::Integer(integer)) => integer.as_bigint() == &BigInt::from(1_u8),
                 Some(Constant::Bool(value)) => *value,
                 _ => false,

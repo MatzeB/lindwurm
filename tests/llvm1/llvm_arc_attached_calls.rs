@@ -96,13 +96,7 @@ fn invalid_callback_links_indices_and_names_fail_before_changing_graph_or_hints(
         .add_constant_value(Type::Pointer { address_space: 0 }, Constant::Null)
         .unwrap();
     let root = gep(&mut module, base, zero);
-    let index = module
-        .value(root)
-        .unwrap()
-        .constant
-        .as_ref()
-        .unwrap()
-        .operands()[1];
+    let index = module.value(root).unwrap().constant().unwrap().operands()[1];
     module.set_operand(slot, root).unwrap();
     let (f, data) = module
         .functions()

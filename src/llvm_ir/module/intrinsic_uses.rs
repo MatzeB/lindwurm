@@ -168,7 +168,7 @@ impl Module {
                 return Err(IrError::InvalidConstant);
             }
             let data = self.value(value)?;
-            match &data.constant {
+            match data.constant() {
                 Some(Constant::Cast {
                     opcode: Opcode::BitCast | Opcode::AddrSpaceCast,
                     operand,
@@ -216,8 +216,7 @@ impl Module {
         if !matches!(role, IntrinsicUseRole::AttachedCall)
             && !matches!(data.kind, ValueKind::Function(_))
             && data
-                .constant
-                .as_ref()
+                .constant()
                 .is_none_or(|constant| constant.operands().is_empty())
         {
             return Ok(());
@@ -296,7 +295,7 @@ impl Module {
             let data = self.value(value)?;
             if matches!(data.kind, ValueKind::Function(_)) {
                 forbidden |= intrinsic_name(view.name(self, value)?);
-            } else if let Some(constant) = &data.constant {
+            } else if let Some(constant) = data.constant() {
                 for slot in constant.operands() {
                     match self.operand(*slot)?.value {
                         Some(input) => pending.push(input),

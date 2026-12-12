@@ -39,7 +39,7 @@ fn state(module: &Module) -> String {
                 id,
                 value.ty,
                 value.kind,
-                value.constant.clone(),
+                value.constant().cloned(),
                 module.uses(id).unwrap().to_vec(),
                 module.value_name(id).unwrap().cloned(),
             )

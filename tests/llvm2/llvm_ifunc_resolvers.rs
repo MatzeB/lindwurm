@@ -124,8 +124,7 @@ fn gep_and_cast_edits_recheck_resolvers_and_final_batches() {
         )
         .unwrap();
     module.set_operand(target, gep).unwrap();
-    let Some(Constant::GetElementPtr { operands, .. }) =
-        module.value(gep).unwrap().constant.as_ref()
+    let Some(Constant::GetElementPtr { operands, .. }) = module.value(gep).unwrap().constant()
     else {
         panic!()
     };
@@ -158,7 +157,7 @@ fn gep_and_cast_edits_recheck_resolvers_and_final_batches() {
         )
         .unwrap();
     module.set_operand(base, cast).unwrap();
-    let Some(Constant::Cast { operand, .. }) = module.value(cast).unwrap().constant.as_ref() else {
+    let Some(Constant::Cast { operand, .. }) = module.value(cast).unwrap().constant() else {
         panic!()
     };
     let cast_input = *operand;

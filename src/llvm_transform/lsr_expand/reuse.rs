@@ -639,7 +639,7 @@ fn dependencies_preserve_definedness(
             }
             ValueKind::Constant
                 if !matches!(
-                    value.constant,
+                    value.constant(),
                     Some(Constant::Integer(_) | Constant::Bool(_) | Constant::Null)
                 ) =>
             {

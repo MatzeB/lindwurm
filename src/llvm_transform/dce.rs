@@ -376,7 +376,7 @@ fn live_marks(
                         _ => {}
                     },
                     _ => {
-                        if let Some(constant) = &value.constant {
+                        if let Some(constant) = value.constant() {
                             for &slot in constant.operands() {
                                 work.push(Reference::Value(
                                     module.operand(slot)?.value.ok_or(IrError::BrokenLink)?,

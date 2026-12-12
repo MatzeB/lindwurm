@@ -48,7 +48,7 @@ fn calls_accept_linked_constant_callees_and_symbol_wrappers() {
         .value
         .unwrap();
     let Constant::SymbolModifier { operand, .. } =
-        module.value(wrapper).unwrap().constant.as_ref().unwrap()
+        module.value(wrapper).unwrap().constant().unwrap()
     else {
         panic!()
     };
@@ -95,8 +95,7 @@ fn symbol_modifiers_preserve_target_address_spaces_and_global_kinds() {
     let slot = module
         .value(constant)
         .unwrap()
-        .constant
-        .as_ref()
+        .constant()
         .unwrap()
         .operands()[0];
     assert_eq!(
@@ -192,7 +191,7 @@ fn scalable_splats_link_scalar_values_and_reject_cycles_or_wrong_types() {
         .unwrap()
         .value
         .unwrap();
-    let Constant::Splat(slot) = *module.value(splat).unwrap().constant.as_ref().unwrap() else {
+    let Constant::Splat(slot) = *module.value(splat).unwrap().constant().unwrap() else {
         panic!()
     };
     assert_eq!(module.uses(globals[0]).unwrap(), &[slot]);
@@ -219,13 +218,7 @@ fn scalable_splats_link_scalar_values_and_reject_cycles_or_wrong_types() {
             vec![vector, index],
         )
         .unwrap();
-    let slot = module
-        .value(vector)
-        .unwrap()
-        .constant
-        .as_ref()
-        .unwrap()
-        .operands()[0];
+    let slot = module.value(vector).unwrap().constant().unwrap().operands()[0];
     assert_eq!(
         module.set_operand(slot, extracted),
         Err(IrError::InvalidConstant)
@@ -262,13 +255,7 @@ fn scalable_shuffle_masks_validate_scalar_edits_through_constant_users() {
         .unwrap()
         .value
         .unwrap();
-    let slot = module
-        .value(mask)
-        .unwrap()
-        .constant
-        .as_ref()
-        .unwrap()
-        .operands()[0];
+    let slot = module.value(mask).unwrap().constant().unwrap().operands()[0];
     let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
     assert_eq!(
         module.set_operand(slot, one),
@@ -841,7 +828,7 @@ fn untyped_alias_expressions_infer_pointer_address_spaces() {
             .lookup(&Type::Pointer { address_space: 3 })
             .unwrap()
     );
-    let constant = module.value(target).unwrap().constant.as_ref().unwrap();
+    let constant = module.value(target).unwrap().constant().unwrap();
     let global = module.globals().next().unwrap().1.value;
     assert_eq!(
         module.operand(constant.operands()[0]).unwrap().value,
@@ -929,7 +916,7 @@ fn comparison_constants_link_operands_and_validate_predicate_edits() {
         .unwrap()
         .value
         .unwrap();
-    let constant = module.value(comparison).unwrap().constant.as_ref().unwrap();
+    let constant = module.value(comparison).unwrap().constant().unwrap();
     let operands = constant.operands().to_vec();
     assert_eq!(
         module.operand(operands[0]).unwrap().value,
@@ -979,8 +966,7 @@ fn comparison_constants_link_operands_and_validate_predicate_edits() {
     let slot = module
         .value(boolean)
         .unwrap()
-        .constant
-        .as_ref()
+        .constant()
         .unwrap()
         .operands()[0];
     assert_eq!(
@@ -2408,7 +2394,7 @@ fn vector_constant_expressions_link_operands() {
         .value
         .unwrap();
     let Constant::VectorOperation { operands, .. } =
-        module.value(value).unwrap().constant.as_ref().unwrap()
+        module.value(value).unwrap().constant().unwrap()
     else {
         panic!("expected vector operation")
     };
@@ -2709,8 +2695,7 @@ fn vector_bitcasts_check_total_width_and_keep_constant_links() {
         .unwrap()
         .value
         .unwrap();
-    let Constant::Cast { opcode, operand } = module.value(cast).unwrap().constant.as_ref().unwrap()
-    else {
+    let Constant::Cast { opcode, operand } = module.value(cast).unwrap().constant().unwrap() else {
         panic!("expected linked bitcast constant");
     };
     assert_eq!(*opcode, Opcode::BitCast);
@@ -2750,8 +2735,8 @@ fn floating_literals_store_exact_bits_and_print_canonically() {
     let slot = global.initializer.unwrap();
     let original = module.operand(slot).unwrap().value.unwrap();
     assert_eq!(
-        module.value(original).unwrap().constant,
-        Some(Constant::Floating(0x3f80_0000))
+        module.value(original).unwrap().constant(),
+        Some(&Constant::Floating(0x3f80_0000))
     );
     let negative_zero = llvm_parse::add_literal_constant(&mut module, Type::Float, "-0.0").unwrap();
     let original_use_count = module.uses(original).unwrap().len();
@@ -3061,8 +3046,7 @@ fn batch_updates_can_retarget_a_block_address_to_another_function() {
         .unwrap()
         .value
         .unwrap();
-    let Constant::BlockAddress(slots) = *module.value(constant).unwrap().constant.as_ref().unwrap()
-    else {
+    let Constant::BlockAddress(slots) = *module.value(constant).unwrap().constant().unwrap() else {
         panic!()
     };
     let (function, target) = module.functions().nth(1).unwrap();
@@ -3186,8 +3170,7 @@ fn failed_batch_constant_edits_restore_links_use_order_and_hints() {
             module
                 .value(constant)
                 .unwrap()
-                .constant
-                .as_ref()
+                .constant()
                 .unwrap()
                 .operands()[0]
         })
@@ -3237,7 +3220,7 @@ fn editing_struct_selector_constants_rechecks_gep_users_without_mutation_on_fail
         .unwrap()
         .value
         .unwrap();
-    let Constant::Aggregate(slots) = module.value(index).unwrap().constant.as_ref().unwrap() else {
+    let Constant::Aggregate(slots) = module.value(index).unwrap().constant().unwrap() else {
         panic!()
     };
     let slots = slots.clone();
@@ -3317,7 +3300,7 @@ fn gep_constants_distinguish_legacy_index_and_modern_range_constraints() {
         let Constant::GetElementPtr {
             properties,
             operands,
-        } = module.value(constant).unwrap().constant.as_ref().unwrap()
+        } = module.value(constant).unwrap().constant().unwrap()
         else {
             panic!()
         };
@@ -3634,8 +3617,7 @@ fn aggregate_constants_keep_element_uses_and_print_recursively() {
     let ptrs = globals[2].1.initializer.unwrap();
     let ints_value = module.operand(ints).unwrap().value.unwrap();
     let ptrs_value = module.operand(ptrs).unwrap().value.unwrap();
-    let Constant::Aggregate(int_slots) =
-        module.value(ints_value).unwrap().constant.as_ref().unwrap()
+    let Constant::Aggregate(int_slots) = module.value(ints_value).unwrap().constant().unwrap()
     else {
         panic!("expected aggregate")
     };
@@ -3645,8 +3627,7 @@ fn aggregate_constants_keep_element_uses_and_print_recursively() {
         module.set_operand(first_int, target),
         Err(IrError::TypeMismatch)
     );
-    let Constant::Aggregate(ptr_slots) =
-        module.value(ptrs_value).unwrap().constant.as_ref().unwrap()
+    let Constant::Aggregate(ptr_slots) = module.value(ptrs_value).unwrap().constant().unwrap()
     else {
         panic!("expected aggregate")
     };
@@ -3672,8 +3653,8 @@ fn byte_string_constants_decode_and_print_llvm_escapes() {
         .value
         .unwrap();
     assert_eq!(
-        module.value(escaped).unwrap().constant,
-        Some(Constant::ByteString(vec![b'"', b'\\', b'\n', 0]))
+        module.value(escaped).unwrap().constant(),
+        Some(&Constant::ByteString(vec![b'"', b'\\', b'\n', 0]))
     );
     let bad_length = source.replace("[6 x i8] c\"hello\\00\"", "[5 x i8] c\"hello\\00\"");
     assert!(llvm_parse::parse_module(&bad_length).is_err());
@@ -3697,7 +3678,7 @@ fn gep_constant_expressions_are_linked_and_mutable() {
     let Constant::GetElementPtr {
         operands,
         properties,
-    } = module.value(pointer).unwrap().constant.as_ref().unwrap()
+    } = module.value(pointer).unwrap().constant().unwrap()
     else {
         panic!("expected GEP constant")
     };
@@ -3739,7 +3720,7 @@ fn shared_constants_keep_structural_identity_and_use_lists() {
     let Constant::GetElementPtr {
         properties,
         operands,
-    } = module.value(constant).unwrap().constant.as_ref().unwrap()
+    } = module.value(constant).unwrap().constant().unwrap()
     else {
         panic!()
     };
@@ -3987,8 +3968,7 @@ fn vector_lane_instructions_keep_operand_links() {
     assert_eq!(module.uses(first_vector).unwrap().len(), 2);
     let mask_slot = module.instruction(shuffle).unwrap().operands()[2];
     let mask = module.operand(mask_slot).unwrap().value.unwrap();
-    let Constant::Aggregate(elements) = module.value(mask).unwrap().constant.as_ref().unwrap()
-    else {
+    let Constant::Aggregate(elements) = module.value(mask).unwrap().constant().unwrap() else {
         panic!("expected vector mask constant")
     };
     let element_slot = elements[1];
@@ -4139,7 +4119,7 @@ fn indirect_branch_accepts_nested_constant_addresses() {
     let address_slot = module.instruction(branch).unwrap().operands()[0];
     let address = module.operand(address_slot).unwrap().value.unwrap();
     assert!(matches!(
-        module.value(address).unwrap().constant.as_ref(),
+        module.value(address).unwrap().constant(),
         Some(Constant::BlockAddress([function, block]))
             if module.operand(*function).unwrap().value == Some(module.function(function_id).unwrap().value)
                 && module.operand(*block).unwrap().value == Some(module.block(dest).unwrap().value)
@@ -4212,7 +4192,7 @@ fn blockaddresses_share_identity_and_follow_function_address_spaces() {
         Ok(constant)
     );
     let Constant::BlockAddress([function_slot, block_slot]) =
-        *module.value(constant).unwrap().constant.as_ref().unwrap()
+        *module.value(constant).unwrap().constant().unwrap()
     else {
         panic!()
     };
@@ -4261,18 +4241,12 @@ fn blockaddress_constants_link_functions_and_blocks() {
         .unwrap()
         .value
         .unwrap();
-    let Constant::Aggregate(elements) = module
-        .value(initializer)
-        .unwrap()
-        .constant
-        .as_ref()
-        .unwrap()
+    let Constant::Aggregate(elements) = module.value(initializer).unwrap().constant().unwrap()
     else {
         panic!("expected blockaddress table")
     };
     let first = module.operand(elements[0]).unwrap().value.unwrap();
-    let Constant::BlockAddress([_, block_slot]) =
-        module.value(first).unwrap().constant.as_ref().unwrap()
+    let Constant::BlockAddress([_, block_slot]) = module.value(first).unwrap().constant().unwrap()
     else {
         panic!("expected blockaddress constant")
     };

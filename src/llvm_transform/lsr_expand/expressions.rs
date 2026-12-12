@@ -690,7 +690,7 @@ impl Nodes {
                         let constant = match self.node(total).kind {
                             Kind::Constant(_) => true,
                             Kind::Unknown(value) => matches!(
-                                e.module.value(value)?.constant,
+                                e.module.value(value)?.constant(),
                                 Some(Constant::Integer(_) | Constant::Bool(_))
                             ),
                             _ => false,

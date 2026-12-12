@@ -270,17 +270,17 @@ fn data_layout_matches_python_reference_cases() {
 fn typed_constants_and_aggregate_checks() {
     let module = llvm_parse::parse("@wide = global i128 170141183460469231731687303715884105727\n@array = global [2 x i8] [i8 1, i8 2]\n@x = global i32 42\n@y = global ptr null\n").unwrap();
     assert!(
-        matches!(&module.value(initializer(&module,"wide")).unwrap().constant, Some(Constant::Integer(value)) if value.to_string().len()==39)
+        matches!(module.value(initializer(&module,"wide")).unwrap().constant(), Some(Constant::Integer(value)) if value.to_string().len()==39)
     );
     assert!(
-        matches!(&module.value(initializer(&module,"array")).unwrap().constant, Some(Constant::Aggregate(elements)) if elements.len()==2)
+        matches!(module.value(initializer(&module,"array")).unwrap().constant(), Some(Constant::Aggregate(elements)) if elements.len()==2)
     );
     assert!(matches!(
-        &module.value(initializer(&module, "x")).unwrap().constant,
+        module.value(initializer(&module, "x")).unwrap().constant(),
         Some(Constant::Integer(_))
     ));
     assert!(matches!(
-        &module.value(initializer(&module, "y")).unwrap().constant,
+        module.value(initializer(&module, "y")).unwrap().constant(),
         Some(Constant::Null)
     ));
     for source in [
@@ -395,7 +395,10 @@ cleanup:
 }"#;
     let module = llvm_parse::parse(source).unwrap();
     assert!(matches!(
-        module.value(initializer(&module, "arr")).unwrap().constant,
+        module
+            .value(initializer(&module, "arr"))
+            .unwrap()
+            .constant(),
         Some(Constant::Aggregate(_))
     ));
     assert_eq!(

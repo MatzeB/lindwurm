@@ -69,10 +69,14 @@ impl Module {
     /// and metadata wrappers. Erased values are skipped. This is arena order,
     /// not module, block or instruction layout order. Collect handles before
     /// mutating the module; iteration itself borrows it without allocating.
-    pub fn values(&self) -> impl DoubleEndedIterator<Item = (ValueId, &Value)> + FusedIterator {
-        self.values.iter().enumerate().filter_map(|(slot, value)| {
-            (value.kind != ValueKind::Erased).then_some((ValueId::new(self.id, slot), value))
-        })
+    pub fn values(
+        &self,
+    ) -> impl DoubleEndedIterator<Item = (ValueId, ValueRef<'_>)> + FusedIterator {
+        self.values
+            .iter()
+            .enumerate()
+            .filter(|(_, value)| value.kind != ValueKind::Erased)
+            .map(|(slot, value)| (ValueId::new(self.id, slot), self.value_ref(value)))
     }
 
     /// Live operand slots in allocation order, skipping retired slots. Unfilled
@@ -124,8 +128,7 @@ impl Module {
                 }
                 OwnerOperands::Slots(
                     value
-                        .constant
-                        .as_ref()
+                        .constant()
                         .ok_or(IrError::InvalidConstant)?
                         .operands()
                         .iter(),

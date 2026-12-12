@@ -81,7 +81,7 @@ impl Module {
         let Some(Constant::GetElementPtr {
             properties,
             operands,
-        }) = &self.value(value)?.constant
+        }) = self.value(value)?.constant()
         else {
             return Err(IrError::InvalidGep);
         };

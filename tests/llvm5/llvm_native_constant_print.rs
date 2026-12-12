@@ -271,13 +271,7 @@ fn rejected_identity_cycle_edits_preserve_canonical_printing() {
         .unwrap();
     let b = module.add_cast_constant(ptr, Opcode::BitCast, a).unwrap();
     global(&mut module, "cycle", b);
-    let slot = module
-        .value(a)
-        .unwrap()
-        .constant
-        .as_ref()
-        .unwrap()
-        .operands()[0];
+    let slot = module.value(a).unwrap().constant().unwrap().operands()[0];
     let before = stable(&module);
     let state = format!("{module:?}");
     assert_eq!(module.set_operand(slot, b), Err(IrError::InvalidConstant));

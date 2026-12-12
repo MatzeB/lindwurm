@@ -196,7 +196,7 @@ impl Module {
         if result.is_err() {
             self.metadata_nodes.truncate(counts.0);
             self.metadata_values.truncate(counts.1);
-            self.values.truncate(counts.2);
+            self.truncate_values(counts.2);
             for (order, discarded) in self.use_list_orders.iter_mut().zip(hints) {
                 order.discarded = discarded;
             }

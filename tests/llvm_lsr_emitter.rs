@@ -345,7 +345,7 @@ fn folds_constants_reuses_plain_ops_and_hoists_only_available_values() {
     let zero = e.integer_constant(8, 0).unwrap();
     let invalid = e.binary(Opcode::UDiv, minus, zero, next).unwrap();
     assert!(matches!(
-        e.module().value(invalid).unwrap().constant,
+        e.module().value(invalid).unwrap().constant(),
         Some(Constant::Poison)
     ));
     let truth = e.integer_constant(1, 1).unwrap();
@@ -359,7 +359,7 @@ fn folds_constants_reuses_plain_ops_and_hoists_only_available_values() {
     let badshift = e.integer_constant(8, 8).unwrap();
     let poison = e.binary(Opcode::Shl, minus, badshift, next).unwrap();
     assert!(matches!(
-        e.module().value(poison).unwrap().constant,
+        e.module().value(poison).unwrap().constant(),
         Some(Constant::Poison)
     ));
     stable(e.module());
@@ -505,7 +505,7 @@ fn pointer_geps_preserve_address_spaces_index_semantics_and_non_integrality() {
     assert_eq!(e.inserted().len(), count);
     let null = e.null_pointer(Type::Pointer { address_space: 3 }).unwrap();
     assert!(matches!(
-        e.module().value(null).unwrap().constant,
+        e.module().value(null).unwrap().constant(),
         Some(Constant::Null)
     ));
     let text = stable(e.module());

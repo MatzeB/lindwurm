@@ -76,7 +76,10 @@ fn linked_paths_distinguish_every_step_and_preserve_nominal_type_identity() {
             .collect::<Vec<_>>()
     );
     let null = initializer(&module, "empty");
-    assert_eq!(module.value(null).unwrap().constant, Some(Constant::Null));
+    assert_eq!(
+        module.value(null).unwrap().constant(),
+        Some(&Constant::Null)
+    );
     let empty = module
         .add_gep_constant(
             Type::Pointer { address_space: 0 },
@@ -266,7 +269,7 @@ fn staged_base_queries_and_missing_indices_wrong_kinds_or_handles_are_explicit()
     );
     let non_gep = initializer(&module, "storage");
     assert!(matches!(
-        module.value(non_gep).unwrap().constant,
+        module.value(non_gep).unwrap().constant(),
         Some(Constant::ZeroInitializer)
     ));
     assert_eq!(

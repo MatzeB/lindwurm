@@ -27,7 +27,7 @@ impl Module {
         let result_type = |instruction: InstructionRef<'_>| {
             instruction
                 .result
-                .map(|v| self.value(v).map(|v| &v.ty))
+                .map(|v| self.value(v).map(|v| v.ty))
                 .transpose()
         };
         if result_type(left)? != result_type(right)? {

@@ -59,7 +59,7 @@ impl Module {
             ) {
                 return Err(IrError::TypeMismatch);
             }
-            let children = match &data.constant {
+            let children = match data.constant() {
                 Some(Constant::BlockAddress(slots)) => {
                     for (index, &slot) in slots.iter().enumerate() {
                         let operand = self.operand(slot)?;

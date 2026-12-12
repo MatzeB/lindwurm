@@ -115,16 +115,16 @@ fn vector_expression_masks_validate_transitive_edits_and_final_batches() {
     {
         assert_eq!(module.shuffle_mask_lane(mask, lane as u64), Ok(expected));
     }
-    let Some(Constant::Binary { operands, .. }) = module.value(mask).unwrap().constant else {
+    let Some(Constant::Binary { operands, .. }) = module.value(mask).unwrap().constant() else {
         panic!()
     };
     let left = module.operand(operands[0]).unwrap().value.unwrap();
     let right = module.operand(operands[1]).unwrap().value.unwrap();
-    let Some(Constant::Aggregate(a)) = &module.value(left).unwrap().constant else {
+    let Some(Constant::Aggregate(a)) = module.value(left).unwrap().constant() else {
         panic!()
     };
     let a = a[1];
-    let Some(Constant::Aggregate(b)) = &module.value(right).unwrap().constant else {
+    let Some(Constant::Aggregate(b)) = module.value(right).unwrap().constant() else {
         panic!()
     };
     let b = b[1];

@@ -122,7 +122,7 @@ impl Module {
             return Ok(None);
         };
         let value = self.value(value)?;
-        match &value.constant {
+        match value.constant() {
             Some(Constant::Integer(integer)) if value.ty == TypeRef::I32 => {
                 Ok(Some(integer.clone()))
             }

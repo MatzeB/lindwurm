@@ -90,7 +90,7 @@ fn casts_use_keyword_tokens_outside_nested_expressions_and_quoted_names() {
         .value
         .unwrap();
     assert!(
-        matches!(&module.value(a).unwrap().constant, Some(Constant::Integer(v)) if v.to_string() == "1")
+        matches!(module.value(a).unwrap().constant(), Some(Constant::Integer(v)) if v.to_string() == "1")
     );
     for (_, global) in globals.iter().skip(2) {
         let value = module
@@ -99,7 +99,7 @@ fn casts_use_keyword_tokens_outside_nested_expressions_and_quoted_names() {
             .value
             .unwrap();
         assert!(matches!(
-            module.value(value).unwrap().constant,
+            module.value(value).unwrap().constant(),
             Some(Constant::Cast { .. })
         ));
     }

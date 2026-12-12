@@ -726,7 +726,7 @@ impl<'m> LoopRecurrences<'m> {
     }
     fn is_null(&self, value: ValueId) -> Result<bool, RecurrenceError> {
         let node = self.expressions.module.value(value)?;
-        Ok(node.kind == ValueKind::Constant && matches!(node.constant, Some(Constant::Null)))
+        Ok(node.kind == ValueKind::Constant && matches!(node.constant(), Some(Constant::Null)))
     }
     fn constant_integer(&self, value: ValueId) -> Result<Option<BigInt>, RecurrenceError> {
         if self.expressions.module.value(value)?.kind != ValueKind::Constant
@@ -774,7 +774,7 @@ impl<'m> LoopRecurrences<'m> {
         let Some(Constant::GetElementPtr {
             properties,
             operands,
-        }) = &module.value(value)?.constant
+        }) = module.value(value)?.constant()
         else {
             return Ok(None);
         };
@@ -783,7 +783,7 @@ impl<'m> LoopRecurrences<'m> {
         }
         let base = self.input(operands[0])?;
         let offset = self.input(operands[1])?;
-        let literal = matches!(module.value(offset)?.constant, Some(Constant::Integer(_)))
+        let literal = matches!(module.value(offset)?.constant(), Some(Constant::Integer(_)))
             && self.constant_int(offset)?.is_some();
         Ok(Some((base, literal.then_some(offset))))
     }

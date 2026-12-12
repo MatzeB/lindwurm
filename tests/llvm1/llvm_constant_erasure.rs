@@ -88,11 +88,11 @@ fn literal_families_and_empty_composites_can_be_explicitly_retired_and_reinterne
     ] {
         let mut module = Module::new();
         let old = llvm_parse::add_literal_constant(&mut module, ty.clone(), spelling).unwrap();
-        let constant = module.value(old).unwrap().constant.clone();
+        let constant = module.value(old).unwrap().constant().cloned();
         module.erase_constant(old).unwrap();
         let new = llvm_parse::add_literal_constant(&mut module, ty.clone(), spelling).unwrap();
         assert_ne!(old, new);
-        assert_eq!(module.value(new).unwrap().constant, constant);
+        assert_eq!(module.value(new).unwrap().constant(), constant.as_ref());
         assert_eq!(
             llvm_parse::add_literal_constant(&mut module, ty, spelling).unwrap(),
             new
@@ -133,7 +133,7 @@ fn failures_and_noops_preserve_arenas_links_cache_identity_names_and_use_hints()
                 id,
                 value.ty,
                 value.kind,
-                value.constant.clone(),
+                value.constant().cloned(),
                 module.uses(id).unwrap().to_vec(),
             )
         })
@@ -157,7 +157,7 @@ fn failures_and_noops_preserve_arenas_links_cache_identity_names_and_use_hints()
                     id,
                     value.ty,
                     value.kind,
-                    value.constant.clone(),
+                    value.constant().cloned(),
                     module.uses(id).unwrap().to_vec()
                 ))
                 .collect::<Vec<_>>(),
@@ -326,7 +326,7 @@ fn teardown_accepts_unfilled_inputs_and_invalidates_hints_targeting_erased_value
     assert!(module.uses(two).unwrap().is_empty());
     assert!(module.uses(three).unwrap().is_empty());
     assert!(matches!(
-        module.value(two).unwrap().constant,
+        module.value(two).unwrap().constant(),
         Some(Constant::Integer(_))
     ));
     module.verify().unwrap();
@@ -353,7 +353,10 @@ fn alias_binding_duplicates_survive_cache_representative_and_non_representative_
     module.bind_type_names().unwrap();
     for value in [a, b, c] {
         assert_eq!(module.value(value).unwrap().ty, TypeRef::I32);
-        assert_eq!(module.value(value).unwrap().constant, Some(Constant::Undef));
+        assert_eq!(
+            module.value(value).unwrap().constant(),
+            Some(&Constant::Undef)
+        );
     }
     let canonical = module
         .add_constant_value(Type::Integer(32), Constant::Undef)

@@ -29,8 +29,8 @@ fn exact_integer_floats_have_native_encodings_and_shared_identity() {
             .unwrap()
             .unwrap();
         assert_eq!(
-            m.value(value).unwrap().constant,
-            Some(Constant::Floating(expected))
+            m.value(value).unwrap().constant(),
+            Some(&Constant::Floating(expected))
         );
         assert_eq!(
             m.add_constant_value(ty.clone(), Constant::Floating(expected))
@@ -46,8 +46,8 @@ fn exact_integer_floats_have_native_encodings_and_shared_identity() {
             .unwrap()
             .unwrap();
         assert_eq!(
-            m.value(negative).unwrap().constant,
-            Some(Constant::Floating(
+            m.value(negative).unwrap().constant(),
+            Some(&Constant::Floating(
                 expected | (1_u128 << (ty.floating_bit_width().unwrap() - 1))
             ))
         );
@@ -210,8 +210,8 @@ fn native_encodings_match_llvm_integer_conversion_without_host_float_rounding() 
         assert_eq!(ret.opcode, Opcode::Ret);
         let result = folded.operand(ret.operands()[0]).unwrap().value.unwrap();
         assert_eq!(
-            folded.value(result).unwrap().constant,
-            Some(Constant::Bool(true))
+            folded.value(result).unwrap().constant(),
+            Some(&Constant::Bool(true))
         );
         checks += 1;
     }
@@ -229,7 +229,7 @@ fn numeric_float_construction_resolves_module_type_aliases() {
         .unwrap();
     assert_eq!(m.value(value).unwrap().ty, alias);
     assert!(matches!(
-        m.value(value).unwrap().constant,
+        m.value(value).unwrap().constant(),
         Some(Constant::Floating(_))
     ));
     m.verify().unwrap();

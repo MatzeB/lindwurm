@@ -97,7 +97,7 @@ impl Module {
             self.instructions.truncate(instruction_count);
             self.payloads.truncate(payload_marks);
             self.operands.truncate(operand_count);
-            self.values.truncate(value_count);
+            self.truncate_values(value_count);
             return Err(error);
         }
         self.discard_use_list_orders();

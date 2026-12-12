@@ -245,7 +245,7 @@ impl ConstantPlan {
         expressions: &mut HashMap<ExpressionKey, usize>,
     ) -> Result<(), IrError> {
         let data = module.value(id)?;
-        let constant = data.constant.as_ref().ok_or(IrError::InvalidConstant)?;
+        let constant = data.constant().ok_or(IrError::InvalidConstant)?;
         let kind = match constant {
             Constant::Aggregate(_) => ExpressionKind::Aggregate,
             Constant::Splat(_) => ExpressionKind::Splat,
@@ -335,7 +335,7 @@ impl ConstantPlan {
                 }
                 ScalarConstantFold::Value(input) => current = input,
                 ScalarConstantFold::Unevaluated => {
-                    break if let Some(literal) = data.constant.as_ref().and_then(LiteralAtom::new) {
+                    break if let Some(literal) = data.constant().and_then(LiteralAtom::new) {
                         CanonicalValue::Literal(data.ty, literal)
                     } else {
                         CanonicalValue::Native(current)

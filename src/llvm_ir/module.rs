@@ -163,7 +163,7 @@ pub(crate) fn valid_alignment(value: u64) -> bool {
 #[cfg(not(debug_assertions))]
 const _: () = {
     assert!(std::mem::size_of::<Instruction>() == 64);
-    assert!(std::mem::size_of::<Value>() == 128);
+    assert!(std::mem::size_of::<Value>() == 32);
     // An operand is stored as a 20-byte `Use` (use_pool.rs); `Operand` is the view of one.
     assert!(std::mem::size_of::<Use>() == 20);
     assert!(std::mem::size_of::<Constant>() == 96);
@@ -645,9 +645,17 @@ pub enum ValueKind {
     InlineAsm(InlineAsmId),
     MetadataAsValue(MetadataAsValueId),
     Constant,
-    Argument { function: FunctionId, index: usize },
+    Argument { function: FunctionId, index: u32 },
     Block(BlockId),
     Instruction(InstructionId),
+}
+
+impl ValueKind {
+    /// The argument `index` of `function`.
+    pub(crate) fn argument(function: FunctionId, index: usize) -> Self {
+        let index = u32::try_from(index).expect("fewer than 2^32 arguments");
+        ValueKind::Argument { function, index }
+    }
 }
 
 /// Signed integer of arbitrary precision. Module builders apply LLVM type widths.
@@ -966,8 +974,45 @@ fn valid_integer_flags(opcode: &Opcode, flags: IntegerFlags) -> bool {
 pub struct Value {
     pub ty: TypeRef,
     pub kind: ValueKind,
-    pub constant: Option<Constant>,
+    /// Its row in the module's table of constants; [`ValueRef::constant`] reads it.
+    constant_row: ConstantRow,
     uses: UseList,
+}
+
+/// A row of [`Module::constants`], or none: most values are no literal and no expression.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ConstantRow(Index);
+
+impl ConstantRow {
+    const NONE: ConstantRow = ConstantRow(Index::MAX);
+
+    /// The row as a table index; that of `NONE` is past the end of every table.
+    fn slot(self) -> usize {
+        usize::try_from(self.0).expect("an index fits usize")
+    }
+}
+
+/// A value together with the module's table of constants: what [`Module::value`] gives. It
+/// reads as the [`Value`] it points to, and [`ValueRef::constant`] borrows from the module, not
+/// from the view.
+#[derive(Clone, Copy, Debug)]
+pub struct ValueRef<'a> {
+    value: &'a Value,
+    constants: &'a [Option<Constant>],
+}
+
+impl std::ops::Deref for ValueRef<'_> {
+    type Target = Value;
+    fn deref(&self) -> &Value {
+        self.value
+    }
+}
+
+impl<'a> ValueRef<'a> {
+    /// The literal or the expression the value stands for, if it is one.
+    pub fn constant(self) -> Option<&'a Constant> {
+        self.constants.get(self.value.constant_row.slot())?.as_ref()
+    }
 }
 
 /// The ends and length of a value's use list, whose members are linked through their
@@ -2730,6 +2775,8 @@ pub struct Module {
     /// The data of the large instruction kinds, by kind.
     payloads: Payloads,
     values: Vec<Value>,
+    /// What the constants among the values stand for; `None` for an erased one.
+    constants: Vec<Option<Constant>>,
     literal_constants: HashMap<(TypeRef, LiteralConstantKey), ValueId>,
     names: HashMap<ValueId, super::ValueName>,
     global_names: HashMap<Vec<u8>, ValueId>,
@@ -2792,6 +2839,7 @@ impl Module {
             instructions: Vec::new(),
             payloads: Payloads::default(),
             values: Vec::new(),
+            constants: Vec::new(),
             literal_constants: HashMap::default(),
             names: HashMap::default(),
             global_names: HashMap::default(),
@@ -4329,12 +4377,54 @@ impl Module {
         }
     }
 
-    pub fn value(&self, id: ValueId) -> Result<&Value, IrError> {
+    pub fn value(&self, id: ValueId) -> Result<ValueRef<'_>, IrError> {
         self.check(id)?;
         self.values
             .get(id.slot())
             .filter(|value| value.kind != ValueKind::Erased)
+            .map(|value| self.value_ref(value))
             .ok_or(IrError::InvalidHandle)
+    }
+
+    /// The view of `value`, one of the module's own values.
+    fn value_ref<'a>(&'a self, value: &'a Value) -> ValueRef<'a> {
+        ValueRef {
+            value,
+            constants: &self.constants,
+        }
+    }
+
+    /// Give the value `id`, which has none yet, its constant.
+    fn set_constant(&mut self, id: ValueId, constant: Constant) {
+        let value = &mut self.values[id.slot()];
+        debug_assert_eq!(value.constant_row, ConstantRow::NONE);
+        value.constant_row = ConstantRow(
+            Index::try_from(self.constants.len()).expect("fewer than 2^32 constants in a module"),
+        );
+        self.constants.push(Some(constant));
+    }
+
+    fn constant_mut(&mut self, id: ValueId) -> Option<&mut Constant> {
+        let row = self.values[id.slot()].constant_row;
+        self.constants.get_mut(row.slot())?.as_mut()
+    }
+
+    /// Drop the constant of an erased value. Its row stays unused.
+    fn clear_constant(&mut self, id: ValueId) {
+        let row = std::mem::replace(&mut self.values[id.slot()].constant_row, ConstantRow::NONE);
+        if let Some(constant) = self.constants.get_mut(row.slot()) {
+            *constant = None;
+        }
+    }
+
+    /// Drop the values from row `count` on, which a failed edit added, and their constants: a
+    /// constant's row is taken when its value is made, so theirs are the last ones.
+    fn truncate_values(&mut self, count: usize) {
+        let added = self.values.get(count..).unwrap_or_default();
+        if let Some(first) = added.iter().map(|value| value.constant_row.slot()).min() {
+            self.constants.truncate(first);
+        }
+        self.values.truncate(count);
     }
 
     /// The uses of value `id`, in use-list order.
@@ -4687,7 +4777,7 @@ impl Module {
         self.values.push(Value {
             ty,
             kind,
-            constant: None,
+            constant_row: ConstantRow::NONE,
             uses: UseList::default(),
         });
         self.set_value_name(id, name)
@@ -5064,7 +5154,7 @@ impl Module {
             return Ok(id);
         }
         let id = self.add_value(ty, None, ValueKind::Constant);
-        self.values[id.slot()].constant = Some(constant);
+        self.set_constant(id, constant);
         self.literal_constants.insert(key, id);
         Ok(id)
     }
@@ -5110,8 +5200,8 @@ impl Module {
     ) -> Result<ValueId, IrError> {
         let original_value = self.value(original)?;
         let constant = original_value
-            .constant
-            .clone()
+            .constant()
+            .cloned()
             .ok_or(IrError::InvalidConstant)?;
         let ty = self.types[original_value.ty].clone();
         if constant.operands().len() != values.len() {
@@ -5195,7 +5285,7 @@ impl Module {
             if data.kind != ValueKind::Constant {
                 return Ok(false);
             }
-            if let Some(constant) = &data.constant {
+            if let Some(constant) = data.constant() {
                 for &slot in constant.operands() {
                     pending.push(self.operand(slot)?.value.ok_or(IrError::BrokenLink)?);
                 }
@@ -5218,7 +5308,7 @@ impl Module {
         {
             return Ok(false);
         }
-        let (Some(x), Some(y)) = (&left.constant, &right.constant) else {
+        let (Some(x), Some(y)) = (left.constant(), right.constant()) else {
             return Ok(false);
         };
         let same_properties = match (x, y) {
@@ -5292,7 +5382,7 @@ impl Module {
         }
         let matches = |id| -> Result<bool, IrError> {
             let candidate = self.value(id)?;
-            let Some(constant) = &candidate.constant else {
+            let Some(constant) = candidate.constant() else {
                 return Ok(false);
             };
             if self.types[candidate.ty] != *ty || !same_properties(constant) {
@@ -5379,7 +5469,7 @@ impl Module {
             index: 0,
             value: None,
         }));
-        self.values[id.slot()].constant = Some(Constant::Splat(operand));
+        self.set_constant(id, Constant::Splat(operand));
         self.set_operand(operand, element)?;
         Ok(id)
     }
@@ -5415,7 +5505,7 @@ impl Module {
                 slot
             })
             .collect();
-        self.values[id.slot()].constant = Some(Constant::Aggregate(slots.clone()));
+        self.set_constant(id, Constant::Aggregate(slots.clone()));
         for (slot, element) in slots.into_iter().zip(elements) {
             self.set_operand(slot, element)?;
         }
@@ -5488,10 +5578,13 @@ impl Module {
                 slot
             })
             .collect();
-        self.values[id.slot()].constant = Some(Constant::GetElementPtr {
-            properties,
-            operands: slots.clone(),
-        });
+        self.set_constant(
+            id,
+            Constant::GetElementPtr {
+                properties,
+                operands: slots.clone(),
+            },
+        );
         for (slot, value) in slots.into_iter().zip(values) {
             self.set_operand(slot, value)?;
         }
@@ -5527,10 +5620,13 @@ impl Module {
                 slot
             })
             .collect();
-        self.values[id.slot()].constant = Some(Constant::VectorOperation {
-            opcode,
-            operands: operands.clone(),
-        });
+        self.set_constant(
+            id,
+            Constant::VectorOperation {
+                opcode,
+                operands: operands.clone(),
+            },
+        );
         for (slot, value) in operands.into_iter().zip(values) {
             self.set_operand(slot, value)?;
         }
@@ -5623,7 +5719,7 @@ impl Module {
             index: 0,
             value: None,
         }));
-        self.values[id.slot()].constant = Some(Constant::SymbolModifier { kind, operand });
+        self.set_constant(id, Constant::SymbolModifier { kind, operand });
         self.set_operand(operand, target)?;
         Ok(id)
     }
@@ -5669,7 +5765,7 @@ impl Module {
                 slot
             })
             .collect();
-        self.values[id.slot()].constant = Some(Constant::PtrAuth(operands.clone()));
+        self.set_constant(id, Constant::PtrAuth(operands.clone()));
         for (slot, value) in operands.into_iter().zip(values) {
             self.set_operand(slot, value)?;
         }
@@ -5728,7 +5824,7 @@ impl Module {
             index: 0,
             value: None,
         }));
-        self.values[id.slot()].constant = Some(Constant::Cast { opcode, operand });
+        self.set_constant(id, Constant::Cast { opcode, operand });
         self.set_operand(operand, source)?;
         Ok(id)
     }
@@ -5769,11 +5865,14 @@ impl Module {
             }));
             slot
         });
-        self.values[id.slot()].constant = Some(Constant::Binary {
-            opcode,
-            flags,
-            operands,
-        });
+        self.set_constant(
+            id,
+            Constant::Binary {
+                opcode,
+                flags,
+                operands,
+            },
+        );
         for (slot, value) in operands.into_iter().zip(values) {
             self.set_operand(slot, value)?;
         }
@@ -5807,10 +5906,13 @@ impl Module {
             }));
             slot
         });
-        self.values[id.slot()].constant = Some(Constant::Compare {
-            predicate,
-            operands,
-        });
+        self.set_constant(
+            id,
+            Constant::Compare {
+                predicate,
+                operands,
+            },
+        );
         for (slot, value) in operands.into_iter().zip(values) {
             self.set_operand(slot, value)?;
         }
@@ -5826,7 +5928,7 @@ impl Module {
         let Some(Constant::Compare {
             operands,
             predicate: previous,
-        }) = value.constant.as_ref()
+        }) = value.constant()
         else {
             return Err(IrError::InvalidConstant);
         };
@@ -5847,14 +5949,14 @@ impl Module {
         }
         if let Some(Constant::Compare {
             predicate: stored, ..
-        }) = self.values[id.slot()].constant.as_mut()
+        }) = self.constant_mut(id)
         {
             *stored = predicate;
         }
         if let Err(error) = self.check_dependent_value_uses(std::iter::once(id)) {
             if let Some(Constant::Compare {
                 predicate: stored, ..
-            }) = self.values[id.slot()].constant.as_mut()
+            }) = self.constant_mut(id)
             {
                 *stored = previous;
             }
@@ -5893,7 +5995,7 @@ impl Module {
             }));
             slot
         });
-        self.values[id.slot()].constant = Some(Constant::BlockAddress(operands));
+        self.set_constant(id, Constant::BlockAddress(operands));
         self.set_operand(operands[0], function_value)?;
         self.set_operand(operands[1], block_value)?;
         Ok(id)
@@ -6007,7 +6109,7 @@ impl Module {
         if start == target {
             return Ok(true);
         }
-        let constant = self.value(start)?.constant.as_ref();
+        let constant = self.value(start)?.constant();
         if constant.is_none_or(|constant| constant.operands().is_empty()) {
             return Ok(false);
         }
@@ -6022,8 +6124,7 @@ impl Module {
             }
             let slots = self
                 .value(value)?
-                .constant
-                .as_ref()
+                .constant()
                 .map_or(&[][..], Constant::operands);
             for &slot in slots {
                 if let Some(child) = self.operand(slot)?.value {
@@ -6134,7 +6235,7 @@ impl Module {
                 &parameters,
             )?;
         }
-        let value = self.add_value(ty, name, ValueKind::Argument { function, index });
+        let value = self.add_value(ty, name, ValueKind::argument(function, index));
         self.functions[function.slot()]
             .as_mut()
             .unwrap()
@@ -8243,7 +8344,7 @@ impl Module {
                     let valid = if instruction.opcode == Opcode::CatchPad {
                         parent == Some(&Opcode::CatchSwitch)
                     } else {
-                        matches!(candidate.constant, Some(Constant::TokenNone))
+                        matches!(candidate.constant(), Some(Constant::TokenNone))
                             || matches!(parent, Some(Opcode::CatchPad | Opcode::CleanupPad))
                     };
                     if *candidate_type != Type::Token || !valid {
@@ -8839,7 +8940,7 @@ impl Module {
             }
             OperandOwner::Constant(owner) => {
                 let constant = self.value(owner)?;
-                if let Some(Constant::BlockAddress(operands)) = &constant.constant {
+                if let Some(Constant::BlockAddress(operands)) = constant.constant() {
                     if operands.get(operand.index) != Some(&id) {
                         return Err(IrError::BrokenLink);
                     }
@@ -8891,7 +8992,7 @@ impl Module {
                 if self.constant_reaches(value, owner)? {
                     return Err(IrError::InvalidConstant);
                 }
-                match &constant.constant {
+                match constant.constant() {
                     Some(Constant::Splat(slot)) => {
                         if operand.index != 0 || *slot != id {
                             return Err(IrError::BrokenLink);
@@ -9807,8 +9908,7 @@ impl Module {
                 OperandOwner::Constant(owner) => {
                     let slots = self
                         .value(owner)?
-                        .constant
-                        .as_ref()
+                        .constant()
                         .ok_or(IrError::BrokenLink)?
                         .operands();
                     if slots.get(operand.index) != Some(&id) {
@@ -10256,6 +10356,7 @@ impl Module {
             }
         }
         for (slot, value) in self.values.iter().enumerate() {
+            let value = self.value_ref(value);
             if value.kind == ValueKind::Constant {
                 let ty = self
                     .resolve_type(&self.types[value.ty])
@@ -10265,13 +10366,13 @@ impl Module {
                 }
             }
             if value.kind == ValueKind::Constant
-                && !value.constant.as_ref().is_some_and(|constant| {
+                && !value.constant().is_some_and(|constant| {
                     self.constant_fits_type(constant, &self.types[value.ty])
                 })
             {
                 return Err(IrError::InvalidConstant);
             }
-            if let Some(Constant::Aggregate(elements)) = &value.constant {
+            if let Some(Constant::Aggregate(elements)) = value.constant() {
                 let owner = ValueId::new(self.id, slot);
                 self.aggregate_shape(&self.types[value.ty], elements.len())?;
                 for &element in elements {
@@ -10284,7 +10385,7 @@ impl Module {
             if let Some(Constant::GetElementPtr {
                 properties,
                 operands,
-            }) = &value.constant
+            }) = value.constant()
             {
                 if operands.is_empty()
                     || properties
@@ -10313,7 +10414,8 @@ impl Module {
                     return Err(IrError::UnsizedType);
                 }
             }
-            if let Some(Constant::Cast { operand, .. } | Constant::Splat(operand)) = &value.constant
+            if let Some(Constant::Cast { operand, .. } | Constant::Splat(operand)) =
+                value.constant()
             {
                 let owner = ValueId::new(self.id, slot);
                 if self.operand(*operand)?.owner != OperandOwner::Constant(owner) {
@@ -10321,7 +10423,7 @@ impl Module {
                 }
                 self.check_installed_constant_operand(*operand)?;
             }
-            if let Some(Constant::VectorOperation { opcode, operands }) = &value.constant {
+            if let Some(Constant::VectorOperation { opcode, operands }) = value.constant() {
                 let owner = ValueId::new(self.id, slot);
                 let mut values = Vec::new();
                 for &operand in operands {
@@ -10334,7 +10436,7 @@ impl Module {
                 }
                 self.check_vector_constant_operands(&self.types[value.ty], *opcode, &values)?;
             }
-            if let Some(Constant::SymbolModifier { operand, .. }) = &value.constant {
+            if let Some(Constant::SymbolModifier { operand, .. }) = value.constant() {
                 let owner = ValueId::new(self.id, slot);
                 if self.operand(*operand)?.owner != OperandOwner::Constant(owner) {
                     return Err(IrError::BrokenLink);
@@ -10344,7 +10446,7 @@ impl Module {
                     self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?,
                 )?;
             }
-            if let Some(Constant::PtrAuth(operands)) = &value.constant {
+            if let Some(Constant::PtrAuth(operands)) = value.constant() {
                 let owner = ValueId::new(self.id, slot);
                 let mut values = Vec::new();
                 for &operand in operands {
@@ -10361,7 +10463,7 @@ impl Module {
                 opcode,
                 flags,
                 operands,
-            }) = &value.constant
+            }) = value.constant()
             {
                 if !integer_type(&self.types, &self.types[value.ty])
                     || !matches!(
@@ -10384,7 +10486,7 @@ impl Module {
                 }
             }
             if let Some(Constant::BlockAddress(operands) | Constant::Compare { operands, .. }) =
-                &value.constant
+                value.constant()
             {
                 let owner = ValueId::new(self.id, slot);
                 for &operand in operands {

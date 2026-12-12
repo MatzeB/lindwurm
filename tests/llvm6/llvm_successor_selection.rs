@@ -45,8 +45,8 @@ fn selecting_a_branch_preserves_handles_metadata_and_side_effecting_conditions()
         .value
         .unwrap();
     assert_eq!(
-        module.value(value).unwrap().constant,
-        Some(Constant::Poison)
+        module.value(value).unwrap().constant(),
+        Some(&Constant::Poison)
     );
     assert_eq!(module.successors(entry).unwrap(), vec![left]);
     assert!(module.predecessors(right).unwrap().is_empty());

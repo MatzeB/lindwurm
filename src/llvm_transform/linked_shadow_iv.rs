@@ -63,7 +63,7 @@ fn instruction(module: &Module, value: ValueId) -> Result<Option<InstructionId>,
     })
 }
 fn integer(module: &Module, value: ValueId) -> Result<Option<BigInt>, IrError> {
-    Ok(match &module.value(value)?.constant {
+    Ok(match module.value(value)?.constant() {
         Some(Constant::Integer(v)) => Some(v.to_bigint()),
         Some(Constant::Bool(v)) => Some(BigInt::from(if *v { -1 } else { 0 })),
         _ => None,

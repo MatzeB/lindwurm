@@ -81,7 +81,7 @@ fn flag_free(
         // A function or global is a constant too: the callee of an intrinsic call.
         if seen.contains(&current)
             || leaves.contains(&current)
-            || module.value(current)?.constant.is_some()
+            || module.value(current)?.constant().is_some()
             || matches!(
                 module.value(current)?.kind,
                 ValueKind::Constant

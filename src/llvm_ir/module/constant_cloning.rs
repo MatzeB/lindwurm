@@ -46,7 +46,7 @@ impl Module {
                 }
                 if finish {
                     states.insert(id, true);
-                    let constant = self.value(id)?.constant.as_ref().unwrap();
+                    let constant = self.value(id)?.constant().unwrap();
                     let inputs = constant
                         .operands()
                         .iter()
@@ -70,7 +70,7 @@ impl Module {
                     states.insert(id, true);
                     continue;
                 }
-                let constant = value.constant.as_ref().ok_or(IrError::InvalidConstant)?;
+                let constant = value.constant().ok_or(IrError::InvalidConstant)?;
                 states.insert(id, false);
                 pending.push((id, true));
                 for (index, &slot) in constant.operands().iter().enumerate().rev() {
@@ -123,7 +123,7 @@ impl Module {
                 .collect()
         })();
         if result.is_err() {
-            self.values.truncate(counts.0);
+            self.truncate_values(counts.0);
             self.operands.truncate(counts.1);
             for (_, prior) in uses {
                 self.restore_uses(prior);

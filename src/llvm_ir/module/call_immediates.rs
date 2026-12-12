@@ -53,7 +53,7 @@ impl Module {
         if value.kind != ValueKind::Constant {
             return Err(IrError::InvalidConstant);
         }
-        let constant = value.constant.as_ref().ok_or(IrError::InvalidConstant)?;
+        let constant = value.constant().ok_or(IrError::InvalidConstant)?;
         if let Constant::Cast {
             opcode: Opcode::BitCast,
             operand,
@@ -77,7 +77,7 @@ impl Module {
             while let Some(Constant::Cast {
                 opcode: Opcode::AddrSpaceCast,
                 operand,
-            }) = &self.value(input)?.constant
+            }) = self.value(input)?.constant()
             {
                 if !seen.insert(input) {
                     return Err(IrError::InvalidConstant);
@@ -180,7 +180,7 @@ impl Module {
         if value.kind != ValueKind::Constant {
             return Err(IrError::InvalidConstant);
         }
-        let constant = value.constant.as_ref().ok_or(IrError::InvalidConstant)?;
+        let constant = value.constant().ok_or(IrError::InvalidConstant)?;
         // Keep stable literal handles even when type binding made equivalent
         // cache entries. Only expression/zero normalization needs allocation.
         if constant.operands().is_empty() && !matches!(constant, Constant::ZeroInitializer) {
@@ -209,11 +209,11 @@ impl Module {
             if id == result {
                 continue;
             }
-            let value = &self.values[id.slot()];
+            let value = self.value_ref(&self.values[id.slot()]);
             if value.kind != ValueKind::Constant || !value.uses.is_empty() {
                 continue;
             }
-            let Some(constant) = &value.constant else {
+            let Some(constant) = value.constant() else {
                 continue;
             };
             if constant.operands().is_empty() {
@@ -253,7 +253,7 @@ impl Module {
             let root = self.value(value)?;
             if root.kind != ValueKind::Constant
                 || matches!(
-                    root.constant,
+                    root.constant(),
                     Some(Constant::Integer(_) | Constant::Bool(_) | Constant::Floating(_))
                 )
             {
@@ -292,7 +292,7 @@ impl Module {
             Ok(assignments.len())
         })();
         if result.is_err() {
-            self.values.truncate(value_count);
+            self.truncate_values(value_count);
             self.literal_constants
                 .retain(|_, value| value.slot() < value_count);
         }
@@ -310,7 +310,7 @@ impl Module {
         let mut seen = HashSet::default();
         while seen.insert(current) {
             let value = self.value(current)?;
-            match &value.constant {
+            match value.constant() {
                 Some(Constant::Floating(bits)) => return Ok(Some(Constant::Floating(*bits))),
                 Some(Constant::ZeroInitializer) => return Ok(Some(Constant::Floating(0))),
                 Some(Constant::Undef) => return Ok(Some(Constant::Undef)),
@@ -321,8 +321,8 @@ impl Module {
                 }) => {
                     let input = self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?;
                     let source = self.value(input)?;
-                    if matches!(source.constant, Some(Constant::Undef | Constant::Poison)) {
-                        return Ok(source.constant.clone());
+                    if matches!(source.constant(), Some(Constant::Undef | Constant::Poison)) {
+                        return Ok(source.constant().cloned());
                     }
                     if &self.types[source.ty] == ty {
                         current = input;
@@ -354,7 +354,7 @@ impl Module {
                         }
                     } else if float_width(&self.types[source.ty]) == Some(bits)
                         && matches!(
-                            source.constant,
+                            source.constant(),
                             Some(Constant::Floating(0) | Constant::ZeroInitializer)
                         )
                     {
@@ -398,8 +398,7 @@ mod tests {
         module
             .set_operands(&[(args[0], first), (args[1], second)])
             .unwrap();
-        let Constant::Binary { operands, .. } =
-            module.value(second).unwrap().constant.as_ref().unwrap()
+        let Constant::Binary { operands, .. } = module.value(second).unwrap().constant().unwrap()
         else {
             panic!()
         };

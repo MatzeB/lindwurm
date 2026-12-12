@@ -150,7 +150,7 @@ pub fn retained_names(
     else {
         return names;
     };
-    let constant = |value: ValueId| module.value(value).ok()?.constant.as_ref();
+    let constant = |value: ValueId| module.value(value).ok()?.constant();
     let is_array = module
         .value(initializer)
         .is_ok_and(|v| matches!(module.ty(v.ty), crate::llvm_ir::Type::Array { .. }));

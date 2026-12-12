@@ -9,7 +9,7 @@ impl Module {
             return Err(IrError::CrossFunction);
         }
         if !candidate.is_constant()
-            || candidate.kind == ValueKind::Constant && candidate.constant.is_none()
+            || candidate.kind == ValueKind::Constant && candidate.constant().is_none()
         {
             return Err(IrError::InvalidConstant);
         }
@@ -43,13 +43,7 @@ mod tests {
             )
             .unwrap();
         let asm_value = module.inline_asm(asm).unwrap().value;
-        let slot = module
-            .value(cast)
-            .unwrap()
-            .constant
-            .as_ref()
-            .unwrap()
-            .operands()[0];
+        let slot = module.value(cast).unwrap().constant().unwrap().operands()[0];
         // Reproduce the formerly accepted graph directly, bypassing API checks.
         module.unlink_use(null, slot);
         module.operands.set_value(slot.slot(), Some(asm_value));

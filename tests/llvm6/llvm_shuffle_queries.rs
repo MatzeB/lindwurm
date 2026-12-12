@@ -112,7 +112,7 @@ fn nested_expression_edits_revalidate_instruction_and_constant_shuffle_users() {
     let mut module = llvm_parse::parse_module(SOURCE).unwrap();
     let fixed = mask(&module, 0);
     assert_eq!(module.uses(fixed).unwrap().len(), 2);
-    let Some(Constant::Aggregate(lanes)) = &module.value(fixed).unwrap().constant else {
+    let Some(Constant::Aggregate(lanes)) = module.value(fixed).unwrap().constant() else {
         panic!()
     };
     let slot = lanes[0];
@@ -127,7 +127,8 @@ fn nested_expression_edits_revalidate_instruction_and_constant_shuffle_users() {
         )
         .unwrap();
     module.set_operand(slot, expression).unwrap();
-    let Some(Constant::Binary { operands, .. }) = module.value(expression).unwrap().constant else {
+    let Some(&Constant::Binary { operands, .. }) = module.value(expression).unwrap().constant()
+    else {
         panic!()
     };
     let four = module.add_integer_constant(Type::Integer(32), 4).unwrap();
@@ -168,7 +169,7 @@ fn nested_expression_edits_revalidate_instruction_and_constant_shuffle_users() {
 fn scalable_expression_and_splat_replacement_validate_final_zero_or_undef() {
     let mut module = llvm_parse::parse_module(SOURCE).unwrap();
     let scalable = mask(&module, 1);
-    let Some(Constant::Splat(slot)) = module.value(scalable).unwrap().constant else {
+    let Some(&Constant::Splat(slot)) = module.value(scalable).unwrap().constant() else {
         panic!()
     };
     let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
@@ -181,7 +182,8 @@ fn scalable_expression_and_splat_replacement_validate_final_zero_or_undef() {
         )
         .unwrap();
     module.set_operand(slot, expression).unwrap();
-    let Some(Constant::Binary { operands, .. }) = module.value(expression).unwrap().constant else {
+    let Some(&Constant::Binary { operands, .. }) = module.value(expression).unwrap().constant()
+    else {
         panic!()
     };
     let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();

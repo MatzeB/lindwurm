@@ -111,7 +111,7 @@ impl Module {
             ValueKind::Argument { function, index } => {
                 let attributes = self
                     .function(function)?
-                    .argument_attributes(index)
+                    .argument_attributes(index as usize)
                     .ok_or(IrError::BrokenLink)?;
                 if attributes.iter().any(|attribute| {
                     attribute
@@ -184,7 +184,7 @@ impl Module {
             ValueKind::Argument { function, index } => {
                 let attributes = self
                     .function(function)?
-                    .argument_attributes(index)
+                    .argument_attributes(index as usize)
                     .ok_or(IrError::BrokenLink)?;
                 result.bytes = integer_attribute(attributes, AttributeKind::Dereferenceable);
                 if result.bytes == 0 {
@@ -261,7 +261,7 @@ impl Module {
                         };
                         let single = if let Some(count) = count {
                             let value = self.operand(count)?.value.ok_or(IrError::BrokenLink)?;
-                            match self.value(value)?.constant.as_ref() {
+                            match self.value(value)?.constant() {
                                 Some(Constant::Integer(integer)) => {
                                     integer.as_bigint() == &BigInt::from(1_u8)
                                 }

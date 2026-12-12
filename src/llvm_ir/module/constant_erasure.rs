@@ -18,7 +18,7 @@ impl Module {
         let mut ordered = Vec::new();
         for &id in constants {
             let value = self.value(id)?;
-            if value.kind != ValueKind::Constant || value.constant.is_none() {
+            if value.kind != ValueKind::Constant || value.constant().is_none() {
                 return Err(IrError::InvalidConstant);
             }
             if selected.insert(id) {
@@ -30,7 +30,7 @@ impl Module {
         let mut literals = Vec::new();
         for &id in &ordered {
             let value = self.value(id)?;
-            let constant = value.constant.as_ref().unwrap();
+            let constant = value.constant().unwrap();
             if let Some(key) = LiteralConstantKey::new(constant) {
                 let key = (value.ty, key);
                 // Alias binding can give separate stable literal handles the
@@ -50,7 +50,7 @@ impl Module {
                 if !selected.contains(&owner) {
                     return Err(IrError::LiveUses);
                 }
-                let owner = self.value(owner)?.constant.as_ref().unwrap();
+                let owner = self.value(owner)?.constant().unwrap();
                 if owner.operands().get(operand.index) != Some(&slot) {
                     return Err(IrError::BrokenLink);
                 }
@@ -96,7 +96,10 @@ impl Module {
                 {
                     continue;
                 }
-                if let Some(key) = value.constant.as_ref().and_then(LiteralConstantKey::new)
+                if let Some(key) = self
+                    .value_ref(value)
+                    .constant()
+                    .and_then(LiteralConstantKey::new)
                     && let Some(replacement) = literal_replacements.get_mut(&(value.ty, key))
                     && replacement.is_none()
                 {
@@ -127,7 +130,7 @@ impl Module {
         for &id in &ordered {
             debug_assert!(self.values[id.slot()].uses.is_empty());
             self.values[id.slot()].kind = ValueKind::Erased;
-            self.values[id.slot()].constant = None;
+            self.clear_constant(id);
             self.names.remove(&id);
         }
         Ok(ordered.len())
@@ -164,7 +167,7 @@ impl Module {
                     if data.kind != ValueKind::Constant {
                         return Err(IrError::BrokenLink);
                     }
-                    let constant = data.constant.as_ref().ok_or(IrError::InvalidConstant)?;
+                    let constant = data.constant().ok_or(IrError::InvalidConstant)?;
                     if constant.operands().get(operand.index) != Some(&slot) {
                         return Err(IrError::BrokenLink);
                     }
@@ -246,7 +249,13 @@ mod tests {
             let values: Vec<_> = module
                 .values
                 .iter()
-                .map(|v| (v.kind, v.constant.clone(), module.use_list(v.uses).to_vec()))
+                .map(|v| {
+                    (
+                        v.kind,
+                        module.value_ref(v).constant().cloned(),
+                        module.use_list(v.uses).to_vec(),
+                    )
+                })
                 .collect();
             for cleanup in [false, true] {
                 let result = if cleanup {
@@ -261,7 +270,11 @@ mod tests {
                     module
                         .values
                         .iter()
-                        .map(|v| (v.kind, v.constant.clone(), module.use_list(v.uses).to_vec()))
+                        .map(|v| (
+                            v.kind,
+                            module.value_ref(v).constant().cloned(),
+                            module.use_list(v.uses).to_vec()
+                        ))
                         .collect::<Vec<_>>(),
                     values
                 );

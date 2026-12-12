@@ -11,7 +11,7 @@
 //!     entry, Opcode::Ret, None, InstructionData::Plain, &[argument],
 //! )?;
 //! let seven = module.add_integer_constant(Type::Integer(32), 7)?;
-//! assert!(matches!(module.value(seven)?.constant, Some(Constant::Integer(_))));
+//! assert!(matches!(module.value(seven)?.constant(), Some(Constant::Integer(_))));
 //! module.replace_all_uses(argument, seven)?;
 //! module.verify()?;
 //! let text = llvm_print::print_module(&module)?;
@@ -120,8 +120,8 @@ pub use module::{
     NamedTypeId, Operand, OperandBundle, OperandId, OperandOwner, PhiIncoming, PhiOperands,
     ScalarConstantFold, ShuffleMaskLane, SummaryId, SwitchCase, SwitchOperands, SymbolModifierKind,
     SyncScopeId, TailCallKind, ThreadLocalMode, TypeQueryError, TypeSizeKind, UnnamedAddr,
-    UnwindMode, UseListOrder, UseListOrderId, UseListTarget, Value, ValueId, ValueKind, ValueUse,
-    Visibility,
+    UnwindMode, UseListOrder, UseListOrderId, UseListTarget, Value, ValueId, ValueKind, ValueRef,
+    ValueUse, Visibility,
 };
 pub use module::{AssumeFact, AssumeStringAttribute};
 pub use module::{LandingPadSplit, PhiIncomingEdge};

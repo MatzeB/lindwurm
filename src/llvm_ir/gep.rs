@@ -97,7 +97,7 @@ pub fn decompose_gep_constant(
     let Some(Constant::GetElementPtr {
         properties,
         operands,
-    }) = &value.constant
+    }) = value.constant()
     else {
         return Err(IrError::InvalidGep.into());
     };
@@ -196,7 +196,7 @@ fn decompose(
             }
         };
         let stride = signed(BigInt::from(stride), bits);
-        let literal = if value.constant.is_some() {
+        let literal = if value.constant().is_some() {
             match module.fold_integer_constant(index)? {
                 IntegerConstantFold::Value(integer) => Some(integer.to_bigint()),
                 IntegerConstantFold::Undef

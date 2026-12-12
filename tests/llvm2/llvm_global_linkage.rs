@@ -159,8 +159,7 @@ fn dependent_constant_edits_check_common_globals_against_the_final_graph() {
     let slots = module
         .value(expression)
         .unwrap()
-        .constant
-        .as_ref()
+        .constant()
         .unwrap()
         .operands()
         .to_vec();

@@ -71,7 +71,7 @@ fn zero_undef_poison_and_folded_indices_preserve_values_uses_and_hints() {
                 .unwrap();
             roots.push(root);
             assert!(matches!(
-                module.value(root).unwrap().constant,
+                module.value(root).unwrap().constant(),
                 Some(Constant::GetElementPtr { .. })
             ));
         }

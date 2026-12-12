@@ -155,7 +155,7 @@ fn big(value: &num_bigint::BigInt) -> i128 {
 /// The integer of a typed value operand that is an integer constant.
 pub fn constant_integer(module: &Module, operand: crate::llvm_ir::OperandId) -> Option<i128> {
     let value = module.operand(operand).ok()?.value?;
-    match &module.value(value).ok()?.constant {
+    match module.value(value).ok()?.constant() {
         Some(Constant::Integer(value)) => Some(big(value.as_bigint())),
         Some(Constant::Bool(value)) => Some(i128::from(*value)),
         _ => None,

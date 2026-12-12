@@ -44,7 +44,7 @@ fn adjacent_definitions_preserve_links_properties_and_scope() {
         .value
         .unwrap();
     assert!(
-        matches!(&module.value(bytes).unwrap().constant,Some(Constant::ByteString(bytes)) if bytes==b"@fake = global")
+        matches!(module.value(bytes).unwrap().constant(),Some(Constant::ByteString(bytes)) if bytes==b"@fake = global")
     );
 }
 #[test]

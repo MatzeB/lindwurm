@@ -138,8 +138,7 @@ fn constant_operand_edits_and_batches_reject_assembly_without_changing_links_or_
     let slots = module
         .value(aggregate)
         .unwrap()
-        .constant
-        .as_ref()
+        .constant()
         .unwrap()
         .operands()
         .to_vec();
@@ -206,7 +205,7 @@ fn addresses_and_blockaddress_labels_keep_their_constant_roles() {
     for name in [b"data".as_slice(), b"alias", b"dynamic", b"target"] {
         let value = module.value(module.named_global(name).unwrap()).unwrap();
         assert!(value.is_constant());
-        assert!(value.constant.is_none());
+        assert!(value.constant().is_none());
     }
     let (_, block) = module
         .values()

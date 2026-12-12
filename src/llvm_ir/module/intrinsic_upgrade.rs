@@ -179,7 +179,7 @@ impl Module {
                     .value
                     .ok_or(IrError::BrokenLink)?;
                 let alignment = self.value(alignment)?;
-                let align = match (&self.types[alignment.ty], &alignment.constant) {
+                let align = match (&self.types[alignment.ty], alignment.constant()) {
                     (Type::Integer(1), Some(Constant::Bool(value))) => u64::from(*value),
                     (Type::Integer(bits), Some(Constant::Integer(integer))) => {
                         let raw = integer.to_bigint();

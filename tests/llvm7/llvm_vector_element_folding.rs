@@ -198,7 +198,7 @@ fn dependent_mask_validation_rolls_back_edits_that_produce_invalid_selectors() {
         .unwrap()
         .value
         .unwrap();
-    let Some(Constant::VectorOperation { operands, .. }) = &module.value(mask).unwrap().constant
+    let Some(Constant::VectorOperation { operands, .. }) = module.value(mask).unwrap().constant()
     else {
         panic!()
     };
@@ -224,12 +224,12 @@ fn dependent_mask_validation_rolls_back_edits_that_produce_invalid_selectors() {
         .unwrap();
     module.set_operand(input_slot, extracted).unwrap();
     let Some(Constant::VectorOperation { operands, .. }) =
-        &module.value(extracted).unwrap().constant
+        module.value(extracted).unwrap().constant()
     else {
         panic!()
     };
     let vector = module.operand(operands[0]).unwrap().value.unwrap();
-    let Some(Constant::Aggregate(lanes)) = &module.value(vector).unwrap().constant else {
+    let Some(Constant::Aggregate(lanes)) = module.value(vector).unwrap().constant() else {
         panic!()
     };
     let slot = lanes[0];

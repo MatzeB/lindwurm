@@ -113,7 +113,7 @@ fn call_attributes_end_before_signed_and_unsigned_hexadecimal_values() {
                     .unwrap()
                     .arguments[0];
                 let value = m.operand(slot).unwrap().value.unwrap();
-                let Some(Constant::Integer(integer)) = &m.value(value).unwrap().constant else {
+                let Some(Constant::Integer(integer)) = m.value(value).unwrap().constant() else {
                     panic!("expected native integer");
                 };
                 assert_eq!(integer.to_string(), expected);

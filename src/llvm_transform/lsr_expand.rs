@@ -212,7 +212,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         })
     }
     fn integer(&self, value: ValueId) -> Result<Option<BigInt>, ExpansionError> {
-        Ok(match &self.module.value(value)?.constant {
+        Ok(match self.module.value(value)?.constant() {
             Some(Constant::Integer(number)) => Some(number.to_bigint()),
             Some(Constant::Bool(value)) => Some(BigInt::from(u8::from(*value))),
             _ => None,

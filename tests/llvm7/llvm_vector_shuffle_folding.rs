@@ -113,12 +113,12 @@ fn mixed_and_wholly_masked_off_vectors_follow_constructor_refinements() {
 fn nested_shuffle_mask_users_revalidate_selected_input_edits() {
     let mut module = llvm_parse::parse_module(SOURCE).unwrap();
     let mask = mask(&module, 0);
-    let Some(Constant::VectorOperation { operands, .. }) = &module.value(mask).unwrap().constant
+    let Some(Constant::VectorOperation { operands, .. }) = module.value(mask).unwrap().constant()
     else {
         panic!()
     };
     let right = module.operand(operands[1]).unwrap().value.unwrap();
-    let Some(Constant::Aggregate(lanes)) = &module.value(right).unwrap().constant else {
+    let Some(Constant::Aggregate(lanes)) = module.value(right).unwrap().constant() else {
         panic!()
     };
     let slot = lanes[1];

@@ -110,7 +110,7 @@ fn reordering_live_parameters_moves_attributes_without_rewriting_their_users() {
             module.value(args[old]).unwrap().kind,
             ValueKind::Argument {
                 function: f,
-                index: new
+                index: new as u32
             }
         );
         assert_eq!(

@@ -119,7 +119,7 @@ pub fn buffer_size(module: &Module, function: FunctionId) -> Result<u64> {
 
 /// The integer of a constant, as Python's `ConstantInt.value`.
 fn constant_integer(module: &Module, value: ValueId) -> Option<num_bigint::BigInt> {
-    match &module.value(value).ok()?.constant {
+    match module.value(value).ok()?.constant() {
         Some(Constant::Integer(integer)) => Some(integer.to_bigint()),
         Some(Constant::Bool(flag)) => Some(num_bigint::BigInt::from(u8::from(*flag))),
         _ => None,

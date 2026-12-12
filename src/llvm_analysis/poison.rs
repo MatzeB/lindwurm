@@ -88,7 +88,7 @@ fn may_be_poison_at(
     let id = match data.kind {
         ValueKind::Constant => {
             return Ok(!matches!(
-                data.constant,
+                data.constant(),
                 Some(
                     Constant::Integer(_)
                         | Constant::Bool(_)
@@ -103,7 +103,7 @@ fn may_be_poison_at(
         ValueKind::Argument { function, index } => {
             return Ok(!module
                 .function(function)?
-                .argument_attributes(index)
+                .argument_attributes(index as usize)
                 .is_some_and(noundef));
         }
         ValueKind::Instruction(id) => id,
@@ -149,7 +149,7 @@ fn poison_only_from_operands(
                 return Ok(false);
             }
             let divisor = module.value(operand_values(module, instruction)?[1])?;
-            let (zero, all_ones) = match (&divisor.kind, &divisor.constant) {
+            let (zero, all_ones) = match (&divisor.kind, divisor.constant()) {
                 (ValueKind::Constant, Some(Constant::Integer(v))) => {
                     let v = v.to_bigint();
                     (
@@ -200,7 +200,7 @@ fn poison_only_from_operands(
             None => return Ok(false),
         };
         let amount = module.value(operand_values(module, instruction)?[1])?;
-        let amount = match (&amount.kind, &amount.constant) {
+        let amount = match (&amount.kind, amount.constant()) {
             (ValueKind::Constant, Some(Constant::Integer(v))) => v.to_bigint(),
             (ValueKind::Constant, Some(Constant::Bool(b))) => {
                 num_bigint::BigInt::from(i64::from(*b))

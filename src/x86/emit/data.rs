@@ -234,7 +234,7 @@ impl<'a> Evaluator<'a> {
 
     fn operands(&self, value: ValueId) -> Result<Vec<ValueId>> {
         let value = self.ir.value(value).map_err(ir_err)?;
-        let Some(constant) = &value.constant else {
+        let Some(constant) = value.constant() else {
             return Ok(Vec::new());
         };
         constant
@@ -245,7 +245,7 @@ impl<'a> Evaluator<'a> {
     }
 
     fn constant(&self, value: ValueId) -> Result<Option<&'a Constant>> {
-        Ok(self.ir.value(value).map_err(ir_err)?.constant.as_ref())
+        Ok(self.ir.value(value).map_err(ir_err)?.constant())
     }
 
     fn type_of(&self, value: ValueId) -> Result<&'a Type> {
@@ -285,8 +285,7 @@ impl<'a> Evaluator<'a> {
             _ => {}
         }
         let constant = v
-            .constant
-            .as_ref()
+            .constant()
             .ok_or("an initializer that is not a constant")?;
         match constant {
             Constant::Integer(integer) => Ok(Relocatable::number(integer.to_bigint())),
@@ -732,7 +731,7 @@ fn holds_addresses(ev: &Evaluator, value: ValueId) -> Result<bool> {
     ) {
         return Ok(true);
     }
-    match &v.constant {
+    match v.constant() {
         Some(Constant::SymbolModifier {
             kind: crate::llvm_ir::SymbolModifierKind::DsoLocalEquivalent,
             ..
@@ -1658,7 +1657,7 @@ impl<'a, 'o> Emitter<'a, 'o> {
     fn aliased_object(&self, mut value: ValueId) -> Result<ValueId> {
         loop {
             let v = self.ir.value(value).map_err(ir_err)?;
-            match (&v.kind, &v.constant) {
+            match (&v.kind, v.constant()) {
                 (ValueKind::IndirectSymbol(id), _) => {
                     let target = self.ir.indirect_symbol(*id).map_err(ir_err)?.target;
                     value = self.evaluator().operand(target)?;

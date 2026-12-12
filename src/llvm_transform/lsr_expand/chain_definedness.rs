@@ -43,7 +43,7 @@ fn non_poison_leaf(module: &Module, value: ValueId) -> Result<bool, ExpansionErr
     Ok(match data.kind {
         ValueKind::Argument { function, index } => module
             .function(function)?
-            .argument_attributes(index)
+            .argument_attributes(index as usize)
             .is_some_and(|attributes| {
                 attributes
                     .iter()
@@ -54,7 +54,7 @@ fn non_poison_leaf(module: &Module, value: ValueId) -> Result<bool, ExpansionErr
             Opcode::Freeze | Opcode::Alloca
         ),
         ValueKind::Constant => matches!(
-            data.constant,
+            data.constant(),
             Some(
                 Constant::Integer(_)
                     | Constant::Bool(_)

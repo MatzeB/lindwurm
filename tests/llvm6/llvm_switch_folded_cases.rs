@@ -103,10 +103,12 @@ fn expression_edits_reject_new_duplicates_and_batches_can_swap_cases() {
     module
         .set_operands(&[(cases[0].value, first), (cases[1].value, second)])
         .unwrap();
-    let Some(Constant::Binary { operands: a, .. }) = module.value(first).unwrap().constant else {
+    let Some(&Constant::Binary { operands: a, .. }) = module.value(first).unwrap().constant()
+    else {
         panic!()
     };
-    let Some(Constant::Binary { operands: b, .. }) = module.value(second).unwrap().constant else {
+    let Some(&Constant::Binary { operands: b, .. }) = module.value(second).unwrap().constant()
+    else {
         panic!()
     };
     let minus_one = module.add_integer_constant(Type::Integer(8), -1).unwrap();

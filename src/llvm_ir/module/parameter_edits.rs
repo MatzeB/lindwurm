@@ -89,6 +89,7 @@ impl Module {
             else {
                 return Err(IrError::InvalidArgumentList);
             };
+            let index = index as usize;
             if owner != function {
                 return Err(IrError::CrossFunction);
             }
@@ -192,7 +193,7 @@ impl Module {
             }
         }
         for (index, &argument) in arguments.iter().enumerate() {
-            self.values[argument.slot()].kind = ValueKind::Argument { function, index };
+            self.values[argument.slot()].kind = ValueKind::argument(function, index);
         }
         for argument in removed {
             self.names.remove(&argument);

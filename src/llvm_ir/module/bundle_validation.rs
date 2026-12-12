@@ -161,7 +161,7 @@ impl Module {
         let value = self.value(value)?;
         Ok(value.ty == TypeRef::I32
             && matches!(
-                value.constant,
+                value.constant(),
                 Some(Constant::Integer(_) | Constant::ZeroInitializer)
             ))
     }

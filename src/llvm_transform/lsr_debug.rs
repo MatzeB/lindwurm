@@ -21,7 +21,7 @@ pub fn enabled() -> bool {
 /// value without a name is `%None`.
 fn name(module: &Module, value: ValueId) -> String {
     if let Ok(data) = module.value(value)
-        && let Some(Constant::Integer(integer)) = &data.constant
+        && let Some(Constant::Integer(integer)) = data.constant()
     {
         return integer.to_bigint().to_string();
     }

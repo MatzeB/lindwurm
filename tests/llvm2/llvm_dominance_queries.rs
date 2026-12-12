@@ -240,7 +240,7 @@ fn queries_accept_unfilled_body_slots_and_report_scope_and_owner_errors() {
             vec![literal],
         )
         .unwrap();
-    let Some(Constant::Aggregate(slots)) = &module.value(aggregate).unwrap().constant else {
+    let Some(Constant::Aggregate(slots)) = module.value(aggregate).unwrap().constant() else {
         panic!()
     };
     let aggregate_slot = slots[0];

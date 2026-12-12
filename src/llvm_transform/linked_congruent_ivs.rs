@@ -302,7 +302,7 @@ fn same_increment(
     let (x, y) = (module.value(step)?, module.value(other_step)?);
     Ok(x.ty == y.ty
         && matches!(
-            (&x.constant, &y.constant),
+            (x.constant(), y.constant()),
             (Some(Constant::Integer(m)), Some(Constant::Integer(n))) if m == n
         ))
 }

@@ -155,7 +155,7 @@ fn rejected_property_and_argument_edits_preserve_the_entire_graph() {
     assert_eq!(
         module.set_argument_attributes(
             function,
-            index,
+            index as usize,
             vec![Attribute::Flag(AttributeKind::SwiftError)]
         ),
         Err(IrError::InvalidAttribute)
@@ -167,7 +167,7 @@ fn rejected_property_and_argument_edits_preserve_the_entire_graph() {
         panic!()
     };
     assert_eq!(
-        module.set_argument_attributes(function, index, vec![]),
+        module.set_argument_attributes(function, index as usize, vec![]),
         Err(IrError::InvalidSwiftError)
     );
     assert_eq!(format!("{module:?}"), before);
@@ -371,7 +371,7 @@ fn staged_inputs_allow_related_caller_and_callee_contract_changes() {
     let attributes = vec![Attribute::Flag(AttributeKind::SwiftError)];
     let before = format!("{module:?}");
     assert_eq!(
-        module.set_argument_attributes(caller, index, attributes.clone()),
+        module.set_argument_attributes(caller, index as usize, attributes.clone()),
         Err(IrError::InvalidSwiftError)
     );
     assert_eq!(
@@ -388,7 +388,7 @@ fn staged_inputs_allow_related_caller_and_callee_contract_changes() {
         .arguments[0];
     assert_eq!(module.clear_operand(slot), Ok(Some(arg)));
     module
-        .set_argument_attributes(caller, index, attributes.clone())
+        .set_argument_attributes(caller, index as usize, attributes.clone())
         .unwrap();
     module
         .set_argument_attributes(callee, 0, attributes)

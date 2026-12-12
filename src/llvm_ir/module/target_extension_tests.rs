@@ -16,7 +16,7 @@ fn verification_rejects_illegal_zero_payload_even_with_valid_links() {
             .add_constant_value(extension(name), Constant::Undef)
             .unwrap();
         module.verify().unwrap();
-        module.values[value.slot()].constant = Some(Constant::ZeroInitializer);
+        *module.constant_mut(value).unwrap() = Constant::ZeroInitializer;
         module.verify_links().unwrap();
         assert_eq!(module.verify(), Err(IrError::InvalidConstant));
     }

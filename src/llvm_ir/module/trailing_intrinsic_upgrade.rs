@@ -337,7 +337,10 @@ mod tests {
         assert_eq!(m.operand(argument).unwrap().value, Some(x));
         assert_eq!(m.operand(bundle).unwrap().value, Some(x));
         let flag = m.operand(operands.arguments[1]).unwrap().value.unwrap();
-        assert_eq!(m.value(flag).unwrap().constant, Some(Constant::Bool(false)));
+        assert_eq!(
+            m.value(flag).unwrap().constant(),
+            Some(&Constant::Bool(false))
+        );
         assert_eq!(m.instruction(ret).unwrap().operands(), &[return_slot]);
         assert_eq!(m.operand(return_slot).unwrap().value, Some(result));
         assert_eq!(m.function(old).unwrap_err(), IrError::InvalidHandle);

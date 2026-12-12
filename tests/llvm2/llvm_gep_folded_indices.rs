@@ -60,7 +60,7 @@ fn fixed_vector_selectors_require_equal_folded_i32_lanes() {
     let source = "%S = type { i32, [4 x i8] }\n@g = global %S zeroinitializer\n@p = global <2 x ptr> getelementptr (%S, ptr @g, i64 0, <2 x i32> <i32 add (i32 0, i32 1), i32 sub (i32 3, i32 2)>)\n";
     let module = llvm_parse::parse_module(source).unwrap();
     let gep = constant_gep(&module);
-    let Some(Constant::GetElementPtr { operands, .. }) = &module.value(gep).unwrap().constant
+    let Some(Constant::GetElementPtr { operands, .. }) = module.value(gep).unwrap().constant()
     else {
         panic!()
     };
@@ -113,7 +113,7 @@ fn fixed_vector_selectors_require_equal_folded_i32_lanes() {
 fn expression_edits_revalidate_full_gep_paths_and_rollback_invalid_selectors() {
     let mut module = llvm_parse::parse_module(SOURCE).unwrap();
     let gep = constant_gep(&module);
-    let Some(Constant::GetElementPtr { operands, .. }) = &module.value(gep).unwrap().constant
+    let Some(Constant::GetElementPtr { operands, .. }) = module.value(gep).unwrap().constant()
     else {
         panic!()
     };
@@ -129,7 +129,8 @@ fn expression_edits_revalidate_full_gep_paths_and_rollback_invalid_selectors() {
         )
         .unwrap();
     module.set_operand(selector_slot, selector).unwrap();
-    let Some(Constant::Binary { operands, .. }) = module.value(selector).unwrap().constant else {
+    let Some(&Constant::Binary { operands, .. }) = module.value(selector).unwrap().constant()
+    else {
         panic!()
     };
     let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();

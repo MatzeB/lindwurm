@@ -198,7 +198,7 @@ fn native_edits_and_constant_bitcasts_update_promises_without_memory_inference()
         .add_cast_constant(Type::Pointer { address_space: 0 }, Opcode::BitCast, value)
         .unwrap();
     assert!(matches!(
-        module.value(cast).unwrap().constant,
+        module.value(cast).unwrap().constant(),
         Some(Constant::Cast { .. })
     ));
     let callee = module

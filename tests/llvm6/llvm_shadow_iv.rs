@@ -113,8 +113,8 @@ fn shadow_counters_require_target_precision_and_nonwrapping_defined_reads() {
                 assert_eq!(start.ty, TypeRef::X86_FP80);
                 // 2^64-8, exactly represented in x87's 64-bit significand.
                 assert_eq!(
-                    start.constant,
-                    Some(Constant::Floating(
+                    start.constant(),
+                    Some(&Constant::Floating(
                         (0x403e_u128 << 64) | 0xffff_ffff_ffff_fff8
                     ))
                 );

@@ -122,7 +122,7 @@ fn legacy_alias_constant_expressions_and_trailing_properties_become_graph_data()
     assert_eq!(Some(target), module.named_global(b"g"));
     let target = module.operand(aliases[1].target).unwrap().value.unwrap();
     assert!(matches!(
-        module.value(target).unwrap().constant,
+        module.value(target).unwrap().constant(),
         Some(Constant::GetElementPtr { .. })
     ));
     assert_eq!(aliases[2].value_type, TypeRef::PTR);

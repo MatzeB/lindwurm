@@ -137,7 +137,7 @@ pub fn place_lsr_increments(
             continue;
         };
         if !matches!(
-            module.value(step)?.constant,
+            module.value(step)?.constant(),
             Some(Constant::Integer(_) | Constant::Bool(_))
         ) {
             continue;

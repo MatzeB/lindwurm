@@ -152,7 +152,7 @@ fn erased_old_phis_are_translated_in_new_inputs_and_parallel_value_checks() {
         .collect();
     assert_eq!(values.len(), 3);
     assert!(values.iter().all(|&value| matches!(
-        module.value(value).unwrap().constant,
+        module.value(value).unwrap().constant(),
         Some(Constant::Poison)
     )));
     let output = stable(&module);

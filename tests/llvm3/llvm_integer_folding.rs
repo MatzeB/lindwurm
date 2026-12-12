@@ -123,7 +123,7 @@ fn folded_array_forms_and_filter_edits_track_expression_inputs() {
         .unwrap()
         .value
         .unwrap();
-    let Some(Constant::Aggregate(slots)) = &module.value(array).unwrap().constant else {
+    let Some(Constant::Aggregate(slots)) = module.value(array).unwrap().constant() else {
         panic!()
     };
     let element_slot = slots[0];
@@ -137,7 +137,7 @@ fn folded_array_forms_and_filter_edits_track_expression_inputs() {
         )
         .unwrap();
     module.set_operand(element_slot, binary).unwrap();
-    let Some(Constant::Binary { operands, .. }) = module.value(binary).unwrap().constant else {
+    let Some(&Constant::Binary { operands, .. }) = module.value(binary).unwrap().constant() else {
         panic!()
     };
     assert_eq!(module.fold_integer_constant(binary).unwrap(), expected("0"));

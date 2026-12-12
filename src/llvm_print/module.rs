@@ -515,7 +515,7 @@ fn spelling(context: &ValuePrintContext<'_>, id: ValueId) -> Result<String, IrEr
                 _ => {}
             }
         }
-        let constant = value.constant.as_ref().ok_or(IrError::InvalidConstant)?;
+        let constant = value.constant().ok_or(IrError::InvalidConstant)?;
         if let Constant::BlockAddress([function, block]) = constant {
             let function = module
                 .operand(*function)?
@@ -1072,7 +1072,7 @@ fn print_items_in(
                 let expression =
                     !matches!(canonical, Some(constant_plan::CanonicalValue::Literal(..)))
                         && matches!(
-                            module.value(printed_target)?.constant,
+                            module.value(printed_target)?.constant(),
                             Some(
                                 Constant::GetElementPtr { .. }
                                     | Constant::Cast { .. }
@@ -1667,7 +1667,7 @@ fn print_items_in(
                         .unwrap();
                         if let Some(count) = count
                             && !(*module.value_type(count)? == Type::Integer(32)
-                                && matches!(&module.value(count)?.constant, Some(Constant::Integer(value)) if value.to_usize() == Some(1)))
+                                && matches!(module.value(count)?.constant(), Some(Constant::Integer(value)) if value.to_usize() == Some(1)))
                         {
                             write!(
                                 out,
@@ -2265,7 +2265,7 @@ fn has_block_address(module: &Module, items: &[ModuleItem]) -> Result<bool, IrEr
         if !seen.insert(value) {
             continue;
         }
-        if let Some(constant) = &module.value(value)?.constant {
+        if let Some(constant) = module.value(value)?.constant() {
             if matches!(constant, Constant::BlockAddress(_)) {
                 return Ok(true);
             }
@@ -2361,7 +2361,7 @@ impl DataPrinter {
                         worklist.push(value);
                     }
                     v if v.kind == ValueKind::Constant && seen_constants.insert(value) => {
-                        if let Some(constant) = &v.constant {
+                        if let Some(constant) = v.constant() {
                             constants.extend(constant.operands().iter().copied());
                         }
                     }

@@ -288,7 +288,7 @@ fn native_parameter_edits_preserve_fixed_immediate_positions_and_valid_reorders(
             m.value(argument).unwrap().kind,
             ValueKind::Argument {
                 function: intrinsic,
-                index
+                index: index as u32
             }
         );
         assert_eq!(

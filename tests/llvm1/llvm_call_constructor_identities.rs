@@ -175,13 +175,7 @@ fn identity_queries_follow_current_links_and_stop_at_nonidentity_roots() {
     let zero = module.add_integer_constant(Type::Integer(64), 0).unwrap();
     let one = module.add_integer_constant(Type::Integer(64), 1).unwrap();
     let root = gep(&mut module, target, zero);
-    let index = module
-        .value(root)
-        .unwrap()
-        .constant
-        .as_ref()
-        .unwrap()
-        .operands()[1];
+    let index = module.value(root).unwrap().constant().unwrap().operands()[1];
     let slot = module
         .instruction(call)
         .unwrap()
@@ -264,13 +258,7 @@ fn native_identity_query_validates_ownership_and_preserves_nonconstant_values() 
         module.strip_constant_identities(foreign),
         Err(IrError::ForeignHandle)
     );
-    let base_slot = module
-        .value(root)
-        .unwrap()
-        .constant
-        .as_ref()
-        .unwrap()
-        .operands()[0];
+    let base_slot = module.value(root).unwrap().constant().unwrap().operands()[0];
     let previous = module.clear_operand(base_slot).unwrap().unwrap();
     let snapshot = format!("{module:?}");
     assert_eq!(
@@ -292,13 +280,7 @@ fn pending_constant_callees_allow_staged_property_edits_but_queries_report_missi
     let target = value(&module, "target");
     let zero = module.add_integer_constant(Type::Integer(64), 0).unwrap();
     let root = gep(&mut module, target, zero);
-    let base = module
-        .value(root)
-        .unwrap()
-        .constant
-        .as_ref()
-        .unwrap()
-        .operands()[0];
+    let base = module.value(root).unwrap().constant().unwrap().operands()[0];
     let callee = module
         .instruction(call)
         .unwrap()
@@ -330,13 +312,7 @@ fn pending_constant_callees_allow_staged_property_edits_but_queries_report_missi
     let target = module.operand(callee).unwrap().value.unwrap();
     let zero = module.add_integer_constant(Type::Integer(64), 0).unwrap();
     let root = gep(&mut module, target, zero);
-    let base = module
-        .value(root)
-        .unwrap()
-        .constant
-        .as_ref()
-        .unwrap()
-        .operands()[0];
+    let base = module.value(root).unwrap().constant().unwrap().operands()[0];
     module.set_operand(callee, root).unwrap();
     module.clear_operand(base).unwrap();
     let properties = module

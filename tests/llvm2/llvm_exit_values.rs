@@ -385,8 +385,8 @@ fn dead_counter_debug_operands_survive_rewriting_and_are_salvaged_by_normal_dce(
     let slot = m.operand(slots[0].operand).unwrap();
     assert_eq!(slot.owner, slots[0].owner);
     assert_eq!(
-        m.value(slot.value.unwrap()).unwrap().constant,
-        Some(llparse::llvm_ir::Constant::Undef)
+        m.value(slot.value.unwrap()).unwrap().constant(),
+        Some(&llparse::llvm_ir::Constant::Undef)
     );
     llvm_check(&llvm_print::print_module(&m).unwrap(), false);
 }

@@ -159,7 +159,7 @@ impl Module {
             self.blocks.truncate(counts.0);
             self.instructions.truncate(counts.1);
             self.payloads.truncate(payload_marks);
-            self.values.truncate(counts.2);
+            self.truncate_values(counts.2);
             self.operands.truncate(counts.3);
             self.names = names;
             for uses in uses {

@@ -57,7 +57,7 @@ pub fn check_naked_body(module: &llvm_ir::Module, function: FunctionId) -> Resul
     let block = module.block(data.blocks()[0]).map_err(error)?;
     for &instruction in block.instructions() {
         let instruction = module.instruction(instruction).map_err(error)?;
-        let values: Vec<Option<&llvm_ir::Value>> = instruction
+        let values: Vec<Option<llvm_ir::ValueRef<'_>>> = instruction
             .operands()
             .iter()
             .map(|&operand| {

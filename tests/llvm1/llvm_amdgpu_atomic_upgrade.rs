@@ -161,7 +161,7 @@ fn no_op_constant_pointer_casts_are_constructor_identities_for_direct_callee_dis
     assert_eq!(module.materialize_scalar_constant(cast), Ok(value));
     assert_eq!(module.uses(value).unwrap(), uses);
     assert!(matches!(
-        module.value(cast).unwrap().constant,
+        module.value(cast).unwrap().constant(),
         Some(Constant::Cast { .. })
     ));
 }
@@ -214,14 +214,14 @@ fn constructor_identity_keeps_operandful_results_alive_until_their_users_are_lin
         .value
         .unwrap();
     assert!(matches!(
-        module.value(scalar).unwrap().constant,
+        module.value(scalar).unwrap().constant(),
         Some(Constant::Cast {
             opcode: Opcode::PtrToInt,
             ..
         })
     ));
     assert!(matches!(
-        module.value(vector).unwrap().constant,
+        module.value(vector).unwrap().constant(),
         Some(Constant::Aggregate(_))
     ));
     assert!(!text.contains("bitcast"));

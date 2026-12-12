@@ -139,13 +139,7 @@ fn indirect_callee_edits_and_dependent_constant_edits_restore_exact_graphs() {
         )
         .unwrap();
     module.set_operand(slot, root).unwrap();
-    let base = module
-        .value(root)
-        .unwrap()
-        .constant
-        .as_ref()
-        .unwrap()
-        .operands()[0];
+    let base = module.value(root).unwrap().constant().unwrap().operands()[0];
     let ordinary = module
         .function(function(&module, "ordinary.fixed"))
         .unwrap()

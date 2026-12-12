@@ -182,8 +182,8 @@ fn function_header_inline_metadata_is_not_a_body_and_retains_constant_operands()
         };
         let value = module.operand(operand).unwrap().value.unwrap();
         assert_eq!(
-            module.value(value).unwrap().constant,
-            Some(Constant::Integer(expected.into()))
+            module.value(value).unwrap().constant(),
+            Some(&Constant::Integer(expected.into()))
         );
     }
     // Ordinary LLVM metadata nodes cannot contain SSA locals.

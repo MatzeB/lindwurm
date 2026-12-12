@@ -62,7 +62,7 @@ fn parser_binds_types_and_rename_preserves_identity_layout_and_interning() {
         .unwrap()
         .value
         .unwrap();
-    let Some(Constant::GetElementPtr { properties, .. }) = &module.value(offset).unwrap().constant
+    let Some(Constant::GetElementPtr { properties, .. }) = module.value(offset).unwrap().constant()
     else {
         panic!()
     };

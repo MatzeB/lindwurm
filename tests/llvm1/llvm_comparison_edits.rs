@@ -331,7 +331,7 @@ fn constant_predicate_transforms_build_new_constants_without_changing_old_users(
     }
     assert_eq!(module.uses(old).unwrap(), old_uses);
     assert!(matches!(
-        module.value(old).unwrap().constant,
+        module.value(old).unwrap().constant(),
         Some(Constant::Compare {
             predicate: ConstantPredicate::Integer(I::Ult),
             ..

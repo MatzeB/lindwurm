@@ -194,9 +194,9 @@ impl Module {
             if inherited {
                 let value = self.value(self.operand(slot)?.value.ok_or(IrError::BrokenLink)?)?;
                 let immediate = matches!(
-                    value.constant,
+                    value.constant(),
                     Some(Constant::Integer(_) | Constant::Bool(_) | Constant::Floating(_))
-                ) || matches!(value.constant, Some(Constant::ZeroInitializer))
+                ) || matches!(value.constant(), Some(Constant::ZeroInitializer))
                     && (matches!(self.types[value.ty], Type::Integer(_) | Type::Byte(_))
                         || float_width(&self.types[value.ty]).is_some());
                 if !immediate {

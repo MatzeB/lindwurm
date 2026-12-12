@@ -19,7 +19,7 @@ fn arena_and_owner_traversals_cover_every_live_link_including_non_value_users() 
         values.iter().rev().copied().collect::<Vec<_>>()
     );
     for (id, value) in module.values() {
-        assert!(std::ptr::eq(module.value(id).unwrap(), value));
+        assert!(std::ptr::eq(&*module.value(id).unwrap(), &*value));
         assert_ne!(value.kind, ValueKind::Erased);
         let inputs: Vec<_> = module.value_operands(id).unwrap().collect();
         if let Some(owner) = module.value_operand_owner(id).unwrap() {
@@ -307,7 +307,7 @@ fn snapshotting_context_values_supports_a_native_constant_transformation() {
     assert!(module.values().any(|(id, _)| id == sum));
     assert!(module.values().any(|(id, _)| id == product));
     assert!(matches!(
-        module.value(sum).unwrap().constant,
+        module.value(sum).unwrap().constant(),
         Some(Constant::Binary { .. })
     ));
     module.verify().unwrap();

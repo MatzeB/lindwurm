@@ -316,10 +316,8 @@ impl Module {
         value: ValueId,
         erased: &HashSet<ValueId>,
     ) -> Result<bool, IrError> {
-        Ok(
-            erased.contains(&value)
-                || matches!(self.value(value)?.constant, Some(Constant::Poison)),
-        )
+        Ok(erased.contains(&value)
+            || matches!(self.value(value)?.constant(), Some(Constant::Poison)))
     }
 
     fn checked_switch_source(&self, switch: InstructionId) -> Result<BlockId, IrError> {
@@ -516,7 +514,7 @@ impl Module {
             Err(error) => {
                 self.literal_constants
                     .retain(|_, value| value.slot() < value_count);
-                self.values.truncate(value_count);
+                self.truncate_values(value_count);
                 return Err(error);
             }
         };

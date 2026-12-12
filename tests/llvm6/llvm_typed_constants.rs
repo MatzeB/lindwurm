@@ -63,8 +63,8 @@ fn typed_integer_builder_wraps_at_actual_width_and_shares_normalized_values() {
     for (n, expected) in [(0, false), (1, true), (2, false), (-1, true), (-2, false)] {
         let value = module.add_integer_constant(Type::Integer(1), n).unwrap();
         assert_eq!(
-            module.value(value).unwrap().constant,
-            Some(Constant::Bool(expected))
+            module.value(value).unwrap().constant(),
+            Some(&Constant::Bool(expected))
         );
         assert_eq!(
             value,
@@ -92,8 +92,8 @@ fn zero_initializers_normalize_without_parsing_and_keep_exact_float_bits() {
             .add_constant_value(ty.clone(), Constant::ZeroInitializer)
             .unwrap();
         assert_eq!(
-            module.value(zero).unwrap().constant,
-            Some(Constant::Floating(0))
+            module.value(zero).unwrap().constant(),
+            Some(&Constant::Floating(0))
         );
         assert_eq!(
             zero,
@@ -137,8 +137,8 @@ fn zero_initializers_normalize_without_parsing_and_keep_exact_float_bits() {
             .add_constant_value(ty, Constant::ZeroInitializer)
             .unwrap();
         assert_eq!(
-            module.value(zero).unwrap().constant,
-            Some(Constant::ZeroInitializer)
+            module.value(zero).unwrap().constant(),
+            Some(&Constant::ZeroInitializer)
         );
     }
     module.verify().unwrap();
@@ -187,7 +187,7 @@ fn native_constant_edits_reach_the_printer_through_live_operand_links() {
     let initializer = reparsed.globals().next().unwrap().1.initializer.unwrap();
     let value = reparsed.operand(initializer).unwrap().value.unwrap();
     assert_eq!(
-        reparsed.value(value).unwrap().constant,
-        module.value(replacement).unwrap().constant
+        reparsed.value(value).unwrap().constant(),
+        module.value(replacement).unwrap().constant()
     );
 }

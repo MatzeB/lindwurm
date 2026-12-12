@@ -95,7 +95,7 @@ impl Module {
                     }
                     self.linked_pointer_input(symbol.target)?
                 }
-                ValueKind::Constant => match data.constant.as_ref().ok_or(IrError::BrokenLink)? {
+                ValueKind::Constant => match data.constant().ok_or(IrError::BrokenLink)? {
                     Constant::Cast { opcode, operand } if strip_cast(*opcode, kind) => {
                         view.input(self, *operand)?.ok_or(IrError::BrokenLink)?
                     }

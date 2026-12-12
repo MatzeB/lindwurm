@@ -128,6 +128,12 @@ Sources:
      that a failed edit can truncate the pool without leaving a list that reaches past its end.
      The old copies stay unused until the module is dropped, as erased instructions do.
    - Next: a module-level undo log for the transactions that still save use lists.
+4. **Constants in a table of their own.** A `Value` had room for a 96-byte `Constant`, which only
+   literals and constant expressions have. It now keeps a row of `Module::constants`, and
+   `Module::value` returns a `ValueRef`, the value together with that table, whose `constant()`
+   borrows the row. A row belongs to one value; an erased value's row is emptied and stays unused.
+   A failed edit drops the values it added through `truncate_values`, which drops their constants
+   with them. The position of an argument in its `ValueKind` is 32 bits wide.
 
 ## Measurements
 
@@ -142,6 +148,15 @@ and with `--stop-after=isel.llvm2mir.llvm2mir`; peak memory is macOS's peak foot
 | 3a. intrusive use lists | 80 | 128 | 32 | 96 | 4 | 460 MB | 4.27 s | 8.4 s¹ |
 | 3b-1. 20-byte `Use` records | 80 | 128 | 20² | 96 | 4 | 457 MB | 4.28 s | 8.2 s¹ |
 | 3b-2. operand lists in a pool | 64 | 128 | 20² | 96 | 4 | 452 MB | 4.31 s | 8.2 s¹ |
+
+From step 4 on, peak footprint of sqlite3 without and with debug information, of the parse alone and
+of the full run, and the instructions the full run executes. Other work between the two tables
+lowered the peak.
+
+| Step | `Instruction` | `Value` | `MetadataValue` | parse peak | full run peak | full run |
+|---|---|---|---|---|---|---|
+| before (rusty `5ca34ced`) | 64 | 128 | 32 | 72 / 187 MB | 236 / 320 MB | 76.0 / 82.2 G |
+| 4. constants in a table | 64 | 32 | 32 | 63 / 164 MB | 227 / 292 MB | 76.0 / 82.2 G |
 
 ² From 3b-1 the column is the stored `Use`; `Operand` is a 24-byte view returned by value.
 
@@ -168,5 +183,5 @@ lists on the stack and borrow from the text, a good part of what remains stays i
 | non-empty attribute lists of calls; distinct ones | 16,450; 98 | 16,450; 98 |
 | calls; distinct lists of argument attributes | 7,049; 293 | 7,049; 293 |
 
-Every `Value` has room for a 96-byte `Constant`, which few use. Every metadata integer (all but 4
+Every metadata integer (all but 4
 below 64 bits) and the kind name of every attachment is a heap block of its own.

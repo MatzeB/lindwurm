@@ -44,8 +44,8 @@ fn parsed_immarg_expressions_materialize_scalar_literals_before_verification() {
                 module
                     .value(module.operand(slot).unwrap().value.unwrap())
                     .unwrap()
-                    .constant
-                    .clone()
+                    .constant()
+                    .cloned()
                     .unwrap()
             })
             .collect();
@@ -74,7 +74,7 @@ fn native_materialization_only_changes_declared_immediates_and_keeps_context_con
     let slots = original.operands().to_vec();
     let args = original.call_operands().unwrap().arguments.to_vec();
     let bundle = original.bundle_inputs(0).unwrap()[0];
-    let sum_slots = match module.value(sum).unwrap().constant.as_ref().unwrap() {
+    let sum_slots = match module.value(sum).unwrap().constant().unwrap() {
         Constant::Binary { operands, .. } => *operands,
         _ => panic!(),
     };
@@ -97,12 +97,12 @@ fn native_materialization_only_changes_declared_immediates_and_keeps_context_con
     let literal = module.operand(args[0]).unwrap().value.unwrap();
     assert_eq!(module.operand(args[2]).unwrap().value, Some(literal));
     assert!(
-        matches!(module.value(literal).unwrap().constant.as_ref(), Some(Constant::Integer(v)) if v.to_string() == "5")
+        matches!(module.value(literal).unwrap().constant(), Some(Constant::Integer(v)) if v.to_string() == "5")
     );
     assert_eq!(module.operand(args[1]).unwrap().value, Some(sum));
     assert_eq!(module.operand(bundle).unwrap().value, Some(sum));
     assert!(
-        matches!(module.value(sum).unwrap().constant.as_ref(), Some(Constant::Binary { operands, .. }) if *operands == sum_slots)
+        matches!(module.value(sum).unwrap().constant(), Some(Constant::Binary { operands, .. }) if *operands == sum_slots)
     );
     let hint = module.reserve_use_list_order(Some(f), vec![1, 0]).unwrap();
     module
@@ -152,8 +152,8 @@ fn integer_to_float_bitcasts_preserve_raw_bits_across_scalar_formats() {
         assert_eq!(module.materialize_call_immediates(call).unwrap(), 1);
         let literal = module.operand(slot).unwrap().value.unwrap();
         assert_eq!(
-            module.value(literal).unwrap().constant,
-            Some(Constant::Floating(raw))
+            module.value(literal).unwrap().constant(),
+            Some(&Constant::Floating(raw))
         );
         assert!(module.value(cast).is_ok());
         stable(&module);
@@ -312,7 +312,7 @@ fn scalar_constructor_folding_applies_to_globals_nested_expressions_and_metadata
             .value
             .unwrap();
         assert!(!matches!(
-            module.value(initializer).unwrap().constant,
+            module.value(initializer).unwrap().constant(),
             Some(Constant::Binary { .. } | Constant::Cast { .. })
         ));
     }
@@ -345,7 +345,7 @@ fn native_scalar_materialization_preserves_handles_users_and_hints() {
     assert_ne!(result, sum);
     assert_eq!(module.materialize_scalar_constant(sum).unwrap(), result);
     assert!(matches!(
-        module.value(sum).unwrap().constant,
+        module.value(sum).unwrap().constant(),
         Some(Constant::Binary { .. })
     ));
     assert_eq!(module.uses(two).unwrap(), before_uses);

@@ -124,7 +124,7 @@ fn plan(
     let mut seen = HashSet::default();
     while let Some((value, expanded)) = pending.pop() {
         let data = module.value(value)?;
-        let Some(constant) = &data.constant else {
+        let Some(constant) = data.constant() else {
             continue;
         };
         if expanded {
@@ -181,8 +181,7 @@ fn apply(module: &mut Module, plan: Plan) -> Result<bool, GepPreparationError> {
         let old = module.value(original)?;
         let ty = old.ty;
         let values = old
-            .constant
-            .as_ref()
+            .constant()
             .unwrap()
             .operands()
             .iter()

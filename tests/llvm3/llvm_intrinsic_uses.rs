@@ -162,13 +162,7 @@ fn constant_edits_validate_published_roots_and_joint_edits_allow_bypassing_them(
     let zero = module.add_integer_constant(Type::Integer(64), 0).unwrap();
     let one = module.add_integer_constant(Type::Integer(64), 1).unwrap();
     let root = gep(&mut module, intrinsic, zero);
-    let index = module
-        .value(root)
-        .unwrap()
-        .constant
-        .as_ref()
-        .unwrap()
-        .operands()[1];
+    let index = module.value(root).unwrap().constant().unwrap().operands()[1];
     let f = function(&module, "f");
     let call = module
         .block(module.function(f).unwrap().blocks()[0])

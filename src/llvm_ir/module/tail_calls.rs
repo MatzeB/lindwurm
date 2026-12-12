@@ -118,7 +118,7 @@ impl Module {
             let value = self.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
             if Some(value) != returned
                 && !matches!(
-                    self.value(value)?.constant,
+                    self.value(value)?.constant(),
                     Some(Constant::Undef | Constant::Poison)
                 )
             {

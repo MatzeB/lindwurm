@@ -2430,7 +2430,7 @@ target's directive can survive if all its incoming uses still correspond. An
 active native hint does not by itself promise that the printer will emit it.
 `Value::is_constant()` exposes LLVM's Constant category: literal/expression
 values and global/function/alias/ifunc addresses. A global address is a Constant
-even when its storage is mutable; its Value.constant payload is still None.
+even when its storage is mutable; its `ValueRef::constant()` is still None.
 Inline assembly, instructions, arguments, blocks and metadata wrappers are not
 Constants. Blockaddress's function/block input roles remain a dedicated exception
 for label references, without classifying the block itself as a Constant.

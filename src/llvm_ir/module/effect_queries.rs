@@ -107,7 +107,7 @@ impl Module {
         if let Some(Constant::Cast {
             opcode: Opcode::BitCast,
             operand,
-        }) = &self.value(callee)?.constant
+        }) = self.value(callee)?.constant()
         {
             callee = self.operand(*operand)?.value.ok_or(IrError::BrokenLink)?;
             callee = self.strip_constant_identities(callee)?;
@@ -209,7 +209,8 @@ impl Module {
         };
         for (&slot, &kind) in clauses.iter().zip(&properties.clauses) {
             let clause = self.value(self.operand(slot)?.value.ok_or(IrError::BrokenLink)?)?;
-            if kind == LandingPadClause::Catch && matches!(clause.constant, Some(Constant::Null)) {
+            if kind == LandingPadClause::Catch && matches!(clause.constant(), Some(Constant::Null))
+            {
                 return Ok(false);
             }
             if kind == LandingPadClause::Filter

@@ -136,12 +136,7 @@ impl Module {
                 }
             }
             for (index, &argument) in function.arguments.iter().enumerate() {
-                if self.value(argument)?.kind
-                    != (ValueKind::Argument {
-                        function: id,
-                        index,
-                    })
-                {
+                if self.value(argument)?.kind != ValueKind::argument(id, index) {
                     return Err(IrError::BrokenLink);
                 }
                 if Some(id) != retained_function {
@@ -240,11 +235,7 @@ impl Module {
                 ValueKind::Constant => {
                     // A discovered constant has an operand referencing the
                     // doomed graph, so it cannot be an interned literal.
-                    let constant = self
-                        .value(value)?
-                        .constant
-                        .as_ref()
-                        .ok_or(IrError::BrokenLink)?;
+                    let constant = self.value(value)?.constant().ok_or(IrError::BrokenLink)?;
                     if LiteralConstantKey::new(constant).is_some() {
                         return Err(IrError::BrokenLink);
                     }
@@ -321,7 +312,7 @@ impl Module {
         for value in values {
             debug_assert!(self.values[value.slot()].uses.is_empty());
             self.values[value.slot()].kind = ValueKind::Erased;
-            self.values[value.slot()].constant = None;
+            self.clear_constant(value);
             self.names.remove(&value);
         }
         for id in wrappers {

@@ -67,8 +67,8 @@ fn shortened_words_reach_native_values_and_canonical_module_output() {
             .value
             .unwrap();
         assert_eq!(
-            module.value(value).unwrap().constant,
-            Some(Constant::Floating(bits))
+            module.value(value).unwrap().constant(),
+            Some(&Constant::Floating(bits))
         );
     }
     let printed = llvm_print::print_module(&module).unwrap();
@@ -99,8 +99,8 @@ fn native_x87_construction_and_folding_share_apfloat_canonicalization() {
             .add_constant_value(ty.clone(), Constant::Floating(raw))
             .unwrap();
         assert_eq!(
-            module.value(value).unwrap().constant,
-            Some(Constant::Floating(expected))
+            module.value(value).unwrap().constant(),
+            Some(&Constant::Floating(expected))
         );
         assert_eq!(
             module

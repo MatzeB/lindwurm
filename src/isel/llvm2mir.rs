@@ -85,10 +85,10 @@ fn instruction_op(
             .and_then(|o| o.value)
             .map(|v| llvm.value(v))
             .transpose()?;
-        match callee.map(|v| &v.kind) {
+        match callee.map(|v| v.kind) {
             Some(ValueKind::Function(function)) => {
                 let name = llvm
-                    .name(llvm.function(*function)?.value)?
+                    .name(llvm.function(function)?.value)?
                     .unwrap_or_default();
                 if name.starts_with(b"llvm.") {
                     return Ok(Some(if branching {
@@ -195,7 +195,7 @@ fn effectful(opcode: Opcode) -> bool {
 /// The literal integer constant an operand reads, if it is one.
 fn constant_integer(llvm: &LlvmModule, operand: OperandId) -> Option<num_bigint::BigInt> {
     let value = llvm.operand(operand).ok()?.value?;
-    match llvm.value(value).ok()?.constant.as_ref()? {
+    match llvm.value(value).ok()?.constant()? {
         crate::llvm_ir::Constant::Integer(v) => Some(v.to_bigint()),
         crate::llvm_ir::Constant::Bool(b) => Some(u8::from(*b).into()),
         _ => None,
@@ -272,7 +272,7 @@ fn safe_division(llvm: &LlvmModule, instruction: InstructionId) -> bool {
             return false;
         };
         let Some(crate::llvm_ir::Constant::Aggregate(lanes)) =
-            llvm.value(divisor).ok().and_then(|v| v.constant.as_ref())
+            llvm.value(divisor).ok().and_then(|v| v.constant())
         else {
             return false;
         };
@@ -343,7 +343,7 @@ fn constant_global_address(
         }
         ValueKind::Constant
             if matches!(
-                value.constant,
+                value.constant(),
                 Some(crate::llvm_ir::Constant::GetElementPtr { .. })
             ) =>
         {
@@ -481,7 +481,7 @@ fn constant_global_based_load(llvm: &LlvmModule, instruction: InstructionId) -> 
                 }
                 data.operands()[0]
             }
-            ValueKind::Constant => match &value.constant {
+            ValueKind::Constant => match value.constant() {
                 Some(constant @ crate::llvm_ir::Constant::GetElementPtr { .. }) => {
                     constant.operands()[0]
                 }
@@ -711,7 +711,7 @@ impl Transfer<'_> {
         use crate::llvm_ir::Constant as C;
         if value.kind == ValueKind::Constant
             && !matches!(
-                value.constant,
+                value.constant(),
                 Some(C::Integer(_) | C::Bool(_) | C::Floating(_))
             )
         {
@@ -722,7 +722,7 @@ impl Transfer<'_> {
             self.constants.insert(operand, result);
             return Ok(result);
         }
-        let key = match &value.constant {
+        let key = match value.constant() {
             Some(crate::llvm_ir::Constant::Integer(v)) => Some(v.to_bigint().to_string()),
             Some(crate::llvm_ir::Constant::Bool(b)) => Some(u8::from(*b).to_string()),
             _ => None,
@@ -812,7 +812,7 @@ impl Transfer<'_> {
     /// `constant_operation_name` and `constant_properties`).
     fn constant_definition(&self, source: LlvmValueId) -> Result<(GenericOp, GenericProps), Error> {
         let value = self.llvm.value(source)?;
-        match (&value.kind, &value.constant) {
+        match (&value.kind, value.constant()) {
             (ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_), _) => {
                 let symbol = ByteString::from(self.llvm.name(source)?.unwrap_or_default());
                 let ty = self.printer.type_text(self.llvm.ty(value.ty))?;
@@ -1184,7 +1184,7 @@ pub fn llvm2mir(
                     .ok()
                     .and_then(|o| o.value)
                     .is_some_and(|v| {
-                        matches!(llvm.value(v).map(|v| &v.kind), Ok(ValueKind::Block(_)))
+                        matches!(llvm.value(v).map(|v| v.kind), Ok(ValueKind::Block(_)))
                     })
             });
             if data.opcode == Opcode::Alloca && data.operands().is_empty() {
@@ -1433,7 +1433,7 @@ pub fn llvm2mir(
 /// The symbol of a type info a clause names; none for null, which catches everything.
 fn clause_type_info(llvm: &LlvmModule, value: LlvmValueId) -> Result<Option<ByteString>, Error> {
     let data = llvm.value(value)?;
-    match (&data.kind, &data.constant) {
+    match (&data.kind, data.constant()) {
         (_, Some(Constant::Null)) => Ok(None),
         (ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_), _) => {
             Ok(Some(llvm.name(value)?.unwrap_or_default().into()))
@@ -1464,7 +1464,7 @@ fn landing_pad_actions(llvm: &LlvmModule, landing_pad: InstructionId) -> Result<
             parts.push(format!("catch {}", text(&clause_type_info(llvm, value)?)));
             continue;
         }
-        let infos = match &llvm.value(value)?.constant {
+        let infos = match llvm.value(value)?.constant() {
             Some(Constant::ZeroInitializer) => {
                 let count = match llvm.resolve_type(llvm.value_type(value)?) {
                     Ok(LlvmType::Array { count, .. }) => *count as usize,
@@ -1736,12 +1736,12 @@ fn call_fields(
         .and_then(|o| o.value)
         .map(|v| llvm.value(v))
         .transpose()?;
-    match (op, callee.map(|v| &v.kind)) {
+    match (op, callee.map(|v| v.kind)) {
         (
             GenericOp::BuiltinCall | GenericOp::BuiltinCallBr,
             Some(ValueKind::Function(function)),
         ) => {
-            let target = llvm.function(*function)?;
+            let target = llvm.function(function)?;
             fields.set(
                 "callee_name",
                 ByteString::from(llvm.name(target.value)?.unwrap_or_default()),
@@ -1771,7 +1771,7 @@ fn call_fields(
             GenericOp::InlineAsmCall | GenericOp::InlineAsmCallBr,
             Some(ValueKind::InlineAsm(asm)),
         ) => {
-            let asm = llvm.inline_asm(*asm)?;
+            let asm = llvm.inline_asm(asm)?;
             let p = &asm.properties;
             fields.set("asm_string", p.assembly.clone());
             fields.set("constraints", p.constraints.clone());
@@ -1969,7 +1969,7 @@ fn transfer_block_addresses(
         for operand in llvm.uses(llvm.block(block)?.value)? {
             if let crate::llvm_ir::OperandOwner::Constant(user) = llvm.operand(operand)?.owner
                 && matches!(
-                    llvm.value(user)?.constant,
+                    llvm.value(user)?.constant(),
                     Some(crate::llvm_ir::Constant::BlockAddress(_))
                 )
             {
@@ -2034,7 +2034,7 @@ pub fn llvm_references(
                 roots.push(value);
             }
             ValueKind::Constant if seen.insert(value) => {
-                if let Some(constant) = &data.constant {
+                if let Some(constant) = data.constant() {
                     for &operand in constant.operands() {
                         if let Some(inner) = llvm.operand(operand)?.value {
                             collect(llvm, inner, seen, roots)?;

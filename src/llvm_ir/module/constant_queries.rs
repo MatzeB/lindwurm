@@ -106,7 +106,7 @@ impl Module {
             LiteralCategory::Undef => ArrayConstantForm::Undef,
             LiteralCategory::Poison => ArrayConstantForm::Poison,
             LiteralCategory::Data => ArrayConstantForm::Data,
-            LiteralCategory::Other if matches!(root.constant, Some(Constant::Aggregate(_))) => {
+            LiteralCategory::Other if matches!(root.constant(), Some(Constant::Aggregate(_))) => {
                 ArrayConstantForm::Elements
             }
             LiteralCategory::Unevaluated => ArrayConstantForm::Unevaluated,
@@ -139,7 +139,7 @@ impl Module {
                 continue;
             }
             let value = self.value(id)?;
-            let children = match &value.constant {
+            let children = match value.constant() {
                 Some(Constant::Aggregate(slots)) => slots.as_slice(),
                 Some(Constant::Splat(slot)) => std::slice::from_ref(slot),
                 Some(Constant::Cast { opcode, operand }) if null_preserving_cast(*opcode) => {
@@ -165,7 +165,7 @@ impl Module {
                     memo.get(&child).copied().ok_or(IrError::InvalidConstant)
                 })
                 .collect::<Result<Vec<_>, _>>()?;
-            let category = match &value.constant {
+            let category = match value.constant() {
                 Some(Constant::Integer(integer)) if integer.is_zero() => Zero,
                 Some(Constant::Integer(_) | Constant::Bool(true)) => Integer,
                 Some(

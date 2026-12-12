@@ -334,12 +334,16 @@ impl Module {
 
     fn stored_types_mut(&mut self) -> Vec<&mut TypeRef> {
         let mut out = Vec::new();
+        let mut constants: Vec<_> = self.constants.iter_mut().map(Option::as_mut).collect();
         for value in &mut self.values {
             if value.kind == ValueKind::Erased {
                 continue;
             }
             out.push(&mut value.ty);
-            if let Some(Constant::GetElementPtr { properties, .. }) = &mut value.constant {
+            if let Some(Some(Constant::GetElementPtr { properties, .. })) = constants
+                .get_mut(value.constant_row.slot())
+                .map(Option::take)
+            {
                 out.push(&mut properties.source_element_type);
             }
         }

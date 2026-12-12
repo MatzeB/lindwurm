@@ -34,7 +34,7 @@ pub(crate) fn modeled(module: &Module, id: InstructionId) -> Result<bool, Recurr
         Opcode::Shl | Opcode::LShr | Opcode::AShr | Opcode::And | Opcode::Or | Opcode::Xor => {
             match instruction.operands().get(1) {
                 Some(&slot) => matches!(
-                    module.value(input(module, slot)?)?.constant,
+                    module.value(input(module, slot)?)?.constant(),
                     Some(crate::llvm_ir::Constant::Integer(_) | crate::llvm_ir::Constant::Bool(_))
                 ),
                 None => false,

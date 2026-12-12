@@ -103,7 +103,10 @@ impl Module {
         }
         for slot in self.uses(block.value)? {
             if let OperandOwner::Constant(user) = self.operand(slot)?.owner
-                && matches!(self.value(user)?.constant, Some(Constant::BlockAddress(_)))
+                && matches!(
+                    self.value(user)?.constant(),
+                    Some(Constant::BlockAddress(_))
+                )
                 && self.constant_is_used(user)?
             {
                 return Err(IrError::InvalidBlockAddress);

@@ -21,7 +21,7 @@ fn constant_gep(module: &Module, index: usize) -> ValueId {
         .unwrap()
 }
 fn selector(module: &Module, gep: ValueId) -> ValueId {
-    let Some(Constant::GetElementPtr { operands, .. }) = &module.value(gep).unwrap().constant
+    let Some(Constant::GetElementPtr { operands, .. }) = module.value(gep).unwrap().constant()
     else {
         panic!()
     };
@@ -85,11 +85,11 @@ fn nonuniform_out_of_bound_poison_and_symbolic_expression_selectors_are_invalid(
 fn edits_recheck_vector_uniformity_and_field_bounds_with_rollback() {
     let mut module = llvm_parse::parse_module(SOURCE).unwrap();
     let index = selector(&module, constant_gep(&module, 1));
-    let Some(Constant::Binary { operands, .. }) = module.value(index).unwrap().constant else {
+    let Some(Constant::Binary { operands, .. }) = module.value(index).unwrap().constant() else {
         panic!()
     };
     let vector = module.operand(operands[1]).unwrap().value.unwrap();
-    let Some(Constant::Aggregate(lanes)) = &module.value(vector).unwrap().constant else {
+    let Some(Constant::Aggregate(lanes)) = module.value(vector).unwrap().constant() else {
         panic!()
     };
     let lanes = lanes.clone();

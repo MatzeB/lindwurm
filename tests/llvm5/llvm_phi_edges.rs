@@ -181,7 +181,7 @@ fn staged_value_slots_resolve_but_label_and_non_phi_slots_are_rejected() {
             vec![zero],
         )
         .unwrap();
-    let Some(Constant::Aggregate(ref values)) = m.value(aggregate).unwrap().constant else {
+    let Some(Constant::Aggregate(values)) = m.value(aggregate).unwrap().constant() else {
         panic!()
     };
     assert_eq!(m.phi_incoming_edge(values[0]), Err(IrError::InvalidPhi));

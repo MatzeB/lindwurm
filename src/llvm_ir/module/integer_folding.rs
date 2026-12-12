@@ -98,7 +98,7 @@ impl Module {
             return Err(IrError::InvalidConstant);
         }
         // A literal needs no folder: analyses ask for the same few literals over and over.
-        if let Some(Constant::Integer(integer)) = &constant.constant {
+        if let Some(Constant::Integer(integer)) = constant.constant() {
             return Ok(value(bits, integer.to_bigint()));
         }
         IntegerFolder::new(self).fold(root)
@@ -169,7 +169,7 @@ impl<'a> IntegerFolder<'a> {
             }
             let module = self.module;
             let node = module.value(id.value)?;
-            if let Some(Constant::VectorOperation { opcode, operands }) = &node.constant
+            if let Some(Constant::VectorOperation { opcode, operands }) = node.constant()
                 && matches!(
                     (opcode, id.lane),
                     (Opcode::ExtractElement, None)
@@ -197,7 +197,7 @@ impl<'a> IntegerFolder<'a> {
                 continue;
             }
             let mut child_lane = id.lane;
-            let children = match &node.constant {
+            let children = match node.constant() {
                 Some(Constant::Aggregate(slots)) if id.lane.is_some() => {
                     child_lane = None;
                     let lane = usize::try_from(id.lane.unwrap())
@@ -294,7 +294,7 @@ impl<'a> IntegerFolder<'a> {
                 .collect::<Result<Vec<_>, _>>()?;
             let bits = width(self.module, id)?;
             use IntegerConstantFold::*;
-            let folded = match (&node.constant, bits) {
+            let folded = match (node.constant(), bits) {
                 (Some(Constant::Poison), _) => Poison,
                 (Some(Constant::Undef), _) => Undef,
                 (Some(Constant::Integer(integer)), Some(bits)) => value(bits, integer.to_bigint()),
@@ -348,7 +348,7 @@ impl<'a> IntegerFolder<'a> {
             else {
                 return Ok(false);
             };
-            let slots = match &value.constant {
+            let slots = match value.constant() {
                 Some(
                     Constant::ZeroInitializer
                     | Constant::Undef
@@ -428,7 +428,7 @@ impl<'a> IntegerFolder<'a> {
         };
         let ready = |value| Ok(ElementFold::Ready(value));
         if *opcode == Opcode::ExtractElement
-            && matches!(vector_value.constant, Some(Constant::Poison))
+            && matches!(vector_value.constant(), Some(Constant::Poison))
         {
             return ready(Poison);
         }
@@ -446,7 +446,7 @@ impl<'a> IntegerFolder<'a> {
         // to that vector, before testing a known/poison/oversized index. Undef
         // indices are handled above and produce poison first.
         if let Some(element) = element
-            && matches!(vector_value.constant, Some(Constant::ZeroInitializer))
+            && matches!(vector_value.constant(), Some(Constant::ZeroInitializer))
         {
             let element = FoldKey {
                 value: element,
@@ -464,7 +464,7 @@ impl<'a> IntegerFolder<'a> {
         }
         // LLVM permits this undef refinement even for a poison or unknown index.
         if *opcode == Opcode::ExtractElement
-            && matches!(vector_value.constant, Some(Constant::Undef))
+            && matches!(vector_value.constant(), Some(Constant::Undef))
         {
             return ready(Undef);
         }
@@ -755,7 +755,7 @@ impl<'a> IntegerFolder<'a> {
             Undef => return Ok(Undef),
             _ => {}
         }
-        Ok(match (opcode, &source.constant, &self.memo[&input]) {
+        Ok(match (opcode, source.constant(), &self.memo[&input]) {
             (Opcode::Trunc | Opcode::BitCast, _, Value(integer)) => {
                 value(bits, integer.to_bigint())
             }
