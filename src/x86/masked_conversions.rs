@@ -21,20 +21,20 @@ use num_bigint::BigInt;
 
 use super::features::FeatureAVX512;
 use super::policy::X86Policy;
-use crate::ir::OperationId;
-use crate::isel::generic_build::{build_iconst, build_poison};
+use super::simd_intrinsics::{masked_conversion_rounds, masked_conversions, simd_intrinsic};
+use crate::ir::{OperationId, ValueId};
+use crate::isel::generic_build::{Const, build_constant, build_iconst, build_poison};
+use crate::isel::rewrite::builder::replace_pure;
 use crate::isel::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::mir::Context;
-use crate::mir::generic::{Cast, Select};
+use crate::mir::generic::{Cast, Plain, Select};
 use crate::mir::{GenericOp, LlvmType, Type};
 
 /// The current mode, and to nearest, which is the current mode.
 const CURRENT: i64 = 4;
 const NEAREST: i64 = 8;
-
-fn floats() -> LlvmType {
-    vector(LlvmType::Float, 16)
-}
+/// The exact conversion, which becomes an `fpext`.
+const EXTEND: &str = "llvm.x86.avx512.mask.cvtps2pd.512";
 
 fn vector(element: LlvmType, count: u64) -> LlvmType {
     LlvmType::Vector {
@@ -47,43 +47,33 @@ fn vector(element: LlvmType, count: u64) -> LlvmType {
 /// The rounding intrinsic of static rounding `rounding`, 9 to 11.
 fn rounding_intrinsic(rounding: i64) -> Option<&'static str> {
     match rounding {
-        9 => Some("llvm.floor.v16f32"),
-        10 => Some("llvm.ceil.v16f32"),
-        11 => Some("llvm.trunc.v16f32"),
+        9 => Some("llvm.floor"),
+        10 => Some("llvm.ceil"),
+        11 => Some("llvm.trunc"),
         _ => None,
     }
 }
 
-/// The source and result lanes of conversion `name`, and whether it rounds: VCVTPH2PS is exact,
-/// its rounding argument only suppresses exceptions (8).
-fn conversion(name: &str) -> Option<(LlvmType, LlvmType, bool)> {
-    match name {
-        "llvm.x86.avx512.mask.cvtps2dq.512" => {
-            Some((floats(), vector(LlvmType::Integer(32), 16), true))
-        }
-        "llvm.x86.avx512.mask.vcvtph2ps.512" => {
-            Some((vector(LlvmType::Integer(16), 16), floats(), false))
-        }
-        _ => None,
-    }
-}
-
-/// The rule (Python's `masked_conversion_rule`).
+/// The rule (Python's `masked_conversion_rule`), for the masked conversions of
+/// `simd_intrinsics.rs`: those with a pass-through and a mask after the source.
 pub fn masked_conversion_rule<X: 'static>(policy: X86Policy) -> RewriteRule<X> {
     RewriteRule::new("masked conversions", move |cx, call| {
         rewrite(&policy, cx, call)
     })
-    .on_callees(&[
-        "llvm.x86.avx512.mask.cvtps2dq.512",
-        "llvm.x86.avx512.mask.vcvtph2ps.512",
-    ])
+    .on_callees(&masked_conversions())
 }
 
 /// Whether `call` converts all lanes in the current rounding mode.
 pub fn canonical_conversion(context: &Context, call: OperationId) -> bool {
     let arguments = matchers::call_arguments(context, call);
     matchers::int_constant(context, arguments[2]) == Some(&BigInt::from(-1))
-        && matchers::int_constant(context, arguments[3]) == Some(&BigInt::from(CURRENT))
+        && arguments[3..]
+            .iter()
+            .all(|&value| matchers::int_constant(context, value) == Some(&BigInt::from(CURRENT)))
+}
+
+fn int_constant<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Option<i64> {
+    matchers::int_constant(cx.context, value).and_then(num_traits::ToPrimitive::to_i64)
 }
 
 fn rewrite<X>(policy: &X86Policy, cx: &mut RewriteContext<'_, X>, call: OperationId) -> bool {
@@ -91,17 +81,10 @@ fn rewrite<X>(policy: &X86Policy, cx: &mut RewriteContext<'_, X>, call: Operatio
     if !policy.features.contains(FeatureAVX512) {
         crate::raise::value_error(format!("{name} requires the avx512f target feature"));
     }
-    let (source_type, result_type, rounds) = conversion(&name).expect("a masked conversion");
-    let i16 = LlvmType::Integer(16);
-    let i32 = LlvmType::Integer(32);
+    let intrinsic = simd_intrinsic(&name).expect("a masked conversion");
     let expected = LlvmType::Function {
-        result: Box::new(result_type.clone()),
-        parameters: vec![
-            source_type.clone(),
-            result_type.clone(),
-            i16.clone(),
-            i32.clone(),
-        ],
+        result: Box::new(intrinsic.result.clone()),
+        parameters: intrinsic.arguments.clone(),
         variadic: false,
     };
     let function_type = match matchers::call_view(cx.context, call).map(|view| view.function_type) {
@@ -111,14 +94,23 @@ fn rewrite<X>(policy: &X86Policy, cx: &mut RewriteContext<'_, X>, call: Operatio
     if function_type.as_ref() != Some(&expected) {
         crate::raise::value_error(format!("Invalid signature for {name}"));
     }
+    if name == EXTEND {
+        return extend(cx, call);
+    }
     if canonical_conversion(cx.context, call) {
         return false;
     }
     let arguments = cx.call_arguments(call);
-    let (mut source, passthru, mask, rounding_value) =
-        (arguments[0], arguments[1], arguments[2], arguments[3]);
-    let rounding = matchers::int_constant(cx.context, rounding_value)
-        .and_then(num_traits::ToPrimitive::to_i64);
+    let (mut source, passthru, mask) = (arguments[0], arguments[1], arguments[2]);
+    let rounding_values = arguments[3..].to_vec();
+    let source_type = intrinsic.arguments[0].clone();
+    let result_type = intrinsic.result.clone();
+    let mask_type = intrinsic.arguments[2].clone();
+    let rounding = match rounding_values.first() {
+        Some(&value) => int_constant(cx, value),
+        None => Some(CURRENT),
+    };
+    let rounds = masked_conversion_rounds(&name);
     let rounding = match rounding {
         Some(value)
             if value == CURRENT
@@ -127,10 +119,21 @@ fn rewrite<X>(policy: &X86Policy, cx: &mut RewriteContext<'_, X>, call: Operatio
         {
             value
         }
-        _ => crate::raise::value_error(format!("{name} needs a constant rounding of 4 or 8 to 11")),
+        _ => crate::raise::value_error(format!(
+            "{name} needs a constant rounding of 4 or 8{}",
+            if rounds { " to 11" } else { "" }
+        )),
     };
     let block = cx.block_of(call);
     if let Some(intrinsic) = rounding_intrinsic(rounding) {
+        let LlvmType::Vector { count, element, .. } = &source_type else {
+            unreachable!("a vector");
+        };
+        let element = if **element == LlvmType::Float {
+            "f32"
+        } else {
+            "f64"
+        };
         let signature = LlvmType::Function {
             result: Box::new(source_type.clone()),
             parameters: vec![source_type.clone()],
@@ -138,7 +141,7 @@ fn rewrite<X>(policy: &X86Policy, cx: &mut RewriteContext<'_, X>, call: Operatio
         };
         let rounded = cx.build_external_call(
             block,
-            intrinsic,
+            &format!("{intrinsic}.v{count}{element}"),
             &signature,
             &[source],
             None,
@@ -146,12 +149,19 @@ fn rewrite<X>(policy: &X86Policy, cx: &mut RewriteContext<'_, X>, call: Operatio
         );
         source = cx.result(rounded);
     }
-    let canonical = [
+    let mut canonical = vec![
         source,
         build_poison(cx.context, cx.function, &result_type),
-        build_iconst(cx.context, cx.function, i16, -1),
-        build_iconst(cx.context, cx.function, i32, CURRENT),
+        build_iconst(cx.context, cx.function, mask_type, -1),
     ];
+    for _ in &rounding_values {
+        canonical.push(build_iconst(
+            cx.context,
+            cx.function,
+            LlvmType::Integer(32),
+            CURRENT,
+        ));
+    }
     let operands = cx.context.operation(call).operands().to_vec();
     for (operand, value) in operands.into_iter().zip(canonical) {
         cx.context.set_operand(operand, Some(value));
@@ -160,23 +170,87 @@ fn rewrite<X>(policy: &X86Policy, cx: &mut RewriteContext<'_, X>, call: Operatio
         return true;
     }
     let converted = cx.result(call);
-    let lanes = cx.build_value(
-        block,
-        GenericOp::Bitcast,
-        vector(LlvmType::Integer(1), 16),
-        &[mask],
-        Cast::new(),
-    );
-    let select = cx.build_value(
-        block,
-        GenericOp::Select,
-        &result_type,
-        &[lanes, converted, passthru],
-        Select::new(),
-    );
+    let select = select(cx, call, converted, mask, passthru);
     cx.context.replace_uses_with(converted, Some(select));
     let select_operation = matchers::defining_op(cx.context, select).expect("the select");
     let operand = cx.context.operation(select_operation).operands()[1];
     cx.context.set_operand(operand, Some(converted));
     true
+}
+
+/// `cvtps2pd` is exact, so its rounding does not matter: an `fpext`.
+fn extend<X>(cx: &mut RewriteContext<'_, X>, call: OperationId) -> bool {
+    let arguments = cx.call_arguments(call);
+    let (source, passthru, mask, rounding) =
+        (arguments[0], arguments[1], arguments[2], arguments[3]);
+    if !matches!(int_constant(cx, rounding), Some(CURRENT | NEAREST)) {
+        crate::raise::value_error(format!("{EXTEND} needs a constant rounding of 4 or 8"));
+    }
+    let result_type = cx.value_type(passthru);
+    let block = cx.block_of(call);
+    let mut value = cx.build_value(
+        block,
+        GenericOp::Fpext,
+        &result_type,
+        &[source],
+        Cast::new(),
+    );
+    if matchers::int_constant(cx.context, mask) != Some(&BigInt::from(-1)) {
+        value = select(cx, call, value, mask, passthru);
+    }
+    replace_pure(cx.context, call, value);
+    true
+}
+
+/// `value` where `mask` has a lane's bit set, `passthru` elsewhere.
+fn select<X>(
+    cx: &mut RewriteContext<'_, X>,
+    call: OperationId,
+    value: ValueId,
+    mask: ValueId,
+    passthru: ValueId,
+) -> ValueId {
+    let block = cx.block_of(call);
+    let result_type = cx.value_type(value);
+    let LlvmType::Vector { count, .. } = result_type else {
+        unreachable!("a vector");
+    };
+    let LlvmType::Integer(mask_bits) = cx.value_type(mask) else {
+        unreachable!("an integer mask");
+    };
+    let mut lanes = cx.build_value(
+        block,
+        GenericOp::Bitcast,
+        vector(LlvmType::Integer(1), u64::from(mask_bits)),
+        &[mask],
+        Cast::new(),
+    );
+    if u64::from(mask_bits) != count {
+        // An i8 mask of two or four lanes: its low bits.
+        let lanes_type = cx.value_type(lanes);
+        let poison = build_poison(cx.context, cx.function, &lanes_type);
+        let indices: Vec<String> = (0..count).map(|i| format!("i32 {i}")).collect();
+        let order = build_constant(
+            cx.context,
+            cx.function,
+            &Const::Text(
+                vector(LlvmType::Integer(32), count),
+                format!("<{}>", indices.join(", ")),
+            ),
+        );
+        lanes = cx.build_value(
+            block,
+            GenericOp::ShuffleVector,
+            vector(LlvmType::Integer(1), count),
+            &[lanes, poison, order],
+            Plain,
+        );
+    }
+    cx.build_value(
+        block,
+        GenericOp::Select,
+        &result_type,
+        &[lanes, value, passthru],
+        Select::new(),
+    )
 }

@@ -45,6 +45,9 @@ pub enum SimdKind {
     ShiftImmediate,
     Blend,
     Test,
+    ScalarUnary,
+    BinaryImmediate,
+    Ternary,
 }
 
 /// An intrinsic of `kind`: `op` is the 128-bit instruction, the YMM form of which selection takes
@@ -75,6 +78,27 @@ const AVX512F: FeatureName = (FeatureAVX512, "avx512f");
 const F16C: FeatureName = (FeatureF16C, "f16c");
 const AVX512BW: FeatureName = (FeatureBWI, "avx512bw");
 const AVX512VBMI: FeatureName = (FeatureVBMI, "avx512vbmi");
+const SSE: FeatureName = (FeatureSSE1, "sse");
+const AVX512VL: FeatureName = (FeatureVLX, "avx512vl");
+const AVX512DQ: FeatureName = (FeatureDQI, "avx512dq");
+const FMA: FeatureName = (FeatureFMA, "fma");
+
+fn float4() -> LlvmType {
+    vector(LlvmType::Float, 128)
+}
+
+fn double2() -> LlvmType {
+    vector(LlvmType::Double, 128)
+}
+
+/// `<lanes x element>`.
+fn lanes(element: LlvmType, count: u64) -> LlvmType {
+    LlvmType::Vector {
+        count,
+        scalable: false,
+        element: Box::new(element),
+    }
+}
 
 fn int(bits: u32) -> LlvmType {
     LlvmType::Integer(bits)
@@ -105,7 +129,7 @@ fn vector(element: LlvmType, bits: u32) -> LlvmType {
     }
 }
 
-struct Table(HashMap<String, SimdIntrinsic>);
+struct Table(HashMap<String, SimdIntrinsic>, crate::hash::HashSet<String>);
 
 impl Table {
     #[allow(clippy::too_many_arguments)] // Python's `_add`.
@@ -186,8 +210,37 @@ impl Table {
     }
 }
 
+/// Whether the masked AVX-512 lane conversion `name` has an integer result that its 512-bit form
+/// also rounds down, up or toward zero (9 to 11) by `llvm.floor` and its kin first (Python's
+/// `MASKED_CONVERSIONS_ROUND`).
+pub fn masked_conversion_rounds(name: &str) -> bool {
+    table().rounds.contains(name)
+}
+
+struct Tables {
+    intrinsics: HashMap<String, SimdIntrinsic>,
+    rounds: crate::hash::HashSet<String>,
+}
+
+fn table() -> &'static Tables {
+    static TABLE: OnceLock<Tables> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let t = build_table();
+        Tables {
+            intrinsics: t.0,
+            rounds: t.1,
+        }
+    })
+}
+
+#[cfg(test)]
 fn build() -> HashMap<String, SimdIntrinsic> {
-    let mut t = Table(HashMap::default());
+    build_table().0
+}
+
+fn build_table() -> Table {
+    let mut t = Table(HashMap::default(), crate::hash::HashSet::default());
+    t.1.insert("llvm.x86.avx512.mask.cvtps2dq.512".to_string());
     // AVX truncating conversions return the x86 indefinite integer on overflow.
     t.add(
         "avx.cvtt.pd2dq.256",
@@ -289,6 +342,8 @@ fn build() -> HashMap<String, SimdIntrinsic> {
             None,
         );
     }
+    t.intrinsics_of_immintrin();
+    t.masked_conversions();
     // Packs: signed words to signed or unsigned bytes, dwords to words.
     for (stem, op, from, to, feature) in [
         ("packsswb", PACKSSWBrr, 16, 8, SSE2),
@@ -651,7 +706,7 @@ fn build() -> HashMap<String, SimdIntrinsic> {
             AVX512F,
         );
     }
-    t.0
+    t
 }
 
 fn double(ty: &LlvmType) -> LlvmType {
@@ -690,10 +745,588 @@ impl Table {
     }
 }
 
+fn op(name: &str) -> Opcode {
+    Opcode::by_name(name).unwrap_or_else(|| panic!("the instruction {name}"))
+}
+
+fn half_vector(ty: &LlvmType) -> LlvmType {
+    let LlvmType::Vector { count, element, .. } = ty else {
+        unreachable!("a vector type");
+    };
+    lanes((**element).clone(), count / 2)
+}
+
+fn lane_count(ty: &LlvmType) -> u64 {
+    let LlvmType::Vector { count, .. } = ty else {
+        unreachable!("a vector type");
+    };
+    *count
+}
+
+impl Table {
+    /// The SSE to AVX2 intrinsics of `immintrin.h` that are one instruction each, VEX with AVX.
+    fn intrinsics_of_immintrin(&mut self) {
+        // Approximate reciprocals and reciprocal square roots of float lanes.
+        for (stem, narrow, wide) in [("rcp", RCPPSr, VRCPPSYr), ("rsqrt", RSQRTPSr, VRSQRTPSYr)] {
+            self.add(
+                &format!("sse.{stem}.ps"),
+                SimdKind::Convert,
+                narrow,
+                128,
+                SSE,
+                float4(),
+                vec![float4()],
+                None,
+            );
+            self.add(
+                &format!("avx.{stem}.ps.256"),
+                SimdKind::Convert,
+                wide,
+                256,
+                AVX,
+                lanes(LlvmType::Float, 8),
+                vec![lanes(LlvmType::Float, 8)],
+                None,
+            );
+        }
+        // Their scalar forms: lane 0 of the result, the others of the operand.
+        for (stem, opcode) in [("rcp", RCPSSr_Int), ("rsqrt", RSQRTSSr_Int)] {
+            self.add(
+                &format!("sse.{stem}.ss"),
+                SimdKind::ScalarUnary,
+                opcode,
+                128,
+                SSE,
+                float4(),
+                vec![float4()],
+                None,
+            );
+        }
+        // Lane conversions in the current rounding mode or truncating, the x86 indefinite
+        // integer on overflow.
+        for (name, opcode, bits, feature, result, source) in [
+            (
+                "sse2.cvtpd2dq",
+                CVTPD2DQrr,
+                128,
+                SSE2,
+                lanes(int(32), 4),
+                double2(),
+            ),
+            (
+                "sse2.cvttpd2dq",
+                CVTTPD2DQrr,
+                128,
+                SSE2,
+                lanes(int(32), 4),
+                double2(),
+            ),
+            (
+                "sse2.cvttps2dq",
+                CVTTPS2DQrr,
+                128,
+                SSE2,
+                lanes(int(32), 4),
+                float4(),
+            ),
+            ("sse2.cvtpd2ps", CVTPD2PSrr, 128, SSE2, float4(), double2()),
+            (
+                "avx.cvt.pd2dq.256",
+                VCVTPD2DQYrr,
+                256,
+                AVX,
+                lanes(int(32), 4),
+                lanes(LlvmType::Double, 4),
+            ),
+            (
+                "avx.cvt.pd2.ps.256",
+                VCVTPD2PSYrr,
+                256,
+                AVX,
+                float4(),
+                lanes(LlvmType::Double, 4),
+            ),
+            (
+                "sse41.phminposuw",
+                PHMINPOSUWrr,
+                128,
+                SSE41,
+                lanes(int(16), 8),
+                lanes(int(16), 8),
+            ),
+        ] {
+            self.add(
+                name,
+                SimdKind::Convert,
+                opcode,
+                bits,
+                feature,
+                result,
+                vec![source],
+                None,
+            );
+        }
+        // Lane 0 to a general-purpose register.
+        for (family, feature, source, precision) in [
+            ("sse", SSE, float4(), "SS"),
+            ("sse2", SSE2, double2(), "SD"),
+        ] {
+            let p = precision.to_lowercase();
+            for truncate in ["", "t"] {
+                for (suffix, result) in [("", int(32)), ("64", int(64))] {
+                    self.add(
+                        &format!("{family}.cvt{truncate}{p}2si{suffix}"),
+                        SimdKind::Convert,
+                        op(&format!(
+                            "CVT{}{precision}2SI{suffix}rr_Int",
+                            truncate.to_uppercase()
+                        )),
+                        128,
+                        feature,
+                        result,
+                        vec![source.clone()],
+                        None,
+                    );
+                }
+            }
+        }
+        // Lane 0 of two operands, the other lanes of the first.
+        for (name, opcode, feature, ty, second) in [
+            ("sse.max.ss", MAXSSrr_Int, SSE, float4(), float4()),
+            ("sse.min.ss", MINSSrr_Int, SSE, float4(), float4()),
+            ("sse2.max.sd", MAXSDrr_Int, SSE2, double2(), double2()),
+            ("sse2.min.sd", MINSDrr_Int, SSE2, double2(), double2()),
+            ("sse2.cvtsd2ss", CVTSD2SSrr_Int, SSE2, float4(), double2()),
+        ] {
+            self.add(
+                name,
+                SimdKind::Binary,
+                opcode,
+                128,
+                feature,
+                ty.clone(),
+                vec![ty, second],
+                None,
+            );
+        }
+        // Subtract in even lanes, add in odd ones.
+        self.binary(
+            "sse3.addsub.ps",
+            "avx.addsub.ps.256",
+            ADDSUBPSrr,
+            SSE3,
+            AVX,
+            &LlvmType::Float,
+            &LlvmType::Float,
+        );
+        self.binary(
+            "sse3.addsub.pd",
+            "avx.addsub.pd.256",
+            ADDSUBPDrr,
+            SSE3,
+            AVX,
+            &LlvmType::Double,
+            &LlvmType::Double,
+        );
+        // Rounding by an immediate (the round modes of llvm.floor and its kin).
+        for (p, narrow, wide) in [
+            ("ps", ROUNDPSri, VROUNDPSYri),
+            ("pd", ROUNDPDri, VROUNDPDYri),
+        ] {
+            for (name, bits, opcode, feature) in [
+                (format!("sse41.round.{p}"), 128, narrow, SSE41),
+                (format!("avx.round.{p}.256"), 256, wide, AVX),
+            ] {
+                let v = vector(element(p), bits);
+                self.add(
+                    &name,
+                    SimdKind::ConvertImmediate,
+                    opcode,
+                    bits,
+                    feature,
+                    v.clone(),
+                    vec![v, int(32)],
+                    None,
+                );
+            }
+        }
+        // a * b - c in the even lanes, a * b + c in the odd ones, rounded once.
+        for p in ["ps", "pd"] {
+            for (bits, width) in [(128, ""), (256, "Y")] {
+                let v = vector(element(p), bits);
+                self.add(
+                    &format!("fma.vfmaddsub.{p}{}", if bits == 256 { ".256" } else { "" }),
+                    SimdKind::Ternary,
+                    op(&format!("VFMADDSUB213{}{width}r", p.to_uppercase())),
+                    bits,
+                    FMA,
+                    v.clone(),
+                    vec![v.clone(), v.clone(), v],
+                    None,
+                );
+            }
+        }
+        // Two operands and an immediate: scalar rounding, dot products, sums of absolute
+        // differences, scalar compares (whose immediate is a predicate).
+        for (name, opcode, bits, feature, result, source, immediate, narrower) in [
+            (
+                "sse41.round.ss",
+                ROUNDSSri_Int,
+                128,
+                SSE41,
+                float4(),
+                float4(),
+                int(32),
+                None,
+            ),
+            (
+                "sse41.round.sd",
+                ROUNDSDri_Int,
+                128,
+                SSE41,
+                double2(),
+                double2(),
+                int(32),
+                None,
+            ),
+            (
+                "sse41.dpps",
+                DPPSrri,
+                128,
+                SSE41,
+                float4(),
+                float4(),
+                int(8),
+                None,
+            ),
+            (
+                "sse41.dppd",
+                DPPDrri,
+                128,
+                SSE41,
+                double2(),
+                double2(),
+                int(8),
+                None,
+            ),
+            (
+                "avx.dp.ps.256",
+                DPPSrri,
+                256,
+                AVX,
+                lanes(LlvmType::Float, 8),
+                lanes(LlvmType::Float, 8),
+                int(8),
+                Some("sse41.dpps"),
+            ),
+            (
+                "sse41.mpsadbw",
+                MPSADBWrri,
+                128,
+                SSE41,
+                lanes(int(16), 8),
+                lanes(int(8), 16),
+                int(8),
+                None,
+            ),
+            (
+                "avx2.mpsadbw",
+                MPSADBWrri,
+                256,
+                AVX2,
+                lanes(int(16), 16),
+                lanes(int(8), 32),
+                int(8),
+                Some("sse41.mpsadbw"),
+            ),
+            (
+                "sse.cmp.ss",
+                CMPSSrri_Int,
+                128,
+                SSE,
+                float4(),
+                float4(),
+                int(8),
+                None,
+            ),
+            (
+                "sse2.cmp.sd",
+                CMPSDrri_Int,
+                128,
+                SSE2,
+                double2(),
+                double2(),
+                int(8),
+                None,
+            ),
+        ] {
+            self.add_narrowing(
+                name,
+                SimdKind::BinaryImmediate,
+                opcode,
+                bits,
+                feature,
+                result,
+                vec![source.clone(), source, immediate],
+                None,
+                narrower,
+            );
+        }
+    }
+
+    /// A masked AVX-512 lane conversion (Python's `_masked`): `(source, passthru, mask[, i32
+    /// rounding])`, of `prefix` and `name`.
+    #[allow(clippy::too_many_arguments)] // Python's keyword arguments
+    fn masked(
+        &mut self,
+        name: &str,
+        opcode: &str,
+        bits: u32,
+        source: LlvmType,
+        result: LlvmType,
+        dq: bool,
+        rounds: bool,
+        prefix: &str,
+        narrower: Option<&str>,
+    ) {
+        let mask = int(8.max(lane_count(&source) as u32));
+        let feature = if dq {
+            AVX512DQ
+        } else if bits < 512 {
+            AVX512VL
+        } else {
+            AVX512F
+        };
+        let full = format!("{prefix}{name}");
+        let mut arguments = vec![source, result.clone(), mask];
+        if bits == 512 {
+            arguments.push(int(32));
+        }
+        self.add_narrowing(
+            &full,
+            SimdKind::Convert,
+            op(opcode),
+            bits,
+            feature,
+            result,
+            arguments,
+            None,
+            narrower,
+        );
+        if rounds {
+            self.1.insert(format!("llvm.x86.{full}"));
+        }
+    }
+
+    /// The masked AVX-512 lane conversions, all lanes of whose result come from the lanes of the
+    /// source under the same bit of the mask: `x86/masked_conversions.rs` brings them to all lanes
+    /// in the current rounding mode, `(source, passthru, -1[, 4])`, which these select.
+    fn masked_conversions(&mut self) {
+        const MASK: &str = "avx512.mask.";
+        for bits in [128, 256, 512] {
+            let w = match bits {
+                128 => "Z128",
+                256 => "Z256",
+                _ => "Z",
+            };
+            let floats = vector(LlvmType::Float, bits);
+            let doubles = vector(LlvmType::Double, bits);
+            for t in ["", "t"] {
+                let big = t.to_uppercase();
+                // float to u32 lanes, double to i64 and u64 lanes, of one width.
+                self.masked(
+                    &format!("cvt{t}ps2udq.{bits}"),
+                    &format!("VCVT{big}PS2UDQ{w}rr"),
+                    bits,
+                    floats.clone(),
+                    vector(int(32), bits),
+                    false,
+                    t.is_empty(),
+                    MASK,
+                    None,
+                );
+                for u in ["", "u"] {
+                    self.masked(
+                        &format!("cvt{t}pd2{u}qq.{bits}"),
+                        &format!("VCVT{big}PD2{}QQ{w}rr", u.to_uppercase()),
+                        bits,
+                        doubles.clone(),
+                        vector(int(64), bits),
+                        true,
+                        t.is_empty(),
+                        MASK,
+                        None,
+                    );
+                }
+                if bits >= 256 {
+                    // Half as many float lanes to i64 and u64, double to u32.
+                    let half = vector(LlvmType::Float, bits / 2);
+                    for u in ["", "u"] {
+                        self.masked(
+                            &format!("cvt{t}ps2{u}qq.{bits}"),
+                            &format!("VCVT{big}PS2{}QQ{w}rr", u.to_uppercase()),
+                            bits,
+                            half.clone(),
+                            vector(int(64), bits),
+                            true,
+                            t.is_empty(),
+                            MASK,
+                            None,
+                        );
+                    }
+                    self.masked(
+                        &format!("cvt{t}pd2udq.{bits}"),
+                        &format!("VCVT{big}PD2UDQ{w}rr"),
+                        bits,
+                        doubles.clone(),
+                        lanes(int(32), lane_count(&doubles)),
+                        false,
+                        t.is_empty(),
+                        MASK,
+                        None,
+                    );
+                }
+            }
+            // Approximate reciprocals and reciprocal square roots, 14 bits exact.
+            if bits != 512 {
+                for stem in ["rcp14", "rsqrt14"] {
+                    for (p, ty) in [("ps", &floats), ("pd", &doubles)] {
+                        self.masked(
+                            &format!("{stem}.{p}.{bits}"),
+                            &format!("V{}{}{w}r", stem.to_uppercase(), p.to_uppercase()),
+                            bits,
+                            ty.clone(),
+                            ty.clone(),
+                            false,
+                            false,
+                            "avx512.",
+                            None,
+                        );
+                    }
+                }
+            }
+        }
+        for stem in ["rcp14", "rsqrt14"] {
+            for p in ["ps", "pd"] {
+                let v = vector(element(p), 512);
+                self.add(
+                    &format!("avx512.{stem}.{p}.512"),
+                    SimdKind::Convert,
+                    op(&format!("V{}{}Zr", stem.to_uppercase(), p.to_uppercase())),
+                    512,
+                    AVX512F,
+                    v.clone(),
+                    vec![v.clone(), v.clone(), int(8.max(lane_count(&v) as u32))],
+                    None,
+                );
+            }
+        }
+        // The 512-bit conversions of the SSE2 and AVX ones.
+        self.masked(
+            "cvttps2dq.512",
+            "VCVTTPS2DQZrr",
+            512,
+            lanes(LlvmType::Float, 16),
+            lanes(int(32), 16),
+            false,
+            false,
+            MASK,
+            Some("avx.cvtt.ps2dq.256"),
+        );
+        for t in ["", "t"] {
+            self.masked(
+                &format!("cvt{t}pd2dq.512"),
+                &format!("VCVT{}PD2DQZrr", t.to_uppercase()),
+                512,
+                lanes(LlvmType::Double, 8),
+                lanes(int(32), 8),
+                false,
+                t.is_empty(),
+                MASK,
+                Some(&format!("avx.cvt{t}.pd2dq.256")),
+            );
+        }
+        self.masked(
+            "cvtpd2ps.512",
+            "VCVTPD2PSZrr",
+            512,
+            lanes(LlvmType::Double, 8),
+            lanes(LlvmType::Float, 8),
+            false,
+            false,
+            MASK,
+            Some("avx.cvt.pd2.ps.256"),
+        );
+        self.masked(
+            "cvtps2pd.512",
+            "VCVTPS2PDZrr",
+            512,
+            lanes(LlvmType::Float, 8),
+            lanes(LlvmType::Double, 8),
+            false,
+            false,
+            MASK,
+            None,
+        );
+        // Each masked conversion splits into the one of half its width on the halves of its
+        // source and pass-through, where there is one (`x86/wide_intrinsics.rs`).
+        let mut narrowed = Vec::new();
+        for (name, intrinsic) in &self.0 {
+            if !name.starts_with("llvm.x86.avx512.")
+                || intrinsic.narrower.is_some()
+                || intrinsic.kind != SimdKind::Convert
+                || intrinsic.arguments.len() < 3
+            {
+                continue;
+            }
+            let candidate_name = if intrinsic.bits == 512 {
+                name.replace(".512", ".256")
+            } else {
+                name.replace(".256", ".128")
+            };
+            let Some(candidate) = self.0.get(&candidate_name) else {
+                continue;
+            };
+            if candidate.result == half_vector(&intrinsic.result)
+                && candidate.arguments.len() >= 2
+                && candidate.arguments[..2]
+                    == [
+                        half_vector(&intrinsic.arguments[0]),
+                        half_vector(&intrinsic.arguments[1]),
+                    ]
+            {
+                let narrower = if intrinsic.bits == 256 {
+                    name.replace(".512", ".256").replace(".256", ".128")
+                } else {
+                    name.replace(".512", ".256")
+                };
+                narrowed.push((name.clone(), narrower));
+            }
+        }
+        for (name, narrower) in narrowed {
+            self.0.get_mut(&name).expect("the intrinsic").narrower = Some(narrower);
+        }
+    }
+}
+
 /// The entry of the target intrinsic `name`, if it is one of these.
 pub fn simd_intrinsic(name: &str) -> Option<&'static SimdIntrinsic> {
-    static TABLE: OnceLock<HashMap<String, SimdIntrinsic>> = OnceLock::new();
-    TABLE.get_or_init(build).get(name)
+    table().intrinsics.get(name)
+}
+
+/// The names of the masked AVX-512 conversions: the `Convert` intrinsics with a pass-through and
+/// a mask after the source (Python's `_CONVERSIONS` of `x86/isel/masked_conversions.py`).
+pub fn masked_conversions() -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = table()
+        .intrinsics
+        .iter()
+        .filter(|(_, intrinsic)| {
+            intrinsic.kind == SimdKind::Convert && intrinsic.arguments.len() >= 3
+        })
+        .map(|(name, _)| name.as_str())
+        .collect();
+    names.sort_unstable();
+    names
 }
 
 #[cfg(test)]
@@ -701,8 +1334,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_table_has_its_158_calls() {
-        assert_eq!(build().len(), 158);
+    fn the_table_has_its_252_calls() {
+        assert_eq!(build().len(), 252);
+        assert_eq!(table().rounds.len(), 17);
         let pack = simd_intrinsic("llvm.x86.avx2.packuswb").unwrap();
         assert_eq!(
             (pack.kind, pack.op, pack.bits),

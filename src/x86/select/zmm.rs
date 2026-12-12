@@ -819,7 +819,11 @@ impl Selector<'_> {
             (16, 128) => VPMOVW2MZ128kr,
             (16, 256) => VPMOVW2MZ256kr,
             (16, 512) => VPMOVW2MZkr,
+            (32, 128) => VPMOVD2MZ128kr,
+            (32, 256) => VPMOVD2MZ256kr,
             (32, 512) => VPMOVD2MZkr,
+            (64, 128) => VPMOVQ2MZ128kr,
+            (64, 256) => VPMOVQ2MZ256kr,
             (64, 512) => VPMOVQ2MZkr,
             _ => return Err(format!("no mask of {size} bits of {width}-bit lanes")),
         };

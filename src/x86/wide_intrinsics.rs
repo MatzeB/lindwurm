@@ -21,7 +21,7 @@ use super::features::{
 };
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::isel::generic_build::{
-    Const, ResultType, build, build_constant, build_poison, build_splat,
+    Const, ResultType, build, build_constant, build_iconst, build_poison, build_splat,
 };
 use crate::isel::rewrite::builder::replace_pure;
 use crate::isel::rewrite::matchers;
@@ -232,6 +232,7 @@ pub fn split_wide_intrinsic(
         arity,
         &immediates,
         false,
+        None,
     )?;
     Ok(())
 }
@@ -306,7 +307,7 @@ pub fn split_lane_local_ymm(
     {
         return Err(invalid());
     }
-    split_into_halves(cx, call, narrow, 2, &[], false)?;
+    split_into_halves(cx, call, narrow, 2, &[], false, None)?;
     Ok(true)
 }
 
@@ -319,13 +320,14 @@ fn split_into_halves(
     arity: usize,
     immediates: &[LlvmType],
     drop_rest: bool,
+    rest: Option<&[ValueId]>,
 ) -> Result<(OperationId, OperationId), String> {
     let arguments = matchers::call_arguments(cx.context, call);
     let vectors = &arguments[..arity];
-    let selector = if drop_rest {
-        &[][..]
-    } else {
-        &arguments[arity..]
+    let selector = match rest {
+        Some(rest) => rest,
+        None if drop_rest => &[][..],
+        None => &arguments[arity..],
     };
     let block = cx.block_of(call);
     let mut state = optional_input_state(cx.context, call);
@@ -461,17 +463,49 @@ fn split_simd(
     if function_type != Some(expected) {
         return Err(format!("Cannot split {name}"));
     }
-    // The masked AVX-512 conversion's narrower form takes only the source: the pass-through,
-    // mask and rounding of its canonical form drop out (`x86/masked_conversions.rs`).
-    let arity = super::simd_intrinsics::simd_intrinsic(narrower)
+    // A masked AVX-512 conversion is split in its canonical form (`x86/masked_conversions.rs`):
+    // its narrower form takes the source, or the source, a pass-through and a mask, which is all
+    // ones again; the rounding drops out.
+    let narrower_arguments = &super::simd_intrinsics::simd_intrinsic(narrower)
         .expect("the narrower form")
+        .arguments;
+    let is_vector = |ty: &LlvmType| matches!(ty, LlvmType::Vector { .. });
+    let mut arity = narrower_arguments.len();
+    let mut immediates: Vec<LlvmType> = Vec::new();
+    let mut rest = None;
+    if intrinsic
         .arguments
-        .len();
-    let drop_rest = arity < intrinsic.arguments.len();
-    if drop_rest && !super::masked_conversions::canonical_conversion(cx.context, call) {
-        return Err(format!("Cannot split {name}"));
+        .iter()
+        .any(|argument| !is_vector(argument))
+    {
+        if !super::masked_conversions::canonical_conversion(cx.context, call) {
+            return Err(format!("Cannot split {name}"));
+        }
+        arity = narrower_arguments.iter().filter(|a| is_vector(a)).count();
+        immediates = narrower_arguments[arity..]
+            .iter()
+            .filter(|argument| matches!(argument, LlvmType::Integer(_)))
+            .cloned()
+            .collect();
+        if immediates.len() != narrower_arguments.len() - arity {
+            return Err(format!("Cannot split {name}"));
+        }
+        rest = Some(
+            immediates
+                .iter()
+                .map(|ty| build_iconst(cx.context, cx.function, ty.clone(), -1))
+                .collect::<Vec<_>>(),
+        );
     }
-    let (first, second) = split_into_halves(cx, call, narrower, arity, &[], drop_rest)?;
+    let (first, second) = split_into_halves(
+        cx,
+        call,
+        narrower,
+        arity,
+        &immediates,
+        false,
+        rest.as_deref(),
+    )?;
     split_simd(cx, first, widest)?;
     split_simd(cx, second, widest)
 }

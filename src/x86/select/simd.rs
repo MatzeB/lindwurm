@@ -62,6 +62,39 @@ impl Selector<'_> {
         Ok(intrinsic)
     }
 
+    /// CMPSS/CMPSD of lane 0 by `predicate`: the eight of SSE, the 32 of the VEX forms with AVX.
+    fn compare_scalar(
+        &mut self,
+        block: crate::ir::BlockId,
+        name: &str,
+        mut op: Opcode,
+        a: ValueId,
+        b: ValueId,
+        predicate: i128,
+    ) -> Result<ValueId> {
+        if predicate > 7 {
+            if !self.policy.features.contains(FeatureAVX) {
+                return Err(format!("{name} needs AVX for predicate {predicate}"));
+            }
+            op = if op == CMPSSrri_Int {
+                VCMPSSrri_Int
+            } else {
+                VCMPSDrri_Int
+            };
+        }
+        if predicate > 31 {
+            return Err(format!("{name} takes a predicate below 32"));
+        }
+        let (first, second) = (self.vector_input(a), self.vector_input(b));
+        let built = self.build(
+            MachineBuilder::new(op, block)
+                .imm("cc", predicate)
+                .reg("src1", first)
+                .reg("src2", second),
+        )?;
+        Ok(built.result("dst"))
+    }
+
     /// The instruction of the `simd_intrinsic()` entry `name` for `call`.
     pub(super) fn select_simd_intrinsic(
         &mut self,
@@ -95,23 +128,27 @@ impl Selector<'_> {
                 {
                     return Err(format!("{name} must convert all lanes in the current mode"));
                 }
+                // A load folds only into those with a memory form here (Python's
+                // `_CONVERT_MEMORY`).
+                let memory = match op {
+                    VCVTTPD2DQYrr => Some(VCVTTPD2DQYrm),
+                    VCVTTPS2DQYrr => Some(VCVTTPS2DQYrm),
+                    VCVTPS2DQYrr => Some(VCVTPS2DQYrm),
+                    VCVTPS2DQZrr => Some(VCVTPS2DQZrm),
+                    VCVTPH2PSYrr => Some(VCVTPH2PSYrm),
+                    VCVTPH2PSZrr => Some(VCVTPH2PSZrm),
+                    _ => None,
+                };
                 let fold = super::fold::Fold {
                     hoist_consumer: Some(call),
                     ..super::fold::Fold::default()
                 };
-                let Some((load, address)) = self.foldable_vector_load_with(source, &fold)? else {
-                    return self.register_move(block, op, source);
+                let found = match memory {
+                    Some(_) => self.foldable_vector_load_with(source, &fold)?,
+                    None => None,
                 };
-                let opcode = match op {
-                    VCVTTPD2DQYrr => VCVTTPD2DQYrm,
-                    VCVTTPS2DQYrr => VCVTTPS2DQYrm,
-                    VCVTPS2DQYrr => VCVTPS2DQYrm,
-                    VCVTPS2DQZrr => VCVTPS2DQZrm,
-                    VCVTPH2PSYrr => VCVTPH2PSYrm,
-                    VCVTPH2PSZrr => VCVTPH2PSZrm,
-                    // Python's `_CONVERT_MEMORY[op]` has no memory form of the 128-bit ones, and
-                    // fails with a KeyError (TODO_PYTHON.md).
-                    _ => return Err(format!("KeyError: {}", op.name())),
+                let (Some(opcode), Some((load, address))) = (memory, found) else {
+                    return self.register_move(block, op, source);
                 };
                 let state = self.state_input(load);
                 let builder = MachineBuilder::new(opcode, block).state(Input::Later(state));
@@ -122,6 +159,34 @@ impl Selector<'_> {
                     Selected::Value(built.state().expect("the memory form's state")),
                 );
                 Ok(built.result("dst"))
+            }
+            SimdKind::Ternary => {
+                // The 213 form: the first operand times the second, with the third.
+                let inputs: Vec<Input> = arguments
+                    .iter()
+                    .map(|&value| self.vector_input(value))
+                    .collect();
+                let built = self.build(
+                    MachineBuilder::new(op, block)
+                        .reg("src1", inputs[0])
+                        .reg("src2", inputs[1])
+                        .reg("src3", inputs[2]),
+                )?;
+                Ok(built.result("dst"))
+            }
+            SimdKind::ScalarUnary => {
+                let a = arguments[0];
+                self.vector_binary(block, op, a, a)
+            }
+            SimdKind::BinaryImmediate => {
+                let (a, b, immediate) = (arguments[0], arguments[1], arguments[2]);
+                let value = matchers::int_constant(self.cx, immediate)
+                    .ok_or_else(|| format!("{name} needs a constant immediate"))?;
+                let low = i128::try_from(value & num_bigint::BigInt::from(0xFF)).expect("a byte");
+                if op == CMPSSrri_Int || op == CMPSDrri_Int {
+                    return self.compare_scalar(block, name, op, a, b, low);
+                }
+                self.vector_binary_imm(block, op, a, b, low)
             }
             SimdKind::Binary => {
                 let (a, b) = (arguments[0], arguments[1]);

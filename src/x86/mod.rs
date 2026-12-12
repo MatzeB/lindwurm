@@ -29,6 +29,7 @@ pub mod fp80_opcodes;
 pub mod frame;
 pub mod gather_intrinsics;
 pub mod gen_tables;
+pub mod generic_intrinsics;
 pub mod half_conversions;
 pub mod inline_asm;
 pub mod instruction_length;

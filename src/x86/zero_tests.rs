@@ -257,10 +257,17 @@ fn compare_record(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Option
     }
 }
 
+/// Whether `compare` compares lanes, as `_mm_cmpeq_epi32()` of vectors bitcast from `<2 x i64>`
+/// does, rather than whole values.
+fn lanewise(cx: &RewriteContext<'_, ()>, compare: OperationId) -> bool {
+    let result = cx.context.operation(compare).results()[0];
+    matches!(cx.value_type(result), LlvmType::Vector { .. })
+}
+
 /// `(a, b, zero)` if `operation` compares a vector of whole registers bitcast to one integer
 /// with zero or with another vector of its type bitcast alike.
 fn bitcast_test(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Option<Test> {
-    if cx.context.opcode(operation) != GenericOp::Icmp.id() {
+    if cx.context.opcode(operation) != GenericOp::Icmp.id() || lanewise(cx, operation) {
         return None;
     }
     let predicate = compare_record(cx, operation)?;
@@ -298,7 +305,7 @@ fn bitcast_test(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Option<T
 fn zero_test(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Option<Test> {
     if cx.context.opcode(operation) == GenericOp::Icmp.id() {
         let predicate = compare_record(cx, operation)?;
-        if !matches!(predicate, Predicate::Eq | Predicate::Ne) {
+        if !matches!(predicate, Predicate::Eq | Predicate::Ne) || lanewise(cx, operation) {
             return None;
         }
         let equal = predicate == Predicate::Eq;
