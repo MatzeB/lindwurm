@@ -1314,6 +1314,12 @@ pub fn simd_intrinsic(name: &str) -> Option<&'static SimdIntrinsic> {
     table().intrinsics.get(name)
 }
 
+/// Every intrinsic of the table, in no particular order.
+#[cfg(test)]
+pub(crate) fn simd_intrinsics() -> impl Iterator<Item = &'static SimdIntrinsic> {
+    table().intrinsics.values()
+}
+
 /// The names of the masked AVX-512 conversions: the `Convert` intrinsics with a pass-through and
 /// a mask after the source (Python's `_CONVERSIONS` of `x86/isel/masked_conversions.py`).
 pub fn masked_conversions() -> Vec<&'static str> {

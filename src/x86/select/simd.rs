@@ -329,3 +329,57 @@ fn memory_form(op: Opcode) -> Option<Opcode> {
     };
     Opcode::by_name(&memory)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::x86::instructions::OperandSpec;
+    use crate::x86::simd_intrinsics::{SimdKind, simd_intrinsics};
+
+    /// A load folded into a conversion makes an operation with the memory form's operands: the
+    /// address and state, as the register form has only its source. An implicit register use
+    /// there (MXCSR) is one the fold does not build (Python's `test_isel_convert_memory.py`).
+    #[test]
+    fn memory_forms_take_only_address_and_state() {
+        let mut checked = 0;
+        for intrinsic in simd_intrinsics().filter(|i| i.kind == SimdKind::Convert) {
+            let Some(memory) = memory_form(intrinsic.op) else {
+                continue;
+            };
+            let operands = |op: Opcode| -> Vec<OperandSpec> {
+                op.info()
+                    .operands()
+                    .iter()
+                    .copied()
+                    .filter(|spec| !spec.is_result())
+                    .collect()
+            };
+            let register = operands(intrinsic.op);
+            assert!(
+                matches!(
+                    register[..],
+                    [OperandSpec::ReadRegister { name: "src", .. }]
+                ),
+                "{}: {register:?}",
+                intrinsic.op.name()
+            );
+            let memory_operands = operands(memory);
+            assert!(
+                matches!(
+                    memory_operands[..],
+                    [
+                        OperandSpec::Address { name: "src", .. },
+                        OperandSpec::ReadState { .. }
+                    ] | [
+                        OperandSpec::ReadState { .. },
+                        OperandSpec::Address { name: "src", .. }
+                    ]
+                ),
+                "{}: {memory_operands:?}",
+                memory.name()
+            );
+            checked += 1;
+        }
+        assert!(checked > 0);
+    }
+}
