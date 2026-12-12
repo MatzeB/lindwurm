@@ -217,7 +217,6 @@ func @builtin {
 // 	popq	%rbp
 // 	retq
 // .LBB1_5:
-// 	ud2
 // ```
 func @local_store {
   ^entry(%0:state, %n:llvm<i32>):
@@ -306,7 +305,6 @@ func @local_store {
 // 	retq
 // .LBB2_4:
 // 	.cfi_def_cfa_offset 64
-// 	ud2
 // 	.cfi_endproc
 // ```
 func @demoted {
@@ -504,5 +502,4 @@ func @between {
 // 	popq	%rbp
 // 	retq
 // .LBB4_5:
-// 	ud2
 // ```

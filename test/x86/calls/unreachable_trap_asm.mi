@@ -1,0 +1,124 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --trap-unreachable --asm=full
+// unreachable_asm.mi with --trap-unreachable: every `unreachable` is `ud2`,
+// once behind llvm.trap.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @abort() noreturn
+declare void @llvm.trap()
+declare void @call(i1) uwtable
+declare void @trap(i1) uwtable
+declare void @trap_no_table(i1)
+declare void @nothing()
+}
+g = import generic
+func @call {
+  attributes uwtable
+  ^entry(%0:state, %c:llvm<i1>):
+    %abort:llvm<ptr> = g.global [@abort]
+    g.br [probabilities=(0x00000800, 0x7ffff800)] %c
+    > ^x %0
+    > ^y %0
+  ^x(%1:state):
+    %2:state = g.call [function_type=llvm<"void ()">] %abort, %1
+    g.unreachable %2
+  ^y(%3:state):
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// .text
+// .globl	call
+// .p2align	4, 0x90
+// .type	call,@function
+// call:
+// 	.cfi_startproc
+// 	testb	$1, %dil
+// 	jne	.LBB0_2
+// 	retq
+// .LBB0_2:
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	callq	abort@PLT
+// 	ud2
+// .Lfunc_end0:
+// .size	call, .Lfunc_end0-call
+// 	.cfi_endproc
+// ```
+func @trap {
+  attributes uwtable
+  ^entry(%0:state, %c:llvm<i1>):
+    g.br [probabilities=(0x00000800, 0x7ffff800)] %c
+    > ^x %0
+    > ^y %0
+  ^x(%1:state):
+    %2:state = g.builtin_call [callee_name="llvm.trap", function_type=llvm<"void ()">] %1
+    g.unreachable %2
+  ^y(%3:state):
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// .text
+// .globl	trap
+// .p2align	4, 0x90
+// .type	trap,@function
+// trap:
+// 	.cfi_startproc
+// 	testb	$1, %dil
+// 	jne	.LBB1_2
+// 	retq
+// .LBB1_2:
+// 	ud2
+// .Lfunc_end1:
+// .size	trap, .Lfunc_end1-trap
+// 	.cfi_endproc
+// ```
+func @trap_no_table {
+  ^entry(%0:state, %c:llvm<i1>):
+    g.br [probabilities=(0x00000800, 0x7ffff800)] %c
+    > ^x %0
+    > ^y %0
+  ^x(%1:state):
+    %2:state = g.builtin_call [callee_name="llvm.trap", function_type=llvm<"void ()">] %1
+    g.unreachable %2
+  ^y(%3:state):
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// .text
+// .globl	trap_no_table
+// .p2align	4, 0x90
+// .type	trap_no_table,@function
+// trap_no_table:
+// 	.cfi_startproc
+// 	testb	$1, %dil
+// 	jne	.LBB2_2
+// 	retq
+// .LBB2_2:
+// 	ud2
+// .Lfunc_end2:
+// .size	trap_no_table, .Lfunc_end2-trap_no_table
+// 	.cfi_endproc
+// ```
+func @nothing {
+  ^entry(%0:state):
+    g.unreachable %0
+  ^exit(%1:state):
+}
+// ```output
+// .text
+// .globl	nothing
+// .p2align	4, 0x90
+// .type	nothing,@function
+// nothing:
+// 	.cfi_startproc
+// 	ud2
+// .Lfunc_end3:
+// .size	nothing, .Lfunc_end3-nothing
+// 	.cfi_endproc
+// ```

@@ -578,6 +578,5 @@ func @trap {
 // 	.cfi_def_cfa_offset 16
 // 	movq	%r12, %rdi
 // 	callq	use@PLT
-// 	ud2
 // 	.cfi_endproc
 // ```

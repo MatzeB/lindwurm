@@ -41,7 +41,7 @@ func @checked {
 //     > ^live %0
 //   ^dead(%11:state):
 //     %12:state = x.CALL64pcrel32 [@abort@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %11:state, %10:state
-//     %13:state = x.TRAP_KEEP %12:state, %4:x.gr64, %8:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %3:x.gr64
+//     %13:state = x.UNREACHABLE_KEEP %12:state, %4:x.gr64, %8:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %3:x.gr64
 //   ^live(%14:state):
 //     x.RET64
 //     > ^exit %14, %1, %2, %3, %4, %5, %6, %7, %8
@@ -60,7 +60,7 @@ func @never {
 // func @never {
 //   attributes nounwind
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
-//     %8:state = x.TRAP %0:state
+//     %8:state = x.UNREACHABLE %0:state
 //   ^exit(%9:state, %10:x.rsp, %11:x.rbx, %12:x.rbp, %13:x.r12, %14:x.r13, %15:x.r14, %16:x.r15):
 // }
 // ```
@@ -104,7 +104,7 @@ func @pressure {
 //     > ^loop.preheader %12
 //   ^dead(%15:state):
 //     %16:state = x.CALL64pcrel32 [@abort@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %15:state, %11:state
-//     %17:state = x.TRAP_KEEP %16:state, %6:x.gr64, %10:x.gr64, %9:x.gr64, %8:x.gr64, %7:x.gr64, %5:x.gr64
+//     %17:state = x.UNREACHABLE_KEEP %16:state, %6:x.gr64, %10:x.gr64, %9:x.gr64, %8:x.gr64, %7:x.gr64, %5:x.gr64
 //   ^exit.0(%18:state):
 //     x.RET64
 //     > ^exit %18, %23, %4, %5, %6, %7, %8, %9, %10

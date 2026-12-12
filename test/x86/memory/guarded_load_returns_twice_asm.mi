@@ -98,7 +98,6 @@ func @guarded_setjmp {
 // 	retq
 // .LBB0_4:
 // 	.cfi_def_cfa_offset 64
-// 	ud2
 // 	.cfi_endproc
 // ```
 func @guarded_setjmp_indirect {
@@ -189,6 +188,5 @@ func @guarded_setjmp_indirect {
 // 	retq
 // .LBB1_4:
 // 	.cfi_def_cfa_offset 64
-// 	ud2
 // 	.cfi_endproc
 // ```

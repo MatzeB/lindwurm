@@ -178,9 +178,9 @@ second is never taken. The second leads to a block of its own holding
 nothing but an `unreachable`; a loop whose blocks all end in conditional
 branches gets a block of its own on one of its edges for the
 pseudo-branch. In a function with unwind tables, selection makes that
-`unreachable` a `TRAP_KEEP`, which reads the caller's values of the
+`unreachable` an `UNREACHABLE_KEEP`, which reads the caller's values of the
 callee-saved registers (doc/x86_unwind.md), the one thing so far that has
-to stay alive through an endless loop; elsewhere a plain `TRAP`.
+to stay alive through an endless loop; elsewhere a plain `UNREACHABLE`.
 
 A later pass can make a loop endless as well: switch lowering turns a switch
 on a constant into a jump, which can take a loop's only way out away. It
@@ -210,8 +210,8 @@ How the pitfalls above are met:
    has nothing to sink there, as the trap reads entry arguments only, and
    edge code goes in front of the source's terminator, never into the
    successor; the rule makes sure it stays that way.
-3. **The fake path doing something.** It does nothing but trap, and runs
-   never: `ud2`.
+3. **The fake path doing something.** It holds nothing but the end of a
+   block that nothing leaves, and is not emitted.
 4. **Folding and inverting.** `LOOP_INFINITE` has no condition operand and
    no flags, so nothing folds, inverts or rematerializes a condition.
 5. **Dead-code elimination.** The pseudo-branch is a terminator, which no

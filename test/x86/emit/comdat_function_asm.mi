@@ -177,7 +177,6 @@ func @inline {
 // 	callq	cleanup@PLT
 // 	movq	(%rsp), %rdi
 // 	callq	_Unwind_Resume@PLT
-// 	ud2
 // .Lfunc_end0:
 // .size	inline, .Lfunc_end0-inline
 // 	.cfi_endproc

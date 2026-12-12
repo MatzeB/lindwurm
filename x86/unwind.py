@@ -51,7 +51,7 @@ from mir.mioperation import (
 )
 from mir.notes import Notes
 from mir.registers import Register, assigned_register
-from mir.traits import UNSCHEDULED
+from mir.traits import NO_CODE, UNSCHEDULED
 
 from .callee_saves import PUSH_ORDER, saved_registers
 from .combine import operand_value, result
@@ -590,6 +590,9 @@ def cfi_rows(function: MIFunction) -> CFIRows:
         for operation in _instructions(block):
             after = _step(operation, state)
             terminator = operation.has_trait(TERMINATOR)
+            if terminator and operation.has_trait(NO_CODE):
+                # An `unreachable` without an instruction to describe.
+                break
             row = _row(
                 state,
                 None if terminator else after,

@@ -129,7 +129,6 @@ func @sum8_or_throw {
 // 	xorl	%edx, %edx
 // 	movq	%rax, %rdi
 // 	callq	__cxa_throw@PLT
-// 	ud2
 // 	.cfi_endproc
 // ```
 func @fill {

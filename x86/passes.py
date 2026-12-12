@@ -418,6 +418,7 @@ class X86PipelineOptions:
     align_loops: int = 0
     line_run_rounds: int | None = None
     line_run_entry_jump: int | None = None
+    trap_unreachable: bool = False
     prologue_spill_pushes: bool = True
     compact_frame: bool = False
     # Reassociate scheduled sums for the critical path
@@ -752,6 +753,8 @@ def configured_policy(ctx: X86PipelineOptions, policy: X86Policy) -> X86Policy:
         policy = replace(policy, line_run_rounds=ctx.line_run_rounds)
     if ctx.line_run_entry_jump is not None:
         policy = replace(policy, line_run_entry_jump=ctx.line_run_entry_jump)
+    if ctx.trap_unreachable:
+        policy = replace(policy, trap_unreachable=True)
     if not ctx.prologue_spill_pushes:
         policy = replace(policy, prologue_spill_pushes=False)
     if ctx.compact_frame:

@@ -64,7 +64,6 @@ func @invoked_new {
 // 	.cfi_def_cfa_offset 32
 // 	movq	%rax, %rdi
 // 	callq	_Unwind_Resume@PLT
-// 	ud2
 // 	.cfi_endproc
 // .section	.gcc_except_table,"a",@progbits
 // 	.p2align	2, 0x0

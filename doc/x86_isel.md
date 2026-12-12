@@ -2972,7 +2972,7 @@ this hook.
   in its prologue and spills what lives across the call, as llc does.
   The registers a function saves for its caller are derived from its exit
   block's arguments (`saved_registers()` in x86/callee_saves.py): push and
-  pop slots, unwind rows and `TRAP_KEEP` (whose other operands read an
+  pop slots, unwind rows and `UNREACHABLE_KEEP` (whose other operands read an
   uncommitted ARBITRARY) follow them, and the R12 to R15 a preserve_none
   function receives arguments in are no caller's values. Variadic
   preserve_none functions are refused.
@@ -3921,11 +3921,42 @@ exits. Neither scheme can ignore an argument copy that already overwrites a
 callee-saved register at entry.
 
 Lifetime markers emit no code and let stack objects share storage
-(doc/x86_stack_coloring.md). `unreachable` is
-`ud2` (`TRAP`), a terminator without edges; `llvm.trap` is only accepted
-when its state result directly feeds `unreachable`, which provides its `ud2`.
-Pure operations may intervene in the unscheduled operation list. `llvm.invariant.start`
+(doc/x86_stack_coloring.md). `llvm.invariant.start`
 gives an ARBITRARY pointer, and `llvm.invariant.end` is discarded.
+
+### Unreachable
+
+`unreachable` selects to a terminator without edges that emits nothing
+(`UNREACHABLE` of x86/trap.py), as in llc. Nearly all of them follow a call
+that does not return, where an instruction would be two dead bytes. Behind
+`llvm.trap` it is `TRAP`, `ud2`: `llvm.trap` is only accepted when its state
+result directly feeds `unreachable`, which provides the instruction. Pure
+operations may intervene in the unscheduled operation list. With
+`--trap-unreachable` every `unreachable` is a `ud2`, as with llc's option of
+that name; a program that gets there all the same then faults, where it
+otherwise runs on into whatever comes next. Functions with unwind tables have
+variants that keep the caller's values alive (doc/x86_unwind.md, "Keeping
+the caller's values recoverable").
+
+What follows such a call, with no instruction in between, may be another
+block, a landing pad, another function or the end of the section, and the
+call's return address is an address there. That is fine for everything that
+asks about the call:
+
+- An unwinder looks up the frame description, its row and the call site with
+  the return address minus one, which is in the call (`_Unwind_GetIPInfo()`;
+  only signal frames use the address itself). Debuggers and profilers do the
+  same for every frame but the innermost. A row that begins at the return
+  address, as that of the next block, does not apply yet.
+- The range of the call site ends at the return address and does not include
+  it, so it may be empty space or the landing pad itself that begins there.
+- A tool that looks up the return address itself, as `backtrace_symbols()`
+  of glibc does, names the next function. It does so for llc's code as well;
+  `--trap-unreachable` avoids it.
+
+A block that holds nothing but `unreachable` is an empty block, and a
+function that does is empty: its symbol has size 0 and shares its address
+with what comes next, as with llc on ELF.
 
 ## Not supported
 

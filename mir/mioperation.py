@@ -209,8 +209,8 @@ class ControlFlowShape(Enum):
     """One edge: `outs[0]` carries values to the function's ABI exit."""
     NORETURN = auto()
     """No edges: control does not continue after the instruction, as after a
-    trap. Nothing is live behind it; a trap that keeps the callee-saved
-    values alive reads them as operands (x86's TRAP_KEEP). Not every block
+    trap. Nothing is live behind it; one that keeps the callee-saved values
+    alive reads them as operands (x86's UNREACHABLE_KEEP). Not every block
     therefore reaches the exit block: anything walking the CFG backwards has
     to start from every block without successors, as `compute_liveness()`
     does."""

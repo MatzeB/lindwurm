@@ -83,7 +83,6 @@ func @scan {
 // .Leh0_3:
 // 	callq	throw@PLT
 // .Leh0_4:
-// 	ud2
 // .LBB0_5:
 // 	xorl	%eax, %eax
 // 	movl	$0, (%rax)

@@ -214,7 +214,7 @@ func @invoked {
 //     > ^exit %14, %15, %2, %3, %4, %5, %6, %7, %8
 //   ^unwind(%16:state, %17:x.gr64):
 //     %18:state = x.CALL64m [@_Unwind_Resume@GOTPCREL, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %16:state, %17:x.rdi, %9:state
-//     %19:state = x.TRAP_KEEP %18:state, %4:x.gr64, %8:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %3:x.gr64
+//     %19:state = x.UNREACHABLE_KEEP %18:state, %4:x.gr64, %8:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %3:x.gr64
 //   ^unwind.pad(%20:state, %21:x.rax) landing_pad(cleanup):
 //     x.JMP_1
 //     > ^unwind %20, %21

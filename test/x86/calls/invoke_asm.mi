@@ -89,7 +89,6 @@ func @cleanup {
 // 	callq	may_throw@PLT
 // 	movq	16(%rsp), %rdi
 // 	callq	_Unwind_Resume@PLT
-// 	ud2
 // .LBB0_5:
 // 	movl	$2, %ecx
 // 	jmp	.LBB0_4
@@ -176,7 +175,6 @@ func @shared_normal {
 // 	.cfi_def_cfa_offset 16
 // 	movq	%rax, %rdi
 // 	callq	_Unwind_Resume@PLT
-// 	ud2
 // .Lfunc_end1:
 // .size	shared_normal, .Lfunc_end1-shared_normal
 // 	.cfi_endproc

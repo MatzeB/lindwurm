@@ -902,7 +902,7 @@ def _check_dispatch(ctx: MIVerifyContext, block: Block) -> None:
 def _check_never_taken(ctx: MIVerifyContext, block: Block) -> None:
     """What the never-taken edge of an ALWAYS terminator leads to: a block of
     its own, holding nothing but a trap, a terminator without edges, such as
-    a generic `unreachable` or x86's TRAP_KEEP, which keeps values alive and
+    a generic `unreachable` or x86's UNREACHABLE_KEEP, which keeps values alive and
     does nothing else (doc/infinite_loops.md). Nothing may move there, as it
     never runs."""
     if len(block.ins) != 1:

@@ -156,12 +156,14 @@ same rows (see "Mach-O").
 In a function with tables, the caller's value of every callee-saved register
 must be recoverable at every point: in a register or in a stack slot. Paths
 that return already guarantee it, as the value flows to the return's fixed
-register operand. For the others, selection makes `unreachable` a
-`TRAP_KEEP` (x86/trap.py) rather than `TRAP` in such a function: `ud2` with
-one GR64 operand per callee-saved register, reading the entry argument, which
-the allocator follows to whatever value holds the caller's value on that
-path. Functions without tables keep the plain `TRAP`: nothing can unwind
-them or read their rows. In a preserve_none function, which keeps RBP
+register operand. For the others, selection makes `unreachable` an
+`UNREACHABLE_KEEP` (x86/trap.py) rather than `UNREACHABLE` in such a
+function: a terminator with one GR64 operand per callee-saved register,
+reading the entry argument, which the allocator follows to whatever value
+holds the caller's value on that path. It emits nothing; where a `ud2` is
+wanted (doc/x86_isel.md, "Unreachable"), the pair is `TRAP_KEEP` and `TRAP`,
+and "trap" below means either. Functions without tables keep the plain ones:
+nothing can unwind them or read their rows. In a preserve_none function, which keeps RBP
 alone, the other operands read an uncommitted ARBITRARY, which takes no
 register.
 
@@ -176,14 +178,14 @@ is only register pressure on cold paths that may no longer hand those
 registers to other values.
 
 The operands must not force the values back into their registers, as the
-returns' fixed-register operands do: `ud2` never runs, so a reload in front
+returns' fixed-register operands do: the trap never runs, so a reload in front
 of it would be dead code, on every path to `abort()`. They need not: the
 allocator folds them, as it folds a reload into an instruction's memory form
 (`_fold_reload()` in regalloc/regalloc.py). Where a caller's value is only
 in its slot when the trap is reached, the trap reads the slot instead, one
 operand at a time: the operand reads the function's ARBITRARY value from
 then on, and the trap's properties name the slot by the operand's position
-(MIR prints `x.TRAP_KEEP [6: stack] ...`). `--check-regalloc` follows the
+(MIR prints `x.UNREACHABLE_KEEP [6: stack] ...`). `--check-regalloc` follows the
 folds like those of memory forms, stack contents reconstruction has the trap
 read each slot, so that coloring cannot reuse it before the call, and where
 frame layout turns the slot into a push, the trap reads the push's contents.
@@ -200,8 +202,8 @@ Every such loop gets a way out that is never taken before llvm2mir returns
 (`end_infinite_loops()` in isel/infinite_loops.py): one jump in it becomes
 the generic `LOOP_INFINITE`, with the control flow shape `ALWAYS`, whose
 first edge continues the loop and whose second, of probability 1 in 4096,
-leads to a block holding an `unreachable`, which selection makes a
-`TRAP_KEEP` in a function with tables. The loops are the parts of the CFG from which
+leads to a block holding an `unreachable`, which selection makes an
+`UNREACHABLE_KEEP` in a function with tables. The loops are the parts of the CFG from which
 no return or trap is reachable and which cannot be left; one way out each
 suffices, as every block that cannot reach an end reaches one of them. A
 loop whose blocks all end in conditional branches gets a block of its own
@@ -463,7 +465,7 @@ Darwin, would not help: our callee-saved values move in the body.
   cover record-only frames, other pushes, alignment, dynamic teardown, tail
   calls and cold exits; `cg.frame_record.t` unwinds through these records and
   checks values retained across the calls.
-- `.mi` tests of allocation and of the frame show `TRAP_KEEP` keeping the
+- `.mi` tests of allocation and of the frame show `UNREACHABLE_KEEP` keeping the
   caller's values, folded into a slot and then into a push's contents.
 - The LSDA's tables are derived at emission the same way, so an analysis
   prints them in `.mi` tests too: call sites on the invokes, actions and
@@ -495,7 +497,7 @@ Each step leaves the suite green and is committed on its own.
    the directives (most test inputs lack `nounwind`,
    so they get tables, as with llc). Check: the row tables of a sample of
    functions against llc's.
-2. **Recoverable callee-saved values.** `TRAP_KEEP` in functions with
+2. **Recoverable callee-saved values.** `UNREACHABLE_KEEP` in functions with
    tables, its fold into slots in the allocator, the regalloc checker and
    stack contents reconstruction following the folds, MIR printing and
    parsing. `.mi` tests of allocation and of the frame. Check: the benchmark

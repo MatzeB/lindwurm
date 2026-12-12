@@ -1,13 +1,24 @@
-"""`TRAP_KEEP`: `ud2` keeping the caller's values recoverable.
+"""What ends a block that control never leaves.
 
-In a function with unwind tables, selection makes `unreachable` this trap
-rather than `TRAP` (doc/x86_unwind.md). Its block has no edge to the exit,
+Selection makes an LLVM `unreachable` one of four terminators without edges:
+
+                              no unwind tables    unwind tables
+    emits nothing             `UNREACHABLE`       `UNREACHABLE_KEEP`
+    emits `ud2`               `TRAP`              `TRAP_KEEP`
+
+As llc does, it emits nothing unless `llvm.trap` comes before it or
+`X86Policy.trap_unreachable` asks for the trap: what precedes an
+`unreachable` is nearly always a call that does not return. See
+doc/x86_isel.md, "Unreachable", for what follows the call then.
+
+The two with `_KEEP` keep the caller's values recoverable
+(doc/x86_unwind.md). Their block has no edge to the exit,
 yet an exception thrown by a noreturn call before it unwinds through the
 function and has to find the caller's values of the callee-saved registers
 there, and a debugger or profiler stopping anywhere on the way reads them
-from the rows too. The trap reads them, so they stay alive up to it, as a
-prologue's saves keep them for LLVM; it needs none of them back in its
-register, since `ud2` never runs.
+from the rows too. The terminator reads them, so they stay alive up to it,
+as a prologue's saves keep them for LLVM; it needs none of them back in its
+register, since it never runs.
 
 Its operands are one GR64 operand per callee-saved register, in PUSH_ORDER's
 order: a value in some register satisfies one as it is. A value the
@@ -41,6 +52,7 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.mistack import StackObject
+from mir.traits import NO_CODE
 from regalloc.check import OperandSource, SlotRead
 
 from .callee_saves import PUSH_ORDER
@@ -76,18 +88,44 @@ I_TRAP_KEEP = mioperation_name(
     **_specs(),
 )
 
+I_UNREACHABLE_KEEP = mioperation_name(
+    "UNREACHABLE_KEEP",
+    None,
+    TrapProperties,
+    (*I_TRAP.traits, NO_CODE),
+    namespace="x86",
+    text_name="UNREACHABLE_KEEP",
+    control_flow=ControlFlowShape.NORETURN,
+    **_specs(),
+)
+
+I_UNREACHABLE = mioperation_name(
+    "UNREACHABLE",
+    None,
+    MIOperationProperties,
+    (*I_TRAP.traits, NO_CODE),
+    namespace="x86",
+    text_name="UNREACHABLE",
+    control_flow=ControlFlowShape.NORETURN,
+    OP_state=ReadState(None, 0),
+    RES_state=WriteState(None, 0),
+)
+
+# Those that read the caller's values of the callee-saved registers.
+KEEPING = frozenset((I_TRAP_KEEP, I_UNREACHABLE_KEEP))
+
 
 def fold_trap(
     operation: Operation, index: int, slot: StackObject
 ) -> tuple[MIOperation, dict[int, int]]:
-    """The trap reading `slot` in place of operand `index`, for the
+    """The terminator reading `slot` in place of operand `index`, for the
     allocator's reload folding; every operand stays where it is."""
-    assert operation.name is I_TRAP_KEEP
+    assert operation.name in KEEPING
     properties = operation.props(TrapProperties)
     function = operation.block.parent
     assert isinstance(function, MIFunction)
     replacement: MIOperation = Operation(
-        name=I_TRAP_KEEP,
+        name=operation.name,
         block=INVALID_BLOCK,
         properties=TrapProperties(
             folded=(*properties.folded, index), slots=(*properties.slots, slot)
@@ -122,7 +160,7 @@ def trap_operands(
 ) -> list[tuple[OperandSource, ...]]:
     """Where the folded trap reads each operand of the trap as selected, for
     regalloc/check.py."""
-    if original is not I_TRAP_KEEP:
+    if original not in KEEPING:
         return []
     properties = operation.props(TrapProperties)
     mapping: list[OperandSource] = list(range(len(operation.operands)))

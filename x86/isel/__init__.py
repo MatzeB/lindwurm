@@ -34,6 +34,7 @@ from isel import matchers as g
 from isel.alloca_lifetime import scoped_lifetime
 from isel.branch_conditions import logical_parts
 from isel.calling_convention import CallingConvention, StackBlock
+from isel.calls import callee_name
 from isel.extensions import ExtensionKind
 from isel.generic_analysis.bounds import dominated_upper_bound, unsigned_upper_bound
 from isel.generic_analysis.demanded_bits import demanded_low_bits, signed_low_bits
@@ -516,7 +517,7 @@ from ..operands import (
     adjust_register_operand,
     ccode_needs_parity,
 )
-from ..trap import I_TRAP_KEEP
+from ..trap import I_TRAP_KEEP, I_UNREACHABLE, I_UNREACHABLE_KEEP
 from . import (
     _isel_atomics,
     _isel_bswap,
@@ -4718,26 +4719,36 @@ def _returned_condition_byte(
 
 
 def _isel_unreachable(ctx: X86ISel, llvm_unreachable: Operation) -> Value:
-    """Trap: reaching this is undefined, and `ud2` makes it a fault rather than
-    a run into whatever comes next. The block gets no edge, so nothing has to
+    """The end of a block that control never leaves, one of the terminators of
+    x86/trap.py: `ud2` behind `llvm.trap` and where the policy asks for one,
+    otherwise no instruction. The block gets no edge, so nothing has to
     survive up to here, but in a function with unwind tables the caller's
-    values of the callee-saved registers do: the trap keeps them
-    (x86/trap.py)."""
+    values of the callee-saved registers do: the terminator keeps them."""
     source_block = g.value_block(llvm_unreachable)
     block = isel_block(ctx, source_block)
     state_input = _state_input(ctx, llvm_unreachable)
+    trap = ctx.policy.trap_unreachable or _is_trap(state_input)
     if ctx.policy.unwind_table:
-        operation = new_mi_operation(I_TRAP_KEEP, block)
-        _isel_state_op(ctx, operation, I_TRAP_KEEP.OP_state, state_input)
+        name = I_TRAP_KEEP if trap else I_UNREACHABLE_KEEP
+        operation = new_mi_operation(name, block)
+        _isel_state_op(ctx, operation, name.OP_state, state_input)
         _keep_callee_saves(ctx, operation)
-        return add_state_res(operation, I_TRAP_KEEP.RES_state)
-    operation = new_mi_operation(I_TRAP, block)
-    _isel_state_op(ctx, operation, I_TRAP.OP_state, state_input)
-    return add_state_res(operation, I_TRAP.RES_state)
+        return add_state_res(operation, name.RES_state)
+    name = I_TRAP if trap else I_UNREACHABLE
+    operation = new_mi_operation(name, block)
+    _isel_state_op(ctx, operation, name.OP_state, state_input)
+    return add_state_res(operation, name.RES_state)
+
+
+def _is_trap(state: Value) -> bool:
+    """Whether `state` is that of a call of `llvm.trap`, which has no
+    instruction of its own: the `unreachable` behind it provides the trap."""
+    call = state.owner
+    return isinstance(call, Operation) and callee_name(call) == "llvm.trap"
 
 
 def _keep_callee_saves(ctx: X86ISel, trap: Operation) -> None:
-    """Give a TRAP_KEEP the caller's values of the callee-saved registers.
+    """Give a KEEPING terminator the caller's values of the callee-saved registers.
     A register the convention does not save (preserve_none's RBX and R12 to
     R15) reads an uncommitted ARBITRARY, which takes no register."""
     entries = {

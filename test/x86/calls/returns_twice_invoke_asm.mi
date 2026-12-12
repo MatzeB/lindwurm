@@ -150,7 +150,6 @@ func @invoked {
 // 	.cfi_def_cfa_offset 80
 // 	movq	%rax, %rdi
 // 	callq	_Unwind_Resume@PLT
-// 	ud2
 // 	.cfi_endproc
 // .section	.gcc_except_table,"a",@progbits
 // 	.p2align	2, 0x0
@@ -335,5 +334,4 @@ func @twice_pair {
 // 	popq	%rbp
 // 	retq
 // .LBB2_4:
-// 	ud2
 // ```

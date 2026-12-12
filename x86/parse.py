@@ -83,7 +83,13 @@ from .operands import (
     select_hints,
 )
 from .setcc import I_SETCC32r
-from .trap import I_TRAP_KEEP, TrapProperties
+from .trap import (
+    I_TRAP_KEEP,
+    I_UNREACHABLE,
+    I_UNREACHABLE_KEEP,
+    KEEPING,
+    TrapProperties,
+)
 
 
 @dataclass(slots=True)
@@ -121,6 +127,8 @@ def _operation_names() -> dict[str, OperationName]:
         ARBITRARY.name: ARBITRARY,
         ARBITRARY_STATE.name: ARBITRARY_STATE,
         I_TRAP_KEEP.name: I_TRAP_KEEP,
+        I_UNREACHABLE.name: I_UNREACHABLE,
+        I_UNREACHABLE_KEEP.name: I_UNREACHABLE_KEEP,
         I_INLINEASM.name: I_INLINEASM,
         I_INLINEASM_BR.name: I_INLINEASM_BR,
         LOOP_INFINITE.name: LOOP_INFINITE,
@@ -612,7 +620,7 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> Any:
     if not name.has_trait(MI_OPERATION):
         return generic_parse.parse_properties(parse, name, block)
     assert isinstance(name, MIOperationName)
-    if name is I_TRAP_KEEP:
+    if name in KEEPING:
         return _parse_trap(parse)
     if name in INLINE_ASM:
         return _parse_inline_asm(parse, name, block)

@@ -87,6 +87,5 @@ func @insert profiled {
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 16
 // 	callq	abort@PLT
-// 	ud2
 // 	.cfi_endproc
 // ```

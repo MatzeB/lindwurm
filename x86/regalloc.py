@@ -68,7 +68,7 @@ from .mutate import (
 )
 from .operands import MemorySourceProperties, RelocationType
 from .policy import X86Policy, function_policy
-from .trap import I_TRAP_KEEP, fold_trap, trap_operands
+from .trap import KEEPING, fold_trap, trap_operands
 from .vex import use_vex_moves
 
 RESERVED = (
@@ -115,7 +115,7 @@ def _fold_reload(
 ) -> tuple[MIOperation, dict[int, int]] | None:
     """A memory form reading operand `index` from `slot`, the trap after a
     noreturn call included (x86/trap.py)."""
-    if operation.name is I_TRAP_KEEP:
+    if operation.name in KEEPING:
         return fold_trap(operation, index, slot)
     return fold_reload(operation, index, slot, dying, living_on)
 
@@ -123,7 +123,7 @@ def _fold_reload(
 def _replacement_operands(
     original: OperationName, operation: Operation
 ) -> Sequence[tuple[OperandSource, ...]]:
-    if operation.name is I_TRAP_KEEP:
+    if operation.name in KEEPING:
         assert isinstance(original, MIOperationName)
         return trap_operands(original, operation)
     return replacement_operands(original, operation)

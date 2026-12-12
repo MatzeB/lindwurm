@@ -102,7 +102,6 @@ func @one_cleanup {
 // 	incl	(%rcx)
 // 	movq	%rax, %rdi
 // 	callq	_Unwind_Resume@PLT
-// 	ud2
 // .Lfunc_end0:
 // .size	one_cleanup, .Lfunc_end0-one_cleanup
 // 	.cfi_endproc
@@ -220,7 +219,6 @@ func @two_actions {
 // 	incl	(%rcx)
 // 	movq	%rax, %rdi
 // 	callq	_Unwind_Resume@PLT
-// 	ud2
 // .LBB1_5:
 // 	movq	%rax, %rdi
 // 	callq	__cxa_begin_catch@PLT
@@ -333,7 +331,6 @@ func @two_values {
 // 	addl	%ecx, (%rdx)
 // 	movq	%rax, %rdi
 // 	callq	_Unwind_Resume@PLT
-// 	ud2
 // .LBB2_5:
 // 	movl	$7, %ecx
 // 	jmp	.LBB2_4

@@ -45,7 +45,6 @@ func @checked {
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 16
 // 	callq	abort@PLT
-// 	ud2
 // .Lfunc_end0:
 // .size	checked, .Lfunc_end0-checked
 // 	.cfi_endproc
@@ -62,7 +61,6 @@ func @never {
 // .type	never,@function
 // never:
 // 	.cfi_startproc
-// 	ud2
 // .Lfunc_end1:
 // .size	never, .Lfunc_end1-never
 // 	.cfi_endproc
@@ -134,7 +132,6 @@ func @pressure {
 // 	.cfi_restore %r15
 // 	.cfi_restore %r14
 // 	callq	abort@PLT
-// 	ud2
 // .Lfunc_end2:
 // .size	pressure, .Lfunc_end2-pressure
 // 	.cfi_endproc

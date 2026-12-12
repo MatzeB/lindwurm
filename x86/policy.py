@@ -98,6 +98,10 @@ class X86Policy:
     # -1, the default: a row entered by falling through gets no directive
     # and no jump, only its own alignment, as llc aligns loops.
     line_run_entry_jump: int = -1
+    # End every block that LLVM ends in `unreachable` with `ud2`, as llc does
+    # with -trap-unreachable. Otherwise only `llvm.trap` emits one
+    # (x86/trap.py).
+    trap_unreachable: bool = False
     # Inline ordinary constant-size memory intrinsics before MIR legalization.
     # Zero keeps the libcall path for every size. The store budgets below are
     # LLVM's for x86 (a copy also needs one load per store), and decide

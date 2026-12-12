@@ -178,7 +178,6 @@ protected buffer.
   .LBB0_2:
   \t.cfi_def_cfa_offset 48 (esc)
   \tcallq\t__stack_chk_fail@PLT (esc)
-  \tud2 (esc)
   .Lfunc_end0:
   tail:
   \t.cfi_startproc (esc)
@@ -210,7 +209,6 @@ protected buffer.
   .LBB7_5:
   \t.cfi_def_cfa_offset 48 (esc)
   \tcallq\t__stack_chk_fail@PLT (esc)
-  \tud2 (esc)
   .Lfunc_end7:
 
   $ cg_test.py ${TESTDIR}/stack_protector_check.ll > check.s
