@@ -7,6 +7,8 @@ use super::{
     ValueKind,
 };
 use crate::hash::{HashMap, HashSet};
+use crate::llvm_ir::types::PendingTypes;
+use smallvec::smallvec;
 
 /// `ty` with each name it mentions bound to its declaration in `names`.
 pub(super) fn bind(
@@ -75,7 +77,7 @@ impl Module {
         ty: impl IntoTypeRef,
     ) -> Result<TypeRef, IrError> {
         let ty = ty.into_type_ref(&mut self.types);
-        if !self.mentions_names(ty) {
+        if !self.mentions_names(&self.types[ty]) {
             return Ok(ty);
         }
         let mut resolver = AliasResolver::new(
@@ -314,7 +316,7 @@ impl Module {
     pub(super) fn check_type_structure(&self, ty: &Type) -> Result<(), IrError> {
         ty.validate(&self.types).map_err(|_| IrError::InvalidType)?;
         let (module, count) = (self.id, self.named_types.len());
-        let mut pending = vec![ty];
+        let mut pending: PendingTypes<'_> = smallvec![ty];
         while let Some(ty) = pending.pop() {
             match ty {
                 Type::Identified(id) if !id.belongs_to(module) => {
@@ -329,10 +331,10 @@ impl Module {
 
     /// Whether `ty` refers to a named or identified type anywhere: what alias normalization
     /// can change.
-    pub(super) fn mentions_names(&self, ty: TypeRef) -> bool {
-        match &self.types[ty] {
+    pub(super) fn mentions_names(&self, ty: &Type) -> bool {
+        match ty {
             Type::Named(_) | Type::Identified(_) => true,
-            other => other.any_child(|child| self.mentions_names(child)),
+            other => other.any_child(|child| self.mentions_names(&self.types[child])),
         }
     }
 

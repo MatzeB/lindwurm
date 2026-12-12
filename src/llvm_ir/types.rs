@@ -1,6 +1,7 @@
 use super::TypeRef;
 
 mod validation;
+pub(crate) use validation::PendingTypes;
 pub use validation::TypeValidationError;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

@@ -210,6 +210,10 @@ impl Module {
         let ty = ty.get_in(&self.types);
         use TypeValidationError as Error;
         ty.validate(&self.types)?;
+        // The rest looks through names, and repeats the checks with what they stand for.
+        if !self.mentions_names(ty) {
+            return Ok(());
+        }
         let mut pending = vec![TypeVisit::Type(ty, 0)];
         let mut seen = HashSet::default();
         let mut active_aliases = HashSet::default();

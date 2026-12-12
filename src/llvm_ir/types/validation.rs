@@ -1,6 +1,10 @@
 use super::Type;
 use crate::llvm_ir::TypeTable;
+use smallvec::{SmallVec, smallvec};
 use std::fmt;
+
+/// The types a walk has yet to visit: for most types, the type itself and nothing else.
+pub(crate) type PendingTypes<'a> = SmallVec<[&'a Type; 8]>;
 
 /// A structural type error, independent of named-type lookup or data layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,7 +73,7 @@ impl Type {
     /// leaves: this does not resolve their definitions or require sized types.
     pub fn validate(&self, types: &TypeTable) -> Result<(), TypeValidationError> {
         use TypeValidationError as Error;
-        let mut pending = vec![self];
+        let mut pending: PendingTypes<'_> = smallvec![self];
         while let Some(ty) = pending.pop() {
             match ty {
                 Self::Named(name) if !name.is_valid() => return Err(Error::TypeName),
