@@ -10,13 +10,14 @@ up in the block `save_point()` chooses.
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 
 from analysis.block_frequency import (
     BlockFrequencyInfo,
     compute_block_frequencies,
 )
 from graph.dominance import DominatorTree, compute_dominator_tree
-from graph.loops import compute_loopinfo
+from graph.loops import LoopInfo, compute_loopinfo
 from ir.ir import (
     TERMINATOR,
     Block,
@@ -206,11 +207,12 @@ def setup_block(
     policy: X86Policy,
     setup: Operation,
     pushes: Sequence[CalleeSave],
+    analysis: _FrameAnalysis,
 ) -> Block:
     """The block prologue lowering sets a nonempty frame up in."""
     if not may_shrink_wrap(function, policy):
         return function.entry()
-    return save_point(function, setup, pushes) or function.entry()
+    return save_point(function, setup, pushes, analysis=analysis) or function.entry()
 
 
 def may_shrink_wrap(function: MIFunction, policy: X86Policy) -> bool:
@@ -221,7 +223,10 @@ def may_shrink_wrap(function: MIFunction, policy: X86Policy) -> bool:
 
 
 def _spill_pushes(
-    function: MIFunction, policy: X86Policy, pushes: Sequence[CalleeSave]
+    function: MIFunction,
+    policy: X86Policy,
+    pushes: Sequence[CalleeSave],
+    analysis: _FrameAnalysis,
 ) -> list[StackObject]:
     """The slots frame setup pushes a store into (`setup_stores()`), in
     push order."""
@@ -238,7 +243,7 @@ def _spill_pushes(
     )
     if setup is None:
         return []
-    block = setup_block(function, policy, setup, pushes)
+    block = setup_block(function, policy, setup, pushes, analysis)
     saved = {push.slot for push in pushes}
     return [stored_slot(store) for store in setup_stores(setup, block, saved)]
 
@@ -291,16 +296,48 @@ def dominated(
     ]
 
 
-def _block_frequencies(function: MIFunction) -> BlockFrequencyInfo[Block]:
-    loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
-    return compute_block_frequencies(
-        loops,
-        mir_branch_probabilities(loops),
-    )
+@dataclass(slots=True)
+class _FrameAnalysis:
+    """Lazy results shared only within a frame-layout pass.
+
+    Choosing pushes and assigning offsets leaves the CFG and branch weights
+    intact. Prologue/epilogue lowering computes its own results.
+    """
+
+    entry: Block
+    _dominators: DominatorTree[Block] | None = None
+    _loops: LoopInfo[Block] | None = None
+    _frequencies: BlockFrequencyInfo[Block] | None = None
+
+    def dominators(self) -> DominatorTree[Block]:
+        if self._dominators is None:
+            self._dominators = compute_dominator_tree(
+                self.entry, predecessor_blocks, successor_blocks
+            )
+        return self._dominators
+
+    def loops(self) -> LoopInfo[Block]:
+        if self._loops is None:
+            self._loops = compute_loopinfo(
+                self.entry, predecessor_blocks, successor_blocks
+            )
+        return self._loops
+
+    def frequencies(self) -> BlockFrequencyInfo[Block]:
+        if self._frequencies is None:
+            loops = self.loops()
+            self._frequencies = compute_block_frequencies(
+                loops, mir_branch_probabilities(loops)
+            )
+        return self._frequencies
 
 
 def save_point(
-    function: MIFunction, setup: Operation, pushes: Sequence[CalleeSave] = ()
+    function: MIFunction,
+    setup: Operation,
+    pushes: Sequence[CalleeSave] = (),
+    *,
+    analysis: _FrameAnalysis | None = None,
 ) -> Block | None:
     """Where to set the frame up instead of the entry, or None for the entry.
 
@@ -315,13 +352,15 @@ def save_point(
     entry = function.entry()
     if not users:
         return None
-    dominators = compute_dominator_tree(entry, predecessor_blocks, successor_blocks)
+    if analysis is None:
+        analysis = _FrameAnalysis(entry)
+    dominators = analysis.dominators()
     if not all(dominators.is_reachable(block) for block in users):
         return None
     save = users[0]
     for block in users[1:]:
         save = dominators.nearest_common_dominator(save, block)
-    loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
+    loops = analysis.loops()
     loop = loops.node2loop[save]
     while loop.parent is not None:
         header = loop.members[0]
@@ -333,7 +372,7 @@ def save_point(
         loop = loops.node2loop[save]
     if save is entry:
         return None
-    frequencies = _block_frequencies(function)
+    frequencies = analysis.frequencies()
     if frequencies.bounded_weight(save) >= frequencies.bounded_weight(entry):
         return None
     exit_block = function.exit()
@@ -386,7 +425,9 @@ def _pushes_fit(
     return True
 
 
-def _pushes(function: MIFunction, policy: X86Policy) -> list[CalleeSave]:
+def _pushes(
+    function: MIFunction, policy: X86Policy, analysis: _FrameAnalysis
+) -> list[CalleeSave]:
     """The callee-saved registers the prologue pushes, in push order.
 
     Those whose slot only ever holds the caller's value, as long as the
@@ -404,8 +445,8 @@ def _pushes(function: MIFunction, policy: X86Policy) -> list[CalleeSave]:
         return []
     setup_state = frame_setup(function)
     assert isinstance(setup_state.owner, Operation)
-    at = setup_block(function, policy, setup_state.owner, saves)
-    frequencies = _block_frequencies(function)
+    at = setup_block(function, policy, setup_state.owner, saves, analysis)
+    frequencies = analysis.frequencies()
     setup_weight = frequencies.bounded_weight(at)
     return [
         save
@@ -485,6 +526,7 @@ def _by_density(
     units: list[StackColor | StackObject],
     colors: dict[StackObject, StackColor],
     from_top: bool,
+    analysis: _FrameAnalysis,
 ) -> list[StackColor | StackObject]:
     """`units` in allocation order, starting at the bottom of the frame: the
     most frequently accessed bytes first, nearest the stack pointer, so that
@@ -494,7 +536,7 @@ def _by_density(
     `units`, first reference first."""
     if len(units) < 2:
         return units
-    frequencies = _block_frequencies(function)
+    frequencies = analysis.frequencies()
     weights: dict[StackColor | StackObject, float] = dict.fromkeys(units, 0.0)
     for operation, _, properties in stack_addresses(function):
         address = properties.address
@@ -536,8 +578,9 @@ def x86_layout_frame(
     assert not function.has_property(FRAME_LAYOUTED), "Frame is already laid out"
     if policy is None:
         policy = function_policy(function)
-    pushes = _pushes(function, policy)
-    spill_pushes = _spill_pushes(function, policy, pushes)
+    analysis = _FrameAnalysis(function.entry())
+    pushes = _pushes(function, policy, analysis)
+    spill_pushes = _spill_pushes(function, policy, pushes, analysis)
     address_properties = [props for _, _, props in stack_addresses(function)]
 
     # Collect objects in first-use order, which breaks ties of density.
@@ -566,7 +609,9 @@ def x86_layout_frame(
         stack_object for stack_object in stack_objects if stack_object.protector
     }
     colors = _colors(function, stack_objects, uncolored, stack_coloring)
-    offsets, frame_size = _offsets(function, policy, stack_objects, colors, pushes, [])
+    offsets, frame_size = _offsets(
+        function, policy, stack_objects, colors, pushes, [], analysis
+    )
     if spill_pushes:
         compact = policy.compact_frame
         # A pushed slot keeps its color where the push can be the color's
@@ -583,6 +628,7 @@ def x86_layout_frame(
             pushes,
             spill_pushes,
             offsets,
+            analysis,
         )
         if kept and len(kept) < len(spill_pushes):
             pushed_colors = _pushed_colors(
@@ -591,7 +637,7 @@ def x86_layout_frame(
         spill_pushes = []
         if kept:
             pushed_offsets, pushed_size = _offsets(
-                function, policy, stack_objects, pushed_colors, pushes, kept
+                function, policy, stack_objects, pushed_colors, pushes, kept, analysis
             )
             # Alignment padding could still make a compact frame larger.
             if not compact or pushed_size <= frame_size:
@@ -639,6 +685,7 @@ def _profitable_spill_pushes(
     pushes: Sequence[CalleeSave],
     candidates: list[StackObject],
     dense: dict[StackObject, int],
+    analysis: _FrameAnalysis,
 ) -> list[StackObject]:
     """The `candidates` whose push saves bytes: not one whose reloads would
     need a 32-bit displacement at the top of the frame where they have an
@@ -664,7 +711,7 @@ def _profitable_spill_pushes(
             break
     if candidates and not policy.has_frame_pointer:
         offsets, _ = _offsets(
-            function, policy, stack_objects, colors, pushes, candidates
+            function, policy, stack_objects, colors, pushes, candidates, analysis
         )
         for index, slot in enumerate(candidates):
             if dense[slot] < _DISP8_LIMIT <= offsets[slot]:
@@ -741,6 +788,7 @@ def _offsets(
     colors: dict[StackObject, StackColor],
     pushes: Sequence[CalleeSave],
     spill_pushes: Sequence[StackObject],
+    analysis: _FrameAnalysis,
 ) -> tuple[dict[StackObject, int], int]:
     """The offset of every stack object but the incoming ones, and the frame
     size, with `pushes` and `spill_pushes` at the top. Changes nothing."""
@@ -798,7 +846,9 @@ def _offsets(
     # Alignment padding left behind, as [start, end) ranges a later, smaller
     # unit can take.
     holes: list[tuple[int, int]] = []
-    for unit in _by_density(function, units, colors, policy.has_frame_pointer):
+    for unit in _by_density(
+        function, units, colors, policy.has_frame_pointer, analysis
+    ):
         offset = _take_hole(holes, unit.size_bytes, unit.alignment)
         if offset is None:
             offset = _align_up(size, unit.alignment)

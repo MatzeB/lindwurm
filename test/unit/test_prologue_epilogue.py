@@ -427,7 +427,7 @@ def test_values_carried_round_loops_are_recognized_and_removed() -> None:
         patch("regalloc.regalloc._simplify_boundary_parameters"),
         patch(
             "x86.frame._pushes",
-            side_effect=lambda function, _policy: callee_saves(
+            side_effect=lambda function, _policy, _analysis: callee_saves(
                 function, spill_slots(function)
             ),
         ),
