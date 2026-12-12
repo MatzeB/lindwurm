@@ -170,7 +170,12 @@ and remain opaque to contents reconstruction. Frame layout colors their final
 regions separately from contents-SSA objects. Early LEAs do not access storage.
 `lifetime_calls.ll` covers calls with and without capture promises, early
 accesses, unmarked objects, derived and merged pointers, branch/loop regions,
-address observations and overlaps. `lifetime_region_fallback.mi` checks removed
+address observations and overlaps. `lifetime_throw.ll` throws through shared
+objects: cleanups that read their object and resume, nested invokes, a
+rethrow, storage reused behind a handler, loops entered again from a handler,
+and callees that leave the function while an escaped object is live. Its
+cases fail when the conflict rule checks only one direction or forgets what
+is live into a landing pad. `lifetime_region_fallback.mi` checks removed
 boundaries and moved direct accesses after the proof was recorded.
 `lifetime_scope_proof.mi` reverses the physical order of calls while
 preserving their state dependencies. Runtime checks use both frame policies.

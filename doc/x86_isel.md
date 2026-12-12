@@ -3907,7 +3907,8 @@ their stores and reloads, and frame lowering can restore on multiple region
 exits. Neither scheme can ignore an argument copy that already overwrites a
 callee-saved register at entry.
 
-Lifetime markers are accepted and ignored (no slot reuse). `unreachable` is
+Lifetime markers emit no code and let stack objects share storage
+(doc/x86_stack_coloring.md). `unreachable` is
 `ud2` (`TRAP`), a terminator without edges; `llvm.trap` is only accepted
 when its state result directly feeds `unreachable`, which provides its `ud2`.
 Pure operations may intervene in the unscheduled operation list. `llvm.invariant.start`

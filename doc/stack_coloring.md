@@ -129,12 +129,86 @@ nor supplies the separate `does_not_escape` guarantee. Address calculations
 can occur before the start because computing a pointer does not access the
 object. The guarantee gives indirect accesses no contents-SSA model.
 
-`regalloc/stack_lifetimes.py` rechecks balanced boundaries over the final CFG,
-then computes may-live regions to a fixed point, including loop backedges.
-Actual direct memory references extend the region if moved outside a marker.
-Colors must be disjoint at every scheduled operation, against every member
-already in the color. These colors stay separate from contents-SSA colors.
-Missing, inconsistent or unclosed final boundaries disable region sharing.
+`regalloc/stack_lifetimes.py` works on the final CFG in schedule order. It
+computes which objects may be dead and which may be live at each point, for
+all objects at once as bit sets, to a fixed point over loop backedges. Actual
+direct memory references extend a region if moved outside its markers.
+
+**The conflict rule.** Two objects conflict when one of them starts at a
+point where the other may be live. An object starts at an operation that
+makes it live where it may have been dead: its START, or a direct access
+outside its region. A slot joins a color only if it conflicts with none of
+the members, in either direction. This is the rule of LLVM's StackColoring.
+
+Being live at a common point is not a conflict. C++ cleanups make such
+points everywhere: the unwind paths of several temporaries meet in the block
+that resumes unwinding, where any of them may be live, but on each path only
+one. A rule that keeps apart what may be live at one point gives every
+temporary of a large static initializer its own storage.
+
+An object whose markers contradict each other shares nothing: one with a
+START where it may be live, an END where it may be dead, or no START at all.
+These colors stay separate from contents-SSA colors.
+
+### Why the conflict rule is sound
+
+A mistake here is a miscompile, so this is the whole argument.
+
+**At most one member of a color is live at any time.** Take one execution:
+a path through the final CFG, on which each object is dead or live at each
+point according to the events passed so far. All are dead at the entry.
+Suppose objects A and B of one color are both live at some time, and let A be
+the one that became live last. At that operation A went from dead to live, so
+it is a start of A, and B was live there. The analysis covers all paths, so B
+may be live at this start, and A and B conflict. That contradicts their
+sharing a color. Nothing in this depends on how or whether a path ends.
+
+**So a live object keeps its bytes.** They change only through accesses to
+the object itself or to another member, and the other members are dead:
+
+- Explicit accesses, and calls given the address, were checked before
+  selection to happen only where the object is live on every path. Where the
+  paths of A and B have met, neither may be accessed by name.
+- Direct accesses in the final code count as events, so one that moved out
+  of its region makes its object live there.
+- An access through an escaped address obeys the object's lifetime by LLVM's
+  rules: a store to a dead object is undefined, and a load gives poison.
+- Nothing moves an access across its own object's markers. They are ordered
+  effects that may modify the object, so memory disambiguation stops at them.
+  An access may move past the START of another object, but then its own object
+  is live at that START, and the two conflict.
+
+The cases that look dangerous:
+
+- **Calls that throw out of the function, `_Unwind_Resume`, `unreachable`.**
+  Their blocks have no successors, and an object may still be live at the
+  end. It owns its storage while the callee runs: nothing starts after it on
+  this path. The callee, an `atexit` handler behind `exit()` or another
+  thread can read it through an escaped address. Once the unwinder enters a
+  caller, the whole frame is gone. No END is needed, so a path may leave the
+  function with an object live.
+- **Landing pads.** The unwind edge of an invoke is an edge of the CFG, and
+  carries what was live at the call into the pad. An object that starts in a
+  handler while the cleanup still needs an older one conflicts with it.
+- **Addresses that escape.** Escape does not extend a lifetime. It matters
+  for address comparisons: two objects live together must have different
+  addresses, and they do, since such objects conflict. A comparison is
+  accepted only where the object is live throughout the block.
+- **Paths without markers.** An object used on some path before its START,
+  or with no markers, fails the proof before selection and keeps its own
+  storage.
+- **Functions that return twice.** A call that may jump back has an edge to
+  the dispatch block, `noreturn` ones included, and from there to the arrivals
+  (doc/returns_twice.md). The second return is a path of the CFG like any
+  other, and what was live at the jump is live into the arrival.
+- **Loops.** The argument is about executions, so it covers any number of
+  iterations. A region still open when its START comes round again is
+  rejected as contradictory.
+
+**What later passes must keep.** Layout gives the members one offset, so two
+objects no longer mean disjoint storage, as with every color (see "Coloring").
+Block merging profits: cleanups of different objects at one offset are the
+same code.
 
 ## Next steps
 

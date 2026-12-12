@@ -572,8 +572,8 @@ def x86_layout_frame(
     weighted by block frequency, the densest nearest the register that
     addresses them. By default, private contents-SSA objects with disjoint
     lifetimes share offsets. Opaque objects with proven scoped uses can
-    share separate region colors. Returning-twice calls and the
-    stack_coloring=False option disable both forms of sharing.
+    share separate region colors. stack_coloring=False disables both forms
+    of sharing.
     """
     assert not function.has_property(FRAME_LAYOUTED), "Frame is already laid out"
     if policy is None:

@@ -2489,9 +2489,11 @@ lifetime-region colors, after state-SSA validation and a final CFG check. Left:
   A materialized address currently prevents promotion even if its uses do not
   escape; indirect loads/stores need to participate in the contents model.
 - Extend lifetime reuse beyond pointer casts, byte offsets, direct memory
-  uses and explicitly noncapturing calls. Pointer phis, invokes, unknown calls
-  and address observations currently fall back. Preserve the complete scoped
-  use proof when broadening coverage; freely moved LEAs are safe only because
+  uses, calls and invokes. Inline assembly that may capture, partial extents
+  and comparisons in a block with a boundary of the object fall back. So do
+  regions left open on a returning path, which the conflict rule itself would
+  allow (`doc/stack_coloring.md`, "Why the conflict rule is sound"). Preserve
+  the complete scoped use proof when broadening coverage; freely moved LEAs are safe only because
   every indirect memory user stays ordered inside a region. Missing or
   inconsistent lifetime information must retain the conservative fallback.
 - Improve packing only where measurements justify it: contents merge operands
