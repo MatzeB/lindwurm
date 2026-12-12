@@ -77,14 +77,14 @@ func @Ack {
 // 	leal	-1(%rax), %esi
 // 	movq	%r15, %rdi
 // 	callq	Ack@PLT
-// .LBB0_4:
 // 	decl	%r15d
 // 	jne	.LBB0_2
 // 	jmp	.LBB0_6
 // 	.p2align	4
 // .LBB0_5:
 // 	movl	$1, %eax
-// 	jmp	.LBB0_4
+// 	decl	%r15d
+// 	jne	.LBB0_2
 // .LBB0_6:
 // 	incl	%eax
 // 	popq	%r15

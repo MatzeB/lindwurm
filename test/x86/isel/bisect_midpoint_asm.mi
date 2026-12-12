@@ -58,7 +58,6 @@ func @bisect_midpoint {
 // 	.p2align	6,,28
 // .LBB0_1:
 // 	leaq	(%rdi,%rax,4), %rsi
-// .LBB0_2:
 // 	movq	%rsi, %rax
 // 	subq	%rdi, %rax
 // 	cmpq	$64, %rax
@@ -69,7 +68,10 @@ func @bisect_midpoint {
 // 	jae	.LBB0_1
 // 	leaq	(%rdi,%rax,4), %rdi
 // 	addq	$4, %rdi
-// 	jmp	.LBB0_2
+// 	movq	%rsi, %rax
+// 	subq	%rdi, %rax
+// 	cmpq	$64, %rax
+// 	ja	.LBB0_3
 // .LBB0_5:
 // 	movq	%rdi, %rax
 // 	retq

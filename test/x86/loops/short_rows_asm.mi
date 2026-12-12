@@ -156,7 +156,6 @@ func @matvec {
 // 	movslq	(%rsi,%r10,4), %rbx
 // 	vfmadd231sd	(%rcx,%rbx,8), %xmm1, %xmm0
 // 	leaq	1(%r10), %rbx
-// .LBB0_2:
 // 	subq	%r11, %r10
 // 	cmpq	$-2, %r10
 // 	ja	.LBB0_4
@@ -187,7 +186,10 @@ func @matvec {
 // 	testb	$1, %bl
 // 	jne	.LBB0_1
 // 	movq	%r10, %rbx
-// 	jmp	.LBB0_2
+// 	subq	%r11, %r10
+// 	cmpq	$-2, %r10
+// 	ja	.LBB0_4
+// 	jmp	.LBB0_3
 // .LBB0_8:
 // 	popq	%rbx
 // 	.cfi_def_cfa_offset 8

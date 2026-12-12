@@ -248,7 +248,6 @@ func @copy_entries {
 // 	.p2align	6,,37
 // .LBB2_1:
 // 	movq	%r9, 8(%r8)
-// .LBB2_2:
 // 	incq	%rax
 // 	cmpq	%rax, %rdx
 // 	je	.LBB2_5
@@ -260,7 +259,9 @@ func @copy_entries {
 // 	testb	$1, %al
 // 	je	.LBB2_1
 // 	movq	%r9, (%r8)
-// 	jmp	.LBB2_2
+// 	incq	%rax
+// 	cmpq	%rax, %rdx
+// 	jne	.LBB2_3
 // .LBB2_5:
 // 	retq
 // 	.cfi_endproc

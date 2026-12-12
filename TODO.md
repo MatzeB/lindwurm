@@ -1291,8 +1291,10 @@ From the Genoa round of the plain build (`codex11_llvm_ts_leads`; numbers in
   in both successors and a layout that uses the two copies, and our join
   has five instructions, since placement hoists the `and` with 29 that
   both successors share into it.
-  The design for conditional tails is in doc/tail_duplication.md,
-  "Conditional tails: a design".
+  After layout, conditional tails of up to six instructions are now copied
+  into predecessors that jump to them (doc/tail_duplication.md,
+  "Conditional tails after layout"); the early design, which also gets the
+  copies placed, is in "Conditional tails before allocation: a design".
 - **siod and enc-3des: Genoa losses do not reproduce as stable Intel
   aggregate losses.** siod changes sign across offsets, while enc-3des
   stays near parity despite extra instructions. Keep siod's timing

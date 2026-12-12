@@ -1488,6 +1488,14 @@ def main(argv: list[str] | None = None) -> None:
         "epilogue, into the predecessors jumping there (0: none)",
     )
     parser.add_argument(
+        "--branch-tail-duplication",
+        type=int,
+        metavar="N",
+        help="after layout, copy blocks in loops that end in a "
+        "conditional branch, of at most N instructions, into the frequent "
+        "predecessors jumping there (0: none)",
+    )
+    parser.add_argument(
         "--common-tails",
         type=int,
         metavar="N",
@@ -1775,6 +1783,7 @@ def main(argv: list[str] | None = None) -> None:
             static_relocation=args.relocation_model == "static",
             early_tail_duplication=args.early_tail_duplication,
             tail_duplication=args.tail_duplication,
+            branch_tail_duplication=args.branch_tail_duplication,
             early_tail_duplication_frame_frequency=(
                 args.early_tail_duplication_frame_frequency
             ),

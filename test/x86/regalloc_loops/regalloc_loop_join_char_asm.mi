@@ -159,6 +159,7 @@ func @scan {
 // .LBB0_4:
 // 	testl	%r10d, %r10d
 // 	je	.LBB0_14
+// .LBB0_5:
 // 	cmpl	%r15d, %r10d
 // 	je	.LBB0_11
 // 	movq	lower@GOTPCREL(%rip), %r9
@@ -170,7 +171,9 @@ func @scan {
 // 	testb	%r10b, %r10b
 // 	js	.LBB0_4
 // 	movzbl	(%r9,%r10), %r10d
-// 	jmp	.LBB0_4
+// 	testl	%r10d, %r10d
+// 	jne	.LBB0_5
+// 	jmp	.LBB0_14
 // 	.p2align	4
 // .LBB0_10:
 // 	movzbl	-192(%rdx,%r10), %r10d

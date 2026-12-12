@@ -86,7 +86,6 @@ func @scan {
 // 	jmp	.LBB0_4
 // .LBB0_1:
 // 	movzwl	(%rbx), %eax
-// .LBB0_2:
 // 	movswl	%ax, %eax
 // 	testl	%eax, %ecx
 // 	je	.LBB0_8
@@ -108,7 +107,10 @@ func @scan {
 // 	movq	8(%rsp), %rdx
 // 	movl	(%rsp), %ecx
 // 	xorl	%eax, %eax
-// 	jmp	.LBB0_2
+// 	movswl	%ax, %eax
+// 	testl	%eax, %ecx
+// 	jne	.LBB0_3
+// 	jmp	.LBB0_8
 // .LBB0_7:
 // 	xorl	%eax, %eax
 // 	addq	$16, %rsp

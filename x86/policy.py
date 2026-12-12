@@ -150,6 +150,12 @@ class X86Policy:
     # where the count includes the epilogue. 0 copies nothing.
     early_tail_duplication: int = 3
     tail_duplication: int = 2
+    # After layout, copy a block in a loop that ends in a conditional
+    # branch, of at most this many instructions with the branch, into the
+    # predecessors that jump to it and run at least `branch_tail_share`
+    # times as often (scheduler/tail_duplication.py). 0 copies nothing.
+    branch_tail_duplication: int = 6
+    branch_tail_share: float = 0.25
     # Keep one copy of blocks that emit the same instructions and lead to
     # the same blocks (scheduler/block_merging.py).
     merge_blocks: bool = True

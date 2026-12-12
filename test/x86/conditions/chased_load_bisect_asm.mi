@@ -65,7 +65,6 @@ func @gallop_bisect {
 // 	.p2align	6,,32
 // .LBB0_1:
 // 	leaq	(%rdi,%rax,4), %rsi
-// .LBB0_2:
 // 	movq	%rsi, %rax
 // 	subq	%rdi, %rax
 // 	sarq	$2, %rax
@@ -77,7 +76,11 @@ func @gallop_bisect {
 // 	jae	.LBB0_1
 // 	leaq	(%rdi,%rax,4), %rdi
 // 	addq	$4, %rdi
-// 	jmp	.LBB0_2
+// 	movq	%rsi, %rax
+// 	subq	%rdi, %rax
+// 	sarq	$2, %rax
+// 	cmpq	$16, %rax
+// 	jg	.LBB0_3
 // .LBB0_5:
 // 	movq	%rdi, %rax
 // 	retq

@@ -203,7 +203,6 @@ func @regions {
 // .LBB4_1:
 // 	movq	$13, (%rsp)
 // 	movq	(%rsp), %rdx
-// .LBB4_2:
 // 	addq	%rdx, %rax
 // 	incl	%ecx
 // 	cmpl	%esi, %ecx
@@ -213,7 +212,10 @@ func @regions {
 // 	je	.LBB4_1
 // 	movq	$11, (%rsp)
 // 	movq	(%rsp), %rdx
-// 	jmp	.LBB4_2
+// 	addq	%rdx, %rax
+// 	incl	%ecx
+// 	cmpl	%esi, %ecx
+// 	jb	.LBB4_3
 // .LBB4_5:
 // 	addq	$24, %rsp
 // 	.cfi_def_cfa_offset 8

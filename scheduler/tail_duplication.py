@@ -1,6 +1,7 @@
 """
 Tail duplication: a copy of a small block that leaves the function, or after
-layout one that jumps on, in place of each jump to it.
+layout one that jumps on or ends in a conditional branch, in place of each
+jump to it.
 
 ## Interface
 
@@ -55,6 +56,17 @@ The separate size budget counts emitted instructions. Jump tables and
 addressed tail blocks stay in place. Shared landing labels retain assigned
 register homes; lazy SSA construction repairs definitions used beyond the
 copies, including reads before the copied definitions on loop backedges.
+
+`duplicate_branch_tails(function, clone_properties, limit, share)` runs
+after `layout_blocks()` as well. It copies a block inside a loop that ends
+in a two-way conditional branch and holds at most `limit` instructions into
+each predecessor that jumps to it, directly or through forwarded jump-only
+blocks, does not have it next, and runs at least `share` times as often as
+the block (`analysis/block_frequency.py`). The copy's branch gets edges to
+both successors; emission branches to the more probable one and jumps to
+the other. Values the block defines and uses beyond it are repaired as for
+computed-goto tails. The entry, landing pads, addressed blocks and blocks
+that branch to themselves stay.
 
 Why, where it runs, and the limits: doc/tail_duplication.md.
 """
@@ -413,6 +425,65 @@ def duplicate_return_blocks(
             continue
         for predecessor, values in predecessors:
             _copy_into(block, predecessor, values, clone_properties)
+        if not block.ins:
+            _remove_block(function, block)
+
+
+def duplicate_branch_tails(
+    function: MIFunction,
+    clone_properties: CloneProperties,
+    limit: int,
+    share: float,
+) -> None:
+    """After layout, copy each small block in a loop that ends in a two-way
+    conditional branch into the predecessors that jump to it, where it does
+    not come next, and run at least `share` times as often as it (see the
+    module documentation)."""
+    assert function.has_property(BLOCKS_LAYOUTED)
+    if limit <= 0:
+        return
+    entry = function.entry()
+    following = dict(pairwise(emitted_blocks(function.blocks[:-1])))
+    forward = forwarding_blocks(function)
+    loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
+    frequency = compute_block_frequencies(
+        loops, mir_branch_probabilities(loops)
+    ).frequency
+    for block in list(function.blocks):
+        if (
+            block is entry
+            or block.parent is None
+            or is_landing_pad(block)
+            or is_abnormal_entry(block)
+            or block_address(block) is not None
+            or block not in loops.node2loop
+            or loops.node2loop[block].depth == 0
+            or _shape(block) is not ControlFlowShape.CONDITIONAL
+            or len(block.outs) != 2
+            or any(edge.dest is block for edge in block.outs)
+            or block.terminator().results
+            or instruction_count(block) > limit
+        ):
+            continue
+        threshold = share * frequency(block)
+        predecessors = [
+            (predecessor, values)
+            for predecessor, values in _jump_predecessors(block, forward)
+            if frequency(predecessor) >= threshold
+            # A predecessor that falls into the block saves nothing.
+            and following.get(predecessor) is not block
+        ]
+        if not predecessors:
+            continue
+        if not _clonable(block, clone_properties):
+            continue
+        contained = _self_contained(block)
+        copies = [
+            (predecessor, _copy_into(block, predecessor, values, clone_properties))
+            for predecessor, values in predecessors
+        ]
+        if not contained:
+            _repair_tail_uses(function, block, copies)
         if not block.ins:
             _remove_block(function, block)
 

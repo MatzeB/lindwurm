@@ -250,7 +250,40 @@ frequencies, and the small late limit keeps it cheap. Jump-only blocks that
 an edge passes through stay for their other predecessors; layout forwards
 or removes them as before.
 
-## Conditional tails: a design
+## Conditional tails after layout
+
+`duplicate_branch_tails()` copies a small block inside a loop that ends in
+a two-way conditional branch into the predecessors that reach it with a
+jump that layout left taken. Two folly shapes call for it. In a scan loop
+whose continue path jumps to a latch shared with another path, the latch
+test (`cmp; jne header`) is copied into the continue path, which then
+branches back once per iteration instead of jumping to the latch and
+branching from there. In a loop whose join tests a value and branches to
+the header or out, the copy lets each path branch on its own.
+
+**Where in the pipeline.** After allocation and after layout, before the
+jump-tail copies of "After layout". Before layout, a predecessor that ends
+in a jump to the block may well fall into it once laid out: in a chain of
+`if (x[i] != -1) {...}` tests, each then-arm falls into the next test, and
+copies made there only moved the taken branch to the other path, adding
+taken branches where layout would have had none. After layout the jump is
+known to be taken, and the copy never adds one. After allocation, the
+values the predecessor passes sit in the registers of the block's
+arguments, as for the other late copies. Values the block defines and its
+successors use are repaired with the lazy SSA construction of
+"Computed-goto dispatch tails".
+
+**Cost model.** A predecessor that jumped ran the jump, then the block's
+branch; its copy runs the branch, which emission points at the more
+probable successor, and a jump to the other one unless that comes next. The
+path to the more probable successor loses one taken branch, the other path
+keeps its count, and neither runs more instructions. What grows is code:
+the block's size per copy. The limit counts the block's emitted
+instructions, the branch included; a predecessor runs at least a quarter as
+often as the block, so cold paths keep jumping to the original. Only blocks
+inside loops are copied, where the saved jump repeats.
+
+## Conditional tails before allocation: a design
 
 Not implemented. VersaBench 8b10b's `calc` shows the case: two table
 lookups, each tested; the paths of the first test meet in a join that
@@ -322,8 +355,9 @@ counts and taken branches on the suites first.
 
 ## Not done
 
-- **Other successor shapes.** Conditional tails (see "Conditional tails: a
-  design") and general switch-table dispatches are not copied. The
+- **Other successor shapes.** Conditional tails are copied only after
+  layout (see "Conditional tails before allocation: a design" for the early
+  form), and general switch-table dispatches are not copied. The
   computed-goto SSA repair does not by itself provide table remapping or a
   profitability policy for them.
 - **Frequency-based decisions in layout.** LLVM's `MachineBlockPlacement`

@@ -108,7 +108,6 @@ func @cold_loop_arms {
 // 	vaddsd	%xmm2, %xmm0, %xmm2
 // 	xorl	%r14d, %r14d
 // 	.p2align	4
-// .LBB0_4:
 // 	vmulsd	%xmm2, %xmm2, %xmm3
 // 	vucomisd	%xmm3, %xmm3
 // 	jp	.LBB0_8
@@ -124,7 +123,9 @@ func @cold_loop_arms {
 // 	vmovups	(%rsp), %xmm0
 // 	vaddsd	.Lconst.cold_loop_arms.f64.3ff0000000000000(%rip), %xmm0, %xmm2
 // 	incl	%r14d
-// 	jmp	.LBB0_4
+// 	vmulsd	%xmm2, %xmm2, %xmm3
+// 	vucomisd	%xmm3, %xmm3
+// 	jnp	.LBB0_5
 // .LBB0_8:
 // 	vucomisd	%xmm2, %xmm2
 // 	jnp	.LBB0_5

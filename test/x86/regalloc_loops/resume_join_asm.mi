@@ -239,9 +239,9 @@ func @resume_cold scheduled {
 // 	xorl	%eax, %eax
 // 	movq	64(%rsp), %rdx
 // 	.p2align	4
-// .LBB0_5:
 // 	cmpl	%ecx, %eax
 // 	jge	.LBB0_9
+// .LBB0_6:
 // 	incl	%eax
 // 	movl	16(%rsp), %r9d
 // 	movl	20(%rsp), %r10d
@@ -283,7 +283,8 @@ func @resume_cold scheduled {
 // 	xorl	%r13d, %ebp
 // 	addl	%ebp, %esi
 // 	incl	%eax
-// 	jmp	.LBB0_5
+// 	cmpl	%ecx, %eax
+// 	jl	.LBB0_6
 // .LBB0_9:
 // 	movl	%edi, %eax
 // 	movl	%esi, %ecx

@@ -5,7 +5,9 @@
 // search, which jumps, and the scan falls through the latch into the outer
 // header, which the latch tops. The scan's empty-range test falls into the
 // scan, whose latch gives way to it, and branches to the empty case at the
-// end, as llc lays it out.
+// end, as llc lays it out. After layout, the jumps left to the search's
+// test, the scan's test and the outer latch take copies of them
+// (doc/tail_duplication.md, "Conditional tails after layout").
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -161,7 +163,6 @@ func @sweep {
 // 	.p2align	6,,33
 // .LBB0_1:
 // 	leaq	(%r15,%r11,4), %r14
-// .LBB0_2:
 // 	movq	%r14, %r11
 // 	subq	%r15, %r11
 // 	sarq	$2, %r11
@@ -173,14 +174,17 @@ func @sweep {
 // 	jae	.LBB0_1
 // 	leaq	(%r15,%r11,4), %r15
 // 	addq	$4, %r15
-// 	jmp	.LBB0_2
+// 	movq	%r14, %r11
+// 	subq	%r15, %r11
+// 	sarq	$2, %r11
+// 	cmpq	$32, %r11
+// 	jg	.LBB0_3
 // 	.p2align	4
-// 	.p2align	6,,29
 // .LBB0_5:
 // 	movq	%r14, %r11
-// .LBB0_6:
 // 	cmpq	%r11, %r15
 // 	je	.LBB0_18
+// 	.p2align	6,,17
 // .LBB0_7:
 // 	cmpl	%r12d, (%r15)
 // 	jae	.LBB0_10
@@ -231,11 +235,17 @@ func @sweep {
 // 	.p2align	4
 // .LBB0_17:
 // 	movq	%rcx, %r11
-// 	jmp	.LBB0_6
+// 	cmpq	%r11, %r15
+// 	jne	.LBB0_7
 // 	.p2align	4
 // .LBB0_18:
 // 	movq	%r11, %r15
-// 	jmp	.LBB0_10
+// 	subq	%rdi, %r15
+// 	sarq	$2, %r15
+// 	addq	%r15, %r10
+// 	incl	%r8d
+// 	cmpl	%edx, %r8d
+// 	jb	.LBB0_11
 // .LBB0_19:
 // 	movq	%r10, %rax
 // 	popq	%rcx

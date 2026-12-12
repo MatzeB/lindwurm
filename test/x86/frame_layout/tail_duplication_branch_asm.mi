@@ -1,0 +1,72 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// After layout, a jump to a small block in a loop that ends in a
+// conditional branch takes a copy of it (doc/tail_duplication.md,
+// "Conditional tails after layout"). Both paths through the body meet in
+// the latch; the plain path falls into it, the escape path jumped there and
+// now tests for the end itself, branching straight back to the header.
+// The copy's pointer increment feeds the header, which the SSA repair
+// reaches through the copies.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @count(ptr, ptr)
+}
+g = import generic
+func @count {
+  ^entry(%0:state, %p:llvm<ptr>, %end:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i8> = g.iconst [92]
+    %3:llvm<i64> = g.iconst [7]
+    %4:llvm<i64> = g.iconst [1]
+    g.br
+    > ^header %0, %p, %1
+  ^header(%5:state, %q:llvm<ptr>, %sum:llvm<i64>):
+    %c:llvm<i8>, %6:state = g.load [align=1] %q, %5
+    %slash:llvm<i1> = g.icmp [pred=$g.eq] %c, %2
+    g.br [probabilities=(0x40000000, 0x40000000)] %slash
+    > ^escape %6
+    > ^plain %6
+  ^escape(%7:state):
+    %e:llvm<i64> = g.add %sum, %3
+    g.br
+    > ^latch %7, %e
+  ^plain(%8:state):
+    %z:llvm<i64> = g.zext %c
+    %s:llvm<i64> = g.add %sum, %z
+    g.br
+    > ^latch %8, %s
+  ^latch(%9:state, %sum.next:llvm<i64>):
+    %next:llvm<ptr> = g.ptr_add %q, %4
+    %more:llvm<i1> = g.icmp [pred=$g.ne] %next, %end
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^header %9, %next, %sum.next
+    > ^exit %9
+  ^exit(%10:state):
+    g.return
+    > ^abi_exit %10, %sum.next
+  ^abi_exit(%11:state, %12:llvm<i64>):
+}
+// ```output
+// count:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	jmp	.LBB0_3
+// 	.p2align	4
+// 	.p2align	6,,22
+// .LBB0_1:
+// 	addq	%rcx, %rax
+// 	incq	%rdi
+// 	cmpq	%rsi, %rdi
+// 	je	.LBB0_5
+// .LBB0_3:
+// 	movzbl	(%rdi), %ecx
+// 	cmpb	$92, %cl
+// 	jne	.LBB0_1
+// 	addq	$7, %rax
+// 	incq	%rdi
+// 	cmpq	%rsi, %rdi
+// 	jne	.LBB0_3
+// .LBB0_5:
+// 	retq
+// 	.cfi_endproc
+// ```

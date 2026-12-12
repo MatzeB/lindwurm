@@ -435,6 +435,7 @@ func @pairs {
 // 	vpextrq	$1, %xmm2, %rcx
 // 	testq	%rcx, %rcx
 // 	je	.LBB0_3
+// .LBB0_2:
 // 	vextracti128	$1, %ymm3, %xmm2
 // 	vmovhps	%xmm2, 24(%rdi,%rax,8)
 // .LBB0_3:
@@ -568,7 +569,10 @@ func @pairs {
 // 	vextracti128	$1, %ymm3, %xmm12
 // 	vmovq	%xmm12, %rcx
 // 	movq	%rcx, 16(%rdi,%rax,8)
-// 	jmp	.LBB0_1
+// 	vpextrq	$1, %xmm2, %rcx
+// 	testq	%rcx, %rcx
+// 	jne	.LBB0_2
+// 	jmp	.LBB0_3
 // .LBB0_30:
 // 	vzeroupper
 // 	retq

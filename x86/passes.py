@@ -64,6 +64,7 @@ from scheduler.schedule import (
     schedule_function,
 )
 from scheduler.tail_duplication import (
+    duplicate_branch_tails,
     duplicate_indirect_branches,
     duplicate_jump_targets,
     duplicate_return_blocks,
@@ -222,6 +223,14 @@ def x86_merge_identical_blocks(
             make_jump,
         )
     merge_identical_blocks(function, partial(unwind_entry_states, function), tails)
+
+
+def x86_duplicate_branch_tails(function: MIFunction, limit: int, share: float) -> None:
+    """After layout, copy each small block in a loop that ends in a
+    conditional branch into the predecessors that jump to it and run at
+    least `share` times as often."""
+    duplicate_branch_tails(function, clone_properties, limit, share)
+    localize_unallocated_arbitrary(function)
 
 
 def x86_duplicate_jump_targets(function: MIFunction, limit: int) -> None:
@@ -419,6 +428,7 @@ class X86PipelineOptions:
     section_options: SectionOptions = field(default_factory=SectionOptions)
     early_tail_duplication: int | None = None
     tail_duplication: int | None = None
+    branch_tail_duplication: int | None = None
     early_tail_duplication_frame_frequency: float | None = None
     common_tails: int | None = None
     common_tail_frequency: float | None = None
@@ -689,6 +699,13 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
                 ),
             ),
             _mir_stage(
+                x86_duplicate_branch_tails,
+                arguments=lambda state: (
+                    state.policy.branch_tail_duplication,
+                    state.policy.branch_tail_share,
+                ),
+            ),
+            _mir_stage(
                 x86_duplicate_jump_targets,
                 arguments=lambda state: (state.policy.tail_duplication,),
             ),
@@ -745,6 +762,8 @@ def configured_policy(ctx: X86PipelineOptions, policy: X86Policy) -> X86Policy:
         policy = replace(policy, early_tail_duplication=ctx.early_tail_duplication)
     if ctx.tail_duplication is not None:
         policy = replace(policy, tail_duplication=ctx.tail_duplication)
+    if ctx.branch_tail_duplication is not None:
+        policy = replace(policy, branch_tail_duplication=ctx.branch_tail_duplication)
     if ctx.early_tail_duplication_frame_frequency is not None:
         policy = replace(
             policy,

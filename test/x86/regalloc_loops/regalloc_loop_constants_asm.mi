@@ -117,13 +117,14 @@ func @walk {
 // 	movq	%rax, %rsi
 // 	callq	*24(%rax)
 // 	movq	%r15, last_tag(%rip)
-// 	jmp	.LBB0_7
+// 	testq	%rax, %rax
+// 	jne	.LBB0_8
+// 	jmp	.LBB0_9
 // 	.p2align	4
 // .LBB0_5:
 // 	btl	%ecx, %ebx
 // 	jae	.LBB0_2
 // 	movq	(%rax), %rax
-// .LBB0_7:
 // 	testq	%rax, %rax
 // 	je	.LBB0_9
 // .LBB0_8:

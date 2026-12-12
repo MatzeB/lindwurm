@@ -59,7 +59,7 @@ func @lower_bound {
 // .LBB0_1:
 // 	retq
 // 	.p2align	4
-// 	.p2align	6,,39
+// 	.p2align	6,,23
 // .LBB0_2:
 // 	movq	%rcx, %rsi
 // 	testq	%rcx, %rcx
@@ -73,7 +73,10 @@ func @lower_bound {
 // 	addq	$4, %rax
 // 	notq	%rcx
 // 	addq	%rsi, %rcx
-// 	jmp	.LBB0_2
+// 	movq	%rcx, %rsi
+// 	testq	%rcx, %rcx
+// 	jg	.LBB0_3
+// 	jmp	.LBB0_1
 // 	.cfi_endproc
 // ```
 func @tree_find {

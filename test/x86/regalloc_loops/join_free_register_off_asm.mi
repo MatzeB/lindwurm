@@ -220,7 +220,10 @@ func @cols scheduled {
 // 	movq	%rax, (%rsp)
 // 	movq	%rdi, %rdx
 // 	movq	32(%rsp), %rcx
-// 	jmp	.LBB0_6
+// 	movq	16(%rsp), %rdi
+// 	cmpq	(%rsp), %rdi
+// 	jg	.LBB0_7
+// 	jmp	.LBB0_10
 // 	.p2align	4
 // .LBB0_2:
 // 	addq	56(%rsp), %rdx
@@ -282,10 +285,10 @@ func @cols scheduled {
 // 	addq	$8, %rdi
 // 	cmpq	(%rsp), %rdi
 // 	jne	.LBB0_5
-// .LBB0_6:
 // 	movq	16(%rsp), %rdi
 // 	cmpq	(%rsp), %rdi
 // 	jle	.LBB0_10
+// .LBB0_7:
 // 	movq	%rdi, %rax
 // 	movq	%rdx, %rdi
 // 	movq	(%rsp), %rdx

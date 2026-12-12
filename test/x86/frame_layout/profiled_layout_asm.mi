@@ -332,7 +332,9 @@ func @latch_profiled_75 profiled {
 // 	cmpq	$0, (%rdi,%rax,8)
 // 	je	.LBB6_1
 // 	movq	$1, (%rdi,%rax,8)
-// 	jmp	.LBB6_1
+// 	incq	%rax
+// 	cmpq	%rax, %rsi
+// 	jne	.LBB6_2
 // .LBB6_4:
 // 	retq
 // 	.cfi_endproc
@@ -376,7 +378,6 @@ func @latch_short_profiled_75 profiled {
 // .LBB7_1:
 // 	cmpq	$0, (%rdi,%rax,8)
 // 	jne	.LBB7_3
-// .LBB7_2:
 // 	incq	%rax
 // 	cmpq	%rax, %rsi
 // 	je	.LBB7_4
@@ -384,7 +385,9 @@ func @latch_short_profiled_75 profiled {
 // 	.p2align	4
 // .LBB7_3:
 // 	movq	$1, (%rdi,%rax,8)
-// 	jmp	.LBB7_2
+// 	incq	%rax
+// 	cmpq	%rax, %rsi
+// 	jne	.LBB7_1
 // .LBB7_4:
 // 	retq
 // 	.cfi_endproc

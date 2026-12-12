@@ -47,6 +47,31 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-12 06:13 UTC on `64d119c2e` — Conditional tails copied after layout
+
+DynamoRIO counts, base `64d119c2e` (loop rotation and the line-run option)
+against `--branch-tail-duplication=3` and `=6`, folly plain and PGO+ThinLTO,
+default plain, cpython plain. Taken branches are taken `jcc` plus direct
+`jmp`; static code excludes alignment padding.
+
+| suite | jmp t3 | jmp t6 | taken t3 | taken t6 | code t3 | code t6 |
+|---|---|---|---|---|---|---|
+| folly plain | −8.7% | −16.0% | −19M | −41M | +0.3% | +1.0% |
+| folly PGO | −9.5% | −14.2% | −9M | −19M | +0.3% | +0.7% |
+| default | −13.0% | −14.8% | −51M | −66M | +0.8% | +1.1% |
+| cpython | −1.5% | −8.9% | −94M | −427M | +0.3% | +0.7% |
+
+Executed instructions −0.03% to −0.34%; executed moves and RSP stores
+unchanged. No workload gains taken branches at either limit (largest
++0.1M); cpython unpack-list/tuple −14% taken, folly iobuf −3.7%. Limit 6
+became the default.
+
+The first version copied before layout. It cut more jumps, but layout
+let many of those predecessors fall through, and the copies moved taken
+branches to the other path: ReedSolomon +403M taken at limit 3 (base
+405M), nussinov +500M and fannkuch +199M at limit 6, default +1.15G taken
+in all at limit 6.
+
 ## 2026-12-11 02:12 UTC `478b67984` — imagecodecs PNG decoding: llpc ahead of llc
 
 Why `imagecodecs/png-read`, `png-errors` and `png-image` run faster with
