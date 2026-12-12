@@ -135,10 +135,8 @@ pub fn call_reloads(env: &mut Env) {
     let cx = &*env.cx;
     let function: &MIFunction = &*env.function;
     let blocks: Vec<BlockId> = function.blocks(cx).to_vec();
-    let mut entries: IdMap<BlockId, Reads> = blocks
-        .iter()
-        .map(|&b| (b, (HashSet::default(), HashMap::default())))
-        .collect();
+    let mut entries: IdMap<BlockId, Reads> = blocks.iter().map(|&b| (b, Vec::new())).collect();
+    let mut table = ReadTable::new(cx);
     let entry = function.entry(cx).expect("an entry block");
     let mut order = cfg_rpo(cx, entry);
     order.reverse();
@@ -147,14 +145,8 @@ pub fn call_reloads(env: &mut Env) {
     for _ in 0..CALL_RELOAD_ROUNDS {
         let mut changed = false;
         for &block in &order {
-            let reads = reads_before_call(cx, &env.ctx, block, &entries, None);
-            let (old_reads, old_weights) = &entries[&block];
-            if reads.0 != *old_reads
-                || reads.1.iter().any(|(value, &weight)| {
-                    (weight - old_weights.get(value).copied().unwrap_or(0.0)).abs()
-                        > 1e-6 * (1.0 + weight)
-                })
-            {
+            let reads = reads_before_call(cx, &env.ctx, block, &entries, &mut table, None);
+            if reads_changed(&entries[&block], &reads) {
                 changed = true;
             }
             entries.insert(block, reads);
@@ -171,6 +163,7 @@ pub fn call_reloads(env: &mut Env) {
             &env.ctx,
             block,
             &entries,
+            &mut table,
             Some((&mut reloads, &mut positions)),
         );
     }
@@ -222,12 +215,25 @@ pub fn call_reloads(env: &mut Env) {
     env.ctx.dominators = Some(dominators);
 }
 
+/// Whether `new` reads other values than `old`, or a reload weight of `new` differs from the old
+/// one (0 if none) by more than the tolerance. Both are sorted by value.
+fn reads_changed(old: &Reads, new: &Reads) -> bool {
+    if old.len() != new.len() || old.iter().zip(new).any(|(a, b)| a.0 != b.0) {
+        return true;
+    }
+    old.iter().zip(new).any(|(&(_, old_weight), &(_, weight))| {
+        weight.is_some_and(|weight| {
+            (weight - old_weight.unwrap_or(0.0)).abs() > 1e-6 * (1.0 + weight)
+        })
+    })
+}
+
 /// Rounds of `call_reloads` at most, for the reload weights around loops.
 const CALL_RELOAD_ROUNDS: usize = 16;
 
-/// The values read before any call, and for those with a read that needs the value in a
+/// The values read before any call, by id, and for those with a read that needs the value in a
 /// register, how often a reload for it would run.
-type Reads = (HashSet<ValueId>, HashMap<ValueId, f64>);
+type Reads = Vec<(ValueId, Option<f64>)>;
 
 /// The blocks reachable from each block, for `later_call_reloads` under the call-exchange
 /// experiments (Python `_reachable_blocks`): a set as large as the function for each block,
@@ -276,64 +282,64 @@ fn reads_before_call(
     ctx: &RegAllocContext,
     block: BlockId,
     entries: &IdMap<BlockId, Reads>,
+    table: &mut ReadTable,
     mut record: Option<(
         &mut OrderedMap<ValueId, Vec<(BlockId, usize, f64, f64)>>,
         &mut HashMap<OperationId, usize>,
     )>,
 ) -> Reads {
-    let mut reads: HashSet<ValueId> = HashSet::default();
-    let mut in_register: HashMap<ValueId, f64> = HashMap::default();
+    table.clear();
     let w = weight(ctx, block);
     for &edge in cx.block(block).outgoing() {
         let dest = cx.edge(edge).dest;
-        let (later, later_in_register) = &entries[&dest];
-        reads.extend(later.iter().copied());
-        reads.extend(
-            cx.edge(edge)
-                .operands()
-                .iter()
-                .map(|&o| value_of_operand(cx, o)),
-        );
+        for &(value, _) in &entries[&dest] {
+            table.read(value);
+        }
+        for &operand in cx.edge(edge).operands() {
+            table.read(value_of_operand(cx, operand));
+        }
         let dest_weight = weight(ctx, dest);
         let share = if dest_weight > 0.0 {
             super::operation::edge_weight(cx, ctx, edge) / dest_weight
         } else {
             0.0
         };
-        for (&value, &reload_weight) in later_in_register {
-            *in_register.entry(value).or_insert(0.0) += reload_weight * share;
+        for &(value, reload_weight) in &entries[&dest] {
+            if let Some(reload_weight) = reload_weight {
+                table.add_in_register(value, reload_weight * share);
+            }
         }
     }
-    for reload_weight in in_register.values_mut() {
-        *reload_weight = reload_weight.min(w);
-    }
+    table.bound_in_register(w);
     let operations = cx.block(block).operations();
     for index in (0..operations.len()).rev() {
         let operation = operations[index];
-        for r in cx.operation(operation).results() {
-            reads.remove(r);
-            in_register.remove(r);
+        for &r in cx.operation(operation).results() {
+            table.remove(r);
         }
         if opcode_of(cx, operation).is_some_and(|opcode| opcode.info().has_trait(traits::IS_CALL)) {
             if let Some((reloads, positions)) = record.as_mut() {
                 positions.insert(operation, index);
                 // Value order of Python's set iteration is irrelevant: only the totals are used.
-                for &value in &reads {
+                for (value, in_register) in table.reads() {
                     reloads.get_or_insert_with(value, Vec::new).push((
                         block,
                         index,
                         w,
-                        in_register.get(&value).copied().unwrap_or(0.0),
+                        in_register.unwrap_or(0.0),
                     ));
                 }
             }
-            reads.clear();
-            in_register.clear();
+            table.clear();
         }
-        let constraints = constraints_of(cx, operation);
+        let constraints = &cx
+            .operation(operation)
+            .properties::<crate::mir::OperationProperties>()
+            .expect("MIR properties")
+            .operand_constraints;
         for &operand in cx.operation(operation).operands() {
             let value = value_of_operand(cx, operand);
-            reads.insert(value);
+            table.read(value);
             let number = cx.operand(operand).number;
             if matches!(
                 constraints.get(number),
@@ -341,15 +347,93 @@ fn reads_before_call(
             ) && tied_result_of(cx, operation, number).is_none()
                 && !super::hooks::folds_reload(cx, operation, number)
             {
-                in_register.insert(value, w);
+                table.set_in_register(value, w);
             }
         }
     }
-    for argument in cx.block(block).arguments() {
-        reads.remove(argument);
-        in_register.remove(argument);
+    for &argument in cx.block(block).arguments() {
+        table.remove(argument);
     }
-    (reads, in_register)
+    let mut reads: Reads = table.reads().collect();
+    reads.sort_unstable_by_key(|&(value, _)| value);
+    reads
+}
+
+/// The working sets of `reads_before_call`, reused from block to block: for each value, by its
+/// id, whether it is read and its reload weight if it needs a register, valid while its stamp is
+/// the table's.
+#[derive(Default)]
+struct ReadTable {
+    stamp: u32,
+    entries: Vec<ReadEntry>,
+    /// The values with the current stamp, each once, in the order of their first entry.
+    touched: Vec<ValueId>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct ReadEntry {
+    stamp: u32,
+    read: bool,
+    in_register: Option<f64>,
+}
+
+impl ReadTable {
+    fn new(cx: &Context) -> Self {
+        ReadTable {
+            stamp: 1,
+            entries: vec![ReadEntry::default(); cx.value_bound()],
+            touched: Vec::new(),
+        }
+    }
+    fn clear(&mut self) {
+        self.stamp += 1;
+        self.touched.clear();
+    }
+    fn entry(&mut self, value: ValueId) -> &mut ReadEntry {
+        let entry = &mut self.entries[value.index()];
+        if entry.stamp != self.stamp {
+            *entry = ReadEntry {
+                stamp: self.stamp,
+                read: false,
+                in_register: None,
+            };
+            self.touched.push(value);
+        }
+        entry
+    }
+    fn read(&mut self, value: ValueId) {
+        self.entry(value).read = true;
+    }
+    /// Python's `in_register[value] = in_register.get(value, 0.0) + weight`.
+    fn add_in_register(&mut self, value: ValueId, weight: f64) {
+        let entry = self.entry(value);
+        entry.in_register = Some(entry.in_register.unwrap_or(0.0) + weight);
+    }
+    fn set_in_register(&mut self, value: ValueId, weight: f64) {
+        self.entry(value).in_register = Some(weight);
+    }
+    fn bound_in_register(&mut self, bound: f64) {
+        for &value in &self.touched {
+            let entry = &mut self.entries[value.index()];
+            if let Some(weight) = &mut entry.in_register {
+                *weight = weight.min(bound);
+            }
+        }
+    }
+    fn remove(&mut self, value: ValueId) {
+        let entry = &mut self.entries[value.index()];
+        if entry.stamp == self.stamp {
+            entry.read = false;
+            entry.in_register = None;
+        }
+    }
+    /// The values read, with their reload weights.
+    fn reads(&self) -> impl Iterator<Item = (ValueId, Option<f64>)> + '_ {
+        self.touched.iter().filter_map(|&value| {
+            let entry = &self.entries[value.index()];
+            entry.read.then_some((value, entry.in_register))
+        })
+    }
 }
 
 /// Under call-exchange, whether a join outside loops had better take the caller's value `value`
