@@ -168,6 +168,8 @@ fn parse_arguments(
         .iter()
         .any(|a| a == "--asm" || a.starts_with("--asm="));
     let explicit_asm_body = explicit_selection.asm_body;
+    // The header's `--asm` stays when explicit pass options replace its pass selection.
+    let header_asm_body = selection.asm_body;
     let (header_analyses, explicit_analyses) = (
         selection.analyses.clone(),
         explicit_selection.analyses.clone(),
@@ -206,9 +208,11 @@ fn parse_arguments(
     } else {
         selection
     };
-    if explicit_asm {
-        options.selection.asm_body = explicit_asm_body;
-    }
+    options.selection.asm_body = if explicit_asm {
+        explicit_asm_body
+    } else {
+        header_asm_body
+    };
     options.selection.strip_debug_info = strip_debug_info;
     options.selection.dwarf_dump = dwarf_dump;
     options.selection.split_dwarf_file = split_dwarf_file;

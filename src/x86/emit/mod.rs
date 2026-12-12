@@ -319,7 +319,7 @@ pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), Stri
         );
     }
     let Some(ir) = module.data.as_ref().or(writer.data_ir.as_ref()) else {
-        writer.out.push_str(format.module_footer);
+        emit_module_footer(&mut writer.out, format, None);
         return Ok(());
     };
     let layout = crate::isel::rewrite::module_layout(&module.target, Some(ir));
@@ -371,4 +371,72 @@ pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), Stri
         }
     }
     Ok(())
+}
+
+/// The escapes of `.ascii` strings.
+pub(crate) const ASCII_ESCAPES: &[(u8, &str)] = &[
+    (b'\\', "\\\\"),
+    (b'"', "\\\""),
+    (b'\n', "\\n"),
+    (b'\t', "\\t"),
+    (b'\r', "\\r"),
+];
+
+/// The escapes of `.ident` strings: those of `.ascii` and `\\b`, `\\f`, as llc writes them.
+const IDENT_ESCAPES: &[(u8, &str)] = &[
+    (b'\\', "\\\\"),
+    (b'"', "\\\""),
+    (b'\n', "\\n"),
+    (b'\t', "\\t"),
+    (b'\r', "\\r"),
+    (8, "\\b"),
+    (12, "\\f"),
+];
+
+/// `data` inside the quotes of an assembler string: the `escapes`, printable ASCII, else an
+/// octal escape (Python `_asm_string`).
+pub(crate) fn asm_string(data: &[u8], escapes: &[(u8, &str)]) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    for &byte in data {
+        if let Some((_, escape)) = escapes.iter().find(|(b, _)| *b == byte) {
+            out.push_str(escape);
+        } else if (0x20..0x7f).contains(&byte) {
+            out.push(byte as char);
+        } else {
+            write!(out, "\\{byte:03o}").unwrap();
+        }
+    }
+    out
+}
+
+/// The module footer, on ELF after the frontend's identities: the strings of `!llvm.ident` in
+/// metadata order, each once (Python `x86_emit_module_footer`).
+pub fn emit_module_footer(
+    out: &mut ByteString,
+    format: &format::AssemblyFormat,
+    module: Option<&crate::llvm_ir::Module>,
+) {
+    if format.is_elf()
+        && let Some(module) = module
+    {
+        let mut seen = crate::hash::HashSet::<&[u8]>::default();
+        for (_, named) in module.named_metadata_entries() {
+            if named.name.as_bytes() != b"llvm.ident" {
+                continue;
+            }
+            for &node in &named.operands {
+                if let [crate::llvm_ir::MetadataValue::String(value)] =
+                    crate::debuginfo::metadata::tuple_operands(module, node)
+                    && seen.insert(value)
+                {
+                    out.push_str(&format!(
+                        "\t.ident\t\"{}\"\n",
+                        asm_string(value, IDENT_ESCAPES)
+                    ));
+                }
+            }
+        }
+    }
+    out.push_str(format.module_footer);
 }

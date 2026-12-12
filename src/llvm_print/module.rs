@@ -2465,7 +2465,7 @@ impl DataPrinter {
                 ordered.push(ModuleItem::AttributeGroup(group));
             }
         }
-        // `!llvm.dbg.cu` and the debug nodes, then the module flags, and the numbered nodes
+        // `!llvm.dbg.cu` and the debug nodes, then the module flags and identities, and the numbered nodes
         // they reach.
         for item in all.iter().filter(|_| first) {
             if let ModuleItem::NamedMetadata(index) = item {
@@ -2484,43 +2484,19 @@ impl DataPrinter {
         if !first {
             return self.print_items(module, ordered);
         }
-        let mut flags_roots = Vec::new();
+        // The module flags and identities (Python `_MODULE_DATA_METADATA`), and the numbered
+        // nodes they reach.
+        let mut data_roots = Vec::new();
         for item in all.iter().filter(|_| first) {
             if let ModuleItem::NamedMetadata(index) = item {
                 let named = module.named_metadata(*index)?;
-                if named.name == "llvm.module.flags".into() {
+                if named.name == "llvm.module.flags".into() || named.name == "llvm.ident".into() {
                     ordered.push(*item);
-                    flags_roots.extend(named.operands.iter().copied());
+                    data_roots.extend(named.operands.iter().copied());
                 }
             }
         }
-        let mut nodes: Vec<MetadataId> = Vec::new();
-        let mut seen = HashSet::default();
-        let mut pending = flags_roots;
-        while let Some(node) = pending.pop() {
-            if !seen.insert(node) {
-                continue;
-            }
-            let data = module.metadata_node(node)?;
-            if data.number.is_some() {
-                nodes.push(node);
-            }
-            if let Some(body) = &data.data {
-                for value in body.values() {
-                    if let MetadataValue::Node(inner) = value {
-                        pending.push(*inner);
-                    }
-                }
-            }
-        }
-        nodes.sort_by_key(|&n| {
-            module
-                .metadata_node(n)
-                .ok()
-                .and_then(|d| d.number)
-                .unwrap_or(0)
-        });
-        for node in nodes {
+        for node in reached_nodes(module, data_roots)? {
             if self.printed_nodes.insert(node) {
                 ordered.push(ModuleItem::Metadata(node));
             }

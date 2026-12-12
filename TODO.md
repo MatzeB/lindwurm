@@ -6,10 +6,10 @@ The pinned revision is the submodule's (`git submodule status`); how the pin mov
 [AGENTS.md](AGENTS.md).
 
 At the pin: every `.mi` test with a RUN line passes `target/debug/cg_test --check`; the whole-pipeline
-assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on all compared test inputs (962; 13
+assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on all compared test inputs (963; 13
 skipped, mostly inputs Python or real LLVM rejects), also with Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
--nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added: 958 each;
+-nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added: 959 each;
 the 4 more skipped are Mach-O inputs, which these switches refuse); corpus samples of seeds 2026-2039 at the current pin
 (and 2026-2039 at `494be0d1`) are exact with debug verification on (50 of 50 each). At Python `b7d90f61`, before the strength-reduction poison guards, the whole corpus (14,935
 files, slices 0-14 of `--sample 1000 --seed 1`) was exact, but for 6 files Python fails on and 3 that take
@@ -35,7 +35,8 @@ still differs from Python's on about half of a corpus sample, all of it text tha
 - the LLVM parser folds `getelementptr (i8, ptr @g, i64 0)` to `@g`, as LLVM does, where Python keeps the
   expression (`test/x86/memory/store_runs_check.ll`).
 - a naked function's assembly, which Python writes between the functions of a dump after selection
-  (`test/x86/emit/naked.ll`, `intel_inline_asm.ll`) and Rust leaves out.
+  (`test/x86/emit/naked.ll`, `intel_inline_asm.ll`) and Rust leaves out;
+- a module without functions stopped after a pass: Python writes nothing, Rust the target lines.
 
 `--rewrite-statistics` agrees with Python's but for one rule only Rust has, `retag_thread_local`:
 constant expressions are expanded from their text, which does not say that a global is

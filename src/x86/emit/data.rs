@@ -21,6 +21,7 @@ use super::format::{
     AssemblyFormat, StructorSections, SymbolNames, block_address_assembly_label, fill_name,
     fill_size, quoted, symbol_directives,
 };
+use super::{ASCII_ESCAPES, asm_string};
 use crate::llvm_ir::{
     ComdatSelectionKind, Constant, DataLayout, FunctionId, GlobalId, Linkage, Module as IrModule,
     ModuleItem, Opcode, OperandId, Type, TypeTable, ValueId, ValueKind, Visibility,
@@ -45,22 +46,6 @@ fn directive_for(size: u64) -> Option<&'static str> {
         8 => Some(".quad"),
         _ => None,
     }
-}
-
-fn asm_string(data: &[u8]) -> String {
-    let mut out = String::new();
-    for &byte in data {
-        match byte {
-            b'\\' => out.push_str("\\\\"),
-            b'"' => out.push_str("\\\""),
-            b'\n' => out.push_str("\\n"),
-            b'\t' => out.push_str("\\t"),
-            b'\r' => out.push_str("\\r"),
-            0x20..=0x7e => out.push(byte as char),
-            _ => write!(out, "\\{byte:03o}").unwrap(),
-        }
-    }
-    out
 }
 
 fn bit_length_minus_one(alignment: u64) -> u32 {
@@ -671,12 +656,15 @@ impl<'a, 'o> DataWriter<'a, 'o> {
                 self.add_zeros(data.len() as u64);
             } else if data.last() == Some(&0) && !data[..data.len() - 1].contains(&0) {
                 self.directive(
-                    &format!(".asciz\t\"{}\"", asm_string(&data[..data.len() - 1])),
+                    &format!(
+                        ".asciz\t\"{}\"",
+                        asm_string(&data[..data.len() - 1], ASCII_ESCAPES)
+                    ),
                     data.len() as u64,
                 );
             } else {
                 self.directive(
-                    &format!(".ascii\t\"{}\"", asm_string(data)),
+                    &format!(".ascii\t\"{}\"", asm_string(data, ASCII_ESCAPES)),
                     data.len() as u64,
                 );
             }
@@ -1813,7 +1801,7 @@ pub fn emit_globals(
         emitter.out.push_bytes(&text);
     }
     if footer {
-        emitter.out.push_str(format.module_footer);
+        super::emit_module_footer(emitter.out, format, Some(ir));
     }
     Ok(())
 }
