@@ -7,11 +7,12 @@
 //!   frequencies: Option<Rc<BlockFrequencyInfo<BlockId>>>,
 //!   copy_register_class: Option<&dyn Fn(&Context, ValueId) -> Option<RegisterClass>>) -> FlowInfo`
 //!   (`liveness`: `&crate::x86::schedule::pressure::Liveness` from `compute_liveness`).
-//! - `FlowInfo { blocks, entries, loops (pub, Rc<LoopInfo>), frequencies }`, `FlowInfo::weight(block)`,
+//! - `FlowInfo { blocks, loops (pub, Rc<LoopInfo>), frequencies }`, `FlowInfo::weight(block)`,
 //!   `FlowInfo::cursor(self: &Rc<FlowInfo>, block) -> FlowCursor` (the cursor owns an `Rc<FlowInfo>`).
 //! - `FlowCursor::move_to(operation)` (Python `move`), `FlowCursor::lookahead(value) -> Summary`.
 //! - `Summary { next_use, transfer, use_weight, may_clobber, affinity_clobbers, local_before_use,
 //!   hints }` (distances in quarter positions), `Summary::distance()`, `Summary::desired_register()`,
+//!   built by `lookahead` from the analysis's `Packed` summaries, which share their `Shape`,
 //!   `Hint { register, distance, weight }`, `EMPTY` via `Summary::empty()`.
 
 use super::nextuse::{LOOP_EXIT_PENALTY, NO_NEXT_USE};
@@ -112,47 +113,180 @@ impl Summary {
     }
 }
 
-fn shift(summary: &Summary, distance: i64) -> Summary {
-    if distance == 0 {
-        return summary.clone();
+/// What a shift leaves alone: the weight, the register units and the hints, whose distances
+/// a [`Packed`] summary shifts as it reads them. Summaries share it where it is the same, as
+/// Python's share the objects that a shift by zero returns.
+#[derive(Debug)]
+struct Shape {
+    use_weight: f64,
+    may_clobber: RegisterUnits,
+    affinity_clobbers: RegisterUnits,
+    local_before_use: RegisterUnits,
+    /// The distances before the summary's `offset`.
+    hints: Vec<Hint>,
+}
+
+/// A [`Summary`] as the analysis keeps it: the distances that a shift moves, and a shared
+/// [`Shape`] whose hint distances are `offset` further, up to `NEVER`. Shifts are never
+/// negative, so shifting the offset once gives what shifting each hint each time gave.
+#[derive(Clone, Debug)]
+struct Packed {
+    next_use: i64,
+    transfer: i64,
+    offset: i64,
+    shape: Rc<Shape>,
+}
+
+impl Packed {
+    fn empty(shape: &Rc<Shape>) -> Self {
+        Packed {
+            next_use: NEVER,
+            transfer: NEVER,
+            offset: 0,
+            shape: Rc::clone(shape),
+        }
     }
-    Summary {
-        next_use: (summary.next_use + distance).min(NEVER),
-        transfer: (summary.transfer + distance).min(NEVER),
-        use_weight: summary.use_weight,
-        may_clobber: summary.may_clobber,
-        affinity_clobbers: summary.affinity_clobbers,
-        local_before_use: summary.local_before_use,
-        hints: summary
-            .hints
-            .iter()
-            .map(|h| Hint {
-                register: h.register,
-                distance: (h.distance + distance).min(NEVER),
-                weight: h.weight,
+
+    fn hints(&self) -> impl Iterator<Item = Hint> + '_ {
+        let offset = self.offset;
+        self.shape.hints.iter().map(move |h| Hint {
+            register: h.register,
+            distance: (h.distance + offset).min(NEVER),
+            weight: h.weight,
+        })
+    }
+
+    /// The summary as the allocator reads it.
+    fn summary(&self) -> Summary {
+        Summary {
+            next_use: self.next_use,
+            transfer: self.transfer,
+            use_weight: self.shape.use_weight,
+            may_clobber: self.shape.may_clobber,
+            affinity_clobbers: self.shape.affinity_clobbers,
+            local_before_use: self.shape.local_before_use,
+            hints: self.hints().collect(),
+        }
+    }
+
+    /// `self` with `next_use`, `transfer` and the shape given, whose hint distances are final.
+    /// The shape is `self`'s or `other`'s when it is the same to the bit.
+    fn with(&self, other: Option<&Packed>, next_use: i64, transfer: i64, shape: Shape) -> Packed {
+        for base in std::iter::once(self).chain(other) {
+            if base.same_shape(&shape) {
+                return Packed {
+                    next_use,
+                    transfer,
+                    offset: base.offset,
+                    shape: Rc::clone(&base.shape),
+                };
+            }
+        }
+        Packed {
+            next_use,
+            transfer,
+            offset: 0,
+            shape: Rc::new(shape),
+        }
+    }
+
+    fn same_shape(&self, shape: &Shape) -> bool {
+        let own = &self.shape;
+        own.use_weight.to_bits() == shape.use_weight.to_bits()
+            && own.may_clobber == shape.may_clobber
+            && own.affinity_clobbers == shape.affinity_clobbers
+            && own.local_before_use == shape.local_before_use
+            && own.hints.len() == shape.hints.len()
+            && self.hints().zip(&shape.hints).all(|(a, b)| {
+                a.register == b.register
+                    && a.distance == b.distance
+                    && a.weight.to_bits() == b.weight.to_bits()
             })
-            .collect(),
+    }
+
+    fn shape_with(&self, hints: Vec<Hint>) -> Shape {
+        Shape {
+            use_weight: self.shape.use_weight,
+            may_clobber: self.shape.may_clobber,
+            affinity_clobbers: self.shape.affinity_clobbers,
+            local_before_use: self.shape.local_before_use,
+            hints,
+        }
     }
 }
 
-fn merge(first: &Summary, second: &Summary) -> Summary {
-    // min((first, second), key=(next_use, -use_weight)): only its next_use is used.
-    let second_nearer = second.next_use < first.next_use
-        || (second.next_use == first.next_use && -second.use_weight < -first.use_weight);
-    let nearest = if second_nearer { second } else { first };
-    Summary {
-        next_use: nearest.next_use,
-        transfer: first.transfer.min(second.transfer),
-        use_weight: if second.use_weight > first.use_weight {
-            second.use_weight
-        } else {
-            first.use_weight
-        },
-        may_clobber: first.may_clobber.union(&second.may_clobber),
-        affinity_clobbers: first.affinity_clobbers.union(&second.affinity_clobbers),
-        local_before_use: RegisterUnits::EMPTY,
-        hints: hints(&[&first.hints, &second.hints]),
+/// Equal as the summaries are equal (`Summary`'s `PartialEq`).
+impl PartialEq for Packed {
+    fn eq(&self, other: &Packed) -> bool {
+        if self.next_use != other.next_use || self.transfer != other.transfer {
+            return false;
+        }
+        let (a, b) = (&self.shape, &other.shape);
+        if Rc::ptr_eq(a, b) && self.offset == other.offset && !a.use_weight.is_nan() {
+            return !a.hints.iter().any(|h| h.weight.is_nan());
+        }
+        a.use_weight == b.use_weight
+            && a.may_clobber == b.may_clobber
+            && a.affinity_clobbers == b.affinity_clobbers
+            && a.local_before_use == b.local_before_use
+            && a.hints.len() == b.hints.len()
+            && self.hints().zip(other.hints()).all(|(x, y)| x == y)
     }
+}
+
+fn shift(summary: &Packed, distance: i64) -> Packed {
+    debug_assert!(distance >= 0, "a shift backwards");
+    if distance == 0 {
+        return summary.clone();
+    }
+    Packed {
+        next_use: (summary.next_use + distance).min(NEVER),
+        transfer: (summary.transfer + distance).min(NEVER),
+        offset: summary.offset + distance,
+        shape: Rc::clone(&summary.shape),
+    }
+}
+
+fn merge(first: &Packed, second: &Packed) -> Packed {
+    // min((first, second), key=(next_use, -use_weight)): only its next_use is used.
+    let (a, b) = (&first.shape, &second.shape);
+    // Merged into nothing, a summary stays as it is where `hints` would not reorder its hints.
+    if first.next_use == NEVER
+        && first.transfer == NEVER
+        && a.use_weight.to_bits() == 0.0f64.to_bits()
+        && a.may_clobber.is_empty()
+        && a.affinity_clobbers.is_empty()
+        && a.hints.is_empty()
+        && b.local_before_use.is_empty()
+        && (b.use_weight > 0.0 || b.use_weight.to_bits() == 0.0f64.to_bits())
+        && b.hints
+            .windows(2)
+            .all(|w| w[0].register != w[1].register && w[0].register.name() <= w[1].register.name())
+    {
+        return second.clone();
+    }
+    let second_nearer = second.next_use < first.next_use
+        || (second.next_use == first.next_use && -b.use_weight < -a.use_weight);
+    let nearest = if second_nearer { second } else { first };
+    let first_hints: Vec<Hint> = first.hints().collect();
+    let second_hints: Vec<Hint> = second.hints().collect();
+    let shape = Shape {
+        use_weight: if b.use_weight > a.use_weight {
+            b.use_weight
+        } else {
+            a.use_weight
+        },
+        may_clobber: a.may_clobber.union(&b.may_clobber),
+        affinity_clobbers: a.affinity_clobbers.union(&b.affinity_clobbers),
+        local_before_use: RegisterUnits::EMPTY,
+        hints: hints(&[&first_hints, &second_hints]),
+    };
+    second.with(
+        Some(first),
+        nearest.next_use,
+        first.transfer.min(second.transfer),
+        shape,
+    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -191,7 +325,7 @@ fn units_of(
     }
 }
 
-type Suffix = (Vec<i64>, Vec<Summary>);
+type Suffix = (Vec<i64>, Vec<Packed>);
 
 /// The register class a preservation copy of a value may live in.
 type RegisterClassOf<'a> = &'a dyn Fn(&Context, ValueId) -> Option<RegisterClass>;
@@ -210,7 +344,7 @@ pub struct BlockFlow {
     pub live_in: Vec<ValueId>,
     pub arguments: Vec<ValueId>,
     suffixes: HashMap<ValueId, Suffix>,
-    at_exit: HashMap<ValueId, Summary>,
+    at_exit: HashMap<ValueId, Packed>,
 }
 
 /// The live values during the reverse walk of a block, each with the units clobbered since its
@@ -476,7 +610,9 @@ fn block_events(
 
 pub struct FlowInfo {
     pub blocks: IdMap<BlockId, BlockFlow>,
-    pub entries: IdMap<BlockId, HashMap<ValueId, Summary>>,
+    entries: IdMap<BlockId, HashMap<ValueId, Packed>>,
+    /// The shape of `Summary::empty()`, shared.
+    empty: Rc<Shape>,
     pub loops: Rc<LoopInfo<BlockId>>,
     pub frequencies: Option<Rc<BlockFrequencyInfo<BlockId>>>,
 }
@@ -513,9 +649,9 @@ impl FlowInfo {
         }
     }
 
-    fn exit(&self, block: &BlockFlow) -> HashMap<ValueId, Summary> {
-        let mut result: HashMap<ValueId, Summary> = HashMap::default();
-        let empty = Summary::empty();
+    fn exit(&self, block: &BlockFlow) -> HashMap<ValueId, Packed> {
+        let mut result: HashMap<ValueId, Packed> = HashMap::default();
+        let empty = Packed::empty(&self.empty);
         let weight = self.weight(block.block);
         for (target, transfers) in &block.outgoing {
             let penalty = self.penalty(block.block, *target);
@@ -527,19 +663,28 @@ impl FlowInfo {
                 .collect();
             pairs.extend(transfers.iter().map(|&(s, d, f)| (s, d, true, f)));
             for (source, destination, is_transfer, fixed) in pairs {
-                let mut summary = shift(incoming.get(&destination).unwrap_or(&empty), penalty);
-                summary.local_before_use = RegisterUnits::EMPTY;
+                let shifted = shift(incoming.get(&destination).unwrap_or(&empty), penalty);
+                if !is_transfer && shifted.shape.local_before_use.is_empty() {
+                    let merged = merge(result.get(&source).unwrap_or(&empty), &shifted);
+                    result.insert(source, merged);
+                    continue;
+                }
+                let mut next_use = shifted.next_use;
+                let mut transfer = shifted.transfer;
+                let mut use_weight = shifted.shape.use_weight;
+                let mut may_clobber = shifted.shape.may_clobber;
+                let mut hint_list: Vec<Hint> = shifted.hints().collect();
                 if is_transfer {
                     // Reconciliation may change the register at a phi. A clobber of the
                     // destination's later lifetime therefore does not constrain the source's
                     // current register.
-                    summary.transfer = 0;
-                    summary.may_clobber = RegisterUnits::EMPTY;
+                    transfer = 0;
+                    may_clobber = RegisterUnits::EMPTY;
                     if let Some(register) = fixed {
-                        summary.next_use = 0;
-                        summary.use_weight = weight;
-                        summary.hints = hints(&[
-                            &summary.hints,
+                        next_use = 0;
+                        use_weight = weight;
+                        hint_list = hints(&[
+                            &hint_list,
                             &[Hint {
                                 register,
                                 distance: 0,
@@ -548,6 +693,14 @@ impl FlowInfo {
                         ]);
                     }
                 }
+                let shape = Shape {
+                    use_weight,
+                    may_clobber,
+                    affinity_clobbers: shifted.shape.affinity_clobbers,
+                    local_before_use: RegisterUnits::EMPTY,
+                    hints: hint_list,
+                };
+                let summary = shifted.with(None, next_use, transfer, shape);
                 let merged = merge(result.get(&source).unwrap_or(&empty), &summary);
                 result.insert(source, merged);
             }
@@ -555,17 +708,17 @@ impl FlowInfo {
         result
     }
 
-    fn summarize(&mut self, block_id: BlockId) -> HashMap<ValueId, Summary> {
+    fn summarize(&mut self, block_id: BlockId) -> HashMap<ValueId, Packed> {
         let (entry, suffixes, at_exit) = {
             let block = &self.blocks[&block_id];
-            let empty = Summary::empty();
+            let empty = Packed::empty(&self.empty);
             let weight = self.weight(block.block);
             let at_exit = self.exit(block);
-            let mut current: HashMap<ValueId, (Summary, i64)> = at_exit
+            let mut current: HashMap<ValueId, (Packed, i64)> = at_exit
                 .iter()
                 .map(|(&v, s)| (v, (s.clone(), block.end)))
                 .collect();
-            let mut definitions: HashMap<ValueId, Summary> = HashMap::default();
+            let mut definitions: HashMap<ValueId, Packed> = HashMap::default();
             let mut suffixes: HashMap<ValueId, Suffix> = HashMap::default();
             for event in &block.events {
                 let (value, position) = (event.value, event.position);
@@ -574,19 +727,48 @@ impl FlowInfo {
                         Some((s, a)) => (s, *a),
                         None => (&empty, block.end),
                     };
-                    let mut summary = shift(later, anchor - position);
+                    let summary = shift(later, anchor - position);
                     match event.kind {
-                        Kind::Clobber => {
-                            summary.may_clobber = summary.may_clobber.union(&event.units);
-                            summary.affinity_clobbers =
-                                summary.affinity_clobbers.union(&event.units);
-                            summary.local_before_use = summary.local_before_use.union(&event.units);
+                        Kind::Clobber
+                            if summary.shape.may_clobber.contains(&event.units)
+                                && summary.shape.affinity_clobbers.contains(&event.units)
+                                && summary.shape.local_before_use.contains(&event.units)
+                                && !summary
+                                    .shape
+                                    .hints
+                                    .iter()
+                                    .any(|h| h.register.units().intersects(&event.units)) =>
+                        {
                             summary
-                                .hints
-                                .retain(|h| !h.register.units().intersects(&event.units));
+                        }
+                        Kind::Clobber => {
+                            let units = &event.units;
+                            let kept: Vec<Hint> = summary
+                                .hints()
+                                .filter(|h| !h.register.units().intersects(units))
+                                .collect();
+                            let shape = Shape {
+                                use_weight: summary.shape.use_weight,
+                                may_clobber: summary.shape.may_clobber.union(units),
+                                affinity_clobbers: summary.shape.affinity_clobbers.union(units),
+                                local_before_use: summary.shape.local_before_use.union(units),
+                                hints: kept,
+                            };
+                            summary.with(None, summary.next_use, summary.transfer, shape)
+                        }
+                        Kind::Use
+                            if event.fixed.is_none()
+                                && event.tied.is_none()
+                                && summary.shape.use_weight.to_bits() == weight.to_bits()
+                                && summary.shape.local_before_use.is_empty() =>
+                        {
+                            Packed {
+                                next_use: 0,
+                                ..summary
+                            }
                         }
                         Kind::Use => {
-                            let mut new_hints = summary.hints.clone();
+                            let mut new_hints: Vec<Hint> = summary.hints().collect();
                             if let Some(fixed) = event.fixed {
                                 new_hints = hints(&[
                                     &new_hints,
@@ -599,19 +781,20 @@ impl FlowInfo {
                             }
                             if let Some(tied) = event.tied {
                                 // Its DEFINE was visited earlier in this reverse walk.
-                                let inherited = shift(&definitions[&tied], 2);
-                                new_hints = hints(&[&new_hints, &inherited.hints]);
+                                let inherited: Vec<Hint> =
+                                    shift(&definitions[&tied], 2).hints().collect();
+                                new_hints = hints(&[&new_hints, &inherited]);
                             }
-                            summary.next_use = 0;
-                            summary.use_weight = weight;
-                            summary.local_before_use = RegisterUnits::EMPTY;
-                            summary.hints = new_hints;
+                            let mut shape = summary.shape_with(new_hints);
+                            shape.use_weight = weight;
+                            shape.local_before_use = RegisterUnits::EMPTY;
+                            summary.with(None, 0, summary.transfer, shape)
                         }
                         Kind::Define => {
                             definitions.insert(value, summary.clone());
+                            summary
                         }
                     }
-                    summary
                 };
                 let (positions, summaries) = suffixes.entry(value).or_default();
                 // Merge repeated operands at one phase into one cursor answer.
@@ -683,12 +866,12 @@ impl FlowCursor {
         if let Some((positions, summaries)) = block.suffixes.get(&value) {
             let index = positions.partition_point(|&p| p < self.position);
             if index < positions.len() {
-                return shift(&summaries[index], positions[index] - self.position);
+                return shift(&summaries[index], positions[index] - self.position).summary();
             }
         }
         match block.at_exit.get(&value) {
-            Some(s) => shift(s, block.end - self.position),
-            None => shift(&Summary::empty(), block.end - self.position),
+            Some(s) => shift(s, block.end - self.position).summary(),
+            None => shift(&Packed::empty(&self.flow.empty), block.end - self.position).summary(),
         }
     }
 }
@@ -721,6 +904,13 @@ pub fn compute_flow(
             .map(|&b| (b, block_events(cx, b, liveness, &possible_units)))
             .collect(),
         entries: blocks.iter().map(|&b| (b, HashMap::default())).collect(),
+        empty: Rc::new(Shape {
+            use_weight: 0.0,
+            may_clobber: RegisterUnits::EMPTY,
+            affinity_clobbers: RegisterUnits::EMPTY,
+            local_before_use: RegisterUnits::EMPTY,
+            hints: Vec::new(),
+        }),
         loops,
         frequencies,
     };
