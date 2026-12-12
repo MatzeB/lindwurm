@@ -701,8 +701,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_table_has_its_150_calls() {
-        assert_eq!(build().len(), 150);
+    fn the_table_has_its_158_calls() {
+        assert_eq!(build().len(), 158);
         let pack = simd_intrinsic("llvm.x86.avx2.packuswb").unwrap();
         assert_eq!(
             (pack.kind, pack.op, pack.bits),
