@@ -36,6 +36,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from enum import Enum
 from functools import partial
+from itertools import starmap
 from typing import cast
 
 from graph.dfs import postorder
@@ -204,6 +205,8 @@ def _step_frame(operation: Operation, frame: _Frame) -> _Frame:
     if _defines(operation, R_RBP):
         # A pop into RBP defines RSP too; only the RSP result moves by 8.
         rbp = None if operation.name is I_POP64r else _defined_offset(operation, frame)
+    if rsp == frame.rsp and rbp == frame.rbp:
+        return frame
     return _Frame(rsp, rbp)
 
 
@@ -320,19 +323,19 @@ def _kept(
 
 def _copied(
     operation: Operation, frame: _Frame, locations: frozenset[Location]
-) -> set[Location]:
+) -> tuple[Location, ...]:
     """Where `operation` copies a caller's value held in `locations`."""
     name = operation.name
     if name is I_MOV64rr:
         source = _whole(operation.operands[0].value)
         destination = _register(assigned_register(operation.results[0]))
         if source in locations and destination is not None:
-            return {destination}
+            return (destination,)
     elif name is I_XCHG64rr:
         # Parallel-copy resolution can exchange two full registers. Both
         # old contents move, even though each operand is tied to its own
         # overwritten physical register.
-        copied: set[Location] = set()
+        copied: list[Location] = []
         for source_spec, destination_spec in (
             (I_XCHG64rr.OP_src1, I_XCHG64rr.RES_dst2),
             (I_XCHG64rr.OP_src2, I_XCHG64rr.RES_dst1),
@@ -342,28 +345,28 @@ def _copied(
                 assigned_register(result(operation, destination_spec))
             )
             if source in locations and destination is not None:
-                copied.add(destination)
-        return copied
+                copied.append(destination)
+        return tuple(copied)
     elif name is I_PUSH64r:
         if _whole(operand_value(operation, I_PUSH64r.OP_reg)) in locations and (
             frame.rsp is not None
         ):
-            return {frame.rsp - _SLOT}
+            return (frame.rsp - _SLOT,)
     elif name is I_POP64r:
         destination = _register(assigned_register(result(operation, I_POP64r.RES_reg)))
         if frame.rsp in locations and destination is not None:
-            return {destination}
+            return (destination,)
     elif name is I_MOV64mr:
         if _whole(operand_value(operation, I_MOV64mr.OP_src)) in locations:
             slot = _slot(operation, "dst", frame)
             if slot is not None:
-                return {slot}
+                return (slot,)
     elif name is I_MOV64rm:
         slot = _slot(operation, "src", frame)
         destination = _register(assigned_register(result(operation, I_MOV64rm.RES_dst)))
         if slot is not None and slot in locations and destination is not None:
-            return {destination}
-    return set()
+            return (destination,)
+    return ()
 
 
 def _step(operation: Operation, state: _State) -> _State:
@@ -372,15 +375,22 @@ def _step(operation: Operation, state: _State) -> _State:
     after = _step_frame(operation, frame)
     units, ranges = _written(operation, frame)
     call = operation.has_trait(IS_CALL)
-    locations: list[frozenset[Location]] = []
-    for held in state.locations:
-        kept = {
-            location
-            for location in held
-            if _kept(location, units, ranges, after.rsp, call)
-        }
-        locations.append(frozenset(kept | _copied(operation, frame, held)))
-    return _State(after, tuple(locations))
+    locations: list[frozenset[Location]] | None = None
+    for index, held in enumerate(state.locations):
+        kept = held
+        for location in held:
+            if not _kept(location, units, ranges, after.rsp, call):
+                kept = kept.difference((location,))
+        for location in _copied(operation, frame, held):
+            if location not in kept:
+                kept = kept.union((location,))
+        if kept is not held and kept != held:
+            if locations is None:
+                locations = list(state.locations)
+            locations[index] = kept
+    if locations is not None:
+        return _State(after, tuple(locations))
+    return state if after is frame else _State(after, state.locations)
 
 
 def _solve[T](
@@ -432,10 +442,18 @@ def _locations_through(
 
 def _meet_locations(a: _State, b: _State) -> _State:
     """Both states enter one block, whose frame is already known."""
+    if a.locations is b.locations:
+        return a
     return _State(
         a.frame,
-        tuple(x & y for x, y in zip(a.locations, b.locations, strict=True)),
+        tuple(starmap(_common_locations, zip(a.locations, b.locations, strict=True))),
     )
+
+
+def _common_locations(
+    a: frozenset[Location], b: frozenset[Location]
+) -> frozenset[Location]:
+    return a if a is b else a & b
 
 
 def _states_at_entry(function: MIFunction) -> dict[Block, _State]:
@@ -518,7 +536,9 @@ def _row(
             saved.append(current.saved[index])
             continue
         held = state.locations[index]
-        both = held if after is None else held & after.locations[index]
+        both = (
+            held if after is None else _common_locations(held, after.locations[index])
+        )
         candidates = both if both or call else held
         location = _choose(register_saved, candidates, current.saved[index])
         if location is None and call:
