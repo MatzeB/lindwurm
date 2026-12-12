@@ -1,6 +1,7 @@
 //! x86's conversions of `half` for `isel/half_promotion.rs`: F16C's VCVTPH2PS and VCVTPS2PH where
-//! the function has them, the integer arithmetic of `isel/half_bits.rs` otherwise and for
-//! `bfloat` (Python's `x86/isel/half_conversions.py`).
+//! the function has them, compiler-rt's `__extendhfsf2` and `__truncsfhf2` otherwise, as llc
+//! calls them, and the integer arithmetic of `isel/half_bits.rs` for `bfloat`; `fptrunc` of a
+//! `double` calls `__truncdfhf2` or `__truncdfbf2` (Python's `x86/isel/half_conversions.py`).
 //!
 //! With F16C a scalar converts in lane 0 of an XMM register, as LLVM does:
 //!
@@ -22,7 +23,7 @@ use crate::isel::generic_build::{Const, build_constant, build_iconst, build_pois
 use crate::isel::half_bits::{from_float, to_float};
 use crate::isel::half_promotion::HalfConversions;
 use crate::isel::rewrite::RewriteContext;
-use crate::mir::generic::Plain;
+use crate::mir::generic::{Cast, Plain};
 use crate::mir::{GenericOp, LlvmType};
 
 /// The current rounding mode.
@@ -236,18 +237,125 @@ fn f16c_vectors_avx512(cx: Cx, block: BlockId, ty: &LlvmType, bits: ValueId) -> 
     f16c_vectors(cx, block, ty, bits, true)
 }
 
-/// F16C's conversions where `features` have it, else the default.
+/// VCVTPS2PH of 4, 8 or 16 `float` lanes, 16 as two of eight.
+fn f16c_from_floats(cx: Cx, block: BlockId, ty: &LlvmType, value: ValueId) -> Option<ValueId> {
+    let LlvmType::Vector { count, element, .. } = ty else {
+        unreachable!("a vector");
+    };
+    let lanes = *count;
+    if **element != LlvmType::Half || ![4, 8, 16].contains(&lanes) {
+        return None;
+    }
+    let rounding = build_iconst(cx.context, cx.function, LlvmType::Integer(32), CURRENT);
+    if lanes == 4 {
+        let bits = call(
+            cx,
+            block,
+            "llvm.x86.vcvtps2ph.128",
+            eight_bits(),
+            &[value, rounding],
+        );
+        return Some(shuffle(cx, block, bits, None, 0..4));
+    }
+    if lanes == 8 {
+        return Some(call(
+            cx,
+            block,
+            "llvm.x86.vcvtps2ph.256",
+            eight_bits(),
+            &[value, rounding],
+        ));
+    }
+    let mut halves = Vec::new();
+    for start in [0, 8] {
+        let half = shuffle(cx, block, value, None, start..start + 8);
+        halves.push(call(
+            cx,
+            block,
+            "llvm.x86.vcvtps2ph.256",
+            eight_bits(),
+            &[half, rounding],
+        ));
+    }
+    Some(shuffle(cx, block, halves[0], Some(halves[1]), 0..16))
+}
+
+/// A call of the runtime function `name`, which stands for a pure conversion: it reads the
+/// arbitrary state, as `frem`'s `fmod` does.
+fn runtime(cx: Cx, block: BlockId, name: &str, ty: &LlvmType, argument: ValueId) -> ValueId {
+    let entry = cx.function.entry(cx.context).expect("an entry block");
+    let state = crate::mir::state::arbitrary_state(cx.context, entry);
+    let call = super::lower_generic::build_runtime_call(
+        cx,
+        block,
+        name,
+        ty,
+        &[argument],
+        Some(state),
+        true,
+    );
+    cx.result(call)
+}
+
+fn bits(cx: Cx, block: BlockId, value: ValueId) -> ValueId {
+    cx.build_value(
+        block,
+        GenericOp::Bitcast,
+        LlvmType::Integer(16),
+        &[value],
+        Cast::new(),
+    )
+}
+
+/// compiler-rt's `__extendhfsf2`, as llc calls it without F16C; a `bfloat` is its bits shifted
+/// into place.
+fn libcall_to_float(cx: Cx, block: BlockId, ty: &LlvmType, bits: ValueId) -> ValueId {
+    if *ty != LlvmType::Half {
+        return to_float(cx, block, ty, bits);
+    }
+    let value = cx.build_value(block, GenericOp::Bitcast, ty, &[bits], Cast::new());
+    runtime(cx, block, "__extendhfsf2", &LlvmType::Float, value)
+}
+
+fn libcall_from_float(cx: Cx, block: BlockId, ty: &LlvmType, value: ValueId) -> ValueId {
+    if *ty != LlvmType::Half {
+        return from_float(cx, block, ty, value);
+    }
+    let half = runtime(cx, block, "__truncsfhf2", ty, value);
+    bits(cx, block, half)
+}
+
+/// `__truncdfhf2` or `__truncdfbf2`, which round once, as llc calls them with or without F16C.
+fn libcall_from_double(cx: Cx, block: BlockId, ty: &LlvmType, value: ValueId) -> Option<ValueId> {
+    let name = if *ty == LlvmType::Half {
+        "__truncdfhf2"
+    } else {
+        "__truncdfbf2"
+    };
+    let half = runtime(cx, block, name, ty, value);
+    Some(bits(cx, block, half))
+}
+
+/// F16C's conversions where `features` have it, else compiler-rt's; `fptrunc` of a `double`
+/// always calls compiler-rt.
 pub fn x86_half_conversions(features: &Features) -> HalfConversions {
     if !features.contains(FeatureF16C) {
-        return HalfConversions::default();
+        return HalfConversions {
+            to_float: libcall_to_float,
+            from_float: libcall_from_float,
+            from_double: libcall_from_double,
+            ..HalfConversions::default()
+        };
     }
     HalfConversions {
         to_float: f16c_to_float,
         from_float: f16c_from_float,
+        from_double: libcall_from_double,
         vector_to_float: if features.contains(FeatureAVX512) {
             f16c_vectors_avx512
         } else {
             f16c_vectors_avx2
         },
+        vector_from_float: f16c_from_floats,
     }
 }

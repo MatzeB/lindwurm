@@ -218,7 +218,7 @@ pub fn abi_parts(ty: &LlvmType) -> Option<Vec<LlvmType>> {
     scalar_parts(ty)
 }
 
-/// The bits of an SSE vector (up to 16 bytes of floats, doubles or integers of whole bytes), one
+/// The bits of an SSE vector (up to 16 bytes of halves, floats, doubles or integers of whole bytes), one
 /// XMM register: the element width and the size of the vector.
 fn vector_bits_of(ty: &LlvmType) -> Option<u64> {
     let LlvmType::Vector {
@@ -230,12 +230,22 @@ fn vector_bits_of(ty: &LlvmType) -> Option<u64> {
         return None;
     };
     let width = match &**element {
+        LlvmType::Half | LlvmType::BFloat => 16,
         LlvmType::Float => 32,
         LlvmType::Double => 64,
         LlvmType::Integer(bits @ (8 | 16 | 32 | 64)) => u64::from(*bits),
         _ => return None,
     };
     Some(width * count)
+}
+
+/// The scalars SysV passes and returns in the low bits of an XMM register: `half` and `bfloat` in
+/// the low 16, as LLVM does since its f16 ABI (Python's `_SSE_SCALARS`).
+fn sse_scalar(ty: &LlvmType) -> bool {
+    matches!(
+        ty,
+        LlvmType::Half | LlvmType::BFloat | LlvmType::Float | LlvmType::Double
+    )
 }
 
 fn sse_vector(ty: &LlvmType) -> bool {
@@ -272,7 +282,7 @@ fn return_registers(types: &[LlvmType], vector_bits: u32) -> Result<Option<Vec<S
     // (the third and fourth use the x87 stack), and the result goes to memory.
     let floating = types
         .iter()
-        .filter(|t| matches!(t, LlvmType::Float | LlvmType::Double) || sse_vector(t))
+        .filter(|t| sse_scalar(t) || sse_vector(t))
         .count();
     let extended = types
         .iter()
@@ -280,9 +290,7 @@ fn return_registers(types: &[LlvmType], vector_bits: u32) -> Result<Option<Vec<S
         .count();
     let integer: usize = types
         .iter()
-        .filter(|t| {
-            !matches!(t, LlvmType::X86Fp80 | LlvmType::Float | LlvmType::Double) && !sse_vector(t)
-        })
+        .filter(|t| !matches!(t, LlvmType::X86Fp80) && !sse_scalar(t) && !sse_vector(t))
         .map(|t| {
             if matches!(t, LlvmType::Integer(bits) if *bits > 64 && *bits <= 128) {
                 2
@@ -302,12 +310,12 @@ fn return_registers(types: &[LlvmType], vector_bits: u32) -> Result<Option<Vec<S
                 values.push(format!("st{x87}"));
                 x87 += 1;
             }
-            LlvmType::Float | LlvmType::Double if fp >= 2 => {
+            ty if sse_scalar(ty) && fp >= 2 => {
                 // The third and fourth floating-point members use the x87 stack.
                 values.push(format!("st{x87}"));
                 x87 += 1;
             }
-            LlvmType::Float | LlvmType::Double => {
+            ty if sse_scalar(ty) => {
                 values.push(format!("xmm{fp}"));
                 fp += 1;
             }
@@ -408,7 +416,7 @@ pub fn decide_calling_conv_full(
         }
         for member in aggregate_members(parameter)? {
             match member {
-                LlvmType::Float | LlvmType::Double => {
+                LlvmType::Half | LlvmType::BFloat | LlvmType::Float | LlvmType::Double => {
                     if fp < 8 {
                         locations.push(Location::Register(format!("xmm{fp}")));
                         fp += 1;

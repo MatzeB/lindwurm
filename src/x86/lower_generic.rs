@@ -1101,6 +1101,22 @@ fn emit_runtime_call(
     state: Option<crate::ir::ValueId>,
     unordered: bool,
 ) -> OperationId {
+    let block = cx.block_of(anchor);
+    build_runtime_call(cx, block, name, ty, arguments, state, unordered)
+}
+
+/// A call of the runtime function `name` at the end of `block` (Python's `build_runtime_call`),
+/// with `state` as its last operand and a state result where there is one; `unordered` when it
+/// stands for an operation with nothing to order, and so reads the arbitrary state.
+pub fn build_runtime_call<X>(
+    cx: &mut RewriteContext<'_, X>,
+    block: crate::ir::BlockId,
+    name: &str,
+    ty: &LlvmType,
+    arguments: &[crate::ir::ValueId],
+    state: Option<crate::ir::ValueId>,
+    unordered: bool,
+) -> OperationId {
     let function_type = LlvmType::Function {
         result: Box::new(ty.clone()),
         parameters: arguments.iter().map(|&a| cx.value_type(a)).collect(),
@@ -1126,7 +1142,6 @@ fn emit_runtime_call(
     let mut operands = vec![callee];
     operands.extend_from_slice(arguments);
     operands.extend(state);
-    let block = cx.block_of(anchor);
     let call = cx
         .build_call(block, ty, &operands, properties)
         .expect("a runtime call");

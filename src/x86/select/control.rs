@@ -770,6 +770,8 @@ impl Selector<'_> {
                 &*matchers::value_type(self.cx, value).resolved(),
                 LlvmType::Integer(_)
                     | LlvmType::Pointer { .. }
+                    | LlvmType::Half
+                    | LlvmType::BFloat
                     | LlvmType::Float
                     | LlvmType::Double
                     | LlvmType::Vector { .. }

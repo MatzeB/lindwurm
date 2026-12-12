@@ -11,6 +11,10 @@ use crate::x86::registers::{CLS_GR64, CLS_VR128};
 impl Selector<'_> {
     /// An undefined value for a part of type `member`.
     pub(super) fn undef_part(&mut self, member: &LlvmType, block: crate::ir::BlockId) -> ValueId {
+        if matches!(member, LlvmType::Half | LlvmType::BFloat) {
+            // Python's `_register_class_for_type` has no class for them.
+            crate::raise::raise_exception("TODO unhandled type");
+        }
         let class = if matches!(
             member,
             LlvmType::Float | LlvmType::Double | LlvmType::X86Fp80 | LlvmType::Vector { .. }

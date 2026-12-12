@@ -143,6 +143,7 @@ pub fn element_bits(element: &LlvmType) -> Result<u32> {
     match element {
         LlvmType::Float => Ok(32),
         LlvmType::Double => Ok(64),
+        LlvmType::Half | LlvmType::BFloat => Ok(16),
         LlvmType::Integer(bits @ (8 | 16 | 32 | 64)) => Ok(*bits),
         LlvmType::Pointer { address_space: 0 } => Ok(64),
         other => Err(format!("Unsupported X86 vector element type: {other:?}")),

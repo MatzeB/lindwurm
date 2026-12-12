@@ -1,9 +1,9 @@
 //! Errors Python raises from code whose Rust counterpart has no error path
 //! (`llparse::raise`): the drivers report them and exit with status 1, without a panic.
 //!
-//! A vector of `half` lanes reaches `element_bits` in the vector legalization, where Python
-//! raises `ValueError("Unsupported X86 vector element type: half")`: without F16C, which converts
-//! such lanes as their bits (`isel/half_promotion.rs`, `x86/half_conversions.rs`).
+//! A vector of `fp128` lanes reaches `element_bits` in the vector legalization, where Python
+//! raises `ValueError("Unsupported X86 vector element type: fp128")`. (`half` lanes no longer do:
+//! `isel/half_promotion.rs` converts them, with F16C or lane by lane.)
 //!
 //! An `inalloca` or `swifterror` allocation of a dynamic size or an over-alignment reaches the
 //! dynamic stack lowering (`x86/lower_generic.rs`), where Python raises a `ValueError` too.
@@ -13,25 +13,23 @@ use std::process::Command;
 
 use llparse::driver::{self, Options};
 
-const MESSAGE: &str = "Unsupported X86 vector element type: half";
+const MESSAGE: &str = "Unsupported X86 vector element type: fp128";
 
-/// An argument and a load of `<8 x half>`, each widened to floats, in a function without F16C.
+/// A copy and a sum of `fp128` vectors in memory.
 fn inputs() -> [&'static str; 2] {
     [
         "target triple = \"x86_64-unknown-linux-gnu\"\n\
-         define <8 x float> @widen(<8 x half> %x) #0 {\n  \
-         %r = fpext <8 x half> %x to <8 x float>\n  ret <8 x float> %r\n}\n\
-         attributes #0 = { \"target-cpu\"=\"x86-64\" \"target-features\"=\"+avx,+avx2\" }\n",
+         define void @copy(ptr %p, ptr %q) {\n  \
+         %x = load <4 x fp128>, ptr %p\n  store <4 x fp128> %x, ptr %q\n  ret void\n}\n",
         "target triple = \"x86_64-unknown-linux-gnu\"\n\
-         define void @widen(ptr %p, ptr %q) #0 {\n  \
-         %x = load <8 x half>, ptr %p\n  %r = fpext <8 x half> %x to <8 x float>\n  \
-         store <8 x float> %r, ptr %q\n  ret void\n}\n\
-         attributes #0 = { \"target-cpu\"=\"x86-64\" \"target-features\"=\"+avx,+avx2\" }\n",
+         define void @sum(ptr %p, ptr %q) {\n  \
+         %x = load <2 x fp128>, ptr %p\n  %y = fadd <2 x fp128> %x, %x\n  \
+         store <2 x fp128> %y, ptr %q\n  ret void\n}\n",
     ]
 }
 
 #[test]
-fn half_vectors_are_an_error_of_the_driver() {
+fn fp128_vectors_are_an_error_of_the_driver() {
     for input in inputs() {
         let error = driver::compile_llvm(input, &Options::default()).unwrap_err();
         assert_eq!(error.to_string(), MESSAGE);
@@ -39,11 +37,11 @@ fn half_vectors_are_an_error_of_the_driver() {
 }
 
 #[test]
-fn half_vectors_exit_with_a_diagnostic() {
+fn fp128_vectors_exit_with_a_diagnostic() {
     let directory = std::env::temp_dir().join(format!("raised_errors_{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     for (index, input) in inputs().iter().enumerate() {
-        let path: PathBuf = directory.join(format!("half_{index}.ll"));
+        let path: PathBuf = directory.join(format!("fp128_{index}.ll"));
         std::fs::write(&path, input).unwrap();
         for (tool, binary) in [
             ("cg_test", env!("CARGO_BIN_EXE_cg_test")),

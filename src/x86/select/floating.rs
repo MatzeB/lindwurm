@@ -140,6 +140,13 @@ impl Selector<'_> {
             }
             return Ok(Selected::Value(result));
         }
+        if matches!(ty, LlvmType::Half | LlvmType::BFloat) {
+            // A `half` argument of a call: its bits in the low 16 of an XMM.
+            let llvm = ty.to_llvm().expect("an LLVM type");
+            let bits = crate::llvm_text::floating::parse_value_literal(llvm.get(), &constant.text)
+                .ok_or("a half-precision constant")?;
+            return Ok(Selected::Value(self.bits128(bits)?));
+        }
         let digits = constant.text.trim().trim_start_matches('-');
         let zero = digits.strip_prefix("0x").is_some_and(|rest| {
             rest.split(['p', 'P'])
@@ -261,7 +268,21 @@ impl Selector<'_> {
         if source_type == dest_type {
             return Ok(Selected::Forward(source));
         }
+        let half = |ty: &LlvmType| matches!(ty, LlvmType::Half | LlvmType::BFloat);
         let opcode = match (&source_type, &dest_type) {
+            // A `half` or `bfloat` argument or result is the low 16 bits of an XMM register
+            // (`x86/abi.rs`), its bits the low 16 of a general register, above which neither
+            // defines anything.
+            (source, dest) if half(source) || half(dest) => {
+                if source_type != LlvmType::Integer(16) && dest_type != LlvmType::Integer(16) {
+                    return Err("Unsupported half-precision bitcast".into());
+                }
+                if half(source) {
+                    MOVPDI2DIrr
+                } else {
+                    MOVDI2PDIrr
+                }
+            }
             (LlvmType::Float, LlvmType::Integer(32)) => MOVPDI2DIrr,
             (LlvmType::Double, LlvmType::Integer(64)) => MOVPQIto64rr,
             (LlvmType::Integer(32), LlvmType::Float) => MOVDI2PDIrr,

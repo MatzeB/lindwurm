@@ -417,6 +417,9 @@ pub fn element_bits(ty: &LlvmType) -> u32 {
     match **element {
         LlvmType::Float => 32,
         LlvmType::Double => 64,
+        // Only at calls and returns, which pass them as they are, and the bitcasts to their bits:
+        // `isel/half_promotion.rs` has converted every other `half` lane.
+        LlvmType::Half | LlvmType::BFloat => 16,
         LlvmType::Integer(bits) if [8, 16, 32, 64].contains(&bits) => bits,
         LlvmType::Pointer { address_space: 0 } => 64,
         ref other => {

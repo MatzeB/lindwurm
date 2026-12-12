@@ -18,13 +18,15 @@ pub enum Raised {
     InvalidKeyword(InvalidKeywordError),
     /// A `ValueError` and its message.
     Value(String),
+    /// A plain `Exception`, such as a `TODO`, and its message.
+    Exception(String),
 }
 
 impl fmt::Display for Raised {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Raised::InvalidKeyword(error) => error.fmt(f),
-            Raised::Value(message) => f.write_str(message),
+            Raised::Value(message) | Raised::Exception(message) => f.write_str(message),
         }
     }
 }
@@ -45,6 +47,11 @@ pub fn raise(error: impl Into<Raised>) -> ! {
 /// Raise Python's `ValueError(message)`.
 pub fn value_error(message: impl Into<String>) -> ! {
     raise(Raised::Value(message.into()))
+}
+
+/// Raise Python's `Exception(message)`.
+pub fn raise_exception(message: impl Into<String>) -> ! {
+    raise(Raised::Exception(message.into()))
 }
 
 /// Run `work`, turning an error it [`raise`]s into `Err`. Other panics go on.

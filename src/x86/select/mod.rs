@@ -1035,7 +1035,8 @@ impl<'a> Selector<'a> {
                         _ => CLS_VR128,
                     })
                 }
-                other => Err(format!("no register class for {other:?} yet")),
+                // Python's `_register_class_for_type`, which has no class for `half` either.
+                _ => Err("TODO unhandled type".into()),
             },
             other => Err(format!("no register class for the type {other}")),
         }
