@@ -816,14 +816,18 @@ impl<T, B> Context<T, B> {
             value,
         }));
         self.operand_list_mut(owner).insert(index, id);
-        let ids = self.operand_list(owner).to_vec();
-        for (i, &o) in ids.iter().enumerate() {
-            self.operands[o.0].as_mut().unwrap().number = i;
-        }
+        self.renumber_operands(owner, index + 1);
         if let Some(v) = value {
             self.values[v.0].uses.push(id);
         }
         id
+    }
+    /// Write the positions of the operands of `owner` from `start` on, after an edit of the list.
+    fn renumber_operands(&mut self, owner: OperandOwner, start: usize) {
+        for i in start..self.operand_list(owner).len() {
+            let id = self.operand_list(owner)[i];
+            self.operands[id.0].as_mut().unwrap().number = i;
+        }
     }
     pub fn set_operand(&mut self, id: OperandId, value: Option<ValueId>) {
         if let Some(v) = value {
@@ -868,19 +872,7 @@ impl<T, B> Context<T, B> {
         count: usize,
     ) -> Vec<Option<usize>> {
         let len = self.operand_list(owner).len();
-        assert!(start <= len && count <= len - start);
-        let removed: Vec<_> = self
-            .operand_list_mut(owner)
-            .drain(start..start + count)
-            .collect();
-        for id in removed {
-            self.set_operand(id, None);
-            self.operands[id.0] = None;
-        }
-        let ids = self.operand_list(owner).to_vec();
-        for (i, &id) in ids.iter().enumerate() {
-            self.operands[id.0].as_mut().unwrap().number = i;
-        }
+        self.drop_operands(owner, start, count);
         (0..len)
             .map(|i| {
                 if i < start {
@@ -893,6 +885,20 @@ impl<T, B> Context<T, B> {
             })
             .collect()
     }
+    /// [`Self::remove_operands`] without the mapping.
+    fn drop_operands(&mut self, owner: OperandOwner, start: usize, count: usize) {
+        let len = self.operand_list(owner).len();
+        assert!(start <= len && count <= len - start);
+        let removed: OperandList = self
+            .operand_list_mut(owner)
+            .drain(start..start + count)
+            .collect();
+        for id in removed {
+            self.set_operand(id, None);
+            self.operands[id.0] = None;
+        }
+        self.renumber_operands(owner, start);
+    }
     /// Detaches the argument; callers must redirect its remaining uses.
     pub fn remove_block_argument(&mut self, arg: ValueId) {
         let ValueProducer::Block(b) = self.value(arg).owner else {
@@ -901,7 +907,7 @@ impl<T, B> Context<T, B> {
         let index = self.value(arg).number;
         assert_eq!(self.block(b).arguments[index], arg);
         for e in self.block(b).ins.clone() {
-            self.remove_operands(OperandOwner::Edge(e), index, 1);
+            self.drop_operands(OperandOwner::Edge(e), index, 1);
         }
         self.block_data[b.0].arguments.remove(index);
         for (i, v) in self.block_data[b.0].arguments.iter().enumerate() {
@@ -1012,7 +1018,7 @@ impl<T, B> Context<T, B> {
             self.edges[e.0].as_mut().unwrap().dest = dest;
         }
         if let Some(values) = values {
-            self.remove_operands(OperandOwner::Edge(e), 0, self.edge(e).operands.len());
+            self.drop_operands(OperandOwner::Edge(e), 0, self.edge(e).operands.len());
             for &v in values {
                 self.add_operand(OperandOwner::Edge(e), Some(v));
             }
@@ -1022,7 +1028,7 @@ impl<T, B> Context<T, B> {
         let (s, d) = (self.edge(e).source, self.edge(e).dest);
         self.block_data[s.0].outs.retain(|id| *id != e);
         self.block_data[d.0].ins.retain(|id| *id != e);
-        self.remove_operands(OperandOwner::Edge(e), 0, self.edge(e).operands.len());
+        self.drop_operands(OperandOwner::Edge(e), 0, self.edge(e).operands.len());
         self.edges[e.0] = None;
     }
     pub fn move_operation(&mut self, op: OperationId, block: BlockId, index: usize) {
@@ -1074,7 +1080,7 @@ impl<T, B> Context<T, B> {
             let index = self.operation_index(op);
             self.block_data[b.0].operations.remove(index);
         }
-        self.remove_operands(
+        self.drop_operands(
             OperandOwner::Operation(op),
             0,
             self.operation(op).operands.len(),

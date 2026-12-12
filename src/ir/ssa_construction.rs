@@ -68,7 +68,8 @@ impl SSAConstruct {
     }
     fn pad_edges<T, B>(context: &mut Context<T, B>, block: BlockId) {
         let count = context.block(block).arguments().len();
-        for e in context.block(block).incoming().to_vec() {
+        for i in 0..context.block(block).incoming().len() {
+            let e = context.block(block).incoming()[i];
             assert!(context.edge(e).operands().len() <= count);
             while context.edge(e).operands().len() < count {
                 context.add_operand(OperandOwner::Edge(e), None);
@@ -169,7 +170,8 @@ impl SSAConstruct {
                 unreachable!()
             };
             let mut counts: HashMap<ValueId, usize> = HashMap::default();
-            for e in context.block(block).incoming().to_vec() {
+            for i in 0..context.block(block).incoming().len() {
+                let e = context.block(block).incoming()[i];
                 let pred = context.edge(e).source;
                 let ty = context.value(arg).ty.clone();
                 let value = self.read_inner(context, pred, index, ty);
