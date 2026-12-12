@@ -37,7 +37,7 @@ selected as such.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum, auto
 
 from llvm_ir.types import IntegerType, Type, VectorType, typ_double, typ_float
@@ -57,6 +57,9 @@ class SimdKind(Enum):
     SHIFT_IMMEDIATE = auto()
     BLEND = auto()
     TEST = auto()
+    SCALAR_UNARY = auto()
+    BINARY_IMMEDIATE = auto()
+    TERNARY = auto()
 
 
 @dataclass(slots=True, frozen=True)
@@ -94,6 +97,9 @@ _AVX2 = (X86Feature.FeatureAVX2, "avx2")
 _AVX512F = (X86Feature.FeatureAVX512, "avx512f")
 _F16C = (X86Feature.FeatureF16C, "f16c")
 _AVX512BW = (X86Feature.FeatureBWI, "avx512bw")
+_SSE = (X86Feature.FeatureSSE1, "sse")
+_FLOAT4 = VectorType(typ_float, 4)
+_DOUBLE2 = VectorType(typ_double, 2)
 
 
 def _vector(element: Type, bits: int) -> VectorType:
@@ -253,6 +259,394 @@ for _bits, _op in ((128, ins.I_VCVTPS2PHrr), (256, ins.I_VCVTPS2PHYrr)):
         _vector(typ_float, _bits),
         _I32,
     )
+
+
+# Approximate reciprocals and reciprocal square roots of float lanes.
+for _stem, _op, _wide in (
+    ("rcp", ins.I_RCPPSr, ins.I_VRCPPSYr),
+    ("rsqrt", ins.I_RSQRTPSr, ins.I_VRSQRTPSYr),
+):
+    _add(f"sse.{_stem}.ps", SimdKind.CONVERT, _op, 128, _SSE, _FLOAT4, _FLOAT4)
+    _add(
+        f"avx.{_stem}.ps.256",
+        SimdKind.CONVERT,
+        _wide,
+        256,
+        _AVX,
+        VectorType(typ_float, 8),
+        VectorType(typ_float, 8),
+    )
+# Their scalar forms: lane 0 of the result, the others of the operand.
+for _stem, _op in (("rcp", ins.I_RCPSSr_Int), ("rsqrt", ins.I_RSQRTSSr_Int)):
+    _add(f"sse.{_stem}.ss", SimdKind.SCALAR_UNARY, _op, 128, _SSE, _FLOAT4, _FLOAT4)
+# Lane conversions in the current rounding mode or truncating, the x86
+# indefinite integer on overflow.
+for _name, _op, _bits, _feature, _result, _source in (
+    ("sse2.cvtpd2dq", ins.I_CVTPD2DQrr, 128, _SSE2, VectorType(_I32, 4), _DOUBLE2),
+    ("sse2.cvttpd2dq", ins.I_CVTTPD2DQrr, 128, _SSE2, VectorType(_I32, 4), _DOUBLE2),
+    ("sse2.cvttps2dq", ins.I_CVTTPS2DQrr, 128, _SSE2, VectorType(_I32, 4), _FLOAT4),
+    ("sse2.cvtpd2ps", ins.I_CVTPD2PSrr, 128, _SSE2, _FLOAT4, _DOUBLE2),
+    (
+        "avx.cvt.pd2dq.256",
+        ins.I_VCVTPD2DQYrr,
+        256,
+        _AVX,
+        VectorType(_I32, 4),
+        VectorType(typ_double, 4),
+    ),
+    (
+        "avx.cvt.pd2.ps.256",
+        ins.I_VCVTPD2PSYrr,
+        256,
+        _AVX,
+        _FLOAT4,
+        VectorType(typ_double, 4),
+    ),
+    (
+        "sse41.phminposuw",
+        ins.I_PHMINPOSUWrr,
+        128,
+        _SSE41,
+        VectorType(_I16, 8),
+        VectorType(_I16, 8),
+    ),
+):
+    _add(_name, SimdKind.CONVERT, _op, _bits, _feature, _result, _source)
+# Lane 0 to a general-purpose register.
+for _family, _feature, _source, _precision in (
+    ("sse", _SSE, _FLOAT4, "SS"),
+    ("sse2", _SSE2, _DOUBLE2, "SD"),
+):
+    _p = _precision.lower()
+    for _truncate in ("", "t"):
+        for _suffix, _result in (("", _I32), ("64", _I64)):
+            _add(
+                f"{_family}.cvt{_truncate}{_p}2si{_suffix}",
+                SimdKind.CONVERT,
+                getattr(ins, f"I_CVT{_truncate.upper()}{_precision}2SI{_suffix}rr_Int"),
+                128,
+                _feature,
+                _result,
+                _source,
+            )
+# Lane 0 of two operands, the other lanes of the first.
+for _name, _op, _feature, _type, _second in (
+    ("sse.max.ss", ins.I_MAXSSrr_Int, _SSE, _FLOAT4, _FLOAT4),
+    ("sse.min.ss", ins.I_MINSSrr_Int, _SSE, _FLOAT4, _FLOAT4),
+    ("sse2.max.sd", ins.I_MAXSDrr_Int, _SSE2, _DOUBLE2, _DOUBLE2),
+    ("sse2.min.sd", ins.I_MINSDrr_Int, _SSE2, _DOUBLE2, _DOUBLE2),
+    ("sse2.cvtsd2ss", ins.I_CVTSD2SSrr_Int, _SSE2, _FLOAT4, _DOUBLE2),
+):
+    _add(_name, SimdKind.BINARY, _op, 128, _feature, _type, _type, _second)
+# Subtract in even lanes, add in odd ones.
+_binary(
+    "sse3.addsub.ps",
+    "avx.addsub.ps.256",
+    ins.I_ADDSUBPSrr,
+    _SSE3,
+    _AVX,
+    typ_float,
+    typ_float,
+)
+_binary(
+    "sse3.addsub.pd",
+    "avx.addsub.pd.256",
+    ins.I_ADDSUBPDrr,
+    _SSE3,
+    _AVX,
+    typ_double,
+    typ_double,
+)
+# Rounding by an immediate (the round modes of llvm.floor and its kin).
+for _p, _op, _wide in (
+    ("ps", ins.I_ROUNDPSri, ins.I_VROUNDPSYri),
+    ("pd", ins.I_ROUNDPDri, ins.I_VROUNDPDYri),
+):
+    _element = _FLOATS[_p]
+    for _name, _bits, _x, _feature in (
+        (f"sse41.round.{_p}", 128, _op, _SSE41),
+        (f"avx.round.{_p}.256", 256, _wide, _AVX),
+    ):
+        _v = _vector(_element, _bits)
+        _add(_name, SimdKind.CONVERT_IMMEDIATE, _x, _bits, _feature, _v, _v, _I32)
+# a * b - c in the even lanes, a * b + c in the odd ones, rounded once.
+for _p, _element in (("ps", typ_float), ("pd", typ_double)):
+    for _bits, _width in ((128, ""), (256, "Y")):
+        _v = _vector(_element, _bits)
+        _add(
+            f"fma.vfmaddsub.{_p}" + (".256" if _bits == 256 else ""),
+            SimdKind.TERNARY,
+            getattr(ins, f"I_VFMADDSUB213{_p.upper()}{_width}r"),
+            _bits,
+            (X86Feature.FeatureFMA, "fma"),
+            _v,
+            _v,
+            _v,
+            _v,
+        )
+# Two operands and an immediate: scalar rounding, dot products, sums of
+# absolute differences, scalar compares (whose immediate is a predicate).
+_IMMEDIATE_BINARY = (
+    ("sse41.round.ss", ins.I_ROUNDSSri_Int, 128, _SSE41, _FLOAT4, _FLOAT4, _I32, None),
+    (
+        "sse41.round.sd",
+        ins.I_ROUNDSDri_Int,
+        128,
+        _SSE41,
+        _DOUBLE2,
+        _DOUBLE2,
+        _I32,
+        None,
+    ),
+    ("sse41.dpps", ins.I_DPPSrri, 128, _SSE41, _FLOAT4, _FLOAT4, _I8, None),
+    ("sse41.dppd", ins.I_DPPDrri, 128, _SSE41, _DOUBLE2, _DOUBLE2, _I8, None),
+    (
+        "avx.dp.ps.256",
+        ins.I_DPPSrri,
+        256,
+        _AVX,
+        VectorType(typ_float, 8),
+        VectorType(typ_float, 8),
+        _I8,
+        "sse41.dpps",
+    ),
+    (
+        "sse41.mpsadbw",
+        ins.I_MPSADBWrri,
+        128,
+        _SSE41,
+        VectorType(_I16, 8),
+        VectorType(_I8, 16),
+        _I8,
+        None,
+    ),
+    (
+        "avx2.mpsadbw",
+        ins.I_MPSADBWrri,
+        256,
+        _AVX2,
+        VectorType(_I16, 16),
+        VectorType(_I8, 32),
+        _I8,
+        "sse41.mpsadbw",
+    ),
+    ("sse.cmp.ss", ins.I_CMPSSrri_Int, 128, _SSE, _FLOAT4, _FLOAT4, _I8, None),
+    ("sse2.cmp.sd", ins.I_CMPSDrri_Int, 128, _SSE2, _DOUBLE2, _DOUBLE2, _I8, None),
+)
+for (
+    _name,
+    _op,
+    _bits,
+    _feature,
+    _result,
+    _source,
+    _immediate,
+    _narrower,
+) in _IMMEDIATE_BINARY:
+    _add(
+        _name,
+        SimdKind.BINARY_IMMEDIATE,
+        _op,
+        _bits,
+        _feature,
+        _result,
+        _source,
+        _source,
+        _immediate,
+        narrower=_narrower,
+    )
+
+
+# The masked AVX-512 lane conversions, all lanes of whose result come from
+# the lanes of the source under the same bit of the mask:
+# x86/isel/masked_conversions.py brings them to all lanes in the current
+# rounding mode, `(source, passthru, -1[, 4])`, which these select. The
+# 512-bit forms take a rounding: `ROUNDS` lists those of integer results,
+# which round down, up or toward zero (9 to 11) by `llvm.floor` and its kin
+# first; the others take 4 or 8 alone.
+MASKED_CONVERSIONS_ROUND: set[str] = {"llvm.x86.avx512.mask.cvtps2dq.512"}
+_AVX512VL = (X86Feature.FeatureVLX, "avx512vl")
+_AVX512DQ = (X86Feature.FeatureDQI, "avx512dq")
+_WIDTHS = {128: "Z128", 256: "Z256", 512: "Z"}
+
+
+def _masked(
+    name: str,
+    op: str,
+    bits: int,
+    source: VectorType,
+    result: VectorType,
+    *,
+    dq: bool = False,
+    rounds: bool = False,
+    prefix: str = "avx512.mask.",
+    narrower: str | None = None,
+) -> None:
+    lanes = source.num_elements
+    mask = IntegerType(max(8, lanes))
+    feature = _AVX512DQ if dq else _AVX512VL if bits < 512 else _AVX512F
+    tail = (_I32,) if bits == 512 else ()
+    full = f"{prefix}{name}"
+    _add(
+        full,
+        SimdKind.CONVERT,
+        getattr(ins, f"I_{op}"),
+        bits,
+        feature,
+        result,
+        source,
+        result,
+        mask,
+        *tail,
+        narrower=narrower,
+    )
+    if rounds:
+        MASKED_CONVERSIONS_ROUND.add(f"llvm.x86.{full}")
+
+
+for _bits in (128, 256, 512):
+    _w = _WIDTHS[_bits]
+    _floats = _vector(typ_float, _bits)
+    _doubles = _vector(typ_double, _bits)
+    _suffix = f".{_bits}"
+    for _t in ("", "t"):
+        _T = _t.upper()
+        # float to u32 lanes, double to i64 and u64 lanes, of one width.
+        _masked(
+            f"cvt{_t}ps2udq{_suffix}",
+            f"VCVT{_T}PS2UDQ{_w}rr",
+            _bits,
+            _floats,
+            _vector(_I32, _bits),
+            rounds=not _t,
+        )
+        for _u in ("", "u"):
+            _masked(
+                f"cvt{_t}pd2{_u}qq{_suffix}",
+                f"VCVT{_T}PD2{_u.upper()}QQ{_w}rr",
+                _bits,
+                _doubles,
+                _vector(_I64, _bits),
+                dq=True,
+                rounds=not _t,
+            )
+        if _bits >= 256:
+            # Half as many float lanes to i64 and u64, double to u32.
+            _half = _vector(typ_float, _bits // 2)
+            for _u in ("", "u"):
+                _masked(
+                    f"cvt{_t}ps2{_u}qq{_suffix}",
+                    f"VCVT{_T}PS2{_u.upper()}QQ{_w}rr",
+                    _bits,
+                    _half,
+                    _vector(_I64, _bits),
+                    dq=True,
+                    rounds=not _t,
+                )
+            _masked(
+                f"cvt{_t}pd2udq{_suffix}",
+                f"VCVT{_T}PD2UDQ{_w}rr",
+                _bits,
+                _doubles,
+                VectorType(_I32, _doubles.num_elements),
+                rounds=not _t,
+            )
+    # Approximate reciprocals and reciprocal square roots, 14 bits exact.
+    for _stem in ("rcp14", "rsqrt14"):
+        for _p, _vector_type in (("ps", _floats), ("pd", _doubles)):
+            if _bits == 512:
+                continue
+            _masked(
+                f"{_stem}.{_p}{_suffix}",
+                f"V{_stem.upper()}{_p.upper()}{_w}r",
+                _bits,
+                _vector_type,
+                _vector_type,
+                prefix="avx512.",
+            )
+for _stem in ("rcp14", "rsqrt14"):
+    for _p, _element in (("ps", typ_float), ("pd", typ_double)):
+        _v = _vector(_element, 512)
+        _add(
+            f"avx512.{_stem}.{_p}.512",
+            SimdKind.CONVERT,
+            getattr(ins, f"I_V{_stem.upper()}{_p.upper()}Zr"),
+            512,
+            _AVX512F,
+            _v,
+            _v,
+            _v,
+            IntegerType(max(8, _v.num_elements)),
+        )
+# The 512-bit conversions of the SSE2 and AVX ones.
+_masked(
+    "cvttps2dq.512",
+    "VCVTTPS2DQZrr",
+    512,
+    VectorType(typ_float, 16),
+    VectorType(_I32, 16),
+    narrower="avx.cvtt.ps2dq.256",
+)
+for _t in ("", "t"):
+    _masked(
+        f"cvt{_t}pd2dq.512",
+        f"VCVT{_t.upper()}PD2DQZrr",
+        512,
+        VectorType(typ_double, 8),
+        VectorType(_I32, 8),
+        rounds=not _t,
+        narrower=f"avx.cvt{_t}.pd2dq.256",
+    )
+_masked(
+    "cvtpd2ps.512",
+    "VCVTPD2PSZrr",
+    512,
+    VectorType(typ_double, 8),
+    VectorType(typ_float, 8),
+    narrower="avx.cvt.pd2.ps.256",
+)
+_masked(
+    "cvtps2pd.512",
+    "VCVTPS2PDZrr",
+    512,
+    VectorType(typ_float, 8),
+    VectorType(typ_double, 8),
+)
+
+
+def _half_vector(typ: Type) -> Type:
+    assert isinstance(typ, VectorType)
+    return VectorType(typ.element_type, typ.num_elements // 2)
+
+
+# Each masked conversion splits into the one of half its width on the
+# halves of its source and pass-through, where there is one
+# (x86/isel/wide_intrinsics.py).
+for _name, _intrinsic in list(SIMD_INTRINSICS.items()):
+    if not _name.startswith("llvm.x86.avx512.") or _intrinsic.narrower is not None:
+        continue
+    if _intrinsic.kind is not SimdKind.CONVERT or len(_intrinsic.arguments) < 3:
+        continue
+    _candidate = SIMD_INTRINSICS.get(
+        _name.replace(".512", ".256")
+        if _intrinsic.bits == 512
+        else _name.replace(".256", ".128")
+    )
+    if (
+        _candidate is not None
+        and _candidate.result == _half_vector(_intrinsic.result)
+        and _candidate.arguments[:2]
+        == (
+            _half_vector(_intrinsic.arguments[0]),
+            _half_vector(_intrinsic.arguments[1]),
+        )
+    ):
+        SIMD_INTRINSICS[_name] = replace(
+            _intrinsic,
+            narrower=_name.replace(".512", ".256").replace(".256", ".128")
+            if _intrinsic.bits == 256
+            else _name.replace(".512", ".256"),
+        )
 
 
 # Packs: signed words to signed or unsigned bytes, dwords to words.

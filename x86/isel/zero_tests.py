@@ -243,13 +243,19 @@ def _mask_test(mask: Value, question: int) -> tuple[Value, Value | None, bool] |
     return a, b, zero
 
 
+def _lanewise(compare: Operation) -> bool:
+    """Whether `compare` compares lanes, as `_mm_cmpeq_epi32()` of vectors
+    bitcast from `<2 x i64>` does, rather than whole values."""
+    return isinstance(g.value_type(compare.results[0]), VectorType)
+
+
 def _zero_test(operation: Operation) -> tuple[Value, Value | None, bool] | None:
     """`(a, b, zero)` if `operation` tests whether `a ^ b` (just `a` where
     `b` is None) is all zero bits (`zero`) or not, and is not in the
     canonical form already."""
     if operation.name is ops.I_ICmp:
         predicate = operation.props(CompareProperties).pred
-        if predicate not in (Predicate.EQ, Predicate.NE):
+        if predicate not in (Predicate.EQ, Predicate.NE) or _lanewise(operation):
             return None
         equal = predicate is Predicate.EQ
         lhs, rhs = g.data_inputs(operation)
@@ -300,7 +306,7 @@ def _bitcast_test(operation: Operation) -> tuple[Value, Value | None, bool] | No
     """`(a, b, zero)` as `_zero_test()` if `operation` compares a vector
     of whole registers bitcast to one integer with zero or with another
     vector of its type bitcast alike."""
-    if operation.name is not ops.I_ICmp:
+    if operation.name is not ops.I_ICmp or _lanewise(operation):
         return None
     predicate = operation.props(CompareProperties).pred
     if predicate not in (Predicate.EQ, Predicate.NE):

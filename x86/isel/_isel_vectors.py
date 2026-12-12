@@ -2481,7 +2481,11 @@ _MASK_PACK = {
     (16, 128): ins.I_VPMOVW2MZ128kr,
     (16, 256): ins.I_VPMOVW2MZ256kr,
     (16, 512): ins.I_VPMOVW2MZkr,
+    (32, 128): ins.I_VPMOVD2MZ128kr,
+    (32, 256): ins.I_VPMOVD2MZ256kr,
     (32, 512): ins.I_VPMOVD2MZkr,
+    (64, 128): ins.I_VPMOVQ2MZ128kr,
+    (64, 256): ins.I_VPMOVQ2MZ256kr,
     (64, 512): ins.I_VPMOVQ2MZkr,
 }
 

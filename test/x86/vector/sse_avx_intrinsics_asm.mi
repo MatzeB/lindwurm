@@ -1,0 +1,483 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// sse_avx_intrinsics.ll from the transfer to emission: one instruction per
+// intrinsic, as llc selects them; COMISS and UCOMISD as fcmp of lane 0.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <8 x float> @rcp256(<8 x float>) #0
+declare <8 x float> @rsqrt256(<8 x float>) #0
+declare <4 x float> @rcp128(<4 x float>)
+declare <4 x float> @rsqrt_ss(<4 x float>)
+declare <4 x float> @rcp_ss_avx(<4 x float>) #0
+declare <4 x i32> @cvtpd2dq256(<4 x double>) #0
+declare <4 x float> @cvtpd2ps256(<4 x double>) #0
+declare <4 x i32> @cvttps2dq(<4 x float>)
+declare i64 @cvtsd2si64(<2 x double>)
+declare i32 @cvttss2si(<4 x float>) #0
+declare <4 x float> @cvtsd2ss(<4 x float>, <2 x double>)
+declare <2 x double> @max_sd(<2 x double>, <2 x double>)
+declare <8 x float> @addsub256(<8 x float>, <8 x float>) #0
+declare <4 x double> @round256(<4 x double>) #0
+declare <4 x float> @round_ss(<4 x float>, <4 x float>) #1
+declare <8 x float> @dpps256(<8 x float>, <8 x float>) #0
+declare <16 x i16> @mpsadbw256(<32 x i8>, <32 x i8>) #0
+declare <8 x i16> @minpos(<8 x i16>) #1
+declare <4 x float> @cmp_ss(<4 x float>, <4 x float>)
+declare <2 x double> @cmp_sd_avx(<2 x double>, <2 x double>) #0
+declare i32 @comieq(<4 x float>, <4 x float>)
+declare i32 @comilt(<4 x float>, <4 x float>)
+declare i32 @ucomineq_sd(<2 x double>, <2 x double>)
+declare i32 @ucomige_sd(<2 x double>, <2 x double>)
+declare <8 x float> @fmaddsub256(<8 x float>, <8 x float>, <8 x float>) #0
+declare <2 x double> @fmaddsub_pd(<2 x double>, <2 x double>, <2 x double>) #0
+declare <2 x i64> @cmpeq_epi32(<2 x i64>, <2 x i64>) #1
+declare <8 x float> @llvm.x86.avx.rcp.ps.256(<8 x float>)
+declare <8 x float> @llvm.x86.avx.rsqrt.ps.256(<8 x float>)
+declare <4 x float> @llvm.x86.sse.rcp.ps(<4 x float>)
+declare <4 x float> @llvm.x86.sse.rsqrt.ss(<4 x float>)
+declare <4 x float> @llvm.x86.sse.rcp.ss(<4 x float>)
+declare <4 x i32> @llvm.x86.avx.cvt.pd2dq.256(<4 x double>)
+declare <4 x float> @llvm.x86.avx.cvt.pd2.ps.256(<4 x double>)
+declare <4 x i32> @llvm.x86.sse2.cvttps2dq(<4 x float>)
+declare i64 @llvm.x86.sse2.cvtsd2si64(<2 x double>)
+declare i32 @llvm.x86.sse.cvttss2si(<4 x float>)
+declare <4 x float> @llvm.x86.sse2.cvtsd2ss(<4 x float>, <2 x double>)
+declare <2 x double> @llvm.x86.sse2.max.sd(<2 x double>, <2 x double>)
+declare <8 x float> @llvm.x86.avx.addsub.ps.256(<8 x float>, <8 x float>)
+declare <4 x double> @llvm.x86.avx.round.pd.256(<4 x double>, i32)
+declare <4 x float> @llvm.x86.sse41.round.ss(<4 x float>, <4 x float>, i32)
+declare <8 x float> @llvm.x86.avx.dp.ps.256(<8 x float>, <8 x float>, i8)
+declare <16 x i16> @llvm.x86.avx2.mpsadbw(<32 x i8>, <32 x i8>, i8)
+declare <8 x i16> @llvm.x86.sse41.phminposuw(<8 x i16>)
+declare <4 x float> @llvm.x86.sse.cmp.ss(<4 x float>, <4 x float>, i8)
+declare <2 x double> @llvm.x86.sse2.cmp.sd(<2 x double>, <2 x double>, i8)
+declare i32 @llvm.x86.sse.comieq.ss(<4 x float>, <4 x float>)
+declare i32 @llvm.x86.sse.comilt.ss(<4 x float>, <4 x float>)
+declare i32 @llvm.x86.sse2.ucomineq.sd(<2 x double>, <2 x double>)
+declare i32 @llvm.x86.sse2.ucomige.sd(<2 x double>, <2 x double>)
+declare <8 x float> @llvm.x86.fma.vfmaddsub.ps.256(<8 x float>, <8 x float>, <8 x float>)
+declare <2 x double> @llvm.x86.fma.vfmaddsub.pd(<2 x double>, <2 x double>, <2 x double>)
+attributes #0 = { "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma" }
+attributes #1 = { "target-cpu"="nehalem" "target-features"="+sse4.1,+sse4.2" }
+}
+g = import generic
+func @rcp256 {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %x:llvm<<8 x float>>):
+    %r:llvm<<8 x float>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx.rcp.ps.256", function_type=llvm<"<8 x float> (<8 x float>)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<8 x float>>):
+}
+// ```output
+// rcp256:
+// 	.cfi_startproc
+// 	vrcpps	%ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rsqrt256 {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %x:llvm<<8 x float>>):
+    %r:llvm<<8 x float>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx.rsqrt.ps.256", function_type=llvm<"<8 x float> (<8 x float>)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<8 x float>>):
+}
+// ```output
+// rsqrt256:
+// 	.cfi_startproc
+// 	vrsqrtps	%ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rcp128 {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %r:llvm<<4 x float>>, %1:state = g.builtin_call [callee_name="llvm.x86.sse.rcp.ps", function_type=llvm<"<4 x float> (<4 x float>)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<4 x float>>):
+}
+// ```output
+// rcp128:
+// 	.cfi_startproc
+// 	rcpps	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rsqrt_ss {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %r:llvm<<4 x float>>, %1:state = g.builtin_call [callee_name="llvm.x86.sse.rsqrt.ss", function_type=llvm<"<4 x float> (<4 x float>)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<4 x float>>):
+}
+// ```output
+// rsqrt_ss:
+// 	.cfi_startproc
+// 	rsqrtss	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @rcp_ss_avx {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %r:llvm<<4 x float>>, %1:state = g.builtin_call [callee_name="llvm.x86.sse.rcp.ss", function_type=llvm<"<4 x float> (<4 x float>)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<4 x float>>):
+}
+// ```output
+// rcp_ss_avx:
+// 	.cfi_startproc
+// 	vrcpss	%xmm0, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cvtpd2dq256 {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %x:llvm<<4 x double>>):
+    %r:llvm<<4 x i32>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx.cvt.pd2dq.256", function_type=llvm<"<4 x i32> (<4 x double>)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// cvtpd2dq256:
+// 	.cfi_startproc
+// 	vcvtpd2dq	%ymm0, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cvtpd2ps256 {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %x:llvm<<4 x double>>):
+    %r:llvm<<4 x float>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx.cvt.pd2.ps.256", function_type=llvm<"<4 x float> (<4 x double>)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<4 x float>>):
+}
+// ```output
+// cvtpd2ps256:
+// 	.cfi_startproc
+// 	vcvtpd2ps	%ymm0, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cvttps2dq {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %r:llvm<<4 x i32>>, %1:state = g.builtin_call [callee_name="llvm.x86.sse2.cvttps2dq", function_type=llvm<"<4 x i32> (<4 x float>)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// cvttps2dq:
+// 	.cfi_startproc
+// 	cvttps2dq	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cvtsd2si64 {
+  ^entry(%0:state, %x:llvm<<2 x double>>):
+    %r:llvm<i64>, %1:state = g.builtin_call [callee_name="llvm.x86.sse2.cvtsd2si64", function_type=llvm<"i64 (<2 x double>)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// cvtsd2si64:
+// 	.cfi_startproc
+// 	cvtsd2si	%xmm0, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cvttss2si {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %r:llvm<i32>, %1:state = g.builtin_call [callee_name="llvm.x86.sse.cvttss2si", function_type=llvm<"i32 (<4 x float>)">] %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// cvttss2si:
+// 	.cfi_startproc
+// 	vcvttss2si	%xmm0, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cvtsd2ss {
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<2 x double>>):
+    %r:llvm<<4 x float>>, %1:state = g.builtin_call [callee_name="llvm.x86.sse2.cvtsd2ss", function_type=llvm<"<4 x float> (<4 x float>, <2 x double>)">] %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<4 x float>>):
+}
+// ```output
+// cvtsd2ss:
+// 	.cfi_startproc
+// 	cvtsd2ss	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @max_sd {
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>):
+    %r:llvm<<2 x double>>, %1:state = g.builtin_call [callee_name="llvm.x86.sse2.max.sd", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>)">] %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<2 x double>>):
+}
+// ```output
+// max_sd:
+// 	.cfi_startproc
+// 	maxsd	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @addsub256 {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<8 x float>>):
+    %r:llvm<<8 x float>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx.addsub.ps.256", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>)">] %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<8 x float>>):
+}
+// ```output
+// addsub256:
+// 	.cfi_startproc
+// 	vaddsubps	%ymm1, %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @round256 {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %a:llvm<<4 x double>>):
+    %1:llvm<i32> = g.iconst [9]
+    %r:llvm<<4 x double>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx.round.pd.256", function_type=llvm<"<4 x double> (<4 x double>, i32)">] %a, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<4 x double>>):
+}
+// ```output
+// round256:
+// 	.cfi_startproc
+// 	vroundpd	$9, %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @round_ss {
+  attributes "target-cpu"="nehalem" "target-features"="+sse4.1,+sse4.2"
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<4 x float>>):
+    %1:llvm<i32> = g.iconst [10]
+    %r:llvm<<4 x float>>, %2:state = g.builtin_call [callee_name="llvm.x86.sse41.round.ss", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, i32)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<4 x float>>):
+}
+// ```output
+// round_ss:
+// 	.cfi_startproc
+// 	roundss	$10, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @dpps256 {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<8 x float>>):
+    %1:llvm<i8> = g.iconst [-15]
+    %r:llvm<<8 x float>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx.dp.ps.256", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, i8)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<8 x float>>):
+}
+// ```output
+// dpps256:
+// 	.cfi_startproc
+// 	vdpps	$241, %ymm1, %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mpsadbw256 {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %a:llvm<<32 x i8>>, %b:llvm<<32 x i8>>):
+    %1:llvm<i8> = g.iconst [5]
+    %r:llvm<<16 x i16>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx2.mpsadbw", function_type=llvm<"<16 x i16> (<32 x i8>, <32 x i8>, i8)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<16 x i16>>):
+}
+// ```output
+// mpsadbw256:
+// 	.cfi_startproc
+// 	vmpsadbw	$5, %ymm1, %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minpos {
+  attributes "target-cpu"="nehalem" "target-features"="+sse4.1,+sse4.2"
+  ^entry(%0:state, %a:llvm<<8 x i16>>):
+    %r:llvm<<8 x i16>>, %1:state = g.builtin_call [callee_name="llvm.x86.sse41.phminposuw", function_type=llvm<"<8 x i16> (<8 x i16>)">] %a, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<8 x i16>>):
+}
+// ```output
+// minpos:
+// 	.cfi_startproc
+// 	phminposuw	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cmp_ss {
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<4 x float>>):
+    %1:llvm<i8> = g.iconst [5]
+    %r:llvm<<4 x float>>, %2:state = g.builtin_call [callee_name="llvm.x86.sse.cmp.ss", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, i8)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<4 x float>>):
+}
+// ```output
+// cmp_ss:
+// 	.cfi_startproc
+// 	cmpss	$5, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cmp_sd_avx {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>):
+    %1:llvm<i8> = g.iconst [29]
+    %r:llvm<<2 x double>>, %2:state = g.builtin_call [callee_name="llvm.x86.sse2.cmp.sd", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, i8)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<2 x double>>):
+}
+// ```output
+// cmp_sd_avx:
+// 	.cfi_startproc
+// 	vcmpsd	$29, %xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @comieq {
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<4 x float>>):
+    %r:llvm<i32>, %1:state = g.builtin_call [callee_name="llvm.x86.sse.comieq.ss", function_type=llvm<"i32 (<4 x float>, <4 x float>)">] %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// comieq:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	xorl	%ecx, %ecx
+// 	ucomiss	%xmm1, %xmm0
+// 	sete	%al
+// 	setnp	%cl
+// 	andl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @comilt {
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<4 x float>>):
+    %r:llvm<i32>, %1:state = g.builtin_call [callee_name="llvm.x86.sse.comilt.ss", function_type=llvm<"i32 (<4 x float>, <4 x float>)">] %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// comilt:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	ucomiss	%xmm0, %xmm1
+// 	seta	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ucomineq_sd {
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>):
+    %r:llvm<i32>, %1:state = g.builtin_call [callee_name="llvm.x86.sse2.ucomineq.sd", function_type=llvm<"i32 (<2 x double>, <2 x double>)">] %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// ucomineq_sd:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	xorl	%ecx, %ecx
+// 	ucomisd	%xmm1, %xmm0
+// 	setne	%al
+// 	setp	%cl
+// 	orl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ucomige_sd {
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>):
+    %r:llvm<i32>, %1:state = g.builtin_call [callee_name="llvm.x86.sse2.ucomige.sd", function_type=llvm<"i32 (<2 x double>, <2 x double>)">] %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// ucomige_sd:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	ucomisd	%xmm1, %xmm0
+// 	setae	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @fmaddsub256 {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<8 x float>>, %c:llvm<<8 x float>>):
+    %r:llvm<<8 x float>>, %1:state = g.builtin_call [callee_name="llvm.x86.fma.vfmaddsub.ps.256", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<8 x float>>):
+}
+// ```output
+// fmaddsub256:
+// 	.cfi_startproc
+// 	vfmaddsub213ps	%ymm2, %ymm1, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @fmaddsub_pd {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>, %c:llvm<<2 x double>>):
+    %r:llvm<<2 x double>>, %1:state = g.builtin_call [callee_name="llvm.x86.fma.vfmaddsub.pd", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<2 x double>>):
+}
+// ```output
+// fmaddsub_pd:
+// 	.cfi_startproc
+// 	vfmaddsub213pd	%xmm2, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cmpeq_epi32 {
+  attributes "target-cpu"="nehalem" "target-features"="+sse4.1,+sse4.2"
+  ^entry(%0:state, %a:llvm<<2 x i64>>, %b:llvm<<2 x i64>>):
+    %x:llvm<<4 x i32>> = g.bitcast %a
+    %y:llvm<<4 x i32>> = g.bitcast %b
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %x, %y
+    %s:llvm<<4 x i32>> = g.sext %c
+    %r:llvm<<2 x i64>> = g.bitcast %s
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<2 x i64>>):
+}
+// ```output
+// cmpeq_epi32:
+// 	.cfi_startproc
+// 	pcmpeqd	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```

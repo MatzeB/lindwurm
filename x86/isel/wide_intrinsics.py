@@ -31,6 +31,7 @@ from ir.mutate import replace_uses_with
 from isel import matchers as g
 from isel.generic_build import (
     build_constant,
+    build_iconst,
     build_poison,
     build_splat,
     build_value,
@@ -185,13 +186,17 @@ def _split_into_halves(
     arity: int,
     immediates: tuple[IntegerType, ...],
     drop_rest: bool = False,
+    rest: tuple[Value, ...] | None = None,
 ) -> tuple[Operation, Operation]:
     """Replace `call` by two of `name` on the halves of its `arity` vector
-    operands, its `immediates` unchanged or, with `drop_rest`, left out,
-    and join their results."""
+    operands, its `immediates` unchanged or, with `drop_rest`, left out, or
+    replaced by `rest` of the types `immediates`, and join their results."""
     arguments = g.call_arguments(call)
     vectors = arguments[:arity]
-    selector = () if drop_rest else tuple(arguments[arity:])
+    if rest is not None:
+        selector = rest
+    else:
+        selector = () if drop_rest else tuple(arguments[arity:])
     block = call.block
     state = optional_input_state(call)
     wide = call.props(BuiltinCallProperties).function_type.return_type
@@ -267,15 +272,28 @@ def _split_simd(function: MIFunction, call: Operation, widest: int) -> None:
         intrinsic.result, intrinsic.arguments, False
     ):
         raise ValueError(f"Cannot split {props.callee_name}")
-    # The masked AVX-512 conversion's narrower form takes only the source:
-    # the pass-through, mask and rounding of its canonical form drop out
-    # (x86/isel/masked_conversions.py).
-    arity = len(SIMD_INTRINSICS[intrinsic.narrower].arguments)
-    drop_rest = arity < len(intrinsic.arguments)
-    if drop_rest and not canonical_conversion(call):
-        raise ValueError(f"Cannot split {props.callee_name}")
+    # A masked AVX-512 conversion is split in its canonical form
+    # (x86/isel/masked_conversions.py): its narrower form takes the
+    # source, or the source, a pass-through and a mask, which is all ones
+    # again; the rounding drops out.
+    narrower = SIMD_INTRINSICS[intrinsic.narrower].arguments
+    arity = len(narrower)
+    immediates: tuple[IntegerType, ...] = ()
+    rest = None
+    if any(not isinstance(argument, VectorType) for argument in intrinsic.arguments):
+        if not canonical_conversion(call):
+            raise ValueError(f"Cannot split {props.callee_name}")
+        arity = sum(isinstance(argument, VectorType) for argument in narrower)
+        immediates = tuple(
+            argument
+            for argument in narrower[arity:]
+            if isinstance(argument, IntegerType)
+        )
+        if len(immediates) != len(narrower) - arity:
+            raise ValueError(f"Cannot split {props.callee_name}")
+        rest = tuple(build_iconst(function, argument, -1) for argument in immediates)
     for half in _split_into_halves(
-        function, call, intrinsic.narrower, arity, (), drop_rest
+        function, call, intrinsic.narrower, arity, immediates, rest=rest
     ):
         _split_simd(function, half, widest)
 

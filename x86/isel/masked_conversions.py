@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from functools import partial
 
-from ir.ir import Operation
+from ir.ir import Operation, Value
 from ir.mutate import replace_uses_with
 from isel import matchers as g
 from isel.call_state import UNORDERED_ATTRIBUTES
@@ -40,62 +40,86 @@ from isel.generic_ops import (
     CastProperties,
     I_BitCast,
     I_BuiltinCall,
+    I_FPExt,
     I_Select,
+    I_ShuffleVector,
     SelectProperties,
 )
 from isel.rewrite import RewriteContext, RewriteRule
-from isel.rewrite_utils import declare_function
+from isel.rewrite_utils import declare_function, replace_pure
+from llvm_ir.constants import ConstantInt, ConstantVector
 from llvm_ir.types import FunctionType, IntegerType, VectorType, typ_float
+from mir.mioperation import MIOperationProperties
 from x86.gen.features import X86Feature
+from x86.isel.simd_intrinsics import (
+    MASKED_CONVERSIONS_ROUND,
+    SIMD_INTRINSICS,
+    SimdKind,
+)
 from x86.policy import X86Policy
 
-_I16 = IntegerType(16)
 _I32 = IntegerType(32)
-_FLOATS = VectorType(typ_float, 16)
 # The current mode and to nearest, which is the current mode.
 _CURRENT = 4
 _NEAREST = 8
-_ROUNDING = {9: "llvm.floor.v16f32", 10: "llvm.ceil.v16f32", 11: "llvm.trunc.v16f32"}
-# The source and result lanes of each, and whether it rounds: VCVTPH2PS is
-# exact, its rounding argument only suppresses exceptions (8).
-_CONVERSIONS = {
-    "llvm.x86.avx512.mask.cvtps2dq.512": (_FLOATS, VectorType(_I32, 16), True),
-    "llvm.x86.avx512.mask.vcvtph2ps.512": (VectorType(_I16, 16), _FLOATS, False),
-}
+_ROUNDING = {9: "llvm.floor", 10: "llvm.ceil", 11: "llvm.trunc"}
+_EXTEND = "llvm.x86.avx512.mask.cvtps2pd.512"
+# The masked conversions: those of SIMD_INTRINSICS with a pass-through and
+# a mask after the source.
+_CONVERSIONS = tuple(
+    name
+    for name, intrinsic in SIMD_INTRINSICS.items()
+    if intrinsic.kind is SimdKind.CONVERT and len(intrinsic.arguments) >= 3
+)
 
 
 def masked_conversion_rule(policy: X86Policy) -> RewriteRule[RewriteContext]:
-    return RewriteRule(partial(_rewrite, policy), callees=tuple(_CONVERSIONS))
+    return RewriteRule(partial(_rewrite, policy), callees=_CONVERSIONS)
 
 
 def canonical_conversion(call: Operation) -> bool:
     """Whether `call` converts all lanes in the current rounding mode."""
-    _, _, mask, rounding = g.call_arguments(call)
-    return g.int_constant(mask) == -1 and g.int_constant(rounding) == _CURRENT
+    _, _, mask, *rounding = g.call_arguments(call)
+    return g.int_constant(mask) == -1 and all(
+        g.int_constant(value) == _CURRENT for value in rounding
+    )
 
 
 def _rewrite(policy: X86Policy, _ctx: RewriteContext, call: Operation) -> bool:
     name = call.props(BuiltinCallProperties).callee_name
     if X86Feature.FeatureAVX512 not in policy.features:
         raise ValueError(f"{name} requires the avx512f target feature")
-    source_type, result_type, rounds = _CONVERSIONS[name]
+    intrinsic = SIMD_INTRINSICS[name]
     function_type = g.call_properties(call).function_type
     arguments = g.call_arguments(call)
-    if function_type != FunctionType(
-        result_type, (source_type, result_type, _I16, _I32), False
-    ):
+    if function_type != FunctionType(intrinsic.result, intrinsic.arguments, False):
         raise ValueError(f"Invalid signature for {name}")
+    if name == _EXTEND:
+        return _extend(call)
     if canonical_conversion(call):
         return False
-    source, passthru, mask, rounding_value = arguments
-    rounding = g.int_constant(rounding_value)
+    source, passthru, mask, *rounding_value = arguments
+    source_type = intrinsic.arguments[0]
+    result_type = intrinsic.result
+    mask_type = intrinsic.arguments[2]
+    assert isinstance(result_type, VectorType) and isinstance(mask_type, IntegerType)
+    rounding = g.int_constant(rounding_value[0]) if rounding_value else _CURRENT
+    rounds = name in MASKED_CONVERSIONS_ROUND
     if rounding not in (_CURRENT, _NEAREST, *(_ROUNDING if rounds else ())):
-        raise ValueError(f"{name} needs a constant rounding of 4 or 8 to 11")
+        raise ValueError(
+            f"{name} needs a constant rounding of 4 or 8" + (" to 11" if rounds else "")
+        )
     function = function_of(call)
     block = call.block
     if rounding in _ROUNDING:
         signature = FunctionType(source_type, (source_type,), False)
-        callee = declare_function(function, _ROUNDING[rounding], signature)
+        assert isinstance(source_type, VectorType)
+        element = "f32" if source_type.element_type is typ_float else "f64"
+        callee = declare_function(
+            function,
+            f"{_ROUNDING[rounding]}.v{source_type.num_elements}{element}",
+            signature,
+        )
         source = build_call(
             block,
             source_type,
@@ -112,26 +136,66 @@ def _rewrite(policy: X86Policy, _ctx: RewriteContext, call: Operation) -> bool:
     canonical = (
         source,
         build_poison(function, result_type),
-        build_iconst(function, _I16, -1),
-        build_iconst(function, _I32, _CURRENT),
+        build_iconst(function, mask_type, -1),
+        *(build_iconst(function, _I32, _CURRENT) for _ in rounding_value),
     )
     for operand, value in zip(call.operands, canonical, strict=False):
         operand.set(value)
     if g.int_constant(mask) == -1:
         return True
     converted = call.results[0]
-    lanes = build_value(
-        block, I_BitCast, VectorType(IntegerType(1), 16), (mask,), CastProperties()
-    )
-    select = g.operation(
-        build_value(
-            block,
-            I_Select,
-            result_type,
-            (lanes, converted, passthru),
-            SelectProperties(),
-        )
-    )
+    select = g.operation(_select(call, converted, mask, passthru))
     replace_uses_with(converted, select.results[0])
     select.operands[1].set(converted)
     return True
+
+
+def _extend(call: Operation) -> bool:
+    """`cvtps2pd` is exact, so its rounding does not matter: an `fpext`."""
+    source, passthru, mask, rounding = g.call_arguments(call)
+    if g.int_constant(rounding) not in (_CURRENT, _NEAREST):
+        raise ValueError(f"{_EXTEND} needs a constant rounding of 4 or 8")
+    result_type = g.value_type(passthru)
+    value = build_value(call.block, I_FPExt, result_type, (source,), CastProperties())
+    if g.int_constant(mask) != -1:
+        value = _select(call, value, mask, passthru)
+    replace_pure(call, value)
+    return True
+
+
+def _select(call: Operation, value: Value, mask: Value, passthru: Value) -> Value:
+    """`value` where `mask` has a lane's bit set, `passthru` elsewhere."""
+    function = function_of(call)
+    block = call.block
+    result_type = g.value_type(value)
+    mask_type = g.value_type(mask)
+    assert isinstance(result_type, VectorType) and isinstance(mask_type, IntegerType)
+    lanes = build_value(
+        block,
+        I_BitCast,
+        VectorType(IntegerType(1), mask_type.bits),
+        (mask,),
+        CastProperties(),
+    )
+    if mask_type.bits != result_type.num_elements:
+        # An i8 mask of two or four lanes: its low bits.
+        lanes = build_value(
+            block,
+            I_ShuffleVector,
+            VectorType(IntegerType(1), result_type.num_elements),
+            (
+                lanes,
+                build_poison(function, g.value_type(lanes)),
+                build_constant(
+                    function,
+                    ConstantVector(
+                        VectorType(_I32, result_type.num_elements),
+                        [ConstantInt(_I32, i) for i in range(result_type.num_elements)],
+                    ),
+                ),
+            ),
+            MIOperationProperties(),
+        )
+    return build_value(
+        block, I_Select, result_type, (lanes, value, passthru), SelectProperties()
+    )

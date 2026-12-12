@@ -488,7 +488,69 @@ def adjust(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
         for width in ("", "Y")
         for form in forms
     ]
-    for name in scalar_fp + packed_fp + vex_fp + ymm_fp + evex_fp:
+    # The target intrinsics of x86/isel/simd_intrinsics.py, in their
+    # legacy, VEX and 256-bit forms where LLVM has them.
+    intrinsic_fp = [
+        "RCPPSr",
+        "RSQRTPSr",
+        "RCPSSr_Int",
+        "RSQRTSSr_Int",
+        "CVTPD2DQrr",
+        "CVTSD2SSrr_Int",
+        "MAXSSrr_Int",
+        "MINSSrr_Int",
+        "MAXSDrr_Int",
+        "MINSDrr_Int",
+        "ADDSUBPSrr",
+        "ADDSUBPDrr",
+        "ROUNDSSri_Int",
+        "ROUNDSDri_Int",
+        "DPPSrri",
+        "DPPDrri",
+        "CMPSSrri_Int",
+        "CMPSDrri_Int",
+    ] + [
+        f"CVT{truncate}{precision}2SI{width}rr_Int"
+        for truncate in ("", "T")
+        for precision in ("SS", "SD")
+        for width in ("", "64")
+    ]
+    intrinsic_fp += [
+        f"V{stem}{width}{form}"
+        for name in list(intrinsic_fp)
+        for stem, form in [_split_form(name)]
+        for width in ("", "Y")
+    ]
+    intrinsic_fp += [
+        f"VFMADDSUB213{precision}{width}r"
+        for precision in ("PS", "PD")
+        for width in ("", "Y")
+    ]
+    # The masked AVX-512 conversions of x86/isel/masked_conversions.py.
+    intrinsic_fp += [
+        f"VCVT{truncate}{kind}{width}rr"
+        for truncate in ("", "T")
+        for kind in (
+            "PS2DQ",
+            "PS2UDQ",
+            "PD2DQ",
+            "PD2UDQ",
+            "PD2QQ",
+            "PD2UQQ",
+            "PS2QQ",
+            "PS2UQQ",
+            "PD2PS",
+            "PS2PD",
+        )
+        for width in ("Z128", "Z256", "Z")
+    ] + [
+        f"V{stem}{precision}{width}r"
+        for stem in ("RCP14", "RSQRT14")
+        for precision in ("PS", "PD")
+        for width in ("Z128", "Z256", "Z")
+    ]
+    intrinsic_fp = [name for name in dict.fromkeys(intrinsic_fp) if name in data]
+    for name in scalar_fp + packed_fp + vex_fp + ymm_fp + evex_fp + intrinsic_fp:
         instance = data[name]
         instance["Uses"] = [use for use in instance["Uses"] if use["def"] != "MXCSR"]
         if name.endswith(("rm", "mi")):

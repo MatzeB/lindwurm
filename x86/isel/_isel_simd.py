@@ -12,7 +12,7 @@ compare a branch or select reads as those flags (`_setcc_source()`).
 
 from __future__ import annotations
 
-from ir.ir import Operation, Value
+from ir.ir import Block, Operation, Value
 from isel import matchers as g
 from isel.isel import isel_map_state, isel_parent
 from mir.mioperation import MIOperationName, new_mi_operation
@@ -70,7 +70,11 @@ def select_simd_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value:
         source = arguments[0]
         if len(arguments) > 1 and not canonical_conversion(call):
             raise ValueError(f"{name} must convert all lanes in the current mode")
-        match = _foldable_load(ctx, source, hoist_consumer=call)
+        match = (
+            _foldable_load(ctx, source, hoist_consumer=call)
+            if op in _CONVERT_MEMORY
+            else None
+        )
         if match is None:
             return isel._register_move(ctx, block, op, source)
         load, address = match
@@ -80,6 +84,25 @@ def select_simd_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value:
         isel._isel_address_op(ctx, operation, op.OP_src, address)
         isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
         return add_reg_res(operation, op.RES_dst)
+    if kind is SimdKind.TERNARY:
+        # The 213 form: the first operand times the second, with the third.
+        operation = new_mi_operation(op, block)
+        for spec, value in zip(
+            (op.OP_src1, op.OP_src2, op.OP_src3), arguments, strict=True
+        ):
+            isel._isel_reg_op(ctx, operation, spec, value)
+        return add_reg_res(operation, op.RES_dst)
+    if kind is SimdKind.SCALAR_UNARY:
+        (a,) = arguments
+        return _binary(ctx, block, op, a, a)
+    if kind is SimdKind.BINARY_IMMEDIATE:
+        a, b, immediate = arguments
+        value = g.int_constant(immediate)
+        if value is None:
+            raise ValueError(f"{name} needs a constant immediate")
+        if op is ins.I_CMPSSrri_Int or op is ins.I_CMPSDrri_Int:
+            return _compare_scalar(ctx, block, name, op, a, b, value & 0xFF)
+        return _binary(ctx, block, op, a, b, value & 0xFF)
     if kind is SimdKind.BINARY:
         a, b = arguments
         folded = _fold_binary_load(ctx, call, op, a, b, commutative=False, hoist=True)
@@ -127,6 +150,29 @@ def select_simd_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value:
     isel._isel_reg_op(ctx, operation, op.OP_src2, b)
     flags = add_reg_res(operation, op.RES_EFLAGS)
     return isel._setcc(ctx, block, flags, intrinsic.condition)
+
+
+def _compare_scalar(
+    ctx: X86ISel,
+    block: Block,
+    name: str,
+    op: MIOperationName,
+    a: Value,
+    b: Value,
+    predicate: int,
+) -> Value:
+    """CMPSS/CMPSD of lane 0 by `predicate`: the eight of SSE, the 32 of
+    the VEX forms with AVX."""
+    if predicate > 7:
+        if X86Feature.FeatureAVX not in ctx.policy.features:
+            raise ValueError(f"{name} needs AVX for predicate {predicate}")
+        op = ins.I_VCMPSSrri_Int if op is ins.I_CMPSSrri_Int else ins.I_VCMPSDrri_Int
+    if predicate > 31:
+        raise ValueError(f"{name} takes a predicate below 32")
+    operation = new_mi_operation(op, block, op.properties_type(cc=predicate))
+    for spec, value in ((op.OP_src1, a), (op.OP_src2, b)):
+        isel._isel_reg_op(ctx, operation, spec, value)
+    return add_reg_res(operation, op.RES_dst)
 
 
 _PERMUTE_MEMORY = {

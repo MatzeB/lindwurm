@@ -19,6 +19,7 @@ from x86.isel.gather_intrinsics import (
     avx512_gather_intrinsic_rule,
     gather_intrinsic_rule,
 )
+from x86.isel.generic_intrinsics import generic_intrinsic_rule
 from x86.isel.lower_generic import x86_fast_sqrt
 from x86.isel.masked_byte_gather import masked_byte_gather_rule
 from x86.isel.masked_conversions import masked_conversion_rule
@@ -66,6 +67,7 @@ def x86_rewrite_memory_calls(
             maskmov_intrinsic_rule(policy),
             avx512_gather_intrinsic_rule(policy),
             masked_conversion_rule(policy),
+            generic_intrinsic_rule(policy),
         ),
         rewrites_of(
             gather_intrinsic_rule(policy),
