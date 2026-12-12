@@ -402,6 +402,26 @@ impl Default for BlockProperties {
     }
 }
 pub type Context = ir::Context<Type, BlockProperties>;
+
+// The sizes of the most numerous nodes, pinned so that a change that grows them is noticed
+// (doc/mir_layout.md).
+#[cfg(not(debug_assertions))]
+const _: () = {
+    assert!(std::mem::size_of::<ir::Operation>() == 96);
+    assert!(std::mem::size_of::<ir::Value<Type>>() == 128);
+    assert!(std::mem::size_of::<ir::Operand>() == 40);
+    assert!(std::mem::size_of::<ir::Block<BlockProperties>>() == 264);
+    assert!(std::mem::size_of::<ir::BlockEdge>() == 48);
+    // The tables hold erased rows as `None`: in a niche, except for edges.
+    assert!(std::mem::size_of::<Option<ir::Operation>>() == 96);
+    assert!(std::mem::size_of::<Option<ir::Operand>>() == 40);
+    assert!(std::mem::size_of::<Option<ir::BlockEdge>>() == 56);
+    assert!(std::mem::size_of::<Type>() == 48);
+    assert!(std::mem::size_of::<OperationProperties>() == 128);
+    assert!(std::mem::size_of::<GenericProps>() == 80);
+    assert!(std::mem::size_of::<crate::x86::operands::PropValue>() == 64);
+};
+
 /// A context whose first registered opcodes are the generic dialect's, then the x86 ones. The
 /// opcodes are registered once per thread; the contexts share them, with the same ids.
 pub fn new_context() -> Context {

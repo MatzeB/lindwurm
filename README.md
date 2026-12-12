@@ -37,7 +37,8 @@ Plain `nix develop` in a git checkout only copies tracked files.
 One `ir::Context<T, B>` owns the region, block, operation, value, operand and
 edge arenas. `T` is the dialect's value type; `B` is its block properties.
 `mir::Context` specializes these for MIR. Several function bodies and nested
-regions can share a context.
+regions can share a context. [The MIR memory layout](doc/mir_layout.md) has the
+sizes of the nodes and how to measure what they cost.
 
 An operation points to its surrounding block through `BlockId`; the block
 points to its surrounding region through `RegionId`. A region has an optional

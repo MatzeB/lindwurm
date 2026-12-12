@@ -23,6 +23,9 @@ default = ["jemalloc"]
 # (or `cargo build --no-default-features`); a build without Cargo leaves the feature unset and
 # does not need src/allocator.rs.
 jemalloc = ["dep:tikv-jemallocator"]
+# Count allocations, and print them by stage with `LLPARSE_TIMING` (doc/mir_layout.md). Only for
+# measuring.
+heap_stats = ["jemalloc"]
 
 # The dev build runs the test suite and the Python comparison: unoptimized code is ten times
 # slower than optimized, so optimize lightly.

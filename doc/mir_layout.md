@@ -1,0 +1,110 @@
+# MIR memory layout
+
+How the MIR (`src/ir`, `src/mir`) is stored, what it costs, and a plan for making it smaller, by the
+approach of [llvm_ir_layout.md](llvm_ir_layout.md): steps that change no output, each adding a row to
+the measurements.
+
+## Where MIR lives
+
+- `ir::Context<T, B>` owns the tables of regions, blocks, operations, values, operands and edges;
+  `mir::Context` is the one for MIR, one per function.
+- An operation's properties are a `Box<dyn Any>` that always holds `mir::OperationProperties`: the
+  record of a generic operation (`GenericProps`), a `Vec<Option<Type>>` of operand constraints and
+  a `Vec<PropValue>` of machine fields.
+- The generic records hold data derived from LLVM IR by value: TBAA tags and alias scopes as
+  `DataValue` trees, the attribute lists of calls, an `LlvmType` in GEPs and allocas.
+- `mir::Type` keeps the LLVM spelling as a string, cloned into every value and constraint.
+
+## Baseline
+
+Rusty `236408a0`, release build, sizes in bytes. The static assertions after `mir::Context`
+(`src/mir/mod.rs`) pin them; a step that changes one updates it there.
+
+| Node | Size | Notes |
+|---|---|---|
+| `Operation` | 96 | and a box of 128 for its properties; the table's `Option` fits in a niche |
+| `Value<mir::Type>` | 128 | 48 of them the type |
+| `Operand` | 40 | the table's `Option` fits in a niche |
+| `Block<BlockProperties>` | 264 | 136 of them `BlockProperties`, mostly rare fields |
+| `BlockEdge` | 48 | 56 in the table, as `Option` |
+| `mir::Type` | 48 | |
+| `OperationProperties` | 128 | |
+| `GenericProps` | 80 | and a box for the large records |
+| `PropValue` (x86 fields) | 64 | `Int(i128)` sets the alignment |
+
+sqlite3 is `sqlite3.ll` (627 functions) compiled with `cg_test`. MB are 10^6 bytes; the live heap
+counts requested bytes, so it can exceed the footprint, which leaves out pages never touched.
+
+| Step | peak footprint | full run | peak live heap | live before llvm2mir | live after llvm2mir | live blocks before / after |
+|---|---|---|---|---|---|---|
+| before (rusty `236408a0`) | 461 MB | 4.13 s | 487 MB | 252 MB | 461 MB | 0.79 M / 2.29 M |
+
+"After llvm2mir" is after all functions are transferred and simplified, which is when the driver
+starts the MIR passes. The peak of the live heap falls into that simplification.
+
+## Measuring
+
+- Peak footprint and time: `/usr/bin/time -l target/release/cg_test sqlite3.ll >/dev/null`, built
+  without `heap_stats`.
+- Heap by stage: the feature `heap_stats` makes the global allocator count, and `LLPARSE_TIMING=1`
+  then prints a second table after the times:
+
+      cargo build --release --features heap_stats
+      LLPARSE_TIMING=1 target/release/cg_test sqlite3.ll 2>report.txt >/dev/null
+
+  For each stage, in the order they first ran, summed over the functions: the allocations made (a
+  reallocation counts as one), the change of live blocks and live bytes, and the most bytes live
+  at any time during it, those from before the stage included. The last line has the peak and what
+  is live at the end. Stages can nest, and memory freed between stages is in no row, so the net
+  columns do not add up to the final line. Counting costs about 10 % of the run time; take times
+  from a build without it.
+- `LLPARSE_HEAP_STAGE=isel.llvm2mir.llvm2mir` adds the live blocks by size after the run of that
+  stage which left the most bytes: sizes up to 4096 rounded up to 8, larger ones by power of two.
+- `LLPARSE_HEAP_SAMPLE=240` with it adds where the stage allocates blocks of that size: the crate's
+  six innermost calls, for one allocation in 1009. It needs line tables
+  (`cargo build --profile profiling --features heap_stats`). Samples are of allocations made, not
+  of those still live.
+
+## Findings
+
+- **All functions are live at once.** The driver transfers every function before the first MIR
+  pass runs, so the peak is the LLVM module plus the generic MIR of the whole module. That MIR is
+  about 209 MB and 1.5 M blocks for 134 k operations (165 k values, 266 k operands, 21.5 k blocks,
+  33 k edges): 1.5 KB and 11 blocks per operation.
+- **Most of it is not in the nodes.** The tables of operations, values, operands and blocks take
+  about 50 MB. The rest is behind them: about 40 MB of `DataValue` trees and attribute data (the
+  largest item), 20 MB of operand constraints, 17 MB of property boxes.
+- **`DataValue` trees also make many of the tiny blocks.** There are 0.67 M more blocks of up to 8
+  bytes after `llvm2mir` than before. `DataValue::Number` is a `String`, so each number of a TBAA
+  tag is one, and the tree is built by `to_data` and then cloned whole into the record
+  (`Field::from_data`). These two make 44 % of the allocations `llvm2mir` samples at 8 bytes and
+  93 % of those at 112; what share of the live blocks they are is not measured.
+- **Time is elsewhere.** Nodes are no hot spot in a profile. malloc and free are about 10 % of the
+  samples, then hashing in maps local to a pass, and cloning, comparing and parsing string types.
+  Expect a few per cent from this work, not the factor the LLVM IR work brought to `llvm2mir`.
+
+## Plan
+
+A draft; sizes and savings are estimates until measured. The rules are those of the LLVM IR work:
+fixed-size nodes with small payloads inline and the rest in typed side tables, 32-bit handles, use
+lists kept. In the suggested order:
+
+1. **One function at a time.** Transfer a function, run its passes, emit it, free it, then the
+   next one, as Python's `cg_function` does. This takes the MIR share of the peak from 209 MB to
+   the largest function, with no change of layout; the steps below then matter for the working set
+   of a function and the number of allocations.
+2. **Typed properties.** A table of `OperationProperties` in the context instead of `Box<dyn Any>`,
+   and the operand constraints and machine fields as ranges of two pools per context.
+3. **Interned record data.** TBAA tags, alias-scope lists, call attribute lists, sync scopes and
+   `LlvmType`s in tables per module, with ids in the records. `GenericProps` can then become a tag
+   with inline data, and a row of a side table for the large kinds.
+4. **32-bit ids and counters**, and tombstones instead of `Option` in the tables. Expect `Operand`
+   40 → 16, `Value` 128 → about 96, `Operation` 96 → about 64.
+5. **Interned types.** A `TypeId` table per module. Open question: the `extension` of a scalar is no
+   part of the type's identity, so the table's key has to be the full value, and equality a
+   function of its own.
+6. **Cold block properties** (jump table, block address, landing-pad actions, successor
+   probabilities) in a side table. Low priority: there are few blocks.
+7. **Machine fields.** A smaller `PropValue`, without an inline `i128`. These exist for one function
+   at a time, so it is a matter of cache footprint in the register allocator and the scheduler:
+   measure those passes before and after.

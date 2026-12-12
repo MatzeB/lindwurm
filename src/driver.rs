@@ -1167,7 +1167,8 @@ fn one_analysis(
 
 /// Per-stage timing, printed to standard error at the end of a run when `LLPARSE_TIMING` is set:
 /// the time of each pass (summed over the functions it ran on), and what the driver spends on
-/// verification, parsing and printing around them.
+/// verification, parsing and printing around them. With the `heap_stats` feature also what each
+/// allocates (doc/mir_layout.md).
 pub mod timing {
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
@@ -1184,6 +1185,8 @@ pub mod timing {
         if !enabled() {
             return body();
         }
+        #[cfg(feature = "heap_stats")]
+        let body = || crate::allocator::heap_stats::measure(name, body);
         let start = Instant::now();
         let result = body();
         let elapsed = start.elapsed();
@@ -1213,6 +1216,8 @@ pub mod timing {
                 count
             ));
         }
+        #[cfg(feature = "heap_stats")]
+        out.push_str(&crate::allocator::heap_stats::report());
         Some(out)
     }
 }

@@ -43,6 +43,9 @@ verification, LLVM parsing and MIR printing as `(verify)`, `(parse LLVM)` and `(
 
 Printing MIR and parsing LLVM only serve development; they are not part of what a pass costs.
 
+A build with `--features heap_stats` also prints what each pass allocates
+([mir_layout.md](mir_layout.md), Measuring).
+
 ## Profiling
 
     cargo build --profile profiling --bin cg_test
