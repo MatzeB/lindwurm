@@ -177,7 +177,28 @@ define <4 x i32> @cvttps2dq_load_unaligned(ptr %p) {
   ret <4 x i32> %r
 }
 
+; The memory forms of the conversions to float use no MXCSR register, as
+; their register forms do not.
+define <4 x float> @cvtpd2ps_load_aligned(ptr %p) {
+  %x = load <2 x double>, ptr %p, align 16
+  %r = call <4 x float> @llvm.x86.sse2.cvtpd2ps(<2 x double> %x)
+  ret <4 x float> %r
+}
+
+define <4 x float> @cvtpd2ps_load_avx(ptr %p) #0 {
+  %x = load <2 x double>, ptr %p, align 8
+  %r = call <4 x float> @llvm.x86.sse2.cvtpd2ps(<2 x double> %x)
+  ret <4 x float> %r
+}
+
+define <4 x float> @cvtpd2ps256_load(ptr %p) #0 {
+  %x = load <4 x double>, ptr %p, align 8
+  %r = call <4 x float> @llvm.x86.avx.cvt.pd2.ps.256(<4 x double> %x)
+  ret <4 x float> %r
+}
+
 declare <4 x i32> @llvm.x86.sse2.cvtps2dq(<4 x float>)
+declare <4 x float> @llvm.x86.sse2.cvtpd2ps(<2 x double>)
 declare <4 x float> @llvm.x86.vcvtph2ps.128(<8 x i16>)
 declare <4 x i32> @llvm.x86.sse2.cvtpd2dq(<2 x double>)
 declare <8 x float> @llvm.x86.avx.rcp.ps.256(<8 x float>)

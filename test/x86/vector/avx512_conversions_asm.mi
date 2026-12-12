@@ -13,6 +13,8 @@ declare <4 x float> @rcp14(<4 x float>, <4 x float>, i8) #0
 declare void @rsqrt14_512(ptr, ptr) #0
 declare <4 x i64> @compress256(<4 x i64>, <4 x i64>, i8) #0
 declare <4 x i64> @cvtpd2uqq256_load(ptr) #0
+declare void @cvtpd2ps512_load(ptr, ptr) #0
+declare <8 x float> @llvm.x86.avx512.mask.cvtpd2ps.512(<8 x double>, <8 x float>, i8, i32)
 declare <4 x i64> @llvm.x86.avx512.mask.cvtpd2uqq.256(<4 x double>, <4 x i64>, i8)
 declare <4 x i64> @llvm.x86.avx512.mask.compress.v4i64(<4 x i64>, <4 x i64>, <4 x i1>)
 declare <2 x i64> @llvm.x86.avx512.mask.cvtpd2qq.128(<2 x double>, <2 x i64>, i8)
@@ -225,6 +227,28 @@ func @cvtpd2uqq256_load {
 // cvtpd2uqq256_load:
 // 	.cfi_startproc
 // 	vcvtpd2uqq	(%rdi), %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cvtpd2ps512_load {
+  attributes "target-cpu"="znver4" "min-legal-vector-width"="512" "target-features"="+avx,+avx2,+f16c,+avx512f,+avx512vl,+avx512bw,+avx512dq,+evex512"
+  ^entry(%0:state, %d:llvm<ptr>, %p:llvm<ptr>):
+    %a:llvm<<8 x double>>, %1:state = g.load [align=8] %p, %0
+    %2:llvm<<8 x float>> = g.poison
+    %3:llvm<i8> = g.iconst [-1]
+    %4:llvm<i32> = g.iconst [4]
+    %r:llvm<<8 x float>>, %5:state = g.builtin_call [callee_name="llvm.x86.avx512.mask.cvtpd2ps.512", function_type=llvm<"<8 x float> (<8 x double>, <8 x float>, i8, i32)">] %a, %2, %3, %4, %1
+    %6:state = g.store %r, %d, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// cvtpd2ps512_load:
+// 	.cfi_startproc
+// 	vcvtpd2ps	(%rsi), %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
 // 	retq
 // 	.cfi_endproc
 // ```

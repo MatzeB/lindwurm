@@ -496,6 +496,8 @@ def adjust(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
         "RCPSSr_Int",
         "RSQRTSSr_Int",
         "CVTPD2DQrr",
+        "CVTPD2PSrr",
+        "CVTPS2PDrr",
         "CVTSD2SSrr_Int",
         "MAXSSrr_Int",
         "MINSSrr_Int",

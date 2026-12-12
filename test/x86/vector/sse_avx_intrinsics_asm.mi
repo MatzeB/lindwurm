@@ -35,7 +35,11 @@ declare <4 x i32> @cvtps2dq_load(ptr) #0
 declare <4 x float> @cvtph2ps_load(ptr) #0
 declare <4 x i32> @cvtpd2dq_load_aligned(ptr)
 declare <4 x i32> @cvttps2dq_load_unaligned(ptr)
+declare <4 x float> @cvtpd2ps_load_aligned(ptr)
+declare <4 x float> @cvtpd2ps_load_avx(ptr) #0
+declare <4 x float> @cvtpd2ps256_load(ptr) #0
 declare <4 x i32> @llvm.x86.sse2.cvtps2dq(<4 x float>)
+declare <4 x float> @llvm.x86.sse2.cvtpd2ps(<2 x double>)
 declare <4 x float> @llvm.x86.vcvtph2ps.128(<8 x i16>)
 declare <4 x i32> @llvm.x86.sse2.cvtpd2dq(<2 x double>)
 declare <8 x float> @llvm.x86.avx.rcp.ps.256(<8 x float>)
@@ -548,6 +552,53 @@ func @cvttps2dq_load_unaligned {
 // 	.cfi_startproc
 // 	movups	(%rdi), %xmm0
 // 	cvttps2dq	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cvtpd2ps_load_aligned {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<<2 x double>>, %1:state = g.load [align=16] %p, %0
+    %r:llvm<<4 x float>>, %2:state = g.builtin_call [callee_name="llvm.x86.sse2.cvtpd2ps", function_type=llvm<"<4 x float> (<2 x double>)">] %x, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<4 x float>>):
+}
+// ```output
+// cvtpd2ps_load_aligned:
+// 	.cfi_startproc
+// 	cvtpd2ps	(%rdi), %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cvtpd2ps_load_avx {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<<2 x double>>, %1:state = g.load [align=8] %p, %0
+    %r:llvm<<4 x float>>, %2:state = g.builtin_call [callee_name="llvm.x86.sse2.cvtpd2ps", function_type=llvm<"<4 x float> (<2 x double>)">] %x, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<4 x float>>):
+}
+// ```output
+// cvtpd2ps_load_avx:
+// 	.cfi_startproc
+// 	vcvtpd2psx	(%rdi), %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @cvtpd2ps256_load {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<<4 x double>>, %1:state = g.load [align=8] %p, %0
+    %r:llvm<<4 x float>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx.cvt.pd2.ps.256", function_type=llvm<"<4 x float> (<4 x double>)">] %x, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<4 x float>>):
+}
+// ```output
+// cvtpd2ps256_load:
+// 	.cfi_startproc
+// 	vcvtpd2psy	(%rdi), %xmm0
 // 	retq
 // 	.cfi_endproc
 // ```
