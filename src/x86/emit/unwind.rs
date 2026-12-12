@@ -15,6 +15,7 @@
 
 use crate::hash::HashMap;
 use std::collections::BTreeSet;
+use std::rc::Rc;
 
 use crate::graph::dfs::postorder;
 use crate::ir::{BlockId, OperationId, Trait, ValueId};
@@ -138,9 +139,9 @@ struct Frame {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct State {
     frame: Frame,
-    /// For each register of `PUSH_ORDER`, where its caller's value is. Shared between the
-    /// states of consecutive instructions that move none of them.
-    locations: std::rc::Rc<Vec<Locations>>,
+    /// For each register of `PUSH_ORDER`, where its caller's value is. The list and each set
+    /// are shared between the states of consecutive instructions that change none of them.
+    locations: Rc<Vec<Rc<Locations>>>,
 }
 
 /// The CFA rule, CFA = register + offset, and for each register of `PUSH_ORDER` the location
@@ -158,10 +159,10 @@ fn entry_state() -> State {
             rsp: Some(ENTRY_OFFSET),
             rbp: None,
         },
-        locations: std::rc::Rc::new(
+        locations: Rc::new(
             PUSH_ORDER
                 .iter()
-                .map(|&r| BTreeSet::from([Location::Register(r)]))
+                .map(|&r| Rc::new(BTreeSet::from([Location::Register(r)])))
                 .collect(),
         ),
     }
@@ -456,32 +457,31 @@ fn step(cx: &Context, operation: OperationId, state: &State) -> State {
     let (units, ranges) = written(cx, operation, &frame);
     let call = opcode_of(cx, operation).is_some_and(|o| o.info().has_trait(traits::IS_CALL));
     // Most instructions neither overwrite a location nor copy a value to a new one: then the
-    // locations are the same sets.
-    let moves = state.locations.iter().any(|held| {
-        held.iter()
-            .any(|&l| !kept(l, &units, &ranges, after.rsp, call))
-            || copied(cx, operation, &frame, held)
-                .iter()
-                .any(|new| !held.contains(new))
-    });
-    let locations = if !moves {
-        std::rc::Rc::clone(&state.locations)
-    } else {
-        std::rc::Rc::new(
-            state
-                .locations
-                .iter()
-                .map(|held| {
-                    let mut locations: Locations = held
-                        .iter()
-                        .copied()
-                        .filter(|&l| kept(l, &units, &ranges, after.rsp, call))
-                        .collect();
-                    locations.extend(copied(cx, operation, &frame, held));
-                    locations
-                })
-                .collect(),
-        )
+    // state keeps the sets, and the list too if none changes.
+    let mut locations: Option<Vec<Rc<Locations>>> = None;
+    for (index, held) in state.locations.iter().enumerate() {
+        let copies = copied(cx, operation, &frame, held);
+        if held
+            .iter()
+            .all(|&l| kept(l, &units, &ranges, after.rsp, call))
+            && copies.iter().all(|new| held.contains(new))
+        {
+            continue;
+        }
+        let mut kept_locations: Locations = held
+            .iter()
+            .copied()
+            .filter(|&l| kept(l, &units, &ranges, after.rsp, call))
+            .collect();
+        kept_locations.extend(copies);
+        if kept_locations != **held {
+            locations.get_or_insert_with(|| state.locations.to_vec())[index] =
+                Rc::new(kept_locations);
+        }
+    }
+    let locations = match locations {
+        Some(locations) => Rc::new(locations),
+        None => Rc::clone(&state.locations),
     };
     State {
         frame: after,
@@ -532,6 +532,31 @@ fn instructions(cx: &Context, block: BlockId) -> impl Iterator<Item = OperationI
         .filter(|&o| !cx.has_trait(o, &Trait::Unscheduled))
 }
 
+/// Both states enter one block, whose frame is already known.
+fn meet_locations(a: &State, b: &State) -> State {
+    if Rc::ptr_eq(&a.locations, &b.locations) {
+        return a.clone();
+    }
+    State {
+        frame: a.frame,
+        locations: Rc::new(
+            a.locations
+                .iter()
+                .zip(b.locations.iter())
+                .map(|(x, y)| common_locations(x, y))
+                .collect(),
+        ),
+    }
+}
+
+fn common_locations(a: &Rc<Locations>, b: &Rc<Locations>) -> Rc<Locations> {
+    if Rc::ptr_eq(a, b) {
+        Rc::clone(a)
+    } else {
+        Rc::new(a.intersection(b).copied().collect())
+    }
+}
+
 fn meet_frames(a: &Frame, b: &Frame) -> Frame {
     Frame {
         rsp: if a.rsp == b.rsp { a.rsp } else { None },
@@ -566,16 +591,7 @@ fn states_at_entry(cx: &Context, entry: BlockId) -> HashMap<BlockId, State> {
             }
             state
         },
-        |a, b| State {
-            frame: a.frame,
-            locations: std::rc::Rc::new(
-                a.locations
-                    .iter()
-                    .zip(b.locations.iter())
-                    .map(|(x, y)| x.intersection(y).copied().collect())
-                    .collect(),
-            ),
-        },
+        meet_locations,
     );
     states
         .into_iter()
@@ -686,12 +702,9 @@ fn row(
             continue;
         }
         let held = &state.locations[index];
-        let both: Locations = match after {
-            None => held.clone(),
-            Some(after) => held
-                .intersection(&after.locations[index])
-                .copied()
-                .collect(),
+        let both = match after {
+            None => Rc::clone(held),
+            Some(after) => common_locations(held, &after.locations[index]),
         };
         let candidates = if !both.is_empty() || call {
             &both
