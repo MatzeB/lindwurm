@@ -4,6 +4,9 @@
 //! A vector of `half` lanes reaches `element_bits` in the vector legalization, where Python
 //! raises `ValueError("Unsupported X86 vector element type: half")`: without F16C, which converts
 //! such lanes as their bits (`isel/half_promotion.rs`, `x86/half_conversions.rs`).
+//!
+//! An `inalloca` or `swifterror` allocation of a dynamic size or an over-alignment reaches the
+//! dynamic stack lowering (`x86/lower_generic.rs`), where Python raises a `ValueError` too.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -61,4 +64,19 @@ fn half_vectors_exit_with_a_diagnostic() {
         }
     }
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+/// An `inalloca` allocation of a dynamic size reaches the dynamic stack lowering, where Python
+/// raises `ValueError("inalloca and swifterror allocations are not supported")`.
+#[test]
+fn inalloca_allocations_are_an_error_of_the_driver() {
+    let input = "target triple = \"x86_64-unknown-linux-gnu\"\n\
+                 declare void @g(ptr)\n\
+                 define void @f(i64 %n) {\n  \
+                 %a = alloca inalloca i64, i64 %n\n  call void @g(ptr %a)\n  ret void\n}\n";
+    let error = driver::compile_llvm(input, &Options::default()).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "inalloca and swifterror allocations are not supported"
+    );
 }

@@ -2932,7 +2932,8 @@ fn lower_dynamic_allocas(cx: &mut RewriteContext<'_, GenericExtra>) -> bool {
             continue;
         };
         if record.inalloca || record.swifterror {
-            panic!("inalloca and swifterror allocations are not supported");
+            // Python raises a ValueError here (`_isel_dynamic_stack.py`).
+            crate::raise::value_error("inalloca and swifterror allocations are not supported");
         }
         let alignment = alloca_alignment(cx, alloca);
         let crate::mir::Type::Llvm(text) = &record.allocated_type else {

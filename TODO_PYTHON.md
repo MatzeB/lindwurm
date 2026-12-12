@@ -24,6 +24,10 @@ parse them. Decide whether Python should stay lenient (then Rust needs the same 
 - [ ] `test/llvm_parse/debug_records.ll` line 16: `uselistorder i32 %x, { 2, 0, 1 }` where `%x` has two
   real uses plus uses in `#dbg_value(!DIArgList(...))` records. Python seems to count the debug-record
   references (three indexes accepted); LLVM: `wrong number of indexes, expected 2`.
+- [ ] `allocsize(N)` on a function whose parameter N does not exist, e.g.
+  `define void @f() allocsize(0)`: Python accepts and compiles it; LLVM's verifier refuses it
+  (`'allocsize' element size argument is out of bounds`), and so does Rust's parser
+  (`line 1: InvalidAttribute`). Found with a hand-written probe, not in a test or corpus file.
 
 ## One file for the adjustments of the TableGen dump
 

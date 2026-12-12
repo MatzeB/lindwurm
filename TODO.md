@@ -45,6 +45,9 @@ thread-local, so the rule renames such a `g.global` to `g.thread_local`, which P
 
 ## Not ported yet
 
+- [ ] Inputs LLVM rejects that Python compiles (TODO_PYTHON.md, "Test inputs real LLVM rejects"),
+  among them `allocsize` of a parameter that does not exist: Rust fails to parse them, Python
+  compiles them.
 - [ ] `split_after` (`isel/rewrite/split_block.rs`) moves the outgoing edges and successor
   probabilities to the new block but not the block's jump table, which Python's `split_after`
   moves too (`isel/split_block.py`). No rule splits a block that has one yet, so no output
