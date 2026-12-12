@@ -110,7 +110,6 @@ impl Module {
     ) -> Result<T, IrError> {
         let function = self.block(edge.source)?.parent;
         let layout = self.function(function)?.blocks.clone();
-        let names = self.names.clone();
         let source_value = self.block(edge.source)?.value;
         let destination_value = self.block(edge.destination)?.value;
         let uses = [source_value, destination_value]
@@ -161,7 +160,8 @@ impl Module {
             self.payloads.truncate(payload_marks);
             self.truncate_values(counts.2);
             self.operands.truncate(counts.3);
-            self.names = names;
+            // The edit names only values it adds.
+            self.names.retain(|value, _| value.slot() < counts.2);
             for uses in uses {
                 self.restore_uses(uses);
             }
@@ -198,7 +198,7 @@ uselistorder_bb @f, %join, {1, 0}
         let phi = module.block(join).unwrap().instructions()[0];
         let slot = module.instruction(phi).unwrap().operands()[0];
         let edge = module.phi_incoming_edge(slot).unwrap();
-        let before = format!("{module:?}");
+        let before = module.state_text();
         let counts = (
             module.blocks.len(),
             module.instructions.len(),
@@ -211,7 +211,7 @@ uselistorder_bb @f, %join, {1, 0}
             Err(IrError::InvalidEdgeSplit)
         });
         assert_eq!(result, Err(IrError::InvalidEdgeSplit));
-        assert_eq!(format!("{module:?}"), before);
+        assert_eq!(module.state_text(), before);
         assert_eq!(
             (
                 module.blocks.len(),
