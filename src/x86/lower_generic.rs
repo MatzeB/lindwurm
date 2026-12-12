@@ -564,6 +564,41 @@ fn expand_funnel_shift(
     crate::isel::expand::expand_non_native_funnel_shift(cx, operation)
 }
 
+/// x of `fabs(x)`, as the call or as the `FloatAbs` it lowers to.
+fn absolute_source(cx: &RewriteContext<'_, GenericExtra>, value: ValueId) -> Option<ValueId> {
+    let operation = matchers::defining_op(cx.context, value);
+    let float_abs = operation.is_some_and(|operation| {
+        X86Op::from_id(cx.context.opcode(operation)) == Some(X86Op::FloatAbs)
+    });
+    if !float_abs {
+        return crate::isel::expand::fabs_source(cx, value);
+    }
+    let inputs = matchers::data_inputs(cx.context, operation.expect("the FloatAbs"));
+    let (source, mask) = (inputs[0], inputs[1]);
+    let bits = if cx.value_type(source) == LlvmType::Float {
+        32
+    } else {
+        64
+    };
+    (crate::isel::float_bits::float_constant_bits(cx, mask) == Some((1u128 << (bits - 1)) - 1))
+        .then_some(source)
+}
+
+/// `fcmp (fabs x), +inf` as an integer test of x's bits.
+fn expand_infinity_compare(
+    cx: &mut RewriteContext<'_, GenericExtra>,
+    operation: OperationId,
+) -> bool {
+    match crate::isel::expand::expand_infinity_compare(cx, operation, absolute_source) {
+        Ok(Some(replacement)) => {
+            replace_pure(cx.context, operation, replacement);
+            true
+        }
+        Ok(None) => false,
+        Err(error) => panic!("{error}"),
+    }
+}
+
 /// Mask a 64-bit integral pointer with ordinary integer code (Python's `_expand_ptrmask`).
 fn expand_ptrmask(
     cx: &mut RewriteContext<'_, GenericExtra>,
@@ -2801,6 +2836,8 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         ]),
         RewriteRule::new("R_EXPAND_IS_FPCLASS", expansion_rule(expand_is_fpclass))
             .on_callees(&["llvm.is.fpclass.f32", "llvm.is.fpclass.f64"]),
+        RewriteRule::new("R_EXPAND_INFINITY_COMPARE", expand_infinity_compare)
+            .on_operations(&[GenericOp::Fcmp]),
         RewriteRule::new(
             "R_EXPAND_FLOAT_MINMAX",
             expansion_rule(crate::isel::expand::expand_float_minmax),

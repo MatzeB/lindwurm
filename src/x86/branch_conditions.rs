@@ -18,7 +18,7 @@ pub fn latency(context: &Context, operation: OperationId) -> i64 {
     };
     match op {
         Trunc | Bitcast | Ptrtoint | Inttoptr | Gep | PtrAdd | Freeze => 0,
-        Load => 4,
+        Load | Fcmp => 4,
         Udiv | Sdiv | Urem | Srem => 20,
         Fdiv | Frem => 11,
         Call | BuiltinCall | InlineAsmCall | Invoke => 40,

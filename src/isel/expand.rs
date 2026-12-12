@@ -1341,6 +1341,81 @@ fn compare_bound<X>(
     ))
 }
 
+/// What a comparison of a magnitude with +infinity becomes on its bits.
+fn infinity_test(predicate: Predicate) -> Option<Predicate> {
+    match predicate {
+        Predicate::Oeq => Some(Predicate::Eq),
+        Predicate::Une => Some(Predicate::Ne),
+        Predicate::Ueq => Some(Predicate::Uge),
+        Predicate::One => Some(Predicate::Ult),
+        _ => None,
+    }
+}
+
+/// x where `value` is `llvm.fabs(x)` of a `float` or `double`.
+pub fn fabs_source<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Option<ValueId> {
+    if !matchers::matches(cx.context, value, &[GenericOp::BuiltinCall]) {
+        return None;
+    }
+    let call = matchers::defining_op(cx.context, value)?;
+    let name = cx.callee_name(call)?;
+    if !matches!(name.as_str(), "llvm.fabs.f32" | "llvm.fabs.f64") {
+        return None;
+    }
+    Some(matchers::call_arguments(cx.context, call)[0])
+}
+
+/// `fcmp oeq/une/ueq/one (fabs x), +inf` of a `float` or `double` as an integer comparison of
+/// x's bits without the sign with those of infinity, as LLVM's SimplifySetCC() makes it an
+/// IS_FPCLASS test: `isinf(x)` is `(bits & 0x7fff...) == 0x7ff0...`, a NaN magnitude lies above
+/// infinity's. That spares the floating-point comparison its parity test and the `fabs` its
+/// constant. `absolute_source` gives the x of a magnitude, a target's form of `fabs` too.
+pub fn expand_infinity_compare<X>(
+    cx: &mut RewriteContext<'_, X>,
+    value: OperationId,
+    absolute_source: impl Fn(&RewriteContext<'_, X>, ValueId) -> Option<ValueId>,
+) -> R<Option<ValueId>> {
+    let predicate = match matchers::generic(cx.context, value) {
+        GenericProps::Compare(record) => infinity_test(record.pred),
+        _ => None,
+    };
+    let inputs = matchers::data_inputs(cx.context, value);
+    let (magnitude, bound) = (inputs[0], inputs[1]);
+    let ty = cx.value_type(magnitude);
+    let Some(predicate) = predicate else {
+        return Ok(None);
+    };
+    let (bits, mantissa) = match ty {
+        LlvmType::Float => (32u32, 23u32),
+        LlvmType::Double => (64, 52),
+        _ => return Ok(None),
+    };
+    let infinity: u64 = ((1u64 << (bits - mantissa - 1)) - 1) << mantissa;
+    if crate::isel::float_bits::float_constant_bits(cx, bound) != Some(u128::from(infinity)) {
+        return Ok(None);
+    }
+    let Some(source) = absolute_source(cx, magnitude) else {
+        return Ok(None);
+    };
+    let integer = LlvmType::Integer(bits);
+    let pattern = cx.build_value(
+        cx.block_of(value),
+        GenericOp::Bitcast,
+        &integer,
+        &[source],
+        crate::mir::generic::Cast::new(),
+    );
+    let constant = build_iconst(cx.context, cx.function, &integer, (1u128 << (bits - 1)) - 1);
+    let masked = cx.build_value(
+        cx.block_of(value),
+        GenericOp::And,
+        &integer,
+        &[pattern, constant],
+        crate::mir::generic::BinOp::new(),
+    );
+    compare_bound(cx, value, predicate, masked, infinity).map(Some)
+}
+
 /// `low <= value < high`, unsigned, as one comparison.
 fn in_range<X>(
     cx: &mut RewriteContext<'_, X>,
