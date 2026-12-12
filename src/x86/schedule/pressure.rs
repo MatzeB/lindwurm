@@ -1,7 +1,7 @@
 //! Register pressure of scheduled SSA MIR by bank (Python `analysis/register_pressure.py` and
 //! `x86/register_pressure.py`), and block liveness (`regalloc/liveness.py`).
 
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, IdMap, OperationId, Trait, ValueId};
@@ -329,27 +329,60 @@ pub fn instruction_pressure(
             .max(footprint - flexible_overlap)
 }
 
-/// An insertion-ordered set of values.
+/// An insertion-ordered set of values. Up to `LINEAR` values a membership query scans the
+/// order; a larger set builds a hash set on its first query and keeps it.
 #[derive(Clone, Debug, Default)]
 pub struct LiveValues {
     pub order: Vec<ValueId>,
-    set: HashSet<ValueId>,
+    set: OnceCell<HashSet<ValueId>>,
 }
 
 impl LiveValues {
-    pub fn insert(&mut self, value: ValueId) -> bool {
-        if self.set.insert(value) {
-            self.order.push(value);
-            true
-        } else {
-            false
+    const LINEAR: usize = 16;
+
+    /// The set with exactly the values of `order`, which has no duplicates.
+    fn from_order(order: Vec<ValueId>) -> Self {
+        LiveValues {
+            order,
+            set: OnceCell::new(),
         }
     }
+    fn linear(&self) -> bool {
+        self.set.get().is_none() && self.order.len() <= Self::LINEAR
+    }
+    fn set(&self) -> &HashSet<ValueId> {
+        self.set
+            .get_or_init(|| self.order.iter().copied().collect())
+    }
+    fn set_mut(&mut self) -> &mut HashSet<ValueId> {
+        self.set();
+        self.set.get_mut().expect("a set")
+    }
+    pub fn insert(&mut self, value: ValueId) -> bool {
+        let added = if self.linear() {
+            !self.order.contains(&value)
+        } else {
+            self.set_mut().insert(value)
+        };
+        if added {
+            self.order.push(value);
+        }
+        added
+    }
     pub fn contains(&self, value: ValueId) -> bool {
-        self.set.contains(&value)
+        if self.linear() {
+            self.order.contains(&value)
+        } else {
+            self.set().contains(&value)
+        }
     }
     pub fn remove(&mut self, value: ValueId) {
-        if self.set.remove(&value) {
+        let present = if self.linear() {
+            self.order.contains(&value)
+        } else {
+            self.set_mut().remove(&value)
+        };
+        if present {
             self.order.retain(|&v| v != value);
         }
     }
@@ -367,64 +400,243 @@ pub struct BlockLiveness {
     pub live_out: LiveValues,
 }
 
+/// Block membership during `compute_liveness`, for each value that crosses a block boundary
+/// (numbered on its first entry): a bit per block for live-in and one for live-out. A set per
+/// block would cost a hash per entry. The bits are rows of all blocks per value while they take
+/// at most `DENSE_BYTES`, then chunks of 64 blocks per value, few as live ranges are mostly
+/// local. The insertions are logged in order, to build the ordered sets at the end.
+struct LiveBits {
+    /// The position of a block among the function's blocks, by block id.
+    position: Vec<u32>,
+    /// The number of a crossing value, by value id; `u32::MAX` before its first entry.
+    number: Vec<u32>,
+    /// The values numbered so far.
+    count: usize,
+    /// Words per row of blocks.
+    words: usize,
+    /// For each value, its live-in row, then its live-out row; empty once `chunks` are used.
+    dense: Vec<u64>,
+    /// The chunks of each value, ascending, once the rows would be too large.
+    chunks: Option<Vec<Vec<Chunk>>>,
+    /// (block position, value) in the order of insertion.
+    entered_in: Vec<(u32, ValueId)>,
+    entered_out: Vec<(u32, ValueId)>,
+}
+
+const DENSE_BYTES: usize = 4 << 20;
+
+#[derive(Clone, Copy)]
+struct Chunk {
+    /// The block positions `64 * index ..`.
+    index: u32,
+    live_in: u64,
+    live_out: u64,
+}
+
+/// The chunk `index` in `chunks`, added if missing.
+fn chunk(chunks: &mut Vec<Chunk>, index: u32) -> &mut Chunk {
+    let at = chunks.partition_point(|c| c.index < index);
+    if chunks.get(at).is_none_or(|c| c.index != index) {
+        chunks.insert(
+            at,
+            Chunk {
+                index,
+                live_in: 0,
+                live_out: 0,
+            },
+        );
+    }
+    &mut chunks[at]
+}
+
+impl LiveBits {
+    fn new(cx: &Context, blocks: &[BlockId]) -> Self {
+        let mut position = vec![u32::MAX; cx.block_bound()];
+        for (i, &b) in blocks.iter().enumerate() {
+            position[b.index()] = u32::try_from(i).expect("block count");
+        }
+        LiveBits {
+            position,
+            number: vec![u32::MAX; cx.value_bound()],
+            count: 0,
+            words: blocks.len().div_ceil(64).max(1),
+            dense: Vec::new(),
+            chunks: None,
+            entered_in: Vec::new(),
+            entered_out: Vec::new(),
+        }
+    }
+    /// The number of `value`, given on first use.
+    fn number(&mut self, value: ValueId) -> usize {
+        let slot = &mut self.number[value.index()];
+        if *slot == u32::MAX {
+            *slot = u32::try_from(self.count).expect("value count");
+            self.count += 1;
+            match &mut self.chunks {
+                Some(chunks) => chunks.push(Vec::new()),
+                None if (self.dense.len() + 2 * self.words) * 8 <= DENSE_BYTES => {
+                    self.dense.resize(self.dense.len() + 2 * self.words, 0)
+                }
+                None => {
+                    let rows = std::mem::take(&mut self.dense);
+                    let mut chunks: Vec<Vec<Chunk>> = rows
+                        .chunks(2 * self.words)
+                        .map(|row| {
+                            let (live_in, live_out) = row.split_at(self.words);
+                            (0..self.words)
+                                .filter(|&w| live_in[w] | live_out[w] != 0)
+                                .map(|w| Chunk {
+                                    index: w as u32,
+                                    live_in: live_in[w],
+                                    live_out: live_out[w],
+                                })
+                                .collect()
+                        })
+                        .collect();
+                    chunks.push(Vec::new());
+                    self.chunks = Some(chunks);
+                }
+            }
+        }
+        *slot as usize
+    }
+    /// The live-in and live-out bits of value `number` for block `position`, by `update`, which
+    /// returns them changed and its result.
+    #[inline]
+    fn update<R>(
+        &mut self,
+        number: usize,
+        position: u32,
+        update: impl FnOnce(bool, bool) -> (bool, bool, R),
+    ) -> R {
+        let word = position as usize / 64;
+        let bit = 1u64 << (position % 64);
+        let (live_in, live_out) = match &mut self.chunks {
+            Some(chunks) => {
+                let chunk = chunk(&mut chunks[number], word as u32);
+                (&mut chunk.live_in, &mut chunk.live_out)
+            }
+            None => {
+                let at = number * 2 * self.words + word;
+                let (live_in, live_out) = self.dense.split_at_mut(at + self.words);
+                (&mut live_in[at], &mut live_out[0])
+            }
+        };
+        let (new_in, new_out, result) = update(*live_in & bit != 0, *live_out & bit != 0);
+        if new_in {
+            *live_in |= bit;
+        }
+        if new_out {
+            *live_out |= bit;
+        }
+        result
+    }
+    /// Live-in of `block` for the value numbered `number`; true when newly added.
+    fn enter_in(&mut self, number: usize, block: BlockId, value: ValueId) -> bool {
+        let position = self.position[block.index()];
+        let added = self.update(number, position, |live_in, _| (!live_in, false, !live_in));
+        if added {
+            self.entered_in.push((position, value));
+        }
+        added
+    }
+    /// Live-out of `block` for the value numbered `number`; when newly added, whether it is
+    /// live-in already.
+    fn enter_out(&mut self, number: usize, block: BlockId, value: ValueId) -> Option<bool> {
+        let position = self.position[block.index()];
+        let result = self.update(number, position, |live_in, live_out| {
+            (false, !live_out, (!live_out).then_some(live_in))
+        });
+        if result.is_some() {
+            self.entered_out.push((position, value));
+        }
+        result
+    }
+}
+
+/// The ordered sets of the logged insertions, by block position.
+fn ordered_sets(blocks: usize, entered: &[(u32, ValueId)]) -> Vec<LiveValues> {
+    let mut counts = vec![0usize; blocks];
+    for &(position, _) in entered {
+        counts[position as usize] += 1;
+    }
+    let mut orders: Vec<Vec<ValueId>> = counts.into_iter().map(Vec::with_capacity).collect();
+    for &(position, value) in entered {
+        orders[position as usize].push(value);
+    }
+    orders.into_iter().map(LiveValues::from_order).collect()
+}
+
 /// Sparse SSA liveness at block boundaries. Instruction uses propagate backwards through
 /// predecessors to their definition; edge operands are uses after their source terminator.
 pub fn compute_liveness(cx: &Context, function: &MIFunction) -> Liveness {
     let blocks = function.blocks(cx);
-    let mut liveness: Liveness = IdMap::with_bound(cx.block_bound());
-    for &b in blocks {
-        liveness.insert(b, BlockLiveness::default());
-    }
+    let mut bits = LiveBits::new(cx, blocks);
     fn propagate(
         cx: &Context,
         value: ValueId,
         block: BlockId,
         at_end: bool,
-        liveness: &mut Liveness,
+        bits: &mut LiveBits,
+        pending: &mut Vec<BlockId>,
     ) {
         if is_arbitrary(cx, value) {
             return;
         }
         let definition = cx.value_block(value);
-        let mut pending: Vec<BlockId>;
+        if !at_end && Some(block) == definition {
+            return;
+        }
+        let number = bits.number(value);
+        pending.clear();
         if at_end {
-            pending = vec![block];
+            pending.push(block);
         } else {
-            let info = &mut liveness[&block];
-            if Some(block) == definition || info.live_in.contains(value) {
+            if !bits.enter_in(number, block, value) {
                 return;
             }
-            info.live_in.insert(value);
-            pending = cx.predecessors_iter(block).collect();
+            pending.extend(cx.predecessors_iter(block));
         }
         while let Some(current) = pending.pop() {
-            let info = &mut liveness[&current];
-            if info.live_out.contains(value) {
+            let Some(live_in) = bits.enter_out(number, current, value) else {
+                continue;
+            };
+            if Some(current) == definition || live_in {
                 continue;
             }
-            info.live_out.insert(value);
-            if Some(current) == definition || info.live_in.contains(value) {
-                continue;
-            }
-            info.live_in.insert(value);
+            bits.enter_in(number, current, value);
             pending.extend(cx.predecessors_iter(current));
         }
     }
+    let mut pending: Vec<BlockId> = Vec::new();
     // Edges read terminator results, so an edge use in the definition block still needs
     // live_out. Visit all blocks: traps, closed cycles and disconnected components too.
     for &block in blocks.iter().rev() {
         for &edge in cx.block(block).outgoing() {
             for &operand in cx.edge(edge).operands() {
                 if let Some(value) = cx.operand(operand).value {
-                    propagate(cx, value, block, true, &mut liveness);
+                    propagate(cx, value, block, true, &mut bits, &mut pending);
                 }
             }
         }
         for &operation in cx.block(block).operations().iter().rev() {
             for &operand in cx.operation(operation).operands() {
-                propagate(cx, value_of(cx, operand), block, false, &mut liveness);
+                propagate(
+                    cx,
+                    value_of(cx, operand),
+                    block,
+                    false,
+                    &mut bits,
+                    &mut pending,
+                );
             }
         }
+    }
+    let live_in = ordered_sets(blocks.len(), &bits.entered_in);
+    let live_out = ordered_sets(blocks.len(), &bits.entered_out);
+    let mut liveness: Liveness = IdMap::with_bound(cx.block_bound());
+    for ((&b, live_in), live_out) in blocks.iter().zip(live_in).zip(live_out) {
+        liveness.insert(b, BlockLiveness { live_in, live_out });
     }
     liveness
 }
