@@ -1223,8 +1223,9 @@ fn less(key: &[f64], other: &[f64], tolerance: f64) -> bool {
 
 /// Rotate a compacted loop to take the fewest branches. The loop's cyclic order stays, and inner
 /// loops stay whole. Every cut in front of a member makes the edge across it a taken branch, lets
-/// the new last block fall out of the loop and a block outside fall into the new first one.
-/// Choose the cut that takes the fewest branches within the loop, then the fewest into and out of
+/// the new last block fall out of the loop and a block outside fall into the new first one,
+/// unless greedy placement put behind that block another one outside the loop that it falls into
+/// (`greedy_next`). Choose the cut that takes the fewest branches within the loop, then the fewest into and out of
 /// it, then executes the fewest branches not taken, then puts the most frequent block first, the
 /// one loop alignment pads; on a tie the `preferred` cut.
 fn rotate_loop(
@@ -1234,6 +1235,7 @@ fn rotate_loop(
     boundaries: &[usize],
     preferred: usize,
     fallthrough_in: &HashMap<BlockId, Vec<(BlockId, f64)>>,
+    greedy_next: &HashMap<BlockId, BlockId>,
 ) -> Vec<BlockId> {
     let inside: HashSet<BlockId> = order.iter().copied().collect();
     let size = order.len();
@@ -1270,7 +1272,10 @@ fn rotate_loop(
             .map(|v| v.as_slice())
             .unwrap_or(&[])
         {
-            if !inside.contains(&source) && (!seen || weight > entry) {
+            if !inside.contains(&source)
+                && !falls_elsewhere(cx, a, source, &inside, greedy_next)
+                && (!seen || weight > entry)
+            {
                 entry = weight;
                 seen = true;
             }
@@ -1290,6 +1295,23 @@ fn rotate_loop(
     let mut result = order[best_cut..].to_vec();
     result.extend_from_slice(&order[..best_cut]);
     result
+}
+
+/// Whether greedy placement put a block outside `inside` behind `source` that `source` can fall
+/// into: then `source` jumps into the loop wherever it is cut.
+fn falls_elsewhere(
+    cx: &Context,
+    a: &Analysis,
+    source: BlockId,
+    inside: &HashSet<BlockId>,
+    greedy_next: &HashMap<BlockId, BlockId>,
+) -> bool {
+    greedy_next.get(&source).is_some_and(|&following| {
+        !inside.contains(&following)
+            && (0..cx.block(source).outgoing().len()).any(|index| {
+                a.target(cx, source, index) == following && can_fall_through(cx, source, index)
+            })
+    })
 }
 
 /// A pending member for the block `tail` to fall into, when it cannot fall into the next one in
@@ -1715,7 +1737,15 @@ fn compact_loops(
                     }
                 }
             }
-            result = rotate_loop(cx, a, &result, &boundaries, cut, &fallthrough_in);
+            result = rotate_loop(
+                cx,
+                a,
+                &result,
+                &boundaries,
+                cut,
+                &fallthrough_in,
+                &greedy_next,
+            );
         }
         orders.insert(scope, result);
     }
