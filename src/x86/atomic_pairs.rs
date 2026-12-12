@@ -412,13 +412,14 @@ fn lower_atomic_load_pair(
     cx16: bool,
     vector_atomic: bool,
 ) -> bool {
-    let GenericProps::Load(properties) = matchers::generic(cx.context, load).clone() else {
+    let GenericProps::Load(properties) = matchers::generic(cx.context, load) else {
         return false;
     };
-    let result = cx.result(load);
     let Some(ordering) = properties.ordering else {
         return false;
     };
+    let properties = properties.clone();
+    let result = cx.result(load);
     if cx.value_type(result) != i128_type() {
         return false;
     }
@@ -486,14 +487,15 @@ fn lower_atomic_store_pair(
     cx16: bool,
     vector_atomic: bool,
 ) -> bool {
-    let GenericProps::Store(properties) = matchers::generic(cx.context, store).clone() else {
+    let GenericProps::Store(properties) = matchers::generic(cx.context, store) else {
         return false;
     };
-    let inputs = matchers::data_inputs(cx.context, store);
-    let (value, pointer) = (inputs[0], inputs[1]);
     let Some(ordering) = properties.ordering else {
         return false;
     };
+    let properties = properties.clone();
+    let inputs = matchers::data_inputs(cx.context, store);
+    let (value, pointer) = (inputs[0], inputs[1]);
     if cx.value_type(value) != i128_type() {
         return false;
     }

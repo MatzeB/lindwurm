@@ -2332,8 +2332,8 @@ fn rule_split_odd_memory() -> RewriteRule<GenericExtra> {
 
 /// Order atomic float accesses as bitwise integer accesses of the same width.
 fn integer_atomic_float(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
-    let properties = matchers::generic(cx.context, operation).clone();
-    let ordered = match &properties {
+    let properties = matchers::generic(cx.context, operation);
+    let ordered = match properties {
         GenericProps::Load(r) => r.ordering.is_some(),
         GenericProps::Store(r) => r.ordering.is_some(),
         _ => false,
@@ -2341,6 +2341,7 @@ fn integer_atomic_float(cx: &mut RewriteContext<'_, GenericExtra>, operation: Op
     if !ordered {
         return false;
     }
+    let properties = properties.clone();
     let load = cx.context.opcode(operation) == GenericOp::Load.id();
     let inputs = matchers::data_inputs(cx.context, operation);
     let ty = cx.value_type(if load {
