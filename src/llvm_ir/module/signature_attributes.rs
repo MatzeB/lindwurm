@@ -1,6 +1,8 @@
 //! Attribute constraints involving multiple parameters or the return type.
 use super::preallocated_protocol::PreallocatedIntrinsic;
 use super::*;
+use crate::llvm_ir::attributes::AttributeKindSet;
+use smallvec::SmallVec;
 
 #[derive(Clone, Copy)]
 pub(super) enum SignatureAttributeContext {
@@ -190,21 +192,21 @@ impl Module {
                 statepoint,
             } => (fixed_parameters, statepoint),
         };
-        let mut unique = HashSet::default();
+        let mut unique = AttributeKindSet::default();
         for (index, (&ty, &attributes)) in parameter_types.iter().zip(attributes).enumerate() {
-            let kinds: HashSet<_> = attributes.iter().filter_map(Attribute::kind).collect();
-            for &kind in &kinds {
-                let must_be_unique = matches!(kind, Nest | Returned)
-                    || index < fixed
-                        && matches!(kind, StructRet | SwiftSelf | SwiftAsync | SwiftError);
-                if must_be_unique && !unique.insert(kind) {
+            let kinds: AttributeKindSet = attributes.iter().filter_map(Attribute::kind).collect();
+            let anywhere = [Nest, Returned];
+            let in_fixed = [StructRet, SwiftSelf, SwiftAsync, SwiftError];
+            let in_fixed = if index < fixed { &in_fixed[..] } else { &[] };
+            for &kind in anywhere.iter().chain(in_fixed) {
+                if kinds.contains(kind) && !unique.insert(kind) {
                     return Err(IrError::InvalidAttribute);
                 }
             }
-            if kinds.contains(&Returned) && !self.returned_types_are_compatible(ty, return_type)? {
+            if kinds.contains(Returned) && !self.returned_types_are_compatible(ty, return_type)? {
                 return Err(IrError::InvalidAttribute);
             }
-            if kinds.contains(&StructRet) {
+            if kinds.contains(StructRet) {
                 if index < fixed {
                     if index > 1 {
                         return Err(IrError::InvalidAttribute);
@@ -221,7 +223,7 @@ impl Module {
                     return Err(IrError::InvalidAttribute);
                 }
             }
-            if kinds.contains(&InAlloca) {
+            if kinds.contains(InAlloca) {
                 let end = if index < fixed {
                     fixed
                 } else {
@@ -277,12 +279,12 @@ impl Module {
                 .argument_types
                 .iter()
                 .map(|&ty| &self.types[ty])
-                .collect::<Vec<_>>(),
+                .collect::<SmallVec<[_; 8]>>(),
             &properties
                 .argument_attributes
                 .iter()
                 .map(Vec::as_slice)
-                .collect::<Vec<_>>(),
+                .collect::<SmallVec<[_; 8]>>(),
             SignatureAttributeContext::Call {
                 fixed_parameters,
                 statepoint,

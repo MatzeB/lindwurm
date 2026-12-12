@@ -166,3 +166,31 @@ attribute_kinds! {
     Captures => ("captures", Captures, [Parameter]),
     Initializes => ("initializes", Initializes, [Parameter]),
 }
+
+/// A set of attribute kinds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct AttributeKindSet(u128);
+
+const _: () = assert!(AttributeKind::ALL.len() <= u128::BITS as usize);
+
+impl AttributeKindSet {
+    /// Add `kind`; whether it was not in the set yet.
+    pub(crate) fn insert(&mut self, kind: AttributeKind) -> bool {
+        let new = !self.contains(kind);
+        self.0 |= 1 << kind as u32;
+        new
+    }
+    pub(crate) fn contains(&self, kind: AttributeKind) -> bool {
+        self.0 & 1 << kind as u32 != 0
+    }
+}
+
+impl FromIterator<AttributeKind> for AttributeKindSet {
+    fn from_iter<I: IntoIterator<Item = AttributeKind>>(kinds: I) -> Self {
+        let mut set = Self::default();
+        for kind in kinds {
+            set.insert(kind);
+        }
+        set
+    }
+}

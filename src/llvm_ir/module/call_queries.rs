@@ -80,10 +80,7 @@ impl Module {
         };
         Ok((target.return_type == properties.return_type
             && target.variadic == variadic
-            && self
-                .function_parameter_refs(function)?
-                .iter()
-                .eq(parameters.iter()))
+            && self.function_parameters_are(function, parameters)?)
         .then_some(function))
     }
 

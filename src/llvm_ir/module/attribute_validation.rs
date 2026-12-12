@@ -1,5 +1,6 @@
 //! Context-sensitive attribute checks shared by native edits and verification.
 use super::*;
+use crate::llvm_ir::attributes::AttributeKindSet;
 
 type GroupReplacement<'a> = Option<(AttributeGroupId, &'a [Attribute])>;
 
@@ -74,16 +75,17 @@ impl Module {
         }
     }
 
-    fn check_attribute_list(
+    fn check_attribute_list<'a>(
         &self,
-        attributes: &[&Attribute],
+        attributes: impl ExactSizeIterator<Item = &'a Attribute>,
         position: AttributePosition,
         ty: Option<&Type>,
         allow_function_alignment: bool,
     ) -> Result<(), IrError> {
         use AttributeKind::*;
-        let mut kinds = HashSet::default();
-        for &attribute in attributes {
+        let count = attributes.len();
+        let mut kinds = AttributeKindSet::default();
+        for attribute in attributes {
             if !attribute.is_well_formed() {
                 return Err(IrError::InvalidAttribute);
             }
@@ -148,7 +150,7 @@ impl Module {
                 return Err(IrError::InvalidAttribute);
             }
         }
-        let conflict = |a, b| kinds.contains(&a) && kinds.contains(&b);
+        let conflict = |a, b| kinds.contains(a) && kinds.contains(b);
         if conflict(NoInline, AlwaysInline) || conflict(SanitizeRealtime, SanitizeRealtimeBlocking)
         {
             return Err(IrError::InvalidAttribute);
@@ -163,16 +165,16 @@ impl Module {
                 || conflict(InAlloca, ReadOnly)
                 || conflict(StructRet, Returned)
                 // LLVM: `immarg` is incompatible with other attributes except `range`.
-                || kinds.contains(&ImmArg)
-                    && !(attributes.len() == 1 || attributes.len() == 2 && kinds.contains(&Range))
+                || kinds.contains(ImmArg)
+                    && !(count == 1 || count == 2 && kinds.contains(Range))
             {
                 return Err(IrError::InvalidAttribute);
             }
             let abi_count = [ByVal, InAlloca, Preallocated, Nest, ByRef]
                 .iter()
-                .filter(|kind| kinds.contains(kind))
+                .filter(|&&kind| kinds.contains(kind))
                 .count()
-                + usize::from(kinds.contains(&StructRet) || kinds.contains(&InReg));
+                + usize::from(kinds.contains(StructRet) || kinds.contains(InReg));
             if abi_count > 1 {
                 return Err(IrError::InvalidAttribute);
             }
@@ -207,12 +209,7 @@ impl Module {
         position: AttributePosition,
         ty: &Type,
     ) -> Result<(), IrError> {
-        self.check_attribute_list(
-            &attributes.iter().collect::<Vec<_>>(),
-            position,
-            Some(ty),
-            false,
-        )
+        self.check_attribute_list(attributes.iter(), position, Some(ty), false)
     }
 
     pub(super) fn check_global_attribute_set(
@@ -221,12 +218,7 @@ impl Module {
         groups: &[AttributeGroupId],
         replacement: GroupReplacement<'_>,
     ) -> Result<(), IrError> {
-        self.check_attribute_list(
-            &attributes.iter().collect::<Vec<_>>(),
-            AttributePosition::Function,
-            None,
-            false,
-        )?;
+        self.check_attribute_list(attributes.iter(), AttributePosition::Function, None, false)?;
         // LLVM retains legacy alignment from global attribute groups as an
         // attribute, distinct from the global's explicit alignment field.
         self.check_function_attribute_set(attributes, groups, None, true, replacement)
@@ -242,7 +234,7 @@ impl Module {
     ) -> Result<(), IrError> {
         let effective = self.effective_attributes(attributes, groups, replacement)?;
         self.check_attribute_list(
-            &effective,
+            effective.iter().copied(),
             AttributePosition::Function,
             None,
             allow_function_alignment,
@@ -283,6 +275,20 @@ impl Module {
             .iter()
             .map(|&value| self.value(value).map(|value| value.ty))
             .collect()
+    }
+
+    /// Whether the parameter types of `function` are `types`.
+    pub(super) fn function_parameters_are(
+        &self,
+        function: FunctionId,
+        types: &[TypeRef],
+    ) -> Result<bool, IrError> {
+        let arguments = &self.function(function)?.arguments;
+        let mut equal = arguments.len() == types.len();
+        for (index, &argument) in arguments.iter().enumerate() {
+            equal &= types.get(index) == Some(&self.value(argument)?.ty);
+        }
+        Ok(equal)
     }
 
     pub(super) fn function_parameter_types(
