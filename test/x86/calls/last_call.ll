@@ -13,6 +13,13 @@ declare i32 @keep(i32)
 declare i32 @__gxx_personality_v0(...)
 @cleaned = external global i32
 
+; No instruction, so the next function has the same address. A frame
+; description of this one would hide that of the next from the unwinder with
+; LLD, which keeps the first one at an address.
+define void @empty() uwtable {
+  unreachable
+}
+
 ; The call is the last instruction of the function, which has a frame.
 define void @ends_function(i32 %n) uwtable {
   %a = call i32 @keep(i32 %n)

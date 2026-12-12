@@ -10,6 +10,7 @@ _CAPTURE_SWITCHES = (
     "-nozero-initialized-in-bss",
     "-stack-size-section",
     "-separate-named-sections",
+    "-trap-unreachable",
 )
 _UNSUPPORTED_FLAGS = (
     "-basic-block-address-map",
@@ -20,9 +21,19 @@ _UNSUPPORTED_FLAGS = (
 _UNSUPPORTED_VALUES = ("-basic-block-sections",)
 
 
+_HELP = {
+    "-trap-unreachable": "end every block that LLVM ends in unreachable with "
+    "ud2, also behind a call that does not return; by default only llvm.trap "
+    "emits one, and on Mach-O an unreachable without such a call before it",
+}
+
+
 def add_codegen_arguments(parser: argparse.ArgumentParser) -> None:
     for option in (*_CAPTURE_SWITCHES, *_UNSUPPORTED_FLAGS):
-        parser.add_argument(option, action="store_true")
+        # With one dash or two, as LLVM takes them.
+        parser.add_argument(
+            option, f"-{option}", action="store_true", help=_HELP.get(option)
+        )
     for option in _UNSUPPORTED_VALUES:
         parser.add_argument(option)
     parser.add_argument("-align-loops", type=int)

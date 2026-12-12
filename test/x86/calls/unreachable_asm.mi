@@ -1,6 +1,7 @@
 // RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=full
 // What `unreachable` becomes by default: nothing behind a call that does not
-// return nor where nothing precedes it, `ud2` behind llvm.trap.
+// return nor where nothing precedes it, `ud2` behind llvm.trap. An empty
+// function has no frame description.
 // unreachable_trap_asm.mi has --trap-unreachable.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
@@ -10,7 +11,7 @@ declare void @llvm.trap()
 declare void @call(i1) uwtable
 declare void @trap(i1) uwtable
 declare void @trap_no_table(i1)
-declare void @nothing()
+declare void @nothing() uwtable
 }
 g = import generic
 func @call {
@@ -106,6 +107,7 @@ func @trap_no_table {
 // 	.cfi_endproc
 // ```
 func @nothing {
+  attributes uwtable
   ^entry(%0:state):
     g.unreachable %0
   ^exit(%1:state):
@@ -116,8 +118,6 @@ func @nothing {
 // .p2align	4, 0x90
 // .type	nothing,@function
 // nothing:
-// 	.cfi_startproc
 // .Lfunc_end3:
 // .size	nothing, .Lfunc_end3-nothing
-// 	.cfi_endproc
 // ```

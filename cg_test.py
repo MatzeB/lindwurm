@@ -1448,13 +1448,6 @@ def main(argv: list[str] | None = None) -> None:
         "entered by falling through",
     )
     parser.add_argument(
-        "--trap-unreachable",
-        action="store_true",
-        help="end every block that LLVM ends in unreachable with ud2, also "
-        "behind a call that does not return, as llc -trap-unreachable does; "
-        "by default only llvm.trap emits one",
-    )
-    parser.add_argument(
         "--no-prologue-spill-pushes",
         dest="prologue_spill_pushes",
         action="store_false",

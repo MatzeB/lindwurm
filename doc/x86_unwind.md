@@ -22,7 +22,8 @@ puts a function's frame description into `.eh_frame` when
 `nounwind`, or it has a personality. Otherwise it gets one in `.debug_frame`
 when the module has debug information, and none at all without. Clang marks
 every function for x86-64 Linux `uwtable` (asynchronous tables are the
-default), so in practice every function gets CFI. `uwtable(sync)` makes no
+default), so in practice every function gets CFI. Unlike llc, we emit none
+for a function without instructions (doc/x86_isel.md, "Unreachable"). `uwtable(sync)` makes no
 difference to llc's x86 output for ELF: both emit precise rows in the
 epilogues too (checked with llc 21 on a function with two calls and two
 returns; the outputs are identical). For Darwin llc writes no epilogue rows,

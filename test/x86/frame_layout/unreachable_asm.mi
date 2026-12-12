@@ -60,10 +60,8 @@ func @never {
 // .p2align	4, 0x90
 // .type	never,@function
 // never:
-// 	.cfi_startproc
 // .Lfunc_end1:
 // .size	never, .Lfunc_end1-never
-// 	.cfi_endproc
 // ```
 func @pressure {
   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>, %c:llvm<i32>):

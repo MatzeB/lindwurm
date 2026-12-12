@@ -16,6 +16,8 @@
   MIR keeps such a pad, as every invoke has one of its own; in the
   exception table the pads that lead to one cleanup become one.
 
+`is_empty()` is for a function of which no instruction is left at all.
+
 A pass that asks what comes next in the code uses the filtered order.
 """
 
@@ -23,7 +25,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from ir.ir import Block
+from ir.ir import Block, Operation
 
 from .arbitrary import ARBITRARY, ARBITRARY_STATE
 from .infinite_loops import never_reached
@@ -31,6 +33,14 @@ from .mifunction import is_landing_pad
 from .mioperation import ControlFlowShape, MIOperationName
 from .returns_twice import is_dispatch
 from .traits import NO_CODE, UNSCHEDULED
+
+
+def _no_code(operation: Operation) -> bool:
+    return (
+        operation.name in (ARBITRARY, ARBITRARY_STATE)
+        or operation.has_trait(NO_CODE)
+        or operation.has_trait(UNSCHEDULED)
+    )
 
 
 def _only_jumps(block: Block) -> bool:
@@ -41,12 +51,7 @@ def _only_jumps(block: Block) -> bool:
     return (
         isinstance(name, MIOperationName)
         and name.control_flow is ControlFlowShape.JUMP
-        and all(
-            operation.name in (ARBITRARY, ARBITRARY_STATE)
-            or operation.has_trait(NO_CODE)
-            or operation.has_trait(UNSCHEDULED)
-            for operation in body
-        )
+        and all(_no_code(operation) for operation in body)
     )
 
 
@@ -65,3 +70,13 @@ def emitted_blocks(blocks: Iterable[Block]) -> list[Block]:
         and not is_dispatch(block)
         and not (is_landing_pad(block) and _only_jumps(block))
     ]
+
+
+def is_empty(blocks: Iterable[Block]) -> bool:
+    """Whether emission writes no instruction for the laid-out blocks of a
+    function: LLVM ended it in `unreachable` before anything else."""
+    return all(
+        _no_code(operation)
+        for block in emitted_blocks(blocks)
+        for operation in block.operations
+    )

@@ -4721,13 +4721,21 @@ def _returned_condition_byte(
 def _isel_unreachable(ctx: X86ISel, llvm_unreachable: Operation) -> Value:
     """The end of a block that control never leaves, one of the terminators of
     x86/trap.py: `ud2` behind `llvm.trap` and where the policy asks for one,
-    otherwise no instruction. The block gets no edge, so nothing has to
+    on Mach-O also unless it follows a call that does not return, otherwise no
+    instruction. The block gets no edge, so nothing has to
     survive up to here, but in a function with unwind tables the caller's
     values of the callee-saved registers do: the terminator keeps them."""
     source_block = g.value_block(llvm_unreachable)
     block = isel_block(ctx, source_block)
     state_input = _state_input(ctx, llvm_unreachable)
-    trap = ctx.policy.trap_unreachable or _is_trap(state_input)
+    trap = (
+        ctx.policy.trap_unreachable
+        or _is_trap(state_input)
+        or (
+            ctx.policy.object_format is ObjectFormat.MACHO
+            and not _is_after_noreturn_call(state_input)
+        )
+    )
     if ctx.policy.unwind_table:
         name = I_TRAP_KEEP if trap else I_UNREACHABLE_KEEP
         operation = new_mi_operation(name, block)
@@ -4745,6 +4753,11 @@ def _is_trap(state: Value) -> bool:
     instruction of its own: the `unreachable` behind it provides the trap."""
     call = state.owner
     return isinstance(call, Operation) and callee_name(call) == "llvm.trap"
+
+
+def _is_after_noreturn_call(state: Value) -> bool:
+    call = state.owner
+    return isinstance(call, Operation) and generic_ops.is_noreturn_call(call)
 
 
 def _keep_callee_saves(ctx: X86ISel, trap: Operation) -> None:

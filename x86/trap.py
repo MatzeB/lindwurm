@@ -8,7 +8,8 @@ Selection makes an LLVM `unreachable` one of four terminators without edges:
 
 As llc does, it emits nothing unless `llvm.trap` comes before it or
 `X86Policy.trap_unreachable` asks for the trap: what precedes an
-`unreachable` is nearly always a call that does not return. See
+`unreachable` is nearly always a call that does not return. On Mach-O
+anything but such a call gets the trap, also as in llc. See
 doc/x86_isel.md, "Unreachable", for what follows the call then.
 
 The two with `_KEEP` keep the caller's values recoverable

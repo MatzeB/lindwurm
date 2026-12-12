@@ -31,7 +31,7 @@ from llvm_ir.target import ObjectFormat
 from llvm_ir.visibility import Visibility
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, is_arbitrary
 from mir.block_address import block_address_symbol, split_block_address_symbol
-from mir.emitted_blocks import emitted_blocks, landing_block
+from mir.emitted_blocks import emitted_blocks, is_empty, landing_block
 from mir.jump_table import MIJumpTable, jump_tables
 from mir.mifunction import (
     BLOCKS_LAYOUTED,
@@ -1614,7 +1614,7 @@ def x86_emit_function(
     `cfi_rows()` reads off the MIR (doc/x86_unwind.md), and with landing
     pads an exception table, whose indirections `module_exceptions` collects
     for the module writer (write_module_exception_data()); without one they
-    follow the function.
+    follow the function. A function without instructions gets neither.
     With `debug`, the module's debug information, a function with a
     subprogram (`MIFunction.debug`) gets its entry's line-table row and is
     recorded for the debug sections (doc/debug_info.md).
@@ -1712,6 +1712,10 @@ def x86_emit_function(
                 out, object_format, function.module.data if function.module else None
             )
         return
+    # No address is in an empty function, so nothing can ask for its frame
+    # description, which would only hide that of the function behind it
+    # (doc/x86_isel.md, "Unreachable").
+    unwind_table = unwind_table and not is_empty(function.blocks[:-1])
     lsda = lsda_plan(function) if unwind_table else None
     subprogram = (
         function.debug.subprogram

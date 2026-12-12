@@ -3954,9 +3954,31 @@ asks about the call:
   of glibc does, names the next function. It does so for llc's code as well;
   `--trap-unreachable` avoids it.
 
-A block that holds nothing but `unreachable` is an empty block, and a
-function that does is empty: its symbol has size 0 and shares its address
-with what comes next, as with llc on ELF.
+A block that holds nothing but `unreachable` is an empty block: a jump to it
+goes to whatever comes next, and falling into it runs on there. A function
+that holds nothing else is empty, as with llc on ELF:
+
+- Its symbol has size 0 and the address of what comes next in the section,
+  usually the next function. The two compare equal although LLVM takes
+  distinct functions to have distinct addresses, which can only be seen by a
+  program that compares them, and a symbolizer may name either of them.
+- Calling it runs the next function with whatever is in the argument
+  registers, and that one returns to the caller. With one section per
+  function the next function is the linker's choice; at the end of a section
+  it may be padding or data. All of this is undefined behavior in the source
+  program, so no correct program gets there. `--trap-unreachable` makes it a
+  fault, and gives every function an address of its own.
+- It has no frame description, which llc does emit. With one, two
+  descriptions begin at the same address, and LLD keeps only the first in the
+  table the unwinder searches: that of the empty function, with no address in
+  it. An exception thrown through the next function then ends in
+  `terminate`. No address is in an empty function, so nothing can miss its
+  description.
+
+Mach-O follows llc's other default: `ud2`, except directly behind a call that
+does not return (`TrapUnreachable` with `NoTrapAfterNoreturn` in LLVM). With
+`.subsections_via_symbols` the linker moves functions one by one, so none may
+be empty.
 
 ## Not supported
 

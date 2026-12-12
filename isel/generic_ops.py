@@ -339,27 +339,45 @@ def generic_call_order(call: Operation) -> CallOrder:
     function its `g.global` callee names. Inline assembly and an unknown
     callee are ordered."""
     properties = call.properties
-    callee: str | None = None
-    attributes: tuple[Attribute, ...] = ()
     if isinstance(properties, InlineAsmCallProperties) or not isinstance(
         properties, CallProperties
     ):
         return CallOrder.ORDERED
-    if isinstance(properties, BuiltinCallProperties):
-        callee = properties.callee_name
-        attributes = intrinsic_attributes(callee) or ()
-    elif call.operands:
-        owner = call.operands[0].value.owner
-        target = owner.properties if isinstance(owner, Operation) else None
-        function = target.value if isinstance(target, LLVMSourceProperties) else None
-        if isinstance(function, Function):
-            callee = function.name
-            attributes = function_attributes(function)
+    callee, attributes = _callee_attributes(call, properties)
     return call_order(
         callee,
         (*properties.attributes, *attributes),
         bundles=bool(properties.bundles),
         void=all(isinstance(result.type, StateType) for result in call.results),
+    )
+
+
+def _callee_attributes(
+    call: Operation, properties: CallProperties
+) -> tuple[str | None, tuple[Attribute, ...]]:
+    """The name and the function attributes of the callee, as far as known."""
+    if isinstance(properties, BuiltinCallProperties):
+        callee = properties.callee_name
+        return callee, intrinsic_attributes(callee) or ()
+    if not isinstance(properties, InlineAsmCallProperties) and call.operands:
+        owner = call.operands[0].value.owner
+        target = owner.properties if isinstance(owner, Operation) else None
+        function = target.value if isinstance(target, LLVMSourceProperties) else None
+        if isinstance(function, Function):
+            return function.name, function_attributes(function)
+    return None, ()
+
+
+def is_noreturn_call(operation: Operation) -> bool:
+    """Whether `operation` is a generic call that its own attributes or its
+    callee's declare `noreturn`."""
+    properties = operation.properties
+    if not isinstance(properties, CallProperties):
+        return False
+    _, attributes = _callee_attributes(operation, properties)
+    return any(
+        attribute.name == "noreturn"
+        for attribute in (*properties.attributes, *attributes)
     )
 
 

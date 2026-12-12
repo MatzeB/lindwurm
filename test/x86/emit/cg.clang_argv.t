@@ -50,6 +50,20 @@ successful module with no function still creates the stack-usage file.
   $ grep -c '\.addrsig$' empty.s
   1
 
+`-trap-unreachable` is taken from the argument list, with one dash or two,
+and stays with a capture.
+
+  $ printf 'target triple = "x86_64-unknown-linux-gnu"\ndefine void @f() {\n  unreachable\n}\n' > unreachable.ll
+  $ for flag in "" -trap-unreachable --trap-unreachable; do
+  >   llpc_backend.py $flag unreachable.ll -o unreachable.s && grep -c ud2 unreachable.s
+  > done
+  0
+  1
+  1
+  $ cg_test.py -trap-unreachable --capture --capture-to-end --stop-after=isel.llvm2mir.llvm2mir --capture-data=all unreachable.ll -o unreachable.mi
+  $ cg_test.py --asm=full unreachable.mi | grep -c ud2
+  1
+
 Both drivers reject the unsupported options before trying to compile.
 
   $ for tool in llpc_backend.py cg_test.py; do

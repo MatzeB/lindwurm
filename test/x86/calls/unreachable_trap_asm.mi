@@ -9,7 +9,7 @@ declare void @llvm.trap()
 declare void @call(i1) uwtable
 declare void @trap(i1) uwtable
 declare void @trap_no_table(i1)
-declare void @nothing()
+declare void @nothing() uwtable
 }
 g = import generic
 func @call {
@@ -106,6 +106,7 @@ func @trap_no_table {
 // 	.cfi_endproc
 // ```
 func @nothing {
+  attributes uwtable
   ^entry(%0:state):
     g.unreachable %0
   ^exit(%1:state):

@@ -48,6 +48,14 @@ Clang or LLD assembles it for object output.
   `-stack-usage-file=PATH` writes LLVM-style `.su` rows for all emitted
   functions and creates the file even when there are no rows. Paths for
   side outputs are local to the invocation and stay out of MIR captures.
+- `-trap-unreachable` ends every block that LLVM ends in `unreachable` with
+  `ud2` (doc/x86_isel.md, "Unreachable"). Clang has no option of its own for
+  it and never passes it by itself: `-mllvm -trap-unreachable`, or the
+  linker's `-mllvm` under LTO, sets it inside the Clang or LLD process, and
+  nothing in the IR records it. It takes effect here only if the adapter
+  forwards it. Clang's `-fsanitize-trap=unreachable` is another matter: it
+  puts calls of `llvm.ubsantrap` into the IR, which are not supported yet.
+  LLVM's `-no-trap-after-noreturn` is an unknown argument, hence an error.
 - `-function-splitting=none` is accepted. The remaining block-section,
   partitioning and call-graph options are listed in TODO.md
   and diagnosed as unsupported by both drivers.
