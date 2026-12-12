@@ -531,13 +531,15 @@ def x86_policy(function: Function) -> X86Policy:
 
 def cold_policy(policy: X86Policy) -> X86Policy:
     """`policy` for a function whose every block the profile calls cold
-    (`COLD`): no padding (doc/cold_code.md)."""
+    (`COLD`): no padding, and jump tables only where `optsize` has them
+    (doc/cold_code.md)."""
     return replace(
         policy,
         function_alignment=1,
         loop_alignment=1,
         small_loop_alignment=1,
         line_runs=False,
+        jump_table_density=0.4,
     )
 
 

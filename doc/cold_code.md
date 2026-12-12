@@ -48,6 +48,11 @@ block layout neither aligns cold loops nor keeps them within fetch lines
 (doc/block_layout.md). LLVM drops loop alignment the same way but aligns
 cold functions, which only `optsize` stops.
 
+**Jump tables** (doc/switch_lowering.md). In a cold function a table needs
+cases for 40% of its range instead of 10%, as with `optsize`. A sparser
+switch becomes compares: somewhat more code, and much less read-only data,
+four bytes for each value of the range.
+
 ## What is left
 
 - The instruction forms in cold blocks of warm functions. LLVM decides these

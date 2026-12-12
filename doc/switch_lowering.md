@@ -225,7 +225,8 @@ constants are not uniqued in our LLVM model.
    weigh its entries against comparisons. LLVM's rules decide instead:
    - at least four clusters (runs of consecutive values sharing an action),
      of which at least 10% of the range consists, 40% when optimizing for
-     size (`getMinimumJumpTableDensity()`), within the table limits;
+     size (`getMinimumJumpTableDensity()`) and in a function that a profile
+     calls cold (doc/cold_code.md), within the table limits;
    - not when bit tests suit the range, which LLVM's `buildJumpTable()`
      leaves to them: it fits a word, and one destination has at least three
      comparisons, two have five or three have six, a single value counting
