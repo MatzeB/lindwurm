@@ -410,13 +410,18 @@ pub fn element_bits(ty: &LlvmType) -> u32 {
     else {
         panic!("a vector type")
     };
-    assert!(!scalable, "X86 scalable vectors are not supported");
+    // Python's ValueErrors, which the drivers report.
+    if *scalable {
+        crate::raise::value_error("X86 scalable vectors are not supported");
+    }
     match **element {
         LlvmType::Float => 32,
         LlvmType::Double => 64,
         LlvmType::Integer(bits) if [8, 16, 32, 64].contains(&bits) => bits,
         LlvmType::Pointer { address_space: 0 } => 64,
-        ref other => panic!("Unsupported X86 vector element type: {other}"),
+        ref other => {
+            crate::raise::value_error(format!("Unsupported X86 vector element type: {other}"))
+        }
     }
 }
 

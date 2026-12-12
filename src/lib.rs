@@ -16,6 +16,7 @@ pub mod llvm_transform;
 pub mod mir;
 pub mod mir_parse;
 pub mod mir_print;
+pub mod raise;
 
 mod llvm_text;
 pub mod version;

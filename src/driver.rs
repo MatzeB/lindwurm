@@ -78,10 +78,10 @@ type Result<T> = std::result::Result<T, DriverError>;
 fn fail<T>(message: impl Into<String>) -> Result<T> {
     Err(DriverError(message.into()))
 }
-/// Run `work`, reporting an `InvalidKeywordError` raised in it as its error (Python's drivers
-/// catch it around `main`).
-fn catching_keywords<T>(work: impl FnOnce() -> Result<T>) -> Result<T> {
-    crate::llvm_ir::keywords::catch(work).unwrap_or_else(|error| Err(DriverError(error.0)))
+/// Run `work`, reporting an error [raised](crate::raise) in it as its error: Python's drivers
+/// catch `InvalidKeywordError` around `main`, and fail with any other exception.
+fn catching_raised<T>(work: impl FnOnce() -> Result<T>) -> Result<T> {
+    crate::raise::catch(work).unwrap_or_else(|error| Err(DriverError(error.to_string())))
 }
 /// Any error of the stages, by its message.
 trait Context<T> {
@@ -586,7 +586,7 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
 pub fn compile_llvm(text: impl AsRef<[u8]>, options: &Options) -> Result<ByteString> {
     let text = text.as_ref();
     crate::deep_stack::run(|| {
-        catching_keywords(|| compile_llvm_marked(text, options)).map(|(text, _)| text)
+        catching_raised(|| compile_llvm_marked(text, options)).map(|(text, _)| text)
     })
 }
 
@@ -1913,7 +1913,7 @@ fn run_stage(
 
 /// Run MIR text through the passes its options select and print it.
 pub fn run_mir(text: impl AsRef<[u8]>, options: &Options) -> Result<ByteString> {
-    catching_keywords(|| run_mir_marked(text.as_ref(), options)).map(|(text, _)| text)
+    catching_raised(|| run_mir_marked(text.as_ref(), options)).map(|(text, _)| text)
 }
 
 fn run_mir_marked(text: &[u8], options: &Options) -> Result<(ByteString, OutputMarks)> {
@@ -2033,7 +2033,7 @@ pub fn compile_marked(
     text: &[u8],
     options: &Options,
 ) -> Result<(ByteString, OutputMarks)> {
-    crate::deep_stack::run(|| catching_keywords(|| compile_marked_here(path, text, options)))
+    crate::deep_stack::run(|| catching_raised(|| compile_marked_here(path, text, options)))
 }
 
 thread_local! {

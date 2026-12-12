@@ -2,7 +2,7 @@
 //!
 //! Python raises `InvalidKeywordError` wherever such a string is read, deep in a pass as well,
 //! and the drivers report it. Where the Rust code has no error path, [`raise`] unwinds with the
-//! error and [`catch`] at the driver's entry turns it back into an error.
+//! error ([`crate::raise`]) and the driver's catch turns it back into an error.
 
 use std::fmt;
 
@@ -24,19 +24,17 @@ pub fn decode_keyword<'a>(value: &'a [u8], what: &str) -> Result<&'a str, Invali
         .map_err(|_| InvalidKeywordError(format!("invalid {what}: expected UTF-8")))
 }
 
-/// Raise `error` as Python does, out of code that has no error path. The unwinding does not go
-/// through the panic hook: nothing is printed until [`catch`] reports it.
+/// Raise `error` as Python does, out of code that has no error path ([`crate::raise::raise`]).
 pub fn raise(error: InvalidKeywordError) -> ! {
-    std::panic::resume_unwind(Box::new(error))
+    crate::raise::raise(error)
 }
 
-/// Run `work`, turning an error it [`raise`]s into `Err`. Other panics go on.
+/// Run `work`, turning an `InvalidKeywordError` it [`raise`]s into `Err`. Other errors and
+/// panics go on.
 pub fn catch<R>(work: impl FnOnce() -> R) -> Result<R, InvalidKeywordError> {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)) {
+    match crate::raise::catch(work) {
         Ok(result) => Ok(result),
-        Err(payload) => match payload.downcast::<InvalidKeywordError>() {
-            Ok(error) => Err(*error),
-            Err(payload) => std::panic::resume_unwind(payload),
-        },
+        Err(crate::raise::Raised::InvalidKeyword(error)) => Err(error),
+        Err(other) => crate::raise::raise(other),
     }
 }

@@ -448,12 +448,8 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
         match outcome {
             Ok(did) => changed |= did,
             Err(payload) => {
-                // Python's InvalidKeywordError is no failure of the legalizer: it goes on.
-                let payload =
-                    match payload.downcast::<crate::llvm_ir::keywords::InvalidKeywordError>() {
-                        Ok(error) => crate::llvm_ir::keywords::raise(*error),
-                        Err(payload) => payload,
-                    };
+                // A raised Python exception is no failure of the legalizer: it goes on.
+                let payload = crate::raise::reraise(payload);
                 let message = payload
                     .downcast_ref::<String>()
                     .cloned()
