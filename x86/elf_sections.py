@@ -141,7 +141,6 @@ class SectionKind:
 class ELFSections:
     options: SectionOptions
     retained: frozenset[str]
-    static_relocation: bool
     next_unique: int = 1
     named: dict[str, dict[tuple[str | None, str, str, int], int]] = field(
         default_factory=dict

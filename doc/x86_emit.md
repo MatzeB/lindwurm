@@ -155,18 +155,32 @@ pass the value through, and `trunc` of an address writes a narrower
 relocation, which the linker checks. `xor` of an address has no relocation
 and is refused, as by LLVM.
 
-Where data goes depends on what it holds, as in LLVM:
+Where data goes depends on what it holds:
 
 - writable data in `.data`, or in `.bss` when it is all zeros;
-- read-only data in `.rodata`, or in `.data.rel.ro` when it holds addresses:
-  a position-independent executable relocates those at load time, so they
-  cannot sit in a read-only segment;
+- read-only data in `.rodata`, or in `.data.rel.ro` when it holds
+  addresses that may need load-time relocation. Lindwurm uses ELF RELRO
+  for those constants under the static relocation model too, including
+  `.data.rel.ro.<symbol>` with `-data-sections`.
 - an explicit `section` wins; a comdat member goes into its section group
   (ELF), so that the linker keeps one copy of a vtable or typeinfo that
   several objects define. On ELF, globals with conflicting flags or types
   for the same explicit section use separate assembler section identities
   (`unique,N`). Matching declarations reuse an identity. Mach-O has no
   groups and relies on `.weak_definition`.
+
+LLVM's `TargetLoweringObjectFile::getKindForGlobal` normally uses
+`.rodata` under `Static` on the premise that the linker resolves every
+address. GCC's `default_reloc_rw_mask` similarly permits read-only
+placement without PIC (`flag_pic ? 3 : 0`). A non-PIE executable can
+still need dynamic relocations for shared-library symbols that cannot
+be copy-relocated. In the reported HHVM build, C++ typeinfo pointers to
+libstdc++'s `class_type_info` vtables needed `R_X86_64_64` relocations.
+RELRO lets the loader patch them without `TEXTREL` and keeps the
+copy-on-write pages together. LLVM makes a similar exception for AArch64
+pointer-authentication constants that need dynamic relocations.
+[LLVM change #150418](https://github.com/llvm/llvm-project/commit/2bf35f32330d)
+and [GCC relocation policy](https://gcc.gnu.org/onlinedocs/gccint/Sections.html).
 
 Symbols take the same directives as functions (`symbol_directives()`):
 `.weak` for linkonce and weak linkage, `.hidden` and `.protected`, `.comm`

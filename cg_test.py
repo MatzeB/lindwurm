@@ -1719,7 +1719,6 @@ def main(argv: list[str] | None = None) -> None:
                 ELFSections(
                     section_options,
                     retained_names(llvm_module),
-                    args.relocation_model == "static",
                 )
                 if section_options.enabled
                 else None

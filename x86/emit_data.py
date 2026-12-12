@@ -551,6 +551,10 @@ def _section(global_variable: GlobalVariable, format: _AssemblyFormat) -> str:
     them."""
     initializer = global_variable.operands[0]
     if global_variable.constant:
+        # LLVM's Static rule assumes link-time resolution. A non-PIE can
+        # still need dynamic relocations for shared-library symbols that
+        # cannot be copy-relocated. Keep the patches together in RELRO to
+        # avoid text relocations and scattered copy-on-write faults.
         kind = "relro" if _holds_addresses(initializer) else "constant"
     elif _all_zero(initializer) and format.bss_section is not None:
         kind = "bss"
@@ -613,7 +617,7 @@ def _string_entry_size(value: Value) -> int:
 
 
 def _partitioned_data_kind(
-    value: GlobalVariable, layout: DataLayout, static_relocation: bool, nozero_bss: bool
+    value: GlobalVariable, layout: DataLayout, nozero_bss: bool
 ) -> SectionKind:
     initializer = value.operands[0]
     if value.thread_local_mode is not None:
@@ -627,7 +631,9 @@ def _partitioned_data_kind(
     # An address still needs relocation even when statically linked, so it
     # cannot be in an SHF_MERGE section.
     relocation = _relocation_kind(initializer)
-    if relocation is _Relocation.DYNAMIC and not static_relocation:
+    # As in _section(), keep potentially dynamic relocations in RELRO
+    # regardless of the code's relocation model.
+    if relocation is _Relocation.DYNAMIC:
         return SectionKind(".data.rel.ro", "aw")
     if relocation is _Relocation.NONE and value.unnamed_addr is UnnamedAddr.GLOBAL:
         if width := _string_entry_size(initializer):
@@ -701,9 +707,7 @@ def _partitioned_data_section(
     layout: DataLayout,
     pool_function: Function | None,
 ) -> str:
-    kind = _partitioned_data_kind(
-        value, layout, sections.static_relocation, sections.options.nozero_bss
-    )
+    kind = _partitioned_data_kind(value, layout, sections.options.nozero_bss)
     explicit = value.section
     if explicit is None:
         attribute = {
