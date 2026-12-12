@@ -1,7 +1,7 @@
 Native check: half_conversions_check.ll converts every half bit pattern to
-float with the integer arithmetic and with F16C, back again, rounds floats
-around every halfway point both ways, compares pairs of halves and converts
-vectors of them, all through half_conversions.ll. A failed check prints its
+float with the runtime library's calls and with F16C, back again, rounds floats
+around every halfway point both ways, compares pairs of halves, converts
+vectors of them and computes with them, all through half_conversions.ll. A failed check prints its
 name and value; the exit status counts the failures. The assembly is
 half_conversions_asm.mi; the check runs on x86-64 Linux with F16C and AVX2.
 

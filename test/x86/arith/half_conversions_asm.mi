@@ -1,6 +1,6 @@
 // RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // half_conversions.ll from the transfer to emission: half held as i16,
-// converted by integer arithmetic or by F16C's vcvtph2ps and vcvtps2ph.
+// converted by compiler-rt calls or by F16C's vcvtph2ps and vcvtps2ph.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -16,6 +16,17 @@ declare i32 @soft_not_one(i16)
 declare void @f16c_ext8(ptr, ptr) #0
 declare void @f16c_ext4(ptr, ptr) #0
 declare void @f16c_ext16(ptr, ptr) #0
+declare float @soft_widen_arg(half)
+declare half @f16c_narrow_ret(float) #0
+declare i16 @soft_trunc_double(double)
+declare <8 x half> @f16c_trunc8_ret(<8 x float>) #0
+declare <8 x float> @f16c_ext8_arg(<8 x half>) #0
+declare void @f16c_trunc4(ptr, ptr) #0
+declare void @f16c_trunc16(ptr, ptr) #0
+declare void @soft_ext8(ptr, ptr)
+declare void @soft_trunc8(ptr, ptr)
+declare void @f16c_arith8(ptr, ptr, ptr) #0
+declare half @soft_add_select(i1, half, half)
 attributes #0 = { "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma" }
 }
 g = import generic
@@ -30,30 +41,9 @@ func @soft_ext {
 // ```output
 // soft_ext:
 // 	.cfi_startproc
-// 	movl	%edi, %eax
-// 	andl	$32767, %eax
-// 	shll	$13, %eax
-// 	movl	%eax, %ecx
-// 	andl	$260046848, %ecx
-// 	cmpl	$260046848, %ecx
-// 	leal	939524096(%rax), %edx
-// 	leal	1879048192(%rax), %esi
-// 	cmovel	%esi, %edx
-// 	testl	%ecx, %ecx
-// 	leal	947912704(%rax), %eax
-// 	movd	%eax, %xmm0
-// 	subss	.Lconst.soft_ext.f32.38800000(%rip), %xmm0
-// 	movd	%xmm0, %eax
-// 	cmovel	%eax, %edx
-// 	andl	$32768, %edi
-// 	shll	$16, %edi
-// 	orl	%edi, %edx
-// 	movd	%edx, %xmm0
-// 	retq
+// 	movd	%edi, %xmm0
+// 	jmp	__extendhfsf2@PLT
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.soft_ext.f32.38800000:
-// 	.long	947912704
 // ```
 func @f16c_ext {
   attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
@@ -83,32 +73,16 @@ func @soft_ext_double {
 // ```output
 // soft_ext_double:
 // 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
 // 	movzwl	(%rdi), %edi
-// 	movl	%edi, %eax
-// 	andl	$32767, %eax
-// 	shll	$13, %eax
-// 	movl	%eax, %ecx
-// 	andl	$260046848, %ecx
-// 	cmpl	$260046848, %ecx
-// 	leal	939524096(%rax), %edx
-// 	leal	1879048192(%rax), %esi
-// 	cmovel	%esi, %edx
-// 	testl	%ecx, %ecx
-// 	leal	947912704(%rax), %eax
-// 	movd	%eax, %xmm0
-// 	subss	.Lconst.soft_ext_double.f32.38800000(%rip), %xmm0
-// 	movd	%xmm0, %eax
-// 	cmovel	%eax, %edx
-// 	andl	$32768, %edi
-// 	shll	$16, %edi
-// 	orl	%edi, %edx
-// 	movd	%edx, %xmm0
+// 	movd	%edi, %xmm0
+// 	callq	__extendhfsf2@PLT
 // 	cvtss2sd	%xmm0, %xmm0
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.soft_ext_double.f32.38800000:
-// 	.long	947912704
 // ```
 func @f16c_ext_double {
   attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
@@ -140,36 +114,14 @@ func @soft_trunc {
 // ```output
 // soft_trunc:
 // 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	callq	__truncsfhf2@PLT
 // 	movd	%xmm0, %eax
-// 	movl	%eax, %ecx
-// 	andl	$2147483647, %ecx
-// 	movd	%ecx, %xmm0
-// 	addss	.Lconst.soft_trunc.f32.3f000000(%rip), %xmm0
-// 	movd	%xmm0, %edx
-// 	subl	$1056964608, %edx
-// 	movl	%ecx, %esi
-// 	shrl	$13, %esi
-// 	andl	$1, %esi
-// 	leal	(%rcx,%rsi), %esi
-// 	addl	$-939520001, %esi
-// 	shrl	$13, %esi
-// 	cmpl	$947912704, %ecx
-// 	cmovbl	%edx, %esi
-// 	xorl	%edx, %edx
-// 	cmpl	$2139095040, %ecx
-// 	seta	%dl
-// 	shll	$9, %edx
-// 	cmpl	$1199570944, %ecx
-// 	leal	31744(%rdx), %edx
-// 	cmovael	%edx, %esi
-// 	andl	$2147483648, %eax
-// 	shrl	$16, %eax
-// 	orl	%esi, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.soft_trunc.f32.3f000000:
-// 	.long	1056964608
 // ```
 func @f16c_trunc {
   attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
@@ -204,54 +156,25 @@ func @soft_less {
 // soft_less:
 // 	.cfi_startproc
 // 	movzwl	(%rsi), %esi
-// 	movl	%esi, %eax
-// 	andl	$32767, %eax
-// 	shll	$13, %eax
-// 	movl	%eax, %ecx
-// 	andl	$260046848, %ecx
-// 	cmpl	$260046848, %ecx
-// 	leal	939524096(%rax), %edx
-// 	leal	1879048192(%rax), %r8d
-// 	cmovel	%r8d, %edx
-// 	testl	%ecx, %ecx
-// 	leal	947912704(%rax), %eax
-// 	movd	%eax, %xmm0
-// 	movss	.Lconst.soft_less.f32.38800000(%rip), %xmm1
-// 	subss	%xmm1, %xmm0
-// 	movd	%xmm0, %eax
-// 	cmovel	%eax, %edx
-// 	andl	$32768, %esi
-// 	shll	$16, %esi
-// 	orl	%esi, %edx
-// 	movzwl	(%rdi), %edi
-// 	movl	%edi, %eax
-// 	andl	$32767, %eax
-// 	shll	$13, %eax
-// 	movl	%eax, %ecx
-// 	andl	$260046848, %ecx
-// 	cmpl	$260046848, %ecx
-// 	leal	939524096(%rax), %esi
-// 	leal	1879048192(%rax), %r8d
-// 	cmovel	%r8d, %esi
-// 	testl	%ecx, %ecx
-// 	leal	947912704(%rax), %eax
-// 	movd	%eax, %xmm0
-// 	subss	%xmm1, %xmm0
-// 	movd	%edx, %xmm1
-// 	movd	%xmm0, %eax
-// 	cmovel	%eax, %esi
-// 	andl	$32768, %edi
-// 	shll	$16, %edi
-// 	orl	%edi, %esi
 // 	movd	%esi, %xmm0
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 16
+// 	subq	$16, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	callq	__extendhfsf2@PLT
+// 	movq	16(%rsp), %rax
+// 	movzwl	(%rax), %eax
+// 	movups	%xmm0, (%rsp)
+// 	movd	%eax, %xmm0
+// 	callq	__extendhfsf2@PLT
+// 	movups	(%rsp), %xmm1
 // 	xorl	%eax, %eax
 // 	ucomiss	%xmm0, %xmm1
 // 	seta	%al
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.soft_less.f32.38800000:
-// 	.long	947912704
 // ```
 func @f16c_unordered_or_equal {
   attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
@@ -293,36 +216,20 @@ func @soft_not_one {
 // ```output
 // soft_not_one:
 // 	.cfi_startproc
-// 	movl	%edi, %eax
-// 	andl	$32767, %eax
-// 	shll	$13, %eax
-// 	movl	%eax, %ecx
-// 	andl	$260046848, %ecx
-// 	cmpl	$260046848, %ecx
-// 	leal	939524096(%rax), %edx
-// 	leal	1879048192(%rax), %esi
-// 	cmovel	%esi, %edx
-// 	testl	%ecx, %ecx
-// 	leal	947912704(%rax), %eax
-// 	movd	%eax, %xmm0
-// 	subss	.Lconst.soft_not_one.f32.38800000(%rip), %xmm0
-// 	movd	%xmm0, %eax
-// 	cmovel	%eax, %edx
-// 	andl	$32768, %edi
-// 	shll	$16, %edi
-// 	orl	%edi, %edx
-// 	movd	%edx, %xmm0
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movd	%edi, %xmm0
+// 	callq	__extendhfsf2@PLT
 // 	xorl	%eax, %eax
 // 	xorl	%ecx, %ecx
 // 	ucomiss	.Lconst.soft_not_one.f32.3f800000(%rip), %xmm0
 // 	setne	%al
 // 	setp	%cl
 // 	orl	%ecx, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.soft_not_one.f32.38800000:
-// 	.long	947912704
 // .section	.rodata
 // .Lconst.soft_not_one.f32.3f800000:
 // 	.long	1065353216
@@ -391,6 +298,353 @@ func @f16c_ext16 {
 // 	vcvtph2ps	%xmm0, %ymm0
 // 	vmovups	%ymm0, 32(%rdi)
 // 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @soft_widen_arg {
+  ^entry(%0:state, %h:llvm<half>):
+    %f:llvm<float> = g.fpext %h
+    g.return
+    > ^exit %0, %f
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// soft_widen_arg:
+// 	.cfi_startproc
+// 	jmp	__extendhfsf2@PLT
+// 	.cfi_endproc
+// ```
+func @f16c_narrow_ret {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %f:llvm<float>):
+    %h:llvm<half> = g.fptrunc %f
+    g.return
+    > ^exit %0, %h
+  ^exit(%1:state, %2:llvm<half>):
+}
+// ```output
+// f16c_narrow_ret:
+// 	.cfi_startproc
+// 	vcvtps2ph	$4, %xmm0, %xmm0
+// 	vmovd	%xmm0, %eax
+// 	vmovd	%eax, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @soft_trunc_double {
+  ^entry(%0:state, %d:llvm<double>):
+    %h:llvm<half> = g.fptrunc %d
+    %b:llvm<i16> = g.bitcast %h
+    g.return
+    > ^exit %0, %b
+  ^exit(%1:state, %2:llvm<i16>):
+}
+// ```output
+// soft_trunc_double:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	callq	__truncdfhf2@PLT
+// 	movd	%xmm0, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @f16c_trunc8_ret {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %f:llvm<<8 x float>>):
+    %h:llvm<<8 x half>> = g.fptrunc %f
+    g.return
+    > ^exit %0, %h
+  ^exit(%1:state, %2:llvm<<8 x half>>):
+}
+// ```output
+// f16c_trunc8_ret:
+// 	.cfi_startproc
+// 	vcvtps2ph	$4, %ymm0, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @f16c_ext8_arg {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %h:llvm<<8 x half>>):
+    %f:llvm<<8 x float>> = g.fpext %h
+    g.return
+    > ^exit %0, %f
+  ^exit(%1:state, %2:llvm<<8 x float>>):
+}
+// ```output
+// f16c_ext8_arg:
+// 	.cfi_startproc
+// 	vcvtph2ps	%xmm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @f16c_trunc4 {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %f:llvm<<4 x float>>, %1:state = g.load %s, %0
+    %h:llvm<<4 x half>> = g.fptrunc %f
+    %2:state = g.store %h, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// f16c_trunc4:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %xmm0
+// 	vcvtps2ph	$4, %xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @f16c_trunc16 {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %f:llvm<<16 x float>>, %1:state = g.load %s, %0
+    %h:llvm<<16 x half>> = g.fptrunc %f
+    %2:state = g.store %h, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// f16c_trunc16:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %ymm0
+// 	vcvtps2ph	$4, %ymm0, %xmm0
+// 	vmovups	32(%rsi), %ymm1
+// 	vcvtps2ph	$4, %ymm1, %xmm1
+// 	vinserti128	$1, %xmm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @soft_ext8 {
+  ^entry(%0:state, %d:llvm<ptr>, %p:llvm<ptr>):
+    %h:llvm<<8 x half>>, %1:state = g.load %p, %0
+    %f:llvm<<8 x float>> = g.fpext %h
+    %2:state = g.store %f, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// soft_ext8:
+// 	.cfi_startproc
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r14, -16
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %rbx, -24
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movups	(%rsi), %xmm0
+// 	movd	%xmm0, %eax
+// 	movups	%xmm0, (%rsp)
+// 	movd	%eax, %xmm0
+// 	movq	%rdi, %rbx
+// 	callq	__extendhfsf2@PLT
+// 	movss	%xmm0, (%rbx)
+// 	movups	(%rsp), %xmm0
+// 	pextrw	$1, %xmm0, %eax
+// 	movd	%eax, %xmm0
+// 	callq	__extendhfsf2@PLT
+// 	movss	%xmm0, 4(%rbx)
+// 	movups	(%rsp), %xmm0
+// 	pextrw	$2, %xmm0, %eax
+// 	movd	%eax, %xmm0
+// 	callq	__extendhfsf2@PLT
+// 	movss	%xmm0, 8(%rbx)
+// 	movups	(%rsp), %xmm0
+// 	pextrw	$3, %xmm0, %eax
+// 	movd	%eax, %xmm0
+// 	callq	__extendhfsf2@PLT
+// 	movss	%xmm0, 12(%rbx)
+// 	movups	(%rsp), %xmm0
+// 	pextrw	$4, %xmm0, %eax
+// 	movd	%eax, %xmm0
+// 	callq	__extendhfsf2@PLT
+// 	movss	%xmm0, 16(%rbx)
+// 	movups	(%rsp), %xmm0
+// 	pextrw	$5, %xmm0, %eax
+// 	movd	%eax, %xmm0
+// 	callq	__extendhfsf2@PLT
+// 	movss	%xmm0, 20(%rbx)
+// 	movups	(%rsp), %xmm0
+// 	pextrw	$6, %xmm0, %eax
+// 	movaps	%xmm0, %xmm1
+// 	movd	%eax, %xmm0
+// 	pextrw	$7, %xmm1, %r14d
+// 	callq	__extendhfsf2@PLT
+// 	movss	%xmm0, 24(%rbx)
+// 	movd	%r14d, %xmm0
+// 	callq	__extendhfsf2@PLT
+// 	movss	%xmm0, 28(%rbx)
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 24
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @soft_trunc8 {
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %f:llvm<<8 x float>>, %1:state = g.load %s, %0
+    %h:llvm<<8 x half>> = g.fptrunc %f
+    %2:state = g.store %h, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// soft_trunc8:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	movss	(%rsi), %xmm0
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 24
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movq	%rsi, %rbx
+// 	callq	__truncsfhf2@PLT
+// 	movd	%xmm0, %eax
+// 	movd	%eax, %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	movss	4(%rbx), %xmm0
+// 	callq	__truncsfhf2@PLT
+// 	movd	%xmm0, %eax
+// 	movups	(%rsp), %xmm0
+// 	pinsrw	$1, %eax, %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	movss	8(%rbx), %xmm0
+// 	callq	__truncsfhf2@PLT
+// 	movd	%xmm0, %eax
+// 	movups	(%rsp), %xmm0
+// 	pinsrw	$2, %eax, %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	movss	12(%rbx), %xmm0
+// 	callq	__truncsfhf2@PLT
+// 	movd	%xmm0, %eax
+// 	movups	(%rsp), %xmm0
+// 	pinsrw	$3, %eax, %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	movss	16(%rbx), %xmm0
+// 	callq	__truncsfhf2@PLT
+// 	movd	%xmm0, %eax
+// 	movups	(%rsp), %xmm0
+// 	pinsrw	$4, %eax, %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	movss	20(%rbx), %xmm0
+// 	callq	__truncsfhf2@PLT
+// 	movd	%xmm0, %eax
+// 	movups	(%rsp), %xmm0
+// 	pinsrw	$5, %eax, %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	movss	24(%rbx), %xmm0
+// 	callq	__truncsfhf2@PLT
+// 	movd	%xmm0, %eax
+// 	movups	(%rsp), %xmm0
+// 	pinsrw	$6, %eax, %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	movss	28(%rbx), %xmm0
+// 	callq	__truncsfhf2@PLT
+// 	movd	%xmm0, %eax
+// 	movups	(%rsp), %xmm0
+// 	pinsrw	$7, %eax, %xmm0
+// 	movq	24(%rsp), %rax
+// 	movups	%xmm0, (%rax)
+// 	addq	$32, %rsp
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @f16c_arith8 {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %d:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<<8 x half>>, %1:state = g.load %a, %0
+    %y:llvm<<8 x half>>, %2:state = g.load %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %c:llvm<<8 x i1>> = g.fcmp [pred=$g.olt] %x, %y
+    %p:llvm<<8 x half>> = g.fmul %x, %y
+    %n:llvm<<8 x half>> = g.fneg %p
+    %r:llvm<<8 x half>> = g.select %c, %n, %x
+    %4:state = g.store %r, %d, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// f16c_arith8:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %xmm0
+// 	vmovups	(%rdx), %xmm1
+// 	vcvtph2ps	%xmm1, %ymm1
+// 	vcvtph2ps	%xmm0, %ymm2
+// 	vcmpps	$1, %ymm1, %ymm2, %ymm3
+// 	vmulps	%ymm1, %ymm2, %ymm2
+// 	vextracti128	$1, %ymm3, %xmm1
+// 	vpackssdw	%xmm1, %xmm3, %xmm1
+// 	vcvtps2ph	$4, %ymm2, %xmm2
+// 	vxorps	.Lconst.f16c_arith8.v128.80008000800080008000800080008000(%rip), %xmm2, %xmm2
+// 	vpblendvb	%xmm1, %xmm2, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.f16c_arith8.v128.80008000800080008000800080008000:
+// 	.quad	9223512776490647552
+// 	.quad	9223512776490647552
+// ```
+func @soft_add_select {
+  ^entry(%0:state, %c:llvm<i1>, %a:llvm<half>, %b:llvm<half>):
+    %s:llvm<half> = g.fadd %a, %b
+    %n:llvm<half> = g.fneg %a
+    %r:llvm<half> = g.select %c, %s, %n
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<half>):
+}
+// ```output
+// soft_add_select:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	subq	$32, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movups	%xmm0, 16(%rsp)
+// 	movaps	%xmm1, %xmm0
+// 	movl	%edi, (%rsp)
+// 	callq	__extendhfsf2@PLT
+// 	movups	16(%rsp), %xmm1
+// 	movd	%xmm1, %ebx
+// 	movups	%xmm0, 16(%rsp)
+// 	movaps	%xmm1, %xmm0
+// 	callq	__extendhfsf2@PLT
+// 	addss	16(%rsp), %xmm0
+// 	callq	__truncsfhf2@PLT
+// 	xorl	$4294934528, %ebx
+// 	testb	$1, (%rsp)
+// 	movd	%xmm0, %eax
+// 	cmovnel	%eax, %ebx
+// 	movd	%ebx, %xmm0
+// 	addq	$32, %rsp
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
 // ```

@@ -33,6 +33,8 @@ from isel.generic_build import (
     function_of,
 )
 from isel.generic_ops import (
+    CastProperties,
+    I_BitCast,
     I_BuiltinCall,
     I_ExtractElement,
     I_InsertElement,
@@ -50,8 +52,11 @@ from llvm_ir.types import (
     typ_float,
     typ_half,
 )
+from mir.arbitrary import arbitrary_state
 from mir.mioperation import MIOperationProperties
+from mir.mistate import type_state
 from x86.gen.features import X86Feature
+from x86.isel.lower_generic import build_runtime_call
 
 _I16 = IntegerType(16)
 _I32 = IntegerType(32)
@@ -206,12 +211,78 @@ class _F16CVectors:
         )
 
 
+def _f16c_from_floats(block: Block, typ: Type, value: Value) -> Value | None:
+    """VCVTPS2PH of 4, 8 or 16 `float` lanes, 16 as two of eight."""
+    assert isinstance(typ, VectorType)
+    lanes = typ.num_elements
+    if typ.element_type is not typ_half or lanes not in (4, 8, 16):
+        return None
+    rounding = build_iconst(function_of(block), _I32, _CURRENT)
+    if lanes == 4:
+        bits = _call(block, "llvm.x86.vcvtps2ph.128", _EIGHT_BITS, (value, rounding))
+        return _shuffle(block, bits, None, range(4))
+    if lanes == 8:
+        return _call(block, "llvm.x86.vcvtps2ph.256", _EIGHT_BITS, (value, rounding))
+    low, high = (
+        _call(
+            block,
+            "llvm.x86.vcvtps2ph.256",
+            _EIGHT_BITS,
+            (_shuffle(block, value, None, range(start, start + 8)), rounding),
+        )
+        for start in (0, 8)
+    )
+    return _shuffle(block, low, high, range(16))
+
+
+def _runtime(block: Block, name: str, typ: Type, argument: Value) -> Value:
+    """A call of the runtime function `name`, which stands for a pure
+    conversion: it reads the arbitrary state, as `frem`'s `fmod` does."""
+    call = build_runtime_call(block, name, typ, (argument,), unordered=True)
+    call.add_operand(arbitrary_state(function_of(block)))
+    call.add_result(type_state)
+    return call.results[0]
+
+
+def _bits(block: Block, value: Value) -> Value:
+    return build_value(block, I_BitCast, _I16, (value,), CastProperties())
+
+
+def _libcall_to_float(block: Block, typ: Type, bits: Value) -> Value:
+    """compiler-rt's `__extendhfsf2`, as llc calls it without F16C; a
+    `bfloat` is its bits shifted into place."""
+    if typ is not typ_half:
+        return to_float(block, typ, bits)
+    value = build_value(block, I_BitCast, typ, (bits,), CastProperties())
+    return _runtime(block, "__extendhfsf2", typ_float, value)
+
+
+def _libcall_from_float(block: Block, typ: Type, value: Value) -> Value:
+    if typ is not typ_half:
+        return from_float(block, typ, value)
+    return _bits(block, _runtime(block, "__truncsfhf2", typ, value))
+
+
+def _libcall_from_double(block: Block, typ: Type, value: Value) -> Value:
+    """`__truncdfhf2` or `__truncdfbf2`, which round once, as llc calls
+    them with or without F16C."""
+    name = "__truncdfhf2" if typ is typ_half else "__truncdfbf2"
+    return _bits(block, _runtime(block, name, typ, value))
+
+
 def x86_half_conversions(features: X86Feature) -> HalfConversions:
-    """F16C's conversions where `features` have it, else the default."""
+    """F16C's conversions where `features` have it, else compiler-rt's;
+    `fptrunc` of a `double` always calls compiler-rt."""
     if X86Feature.FeatureF16C not in features:
-        return HalfConversions()
+        return HalfConversions(
+            _libcall_to_float,
+            _libcall_from_float,
+            _libcall_from_double,
+        )
     return HalfConversions(
         _f16c_to_float,
         _f16c_from_float,
+        _libcall_from_double,
         _F16CVectors(X86Feature.FeatureAVX512 in features),
+        _f16c_from_floats,
     )

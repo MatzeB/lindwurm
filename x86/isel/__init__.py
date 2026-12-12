@@ -61,6 +61,7 @@ from isel.generic_ops import (
 from isel.generic_ops import (
     CallProperties as CallProperties,
 )
+from isel.half_bits import HALF_TYPES
 from isel.isel import (
     Forward,
     WorklistSSAValue,
@@ -4867,6 +4868,14 @@ def _isel_bitcast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
     )
     if source_type == dest_type:
         return Forward(source)
+    if source_type in HALF_TYPES or dest_type in HALF_TYPES:
+        # A `half` or `bfloat` argument or result is the low 16 bits of an
+        # XMM register (x86/calling_convention.py), its bits the low 16 of
+        # a general register, above which neither defines anything.
+        if LLVMIntegerType(16) not in (source_type, dest_type):
+            raise ValueError("Unsupported half-precision bitcast")
+        op = I_MOVPDI2DIrr if source_type in HALF_TYPES else I_MOVDI2PDIrr
+        return _register_move(ctx, isel_parent(ctx, instruction), op, source)
     if source_type in (typ_float, typ_double):
         width = _float_bits(source_type)
         if dest_type != LLVMIntegerType(width):
@@ -9250,6 +9259,9 @@ def _isel_float_constant(ctx: X86ISel, operation: Operation) -> Value:
         result = _isel_vectors._bits(ctx, bits)
         ctx.fp80_constants[result] = bits
         return result
+    if typ in HALF_TYPES:
+        # A `half` argument of a call: its bits in the low 16 of an XMM.
+        return _isel_vectors._bits(ctx, operation.properties.bits)
     assert typ in (typ_float, typ_double)
     assert operation.properties.bits == 0, "Nonzero FP constant requires legalization"
     zero = new_mi_operation(x86_instructions.I_V_SET0, ctx.entry)

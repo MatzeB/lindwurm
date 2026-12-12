@@ -1,7 +1,8 @@
 ; Scalar and vector `half` held as its bits (isel/half_promotion.py):
-; conversions to and from float, comparisons, loads and stores, by the
-; integer arithmetic of isel/half_bits.py (@soft_*, no F16C) and by F16C's
-; VCVTPH2PS and VCVTPS2PH (@f16c_*, x86/isel/half_conversions.py), as
+; conversions to and from float, comparisons, loads and stores, by
+; compiler-rt's __extendhfsf2 and __truncsfhf2 (@soft_*, no F16C, as llc
+; calls them) and by F16C's VCVTPH2PS and VCVTPS2PH (@f16c_*,
+; x86/isel/half_conversions.py), as
 ; Clang's _cvtsh_ss(), _mm_cvtph_ps() and _mm256_cvtph_ps() emit them.
 ; half_conversions_check.ll compares both with each other and with known
 ; values.
@@ -89,6 +90,84 @@ define void @f16c_ext16(ptr %d, ptr %p) #0 {
   %f = fpext <16 x half> %h to <16 x float>
   store <16 x float> %f, ptr %d
   ret void
+}
+
+; `half` and `<8 x half>` arguments and results in XMM registers, as SysV
+; passes them; fptrunc of a double rounds once (__truncdfhf2).
+define float @soft_widen_arg(half %h) {
+  %f = fpext half %h to float
+  ret float %f
+}
+
+define half @f16c_narrow_ret(float %f) #0 {
+  %h = fptrunc float %f to half
+  ret half %h
+}
+
+define i16 @soft_trunc_double(double %d) {
+  %h = fptrunc double %d to half
+  %b = bitcast half %h to i16
+  ret i16 %b
+}
+
+define <8 x half> @f16c_trunc8_ret(<8 x float> %f) #0 {
+  %h = fptrunc <8 x float> %f to <8 x half>
+  ret <8 x half> %h
+}
+
+define <8 x float> @f16c_ext8_arg(<8 x half> %h) #0 {
+  %f = fpext <8 x half> %h to <8 x float>
+  ret <8 x float> %f
+}
+
+; Lanes as the loop vectorizer leaves them, with F16C and lane by lane
+; through the runtime library without it.
+define void @f16c_trunc4(ptr %d, ptr %s) #0 {
+  %f = load <4 x float>, ptr %s
+  %h = fptrunc <4 x float> %f to <4 x half>
+  store <4 x half> %h, ptr %d
+  ret void
+}
+
+define void @f16c_trunc16(ptr %d, ptr %s) #0 {
+  %f = load <16 x float>, ptr %s
+  %h = fptrunc <16 x float> %f to <16 x half>
+  store <16 x half> %h, ptr %d
+  ret void
+}
+
+define void @soft_ext8(ptr %d, ptr %p) {
+  %h = load <8 x half>, ptr %p
+  %f = fpext <8 x half> %h to <8 x float>
+  store <8 x float> %f, ptr %d
+  ret void
+}
+
+define void @soft_trunc8(ptr %d, ptr %s) {
+  %f = load <8 x float>, ptr %s
+  %h = fptrunc <8 x float> %f to <8 x half>
+  store <8 x half> %h, ptr %d
+  ret void
+}
+
+; Arithmetic in float, rounded back; fneg flips the sign bit; a select
+; of half lanes chooses between their bits.
+define void @f16c_arith8(ptr %d, ptr %a, ptr %b) #0 {
+  %x = load <8 x half>, ptr %a
+  %y = load <8 x half>, ptr %b
+  %p = fmul <8 x half> %x, %y
+  %n = fneg <8 x half> %p
+  %c = fcmp olt <8 x half> %x, %y
+  %r = select <8 x i1> %c, <8 x half> %n, <8 x half> %x
+  store <8 x half> %r, ptr %d
+  ret void
+}
+
+define half @soft_add_select(i1 %c, half %a, half %b) {
+  %s = fadd half %a, %b
+  %n = fneg half %a
+  %r = select i1 %c, half %s, half %n
+  ret half %r
 }
 
 attributes #0 = { "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma" }

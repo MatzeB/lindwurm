@@ -522,10 +522,13 @@ unpaired bytes and shared intermediates retain individual inserts. Left:
   other than float and double (`bfloat`, `x86_fp80`) still stop
   compilation in `element_bits()`. `half` is held as its bits
   (isel/half_promotion.py, doc/x86_isel.md "Half precision") for loads,
-  stores, `fpext`, `fptrunc` of a scalar `float` and `fcmp`; arithmetic
-  on `half`, `fptrunc` of a `double` or of lanes, `half` selects, block
-  arguments and call boundaries still stop. The atomics of `half` keep
-  the integer conversions where F16C has instructions
+  stores, conversions, compares, arithmetic, selects and the SysV
+  boundary; a block argument of `half` or `<N x half>` (a `phi`) still
+  stops, and `frem`, `llvm.sqrt`, `llvm.fma` and the other math
+  intrinsics of `half` are not promoted. A `half` argument converted with
+  F16C goes through a general register and back (`vmovd` twice) where llc
+  converts XMM0 directly. The atomics of
+  `half` keep the integer conversions where F16C has instructions
   (x86_half_conversions()).
 - A widened load of an odd lane count on SSE2 puts its last lanes in with
   constant masks, a shift and an `or` (`<3 x i32>`: `movsd`, `movd`, two

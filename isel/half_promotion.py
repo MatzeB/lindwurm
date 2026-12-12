@@ -11,11 +11,15 @@ and what computes with them converts to `float` and back:
 
 The conversions are the target's (`HalfConversions`): by default the
 integer arithmetic of isel/half_bits.py, `to_float()` and `from_float()`;
-an instruction where the target has one, as x86's F16C. `fptrunc` of a
-`float` rounds once; one of a `double` would round twice through `float`
-and stays unsupported, as do vectors the target converts no lanes of.
-`fcmp` compares the exact `float` values. Values of other kinds
-(arguments, returns, block arguments, selects of `half`) keep their type.
+an instruction or a runtime call where the target has one, as x86's F16C
+or `__extendhfsf2`. `fptrunc` of a `float` rounds once; one of a `double`
+would round twice through `float` and needs the target's own conversion
+(`__truncdfhf2`). Lanes the target has no vector conversion for convert
+one by one.
+`fcmp` compares the exact `float` values; `fadd`, `fsub`, `fmul` and `fdiv`
+compute in `float` and round back, `fneg` flips the sign bit, and a
+`select` chooses between bits. Arguments, returns and block arguments keep
+their type.
 `half_promotion_rules()` gives the rewrite rules.
 """
 
@@ -30,18 +34,27 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_build import (
+    build_fconst,
     build_iconst,
     build_poison,
+    build_splat,
     build_value,
     build_values,
     function_of,
 )
-from isel.generic_ops import CastProperties, CompareProperties, LoadProperties
+from isel.generic_ops import (
+    BinOpProperties,
+    CastProperties,
+    CompareProperties,
+    LoadProperties,
+    SelectProperties,
+)
 from isel.half_bits import HALF_TYPES, from_float, to_float
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import replace_pure
+from llvm_ir.float_format import FORMATS, convert
 from llvm_ir.types import IntegerType, Type, VectorType, typ_float
-from mir.mioperation import MIOperationProperties
+from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import type_state
 
 _I16 = IntegerType(16)
@@ -51,17 +64,27 @@ def _no_vectors(_block: Block, _typ: Type, _bits: Value) -> Value | None:
     return None
 
 
+def _no_double(_block: Block, _typ: Type, _value: Value) -> Value | None:
+    return None
+
+
 @dataclass(frozen=True, slots=True)
 class HalfConversions:
     """How the target converts: `to_float(block, typ, bits)` gives the
     `float` of the i16 `bits` of a `typ` (`half` or `bfloat`) value,
-    `from_float(block, typ, value)` the i16 bits nearest to a `float`, and
-    `vector_to_float(block, typ, bits)` the `<N x float>` of `<N x i16>`
-    `bits`, or None where it has no conversion of those lanes."""
+    `from_float(block, typ, value)` the i16 bits nearest to a `float`,
+    `from_double(block, typ, value)` those nearest to a `double`, rounded
+    once, or None where the target has no such conversion, and
+    `vector_to_float(block, typ, bits)` and
+    `vector_from_float(block, typ, value)` the same for `<N x i16>` bits
+    and `<N x float>` lanes, or None where the target converts these lanes
+    one by one."""
 
     to_float: Callable[[Block, Type, Value], Value] = to_float
     from_float: Callable[[Block, Type, Value], Value] = from_float
+    from_double: Callable[[Block, Type, Value], Value | None] = _no_double
     vector_to_float: Callable[[Block, Type, Value], Value | None] = _no_vectors
+    vector_from_float: Callable[[Block, Type, Value], Value | None] = _no_vectors
 
 
 def _element(typ: Type) -> Type:
@@ -138,6 +161,57 @@ def _promote_store(_ctx: RewriteContext, store: Operation) -> bool:
     return True
 
 
+def _lanes(
+    block: Block,
+    source: Value,
+    result_type: VectorType,
+    convert: Callable[[Block, Value], Value | None],
+) -> Value | None:
+    """`convert` of each lane of `source` into `result_type`'s lanes."""
+    source_type = g.value_type(source)
+    assert isinstance(source_type, VectorType)
+    function = function_of(block)
+    result = build_poison(function, result_type)
+    for lane in range(source_type.num_elements):
+        index = build_iconst(function, IntegerType(64), lane)
+        element = build_value(
+            block,
+            ops.I_ExtractElement,
+            source_type.element_type,
+            (source, index),
+            MIOperationProperties(),
+        )
+        converted = convert(block, element)
+        if converted is None:
+            return None
+        result = build_value(
+            block,
+            ops.I_InsertElement,
+            result_type,
+            (result, converted, index),
+            MIOperationProperties(),
+        )
+    return result
+
+
+def _lane_to_float(
+    conversions: HalfConversions, element: Type, block: Block, lane: Value
+) -> Value:
+    return conversions.to_float(block, element, lane)
+
+
+def _lane_from_wide(
+    conversions: HalfConversions,
+    element: Type,
+    single: bool,
+    block: Block,
+    value: Value,
+) -> Value | None:
+    if single:
+        return conversions.from_float(block, element, value)
+    return conversions.from_double(block, element, value)
+
+
 def _promote_fpext(
     conversions: HalfConversions, _ctx: RewriteContext, extend: Operation
 ) -> bool:
@@ -146,12 +220,21 @@ def _promote_fpext(
     if not _is_half(typ):
         return False
     block = extend.block
+    encoding = g.float_constant_bits(source)
+    if encoding is not None and not isinstance(typ, VectorType):
+        # A constant converts exactly here, as LLVM folds it.
+        target = g.value_type(extend.results[0])
+        bits, _ = convert(encoding, FORMATS[typ], FORMATS[target])
+        replace_pure(extend, build_fconst(function_of(block), target, bits))
+        return True
     bits = bits_of(block, source)
+    element = _element(typ)
     if isinstance(typ, VectorType):
-        result = conversions.vector_to_float(block, typ, bits)
-        if result is None:
-            return False
         wide: Type = VectorType(typ_float, typ.num_elements)
+        result = conversions.vector_to_float(block, typ, bits) or _lanes(
+            block, bits, wide, partial(_lane_to_float, conversions, element)
+        )
+        assert result is not None
     else:
         result = conversions.to_float(block, typ, bits)
         wide = typ_float
@@ -166,12 +249,25 @@ def _promote_fpext(
 def _promote_fptrunc(
     conversions: HalfConversions, _ctx: RewriteContext, truncate: Operation
 ) -> bool:
+    """`fptrunc` of `float` lanes or of `double` ones where the target
+    rounds those once; through `float` a `double` would round twice."""
     typ = g.value_type(truncate.results[0])
     source = truncate.operands[0].value
-    if typ not in HALF_TYPES or g.value_type(source) is not typ_float:
+    if not _is_half(typ):
         return False
-    bits = conversions.from_float(truncate.block, typ, source)
-    replace_pure(truncate, _from_bits(truncate.block, typ, bits))
+    block = truncate.block
+    element = _element(typ)
+    single = _element(g.value_type(source)) is typ_float
+    scalar = partial(_lane_from_wide, conversions, element, single)
+    if isinstance(typ, VectorType):
+        bits = (
+            conversions.vector_from_float(block, typ, source) if single else None
+        ) or _lanes(block, source, VectorType(_I16, typ.num_elements), scalar)
+    else:
+        bits = scalar(block, source)
+    if bits is None:
+        return False
+    replace_pure(truncate, _from_bits(block, typ, bits))
     return True
 
 
@@ -225,6 +321,85 @@ def _promote_shuffle(_ctx: RewriteContext, shuffle: Operation) -> bool:
     return True
 
 
+def _wide(typ: Type) -> Type:
+    if isinstance(typ, VectorType):
+        return VectorType(typ_float, typ.num_elements)
+    return typ_float
+
+
+def _promote_arithmetic(_ctx: RewriteContext, operation: Operation) -> bool:
+    """`fadd`, `fsub`, `fmul` and `fdiv` in `float`, rounded back: `float`
+    has more than twice the precision plus two bits, so rounding twice
+    gives the correctly rounded result, as LLVM promotes them."""
+    typ = g.value_type(operation.results[0])
+    if not _is_half(typ):
+        return False
+    block = operation.block
+    wide = _wide(typ)
+    first, second = (
+        build_value(block, ops.I_FPExt, wide, (value,), CastProperties())
+        for value in g.data_inputs(operation)
+    )
+    name = operation.name
+    assert isinstance(name, MIOperationName)
+    result = build_value(
+        block,
+        name,
+        wide,
+        (first, second),
+        operation.props(BinOpProperties),
+    )
+    replace_pure(
+        operation,
+        build_value(block, ops.I_FPTrunc, typ, (result,), CastProperties()),
+    )
+    return True
+
+
+def _promote_fneg(_ctx: RewriteContext, negate: Operation) -> bool:
+    """`fneg` flips the sign bit."""
+    typ = g.value_type(negate.results[0])
+    if not _is_half(typ):
+        return False
+    block = negate.block
+    (source,) = g.data_inputs(negate)
+    bits_type = _bits_type(typ)
+    assert isinstance(bits_type, IntegerType | VectorType)
+    bits = build_value(
+        block,
+        ops.I_Xor,
+        bits_type,
+        (
+            bits_of(block, source),
+            build_splat(function_of(block), bits_type, -0x8000),
+        ),
+        BinOpProperties(),
+    )
+    replace_pure(negate, _from_bits(block, typ, bits))
+    _drop_unread(source)
+    return True
+
+
+def _promote_select(_ctx: RewriteContext, select: Operation) -> bool:
+    """A select of `half` values chooses between their bits."""
+    typ = g.value_type(select.results[0])
+    if not _is_half(typ):
+        return False
+    condition, first, second = g.data_inputs(select)
+    block = select.block
+    bits = build_value(
+        block,
+        ops.I_Select,
+        _bits_type(typ),
+        (condition, bits_of(block, first), bits_of(block, second)),
+        select.props(SelectProperties),
+    )
+    replace_pure(select, _from_bits(block, typ, bits))
+    for value in (first, second):
+        _drop_unread(value)
+    return True
+
+
 def _fold_bits(_ctx: RewriteContext, bitcast: Operation) -> bool:
     """`bitcast (bitcast x to half) to i16` is x, and so for lanes; one
     of a vector of another kind becomes a bitcast of it, the `half` one
@@ -258,5 +433,11 @@ def half_promotion_rules(
         ),
         RewriteRule(_promote_fcmp, operations=(ops.I_FCmp,)),
         RewriteRule(_promote_shuffle, operations=(ops.I_ShuffleVector,)),
+        RewriteRule(
+            _promote_arithmetic,
+            operations=(ops.I_FAdd, ops.I_FSub, ops.I_FMul, ops.I_FDiv),
+        ),
+        RewriteRule(_promote_fneg, operations=(ops.I_FNeg,)),
+        RewriteRule(_promote_select, operations=(ops.I_Select,)),
         RewriteRule(_fold_bits, operations=(ops.I_BitCast,)),
     )

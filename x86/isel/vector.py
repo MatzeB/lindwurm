@@ -21,8 +21,10 @@ from llvm_ir.types import (
     PointerType,
     Type,
     VectorType,
+    typ_bfloat,
     typ_double,
     typ_float,
+    typ_half,
     typ_i1,
     typ_x86_fp80,
 )
@@ -355,6 +357,11 @@ def element_bits(typ: VectorType) -> int:
         return 32
     if element is typ_double:
         return 64
+    if element is typ_half or element is typ_bfloat:
+        # Only at calls and returns, which pass them as they are, and the
+        # bitcasts to their bits: isel/half_promotion.py has converted
+        # every other `half` lane.
+        return 16
     if isinstance(element, IntegerType) and element.bits in (8, 16, 32, 64):
         return element.bits
     if isinstance(element, PointerType) and element.address_space_id == 0:

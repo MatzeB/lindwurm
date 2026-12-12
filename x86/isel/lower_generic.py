@@ -211,7 +211,7 @@ def _reads_no_order(operation: Operation) -> bool:
     return state is None or is_arbitrary(state)
 
 
-def _build_runtime_call(
+def build_runtime_call(
     block: Block,
     name: str,
     typ: Type,
@@ -348,7 +348,7 @@ def _lower_libm_call(
         or any(g.value_type(arg) is not typ for arg in arguments)
     ):
         raise ValueError(f"Invalid floating-point intrinsic {name}")
-    call = _build_runtime_call(
+    call = build_runtime_call(
         operation.block,
         parts[1] + ("f" if typ is typ_float else "l" if typ is typ_x86_fp80 else ""),
         typ,
@@ -796,7 +796,7 @@ def _lower_i128_runtime(ctx: RewriteContext, operation: Operation) -> bool:
         else:
             prefix = "fix" if name is ops.I_FPToSI else "fixuns"
             helper = f"__{prefix}{suffix}ti"
-    call = _build_runtime_call(
+    call = build_runtime_call(
         operation.block,
         helper,
         typ,
@@ -932,7 +932,7 @@ def _lower_resume(_ctx: RewriteContext, operation: Operation) -> bool:
         (operation.operands[0].value,),
         IndicesProperties(indices=(0,)),
     )
-    call = _build_runtime_call(block, "_Unwind_Resume", typ_void, (exception,))
+    call = build_runtime_call(block, "_Unwind_Resume", typ_void, (exception,))
     call.add_operand(input_state(operation))
     state = call.add_result(type_state)
     # Build a fresh terminator rather than retaining parsed Resume operand
@@ -995,7 +995,7 @@ def _lower_float_pair(ctx: RewriteContext, operation: Operation) -> bool:
         (build_iconst(function_of(entry), IntegerType(32), 1),),
         AllocaProperties(allocated_type=stored_type, align=0),
     )
-    call = _build_runtime_call(block, symbol, typ, (argument, slot))
+    call = build_runtime_call(block, symbol, typ, (argument, slot))
     # The call writes the slot, which is its own: where the intrinsic orders
     # against nothing, call and load go in a chain of their own from the
     # block's state rather than from the arbitrary one, which a call that
@@ -1241,7 +1241,7 @@ def _lower_frem(ctx: RewriteContext, operation: Operation) -> bool:
     typ = g.value_type(operation.results[0])
     if typ not in (typ_float, typ_double, typ_x86_fp80):
         return False
-    call = _build_runtime_call(
+    call = build_runtime_call(
         operation.block,
         "fmod" if typ is typ_double else "fmodl" if typ is typ_x86_fp80 else "fmodf",
         typ,

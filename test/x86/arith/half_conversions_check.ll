@@ -1,6 +1,7 @@
 ; Execution checker compiled by cg_test.py, independently of the tested
 ; module half_conversions.ll. Converts every half bit pattern with the
-; integer arithmetic (@soft_*) and with F16C (@f16c_*), which must agree
+; runtime library's __extendhfsf2 and __truncsfhf2 (@soft_*, libgcc's when
+; linked by cc) and with F16C (@f16c_*), which must agree
 ; bit for bit, NaNs only in being NaNs; converts each back, the exact round
 ; trip; rounds floats at and beside each halfway point between two halves
 ; both ways; compares pairs of halves as floats; and converts vectors of
@@ -22,6 +23,17 @@ declare i32 @soft_not_one(i16)
 declare void @f16c_ext8(ptr, ptr)
 declare void @f16c_ext4(ptr, ptr)
 declare void @f16c_ext16(ptr, ptr)
+declare float @soft_widen_arg(half)
+declare half @f16c_narrow_ret(float)
+declare i16 @soft_trunc_double(double)
+declare <8 x half> @f16c_trunc8_ret(<8 x float>)
+declare <8 x float> @f16c_ext8_arg(<8 x half>)
+declare void @f16c_trunc4(ptr, ptr)
+declare void @f16c_trunc16(ptr, ptr)
+declare void @soft_ext8(ptr, ptr)
+declare void @soft_trunc8(ptr, ptr)
+declare void @f16c_arith8(ptr, ptr, ptr)
+declare half @soft_add_select(i1, half, half)
 
 @failures = internal global i32 0
 @format = private constant [21 x i8] c"%s failed at %#x %u\0A\00"
@@ -34,6 +46,15 @@ declare void @f16c_ext16(ptr, ptr)
 @name.not_one = private constant [8 x i8] c"not_one\00"
 @name.vector = private constant [7 x i8] c"vector\00"
 @name.known = private constant [6 x i8] c"known\00"
+@name.arguments = private constant [10 x i8] c"arguments\00"
+@name.double = private constant [7 x i8] c"double\00"
+@name.narrow = private constant [7 x i8] c"narrow\00"
+@name.arith = private constant [6 x i8] c"arith\00"
+; 1, 2, 3, -4, 0.5, 6, 7, 8 and 2, 1, 4, 2, 0.25, -1, 8, 7: products exact.
+@arith.x = private constant <8 x i16> <i16 15360, i16 16384, i16 16896, i16 -15360, i16 14336, i16 17920, i16 18176, i16 18432>
+@arith.y = private constant <8 x i16> <i16 16384, i16 15360, i16 17408, i16 16384, i16 13312, i16 -17408, i16 18432, i16 18176>
+; -(x * y) where x < y, else x: -2, 2, -12, 8, 0.5, 6, -56, 8.
+@arith.want = private constant <8 x i16> <i16 -16384, i16 16384, i16 -13824, i16 18432, i16 14336, i16 17920, i16 -11520, i16 18432>
 
 define internal void @check(i1 %ok, ptr %name, i32 %value, i32 %detail) {
   br i1 %ok, label %done, label %fail
@@ -108,6 +129,19 @@ back:
   %both = and i1 %s.ok, %t.ok
   %sz = zext i16 %s to i32
   call void @check(i1 %both, ptr @name.round_trip, i32 %i, i32 %sz)
+  ; Through `half` arguments and results, and back from a double.
+  %as.half = bitcast i16 %h to half
+  %arg = call float @soft_widen_arg(half %as.half)
+  %arg.ok = call i1 @same(float %arg, float %b)
+  %ret = call half @f16c_narrow_ret(float %b)
+  %ret.bits = bitcast half %ret to i16
+  %ret.ok = icmp eq i16 %ret.bits, %h
+  %abi.ok = and i1 %arg.ok, %ret.ok
+  call void @check(i1 %abi.ok, ptr @name.arguments, i32 %i, i32 0)
+  %dt = call i16 @soft_trunc_double(double %wide)
+  %dt.ok = icmp eq i16 %dt, %h
+  %dtz = zext i16 %dt to i32
+  call void @check(i1 %dt.ok, ptr @name.double, i32 %i, i32 %dtz)
   ; As floats, the comparison with 1.0.
   %one = call i32 @soft_not_one(i16 %h)
   %une = fcmp une float %b, 1.0
@@ -161,7 +195,7 @@ define internal void @check_pair(i32 %i) {
 }
 
 ; Sixteen halves from `start` through each vector form, lane by lane.
-define internal void @check_vectors(i32 %start) {
+define internal void @check_vectors(i32 %start) #0 {
 entry:
   %in = alloca [16 x i16], align 32
   %out = alloca [16 x float], align 64
@@ -184,6 +218,78 @@ run:
   call void @compare_lanes(ptr %out, ptr %in, i32 8)
   call void @f16c_ext4(ptr %out, ptr %in)
   call void @compare_lanes(ptr %out, ptr %in, i32 4)
+  call void @soft_ext8(ptr %out, ptr %in)
+  call void @compare_lanes(ptr %out, ptr %in, i32 8)
+  %bits8 = load <8 x half>, ptr %in
+  %wide8 = call <8 x float> @f16c_ext8_arg(<8 x half> %bits8)
+  store <8 x float> %wide8, ptr %out
+  call void @compare_lanes(ptr %out, ptr %in, i32 8)
+  ; Back to halves from the floats: each lane as the scalar rounds it.
+  %floats = alloca [16 x float], align 64
+  %halves = alloca [16 x i16], align 32
+  call void @f16c_ext16(ptr %floats, ptr %in)
+  call void @spread(ptr %floats, i32 %start)
+  call void @f16c_trunc16(ptr %halves, ptr %floats)
+  call void @compare_narrow(ptr %halves, ptr %floats, i32 16)
+  call void @f16c_trunc4(ptr %halves, ptr %floats)
+  call void @compare_narrow(ptr %halves, ptr %floats, i32 4)
+  call void @soft_trunc8(ptr %halves, ptr %floats)
+  call void @compare_narrow(ptr %halves, ptr %floats, i32 8)
+  %f8 = load <8 x float>, ptr %floats
+  %h8 = call <8 x half> @f16c_trunc8_ret(<8 x float> %f8)
+  store <8 x half> %h8, ptr %halves
+  call void @compare_narrow(ptr %halves, ptr %floats, i32 8)
+  ret void
+}
+
+; Floats between the halves: each lane's bits moved by a multiple of
+; `start` within its mantissa, so that the lanes round both ways.
+define internal void @spread(ptr %floats, i32 %start) {
+entry:
+  br label %loop
+
+loop:
+  %k = phi i32 [ 0, %entry ], [ %k1, %loop ]
+  %slot = getelementptr float, ptr %floats, i32 %k
+  %f = load float, ptr %slot
+  %bits = bitcast float %f to i32
+  %mix = mul i32 %k, 2654435761
+  %low = xor i32 %mix, %start
+  %noise = and i32 %low, 8191
+  %moved = or i32 %bits, %noise
+  %g = bitcast i32 %moved to float
+  store float %g, ptr %slot
+  %k1 = add i32 %k, 1
+  %more = icmp ult i32 %k1, 16
+  br i1 %more, label %loop, label %done
+
+done:
+  ret void
+}
+
+define internal void @compare_narrow(ptr %halves, ptr %floats, i32 %lanes) {
+entry:
+  br label %loop
+
+loop:
+  %k = phi i32 [ 0, %entry ], [ %k1, %loop ]
+  %fs = getelementptr float, ptr %floats, i32 %k
+  %f = load float, ptr %fs
+  %hs = getelementptr i16, ptr %halves, i32 %k
+  %h = load i16, ptr %hs
+  %want = call i16 @soft_trunc(float %f)
+  %eq = icmp eq i16 %h, %want
+  %h.nan = call i1 @half_nan(i16 %h)
+  %w.nan = call i1 @half_nan(i16 %want)
+  %nans = and i1 %h.nan, %w.nan
+  %ok = or i1 %eq, %nans
+  %fb = bitcast float %f to i32
+  call void @check(i1 %ok, ptr @name.narrow, i32 %fb, i32 %lanes)
+  %k1 = add i32 %k, 1
+  %more = icmp ult i32 %k1, %lanes
+  br i1 %more, label %loop, label %done
+
+done:
   ret void
 }
 
@@ -274,9 +380,36 @@ vectors:
   br i1 %more.v, label %vectors, label %done
 
 done:
+  call void @check_arith()
   %n = load i32, ptr @failures
   %capped = call i32 @llvm.umin.i32(i32 %n, i32 255)
   ret i32 %capped
 }
 
 declare i32 @llvm.umin.i32(i32, i32)
+
+define internal void @check_arith() #0 {
+  %out = alloca <8 x i16>
+  call void @f16c_arith8(ptr %out, ptr @arith.x, ptr @arith.y)
+  %got = load <8 x i16>, ptr %out
+  %want = load <8 x i16>, ptr @arith.want
+  %same = icmp eq <8 x i16> %got, %want
+  %all = call i1 @llvm.vector.reduce.and.v8i1(<8 x i1> %same)
+  call void @check(i1 %all, ptr @name.arith, i32 8, i32 0)
+  ; 1.5 + 2.25 = 3.75; -1.5.
+  %s = call half @soft_add_select(i1 true, half 0xH3E00, half 0xH4080)
+  %sb = bitcast half %s to i16
+  %s.ok = icmp eq i16 %sb, 17280
+  %s.z = zext i16 %sb to i32
+  call void @check(i1 %s.ok, ptr @name.arith, i32 1, i32 %s.z)
+  %n = call half @soft_add_select(i1 false, half 0xH3E00, half 0xH4080)
+  %nb = bitcast half %n to i16
+  %n.ok = icmp eq i16 %nb, -16896
+  %n.z = zext i16 %nb to i32
+  call void @check(i1 %n.ok, ptr @name.arith, i32 0, i32 %n.z)
+  ret void
+}
+
+declare i1 @llvm.vector.reduce.and.v8i1(<8 x i1>)
+
+attributes #0 = { "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma" }

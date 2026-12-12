@@ -2391,23 +2391,42 @@ a fixed point: loads and stores move the bits, bitcasts to and from i16
 and shuffles of `half` lanes move them unchanged, `fpext` converts to
 `float` (then extends), `fptrunc` of a `float` converts back, and `fcmp`
 compares the two values extended to `float`, which holds every `half`
-exactly. The vector checks that follow then never meet a `half` lane.
-Arguments, returns, block arguments and selects of `half` keep their type,
-and `fptrunc` of a `double`, which would round twice through `float`,
-stays unsupported.
+exactly. `fadd`, `fsub`, `fmul` and `fdiv` compute in `float` and round
+back after each operation, as llc: `float` has more than twice the
+precision plus two bits, so the double rounding is exact. `fneg` flips the
+sign bit, and a `select` chooses between bits. `fptrunc` of a `double`
+converts directly, since rounding twice through `float` can differ. An
+`fpext` of a constant folds. The vector checks that follow then never meet
+a `half` lane. Arguments, returns and block arguments keep their type; a
+block argument of `half` (a `phi`) still stops selection.
+
+The SysV calling convention (x86/calling_convention.py) passes `half` and
+`bfloat` as SSE scalars, their bits in the low 16 bits of an XMM register,
+and vectors of them as the vectors of their width, `<8 x half>` in one XMM
+register and `<16 x half>` in a YMM one, as llc. A bitcast between the i16
+bits and the `half` argument or result is a `movd`.
 
 The conversions are the target's choice (`HalfConversions`). Without F16C
-they are the integer arithmetic of isel/half_bits.py, shared with the
-atomics of `half`. With F16C (x86/isel/half_conversions.py) a scalar
-converts in lane 0 of an XMM register, `vmovd` and `vcvtph2ps` one way,
-`vcvtps2ph $4` and `vmovd` the other, as llc; `<8 x half>` is one
+they are compiler-rt's `__extendhfsf2` and `__truncsfhf2`, called with the
+bits in XMM0, as llc; a vector converts lane by lane through them. `fptrunc`
+from `double` always calls `__truncdfhf2` (`__truncdfbf2` for `bfloat`),
+F16C having no such conversion. With F16C (x86/isel/half_conversions.py) a
+scalar converts in lane 0 of an XMM register, `vmovd` and `vcvtph2ps` one
+way, `vcvtps2ph $4` and `vmovd` the other, as llc; `<8 x half>` is one
 `vcvtph2ps` to YMM that folds its load, `<4 x half>` the XMM form, and
 `<16 x half>` one ZMM conversion with 512-bit vectors and two YMM ones
-otherwise. These are the shapes in which Clang 23 emits `_cvtsh_ss()`,
-`_mm_cvtph_ps()`, `_mm256_cvtph_ps()` and `_mm512_cvtph_ps()`: as `fpext`
-of `half`, while the opposite direction keeps its target intrinsics.
-`bfloat` always takes the integer arithmetic, and `half` arithmetic
-(`fadd half`) is not promoted yet.
+otherwise; narrowing is `vcvtps2ph` of the same widths, 16 lanes two YMM
+conversions joined by `vinserti128`. These are the shapes in which Clang 23
+emits `_cvtsh_ss()`, `_mm_cvtph_ps()`, `_mm256_cvtph_ps()` and
+`_mm512_cvtph_ps()`, and the loop vectorizer `fpext` and `fptrunc` of
+`<N x half>`. Other lane counts convert lane by lane. `bfloat` always
+takes the integer arithmetic of isel/half_bits.py, shared with the atomics
+of `half`.
+
+A `half` argument that is converted at once still goes from XMM0 to a
+general register and back (`vmovd %xmm0, %eax; vmovd %eax, %xmm0`) before
+`vcvtph2ps`, where llc converts XMM0 directly: the i16 bits are a general
+register value between the two.
 
 ## Floating-point environment
 

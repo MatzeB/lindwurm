@@ -24,7 +24,7 @@ from llvm_ir.types import PointerType as LLVMPointerType
 from llvm_ir.types import StructType as LLVMStructType
 from llvm_ir.types import Type as LLVMType
 from llvm_ir.types import VectorType as LLVMVectorType
-from llvm_ir.types import typ_double, typ_float, typ_x86_fp80
+from llvm_ir.types import typ_bfloat, typ_double, typ_float, typ_half, typ_x86_fp80
 from llvm_ir.types import typ_void as llvm_typ_void
 from mir.registers import Register, RegisterUnits
 
@@ -120,6 +120,15 @@ def convention_rules(convention: int, *, for_call: bool) -> int:
     )
 
 
+# The scalars SysV passes and returns in the low bits of an XMM register:
+# `half` and `bfloat` in the low 16, as LLVM does since its f16 ABI.
+_SSE_SCALARS = (typ_half, typ_bfloat, typ_float, typ_double)
+
+
+def _float_bits(element: LLVMType) -> int | None:
+    return {typ_half: 16, typ_bfloat: 16, typ_float: 32, typ_double: 64}.get(element)
+
+
 def _sse_vector(typ: LLVMType) -> bool:
     """A vector of up to 16 bytes, of floats, doubles or integers of whole
     bytes: SysV's SSE class, one XMM register, as LLVM's CC_X86_64_C passes
@@ -127,8 +136,8 @@ def _sse_vector(typ: LLVMType) -> bool:
     if not isinstance(typ, LLVMVectorType) or typ.scalable:
         return False
     element = typ.element_type
-    if element is typ_float or element is typ_double:
-        bits = 32 if element is typ_float else 64
+    if (float_bits := _float_bits(element)) is not None:
+        bits = float_bits
     elif isinstance(element, LLVMIntegerType) and element.bits in (8, 16, 32, 64):
         bits = element.bits
     else:
@@ -148,7 +157,7 @@ def _wide_vector(typ: LLVMType, vector_bits: int) -> bool:
         or typ.scalable
         or _sse_vector(typ)
         or not (
-            typ.element_type in (typ_float, typ_double)
+            _float_bits(typ.element_type) is not None
             or (
                 isinstance(typ.element_type, LLVMIntegerType)
                 and typ.element_type.bits in (8, 16, 32, 64)
@@ -160,9 +169,7 @@ def _wide_vector(typ: LLVMType, vector_bits: int) -> bool:
     bits = (
         element.bits
         if isinstance(element, LLVMIntegerType)
-        else 32
-        if element is typ_float
-        else 64
+        else _float_bits(element) or 64
     ) * typ.num_elements
     if bits > 256:
         raise ValueError(
@@ -293,15 +300,12 @@ def _return_registers(
     A vector of 256 bits returns in YMM0, with AVX."""
     if len(return_types) == 1 and _wide_vector(return_types[0], vector_bits):
         return [YMM_PARAMETER_REGS[0]]
-    floating = sum(
-        typ in (typ_float, typ_double) or _sse_vector(typ) for typ in return_types
-    )
+    floating = sum(typ in _SSE_SCALARS or _sse_vector(typ) for typ in return_types)
     extended = sum(typ is typ_x86_fp80 for typ in return_types)
     integer = sum(
         2 if isinstance(typ, LLVMIntegerType) and 64 < typ.bits <= 128 else 1
         for typ in return_types
-        if typ is not typ_x86_fp80
-        and not (typ in (typ_float, typ_double) or _sse_vector(typ))
+        if typ is not typ_x86_fp80 and not (typ in _SSE_SCALARS or _sse_vector(typ))
     )
     if integer > len(GR_RETURN_REGS) or max(0, floating - 2) + extended > 2:
         return None
@@ -311,13 +315,12 @@ def _return_registers(
     x87_return_index = 0
     for return_type in return_types:
         if return_type is typ_x86_fp80 or (
-            return_type in (typ_float, typ_double)
-            and fp_return_index >= len(FP_RETURN_REGS)
+            return_type in _SSE_SCALARS and fp_return_index >= len(FP_RETURN_REGS)
         ):
             return_values.append((R_ST0, R_ST1)[x87_return_index])
             x87_return_index += 1
             continue
-        if return_type in (typ_float, typ_double) or _sse_vector(return_type):
+        if return_type in _SSE_SCALARS or _sse_vector(return_type):
             if fp_return_index >= len(FP_RETURN_REGS):
                 return None
             return_values.append(FP_RETURN_REGS[fp_return_index])
@@ -488,7 +491,7 @@ def decide_calling_conv(
                 argument_locations.append(register)
                 fp_parameter_index += 1
                 continue
-            if llvm_parameter_type in (typ_float, typ_double):
+            if llvm_parameter_type in _SSE_SCALARS:
                 if fp_parameter_index < len(FP_PARAMETER_REGS):
                     register = FP_PARAMETER_REGS[fp_parameter_index]
                     arguments.append(register)
