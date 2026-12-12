@@ -140,12 +140,54 @@ pub fn call_reloads(env: &mut Env) {
     let entry = function.entry(cx).expect("an entry block");
     let mut order = cfg_rpo(cx, entry);
     order.reverse();
+    let local_reads: IdMap<BlockId, Reads> = order
+        .iter()
+        .map(|&block| {
+            let reads = reads_before_call(cx, &env.ctx, block, &entries, &mut table, None);
+            (block, reads)
+        })
+        .collect();
+    // A call cuts off every successor read. For the other blocks, successor reads survive unless
+    // a definition in this block shadows them.
+    let is_call = |operation: OperationId| {
+        opcode_of(cx, operation).is_some_and(|opcode| opcode.info().has_trait(traits::IS_CALL))
+    };
+    let definitions: IdMap<BlockId, Option<Vec<ValueId>>> = order
+        .iter()
+        .map(|&block| {
+            let operations = cx.block(block).operations();
+            let defined = (!operations.iter().any(|&operation| is_call(operation))).then(|| {
+                let mut defined = cx.block(block).arguments().to_vec();
+                for &operation in operations {
+                    defined.extend_from_slice(cx.operation(operation).results());
+                }
+                defined
+            });
+            (block, defined)
+        })
+        .collect();
     // The weights converge only in the limit around a loop; the sets of values do not depend on
     // them.
     for _ in 0..CALL_RELOAD_ROUNDS {
         let mut changed = false;
         for &block in &order {
-            let reads = reads_before_call(cx, &env.ctx, block, &entries, &mut table, None);
+            let local = &local_reads[&block];
+            let reads = match &definitions[&block] {
+                None => local.clone(),
+                Some(defined) => {
+                    successor_reload_reads(cx, &env.ctx, block, &entries, &mut table);
+                    for &value in defined {
+                        table.remove(value);
+                    }
+                    for &(value, weight) in local {
+                        table.read(value);
+                        if let Some(weight) = weight {
+                            table.set_in_register(value, weight);
+                        }
+                    }
+                    table.sorted_reads()
+                }
+            };
             if reads_changed(&entries[&block], &reads) {
                 changed = true;
             }
@@ -288,29 +330,13 @@ fn reads_before_call(
         &mut HashMap<OperationId, usize>,
     )>,
 ) -> Reads {
-    table.clear();
+    successor_reload_reads(cx, ctx, block, entries, table);
     let w = weight(ctx, block);
     for &edge in cx.block(block).outgoing() {
-        let dest = cx.edge(edge).dest;
-        for &(value, _) in &entries[&dest] {
-            table.read(value);
-        }
         for &operand in cx.edge(edge).operands() {
             table.read(value_of_operand(cx, operand));
         }
-        let dest_weight = weight(ctx, dest);
-        let share = if dest_weight > 0.0 {
-            super::operation::edge_weight(cx, ctx, edge) / dest_weight
-        } else {
-            0.0
-        };
-        for &(value, reload_weight) in &entries[&dest] {
-            if let Some(reload_weight) = reload_weight {
-                table.add_in_register(value, reload_weight * share);
-            }
-        }
     }
-    table.bound_in_register(w);
     let operations = cx.block(block).operations();
     for index in (0..operations.len()).rev() {
         let operation = operations[index];
@@ -354,9 +380,38 @@ fn reads_before_call(
     for &argument in cx.block(block).arguments() {
         table.remove(argument);
     }
-    let mut reads: Reads = table.reads().collect();
-    reads.sort_unstable_by_key(|&(value, _)| value);
-    reads
+    table.sorted_reads()
+}
+
+/// Fill `table` with the reads of the successors of `block` and their reload weights through
+/// the edges from it, at most the block's weight.
+fn successor_reload_reads(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    block: BlockId,
+    entries: &IdMap<BlockId, Reads>,
+    table: &mut ReadTable,
+) {
+    table.clear();
+    let w = weight(ctx, block);
+    for &edge in cx.block(block).outgoing() {
+        let dest = cx.edge(edge).dest;
+        for &(value, _) in &entries[&dest] {
+            table.read(value);
+        }
+        let dest_weight = weight(ctx, dest);
+        let share = if dest_weight > 0.0 {
+            super::operation::edge_weight(cx, ctx, edge) / dest_weight
+        } else {
+            0.0
+        };
+        for &(value, reload_weight) in &entries[&dest] {
+            if let Some(reload_weight) = reload_weight {
+                table.add_in_register(value, reload_weight * share);
+            }
+        }
+    }
+    table.bound_in_register(w);
 }
 
 /// The working sets of `reads_before_call`, reused from block to block: for each value, by its
@@ -426,6 +481,12 @@ impl ReadTable {
             entry.read = false;
             entry.in_register = None;
         }
+    }
+    /// The values read, with their reload weights, sorted by value.
+    fn sorted_reads(&self) -> Reads {
+        let mut reads: Reads = self.reads().collect();
+        reads.sort_unstable_by_key(|&(value, _)| value);
+        reads
     }
     /// The values read, with their reload weights.
     fn reads(&self) -> impl Iterator<Item = (ValueId, Option<f64>)> + '_ {
