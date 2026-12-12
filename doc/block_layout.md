@@ -717,7 +717,10 @@ alignment that every other aligned loop falls through
 (`X86Policy.line_run_entry_jump` = 1). Two experiments bound the entry
 jump further. `--line-run-entry-jump=MIN` jumps only where the directive
 can add at least MIN bytes and falls through the padding elsewhere; 0
-keeps every directive and its jump. Where the padding really is a few bytes, which only the
+keeps every directive and its jump; -1 drops the directive of a row
+entered by falling through, which then keeps only its own alignment and
+pads as llc does, so no entry jumps over padding and a row may cross one
+more line. Where the padding really is a few bytes, which only the
 assembler knows, the jump cannot pay for its taken branch, but the jump
 has to be written before the address is known. `--line-run-rounds=N`
 replaces the five rounds per fall-through. The static estimate gives a

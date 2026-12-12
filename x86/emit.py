@@ -377,7 +377,8 @@ class _EmitContext:
     fp80_bridges: dict[BlockEdge, Block] = field(default_factory=dict)
     # The least bytes a line run's fetch-line directive must be able to add
     # beyond the block's own alignment for a fall-through to jump over the
-    # padding; 0 jumps wherever it pads (`_emit_line_run()`).
+    # padding; 0 jumps wherever it pads, -1 drops the directive on a
+    # fall-through entry (`_emit_line_run()`).
     line_run_entry_jump: int = 0
 
 
@@ -1380,6 +1381,14 @@ def _emit_line_run(
                 prefix = relocated
             elif ctx.line_run_entry_jump and not reach:
                 # The directive could never pad: neither it nor the jump.
+                pass
+            elif (
+                ctx.line_run_entry_jump < 0
+                and start
+                and alignment != 1
+                and _falls_into_line_run(ctx, layout[start - 1], first)
+            ):
+                # A fall-through entry keeps only the row's own alignment.
                 pass
             else:
                 previous = layout[start - 1] if start else None

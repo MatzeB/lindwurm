@@ -1444,7 +1444,8 @@ def main(argv: list[str] | None = None) -> None:
         help="jump over a line run's padding on a fall-through only where "
         "the fetch-line directive may add at least MIN bytes beyond the "
         "block's own alignment, else fall through it (default 1); 0 "
-        "jumps wherever it pads",
+        "jumps wherever it pads; -1 drops the fetch-line directive of a "
+        "row entered by falling through",
     )
     parser.add_argument(
         "--no-prologue-spill-pushes",
