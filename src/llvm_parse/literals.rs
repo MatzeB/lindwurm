@@ -3,7 +3,7 @@ use crate::llvm_ir::{
     Constant, IntegerValue, IntoTypeRef, IrError, Module, Type, TypeTable, ValueId,
 };
 pub use crate::llvm_text::floating::parse_floating_bits;
-use num_bigint::{BigInt, BigUint};
+use num_bigint::{BigInt, BigUint, Sign};
 
 /// Decode a decimal integer without accepting LLVM hexadecimal prefixes.
 pub fn parse_decimal_integer(text: impl AsRef<[u8]>) -> Option<IntegerValue> {
@@ -13,6 +13,22 @@ pub fn parse_decimal_integer(text: impl AsRef<[u8]>) -> Option<IntegerValue> {
     let digits = text.strip_prefix('-').unwrap_or(text);
     if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
+    }
+    // Up to 18 digits fit a word, and `from_bytes_le` makes one exact allocation for it.
+    if digits.len() <= 18 {
+        let magnitude = digits
+            .bytes()
+            .fold(0_u64, |value, digit| value * 10 + u64::from(digit - b'0'));
+        let magnitude = match magnitude {
+            0 => BigUint::ZERO,
+            _ => BigUint::from_bytes_le(&magnitude.to_le_bytes()),
+        };
+        let sign = if digits.len() < text.len() {
+            Sign::Minus
+        } else {
+            Sign::Plus
+        };
+        return Some(IntegerValue::from(BigInt::from_biguint(sign, magnitude)));
     }
     Some(IntegerValue::from(BigInt::parse_bytes(
         text.as_bytes(),

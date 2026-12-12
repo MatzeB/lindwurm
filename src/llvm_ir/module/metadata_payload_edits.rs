@@ -1,5 +1,6 @@
 //! Final-state edits of installed metadata payloads and their LLVM value inputs.
 use super::*;
+use smallvec::{SmallVec, smallvec};
 
 impl Module {
     /// Replace or remove a named debug field, appending a newly present field.
@@ -192,15 +193,17 @@ impl Module {
         let validation = (|| {
             self.check_metadata_class_users(id)?;
             self.check_metadata_contract_users(id, self.metadata_node(id)?.data.as_ref(), None)?;
-            let mut pending = vec![id];
+            let mut pending: SmallVec<[_; 8]> = smallvec![id];
             let mut seen = HashSet::default();
             while let Some(owner) = pending.pop() {
-                if !seen.insert(owner) {
-                    continue;
-                }
                 let Some(data) = &self.metadata_node(owner)?.data else {
                     continue;
                 };
+                // Only a node with children can be on a cycle or repeat a walk.
+                let is_child = |value: &MetadataValue| matches!(value, MetadataValue::Node(_));
+                if data.values().any(is_child) && !seen.insert(owner) {
+                    continue;
+                }
                 self.check_metadata_inputs(owner, data)?;
                 for value in data.values() {
                     if let MetadataValue::Node(child) = value {

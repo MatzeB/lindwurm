@@ -191,11 +191,13 @@ impl Module {
     fn intrinsic_use_normal_form(&self, mut value: ValueId) -> Result<Option<ValueId>, IrError> {
         let mut seen = HashSet::default();
         while self.value(value)?.kind == ValueKind::Constant {
-            if !seen.insert(value) {
-                return Err(IrError::InvalidConstant);
-            }
             match self.fold_scalar_constant(value)? {
-                ScalarConstantFold::Value(input) => value = input,
+                ScalarConstantFold::Value(input) => {
+                    if !seen.insert(value) {
+                        return Err(IrError::InvalidConstant);
+                    }
+                    value = input;
+                }
                 ScalarConstantFold::Literal(_) => return Ok(None),
                 ScalarConstantFold::Unevaluated => break,
             }

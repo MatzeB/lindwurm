@@ -1050,7 +1050,9 @@ fn parse_metadata_data(
     if let Some(body) = body.strip_suffix(b"}") {
         let mut operands = Vec::new();
         if !body.trim_ascii().is_empty() {
-            for field in split_top_level(body, b',') {
+            let values = split_top_level(body, b',');
+            operands.reserve_exact(values.len());
+            for field in values {
                 let index = operands.len();
                 operands.push(parse_metadata_value(
                     graph,
@@ -1078,7 +1080,9 @@ fn parse_metadata_data(
         .ok_or_else(|| error(line, "unknown specialized metadata kind"))?;
     let mut parsed = Vec::new();
     if !fields.trim_ascii().is_empty() {
-        for field in split_top_level(fields, b',') {
+        let fields = split_top_level(fields, b',');
+        parsed.reserve_exact(fields.len());
+        for field in fields {
             let field = field.trim_ascii();
             let (name, value) = if let Some((name, value)) =
                 field.split_once_at(b':').filter(|(name, _)| {
@@ -1112,6 +1116,14 @@ fn parse_metadata_data(
         kind,
         fields: parsed,
     })
+}
+
+/// Whether the metadata value `text` may begin with a type: no type begins with `!` or a capital
+/// letter (`!DIExpression()`, `DW_TAG_member`), and trying one would spell out an error.
+fn may_start_type(text: &[u8]) -> bool {
+    !text
+        .first()
+        .is_some_and(|&first| first == b'!' || first.is_ascii_uppercase())
 }
 
 fn parse_metadata_value(
@@ -1156,7 +1168,9 @@ fn parse_metadata_value(
     if let Some(integer) = parse_decimal_integer(text) {
         return Ok(MetadataValue::Integer(integer));
     }
-    if let Ok((ty, consumed)) = parse_graph_type(graph.types_mut(), text, spaces) {
+    if may_start_type(text)
+        && let Ok((ty, consumed)) = parse_graph_type(graph.types_mut(), text, spaces)
+    {
         let spelling = text[consumed..].trim_ascii();
         if !spelling.is_empty() {
             let slot = graph
@@ -1201,7 +1215,9 @@ fn resolve_metadata_operand(
     pending: &mut Vec<PendingMetadataValue>,
 ) -> Result<ValueId, ParseError> {
     let spaces = module_address_spaces(graph);
-    if let Ok((ty, consumed)) = parse_context_type(spelling, spaces, graph) {
+    if may_start_type(spelling)
+        && let Ok((ty, consumed)) = parse_context_type(spelling, spaces, graph)
+    {
         let value = spelling[consumed..].trim_ascii();
         if value.is_empty() {
             return Err(error(line, "missing value in metadata operand"));

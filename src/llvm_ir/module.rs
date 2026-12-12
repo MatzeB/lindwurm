@@ -10182,13 +10182,7 @@ impl Module {
                     return Err(IrError::InvalidMetadata);
                 }
             }
-            let values: Vec<&MetadataValue> = match data {
-                MetadataNodeData::Tuple { operands, .. } => operands.iter().collect(),
-                MetadataNodeData::Specialized { fields, .. } => {
-                    fields.iter().map(|(_, value)| value).collect()
-                }
-            };
-            for value in values {
+            for value in data.values() {
                 match value {
                     MetadataValue::Node(id) => {
                         self.metadata_node(*id)?

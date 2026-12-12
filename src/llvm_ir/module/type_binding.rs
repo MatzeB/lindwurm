@@ -148,13 +148,7 @@ impl Module {
         &mut self,
         mut data: MetadataNodeData,
     ) -> Result<MetadataNodeData, IrError> {
-        let values: Vec<_> = match &mut data {
-            MetadataNodeData::Tuple { operands, .. } => operands.iter_mut().collect(),
-            MetadataNodeData::Specialized { fields, .. } => {
-                fields.iter_mut().map(|(_, value)| value).collect()
-            }
-        };
-        for value in values {
+        for value in data.values_mut() {
             if let MetadataValue::TypedValue { ty, .. } = value {
                 *ty = self.prepare_type(*ty)?;
             }

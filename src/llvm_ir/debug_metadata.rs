@@ -1,6 +1,5 @@
 //! Bounded specialized metadata tags, symbols and per-kind field contracts.
 use super::{IrError, MetadataValue};
-use crate::hash::HashSet;
 use num_traits::ToPrimitive;
 
 macro_rules! debug_tags {
@@ -204,18 +203,21 @@ impl DebugNodeKind {
         }
         match self.form() {
             DebugNodeForm::Named => {
-                let mut seen = HashSet::default();
+                const _: () = assert!(DebugField::ALL.len() <= u128::BITS as usize);
+                let mut seen = 0_u128;
                 for (field, value) in fields {
                     let field = field.ok_or(IrError::InvalidMetadata)?;
                     let schema = self.field_schema(field).ok_or(IrError::InvalidMetadata)?;
-                    if !seen.insert(field) || !schema.value_type.accepts(value) {
+                    let bit = 1 << field as u32;
+                    if seen & bit != 0 || !schema.value_type.accepts(value) {
                         return Err(IrError::InvalidMetadata);
                     }
+                    seen |= bit;
                 }
                 if self
                     .fields()
                     .iter()
-                    .any(|field| field.required && !seen.contains(&field.field))
+                    .any(|field| field.required && seen & 1 << field.field as u32 == 0)
                 {
                     return Err(IrError::InvalidMetadata);
                 }
