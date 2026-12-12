@@ -184,6 +184,14 @@ def main() -> None:
         "--seed", type=int, default=0, help="the random seed of --sample (default 0)"
     )
     parser.add_argument(
+        "--python-timeout",
+        type=int,
+        default=300,
+        metavar="SECONDS",
+        help="skip a file Python takes longer for (default 300); raise it and --refresh, or "
+        "delete the file's .why in WORKDIR, to compare such a file",
+    )
+    parser.add_argument(
         "--slice",
         type=int,
         help="with --sample N: the files N*slice to N*(slice+1) of one shuffle of the corpus by "
@@ -222,7 +230,7 @@ def main() -> None:
     revision = python_revision(repo)
     stamp = oracle / ".python-revision"
     if not args.refresh and (not stamp.exists() or stamp.read_text() != revision):
-        for cached in oracle.glob("*.mi"):
+        for cached in (*oracle.glob("*.mi"), *oracle.glob("*.why")):
             cached.unlink()
     stamp.write_text(revision)
     if source_dir is not None:
@@ -233,25 +241,42 @@ def main() -> None:
     def key(path: str) -> str:
         return path.replace("/", "__") + ".mi"
 
+    def why(path: str) -> Path:
+        """Where the reason is kept why there is no Python output for `path`."""
+        return oracle / (key(path) + ".why")
+
+    def skipped(path: str) -> tuple[str, str, str]:
+        return path, "skipped", read_output(why(path))
+
+    def no_oracle(path: str, reason: str) -> None:
+        write_output(why(path), reason)
+        write_output(oracle / key(path), "")
+
     def make_oracle(path: str) -> None:
         target = oracle / key(path)
-        if target.exists() and not args.refresh:
+        # An empty output without its reason is from before reasons were kept: make it again.
+        if target.exists() and not args.refresh and (read_output(target) or why(path).exists()):
             return
         if source_dir is not None:
             # Python on the same MIR input, running just the pass.
             given = source_dir / key(path)
             if not given.exists() or not read_output(given):
-                target.write_text("")
+                no_oracle(path, f"no Python output after {args.from_stage}")
                 return
             command = [repo / ".venv/bin/python", "cg_test.py", f"--run-pass={args.stop_after}", *extra, str(given)]
         else:
             command = [repo / ".venv/bin/python", "cg_test.py", *stop, *extra, path]
         try:
-            result = run(command, timeout=300, cwd=repo)
+            result = run(command, timeout=args.python_timeout, cwd=repo)
         except subprocess.TimeoutExpired:
-            target.write_text("")
+            no_oracle(path, f"Python timed out after {args.python_timeout} s")
             return
-        write_output(target, result.stdout if result.returncode == 0 else "")
+        if result.returncode != 0 or not result.stdout:
+            last = (result.stderr.strip().splitlines() or ["no output"])[-1][:200]
+            no_oracle(path, f"Python fails: {last}")
+            return
+        write_output(target, result.stdout)
+        why(path).unlink(missing_ok=True)
 
     def split_functions(text: str) -> dict[str, str]:
         parts = re.split(r"(?m)^(?=func @)", text)
@@ -271,7 +296,7 @@ def main() -> None:
     def compare_functions(path: str) -> tuple[str, str, str]:
         want = read_output(oracle / key(path))
         if not want:
-            return path, "skipped", "Python fails"
+            return skipped(path)
         command = [BIN, *stop, *extra, path]
         if source_dir is not None:
             command = [BIN, f"--run-pass={args.stop_after}", *extra, str(source_dir / key(path))]
@@ -308,10 +333,10 @@ def main() -> None:
             return compare_functions(path)
         want = read_output(oracle / key(path))
         if not want:
-            return path, "skipped", "Python fails"
+            return skipped(path)
         if source_dir is not None:
             if not read_output(source_dir / key(path)):
-                return path, "skipped", "Python fails"
+                return skipped(path)
             command = [BIN, f"--run-pass={args.stop_after}", *extra, str(source_dir / key(path))]
         else:
             command = [BIN, *stop, *extra, path]
@@ -338,6 +363,10 @@ def main() -> None:
 
     with ThreadPoolExecutor(8) as pool:
         results = list(pool.map(make_and_compare, files))
+    if args.corpus:
+        for path, status, message in results:
+            if status == "skipped":
+                print(f"skipped {path}: {message}")
     counts = collections.Counter(status for _, status, _ in results)
     print(dict(counts))
     # Both files carry the whole identity of the run, so that none is mistaken for another's.
