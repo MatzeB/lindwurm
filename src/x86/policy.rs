@@ -528,6 +528,130 @@ pub const ZERO_CALL_USED_REGS_KINDS: [&str; 9] = [
     "all",
 ];
 
+/// Function attributes the policy acts on (Python's `_HANDLED`).
+const HANDLED: &[&str] = &[
+    "frame-pointer",
+    "target-cpu",
+    "tune-cpu",
+    "target-features",
+    "min-legal-vector-width",
+    "optsize",
+    "minsize",
+    "no-jump-tables",
+    // Unwind tables, whichever kind it asks for.
+    "uwtable",
+    "naked",
+    // The floating-point environment may change: llvm.set.rounding is selected, and the
+    // operations that assume the default environment are refused in such a function.
+    "strictfp",
+    // No call but a `musttail` one becomes a tail jump.
+    "disable-tail-calls",
+    // Calls of the C library's functions stay calls: clang's -fno-builtin.
+    "no-builtins",
+    // Registers zeroed before returning.
+    "zero-call-used-regs",
+];
+/// `no-builtin-NAME`, clang's -fno-builtin-NAME, as "no-builtins" for NAME.
+const HANDLED_PREFIXES: &[&str] = &["no-builtin-"];
+/// Function attributes that are facts about the function or permissions to optimize more: code
+/// that ignores them is still correct (Python's `_NO_EFFECT`).
+const NO_EFFECT: &[&str] = &[
+    // Facts the optimizer established or the frontend promises.
+    "nounwind",
+    "memory",
+    "mustprogress",
+    "nofree",
+    "nosync",
+    "willreturn",
+    "norecurse",
+    "noreturn",
+    "nocallback",
+    "nomerge",
+    "speculatable",
+    "cold",
+    "hot",
+    "noinline",
+    "alwaysinline",
+    "inlinehint",
+    "optnone",
+    "local_unnamed_addr",
+    // Sanitizer passes run before the backend.
+    "disable_sanitizer_instrumentation",
+    // What an allocator is and returns, for the optimizer.
+    "allocsize",
+    "allockind",
+    "alloc-family",
+    // Permissions about floating point.
+    "no-trapping-math",
+    "no-infs-fp-math",
+    "no-nans-fp-math",
+    "no-signed-zeros-fp-math",
+    "approx-func-fp-math",
+    "unsafe-fp-math",
+    "less-precise-fpmad",
+    // The stack protector and the size from which `ssp` protects a character array.
+    "ssp",
+    "sspstrong",
+    "sspreq",
+    "nossp",
+    "stack-protector-buffer-size",
+];
+/// Accepted although not honored, because every function clang compiles for Linux carries them
+/// (Python's `_KNOWN_GAPS`, empty now). Each is a gap to close.
+const KNOWN_GAPS: &[&str] = &[];
+
+/// Refuse a function whose attributes ask for what is not done (Python's `check_attributes`,
+/// which `x86_policy()` calls): the attributes of its groups, then those directly on it, each
+/// in one of the lists above. Parameter and return attributes, and those of called
+/// declarations, are not checked. The error is Python's `UnsupportedAttributeError`.
+pub fn check_attributes(
+    module: &crate::llvm_ir::Module,
+    function: crate::llvm_ir::FunctionId,
+) -> Result<(), String> {
+    use crate::bytes::ByteStrExt;
+    use crate::llvm_ir::Attribute;
+    let error = |e: crate::llvm_ir::IrError| format!("{e:?}");
+    let data = module.function(function).map_err(error)?;
+    let mut attributes: Vec<&Attribute> = Vec::new();
+    for &group in data.attribute_groups() {
+        let group = module.attribute_group(group).map_err(error)?;
+        attributes.extend(group.attributes.iter().flatten());
+    }
+    attributes.extend(data.attributes());
+    for attribute in attributes {
+        let (name, spelling) = match attribute {
+            Attribute::String { name, .. } => {
+                let name = name.escaped().to_string();
+                let spelling = format!("\"{name}\"");
+                (name, spelling)
+            }
+            Attribute::Written { name, .. } => (name.clone(), name.clone()),
+            other => {
+                let name = other.kind().expect("a keyword attribute").as_str();
+                (name.to_string(), name.to_string())
+            }
+        };
+        let name = name.as_str();
+        if !HANDLED.contains(&name)
+            && !NO_EFFECT.contains(&name)
+            && !KNOWN_GAPS.contains(&name)
+            && !HANDLED_PREFIXES
+                .iter()
+                .any(|prefix| name.starts_with(prefix))
+        {
+            let function_name = module
+                .name(data.value)
+                .map_err(error)?
+                .unwrap_or_default()
+                .escaped();
+            return Err(format!(
+                "@{function_name}: unsupported function attribute {spelling}"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Tuning CPUs whose 64-bit `mulx` delivers the high half as quickly as `imul r64, imm` its
 /// product, so that dropping the increment and shift around the `imul` shortens a division
 /// (`high_multiply_division`). Zen 3 on; Skylake's `mulx` is a cycle slower and two micro-ops,
@@ -697,6 +821,46 @@ impl X86Policy {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `check_attributes` of `@f` with `header` and attribute group `groups`.
+    fn checked(header: &str, groups: &str) -> Result<(), String> {
+        let module = crate::llvm_parse::parse_module(format!(
+            "define void @f() {header} {{\n  ret void\n}}\n{groups}"
+        ))
+        .unwrap();
+        let (function, _) = module.functions().next().unwrap();
+        check_attributes(&module, function)
+    }
+
+    /// Python's `test_attributes_asking_for_other_code_are_refused` and
+    /// `test_unimplemented_copy_attribute_contracts_are_rejected`.
+    #[test]
+    fn attributes_asking_for_other_code_are_refused() {
+        for (attributes, spelling) in [
+            (r#""probe-stack"="inline-asm""#, r#""probe-stack""#),
+            ("alignstack(16)", "alignstack"),
+            ("noimplicitfloat", "noimplicitfloat"),
+            (r#""prefer-vector-width"="128""#, r#""prefer-vector-width""#),
+        ] {
+            assert_eq!(
+                checked("#0", &format!("attributes #0 = {{ {attributes} }}\n")),
+                Err(format!("@f: unsupported function attribute {spelling}"))
+            );
+            assert!(checked(attributes, "").is_err());
+        }
+        // The group's attributes come before those on the function.
+        assert_eq!(
+            checked(r#"#0 "on-function""#, "attributes #0 = { \"in-group\" }\n"),
+            Err(r#"@f: unsupported function attribute "in-group""#.to_string())
+        );
+        assert_eq!(
+            checked(
+                r#"nounwind uwtable "no-builtin-memcpy" "frame-pointer"="all""#,
+                ""
+            ),
+            Ok(())
+        );
+    }
 
     #[test]
     fn zero_call_used_regs_kinds() {

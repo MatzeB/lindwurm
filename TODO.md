@@ -45,10 +45,6 @@ thread-local, so the rule renames such a `g.global` to `g.thread_local`, which P
 
 ## Not ported yet
 
-- [ ] Python's `check_attributes` (`x86/policy.py`, since `70571e97`): a function attribute that is
-  in none of its lists (`_HANDLED`, `_NO_EFFECT`, `_KNOWN_GAPS`) stops the compilation with
-  `UnsupportedAttributeError`; Rust has no such check and compiles the function, e.g. with
-  `"prefer-vector-width"`.
 - [ ] `split_after` (`isel/rewrite/split_block.rs`) moves the outgoing edges and successor
   probabilities to the new block but not the block's jump table, which Python's `split_after`
   moves too (`isel/split_block.py`). No rule splits a block that has one yet, so no output

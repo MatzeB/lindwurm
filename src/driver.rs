@@ -696,6 +696,8 @@ fn compile_llvm_marked(text: &[u8], options: &Options) -> Result<(ByteString, Ou
         .filter(|&f| crate::x86::naked::is_naked_function(&llvm, f))
         .collect();
     for &function in &targets {
+        // Python's `x86_policy()` refuses unknown attributes before the naked body is checked.
+        crate::x86::policy::check_attributes(&llvm, function).map_err(DriverError)?;
         if naked.contains(&function) {
             crate::x86::naked::check_naked_body(&llvm, function).map_err(DriverError)?;
         }
