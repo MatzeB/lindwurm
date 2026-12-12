@@ -30,6 +30,7 @@ from mir.mifunction import (
     FUNCTION_PROPERTY_KEYWORDS,
     FunctionDebug,
     MIFunction,
+    ProfileCounts,
     register_stack_object,
     set_abnormal_entry,
     set_block_address,
@@ -564,6 +565,19 @@ class Parser:
         if keyword == "section_prefix":
             self.advance()
             function.section_prefix = self._quoted_text("a text section prefix")
+            self.end_of_line()
+            return True
+        if keyword == "profile":
+            self.advance()
+            counts = []
+            for name in ("entry", "cold"):
+                if not self.maybe_name(name):
+                    raise self.fail(f"expected '{name}=' and a count")
+                self.expect(EQUAL)
+                counts.append(self.expect_number("a count"))
+                if counts[-1] < 0:
+                    raise self.fail("a profile count is not negative")
+            function.profile_counts = ProfileCounts(*counts)
             self.end_of_line()
             return True
         if keyword == "constant_pool":

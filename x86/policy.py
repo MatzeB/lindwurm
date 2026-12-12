@@ -19,7 +19,7 @@ from llvm_ir.attributes import Attribute
 from llvm_ir.function import Function
 from llvm_ir.module import Module
 from llvm_ir.target import ObjectFormat, recommended_object_format
-from mir.mifunction import DYNAMIC_STACK, FRAME_ADDRESS_TAKEN, MIFunction
+from mir.mifunction import COLD, DYNAMIC_STACK, FRAME_ADDRESS_TAKEN, MIFunction
 from mir.mioperation import IS_CALL
 from scheduler.block_layout import LayoutTies
 from x86.gen.features import CPUS, FEATURE_NAMES, IMPLIES, X86Feature
@@ -529,20 +529,34 @@ def x86_policy(function: Function) -> X86Policy:
     )
 
 
+def cold_policy(policy: X86Policy) -> X86Policy:
+    """`policy` for a function whose every block the profile calls cold
+    (`COLD`): no padding (doc/cold_code.md)."""
+    return replace(
+        policy,
+        function_alignment=1,
+        loop_alignment=1,
+        small_loop_alignment=1,
+        line_runs=False,
+    )
+
+
 def mir_policy(function: MIFunction) -> X86Policy:
     """The policy of a MIR function, from what MIR holds: its attributes and
-    personality, the triple and the module flags of the module's data."""
+    personality, whether a profile calls it cold, the triple and the module
+    flags of the module's data."""
     module = function.module
     data = module.data if module is not None else None
     if data is None:
         target = function.target
         data = Module("mir", target_triple=target.triple.encode() if target else b"")
-    return policy_from_attributes(
+    policy = policy_from_attributes(
         function.attributes,
         name=function.name,
         personality=function.personality is not None,
         module=data,
     )
+    return cold_policy(policy) if function.has_property(COLD) else policy
 
 
 def policy_from_attributes(

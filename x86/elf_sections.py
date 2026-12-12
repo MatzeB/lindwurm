@@ -8,20 +8,13 @@ from typing import TYPE_CHECKING
 from analysis.block_frequency import compute_block_frequencies
 from graph.loops import compute_loopinfo
 from ir.ir import predecessor_blocks, successor_blocks
-from llvm_analysis.branch_probability import (
-    COLD_CUTOFF,
-    HOT_CUTOFF,
-    branch_weights,
-    function_entry_count,
-    profile_count_at_cutoff,
-    profile_summary,
-)
-from llvm_ir.constants import ConstantArray, ConstantExpr, ConstantInt
+from llvm_analysis.branch_probability import function_entry_count
+from llvm_analysis.profile_summary import profile_thresholds, sampled_calls
+from llvm_ir.constants import ConstantArray, ConstantExpr
 from llvm_ir.function import Function
 from llvm_ir.globals import Comdat, ComdatSelectionKind, GlobalValue
-from llvm_ir.instructions import Call, Invoke
 from llvm_ir.linkage import Linkage
-from llvm_ir.metadata import MDString, MDTuple, ValueAsMetadata
+from llvm_ir.metadata import MDString, MDTuple
 from llvm_ir.module import Module
 from llvm_ir.values import Value
 from mir.branch_probability import mir_branch_probabilities
@@ -279,60 +272,15 @@ def _recorded_section_prefix(function: Function) -> str | None:
     return None
 
 
-def _sample_call_count(function: Function) -> int:
-    """Sample PGO may count calls in a function with a low entry count."""
-    total = 0
-    for block in function:
-        for instruction in block:
-            if not isinstance(instruction, (Call, Invoke)):
-                continue
-            if (weights := branch_weights(instruction.metadata)) is not None:
-                total += sum(weights)
-                continue
-            for key, node in instruction.metadata:
-                if (
-                    key == "prof"
-                    and isinstance(node, MDTuple)
-                    and len(node.operands) > 3
-                ):
-                    name, _, count = node.operands[:3]
-                    if (
-                        isinstance(name, MDString)
-                        and name.value == b"VP"
-                        and isinstance(count, ValueAsMetadata)
-                        and isinstance(count.value, ConstantInt)
-                    ):
-                        total += count.value.value & ((1 << 64) - 1)
-    return total
-
-
 def _profile_section_prefix(function: Function, mir: MIFunction) -> str | None:
-    flags = next(
-        (
-            named.operands
-            for named in function.parent.named_metadata
-            if named.name == "llvm.module.flags"
-        ),
-        (),
-    )
-    summary = profile_summary(flags, b"CSProfileSummary") or profile_summary(flags)
-    if summary is None:
+    thresholds = profile_thresholds(function.parent)
+    if thresholds is None:
         return None
-    hot = profile_count_at_cutoff(summary, HOT_CUTOFF)
-    cold = profile_count_at_cutoff(summary, COLD_CUTOFF)
+    hot, cold, sample = thresholds.hot, thresholds.cold, thresholds.sample
     entry = function_entry_count(function.metadata)
     if entry is not None and hot is not None and entry >= hot:
         return "hot"
-    sample = any(
-        isinstance(node, MDTuple)
-        and len(node.operands) == 2
-        and isinstance(name := node.operands[0], MDString)
-        and name.value == b"ProfileFormat"
-        and isinstance(value := node.operands[1], MDString)
-        and value.value == b"SampleProfile"
-        for node in summary.operands
-    )
-    calls = _sample_call_count(function) if sample else 0
+    calls = sampled_calls(function) if sample else 0
     if sample and hot is not None and calls >= hot:
         return "hot"
     if entry is None:

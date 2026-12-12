@@ -135,6 +135,7 @@ from mir.dead_arguments import remove_unused_block_arguments
 from mir.definition_order import definition_order
 from mir.infinite_loops import LOOP_INFINITE
 from mir.mifunction import (
+    COLD,
     DYNAMIC_STACK,
     HOT_ENTRY,
     PROFILED,
@@ -9529,7 +9530,8 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
     ctx.function.personality = ir_function.personality
     ctx.function.block_addresses = ir_function.block_addresses
     ctx.function.debug = ir_function.debug
-    for profile_property in (PROFILED, HOT_ENTRY):
+    ctx.function.profile_counts = ir_function.profile_counts
+    for profile_property in (PROFILED, HOT_ENTRY, COLD):
         if ir_function.has_property(profile_property):
             ctx.function.add_property(profile_property)
     ctx.standing = standing_states(graph)

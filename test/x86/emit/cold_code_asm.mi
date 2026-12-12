@@ -1,0 +1,518 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=full
+// Captured from cold_code.ll: code the profile calls cold is compiled for
+// size (doc/cold_code.md). @never, @sparse, @joined and @copied are
+// `cold` as a whole; @cold_loop and @failures have cold blocks next to warm
+// ones, by the counts of their `profile` entry. @often is @never with a warm
+// loop.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @never(ptr, i64)
+declare i64 @often(ptr, i64)
+declare i64 @cold_loop(ptr, i64)
+declare i32 @failures(ptr, i32)
+declare i32 @sparse(i32)
+declare i32 @joined(ptr, i32)
+declare void @copied(ptr, ptr)
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1 immarg)
+declare void @report(i32)
+!llvm.module.flags = !{!0}
+!0 = !{i32 1, !"ProfileSummary", !1}
+!1 = !{!2, !3, !4, !5, !6, !7, !8, !9}
+!2 = !{!"ProfileFormat", !"InstrProf"}
+!3 = !{!"TotalCount", i64 20000000}
+!4 = !{!"MaxCount", i64 5000000}
+!5 = !{!"MaxInternalCount", i64 5000000}
+!6 = !{!"MaxFunctionCount", i64 100000}
+!7 = !{!"NumCounts", i64 9}
+!8 = !{!"NumFunctions", i64 7}
+!9 = !{!"DetailedSummary", !10}
+!10 = !{!11, !12, !13}
+!11 = !{i32 10000, i64 5000000, i32 1}
+!12 = !{i32 990000, i64 1000000, i32 4}
+!13 = !{i32 999999, i64 2, i32 9}
+}
+g = import generic
+func @never cold {
+  profile entry=0 cold=2
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [3]
+    %3:llvm<i64> = g.iconst [1]
+    g.br
+    > ^loop %0, %1, %1
+  ^loop(%4:state, %i:llvm<i64>, %s:llvm<i64>):
+    %lsr.shl:llvm<i64> = g.shl %i, %2
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %v:llvm<i64>, %5:state = g.load [align=8] %scevgep, %4
+    %next:llvm<i64> = g.add %i, %3
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    %sum:llvm<i64> = g.add %s, %v
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %5, %next, %sum
+    > ^done %5
+  ^done(%6:state):
+    g.return
+    > ^exit %6, %sum
+  ^exit(%7:state, %8:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	never
+// .type	never,@function
+// never:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	xorl	%ecx, %ecx
+// .LBB0_1:
+// 	addq	(%rdi,%rcx,8), %rax
+// 	incq	%rcx
+// 	cmpq	%rsi, %rcx
+// 	jb	.LBB0_1
+// 	retq
+// .Lfunc_end0:
+// .size	never, .Lfunc_end0-never
+// 	.cfi_endproc
+// ```
+func @often profiled {
+  profile entry=100000 cold=2
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [3]
+    %3:llvm<i64> = g.iconst [1]
+    g.br
+    > ^loop %0, %1, %1
+  ^loop(%4:state, %i:llvm<i64>, %s:llvm<i64>):
+    %lsr.shl:llvm<i64> = g.shl %i, %2
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %v:llvm<i64>, %5:state = g.load [align=8] %scevgep, %4
+    %next:llvm<i64> = g.add %i, %3
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    %sum:llvm<i64> = g.add %s, %v
+    g.br [probabilities=(0x7999999a, 0x06666666), profiled=true] %more
+    > ^loop %5, %next, %sum
+    > ^done %5
+  ^done(%6:state):
+    g.return
+    > ^exit %6, %sum
+  ^exit(%7:state, %8:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	often
+// .p2align	4, 0x90
+// .type	often,@function
+// often:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	xorl	%ecx, %ecx
+// 	.p2align	5
+// .LBB1_1:
+// 	addq	(%rdi,%rcx,8), %rax
+// 	incq	%rcx
+// 	cmpq	%rsi, %rcx
+// 	jb	.LBB1_1
+// 	retq
+// .Lfunc_end1:
+// .size	often, .Lfunc_end1-often
+// 	.cfi_endproc
+// ```
+func @cold_loop profiled {
+  profile entry=100000 cold=2
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %1
+    %2:llvm<i64> = g.iconst [3]
+    %3:llvm<i64> = g.iconst [1]
+    g.br [probabilities=(0x80000000, 0x00000000), profiled=true] %empty
+    > ^none %0
+    > ^loop.preheader %0
+  ^loop.preheader(%4:state):
+    g.br
+    > ^loop %4, %1, %1
+  ^loop(%5:state, %i:llvm<i64>, %s:llvm<i64>):
+    %lsr.shl:llvm<i64> = g.shl %i, %2
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %v:llvm<i64>, %6:state = g.load [align=8] %scevgep, %5
+    %next:llvm<i64> = g.add %i, %3
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    %sum:llvm<i64> = g.add %s, %v
+    g.br [probabilities=(0x7999999a, 0x06666666), profiled=true] %more
+    > ^loop %6, %next, %sum
+    > ^done %6
+  ^done(%7:state):
+    g.return
+    > ^exit %7, %sum
+  ^none(%8:state):
+    g.return
+    > ^exit %8, %1
+  ^exit(%9:state, %10:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	cold_loop
+// .p2align	4, 0x90
+// .type	cold_loop,@function
+// cold_loop:
+// 	.cfi_startproc
+// 	testq	%rsi, %rsi
+// 	jne	.LBB2_2
+// 	xorl	%eax, %eax
+// 	retq
+// .LBB2_2:
+// 	xorl	%eax, %eax
+// 	xorl	%ecx, %ecx
+// .LBB2_3:
+// 	addq	(%rdi,%rcx,8), %rax
+// 	incq	%rcx
+// 	cmpq	%rsi, %rcx
+// 	jb	.LBB2_3
+// 	retq
+// .Lfunc_end2:
+// .size	cold_loop, .Lfunc_end2-cold_loop
+// 	.cfi_endproc
+// ```
+func @failures profiled {
+  profile entry=100000 cold=2
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [11]
+    %a:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
+    %2:llvm<i32> = g.iconst [22]
+    %3:llvm<i32> = g.iconst [1000]
+    %report:llvm<ptr> = g.global [@report]
+    %4:llvm<i32> = g.iconst [4]
+    %5:llvm<i32> = g.iconst [0]
+    %6:llvm<i32> = g.iconst [3]
+    %7:llvm<i32> = g.iconst [1]
+    %8:llvm<i32> = g.iconst [7]
+    %9:llvm<i32> = g.iconst [-1]
+    %10:llvm<i32> = g.iconst [2]
+    g.br [probabilities=(0x00000000, 0x80000000), profiled=true] %a
+    > ^fail1 %0
+    > ^next1 %0
+  ^next1(%11:state):
+    %b:llvm<i1> = g.icmp [pred=$g.eq] %x, %2
+    g.br [probabilities=(0x00000000, 0x80000000), profiled=true] %b
+    > ^fail2 %11
+    > ^next2 %11
+  ^next2(%12:state):
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %x, %3
+    g.br [probabilities=(0x40000000, 0x40000000), profiled=true] %c
+    > ^big %12
+    > ^small %12
+  ^big(%13:state):
+    %14:state = g.call [function_type=llvm<"void (i32)">] %report, %4, %13
+    g.br
+    > ^out %14, %5
+  ^small(%15:state):
+    %16:state = g.call [function_type=llvm<"void (i32)">] %report, %6, %15
+    g.br
+    > ^out %16, %5
+  ^fail1(%17:state):
+    %18:state = g.call [function_type=llvm<"void (i32)">] %report, %7, %17
+    %19:state = g.store [align=4] %8, %p, %18
+    g.br
+    > ^out %19, %9
+  ^fail2(%20:state):
+    %21:state = g.call [function_type=llvm<"void (i32)">] %report, %10, %20
+    %22:state = g.store [align=4] %8, %p, %21
+    g.br
+    > ^out %22, %9
+  ^out(%23:state, %r:llvm<i32>):
+    g.return
+    > ^exit %23, %r
+  ^exit(%24:state, %25:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	failures
+// .p2align	4, 0x90
+// .type	failures,@function
+// failures:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	cmpl	$11, %esi
+// 	je	.LBB3_5
+// 	cmpl	$22, %esi
+// 	je	.LBB3_7
+// 	cmpl	$1000, %esi
+// 	jg	.LBB3_4
+// 	movl	$3, %edi
+// 	callq	report@PLT
+// 	xorl	%eax, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB3_4:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$4, %edi
+// 	callq	report@PLT
+// 	xorl	%eax, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB3_5:
+// 	.cfi_def_cfa_offset 16
+// 	movq	%rdi, (%rsp)
+// 	movl	$1, %edi
+// .LBB3_6:
+// 	callq	report@PLT
+// 	movq	(%rsp), %rax
+// 	movl	$7, (%rax)
+// 	movl	$4294967295, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB3_7:
+// 	.cfi_def_cfa_offset 16
+// 	movq	%rdi, (%rsp)
+// 	movl	$2, %edi
+// 	jmp	.LBB3_6
+// .Lfunc_end3:
+// .size	failures, .Lfunc_end3-failures
+// 	.cfi_endproc
+// ```
+func @sparse cold {
+  profile entry=0 cold=2
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [6]
+    %3:llvm<i32> = g.iconst [11]
+    %4:llvm<i32> = g.iconst [17]
+    %5:llvm<i32> = g.iconst [22]
+    %6:llvm<i32> = g.iconst [28]
+    %7:llvm<i32> = g.iconst [33]
+    %8:llvm<i32> = g.iconst [39]
+    %report:llvm<ptr> = g.global [@report]
+    %9:llvm<i32> = g.iconst [1]
+    %10:llvm<i32> = g.iconst [20]
+    %11:llvm<i32> = g.iconst [2]
+    %12:llvm<i32> = g.iconst [300]
+    %13:llvm<i32> = g.iconst [3]
+    %14:llvm<i32> = g.iconst [4000]
+    %15:llvm<i32> = g.iconst [4]
+    g.switch [probabilities=(0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e, 0x0e38e38e)] %x, %1, %2, %3, %4, %5, %6, %7, %8
+    > ^other %0
+    > ^a %0
+    > ^b %0
+    > ^c %0
+    > ^d %0
+    > ^a %0
+    > ^b %0
+    > ^c %0
+    > ^d %0
+  ^a(%16:state):
+    %17:state = g.call [function_type=llvm<"void (i32)">] %report, %9, %16
+    g.return
+    > ^exit %17, %9
+  ^b(%18:state):
+    %19:state = g.call [function_type=llvm<"void (i32)">] %report, %10, %18
+    g.return
+    > ^exit %19, %11
+  ^c(%20:state):
+    %21:state = g.call [function_type=llvm<"void (i32)">] %report, %12, %20
+    g.return
+    > ^exit %21, %13
+  ^d(%22:state):
+    %23:state = g.call [function_type=llvm<"void (i32)">] %report, %14, %22
+    g.return
+    > ^exit %23, %15
+  ^other(%24:state):
+    g.return
+    > ^exit %24, %1
+  ^exit(%25:state, %26:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	sparse
+// .type	sparse,@function
+// sparse:
+// 	.cfi_startproc
+// 	cmpl	$39, %edi
+// 	ja	.LBB4_6
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movl	%edi, %edi
+// 	leaq	.LJTI4_0_sparse(%rip), %rax
+// 	movslq	(%rax,%rdi,4), %rdi
+// 	addq	%rdi, %rax
+// 	jmpq	*%rax
+// .LBB4_2:
+// 	movl	$1, %edi
+// 	callq	report@PLT
+// 	movl	$1, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB4_3:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$20, %edi
+// 	callq	report@PLT
+// 	movl	$2, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB4_4:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$300, %edi
+// 	callq	report@PLT
+// 	movl	$3, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB4_5:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$4000, %edi
+// 	callq	report@PLT
+// 	movl	$4, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB4_6:
+// 	xorl	%eax, %eax
+// 	retq
+// .LBB4_7:
+// 	.cfi_def_cfa_offset 16
+// 	xorl	%eax, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end4:
+// .size	sparse, .Lfunc_end4-sparse
+// 	.cfi_endproc
+// .section	.rodata
+// .p2align	2
+// .LJTI4_0_sparse:
+// 	.long	.LBB4_2-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_3-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_4-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_5-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_2-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_3-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_4-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_7-.LJTI4_0_sparse
+// 	.long	.LBB4_5-.LJTI4_0_sparse
+// ```
+func @joined cold {
+  profile entry=0 cold=2
+  ^entry(%0:state, %hook:llvm<ptr>, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %zero:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
+    %2:llvm<i32> = g.iconst [1]
+    %report:llvm<ptr> = g.global [@report]
+    %3:llvm<i32> = g.iconst [20]
+    %4:llvm<i32> = g.iconst [2]
+    g.br [probabilities=(0x30000000, 0x50000000)] %zero
+    > ^hooked %0
+    > ^plain %0
+  ^hooked(%5:state):
+    %f:llvm<ptr>, %6:state = g.load [align=8] %hook, %5
+    %7:state = g.call [function_type=llvm<"void (i32)">] %f, %2, %6
+    g.br
+    > ^out %7, %2
+  ^plain(%8:state):
+    %9:state = g.call [function_type=llvm<"void (i32)">] %report, %3, %8
+    g.br
+    > ^out %9, %4
+  ^out(%10:state, %r:llvm<i32>):
+    g.return
+    > ^exit %10, %r
+  ^exit(%11:state, %12:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	joined
+// .type	joined,@function
+// joined:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	testl	%esi, %esi
+// 	je	.LBB5_2
+// 	movl	$20, %edi
+// 	callq	report@PLT
+// 	movl	$2, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB5_2:
+// 	.cfi_def_cfa_offset 16
+// 	movq	%rdi, (%rsp)
+// 	movl	$1, %edi
+// 	movq	(%rsp), %rcx
+// 	callq	*(%rcx)
+// 	movl	$1, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end5:
+// .size	joined, .Lfunc_end5-joined
+// 	.cfi_endproc
+// ```
+func @copied cold {
+  profile entry=0 cold=2
+  ^entry(%0:state, %to:llvm<ptr>, %from:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [100]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_argument_attributes=((), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %to, %from, %1, %2, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// .text
+// .globl	copied
+// .type	copied,@function
+// copied:
+// 	.cfi_startproc
+// 	movups	(%rsi), %xmm0
+// 	movups	%xmm0, (%rdi)
+// 	movups	16(%rsi), %xmm0
+// 	movups	%xmm0, 16(%rdi)
+// 	movups	32(%rsi), %xmm0
+// 	movups	%xmm0, 32(%rdi)
+// 	movups	48(%rsi), %xmm0
+// 	movups	%xmm0, 48(%rdi)
+// 	movups	64(%rsi), %xmm0
+// 	movups	%xmm0, 64(%rdi)
+// 	movups	80(%rsi), %xmm0
+// 	movups	%xmm0, 80(%rdi)
+// 	movl	96(%rsi), %esi
+// 	movl	%esi, 96(%rdi)
+// 	retq
+// .Lfunc_end6:
+// .size	copied, .Lfunc_end6-copied
+// 	.cfi_endproc
+// ```

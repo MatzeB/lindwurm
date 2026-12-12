@@ -563,6 +563,7 @@ from LLVM's `MachineBlockPlacement::alignBlocks()`, with an additional limit
 on executed padding. A block is aligned when
 
 - it is in a loop, and is not the entry;
+- no profile calls it cold (doc/cold_code.md);
 - it runs at least a fifth as often as the entry, and at least a fifth as
   often as its loop's header;
 - its layout predecessor does not fall into it, or that fall-through edge

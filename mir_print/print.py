@@ -360,6 +360,8 @@ def print_function(out: PrintContext, function: MIFunction) -> None:
     if function.section_prefix is not None:
         prefix = function.section_prefix.encode("utf-8", "surrogateescape")
         out.write(f"  section_prefix {format_string(prefix)}\n")
+    if (counts := function.profile_counts) is not None:
+        out.write(f"  profile entry={counts.entry} cold={counts.cold}\n")
     if function.attributes:
         text = StringIO()
         llvm_print_attributes(llvm_print_context(text), function.attributes)

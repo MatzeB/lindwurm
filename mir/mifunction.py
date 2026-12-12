@@ -63,6 +63,11 @@ PROFILED = Property("PROFILED")
 # from a hot loop, or a recursion. x86 aligns the entry of a small one
 # further (`x86_align_hot_entry()`).
 HOT_ENTRY = Property("HOT_ENTRY")
+# The profile runs no block of the function more often than its module's
+# `ProfileSummary` calls cold (`ProfileCounts`), as LLVM's
+# `ProfileSummaryInfo::isFunctionColdInCallGraph()` decides: the function is
+# compiled for size (doc/cold_code.md).
+COLD = Property("COLD")
 
 # How each property spells itself in the function header. The printer walks
 # this in order and the parser matches against it, so the two cannot drift.
@@ -76,6 +81,7 @@ FUNCTION_PROPERTY_KEYWORDS: tuple[tuple[Property, str], ...] = (
     (FRAME_ADDRESS_TAKEN, "frame_address_taken"),
     (PROFILED, "profiled"),
     (HOT_ENTRY, "hot_entry"),
+    (COLD, "cold"),
 )
 
 
@@ -321,6 +327,19 @@ class FunctionDebug:
     variables: tuple[MDNode, ...] = ()
 
 
+@dataclass(slots=True, frozen=True)
+class ProfileCounts:
+    """What a profile says about how often the function's code runs: a block
+    that runs `f` times per call (analysis/block_frequency.py) ran
+    `entry * f` times in training, and is cold at `cold` times or fewer
+    (`is_cold_frequency()` of mir/cold_blocks.py)."""
+
+    # The function's `!prof function_entry_count`.
+    entry: int
+    # The module's cold count (llvm_analysis/profile_summary.py).
+    cold: int
+
+
 @dataclass(slots=True, eq=False, repr=False)
 class MIFunction(Region):
     name: str = field(init=False, default="")
@@ -334,6 +353,8 @@ class MIFunction(Region):
     # CPU, and the personality, a constant of the module's data or None.
     attributes: tuple[Attribute, ...] = field(init=False, default=(), repr=False)
     section_prefix: str | None = field(init=False, default=None)
+    # None without a profile of this function or a summary of its module.
+    profile_counts: ProfileCounts | None = field(init=False, default=None)
     personality: Constant | None = field(init=False, default=None, repr=False)
     names: set[str] = field(init=False, default_factory=set)
     # Block labels and SSA names occupy separate namespaces in MIR text, but

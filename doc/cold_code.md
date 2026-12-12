@@ -1,0 +1,61 @@
+# Cold code
+
+With a profile, llpc compiles code that training ran hardly ever or never
+for size: padding, copies and fast forms that only pay where code runs
+often cost bytes in the binary, in the instruction cache lines next to warm
+code and in page reads, and win nothing there. Code without a profile is
+compiled as before, whatever the static estimates say about it, and so are
+the warm blocks of a profiled function.
+
+## What is cold
+
+LLVM's rule (`shouldOptimizeForSize()`, llvm/Transforms/Utils/SizeOpts.h) for
+programs with a small working set:
+
+- A count is cold if it is at most the module's cold count, the smallest
+  count among those that make up 99.9999% of all executions, read from the
+  detailed summary of the `ProfileSummary` module flag
+  (llvm_analysis/profile_summary.py). Where this is also the hot count, one
+  less is.
+- A block's count is the function's `function_entry_count` times the
+  block's visits per call (analysis/block_frequency.py), rounded.
+- A function is cold if all its blocks are.
+
+`llvm2mir` records the two counts in the function header, `profile entry=100
+cold=1`, and marks a function that is cold as a whole `cold`, after which
+its blocks need no frequencies. Passes ask mir/cold_blocks.py, which
+computes the blocks' counts from the CFG and the edge probabilities of the
+moment: a count per block would have to follow every split and merge.
+
+A sampled profile can undercount a function's entries. Where the calls a
+sampled function makes were seen more often than cold code runs, the
+function gets no counts, and none of its blocks is cold.
+
+LLVM goes further in a program with a large working set, one whose hot code
+(99% of executions) takes more than 12500 counters: there it optimizes
+everything for size that is not among the 95% most executed, which includes
+code that runs often. llpc does not: what it does for size is cheap only
+where the code does not run.
+
+## Who asks
+
+A mechanism for a whole cold function goes through `cold_policy()`
+(x86/policy.py), which changes the function's `X86Policy`; one for cold
+blocks of a function that also has warm ones asks in the pass.
+
+**Padding.** A cold function is not aligned beyond its declared `align`, and
+block layout neither aligns cold loops nor keeps them within fetch lines
+(doc/block_layout.md). LLVM drops loop alignment the same way but aligns
+cold functions, which only `optsize` stops.
+
+## What is left
+
+- The instruction forms in cold blocks of warm functions. LLVM decides these
+  by block too. The whole functions gained little, so this does not justify
+  another frequency computation before selection yet.
+- The other choices of `optsize` changed nothing or added bytes in cold
+  functions: INC and DEC (the same form on most CPUs already), folds of
+  shared address sums, high-half division.
+- Spilling around calls: the allocator weighs executed instructions, not
+  bytes, so a cold block reloads where a callee-saved register would be
+  shorter.

@@ -59,6 +59,7 @@ from llvm_analysis.branch_probability import (
     profile_hot_count,
     select_probabilities,
 )
+from llvm_analysis.profile_summary import profile_thresholds, sampled_calls
 from llvm_ir import instructions as llvm_instructions
 from llvm_ir.alias_metadata import alias_scopes, tbaa_tag
 from llvm_ir.attributes import Attribute, AttributeGroup
@@ -103,11 +104,14 @@ from llvm_ir.types import FunctionType, IntegerType, PointerType, VectorType, ty
 from llvm_ir.values import Value as LLVMValue
 from llvm_transform.returns_twice import lower_builtin_sjlj
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, ArbitraryProperties
+from mir.cold_blocks import cold_blocks
 from mir.exceptions import ClauseKind, LandingPadActions, LandingPadClause
 from mir.mifunction import (
+    COLD,
     HOT_ENTRY,
     PROFILED,
     MIFunction,
+    ProfileCounts,
     get_value_name,
     has_profiled_probabilities,
     set_block_address,
@@ -419,6 +423,23 @@ def _module_hot_count(module: Module) -> int | None:
         if named.name == "llvm.module.flags":
             return profile_hot_count(named.operands)
     return None
+
+
+def _record_profile_counts(function: MIFunction, llvm_function: Function) -> None:
+    """Keep what tells the function's cold blocks, and mark it `COLD` if all
+    of them are. A sampled function that makes calls more often than cold
+    code does has counts its blocks' frequencies miss: it gets none."""
+    entry = function_entry_count(llvm_function.metadata)
+    thresholds = profile_thresholds(llvm_function.parent)
+    if entry is None or thresholds is None or thresholds.cold is None:
+        return
+    if thresholds.sample and sampled_calls(llvm_function) > thresholds.cold:
+        return
+    function.profile_counts = ProfileCounts(entry, thresholds.cold)
+    exit_block = function.exit()
+    cold = cold_blocks(function)
+    if all(block in cold for block in function.blocks if block is not exit_block):
+        function.add_property(COLD)
 
 
 def _strictfp(function: Function) -> bool:
@@ -1491,6 +1512,7 @@ def llvm2mir(
     end_infinite_loops(function)
     if simplify:
         simplify_transferred(function, llvm_function)
+    _record_profile_counts(function, llvm_function)
     if section_prefix is not None:
         function.section_prefix = section_prefix(llvm_function, function)
     return function

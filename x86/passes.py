@@ -45,7 +45,7 @@ from llvm_ir.transform import strip_definition
 from mir.arbitrary import localize_unallocated_arbitrary
 from mir.branch_probability import mir_branch_probabilities
 from mir.critical_edges import split_critical_edges, split_edges
-from mir.mifunction import REGISTERS_ASSIGNED, FunctionDebug, MIFunction
+from mir.mifunction import COLD, REGISTERS_ASSIGNED, FunctionDebug, MIFunction
 from mir.mimodule import MIModule
 from mir.mioperation import IS_CALL, ControlFlowShape, MIOperationName
 from passes.pipeline import Stage, merged, number_stages
@@ -114,7 +114,7 @@ from x86.macro_fusion import X86MacroFusion
 from x86.mutate import can_commute, fold_constant_loads, make_jump
 from x86.operands import DirectCallProperties
 from x86.placement import clone_properties, localize_fixed_addresses
-from x86.policy import X86Policy, function_policy, policy_attribute
+from x86.policy import X86Policy, cold_policy, function_policy, policy_attribute
 from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.reassociation import X86_REASSOCIATION
 from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
@@ -501,6 +501,8 @@ def _transfer(ctx: PassRunContext, state: StageContext) -> None:
         ),
         simplify=True,
     )
+    if state.mir().has_property(COLD):
+        state.policy = cold_policy(state.policy)
     if state.detached_debug:
         state.mir().debug = state.debug
     if state.options.strip_definitions:

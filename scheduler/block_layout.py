@@ -87,6 +87,7 @@ from ir.mutate import invalidate_operation, remove_edge, set_edge_destination
 from llvm_ir.identity import IdentityKey, identity_key
 from mir.arbitrary import ARBITRARY, is_arbitrary, localize_unallocated_arbitrary
 from mir.branch_probability import estimate_zero_back_edges, mir_branch_probabilities
+from mir.cold_blocks import is_cold_frequency
 from mir.mifunction import (
     BLOCKS_LAYOUTED,
     PROFILED,
@@ -560,7 +561,8 @@ def _align_loop_blocks(
     is aligned with padding that runs at most once per entry, takes
     `small_loop_alignment` there where that is more. With `line_runs`,
     hot innermost loops are marked for emission to keep within their lines
-    (`_mark_line_runs()`).
+    (`_mark_line_runs()`). Loops a profile calls cold are not aligned at all
+    (mir/cold_blocks.py).
     """
     for block in placed:
         if block_alignment(block) != 1:
@@ -568,6 +570,8 @@ def _align_loop_blocks(
         set_block_line_run(block, 0)
     if alignment == 1:
         return
+    function = placed[0].parent
+    assert isinstance(function, MIFunction)
     if line_runs:
         _mark_line_runs(placed, loops, frequencies, line_run_rounds)
     entry_frequency = frequencies.scaled_weight(placed[0])
@@ -581,6 +585,8 @@ def _align_loop_blocks(
         header = loop.members[0]
         assert isinstance(header, Block)
         if frequency < entry_frequency * _COLD:
+            continue
+        if is_cold_frequency(function, frequencies.frequency(block)):
             continue
         if frequency < frequencies.scaled_weight(header) * _COLD:
             continue
@@ -634,6 +640,8 @@ def _mark_line_runs(
     fall-through.
     """
     entry_frequency = frequencies.scaled_weight(placed[0])
+    function = placed[0].parent
+    assert isinstance(function, MIFunction)
     position = {block: index for index, block in enumerate(placed)}
     seen: set[IdentityKey[Loop[Block]]] = set()
     for block in placed:
@@ -646,7 +654,9 @@ def _mark_line_runs(
         header = loop.members[0]
         assert isinstance(header, Block)
         header_frequency = frequencies.scaled_weight(header)
-        if header_frequency < entry_frequency * _COLD:
+        if header_frequency < entry_frequency * _COLD or is_cold_frequency(
+            function, frequencies.frequency(header)
+        ):
             continue
         members = [
             member

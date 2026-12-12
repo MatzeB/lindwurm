@@ -112,7 +112,8 @@ a 64-byte boundary it ran in 1.40G, and at 56 bytes, the entry block
 straddling instead, in 1.67G (`doc/benchmark_log.md`). Nothing executes
 the padding in front of a function, so a misjudged size costs only code
 size. A preferred alignment from the front end stays, and a function
-optimized for size gets none.
+optimized for size gets none, nor does one that the profile calls cold as a
+whole (doc/cold_code.md).
 
 Not done: the same straddle can split a hot block after a call in any
 function, where the return lands. llc escapes it in `Ack` only because its
