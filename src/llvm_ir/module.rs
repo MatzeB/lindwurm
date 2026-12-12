@@ -4319,6 +4319,18 @@ impl Module {
         }
     }
 
+    /// The whole state as text, with the names in the order of their values: the hash map lists
+    /// equal names in an order that depends on what else it has held.
+    #[cfg(test)]
+    fn state_text(&mut self) -> String {
+        let names = std::mem::take(&mut self.names);
+        let mut ordered: Vec<_> = names.iter().collect();
+        ordered.sort_by_key(|(value, _)| value.slot());
+        let text = format!("{self:?} {ordered:?}");
+        self.names = names;
+        text
+    }
+
     /// Drop the values from row `count` on, which a failed edit added, and their constants: a
     /// constant's row is taken when its value is made, so theirs are the last ones.
     fn truncate_values(&mut self, count: usize) {

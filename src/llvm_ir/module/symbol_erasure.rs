@@ -50,14 +50,139 @@ impl Module {
     /// The body of `function` erased as [`Self::erase_function_body_contents`] does, except
     /// that the blocks in `labels` stay, empty, as the function's labels, and that the module's
     /// use-list orders stay as they are (see [`Self::strip_definition`]).
+    ///
+    /// Every defined function ends here after its transfer. Where only the body reads the values
+    /// of the body, which is nearly always so, it is dropped without the search and the checks
+    /// of [`Self::erase_symbol_graph`].
     pub(super) fn strip_function_body(
         &mut self,
         function: FunctionId,
         labels: &HashSet<BlockId>,
     ) -> Result<(), IrError> {
+        if self.body_is_closed(function, labels)? {
+            return self.erase_closed_body(function, labels);
+        }
         let value = self.function(function)?.value;
         self.erase_symbol_graph(&[value], Some(function), Some(labels))
             .map(|_| ())
+    }
+
+    /// Whether the body of `function` is read by its own instructions and debug records only,
+    /// the blocks in `labels` aside. A constant or a metadata wrapper that names one of its
+    /// values would have to be erased with it, and so would its users.
+    fn body_is_closed(
+        &self,
+        function: FunctionId,
+        labels: &HashSet<BlockId>,
+    ) -> Result<bool, IrError> {
+        let closed = |value: ValueId| -> Result<bool, IrError> {
+            for slot in self.uses(value)? {
+                let parent = match self.operand(slot)?.owner {
+                    OperandOwner::Instruction(id) => self.instruction(id)?.parent,
+                    OperandOwner::DebugRecord(id) => self.debug_record(id)?.parent,
+                    _ => return Ok(false),
+                };
+                if self.block(parent)?.parent != function {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        };
+        for &id in self.function(function)?.blocks() {
+            let block = self.block(id)?;
+            if !labels.contains(&id) && !closed(block.value)? {
+                return Ok(false);
+            }
+            for &instruction in block.instructions() {
+                if let Some(result) = self.instruction(instruction)?.result
+                    && !closed(result)?
+                {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    /// [`Self::strip_function_body`] of a body that [`Self::body_is_closed`] holds for: unlink
+    /// its operands and drop what it consists of. That the links between blocks, instructions,
+    /// operands and use lists agree is taken for granted, as the transfer did that has just read
+    /// the body. Nothing changes if it fails.
+    fn erase_closed_body(
+        &mut self,
+        function: FunctionId,
+        labels: &HashSet<BlockId>,
+    ) -> Result<(), IrError> {
+        let blocks = self.function(function)?.blocks().to_vec();
+        let mut operands = Vec::new();
+        let mut collect = |owner| -> Result<(), IrError> {
+            for slot in self.owner_operands(owner)? {
+                operands.push((slot, self.operand(slot)?.value));
+            }
+            Ok(())
+        };
+        collect(OperandOwner::Function(function))?;
+        for &block in &blocks {
+            for &item in self.block(block)?.items() {
+                collect(match item {
+                    BlockItem::Instruction(id) => OperandOwner::Instruction(id),
+                    BlockItem::DebugRecord(id) => OperandOwner::DebugRecord(id),
+                })?;
+            }
+        }
+        for (slot, value) in operands {
+            if let Some(value) = value {
+                self.unlink_use(value, slot);
+            }
+            self.operands.set(slot.slot(), None);
+        }
+        for order in &mut self.use_list_orders {
+            if order.scope == Some(function) {
+                order.discarded = true;
+                order.scope = None;
+            }
+        }
+        for &id in &blocks {
+            let block = self.blocks[id.slot()].as_mut().unwrap();
+            block.instructions.clear();
+            let items = std::mem::take(&mut block.items);
+            if !labels.contains(&id) {
+                let value = block.value;
+                self.blocks[id.slot()] = None;
+                self.retire_value(value);
+            }
+            for item in items {
+                match item {
+                    BlockItem::Instruction(id) => {
+                        let instruction = self.instructions[id.slot()].take().unwrap();
+                        if let Some(result) = instruction.result {
+                            self.retire_value(result);
+                        }
+                    }
+                    BlockItem::DebugRecord(id) => self.debug_records[id.slot()] = None,
+                }
+            }
+        }
+        self.clear_definition(function, |block| labels.contains(&block));
+        Ok(())
+    }
+
+    /// Mark an unused value as erased, and free its name.
+    fn retire_value(&mut self, value: ValueId) {
+        debug_assert!(self.values[value.slot()].uses.is_empty());
+        self.values[value.slot()].kind = ValueKind::Erased;
+        self.clear_constant(value);
+        self.names.remove(&value);
+    }
+
+    /// Take from `function` what only a definition has, its body erased but for the blocks that
+    /// are `kept`.
+    fn clear_definition(&mut self, function: FunctionId, kept: impl Fn(BlockId) -> bool) {
+        let function = self.functions[function.slot()].as_mut().unwrap();
+        function.blocks.retain(|&block| kept(block));
+        function.data.clear();
+        function.metadata.clear();
+        function.use_list_orders.clear();
     }
 
     fn erase_symbol_graph(
@@ -310,10 +435,7 @@ impl Module {
             self.operands.set(slot.slot(), None);
         }
         for value in values {
-            debug_assert!(self.values[value.slot()].uses.is_empty());
-            self.values[value.slot()].kind = ValueKind::Erased;
-            self.clear_constant(value);
-            self.names.remove(&value);
+            self.retire_value(value);
         }
         for id in wrappers {
             self.metadata_values[id.slot()] = None;
@@ -335,11 +457,7 @@ impl Module {
         }
         for &id in &ordered {
             if Some(id) == retained_function {
-                let function = self.functions[id.slot()].as_mut().unwrap();
-                function.blocks.retain(|&block| kept(block));
-                function.data.clear();
-                function.metadata.clear();
-                function.use_list_orders.clear();
+                self.clear_definition(id, kept);
             } else {
                 self.functions[id.slot()] = None;
             }
@@ -403,6 +521,129 @@ impl Module {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A body with what a definition can hold: arguments, phis, an invoke with its landing pad,
+    /// a debug record, attachments, a personality and prefix data, calls of itself and of another
+    /// function, shared constants, unnamed values and an order of its uses. `@g` uses two of its
+    /// blocks and `@keep` the same functions and constants.
+    const BODY: &str = r#"@g = global [2 x ptr] [ptr blockaddress(@f, %next), ptr blockaddress(@f, %1)]
+@h = global i32 0
+declare void @callee(ptr, i32)
+declare i32 @personality(...)
+define i32 @f(i32 %x, ptr %p) prefix ptr @h personality ptr @personality !kind !0 {
+entry:
+  %sum = add i32 %x, 7
+    #dbg_value(i32 7, !1, !DIExpression(), !2)
+  invoke void @callee(ptr @h, i32 %sum) to label %next unwind label %pad, !kind !0
+next:
+  %phi = phi i32 [ %sum, %entry ], [ %back, %next ]
+  %back = call i32 @f(i32 %phi, ptr @h)
+  %done = icmp eq i32 %back, 7
+  br i1 %done, label %1, label %next
+1:
+  %2 = load i32, ptr %p
+  ret i32 %2
+pad:
+  %lp = landingpad { ptr, i32 } cleanup
+  resume { ptr, i32 } %lp
+  uselistorder i32 %sum, { 1, 0 }
+}
+define i32 @keep(i32 %x) personality ptr @personality {
+  %v = call i32 @f(i32 7, ptr @h)
+  ret i32 %v
+}
+!0 = !{!"node"}
+!1 = !{!"variable"}
+!2 = !{!"location"}
+"#;
+
+    /// The module parsed, with its function `name` and the blocks of it that constants name.
+    fn parsed(text: &str, name: &[u8]) -> (Module, FunctionId, HashSet<BlockId>) {
+        let module = crate::llvm_parse::parse_module(text).unwrap();
+        let function = function_named(&module, name);
+        let mut labels = HashSet::default();
+        for &block in module.function(function).unwrap().blocks() {
+            let value = module.block(block).unwrap().value;
+            if module.uses(value).unwrap().any(|slot| {
+                matches!(
+                    module.operand(slot).unwrap().owner,
+                    OperandOwner::Constant(_)
+                )
+            }) {
+                labels.insert(block);
+            }
+        }
+        (module, function, labels)
+    }
+
+    /// The state without the number of the module, the one thing two parses differ in: its own
+    /// and, in debug builds, that of every handle.
+    fn comparable(module: &mut Module) -> String {
+        let id = module.id;
+        let state = module.state_text();
+        state
+            .replace(&format!("Module {{ id: {id},"), "Module {")
+            .replace(&format!("module: {id},"), "")
+    }
+
+    #[test]
+    fn a_closed_body_is_erased_as_the_symbol_graph_erases_it() {
+        for (name, label_count) in [(b"f".as_slice(), 2), (b"keep", 0)] {
+            let (mut fast, function, labels) = parsed(BODY, name);
+            assert_eq!(labels.len(), label_count);
+            assert!(fast.body_is_closed(function, &labels).unwrap());
+            let whole = comparable(&mut fast);
+            fast.erase_closed_body(function, &labels).unwrap();
+
+            let (mut graph, function, labels) = parsed(BODY, name);
+            assert_eq!(comparable(&mut graph), whole);
+            let value = graph.function(function).unwrap().value;
+            graph
+                .erase_symbol_graph(&[value], Some(function), Some(&labels))
+                .unwrap();
+
+            let state = comparable(&mut fast);
+            assert_ne!(state, whole);
+            assert_eq!(state, comparable(&mut graph));
+            assert_eq!(
+                fast.function(function_named(&fast, name))
+                    .unwrap()
+                    .blocks()
+                    .len(),
+                label_count
+            );
+        }
+    }
+
+    fn function_named(module: &Module, name: &[u8]) -> FunctionId {
+        match module
+            .value(module.named_global(name).unwrap())
+            .unwrap()
+            .kind
+        {
+            ValueKind::Function(id) => id,
+            _ => panic!("a function"),
+        }
+    }
+
+    #[test]
+    fn a_body_that_a_wrapper_reads_is_not_closed() {
+        let text = "declare void @llvm.dbg.value(metadata, metadata, metadata)
+define i32 @f(i32 %x) {
+  %y = add i32 %x, 1
+  call void @llvm.dbg.value(metadata i32 %y, metadata !0, metadata !DIExpression())
+  ret i32 %y
+}
+!0 = !{}
+";
+        let (mut module, function, labels) = parsed(text, b"f");
+        assert!(!module.body_is_closed(function, &labels).unwrap());
+        module.strip_function_body(function, &labels).unwrap();
+        assert!(module.function(function).unwrap().blocks().is_empty());
+        assert!(module.metadata_values.iter().flatten().all(|wrapper| {
+            !matches!(module.value(wrapper.value).unwrap().kind, ValueKind::Erased)
+        }));
+    }
 
     #[test]
     fn broken_retained_input_reverse_links_fail_before_any_function_is_retired() {
