@@ -43,3 +43,10 @@ debug = 2
 [profile.profiling]
 inherits = "release"
 debug = "line-tables-only"
+
+# `cargo build --profile dist` is the release build for use and for speed comparisons: link-time
+# optimization saves 5% of the instructions on sqlite3, but a clean build takes three times as long.
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
