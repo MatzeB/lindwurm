@@ -31,7 +31,7 @@ pub struct TypeRef {
 }
 
 /// The types every table holds, at the indices of the [`TypeRef`] constants below.
-const FIXED: [Type; 17] = [
+static FIXED: [Type; 17] = [
     Type::Void,
     Type::Label,
     Type::Metadata,
@@ -84,6 +84,25 @@ impl TypeRef {
         self.index
     }
 
+    /// The ref of `ty` if it is a fixed scalar.
+    fn fixed_type(ty: &Type) -> Option<Self> {
+        Some(match ty {
+            Type::Void => Self::VOID,
+            Type::Label => Self::LABEL,
+            Type::Metadata => Self::METADATA,
+            Type::Token => Self::TOKEN,
+            Type::Integer(width) => return Self::fixed_integer(*width),
+            Type::Pointer { address_space: 0 } => Self::PTR,
+            Type::Half => Self::HALF,
+            Type::BFloat => Self::BFLOAT,
+            Type::Float => Self::FLOAT,
+            Type::Double => Self::DOUBLE,
+            Type::X86Fp80 => Self::X86_FP80,
+            Type::Fp128 => Self::FP128,
+            _ => return None,
+        })
+    }
+
     /// Whether this is one of the fixed scalars, valid in every table.
     pub fn is_fixed(self) -> bool {
         usize::try_from(self.index).is_ok_and(|index| index < FIXED.len())
@@ -133,9 +152,11 @@ impl std::fmt::Debug for TypeRef {
     }
 }
 
-/// The types of one module, each stored once.
+/// The types of one module, each stored once. The fixed scalars are not stored: they are the
+/// same in every table, so a new table, as a query for the size of one type makes it, is empty.
 #[derive(Clone)]
 pub struct TypeTable {
+    /// The types behind the fixed scalars: that of index `FIXED.len() + i` at `i`.
     types: Vec<Type>,
     indices: HashMap<Type, TypeIndex>,
     #[cfg(debug_assertions)]
@@ -150,14 +171,16 @@ impl Default for TypeTable {
 
 impl std::fmt::Debug for TypeTable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_list().entries(&self.types).finish()
+        f.debug_list()
+            .entries(self.iter().map(|(_, ty)| ty))
+            .finish()
     }
 }
 
 impl TypeTable {
-    /// A table holding the fixed scalars.
+    /// A table holding the fixed scalars only.
     pub fn new() -> Self {
-        let mut table = Self {
+        Self {
             types: Vec::new(),
             indices: HashMap::default(),
             #[cfg(debug_assertions)]
@@ -167,11 +190,7 @@ impl TypeTable {
                     break tag;
                 }
             },
-        };
-        for ty in FIXED {
-            table.intern(ty);
         }
-        table
     }
 
     fn make_ref(&self, index: TypeIndex) -> TypeRef {
@@ -199,10 +218,13 @@ impl TypeTable {
 
     /// The ref of `ty`, added to the table if it is not there yet.
     pub fn intern(&mut self, ty: Type) -> TypeRef {
+        if let Some(fixed) = TypeRef::fixed_type(&ty) {
+            return fixed;
+        }
         if let Some(&index) = self.indices.get(&ty) {
             return self.make_ref(index);
         }
-        let index = TypeIndex::try_from(self.types.len()).expect("type table overflow");
+        let index = TypeIndex::try_from(self.len()).expect("type table overflow");
         self.types.push(ty.clone());
         self.indices.insert(ty, index);
         self.make_ref(index)
@@ -210,31 +232,39 @@ impl TypeTable {
 
     /// The ref of `ty` if the table holds it.
     pub fn lookup(&self, ty: &Type) -> Option<TypeRef> {
-        self.indices.get(ty).map(|&index| self.make_ref(index))
+        TypeRef::fixed_type(ty).or_else(|| self.indices.get(ty).map(|&index| self.make_ref(index)))
     }
 
     pub fn get(&self, r: TypeRef) -> &Type {
         #[cfg(debug_assertions)]
         self.check(r);
-        &self.types[usize::try_from(r.index).expect("type index fits usize")]
+        let index = usize::try_from(r.index).expect("type index fits usize");
+        match FIXED.get(index) {
+            Some(ty) => ty,
+            None => &self.types[index - FIXED.len()],
+        }
     }
 
     /// The number of types, the fixed scalars included.
     pub fn len(&self) -> usize {
-        self.types.len()
+        FIXED.len() + self.types.len()
     }
 
     /// Never true: every table holds the fixed scalars.
     pub fn is_empty(&self) -> bool {
-        self.types.is_empty()
+        false
     }
 
     /// Every type with its ref, in index order.
     pub fn iter(&self) -> impl Iterator<Item = (TypeRef, &Type)> {
-        self.types.iter().enumerate().map(|(index, ty)| {
-            let index = TypeIndex::try_from(index).expect("type table overflow");
-            (self.make_ref(index), ty)
-        })
+        FIXED
+            .iter()
+            .chain(&self.types)
+            .enumerate()
+            .map(|(index, ty)| {
+                let index = TypeIndex::try_from(index).expect("type table overflow");
+                (self.make_ref(index), ty)
+            })
     }
 
     /// The ref in this table of type `r` of table `from`.
@@ -397,5 +427,47 @@ impl std::ops::Index<TypeRef> for TypeTable {
 
     fn index(&self, r: TypeRef) -> &Type {
         self.get(r)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_fixed_scalars_are_in_every_table_without_being_stored() {
+        let mut table = TypeTable::new();
+        assert!(table.types.is_empty());
+        for (index, ty) in FIXED.iter().enumerate() {
+            let r = TypeRef::fixed_type(ty).expect("a fixed scalar");
+            assert_eq!(usize::try_from(r.index()).unwrap(), index);
+            assert_eq!(table.get(r), ty);
+            assert_eq!(table.lookup(ty), Some(r));
+            assert_eq!(table.intern(ty.clone()), r);
+        }
+        assert_eq!(table.len(), FIXED.len());
+        // Other types follow them, scalars that are not fixed among these.
+        for (offset, ty) in [
+            Type::Integer(7),
+            Type::Pointer { address_space: 1 },
+            Type::Array {
+                count: 2,
+                element: TypeRef::I32,
+            },
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(table.lookup(&ty), None);
+            let r = table.intern(ty.clone());
+            assert_eq!(usize::try_from(r.index()).unwrap(), FIXED.len() + offset);
+            assert_eq!(table.get(r), &ty);
+            assert_eq!(table.intern(ty.clone()), r);
+            assert_eq!(table.lookup(&ty), Some(r));
+        }
+        let listed: Vec<_> = table.iter().map(|(r, ty)| (r.index(), ty)).collect();
+        assert_eq!(listed.len(), table.len());
+        assert_eq!(listed[7], (7, &Type::Integer(32)));
+        assert_eq!(listed[FIXED.len()].1, &Type::Integer(7));
     }
 }
