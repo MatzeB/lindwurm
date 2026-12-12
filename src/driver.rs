@@ -11,7 +11,7 @@ use crate::llvm_print::ValuePrinter;
 use crate::{llvm_parse, llvm_transform, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 48] = [
+pub const STAGES: [&str; 49] = [
     "isel.debug_records.detach_debug_records",
     "x86.stack_protector.x86_protect_stack",
     "x86.strength_reduction.x86_strength_reduce",
@@ -54,6 +54,7 @@ pub const STAGES: [&str; 48] = [
     "x86.vzeroupper.x86_insert_vzeroupper",
     "x86.passes.x86_merge_identical_blocks",
     "scheduler.block_layout.layout_blocks",
+    "x86.passes.x86_duplicate_branch_tails",
     "x86.passes.x86_duplicate_jump_targets",
     "x86.false_dependencies.x86_break_false_dependencies",
     "x86.zero_call_used_regs.x86_zero_call_used_registers",
@@ -413,12 +414,16 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                 })?;
                 selection.policy.disambiguation = Some(policy);
             }
-            "--tail-duplication" => {
+            "--tail-duplication" | "--branch-tail-duplication" => {
                 let text = value(&mut iter)?;
                 let limit = text
                     .parse()
                     .map_err(|_| DriverError(format!("{name}: '{text}' is not a number")))?;
-                selection.policy.tail_duplication = Some(limit);
+                if name == "--tail-duplication" {
+                    selection.policy.tail_duplication = Some(limit);
+                } else {
+                    selection.policy.branch_tail_duplication = Some(limit);
+                }
             }
             "--x86-isel-am-protect" => selection.policy.isel_am_protect = Some(true),
             "--no-x86-isel-am-protect" => selection.policy.isel_am_protect = Some(false),
@@ -1902,6 +1907,25 @@ fn run_stage(
             let context = &mut contexts[function];
             crate::x86::block_layout::layout_blocks(context, &mut functions[function], &policy)
                 .map_err(DriverError)?;
+        }
+        "x86.passes.x86_duplicate_branch_tails" => {
+            let mut policy =
+                crate::x86::policy::X86Policy::of_function(&module.functions[function])
+                    .map_err(DriverError)?;
+            overrides.apply(&mut policy);
+            let mir::Module {
+                contexts,
+                functions,
+                ..
+            } = module;
+            let context = &mut contexts[function];
+            crate::x86::tail_duplication::duplicate_branch_tails(
+                context,
+                &mut functions[function],
+                policy.branch_tail_duplication,
+                policy.branch_tail_share,
+            )
+            .map_err(DriverError)?;
         }
         "x86.passes.x86_duplicate_jump_targets" => {
             let mut policy =

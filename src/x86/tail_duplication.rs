@@ -1,10 +1,14 @@
 //! After-allocation tail duplication (Python `scheduler/tail_duplication.py`, `x86/passes.py`):
 //! `x86_duplicate_return_blocks` (the second one, with registers assigned),
-//! `x86_duplicate_indirect_branches` and `x86_duplicate_jump_targets`.
+//! `x86_duplicate_indirect_branches`, `x86_duplicate_branch_tails` and
+//! `x86_duplicate_jump_targets`.
+use crate::graph::block_frequency::compute_block_frequencies;
+use crate::graph::loops::compute_loopinfo;
 use crate::hash::HashMap;
 
 use crate::ir::ssa_construction::SSAConstruct;
 use crate::ir::{BlockId, OperandOwner, ValueId};
+use crate::mir::branch_probability::mir_branch_probabilities;
 use crate::mir::generic::GenericOp;
 use crate::mir::{Context, FunctionProperty, MIFunction};
 use crate::x86::block_layout::forwarding_blocks;
@@ -241,6 +245,94 @@ pub fn duplicate_indirect_branches(
         if cx.block(block).incoming().is_empty()
             && cx.block(block).properties.block_address.is_none()
         {
+            remove_block(cx, block);
+        }
+    }
+    crate::x86::regalloc::support::localize_unallocated_arbitrary(cx, function);
+    Ok(())
+}
+
+/// After layout, copy each small block in a loop that ends in a two-way conditional branch into
+/// the predecessors that jump to it, where it does not come next, and run at least `share` times
+/// as often as it (Python `duplicate_branch_tails`, `x86_duplicate_branch_tails`).
+pub fn duplicate_branch_tails(
+    cx: &mut Context,
+    function: &mut MIFunction,
+    limit: usize,
+    share: f64,
+) -> Result<(), String> {
+    if !function
+        .properties
+        .contains(&FunctionProperty::BlocksLayouted)
+    {
+        return Err("x86_duplicate_branch_tails needs blocks_layouted".into());
+    }
+    if limit == 0 {
+        return Ok(());
+    }
+    let entry = function.entry(cx).expect("an entry block");
+    let blocks = function.blocks(cx).to_vec();
+    let layout: Vec<BlockId> = blocks[..blocks.len().saturating_sub(1)]
+        .iter()
+        .copied()
+        .filter(|&b| !never_reached(cx, b) && !crate::mir::returns_twice::is_dispatch(cx, b))
+        .collect();
+    let following: HashMap<BlockId, BlockId> = layout.windows(2).map(|w| (w[0], w[1])).collect();
+    let forward = forwarding_blocks(cx, function);
+    let loops = compute_loopinfo(
+        entry,
+        |b| cx.predecessors_iter(b),
+        |b| cx.successors_iter(b),
+    );
+    let frequencies =
+        compute_block_frequencies(&loops, &mir_branch_probabilities(cx, function, &loops));
+    for block in blocks {
+        if block == entry
+            || !function.blocks(cx).contains(&block)
+            || cx.block(block).properties.landing_pad
+            || cx.block(block).properties.abnormal_entry
+            || cx.block(block).properties.block_address.is_some()
+            || loops
+                .node_to_loop
+                .get(&block)
+                .is_none_or(|id| loops.loops[id.0].depth == 0)
+            || shape(cx, block) != Some(ControlFlow::Conditional)
+            || cx.block(block).outgoing().len() != 2
+            || cx
+                .block(block)
+                .outgoing()
+                .iter()
+                .any(|&edge| cx.edge(edge).dest == block)
+            || !cx
+                .operation(*cx.block(block).operations().last().unwrap())
+                .results()
+                .is_empty()
+            || instruction_count(cx, block) > limit
+        {
+            continue;
+        }
+        let threshold = share * frequencies.frequency(block);
+        let predecessors: Vec<(BlockId, Vec<Option<ValueId>>)> =
+            jump_predecessors(cx, block, &forward)
+                .into_iter()
+                .filter(|(predecessor, _)| {
+                    frequencies.frequency(*predecessor) >= threshold
+                        // A predecessor that falls into the block saves nothing.
+                        && following.get(predecessor) != Some(&block)
+                })
+                .collect();
+        if predecessors.is_empty() || !clonable(cx, block) {
+            continue;
+        }
+        let contained = self_contained(cx, block);
+        let copies: Vec<(BlockId, HashMap<ValueId, ValueId>)> = predecessors
+            .iter()
+            .map(|(predecessor, values)| (*predecessor, copy_into(cx, block, *predecessor, values)))
+            .collect();
+        if !contained {
+            repair_tail_uses(cx, function, block, &copies);
+        }
+        if cx.block(block).incoming().is_empty() {
             remove_block(cx, block);
         }
     }

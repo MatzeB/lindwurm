@@ -103,6 +103,7 @@ fn parse_arguments(
             | "--early-tail-duplication-frame-frequency"
             | "--no-place-fold"
             | "--tail-duplication"
+            | "--branch-tail-duplication"
             | "--disambiguation"
             | "--scheduler"
             | "--print-analysis"
@@ -239,6 +240,9 @@ fn parse_arguments(
     }
     if explicit_policy.tail_duplication.is_some() {
         options.selection.policy.tail_duplication = explicit_policy.tail_duplication;
+    }
+    if explicit_policy.branch_tail_duplication.is_some() {
+        options.selection.policy.branch_tail_duplication = explicit_policy.branch_tail_duplication;
     }
     if explicit_policy.stack_coloring.is_some() {
         options.selection.policy.stack_coloring = explicit_policy.stack_coloring;

@@ -102,6 +102,11 @@ pub struct X86Policy {
     /// The same after allocation (`x86_duplicate_return_blocks` the second time and
     /// `x86_duplicate_jump_targets`).
     pub tail_duplication: usize,
+    /// After layout, copy a block in a loop that ends in a conditional branch, of at most this
+    /// many instructions with the branch, into the predecessors that jump to it and run at least
+    /// `branch_tail_share` times as often (`x86_duplicate_branch_tails`). 0 copies nothing.
+    pub branch_tail_duplication: usize,
+    pub branch_tail_share: f64,
     /// Keep one copy of blocks that emit the same instructions and lead to the same blocks
     /// (`scheduler/block_merging.py`; `--no-merge-blocks` turns it off).
     pub merge_blocks: bool,
@@ -196,6 +201,8 @@ pub struct PolicyOverrides {
     /// extended values on the x87 stack.
     pub fp80_stack_regions: Option<bool>,
     pub tail_duplication: Option<usize>,
+    /// `--branch-tail-duplication`.
+    pub branch_tail_duplication: Option<usize>,
     /// `--scheduler`: whether the pressure scheduler follows the normal one (the default).
     pub pressure_scheduler: Option<bool>,
     /// `--regalloc-experiment`: default-off allocator alternatives (`legacy-evict`).
@@ -319,6 +326,9 @@ impl PolicyOverrides {
         }
         if let Some(limit) = self.tail_duplication {
             policy.tail_duplication = limit;
+        }
+        if let Some(limit) = self.branch_tail_duplication {
+            policy.branch_tail_duplication = limit;
         }
         if let Some(limit) = self.early_tail_duplication {
             policy.early_tail_duplication = limit;
@@ -496,6 +506,8 @@ impl X86Policy {
             early_tail_duplication: 3,
             early_tail_duplication_frame_frequency: 0.0,
             tail_duplication: 2,
+            branch_tail_duplication: 6,
+            branch_tail_share: 0.25,
             merge_blocks: true,
             layout_ties: LayoutTies::Ladders,
             common_tails: 3,

@@ -30,6 +30,7 @@ count per file and per function; a pass is right when every function is `exact`.
 | `x86.passes.x86_duplicate_return_blocks@2` | `x86/tail_duplication.rs`, `x86/passes.rs` | after allocation; Python's `--stop-after` does not accept the `@2` name, so it is checked with `--from-stage` and through the stage after it |
 | `x86.vzeroupper.x86_insert_vzeroupper` | `x86/vzeroupper.rs` | |
 | `scheduler.block_layout.layout_blocks` | `x86/block_layout.rs` | `loop_alignment` / `function_alignment` from the policy |
+| `x86.passes.x86_duplicate_branch_tails` | `x86/tail_duplication.rs` | `--branch-tail-duplication=N`; conditional tails in loops, after layout |
 | `x86.passes.x86_duplicate_jump_targets` | `x86/tail_duplication.rs` | `--tail-duplication=N` |
 | `x86.false_dependencies.x86_break_false_dependencies` | `x86/false_dependencies.rs` | |
 | `x86.evex.x86_use_evex_forms` | `x86/regalloc/evex.rs` | |
