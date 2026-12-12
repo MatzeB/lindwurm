@@ -286,7 +286,7 @@ fn call_site<'a>(
     let mut operands: Operands<'_> = smallvec![(callee_type, callee)];
     // `(type [attributes] value, ...)`, possibly ending in `...`.
     p.expect("(")?;
-    let mut argument_attributes = Vec::new();
+    let mut argument_attributes = SmallVec::<[Vec<Attribute>; 8]>::new();
     let mut forward_varargs = false;
     if !p.eat_punct(")")? {
         loop {
@@ -356,7 +356,7 @@ fn call_site<'a>(
             return_type,
             argument_types,
             return_attributes,
-            argument_attributes,
+            argument_attributes: exact_list(argument_attributes),
             fast_math,
             tail_kind,
             calling_convention,
@@ -553,13 +553,21 @@ fn attribute_from(
     parse_attribute(types, spelling, line, p.spaces)
 }
 
+/// `list` as a `Vec` without room to spare (`into_vec` leaves room for four elements).
+fn exact_list<const N: usize, T>(list: SmallVec<[T; N]>) -> Vec<T> {
+    let mut exact = Vec::with_capacity(list.len());
+    exact.extend(list);
+    exact
+}
+
 /// The attributes of a parameter, an argument or a return value (Python's
 /// `_maybe_parse_argument_attrs`).
 pub(super) fn parameter_attributes(
     p: &mut Parser<'_>,
     types: &mut TypeTable,
 ) -> PResult<Vec<Attribute>> {
-    let mut attributes = Vec::new();
+    // Collected aside, so that the list kept has no room to spare.
+    let mut attributes = SmallVec::<[Attribute; 4]>::new();
     loop {
         let start = p.start;
         let line = p.line;
@@ -580,7 +588,7 @@ pub(super) fn parameter_attributes(
                 p.skip_group()?;
             }
         } else {
-            return Ok(attributes);
+            return Ok(exact_list(attributes));
         }
         let spelling = p.spelling(start);
         attributes.push(attribute_from(p, types, &spelling, line)?);
@@ -596,10 +604,10 @@ pub(super) fn function_attributes(
     groups: &mut Vec<u64>,
     in_function_header: bool,
 ) -> PResult<Vec<Attribute>> {
-    let mut attributes = Vec::new();
+    let mut attributes = SmallVec::<[Attribute; 4]>::new();
     loop {
         if in_function_header && is_word(p, "align") {
-            return Ok(attributes);
+            return Ok(exact_list(attributes));
         }
         if let Token::AttrGroupId(digits) = p.t {
             groups.push(
@@ -629,7 +637,7 @@ pub(super) fn function_attributes(
                 p.skip_group()?;
             }
         } else {
-            return Ok(attributes);
+            return Ok(exact_list(attributes));
         }
         let spelling = p.spelling(start);
         attributes.push(attribute_from(p, types, &spelling, line)?);

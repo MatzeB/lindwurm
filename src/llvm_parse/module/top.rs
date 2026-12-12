@@ -7,6 +7,7 @@ use super::front::{
 };
 use super::globals::{GlobalDefinition, parse_function_header, parse_global_definition};
 use super::*;
+use crate::llvm_ir::MetadataAttachment;
 use crate::llvm_parse::parser::{PResult, Parser};
 use crate::llvm_parse::scanner::Token;
 
@@ -628,6 +629,7 @@ pub(super) fn parse_module_tokens(
                     let id = graph
                         .append_instruction(block, parsed.opcode, result, parsed.operands.len())
                         .map_err(|err| error(line, format!("{err:?}")))?;
+                    let mut metadata = Vec::with_capacity(parsed.metadata.len());
                     for (kind, spelling) in parsed.metadata {
                         let node = parse_metadata_node(
                             &mut graph,
@@ -635,8 +637,11 @@ pub(super) fn parse_module_tokens(
                             line,
                             &mut pending_metadata_values,
                         )?;
+                        metadata.push(MetadataAttachment { kind, node });
+                    }
+                    if !metadata.is_empty() {
                         graph
-                            .attach_instruction_metadata(id, kind, node)
+                            .set_instruction_metadata(id, metadata)
                             .map_err(|err| error(line, format!("{err:?}")))?;
                     }
                     if parsed.flags != IntegerFlags::default() {

@@ -3290,7 +3290,9 @@ impl Module {
         kind: MetadataName,
         node: MetadataId,
     ) -> Result<(), IrError> {
-        let mut metadata = self.instruction(instruction)?.metadata.clone();
+        let present = &self.instruction(instruction)?.metadata;
+        let mut metadata = Vec::with_capacity(present.len() + 1);
+        metadata.extend_from_slice(present);
         metadata.push(MetadataAttachment { kind, node });
         self.set_instruction_metadata(instruction, metadata)
     }
@@ -3313,7 +3315,9 @@ impl Module {
                 attachment.node,
             );
         }
-        let mut metadata = self.instruction(instruction)?.metadata.clone();
+        let present = &self.instruction(instruction)?.metadata;
+        let mut metadata = Vec::with_capacity(present.len() + 1);
+        metadata.extend_from_slice(present);
         metadata.push(attachment.clone());
         self.set_instruction_metadata_scoped(instruction, metadata)
     }
