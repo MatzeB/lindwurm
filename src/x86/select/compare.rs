@@ -1375,6 +1375,21 @@ impl Selector<'_> {
         }
         match GenericOp::from_id(self.cx.opcode(owner)) {
             Some(GenericOp::Icmp | GenericOp::Fcmp | GenericOp::Load) => true,
+            Some(GenericOp::Trunc) => {
+                // `trunc nuw` promises a source of 0 or 1, and a source known to be one (a bool
+                // loaded with range [0,2), a zext of i1) keeps the bits above bit 0 clear too:
+                // `test r, r` as LLVM, not `test $1`. Only for a source of a byte or more: the
+                // carrier of a narrower one may hold other bits in the rest of its low byte.
+                let source = matchers::data_inputs(self.cx, owner)[0];
+                let nuw = match matchers::generic(self.cx, owner) {
+                    GenericProps::Cast(record) => {
+                        record.flags.0 & crate::isel::simplify::context::FLAG_NUW != 0
+                    }
+                    _ => false,
+                };
+                matchers::integer_bits(self.cx, source) >= 8
+                    && (nuw || self.integer_zero_or_one(source, depth + 1))
+            }
             Some(GenericOp::Freeze | GenericOp::And | GenericOp::Or | GenericOp::Xor) => {
                 matchers::data_inputs(self.cx, owner)
                     .into_iter()
@@ -1392,6 +1407,33 @@ impl Selector<'_> {
             }
             _ => false,
         }
+    }
+
+    /// Whether the integer `value` is 0 or 1: a load or result with range metadata within [0,2),
+    /// a zext of such a value or of a 0/1 boolean, or an integer whose bounds say so.
+    fn integer_zero_or_one(&self, value: ValueId, depth: u32) -> bool {
+        let Some(owner) = matchers::defining_op(self.cx, value) else {
+            return false;
+        };
+        if depth > 4 {
+            return false;
+        }
+        if let Some(ranges) = matchers::range_bounds(self.cx, owner)
+            && !ranges.is_empty()
+            && ranges
+                .chunks(2)
+                .all(|pair| 0 <= pair[0] && pair[0] < pair[1] && pair[1] <= 2)
+        {
+            return true;
+        }
+        if GenericOp::from_id(self.cx.opcode(owner)) == Some(GenericOp::Zext) {
+            let source = matchers::data_inputs(self.cx, owner)[0];
+            if matchers::value_type(self.cx, source) == LlvmType::Integer(1) {
+                return self.zero_or_one(source, depth + 1);
+            }
+            return self.integer_zero_or_one(source, depth + 1);
+        }
+        crate::isel::generic_analysis::bounds::unsigned_upper_bound(self.cx, value) <= 1
     }
 
     /// The flags of `bt`: the carry flag holds the tested bit.
