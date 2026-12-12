@@ -5,9 +5,60 @@
 //! With the `heap_stats` feature the allocator also counts, for the heap report of
 //! `LLPARSE_TIMING` (doc/mir_layout.md).
 
+use std::alloc::{GlobalAlloc, Layout};
+use tikv_jemallocator::Jemalloc;
+
 #[cfg(not(feature = "heap_stats"))]
 #[global_allocator]
-static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+static GLOBAL: Moving = Moving;
+
+/// jemalloc, except that a reallocation between small sizes allocates, copies and frees. A
+/// growing vector or table changes its size class each time, so that jemalloc has to move the
+/// block too, but it goes there on a slow path that costs several times as much as an allocation
+/// and a free, which its thread cache serves.
+struct Moving;
+
+/// The largest size moved here. jemalloc may extend a larger block in place, and copying one
+/// costs more than its slow path does.
+const LARGEST_MOVED: usize = 16 << 10;
+
+// SAFETY: `alloc`, `alloc_zeroed` and `dealloc` are jemalloc's, and so is `realloc` for large
+// sizes. For small ones it does what `GlobalAlloc::realloc` specifies, and does by default:
+// - The caller promises that `size` is not zero and that, rounded up to `layout.align()`, it does
+//   not overflow `isize`, so the layout of the new block is valid.
+// - Both blocks are live and the new one was just allocated, so they do not overlap, and the
+//   bytes copied, the smaller of the two sizes, are within both.
+// - The old block came from this allocator with `layout`, which is from jemalloc in every case,
+//   and is freed once, after the copy. If there is no new block it stays valid and null is
+//   returned.
+unsafe impl GlobalAlloc for Moving {
+    #[inline]
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        unsafe { Jemalloc.alloc(layout) }
+    }
+    #[inline]
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        unsafe { Jemalloc.alloc_zeroed(layout) }
+    }
+    #[inline]
+    unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
+        unsafe { Jemalloc.dealloc(block, layout) }
+    }
+    #[inline]
+    unsafe fn realloc(&self, block: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        if size > LARGEST_MOVED || layout.size() > LARGEST_MOVED {
+            return unsafe { Jemalloc.realloc(block, layout, size) };
+        }
+        unsafe {
+            let moved = Jemalloc.alloc(Layout::from_size_align_unchecked(size, layout.align()));
+            if !moved.is_null() {
+                std::ptr::copy_nonoverlapping(block, moved, layout.size().min(size));
+                Jemalloc.dealloc(block, layout);
+            }
+            moved
+        }
+    }
+}
 
 #[cfg(feature = "heap_stats")]
 #[global_allocator]
@@ -17,13 +68,13 @@ static GLOBAL: heap_stats::Counting = heap_stats::Counting;
 /// Only for measuring: every allocation updates shared counters.
 #[cfg(feature = "heap_stats")]
 pub(crate) mod heap_stats {
+    use super::Moving;
     use std::alloc::{GlobalAlloc, Layout};
     use std::cell::Cell;
     use std::collections::HashMap;
     use std::fmt::Write;
     use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
     use std::sync::{Mutex, OnceLock};
-    use tikv_jemallocator::Jemalloc;
 
     static LIVE_BYTES: AtomicUsize = AtomicUsize::new(0);
     /// The largest `LIVE_BYTES` since the innermost [`measure`] in progress began.
@@ -54,7 +105,7 @@ pub(crate) mod heap_stats {
         }
     }
 
-    /// The allocator of the crate with this feature: jemalloc, counted.
+    /// The allocator of the crate with this feature: the one without it, counted.
     pub struct Counting;
 
     fn added(size: usize) {
@@ -72,17 +123,18 @@ pub(crate) mod heap_stats {
         LIVE_BY_CLASS[class_of(size)].fetch_sub(1, Relaxed);
     }
 
-    // SAFETY: every call goes to jemalloc unchanged; the counters do not touch the memory.
+    // SAFETY: every call goes to `Moving` unchanged; the counters do not touch the memory. A
+    // reallocation counts as one allocation however `Moving` serves it.
     unsafe impl GlobalAlloc for Counting {
         unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-            let block = unsafe { Jemalloc.alloc(layout) };
+            let block = unsafe { Moving.alloc(layout) };
             if !block.is_null() {
                 added(layout.size());
             }
             block
         }
         unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-            let block = unsafe { Jemalloc.alloc_zeroed(layout) };
+            let block = unsafe { Moving.alloc_zeroed(layout) };
             if !block.is_null() {
                 added(layout.size());
             }
@@ -90,10 +142,10 @@ pub(crate) mod heap_stats {
         }
         unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
             removed(layout.size());
-            unsafe { Jemalloc.dealloc(block, layout) }
+            unsafe { Moving.dealloc(block, layout) }
         }
         unsafe fn realloc(&self, block: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-            let moved = unsafe { Jemalloc.realloc(block, layout, size) };
+            let moved = unsafe { Moving.realloc(block, layout, size) };
             if !moved.is_null() {
                 removed(layout.size());
                 added(size);
