@@ -2104,12 +2104,39 @@ def _call_reloads(ctx: RegAllocContext, function: MIFunction) -> None:
         block: (set(), {}) for block in blocks
     }
     order = list(reversed(_cfg_rpo(function.entry())))
+    local_reads = {
+        block: _reads_before_call(ctx, block, entries, None) for block in order
+    }
+    # A call cuts off every successor read. For the other blocks, successor
+    # reads survive unless a definition in this block shadows them.
+    definitions = {
+        block: {
+            *block.arguments,
+            *(result for op in block.operations for result in op.results),
+        }
+        for block in order
+        if not any(op.name.has_trait(IS_CALL) for op in block.operations)
+    }
     # The weights converge only in the limit around a loop; the sets of
     # values do not depend on them.
     for _ in range(_CALL_RELOAD_ROUNDS):
         changed = False
         for block in order:
-            reads = _reads_before_call(ctx, block, entries, None)
+            local, local_weights = local_reads[block]
+            defined = definitions.get(block)
+            if defined is None:
+                reads = local, local_weights
+            else:
+                incoming, weights = _successor_reload_reads(ctx, block, entries)
+                incoming.difference_update(defined)
+                incoming.update(local)
+                weights = {
+                    value: weight
+                    for value, weight in weights.items()
+                    if value not in defined
+                }
+                weights.update(local_weights)
+                reads = incoming, weights
             old_reads, old_weights = entries[block]
             if reads[0] != old_reads or any(
                 abs(weight - old_weights.get(value, 0.0)) > 1e-6 * (1.0 + weight)
@@ -2161,6 +2188,26 @@ def _reachable_blocks(
 _CALL_RELOAD_ROUNDS = 16
 
 
+def _successor_reload_reads(
+    ctx: RegAllocContext,
+    block: Block,
+    entries: dict[Block, tuple[set[Value], dict[Value, float]]],
+) -> tuple[set[Value], dict[Value, float]]:
+    reads: set[Value] = set()
+    in_register: dict[Value, float] = {}
+    weight = _weight(ctx, block)
+    for edge in block.outs:
+        later, later_in_register = entries[edge.dest]
+        reads |= later
+        dest_weight = _weight(ctx, edge.dest)
+        share = _edge_weight(ctx, edge) / dest_weight if dest_weight > 0 else 0.0
+        for value, reload_weight in later_in_register.items():
+            in_register[value] = in_register.get(value, 0.0) + reload_weight * share
+    for value, reload_weight in in_register.items():
+        in_register[value] = min(reload_weight, weight)
+    return reads, in_register
+
+
 def _reads_before_call(
     ctx: RegAllocContext,
     block: Block,
@@ -2178,19 +2225,12 @@ def _reads_before_call(
     reload runs at the first such read on each path: in this block at its
     weight, after it as often as the successors' reloads run through the
     edges from here."""
-    reads: set[Value] = set()
-    in_register: dict[Value, float] = {}
+    reads: set[Value]
+    in_register: dict[Value, float]
+    reads, in_register = _successor_reload_reads(ctx, block, entries)
     weight = _weight(ctx, block)
     for edge in block.outs:
-        later, later_in_register = entries[edge.dest]
-        reads |= later
         reads.update(operand.value for operand in edge.operands)
-        dest_weight = _weight(ctx, edge.dest)
-        share = _edge_weight(ctx, edge) / dest_weight if dest_weight > 0 else 0.0
-        for value, reload_weight in later_in_register.items():
-            in_register[value] = in_register.get(value, 0.0) + reload_weight * share
-    for value, reload_weight in in_register.items():
-        in_register[value] = min(reload_weight, weight)
     operations = block.operations
     for index in range(len(operations) - 1, -1, -1):
         operation = operations[index]
