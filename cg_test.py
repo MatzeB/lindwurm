@@ -1093,11 +1093,20 @@ def _watched_rewrites(args: argparse.Namespace) -> Iterator[None]:
     print_rewrite_limits(debug, sys.stderr)
 
 
+# Analyses recurse along the values of a program: a description of a sum in
+# `llvm_analysis/recurrence.py` takes four frames per merge it goes through, and
+# generated serializers have hundreds of merges in a row. Calls between Python
+# functions take no C stack since Python 3.12, so the limit is only there to
+# stop a recursion without end.
+RECURSION_LIMIT = 100_000
+
+
 def main(argv: list[str] | None = None) -> None:
     """Run the driver on `argv`, or on the command line without one.
 
     Failures raise `SystemExit`, as from the command line.
     """
+    sys.setrecursionlimit(max(sys.getrecursionlimit(), RECURSION_LIMIT))
     if argv is None:
         argv = sys.argv[1:]
     parser = argparse.ArgumentParser()
