@@ -482,11 +482,10 @@ impl<'m> LoopRecurrences<'m> {
         }
         state.cache.insert(key, result.clone());
         state.made.push(key);
-        if !state.pending.is_empty() {
+        if !state.pending.is_empty() && !reads.is_empty() {
+            // One that read no phi under analysis stays, whatever they become.
             state.provisional.push(key);
-            if !reads.is_empty() {
-                state.reads.insert(key, reads);
-            }
+            state.reads.insert(key, reads);
         }
         Ok(result)
     }

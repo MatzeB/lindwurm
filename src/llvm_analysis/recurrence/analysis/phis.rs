@@ -64,7 +64,7 @@ impl LoopRecurrences<'_> {
             {
                 state.reads.remove(&provisional);
                 state.cache.remove(&provisional);
-            } else if !state.pending.is_empty() {
+            } else {
                 state.provisional.push(provisional);
             }
         }
