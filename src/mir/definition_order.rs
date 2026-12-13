@@ -17,7 +17,8 @@
 //! It is the order a dump shows ([`printed_operations`]). A pass whose result follows the order
 //! in which it visits operations puts the lists into it first
 //! ([`sort_into_definition_order`]), so that it does the same before and after a dump was read
-//! back.
+//! back. The incoming edges of a block are in no order either, but that in which they were made;
+//! [`sort_incoming_edges`] puts them into the order of their sources.
 use smallvec::SmallVec;
 
 use crate::hash::{HashMap, HashSet};
@@ -153,6 +154,15 @@ pub fn sort_into_definition_order(cx: &mut Context, function: &MIFunction) {
     for block in blocks {
         cx.reorder_operations(block, order.remove(&block).expect("a block"));
     }
+}
+
+/// Order the incoming edges of each of a function's blocks by their sources, in the order of the
+/// blocks, and by their place there. A pass that visits predecessors and whose result follows that
+/// order sorts them first: a pass that splits a block or moves an edge changes it, and reading a dump
+/// gives this one.
+pub fn sort_incoming_edges(cx: &mut Context, function: &MIFunction) {
+    let blocks = function.blocks(cx).to_vec();
+    cx.sort_incoming_edges(&blocks);
 }
 
 /// The operations of each block in the order a dump shows them: that of the lists once the

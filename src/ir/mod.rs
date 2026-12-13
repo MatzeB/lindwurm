@@ -684,6 +684,20 @@ impl<T, B> Context<T, B> {
         );
         self.block_data[block.0].operations = order;
     }
+    /// Order the incoming edges of each of `blocks` by their sources, in the order of `blocks`, and
+    /// by their place there. All their edges must come from `blocks`.
+    pub fn sort_incoming_edges(&mut self, blocks: &[BlockId]) {
+        for &block in blocks {
+            self.block_data[block.0].ins.clear();
+        }
+        for &block in blocks {
+            for index in 0..self.block_data[block.0].outs.len() {
+                let edge = self.block_data[block.0].outs[index];
+                let dest = self.edge(edge).dest;
+                self.block_data[dest.0].ins.push(edge);
+            }
+        }
+    }
     /// Put `block`, the last block of `region`, in front of the block before it.
     pub fn move_last_block_back(&mut self, region: RegionId, block: BlockId) {
         let blocks = &mut self.regions[region.0].blocks;

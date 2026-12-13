@@ -539,3 +539,21 @@ fn replace_block_arguments_as_one_by_one() {
         assert!(errors.is_empty(), "seed {seed}: {errors:?}");
     }
 }
+
+#[test]
+fn incoming_edges_take_the_order_of_their_sources() {
+    let mut c = Context::<&str>::new();
+    let r = c.create_region(None);
+    let a = c.add_block(r, "entry", ());
+    let b = c.add_block(r, "middle", ());
+    let exit = c.add_block(r, "exit", ());
+    c.add_operation(b, terminator(), ());
+    c.add_operation(a, terminator(), ());
+    let last = c.add_successor(b, exit, &[]);
+    let first = c.add_successor(a, exit, &[]);
+    let second = c.add_successor(a, exit, &[]);
+    assert_eq!(c.block(exit).incoming(), [last, first, second]);
+    c.sort_incoming_edges(&[a, b, exit]);
+    assert_eq!(c.block(exit).incoming(), [first, second, last]);
+    assert!(c.verify_region(r, VerifyOptions::default()).is_empty());
+}

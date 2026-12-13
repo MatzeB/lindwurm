@@ -354,6 +354,9 @@ pub fn select_x86_instructions(
         }
     };
     split_undefined_reads(context, source);
+    // Selection enters the blocks from their successors: the order of the edges is that of the
+    // blocks it makes.
+    crate::mir::definition_order::sort_incoming_edges(context, source);
     let mut selector = Selector::begin(context, source, policy, convention, layout, data.as_ref());
     if selector.policy.isel_am_latency_folds {
         selector.latency_folds = selector.latency_address_folds();
