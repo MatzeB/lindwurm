@@ -326,8 +326,6 @@ func @f16c_narrow_ret {
 // f16c_narrow_ret:
 // 	.cfi_startproc
 // 	vcvtps2ph	$4, %xmm0, %xmm0
-// 	vmovd	%xmm0, %eax
-// 	vmovd	%eax, %xmm0
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -445,9 +443,7 @@ func @soft_ext8 {
 // 	subq	$24, %rsp
 // 	.cfi_def_cfa_offset 48
 // 	movups	(%rsi), %xmm0
-// 	movd	%xmm0, %eax
 // 	movups	%xmm0, (%rsp)
-// 	movd	%eax, %xmm0
 // 	movq	%rdi, %rbx
 // 	callq	__extendhfsf2@PLT
 // 	movss	%xmm0, (%rbx)
@@ -517,8 +513,6 @@ func @soft_trunc8 {
 // 	.cfi_def_cfa_offset 48
 // 	movq	%rsi, %rbx
 // 	callq	__truncsfhf2@PLT
-// 	movd	%xmm0, %eax
-// 	movd	%eax, %xmm0
 // 	movups	%xmm0, (%rsp)
 // 	movss	4(%rbx), %xmm0
 // 	callq	__truncsfhf2@PLT

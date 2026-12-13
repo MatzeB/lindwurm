@@ -6,11 +6,11 @@ declare void @llvm.masked.scatter.v16i32.v16p0(<16 x i32>, <16 x ptr>, <16 x i1>
 declare void @llvm.masked.scatter.v4i64.v4p0(<4 x i64>, <4 x ptr>, <4 x i1>)
 declare void @scatter_dwords(ptr, ptr, ptr) #0
 declare void @scatter_qwords(ptr, ptr) #0
-attributes #0 = { "target-cpu"="x86-64-v4" }
+attributes #0 = { "min-legal-vector-width"="0" "target-cpu"="x86-64-v4" }
 }
 g = import generic
 func @scatter_dwords {
-  attributes "target-cpu"="x86-64-v4"
+  attributes "min-legal-vector-width"="0" "target-cpu"="x86-64-v4"
   ^entry(%0:state, %base:llvm<ptr>, %offsets:llvm<ptr>, %data:llvm<ptr>):
     %index:llvm<<16 x i64>>, %1:state = g.load [align=8] %offsets, %0
     %value:llvm<<16 x i32>>, %2:state = g.load [align=4] %data, %0
@@ -48,7 +48,7 @@ func @scatter_dwords {
 // 	.cfi_endproc
 // ```
 func @scatter_qwords {
-  attributes "target-cpu"="x86-64-v4"
+  attributes "min-legal-vector-width"="0" "target-cpu"="x86-64-v4"
   ^entry(%0:state, %base:llvm<ptr>, %offsets:llvm<ptr>):
     %index:llvm<<4 x i64>>, %1:state = g.load [align=8] %offsets, %0
     %2:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 7, i64 999, i64 13, i64 42>"]

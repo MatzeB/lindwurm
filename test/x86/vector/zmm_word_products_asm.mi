@@ -12,7 +12,7 @@ declare void @dot_reversed(ptr, ptr, ptr) #0
 declare i32 @dot_product_prefer256(ptr, ptr) #1
 declare i32 @dot_product_avx2(ptr, ptr) #2
 attributes #0 = { nounwind "target-cpu"="znver4" }
-attributes #1 = { nounwind "target-cpu"="skylake-avx512" }
+attributes #1 = { nounwind "min-legal-vector-width"="0" "target-cpu"="skylake-avx512" }
 attributes #2 = { nounwind "target-cpu"="znver2" }
 }
 g = import generic
@@ -201,7 +201,7 @@ func @dot_reversed {
 // 	.quad	1
 // ```
 func @dot_product_prefer256 {
-  attributes nounwind "target-cpu"="skylake-avx512"
+  attributes nounwind "min-legal-vector-width"="0" "target-cpu"="skylake-avx512"
   ^entry(%0:state, %t:llvm<ptr>, %w:llvm<ptr>):
     %a:llvm<<32 x i16>>, %1:state = g.load [align=2] %t, %0
     %b:llvm<<32 x i16>>, %2:state = g.load [align=2] %w, %0

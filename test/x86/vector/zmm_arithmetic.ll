@@ -151,4 +151,4 @@ define void @reversed_wide(ptr %p, ptr %out) #0 {
 }
 
 attributes #0 = { nounwind "target-cpu"="znver4" }
-attributes #1 = { nounwind "target-cpu"="skylake-avx512" }
+attributes #1 = { nounwind "min-legal-vector-width"="0" "target-cpu"="skylake-avx512" }

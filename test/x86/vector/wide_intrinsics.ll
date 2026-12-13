@@ -30,4 +30,4 @@ define void @wide_pternlog_d(ptr %out, ptr %first, ptr %second, ptr %third) #0 {
   ret void
 }
 
-attributes #0 = { "target-features"="+avx512f,+avx512vl,+vpclmulqdq,+prefer-256-bit" }
+attributes #0 = { "min-legal-vector-width"="0" "target-features"="+avx512f,+avx512vl,+vpclmulqdq,+prefer-256-bit" }

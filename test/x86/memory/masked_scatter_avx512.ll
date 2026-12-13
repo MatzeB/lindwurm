@@ -19,4 +19,4 @@ define void @scatter_qwords(ptr %base, ptr %offsets) #0 {
   ret void
 }
 
-attributes #0 = { "target-cpu"="x86-64-v4" }
+attributes #0 = { "min-legal-vector-width"="0" "target-cpu"="x86-64-v4" }

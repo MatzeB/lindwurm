@@ -18,7 +18,7 @@ declare void @start_across_call(ptr, i32, ptr) #0
 declare void @byte_quarters(ptr, ptr) #0
 declare void @reversed_wide(ptr, ptr) #0
 attributes #0 = { nounwind "target-cpu"="znver4" }
-attributes #1 = { nounwind "target-cpu"="skylake-avx512" }
+attributes #1 = { nounwind "min-legal-vector-width"="0" "target-cpu"="skylake-avx512" }
 }
 g = import generic
 func @fma_chain {
@@ -199,7 +199,7 @@ func @spills {
 // 	retq
 // ```
 func @fma_chain_prefer256 {
-  attributes nounwind "target-cpu"="skylake-avx512"
+  attributes nounwind "min-legal-vector-width"="0" "target-cpu"="skylake-avx512"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %c:llvm<ptr>, %d:llvm<ptr>, %out:llvm<ptr>):
     %va:llvm<<8 x double>>, %1:state = g.load [align=8] %a, %0
     %vb:llvm<<8 x double>>, %2:state = g.load [align=8] %b, %0

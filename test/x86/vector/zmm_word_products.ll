@@ -117,5 +117,5 @@ define i32 @dot_product_avx2(ptr %t, ptr %w) #2 {
 }
 
 attributes #0 = { nounwind "target-cpu"="znver4" }
-attributes #1 = { nounwind "target-cpu"="skylake-avx512" }
+attributes #1 = { nounwind "min-legal-vector-width"="0" "target-cpu"="skylake-avx512" }
 attributes #2 = { nounwind "target-cpu"="znver2" }
