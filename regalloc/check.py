@@ -624,7 +624,10 @@ class _Checker:
                     self.rematerialized(operation, state)
                     continue
                 for result in operation.results:
-                    if _is_register_value(result):
+                    # Not _is_register_value(): an ARBITRARY read in several
+                    # places looks uncommitted once only its spill store,
+                    # beside it, reads it.
+                    if result in snapshot.definitions:
                         self.kill(state, result)
                         state[result] = frozenset((result,))
                 continue
@@ -641,7 +644,7 @@ class _Checker:
                 if check:
                     self.check_replacement(operation, replaced, state)
                 for result in operation.results:
-                    if _is_register_value(result):
+                    if result in snapshot.definitions:
                         self.kill(state, result)
                         state[result] = frozenset((result,))
                 continue

@@ -1,0 +1,66 @@
+// RUN: --run-pass=x86.regalloc.x86_allocate_registers --check-regalloc
+// Two reads of one ARBITRARY value, so that it is committed: both have to
+// see the same bits. The inline assembly overwrites every register, so the
+// value waits in a slot, and its only reader left is the store beside it.
+// It looks uncommitted now, but --check-regalloc goes by what it was before
+// allocation and finds it in the slot (Protobuf's PrintField and
+// SuggestFieldNumbers; doc/regalloc_check.md).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @twice()
+}
+g = import generic
+x = import x86
+func @twice scheduled {
+  ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+    %8:x.gr64 = g.arbitrary [x.gr64]
+    %9:state, %10:x.rax = x.INLINEASM ["", ("r1:64"), 0x1fb0000fc0000000000000000000000000000067e000000000001ffff80000be000000003c0000fc] %0:state
+    x.JMP_1
+    > ^reads %9, %10
+  ^reads(%24:state, %25:x.gr64):
+    %11:x.gr64 = x.LEA64r [(#0,#1,2)] %25:x.gr64, %8:x.gr64
+    %12:x.gr64 = x.LEA64r [(#0,#1,4)] %11:x.gr64, %8:x.gr64
+    x.RET64
+    > ^exit %24, %12, %1, %2, %3, %4, %5, %6, %7
+  ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+}
+// ```output
+// func @twice scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+//     %8:state = g.frame_setup %0:state
+//     %9:x.gr64[x.rax] = g.arbitrary [x.gr64]
+//     %10:state = x.MOV64mr [stack] %8:state, %7:x.gr64
+//     %11:state = x.MOV64mr [stack.0] %8:state, %6:x.gr64
+//     %12:state = x.MOV64mr [stack.1] %8:state, %5:x.gr64
+//     %13:state = x.MOV64mr [stack.2] %8:state, %4:x.gr64
+//     %14:state = x.MOV64mr [stack.3] %8:state, %3:x.gr64
+//     %15:state = x.MOV64mr [stack.4] %8:state, %2:x.gr64
+//     %16:state = x.MOV64mr [stack.5] %8:state, %9:x.gr64
+//     %17:state, %18:x.rax = x.INLINEASM ["", ("r1:64"), 0x1fb0000fc0000000000000000000000000000067e000000000001ffff80000be000000003c0000fc] %0:state
+//     x.JMP_1
+//     > ^reads %17, %18
+//   ^reads(%19:state, %20:x.gr64[x.rax]):
+//     %21:state, %22:x.gr64[x.rcx] = x.MOV64rm [stack.5] %8:state
+//     %23:x.gr64[x.rax] = x.LEA64r [(#0,#1,2)] %20:x.gr64, %22:x.gr64
+//     %24:x.gr64[x.rax] = x.LEA64r [(#0,#1,4)] %23:x.gr64, %22:x.gr64
+//     %25:state, %26:x.gr64[x.rbx] = x.MOV64rm [stack.4] %8:state
+//     %27:state, %28:x.gr64[x.rbp] = x.MOV64rm [stack.3] %8:state
+//     %29:state, %30:x.gr64[x.r12] = x.MOV64rm [stack.2] %8:state
+//     %31:state, %32:x.gr64[x.r13] = x.MOV64rm [stack.1] %8:state
+//     %33:state, %34:x.gr64[x.r14] = x.MOV64rm [stack.0] %8:state
+//     %35:state, %36:x.gr64[x.r15] = x.MOV64rm [stack] %8:state
+//     x.RET64
+//     > ^exit %19, %24, %1, %26, %28, %30, %32, %34, %36
+//   ^exit(%37:state, %38:x.rax, %39:x.rsp, %40:x.rbx, %41:x.rbp, %42:x.r12, %43:x.r13, %44:x.r14, %45:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=direct
+//     stack.0: size=8, align=8, does_not_escape=true, model=direct
+//     stack.1: size=8, align=8, does_not_escape=true, model=direct
+//     stack.2: size=8, align=8, does_not_escape=true, model=direct
+//     stack.3: size=8, align=8, does_not_escape=true, model=direct
+//     stack.4: size=8, align=8, does_not_escape=true, model=direct
+//     stack.5: size=8, align=8, does_not_escape=true, model=direct
+//   }
+// }
+// ```

@@ -98,6 +98,14 @@ name. So the definition of an original value, and the entry into the block of
 an original argument, removes that value from every location that held it.
 Values of rematerializable operations are exempt: every instance is the same.
 
+### ARBITRARY values
+
+An ARBITRARY value with several readers is committed: an ordinary value, and
+all its reads see the same bits (doc/arbitrary_and_undef.md). Whether it is
+one follows from its uses, which allocation changes: reloads take the reads
+over, and the only reader left is the store beside the definition. The check
+therefore goes by the snapshot, not by the uses it finds.
+
 ### Equal block arguments
 
 Two original values can be one: a block argument that every edge passes

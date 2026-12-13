@@ -13,6 +13,7 @@ from cg_test import CGContext, cg_function
 from ir.ir import Block, Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from llvm_parse.parser import parse
+from mir.arbitrary import ARBITRARY
 from mir.mifunction import MIFunction
 from passes.run import PassRunContext, pass_name
 from regalloc.check import (
@@ -21,10 +22,15 @@ from regalloc.check import (
     Transfer,
     ValueFlowSnapshot,
     check_value_flow,
+    snapshot_value_flow,
 )
+from x86.parse import parse_mir
 from x86.regalloc import VALUE_FLOW_HOOKS, x86_allocate_registers
 
 SPILL = Path(__file__).parent.parent / "x86/regalloc/spill.ll"
+ARBITRARY_VALUE = (
+    Path(__file__).parent.parent / "x86/regalloc/regalloc_check_arbitrary.mi"
+)
 INDIRECTBR = Path(__file__).parent.parent / "x86/conditions/indirectbr.ll"
 
 
@@ -101,6 +107,26 @@ def test_missing_spill_store_is_reported() -> None:
     assert errors
     assert "holding nothing known" in errors[0]
     assert "no store to the slot on the path" in "\n".join(errors)
+
+
+def test_missing_store_of_an_arbitrary_value_is_reported() -> None:
+    """Read twice, an ARBITRARY value has to reach both reads, although only
+    its spill store reads it after allocation."""
+    with ARBITRARY_VALUE.open(encoding="utf-8") as source:
+        (function,) = parse_mir(source).functions
+    snapshot = snapshot_value_flow(function, VALUE_FLOW_HOOKS)
+    x86_allocate_registers(function)
+    assert check_value_flow(function, snapshot, VALUE_FLOW_HOOKS) == []
+    (store,) = (
+        op
+        for op in _operations(function)
+        if isinstance(kind := VALUE_FLOW_HOOKS.classify(op), SlotStore)
+        and op.operands[kind.operand].value.owner.name is ARBITRARY
+    )
+    invalidate_operation(store)
+    (error, *_) = check_value_flow(function, snapshot, VALUE_FLOW_HOOKS)
+    assert "holding nothing known" in error
+    assert "no store to the slot on the path" in error
 
 
 def test_exchanged_operands_are_reported() -> None:
