@@ -652,9 +652,9 @@ const NO_EFFECT: &[&str] = &[
     "presplitcoroutine",
     "cfi-canonical-jump-table",
     "device-init",
-    "dontcall-error",
-    "dontcall-warn",
     "instcombine-no-verify-fixpoint",
+    // PassBuilder inserts the pre-inlining hooks while optimizing IR.
+    // TargetPassConfig owns the distinct *-inlined spellings.
     "instrument-function-entry",
     "instrument-function-exit",
     "memprof",
@@ -1124,6 +1124,8 @@ mod tests {
             "denormal-fp-math",
             "denormal-fp-math-f32",
             "denormal_fpenv",
+            "dontcall-error",
+            "dontcall-warn",
             "fentry-call",
             "instrument-function-entry-inlined",
             "instrument-function-exit-inlined",
