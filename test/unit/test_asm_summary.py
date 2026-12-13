@@ -159,9 +159,21 @@ f: # @f
         summary.summary_rows(summary.summarize(dynamic))
     )
     assert summary.summarize(static)["f"].fp_function
-    assert summary.summarize([instruction("movq (%rbp), %rax")])["f"].fp_function
-    assert not summary.summarize([instruction("lea (%rbp), %rax")])["f"].fp_function
-    assert not summary.summarize([instruction("movq (%rsp), %rax")])["f"].fp_function
+
+
+def test_frame_pointer_requires_stack_pointer_setup() -> None:
+    for text in ("movq %rsp, %rbp", "mov %esp,%ebp", "leaq 0x20(%rsp), %rbp"):
+        assert summary.summarize([instruction(text, count=0)])["f"].fp_function
+    for text in (
+        "movq (%rbp), %rax",
+        "movzbl (%rbp,%rdi), %eax",
+        "lea (%rbp), %rax",
+        "movq (%rsp), %rax",
+        "movq 8(%rsp), %rbp",
+        "lea (%rsp,%rdi), %rbp",
+        "movq %rbp, %rsp",
+    ):
+        assert not summary.summarize([instruction(text)])["f"].fp_function
 
 
 def test_branch_coverage_and_json_totals() -> None:

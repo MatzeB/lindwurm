@@ -26,8 +26,8 @@ instructions/explicit memory operands, not bytes, cycles, or proven spills:
   not inferred direction; conditional_unrecorded reports missing coverage.
 * lea is address calculation. vector means an xmm/ymm/zmm operand or vzero*;
   scalar SSE instructions are included, so this is not a SIMD-lane count.
-* fp_function is an unweighted display heuristic: rbp-based data access or
-  adjacent push rbp; mov rsp,rbp. It does not alter stack categorization.
+* fp_function records whether the function sets a frame pointer from the
+  stack pointer. Individual rbp/ebp access counts remain separate.
 * padding: alignment no-ops (`is_padding()`); of the other classes only
   instructions includes them. bytes: the weighted encoded length of the
   other instructions, where the rows carry one (objdump's, not assembly's);
@@ -527,36 +527,38 @@ class FunctionStats:
         self.fp_function |= other.fp_function
 
 
+def _sets_frame_pointer(row: Instruction) -> bool:
+    mnemonic = scalar_mnemonic(row.mnemonic)
+    if mnemonic not in ("mov", "lea"):
+        return False
+    source, sep, destination = row.operands.partition(",")
+    if not sep or (destination := destination.strip()) not in ("%rbp", "%ebp"):
+        return False
+    stack_pointer = "%rsp" if destination == "%rbp" else "%esp"
+    source = source.strip()
+    if mnemonic == "mov":
+        return source == stack_pointer
+    return (
+        re.fullmatch(
+            rf"(?:[+-]?(?:0x[0-9a-fA-F]+|[0-9]+))?\(\s*{stack_pointer}\s*\)", source
+        )
+        is not None
+    )
+
+
 def summarize(
     rows: Iterable[Instruction | tuple[str, int, int, str, str, str]],
 ) -> dict[str, FunctionStats]:
     functions: dict[str, FunctionStats] = {}
-    previous: dict[str, Instruction] = {}
     for value in rows:
         row = value if isinstance(value, Instruction) else Instruction(*value)
         summary = functions.setdefault(row.function, FunctionStats())
         categories = classify(row)
         summary.counts.update(categories)
         summary.opcodes[row.mnemonic] += row.count
-        # Inspect addressing even for an unexecuted row: this is a code property.
-        rbp = any(
-            (match := BASE.search(op)) is not None and match[1] in ("rbp", "ebp")
-            for op in operands(row.operands)
-        )
-        old = previous.get(row.function)
-        prologue = (
-            old is not None
-            and scalar_mnemonic(old.mnemonic) == "push"
-            and old.operands == "%rbp"
-            and scalar_mnemonic(row.mnemonic) == "mov"
-            and operands(row.operands) == ["%rsp", "%rbp"]
-        )
-        summary.fp_function |= (
-            rbp
-            and scalar_mnemonic(row.mnemonic) not in ("lea", "nop")
-            and not row.mnemonic.startswith("prefetch")
-        ) or prologue
-        previous[row.function] = row
+        # Frame setup is a code property, even for unexecuted instructions.
+        if not summary.fp_function:
+            summary.fp_function = _sets_frame_pointer(row)
     return functions
 
 
