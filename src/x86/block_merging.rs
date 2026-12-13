@@ -17,8 +17,11 @@
 //! The unwinder's view of the frame and of the callee-saved registers at the top of both blocks
 //! must agree as well (`unwind_entry_states`). The entry, landing pads, blocks a `blockaddress`
 //! names, blocks that are their own successor and blocks whose values are used outside them stay
-//! as they are; so does a block whose predecessor already leads to the kept one, and the trap
-//! behind the never-taken exit of an infinite loop.
+//! as they are, as does the never-taken exit trap of an infinite loop. A predecessor that reaches
+//! both blocks may use one edge when both transfers carry values from the same homes. A jump
+//! table remaps its entries to the kept edge, and an ordinary conditional can become an
+//! unconditional jump. Indirect jumps without tables and exception or abnormal dispatch edges
+//! keep their original targets.
 //!
 //! With [`CommonTails`], blocks that only end the same share those instructions as well, if there
 //! are at least `minimum` of them. The tail goes into a block of its own behind the block of the
@@ -27,13 +30,16 @@
 //! only where the whole of it is the tail of the others. Whole blocks merge again afterwards,
 //! since blocks in front of one tail may now be the same.
 use crate::bytes::{ByteStrExt, ByteString};
+use crate::graph::branch_probability::probabilities_from_weights;
 use crate::hash::{HashMap, HashSet};
 
-use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
+use crate::ir::{BlockId, EdgeId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::emitted_blocks::never_reached;
 use crate::mir::generic::GenericOp;
 use crate::mir::{
     BlockProperties, Context, FunctionProperty, MIFunction, OperationProperties, Type,
+    has_profiled_probabilities, remap_jump_table_edges, set_successor_probabilities,
+    successor_probabilities,
 };
 use crate::x86::emit::unwind::{unwind_entry_states, unwind_state_after};
 use crate::x86::instructions::ControlFlow;
@@ -319,8 +325,130 @@ fn unread_arguments(
     Some(pairs)
 }
 
-/// Send the predecessors of `b` to `a` and remove `b`.
-fn merge(cx: &mut Context, a: BlockId, b: BlockId, outside: &Outside) {
+/// Appends a jump to a block without a terminator.
+pub type MakeJump = fn(&mut Context, BlockId);
+
+/// What `edge`, which leads to `block`, has for `source`: an argument of `block`, or a value from
+/// further out.
+fn incoming_value(cx: &Context, edge: EdgeId, block: BlockId, source: ValueId) -> ValueId {
+    if !is_argument_of(cx, source, block) {
+        return source;
+    }
+    let slot = cx.edge(edge).operands()[cx.value(source).number];
+    cx.operand(slot)
+        .value
+        .expect("an edge passes every argument")
+}
+
+/// Which edges into `b` duplicate edges into `a`, in the order of the edges into `b`, or None if
+/// they cannot be coalesced. Compares argument and new live-in homes in the order the merged
+/// block takes them.
+fn shared_predecessors(
+    cx: &Context,
+    a: BlockId,
+    b: BlockId,
+    outside: &Outside,
+    make_jump: Option<MakeJump>,
+) -> Option<Vec<(EdgeId, EdgeId)>> {
+    let mut duplicates = Vec::new();
+    for &edge in cx.block(b).incoming() {
+        let source = cx.edge(edge).source;
+        let mut choices = cx
+            .block(source)
+            .outgoing()
+            .iter()
+            .copied()
+            .filter(|&candidate| cx.edge(candidate).dest == a)
+            .peekable();
+        if choices.peek().is_none() {
+            continue;
+        }
+        let terminator = *cx.block(source).operations().last().expect("a terminator");
+        if cx.block(source).properties.jump_table.is_none()
+            && !(make_jump.is_some()
+                && shape(cx, source) == Some(ControlFlow::Conditional)
+                && cx.operation(terminator).results().is_empty())
+        {
+            return None;
+        }
+        let kept = choices.find(|&kept| {
+            outside.pairs.iter().all(|&(left, right)| {
+                home(cx, incoming_value(cx, kept, a, left))
+                    == home(cx, incoming_value(cx, edge, b, right))
+            })
+        })?;
+        duplicates.push((edge, kept));
+    }
+    Some(duplicates)
+}
+
+/// Fold duplicate outgoing slots, preserving their mass and any table.
+fn coalesce_edges(
+    cx: &mut Context,
+    source: BlockId,
+    duplicates: &[(EdgeId, EdgeId)],
+    make_jump: Option<MakeJump>,
+) {
+    let survivor = |edge: EdgeId| {
+        duplicates
+            .iter()
+            .find(|&&(duplicate, _)| duplicate == edge)
+            .map(|&(_, kept)| kept)
+    };
+    let edges = cx.block(source).outgoing().to_vec();
+    let kept: Vec<EdgeId> = edges
+        .iter()
+        .copied()
+        .filter(|&edge| survivor(edge).is_none())
+        .collect();
+    let slots: HashMap<EdgeId, usize> = kept.iter().enumerate().map(|(i, &e)| (e, i)).collect();
+    let mapping: Vec<usize> = edges
+        .iter()
+        .map(|&edge| slots[&survivor(edge).unwrap_or(edge)])
+        .collect();
+    let table = cx.block(source).properties.jump_table.is_some();
+    if table {
+        let mapping: Vec<Option<usize>> = mapping.iter().copied().map(Some).collect();
+        remap_jump_table_edges(cx, source, &mapping);
+    }
+    if let Some(probabilities) = successor_probabilities(cx, source).map(<[u32]>::to_vec) {
+        if kept.len() == 1 {
+            set_successor_probabilities(cx, source, None, false);
+        } else {
+            assert_eq!(mapping.len(), probabilities.len());
+            let mut merged = vec![0u64; kept.len()];
+            for (&slot, &probability) in mapping.iter().zip(&probabilities) {
+                merged[slot] += u64::from(probability);
+            }
+            let merged = probabilities_from_weights(&merged)
+                .into_iter()
+                .map(|numerator| u32::try_from(numerator).expect("at most the denominator"))
+                .collect();
+            let profiled = has_profiled_probabilities(cx, source);
+            set_successor_probabilities(cx, source, Some(merged), profiled);
+        }
+    }
+    for &(edge, _) in duplicates {
+        cx.remove_edge(edge);
+    }
+    if !table {
+        assert_eq!(kept.len(), 1);
+        let terminator = *cx.block(source).operations().last().expect("a terminator");
+        cx.invalidate_operation(terminator);
+        make_jump.expect("what makes a jump")(cx, source);
+    }
+}
+
+/// Send the predecessors of `b` to `a` and remove `b`. `duplicates` are the edges into `b` that
+/// go, each with the edge into `a` from the same block that serves for it.
+fn merge(
+    cx: &mut Context,
+    a: BlockId,
+    b: BlockId,
+    outside: &Outside,
+    duplicates: &[(EdgeId, EdgeId)],
+    make_jump: Option<MakeJump>,
+) {
     // What an edge into `a` passes, per argument of `a`, as `b` names it.
     let mut sources: Vec<ValueId> = cx
         .block(a)
@@ -348,21 +476,28 @@ fn merge(cx: &mut Context, a: BlockId, b: BlockId, outside: &Outside) {
         }
         sources.push(partner);
     }
+    // In the order of the first duplicate edge of each source (Python's dict).
+    let mut by_source: Vec<(BlockId, Vec<(EdgeId, EdgeId)>)> = Vec::new();
+    let mut index: HashMap<BlockId, usize> = HashMap::default();
+    let kept: HashMap<EdgeId, EdgeId> = duplicates.iter().copied().collect();
     for edge in cx.block(b).incoming().to_vec() {
-        let values: Vec<ValueId> = sources
-            .iter()
-            .map(|&source| {
-                if is_argument_of(cx, source, b) {
-                    let slot = cx.edge(edge).operands()[cx.value(source).number];
-                    cx.operand(slot)
-                        .value
-                        .expect("an edge passes every argument")
-                } else {
-                    source
-                }
-            })
-            .collect();
-        cx.set_edge_destination(edge, a, Some(&values));
+        if let Some(&kept) = kept.get(&edge) {
+            let source = cx.edge(edge).source;
+            let at = *index.entry(source).or_insert_with(|| {
+                by_source.push((source, Vec::new()));
+                by_source.len() - 1
+            });
+            by_source[at].1.push((edge, kept));
+        } else {
+            let values: Vec<ValueId> = sources
+                .iter()
+                .map(|&source| incoming_value(cx, edge, b, source))
+                .collect();
+            cx.set_edge_destination(edge, a, Some(&values));
+        }
+    }
+    for (source, coalesced) in by_source {
+        coalesce_edges(cx, source, &coalesced, make_jump);
     }
     for argument in cx.block(b).arguments().to_vec().into_iter().rev() {
         cx.remove_block_argument(argument);
@@ -385,8 +520,7 @@ pub struct CommonTails<S> {
     pub visits: Visits,
     /// An entry state as it is behind the given operations.
     pub state_after: fn(&Context, &S, &[OperationId]) -> S,
-    /// Appends a jump to a block without a terminator.
-    pub make_jump: fn(&mut Context, BlockId),
+    pub make_jump: MakeJump,
 }
 
 fn emitted(cx: &Context, operation: OperationId) -> bool {
@@ -512,12 +646,11 @@ fn split<S>(
     for edge in cx.block(block).outgoing().to_vec() {
         cx.set_edge_source(edge, tail);
     }
-    if let Some(probabilities) = crate::mir::successor_probabilities(cx, block).map(<[u32]>::to_vec)
-    {
+    if let Some(probabilities) = successor_probabilities(cx, block).map(<[u32]>::to_vec) {
         // They are those of the edges that moved.
-        let profiled = crate::mir::has_profiled_probabilities(cx, block);
-        crate::mir::set_successor_probabilities(cx, tail, Some(probabilities), profiled);
-        crate::mir::set_successor_probabilities(cx, block, None, false);
+        let profiled = has_profiled_probabilities(cx, block);
+        set_successor_probabilities(cx, tail, Some(probabilities), profiled);
+        set_successor_probabilities(cx, block, None, false);
     }
     (tails.make_jump)(cx, block);
     cx.add_successor(block, tail, &[]);
@@ -528,6 +661,7 @@ fn split<S>(
 /// from there.
 struct Known<S, E> {
     entry_states: Option<E>,
+    make_jump: Option<MakeJump>,
     states: Option<HashMap<BlockId, S>>,
     visits: Option<HashMap<BlockId, f64>>,
     /// The block names given so far, those of removed blocks included.
@@ -693,7 +827,7 @@ fn share_tails<S: PartialEq + Clone, E: FnOnce(&Context, &MIFunction) -> HashMap
                 for (argument, partner) in unread {
                     outside.insert(argument, partner);
                 }
-                merge(cx, keeper, block, &outside);
+                merge(cx, keeper, block, &outside, &[], None);
                 *known
                     .visits
                     .as_mut()
@@ -711,15 +845,18 @@ fn share_tails<S: PartialEq + Clone, E: FnOnce(&Context, &MIFunction) -> HashMap
 /// and with `tails` the ends of blocks that have those in common; return how many blocks and
 /// tails went. `entry_states` gives, per block, what else has to agree at its top before two
 /// blocks may share their instructions; a block it does not list stays. It is called once, when
-/// the first pair of equal blocks turns up.
+/// the first pair of equal blocks turns up. With `make_jump`, a conditional branch whose targets
+/// merge becomes a jump.
 pub fn merge_identical_blocks<S: PartialEq + Clone>(
     cx: &mut Context,
     function: &MIFunction,
     entry_states: impl FnOnce(&Context, &MIFunction) -> HashMap<BlockId, S>,
     tails: Option<&CommonTails<S>>,
+    make_jump: Option<MakeJump>,
 ) -> usize {
     let mut known = Known {
         entry_states: Some(entry_states),
+        make_jump,
         states: None,
         visits: None,
         labels: function
@@ -800,21 +937,21 @@ fn merge_whole_blocks<S: PartialEq, E: FnOnce(&Context, &MIFunction) -> HashMap<
                     let Some(unread) = unread_arguments(cx, keeper, block, &outside) else {
                         continue;
                     };
-                    if cx.block(block).incoming().iter().any(|&edge| {
-                        cx.successors_iter(cx.edge(edge).source)
-                            .any(|successor| successor == keeper)
-                    }) {
-                        continue;
+                    for (argument, partner) in unread {
+                        outside.insert(argument, partner);
                     }
+                    let make_jump = known.make_jump;
+                    let Some(duplicates) =
+                        shared_predecessors(cx, keeper, block, &outside, make_jump)
+                    else {
+                        continue;
+                    };
                     let states = known.states(cx, function);
                     match (states.get(&keeper), states.get(&block)) {
                         (Some(state), Some(other)) if state == other => {}
                         _ => continue,
                     }
-                    for (argument, partner) in unread {
-                        outside.insert(argument, partner);
-                    }
-                    merge(cx, keeper, block, &outside);
+                    merge(cx, keeper, block, &outside, &duplicates, make_jump);
                     removed += 1;
                     changed = true;
                     merged = true;
@@ -886,6 +1023,12 @@ pub fn x86_merge_identical_blocks(
         state_after: unwind_state_after,
         make_jump,
     });
-    merge_identical_blocks(cx, function, unwind_entry_states, tails.as_ref());
+    merge_identical_blocks(
+        cx,
+        function,
+        unwind_entry_states,
+        tails.as_ref(),
+        Some(make_jump),
+    );
     Ok(())
 }

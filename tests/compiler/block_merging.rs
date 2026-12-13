@@ -29,7 +29,10 @@ fn equal_states_merge() {
     let equal = |cx: &Context, f: &MIFunction| -> HashMap<BlockId, i32> {
         f.blocks(cx).iter().map(|&b| (b, 0)).collect()
     };
-    assert_eq!(merge_identical_blocks(&mut cx, &function, equal, None), 2);
+    assert_eq!(
+        merge_identical_blocks(&mut cx, &function, equal, None, None),
+        2
+    );
     assert_eq!(function.blocks(&cx).len(), blocks - 2);
 }
 
@@ -45,7 +48,7 @@ fn different_states_stay() {
             .collect()
     };
     assert_eq!(
-        merge_identical_blocks(&mut cx, &function, distinct, None),
+        merge_identical_blocks(&mut cx, &function, distinct, None, None),
         0
     );
     assert_eq!(function.blocks(&cx), blocks);
@@ -55,7 +58,10 @@ fn different_states_stay() {
 fn unlisted_blocks_stay() {
     let (mut cx, function) = returns();
     let none = |_: &Context, _: &MIFunction| -> HashMap<BlockId, i32> { HashMap::default() };
-    assert_eq!(merge_identical_blocks(&mut cx, &function, none, None), 0);
+    assert_eq!(
+        merge_identical_blocks(&mut cx, &function, none, None, None),
+        0
+    );
 }
 
 // It also asks how often blocks run before it lets one jump to a tail.
@@ -104,7 +110,7 @@ fn rare_blocks_share_their_tail() {
     let (mut cx, function) = exits();
     assert_eq!(returning(&cx, &function), 3);
     assert_eq!(
-        merge_identical_blocks(&mut cx, &function, equal_states, Some(&tails(0.25))),
+        merge_identical_blocks(&mut cx, &function, equal_states, Some(&tails(0.25)), None),
         2
     );
     assert_eq!(returning(&cx, &function), 1);
@@ -115,7 +121,7 @@ fn frequent_blocks_keep_their_tail() {
     let (mut cx, function) = exits();
     let blocks = function.blocks(&cx).to_vec();
     assert_eq!(
-        merge_identical_blocks(&mut cx, &function, equal_states, Some(&tails(1.0))),
+        merge_identical_blocks(&mut cx, &function, equal_states, Some(&tails(1.0)), None),
         0
     );
     assert_eq!(function.blocks(&cx), blocks);
@@ -132,7 +138,7 @@ fn tails_need_equal_states() {
             .collect()
     };
     assert_eq!(
-        merge_identical_blocks(&mut cx, &function, distinct, Some(&tails(0.25))),
+        merge_identical_blocks(&mut cx, &function, distinct, Some(&tails(0.25)), None),
         0
     );
 }

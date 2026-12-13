@@ -294,6 +294,22 @@ pub struct JumpTable {
     pub entries: Vec<usize>,
 }
 
+/// Remap the successor slots of the jump table of `block`, if it has one; `mapping` gives the new
+/// slot of each old one, and no slot a table entry refers to may go (Python's
+/// `remap_jump_table_edges`).
+pub fn remap_jump_table_edges(
+    context: &mut Context,
+    block: ir::BlockId,
+    mapping: &[Option<usize>],
+) {
+    let Some(table) = context.block_properties_mut(block).jump_table.as_mut() else {
+        return;
+    };
+    for entry in &mut table.entries {
+        *entry = mapping[*entry].expect("cannot remove a jump-table target");
+    }
+}
+
 /// The position of the table `key` among the tables of the blocks of `region`, in block order.
 pub fn jump_table_number(context: &Context, region: ir::RegionId, key: usize) -> Option<usize> {
     context
