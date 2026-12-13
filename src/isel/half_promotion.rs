@@ -16,9 +16,12 @@
 //! target has one, as x86's F16C or `__extendhfsf2`. `fptrunc` of a `float` rounds once; one of a
 //! `double` would round twice through `float` and needs the target's own conversion
 //! (`__truncdfhf2`). Lanes the target has no vector conversion for convert one by one. `fcmp`
-//! compares the exact `float` values; `fadd`, `fsub`, `fmul` and `fdiv` compute in `float` and
-//! round back, `fneg` flips the sign bit, and a `select` chooses between bits. Arguments, returns
-//! and block arguments keep their type. [`half_promotion_rules`] gives the rewrite rules.
+//! compares the exact `float` values; `fadd`, `fsub`, `fmul`, `fdiv`, `frem` and the math intrinsics
+//! of [`THROUGH_FLOAT`] compute in `float` and round back, `llvm.fma` in `double`, where the product
+//! and the sum are exact. `fneg`, `llvm.fabs` and `llvm.copysign` change the sign bit, a `select`
+//! chooses between bits, and lanes are extracted, inserted and shuffled as bits. Casts from and to
+//! integers go through `float`. Arguments, returns and block arguments keep their type.
+//! [`half_promotion_rules`] gives the rewrite rules.
 use std::rc::Rc;
 
 use super::generic_build::{
@@ -48,7 +51,7 @@ pub type VectorConversion =
 pub struct HalfConversions {
     pub to_float: Conversion,
     pub from_float: Conversion,
-    pub from_double: VectorConversion,
+    pub from_double: Option<VectorConversion>,
     pub vector_to_float: VectorConversion,
     pub vector_from_float: VectorConversion,
 }
@@ -67,7 +70,7 @@ impl Default for HalfConversions {
         Self {
             to_float: to_float::<()>,
             from_float: from_float::<()>,
-            from_double: no_vectors,
+            from_double: None,
             vector_to_float: no_vectors,
             vector_from_float: no_vectors,
         }
@@ -95,15 +98,20 @@ fn bits_type(ty: &LlvmType) -> LlvmType {
 }
 
 fn float_type(ty: &LlvmType) -> LlvmType {
+    wide_type(ty, LlvmType::Float)
+}
+
+/// `ty` with `element` lanes.
+fn wide_type(ty: &LlvmType, element: LlvmType) -> LlvmType {
     match ty {
         LlvmType::Vector {
             count, scalable, ..
         } => LlvmType::Vector {
             count: *count,
             scalable: *scalable,
-            element: Box::new(LlvmType::Float),
+            element: Box::new(element),
         },
-        _ => LlvmType::Float,
+        _ => element,
     }
 }
 
@@ -316,7 +324,7 @@ fn promote_fptrunc(
         if single {
             Some((conversions.from_float)(cx, block, &lane_type, value))
         } else {
-            (conversions.from_double)(cx, block, &lane_type, value)
+            conversions.from_double?(cx, block, &lane_type, value)
         }
     };
     let bits = if matches!(ty, LlvmType::Vector { .. }) {
@@ -392,9 +400,257 @@ fn promote_shuffle(cx: &mut RewriteContext<'_, ()>, shuffle: OperationId) -> boo
     true
 }
 
+/// A `half` lane is the i16 lane of the vector's bits.
+fn promote_extract(cx: &mut RewriteContext<'_, ()>, extract: OperationId) -> bool {
+    let ty = cx.value_type(cx.result(extract));
+    if !is_half(&ty) {
+        return false;
+    }
+    let inputs = matchers::data_inputs(cx.context, extract);
+    let (vector, index) = (inputs[0], inputs[1]);
+    let block = cx.block_of(extract);
+    let lanes = bits_of(cx, block, vector);
+    let bits = cx.build_value(
+        block,
+        GenericOp::ExtractElement,
+        LlvmType::Integer(16),
+        &[lanes, index],
+        Plain,
+    );
+    let value = from_bits(cx, block, &ty, bits);
+    replace_pure(cx.context, extract, value);
+    drop_unread(cx, vector);
+    true
+}
+
+/// The bits of a `half` go into the i16 lane of the vector's bits.
+fn promote_insert(cx: &mut RewriteContext<'_, ()>, insert: OperationId) -> bool {
+    let ty = cx.value_type(cx.result(insert));
+    if !is_half(&ty) {
+        return false;
+    }
+    let inputs = matchers::data_inputs(cx.context, insert);
+    let (vector, lane, index) = (inputs[0], inputs[1], inputs[2]);
+    let block = cx.block_of(insert);
+    let lanes = bits_of(cx, block, vector);
+    let lane_bits = bits_of(cx, block, lane);
+    let bits = cx.build_value(
+        block,
+        GenericOp::InsertElement,
+        bits_type(&ty),
+        &[lanes, lane_bits, index],
+        Plain,
+    );
+    let value = from_bits(cx, block, &ty, bits);
+    replace_pure(cx.context, insert, value);
+    drop_unread(cx, vector);
+    drop_unread(cx, lane);
+    true
+}
+
+/// `fptosi` and `fptoui` of the exact `float`.
+fn promote_to_integer(cx: &mut RewriteContext<'_, ()>, cast: OperationId) -> bool {
+    let source = matchers::data_inputs(cx.context, cast)[0];
+    let ty = cx.value_type(source);
+    if !is_half(&ty) {
+        return false;
+    }
+    let block = cx.block_of(cast);
+    let wide = cx.build_value(
+        block,
+        GenericOp::Fpext,
+        float_type(&ty),
+        &[source],
+        Cast::new(),
+    );
+    let slot = cx.context.operation(cast).operands()[0];
+    cx.context.set_operand(slot, Some(wide));
+    true
+}
+
+/// `sitofp` and `uitofp` through `float`, as LLVM: exact for `half`, whose largest value a `float`
+/// holds with all bits below it; a `bfloat` of an integer of more than 24 bits rounds twice.
+fn promote_from_integer(cx: &mut RewriteContext<'_, ()>, cast: OperationId) -> bool {
+    let ty = cx.value_type(cx.result(cast));
+    if !is_half(&ty) {
+        return false;
+    }
+    let block = cx.block_of(cast);
+    let op = GenericOp::from_id(cx.context.opcode(cast)).expect("a generic operation");
+    let inputs = matchers::data_inputs(cx.context, cast);
+    let properties = matchers::generic(cx.context, cast).clone();
+    let wide = cx.build_value(block, op, float_type(&ty), &inputs, properties);
+    let value = cx.build_value(block, GenericOp::Fptrunc, &ty, &[wide], Cast::new());
+    replace_pure(cx.context, cast, value);
+    true
+}
+
+/// Intrinsics of one to three `half` values computed in `float` and rounded back, as LLVM promotes
+/// them.
+pub const THROUGH_FLOAT: [&str; 31] = [
+    "acos",
+    "asin",
+    "atan",
+    "atan2",
+    "ceil",
+    "cos",
+    "cosh",
+    "exp",
+    "exp10",
+    "exp2",
+    "floor",
+    "log",
+    "log10",
+    "log2",
+    "maximum",
+    "maximumnum",
+    "maxnum",
+    "minimum",
+    "minimumnum",
+    "minnum",
+    "nearbyint",
+    "pow",
+    "rint",
+    "round",
+    "roundeven",
+    "sin",
+    "sinh",
+    "sqrt",
+    "tan",
+    "tanh",
+    "trunc",
+];
+
+/// The intrinsic `stem` of `arguments`, all of the type `ty`, which is its result's too, with the
+/// arbitrary state the transfer gives such a call.
+fn call(
+    cx: &mut RewriteContext<'_, ()>,
+    block: BlockId,
+    stem: &str,
+    ty: &LlvmType,
+    arguments: &[ValueId],
+) -> ValueId {
+    let signature = LlvmType::Function {
+        result: Box::new(ty.clone()),
+        parameters: vec![ty.clone(); arguments.len()],
+        variadic: false,
+    };
+    let lanes = match ty {
+        LlvmType::Vector { count, .. } => format!("v{count}"),
+        _ => String::new(),
+    };
+    let format = match element(ty) {
+        LlvmType::Float => "f32",
+        LlvmType::Double => "f64",
+        other => unreachable!("a promotion to {other}"),
+    };
+    let entry = cx.function.entry(cx.context).expect("an entry block");
+    let state = crate::mir::state::arbitrary_state(cx.context, entry);
+    let operation = cx.build_external_call(
+        block,
+        &format!("{stem}.{lanes}{format}"),
+        &signature,
+        arguments,
+        Some(state),
+        Some(crate::isel::call_state::unordered_attributes()),
+    );
+    cx.result(operation)
+}
+
+/// The intrinsics of [`THROUGH_FLOAT`] in `float`. `llvm.fma` in `double`, whose one rounding back
+/// needs the target's `from_double`; `llvm.fmuladd` as the two operations, which round one by one,
+/// as llc.
+fn promote_math(
+    conversions: &HalfConversions,
+    cx: &mut RewriteContext<'_, ()>,
+    operation: OperationId,
+) -> bool {
+    let ty = cx.value_type(cx.result(operation));
+    if !is_half(&ty) {
+        return false;
+    }
+    let block = cx.block_of(operation);
+    let name = cx.callee_name(operation).expect("an intrinsic");
+    let intrinsic = name.split('.').nth(1).expect("an intrinsic's name");
+    let arguments = cx.call_arguments(operation);
+    if intrinsic == "fmuladd" {
+        let product = cx.build_value(
+            block,
+            GenericOp::Fmul,
+            &ty,
+            &arguments[..2],
+            crate::mir::generic::BinOp::new(),
+        );
+        let sum = cx.build_value(
+            block,
+            GenericOp::Fadd,
+            &ty,
+            &[product, arguments[2]],
+            crate::mir::generic::BinOp::new(),
+        );
+        replace_pure(cx.context, operation, sum);
+        return true;
+    }
+    let mut element = LlvmType::Float;
+    if intrinsic == "fma" {
+        if conversions.from_double.is_none() {
+            return false;
+        }
+        element = LlvmType::Double;
+    }
+    let wide = wide_type(&ty, element);
+    let extended: Vec<ValueId> = arguments
+        .iter()
+        .map(|&value| cx.build_value(block, GenericOp::Fpext, &wide, &[value], Cast::new()))
+        .collect();
+    let result = call(cx, block, &format!("llvm.{intrinsic}"), &wide, &extended);
+    let value = cx.build_value(block, GenericOp::Fptrunc, &ty, &[result], Cast::new());
+    replace_pure(cx.context, operation, value);
+    true
+}
+
+/// `llvm.fabs` clears the sign bit, `llvm.copysign` takes the second argument's.
+fn promote_sign(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
+    let ty = cx.value_type(cx.result(operation));
+    if !is_half(&ty) {
+        return false;
+    }
+    let block = cx.block_of(operation);
+    let bits_type = bits_type(&ty);
+    let arguments = cx.call_arguments(operation);
+    let mut parts = Vec::new();
+    for (&value, mask) in arguments.iter().zip([0x7fff, -0x8000]) {
+        let bits = bits_of(cx, block, value);
+        let mask = build_splat(cx.context, cx.function, &bits_type, mask);
+        parts.push(cx.build_value(
+            block,
+            GenericOp::And,
+            &bits_type,
+            &[bits, mask],
+            crate::mir::generic::BinOp::new(),
+        ));
+    }
+    let mut bits = parts[0];
+    if parts.len() == 2 {
+        bits = cx.build_value(
+            block,
+            GenericOp::Or,
+            &bits_type,
+            &parts,
+            crate::mir::generic::BinOp::new(),
+        );
+    }
+    let value = from_bits(cx, block, &ty, bits);
+    replace_pure(cx.context, operation, value);
+    for &value in &arguments {
+        drop_unread(cx, value);
+    }
+    true
+}
+
 /// `fadd`, `fsub`, `fmul` and `fdiv` in `float`, rounded back: `float` has more than twice the
 /// precision plus two bits, so rounding twice gives the correctly rounded result, as LLVM
-/// promotes them.
+/// promotes them. The exact `frem` is a `half` itself.
 fn promote_arithmetic(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
     let ty = cx.value_type(cx.result(operation));
     if !is_half(&ty) {
@@ -528,7 +784,14 @@ fn promote_integer_conversion_intrinsic(
 pub fn half_promotion_rules(conversions: HalfConversions) -> Vec<RewriteRule<()>> {
     let conversions = Rc::new(conversions);
     let extend = conversions.clone();
-    let truncate = conversions;
+    let truncate = conversions.clone();
+    let math = conversions;
+    let math_names: Vec<String> = THROUGH_FLOAT
+        .iter()
+        .chain(&["fma", "fmuladd"])
+        .map(|name| format!("llvm.{name}."))
+        .collect();
+    let math_names: Vec<&str> = math_names.iter().map(String::as_str).collect();
     vec![
         RewriteRule::new("_promote_load", promote_load).on_operations(&[GenericOp::Load]),
         RewriteRule::new("_promote_store", promote_store).on_operations(&[GenericOp::Store]),
@@ -548,7 +811,20 @@ pub fn half_promotion_rules(conversions: HalfConversions) -> Vec<RewriteRule<()>
             GenericOp::Fsub,
             GenericOp::Fmul,
             GenericOp::Fdiv,
+            GenericOp::Frem,
         ]),
+        RewriteRule::new("_promote_extract", promote_extract)
+            .on_operations(&[GenericOp::ExtractElement]),
+        RewriteRule::new("_promote_insert", promote_insert)
+            .on_operations(&[GenericOp::InsertElement]),
+        RewriteRule::new("_promote_to_integer", promote_to_integer)
+            .on_operations(&[GenericOp::Fptosi, GenericOp::Fptoui]),
+        RewriteRule::new("_promote_from_integer", promote_from_integer)
+            .on_operations(&[GenericOp::Sitofp, GenericOp::Uitofp]),
+        RewriteRule::new("_promote_math", move |cx, op| promote_math(&math, cx, op))
+            .on_callee_prefixes(&math_names),
+        RewriteRule::new("_promote_sign", promote_sign)
+            .on_callee_prefixes(&["llvm.fabs.", "llvm.copysign."]),
         RewriteRule::new("_promote_fneg", promote_fneg).on_operations(&[GenericOp::Fneg]),
         RewriteRule::new("_promote_select", promote_select).on_operations(&[GenericOp::Select]),
         RewriteRule::new("_fold_bits", fold_bits).on_operations(&[GenericOp::Bitcast]),

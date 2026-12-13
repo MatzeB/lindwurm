@@ -6,23 +6,29 @@ use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, GenericProps, LlvmType};
 use crate::x86::abi::{abi_parts, scalar_parts};
-use crate::x86::registers::{CLS_GR64, CLS_VR128};
+use crate::x86::registers::{CLS_GR64, CLS_VR128, CLS_VR256, CLS_VR512, RegisterClass};
+
+/// The class of the register a part of type `member` is in (Python's `_register_class_for_type`).
+pub(super) fn part_class(member: &LlvmType) -> RegisterClass {
+    match member {
+        LlvmType::Vector { .. } => match super::vectors::vector_bits(member) {
+            Ok(256) => CLS_VR256,
+            Ok(512) => CLS_VR512,
+            _ => CLS_VR128,
+        },
+        LlvmType::Half
+        | LlvmType::BFloat
+        | LlvmType::Float
+        | LlvmType::Double
+        | LlvmType::X86Fp80 => CLS_VR128,
+        _ => CLS_GR64,
+    }
+}
 
 impl Selector<'_> {
     /// An undefined value for a part of type `member`.
     pub(super) fn undef_part(&mut self, member: &LlvmType, block: crate::ir::BlockId) -> ValueId {
-        if matches!(member, LlvmType::Half | LlvmType::BFloat) {
-            // Python's `_register_class_for_type` has no class for them.
-            crate::raise::raise_exception("TODO unhandled type");
-        }
-        let class = if matches!(
-            member,
-            LlvmType::Float | LlvmType::Double | LlvmType::X86Fp80 | LlvmType::Vector { .. }
-        ) {
-            CLS_VR128
-        } else {
-            CLS_GR64
-        };
+        let class = part_class(member);
         self.undef_value(class, block)
     }
 

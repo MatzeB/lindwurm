@@ -885,17 +885,7 @@ impl<'a> Selector<'a> {
             // One argument per member of a wide integer or struct.
             let mut parts = Vec::new();
             for member in members {
-                let class = if matches!(
-                    member,
-                    crate::mir::LlvmType::Float
-                        | crate::mir::LlvmType::Double
-                        | crate::mir::LlvmType::X86Fp80
-                        | crate::mir::LlvmType::Vector { .. }
-                ) {
-                    CLS_VR128
-                } else {
-                    CLS_GR64
-                };
+                let class = aggregate::part_class(&member);
                 parts.push(
                     self.cx
                         .add_argument(block, Type::Class(ClassConstraint::new(class))),
@@ -1028,7 +1018,11 @@ impl<'a> Selector<'a> {
             Type::Llvm(text) => match LlvmType::from_mir_text(text) {
                 LlvmType::Integer(bits) if bits <= 64 => Ok(CLS_GR64),
                 LlvmType::Pointer { .. } => Ok(CLS_GR64),
-                LlvmType::Float | LlvmType::Double | LlvmType::X86Fp80 => Ok(CLS_VR128),
+                LlvmType::Float
+                | LlvmType::Double
+                | LlvmType::X86Fp80
+                | LlvmType::Half
+                | LlvmType::BFloat => Ok(CLS_VR128),
                 LlvmType::Vector { .. } => {
                     let bits = super::select::vectors::vector_bits(&LlvmType::from_mir_text(text))?;
                     Ok(match bits {
@@ -1037,7 +1031,6 @@ impl<'a> Selector<'a> {
                         _ => CLS_VR128,
                     })
                 }
-                // Python's `_register_class_for_type`, which has no class for `half` either.
                 _ => Err("TODO unhandled type".into()),
             },
             other => Err(format!("no register class for the type {other}")),

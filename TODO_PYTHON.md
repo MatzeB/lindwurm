@@ -93,3 +93,11 @@ Found with `test/x86/calls/exception_table_macho_asm.mi`. Rust copies it until P
   `_maybe_reparse`. With `--object-format=macho` on an ELF triple only the emission is Mach-O, and
   selection stays with ELF's rules: a `resume` gets no `ud2` after `__Unwind_Resume`, as it does
   from LLVM IR for a macOS triple.
+
+## `half` and `bfloat` arguments on the stack (pin 6bf78bce)
+
+Found with a hand-written probe, not in a test or corpus file. Rust copies it until Python changes it.
+
+- [ ] A `half` or `bfloat` past the eighth SSE argument of a call is stored to its stack slot with
+  `MOV64mr`, whose operand is a general register, while the value is in an XMM one: the MIR verifier
+  fails after `x86_select_instructions` ("value in XMM0 read by an operand of x.gr64").

@@ -285,6 +285,12 @@ impl Selector<'_> {
             return Ok(Selected::Forward(source));
         }
         let half = |ty: &LlvmType| matches!(ty, LlvmType::Half | LlvmType::BFloat);
+        if half(&dest_type)
+            && source_type == LlvmType::Integer(16)
+            && let Some(lane) = self.low_word(source)?
+        {
+            return Ok(Selected::Forward(lane));
+        }
         let opcode = match (&source_type, &dest_type) {
             // A `half` or `bfloat` argument or result is the low 16 bits of an XMM register
             // (`x86/abi.rs`), its bits the low 16 of a general register, above which neither

@@ -2355,6 +2355,28 @@ impl Selector<'_> {
             .result("dst"))
     }
 
+    /// The value in an XMM register whose low 16 bits are the i16 `bits`: a `half` they are the bits
+    /// of, or a vector they are lane 0 of.
+    pub(super) fn low_word(&self, bits: ValueId) -> Result<Option<ValueId>> {
+        if matchers::matches(self.cx, bits, &[GenericOp::Bitcast]) {
+            let half = matchers::input_value(self.cx, bits, 0);
+            let ty = matchers::value_type(self.cx, half);
+            return Ok(matches!(ty, LlvmType::Half | LlvmType::BFloat).then_some(half));
+        }
+        if !matchers::matches(self.cx, bits, &[GenericOp::ExtractElement]) {
+            return Ok(None);
+        }
+        let extract = matchers::defining_op(self.cx, bits).expect("an extract");
+        let inputs = matchers::data_inputs(self.cx, extract);
+        let ty = matchers::value_type(self.cx, inputs[0]);
+        let (_, element) = vector_shape(&ty).ok_or("not a vector")?;
+        Ok((*element == LlvmType::Integer(16)
+            && vector_bits(&ty)? <= 128
+            && matchers::int_constant(self.cx, inputs[1])
+                .is_some_and(|index| *index == num_bigint::BigInt::ZERO))
+        .then_some(inputs[0]))
+    }
+
     fn vector_insert(&mut self, instruction: OperationId) -> Result<Selected> {
         let inputs = matchers::data_inputs(self.cx, instruction);
         let (source, scalar) = (inputs[0], inputs[1]);
@@ -2383,6 +2405,13 @@ impl Selector<'_> {
         let Some(index) = index else {
             return Ok(Selected::Value(self.bits128(0)?));
         };
+        if index == 0
+            && *element == LlvmType::Integer(16)
+            && matchers::is_undef_or_poison(self.cx, source)
+            && let Some(word) = self.low_word(scalar)?
+        {
+            return Ok(Selected::Forward(word));
+        }
         if *element == LlvmType::Integer(8)
             && !self.policy.features.contains(FeatureSSE41)
             && let Some(paired) = self.insert_byte_pairs(block, instruction, &ty)?
@@ -3872,20 +3901,22 @@ impl Selector<'_> {
                         .parse::<i128>()
                         .map_err(|_| format!("unsupported vector lane {other}"))?,
                 },
-                LlvmType::Float | LlvmType::Double => match literal.trim() {
-                    "undef" | "poison" => 0,
-                    other => {
-                        let llvm = element.to_llvm().ok_or("a float lane type")?;
-                        let llvm = llvm.get();
-                        // `f0x…` and `0x…` bit words, `1.5e+00` and `0x1.8p+3` values.
-                        crate::llvm_text::floating::parse_floating_bits(llvm, other)
-                            .or_else(|| {
-                                crate::llvm_text::floating::parse_value_literal(llvm, other)
-                            })
-                            .ok_or_else(|| format!("unsupported vector lane {other}"))?
-                            as i128
+                LlvmType::Half | LlvmType::BFloat | LlvmType::Float | LlvmType::Double => {
+                    match literal.trim() {
+                        "undef" | "poison" => 0,
+                        other => {
+                            let llvm = element.to_llvm().ok_or("a float lane type")?;
+                            let llvm = llvm.get();
+                            // `f0x…` and `0x…` bit words, `1.5e+00` and `0x1.8p+3` values.
+                            crate::llvm_text::floating::parse_floating_bits(llvm, other)
+                                .or_else(|| {
+                                    crate::llvm_text::floating::parse_value_literal(llvm, other)
+                                })
+                                .ok_or_else(|| format!("unsupported vector lane {other}"))?
+                                as i128
+                        }
                     }
-                },
+                }
                 _ => return Err("Unsupported vector constant element".into()),
             };
             let mask = if width == 64 {

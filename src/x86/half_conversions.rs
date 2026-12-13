@@ -343,14 +343,14 @@ pub fn x86_half_conversions(features: &Features) -> HalfConversions {
         return HalfConversions {
             to_float: libcall_to_float,
             from_float: libcall_from_float,
-            from_double: libcall_from_double,
+            from_double: Some(libcall_from_double),
             ..HalfConversions::default()
         };
     }
     HalfConversions {
         to_float: f16c_to_float,
         from_float: f16c_from_float,
-        from_double: libcall_from_double,
+        from_double: Some(libcall_from_double),
         vector_to_float: if features.contains(FeatureAVX512) {
             f16c_vectors_avx512
         } else {
