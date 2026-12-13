@@ -23,6 +23,10 @@ impl Scope {
         CURRENT.with(|current| *current.borrow_mut() = Some(None));
         Self(())
     }
+    /// Drop the suspended analysis: the next [`open`] starts a new one.
+    pub fn restart(&mut self) {
+        CURRENT.with(|current| *current.borrow_mut() = Some(None));
+    }
 }
 impl Drop for Scope {
     fn drop(&mut self) {

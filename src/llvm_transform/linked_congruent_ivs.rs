@@ -686,11 +686,9 @@ fn replace_congruent_increment(
 /// outside, which branches only to the header, one inside, and exits entered from the loop
 /// only.
 fn simplified_latch(
-    module: &Module,
-    function: crate::llvm_ir::FunctionId,
+    info: &crate::llvm_ir::LoopInfo<'_>,
     header: BlockId,
 ) -> Result<Option<(BlockId, BlockId)>, IrError> {
-    let info = module.loop_info(function)?;
     let cfg = info.control_flow_graph();
     let natural = info.loop_for_header(header)?.ok_or(IrError::BrokenLink)?;
     let predecessors = cfg.predecessors(header)?;
@@ -757,29 +755,33 @@ pub(super) fn replace_outer_congruent_phis(
     function: crate::llvm_ir::FunctionId,
     layout: &DataLayout,
 ) -> Result<usize, CongruentIvError> {
-    let mut loops: Vec<(usize, BlockId)> = {
+    // Merging phis leaves the graph alone: one look at the loops does for all of them.
+    let mut loops: Vec<(usize, BlockId, (BlockId, BlockId))> = Vec::new();
+    {
         let info = module.loop_info(function)?;
         let parents: crate::hash::HashSet<_> =
             info.loops().iter().filter_map(|l| l.parent()).collect();
-        info.loops()
-            .iter()
-            .filter(|l| parents.contains(&l.header()))
-            .map(|l| (l.blocks().len(), l.header()))
-            .collect()
-    };
+        for natural in info.loops() {
+            if parents.contains(&natural.header())
+                && let Some(simplified) = simplified_latch(&info, natural.header())?
+            {
+                loops.push((natural.blocks().len(), natural.header(), simplified));
+            }
+        }
+    }
     // A loop inside another has fewer blocks; the sort is stable.
-    loops.sort_by_key(|&(blocks, _)| blocks);
+    loops.sort_by_key(|&(blocks, ..)| blocks);
+    // Python's `manager`: one analysis for the loops, until a merge changes what it read.
+    let mut analysis = super::loop_analysis::Scope::enter();
     let mut replaced = 0;
-    for (_, header) in loops {
-        let Some((latch, preheader)) = simplified_latch(module, function, header)? else {
-            continue;
-        };
+    for (_, header, (latch, preheader)) in loops {
         let mut dead = Vec::new();
         let merged = merge_congruent_phis(module, header, latch, preheader, layout, &mut dead)?;
         if merged != 0 {
             super::dce::delete_dead_from(module, dead)?;
             super::dce::delete_dead_phis(module, header)?;
             replaced += merged;
+            analysis.restart();
         }
     }
     Ok(replaced)
