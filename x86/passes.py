@@ -54,6 +54,7 @@ from passes.run import (
     run_named_pass,
     run_pass_transform,
 )
+from regalloc.stack_ssa import remove_stack_contents
 from scheduler.block_layout import LayoutTies, layout_blocks
 from scheduler.block_merging import CommonTails, merge_identical_blocks
 from scheduler.edge_moves import hoist_edge_moves
@@ -230,7 +231,13 @@ def x86_merge_identical_blocks(
 def x86_duplicate_branch_tails(function: MIFunction, limit: int, share: float) -> None:
     """After layout, copy each small block in a loop that ends in a
     conditional branch into the predecessors that jump to it and run at
-    least `share` times as often."""
+    least `share` times as often.
+
+    The contents of stack slots end here (mir/stack_model.py): late combining
+    and block merging, which read them, have run. Copying a loop header makes
+    its values, one per slot the loop stores to, need an argument in every
+    join behind it."""
+    remove_stack_contents(function)
     duplicate_branch_tails(function, clone_properties, limit, share)
     localize_unallocated_arbitrary(function)
 

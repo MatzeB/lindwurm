@@ -271,7 +271,9 @@ known to be taken, and the copy never adds one. After allocation, the
 values the predecessor passes sit in the registers of the block's
 arguments, as for the other late copies. Values the block defines and its
 successors use are repaired with the lazy SSA construction of
-"Computed-goto dispatch tails".
+"Computed-goto dispatch tails". x86 drops the contents of stack slots before
+the pass, which would need the most repair and which nothing reads any more
+(doc/x86_stack_coloring.md).
 
 **Cost model.** A predecessor that jumped ran the jump, then the block's
 branch; its copy runs the branch, which emission points at the more

@@ -33,6 +33,22 @@ that pushed contents value. RSP dependencies and the existing ordering-state
 edges still sequence pushes and pops. Ordinary contents SSA survives lowering
 and MIR serialization; reconstruction from numeric addresses is unsupported.
 
+Contents end at `x86_duplicate_branch_tails`, which removes them first. Late
+combining (forwarding a spill store to its reload) and block merging (slots
+that may stand for each other) are the last to read them, before layout: later
+passes keep the order of memory accesses, and the addresses are numbers by
+then. Two later decisions see them go, as both ask whether a block's values
+stay inside it, and contents that another block reads no longer count:
+`forwarding_blocks()` skips more blocks that hold only a jump when
+`duplicate_branch_tails()` looks for predecessors, and
+`duplicate_jump_targets()` copies more blocks. Contents are no reason against
+either, as no code moves them along an edge. Kept, they cost time where a loop stores to many slots. Its header has an argument for the
+contents of each, and once the header is copied, every slot has two
+definitions that reach each join behind them, so that each join takes an
+argument per slot, and so do the joins behind a copy of that one. An XNNPACK
+kernel with 820 such arguments, whose loop is a chain of masked loads, got one
+per slot in most of its blocks, a thousand times as many.
+
 ## Frame layout
 
 `x86_layout_frame` decides callee-save pushes before asking
