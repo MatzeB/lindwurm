@@ -513,11 +513,9 @@ fn merge_congruent_phis(
 ) -> Result<usize, CongruentIvError> {
     let function = module.block(header)?.parent;
     // Values that cannot be poison on entry (Python's `assumed_not_poison` of the preheader).
-    let assumed = {
-        let dominance = module.dominance_info(function)?;
-        let tree = dominance.dominator_tree().ok_or(IrError::BrokenLink)?;
-        poison::assumed_not_poison_once(module, tree, preheader)?
-    };
+    // Finding them goes through all code that dominates the loop, so they are asked for once two
+    // phis have the same recurrence.
+    let mut assumed_on_entry: Option<Vec<ValueId>> = None;
     let mut phis = Vec::new();
     for &id in module.block(header)?.instructions() {
         if module.instruction(id)?.opcode != Opcode::Phi {
@@ -569,8 +567,14 @@ fn merge_congruent_phis(
         let (mut original, mut value, mut phi) = (original, value, phi);
         let kept = poison::congruent_poison(module, original, latch)?;
         let candidate = poison::congruent_poison(module, value, latch)?;
-        if !poison::poison_within(&kept, &candidate, &assumed) {
-            if !poison::poison_within(&candidate, &kept, &assumed) {
+        if assumed_on_entry.is_none() {
+            let dominance = module.dominance_info(function)?;
+            let tree = dominance.dominator_tree().ok_or(IrError::BrokenLink)?;
+            assumed_on_entry = Some(poison::assumed_not_poison_once(module, tree, preheader)?);
+        }
+        let assumed = assumed_on_entry.as_deref().expect("just found");
+        if !poison::poison_within(&kept, &candidate, assumed) {
+            if !poison::poison_within(&candidate, &kept, assumed) {
                 continue;
             }
             // The later phi is poison in fewer cases: keep it instead.

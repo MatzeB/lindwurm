@@ -390,6 +390,10 @@ pub fn post_increment_adds_poison(
     user: crate::llvm_ir::InstructionId,
     expression: &super::recurrence::Expression,
 ) -> Result<bool, RecurrenceError> {
+    if !normalization_adds_poison(expressions, expression, &[])? {
+        // Most do not, and what dominating code says takes a walk.
+        return Ok(false);
+    }
     let module = expressions.module();
     let instruction = module.instruction(user)?;
     // Python's `_assumed_before`: code of a block that strictly dominates the user's.
