@@ -245,7 +245,7 @@ impl Selector<'_> {
             return Ok(built.result("dst"));
         }
         let opcode = match ty {
-            LlvmType::Float => MOVSSrm,
+            LlvmType::Float | LlvmType::Half | LlvmType::BFloat => MOVSSrm,
             LlvmType::Double => MOVSDrm,
             LlvmType::Vector { .. } => MOVUPSrm,
             LlvmType::X86Fp80 => {

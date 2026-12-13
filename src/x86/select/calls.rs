@@ -472,8 +472,10 @@ impl Selector<'_> {
             let Location::Stack(offset) = location else {
                 continue;
             };
+            // A narrow argument's upper bits are unspecified by the ABI, and so are those above a
+            // `half` in its XMM register.
             let opcode = match ty {
-                LlvmType::Float => MOVSSmr,
+                LlvmType::Float | LlvmType::Half | LlvmType::BFloat => MOVSSmr,
                 LlvmType::Double => MOVSDmr,
                 LlvmType::X86Fp80 | LlvmType::Vector { .. } => {
                     return Err("stack arguments of this type are not selected yet".into());
