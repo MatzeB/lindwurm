@@ -14,9 +14,12 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from enum import Enum
 
+from isel import generic_ops as ops
+from isel import matchers as g
 from isel.memory_disambiguate import DEFAULT_DISAMBIGUATION, DisambiguationPolicy
 from llvm_ir.attributes import Attribute
 from llvm_ir.function import Function
+from llvm_ir.instructions import CallBase
 from llvm_ir.module import Module
 from llvm_ir.target import ObjectFormat, recommended_object_format
 from mir.mifunction import COLD, DYNAMIC_STACK, FRAME_ADDRESS_TAKEN, MIFunction
@@ -496,15 +499,43 @@ _NO_EFFECT = frozenset(
 _KNOWN_GAPS = frozenset(("nomerge", "optnone"))
 
 
-def check_attributes(function: Function) -> None:
-    """Refuse a function whose attributes ask for what we do not do.
+_UNSUPPORTED_PARAMETER_ATTRIBUTES = frozenset(
+    {"nest", "swiftself", "swiftasync", "swifterror", "inalloca", "preallocated"}
+)
 
-    Attributes of the definition only; parameter and return attributes, and
-    those of called declarations, are not checked yet. `x86_policy()` calls
-    this, so an attribute nobody has looked at stops the compilation: add a
-    new one to one of the lists above with the reason, rather than dropping
-    the check.
-    """
+
+def _check_parameter_attributes(
+    name: str, groups: Iterable[tuple[Attribute, ...]]
+) -> None:
+    for group in groups:
+        for attribute in group:
+            if not attribute.is_string and attribute.name in (
+                _UNSUPPORTED_PARAMETER_ATTRIBUTES
+            ):
+                raise UnsupportedAttributeError(
+                    f"@{name}: unsupported parameter attribute {attribute.name}"
+                )
+
+
+def _check_llvm_parameters(function: Function) -> None:
+    """Check every call before generic lowering can discard its attributes."""
+    _check_parameter_attributes(
+        function.name, (p.attributes for p in function.arguments)
+    )
+    for block in function:
+        for instruction in block:
+            if not isinstance(instruction, CallBase):
+                continue
+            _check_parameter_attributes(function.name, instruction.argument_attributes)
+            callee = instruction.operands[CallBase.OP_target]
+            if isinstance(callee, Function):
+                _check_parameter_attributes(
+                    callee.name, (p.attributes for p in callee.arguments)
+                )
+
+
+def check_attributes(function: Function) -> None:
+    """Refuse function attributes that ask for code we do not generate."""
     for attribute in (
         *(a for group in function.attribute_groups for a in group.attributes),
         *function.attributes,
@@ -673,6 +704,7 @@ def x86_policy(function: Function) -> X86Policy:
     do not generate (check_attributes()).
     """
     check_attributes(function)
+    _check_llvm_parameters(function)
     return policy_from_attributes(
         policy_attributes(function),
         name=function.name,
@@ -704,6 +736,26 @@ def mir_policy(function: MIFunction) -> X86Policy:
     """The policy of a MIR function, from what MIR holds: its attributes and
     personality, whether a profile calls it cold, the triple and the module
     flags of the module's data."""
+    declaration = function.declaration
+    if declaration is not None:
+        _check_parameter_attributes(
+            function.name, (p.attributes for p in declaration.arguments)
+        )
+    for block in function:
+        for operation in block:
+            properties = operation.properties
+            if not isinstance(properties, ops.CallProperties):
+                continue
+            _check_parameter_attributes(function.name, properties.argument_attributes)
+            _check_parameter_attributes(
+                function.name, properties.callee_argument_attributes
+            )
+            if operation.name in (ops.I_Call, ops.I_Invoke) and isinstance(
+                callee := g.payload(operation.operands[0].value), Function
+            ):
+                _check_parameter_attributes(
+                    callee.name, (p.attributes for p in callee.arguments)
+                )
     module = function.module
     data = module.data if module is not None else None
     if data is None:

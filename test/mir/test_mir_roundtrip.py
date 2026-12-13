@@ -48,6 +48,7 @@ UNSUPPORTED = frozenset(
         "memory_ops",
         "misc_instructions",
         "newer_llvm",
+        "parameter_attributes_reject",
         "queens",
         "vector_ops",
     }

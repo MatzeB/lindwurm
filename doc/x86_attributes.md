@@ -2,9 +2,10 @@
 
 `x86/policy.py` checks definition attributes before selection. It uses an
 explicit allowlist for LLVM 21 and 23. Unknown spellings and attributes
-that require unsupported lowering produce a diagnostic. Declarations,
-call-site attributes, return attributes and argument attributes have their
-own consumers, independent of this check.
+that require unsupported lowering produce a diagnostic. Parameter
+attributes are checked separately on definitions, call sites and the
+declarations they call, before generic lowering. A generic MIR capture
+checks the same boundaries from its declaration and call properties.
 
 The inventory covers function entries in LLVM's `Attributes.td` and string
 attributes from Clang CodeGen, the LLVM IR passes, and the shared and x86
@@ -46,6 +47,21 @@ and are refused. See [stack probes](x86_isel.md#stack-probes).
 `nomerge` and `optnone` remain accepted for existing inputs. Preserving
 source call sites and skipping all relevant machine optimizations remain
 open.
+
+## Parameter and return attributes
+
+LLVM 21 and 23 use the same parameter and return attribute vocabulary.
+The groups below distinguish physical x86-64 SysV ABI behavior from
+properties of the value and its uses.
+
+| ABI behavior | Attributes |
+| --- | --- |
+| Memory arguments or indirect results | `byval` copies an argument to its stack area. `sret` passes the result address as a pointer, which the callee returns in RAX. `byref` describes the memory already referenced by the pointer and uses the ordinary pointer location on x86-64 SysV. |
+| Special registers and call frames | `swiftself`, `swiftasync` and `swifterror` require R13, R14 and R12 respectively, with additional Swift ABI rules. `inalloca` and `preallocated` require caller-provided argument storage. These attributes are refused. `nest` requires R10 and is also refused until static-chain lowering is available. |
+| Width and alignment | `signext`, `zeroext` and `noext` describe high bits at the ABI boundary. `align` is also used for byval slot alignment. The parameter `alignstack` spelling supplies argument stack-alignment information to LLVM's lowering. This backend does not model a separate parameter stack-alignment override. |
+| Unchanged register assignment | `inreg` is absent from LLVM's `CC_X86_64_C` and `RetCC_X86_64_C` rules and does not change the x86-64 SysV C register assignment. The 32-bit x86 conventions do use it. `returned` relates the result to an argument without changing their x86-64 locations. |
+| Value and memory facts | `allocalign`, `allocptr`, `captures`, `dead_on_return`, `dead_on_unwind`, `dereferenceable`, `dereferenceable_or_null`, `initializes`, `noalias`, `nofpclass`, `nofree`, `nonnull`, `noundef`, `range`, `readnone`, `readonly`, `writable`, `writeonly`. These do not assign a different register or stack slot. |
+| Intrinsic constraints | `elementtype` supplies a pointee type to an intrinsic. `immarg` requires a literal operand. Neither changes the ordinary calling convention. |
 
 ## Pass placement at the external backend boundary
 
