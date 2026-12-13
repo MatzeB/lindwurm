@@ -125,6 +125,43 @@ results, 19 `isinstance` tests per generic property record (about 3%), the
 dominator tree (7%), computed anew for each run even where the CFG did not
 change.
 
+## 2026-12-13 12:34 UTC — The shuffle planner's losses in zstd and libquantum
+
+Follow-up to "One shuffle planner for XMM, YMM and ZMM" below, with the same
+assembly, base `747d2640b` against the branch, PGO+ThinLTO on a Ryzen 9
+9950X, rounds interleaved.
+
+**zstd: the position of the code.** The 20 hottest functions, 99% of the
+executed instructions, start at the same address modulo 4096 in all
+programs, that of the base plus a shift. Cycles of `zstd/train` against the
+base at the same shift, median of 11 runs:
+
+| program | +0 | +16 | +32 | +48 | mean |
+|---|---:|---:|---:|---:|---:|
+| the branch | 1.001 | 0.998 | 1.001 | 0.999 | 1.000 |
+| only its `18_zstd_lazy.s` (`vpbroadcastb`) | 1.001 | 1.000 | 1.000 | 1.000 | 1.000 |
+| only its `20_zstd_opt.s` (histogram sum) | 1.001 | 1.000 | 1.000 | 1.001 | 1.001 |
+| only its other changed units | 1.001 | 0.998 | 0.999 | 1.000 | 1.000 |
+
+The +0.8% of the entry below is gone, so the selected code does not cause
+it. The base moves by up to 0.7% between the shifts. `zstd/ref` was not run.
+
+**libquantum: the code.** The hot loops read 64 bytes at a time from byte 8
+of 16-byte elements, where the base reads 32. Cycles by where the arrays
+start modulo 64, median of 15 runs:
+
+| start | loads that cross a cache line | branch/base |
+|---|---|---:|
+| 56 | none | 1.025 |
+| 24 | all of the branch's, none of the base's | 1.060 |
+| 8 | all of the branch's, half of the base's | 1.015 |
+| 40 | all of the branch's, half of the base's | 1.013 |
+| 16 (glibc) | all of the branch's, half of the base's | 1.014 |
+
+Crossing lines costs both about 4% to 5%, but the branch is slower without
+it too: it loses 35% of the dispatch slots to the backend there, the base
+23%. Why is open.
+
 ## 2026-12-13 11:31 UTC — Switch cases and colored spill-slot block merging
 
 The frozen comparison used `1a5a70312` and `d1fa47f21` on Zen 5 with the
