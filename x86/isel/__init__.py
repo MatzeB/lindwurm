@@ -134,7 +134,7 @@ from mir.arbitrary import (
 )
 from mir.block_address import constant_block_address_symbol
 from mir.dead_arguments import remove_unused_block_arguments
-from mir.definition_order import definition_order
+from mir.definition_order import definition_order, sort_incoming_edges
 from mir.infinite_loops import LOOP_INFINITE
 from mir.mifunction import (
     COLD,
@@ -9573,6 +9573,9 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
     require_vector_features(graph, policy)
     _isel_fp80.require_features(graph, policy)
     _split_undefined_reads(graph)
+    # Selection enters the blocks from their successors: the order of the edges
+    # is that of the blocks it makes.
+    sort_incoming_edges(graph.blocks)
     ctx = isel_begin_function(
         X86ISel, calling_convention=calling_convention, source=graph
     )

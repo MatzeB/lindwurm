@@ -27,7 +27,8 @@ and the scheduler's do, puts the lists into it first
 (`sort_into_definition_order()`), so that it does the same before and
 after a dump was read back. A use list is no order either: it holds the
 order its uses were made in, so a pass that walks one for more than
-membership sorts what it finds by position.
+membership sorts what it finds by position. Nor are the incoming edges of a
+block, which `sort_incoming_edges()` puts into the order of their sources.
 test/mir/test_mir_roundtrip.py compiles every input once more with the dump
 read back after each pass and fails if the assembly differs.
 """
@@ -115,3 +116,18 @@ def sort_into_definition_order(blocks: Sequence[Block]) -> None:
     order = definition_order(blocks)
     for block in blocks:
         block.operations[:] = order[block]
+
+
+def sort_incoming_edges(blocks: Sequence[Block]) -> None:
+    """Order the incoming edges of each of a function's blocks by their
+    sources, in the order of `blocks`, and by their place there.
+
+    `Block.ins` holds the order the edges were made in, which a pass changes
+    that splits a block or moves an edge. A pass that visits predecessors and
+    whose result follows that order sorts them first. Parsing a dump gives
+    this order."""
+    for block in blocks:
+        block.ins.clear()
+    for block in blocks:
+        for edge in block.outs:
+            edge.dest.ins.append(edge)

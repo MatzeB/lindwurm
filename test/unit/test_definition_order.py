@@ -9,7 +9,11 @@ from io import StringIO
 import pytest
 
 from ir.ir import Operation
-from mir.definition_order import definition_order, sort_into_definition_order
+from mir.definition_order import (
+    definition_order,
+    sort_incoming_edges,
+    sort_into_definition_order,
+)
 from mir.mifunction import SCHEDULED, MIFunction
 from mir_print.print import print_function
 from test.mir.fixtures import parse_mir_fragment
@@ -138,3 +142,13 @@ def test_sorting_puts_the_lists_into_the_order() -> None:
     for block in function.blocks:
         assert block.operations == order[block]
     assert definition_order(function.blocks) == order
+
+
+def test_incoming_edges_take_the_order_of_their_sources() -> None:
+    (function,) = parse_mir_fragment(StringIO(SOURCE))
+    exit_block = function.exit()
+    edges = list(exit_block.ins)
+    assert len(edges) == 2
+    exit_block.ins.reverse()
+    sort_incoming_edges(function.blocks)
+    assert all(a is b for a, b in zip(exit_block.ins, edges, strict=True))

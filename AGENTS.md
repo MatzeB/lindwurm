@@ -209,8 +209,9 @@ it names, next to the code that enforces it.
   pass whose result follows its visiting order calls
   `sort_into_definition_order()` first (`mir/definition_order.py`), and one
   that walks a use list for more than membership sorts what it finds by
-  position. `test/mir/test_mir_roundtrip.py` fails if a dump read back
-  after any pass changes the assembly.
+  position. `Block.ins` has no order either (`sort_incoming_edges()`).
+  `test/mir/test_mir_roundtrip.py` fails if a dump read back after any pass
+  changes the assembly.
 - **Typed properties**: `Operation.properties` is `object`; read it with
   `op.props(PropertiesType)`, which checks and narrows. Generic builders
   take completed property records. Every generic opcode has a declared
