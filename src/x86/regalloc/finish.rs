@@ -770,6 +770,23 @@ pub fn snapshot(state: &RegAllocState) -> AllocState {
     }
 }
 
+/// Note that `definitions` are made while `live`, themselves included, are live. No other point
+/// needs a look: of two values live at once, one is defined where the other is live.
+fn conflict_at_definition(
+    conflicts: &mut HashMap<ValueId, HashSet<ValueId>>,
+    definitions: &[ValueId],
+    live: &HashSet<ValueId>,
+) {
+    for value in definitions {
+        let others = conflicts.get_mut(value).expect("a candidate");
+        others.extend(live.iter().copied().filter(|other| other != value));
+    }
+    for value in live {
+        let others = conflicts.get_mut(value).expect("a candidate");
+        others.extend(definitions.iter().copied().filter(|other| other != value));
+    }
+}
+
 /// Share slots across phi transfers only for noninterfering live ranges.
 ///
 /// Include definitions as well as reads: even a result unused locally can overwrite a slot when its
@@ -809,55 +826,42 @@ pub fn coalesce_spill_slots(cx: &Context, function: &MIFunction, ctx: &mut RegAl
         candidates.insert(a);
         candidates.insert(b);
     }
+    let among = |values: &[ValueId], candidates: &OrderedSet<ValueId>| -> Vec<ValueId> {
+        values
+            .iter()
+            .copied()
+            .filter(|v| candidates.contains(v))
+            .collect()
+    };
     let mut conflicts: HashMap<ValueId, HashSet<ValueId>> =
         candidates.iter().map(|v| (v, HashSet::default())).collect();
-    fn interfere(conflicts: &mut HashMap<ValueId, HashSet<ValueId>>, live: &HashSet<ValueId>) {
-        for &value in live {
-            let entry = conflicts.get_mut(&value).expect("a candidate");
-            for &other in live {
-                if other != value {
-                    entry.insert(other);
-                }
-            }
-        }
-    }
     for &block in function.blocks(cx) {
         let mut live: HashSet<ValueId> = ctx.liveness[&block]
             .live_out
             .iter()
             .filter(|v| candidates.contains(v))
             .collect();
-        interfere(&mut conflicts, &live);
         for &operation in cx.block(block).operations().iter().rev() {
-            let definitions: HashSet<ValueId> = cx
-                .operation(operation)
-                .results()
-                .iter()
-                .copied()
-                .filter(|v| candidates.contains(v))
-                .collect();
-            let mut both = live.clone();
-            both.extend(definitions.iter().copied());
-            interfere(&mut conflicts, &both);
-            for d in &definitions {
-                live.remove(d);
+            let results = cx.operation(operation).results();
+            let definitions = among(results, &candidates);
+            if !definitions.is_empty() {
+                live.extend(definitions.iter().copied());
+                conflict_at_definition(&mut conflicts, &definitions, &live);
+                for definition in &definitions {
+                    live.remove(definition);
+                }
             }
             live.extend(
                 operand_values(cx, operation)
                     .into_iter()
                     .filter(|v| candidates.contains(v)),
             );
-            interfere(&mut conflicts, &live);
         }
-        let mut both = live.clone();
-        both.extend(
-            cx.block(block)
-                .arguments()
-                .iter()
-                .copied()
-                .filter(|v| candidates.contains(v)),
-        );
-        interfere(&mut conflicts, &both);
+        let definitions = among(cx.block(block).arguments(), &candidates);
+        if !definitions.is_empty() {
+            live.extend(definitions.iter().copied());
+            conflict_at_definition(&mut conflicts, &definitions, &live);
+        }
     }
     for (argument, carried) in ctx.carried.iter() {
         conflicts.get_mut(argument).unwrap().remove(&carried.value);
