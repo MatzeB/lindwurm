@@ -17,6 +17,8 @@ programs with a small working set:
   detailed summary of the `ProfileSummary` module flag
   (llvm_analysis/profile_summary.py). Where this is also the hot count, one
   less is.
+- The cold count is at most a millionth of all executions, the summary's
+  `TotalCount`. See below.
 - A block's count is the function's `function_entry_count` times the
   block's visits per call (analysis/block_frequency.py), rounded.
 - A function is cold if all its blocks are.
@@ -26,6 +28,17 @@ cold=1`, and marks a function that is cold as a whole `cold`, after which
 its blocks need no frequencies. Passes ask mir/cold_blocks.py, which
 computes the blocks' counts from the CFG and the edge probabilities of the
 moment: a count per block would have to follow every split and merge.
+
+The limit of a millionth is ours. In a program with few different counts the
+smallest count that makes up the 99.9999% can be that of a hot loop:
+Shootout-C++/methcall has loops of 1,000,000,000 rounds and one block that
+runs in every third of them, its 333,333,333 is the hot and the cold count,
+and 333,333,332 would be cold. The block's own count, estimated from branch
+probabilities of limited precision, comes out lower than that, so it would
+lose its alignment. What is not among the 99.9999% has run at most a
+millionth of all executions, so the limit takes away only such mistakes. A
+larger program has a cold count far below it. The section prefixes
+(x86/elf_sections.py) keep LLVM's count, to put a function where llc does.
 
 A sampled profile can undercount a function's entries. Where the calls a
 sampled function makes were seen more often than cold code runs, the

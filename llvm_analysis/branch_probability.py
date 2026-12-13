@@ -172,6 +172,18 @@ def profile_count_at_cutoff(summary: MDTuple, percentile: int) -> int | None:
     return None
 
 
+def profile_total_count(summary: MDTuple) -> int | None:
+    """The sum of all counts, the summary's `TotalCount`."""
+    for field in summary.operands:
+        if not isinstance(field, MDTuple) or len(field.operands) != 2:
+            continue
+        name, value = field.operands
+        if isinstance(name, MDString) and name.value == b"TotalCount":
+            total = _metadata_int(value)
+            return total & ((1 << 64) - 1) if total is not None else None
+    return None
+
+
 def irr_loop_header_weight(metadata: Iterable[tuple[str, Metadata]]) -> int | None:
     """The `!irr_loop !{!"loop_header_weight", i64 N}` among a terminator's
     metadata attachments: how often a profile saw control enter the block

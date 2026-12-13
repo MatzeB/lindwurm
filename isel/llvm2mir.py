@@ -431,11 +431,11 @@ def _record_profile_counts(function: MIFunction, llvm_function: Function) -> Non
     code does has counts its blocks' frequencies miss: it gets none."""
     entry = function_entry_count(llvm_function.metadata)
     thresholds = profile_thresholds(llvm_function.parent)
-    if entry is None or thresholds is None or thresholds.cold is None:
+    if entry is None or thresholds is None or thresholds.cold_code is None:
         return
-    if thresholds.sample and sampled_calls(llvm_function) > thresholds.cold:
+    if thresholds.sample and sampled_calls(llvm_function) > thresholds.cold_code:
         return
-    function.profile_counts = ProfileCounts(entry, thresholds.cold)
+    function.profile_counts = ProfileCounts(entry, thresholds.cold_code)
     exit_block = function.exit()
     cold = cold_blocks(function)
     if all(block in cold for block in function.blocks if block is not exit_block):

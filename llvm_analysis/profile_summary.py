@@ -11,6 +11,13 @@ least `hot` is hot, one of at most `cold` is cold. For
 `hot` is 1190, the smallest count among those that make up 99% of all
 executions, and `cold` is 1, the smallest among those that make up 99.9999%.
 
+In a program with few different counts that can be the count of a hot loop,
+333333333 of 4333333340 executions for one that has only loops of 1000000000
+and 333333333 rounds. `cold_code` is therefore `cold`, but at most a
+millionth of all executions, 4333 here: what is not among the 99.9999% cannot
+have run more often. It decides what is compiled for size. The sections follow
+`cold`, as LLVM's do.
+
 A sample profile may undercount a function's entries, so there the calls
 the function was seen to make count too (`sampled_calls()`).
 """
@@ -25,6 +32,7 @@ from llvm_analysis.branch_probability import (
     branch_weights,
     profile_count_at_cutoff,
     profile_summary,
+    profile_total_count,
 )
 from llvm_ir.constants import ConstantInt
 from llvm_ir.function import Function
@@ -32,11 +40,16 @@ from llvm_ir.instructions import Call, Invoke
 from llvm_ir.metadata import MDString, MDTuple, ValueAsMetadata
 from llvm_ir.module import Module
 
+# The cutoffs of a detailed summary are millionths of all executions.
+_ALL = 1_000_000
+
 
 @dataclass(slots=True, frozen=True)
 class ProfileThresholds:
     hot: int | None
     cold: int | None
+    # `cold`, but at most the share of all executions that COLD_CUTOFF leaves.
+    cold_code: int | None
     # The profile comes from sampling rather than from instrumentation.
     sample: bool
 
@@ -62,6 +75,10 @@ def profile_thresholds(module: Module) -> ProfileThresholds | None:
             cold -= 1
         else:
             hot += 1
+    cold_code = cold
+    total = profile_total_count(summary)
+    if cold is not None and total is not None:
+        cold_code = min(cold, total * (_ALL - COLD_CUTOFF) // _ALL)
     sample = any(
         isinstance(node, MDTuple)
         and len(node.operands) == 2
@@ -71,7 +88,7 @@ def profile_thresholds(module: Module) -> ProfileThresholds | None:
         and value.value == b"SampleProfile"
         for node in summary.operands
     )
-    return ProfileThresholds(hot, cold, sample)
+    return ProfileThresholds(hot, cold, cold_code, sample)
 
 
 def sampled_calls(function: Function) -> int:

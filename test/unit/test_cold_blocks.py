@@ -15,16 +15,20 @@ from mir.cold_blocks import cold_blocks
 from mir.mifunction import COLD, MIFunction, ProfileCounts, get_value_name
 
 
-def _summary(hot: int, cold: int, kind: str = "InstrProf") -> str:
+def _summary(
+    hot: int, cold: int, kind: str = "InstrProf", total: int | None = None
+) -> str:
+    total_count = "" if total is None else ", !8"
     return f"""
 !llvm.module.flags = !{{!1}}
 !1 = !{{i32 1, !"ProfileSummary", !2}}
-!2 = !{{!3, !4}}
+!2 = !{{!3{total_count}, !4}}
 !3 = !{{!"ProfileFormat", !"{kind}"}}
 !4 = !{{!"DetailedSummary", !5}}
 !5 = !{{!6, !7}}
 !6 = !{{i32 990000, i64 {hot}, i32 4}}
 !7 = !{{i32 999999, i64 {cold}, i32 9}}
+!8 = !{{!"TotalCount", i64 {total or 0}}}
 """
 
 
@@ -35,16 +39,23 @@ def _parse(text: str) -> Module:
 
 
 @pytest.mark.parametrize(
-    ("hot", "cold", "expected"),
+    ("hot", "cold", "total", "expected"),
     [
-        (1000, 2, (1000, 2)),
+        (1000, 2, None, (1000, 2, 2)),
         # No count is both hot and cold.
-        (7, 7, (7, 6)),
-        (0, 0, (1, 0)),
+        (7, 7, None, (7, 6, 6)),
+        (0, 0, None, (1, 0, 0)),
+        # Cold code ran at most a millionth of all executions.
+        (1000, 2, 2_000_000, (1000, 2, 2)),
+        (1000, 2, 1_999_999, (1000, 2, 1)),
+        (1000, 2, 999_999, (1000, 2, 0)),
+        (333333333, 333333333, 4333333340, (333333333, 333333332, 4333)),
     ],
 )
-def test_thresholds(hot: int, cold: int, expected: tuple[int, int]) -> None:
-    thresholds = profile_thresholds(_parse(_summary(hot, cold)))
+def test_thresholds(
+    hot: int, cold: int, total: int | None, expected: tuple[int, int, int]
+) -> None:
+    thresholds = profile_thresholds(_parse(_summary(hot, cold, total=total)))
     assert thresholds == ProfileThresholds(*expected, sample=False)
 
 

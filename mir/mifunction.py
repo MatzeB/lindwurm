@@ -336,7 +336,8 @@ class ProfileCounts:
 
     # The function's `!prof function_entry_count`.
     entry: int
-    # The module's cold count (llvm_analysis/profile_summary.py).
+    # The module's cold count for code, `cold_code` of
+    # llvm_analysis/profile_summary.py.
     cold: int
 
 
