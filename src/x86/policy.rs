@@ -1210,6 +1210,29 @@ mod tests {
         }
     }
 
+    /// Python's `test_missing_required_vector_width_allows_zmm`: without "min-legal-vector-width"
+    /// 512-bit values may be present, whatever width the function or its tuning prefers.
+    #[test]
+    fn missing_required_vector_width_allows_zmm() {
+        let given = |name: &str, width: Option<&str>| {
+            width.map_or(String::new(), |width| format!(r#" "{name}"="{width}""#))
+        };
+        for prefer in [None, Some("128"), Some("256"), Some("512")] {
+            for required in [None, Some("0"), Some("256"), Some("512")] {
+                let attributes = format!(
+                    r#""target-cpu"="skylake-avx512"{}{}"#,
+                    given("prefer-vector-width", prefer),
+                    given("min-legal-vector-width", required)
+                );
+                assert_eq!(
+                    crate::x86::vector_policy::zmm_registers(&policy(&attributes).unwrap()),
+                    matches!(required, None | Some("512")) || prefer == Some("512"),
+                    "{attributes}"
+                );
+            }
+        }
+    }
+
     /// Python's `test_preferred_vector_width_on_copies`: the widest access of a copy.
     #[test]
     fn preferred_vector_width_on_copies() {
