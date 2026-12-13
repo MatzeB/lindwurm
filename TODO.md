@@ -1478,6 +1478,18 @@ weights, and compiles what the profile calls cold for size. What is left:
   not reach, which looks like code that never runs (doc/cold_code.md, "What
   was left out"). Limiting them to functions that training entered leaves
   too little to be worth a rule of its own.
+- **Common-tail frequency cap: keep 0.05.** At caps 0.05, 0.20, 0.50
+  and 1.00, mvfst `writeFrame` emits 9,206, 9,197, 9,172 and 9,172 bytes.
+  The largest cap closes 34 of the 3,087 bytes to llc and raises estimated
+  direct jumps from 1.300 to 1.358 per call. It saves 38,180 bytes in
+  CPython and 15,552 in GCC, with another 15.89M and 2.35M direct jumps
+  projected over training. The six Folly reference images save 0–366
+  bytes each. Cap 0.20 already adds a jump site to `scanstring_unicode`,
+  `_parse_object_unicode` and `scan_once_unicode`, all with training
+  count zero. The December `json_loads` regression shows the cost that
+  this profile can miss. Defer a region pass. Start any follow-up with a
+  concrete repeated cleanup and check its successor code, operand homes
+  and unwind states (doc/block_merging.md, "What is left").
 - **Cold blocks of warm functions.** Cold functions are compiled for size,
   and cold blocks get no padding (doc/cold_code.md). llc chooses smaller
   instructions by block too.

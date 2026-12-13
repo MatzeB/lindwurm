@@ -158,6 +158,16 @@ same split on the next round.
 
 ## What is left
 
+- **Repeated cleanup regions.** Keep the default common-tail frequency
+  cap. In mvfst's `writeFrame` a higher cap shares more epilogues, while
+  matching the remaining cleanup requires looking at the successors,
+  physical operand homes and unwind state. The loop veto made no
+  difference there. A follow-up should start with a concrete repeated
+  cleanup and preserve the frequent path's fall-through. Check executed
+  jumps on inputs that reach it: CPython training leaves
+  `scanstring_unicode`, `_parse_object_unicode` and `scan_once_unicode`
+  at entry count zero. See [the cap sweep](../TODO.md#profile-guided-ir-what-llpc-does-with-it)
+  for the measured tradeoff.
 - **Tails of blocks that run often.** A block that runs often could give
   its tail to the others if layout were sure to let it fall through; it
   does where the tail goes behind it, which nothing guarantees today.
