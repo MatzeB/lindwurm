@@ -2328,11 +2328,11 @@ def _extract_cost(
 ) -> int | None:
     """The instructions of the extraction `operation` with `policy`'s
     pieces, as x86 selection emits them: one for the lane, and one for the
-    128-bit chunk that holds it, once per vector,
-    block and chunk (`chunks_taken`): `vextracti128` for the upper half of a
-    YMM piece, `vextracti32x4` for a quarter of a ZMM one above the first.
-    The low 128 bits of a piece are read in place. None for a lane not known or a vector whose
-    lanes no register holds whole."""
+    128-bit chunk that holds it, once per vector, block and chunk
+    (`chunks_taken`): `vextracti128` for the upper half of a YMM piece,
+    `vextracti32x4` for a quarter of a ZMM one above the first. The low 128
+    bits of a piece are read in place. None for a lane not known or a
+    vector whose lanes no register holds whole."""
     source = operation.operands[0].value
     typ = g.value_type(source)
     lane = g.int_constant(operation.operands[1].value)
