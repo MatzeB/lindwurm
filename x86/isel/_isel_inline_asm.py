@@ -255,8 +255,10 @@ def _uses_gpr(constraint: object) -> bool:
     )
 
 
-def _symbolic_immediate(value: Value, bits: int) -> AsmOperand | None:
-    """An LLVM 'i' operand may be an address with a constant addend."""
+def _symbolic_immediate(
+    value: Value, bits: int, *, allow_block_offset: bool = True
+) -> AsmOperand | None:
+    """A symbol or block label, with a constant addend where permitted."""
     if bits == 64 and value.owner.name is I_PtrToInt:
         (value,) = g.data_inputs(g.operation(value))
     offset = 0
@@ -270,7 +272,7 @@ def _symbolic_immediate(value: Value, bits: int) -> AsmOperand | None:
     constant = g.payload(value)
     if isinstance(constant, GlobalValue):
         symbol = SymbolName(constant.name)
-    elif isinstance(constant, BlockAddress):
+    elif isinstance(constant, BlockAddress) and (allow_block_offset or not offset):
         symbol = constant_block_address_symbol(constant)
     else:
         return None
@@ -363,6 +365,14 @@ def select_inline_asm(
             entries.append(
                 _tied_input(ctx, operation, constraint, entries, ties, argument, typ)
             )
+            continue
+        if constraint.symbolic:
+            symbol = _symbolic_immediate(argument, _bits(typ), allow_block_offset=False)
+            if symbol is None:
+                raise InlineAsmError(
+                    "inline asm constraint ^Ws requires a symbol or block label"
+                )
+            entries.append(symbol)
             continue
         if allows_immediate(constraint):
             value = g.int_constant(argument)

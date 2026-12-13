@@ -662,6 +662,7 @@ the call's arguments in order:
 | `=&r` and the like, `+&r` | an early-clobber result, in a register of its own apart from every input but its tied one (doc/mir_verify.md); in a named register (`=&{eax}`) rejected |
 | `i`, `n`, `e` and the like, with a constant | an immediate, `$42` |
 | `i` with a symbol | a relocatable immediate, with a constant addend when present |
+| `^Ws` | a global symbol with an optional addend, or a block label. Use `${N:p}` for a bare global symbol |
 | `p`, `ip` | an effective address with `${N:a}`. `ip` first tries the immediate form |
 | `={@ccc}` and other `={@cc…}` outputs | an integer 0 or 1 from the requested x86 condition |
 | `*m` (`=*m`) | memory at the argument's address, which goes in a register: `(%rax)` |

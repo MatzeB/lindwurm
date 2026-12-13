@@ -1143,7 +1143,7 @@ def _inline_asm_operand(
         text = _symbol_name(ctx, entry.symbol)
         if entry.index:
             text += f"{entry.index:+d}"
-        if modifier in ("c", "P") or (intel and modifier == "p"):
+        if modifier in ("c", "P", "p"):
             return text
         if modifier == "a":
             if intel:

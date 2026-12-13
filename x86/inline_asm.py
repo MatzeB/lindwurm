@@ -191,6 +191,7 @@ class Constraint:
     # `{ax}`, or a letter naming one register such as `a`.
     register: Register | None = None
     codes: str = ""
+    symbolic: bool = False
     condition: CCODE | None = None
     # `!i`: an indirect destination of `callbr`, which takes no argument.
     label: bool = False
@@ -312,6 +313,12 @@ def parse_constraints(raw: bytes) -> Constraints:
             constraint.output or constraint.indirect or constraint.early_clobber
         ):
             constraint.label = True
+            result.operands.append(constraint)
+            continue
+        if rest == "^Ws" and not (
+            constraint.output or constraint.indirect or constraint.early_clobber
+        ):
+            constraint.symbolic = True
             result.operands.append(constraint)
             continue
         if "|" in rest or rest.startswith(("^", "!")):
