@@ -141,6 +141,35 @@ fn fp80_constants_keep_their_bits() {
     }
 }
 
+/// A call that passes on the function's own `sret` pointer may be a tail call, whether the attribute
+/// is on the call, as for every indirect one, or on the declaration it names.
+#[test]
+fn tail_calls_pass_on_the_sret_pointer() {
+    let sret = "ptr sret(%byval.sret) align 8";
+    for (own, declared, written, callee, tail) in [
+        (sret, "ptr", sret, "%p", true),
+        (sret, "ptr", "ptr", "%p", false),
+        ("ptr", "ptr", sret, "%p", false),
+        ("ptr", "ptr", "ptr", "%p", true),
+        (sret, "ptr", sret, "@g", true),
+        (sret, sret, "ptr", "@g", true),
+        (sret, "ptr", "ptr", "@g", false),
+        ("ptr", sret, "ptr", "@g", false),
+    ] {
+        let input = format!(
+            "target triple = \"x86_64-unknown-linux-gnu\"\n\
+             %byval.sret = type {{ i64, i64, i64, i64 }}\n\
+             declare void @g({declared})\n\
+             define void @f({own} %r, ptr %p) {{\n  \
+             tail call void {callee}({written} %r)\n  ret void\n}}\n"
+        );
+        let output = llparse::driver::compile_llvm(input.clone(), &Default::default())
+            .expect(&input)
+            .to_text();
+        assert_eq!(!output.contains("call"), tail, "{input}{output}");
+    }
+}
+
 /// A parameter that LLVM passes in a register of its own is refused, on a definition, on a call and
 /// on a declaration whose call does not repeat the attribute.
 #[test]

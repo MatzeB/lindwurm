@@ -1005,12 +1005,13 @@ pub(crate) fn decided_call_convention(
     if variadic && convention == crate::x86::abi::PRESERVE_NONE {
         return Err("Unsupported variadic preserve_none function".into());
     }
-    let (mut byval, declared_sret) = match matchers::called_function(cx, call) {
+    let mut byval = match matchers::called_function(cx, call) {
         Some(name) => {
             super::memory_arguments::declared_memory_arguments(data, layout, name, types.len())
                 .unwrap_or_default()
+                .0
         }
-        None => (Vec::new(), None),
+        None => Vec::new(),
     };
     // Python reads a parameter's `byval` from the call's attributes and the declared
     // function's together.
@@ -1027,11 +1028,7 @@ pub(crate) fn decided_call_convention(
                 .max(8) as i64;
         }
     }
-    let call_sret = declared_sret.is_some()
-        || view
-            .argument_attributes
-            .iter()
-            .any(|a| format!("{a:?}").contains("sret"));
+    let call_sret = super::memory_arguments::call_sret_index(cx, data, call, view).is_some();
     crate::x86::abi::decide_calling_conv_full(
         result,
         &types,

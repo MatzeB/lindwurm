@@ -2,6 +2,7 @@
 //! `memory_arguments`, `sret_index`, `_copy_byval`).
 use super::{Result, Selector};
 use crate::ir::{OperationId, ValueId};
+use crate::isel::rewrite::matchers;
 use crate::llvm_ir::{Attribute, AttributeKind};
 use crate::x86::abi::Location;
 use crate::x86::builder::{Address, Input, MachineBuilder};
@@ -47,6 +48,37 @@ pub fn unsupported_declared_attribute(
         .flatten()
         .chain(function.return_attributes())
         .find_map(|attribute| unsupported(attribute.kind()?.as_str()))
+}
+
+/// The argument of `call` that carries an `sret` pointer, by the attributes of the call or of the
+/// declaration it names (Python's `sret_index` of `call_argument_attributes`). An indirect call has
+/// only its own.
+pub fn call_sret_index(
+    cx: &crate::mir::Context,
+    data: Option<&crate::llvm_ir::Module>,
+    call: OperationId,
+    view: &matchers::CallView<'_>,
+) -> Option<usize> {
+    let declaration = data.and_then(|data| {
+        let global = data.named_global(matchers::called_function(cx, call)?)?;
+        match data.value(global).ok()?.kind {
+            crate::llvm_ir::ValueKind::Function(id) => data.function(id).ok(),
+            _ => None,
+        }
+    });
+    (0..matchers::call_arguments(cx, call).len()).find(|&index| {
+        view.argument_attributes.get(index).is_some_and(|own| {
+            crate::x86::abi::data_names(own)
+                .iter()
+                .any(|(name, string)| !string && name == "sret")
+        }) || declaration
+            .and_then(|function| function.argument_attributes(index))
+            .is_some_and(|declared| {
+                declared
+                    .iter()
+                    .any(|a| a.kind().is_some_and(|kind| kind.as_str() == "sret"))
+            })
+    })
 }
 
 /// What each parameter of the declared function `name` passes in memory (the size and alignment

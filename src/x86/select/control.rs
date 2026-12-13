@@ -639,10 +639,9 @@ impl Selector<'_> {
             unsupported.push("byval");
         }
         let memory_attribute = |names: &[crate::mir::DataValue]| {
-            names.iter().any(|a| {
-                let text = format!("{a:?}");
-                unsupported.iter().any(|bad| text.contains(bad))
-            })
+            crate::x86::abi::data_names(names)
+                .iter()
+                .any(|(name, _)| unsupported.contains(&name.as_str()))
         };
         let declared_byval = !musttail
             && matchers::direct_callee(self.cx, call)
@@ -663,17 +662,7 @@ impl Selector<'_> {
             return Ok(Some("an argument is byval, inalloca or preallocated"));
         }
         // An sret call may be a tail call where it passes our own sret pointer.
-        let call_sret = matchers::direct_callee(self.cx, call)
-            .and_then(|name| {
-                super::memory_arguments::declared_memory_arguments(
-                    self.data,
-                    &self.layout,
-                    name,
-                    arguments.len(),
-                )
-                .ok()
-            })
-            .and_then(|(_, sret)| sret);
+        let call_sret = super::memory_arguments::call_sret_index(self.cx, self.data, call, &view);
         if self.sret_index.is_some() || call_sret.is_some() {
             let entry = self.source.entry(self.cx).expect("an entry block");
             let own = self
