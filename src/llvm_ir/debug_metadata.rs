@@ -37,6 +37,7 @@ pub enum DebugSymbolKind {
     Checksum,
     Emission,
     NameTable,
+    EnumKind,
 }
 
 macro_rules! debug_symbols {

@@ -97,7 +97,11 @@ impl DebugSymbol {
             return Some(1);
         }
         Some(match self {
-            Self::DwOpLlvmConvert | Self::DwOpLlvmFragment | Self::DwOpBregx => 2,
+            Self::DwOpLlvmConvert
+            | Self::DwOpLlvmFragment
+            | Self::DwOpLlvmExtractBitsSext
+            | Self::DwOpLlvmExtractBitsZext
+            | Self::DwOpBregx => 2,
             Self::DwOpConstu
             | Self::DwOpConsts
             | Self::DwOpDerefSize

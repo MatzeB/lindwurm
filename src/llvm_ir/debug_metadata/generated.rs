@@ -68,6 +68,7 @@ debug_tags! { DebugField {
     EmissionKind => "emissionKind",
     Encoding => "encoding",
     Entity => "entity",
+    EnumKind => "enumKind",
     Enums => "enums",
     ExportSymbols => "exportSymbols",
     Expr => "expr",
@@ -605,6 +606,10 @@ debug_symbols! {
     CskMd5 => ("CSK_MD5", Checksum, 0x1),
     CskSha1 => ("CSK_SHA1", Checksum, 0x2),
     CskSha256 => ("CSK_SHA256", Checksum, 0x3),
+    DwOpLlvmExtractBitsSext => ("DW_OP_LLVM_extract_bits_sext", Operation, 0x1006),
+    DwOpLlvmExtractBitsZext => ("DW_OP_LLVM_extract_bits_zext", Operation, 0x1007),
+    DwAppleEnumKindClosed => ("DW_APPLE_ENUM_KIND_Closed", EnumKind, 0x0),
+    DwAppleEnumKindOpen => ("DW_APPLE_ENUM_KIND_Open", EnumKind, 0x1),
 }
 
 impl DebugNodeKind {
@@ -737,6 +742,7 @@ impl DebugNodeKind {
                 DebugFieldSchema { field: DebugField::Allocated, required: false, value_type: DebugFieldType::Metadata { allow_null: true }, default: Some(DebugFieldDefault::Null) },
                 DebugFieldSchema { field: DebugField::Rank, required: false, value_type: DebugFieldType::SignedOrMetadata { min: i64::MIN, max: i64::MAX, allow_null: true }, default: Some(DebugFieldDefault::Unspecified) },
                 DebugFieldSchema { field: DebugField::Annotations, required: false, value_type: DebugFieldType::Metadata { allow_null: true }, default: Some(DebugFieldDefault::Null) },
+                DebugFieldSchema { field: DebugField::EnumKind, required: false, value_type: DebugFieldType::Symbols { kind: DebugSymbolKind::EnumKind, max: 1, combination: false, numeric: true }, default: Some(DebugFieldDefault::Unspecified) },
             ],
             Self::SubroutineType => &[
                 DebugFieldSchema { field: DebugField::Flags, required: false, value_type: DebugFieldType::Symbols { kind: DebugSymbolKind::Flag, max: u32::MAX as u64, combination: true, numeric: true }, default: Some(DebugFieldDefault::Integer(0)) },

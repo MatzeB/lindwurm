@@ -31,12 +31,21 @@ EXTRA_FIELDS = {
         ("OPTIONAL", "atomRank", "MDUnsignedField", " (0, UINT8_MAX)"),
     ],
     "DISubprogram": [("OPTIONAL", "keyInstructions", "MDBoolField", " ")],
+    "DICompositeType": [("OPTIONAL", "enumKind", "DwarfEnumKindField", " ")],
     "DILabel": [
         ("OPTIONAL", "column", "ColumnField", " "),
         ("OPTIONAL", "isArtificial", "MDBoolField", " "),
         ("OPTIONAL", "coroSuspendIdx", "MDUnsignedField", " "),
     ],
 }
+
+# Likewise the names of such fields' values and the expression operations that later LLVMs write.
+EXTRA_SYMBOLS = [
+    ("DW_OP_LLVM_extract_bits_sext", "Operation", 0x1006),
+    ("DW_OP_LLVM_extract_bits_zext", "Operation", 0x1007),
+    ("DW_APPLE_ENUM_KIND_Closed", "EnumKind", 0),
+    ("DW_APPLE_ENUM_KIND_Open", "EnumKind", 1),
+]
 
 
 def camel(name: str) -> str:
@@ -132,6 +141,7 @@ def field_type(ty: str, arguments: str) -> str:
         "DISPFlagField": ("SubprogramFlag", "u32::MAX as u64"),
         "ChecksumKindField": ("Checksum", "3"),
         "EmissionKindField": ("Emission", "3"),
+        "DwarfEnumKindField": ("EnumKind", "1"),
         "NameTableKindField": ("NameTable", "3"),
     }
     domain, maximum = domains[ty]
@@ -148,7 +158,7 @@ def field_default(ty: str, arguments: str, required: bool) -> str:
         return "None"
     arguments = re.sub(r"/\*.*?\*/", "", arguments).replace("\\", "").strip()
     args = [arg.strip() for arg in arguments.strip("()").split(",") if arg.strip()]
-    if ty in ("MDSignedOrMDField", "ChecksumKindField"):
+    if ty in ("MDSignedOrMDField", "ChecksumKindField", "DwarfEnumKindField"):
         default = "Unspecified"
     elif ty == "MDField":
         default = "Null"
@@ -259,6 +269,8 @@ def generate(llvm: Path):
                 symbols.append((prefix + m[1], domain, current))
     for name, code in re.findall(r"\b(CSK_(?:MD5|SHA1|SHA256))\s*=\s*(\d+)", info):
         symbols.append((name, "Checksum", int(code)))
+    known = {symbol[0] for symbol in symbols}
+    symbols += [symbol for symbol in EXTRA_SYMBOLS if symbol[0] not in known]
     assert len({x[0] for x in symbols}) == len(symbols)
     assert len({camel(x[0]) for x in symbols}) == len(symbols)
     lines = [

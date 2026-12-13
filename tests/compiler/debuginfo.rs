@@ -73,6 +73,41 @@ fn split_dwarf_leaves_the_code() {
     }
 }
 
+/// What LLVMs later than the schema's write: the `enumKind` of an enumeration, which Python
+/// leaves out of the DWARF, and the bit extraction of a variable in part of a register.
+#[test]
+fn later_fields_and_operations_are_accepted() {
+    let asm = assemble(
+        Selection::default(),
+        r#"target triple = "x86_64-unknown-linux-gnu"
+define i64 @f(i64 %x) !dbg !5 {
+  #dbg_value(i64 %x, !8, !DIExpression(DW_OP_LLVM_extract_bits_sext, 0, 8), !10)
+  #dbg_value(i64 %x, !8, !DIExpression(DW_OP_LLVM_extract_bits_zext, 8, 8), !10)
+  ret i64 %x, !dbg !10
+}
+!llvm.dbg.cu = !{!0}
+!llvm.module.flags = !{!2, !3}
+!0 = distinct !DICompileUnit(language: DW_LANG_C11, file: !1, emissionKind: FullDebug, enums: !4)
+!1 = !DIFile(filename: "a.c", directory: "/tmp")
+!2 = !{i32 7, !"Dwarf Version", i32 5}
+!3 = !{i32 2, !"Debug Info Version", i32 3}
+!4 = !{!9, !11}
+!5 = distinct !DISubprogram(name: "f", scope: !1, file: !1, line: 1, type: !6, spFlags: DISPFlagDefinition, unit: !0)
+!6 = !DISubroutineType(types: !7)
+!7 = !{!12, !12}
+!8 = !DILocalVariable(name: "c", arg: 1, scope: !5, file: !1, line: 1, type: !9)
+!9 = !DICompositeType(tag: DW_TAG_enumeration_type, name: "color", file: !1, line: 1, baseType: !12, size: 32, elements: !13, enumKind: DW_APPLE_ENUM_KIND_Closed)
+!10 = !DILocation(line: 1, scope: !5)
+!11 = !DICompositeType(tag: DW_TAG_enumeration_type, name: "shade", file: !1, line: 2, baseType: !12, size: 32, elements: !13, enumKind: DW_APPLE_ENUM_KIND_Open)
+!12 = !DIBasicType(name: "unsigned int", size: 32, encoding: DW_ATE_unsigned)
+!13 = !{}
+"#,
+    );
+    for name in ["color", "shade"] {
+        assert!(asm.contains(&format!("\t.asciz\t\"{name}\"")), "{asm}");
+    }
+}
+
 #[test]
 fn mixed_md5_table_has_no_checksums() {
     let asm = assemble(Selection::default(), &python_test("debuginfo/mixed_md5.ll"));

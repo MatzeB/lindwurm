@@ -437,7 +437,7 @@ fn omission_contracts_cover_every_optional_field_and_preserve_presence_sensitive
             optional += usize::from(schema.default.is_some());
         }
     }
-    assert_eq!((total, optional), (204, 171));
+    assert_eq!((total, optional), (205, 172));
     let default = |kind: K, field| kind.field_schema(field).unwrap().default;
     assert_eq!(
         default(K::BasicType, F::Tag),

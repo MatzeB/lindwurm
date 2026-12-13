@@ -66,10 +66,10 @@ thread-local, so the rule renames such a `g.global` to `g.thread_local`, which P
   intrinsic rule.
 
 - [ ] The debug metadata schema at LLVM 23 (`scripts/generate_llvm_debug_schema.py`): it is generated from
-  an LLVM checkout of March 2024 and takes three later fields that clang 23 writes on top
-  (`EXTRA_FIELDS`: `keyInstructions`, `atomGroup`, `atomRank`). LLVM 23 has four more node kinds
+  an LLVM checkout of March 2024 and takes the later fields and symbols that clang 23 writes on top
+  (`EXTRA_FIELDS`, `EXTRA_SYMBOLS`). LLVM 23 has four more node kinds
   (`DISubrangeType`, `DIFixedPointType`, ...) and field types the generator does not read
-  (`MDUnsignedOrMDField`, `DwarfEnumKindField`, `DwarfLangDialectField`, `DwarfSourceLangNameField`,
+  (`MDUnsignedOrMDField`, `DwarfLangDialectField`, `DwarfSourceLangNameField`,
   `FixedPointKindField`).
 - [ ] The debug tools of the Python side that no Rust test needs: `scripts/dwarf_compare.py` (llc and
   llvm-dwarfdump comparisons), and the reader's decompression of `SHF_COMPRESSED` sections (zlib, zstd;
