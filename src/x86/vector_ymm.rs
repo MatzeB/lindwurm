@@ -481,9 +481,9 @@ pub fn narrow_lanes(
 
 /// The instructions of the extraction `operation` with `policy`'s pieces, as x86 selection emits
 /// them: one for the lane, and one for the 128-bit chunk that holds it, once per vector and chunk
-/// (`chunks_taken`): `vextracti128` for the upper half of a YMM piece, `vextracti32x4` for any
-/// quarter of a ZMM one. The low half of a YMM piece is read in place. None for a lane not known
-/// or a vector whose lanes no register holds whole.
+/// (`chunks_taken`): `vextracti128` for the upper half of a YMM piece, `vextracti32x4` for a
+/// quarter of a ZMM one above the first. The low 128 bits of a piece are read in place. None for a
+/// lane not known or a vector whose lanes no register holds whole.
 fn extract_cost(
     policy: &X86VectorLegalization,
     cx: &RewriteContext<'_, ()>,
@@ -526,7 +526,7 @@ fn extract_cost(
         return Some(1);
     }
     let chunk = (lane - start) * bits / 128;
-    if piece_bits < 512 && chunk == 0 {
+    if chunk == 0 {
         return Some(1);
     }
     let key = (source, (start * bits + chunk * 128) / 128);

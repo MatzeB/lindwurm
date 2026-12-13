@@ -13,7 +13,7 @@ use crate::x86::extension_analysis::{memory_property, opcode_of};
 use crate::x86::gen_tables::folds::{FOLD_COMPARISON, RELOAD_FOLDS};
 use crate::x86::instructions::*;
 use crate::x86::operands::{AddressTarget, ConstantAddress, PropValue, Relocation};
-use crate::x86::registers::{CLS_VR128, RegisterUnits, sub_8bit_hi, sub_xmm};
+use crate::x86::registers::{CLS_VR128, RegisterUnits, sub_8bit_hi, sub_xmm, sub_ymm};
 use std::sync::OnceLock;
 
 type Renames = Vec<(&'static str, &'static str)>;
@@ -182,10 +182,10 @@ fn fold_operand(
         }
     }
     let built = builder.build(cx).ok()?;
-    // Operands that read the XMM register inside a YMM value keep doing so.
+    // Operands that read the XMM or YMM register inside a wider value keep doing so.
     for (source, target) in moved_low_half {
         if let Some(old) = operand_class(cx, operation, source)
-            && old.subregister == Some(sub_xmm)
+            && (old.subregister == Some(sub_xmm) || old.subregister == Some(sub_ymm))
         {
             let op = built.op;
             if let Some(properties) = cx.properties_mut::<OperationProperties>(op)

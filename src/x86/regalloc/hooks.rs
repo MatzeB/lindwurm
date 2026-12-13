@@ -47,7 +47,7 @@ use crate::x86::registers::{
     CLS_GR64, CLS_VK1, CLS_VK1WM, CLS_VK2, CLS_VK2WM, CLS_VK4, CLS_VK4WM, CLS_VK8, CLS_VK8WM,
     CLS_VK16, CLS_VK16WM, CLS_VK32, CLS_VK32WM, CLS_VK64, CLS_VK64WM, CLS_VR128, CLS_VR128X,
     CLS_VR256, CLS_VR256X, CLS_VR512, CLS_VR512_0_15, R_EFLAGS, Register, RegisterClass,
-    SubRegIndex, sub_8bit, sub_8bit_hi, sub_16bit, sub_32bit, sub_xmm,
+    SubRegIndex, sub_8bit, sub_8bit_hi, sub_16bit, sub_32bit, sub_xmm, sub_ymm,
 };
 
 use super::class_constraints::subclass_of;
@@ -1527,12 +1527,12 @@ fn set_address(
     set_property(cx, operation, opcode, name, PropValue::Mem(props));
 }
 
-/// Let operand `number` of `operation` read the XMM register inside a YMM value as the operand
-/// of the register form did (`x.vr256<sub_xmm>`, `x86_combine`); `old` is that operand's
+/// Let operand `number` of `operation` read the XMM or YMM register inside a wider value as the
+/// operand of the register form did (`x.vr256<sub_xmm>`, `x86_combine`); `old` is that operand's
 /// constraint there.
 fn keep_low_half(cx: &mut Context, operation: OperationId, number: usize, old: Option<Type>) {
     let Some(Type::Class(old)) = old else { return };
-    if old.subregister != Some(sub_xmm) {
+    if old.subregister != Some(sub_xmm) && old.subregister != Some(sub_ymm) {
         return;
     }
     let properties = cx

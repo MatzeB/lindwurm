@@ -164,11 +164,19 @@ fn widen(cx: &mut Context, operation: OperationId, evex: Opcode) {
                 ..
             } => {
                 let number = usize::from(operand);
-                if let Some(Type::Class(class)) = &constraints[number]
-                    && class.subregister.is_none()
-                    && class.outer.is_none()
-                    && let Some(wide) = wide_class(class.class, constraint)
-                {
+                let Some(Type::Class(class)) = &constraints[number] else {
+                    continue;
+                };
+                let wide = if class.class == CLS_VR512_0_15 && class.subregister.is_some() {
+                    // The low part of a ZMM register read in place.
+                    let evex = matches!(constraint, Constraint::Class(c) if modeled(c).is_some());
+                    evex.then_some(CLS_VR512)
+                } else if class.subregister.is_none() && class.outer.is_none() {
+                    wide_class(class.class, constraint)
+                } else {
+                    None
+                };
+                if let Some(wide) = wide {
                     let mut widened = *class;
                     widened.class = wide;
                     set_operand_constraint(cx, operation, number, Type::Class(widened));

@@ -128,14 +128,7 @@ impl Selector<'_> {
             )?));
         }
         let part = 128 / width;
-        let input = self.vector_input(a);
-        let quarter = self
-            .build(
-                MachineBuilder::new(VEXTRACTI32X4Zrri, block)
-                    .reg("src1", input)
-                    .imm("idx", (first / part) as i128),
-            )?
-            .result("dst");
+        let quarter = self.extract_quarter(block, a, (first / part) as u64)?;
         if first % part == 0 {
             return Ok(Selected::Value(quarter));
         }
@@ -144,6 +137,22 @@ impl Selector<'_> {
         let shifted = self.shift_bytes(block, quarter, (first % part * width / 8) as u32, false);
         (self.ymm, self.zmm) = outer;
         Ok(Selected::Value(shifted?))
+    }
+
+    /// 128 bits of the 512-bit `value`, `vextracti32x4 $part`.
+    pub(super) fn extract_quarter(
+        &mut self,
+        block: BlockId,
+        value: ValueId,
+        part: u64,
+    ) -> Result<ValueId> {
+        let input = self.vector_input(value);
+        let built = self.build(
+            MachineBuilder::new(VEXTRACTI32X4Zrri, block)
+                .reg("src1", input)
+                .imm("idx", part.into()),
+        )?;
+        Ok(built.result("dst"))
     }
 
     /// The low `kept` bits (128 or 256) of the 512-bit `value`, zeros above: `vmovdqa` of its XMM
@@ -478,14 +487,7 @@ impl Selector<'_> {
         let (count, _) = vector_shape(ty).ok_or("not a vector")?;
         let lanes = count / 4;
         let part = index.map_or(0, |i| i / lanes);
-        let input = self.vector_input(source);
-        let quarter = self
-            .build(
-                MachineBuilder::new(VEXTRACTI32X4Zrri, block)
-                    .reg("src1", input)
-                    .imm("idx", i128::from(part)),
-            )?
-            .result("dst");
+        let quarter = self.extract_quarter(block, source, part)?;
         let outer = (self.ymm, self.zmm);
         (self.ymm, self.zmm) = (false, false);
         let result = self.extract_lane(block, quarter, ty, lanes, index.map(|i| i % lanes));

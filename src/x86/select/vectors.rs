@@ -1819,9 +1819,9 @@ impl Selector<'_> {
 
     /// A store of a lane other than the first of a 128-bit half, of a vector only the store reads
     /// it from, straight from the half (`vextracti128` first for the upper half of a YMM
-    /// register): a qword as `movhps`, and with SSE4.1 a float as `extractps $k`, an integer as
-    /// `pextrb`/`pextrw`/`pextrd`/`pextrq $k` to memory. No shift down before a `movss` or
-    /// `movd`. None for other stores.
+    /// register, `vextracti32x4` for a quarter of a ZMM one): a qword as `movhps`, and with SSE4.1
+    /// a float as `extractps $k`, an integer as `pextrb`/`pextrw`/`pextrd`/`pextrq $k` to memory.
+    /// No shift down before a `movss` or `movd`. None for other stores.
     pub(super) fn select_lane_store(
         &mut self,
         store: OperationId,
@@ -1843,7 +1843,7 @@ impl Selector<'_> {
         };
         let bits = vector_bits(&ty).unwrap_or(0);
         let Some(index) = index else { return Ok(None) };
-        if !matches!(bits, 128 | 256) {
+        if !matches!(bits, 128 | 256 | 512) {
             return Ok(None);
         }
         let Ok(width) = element_bits(element) else {
@@ -1872,10 +1872,10 @@ impl Selector<'_> {
             return Ok(None);
         };
         let block = self.parent(store);
-        let half = if bits == 256 {
-            self.extract_half(block, source, index >= lanes)?
-        } else {
-            source
+        let half = match bits {
+            256 => self.extract_half(block, source, index >= lanes)?,
+            512 => self.extract_quarter(block, source, index / lanes)?,
+            _ => source,
         };
         let address = self.match_address(pointer, 64, false, true)?;
         let state = self.state_input(store);

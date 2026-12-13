@@ -22,6 +22,7 @@ use crate::x86::instructions::*;
 use crate::x86::operands::{AddressTarget, CondCode, ConstantAddress, PropValue, Relocation};
 use crate::x86::registers::{
     CLS_GR64_ABCD, CLS_GR64_NOREX, CLS_VR128, CLS_VR256, CLS_VR512_0_15, RegisterClass, sub_xmm,
+    sub_ymm,
 };
 
 struct CombineContext {
@@ -587,11 +588,9 @@ fn reads_low_half(cx: &Context, use_: crate::ir::OperandId) -> bool {
     })
 }
 
-/// Let the use read the low half of the 256-bit `value` in place; one that reads the YMM register
-/// around its XMM value reads `value` whole.
 /// Let `use_` read the low 128 bits of the 256-bit `value` in place, or of the 512-bit one with
-/// `wide_class` that of ZMM registers; one that reads the YMM register around its XMM value reads
-/// `value` whole.
+/// `wide_class` that of ZMM registers; one that reads the YMM register around its XMM value
+/// (`x.vr128<in x.vr256>`) reads a 256-bit `value` whole and the low half of a 512-bit one.
 fn read_low_half(
     cx: &mut Context,
     use_: crate::ir::OperandId,
@@ -608,6 +607,9 @@ fn read_low_half(
         class.class = wide_class;
         if class.outer.is_none() {
             class.subregister = Some(sub_xmm);
+        } else if wide_class != CLS_VR256 {
+            assert_eq!(class.outer, Some(CLS_VR256));
+            class.subregister = Some(sub_ymm);
         }
         class.outer = None;
     }
@@ -653,6 +655,17 @@ fn combine_low_half(cx: &mut Context, operation: OperationId) {
         for use_ in cx.value(result(cx, operation, 0)).uses().to_vec() {
             if reads_low_half(cx, use_) {
                 read_low_half(cx, use_, source, CLS_VR256);
+            }
+        }
+        return;
+    }
+    if opcode == VEXTRACTI32X4Zrri && int_property(cx, operation, "idx") == Some(0) {
+        // The low quarter of a ZMM register, read in place from zmm0 to zmm15
+        // (`x86/regalloc/evex.rs` admits the others where it can).
+        let source = operand_value(cx, operation, 0);
+        for use_ in cx.value(result(cx, operation, 0)).uses().to_vec() {
+            if reads_low_half(cx, use_) {
+                read_low_half(cx, use_, source, CLS_VR512_0_15);
             }
         }
         return;
