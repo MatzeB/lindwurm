@@ -70,12 +70,13 @@ it in a register.
 ## What was left out
 
 Two further savings are LLVM's as well and gave about as much text again as
-all of the above: no tail copies into cold blocks except of a lone terminator, and
-tails of two instructions shared among cold blocks, in loops too. Nearly all
-of the unwind table rows saved came with them, as a copied return repeats the
-rows around its epilogue. They are not in because programs became slower that
-execute the same or hardly more instructions, some of them by a lot, at every
-code position (doc/benchmark_log.md, 2026-12-13).
+all of the above: no tail copies into cold blocks except of a lone
+terminator, and tails of two instructions shared among cold blocks, in
+loops too. Nearly all of the unwind table rows saved came with them, as a
+copied return repeats the rows around its epilogue. They are not in because
+programs became slower that execute the same or hardly more instructions,
+some of them by a lot, at every code position (doc/benchmark_log.md,
+2026-12-13).
 
 Most of it is code the training did not reach but the timed input runs: a
 function that training never entered looks exactly like one that never runs.
