@@ -50,7 +50,7 @@ of the pinned core was busy. Unless an entry says otherwise:
 ## 2026-12-13 02:10 UTC on `094119d6d` — Why the tail changes of cold code cost cycles
 
 No cycles, only counts and sizes. "Both" are the two tail changes of the
-entry below, "copies" and "tails" each alone, "trained" both but only in
+00:31 UTC entry, "copies" and "tails" each alone, "trained" both but only in
 functions with an entry count above 0. Jumps executed (DynamoRIO, main
 image, PGO+ThinLTO), in millions against the build without either:
 
@@ -89,6 +89,45 @@ Sizes over all units, against the build without either:
 The evaluation loop and the regex matchers are a third of what "trained"
 saves on CPython. Leaving out blocks in loops as well keeps only 0.3% of the
 text in each.
+
+## 2026-12-13 02:08 UTC `26f5f773b` (rebased `3222849ac`) — Joined call sites, nothing for `unreachable`
+
+Three commits on `f58fb3540`: neighbouring call-site records with one
+landing pad joined, `unreachable` without `ud2`, no frame description for
+empty functions. No cycles measured yet.
+
+Size of the 420 units of the seven suites, plain, summed over the object
+files with every copy of a function counted:
+
+| | llc -O3 | base | candidate | |
+|---|---:|---:|---:|---:|
+| text | 9,556,700 | 10,240,185 | 10,116,209 | -123,976 |
+| `.gcc_except_table` | 663,680 | 766,362 | 647,455 | -118,907 |
+| `.eh_frame` | 1,322,832 | 1,473,168 | 1,470,504 | -2,664 |
+| `ud2` | 176 | 22,687 | 176 | |
+
+Assembly diff and executed instructions (DynamoRIO, main image) were taken
+before the rebase, `cac4b8620` against `4ef25436c`, without the last commit,
+which changes ELF output for empty functions only. Workloads whose assembly
+changed; all outputs are right:
+
+| suite | PGO+ThinLTO | | plain | |
+|---|---|---|---|---|
+| | changed | geomean | changed | geomean |
+| imagecodecs | 9 of 9 | +0.00% | 9 of 9 | -0.00% |
+| default | 57 of 126 | -0.00% | 66 of 126 | -0.00% |
+| folly | 18 of 18 | +0.00% | 18 of 18 | +0.00% |
+| zstd | 4 of 4 | +0.00% | 4 of 4 | +0.00% |
+| spec2006-redist | 21 of 21 | -0.00% | 21 of 21 | +0.00% |
+| openssl | 22 of 22 | -0.00% | 22 of 22 | +0.00% |
+| cpython | 26 of 26 | +0.00% | 26 of 26 | +0.02% |
+
+Only CPython workloads move by 0.2% or more. PGO: coroutines +0.5%, logging
+-0.3%, fannkuch -0.2%; plain: pickle +0.4%. Two of them were looked into and
+are not from this change: coroutines has the same counts per function in base
+and candidate as in the slot sharing run below, a different change, and
+pickle's difference is in `save` and `PyMemoTable_Set`, whose code is
+identical in both builds and which hash object addresses.
 
 ## 2026-12-13 00:31 UTC `4ef25436c` — Cycles of cold code for size, section prefixes and slot sharing
 
