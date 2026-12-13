@@ -911,13 +911,14 @@ fn kept_attributes(
     function: FunctionId,
     all: bool,
 ) -> Result<Option<String>, Error> {
-    const KEPT: [&str; 15] = [
+    const KEPT: [&str; 16] = [
         "frame-pointer",
         "target-cpu",
         "tune-cpu",
         "target-features",
         "min-legal-vector-width",
         "prefer-vector-width",
+        "warn-stack-size",
         "optsize",
         "minsize",
         "uwtable",
@@ -929,7 +930,14 @@ fn kept_attributes(
         "zero-call-used-regs",
     ];
     let mut kept = Vec::new();
-    for attribute in llvm.function_attributes(function)? {
+    // The groups' attributes before those on the function itself, so that a value there wins.
+    let source = llvm.function(function)?;
+    let mut attributes = Vec::new();
+    for &group in source.attribute_groups() {
+        attributes.extend(llvm.attribute_group(group)?.attributes.iter().flatten());
+    }
+    attributes.extend(source.attributes());
+    for attribute in attributes {
         let name = match attribute {
             // Matched against known names, which a name that is no UTF-8 is none of.
             Attribute::String { name, .. } => name.to_text(),

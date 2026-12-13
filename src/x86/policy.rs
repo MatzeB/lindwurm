@@ -24,6 +24,9 @@ pub struct X86Policy {
     /// The function's `prefer-vector-width`, which overrides the tuning CPU's preference; 0 for
     /// none.
     pub prefer_vector_width: u64,
+    /// The function's `warn-stack-size`: a fixed frame of more bytes gives a warning
+    /// (`x86/stack_metadata.rs`).
+    pub warn_stack_size: Option<u64>,
     /// Expand constant-size memcmp/bcmp calls; off with `minsize`, as LLVM's ExpandMemCmp.
     pub expand_memcmp: bool,
     /// Calls in tail position may become tail jumps; `"disable-tail-calls"="true"` leaves only
@@ -370,6 +373,17 @@ fn attribute_list(text: &str) -> Vec<(String, Option<String>)> {
         *i += 1;
         let mut value = Vec::new();
         while *i < bytes.len() && bytes[*i] != b'"' {
+            // `\\XX` is a byte, as LLVM writes a quote or one that is no text.
+            let byte = (bytes[*i] == b'\\')
+                .then(|| text.get(*i + 1..*i + 3))
+                .flatten()
+                .filter(|digits| digits.bytes().all(|b| b.is_ascii_hexdigit()))
+                .and_then(|digits| u8::from_str_radix(digits, 16).ok());
+            if let Some(byte) = byte {
+                value.push(byte);
+                *i += 3;
+                continue;
+            }
             if bytes[*i] == b'\\' && *i + 1 < bytes.len() {
                 *i += 1;
             }
@@ -377,8 +391,7 @@ fn attribute_list(text: &str) -> Vec<(String, Option<String>)> {
             *i += 1;
         }
         *i += 1;
-        // Text without some of its ASCII backslashes is still UTF-8.
-        String::from_utf8(value).expect("UTF-8 text")
+        crate::bytes::ByteString::from(value).to_text()
     };
     while i < bytes.len() {
         if bytes[i].is_ascii_whitespace() {
@@ -429,6 +442,7 @@ impl X86Policy {
         // function prefers (X86TargetMachine::getSubtargetImpl()).
         let mut min_legal_vector_width = 512;
         let mut prefer_vector_width = 0;
+        let mut warn_stack_size = None;
         let mut minsize = false;
         let mut tail_calls = true;
         let mut zero_call_used_regs = "skip".to_string();
@@ -449,6 +463,17 @@ impl X86Policy {
                     if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) =>
                 {
                     prefer_vector_width = value.parse().unwrap_or(u64::MAX);
+                }
+                ("warn-stack-size", value) => {
+                    let limit = value
+                        .as_deref()
+                        .filter(|text| text.bytes().all(|b| b.is_ascii_digit()))
+                        .and_then(|text| text.parse().ok());
+                    if limit.is_none() {
+                        let value = value.as_deref().unwrap_or("None");
+                        return Err(format!("invalid \"warn-stack-size\"=\"{value}\""));
+                    }
+                    warn_stack_size = limit;
                 }
                 ("minsize", None) => {
                     minsize = true;
@@ -508,6 +533,7 @@ impl X86Policy {
             features,
             min_legal_vector_width,
             prefer_vector_width,
+            warn_stack_size,
             expand_memcmp: !minsize,
             tail_calls,
             zero_call_used_regs,
@@ -582,6 +608,7 @@ const HANDLED: &[&str] = &[
     "target-features",
     "min-legal-vector-width",
     "prefer-vector-width",
+    "warn-stack-size",
     "optsize",
     "minsize",
     "no-jump-tables",
@@ -948,12 +975,22 @@ impl X86Policy {
         }
     }
 
+    /// [`Self::from_attributes`] of `function`, whose name the refusal of a value says.
+    fn from_function_attributes(function: &crate::mir::MIFunction) -> Result<Self, String> {
+        Self::from_attributes(function.attributes.as_deref()).map_err(|error| {
+            if error.contains("stack-size\"=") {
+                format!("@{}: {error}", function.name.escaped())
+            } else {
+                error
+            }
+        })
+    }
+
     /// The policy of a function: the one decided for it, or that of its attributes alone.
     pub fn of_function(function: &crate::mir::MIFunction) -> Result<Self, String> {
         match &function.policy {
             Some(policy) => Ok(policy.clone()),
-            None => Self::from_attributes(function.attributes.as_deref())
-                .map(|policy| policy.cold_if(function)),
+            None => Self::from_function_attributes(function).map(|policy| policy.cold_if(function)),
         }
     }
 
@@ -964,7 +1001,7 @@ impl X86Policy {
         target: &crate::mir::MIRTarget,
         data: Option<&crate::llvm_ir::Module>,
     ) -> Result<Self, String> {
-        let mut policy = Self::from_attributes(functions[index].attributes.as_deref())?;
+        let mut policy = Self::from_function_attributes(&functions[index])?;
         let triple = &target.triple;
         policy.object_format = object_format(triple);
         policy.thread_pointer_segment = thread_pointer_segment(triple);
@@ -1115,6 +1152,7 @@ mod tests {
                 "disable-tail-calls" | "no-jump-tables" => r#"="false""#,
                 "frame-pointer" => r#"="none""#,
                 "prefer-vector-width" => r#"="256""#,
+                "warn-stack-size" => r#"="512""#,
                 "zero-call-used-regs" => r#"="skip""#,
                 _ => "",
             };
@@ -1170,7 +1208,6 @@ mod tests {
             "tail-pad-value",
             "trap-func-name",
             "use-soft-float",
-            "warn-stack-size",
             "xray-ignore-loops",
             "xray-instruction-threshold",
             "xray-log-args",
@@ -1182,6 +1219,20 @@ mod tests {
                 format!("@f: unsupported function attribute \"{name}\"")
             );
         }
+    }
+
+    /// A string attribute's escaped bytes are read as LLVM writes them.
+    #[test]
+    fn attribute_values_are_unescaped() {
+        let list = attribute_list(r#""a"="x\22y" "b"="1\5C2" "c\41"="\C3\A9" "d"="\FF""#);
+        let values: Vec<_> = list
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_deref().unwrap()))
+            .collect();
+        assert_eq!(
+            values,
+            [("a", "x\"y"), ("b", "1\\2"), ("cA", "é"), ("d", "\\udcff")]
+        );
     }
 
     /// Python's `test_explicit_preferred_vector_width`.

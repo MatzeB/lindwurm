@@ -1,5 +1,6 @@
-//! ELF stack-size records and LLVM-compatible stack-usage text (Python `x86/stack_metadata.py`):
-//! `-stack-size-section` and `-stack-usage-file=PATH`.
+//! ELF stack-size records, LLVM-compatible stack-usage text and frame-size diagnostics (Python
+//! `x86/stack_metadata.py`): `-stack-size-section`, `-stack-usage-file=PATH` and the attribute
+//! `"warn-stack-size"`.
 
 use crate::bytes::ByteString;
 use crate::hash::HashMap;
@@ -47,6 +48,42 @@ impl StackSizeSections {
             function.frame_size
         ));
     }
+}
+
+/// The warning for a statically allocated frame above `limit` bytes, the IR's `warn-stack-size`:
+/// LLVM's text, with the subprogram's file and scope line if there is one.
+pub fn stack_size_warning(
+    function: &MIFunction,
+    data: Option<&crate::llvm_ir::Module>,
+    limit: Option<u64>,
+) -> Option<String> {
+    use crate::bytes::ByteStrExt;
+    use crate::debuginfo::metadata::{DI, subprogram_of};
+    let size = function.frame_size;
+    let limit = limit.filter(|&limit| size > limit)?;
+    // The subprogram of the function's declaration in the module's data. As in Python, the
+    // declaration left of an LLVM function has lost it: only MIR input gives a location.
+    let location = data
+        .and_then(|data| {
+            let value = data.named_global(&function.name)?;
+            match data.value(value).ok()?.kind {
+                crate::llvm_ir::ValueKind::Function(declaration) => Some((data, declaration)),
+                _ => None,
+            }
+        })
+        .and_then(|(data, declaration)| {
+            let subprogram = DI::new(data, subprogram_of(data, declaration)?);
+            let file = DI::new(data, subprogram.node("file")?).string("filename");
+            let line = subprogram.integer("scopeLine");
+            Some(format!("{}:{line}:0", file.escaped()))
+        })
+        .unwrap_or_else(|| "<unknown>:0:0".into());
+    let name: &[u8] = &function.name;
+    let name = name.strip_prefix(b"\x01").unwrap_or(name);
+    Some(format!(
+        "warning: {location}: stack frame size ({size}) exceeds limit ({limit}) in function '{}'",
+        name.escaped()
+    ))
 }
 
 /// One `.su` row, excluding the return address from the frame size: the subprogram's file and

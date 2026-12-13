@@ -101,3 +101,13 @@ Found with a hand-written probe, not in a test or corpus file. Rust copies it un
 - [ ] A `half` or `bfloat` past the eighth SSE argument of a call is stored to its stack slot with
   `MOV64mr`, whose operand is a general register, while the value is in an XMM one: the MIR verifier
   fails after `x86_select_instructions` ("value in XMM0 read by an operand of x.gr64").
+
+## No source location in the `warn-stack-size` warning (pin 499bbe15)
+
+Found by comparing functions with debug information. Rust copies it until Python changes it.
+
+- [ ] `warn_stack_size` takes the file and line from the subprogram attached to
+  `function.declaration`, whose metadata is cleared with its body (`llvm_ir/transform.py`,
+  `function.metadata.clear()`): for LLVM IR the warning always says `<unknown>:0:0`, also for a
+  function with a `!dbg`, where LLVM names the source file and line. `function.debug.subprogram`, which
+  `stack_usage_entry` reads, still has it.

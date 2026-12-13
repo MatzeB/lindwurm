@@ -208,6 +208,13 @@ pub fn emit_function(
             &writer.input_name,
         ));
     }
+    if let Some(warning) = crate::x86::stack_metadata::stack_size_warning(
+        &module.functions[index],
+        module.data.as_ref().or(writer.data_ir.as_ref()),
+        policy.warn_stack_size,
+    ) {
+        eprintln!("{warning}");
+    }
     if let Some(pool) = module.functions[index].constant_pool.as_deref() {
         let layout = crate::isel::rewrite::module_layout(&module.target, module.data.as_ref());
         // With the ELF section layout, the entries follow the function's sections.

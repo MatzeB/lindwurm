@@ -233,3 +233,41 @@ fn trap_unreachable_takes_one_dash_or_two() {
     }
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+/// Python's `cg.warn_stack_size.t`: a frame above `"warn-stack-size"` gives LLVM's warning on
+/// standard error, one at the limit none, and the assembly is that without the attribute.
+#[test]
+fn a_frame_above_the_limit_warns() {
+    let directory = elsewhere("warn_stack_size");
+    let input =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("python/test/x86/emit/warn_stack_size.ll");
+    let text = std::fs::read_to_string(&input).unwrap();
+    let plain: String = ["519", "520", "0"].iter().fold(text, |text, limit| {
+        text.replace(&format!(" \"warn-stack-size\"=\"{limit}\""), "")
+    });
+    assert!(!plain.contains("warn-stack-size"));
+    std::fs::write(directory.join("plain.ll"), plain).unwrap();
+    let run = |input: &str, output: &str| {
+        let arguments = [
+            "-mcmodel=small",
+            "-mrelocation-model=static",
+            input,
+            "-o",
+            output,
+        ];
+        let result = backend(&directory, &arguments);
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(result.status.success(), "{stderr}");
+        let assembly = std::fs::read_to_string(directory.join(output)).unwrap();
+        (stderr, assembly)
+    };
+    let (warning, limited) = run(input.to_str().unwrap(), "limited.s");
+    assert_eq!(
+        warning,
+        "warning: <unknown>:0:0: stack frame size (520) exceeds limit (519) in function 'over'\n"
+    );
+    let (warning, plain) = run("plain.ll", "plain.s");
+    assert_eq!(warning, "");
+    assert_eq!(limited, plain);
+    let _ = std::fs::remove_dir_all(&directory);
+}
