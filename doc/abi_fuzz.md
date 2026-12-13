@@ -1,0 +1,80 @@
+# The ABI fuzzer
+
+A caller and a callee meet only at the calling convention. If both are
+compiled by us and share an error, the program works; if one side relies on
+something the other does not do, neither the MIR verifier nor a benchmark
+suite built by one compiler sees it. `scripts/abi_fuzz.py` links our code
+with llc's and compares.
+
+    python scripts/abi_fuzz.py --cases 200 --jobs 8 --cpu haswell
+
+## A case
+
+A case is one function of a random signature, in two modules. The caller
+fills every lane of every argument with a pattern of its own and calls; the
+callee compares what arrives, lane by lane, and returns another pattern,
+which the caller compares. Each reports a difference by argument and lane.
+The callee also checks that the stack is aligned to 16 bytes, and in some
+cases overwrites the registers it has to save. The caller also checks:
+
+- values that live across the call, in callee-saved registers;
+- the memory it passed `byval`, as some callees write to their copy;
+- that the x87 stack is empty after the call.
+
+Both modules are compiled by us and by llc, and linked in four ways: llc
+with llc, llc with ours, ours with llc, ours with ours. The first is the
+control. A case that fails there is not counted against us: it is an error
+of LLVM or an invalid case. With llc 23.1 the control fails for `coldcc`
+functions that return in XMM0, which they restore on the way out, and for
+some `tailcc` signatures.
+
+## What the cases draw from
+
+- **Types**: integers of any width to 256 bits, `half`, `bfloat`, `float`,
+  `double`, `x86_fp80`, pointers; vectors of common and odd elements and
+  counts, also of `i1`; structs and arrays as values; `byval` and `sret`
+  memory.
+- **Attributes**: `signext` and `zeroext` on narrow integers, `inreg`,
+  alignments of `byval`.
+- **Conventions**: C, fastcc, coldcc, tailcc, preserve_most, preserve_all,
+  preserve_none, x86_64_sysvcc.
+- **Calls**: direct, through a pointer, invoke, `tail`, `musttail`, and
+  variadic ones of each.
+- **Where a value comes from**: a constant, one that only folding gives, one
+  a select chooses, a load, lanes inserted one by one, a comparison, and a
+  truncation that leaves other bits above a narrow value. The last matters:
+  a missing extension does not show for a value that happens to be clean.
+
+Four families share the cases: a quarter passes mostly narrow integers,
+a fifth structs whose members compete for the same registers, and the rest
+common types alone or mixed with odd ones. `--coverage` counts the narrow
+arguments our callers passed by call, extension, place and kind of value.
+
+## Results
+
+- A **refusal**, a compile that ends in a `ValueError` or
+  `NotImplementedError` or a message that says TODO or unsupported, is no
+  error; the report counts refusals by message. They limit what a run
+  covers: a case refused on one side is linked in two ways instead of four.
+- Any other failure to compile, a wrong value, and a crash of the program
+  is an error.
+
+`--seed` and `--case N` repeat one case; its signature is the same on every
+CPU but for the width of its vectors. `--keep DIR` keeps the modules of
+failed cases. A change to the generator changes what a number means, so a
+reduced case, not its number, belongs into a test.
+
+`--compiler COMMAND` tests another compiler that takes `INPUT.ll -o OUT.s`
+in place of ours, and `--emit-only --keep DIR` writes the modules alone.
+
+`test/unit/test_abi_fuzz.py` runs a few fixed cases; longer runs are made by
+hand after a change to a calling convention, to call lowering or to
+argument legalization. preserve_none is not stable between versions of LLVM
+(24 passes an `i8` in R12, 23 in EDI), so the oracle has to be llc 23.
+
+## What it does not cover
+
+- Unwinding through a frame, only invokes that return.
+- Values a variadic callee reads beyond the scalars `va_arg` gives.
+- Swift, GHC, Windows and the other conventions we refuse.
+- Darwin, whose narrow results differ.

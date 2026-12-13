@@ -1,0 +1,1382 @@
+#!/usr/bin/env python3
+"""Fuzz calls against llc: do caller and callee agree on the ABI?
+
+    python scripts/abi_fuzz.py [--seed N] [--cases N] [--jobs N] [--cpu CPU]...
+        [--case N] [--keep DIR] [--emit-only] [--compiler COMMAND] [--llc LLC]
+
+Neither the verifier nor a program compiled by one compiler alone sees a
+caller and a callee that disagree. Each case is a function of a random
+signature in two modules: the callee's checks every lane of its arguments
+against a pattern and returns another one, the caller's passes the patterns
+and checks the result, values live across the call, the memory it passed
+`byval` and the x87 stack. Both modules are compiled by us and by llc and
+linked in all four ways; llc with llc is the control, and a case that fails
+there says nothing about us. Every case runs in a process of its own.
+
+A compile that ends in a ValueError, a NotImplementedError or an exception
+that says TODO is a refusal, counted by its message; any other failure to
+compile is an error of the compiler, like a wrong value or a crash of the
+program. The exit status is 1 if there was an error.
+
+A case follows from its seed, its number and the CPU alone, so `--case N`
+repeats one; `--keep DIR` keeps the modules of the cases that failed, or of
+all with `--emit-only`, which writes them without compiling. `--compiler`
+runs another compiler instead of this one, as `COMMAND INPUT.ll -o OUT.s`.
+doc/abi_fuzz.md describes the cases and what they do not cover.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import os
+import random
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import traceback
+from collections import Counter
+from collections.abc import Iterator, Sequence
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass, field
+from itertools import starmap
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+HEADER = (
+    'target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128'
+    '-f80:128-n8:16:32:64-S128"\n'
+    'target triple = "x86_64-unknown-linux-gnu"\n'
+)
+
+# The widest vector register and a feature that tells whether this machine
+# runs code for the CPU.
+CPUS: dict[str, tuple[int, str]] = {
+    "x86-64": (128, "sse2"),
+    "haswell": (256, "avx2"),
+    "skylake-avx512": (512, "avx512vl"),
+    "znver5": (512, "avx512_vp2intersect"),
+}
+COMPILE_SECONDS = 120
+RUN_SECONDS = 20
+
+
+# Types
+
+
+@dataclass(slots=True, frozen=True)
+class Type:
+    """An LLVM type: `int` and `float` scalars, `ptr`, `vector`, `struct`
+    and `array`. `bits` is a scalar's width."""
+
+    kind: str
+    text: str
+    bits: int = 0
+    members: tuple[Type, ...] = ()
+
+
+@dataclass(slots=True, frozen=True)
+class Leaf:
+    """A scalar of a value: `path` leads to its register-sized part through
+    structs and arrays, `lane` is its place in a vector there."""
+
+    path: tuple[int, ...]
+    lane: int | None
+    part: Type
+    scalar: Type
+
+
+def integer(bits: int) -> Type:
+    return Type("int", f"i{bits}", bits)
+
+
+def vector(count: int, element: Type) -> Type:
+    return Type("vector", f"<{count} x {element.text}>", members=(element,) * count)
+
+
+def array(count: int, element: Type) -> Type:
+    return Type("array", f"[{count} x {element.text}]", members=(element,) * count)
+
+
+def struct(members: Sequence[Type], packed: bool = False) -> Type:
+    text = "{ " + ", ".join(m.text for m in members) + " }"
+    return Type("struct", f"<{text}>" if packed else text, members=tuple(members))
+
+
+HALF = Type("float", "half", 16)
+BFLOAT = Type("float", "bfloat", 16)
+FLOAT = Type("float", "float", 32)
+DOUBLE = Type("float", "double", 64)
+FP80 = Type("float", "x86_fp80", 80)
+FP128 = Type("float", "fp128", 128)
+POINTER = Type("ptr", "ptr", 64)
+
+COMMON_SCALARS = (
+    *(integer(n) for n in (1, 8, 16, 32, 64)),
+    integer(32),
+    integer(64),
+    FLOAT,
+    DOUBLE,
+    DOUBLE,
+    POINTER,
+)
+ODD_SCALARS = (
+    *(integer(n) for n in (2, 3, 7, 9, 17, 24, 31, 33, 48, 63, 65, 96, 127)),
+    *(integer(n) for n in (128, 128, 129, 200, 256)),
+    HALF,
+    BFLOAT,
+    FP80,
+    FP80,
+    FP128,
+)
+COMMON_ELEMENTS = (*(integer(n) for n in (8, 16, 32, 64)), FLOAT, DOUBLE)
+ODD_ELEMENTS = (integer(1), integer(1), integer(1), HALF, BFLOAT, POINTER, integer(7))
+
+
+def leaves(typ: Type, path: tuple[int, ...] = ()) -> Iterator[Leaf]:
+    """The scalars of a value of `typ`, in order."""
+    if typ.kind == "vector":
+        for lane, element in enumerate(typ.members):
+            yield Leaf(path, lane, typ, element)
+    elif typ.members:
+        for index, member in enumerate(typ.members):
+            yield from leaves(member, (*path, index))
+    else:
+        yield Leaf(path, None, typ, typ)
+
+
+def widest_vector(typ: Type) -> int:
+    """The bits of the widest vector in `typ`, as its lanes are passed."""
+    if typ.kind != "vector":
+        return max((widest_vector(m) for m in typ.members), default=0)
+    count, bits = len(typ.members), typ.members[0].bits
+    if bits == 1:
+        return max(128, count * 8)
+    size = 128
+    while size < count * bits:
+        size *= 2
+    return size
+
+
+# Values
+
+
+def pattern(rng: random.Random, typ: Type) -> int:
+    """Random bits of a scalar; a floating-point one is a normal number, whose
+    bits every move keeps, through x87 registers too."""
+    bits = rng.getrandbits(typ.bits)
+    if typ.kind != "float":
+        return bits
+    exponent_bits = {"half": 5, "bfloat": 8, "float": 8, "double": 11}.get(typ.text, 15)
+    mantissa_bits = typ.bits - 1 - exponent_bits
+    exponent = rng.randrange(1, (1 << exponent_bits) - 1)
+    mantissa = bits & ((1 << mantissa_bits) - 1)
+    if typ is FP80:
+        mantissa |= 1 << 63
+    return (
+        (bits >> (typ.bits - 1)) << (typ.bits - 1)
+        | exponent << mantissa_bits
+        | mantissa
+    )
+
+
+def scalar_literal(typ: Type, bits: int) -> str:
+    """The constant of a scalar type with these bits."""
+    if typ.kind == "int":
+        if typ.bits == 1:
+            return "true" if bits else "false"
+        return str(bits - (1 << typ.bits) if bits >> (typ.bits - 1) else bits)
+    if typ is POINTER:
+        return f"inttoptr (i64 {bits} to ptr)"
+    if typ is FLOAT:
+        # Written as the double of the same value.
+        exponent = (bits >> 23 & 0xFF) - 127 + 1023
+        return f"0x{(bits >> 31) << 63 | exponent << 52 | (bits & 0x7FFFFF) << 29:016X}"
+    if typ is FP128:
+        return f"0xL{bits & (1 << 64) - 1:016X}{bits >> 64:016X}"
+    prefix = {"half": "0xH", "bfloat": "0xR", "double": "0x", "x86_fp80": "0xK"}
+    return f"{prefix[typ.text]}{bits:0{typ.bits // 4}X}"
+
+
+def literal(typ: Type, values: Iterator[int]) -> str:
+    """The constant of `typ` whose scalars have the next bits of `values`."""
+    if not typ.members:
+        return scalar_literal(typ, next(values))
+    inner = ", ".join(f"{m.text} {literal(m, values)}" for m in typ.members)
+    if typ.kind == "vector":
+        return f"<{inner}>"
+    if typ.kind == "array":
+        return f"[{inner}]"
+    return f"<{{ {inner} }}>" if typ.text.startswith("<") else f"{{ {inner} }}"
+
+
+# Cases
+
+
+@dataclass(slots=True)
+class Argument:
+    """A parameter: `typ` is what a `byval` or `sret` pointer points to."""
+
+    name: str
+    typ: Type
+    values: list[int]
+    attributes: str = ""
+    role: str = "value"  # or "byval", "sret"
+    # How its sender makes it: const, folded, chosen (a constant by a select or
+    # a block argument), load, truncated (with other bits above it), lanes
+    # (one by one), compare.
+    source: str = "const"
+    in_memory: bool = False  # the callee reads its lanes from a copy in memory
+    variadic: bool = False
+    align: int = 0
+
+    def parameter_type(self) -> str:
+        if self.role == "value":
+            return f"{self.typ.text}{self.attributes}"
+        align = f" align {self.align}" if self.align else ""
+        return f"ptr {self.role}({self.typ.text}){align}"
+
+    def llvm_type(self) -> str:
+        return self.typ.text if self.role == "value" else "ptr"
+
+
+@dataclass(slots=True)
+class Case:
+    """One function and the calls of it."""
+
+    number: int
+    cpu: str
+    convention: str
+    result: Argument | None  # None: void
+    arguments: list[Argument]
+    call: str  # direct, pointer, invoke, tail, musttail
+    wrapper_convention: str
+    live: list[Argument]  # what the caller keeps across the call
+    clobber: bool  # the callee overwrites the registers it has to save
+    write_byval: bool
+    function_attributes: str
+    salt: int  # of the choices made while writing the modules
+
+    @property
+    def variadic(self) -> bool:
+        return any(a.variadic for a in self.arguments)
+
+    def describe(self) -> str:
+        result = "void" if self.result is None else self.result.parameter_type()
+        arguments = ", ".join(
+            ("... " if a.variadic else "") + a.parameter_type() for a in self.arguments
+        )
+        return f"{self.call} {self.convention} {result} ({arguments})"
+
+
+def random_type(rng: random.Random, odd: bool, *, limit: int) -> Type:
+    """A type of a value; `odd` allows the rare ones, `limit` bounds the bits
+    of a vector."""
+    kind = rng.random()
+    if kind < (0.45 if odd else 0.6):
+        return rng.choice(ODD_SCALARS if odd and rng.random() < 0.6 else COMMON_SCALARS)
+    if kind < 0.85:
+        if not odd:
+            element = rng.choice(COMMON_ELEMENTS)
+            sizes = [s for s in (128, 256, 512) if s <= limit]
+            return vector(rng.choice(sizes) // element.bits, element)
+        element = rng.choice(ODD_ELEMENTS if rng.random() < 0.6 else COMMON_ELEMENTS)
+        counts = (1, 2, 2, 3, 4, 4, 5, 6, 8, 8, 12, 16, 32, 64)
+        return vector(
+            rng.choice([n for n in counts if n * element.bits <= max(limit, 256)]),
+            element,
+        )
+    members = COMMON_SCALARS if not odd else (*COMMON_SCALARS, *ODD_SCALARS)
+    if rng.random() < 0.3:
+        return array(rng.randint(1, 4), rng.choice(members))
+    types = [rng.choice(members) for _ in range(rng.randint(1, 4))]
+    if odd and rng.random() < 0.3:
+        types[rng.randrange(len(types))] = random_type(rng, False, limit=128)
+    return struct(types, packed=odd and rng.random() < 0.15)
+
+
+def narrow_type(rng: random.Random) -> Type:
+    """Mostly an integer below 32 bits, which `signext` and `zeroext` extend."""
+    if rng.random() < 0.2:
+        return rng.choice(COMMON_SCALARS)
+    return integer(rng.choice((1, 1, 8, 8, 8, 16, 16, 16, 2, 7, 9, 17, 31)))
+
+
+def member_type(rng: random.Random) -> Type:
+    """Mostly a struct of up to five members that compete for the same few
+    registers: small integers, floating-point values or short vectors."""
+    if rng.random() < 0.25:
+        return rng.choice(COMMON_SCALARS)
+    small = [integer(n) for n in (1, 8, 8, 16, 32, 64)]
+    floating = [FLOAT, FLOAT, DOUBLE, DOUBLE, HALF, BFLOAT]
+    vectors = [vector(128 // element.bits, element) for element in COMMON_ELEMENTS]
+    pools = (small, floating, [*floating, *vectors], [*small, *floating, POINTER, FP80])
+    pool = rng.choice(pools)
+    members = [rng.choice(pool) for _ in range(rng.randint(1, 5))]
+    if rng.random() < 0.15:
+        return array(len(members), members[0])
+    return struct(members, packed=rng.random() < 0.1)
+
+
+def memory_type(rng: random.Random) -> Type:
+    """What a `byval` or `sret` pointer points to."""
+    scalars = (*(integer(n) for n in (8, 16, 32, 64)), FLOAT, DOUBLE, POINTER, FP80)
+    if rng.random() < 0.3:
+        return array(rng.randint(1, 20), rng.choice(scalars[:4]))
+    return struct([rng.choice(scalars) for _ in range(rng.randint(1, 6))])
+
+
+def make_argument(rng: random.Random, name: str, typ: Type) -> Argument:
+    argument = Argument(name, typ, [pattern(rng, leaf.scalar) for leaf in leaves(typ)])
+    sources = ["const", "load", "lanes"]
+    if typ.kind in ("struct", "array"):
+        # Our compiler refuses most struct constants: not too many of them.
+        sources = ["const"] + ["load", "lanes"] * 6
+    if typ.kind == "int":
+        sources += ["folded", "chosen", "truncated", "truncated"]
+    if typ.kind == "vector" and typ.members[0].bits == 1:
+        sources += ["compare", "compare"]
+    argument.source = rng.choice(sources)
+    argument.in_memory = rng.random() < 0.2
+    if typ.kind == "int" and typ.bits < 32 and rng.random() < 0.5:
+        argument.attributes = rng.choice((" zeroext", " signext"))
+    return argument
+
+
+def make_case(seed: int, number: int, cpu: str) -> Case:
+    """The case `number` of `seed`. Its signature is the same for every CPU
+    but for the width of its vectors."""
+    rng = random.Random(f"{seed}/{number}")  # noqa: S311
+    limit = CPUS[cpu][0]
+    family = rng.random()
+    narrow, members = family < 0.25, 0.25 <= family < 0.45
+    odd = family >= 0.45 and rng.random() < 0.45
+    convention = "ccc"
+    if rng.random() < 0.4:
+        convention = rng.choice(
+            (
+                "fastcc",
+                "fastcc",
+                "coldcc",
+                "preserve_mostcc",
+                "preserve_allcc",
+                "tailcc",
+                "preserve_nonecc",
+                "x86_64_sysvcc",
+            )
+        )
+    variadic = convention == "ccc" and rng.random() < (0.35 if narrow else 0.2)
+    arguments = []
+    count = rng.choice((0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 18))
+    for index in range(count):
+        if rng.random() < 0.08:
+            argument = make_argument(rng, f"a{index}", memory_type(rng))
+            argument.role, argument.attributes = "byval", ""
+            argument.align = rng.choice((0, 1, 4, 8, 8, 16))
+        else:
+            # One odd type among plain ones, or any: a type we refuse hides
+            # the rest of its case.
+            typ = (
+                narrow_type(rng)
+                if narrow
+                else member_type(rng)
+                if members
+                else random_type(rng, odd and rng.random() < 0.35, limit=limit)
+            )
+            argument = make_argument(rng, f"a{index}", typ)
+        if rng.random() < 0.04 and argument.typ.kind in ("int", "ptr"):
+            argument.attributes += " inreg"
+        arguments.append(argument)
+    result = None
+    if rng.random() < 0.12:
+        result_memory = make_argument(rng, "sret", memory_type(rng))
+        result_memory.role, result_memory.attributes = "sret", ""
+        result_memory.align = rng.choice((8, 16))
+        arguments.insert(0, result_memory)
+    elif rng.random() < 0.85:
+        result = make_argument(
+            rng,
+            "result",
+            narrow_type(rng)
+            if narrow
+            else member_type(rng)
+            if members
+            else random_type(rng, odd and rng.random() < 0.5, limit=limit),
+        )
+    call = rng.choice(("direct", "direct", "pointer", "invoke", "tail", "musttail"))
+    if variadic:
+        for index in range(rng.randint(1, 12)):
+            typ = rng.choice((integer(32), integer(64), DOUBLE, DOUBLE, POINTER))
+            argument = make_argument(rng, f"v{index}", typ)
+            argument.variadic, argument.in_memory = True, False
+            arguments.append(argument)
+        if call == "tail":
+            call = "direct"
+    live = [
+        make_argument(rng, f"live{i}", rng.choice((integer(64), integer(64), DOUBLE)))
+        for i in range(rng.choice((0, 2, 5, 9)))
+    ]
+    widest = max(
+        (
+            widest_vector(a.typ)
+            for a in (*arguments, *([result] if result else []))
+            if a.role == "value"
+        ),
+        default=0,
+    )
+    width = "" if rng.random() < 0.2 else f' "min-legal-vector-width"="{widest}"'
+    return Case(
+        number,
+        cpu,
+        convention,
+        result,
+        arguments,
+        call,
+        convention if call == "musttail" or rng.random() < 0.5 else "ccc",
+        live,
+        rng.random() < 0.5,
+        rng.random() < 0.5,
+        f'noinline "target-cpu"="{cpu}"{width}',
+        rng.getrandbits(32),
+    )
+
+
+# Modules
+
+
+@dataclass(slots=True)
+class Writer:
+    """The text of a module: globals, and the body of the function being
+    written."""
+
+    prefix: str
+    rng: random.Random
+    globals: list[str] = field(default_factory=list)
+    lines: list[str] = field(default_factory=list)
+    names: int = 0
+
+    def emit(self, text: str) -> None:
+        self.lines.append(f"  {text}")
+
+    def value(self, text: str) -> str:
+        self.names += 1
+        name = f"%t{self.names}"
+        self.emit(f"{name} = {text}")
+        return name
+
+    def constant_global(self, typ: Type, text: str) -> str:
+        """A variable with this initializer, which the compiler has to load:
+        it may have been written."""
+        name = f"@{self.prefix}.{len(self.globals)}"
+        self.globals.append(f"{name} = global {typ.text} {text}, align 16")
+        return name
+
+    def text_global(self, text: str) -> str:
+        name = f"@{self.prefix}.{len(self.globals)}"
+        self.globals.append(
+            f'{name} = private constant [{len(text) + 1} x i8] c"{text}\\00"'
+        )
+        return name
+
+
+def make_value(w: Writer, argument: Argument) -> str:
+    """The operand with the pattern of `argument`, made as it asks."""
+    typ, values = argument.typ, argument.values
+    if argument.source == "const":
+        return literal(typ, iter(values))
+    if argument.source == "load":
+        name = w.constant_global(typ, literal(typ, iter(values)))
+        return w.value(f"load {typ.text}, ptr {name}, align 16")
+    if argument.source == "folded":
+        # A constant only once it is computed, which llvm2mir does.
+        added = w.rng.getrandbits(typ.bits)
+        wrapped = (values[0] - added) & (1 << typ.bits) - 1
+        left, right = scalar_literal(typ, wrapped), scalar_literal(typ, added)
+        return w.value(f"add {typ.text} {left}, {right}")
+    if argument.source == "chosen":
+        name = w.constant_global(integer(8), "1")
+        byte = w.value(f"load volatile i8, ptr {name}")
+        condition = w.value(f"icmp ne i8 {byte}, 0")
+        wanted = scalar_literal(typ, values[0])
+        other = scalar_literal(typ, w.rng.getrandbits(typ.bits))
+        return w.value(
+            f"select i1 {condition}, {typ.text} {wanted}, {typ.text} {other}"
+        )
+    if argument.source == "truncated":
+        wide = integer(64 if typ.bits < 64 else typ.bits + 64)
+        bits = w.rng.getrandbits(wide.bits - typ.bits) << typ.bits | values[0]
+        name = w.constant_global(wide, scalar_literal(wide, bits))
+        operand = w.value(f"load {wide.text}, ptr {name}, align 16")
+        return w.value(f"trunc {wide.text} {operand} to {typ.text}")
+    if argument.source == "compare":
+        lane = integer(w.rng.choice((8, 16, 32, 64)))
+        wide = vector(len(typ.members), lane)
+        compared = [0 if v else w.rng.randrange(1, 100) for v in values]
+        name = w.constant_global(wide, literal(wide, iter(compared)))
+        operand = w.value(f"load {wide.text}, ptr {name}, align 16")
+        return w.value(f"icmp eq {wide.text} {operand}, zeroinitializer")
+    result, part, part_path = "poison", "poison", None
+    parts = [
+        (leaf, scalar_literal(leaf.scalar, value))
+        for leaf, value in zip(leaves(typ), values, strict=True)
+    ]
+    if not typ.members:
+        name = w.constant_global(typ, parts[0][1])
+        return w.value(f"load volatile {typ.text}, ptr {name}, align 16")
+    for index, (leaf, text) in enumerate(parts):
+        if w.rng.random() < 0.5:
+            name = w.constant_global(leaf.scalar, text)
+            text = w.value(f"load {leaf.scalar.text}, ptr {name}, align 16")
+        if leaf.lane is not None:
+            if part_path != leaf.path or leaf.lane == 0:
+                part, part_path = "poison", leaf.path
+            part = w.value(
+                f"insertelement {leaf.part.text} {part}, {leaf.scalar.text} {text}, "
+                f"i32 {leaf.lane}"
+            )
+            last = index + 1 == len(parts) or parts[index + 1][0].lane in (None, 0)
+            if not last:
+                continue
+            text = part
+        if not leaf.path:
+            result = text
+            continue
+        path = ", ".join(map(str, leaf.path))
+        result = w.value(
+            f"insertvalue {typ.text} {result}, {leaf.part.text} {text}, {path}"
+        )
+    return result
+
+
+def part_operands(
+    w: Writer, argument: Argument, operand: str, pointer: bool
+) -> Iterator[tuple[Leaf, int, str]]:
+    """Each scalar of the value `operand`, or of the one it points to, with
+    its pattern and an operand of its part."""
+    typ = argument.typ
+    part, part_path = operand, None
+    for leaf, value in zip(leaves(typ), argument.values, strict=True):
+        if leaf.path != part_path:
+            part_path = leaf.path
+            if pointer:
+                indices = "".join(f", i32 {i}" for i in leaf.path)
+                address = (
+                    w.value(f"getelementptr {typ.text}, ptr {operand}, i32 0{indices}")
+                    if leaf.path
+                    else operand
+                )
+                part = w.value(f"load {leaf.part.text}, ptr {address}, align 1")
+            elif leaf.path:
+                path = ", ".join(map(str, leaf.path))
+                part = w.value(f"extractvalue {typ.text} {operand}, {path}")
+        yield leaf, value, part
+
+
+def scalar_bits(w: Writer, typ: Type, operand: str) -> str:
+    """The bits of a scalar as an integer of its width."""
+    if typ is POINTER:
+        return w.value(f"ptrtoint ptr {operand} to i64")
+    if typ.kind == "float":
+        return w.value(f"bitcast {typ.text} {operand} to i{typ.bits}")
+    return operand
+
+
+def check_words(
+    w: Writer,
+    name: str,
+    lane: int,
+    bits: int,
+    operand: str,
+    value: int,
+    *,
+    signed: bool,
+) -> None:
+    """Report unless the i`bits` `operand` is `value`, in words of 64 bits."""
+    wanted = value
+    if signed and value >> (bits - 1):
+        wanted -= 1 << bits
+    text = f"i{bits} {operand}"
+    words = -(-bits // 64)
+    if bits % 64:
+        extend = "sext" if signed else "zext"
+        operand = w.value(f"{extend} {text} to i{words * 64}")
+        text = f"i{words * 64} {operand}"
+    for word in range(words):
+        part = operand
+        if words > 1:
+            part = operand
+            if word:
+                part = w.value(f"lshr {text}, {word * 64}")
+            part = w.value(f"trunc i{words * 64} {part} to i64")
+        expected = wanted >> (word * 64) & (1 << 64) - 1
+        if expected >> 63:
+            expected -= 1 << 64
+        w.emit(
+            f"call void @abi_check(ptr {name}, i32 {lane}, i64 {part}, i64 {expected})"
+        )
+
+
+def check_value(w: Writer, argument: Argument, operand: str, where: str) -> None:
+    """Report every scalar of `operand` that is not the one of `argument`.
+    A vector of more than eight lanes reports eight of them together."""
+    name = w.text_global(f"{where} {argument.name}")
+    pointer = argument.role != "value"
+    if not pointer and argument.in_memory:
+        typ = argument.typ
+        if all(leaf.scalar.bits % 8 == 0 for leaf in leaves(typ)):
+            slot = w.value(f"alloca {typ.text}, align 16")
+            w.emit(f"store {typ.text} {operand}, ptr {slot}, align 16")
+            operand, pointer = slot, True
+    signed = argument.attributes.startswith(" signext")
+    wrong: str | None = None
+    for lane, (leaf, value, part) in enumerate(
+        part_operands(w, argument, operand, pointer)
+    ):
+        scalar = leaf.scalar
+        if leaf.lane is not None:
+            part = w.value(f"extractelement {leaf.part.text} {part}, i32 {leaf.lane}")
+        bits = scalar_bits(w, scalar, part)
+        if leaf.lane is None or len(leaf.part.members) <= 8 or scalar.bits > 64:
+            check_words(w, name, lane, scalar.bits, bits, value, signed=signed)
+            continue
+        wanted = scalar_literal(integer(scalar.bits), value)
+        difference = w.value(f"xor i{scalar.bits} {bits}, {wanted}")
+        if scalar.bits < 64:
+            difference = w.value(f"zext i{scalar.bits} {difference} to i64")
+        wrong = (
+            difference if wrong is None else w.value(f"or i64 {wrong}, {difference}")
+        )
+        if leaf.lane % 8 == 7 or leaf.lane + 1 == len(leaf.part.members):
+            w.emit(f"call void @abi_check(ptr {name}, i32 {lane}, i64 {wrong}, i64 0)")
+            wrong = None
+
+
+def store_value(w: Writer, argument: Argument, pointer: str) -> None:
+    """Write the pattern of `argument` to memory."""
+    for leaf, value in zip(leaves(argument.typ), argument.values, strict=True):
+        indices = "".join(f", i32 {i}" for i in leaf.path)
+        address = w.value(
+            f"getelementptr {argument.typ.text}, ptr {pointer}, i32 0{indices}"
+        )
+        text = scalar_literal(leaf.scalar, value)
+        w.emit(f"store {leaf.scalar.text} {text}, ptr {address}, align 1")
+
+
+RUNTIME_DECLARATIONS = """\
+declare void @abi_check(ptr, i32, i64, i64)
+declare void @abi_aligned(ptr, ptr)
+declare void @abi_x87(ptr)
+declare void @llvm.va_start.p0(ptr)
+declare void @llvm.va_end.p0(ptr)
+"""
+
+CLOBBERED = ("rbx", "r12", "r13", "r14", "r15")
+
+
+def definition_parameters(case: Case) -> str:
+    parameters = [
+        f"{a.parameter_type()} %{a.name}" for a in case.arguments if not a.variadic
+    ]
+    if case.variadic:
+        parameters.append("...")
+    return ", ".join(parameters)
+
+
+def declaration_parameters(case: Case) -> str:
+    parameters = [a.parameter_type() for a in case.arguments if not a.variadic]
+    if case.variadic:
+        parameters.append("...")
+    return ", ".join(parameters)
+
+
+def result_type(case: Case, *, attributes: bool) -> str:
+    if case.result is None:
+        return "void"
+    prefix = case.result.attributes.strip() + " " if case.result.attributes else ""
+    return (prefix if attributes else "") + case.result.typ.text
+
+
+def callee_module(case: Case) -> str:
+    """The module that defines the function."""
+    w = Writer(f"g{case.number}", random.Random(f"callee/{case.salt}"))  # noqa: S311
+    number = case.number
+    where = f"case {number} callee"
+    slot = w.value("alloca i64, align 16")
+    w.emit(f"call void @abi_aligned(ptr {w.text_global(where + ' stack')}, ptr {slot})")
+    if case.clobber:
+        code = "; ".join(f"movq $$-1, %{r}" for r in CLOBBERED)
+        clobbers = ",".join(f"~{{{r}}}" for r in CLOBBERED)
+        w.emit(f'call void asm sideeffect "{code}", "{clobbers}"()')
+    fixed = [a for a in case.arguments if not a.variadic and a.role != "sret"]
+    w.rng.shuffle(fixed)
+    for argument in fixed:
+        check_value(w, argument, f"%{argument.name}", where)
+    for argument in fixed:
+        if argument.role == "byval" and case.write_byval:
+            w.emit(f"store i8 85, ptr %{argument.name}, align 1")
+    if case.variadic:
+        arguments = w.value("alloca [24 x i8], align 16")
+        w.emit(f"call void @llvm.va_start.p0(ptr {arguments})")
+        for argument in case.arguments:
+            if argument.variadic:
+                operand = w.value(f"va_arg ptr {arguments}, {argument.typ.text}")
+                check_value(w, argument, operand, where)
+        w.emit(f"call void @llvm.va_end.p0(ptr {arguments})")
+    for argument in case.arguments:
+        if argument.role == "sret":
+            store_value(w, argument, f"%{argument.name}")
+    if case.result is None:
+        w.emit("ret void")
+    else:
+        operand = make_value(w, case.result)
+        w.emit(f"ret {case.result.typ.text} {operand}")
+    body = "\n".join(w.lines)
+    return (
+        f"; {case.describe()}\n{HEADER}\n{RUNTIME_DECLARATIONS}\n"
+        + "\n".join(w.globals)
+        + f"\n\ndefine {case.convention} {result_type(case, attributes=True)} "
+        f"@f{number}({definition_parameters(case)}) #0 {{\n{body}\n}}\n\n"
+        f"attributes #0 = {{ {case.function_attributes} }}\n"
+    )
+
+
+def call_text(case: Case, convention: str, callee: str, operands: list[str]) -> str:
+    """`CC TYPE CALLEE(ARGUMENTS)` of a call of the case's signature."""
+    typ = result_type(case, attributes=True)
+    if case.variadic:
+        fixed = [a.llvm_type() for a in case.arguments if not a.variadic]
+        typ += f" ({', '.join([*fixed, '...'])})"
+    passed = ", ".join(
+        f"{a.parameter_type()} {operand}"
+        for a, operand in zip(case.arguments, operands, strict=True)
+    )
+    return f"{convention} {typ} {callee}({passed})"
+
+
+def wrapper(case: Case) -> str:
+    """A function of the same signature that ends in a call of the case's."""
+    named = [a for a in case.arguments if not a.variadic]
+    if case.variadic:
+        fixed = ", ".join([*(a.llvm_type() for a in named), "..."])
+        typ = f"{result_type(case, attributes=True)} ({fixed})"
+    else:
+        typ = result_type(case, attributes=True)
+    passed = [f"{a.parameter_type()} %{a.name}" for a in named]
+    if case.variadic:
+        passed.append("...")
+    call = (
+        f"{case.call} call {case.convention} {typ} @f{case.number}({', '.join(passed)})"
+    )
+    if case.result is None:
+        body = f"  {call}\n  ret void"
+    else:
+        body = f"  %r = {call}\n  ret {case.result.typ.text} %r"
+    return (
+        f"define {case.wrapper_convention} {result_type(case, attributes=True)} "
+        f"@w{case.number}({definition_parameters(case)}) #0 {{\n{body}\n}}\n\n"
+    )
+
+
+def caller_module(case: Case) -> str:
+    """The module that calls the function, from `@tN`."""
+    w = Writer(f"c{case.number}", random.Random(f"caller/{case.salt}"))  # noqa: S311
+    number = case.number
+    where = f"case {number} caller"
+    live = []
+    for argument in case.live:
+        text = scalar_literal(argument.typ, argument.values[0])
+        name = w.constant_global(argument.typ, text)
+        live.append(w.value(f"load volatile {argument.typ.text}, ptr {name}, align 16"))
+    memory = [
+        (a, w.value(f"alloca {a.typ.text}, align {max(a.align, 16)}"))
+        for a in case.arguments
+        if a.role != "value"
+    ]
+    for argument, slot in memory:
+        if argument.role == "byval":
+            store_value(w, argument, slot)
+    slots = {a.name: slot for a, slot in memory}
+    operands = [
+        slots[a.name] if a.role != "value" else make_value(w, a) for a in case.arguments
+    ]
+    convention, callee = case.convention, f"@f{number}"
+    extra = ""
+    if case.call in ("tail", "musttail"):
+        convention, callee = case.wrapper_convention, f"@w{number}"
+        extra = wrapper(case)
+    elif case.call == "pointer":
+        w.globals.append(f"@p{number} = global ptr @f{number}")
+        callee = w.value(f"load volatile ptr, ptr @p{number}")
+    text = call_text(case, convention, callee, operands)
+    result = "" if case.result is None else "%result = "
+    personality = ""
+    if case.call == "invoke":
+        personality = " personality ptr @__gcc_personality_v0"
+        w.emit(f"{result}invoke {text} to label %normal unwind label %pad")
+        w.lines += [
+            "pad:",
+            "  %pad.value = landingpad { ptr, i32 } cleanup",
+            "  resume { ptr, i32 } %pad.value",
+            "normal:",
+        ]
+    else:
+        w.emit(f"{result}call {text}")
+    if case.result is not None:
+        check_value(w, case.result, "%result", where)
+    for argument, operand in zip(case.live, live, strict=True):
+        check_value(w, argument, operand, where)
+    for argument, slot in memory:
+        check_value(w, argument, slot, where)
+    w.emit(f"call void @abi_x87(ptr {w.text_global(where + ' x87 stack')})")
+    w.emit("ret void")
+    body = "\n".join(w.lines)
+    return (
+        f"; {case.describe()}\n{HEADER}\n{RUNTIME_DECLARATIONS}"
+        "declare i32 @__gcc_personality_v0(...)\n"
+        f"declare {case.convention} {result_type(case, attributes=True)} "
+        f"@f{number}({declaration_parameters(case)}) #0\n\n"
+        + "\n".join(w.globals)
+        + f"\n\n{extra}define void @t{number}() #0{personality} {{\n{body}\n}}\n\n"
+        f"attributes #0 = {{ {case.function_attributes} }}\n"
+    )
+
+
+RUNTIME = (
+    HEADER
+    + r"""
+@abi_failures = internal global i32 0
+@wrong = private constant [38 x i8] c"%s lane %d: got 0x%llx, want 0x%llx\0A\00\00"
+@unaligned = private constant [24 x i8] c"%s: misaligned, at %p\0A\00\00"
+@x87 = private constant [25 x i8] c"%s: not empty, tags %x\0A\00\00"
+
+declare i32 @printf(ptr, ...)
+declare i32 @atoi(ptr)
+
+define internal void @failed() {
+  %n = load i32, ptr @abi_failures
+  %m = add i32 %n, 1
+  store i32 %m, ptr @abi_failures
+  ret void
+}
+
+define void @abi_check(ptr %name, i32 %lane, i64 %got, i64 %want) {
+  %same = icmp eq i64 %got, %want
+  br i1 %same, label %done, label %differs
+
+differs:
+  %p = call i32 (ptr, ...) @printf(ptr @wrong, ptr %name, i32 %lane, i64 %got,
+                                   i64 %want)
+  call void @failed()
+  br label %done
+
+done:
+  ret void
+}
+
+; The stack pointer has to be a multiple of 16 at the call that led here.
+define void @abi_aligned(ptr %name, ptr %slot) {
+  %address = ptrtoint ptr %slot to i64
+  %low = and i64 %address, 15
+  %same = icmp eq i64 %low, 0
+  br i1 %same, label %done, label %differs
+
+differs:
+  %p = call i32 (ptr, ...) @printf(ptr @unaligned, ptr %name, ptr %slot)
+  call void @failed()
+  br label %done
+
+done:
+  ret void
+}
+
+; A call leaves the x87 stack empty.
+define void @abi_x87(ptr %name) {
+  %state = alloca [28 x i8], align 16
+  call void asm sideeffect "fnstenv $0; fninit",
+      "=*m,~{memory}"(ptr elementtype([28 x i8]) %state)
+  %address = getelementptr i8, ptr %state, i64 8
+  %tags = load i16, ptr %address
+  %same = icmp eq i16 %tags, -1
+  br i1 %same, label %done, label %differs
+
+differs:
+  %wide = zext i16 %tags to i32
+  %p = call i32 (ptr, ...) @printf(ptr @x87, ptr %name, i32 %wide)
+  call void @failed()
+  br label %done
+
+done:
+  ret void
+}
+"""
+)
+
+
+def main_module(numbers: Sequence[int]) -> str:
+    """`main N` runs case N and returns whether a check failed."""
+    declarations = "".join(f"declare extern_weak void @t{n}()\n" for n in numbers)
+    cases = "\n".join(f"    i32 {n}, label %c{n}" for n in numbers)
+    blocks = "".join(
+        f"c{n}:\n  call void @t{n}()\n  br label %done\n\n" for n in numbers
+    )
+    return f"""{RUNTIME}
+{declarations}
+define i32 @main(i32 %argc, ptr %argv) {{
+  %address = getelementptr ptr, ptr %argv, i64 1
+  %text = load ptr, ptr %address
+  %number = call i32 @atoi(ptr %text)
+  switch i32 %number, label %unknown [
+{cases}
+  ]
+
+{blocks}unknown:
+  ret i32 99
+
+done:
+  %failures = load i32, ptr @abi_failures
+  %any = icmp ne i32 %failures, 0
+  %status = zext i1 %any to i32
+  ret i32 %status
+}}
+"""
+
+
+# Compiling and running
+
+
+@dataclass(slots=True, frozen=True)
+class Tools:
+    """The programs a run uses; `compiler` is None for this repository's."""
+
+    llc: str
+    cc: str
+    compiler: str | None
+    keep: Path | None
+
+
+@dataclass(slots=True)
+class Finding:
+    """What went wrong in a case, or why a side of it was refused."""
+
+    kind: str  # refused, compiler error, wrong, crash, control
+    seed: int
+    number: int
+    cpu: str
+    where: str  # callee or caller, or the pair of compilers as CALLER->CALLEE
+    detail: str
+    signature: str
+
+
+def compile_here(source: Path, output: Path) -> str | None:
+    """Compile with this repository's compiler in a child process; return the
+    error, if any."""
+    log = output.with_suffix(".log")
+    child = os.fork()
+    if child == 0:
+        status = 1
+        with log.open("w") as out:
+            os.dup2(out.fileno(), 2)
+            os.dup2(out.fileno(), 1)
+            with contextlib.suppress(BaseException):
+                signal.alarm(COMPILE_SECONDS)
+                status = _run_driver([str(source), "-o", str(output)])
+            sys.stderr.flush()
+            sys.stdout.flush()
+        os._exit(status)
+    _, status = os.waitpid(child, 0)
+    if status == 0:
+        return None
+    if os.WIFSIGNALED(status):
+        return f"signal {os.WTERMSIG(status)}"
+    return error_line(log.read_text(errors="replace"))
+
+
+def _run_driver(arguments: list[str]) -> int:
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    try:
+        import cg_test  # noqa: PLC0415 - not needed with --compiler
+
+        cg_test.main(arguments)
+    except SystemExit as error:
+        if error.code in (None, 0):
+            return 0
+        if not isinstance(error.code, int):
+            print(error.code, file=sys.stderr)
+        return 1
+    except BaseException:
+        traceback.print_exc()
+        return 1
+    return 0
+
+
+def error_line(text: str) -> str:
+    """The message of an exception or a failed check in a compiler's log."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    for index, line in enumerate(lines):
+        if line.startswith("Function check failed"):
+            return " ".join(lines[index : index + 2])
+    places = [line for line in lines if line.startswith("File ")]
+    if lines and lines[-1] == "AssertionError" and places:
+        return f"AssertionError at {places[-1].rpartition('/')[2]}"
+    return lines[-1] if lines else "no message"
+
+
+def compile_other(command: str, source: Path, output: Path) -> str | None:
+    """Compile with another command that takes `INPUT.ll -o OUT.s`."""
+    try:
+        run = subprocess.run(
+            [*shlex.split(command), str(source), "-o", str(output)],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=COMPILE_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return "signal 14"
+    if run.returncode == 0:
+        return None
+    if run.returncode < 0:
+        return f"signal {-run.returncode}"
+    return error_line(run.stderr + run.stdout)
+
+
+def is_refusal(error: str) -> bool:
+    """Whether the compiler declined the input, rather than failed on it."""
+    return re.search(r"TODO|No ISEL pattern|[Uu]nsupported", error) is not None or (
+        error.startswith(("ValueError", "NotImplementedError", "error: "))
+    )
+
+
+def reason(error: str) -> str:
+    """An error without the numbers and types of its case."""
+    error = re.sub(r"VectorType\(.*|StructType\(.*|ArrayType\(.*", "TYPE", error)
+    error = re.sub(r"@[\w.]+", "@F", error)
+    error = re.sub(r"\^[\w.]+", "^B", error)
+    error = re.sub(r"(?<![\w.])[<\[{].*[>\]}]", "TYPE", error)
+    return re.sub(r"(?<![a-zA-Z])\d+", "N", error)[:160]
+
+
+def assemble(tools: Tools, source: Path) -> str | None:
+    run = subprocess.run(
+        [tools.cc, "-w", "-c", source.name, "-o", source.stem + ".o"],
+        cwd=source.parent,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return None if run.returncode == 0 else error_line(run.stderr)
+
+
+def run_llc(tools: Tools, source: Path, output: Path) -> str | None:
+    run = subprocess.run(
+        [
+            tools.llc,
+            "-O2",
+            "-relocation-model=pic",
+            "-filetype=obj",
+            str(source),
+            "-o",
+            str(output),
+        ],
+        capture_output=True,
+        text=True,
+        errors="replace",
+        check=False,
+    )
+    if run.returncode == 0:
+        return None
+    lines = [line for line in run.stderr.splitlines() if line.strip()]
+    return next((x for x in lines if "rror" in x), lines[0] if lines else "failed")
+
+
+def run_batch(
+    seed: int, numbers: Sequence[int], cpu: str, tools: Tools
+) -> tuple[list[Finding], Counter[str]]:
+    """Compile, link and run cases for one CPU. The counter has the number of
+    cases run per pair of compilers."""
+    findings: list[Finding] = []
+    counts: Counter[str] = Counter()
+    with tempfile.TemporaryDirectory(prefix="abi_fuzz.") as name:
+        directory = Path(name)
+        cases = {n: make_case(seed, n, cpu) for n in numbers}
+        (directory / "main.ll").write_text(main_module(numbers))
+        if error := run_llc(tools, directory / "main.ll", directory / "main.o"):
+            raise RuntimeError(f"the runtime does not compile: {error}")
+        for number, case in cases.items():
+            for side, text in (
+                ("callee", callee_module(case)),
+                ("caller", caller_module(case)),
+            ):
+                source = directory / f"{side}{number}.ll"
+                source.write_text(text)
+                found = PartialFinding(seed, case, side)
+                if error := run_llc(tools, source, directory / f"llc_{side}{number}.o"):
+                    findings.append(found("control", f"llc: {error}"))
+                ours = directory / f"our_{side}{number}.s"
+                error = (
+                    compile_here(source, ours)
+                    if tools.compiler is None
+                    else compile_other(tools.compiler, source, ours)
+                )
+                if error is not None:
+                    kind = "refused" if is_refusal(error) else "compiler error"
+                    findings.append(found(kind, error))
+                elif error := assemble(tools, ours):
+                    findings.append(found("compiler error", f"assembler: {error}"))
+        failed_control: set[int] = set()
+        for caller, callee in (
+            ("llc", "llc"),
+            ("our", "our"),
+            ("our", "llc"),
+            ("llc", "our"),
+        ):
+            findings += run_pair(
+                directory, seed, cases, (caller, callee), tools, counts, failed_control
+            )
+        keep_failures(directory, cases, findings, tools)
+    return findings, counts
+
+
+@dataclass(slots=True, frozen=True)
+class PartialFinding:
+    """Makes the findings of one side or pair of a case."""
+
+    seed: int
+    case: Case
+    where: str
+
+    def __call__(self, kind: str, detail: str) -> Finding:
+        case = self.case
+        return Finding(
+            kind,
+            self.seed,
+            case.number,
+            case.cpu,
+            self.where,
+            detail,
+            case.describe(),
+        )
+
+
+def run_pair(
+    directory: Path,
+    seed: int,
+    cases: dict[int, Case],
+    pair: tuple[str, str],
+    tools: Tools,
+    counts: Counter[str],
+    failed_control: set[int],
+) -> list[Finding]:
+    """Link the callers of one compiler with the callees of another and run
+    the cases that both compiled."""
+    caller, callee = pair
+    where = f"{caller}->{callee}"
+    numbers = [
+        n
+        for n in cases
+        if n not in failed_control
+        and (directory / f"{caller}_caller{n}.o").exists()
+        and (directory / f"{callee}_callee{n}.o").exists()
+    ]
+    if not numbers:
+        return []
+    program = directory / f"{caller}_{callee}"
+    objects = [f"{caller}_caller{n}.o" for n in numbers]
+    objects += [f"{callee}_callee{n}.o" for n in numbers]
+    link = subprocess.run(
+        [tools.cc, "-w", "main.o", *objects, "-lgcc_s", "-lm", "-o", program.name],
+        cwd=directory,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if link.returncode:
+        raise RuntimeError(f"{cases[numbers[0]].cpu} {where}: {link.stderr[-2000:]}")
+    findings = []
+    for number in numbers:
+        counts[where] += 1
+        found = PartialFinding(seed, cases[number], where)
+        try:
+            run = subprocess.run(
+                [str(program), str(number)],
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=RUN_SECONDS,
+                check=False,
+            )
+            status, output = run.returncode, run.stdout
+        except subprocess.TimeoutExpired:
+            status, output = -14, ""
+        if status == 0:
+            continue
+        lines = output.splitlines()
+        detail = "; ".join(lines[:3]) + (
+            f" (+{len(lines) - 3})" if len(lines) > 3 else ""
+        )
+        kind = "wrong" if status == 1 else "crash"
+        if status != 1:
+            detail = f"status {status} {detail}"
+        if pair == ("llc", "llc"):
+            kind = "control"
+            failed_control.add(number)
+        findings.append(found(kind, detail))
+    return findings
+
+
+def keep_failures(
+    directory: Path, cases: dict[int, Case], findings: list[Finding], tools: Tools
+) -> None:
+    """Copy the modules and our assembly of the cases that failed."""
+    if tools.keep is None:
+        return
+    for number in {f.number for f in findings if f.kind != "refused"}:
+        target = tools.keep / cases[number].cpu
+        target.mkdir(parents=True, exist_ok=True)
+        for side in ("callee", "caller"):
+            shutil.copy(directory / f"{side}{number}.ll", target)
+            ours = directory / f"our_{side}{number}.s"
+            if ours.exists():
+                shutil.copy(ours, target)
+        (target / f"main{number}.ll").write_text(main_module([number]))
+
+
+def supported_cpus() -> list[str]:
+    """The CPUs whose code this machine runs."""
+    try:
+        text = Path("/proc/cpuinfo").read_text(encoding="utf-8")
+    except OSError:
+        return []
+    flags = set(re.search(r"^flags\s*:(.*)$", text, re.MULTILINE)[1].split())  # ty: ignore[not-subscriptable]
+    return [cpu for cpu, (_, flag) in CPUS.items() if flag in flags]
+
+
+def combinations(case: Case) -> Iterator[str]:
+    """What the narrow arguments of a case cover: the call, the extension,
+    the place and whether it is a constant. The place is an estimate: the
+    first six integers of a C signature go into registers."""
+    integers = 0
+    call = "variadic " + case.call if case.variadic else case.call
+    for argument in case.arguments:
+        if argument.role == "byval" or argument.variadic:
+            continue
+        kinds = [leaf.scalar.kind for leaf in leaves(argument.typ) if leaf.lane is None]
+        integers += sum(k != "float" for k in kinds) if argument.role == "value" else 1
+        if argument.attributes.startswith((" signext", " zeroext")):
+            place = "register" if integers <= 6 else "stack"
+            constant = argument.source in ("const", "folded", "chosen")
+            value = "constant" if constant else "value"
+            yield f"{call:17} {argument.attributes.split()[0]} {place:8} {value}"
+
+
+def print_coverage(seed: int, numbers: Sequence[int], findings: list[Finding]) -> None:
+    """How many narrow arguments of each combination our caller passed."""
+    refused = {f.number for f in findings if f.where == "caller"}
+    counts = Counter(
+        text
+        for number in numbers
+        if number not in refused
+        for text in combinations(make_case(seed, number, "x86-64"))
+    )
+    calls = ("direct", "pointer", "invoke", "tail", "musttail")
+    calls += tuple(f"variadic {c}" for c in ("direct", "pointer", "invoke", "musttail"))
+    print("narrow arguments passed by our callers, by combination:")
+    for call in calls:
+        for extension in ("signext", "zeroext"):
+            for place in ("register", "stack"):
+                for value in ("constant", "value"):
+                    text = f"{call:17} {extension} {place:8} {value}"
+                    print(f"  {counts[text]:5} {text}")
+
+
+def emit_modules(
+    seed: int, numbers: Sequence[int], cpus: list[str], keep: Path
+) -> None:
+    for cpu in cpus:
+        target = keep / cpu
+        target.mkdir(parents=True, exist_ok=True)
+        (target / "main.ll").write_text(main_module(numbers))
+        for number in numbers:
+            case = make_case(seed, number, cpu)
+            (target / f"callee{number}.ll").write_text(callee_module(case))
+            (target / f"caller{number}.ll").write_text(caller_module(case))
+
+
+def report(findings: list[Finding], counts: Counter[str], cases: int) -> int:
+    """Print what was found; return the number of errors."""
+    print(f"cases: {cases}")
+    for pair, count in sorted(counts.items()):
+        print(f"ran {pair}: {count}")
+    for kind in ("refused", "control"):
+        chosen = [f for f in findings if f.kind == kind]
+        by_reason = Counter((f.where, reason(f.detail)) for f in chosen)
+        print(f"{kind}: {len(chosen)}")
+        for (where, text), count in by_reason.most_common():
+            print(f"  {count:5} {where} {text}".rstrip())
+    errors = [f for f in findings if f.kind not in ("refused", "control")]
+    print(f"errors: {len(errors)}")
+    for f in sorted(errors, key=lambda f: (f.kind, f.number, f.cpu, f.where)):
+        print(f"  {f.kind} --seed {f.seed} --case {f.number} --cpu {f.cpu} {f.where}")
+        print(f"      {f.signature[:300]}")
+        print(f"      {f.detail[:400]}")
+    return len(errors)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__.split("\n")[0] if __doc__ else ""
+    )
+    parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--cases", type=int, default=100)
+    parser.add_argument("--case", type=int, action="append", help="run this case only")
+    parser.add_argument("--cpu", action="append", choices=list(CPUS))
+    parser.add_argument("--jobs", type=int, default=1)
+    parser.add_argument("--batch", type=int, default=25, help="cases linked together")
+    parser.add_argument("--llc", default="llc")
+    parser.add_argument("--cc", default="cc")
+    parser.add_argument("--compiler", help="run `COMMAND INPUT.ll -o OUT.s` for ours")
+    parser.add_argument("--keep", type=Path, help="keep the modules of failed cases")
+    parser.add_argument("--emit-only", action="store_true")
+    parser.add_argument(
+        "--coverage", action="store_true", help="count the narrow arguments passed"
+    )
+    args = parser.parse_args(argv)
+    numbers = args.case or list(range(args.cases))
+    if args.emit_only:
+        if args.keep is None:
+            parser.error("--emit-only needs --keep DIR")
+        emit_modules(args.seed, numbers, args.cpu or list(CPUS), args.keep)
+        return 0
+    runnable = supported_cpus()
+    cpus = [cpu for cpu in args.cpu or CPUS if cpu in runnable]
+    for cpu in args.cpu or CPUS:
+        if cpu not in runnable:
+            print(f"skipped {cpu}: this machine does not run its code")
+    tools = Tools(args.llc, args.cc, args.compiler, args.keep)
+    findings: list[Finding] = []
+    counts: Counter[str] = Counter()
+    batches = [numbers[i : i + args.batch] for i in range(0, len(numbers), args.batch)]
+    work = [(args.seed, batch, cpu, tools) for batch in batches for cpu in cpus]
+    if args.jobs == 1:
+        results = list(starmap(run_batch, work))
+    else:
+        with ProcessPoolExecutor(args.jobs) as executor:
+            results = list(executor.map(run_batch, *zip(*work, strict=True)))
+    for found, ran in results:
+        findings += found
+        counts += ran
+    errors = report(findings, counts, len(numbers) * len(cpus))
+    if args.coverage:
+        print_coverage(args.seed, numbers, findings)
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -66,6 +66,9 @@ Entry points, all usable directly on `.ll` files (`--help` has the options):
   debug info does not change our code (doc/debug_info.md)
 - `scripts/determinism_check.py`: compiles inputs under several seeded hash
   orders and reports outputs that differ (doc/determinism.md)
+- `scripts/abi_fuzz.py`: links callers and callees of random signatures,
+  compiled by us and by llc, in all four ways (doc/abi_fuzz.md); run it
+  after a change to calling conventions, calls or argument legalization
 - `scripts/lsr_compare.py`: our strength reduction decisions against those
   of an `opt` built with assertions (`LSR_OPT=...`)
 
