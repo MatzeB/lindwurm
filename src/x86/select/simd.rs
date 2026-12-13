@@ -11,11 +11,20 @@ use super::vectors::vector_bits;
 use super::{Result, Selected, Selector};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
-use crate::mir::LlvmType;
+use crate::mir::{GenericOp, LlvmType};
 use crate::x86::builder::{Input, MachineBuilder};
-use crate::x86::features::FeatureAVX;
+use crate::x86::features::{FeatureAVX, FeatureAVXNECONVERT, FeatureVLX};
 use crate::x86::instructions::*;
 use crate::x86::simd_intrinsics::{SimdIntrinsic, SimdKind, simd_intrinsic};
+
+/// The VEX form that AVX-NE-CONVERT has of the intrinsic `name`.
+fn vex_form(name: &str) -> Option<Opcode> {
+    match name {
+        "llvm.x86.vcvtneps2bf16128" => Some(VCVTNEPS2BF16rr),
+        "llvm.x86.vcvtneps2bf16256" => Some(VCVTNEPS2BF16Yrr),
+        _ => None,
+    }
+}
 
 /// The forms of the shifts by an XMM count that take an immediate count.
 fn immediate_form(opcode: Opcode) -> Opcode {
@@ -33,9 +42,22 @@ fn immediate_form(opcode: Opcode) -> Opcode {
 }
 
 impl Selector<'_> {
-    fn check_simd(&self, call: OperationId, name: &str) -> Result<&'static SimdIntrinsic> {
+    /// The entry of the intrinsic `name` that `call` calls, and its instruction.
+    fn check_simd(
+        &self,
+        call: OperationId,
+        name: &str,
+    ) -> Result<(&'static SimdIntrinsic, Opcode)> {
         let intrinsic = simd_intrinsic(name).ok_or("not a SIMD intrinsic")?;
-        if !self.policy.features.contains(intrinsic.feature) {
+        let features = &self.policy.features;
+        let mut op = intrinsic.op;
+        let mut supported = features.contains(intrinsic.feature)
+            && (!intrinsic.vl || features.contains(FeatureVLX));
+        if !supported && let Some(vex) = vex_form(name) {
+            op = vex;
+            supported = features.contains(FeatureAVXNECONVERT);
+        }
+        if !supported {
             return Err(format!(
                 "{name} requires the {} target feature",
                 intrinsic.spelling
@@ -59,7 +81,55 @@ impl Selector<'_> {
         {
             return Err(format!("Invalid signature for {name}"));
         }
-        Ok(intrinsic)
+        Ok((intrinsic, op))
+    }
+
+    /// `op` of the `sources` in this order, the first of three the one it overwrites. A load of the
+    /// last that only `call` reads, maybe as other lanes (`bfloat` ones load as their bits), is the
+    /// memory operand.
+    fn simd_direct(
+        &mut self,
+        call: OperationId,
+        op: Opcode,
+        sources: &[ValueId],
+    ) -> Result<ValueId> {
+        const SPECS: [&str; 3] = ["src1", "src2", "src3"];
+        let block = self.parent(call);
+        let (&source, registers) = sources.split_last().expect("sources");
+        let mut last = source;
+        while matchers::matches(self.cx, last, &[GenericOp::Bitcast])
+            && self.cx.value(last).uses().len() == 1
+            && !self.value_map.contains_key(&last)
+        {
+            last = matchers::input_value(self.cx, last, 0);
+        }
+        let mut inputs = registers.to_vec();
+        inputs.push(last);
+        let fold = super::fold::Fold {
+            hoist_consumer: Some(call),
+            hoist_inputs: Some(inputs),
+            ..super::fold::Fold::default()
+        };
+        let Some((load, address)) = self.foldable_vector_load_with(last, &fold)? else {
+            let mut builder = MachineBuilder::new(op, block);
+            for (&spec, &value) in SPECS.iter().zip(sources) {
+                builder = builder.reg(spec, self.vector_input(value));
+            }
+            return Ok(self.build(builder)?.result("dst"));
+        };
+        let op = memory_form(op).ok_or("an instruction without a memory form")?;
+        let state = self.state_input(load);
+        let mut builder = MachineBuilder::new(op, block).state(Input::Later(state));
+        for (&spec, &value) in SPECS.iter().zip(registers) {
+            builder = builder.reg(spec, self.vector_input(value));
+        }
+        let builder = self.with_address(builder, SPECS[registers.len()], &address, false)?;
+        let built = self.build(builder)?;
+        self.map_state(
+            load,
+            Selected::Value(built.state().expect("the memory form's state")),
+        );
+        Ok(built.result("dst"))
     }
 
     /// CMPSS/CMPSD of lane 0 by `predicate`: the eight of SSE, the 32 of the VEX forms with AVX.
@@ -101,10 +171,9 @@ impl Selector<'_> {
         call: OperationId,
         name: &str,
     ) -> Result<ValueId> {
-        let intrinsic = self.check_simd(call, name)?;
+        let (intrinsic, op) = self.check_simd(call, name)?;
         let arguments = matchers::call_arguments(self.cx, call);
         let block = self.parent(call);
-        let op = intrinsic.op;
         match intrinsic.kind {
             SimdKind::ConvertImmediate => {
                 let (source, immediate) = (arguments[0], arguments[1]);
@@ -150,19 +219,18 @@ impl Selector<'_> {
                 );
                 Ok(built.result("dst"))
             }
-            SimdKind::Ternary => {
-                // The 213 form: the first operand times the second, with the third.
-                let inputs: Vec<Input> = arguments
-                    .iter()
-                    .map(|&value| self.vector_input(value))
-                    .collect();
-                let built = self.build(
-                    MachineBuilder::new(op, block)
-                        .reg("src1", inputs[0])
-                        .reg("src2", inputs[1])
-                        .reg("src3", inputs[2]),
-                )?;
-                Ok(built.result("dst"))
+            SimdKind::Direct => self.simd_direct(call, op, &arguments),
+            SimdKind::TwoTables => {
+                let (first, indices, second) = (arguments[0], arguments[1], arguments[2]);
+                if matchers::data_uses(self.cx, first).len() > 1
+                    && matchers::data_uses(self.cx, indices).len() == 1
+                {
+                    // Only the indices die here: overwrite them, VPERMI2* for VPERMT2*.
+                    let name = op.name().replace("VPERMT2", "VPERMI2");
+                    let op = Opcode::by_name(&name).expect("a VPERMI2*");
+                    return self.simd_direct(call, op, &[indices, first, second]);
+                }
+                self.simd_direct(call, op, &[first, indices, second])
             }
             SimdKind::ScalarUnary => {
                 let a = arguments[0];
@@ -197,17 +265,7 @@ impl Selector<'_> {
                     ..super::fold::Fold::default()
                 };
                 if let Some((load, address)) = self.foldable_vector_load_with(a, &fold)? {
-                    let opcode = match op {
-                        VPERMDYrr => VPERMDYrm,
-                        VPERMPSYrr => VPERMPSYrm,
-                        VPERMBZrr => VPERMBZrm,
-                        VPERMWZrr => VPERMWZrm,
-                        VPERMDZrr => VPERMDZrm,
-                        VPERMPSZrr => VPERMPSZrm,
-                        VPERMQZrr => VPERMQZrm,
-                        VPERMPDZrr => VPERMPDZrm,
-                        _ => unreachable!("a permute"),
-                    };
+                    let opcode = memory_form(op).expect("a permute of memory");
                     let state = self.state_input(load);
                     let indices = self.vector_input(indices);
                     let builder = MachineBuilder::new(opcode, block)

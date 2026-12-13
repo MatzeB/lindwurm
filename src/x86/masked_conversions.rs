@@ -17,13 +17,17 @@
 //! `vcvtps2dq` of a ZMM register (`select/simd.rs`), and a graph without ZMM pieces as two
 //! `llvm.x86.avx.cvt.ps2dq.256` (`x86/wide_intrinsics.rs`), as Clang's `_mm512_cvtps_epi32()` and
 //! `_mm512_cvt_roundps_epi32()` call it.
+//!
+//! `llvm.x86.avx512bf16.mask.cvtneps2bf16.128(a, src, mask)`, which Clang emits for
+//! `_mm_cvtneps_pbh()` too, becomes `llvm.x86.vcvtneps2bf16128(a)` and the select of its four low
+//! lanes; the four high ones are zero in either.
 use num_bigint::BigInt;
 
 use super::features::FeatureAVX512;
 use super::policy::X86Policy;
 use super::simd_intrinsics::{masked_conversion_rounds, masked_conversions, simd_intrinsic};
 use crate::ir::{OperationId, ValueId};
-use crate::isel::generic_build::{Const, build_constant, build_iconst, build_poison};
+use crate::isel::generic_build::{Const, build_constant, build_iconst, build_poison, build_splat};
 use crate::isel::rewrite::builder::replace_pure;
 use crate::isel::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::mir::Context;
@@ -61,6 +65,79 @@ pub fn masked_conversion_rule<X: 'static>(policy: X86Policy) -> RewriteRule<X> {
         rewrite(&policy, cx, call)
     })
     .on_callees(&masked_conversions())
+}
+
+const NARROW_MASKED: &str = "llvm.x86.avx512bf16.mask.cvtneps2bf16.128";
+const NARROW: &str = "llvm.x86.vcvtneps2bf16128";
+
+/// The rule for the masked `vcvtneps2bf16` of 128 bits (Python's `narrow_masked_bfloat_rule`).
+pub fn narrow_masked_bfloat_rule<X: 'static>() -> RewriteRule<X> {
+    RewriteRule::new("_narrow_bfloat", |cx, call| narrow_bfloat(cx, call))
+        .on_callees(&[NARROW_MASKED])
+}
+
+/// `vcvtneps2bf16` of four lanes under a mask `<4 x i1>`.
+fn narrow_bfloat<X>(cx: &mut RewriteContext<'_, X>, call: OperationId) -> bool {
+    let intrinsic = simd_intrinsic(NARROW).expect("the conversion of 128 bits");
+    let result_type = intrinsic.result.clone();
+    let masks = vector(LlvmType::Integer(1), 4);
+    let mut parameters = intrinsic.arguments.clone();
+    parameters.extend([result_type.clone(), masks.clone()]);
+    let expected = LlvmType::Function {
+        result: Box::new(result_type.clone()),
+        parameters,
+        variadic: false,
+    };
+    let function_type = match matchers::call_view(cx.context, call).map(|view| view.function_type) {
+        Some(Type::Llvm(text)) => Some(LlvmType::from_mir_text(text)),
+        _ => None,
+    };
+    if function_type.as_ref() != Some(&expected) {
+        crate::raise::value_error(format!("Invalid signature for {NARROW_MASKED}"));
+    }
+    let arguments = cx.call_arguments(call);
+    let (source, passthru, mask) = (arguments[0], arguments[1], arguments[2]);
+    let block = cx.block_of(call);
+    let signature = LlvmType::Function {
+        result: Box::new(result_type.clone()),
+        parameters: intrinsic.arguments.clone(),
+        variadic: false,
+    };
+    let converted = cx.build_external_call(
+        block,
+        NARROW,
+        &signature,
+        &[source],
+        None,
+        Some(crate::isel::call_state::unordered_attributes()),
+    );
+    let converted = cx.result(converted);
+    let ones = build_splat(cx.context, cx.function, &masks, 1);
+    let indices: Vec<String> = (0..8).map(|i| format!("i32 {i}")).collect();
+    let order = build_constant(
+        cx.context,
+        cx.function,
+        &Const::Text(
+            vector(LlvmType::Integer(32), 8),
+            format!("<{}>", indices.join(", ")),
+        ),
+    );
+    let lanes = cx.build_value(
+        block,
+        GenericOp::ShuffleVector,
+        vector(LlvmType::Integer(1), 8),
+        &[mask, ones, order],
+        Plain,
+    );
+    let selected = cx.build_value(
+        block,
+        GenericOp::Select,
+        &result_type,
+        &[lanes, converted, passthru],
+        Select::new(),
+    );
+    replace_pure(cx.context, call, selected);
+    true
 }
 
 /// Whether `call` converts all lanes in the current rounding mode.

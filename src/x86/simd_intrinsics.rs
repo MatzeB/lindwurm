@@ -18,8 +18,12 @@
 //! - `Binary`: `op a, b` of the two arguments: the packs, PSADBW, PSHUFB, the horizontal additions and
 //!   subtractions, PMULHRSW, PSIGN, PAVG, the per-lane shifts of AVX2 and VPERMILPS/PD by a
 //!   variable control.
-//! - `Permute`: VPERMD and VPERMPS, which take the indices (the intrinsic's second argument)
-//!   first.
+//! - `Permute`: VPERMD, VPERMPS and AVX-512's of other lanes, which take the indices (the
+//!   intrinsic's second argument) first.
+//! - `TwoTables`: VPERMT2B to VPERMT2PD, lanes of two vectors by the indices between them, or
+//!   VPERMI2*, which overwrites the indices instead of the first vector.
+//! - `Direct`: the instruction `op` itself on the arguments in their order: VFMADDSUB213,
+//!   VDPBF16PS, VCVTNE2PS2BF16.
 //! - `Shift`: a shift of all lanes by the count in the low quadword of an XMM register; the
 //!   256-bit forms take their count in an XMM register too.
 //! - `ShiftImmediate`: the same by an i32: a constant is the immediate, any other value moves
@@ -47,7 +51,8 @@ pub enum SimdKind {
     Test,
     ScalarUnary,
     BinaryImmediate,
-    Ternary,
+    Direct,
+    TwoTables,
 }
 
 /// An intrinsic of `kind`: `op` is the 128-bit instruction, the YMM form of which selection takes
@@ -60,6 +65,8 @@ pub struct SimdIntrinsic {
     pub op: Opcode,
     pub bits: u32,
     pub feature: Feature,
+    /// Whether it needs AVX-512VL besides `feature`.
+    pub vl: bool,
     pub spelling: &'static str,
     pub result: LlvmType,
     pub arguments: Vec<LlvmType>,
@@ -78,6 +85,7 @@ const AVX512F: FeatureName = (FeatureAVX512, "avx512f");
 const F16C: FeatureName = (FeatureF16C, "f16c");
 const AVX512BW: FeatureName = (FeatureBWI, "avx512bw");
 const AVX512VBMI: FeatureName = (FeatureVBMI, "avx512vbmi");
+const AVX512BF16: FeatureName = (FeatureBF16, "avx512bf16");
 const SSE: FeatureName = (FeatureSSE1, "sse");
 const AVX512VL: FeatureName = (FeatureVLX, "avx512vl");
 const AVX512DQ: FeatureName = (FeatureDQI, "avx512dq");
@@ -170,6 +178,7 @@ impl Table {
                 op,
                 bits,
                 feature: feature.0,
+                vl: false,
                 spelling: feature.1,
                 result,
                 arguments,
@@ -177,6 +186,39 @@ impl Table {
                 narrower: narrower.map(|name| format!("llvm.x86.{name}")),
             },
         );
+    }
+
+    /// An EVEX instruction named `op` in its 512-bit form `Z`, whose `bits` below 512 need VL.
+    #[allow(clippy::too_many_arguments)] // Python's `_add`.
+    fn add_evex(
+        &mut self,
+        name: &str,
+        kind: SimdKind,
+        (stem, suffix): (&str, &str),
+        bits: u32,
+        feature: FeatureName,
+        result: LlvmType,
+        arguments: Vec<LlvmType>,
+    ) {
+        let width = match bits {
+            128 => "Z128",
+            256 => "Z256",
+            _ => "Z",
+        };
+        let opcode = op(&format!("{stem}{width}{suffix}"));
+        self.add(name, kind, opcode, bits, feature, result, arguments, None);
+        if bits < 512 {
+            let intrinsic = self.0.get_mut(&format!("llvm.x86.{name}"));
+            let intrinsic = intrinsic.expect("the intrinsic");
+            intrinsic.vl = true;
+            intrinsic.spelling = match feature.1 {
+                "avx512f" => "avx512f and avx512vl",
+                "avx512bw" => "avx512bw and avx512vl",
+                "avx512vbmi" => "avx512vbmi and avx512vl",
+                "avx512bf16" => "avx512bf16 and avx512vl",
+                _ => unreachable!("an AVX-512 feature"),
+            };
+        }
     }
 
     /// The 128-bit intrinsic `name128` and the 256-bit `name256` of `op`, with results of
@@ -546,24 +588,83 @@ fn build_table() -> Table {
         None,
     );
     // Lanes from anywhere in the whole vector, chosen by the indices of the second operand:
-    // AVX-512's of 512 bits, bytes with VBMI.
-    for (suffix, op, lane, index, feature) in [
-        ("qi", VPERMBZrr, int(8), int(8), AVX512VBMI),
-        ("hi", VPERMWZrr, int(16), int(16), AVX512BW),
-        ("si", VPERMDZrr, int(32), int(32), AVX512F),
-        ("sf", VPERMPSZrr, LlvmType::Float, int(32), AVX512F),
-        ("di", VPERMQZrr, int(64), int(64), AVX512F),
-        ("df", VPERMPDZrr, LlvmType::Double, int(64), AVX512F),
-    ] {
-        t.add(
-            &format!("avx512.permvar.{suffix}.512"),
-            SimdKind::Permute,
-            op,
-            512,
-            feature,
-            vector(lane.clone(), 512),
-            vec![vector(lane, 512), vector(index, 512)],
-            None,
+    // AVX-512's, bytes with VBMI, the dwords of 256 bits being AVX2's above. The same from two
+    // vectors, the first and the third operand.
+    for bits in [128, 256, 512] {
+        for (one, two, stem, lane, index, feature) in [
+            ("qi", "qi", "B", int(8), int(8), AVX512VBMI),
+            ("hi", "hi", "W", int(16), int(16), AVX512BW),
+            ("si", "d", "D", int(32), int(32), AVX512F),
+            ("sf", "ps", "PS", LlvmType::Float, int(32), AVX512F),
+            ("di", "q", "Q", int(64), int(64), AVX512F),
+            ("df", "pd", "PD", LlvmType::Double, int(64), AVX512F),
+        ] {
+            let (data, indices) = (vector(lane, bits), vector(index, bits));
+            t.add_evex(
+                &format!("avx512.vpermi2var.{two}.{bits}"),
+                SimdKind::TwoTables,
+                (&format!("VPERMT2{stem}"), "rr"),
+                bits,
+                feature,
+                data.clone(),
+                vec![data.clone(), indices.clone(), data.clone()],
+            );
+            if matches!(stem, "B" | "W")
+                || bits == 512
+                || (bits == 256 && matches!(stem, "Q" | "PD"))
+            {
+                t.add_evex(
+                    &format!("avx512.permvar.{one}.{bits}"),
+                    SimdKind::Permute,
+                    (&format!("VPERM{stem}"), "rr"),
+                    bits,
+                    feature,
+                    data.clone(),
+                    vec![data, indices],
+                );
+            }
+        }
+    }
+    // BF16: `float` lanes to `bfloat` ones, of one vector and of two, the second's in the lower
+    // half, and sums of products of pairs of them.
+    for bits in [128, 256, 512] {
+        let floats = vector(LlvmType::Float, bits);
+        let bfloats = lanes(LlvmType::BFloat, u64::from(bits / 16));
+        // Either spelling of 256 bits; the masked one of 128 (`x86/masked_conversions.rs`)
+        // becomes the first.
+        for (name, widths) in [
+            (format!("vcvtneps2bf16{bits}"), [128, 256]),
+            (format!("avx512bf16.cvtneps2bf16.{bits}"), [256, 512]),
+        ] {
+            if widths.contains(&bits) {
+                t.add_evex(
+                    &name,
+                    SimdKind::Convert,
+                    ("VCVTNEPS2BF16", "rr"),
+                    bits,
+                    AVX512BF16,
+                    lanes(LlvmType::BFloat, u64::from(bits / 32).max(8)),
+                    vec![floats.clone()],
+                );
+            }
+        }
+        t.add_evex(
+            &format!("avx512bf16.cvtne2ps2bf16.{bits}"),
+            SimdKind::Direct,
+            ("VCVTNE2PS2BF16", "rr"),
+            bits,
+            AVX512BF16,
+            bfloats.clone(),
+            vec![floats.clone(), floats.clone()],
+        );
+        t.add_evex(
+            &format!("avx512bf16.dpbf16ps.{bits}"),
+            SimdKind::Direct,
+            ("VDPBF16PS", "r"),
+            bits,
+            AVX512BF16,
+            floats.clone(),
+            vec![floats, bfloats.clone(), bfloats],
         );
     }
     // Bytes of each qword of the second operand from the bit offsets the first gives:
@@ -956,7 +1057,7 @@ impl Table {
                 let v = vector(element(p), bits);
                 self.add(
                     &format!("fma.vfmaddsub.{p}{}", if bits == 256 { ".256" } else { "" }),
-                    SimdKind::Ternary,
+                    SimdKind::Direct,
                     op(&format!("VFMADDSUB213{}{width}r", p.to_uppercase())),
                     bits,
                     FMA,
@@ -1340,8 +1441,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_table_has_its_252_calls() {
-        assert_eq!(build().len(), 252);
+    fn the_table_has_its_286_calls() {
+        assert_eq!(build().len(), 286);
         assert_eq!(table().rounds.len(), 17);
         let pack = simd_intrinsic("llvm.x86.avx2.packuswb").unwrap();
         assert_eq!(
