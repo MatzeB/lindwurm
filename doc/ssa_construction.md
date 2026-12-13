@@ -39,6 +39,34 @@ One convenient mode is to build all blocks and their local maps, then seal all
 blocks in any order. Another is to seal blocks incrementally as their incoming
 definitions become final. An empty pending list does not make sealing a no-op:
 the sealed flag ensures that a later read resolves its inputs immediately.
+
+Where all edges and all writes are there before the first read, as when a
+value that exists gets further definitions, `SSAConstruct(sealed=True)` takes
+every block as sealed when it first sees it. Reads then visit only the blocks
+between them and the definitions, and the cost of a value does not depend on
+the size of the function. `ssa_arguments()` lists the arguments made. Where
+some reads must come before the writes, as those of a loop's entry versions in
+tail duplication, `ssa_seal_all()` switches to that mode after the last write.
+
+### Variables with the same definitions
+
+A read walks back through every block up to the definitions, and makes an
+argument in each that simplification mostly removes again. Copying a block
+gives each of its values a definition in the same few blocks, and repairing
+them one by one walks the same region once per value. A chain of conditional
+loads in a loop, as a scalarized masked gather makes, is the bad case: each
+copied tail hands on all the pointers loaded before it.
+
+`ssa_share_definitions(construct, definitions, readers)` walks that region
+once. In an order that visits predecessors first, each block takes the source
+its predecessors agree on, a defining block or a block where two of them meet,
+and becomes such a meeting point itself where they do not agree; rounds over
+the region settle the loops. Reads then go to the source directly, and only
+meeting points get arguments. A block that becomes a meeting point before its
+predecessors have settled gets an argument too many, which simplification
+removes as before. The first value that a block starts with is not what a
+defining block leaves behind, so reads in front of a definition come before
+the writes, while the construction is unsealed.
 Sealing twice is harmless.
 
 For a merge of two locally defined values:

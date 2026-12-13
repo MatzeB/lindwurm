@@ -85,6 +85,7 @@ from ir.ir import (
     INVALID_BLOCK,
     Block,
     BlockEdgeOperand,
+    Operand,
     Operation,
     OpOperand,
     Value,
@@ -94,8 +95,10 @@ from ir.ir import (
 from ir.mutate import invalidate_operation, remove_edge
 from ir.ssa_construction import (
     SSAConstruct,
+    ssa_arguments,
     ssa_read,
-    ssa_seal_predecessors,
+    ssa_seal_all,
+    ssa_share_definitions,
     ssa_values,
     ssa_write,
 )
@@ -264,7 +267,6 @@ def _copy_into(
 
 
 def _repair_tail_uses(
-    function: MIFunction,
     block: Block,
     copies: list[tuple[Block, dict[Value, Value]]],
 ) -> None:
@@ -274,6 +276,11 @@ def _repair_tail_uses(
     those entry versions while construction is unsealed, then publish every
     final write before sealing. This distinguishes an iteration's input from
     the next iteration's value even when both belong to the same block.
+
+    Every value has a definition in the same blocks, the copies' and `block`
+    while it is still entered, so which of them reaches a read is found once
+    for all of them: a tail that loads one of many pointers hands all the
+    others on, too, through a region of hundreds of blocks.
     """
     values = [
         *block.arguments,
@@ -281,7 +288,11 @@ def _repair_tail_uses(
     ]
     indices = {value: index for index, value in enumerate(values)}
     construct = SSAConstruct()
-    argument_counts = {current: len(current.arguments) for current in function}
+    defining = {predecessor for predecessor, _ in copies}
+    if block.ins:
+        defining.add(block)
+    # The reads behind the definitions, for after the writes.
+    later: list[tuple[Block, int, Operand]] = []
     for index, value in enumerate(values):
         for use in list(value.uses):
             if isinstance(use, BlockEdgeOperand):
@@ -289,8 +300,12 @@ def _repair_tail_uses(
             else:
                 assert isinstance(use, OpOperand)
                 user = use.owner.block
-            if user is not block:
+            if user is block:
+                continue
+            if user in defining:
                 use.set(ssa_read(ssa_values(construct, user), index, value.type))
+            else:
+                later.append((user, index, use))
     writes: list[tuple[Block, int, Value]] = []
     for predecessor, mapping in copies:
         for index, value in enumerate(values):
@@ -311,11 +326,17 @@ def _repair_tail_uses(
         # The dead original must not contribute undefined incoming versions.
         for edge in list(block.outs):
             remove_edge(edge)
-    for current in function:
-        ssa_seal_predecessors(ssa_values(construct, current))
-    for current, count in argument_counts.items():
-        for argument in current.arguments[count:]:
-            argument.type = copy(argument.type)
+    # In the order of the uses and copies, not of a set.
+    readers = dict.fromkeys(user for user, _, _ in later)
+    readers.update(dict.fromkeys(predecessor for predecessor, _ in copies))
+    if block.ins:
+        readers[block] = None
+    ssa_share_definitions(construct, defining, readers)
+    ssa_seal_all(construct)
+    for user, index, use in later:
+        use.set(ssa_read(ssa_values(construct, user), index, values[index].type))
+    for argument in ssa_arguments(construct):
+        argument.type = copy(argument.type)
 
 
 def duplicate_indirect_branches(
@@ -351,7 +372,7 @@ def duplicate_indirect_branches(
             (predecessor, _copy_into(block, predecessor, values, clone_properties))
             for predecessor, values in predecessors
         ]
-        _repair_tail_uses(function, block, copies)
+        _repair_tail_uses(block, copies)
         pending.extend(predecessor for predecessor, _ in copies)
         if not block.ins and block_address(block) is None:
             _remove_block(function, block)
@@ -483,7 +504,7 @@ def duplicate_branch_tails(
             for predecessor, values in predecessors
         ]
         if not contained:
-            _repair_tail_uses(function, block, copies)
+            _repair_tail_uses(block, copies)
         if not block.ins:
             _remove_block(function, block)
 

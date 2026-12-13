@@ -13,12 +13,21 @@ sealed block's predecessors or externally remove arguments during construction.
 Attach returned values to IR uses before later sealing can replace them, or
 read them again afterwards. The helper updates its own cached values lazily.
 
+Where all edges and all blocks' final writes are known before the first read,
+`SSAConstruct(sealed=True)` has every block sealed from the start, so that the
+construction touches only the blocks it reads, writes or walks through.
+Where reads come before the last write, `ssa_seal_all()` declares the same once
+the writes are done. Where all variables are written in the same blocks,
+`ssa_share_definitions()` finds once which of them reaches each block, and reads
+go there instead of walking every block between for each variable.
+
 See doc/ssa_construction.md for the algorithm and its limits.
 """
 
 from __future__ import annotations
 
 from collections import Counter, deque
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from ir.ir import Block, Type, Value
@@ -27,7 +36,12 @@ from ir.mutate import remove_block_argument, replace_uses_with
 
 @dataclass(slots=True)
 class SSAConstruct:
+    # Whether blocks are sealed when they are first seen.
+    sealed: bool = False
     block_values: dict[Block, BlockValues] = field(default_factory=dict, repr=False)
+    # Per block, the one whose last values it starts with: itself where it
+    # needs arguments (`ssa_share_definitions()`).
+    _sources: dict[Block, Block] = field(default_factory=dict, repr=False)
     _pending: deque[BlockArgumentIndex] = field(default_factory=deque, repr=False)
     _simplify: deque[Value] = field(default_factory=deque, repr=False)
     # Per complete argument, the values its incoming edges pass other than
@@ -63,9 +77,82 @@ def ssa_values(construct: SSAConstruct, block: Block) -> BlockValues:
     """Return the construction state for a block, creating it on first use."""
     bv = construct.block_values.get(block)
     if bv is None:
-        bv = BlockValues(block, construct)
+        bv = BlockValues(block, construct, predecessors_sealed=construct.sealed)
         construct.block_values[block] = bv
     return bv
+
+
+def ssa_seal_all(construct: SSAConstruct) -> None:
+    """Seal every block of the region, those not seen yet as they are."""
+    construct.sealed = True
+    for bv in list(construct.block_values.values()):
+        ssa_seal_predecessors(bv)
+
+
+def ssa_share_definitions(
+    construct: SSAConstruct, definitions: Iterable[Block], readers: Iterable[Block]
+) -> None:
+    """Declare that every variable is written in all of `definitions` and
+    nowhere else, and that reads come from `readers` only.
+
+    Then a block that one definition reaches on all paths starts with what
+    that block leaves behind, and only the blocks where different ones meet
+    need arguments, for every variable alike. Find both for the blocks
+    between, in one walk back from the readers.
+    """
+    defining = set(definitions)
+    # Predecessors first, but for back edges.
+    order: list[Block] = []
+    seen: set[Block] = set()
+    for reader in readers:
+        stack = [(reader, False)]
+        while stack:
+            block, expanded = stack.pop()
+            if expanded:
+                order.append(block)
+                continue
+            if block in seen:
+                continue
+            seen.add(block)
+            stack.append((block, True))
+            stack.extend(
+                (edge.source, False)
+                for edge in block.ins
+                if edge.source not in defining and edge.source not in seen
+            )
+    sources = construct._sources
+    changed = True
+    while changed:
+        changed = False
+        for block in order:
+            if sources.get(block) is block:
+                continue
+            reaching: Block | None = None
+            for edge in block.ins:
+                source = edge.source
+                if source not in defining:
+                    # None for a back edge not reached yet.
+                    known = sources.get(source)
+                    if known is None:
+                        continue
+                    source = known
+                if reaching is None:
+                    reaching = source
+                elif reaching is not source:
+                    reaching = block
+                    break
+            if reaching is None:
+                if block.ins:
+                    continue
+                reaching = block
+            if sources.get(block) is not reaching:
+                sources[block] = reaching
+                changed = True
+
+
+def ssa_arguments(construct: SSAConstruct) -> list[Value]:
+    """The complete arguments that construction has made and kept."""
+    return list(construct._incoming)
 
 
 def _canonical(construct: SSAConstruct, value: Value) -> Value:
@@ -90,6 +177,13 @@ def _pad_edges(block: Block) -> None:
 def _read(bv: BlockValues, index: int, type: Type) -> Value:
     assert index >= 0
     value = bv.values.get(index)
+    sources = bv.construct._sources
+    while value is None and bv.predecessors_sealed:
+        source = sources.get(bv.block, bv.block)
+        if source is bv.block:
+            break
+        bv = ssa_values(bv.construct, source)
+        value = bv.values.get(index)
     if value is not None:
         value = _canonical(bv.construct, value)
         bv.values[index] = value

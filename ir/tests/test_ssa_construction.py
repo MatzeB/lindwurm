@@ -16,8 +16,11 @@ from ir.ir import (
 )
 from ir.ssa_construction import (
     SSAConstruct,
+    ssa_arguments,
     ssa_read,
+    ssa_seal_all,
     ssa_seal_predecessors,
+    ssa_share_definitions,
     ssa_values,
     ssa_write,
 )
@@ -365,3 +368,108 @@ def test_sparse_variable_indices_store_only_touched_values() -> None:
     incoming = ssa_read(values, 20_000, value.type)
     ssa_seal_predecessors(values)
     assert values.values == {10_000: value, 20_000: incoming}
+
+
+def test_sealed_construction_leaves_other_blocks_alone() -> None:
+    region = Region(None)
+    entry, left, right, join, after = [make_block(region) for _ in range(5)]
+    entry.add_successor(left)
+    entry.add_successor(right)
+    edges = [left.add_successor(join), right.add_successor(join)]
+    join.add_successor(after)
+    type = Type()
+    one, two = define(entry, type), define(right, type)
+    construct = SSAConstruct(sealed=True)
+    ssa_write(ssa_values(construct, entry), 0, one)
+    ssa_write(ssa_values(construct, right), 0, two)
+
+    merged = ssa_read(ssa_values(construct, join), 0, type)
+
+    assert merged.owner is join
+    assert [edge.operands[0].value for edge in edges] == [one, two]
+    assert ssa_arguments(construct) == [merged]
+    assert after not in construct.block_values
+    assert not verify_region(region)
+
+
+def test_seal_all_after_reads_of_entry_versions() -> None:
+    region = Region(None)
+    entry, loop, after = [make_block(region) for _ in range(3)]
+    entering, again = entry.add_successor(loop), loop.add_successor(loop)
+    loop.add_successor(after)
+    type = Type()
+    first, second = define(entry, type), define(loop, type)
+    construct = SSAConstruct()
+    # The read comes before the write that the next iteration sees.
+    argument = ssa_read(ssa_values(construct, loop), 0, type)
+    ssa_write(ssa_values(construct, entry), 0, first)
+    ssa_write(ssa_values(construct, loop), 0, second)
+
+    ssa_seal_all(construct)
+
+    assert ssa_arguments(construct) == [argument]
+    assert entering.operands[0].value is first
+    assert again.operands[0].value is second
+    assert after not in construct.block_values
+    assert ssa_read(ssa_values(construct, after), 0, type) is second
+    assert not verify_region(region)
+
+
+def test_shared_definitions_need_arguments_only_where_they_meet() -> None:
+    """Two definitions of each of two variables meet in front of a loop with a
+    diamond in it; no block behind gets an argument."""
+    region = Region(None)
+    entry, left, right, join, header, arm, latch, after = (
+        make_block(region) for _ in range(8)
+    )
+    entry.add_successor(left)
+    entry.add_successor(right)
+    edges = [left.add_successor(join), right.add_successor(join)]
+    join.add_successor(header)
+    header.add_successor(arm)
+    header.add_successor(latch)
+    arm.add_successor(latch)
+    latch.add_successor(header)
+    latch.add_successor(after)
+    type = Type()
+    written = [[define(block, type) for _ in range(2)] for block in (left, right)]
+    construct = SSAConstruct(sealed=True)
+    for block, values in zip((left, right), written, strict=True):
+        for index, value in enumerate(values):
+            ssa_write(ssa_values(construct, block), index, value)
+    ssa_share_definitions(construct, (left, right), (arm, after))
+
+    merged = [
+        ssa_read(ssa_values(construct, reader), index, type)
+        for reader in (arm, after)
+        for index in range(2)
+    ]
+
+    assert merged[:2] == merged[2:] == join.arguments
+    assert [[o.value for o in edge.operands] for edge in edges] == written
+    assert set(construct.block_values) == {left, right, join, arm, after}
+    assert not verify_region(region)
+
+
+def test_shared_definitions_around_a_loop() -> None:
+    """A definition in a loop and one in front of it meet at the header, and
+    the header's argument serves the rest of the loop."""
+    region = Region(None)
+    entry, header, middle, latch = [make_block(region) for _ in range(4)]
+    edges = [entry.add_successor(header)]
+    header.add_successor(middle)
+    middle.add_successor(latch)
+    edges.append(latch.add_successor(header))
+    type = Type()
+    first, second = define(entry, type), define(latch, type)
+    construct = SSAConstruct(sealed=True)
+    ssa_write(ssa_values(construct, entry), 0, first)
+    ssa_write(ssa_values(construct, latch), 0, second)
+    ssa_share_definitions(construct, (entry, latch), (middle, latch))
+
+    argument = ssa_read(ssa_values(construct, middle), 0, type)
+
+    assert argument.owner is header
+    assert [edge.operands[0].value for edge in edges] == [first, second]
+    assert not middle.arguments and not latch.arguments
+    assert not verify_region(region)
