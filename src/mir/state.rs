@@ -68,9 +68,13 @@ fn reader_block(context: &Context, use_: crate::ir::OperandId) -> Option<BlockId
     }
 }
 
-/// Whether the `arbitrary` `value` has at most one reader, in its own block (Python
-/// `is_uncommitted`).
+/// Whether the `arbitrary` `value` has at most one reader, in its own block, and no register:
+/// allocation gives committed instances one, and then replaces their readers one by one by reloads
+/// (Python `is_uncommitted`).
 pub fn is_uncommitted(context: &Context, value: ValueId) -> bool {
+    if matches!(&context.value(value).ty, Type::Class(class) if class.assigned.is_some()) {
+        return false;
+    }
     let uses = context.value(value).uses();
     match uses {
         [] => true,
@@ -90,7 +94,7 @@ pub fn is_uncommitted(context: &Context, value: ValueId) -> bool {
 /// An `arbitrary` is an instance of `freeze(undef)`, all of whose readers see the same bits. One
 /// with at most one reader, in its own block, is uncommitted: never live, without a register,
 /// its read takes any bits. Any other is committed, an ordinary definition with a register but
-/// no instruction.
+/// no instruction, and stays so once it has the register.
 pub fn is_arbitrary(context: &Context, value: ValueId) -> bool {
     match context.value(value).owner {
         ValueProducer::Operation(op) => {
