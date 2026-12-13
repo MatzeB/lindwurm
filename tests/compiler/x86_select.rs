@@ -114,3 +114,29 @@ fn pointer_vector_lanes_that_are_constant_expressions_are_taken_apart_whole() {
         "x86_select_pointer_vector_lanes.mi",
     );
 }
+
+/// The constant pool has the bits of every `x86_fp80` constant, NaNs and denormals included.
+#[test]
+fn fp80_constants_keep_their_bits() {
+    for bits in [
+        "7FFFC000000000000000",
+        "FFFFC000000000000000",
+        "7FFFC000000000000001",
+        "7FFF8000000000000001",
+        "FFFF8000000000000000",
+        "00000000000000000003",
+        "4000C90FDAA22168C235",
+        "7FFEFFFFFFFFFFFFFFFF",
+    ] {
+        let input = format!(
+            "target triple = \"x86_64-unknown-linux-gnu\"\n\
+             define x86_fp80 @f() {{\n  ret x86_fp80 0xK{bits}\n}}\n"
+        );
+        let assembly = llparse::driver::compile_llvm(input, &Default::default())
+            .unwrap()
+            .into_utf8()
+            .unwrap();
+        let name = format!("fldt\t.Lconst.f.v128.000000000000{}", bits.to_lowercase());
+        assert!(assembly.contains(&name), "{assembly}");
+    }
+}

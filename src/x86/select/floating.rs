@@ -129,7 +129,9 @@ impl Selector<'_> {
             return Err("an fconst without its value".into());
         };
         if ty == LlvmType::X86Fp80 {
-            let bits = super::fp80::x87_bits(&constant.text)?;
+            let llvm = ty.to_llvm().expect("an LLVM type");
+            let bits = crate::llvm_text::floating::parse_value_literal(llvm.get(), &constant.text)
+                .ok_or_else(|| format!("an fp80 constant {}", constant.text))?;
             let result = self.bits128(bits)?;
             if !self
                 .fp80_constants
