@@ -154,7 +154,7 @@ from x86.regalloc import (
 )
 from x86.regalloc_analyses import x86_flow_notes, x86_pressure_notes
 from x86.register_pressure import x86_register_pressure
-from x86.stack_metadata import StackSizeSections, stack_usage_entry
+from x86.stack_metadata import StackSizeSections, stack_usage_entry, warn_stack_size
 from x86.target_info import effective_target, resolve_module_target, resolve_target
 from x86.unwind import cfi_notes
 
@@ -605,6 +605,7 @@ def _emit_function(ctx: CGContext, state: StageContext) -> None:
     )
     if ctx.stack_usage is not None:
         ctx.stack_usage.append(stack_usage_entry(function, ctx.input_name))
+    warn_stack_size(sys.stderr, function, policy.warn_stack_size)
     if constant_pool:
         x86_emit_globals(
             out,

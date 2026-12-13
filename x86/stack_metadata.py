@@ -1,4 +1,4 @@
-"""ELF stack-size records and LLVM-compatible stack-usage text."""
+"""ELF stack-size records, stack-usage text and frame-size diagnostics."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import os
 from dataclasses import dataclass, field
 from typing import TextIO
 
-from debuginfo.metadata import DI
+from debuginfo.metadata import DI, subprogram_of
 from mir.mifunction import DYNAMIC_STACK, MIFunction
 
 
@@ -51,4 +51,21 @@ def stack_usage_entry(function: MIFunction, input_name: str) -> bytes:
     kind = "dynamic" if function.has_property(DYNAMIC_STACK) else "static"
     return location + f":{function.name}\t{function.frame_size}\t{kind}\n".encode(
         "utf-8", "surrogateescape"
+    )
+
+
+def warn_stack_size(out: TextIO, function: MIFunction, limit: int | None) -> None:
+    """Warn when the statically allocated frame exceeds the IR's limit."""
+    size = function.frame_size
+    if limit is None or size <= limit:
+        return
+    declaration = function.declaration
+    subprogram = subprogram_of(declaration) if declaration is not None else None
+    location = "<unknown>:0:0"
+    if subprogram is not None and (file := DI(subprogram).node("file")) is not None:
+        filename = DI(file).string("filename").decode(errors="surrogateescape")
+        location = f"{filename}:{DI(subprogram).integer('scopeLine')}:0"
+    out.write(
+        f"warning: {location}: stack frame size ({size}) exceeds limit ({limit}) "
+        f"in function '{function.name.removeprefix(chr(1))}'\n"
     )

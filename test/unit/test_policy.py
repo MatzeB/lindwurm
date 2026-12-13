@@ -101,6 +101,7 @@ def test_checked_attribute_spelling_is_accepted(name: str) -> None:
         "frame-pointer": "none",
         "no-jump-tables": "false",
         "prefer-vector-width": "256",
+        "warn-stack-size": "512",
         "zero-call-used-regs": "skip",
     }
     argument = f'="{values[name]}"' if name in values else ""
@@ -154,7 +155,6 @@ def test_checked_attribute_spelling_is_accepted(name: str) -> None:
         "tail-pad-value",
         "trap-func-name",
         "use-soft-float",
-        "warn-stack-size",
         "xray-ignore-loops",
         "xray-instruction-threshold",
         "xray-log-args",

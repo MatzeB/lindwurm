@@ -11,6 +11,10 @@ including invocations for LTO. The module supplies the target triple, data
 layout, and function attributes. The output file always contains assembly.
 Clang or LLD assembles it for object output.
 
+The IR's `"warn-stack-size"` attribute compares the fixed frame against its
+byte limit. A frame above the limit produces an LLVM-style warning on
+stderr and still emits assembly successfully.
+
 - `-mcmodel=small` is the supported code model.
 - `-mrelocation-model=static` enables small-model absolute addressing on
   ELF. Link that assembly into a non-PIE executable.

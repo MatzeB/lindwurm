@@ -77,6 +77,7 @@ class X86Policy:
     features: X86Feature = BASELINE_FEATURES
     min_legal_vector_width: int = 0
     prefer_vector_width: int = 0
+    warn_stack_size: int | None = None
     # Bytes to align the function to, and its hot loop blocks (block layout
     # decides which ones); 1 aligns nothing.
     function_alignment: int = 16
@@ -273,6 +274,7 @@ _HANDLED = frozenset(
         "target-features",
         "min-legal-vector-width",
         "prefer-vector-width",
+        "warn-stack-size",
         "optsize",
         "minsize",
         "no-jump-tables",
@@ -625,6 +627,7 @@ POLICY_ATTRIBUTES = frozenset(
         "target-features",
         "min-legal-vector-width",
         "prefer-vector-width",
+        "warn-stack-size",
         "optsize",
         "minsize",
         "uwtable",
@@ -730,6 +733,7 @@ def policy_from_attributes(
     # whatever width the function prefers (X86TargetMachine::getSubtargetImpl()).
     min_legal_vector_width = 512
     prefer_vector_width = 0
+    warn_stack_size: int | None = None
     optimize_for_size = False
     minimum_size = False
     jump_tables = True
@@ -785,6 +789,18 @@ def policy_from_attributes(
                     "disable-tail-calls requires true or false"
                 )
             tail_calls = attribute.argument == "false"
+        elif attribute.name == "warn-stack-size":
+            limit = attribute.argument
+            if (
+                not isinstance(limit, str)
+                or not limit.isascii()
+                or not limit.isdecimal()
+                or int(limit) >= 1 << 64
+            ):
+                raise UnsupportedAttributeError(
+                    f'@{name}: invalid "warn-stack-size"="{limit}"'
+                )
+            warn_stack_size = int(limit)
         elif attribute.name == "zero-call-used-regs":
             if attribute.argument not in ZERO_CALL_USED_REGS_KINDS:
                 raise UnsupportedAttributeError(
@@ -824,6 +840,7 @@ def policy_from_attributes(
         features=features,
         min_legal_vector_width=min_legal_vector_width,
         prefer_vector_width=prefer_vector_width,
+        warn_stack_size=warn_stack_size,
         function_alignment=function_alignment,
         loop_alignment=loop_alignment,
         small_loop_alignment=small_loop_alignment,

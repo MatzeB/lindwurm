@@ -29,7 +29,7 @@ narrower-vector profitability heuristics retain their existing tuning.
 
 | Area | Attributes and the required support |
 | --- | --- |
-| Frame and calling convention | `alignstack`, `stackrealign`, `no-realign-stack`, `split-stack`, `probe-stack`, `stack-probe-size`, `no-stack-arg-probe`, `warn-stack-size`, `no_callee_saved_registers`, `no_caller_saved_registers`, `preallocated`, `safestack`. These describe frame, probing, ABI or stack-diagnostic contracts. |
+| Frame and calling convention | `alignstack`, `stackrealign`, `no-realign-stack`, `split-stack`, `probe-stack`, `stack-probe-size`, `no-stack-arg-probe`, `no_callee_saved_registers`, `no_caller_saved_registers`, `preallocated`, `safestack`. These describe frame, probing, ABI or stack-diagnostic contracts. |
 | Floating-point environment | `denormal-fp-math`, `denormal-fp-math-f32`, `denormal_fpenv`, `noimplicitfloat`, `use-soft-float`, `reciprocal-estimates`. These affect FP assumptions, available instructions or treatment of denormals and estimates. |
 | Security and unwind | `nocf_check`, `fn_ret_thunk_extern`, `speculative_load_hardening`, `safeseh`. These require the corresponding CET, thunk, hardening or Windows exception support. |
 | Sanitizer-aware frames | `sanitize_address`, `sanitize_hwaddress`, `sanitize_memory`, `sanitize_thread`, `sanitize_type`. LLVM also uses these to suppress shrink wrapping, beyond the IR-level instrumentation. |
