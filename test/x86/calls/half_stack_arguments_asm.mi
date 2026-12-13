@@ -1,0 +1,118 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// half_stack_arguments.ll: the ninth and tenth argument are loaded and stored
+// with movss.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare half @half_ninth(half, half, half, half, half, half, half, half, half, half) noinline
+declare i16 @half_tenth_bits(half, half, half, half, half, half, half, half, half, half) noinline
+declare half @half_pass(half, half, half, half, half, half, half, half, half, half)
+declare bfloat @bfloat_ninth(bfloat, bfloat, bfloat, bfloat, bfloat, bfloat, bfloat, bfloat, bfloat, bfloat) noinline
+declare i16 @bfloat_tenth_bits(bfloat, bfloat, bfloat, bfloat, bfloat, bfloat, bfloat, bfloat, bfloat, bfloat) noinline
+declare bfloat @bfloat_pass(bfloat, bfloat, bfloat, bfloat, bfloat, bfloat, bfloat, bfloat, bfloat, bfloat)
+}
+g = import generic
+func @half_ninth {
+  ^entry(%0:state, %a0:llvm<half>, %a1:llvm<half>, %a2:llvm<half>, %a3:llvm<half>, %a4:llvm<half>, %a5:llvm<half>, %a6:llvm<half>, %a7:llvm<half>, %a8:llvm<half>, %a9:llvm<half>):
+    g.return
+    > ^exit %0, %a8
+  ^exit(%1:state, %2:llvm<half>):
+}
+// ```output
+// half_ninth:
+// 	.cfi_startproc
+// 	movss	8(%rsp), %xmm0
+// 	movss	16(%rsp), %xmm1
+// 	retq
+// 	.cfi_endproc
+// ```
+func @half_tenth_bits {
+  ^entry(%0:state, %a0:llvm<half>, %a1:llvm<half>, %a2:llvm<half>, %a3:llvm<half>, %a4:llvm<half>, %a5:llvm<half>, %a6:llvm<half>, %a7:llvm<half>, %a8:llvm<half>, %a9:llvm<half>):
+    %bits:llvm<i16> = g.bitcast %a9
+    g.return
+    > ^exit %0, %bits
+  ^exit(%1:state, %2:llvm<i16>):
+}
+// ```output
+// half_tenth_bits:
+// 	.cfi_startproc
+// 	movss	8(%rsp), %xmm0
+// 	movl	16(%rsp), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @half_pass {
+  ^entry(%0:state, %a0:llvm<half>, %a1:llvm<half>, %a2:llvm<half>, %a3:llvm<half>, %a4:llvm<half>, %a5:llvm<half>, %a6:llvm<half>, %a7:llvm<half>, %a8:llvm<half>, %a9:llvm<half>):
+    %half_ninth:llvm<ptr> = g.global [@half_ninth]
+    %r:llvm<half>, %1:state = g.call [function_type=llvm<"half (half, half, half, half, half, half, half, half, half, half)">] %half_ninth, %a0, %a1, %a2, %a3, %a4, %a5, %a6, %a7, %a9, %a8, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<half>):
+}
+// ```output
+// half_pass:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movss	32(%rsp), %xmm8
+// 	movss	40(%rsp), %xmm9
+// 	movss	%xmm9, (%rsp)
+// 	movss	%xmm8, 8(%rsp)
+// 	callq	half_ninth@PLT
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @bfloat_ninth {
+  ^entry(%0:state, %a0:llvm<bfloat>, %a1:llvm<bfloat>, %a2:llvm<bfloat>, %a3:llvm<bfloat>, %a4:llvm<bfloat>, %a5:llvm<bfloat>, %a6:llvm<bfloat>, %a7:llvm<bfloat>, %a8:llvm<bfloat>, %a9:llvm<bfloat>):
+    g.return
+    > ^exit %0, %a8
+  ^exit(%1:state, %2:llvm<bfloat>):
+}
+// ```output
+// bfloat_ninth:
+// 	.cfi_startproc
+// 	movss	8(%rsp), %xmm0
+// 	movss	16(%rsp), %xmm1
+// 	retq
+// 	.cfi_endproc
+// ```
+func @bfloat_tenth_bits {
+  ^entry(%0:state, %a0:llvm<bfloat>, %a1:llvm<bfloat>, %a2:llvm<bfloat>, %a3:llvm<bfloat>, %a4:llvm<bfloat>, %a5:llvm<bfloat>, %a6:llvm<bfloat>, %a7:llvm<bfloat>, %a8:llvm<bfloat>, %a9:llvm<bfloat>):
+    %bits:llvm<i16> = g.bitcast %a9
+    g.return
+    > ^exit %0, %bits
+  ^exit(%1:state, %2:llvm<i16>):
+}
+// ```output
+// bfloat_tenth_bits:
+// 	.cfi_startproc
+// 	movss	8(%rsp), %xmm0
+// 	movl	16(%rsp), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @bfloat_pass {
+  ^entry(%0:state, %a0:llvm<bfloat>, %a1:llvm<bfloat>, %a2:llvm<bfloat>, %a3:llvm<bfloat>, %a4:llvm<bfloat>, %a5:llvm<bfloat>, %a6:llvm<bfloat>, %a7:llvm<bfloat>, %a8:llvm<bfloat>, %a9:llvm<bfloat>):
+    %bfloat_ninth:llvm<ptr> = g.global [@bfloat_ninth]
+    %r:llvm<bfloat>, %1:state = g.call [function_type=llvm<"bfloat (bfloat, bfloat, bfloat, bfloat, bfloat, bfloat, bfloat, bfloat, bfloat, bfloat)">] %bfloat_ninth, %a0, %a1, %a2, %a3, %a4, %a5, %a6, %a7, %a9, %a8, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<bfloat>):
+}
+// ```output
+// bfloat_pass:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movss	32(%rsp), %xmm8
+// 	movss	40(%rsp), %xmm9
+// 	movss	%xmm9, (%rsp)
+// 	movss	%xmm8, 8(%rsp)
+// 	callq	bfloat_ninth@PLT
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

@@ -1500,7 +1500,7 @@ def _incoming_stack_value(ctx: X86ISel, location: int, typ: LLVMType) -> Value:
         else I_MOVUPSrm
         if vector
         else I_MOVSSrm
-        if typ is typ_float
+        if typ is typ_float or typ in HALF_TYPES
         else I_MOVSDrm
         if typ is typ_double
         else I_MOV64rm
@@ -2631,10 +2631,11 @@ def _isel_call(
             else StackObject(8, 8, outgoing_offset=location)
         )
         location = location if area_pointer is not None and not tail else 0
-        # A narrow argument's upper bits are unspecified by the ABI.
+        # A narrow argument's upper bits are unspecified by the ABI, and so are
+        # those above a `half` in its XMM register.
         op = (
             I_MOVSSmr
-            if typ is typ_float
+            if typ is typ_float or typ in HALF_TYPES
             else I_MOVSDmr
             if typ is typ_double
             else I_MOV64mr
