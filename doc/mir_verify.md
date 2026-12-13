@@ -253,6 +253,15 @@ one left behind after deleting its dispatch block. See
 - Fixed operands, register-class operands, and tied operands/results must
   agree with the assignments. Subregister selectors must exist on the chosen
   register; ties compare the selected physical registers.
+- No value may be in a register the function's target does not have
+  (`MIVerifyContext.unavailable`, register units the caller takes from the
+  target, for x86 `missing_register_units()`). Register classes come from
+  the architecture's tables and list XMM16 or R16 whatever the features, and
+  an assembler accepts them, so the program would stop with SIGILL. The
+  check covers results, block arguments and fixed operands, also before
+  allocation. Clobber masks are exempt: a call clobbers every register, and
+  LLVM lets inline assembly name any in its clobber list. Callers that do
+  not set the units skip the check.
 - Each incoming edge operand must select the same register as its destination
   block argument. State arguments do not occupy registers.
 - Invalid tie indices and clobber masks produce diagnostics, and structural

@@ -68,6 +68,8 @@ from mir.registers import Register, RegisterClass, get_recursive_sub_register
 from mir.symbol import SymbolName
 
 from .. import isel
+from ..available_registers import missing_register_units
+from ..gen.features import X86Feature
 from ..gen.instructions import (
     I_MOV64toPQIrr,
     I_MOVDI2PDIrr,
@@ -184,6 +186,20 @@ def _fixed(register: Register, bits: int) -> tuple[Register, X86SubReg | None]:
             f"inline asm register {full.asmname} for a {bits}-bit value"
         )
     return full, index
+
+
+def _check_named_register(ctx: X86ISel, register: Register) -> None:
+    """Refuse a register named for an operand that the target does not have,
+    as llc does for vector and mask registers. It takes R16 to R31 without
+    EGPR too; nothing here can hold a value in one, with it or without. A
+    clobber may name any register, for both."""
+    units = register.register_units
+    if units & missing_register_units(ctx.policy.features):
+        raise InlineAsmError(
+            f"inline asm register {register.asmname}, which the target does not have"
+        )
+    if units & missing_register_units(ctx.policy.features & ~X86Feature.FeatureEGPR):
+        raise InlineAsmError(f"inline asm register {register.asmname}")
 
 
 def _result_constraint(constraint: Constraint, typ: Type) -> ResultConstraintType:
@@ -319,6 +335,8 @@ def select_inline_asm(
                 raise InlineAsmError("inline asm label without a destination")
             entries.append(AsmOperand(AsmOperandKind.LABEL, edge_index, 0))
             continue
+        if constraint.register is not None:
+            _check_named_register(ctx, constraint.register)
         if constraint.output and not constraint.indirect:
             typ = next(output_types)
             if constraint.condition is None:

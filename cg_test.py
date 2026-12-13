@@ -104,6 +104,7 @@ from scheduler.block_layout import LayoutTies, layout_blocks
 from scheduler.edge_moves import hoist_edge_moves
 from scheduler.pressure import PressureScheduleStatistics, print_schedule_statistics
 from x86.addrsig import address_significant_symbols, emit_addrsig
+from x86.available_registers import missing_register_units
 from x86.codegen_options import (
     add_codegen_arguments,
     capture_codegen_argument,
@@ -284,6 +285,9 @@ def after_schedule_pressure(
 def check_mir(function: MIFunction, where: str) -> None:
     """Verify `function`, and exit with the errors if it fails."""
     verify_ctx = MIVerifyContext(unspillable=UNSPILLABLE_REGISTERS)
+    if function.policy is not None:
+        features = function_policy(function).features
+        verify_ctx.unavailable = missing_register_units(features)
     with context_str(verify_ctx, where):
         check_function(verify_ctx, function)
     if print_verify_errors(verify_ctx, "Function check failed:"):

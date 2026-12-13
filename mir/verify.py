@@ -63,6 +63,7 @@ from mir.protocols import implements
 from mir.registers import (
     Register,
     RegisterClass,
+    RegisterUnits,
     SubRegIndex,
     get_recursive_sub_register,
 )
@@ -130,6 +131,10 @@ class MIVerifyContext(VerifyContext):
     # scheduler is given them (x86's flags). Once scheduled, the values of
     # one such register cannot overlap; an empty set skips that check.
     unspillable: frozenset[Register] = frozenset()
+    # The units of the registers the function's target does not have, as its
+    # tables may list more than its features give it. No value may be in one;
+    # a clobber mask may name them.
+    unavailable: RegisterUnits = 0
 
 
 def get_assigned_register(ctx: MIVerifyContext, value: Value) -> Register | None:
@@ -159,6 +164,11 @@ def _check_subregister(
         ctx.error(f"No subregister {subreg_name} for {register.name}")
 
 
+def _check_available(ctx: MIVerifyContext, register: Register) -> None:
+    if register.register_units & ctx.unavailable:
+        ctx.error(f"The target does not have register {register.name}")
+
+
 def _check_register_class(
     ctx: MIVerifyContext, register: Register, register_class: RegisterClass
 ) -> None:
@@ -177,6 +187,7 @@ def _check_result_constraint(ctx: MIVerifyContext, constraint: Type | None) -> N
     register: Register | None
     if isinstance(constraint, FixedRegisterResult):
         register = constraint.register
+        _check_available(ctx, register)
         _check_subregister(ctx, register, constraint.subregister_index)
         return
     if isinstance(constraint, RegisterClassResult):
@@ -185,6 +196,7 @@ def _check_result_constraint(ctx: MIVerifyContext, constraint: Type | None) -> N
             if ctx.registers_assigned:
                 ctx.error("No register assigned")
             return
+        _check_available(ctx, register)
         _check_subregister(ctx, register, constraint.subregister_index)
         _check_register_class(ctx, register, constraint.register_class)
         return
@@ -275,6 +287,7 @@ def _check_operand_constraint(
         return
     if isinstance(constraint, FixedRegisterOperand):
         expected_register = constraint.expected_register
+        _check_available(ctx, expected_register)
         _check_subregister(ctx, expected_register, constraint.subregister_index)
 
         register = _check_register_value(ctx, value)
