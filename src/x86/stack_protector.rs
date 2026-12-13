@@ -5,17 +5,18 @@
 //! thread control block at `%fs:0x28`, Fuchsia at `%fs:0x10`; elsewhere, musl included, it is
 //! the global `__stack_chk_guard`. The module flags of `-mstack-protector-guard=...` that move
 //! it are refused.
+use crate::debuginfo::metadata::module_flag_entries;
 use crate::llvm_ir::{FunctionId, Module};
 use crate::llvm_transform::stack_protector::{StackGuard, protect_stack};
 
 const FS: u32 = 257;
 
 pub fn x86_stack_guard(module: &Module) -> Result<StackGuard, String> {
-    for flag in module.module_flags().unwrap_or_default() {
-        if flag.key.starts_with(b"stack-protector-guard") {
+    for (key, _) in module_flag_entries(module) {
+        if key.starts_with(b"stack-protector-guard") {
             return Err(format!(
                 "Unsupported module flag {}",
-                crate::bytes::python_repr(&flag.key, true)
+                crate::bytes::python_repr(key, true)
             ));
         }
     }

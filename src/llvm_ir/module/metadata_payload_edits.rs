@@ -141,7 +141,7 @@ impl Module {
             .collect::<Result<Vec<_>, _>>()?;
         for &(slot, operand) in &original_operands {
             if let Some(value) = operand.value
-                && self.uses(value)?.filter(|&use_id| use_id == slot).count() != 1
+                && !self.is_use_of(value, slot)?
             {
                 return Err(IrError::BrokenLink);
             }

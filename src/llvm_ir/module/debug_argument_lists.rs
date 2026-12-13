@@ -54,7 +54,7 @@ impl Module {
                 unreachable!()
             };
             if let Some(value) = self.operand(*operand)?.value
-                && self.uses(value)?.filter(|&slot| slot == *operand).count() != 1
+                && !self.is_use_of(value, *operand)?
             {
                 return Err(IrError::BrokenLink);
             }

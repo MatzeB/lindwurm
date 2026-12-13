@@ -120,7 +120,7 @@ impl Module {
                         return Err(IrError::BrokenLink);
                     }
                     if let Some(value) = operand.value
-                        && self.uses(value)?.filter(|&s| s == slot).count() != 1
+                        && !self.is_use_of(value, slot)?
                     {
                         return Err(IrError::BrokenLink);
                     }
@@ -148,13 +148,6 @@ impl Module {
                         .is_some_and(|owner| owner != function)
                     {
                         return Err(IrError::CrossFunction);
-                    }
-                    if previous != Some(value)
-                        && slot.is_some_and(|slot| {
-                            self.uses(value).is_ok_and(|uses| uses.contains(&slot))
-                        })
-                    {
-                        return Err(IrError::BrokenLink);
                     }
                 }
                 plans.push(ReturnPlan {

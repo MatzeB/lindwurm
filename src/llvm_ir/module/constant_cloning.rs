@@ -78,7 +78,7 @@ impl Module {
                     let input = operand.value.ok_or(IrError::BrokenLink)?;
                     if operand.owner != OperandOwner::Constant(id)
                         || operand.index != index
-                        || self.uses(input)?.filter(|&use_| use_ == slot).count() != 1
+                        || !self.is_use_of(input, slot)?
                     {
                         return Err(IrError::BrokenLink);
                     }

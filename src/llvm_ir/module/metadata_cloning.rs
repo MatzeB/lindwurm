@@ -112,7 +112,7 @@ impl Module {
                         let old = slot.value.ok_or(IrError::BrokenLink)?;
                         if slot.index != index
                             || self.value(old)?.ty != *ty
-                            || self.uses(old)?.filter(|&id| id == *operand).count() != 1
+                            || !self.is_use_of(old, *operand)?
                         {
                             return Err(IrError::BrokenLink);
                         }

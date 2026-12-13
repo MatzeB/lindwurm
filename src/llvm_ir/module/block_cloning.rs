@@ -184,7 +184,7 @@ impl Module {
                                 let value = operand.value.ok_or(IrError::BrokenLink)?;
                                 if operand.owner != OperandOwner::Instruction(id)
                                     || operand.index != index
-                                    || self.uses(value)?.filter(|&use_| use_ == slot).count() != 1
+                                    || !self.is_use_of(value, slot)?
                                 {
                                     return Err(IrError::BrokenLink);
                                 }
@@ -214,7 +214,7 @@ impl Module {
                             let value = self.operand(slot)?.value.ok_or(IrError::BrokenLink)?;
                             if self.operand(slot)?.owner != OperandOwner::DebugRecord(id)
                                 || self.operand(slot)?.index != index
-                                || self.uses(value)?.filter(|&use_| use_ == slot).count() != 1
+                                || !self.is_use_of(value, slot)?
                             {
                                 return Err(IrError::BrokenLink);
                             }
@@ -308,7 +308,7 @@ impl Module {
                         if slot.owner != OperandOwner::MetadataAsValue(id)
                             || slot.index != 0
                             || self.value(target)?.ty != *ty
-                            || self.uses(target)?.filter(|&use_| use_ == *operand).count() != 1
+                            || !self.is_use_of(target, *operand)?
                         {
                             return Err(IrError::BrokenLink);
                         }

@@ -1,6 +1,7 @@
 //! Per-function x86 choices (Python's `x86/policy.py`), the part the ported passes use: the
 //! subtarget features and the size attributes, from the function's LLVM attributes.
 use super::features::{Features, subtarget_features};
+use crate::debuginfo::metadata::module_flag;
 use crate::x86::block_layout::LayoutTies;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -962,12 +963,7 @@ impl X86Policy {
         policy.tls_descriptors = is_fuchsia(triple);
         ACTIVE_OVERRIDES.with(|active| active.borrow().apply(&mut policy));
         if let Some(data) = data {
-            let flag = |key: &[u8]| {
-                data.module_flag(key).ok().flatten().is_some_and(|flag| {
-                    data.module_flag_integer(&flag.value)
-                        .is_ok_and(|(_, v)| !v.is_zero())
-                })
-            };
+            let flag = |key: &[u8]| module_flag(data, key).is_some_and(|value| value != 0);
             policy.shared_library = flag(b"PIC Level") && !flag(b"PIE Level");
             policy.rtlib_use_got = flag(b"RtLibUseGOT");
         }

@@ -391,7 +391,7 @@ impl Module {
                 if slot.owner != OperandOwner::Metadata(node)
                     || slot.index != index
                     || self.value(value)?.ty != *ty
-                    || self.uses(value)?.filter(|&s| s == *operand).count() != 1
+                    || !self.is_use_of(value, *operand)?
                 {
                     return Err(IrError::BrokenLink);
                 }
@@ -579,5 +579,37 @@ mod tests {
             Err(IrError::BrokenLink)
         );
         assert_eq!(format!("{module:?}"), before);
+    }
+
+    #[test]
+    fn a_use_is_found_by_its_own_links() {
+        let mut module = Module::new();
+        let two = module.add_integer_constant(Type::Integer(32), 2).unwrap();
+        let three = module.add_integer_constant(Type::Integer(32), 3).unwrap();
+        for key in [b"a", b"b", b"c"] {
+            module
+                .add_module_flag(
+                    ModuleFlagBehavior::Error,
+                    key.to_vec(),
+                    ModuleFlagValue::Value(two),
+                )
+                .unwrap();
+        }
+        let slots: Vec<_> = module.uses(two).unwrap().collect();
+        assert_eq!(slots.len(), 3);
+        for &slot in &slots {
+            assert_eq!(module.is_use_of(two, slot), Ok(true));
+            assert_eq!(module.is_use_of(three, slot), Ok(false));
+        }
+        // First, middle and last: each is found until it leaves the list, and only it is lost.
+        for removed in 0..3 {
+            let unlinked = module.unlink_use_logged(two, slots[removed]).unwrap();
+            for (index, &slot) in slots.iter().enumerate() {
+                assert_eq!(module.is_use_of(two, slot), Ok(index != removed));
+            }
+            assert_eq!(module.module_flags(), Err(IrError::BrokenLink));
+            module.relink_use(unlinked);
+        }
+        assert_eq!(module.module_flags().unwrap().len(), 3);
     }
 }

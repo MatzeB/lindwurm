@@ -4379,24 +4379,45 @@ impl Module {
         operand.next = Link::NONE;
     }
 
+    /// Whether `slot` reads `value` and is in its use list. The slot's own links answer it, so
+    /// the check does not walk the list, which for a small constant holds its uses in the whole
+    /// module.
+    fn is_use_of(&self, value: ValueId, slot: OperandId) -> Result<bool, IrError> {
+        self.value(value)?;
+        Ok(self.operand(slot)?.value == Some(value) && self.links_use(value, slot))
+    }
+
+    /// Whether `slot`, which is in the use list of `value` or in none, is in it.
+    fn links_use(&self, value: ValueId, slot: OperandId) -> bool {
+        let Some(operand) = self.operands.row(slot.slot()) else {
+            return false;
+        };
+        let list = self.values[value.slot()].uses;
+        let this = Link::to(Some(slot));
+        let neighbor = |link: Link| {
+            link.get(self.id)
+                .and_then(|slot| self.operands.row(slot.slot()))
+        };
+        let after_prev = match operand.prev {
+            Link::NONE => list.first == this,
+            prev => neighbor(prev).is_some_and(|prev| prev.next == this),
+        };
+        let before_next = match operand.next {
+            Link::NONE => list.last == this,
+            next => neighbor(next).is_some_and(|next| next.prev == this),
+        };
+        after_prev && before_next
+    }
+
     /// Remove `slot` from the use list of `value`, where it is, if it is in it.
     fn unlink_use(&mut self, value: ValueId, slot: OperandId) {
         let Some(&operand) = self.operands.row(slot.slot()) else {
             return;
         };
-        let list = self.values[value.slot()].uses;
-        let this = Link::to(Some(slot));
-        let (prev, next) = (operand.prev.get(self.id), operand.next.get(self.id));
-        let linked = match prev {
-            Some(prev) => self
-                .operands
-                .row(prev.slot())
-                .is_some_and(|p| p.next == this),
-            None => list.first == this,
-        };
-        if !linked || (next.is_none() && list.last != this) {
+        if !self.links_use(value, slot) {
             return;
         }
+        let (prev, next) = (operand.prev.get(self.id), operand.next.get(self.id));
         match prev {
             Some(prev) => self.operand_links_mut(prev).next = operand.next,
             None => self.values[value.slot()].uses.first = operand.next,

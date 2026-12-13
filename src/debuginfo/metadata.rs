@@ -191,30 +191,28 @@ pub fn debug_units(module: &Module) -> Vec<MetadataId> {
     units
 }
 
-/// The integer value of the `!llvm.module.flags` entry `name` (Python's
-/// `Module.module_flag`): an entry is `!{i32 behavior, !"name", value}`.
+/// The keys and values of the `!llvm.module.flags` entries, `!{i32 behavior, !"name", value}`.
+/// They are read as they are, without the checks of [`Module::module_flags`]: those decode
+/// every flag, a call graph profile included, which is too much to do for each function.
+pub fn module_flag_entries(module: &Module) -> impl Iterator<Item = (&[u8], &MetadataValue)> {
+    module
+        .named_metadata_entries()
+        .filter(|(_, named)| named.name.as_bytes() == b"llvm.module.flags")
+        .flat_map(|(_, named)| &named.operands)
+        .filter_map(|&node| match tuple_operands(module, node) {
+            [_, MetadataValue::String(key), value] => Some((&**key, value)),
+            _ => None,
+        })
+}
+
+/// The integer value of the module flag `name` (Python's `Module.module_flag`).
 pub fn module_flag(module: &Module, name: &[u8]) -> Option<i128> {
-    for (_, named) in module.named_metadata_entries() {
-        if named.name.as_bytes() != b"llvm.module.flags" {
-            continue;
-        }
-        for &node in &named.operands {
-            let [
-                _,
-                MetadataValue::String(key),
-                MetadataValue::TypedValue { operand, .. },
-            ] = tuple_operands(module, node)
-            else {
-                continue;
-            };
-            if **key == *name
-                && let Some(value) = constant_integer(module, *operand)
-            {
-                return Some(value);
-            }
-        }
-    }
-    None
+    module_flag_entries(module)
+        .filter(|&(key, _)| key == name)
+        .find_map(|(_, value)| match value {
+            MetadataValue::TypedValue { operand, .. } => constant_integer(module, *operand),
+            _ => None,
+        })
 }
 
 /// The version the `"Dwarf Version"` flag asks for, 4 without one, as llc.
