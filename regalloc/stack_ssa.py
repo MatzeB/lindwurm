@@ -13,12 +13,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from graph.dominance import compute_dominator_tree
-from ir.ir import Operation, predecessor_blocks, successor_blocks
+from ir.ir import Block, Operation, predecessor_blocks, successor_blocks
 from ir.mutate import remove_block_argument
 from ir.ssa_construction import (
     SSAConstruct,
     ssa_read,
-    ssa_seal_predecessors,
+    ssa_seal_all,
+    ssa_share_definitions,
     ssa_values,
     ssa_write,
 )
@@ -110,8 +111,9 @@ def reconstruct_stack_contents(
         if slot not in indices:
             indices[slot] = len(indices)
             types[slot] = StackContentsType(slot)
-    construct = SSAConstruct()
-    # A lazy read can reach every block and edge for each remaining slot.
+    # The accesses that are left to contents SSA, per object, in order.
+    modeled: dict[StackObject, list[StackAccess]] = {}
+    # Each remaining slot can need arguments in every block.
     # Frame layout can give these slots separate storage without contents SSA.
     # Consider this fallback only for the large cleanup graphs that produce
     # those artificial contents ranges. Other functions use ordinary SSA.
@@ -131,21 +133,13 @@ def reconstruct_stack_contents(
     for access in accesses:
         slot = access.stack_object
         operation = access.operation
-        index, type = indices[slot], types[slot]
         if slot in definitions:
             if access.reads:
-                add_mi_operand(operation, type, definitions[slot])
-            continue
-        if not build_phis:
-            continue
-        values = ssa_values(construct, operation.block)
-        if access.reads or (access.writes and not access.full_write):
-            add_mi_operand(operation, type, ssa_read(values, index, type))
-        if access.writes:
-            ssa_write(values, index, operation.add_result(type))
-    if build_phis:
-        for block in function.blocks:
-            ssa_seal_predecessors(ssa_values(construct, block))
+                add_mi_operand(operation, types[slot], definitions[slot])
+        elif build_phis:
+            modeled.setdefault(slot, []).append(access)
+    for slot, accessed in modeled.items():
+        _construct_contents(types[slot], accessed)
     for slot in indices if build_phis else definitions:
         slot.model = StackModel.CONTENTS_SSA
     # A read can precede all stores on some paths, e.g. after allocation of
@@ -153,6 +147,27 @@ def reconstruct_stack_contents(
     # for those incoming bytes. They participate in liveness like any other
     # contents, conservatively preventing writes from overlapping their reads.
     # Reconstruction describes memory flow; it does not prove initialization.
+
+
+def _construct_contents(type: StackContentsType, accesses: list[StackAccess]) -> None:
+    """Contents SSA of one object, in the blocks between its stores and loads."""
+    construct = SSAConstruct()
+    writers: dict[Block, None] = {}
+    readers: dict[Block, None] = {}
+    for access in accesses:
+        operation = access.operation
+        block = operation.block
+        values = ssa_values(construct, block)
+        if access.reads or (access.writes and not access.full_write):
+            if block not in writers:
+                readers[block] = None
+            add_mi_operand(operation, type, ssa_read(values, 0, type))
+        if access.writes:
+            writers[block] = None
+            ssa_write(values, 0, operation.add_result(type))
+    if readers:
+        ssa_share_definitions(construct, writers, readers)
+    ssa_seal_all(construct)
 
 
 def remove_stack_contents(function: MIFunction) -> None:
