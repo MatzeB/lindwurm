@@ -123,9 +123,9 @@ class X86Policy:
     # Inline ordinary constant-size memory intrinsics before MIR legalization.
     # Zero keeps the libcall path for every size. The store budgets below are
     # LLVM's for x86 (a copy also needs one load per store), and decide
-    # alone, as LLVM has no byte limit: with 32-byte vector accesses they
-    # cover a 256-byte copy and a 512-byte set, which this limit admits.
-    memory_inline_max_bytes: int = 512
+    # alone, as LLVM has no byte limit: with 64-byte vector accesses they
+    # cover a 512-byte copy and a 1024-byte set, which this limit admits.
+    memory_inline_max_bytes: int = 1024
     memory_inline_max_stores: int = 8
     memset_inline_max_stores: int = 16
     # Expand constant-size memcmp/bcmp calls (isel/memcmp.py); off with

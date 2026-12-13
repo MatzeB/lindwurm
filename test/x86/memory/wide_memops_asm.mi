@@ -1,0 +1,337 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Keep: a memset or memcpy has 64-byte accesses only where the function
+// accesses the same object with 512-bit vectors, also through a GEP, a
+// select, a loop pointer, a masked load or a constant address. Null joins no
+// objects. Skylake, which prefers 256 bits, gets them too, but a function
+// without 512-bit vectors must not start to use ZMM registers there, nor one
+// whose required width is below 512.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@buffer = external global [64 x i8]
+@table = external global [256 x i8]
+declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+declare <16 x i32> @llvm.masked.load.v16i32.p0(ptr, <16 x i1>, <16 x i32>)
+declare <16 x i32> @clear_then_load(ptr) #0
+declare void @other_object(ptr, ptr) #0
+declare void @no_vectors(ptr) #0
+declare <16 x i32> @skylake_accessed(ptr, ptr) #1
+declare <16 x i32> @skylake_masked(ptr, <16 x i1>) #1
+declare void @skylake_no_vectors(ptr) #1
+declare void @skylake_no_arguments() #1
+declare void @skylake_narrow(ptr) #2
+declare <16 x i32> @global_part(i64) #0
+declare <16 x i32> @through_loop(ptr, ptr, i1, i64) #0
+declare <16 x i32> @null_joins_nothing(ptr, ptr, i1, i1) #0
+declare <16 x i32> @fill_without_bw(ptr, i8) #3
+attributes #0 = { nounwind "target-cpu"="x86-64" "target-features"="+avx512f,+avx512bw,+avx512dq,+avx512vl" "min-legal-vector-width"="512" }
+attributes #1 = { nounwind "target-cpu"="skylake-avx512" "min-legal-vector-width"="512" }
+attributes #2 = { nounwind "target-cpu"="skylake-avx512" "min-legal-vector-width"="0" }
+attributes #3 = { nounwind "target-cpu"="x86-64-v3" "target-features"="+avx512f" "min-legal-vector-width"="512" }
+}
+g = import generic
+func @clear_then_load {
+  attributes nounwind "target-cpu"="x86-64" "target-features"="+avx512f,+avx512bw,+avx512dq,+avx512vl" "min-legal-vector-width"="512"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i8> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [256]
+    %3:llvm<i1> = g.iconst [0]
+    %4:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=64, is_string=false)), (), (), ()), callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %p, %1, %2, %3, %0
+    %5:state = g.inline_asm_call [asm_string=b"", constraints=b"~{memory}", function_type=llvm<"void ()">, side_effects=true] %4
+    %v:llvm<<16 x i32>>, %6:state = g.load [align=64] %p, %5
+    g.return
+    > ^exit %6, %v
+  ^exit(%7:state, %8:llvm<<16 x i32>>):
+}
+// ```output
+// clear_then_load:
+// 	vpxord	%zmm0, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vmovups	%zmm0, 64(%rdi)
+// 	vmovups	%zmm0, 128(%rdi)
+// 	vmovups	%zmm0, 192(%rdi)
+// 	#APP
+// 	#NO_APP
+// 	vmovups	(%rdi), %zmm0
+// 	retq
+// ```
+func @other_object {
+  attributes nounwind "target-cpu"="x86-64" "target-features"="+avx512f,+avx512bw,+avx512dq,+avx512vl" "min-legal-vector-width"="512"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i8> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [128]
+    %3:llvm<i1> = g.iconst [0]
+    %4:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %p, %1, %2, %3, %0
+    %v:llvm<<16 x i32>>, %5:state = g.load [align=64] %q, %4
+    %s:llvm<<16 x i32>> = g.add %v, %v
+    %6:state = g.store [align=64] %s, %q, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// other_object:
+// 	vxorps	%ymm0, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vmovups	%ymm0, 32(%rdi)
+// 	vmovups	%ymm0, 64(%rdi)
+// 	vmovups	%ymm0, 96(%rdi)
+// 	vmovups	(%rsi), %zmm0
+// 	vpaddd	%zmm0, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// ```
+func @no_vectors {
+  attributes nounwind "target-cpu"="x86-64" "target-features"="+avx512f,+avx512bw,+avx512dq,+avx512vl" "min-legal-vector-width"="512"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i8> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [128]
+    %3:llvm<i1> = g.iconst [0]
+    %4:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %p, %1, %2, %3, %0
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// no_vectors:
+// 	vxorps	%ymm0, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vmovups	%ymm0, 32(%rdi)
+// 	vmovups	%ymm0, 64(%rdi)
+// 	vmovups	%ymm0, 96(%rdi)
+// 	retq
+// ```
+func @skylake_accessed {
+  attributes nounwind "target-cpu"="skylake-avx512" "min-legal-vector-width"="512"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [128]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %p, %q, %1, %2, %0
+    %4:llvm<i64> = g.iconst [64]
+    %d:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %4
+    %v:llvm<<16 x i32>>, %5:state = g.load [align=4] %d, %3
+    g.return
+    > ^exit %5, %v
+  ^exit(%6:state, %7:llvm<<16 x i32>>):
+}
+// ```output
+// skylake_accessed:
+// 	vmovups	(%rsi), %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vmovups	64(%rsi), %zmm0
+// 	vmovups	%zmm0, 64(%rdi)
+// 	vmovups	64(%rdi), %zmm0
+// 	retq
+// ```
+func @skylake_masked {
+  attributes nounwind "target-cpu"="skylake-avx512" "min-legal-vector-width"="512"
+  ^entry(%0:state, %p:llvm<ptr>, %m:llvm<<16 x i1>>):
+    %1:llvm<i8> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [64]
+    %3:llvm<i1> = g.iconst [0]
+    %4:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %p, %1, %2, %3, %0
+    %5:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %v:llvm<<16 x i32>>, %6:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=4, is_string=false)), (), ()), callee_name="llvm.masked.load.v16i32.p0", function_type=llvm<"<16 x i32> (ptr, <16 x i1>, <16 x i32>)">] %p, %m, %5, %4
+    g.return
+    > ^exit %6, %v
+  ^exit(%7:state, %8:llvm<<16 x i32>>):
+}
+// ```output
+// skylake_masked:
+// 	vandps	.Lconst.skylake_masked.v128.01010101010101010101010101010101(%rip), %xmm0, %xmm0
+// 	vxorps	%xmm1, %xmm1, %xmm1
+// 	vpsubb	%xmm0, %xmm1, %xmm1
+// 	vpmovsxbd	%xmm1, %zmm0
+// 	vpmovd2m	%zmm0, %k1
+// 	vpxord	%zmm0, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vmovups	(%rdi), %zmm0 {%k1} {z}
+// 	retq
+// .section	.rodata
+// .Lconst.skylake_masked.v128.01010101010101010101010101010101:
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// ```
+func @skylake_no_vectors {
+  attributes nounwind "target-cpu"="skylake-avx512" "min-legal-vector-width"="512"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i8> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [128]
+    %3:llvm<i1> = g.iconst [0]
+    %4:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %p, %1, %2, %3, %0
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// skylake_no_vectors:
+// 	vxorps	%ymm0, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vmovups	%ymm0, 32(%rdi)
+// 	vmovups	%ymm0, 64(%rdi)
+// 	vmovups	%ymm0, 96(%rdi)
+// 	retq
+// ```
+func @skylake_no_arguments {
+  attributes nounwind "target-cpu"="skylake-avx512" "min-legal-vector-width"="512"
+  ^entry(%0:state):
+    %buffer:llvm<ptr> = g.global [@buffer]
+    %1:llvm<i8> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [64]
+    %3:llvm<i1> = g.iconst [0]
+    %4:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %buffer, %1, %2, %3, %0
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// skylake_no_arguments:
+// 	vxorps	%ymm0, %ymm0, %ymm0
+// 	movq	buffer@GOTPCREL(%rip), %rax
+// 	vmovups	%ymm0, (%rax)
+// 	vmovups	%ymm0, 32(%rax)
+// 	retq
+// ```
+func @skylake_narrow {
+  attributes nounwind "target-cpu"="skylake-avx512" "min-legal-vector-width"="0"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i8> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [64]
+    %3:llvm<i1> = g.iconst [0]
+    %4:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %p, %1, %2, %3, %0
+    %v:llvm<<16 x i32>>, %5:state = g.load [align=64] %p, %4
+    %s:llvm<<16 x i32>> = g.add %v, %v
+    %6:state = g.store [align=64] %s, %p, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// skylake_narrow:
+// 	vxorps	%ymm0, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vmovups	%ymm0, 32(%rdi)
+// 	vmovups	(%rdi), %ymm0
+// 	vpaddd	%ymm0, %ymm0, %ymm0
+// 	vmovups	32(%rdi), %ymm1
+// 	vmovups	%ymm0, (%rdi)
+// 	vpaddd	%ymm1, %ymm1, %ymm1
+// 	vmovups	%ymm1, 32(%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @global_part {
+  attributes nounwind "target-cpu"="x86-64" "target-features"="+avx512f,+avx512bw,+avx512dq,+avx512vl" "min-legal-vector-width"="512"
+  ^entry(%0:state, %i:llvm<i64>):
+    %1:llvm<ptr> = g.constant [constant="ptr getelementptr (i8, ptr @table, i64 64)"]
+    %2:llvm<i8> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [64]
+    %4:llvm<i1> = g.iconst [0]
+    %5:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %1, %2, %3, %4, %0
+    %table:llvm<ptr> = g.global [@table]
+    %p:llvm<ptr> = g.gep [source_element_type=llvm<[64 x i8]>] %table, %i
+    %v:llvm<<16 x i32>>, %6:state = g.load [align=4] %p, %5
+    g.return
+    > ^exit %6, %v
+  ^exit(%7:state, %8:llvm<<16 x i32>>):
+}
+// ```output
+// global_part:
+// 	shlq	$6, %rdi
+// 	vpxord	%zmm0, %zmm0, %zmm0
+// 	movq	table@GOTPCREL(%rip), %rax
+// 	vmovups	%zmm0, 64(%rax)
+// 	vmovups	(%rax,%rdi), %zmm0
+// 	retq
+// ```
+func @through_loop {
+  attributes nounwind "target-cpu"="x86-64" "target-features"="+avx512f,+avx512bw,+avx512dq,+avx512vl" "min-legal-vector-width"="512"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %c:llvm<i1>, %n:llvm<i64>):
+    %1:llvm<i8> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [64]
+    %3:llvm<i1> = g.iconst [0]
+    %4:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %p, %1, %2, %3, %0
+    %s:llvm<ptr> = g.select %c, %p, %q
+    %5:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %6:llvm<i64> = g.iconst [-1]
+    %7:llvm<i64> = g.iconst [0]
+    g.br
+    > ^loop %4, %n, %s, %5
+  ^loop(%8:state, %lsr.iv:llvm<i64>, %at:llvm<ptr>, %sum:llvm<<16 x i32>>):
+    %v:llvm<<16 x i32>>, %9:state = g.load [align=4] %at, %8
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %6
+    %e:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %7
+    %next:llvm<ptr> = g.ptr_add %at, %2
+    %t:llvm<<16 x i32>> = g.add %sum, %v
+    g.br [probabilities=(0x04000000, 0x7c000000)] %e
+    > ^done %9
+    > ^loop %9, %lsr.iv.next, %next, %t
+  ^done(%10:state):
+    g.return
+    > ^exit %10, %t
+  ^exit(%11:state, %12:llvm<<16 x i32>>):
+}
+// ```output
+// through_loop:
+// 	testb	$1, %dl
+// 	cmovneq	%rdi, %rsi
+// 	vpxord	%zmm0, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	.p2align	5
+// .LBB9_1:
+// 	vpaddd	(%rsi), %zmm0, %zmm0
+// 	addq	$64, %rsi
+// 	decq	%rcx
+// 	jne	.LBB9_1
+// 	retq
+// ```
+func @null_joins_nothing {
+  attributes nounwind "target-cpu"="x86-64" "target-features"="+avx512f,+avx512bw,+avx512dq,+avx512vl" "min-legal-vector-width"="512"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %c:llvm<i1>, %d:llvm<i1>):
+    %1:llvm<ptr> = g.constant [constant="ptr null"]
+    %a:llvm<ptr> = g.select %c, %p, %1
+    %2:llvm<i8> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [64]
+    %4:llvm<i1> = g.iconst [0]
+    %5:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %a, %2, %3, %4, %0
+    %6:llvm<ptr> = g.constant [constant="ptr null"]
+    %b:llvm<ptr> = g.select %d, %q, %6
+    %v:llvm<<16 x i32>>, %7:state = g.load [align=4] %b, %5
+    g.return
+    > ^exit %7, %v
+  ^exit(%8:state, %9:llvm<<16 x i32>>):
+}
+// ```output
+// null_joins_nothing:
+// 	xorl	%eax, %eax
+// 	testb	$1, %cl
+// 	cmoveq	%rax, %rsi
+// 	testb	$1, %dl
+// 	cmovneq	%rdi, %rax
+// 	vxorps	%ymm0, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rax)
+// 	vmovups	%ymm0, 32(%rax)
+// 	vmovups	(%rsi), %zmm0
+// 	retq
+// ```
+func @fill_without_bw {
+  attributes nounwind "target-cpu"="x86-64-v3" "target-features"="+avx512f" "min-legal-vector-width"="512"
+  ^entry(%0:state, %p:llvm<ptr>, %byte:llvm<i8>):
+    %1:llvm<i64> = g.iconst [64]
+    %2:llvm<i1> = g.iconst [0]
+    %3:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %p, %byte, %1, %2, %0
+    %v:llvm<<16 x i32>>, %4:state = g.load [align=4] %p, %3
+    g.return
+    > ^exit %4, %v
+  ^exit(%5:state, %6:llvm<<16 x i32>>):
+}
+// ```output
+// fill_without_bw:
+// 	movzbl	%sil, %esi
+// 	imull	$16843009, %esi, %esi
+// 	vpbroadcastd	%esi, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	retq
+// ```

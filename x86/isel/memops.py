@@ -3,6 +3,9 @@
 LLVM's getOptimalMemOpType and store budgets guide this policy. See
 doc/x86_isel.md for the comparison with LLVM.
 
+`x86_memory_intrinsic_rule()` expands memcpy, memmove and memset, with
+64-byte accesses for the memory that the function accesses that way.
+
 `memcmp_policy()` gives `rewrite_memcmp()` LLVM's x86 choices
 (`X86TTIImpl::enableMemCmpExpansion()`): two load pairs, vector widths for
 equality only.
@@ -19,25 +22,123 @@ from __future__ import annotations
 
 from functools import partial
 
-from ir.ir import Operation
+from ir.ir import Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
+from isel import lower_memops
 from isel import matchers as g
 from isel.generic_build import build_values
 from isel.lower_memops import SCALAR_ACCESSES, MemOpAccess, MemoryLoweringPolicy
 from isel.masked_memory import MaskedAccess, MaskedKind, MaskedMemoryLegality
 from isel.memcmp import MemCmpPolicy
+from isel.pointer_classes import PointerClasses, is_pointer, pointer_classes
 from isel.rewrite import RewriteContext, RewriteRule
+from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType, PointerType, VectorType, typ_double, typ_float
+from mir.mifunction import MIFunction
 from mir.mistate import input_state, state_result, type_state
 from x86.gen.features import X86Feature
+from x86.isel.vector import zmm_registers
 from x86.policy import X86Policy
 
+# What may take a pointer to memory it reads or writes as a vector.
+_ACCESSES = frozenset((ops.I_Load, ops.I_Store, ops.I_Call, ops.I_BuiltinCall))
 
-def memory_lowering_policy(policy: X86Policy) -> MemoryLoweringPolicy:
-    """As LLVM's `getOptimalMemOpType()`: 32-byte vectors with AVX unless
-    the CPU prefers 128-bit ones, 16-byte vectors with SSE2, at any
-    alignment unless unaligned accesses of that width are slow."""
+
+def x86_memory_intrinsic_rule(
+    policy: X86Policy, function: MIFunction, *, parallel_loads: bool
+) -> RewriteRule[RewriteContext]:
+    """Expands `llvm.memcpy`, `memmove` and `memset`, with 64-byte accesses
+    where `function` also accesses the object with vectors of 512 bits.
+
+    A load of 64 bytes does not get them from two 32-byte stores in the
+    store buffer, it waits until both have retired. LLVM decides by the CPU
+    alone: 64 bytes wherever it prefers 512 bits, never on Skylake. Here a
+    function without such accesses never starts to use ZMM registers for
+    its copies, and one with them gets its 64-byte stores on Skylake too.
+    Not seen are accesses in a caller or callee, and those through a
+    pointer that was itself loaded."""
+    narrow = memory_lowering_policy(policy)
+    if not zmm_registers(policy) or not _has_512_bit_vectors(function):
+        return lower_memops.memory_intrinsic_rule(narrow, parallel_loads=parallel_loads)
+    classes = pointer_classes(function)
+    return RewriteRule(
+        partial(
+            _rewrite_memory_intrinsic,
+            narrow=narrow,
+            wide=memory_lowering_policy(policy, wide=True),
+            classes=classes,
+            wide_classes=_wide_classes(function, classes),
+            parallel_loads=parallel_loads,
+        ),
+        callee_prefixes=lower_memops.MEMORY_INTRINSICS,
+    )
+
+
+def _rewrite_memory_intrinsic(
+    ctx: RewriteContext,
+    call: Operation,
+    narrow: MemoryLoweringPolicy,
+    wide: MemoryLoweringPolicy,
+    classes: PointerClasses,
+    wide_classes: frozenset[object],
+    *,
+    parallel_loads: bool,
+) -> bool:
+    found = any(
+        is_pointer(argument) and classes.find(argument) in wide_classes
+        for argument in g.call_arguments(call)
+    )
+    return lower_memops.rewrite_memory_intrinsic(
+        ctx, call, wide if found else narrow, parallel_loads=parallel_loads
+    )
+
+
+def _wide_classes(function: MIFunction, classes: PointerClasses) -> frozenset[object]:
+    """The classes of the pointers that a load, store or call takes together
+    with a vector of 512 bits or more, or for one."""
+    layout = function.data_layout
+    found: set[object] = set()
+    for block in function:
+        for operation in block:
+            if operation.name not in _ACCESSES:
+                continue
+            values = [operand.value for operand in operation.operands]
+            if any(_is_512_bit(v, layout) for v in (*values, *operation.results)):
+                found.update(classes.find(v) for v in values if is_pointer(v))
+    return frozenset(found)
+
+
+def _has_512_bit_vectors(function: MIFunction) -> bool:
+    """Whether a value of `function` is a fixed vector of 512 bits or more.
+    The `min-legal-vector-width` attribute does not say: without it LLVM
+    assumes 512, and inlining keeps it when the vectors are gone."""
+    layout = function.data_layout
+    return any(
+        _is_512_bit(value, layout)
+        for block in function
+        for values in (block.arguments, *(op.results for op in block))
+        for value in values
+    )
+
+
+def _is_512_bit(value: Value, layout: DataLayout) -> bool:
+    return (
+        value.type is not type_state
+        and isinstance(typ := g.value_type(value), VectorType)
+        and not typ.scalable
+        and layout.size_in_bits(typ) >= 512
+    )
+
+
+def memory_lowering_policy(
+    policy: X86Policy, *, wide: bool = False
+) -> MemoryLoweringPolicy:
+    """As LLVM's `getOptimalMemOpType()` without its 64-byte vectors:
+    32-byte ones with AVX unless the CPU prefers 128-bit ones, 16-byte ones
+    with SSE2, at any alignment unless unaligned accesses of that width are
+    slow. `wide` offers 64-byte vectors first, for the memory that
+    `x86_memory_intrinsic_rule()` finds accessed that way."""
     accesses = SCALAR_ACCESSES
     features = policy.features
     required = X86Feature.FeatureSSE1 | X86Feature.FeatureSSE2
@@ -54,7 +155,13 @@ def memory_lowering_policy(policy: X86Policy) -> MemoryLoweringPolicy:
             or X86Feature.TuningAllowLight256Bit in features
         ):
             widths.insert(0, 32)
+        zmm = ()
+        if wide:
+            # Byte lanes in a ZMM register are AVX512BW's.
+            lane = element if X86Feature.FeatureBWI in features else IntegerType(32)
+            zmm = (MemOpAccess(VectorType(lane, 512 // lane.bits), alignment),)
         accesses = (
+            *zmm,
             *(
                 MemOpAccess(
                     VectorType(element, width * 8 // element.bits),

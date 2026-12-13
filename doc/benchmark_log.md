@@ -47,6 +47,30 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-13 19:46 UTC — 64-byte clears and copies for memory accessed that way
+
+On top of the entry below, fbgemm's `sdint8` kernels on a Ryzen 9 9950X, core
+2, medians of 11 runs. Cycles against `llc -O3` 23.1; failed store forwards
+(`ls_bad_status2.stli_other`) per call were counted outside the timing.
+
+| size | cycles before | cycles after | failed forwards before | after | llc |
+|---|---:|---:|---:|---:|---:|
+| 21x256x512 | 1.365 | 0.999 | 1325 | 6 | 4 |
+| 176x15x197 | 1.075 | 0.997 | 125 | 13 | 1 |
+| 256x128x160 | 1.017 | 1.017 | 0 | 0 | 0 |
+| 40x100x400 | 1.119 | 1.007 | 809 | 3 | 1 |
+
+The transposes stay within 0.5%.
+
+**Why not 64 bytes everywhere**, as LLVM has it on Zen. That form gives the
+kernels the same assembly. In 30 programs of the suites, PGO+ThinLTO, it was
+at +0.1% cycles in the mean, with `json_loads` at +0.9% with its hot
+functions at equal addresses, four shifts. Its 64-byte accesses are not the
+cause: `json_loads` executes 12787 ZMM instructions of 14.8 billion. They
+are shorter, so 13.8% of the executed instructions move inside their
+functions. Code placement is the likely cause, not a measured one. The rule
+by object changes one function of CPython, which `json_loads` does not run.
+
 ## 2026-12-13 19:38 UTC — Products by 2^a ± 1 and direct stores of lane 0
 
 Cycles on a Ryzen 9 9950X, core 2, against `9e0d6b7cb`. Medians, rounds

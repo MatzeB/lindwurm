@@ -54,6 +54,8 @@ from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationProperties
 from mir.mistate import input_state, join_states, type_state
 
+MEMORY_INTRINSICS = ("llvm.memcpy.", "llvm.memmove.", "llvm.memset.")
+
 
 @dataclass(slots=True, frozen=True)
 class MemOpAccess:
@@ -579,7 +581,7 @@ def memory_intrinsic_rule(
     """The rule for ordinary and inline memory intrinsics under `policy`."""
     return RewriteRule(
         partial(rewrite_memory_intrinsic, policy=policy, parallel_loads=parallel_loads),
-        callee_prefixes=("llvm.memcpy.", "llvm.memmove.", "llvm.memset."),
+        callee_prefixes=MEMORY_INTRINSICS,
     )
 
 

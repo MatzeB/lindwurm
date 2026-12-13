@@ -3157,11 +3157,11 @@ this hook.
   nonvolatile `llvm.memcpy`/`memmove`/`memset` in address space zero before
   vector and scalar legalization, and `llvm.memcpy.inline`/`memset.inline`
   at every constant size. The store budgets decide what expands;
-  `X86Policy.memory_inline_max_bytes` (512) only admits what they cover,
-  and zero keeps the libcall path for every size. Chunks use 32-byte
-  vectors with AVX, 16-byte vectors where SSE2 and tuning permit, plus
-  8/4/2/1-byte integers. Store budgets and overlapping tails are described
-  below. Memcpy uses parallel load/store pairs, joined at the end. Memmove
+  `X86Policy.memory_inline_max_bytes` (1024) only admits what they cover,
+  and zero keeps the libcall path for every size. Chunks use 64-byte
+  vectors for memory that the function accesses that way, 32-byte vectors
+  with AVX, 16-byte vectors where SSE2 and tuning permit, plus 8/4/2/1-byte
+  integers. Store budgets and overlapping tails are described below. Memcpy uses parallel load/store pairs, joined at the end. Memmove
   joins all parallel reads before a serial store sequence; memset joins
   parallel stores. See [memory expansion](isel.md#small-memory-intrinsics).
   Volatile copies in address space zero use an ordered `rep movsb`. A
@@ -3280,10 +3280,25 @@ stores (doc/isel.md, "Small memory intrinsics").
 reduce these budgets to 4 and 8. The copy budget also bounds the number of
 simultaneously live source chunks in memmove. These match LLVM's
 [x86 store budgets](https://github.com/llvm/llvm-project/blob/f613ead38efdc327c78d4b00f9195e84092c2d57/llvm/lib/Target/X86/X86ISelLowering.cpp#L2858),
-which alone decide in LLVM: the byte limit, 512 by default, is what 16
-stores of 32 bytes cover, so it decides nothing unless set lower.
+which alone decide in LLVM: the byte limit, 1024 by default, is what 16
+stores of 64 bytes cover, so it decides nothing unless set lower.
 
-With AVX the first type is a 32-byte vector, unless the CPU prefers 128-bit
+A load whose bytes lie in two 32-byte stores of the store buffer waits until
+both retire: fbgemm's int8 kernel clears four ZMM accumulators in memory per
+row and loads them again a few instructions later. So where the function may
+use ZMM registers (`zmm_registers()`) and loads, stores or passes to a call a
+vector of 512 bits or more through a pointer into the same object, the first
+type is a 64-byte vector, of byte lanes with AVX512BW and dword lanes without
+(`x86_memory_intrinsic_rule()`). One walk over the function joins the
+pointers computed from each other into classes (`isel/pointer_classes.py`),
+and each memory intrinsic looks up the class of its pointers. LLVM decides by
+the CPU alone, 64 bytes everywhere where it prefers 512 bits and nowhere on
+Skylake, whose tuning prefers 256. Here Skylake gets the 64-byte stores too,
+and a function without 512-bit vectors never starts to use ZMM registers for
+its copies. Accesses in a caller or callee are not seen, nor those through a
+pointer that was loaded (TODO.md). Byval copies stay at 32 bytes.
+
+With AVX the next type is a 32-byte vector, unless the CPU prefers 128-bit
 vectors (`TuningPrefer128Bit` without `TuningAllowLight256Bit`, as LLVM's
 `useLight256BitInstructions()`); with SSE2 a 16-byte one; then
 i64/i32/i16/i8. The vectors have byte lanes with SSSE3, so that a memset
@@ -3302,8 +3317,8 @@ disabled, only integer accesses are offered. All accesses fit within the
 original byte range, so unaligned instructions need no extra dereferenceability
 assumptions. Vectors up to 128 bits use XMM registers; eligible 256-bit
 operation graphs use YMM registers under AVX2, and wider vectors are split into
-legal pieces before selection. AVX-512 does not yet enable ZMM selection; the
-wide-vector limits are described in [x86_vectors.md](x86_vectors.md).
+legal pieces before selection where the function keeps to 256 bits; see
+[x86_vectors.md](x86_vectors.md).
 
 Late byval copies use raw YMM moves with AVX, without introducing integer
 vector arithmetic that would require AVX2. `x86_insert_vzeroupper` handles

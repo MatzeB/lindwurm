@@ -9,7 +9,6 @@ context and so one block-name allocator.
 
 from __future__ import annotations
 
-from isel.lower_memops import memory_intrinsic_rule
 from isel.masked_memory import masked_memory_rules
 from isel.memcmp import memcmp_rules
 from isel.partial_libcalls import partial_libcall_rule
@@ -30,8 +29,8 @@ from x86.isel.maskmov_intrinsics import maskmov_intrinsic_rule
 from x86.isel.memops import (
     masked_memory_legality,
     memcmp_policy,
-    memory_lowering_policy,
     unaligned_load_rule,
+    x86_memory_intrinsic_rule,
 )
 from x86.isel.pmaddubsw import pmaddubsw_rule
 from x86.isel.wide_intrinsics import split_wide_intrinsic_rule
@@ -62,9 +61,7 @@ def x86_rewrite_memory_calls(
     return _rewrite_families(
         function,
         rewrites_of(
-            memory_intrinsic_rule(
-                memory_lowering_policy(policy), parallel_loads=parallel_loads
-            )
+            x86_memory_intrinsic_rule(policy, function, parallel_loads=parallel_loads)
         ),
         rewrites_of(
             maskmov_intrinsic_rule(policy),

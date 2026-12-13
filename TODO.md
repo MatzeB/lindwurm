@@ -977,6 +977,15 @@ Not done yet:
   lane stores. A scan of 1202 units of the suites found the pattern in
   little else: two 12-bit forward DCTs of libjpeg-turbo and gobmk's
   `buildSpiralOrder`. Worth doing if a second hot program has it.
+- **64-byte copies and clears for accesses in another function**: memcpy,
+  memmove and memset use 64-byte accesses only for memory that the same
+  function accesses with 512-bit vectors (doc/x86_isel.md). Memory that only
+  a callee or the caller reads with 64-byte loads keeps its 32-byte stores,
+  and the loads wait for them to retire; the same for an object reached
+  through a loaded pointer, and for byval copies. LLVM's rule, 64 bytes
+  wherever the CPU prefers 512 bits, covers them on Zen; the branch
+  `claude_3_vector_followups` has it. It changed most programs of the suites,
+  and timing showed no gain there on Zen 5.
 - **YMM for the rest of the cross-half graphs**: lane-wise operations and
   shuffles without a 256-bit form work on halves (doc/x86_vectors.md, "YMM
   registers"); graphs with other reductions, wide movmsk, conversions over a
