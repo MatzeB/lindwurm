@@ -2331,9 +2331,8 @@ def _call_convention(
         else decide_calling_conv(
             g.call_properties(llvm_call).function_type,
             for_call=True,
-            argument_types=[
-                g.value_type(argument) for argument in g.call_arguments(llvm_call)
-            ],
+            argument_types=abi_plan.argument_types.get(llvm_call)
+            or [g.value_type(argument) for argument in g.call_arguments(llvm_call)],
             byval=memory_arguments(call_attributes, ctx.data_layout),
             # What a tail call forwarding our sret pointer returns in RAX.
             returns_sret=tail and sret_index(call_attributes) is not None,

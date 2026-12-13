@@ -60,6 +60,9 @@ class ABIPlan:
     argument_extensions: dict[Operation, tuple[Extension | None, ...]] = field(
         default_factory=dict
     )
+    # The types such a call passes its arguments as: extending widens the
+    # operand, and preserve_none chooses registers by the width before that.
+    argument_types: dict[Operation, tuple[LLVMType, ...]] = field(default_factory=dict)
     # What the result of a call or invoke promises.
     result_extensions: dict[Operation, Extension] = field(default_factory=dict)
     # Whether materialization ran; individual boundaries may remain generic.
@@ -213,6 +216,9 @@ def plan_x86_abi(function: MIFunction) -> None:
             )
             if any(extension is not None for extension in extensions):
                 plan.argument_extensions[call] = extensions
+                plan.argument_types[call] = tuple(
+                    g.value_type(arg) for arg in g.call_arguments(call)
+                )
             result_extension = _return_extension(
                 g.call_properties(call).function_type.return_type,
                 _call_return_attributes(call),

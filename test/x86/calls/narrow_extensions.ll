@@ -13,6 +13,7 @@ declare i32 @bool(i1 zeroext)
 declare i32 @variadic(i16 signext, ...)
 declare i32 @stack(i64, i64, i64, i64, i64, i64, i7 signext)
 declare i32 @mixed(i128, i8 signext, ptr byval({ i64, i64, i64 }), <4 x i32>, i8 zeroext)
+declare preserve_nonecc i32 @preserve_none(ptr byval({ i64, i64, i64 }), i8 signext, i32)
 declare i32 @__gxx_personality_v0(...)
 declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 declare i32 @puts(ptr)
@@ -78,6 +79,14 @@ define i32 @value_mixed(i32 %v) noinline {
   %m = alloca { i64, i64, i64 }
   call void @llvm.memset.p0.i64(ptr %m, i8 0, i64 24, i1 false)
   %r = call i32 @mixed(i128 1, i8 signext %t, ptr byval({ i64, i64, i64 }) %m, <4 x i32> zeroinitializer, i8 zeroext %t)
+  ret i32 %r
+}
+
+define i32 @value_preserve_none(i32 %v) noinline {
+  %t = trunc i32 %v to i8
+  %m = alloca { i64, i64, i64 }
+  call void @llvm.memset.p0.i64(ptr %m, i8 0, i64 24, i1 false)
+  %r = call preserve_nonecc i32 @preserve_none(ptr byval({ i64, i64, i64 }) %m, i8 signext %t, i32 1)
   ret i32 %r
 }
 
@@ -154,6 +163,7 @@ done:
 @name_value_variadic = private constant [15 x i8] c"value_variadic\00"
 @name_value_pointer = private constant [14 x i8] c"value_pointer\00"
 @name_value_mixed = private constant [12 x i8] c"value_mixed\00"
+@name_value_preserve_none = private constant [20 x i8] c"value_preserve_none\00"
 @name_invoke_short = private constant [13 x i8] c"invoke_short\00"
 @name_invoke_unsigned = private constant [16 x i8] c"invoke_unsigned\00"
 @name_invoke_bool = private constant [12 x i8] c"invoke_bool\00"
@@ -188,6 +198,8 @@ define i32 @main() {
   call void @check(i32 %r12, i32 0, ptr @name_invoke_bool)
   %r13 = call i32 @musttail_char(i8 signext 100)
   call void @check(i32 %r13, i32 -56, ptr @name_musttail_char)
+  %rn = call i32 @value_preserve_none(i32 251)
+  call void @check(i32 %rn, i32 -4, ptr @name_value_preserve_none)
   %failed = load i32, ptr @failures
   ret i32 %failed
 }

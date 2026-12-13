@@ -42,3 +42,10 @@ define i32 @mixed(i128 %w, i8 signext %x, ptr byval({ i64, i64, i64 }) %m, <4 x 
   %r = add i32 %s, %z
   ret i32 %r
 }
+
+; preserve_none passes an i8 in the registers of C, wider ones in its own.
+define preserve_nonecc i32 @preserve_none(ptr byval({ i64, i64, i64 }) %m, i8 signext %x, i32 %y) {
+  %s = sext i8 %x to i32
+  %r = add i32 %s, %y
+  ret i32 %r
+}

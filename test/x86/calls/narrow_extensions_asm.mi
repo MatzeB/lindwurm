@@ -11,6 +11,7 @@ declare i32 @bool(i1 zeroext)
 declare i32 @variadic(i16 signext, ...)
 declare i32 @stack(i64, i64, i64, i64, i64, i64, i7 signext)
 declare i32 @mixed(i128, i8 signext, ptr byval({ i64, i64, i64 }), <4 x i32>, i8 zeroext)
+declare preserve_nonecc i32 @preserve_none(ptr byval({ i64, i64, i64 }), i8 signext, i32)
 declare i32 @__gxx_personality_v0(...)
 declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 declare i32 @puts(ptr)
@@ -26,6 +27,7 @@ declare i32 @value_stack(i32) noinline
 declare i32 @value_variadic(i32) noinline
 declare i32 @value_pointer(i32) noinline
 declare i32 @value_mixed(i32) noinline
+declare i32 @value_preserve_none(i32) noinline
 declare i32 @invoke_short(i32) noinline
 declare i32 @invoke_unsigned(i32) noinline
 declare i32 @invoke_bool(i32) noinline
@@ -41,6 +43,7 @@ declare internal void @check(i32, i32, ptr)
 @name_value_variadic = private constant [15 x i8] c"value_variadic\00"
 @name_value_pointer = private constant [14 x i8] c"value_pointer\00"
 @name_value_mixed = private constant [12 x i8] c"value_mixed\00"
+@name_value_preserve_none = private constant [20 x i8] c"value_preserve_none\00"
 @name_invoke_short = private constant [13 x i8] c"invoke_short\00"
 @name_invoke_unsigned = private constant [16 x i8] c"invoke_unsigned\00"
 @name_invoke_bool = private constant [12 x i8] c"invoke_bool\00"
@@ -284,6 +287,66 @@ func @value_mixed {
 // 	retq
 // 	.cfi_endproc
 // ```
+func @value_preserve_none {
+  ^entry(%0:state, %v:llvm<i32>):
+    %1:llvm<i32> = g.iconst [1]
+    %m:llvm<ptr> = g.alloca [allocated_type=llvm<{ i64, i64, i64 }>] %1
+    %2:llvm<i8> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [24]
+    %4:llvm<i1> = g.iconst [0]
+    %5:state = g.builtin_call [callee_name="llvm.memset.p0.i64", function_type=llvm<"void (ptr, i8, i64, i1)">] %m, %2, %3, %4, %0
+    %preserve_none:llvm<ptr> = g.global [@preserve_none]
+    %t:llvm<i8> = g.trunc %v
+    %r:llvm<i32>, %6:state = g.call [argument_attributes=((Attribute(name="byval", argument=llvm<{ i64, i64, i64 }>, is_string=false)), (Attribute(name="signext", argument=null, is_string=false)), ()), calling_convention=21, function_type=llvm<"i32 (ptr, i8, i32)">] %preserve_none, %m, %t, %1, %5
+    g.return
+    > ^exit %6, %r
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// value_preserve_none:
+// 	.cfi_startproc
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r13, -32
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r12, -40
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %rbx, -48
+// 	subq	$48, %rsp
+// 	.cfi_def_cfa_offset 96
+// 	xorps	%xmm0, %xmm0
+// 	movups	%xmm0, 24(%rsp)
+// 	movq	$0, 40(%rsp)
+// 	movups	24(%rsp), %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	movq	40(%rsp), %rax
+// 	movq	%rax, 16(%rsp)
+// 	movsbl	%dil, %edi
+// 	movl	$1, %r12d
+// 	callq	preserve_none@PLT
+// 	addq	$48, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
 func @invoke_short {
   personality ptr @__gxx_personality_v0
   ^entry(%0:state, %v:llvm<i32>):
@@ -306,72 +369,15 @@ func @invoke_short {
 }
 // ```output
 // invoke_short:
-// .Lfunc_begin10:
-// 	.cfi_startproc
-// 	.cfi_personality 155, DW.ref.__gxx_personality_v0
-// 	.cfi_lsda 27, .Lexception10
-// 	pushq	%rax
-// 	.cfi_def_cfa_offset 16
-// 	movswl	%di, %edi
-// .Leh10_1:
-// 	callq	short@PLT
-// .Leh10_2:
-// 	popq	%rcx
-// 	.cfi_def_cfa_offset 8
-// 	retq
-// .LBB10_2:
-// 	.cfi_def_cfa_offset 16
-// 	movl	$99, %eax
-// 	popq	%rcx
-// 	.cfi_def_cfa_offset 8
-// 	retq
-// 	.cfi_endproc
-// .section	.gcc_except_table,"a",@progbits
-// 	.p2align	2, 0x0
-// GCC_except_table10:
-// .Lexception10:
-// 	.byte	255
-// 	.byte	255
-// 	.byte	1
-// 	.uleb128 .Lcst_end10-.Lcst_begin10
-// .Lcst_begin10:
-// 	.uleb128 .Leh10_1-.Lfunc_begin10
-// 	.uleb128 .Leh10_2-.Leh10_1
-// 	.uleb128 .LBB10_2-.Lfunc_begin10
-// 	.uleb128 0
-// .Lcst_end10:
-// ```
-func @invoke_unsigned {
-  personality ptr @__gxx_personality_v0
-  ^entry(%0:state, %v:llvm<i32>):
-    %unsigned:llvm<ptr> = g.global [@unsigned]
-    %t:llvm<i16> = g.trunc %v
-    %1:llvm<i32> = g.iconst [99]
-    %r:llvm<i32>, %2:state = g.invoke [argument_attributes=((Attribute(name="zeroext", argument=null, is_string=false))), function_type=llvm<"i32 (i16)">, probabilities=(0x7ffff800, 0x00000800)] %unsigned, %t, %0
-    > ^normal %2
-    > ^pad.pad %2
-  ^normal(%3:state):
-    g.return
-    > ^exit %3, %r
-  ^pad.pad(%4:state) landing_pad(cleanup):
-    g.br
-    > ^pad %4
-  ^pad(%5:state):
-    g.return
-    > ^exit %5, %1
-  ^exit(%6:state, %7:llvm<i32>):
-}
-// ```output
-// invoke_unsigned:
 // .Lfunc_begin11:
 // 	.cfi_startproc
 // 	.cfi_personality 155, DW.ref.__gxx_personality_v0
 // 	.cfi_lsda 27, .Lexception11
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 16
-// 	movzwl	%di, %edi
+// 	movswl	%di, %edi
 // .Leh11_1:
-// 	callq	unsigned@PLT
+// 	callq	short@PLT
 // .Leh11_2:
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
@@ -398,13 +404,13 @@ func @invoke_unsigned {
 // 	.uleb128 0
 // .Lcst_end11:
 // ```
-func @invoke_bool {
+func @invoke_unsigned {
   personality ptr @__gxx_personality_v0
   ^entry(%0:state, %v:llvm<i32>):
-    %bool:llvm<ptr> = g.global [@bool]
-    %t:llvm<i1> = g.trunc %v
+    %unsigned:llvm<ptr> = g.global [@unsigned]
+    %t:llvm<i16> = g.trunc %v
     %1:llvm<i32> = g.iconst [99]
-    %r:llvm<i32>, %2:state = g.invoke [argument_attributes=((Attribute(name="zeroext", argument=null, is_string=false))), function_type=llvm<"i32 (i1)">, probabilities=(0x7ffff800, 0x00000800)] %bool, %t, %0
+    %r:llvm<i32>, %2:state = g.invoke [argument_attributes=((Attribute(name="zeroext", argument=null, is_string=false))), function_type=llvm<"i32 (i16)">, probabilities=(0x7ffff800, 0x00000800)] %unsigned, %t, %0
     > ^normal %2
     > ^pad.pad %2
   ^normal(%3:state):
@@ -419,16 +425,16 @@ func @invoke_bool {
   ^exit(%6:state, %7:llvm<i32>):
 }
 // ```output
-// invoke_bool:
+// invoke_unsigned:
 // .Lfunc_begin12:
 // 	.cfi_startproc
 // 	.cfi_personality 155, DW.ref.__gxx_personality_v0
 // 	.cfi_lsda 27, .Lexception12
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 16
-// 	andl	$1, %edi
+// 	movzwl	%di, %edi
 // .Leh12_1:
-// 	callq	bool@PLT
+// 	callq	unsigned@PLT
 // .Leh12_2:
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
@@ -454,6 +460,63 @@ func @invoke_bool {
 // 	.uleb128 .LBB12_2-.Lfunc_begin12
 // 	.uleb128 0
 // .Lcst_end12:
+// ```
+func @invoke_bool {
+  personality ptr @__gxx_personality_v0
+  ^entry(%0:state, %v:llvm<i32>):
+    %bool:llvm<ptr> = g.global [@bool]
+    %t:llvm<i1> = g.trunc %v
+    %1:llvm<i32> = g.iconst [99]
+    %r:llvm<i32>, %2:state = g.invoke [argument_attributes=((Attribute(name="zeroext", argument=null, is_string=false))), function_type=llvm<"i32 (i1)">, probabilities=(0x7ffff800, 0x00000800)] %bool, %t, %0
+    > ^normal %2
+    > ^pad.pad %2
+  ^normal(%3:state):
+    g.return
+    > ^exit %3, %r
+  ^pad.pad(%4:state) landing_pad(cleanup):
+    g.br
+    > ^pad %4
+  ^pad(%5:state):
+    g.return
+    > ^exit %5, %1
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// invoke_bool:
+// .Lfunc_begin13:
+// 	.cfi_startproc
+// 	.cfi_personality 155, DW.ref.__gxx_personality_v0
+// 	.cfi_lsda 27, .Lexception13
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	andl	$1, %edi
+// .Leh13_1:
+// 	callq	bool@PLT
+// .Leh13_2:
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB13_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$99, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.gcc_except_table,"a",@progbits
+// 	.p2align	2, 0x0
+// GCC_except_table13:
+// .Lexception13:
+// 	.byte	255
+// 	.byte	255
+// 	.byte	1
+// 	.uleb128 .Lcst_end13-.Lcst_begin13
+// .Lcst_begin13:
+// 	.uleb128 .Leh13_1-.Lfunc_begin13
+// 	.uleb128 .Leh13_2-.Leh13_1
+// 	.uleb128 .LBB13_2-.Lfunc_begin13
+// 	.uleb128 0
+// .Lcst_end13:
 // ```
 func @musttail_char {
   ^entry(%0:state, %x:llvm<i8>):
@@ -498,7 +561,7 @@ func @check {
 // check:
 // 	.cfi_startproc
 // 	cmpl	%esi, %edi
-// 	je	.LBB14_2
+// 	je	.LBB15_2
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 16
 // 	movq	%rdx, %rdi
@@ -507,7 +570,7 @@ func @check {
 // 	popq	%rax
 // 	.cfi_def_cfa_offset 8
 // 	retq
-// .LBB14_2:
+// .LBB15_2:
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -579,11 +642,16 @@ func @main {
     %36:llvm<i32> = g.iconst [-56]
     %name_musttail_char:llvm<ptr> = g.global [@name_musttail_char]
     %37:state = g.call [function_type=llvm<"void (i32, i32, ptr)">] %check, %r13, %36, %name_musttail_char, %35
+    %value_preserve_none:llvm<ptr> = g.global [@value_preserve_none]
+    %rn:llvm<i32>, %38:state = g.call [function_type=llvm<"i32 (i32)">] %value_preserve_none, %22, %37
+    %39:llvm<i32> = g.iconst [-4]
+    %name_value_preserve_none:llvm<ptr> = g.global [@name_value_preserve_none]
+    %40:state = g.call [function_type=llvm<"void (i32, i32, ptr)">] %check, %rn, %39, %name_value_preserve_none, %38
     %failures:llvm<ptr> = g.global [@failures]
-    %failed:llvm<i32>, %38:state = g.load %failures, %37
+    %failed:llvm<i32>, %41:state = g.load %failures, %40
     g.return
-    > ^exit %38, %failed
-  ^exit(%39:state, %40:llvm<i32>):
+    > ^exit %41, %failed
+  ^exit(%42:state, %43:llvm<i32>):
 }
 // ```output
 // main:
@@ -668,6 +736,12 @@ func @main {
 // 	callq	musttail_char@PLT
 // 	movl	$4294967240, %esi
 // 	leaq	.Lname_musttail_char(%rip), %rdx
+// 	movq	%rax, %rdi
+// 	callq	check
+// 	movl	$251, %edi
+// 	callq	value_preserve_none@PLT
+// 	movl	$4294967292, %esi
+// 	leaq	.Lname_value_preserve_none(%rip), %rdx
 // 	movq	%rax, %rdi
 // 	callq	check
 // 	movl	failures(%rip), %eax
