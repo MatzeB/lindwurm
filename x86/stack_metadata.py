@@ -6,7 +6,7 @@ import os
 from dataclasses import dataclass, field
 from typing import TextIO
 
-from debuginfo.metadata import DI, subprogram_of
+from debuginfo.metadata import DI
 from mir.mifunction import DYNAMIC_STACK, MIFunction
 
 
@@ -59,12 +59,13 @@ def warn_stack_size(out: TextIO, function: MIFunction, limit: int | None) -> Non
     size = function.frame_size
     if limit is None or size <= limit:
         return
-    declaration = function.declaration
-    subprogram = subprogram_of(declaration) if declaration is not None else None
     location = "<unknown>:0:0"
-    if subprogram is not None and (file := DI(subprogram).node("file")) is not None:
-        filename = DI(file).string("filename").decode(errors="surrogateescape")
-        location = f"{filename}:{DI(subprogram).integer('scopeLine')}:0"
+    # Not the LLVM function's: it is stripped to a declaration by now.
+    if function.debug is not None:
+        subprogram = DI(function.debug.subprogram)
+        if (file := subprogram.node("file")) is not None:
+            filename = DI(file).string("filename").decode(errors="surrogateescape")
+            location = f"{filename}:{subprogram.integer('scopeLine')}:0"
     out.write(
         f"warning: {location}: stack frame size ({size}) exceeds limit ({limit}) "
         f"in function '{function.name.removeprefix(chr(1))}'\n"
