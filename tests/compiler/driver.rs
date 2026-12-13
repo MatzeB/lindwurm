@@ -233,6 +233,62 @@ fn split_exit_edges_are_named_after_the_unique_exit_names() {
     }
 }
 
+/// A loop left early from two blocks to one block with a phi, whose edges are split.
+fn two_early_exits(name: &str, entry: &str, result: &str) -> String {
+    format!(
+        "define i64 @{name}(ptr %p, i64 %n) {{\n\
+{entry}:\n  br label %loop\n\
+loop:\n\
+  %i = phi i64 [ 0, %{entry} ], [ %in, %next ]\n\
+  %a = getelementptr i32, ptr %p, i64 %i\n\
+  %x = load i32, ptr %a, align 4\n\
+  %c = icmp eq i32 %x, 0\n\
+  br i1 %c, label %out, label %more\n\
+more:\n\
+  %c2 = icmp eq i32 %x, 7\n\
+  br i1 %c2, label %out, label %next\n\
+next:\n\
+  %in = add nuw nsw i64 %i, 1\n\
+  %d = icmp eq i64 %in, %n\n\
+  br i1 %d, label %done, label %loop\n\
+out:\n\
+  %r = phi i64 [ %i, %loop ], [ %i, %more ]\n\
+  %{result} = add i64 %r, 1\n\
+  ret i64 %{result}\n\
+done:\n\
+  ret i64 -1\n\
+}}\n"
+    )
+}
+
+fn split_edge_labels(ir: &str) -> Vec<&str> {
+    ir.lines()
+        .filter(|line| line.contains("_crit_edge") && line.ends_with(':'))
+        .collect()
+}
+
+#[test]
+fn the_names_of_split_edges_avoid_the_blocks_of_their_own_function_only() {
+    // The entry block of the second function has the name that an edge of each would get.
+    let llvm = two_early_exits("first", "entry", "s")
+        + &two_early_exits("second", "loop.out_crit_edge", "s")
+        + &two_early_exits("third", "entry", "s");
+    let ir = strength_reduced(&llvm);
+    assert_eq!(
+        split_edge_labels(&ir),
+        [
+            "loop.out_crit_edge:",
+            "more.out_crit_edge:",
+            "loop.out_crit_edge:",
+            "loop.out_crit_edge1:",
+            "more.out_crit_edge:",
+            "loop.out_crit_edge:",
+            "more.out_crit_edge:",
+        ],
+        "{ir}"
+    );
+}
+
 #[test]
 fn a_constant_register_is_the_second_operand_of_an_expanded_add() {
     // The formula's base register is the constant -(2^63 - 1), which does not fit an

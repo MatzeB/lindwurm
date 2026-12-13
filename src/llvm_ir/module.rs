@@ -6501,6 +6501,20 @@ impl Module {
         Ok(target)
     }
 
+    /// The arguments, blocks and instruction results of a function.
+    pub(crate) fn local_values(&self, function: FunctionId) -> Result<Vec<ValueId>, IrError> {
+        let function = self.function(function)?;
+        let mut values = function.arguments.clone();
+        for &block in function.blocks() {
+            let block = self.block(block)?;
+            values.push(block.value);
+            for &id in block.instructions() {
+                values.extend(self.instruction(id)?.result);
+            }
+        }
+        Ok(values)
+    }
+
     /// Split one successor occurrence, inserting a branch block after source
     /// and repairing one matching incoming label in every destination PHI.
     /// Successor indices follow successors(), including parallel edges. The
@@ -6567,10 +6581,8 @@ impl Module {
             .as_ref()
             .filter(|name| name.as_bytes().is_some_and(|bytes| !bytes.is_empty()))
         {
-            for (&value, existing) in &self.names {
-                if existing == candidate
-                    && self.value_function(value).ok().flatten() == Some(function)
-                {
+            for value in self.local_values(function)? {
+                if self.names.get(&value) == Some(candidate) {
                     return Err(IrError::DuplicateName);
                 }
             }

@@ -10,22 +10,9 @@
 use crate::hash::{HashMap, HashSet};
 use crate::llvm_ir::{FunctionId, IrError, Module, ValueId, ValueName};
 
-fn local_values(module: &Module, function: FunctionId) -> Result<Vec<ValueId>, IrError> {
-    let data = module.function(function)?;
-    let mut values = data.arguments().to_vec();
-    for &block in data.blocks() {
-        let block = module.block(block)?;
-        values.push(block.value);
-        for &instruction in block.instructions() {
-            values.extend(module.instruction(instruction)?.result);
-        }
-    }
-    Ok(values)
-}
-
 /// The values of `function` that exist now.
 pub fn snapshot_values(module: &Module, function: FunctionId) -> Result<HashSet<ValueId>, IrError> {
-    Ok(local_values(module, function)?.into_iter().collect())
+    Ok(module.local_values(function)?.into_iter().collect())
 }
 
 /// Rename the values made since `before` that share a name with another value of the function.
@@ -34,7 +21,7 @@ pub fn uniquify_new_names(
     function: FunctionId,
     before: &HashSet<ValueId>,
 ) -> Result<(), IrError> {
-    let values = local_values(module, function)?;
+    let values = module.local_values(function)?;
     let mut names: HashSet<Vec<u8>> = HashSet::default();
     for &value in values.iter().filter(|v| before.contains(v)) {
         if let Some(ValueName::Named(name)) = module.value_name(value)? {
@@ -90,7 +77,7 @@ pub(crate) struct Naming(Option<Namer>);
 impl Naming {
     pub(crate) fn start(module: &Module, function: FunctionId) -> Result<Self, IrError> {
         let mut names = HashSet::default();
-        for value in local_values(module, function)? {
+        for value in module.local_values(function)? {
             if let Some(ValueName::Named(name)) = module.value_name(value)? {
                 names.insert(name.clone());
             }
