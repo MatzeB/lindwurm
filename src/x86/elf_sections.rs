@@ -504,7 +504,9 @@ fn profile_section_prefix(
     context: &Context,
     mir: &MIFunction,
 ) -> Option<&'static [u8]> {
-    let ProfileThresholds { hot, cold, sample } = profile_thresholds(module)?;
+    let ProfileThresholds {
+        hot, cold, sample, ..
+    } = profile_thresholds(module)?;
     let entry = function_entry_count(module, function);
     if let (Some(entry), Some(hot)) = (entry, hot)
         && entry >= hot

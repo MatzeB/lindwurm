@@ -273,6 +273,17 @@ pub fn profile_count_at_cutoff(
     None
 }
 
+/// The sum of all counts, the `TotalCount` of `summary`.
+pub fn profile_total_count(module: &Module, summary: &[MetadataValue]) -> Option<u64> {
+    let value = summary.iter().find_map(|field| {
+        let [MetadataValue::String(name), value] = tuple_operands(module, field)? else {
+            return None;
+        };
+        (**name == *b"TotalCount").then_some(value)
+    })?;
+    (metadata_int(module, value)? & num_bigint::BigInt::from(u64::MAX)).to_u64()
+}
+
 /// The weights of `!prof !{!"branch_weights", ...}` as 32-bit values.
 pub fn branch_weights(module: &Module, instruction: InstructionId) -> Option<Vec<u64>> {
     let weights = module.instruction_branch_weights(instruction).ok()??;

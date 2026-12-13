@@ -575,7 +575,7 @@ pub struct FunctionDebug {
 pub struct ProfileCounts {
     /// The function's `!prof function_entry_count`.
     pub entry: u64,
-    /// The module's cold count (`llvm_analysis::profile_summary`).
+    /// The module's cold count for code, `cold_code` of `llvm_analysis::profile_summary`.
     pub cold: u64,
 }
 

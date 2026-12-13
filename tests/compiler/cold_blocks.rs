@@ -7,17 +7,20 @@ use llparse::llvm_analysis::profile_summary::{ProfileThresholds, profile_thresho
 use llparse::mir::cold_blocks::cold_blocks;
 use llparse::mir::{FunctionProperty, Module, ProfileCounts};
 
-fn summary(hot: u64, cold: u64, kind: &str) -> String {
+fn summary(hot: u64, cold: u64, kind: &str, total: Option<u64>) -> String {
+    let total_count = if total.is_some() { ", !8" } else { "" };
+    let total = total.unwrap_or(0);
     format!(
         "
 !llvm.module.flags = !{{!1}}
 !1 = !{{i32 1, !\"ProfileSummary\", !2}}
-!2 = !{{!3, !4}}
+!2 = !{{!3{total_count}, !4}}
 !3 = !{{!\"ProfileFormat\", !\"{kind}\"}}
 !4 = !{{!\"DetailedSummary\", !5}}
 !5 = !{{!6, !7}}
 !6 = !{{i32 990000, i64 {hot}, i32 4}}
 !7 = !{{i32 999999, i64 {cold}, i32 9}}
+!8 = !{{!\"TotalCount\", i64 {total}}}
 "
     )
 }
@@ -29,12 +32,27 @@ fn thresholds(text: &str) -> Option<ProfileThresholds> {
 
 #[test]
 fn no_count_is_both_hot_and_cold() {
-    for (hot, cold, expected) in [(1000, 2, (1000, 2)), (7, 7, (7, 6)), (0, 0, (1, 0))] {
+    for (hot, cold, total, expected) in [
+        (1000, 2, None, (1000, 2, 2)),
+        (7, 7, None, (7, 6, 6)),
+        (0, 0, None, (1, 0, 0)),
+        // Cold code ran at most a millionth of all executions.
+        (1000, 2, Some(2_000_000), (1000, 2, 2)),
+        (1000, 2, Some(1_999_999), (1000, 2, 1)),
+        (1000, 2, Some(999_999), (1000, 2, 0)),
+        (
+            333_333_333,
+            333_333_333,
+            Some(4_333_333_340),
+            (333_333_333, 333_333_332, 4333),
+        ),
+    ] {
         assert_eq!(
-            thresholds(&summary(hot, cold, "InstrProf")),
+            thresholds(&summary(hot, cold, "InstrProf", total)),
             Some(ProfileThresholds {
                 hot: Some(expected.0),
                 cold: Some(expected.1),
+                cold_code: Some(expected.2),
                 sample: false
             })
         );
@@ -83,7 +101,7 @@ usual:
 !10 = !{{!\"function_entry_count\", i64 {count}}}
 !11 = !{{!\"branch_weights\", i32 1, i32 99}}
 {weights}{}",
-        summary(1000, 2, kind)
+        summary(1000, 2, kind, None)
     ))
 }
 

@@ -957,7 +957,7 @@ pub fn record_profile_counts(
     let (Some(entry), Some(thresholds)) = (entry, profile_thresholds(llvm)) else {
         return;
     };
-    let Some(cold) = thresholds.cold else {
+    let Some(cold) = thresholds.cold_code else {
         return;
     };
     if thresholds.sample && sampled_calls(llvm, source) > u128::from(cold) {
