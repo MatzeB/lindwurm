@@ -47,6 +47,49 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-13 02:10 UTC on `094119d6d` — Why the tail changes of cold code cost cycles
+
+No cycles, only counts and sizes. "Both" are the two tail changes of the
+entry below, "copies" and "tails" each alone, "trained" both but only in
+functions with an entry count above 0. Jumps executed (DynamoRIO, main
+image, PGO+ThinLTO), in millions against the build without either:
+
+| | copies | tails | both | trained |
+| --- | ---: | ---: | ---: | ---: |
+| json_loads | +13.6 | +27.6 | +41.3 | +0.0 |
+| coroutines | +14.6 | +9.7 | +24.3 | +14.6 |
+| unpack-tuple | +0.1 | +0.0 | +0.1 | +0.0 |
+| regex_dna | | | +148.7 | +124.7 |
+| regex_effbot | | | +11.9 | +11.9 |
+| zstd ref | +17.4 | -13.4 | +9.7 | +0.0 |
+| zstd train | +3.2 | -6.8 | -0.9 | +0.0 |
+
+- json_loads: the training never enters `scanstring_unicode`,
+  `_parse_object_unicode` and `scan_once_unicode`, which execute a third of
+  the instructions here.
+- zstd: all in `ZSTD_RowFindBestMatch_noDict_5_4` (25% of train) and two
+  smaller functions that training never enters; its input uses the `4_5`
+  variant. Without return copies before allocation the function gets other
+  registers and another frame.
+- coroutines: `_PyEval_GetAwaitable` and `_PyCoro_GetAwaitableIter`, never
+  entered in training, and handlers of the evaluation loop.
+- unpack-tuple: 129 bytes of the evaluation loop run 200M and 280M times,
+  with the same instructions in all builds, at other addresses. Which effect
+  of the address costs the 4.7% was not measured.
+- regex_dna, regex_effbot: opcodes of the matcher that training did not use.
+
+Sizes over all units, against the build without either:
+
+| | both: text | `.eh_frame` | trained: text | `.eh_frame` |
+| --- | ---: | ---: | ---: | ---: |
+| folly | -1.09% | -2.14% | -0.92% | -1.16% |
+| CPython | -1.98% | -8.97% | -1.02% | -1.14% |
+| sqlite3 | -3.57% | -9.42% | -2.61% | -0.85% |
+
+The evaluation loop and the regex matchers are a third of what "trained"
+saves on CPython. Leaving out blocks in loops as well keeps only 0.3% of the
+text in each.
+
 ## 2026-12-13 00:31 UTC `4ef25436c` — Cycles of cold code for size, section prefixes and slot sharing
 
 One window, PGO+ThinLTO, `-march=native` (Zen 5), LLVM 23.1.0: `--offsets 4

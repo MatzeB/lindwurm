@@ -1473,11 +1473,11 @@ weights, and compiles what the profile calls cold for size. What is left:
   (doc/benchmark_log.md, 2026-12-13). It may pay together with an order
   within the hot section (below), or in programs larger than these.
 - **Tails of cold blocks.** Keeping tail copies out of cold blocks and
-  sharing their common tails saves about as much text again as the rest of
-  doc/cold_code.md, and the unwind table rows of the copied returns, but
-  slowed CPython's json_loads and unpack-tuple and zstd with about the same
-  executed instructions. Find the blocks, then a condition that keeps the
-  bytes.
+  sharing their common tails slows code the training did not reach, which
+  looks like code that never runs (doc/cold_code.md, "What was left out").
+  Left to try: only functions that training entered, without those that have
+  a computed goto. That keeps part of the text saving and little of the
+  unwind tables. It needs cycles on CPython, zstd and sqlite3.
 - **Cold blocks of warm functions.** Cold functions are compiled for size,
   and cold blocks get no padding (doc/cold_code.md). llc chooses smaller
   instructions by block too.

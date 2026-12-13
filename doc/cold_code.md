@@ -74,19 +74,34 @@ all of the above: no tail copies into cold blocks except of a lone terminator, a
 tails of two instructions shared among cold blocks, in loops too. Nearly all
 of the unwind table rows saved came with them, as a copied return repeats the
 rows around its epilogue. They are not in because programs became slower that
-execute the same instructions, some of them by a lot, at every code position
-(doc/benchmark_log.md, 2026-12-13). The cause is not known yet; until it is,
-a change to cold code needs its cycles measured, not only its executed
-instructions.
+execute the same or hardly more instructions, some of them by a lot, at every
+code position (doc/benchmark_log.md, 2026-12-13).
+
+Most of it is code the training did not reach but the timed input runs: a
+function that training never entered looks exactly like one that never runs.
+A count of 0, or a function that is cold as a whole, is therefore no safer
+condition; those are the cases that lost. A return that the paths of such a
+function share costs each call a jump, and where the function is hot its
+callers pay it millions of times. Without return copies before allocation,
+its registers are assigned differently as well.
+
+What a profile can vouch for is a cold block of a function that training did
+enter. That condition removes the jumps in never trained functions and keeps
+much of the text, but little of the unwind tables, whose rows are mostly in
+those functions. It does not help interpreters: in the evaluation loop and
+the regex matcher of CPython, training ran the function but not every opcode.
+
+A change in cold code also moves the hot code of the same function. A loop
+that executes the same instructions can then run slower, so such a change
+needs its cycles measured, not only its executed instructions.
 
 ## What is left
 
 - The instruction forms in cold blocks of warm functions. LLVM decides these
   by block too. The whole functions gained little, so this does not justify
   another frequency computation before selection yet.
-- Tails of cold blocks, as above: which blocks pay for them, and whether a
-  narrower condition keeps the bytes, such as a count of 0 or a function
-  that is cold as a whole.
+- Tails of cold blocks in functions that training entered, except those with
+  a computed goto, as above.
 - The other choices of `optsize` changed nothing or added bytes in cold
   functions: INC and DEC (the same form on most CPUs already), folds of
   shared address sums, high-half division.
