@@ -7,13 +7,19 @@ remain attached to values; only required extensions introduce operations. Calls
 keep their original state operand/result. Stack arguments, aggregates, variadics,
 invokes, `musttail` calls and the calling conventions `supported_convention()`
 does not know remain generic.
+
+The extensions that `signext` and `zeroext` ask of an argument or a result do
+not depend on that: they are planned and inserted for every call, invoke and
+return, whatever its locations, since LLVM compiles the other side to rely on
+them. An `i16 signext` -5 arrives as the 32 bits 0xfffffffb in a register and
+in a stack slot alike.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-from ir.ir import Block, Operation, Value
+from ir.ir import Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calling_convention import CallingConvention
@@ -48,6 +54,13 @@ class ABIPlan:
     entry_extensions: tuple[Extension | None, ...] = ()
     return_extension: Extension | None = None
     calls: dict[Operation, ABICallPlan] = field(default_factory=dict)
+    # What every call and invoke with such an argument has to extend, by
+    # argument; `calls` has only those whose registers are planned here.
+    argument_extensions: dict[Operation, tuple[Extension | None, ...]] = field(
+        default_factory=dict
+    )
+    # What the result of a call or invoke promises.
+    result_extensions: dict[Operation, Extension] = field(default_factory=dict)
     # Whether materialization ran; individual boundaries may remain generic.
     materialized: bool = False
     entry_materialized: bool = False
@@ -57,8 +70,6 @@ class ABIPlan:
 @dataclass(slots=True)
 class ABICallPlan:
     convention: CallingConvention
-    argument_extensions: tuple[Extension | None, ...]
-    return_extension: Extension | None
     materialized: bool = False
 
 
@@ -192,11 +203,25 @@ def plan_x86_abi(function: MIFunction) -> None:
     )
     for block in function:
         for operation in block:
-            if operation.name is not ops.I_Call:
+            if operation.name not in (ops.I_Call, ops.I_Invoke):
                 continue
             call = operation
+            extensions = tuple(
+                _extension(g.value_type(arg), call_argument_attributes(call, index))
+                for index, arg in enumerate(g.call_arguments(call))
+            )
+            if any(extension is not None for extension in extensions):
+                plan.argument_extensions[call] = extensions
+            result_extension = _return_extension(
+                g.call_properties(call).function_type.return_type,
+                _call_return_attributes(call),
+                darwin=darwin,
+            )
+            if result_extension is not None:
+                plan.result_extensions[call] = result_extension
             if (
-                g.call_properties(call).bundles
+                operation.name is not ops.I_Call
+                or g.call_properties(call).bundles
                 or g.call_properties(call).forwards_variadic_arguments
                 or g.call_properties(call).function_type.variable_arguments
                 or not _supported_attributes(_call_return_attributes(call))
@@ -225,18 +250,6 @@ def plan_x86_abi(function: MIFunction) -> None:
                     ],
                     convention=g.call_properties(call).calling_convention,
                 ),
-                tuple(
-                    _extension(
-                        g.value_type(arg),
-                        call_argument_attributes(call, index),
-                    )
-                    for index, arg in enumerate(g.call_arguments(call))
-                ),
-                _return_extension(
-                    g.call_properties(call).function_type.return_type,
-                    _call_return_attributes(call),
-                    darwin=darwin,
-                ),
             )
     function.abi_plan = plan
 
@@ -251,12 +264,6 @@ def _constrain_result(
     value.type = replace(
         typ, register_constraint=FixedRegisterResult(register), extension=extension
     )
-
-
-def _extend_argument(block: Block, value: Value, extension: Extension | None) -> Value:
-    if extension is None:
-        return value
-    return extend_before(block, value, extension.kind, extension.extent_bits)
 
 
 def _entry_registers(function: MIFunction, plan: ABIPlan) -> bool:
@@ -293,15 +300,55 @@ def _returns(function: MIFunction, plan: ABIPlan) -> bool:
         if len(edge.operands) != 2 or edge.source.terminator().name is not ops.I_Return:
             return False
     _constrain_result(exit_block.arguments[1], register)
-    for edge in exit_block.ins:
-        edge.operands[1].set(
-            _extend_argument(
-                edge.source,
-                edge.operands[1].value,
-                plan.return_extension,
+    return True
+
+
+def _extend_arguments(plan: ABIPlan) -> None:
+    """Extend what calls and invokes send, as their attributes ask."""
+    for call, extensions in plan.argument_extensions.items():
+        assert call in call.block.operations, "ABI call plan is stale"
+        for index, extension in enumerate(extensions, start=1):
+            if extension is None:
+                continue
+            operand = call.operands[index]
+            operand.set(
+                extend_before(
+                    call.block, operand.value, extension.kind, extension.extent_bits
+                )
+            )
+
+
+def _declare_results(plan: ABIPlan) -> None:
+    """Give the results of calls and invokes the extension they arrive with."""
+    for call, extension in plan.result_extensions.items():
+        typ = call.results[0].type
+        assert isinstance(typ, (LLVMValueType, LegalizedScalarType))
+        call.results[0].type = replace(typ, extension=extension)
+
+
+def _extend_result(function: MIFunction, plan: ABIPlan) -> None:
+    """Extend what the function returns, as its attributes ask. Nothing may
+    come between a `musttail` call and its return; the callee has the same
+    contract."""
+    extension = plan.return_extension
+    if extension is None:
+        return
+    for edge in function.exit().ins:
+        if edge.source.terminator().name is not ops.I_Return:
+            continue
+        _, operand = edge.operands
+        owner = operand.value.owner
+        if (
+            isinstance(owner, Operation)
+            and owner.name is ops.I_Call
+            and g.call_properties(owner).tail_kind is TailCallKind.MUSTTAIL
+        ):
+            continue
+        operand.set(
+            extend_before(
+                edge.source, operand.value, extension.kind, extension.extent_bits
             )
         )
-    return True
 
 
 def _calls(plan: ABIPlan) -> None:
@@ -324,22 +371,15 @@ def _calls(plan: ABIPlan) -> None:
         assert all(constraint is None for constraint in constraints)
         if not constraints:
             constraints.extend([None] * len(call.operands))
-        for index, (register, extension) in enumerate(
-            zip(
-                convention.argument_locations,
-                call_plan.argument_extensions,
-                strict=True,
-            ),
-            start=1,
-        ):
+        for index, register in enumerate(convention.argument_locations, start=1):
             assert isinstance(register, Register)
-            operand = call.operands[index]
-            operand.set(_extend_argument(call.block, operand.value, extension))
             constraints[index] = FixedRegisterOperand(register)
         if convention.return_values:
             assert call.results
             _constrain_result(
-                call.results[0], convention.return_values[0], call_plan.return_extension
+                call.results[0],
+                convention.return_values[0],
+                plan.result_extensions.get(call),
             )
         call_plan.materialized = True
 
@@ -353,6 +393,9 @@ def materialize_x86_abi(function: MIFunction) -> None:
         return
     if plan.function is not None:
         plan.entry_materialized = _entry_registers(function, plan)
+    _extend_arguments(plan)
+    _declare_results(plan)
+    _extend_result(function, plan)
     _calls(plan)
     if plan.function is not None:
         plan.returns_materialized = _returns(function, plan)

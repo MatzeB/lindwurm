@@ -338,7 +338,7 @@ func @narrow_low_mask {
 // ```output
 // narrow_low_mask:
 // 	.cfi_startproc
-// 	movl	$65535, %eax
+// 	movl	$4294967295, %eax
 // 	shlxl	%esi, %eax, %eax
 // 	andnl	%edi, %eax, %eax
 // 	retq

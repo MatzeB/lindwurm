@@ -120,7 +120,7 @@ func @or_variable_i16 {
 // 	movl	%eax, %edx
 // 	shll	%cl, %edx
 // 	btl	$0, %eax
-// 	movl	$65535, %eax
+// 	movl	$4294967295, %eax
 // 	cmovbl	%edx, %eax
 // 	retq
 // 	.cfi_endproc
@@ -329,7 +329,7 @@ func @and_variable_i16 {
 // 	movl	%eax, %edx
 // 	shll	%cl, %edx
 // 	btl	$0, %eax
-// 	movl	$65535, %eax
+// 	movl	$4294967295, %eax
 // 	cmovbl	%edx, %eax
 // 	retq
 // 	.cfi_endproc
@@ -541,7 +541,7 @@ func @xor_variable_i16 {
 // 	movl	%eax, %edx
 // 	shll	%cl, %edx
 // 	btl	$0, %eax
-// 	movl	$65535, %eax
+// 	movl	$4294967295, %eax
 // 	cmovbl	%edx, %eax
 // 	retq
 // 	.cfi_endproc

@@ -792,8 +792,8 @@ def test_return_extensions_follow_llvm_outside_darwin(
     assert isinstance(plan, ABIPlan)
     returned = plan.return_extension
     assert (returned.extent_bits if returned else None) == callee_bits
-    (call_plan,) = plan.calls.values()
-    received = call_plan.return_extension
+    (call,) = plan.calls
+    received = plan.result_extensions.get(call)
     assert (received.extent_bits if received else None) == caller_bits
 
 

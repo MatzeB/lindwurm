@@ -9324,9 +9324,17 @@ def _isel_constant(ctx: X86ISel, operation: Operation) -> Value:
 def _isel_native_int_constant(ctx: X86ISel, operation: Operation) -> Value:
     assert isinstance(operation.properties, generic_ops.IConstProperties)
     value = operation.properties.value
-    # The bits of its own width: a negative i32 fits a MOV32ri, which is
-    # shorter than the MOV64ri32 of the sign-extended value.
-    return _isel_int_constant(ctx, value, _gpr_bits(operation.results[0]))
+    typ = operation.results[0].type
+    # All bits of its carrier, which holds the value itself: what reads an
+    # `i16` -5 may rely on its sign extension (`constant_extension()`), as
+    # the callee of a `signext` argument does. Not more: a negative i32 fits
+    # a MOV32ri, which is shorter than the MOV64ri32 of a 64-bit value.
+    bits = (
+        typ.carrier_bits
+        if isinstance(typ, LegalizedScalarType)
+        else _gpr_bits(operation.results[0])
+    )
+    return _isel_int_constant(ctx, value, bits)
 
 
 def _isel_float_constant(ctx: X86ISel, operation: Operation) -> Value:

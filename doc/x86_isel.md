@@ -1320,11 +1320,13 @@ or scalar legalization run from the selection worklists.
   section 4).
 - Integer constants are materialized in the entry block by `_isel_int_constant()`:
   `movl` for values below 2^32 (the 32-bit write zero-extends), `movq $imm32`
-  for sign-extendable ones, `movabs` otherwise. The value is the constant's
-  bits in its own width: a negative `i32`, `i16` or `i8` is a `movl` of
-  those bits, two bytes shorter than the `movq` of the sign-extended value,
-  and nothing reads the register above the constant's width without an
-  extension of its own.
+  for sign-extendable ones, `movabs` otherwise. The value is the constant
+  in the width of its carrier: an `i16` -5 in 32 bits is a `movl` of
+  4294967291, not of 65531. The carrier of a narrow constant counts as
+  extended (`constant_extension()` in isel/extensions.py), so no extension
+  follows where one is needed, as for a `signext` argument, whose callee may
+  rely on it. The `movl` of a negative value is two bytes shorter than the
+  `movq` of it sign-extended to 64 bits, which nothing asks for.
 - Float constants are legalized by the `I_FConst` rule registered in
   `x86/isel/legalize.py`. Positive zero stays an exact-bits constant selected as
   `V_SET0`/`xorps`. Other scalar float/double constants become ordinary `I_Load`
@@ -2997,6 +2999,17 @@ this hook.
   uncommitted ARBITRARY) follow them, and the R12 to R15 a preserve_none
   function receives arguments in are no caller's values. Variadic
   preserve_none functions are refused.
+- **Narrow integers**: a `signext` or `zeroext` argument of fewer than 32
+  bits arrives extended to 32, in a register or a stack slot, and so does an
+  `i1` result to 8 (`_return_extension()`). The side that sends a value
+  extends it, because LLVM compiles the other one to rely on it.
+  `materialize_x86_abi()` does this for every call, invoke and return before
+  it looks at locations, so it does not matter how a call is lowered:
+  variadic, `musttail`, with stack or memory arguments. The result of a call
+  declares the extension it arrives with. Our callees do not rely on an
+  argument's extension unless the whole signature is planned in registers,
+  so only a program that mixes our code with LLVM's shows a missing one;
+  test/x86/calls/cg.narrow_extensions.t links the two.
 - **Call instructions**: `call sym` (through the PLT unless `dso_local`),
   `call *mem` for a folded load or a GOT call under `-fno-plt`, `call *reg`
   otherwise. Stack arguments are stored into the outgoing area before the
