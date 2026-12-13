@@ -95,7 +95,10 @@ an instance: one `freeze(undef)`.
   than the definition, as a read in a loop of an instance defined before
   it. It is an ordinary definition from its position to its last use, with
   a register the allocator picks, but no instruction. Committedness follows
-  from the instance's uses. There is one opcode.
+  from the instance's uses until it has a register, and then from that:
+  where the allocator stores a committed instance, it replaces the readers
+  one at a time by reloads, and the last one left must not turn into a read
+  of any bits. There is one opcode.
 - **DISTINCT.** Two instances are never merged, and none is copied or
   rematerialized: another definition might see other bits. CSE leaves
   them apart (a merge would turn two free reads into one committed

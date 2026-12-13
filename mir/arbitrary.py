@@ -5,7 +5,8 @@ nobody chose (NO_CODE, DISTINCT); all its readers see the same bits. Before
 instruction selection it stands for LLVM's undef, without a register class.
 An instance with at most one reader, in its own block, is uncommitted
 (`is_arbitrary()`): never live, without a register, its read takes any
-bits. Any other is committed, an ordinary definition with a register.
+bits. Any other is committed, an ordinary definition with a register, and
+stays so once it has one.
 `new_arbitrary()` and `copy_arbitrary()` make instances for one read;
 `carry_edge_arbitrary()` keeps one uncommitted when its edge is split, and
 `localize_unallocated_arbitrary()` gives each read of an instance that
@@ -67,7 +68,14 @@ def _reader_block(use: object) -> Block | None:
 
 def is_uncommitted(value: Value) -> bool:
     """Whether the `ARBITRARY` `value` has at most one reader, in its own
-    block."""
+    block, and no register: allocation gives committed instances one, and
+    then replaces their readers one by one by reloads."""
+    result_type = value.type
+    if (
+        isinstance(result_type, RegisterClassResult)
+        and result_type._register is not None
+    ):
+        return False
     uses = value.uses
     if not uses:
         return True
