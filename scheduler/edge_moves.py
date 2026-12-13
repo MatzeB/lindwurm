@@ -48,7 +48,8 @@ the case (Shootout-C++ ackermann with a profile).
 
 Register liveness uses cached block transfers and a predecessor worklist.
 Each hoist refreshes the transfers of the blocks it changed and re-solves
-affected register units from empty sets along the predecessor paths.
+affected register units from empty sets along the predecessor paths, and
+only blocks that what changed can affect are tried again (`_Candidates`).
 
 Requires SCHEDULED and REGISTERS_ASSIGNED, before block layout.
 """
@@ -56,7 +57,9 @@ Requires SCHEDULED and REGISTERS_ASSIGNED, before block layout.
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Iterable
 from dataclasses import dataclass
+from heapq import heappop, heappush
 
 from analysis.block_frequency import (
     BlockFrequencyInfo,
@@ -168,11 +171,12 @@ def _solve_live_in(
 
 
 def _refresh_live_in(
-    changed: tuple[Block, ...],
+    changed: Iterable[Block],
     transfers: dict[Block, _RegisterTransfer],
     live_in: dict[Block, RegisterUnits],
-) -> None:
-    """Clear and recompute bits that can depend on a changed transfer."""
+) -> Iterable[Block]:
+    """Clear and recompute bits that can depend on a changed transfer; return
+    the blocks whose live-in units may have changed."""
     dirty: dict[Block, RegisterUnits] = {}
     pending: deque[tuple[Block, RegisterUnits]] = deque()
     for block in changed:
@@ -199,6 +203,7 @@ def _refresh_live_in(
     # A cycle can otherwise keep a bit live after its final use is removed.
     # Unaffected bits still have their original least fixed point.
     _solve_live_in(transfers, live_in, deque(dirty))
+    return dirty
 
 
 def _movable(block: Block) -> bool:
@@ -307,101 +312,164 @@ def _sink_constants(
                 )
 
 
+@dataclass(slots=True, frozen=True)
+class _Hoisted:
+    """What hoisting a block changed: the blocks whose transfers did, and the
+    values its moves and edge read, whose uses did."""
+
+    changed: tuple[Block, ...]
+    read: tuple[Value, ...]
+
+
+def _conditional_source(block: Block) -> Block | None:
+    """The block that `block` is entered from only, where that ends in a
+    conditional branch."""
+    if len(block.ins) != 1:
+        return None
+    predecessor = block.ins[0].source
+    name = predecessor.terminator().name
+    if (
+        not isinstance(name, MIOperationName)
+        or name.control_flow is not ControlFlowShape.CONDITIONAL
+    ):
+        return None
+    return predecessor
+
+
+class _Candidates:
+    """The blocks `_hoist()` may hoist, and which of them to look at next.
+
+    The first block in function order that can be hoisted is, until there is
+    none. Trying all again after each would take time quadratic in the
+    function; a block that failed can only succeed once something it was
+    judged by changed: itself, its predecessor, the registers live into the
+    predecessor's other successors, or the uses of its arguments. Hoisting
+    makes no block a candidate that was none: it only adds to blocks that
+    end in a conditional branch, and what it drops from others are moves as
+    the candidates have them."""
+
+    def __init__(self, function: MIFunction) -> None:
+        self.blocks: list[Block] = []
+        self.dependents: dict[Block, list[int]] = {}
+        for block in function.blocks:
+            predecessor = _conditional_source(block)
+            if predecessor is None or not _movable(block):
+                continue
+            index = len(self.blocks)
+            self.blocks.append(block)
+            judged_by = [block, predecessor, *(edge.dest for edge in predecessor.outs)]
+            for other in dict.fromkeys(judged_by):
+                self.dependents.setdefault(other, []).append(index)
+        self.queue: list[int] = []
+        self.queued: set[int] = set()
+        self.queue_all()
+
+    def queue_all(self) -> None:
+        self.queue = list(range(len(self.blocks)))
+        self.queued = set(self.queue)
+
+    def next(self) -> Block | None:
+        if not self.queue:
+            return None
+        index = heappop(self.queue)
+        self.queued.remove(index)
+        return self.blocks[index]
+
+    def touch(self, blocks: Iterable[Block]) -> None:
+        for block in blocks:
+            for index in self.dependents.get(block, ()):
+                if index not in self.queued:
+                    self.queued.add(index)
+                    heappush(self.queue, index)
+
+
 def _hoist(
-    function: MIFunction,
+    block: Block,
     frequencies: BlockFrequencyInfo[Block],
     live_in: dict[Block, RegisterUnits],
     should_schedule_adjacent: ShouldScheduleAdjacent | None = None,
-) -> tuple[Block, ...] | None:
-    """Hoist one block, returning the blocks whose transfers changed."""
-    for block in function.blocks:
-        if len(block.ins) != 1 or not _movable(block):
-            continue
-        edge = block.ins[0]
-        predecessor = edge.source
-        branch = predecessor.terminator()
-        name = branch.name
-        if (
-            not isinstance(name, MIOperationName)
-            or name.control_flow is not ControlFlowShape.CONDITIONAL
-        ):
-            continue
-        others = [other for other in predecessor.outs if other is not edge]
-        if not others or any(other.dest is block for other in others):
-            continue
-        other_weight = sum(frequencies.scaled_weight(other.dest) for other in others)
-        if frequencies.scaled_weight(block) < _MIN_SHARE * other_weight:
-            continue
+) -> _Hoisted | None:
+    """Hoist the moves of `block` if it qualifies."""
+    predecessor = _conditional_source(block)
+    if predecessor is None or not _movable(block):
+        return None
+    edge = block.ins[0]
+    branch = predecessor.terminator()
+    others = [other for other in predecessor.outs if other is not edge]
+    if not others or any(other.dest is block for other in others):
+        return None
+    other_weight = sum(frequencies.scaled_weight(other.dest) for other in others)
+    if frequencies.scaled_weight(block) < _MIN_SHARE * other_weight:
+        return None
 
-        # What the other paths still need at the end of the predecessor.
-        blocked = 0
-        for operand in branch.operands:
-            blocked |= _units(operand.value)
-        for other in others:
-            blocked |= live_in[other.dest]
-            for operand in other.operands:
-                if not is_arbitrary(operand.value):
-                    blocked |= _units(operand.value)
-        operations = block.operations[:-1]
-        written = 0
-        for operation in operations:
-            for result in operation.results:
-                written |= _units(result)
-        # The edge still passes what the block's arguments need after the
-        # moves are gone, the jump's own edge operands, so those registers
-        # have to survive the moves too.
-        moved = set(operations)
-        for argument, operand in zip(block.arguments, edge.operands, strict=True):
-            if any(
-                not isinstance(use, OpOperand) or use.owner not in moved
-                for use in argument.uses
-            ):
+    # What the other paths still need at the end of the predecessor.
+    blocked = 0
+    for operand in branch.operands:
+        blocked |= _units(operand.value)
+    for other in others:
+        blocked |= live_in[other.dest]
+        for operand in other.operands:
+            if not is_arbitrary(operand.value):
                 blocked |= _units(operand.value)
-        if written & blocked:
-            continue
-
-        # Operands naming the block's arguments take what the edge passes.
-        passed = {
-            argument: operand.value
-            for argument, operand in zip(block.arguments, edge.operands, strict=True)
-        }
-        read: list[Value] = []
-        for operation in operations:
-            for operand in operation.operands:
-                value = operand.value
-                read.append(passed[value] if value.owner is block else value)
-        before = _insertion_point(predecessor, branch, read, written)
-        if (
-            before is branch
-            and should_schedule_adjacent is not None
-            and any(
-                second is branch and adjacent(predecessor.operations, first, second)
-                for first, second in requested_pairs(
-                    predecessor.operations, should_schedule_adjacent
-                )
-            )
+    operations = block.operations[:-1]
+    written = 0
+    for operation in operations:
+        for result in operation.results:
+            written |= _units(result)
+    # The edge still passes what the block's arguments need after the
+    # moves are gone, the jump's own edge operands, so those registers
+    # have to survive the moves too.
+    moved = set(operations)
+    for argument, operand in zip(block.arguments, edge.operands, strict=True):
+        if any(
+            not isinstance(use, OpOperand) or use.owner not in moved
+            for use in argument.uses
         ):
-            # A copy requiring the producer's result cannot precede the pair.
-            # Keep it conditional instead of inserting it inside a fused pair.
-            continue
-        for operation in operations:
-            for operand in operation.operands:
-                if operand.value.owner is block:
-                    operand.set(passed[operand.value])
-            block.operations.remove(operation)
-            index = predecessor.operations.index(before)
-            predecessor.operations.insert(index, operation)
-            operation.block = predecessor
-        # Arguments only the moves read are dead now, and so is what the edge
-        # passes them, which would otherwise stay live across the moves.
-        for argument in reversed(list(block.arguments)):
-            if not argument.uses:
-                remove_block_argument(argument)
-        if DEBUG:
-            print(f"Hoisted {get_value_name(block)} into {get_value_name(predecessor)}")
-        merged = _merge_duplicates(operations, [other.dest for other in others])
-        return predecessor, block, *merged
-    return None
+            blocked |= _units(operand.value)
+    if written & blocked:
+        return None
+
+    # Operands naming the block's arguments take what the edge passes.
+    passed = {
+        argument: operand.value
+        for argument, operand in zip(block.arguments, edge.operands, strict=True)
+    }
+    read: list[Value] = []
+    for operation in operations:
+        for operand in operation.operands:
+            value = operand.value
+            read.append(passed[value] if value.owner is block else value)
+    before = _insertion_point(predecessor, branch, read, written)
+    if (
+        before is branch
+        and should_schedule_adjacent is not None
+        and any(
+            second is branch and adjacent(predecessor.operations, first, second)
+            for first, second in requested_pairs(
+                predecessor.operations, should_schedule_adjacent
+            )
+        )
+    ):
+        # A copy requiring the producer's result cannot precede the pair.
+        # Keep it conditional instead of inserting it inside a fused pair.
+        return None
+    for operation in operations:
+        for operand in operation.operands:
+            if operand.value.owner is block:
+                operand.set(passed[operand.value])
+        block.operations.remove(operation)
+        index = predecessor.operations.index(before)
+        predecessor.operations.insert(index, operation)
+        operation.block = predecessor
+    # Arguments only the moves read are dead now, and so is what the edge
+    # passes them, which would otherwise stay live across the moves.
+    for argument in reversed(list(block.arguments)):
+        if not argument.uses:
+            remove_block_argument(argument)
+    if DEBUG:
+        print(f"Hoisted {get_value_name(block)} into {get_value_name(predecessor)}")
+    merged = _merge_duplicates(operations, [other.dest for other in others])
+    return _Hoisted((predecessor, block, *merged), (*passed.values(), *read))
 
 
 def _move_key(
@@ -676,12 +744,21 @@ def hoist_edge_moves(
     _sink_constants(function, frequencies)
     transfers = {block: _register_transfer(block) for block in function.blocks}
     live_in = _live_in_units(function, transfers)
-    while changed := _hoist(
-        function,
-        frequencies,
-        live_in,
-        should_schedule_adjacent,
-    ) or _hoist_indirect(function, frequencies, live_in):
+    candidates = _Candidates(function)
+    while True:
+        while (block := candidates.next()) is not None:
+            hoisted = _hoist(block, frequencies, live_in, should_schedule_adjacent)
+            if hoisted is None:
+                continue
+            candidates.touch(hoisted.changed)
+            candidates.touch(_refresh_live_in(hoisted.changed, transfers, live_in))
+            candidates.touch(
+                value.owner for value in hoisted.read if isinstance(value.owner, Block)
+            )
+        changed = _hoist_indirect(function, frequencies, live_in)
+        if changed is None:
+            break
         _refresh_live_in(changed, transfers, live_in)
+        candidates.queue_all()
     # A hoisted ARBITRARY that the edge it stays on reads needs one there.
     localize_unallocated_arbitrary(function)
