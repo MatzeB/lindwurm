@@ -305,7 +305,7 @@ fn with_trap_reads(
 
 /// Drop contents operands/results and phis before reconstructing them. DIRECT_ACCESSES is
 /// retained so reconstruction remains possible while symbolic addresses exist.
-fn remove_stack_contents(cx: &mut Context, function: &mut MIFunction) {
+pub fn remove_stack_contents(cx: &mut Context, function: &mut MIFunction) {
     let mut slots: HashSet<crate::bytes::ByteString> = HashSet::default();
     let blocks = function.blocks(cx).to_vec();
     for &block in &blocks {

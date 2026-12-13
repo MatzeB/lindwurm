@@ -18,6 +18,7 @@ use crate::x86::passes::{
     DuplicateOptions, clonable, copy_into, duplicate_return_blocks_with, instruction_count,
     is_block_address_branch, jump_predecessors, remove_block, self_contained, shape,
 };
+use crate::x86::stack_ssa::remove_stack_contents;
 
 pub fn duplicate_return_blocks_allocated(
     cx: &mut Context,
@@ -270,6 +271,10 @@ pub fn duplicate_indirect_branches(
 /// After layout, copy each small block in a loop that ends in a two-way conditional branch into
 /// the predecessors that jump to it, where it does not come next, and run at least `share` times
 /// as often as it (Python `duplicate_branch_tails`, `x86_duplicate_branch_tails`).
+///
+/// The contents of stack slots end here: late combining and block merging, which read them, have
+/// run. Copying a loop header makes its values, one per slot the loop stores to, need an argument in
+/// every join behind it.
 pub fn duplicate_branch_tails(
     cx: &mut Context,
     function: &mut MIFunction,
@@ -282,6 +287,7 @@ pub fn duplicate_branch_tails(
     {
         return Err("x86_duplicate_branch_tails needs blocks_layouted".into());
     }
+    remove_stack_contents(cx, function);
     if limit == 0 {
         return Ok(());
     }

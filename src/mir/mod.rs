@@ -786,9 +786,14 @@ pub fn add_mi_operand(
 }
 pub fn remove_mi_operands(context: &mut Context, op: OperationId, start: usize, count: usize) {
     let mapping = context.remove_operands(OperandOwner::Operation(op), start, count);
+    let program = x86_instructions::instruction_of(context, context.opcode(op))
+        .is_some_and(crate::x86::fp80_opcodes::is_expression);
     let properties = context
         .properties_mut::<OperationProperties>(op)
         .expect("MIR properties");
+    for value in &mut properties.machine {
+        value.remap_operands(&mapping, program);
+    }
     let mut next = vec![None; mapping.iter().flatten().count()];
     for (old, new) in mapping.into_iter().enumerate() {
         if let Some(new) = new {

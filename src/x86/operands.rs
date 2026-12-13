@@ -396,6 +396,47 @@ pub struct AsmOperands {
 }
 
 impl PropValue {
+    /// Follow a change of the operand list (Python's `remap_operands` of the properties that name
+    /// operands): `mapping` has the new number of each operand, none for one that is gone. `program`
+    /// says that a template is the program of an x87 expression.
+    pub fn remap_operands(&mut self, mapping: &[Option<usize>], program: bool) {
+        let remap = |index: i64| match usize::try_from(index) {
+            Ok(index) => mapping[index].expect("an operand the properties name stays") as i64,
+            // No operand.
+            Err(_) => index,
+        };
+        match self {
+            Self::Mem(address) => {
+                address.base = remap(address.base.into()) as i32;
+                address.index = remap(address.index.into()) as i32;
+            }
+            Self::Asm(asm) => {
+                for entry in &mut asm.entries {
+                    if entry.names_operand() {
+                        entry.index = remap(entry.index);
+                    }
+                }
+                for (operand, _) in &mut asm.ties {
+                    *operand = remap(*operand);
+                }
+            }
+            Self::Template(text) if program => {
+                let words: Vec<String> = text
+                    .to_text()
+                    .split_whitespace()
+                    .map(|word| match word.split_once(':') {
+                        Some((kind, index)) if !word.starts_with("fld") => {
+                            let index = index.parse().expect("an operand number");
+                            format!("{kind}:{}", remap(index))
+                        }
+                        _ => word.into(),
+                    })
+                    .collect();
+                *text = words.join(" ").into();
+            }
+            _ => {}
+        }
+    }
     /// The default of a field of `kind`, as Python's dataclass makes it: zero, an address with
     /// no registers, the first condition code.
     pub fn default_for(kind: PropKind) -> Self {
