@@ -1,16 +1,13 @@
 //! Lifetime markers of static allocas (Python's `isel/alloca_lifetime.py`, the lifetime branch of
 //! `_isel_builtin` and `x86/lifetime.py`'s `discard_unused_lifetimes`).
 use super::{Result, Selected, Selector};
-use crate::hash::HashMap;
-use crate::ir::{OperandOwner, OperationId, ValueId};
+use crate::hash::{HashMap, HashSet};
+use crate::ir::{OperandId, OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::isel::rewrite::matchers;
-use crate::mir::{GenericOp, Type};
+use crate::mir::{Context, GenericOp, Type};
 use crate::x86::builder::{Address, Input, MachineBuilder};
 use crate::x86::instructions::*;
 use crate::x86::operands::{AddressTarget, PropValue};
-
-const DEAD: u8 = 1;
-const LIVE: u8 = 2;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Event {
@@ -18,6 +15,120 @@ enum Event {
     End,
     Access,
     Observe,
+}
+
+/// The states right behind a use of a state.
+fn next_states(cx: &Context, use_: OperandId) -> Vec<ValueId> {
+    match cx.operand(use_).owner {
+        OperandOwner::Edge(edge) => {
+            vec![cx.block(cx.edge(edge).dest).arguments()[cx.operand(use_).number]]
+        }
+        OperandOwner::Operation(operation) => cx
+            .operation(operation)
+            .results()
+            .iter()
+            .copied()
+            .filter(|&result| cx.value(result).ty == Type::State)
+            .collect(),
+    }
+}
+
+fn input_states(cx: &Context, operation: OperationId) -> Vec<ValueId> {
+    cx.operation(operation)
+        .operands()
+        .iter()
+        .filter_map(|&operand| cx.operand(operand).value)
+        .filter(|&value| cx.value(value).ty == Type::State)
+        .collect()
+}
+
+/// The states that some path from `entry_state`, the function's first, passes.
+fn reachable_states(cx: &Context, entry_state: ValueId) -> HashSet<ValueId> {
+    let mut reached = HashSet::from_iter([entry_state]);
+    let mut pending = vec![entry_state];
+    while let Some(state) = pending.pop() {
+        for &use_ in cx.value(state).uses() {
+            for next in next_states(cx, use_) {
+                if reached.insert(next) {
+                    pending.push(next);
+                }
+            }
+        }
+    }
+    reached
+}
+
+/// Whether a path from a start marker reaches one of the `wanted` states without passing an end
+/// marker.
+fn is_live_at(
+    cx: &Context,
+    entry_state: ValueId,
+    events: &HashMap<OperationId, Event>,
+    wanted: &HashSet<ValueId>,
+    reached: &HashSet<ValueId>,
+) -> bool {
+    let mut seen: HashSet<ValueId> = HashSet::default();
+    let mut pending: Vec<ValueId> = events
+        .iter()
+        .filter(|&(_, &event)| event == Event::Start)
+        .flat_map(|(&operation, _)| cx.operation(operation).results())
+        .copied()
+        .filter(|&result| cx.value(result).ty == Type::State)
+        .collect();
+    while let Some(state) = pending.pop() {
+        if seen.contains(&state) || state == entry_state || !reached.contains(&state) {
+            continue;
+        }
+        if wanted.contains(&state) {
+            return true;
+        }
+        seen.insert(state);
+        for &use_ in cx.value(state).uses() {
+            if let OperandOwner::Operation(operation) = cx.operand(use_).owner
+                && matches!(events.get(&operation), Some(Event::Start | Event::End))
+            {
+                continue;
+            }
+            pending.extend(next_states(cx, use_));
+        }
+    }
+    false
+}
+
+/// Whether a path from the function's entry or an end marker reaches one of the `wanted` states
+/// without passing a start marker.
+fn is_dead_at(
+    cx: &Context,
+    entry_state: ValueId,
+    events: &HashMap<OperationId, Event>,
+    wanted: &HashSet<ValueId>,
+    reached: &HashSet<ValueId>,
+) -> bool {
+    let mut seen: HashSet<ValueId> = HashSet::default();
+    let mut pending: Vec<ValueId> = wanted.iter().copied().collect();
+    while let Some(state) = pending.pop() {
+        if seen.contains(&state) || !reached.contains(&state) {
+            continue;
+        }
+        if state == entry_state {
+            return true;
+        }
+        seen.insert(state);
+        match cx.value(state).owner {
+            ValueProducer::Block(block) => {
+                let number = cx.value(state).number;
+                for &edge in cx.block(block).incoming() {
+                    pending.extend(cx.operand(cx.edge(edge).operands()[number]).value);
+                }
+            }
+            ValueProducer::Operation(owner) => match events.get(&owner) {
+                Some(Event::End) => return true,
+                Some(Event::Start) => {}
+                _ => pending.extend(input_states(cx, owner)),
+            },
+        }
+    }
+    false
 }
 
 impl Selector<'_> {
@@ -61,7 +172,7 @@ impl Selector<'_> {
         let mut events = HashMap::default();
         let mut does_not_escape = true;
         let mut pending = vec![pointer];
-        let mut visited = crate::hash::HashSet::default();
+        let mut visited = HashSet::default();
         while let Some(value) = pending.pop() {
             if !visited.insert(value) {
                 continue;
@@ -165,71 +276,14 @@ impl Selector<'_> {
         Some((events, does_not_escape))
     }
 
-    fn input_mask(&self, operation: OperationId, states: &HashMap<ValueId, u8>) -> u8 {
-        let mut mask = 0;
-        for &operand in self.cx.operation(operation).operands() {
-            if let Some(value) = self.cx.operand(operand).value
-                && self.cx.value(value).ty == Type::State
-            {
-                mask |= states.get(&value).copied().unwrap_or(0);
-            }
-        }
-        mask
-    }
-
-    /// The lifetime state of every state value reached from the entry (Python's
-    /// `_flow_lifetimes`).
-    fn flow_lifetimes(&self, events: &HashMap<OperationId, Event>) -> HashMap<ValueId, u8> {
-        let entry = self.source.entry(self.cx).expect("an entry");
-        let entry_state = self.cx.block(entry).arguments()[0];
-        let mut states: HashMap<ValueId, u8> = HashMap::default();
-        states.insert(entry_state, DEAD);
-        let mut pending = std::collections::VecDeque::from([entry_state]);
-        // State masks grow by union. A boundary's transfer distributes over the union, so each
-        // use propagates its incoming mask without rescanning other operands. Only the fixed
-        // point matters, independent of use-list order.
-        while let Some(state) = pending.pop_front() {
-            let mask = states[&state];
-            for &use_ in self.cx.value(state).uses() {
-                match self.cx.operand(use_).owner {
-                    OperandOwner::Edge(edge) => {
-                        let dest = self.cx.edge(edge).dest;
-                        let argument =
-                            self.cx.block(dest).arguments()[self.cx.operand(use_).number];
-                        if argument == entry_state {
-                            continue;
-                        }
-                        let old = states.get(&argument).copied().unwrap_or(0);
-                        if old | mask != old {
-                            states.insert(argument, old | mask);
-                            pending.push_back(argument);
-                        }
-                    }
-                    OperandOwner::Operation(operation) => {
-                        let outgoing = match events.get(&operation) {
-                            Some(Event::Start) => LIVE,
-                            Some(Event::End) => DEAD,
-                            _ => mask,
-                        };
-                        for &result in self.cx.operation(operation).results() {
-                            if self.cx.value(result).ty != Type::State {
-                                continue;
-                            }
-                            let old = states.get(&result).copied().unwrap_or(0);
-                            if old | outgoing != old {
-                                states.insert(result, old | outgoing);
-                                pending.push_back(result);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        states
-    }
-
     /// The scoped-lifetime proof and, independently, nonescape within it (Python's
     /// `scoped_lifetime`).
+    ///
+    /// The object is dead at the entry, live behind a start marker and dead behind an end marker.
+    /// The proof needs it dead on every path to a start marker and at the exit, and live on every
+    /// path to the other events. It only walks the region between the markers: forward from the
+    /// starts, which must meet no other start and not the exit, and backward from the events,
+    /// which must meet a start before an end marker or the entry.
     pub(super) fn scoped_lifetime(&self, pointer: ValueId, size: i128) -> (bool, bool) {
         // Whole-object markers must name the alloca itself. Avoid traversing all aliases of
         // locals that have no start marker.
@@ -251,9 +305,18 @@ impl Selector<'_> {
         {
             return (false, false);
         }
-        let exit = self.source.exit(self.cx).expect("an exit");
-        let states = self.flow_lifetimes(&events);
-        let boundary_blocks: crate::hash::HashSet<_> = events
+        let cx = &*self.cx;
+        let entry = self.source.entry(cx).expect("an entry");
+        let entry_state = cx.block(entry).arguments()[0];
+        let exit = self.source.exit(cx).expect("an exit");
+        // The states that some path from the entry passes, once per function.
+        let reached = self
+            .source_states
+            .get_or_init(|| reachable_states(cx, entry_state));
+        // The states at which the object must be dead, and at which it must live.
+        let mut dead = HashSet::from_iter([cx.block(exit).arguments()[0]]);
+        let mut live: HashSet<ValueId> = HashSet::default();
+        let boundary_blocks: HashSet<_> = events
             .iter()
             .filter(|(_, event)| matches!(event, Event::Start | Event::End))
             .map(|(&operation, _)| crate::x86::access::block_of(self.cx, operation))
@@ -263,23 +326,30 @@ impl Selector<'_> {
                 // Pointer comparisons are unordered. Require the whole block to be in scope so an
                 // address observation cannot compare two dead stack objects that would otherwise
                 // get the same color.
-                let block = crate::x86::access::block_of(self.cx, operation);
-                if boundary_blocks.contains(&block)
-                    || states.get(&self.cx.block(block).arguments()[0]).copied() != Some(LIVE)
-                {
+                let block = crate::x86::access::block_of(cx, operation);
+                let state = cx.block(block).arguments()[0];
+                if boundary_blocks.contains(&block) || !reached.contains(&state) {
                     return (false, false);
                 }
+                live.insert(state);
                 continue;
             }
-            let expected = if *event == Event::Start { DEAD } else { LIVE };
-            if self.input_mask(operation, &states) != expected {
+            let states = input_states(cx, operation);
+            if !states.iter().any(|state| reached.contains(state)) {
                 return (false, false);
             }
+            let at = if *event == Event::Start {
+                &mut dead
+            } else {
+                &mut live
+            };
+            at.extend(states);
         }
         // An unclosed region on a returning path remains conservative. Closed loops are checked
         // at their state merges and at every repeated boundary.
-        let exit_state = self.cx.block(exit).arguments()[0];
-        if !matches!(states.get(&exit_state).copied().unwrap_or(DEAD), 0 | DEAD) {
+        if is_live_at(cx, entry_state, &events, &dead, reached)
+            || is_dead_at(cx, entry_state, &events, &live, reached)
+        {
             return (false, false);
         }
         (true, does_not_escape)
@@ -333,7 +403,7 @@ impl Selector<'_> {
 
     /// Do not allocate storage for objects referenced only by markers.
     pub(super) fn discard_unused_lifetimes(&mut self) {
-        let mut used = crate::hash::HashSet::default();
+        let mut used = HashSet::default();
         let mut markers = Vec::new();
         for block in self.function.blocks(self.cx).to_vec() {
             for operation in self.cx.block(block).operations().to_vec() {

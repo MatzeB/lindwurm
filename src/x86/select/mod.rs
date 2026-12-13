@@ -120,6 +120,9 @@ pub struct Selector<'a> {
     pub latency_folds: HashMap<OperationId, crate::hash::HashSet<ValueId>>,
     /// The frame slot of each static alloca, by index in `slots`.
     alloca_slots: HashMap<OperationId, usize>,
+    /// The states of the source that its entry reaches, once an alloca needs them
+    /// (`lifetime::reachable_states`).
+    source_states: std::cell::OnceCell<crate::hash::HashSet<ValueId>>,
     /// The incoming argument slot at each offset from the stack pointer of the entry, by offset
     /// and size: one slot for the load of an argument and the store of a tail call forwarding
     /// stack arguments there ([`Selector::incoming_slot`]).
@@ -477,6 +480,7 @@ impl<'a> Selector<'a> {
             pool_entries: Vec::new(),
             divrem_pairs,
             aggregate_parts: HashMap::default(),
+            source_states: std::cell::OnceCell::new(),
             invoke_result_slots: HashMap::default(),
             state_substitutes: Vec::new(),
             asm_gotos: Vec::new(),
