@@ -84,7 +84,7 @@ impl Selector<'_> {
     }
 
     /// The scalar that `insert` puts into lane 0, in every lane of a YMM register.
-    fn broadcast(
+    pub(super) fn broadcast(
         &mut self,
         block: crate::ir::BlockId,
         insert: ValueId,

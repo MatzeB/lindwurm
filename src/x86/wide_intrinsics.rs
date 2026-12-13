@@ -233,6 +233,7 @@ pub fn split_wide_intrinsic(
         &immediates,
         false,
         None,
+        None,
     )?;
     Ok(())
 }
@@ -307,12 +308,13 @@ pub fn split_lane_local_ymm(
     {
         return Err(invalid());
     }
-    split_into_halves(cx, call, narrow, 2, &[], false, None)?;
+    split_into_halves(cx, call, narrow, 2, &[], false, None, None)?;
     Ok(true)
 }
 
 /// Replace `call` by two of `name` on the halves of its `arity` vector operands, its
 /// `immediates` unchanged or, with `drop_rest`, left out, and join their results.
+#[allow(clippy::too_many_arguments)] // Python's `_split_into_halves`.
 fn split_into_halves(
     cx: &mut RewriteContext<'_, ()>,
     call: OperationId,
@@ -321,6 +323,7 @@ fn split_into_halves(
     immediates: &[LlvmType],
     drop_rest: bool,
     rest: Option<&[ValueId]>,
+    vector_form: Option<&[LlvmType]>,
 ) -> Result<(OperationId, OperationId), String> {
     let arguments = matchers::call_arguments(cx.context, call);
     let vectors = &arguments[..arity];
@@ -346,9 +349,10 @@ fn split_into_halves(
         .iter()
         .map(|&vector| half_of(&matchers::value_type(cx.context, vector)))
         .collect::<Result<Vec<_>, _>>()?;
+    let form = vector_form.unwrap_or(&halves_of);
     let signature = LlvmType::Function {
         result: Box::new(half.clone()),
-        parameters: halves_of.iter().chain(immediates).cloned().collect(),
+        parameters: form.iter().chain(immediates).cloned().collect(),
         variadic: false,
     };
     let mut properties = matchers::generic(cx.context, call).clone();
@@ -367,6 +371,13 @@ fn split_into_halves(
             let count = lanes_of(piece);
             let start = if upper { count } else { 0 };
             operands.push(shuffle(cx, block, (vector, poison), piece, count, start));
+        }
+        // VCVTPH2PS's 128-bit form reads only the low half of its register operand, but the
+        // intrinsic takes eight input lanes.
+        for (operand, ty) in operands.iter_mut().zip(form) {
+            if *ty != matchers::value_type(cx.context, *operand) {
+                *operand = pad_half(cx, block, *operand, ty)?;
+            }
         }
         operands.extend_from_slice(selector);
         if let Some(input) = state {
@@ -396,6 +407,19 @@ fn split_into_halves(
     }
     replace_pure(cx.context, call, combined);
     Ok((calls[0], calls[1]))
+}
+
+/// `piece`, half of a vector of type `ty`, with poison above it.
+fn pad_half(
+    cx: &mut RewriteContext<'_, ()>,
+    block: BlockId,
+    piece: ValueId,
+    ty: &LlvmType,
+) -> Result<ValueId, String> {
+    let half = half_of(ty)?;
+    assert_eq!(half, matchers::value_type(cx.context, piece));
+    let poison = build_poison(cx.context, cx.function, &half);
+    Ok(shuffle(cx, block, (piece, poison), ty, lanes_of(ty), 0))
 }
 
 fn lanes_of(ty: &LlvmType) -> u64 {
@@ -505,6 +529,7 @@ fn split_simd(
         &immediates,
         false,
         rest.as_deref(),
+        Some(&narrower_arguments[..arity]),
     )?;
     split_simd(cx, first, widest)?;
     split_simd(cx, second, widest)

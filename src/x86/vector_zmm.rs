@@ -416,7 +416,15 @@ impl X86VectorLegalization {
             if widest >= 512 {
                 wide = true;
                 if !(zmm_operation(cx, operation, &self.features)
-                    || required && super::vector_ymm::abi_boundary(cx, operation)
+                    || required
+                        && (super::vector_ymm::abi_boundary(cx, operation)
+                            // Only the sign extensions are rewritten. They materialize their
+                            // masks with chunk-local compares.
+                            || super::vector_actions::mask_compare(
+                                cx,
+                                operation,
+                                &self.features,
+                            ))
                     || zmm.narrow_lanes(cx, operation).is_some()
                     || rejects(&zmm, cx, operation))
                 {
@@ -475,8 +483,14 @@ fn whole_zmm_intrinsic(
     }
     let name = cx.callee_name(operation).unwrap_or_default();
     super::vector_policy::truncating_store(&name).is_some()
-        || super::simd_intrinsics::simd_intrinsic(&name)
-            .is_some_and(|intrinsic| intrinsic.bits == 512 && intrinsic.narrower.is_none())
+        || super::simd_intrinsics::simd_intrinsic(&name).is_some_and(|intrinsic| {
+            intrinsic.bits == 512
+                && intrinsic
+                    .narrower
+                    .as_deref()
+                    .and_then(super::simd_intrinsics::simd_intrinsic)
+                    .is_none_or(|narrower| !narrower.supported(features))
+        })
 }
 
 /// Whether a wide vector is consumed exclusively by scalar lane stores (Python

@@ -2242,7 +2242,10 @@ impl Selector<'_> {
     ) -> Result<Selected> {
         let (_, element) = vector_shape(ty).ok_or("not a vector")?;
         let width = element_bits(element)?;
-        let floating = matches!(element, LlvmType::Float | LlvmType::Double);
+        let floating = matches!(
+            element,
+            LlvmType::Half | LlvmType::BFloat | LlvmType::Float | LlvmType::Double
+        );
         if let Some(index) = index.filter(|&i| i > 0 && !floating) {
             // pextrw (SSE2) and pextrb/d/q (SSE4.1) take the lane directly.
             let sse41 = self.policy.features.contains(FeatureSSE41);

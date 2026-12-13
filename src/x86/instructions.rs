@@ -125,11 +125,13 @@ pub enum OperandSpec {
         /// describes (Python's `OMITTED_RESULTS`); the verifier requires every other result.
         omissible: bool,
     },
-    /// An immediate of `bits` bits; a symbolic one may be the address of a symbol instead.
+    /// An immediate of `bits` bits; a symbolic one may be the address of a symbol instead, and a
+    /// `rounding` one is an embedded rounding mode (`{rn-sae}`).
     Immediate {
         name: &'static str,
         bits: u8,
         symbolic: bool,
+        rounding: bool,
     },
     /// A memory address of `bits` bits accessed, -1 for any size.
     Address {
@@ -375,6 +377,15 @@ pub mod spec {
             name,
             bits,
             symbolic: false,
+            rounding: false,
+        }
+    }
+    pub const fn rounding(name: &'static str) -> OperandSpec {
+        OperandSpec::Immediate {
+            name,
+            bits: 2,
+            symbolic: false,
+            rounding: true,
         }
     }
     pub const fn sym(name: &'static str, bits: u8) -> OperandSpec {
@@ -382,6 +393,7 @@ pub mod spec {
             name,
             bits,
             symbolic: true,
+            rounding: false,
         }
     }
     pub const fn mem(name: &'static str, bits: i16) -> OperandSpec {

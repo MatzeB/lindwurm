@@ -23,7 +23,12 @@
 //! - `TwoTables`: VPERMT2B to VPERMT2PD, lanes of two vectors by the indices between them, or
 //!   VPERMI2*, which overwrites the indices instead of the first vector.
 //! - `Direct`: the instruction `op` itself on the arguments in their order: VFMADDSUB213,
-//!   VDPBF16PS, VCVTNE2PS2BF16.
+//!   VDPBF16PS, VCVTNE2PS2BF16, the dot products of VNNI.
+//! - `BinarySae`: 512-bit VMINP*/VMAXP* of the two arguments, whose third is 4, or 8 to suppress
+//!   exceptions (`{sae}`).
+//! - `MaskedEvex`: an instruction of [`masked_evex_forms()`] on the source or sources and its
+//!   immediate, then the pass-through, the mask and a rounding control: 4 for the current mode, 8
+//!   for `{sae}`, or with a rounding mode in the low two bits.
 //! - `Shift`: a shift of all lanes by the count in the low quadword of an XMM register; the
 //!   256-bit forms take their count in an XMM register too.
 //! - `ShiftImmediate`: the same by an i32: a constant is the immediate, any other value moves
@@ -51,6 +56,8 @@ pub enum SimdKind {
     Test,
     ScalarUnary,
     BinaryImmediate,
+    BinarySae,
+    MaskedEvex,
     Direct,
     TwoTables,
 }
@@ -74,6 +81,53 @@ pub struct SimdIntrinsic {
     pub narrower: Option<String>,
 }
 
+impl SimdIntrinsic {
+    /// Whether `features` have the instruction.
+    pub fn supported(&self, features: &Features) -> bool {
+        features.contains(self.feature) && (!self.vl || features.contains(FeatureVLX))
+    }
+}
+
+/// The forms of a `MaskedEvex` intrinsic's instruction: unmasked and merging, with SAE or an
+/// embedded rounding mode, and with the source in memory.
+pub struct MaskedEvexForms {
+    pub plain: Opcode,
+    pub merge: Opcode,
+    pub sae: Option<Opcode>,
+    pub sae_merge: Option<Opcode>,
+    pub memory: Option<Opcode>,
+    pub merge_memory: Option<Opcode>,
+}
+
+/// The forms of the instruction `plain` of a `MaskedEvex` intrinsic (Python's
+/// `MASKED_EVEX_FORMS`): `VGETEXPPSZr` has `rk`, `rb`, `rbk`, `m` and `mk`, and `VMINSHZrr_Int`
+/// those of registers only.
+pub fn masked_evex_forms(plain: Opcode) -> MaskedEvexForms {
+    let name = plain.name();
+    let (stem, suffix) = match name.strip_suffix("_Int") {
+        Some(stem) => (stem, "_Int"),
+        None => (name, ""),
+    };
+    let form = |stem: &str, more: &str| op(&format!("{stem}{more}{suffix}"));
+    let registers_only = [VCVTPS2PHZrr, VPMOVSDBZrr].contains(&plain) || !suffix.is_empty();
+    let rounds = ![VCVTPS2PHZrr, VPMOVSDBZrr, VRCPPHZr, VRSQRTPHZr].contains(&plain);
+    let memory = (!registers_only).then(|| {
+        let (base, kind) = [("rri", "rmi"), ("rr", "rm"), ("r", "m")]
+            .into_iter()
+            .find_map(|(register, memory)| Some((stem.strip_suffix(register)?, memory)))
+            .expect("a register form");
+        format!("{base}{kind}")
+    });
+    MaskedEvexForms {
+        plain,
+        merge: form(stem, "k"),
+        sae: rounds.then(|| form(stem, "b")),
+        sae_merge: rounds.then(|| form(stem, "bk")),
+        memory: memory.as_deref().map(|stem| form(stem, "")),
+        merge_memory: memory.as_deref().map(|stem| form(stem, "k")),
+    }
+}
+
 type FeatureName = (Feature, &'static str);
 const SSE2: FeatureName = (FeatureSSE2, "sse2");
 const SSE3: FeatureName = (FeatureSSE3, "sse3");
@@ -86,6 +140,9 @@ const F16C: FeatureName = (FeatureF16C, "f16c");
 const AVX512BW: FeatureName = (FeatureBWI, "avx512bw");
 const AVX512VBMI: FeatureName = (FeatureVBMI, "avx512vbmi");
 const AVX512BF16: FeatureName = (FeatureBF16, "avx512bf16");
+const AVX512FP16: FeatureName = (FeatureFP16, "avx512fp16");
+/// VNNI implies AVX-512F.
+const AVX512VNNI: FeatureName = (FeatureVNNI, "avx512vnni");
 const SSE: FeatureName = (FeatureSSE1, "sse");
 const AVX512VL: FeatureName = (FeatureVLX, "avx512vl");
 const AVX512DQ: FeatureName = (FeatureDQI, "avx512dq");
@@ -120,6 +177,7 @@ fn element(letter: &str) -> LlvmType {
         "q" => int(64),
         "ps" => LlvmType::Float,
         "pd" => LlvmType::Double,
+        "ph" => LlvmType::Half,
         _ => unreachable!("an element letter"),
     }
 }
@@ -127,6 +185,7 @@ fn element(letter: &str) -> LlvmType {
 fn vector(element: LlvmType, bits: u32) -> LlvmType {
     let width = match element {
         LlvmType::Integer(width) => width,
+        LlvmType::Half => 16,
         LlvmType::Float => 32,
         _ => 64,
     };
@@ -216,6 +275,7 @@ impl Table {
                 "avx512bw" => "avx512bw and avx512vl",
                 "avx512vbmi" => "avx512vbmi and avx512vl",
                 "avx512bf16" => "avx512bf16 and avx512vl",
+                "avx512fp16" => "avx512fp16 and avx512vl",
                 _ => unreachable!("an AVX-512 feature"),
             };
         }
@@ -315,7 +375,7 @@ fn build_table() -> Table {
         vec![vector(LlvmType::Float, 128)],
         None,
     );
-    t.add(
+    t.add_narrowing(
         "avx.cvt.ps2dq.256",
         SimdKind::Convert,
         VCVTPS2DQYrr,
@@ -324,6 +384,7 @@ fn build_table() -> Table {
         vector(int(32), 256),
         vec![vector(LlvmType::Float, 256)],
         None,
+        Some("sse2.cvtps2dq"),
     );
     t.add_narrowing(
         "avx512.mask.cvtps2dq.512",
@@ -344,7 +405,7 @@ fn build_table() -> Table {
     // F16C: `half` bits to `float` lanes, the 128-bit form from the low four of eight
     // (`x86/half_conversions.rs` names these, as LLVM once did).
     for (bits, op) in [(128, VCVTPH2PSrr), (256, VCVTPH2PSYrr)] {
-        t.add(
+        t.add_narrowing(
             &format!("vcvtph2ps.{bits}"),
             SimdKind::Convert,
             op,
@@ -353,6 +414,7 @@ fn build_table() -> Table {
             vector(LlvmType::Float, bits),
             vec![vector(int(16), 128)],
             None,
+            (bits == 256).then_some("vcvtph2ps.128"),
         );
     }
     t.add_narrowing(
@@ -386,6 +448,7 @@ fn build_table() -> Table {
     }
     t.intrinsics_of_immintrin();
     t.masked_conversions();
+    t.evex_intrinsics();
     // Packs: signed words to signed or unsigned bytes, dwords to words.
     for (stem, op, from, to, feature) in [
         ("packsswb", PACKSSWBrr, 16, 8, SSE2),
@@ -1175,6 +1238,160 @@ impl Table {
         }
     }
 
+    /// The 512-bit shifts by a common count, minima and maxima, the masked operations with their
+    /// rounding controls, and the dot products of bytes and words.
+    fn evex_intrinsics(&mut self) {
+        // EVEX packed shifts with a common count, either in an XMM register or an immediate. Qword
+        // arithmetic right shift has no VEX form.
+        for (kind, forms) in [
+            ("psll", [VPSLLWZrr, VPSLLDZrr, VPSLLQZrr]),
+            ("psrl", [VPSRLWZrr, VPSRLDZrr, VPSRLQZrr]),
+            ("psra", [VPSRAWZrr, VPSRADZrr, VPSRAQZrr]),
+        ] {
+            for (letter, opcode) in ["w", "d", "q"].into_iter().zip(forms) {
+                let data = vector(element(letter), 512);
+                let feature = if letter == "w" { AVX512BW } else { AVX512F };
+                for (suffix, kind_of, count) in [
+                    ("", SimdKind::Shift, vector(element(letter), 128)),
+                    ("i", SimdKind::ShiftImmediate, int(32)),
+                ] {
+                    self.add(
+                        &format!("avx512.{kind}{suffix}.{letter}.512"),
+                        kind_of,
+                        opcode,
+                        512,
+                        feature,
+                        data.clone(),
+                        vec![data.clone(), count],
+                        None,
+                    );
+                }
+            }
+        }
+        for stem in ["max", "min"] {
+            for p in ["ps", "pd", "ph"] {
+                let data = vector(element(p), 512);
+                let (family, feature) = if p == "ph" {
+                    ("avx512fp16", AVX512FP16)
+                } else {
+                    ("avx512", AVX512F)
+                };
+                let name = format!("V{}{}", stem.to_uppercase(), p.to_uppercase());
+                self.add(
+                    &format!("{family}.{stem}.{p}.512"),
+                    SimdKind::BinarySae,
+                    op(&format!("{name}Zrr")),
+                    512,
+                    feature,
+                    data.clone(),
+                    vec![data.clone(), data, int(32)],
+                    None,
+                );
+            }
+            for bits in [128, 256] {
+                let data = vector(LlvmType::Half, bits);
+                self.add_evex(
+                    &format!("avx512fp16.{stem}.ph.{bits}"),
+                    SimdKind::Direct,
+                    (&format!("V{}PH", stem.to_uppercase()), "rr"),
+                    bits,
+                    AVX512FP16,
+                    data.clone(),
+                    vec![data.clone(), data],
+                );
+            }
+        }
+        let (half, float, double) = (LlvmType::Half, LlvmType::Float, LlvmType::Double);
+        for (name, opcode, source, result) in [
+            ("rndscale.ps", VRNDSCALEPSZrri, &float, &float),
+            ("rndscale.pd", VRNDSCALEPDZrri, &double, &double),
+            ("getexp.ps", VGETEXPPSZr, &float, &float),
+            ("getexp.pd", VGETEXPPDZr, &double, &double),
+            ("getmant.ps", VGETMANTPSZrri, &float, &float),
+            ("getmant.pd", VGETMANTPDZrri, &double, &double),
+            ("vcvtps2ph", VCVTPS2PHZrr, &float, &int(16)),
+            ("pmovs.db", VPMOVSDBZrr, &int(32), &int(8)),
+            ("vcvtph2psx", VCVTPH2PSXZrr, &half, &float),
+            ("rcp.ph", VRCPPHZr, &half, &half),
+            ("rsqrt.ph", VRSQRTPHZr, &half, &half),
+            ("rndscale.ph", VRNDSCALEPHZrri, &half, &half),
+            ("scalef.ps", VSCALEFPSZrr, &float, &float),
+            ("scalef.pd", VSCALEFPDZrr, &double, &double),
+            ("scalef.ph", VSCALEFPHZrr, &half, &half),
+            ("vcvtps2phx", VCVTPS2PHXZrr, &float, &half),
+        ] {
+            let (family, feature) = if *source == half || *result == half {
+                ("avx512fp16", AVX512FP16)
+            } else {
+                ("avx512", AVX512F)
+            };
+            let count = if name == "vcvtph2psx" {
+                16
+            } else {
+                lane_count(&vector(source.clone(), 512))
+            };
+            let data = lanes(source.clone(), count);
+            let out = lanes(result.clone(), count);
+            let mut arguments = vec![data.clone()];
+            if name.starts_with("scalef.") {
+                arguments.push(data);
+            }
+            if name.starts_with("rndscale.")
+                || name.starts_with("getmant.")
+                || opcode == VCVTPS2PHZrr
+            {
+                arguments.push(int(32));
+            }
+            arguments.extend([out.clone(), int(count as u32)]);
+            if masked_evex_forms(opcode).sae.is_some() {
+                arguments.push(int(32));
+            }
+            self.add(
+                &format!("{family}.mask.{name}.512"),
+                SimdKind::MaskedEvex,
+                opcode,
+                512,
+                feature,
+                out,
+                arguments,
+                None,
+            );
+        }
+        // Scalar-half min/max carry the upper lanes of the first source.
+        for (name, opcode) in [("min", VMINSHZrr_Int), ("max", VMAXSHZrr_Int)] {
+            let data = vector(LlvmType::Half, 128);
+            self.add(
+                &format!("avx512fp16.mask.{name}.sh.round"),
+                SimdKind::MaskedEvex,
+                opcode,
+                128,
+                AVX512FP16,
+                data.clone(),
+                vec![data.clone(), data.clone(), data, int(8), int(32)],
+                None,
+            );
+        }
+        for (name, opcode, input) in [
+            ("vpdpbusd", VPDPBUSDZrr, 8),
+            ("vpdpbusds", VPDPBUSDSZrr, 8),
+            ("vpdpwssd", VPDPWSSDZrr, 16),
+            ("vpdpwssds", VPDPWSSDSZrr, 16),
+        ] {
+            let data = vector(int(32), 512);
+            let input = vector(int(input), 512);
+            self.add(
+                &format!("avx512.{name}.512"),
+                SimdKind::Direct,
+                opcode,
+                512,
+                AVX512VNNI,
+                data.clone(),
+                vec![data, input.clone(), input],
+                None,
+            );
+        }
+    }
+
     /// A masked AVX-512 lane conversion (Python's `_masked`): `(source, passthru, mask[, i32
     /// rounding])`, of `prefix` and `name`.
     #[allow(clippy::too_many_arguments)] // Python's keyword arguments
@@ -1441,8 +1658,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_table_has_its_286_calls() {
-        assert_eq!(build().len(), 286);
+    fn the_table_has_its_336_calls() {
+        assert_eq!(build().len(), 336);
         assert_eq!(table().rounds.len(), 17);
         let pack = simd_intrinsic("llvm.x86.avx2.packuswb").unwrap();
         assert_eq!(

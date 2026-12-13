@@ -1161,6 +1161,15 @@ impl<'a> Emitter<'a> {
                     self.block_label(outs[0])?.into()
                 }
                 OperandSpec::CallTarget { .. } => self.call_target_op(operation, opcode, name)?,
+                OperandSpec::Immediate { rounding: true, .. } => {
+                    match field(cx, operation, opcode, name)? {
+                        PropValue::Int(0) => "{rn-sae}".into(),
+                        PropValue::Int(1) => "{rd-sae}".into(),
+                        PropValue::Int(2) => "{ru-sae}".into(),
+                        PropValue::Int(3) => "{rz-sae}".into(),
+                        _ => return Err(format!("{} without a rounding mode", opcode.name())),
+                    }
+                }
                 OperandSpec::Immediate { symbolic, .. } => {
                     self.immediate_op(operation, opcode, name, *symbolic)?
                 }

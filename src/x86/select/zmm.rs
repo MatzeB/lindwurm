@@ -40,7 +40,23 @@ impl Selector<'_> {
             && matchers::int_constant(self.cx, matchers::input_value(self.cx, a, 2))
                 .is_some_and(|c| *c == 0.into())
         {
-            return Ok(Selected::Value(self.broadcast_zmm(block, a, &ty)?));
+            // A lane-zero insert can feed splats of several result widths. The insert selects
+            // this path, but does not set the result class.
+            let (_, element) = vector_shape(&ty).ok_or("not a vector")?;
+            let bits = element_bits(element)? as usize * mask.len();
+            if bits == 256 {
+                return Ok(Selected::Value(self.broadcast(block, a, &ty)?));
+            }
+            let wide = self.broadcast_zmm(block, a, &ty)?;
+            if bits == 512 {
+                return Ok(Selected::Value(wide));
+            }
+            let extract = self.build(
+                MachineBuilder::new(VEXTRACTI32X4Zrri, block)
+                    .reg("src1", wide)
+                    .imm("idx", 0),
+            )?;
+            return Ok(Selected::Value(extract.result("dst")));
         }
         if let Some(unit) = crate::x86::vector_policy::zmm_unit_broadcast(
             self.cx,
@@ -1189,7 +1205,12 @@ impl Selector<'_> {
     /// register, `kmovw` for up to 16 lanes, which needs no DQ, the integer's bits above those
     /// lanes left as they come. Scalar legalization has put an i8 or i16 into a 32-bit register
     /// (Python's `_integer_mask`).
-    fn integer_mask(&mut self, block: BlockId, mask: ValueId, lanes: u32) -> Result<ValueId> {
+    pub(super) fn integer_mask(
+        &mut self,
+        block: BlockId,
+        mask: ValueId,
+        lanes: u32,
+    ) -> Result<ValueId> {
         let movement = match lanes {
             8 | 16 => KMOVWkr,
             32 => KMOVDkr,

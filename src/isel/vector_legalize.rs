@@ -524,12 +524,18 @@ impl<'p> Legalizer<'p> {
                 let args = cx.call_arguments(operation);
                 if target.starts_with("llvm.vector.reduce.") {
                     let kind = target.split('.').nth(3).unwrap_or("");
-                    if ![
-                        "add", "mul", "and", "or", "xor", "smax", "smin", "umax", "umin",
-                    ]
-                    .contains(&kind)
-                        || args.len() != 1
-                    {
+                    let supported = if float_minmax_reduction(kind).is_some() {
+                        matches!(
+                            cx.value_type(cx.result(operation)),
+                            LlvmType::Float | LlvmType::Double
+                        )
+                    } else {
+                        [
+                            "add", "mul", "and", "or", "xor", "smax", "smin", "umax", "umin",
+                        ]
+                        .contains(&kind)
+                    };
+                    if !supported || args.len() != 1 {
                         return Some(format!("Cannot scalarize vector reduction {target}"));
                     }
                 } else if lane_intrinsic(&target).is_some() {
@@ -1390,7 +1396,9 @@ fn zero_of(ty: &LlvmType) -> Const {
     match ty {
         LlvmType::Vector { .. } => Const::Text(ty.clone(), "zeroinitializer".into()),
         LlvmType::Pointer { .. } => Const::Null(ty.clone()),
-        LlvmType::Float | LlvmType::Double => Const::Float(ty.clone(), "0x0p+0".into()),
+        LlvmType::Half | LlvmType::BFloat | LlvmType::Float | LlvmType::Double => {
+            Const::Float(ty.clone(), "0x0p+0".into())
+        }
         _ => Const::Int(ty.clone(), BigInt::from(0)),
     }
 }
@@ -2048,6 +2056,7 @@ fn regroups(cx: &RewriteContext<'_, ()>, source: ValueId, ty: &LlvmType) -> bool
 fn size_in_bits(cx: &RewriteContext<'_, ()>, ty: &LlvmType) -> u32 {
     match ty {
         LlvmType::Integer(bits) => *bits,
+        LlvmType::Half | LlvmType::BFloat => 16,
         LlvmType::Float => 32,
         LlvmType::Double => 64,
         LlvmType::Pointer { address_space } => {
@@ -2938,6 +2947,10 @@ impl Legalizer<'_> {
                         &[accumulated, lane],
                         false,
                     );
+                } else if let Some(stem) = float_minmax_reduction(&kind) {
+                    let block = cx.block_of(operation);
+                    accumulated =
+                        super::expand::float_minmax(cx, block, stem, &ty, accumulated, lane);
                 } else {
                     let op = match kind.as_str() {
                         "add" => GenericOp::Add,
@@ -3453,6 +3466,16 @@ impl Legalizer<'_> {
                 cx.context.invalidate_operation(load);
             }
         }
+    }
+}
+
+/// The scalar operation of a floating-point minimum or maximum reduction (Python's
+/// `_FLOAT_MINMAX_REDUCTIONS`).
+fn float_minmax_reduction(kind: &str) -> Option<&'static str> {
+    match kind {
+        "fmax" => Some("maxnum"),
+        "fmin" => Some("minnum"),
+        _ => None,
     }
 }
 

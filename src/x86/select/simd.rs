@@ -7,15 +7,15 @@
 //! An i32 shift count that is not a constant moves into an XMM register (`movd`), as in LLVM;
 //! PTEST and VTESTPS/PD give the condition of their flags as an i32, whose compare a branch or
 //! select reads as those flags.
-use super::vectors::vector_bits;
+use super::vectors::{vector_bits, vector_shape};
 use super::{Result, Selected, Selector};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, LlvmType};
 use crate::x86::builder::{Input, MachineBuilder};
-use crate::x86::features::{FeatureAVX, FeatureAVXNECONVERT, FeatureVLX};
+use crate::x86::features::{FeatureAVX, FeatureAVXNECONVERT};
 use crate::x86::instructions::*;
-use crate::x86::simd_intrinsics::{SimdIntrinsic, SimdKind, simd_intrinsic};
+use crate::x86::simd_intrinsics::{SimdIntrinsic, SimdKind, masked_evex_forms, simd_intrinsic};
 
 /// The VEX form that AVX-NE-CONVERT has of the intrinsic `name`.
 fn vex_form(name: &str) -> Option<Opcode> {
@@ -51,8 +51,7 @@ impl Selector<'_> {
         let intrinsic = simd_intrinsic(name).ok_or("not a SIMD intrinsic")?;
         let features = &self.policy.features;
         let mut op = intrinsic.op;
-        let mut supported = features.contains(intrinsic.feature)
-            && (!intrinsic.vl || features.contains(FeatureVLX));
+        let mut supported = intrinsic.supported(features);
         if !supported && let Some(vex) = vex_form(name) {
             op = vex;
             supported = features.contains(FeatureAVXNECONVERT);
@@ -110,16 +109,20 @@ impl Selector<'_> {
             hoist_inputs: Some(inputs),
             ..super::fold::Fold::default()
         };
-        let Some((load, address)) = self.foldable_vector_load_with(last, &fold)? else {
+        let memory = memory_form(op);
+        let found = match memory {
+            Some(_) => self.foldable_vector_load_with(last, &fold)?,
+            None => None,
+        };
+        let (Some(memory), Some((load, address))) = (memory, found) else {
             let mut builder = MachineBuilder::new(op, block);
             for (&spec, &value) in SPECS.iter().zip(sources) {
                 builder = builder.reg(spec, self.vector_input(value));
             }
             return Ok(self.build(builder)?.result("dst"));
         };
-        let op = memory_form(op).ok_or("an instruction without a memory form")?;
         let state = self.state_input(load);
-        let mut builder = MachineBuilder::new(op, block).state(Input::Later(state));
+        let mut builder = MachineBuilder::new(memory, block).state(Input::Later(state));
         for (&spec, &value) in SPECS.iter().zip(registers) {
             builder = builder.reg(spec, self.vector_input(value));
         }
@@ -129,6 +132,142 @@ impl Selector<'_> {
             load,
             Selected::Value(built.state().expect("the memory form's state")),
         );
+        Ok(built.result("dst"))
+    }
+
+    /// A merging or unmasked EVEX instruction and its optional SAE or rounding mode.
+    fn simd_masked_evex(
+        &mut self,
+        call: OperationId,
+        intrinsic: &SimdIntrinsic,
+        arguments: &[ValueId],
+    ) -> Result<ValueId> {
+        let block = self.parent(call);
+        let forms = masked_evex_forms(intrinsic.op);
+        let mut tail = arguments.iter().copied();
+        let mut next = || tail.next().ok_or("a missing argument");
+        let mut source = next()?;
+        let mut other = None;
+        let mut immediate = None;
+        let second = forms.plain.info().operands().iter().find(|spec| {
+            matches!(
+                spec,
+                OperandSpec::ReadRegister { name: "src2", .. }
+                    | OperandSpec::Immediate { name: "src2", .. }
+            )
+        });
+        match second {
+            Some(OperandSpec::ReadRegister { .. }) => {
+                other = Some(std::mem::replace(&mut source, next()?))
+            }
+            Some(_) => {
+                let value = matchers::int_constant(self.cx, next()?)
+                    .ok_or("Expected a constant AVX-512 immediate")?;
+                let low = value & num_bigint::BigInt::from(0xFF);
+                immediate = Some(i128::try_from(low).expect("a byte"));
+            }
+            None => {}
+        }
+        let (passthrough, mask) = (next()?, next()?);
+        let mode = match tail.next() {
+            None => Some(4),
+            Some(control) => {
+                matchers::int_constant(self.cx, control).and_then(|mode| u8::try_from(mode).ok())
+            }
+        };
+        let mode = mode
+            .filter(|mode| [4, 8, 9, 10, 11].contains(mode))
+            .ok_or("Invalid AVX-512 rounding control")?;
+        let (lanes, _) = vector_shape(&intrinsic.result).ok_or("a vector result")?;
+        let every = (num_bigint::BigInt::from(1) << lanes) - 1;
+        let masked =
+            matchers::int_constant(self.cx, mask).is_none_or(|bits| (bits & &every) != every);
+        let (opcode, memory) = match (mode != 4, masked) {
+            (true, true) => (forms.sae_merge, None),
+            (true, false) => (forms.sae, None),
+            (false, true) => (Some(forms.merge), forms.merge_memory),
+            (false, false) => (Some(forms.plain), forms.memory),
+        };
+        let rounds = |opcode: Opcode| {
+            opcode
+                .info()
+                .operands()
+                .iter()
+                .any(|spec| matches!(spec, OperandSpec::Immediate { rounding: true, .. }))
+        };
+        let mut opcode = opcode
+            .filter(|&opcode| [4, 8].contains(&mode) || rounds(opcode))
+            .ok_or("AVX-512 instruction has no requested rounding form")?;
+        let fold = super::fold::Fold {
+            hoist_consumer: Some(call),
+            ..super::fold::Fold::default()
+        };
+        let mut found = None;
+        if let Some(memory) = memory {
+            found = self.foldable_vector_load_with(source, &fold)?;
+            if found.is_some() {
+                opcode = memory;
+            }
+        }
+        let mut builder = MachineBuilder::new(opcode, block);
+        if rounds(opcode) {
+            builder = builder.imm("rc", i128::from(mode & 3));
+        } else if let Some(immediate) = immediate {
+            builder = builder.imm("src2", immediate);
+        }
+        if let Some((load, _)) = &found {
+            let state = self.state_input(*load);
+            builder = builder.state(Input::Later(state));
+        }
+        if masked {
+            builder = builder
+                .reg("src0", self.vector_input(passthrough))
+                .reg("mask", Input::Empty);
+        }
+        // The last source: `src` of an instruction that has no other operand, else `src1`.
+        let name = if let Some(other) = other {
+            builder = builder.reg("src1", self.vector_input(other));
+            "src2"
+        } else if opcode.info().operands().iter().any(|spec| {
+            matches!(
+                spec,
+                OperandSpec::ReadRegister { name: "src", .. }
+                    | OperandSpec::Address { name: "src", .. }
+            )
+        }) {
+            "src"
+        } else {
+            "src1"
+        };
+        builder = match &found {
+            None => builder.reg(name, self.vector_input(source)),
+            Some((_, address)) => self.with_address(builder, name, address, false)?,
+        };
+        let mut built = builder.build(self.cx)?;
+        if masked {
+            // In the operands' order: the state and the pass-through, the mask, the sources.
+            let mask_operand = built.empty[0];
+            let position = |selector: &Self, operand| {
+                let operands = selector.cx.operation(built.op).operands();
+                operands.iter().position(|&o| o == operand)
+            };
+            let at = position(self, mask_operand);
+            let before = built
+                .pending
+                .iter()
+                .take_while(|pending| position(self, pending.operand) < at)
+                .count();
+            let rest = built.pending.split_off(before);
+            self.resolve(&built)?;
+            let register = self.integer_mask(block, mask, lanes as u32)?;
+            self.cx.set_operand(mask_operand, Some(register));
+            built.pending = rest;
+        }
+        self.resolve(&built)?;
+        if let Some((load, _)) = found {
+            let state = built.state().expect("the memory form's state");
+            self.map_state(load, Selected::Value(state));
+        }
         Ok(built.result("dst"))
     }
 
@@ -219,6 +358,22 @@ impl Selector<'_> {
                 );
                 Ok(built.result("dst"))
             }
+            SimdKind::MaskedEvex => self.simd_masked_evex(call, intrinsic, &arguments),
+            SimdKind::BinarySae => {
+                let (a, b, control) = (arguments[0], arguments[1], arguments[2]);
+                let mode = matchers::int_constant(self.cx, control);
+                match mode.and_then(|mode| u8::try_from(mode).ok()) {
+                    Some(4) => self.simd_direct(call, op, &[a, b]),
+                    Some(8) => {
+                        let name = format!("{}b", op.name());
+                        let op = Opcode::by_name(&name).expect("the form with SAE");
+                        let (a, b) = (self.vector_input(a), self.vector_input(b));
+                        let builder = MachineBuilder::new(op, block).reg("src1", a).reg("src2", b);
+                        Ok(self.build(builder)?.result("dst"))
+                    }
+                    _ => Err(format!("{name} needs rounding control 4 or 8")),
+                }
+            }
             SimdKind::Direct => self.simd_direct(call, op, &arguments),
             SimdKind::TwoTables => {
                 let (first, indices, second) = (arguments[0], arguments[1], arguments[2]);
@@ -287,6 +442,7 @@ impl Selector<'_> {
                 )?;
                 Ok(built.result("dst"))
             }
+            SimdKind::Shift if intrinsic.bits == 512 => self.simd_direct(call, op, &arguments),
             SimdKind::Shift => self.vector_binary(block, op, arguments[0], arguments[1]),
             SimdKind::ShiftImmediate => {
                 let (a, count) = (arguments[0], arguments[1]);
@@ -296,6 +452,15 @@ impl Selector<'_> {
                     let low = constant & num_bigint::BigInt::from(0xFFFF_FFFFu32);
                     let immediate = low.min(num_bigint::BigInt::from(255));
                     let immediate = i128::try_from(immediate).expect("a byte");
+                    if intrinsic.bits == 512 {
+                        let stem = op.name().strip_suffix("rr").expect("a shift by a register");
+                        let op = Opcode::by_name(&format!("{stem}ri")).expect("its immediate form");
+                        let a = self.vector_input(a);
+                        let builder = MachineBuilder::new(op, block)
+                            .imm("src2", immediate)
+                            .reg("src1", a);
+                        return Ok(self.build(builder)?.result("dst"));
+                    }
                     return self.vector_unary(
                         block,
                         immediate_form(op),
@@ -305,6 +470,9 @@ impl Selector<'_> {
                     );
                 }
                 let moved = self.register_move(block, MOVDI2PDIrr, count)?;
+                if intrinsic.bits == 512 {
+                    return self.simd_direct(call, op, &[a, moved]);
+                }
                 self.vector_binary(block, op, a, moved)
             }
             SimdKind::Blend => {

@@ -313,6 +313,8 @@ def operand_types():
     imm = lambda bits: ("imm", bits)  # noqa: E731
     return {
         "ccode": ("cc",),
+        # An embedded rounding mode, the only immediate of two bits.
+        "AVX512RC": imm(2),
         "i8imm": imm(8), "i16imm": imm(16), "i32imm": imm(32), "i64imm": imm(64), "u8imm": imm(8),
         "i16u8imm": imm(8), "i32u8imm": imm(8), "i64u8imm": imm(8), "i64i32imm": imm(32),
         "i64i32imm_brtarget": ("call",),
@@ -539,7 +541,8 @@ def spec_to_python(spec) -> str:
             tied += ", omissible=True"
         return f"WriteRegister({name(spec[1])}, {spec[2]}, {constraint(spec[3])}{tied})"
     if kind == "imm":
-        return f"ImmediateOperand({py_str(spec[1])}, {spec[2]}{', symbolic=True' if spec[3] else ''})"
+        flag = ", symbolic=True" if spec[3] else ", rounding=True" if spec[2] == 2 else ""
+        return f"ImmediateOperand({py_str(spec[1])}, {spec[2]}{flag})"
     if kind == "address":
         cls = {"plain": "AddressOperand"}.get(spec[3], "AddressOperand")
         return f"{cls}({py_str(spec[1])}, {spec[2]})"
@@ -765,7 +768,7 @@ def check_instructions_against_python(data, py, supported, unsupported) -> None:
         theirs = py.OPERAND_TYPES[key]
         assert theirs.constructor == ctor[mine[0]], key
         if mine[0] in ("imm", "address", "br"):
-            assert theirs.extra_args == str(mine[1]), key
+            assert theirs.extra_args == str(mine[1]) + (", rounding=True" if mine == ("imm", 2) else ""), key
         if mine[0] == "address":
             assert theirs.property_type == kinds[mine[2]], key
     for name, instance, operands, flow, traits in supported:
@@ -814,6 +817,8 @@ def rust_spec(spec) -> str:
             return f"spec::wt({rust_str(spec[1])}, {spec[2]}, {rust_constraint(spec[3])}, {spec[4]})"
         return f"spec::wr({rust_str(spec[1])}, {spec[2]}, {rust_constraint(spec[3])})"
     if kind == "imm":
+        if spec[2] == 2:
+            return f"spec::rounding({rust_str(spec[1])})"
         return f"spec::{'sym' if spec[3] else 'imm'}({rust_str(spec[1])}, {spec[2]})"
     if kind == "address":
         if spec[3] == "plain":
