@@ -55,7 +55,7 @@ pub struct SSAConstruct {
     /// in the order of the first of them in its use list: the users a replacement looks at.
     feeds: HashMap<ValueId, Fed>,
     /// The use lists the replacements change, kept aside while they do (`DeferredUses`): for
-    /// one `drain`, or for all of [`Self::seal_blocks`].
+    /// one `drain`, or for all of [`Self::seal_all`].
     uses: Option<super::deferred_uses::DeferredUses>,
 }
 impl SSAConstruct {
@@ -242,19 +242,14 @@ impl SSAConstruct {
         self.pending.extend(incomplete);
         self.drain(context);
     }
-    /// Seal every block of the region, those not seen yet as they are.
+    /// Seal every block of the region, those not seen yet as they are. The use lists the trivial
+    /// arguments leave are written back once, at the end: a chain of arguments that become trivial
+    /// from its end moves the uses gathered so far at each step.
     pub fn seal_all<T: Clone, B>(&mut self, context: &mut Context<T, B>) {
         self.sealed = true;
-        let seen = self.seen.clone();
-        self.seal_blocks(context, &seen);
-    }
-    /// Seal `blocks` in order. The use lists the trivial arguments leave are written back once,
-    /// at the end: a chain of arguments that become trivial from its end moves the uses gathered
-    /// so far at each step. Between the seals nothing else may change the context.
-    pub fn seal_blocks<T: Clone, B>(&mut self, context: &mut Context<T, B>, blocks: &[BlockId]) {
-        assert!(self.uses.is_none(), "seal_blocks inside drain");
+        assert!(self.uses.is_none(), "seal_all inside drain");
         self.uses = Some(super::deferred_uses::DeferredUses::new());
-        for &block in blocks {
+        for block in self.seen.clone() {
             self.seal_predecessors(context, block);
         }
         self.uses.take().unwrap().finish(context);

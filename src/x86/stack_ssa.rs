@@ -6,8 +6,8 @@
 //! them together with the addresses when the provisional names become final.
 use crate::hash::{HashMap, HashSet};
 
-use crate::ir::OperationId;
 use crate::ir::ssa_construction::SSAConstruct;
+use crate::ir::{BlockId, OperationId};
 use crate::mir::{
     Context, FunctionProperty, MIFunction, OperationProperties, StackModel, Type, add_mi_operand,
     remove_mi_operands,
@@ -450,8 +450,7 @@ fn reconstruct_stack_contents(
     let contents_type = |function: &MIFunction, slot: usize| {
         Type::StackContents(function.stack_objects[slot].name.clone())
     };
-    let mut construct = SSAConstruct::new();
-    // A lazy read can reach every block and edge for each remaining slot. Frame layout can give
+    // Each remaining slot can need arguments in every block. Frame layout can give
     // these slots separate storage without contents SSA. This fallback is only for the large
     // cleanup graphs that produce those artificial contents ranges; other functions use
     // ordinary SSA.
@@ -474,31 +473,24 @@ fn reconstruct_stack_contents(
         }
     }
     let build_phis = (indices.len() - definitions.len()) * boundaries <= limit;
+    // The accesses that are left to contents SSA, per object (by its number), in order.
+    let mut modeled: Vec<Vec<&StackAccess>> = vec![Vec::new(); indices.len()];
     for access in accesses {
-        let operation = access.operation;
-        let ty = contents_type(function, access.slot);
         if let Some(&(_, definition)) = definitions.iter().find(|(slot, _)| *slot == access.slot) {
             if access.reads {
-                add_mi_operand(cx, operation, Some(definition), Some(ty));
+                let ty = contents_type(function, access.slot);
+                add_mi_operand(cx, access.operation, Some(definition), Some(ty));
             }
-            continue;
+        } else if build_phis {
+            modeled[numbers[&access.slot]].push(access);
         }
-        if !build_phis {
-            continue;
-        }
-        let block = block_of(cx, operation);
-        let index = numbers[&access.slot];
-        if access.reads || (access.writes && !access.full_write) {
-            let value = construct.read(cx, block, index, ty.clone());
-            add_mi_operand(cx, operation, Some(value), Some(ty.clone()));
-        }
-        if access.writes {
-            let result = cx.add_result(operation, ty);
-            construct.write(block, index, result);
+    }
+    for (&slot, accessed) in indices.iter().zip(&modeled) {
+        if !accessed.is_empty() {
+            construct_contents(cx, &contents_type(function, slot), accessed);
         }
     }
     if build_phis {
-        construct.seal_blocks(cx, &blocks);
         for &slot in &indices {
             function.stack_objects[slot].model = StackModel::ContentsSSA;
         }
@@ -508,6 +500,34 @@ fn reconstruct_stack_contents(
         }
     }
     Ok(())
+}
+
+/// Contents SSA of one object, in the blocks between its stores and loads.
+fn construct_contents(cx: &mut Context, ty: &Type, accesses: &[&StackAccess]) {
+    let mut construct = SSAConstruct::new();
+    let mut writers: HashSet<BlockId> = HashSet::default();
+    let mut readers: Vec<BlockId> = Vec::new();
+    for access in accesses {
+        let operation = access.operation;
+        let block = block_of(cx, operation);
+        if access.reads || (access.writes && !access.full_write) {
+            // The accesses come block by block; a block listed twice would do no harm.
+            if !writers.contains(&block) && readers.last() != Some(&block) {
+                readers.push(block);
+            }
+            let value = construct.read(cx, block, 0, ty.clone());
+            add_mi_operand(cx, operation, Some(value), Some(ty.clone()));
+        }
+        if access.writes {
+            writers.insert(block);
+            let result = cx.add_result(operation, ty.clone());
+            construct.write(block, 0, result);
+        }
+    }
+    if !readers.is_empty() {
+        construct.share_definitions(cx, &writers, &readers);
+    }
+    construct.seal_all(cx);
 }
 
 pub fn x86_reconstruct_stack_contents(
