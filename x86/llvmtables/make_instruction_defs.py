@@ -701,6 +701,20 @@ def adjust(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
         instance["Defs"] = []
         instance["mayStore"] = 1
 
+    # LRINT and LLRINT read the rounding mode and update FP exception
+    # flags. Order their conversions with the other environment effects.
+    for prefix in ("", "V"):
+        for precision in ("SS", "SD"):
+            for width in ("", "64"):
+                for form in ("rr", "Zrr"):
+                    name = f"{prefix}CVT{precision}2SI{width}{form}"
+                    if name in data:
+                        instance = data[name]
+                        instance["Uses"] = [
+                            use for use in instance["Uses"] if use["def"] != "MXCSR"
+                        ]
+                        instance["hasSideEffects"] = 1
+
     # LLVM leaves `ud2` an ordinary instruction and ends the block without a
     # terminator. Here it is what ends a block control never leaves.
     data["TRAP"]["isTerminator"] = 1

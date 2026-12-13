@@ -33,6 +33,7 @@ from ir.ir import Block, Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.calls import callee_name, callee_properties
 from isel.generic_build import (
     build_fconst,
     build_iconst,
@@ -44,6 +45,7 @@ from isel.generic_build import (
 )
 from isel.generic_ops import (
     BinOpProperties,
+    BuiltinCallProperties,
     CastProperties,
     CompareProperties,
     LoadProperties,
@@ -51,9 +53,9 @@ from isel.generic_ops import (
 )
 from isel.half_bits import HALF_TYPES, from_float, to_float
 from isel.rewrite import RewriteContext, RewriteRule
-from isel.rewrite_utils import replace_pure
+from isel.rewrite_utils import declare_function, replace_pure
 from llvm_ir.float_format import FORMATS, convert
-from llvm_ir.types import IntegerType, Type, VectorType, typ_float
+from llvm_ir.types import FunctionType, IntegerType, Type, VectorType, typ_float
 from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import type_state
 
@@ -417,6 +419,23 @@ def _fold_bits(_ctx: RewriteContext, bitcast: Operation) -> bool:
     return True
 
 
+def _promote_integer_conversion_intrinsic(
+    _ctx: RewriteContext, operation: Operation
+) -> bool:
+    props = operation.props(BuiltinCallProperties)
+    (source,) = g.call_arguments(operation)
+    if g.value_type(source) not in HALF_TYPES or props.bundles:
+        return False
+    block = operation.block
+    extended = build_value(block, ops.I_FPExt, typ_float, (source,), CastProperties())
+    name = callee_name(operation).rsplit(".", 1)[0] + ".f32"
+    signature = FunctionType(props.function_type.return_type, (typ_float,), False)
+    target = declare_function(function_of(block), name, signature)
+    operation.properties = callee_properties(target, props)
+    operation.operands[0].set(extended)
+    return True
+
+
 def half_promotion_rules(
     conversions: HalfConversions | None = None,
 ) -> tuple[RewriteRule[RewriteContext], ...]:
@@ -440,4 +459,15 @@ def half_promotion_rules(
         RewriteRule(_promote_fneg, operations=(ops.I_FNeg,)),
         RewriteRule(_promote_select, operations=(ops.I_Select,)),
         RewriteRule(_fold_bits, operations=(ops.I_BitCast,)),
+        RewriteRule(
+            _promote_integer_conversion_intrinsic,
+            callee_prefixes=(
+                "llvm.fptosi.sat.",
+                "llvm.fptoui.sat.",
+                "llvm.lrint.",
+                "llvm.llrint.",
+                "llvm.lround.",
+                "llvm.llround.",
+            ),
+        ),
     )

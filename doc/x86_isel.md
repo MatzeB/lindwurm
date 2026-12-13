@@ -2463,6 +2463,18 @@ selected, and supporting them is excluded for now (TODO.md, "Excluded: what not 
 rounding mode and round by it at run time, but anything folded at compile
 time assumes round to nearest, as in LLVM.
 
+Scalar `lrint` and `llrint` of float or double use the rounded integer
+conversion when the result is i32 or i64. The instruction takes state
+because it reads MXCSR and can set exception flags. The long-double
+forms and the ties-away `lround` and `llround` use libm as appropriate.
+Half and bfloat sources are promoted exactly to float before lowering.
+
+Scalar `fptosi.sat` and `fptoui.sat` through i64 use the ordinary
+truncating conversion in range. Ordered comparisons select the integer
+limits outside the interval and zero for NaN. The upper cutoff is an
+exact power of two, so a rounded floating-point representation of the
+integer maximum cannot move it.
+
 ## Comparisons
 
 Integer comparisons support widths from `i1` through `i64`. Native 8/16-bit

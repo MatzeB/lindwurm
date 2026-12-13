@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
+from fractions import Fraction
 from functools import partial
 from math import gcd
 
@@ -79,6 +80,7 @@ from isel.generic_ops import (
     IndicesProperties,
     LoadProperties,
     MemoryAccessProperties,
+    SelectProperties,
     StoreProperties,
     piece_properties,
 )
@@ -128,7 +130,7 @@ from llvm_ir.constants import (
     GetElementPtrConstantExpr,
     PtrAddConstantExpr,
 )
-from llvm_ir.float_format import FORMATS, FloatClass, decode
+from llvm_ir.float_format import FORMATS, FloatClass, decode, encode
 from llvm_ir.gep import decompose_gep
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import Predicate, TailCallKind
@@ -142,6 +144,7 @@ from llvm_ir.types import (
     VectorType,
     typ_double,
     typ_float,
+    typ_i1,
     typ_void,
     typ_x86_fp80,
 )
@@ -453,6 +456,133 @@ def _expand_intrinsic(
         return False
     replace_pure(operation, replacement)
     return True
+
+
+def _expand_saturating_conversion(operation: Operation) -> Value | None:
+    """Use a truncating conversion for in-range values and select endpoints.
+
+    The exclusive upper bound is a power of two, so rounding an integer
+    maximum to the source format cannot move the saturation boundary.
+    An ordered lower-bound test also selects zero for NaN.
+    """
+    signed = callee_name(operation).startswith("llvm.fptosi.sat.")
+    typ = g.value_type(operation.results[0])
+    (source,) = g.call_arguments(operation)
+    source_type = g.value_type(source)
+    if (
+        not isinstance(typ, IntegerType)
+        or not 1 <= typ.bits <= 64
+        or source_type not in (typ_float, typ_double, typ_x86_fp80)
+    ):
+        return None
+    block = operation.block
+    function = function_of(block)
+    limit = 1 << (typ.bits - signed)
+    fmt = FORMATS[source_type]
+    upper_bits, _ = encode(fmt, False, Fraction(limit))
+    lower_bits, _ = encode(fmt, signed, Fraction(limit if signed else 0))
+    lower = build_fconst(function, source_type, lower_bits)
+    upper = build_fconst(function, source_type, upper_bits)
+    zero = build_iconst(function, typ, 0)
+    maximum = build_iconst(function, typ, limit - 1)
+    converted = build_value(
+        block,
+        ops.I_FPToSI if signed else ops.I_FPToUI,
+        typ,
+        (source,),
+        CastProperties(),
+    )
+    high = build_value(
+        block,
+        ops.I_FCmp,
+        typ_i1,
+        (source, upper),
+        CompareProperties(pred=Predicate.OGE),
+    )
+    enough = build_value(
+        block,
+        ops.I_FCmp,
+        typ_i1,
+        (source, lower),
+        CompareProperties(pred=Predicate.OGE),
+    )
+    if signed:
+        ordered = build_value(
+            block,
+            ops.I_FCmp,
+            typ_i1,
+            (source, source),
+            CompareProperties(pred=Predicate.ORD),
+        )
+        minimum = build_iconst(function, typ, -limit)
+        below = build_value(
+            block, ops.I_Select, typ, (ordered, minimum, zero), SelectProperties()
+        )
+    else:
+        below = zero
+    clamped = build_value(
+        block, ops.I_Select, typ, (high, maximum, converted), SelectProperties()
+    )
+    return build_value(
+        block, ops.I_Select, typ, (enough, clamped, below), SelectProperties()
+    )
+
+
+R_EXPAND_SATURATING_CONVERSION = RewriteRule(
+    partial(_expand_intrinsic, expand=_expand_saturating_conversion),
+    callee_prefixes=("llvm.fptosi.sat.", "llvm.fptoui.sat."),
+)
+
+
+def _lower_integer_rounding(_ctx: RewriteContext, operation: Operation) -> bool:
+    if g.call_properties(operation).bundles:
+        return False
+    typ = g.value_type(operation.results[0])
+    (source,) = g.call_arguments(operation)
+    source_type = g.value_type(source)
+    if (
+        not isinstance(typ, IntegerType)
+        or not 1 <= typ.bits <= 64
+        or source_type not in (typ_float, typ_double, typ_x86_fp80)
+    ):
+        return False
+
+    block = operation.block
+    kind = callee_name(operation).split(".")[1]
+    if (
+        kind in ("lrint", "llrint")
+        and typ.bits in (32, 64)
+        and source_type in (typ_float, typ_double)
+    ):
+        return False
+
+    # long and long long both return i64 on the supported x86-64 ABIs.
+    suffix = (
+        "f" if source_type is typ_float else "l" if source_type is typ_x86_fp80 else ""
+    )
+    wide = IntegerType(64)
+    call = build_runtime_call(
+        block, kind + suffix, wide, (source,), unordered=_reads_no_order(operation)
+    )
+    if typ == wide:
+        replace_call(operation, call)
+        return True
+    call.add_operand(input_state(operation))
+    state = call.add_result(type_state)
+    for result in operation.results:
+        if result.type is type_state:
+            replace_uses_with(result, state)
+    converted = build_value(
+        block, ops.I_Trunc, typ, (call.results[0],), CastProperties()
+    )
+    replace_pure(operation, converted)
+    return True
+
+
+R_LOWER_INTEGER_ROUNDING = RewriteRule(
+    _lower_integer_rounding,
+    callee_prefixes=("llvm.lrint.", "llvm.llrint.", "llvm.lround.", "llvm.llround."),
+)
 
 
 R_EXPAND_I128_BIT_INTRINSIC = RewriteRule(
@@ -1853,6 +1983,8 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
         ),
         R_LOWER_MINMAX,
         R_EXPAND_I128_BIT_INTRINSIC,
+        R_EXPAND_SATURATING_CONVERSION,
+        R_LOWER_INTEGER_ROUNDING,
         R_EXPAND_ODD_BIT_COUNT,
         R_LOWER_X86_CARRY,
         RewriteRule(

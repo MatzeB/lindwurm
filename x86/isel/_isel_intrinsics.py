@@ -73,7 +73,7 @@ from isel.isel import (
     isel_parent,
 )
 from isel.lower_memops import is_volatile_memcpy
-from llvm_ir.types import IntegerType, StructType
+from llvm_ir.types import IntegerType, StructType, typ_double, typ_float
 from llvm_ir.types import Type as LLVMType
 from mir.arbitrary import is_arbitrary
 from mir.mioperation import MIOperationName, new_mi_operation
@@ -658,6 +658,35 @@ def _volatile_memcpy(ctx: X86ISel, call: Operation) -> Value:
     return state
 
 
+_ROUND_TO_INTEGER = {
+    (typ_float, 32): (insn.I_CVTSS2SIrr, insn.I_VCVTSS2SIrr),
+    (typ_float, 64): (insn.I_CVTSS2SI64rr, insn.I_VCVTSS2SI64rr),
+    (typ_double, 32): (insn.I_CVTSD2SIrr, insn.I_VCVTSD2SIrr),
+    (typ_double, 64): (insn.I_CVTSD2SI64rr, insn.I_VCVTSD2SI64rr),
+}
+
+
+def _round_to_integer(ctx: X86ISel, call: Operation) -> tuple[Value, Value]:
+    """LRINT and LLRINT use MXCSR rounding, unlike truncating FP casts."""
+    (source,) = g.call_arguments(call)
+    typ = g.call_properties(call).function_type.return_type
+    if (
+        not isinstance(typ, IntegerType)
+        or (g.value_type(source), typ.bits) not in _ROUND_TO_INTEGER
+    ):
+        raise ValueError("Unsupported scalar lrint/llrint type")
+    legacy, vex = _ROUND_TO_INTEGER[g.value_type(source), typ.bits]
+    opcode = vex if X86Feature.FeatureAVX in ctx.policy.features else legacy
+    operation = new_mi_operation(opcode, isel_parent(ctx, call))
+    isel._isel_state_op(ctx, operation, opcode.OP_state, isel._state_input(ctx, call))
+    isel._isel_reg_op(ctx, operation, opcode.OP_src, source)
+    state = add_state_res(operation, opcode.RES_state)
+    result = add_reg_res(operation, opcode.RES_dst)
+    isel_map_state(ctx, call, state)
+    isel_map_value(ctx, call, result)
+    return state, result
+
+
 def select_intrinsic(
     ctx: X86ISel, llvm_call: Operation, name: str
 ) -> tuple[Value | Forward, Value | None] | None:
@@ -691,6 +720,8 @@ def select_intrinsic(
             "bitreverse": _bitreverse,
         }[base]
         result = select(ctx, llvm_call, name)
+    elif base in ("lrint", "llrint"):
+        return _round_to_integer(ctx, llvm_call)
     elif base in _OVERFLOW and parts[2:4] == ["with", "overflow"]:
         if g.result_value(llvm_call) not in ctx.aggregate_parts:
             ctx.aggregate_parts[g.result_value(llvm_call)] = _with_overflow(
