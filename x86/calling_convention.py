@@ -39,6 +39,7 @@ from .gen.registers import (
     R_EFLAGS,
     R_R8,
     R_R9,
+    R_R10,
     R_R11,
     R_R12,
     R_R13,
@@ -318,6 +319,17 @@ def sret_index(attributes: Sequence[tuple[Attribute, ...]]) -> int | None:
     )
 
 
+def nest_index(attributes: Sequence[tuple[Attribute, ...]]) -> int | None:
+    """The parameter carrying the static-chain pointer."""
+    index = None
+    for position, group in enumerate(attributes):
+        if any(not a.is_string and a.name == "nest" for a in group):
+            if index is not None:
+                raise ValueError("Multiple nest parameters")
+            index = position
+    return index
+
+
 def _return_registers(
     return_types: Sequence[LLVMType], vector_bits: int = 128
 ) -> list[Register] | None:
@@ -401,6 +413,7 @@ def decide_calling_conv(
     byval: Sequence[ByvalArgument | None] = (),
     *,
     returns_sret: bool = False,
+    nest: int | None = None,
     vector_bits: int = 128,
     convention: int = C,
 ) -> CallingConvention:
@@ -412,7 +425,9 @@ def decide_calling_conv(
     whole, `memory_arguments()`: their pointer takes no register, and the
     caller copies the memory to the stack block of the location. A function
     defined with an `sret` argument, `returns_sret`, returns that pointer in
-    RAX. `vector_bits` is the widest vector register of the function's
+    RAX. The `nest` parameter carries the static-chain pointer in R10
+    independently of the ordinary integer argument registers.
+    `vector_bits` is the widest vector register of the function's
     features, as LLVM classifies by the caller's or callee's own features,
     whatever the other side has: 256 with AVX, where a vector of 256 bits
     passes in a YMM register, taking the floating-point register in turn,
@@ -490,6 +505,13 @@ def decide_calling_conv(
             return_values.append(R_RAX)
     for index, parameter_type in enumerate(llvm_parameter_types):
         memory = byval[index] if index < len(byval) else None
+        if index == nest:
+            if memory is not None or not isinstance(parameter_type, LLVMPointerType):
+                raise ValueError("The nest parameter must be a pointer without byval")
+            taken.add(R_R10)
+            arguments.append(R_R10)
+            argument_locations.append(R_R10)
+            continue
         if memory is not None:
             stack_offset = -(-stack_offset // memory.align) * memory.align
             argument_locations.append(

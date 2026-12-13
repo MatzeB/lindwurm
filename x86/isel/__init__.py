@@ -213,6 +213,7 @@ from ..calling_convention import (
     aggregate_members,
     decide_calling_conv,
     memory_arguments,
+    nest_index,
     sret_index,
 )
 from ..extension_analysis import KnownExtensions, x86_extension_rule
@@ -463,6 +464,7 @@ from ..gen.registers import (
     CLS_VR256,
     CLS_VR512,
     R_CL,
+    R_R10,
     R_RAX,
     R_RCX,
     R_RDX,
@@ -2282,11 +2284,19 @@ def _constant_call_address(llvm_target: LLVMGlobalValue) -> ConstantAddress:
     )
 
 
-def _call_uses_got(ctx: X86ISel, call: Operation, target: LLVMGlobalValue) -> bool:
-    """ELF preemptible calls marked nonlazybind, or generated runtime calls
-    under RtLibUseGOT, bypass the PLT. Local callees keep direct branches."""
+def _call_uses_got(
+    ctx: X86ISel,
+    call: Operation,
+    target: LLVMGlobalValue,
+    *,
+    static_chain: bool,
+) -> bool:
+    """Whether an ELF preemptible callee needs an eager GOT entry."""
     if target.dso_local or ctx.policy.object_format is not ObjectFormat.ELF:
         return False
+    if static_chain:
+        # The lazy PLT resolver can overwrite the incoming R10 static chain.
+        return True
     if ctx.policy.rtlib_use_got and g.call_properties(call).runtime_call:
         return True
     return isinstance(target, LLVMFunction) and any(
@@ -2327,6 +2337,7 @@ def _call_convention(
             byval=memory_arguments(call_attributes, ctx.data_layout),
             # What a tail call forwarding our sret pointer returns in RAX.
             returns_sret=tail and sret_index(call_attributes) is not None,
+            nest=nest_index(call_attributes),
             vector_bits=_vector_register_bits(ctx.policy),
             convention=g.call_properties(llvm_call).calling_convention,
         )
@@ -2625,7 +2636,7 @@ def _isel_call(
 
     got_target = None
     if isinstance(target := g.payload(llvm_target), LLVMGlobalValue) and _call_uses_got(
-        ctx, llvm_call, target
+        ctx, llvm_call, target, static_chain=R_R10 in calling_convention.arguments
     ):
         got_target = ConstantAddress(
             offset=0,
@@ -9537,6 +9548,7 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
         for_call=False,
         byval=memory_arguments(parameter_attributes, data_layout),
         returns_sret=sret is not None,
+        nest=nest_index(parameter_attributes),
         vector_bits=_vector_register_bits(policy),
         convention=declaration.calling_convention,
     )

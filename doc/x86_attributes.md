@@ -57,11 +57,23 @@ properties of the value and its uses.
 | ABI behavior | Attributes |
 | --- | --- |
 | Memory arguments or indirect results | `byval` copies an argument to its stack area. `sret` passes the result address as a pointer, which the callee returns in RAX. `byref` describes the memory already referenced by the pointer and uses the ordinary pointer location on x86-64 SysV. |
-| Special registers and call frames | `swiftself`, `swiftasync` and `swifterror` require R13, R14 and R12 respectively, with additional Swift ABI rules. `inalloca` and `preallocated` require caller-provided argument storage. These attributes are refused. `nest` requires R10 and is also refused until static-chain lowering is available. |
+| Special registers and call frames | `nest` passes a static-chain pointer in R10 and does not consume an ordinary argument register. `swiftself`, `swiftasync` and `swifterror` require R13, R14 and R12 respectively, with additional Swift ABI rules. `inalloca` and `preallocated` require caller-provided argument storage. These five attributes are refused. |
 | Width and alignment | `signext`, `zeroext` and `noext` describe high bits at the ABI boundary. `align` is also used for byval slot alignment. The parameter `alignstack` spelling supplies argument stack-alignment information to LLVM's lowering. This backend does not model a separate parameter stack-alignment override. |
-| Unchanged register assignment | `inreg` is absent from LLVM's `CC_X86_64_C` and `RetCC_X86_64_C` rules and does not change the x86-64 SysV C register assignment. The 32-bit x86 conventions do use it. `returned` relates the result to an argument without changing their x86-64 locations. |
+| Unchanged register assignment | `inreg` is absent from LLVM's `CC_X86_64_C` and `RetCC_X86_64_C`. Lindwurm accepts it for x86-64 SysV C and ordinary `fastcc` on integer, pointer, supported floating-point and fixed vector values. This includes `sret` pointers and return values. Other conventions and types are refused. The 32-bit x86 conventions do use it. `returned` relates the result to an argument without changing their x86-64 locations. |
 | Value and memory facts | `allocalign`, `allocptr`, `captures`, `dead_on_return`, `dead_on_unwind`, `dereferenceable`, `dereferenceable_or_null`, `initializes`, `noalias`, `nofpclass`, `nofree`, `nonnull`, `noundef`, `range`, `readnone`, `readonly`, `writable`, `writeonly`. These do not assign a different register or stack slot. |
 | Intrinsic constraints | `elementtype` supplies a pointee type to an intrinsic. `immarg` requires a literal operand. Neither changes the ordinary calling convention. |
+
+The full ABI classifier handles `nest` at entry and at ordinary, indirect,
+and tail calls. A call takes the attribute from its own arguments or its
+direct callee declaration. R10 is a fixed input at the call, so allocation
+must preserve the static chain through the transfer. The indirect tail
+target register class already excludes R10. Inline stack probes use R11
+as scratch only when it is free.
+
+Preemptible ELF calls and tail jumps carrying a static chain use an
+eager GOT entry. LLVM 23 emits a PLT transfer here. The lazy resolver
+can overwrite R10 on the first call, so Lindwurm deliberately uses the
+GOT to preserve the static chain. Local callees still use direct transfers.
 
 ## Pass placement at the external backend boundary
 

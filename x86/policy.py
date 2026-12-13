@@ -18,10 +18,23 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.memory_disambiguate import DEFAULT_DISAMBIGUATION, DisambiguationPolicy
 from llvm_ir.attributes import Attribute
+from llvm_ir.calling_convention import FAST, C
 from llvm_ir.function import Function
 from llvm_ir.instructions import CallBase
 from llvm_ir.module import Module
 from llvm_ir.target import ObjectFormat, recommended_object_format
+from llvm_ir.types import (
+    FunctionType,
+    IntegerType,
+    PointerType,
+    Type,
+    VectorType,
+    typ_bfloat,
+    typ_double,
+    typ_float,
+    typ_half,
+    typ_x86_fp80,
+)
 from mir.mifunction import COLD, DYNAMIC_STACK, FRAME_ADDRESS_TAKEN, MIFunction
 from mir.mioperation import IS_CALL
 from scheduler.block_layout import LayoutTies
@@ -500,38 +513,108 @@ _KNOWN_GAPS = frozenset(("nomerge", "optnone"))
 
 
 _UNSUPPORTED_PARAMETER_ATTRIBUTES = frozenset(
-    {"nest", "swiftself", "swiftasync", "swifterror", "inalloca", "preallocated"}
+    {"swiftself", "swiftasync", "swifterror", "inalloca", "preallocated"}
 )
 
 
-def _check_parameter_attributes(
-    name: str, groups: Iterable[tuple[Attribute, ...]]
+def _is_sysv_inreg_target(triple: bytes) -> bool:
+    triple = triple.lower()
+    arch, _, _ = triple.partition(b"-")
+    return (
+        arch in (b"", b"x86_64", b"amd64")
+        and recommended_object_format(triple) is not ObjectFormat.COFF
+        and b"uefi" not in triple
+        and b"x32" not in triple
+    )
+
+
+def _is_inreg_type(typ: Type) -> bool:
+    if isinstance(typ, VectorType):
+        if typ.scalable:
+            return False
+        typ = typ.element_type
+    return isinstance(typ, (IntegerType, PointerType)) or typ in (
+        typ_half,
+        typ_bfloat,
+        typ_float,
+        typ_double,
+        typ_x86_fp80,
+    )
+
+
+def _check_abi_attributes(
+    name: str,
+    typ: Type,
+    attributes: tuple[Attribute, ...],
+    *,
+    sysv_inreg: bool,
+    kind: str = "parameter",
 ) -> None:
-    for group in groups:
-        for attribute in group:
-            if not attribute.is_string and attribute.name in (
-                _UNSUPPORTED_PARAMETER_ATTRIBUTES
-            ):
-                raise UnsupportedAttributeError(
-                    f"@{name}: unsupported parameter attribute {attribute.name}"
-                )
+    for attribute in attributes:
+        if attribute.is_string:
+            continue
+        if attribute.name in _UNSUPPORTED_PARAMETER_ATTRIBUTES or (
+            attribute.name == "inreg" and not (sysv_inreg and _is_inreg_type(typ))
+        ):
+            raise UnsupportedAttributeError(
+                f"@{name}: unsupported {kind} attribute {attribute.name}"
+            )
+
+
+def _check_declaration(function: Function, sysv_target: bool) -> None:
+    accepts_inreg = sysv_target and function.calling_convention in (C, FAST)
+    for parameter in function.arguments:
+        _check_abi_attributes(
+            function.name,
+            parameter.type,
+            parameter.attributes,
+            sysv_inreg=accepts_inreg,
+        )
+    if function.return_attributes:
+        signature = function.value_type
+        assert isinstance(signature, FunctionType)
+        _check_abi_attributes(
+            function.name,
+            signature.return_type,
+            function.return_attributes,
+            sysv_inreg=accepts_inreg,
+            kind="return",
+        )
 
 
 def _check_llvm_parameters(function: Function) -> None:
     """Check every call before generic lowering can discard its attributes."""
-    _check_parameter_attributes(
-        function.name, (p.attributes for p in function.arguments)
-    )
+    triple = function._parent.target_triple if function._parent is not None else b""
+    sysv_target = _is_sysv_inreg_target(triple)
+    _check_declaration(function, sysv_target)
     for block in function:
         for instruction in block:
             if not isinstance(instruction, CallBase):
                 continue
-            _check_parameter_attributes(function.name, instruction.argument_attributes)
+            if any(instruction.argument_attributes) or instruction.return_attributes:
+                accepts_inreg = sysv_target and instruction.calling_convention in (
+                    C,
+                    FAST,
+                )
+                for argument, attributes in zip(
+                    instruction.arguments, instruction.argument_attributes, strict=False
+                ):
+                    _check_abi_attributes(
+                        function.name,
+                        argument.type,
+                        attributes,
+                        sysv_inreg=accepts_inreg,
+                    )
+                _check_abi_attributes(
+                    function.name,
+                    instruction.type,
+                    instruction.return_attributes,
+                    sysv_inreg=accepts_inreg,
+                    kind="return",
+                )
             callee = instruction.operands[CallBase.OP_target]
             if isinstance(callee, Function):
-                _check_parameter_attributes(
-                    callee.name, (p.attributes for p in callee.arguments)
-                )
+                _check_declaration(callee, sysv_target)
 
 
 def check_attributes(function: Function) -> None:
@@ -700,8 +783,8 @@ def policy_attributes(function: Function) -> tuple[Attribute, ...]:
 def x86_policy(function: Function) -> X86Policy:
     """Resolve group attributes followed by attributes directly on the function.
 
-    Raises UnsupportedAttributeError for an attribute that asks for code we
-    do not generate (check_attributes()).
+    Raises UnsupportedAttributeError for a definition or call attribute
+    that requires unsupported lowering.
     """
     check_attributes(function)
     _check_llvm_parameters(function)
@@ -732,35 +815,59 @@ def cold_policy(policy: X86Policy) -> X86Policy:
     )
 
 
-def mir_policy(function: MIFunction) -> X86Policy:
-    """The policy of a MIR function, from what MIR holds: its attributes and
-    personality, whether a profile calls it cold, the triple and the module
-    flags of the module's data."""
+def _check_mir_parameters(function: MIFunction, triple: bytes) -> None:
+    sysv_target = _is_sysv_inreg_target(triple)
     declaration = function.declaration
     if declaration is not None:
-        _check_parameter_attributes(
-            function.name, (p.attributes for p in declaration.arguments)
-        )
+        _check_declaration(declaration, sysv_target)
     for block in function:
         for operation in block:
             properties = operation.properties
             if not isinstance(properties, ops.CallProperties):
                 continue
-            _check_parameter_attributes(function.name, properties.argument_attributes)
-            _check_parameter_attributes(
-                function.name, properties.callee_argument_attributes
-            )
-            if operation.name in (ops.I_Call, ops.I_Invoke) and isinstance(
-                callee := g.payload(operation.operands[0].value), Function
+            accepts_inreg = sysv_target and properties.calling_convention in (C, FAST)
+            for groups in (
+                properties.argument_attributes,
+                properties.callee_argument_attributes,
             ):
-                _check_parameter_attributes(
-                    callee.name, (p.attributes for p in callee.arguments)
+                if any(groups):
+                    for argument, attributes in zip(
+                        g.call_arguments(operation), groups, strict=False
+                    ):
+                        if attributes:
+                            _check_abi_attributes(
+                                function.name,
+                                g.value_type(argument),
+                                attributes,
+                                sysv_inreg=accepts_inreg,
+                            )
+            _check_abi_attributes(
+                function.name,
+                properties.function_type.return_type,
+                properties.return_attributes + properties.callee_return_attributes,
+                sysv_inreg=accepts_inreg,
+                kind="return",
+            )
+            if (
+                operation.name in (ops.I_Call, ops.I_Invoke)
+                and operation.operands
+                and isinstance(
+                    callee := g.payload(operation.operands[0].value), Function
                 )
+            ):
+                _check_declaration(callee, sysv_target)
+
+
+def mir_policy(function: MIFunction) -> X86Policy:
+    """The policy of a MIR function, from what MIR holds: its attributes and
+    personality, whether a profile calls it cold, the triple and the module
+    flags of the module's data."""
     module = function.module
     data = module.data if module is not None else None
     if data is None:
         target = function.target
         data = Module("mir", target_triple=target.triple.encode() if target else b"")
+    _check_mir_parameters(function, data.target_triple)
     policy = policy_from_attributes(
         function.attributes,
         name=function.name,

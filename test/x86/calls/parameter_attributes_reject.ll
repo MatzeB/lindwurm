@@ -86,3 +86,24 @@ define void @call_preallocated() {
   call void @ordinary(ptr preallocated(i8) %p) [ "preallocated"(token %token) ]
   ret void
 }
+
+declare preserve_nonecc void @callee_inreg(i64 inreg)
+declare preserve_nonecc i64 @ordinary_preserve_none()
+
+define preserve_nonecc void @define_inreg(i64 inreg %x) {
+  ret void
+}
+
+define void @decl_inreg(i64 %x) {
+  call preserve_nonecc void @callee_inreg(i64 %x)
+  ret void
+}
+
+define i64 @call_result_inreg() {
+  %x = call preserve_nonecc inreg i64 @ordinary_preserve_none()
+  ret i64 %x
+}
+
+define inreg { i64, i64 } @aggregate_inreg({ i64, i64 } %x) {
+  ret { i64, i64 } %x
+}

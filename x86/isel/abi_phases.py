@@ -70,14 +70,13 @@ def _scalar_type(typ: LLVMType) -> bool:
     )
 
 
-# These change placement or introduce hidden ABI operands. Keep the boundary
-# generic until its lowering is implemented, even when its LLVM type is scalar.
+# These boundaries use the full ABI classifier, even with scalar LLVM types.
+# nest uses that path to add the fixed R10 argument alongside ordinary arguments.
 _UNSUPPORTED_ATTRIBUTES = frozenset(
     {
         "byval",
         "byref",
         "sret",
-        "inreg",
         "nest",
         "swifterror",
         "swiftself",

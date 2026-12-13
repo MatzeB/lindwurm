@@ -628,9 +628,7 @@ def test_signed_comparison_uses_matching_entry_guarantee() -> None:
     _check(function)
 
 
-@pytest.mark.parametrize(
-    "attribute", ["byval(i64)", "sret(i64)", "inreg", "nest", "swifterror"]
-)
+@pytest.mark.parametrize("attribute", ["byval(i64)", "sret(i64)", "nest", "swifterror"])
 def test_abi_changing_parameter_attributes_stay_generic(attribute: str) -> None:
     module = parse(
         StringIO(f"""

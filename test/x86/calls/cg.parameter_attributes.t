@@ -6,7 +6,8 @@ called declarations, even when the call itself has no parameter attribute.
   >     define_swiftasync decl_swiftasync call_swiftasync \
   >     define_swifterror call_swifterror \
   >     define_inalloca decl_inalloca call_inalloca \
-  >     define_preallocated decl_preallocated call_preallocated; do
+  >     define_preallocated decl_preallocated call_preallocated \
+  >     define_inreg decl_inreg call_result_inreg aggregate_inreg; do
   >   if cg_test.py --function="$f" "${TESTDIR}/parameter_attributes_reject.ll" \
   >       -o /dev/null > diagnostic 2>&1; then
   >     echo "unexpected success for $f"
@@ -28,3 +29,20 @@ called declarations, even when the call itself has no parameter attribute.
   @define_preallocated: unsupported parameter attribute preallocated
   @callee_preallocated: unsupported parameter attribute preallocated
   @call_preallocated: unsupported parameter attribute preallocated
+  @define_inreg: unsupported parameter attribute inreg
+  @callee_inreg: unsupported parameter attribute inreg
+  @call_result_inreg: unsupported return attribute inreg
+  @aggregate_inreg: unsupported return attribute inreg
+
+An inreg marker leaves the SysV C and fastcc boundaries in their ordinary
+locations for scalars, vectors, sret and returns.
+
+  $ sed 's/inreg //g' "${TESTDIR}/inreg_abi.ll" > plain.ll
+  $ cg_test.py --check-regalloc "${TESTDIR}/inreg_abi.ll" -o marked.s
+  $ cg_test.py --check-regalloc plain.ll -o plain.s
+  $ cmp marked.s plain.s
+  $ if command -v llc > /dev/null; then
+  >   llc -O3 -o llvm-marked.s < "${TESTDIR}/inreg_abi.ll" &&
+  >   llc -O3 -o llvm-plain.s < plain.ll &&
+  >   cmp llvm-marked.s llvm-plain.s
+  > fi
