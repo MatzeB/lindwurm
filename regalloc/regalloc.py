@@ -2099,7 +2099,16 @@ def _call_reloads(ctx: RegAllocContext, function: MIFunction) -> None:
     which a spilled value would be reloaded after. Edge operands are reads
     at the end of their block. Also note the blocks a call follows, found
     back from the calls."""
+    ctx.dominators = compute_dominator_tree(
+        function.entry(), predecessor_blocks, successor_blocks
+    )
     blocks = list(function.blocks)
+    if not any(
+        operation.name.has_trait(IS_CALL)
+        for block in blocks
+        for operation in block.operations
+    ):
+        return
     entries: dict[Block, tuple[set[Value], dict[Value, float]]] = {
         block: (set(), {}) for block in blocks
     }
@@ -2158,9 +2167,6 @@ def _call_reloads(ctx: RegAllocContext, function: MIFunction) -> None:
     ctx.calls_ahead = calls_ahead
     if {"call-exchange", "call-exchange-bytes"} & ctx.experiments:
         _reachable_blocks(ctx, blocks, order)
-    ctx.dominators = compute_dominator_tree(
-        function.entry(), predecessor_blocks, successor_blocks
-    )
 
 
 def _reachable_blocks(
