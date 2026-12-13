@@ -19,7 +19,7 @@
 use crate::hash::{HashMap, HashSet};
 
 use crate::graph::dfs::postorder;
-use crate::ir::{BlockId, OperationId, ValueId};
+use crate::ir::{BlockId, EdgeId, OperationId, ValueId};
 use crate::mir::state::is_arbitrary_instance;
 use crate::mir::{Context, MIFunction, Type};
 use crate::x86::access::{operand_value, value_of_operand};
@@ -189,6 +189,50 @@ impl Numbering<'_> {
         number
     }
 
+    /// What each slot `block` needs holds at its top. A function of many branches passes most
+    /// slots by most joins, so the edges are compared before [`Self::join`] is asked, which returns
+    /// what they agree on.
+    fn entry_contents(
+        &mut self,
+        cx: &Context,
+        block: BlockId,
+        edges: &[EdgeId],
+    ) -> HashMap<SlotId, Number> {
+        let Some(needed) = self.needed.remove(&block) else {
+            return HashMap::default();
+        };
+        let old = self.entries.remove(&block).unwrap_or_default();
+        let mut contents = HashMap::default();
+        for &slot in &needed {
+            let passed = |exits: &HashMap<BlockId, HashMap<SlotId, Number>>, edge: EdgeId| {
+                exits
+                    .get(&cx.edge(edge).source)
+                    .and_then(|slots| slots.get(&slot))
+                    .copied()
+                    .unwrap_or(TOP)
+            };
+            let first = edges.first().map(|&edge| passed(&self.exits, edge));
+            let number = match first {
+                Some(first) if edges.iter().all(|&e| passed(&self.exits, e) == first) => first,
+                _ => {
+                    let own = self.intern(Key::Entry(block, slot));
+                    if edges.is_empty() {
+                        own
+                    } else {
+                        let incoming = edges.iter().map(|&e| passed(&self.exits, e)).collect();
+                        self.join(block, own, incoming)
+                    }
+                }
+            };
+            if old.get(&slot).copied().unwrap_or(TOP) != number {
+                self.changed = true;
+            }
+            contents.insert(slot, number);
+        }
+        self.needed.insert(block, needed);
+        contents
+    }
+
     /// Number every tracked value and slot once, blocks in reverse postorder.
     fn walk(&mut self, cx: &Context) {
         self.joins.clear();
@@ -214,30 +258,7 @@ impl Numbering<'_> {
                 let number = self.join(block, own, incoming);
                 self.assign(argument, number);
             }
-            let mut contents: HashMap<SlotId, Number> = HashMap::default();
-            let old = self.entries.remove(&block).unwrap_or_default();
-            for slot in self.needed.get(&block).cloned().unwrap_or_default() {
-                let own = self.intern(Key::Entry(block, slot));
-                let number = if edges.is_empty() {
-                    own
-                } else {
-                    let incoming: Vec<Number> = edges
-                        .iter()
-                        .map(|&edge| {
-                            self.exits
-                                .get(&cx.edge(edge).source)
-                                .and_then(|exits| exits.get(&slot))
-                                .copied()
-                                .unwrap_or(TOP)
-                        })
-                        .collect();
-                    self.join(block, own, incoming)
-                };
-                if old.get(&slot).copied().unwrap_or(TOP) != number {
-                    self.changed = true;
-                }
-                contents.insert(slot, number);
-            }
+            let mut contents = self.entry_contents(cx, block, &edges);
             self.entries.insert(block, contents.clone());
             for (operation, transfer) in events.get(&block).map_or(&[][..], |e| e) {
                 let operation = *operation;
