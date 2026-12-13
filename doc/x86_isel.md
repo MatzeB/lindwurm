@@ -3006,9 +3006,11 @@ this hook.
   `materialize_x86_abi()` does this for every call, invoke and return before
   it looks at locations, so it does not matter how a call is lowered:
   variadic, `musttail`, with stack or memory arguments. The result of a call
-  declares the extension it arrives with. Our callees do not rely on an
+  declares the extension it arrives with, and the argument of an exit block
+  that takes an extended value is constrained to RAX, where every narrow
+  integer returns: the register marks the boundary. Our callees do not rely on an
   argument's extension unless the whole signature is planned in registers,
-  so only a program that mixes our code with LLVM's shows a missing one;
+  so a missing one shows in programs that mix our code with LLVM's;
   test/x86/calls/cg.narrow_extensions.t links the two.
 - **Call instructions**: `call sym` (through the PLT unless `dso_local`),
   `call *mem` for a folded load or a GOT call under `-fno-plt`, `call *reg`

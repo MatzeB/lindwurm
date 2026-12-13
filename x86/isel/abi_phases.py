@@ -45,6 +45,7 @@ from mir.mioperation import FixedRegisterOperand, FixedRegisterResult
 from mir.registers import Register
 
 from ..calling_convention import decide_calling_conv, supported_convention
+from ..gen.registers import R_RAX
 from .legalize import X86_SCALAR_LEGALIZATION
 
 
@@ -333,7 +334,12 @@ def _extend_result(function: MIFunction, plan: ABIPlan) -> None:
     extension = plan.return_extension
     if extension is None:
         return
-    for edge in function.exit().ins:
+    exit_block = function.exit()
+    if len(exit_block.arguments) == 2:
+        # A narrow integer comes back in RAX whatever the arguments are. The
+        # register marks the boundary, which takes the extended carrier.
+        _constrain_result(exit_block.arguments[1], R_RAX)
+    for edge in exit_block.ins:
         if edge.source.terminator().name is not ops.I_Return:
             continue
         _, operand = edge.operands
