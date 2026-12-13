@@ -1,0 +1,48 @@
+// RUN: --run-pass=x86.passes.x86_merge_identical_blocks --common-tails=1 --common-tail-frequency=1
+// The two different values share only their final jump.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @choose(i32)
+}
+x = import x86
+func @choose scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %x:x.rdi<sub_32bit>, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %flags:x.eflags = x.TEST32rr %x:x.gr64<sub_32bit>, %x:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal] %flags:x.eflags
+    > ^one %s
+    > ^two %s
+  ^one(%s1:state):
+    %a:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [1]
+    x.JMP_1
+    > ^ret %s1, %a
+  ^two(%s2:state):
+    %b:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [2]
+    x.JMP_1
+    > ^ret %s2, %b
+  ^ret(%s3:state, %value:x.rax<sub_32bit>):
+    x.RET64 %s3:state
+    > ^exit %s3, %value, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+  ^exit(%so:state, %answer:x.rax<sub_32bit>, %spo:x.rsp, %bxo:x.rbx, %bpo:x.rbp, %r12o:x.r12, %r13o:x.r13, %r14o:x.r14, %r15o:x.r15):
+}
+// ```output
+// func @choose scheduled registers_assigned frame_layouted frame_lowered {
+//   ^entry(%s:state, %x:x.rdi<sub_32bit>, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+//     %flags:x.eflags = x.TEST32rr %x:x.gr64<sub_32bit>, %x:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %flags:x.eflags
+//     > ^one %s
+//     > ^two %s
+//   ^one(%s1:state):
+//     %a:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [1]
+//     x.JMP_1
+//     > ^ret %s1, %a
+//   ^two(%s2:state):
+//     %b:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [2]
+//     x.JMP_1
+//     > ^ret %s2, %b
+//   ^ret(%s3:state, %value:x.rax<sub_32bit>):
+//     x.RET64 %s3:state
+//     > ^exit %s3, %value, %sp, %bx, %bp, %r12, %r13, %r14, %r15
+//   ^exit(%so:state, %answer:x.rax<sub_32bit>, %spo:x.rsp, %bxo:x.rbx, %bpo:x.rbp, %r12o:x.r12, %r13o:x.r13, %r14o:x.r14, %r15o:x.r15):
+// }
+// ```

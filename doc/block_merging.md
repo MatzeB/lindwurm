@@ -24,14 +24,16 @@ left.
 - **Traps and calls that do not return**, which source code repeats after
   every check.
 
-## Why it costs nothing
+## Control transfers and code size
 
-A predecessor reaches the kept block the way it reached its own copy: by a
-taken branch, or by falling through if layout puts it there. No path gets a
-jump it did not have, and at most one of the copies could have been a
-fall-through target before, as now. The instructions that run are the same;
-what goes is the bytes of the other copies, and with them branch targets
-that the predictor and the instruction cache had to hold apart.
+A switch retains its indirect transfer when several entries share one
+block, and a conditional can lose its branch entirely. Other
+predecessors still reach the chosen block by a taken branch or a
+fall-through. If two predecessors previously fell through into separate
+copies, layout can put the shared block after only one of them. The
+other path then needs a jump. Sharing saves the bytes of the other
+copies and the branch targets that the predictor and instruction cache
+would otherwise hold apart.
 
 ## What "the same" means
 
@@ -149,7 +151,10 @@ new block and the tail of the other block are then equal blocks and merge
 as those do, block arguments for values in the same home included.
 
 `cg_test.py --common-tails N` and `--common-tail-frequency F` set the two
-numbers; `--common-tails=0` shares whole blocks only.
+numbers. `--common-tails=0` shares whole blocks only. The minimum for
+suffix sharing is two instructions. A shared suffix consisting of just
+a jump would leave another jump in each predecessor, eligible for the
+same split on the next round.
 
 ## What is left
 

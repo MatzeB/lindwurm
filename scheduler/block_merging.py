@@ -640,10 +640,13 @@ def _share_tails(function: MIFunction, known: _Known, tails: CommonTails) -> int
     block that runs most often keeps them in a block behind it, and the
     others, if they run rarely, jump there. Return how many tails went."""
     entry = function.entry()
+    # Replacing a lone jump with a jump to a shared copy leaves the
+    # original blocks eligible to share another copy in the next round.
+    minimum = max(2, tails.minimum)
     groups: dict[tuple[object, ...], list[Block]] = {}
     for block in function.blocks:
         if _ends_alike(block, entry):
-            signature = _tail_signature(block, tails.minimum)
+            signature = _tail_signature(block, minimum)
             if signature is not None:
                 groups.setdefault(signature, []).append(block)
     shared = 0
@@ -669,7 +672,7 @@ def _share_tails(function: MIFunction, known: _Known, tails: CommonTails) -> int
             for block in left:
                 if visits[block] > rare:
                     continue
-                count = _common_tail(keeper, block, tails.minimum)
+                count = _common_tail(keeper, block, minimum)
                 if count < best or not count:
                     continue
                 if whole and count < len(keeper.operations):

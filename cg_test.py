@@ -1510,7 +1510,7 @@ def main(argv: list[str] | None = None) -> None:
         type=int,
         metavar="N",
         help="share N or more instructions that blocks end in, the "
-        "terminator included (0: none)",
+        "terminator included (0: none, 1 is raised to 2)",
     )
     parser.add_argument(
         "--common-tail-frequency",
