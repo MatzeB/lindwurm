@@ -14,6 +14,7 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 g = import generic
 x = import x86
 func @copy scheduled {
+  attributes "target-cpu"="x86-64-v3"
   ^entry(%0:state, %1:x.ymm0, %2:x.xmm1, %3:x.xmm2, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:x.vr256 = x.VADDPSYrr %1:x.vr256, %1:x.vr256
     %12:x.vr128 = x.VFMADD213SSr %11:x.vr256<sub_xmm>, %2:x.vr128, %3:x.vr128
@@ -27,6 +28,7 @@ func @copy scheduled {
 }
 // ```output
 // func @copy scheduled registers_assigned {
+//   attributes "target-cpu"="x86-64-v3"
 //   ^entry(%0:state, %1:x.ymm0, %2:x.xmm1, %3:x.xmm2, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:x.vr256[x.ymm0] = x.VADDPSYrr %1:x.vr256, %1:x.vr256
 //     %12:x.vr128[x.xmm3] = x.VMOVAPSrr %11:x.vr256<sub_xmm>
@@ -42,6 +44,7 @@ func @copy scheduled {
 // g = import generic
 // ```
 func @reload scheduled {
+  attributes "target-cpu"="x86-64-v3"
   ^entry(%0:state, %1:x.ymm0, %2:x.xmm1, %3:x.xmm2, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:state = g.frame_setup %0:state
     %12:x.vr256 = x.VADDPSYrr %1:x.vr256, %1:x.vr256
@@ -58,16 +61,17 @@ func @reload scheduled {
 }
 // ```output
 // func @reload scheduled registers_assigned {
+//   attributes "target-cpu"="x86-64-v3"
 //   ^entry(%0:state, %1:x.ymm0, %2:x.xmm1, %3:x.xmm2, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = g.frame_setup %0:state
 //     %12:x.vr256[x.ymm0] = x.VADDPSYrr %1:x.vr256, %1:x.vr256
 //     %13:x.vr128[x.xmm1] = x.VADDSSrr %2:x.vr128, %3:x.vr128
-//     %14:state = x.MOVUPSmr [stack] %11:state, %13:x.vr128
+//     %14:state = x.VMOVUPSmr [stack] %11:state, %13:x.vr128
 //     %15:state = x.VMOVUPSYmr [stack.0] %11:state, %12:x.vr256
 //     %16:state, %17:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %11:state
 //     %18:state, %19:x.vr256[x.ymm1] = x.VMOVUPSYrm [stack.0] %11:state
 //     %20:x.vr128[x.xmm2] = x.VMOVAPSrr %19:x.vr256<sub_xmm>
-//     %21:state, %22:x.vr128[x.xmm3] = x.MOVUPSrm [stack] %11:state
+//     %21:state, %22:x.vr128[x.xmm3] = x.VMOVUPSrm [stack] %11:state
 //     %23:x.vr128[x.xmm2] = x.VFMADD213SSr %20:x.vr128, %22:x.vr128, %17:x.vr128
 //     %24:x.vr256[x.ymm1] = x.VADDPSYrr %19:x.vr256, %19:x.vr256
 //     %25:x.vr128[x.xmm2] = x.VADDSSrr %23:x.vr128, %24:x.vr256<sub_xmm>
@@ -83,6 +87,7 @@ func @reload scheduled {
 // }
 // ```
 func @zero scheduled {
+  attributes "target-cpu"="x86-64-v3"
   ^entry(%0:state, %1:x.ymm0, %2:x.xmm1, %3:x.xmm2, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:x.vr256 = x.AVX_SET0
     %12:x.vr128 = x.VFMADD213SSr %11:x.vr256<sub_xmm>, %2:x.vr128, %3:x.vr128
@@ -96,6 +101,7 @@ func @zero scheduled {
 }
 // ```output
 // func @zero scheduled registers_assigned {
+//   attributes "target-cpu"="x86-64-v3"
 //   ^entry(%0:state, %1:x.ymm0, %2:x.xmm1, %3:x.xmm2, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:x.vr256[x.ymm3] = x.AVX_SET0
 //     %12:x.vr128[x.xmm4] = x.VMOVAPSrr %11:x.vr256<sub_xmm>
@@ -110,6 +116,7 @@ func @zero scheduled {
 // }
 // ```
 func @swap scheduled {
+  attributes "target-cpu"="x86-64-v3"
   ^entry(%0:state, %1:x.ymm0, %2:x.xmm1, %3:x.xmm2, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
     %11:state = g.frame_setup %0:state
     %12:x.vr256 = x.AVX_SET0
@@ -124,14 +131,15 @@ func @swap scheduled {
 }
 // ```output
 // func @swap scheduled registers_assigned {
+//   attributes "target-cpu"="x86-64-v3"
 //   ^entry(%0:state, %1:x.ymm0, %2:x.xmm1, %3:x.xmm2, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = g.frame_setup %0:state
 //     %12:x.vr128[x.xmm0] = x.VADDSSrr %2:x.vr128, %3:x.vr128
-//     %13:state = x.MOVUPSmr [stack] %11:state, %12:x.vr128
+//     %13:state = x.VMOVUPSmr [stack] %11:state, %12:x.vr128
 //     %14:state, %15:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %11:state
 //     %16:x.vr256[x.ymm1] = x.AVX_SET0
 //     %17:x.vr128[x.xmm2] = x.VMOVAPSrr %16:x.vr256<sub_xmm>
-//     %18:state, %19:x.vr128[x.xmm1] = x.MOVUPSrm [stack] %11:state
+//     %18:state, %19:x.vr128[x.xmm1] = x.VMOVUPSrm [stack] %11:state
 //     %20:x.vr128[x.xmm2] = x.VFMADD213SSr %17:x.vr128, %19:x.vr128, %15:x.vr128
 //     %21:x.vr128[x.xmm0] = x.VADDSSrr %20:x.vr128, %19:x.vr128
 //     x.RET64

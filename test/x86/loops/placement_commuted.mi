@@ -170,6 +170,7 @@ func @vector_swapped {
 // }
 // ```
 func @ymm_swapped {
+  attributes "target-cpu"="x86-64-v3"
   ^entry(%0:state, %1:x.ymm0, %2:x.ymm1, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:x.vr256 = x.VADDPSYrr %1:x.vr256, %2:x.vr256
     %11:x.vr256 = x.VADDPSYrr %2:x.vr256, %1:x.vr256
@@ -180,6 +181,7 @@ func @ymm_swapped {
 }
 // ```output
 // func @ymm_swapped {
+//   attributes "target-cpu"="x86-64-v3"
 //   ^entry(%0:state, %1:x.ymm0, %2:x.ymm1, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:x.vr256 = x.VADDPSYrr %2:x.vr256, %1:x.vr256
 //     %11:x.vr256 = x.VPXORYrr %10:x.vr256, %10:x.vr256

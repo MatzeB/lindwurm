@@ -23,6 +23,7 @@ func @local scheduled registers_assigned {
 // ```
 
 func @local_ymm scheduled registers_assigned {
+  attributes "target-cpu"="x86-64-v3"
   ^entry(%s:state, %v:x.xmm1):
     %a:x.vr256[x.ymm0] = x.AVX_SET0
     %b:x.vr256[x.ymm0] = x.AVX_SET0
@@ -32,6 +33,7 @@ func @local_ymm scheduled registers_assigned {
 }
 // ```output
 // func @local_ymm scheduled registers_assigned {
+//   attributes "target-cpu"="x86-64-v3"
 //   ^entry(%s:state, %v:x.xmm1):
 //     %a:x.vr256[x.ymm0] = x.AVX_SET0
 //     x.RET64
@@ -62,6 +64,7 @@ func @overwritten scheduled registers_assigned {
 // ```
 
 func @overlapping_ymm scheduled registers_assigned {
+  attributes "target-cpu"="x86-64-v3"
   ^entry(%s:state, %v:x.xmm1):
     %a:x.vr128[x.xmm0] = x.V_SET0
     %write:x.vr256[x.ymm0] = x.AVX_SET0
@@ -72,6 +75,7 @@ func @overlapping_ymm scheduled registers_assigned {
 }
 // ```output
 // func @overlapping_ymm scheduled registers_assigned {
+//   attributes "target-cpu"="x86-64-v3"
 //   ^entry(%s:state, %v:x.xmm1):
 //     %a:x.vr128[x.xmm0] = x.V_SET0
 //     %write:x.vr256[x.ymm0] = x.AVX_SET0
@@ -132,6 +136,7 @@ func @edge_write scheduled registers_assigned {
 // ```
 
 func @join scheduled registers_assigned {
+  attributes "target-cpu"="x86-64-v3"
   ^entry(%s:state, %cond:x.edi):
     %a:x.vr128[x.xmm0] = x.V_SET0
     %flags:x.eflags = x.TEST32rr %cond:x.gr32, %cond:x.gr32
@@ -153,6 +158,7 @@ func @join scheduled registers_assigned {
 }
 // ```output
 // func @join scheduled registers_assigned {
+//   attributes "target-cpu"="x86-64-v3"
 //   ^entry(%s:state, %cond:x.edi):
 //     %a:x.vr128[x.xmm0] = x.V_SET0
 //     %flags:x.eflags = x.TEST32rr %cond:x.gr32, %cond:x.gr32

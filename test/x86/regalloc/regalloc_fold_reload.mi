@@ -147,6 +147,7 @@ func @bit scheduled {
 // mask's fold into VPSHUFBrm keeps the other operand reading the XMM
 // register inside the YMM one.
 func @low_half scheduled {
+  attributes "target-cpu"="x86-64-v3"
   ^entry(%0:state, %1:x.ymm0, %2:x.xmm1, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:state = g.frame_setup %0:state
     %11:state, %12:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %10:state
@@ -159,9 +160,10 @@ func @low_half scheduled {
 }
 // ```output
 // func @low_half scheduled registers_assigned {
+//   attributes "target-cpu"="x86-64-v3"
 //   ^entry(%0:state, %1:x.ymm0, %2:x.xmm1, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = g.frame_setup %0:state
-//     %11:state = x.MOVUPSmr [stack] %10:state, %2:x.vr128
+//     %11:state = x.VMOVUPSmr [stack] %10:state, %2:x.vr128
 //     %12:state = x.VMOVUPSYmr [stack.0] %10:state, %1:x.vr256
 //     %13:state, %14:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %10:state
 //     %15:state, %16:x.vr256[x.ymm1] = x.VMOVUPSYrm [stack.0] %10:state

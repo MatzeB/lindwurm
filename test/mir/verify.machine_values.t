@@ -25,6 +25,7 @@ must not be overwritten while it is still read (doc/mir_verify.md,
   >   ^exit(%xs:state, %xr:x.rax):
   > }
   > func @lanes {
+  >   attributes "target-cpu"="x86-64-v3"
   >   ^entry(%s:state, %a:x.ymm0):
   >     %w:x.vr256 = x.VPADDDYrr %a:x.vr256, %a:x.vr256
   >     %v:x.vr256 = x.VPADDDYrr %w:x.vr256, %w:x.vr256
@@ -51,9 +52,9 @@ A YMM value has no XMM register, though they share units.
     after parsing: Block ^entry: Operation x.VPADDDYrr: OpOperand 0: value of x.vr128 read by an operand of x.vr256
     after parsing: Block ^entry: Operation x.VPADDDYrr: OpOperand 1: value of x.vr128 read by an operand of x.vr256
   [1]
-  $ check 's/%b:x.rsi):/%b:x.rsi, %z:x.ymm1):/; s/> ^yes %s, %a/> ^yes %s, %z/'
+  $ check 's/%b:x.rsi):/%b:x.rsi, %z:x.xmm1):/; s/> ^yes %s, %a/> ^yes %s, %z/'
   Function check failed:
-    after parsing: Block ^yes: BlockEdge operand 1: A value in YMM1 cannot be copied to a block argument in x.gr64
+    after parsing: Block ^yes: BlockEdge operand 1: A value in XMM1 cannot be copied to a block argument in x.gr64
   [1]
 
 The second comparison overwrites the flags the branch reads.
