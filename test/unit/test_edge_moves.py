@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from io import StringIO
 
@@ -186,13 +187,14 @@ def test_hoist_and_argument_removal_refresh_transfers(
         changed: tuple[Block, ...],
         transfers: dict[Block, edge_moves._RegisterTransfer],
         live_in: dict[Block, RegisterUnits],
-    ) -> None:
-        refresh(changed, transfers, live_in)
+    ) -> Iterable[Block]:
+        refreshed = refresh(changed, transfers, live_in)
         argument_counts.append(sum(len(block.arguments) for block in function.blocks))
         assert transfers == {
             block: edge_moves._register_transfer(block) for block in function.blocks
         }
         assert live_in == _reference_live_in(function)
+        return refreshed
 
     monkeypatch.setattr(edge_moves, "_refresh_live_in", checked_refresh)
     function = parse_mir_fragment(
