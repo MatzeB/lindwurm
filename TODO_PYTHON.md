@@ -122,3 +122,11 @@ because the output would be silently wrong against code from another compiler.
   ones. The x86-64 convention has `nest` in R10:
   `define ptr @f(i32 %a, ptr nest %p) { ret ptr %p }` reads it from RSI. Python is to refuse them
   first and then pass `nest` in R10.
+
+## Returning a constant mask crashes the register allocator (seen at pin 6367d125)
+
+Found by comparing generated splices of `<8 x i1>`. Rust fails in the same place.
+
+- [ ] With AVX-512 (`"target-cpu"="skylake-avx512"` or `sapphirerapids`), a function that only does
+  `ret <8 x i1> zeroinitializer` (or `undef`, `poison`, also `<16 x i1>`) ends in an `AssertionError` in
+  `_emit_restore` of `regalloc/regalloc.py`, `assert register in reloaded_type.register_class`.
