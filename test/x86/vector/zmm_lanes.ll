@@ -49,8 +49,8 @@ define i64 @sum_low(ptr %in) #0 {
   ret i64 %s
 }
 
-; The even qwords, each tested and stored in blocks of its own: every block
-; takes its chunk out again, which the choice of pieces counts.
+; The even qwords, each tested and stored in blocks of its own: every lane
+; takes its chunk out again.
 define void @predicated(ptr %in, ptr %out, i64 %bit) #0 {
 entry:
   %w = load <16 x i64>, ptr %in, align 1

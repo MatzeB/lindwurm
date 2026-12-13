@@ -930,12 +930,13 @@ registers where that is cheaper by an estimate of the instructions
 256-bit vector it takes apart or puts together; the `movmsk` of both halves
 of a 256-bit mask, which `R_JOIN_MOVMSK_PAIRS` makes one, counts once.
 A lane extracted at a constant index counts one, and the 128-bit chunk
-holding it one more, once per vector and block, where selection takes that
-chunk out (`_extract_cost()`): the upper half of a YMM piece
+holding it one more, once per vector, where selection takes that chunk
+out (`_extract_cost()`): the upper half of a YMM piece
 (`vextracti128 $1`) and a quarter of a ZMM one above the first
-(`vextracti32x4`); the low 128 bits are read in place. It counts per block
-because lanes taken in different blocks, such as those of predicated
-stores, each take their chunk out again. Counting pieces
+(`vextracti32x4`); the low 128 bits are read in place. Lanes taken in
+different blocks, such as those of predicated stores, each take their chunk
+out again, which the estimate leaves out: counted per block, the extracts
+outweigh the gathers and compares that narrower pieces repeat. Counting pieces
 alone made extracting every lane of a `<8 x i64>` from one ZMM register
 look cheaper than from two YMM ones, although it takes three chunk
 extracts to their two.

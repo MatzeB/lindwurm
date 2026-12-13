@@ -2272,7 +2272,7 @@ def _cost(
     Operations that unroll cost the same with either policy."""
     total = 0
     joined = _joined_movmsk_halves(component) if policy.ymm else set()
-    chunks_taken: set[tuple[Value, Block, int]] = set()
+    chunks_taken: set[tuple[Value, int]] = set()
     for operation in component:
         if operation.name is ops.I_ExtractElement:
             cost = _extract_cost(policy, operation, layout, chunks_taken)
@@ -2324,11 +2324,11 @@ def _extract_cost(
     policy: X86VectorLegalization,
     operation: Operation,
     layout: DataLayout,
-    chunks_taken: set[tuple[Value, Block, int]],
+    chunks_taken: set[tuple[Value, int]],
 ) -> int | None:
     """The instructions of the extraction `operation` with `policy`'s
     pieces, as x86 selection emits them: one for the lane, and one for the
-    128-bit chunk that holds it, once per vector, block and chunk
+    128-bit chunk that holds it, once per vector and chunk
     (`chunks_taken`): `vextracti128` for the upper half of a YMM piece,
     `vextracti32x4` for a quarter of a ZMM one above the first. The low 128
     bits of a piece are read in place. None for a lane not known or a
@@ -2360,7 +2360,7 @@ def _extract_cost(
     chunk = (lane - start) * bits // 128
     if chunk == 0:
         return 1
-    key = (source, operation.block, (start * bits + chunk * 128) // 128)
+    key = (source, (start * bits + chunk * 128) // 128)
     if key in chunks_taken:
         return 1
     chunks_taken.add(key)
