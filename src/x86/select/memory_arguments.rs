@@ -8,77 +8,95 @@ use crate::x86::abi::Location;
 use crate::x86::builder::{Address, Input, MachineBuilder};
 use crate::x86::instructions::*;
 
-// Python's selection looks only at `byval`, `align` and `sret` of a parameter (`returned` changes
-// nothing there); these are refused until their lowering is checked against it.
-const UNSUPPORTED: [&str; 8] = [
-    "byref",
-    "inreg",
-    "nest",
-    "swifterror",
-    "swiftself",
-    "swiftasync",
-    "inalloca",
-    "preallocated",
-];
-
-fn unsupported(name: &str) -> Option<&'static str> {
-    UNSUPPORTED.into_iter().find(|&refused| refused == name)
+/// The one parameter of `nest`, those with the attribute, which carries the static-chain pointer.
+fn nest_index(nest: impl IntoIterator<Item = bool>) -> Result<Option<usize>> {
+    let mut positions = nest.into_iter().enumerate().filter(|&(_, nest)| nest);
+    let first = positions.next();
+    if positions.next().is_some() {
+        return Err("Multiple nest parameters".into());
+    }
+    Ok(first.map(|(index, _)| index))
 }
 
-/// The first of [`UNSUPPORTED`] among the attributes of an argument or the result of a call.
-pub fn unsupported_call_attribute(attributes: &[crate::mir::DataValue]) -> Option<&'static str> {
-    crate::x86::abi::data_names(attributes)
-        .iter()
-        .filter(|(_, string)| !string)
-        .find_map(|(name, _)| unsupported(name))
+fn has_attribute(attributes: &[Attribute], kind: AttributeKind) -> bool {
+    attributes.iter().any(|a| a.kind() == Some(kind))
 }
 
-/// The first of [`UNSUPPORTED`] on a parameter or the result of the declared function `name`.
-pub fn unsupported_declared_attribute(
-    data: &crate::llvm_ir::Module,
+/// The declaration of the function `name` in the module's data.
+fn declaration<'a>(
+    data: Option<&'a crate::llvm_ir::Module>,
     name: &[u8],
-) -> Option<&'static str> {
-    let crate::llvm_ir::ValueKind::Function(id) = data.value(data.named_global(name)?).ok()?.kind
-    else {
-        return None;
-    };
-    let function = data.function(id).ok()?;
-    (0..function.arguments().len())
-        .filter_map(|index| function.argument_attributes(index))
-        .flatten()
-        .chain(function.return_attributes())
-        .find_map(|attribute| unsupported(attribute.kind()?.as_str()))
+) -> Option<&'a crate::llvm_ir::Function> {
+    let data = data?;
+    match data.value(data.named_global(name)?).ok()?.kind {
+        crate::llvm_ir::ValueKind::Function(id) => data.function(id).ok(),
+        _ => None,
+    }
 }
 
-/// The argument of `call` that carries an `sret` pointer, by the attributes of the call or of the
-/// declaration it names (Python's `sret_index` of `call_argument_attributes`). An indirect call has
-/// only its own.
+/// The parameter of the declared function `name` that carries the static-chain pointer.
+pub fn declared_nest_index(
+    data: Option<&crate::llvm_ir::Module>,
+    name: &[u8],
+) -> Result<Option<usize>> {
+    let Some(function) = declaration(data, name) else {
+        return Ok(None);
+    };
+    nest_index((0..function.arguments().len()).map(|index| {
+        has_attribute(
+            function.argument_attributes(index).unwrap_or_default(),
+            AttributeKind::Nest,
+        )
+    }))
+}
+
+/// Whether each argument of `call` has the attribute `kind`, by the attributes of the call or of
+/// the declaration it names (Python's `call_argument_attributes`). An indirect call has only its
+/// own.
+fn call_arguments_with<'a>(
+    cx: &crate::mir::Context,
+    data: Option<&'a crate::llvm_ir::Module>,
+    call: OperationId,
+    view: &'a matchers::CallView<'_>,
+    kind: AttributeKind,
+) -> impl Iterator<Item = bool> + 'a {
+    let declared = matchers::called_function(cx, call).and_then(|name| declaration(data, name));
+    (0..matchers::call_arguments(cx, call).len()).map(move |index| {
+        let own = view.argument_attributes.get(index);
+        own.is_some_and(|own| {
+            crate::x86::abi::data_names(own)
+                .iter()
+                .any(|(name, string)| !string && name == kind.as_str())
+        }) || declared
+            .and_then(|function| function.argument_attributes(index))
+            .is_some_and(|attributes| has_attribute(attributes, kind))
+    })
+}
+
+/// The argument of `call` that carries the static-chain pointer (Python's `nest_index`).
+pub fn call_nest_index(
+    cx: &crate::mir::Context,
+    data: Option<&crate::llvm_ir::Module>,
+    call: OperationId,
+    view: &matchers::CallView<'_>,
+) -> Result<Option<usize>> {
+    nest_index(call_arguments_with(
+        cx,
+        data,
+        call,
+        view,
+        AttributeKind::Nest,
+    ))
+}
+
+/// The argument of `call` that carries an `sret` pointer (Python's `sret_index`).
 pub fn call_sret_index(
     cx: &crate::mir::Context,
     data: Option<&crate::llvm_ir::Module>,
     call: OperationId,
     view: &matchers::CallView<'_>,
 ) -> Option<usize> {
-    let declaration = data.and_then(|data| {
-        let global = data.named_global(matchers::called_function(cx, call)?)?;
-        match data.value(global).ok()?.kind {
-            crate::llvm_ir::ValueKind::Function(id) => data.function(id).ok(),
-            _ => None,
-        }
-    });
-    (0..matchers::call_arguments(cx, call).len()).find(|&index| {
-        view.argument_attributes.get(index).is_some_and(|own| {
-            crate::x86::abi::data_names(own)
-                .iter()
-                .any(|(name, string)| !string && name == "sret")
-        }) || declaration
-            .and_then(|function| function.argument_attributes(index))
-            .is_some_and(|declared| {
-                declared
-                    .iter()
-                    .any(|a| a.kind().is_some_and(|kind| kind.as_str() == "sret"))
-            })
-    })
+    call_arguments_with(cx, data, call, view, AttributeKind::StructRet).position(|sret| sret)
 }
 
 /// What each parameter of the declared function `name` passes in memory (the size and alignment
@@ -111,13 +129,6 @@ pub fn declared_memory_arguments(
             sret = Some(index);
         }
     }
-    if function
-        .return_attributes()
-        .iter()
-        .any(|a| a.kind().is_some_and(|k| UNSUPPORTED.contains(&k.as_str())))
-    {
-        return Err("attributes of the result".into());
-    }
     Ok((byval, sret))
 }
 
@@ -128,13 +139,6 @@ pub fn memory_argument(
     attributes: &[Attribute],
     layout: &crate::llvm_ir::DataLayout,
 ) -> Result<Option<(i64, i64)>> {
-    for attribute in attributes {
-        if let Some(kind) = attribute.kind()
-            && UNSUPPORTED.contains(&kind.as_str())
-        {
-            return Err(format!("the attribute {}", kind.as_str()));
-        }
-    }
     let Some(Attribute::Type { ty, .. }) = attributes
         .iter()
         .find(|a| matches!(a, Attribute::Type { kind, .. } if *kind == AttributeKind::ByVal))

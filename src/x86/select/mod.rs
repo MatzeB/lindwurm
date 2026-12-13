@@ -323,6 +323,11 @@ pub fn select_x86_instructions(
             } else {
                 (Vec::new(), None)
             };
+            let nest = if attributes {
+                memory_arguments::declared_nest_index(data.as_ref(), &source.name)?
+            } else {
+                None
+            };
             sret_index = sret;
             own_byval = byval.iter().any(Option::is_some);
             crate::mir::with_identified_types(data.as_ref(), || {
@@ -332,6 +337,7 @@ pub fn select_x86_instructions(
                     crate::x86::vector_policy::vector_register_bits(&policy),
                     &byval,
                     sret.is_some(),
+                    nest,
                     plan.calling_convention,
                     false,
                     variadic,

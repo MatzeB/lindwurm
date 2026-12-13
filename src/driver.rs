@@ -973,13 +973,14 @@ impl Transfer {
 }
 
 /// The checks at the start of a function's pipeline: Python's `x86_policy()` refuses unknown
-/// attributes, then the body of a naked function is checked.
+/// attributes and those of parameters it cannot pass, then the body of a naked function is checked.
 fn check_function(
     llvm: &crate::llvm_ir::Module,
     function: crate::llvm_ir::FunctionId,
     naked: bool,
 ) -> Result<()> {
     crate::x86::policy::check_attributes(llvm, function).map_err(DriverError)?;
+    crate::x86::policy::check_llvm_parameters(llvm, function).map_err(DriverError)?;
     if naked {
         crate::x86::naked::check_naked_body(llvm, function).map_err(DriverError)?;
     }
@@ -2168,6 +2169,15 @@ fn run_mir_marked(text: InputText<'_>, options: &Options) -> Result<(ByteString,
             }
         }
         module.set_data(data);
+    }
+    // Python gives each function its policy, which refuses these, when it has read it.
+    for index in 0..module.functions.len() {
+        if !module.functions[index]
+            .blocks(&module.contexts[index])
+            .is_empty()
+        {
+            crate::x86::policy::check_mir_parameters(&module, index).map_err(DriverError)?;
+        }
     }
     // The first data block holds what all functions need, the later ones as they are before
     // their passes ran (Python writes it when the first function is done); a function that

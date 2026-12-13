@@ -170,34 +170,72 @@ fn tail_calls_pass_on_the_sret_pointer() {
     }
 }
 
-/// A parameter that LLVM passes in a register of its own is refused, on a definition, on a call and
-/// on a declaration whose call does not repeat the attribute.
+/// Parameters that LLVM passes in a register of their own or in an outgoing stack block, and `inreg`
+/// where the convention does not ignore it, are refused on a definition, on a call and on a
+/// declaration whose call does not repeat the attribute (Python's `cg.parameter_attributes.t`).
 #[test]
-fn parameters_in_registers_of_their_own_are_refused() {
-    for name in ["nest", "inreg", "swiftself", "swiftasync", "swifterror"] {
-        let definition = format!("define void @f(i32 %a, ptr {name} %p) {{\n  ret void\n}}\n");
-        let call = |declared: &str, written: &str| {
-            format!(
-                "declare void @g(i32, ptr {declared})\n\
-                 define void @f(ptr %p) {{\n  call void @g(i32 1, ptr {written} %p)\n  ret void\n}}\n"
-            )
-        };
-        let mut inputs = vec![definition];
-        if name != "swifterror" {
-            // The parser takes only a `swifterror` value for it, whose alloca is refused already.
-            inputs.extend([call(name, ""), call(name, name), call("", name)]);
-        }
-        for input in inputs {
-            let input = format!("target triple = \"x86_64-unknown-linux-gnu\"\n{input}");
-            let error = llparse::driver::compile_llvm(input.clone(), &Default::default())
-                .expect_err(&input)
-                .to_string();
-            assert!(
-                error.contains(&format!("[the attribute {name}]")),
-                "{error}"
-            );
+fn unsupported_parameter_attributes_are_refused() {
+    let source = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/python/test/x86/calls/parameter_attributes_reject.ll"
+    ))
+    .unwrap();
+    let mut refused = Vec::new();
+    for attribute in [
+        "swiftself",
+        "swiftasync",
+        "swifterror",
+        "inalloca",
+        "preallocated",
+    ] {
+        for (function, named) in [("define", "define"), ("decl", "callee"), ("call", "call")] {
+            // The parser takes only a `swifterror` value for such a parameter.
+            if (attribute, function) != ("swifterror", "decl") {
+                refused.push((
+                    format!("{function}_{attribute}"),
+                    format!("@{named}_{attribute}: unsupported parameter attribute {attribute}"),
+                ));
+            }
         }
     }
+    for (function, named, kind) in [
+        ("define_inreg", "define_inreg", "parameter"),
+        ("decl_inreg", "callee_inreg", "parameter"),
+        ("call_result_inreg", "call_result_inreg", "return"),
+        ("aggregate_inreg", "aggregate_inreg", "return"),
+    ] {
+        refused.push((
+            function.to_string(),
+            format!("@{named}: unsupported {kind} attribute inreg"),
+        ));
+    }
+    for (function, message) in refused {
+        let options = llparse::driver::Options {
+            functions: vec![function.as_bytes().into()],
+            ..Default::default()
+        };
+        let error = llparse::driver::compile_llvm(source.clone(), &options)
+            .expect_err(&function)
+            .to_string();
+        assert_eq!(error, message, "{function}");
+    }
+}
+
+/// `inreg` changes nothing in the C convention and fastcc.
+#[test]
+fn inreg_is_ignored_by_the_sysv_conventions() {
+    let source = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/python/test/x86/calls/inreg_abi.ll"
+    ))
+    .unwrap();
+    assert!(source.contains("inreg "));
+    let compile = |text: String| {
+        llparse::driver::compile_llvm(text, &Default::default())
+            .unwrap()
+            .to_text()
+    };
+    assert_eq!(compile(source.replace("inreg ", "")), compile(source));
 }
 
 /// An invoke copies the memory of an argument that is `byval` only on the declaration, as a call

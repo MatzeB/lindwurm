@@ -112,17 +112,6 @@ Found by comparing functions with debug information. Rust copies it until Python
   function with a `!dbg`, where LLVM names the source file and line. `function.debug.subprogram`, which
   `stack_usage_entry` reads, still has it.
 
-## Parameters in registers of their own (pin 1a5a7031)
-
-Found with hand-written probes. Rust does NOT copy this one: it refuses these parameters, at a
-definition, a call and the declaration called (`parameters_in_registers_of_their_own_are_refused`),
-because the output would be silently wrong against code from another compiler.
-
-- [ ] `nest`, `swiftself`, `swiftasync`, `swifterror` and `inreg` parameters are passed as ordinary
-  ones. The x86-64 convention has `nest` in R10:
-  `define ptr @f(i32 %a, ptr nest %p) { ret ptr %p }` reads it from RSI. Python is to refuse them
-  first and then pass `nest` in R10.
-
 ## Returning a constant mask crashes the register allocator (seen at pin 6367d125)
 
 Found by comparing generated splices of `<8 x i1>`. Rust fails in the same place.

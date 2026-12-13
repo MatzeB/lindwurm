@@ -854,8 +854,7 @@ const KNOWN_GAPS: &[&str] = &["nomerge", "optnone"];
 
 /// Refuse a function whose attributes ask for what is not done (Python's `check_attributes`,
 /// which `x86_policy()` calls): the attributes of its groups, then those directly on it, each
-/// in one of the lists above. Parameter and return attributes, and those of called
-/// declarations, are not checked. The error is Python's `UnsupportedAttributeError`.
+/// in one of the lists above. The error is Python's `UnsupportedAttributeError`.
 pub fn check_attributes(
     module: &crate::llvm_ir::Module,
     function: crate::llvm_ir::FunctionId,
@@ -899,6 +898,247 @@ pub fn check_attributes(
             return Err(format!(
                 "@{function_name}: unsupported function attribute {spelling}"
             ));
+        }
+    }
+    Ok(())
+}
+
+/// Parameter attributes that ask for a register of their own or an outgoing stack contract.
+const UNSUPPORTED_PARAMETER_ATTRIBUTES: [&str; 5] = [
+    "swiftself",
+    "swiftasync",
+    "swifterror",
+    "inalloca",
+    "preallocated",
+];
+
+/// Whether the target's C convention is the one of x86-64 SysV, which ignores `inreg`.
+fn is_sysv_inreg_target(triple: &str) -> bool {
+    let triple = triple.to_lowercase();
+    let architecture = triple.split('-').next().unwrap_or_default();
+    ["", "x86_64", "amd64"].contains(&architecture)
+        && object_format(&triple) != ObjectFormat::Coff
+        && !triple.contains("uefi")
+        && !triple.contains("x32")
+}
+
+/// Whether a convention ignores `inreg` on an x86-64 SysV target: C and fastcc.
+fn ignores_inreg(convention: i64) -> bool {
+    use crate::x86::abi::{C, FAST};
+    [C, FAST].iter().any(|&c| i64::from(c) == convention)
+}
+
+/// The value classes `inreg` was checked for: integers, pointers, the floating-point types
+/// passed in registers or x87, and fixed vectors of them.
+fn is_inreg_type(ty: &crate::mir::LlvmType) -> bool {
+    use crate::mir::LlvmType::*;
+    let scalar = match ty {
+        Vector { scalable: true, .. } => return false,
+        Vector { element, .. } => element,
+        ty => ty,
+    };
+    matches!(
+        scalar,
+        Integer(_) | Pointer { .. } | Half | BFloat | Float | Double | X86Fp80
+    )
+}
+
+/// Refuse the first of the attributes `names` of a value of type `ty` that asks for what is not
+/// done; `sysv_inreg` says whether the boundary ignores `inreg` (Python's
+/// `_check_abi_attributes`).
+fn check_abi_attributes<'a>(
+    name: &[u8],
+    ty: impl Fn() -> crate::mir::LlvmType,
+    names: impl IntoIterator<Item = &'a str>,
+    sysv_inreg: bool,
+    kind: &str,
+) -> Result<(), String> {
+    use crate::bytes::ByteStrExt;
+    for attribute in names {
+        if UNSUPPORTED_PARAMETER_ATTRIBUTES.contains(&attribute)
+            || (attribute == "inreg" && !(sysv_inreg && is_inreg_type(&ty())))
+        {
+            return Err(format!(
+                "@{}: unsupported {kind} attribute {attribute}",
+                name.escaped()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The names of the attributes that are no strings.
+fn keyword_names(attributes: &[crate::llvm_ir::Attribute]) -> impl Iterator<Item = &'static str> {
+    attributes
+        .iter()
+        .filter_map(|attribute| Some(attribute.kind()?.as_str()))
+}
+
+/// The parameters and the result of `function` (Python's `_check_declaration`).
+fn check_declaration(
+    module: &crate::llvm_ir::Module,
+    function: crate::llvm_ir::FunctionId,
+    sysv_target: bool,
+) -> Result<(), String> {
+    use crate::mir::LlvmType;
+    let error = |e: crate::llvm_ir::IrError| format!("{e:?}");
+    let data = module.function(function).map_err(error)?;
+    let name = module.name(data.value).map_err(error)?.unwrap_or_default();
+    let sysv_inreg = sysv_target && ignores_inreg(data.calling_convention.number().into());
+    let converted = |ty: &crate::llvm_ir::Type| {
+        LlvmType::from_llvm_identified(Some(module))(ty).unwrap_or(LlvmType::Other(String::new()))
+    };
+    for (index, &argument) in data.arguments().iter().enumerate() {
+        check_abi_attributes(
+            name,
+            || {
+                module
+                    .value_type(argument)
+                    .map_or(LlvmType::Void, converted)
+            },
+            keyword_names(data.argument_attributes(index).unwrap_or_default()),
+            sysv_inreg,
+            "parameter",
+        )?;
+    }
+    check_abi_attributes(
+        name,
+        || converted(module.ty(data.return_type)),
+        keyword_names(data.return_attributes()),
+        sysv_inreg,
+        "return",
+    )
+}
+
+/// Refuse the parameter and return attributes that ask for what is not done, of the definition,
+/// of each call and of the declarations called, before lowering can drop them (Python's
+/// `_check_llvm_parameters`, which `x86_policy()` calls).
+pub fn check_llvm_parameters(
+    module: &crate::llvm_ir::Module,
+    function: crate::llvm_ir::FunctionId,
+) -> Result<(), String> {
+    use crate::mir::LlvmType;
+    let error = |e: crate::llvm_ir::IrError| format!("{e:?}");
+    let triple = String::from_utf8_lossy(module.target_triple().unwrap_or_default());
+    let sysv_target = is_sysv_inreg_target(&triple);
+    check_declaration(module, function, sysv_target)?;
+    let data = module.function(function).map_err(error)?;
+    let name = module.name(data.value).map_err(error)?.unwrap_or_default();
+    let converted = |ty| {
+        LlvmType::from_llvm_identified(Some(module))(module.ty(ty))
+            .unwrap_or(LlvmType::Other(String::new()))
+    };
+    for &block in data.blocks() {
+        for &instruction in module.block(block).map_err(error)?.instructions() {
+            let instruction = module.instruction(instruction).map_err(error)?;
+            let Some(call) = instruction.call_properties() else {
+                continue;
+            };
+            let sysv_inreg = sysv_target && ignores_inreg(call.calling_convention.number().into());
+            for (&ty, attributes) in call.argument_types.iter().zip(&call.argument_attributes) {
+                check_abi_attributes(
+                    name,
+                    || converted(ty),
+                    keyword_names(attributes),
+                    sysv_inreg,
+                    "parameter",
+                )?;
+            }
+            check_abi_attributes(
+                name,
+                || converted(call.return_type),
+                keyword_names(&call.return_attributes),
+                sysv_inreg,
+                "return",
+            )?;
+            let callee = instruction
+                .operands()
+                .first()
+                .and_then(|&target| module.operand(target).ok()?.value)
+                .and_then(|target| module.value(target).ok());
+            if let Some(crate::llvm_ir::ValueKind::Function(callee)) = callee.map(|v| v.kind) {
+                check_declaration(module, callee, sysv_target)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// [`check_llvm_parameters`] for a MIR function (Python's `_check_mir_parameters`, which
+/// `mir_policy()` calls): its declaration, what its calls carry and the declarations called.
+pub fn check_mir_parameters(module: &crate::mir::Module, index: usize) -> Result<(), String> {
+    use crate::isel::rewrite::matchers;
+    use crate::mir::generic::GenericProps;
+    use crate::mir::{GenericOp, LlvmType, Type};
+    let (context, function) = (&module.contexts[index], &module.functions[index]);
+    let sysv_target = is_sysv_inreg_target(&module.target.triple);
+    let check_declared = |name: &[u8]| {
+        let Some(data) = &module.data else {
+            return Ok(());
+        };
+        match data
+            .named_global(name)
+            .and_then(|value| Some(data.value(value).ok()?.kind))
+        {
+            Some(crate::llvm_ir::ValueKind::Function(id)) => {
+                check_declaration(data, id, sysv_target)
+            }
+            _ => Ok(()),
+        }
+    };
+    check_declared(&function.name)?;
+    for &block in function.blocks(context) {
+        for &operation in context.block(block).operations() {
+            if GenericOp::from_id(context.opcode(operation)).is_none() {
+                continue;
+            }
+            let Some(view) = matchers::call_view(context, operation) else {
+                continue;
+            };
+            let (callee_arguments, callee_result) = match matchers::generic(context, operation) {
+                GenericProps::Call(call) => (
+                    &call.callee_argument_attributes,
+                    &call.callee_return_attributes,
+                ),
+                GenericProps::BuiltinCall(call) => (
+                    &call.callee_argument_attributes,
+                    &call.callee_return_attributes,
+                ),
+                GenericProps::InlineAsmCall(call) => (
+                    &call.callee_argument_attributes,
+                    &call.callee_return_attributes,
+                ),
+                _ => continue,
+            };
+            let sysv_inreg = sysv_target && ignores_inreg(view.calling_convention);
+            let check = |ty: &dyn Fn() -> LlvmType, attributes: &[_], kind| {
+                let names = crate::x86::abi::data_names(attributes);
+                let keywords = names.iter().filter(|(_, string)| !string);
+                let keywords = keywords.map(|(name, _)| name.as_str());
+                check_abi_attributes(&function.name, ty, keywords, sysv_inreg, kind)
+            };
+            for groups in [view.argument_attributes, callee_arguments.as_slice()] {
+                if groups.iter().all(|group| group.is_empty()) {
+                    continue;
+                }
+                let arguments = matchers::call_arguments(context, operation);
+                for (&argument, attributes) in arguments.iter().zip(groups) {
+                    let ty = || matchers::value_type(context, argument);
+                    check(&ty, attributes, "parameter")?;
+                }
+            }
+            let result = || match view.function_type {
+                Type::Llvm(text) => match LlvmType::from_mir_text(text) {
+                    LlvmType::Function { result, .. } => *result,
+                    other => other,
+                },
+                _ => LlvmType::Other(String::new()),
+            };
+            check(&result, view.return_attributes, "return")?;
+            check(&result, callee_result, "return")?;
+            if let Some(callee) = matchers::called_function(context, operation) {
+                check_declared(callee)?;
+            }
         }
     }
     Ok(())

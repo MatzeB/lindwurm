@@ -71,10 +71,21 @@ impl Selector<'_> {
             }
     }
 
-    /// Whether an ELF call to a preemptible function marked `nonlazybind` goes through the GOT.
-    fn call_uses_got(&self, call: OperationId, target: ValueId, name: &[u8]) -> bool {
+    /// Whether an ELF call to a preemptible function goes through an eager GOT entry: one marked
+    /// `nonlazybind`, or one that takes a static chain.
+    fn call_uses_got(
+        &self,
+        call: OperationId,
+        target: ValueId,
+        name: &[u8],
+        static_chain: bool,
+    ) -> bool {
         if self.symbol_dso_local(target, name) || self.policy.object_format != ObjectFormat::Elf {
             return false;
+        }
+        if static_chain {
+            // The lazy PLT resolver can overwrite the incoming R10 static chain.
+            return true;
         }
         if self.policy.rtlib_use_got
             && matchers::call_record(self.cx, call).is_some_and(|c| c.runtime_call)
@@ -510,7 +521,7 @@ impl Selector<'_> {
         // The sources of the GR64_TC copies a tail jump's target registers are.
         let mut tail_copies: Vec<Input> = Vec::new();
         if let Some(name) = global.as_deref() {
-            if self.call_uses_got(call, target, name) {
+            if self.call_uses_got(call, target, name, convention.passes_static_chain()) {
                 let address = ConstantAddress {
                     offset: 0,
                     relocation: Relocation::GotPcRel,
@@ -972,23 +983,6 @@ pub(crate) fn decided_call_convention(
     vector_bits: u32,
 ) -> Result<crate::x86::abi::CallingConvention> {
     let call_arguments = matchers::call_arguments(cx, call);
-    // On the call or on the declaration it names: LLVM passes such a value in a register of its own.
-    // Python passes it as any other (TODO_PYTHON.md), which other compilers do not agree with.
-    let refused = view
-        .argument_attributes
-        .iter()
-        .map(|v| v.as_slice())
-        .chain(std::iter::once(view.return_attributes))
-        .find_map(super::memory_arguments::unsupported_call_attribute)
-        .or_else(|| {
-            let name = matchers::called_function(cx, call)?;
-            super::memory_arguments::unsupported_declared_attribute(data?, name)
-        });
-    if let Some(name) = refused {
-        return Err(format!(
-            "this call's calling convention is not planned yet (attributes) [the attribute {name}]"
-        ));
-    }
     let types: Vec<LlvmType> = call_arguments
         .iter()
         .map(|&a| matchers::value_type(cx, a))
@@ -1036,6 +1030,7 @@ pub(crate) fn decided_call_convention(
         &byval,
         // What a tail call forwarding our sret pointer returns in RAX.
         tail && call_sret,
+        super::memory_arguments::call_nest_index(cx, data, call, view)?,
         convention,
         true,
         variadic,

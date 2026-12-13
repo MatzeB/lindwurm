@@ -386,9 +386,22 @@ fn return_registers(types: &[LlvmType], vector_bits: u32) -> Result<Option<Vec<S
     Ok(Some(values))
 }
 
+/// The register of the static-chain pointer, the `nest` parameter.
+const STATIC_CHAIN: &str = "r10";
+
+impl CallingConvention {
+    /// Whether an argument is the static-chain pointer in R10.
+    pub fn passes_static_chain(&self) -> bool {
+        self.argument_locations
+            .iter()
+            .any(|l| matches!(l, Location::Register(name) if name == STATIC_CHAIN))
+    }
+}
+
 /// Register and stack locations used to pass arguments and return values, for integers,
 /// pointers, floats and doubles and the structs, arrays and wide integers made of them
-/// (Python's `decide_calling_conv` without vectors, x87 values, `byval` and `sret`).
+/// (Python's `decide_calling_conv`). The `nest` parameter carries the static-chain pointer in R10,
+/// beside the ordinary integer argument registers.
 #[allow(clippy::too_many_arguments)] // Python's parameters
 pub fn decide_calling_conv_full(
     result: &LlvmType,
@@ -396,6 +409,7 @@ pub fn decide_calling_conv_full(
     vector_bits: u32,
     byval: &[Option<(i64, i64)>],
     returns_sret: bool,
+    nest: Option<usize>,
     convention: u16,
     for_call: bool,
     variadic: bool,
@@ -442,6 +456,16 @@ pub fn decide_calling_conv_full(
             }
         };
     for (index, parameter) in parameters.iter().enumerate() {
+        if nest == Some(index) {
+            if matches!(byval.get(index), Some(Some(_)))
+                || !matches!(parameter, LlvmType::Pointer { .. })
+            {
+                return Err("The nest parameter must be a pointer without byval".into());
+            }
+            taken.push(STATIC_CHAIN.to_string());
+            locations.push(Location::Register(STATIC_CHAIN.to_string()));
+            continue;
+        }
         if let Some(Some((size, align))) = byval.get(index) {
             stack = (stack + align - 1) / align * align;
             locations.push(Location::Block {
@@ -593,13 +617,12 @@ pub struct AbiPlan {
     pub returns_materialized: bool,
 }
 
-/// Attributes that change placement or introduce hidden ABI operands: the boundary stays generic
-/// until its lowering is implemented, even when its LLVM type is scalar.
-const UNSUPPORTED_ATTRIBUTES: [&str; 11] = [
+/// The boundaries with these attributes use the full ABI classifier, even with scalar LLVM types;
+/// `nest` uses it to add the fixed R10 argument beside the ordinary ones.
+const UNSUPPORTED_ATTRIBUTES: [&str; 10] = [
     "byval",
     "byref",
     "sret",
-    "inreg",
     "nest",
     "swifterror",
     "swiftself",
@@ -1220,6 +1243,7 @@ mod tests {
             vector_bits,
             &byval,
             false,
+            None,
             C,
             for_call,
             false,
