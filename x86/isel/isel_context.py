@@ -98,6 +98,8 @@ class X86ISel(ISelContext):
     )
     # The frame slot of each static alloca selected so far.
     alloca_slots: dict[Operation, StackObject] = field(default_factory=dict)
+    # The `reachable_states()` of the source, once an alloca needs them.
+    source_states: set[Value] | None = field(default=None, repr=False)
     # The selected operations of each dynamic alloca, stacksave and
     # stackrestore that its state threads through, in order
     # (x86/isel/_isel_dynamic_stack.py).

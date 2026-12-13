@@ -1,16 +1,17 @@
 """Prove complete lifetime regions before machine selection.
 
 Follow an alloca's pointer through casts and byte offsets. Check explicit
-accesses and escapes against whole-object lifetime boundaries over state SSA.
+accesses and escapes against whole-object lifetime boundaries over state SSA,
+in the region between the boundaries only.
 Indirect accesses through escaped pointers are subject to the same LLVM object
 lifetime. Escape remains a separate fact for consumers that need it.
 """
 
 from __future__ import annotations
 
-from collections import deque
+from collections.abc import Callable
 
-from ir.ir import BlockEdgeOperand, Operation, OpOperand, Value
+from ir.ir import Block, BlockEdgeOperand, Operand, Operation, OpOperand, Value
 from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import BuiltinCallProperties
 from llvm_ir.function import Function
@@ -123,18 +124,45 @@ def _events(pointer: Value, size: int) -> tuple[dict[Operation, str], bool] | No
     return events, does_not_escape
 
 
-def _input_mask(operation: Operation, states: dict[Value, int]) -> int:
-    result = 0
-    for operand in operation.operands:
-        if operand.value.type is type_state:
-            result |= states.get(operand.value, 0)
-    return result
+def reachable_states(function: MIFunction) -> set[Value]:
+    """The states that some path from the function's entry passes."""
+    entry_state = function.entry().arguments[0]
+    reached = {entry_state}
+    pending = [entry_state]
+    while pending:
+        for use in pending.pop().uses:
+            for state in _next_states(use):
+                if state not in reached:
+                    reached.add(state)
+                    pending.append(state)
+    return reached
+
+
+def _next_states(use: Operand) -> list[Value]:
+    """The states right behind a use of a state."""
+    if isinstance(use, BlockEdgeOperand):
+        return [use.owner.dest.arguments[use.number]]
+    if isinstance(use, OpOperand):
+        return [result for result in use.owner.results if result.type is type_state]
+    return []
 
 
 def scoped_lifetime(
-    function: MIFunction, pointer: Value, size: int
+    function: MIFunction,
+    pointer: Value,
+    size: int,
+    reached: Callable[[], set[Value]],
 ) -> tuple[bool, bool]:
-    """Return the scoped-lifetime proof and, independently, nonescape within it."""
+    """Return the scoped-lifetime proof and, independently, nonescape within it.
+    `reached` gives the `reachable_states()` of the function.
+
+    The object is dead at the entry, live behind a start marker and dead
+    behind an end marker. The proof needs it dead on every path to a start
+    marker and at the exit, and live on every path to the other events. It
+    only walks the region between the markers: forward from the starts, which
+    must meet no other start and not the exit, and backward from the events,
+    which must meet a start before an end marker or the entry.
+    """
     # Whole-object markers must name the alloca itself. Avoid traversing all
     # aliases of locals that have no start marker.
     if not any(
@@ -152,63 +180,102 @@ def scoped_lifetime(
     events, does_not_escape = pointer_events
     if not {_START, _END, _ACCESS} <= set(events.values()):
         return False, False
-    states = _flow_lifetimes(function, events)
     boundary_blocks = {
         operation.block
         for operation, event in events.items()
         if event in (_START, _END)
     }
+    entry_state = function.entry().arguments[0]
+    # The states at which the object must be dead, and at which it must live.
+    dead = {function.exit().arguments[0]}
+    live: set[Value] = set()
+    function_states = reached()
     for operation, event in events.items():
         if event == _OBSERVE:
             # Pointer comparisons are unordered. Require the whole block to
             # be in scope so an address observation cannot compare two dead
             # stack objects that would otherwise get the same color.
             block = operation.block
-            if block in boundary_blocks or states.get(block.arguments[0]) != _LIVE:
+            if block in boundary_blocks or block.arguments[0] not in function_states:
                 return False, False
+            live.add(block.arguments[0])
             continue
-        expected = _DEAD if event == _START else _LIVE
-        if _input_mask(operation, states) != expected:
+        states = _input_states(operation)
+        if not any(state in function_states for state in states):
             return False, False
+        (dead if event == _START else live).update(states)
     # An unclosed region on a returning path remains conservative. Closed
     # loops are checked at their state merges and at every repeated boundary.
-    if states.get(function.exit().arguments[0], _DEAD) not in (0, _DEAD):
+    if _is_live_at(entry_state, events, dead, function_states):
+        return False, False
+    if _is_dead_at(entry_state, events, live, function_states):
         return False, False
     return True, does_not_escape
 
 
-def _flow_lifetimes(
-    function: MIFunction, events: dict[Operation, str]
-) -> dict[Value, int]:
-    entry_state = function.entry().arguments[0]
-    states = {entry_state: _DEAD}
-    pending = deque([entry_state])
-    # State masks grow by union. A boundary's transfer distributes over the
-    # union, so each use propagates its incoming mask without rescanning other
-    # operands. Only the fixed point matters, independent of use-list order.
+def _is_live_at(
+    entry_state: Value,
+    events: dict[Operation, str],
+    wanted: set[Value],
+    reached: set[Value],
+) -> bool:
+    """Whether a path from a start marker reaches one of the `wanted` states
+    without passing an end marker."""
+    seen: set[Value] = set()
+    pending = [
+        result
+        for operation, event in events.items()
+        if event == _START
+        for result in operation.results
+        if result.type is type_state
+    ]
     while pending:
-        state = pending.popleft()
-        mask = states[state]
+        state = pending.pop()
+        if state in seen or state is entry_state or state not in reached:
+            continue
+        if state in wanted:
+            return True
+        seen.add(state)
         for use in state.uses:
-            if isinstance(use, BlockEdgeOperand):
-                argument = use.owner.dest.arguments[use.number]
-                if argument is entry_state:
-                    continue
-                merged = states.get(argument, 0) | mask
-                if merged != states.get(argument, 0):
-                    states[argument] = merged
-                    pending.append(argument)
-            elif isinstance(use, OpOperand):
-                operation = use.owner
-                event = events.get(operation)
-                outgoing = (
-                    _LIVE if event == _START else _DEAD if event == _END else mask
-                )
-                for result in operation.results:
-                    if result.type is not type_state:
-                        continue
-                    merged = states.get(result, 0) | outgoing
-                    if merged != states.get(result, 0):
-                        states[result] = merged
-                        pending.append(result)
-    return states
+            if isinstance(use, OpOperand) and events.get(use.owner) in (_START, _END):
+                continue
+            pending.extend(_next_states(use))
+    return False
+
+
+def _is_dead_at(
+    entry_state: Value,
+    events: dict[Operation, str],
+    wanted: set[Value],
+    reached: set[Value],
+) -> bool:
+    """Whether a path from the function's entry or an end marker reaches one of
+    the `wanted` states without passing a start marker."""
+    seen: set[Value] = set()
+    pending = list(wanted)
+    while pending:
+        state = pending.pop()
+        if state in seen or state not in reached:
+            continue
+        if state is entry_state:
+            return True
+        seen.add(state)
+        owner = state.owner
+        if isinstance(owner, Block):
+            pending.extend(edge.operands[state.number].value for edge in owner.ins)
+            continue
+        assert isinstance(owner, Operation)
+        event = events.get(owner)
+        if event == _END:
+            return True
+        if event != _START:
+            pending.extend(_input_states(owner))
+    return False
+
+
+def _input_states(operation: Operation) -> list[Value]:
+    return [
+        operand.value
+        for operand in operation.operands
+        if operand.value.type is type_state
+    ]

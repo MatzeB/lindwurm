@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from copy import copy
 from dataclasses import dataclass, field, replace
+from functools import partial
 from math import gcd
 from typing import Never, cast
 
@@ -31,7 +32,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from ir.print import format_operation_name
 from isel import generic_ops
 from isel import matchers as g
-from isel.alloca_lifetime import scoped_lifetime
+from isel.alloca_lifetime import reachable_states, scoped_lifetime
 from isel.branch_conditions import logical_parts
 from isel.calling_convention import CallingConvention, StackBlock
 from isel.calls import callee_name
@@ -7700,10 +7701,16 @@ def _alloca_slot(ctx: X86ISel, llvm_alloca: Operation) -> StackObject:
     )
     slot = StackObject(max(1, size), alignment, name=name)
     slot.lifetime_scoped, slot.does_not_escape = scoped_lifetime(
-        ctx.source, value, size
+        ctx.source, value, size, partial(_source_states, ctx)
     )
     ctx.alloca_slots[llvm_alloca] = slot
     return slot
+
+
+def _source_states(ctx: X86ISel) -> set[Value]:
+    if ctx.source_states is None:
+        ctx.source_states = reachable_states(ctx.source)
+    return ctx.source_states
 
 
 def _is_static_alloca(ctx: X86ISel, value: Value | None) -> bool:

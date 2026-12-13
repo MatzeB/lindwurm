@@ -161,8 +161,11 @@ call-site and declaration attributes count. An unordered pointer comparison
 requires its whole block to be in scope for each tracked object it observes.
 Other unmodeled pointer uses reject the proof.
 
-The analysis propagates dead/live states over generic MIR's state def-use
-edges, independent of unscheduled operation order. Every explicit access must
+The analysis follows dead and live states over generic MIR's state def-use
+edges, independent of unscheduled operation order. It walks only the region
+between an object's markers, forward from the starts and backward from the
+events, since the object is dead everywhere else: a map initializer has a
+temporary per inserted key, each alive for a few blocks of thousands. Every explicit access must
 receive only live state, so a call or access before the first start prevents reuse. Each
 start must receive dead state, each end must receive live state, and returning
 paths must close the region. Successful objects carry `lifetime_scoped=true`
