@@ -134,10 +134,25 @@ fn later_call_reloads(
 pub fn call_reloads(env: &mut Env) {
     let cx = &*env.cx;
     let function: &MIFunction = &*env.function;
+    let entry = function.entry(cx).expect("an entry block");
+    env.ctx.dominators = Some(compute_dominator_tree(
+        entry,
+        |b| cx.predecessors_iter(b),
+        |b| cx.successors_iter(b),
+    ));
+    let is_call = |operation: OperationId| {
+        opcode_of(cx, operation).is_some_and(|opcode| opcode.info().has_trait(traits::IS_CALL))
+    };
     let blocks: Vec<BlockId> = function.blocks(cx).to_vec();
+    if !blocks
+        .iter()
+        .flat_map(|&block| cx.block(block).operations())
+        .any(|&operation| is_call(operation))
+    {
+        return;
+    }
     let mut entries: IdMap<BlockId, Reads> = blocks.iter().map(|&b| (b, Vec::new())).collect();
     let mut table = ReadTable::new(cx);
-    let entry = function.entry(cx).expect("an entry block");
     let mut order = cfg_rpo(cx, entry);
     order.reverse();
     let local_reads: IdMap<BlockId, Reads> = order
@@ -149,9 +164,6 @@ pub fn call_reloads(env: &mut Env) {
         .collect();
     // A call cuts off every successor read. For the other blocks, successor reads survive unless
     // a definition in this block shadows them.
-    let is_call = |operation: OperationId| {
-        opcode_of(cx, operation).is_some_and(|opcode| opcode.info().has_trait(traits::IS_CALL))
-    };
     let definitions: IdMap<BlockId, Option<Vec<ValueId>>> = order
         .iter()
         .map(|&block| {
@@ -232,11 +244,6 @@ pub fn call_reloads(env: &mut Env) {
     } else {
         IdMap::default()
     };
-    let dominators = compute_dominator_tree(
-        entry,
-        |b| cx.predecessors_iter(b),
-        |b| cx.successors_iter(b),
-    );
     if wanted {
         for &block in &blocks {
             let ahead = positions.keys().any(|&operation| {
@@ -254,7 +261,6 @@ pub fn call_reloads(env: &mut Env) {
     env.ctx.call_positions = positions;
     env.ctx.reachable = reachable;
     env.ctx.calls_ahead = calls_ahead;
-    env.ctx.dominators = Some(dominators);
 }
 
 /// Whether `new` reads other values than `old`, or a reload weight of `new` differs from the old
