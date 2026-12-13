@@ -7022,6 +7022,21 @@ def _fold_allocated_constants(ctx: RegAllocContext, function: MIFunction) -> boo
     return folded
 
 
+def _conflict_at_definition(
+    conflicts: dict[Value, ValueSet], definitions: ValueSet, live: ValueSet
+) -> None:
+    """Note that `definitions` are made while `live`, themselves included, are
+    live. No other point needs a look: of two values live at once, one is
+    defined where the other is live."""
+    for value in definitions:
+        others = conflicts[value]
+        others.update(live)
+        others.discard(value)
+    for value in live:
+        conflicts[value].update(definitions)
+        conflicts[value].discard(value)
+
+
 def _coalesce_spill_slots(ctx: RegAllocContext, function: MIFunction) -> None:
     """Share slots across phi transfers only for noninterfering live ranges.
 
@@ -7052,25 +7067,21 @@ def _coalesce_spill_slots(ctx: RegAllocContext, function: MIFunction) -> None:
                     pairs.append((source, argument))
     candidates = {value for pair in pairs for value in pair}
     conflicts: dict[Value, ValueSet] = {value: set() for value in candidates}
-
-    def interfere(live: ValueSet) -> None:
-        for value in live:
-            conflicts[value].update(live - {value})
-
     for block in function.blocks:
         live = ctx.liveness[block].live_out.keys() & candidates
-        interfere(live)
         for operation in reversed(block.operations):
-            definitions = candidates.intersection(operation.results)
-            interfere(live | definitions)
-            live.difference_update(definitions)
+            if definitions := candidates.intersection(operation.results):
+                live.update(definitions)
+                _conflict_at_definition(conflicts, definitions, live)
+                live.difference_update(definitions)
             live.update(
                 operand.value
                 for operand in operation.operands
                 if operand.value in candidates
             )
-            interfere(live)
-        interfere(live | candidates.intersection(block.arguments))
+        if definitions := candidates.intersection(block.arguments):
+            live.update(definitions)
+            _conflict_at_definition(conflicts, definitions, live)
     for argument, carried in ctx.carried.items():
         conflicts[argument].discard(carried.value)
         conflicts[carried.value].discard(argument)
