@@ -91,6 +91,8 @@ enter. That condition removes the jumps in never trained functions and keeps
 much of the text, but little of the unwind tables, whose rows are mostly in
 those functions. It does not help interpreters: in the evaluation loop and
 the regex matcher of CPython, training ran the function but not every opcode.
+Leaving out functions with a computed goto as well would fit the rule to
+those programs, for little text.
 
 A change in cold code also moves the hot code of the same function. A loop
 that executes the same instructions can then run slower, so such a change
@@ -101,8 +103,6 @@ needs its cycles measured, not only its executed instructions.
 - The instruction forms in cold blocks of warm functions. LLVM decides these
   by block too. The whole functions gained little, so this does not justify
   another frequency computation before selection yet.
-- Tails of cold blocks in functions that training entered, except those with
-  a computed goto, as above.
 - The other choices of `optsize` changed nothing or added bytes in cold
   functions: INC and DEC (the same form on most CPUs already), folds of
   shared address sums, high-half division.

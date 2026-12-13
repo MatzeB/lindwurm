@@ -1472,12 +1472,11 @@ weights, and compiles what the profile calls cold for size. What is left:
   gained no cycles and lost some on zstd and folly's iobuf
   (doc/benchmark_log.md, 2026-12-13). It may pay together with an order
   within the hot section (below), or in programs larger than these.
-- **Tails of cold blocks.** Keeping tail copies out of cold blocks and
-  sharing their common tails slows code the training did not reach, which
-  looks like code that never runs (doc/cold_code.md, "What was left out").
-  Left to try: only functions that training entered, without those that have
-  a computed goto. That keeps part of the text saving and little of the
-  unwind tables. It needs cycles on CPython, zstd and sqlite3.
+- **Tails of cold blocks: measured, not adopted.** Keeping tail copies out
+  of cold blocks and sharing their common tails slows code the training did
+  not reach, which looks like code that never runs (doc/cold_code.md, "What
+  was left out"). Limiting them to functions that training entered leaves
+  too little to be worth a rule of its own.
 - **Cold blocks of warm functions.** Cold functions are compiled for size,
   and cold blocks get no padding (doc/cold_code.md). llc chooses smaller
   instructions by block too.
