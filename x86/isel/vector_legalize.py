@@ -10,7 +10,7 @@ from dataclasses import replace
 from functools import partial
 from typing import cast
 
-from ir.ir import Block, Operation, OpOperand, Value
+from ir.ir import Block, Operand, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -19,6 +19,7 @@ from isel.calls import build_call, build_call_properties
 from isel.divisibility import vector_divisibility_rule
 from isel.extracted_lanes import R_LOAD_WORD_FOR_LANES
 from isel.generic_build import (
+    build,
     build_constant,
     build_iconst,
     build_poison,
@@ -28,6 +29,7 @@ from isel.generic_build import (
 from isel.generic_ext_ops import I_Gather, I_Scatter
 from isel.generic_ops import (
     BinOpProperties,
+    BranchProperties,
     BuiltinCallProperties,
     CastProperties,
     CompareProperties,
@@ -83,6 +85,7 @@ from llvm_ir.types import (
     typ_float,
     typ_i1,
 )
+from mir.critical_edges import split_edge
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import type_state
@@ -2603,16 +2606,24 @@ def _receive_mask(block: Block, value: Value, promoted: VectorType) -> None:
 def _promote_boundary_masks(function: MIFunction, policy: X86Policy) -> bool:
     """Masks `<N x i1>` as arguments and results, of the function and of its
     calls, in the lanes the calling convention gives them. A sent mask is
-    sign-extended, which is the comparison that makes most of them."""
+    sign-extended, which is the comparison that makes most of them. What the
+    function returns is on the edges into its exit block."""
     changed = False
+    exit_block = function.exit()
+    for result in exit_block.arguments:
+        if (promoted := _promoted_mask(result, policy)) is not None:
+            result.type = LLVMValueType(promoted)
+            changed = True
     for argument in function.entry().arguments:
         if (promoted := _promoted_mask(argument, policy)) is not None:
             _receive_mask(function.blocks[0], argument, promoted)
             changed = True
     for block in function.blocks:
         for operation in list(block.operations):
+            sent: Sequence[Operand]
             if operation.name is ops.I_Return:
-                sent = operation.operands
+                (edge,) = block.outs
+                sent = edge.operands
             elif operation.name in (ops.I_Call, ops.I_Invoke):
                 sent = operation.operands[1:]
             else:
@@ -2629,11 +2640,17 @@ def _promote_boundary_masks(function: MIFunction, policy: X86Policy) -> bool:
                         )
                     )
                     changed = True
-            if operation.name is ops.I_Call:
-                for result in operation.results:
-                    if (promoted := _promoted_mask(result, policy)) is not None:
-                        _receive_mask(block, result, promoted)
-                        changed = True
+            receiver = block
+            if operation.name is ops.I_Invoke:
+                # Its results exist past the normal edge only.
+                receiver = block.outs[0].dest
+            for result in operation.results:
+                if (promoted := _promoted_mask(result, policy)) is not None:
+                    if operation.name is ops.I_Invoke and len(receiver.ins) > 1:
+                        receiver = split_edge(function, block.outs[0])
+                        build(receiver, ops.I_Br, (), BranchProperties())
+                    _receive_mask(receiver, result, promoted)
+                    changed = True
     return changed
 
 

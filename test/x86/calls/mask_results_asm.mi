@@ -1,0 +1,281 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// mask_results.ll: every returned mask is narrowed or widened to the lanes
+// of an XMM register.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @__gxx_personality_v0(...)
+declare <8 x i1> @from_dwords(<8 x i32>) #0
+declare <4 x i1> @from_words(<4 x i16>) #0
+declare <8 x i1> @zero() #0
+declare <8 x i1> @constant() #0
+declare <4 x i1> @either(i1, <4 x i1>) #0
+declare i8 @invoked(<8 x i32>) #0
+declare i8 @invoked_join(i1, <8 x i32>) #0
+attributes #0 = { noinline "target-cpu"="haswell" }
+}
+g = import generic
+func @from_dwords {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<<8 x i32>>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.eq] %a, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%2:state, %3:llvm<<8 x i1>>):
+}
+// ```output
+// from_dwords:
+// 	.cfi_startproc
+// 	vxorps	%ymm1, %ymm1, %ymm1
+// 	vpcmpeqd	%ymm1, %ymm0, %ymm0
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vpackssdw	%xmm1, %xmm0, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @from_words {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<<4 x i16>>):
+    %1:llvm<<4 x i16>> = g.constant [constant="<4 x i16> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %a, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%2:state, %3:llvm<<4 x i1>>):
+}
+// ```output
+// from_words:
+// 	.cfi_startproc
+// 	vxorps	%xmm1, %xmm1, %xmm1
+// 	vpcmpeqw	%xmm1, %xmm0, %xmm0
+// 	vpmovsxwd	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @zero {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state):
+    %1:llvm<<8 x i1>> = g.constant [constant="<8 x i1> zeroinitializer"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<<8 x i1>>):
+}
+// ```output
+// zero:
+// 	.cfi_startproc
+// 	vxorps	%xmm0, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @constant {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state):
+    %1:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 true, i1 false, i1 true, i1 false, i1 false, i1 false, i1 true, i1 true>"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<<8 x i1>>):
+}
+// ```output
+// constant:
+// 	.cfi_startproc
+// 	vmovups	.Lconst.constant.v128.ffffffff000000000000ffff0000ffff(%rip), %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.constant.v128.ffffffff000000000000ffff0000ffff:
+// 	.quad	281470681808895
+// 	.quad	18446744069414584320
+// ```
+func @either {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %c:llvm<i1>, %m:llvm<<4 x i1>>):
+    %1:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 false, i1 true, i1 true, i1 false>"]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^given %0
+    > ^fixed %0
+  ^given(%2:state):
+    g.return
+    > ^exit %2, %m
+  ^fixed(%3:state):
+    g.return
+    > ^exit %3, %1
+  ^exit(%4:state, %5:llvm<<4 x i1>>):
+}
+// ```output
+// either:
+// 	.cfi_startproc
+// 	testb	$1, %dil
+// 	jne	.LBB4_2
+// 	vmovups	.Lconst.either.v128.00000000ffffffffffffffff00000000(%rip), %xmm0
+// 	retq
+// .LBB4_2:
+// 	vandps	.Lconst.either.v128.00000001000000010000000100000001(%rip), %xmm0, %xmm0
+// 	vxorps	%xmm1, %xmm1, %xmm1
+// 	vpsubd	%xmm0, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.either.v128.00000000ffffffffffffffff00000000:
+// 	.quad	18446744069414584320
+// 	.quad	4294967295
+// .section	.rodata
+// .Lconst.either.v128.00000001000000010000000100000001:
+// 	.quad	4294967297
+// 	.quad	4294967297
+// ```
+func @invoked {
+  attributes "target-cpu"="haswell"
+  personality ptr @__gxx_personality_v0
+  ^entry(%0:state, %a:llvm<<8 x i32>>):
+    %from_dwords:llvm<ptr> = g.global [@from_dwords]
+    %1:llvm<i8> = g.iconst [1]
+    %m:llvm<<8 x i1>>, %2:state = g.invoke [function_type=llvm<"<8 x i1> (<8 x i32>)">, probabilities=(0x7ffff800, 0x00000800)] %from_dwords, %a, %0
+    > ^normal %2
+    > ^pad.pad %2
+  ^normal(%3:state):
+    %bits:llvm<i8> = g.bitcast %m
+    g.return
+    > ^exit %3, %bits
+  ^pad.pad(%4:state) landing_pad(cleanup):
+    g.br
+    > ^pad %4
+  ^pad(%5:state):
+    g.return
+    > ^exit %5, %1
+  ^exit(%6:state, %7:llvm<i8>):
+}
+// ```output
+// invoked:
+// .Lfunc_begin5:
+// 	.cfi_startproc
+// 	.cfi_personality 155, DW.ref.__gxx_personality_v0
+// 	.cfi_lsda 27, .Lexception5
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// .Leh5_1:
+// 	callq	from_dwords@PLT
+// .Leh5_2:
+// 	vandps	.Lconst.invoked.v128.00010001000100010001000100010001(%rip), %xmm0, %xmm0
+// 	vxorps	%xmm1, %xmm1, %xmm1
+// 	vpsubw	%xmm0, %xmm1, %xmm1
+// 	vpshufb	.Lconst.invoked.v128.80808080808080800e0c0a0806040200(%rip), %xmm1, %xmm1
+// 	vpmovmskb	%xmm1, %eax
+// 	movzbl	%al, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB5_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$1, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.gcc_except_table,"a",@progbits
+// 	.p2align	2, 0x0
+// GCC_except_table5:
+// .Lexception5:
+// 	.byte	255
+// 	.byte	255
+// 	.byte	1
+// 	.uleb128 .Lcst_end5-.Lcst_begin5
+// .Lcst_begin5:
+// 	.uleb128 .Leh5_1-.Lfunc_begin5
+// 	.uleb128 .Leh5_2-.Leh5_1
+// 	.uleb128 .LBB5_2-.Lfunc_begin5
+// 	.uleb128 0
+// .Lcst_end5:
+// .section	.rodata
+// .Lconst.invoked.v128.80808080808080800e0c0a0806040200:
+// 	.quad	1012195045828461056
+// 	.quad	9259542123273814144
+// .section	.rodata
+// .Lconst.invoked.v128.00010001000100010001000100010001:
+// 	.quad	281479271743489
+// 	.quad	281479271743489
+// ```
+func @invoked_join {
+  attributes "target-cpu"="haswell"
+  personality ptr @__gxx_personality_v0
+  ^entry(%0:state, %c:llvm<i1>, %a:llvm<<8 x i32>>):
+    %1:llvm<<8 x i1>> = g.constant [constant="<8 x i1> zeroinitializer"]
+    %from_dwords:llvm<ptr> = g.global [@from_dwords]
+    %2:llvm<i8> = g.iconst [1]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^do %0
+    > ^join %0, %1
+  ^do(%3:state):
+    %m:llvm<<8 x i1>>, %4:state = g.invoke [function_type=llvm<"<8 x i1> (<8 x i32>)">, probabilities=(0x7ffff800, 0x00000800)] %from_dwords, %a, %3
+    > ^join %4, %m
+    > ^pad.pad %4
+  ^join(%5:state, %p:llvm<<8 x i1>>):
+    %bits:llvm<i8> = g.bitcast %p
+    g.return
+    > ^exit %5, %bits
+  ^pad.pad(%6:state) landing_pad(cleanup):
+    g.br
+    > ^pad %6
+  ^pad(%7:state):
+    g.return
+    > ^exit %7, %2
+  ^exit(%8:state, %9:llvm<i8>):
+}
+// ```output
+// invoked_join:
+// .Lfunc_begin6:
+// 	.cfi_startproc
+// 	.cfi_personality 155, DW.ref.__gxx_personality_v0
+// 	.cfi_lsda 27, .Lexception6
+// 	testb	$1, %dil
+// 	jne	.LBB6_3
+// 	vxorps	%xmm0, %xmm0, %xmm0
+// 	vzeroupper
+// .LBB6_2:
+// 	vpshufb	.Lconst.invoked_join.v128.80808080808080800e0c0a0806040200(%rip), %xmm0, %xmm0
+// 	vpmovmskb	%xmm0, %eax
+// 	movzbl	%al, %eax
+// 	retq
+// .LBB6_3:
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// .Leh6_1:
+// 	callq	from_dwords@PLT
+// .Leh6_2:
+// 	vandps	.Lconst.invoked_join.v128.00010001000100010001000100010001(%rip), %xmm0, %xmm0
+// 	vxorps	%xmm1, %xmm1, %xmm1
+// 	vpsubw	%xmm0, %xmm1, %xmm1
+// 	vmovaps	%xmm1, %xmm0
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	jmp	.LBB6_2
+// .LBB6_5:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$1, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.gcc_except_table,"a",@progbits
+// 	.p2align	2, 0x0
+// GCC_except_table6:
+// .Lexception6:
+// 	.byte	255
+// 	.byte	255
+// 	.byte	1
+// 	.uleb128 .Lcst_end6-.Lcst_begin6
+// .Lcst_begin6:
+// 	.uleb128 .Leh6_1-.Lfunc_begin6
+// 	.uleb128 .Leh6_2-.Leh6_1
+// 	.uleb128 .LBB6_5-.Lfunc_begin6
+// 	.uleb128 0
+// .Lcst_end6:
+// .section	.rodata
+// .Lconst.invoked_join.v128.80808080808080800e0c0a0806040200:
+// 	.quad	1012195045828461056
+// 	.quad	9259542123273814144
+// .section	.rodata
+// .Lconst.invoked_join.v128.00010001000100010001000100010001:
+// 	.quad	281479271743489
+// 	.quad	281479271743489
+// ```
