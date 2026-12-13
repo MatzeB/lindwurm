@@ -45,6 +45,7 @@ from ir.mutate import (
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import build_call, build_call_properties
+from isel.expand import float_minmax
 from isel.gather import splat_constant
 from isel.generic_build import (
     build_constant,
@@ -106,8 +107,10 @@ from llvm_ir.types import (
     Type,
     VectorType,
     is_floating_point_type,
+    typ_bfloat,
     typ_double,
     typ_float,
+    typ_half,
     typ_void,
 )
 from llvm_ir.values import Value as LLVMValue
@@ -240,6 +243,7 @@ _ELEMENTWISE = frozenset(
 )
 # Reductions whose step is the scalar intrinsic of the same name.
 _MINMAX_REDUCTIONS = frozenset(("smax", "smin", "umax", "umin"))
+_FLOAT_MINMAX_REDUCTIONS = {"fmax": "maxnum", "fmin": "minnum"}
 _REDUCTIONS = {
     "add": ops.I_Add,
     "mul": ops.I_Mul,
@@ -574,10 +578,14 @@ def _problem(ctx: Context, operation: Operation, lanes: bool) -> str | None:
         target = operation.props(BuiltinCallProperties).callee_name
         args = g.call_arguments(operation)
         if target.startswith("llvm.vector.reduce."):
-            if (
-                target.split(".")[3] not in (*_REDUCTIONS, *_MINMAX_REDUCTIONS)
-                or len(args) != 1
-            ):
+            kind = target.split(".")[3]
+            supported = kind in _REDUCTIONS or kind in _MINMAX_REDUCTIONS
+            if kind in _FLOAT_MINMAX_REDUCTIONS:
+                supported = g.value_type(operation.results[0]) in (
+                    typ_float,
+                    typ_double,
+                )
+            if not supported or len(args) != 1:
                 return f"Cannot scalarize vector reduction {target}"
         elif lane_intrinsic(target) is not None:
             typ = g.value_type(operation.results[0])
@@ -918,7 +926,7 @@ def _zero(typ: Type) -> Constant:
         return ConstantAggregateZero(typ)
     if isinstance(typ, PointerType):
         return ConstantPointerNull(typ)
-    if typ in (typ_float, typ_double):
+    if typ in (typ_float, typ_double, typ_half, typ_bfloat):
         return ConstantFP(typ, bits=0)
     assert isinstance(typ, IntegerType)
     return ConstantInt(typ, 0)
@@ -1612,7 +1620,12 @@ def _narrowed_load(ctx: Context, value: Value, start: int, typ: Type) -> Value:
 
 
 def _bits(ctx: Context, typ: Type) -> int:
-    if isinstance(typ, (IntegerType, PointerType)) or typ in (typ_float, typ_double):
+    if isinstance(typ, (IntegerType, PointerType)) or typ in (
+        typ_float,
+        typ_double,
+        typ_half,
+        typ_bfloat,
+    ):
         return ctx.layout.size_in_bits(typ)
     raise ValueError(f"Cannot scalarize a bitcast of {typ} lanes")
 
@@ -2435,6 +2448,10 @@ def _rewrite(ctx: Context, operation: Operation) -> None:
                 assert isinstance(typ, IntegerType)
                 result = _scalar_call(
                     ctx, operation, f"llvm.{kind}.i{typ.bits}", typ, [result, lane]
+                )
+            elif kind in _FLOAT_MINMAX_REDUCTIONS:
+                result = float_minmax(
+                    operation.block, _FLOAT_MINMAX_REDUCTIONS[kind], typ, result, lane
                 )
             else:
                 result = build_value(

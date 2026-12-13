@@ -82,6 +82,7 @@ SELECT_HINT_PROPERTIES = (
 
 OPERAND_TYPES = {
     "ccode": OperandType("CCodeOperand", None, "CCODE"),
+    "AVX512RC": OperandType("ImmediateOperand", "2, rounding=True", "int"),
     "i8imm": OperandType("ImmediateOperand", "8", "int"),
     "i16imm": OperandType("ImmediateOperand", "16", "int"),
     "i32imm": OperandType("ImmediateOperand", "32", "int"),
@@ -556,6 +557,45 @@ def adjust(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
         name[:-2] + "rm" if name.endswith("rr") else name[:-1] + "m"
         for name in intrinsic_fp
         if name.endswith(("rr", "r"))
+    ]
+    # Packed AVX-512 intrinsics, including merge masking and the forms
+    # with an SAE literal. Their immediate controls are explicit in MIR.
+    intrinsic_fp += (
+        [
+            f"V{stem}{precision}{width}{form}"
+            for stem, forms in (
+                ("MIN", ("rr", "rm", "rrb")),
+                ("MAX", ("rr", "rm", "rrb")),
+                ("GETEXP", ("r", "rk", "rb", "rbk", "m", "mk")),
+                ("GETMANT", ("rri", "rrik", "rrib", "rribk", "rmi", "rmik")),
+                ("RNDSCALE", ("rri", "rrik", "rrib", "rribk", "rmi", "rmik")),
+                ("SCALEF", ("rr", "rrk", "rrb", "rrbk", "rm", "rmk")),
+            )
+            for precision in ("PS", "PD", "PH")
+            for width in ("Z128", "Z256", "Z")
+            for form in forms
+        ]
+        + [
+            f"VCVTPS2PH{width}{form}"
+            for width in ("Z128", "Z256", "Z")
+            for form in ("rr", "rrk")
+        ]
+        + [
+            f"V{stem}{width}{form}"
+            for stem, forms in (
+                ("RCPPH", ("r", "rk", "m", "mk")),
+                ("RSQRTPH", ("r", "rk", "m", "mk")),
+                ("CVTPH2PSX", ("rr", "rrk", "rrb", "rrbk", "rm", "rmk")),
+                ("CVTPS2PHX", ("rr", "rrk", "rrb", "rrbk", "rm", "rmk")),
+            )
+            for width in ("Z128", "Z256", "Z")
+            for form in forms
+        ]
+    )
+    intrinsic_fp += [
+        f"V{stem}SHZ{form}_Int"
+        for stem in ("MIN", "MAX")
+        for form in ("rr", "rrk", "rrb", "rrbk")
     ]
     intrinsic_fp = [name for name in dict.fromkeys(intrinsic_fp) if name in data]
     for name in scalar_fp + packed_fp + vex_fp + ymm_fp + evex_fp + intrinsic_fp:

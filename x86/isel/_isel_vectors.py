@@ -408,7 +408,8 @@ def _extract_lane(
     ctx: X86ISel, block: Block, source: Value, typ: VectorType, index: int | None
 ) -> Value | Forward:
     width = element_bits(typ)
-    if index and typ.element_type not in (typ_float, typ_double):
+    floating = typ.element_type in (*HALF_TYPES, typ_float, typ_double)
+    if index and not floating:
         # pextrw (SSE2) and pextrb/d/q (SSE4.1) take the lane directly.
         extract = {16: ins.I_PEXTRWrri}
         if X86Feature.FeatureSSE41 in ctx.policy.features:
@@ -433,7 +434,7 @@ def _extract_lane(
         if index is None
         else _shift(ctx, block, source, index * width // 8)
     )
-    if typ.element_type in (typ_float, typ_double):
+    if floating:
         return value if g.is_selected(value, ctx.function) else Forward(value)
     op = ins.I_MOVPQIto64rr if width == 64 else ins.I_MOVPDI2DIrr
     return isel._register_move(ctx, block, op, value)
@@ -1818,7 +1819,18 @@ def _zmm_shuffle(
         and g.matches(a, generic_ops.I_InsertElement)
         and g.int_constant(g.input_value(a, 2)) == 0
     ):
-        return _broadcast_zmm(ctx, block, a, typ)
+        # A lane-zero insert can feed splats of several result widths.
+        # The insert selects this path, but does not set the result class.
+        bits = element_bits(typ) * len(mask)
+        if bits == 256:
+            return _broadcast(ctx, block, a, typ)
+        wide = _broadcast_zmm(ctx, block, a, typ)
+        if bits == 512:
+            return wide
+        op = ins.I_VEXTRACTI32X4Zrri
+        extract = new_mi_operation(op, block, op.properties_type(idx=0))
+        add_reg_op(extract, op.OP_src1, wide)
+        return add_reg_res(extract, op.RES_dst)
     unit = zmm_unit_broadcast(instruction, ctx.policy.features)
     if unit is not None:
         return _unit_broadcast_zmm(ctx, block, instruction, a, typ, unit)

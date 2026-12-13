@@ -1,0 +1,571 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @reciprocal_no_vl(ptr, ptr) #0
+declare void @min_round(ptr, ptr, ptr) #0
+declare void @round_merge(ptr, ptr, i16, ptr) #0
+declare void @exponent(ptr, ptr) #0
+declare void @mantissa(ptr, ptr) #0
+declare void @to_half(ptr, ptr, i16, ptr) #0
+declare void @shift_count(ptr, i32, ptr) #0
+declare void @shift_imm(ptr, ptr) #0
+declare void @dot_product(ptr, ptr, ptr, ptr) #1
+declare <16 x float> @llvm.x86.avx512.rsqrt14.ps.512(<16 x float>, <16 x float>, i16)
+declare <16 x float> @llvm.x86.avx512.min.ps.512(<16 x float>, <16 x float>, i32 immarg)
+declare <16 x float> @llvm.x86.avx512.mask.rndscale.ps.512(<16 x float>, i32 immarg, <16 x float>, i16, i32 immarg)
+declare <8 x double> @llvm.x86.avx512.mask.getexp.pd.512(<8 x double>, <8 x double>, i8, i32 immarg)
+declare <8 x double> @llvm.x86.avx512.mask.getmant.pd.512(<8 x double>, i32 immarg, <8 x double>, i8, i32 immarg)
+declare <16 x i16> @llvm.x86.avx512.mask.vcvtps2ph.512(<16 x float>, i32 immarg, <16 x i16>, i16)
+declare <16 x i32> @llvm.x86.avx512.psrai.d.512(<16 x i32>, i32)
+declare <8 x i64> @llvm.x86.avx512.psrli.q.512(<8 x i64>, i32)
+declare <16 x i32> @llvm.x86.avx512.vpdpbusds.512(<16 x i32>, <64 x i8>, <64 x i8>)
+declare void @scale_down(ptr, ptr, ptr) #0
+declare void @half_min(ptr, ptr, ptr) #2
+declare <16 x float> @llvm.x86.avx512.mask.scalef.ps.512(<16 x float>, <16 x float>, <16 x float>, i16, i32 immarg)
+declare <32 x half> @llvm.x86.avx512fp16.min.ph.512(<32 x half>, <32 x half>, i32 immarg)
+declare <32 x half> @llvm.x86.avx512fp16.mask.rcp.ph.512(<32 x half>, <32 x half>, i32)
+declare void @half_scalar_max(ptr, ptr, ptr, i8, ptr) #2
+declare <8 x half> @llvm.x86.avx512fp16.mask.max.sh.round(<8 x half>, <8 x half>, <8 x half>, i8, i32 immarg)
+declare void @broadcast_widths(i16, ptr, ptr) #2
+declare float @reduce_min(ptr) #0
+declare float @llvm.vector.reduce.fmin.v16f32(<16 x float>)
+declare void @half_to_wide(<8 x half>, ptr)
+declare void @bfloat_to_wide(<8 x bfloat>, ptr)
+attributes #0 = { "target-features"="+avx512f" }
+attributes #1 = { "target-features"="+avx512f,+avx512vnni" }
+attributes #2 = { "target-features"="+avx512f,+avx512bw,+avx512fp16" }
+}
+g = import generic
+func @reciprocal_no_vl {
+  attributes "target-features"="+avx512f"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<16 x float>>, %1:state = g.load [align=64] %in, %0
+    %2:llvm<<16 x float>> = g.poison
+    %3:llvm<i16> = g.iconst [-1]
+    %inv:llvm<<16 x float>>, %4:state = g.builtin_call [callee_name="llvm.x86.avx512.rsqrt14.ps.512", function_type=llvm<"<16 x float> (<16 x float>, <16 x float>, i16)">] %x, %2, %3, %1
+    %5:llvm<<16 x float>> = g.constant [constant="<16 x float> zeroinitializer"]
+    %nz:llvm<<16 x i1>> = g.fcmp [pred=$g.one] %x, %5
+    %6:llvm<<16 x float>> = g.constant [constant="<16 x float> zeroinitializer"]
+    %r:llvm<<16 x float>> = g.select [probabilities=(0x50000000, 0x30000000)] %nz, %inv, %6
+    %7:state = g.store [align=64] %r, %out, %4
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// reciprocal_no_vl:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %zmm0
+// 	vextracti64x4	$0, %zmm0, %ymm1
+// 	vxorps	%ymm2, %ymm2, %ymm2
+// 	vcmpps	$7, %ymm2, %ymm1, %ymm3
+// 	vcmpps	$4, %ymm2, %ymm1, %ymm1
+// 	vandps	%ymm1, %ymm3, %ymm3
+// 	vextracti64x4	$1, %zmm0, %ymm1
+// 	vcmpps	$7, %ymm2, %ymm1, %ymm4
+// 	vcmpps	$4, %ymm2, %ymm1, %ymm1
+// 	vandps	%ymm1, %ymm4, %ymm4
+// 	vinserti64x4	$1, %ymm4, %zmm3, %zmm1
+// 	vrsqrt14ps	%zmm0, %zmm0
+// 	vpandq	%zmm0, %zmm1, %zmm1
+// 	vmovups	%zmm1, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @min_round {
+  attributes "target-features"="+avx512f"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<16 x float>>, %1:state = g.load [align=4] %a, %0
+    %y:llvm<<16 x float>>, %2:state = g.load [align=4] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<i32> = g.iconst [8]
+    %r:llvm<<16 x float>>, %5:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.min.ps.512", function_type=llvm<"<16 x float> (<16 x float>, <16 x float>, i32)">] %x, %y, %4, %3
+    %6:state = g.store [align=4] %r, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// min_round:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %zmm0
+// 	vmovups	(%rsi), %zmm1
+// 	vminps	{sae}, %zmm1, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @round_merge {
+  attributes "target-features"="+avx512f"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %mask:llvm<i16>, %out:llvm<ptr>):
+    %x:llvm<<16 x float>>, %1:state = g.load [align=4] %a, %0
+    %old:llvm<<16 x float>>, %2:state = g.load [align=4] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<i32> = g.iconst [9]
+    %5:llvm<i32> = g.iconst [4]
+    %r:llvm<<16 x float>>, %6:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false)), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.mask.rndscale.ps.512", function_type=llvm<"<16 x float> (<16 x float>, i32, <16 x float>, i16, i32)">] %x, %4, %old, %mask, %5, %3
+    %7:state = g.store [align=4] %r, %out, %6
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// round_merge:
+// 	.cfi_startproc
+// 	kmovw	%edx, %k1
+// 	vmovups	(%rsi), %zmm0
+// 	vrndscaleps	$9, (%rdi), %zmm0 {%k1}
+// 	vmovups	%zmm0, (%rcx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @exponent {
+  attributes "target-features"="+avx512f"
+  ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<8 x double>>, %1:state = g.load [align=8] %a, %0
+    %2:llvm<<8 x double>> = g.poison
+    %3:llvm<i8> = g.iconst [-1]
+    %4:llvm<i32> = g.iconst [4]
+    %r:llvm<<8 x double>>, %5:state = g.builtin_call [callee_argument_attributes=((), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.mask.getexp.pd.512", function_type=llvm<"<8 x double> (<8 x double>, <8 x double>, i8, i32)">] %x, %2, %3, %4, %1
+    %6:state = g.store [align=8] %r, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// exponent:
+// 	.cfi_startproc
+// 	vgetexppd	(%rdi), %zmm0
+// 	vmovups	%zmm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mantissa {
+  attributes "target-features"="+avx512f"
+  ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<8 x double>>, %1:state = g.load [align=8] %a, %0
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<<8 x double>> = g.poison
+    %4:llvm<i8> = g.iconst [-1]
+    %5:llvm<i32> = g.iconst [8]
+    %r:llvm<<8 x double>>, %6:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false)), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.mask.getmant.pd.512", function_type=llvm<"<8 x double> (<8 x double>, i32, <8 x double>, i8, i32)">] %x, %2, %3, %4, %5, %1
+    %7:state = g.store [align=8] %r, %out, %6
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// mantissa:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %zmm0
+// 	vgetmantpd	$0, {sae}, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @to_half {
+  attributes "target-features"="+avx512f"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %mask:llvm<i16>, %out:llvm<ptr>):
+    %x:llvm<<16 x float>>, %1:state = g.load [align=4] %a, %0
+    %old:llvm<<16 x i16>>, %2:state = g.load [align=2] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<i32> = g.iconst [4]
+    %r:llvm<<16 x i16>>, %5:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false)), (), ()), callee_name="llvm.x86.avx512.mask.vcvtps2ph.512", function_type=llvm<"<16 x i16> (<16 x float>, i32, <16 x i16>, i16)">] %x, %4, %old, %mask, %3
+    %6:state = g.store [align=2] %r, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// to_half:
+// 	.cfi_startproc
+// 	kmovw	%edx, %k1
+// 	vmovups	(%rdi), %zmm0
+// 	vmovups	(%rsi), %ymm1
+// 	vcvtps2ph	$4, %zmm0, %ymm1 {%k1}
+// 	vmovups	%ymm1, (%rcx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @shift_count {
+  attributes "target-features"="+avx512f"
+  ^entry(%0:state, %a:llvm<ptr>, %n:llvm<i32>, %out:llvm<ptr>):
+    %x:llvm<<16 x i32>>, %1:state = g.load [align=4] %a, %0
+    %r:llvm<<16 x i32>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512.psrai.d.512", function_type=llvm<"<16 x i32> (<16 x i32>, i32)">] %x, %n, %1
+    %3:state = g.store [align=4] %r, %out, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// shift_count:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %zmm0
+// 	vmovd	%esi, %xmm1
+// 	vpsrad	%xmm1, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @shift_imm {
+  attributes "target-features"="+avx512f"
+  ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<8 x i64>>, %1:state = g.load [align=8] %a, %0
+    %2:llvm<i32> = g.iconst [33]
+    %r:llvm<<8 x i64>>, %3:state = g.builtin_call [callee_name="llvm.x86.avx512.psrli.q.512", function_type=llvm<"<8 x i64> (<8 x i64>, i32)">] %x, %2, %1
+    %4:state = g.store [align=8] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// shift_imm:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %zmm0
+// 	vpsrlq	$33, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @dot_product {
+  attributes "target-features"="+avx512f,+avx512vnni"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %acc:llvm<ptr>, %out:llvm<ptr>):
+    %s:llvm<<16 x i32>>, %1:state = g.load [align=4] %acc, %0
+    %x:llvm<<64 x i8>>, %2:state = g.load [align=4] %a, %0
+    %y:llvm<<64 x i8>>, %3:state = g.load [align=4] %b, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %r:llvm<<16 x i32>>, %5:state = g.builtin_call [callee_name="llvm.x86.avx512.vpdpbusds.512", function_type=llvm<"<16 x i32> (<16 x i32>, <64 x i8>, <64 x i8>)">] %s, %x, %y, %4
+    %6:state = g.store [align=4] %r, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// dot_product:
+// 	.cfi_startproc
+// 	vmovups	(%rdx), %zmm0
+// 	vmovups	(%rdi), %zmm1
+// 	vpdpbusds	(%rsi), %zmm1, %zmm0
+// 	vmovups	%zmm0, (%rcx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @scale_down {
+  attributes "target-features"="+avx512f"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<16 x float>>, %1:state = g.load [align=4] %a, %0
+    %y:llvm<<16 x float>>, %2:state = g.load [align=4] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<<16 x float>> = g.poison
+    %5:llvm<i16> = g.iconst [-1]
+    %6:llvm<i32> = g.iconst [9]
+    %r:llvm<<16 x float>>, %7:state = g.builtin_call [callee_argument_attributes=((), (), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.mask.scalef.ps.512", function_type=llvm<"<16 x float> (<16 x float>, <16 x float>, <16 x float>, i16, i32)">] %x, %y, %4, %5, %6, %3
+    %8:state = g.store [align=4] %r, %out, %7
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// scale_down:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %zmm0
+// 	vmovups	(%rsi), %zmm1
+// 	vscalefps	{rd-sae}, %zmm1, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @half_min {
+  attributes "target-features"="+avx512f,+avx512bw,+avx512fp16"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<32 x half>>, %1:state = g.load [align=2] %a, %0
+    %y:llvm<<32 x half>>, %2:state = g.load [align=2] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<i32> = g.iconst [8]
+    %min:llvm<<32 x half>>, %5:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512fp16.min.ph.512", function_type=llvm<"<32 x half> (<32 x half>, <32 x half>, i32)">] %x, %y, %4, %3
+    %6:llvm<<32 x half>> = g.poison
+    %7:llvm<i32> = g.iconst [-1]
+    %r:llvm<<32 x half>>, %8:state = g.builtin_call [callee_name="llvm.x86.avx512fp16.mask.rcp.ph.512", function_type=llvm<"<32 x half> (<32 x half>, <32 x half>, i32)">] %min, %6, %7, %5
+    %9:state = g.store [align=2] %r, %out, %8
+    g.return
+    > ^exit %9
+  ^exit(%10:state):
+}
+// ```output
+// half_min:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %zmm0
+// 	vmovups	(%rsi), %zmm1
+// 	vminph	{sae}, %zmm1, %zmm0, %zmm0
+// 	vrcpph	%zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @half_scalar_max {
+  attributes "target-features"="+avx512f,+avx512bw,+avx512fp16"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %pass:llvm<ptr>, %mask:llvm<i8>, %out:llvm<ptr>):
+    %x:llvm<<8 x half>>, %1:state = g.load [align=2] %a, %0
+    %y:llvm<<8 x half>>, %2:state = g.load [align=2] %b, %0
+    %p:llvm<<8 x half>>, %3:state = g.load [align=2] %pass, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %5:llvm<i32> = g.iconst [8]
+    %r:llvm<<8 x half>>, %6:state = g.builtin_call [callee_argument_attributes=((), (), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512fp16.mask.max.sh.round", function_type=llvm<"<8 x half> (<8 x half>, <8 x half>, <8 x half>, i8, i32)">] %x, %y, %p, %mask, %5, %4
+    %7:state = g.store [align=2] %r, %out, %6
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// half_scalar_max:
+// 	.cfi_startproc
+// 	kmovw	%ecx, %k1
+// 	vmovups	(%rdi), %xmm0
+// 	vmovups	(%rsi), %xmm1
+// 	vmovups	(%rdx), %xmm2
+// 	vmaxsh	{sae}, %xmm1, %xmm0, %xmm2 {%k1}
+// 	vmovups	%xmm2, (%r8)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @broadcast_widths {
+  attributes "target-features"="+avx512f,+avx512bw,+avx512fp16"
+  ^entry(%0:state, %value:llvm<i16>, %full:llvm<ptr>, %half:llvm<ptr>):
+    %1:llvm<<32 x i16>> = g.poison
+    %2:llvm<i32> = g.iconst [0]
+    %lane:llvm<<32 x i16>> = g.insert_element %1, %value, %2
+    %3:llvm<<32 x i16>> = g.poison
+    %4:llvm<<32 x i32>> = g.constant [constant="<32 x i32> zeroinitializer"]
+    %wide:llvm<<32 x i16>> = g.shuffle_vector %lane, %3, %4
+    %5:state = g.store [align=2] %wide, %full, %0
+    %6:llvm<<32 x i16>> = g.poison
+    %7:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %narrow:llvm<<16 x i16>> = g.shuffle_vector %lane, %6, %7
+    %8:state = g.store [align=2] %narrow, %half, %5
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// broadcast_widths:
+// 	.cfi_startproc
+// 	vpbroadcastw	%edi, %zmm0
+// 	vmovups	%zmm0, (%rsi)
+// 	vmovd	%edi, %xmm0
+// 	vpbroadcastw	%xmm0, %ymm0
+// 	vmovups	%ymm0, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_min {
+  attributes "target-features"="+avx512f"
+  ^entry(%0:state, %a:llvm<ptr>):
+    %x:llvm<<16 x float>>, %1:state = g.load [align=4] %a, %0
+    %2:state = g.arbitrary_state
+    %r:llvm<float>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.fmin.v16f32", function_type=llvm<"float (<16 x float>)">] %x, %2
+    g.return
+    > ^exit %1, %r
+  ^exit(%4:state, %5:llvm<float>):
+}
+// ```output
+// reduce_min:
+// 	.cfi_startproc
+// 	vmovss	(%rdi), %xmm0
+// 	vmovss	4(%rdi), %xmm1
+// 	vminss	%xmm1, %xmm0, %xmm2
+// 	vcmpss	$3, %xmm1, %xmm1, %xmm1
+// 	vblendvps	%xmm1, %xmm0, %xmm2, %xmm2
+// 	vmovss	8(%rdi), %xmm0
+// 	vminss	%xmm0, %xmm2, %xmm1
+// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm2, %xmm1, %xmm1
+// 	vmovss	12(%rdi), %xmm0
+// 	vminss	%xmm0, %xmm1, %xmm2
+// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm1, %xmm2, %xmm2
+// 	vmovss	16(%rdi), %xmm0
+// 	vminss	%xmm0, %xmm2, %xmm1
+// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm2, %xmm1, %xmm1
+// 	vmovss	20(%rdi), %xmm0
+// 	vminss	%xmm0, %xmm1, %xmm2
+// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm1, %xmm2, %xmm2
+// 	vmovss	24(%rdi), %xmm0
+// 	vminss	%xmm0, %xmm2, %xmm1
+// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm2, %xmm1, %xmm1
+// 	vmovss	28(%rdi), %xmm0
+// 	vminss	%xmm0, %xmm1, %xmm2
+// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm1, %xmm2, %xmm2
+// 	vmovss	32(%rdi), %xmm0
+// 	vminss	%xmm0, %xmm2, %xmm1
+// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm2, %xmm1, %xmm1
+// 	vmovss	36(%rdi), %xmm0
+// 	vminss	%xmm0, %xmm1, %xmm2
+// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm1, %xmm2, %xmm2
+// 	vmovss	40(%rdi), %xmm0
+// 	vminss	%xmm0, %xmm2, %xmm1
+// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm2, %xmm1, %xmm1
+// 	vmovss	44(%rdi), %xmm0
+// 	vminss	%xmm0, %xmm1, %xmm2
+// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm1, %xmm2, %xmm2
+// 	vmovss	48(%rdi), %xmm0
+// 	vminss	%xmm0, %xmm2, %xmm1
+// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm2, %xmm1, %xmm1
+// 	vmovss	52(%rdi), %xmm0
+// 	vminss	%xmm0, %xmm1, %xmm2
+// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm1, %xmm2, %xmm2
+// 	vmovss	56(%rdi), %xmm0
+// 	vminss	%xmm0, %xmm2, %xmm1
+// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm2, %xmm1, %xmm1
+// 	vmovss	60(%rdi), %xmm0
+// 	vminss	%xmm0, %xmm1, %xmm2
+// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm1, %xmm2, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @half_to_wide {
+  ^entry(%0:state, %in:llvm<<8 x half>>, %out:llvm<ptr>):
+    %wide:llvm<<1 x i128>> = g.bitcast %in
+    %1:state = g.store [align=1] %wide, %out, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// half_to_wide:
+// 	.cfi_startproc
+// 	movaps	%xmm0, %xmm1
+// 	psrldq	$2, %xmm1
+// 	movd	%xmm1, %eax
+// 	shll	$16, %eax
+// 	movd	%xmm0, %ecx
+// 	movzwl	%cx, %ecx
+// 	orl	%eax, %ecx
+// 	movaps	%xmm0, %xmm1
+// 	psrldq	$4, %xmm1
+// 	movd	%xmm1, %eax
+// 	movzwl	%ax, %eax
+// 	movl	%eax, %edx
+// 	shlq	$32, %rdx
+// 	orq	%rdx, %rcx
+// 	movaps	%xmm0, %xmm1
+// 	psrldq	$6, %xmm1
+// 	movd	%xmm1, %edx
+// 	movzwl	%dx, %edx
+// 	movl	%edx, %esi
+// 	shlq	$48, %rsi
+// 	orq	%rsi, %rcx
+// 	movq	%rcx, (%rdi)
+// 	shrq	$32, %rax
+// 	shrq	$16, %rdx
+// 	orq	%rdx, %rax
+// 	movaps	%xmm0, %xmm1
+// 	psrldq	$8, %xmm1
+// 	movd	%xmm1, %ecx
+// 	movzwl	%cx, %ecx
+// 	orq	%rcx, %rax
+// 	movaps	%xmm0, %xmm1
+// 	psrldq	$10, %xmm1
+// 	movd	%xmm1, %ecx
+// 	movzwl	%cx, %ecx
+// 	shlq	$16, %rcx
+// 	orq	%rcx, %rax
+// 	movaps	%xmm0, %xmm1
+// 	psrldq	$12, %xmm1
+// 	movd	%xmm1, %ecx
+// 	movzwl	%cx, %ecx
+// 	shlq	$32, %rcx
+// 	orq	%rcx, %rax
+// 	psrldq	$14, %xmm0
+// 	movd	%xmm0, %ecx
+// 	shlq	$48, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rax, 8(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @bfloat_to_wide {
+  ^entry(%0:state, %in:llvm<<8 x bfloat>>, %out:llvm<ptr>):
+    %wide:llvm<<1 x i128>> = g.bitcast %in
+    %1:state = g.store [align=1] %wide, %out, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// bfloat_to_wide:
+// 	.cfi_startproc
+// 	movaps	%xmm0, %xmm1
+// 	psrldq	$2, %xmm1
+// 	movd	%xmm1, %eax
+// 	shll	$16, %eax
+// 	movd	%xmm0, %ecx
+// 	movzwl	%cx, %ecx
+// 	orl	%eax, %ecx
+// 	movaps	%xmm0, %xmm1
+// 	psrldq	$4, %xmm1
+// 	movd	%xmm1, %eax
+// 	movzwl	%ax, %eax
+// 	movl	%eax, %edx
+// 	shlq	$32, %rdx
+// 	orq	%rdx, %rcx
+// 	movaps	%xmm0, %xmm1
+// 	psrldq	$6, %xmm1
+// 	movd	%xmm1, %edx
+// 	movzwl	%dx, %edx
+// 	movl	%edx, %esi
+// 	shlq	$48, %rsi
+// 	orq	%rsi, %rcx
+// 	movq	%rcx, (%rdi)
+// 	shrq	$32, %rax
+// 	shrq	$16, %rdx
+// 	orq	%rdx, %rax
+// 	movaps	%xmm0, %xmm1
+// 	psrldq	$8, %xmm1
+// 	movd	%xmm1, %ecx
+// 	movzwl	%cx, %ecx
+// 	orq	%rcx, %rax
+// 	movaps	%xmm0, %xmm1
+// 	psrldq	$10, %xmm1
+// 	movd	%xmm1, %ecx
+// 	movzwl	%cx, %ecx
+// 	shlq	$16, %rcx
+// 	orq	%rcx, %rax
+// 	movaps	%xmm0, %xmm1
+// 	psrldq	$12, %xmm1
+// 	movd	%xmm1, %ecx
+// 	movzwl	%cx, %ecx
+// 	shlq	$32, %rcx
+// 	orq	%rcx, %rax
+// 	psrldq	$14, %xmm0
+// 	movd	%xmm0, %ecx
+// 	shlq	$48, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rax, 8(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```

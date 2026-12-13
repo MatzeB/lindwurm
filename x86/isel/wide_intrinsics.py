@@ -187,6 +187,7 @@ def _split_into_halves(
     immediates: tuple[IntegerType, ...],
     drop_rest: bool = False,
     rest: tuple[Value, ...] | None = None,
+    vector_form: tuple[Type, ...] | None = None,
 ) -> tuple[Operation, Operation]:
     """Replace `call` by two of `name` on the halves of its `arity` vector
     operands, its `immediates` unchanged or, with `drop_rest`, left out, or
@@ -203,10 +204,11 @@ def _split_into_halves(
     assert isinstance(wide, VectorType)
     half = _half(wide)
     halves_of = tuple(_half(g.value_type(vector)) for vector in vectors)
+    signature = halves_of if vector_form is None else vector_form
     properties = replace(
         call.props(BuiltinCallProperties),
         callee_name=name,
-        function_type=FunctionType(half, halves_of + immediates, False),
+        function_type=FunctionType(half, signature + immediates, False),
         num_arguments=len(vectors) + len(selector),
     )
 
@@ -221,6 +223,14 @@ def _split_into_halves(
                 piece.num_elements if upper else 0,
             )
             for vector, piece in zip(vectors, halves_of, strict=True)
+        )
+        # VCVTPH2PS's 128-bit form reads only the low half of its register
+        # operand, but the intrinsic takes eight input lanes.
+        pieces = tuple(
+            piece
+            if typ == g.value_type(piece)
+            else _pad_half(function, block, piece, typ)
+            for piece, typ in zip(pieces, signature, strict=True)
         )
         if state is None:
             value = build_value(
@@ -243,6 +253,13 @@ def _split_into_halves(
     first_call, second_call = (value.owner for value in calls)
     assert isinstance(first_call, Operation) and isinstance(second_call, Operation)
     return first_call, second_call
+
+
+def _pad_half(function: MIFunction, block: Block, piece: Value, typ: Type) -> Value:
+    assert isinstance(typ, VectorType) and _half(typ) == g.value_type(piece)
+    return _shuffle(
+        function, block, (piece, build_poison(function, _half(typ))), typ, 0
+    )
 
 
 def _half(typ: Type) -> VectorType:
@@ -293,7 +310,13 @@ def _split_simd(function: MIFunction, call: Operation, widest: int) -> None:
             raise ValueError(f"Cannot split {props.callee_name}")
         rest = tuple(build_iconst(function, argument, -1) for argument in immediates)
     for half in _split_into_halves(
-        function, call, intrinsic.narrower, arity, immediates, rest=rest
+        function,
+        call,
+        intrinsic.narrower,
+        arity,
+        immediates,
+        rest=rest,
+        vector_form=narrower[:arity],
     ):
         _split_simd(function, half, widest)
 

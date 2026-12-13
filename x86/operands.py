@@ -340,6 +340,7 @@ CCODE_INVERTED: dict[CCODE, CCODE] = {
 class ImmediateOperand(MIOperandSpec):
     size: int
     symbolic: bool = False
+    rounding: bool = False
 
 
 @dataclass(slots=True, frozen=True)

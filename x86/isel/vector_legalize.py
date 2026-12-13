@@ -1766,7 +1766,15 @@ def _component_policy(
             wide = True
             if (
                 not _zmm_operation(operation, policy.features)
-                and not (required and _abi_boundary(operation))
+                and not (
+                    required
+                    and (
+                        _abi_boundary(operation)
+                        # Only the sign extensions are rewritten. They
+                        # materialize their masks with chunk-local compares.
+                        or _mask_compare(operation, policy.features)
+                    )
+                )
                 and zmm.narrow_lanes(operation, layout) is None
                 and not rejects(zmm, operation, layout)
             ):
@@ -1856,7 +1864,12 @@ def _whole_zmm_intrinsic(operation: Operation, features: X86Feature) -> bool:
         return True
     intrinsic = SIMD_INTRINSICS.get(name)
     return (
-        intrinsic is not None and intrinsic.bits == 512 and intrinsic.narrower is None
+        intrinsic is not None
+        and intrinsic.bits == 512
+        and (
+            intrinsic.narrower is None
+            or SIMD_INTRINSICS[intrinsic.narrower].feature not in features
+        )
     )
 
 

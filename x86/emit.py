@@ -769,6 +769,9 @@ def _immediate_op(
             result += f"{value.offset:+d}"
         return result
     assert isinstance(value, int)
+    if spec.rounding:
+        assert 0 <= value < 4
+        return ("{rn-sae}", "{rd-sae}", "{ru-sae}", "{rz-sae}")[value]
     return f"${value}"
 
 
