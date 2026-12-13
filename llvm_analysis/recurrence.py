@@ -1507,10 +1507,10 @@ class Recurrences:
             del self._made[made:]
         self._cache[key] = result
         self._made.append(key)
-        if self._pending:
+        if self._pending and reads:
+            # One that read no phi under analysis stays, whatever they become.
             self._provisional.append(key)
-            if reads:
-                self._reads[key] = reads
+            self._reads[key] = reads
         return result
 
     def _begin(
@@ -1545,7 +1545,7 @@ class Recurrences:
             if self._reads.get(provisional, 0) & ~keep:
                 self._reads.pop(provisional, None)
                 self._cache.pop(provisional, None)
-            elif self._pending:
+            else:
                 outer.append(provisional)
         self._provisional = outer
 
