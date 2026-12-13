@@ -492,6 +492,13 @@ folded x86 memory operand. Regressions: `test/x86/isel/inline_asm.mi`,
 `early_clobber_asm.mi` the early-clobber outputs; dedicated
 rejection fixtures for the remaining constraints are absent. See doc/x86_isel.md,
 "Inline assembly".
+Two forms that llc takes and we do not:
+
+- Operands in R16 to R31 (`{r16}`) with EGPR: the allocator reserves these
+  registers (`RESERVED` in x86/regalloc.py), and selection refuses the names.
+- Outputs in `{xmm16}` or `{ymm16}` and above with AVX-512: the verifier stops
+  after selection, as the reader of the result takes a `vr128` or `vr256`,
+  which these registers are not in. Inputs in them work.
 
 ## Hardening attributes: what is left
 
