@@ -19,7 +19,8 @@ target/release/cg_test --asm=full input.ll
 `--start-after=PASS` and `--run-pass=PASS` (pass names from `--list-passes`), `--function=NAME`,
 `--print-analysis=NAME`, and `--check` for the `// RUN:` / `// CHECK` tests of `.mi` files. Debug builds
 verify the IR after each pass, release builds the MIR after register allocation (`LLPARSE_VERIFY=0`
-turns it off, `LLPARSE_VERIFY=1` verifies after each pass in any build).
+turns it off, `LLPARSE_VERIFY=2` verifies once more before emission, `LLPARSE_VERIFY=1` after each pass, in
+any build).
 
 The first build also generates the x86 tables (`build.rs`: the LLVM TableGen dump from Nix, then the pinned Python
 repository in `python/`, which needs `git submodule update --init`); see [doc/x86_tables.md](doc/x86_tables.md).

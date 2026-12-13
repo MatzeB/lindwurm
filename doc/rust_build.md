@@ -29,7 +29,8 @@ under `cargo test`. Release builds run it once per function, after register allo
 mistakes would otherwise give wrong code without another sign; it takes about 5% of the compile
 time. A failure is an error as any other: `llpc_backend` names the function, the values and their
 registers on standard error, writes no output and exits with status 1. Set `LLPARSE_VERIFY=1` to
-verify after every pass in any build, or `LLPARSE_VERIFY=0` for none. The input module of a run from
+verify after every pass in any build, `LLPARSE_VERIFY=2` after register allocation and once more before
+emission, which also finds mistakes of the passes between, or `LLPARSE_VERIFY=0` for none. The input module of a run from
 MIR text is always verified once. Where every pass is verified, so is the LLVM module between the
 steps of the strength-reduction pipeline (`llvm_transform::verify_between_passes`); the LLVM module is
 verified once when it is parsed.

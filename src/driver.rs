@@ -1390,18 +1390,21 @@ enum Verification {
     Never,
     /// Once, after register allocation, whose mistakes give wrong code without another sign.
     Allocation,
+    /// After register allocation and once more before emission, for mistakes of the passes between.
+    AllocationAndFinal,
     EachPass,
 }
 
 impl Verification {
     /// The choice of the environment variables `LLPARSE_VERIFY_EACH` and `LLPARSE_VERIFY` (`1` for
-    /// each pass, `0` for none). By default debug builds (which `cargo test` uses) verify after
+    /// each pass, `2` for after register allocation and before emission, `0` for none). By default debug builds (which `cargo test` uses) verify after
     /// each pass; release builds, where that is a large part of the run time, after register
     /// allocation.
     fn choose(each: Option<&str>, verify: Option<&str>, debug: bool) -> Self {
         match (each, verify) {
             (Some(each), _) if !matches!(each, "" | "0") => Self::EachPass,
             (_, Some("1")) => Self::EachPass,
+            (_, Some("2")) => Self::AllocationAndFinal,
             (_, Some("0")) => Self::Never,
             _ if debug => Self::EachPass,
             _ => Self::Allocation,
@@ -1425,10 +1428,13 @@ impl Verification {
         })
     }
 
-    fn follows(self, stage: &str) -> bool {
+    /// Whether the MIR is verified after `stage`, which `next` follows.
+    fn follows(self, stage: &str, next: Option<&str>) -> bool {
+        let allocation = stage == "x86.regalloc.x86_allocate_registers";
         match self {
             Self::Never => false,
-            Self::Allocation => stage == "x86.regalloc.x86_allocate_registers",
+            Self::Allocation => allocation,
+            Self::AllocationAndFinal => allocation || next == Some("x86.emit.x86_emit_function"),
             Self::EachPass => true,
         }
     }
@@ -1463,7 +1469,7 @@ fn run_stages(
         }
         timing::time(STAGES[stage], || run_stage(stage, module, index, overrides))?;
         maybe_reparse(module, index, stage, reparse_after)?;
-        if !Verification::current().follows(STAGES[stage]) {
+        if !Verification::current().follows(STAGES[stage], STAGES.get(stage + 1).copied()) {
             continue;
         }
         if let Some(error) = timing::time("(verify)", || {
@@ -2682,6 +2688,8 @@ mod verification_tests {
             (None, Some("0"), false, Never),
             (None, Some("0"), true, Never),
             (None, Some("1"), false, EachPass),
+            (None, Some("2"), false, AllocationAndFinal),
+            (None, Some("2"), true, AllocationAndFinal),
             (None, Some(""), false, Allocation),
             (Some("0"), None, false, Allocation),
             (Some("1"), Some("0"), false, EachPass),
@@ -2689,8 +2697,24 @@ mod verification_tests {
             assert_eq!(Verification::choose(each, verify, debug), expected);
         }
         let allocation = "x86.regalloc.x86_allocate_registers";
-        assert!(super::STAGES.contains(&allocation));
-        assert!(Allocation.follows(allocation) && !Never.follows(allocation));
-        assert!(!Allocation.follows("x86.late_combine.x86_late_combine"));
+        let follows = |choice: Verification| -> Vec<&str> {
+            let next = super::STAGES
+                .iter()
+                .skip(1)
+                .copied()
+                .map(Some)
+                .chain([None]);
+            super::STAGES
+                .iter()
+                .copied()
+                .zip(next)
+                .filter_map(|(stage, next)| choice.follows(stage, next).then_some(stage))
+                .collect()
+        };
+        assert!(follows(Never).is_empty());
+        assert_eq!(follows(Allocation), [allocation]);
+        let both = follows(AllocationAndFinal);
+        assert_eq!((both.len(), both[0]), (2, allocation));
+        assert_eq!(follows(EachPass), super::STAGES);
     }
 }
