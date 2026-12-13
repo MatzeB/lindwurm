@@ -395,8 +395,7 @@ fn add_sub<X>(
     rhs: ValueId,
     carry_operations: bool,
 ) -> R<ValueId> {
-    let name = opcode_of(cx, operation);
-    let add = name == GenericOp::Add;
+    let add = opcode_of(cx, operation) == GenericOp::Add;
     let result = cx.result(operation);
     let LlvmType::Integer(bits) = cx.value_type(result) else {
         return Err("an integer".into());
@@ -404,13 +403,36 @@ fn add_sub<X>(
     // The limbs above the one with the top bit keep nothing (join).
     let count = ((bits - 1) / 64 + 1) as usize;
     let (left, right) = (parts(cx, operation, lhs)?, parts(cx, operation, rhs)?);
-    if carry_operations {
-        let (mut words, _) = carry_chain(cx, operation, &left[..count], &right[..count], add)?;
-        words.extend_from_slice(&left[count..]);
-        return join(cx, operation, words);
+    let mut words = add_sub_words(
+        cx,
+        operation,
+        &left[..count],
+        &right[..count],
+        add,
+        carry_operations,
+    )?;
+    words.extend_from_slice(&left[count..]);
+    join(cx, operation, words)
+}
+
+/// The limbs of `left` plus or minus `right`, of as many limbs.
+fn add_sub_words<X>(
+    cx: &mut RewriteContext<'_, X>,
+    operation: OperationId,
+    left: &[ValueId],
+    right: &[ValueId],
+    add: bool,
+    carry_operations: bool,
+) -> R<Vec<ValueId>> {
+    if left.is_empty() {
+        return Ok(Vec::new());
     }
+    if carry_operations {
+        return Ok(carry_chain(cx, operation, left, right, add)?.0);
+    }
+    let name = if add { GenericOp::Add } else { GenericOp::Sub };
     let mut sums = Vec::new();
-    for index in 0..count {
+    for index in 0..left.len() {
         sums.push(
             cx.build_value(
                 cx.block_of(operation),
@@ -472,8 +494,7 @@ fn add_sub<X>(
             ),
         );
     }
-    words.extend_from_slice(&left[count..]);
-    join(cx, operation, words)
+    Ok(words)
 }
 
 /// The limbs of `left` plus or minus `right` as a chain of g.add_carry or g.sub_borrow. While no
@@ -770,17 +791,16 @@ fn multiply<X>(
     operation: OperationId,
     lhs: ValueId,
     rhs: ValueId,
+    carry_operations: bool,
 ) -> R<ValueId> {
     let result = cx.result(operation);
     let LlvmType::Integer(bits) = cx.value_type(result) else {
         return Err("an integer".into());
     };
-    if limbs(bits) != 2 {
-        return Err(format!(
-            "Unsupported i{bits} multiplication: wide integers multiply only up to 128 bits (TODO.md, wide integers)"
-        ));
-    }
     let (l, r) = (parts(cx, operation, lhs)?, parts(cx, operation, rhs)?);
+    if limbs(bits) > 2 {
+        return multiply_words(cx, operation, &l, &r, carry_operations);
+    }
     let (lo, hi, rlo, rhi) = (l[0], l[1], r[0], r[1]);
     let low = cx.build_value(
         cx.block_of(operation),
@@ -826,6 +846,55 @@ fn multiply<X>(
         crate::mir::generic::BinOp::new(),
     );
     join(cx, operation, vec![low, high])
+}
+
+/// Accumulate truncated schoolbook rows. A high partial product belongs one limb above its low
+/// half. Neither contributes beyond the result.
+fn multiply_words<X>(
+    cx: &mut RewriteContext<'_, X>,
+    operation: OperationId,
+    left: &[ValueId],
+    right: &[ValueId],
+    carry_operations: bool,
+) -> R<ValueId> {
+    let block = cx.block_of(operation);
+    let mut words = vec![small(cx, operation, 0); left.len()];
+    for (index, &limb) in left.iter().enumerate() {
+        let row = &right[..left.len() - index];
+        let mut low = Vec::with_capacity(row.len());
+        for &other in row {
+            low.push(cx.build_value(
+                block,
+                GenericOp::Mul,
+                &I64,
+                &[limb, other],
+                crate::mir::generic::BinOp::new(),
+            ));
+        }
+        let sums = add_sub_words(cx, operation, &words[index..], &low, true, carry_operations)?;
+        words.splice(index.., sums);
+        let mut high = Vec::with_capacity(row.len());
+        for &other in &row[..row.len() - 1] {
+            high.push(cx.build_value(
+                block,
+                GenericOp::UmulHigh,
+                &I64,
+                &[limb, other],
+                crate::mir::generic::Plain,
+            ));
+        }
+        let above = index + 1;
+        let sums = add_sub_words(
+            cx,
+            operation,
+            &words[above..],
+            &high,
+            true,
+            carry_operations,
+        )?;
+        words.splice(above.., sums);
+    }
+    join(cx, operation, words)
 }
 
 /// Shift limbs by `count`, below their total width, by halves as LLVM's
@@ -1592,7 +1661,7 @@ fn rewrite<X>(
         }
         And | Or | Xor => bitwise(cx, operation, inputs[0], inputs[1])?,
         Add | Sub => add_sub(cx, operation, inputs[0], inputs[1], carry_operations)?,
-        Mul => multiply(cx, operation, inputs[0], inputs[1])?,
+        Mul => multiply(cx, operation, inputs[0], inputs[1], carry_operations)?,
         Shl | Lshr | Ashr => shift(cx, operation, inputs[0], inputs[1])?,
         Icmp => {
             if accumulate_comparison(cx, operation, inputs[0], inputs[1], carry_operations)? {

@@ -15,7 +15,7 @@ use super::rewrite::builder::Const;
 use super::rewrite::{RewriteContext, matchers};
 use super::switch::{
     Action, Index, ResultExpression, Strategy, SwitchFacts, SwitchLoweringPolicy, Test, Transfer,
-    plan_switch, py_sum,
+    plan_switch, py_sum, signed, signed_range, span,
 };
 use crate::graph::branch_probability::{DENOMINATOR, probabilities_from_masses};
 use crate::hash::{HashMap, HashSet};
@@ -75,14 +75,14 @@ impl Masses {
             let first = self.keys.partition_point(|&k| k < start);
             let last = self.keys.partition_point(|&k| k <= end);
             total += py_sum(self.keys[first..last].iter().map(|k| self.weights[k]));
-            total += self.density * ((end - start + 1 - (last - first) as i128) as f64);
+            total += self.density * (span(start, end).wrapping_sub((last - first) as u128) as f64);
         }
         total
     }
 
     /// An index's values, wrapping at the selector width as the subtraction does.
     fn index_range(&self, index: &Index) -> Vec<(i128, i128)> {
-        let end = index.base + index.size - 1;
+        let end = index.base + (index.size - 1);
         if end <= self.high {
             return vec![(index.base, end)];
         }
@@ -195,7 +195,7 @@ fn index_value<X>(
 }
 
 fn same_sign(index: &Index) -> bool {
-    (index.base < 0) == (index.base + index.size - 1 < 0)
+    (index.base < 0) == (index.base + (index.size - 1) < 0)
 }
 
 /// Whether a plan works on the zero-extended selector: it orders no values (`LessThan` is signed)
@@ -550,7 +550,7 @@ fn materialize<X>(
                     let (y, n) = if equal {
                         split(&reach, &[(*value, *value)])
                     } else {
-                        split(&reach, &[(-(1i128 << 64), *value - 1)])
+                        split(&reach, &[(signed_range(ctx.width).0, *value - 1)])
                     };
                     (condition, y, n)
                 }
@@ -687,23 +687,18 @@ fn switch_masses<X>(
 ) -> Option<(SwitchFacts, Masses)> {
     let block = cx.block_of(switch);
     let probabilities = successor_probabilities(cx.context, block)?;
-    let signed_high = (1i128 << (bits - 1)) - 1;
     let mut weights: HashMap<i128, f64> = HashMap::default();
     let operands = cx.context.operation(switch).operands().to_vec();
     for (&operand, &numerator) in operands[1..].iter().zip(&probabilities[1..]) {
         let value =
             matchers::int_constant(cx.context, matchers::operand_value(cx.context, operand))?;
-        let mask: BigInt = (BigInt::one() << bits) - 1;
-        let masked = (value & &mask).to_i128()?;
-        let key = if masked > signed_high {
-            masked - (1i128 << bits)
-        } else {
-            masked
-        };
-        weights.insert(key, f64::from(numerator) / DENOMINATOR as f64);
+        weights.insert(
+            signed(value, bits),
+            f64::from(numerator) / DENOMINATOR as f64,
+        );
     }
     let default = f64::from(probabilities[0]) / DENOMINATOR as f64;
-    let others = (high - low + 1) - weights.len() as i128;
+    let others = span(low, high).wrapping_sub(weights.len() as u128);
     let mut keys: Vec<i128> = weights.keys().copied().collect();
     keys.sort();
     let facts = SwitchFacts {
@@ -839,12 +834,12 @@ pub fn lower_switches<X>(cx: &mut RewriteContext<'_, X>, policy: &SwitchLowering
         let selector =
             matchers::operand_value(cx.context, cx.context.operation(switch).operands()[0]);
         let LlvmType::Integer(mut bits) = cx.value_type(selector) else {
-            return Err("Switch materialization requires integer widths 1 through 64".into());
+            return Err("Switch materialization requires integer widths 1 through 128".into());
         };
-        if !(1..=64).contains(&bits) {
-            return Err("Switch materialization requires integer widths 1 through 64".into());
+        if !(1..=128).contains(&bits) {
+            return Err("Switch materialization requires integer widths 1 through 128".into());
         }
-        let (mut low, mut high) = (-(1i128 << (bits - 1)), (1i128 << (bits - 1)) - 1);
+        let (mut low, mut high) = signed_range(bits);
         let mut cases: Vec<ValueId> = Vec::new();
         if 1 < bits && bits < 32 && unsigned_spans_less(cx, switch, bits) {
             cases = zero_extend_selector(cx, switch, bits, 32)?;
@@ -863,6 +858,17 @@ pub fn lower_switches<X>(cx: &mut RewriteContext<'_, X>, policy: &SwitchLowering
                 None,
             ),
         };
+        // Wide selectors retain their high bits in comparisons. The table, packed-value and
+        // bit-test paths assume a native integer index.
+        let wide = (bits > 64).then(|| SwitchLoweringPolicy {
+            allow_jump_tables: false,
+            allow_bit_tests: false,
+            allow_value_tables: false,
+            allow_packed_values: false,
+            allow_affine_values: false,
+            ..policy.clone()
+        });
+        let policy = wide.as_ref().unwrap_or(policy);
         let plan = plan_switch(cx.context, switch, policy, &facts, &cx.layout)?;
         let block = cx.block_of(switch);
         let first = cx.context.block(block).outgoing()[0];
@@ -871,7 +877,11 @@ pub fn lower_switches<X>(cx: &mut RewriteContext<'_, X>, policy: &SwitchLowering
             root: block,
             state,
             selector: plan.selector,
-            width: if plan.bits <= 32 { 32 } else { 64 },
+            width: if plan.bits <= 32 {
+                32
+            } else {
+                plan.bits.max(64)
+            },
             names: std::mem::take(&mut names),
             zero_extended_bits: 0,
             masses,

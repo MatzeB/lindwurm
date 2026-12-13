@@ -19,6 +19,7 @@ use crate::llvm_ir::DataLayout;
 use crate::mir::{Context, GenericOp, LlvmType};
 use num_bigint::BigInt;
 use num_traits::{One, ToPrimitive, Zero};
+use std::cmp::Reverse;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
@@ -265,8 +266,10 @@ impl Domain {
     fn contains(&self, value: i128) -> bool {
         self.low <= value && value <= self.high && !self.excluded.contains(&value)
     }
-    fn size(&self) -> i128 {
-        self.high - self.low + 1 - self.excluded.len() as i128
+    /// The values that are none of `cases` cases in the domain. All values of an i128 and no case
+    /// do not fit the result, but nothing asks for them: without cases there is no choice to make.
+    fn others(&self, cases: usize) -> u128 {
+        span(self.low, self.high).wrapping_sub((self.excluded.len() + cases) as u128)
     }
 }
 
@@ -290,8 +293,53 @@ impl Choice {
     }
 }
 
+/// How many values there are from `low` to `high`, for all of an i128 modulo 2**128.
+pub(super) fn span(low: i128, high: i128) -> u128 {
+    (high.wrapping_sub(low) as u128).wrapping_add(1)
+}
+
+/// The least and the greatest signed value of `bits` bits, up to 128.
+pub(super) fn signed_range(bits: u32) -> (i128, i128) {
+    (i128::MIN >> (128 - bits), i128::MAX >> (128 - bits))
+}
+
+/// The size of an index from the first of the sorted `cases` to the last. Where it does not fit it
+/// is larger than any table or mask, and no such index is used.
+fn index_size(cases: &[Case]) -> i128 {
+    span(cases[0].value, cases[cases.len() - 1].value)
+        .try_into()
+        .unwrap_or(i128::MAX)
+}
+
+/// `a / b` as Python divides integers: the exact quotient rounded once, where converting large
+/// operands first would round them too. `b` is not 0, and the quotient is small.
+fn true_division(mut a: u128, b: u128) -> f64 {
+    if b <= 1 << f64::MANTISSA_DIGITS {
+        return a as f64 / b as f64;
+    }
+    if a == 0 {
+        return 0.0;
+    }
+    // Binary digits of the quotient, two more than the significand has. A remainder sets the last
+    // one, so that converting them rounds as the quotient does.
+    let (mut digits, mut exponent) = ((a / b) as u64, 0);
+    a %= b;
+    while digits >> (f64::MANTISSA_DIGITS + 1) == 0 {
+        let carry = a >> 127 != 0;
+        a <<= 1;
+        let digit = carry || a >= b;
+        if digit {
+            a = a.wrapping_sub(b);
+        }
+        digits = digits << 1 | u64::from(digit);
+        exponent += 1;
+    }
+    digits |= u64::from(a != 0);
+    digits as f64 * 0.5f64.powi(exponent)
+}
+
 /// `value` modulo 2**bits as a signed number.
-fn signed(value: &BigInt, bits: u32) -> i128 {
+pub(super) fn signed(value: &BigInt, bits: u32) -> i128 {
     let modulus = BigInt::one() << bits;
     let reduced = ((value % &modulus) + &modulus) % &modulus;
     let signed = if reduced >= (&modulus >> 1) {
@@ -416,7 +464,7 @@ struct Planner<'a> {
     policy: &'a SwitchLoweringPolicy,
     layout: &'a DataLayout,
     default_weight: f64,
-    default_inputs: i128,
+    default_inputs: u128,
     remaining: usize,
     cache: HashMap<(Vec<i128>, Domain, bool), Choice>,
 }
@@ -446,9 +494,9 @@ fn mod_inverse(a: &BigInt, m: &BigInt) -> Option<BigInt> {
 
 impl Planner<'_> {
     fn mass(&self, cases: &[Case], domain: &Domain) -> f64 {
-        let default_inputs = (domain.size() - cases.len() as i128).max(0);
+        let default_inputs = domain.others(cases.len());
         let share = if self.default_inputs != 0 {
-            default_inputs as f64 / self.default_inputs as f64
+            true_division(default_inputs, self.default_inputs)
         } else {
             0.0
         };
@@ -483,10 +531,10 @@ impl Planner<'_> {
         if self.policy.keep_range_checks {
             return RangeCheck::Required;
         }
-        if index.size == 1i128 << self.bits {
+        if self.bits < 127 && index.size == 1i128 << self.bits {
             return RangeCheck::FullDomain;
         }
-        if index.base <= domain.low && domain.high < index.base + index.size {
+        if index.base <= domain.low && domain.high <= index.base.saturating_add(index.size - 1) {
             return RangeCheck::PathBounds;
         }
         // Every remaining case of this subproblem is inside index. Other cases were excluded by
@@ -503,7 +551,7 @@ impl Planner<'_> {
             return Choice::of(Strategy::Action(self.default.clone()));
         }
         if cases.iter().all(|c| c.action == cases[0].action)
-            && cases[cases.len() - 1].value - cases[0].value + 1 == cases.len() as i128
+            && index_size(cases) == cases.len() as i128
         {
             let index = Index {
                 bits: self.bits,
@@ -528,7 +576,7 @@ impl Planner<'_> {
         }
         let middle = cases.len() / 2;
         let best = self.split(cases, domain, middle, false);
-        let size = cases[cases.len() - 1].value - cases[0].value + 1;
+        let size = index_size(cases);
         if size <= i128::from(self.policy.word_bits)
             || cases.len() as f64 >= size as f64 * self.policy.min_table_density
         {
@@ -599,9 +647,8 @@ impl Planner<'_> {
         for first in (0..count).rev() {
             parts[first] = parts[first + 1] + 1;
             score[first] = score[first + 1] + 8;
-            let base = runs[first][0].value;
             for end in first + 1..count {
-                let size = runs[end][runs[end].len() - 1].value - base + 1;
+                let size = index_size(&cases[before[first]..before[end + 1]]);
                 if size > limit {
                     break;
                 }
@@ -770,7 +817,7 @@ impl Planner<'_> {
         let index = Index {
             bits: self.bits,
             base: cases[0].value,
-            size: cases[cases.len() - 1].value - cases[0].value + 1,
+            size: index_size(cases),
         };
         if !self.prefers_bit_tests(&self.clusters(cases), index) {
             return None;
@@ -786,7 +833,7 @@ impl Planner<'_> {
         let index = Index {
             bits: self.bits,
             base: cases[0].value,
-            size: cases[cases.len() - 1].value - cases[0].value + 1,
+            size: index_size(cases),
         };
         let check = self.check(index, domain);
         let guard_cost = if check.required() {
@@ -874,7 +921,7 @@ impl Planner<'_> {
                     domain.excluded.iter().copied(),
                 );
                 let exhaustive =
-                    self.default == Action::Unreachable || in_range.size() == cases.len() as i128;
+                    self.default == Action::Unreachable || in_range.others(cases.len()) == 0;
                 let tested: &[Action] = if exhaustive {
                     &ordered[..ordered.len() - 1]
                 } else {
@@ -1193,7 +1240,7 @@ impl Planner<'_> {
         }
         let mut exceptions: Vec<Vec<Case>> = Vec::new();
         let mut by_size: Vec<&Vec<&Case>> = groups.iter().map(|(_, g)| g).collect();
-        by_size.sort_by_key(|g| std::cmp::Reverse(g.len()));
+        by_size.sort_by_key(|g| Reverse(g.len()));
         for group in by_size {
             let outside = cases.len() - group.len();
             if 0 < outside && outside <= self.policy.max_peel_cases {
@@ -1240,7 +1287,7 @@ impl Planner<'_> {
                 a.weight
                     .partial_cmp(&b.weight)
                     .unwrap()
-                    .then((-a.value).cmp(&(-b.value)))
+                    .then(b.value.cmp(&a.value))
             });
             for case in ordered {
                 total += case.weight;
@@ -1296,7 +1343,7 @@ impl Planner<'_> {
             // Median guarantees progress; large gaps isolate dense islands.
             let mut pivots = vec![cases.len() / 2];
             let mut gaps: Vec<usize> = (1..cases.len()).collect();
-            gaps.sort_by_key(|&i| (-(cases[i].value - cases[i - 1].value), i));
+            gaps.sort_by_key(|&i| (Reverse(span(cases[i - 1].value, cases[i].value)), i));
             let median = pivots[0];
             pivots.extend(gaps.into_iter().filter(|&i| i != median));
             for &middle in pivots.iter().take(self.policy.max_split_candidates) {
@@ -1364,7 +1411,7 @@ pub fn plan_switch(
         return Err("Switch selector must have a positive integer width".into());
     };
     let selector_type = LlvmType::Integer(bits);
-    let (low, high) = (-(1i128 << (bits - 1)), (1i128 << (bits - 1)) - 1);
+    let (low, high) = signed_range(bits);
     let domain = Domain::new(facts.lower_bound, facts.upper_bound, []);
     if !(low <= domain.low && domain.low <= domain.high && domain.high <= high) {
         return Err("Switch facts must describe a nonempty signed input range".into());
@@ -1453,7 +1500,7 @@ pub fn plan_switch(
             } else {
                 facts.default_weight / scale
             },
-            default_inputs: domain.size() - cases.len() as i128,
+            default_inputs: domain.others(cases.len()),
             remaining: policy.max_search_states,
             cache: HashMap::default(),
         };
@@ -1476,4 +1523,28 @@ pub fn plan_switch(
         bits,
         root,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn integer_division_rounds_once() {
+        // Python's quotients of the same integers.
+        for (a, b, quotient) in [
+            (0, u128::MAX, 0.0),
+            (u128::MAX, u128::MAX, 1.0),
+            (u128::MAX - 1, u128::MAX, 1.0),
+            (1, u128::MAX, 2.938735877055719e-39),
+            (1 << 127, u128::MAX, 0.5),
+            ((1 << 53) + 1, (1 << 53) + 3, 0.9999999999999998),
+            (6148914691236517205, (1 << 64) - 6, 0.3333333333333333),
+            ((1 << 54) + 8, (1 << 54) + 2, 1.0000000000000002),
+            (3 << 100, 1 << 100, 3.0),
+            (3, 7, 3.0 / 7.0),
+        ] {
+            assert_eq!(true_division(a, b), quotient, "{a} / {b}");
+        }
+    }
 }
