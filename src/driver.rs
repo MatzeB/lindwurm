@@ -8,6 +8,8 @@ use crate::bytes::{ByteStrExt, ByteString};
 use crate::isel::llvm2mir::{self, Options as TransferOptions};
 use crate::llvm_ir::DataLayout;
 use crate::llvm_print::ValuePrinter;
+use crate::x86::available_registers::missing_register_units;
+use crate::x86::registers::RegisterUnits;
 use crate::{llvm_parse, llvm_transform, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
@@ -1473,11 +1475,18 @@ fn run_stages(
             continue;
         }
         if let Some(error) = timing::time("(verify)", || {
+            let unavailable = module.functions[index]
+                .policy
+                .as_ref()
+                .map_or(RegisterUnits::EMPTY, |policy| {
+                    missing_register_units(&policy.features)
+                });
             module.functions[index]
                 .verify_with(
                     &module.contexts[index],
                     module.data.as_ref(),
                     &crate::x86::regalloc::prelude::UNSPILLABLE_REGISTERS,
+                    &unavailable,
                 )
                 .into_iter()
                 .next()
@@ -2178,7 +2187,15 @@ fn run_mir_marked(text: InputText<'_>, options: &Options) -> Result<(ByteString,
     let mut module = crate::mir_parse::parse_file((*text).as_ref()).ctx()?;
     drop(text);
     if let Some(error) = module
-        .verify_with(&crate::x86::regalloc::prelude::UNSPILLABLE_REGISTERS)
+        .verify_with(
+            &crate::x86::regalloc::prelude::UNSPILLABLE_REGISTERS,
+            |function| {
+                crate::x86::policy::X86Policy::from_attributes(function.attributes.as_deref())
+                    .map_or(RegisterUnits::EMPTY, |policy| {
+                        missing_register_units(&policy.features)
+                    })
+            },
+        )
         .first()
     {
         return fail(format!("verification failed: {}", error.message));

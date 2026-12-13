@@ -723,6 +723,7 @@ func @lanes {
     // Once scheduled, a value of an unspillable register (the flags) must not be overwritten
     // while it is still read: the second comparison overwrites the flags the branch reads. The
     // check needs the registers, as the driver passes them.
+    use llparse::x86::registers::RegisterUnits;
     let flags = [llparse::x86::registers::R_EFLAGS];
     let text = VALUES.replace(
         "x.JCC_1 [$x.equal] %g:x.eflags",
@@ -731,7 +732,7 @@ func @lanes {
     let module = llparse::mir_parse::parse_file(&text).unwrap();
     assert!(module.verify().is_empty());
     let found: Vec<String> = module
-        .verify_with(&flags)
+        .verify_with(&flags, |_| RegisterUnits::EMPTY)
         .iter()
         .map(|e| e.to_string())
         .collect();
@@ -741,7 +742,55 @@ func @lanes {
         "{found:?}"
     );
     let module = llparse::mir_parse::parse_file(VALUES).unwrap();
-    assert!(module.verify_with(&flags).is_empty());
+    assert!(
+        module
+            .verify_with(&flags, |_| RegisterUnits::EMPTY)
+            .is_empty()
+    );
+}
+
+/// No value may be in a register the function's target does not have: results of a class and fixed
+/// ones, block arguments and fixed operands (Python's `test_available_registers.py`).
+#[test]
+fn values_need_registers_the_target_has() {
+    use llparse::x86::available_registers::missing_register_units;
+    use llparse::x86::features::{FeatureAVX, FeatureAVX512, FeatureEGPR, Features};
+    const MOVES: &str = r#"target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+x = import x86
+func @moves {
+  ^entry(%s:state, %a:x.ymm1):
+    %b:x.r16 = x.MOV64ri [1]
+    %c:x.ymm0 = x.VPADDDYrr %a:x.vr256, %a:x.vr256
+    x.JMP_1
+    > ^next %s, %b, %c
+  ^next(%ns:state, %d:x.r16, %e:x.ymm0):
+    x.RET64
+    > ^exit %ns, %e
+  ^exit(%xs:state, %xr:x.ymm0):
+}
+"#;
+    let module = llparse::mir_parse::parse_file(MOVES).unwrap();
+    let messages = |list: &[_]| -> Vec<String> {
+        let mut features = Features::default();
+        for &feature in list {
+            features.insert(feature);
+        }
+        let unavailable = missing_register_units(&features);
+        let errors = module.verify_with(&[], |_| unavailable);
+        errors.iter().map(|e| e.message.clone()).collect()
+    };
+    assert_eq!(messages(&[FeatureAVX, FeatureEGPR]), Vec::<String>::new());
+    let lacks = |name: &str| format!("The target does not have register {name}");
+    // The result and the block argument.
+    assert_eq!(
+        messages(&[FeatureAVX, FeatureAVX512]),
+        vec![lacks("R16"); 2]
+    );
+    // Three arguments and the result; the exit block's argument is one of them.
+    let found = messages(&[FeatureEGPR]);
+    assert_eq!(found.iter().filter(|m| **m == lacks("YMM0")).count(), 3);
+    assert_eq!(found.iter().filter(|m| **m == lacks("YMM1")).count(), 1);
 }
 
 /// An instruction has every result its opcode declares but those the opcode marks omissible: a

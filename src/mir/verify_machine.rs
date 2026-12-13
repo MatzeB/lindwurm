@@ -14,6 +14,8 @@ pub(super) struct MachineCheck<'a> {
     pub context: &'a Context,
     pub function: &'a MIFunction,
     pub registers_assigned: bool,
+    /// The units of the registers the function's target does not have.
+    pub unavailable: &'a RegisterUnits,
     pub errors: &'a mut Vec<VerifyError>,
     /// The context of an error, made when there is one.
     pub location: &'a dyn Fn() -> String,
@@ -84,13 +86,26 @@ impl MachineCheck<'_> {
         }
     }
 
+    fn check_available(&mut self, register: Register) {
+        if register.units().intersects(self.unavailable) {
+            self.error(format!(
+                "The target does not have register {}",
+                register.name()
+            ));
+        }
+    }
+
     pub(super) fn check_result_constraint(&mut self, constraint: &Type) {
         match constraint {
-            Type::Register(fixed) => self.check_subregister(fixed.register, fixed.subregister),
+            Type::Register(fixed) => {
+                self.check_available(fixed.register);
+                self.check_subregister(fixed.register, fixed.subregister);
+            }
             Type::Class(class) => match class.assigned {
                 None if self.registers_assigned => self.error("No register assigned"),
                 None => {}
                 Some(register) => {
+                    self.check_available(register);
                     self.check_subregister(register, class.subregister);
                     if !class.class.contains(register) {
                         self.error(format!(
@@ -112,6 +127,7 @@ impl MachineCheck<'_> {
                 self.error("Expected state value for state operand");
             }
             Type::Register(fixed) => {
+                self.check_available(fixed.register);
                 self.check_subregister(fixed.register, fixed.subregister);
                 let Some(register) = value_register(value_type) else {
                     self.error("value is not a register value");

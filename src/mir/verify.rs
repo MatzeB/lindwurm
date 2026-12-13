@@ -1,6 +1,7 @@
 use super::*;
 use crate::ir::{FastMap as HashMap, FastSet as HashSet};
 use crate::ir::{ValueProducer, VerifyError, VerifyOptions};
+use crate::x86::registers::RegisterUnits;
 use std::collections::VecDeque;
 
 fn report(errors: &mut Vec<VerifyError>, context: &str, message: impl Into<String>) {
@@ -92,11 +93,16 @@ fn check_successor_probabilities(
 
 impl Module {
     pub fn verify(&self) -> Vec<VerifyError> {
-        self.verify_with(&[])
+        self.verify_with(&[], |_| RegisterUnits::EMPTY)
     }
     /// [`Module::verify`], also checking that scheduled values of the `unspillable` registers
-    /// (x86's flags) are not overwritten while still read.
-    pub fn verify_with(&self, unspillable: &[crate::x86::registers::Register]) -> Vec<VerifyError> {
+    /// (x86's flags) are not overwritten while still read, and that no value is in a register of
+    /// the units that `unavailable` gives for its function.
+    pub fn verify_with(
+        &self,
+        unspillable: &[crate::x86::registers::Register],
+        unavailable: impl Fn(&MIFunction) -> RegisterUnits,
+    ) -> Vec<VerifyError> {
         let mut errors = Vec::new();
         // What a call's callee says of it is in the module's data, which parsed MIR has in its
         // `data` blocks until the driver reads them.
@@ -116,23 +122,26 @@ impl Module {
             );
         }
         for (context, function) in self.contexts.iter().zip(&self.functions) {
-            errors.extend(function.verify_with(context, data, unspillable));
+            errors.extend(function.verify_with(context, data, unspillable, &unavailable(function)));
         }
         errors
     }
 }
 impl MIFunction {
     pub fn verify(&self, c: &Context) -> Vec<VerifyError> {
-        self.verify_with(c, None, &[])
+        self.verify_with(c, None, &[], &RegisterUnits::EMPTY)
     }
     /// [`MIFunction::verify`] with the registers whose values can be neither copied nor spilled,
     /// as the scheduler gets them (Python's `MIVerifyContext.unspillable`): once scheduled, the
-    /// values of one such register cannot overlap; none skips that check.
+    /// values of one such register cannot overlap; none skips that check. `unavailable` holds the
+    /// units of the registers the function's target does not have, as its tables may list more
+    /// than its features give it: no value may be in one, a clobber mask may name them.
     pub fn verify_with(
         &self,
         c: &Context,
         data: Option<&crate::llvm_ir::Module>,
         unspillable: &[crate::x86::registers::Register],
+        unavailable: &RegisterUnits,
     ) -> Vec<VerifyError> {
         let options = VerifyOptions {
             scheduled: self.properties.contains(&FunctionProperty::Scheduled),
@@ -186,6 +195,7 @@ impl MIFunction {
                     context: c,
                     function: self,
                     registers_assigned,
+                    unavailable,
                     errors: &mut errors,
                     location: &location,
                 }
@@ -273,6 +283,7 @@ impl MIFunction {
                             context: c,
                             function: self,
                             registers_assigned,
+                            unavailable,
                             errors: &mut errors,
                             location: &location,
                         }

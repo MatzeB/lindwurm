@@ -113,3 +113,40 @@ fn the_symbolic_asm_constraint_refuses_other_values() {
         );
     }
 }
+
+/// Inline assembly names no operand register the target lacks, but may clobber any (Python's
+/// `test_inline_asm_operand_in_a_register_the_target_lacks` and
+/// `test_inline_asm_may_clobber_any_register`).
+#[test]
+fn inline_asm_operands_need_registers_the_target_has() {
+    let compile = |body: &str, features: &str| {
+        let input = format!(
+            "target triple = \"x86_64-unknown-linux-gnu\"\n\
+             define void @f(ptr %p) \"target-features\"=\"{features}\" {{\n{body}\n  ret void\n}}\n"
+        );
+        driver::compile_llvm(input, &Options::default())
+    };
+    for (name, ty, features) in [
+        ("r16", "i64", "+avx512f"),
+        ("r31d", "i32", "+avx512f"),
+        ("xmm16", "<4 x float>", "+avx2"),
+        ("ymm16", "<8 x float>", "+avx2"),
+        ("k1", "i16", "+avx2"),
+    ] {
+        let input = format!(
+            "%v = load {ty}, ptr %p\n\
+             call void asm sideeffect \"nop\", \"{{{name}}}\"({ty} %v)"
+        );
+        let output =
+            format!("%r = call {ty} asm \"nop\", \"={{{name}}}\"()\nstore {ty} %r, ptr %p");
+        for body in [input, output] {
+            let error = compile(&body, features).unwrap_err().to_string();
+            assert!(
+                error.contains(&format!("{name}, which the target does not have")),
+                "{error}"
+            );
+        }
+        let clobber = format!("call void asm sideeffect \"nop\", \"~{{{name}}}\"()");
+        compile(&clobber, "+sse2").unwrap();
+    }
+}

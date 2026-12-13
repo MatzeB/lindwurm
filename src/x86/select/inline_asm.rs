@@ -13,7 +13,9 @@ use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::mir::generic::GenericOp;
 use crate::mir::{ClassConstraint, DataValue, FixedRegister, LlvmType, Type};
+use crate::x86::available_registers::missing_register_units;
 use crate::x86::builder::{Input, MachineBuilder};
+use crate::x86::features::{FeatureEGPR, Features};
 use crate::x86::inline_asm::{Constraint, parse_constraints};
 use crate::x86::instructions::{
     INLINEASM, INLINEASM_BR, MOV64toPQIrr, MOVDI2PDIrr, MOVPDI2DIrr, MOVPQIto64rr, Opcode,
@@ -98,6 +100,30 @@ fn full_register(register: Register) -> (Register, Option<SubRegIndex>) {
         }
     }
     (register, None)
+}
+
+/// Refuse a register named for an operand that the target does not have, as llc does for vector
+/// and mask registers. It takes R16 to R31 without EGPR too; nothing here can hold a value in one,
+/// with it or without. A clobber may name any register, for both.
+fn check_named_register(features: &Features, register: Register) -> Result<()> {
+    let name = register.info().asm_name;
+    if register
+        .units()
+        .intersects(&missing_register_units(features))
+    {
+        return Err(format!(
+            "inline asm register {name}, which the target does not have"
+        ));
+    }
+    let mut legacy = features.clone();
+    legacy.remove(FeatureEGPR);
+    if register
+        .units()
+        .intersects(&missing_register_units(&legacy))
+    {
+        return Err(format!("inline asm register {name}"));
+    }
+    Ok(())
 }
 
 fn fixed(register: Register, bits: u32) -> Result<FixedRegister> {
@@ -386,6 +412,9 @@ impl Selector<'_> {
                     .ok_or("inline asm label without a destination")?;
                 entries.push(AsmOperand::new(AsmOperandKind::Label, edge_index as i64, 0));
                 continue;
+            }
+            if let Some(register) = constraint.register {
+                check_named_register(&self.policy.features, register)?;
             }
             if constraint.output && !constraint.indirect {
                 let ty = outputs.next().ok_or("fewer output types than outputs")?;

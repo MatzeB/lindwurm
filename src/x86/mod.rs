@@ -4,6 +4,7 @@ pub mod access;
 pub mod addrsig;
 pub mod atomic_pairs;
 pub mod atomic_rewrites;
+pub mod available_registers;
 pub mod backedge_shifts;
 pub mod block_layout;
 pub mod block_merging;
