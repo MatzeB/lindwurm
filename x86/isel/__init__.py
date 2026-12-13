@@ -1439,13 +1439,19 @@ def _member_moves(typ: LLVMType) -> tuple[MIOperationName, MIOperationName]:
         return _isel_fp80.opcodes.LOAD80, _isel_fp80.opcodes.STORE80
     if isinstance(typ, LLVMVectorType):
         return I_MOVUPSrm, I_MOVUPSmr
-    bits = 64 if isinstance(typ, LLVMPointerType) else cast(LLVMIntegerType, typ).bits
+    bits = (
+        64
+        if isinstance(typ, LLVMPointerType)
+        else typ.bits
+        if isinstance(typ, LLVMIntegerType)
+        else None  # half and bfloat, which have no plain store below SSE4.1
+    )
     moves = {
         8: (I_MOVZX32rm8, I_MOV8mr),
         16: (I_MOVZX32rm16, I_MOV16mr),
         32: (I_MOV32rm, I_MOV32mr),
         64: (I_MOV64rm, I_MOV64mr),
-    }.get(bits)
+    }.get(bits or 0)
     if moves is None:
         raise ValueError(f"Unsupported member of a result in memory: {typ}")
     return moves
@@ -1568,9 +1574,8 @@ def _setup_function_arguments(ctx: X86ISel) -> None:
             parts: list[Value] = []
             for member in members:
                 location = next(locations)
-                if isinstance(location, int) or (
-                    isinstance(location, StackBlock) and member is typ_x86_fp80
-                ):
+                if isinstance(location, (int, StackBlock)):
+                    # The block is the 16-byte slot of an fp80 or a vector.
                     parts.append(
                         _incoming_stack_value(
                             ctx,

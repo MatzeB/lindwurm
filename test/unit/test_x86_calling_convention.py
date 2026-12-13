@@ -8,6 +8,7 @@ import pytest
 from isel.calling_convention import CallingConvention, StackBlock
 from llvm_ir.attributes import Attribute
 from llvm_ir.calling_convention import (
+    C,
     COLD,
     FAST,
     PRESERVE_MOST,
@@ -23,9 +24,12 @@ from llvm_ir.types import (
     StructType,
     Type,
     VectorType,
+    typ_bfloat,
     typ_double,
     typ_float,
+    typ_half,
     typ_void,
+    typ_x86_fp80,
 )
 from x86.calling_convention import (
     ByvalArgument,
@@ -329,6 +333,40 @@ def test_preserve_none_hidden_result_pointer_takes_r12() -> None:
     assert convention.return_pointer
     assert convention.argument_locations == [R_R12, R_R13]
     assert convention.return_values == [R_RAX]
+
+
+_v2f64 = VectorType(typ_double, 2)
+
+
+@pytest.mark.parametrize(
+    ("members", "c", "fast"),
+    [
+        ((typ_double,) * 3, "XMM0 XMM1 ST0", "XMM0 XMM1 XMM2"),
+        ((typ_float,) * 4, "XMM0 XMM1 ST0 ST1", "XMM0 XMM1 XMM2 ST0"),
+        ((typ_double,) * 5, "memory", "XMM0 XMM1 XMM2 ST0 ST1"),
+        ((typ_half,) * 3, "XMM0 XMM1 XMM2", "XMM0 XMM1 XMM2"),
+        ((typ_bfloat,) * 4, "memory", "memory"),
+        ((_v2f64,) * 4, "XMM0 XMM1 XMM2 XMM3", "XMM0 XMM1 XMM2 XMM3"),
+        ((_v2f64,) * 5, "memory", "memory"),
+        ((typ_double, _v2f64, typ_double), "XMM0 XMM1 ST0", "XMM0 XMM1 XMM2"),
+        ((typ_double, typ_double, typ_half), "XMM0 XMM1 XMM2", "XMM0 XMM1 XMM2"),
+        ((typ_x86_fp80, *(typ_double,) * 3), "ST0 XMM0 XMM1 ST1", "ST0 XMM0 XMM1 XMM2"),
+        ((i64, typ_double, i64, i64), "RAX XMM0 RDX RCX", "RAX XMM0 RDX RCX"),
+    ],
+)
+def test_result_members_take_the_first_free_register(
+    members: tuple[Type, ...], c: str, fast: str
+) -> None:
+    """As llc 23.1 returns them; fastcc has one more register for a float or
+    double, a vector may go up to XMM3 in either."""
+    for convention, expected in ((C, c), (FAST, fast)):
+        result = decide_calling_conv(
+            FunctionType(StructType(members), (), False),
+            for_call=False,
+            convention=convention,
+        )
+        registers = " ".join(str(r.name) for r in result.return_values)
+        assert ("memory" if result.return_pointer else registers) == expected
 
 
 @pytest.mark.parametrize("for_call", [False, True])

@@ -1,0 +1,433 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// struct_members.ll: the registers of struct results, and vector members
+// that arrive on the stack.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare { <2 x double>, <2 x double>, <2 x double> } @three_vectors(double)
+declare { <2 x double>, <2 x double>, <2 x double>, <2 x double> } @four_vectors(double)
+declare { double, double, double } @three_doubles(double)
+declare fastcc { double, double, double, double } @fast_doubles(double)
+declare fastcc { float, float, float, float, float } @fast_five(double)
+declare { half, half, half } @three_halves(double)
+declare { double, <2 x double>, double, i32 } @mixed(double)
+declare double @on_stack(<2 x double>, <2 x double>, <2 x double>, <2 x double>, <2 x double>, <2 x double>, <2 x double>, { double, <2 x double>, <2 x double> })
+}
+g = import generic
+func @three_vectors {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<{ <2 x double>, <2 x double>, <2 x double> }> = g.poison
+    %2:llvm<<2 x double>> = g.poison
+    %3:llvm<double> = g.fconst [0x0p+0]
+    %v0:llvm<double> = g.fadd %x, %3
+    %4:llvm<i32> = g.iconst [0]
+    %c0a:llvm<<2 x double>> = g.insert_element %2, %v0, %4
+    %5:llvm<i32> = g.iconst [1]
+    %c0b:llvm<<2 x double>> = g.insert_element %c0a, %v0, %5
+    %s0:llvm<{ <2 x double>, <2 x double>, <2 x double> }> = g.insert_value [indices=(0)] %1, %c0b
+    %6:llvm<<2 x double>> = g.poison
+    %7:llvm<double> = g.fconst [0x1p+0]
+    %v1:llvm<double> = g.fadd %x, %7
+    %c1a:llvm<<2 x double>> = g.insert_element %6, %v1, %4
+    %c1b:llvm<<2 x double>> = g.insert_element %c1a, %v1, %5
+    %s1:llvm<{ <2 x double>, <2 x double>, <2 x double> }> = g.insert_value [indices=(1)] %s0, %c1b
+    %8:llvm<<2 x double>> = g.poison
+    %9:llvm<double> = g.fconst [0x1p+1]
+    %v2:llvm<double> = g.fadd %x, %9
+    %c2a:llvm<<2 x double>> = g.insert_element %8, %v2, %4
+    %c2b:llvm<<2 x double>> = g.insert_element %c2a, %v2, %5
+    %s2:llvm<{ <2 x double>, <2 x double>, <2 x double> }> = g.insert_value [indices=(2)] %s1, %c2b
+    g.return
+    > ^exit %0, %s2
+  ^exit(%10:state, %11:llvm<{ <2 x double>, <2 x double>, <2 x double> }>):
+}
+// ```output
+// three_vectors:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	xorps	%xmm1, %xmm1
+// 	addsd	%xmm0, %xmm1
+// 	shufpd	$0, %xmm1, %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	addsd	.Lconst.three_vectors.f64.4000000000000000(%rip), %xmm2
+// 	addsd	.Lconst.three_vectors.f64.3ff0000000000000(%rip), %xmm0
+// 	shufpd	$0, %xmm0, %xmm0
+// 	shufpd	$0, %xmm2, %xmm2
+// 	movups	%xmm1, (%rsp)
+// 	movaps	%xmm0, %xmm1
+// 	movups	(%rsp), %xmm0
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.three_vectors.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// .section	.rodata
+// .Lconst.three_vectors.f64.4000000000000000:
+// 	.quad	4611686018427387904
+// ```
+func @four_vectors {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<{ <2 x double>, <2 x double>, <2 x double>, <2 x double> }> = g.poison
+    %2:llvm<<2 x double>> = g.poison
+    %3:llvm<double> = g.fconst [0x0p+0]
+    %v0:llvm<double> = g.fadd %x, %3
+    %4:llvm<i32> = g.iconst [0]
+    %c0a:llvm<<2 x double>> = g.insert_element %2, %v0, %4
+    %5:llvm<i32> = g.iconst [1]
+    %c0b:llvm<<2 x double>> = g.insert_element %c0a, %v0, %5
+    %s0:llvm<{ <2 x double>, <2 x double>, <2 x double>, <2 x double> }> = g.insert_value [indices=(0)] %1, %c0b
+    %6:llvm<<2 x double>> = g.poison
+    %7:llvm<double> = g.fconst [0x1p+0]
+    %v1:llvm<double> = g.fadd %x, %7
+    %c1a:llvm<<2 x double>> = g.insert_element %6, %v1, %4
+    %c1b:llvm<<2 x double>> = g.insert_element %c1a, %v1, %5
+    %s1:llvm<{ <2 x double>, <2 x double>, <2 x double>, <2 x double> }> = g.insert_value [indices=(1)] %s0, %c1b
+    %8:llvm<<2 x double>> = g.poison
+    %9:llvm<double> = g.fconst [0x1p+1]
+    %v2:llvm<double> = g.fadd %x, %9
+    %c2a:llvm<<2 x double>> = g.insert_element %8, %v2, %4
+    %c2b:llvm<<2 x double>> = g.insert_element %c2a, %v2, %5
+    %s2:llvm<{ <2 x double>, <2 x double>, <2 x double>, <2 x double> }> = g.insert_value [indices=(2)] %s1, %c2b
+    %10:llvm<<2 x double>> = g.poison
+    %11:llvm<double> = g.fconst [0x1.8p+1]
+    %v3:llvm<double> = g.fadd %x, %11
+    %c3a:llvm<<2 x double>> = g.insert_element %10, %v3, %4
+    %c3b:llvm<<2 x double>> = g.insert_element %c3a, %v3, %5
+    %s3:llvm<{ <2 x double>, <2 x double>, <2 x double>, <2 x double> }> = g.insert_value [indices=(3)] %s2, %c3b
+    g.return
+    > ^exit %0, %s3
+  ^exit(%12:state, %13:llvm<{ <2 x double>, <2 x double>, <2 x double>, <2 x double> }>):
+}
+// ```output
+// four_vectors:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	xorps	%xmm1, %xmm1
+// 	addsd	%xmm0, %xmm1
+// 	shufpd	$0, %xmm1, %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	addsd	.Lconst.four_vectors.f64.3ff0000000000000(%rip), %xmm2
+// 	shufpd	$0, %xmm2, %xmm2
+// 	movaps	%xmm0, %xmm3
+// 	addsd	.Lconst.four_vectors.f64.4008000000000000(%rip), %xmm3
+// 	addsd	.Lconst.four_vectors.f64.4000000000000000(%rip), %xmm0
+// 	shufpd	$0, %xmm0, %xmm0
+// 	shufpd	$0, %xmm3, %xmm3
+// 	movups	%xmm1, (%rsp)
+// 	movaps	%xmm2, %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	movups	(%rsp), %xmm0
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.four_vectors.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// .section	.rodata
+// .Lconst.four_vectors.f64.4000000000000000:
+// 	.quad	4611686018427387904
+// .section	.rodata
+// .Lconst.four_vectors.f64.4008000000000000:
+// 	.quad	4613937818241073152
+// ```
+func @three_doubles {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<{ double, double, double }> = g.poison
+    %2:llvm<double> = g.fconst [0x0p+0]
+    %v0:llvm<double> = g.fadd %x, %2
+    %s0:llvm<{ double, double, double }> = g.insert_value [indices=(0)] %1, %v0
+    %3:llvm<double> = g.fconst [0x1p+0]
+    %v1:llvm<double> = g.fadd %x, %3
+    %s1:llvm<{ double, double, double }> = g.insert_value [indices=(1)] %s0, %v1
+    %4:llvm<double> = g.fconst [0x1p+1]
+    %v2:llvm<double> = g.fadd %x, %4
+    %s2:llvm<{ double, double, double }> = g.insert_value [indices=(2)] %s1, %v2
+    g.return
+    > ^exit %0, %s2
+  ^exit(%5:state, %6:llvm<{ double, double, double }>):
+}
+// ```output
+// three_doubles:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	xorps	%xmm1, %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	addsd	%xmm1, %xmm2
+// 	movaps	%xmm0, %xmm3
+// 	addsd	.Lconst.three_doubles.f64.4000000000000000(%rip), %xmm3
+// 	movaps	%xmm0, %xmm1
+// 	addsd	.Lconst.three_doubles.f64.3ff0000000000000(%rip), %xmm1
+// 	movaps	%xmm2, %xmm0
+// 	movups	%xmm3, (%rsp)
+// 	fldl	(%rsp)
+// 	movaps	%xmm2, %xmm0
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.three_doubles.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// .section	.rodata
+// .Lconst.three_doubles.f64.4000000000000000:
+// 	.quad	4611686018427387904
+// ```
+func @fast_doubles {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<{ double, double, double, double }> = g.poison
+    %2:llvm<double> = g.fconst [0x0p+0]
+    %v0:llvm<double> = g.fadd %x, %2
+    %s0:llvm<{ double, double, double, double }> = g.insert_value [indices=(0)] %1, %v0
+    %3:llvm<double> = g.fconst [0x1p+0]
+    %v1:llvm<double> = g.fadd %x, %3
+    %s1:llvm<{ double, double, double, double }> = g.insert_value [indices=(1)] %s0, %v1
+    %4:llvm<double> = g.fconst [0x1p+1]
+    %v2:llvm<double> = g.fadd %x, %4
+    %s2:llvm<{ double, double, double, double }> = g.insert_value [indices=(2)] %s1, %v2
+    %5:llvm<double> = g.fconst [0x1.8p+1]
+    %v3:llvm<double> = g.fadd %x, %5
+    %s3:llvm<{ double, double, double, double }> = g.insert_value [indices=(3)] %s2, %v3
+    g.return
+    > ^exit %0, %s3
+  ^exit(%6:state, %7:llvm<{ double, double, double, double }>):
+}
+// ```output
+// fast_doubles:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	xorps	%xmm1, %xmm1
+// 	movaps	%xmm0, %xmm3
+// 	addsd	%xmm1, %xmm3
+// 	movaps	%xmm0, %xmm4
+// 	addsd	.Lconst.fast_doubles.f64.4008000000000000(%rip), %xmm4
+// 	movaps	%xmm0, %xmm2
+// 	addsd	.Lconst.fast_doubles.f64.4000000000000000(%rip), %xmm2
+// 	movaps	%xmm0, %xmm1
+// 	addsd	.Lconst.fast_doubles.f64.3ff0000000000000(%rip), %xmm1
+// 	movaps	%xmm3, %xmm0
+// 	movups	%xmm4, (%rsp)
+// 	fldl	(%rsp)
+// 	movaps	%xmm3, %xmm0
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.fast_doubles.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// .section	.rodata
+// .Lconst.fast_doubles.f64.4000000000000000:
+// 	.quad	4611686018427387904
+// .section	.rodata
+// .Lconst.fast_doubles.f64.4008000000000000:
+// 	.quad	4613937818241073152
+// ```
+func @fast_five {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<{ float, float, float, float, float }> = g.poison
+    %2:llvm<double> = g.fconst [0x0p+0]
+    %v0:llvm<double> = g.fadd %x, %2
+    %c0:llvm<float> = g.fptrunc %v0
+    %s0:llvm<{ float, float, float, float, float }> = g.insert_value [indices=(0)] %1, %c0
+    %3:llvm<double> = g.fconst [0x1p+0]
+    %v1:llvm<double> = g.fadd %x, %3
+    %c1:llvm<float> = g.fptrunc %v1
+    %s1:llvm<{ float, float, float, float, float }> = g.insert_value [indices=(1)] %s0, %c1
+    %4:llvm<double> = g.fconst [0x1p+1]
+    %v2:llvm<double> = g.fadd %x, %4
+    %c2:llvm<float> = g.fptrunc %v2
+    %s2:llvm<{ float, float, float, float, float }> = g.insert_value [indices=(2)] %s1, %c2
+    %5:llvm<double> = g.fconst [0x1.8p+1]
+    %v3:llvm<double> = g.fadd %x, %5
+    %c3:llvm<float> = g.fptrunc %v3
+    %s3:llvm<{ float, float, float, float, float }> = g.insert_value [indices=(3)] %s2, %c3
+    %6:llvm<double> = g.fconst [0x1p+2]
+    %v4:llvm<double> = g.fadd %x, %6
+    %c4:llvm<float> = g.fptrunc %v4
+    %s4:llvm<{ float, float, float, float, float }> = g.insert_value [indices=(4)] %s3, %c4
+    g.return
+    > ^exit %0, %s4
+  ^exit(%7:state, %8:llvm<{ float, float, float, float, float }>):
+}
+// ```output
+// fast_five:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	xorps	%xmm1, %xmm1
+// 	addsd	%xmm0, %xmm1
+// 	cvtsd2ss	%xmm1, %xmm3
+// 	movaps	%xmm0, %xmm1
+// 	addsd	.Lconst.fast_five.f64.4008000000000000(%rip), %xmm1
+// 	cvtsd2ss	%xmm1, %xmm4
+// 	movaps	%xmm0, %xmm1
+// 	addsd	.Lconst.fast_five.f64.4010000000000000(%rip), %xmm1
+// 	cvtsd2ss	%xmm1, %xmm5
+// 	movaps	%xmm0, %xmm1
+// 	addsd	.Lconst.fast_five.f64.3ff0000000000000(%rip), %xmm1
+// 	cvtsd2ss	%xmm1, %xmm1
+// 	addsd	.Lconst.fast_five.f64.4000000000000000(%rip), %xmm0
+// 	cvtsd2ss	%xmm0, %xmm2
+// 	movaps	%xmm3, %xmm0
+// 	movups	%xmm5, 16(%rsp)
+// 	flds	16(%rsp)
+// 	movups	%xmm4, (%rsp)
+// 	flds	(%rsp)
+// 	movaps	%xmm3, %xmm0
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.fast_five.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// .section	.rodata
+// .Lconst.fast_five.f64.4000000000000000:
+// 	.quad	4611686018427387904
+// .section	.rodata
+// .Lconst.fast_five.f64.4008000000000000:
+// 	.quad	4613937818241073152
+// .section	.rodata
+// .Lconst.fast_five.f64.4010000000000000:
+// 	.quad	4616189618054758400
+// ```
+func @three_halves {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<{ half, half, half }> = g.poison
+    %2:llvm<double> = g.fconst [0x0p+0]
+    %v0:llvm<double> = g.fadd %x, %2
+    %c0:llvm<half> = g.fptrunc %v0
+    %s0:llvm<{ half, half, half }> = g.insert_value [indices=(0)] %1, %c0
+    %3:llvm<double> = g.fconst [0x1p+0]
+    %v1:llvm<double> = g.fadd %x, %3
+    %c1:llvm<half> = g.fptrunc %v1
+    %s1:llvm<{ half, half, half }> = g.insert_value [indices=(1)] %s0, %c1
+    %4:llvm<double> = g.fconst [0x1p+1]
+    %v2:llvm<double> = g.fadd %x, %4
+    %c2:llvm<half> = g.fptrunc %v2
+    %s2:llvm<{ half, half, half }> = g.insert_value [indices=(2)] %s1, %c2
+    g.return
+    > ^exit %0, %s2
+  ^exit(%5:state, %6:llvm<{ half, half, half }>):
+}
+// ```output
+// three_halves:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	xorps	%xmm1, %xmm1
+// 	addsd	%xmm0, %xmm1
+// 	movups	%xmm0, (%rsp)
+// 	movaps	%xmm1, %xmm0
+// 	callq	__truncdfhf2@PLT
+// 	movups	%xmm0, 16(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	addsd	.Lconst.three_halves.f64.3ff0000000000000(%rip), %xmm0
+// 	callq	__truncdfhf2@PLT
+// 	movups	%xmm0, 32(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	addsd	.Lconst.three_halves.f64.4000000000000000(%rip), %xmm0
+// 	callq	__truncdfhf2@PLT
+// 	movaps	%xmm0, %xmm2
+// 	movups	16(%rsp), %xmm0
+// 	movups	32(%rsp), %xmm1
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.three_halves.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// .section	.rodata
+// .Lconst.three_halves.f64.4000000000000000:
+// 	.quad	4611686018427387904
+// ```
+func @mixed {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<{ double, <2 x double>, double, i32 }> = g.poison
+    %2:llvm<double> = g.fconst [0x0p+0]
+    %v0:llvm<double> = g.fadd %x, %2
+    %s0:llvm<{ double, <2 x double>, double, i32 }> = g.insert_value [indices=(0)] %1, %v0
+    %3:llvm<<2 x double>> = g.poison
+    %4:llvm<double> = g.fconst [0x1p+0]
+    %v1:llvm<double> = g.fadd %x, %4
+    %5:llvm<i32> = g.iconst [0]
+    %c1a:llvm<<2 x double>> = g.insert_element %3, %v1, %5
+    %6:llvm<i32> = g.iconst [1]
+    %c1b:llvm<<2 x double>> = g.insert_element %c1a, %v1, %6
+    %s1:llvm<{ double, <2 x double>, double, i32 }> = g.insert_value [indices=(1)] %s0, %c1b
+    %7:llvm<double> = g.fconst [0x1p+1]
+    %v2:llvm<double> = g.fadd %x, %7
+    %s2:llvm<{ double, <2 x double>, double, i32 }> = g.insert_value [indices=(2)] %s1, %v2
+    %8:llvm<double> = g.fconst [0x1.8p+1]
+    %v3:llvm<double> = g.fadd %x, %8
+    %c3:llvm<i32> = g.fptosi %v3
+    %s3:llvm<{ double, <2 x double>, double, i32 }> = g.insert_value [indices=(3)] %s2, %c3
+    g.return
+    > ^exit %0, %s3
+  ^exit(%9:state, %10:llvm<{ double, <2 x double>, double, i32 }>):
+}
+// ```output
+// mixed:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	xorps	%xmm1, %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	addsd	%xmm1, %xmm2
+// 	movaps	%xmm0, %xmm1
+// 	addsd	.Lconst.mixed.f64.4008000000000000(%rip), %xmm1
+// 	cvttsd2si	%xmm1, %eax
+// 	movaps	%xmm0, %xmm3
+// 	addsd	.Lconst.mixed.f64.4000000000000000(%rip), %xmm3
+// 	movaps	%xmm0, %xmm1
+// 	addsd	.Lconst.mixed.f64.3ff0000000000000(%rip), %xmm1
+// 	shufpd	$0, %xmm1, %xmm1
+// 	movaps	%xmm2, %xmm0
+// 	movups	%xmm3, (%rsp)
+// 	fldl	(%rsp)
+// 	movaps	%xmm2, %xmm0
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.mixed.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// .section	.rodata
+// .Lconst.mixed.f64.4000000000000000:
+// 	.quad	4611686018427387904
+// .section	.rodata
+// .Lconst.mixed.f64.4008000000000000:
+// 	.quad	4613937818241073152
+// ```
+func @on_stack {
+  ^entry(%0:state, %a0:llvm<<2 x double>>, %a1:llvm<<2 x double>>, %a2:llvm<<2 x double>>, %a3:llvm<<2 x double>>, %a4:llvm<<2 x double>>, %a5:llvm<<2 x double>>, %a6:llvm<<2 x double>>, %s:llvm<{ double, <2 x double>, <2 x double> }>):
+    %v:llvm<<2 x double>> = g.extract_value [indices=(1)] %s
+    %1:llvm<i32> = g.iconst [1]
+    %x:llvm<double> = g.extract_element %v, %1
+    %w:llvm<<2 x double>> = g.extract_value [indices=(2)] %s
+    %2:llvm<i32> = g.iconst [0]
+    %y:llvm<double> = g.extract_element %w, %2
+    %r:llvm<double> = g.fsub %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// on_stack:
+// 	.cfi_startproc
+// 	movups	8(%rsp), %xmm0
+// 	psrldq	$8, %xmm0
+// 	movups	24(%rsp), %xmm1
+// 	subsd	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```

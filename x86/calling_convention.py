@@ -272,7 +272,8 @@ PRESERVE_NONE_GR_PARAMETER_REGS = (
 )
 FP_PARAMETER_REGS = CLS_VR128.members[:8]
 GR_RETURN_REGS = (R_RAX, R_RDX, R_RCX)
-FP_RETURN_REGS = CLS_VR128.members[:2]
+FP_RETURN_REGS = CLS_VR128.members[:4]
+X87_RETURN_REGS = (R_ST0, R_ST1)
 # The YMM registers around FP_PARAMETER_REGS, for vectors of 256 bits.
 YMM_PARAMETER_REGS = CLS_VR256.members[:8]
 # The ZMM registers around those, for vectors of 512 bits.
@@ -347,13 +348,31 @@ def nest_index(attributes: Sequence[tuple[Attribute, ...]]) -> int | None:
     return index
 
 
+def _return_candidates(typ: LLVMType, convention: int) -> Sequence[Register]:
+    """The registers one member of a result may return in, best first."""
+    if typ is typ_x86_fp80:
+        return X87_RETURN_REGS
+    if typ is typ_float or typ is typ_double:
+        registers = FP_RETURN_REGS[: 3 if convention == FAST else 2]
+        return (*registers, *X87_RETURN_REGS)
+    if typ is typ_half or typ is typ_bfloat:
+        return FP_RETURN_REGS[:3]
+    if _sse_vector(typ):
+        return FP_RETURN_REGS
+    if isinstance(typ, (LLVMIntegerType, LLVMPointerType)):
+        return GR_RETURN_REGS
+    raise Exception(f"TODO: return type {typ}")
+
+
 def _return_registers(
-    return_types: Sequence[LLVMType], vector_bits: int = 128
+    return_types: Sequence[LLVMType], vector_bits: int = 128, convention: int = C
 ) -> list[Register] | None:
     """The registers of RetCC_X86_64_C for the members of a result, or None
-    when they do not fit and the result goes to memory instead: more than
-    three integer registers' worth, or more than four floating-point members.
-    Extended results and a third/fourth float or double use ST0/ST1.
+    when they do not fit and the result goes to memory instead. Each member
+    takes the first register left for its type: RAX, RDX and RCX for
+    integers, XMM0 and XMM1 for float and double, then ST0 and ST1, and XMM0
+    to XMM2 for half and bfloat, to XMM3 for a vector of up to 128 bits.
+    fastcc also returns a float or double in XMM2.
     Explicit bridges drain or populate the x87 stack at those boundaries.
     A vector of 256 bits returns in YMM0, with AVX, one of 512 in ZMM0,
     with 512-bit vectors."""
@@ -362,47 +381,15 @@ def _return_registers(
         _check_lanes(typ)
     if len(return_types) == 1 and (wide := _wide_vector(return_types[0], vector_bits)):
         return [wide[0]]
-    floating = sum(typ in _SSE_SCALARS or _sse_vector(typ) for typ in return_types)
-    extended = sum(typ is typ_x86_fp80 for typ in return_types)
-    integer = sum(
-        2 if isinstance(typ, LLVMIntegerType) and 64 < typ.bits <= 128 else 1
-        for typ in return_types
-        if typ is not typ_x86_fp80 and not (typ in _SSE_SCALARS or _sse_vector(typ))
-    )
-    if integer > len(GR_RETURN_REGS) or max(0, floating - 2) + extended > 2:
-        return None
+    taken: set[Register] = set()
     return_values: list[Register] = []
-    gr_return_index = 0
-    fp_return_index = 0
-    x87_return_index = 0
-    for return_type in return_types:
-        if return_type is typ_x86_fp80 or (
-            return_type in _SSE_SCALARS and fp_return_index >= len(FP_RETURN_REGS)
-        ):
-            return_values.append((R_ST0, R_ST1)[x87_return_index])
-            x87_return_index += 1
-            continue
-        if return_type in _SSE_SCALARS or _sse_vector(return_type):
-            if fp_return_index >= len(FP_RETURN_REGS):
+    for typ in return_types:
+        pair = isinstance(typ, LLVMIntegerType) and 64 < typ.bits <= 128
+        for _ in range(2 if pair else 1):
+            register = _first_free(_return_candidates(typ, convention), taken)
+            if register is None:
                 return None
-            return_values.append(FP_RETURN_REGS[fp_return_index])
-            fp_return_index += 1
-            continue
-        if isinstance(return_type, LLVMIntegerType):
-            if 64 < return_type.bits <= 128:
-                if gr_return_index + 2 > len(GR_RETURN_REGS):
-                    return None
-                return_values.extend(
-                    GR_RETURN_REGS[gr_return_index : gr_return_index + 2]
-                )
-                gr_return_index += 2
-                continue
-        elif not isinstance(return_type, LLVMPointerType):
-            raise Exception(f"TODO: return type {return_type}")
-        if gr_return_index >= len(GR_RETURN_REGS):
-            return None
-        return_values.append(GR_RETURN_REGS[gr_return_index])
-        gr_return_index += 1
+            return_values.append(register)
     return return_values
 
 
@@ -497,7 +484,7 @@ def decide_calling_conv(
         return_types = ()
     else:
         return_types = (llvm_return_type,)
-    registers = _return_registers(return_types, vector_bits)
+    registers = _return_registers(return_types, vector_bits, convention)
     # Ordinary ST live ranges never cross calls: explicit bridges populate
     # returns or drain call results. Only result-bearing calls expose the
     # x87 bank in MIR, including its unused physical stack registers.
