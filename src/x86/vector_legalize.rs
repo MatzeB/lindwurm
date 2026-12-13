@@ -269,6 +269,95 @@ fn add_vector_mask(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> b
     true
 }
 
+/// The vector `value` crosses a function boundary in if it is a mask `<N x i1>` (`promoted_mask()`).
+/// 64 lanes do only with AVX-512BW, without which LLVM passes 64 scalars.
+fn boundary_mask(
+    cx: &RewriteContext<'_, ()>,
+    value: ValueId,
+    policy: &X86Policy,
+) -> Result<Option<LlvmType>, String> {
+    if cx.context.value(value).ty == crate::mir::Type::State {
+        return Ok(None);
+    }
+    let promoted = super::abi::promoted_mask(&cx.value_type(value));
+    if matches!(promoted, Some(LlvmType::Vector { count: 64, .. }))
+        && !(policy.features.contains(super::features::FeatureBWI)
+            && super::vector_policy::zmm_registers(policy))
+    {
+        return Err(
+            "Unsupported argument or result type <64 x i1>: without avx512bw it takes 64 scalars"
+                .into(),
+        );
+    }
+    Ok(promoted)
+}
+
+/// Retype the mask `value`, an argument or the result of a call in `block`, to the lanes it arrives
+/// in, of which its users read the lowest bits.
+fn receive_mask(
+    cx: &mut RewriteContext<'_, ()>,
+    block: crate::ir::BlockId,
+    value: ValueId,
+    promoted: &LlvmType,
+) {
+    let ty = cx.value_type(value);
+    let uses = cx.context.value(value).uses().to_vec();
+    cx.context.set_value_type(value, promoted.result_type());
+    let mask = cx.build_value(block, GenericOp::Trunc, &ty, &[value], Cast::new());
+    for use_ in uses {
+        cx.context.set_operand(use_, Some(mask));
+    }
+}
+
+/// Masks `<N x i1>` as arguments and results, of the function and of its calls, in the lanes the
+/// calling convention gives them. A sent mask is sign-extended, which is the comparison that makes
+/// most of them.
+fn promote_boundary_masks(
+    cx: &mut RewriteContext<'_, ()>,
+    policy: &X86Policy,
+) -> Result<bool, String> {
+    let mut changed = false;
+    let entry = cx.function.entry(cx.context).expect("an entry block");
+    for argument in cx.context.block(entry).arguments().to_vec() {
+        if let Some(promoted) = boundary_mask(cx, argument, policy)? {
+            receive_mask(cx, entry, argument, &promoted);
+            changed = true;
+        }
+    }
+    for block in cx.blocks() {
+        for operation in cx.context.block(block).operations().to_vec() {
+            let opcode = cx.context.opcode(operation);
+            let call = opcode == GenericOp::Call.id();
+            let first = if opcode == GenericOp::Return.id() {
+                0
+            } else if call || opcode == GenericOp::Invoke.id() {
+                1
+            } else {
+                continue;
+            };
+            let operands = cx.context.operation(operation).operands().to_vec();
+            for &operand in &operands[first..] {
+                let value = matchers::operand_value(cx.context, operand);
+                if let Some(promoted) = boundary_mask(cx, value, policy)? {
+                    let sent =
+                        cx.build_value(block, GenericOp::Sext, &promoted, &[value], Cast::new());
+                    cx.context.set_operand(operand, Some(sent));
+                    changed = true;
+                }
+            }
+            if call {
+                for result in cx.context.operation(operation).results().to_vec() {
+                    if let Some(promoted) = boundary_mask(cx, result, policy)? {
+                        receive_mask(cx, block, result, &promoted);
+                        changed = true;
+                    }
+                }
+            }
+        }
+    }
+    Ok(changed)
+}
+
 pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool, String> {
     let Module {
         contexts,
@@ -285,7 +374,8 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
         policy: policy.clone(),
     };
     cx.disambiguation = policy.disambiguation;
-    let mut changed = apply_rewrites(
+    let mut changed = promote_boundary_masks(&mut cx, &policy)?;
+    changed |= apply_rewrites(
         &rewrites_of(vec![
             crate::x86::lower_generic::rule_split_volatile_aggregate_store(),
         ]),
@@ -407,6 +497,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
             policy: X86VectorPolicy::default(),
             allow_zmm: super::vector_policy::zmm_registers(&policy),
             split_gather_lane_stores: false,
+            narrow_zmm: false,
         },
     );
     changed |= lower_vector_masks(&mut cx, &target, &excluded);
@@ -418,6 +509,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
             policy: X86VectorPolicy::default(),
             allow_zmm: super::vector_policy::zmm_registers(&policy),
             split_gather_lane_stores: false,
+            narrow_zmm: false,
         },
     )?;
     // `legalize_vectors()`: expansions again (masks may have made min/max), then each graph.
@@ -432,6 +524,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
         policy: X86VectorPolicy::default(),
         allow_zmm: super::vector_policy::zmm_registers(&policy),
         split_gather_lane_stores: policy.tune_cpu.starts_with("znver"),
+        narrow_zmm: false,
     };
     let components = crate::isel::vector_components::vector_components(&cx);
     let loops = crate::isel::vector_legalize::SharedLoopFacts::default();
@@ -1115,6 +1208,7 @@ fn expand_vector_operations(cx: &mut RewriteContext<'_, ()>, features: &Features
         // Expansion does not choose pieces.
         allow_zmm: false,
         split_gather_lane_stores: false,
+        narrow_zmm: false,
     };
     changed |= super::vector_saturation::form_saturating_arithmetic(cx, &policy);
     for operation in all(cx) {
@@ -1521,6 +1615,7 @@ fn lane_bound_masks(
         policy: super::vector_policy::X86VectorPolicy::ZMM,
         allow_zmm: vectors.allow_zmm,
         split_gather_lane_stores: false,
+        narrow_zmm: false,
     });
     let mut excluded: Vec<ValueId> = Vec::new();
     let mut lane_bound: HashSet<OperationId> = HashSet::default();

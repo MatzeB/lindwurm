@@ -393,7 +393,9 @@ fn shuffle_cost(
 }
 
 /// The lanes a lane-wise operation or a shuffle on a vector of 256 bits or more that has no
-/// 256-bit form works on at once, in chunks of 128 bits, with YMM pieces.
+/// 256-bit form works on at once, in chunks of 128 bits, with YMM pieces. With `narrow_zmm`, one on a
+/// vector of 512 bits or more without a 512-bit form (`zmm_operation()`) works on chunks of 256 bits
+/// where it has a form for those, else of 128.
 pub fn narrow_lanes(
     policy: &X86VectorLegalization,
     cx: &RewriteContext<'_, ()>,
@@ -402,8 +404,10 @@ pub fn narrow_lanes(
     if !policy.policy.ymm {
         return None;
     }
-    if policy.policy.zmm && super::vector_zmm::widest_bits(cx, operation) >= 512 {
-        // ZMM pieces only for what has a 512-bit form (`zmm_operation()`).
+    let wide = policy.policy.zmm && super::vector_zmm::widest_bits(cx, operation) >= 512;
+    if wide
+        && (!policy.narrow_zmm || super::vector_zmm::zmm_operation(cx, operation, &policy.features))
+    {
         return None;
     }
     let name = GenericOp::from_id(cx.context.opcode(operation))?;
@@ -425,8 +429,21 @@ pub fn narrow_lanes(
     if vectors.iter().any(lane_only) || widest < 256 {
         return None;
     }
-    if ymm_operation(cx, operation, &policy.features) {
+    let native = ymm_operation(cx, operation, &policy.features);
+    if native && !wide {
         return None;
+    }
+    if wide && native && name != GenericOp::ShuffleVector {
+        let lanes = vectors
+            .iter()
+            .map(|t| u64::from(256 / element_bits(t)))
+            .min()?;
+        if vectors.iter().all(|t| {
+            let width = u64::from(element_bits(t));
+            [128, 256.min(width * vector(t).unwrap().0)].contains(&(width * lanes))
+        }) {
+            return Some(lanes);
+        }
     }
     let lanes = vectors
         .iter()
@@ -575,15 +592,16 @@ fn legal_bits(bits: u64) -> bool {
     [32, 64, 128].contains(&bits)
 }
 
-/// A vector of 17 to 32 bytes, which the calling convention passes in a YMM register with AVX.
-fn wide_abi_vector(cx: &RewriteContext<'_, ()>, value: ValueId) -> bool {
+/// A vector of more than `register / 2` and up to `register` bits, 256 or 512, which the calling convention
+/// passes in a YMM or ZMM register.
+fn wide_abi_vector(cx: &RewriteContext<'_, ()>, value: ValueId, register: u64) -> bool {
     let Some(ty) = vector_value(cx, value) else {
         return false;
     };
     let (count, element) = vector(&ty).unwrap();
     *element != LlvmType::Integer(1) && !lane_only(&ty) && {
         let bits = u64::from(element_bits(&ty)) * count;
-        bits > 128 && bits <= 256
+        bits > register / 2 && bits <= register
     }
 }
 
@@ -592,7 +610,7 @@ const ABI_CALLS: [GenericOp; 3] = [GenericOp::Call, GenericOp::InlineAsmCall, Ge
 /// A call of a function that is no intrinsic, which passes its vectors as the calling convention
 /// says, or inline assembly, which takes each in one register; or a part of such a call's struct
 /// result, which arrives in the register of its own.
-fn abi_boundary(cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
+pub(super) fn abi_boundary(cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
     let is_call = |operation: OperationId| {
         ABI_CALLS
             .iter()
@@ -605,21 +623,23 @@ fn abi_boundary(cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
     is_call(operation)
 }
 
-/// Whether a YMM value crosses a function boundary.
+/// Whether a vector of `register` bits, a YMM or ZMM value, crosses a function boundary.
 ///
 /// Entry and exit arguments are part of the component even when a returned constant leaves it with
 /// no operations.
-fn touches_wide_abi_vector(
+pub(super) fn touches_wide_abi_vector(
     cx: &RewriteContext<'_, ()>,
     component: &[OperationId],
     arguments: &[ValueId],
+    register: u64,
 ) -> bool {
     let (entry, exit) = (cx.function.entry(cx.context), cx.function.exit(cx.context));
     for &argument in arguments {
         let crate::ir::ValueProducer::Block(block) = cx.context.value(argument).owner else {
             panic!("a block argument")
         };
-        if (Some(block) == entry || Some(block) == exit) && wide_abi_vector(cx, argument) {
+        if (Some(block) == entry || Some(block) == exit) && wide_abi_vector(cx, argument, register)
+        {
             return true;
         }
     }
@@ -632,7 +652,7 @@ fn touches_wide_abi_vector(
                 .iter()
                 .copied()
                 .chain(matchers::data_inputs(cx.context, operation))
-                .any(|v| wide_abi_vector(cx, v))
+                .any(|v| wide_abi_vector(cx, v, register))
     })
 }
 
@@ -653,6 +673,7 @@ impl X86VectorLegalization {
             policy: self.policy,
             allow_zmm: self.allow_zmm,
             split_gather_lane_stores: false,
+            narrow_zmm: false,
         };
         if self.policy.ymm {
             return same();
@@ -677,8 +698,9 @@ impl X86VectorLegalization {
             policy: X86VectorPolicy::YMM,
             allow_zmm: false,
             split_gather_lane_stores: false,
+            narrow_zmm: false,
         };
-        let abi = touches_wide_abi_vector(cx, component, arguments);
+        let abi = touches_wide_abi_vector(cx, component, arguments, 256);
         let mut wide = false;
         for &operation in component {
             let mut widest = 0u64;

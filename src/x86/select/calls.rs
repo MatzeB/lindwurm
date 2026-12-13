@@ -161,15 +161,7 @@ impl Selector<'_> {
                 view,
                 result,
                 tail,
-                if self
-                    .policy
-                    .features
-                    .contains(crate::x86::features::FeatureAVX)
-                {
-                    256
-                } else {
-                    128
-                },
+                crate::x86::vector_policy::vector_register_bits(&self.policy),
             )?,
         })
     }
@@ -669,7 +661,7 @@ impl Selector<'_> {
             let count = convention
                 .argument_locations
                 .iter()
-                .filter(|l| matches!(l, Location::Register(name) if name.starts_with("xmm") || name.starts_with("ymm")))
+                .filter(|l| matches!(l, Location::Register(name) if crate::x86::abi::is_vector_register(name)))
                 .count();
             vector_count = Some(count);
             let rax = Register::by_text_name("rax").expect("rax");

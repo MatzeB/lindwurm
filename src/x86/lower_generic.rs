@@ -3288,11 +3288,7 @@ pub fn lower_x86_mir(module: &mut Module, function: usize) -> Result<bool, Strin
     let saved = split
         | crate::x86::select::save_stack_around_invokes(
             &mut cx,
-            if policy.features.contains(crate::x86::features::FeatureAVX) {
-                256
-            } else {
-                128
-            },
+            crate::x86::vector_policy::vector_register_bits(&policy),
         )?;
     fold_subtracted_constant_divisions(&mut cx);
     let mut changed = rewrite_generic_mir(&mut cx, &x86_rewrites(&policy))? | saved;

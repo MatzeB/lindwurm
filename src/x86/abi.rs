@@ -252,31 +252,70 @@ fn sse_vector(ty: &LlvmType) -> bool {
     vector_bits_of(ty).is_some_and(|bits| bits <= 128)
 }
 
-/// A vector of 17 to 32 bytes: one YMM register where the function has AVX.
-fn wide_vector(ty: &LlvmType, vector_bits: u32) -> Result<bool, String> {
-    match vector_bits_of(ty) {
-        Some(bits) if bits > 128 => {
-            if bits > 256 {
-                return Err(format!(
-                    "Unsupported vector argument or result {ty:?}: wider than a YMM register"
-                ));
-            }
-            if vector_bits < 256 {
-                return Err(format!(
-                    "Unsupported vector argument or result {ty:?} without AVX"
-                ));
-            }
-            Ok(true)
-        }
-        _ => Ok(false),
+/// The vector a mask `<N x i1>` passes and returns as: lanes that fill an XMM register, bytes at
+/// least, as CC_X86_64_C promotes one; the bits above the lowest of each lane mean nothing. None for
+/// any other type.
+pub fn promoted_mask(ty: &LlvmType) -> Option<LlvmType> {
+    let LlvmType::Vector {
+        count: count @ (2 | 4 | 8 | 16 | 32 | 64),
+        scalable: false,
+        element,
+    } = ty
+    else {
+        return None;
+    };
+    (**element == LlvmType::Integer(1)).then(|| LlvmType::Vector {
+        count: *count,
+        scalable: false,
+        element: Box::new(LlvmType::Integer((128 / *count as u32).max(8))),
+    })
+}
+
+/// The registers, `ymm` or `zmm`, of a vector of 17 to 64 bytes: the YMM ones up to 32 bytes, the
+/// ZMM ones above, as CC_X86_64_C passes and RetCC_X86_64_C returns it where the function has such
+/// registers (`vector_bits`). None for any other type. Otherwise LLVM splits it into the registers it
+/// fills, which the boundary does not take apart yet: rejected, as is any wider vector.
+fn wide_vector(ty: &LlvmType, vector_bits: u32) -> Result<Option<&'static str>, String> {
+    let Some(bits) = vector_bits_of(ty).filter(|&bits| bits > 128) else {
+        return Ok(None);
+    };
+    let refused = |reason: &str| {
+        Err(format!(
+            "Unsupported vector argument or result {ty:?}{reason}"
+        ))
+    };
+    if bits > 512 {
+        return refused(": wider than a ZMM register");
     }
+    if bits > 256 && vector_bits < 512 {
+        return refused(" without 512-bit vectors");
+    }
+    if vector_bits < 256 {
+        return refused(" without AVX");
+    }
+    Ok(Some(if bits > 256 { "zmm" } else { "ymm" }))
+}
+
+/// Whether the register `name` is one of those that vectors pass in: what a variadic call counts in
+/// AL.
+pub fn is_vector_register(name: &str) -> bool {
+    ["xmm", "ymm", "zmm"]
+        .iter()
+        .any(|prefix| name.starts_with(prefix))
 }
 
 /// The registers of a result's members, or none when they do not fit (the result then goes to
 /// memory). Floating members past the second need the x87 stack, which is not supported.
 fn return_registers(types: &[LlvmType], vector_bits: u32) -> Result<Option<Vec<String>>, String> {
-    if types.len() == 1 && wide_vector(&types[0], vector_bits)? {
-        return Ok(Some(vec!["ymm0".to_string()]));
+    let types: Vec<LlvmType> = types
+        .iter()
+        .map(|ty| promoted_mask(ty).unwrap_or_else(|| ty.clone()))
+        .collect();
+    let types = types.as_slice();
+    if types.len() == 1
+        && let Some(wide) = wide_vector(&types[0], vector_bits)?
+    {
+        return Ok(Some(vec![format!("{wide}0")]));
     }
     // More than three integer registers' worth, or more than four floating-point members
     // (the third and fourth use the x87 stack), and the result goes to memory.
@@ -414,7 +453,10 @@ pub fn decide_calling_conv_full(
             stack = (stack + size + 7) & -8;
             continue;
         }
-        for member in aggregate_members(parameter)? {
+        // Vector legalization gives a mask this type (`promote_boundary_masks()` in
+        // `x86/vector_legalize.rs`).
+        let promoted = promoted_mask(parameter);
+        for member in aggregate_members(promoted.as_ref().unwrap_or(parameter))? {
             match member {
                 LlvmType::Half | LlvmType::BFloat | LlvmType::Float | LlvmType::Double => {
                     if fp < 8 {
@@ -492,12 +534,12 @@ pub fn decide_calling_conv_full(
                     general(&mut locations, &mut taken, &mut stack, ty)
                 }
                 ref vector @ LlvmType::Vector { .. }
-                    if sse_vector(vector) || wide_vector(vector, vector_bits)? =>
+                    if sse_vector(vector) || wide_vector(vector, vector_bits)?.is_some() =>
                 {
                     let wide = wide_vector(vector, vector_bits)?;
                     if fp >= 8 {
-                        if wide {
-                            return Err("vector arguments of 32 bytes on the stack need a 32-byte aligned area".into());
+                        if wide.is_some() {
+                            return Err("Unsupported vector argument of 32 bytes or more on the stack: it needs an area aligned to its size".into());
                         }
                         // A 16-byte slot of its own alignment.
                         stack = (stack + 15) & -16;
@@ -509,10 +551,7 @@ pub fn decide_calling_conv_full(
                         stack += 16;
                         continue;
                     }
-                    locations.push(Location::Register(format!(
-                        "{}{fp}",
-                        if wide { "ymm" } else { "xmm" }
-                    )));
+                    locations.push(Location::Register(format!("{}{fp}", wide.unwrap_or("xmm"))));
                     fp += 1;
                 }
                 other => return Err(format!("Unsupported argument type {other:?}")),
@@ -1156,5 +1195,62 @@ fn fixed_register(name: &str) -> crate::mir::FixedRegister {
         register,
         subregister: None,
         early_clobber: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn convention(
+        result: &str,
+        parameters: &[&str],
+        vector_bits: u32,
+        for_call: bool,
+    ) -> Result<CallingConvention, String> {
+        let parameters: Vec<LlvmType> = parameters
+            .iter()
+            .map(|text| LlvmType::from_mir_text(text))
+            .collect();
+        let byval = vec![None; parameters.len()];
+        decide_calling_conv_full(
+            &LlvmType::from_mir_text(result),
+            &parameters,
+            vector_bits,
+            &byval,
+            false,
+            C,
+            for_call,
+            false,
+        )
+    }
+
+    /// Python's `test_wide_vectors_and_masks_pass_in_zmm_registers`: one ZMM register each, a mask in
+    /// the vector of its promoted lanes, `<8 x i1>` as `<8 x i16>`.
+    #[test]
+    fn wide_vectors_and_masks_pass_in_zmm_registers() {
+        let parameters = ["<8 x i1>", "<8 x i64>", "<4 x i64>", "<64 x i1>"];
+        let convention = convention("<8 x i64>", &parameters, 512, false).unwrap();
+        let expected = ["xmm0", "zmm1", "ymm2", "zmm3"];
+        assert_eq!(
+            convention.argument_locations,
+            expected.map(|name| Location::Register(name.into()))
+        );
+        assert_eq!(convention.return_values, ["zmm0"]);
+    }
+
+    /// Python's `test_unsupported_wide_vector_boundaries_are_rejected`.
+    #[test]
+    fn unsupported_wide_vector_boundaries_are_rejected() {
+        for (parameters, vector_bits, message) in [
+            (vec!["<4 x i64>"], 128, "without AVX"),
+            (vec!["<8 x i64>"], 256, "without 512-bit"),
+            (vec!["<16 x i64>"], 512, "wider than a ZMM register"),
+            (vec!["<4 x i64>"; 9], 256, "aligned to its size"),
+            (vec!["<8 x i64>"; 9], 512, "aligned to its size"),
+        ] {
+            let error = convention("void", &parameters, vector_bits, true).unwrap_err();
+            assert!(error.contains(message), "{error}");
+        }
     }
 }

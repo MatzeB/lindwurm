@@ -29,6 +29,18 @@ pub fn zmm_registers(policy: &super::policy::X86Policy) -> bool {
             })
 }
 
+/// The widest vector register the calling convention passes a vector in for a function of these
+/// features: YMM with AVX, ZMM where 512-bit vectors are legal in LLVM (`x86/abi.rs`).
+pub fn vector_register_bits(policy: &super::policy::X86Policy) -> u32 {
+    if zmm_registers(policy) {
+        512
+    } else if policy.features.contains(super::features::FeatureAVX) {
+        256
+    } else {
+        128
+    }
+}
+
 /// Whether `operation` puts a scalar into lane 0 of a vector of zeros (or undefined lanes): the
 /// vector a VEX move of the scalar into an XMM register makes of the ZMM register around it.
 pub fn zero_lane_insert(context: &Context, operation: OperationId) -> bool {

@@ -325,11 +325,7 @@ pub fn select_x86_instructions(
                 crate::x86::abi::decide_calling_conv_full(
                     &result,
                     &parameters,
-                    if policy.features.contains(crate::x86::features::FeatureAVX) {
-                        256
-                    } else {
-                        128
-                    },
+                    crate::x86::vector_policy::vector_register_bits(&policy),
                     &byval,
                     sret.is_some(),
                     plan.calling_convention,

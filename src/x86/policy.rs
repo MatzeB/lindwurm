@@ -425,7 +425,9 @@ impl X86Policy {
         let mut target_cpu = "generic".to_string();
         let mut tune_cpu = None;
         let mut feature_string = String::new();
-        let mut min_legal_vector_width = None;
+        // Without the attribute LLVM assumes that 512-bit values may be present, whatever width the
+        // function prefers (X86TargetMachine::getSubtargetImpl()).
+        let mut min_legal_vector_width = 512;
         let mut prefer_vector_width = 0;
         let mut minsize = false;
         let mut tail_calls = true;
@@ -441,7 +443,7 @@ impl X86Policy {
                 ("min-legal-vector-width", Some(value))
                     if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) =>
                 {
-                    min_legal_vector_width = Some(value.parse().unwrap_or(u64::MAX));
+                    min_legal_vector_width = value.parse().unwrap_or(u64::MAX);
                 }
                 ("prefer-vector-width", Some(value))
                     if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) =>
@@ -483,10 +485,6 @@ impl X86Policy {
                 target_cpu.clone()
             }
         });
-        // For an explicit preference, match LLVM's assumption that 512-bit values may already be
-        // present when the IR gives no required width.
-        let min_legal_vector_width =
-            min_legal_vector_width.unwrap_or(if prefer_vector_width != 0 { 512 } else { 0 });
         // Python's `_ALIGNMENT_BY_CPU` (empty: LLVM's x86 backend has no alignment tuning) and
         // `_DEFAULT_ALIGNMENT`; nothing is aligned when optimizing for size.
         let (function_alignment, loop_alignment) = alignment_by_cpu(&tune_cpu).unwrap_or((16, 16));

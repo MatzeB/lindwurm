@@ -369,6 +369,11 @@ impl X86VectorLegalization {
     /// (`zmm_registers()`), every operation on vectors of 512 bits or more has a ZMM form
     /// (`zmm_operation()`) and those of 256 bits could take YMM pieces, and that costs less
     /// (`cost()`).
+    ///
+    /// A graph that only ZMM pieces can hold takes them whatever they cost: one with a vector of 512
+    /// bits at an ABI boundary, or a target intrinsic of 512 bits that does not split
+    /// (`whole_zmm_intrinsic()`). An operation without a ZMM form then works on halves or quarters of
+    /// its vectors (`narrow_lanes()`).
     pub fn component_policy(
         &self,
         cx: &RewriteContext<'_, ()>,
@@ -381,17 +386,23 @@ impl X86VectorLegalization {
         }
         // A target intrinsic of 512 bits needs them, whatever they cost.
         let forced = target_intrinsic_bits(cx, component) >= 512;
+        let required = super::vector_ymm::touches_wide_abi_vector(cx, component, arguments, 512)
+            || component
+                .iter()
+                .any(|&operation| whole_zmm_intrinsic(cx, operation, &self.features));
         let zmm = X86VectorLegalization {
             features: self.features.clone(),
             policy: X86VectorPolicy::ZMM,
             allow_zmm: false,
             split_gather_lane_stores: false,
+            narrow_zmm: required,
         };
         let ymm = X86VectorLegalization {
             features: self.features.clone(),
             policy: X86VectorPolicy::YMM,
             allow_zmm: false,
             split_gather_lane_stores: false,
+            narrow_zmm: false,
         };
         let mut wide = false;
         for &operation in component {
@@ -404,7 +415,11 @@ impl X86VectorLegalization {
             let widest = widest_bits(cx, operation);
             if widest >= 512 {
                 wide = true;
-                if !zmm_operation(cx, operation, &self.features) && !rejects(&zmm, cx, operation) {
+                if !(zmm_operation(cx, operation, &self.features)
+                    || required && super::vector_ymm::abi_boundary(cx, operation)
+                    || zmm.narrow_lanes(cx, operation).is_some()
+                    || rejects(&zmm, cx, operation))
+                {
                     return chosen;
                 }
             } else if widest == 256
@@ -414,6 +429,9 @@ impl X86VectorLegalization {
             {
                 return chosen;
             }
+        }
+        if required {
+            return zmm;
         }
         if !wide
             || component
@@ -438,6 +456,27 @@ impl X86VectorLegalization {
         }
         zmm
     }
+}
+
+/// Whether `operation` is a target intrinsic on vectors of 512 bits that has no form on halves of
+/// them: what moves lanes across the register, as `vpermt2ps` and `vcompressps` do, and the
+/// truncating stores.
+fn whole_zmm_intrinsic(
+    cx: &RewriteContext<'_, ()>,
+    operation: OperationId,
+    features: &Features,
+) -> bool {
+    if cx.context.opcode(operation) != GenericOp::BuiltinCall.id() {
+        return false;
+    }
+    if let Some(parts) = super::compress_expand::compress_expand(cx.context, operation) {
+        return super::compress_expand::vector_bits(&parts.ty) == 512
+            && super::compress_expand::compress_expand_legal(&parts, features);
+    }
+    let name = cx.callee_name(operation).unwrap_or_default();
+    super::vector_policy::truncating_store(&name).is_some()
+        || super::simd_intrinsics::simd_intrinsic(&name)
+            .is_some_and(|intrinsic| intrinsic.bits == 512 && intrinsic.narrower.is_none())
 }
 
 /// Whether a wide vector is consumed exclusively by scalar lane stores (Python

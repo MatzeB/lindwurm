@@ -83,7 +83,7 @@ impl Selector<'_> {
         let fp_offset = 48
             + used
                 .iter()
-                .filter(|n| n.starts_with("xmm") || n.starts_with("ymm"))
+                .filter(|n| crate::x86::abi::is_vector_register(n))
                 .count() as i128
                 * 16;
         self.varargs = Some(VarArgs {

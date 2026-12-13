@@ -23,6 +23,8 @@ pub struct X86VectorLegalization {
     pub allow_zmm: bool,
     /// Whether a gather whose vector feeds only scalar lane stores keeps narrower pieces (Zen).
     pub split_gather_lane_stores: bool,
+    /// With ZMM pieces, operations without a ZMM form work on chunks.
+    pub narrow_zmm: bool,
 }
 
 fn vector(ty: &LlvmType) -> Option<(u64, &LlvmType)> {
