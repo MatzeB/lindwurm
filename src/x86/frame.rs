@@ -500,7 +500,7 @@ fn by_density(
 /// resolves the symbolic addresses. Objects go in order of
 /// access density, weighted by block frequency, the densest nearest the register that addresses
 /// them. By default, private contents-SSA objects with disjoint lifetimes share offsets. Opaque
-/// objects with proven scoped, nonescaping uses can share separate region colors.
+/// objects with proven scoped uses can share separate region colors.
 /// `stack_coloring == false` disables both.
 pub fn x86_layout_frame(
     cx: &mut Context,

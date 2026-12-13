@@ -21,6 +21,7 @@ mod raised_errors;
 mod rewrite;
 mod rewrite_passes;
 mod simplify_cram;
+mod stack_coloring;
 mod structor_comdat;
 mod verify_registers;
 mod x86_builder;

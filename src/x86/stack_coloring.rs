@@ -2,8 +2,8 @@
 //! `regalloc/stack_lifetimes.py` and `regalloc/liveness_query.py`).
 //!
 //! Contents-SSA objects whose versions do not interfere share a color
-//! ([`color_stack_objects`]); opaque objects with proven lifetime regions that are disjoint at every
-//! scheduled program point share one too ([`color_lifetime_regions`]). Slots are indices into
+//! ([`color_stack_objects`]); opaque objects with proven lifetime regions share one too, if none of
+//! them starts where another may be live ([`color_lifetime_regions`]). Slots are indices into
 //! `MIFunction::stack_objects`; a color reserves the maximum size and alignment of its members.
 use crate::hash::{HashMap, HashSet};
 use std::cmp::Reverse;
@@ -27,8 +27,17 @@ impl Bits {
     fn set(&mut self, index: usize) {
         self.0[index / 64] |= 1 << (index % 64);
     }
+    fn clear(&mut self, index: usize) {
+        self.0[index / 64] &= !(1 << (index % 64));
+    }
+    fn contains(&self, index: usize) -> bool {
+        (self.0[index / 64] >> (index % 64)) & 1 != 0
+    }
     fn is_empty(&self) -> bool {
         self.0.iter().all(|&w| w == 0)
+    }
+    fn is_subset(&self, other: &Bits) -> bool {
+        self.0.iter().zip(&other.0).all(|(a, b)| a & !b == 0)
     }
     fn intersects(&self, other: &Bits) -> bool {
         self.0.iter().zip(&other.0).any(|(a, b)| a & b != 0)
@@ -478,6 +487,25 @@ pub fn color_stack_objects(
 }
 
 // ---- stack_lifetimes
+//
+// Color proven lifetime regions after placement and register allocation.
+//
+// The caller supplies whole-object lifetime regions, checked against explicit pointer uses. Memory
+// accesses through escaped pointers obey those boundaries. Events additionally include final
+// direct memory references, extending liveness when an access moved before START or after END.
+//
+// Two objects conflict when one of them starts where the other may be live. Both may be live at
+// one point without a conflict: where a path with one and a path with the other meet, as in the
+// block that resumes unwinding, each execution has at most one of them. For example, with two
+// temporaries whose constructors may throw:
+//
+//     START a; f(a) -> pad_a; END a; START b; f(b) -> pad_b; END b; return
+//     pad_a: -> resume        pad_b: -> resume
+//     resume: _Unwind_Resume()    # a or b may be live; they share storage
+//
+// A path need not end a region: what is live where control leaves the function stays the only
+// owner of its storage until then. Markers that disagree with each other disable sharing for their
+// object. python/doc/stack_coloring.md ("Why the conflict rule is sound") has the argument.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LifetimeEvent {
@@ -486,122 +514,228 @@ pub enum LifetimeEvent {
     Access,
 }
 
-fn transfer(mask: u8, event: Option<LifetimeEvent>, accesses: bool) -> u8 {
-    if mask == 0 {
-        return 0;
-    }
-    match event {
-        Some(LifetimeEvent::End) => 1,
-        Some(LifetimeEvent::Start) => 2,
-        Some(LifetimeEvent::Access) if accesses => 2,
-        _ => mask,
+/// What one operation does to the object of a bit.
+#[derive(Clone, Copy)]
+struct Step {
+    operation: OperationId,
+    bit: usize,
+    event: LifetimeEvent,
+}
+
+/// The events of a block (an index into the function's blocks), in schedule order.
+struct BlockSteps {
+    block: usize,
+    steps: Vec<Step>,
+}
+
+impl BlockSteps {
+    /// The events, an operation at a time.
+    fn operations(&self) -> impl Iterator<Item = &[Step]> {
+        self.steps.chunk_by(|a, b| a.operation == b.operation)
     }
 }
 
-fn entry_masks(
-    cx: &Context,
-    function: &MIFunction,
-    events: &HashMap<OperationId, LifetimeEvent>,
-    accesses: bool,
-) -> HashMap<BlockId, u8> {
-    let entry = function.entry(cx);
-    // The last effective event fixes the outgoing state for any reachable entry. Compute it once
-    // so loops do not rescan the instruction stream.
-    let mut block_exit: HashMap<BlockId, u8> = HashMap::default();
-    let event_blocks: HashSet<BlockId> = events
-        .keys()
-        .map(|&operation| crate::x86::access::block_of(cx, operation))
-        .collect();
-    for block in event_blocks {
-        for &operation in cx.block(block).operations().iter().rev() {
-            if let Some(&event) = events.get(&operation)
-                && (event != LifetimeEvent::Access || accesses)
-            {
-                block_exit.insert(block, transfer(1, Some(event), accesses));
-                break;
-            }
+/// Sets of objects, a bit for each: those that are dead and those that are live on some path to a
+/// point. Neither holds an object in unreachable code.
+#[derive(Clone)]
+struct States {
+    dead: Bits,
+    live: Bits,
+}
+
+impl States {
+    fn new(count: usize) -> Self {
+        States {
+            dead: Bits::new(count),
+            live: Bits::new(count),
         }
     }
-    // Revisit a block only when a predecessor's outgoing mask changes: a round-robin sweep
-    // advances the state about one block per pass against the block order, quadratic in large
-    // cleanup graphs. The masks only grow (OR of two bits), so the least fixed point is the same.
-    let mut incoming: HashMap<BlockId, u8> = function
-        .blocks(cx)
-        .iter()
-        .map(|&block| (block, 0))
-        .collect();
-    let mut outgoing: HashMap<BlockId, u8> = HashMap::default();
-    let mut work: Vec<BlockId> = entry.into_iter().collect();
-    let mut queued: HashSet<BlockId> = entry.into_iter().collect();
+
+    /// Go past one event; return whether it makes an object live that may have been dead before.
+    fn apply(&mut self, step: &Step, accesses: bool) -> bool {
+        let bit = step.bit;
+        if step.event == LifetimeEvent::End {
+            self.dead.set(bit);
+            self.live.clear(bit);
+        } else if accesses || step.event == LifetimeEvent::Start {
+            let started = self.dead.contains(bit);
+            self.live.set(bit);
+            self.dead.clear(bit);
+            return started;
+        }
+        false
+    }
+}
+
+/// The states at the start of every block, None for an unreachable one.
+type EntryStates = Vec<Option<States>>;
+
+/// The states at the start of every reachable block, for all objects at once. Sets only grow, so
+/// the worklist ends at the least fixed point.
+fn entry_states(
+    successors: &[Vec<usize>],
+    entry: usize,
+    steps: &[BlockSteps],
+    all_objects: &Bits,
+    count: usize,
+    accesses: bool,
+) -> EntryStates {
+    // What a block leaves behind, whatever enters it: the objects whose last event makes them
+    // dead, and live. The others pass through.
+    let mut effects: Vec<Option<States>> = vec![None; successors.len()];
+    for block in steps {
+        let mut effect = States::new(count);
+        for step in &block.steps {
+            effect.apply(step, accesses);
+        }
+        effects[block.block] = Some(effect);
+    }
+    let mut incoming: EntryStates = vec![None; successors.len()];
+    incoming[entry] = Some(States {
+        dead: all_objects.clone(),
+        live: Bits::new(count),
+    });
+    let mut work = vec![entry];
+    let mut queued = vec![false; successors.len()];
+    queued[entry] = true;
+    // The states at the end of the current block.
+    let mut outgoing = States::new(count);
     while let Some(block) = work.pop() {
-        queued.remove(&block);
-        let mut mask = u8::from(Some(block) == entry);
-        for &edge in cx.block(block).incoming() {
-            mask |= outgoing.get(&cx.edge(edge).source).copied().unwrap_or(0);
+        queued[block] = false;
+        let states = incoming[block].as_ref().expect("a reached block");
+        outgoing.dead.0.copy_from_slice(&states.dead.0);
+        outgoing.live.0.copy_from_slice(&states.live.0);
+        if let Some(effect) = &effects[block] {
+            for set in [&mut outgoing.dead, &mut outgoing.live] {
+                set.and_not(&effect.dead);
+                set.and_not(&effect.live);
+            }
+            outgoing.dead.or(&effect.dead);
+            outgoing.live.or(&effect.live);
         }
-        incoming.insert(block, mask);
-        if mask != 0 {
-            mask = block_exit.get(&block).copied().unwrap_or(mask);
-        }
-        if mask != outgoing.get(&block).copied().unwrap_or(0) {
-            outgoing.insert(block, mask);
-            for &edge in cx.block(block).outgoing() {
-                let dest = cx.edge(edge).dest;
-                if queued.insert(dest) {
-                    work.push(dest);
+        for &dest in &successors[block] {
+            match &mut incoming[dest] {
+                Some(successor) => {
+                    if outgoing.dead.is_subset(&successor.dead)
+                        && outgoing.live.is_subset(&successor.live)
+                    {
+                        continue;
+                    }
+                    successor.dead.or(&outgoing.dead);
+                    successor.live.or(&outgoing.live);
                 }
+                unreached => *unreached = Some(outgoing.clone()),
+            }
+            if !queued[dest] {
+                queued[dest] = true;
+                work.push(dest);
             }
         }
     }
     incoming
 }
 
-fn live_points(
-    cx: &Context,
-    function: &MIFunction,
-    events: &HashMap<OperationId, LifetimeEvent>,
-) -> Option<HashSet<OperationId>> {
-    if !events.values().any(|&e| e == LifetimeEvent::Start)
-        || !events.values().any(|&e| e == LifetimeEvent::End)
-    {
-        return None;
-    }
-    let incoming = entry_masks(cx, function, events, false);
-    for &block in function.blocks(cx) {
-        let mut mask = incoming[&block];
-        for &operation in cx.block(block).operations() {
-            let event = events.get(&operation).copied();
-            if event == Some(LifetimeEvent::Start) && mask != 1 {
-                return None;
+/// The objects with a START they may be live at or an END they may be dead at: their markers no
+/// longer say what the proof checked.
+fn inconsistent(mut incoming: EntryStates, steps: &[BlockSteps], count: usize) -> Bits {
+    let mut rejected = Bits::new(count);
+    for block in steps {
+        let Some(states) = &mut incoming[block.block] else {
+            continue;
+        };
+        for step in &block.steps {
+            let contradicts = match step.event {
+                LifetimeEvent::Start => states.live.contains(step.bit),
+                LifetimeEvent::End => states.dead.contains(step.bit),
+                LifetimeEvent::Access => false,
+            };
+            if contradicts {
+                rejected.set(step.bit);
             }
-            if event == Some(LifetimeEvent::End) && mask != 2 {
-                return None;
-            }
-            mask = transfer(mask, event, false);
-        }
-        if cx.block(block).outgoing().is_empty() && mask & 2 != 0 {
-            return None;
+            states.apply(step, false);
         }
     }
-    // A moved direct access extends liveness from that point to an END on every path. No END on a
-    // path means live through its exit.
-    let incoming = entry_masks(cx, function, events, true);
-    let mut points = HashSet::default();
-    for &block in function.blocks(cx) {
-        let mut mask = incoming[&block];
-        for &operation in cx.block(block).operations() {
-            let after = transfer(mask, events.get(&operation).copied(), true);
-            if (mask | after) & 2 != 0 {
-                points.insert(operation);
-            }
-            mask = after;
-        }
-    }
-    Some(points)
+    rejected
 }
 
-/// Share only proven regions disjoint at every scheduled program point. `events` has the
-/// candidate slots, with the events of their operations.
+/// For the bit of each object, the others that may be live where it starts. The relation is not
+/// symmetric: a conflict needs one side.
+fn conflicts(mut incoming: EntryStates, steps: &[BlockSteps], count: usize) -> Vec<Bits> {
+    let mut conflicts = vec![Bits::new(count); count];
+    let mut started: Vec<usize> = Vec::new();
+    for block in steps {
+        let Some(states) = &mut incoming[block.block] else {
+            continue;
+        };
+        for operation in block.operations() {
+            // An access outside the region its markers give starts the object as a marker does.
+            started.clear();
+            for step in operation {
+                if states.apply(step, true) {
+                    started.push(step.bit);
+                }
+            }
+            for &bit in &started {
+                conflicts[bit].or(&states.live);
+                conflicts[bit].clear(bit);
+            }
+        }
+    }
+    conflicts
+}
+
+/// The events of the objects in `slots`, whose bits are their positions there, by block and in
+/// schedule order.
+fn lifetime_steps(
+    cx: &Context,
+    blocks: &[BlockId],
+    events: &HashMap<usize, HashMap<OperationId, LifetimeEvent>>,
+    slots: &[usize],
+) -> Vec<BlockSteps> {
+    let mut by_operation: HashMap<OperationId, Vec<(usize, LifetimeEvent)>> = HashMap::default();
+    for (bit, slot) in slots.iter().enumerate() {
+        for (&operation, &event) in &events[slot] {
+            by_operation
+                .entry(operation)
+                .or_default()
+                .push((bit, event));
+        }
+    }
+    let with_events: HashSet<BlockId> = by_operation
+        .keys()
+        .map(|&operation| crate::x86::access::block_of(cx, operation))
+        .collect();
+    let mut result = Vec::with_capacity(with_events.len());
+    for (index, &block) in blocks.iter().enumerate() {
+        if !with_events.contains(&block) {
+            continue;
+        }
+        let mut steps = Vec::new();
+        for &operation in cx.block(block).operations() {
+            if let Some(found) = by_operation.get(&operation) {
+                steps.extend(found.iter().map(|&(bit, event)| Step {
+                    operation,
+                    bit,
+                    event,
+                }));
+            }
+        }
+        result.push(BlockSteps {
+            block: index,
+            steps,
+        });
+    }
+    result
+}
+
+/// The bits of a color's members and of what conflicts with one.
+struct Region {
+    members: Bits,
+    conflicts: Bits,
+}
+
+/// Let objects share storage that no execution has live together. `events` has the candidate
+/// slots, with the events of their operations.
 pub fn color_lifetime_regions(
     cx: &Context,
     function: &MIFunction,
@@ -614,51 +748,79 @@ pub fn color_lifetime_regions(
     if !function.properties.contains(&FunctionProperty::Scheduled) {
         return Err("Lifetime coloring requires scheduled operations".into());
     }
-    let mut points: Vec<(usize, HashSet<OperationId>)> = Vec::new();
-    for &slot in objects {
-        if let Some(slot_events) = events.get(&slot)
-            && let Some(live) = live_points(cx, function, slot_events)
-        {
-            points.push((slot, live));
+    // Without a START, nothing shows where indirect accesses begin. The bit of an object is its
+    // position here.
+    let slots: Vec<usize> = objects
+        .iter()
+        .copied()
+        .filter(|slot| {
+            events
+                .get(slot)
+                .is_some_and(|events| events.values().any(|&e| e == LifetimeEvent::Start))
+        })
+        .collect();
+    let count = slots.len();
+    let mut proven = Bits::new(count);
+    for bit in 0..count {
+        proven.set(bit);
+    }
+    let blocks = function.blocks(cx);
+    let number: HashMap<BlockId, usize> = blocks.iter().enumerate().map(|(i, &b)| (b, i)).collect();
+    let successors: Vec<Vec<usize>> = blocks
+        .iter()
+        .map(|&block| cx.successors_iter(block).map(|b| number[&b]).collect())
+        .collect();
+    let entry = number[&function.entry(cx).expect("an entry block")];
+
+    let mut steps = lifetime_steps(cx, blocks, events, &slots);
+    let incoming = entry_states(&successors, entry, &steps, &proven, count, false);
+    let rejected = inconsistent(incoming, &steps, count);
+    if !rejected.is_empty() {
+        proven.and_not(&rejected);
+        for block in &mut steps {
+            block.steps.retain(|step| proven.contains(step.bit));
         }
     }
-    points.sort_by_key(|(slot, _)| size_order(function, *slot));
+    let incoming = entry_states(&successors, entry, &steps, &proven, count, true);
+    let conflicts = conflicts(incoming, &steps, count);
+
+    let mut order: Vec<usize> = (0..count).filter(|&bit| proven.contains(bit)).collect();
+    order.sort_by_key(|&bit| size_order(function, slots[bit]));
     let mut coloring = Coloring::default();
-    for (position, (slot, live)) in points.iter().enumerate() {
-        let object = &function.stack_objects[*slot];
-        let mut chosen = None;
-        for (color_index, color) in coloring.colors.iter().enumerate() {
-            let clash = color.objects.iter().any(|other| {
-                let other_points = &points[..position]
-                    .iter()
-                    .find(|(s, _)| s == other)
-                    .expect("a placed object")
-                    .1;
-                !live.is_disjoint(other_points)
-            });
-            if !clash {
-                chosen = Some(color_index);
-                break;
-            }
-        }
-        let color_index = match chosen {
-            Some(i) => {
-                let color = &mut coloring.colors[i];
-                color.objects.push(*slot);
+    // In step with the colors.
+    let mut regions: Vec<Region> = Vec::new();
+    for bit in order {
+        let slot = slots[bit];
+        let object = &function.stack_objects[slot];
+        let fitting = regions.iter().position(|region| {
+            !conflicts[bit].intersects(&region.members) && !region.conflicts.contains(bit)
+        });
+        let index = match fitting {
+            Some(index) => {
+                let color = &mut coloring.colors[index];
+                color.objects.push(slot);
                 color.size_bytes = color.size_bytes.max(object.size_bytes);
                 color.alignment = color.alignment.max(object.alignment);
-                i
+                regions[index].members.set(bit);
+                regions[index].conflicts.or(&conflicts[bit]);
+                index
             }
             None => {
                 coloring.colors.push(StackColor {
-                    objects: vec![*slot],
+                    objects: vec![slot],
                     size_bytes: object.size_bytes,
                     alignment: object.alignment,
+                });
+                let mut members = Bits::new(count);
+                members.set(bit);
+                regions.push(Region {
+                    members,
+                    conflicts: conflicts[bit].clone(),
                 });
                 coloring.colors.len() - 1
             }
         };
-        coloring.of.insert(*slot, color_index);
+        coloring.of.insert(slot, index);
     }
     Ok(coloring)
 }
