@@ -83,3 +83,13 @@ Found on corpus seed 2027 (`30a37ed4…`, `charsequence_reset`). Rust copies it 
   comes from an invoke whose normal destination is the header of the outer loop; `%n << 1` and
   `%p + (%n << 1)` are made before the `g.invoke` that defines `%p`. The assembly of this example is
   right all the same. Rust refuses it (`UnavailableValue`).
+
+## `--object-format` with MIR input (pin c9fc1d64)
+
+Found with `test/x86/calls/exception_table_macho_asm.mi`. Rust copies it until Python changes it.
+
+- [ ] `cg_test.py` `cg_mir` builds the policy as `configured_policy(ctx,
+  function_policy(function))`, without the `object_format=ctx.object_format` of `cg_function` and
+  `_maybe_reparse`. With `--object-format=macho` on an ELF triple only the emission is Mach-O, and
+  selection stays with ELF's rules: a `resume` gets no `ud2` after `__Unwind_Resume`, as it does
+  from LLVM IR for a macOS triple.

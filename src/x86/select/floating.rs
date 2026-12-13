@@ -197,8 +197,9 @@ impl Selector<'_> {
         self.extension_move(operation, register, memory)
     }
 
-    /// `unreachable`: a trap, so that reaching it is a fault rather than a run into whatever
-    /// comes next.
+    /// `unreachable`: the end of a block that control never leaves, one of the terminators of
+    /// `regalloc/trap.rs`: `ud2` behind `llvm.trap` and where the policy asks for one, on Mach-O
+    /// also unless it follows a call that does not return, otherwise no instruction.
     pub(super) fn select_unreachable(&mut self, operation: OperationId) -> Result<Selected> {
         let attributes = self.source.attributes.as_deref().unwrap_or("");
         let unwind_table = attributes.contains("uwtable")
@@ -211,9 +212,21 @@ impl Selector<'_> {
             .expect("a placed unreachable");
         let block = self.block(source_block);
         let state = self.state_input(operation);
+        let before = matchers::defining_op(self.cx, state);
+        // `llvm.trap` has no instruction of its own: the `unreachable` behind it provides the trap.
+        let trap = self.policy.trap_unreachable
+            || before.is_some_and(|call| {
+                matchers::callee_name(self.cx, call).is_some_and(|name| name == "llvm.trap")
+            })
+            || self.policy.object_format == crate::x86::policy::ObjectFormat::MachO
+                && !before.is_some_and(|call| {
+                    crate::isel::call_state::is_noreturn_call(self.cx, self.data, call)
+                });
         if unwind_table {
-            // The trap keeps the caller's values of the callee-saved registers alive up to it.
-            let mut builder = MachineBuilder::new(TRAP_KEEP, block).state(Input::Later(state));
+            // The terminator keeps the caller's values of the callee-saved registers alive up to
+            // it.
+            let opcode = if trap { TRAP_KEEP } else { UNREACHABLE_KEEP };
+            let mut builder = MachineBuilder::new(opcode, block).state(Input::Later(state));
             for name in ["rbp", "r15", "r14", "r13", "r12", "rbx"] {
                 // A register the convention does not save (preserve_none's RBX and R12 to R15)
                 // reads an uncommitted ARBITRARY, which takes no register.
@@ -226,7 +239,8 @@ impl Selector<'_> {
             let built = self.build(builder)?;
             return Ok(Selected::Value(built.state().expect("a trap's state")));
         }
-        let built = self.build(MachineBuilder::new(TRAP, block).state(Input::Later(state)))?;
+        let opcode = if trap { TRAP } else { UNREACHABLE };
+        let built = self.build(MachineBuilder::new(opcode, block).state(Input::Later(state)))?;
         Ok(Selected::Value(built.state().expect("a trap's state")))
     }
 

@@ -1,11 +1,24 @@
-//! `TRAP_KEEP`: `ud2` keeping the caller's values recoverable (Python `x86/trap.py`).
+//! What ends a block that control never leaves (Python `x86/trap.py`).
 //!
-//! In a function with unwind tables, selection makes `unreachable` this trap rather than `TRAP`
-//! (doc/x86_unwind.md). Its block has no edge to the exit, yet an exception thrown by a noreturn
-//! call before it unwinds through the function and has to find the caller's values of the
-//! callee-saved registers there, and a debugger or profiler stopping anywhere on the way reads
-//! them from the rows too. The trap reads them, so they stay alive up to it, as a prologue's
-//! saves keep them for LLVM; it needs none of them back in its register, since `ud2` never runs.
+//! Selection makes an LLVM `unreachable` one of four terminators without edges:
+//!
+//! ```text
+//!                           no unwind tables    unwind tables
+//! emits nothing             `UNREACHABLE`       `UNREACHABLE_KEEP`
+//! emits `ud2`               `TRAP`              `TRAP_KEEP`
+//! ```
+//!
+//! As llc does, it emits nothing unless `llvm.trap` comes before it or
+//! `X86Policy::trap_unreachable` asks for the trap: what precedes an `unreachable` is nearly
+//! always a call that does not return. On Mach-O anything but such a call gets the trap, also as
+//! in llc. See doc/x86_isel.md, "Unreachable", for what follows the call then.
+//!
+//! The two with `_KEEP` keep the caller's values recoverable (doc/x86_unwind.md). Their block has
+//! no edge to the exit, yet an exception thrown by a noreturn call before it unwinds through the
+//! function and has to find the caller's values of the callee-saved registers there, and a
+//! debugger or profiler stopping anywhere on the way reads them from the rows too. The terminator
+//! reads them, so they stay alive up to it, as a prologue's saves keep them for LLVM; it needs
+//! none of them back in its register, since it never runs.
 //!
 //! Its operands are one GR64 operand per callee-saved register, in `PUSH_ORDER`'s order: a value
 //! in some register satisfies one as it is. A value the allocator has spilled is not reloaded
@@ -24,14 +37,17 @@ use crate::mir::x86_instructions::instruction_op;
 use crate::mir::{Context, MIFunction, OperationProperties, add_mi_operand};
 use crate::x86::access::{block_of, operand_value};
 use crate::x86::extension_analysis::opcode_of;
-use crate::x86::instructions::TRAP_KEEP;
+use crate::x86::instructions::{Opcode, TRAP_KEEP, UNREACHABLE_KEEP};
 use crate::x86::registers::CLS_GR64;
 
 use super::hooks::{Folded, SlotId};
 use super::support::new_arbitrary;
 use crate::x86::operands::PropValue;
 
-/// The trap reading `slot` in place of operand `index`, for the allocator's reload folding;
+/// Those that read the caller's values of the callee-saved registers.
+pub const KEEPING: [Opcode; 2] = [TRAP_KEEP, UNREACHABLE_KEEP];
+
+/// The terminator reading `slot` in place of operand `index`, for the allocator's reload folding;
 /// every operand stays where it is. Returns the new trap and, for every operand but `index`, its
 /// (unchanged) position; the slot is recorded in the properties.
 pub fn fold_trap(
@@ -41,10 +57,12 @@ pub fn fold_trap(
     index: usize,
     slot: SlotId,
 ) -> Folded {
-    assert_eq!(opcode_of(cx, operation), Some(TRAP_KEEP));
+    let opcode = opcode_of(cx, operation)
+        .filter(|opcode| KEEPING.contains(opcode))
+        .expect("a terminator that keeps values");
     let block = block_of(cx, operation);
-    let name = instruction_op(cx, TRAP_KEEP);
-    let mut properties = OperationProperties::machine(TRAP_KEEP);
+    let name = instruction_op(cx, opcode);
+    let mut properties = OperationProperties::machine(opcode);
     // The operands folded into slots and the slot each now reads instead.
     let mut folded = match cx
         .operation(operation)

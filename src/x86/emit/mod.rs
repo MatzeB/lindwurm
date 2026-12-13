@@ -180,7 +180,8 @@ pub fn emit_function(
         data::prune_constant_pool(context, &mut functions[index]);
     }
     let policy = X86Policy::for_function(module, index)?;
-    let format = format::assembly_format(policy.object_format)?;
+    let object_format = crate::x86::policy::module_object_format(&module.target.triple);
+    let format = format::assembly_format(object_format)?;
     if let Some(pool) = module.functions[index].constant_pool.as_deref() {
         data::name_constant_pool(pool, &mut writer.global_names.symbols, format)?;
     }

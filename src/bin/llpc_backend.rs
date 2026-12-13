@@ -6,7 +6,7 @@
 //!         [-split-dwarf-output=PATH] [-function-sections] [-data-sections]
 //!         [-unique-section-names=true|false] [-nozero-initialized-in-bss]
 //!         [-separate-named-sections] [-addrsig] [-use-ctors] [-stack-size-section]
-//!         [-align-loops=N] [-stack-usage-file=PATH] [-function-splitting=none] [-S]
+//!         [-trap-unreachable] [-align-loops=N] [-stack-usage-file=PATH] [-function-splitting=none] [-S]
 //!         input.ll -o output
 //!
 //! and assembles the assembly it writes when it wants an object. The module carries the triple,
@@ -81,7 +81,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Arguments {
     while let Some(arg) = args.next() {
         let (name, inline) = match arg.split_once('=') {
             Some((name, value)) if name.starts_with('-') => (name.to_string(), Some(value)),
-            _ => (arg.clone(), None),
+            _ => (driver::single_dash(&arg).to_string(), None),
         };
         match name.as_str() {
             "-mcmodel" => {
@@ -130,17 +130,11 @@ fn parse(args: impl IntoIterator<Item = String>) -> Arguments {
                     &["true", "false"],
                 ) == "true";
             }
-            "-nozero-initialized-in-bss"
-            | "-separate-named-sections"
-            | "-addrsig"
-            | "-use-ctors"
-            | "-stack-size-section"
-                if inline.is_none() =>
+            _ if inline.is_none()
+                && (driver::SWITCHES.contains(&name.as_str())
+                    || driver::UNSUPPORTED_FLAGS.contains(&name.as_str())) =>
             {
-                codegen_args.push(arg.clone())
-            }
-            _ if inline.is_none() && driver::UNSUPPORTED_FLAGS.contains(&name.as_str()) => {
-                codegen_args.push(arg.clone())
+                codegen_args.push(name.clone())
             }
             _ if driver::SINGLE_DASH_VALUES.contains(&name.as_str())
                 && name != "-unique-section-names" =>

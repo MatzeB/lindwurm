@@ -19,7 +19,7 @@ use super::lsda::{
 use super::unwind::{CfiDirective, CfiRows, cfi_rows, has_unwind_table};
 use crate::ir::{BlockId, EdgeId, OperationId, Trait, ValueId};
 use crate::llvm_ir::{Linkage, Visibility};
-use crate::mir::emitted_blocks::{emitted_blocks, landing_block};
+use crate::mir::emitted_blocks::{emitted_blocks, is_empty, landing_block};
 use crate::mir::generic::GenericOp;
 use crate::mir::{Context, FunctionProperty, MIFunction, Module, OperationProperties, Type};
 use crate::x86::features::FeatureAVX;
@@ -1918,7 +1918,9 @@ pub fn emit_function_text(
 ) -> Res<ByteString> {
     let cx = &module.contexts[index];
     let function = &module.functions[index];
-    let format = assembly_format(policy.object_format)?;
+    // The format of the output; for MIR input the policy may have another (`driver.rs`).
+    let object_format = crate::x86::policy::module_object_format(&module.target.triple);
+    let format = assembly_format(object_format)?;
     // Naked functions contain verified generic MIR and have no frame or CFI.
     let naked = crate::x86::naked::is_naked(function);
     for property in [
@@ -2037,7 +2039,7 @@ pub fn emit_function_text(
         && naked
         && let Some(section) = declared_section(module, name)
     {
-        if policy.object_format != crate::x86::policy::ObjectFormat::Elf {
+        if object_format != crate::x86::policy::ObjectFormat::Elf {
             return Err("a custom section on a non-ELF naked function".into());
         }
         let suffix = match &group {
@@ -2085,7 +2087,9 @@ pub fn emit_function_text(
         }
         return Ok(out);
     }
-    let unwind_table = has_unwind_table(function);
+    // No address is in an empty function, so nothing can ask for its frame description, which would
+    // only hide that of the function behind it (doc/x86_isel.md, "Unreachable").
+    let unwind_table = has_unwind_table(function) && !is_empty(cx, function);
     let lsda = if unwind_table {
         lsda_plan(cx, function)
     } else {

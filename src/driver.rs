@@ -138,7 +138,8 @@ pub struct Selection {
 }
 
 /// LLVM's backend switches beyond the section layout (Python `x86/codegen_options.py`), in
-/// LLVM's spelling: `-addrsig`, `-use-ctors`, `-stack-size-section`, `-align-loops=N`,
+/// LLVM's spelling: `-addrsig`, `-use-ctors`, `-stack-size-section`, `-trap-unreachable`,
+/// `-align-loops=N`,
 /// `-stack-usage-file=PATH` and `-function-splitting=none` are taken (with
 /// `-nozero-initialized-in-bss` and `-separate-named-sections` in [`Selection::sections`]); the
 /// ones still unsupported are refused (`error`).
@@ -147,6 +148,9 @@ pub struct CodegenOptions {
     pub addrsig: bool,
     pub use_ctors: bool,
     pub stack_size_section: bool,
+    /// `-trap-unreachable`: end every block that LLVM ends in `unreachable` with `ud2`, also behind
+    /// a call that does not return.
+    pub trap_unreachable: bool,
     /// `-align-loops=N` as given; the policy takes a valid nonzero one.
     pub align_loops: Option<i64>,
     pub stack_usage_file: Option<String>,
@@ -159,6 +163,24 @@ pub struct CodegenOptions {
     pub unsupported_flags: [bool; 4],
     /// The unsupported options with a value (`UNSUPPORTED_VALUES`) and their values.
     pub unsupported_values: [Option<String>; 1],
+}
+
+/// The switches the backend takes, with one dash or two, as LLVM does.
+pub const SWITCHES: [&str; 6] = [
+    "-addrsig",
+    "-use-ctors",
+    "-nozero-initialized-in-bss",
+    "-stack-size-section",
+    "-separate-named-sections",
+    "-trap-unreachable",
+];
+
+/// `argument` with one dash if it is one of LLVM's switches written with two.
+pub fn single_dash(argument: &str) -> &str {
+    match argument.strip_prefix('-') {
+        Some(single) if SWITCHES.contains(&single) || UNSUPPORTED_FLAGS.contains(&single) => single,
+        _ => argument,
+    }
 }
 
 /// LLVM switches the backend refuses, in the order they are diagnosed.
@@ -188,6 +210,7 @@ impl CodegenOptions {
             addrsig: header.addrsig || explicit.addrsig,
             use_ctors: header.use_ctors || explicit.use_ctors,
             stack_size_section: header.stack_size_section || explicit.stack_size_section,
+            trap_unreachable: header.trap_unreachable || explicit.trap_unreachable,
             align_loops: explicit.align_loops.or(header.align_loops),
             stack_usage_file: explicit
                 .stack_usage_file
@@ -298,7 +321,7 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
             Some((name, value)) if name.starts_with("--") || SINGLE_DASH_VALUES.contains(&name) => {
                 (name, Some(value.to_string()))
             }
-            _ => (argument.as_str(), None),
+            _ => (single_dash(argument), None),
         };
         let value = |iter: &mut std::slice::Iter<'_, String>| -> Result<String> {
             match inline.clone().or_else(|| iter.next().cloned()) {
@@ -502,6 +525,7 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
             "-addrsig" => selection.codegen.addrsig = true,
             "-use-ctors" => selection.codegen.use_ctors = true,
             "-stack-size-section" => selection.codegen.stack_size_section = true,
+            "-trap-unreachable" => selection.codegen.trap_unreachable = true,
             "-align-loops" => {
                 let text = value(&mut iter)?;
                 let alignment: i64 = text.parse().map_err(|_| {
@@ -981,8 +1005,15 @@ fn write_functions(
         .align_loops
         .filter(|&alignment| alignment > 0)
         .map(|alignment| alignment as usize);
+    overrides.trap_unreachable |= selection.codegen.trap_unreachable;
     let overrides = &overrides;
     crate::x86::policy::set_active_overrides(overrides);
+    // For MIR input Python gives the functions' policies the object format of the triple, and only
+    // the emission that of `--object-format` (TODO_PYTHON.md).
+    let mut stage_overrides = overrides.clone();
+    if from_mir {
+        stage_overrides.object_format = None;
+    }
     if selection.sections.enabled() {
         let object_format = selection
             .policy
@@ -1122,12 +1153,15 @@ fn write_functions(
                 module.data.as_ref(),
             )
             .ok();
+            if from_mir && let Some(policy) = &mut module.functions[index].policy {
+                policy.object_format = crate::x86::policy::object_format(&module.target.triple);
+            }
         }
         if let Err(error) = run_stages(
             module,
             stages.clone(),
             index,
-            overrides,
+            &stage_overrides,
             selection.reparse_after.as_deref(),
         ) {
             if !keep_going {

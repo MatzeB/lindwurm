@@ -790,6 +790,10 @@ pub fn cfi_rows(cx: &Context, function: &MIFunction) -> Result<CfiRows, String> 
         for operation in instructions(cx, block) {
             let after = step(cx, operation, &state);
             let terminator = cx.has_trait(operation, &Trait::Terminator);
+            if terminator && cx.has_trait(operation, &Trait::NoCode) {
+                // An `unreachable` without an instruction to describe.
+                break;
+            }
             let call =
                 opcode_of(cx, operation).is_some_and(|o| o.info().has_trait(traits::IS_CALL));
             let new = row(

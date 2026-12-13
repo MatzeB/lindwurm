@@ -723,11 +723,12 @@ impl FlowInfo {
             for event in &block.events {
                 let (value, position) = (event.value, event.position);
                 let summary = {
-                    let (later, anchor) = match current.get(&value) {
-                        Some((s, a)) => (s, *a),
-                        None => (&empty, block.end),
+                    // Nothing follows a value's last event. That may lie behind the block's end, as
+                    // an `UNREACHABLE_KEEP`, which takes no distance, reads registers.
+                    let summary = match current.get(&value) {
+                        Some((later, anchor)) => shift(later, anchor - position),
+                        None => empty.clone(),
                     };
-                    let summary = shift(later, anchor - position);
                     match event.kind {
                         Kind::Clobber
                             if summary.shape.may_clobber.contains(&event.units)

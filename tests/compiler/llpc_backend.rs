@@ -202,3 +202,34 @@ fn split_dwarf_names_the_dwo_file() {
     assert_eq!(plain, nodebug);
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+/// `-trap-unreachable` ends every `unreachable` with `ud2`, with one dash or two as LLVM takes its
+/// switches. Without it an empty function has no instruction and no frame description (Python's
+/// `cg.clang_argv.t`).
+#[test]
+fn trap_unreachable_takes_one_dash_or_two() {
+    let directory = elsewhere("unreachable");
+    std::fs::write(
+        directory.join("unreachable.ll"),
+        "target triple = \"x86_64-unknown-linux-gnu\"\ndefine void @f() {\n  unreachable\n}\n",
+    )
+    .unwrap();
+    for (option, traps) in [
+        (None, 0),
+        (Some("-trap-unreachable"), 1),
+        (Some("--trap-unreachable"), 1),
+    ] {
+        let mut arguments: Vec<&str> = option.into_iter().collect();
+        arguments.extend(["unreachable.ll", "-o", "unreachable.s"]);
+        let result = backend(&directory, &arguments);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let assembly = std::fs::read_to_string(directory.join("unreachable.s")).unwrap();
+        assert_eq!(assembly.matches("ud2").count(), traps, "{option:?}");
+        assert_eq!(assembly.matches(".cfi_startproc").count(), traps);
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+}

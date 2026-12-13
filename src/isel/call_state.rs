@@ -88,6 +88,40 @@ pub fn generic_call_order(
     call: crate::ir::OperationId,
 ) -> CallOrder {
     use crate::isel::rewrite::matchers;
+    let (callee, attributes) = callee_attributes(context, data, call);
+    let Some(view) = matchers::call_view(context, call) else {
+        return CallOrder::Ordered;
+    };
+    let mut all = crate::isel::calls::call_attribute_pairs(context, call);
+    all.extend(attributes);
+    let void = context
+        .operation(call)
+        .results()
+        .iter()
+        .all(|&result| context.value(result).ty == crate::mir::Type::State);
+    call_order(callee.as_deref(), &all, !view.bundles.is_empty(), void)
+}
+
+/// Whether `operation` is a generic call that its own attributes or its callee's declare `noreturn`.
+pub fn is_noreturn_call(
+    context: &crate::mir::Context,
+    data: Option<&crate::llvm_ir::Module>,
+    operation: crate::ir::OperationId,
+) -> bool {
+    crate::isel::rewrite::matchers::call_view(context, operation).is_some()
+        && crate::isel::calls::call_attribute_pairs(context, operation)
+            .iter()
+            .chain(&callee_attributes(context, data, operation).1)
+            .any(|(name, _)| name == "noreturn")
+}
+
+/// The name and the function attributes of the callee, as far as known.
+fn callee_attributes(
+    context: &crate::mir::Context,
+    data: Option<&crate::llvm_ir::Module>,
+    call: crate::ir::OperationId,
+) -> (Option<String>, Vec<(String, Option<String>)>) {
+    use crate::isel::rewrite::matchers;
     use crate::mir::generic::GenericProps;
     let mut callee: Option<String> = None;
     let mut attributes: Vec<(String, Option<String>)> = Vec::new();
@@ -115,19 +149,9 @@ pub fn generic_call_order(
                 attributes.extend(crate::isel::calls::function_attribute_pairs(data, function));
             }
         }
-        _ => return CallOrder::Ordered,
+        _ => {}
     }
-    let Some(view) = matchers::call_view(context, call) else {
-        return CallOrder::Ordered;
-    };
-    let mut all = crate::isel::calls::call_attribute_pairs(context, call);
-    all.extend(attributes);
-    let void = context
-        .operation(call)
-        .results()
-        .iter()
-        .all(|&result| context.value(result).ty == crate::mir::Type::State);
-    call_order(callee.as_deref(), &all, !view.bundles.is_empty(), void)
+    (callee, attributes)
 }
 
 #[cfg(test)]

@@ -53,7 +53,7 @@ use crate::x86::registers::{
 use super::class_constraints::subclass_of;
 use super::filled_stores::Transfer;
 use super::support::{frame_setup, operand_constraints, set_operand_constraint};
-use super::trap::fold_trap;
+use super::trap::{KEEPING, fold_trap};
 
 /// A frame slot the allocator spills into: its index in `MIFunction::stack_objects`
 /// (Python's `StackObject`).
@@ -1093,7 +1093,7 @@ pub fn fold_reload_or_trap(
     dying: &HashSet<usize>,
     living_on: &HashSet<Register>,
 ) -> Option<Folded> {
-    if opcode_of(cx, operation) == Some(TRAP_KEEP) {
+    if opcode_of(cx, operation).is_some_and(|opcode| KEEPING.contains(&opcode)) {
         return Some(fold_trap(cx, function, operation, index, slot));
     }
     fold_reload(cx, function, operation, index, slot, dying, living_on)

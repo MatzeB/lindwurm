@@ -17,6 +17,8 @@
 //!   MIR keeps such a pad, as every invoke has one of its own; in the exception table the pads
 //!   that lead to one cleanup become one.
 //!
+//! [`is_empty`] is for a function of which no instruction is left at all.
+//!
 //! A pass that asks what comes next in the code uses the filtered order.
 use crate::ir::{BlockId, OperationId, Trait};
 use crate::mir::returns_twice::is_dispatch;
@@ -75,4 +77,13 @@ pub fn emitted_blocks(cx: &Context, function: &MIFunction) -> Vec<BlockId> {
             !never_reached(cx, block) && !is_dispatch(cx, block) && !skipped_pad
         })
         .collect()
+}
+
+/// Whether emission writes no instruction for a laid-out function: LLVM ended it in `unreachable`
+/// before anything else.
+pub fn is_empty(cx: &Context, function: &MIFunction) -> bool {
+    emitted_blocks(cx, function)
+        .iter()
+        .flat_map(|&block| cx.block(block).operations())
+        .all(|&operation| no_code(cx, operation))
 }

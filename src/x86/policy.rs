@@ -160,6 +160,10 @@ pub struct X86Policy {
     /// default: a row entered by falling through gets no directive and no jump, only its own
     /// alignment, as llc aligns loops.
     pub line_run_entry_jump: i64,
+    /// End every block that LLVM ends in `unreachable` with `ud2`, as llc does with
+    /// -trap-unreachable. Otherwise only `llvm.trap` emits one, and on Mach-O an `unreachable` not
+    /// behind a noreturn call (`regalloc/trap.rs`).
+    pub trap_unreachable: bool,
     /// The `"frame-pointer"` attribute; `decide_frame_pointer` turns it into what the function
     /// at hand keeps.
     pub frame_pointer_attribute: FramePointerKind,
@@ -194,6 +198,8 @@ pub struct PolicyOverrides {
     /// `--line-run-rounds`, `--line-run-entry-jump`.
     pub line_run_rounds: Option<i64>,
     pub line_run_entry_jump: Option<i64>,
+    /// `-trap-unreachable`.
+    pub trap_unreachable: bool,
     /// `--common-tails`, `--common-tail-frequency`.
     pub common_tails: Option<usize>,
     pub common_tail_frequency: Option<f64>,
@@ -318,6 +324,9 @@ impl PolicyOverrides {
         }
         if let Some(bytes) = self.line_run_entry_jump {
             policy.line_run_entry_jump = bytes;
+        }
+        if self.trap_unreachable {
+            policy.trap_unreachable = true;
         }
         if let Some(count) = self.common_tails {
             policy.common_tails = count;
@@ -547,6 +556,7 @@ impl X86Policy {
             line_runs: small_loop_alignment > 1,
             line_run_rounds: 5,
             line_run_entry_jump: -1,
+            trap_unreachable: false,
             frame_pointer_attribute: frame_pointer,
             regalloc_experiments: Vec::new(),
         })

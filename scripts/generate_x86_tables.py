@@ -653,8 +653,13 @@ def extra_instructions():
         ("LIFETIME_CONTENTS", {"AsmString": "", "_layout": ()}, [], "NONE", ["NO_CODE"]),
         ("LIFETIME_END", {"AsmString": "", "_layout": life_layout}, life, "NONE", ["NO_CODE"]),
         ("LIFETIME_START", {"AsmString": "", "_layout": life_layout}, life, "NONE", ["NO_CODE"]),
+        # x86/trap.py: what ends a block that control never leaves, besides TRAP.
         ("TRAP_KEEP", {"AsmString": "ud2", "_layout": (("trapslots", "folded"),)}, keep, "NORETURN",
          ["TERMINATOR", "HAS_SIDE_EFFECTS", "MAY_LOAD"]),
+        ("UNREACHABLE", {"AsmString": "", "_layout": ()}, asm, "NORETURN",
+         ["TERMINATOR", "HAS_SIDE_EFFECTS", "MAY_LOAD", "NO_CODE"]),
+        ("UNREACHABLE_KEEP", {"AsmString": "", "_layout": (("trapslots", "folded"),)}, keep, "NORETURN",
+         ["TERMINATOR", "HAS_SIDE_EFFECTS", "MAY_LOAD", "NO_CODE"]),
     ]
 
 
