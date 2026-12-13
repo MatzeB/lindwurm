@@ -12,11 +12,10 @@ inputs (1013; 14 skipped, mostly inputs Python or real LLVM rejects). With Clang
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-Corpus, with debug verification on: all 400 files of seed 7015 are exact at `ff5b0e82`, as were the samples at the
-pins before it. All 349 AVX-512 files are exact at `9e0d6b7c`. Three very large files that take Python longer than the
-comparison's 300 s (`19047861`, `cc635f5e` and `24fdcd76`; `--python-timeout 5400`) were exact at an earlier pin. The whole corpus (14,935 files,
-slices 0-14 of `--sample 1000 --seed 1`) was last compared at Python `c044105d` and is exact there, with the 11 files
-over the time limit compared on their own.
+Corpus, with debug verification on: all 400 files of seed 7017 are exact at `8f5d9d99`, as were the samples at
+the pins before it. The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
+at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
+the files over the time limit were compared with `--python-timeout 3600`.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 
