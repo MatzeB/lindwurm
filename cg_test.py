@@ -795,7 +795,9 @@ def cg_mir(ctx: CGContext, function: MIFunction, function_number: int = 0) -> No
         partial(_emit_function, ctx),
         None,
         function.module,
-        configured_policy(ctx, function_policy(function)),
+        configured_policy(
+            ctx, replace(function_policy(function), object_format=ctx.object_format)
+        ),
         function,
         function_number=function_number,
         footer=False,

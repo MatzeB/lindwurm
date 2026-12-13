@@ -133,6 +133,7 @@ func @rich {
 // 	callq	_sink
 // 	movq	(%rsp), %rdi
 // 	callq	__Unwind_Resume
+// 	ud2
 // LBB0_7:
 // 	movq	%rdx, %rax
 // 	popq	%rcx
