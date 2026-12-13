@@ -378,12 +378,14 @@ impl<'a> Selector<'a> {
         function.attributes = source.attributes.clone();
         function.policy = source.policy.clone();
         function.section_prefix = source.section_prefix.clone();
+        function.profile_counts = source.profile_counts;
         function.personality = source.personality.clone();
         function.block_addresses = source.block_addresses.clone();
         function.debug = source.debug.clone();
         for property in [
             crate::mir::FunctionProperty::Profiled,
             crate::mir::FunctionProperty::HotEntry,
+            crate::mir::FunctionProperty::Cold,
         ] {
             if source.properties.contains(&property) {
                 function.properties.insert(property);

@@ -6,13 +6,11 @@ use crate::bytes::ByteString;
 use crate::graph::block_frequency::compute_block_frequencies;
 use crate::graph::loops::compute_loopinfo;
 use crate::hash::{HashMap, HashSet};
-use crate::llvm_analysis::branch_probability::{
-    COLD_CUTOFF, HOT_CUTOFF, branch_weights, function_entry_count, metadata_int,
-    profile_count_at_cutoff, profile_summary, tuple_of, tuple_operands,
-};
+use crate::llvm_analysis::branch_probability::{function_entry_count, tuple_of};
+use crate::llvm_analysis::profile_summary::{ProfileThresholds, profile_thresholds, sampled_calls};
 use crate::llvm_ir::{
     Attribute, ComdatId, ComdatSelectionKind, Constant, FunctionId, Linkage, MetadataValue,
-    Module as IrModule, Opcode, ValueId, ValueKind,
+    Module as IrModule, ValueId, ValueKind,
 };
 use crate::mir::{Context, MIFunction};
 
@@ -500,75 +498,21 @@ fn recorded_section_prefix(module: &IrModule, function: FunctionId) -> Option<By
     None
 }
 
-/// Sample PGO may count calls in a function with a low entry count.
-fn sample_call_count(module: &IrModule, function: FunctionId) -> u128 {
-    let mut total: u128 = 0;
-    let Ok(function) = module.function(function) else {
-        return 0;
-    };
-    for &block in function.blocks() {
-        let Ok(block) = module.block(block) else {
-            continue;
-        };
-        for &instruction in block.instructions() {
-            let Ok(data) = module.instruction(instruction) else {
-                continue;
-            };
-            if !matches!(data.opcode, Opcode::Call | Opcode::Invoke) {
-                continue;
-            }
-            if let Some(weights) = branch_weights(module, instruction) {
-                total += weights.iter().map(|&w| u128::from(w)).sum::<u128>();
-                continue;
-            }
-            for attachment in data.metadata() {
-                if attachment.kind.as_bytes() != b"prof" {
-                    continue;
-                }
-                let Some(operands) = tuple_of(module, attachment.node) else {
-                    continue;
-                };
-                if operands.len() <= 3 {
-                    continue;
-                }
-                if let MetadataValue::String(name) = &operands[0]
-                    && **name == *b"VP"
-                    && let Some(count) = metadata_int(module, &operands[2])
-                {
-                    let masked = count & num_bigint::BigInt::from(u64::MAX);
-                    total += u128::from(u64::try_from(masked).unwrap_or(0));
-                }
-            }
-        }
-    }
-    total
-}
-
 fn profile_section_prefix(
     module: &IrModule,
     function: FunctionId,
     context: &Context,
     mir: &MIFunction,
 ) -> Option<&'static [u8]> {
-    let summary = profile_summary(module, b"CSProfileSummary")
-        .or_else(|| profile_summary(module, b"ProfileSummary"))?;
-    let hot = profile_count_at_cutoff(module, summary, HOT_CUTOFF);
-    let cold = profile_count_at_cutoff(module, summary, COLD_CUTOFF);
+    let ProfileThresholds { hot, cold, sample } = profile_thresholds(module)?;
     let entry = function_entry_count(module, function);
     if let (Some(entry), Some(hot)) = (entry, hot)
         && entry >= hot
     {
         return Some(b"hot");
     }
-    let sample = summary.iter().any(|node| {
-        matches!(
-            tuple_operands(module, node),
-            Some([MetadataValue::String(name), MetadataValue::String(value)])
-                if **name == *b"ProfileFormat" && **value == *b"SampleProfile"
-        )
-    });
     let calls = if sample {
-        sample_call_count(module, function)
+        sampled_calls(module, function)
     } else {
         0
     };

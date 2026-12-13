@@ -16,6 +16,7 @@ use crate::graph::dominance::compute_dominator_tree;
 use crate::graph::loops::{LoopId, LoopInfo, Member, compute_loopinfo};
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::mir::branch_probability::{estimate_zero_back_edges, mir_branch_probabilities};
+use crate::mir::cold_blocks::is_cold_frequency;
 use crate::mir::generic::{ControlFlow as GenericFlow, GenericOp, GenericTrait};
 use crate::mir::{Context, FunctionProperty, MIFunction};
 use crate::x86::access::{operand_value, owner_of, value_of_operand};
@@ -846,13 +847,16 @@ fn preserves_join_order(
 /// one estimated visit per function entry. A nested loop's back edges can dominate its visits
 /// even when its entry fall-through is hot; comparing only with the target hides that cost. The
 /// header of an innermost loop running `PADDED_ITERATIONS` times per fall-through or more is
-/// aligned all the same.
+/// aligned all the same. Loops a profile calls cold are not aligned at all (`mir/cold_blocks.rs`).
 // An innermost loop of at most this many instructions, about four bytes each, fits in 32 bytes:
 // aligned to 32 rather than 16, it never straddles a 64-byte line (`small_loop_alignment`).
 const SMALL_LOOP_INSTRUCTIONS: usize = 8;
 
+// Python's parameters, with the function it finds from the blocks.
+#[allow(clippy::too_many_arguments)]
 fn align_loop_blocks(
     cx: &mut Context,
+    function: &MIFunction,
     placed: &[BlockId],
     a: &Analysis,
     alignment: usize,
@@ -872,7 +876,7 @@ fn align_loop_blocks(
         return;
     }
     if line_runs {
-        mark_line_runs(cx, placed, a, line_run_rounds as f64);
+        mark_line_runs(cx, function, placed, a, line_run_rounds as f64);
     }
     let entry_frequency = a.scaled_weight(placed[0]);
     let mut aligned = Vec::new();
@@ -889,6 +893,9 @@ fn align_loop_blocks(
         let frequency = a.scaled_weight(block);
         let header = a.loops.header(loop_id);
         if frequency < entry_frequency * COLD {
+            continue;
+        }
+        if is_cold_frequency(function, a.frequencies.frequency(block)) {
             continue;
         }
         if frequency < a.scaled_weight(header) * COLD {
@@ -936,7 +943,13 @@ fn align_loop_blocks(
 /// line, which an unconditional alignment cannot express. The padding runs whenever control falls
 /// into the row, so the loop must run `rounds` rounds per fall-through (the policy's
 /// `line_run_rounds`, five by default: a few long nops against a cycle a round).
-fn mark_line_runs(cx: &mut Context, placed: &[BlockId], a: &Analysis, rounds: f64) {
+fn mark_line_runs(
+    cx: &mut Context,
+    function: &MIFunction,
+    placed: &[BlockId],
+    a: &Analysis,
+    rounds: f64,
+) {
     let entry_frequency = a.scaled_weight(placed[0]);
     let position: HashMap<BlockId, usize> =
         placed.iter().enumerate().map(|(i, &b)| (b, i)).collect();
@@ -953,7 +966,9 @@ fn mark_line_runs(cx: &mut Context, placed: &[BlockId], a: &Analysis, rounds: f6
         }
         let header = a.loops.header(loop_id);
         let header_frequency = a.scaled_weight(header);
-        if header_frequency < entry_frequency * COLD {
+        if header_frequency < entry_frequency * COLD
+            || is_cold_frequency(function, a.frequencies.frequency(header))
+        {
             continue;
         }
         let members: Vec<BlockId> = a.loops.loops[loop_id.0]
@@ -2359,6 +2374,7 @@ pub fn layout_blocks(
     cx.reorder_blocks(function.body, final_order);
     align_loop_blocks(
         cx,
+        function,
         &placed,
         &a,
         policy.loop_alignment,

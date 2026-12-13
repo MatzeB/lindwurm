@@ -472,6 +472,9 @@ pub fn print_function_with_notes(
     if let Some(prefix) = &function.section_prefix {
         writeln!(out, "  section_prefix {}", format_string(prefix)).unwrap();
     }
+    if let Some(counts) = function.profile_counts {
+        writeln!(out, "  profile entry={} cold={}", counts.entry, counts.cold).unwrap();
+    }
     if let Some(attributes) = &function.attributes {
         writeln!(out, "  attributes {attributes}").unwrap();
     }

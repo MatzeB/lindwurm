@@ -11,5 +11,6 @@ mod lsr_scev;
 pub mod lsr_selection;
 pub mod lsr_uses;
 pub mod poison;
+pub mod profile_summary;
 pub mod python_intrinsics;
 pub mod recurrence;

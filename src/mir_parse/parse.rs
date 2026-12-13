@@ -1291,6 +1291,19 @@ impl<'a> Parser<'a> {
                 self.bump();
                 s.function.section_prefix = Some(self.quoted_bytes()?);
                 self.end_line()?;
+            } else if s.order.is_empty() && self.word_is("profile") {
+                self.bump();
+                let mut counts = [0; 2];
+                for (count, name) in counts.iter_mut().zip(["entry", "cold"]) {
+                    if !self.eat_word(name) {
+                        return Err(self.error(format!("expected '{name}=' and a count")));
+                    }
+                    self.expect('=')?;
+                    *count = self.u64()?;
+                }
+                let [entry, cold] = counts;
+                s.function.profile_counts = Some(crate::mir::ProfileCounts { entry, cold });
+                self.end_line()?;
             } else if s.order.is_empty() && self.word_is("block_addresses") {
                 self.bump();
                 self.expect('[')?;

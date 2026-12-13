@@ -908,7 +908,17 @@ impl Transfer {
         if let Some(debug) = self.detached.remove(&function) {
             module.functions[index].debug = debug;
         }
-        timing::time(STAGES[3], || simplify_transferred(module, index))?;
+        timing::time(STAGES[3], || {
+            simplify_transferred(module, index)?;
+            let data = module.data.as_ref().expect("the module's data");
+            llvm2mir::record_profile_counts(
+                data,
+                function,
+                &module.contexts[index],
+                &mut module.functions[index],
+            );
+            Ok(())
+        })?;
         if self.sections {
             let mir::Module {
                 contexts,
@@ -2468,6 +2478,12 @@ fn simplify_test_here(text: &[u8]) -> Result<ByteString> {
                 },
             )
             .map_err(|error| DriverError(error.to_string()))?;
+            llvm2mir::record_profile_counts(
+                &llvm,
+                function,
+                &module.contexts[0],
+                &mut module.functions[0],
+            );
             modules.push(module);
         }
     }

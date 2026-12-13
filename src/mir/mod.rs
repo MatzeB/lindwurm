@@ -1,5 +1,6 @@
 //! Target-neutral machine IR on the shared Context, with llparse `.mi` text support.
 pub mod cfg_analyses;
+pub mod cold_blocks;
 pub mod dead_code;
 pub mod definition_order;
 pub mod equal_arguments;
@@ -459,6 +460,10 @@ pub enum FunctionProperty {
     /// function called from a hot loop, or a recursion. x86 aligns the entry of a small one
     /// further (`x86_align_hot_entry`).
     HotEntry,
+    /// The profile runs no block of the function more often than its module's `ProfileSummary`
+    /// calls cold ([`ProfileCounts`]), as LLVM's `ProfileSummaryInfo::isFunctionColdInCallGraph()`
+    /// decides: the function is compiled for size (python/doc/cold_code.md).
+    Cold,
 }
 impl FunctionProperty {
     pub fn keyword(self) -> &'static str {
@@ -472,6 +477,7 @@ impl FunctionProperty {
             Self::FrameAddressTaken => "frame_address_taken",
             Self::Profiled => "profiled",
             Self::HotEntry => "hot_entry",
+            Self::Cold => "cold",
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
@@ -485,6 +491,7 @@ impl FunctionProperty {
             Self::FrameAddressTaken,
             Self::Profiled,
             Self::HotEntry,
+            Self::Cold,
         ]
         .into_iter()
         .find(|p| p.keyword() == s)
@@ -560,6 +567,17 @@ pub struct FunctionDebug {
     pub variables: Vec<DebugNode>,
 }
 
+/// What a profile says about how often the function's code runs: a block that runs `f` times per
+/// call (`graph::block_frequency`) ran `entry * f` times in training, and is cold at `cold` times
+/// or fewer ([`cold_blocks::is_cold_frequency`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProfileCounts {
+    /// The function's `!prof function_entry_count`.
+    pub entry: u64,
+    /// The module's cold count (`llvm_analysis::profile_summary`).
+    pub cold: u64,
+}
+
 #[derive(Debug)]
 pub struct MIFunction {
     pub name: ByteString,
@@ -570,6 +588,8 @@ pub struct MIFunction {
     /// The text section prefix (`hot`, `unlikely`, ...) chosen at the transfer when ELF section
     /// layout is on: `.text.PREFIX.name`.
     pub section_prefix: Option<ByteString>,
+    /// None without a profile of this function or a summary of its module.
+    pub profile_counts: Option<ProfileCounts>,
     /// The type infos the landing pads name by type ID (the one at index i has ID i + 1): their
     /// symbols, none for a catch-all's null. Present for a function with landing pads.
     pub type_infos: Option<Vec<Option<ByteString>>>,
@@ -601,6 +621,7 @@ impl MIFunction {
             attributes: None,
             personality: None,
             section_prefix: None,
+            profile_counts: None,
             type_infos: None,
             block_addresses: Vec::new(),
             debug: None,

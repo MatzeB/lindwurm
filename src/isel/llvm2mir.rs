@@ -941,6 +941,41 @@ fn kept_attributes(
     Ok((!kept.is_empty()).then(|| kept.join(" ")))
 }
 
+/// Keep what tells the function's cold blocks, and mark it `Cold` if all of them are. A sampled
+/// function that makes calls more often than cold code does has counts its blocks' frequencies
+/// miss: it gets none. The driver calls this once the transferred function is simplified (Python
+/// `_record_profile_counts`, the end of its `llvm2mir`).
+pub fn record_profile_counts(
+    llvm: &crate::llvm_ir::Module,
+    source: FunctionId,
+    context: &Context,
+    function: &mut MIFunction,
+) {
+    use crate::llvm_analysis::profile_summary::{profile_thresholds, sampled_calls};
+    let entry = crate::llvm_analysis::branch_probability::function_entry_count(llvm, source);
+    let (Some(entry), Some(thresholds)) = (entry, profile_thresholds(llvm)) else {
+        return;
+    };
+    let Some(cold) = thresholds.cold else {
+        return;
+    };
+    if thresholds.sample && sampled_calls(llvm, source) > u128::from(cold) {
+        return;
+    }
+    function.profile_counts = Some(crate::mir::ProfileCounts { entry, cold });
+    let exit_block = function.exit(context);
+    let cold = crate::mir::cold_blocks::cold_blocks(context, function);
+    if function
+        .blocks(context)
+        .iter()
+        .all(|block| Some(*block) == exit_block || cold.contains(block))
+    {
+        function
+            .properties
+            .insert(crate::mir::FunctionProperty::Cold);
+    }
+}
+
 /// Copy a defined LLVM function into unscheduled MIR with planned state.
 pub fn llvm2mir(
     llvm: &LlvmModule,

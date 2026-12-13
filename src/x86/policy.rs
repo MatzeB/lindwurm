@@ -724,8 +724,20 @@ pub fn object_format(triple: &str) -> ObjectFormat {
 }
 
 impl X86Policy {
-    /// The policy of function `index` of the module: its attributes, and the triple and module
-    /// flags of the module's data.
+    /// The policy for a function whose every block the profile calls cold
+    /// (`FunctionProperty::Cold`): no padding (python/doc/cold_code.md).
+    pub fn cold(self) -> Self {
+        Self {
+            function_alignment: 1,
+            loop_alignment: 1,
+            small_loop_alignment: 1,
+            line_runs: false,
+            ..self
+        }
+    }
+
+    /// The policy of function `index` of the module: its attributes, whether a profile calls it
+    /// cold, and the triple and module flags of the module's data.
     pub fn for_function(module: &crate::mir::Module, index: usize) -> Result<Self, String> {
         Self::for_function_parts(
             &module.functions,
@@ -752,7 +764,8 @@ impl X86Policy {
     pub fn of_function(function: &crate::mir::MIFunction) -> Result<Self, String> {
         match &function.policy {
             Some(policy) => Ok(policy.clone()),
-            None => Self::from_attributes(function.attributes.as_deref()),
+            None => Self::from_attributes(function.attributes.as_deref())
+                .map(|policy| policy.cold_if(function)),
         }
     }
 
@@ -779,7 +792,17 @@ impl X86Policy {
             policy.shared_library = flag(b"PIC Level") && !flag(b"PIE Level");
             policy.rtlib_use_got = flag(b"RtLibUseGOT");
         }
-        Ok(policy)
+        Ok(policy.cold_if(&functions[index]))
+    }
+
+    /// [`Self::cold`] if a profile calls the function cold.
+    fn cold_if(self, function: &crate::mir::MIFunction) -> Self {
+        let property = crate::mir::FunctionProperty::Cold;
+        if function.properties.contains(&property) {
+            self.cold()
+        } else {
+            self
+        }
     }
 }
 

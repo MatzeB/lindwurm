@@ -2,6 +2,7 @@
 mod assembly_bytes;
 mod block_merging;
 mod byte_keywords;
+mod cold_blocks;
 mod debuginfo;
 mod driver;
 mod graph;
