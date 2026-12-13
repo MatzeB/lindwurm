@@ -223,17 +223,12 @@ fn owners<N: NodeKey>(
     info: &LoopInfo<N>,
     id: LoopId,
     scopes: &HashMap<LoopId, HashSet<N>>,
-    order: &[N],
 ) -> HashMap<N, Key<N>> {
     let mut result = HashMap::default();
     for member in &info.loops[id.0].members {
         match member {
             Member::Loop(inner) => {
-                for &n in order {
-                    if scopes[inner].contains(&n) {
-                        result.insert(n, Key::Loop(*inner));
-                    }
-                }
+                result.extend(scopes[inner].iter().map(|&n| (n, Key::Loop(*inner))));
             }
             Member::Node(n) => {
                 result.insert(*n, Key::Node(*n));
@@ -295,7 +290,7 @@ fn summarize<N: NodeKey>(
     let Key::Node(header) = members[0] else {
         unreachable!()
     };
-    let owners = owners(info, id, scopes, &branches.order);
+    let owners = owners(info, id, scopes);
     let mut edges: HashMap<Key<N>, Ordered<Key<N>>> =
         members.iter().map(|&m| (m, Ordered::new())).collect();
     let mut exits: HashMap<Key<N>, Ordered<N>> = HashMap::default();
@@ -665,7 +660,7 @@ fn frequencies_with_limit<N: NodeKey>(
         }
     }
 
-    let owner = owners(info, root, &scopes, &branches.order);
+    let owner = owners(info, root, &scopes);
     let members: Vec<Key<N>> = info.loops[root.0]
         .members
         .iter()
