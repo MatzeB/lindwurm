@@ -27,7 +27,7 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 
 from graph.dfs import postorder
-from ir.ir import Block, Operation, Value, successor_blocks
+from ir.ir import Block, BlockEdge, Operation, Value, successor_blocks
 from ir.mutate import invalidate_operation, replace_uses_with
 from mir.arbitrary import is_arbitrary_instance
 from mir.mifunction import MIFunction
@@ -61,6 +61,10 @@ class _Event:
 
     operation: Operation
     transfer: Transfer
+
+
+# The slots at the end of a block not visited yet.
+_NOTHING: dict[StackObject, _Number] = {}
 
 
 @dataclass(slots=True)
@@ -178,6 +182,38 @@ def _join(
     return number
 
 
+def _entry_contents(
+    numbering: _Numbering, block: Block, edges: list[BlockEdge]
+) -> dict[StackObject, _Number]:
+    """What each slot `block` needs holds at its top. A function of many
+    branches passes most slots by most joins, so the edges are compared
+    before `_join()` is asked, which returns what they agree on."""
+    needed = numbering.needed.get(block, ())
+    if not needed:
+        return {}
+    old = numbering.entries.get(block, {})
+    passed = [numbering.exits.get(edge.source, _NOTHING) for edge in edges]
+    contents: dict[StackObject, _Number] = {}
+    for slot in needed:
+        if passed:
+            number = passed[0].get(slot, _TOP)
+            for other in passed:
+                if other.get(slot, _TOP) is not number:
+                    number = _join(
+                        numbering,
+                        block,
+                        _intern(numbering, ("entry", block, slot)),
+                        tuple(slots.get(slot, _TOP) for slots in passed),
+                    )
+                    break
+        else:
+            number = _intern(numbering, ("entry", block, slot))
+        if old.get(slot, _TOP) is not number:
+            numbering.changed = True
+        contents[slot] = number
+    return contents
+
+
 def _walk(numbering: _Numbering) -> None:
     """Number every tracked value and slot once, blocks in reverse postorder."""
     numbering.joins.clear()
@@ -189,25 +225,7 @@ def _walk(numbering: _Numbering) -> None:
                 for edge in edges
             )
             _assign(numbering, argument, _join(numbering, block, argument, incoming))
-        contents: dict[StackObject, _Number] = {}
-        old = numbering.entries.get(block, {})
-        for slot in numbering.needed.get(block, ()):
-            own = _intern(numbering, ("entry", block, slot))
-            if not edges:
-                number: _Number = own
-            else:
-                number = _join(
-                    numbering,
-                    block,
-                    own,
-                    tuple(
-                        numbering.exits.get(edge.source, {}).get(slot, _TOP)
-                        for edge in edges
-                    ),
-                )
-            if old.get(slot, _TOP) is not number:
-                numbering.changed = True
-            contents[slot] = number
+        contents = _entry_contents(numbering, block, edges)
         numbering.entries[block] = dict(contents)
         for event in numbering.events.get(block, ()):
             operation, transfer = event.operation, event.transfer
