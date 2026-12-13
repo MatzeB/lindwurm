@@ -13,8 +13,13 @@ arguments `<16 x i16>`. The kinds:
 - `BINARY`: `op a, b` of the two arguments: the packs, PSADBW, PSHUFB, the
   horizontal additions and subtractions, PMULHRSW, PSIGN, PAVG, the
   per-lane shifts of AVX2 and VPERMILPS/PD by a variable control.
-- `PERMUTE`: VPERMD and VPERMPS, which take the indices (the intrinsic's
-  second argument) first.
+- `PERMUTE`: VPERMD, VPERMPS and AVX-512's of other lanes, which take the
+  indices (the intrinsic's second argument) first.
+- `TWO_TABLES`: VPERMT2B to VPERMT2PD, lanes of two vectors by the indices
+  between them, or VPERMI2*, which overwrites the indices instead of the
+  first vector.
+- `DIRECT`: the instruction `op` itself on the arguments in their order:
+  VFMADDSUB213, VDPBF16PS, VCVTNE2PS2BF16.
 - `SHIFT`: a shift of all lanes by the count in the low quadword of an XMM
   register; the 256-bit forms take their count in an XMM register too.
 - `SHIFT_IMMEDIATE`: the same by an i32: a constant is the immediate, any
@@ -40,7 +45,14 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from enum import Enum, auto
 
-from llvm_ir.types import IntegerType, Type, VectorType, typ_double, typ_float
+from llvm_ir.types import (
+    IntegerType,
+    Type,
+    VectorType,
+    typ_bfloat,
+    typ_double,
+    typ_float,
+)
 from mir.mioperation import MIOperationName
 
 from ..gen import instructions as ins
@@ -59,7 +71,8 @@ class SimdKind(Enum):
     TEST = auto()
     SCALAR_UNARY = auto()
     BINARY_IMMEDIATE = auto()
-    TERNARY = auto()
+    DIRECT = auto()
+    TWO_TABLES = auto()
 
 
 @dataclass(slots=True, frozen=True)
@@ -97,6 +110,7 @@ _AVX2 = (X86Feature.FeatureAVX2, "avx2")
 _AVX512F = (X86Feature.FeatureAVX512, "avx512f")
 _F16C = (X86Feature.FeatureF16C, "f16c")
 _AVX512BW = (X86Feature.FeatureBWI, "avx512bw")
+_VBMI = (X86Feature.FeatureVBMI, "avx512vbmi")
 _SSE = (X86Feature.FeatureSSE1, "sse")
 _FLOAT4 = VectorType(typ_float, 4)
 _DOUBLE2 = VectorType(typ_double, 2)
@@ -375,7 +389,7 @@ for _p, _element in (("ps", typ_float), ("pd", typ_double)):
         _v = _vector(_element, _bits)
         _add(
             f"fma.vfmaddsub.{_p}" + (".256" if _bits == 256 else ""),
-            SimdKind.TERNARY,
+            SimdKind.DIRECT,
             getattr(ins, f"I_VFMADDSUB213{_p.upper()}{_width}r"),
             _bits,
             (X86Feature.FeatureFMA, "fma"),
@@ -823,24 +837,96 @@ _add(
     _vector(_I32, 256),
 )
 # Lanes from anywhere in the whole vector, chosen by the indices of the
-# second operand: AVX-512's of 512 bits, bytes with VBMI.
-for _suffix, _op, _element, _index, _feature in (
-    ("qi", ins.I_VPERMBZrr, _I8, _I8, (X86Feature.FeatureVBMI, "avx512vbmi")),
-    ("hi", ins.I_VPERMWZrr, _I16, _I16, _AVX512BW),
-    ("si", ins.I_VPERMDZrr, _I32, _I32, _AVX512F),
-    ("sf", ins.I_VPERMPSZrr, typ_float, _I32, _AVX512F),
-    ("di", ins.I_VPERMQZrr, _I64, _I64, _AVX512F),
-    ("df", ins.I_VPERMPDZrr, typ_double, _I64, _AVX512F),
-):
+# second operand: AVX-512's, bytes with VBMI, the dwords of 256 bits being
+# AVX2's above. The same from two vectors, the first and the third operand.
+_EVEX_WIDTHS = ((128, "Z128"), (256, "Z256"), (512, "Z"))
+
+
+def _evex_feature(feature: tuple[X86Feature, str], bits: int) -> tuple[X86Feature, str]:
+    """`feature`, and VL below 512 bits."""
+    if bits == 512:
+        return feature
+    return feature[0] | X86Feature.FeatureVLX, f"{feature[1]} and avx512vl"
+
+
+for _bits, _width in _EVEX_WIDTHS:
+    for _one, _two, _stem, _element, _index, _feature in (
+        ("qi", "qi", "B", _I8, _I8, _VBMI),
+        ("hi", "hi", "W", _I16, _I16, _AVX512BW),
+        ("si", "d", "D", _I32, _I32, _AVX512F),
+        ("sf", "ps", "PS", typ_float, _I32, _AVX512F),
+        ("di", "q", "Q", _I64, _I64, _AVX512F),
+        ("df", "pd", "PD", typ_double, _I64, _AVX512F),
+    ):
+        _data, _indices = _vector(_element, _bits), _vector(_index, _bits)
+        _needed = _evex_feature(_feature, _bits)
+        _add(
+            f"avx512.vpermi2var.{_two}.{_bits}",
+            SimdKind.TWO_TABLES,
+            getattr(ins, f"I_VPERMT2{_stem}{_width}rr"),
+            _bits,
+            _needed,
+            _data,
+            _data,
+            _indices,
+            _data,
+        )
+        if (
+            _stem in ("B", "W")
+            or _bits == 512
+            or (_bits == 256 and _stem in ("Q", "PD"))
+        ):
+            _add(
+                f"avx512.permvar.{_one}.{_bits}",
+                SimdKind.PERMUTE,
+                getattr(ins, f"I_VPERM{_stem}{_width}rr"),
+                _bits,
+                _needed,
+                _data,
+                _data,
+                _indices,
+            )
+# BF16: `float` lanes to `bfloat` ones, of one vector and of two, the
+# second's in the lower half, and sums of products of pairs of them.
+for _bits, _width in _EVEX_WIDTHS:
+    _needed = _evex_feature((X86Feature.FeatureBF16, "avx512bf16"), _bits)
+    _floats, _bfloats = _vector(typ_float, _bits), VectorType(typ_bfloat, _bits // 16)
+    for _name, _widths in (
+        # Either spelling of 256 bits; the masked one of 128
+        # (x86/isel/masked_conversions.py) becomes the first.
+        (f"vcvtneps2bf16{_bits}", (128, 256)),
+        (f"avx512bf16.cvtneps2bf16.{_bits}", (256, 512)),
+    ):
+        if _bits in _widths:
+            _add(
+                _name,
+                SimdKind.CONVERT,
+                getattr(ins, f"I_VCVTNEPS2BF16{_width}rr"),
+                _bits,
+                _needed,
+                VectorType(typ_bfloat, max(8, _bits // 32)),
+                _floats,
+            )
     _add(
-        f"avx512.permvar.{_suffix}.512",
-        SimdKind.PERMUTE,
-        _op,
-        512,
-        _feature,
-        _vector(_element, 512),
-        _vector(_element, 512),
-        _vector(_index, 512),
+        f"avx512bf16.cvtne2ps2bf16.{_bits}",
+        SimdKind.DIRECT,
+        getattr(ins, f"I_VCVTNE2PS2BF16{_width}rr"),
+        _bits,
+        _needed,
+        _bfloats,
+        _floats,
+        _floats,
+    )
+    _add(
+        f"avx512bf16.dpbf16ps.{_bits}",
+        SimdKind.DIRECT,
+        getattr(ins, f"I_VDPBF16PS{_width}r"),
+        _bits,
+        _needed,
+        _floats,
+        _floats,
+        _bfloats,
+        _bfloats,
     )
 # Bytes of each qword of the second operand from the bit offsets the first
 # gives: `vpmultishiftqb`, which needs VBMI. The EVEX instruction of 128
@@ -850,7 +936,7 @@ _add(
     SimdKind.BINARY,
     ins.I_VPMULTISHIFTQBZ128rr,
     512,
-    (X86Feature.FeatureVBMI, "avx512vbmi"),
+    _VBMI,
     _vector(_I8, 512),
     _vector(_I8, 512),
     _vector(_I8, 512),

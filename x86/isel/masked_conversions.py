@@ -17,6 +17,10 @@ clear bit. Selection takes that form as `vcvtps2dq` of a ZMM register
 (x86/isel/_isel_simd.py), and a graph without ZMM pieces as two
 `llvm.x86.avx.cvt.ps2dq.256` (x86/isel/wide_intrinsics.py), as Clang's
 `_mm512_cvtps_epi32()` and `_mm512_cvt_roundps_epi32()` call it.
+
+`llvm.x86.avx512bf16.mask.cvtneps2bf16.128(a, src, mask)`, which Clang emits
+for `_mm_cvtneps_pbh()` too, becomes `llvm.x86.vcvtneps2bf16128(a)` and the
+select of its four low lanes; the four high ones are zero in either.
 """
 
 from __future__ import annotations
@@ -32,6 +36,7 @@ from isel.generic_build import (
     build_constant,
     build_iconst,
     build_poison,
+    build_splat,
     build_value,
     function_of,
 )
@@ -75,6 +80,14 @@ _CONVERSIONS = tuple(
 
 def masked_conversion_rule(policy: X86Policy) -> RewriteRule[RewriteContext]:
     return RewriteRule(partial(_rewrite, policy), callees=_CONVERSIONS)
+
+
+_NARROW_MASKED = "llvm.x86.avx512bf16.mask.cvtneps2bf16.128"
+_NARROW = "llvm.x86.vcvtneps2bf16128"
+
+
+def narrow_masked_bfloat_rule() -> RewriteRule[RewriteContext]:
+    return RewriteRule(_narrow_bfloat, callees=(_NARROW_MASKED,))
 
 
 def canonical_conversion(call: Operation) -> bool:
@@ -147,6 +160,62 @@ def _rewrite(policy: X86Policy, _ctx: RewriteContext, call: Operation) -> bool:
     select = g.operation(_select(call, converted, mask, passthru))
     replace_uses_with(converted, select.results[0])
     select.operands[1].set(converted)
+    return True
+
+
+def _narrow_bfloat(_ctx: RewriteContext, call: Operation) -> bool:
+    """`vcvtneps2bf16` of four lanes under a mask `<4 x i1>`."""
+    intrinsic = SIMD_INTRINSICS[_NARROW]
+    result_type = intrinsic.result
+    masks = VectorType(IntegerType(1), 4)
+    if g.call_properties(call).function_type != FunctionType(
+        result_type, (*intrinsic.arguments, result_type, masks), False
+    ):
+        raise ValueError(f"Invalid signature for {_NARROW_MASKED}")
+    source, passthru, mask = g.call_arguments(call)
+    function = function_of(call)
+    block = call.block
+    signature = FunctionType(result_type, intrinsic.arguments, False)
+    callee = declare_function(function, _NARROW, signature)
+    converted = build_call(
+        block,
+        result_type,
+        (build_constant(function, callee), source),
+        build_call_properties(
+            I_BuiltinCall,
+            {
+                "function_type": signature,
+                "num_arguments": 1,
+                "attributes": UNORDERED_ATTRIBUTES,
+            },
+        ),
+    ).results[0]
+    lanes = build_value(
+        block,
+        I_ShuffleVector,
+        VectorType(IntegerType(1), 8),
+        (
+            mask,
+            build_splat(function, masks, 1),
+            build_constant(
+                function,
+                ConstantVector(
+                    VectorType(_I32, 8), [ConstantInt(_I32, i) for i in range(8)]
+                ),
+            ),
+        ),
+        MIOperationProperties(),
+    )
+    replace_pure(
+        call,
+        build_value(
+            block,
+            I_Select,
+            result_type,
+            (lanes, converted, passthru),
+            SelectProperties(),
+        ),
+    )
     return True
 
 

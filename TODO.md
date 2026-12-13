@@ -310,10 +310,12 @@ other than C's, `fastcc`, `x86_64_sysvcc` and preserve_none are refused
 (`coldcc`, `preserve_mostcc` and `preserve_allcc` are called as C), and
 attributes such as `inreg`, `inalloca`, `preallocated` and Swift ABI
 attributes need lowering. Vectors at boundaries: those of 256 bits pass in YMM
-registers with AVX2; left are vectors split across registers (256 bits
-in XMM halves without AVX, 512 bits in two YMM with AVX2 or a ZMM with
-AVX-512F), which needs vector legalization to hand the boundary its pieces,
-vectors of 32 bytes on the stack (a 32-byte aligned outgoing area), and AVX
+registers with AVX2 and those of 512 bits in ZMM registers with AVX-512;
+left are vectors split across registers (256 bits in XMM halves without
+AVX, 512 bits in two YMM with AVX2, more than 512 bits), which needs vector
+legalization to hand the boundary its pieces, vectors of 32 bytes or more
+on the stack (an outgoing area of that alignment), masks of other than 2 to
+64 lanes of a power of two, and AVX
 without AVX2, whose graphs vector legalization does not give YMM pieces.
 `_isel_va_arg()` retrieves scalar integer/pointer/float/double/fp80 values;
 `_setup_function_arguments()` does not prune saves or guard XMM saves with AL.
@@ -520,11 +522,10 @@ unpaired bytes and shared intermediates retain individual inserts. Left:
   `movmsk` and a test would do, as LLVM combines it. Floating-point lanes
   other than float and double (`bfloat`, `x86_fp80`) still stop
   compilation in `element_bits()`. `half` is held as its bits
-  (isel/half_promotion.py, doc/x86_isel.md "Half precision") for loads,
-  stores, conversions, compares, arithmetic, selects and the SysV
-  boundary; a block argument of `half` or `<N x half>` (a `phi`) still
-  stops, and `frem`, `llvm.sqrt`, `llvm.fma` and the other math
-  intrinsics of `half` are not promoted. A `half` argument converted with
+  (isel/half_promotion.py, doc/x86_isel.md "Half precision"); left are
+  `llvm.is.fpclass`, `llvm.canonicalize` and the reductions of `half`
+  vectors, and the scalar rounding to `bfloat` with BF16, which llc does by
+  `vcvtneps2bf16`. A `half` argument converted with
   F16C goes through a general register and back (`vmovd` twice) where llc
   converts XMM0 directly. The atomics of
   `half` keep the integer conversions where F16C has instructions

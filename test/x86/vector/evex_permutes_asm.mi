@@ -1,0 +1,1011 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// The AVX-512 intrinsics that permute lanes of one or two vectors, those of
+// BF16, compression and expansion (evex_permutes.ll; cg.evex_permutes.t runs
+// it).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <16 x i8> @two_i8_128(<16 x i8>, <16 x i8>, <16 x i8>) #0
+declare <8 x i16> @two_i16_128(<8 x i16>, <8 x i16>, <8 x i16>) #0
+declare <4 x i32> @two_i32_128(<4 x i32>, <4 x i32>, <4 x i32>) #0
+declare <2 x i64> @two_i64_128(<2 x i64>, <2 x i64>, <2 x i64>) #0
+declare <4 x float> @two_float_128(<4 x float>, <4 x i32>, <4 x float>) #0
+declare <2 x double> @two_double_128(<2 x double>, <2 x i64>, <2 x double>) #0
+declare <32 x i8> @two_i8_256(<32 x i8>, <32 x i8>, <32 x i8>) #0
+declare <16 x i16> @two_i16_256(<16 x i16>, <16 x i16>, <16 x i16>) #0
+declare <8 x i32> @two_i32_256(<8 x i32>, <8 x i32>, <8 x i32>) #0
+declare <4 x i64> @two_i64_256(<4 x i64>, <4 x i64>, <4 x i64>) #0
+declare <8 x float> @two_float_256(<8 x float>, <8 x i32>, <8 x float>) #0
+declare <4 x double> @two_double_256(<4 x double>, <4 x i64>, <4 x double>) #0
+declare <64 x i8> @two_i8_512(<64 x i8>, <64 x i8>, <64 x i8>) #0
+declare <32 x i16> @two_i16_512(<32 x i16>, <32 x i16>, <32 x i16>) #0
+declare <16 x i32> @two_i32_512(<16 x i32>, <16 x i32>, <16 x i32>) #0
+declare <8 x i64> @two_i64_512(<8 x i64>, <8 x i64>, <8 x i64>) #0
+declare <16 x float> @two_float_512(<16 x float>, <16 x i32>, <16 x float>) #0
+declare <8 x double> @two_double_512(<8 x double>, <8 x i64>, <8 x double>) #0
+declare <16 x i32> @two_i32_512_load(<16 x i32>, <16 x i32>, ptr) #0
+declare <16 x i16> @two_i16_256_load(<16 x i16>, <16 x i16>, ptr) #0
+declare <16 x i32> @two_i32_512_first_live(<16 x i32>, <16 x i32>, <16 x i32>) #0
+declare <4 x double> @two_double_256_first_live(<4 x double>, <4 x i64>, <4 x double>) #0
+declare <64 x i8> @two_i8_512_first_live_load(<64 x i8>, <64 x i8>, ptr) #0
+declare <16 x float> @two_float_512_masked(<16 x float>, <16 x i32>, <16 x float>, i16) #0
+declare <16 x i8> @permute_i8_128(<16 x i8>, <16 x i8>) #0
+declare <32 x i8> @permute_i8_256(<32 x i8>, <32 x i8>) #0
+declare <8 x i16> @permute_i16_128(<8 x i16>, <8 x i16>) #0
+declare <16 x i16> @permute_i16_256(<16 x i16>, <16 x i16>) #0
+declare <16 x i16> @permute_load_i16_256(<16 x i16>, ptr) #0
+declare <4 x i64> @permute_i64_256(<4 x i64>, <4 x i64>) #0
+declare <4 x double> @permute_load_double_256(<4 x i64>, ptr) #0
+declare <8 x bfloat> @convert_128(<4 x float>) #0
+declare <8 x bfloat> @convert_256(<8 x float>) #0
+declare <16 x bfloat> @convert_512(<16 x float>) #0
+declare <8 x bfloat> @convert_load_256(ptr) #0
+declare <16 x bfloat> @convert_load_512(ptr) #0
+declare <8 x bfloat> @convert_old_name_256(<8 x float>) #0
+declare <8 x bfloat> @convert_masked_128(<4 x float>, <8 x bfloat>, <4 x i1>) #0
+declare <8 x bfloat> @convert_zeroed_128(<4 x float>, i8) #0
+declare <8 x bfloat> @convert_all_128(<4 x float>) #0
+declare <8 x bfloat> @convert_two_128(<4 x float>, <4 x float>) #0
+declare <16 x bfloat> @convert_two_256(<8 x float>, <8 x float>) #0
+declare <32 x bfloat> @convert_two_512(<16 x float>, <16 x float>) #0
+declare <32 x bfloat> @convert_two_load_512(<16 x float>, ptr) #0
+declare <4 x float> @dot_128(<4 x float>, <8 x bfloat>, <8 x bfloat>) #0
+declare <8 x float> @dot_256(<8 x float>, <16 x bfloat>, <16 x bfloat>) #0
+declare <16 x float> @dot_512(<16 x float>, <32 x bfloat>, <32 x bfloat>) #0
+declare <16 x float> @dot_512_load(<16 x float>, <32 x bfloat>, ptr) #0
+declare <8 x float> @dot_256_first_live(<8 x float>, <16 x bfloat>, <16 x bfloat>) #0
+declare <8 x double> @compressv_double_512(<8 x double>, <8 x double>, <8 x i1>) #0
+declare <8 x double> @compressc_double_512(<8 x double>, <8 x i64>) #0
+declare <16 x float> @expandv_float_512(<16 x float>, <16 x float>, <16 x i1>) #0
+declare <32 x i16> @compressv_i16_512(<32 x i16>, <32 x i16>, <32 x i1>) #0
+declare <8 x i64> @expandc_i64_512(<8 x i64>, <8 x i64>) #0
+declare <16 x bfloat> @llvm.x86.avx512bf16.cvtne2ps2bf16.256(<8 x float>, <8 x float>)
+declare <16 x bfloat> @llvm.x86.avx512bf16.cvtneps2bf16.512(<16 x float>)
+declare <16 x float> @llvm.x86.avx512.mask.expand.v16f32(<16 x float>, <16 x float>, <16 x i1>)
+declare <16 x float> @llvm.x86.avx512.vpermi2var.ps.512(<16 x float>, <16 x i32>, <16 x float>)
+declare <16 x float> @llvm.x86.avx512bf16.dpbf16ps.512(<16 x float>, <32 x bfloat>, <32 x bfloat>)
+declare <16 x i16> @llvm.x86.avx512.permvar.hi.256(<16 x i16>, <16 x i16>)
+declare <16 x i16> @llvm.x86.avx512.vpermi2var.hi.256(<16 x i16>, <16 x i16>, <16 x i16>)
+declare <16 x i32> @llvm.x86.avx512.vpermi2var.d.512(<16 x i32>, <16 x i32>, <16 x i32>)
+declare <16 x i8> @llvm.x86.avx512.permvar.qi.128(<16 x i8>, <16 x i8>)
+declare <16 x i8> @llvm.x86.avx512.vpermi2var.qi.128(<16 x i8>, <16 x i8>, <16 x i8>)
+declare <2 x double> @llvm.x86.avx512.vpermi2var.pd.128(<2 x double>, <2 x i64>, <2 x double>)
+declare <2 x i64> @llvm.x86.avx512.vpermi2var.q.128(<2 x i64>, <2 x i64>, <2 x i64>)
+declare <32 x bfloat> @llvm.x86.avx512bf16.cvtne2ps2bf16.512(<16 x float>, <16 x float>)
+declare <32 x i16> @llvm.x86.avx512.mask.compress.v32i16(<32 x i16>, <32 x i16>, <32 x i1>)
+declare <32 x i16> @llvm.x86.avx512.vpermi2var.hi.512(<32 x i16>, <32 x i16>, <32 x i16>)
+declare <32 x i8> @llvm.x86.avx512.permvar.qi.256(<32 x i8>, <32 x i8>)
+declare <32 x i8> @llvm.x86.avx512.vpermi2var.qi.256(<32 x i8>, <32 x i8>, <32 x i8>)
+declare <4 x double> @llvm.x86.avx512.permvar.df.256(<4 x double>, <4 x i64>)
+declare <4 x double> @llvm.x86.avx512.vpermi2var.pd.256(<4 x double>, <4 x i64>, <4 x double>)
+declare <4 x float> @llvm.x86.avx512.vpermi2var.ps.128(<4 x float>, <4 x i32>, <4 x float>)
+declare <4 x float> @llvm.x86.avx512bf16.dpbf16ps.128(<4 x float>, <8 x bfloat>, <8 x bfloat>)
+declare <4 x i32> @llvm.x86.avx512.vpermi2var.d.128(<4 x i32>, <4 x i32>, <4 x i32>)
+declare <4 x i64> @llvm.x86.avx512.permvar.di.256(<4 x i64>, <4 x i64>)
+declare <4 x i64> @llvm.x86.avx512.vpermi2var.q.256(<4 x i64>, <4 x i64>, <4 x i64>)
+declare <64 x i8> @llvm.x86.avx512.vpermi2var.qi.512(<64 x i8>, <64 x i8>, <64 x i8>)
+declare <8 x bfloat> @llvm.x86.avx512bf16.cvtne2ps2bf16.128(<4 x float>, <4 x float>)
+declare <8 x bfloat> @llvm.x86.avx512bf16.cvtneps2bf16.256(<8 x float>)
+declare <8 x bfloat> @llvm.x86.avx512bf16.mask.cvtneps2bf16.128(<4 x float>, <8 x bfloat>, <4 x i1>)
+declare <8 x bfloat> @llvm.x86.vcvtneps2bf16128(<4 x float>)
+declare <8 x bfloat> @llvm.x86.vcvtneps2bf16256(<8 x float>)
+declare <8 x double> @llvm.x86.avx512.mask.compress.v8f64(<8 x double>, <8 x double>, <8 x i1>)
+declare <8 x double> @llvm.x86.avx512.vpermi2var.pd.512(<8 x double>, <8 x i64>, <8 x double>)
+declare <8 x float> @llvm.x86.avx512.vpermi2var.ps.256(<8 x float>, <8 x i32>, <8 x float>)
+declare <8 x float> @llvm.x86.avx512bf16.dpbf16ps.256(<8 x float>, <16 x bfloat>, <16 x bfloat>)
+declare <8 x i16> @llvm.x86.avx512.permvar.hi.128(<8 x i16>, <8 x i16>)
+declare <8 x i16> @llvm.x86.avx512.vpermi2var.hi.128(<8 x i16>, <8 x i16>, <8 x i16>)
+declare <8 x i32> @llvm.x86.avx512.vpermi2var.d.256(<8 x i32>, <8 x i32>, <8 x i32>)
+declare <8 x i64> @llvm.x86.avx512.mask.expand.v8i64(<8 x i64>, <8 x i64>, <8 x i1>)
+declare <8 x i64> @llvm.x86.avx512.vpermi2var.q.512(<8 x i64>, <8 x i64>, <8 x i64>)
+attributes #0 = { "target-cpu"="znver4" }
+}
+g = import generic
+func @two_i8_128 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %b:llvm<<16 x i8>>, %c:llvm<<16 x i8>>):
+    %r:llvm<<16 x i8>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpermi2var.qi.128", function_type=llvm<"<16 x i8> (<16 x i8>, <16 x i8>, <16 x i8>)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<16 x i8>>):
+}
+// ```output
+// two_i8_128:
+// 	.cfi_startproc
+// 	vpermt2b	%xmm2, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_i16_128 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x i16>>, %b:llvm<<8 x i16>>, %c:llvm<<8 x i16>>):
+    %r:llvm<<8 x i16>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpermi2var.hi.128", function_type=llvm<"<8 x i16> (<8 x i16>, <8 x i16>, <8 x i16>)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<8 x i16>>):
+}
+// ```output
+// two_i16_128:
+// 	.cfi_startproc
+// 	vpermt2w	%xmm2, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_i32_128 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x i32>>, %b:llvm<<4 x i32>>, %c:llvm<<4 x i32>>):
+    %r:llvm<<4 x i32>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpermi2var.d.128", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>, <4 x i32>)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// two_i32_128:
+// 	.cfi_startproc
+// 	vpermt2d	%xmm2, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_i64_128 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<2 x i64>>, %b:llvm<<2 x i64>>, %c:llvm<<2 x i64>>):
+    %r:llvm<<2 x i64>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpermi2var.q.128", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>, <2 x i64>)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// two_i64_128:
+// 	.cfi_startproc
+// 	vpermt2q	%xmm2, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_float_128 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<4 x i32>>, %c:llvm<<4 x float>>):
+    %r:llvm<<4 x float>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpermi2var.ps.128", function_type=llvm<"<4 x float> (<4 x float>, <4 x i32>, <4 x float>)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<4 x float>>):
+}
+// ```output
+// two_float_128:
+// 	.cfi_startproc
+// 	vpermt2ps	%xmm2, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_double_128 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x i64>>, %c:llvm<<2 x double>>):
+    %r:llvm<<2 x double>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpermi2var.pd.128", function_type=llvm<"<2 x double> (<2 x double>, <2 x i64>, <2 x double>)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<2 x double>>):
+}
+// ```output
+// two_double_128:
+// 	.cfi_startproc
+// 	vpermt2pd	%xmm2, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_i8_256 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<32 x i8>>, %b:llvm<<32 x i8>>, %c:llvm<<32 x i8>>):
+    %r:llvm<<32 x i8>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpermi2var.qi.256", function_type=llvm<"<32 x i8> (<32 x i8>, <32 x i8>, <32 x i8>)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<32 x i8>>):
+}
+// ```output
+// two_i8_256:
+// 	.cfi_startproc
+// 	vpermt2b	%ymm2, %ymm1, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_i16_256 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<16 x i16>>, %b:llvm<<16 x i16>>, %c:llvm<<16 x i16>>):
+    %r:llvm<<16 x i16>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpermi2var.hi.256", function_type=llvm<"<16 x i16> (<16 x i16>, <16 x i16>, <16 x i16>)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<16 x i16>>):
+}
+// ```output
+// two_i16_256:
+// 	.cfi_startproc
+// 	vpermt2w	%ymm2, %ymm1, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_i32_256 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x i32>>, %b:llvm<<8 x i32>>, %c:llvm<<8 x i32>>):
+    %r:llvm<<8 x i32>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpermi2var.d.256", function_type=llvm<"<8 x i32> (<8 x i32>, <8 x i32>, <8 x i32>)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<8 x i32>>):
+}
+// ```output
+// two_i32_256:
+// 	.cfi_startproc
+// 	vpermt2d	%ymm2, %ymm1, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_i64_256 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x i64>>, %b:llvm<<4 x i64>>, %c:llvm<<4 x i64>>):
+    %r:llvm<<4 x i64>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpermi2var.q.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>, <4 x i64>)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<4 x i64>>):
+}
+// ```output
+// two_i64_256:
+// 	.cfi_startproc
+// 	vpermt2q	%ymm2, %ymm1, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_float_256 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<8 x i32>>, %c:llvm<<8 x float>>):
+    %r:llvm<<8 x float>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpermi2var.ps.256", function_type=llvm<"<8 x float> (<8 x float>, <8 x i32>, <8 x float>)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<8 x float>>):
+}
+// ```output
+// two_float_256:
+// 	.cfi_startproc
+// 	vpermt2ps	%ymm2, %ymm1, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_double_256 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>, %b:llvm<<4 x i64>>, %c:llvm<<4 x double>>):
+    %r:llvm<<4 x double>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpermi2var.pd.256", function_type=llvm<"<4 x double> (<4 x double>, <4 x i64>, <4 x double>)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<4 x double>>):
+}
+// ```output
+// two_double_256:
+// 	.cfi_startproc
+// 	vpermt2pd	%ymm2, %ymm1, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_i8_512 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<64 x i8>>, %b:llvm<<64 x i8>>, %c:llvm<<64 x i8>>):
+    %r:llvm<<64 x i8>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpermi2var.qi.512", function_type=llvm<"<64 x i8> (<64 x i8>, <64 x i8>, <64 x i8>)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<64 x i8>>):
+}
+// ```output
+// two_i8_512:
+// 	.cfi_startproc
+// 	vpermt2b	%zmm2, %zmm1, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_i16_512 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<32 x i16>>, %b:llvm<<32 x i16>>, %c:llvm<<32 x i16>>):
+    %r:llvm<<32 x i16>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpermi2var.hi.512", function_type=llvm<"<32 x i16> (<32 x i16>, <32 x i16>, <32 x i16>)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<32 x i16>>):
+}
+// ```output
+// two_i16_512:
+// 	.cfi_startproc
+// 	vpermt2w	%zmm2, %zmm1, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_i32_512 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<16 x i32>>, %b:llvm<<16 x i32>>, %c:llvm<<16 x i32>>):
+    %r:llvm<<16 x i32>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpermi2var.d.512", function_type=llvm<"<16 x i32> (<16 x i32>, <16 x i32>, <16 x i32>)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<16 x i32>>):
+}
+// ```output
+// two_i32_512:
+// 	.cfi_startproc
+// 	vpermt2d	%zmm2, %zmm1, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_i64_512 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x i64>>, %b:llvm<<8 x i64>>, %c:llvm<<8 x i64>>):
+    %r:llvm<<8 x i64>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpermi2var.q.512", function_type=llvm<"<8 x i64> (<8 x i64>, <8 x i64>, <8 x i64>)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<8 x i64>>):
+}
+// ```output
+// two_i64_512:
+// 	.cfi_startproc
+// 	vpermt2q	%zmm2, %zmm1, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_float_512 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<16 x float>>, %b:llvm<<16 x i32>>, %c:llvm<<16 x float>>):
+    %r:llvm<<16 x float>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpermi2var.ps.512", function_type=llvm<"<16 x float> (<16 x float>, <16 x i32>, <16 x float>)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<16 x float>>):
+}
+// ```output
+// two_float_512:
+// 	.cfi_startproc
+// 	vpermt2ps	%zmm2, %zmm1, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_double_512 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x double>>, %b:llvm<<8 x i64>>, %c:llvm<<8 x double>>):
+    %r:llvm<<8 x double>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpermi2var.pd.512", function_type=llvm<"<8 x double> (<8 x double>, <8 x i64>, <8 x double>)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<8 x double>>):
+}
+// ```output
+// two_double_512:
+// 	.cfi_startproc
+// 	vpermt2pd	%zmm2, %zmm1, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_i32_512_load {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<16 x i32>>, %b:llvm<<16 x i32>>, %p:llvm<ptr>):
+    %c:llvm<<16 x i32>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<16 x i32>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512.vpermi2var.d.512", function_type=llvm<"<16 x i32> (<16 x i32>, <16 x i32>, <16 x i32>)">] %a, %b, %c, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<16 x i32>>):
+}
+// ```output
+// two_i32_512_load:
+// 	.cfi_startproc
+// 	vpermt2d	(%rdi), %zmm1, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_i16_256_load {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<16 x i16>>, %b:llvm<<16 x i16>>, %p:llvm<ptr>):
+    %c:llvm<<16 x i16>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<16 x i16>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512.vpermi2var.hi.256", function_type=llvm<"<16 x i16> (<16 x i16>, <16 x i16>, <16 x i16>)">] %a, %b, %c, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<16 x i16>>):
+}
+// ```output
+// two_i16_256_load:
+// 	.cfi_startproc
+// 	vpermt2w	(%rdi), %ymm1, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_i32_512_first_live {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<16 x i32>>, %b:llvm<<16 x i32>>, %c:llvm<<16 x i32>>):
+    %r:llvm<<16 x i32>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpermi2var.d.512", function_type=llvm<"<16 x i32> (<16 x i32>, <16 x i32>, <16 x i32>)">] %a, %b, %c, %0
+    %s:llvm<<16 x i32>> = g.add %r, %a
+    g.return
+    > ^exit %1, %s
+  ^exit(%2:state, %3:llvm<<16 x i32>>):
+}
+// ```output
+// two_i32_512_first_live:
+// 	.cfi_startproc
+// 	vpermi2d	%zmm2, %zmm0, %zmm1
+// 	vpaddd	%zmm0, %zmm1, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_double_256_first_live {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>, %b:llvm<<4 x i64>>, %c:llvm<<4 x double>>):
+    %r:llvm<<4 x double>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpermi2var.pd.256", function_type=llvm<"<4 x double> (<4 x double>, <4 x i64>, <4 x double>)">] %a, %b, %c, %0
+    %s:llvm<<4 x double>> = g.fadd %r, %a
+    g.return
+    > ^exit %1, %s
+  ^exit(%2:state, %3:llvm<<4 x double>>):
+}
+// ```output
+// two_double_256_first_live:
+// 	.cfi_startproc
+// 	vpermi2pd	%ymm2, %ymm0, %ymm1
+// 	vaddpd	%ymm0, %ymm1, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_i8_512_first_live_load {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<64 x i8>>, %b:llvm<<64 x i8>>, %p:llvm<ptr>):
+    %c:llvm<<64 x i8>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<64 x i8>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512.vpermi2var.qi.512", function_type=llvm<"<64 x i8> (<64 x i8>, <64 x i8>, <64 x i8>)">] %a, %b, %c, %1
+    %s:llvm<<64 x i8>> = g.add %r, %a
+    g.return
+    > ^exit %2, %s
+  ^exit(%3:state, %4:llvm<<64 x i8>>):
+}
+// ```output
+// two_i8_512_first_live_load:
+// 	.cfi_startproc
+// 	vpermi2b	(%rdi), %zmm0, %zmm1
+// 	vpaddb	%zmm0, %zmm1, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_float_512_masked {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<16 x float>>, %b:llvm<<16 x i32>>, %c:llvm<<16 x float>>, %k:llvm<i16>):
+    %r:llvm<<16 x float>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpermi2var.ps.512", function_type=llvm<"<16 x float> (<16 x float>, <16 x i32>, <16 x float>)">] %a, %b, %c, %0
+    %m:llvm<<16 x i1>> = g.bitcast %k
+    %s:llvm<<16 x float>> = g.select %m, %r, %a
+    g.return
+    > ^exit %1, %s
+  ^exit(%2:state, %3:llvm<<16 x float>>):
+}
+// ```output
+// two_float_512_masked:
+// 	.cfi_startproc
+// 	vpermi2ps	%zmm2, %zmm0, %zmm1
+// 	kmovw	%edi, %k0
+// 	vpmovm2d	%k0, %zmm2
+// 	vandnps	%zmm0, %zmm2, %zmm0
+// 	vpternlogd	$234, %zmm0, %zmm2, %zmm1
+// 	vmovaps	%zmm1, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @permute_i8_128 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %b:llvm<<16 x i8>>):
+    %r:llvm<<16 x i8>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.permvar.qi.128", function_type=llvm<"<16 x i8> (<16 x i8>, <16 x i8>)">] %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<16 x i8>>):
+}
+// ```output
+// permute_i8_128:
+// 	.cfi_startproc
+// 	vpermb	%xmm0, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @permute_i8_256 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<32 x i8>>, %b:llvm<<32 x i8>>):
+    %r:llvm<<32 x i8>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.permvar.qi.256", function_type=llvm<"<32 x i8> (<32 x i8>, <32 x i8>)">] %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<32 x i8>>):
+}
+// ```output
+// permute_i8_256:
+// 	.cfi_startproc
+// 	vpermb	%ymm0, %ymm1, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @permute_i16_128 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x i16>>, %b:llvm<<8 x i16>>):
+    %r:llvm<<8 x i16>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.permvar.hi.128", function_type=llvm<"<8 x i16> (<8 x i16>, <8 x i16>)">] %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<8 x i16>>):
+}
+// ```output
+// permute_i16_128:
+// 	.cfi_startproc
+// 	vpermw	%xmm0, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @permute_i16_256 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<16 x i16>>, %b:llvm<<16 x i16>>):
+    %r:llvm<<16 x i16>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.permvar.hi.256", function_type=llvm<"<16 x i16> (<16 x i16>, <16 x i16>)">] %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<16 x i16>>):
+}
+// ```output
+// permute_i16_256:
+// 	.cfi_startproc
+// 	vpermw	%ymm0, %ymm1, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @permute_load_i16_256 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %b:llvm<<16 x i16>>, %p:llvm<ptr>):
+    %a:llvm<<16 x i16>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<16 x i16>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512.permvar.hi.256", function_type=llvm<"<16 x i16> (<16 x i16>, <16 x i16>)">] %a, %b, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<16 x i16>>):
+}
+// ```output
+// permute_load_i16_256:
+// 	.cfi_startproc
+// 	vpermw	(%rdi), %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @permute_i64_256 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x i64>>, %b:llvm<<4 x i64>>):
+    %r:llvm<<4 x i64>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.permvar.di.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<4 x i64>>):
+}
+// ```output
+// permute_i64_256:
+// 	.cfi_startproc
+// 	vpermq	%ymm0, %ymm1, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @permute_load_double_256 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %b:llvm<<4 x i64>>, %p:llvm<ptr>):
+    %a:llvm<<4 x double>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<4 x double>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512.permvar.df.256", function_type=llvm<"<4 x double> (<4 x double>, <4 x i64>)">] %a, %b, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<4 x double>>):
+}
+// ```output
+// permute_load_double_256:
+// 	.cfi_startproc
+// 	vpermpd	(%rdi), %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @convert_128 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>):
+    %r:llvm<<8 x bfloat>>, %1:state = g.builtin_call [callee_name="llvm.x86.vcvtneps2bf16128", function_type=llvm<"<8 x bfloat> (<4 x float>)">] %a, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<8 x bfloat>>):
+}
+// ```output
+// convert_128:
+// 	.cfi_startproc
+// 	vcvtneps2bf16	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @convert_256 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>):
+    %r:llvm<<8 x bfloat>>, %1:state = g.builtin_call [callee_name="llvm.x86.vcvtneps2bf16256", function_type=llvm<"<8 x bfloat> (<8 x float>)">] %a, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<8 x bfloat>>):
+}
+// ```output
+// convert_256:
+// 	.cfi_startproc
+// 	vcvtneps2bf16	%ymm0, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @convert_512 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<16 x float>>):
+    %r:llvm<<16 x bfloat>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512bf16.cvtneps2bf16.512", function_type=llvm<"<16 x bfloat> (<16 x float>)">] %a, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<16 x bfloat>>):
+}
+// ```output
+// convert_512:
+// 	.cfi_startproc
+// 	vcvtneps2bf16	%zmm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @convert_load_256 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %a:llvm<<8 x float>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<8 x bfloat>>, %2:state = g.builtin_call [callee_name="llvm.x86.vcvtneps2bf16256", function_type=llvm<"<8 x bfloat> (<8 x float>)">] %a, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<8 x bfloat>>):
+}
+// ```output
+// convert_load_256:
+// 	.cfi_startproc
+// 	vcvtneps2bf16y	(%rdi), %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @convert_load_512 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %a:llvm<<16 x float>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<16 x bfloat>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512bf16.cvtneps2bf16.512", function_type=llvm<"<16 x bfloat> (<16 x float>)">] %a, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<16 x bfloat>>):
+}
+// ```output
+// convert_load_512:
+// 	.cfi_startproc
+// 	vcvtneps2bf16	(%rdi), %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @convert_old_name_256 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>):
+    %r:llvm<<8 x bfloat>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512bf16.cvtneps2bf16.256", function_type=llvm<"<8 x bfloat> (<8 x float>)">] %a, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<8 x bfloat>>):
+}
+// ```output
+// convert_old_name_256:
+// 	.cfi_startproc
+// 	vcvtneps2bf16	%ymm0, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @convert_masked_128 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<8 x bfloat>>, %m:llvm<<4 x i1>>):
+    %r:llvm<<8 x bfloat>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512bf16.mask.cvtneps2bf16.128", function_type=llvm<"<8 x bfloat> (<4 x float>, <8 x bfloat>, <4 x i1>)">] %a, %b, %m, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<8 x bfloat>>):
+}
+// ```output
+// convert_masked_128:
+// 	.cfi_startproc
+// 	vandps	.Lconst.convert_masked_128.v128.00000001000000010000000100000001(%rip), %xmm2, %xmm2
+// 	vxorps	%xmm3, %xmm3, %xmm3
+// 	vpsubd	%xmm2, %xmm3, %xmm3
+// 	vpmovdw	%xmm3, %xmm3
+// 	vmovups	.Lconst.convert_masked_128.v128.0000000000000000ffffffffffffffff(%rip), %xmm2
+// 	vpunpcklqdq	%xmm2, %xmm3, %xmm3
+// 	vandnps	%xmm1, %xmm3, %xmm1
+// 	vcvtneps2bf16	%xmm0, %xmm0
+// 	vpternlogd	$234, %xmm1, %xmm3, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.convert_masked_128.v128.0000000000000000ffffffffffffffff:
+// 	.quad	18446744073709551615
+// 	.zero	8
+// .section	.rodata
+// .Lconst.convert_masked_128.v128.00000001000000010000000100000001:
+// 	.quad	4294967297
+// 	.quad	4294967297
+// ```
+func @convert_zeroed_128 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>, %k:llvm<i8>):
+    %1:llvm<<8 x bfloat>> = g.constant [constant="<8 x bfloat> zeroinitializer"]
+    %w:llvm<<8 x i1>> = g.bitcast %k
+    %2:llvm<<8 x i1>> = g.poison
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+    %m:llvm<<4 x i1>> = g.shuffle_vector %w, %2, %3
+    %r:llvm<<8 x bfloat>>, %4:state = g.builtin_call [callee_name="llvm.x86.avx512bf16.mask.cvtneps2bf16.128", function_type=llvm<"<8 x bfloat> (<4 x float>, <8 x bfloat>, <4 x i1>)">] %a, %1, %m, %0
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<<8 x bfloat>>):
+}
+// ```output
+// convert_zeroed_128:
+// 	.cfi_startproc
+// 	kmovb	%edi, %k0
+// 	vcvtneps2bf16	%xmm0, %xmm0
+// 	vpmovm2q	%k0, %zmm1
+// 	vextracti64x4	$0, %zmm1, %ymm1
+// 	vpcmpeqd	%ymm2, %ymm2, %ymm2
+// 	vinserti64x4	$1, %ymm2, %zmm1, %zmm1
+// 	vpmovqw	%zmm1, %xmm1
+// 	vandps	%xmm0, %xmm1, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @convert_all_128 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>):
+    %1:llvm<<8 x bfloat>> = g.poison
+    %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
+    %r:llvm<<8 x bfloat>>, %3:state = g.builtin_call [callee_name="llvm.x86.avx512bf16.mask.cvtneps2bf16.128", function_type=llvm<"<8 x bfloat> (<4 x float>, <8 x bfloat>, <4 x i1>)">] %a, %1, %2, %0
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<<8 x bfloat>>):
+}
+// ```output
+// convert_all_128:
+// 	.cfi_startproc
+// 	vcvtneps2bf16	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @convert_two_128 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<4 x float>>):
+    %r:llvm<<8 x bfloat>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512bf16.cvtne2ps2bf16.128", function_type=llvm<"<8 x bfloat> (<4 x float>, <4 x float>)">] %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<8 x bfloat>>):
+}
+// ```output
+// convert_two_128:
+// 	.cfi_startproc
+// 	vcvtne2ps2bf16	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @convert_two_256 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<8 x float>>):
+    %r:llvm<<16 x bfloat>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512bf16.cvtne2ps2bf16.256", function_type=llvm<"<16 x bfloat> (<8 x float>, <8 x float>)">] %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<16 x bfloat>>):
+}
+// ```output
+// convert_two_256:
+// 	.cfi_startproc
+// 	vcvtne2ps2bf16	%ymm1, %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @convert_two_512 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<16 x float>>, %b:llvm<<16 x float>>):
+    %r:llvm<<32 x bfloat>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512bf16.cvtne2ps2bf16.512", function_type=llvm<"<32 x bfloat> (<16 x float>, <16 x float>)">] %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<32 x bfloat>>):
+}
+// ```output
+// convert_two_512:
+// 	.cfi_startproc
+// 	vcvtne2ps2bf16	%zmm1, %zmm0, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @convert_two_load_512 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<16 x float>>, %p:llvm<ptr>):
+    %b:llvm<<16 x float>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<32 x bfloat>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512bf16.cvtne2ps2bf16.512", function_type=llvm<"<32 x bfloat> (<16 x float>, <16 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<32 x bfloat>>):
+}
+// ```output
+// convert_two_load_512:
+// 	.cfi_startproc
+// 	vcvtne2ps2bf16	(%rdi), %zmm0, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @dot_128 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<8 x bfloat>>, %c:llvm<<8 x bfloat>>):
+    %r:llvm<<4 x float>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512bf16.dpbf16ps.128", function_type=llvm<"<4 x float> (<4 x float>, <8 x bfloat>, <8 x bfloat>)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<4 x float>>):
+}
+// ```output
+// dot_128:
+// 	.cfi_startproc
+// 	vdpbf16ps	%xmm2, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @dot_256 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<16 x bfloat>>, %c:llvm<<16 x bfloat>>):
+    %r:llvm<<8 x float>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512bf16.dpbf16ps.256", function_type=llvm<"<8 x float> (<8 x float>, <16 x bfloat>, <16 x bfloat>)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<8 x float>>):
+}
+// ```output
+// dot_256:
+// 	.cfi_startproc
+// 	vdpbf16ps	%ymm2, %ymm1, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @dot_512 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<16 x float>>, %b:llvm<<32 x bfloat>>, %c:llvm<<32 x bfloat>>):
+    %r:llvm<<16 x float>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512bf16.dpbf16ps.512", function_type=llvm<"<16 x float> (<16 x float>, <32 x bfloat>, <32 x bfloat>)">] %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<16 x float>>):
+}
+// ```output
+// dot_512:
+// 	.cfi_startproc
+// 	vdpbf16ps	%zmm2, %zmm1, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @dot_512_load {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<16 x float>>, %b:llvm<<32 x bfloat>>, %p:llvm<ptr>):
+    %c:llvm<<32 x bfloat>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<16 x float>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512bf16.dpbf16ps.512", function_type=llvm<"<16 x float> (<16 x float>, <32 x bfloat>, <32 x bfloat>)">] %a, %b, %c, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<16 x float>>):
+}
+// ```output
+// dot_512_load:
+// 	.cfi_startproc
+// 	vdpbf16ps	(%rdi), %zmm1, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @dot_256_first_live {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<16 x bfloat>>, %c:llvm<<16 x bfloat>>):
+    %r:llvm<<8 x float>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512bf16.dpbf16ps.256", function_type=llvm<"<8 x float> (<8 x float>, <16 x bfloat>, <16 x bfloat>)">] %a, %b, %c, %0
+    %s:llvm<<8 x float>> = g.fadd %r, %a
+    g.return
+    > ^exit %1, %s
+  ^exit(%2:state, %3:llvm<<8 x float>>):
+}
+// ```output
+// dot_256_first_live:
+// 	.cfi_startproc
+// 	vmovaps	%ymm0, %ymm3
+// 	vdpbf16ps	%ymm2, %ymm1, %ymm3
+// 	vaddps	%ymm0, %ymm3, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @compressv_double_512 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x double>>, %b:llvm<<8 x double>>, %m:llvm<<8 x i1>>):
+    %r:llvm<<8 x double>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.mask.compress.v8f64", function_type=llvm<"<8 x double> (<8 x double>, <8 x double>, <8 x i1>)">] %a, %b, %m, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<8 x double>>):
+}
+// ```output
+// compressv_double_512:
+// 	.cfi_startproc
+// 	vandps	.Lconst.compressv_double_512.v128.00010001000100010001000100010001(%rip), %xmm2, %xmm2
+// 	vxorps	%xmm3, %xmm3, %xmm3
+// 	vpsubw	%xmm2, %xmm3, %xmm3
+// 	vpmovsxwq	%xmm3, %zmm2
+// 	vpmovq2m	%zmm2, %k1
+// 	vcompresspd	%zmm0, %zmm1 {%k1}
+// 	vmovaps	%zmm1, %zmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.compressv_double_512.v128.00010001000100010001000100010001:
+// 	.quad	281479271743489
+// 	.quad	281479271743489
+// ```
+func @compressc_double_512 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x double>>, %b:llvm<<8 x i64>>):
+    %1:llvm<<8 x i64>> = g.constant [constant="<8 x i64> zeroinitializer"]
+    %m:llvm<<8 x i1>> = g.icmp [pred=$g.sgt] %b, %1
+    %r:llvm<<8 x double>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512.mask.compress.v8f64", function_type=llvm<"<8 x double> (<8 x double>, <8 x double>, <8 x i1>)">] %a, %a, %m, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<8 x double>>):
+}
+// ```output
+// compressc_double_512:
+// 	.cfi_startproc
+// 	vpxord	%zmm2, %zmm2, %zmm2
+// 	vpcmpq	$6, %zmm2, %zmm1, %k1
+// 	vcompresspd	%zmm0, %zmm0 {%k1}
+// 	retq
+// 	.cfi_endproc
+// ```
+func @expandv_float_512 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<16 x float>>, %b:llvm<<16 x float>>, %m:llvm<<16 x i1>>):
+    %r:llvm<<16 x float>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.mask.expand.v16f32", function_type=llvm<"<16 x float> (<16 x float>, <16 x float>, <16 x i1>)">] %a, %b, %m, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<16 x float>>):
+}
+// ```output
+// expandv_float_512:
+// 	.cfi_startproc
+// 	vandps	.Lconst.expandv_float_512.v128.01010101010101010101010101010101(%rip), %xmm2, %xmm2
+// 	vxorps	%xmm3, %xmm3, %xmm3
+// 	vpsubb	%xmm2, %xmm3, %xmm3
+// 	vpmovsxbd	%xmm3, %zmm2
+// 	vpmovd2m	%zmm2, %k1
+// 	vexpandps	%zmm0, %zmm1 {%k1}
+// 	vmovaps	%zmm1, %zmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.expandv_float_512.v128.01010101010101010101010101010101:
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// ```
+func @compressv_i16_512 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<32 x i16>>, %b:llvm<<32 x i16>>, %m:llvm<<32 x i1>>):
+    %r:llvm<<32 x i16>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.mask.compress.v32i16", function_type=llvm<"<32 x i16> (<32 x i16>, <32 x i16>, <32 x i1>)">] %a, %b, %m, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<32 x i16>>):
+}
+// ```output
+// compressv_i16_512:
+// 	.cfi_startproc
+// 	vandps	.Lconst.compressv_i16_512.v256.0101010101010101010101010101010101010101010101010101010101010101(%rip), %ymm2, %ymm2
+// 	vxorps	%ymm3, %ymm3, %ymm3
+// 	vpsubb	%ymm2, %ymm3, %ymm3
+// 	vpmovsxbw	%ymm3, %zmm2
+// 	vpmovw2m	%zmm2, %k1
+// 	vpcompressw	%zmm0, %zmm1 {%k1}
+// 	vmovaps	%zmm1, %zmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.compressv_i16_512.v256.0101010101010101010101010101010101010101010101010101010101010101:
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// ```
+func @expandc_i64_512 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x i64>>, %b:llvm<<8 x i64>>):
+    %1:llvm<<8 x i64>> = g.constant [constant="<8 x i64> zeroinitializer"]
+    %m:llvm<<8 x i1>> = g.icmp [pred=$g.sgt] %b, %1
+    %r:llvm<<8 x i64>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512.mask.expand.v8i64", function_type=llvm<"<8 x i64> (<8 x i64>, <8 x i64>, <8 x i1>)">] %a, %a, %m, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<8 x i64>>):
+}
+// ```output
+// expandc_i64_512:
+// 	.cfi_startproc
+// 	vpxord	%zmm2, %zmm2, %zmm2
+// 	vpcmpq	$6, %zmm2, %zmm1, %k1
+// 	vpexpandq	%zmm0, %zmm0 {%k1}
+// 	retq
+// 	.cfi_endproc
+// ```

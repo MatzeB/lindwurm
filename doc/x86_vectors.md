@@ -1134,9 +1134,30 @@ its graph takes into those of their width, and the choice of the pieces
 counts a PMADDWD of ZMM registers as one YMM graphs can split. A graph
 with a target intrinsic of 512 bits that may take ZMM pieces takes them
 whatever they cost, one with one of 256 bits YMM pieces, so that only a
-graph that cannot narrows its intrinsics. PAQ8p's `Mixer::p` so takes
+graph that cannot narrows its intrinsics (but see "Graphs that need ZMM
+registers"). PAQ8p's `Mixer::p` so takes
 `vpmaddwd` of ZMM registers on Zen 4, and two of YMM registers where the
 CPU prefers them.
+
+### Graphs that need ZMM registers
+
+Some graphs only ZMM pieces can hold: one with a 512-bit vector as an
+argument or result of the function or of a call, which lives in a ZMM
+register, and one with a target intrinsic of 512 bits that has no narrower
+form, as `vpermt2ps` and `vcompressps`, which move lanes across the whole
+register (`_whole_zmm_intrinsic()`). Such a graph takes them whatever they
+cost and also where one of its other operations has no ZMM form: that
+operation then works on chunks (`narrow_lanes()`), of 256 bits where it
+has a YMM form, else of 128 bits, which `vextracti64x4` and
+`vextracti32x4` take out of the register and their insertions put
+together, as LLVM's lowering splits such an operation. A shuffle without a
+ZMM form works on 128-bit chunks, since it moves lanes between halves.
+Without such a need, one operation that has no ZMM form still keeps its
+graph to YMM pieces.
+
+The width LLVM requires is unlimited for a function without the
+`min-legal-vector-width` attribute, which Clang always writes: its
+512-bit vectors are legal even where the tuning prefers 256 bits.
 
 ### Mask registers
 

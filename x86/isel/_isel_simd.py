@@ -12,7 +12,10 @@ compare a branch or select reads as those flags (`_setcc_source()`).
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ir.ir import Block, Operation, Value
+from isel import generic_ops
 from isel import matchers as g
 from isel.isel import isel_map_state, isel_parent
 from mir.mioperation import MIOperationName, new_mi_operation
@@ -32,9 +35,19 @@ from .isel_context import X86ISel
 from .masked_conversions import canonical_conversion
 from .simd_intrinsics import SIMD_INTRINSICS, SimdIntrinsic, SimdKind
 
+# The intrinsics that AVX-NE-CONVERT has a VEX form of.
+_VEX_FORMS = {
+    "llvm.x86.vcvtneps2bf16128": ins.I_VCVTNEPS2BF16rr,
+    "llvm.x86.vcvtneps2bf16256": ins.I_VCVTNEPS2BF16Yrr,
+}
+
 
 def _check(ctx: X86ISel, call: Operation, name: str) -> SimdIntrinsic:
     intrinsic = SIMD_INTRINSICS[name]
+    if name in _VEX_FORMS and intrinsic.feature not in ctx.policy.features:
+        intrinsic = replace(
+            intrinsic, op=_VEX_FORMS[name], feature=X86Feature.FeatureAVXNECONVERT
+        )
     if intrinsic.feature not in ctx.policy.features:
         raise ValueError(f"{name} requires the {intrinsic.spelling} target feature")
     function_type = g.call_properties(call).function_type
@@ -84,14 +97,15 @@ def select_simd_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value:
         isel._isel_address_op(ctx, operation, op.OP_src, address)
         isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
         return add_reg_res(operation, op.RES_dst)
-    if kind is SimdKind.TERNARY:
-        # The 213 form: the first operand times the second, with the third.
-        operation = new_mi_operation(op, block)
-        for spec, value in zip(
-            (op.OP_src1, op.OP_src2, op.OP_src3), arguments, strict=True
-        ):
-            isel._isel_reg_op(ctx, operation, spec, value)
-        return add_reg_res(operation, op.RES_dst)
+    if kind is SimdKind.DIRECT:
+        return _direct(ctx, call, op, tuple(arguments))
+    if kind is SimdKind.TWO_TABLES:
+        first, indices, second = arguments
+        if len(g.data_uses(first)) > 1 and len(g.data_uses(indices)) == 1:
+            # Only the indices die here: overwrite them.
+            op = _OVERWRITE_INDICES[op]
+            return _direct(ctx, call, op, (indices, first, second))
+        return _direct(ctx, call, op, (first, indices, second))
     if kind is SimdKind.SCALAR_UNARY:
         (a,) = arguments
         return _binary(ctx, block, op, a, a)
@@ -152,6 +166,40 @@ def select_simd_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value:
     return isel._setcc(ctx, block, flags, intrinsic.condition)
 
 
+def _direct(
+    ctx: X86ISel, call: Operation, op: MIOperationName, sources: tuple[Value, ...]
+) -> Value:
+    """`op` of the `sources` in this order, the first of three the one it
+    overwrites. A load of the last that only `call` reads, maybe as other
+    lanes (`bfloat` ones load as their bits), is the memory operand."""
+    block = isel_parent(ctx, call)
+    last = sources[-1]
+    while (
+        g.matches(last, generic_ops.I_BitCast)
+        and len(last.uses) == 1
+        and last not in ctx.value_map
+    ):
+        (last,) = g.data_inputs(g.operation(last))
+    match = _foldable_load(
+        ctx, last, hoist_consumer=call, hoist_inputs=(*sources[:-1], last)
+    )
+    if match is not None:
+        op = _DIRECT_MEMORY[op]
+    operation = new_mi_operation(op, block)
+    specs = (op.OP_src1, op.OP_src2, *((op.OP_src3,) if len(sources) == 3 else ()))
+    if match is None:
+        for spec, value in zip(specs, sources, strict=True):
+            isel._isel_reg_op(ctx, operation, spec, value)
+        return add_reg_res(operation, op.RES_dst)
+    load, address = match
+    isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, load))
+    for spec, value in zip(specs[:-1], sources[:-1], strict=True):
+        isel._isel_reg_op(ctx, operation, spec, value)
+    isel._isel_address_op(ctx, operation, specs[-1], address)
+    isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
+    return add_reg_res(operation, op.RES_dst)
+
+
 def _compare_scalar(
     ctx: X86ISel,
     block: Block,
@@ -175,18 +223,6 @@ def _compare_scalar(
     return add_reg_res(operation, op.RES_dst)
 
 
-_PERMUTE_MEMORY = {
-    ins.I_VPERMDYrr: ins.I_VPERMDYrm,
-    ins.I_VPERMPSYrr: ins.I_VPERMPSYrm,
-    ins.I_VPERMBZrr: ins.I_VPERMBZrm,
-    ins.I_VPERMWZrr: ins.I_VPERMWZrm,
-    ins.I_VPERMDZrr: ins.I_VPERMDZrm,
-    ins.I_VPERMPSZrr: ins.I_VPERMPSZrm,
-    ins.I_VPERMQZrr: ins.I_VPERMQZrm,
-    ins.I_VPERMPDZrr: ins.I_VPERMPDZrm,
-}
-
-
 def _memory_form(op: MIOperationName) -> MIOperationName | None:
     """The form of the conversion `op` that reads its source from memory:
     `rr` becomes `rm`, `r` becomes `m`. VCVTPH2PS reads only the half of
@@ -198,11 +234,30 @@ def _memory_form(op: MIOperationName) -> MIOperationName | None:
     return getattr(ins, f"I_{memory}", None)
 
 
-_CONVERT_MEMORY = {
-    intrinsic.op: memory
-    for intrinsic in SIMD_INTRINSICS.values()
-    if intrinsic.kind is SimdKind.CONVERT
-    and (memory := _memory_form(intrinsic.op)) is not None
+def _memory_forms(kind: SimdKind) -> dict[MIOperationName, MIOperationName]:
+    return {
+        intrinsic.op: memory
+        for intrinsic in SIMD_INTRINSICS.values()
+        if intrinsic.kind is kind and (memory := _memory_form(intrinsic.op)) is not None
+    }
+
+
+_CONVERT_MEMORY = _memory_forms(SimdKind.CONVERT) | {
+    op: memory for op in _VEX_FORMS.values() if (memory := _memory_form(op)) is not None
+}
+_PERMUTE_MEMORY = _memory_forms(SimdKind.PERMUTE)
+# VPERMI2* for VPERMT2*.
+_OVERWRITE_INDICES: dict[MIOperationName, MIOperationName] = {
+    op: getattr(ins, f"I_{op.name.rsplit('.', 1)[-1].replace('VPERMT2', 'VPERMI2')}")
+    for op in _memory_forms(SimdKind.TWO_TABLES)
+}
+_DIRECT_MEMORY = {
+    **_memory_forms(SimdKind.DIRECT),
+    **{
+        op: memory
+        for op in (*_OVERWRITE_INDICES, *_OVERWRITE_INDICES.values())
+        if (memory := _memory_form(op)) is not None
+    },
 }
 
 

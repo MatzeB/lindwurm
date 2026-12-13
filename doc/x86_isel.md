@@ -2395,17 +2395,27 @@ compares the two values extended to `float`, which holds every `half`
 exactly. `fadd`, `fsub`, `fmul` and `fdiv` compute in `float` and round
 back after each operation, as llc: `float` has more than twice the
 precision plus two bits, so the double rounding is exact. `fneg` flips the
-sign bit, and a `select` chooses between bits. `fptrunc` of a `double`
+sign bit, `fabs` and `copysign` mask it, and a `select` chooses between
+bits. `frem`, `sqrt`, the roundings, minima, maxima and the other math
+intrinsics of `_THROUGH_FLOAT` compute in `float` too; `fmuladd` is the
+two operations, each rounded, and `fma` computes in `double`, whose one
+rounding back is the right one. `fptosi`, `fptoui`, `sitofp` and `uitofp`
+convert through `float`, as llc. `fptrunc` of a `double`
 converts directly, since rounding twice through `float` can differ. An
-`fpext` of a constant folds. The vector checks that follow then never meet
+`fpext` of a constant folds. `extractelement` and `insertelement` move
+lanes of words. The vector checks that follow then never meet
 a `half` lane. Arguments, returns and block arguments keep their type; a
-block argument of `half` (a `phi`) still stops selection.
+block argument of `half` is an XMM register, as the argument of a function
+is.
 
 The SysV calling convention (x86/calling_convention.py) passes `half` and
 `bfloat` as SSE scalars, their bits in the low 16 bits of an XMM register,
 and vectors of them as the vectors of their width, `<8 x half>` in one XMM
 register and `<16 x half>` in a YMM one, as llc. A bitcast between the i16
-bits and the `half` argument or result is a `movd`.
+bits and the `half` argument or result is a `movd`, except where the bits
+are lane 0 of an XMM vector or become that of an undefined one: the
+register is forwarded (`low_word()` in x86/isel/_isel_vectors.py), so that
+a `half` inserted, broadcast or extracted takes no general register.
 
 The conversions are the target's choice (`HalfConversions`). Without F16C
 they are compiler-rt's `__extendhfsf2` and `__truncsfhf2`, called with the
@@ -2932,13 +2942,20 @@ this hook.
   integers is SysV's SSE class: one XMM register, the next floating-point
   one, as argument and as result (`<2 x float>` in the low half), and past
   `xmm7` a 16-byte stack slot of that alignment. With AVX a vector of 17 to
-  32 bytes takes a YMM register the same way, and returns in YMM0. As in
+  32 bytes takes a YMM register the same way, and returns in YMM0, and one
+  of 33 to 64 bytes a ZMM register where LLVM makes 512-bit vectors legal
+  (`zmm_registers()`). As in
   LLVM the function's own features decide, whatever the other side's are:
   a caller without AVX passes such a vector in XMM halves, and an AVX
   callee expects it in a YMM register, which llc does not reconcile
-  either. Here, the halves without AVX, a vector wider than 32 bytes and
-  one of 32 bytes on the stack, which needs a 32-byte aligned area, are
-  rejected. A call
+  either. Here, the halves of a vector wider than the registers and
+  a vector of 32 bytes or more on the stack, which needs an area aligned to
+  its size, are rejected. A mask `<N x i1>` of 2 to 64 lanes passes and
+  returns as the vector of lanes that fill an XMM register, bytes at least
+  (`promoted_mask()`), of whose lanes only the lowest bit counts; the
+  boundary converts it before vector legalization
+  (`_promote_boundary_masks()` in x86/isel/vector_legalize.py). Its 64
+  lanes need AVX-512BW, without which LLVM passes 64 scalars. A call
   clobbers caller-saved
   general-purpose registers, EFLAGS and all XMM registers; callee-saved
   registers are preserved.
