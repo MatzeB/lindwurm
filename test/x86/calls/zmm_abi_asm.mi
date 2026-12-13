@@ -118,238 +118,234 @@ func @fma_half {
 // 	subq	$488, %rsp
 // 	.cfi_def_cfa_offset 496
 // 	vxorps	%xmm3, %xmm3, %xmm3
-// 	vextracti32x4	$0, %zmm0, %xmm4
-// 	vmovd	%xmm4, %eax
+// 	vmovd	%xmm0, %eax
+// 	vmovd	%eax, %xmm4
+// 	vcvtph2ps	%xmm4, %xmm4
+// 	vinsertps	$0, %xmm4, %xmm3, %xmm4
+// 	vpextrw	$1, %xmm0, %eax
+// 	vmovd	%eax, %xmm5
+// 	vcvtph2ps	%xmm5, %xmm5
+// 	vinsertps	$16, %xmm5, %xmm4, %xmm4
+// 	vpextrw	$2, %xmm0, %eax
+// 	vmovd	%eax, %xmm5
+// 	vcvtph2ps	%xmm5, %xmm5
+// 	vinsertps	$32, %xmm5, %xmm4, %xmm4
+// 	vpextrw	$3, %xmm0, %eax
+// 	vmovd	%eax, %xmm5
+// 	vcvtph2ps	%xmm5, %xmm5
+// 	vinsertps	$48, %xmm5, %xmm4, %xmm4
+// 	vpextrw	$4, %xmm0, %eax
 // 	vmovd	%eax, %xmm5
 // 	vcvtph2ps	%xmm5, %xmm5
 // 	vinsertps	$0, %xmm5, %xmm3, %xmm5
-// 	vpextrw	$1, %xmm4, %eax
+// 	vpextrw	$5, %xmm0, %eax
 // 	vmovd	%eax, %xmm6
 // 	vcvtph2ps	%xmm6, %xmm6
 // 	vinsertps	$16, %xmm6, %xmm5, %xmm5
-// 	vpextrw	$2, %xmm4, %eax
+// 	vpextrw	$6, %xmm0, %eax
 // 	vmovd	%eax, %xmm6
 // 	vcvtph2ps	%xmm6, %xmm6
 // 	vinsertps	$32, %xmm6, %xmm5, %xmm5
-// 	vpextrw	$3, %xmm4, %eax
+// 	vpextrw	$7, %xmm0, %eax
 // 	vmovd	%eax, %xmm6
 // 	vcvtph2ps	%xmm6, %xmm6
 // 	vinsertps	$48, %xmm6, %xmm5, %xmm5
-// 	vpextrw	$4, %xmm4, %eax
+// 	vinserti32x4	$1, %xmm5, %zmm4, %zmm4
+// 	vextracti32x4	$1, %zmm0, %xmm5
+// 	vmovd	%xmm5, %eax
 // 	vmovd	%eax, %xmm6
 // 	vcvtph2ps	%xmm6, %xmm6
 // 	vinsertps	$0, %xmm6, %xmm3, %xmm6
-// 	vpextrw	$5, %xmm4, %eax
+// 	vpextrw	$1, %xmm5, %eax
 // 	vmovd	%eax, %xmm7
 // 	vcvtph2ps	%xmm7, %xmm7
 // 	vinsertps	$16, %xmm7, %xmm6, %xmm6
-// 	vpextrw	$6, %xmm4, %eax
+// 	vpextrw	$2, %xmm5, %eax
 // 	vmovd	%eax, %xmm7
 // 	vcvtph2ps	%xmm7, %xmm7
 // 	vinsertps	$32, %xmm7, %xmm6, %xmm6
-// 	vpextrw	$7, %xmm4, %eax
-// 	vmovd	%eax, %xmm4
-// 	vcvtph2ps	%xmm4, %xmm4
-// 	vinsertps	$48, %xmm4, %xmm6, %xmm6
-// 	vinserti32x4	$1, %xmm6, %zmm5, %zmm5
-// 	vextracti32x4	$1, %zmm0, %xmm4
-// 	vmovd	%xmm4, %eax
-// 	vmovd	%eax, %xmm6
-// 	vcvtph2ps	%xmm6, %xmm6
-// 	vinsertps	$0, %xmm6, %xmm3, %xmm6
-// 	vpextrw	$1, %xmm4, %eax
-// 	vmovd	%eax, %xmm7
-// 	vcvtph2ps	%xmm7, %xmm7
-// 	vinsertps	$16, %xmm7, %xmm6, %xmm6
-// 	vpextrw	$2, %xmm4, %eax
-// 	vmovd	%eax, %xmm7
-// 	vcvtph2ps	%xmm7, %xmm7
-// 	vinsertps	$32, %xmm7, %xmm6, %xmm6
-// 	vpextrw	$3, %xmm4, %eax
+// 	vpextrw	$3, %xmm5, %eax
 // 	vmovd	%eax, %xmm7
 // 	vcvtph2ps	%xmm7, %xmm7
 // 	vinsertps	$48, %xmm7, %xmm6, %xmm6
-// 	vinserti32x4	$2, %xmm6, %zmm5, %zmm5
-// 	vpextrw	$4, %xmm4, %eax
+// 	vinserti32x4	$2, %xmm6, %zmm4, %zmm4
+// 	vpextrw	$4, %xmm5, %eax
 // 	vmovd	%eax, %xmm6
 // 	vcvtph2ps	%xmm6, %xmm6
 // 	vinsertps	$0, %xmm6, %xmm3, %xmm6
-// 	vpextrw	$5, %xmm4, %eax
+// 	vpextrw	$5, %xmm5, %eax
 // 	vmovd	%eax, %xmm7
 // 	vcvtph2ps	%xmm7, %xmm7
 // 	vinsertps	$16, %xmm7, %xmm6, %xmm6
-// 	vpextrw	$6, %xmm4, %eax
+// 	vpextrw	$6, %xmm5, %eax
 // 	vmovd	%eax, %xmm7
 // 	vcvtph2ps	%xmm7, %xmm7
 // 	vinsertps	$32, %xmm7, %xmm6, %xmm6
-// 	vpextrw	$7, %xmm4, %eax
-// 	vmovd	%eax, %xmm4
-// 	vcvtph2ps	%xmm4, %xmm4
-// 	vinsertps	$48, %xmm4, %xmm6, %xmm6
-// 	vinserti32x4	$3, %xmm6, %zmm5, %zmm4
+// 	vpextrw	$7, %xmm5, %eax
+// 	vmovd	%eax, %xmm5
+// 	vcvtph2ps	%xmm5, %xmm5
+// 	vinsertps	$48, %xmm5, %xmm6, %xmm6
+// 	vinserti32x4	$3, %xmm6, %zmm4, %zmm4
 // 	vextracti64x4	$0, %zmm4, %ymm5
 // 	vcvtps2pd	%ymm5, %zmm5
-// 	vextracti32x4	$0, %zmm1, %xmm6
-// 	vmovd	%xmm6, %eax
+// 	vmovd	%xmm1, %eax
+// 	vmovd	%eax, %xmm6
+// 	vcvtph2ps	%xmm6, %xmm6
+// 	vinsertps	$0, %xmm6, %xmm3, %xmm6
+// 	vpextrw	$1, %xmm1, %eax
+// 	vmovd	%eax, %xmm7
+// 	vcvtph2ps	%xmm7, %xmm7
+// 	vinsertps	$16, %xmm7, %xmm6, %xmm6
+// 	vpextrw	$2, %xmm1, %eax
+// 	vmovd	%eax, %xmm7
+// 	vcvtph2ps	%xmm7, %xmm7
+// 	vinsertps	$32, %xmm7, %xmm6, %xmm6
+// 	vpextrw	$3, %xmm1, %eax
+// 	vmovd	%eax, %xmm7
+// 	vcvtph2ps	%xmm7, %xmm7
+// 	vinsertps	$48, %xmm7, %xmm6, %xmm6
+// 	vpextrw	$4, %xmm1, %eax
 // 	vmovd	%eax, %xmm7
 // 	vcvtph2ps	%xmm7, %xmm7
 // 	vinsertps	$0, %xmm7, %xmm3, %xmm7
-// 	vpextrw	$1, %xmm6, %eax
+// 	vpextrw	$5, %xmm1, %eax
 // 	vmovd	%eax, %xmm8
 // 	vcvtph2ps	%xmm8, %xmm8
 // 	vinsertps	$16, %xmm8, %xmm7, %xmm7
-// 	vpextrw	$2, %xmm6, %eax
+// 	vpextrw	$6, %xmm1, %eax
 // 	vmovd	%eax, %xmm8
 // 	vcvtph2ps	%xmm8, %xmm8
 // 	vinsertps	$32, %xmm8, %xmm7, %xmm7
-// 	vpextrw	$3, %xmm6, %eax
+// 	vpextrw	$7, %xmm1, %eax
 // 	vmovd	%eax, %xmm8
 // 	vcvtph2ps	%xmm8, %xmm8
 // 	vinsertps	$48, %xmm8, %xmm7, %xmm7
-// 	vpextrw	$4, %xmm6, %eax
+// 	vinserti32x4	$1, %xmm7, %zmm6, %zmm6
+// 	vextracti32x4	$1, %zmm1, %xmm7
+// 	vmovd	%xmm7, %eax
 // 	vmovd	%eax, %xmm8
 // 	vcvtph2ps	%xmm8, %xmm8
 // 	vinsertps	$0, %xmm8, %xmm3, %xmm8
-// 	vpextrw	$5, %xmm6, %eax
+// 	vpextrw	$1, %xmm7, %eax
 // 	vmovd	%eax, %xmm9
 // 	vcvtph2ps	%xmm9, %xmm9
 // 	vinsertps	$16, %xmm9, %xmm8, %xmm8
-// 	vpextrw	$6, %xmm6, %eax
+// 	vpextrw	$2, %xmm7, %eax
 // 	vmovd	%eax, %xmm9
 // 	vcvtph2ps	%xmm9, %xmm9
 // 	vinsertps	$32, %xmm9, %xmm8, %xmm8
-// 	vpextrw	$7, %xmm6, %eax
-// 	vmovd	%eax, %xmm6
-// 	vcvtph2ps	%xmm6, %xmm6
-// 	vinsertps	$48, %xmm6, %xmm8, %xmm8
-// 	vinserti32x4	$1, %xmm8, %zmm7, %zmm7
-// 	vextracti32x4	$1, %zmm1, %xmm6
-// 	vmovd	%xmm6, %eax
-// 	vmovd	%eax, %xmm8
-// 	vcvtph2ps	%xmm8, %xmm8
-// 	vinsertps	$0, %xmm8, %xmm3, %xmm8
-// 	vpextrw	$1, %xmm6, %eax
-// 	vmovd	%eax, %xmm9
-// 	vcvtph2ps	%xmm9, %xmm9
-// 	vinsertps	$16, %xmm9, %xmm8, %xmm8
-// 	vpextrw	$2, %xmm6, %eax
-// 	vmovd	%eax, %xmm9
-// 	vcvtph2ps	%xmm9, %xmm9
-// 	vinsertps	$32, %xmm9, %xmm8, %xmm8
-// 	vpextrw	$3, %xmm6, %eax
+// 	vpextrw	$3, %xmm7, %eax
 // 	vmovd	%eax, %xmm9
 // 	vcvtph2ps	%xmm9, %xmm9
 // 	vinsertps	$48, %xmm9, %xmm8, %xmm8
-// 	vinserti32x4	$2, %xmm8, %zmm7, %zmm7
-// 	vpextrw	$4, %xmm6, %eax
+// 	vinserti32x4	$2, %xmm8, %zmm6, %zmm6
+// 	vpextrw	$4, %xmm7, %eax
 // 	vmovd	%eax, %xmm8
 // 	vcvtph2ps	%xmm8, %xmm8
 // 	vinsertps	$0, %xmm8, %xmm3, %xmm8
-// 	vpextrw	$5, %xmm6, %eax
+// 	vpextrw	$5, %xmm7, %eax
 // 	vmovd	%eax, %xmm9
 // 	vcvtph2ps	%xmm9, %xmm9
 // 	vinsertps	$16, %xmm9, %xmm8, %xmm8
-// 	vpextrw	$6, %xmm6, %eax
+// 	vpextrw	$6, %xmm7, %eax
 // 	vmovd	%eax, %xmm9
 // 	vcvtph2ps	%xmm9, %xmm9
 // 	vinsertps	$32, %xmm9, %xmm8, %xmm8
-// 	vpextrw	$7, %xmm6, %eax
-// 	vmovd	%eax, %xmm6
-// 	vcvtph2ps	%xmm6, %xmm6
-// 	vinsertps	$48, %xmm6, %xmm8, %xmm8
-// 	vinserti32x4	$3, %xmm8, %zmm7, %zmm6
+// 	vpextrw	$7, %xmm7, %eax
+// 	vmovd	%eax, %xmm7
+// 	vcvtph2ps	%xmm7, %xmm7
+// 	vinsertps	$48, %xmm7, %xmm8, %xmm8
+// 	vinserti32x4	$3, %xmm8, %zmm6, %zmm6
 // 	vextracti64x4	$0, %zmm6, %ymm7
 // 	vcvtps2pd	%ymm7, %zmm7
-// 	vextracti32x4	$0, %zmm2, %xmm8
-// 	vmovd	%xmm8, %eax
+// 	vmovd	%xmm2, %eax
+// 	vmovd	%eax, %xmm8
+// 	vcvtph2ps	%xmm8, %xmm8
+// 	vinsertps	$0, %xmm8, %xmm3, %xmm8
+// 	vpextrw	$1, %xmm2, %eax
+// 	vmovd	%eax, %xmm9
+// 	vcvtph2ps	%xmm9, %xmm9
+// 	vinsertps	$16, %xmm9, %xmm8, %xmm8
+// 	vpextrw	$2, %xmm2, %eax
+// 	vmovd	%eax, %xmm9
+// 	vcvtph2ps	%xmm9, %xmm9
+// 	vinsertps	$32, %xmm9, %xmm8, %xmm8
+// 	vpextrw	$3, %xmm2, %eax
+// 	vmovd	%eax, %xmm9
+// 	vcvtph2ps	%xmm9, %xmm9
+// 	vinsertps	$48, %xmm9, %xmm8, %xmm8
+// 	vpextrw	$4, %xmm2, %eax
 // 	vmovd	%eax, %xmm9
 // 	vcvtph2ps	%xmm9, %xmm9
 // 	vinsertps	$0, %xmm9, %xmm3, %xmm9
-// 	vpextrw	$1, %xmm8, %eax
+// 	vpextrw	$5, %xmm2, %eax
 // 	vmovd	%eax, %xmm10
 // 	vcvtph2ps	%xmm10, %xmm10
 // 	vinsertps	$16, %xmm10, %xmm9, %xmm9
-// 	vpextrw	$2, %xmm8, %eax
+// 	vpextrw	$6, %xmm2, %eax
 // 	vmovd	%eax, %xmm10
 // 	vcvtph2ps	%xmm10, %xmm10
 // 	vinsertps	$32, %xmm10, %xmm9, %xmm9
-// 	vpextrw	$3, %xmm8, %eax
+// 	vpextrw	$7, %xmm2, %eax
 // 	vmovd	%eax, %xmm10
 // 	vcvtph2ps	%xmm10, %xmm10
 // 	vinsertps	$48, %xmm10, %xmm9, %xmm9
-// 	vpextrw	$4, %xmm8, %eax
+// 	vinserti32x4	$1, %xmm9, %zmm8, %zmm8
+// 	vextracti32x4	$1, %zmm2, %xmm9
+// 	vmovd	%xmm9, %eax
 // 	vmovd	%eax, %xmm10
 // 	vcvtph2ps	%xmm10, %xmm10
 // 	vinsertps	$0, %xmm10, %xmm3, %xmm10
-// 	vpextrw	$5, %xmm8, %eax
+// 	vpextrw	$1, %xmm9, %eax
 // 	vmovd	%eax, %xmm11
 // 	vcvtph2ps	%xmm11, %xmm11
 // 	vinsertps	$16, %xmm11, %xmm10, %xmm10
-// 	vpextrw	$6, %xmm8, %eax
+// 	vpextrw	$2, %xmm9, %eax
 // 	vmovd	%eax, %xmm11
 // 	vcvtph2ps	%xmm11, %xmm11
 // 	vinsertps	$32, %xmm11, %xmm10, %xmm10
-// 	vpextrw	$7, %xmm8, %eax
-// 	vmovd	%eax, %xmm8
-// 	vcvtph2ps	%xmm8, %xmm8
-// 	vinsertps	$48, %xmm8, %xmm10, %xmm10
-// 	vinserti32x4	$1, %xmm10, %zmm9, %zmm9
-// 	vextracti32x4	$1, %zmm2, %xmm8
-// 	vmovd	%xmm8, %eax
-// 	vmovd	%eax, %xmm10
-// 	vcvtph2ps	%xmm10, %xmm10
-// 	vinsertps	$0, %xmm10, %xmm3, %xmm10
-// 	vpextrw	$1, %xmm8, %eax
-// 	vmovd	%eax, %xmm11
-// 	vcvtph2ps	%xmm11, %xmm11
-// 	vinsertps	$16, %xmm11, %xmm10, %xmm10
-// 	vpextrw	$2, %xmm8, %eax
-// 	vmovd	%eax, %xmm11
-// 	vcvtph2ps	%xmm11, %xmm11
-// 	vinsertps	$32, %xmm11, %xmm10, %xmm10
-// 	vpextrw	$3, %xmm8, %eax
+// 	vpextrw	$3, %xmm9, %eax
 // 	vmovd	%eax, %xmm11
 // 	vcvtph2ps	%xmm11, %xmm11
 // 	vinsertps	$48, %xmm11, %xmm10, %xmm10
-// 	vinserti32x4	$2, %xmm10, %zmm9, %zmm9
-// 	vpextrw	$4, %xmm8, %eax
+// 	vinserti32x4	$2, %xmm10, %zmm8, %zmm8
+// 	vpextrw	$4, %xmm9, %eax
 // 	vmovd	%eax, %xmm10
 // 	vcvtph2ps	%xmm10, %xmm10
 // 	vinsertps	$0, %xmm10, %xmm3, %xmm10
-// 	vpextrw	$5, %xmm8, %eax
+// 	vpextrw	$5, %xmm9, %eax
 // 	vmovd	%eax, %xmm11
 // 	vcvtph2ps	%xmm11, %xmm11
 // 	vinsertps	$16, %xmm11, %xmm10, %xmm10
-// 	vpextrw	$6, %xmm8, %eax
+// 	vpextrw	$6, %xmm9, %eax
 // 	vmovd	%eax, %xmm11
 // 	vcvtph2ps	%xmm11, %xmm11
 // 	vinsertps	$32, %xmm11, %xmm10, %xmm10
-// 	vpextrw	$7, %xmm8, %eax
-// 	vmovd	%eax, %xmm8
-// 	vcvtph2ps	%xmm8, %xmm8
-// 	vinsertps	$48, %xmm8, %xmm10, %xmm10
-// 	vinserti32x4	$3, %xmm10, %zmm9, %zmm8
+// 	vpextrw	$7, %xmm9, %eax
+// 	vmovd	%eax, %xmm9
+// 	vcvtph2ps	%xmm9, %xmm9
+// 	vinsertps	$48, %xmm9, %xmm10, %xmm10
+// 	vinserti32x4	$3, %xmm10, %zmm8, %zmm8
 // 	vextracti64x4	$0, %zmm8, %ymm9
 // 	vcvtps2pd	%ymm9, %zmm9
 // 	vfmadd213pd	%zmm9, %zmm7, %zmm5
-// 	vextracti32x4	$0, %zmm5, %xmm7
 // 	vmovups	%zmm0, 352(%rsp)
-// 	vmovaps	%xmm7, %xmm0
-// 	vmovups	%xmm7, (%rsp)
+// 	vextracti32x4	$0, %zmm5, %xmm0
 // 	vmovups	%zmm5, 16(%rsp)
 // 	vmovups	%zmm8, 80(%rsp)
 // 	vmovups	%zmm6, 144(%rsp)
 // 	vmovups	%zmm4, 288(%rsp)
-// 	vmovups	%zmm2, 208(%rsp)
+// 	vmovups	%zmm2, 224(%rsp)
 // 	vmovups	%zmm1, 416(%rsp)
 // 	vzeroupper
 // 	callq	__truncdfhf2@PLT
 // 	vmovd	%xmm0, %eax
 // 	vxorps	%xmm0, %xmm0, %xmm0
 // 	vpinsrw	$0, %eax, %xmm0, %xmm1
-// 	vmovups	(%rsp), %xmm2
+// 	vmovups	16(%rsp), %zmm2
 // 	vpsrldq	$8, %xmm2, %xmm0
 // 	vmovups	%xmm1, (%rsp)
+// 	vzeroupper
 // 	callq	__truncdfhf2@PLT
 // 	vmovd	%xmm0, %eax
 // 	vmovups	(%rsp), %xmm0
@@ -358,13 +354,13 @@ func @fma_half {
 // 	vextracti32x4	$1, %zmm1, %xmm2
 // 	vmovups	%xmm0, (%rsp)
 // 	vmovaps	%xmm2, %xmm0
-// 	vmovups	%xmm2, 272(%rsp)
+// 	vmovups	%xmm2, 208(%rsp)
 // 	vzeroupper
 // 	callq	__truncdfhf2@PLT
 // 	vmovd	%xmm0, %eax
 // 	vmovups	(%rsp), %xmm0
 // 	vpinsrw	$2, %eax, %xmm0, %xmm0
-// 	vmovups	272(%rsp), %xmm1
+// 	vmovups	208(%rsp), %xmm1
 // 	vmovups	%xmm0, (%rsp)
 // 	vpsrldq	$8, %xmm1, %xmm0
 // 	callq	__truncdfhf2@PLT
@@ -375,13 +371,13 @@ func @fma_half {
 // 	vextracti32x4	$2, %zmm1, %xmm2
 // 	vmovups	%xmm0, (%rsp)
 // 	vmovaps	%xmm2, %xmm0
-// 	vmovups	%xmm2, 272(%rsp)
+// 	vmovups	%xmm2, 208(%rsp)
 // 	vzeroupper
 // 	callq	__truncdfhf2@PLT
 // 	vmovd	%xmm0, %eax
 // 	vmovups	(%rsp), %xmm0
 // 	vpinsrw	$4, %eax, %xmm0, %xmm0
-// 	vmovups	272(%rsp), %xmm1
+// 	vmovups	208(%rsp), %xmm1
 // 	vmovups	%xmm0, (%rsp)
 // 	vpsrldq	$8, %xmm1, %xmm0
 // 	callq	__truncdfhf2@PLT
@@ -415,19 +411,18 @@ func @fma_half {
 // 	vextracti64x4	$1, %zmm3, %ymm3
 // 	vcvtps2pd	%ymm3, %zmm3
 // 	vfmadd213pd	%zmm3, %zmm2, %zmm1
-// 	vextracti32x4	$0, %zmm1, %xmm2
 // 	vmovups	%zmm0, 16(%rsp)
-// 	vmovaps	%xmm2, %xmm0
-// 	vmovups	%xmm2, 144(%rsp)
+// 	vextracti32x4	$0, %zmm1, %xmm0
 // 	vmovups	%zmm1, 80(%rsp)
 // 	vzeroupper
 // 	callq	__truncdfhf2@PLT
 // 	vmovd	%xmm0, %eax
 // 	vxorps	%xmm0, %xmm0, %xmm0
 // 	vpinsrw	$0, %eax, %xmm0, %xmm1
-// 	vmovups	144(%rsp), %xmm2
+// 	vmovups	80(%rsp), %zmm2
 // 	vpsrldq	$8, %xmm2, %xmm0
 // 	vmovups	%xmm1, 144(%rsp)
+// 	vzeroupper
 // 	callq	__truncdfhf2@PLT
 // 	vmovd	%xmm0, %eax
 // 	vmovups	144(%rsp), %xmm0
@@ -630,7 +625,7 @@ func @fma_half {
 // 	vinserti32x4	$3, %xmm5, %zmm6, %zmm3
 // 	vextracti64x4	$0, %zmm3, %ymm5
 // 	vcvtps2pd	%ymm5, %zmm5
-// 	vmovups	208(%rsp), %zmm6
+// 	vmovups	224(%rsp), %zmm6
 // 	vextracti32x4	$2, %zmm6, %xmm7
 // 	vmovd	%xmm7, %eax
 // 	vmovd	%eax, %xmm8
@@ -703,10 +698,8 @@ func @fma_half {
 // 	vextracti64x4	$0, %zmm6, %ymm7
 // 	vcvtps2pd	%ymm7, %zmm7
 // 	vfmadd213pd	%zmm7, %zmm5, %zmm2
-// 	vextracti32x4	$0, %zmm2, %xmm5
 // 	vmovups	%zmm0, 352(%rsp)
-// 	vmovaps	%xmm5, %xmm0
-// 	vmovups	%xmm5, 208(%rsp)
+// 	vextracti32x4	$0, %zmm2, %xmm0
 // 	vmovups	%zmm2, 16(%rsp)
 // 	vmovups	%zmm6, 80(%rsp)
 // 	vmovups	%zmm3, 144(%rsp)
@@ -716,58 +709,59 @@ func @fma_half {
 // 	vmovd	%xmm0, %eax
 // 	vxorps	%xmm0, %xmm0, %xmm0
 // 	vpinsrw	$0, %eax, %xmm0, %xmm1
-// 	vmovups	208(%rsp), %xmm2
+// 	vmovups	16(%rsp), %zmm2
 // 	vpsrldq	$8, %xmm2, %xmm0
-// 	vmovups	%xmm1, 208(%rsp)
+// 	vmovups	%xmm1, 224(%rsp)
+// 	vzeroupper
 // 	callq	__truncdfhf2@PLT
 // 	vmovd	%xmm0, %eax
-// 	vmovups	208(%rsp), %xmm0
+// 	vmovups	224(%rsp), %xmm0
 // 	vpinsrw	$1, %eax, %xmm0, %xmm0
 // 	vmovups	16(%rsp), %zmm1
 // 	vextracti32x4	$1, %zmm1, %xmm2
-// 	vmovups	%xmm0, 208(%rsp)
+// 	vmovups	%xmm0, 224(%rsp)
 // 	vmovaps	%xmm2, %xmm0
 // 	vmovups	%xmm2, 416(%rsp)
 // 	vzeroupper
 // 	callq	__truncdfhf2@PLT
 // 	vmovd	%xmm0, %eax
-// 	vmovups	208(%rsp), %xmm0
+// 	vmovups	224(%rsp), %xmm0
 // 	vpinsrw	$2, %eax, %xmm0, %xmm0
 // 	vmovups	416(%rsp), %xmm1
-// 	vmovups	%xmm0, 208(%rsp)
+// 	vmovups	%xmm0, 224(%rsp)
 // 	vpsrldq	$8, %xmm1, %xmm0
 // 	callq	__truncdfhf2@PLT
 // 	vmovd	%xmm0, %eax
-// 	vmovups	208(%rsp), %xmm0
+// 	vmovups	224(%rsp), %xmm0
 // 	vpinsrw	$3, %eax, %xmm0, %xmm0
 // 	vmovups	16(%rsp), %zmm1
 // 	vextracti32x4	$2, %zmm1, %xmm2
-// 	vmovups	%xmm0, 208(%rsp)
+// 	vmovups	%xmm0, 224(%rsp)
 // 	vmovaps	%xmm2, %xmm0
 // 	vmovups	%xmm2, 416(%rsp)
 // 	vzeroupper
 // 	callq	__truncdfhf2@PLT
 // 	vmovd	%xmm0, %eax
-// 	vmovups	208(%rsp), %xmm0
+// 	vmovups	224(%rsp), %xmm0
 // 	vpinsrw	$4, %eax, %xmm0, %xmm0
 // 	vmovups	416(%rsp), %xmm1
-// 	vmovups	%xmm0, 208(%rsp)
+// 	vmovups	%xmm0, 224(%rsp)
 // 	vpsrldq	$8, %xmm1, %xmm0
 // 	callq	__truncdfhf2@PLT
 // 	vmovd	%xmm0, %eax
-// 	vmovups	208(%rsp), %xmm0
+// 	vmovups	224(%rsp), %xmm0
 // 	vpinsrw	$5, %eax, %xmm0, %xmm0
 // 	vmovups	16(%rsp), %zmm1
 // 	vextracti32x4	$3, %zmm1, %xmm1
 // 	vmovups	%xmm0, 16(%rsp)
 // 	vmovaps	%xmm1, %xmm0
-// 	vmovups	%xmm1, 208(%rsp)
+// 	vmovups	%xmm1, 224(%rsp)
 // 	vzeroupper
 // 	callq	__truncdfhf2@PLT
 // 	vmovd	%xmm0, %eax
 // 	vmovups	16(%rsp), %xmm0
 // 	vpinsrw	$6, %eax, %xmm0, %xmm0
-// 	vmovups	208(%rsp), %xmm1
+// 	vmovups	224(%rsp), %xmm1
 // 	vmovups	%xmm0, 16(%rsp)
 // 	vpsrldq	$8, %xmm1, %xmm0
 // 	callq	__truncdfhf2@PLT
@@ -786,19 +780,18 @@ func @fma_half {
 // 	vextracti64x4	$1, %zmm3, %ymm3
 // 	vcvtps2pd	%ymm3, %zmm3
 // 	vfmadd213pd	%zmm3, %zmm2, %zmm1
-// 	vextracti32x4	$0, %zmm1, %xmm2
 // 	vmovups	%zmm0, 352(%rsp)
-// 	vmovaps	%xmm2, %xmm0
-// 	vmovups	%xmm2, 80(%rsp)
+// 	vextracti32x4	$0, %zmm1, %xmm0
 // 	vmovups	%zmm1, 16(%rsp)
 // 	vzeroupper
 // 	callq	__truncdfhf2@PLT
 // 	vmovd	%xmm0, %eax
 // 	vxorps	%xmm0, %xmm0, %xmm0
 // 	vpinsrw	$0, %eax, %xmm0, %xmm0
-// 	vmovups	80(%rsp), %xmm1
+// 	vmovups	16(%rsp), %zmm1
 // 	vmovups	%xmm0, 80(%rsp)
 // 	vpsrldq	$8, %xmm1, %xmm0
+// 	vzeroupper
 // 	callq	__truncdfhf2@PLT
 // 	vmovd	%xmm0, %eax
 // 	vmovups	80(%rsp), %xmm0
@@ -948,8 +941,7 @@ func @insert1_i16 {
 // ```output
 // insert1_i16:
 // 	.cfi_startproc
-// 	vextracti32x4	$0, %zmm0, %xmm1
-// 	vpinsrw	$1, %edi, %xmm1, %xmm1
+// 	vpinsrw	$1, %edi, %xmm0, %xmm1
 // 	vinserti32x4	$0, %xmm1, %zmm0, %zmm0
 // 	retq
 // 	.cfi_endproc
@@ -1014,50 +1006,48 @@ func @select_one_i64 {
 // select_one_i64:
 // 	.cfi_startproc
 // 	testb	$1, %dil
-// 	vextracti32x4	$0, %zmm1, %xmm2
-// 	vmovq	%xmm2, %rax
-// 	vextracti32x4	$0, %zmm0, %xmm3
-// 	vmovq	%xmm3, %rcx
+// 	vmovq	%xmm1, %rax
+// 	vmovq	%xmm0, %rcx
 // 	cmovneq	%rcx, %rax
-// 	vxorps	%xmm4, %xmm4, %xmm4
-// 	vpinsrq	$0, %rax, %xmm4, %xmm5
-// 	vpextrq	$1, %xmm2, %rax
-// 	vpextrq	$1, %xmm3, %rcx
+// 	vxorps	%xmm2, %xmm2, %xmm2
+// 	vpinsrq	$0, %rax, %xmm2, %xmm3
+// 	vpextrq	$1, %xmm1, %rax
+// 	vpextrq	$1, %xmm0, %rcx
 // 	cmovneq	%rcx, %rax
-// 	vpinsrq	$1, %rax, %xmm5, %xmm2
-// 	vextracti32x4	$1, %zmm1, %xmm3
-// 	vmovq	%xmm3, %rax
+// 	vpinsrq	$1, %rax, %xmm3, %xmm3
+// 	vextracti32x4	$1, %zmm1, %xmm4
+// 	vmovq	%xmm4, %rax
 // 	vextracti32x4	$1, %zmm0, %xmm5
 // 	vmovq	%xmm5, %rcx
 // 	cmovneq	%rcx, %rax
-// 	vpinsrq	$0, %rax, %xmm4, %xmm6
-// 	vpextrq	$1, %xmm3, %rax
+// 	vpinsrq	$0, %rax, %xmm2, %xmm6
+// 	vpextrq	$1, %xmm4, %rax
 // 	vpextrq	$1, %xmm5, %rcx
 // 	cmovneq	%rcx, %rax
 // 	vpinsrq	$1, %rax, %xmm6, %xmm6
-// 	vinserti32x4	$1, %xmm6, %zmm2, %zmm2
-// 	vextracti32x4	$2, %zmm1, %xmm3
-// 	vmovq	%xmm3, %rax
+// 	vinserti32x4	$1, %xmm6, %zmm3, %zmm3
+// 	vextracti32x4	$2, %zmm1, %xmm4
+// 	vmovq	%xmm4, %rax
 // 	vextracti32x4	$2, %zmm0, %xmm5
 // 	vmovq	%xmm5, %rcx
 // 	cmovneq	%rcx, %rax
-// 	vpinsrq	$0, %rax, %xmm4, %xmm6
-// 	vpextrq	$1, %xmm3, %rax
+// 	vpinsrq	$0, %rax, %xmm2, %xmm6
+// 	vpextrq	$1, %xmm4, %rax
 // 	vpextrq	$1, %xmm5, %rcx
 // 	cmovneq	%rcx, %rax
 // 	vpinsrq	$1, %rax, %xmm6, %xmm6
-// 	vinserti32x4	$2, %xmm6, %zmm2, %zmm2
+// 	vinserti32x4	$2, %xmm6, %zmm3, %zmm3
 // 	vextracti32x4	$3, %zmm1, %xmm1
 // 	vmovq	%xmm1, %rax
 // 	vextracti32x4	$3, %zmm0, %xmm0
 // 	vmovq	%xmm0, %rcx
 // 	cmovneq	%rcx, %rax
-// 	vpinsrq	$0, %rax, %xmm4, %xmm4
+// 	vpinsrq	$0, %rax, %xmm2, %xmm2
 // 	vpextrq	$1, %xmm1, %rax
 // 	vpextrq	$1, %xmm0, %rcx
 // 	cmovneq	%rcx, %rax
-// 	vpinsrq	$1, %rax, %xmm4, %xmm4
-// 	vinserti32x4	$3, %xmm4, %zmm2, %zmm0
+// 	vpinsrq	$1, %rax, %xmm2, %xmm2
+// 	vinserti32x4	$3, %xmm2, %zmm3, %zmm0
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -1304,52 +1294,10 @@ func @bswap_i32 {
 // ```output
 // bswap_i32:
 // 	.cfi_startproc
-// 	vextracti32x4	$0, %zmm0, %xmm1
-// 	vmovd	%xmm1, %eax
-// 	bswapl	%eax
-// 	vxorps	%xmm2, %xmm2, %xmm2
-// 	vpinsrd	$0, %eax, %xmm2, %xmm3
-// 	vpextrd	$1, %xmm1, %eax
-// 	bswapl	%eax
-// 	vpinsrd	$1, %eax, %xmm3, %xmm3
-// 	vpextrd	$2, %xmm1, %eax
-// 	bswapl	%eax
-// 	vpinsrd	$2, %eax, %xmm3, %xmm3
-// 	vpextrd	$3, %xmm1, %eax
-// 	bswapl	%eax
-// 	vpinsrd	$3, %eax, %xmm3, %xmm1
-// 	vextracti32x4	$1, %zmm0, %xmm3
-// 	vmovd	%xmm3, %eax
-// 	bswapl	%eax
-// 	vpinsrd	$0, %eax, %xmm2, %xmm4
-// 	vpextrd	$1, %xmm3, %eax
-// 	bswapl	%eax
-// 	vpinsrd	$1, %eax, %xmm4, %xmm4
-// 	vpextrd	$2, %xmm3, %eax
-// 	bswapl	%eax
-// 	vpinsrd	$2, %eax, %xmm4, %xmm4
-// 	vpextrd	$3, %xmm3, %eax
-// 	bswapl	%eax
-// 	vpinsrd	$3, %eax, %xmm4, %xmm4
-// 	vinserti32x4	$1, %xmm4, %zmm1, %zmm1
-// 	vextracti32x4	$2, %zmm0, %xmm3
-// 	vmovd	%xmm3, %eax
-// 	bswapl	%eax
-// 	vpinsrd	$0, %eax, %xmm2, %xmm4
-// 	vpextrd	$1, %xmm3, %eax
-// 	bswapl	%eax
-// 	vpinsrd	$1, %eax, %xmm4, %xmm4
-// 	vpextrd	$2, %xmm3, %eax
-// 	bswapl	%eax
-// 	vpinsrd	$2, %eax, %xmm4, %xmm4
-// 	vpextrd	$3, %xmm3, %eax
-// 	bswapl	%eax
-// 	vpinsrd	$3, %eax, %xmm4, %xmm4
-// 	vinserti32x4	$2, %xmm4, %zmm1, %zmm1
-// 	vextracti32x4	$3, %zmm0, %xmm0
 // 	vmovd	%xmm0, %eax
 // 	bswapl	%eax
-// 	vpinsrd	$0, %eax, %xmm2, %xmm2
+// 	vxorps	%xmm1, %xmm1, %xmm1
+// 	vpinsrd	$0, %eax, %xmm1, %xmm2
 // 	vpextrd	$1, %xmm0, %eax
 // 	bswapl	%eax
 // 	vpinsrd	$1, %eax, %xmm2, %xmm2
@@ -1359,7 +1307,48 @@ func @bswap_i32 {
 // 	vpextrd	$3, %xmm0, %eax
 // 	bswapl	%eax
 // 	vpinsrd	$3, %eax, %xmm2, %xmm2
-// 	vinserti32x4	$3, %xmm2, %zmm1, %zmm0
+// 	vextracti32x4	$1, %zmm0, %xmm3
+// 	vmovd	%xmm3, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$0, %eax, %xmm1, %xmm4
+// 	vpextrd	$1, %xmm3, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$1, %eax, %xmm4, %xmm4
+// 	vpextrd	$2, %xmm3, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$2, %eax, %xmm4, %xmm4
+// 	vpextrd	$3, %xmm3, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$3, %eax, %xmm4, %xmm4
+// 	vinserti32x4	$1, %xmm4, %zmm2, %zmm2
+// 	vextracti32x4	$2, %zmm0, %xmm3
+// 	vmovd	%xmm3, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$0, %eax, %xmm1, %xmm4
+// 	vpextrd	$1, %xmm3, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$1, %eax, %xmm4, %xmm4
+// 	vpextrd	$2, %xmm3, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$2, %eax, %xmm4, %xmm4
+// 	vpextrd	$3, %xmm3, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$3, %eax, %xmm4, %xmm4
+// 	vinserti32x4	$2, %xmm4, %zmm2, %zmm2
+// 	vextracti32x4	$3, %zmm0, %xmm0
+// 	vmovd	%xmm0, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$0, %eax, %xmm1, %xmm1
+// 	vpextrd	$1, %xmm0, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$1, %eax, %xmm1, %xmm1
+// 	vpextrd	$2, %xmm0, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$2, %eax, %xmm1, %xmm1
+// 	vpextrd	$3, %xmm0, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$3, %eax, %xmm1, %xmm1
+// 	vinserti32x4	$3, %xmm1, %zmm2, %zmm0
 // 	retq
 // 	.cfi_endproc
 // ```

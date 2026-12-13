@@ -1,0 +1,272 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Lanes taken out of ZMM registers: the low 128 bits read in place, also from
+// zmm16 to zmm31, the others from the quarter vextracti32x4 takes out, and
+// stores straight from there (zmm_lanes.ll; cg.zmm_lanes.t runs it).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @store_qwords(ptr, ptr) #0
+declare void @store_dwords(ptr, ptr) #0
+declare void @store_floats(ptr, ptr) #0
+declare i64 @sum_low(ptr) #0
+declare void @predicated(ptr, ptr, i64) #0
+declare i64 @extended(ptr, ptr) #0
+attributes #0 = { nounwind "min-legal-vector-width"="512" "target-cpu"="x86-64-v4" }
+}
+g = import generic
+func @store_qwords {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="x86-64-v4"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<8 x i64>>, %1:state = g.load [align=1] %in, %0
+    %v:llvm<<8 x i64>> = g.add %a, %a
+    %2:llvm<i64> = g.iconst [0]
+    %e0:llvm<i64> = g.extract_element %v, %2
+    %3:state = g.store [align=8] %e0, %out, %1
+    %4:llvm<i64> = g.iconst [1]
+    %e1:llvm<i64> = g.extract_element %v, %4
+    %5:llvm<i64> = g.iconst [24]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %5
+    %6:state = g.store [align=8] %e1, %p1, %3
+    %7:llvm<i64> = g.iconst [5]
+    %e5:llvm<i64> = g.extract_element %v, %7
+    %8:llvm<i64> = g.iconst [48]
+    %p5:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %8
+    %9:state = g.store [align=8] %e5, %p5, %6
+    g.return
+    > ^exit %9
+  ^exit(%10:state):
+}
+// ```output
+// store_qwords:
+// 	vmovups	(%rdi), %zmm0
+// 	vpaddq	%zmm0, %zmm0, %zmm0
+// 	vmovq	%xmm0, %rax
+// 	movq	%rax, (%rsi)
+// 	vmovhps	%xmm0, 24(%rsi)
+// 	vextracti32x4	$2, %zmm0, %xmm0
+// 	vmovhps	%xmm0, 48(%rsi)
+// 	vzeroupper
+// 	retq
+// ```
+func @store_dwords {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="x86-64-v4"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<16 x i32>>, %1:state = g.load [align=1] %in, %0
+    %v:llvm<<16 x i32>> = g.add %a, %a
+    %2:llvm<i64> = g.iconst [2]
+    %e2:llvm<i32> = g.extract_element %v, %2
+    %3:state = g.store [align=4] %e2, %out, %1
+    %4:llvm<i64> = g.iconst [15]
+    %e15:llvm<i32> = g.extract_element %v, %4
+    %5:llvm<i64> = g.iconst [16]
+    %p:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %5
+    %6:state = g.store [align=4] %e15, %p, %3
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// store_dwords:
+// 	vmovups	(%rdi), %zmm0
+// 	vpaddd	%zmm0, %zmm0, %zmm0
+// 	vpextrd	$2, %xmm0, (%rsi)
+// 	vextracti32x4	$3, %zmm0, %xmm0
+// 	vpextrd	$3, %xmm0, 16(%rsi)
+// 	vzeroupper
+// 	retq
+// ```
+func @store_floats {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="x86-64-v4"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<16 x float>>, %1:state = g.load [align=1] %in, %0
+    %v:llvm<<16 x float>> = g.fadd %a, %a
+    %2:llvm<i64> = g.iconst [3]
+    %e3:llvm<float> = g.extract_element %v, %2
+    %3:state = g.store [align=4] %e3, %out, %1
+    %4:llvm<i64> = g.iconst [9]
+    %e9:llvm<float> = g.extract_element %v, %4
+    %5:llvm<i64> = g.iconst [16]
+    %p:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %5
+    %6:state = g.store [align=4] %e9, %p, %3
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// store_floats:
+// 	vmovups	(%rdi), %zmm0
+// 	vaddps	%zmm0, %zmm0, %zmm0
+// 	vextractps	$3, %xmm0, (%rsi)
+// 	vextracti32x4	$2, %zmm0, %xmm0
+// 	vextractps	$1, %xmm0, 16(%rsi)
+// 	vzeroupper
+// 	retq
+// ```
+func @sum_low {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="x86-64-v4"
+  ^entry(%0:state, %in:llvm<ptr>):
+    %a:llvm<<8 x i64>>, %1:state = g.load [align=1] %in, %0
+    %v:llvm<<8 x i64>> = g.add %a, %a
+    %2:llvm<i64> = g.iconst [0]
+    %e0:llvm<i64> = g.extract_element %v, %2
+    %3:llvm<i64> = g.iconst [1]
+    %e1:llvm<i64> = g.extract_element %v, %3
+    %s:llvm<i64> = g.add %e0, %e1
+    g.return
+    > ^exit %1, %s
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// sum_low:
+// 	vmovups	(%rdi), %zmm0
+// 	vpaddq	%zmm0, %zmm0, %zmm0
+// 	vmovq	%xmm0, %rax
+// 	vpextrq	$1, %xmm0, %rcx
+// 	addq	%rcx, %rax
+// 	vzeroupper
+// 	retq
+// ```
+func @predicated {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="x86-64-v4"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>, %bit:llvm<i64>):
+    %w:llvm<<16 x i64>>, %1:state = g.load [align=1] %in, %0
+    %2:llvm<<16 x i64>> = g.poison
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 2, i32 4, i32 6, i32 8, i32 10, i32 12, i32 14>"]
+    %v:llvm<<8 x i64>> = g.shuffle_vector %w, %2, %3
+    %4:llvm<i64> = g.iconst [0]
+    %e0:llvm<i64> = g.extract_element %v, %4
+    %t0:llvm<i64> = g.and %e0, %bit
+    %c0:llvm<i1> = g.icmp [pred=$g.eq] %t0, %4
+    %5:llvm<i64> = g.iconst [3]
+    %6:llvm<i64> = g.iconst [24]
+    %7:llvm<i64> = g.iconst [5]
+    %8:llvm<i64> = g.iconst [40]
+    %9:llvm<i64> = g.iconst [6]
+    %10:llvm<i64> = g.iconst [48]
+    g.br [probabilities=(0x30000000, 0x50000000)] %c0
+    > ^store0 %1
+    > ^next1 %1
+  ^store0(%11:state):
+    %s0:llvm<i64> = g.extract_element %v, %4
+    %12:state = g.store [align=8] %s0, %out, %11
+    g.br
+    > ^next1 %12
+  ^next1(%13:state):
+    %e3:llvm<i64> = g.extract_element %v, %5
+    %t3:llvm<i64> = g.and %e3, %bit
+    %c3:llvm<i1> = g.icmp [pred=$g.eq] %t3, %4
+    g.br [probabilities=(0x30000000, 0x50000000)] %c3
+    > ^store3 %13
+    > ^next2 %13
+  ^store3(%14:state):
+    %s3:llvm<i64> = g.extract_element %v, %5
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %6
+    %15:state = g.store [align=8] %s3, %p3, %14
+    g.br
+    > ^next2 %15
+  ^next2(%16:state):
+    %e5:llvm<i64> = g.extract_element %v, %7
+    %t5:llvm<i64> = g.and %e5, %bit
+    %c5:llvm<i1> = g.icmp [pred=$g.eq] %t5, %4
+    g.br [probabilities=(0x30000000, 0x50000000)] %c5
+    > ^store5 %16
+    > ^next3 %16
+  ^store5(%17:state):
+    %s5:llvm<i64> = g.extract_element %v, %7
+    %p5:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %8
+    %18:state = g.store [align=8] %s5, %p5, %17
+    g.br
+    > ^next3 %18
+  ^next3(%19:state):
+    %e6:llvm<i64> = g.extract_element %v, %9
+    %t6:llvm<i64> = g.and %e6, %bit
+    %c6:llvm<i1> = g.icmp [pred=$g.eq] %t6, %4
+    g.br [probabilities=(0x30000000, 0x50000000)] %c6
+    > ^store6 %19
+    > ^done %19
+  ^store6(%20:state):
+    %s6:llvm<i64> = g.extract_element %v, %9
+    %p6:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %10
+    %21:state = g.store [align=8] %s6, %p6, %20
+    g.br
+    > ^done %21
+  ^done(%22:state):
+    g.return
+    > ^exit %22
+  ^exit(%23:state):
+}
+// ```output
+// predicated:
+// 	vmovups	(%rdi), %zmm0
+// 	vmovups	.Lconst.predicated.v512.000000000000000e000000000000000c000000000000000a00000000000000080000000000000006000000000000000400000000000000020000000000000000(%rip), %zmm1
+// 	vpermt2q	64(%rdi), %zmm1, %zmm0
+// 	vmovq	%xmm0, %rax
+// 	testq	%rdx, %rax
+// 	jne	.LBB4_2
+// 	movq	%rax, (%rsi)
+// .LBB4_2:
+// 	vextracti32x4	$1, %zmm0, %xmm1
+// 	vpextrq	$1, %xmm1, %rax
+// 	testq	%rdx, %rax
+// 	jne	.LBB4_4
+// 	vmovhps	%xmm1, 24(%rsi)
+// .LBB4_4:
+// 	vextracti32x4	$2, %zmm0, %xmm1
+// 	vpextrq	$1, %xmm1, %rax
+// 	testq	%rdx, %rax
+// 	jne	.LBB4_6
+// 	vmovhps	%xmm1, 40(%rsi)
+// .LBB4_6:
+// 	vextracti32x4	$3, %zmm0, %xmm0
+// 	vmovq	%xmm0, %rax
+// 	testq	%rdx, %rax
+// 	je	.LBB4_8
+// 	vzeroupper
+// 	retq
+// .LBB4_8:
+// 	movq	%rax, 48(%rsi)
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.predicated.v512.000000000000000e000000000000000c000000000000000a00000000000000080000000000000006000000000000000400000000000000020000000000000000:
+// 	.zero	8
+// 	.quad	2
+// 	.quad	4
+// 	.quad	6
+// 	.quad	8
+// 	.quad	10
+// 	.quad	12
+// 	.quad	14
+// ```
+func @extended {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="x86-64-v4"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<8 x i64>>, %1:state = g.load [align=1] %in, %0
+    %2:state = g.inline_asm_call [asm_string=b"", constraints=b"~{xmm0},~{xmm1},~{xmm2},~{xmm3},~{xmm4},~{xmm5},~{xmm6},~{xmm7},~{xmm8},~{xmm9},~{xmm10},~{xmm11},~{xmm12},~{xmm13},~{xmm14},~{xmm15}", function_type=llvm<"void ()">, side_effects=true] %1
+    %v:llvm<<8 x i64>> = g.mul %a, %a
+    %3:llvm<i64> = g.iconst [1]
+    %e1:llvm<i64> = g.extract_element %v, %3
+    %4:state = g.store [align=8] %e1, %out, %2
+    %5:llvm<i64> = g.iconst [0]
+    %e0:llvm<i64> = g.extract_element %v, %5
+    %6:llvm<i64> = g.iconst [6]
+    %e6:llvm<i64> = g.extract_element %v, %6
+    %s:llvm<i64> = g.add %e0, %e6
+    g.return
+    > ^exit %4, %s
+  ^exit(%7:state, %8:llvm<i64>):
+}
+// ```output
+// extended:
+// 	vmovups	(%rdi), %zmm0
+// 	vpmullq	%zmm0, %zmm0, %zmm16
+// 	#APP
+// 	#NO_APP
+// 	vmovhps	%xmm16, (%rsi)
+// 	vmovq	%xmm16, %rax
+// 	vextracti32x4	$3, %zmm16, %xmm0
+// 	vmovq	%xmm0, %rcx
+// 	addq	%rcx, %rax
+// 	vzeroupper
+// 	retq
+// ```

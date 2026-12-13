@@ -5,7 +5,8 @@ opcodes after it.
 and VL, an instruction whose EVEX form the subtarget has (`EVEX_FORMS`,
 generated from LLVM's records, with the features each form needs) keeps its
 VEX opcode, but its register operands and results take the EVEX classes,
-`x.vr128x` and `x.vr256x`, which add xmm16 to xmm31 (ymm16 to ymm31). The
+`x.vr128x` and `x.vr256x`, which add xmm16 to xmm31 (ymm16 to ymm31), and one
+that reads the low part of a ZMM register in place reads it from all 32. The
 passes before allocation, which match opcodes and classes, see nothing new.
 `_narrow_to_use_classes()` in x86/regalloc.py then narrows each value read
 where only xmm0 to xmm15 will do back to those.
@@ -47,6 +48,8 @@ from .gen.registers import (
     CLS_VR128X,
     CLS_VR256,
     CLS_VR256X,
+    CLS_VR512,
+    CLS_VR512_0_15,
 )
 from .policy import X86Policy
 
@@ -133,10 +136,17 @@ def _widen(operation: Operation, evex: MIOperationName) -> None:
     for spec in evex.operands_results:
         if isinstance(spec, ReadRegister):
             constraint = constraints[spec.operand_index]
+            if not isinstance(constraint, RegisterClassOperand):
+                continue
             if (
-                isinstance(constraint, RegisterClassOperand)
-                and constraint.subregister_index is None
-                and constraint.outer_class is None
+                constraint.register_class is CLS_VR512_0_15
+                and constraint.subregister_index is not None
+            ):
+                # The low part of a ZMM register read in place.
+                if spec.constraint in _MODELED:
+                    constraint.register_class = CLS_VR512
+            elif (
+                constraint.subregister_index is None and constraint.outer_class is None
             ):
                 wide = _wide_class(constraint.register_class, spec.constraint)
                 if wide is not None:

@@ -100,6 +100,7 @@ from .gen.instructions import (
     I_SUB32ri,
     I_SUB32rr,
     I_SUB64ri32,
+    I_VEXTRACTI32X4Zrri,
     I_VEXTRACTI128rri,
     I_VINSERTI32X4Zrri,
     I_VINSERTI128rri,
@@ -112,6 +113,7 @@ from .gen.instructions import (
     MOV8mrProperties,
     MOV32riProperties,
     SETCCrProperties,
+    VEXTRACTI32X4ZrriProperties,
     VEXTRACTI128rriProperties,
     VINSERTI32X4ZrriProperties,
     VINSERTI128rriProperties,
@@ -633,7 +635,9 @@ def _whole_operand(operation: Operation, spec: MIOperandSpec) -> bool:
 def _combine_low_half(operation: Operation) -> None:
     """`vextracti128 $0` copies the low half of a YMM register out; the
     instructions that read the copy read it in place (`x.vr256<sub_xmm>`), as
-    LLVM's EXTRACT_SUBREG does. `vinserti128 $0` puts an XMM value into a
+    LLVM's EXTRACT_SUBREG does, and `vextracti32x4 $0` the low quarter of a
+    ZMM one, read in place from zmm0 to zmm15 (x86/evex.py
+    admits the others where it can). `vinserti128 $0` puts an XMM value into a
     zeroed YMM register; a VEX instruction that computes the value zeroes
     the upper half anyway, so its result becomes the 256-bit value, written
     through its XMM register, as LLVM's SUBREG_TO_REG."""
@@ -643,6 +647,15 @@ def _combine_low_half(operation: Operation) -> None:
         for use in list(result(operation, I_VEXTRACTI128rri.RES_dst).uses):
             if _reads_low_half(use):
                 _read_low_half(use, source)
+        return
+    if (
+        op is I_VEXTRACTI32X4Zrri
+        and operation.props(VEXTRACTI32X4ZrriProperties).idx == 0
+    ):
+        source = operand_value(operation, I_VEXTRACTI32X4Zrri.OP_src1)
+        for use in list(result(operation, I_VEXTRACTI32X4Zrri.RES_dst).uses):
+            if _reads_low_half(use):
+                _read_low_half(use, source, CLS_VR512_0_15)
         return
     if op is I_VINSERTI128rri and operation.props(VINSERTI128rriProperties).src3 == 1:
         # The upper half put back where it came from.

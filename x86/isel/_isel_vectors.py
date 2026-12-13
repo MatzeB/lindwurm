@@ -377,10 +377,7 @@ def _extract(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         # From the 128 bits that hold the lane (vextracti32x4).
         lanes = typ.num_elements // 4
         part = 0 if index is None else index // lanes
-        extract = ins.I_VEXTRACTI32X4Zrri
-        operation = new_mi_operation(extract, block, extract.properties_type(idx=part))
-        _reg_op(ctx, operation, extract.OP_src1, source)
-        quarter = add_reg_res(operation, extract.RES_dst)
+        quarter = _extract_quarter(ctx, block, source, part)
         outer = ctx.ymm, ctx.zmm
         ctx.ymm = ctx.zmm = False
         try:
@@ -1836,7 +1833,8 @@ def _form_pair(
 def select_lane_store(ctx: X86ISel, store: Operation) -> Value | None:
     """A store of a lane other than the first of a 128-bit half, of a
     vector only the store reads it from, straight from the half
-    (`vextracti128` first for the upper half of a YMM register): a qword as
+    (`vextracti128` first for the upper half of a YMM register,
+    `vextracti32x4` for a quarter of a ZMM one): a qword as
     `movhps`, and with SSE4.1 a float as `extractps $k`, an integer as
     `pextrb`/`pextrw`/`pextrd`/`pextrq $k` to memory, as llc does. No
     shift down before a `movss` or `movd` (TSVC `s128`). Returns the
@@ -1850,7 +1848,7 @@ def select_lane_store(ctx: X86ISel, store: Operation) -> Value | None:
     index = _index(extract)
     if (
         not isinstance(typ, VectorType)
-        or vector_bits(typ) not in (128, 256)
+        or vector_bits(typ) not in (128, 256, 512)
         or index is None
     ):
         return None
@@ -1874,6 +1872,8 @@ def select_lane_store(ctx: X86ISel, store: Operation) -> Value | None:
     half = source
     if vector_bits(typ) == 256:
         half = _extract_half(ctx, block, source, index >= lanes)
+    elif vector_bits(typ) == 512:
+        half = _extract_quarter(ctx, block, source, index // lanes)
     properties = (
         op.properties_type() if op is ins.I_MOVHPSmr else op.properties_type(src2=lane)
     )
@@ -1894,6 +1894,14 @@ def _extract_half(ctx: X86ISel, block: Block, value: Value, upper: bool) -> Valu
         add_reg_op(operation, extract.OP_src1, value)
     else:
         isel._isel_reg_op(ctx, operation, extract.OP_src1, value)
+    return add_reg_res(operation, extract.RES_dst)
+
+
+def _extract_quarter(ctx: X86ISel, block: Block, value: Value, part: int) -> Value:
+    """128 bits of the 512-bit `value`, `vextracti32x4 $part`."""
+    extract = ins.I_VEXTRACTI32X4Zrri
+    operation = new_mi_operation(extract, block, extract.properties_type(idx=part))
+    _reg_op(ctx, operation, extract.OP_src1, value)
     return add_reg_res(operation, extract.RES_dst)
 
 
@@ -1967,12 +1975,7 @@ def _zmm_shuffle(
     if width * len(mask) == 256:
         return _extract_zmm_half(ctx, block, a, first != 0)
     part = 128 // width
-    extract = ins.I_VEXTRACTI32X4Zrri
-    operation = new_mi_operation(
-        extract, block, extract.properties_type(idx=first // part)
-    )
-    _reg_op(ctx, operation, extract.OP_src1, a)
-    quarter = add_reg_res(operation, extract.RES_dst)
+    quarter = _extract_quarter(ctx, block, a, first // part)
     if not first % part:
         return quarter
     outer = ctx.ymm, ctx.zmm

@@ -32,12 +32,11 @@ func @last_matching_lane {
 // 	kxnorw	%k1, %k1, %k1
 // 	vpxord	%zmm1, %zmm1, %zmm1
 // 	vpgatherqq	(,%zmm0), %zmm1 {%k1}
-// 	vextracti32x4	$0, %zmm1, %xmm0
-// 	vmovq	%xmm0, %rax
+// 	vmovq	%xmm1, %rax
 // 	xorl	%ecx, %ecx
 // 	cmpq	$1, %rax
-// 	vpextrq	$1, %xmm0, %rax
 // 	setne	%cl
+// 	vpextrq	$1, %xmm1, %rax
 // 	cmpq	$1, %rax
 // 	leal	-1(%rcx), %eax
 // 	movl	$1, %ecx

@@ -772,7 +772,9 @@ with `vinserti128 $0` into a zeroed register; `x86_combine` removes both, as
 LLVM's EXTRACT_SUBREG and SUBREG_TO_REG need no instruction
 (`_combine_low_half()` in x86/combine.py). An instruction that reads a
 whole XMM register, untied, reads the copy's source in place instead, an
-operand of `x.vr256<sub_xmm>`. A VEX instruction zeroes the upper half of
+operand of `x.vr256<sub_xmm>`. The low quarter of a ZMM register
+(`vextracti32x4 $0`) is read the same way: from zmm0 to zmm15 by a VEX
+instruction, from all 32 by one with an EVEX form (x86/evex.py). A VEX instruction zeroes the upper half of
 the YMM register its XMM result is in, so the value it inserts into zeros
 becomes the 256-bit value itself, its result of class `x.vr256` written
 through `sub_xmm`, and the instructions that read it whole read that
@@ -928,9 +930,12 @@ registers where that is cheaper by an estimate of the instructions
 256-bit vector it takes apart or puts together; the `movmsk` of both halves
 of a 256-bit mask, which `R_JOIN_MOVMSK_PAIRS` makes one, counts once.
 A lane extracted at a constant index counts one, and the 128-bit chunk
-holding it one more, once per vector, where selection takes that chunk out
-(`_extract_cost()`): the upper half of a YMM piece (`vextracti128 $1`) and
-every quarter of a ZMM one (`vextracti32x4`, also `$0`). Counting pieces
+holding it one more, once per vector and block, where selection takes that
+chunk out (`_extract_cost()`): the upper half of a YMM piece
+(`vextracti128 $1`) and a quarter of a ZMM one above the first
+(`vextracti32x4`); the low 128 bits are read in place. It counts per block
+because lanes taken in different blocks, such as those of predicated
+stores, each take their chunk out again. Counting pieces
 alone made extracting every lane of a `<8 x i64>` from one ZMM register
 look cheaper than from two YMM ones, although it takes three chunk
 extracts to their two.
