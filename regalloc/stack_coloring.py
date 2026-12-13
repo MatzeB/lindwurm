@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 
-from ir.ir import Value
+from ir.ir import Block, BlockEdgeOperand, OpOperand, Value, value_block
 from mir.mifunction import SCHEDULED, MIFunction
 from mir.mistack import StackObject
 from mir.stack_model import StackContentsType, StackModel
@@ -26,6 +26,8 @@ class StackColor:
     objects: list[StackObject] = field(repr=False)
     size_bytes: int
     alignment: int
+    # The blocks in which the contents of one of the objects are live.
+    blocks: set[Block] = field(default_factory=set, repr=False)
 
 
 def _eligible(slot: StackObject, excluded: AbstractSet[StackObject]) -> bool:
@@ -48,6 +50,26 @@ def _interfere(
     query: SSALivenessQuery, first: list[Value], second: list[Value]
 ) -> bool:
     return any(query.interferes(a, b) for a in first for b in second)
+
+
+def _live_blocks(values: list[Value]) -> set[Block]:
+    """The blocks in which one of `values` is defined or live: values interfere
+    only in a block that both have."""
+    blocks: set[Block] = set()
+    for value in values:
+        seen = {value_block(value)}
+        pending = [
+            use.owner.source if isinstance(use, BlockEdgeOperand) else use.owner.block
+            for use in value.uses
+            if isinstance(use, (BlockEdgeOperand, OpOperand))
+        ]
+        while pending:
+            block = pending.pop()
+            if block not in seen:
+                seen.add(block)
+                pending.extend(edge.source for edge in block.ins)
+        blocks |= seen
+    return blocks
 
 
 def color_stack_objects(
@@ -85,21 +107,24 @@ def color_stack_objects(
     if len(candidates) < 2:
         return {}
     query = SSALivenessQuery(function)
+    live = {slot: _live_blocks(versions[slot]) for slot in candidates}
     colors: list[StackColor] = []
     result: dict[StackObject, StackColor] = {}
     for slot in sorted(candidates, key=_size_order):
         for color in colors:
-            if any(
-                _interfere(query, versions[slot], versions[other])
+            if not color.blocks.isdisjoint(live[slot]) and any(
+                not live[other].isdisjoint(live[slot])
+                and _interfere(query, versions[slot], versions[other])
                 for other in color.objects
             ):
                 continue
             color.objects.append(slot)
             color.size_bytes = max(color.size_bytes, slot.size_bytes)
             color.alignment = max(color.alignment, slot.alignment)
+            color.blocks |= live[slot]
             break
         else:
-            color = StackColor([slot], slot.size_bytes, slot.alignment)
+            color = StackColor([slot], slot.size_bytes, slot.alignment, set(live[slot]))
             colors.append(color)
         result[slot] = color
     return result

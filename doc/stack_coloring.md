@@ -88,8 +88,11 @@ the function. A candidate must not interfere with any contents version of any
 member of the proposed color. Checking just its representative would be wrong:
 A can be compatible with B and C while B conflicts with C. Queries stop on the
 first conflict and reuse the query's CFG analysis; no complete interference
-graph or function-wide live sets are built. The worst case requires
-quadratically many version-pair queries.
+graph or function-wide live sets are built. The blocks in which an object is
+live are found first, walking back from its uses, and only objects that share
+one are queried: a function with a temporary per statement has thousands of
+them, each alive in a few blocks. The worst case still requires quadratically
+many version-pair queries.
 
 Dead stores are included because their writes can destroy another object's
 live bytes. Partial writes and folded loads already have their required
