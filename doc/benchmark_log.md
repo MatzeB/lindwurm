@@ -65,7 +65,7 @@ billions of cycles. The busy column shows the observed sibling
 disturbance for base and candidate.
 
 The first window found CPython gains on raytrace, deltablue and go.
-In the second window 11 of the 14 selected rows rose in cycles.
+In the second window 12 of the 14 selected rows rose in cycles.
 Richards, json_loads, JPEG decode and zstd decompression all rose
 by more than 2%. Richards and zstd had recorded sibling disturbance.
 The Richards placement ranges separate, with a particularly wide base
