@@ -85,7 +85,9 @@ class SimdIntrinsic:
     their 256-bit instructions) and its ZMM form for `bits` 512;
     `condition` is a `TEST`'s. `narrower` names the intrinsic of half the
     width that does on each half what this one does on the whole, for one
-    that works within 128-bit lanes."""
+    that works within 128-bit lanes. `vnni_vex` is the short VNNI form
+    selected with AVX-VNNI. `legacy_arguments` gives a same-width spelling
+    of the operands accepted at the register boundary."""
 
     kind: SimdKind
     op: MIOperationName
@@ -96,6 +98,8 @@ class SimdIntrinsic:
     arguments: tuple[Type, ...]
     condition: CCODE | None = None
     narrower: str | None = None
+    vnni_vex: MIOperationName | None = None
+    legacy_arguments: tuple[Type, ...] = ()
 
 
 _I8 = IntegerType(8)
@@ -143,6 +147,8 @@ def _add(
     *arguments: Type,
     condition: CCODE | None = None,
     narrower: str | None = None,
+    vnni_vex: MIOperationName | None = None,
+    legacy_arguments: tuple[Type, ...] = (),
 ) -> None:
     SIMD_INTRINSICS[f"llvm.x86.{name}"] = SimdIntrinsic(
         kind,
@@ -154,6 +160,8 @@ def _add(
         arguments,
         condition,
         None if narrower is None else f"llvm.x86.{narrower}",
+        vnni_vex,
+        legacy_arguments,
     )
 
 
@@ -1362,25 +1370,71 @@ for _name, _forms in (
     )
     MASKED_EVEX_FORMS[_forms.plain] = _forms
 
-for _name, _op in (
-    ("vpdpbusd", ins.I_VPDPBUSDZrr),
-    ("vpdpbusds", ins.I_VPDPBUSDSZrr),
-    ("vpdpwssd", ins.I_VPDPWSSDZrr),
-    ("vpdpwssds", ins.I_VPDPWSSDSZrr),
+# LLVM 21 describes both multiplicands as dword vectors. LLVM 23
+# describes their byte or word lanes. Both have the same register bits.
+for _name, _lane, _vex128, _vex256, _evex128, _evex256, _evex512 in (
+    (
+        "vpdpbusd",
+        _I8,
+        ins.I_VPDPBUSDrr,
+        ins.I_VPDPBUSDYrr,
+        ins.I_VPDPBUSDZ128rr,
+        ins.I_VPDPBUSDZ256rr,
+        ins.I_VPDPBUSDZrr,
+    ),
+    (
+        "vpdpbusds",
+        _I8,
+        ins.I_VPDPBUSDSrr,
+        ins.I_VPDPBUSDSYrr,
+        ins.I_VPDPBUSDSZ128rr,
+        ins.I_VPDPBUSDSZ256rr,
+        ins.I_VPDPBUSDSZrr,
+    ),
+    (
+        "vpdpwssd",
+        _I16,
+        ins.I_VPDPWSSDrr,
+        ins.I_VPDPWSSDYrr,
+        ins.I_VPDPWSSDZ128rr,
+        ins.I_VPDPWSSDZ256rr,
+        ins.I_VPDPWSSDZrr,
+    ),
+    (
+        "vpdpwssds",
+        _I16,
+        ins.I_VPDPWSSDSrr,
+        ins.I_VPDPWSSDSYrr,
+        ins.I_VPDPWSSDSZ128rr,
+        ins.I_VPDPWSSDSZ256rr,
+        ins.I_VPDPWSSDSZrr,
+    ),
 ):
-    _data = _vector(_I32, 512)
-    _input = _vector(_I8 if _name.startswith("vpdpbus") else _I16, 512)
-    _add(
-        f"avx512.{_name}.512",
-        SimdKind.DIRECT,
-        _op,
-        512,
-        (X86Feature.FeatureAVX512 | X86Feature.FeatureVNNI, "avx512vnni"),
-        _data,
-        _data,
-        _input,
-        _input,
-    )
+    for _bits, _evex, _vex in (
+        (128, _evex128, _vex128),
+        (256, _evex256, _vex256),
+        (512, _evex512, None),
+    ):
+        _feature = X86Feature.FeatureAVX512 | X86Feature.FeatureVNNI
+        _spelling = "avx512vnni"
+        if _vex is not None:
+            _feature |= X86Feature.FeatureVLX
+            _spelling = "avxvnni or avx512vnni and avx512vl"
+        _data = _vector(_I32, _bits)
+        _input = _vector(_lane, _bits)
+        _add(
+            f"avx512.{_name}.{_bits}",
+            SimdKind.DIRECT,
+            _evex,
+            _bits,
+            (_feature, _spelling),
+            _data,
+            _data,
+            _input,
+            _input,
+            vnni_vex=_vex,
+            legacy_arguments=(_data, _data, _data),
+        )
 
 # Variable blends of floating-point lanes; `pblendvb` is in
 # TARGET_INSTRUCTIONS.

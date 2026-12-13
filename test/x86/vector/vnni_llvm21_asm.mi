@@ -1,0 +1,351 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <4 x i32> @vpdpbusd_128_evex(<4 x i32>, <4 x i32>, <4 x i32>) #0
+declare <8 x i32> @vpdpbusd_256_evex(<8 x i32>, <8 x i32>, <8 x i32>) #0
+declare <16 x i32> @vpdpbusd_512_wide(<16 x i32>, <16 x i32>, <16 x i32>) #1
+declare <4 x i32> @vpdpbusd_128_vex(<4 x i32>, <4 x i32>, <4 x i32>) #2
+declare <8 x i32> @vpdpbusd_256_vex(<8 x i32>, <8 x i32>, <8 x i32>) #2
+declare <4 x i32> @vpdpbusds_128_evex(<4 x i32>, <4 x i32>, ptr) #0
+declare <8 x i32> @vpdpbusds_256_evex(<8 x i32>, <8 x i32>, ptr) #0
+declare <16 x i32> @vpdpbusds_512_wide(<16 x i32>, <16 x i32>, ptr) #1
+declare <4 x i32> @vpdpbusds_128_vex(<4 x i32>, <4 x i32>, ptr) #2
+declare <8 x i32> @vpdpbusds_256_vex(<8 x i32>, <8 x i32>, ptr) #2
+declare <4 x i32> @vpdpwssd_128_evex(<4 x i32>, <4 x i32>, <4 x i32>) #0
+declare <8 x i32> @vpdpwssd_256_evex(<8 x i32>, <8 x i32>, <8 x i32>) #0
+declare <16 x i32> @vpdpwssd_512_wide(<16 x i32>, <16 x i32>, <16 x i32>) #1
+declare <4 x i32> @vpdpwssd_128_vex(<4 x i32>, <4 x i32>, <4 x i32>) #2
+declare <8 x i32> @vpdpwssd_256_vex(<8 x i32>, <8 x i32>, <8 x i32>) #2
+declare <4 x i32> @vpdpwssds_128_evex(<4 x i32>, <4 x i32>, ptr) #0
+declare <8 x i32> @vpdpwssds_256_evex(<8 x i32>, <8 x i32>, ptr) #0
+declare <16 x i32> @vpdpwssds_512_wide(<16 x i32>, <16 x i32>, ptr) #1
+declare <4 x i32> @vpdpwssds_128_vex(<4 x i32>, <4 x i32>, ptr) #2
+declare <8 x i32> @vpdpwssds_256_vex(<8 x i32>, <8 x i32>, ptr) #2
+declare <4 x i32> @llvm.x86.avx512.vpdpbusd.128(<4 x i32>, <4 x i32>, <4 x i32>)
+declare <8 x i32> @llvm.x86.avx512.vpdpbusd.256(<8 x i32>, <8 x i32>, <8 x i32>)
+declare <16 x i32> @llvm.x86.avx512.vpdpbusd.512(<16 x i32>, <16 x i32>, <16 x i32>)
+declare <4 x i32> @llvm.x86.avx512.vpdpbusds.128(<4 x i32>, <4 x i32>, <4 x i32>)
+declare <8 x i32> @llvm.x86.avx512.vpdpbusds.256(<8 x i32>, <8 x i32>, <8 x i32>)
+declare <16 x i32> @llvm.x86.avx512.vpdpbusds.512(<16 x i32>, <16 x i32>, <16 x i32>)
+declare <4 x i32> @llvm.x86.avx512.vpdpwssd.128(<4 x i32>, <4 x i32>, <4 x i32>)
+declare <8 x i32> @llvm.x86.avx512.vpdpwssd.256(<8 x i32>, <8 x i32>, <8 x i32>)
+declare <16 x i32> @llvm.x86.avx512.vpdpwssd.512(<16 x i32>, <16 x i32>, <16 x i32>)
+declare <4 x i32> @llvm.x86.avx512.vpdpwssds.128(<4 x i32>, <4 x i32>, <4 x i32>)
+declare <8 x i32> @llvm.x86.avx512.vpdpwssds.256(<8 x i32>, <8 x i32>, <8 x i32>)
+declare <16 x i32> @llvm.x86.avx512.vpdpwssds.512(<16 x i32>, <16 x i32>, <16 x i32>)
+attributes #0 = { "target-features"="+avx512f,+avx512vl,+avx512vnni" }
+attributes #1 = { "target-features"="+avx512f,+avx512vnni" }
+attributes #2 = { "target-features"="+avxvnni" }
+}
+g = import generic
+func @vpdpbusd_128_evex {
+  attributes "target-features"="+avx512f,+avx512vl,+avx512vnni"
+  ^entry(%0:state, %acc:llvm<<4 x i32>>, %x:llvm<<4 x i32>>, %y:llvm<<4 x i32>>):
+    %r:llvm<<4 x i32>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpdpbusd.128", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>, <4 x i32>)">] %acc, %x, %y, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// vpdpbusd_128_evex:
+// 	.cfi_startproc
+// 	vpdpbusd	%xmm2, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @vpdpbusd_256_evex {
+  attributes "target-features"="+avx512f,+avx512vl,+avx512vnni"
+  ^entry(%0:state, %acc:llvm<<8 x i32>>, %x:llvm<<8 x i32>>, %y:llvm<<8 x i32>>):
+    %r:llvm<<8 x i32>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpdpbusd.256", function_type=llvm<"<8 x i32> (<8 x i32>, <8 x i32>, <8 x i32>)">] %acc, %x, %y, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<8 x i32>>):
+}
+// ```output
+// vpdpbusd_256_evex:
+// 	.cfi_startproc
+// 	vpdpbusd	%ymm2, %ymm1, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @vpdpbusd_512_wide {
+  attributes "target-features"="+avx512f,+avx512vnni"
+  ^entry(%0:state, %acc:llvm<<16 x i32>>, %x:llvm<<16 x i32>>, %y:llvm<<16 x i32>>):
+    %r:llvm<<16 x i32>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpdpbusd.512", function_type=llvm<"<16 x i32> (<16 x i32>, <16 x i32>, <16 x i32>)">] %acc, %x, %y, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<16 x i32>>):
+}
+// ```output
+// vpdpbusd_512_wide:
+// 	.cfi_startproc
+// 	vpdpbusd	%zmm2, %zmm1, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @vpdpbusd_128_vex {
+  attributes "target-features"="+avxvnni"
+  ^entry(%0:state, %acc:llvm<<4 x i32>>, %x:llvm<<4 x i32>>, %y:llvm<<4 x i32>>):
+    %r:llvm<<4 x i32>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpdpbusd.128", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>, <4 x i32>)">] %acc, %x, %y, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// vpdpbusd_128_vex:
+// 	.cfi_startproc
+// 	{vex}	vpdpbusd	%xmm2, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @vpdpbusd_256_vex {
+  attributes "target-features"="+avxvnni"
+  ^entry(%0:state, %acc:llvm<<8 x i32>>, %x:llvm<<8 x i32>>, %y:llvm<<8 x i32>>):
+    %r:llvm<<8 x i32>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpdpbusd.256", function_type=llvm<"<8 x i32> (<8 x i32>, <8 x i32>, <8 x i32>)">] %acc, %x, %y, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<8 x i32>>):
+}
+// ```output
+// vpdpbusd_256_vex:
+// 	.cfi_startproc
+// 	{vex}	vpdpbusd	%ymm2, %ymm1, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @vpdpbusds_128_evex {
+  attributes "target-features"="+avx512f,+avx512vl,+avx512vnni"
+  ^entry(%0:state, %acc:llvm<<4 x i32>>, %x:llvm<<4 x i32>>, %p:llvm<ptr>):
+    %y:llvm<<4 x i32>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<4 x i32>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512.vpdpbusds.128", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>, <4 x i32>)">] %acc, %x, %y, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<4 x i32>>):
+}
+// ```output
+// vpdpbusds_128_evex:
+// 	.cfi_startproc
+// 	vpdpbusds	(%rdi), %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @vpdpbusds_256_evex {
+  attributes "target-features"="+avx512f,+avx512vl,+avx512vnni"
+  ^entry(%0:state, %acc:llvm<<8 x i32>>, %x:llvm<<8 x i32>>, %p:llvm<ptr>):
+    %y:llvm<<8 x i32>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<8 x i32>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512.vpdpbusds.256", function_type=llvm<"<8 x i32> (<8 x i32>, <8 x i32>, <8 x i32>)">] %acc, %x, %y, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<8 x i32>>):
+}
+// ```output
+// vpdpbusds_256_evex:
+// 	.cfi_startproc
+// 	vpdpbusds	(%rdi), %ymm1, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @vpdpbusds_512_wide {
+  attributes "target-features"="+avx512f,+avx512vnni"
+  ^entry(%0:state, %acc:llvm<<16 x i32>>, %x:llvm<<16 x i32>>, %p:llvm<ptr>):
+    %y:llvm<<16 x i32>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<16 x i32>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512.vpdpbusds.512", function_type=llvm<"<16 x i32> (<16 x i32>, <16 x i32>, <16 x i32>)">] %acc, %x, %y, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<16 x i32>>):
+}
+// ```output
+// vpdpbusds_512_wide:
+// 	.cfi_startproc
+// 	vpdpbusds	(%rdi), %zmm1, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @vpdpbusds_128_vex {
+  attributes "target-features"="+avxvnni"
+  ^entry(%0:state, %acc:llvm<<4 x i32>>, %x:llvm<<4 x i32>>, %p:llvm<ptr>):
+    %y:llvm<<4 x i32>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<4 x i32>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512.vpdpbusds.128", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>, <4 x i32>)">] %acc, %x, %y, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<4 x i32>>):
+}
+// ```output
+// vpdpbusds_128_vex:
+// 	.cfi_startproc
+// 	{vex}	vpdpbusds	(%rdi), %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @vpdpbusds_256_vex {
+  attributes "target-features"="+avxvnni"
+  ^entry(%0:state, %acc:llvm<<8 x i32>>, %x:llvm<<8 x i32>>, %p:llvm<ptr>):
+    %y:llvm<<8 x i32>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<8 x i32>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512.vpdpbusds.256", function_type=llvm<"<8 x i32> (<8 x i32>, <8 x i32>, <8 x i32>)">] %acc, %x, %y, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<8 x i32>>):
+}
+// ```output
+// vpdpbusds_256_vex:
+// 	.cfi_startproc
+// 	{vex}	vpdpbusds	(%rdi), %ymm1, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @vpdpwssd_128_evex {
+  attributes "target-features"="+avx512f,+avx512vl,+avx512vnni"
+  ^entry(%0:state, %acc:llvm<<4 x i32>>, %x:llvm<<4 x i32>>, %y:llvm<<4 x i32>>):
+    %r:llvm<<4 x i32>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpdpwssd.128", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>, <4 x i32>)">] %acc, %x, %y, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// vpdpwssd_128_evex:
+// 	.cfi_startproc
+// 	vpdpwssd	%xmm2, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @vpdpwssd_256_evex {
+  attributes "target-features"="+avx512f,+avx512vl,+avx512vnni"
+  ^entry(%0:state, %acc:llvm<<8 x i32>>, %x:llvm<<8 x i32>>, %y:llvm<<8 x i32>>):
+    %r:llvm<<8 x i32>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpdpwssd.256", function_type=llvm<"<8 x i32> (<8 x i32>, <8 x i32>, <8 x i32>)">] %acc, %x, %y, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<8 x i32>>):
+}
+// ```output
+// vpdpwssd_256_evex:
+// 	.cfi_startproc
+// 	vpdpwssd	%ymm2, %ymm1, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @vpdpwssd_512_wide {
+  attributes "target-features"="+avx512f,+avx512vnni"
+  ^entry(%0:state, %acc:llvm<<16 x i32>>, %x:llvm<<16 x i32>>, %y:llvm<<16 x i32>>):
+    %r:llvm<<16 x i32>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpdpwssd.512", function_type=llvm<"<16 x i32> (<16 x i32>, <16 x i32>, <16 x i32>)">] %acc, %x, %y, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<16 x i32>>):
+}
+// ```output
+// vpdpwssd_512_wide:
+// 	.cfi_startproc
+// 	vpdpwssd	%zmm2, %zmm1, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @vpdpwssd_128_vex {
+  attributes "target-features"="+avxvnni"
+  ^entry(%0:state, %acc:llvm<<4 x i32>>, %x:llvm<<4 x i32>>, %y:llvm<<4 x i32>>):
+    %r:llvm<<4 x i32>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpdpwssd.128", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>, <4 x i32>)">] %acc, %x, %y, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// vpdpwssd_128_vex:
+// 	.cfi_startproc
+// 	{vex}	vpdpwssd	%xmm2, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @vpdpwssd_256_vex {
+  attributes "target-features"="+avxvnni"
+  ^entry(%0:state, %acc:llvm<<8 x i32>>, %x:llvm<<8 x i32>>, %y:llvm<<8 x i32>>):
+    %r:llvm<<8 x i32>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.vpdpwssd.256", function_type=llvm<"<8 x i32> (<8 x i32>, <8 x i32>, <8 x i32>)">] %acc, %x, %y, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<8 x i32>>):
+}
+// ```output
+// vpdpwssd_256_vex:
+// 	.cfi_startproc
+// 	{vex}	vpdpwssd	%ymm2, %ymm1, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @vpdpwssds_128_evex {
+  attributes "target-features"="+avx512f,+avx512vl,+avx512vnni"
+  ^entry(%0:state, %acc:llvm<<4 x i32>>, %x:llvm<<4 x i32>>, %p:llvm<ptr>):
+    %y:llvm<<4 x i32>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<4 x i32>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512.vpdpwssds.128", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>, <4 x i32>)">] %acc, %x, %y, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<4 x i32>>):
+}
+// ```output
+// vpdpwssds_128_evex:
+// 	.cfi_startproc
+// 	vpdpwssds	(%rdi), %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @vpdpwssds_256_evex {
+  attributes "target-features"="+avx512f,+avx512vl,+avx512vnni"
+  ^entry(%0:state, %acc:llvm<<8 x i32>>, %x:llvm<<8 x i32>>, %p:llvm<ptr>):
+    %y:llvm<<8 x i32>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<8 x i32>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512.vpdpwssds.256", function_type=llvm<"<8 x i32> (<8 x i32>, <8 x i32>, <8 x i32>)">] %acc, %x, %y, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<8 x i32>>):
+}
+// ```output
+// vpdpwssds_256_evex:
+// 	.cfi_startproc
+// 	vpdpwssds	(%rdi), %ymm1, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @vpdpwssds_512_wide {
+  attributes "target-features"="+avx512f,+avx512vnni"
+  ^entry(%0:state, %acc:llvm<<16 x i32>>, %x:llvm<<16 x i32>>, %p:llvm<ptr>):
+    %y:llvm<<16 x i32>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<16 x i32>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512.vpdpwssds.512", function_type=llvm<"<16 x i32> (<16 x i32>, <16 x i32>, <16 x i32>)">] %acc, %x, %y, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<16 x i32>>):
+}
+// ```output
+// vpdpwssds_512_wide:
+// 	.cfi_startproc
+// 	vpdpwssds	(%rdi), %zmm1, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @vpdpwssds_128_vex {
+  attributes "target-features"="+avxvnni"
+  ^entry(%0:state, %acc:llvm<<4 x i32>>, %x:llvm<<4 x i32>>, %p:llvm<ptr>):
+    %y:llvm<<4 x i32>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<4 x i32>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512.vpdpwssds.128", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>, <4 x i32>)">] %acc, %x, %y, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<4 x i32>>):
+}
+// ```output
+// vpdpwssds_128_vex:
+// 	.cfi_startproc
+// 	{vex}	vpdpwssds	(%rdi), %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @vpdpwssds_256_vex {
+  attributes "target-features"="+avxvnni"
+  ^entry(%0:state, %acc:llvm<<8 x i32>>, %x:llvm<<8 x i32>>, %p:llvm<ptr>):
+    %y:llvm<<8 x i32>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<8 x i32>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512.vpdpwssds.256", function_type=llvm<"<8 x i32> (<8 x i32>, <8 x i32>, <8 x i32>)">] %acc, %x, %y, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<8 x i32>>):
+}
+// ```output
+// vpdpwssds_256_vex:
+// 	.cfi_startproc
+// 	{vex}	vpdpwssds	(%rdi), %ymm1, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```

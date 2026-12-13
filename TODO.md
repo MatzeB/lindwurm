@@ -397,8 +397,9 @@ family tables to track later work.
 2. **Packed byte multiply-add.** XMM and YMM PMADDUBSW select register
    and second-source memory forms and fold literal operands. The MMX
    carrier needs MMX register-bank support. Handle the PMADDWD/PMULH
-   follow-ups, VNNI dot products and IFMA multiply-adds in their own
-   width-specific batches.
+   follow-ups, additional VNNI signedness variants and IFMA multiply-adds
+   in their own width-specific batches. The four AVX-VNNI and AVX-512VNNI
+   byte/word dot products select at their native widths.
 3. **Packed string comparisons.** Done for all fourteen IDs
    (`x86/isel/_isel_string_compare.py`). A projection sharing the mask
    form's flags looks only for a mask call of the same operand values:

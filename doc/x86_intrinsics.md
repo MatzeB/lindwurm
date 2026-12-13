@@ -161,8 +161,14 @@ groups address reported inputs. Before selection, the reader upgrades older
   their narrower forms with an all-ones mask where the graph stays on YMM
   (x86/isel/wide_intrinsics.py); `mask.cvtps2pd.512`, which is exact,
   becomes `fpext`.
-- Packed 512-bit MIN/MAX, common-count shifts and VNNI dot products use
-  their native instruction. MIN/MAX retains second-source NaN and
+- VNNI's VPDPBUSD(S) and VPDPWSSD(S) take LLVM's byte or word inputs
+  and LLVM 21's dword vectors. Selection reinterprets the multiplicands
+  as register bits and keeps the second source eligible for a memory
+  operand. At 128 or 256 bits, AVX-VNNI uses VEX and AVX-512VNNI with VL
+  uses EVEX. Like LLVM, prefer VEX when both are available. The 512-bit
+  forms use EVEX.
+- Packed 512-bit MIN/MAX and common-count shifts use their native
+  instruction. MIN/MAX retains second-source NaN and
   signed-zero semantics and selects the SAE encoding when requested.
   The masked RNDSCALE, SCALEF, GETEXP, GETMANT and selected FP16
   conversions use a merging writemask where needed. A full mask permits

@@ -1319,6 +1319,12 @@ from x86.frozendict_compat import frozendict
             data_type = "MIOperationProperties"
 
         asmstring = instance["AsmString"]
+        if "HasAVXVNNI" in (
+            p["def"] for p in instance.get("Predicates", ())
+        ) and name.startswith(("VPDPBUSD", "VPDPWSSD")):
+            # The assembler defaults to EVEX for these overlapping
+            # mnemonics. Preserve the selected VEX encoding.
+            asmstring = "{{vex}|{vex}}\t" + asmstring
 
         traits = []
         for instance_trait, mi_trait in TRAITMAP:

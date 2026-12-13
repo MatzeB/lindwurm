@@ -55,15 +55,29 @@ def _check(ctx: X86ISel, call: Operation, name: str) -> SimdIntrinsic:
         intrinsic = replace(
             intrinsic, op=_VEX_FORMS[name], feature=X86Feature.FeatureAVXNECONVERT
         )
+    if (
+        intrinsic.vnni_vex is not None
+        and X86Feature.FeatureAVXVNNI in ctx.policy.features
+    ):
+        intrinsic = replace(
+            intrinsic, op=intrinsic.vnni_vex, feature=X86Feature.FeatureAVXVNNI
+        )
     if intrinsic.feature not in ctx.policy.features:
         raise ValueError(f"{name} requires the {intrinsic.spelling} target feature")
     function_type = g.call_properties(call).function_type
-    arguments = g.call_arguments(call)
+    arguments = tuple(g.value_type(argument) for argument in g.call_arguments(call))
+    # At the register boundary the LLVM 21 dword spelling is a bitcast to
+    # the byte/word spelling. No lane operation or register move is needed.
     if (
         function_type.return_type != intrinsic.result
         or function_type.variable_arguments
-        or tuple(g.value_type(argument) for argument in arguments)
-        != intrinsic.arguments
+        or (
+            arguments != intrinsic.arguments
+            and (
+                not intrinsic.legacy_arguments
+                or arguments != intrinsic.legacy_arguments
+            )
+        )
     ):
         raise ValueError(f"Invalid signature for {name}")
     return intrinsic
@@ -358,6 +372,12 @@ _OVERWRITE_INDICES: dict[MIOperationName, MIOperationName] = {
 }
 _DIRECT_MEMORY = {
     **_memory_forms(SimdKind.DIRECT),
+    **{
+        op: memory
+        for intrinsic in SIMD_INTRINSICS.values()
+        if (op := intrinsic.vnni_vex) is not None
+        and (memory := _memory_form(op)) is not None
+    },
     **_memory_forms(SimdKind.BINARY_SAE),
     **_memory_forms(SimdKind.SHIFT),
     **{
