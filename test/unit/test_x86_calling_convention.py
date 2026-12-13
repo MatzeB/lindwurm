@@ -8,12 +8,12 @@ import pytest
 from isel.calling_convention import CallingConvention, StackBlock
 from llvm_ir.attributes import Attribute
 from llvm_ir.calling_convention import (
-    C,
     COLD,
     FAST,
     PRESERVE_MOST,
     PRESERVE_NONE,
     X86_64_SYSV,
+    C,
 )
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import (
