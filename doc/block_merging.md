@@ -45,6 +45,14 @@ home: the same register and subregister, the contents of the same stack
 object, or the memory state. The terminators lead to the same blocks and
 pass values from the same homes.
 
+Two cases from one jump table can share a block. When both edges
+carry the same register, stack and state homes, the table keeps its
+entries and both case indices refer to one successor slot. The surviving
+edge gets the sum of the old slot probabilities. A conditional with two
+such edges becomes an unconditional jump. This also works for compare and
+bit-test branches selected from a switch. Computed gotos, asm-goto and
+exception or abnormal edges keep their target identity and edge count.
+
 The MIR stays in SSA form. Where the two blocks read different values from
 one home, the kept block gets an argument in that home, and every
 predecessor passes the value it has there: the predecessors of the kept

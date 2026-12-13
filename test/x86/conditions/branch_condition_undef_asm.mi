@@ -80,12 +80,6 @@ func @select_and_undef {
 // select_and_undef:
 // 	.cfi_startproc
 // 	testb	$1, %dil
-// 	jne	.LBB1_2
-// 	cmpl	$7, (%rsi)
-// 	movl	%ecx, %eax
-// 	cmovel	%edx, %eax
-// 	retq
-// .LBB1_2:
 // 	cmpl	$7, (%rsi)
 // 	movl	%ecx, %eax
 // 	cmovel	%edx, %eax

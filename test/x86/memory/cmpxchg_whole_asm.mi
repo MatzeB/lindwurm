@@ -32,7 +32,6 @@ func @compare_and_copy {
 // 	.cfi_startproc
 // 	movq	8(%rsp), %rax
 // 	testb	$1, %al
-// 	je	.LBB0_2
 // 	movq	%rdx, %rax
 // 	movq	%rbx, %r10
 // 	.cfi_register %rbx, %r10
@@ -43,20 +42,6 @@ func @compare_and_copy {
 // 	lock	cmpxchg16b	(%rdi)
 // 	sete	%cl
 // 	movzbl	%cl, %ecx
-// 	jmp	.LBB0_3
-// .LBB0_2:
-// 	.cfi_restore %rbx
-// 	movq	%rdx, %rax
-// 	movq	%rbx, %r10
-// 	.cfi_register %rbx, %r10
-// 	movq	%r8, %rbx
-// 	movq	%rcx, %r8
-// 	movq	%r9, %rcx
-// 	movq	%r8, %rdx
-// 	lock	cmpxchg16b	(%rdi)
-// 	sete	%cl
-// 	movzbl	%cl, %ecx
-// .LBB0_3:
 // 	movq	%rax, (%rsi)
 // 	movq	%rdx, 8(%rsi)
 // 	movb	%cl, 16(%rsi)

@@ -111,13 +111,6 @@ func @disabled_join {
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 16
 // 	testb	$1, %dil
-// 	jne	.LBB4_2
-// 	callq	probe@PLT
-// 	popq	%rcx
-// 	.cfi_def_cfa_offset 8
-// 	retq
-// .LBB4_2:
-// 	.cfi_def_cfa_offset 16
 // 	callq	probe@PLT
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
@@ -147,9 +140,6 @@ func @enabled_join {
 // enabled_join:
 // 	.cfi_startproc
 // 	testb	$1, %dil
-// 	jne	.LBB5_2
-// 	jmp	probe@PLT
-// .LBB5_2:
 // 	jmp	probe@PLT
 // 	.cfi_endproc
 // ```

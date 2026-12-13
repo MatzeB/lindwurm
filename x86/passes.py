@@ -222,7 +222,9 @@ def x86_merge_identical_blocks(
             unwind_state_after,
             make_jump,
         )
-    merge_identical_blocks(function, partial(unwind_entry_states, function), tails)
+    merge_identical_blocks(
+        function, partial(unwind_entry_states, function), tails, make_jump=make_jump
+    )
 
 
 def x86_duplicate_branch_tails(function: MIFunction, limit: int, share: float) -> None:

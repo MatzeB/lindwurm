@@ -36,11 +36,12 @@ It is called once, when the first pair of equal blocks turns up.
 
 The entry, landing pads, blocks a `blockaddress` names, blocks that are
 their own successor, and blocks whose values are used outside them stay as
-they are; so does a block whose predecessor already leads to the kept one,
-and the trap behind the never-taken exit of an infinite loop, which has to
-be that exit's own and is not emitted (mir/infinite_loops.py).
-Terminators are jumps, conditional branches, exits and traps; computed
-jumps and invokes have targets of their own.
+they are, as does the never-taken exit trap of an infinite loop
+(mir/infinite_loops.py). A predecessor that reaches both blocks may use one
+edge when both transfers carry values from the same homes. A jump table
+remaps its entries to the kept edge, and an ordinary conditional can
+become an unconditional jump. Indirect jumps without tables and exception
+or abnormal dispatch edges keep their original targets.
 
 With `tails` (`CommonTails`), blocks that only end the same share those
 instructions as well, if there are at least `minimum` of them:
@@ -73,7 +74,8 @@ from collections.abc import Callable, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass, fields
 
-from ir.ir import Block, BlockEdgeOperand, Operation, OpOperand, Type, Value
+from analysis.branch_probability import probabilities_from_weights
+from ir.ir import Block, BlockEdge, BlockEdgeOperand, Operation, OpOperand, Type, Value
 from ir.mutate import (
     invalidate_operation,
     remove_edge,
@@ -82,6 +84,7 @@ from ir.mutate import (
 )
 from mir.arbitrary import ARBITRARY, localize_unallocated_arbitrary
 from mir.infinite_loops import never_reached
+from mir.jump_table import block_jump_table, remap_jump_table_edges
 from mir.mifunction import (
     REGISTERS_ASSIGNED,
     MIFunction,
@@ -342,8 +345,87 @@ def _remove_block(function: MIFunction, block: Block) -> None:
     block.parent = None
 
 
+def _incoming_value(edge: BlockEdge, block: Block, source: Value) -> Value:
+    return edge.operands[source.number].value if source.owner is block else source
+
+
+def _shared_predecessors(
+    a: Block,
+    b: Block,
+    outside: dict[Value, Value],
+    make_jump: Callable[[Block], object] | None,
+) -> dict[BlockEdge, BlockEdge] | None:
+    """Which edges into `b` duplicate edges into `a`, or None if they
+    cannot be coalesced. Compare argument and new live-in homes in the order
+    the merged block takes them."""
+    duplicates: dict[BlockEdge, BlockEdge] = {}
+    for edge in b.ins:
+        source = edge.source
+        choices = [candidate for candidate in source.outs if candidate.dest is a]
+        if not choices:
+            continue
+        terminator = source.terminator()
+        name = terminator.name
+        if block_jump_table(source) is None and not (
+            make_jump is not None
+            and isinstance(name, MIOperationName)
+            and name.control_flow is ControlFlowShape.CONDITIONAL
+            and not terminator.results
+        ):
+            return None
+        for kept in choices:
+            if all(
+                _home(_incoming_value(kept, a, left))
+                == _home(_incoming_value(edge, b, right))
+                for left, right in outside.items()
+            ):
+                duplicates[edge] = kept
+                break
+        else:
+            return None
+    return duplicates
+
+
+def _coalesce_edges(
+    source: Block,
+    duplicates: dict[BlockEdge, BlockEdge],
+    make_jump: Callable[[Block], object] | None,
+) -> None:
+    """Fold duplicate outgoing slots, preserving their mass and any table."""
+    edges = tuple(source.outs)
+    kept = [edge for edge in edges if edge not in duplicates]
+    slots = {edge: index for index, edge in enumerate(kept)}
+    mapping = tuple(slots[duplicates.get(edge, edge)] for edge in edges)
+    table = block_jump_table(source)
+    if table is not None:
+        remap_jump_table_edges(source, mapping)
+    if (probabilities := successor_probabilities(source)) is not None:
+        if len(kept) == 1:
+            set_successor_probabilities(source, None)
+        else:
+            merged = [0] * len(kept)
+            for slot, probability in zip(mapping, probabilities, strict=True):
+                merged[slot] += probability
+            set_successor_probabilities(
+                source,
+                probabilities_from_weights(merged),
+                has_profiled_probabilities(source),
+            )
+    for edge in duplicates:
+        remove_edge(edge)
+    if table is None:
+        assert make_jump is not None and len(kept) == 1
+        invalidate_operation(source.terminator())
+        make_jump(source)
+
+
 def _merge(
-    function: MIFunction, a: Block, b: Block, outside: dict[Value, Value]
+    function: MIFunction,
+    a: Block,
+    b: Block,
+    outside: dict[Value, Value],
+    duplicates: dict[BlockEdge, BlockEdge] | None = None,
+    make_jump: Callable[[Block], object] | None = None,
 ) -> None:
     """Send the predecessors of `b` to `a` and remove `b`."""
     # What an edge into `a` passes, per argument of `a`, as `b` names it.
@@ -359,12 +441,15 @@ def _merge(
             if _local(use, a):
                 use.set(argument)
         sources.append(partner)
+    by_source: dict[Block, dict[BlockEdge, BlockEdge]] = {}
     for edge in list(b.ins):
-        values = [
-            edge.operands[source.number].value if source.owner is b else source
-            for source in sources
-        ]
-        set_edge_destination(edge, a, values)
+        if duplicates and edge in duplicates:
+            by_source.setdefault(edge.source, {})[edge] = duplicates[edge]
+        else:
+            values = [_incoming_value(edge, b, source) for source in sources]
+            set_edge_destination(edge, a, values)
+    for source, coalesced in by_source.items():
+        _coalesce_edges(source, coalesced, make_jump)
     _remove_block(function, b)
 
 
@@ -456,6 +541,7 @@ class _Known:
 
     entry_states: EntryStates
     tails: CommonTails | None
+    make_jump: Callable[[Block], object] | None
     states: dict[Block, object] | None = None
     visits: dict[Block, float] | None = None
 
@@ -562,13 +648,17 @@ def _share_tails(function: MIFunction, known: _Known, tails: CommonTails) -> int
 
 
 def merge_identical_blocks(
-    function: MIFunction, entry_states: EntryStates, tails: CommonTails | None = None
+    function: MIFunction,
+    entry_states: EntryStates,
+    tails: CommonTails | None = None,
+    *,
+    make_jump: Callable[[Block], object] | None = None,
 ) -> int:
     """Merge the blocks of `function` that emit the same instructions and
     lead to the same blocks, and with `tails` the ends of blocks that have
     those in common; return how many blocks and tails went."""
     assert function.has_property(REGISTERS_ASSIGNED)
-    known = _Known(entry_states, tails)
+    known = _Known(entry_states, tails, make_jump)
     removed = _merge_whole_blocks(function, known)
     if tails is not None and tails.minimum > 0:
         while True:
@@ -614,18 +704,19 @@ def _merge_whole_blocks(function: MIFunction, known: _Known) -> int:
                     unread = _unread_arguments(keeper, block, outside)
                     if unread is None:
                         continue
-                    if any(
-                        successor.dest is keeper
-                        for edge in block.ins
-                        for successor in edge.source.outs
-                    ):
+                    outside.update(unread)
+                    duplicates = _shared_predecessors(
+                        keeper, block, outside, known.make_jump
+                    )
+                    if duplicates is None:
                         continue
                     states = _states(known)
                     state = states.get(keeper)
                     if state is None or block not in states or state != states[block]:
                         continue
-                    outside.update(unread)
-                    _merge(function, keeper, block, outside)
+                    _merge(
+                        function, keeper, block, outside, duplicates, known.make_jump
+                    )
                     removed += 1
                     changed = True
                     break

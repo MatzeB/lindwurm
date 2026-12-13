@@ -108,10 +108,6 @@ func @edge_identity scheduled {
 // edge_identity:
 // 	.cfi_startproc
 // 	testq	%rsi, %rsi
-// 	jne	.LBB2_2
-// 	movq	%rdi, %rax
-// 	retq
-// .LBB2_2:
 // 	movq	%rdi, %rax
 // 	retq
 // .Lfunc_end2:
