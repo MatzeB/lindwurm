@@ -314,7 +314,9 @@ registers with AVX2 and those of 512 bits in ZMM registers with AVX-512;
 left are vectors split across registers (256 bits in XMM halves without
 AVX, 512 bits in two YMM with AVX2, more than 512 bits), which needs vector
 legalization to hand the boundary its pieces, vectors of 32 bytes or more
-on the stack (an outgoing area of that alignment), masks of other than 2 to
+on the stack (an outgoing area of that alignment), which is also where
+LLVM passes every one of a variadic function, vectors of one integer or
+pointer lane, which LLVM passes as that scalar in an integer register, masks of other than 2 to
 64 lanes of a power of two, and AVX
 without AVX2, whose graphs vector legalization does not give YMM pieces.
 `_isel_va_arg()` retrieves scalar integer/pointer/float/double/fp80 values;

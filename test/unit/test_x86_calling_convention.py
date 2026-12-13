@@ -331,6 +331,37 @@ def test_preserve_none_hidden_result_pointer_takes_r12() -> None:
     assert convention.return_values == [R_RAX]
 
 
+@pytest.mark.parametrize("for_call", [False, True])
+def test_variadic_functions_refuse_wide_vectors(for_call: bool) -> None:
+    """LLVM puts them on the stack, aligned to their size; a vector of 128
+    bits goes into its register."""
+    with pytest.raises(ValueError, match="variadic function"):
+        decide_calling_conv(
+            FunctionType(typ_void, (v4i64,), True),
+            for_call=for_call,
+            argument_types=(v4i64,),
+            vector_bits=256,
+        )
+    decide_calling_conv(
+        FunctionType(typ_void, (VectorType(i64, 2),), True),
+        for_call=for_call,
+        argument_types=(VectorType(i64, 2),),
+        vector_bits=256,
+    )
+
+
+@pytest.mark.parametrize("lane", [i64, ptr])
+def test_vectors_of_one_integer_lane_are_refused(lane: Type) -> None:
+    """LLVM passes and returns the scalar, in an integer register."""
+    one = VectorType(lane, 1)
+    for function_type in (
+        FunctionType(typ_void, (one,), False),
+        FunctionType(one, (), False),
+    ):
+        with pytest.raises(ValueError, match="of one lane"):
+            decide_calling_conv(function_type, for_call=False)
+
+
 def test_preserve_none_saves_rbp_alone() -> None:
     assert _preserve_none().callee_saves == [R_RSP, R_RBP]
     clobbers = _preserve_none(for_call=True).clobbers

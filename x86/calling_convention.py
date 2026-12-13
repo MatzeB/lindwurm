@@ -208,6 +208,23 @@ def _wide_vector(typ: LLVMType, vector_bits: int) -> tuple[Register, ...]:
     return ZMM_PARAMETER_REGS if bits > 256 else YMM_PARAMETER_REGS
 
 
+def _check_lanes(typ: LLVMType) -> None:
+    """Reject a vector of one integer or pointer lane. LLVM passes and returns
+    it as that scalar, in an integer register; its value is in an XMM register
+    here, and the boundary does not move it yet. One floating-point lane is in
+    an XMM register either way."""
+    if (
+        isinstance(typ, LLVMVectorType)
+        and not typ.scalable
+        and typ.num_elements == 1
+        and isinstance(typ.element_type, (LLVMIntegerType, LLVMPointerType))
+    ):
+        raise ValueError(
+            f"Unsupported vector argument or result {typ} of one lane: LLVM "
+            "passes the scalar (TODO.md, Calling-convention boundaries)"
+        )
+
+
 def aggregate_members(typ: LLVMType) -> tuple[LLVMType, ...]:
     """The scalars a struct or array argument or result passes as, one after
     the other, as LLVM splits a first-class aggregate into its members
@@ -341,6 +358,8 @@ def _return_registers(
     A vector of 256 bits returns in YMM0, with AVX, one of 512 in ZMM0,
     with 512-bit vectors."""
     return_types = [promoted_mask(typ) for typ in return_types]
+    for typ in return_types:
+        _check_lanes(typ)
     if len(return_types) == 1 and (wide := _wide_vector(return_types[0], vector_bits)):
         return [wide[0]]
     floating = sum(typ in _SSE_SCALARS or _sse_vector(typ) for typ in return_types)
@@ -434,7 +453,8 @@ def decide_calling_conv(
     and 512 where LLVM makes vectors of that width legal, one in a ZMM
     register. A vector of up to 16 bytes past the eighth register goes on
     the stack, in a 16-byte slot of its own alignment; a wider one would
-    need an area aligned to its size and is rejected.
+    need an area aligned to its size and is rejected, and so is any wider one
+    of a variadic function, which never goes into a register.
 
     `convention` is the LLVM calling convention (`convention_rules()`).
     preserve_none passes integers in PRESERVE_NONE_GR_PARAMETER_REGS, the
@@ -529,7 +549,14 @@ def decide_calling_conv(
                 argument_locations.append(StackBlock(stack_offset, 16, 16))
                 stack_offset += 16
                 continue
+            _check_lanes(llvm_parameter_type)
             wide = _wide_vector(llvm_parameter_type, vector_bits)
+            if wide and llvm_function_type.variable_arguments:
+                raise ValueError(
+                    "Unsupported vector argument of 32 bytes or more of a "
+                    "variadic function: LLVM passes it on the stack, in an area "
+                    "aligned to its size (TODO.md, Calling-convention boundaries)"
+                )
             if wide or _sse_vector(llvm_parameter_type):
                 if fp_parameter_index >= len(FP_PARAMETER_REGS):
                     if wide:
