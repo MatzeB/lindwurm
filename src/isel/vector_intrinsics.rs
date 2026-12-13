@@ -4,7 +4,7 @@
 use super::rewrite::builder::{Const, replace_pure};
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::ir::{OperationId, ValueId};
-use crate::isel::generic_build::{build_constant, build_undef};
+use crate::isel::generic_build::{build_constant, build_poison, build_undef};
 use crate::mir::generic::{Fields, Predicate};
 use crate::mir::{GenericOp, LlvmType};
 use num_bigint::BigInt;
@@ -702,8 +702,71 @@ fn with_overflow(cx: Cx<'_, '_>, operation: OperationId) {
     }
 }
 
+/// A fixed-vector splice of a constant offset is a shuffle.
+fn fixed_vector_splice(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
+    let ty = cx.value_type(cx.result(operation));
+    let LlvmType::Vector {
+        count: lanes,
+        scalable: false,
+        ..
+    } = ty
+    else {
+        return false;
+    };
+    let arguments = cx.call_arguments(operation);
+    let (first, second, offset) = (arguments[0], arguments[1], arguments[2]);
+    let Some(count) = matchers::int_constant(cx.context, offset).cloned() else {
+        return false;
+    };
+    let name = cx.callee_name(operation).expect("an intrinsic");
+    let negative = count < BigInt::from(0);
+    let width = BigInt::from(lanes);
+    let start = if name.starts_with("llvm.vector.splice.right.") {
+        if negative {
+            BigInt::from(-1)
+        } else {
+            &width - count
+        }
+    } else if negative && !name.starts_with("llvm.vector.splice.left.") {
+        // LLVM 21 used one intrinsic and signed offsets for both directions.
+        &width + count
+    } else {
+        count
+    };
+    let block = cx.block_of(operation);
+    let result = match u64::try_from(start).ok().filter(|&start| start <= lanes) {
+        None => build_poison(cx.context, cx.function, &ty),
+        Some(start) => {
+            let indices: Vec<String> = (start..start + lanes).map(|i| format!("i32 {i}")).collect();
+            let mask = build_constant(
+                cx.context,
+                cx.function,
+                &Const::Text(
+                    LlvmType::Vector {
+                        count: lanes,
+                        scalable: false,
+                        element: Box::new(LlvmType::Integer(32)),
+                    },
+                    format!("<{}>", indices.join(", ")),
+                ),
+            );
+            cx.build_value(
+                block,
+                GenericOp::ShuffleVector,
+                &ty,
+                &[first, second, mask],
+                crate::mir::generic::Plain,
+            )
+        }
+    };
+    replace_pure(cx.context, operation, result);
+    true
+}
+
 pub fn vector_intrinsic_rules() -> Vec<RewriteRule<()>> {
     vec![
+        RewriteRule::new("_fixed_vector_splice", fixed_vector_splice)
+            .on_callee_prefixes(&["llvm.vector.splice.", "llvm.experimental.vector.splice."]),
         RewriteRule::new("R_ORDERED_REDUCTIONS", |cx, op| {
             let replacement = ordered_reduction(cx, op).expect("a reduction");
             replace_pure(cx.context, op, replacement);

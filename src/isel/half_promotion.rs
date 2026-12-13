@@ -780,6 +780,33 @@ fn promote_integer_conversion_intrinsic(
     true
 }
 
+/// LLVM 21's half conversions read or return the i16 encoding.
+fn upgrade_fp16_conversion(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
+    let source = cx.call_arguments(operation)[0];
+    let result_type = cx.value_type(cx.result(operation));
+    let source_type = cx.value_type(source);
+    let float = |ty: &LlvmType| matches!(ty, LlvmType::Float | LlvmType::Double);
+    let i16 = LlvmType::Integer(16);
+    let half = LlvmType::Half;
+    let block = cx.block_of(operation);
+    let name = cx.callee_name(operation).expect("an intrinsic");
+    let result = if name.starts_with("llvm.convert.from.fp16.") {
+        if source_type != i16 || !float(&result_type) {
+            return false;
+        }
+        let bits = cx.build_value(block, GenericOp::Bitcast, &half, &[source], Cast::new());
+        cx.build_value(block, GenericOp::Fpext, &result_type, &[bits], Cast::new())
+    } else {
+        if !float(&source_type) || result_type != i16 {
+            return false;
+        }
+        let value = cx.build_value(block, GenericOp::Fptrunc, &half, &[source], Cast::new());
+        cx.build_value(block, GenericOp::Bitcast, &i16, &[value], Cast::new())
+    };
+    replace_pure(cx.context, operation, result);
+    true
+}
+
 /// The rules that hold `half` and `bfloat` as bits, converting with `conversions`.
 pub fn half_promotion_rules(conversions: HalfConversions) -> Vec<RewriteRule<()>> {
     let conversions = Rc::new(conversions);
@@ -793,6 +820,8 @@ pub fn half_promotion_rules(conversions: HalfConversions) -> Vec<RewriteRule<()>
         .collect();
     let math_names: Vec<&str> = math_names.iter().map(String::as_str).collect();
     vec![
+        RewriteRule::new("_upgrade_fp16_conversion", upgrade_fp16_conversion)
+            .on_callee_prefixes(&["llvm.convert.from.fp16.", "llvm.convert.to.fp16."]),
         RewriteRule::new("_promote_load", promote_load).on_operations(&[GenericOp::Load]),
         RewriteRule::new("_promote_store", promote_store).on_operations(&[GenericOp::Store]),
         RewriteRule::new("_promote_fpext", move |cx, op| {
