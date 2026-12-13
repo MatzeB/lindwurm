@@ -149,7 +149,7 @@ Compile time (`instructions:u`): DynamicBenchmark.cpp of folly
 ## 2026-12-12 20:05 UTC (measured on `e1a053381`) — Cold code for size
 
 The steps "tail copies" and "common tails" were not adopted; their cycles
-are in the entry above.
+are in the entry of 2026-12-13.
 
 doc/cold_code.md. PGO+ThinLTO, `-march=native` (Zen 5), LLVM 23.1.0. Bytes
 of `.text` over all units of a program (35 of folly, 213 of CPython), each
