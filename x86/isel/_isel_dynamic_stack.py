@@ -97,6 +97,7 @@ from ..operands import (
     add_reg_res,
     add_reg_res_direct,
 )
+from ..stack_probe import I_STACK_PROBE_DYNAMIC, StackProbeProperties
 from .abi_phases import call_argument_attributes
 from .isel_context import X86ISel
 
@@ -263,9 +264,15 @@ def select_dynamic_alloca(
         add_reg_op(operation, op.OP_src1, difference)
         difference = add_reg_res(operation, op.RES_dst)
         add_reg_res(operation, op.RES_EFLAGS)
-    move = new_mi_operation(insn.I_MOV64rr, block)
-    add_reg_op(move, insn.I_MOV64rr.OP_src, difference)
-    stack_pointer = add_reg_res_direct(move, FixedRegisterResult(R_RSP))
+    step = ctx.policy.stack_probe_size
+    if step is not None and (g.int_constant(size) != 0 or alignment > STACK_ALIGNMENT):
+        move = _probe_dynamic_target(block, _entry_stack_pointer(ctx), difference, step)
+        stack_pointer = move.results[0]
+        accesses.append((move, True))
+    else:
+        move = new_mi_operation(insn.I_MOV64rr, block)
+        add_reg_op(move, insn.I_MOV64rr.OP_src, difference)
+        stack_pointer = add_reg_res_direct(move, FixedRegisterResult(R_RSP))
     accesses.append((move, False))
     pointer = isel._register_move(ctx, block, insn.I_MOV64rr, stack_pointer)
     assert isinstance(pointer.owner, Operation)
@@ -480,11 +487,47 @@ def select_call_area(
     them into RSP, which clobbers no flags, taking `state`. The new RSP,
     which addresses the arguments, and the state after it;
     `release_call_area()` adds them back after the call."""
-    operation = _adjust_stack_pointer(
-        ctx, call, _entry_stack_pointer(ctx), -size, state
-    )
-    ctx.stack_accesses[call] = [(operation, True), (operation, False)]
-    return operation.results[0], operation.results[1]
+    rsp = _entry_stack_pointer(ctx)
+    step = ctx.policy.stack_probe_size
+    if step is None:
+        operation = _adjust_stack_pointer(ctx, call, rsp, -size, state)
+        ctx.stack_accesses[call] = [(operation, True), (operation, False)]
+    else:
+        block = isel_parent(ctx, call)
+        assert size > 0
+        target = new_mi_operation(insn.I_LEA64r, block)
+        add_address_op(
+            target, insn.I_LEA64r.OP_src, ConstantAddress(-size), rsp, None, 0
+        )
+        operation = _probe_dynamic_target(
+            block, rsp, add_reg_res(target, insn.I_LEA64r.RES_dst), step
+        )
+        if g.is_selected(state, ctx.function):
+            add_mi_operand(operation, type_state, state)
+        else:
+            isel._set_or_enqueue_state(
+                ctx, add_mi_operand(operation, type_state), state
+            )
+        operation.add_result(type_state)
+        ctx.stack_accesses[call] = [
+            (target, True),
+            (operation, True),
+            (operation, False),
+        ]
+    return operation.results[0], operation.results[-1]
+
+
+def _probe_dynamic_target(
+    block: Block, rsp: Value, target: Value, step: int
+) -> Operation:
+    opcode = I_STACK_PROBE_DYNAMIC
+    operation = new_mi_operation(opcode, block, StackProbeProperties(step=step))
+    add_reg_op(operation, opcode.OP_RSP, rsp)
+    add_reg_op(operation, opcode.OP_target, target)
+    add_reg_res(operation, opcode.RES_RSP)
+    add_reg_res(operation, opcode.RES_scratch)
+    add_reg_res(operation, opcode.RES_EFLAGS)
+    return operation
 
 
 def release_call_area(

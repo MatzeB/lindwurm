@@ -65,6 +65,7 @@ from mir.registers import (
     outer_register,
 )
 from mir.traits import NO_CODE
+from mir.verify_registers import assigned_register
 from passes.version import IDENT
 
 from . import fp80_expression, fp80_regions
@@ -147,8 +148,14 @@ from .operands import (
     ccode_hardware,
     ccode_needs_parity,
 )
+from .policy import function_policy
 from .setcc import I_SETCC32r
 from .stack_metadata import StackSizeSections
+from .stack_probe import (
+    I_STACK_PROBE_DYNAMIC,
+    I_STACK_PROBE_FIXED,
+    StackProbeProperties,
+)
 from .traits import LOCK_PREFIX
 from .unwind import CFIDirective, CFIRows, cfi_rows
 
@@ -958,6 +965,46 @@ _AVX_PSEUDO_ASMSTRINGS: dict[MIOperationName, str] = {
 }
 
 
+def _emit_stack_probe(ctx: _EmitContext, operation: Operation) -> None:
+    props = operation.props(StackProbeProperties)
+    step = props.step
+    out = ctx.out
+    if operation.name is I_STACK_PROBE_FIXED:
+        function = operation.block.parent
+        assert isinstance(function, MIFunction)
+        tail = props.size % step
+        distance = props.size - tail
+        out.write(f"\tleaq\t-{distance}(%rsp), %r11\n")
+        rsp_cfa = (
+            ctx.cfi is not None and not function_policy(function).has_frame_pointer
+        )
+        if rsp_cfa:
+            out.write(f"\t.cfi_def_cfa %r11, {function.frame_size + 8 - tail}\n")
+        out.write(
+            f"1:\n\tsubq\t${step}, %rsp\n\tmovq\t$0, (%rsp)\n"
+            "\tcmpq\t%r11, %rsp\n\tjne\t1b\n"
+        )
+        if tail:
+            out.write(f"\tsubq\t${tail}, %rsp\n")
+        if rsp_cfa:
+            out.write(f"\t.cfi_def_cfa %rsp, {function.frame_size + 8}\n")
+        return
+
+    target = assigned_register(operation.operands[1].value)
+    scratch = assigned_register(operation.results[1])
+    assert target is not None and scratch is not None
+    dst, tmp = _att_register(target), _att_register(scratch)
+    out.write(
+        f"\tcmpq\t%rsp, {dst}\n\tje\t3f\n"
+        # Close any short, unprobed tail from the previous allocation.
+        "\ttestb\t$0, (%rsp)\n"
+        f"1:\n\tleaq\t-{step}(%rsp), {tmp}\n"
+        f"\tcmpq\t{dst}, {tmp}\n\tjbe\t2f\n"
+        f"\tmovq\t{tmp}, %rsp\n\tmovq\t$0, (%rsp)\n\tjmp\t1b\n"
+        f"2:\n\tmovq\t{dst}, %rsp\n\tmovq\t$0, (%rsp)\n3:\n"
+    )
+
+
 def _emit_operation(
     ctx: _EmitContext,
     operation: Operation,
@@ -1015,6 +1062,10 @@ def _emit_operation(
         # Running to its end, the template continues at its default target.
         if targets[0] is not next_block:
             out.write(f"\tjmp\t{_block_label(ctx, targets[0])}\n")
+        return
+
+    if operation_name in (I_STACK_PROBE_FIXED, I_STACK_PROBE_DYNAMIC):
+        _emit_stack_probe(ctx, operation)
         return
 
     _check_high_byte_encoding(operation)

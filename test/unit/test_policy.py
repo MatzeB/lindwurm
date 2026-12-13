@@ -72,7 +72,7 @@ def test_attributes_known_to_make_no_difference_pass() -> None:
 def test_attributes_asking_for_other_code_are_refused() -> None:
     for attributes in (
         '"zero-call-used-regs"="unknown"',
-        '"probe-stack"="inline-asm"',
+        '"probe-stack"="__chkstk"',
         "alignstack(16)",
         "noimplicitfloat",
         '"future-unknown-attribute"',
@@ -101,6 +101,8 @@ def test_checked_attribute_spelling_is_accepted(name: str) -> None:
         "frame-pointer": "none",
         "no-jump-tables": "false",
         "prefer-vector-width": "256",
+        "probe-stack": "inline-asm",
+        "stack-probe-size": "4096",
         "warn-stack-size": "512",
         "zero-call-used-regs": "skip",
     }
@@ -130,7 +132,6 @@ def test_checked_attribute_spelling_is_accepted(name: str) -> None:
         "nocf_check",
         "noimplicitfloat",
         "no-realign-stack",
-        "no-stack-arg-probe",
         "no_callee_saved_registers",
         "no_caller_saved_registers",
         "patchable-function",
@@ -138,7 +139,6 @@ def test_checked_attribute_spelling_is_accepted(name: str) -> None:
         "patchable-function-entry-section",
         "patchable-function-prefix",
         "preallocated",
-        "probe-stack",
         "reciprocal-estimates",
         "safeseh",
         "safestack",
@@ -149,7 +149,6 @@ def test_checked_attribute_spelling_is_accepted(name: str) -> None:
         "sanitize_type",
         "speculative_load_hardening",
         "split-stack",
-        "stack-probe-size",
         "stackrealign",
         "tail-pad-to-size",
         "tail-pad-value",

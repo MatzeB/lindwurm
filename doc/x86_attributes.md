@@ -25,11 +25,17 @@ on every function. The preference survives MIR capture. It also
 controls the use of YMM in memory intrinsic expansion. Other
 narrower-vector profitability heuristics retain their existing tuning.
 
+`"probe-stack"="inline-asm"` enables inline stack probes.
+`"stack-probe-size"` sets the step in bytes (4096 by default, a positive
+multiple of 16 that fits a signed immediate). `no-stack-arg-probe` disables
+probing. Named probe helpers still require their own calling convention
+and are refused. See [stack probes](x86_isel.md#stack-probes).
+
 ## Refused attributes
 
 | Area | Attributes and the required support |
 | --- | --- |
-| Frame and calling convention | `alignstack`, `stackrealign`, `no-realign-stack`, `split-stack`, `probe-stack`, `stack-probe-size`, `no-stack-arg-probe`, `no_callee_saved_registers`, `no_caller_saved_registers`, `preallocated`, `safestack`. These describe frame, probing, ABI or stack-diagnostic contracts. |
+| Frame and calling convention | `alignstack`, `stackrealign`, `no-realign-stack`, `split-stack`, named `probe-stack` helpers, `no_callee_saved_registers`, `no_caller_saved_registers`, `preallocated`, `safestack`. These describe frame, probing, ABI or stack-diagnostic contracts. |
 | Floating-point environment | `denormal-fp-math`, `denormal-fp-math-f32`, `denormal_fpenv`, `noimplicitfloat`, `use-soft-float`, `reciprocal-estimates`. These affect FP assumptions, available instructions or treatment of denormals and estimates. |
 | Security and unwind | `nocf_check`, `fn_ret_thunk_extern`, `speculative_load_hardening`, `safeseh`. These require the corresponding CET, thunk, hardening or Windows exception support. |
 | Sanitizer-aware frames | `sanitize_address`, `sanitize_hwaddress`, `sanitize_memory`, `sanitize_thread`, `sanitize_type`. LLVM also uses these to suppress shrink wrapping, beyond the IR-level instrumentation. |

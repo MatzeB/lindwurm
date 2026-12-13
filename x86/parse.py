@@ -83,6 +83,7 @@ from .operands import (
     select_hints,
 )
 from .setcc import I_SETCC32r
+from .stack_probe import I_STACK_PROBE_DYNAMIC, I_STACK_PROBE_FIXED
 from .trap import (
     I_TRAP_KEEP,
     I_UNREACHABLE,
@@ -134,6 +135,8 @@ def _operation_names() -> dict[str, OperationName]:
         LOOP_INFINITE.name: LOOP_INFINITE,
         ABNORMAL_DISPATCH.name: ABNORMAL_DISPATCH,
         I_SETCC32r.name: I_SETCC32r,
+        I_STACK_PROBE_DYNAMIC.name: I_STACK_PROBE_DYNAMIC,
+        I_STACK_PROBE_FIXED.name: I_STACK_PROBE_FIXED,
     }
     result.update((opcode.name, opcode) for opcode in GUARDED_DIVISIONS)
     for value in vars(instructions).values():

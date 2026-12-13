@@ -3811,6 +3811,26 @@ A pushed register has one save slot from the push to the pops, whatever
 register the value happens to be in meanwhile. Call-frame information derives
 that location from the final push (`doc/x86_unwind.md`).
 
+### Stack probes
+
+With `"probe-stack"="inline-asm"`, every full probe step of a fixed
+allocation is subtracted and touched before the next one. The initial
+frame record and callee-save or compact-frame pushes touch their own
+slots. Frame lowering probes the remaining space at the actual setup
+point, including a shrink-wrapped prologue. It uses individual adjustments
+and stores for short frames and when flags or R11 are live, and a loop
+with an R11 limit for larger ones. The final partial step is left for
+ordinary stack accesses. A fixed adjustment smaller than one step keeps
+its usual instruction sequence.
+
+Dynamic allocations compute the aligned destination first. The probe
+touches the old tip to cover any partial step left by a preceding fixed
+frame, then walks down to the destination, including a final partial
+step. The same operation handles outgoing argument areas below a dynamic
+frame. It threads RSP and memory state, with an early-clobber scratch
+distinct from the destination. Fixed loops use a temporary CFA base when
+there is no frame pointer. Dynamic frames use their established RBP.
+
 ### Pushing stores at the frame setup
 
 The block that sets the frame up often starts by storing values into their

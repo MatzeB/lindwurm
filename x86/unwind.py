@@ -69,6 +69,7 @@ from .gen.instructions import (
 from .gen.registers import CLS_GR64, R_RBP, R_RSP
 from .operands import AddressOperand, AddressProperties, ImmediateSource2Properties
 from .policy import function_policy
+from .stack_probe import I_STACK_PROBE_FIXED, StackProbeProperties
 from .traits import MAY_STORE
 
 
@@ -183,6 +184,9 @@ def _defined_offset(operation: Operation, frame: _Frame) -> int | None:
         return None if frame.rsp is None else frame.rsp - _SLOT
     if name is I_POP64r:
         return None if frame.rsp is None else frame.rsp + _SLOT
+    if name is I_STACK_PROBE_FIXED:
+        size = operation.props(StackProbeProperties).size
+        return None if frame.rsp is None else frame.rsp - size
     if name in (I_ADD64ri32, I_SUB64ri32):
         source = _offset_of(
             assigned_register(operand_value(operation, I_ADD64ri32.OP_src1)), frame

@@ -78,6 +78,7 @@ class X86Policy:
     min_legal_vector_width: int = 0
     prefer_vector_width: int = 0
     warn_stack_size: int | None = None
+    stack_probe_size: int | None = None
     # Bytes to align the function to, and its hot loop blocks (block layout
     # decides which ones); 1 aligns nothing.
     function_alignment: int = 16
@@ -275,6 +276,9 @@ _HANDLED = frozenset(
         "min-legal-vector-width",
         "prefer-vector-width",
         "warn-stack-size",
+        "probe-stack",
+        "stack-probe-size",
+        "no-stack-arg-probe",
         "optsize",
         "minsize",
         "no-jump-tables",
@@ -628,6 +632,9 @@ POLICY_ATTRIBUTES = frozenset(
         "min-legal-vector-width",
         "prefer-vector-width",
         "warn-stack-size",
+        "probe-stack",
+        "stack-probe-size",
+        "no-stack-arg-probe",
         "optsize",
         "minsize",
         "uwtable",
@@ -734,6 +741,9 @@ def policy_from_attributes(
     min_legal_vector_width = 512
     prefer_vector_width = 0
     warn_stack_size: int | None = None
+    probe_stack = False
+    probe_size = 4096
+    no_stack_arg_probe = False
     optimize_for_size = False
     minimum_size = False
     jump_tables = True
@@ -801,6 +811,25 @@ def policy_from_attributes(
                     f'@{name}: invalid "warn-stack-size"="{limit}"'
                 )
             warn_stack_size = int(limit)
+        elif attribute.name == "probe-stack":
+            if attribute.argument != "inline-asm":
+                raise UnsupportedAttributeError(
+                    f'@{name}: unsupported "probe-stack"="{attribute.argument}"'
+                )
+            probe_stack = True
+        elif attribute.name == "stack-probe-size":
+            size = attribute.argument
+            if not isinstance(size, str) or not size.isascii() or not size.isdecimal():
+                raise UnsupportedAttributeError(
+                    f'@{name}: invalid "stack-probe-size"="{size}"'
+                )
+            probe_size = int(size)
+            if not 16 <= probe_size < 1 << 31 or probe_size % 16:
+                raise UnsupportedAttributeError(
+                    f'@{name}: unsupported "stack-probe-size"="{size}"'
+                )
+        elif attribute.name == "no-stack-arg-probe":
+            no_stack_arg_probe = True
         elif attribute.name == "zero-call-used-regs":
             if attribute.argument not in ZERO_CALL_USED_REGS_KINDS:
                 raise UnsupportedAttributeError(
@@ -841,6 +870,7 @@ def policy_from_attributes(
         min_legal_vector_width=min_legal_vector_width,
         prefer_vector_width=prefer_vector_width,
         warn_stack_size=warn_stack_size,
+        stack_probe_size=probe_size if probe_stack and not no_stack_arg_probe else None,
         function_alignment=function_alignment,
         loop_alignment=loop_alignment,
         small_loop_alignment=small_loop_alignment,

@@ -29,6 +29,12 @@ epilogues too (checked with llc 21 on a function with two calls and two
 returns; the outputs are identical). For Darwin llc writes no epilogue rows,
 since compact unwind describes the prologue only.
 
+For an unrolled stack probe the ordinary rows describe each stack
+adjustment. A fixed probe loop without a frame pointer uses its
+invariant R11 limit as the CFA base while RSP moves and restores
+the RSP-based rule at the end. With a frame pointer the RBP-based
+CFA already spans the probe, including for dynamic allocation.
+
 **Callee-saved registers on paths that do not return.** LLVM's generic
 `determineCalleeSaves()` skips saving callee-saved registers in a function
 that is `noreturn` and `nounwind` and lacks `uwtable`, but only where the

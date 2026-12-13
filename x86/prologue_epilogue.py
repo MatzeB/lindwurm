@@ -89,13 +89,14 @@ from .frame import (
 from .gen.instructions import (
     I_ADD64ri32,
     I_LEA64r,
+    I_MOV64mi32,
     I_MOV64mr,
     I_MOV64rr,
     I_POP64r,
     I_PUSH64r,
     I_SUB64ri32,
 )
-from .gen.registers import CLS_GR64, R_EFLAGS, R_RBP, R_RSP
+from .gen.registers import CLS_GR64, R_EFLAGS, R_R11, R_RBP, R_RSP
 from .lifetime import discard_lifetimes
 from .mutate import insert_before
 from .operands import (
@@ -107,6 +108,7 @@ from .operands import (
     add_state_res,
 )
 from .policy import X86Policy, function_policy
+from .stack_probe import I_STACK_PROBE_FIXED, StackProbeProperties
 
 
 def _resolve_frame_addresses(
@@ -222,6 +224,7 @@ def _set_up(
     saves: Sequence[CalleeSave] = (),
     keep_flags: bool = False,
     stores: Sequence[Operation] = (),
+    probe_size: int | None = None,
 ) -> tuple[Value, Value]:
     """Push `pushes`, then each of `stores` in its place (`setup_stores()`
     in x86/frame.py), then subtract the rest of the frame after the last
@@ -253,13 +256,79 @@ def _set_up(
         before = operations[operations.index(stores[-1]) + 1]
         keep_flags = keep_flags or _flags_live_across(before)
     rest = frame_size - PUSH_SIZE * (len(pushes) + len(stores))
-    if rest:
+    if probe_size is not None and rest >= probe_size:
+        stack_pointer, state = _probe_frame(
+            before, stack_pointer, state, rest, probe_size, keep_flags
+        )
+    elif rest:
         stack_pointer, state = _adjust_stack_pointer(
             before, stack_pointer, state, -rest, keep_flags
         )
     for store in stores:
         assert not result_value(store, I_MOV64mr.RES_state).uses
         invalidate_operation(store)
+    return stack_pointer, state
+
+
+def _probe_scratch_is_free(before: Operation) -> bool:
+    """Check the actual post-allocation liveness at the probe insertion."""
+    block = before.block
+    function = block.parent
+    assert isinstance(function, MIFunction)
+    live = set(compute_liveness(set(), function)[block].live_out)
+    for operation in reversed(block.operations):
+        live.difference_update(operation.results)
+        live.update(operand.value for operand in operation.operands)
+        if operation is before:
+            break
+    units = R_R11.register_units | R_EFLAGS.register_units
+    return not any(
+        register.register_units & units
+        for value in live
+        if (register := assigned_register(value)) is not None
+    )
+
+
+def _probe_frame(
+    before: Operation,
+    stack_pointer: Value,
+    state: Value,
+    size: int,
+    step: int,
+    keep_flags: bool,
+) -> tuple[Value, Value]:
+    if size > 8 * step and not keep_flags and _probe_scratch_is_free(before):
+        probe = Operation(
+            I_STACK_PROBE_FIXED,
+            INVALID_BLOCK,
+            StackProbeProperties(step=step, size=size),
+        )
+        add_reg_op(probe, I_STACK_PROBE_FIXED.OP_RSP, stack_pointer)
+        add_state_op(probe, I_STACK_PROBE_FIXED.OP_state, state)
+        stack_pointer = add_reg_res(probe, I_STACK_PROBE_FIXED.RES_RSP)
+        add_reg_res(probe, I_STACK_PROBE_FIXED.RES_scratch)
+        add_reg_res(probe, I_STACK_PROBE_FIXED.RES_EFLAGS)
+        state = add_state_res(probe, I_STACK_PROBE_FIXED.RES_state)
+        insert_before(before, probe)
+        return stack_pointer, state
+    # Each push has already touched its part of the frame. Walk only the
+    # remainder, keeping live flags via LEA and MOV.
+    while size >= step:
+        stack_pointer, state = _adjust_stack_pointer(
+            before, stack_pointer, state, -step, keep_flags
+        )
+        probe = Operation(
+            I_MOV64mi32, INVALID_BLOCK, I_MOV64mi32.properties_type(src=0)
+        )
+        add_state_op(probe, I_MOV64mi32.OP_state, state)
+        add_address_op(
+            probe, I_MOV64mi32.OP_dst, ConstantAddress(0), stack_pointer, None, 0
+        )
+        state = add_state_res(probe, I_MOV64mi32.RES_state)
+        insert_before(before, probe)
+        size -= step
+    if size:
+        return _adjust_stack_pointer(before, stack_pointer, state, -size, keep_flags)
     return stack_pointer, state
 
 
@@ -492,6 +561,7 @@ def _shrink_wrapped_frame(
     saved: Sequence[Value],
     stores: Sequence[Operation] = (),
     frame_pointer: bool = False,
+    probe_size: int | None = None,
 ) -> None:
     """Set the frame up at the top of `save`, pushing `saved` and `stores`,
     and tear it down where control leaves the blocks `save` dominates.
@@ -551,6 +621,7 @@ def _shrink_wrapped_frame(
         pushes,
         save in flags_live_in,
         stores,
+        probe_size,
     )
     replace_uses_with(setup.results[0], frame_state)
     known = set(old_uses)
@@ -855,6 +926,7 @@ def x86_prologue_epilogue(
                 saved,
                 stores,
                 use_frame_pointer,
+                policy.stack_probe_size,
             )
         elif function.frame_size:
             assert body_rsp is not None
@@ -879,6 +951,7 @@ def x86_prologue_epilogue(
                 allocation_size,
                 pushes,
                 stores=stores,
+                probe_size=policy.stack_probe_size,
             )
             for use in old_uses:
                 use.set(body_rsp)
