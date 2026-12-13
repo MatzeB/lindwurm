@@ -712,6 +712,9 @@ class _Instance:
         """Whether `use` reading the counter after the increment adds poison
         (`_normalization_adds_poison()`), beyond what dominating code makes
         undefined and what the user is poison with anyway."""
+        if not _normalization_adds_poison(use.expression, {}):
+            # Most do not, and what dominating code says takes a walk.
+            return False
         user = use.user
         assumed = dict(self._assumed_before(user.parent))
         if not isinstance(user, Phi):
@@ -3617,7 +3620,7 @@ class _Instance:
             self.recurrences,
             self.expander.dominates,
             dead,
-            assumed_not_poison(self.preheader, self.dominators, self._assumed),
+            partial(assumed_not_poison, self.preheader, self.dominators, self._assumed),
         )
         _delete_dead(dead)
 
@@ -3628,14 +3631,15 @@ def _merge_congruent_phis(
     analysis: Recurrences,
     dominates: Callable[[Value, Instruction], bool],
     dead: list[Value],
-    assumed: dict[Value, None],
+    assumed_on_entry: Callable[[], dict[Value, None]],
 ) -> int:
     """`replaceCongruentIVs()`: header phis that compute the same recurrence
     become one, wide before narrow, pointers last; return how many phis
     were replaced. `dominates(value, before)` says whether `value` is
     available right before `before`. The increments replaced go to `dead`,
     LLVM's `DeadInsts`. Of two phis the one poison in fewer cases stays,
-    or both do; values in `assumed` cannot be poison on entry."""
+    or both do; the values `assumed_on_entry()` gives cannot be poison on
+    entry. It is called only for two phis with one recurrence."""
     phis = [inst for inst in header.instructions if isinstance(inst, Phi)]
     phis.sort(key=_phi_width)
     constants = header.parent.parent.constants
@@ -3661,6 +3665,7 @@ def _merge_congruent_phis(
             continue
         kept = _congruent_poison(original, latch)
         candidate = _congruent_poison(phi, latch)
+        assumed = assumed_on_entry()
         if not _poison_within(kept, candidate, assumed):
             if not _poison_within(candidate, kept, assumed):
                 continue
@@ -3769,7 +3774,7 @@ def _replace_outer_congruent_phis(function: Function) -> int:
             manager.of(loop.header),
             partial(_value_dominates, dominators),
             dead,
-            assumed_not_poison(simplified[0], dominators, assumed),
+            partial(assumed_not_poison, simplified[0], dominators, assumed),
         )
         if merged:
             _delete_dead(dead)
