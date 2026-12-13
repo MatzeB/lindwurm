@@ -196,7 +196,11 @@ from x86.division import (
     I_DIV64r_SHORT_DIVIDEND,
     I_IDIV64r_GUARDED,
 )
-from x86.isel.abi_phases import ABIPlan, call_argument_attributes
+from x86.isel.abi_phases import (
+    ABIPlan,
+    call_argument_attributes,
+    call_argument_types,
+)
 from x86.isel.legalize import (
     EXTENDING_LOAD_FORMS,
     pool_name_prefix,
@@ -2331,8 +2335,7 @@ def _call_convention(
         else decide_calling_conv(
             g.call_properties(llvm_call).function_type,
             for_call=True,
-            argument_types=abi_plan.argument_types.get(llvm_call)
-            or [g.value_type(argument) for argument in g.call_arguments(llvm_call)],
+            argument_types=call_argument_types(llvm_call),
             byval=memory_arguments(call_attributes, ctx.data_layout),
             # What a tail call forwarding our sret pointer returns in RAX.
             returns_sret=tail and sret_index(call_attributes) is not None,
