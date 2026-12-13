@@ -20,7 +20,7 @@ use crate::isel::vector_legalize::{Legalizer, OperationAction, VectorPolicy};
 use crate::isel::vector_masks::lower_vector_masks;
 use crate::mir::generic::Fields;
 use crate::mir::generic::Plain;
-use crate::mir::generic::{BinOp, Cast, Select};
+use crate::mir::generic::{BinOp, Branch, Cast, Select};
 use crate::mir::{GenericOp, LlvmType, Module};
 use num_bigint::BigInt;
 
@@ -311,12 +311,19 @@ fn receive_mask(
 
 /// Masks `<N x i1>` as arguments and results, of the function and of its calls, in the lanes the
 /// calling convention gives them. A sent mask is sign-extended, which is the comparison that makes
-/// most of them.
+/// most of them. What the function returns is on the edges into its exit block.
 fn promote_boundary_masks(
     cx: &mut RewriteContext<'_, ()>,
     policy: &X86Policy,
 ) -> Result<bool, String> {
     let mut changed = false;
+    let exit = cx.function.exit(cx.context).expect("an exit block");
+    for result in cx.context.block(exit).arguments().to_vec() {
+        if let Some(promoted) = boundary_mask(cx, result, policy)? {
+            cx.context.set_value_type(result, promoted.result_type());
+            changed = true;
+        }
+    }
     let entry = cx.function.entry(cx.context).expect("an entry block");
     for argument in cx.context.block(entry).arguments().to_vec() {
         if let Some(promoted) = boundary_mask(cx, argument, policy)? {
@@ -327,30 +334,39 @@ fn promote_boundary_masks(
     for block in cx.blocks() {
         for operation in cx.context.block(block).operations().to_vec() {
             let opcode = cx.context.opcode(operation);
-            let call = opcode == GenericOp::Call.id();
-            let first = if opcode == GenericOp::Return.id() {
-                0
-            } else if call || opcode == GenericOp::Invoke.id() {
-                1
+            let invoke = opcode == GenericOp::Invoke.id();
+            let sent = if opcode == GenericOp::Return.id() {
+                let &[edge] = cx.context.block(block).outgoing() else {
+                    return Err("a return without its edge".into());
+                };
+                cx.context.edge(edge).operands().to_vec()
+            } else if invoke || opcode == GenericOp::Call.id() {
+                cx.context.operation(operation).operands()[1..].to_vec()
             } else {
                 continue;
             };
-            let operands = cx.context.operation(operation).operands().to_vec();
-            for &operand in &operands[first..] {
+            for operand in sent {
                 let value = matchers::operand_value(cx.context, operand);
                 if let Some(promoted) = boundary_mask(cx, value, policy)? {
-                    let sent =
+                    let extended =
                         cx.build_value(block, GenericOp::Sext, &promoted, &[value], Cast::new());
-                    cx.context.set_operand(operand, Some(sent));
+                    cx.context.set_operand(operand, Some(extended));
                     changed = true;
                 }
             }
-            if call {
-                for result in cx.context.operation(operation).results().to_vec() {
-                    if let Some(promoted) = boundary_mask(cx, result, policy)? {
-                        receive_mask(cx, block, result, &promoted);
-                        changed = true;
+            // The results of an invoke exist past the normal edge only.
+            let normal = invoke.then(|| cx.context.block(block).outgoing()[0]);
+            let mut receiver = normal.map_or(block, |edge| cx.context.edge(edge).dest);
+            for result in cx.context.operation(operation).results().to_vec() {
+                if let Some(promoted) = boundary_mask(cx, result, policy)? {
+                    if let Some(edge) = normal
+                        && cx.context.block(receiver).incoming().len() > 1
+                    {
+                        receiver = super::passes::split_edge(cx.context, cx.function, edge);
+                        build(cx.context, receiver, GenericOp::Br, &[], Branch::new());
                     }
+                    receive_mask(cx, receiver, result, &promoted);
+                    changed = true;
                 }
             }
         }
