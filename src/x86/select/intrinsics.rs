@@ -523,6 +523,9 @@ impl Selector<'_> {
             let state = self.builtin_state(call)?;
             return Ok((state, Some(value)));
         }
+        if name.starts_with("llvm.lrint.") || name.starts_with("llvm.llrint.") {
+            return self.round_to_integer(call);
+        }
         if name == "llvm.get.rounding" {
             return self.select_rounding(call, &name);
         }
@@ -760,6 +763,40 @@ impl Selector<'_> {
         self.aggregate_parts.insert(result, vec![value, success]);
         self.map_state(call, Selected::Value(state));
         Ok((Selected::Value(state), None))
+    }
+
+    /// `lrint` and `llrint` use MXCSR rounding, unlike truncating floating-point casts.
+    fn round_to_integer(&mut self, call: OperationId) -> Result<(Selected, Option<ValueId>)> {
+        let source = matchers::call_arguments(self.cx, call)[0];
+        let result = matchers::result_value(self.cx, call);
+        let (legacy, vex) = match (
+            matchers::value_type(self.cx, source),
+            matchers::value_type(self.cx, result),
+        ) {
+            (LlvmType::Float, LlvmType::Integer(32)) => (CVTSS2SIrr, VCVTSS2SIrr),
+            (LlvmType::Float, LlvmType::Integer(64)) => (CVTSS2SI64rr, VCVTSS2SI64rr),
+            (LlvmType::Double, LlvmType::Integer(32)) => (CVTSD2SIrr, VCVTSD2SIrr),
+            (LlvmType::Double, LlvmType::Integer(64)) => (CVTSD2SI64rr, VCVTSD2SI64rr),
+            _ => return Err("Unsupported scalar lrint/llrint type".into()),
+        };
+        let opcode = if self.policy.features.contains(FeatureAVX) {
+            vex
+        } else {
+            legacy
+        };
+        let block = self.parent(call);
+        let state = self.state_input(call);
+        let input = self.input_of(source);
+        let built = self.build(
+            MachineBuilder::new(opcode, block)
+                .state(Input::Later(state))
+                .reg("src", input),
+        )?;
+        let state = Selected::Value(built.state().expect("a conversion's state"));
+        let value = built.result("dst");
+        self.map_state(call, state);
+        self.map_value(result, value);
+        Ok((state, Some(value)))
     }
 
     /// Store the enabled bytes, with the destination in RDI.

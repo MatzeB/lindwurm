@@ -36,7 +36,9 @@ use crate::isel::rewrite::{RewriteContext, Rewrites, apply_rewrites, module_layo
 use crate::isel::rewrite::{RewriteRule, matchers};
 use crate::mir::DataValue;
 use crate::mir::generic::Fields;
-use crate::mir::generic::{BinOp, Cast, FMA, GenericProps, Indices, Load, Plain};
+use crate::mir::generic::{
+    BinOp, Cast, Compare, FMA, GenericProps, Indices, Load, Plain, Predicate, Select,
+};
 use crate::mir::x86_ops::X86Op;
 use crate::mir::{GenericOp, LlvmType, Module};
 use num_bigint::BigInt;
@@ -762,6 +764,156 @@ fn narrow_overflow_result(
         lost = cx.build_value(block, GenericOp::Or, &flag, &[overflow, lost], BinOp::new());
     }
     (narrow, lost)
+}
+
+/// Use a truncating conversion for in-range values and select endpoints.
+///
+/// The exclusive upper bound is a power of two, so rounding an integer maximum to the source format
+/// cannot move the saturation boundary. An ordered lower-bound test also selects zero for NaN.
+fn expand_saturating_conversion(
+    cx: &mut RewriteContext<'_, GenericExtra>,
+    operation: OperationId,
+) -> Result<Option<ValueId>, String> {
+    let name = cx.callee_name(operation).unwrap_or_default();
+    let signed = name.starts_with("llvm.fptosi.sat.");
+    let ty = cx.value_type(cx.result(operation));
+    let source = cx.call_arguments(operation)[0];
+    let source_type = cx.value_type(source);
+    let LlvmType::Integer(bits @ 1..=64) = ty else {
+        return Ok(None);
+    };
+    if !matches!(
+        source_type,
+        LlvmType::Float | LlvmType::Double | LlvmType::X86Fp80
+    ) {
+        return Ok(None);
+    }
+    let block = cx.block_of(operation);
+    let limit = BigInt::from(1) << (bits - u32::from(signed));
+    let bound = |cx: &mut RewriteContext<'_, GenericExtra>, value: BigInt| {
+        let llvm = source_type.to_llvm().expect("a float type");
+        let bits = crate::llvm_ir::floating::exact_integer_bits(llvm.get(), &value)
+            .expect("a power of two");
+        build_constant(
+            cx.context,
+            cx.function,
+            &float_const(&source_type, bits.into()),
+        )
+    };
+    let lower = bound(cx, if signed { -&limit } else { 0.into() });
+    let upper = bound(cx, limit.clone());
+    let zero = build_iconst(cx.context, cx.function, &ty, 0);
+    let maximum = build_iconst(cx.context, cx.function, &ty, &limit - 1);
+    let conversion = if signed {
+        GenericOp::Fptosi
+    } else {
+        GenericOp::Fptoui
+    };
+    let converted = cx.build_value(block, conversion, &ty, &[source], Cast::new());
+    let flag = LlvmType::Integer(1);
+    let test = |cx: &mut RewriteContext<'_, GenericExtra>, other, predicate| {
+        cx.build_value(
+            block,
+            GenericOp::Fcmp,
+            &flag,
+            &[source, other],
+            Compare::new(predicate),
+        )
+    };
+    let high = test(cx, upper, Predicate::Oge);
+    let enough = test(cx, lower, Predicate::Oge);
+    let below = if signed {
+        let ordered = test(cx, source, Predicate::Ord);
+        let minimum = build_iconst(cx.context, cx.function, &ty, -&limit);
+        cx.build_value(
+            block,
+            GenericOp::Select,
+            &ty,
+            &[ordered, minimum, zero],
+            Select::new(),
+        )
+    } else {
+        zero
+    };
+    let clamped = cx.build_value(
+        block,
+        GenericOp::Select,
+        &ty,
+        &[high, maximum, converted],
+        Select::new(),
+    );
+    Ok(Some(cx.build_value(
+        block,
+        GenericOp::Select,
+        &ty,
+        &[enough, clamped, below],
+        Select::new(),
+    )))
+}
+
+/// `lrint`, `llrint`, `lround` and `llround` as calls of libm's functions, but for the rounding
+/// conversions x86 has instructions for.
+fn lower_integer_rounding(
+    cx: &mut RewriteContext<'_, GenericExtra>,
+    operation: OperationId,
+) -> bool {
+    if !matchers::call_view(cx.context, operation)
+        .expect("a call")
+        .bundles
+        .is_empty()
+    {
+        return false;
+    }
+    let ty = cx.value_type(cx.result(operation));
+    let source = cx.call_arguments(operation)[0];
+    let source_type = cx.value_type(source);
+    let LlvmType::Integer(bits @ 1..=64) = ty else {
+        return false;
+    };
+    let suffix = match source_type {
+        LlvmType::Float => "f",
+        LlvmType::Double => "",
+        LlvmType::X86Fp80 => "l",
+        _ => return false,
+    };
+    let name = cx.callee_name(operation).unwrap_or_default();
+    let kind = name.split('.').nth(1).unwrap_or_default();
+    if matches!(kind, "lrint" | "llrint")
+        && matches!(bits, 32 | 64)
+        && source_type != LlvmType::X86Fp80
+    {
+        return false;
+    }
+    // long and long long both return i64 on the supported x86-64 ABIs.
+    let wide = LlvmType::Integer(64);
+    let unordered = reads_no_order(cx, operation);
+    let function = format!("{kind}{suffix}");
+    if ty == wide {
+        let call = emit_runtime_call(cx, operation, &function, &wide, &[source], None, unordered);
+        replace_call(cx.context, operation, call);
+        return true;
+    }
+    let input = crate::mir::state::input_state(cx.context, operation);
+    let call = emit_runtime_call(
+        cx,
+        operation,
+        &function,
+        &wide,
+        &[source],
+        Some(input),
+        unordered,
+    );
+    let state = crate::mir::state::state_result(cx.context, call);
+    for result in cx.context.operation(operation).results().to_vec() {
+        if cx.context.value(result).ty == crate::mir::Type::State {
+            cx.context.replace_uses_with(result, Some(state));
+        }
+    }
+    let block = cx.block_of(operation);
+    let value = matchers::result_value(cx.context, call);
+    let converted = cx.build_value(block, GenericOp::Trunc, &ty, &[value], Cast::new());
+    replace_pure(cx.context, operation, converted);
+    true
 }
 
 fn lower_minmax(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
@@ -2791,6 +2943,17 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
             "llvm.ctpop.",
             "llvm.bswap.",
             "llvm.bitreverse.",
+        ]),
+        RewriteRule::new(
+            "R_EXPAND_SATURATING_CONVERSION",
+            expansion_rule(expand_saturating_conversion),
+        )
+        .on_callee_prefixes(&["llvm.fptosi.sat.", "llvm.fptoui.sat."]),
+        RewriteRule::new("R_LOWER_INTEGER_ROUNDING", lower_integer_rounding).on_callee_prefixes(&[
+            "llvm.lrint.",
+            "llvm.llrint.",
+            "llvm.lround.",
+            "llvm.llround.",
         ]),
         RewriteRule::new(
             "R_EXPAND_ODD_BIT_COUNT",

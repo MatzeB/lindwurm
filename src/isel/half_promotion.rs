@@ -29,7 +29,7 @@ use super::rewrite::builder::replace_pure;
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::mir::generic::{Cast, Plain};
-use crate::mir::{GenericOp, LlvmType, Type};
+use crate::mir::{GenericOp, GenericProps, LlvmType, Type};
 
 /// A conversion of a `half` or `bfloat` value of the type, or of lanes of them, from or to `float`:
 /// `(cx, block, ty, value)`.
@@ -488,6 +488,42 @@ fn fold_bits(cx: &mut RewriteContext<'_, ()>, bitcast: OperationId) -> bool {
     true
 }
 
+/// A conversion to an integer by an intrinsic, of the source extended to `float`, which is exact.
+fn promote_integer_conversion_intrinsic(
+    cx: &mut RewriteContext<'_, ()>,
+    operation: OperationId,
+) -> bool {
+    let source = cx.call_arguments(operation)[0];
+    let view = matchers::call_view(cx.context, operation).expect("a call");
+    if !is_half_type(&cx.value_type(source)) || !view.bundles.is_empty() {
+        return false;
+    }
+    let block = cx.block_of(operation);
+    let float = LlvmType::Float;
+    let extended = cx.build_value(block, GenericOp::Fpext, &float, &[source], Cast::new());
+    let name = cx.callee_name(operation).expect("an intrinsic");
+    let (stem, _) = name.rsplit_once('.').expect("an intrinsic's types");
+    let name = format!("{stem}.f32");
+    let signature = LlvmType::Function {
+        result: Box::new(cx.value_type(cx.result(operation))),
+        parameters: vec![float],
+        variadic: false,
+    };
+    cx.declare_function(&name, &signature);
+    let properties = cx
+        .context
+        .properties_mut::<crate::mir::OperationProperties>(operation);
+    let Some(GenericProps::BuiltinCall(call)) = properties.map(|p| &mut p.generic) else {
+        panic!("an intrinsic's properties");
+    };
+    call.callee_name = name.into();
+    call.callee_return_attributes = Vec::new();
+    call.callee_argument_attributes = Vec::new();
+    let slot = cx.context.operation(operation).operands()[0];
+    cx.context.set_operand(slot, Some(extended));
+    true
+}
+
 /// The rules that hold `half` and `bfloat` as bits, converting with `conversions`.
 pub fn half_promotion_rules(conversions: HalfConversions) -> Vec<RewriteRule<()>> {
     let conversions = Rc::new(conversions);
@@ -516,5 +552,17 @@ pub fn half_promotion_rules(conversions: HalfConversions) -> Vec<RewriteRule<()>
         RewriteRule::new("_promote_fneg", promote_fneg).on_operations(&[GenericOp::Fneg]),
         RewriteRule::new("_promote_select", promote_select).on_operations(&[GenericOp::Select]),
         RewriteRule::new("_fold_bits", fold_bits).on_operations(&[GenericOp::Bitcast]),
+        RewriteRule::new(
+            "_promote_integer_conversion_intrinsic",
+            promote_integer_conversion_intrinsic,
+        )
+        .on_callee_prefixes(&[
+            "llvm.fptosi.sat.",
+            "llvm.fptoui.sat.",
+            "llvm.lrint.",
+            "llvm.llrint.",
+            "llvm.lround.",
+            "llvm.llround.",
+        ]),
     ]
 }
