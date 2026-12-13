@@ -66,12 +66,10 @@ pub fn prepare_lsr_phi_edges_reading(
         };
         let wanted = [&name(edge.source)?[..], b".", &name(target)?, b"_crit_edge"].concat();
         // A name of the function's own is made unique as Python's `Namer` does.
-        let taken: HashSet<Vec<u8>> = module
-            .function(function)?
-            .blocks()
-            .iter()
-            .filter_map(|&b| name(b).ok())
-            .collect();
+        let mut taken: HashSet<Vec<u8>> = HashSet::default();
+        for value in module.local_values(function)? {
+            taken.extend(module.name(value)?.map(<[u8]>::to_vec));
+        }
         let mut split_name = wanted.clone();
         let mut serial = 0;
         while taken.contains(&split_name) {

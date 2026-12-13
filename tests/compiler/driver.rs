@@ -290,6 +290,20 @@ fn the_names_of_split_edges_avoid_the_blocks_of_their_own_function_only() {
 }
 
 #[test]
+fn the_names_of_split_edges_avoid_instructions_and_arguments() {
+    // Python's `Namer` knows all names of the function, not only those of the blocks.
+    let llvm = two_early_exits("f", "entry", "loop.out_crit_edge")
+        .replace("%n)", "%more.out_crit_edge)")
+        .replace("%n\n", "%more.out_crit_edge\n");
+    let ir = strength_reduced(&llvm);
+    assert_eq!(
+        split_edge_labels(&ir),
+        ["loop.out_crit_edge1:", "more.out_crit_edge1:"],
+        "{ir}"
+    );
+}
+
+#[test]
 fn a_constant_register_is_the_second_operand_of_an_expanded_add() {
     // The formula's base register is the constant -(2^63 - 1), which does not fit an
     // immediate; expanded as a value it still goes second in the add, as in Python.
