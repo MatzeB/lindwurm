@@ -146,7 +146,6 @@ builds, so it is not from the code this changes.
 Compile time (`instructions:u`): DynamicBenchmark.cpp of folly
 63.47G → 62.65G (-1.3%), AsyncSocket.cpp 450.1G → 448.0G (-0.5%).
 
-## 2026-12-12 20:05 UTC `46ceb2d83`..`af82446be` (measured before the rebase, on `e1a053381`) — Cold code for size
 ## 2026-12-12 20:05 UTC (measured on `e1a053381`) — Cold code for size
 
 The steps "tail copies" and "common tails" were not adopted; their cycles
