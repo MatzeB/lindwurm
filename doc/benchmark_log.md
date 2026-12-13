@@ -47,6 +47,77 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-13 11:31 UTC — Switch cases and colored spill-slot block merging
+
+The frozen comparison used `1a5a70312` and `d1fa47f21` on Zen 5 with the
+pinned LLVM 23.1.0 toolchain. The plain and PGO+ThinLTO replay compiled
+3,042 retained IR units across the default suite, CPython, Folly,
+imagecodecs, OpenSSL, SPEC2006-redist and zstd. All 118 changed units
+passed the register-allocation checker. Their executable ELF sections
+shrank from 5,714,711 to 5,685,486 bytes. The other 2,924 units, including
+all Folly units, emitted byte-identical assembly.
+
+The 140-case phi and struct reductions shrink from 2,080 to 259 bytes
+and from 3,573 to 453 bytes, respectively. The 14-way executable switch
+reduction shrinks from 303 to 149 bytes with identical Ir. OpenZL's
+`ZL_muxLengthsComputeSplitPoint` shrinks from 25,611 to 7,798 bytes,
+with 551,970 → 552,098 Ir (+0.0232%). The increase is 128 jumps
+from former fall-through paths. mvfst's `quic::writeFrame` shrinks
+from 9,219 to 9,206 bytes.
+
+DynamoRIO counted 158 workload and mode pairs
+selected by the precheck, including the untimed entries. Both builds passed
+every output check on the retained IR. No workload was above +0.05% Ir.
+The largest increase was +0.000239%.
+
+| Suite | Plain Ir geomean | PGO+ThinLTO Ir geomean |
+| --- | ---: | ---: |
+| Default | 1.000000 | 1.000000 |
+| zstd | 1.000001 | 1.000000 |
+| PNG workloads | 1.000000 | 0.999999 |
+| OpenSSL | 1.000000 | 1.000000 |
+| SPEC2006-redist | 0.999981 | 0.999985 |
+| CPython | 0.999994 | 0.999961 |
+
+PGO+ThinLTO measurements on CPU 2 used four requested placements and
+three repetitions per placement, with alternating compiler order in
+the seven manual SPEC controls. The window lasted 20m16s. The OpenSSL
+PGO executable was byte-identical at each requested placement and
+was excluded. Each reported timing build used the prechecked IR.
+
+| Suite | Workloads timed | Candidate/base cycles geomean |
+| --- | ---: | ---: |
+| Default | 1 | 1.00004 |
+| zstd | 4 | 1.00239 |
+| PNG | 5 | 1.00134 |
+| SPEC2006-redist controls | 7 | 0.99988 |
+| CPython | 26 | 1.00257 |
+
+Every CPython PGO workload had lower Ir (geomean 0.999961). The
+linked image lost 2,102 function bytes, and the evaluator's assembly
+was byte-identical. Its address moved by -0x300. Three of the four
+requested pads put it at the same address within each arm. A second
+window interleaved nine rounds of ordinary base and candidate with
+candidate shifted back to the base evaluator address and base shifted
+to the candidate evaluator address. All four passed their output
+checks.
+
+| CPython case | Candidate/base | Realigned candidate/base | Shifted base/base |
+| --- | ---: | ---: | ---: |
+| `scimark-montecarlo` | 1.0034 | 0.9986 | 0.9970 |
+| `nqueens` | 1.0223 | 1.0255 | 1.0090 |
+| `regex_dna` | 1.0146 | 1.0037 | 1.0002 |
+| `logging` | 1.0002 | 1.0007 | 1.0082 |
+| `raytrace` | 0.9850 | 0.9863 | 0.9850 |
+
+These are medians of within-round ratios. The remaining nqueens
++2.2% and raytrace -1.5% are placement effects without a more specific
+cause established. The nqueens functions whose instructions changed
+accounted for 0.560% of Ir in both arms. Cycle sampling put those
+functions at 1.71% of user cycles in base and 1.45% in candidate.
+Matching the evaluator's address matched only part of the linked
+layout. No sibling disturbance was recorded for the nqueens controls.
+
 ## 2026-12-13 03:59 UTC `cd6422b1c` (rebased `c9fc1d649`) — Cycles: joined call sites, slot sharing with cold size
 
 PGO+ThinLTO on a performance core, 3 runs at 4 offsets (2 for programs of
