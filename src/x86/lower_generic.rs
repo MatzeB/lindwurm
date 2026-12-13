@@ -2318,7 +2318,8 @@ pub fn rule_split_volatile_aggregate_store<X: 'static>() -> RewriteRule<X> {
 /// accesses, as power-of-two pieces of its store size in the state chain, as LLVM legalizes it: a
 /// load joins its pieces with zero extensions, shifts and ors, a store shifts its value down for
 /// each. A width of no whole bytes goes through the integer of its store size: the load truncates
-/// to it, the store zero-extends from it.
+/// to it, the store zero-extends from it. A store of whole bytes that reads a truncation shifts
+/// the truncated integer itself.
 fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
     let loading = cx.context.opcode(operation) == GenericOp::Load.id();
     let operands = cx.context.operation(operation).operands().to_vec();
@@ -2349,7 +2350,7 @@ fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
     let LlvmType::Integer(typ_bits) = typ else {
         unreachable!()
     };
-    let stored_value = if loading || typ == original {
+    let mut stored_value = if loading || typ == original {
         original_value
     } else {
         cx.build_value(
@@ -2360,6 +2361,21 @@ fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
             Cast::new(),
         )
     };
+    let mut stored_type = typ.clone();
+    if !loading
+        && typ == original
+        && matchers::matches(cx.context, stored_value, &[GenericOp::Trunc])
+    {
+        let trunc = matchers::defining_op(cx.context, stored_value).expect("a truncation");
+        let source = matchers::operand_value(cx.context, cx.context.operation(trunc).operands()[0]);
+        let source_type = cx.value_type(source);
+        if matches!(source_type, LlvmType::Integer(32 | 64)) {
+            // Each piece truncates the shifted value before storing it. All bits it reads are
+            // already below the original truncation.
+            stored_value = source;
+            stored_type = source_type;
+        }
+    }
     let pointer = cx.value_type(address);
     let mut value: Option<ValueId> = None;
     for (offset, size) in byte_pieces(typ_bits / 8) {
@@ -2427,11 +2443,11 @@ fn split_odd_memory(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
         } else {
             let mut stored = stored_value;
             if offset != 0 {
-                let amount = build_iconst(cx.context, cx.function, &typ, offset * 8);
+                let amount = build_iconst(cx.context, cx.function, &stored_type, offset * 8);
                 stored = cx.build_value(
                     cx.block_of(operation),
                     GenericOp::Lshr,
-                    &typ,
+                    &stored_type,
                     &[stored, amount],
                     BinOp::new(),
                 );
