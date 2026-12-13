@@ -3012,6 +3012,11 @@ this hook.
   argument's extension unless the whole signature is planned in registers,
   so a missing one shows in programs that mix our code with LLVM's;
   test/x86/calls/cg.narrow_extensions.t links the two.
+- **preserve_none between versions of LLVM**: we follow 23.1. LLVM 21
+  passes the pointer of a `byval` argument in a register, where 23 copies
+  the memory to the stack, and the development version of 24 passes
+  integers of up to 16 bits in R12 and the registers after it, where 21 and
+  23 take C's. Otherwise the convention is the same in 21 and 23.
 - **Call instructions**: `call sym` (through the PLT unless `dso_local`),
   `call *mem` for a folded load or a GOT call under `-fno-plt`, `call *reg`
   otherwise. Stack arguments are stored into the outgoing area before the
