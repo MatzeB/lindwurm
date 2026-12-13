@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-from ir.ir import Operation, Value
+from ir.ir import INVALID_BLOCK, Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calling_convention import CallingConvention
@@ -306,7 +306,7 @@ def _returns(function: MIFunction, plan: ABIPlan) -> bool:
 def _extend_arguments(plan: ABIPlan) -> None:
     """Extend what calls and invokes send, as their attributes ask."""
     for call, extensions in plan.argument_extensions.items():
-        assert call in call.block.operations, "ABI call plan is stale"
+        assert call.block is not INVALID_BLOCK, "ABI call plan is stale"
         for index, extension in enumerate(extensions, start=1):
             if extension is None:
                 continue
@@ -355,7 +355,7 @@ def _calls(plan: ABIPlan) -> None:
     for call, call_plan in plan.calls.items():
         if call_plan.materialized:
             continue
-        assert call in call.block.operations, "ABI call plan is stale"
+        assert call.block is not INVALID_BLOCK, "ABI call plan is stale"
         convention = call_plan.convention
         if (
             len(convention.return_values) > 1
