@@ -304,6 +304,24 @@ fn parse_arguments(
     if explicit_policy.select_diamonds.is_some() {
         options.selection.policy.select_diamonds = explicit_policy.select_diamonds;
     }
+    if explicit_policy.merge_blocks.is_some() {
+        options.selection.policy.merge_blocks = explicit_policy.merge_blocks;
+    }
+    if explicit_policy.layout_ties.is_some() {
+        options.selection.policy.layout_ties = explicit_policy.layout_ties;
+    }
+    if explicit_policy.common_tails.is_some() {
+        options.selection.policy.common_tails = explicit_policy.common_tails;
+    }
+    if explicit_policy.common_tail_frequency.is_some() {
+        options.selection.policy.common_tail_frequency = explicit_policy.common_tail_frequency;
+    }
+    if explicit_policy.prologue_spill_pushes.is_some() {
+        options.selection.policy.prologue_spill_pushes = explicit_policy.prologue_spill_pushes;
+    }
+    if explicit_policy.compact_frame.is_some() {
+        options.selection.policy.compact_frame = explicit_policy.compact_frame;
+    }
     if explicit_policy.fp80_stack_regions.is_some() {
         options.selection.policy.fp80_stack_regions = explicit_policy.fp80_stack_regions;
     }
