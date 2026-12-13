@@ -5,16 +5,19 @@
 The pinned revision is the submodule's (`git submodule status`); how the pin moves and what is checked is in
 [AGENTS.md](AGENTS.md).
 
-At the pin: every `.mi` test with a RUN line passes `target/debug/cg_test --check`; the whole-pipeline
-assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on all compared test inputs (975; 13
-skipped, mostly inputs Python or real LLVM rejects), also with Clang's forwarded backend switches
+At the pin: every `.mi` test with a RUN line passes `target/debug/cg_test --check`; the
+whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on all compared test
+inputs (995; 13 skipped, mostly inputs Python or real LLVM rejects). With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
--nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added: 971 each;
-the 4 more skipped are Mach-O inputs, which these switches refuse); corpus samples of seeds 2026-2039 at the current pin
-(and 2026-2039 at `494be0d1`) are exact with debug verification on (50 of 50 each). At Python `b7d90f61`, before the strength-reduction poison guards, the whole corpus (14,935
-files, slices 0-14 of `--sample 1000 --seed 1`) was exact, but for 6 files Python fails on and 3 that take
-longer than the comparison's 300 s in the debug build (`746ce991`, `51e26aec` and a third in slice 8; very
-large files such as `cc635f5e` and `19047861`).
+-nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
+each are exact; the 4 more skipped are Mach-O inputs, which these switches refuse.
+
+Corpus, with debug verification on: 50 of 50 files are exact for each seed 2053-2059, run over the pins from
+`6bf78bce` on (2059 at the pin). At the pin the 42 AVX-512 files of 1 MB and up are exact, and so are three very
+large files that take Python longer than the comparison's 300 s (`19047861`, `cc635f5e` and `24fdcd76`;
+`--python-timeout 5400`); the 307 smaller AVX-512 files were exact at `47a689be`. The whole corpus (14,935 files,
+slices 0-14 of `--sample 1000 --seed 1`) was last compared at Python `c044105d` and is exact there, with the 11 files
+over the time limit compared on their own.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 
