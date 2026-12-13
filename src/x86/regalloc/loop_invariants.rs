@@ -291,15 +291,9 @@ pub fn carry_loop_invariants(
     }
     let mut carried = OrderedMap::new();
     for (&value, loops) in by_value.iter() {
-        for (argument, carried_value) in split(
-            cx,
-            function,
-            loop_info,
-            value,
-            loops,
-            register_class,
-            stand_in,
-        ) {
+        for (argument, carried_value) in
+            split(cx, loop_info, value, loops, register_class, stand_in)
+        {
             carried.insert(argument, carried_value);
         }
     }
@@ -381,7 +375,6 @@ fn rebuild(
 /// the value by a new argument where a path around the loop meets it.
 fn split(
     cx: &mut Context,
-    function: &MIFunction,
     loop_info: &LoopInfo<BlockId>,
     value: ValueId,
     loops: &[LoopId],
@@ -390,8 +383,9 @@ fn split(
 ) -> Vec<(ValueId, CarriedValue)> {
     let class = register_class(cx, value).expect("a register class");
     let uses: Vec<OperandId> = cx.value(value).uses().to_vec();
-    let all_blocks: Vec<BlockId> = function.blocks(cx).to_vec();
-    let mut construct = SSAConstruct::new();
+    // Every write comes before the first read. Only the blocks between the definitions and the
+    // reads are looked at: a function can have thousands of loops that carry a value each.
+    let mut construct = SSAConstruct::new_sealed();
     let definition = cx.value_block(value).expect("a placed definition");
     construct.write(definition, 0, value);
     let mut arguments: Vec<(LoopId, ValueId)> = Vec::new();
@@ -405,9 +399,6 @@ fn split(
         }
         construct.write(header, 0, argument);
         arguments.push((id, argument));
-    }
-    for &block in &all_blocks {
-        construct.seal_predecessors(cx, block);
     }
     let read = |construct: &mut SSAConstruct, cx: &mut Context, block: BlockId| -> ValueId {
         let ty = stand_in(cx, value, class);
