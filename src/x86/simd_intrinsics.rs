@@ -65,7 +65,9 @@ pub enum SimdKind {
 /// An intrinsic of `kind`: `op` is the 128-bit instruction, the YMM form of which selection takes
 /// for `bits` 256 (VPERMD and VPERMPS are their 256-bit instructions) and its ZMM form for `bits`
 /// 512; `condition` is a `Test`'s. `narrower` names the intrinsic of half the width that does on
-/// each half what this one does on the whole, for one that works within 128-bit lanes.
+/// each half what this one does on the whole, for one that works within 128-bit lanes. `vnni_vex`
+/// is the short VNNI form selected with AVX-VNNI. `legacy_arguments` gives a same-width spelling of
+/// the operands accepted at the register boundary.
 #[derive(Clone, Debug)]
 pub struct SimdIntrinsic {
     pub kind: SimdKind,
@@ -79,6 +81,8 @@ pub struct SimdIntrinsic {
     pub arguments: Vec<LlvmType>,
     pub condition: Option<CondCode>,
     pub narrower: Option<String>,
+    pub vnni_vex: Option<Opcode>,
+    pub legacy_arguments: Option<Vec<LlvmType>>,
 }
 
 impl SimdIntrinsic {
@@ -243,6 +247,8 @@ impl Table {
                 arguments,
                 condition,
                 narrower: narrower.map(|name| format!("llvm.x86.{name}")),
+                vnni_vex: None,
+                legacy_arguments: None,
             },
         );
     }
@@ -276,6 +282,7 @@ impl Table {
                 "avx512vbmi" => "avx512vbmi and avx512vl",
                 "avx512bf16" => "avx512bf16 and avx512vl",
                 "avx512fp16" => "avx512fp16 and avx512vl",
+                "avx512vnni" => "avxvnni or avx512vnni and avx512vl",
                 _ => unreachable!("an AVX-512 feature"),
             };
         }
@@ -1371,24 +1378,33 @@ impl Table {
                 None,
             );
         }
-        for (name, opcode, input) in [
-            ("vpdpbusd", VPDPBUSDZrr, 8),
-            ("vpdpbusds", VPDPBUSDSZrr, 8),
-            ("vpdpwssd", VPDPWSSDZrr, 16),
-            ("vpdpwssds", VPDPWSSDSZrr, 16),
+        // LLVM 21 describes both multiplicands as dword vectors. LLVM 23 describes their byte or
+        // word lanes. Both have the same register bits.
+        for (name, input, vex) in [
+            ("vpdpbusd", 8, [VPDPBUSDrr, VPDPBUSDYrr]),
+            ("vpdpbusds", 8, [VPDPBUSDSrr, VPDPBUSDSYrr]),
+            ("vpdpwssd", 16, [VPDPWSSDrr, VPDPWSSDYrr]),
+            ("vpdpwssds", 16, [VPDPWSSDSrr, VPDPWSSDSYrr]),
         ] {
-            let data = vector(int(32), 512);
-            let input = vector(int(input), 512);
-            self.add(
-                &format!("avx512.{name}.512"),
-                SimdKind::Direct,
-                opcode,
-                512,
-                AVX512VNNI,
-                data.clone(),
-                vec![data, input.clone(), input],
-                None,
-            );
+            let [vex128, vex256] = vex;
+            for (bits, vex) in [(128, Some(vex128)), (256, Some(vex256)), (512, None)] {
+                let data = vector(int(32), bits);
+                let input = vector(int(input), bits);
+                let full = format!("avx512.{name}.{bits}");
+                self.add_evex(
+                    &full,
+                    SimdKind::Direct,
+                    (&name.to_uppercase(), "rr"),
+                    bits,
+                    AVX512VNNI,
+                    data.clone(),
+                    vec![data.clone(), input.clone(), input],
+                );
+                let intrinsic = self.0.get_mut(&format!("llvm.x86.{full}"));
+                let intrinsic = intrinsic.expect("the intrinsic");
+                intrinsic.vnni_vex = vex;
+                intrinsic.legacy_arguments = Some(vec![data; 3]);
+            }
         }
     }
 
@@ -1658,8 +1674,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_table_has_its_336_calls() {
-        assert_eq!(build().len(), 336);
+    fn the_table_has_its_344_calls() {
+        assert_eq!(build().len(), 344);
         assert_eq!(table().rounds.len(), 17);
         let pack = simd_intrinsic("llvm.x86.avx2.packuswb").unwrap();
         assert_eq!(

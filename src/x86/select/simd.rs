@@ -13,7 +13,7 @@ use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, LlvmType};
 use crate::x86::builder::{Input, MachineBuilder};
-use crate::x86::features::{FeatureAVX, FeatureAVXNECONVERT};
+use crate::x86::features::{FeatureAVX, FeatureAVXNECONVERT, FeatureAVXVNNI};
 use crate::x86::instructions::*;
 use crate::x86::simd_intrinsics::{SimdIntrinsic, SimdKind, masked_evex_forms, simd_intrinsic};
 
@@ -56,6 +56,12 @@ impl Selector<'_> {
             op = vex;
             supported = features.contains(FeatureAVXNECONVERT);
         }
+        if let Some(vex) = intrinsic.vnni_vex
+            && features.contains(FeatureAVXVNNI)
+        {
+            op = vex;
+            supported = true;
+        }
         if !supported {
             return Err(format!(
                 "{name} requires the {} target feature",
@@ -76,7 +82,11 @@ impl Selector<'_> {
             .into_iter()
             .map(|argument| matchers::value_type(self.cx, argument))
             .collect();
-        if signature != Some((intrinsic.result.clone(), false)) || arguments != intrinsic.arguments
+        // At the register boundary the LLVM 21 dword spelling is a bitcast to the byte/word
+        // spelling. No lane operation or register move is needed.
+        if signature != Some((intrinsic.result.clone(), false))
+            || (arguments != intrinsic.arguments
+                && intrinsic.legacy_arguments.as_ref() != Some(&arguments))
         {
             return Err(format!("Invalid signature for {name}"));
         }

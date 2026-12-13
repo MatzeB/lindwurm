@@ -855,6 +855,11 @@ def instructions(supported, unsupported, evex, no_state=(), defined_here=()) -> 
             pool.extend(key)
         assert len(key) < 256
         asm = instance["AsmString"]
+        predicates = [p["def"] for p in instance.get("Predicates", ())]
+        if "HasAVXVNNI" in predicates and name.startswith(("VPDPBUSD", "VPDPWSSD")):
+            # The assembler defaults to EVEX for these overlapping mnemonics (Python's
+            # make_instruction_defs.py).
+            asm = "{{vex}|{vex}}\t" + asm
         mask = " | ".join(f"traits::{t}" for t in traits) or "0"
         rows.append(f"    InstructionInfo::new({rust_str(name)}, {rust_str(asm)}, {mask}, "
                     f"ControlFlow::{FLOW[flow]}, {start}, {len(key)}, {layouts[layout_of(instance)]}),")
