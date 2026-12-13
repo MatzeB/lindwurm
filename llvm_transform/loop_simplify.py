@@ -11,6 +11,11 @@ still needs a preheader or latch of its own. It
 declines where a predecessor ends in something other than `br` or `switch`,
 whose edges it cannot move, and checks that before it changes anything.
 
+`enter_loop()` is what a loop around the one being transformed needs: one
+block outside it at whose end code can go that its blocks read. It adds a
+preheader only where there is no such block, and moves the normal edge of an
+`invoke` as well.
+
 `form_lcssa()` gives each value of a loop that is used after it a phi in the
 exit block, as LLVM's LCSSA pass does: every use outside the loop then reads
 the phi, and a pass that changes how the loop computes the value has one
@@ -32,7 +37,7 @@ from collections.abc import Callable, Iterable
 from graph.dominance import DominatorTree
 from llvm_analysis.loops import LoopBlocks
 from llvm_ir.basic_block import BasicBlock, Instruction
-from llvm_ir.instructions import Alloca, Br, DbgRecord, Phi, Switch
+from llvm_ir.instructions import Alloca, Br, DbgRecord, Invoke, Phi, Switch
 from llvm_ir.transform import erase_instruction, replace_all_uses_with, set_operand
 from llvm_ir.types import typ_token, typ_void
 from llvm_ir.values import Value
@@ -190,6 +195,35 @@ def _movable(predecessors: Iterable[BasicBlock]) -> bool:
         isinstance(predecessor.terminator(), (Br, Switch))
         for predecessor in predecessors
     )
+
+
+def enter_loop(loop: LoopBlocks, fresh_name: Callable[[str], str]) -> bool | None:
+    """See that a single edge enters `loop` from outside, from a block that can
+    compute in front of its terminator what the loop reads: a terminator with
+    a result, an `invoke`, may define some of it. Return whether a preheader
+    had to be added for that, None where there has to be one and the edges
+    cannot be moved. The caller's loops miss the new block."""
+    header = loop.header
+    outside = [p for p in header.predecessors() if p not in loop.blocks]
+    if len(outside) == 1 and outside[0].terminator().type is typ_void:
+        return False
+    for predecessor in outside:
+        terminator = predecessor.terminator()
+        if isinstance(terminator, Invoke):
+            if terminator.unwind_destination is header:
+                return None
+        elif not isinstance(terminator, (Br, Switch)):
+            return None
+    if not outside:
+        return None
+    _split_predecessors(
+        header,
+        list(dict.fromkeys(outside)),
+        f"{header.name or ''}.preheader",
+        header.parent.basic_blocks.index(header),
+        fresh_name,
+    )
+    return True
 
 
 def simplify_loop(loop: LoopBlocks, fresh_name: Callable[[str], str]) -> bool:

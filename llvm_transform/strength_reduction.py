@@ -110,7 +110,12 @@ from llvm_ir.transform import (
 )
 from llvm_ir.types import IntegerType, PointerType, Type
 from llvm_ir.values import Value
-from llvm_transform.loop_simplify import form_lcssa, remove_trivial_phis, simplify_loop
+from llvm_transform.loop_simplify import (
+    enter_loop,
+    form_lcssa,
+    remove_trivial_phis,
+    simplify_loop,
+)
 from llvm_transform.lsr_expand import (
     AddNode,
     ConstantNode,
@@ -4205,6 +4210,26 @@ def _prepare(
     return instance
 
 
+def _enter_outer_loops(
+    cfg: FunctionCFG, fresh_name: Callable[[str], str]
+) -> tuple[bool, set[BasicBlock]]:
+    """See that code can go in front of each loop around another, where the
+    expander puts what does not vary in it. Return whether that added blocks,
+    which `cfg` does not know, and the blocks of the loops that cannot be
+    entered that way: those in them are left alone."""
+    changed = False
+    closed: set[BasicBlock] = set()
+    for loop in cfg.loops():
+        if loop.innermost:
+            continue
+        added = enter_loop(loop, fresh_name)
+        if added is None:
+            closed |= loop.blocks
+        elif added:
+            changed = True
+    return changed, closed
+
+
 def plan_loop(
     function: Function,
     loop: LoopBlocks,
@@ -4215,7 +4240,10 @@ def plan_loop(
     `function`; None where there is nothing to do. The loop gets LoopSimplify
     form and LCSSA phis, and the compare of the exit test may move next to
     its branch."""
-    if not loop.innermost or not simplify_loop(loop, fresh_name):
+    if not loop.innermost:
+        return None
+    _, closed = _enter_outer_loops(FunctionCFG(function), fresh_name)
+    if loop.header in closed or not simplify_loop(loop, fresh_name):
         return None
     instance = _prepare(FunctionCFG(function), loop, policy, fresh_name)
     if instance is None:
@@ -4236,15 +4264,17 @@ def strength_reduce(
         return False
     fresh_name = Namer(function)
     cfg = FunctionCFG(function)
+    changed, closed = _enter_outer_loops(cfg, fresh_name)
+    if changed:
+        cfg = FunctionCFG(function)
     # LLVM runs LoopSimplify before. All loops first, so that one analysis of
     # the CFG serves them all: innermost loops do not share blocks, and the
     # blocks one gets are in no other.
     loops = [
-        (loop, simplify_loop(loop, fresh_name))
+        (loop, loop.header not in closed and simplify_loop(loop, fresh_name))
         for loop in cfg.loops()
         if loop.innermost
     ]
-    changed = False
     for loop, simplified in loops:
         header = loop.header
         instance = _prepare(cfg, loop, policy, fresh_name) if simplified else None

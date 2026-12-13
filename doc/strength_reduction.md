@@ -548,7 +548,10 @@ without poison-generating flags, so nothing it hoists traps or adds poison.
 Nor does it cost an instruction on that path in the end: only the loop
 reads them, and MIR placement sinks them to the cheapest block above their
 uses (doc/placement.md), in queens the split edge that enters the middle
-loop. A preheader made for the enclosing loops waits for value reuse, as
+loop. An enclosing loop that several edges enter, or an `invoke` whose result
+the hoisted code may read, has no such block and gets a preheader
+(`enter_loop()`, test/x86/loops/lsr_outer_entry.ll); where its edges cannot be
+moved, as those of a `callbr`, the loops in it are not reduced. A preheader made for the enclosing loops waits for value reuse, as
 TODO.md says.
 
 Only natural loops count, those whose header dominates all their blocks,
