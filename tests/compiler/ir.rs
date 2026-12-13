@@ -1,5 +1,9 @@
+use llparse::hash::HashSet;
 use llparse::ir::ssa_construction::SSAConstruct;
-use llparse::ir::{Context, OperandOwner, OperationName, Trait, ValueProducer, VerifyOptions};
+use llparse::ir::{
+    BlockId, Context, EdgeId, OperandOwner, OperationName, RegionId, Trait, ValueId, ValueProducer,
+    VerifyOptions,
+};
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -219,6 +223,141 @@ fn lazy_ssa_retains_a_real_merge() {
     assert_eq!(c.operand(c.edge(a).operands()[0]).value, Some(x));
     assert_eq!(c.operand(c.edge(b).operands()[0]).value, Some(y));
     assert!(c.verify_region(r, VerifyOptions::default()).is_empty());
+}
+/// `N` blocks without operations, and the edges between them in the given order.
+fn small_graph<const N: usize>(
+    edges: &[(usize, usize)],
+) -> (Context<&'static str>, RegionId, [BlockId; N], Vec<EdgeId>) {
+    let mut c = Context::new();
+    let r = c.create_region(None);
+    let blocks = std::array::from_fn(|i| c.add_block(r, format!("b{i}"), ()));
+    let edges = edges
+        .iter()
+        .map(|&(source, dest)| c.add_successor(blocks[source], blocks[dest], &[]))
+        .collect();
+    (c, r, blocks, edges)
+}
+/// A value defined in `block`.
+fn define(c: &mut Context<&'static str>, block: BlockId) -> ValueId {
+    let operation = c.add_operation(block, OperationName::new("define"), ());
+    c.add_result(operation, "i32")
+}
+/// End each block with a terminator and verify the region.
+fn end_and_verify(c: &mut Context<&'static str>, region: RegionId) {
+    for block in c.region(region).blocks().to_vec() {
+        c.add_operation(block, terminator(), ());
+    }
+    assert!(c.verify_region(region, VerifyOptions::default()).is_empty());
+}
+/// The values that `edge` passes.
+fn passed(c: &Context<&'static str>, edge: EdgeId) -> Vec<ValueId> {
+    let operands = c.edge(edge).operands();
+    operands
+        .iter()
+        .map(|&operand| c.operand(operand).value.unwrap())
+        .collect()
+}
+#[test]
+fn sealed_construction_leaves_other_blocks_alone() {
+    let (mut c, r, [entry, left, right, join, after], edges) =
+        small_graph(&[(0, 1), (0, 2), (1, 3), (2, 3), (3, 4)]);
+    let (one, two) = (define(&mut c, entry), define(&mut c, right));
+    let mut ssa = SSAConstruct::new_sealed();
+    ssa.write(entry, 0, one);
+    ssa.write(right, 0, two);
+
+    let merged = ssa.read(&mut c, join, 0, "i32");
+
+    assert_eq!(c.value(merged).owner, ValueProducer::Block(join));
+    assert_eq!(passed(&c, edges[2]), [one]);
+    assert_eq!(passed(&c, edges[3]), [two]);
+    assert_eq!(ssa.arguments(), [merged]);
+    assert!(ssa.has_seen(left) && !ssa.has_seen(after));
+    end_and_verify(&mut c, r);
+}
+#[test]
+fn seal_all_after_reads_of_entry_versions() {
+    let (mut c, r, [entry, header, after], edges) = small_graph(&[(0, 1), (1, 1), (1, 2)]);
+    let (first, second) = (define(&mut c, entry), define(&mut c, header));
+    let mut ssa = SSAConstruct::new();
+    // The read comes before the write that the next iteration sees.
+    let argument = ssa.read(&mut c, header, 0, "i32");
+    ssa.write(entry, 0, first);
+    ssa.write(header, 0, second);
+
+    ssa.seal_all(&mut c);
+
+    assert_eq!(ssa.arguments(), [argument]);
+    assert_eq!(passed(&c, edges[0]), [first]);
+    assert_eq!(passed(&c, edges[1]), [second]);
+    assert!(!ssa.has_seen(after));
+    assert_eq!(ssa.read(&mut c, after, 0, "i32"), second);
+    end_and_verify(&mut c, r);
+}
+/// Two definitions of each of two variables meet in front of a loop with a diamond in it; no
+/// block behind gets an argument.
+#[test]
+fn shared_definitions_need_arguments_only_where_they_meet() {
+    let (mut c, r, [entry, left, right, join, header, arm, latch, after], edges) = small_graph(&[
+        (0, 1),
+        (0, 2),
+        (1, 3),
+        (2, 3),
+        (3, 4),
+        (4, 5),
+        (4, 6),
+        (5, 6),
+        (6, 4),
+        (6, 7),
+    ]);
+    let written = [left, right].map(|block| [define(&mut c, block), define(&mut c, block)]);
+    let mut ssa = SSAConstruct::new_sealed();
+    for (block, values) in [left, right].into_iter().zip(written) {
+        for (index, value) in values.into_iter().enumerate() {
+            ssa.write(block, index, value);
+        }
+    }
+    ssa.share_definitions(&c, &HashSet::from_iter([left, right]), &[arm, after]);
+
+    let mut merged = Vec::new();
+    for reader in [arm, after] {
+        for index in 0..2 {
+            merged.push(ssa.read(&mut c, reader, index, "i32"));
+        }
+    }
+
+    assert_eq!(merged[..2], merged[2..]);
+    assert_eq!(merged[..2], *c.block(join).arguments());
+    assert_eq!(passed(&c, edges[2]), written[0]);
+    assert_eq!(passed(&c, edges[3]), written[1]);
+    for block in [left, right, join, arm, after] {
+        assert!(ssa.has_seen(block));
+    }
+    for block in [entry, header, latch] {
+        assert!(!ssa.has_seen(block));
+    }
+    end_and_verify(&mut c, r);
+}
+/// A definition in a loop and one in front of it meet at the header, and the header's argument
+/// serves the rest of the loop.
+#[test]
+fn shared_definitions_around_a_loop() {
+    let (mut c, r, [entry, header, middle, latch], edges) =
+        small_graph(&[(0, 1), (1, 2), (2, 3), (3, 1)]);
+    let (first, second) = (define(&mut c, entry), define(&mut c, latch));
+    let mut ssa = SSAConstruct::new_sealed();
+    ssa.write(entry, 0, first);
+    ssa.write(latch, 0, second);
+    ssa.share_definitions(&c, &HashSet::from_iter([entry, latch]), &[middle, latch]);
+
+    let argument = ssa.read(&mut c, middle, 0, "i32");
+
+    assert_eq!(c.value(argument).owner, ValueProducer::Block(header));
+    assert_eq!(passed(&c, edges[0]), [first]);
+    assert_eq!(passed(&c, edges[3]), [second]);
+    assert!(c.block(middle).arguments().is_empty());
+    assert!(c.block(latch).arguments().is_empty());
+    end_and_verify(&mut c, r);
 }
 
 #[test]

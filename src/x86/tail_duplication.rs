@@ -4,10 +4,10 @@
 //! `x86_duplicate_jump_targets`.
 use crate::graph::block_frequency::compute_block_frequencies;
 use crate::graph::loops::compute_loopinfo;
-use crate::hash::HashMap;
+use crate::hash::{HashMap, HashSet};
 
 use crate::ir::ssa_construction::SSAConstruct;
-use crate::ir::{BlockId, OperandOwner, ValueId};
+use crate::ir::{BlockId, OperandId, OperandOwner, ValueId};
 use crate::mir::branch_probability::mir_branch_probabilities;
 use crate::mir::emitted_blocks::emitted_blocks;
 use crate::mir::{Context, FunctionProperty, MIFunction};
@@ -115,9 +115,12 @@ pub fn duplicate_jump_targets(
 /// while construction is unsealed, then publish every final write before sealing. This
 /// distinguishes an iteration's input from the next iteration's value even when both belong to
 /// the same block.
+///
+/// Every value has a definition in the same blocks, the copies' and `block` while it is still
+/// entered, so which of them reaches a read is found once for all of them: a tail that loads one
+/// of many pointers hands all the others on, too, through a region of hundreds of blocks.
 fn repair_tail_uses(
     cx: &mut Context,
-    function: &MIFunction,
     block: BlockId,
     copies: &[(BlockId, HashMap<ValueId, ValueId>)],
 ) {
@@ -128,6 +131,13 @@ fn repair_tail_uses(
     let indices: HashMap<ValueId, usize> =
         values.iter().enumerate().map(|(i, &v)| (v, i)).collect();
     let mut construct = SSAConstruct::new();
+    let mut defining: HashSet<BlockId> =
+        copies.iter().map(|&(predecessor, _)| predecessor).collect();
+    if !cx.block(block).incoming().is_empty() {
+        defining.insert(block);
+    }
+    // The reads behind the definitions, for after the writes.
+    let mut later: Vec<(BlockId, usize, OperandId)> = Vec::new();
     for (index, &value) in values.iter().enumerate() {
         for use_ in cx.value(value).uses().to_vec() {
             let operand = cx.operand(use_);
@@ -137,10 +147,15 @@ fn repair_tail_uses(
                     cx.operation(owner).block.expect("an operation in a block")
                 }
             };
-            if user != block {
+            if user == block {
+                continue;
+            }
+            if defining.contains(&user) {
                 let ty = cx.value(value).ty.clone();
                 let read = construct.read(cx, user, index, ty);
                 cx.set_operand(use_, Some(read));
+            } else {
+                later.push((user, index, use_));
             }
         }
     }
@@ -168,8 +183,23 @@ fn repair_tail_uses(
             cx.remove_edge(edge);
         }
     }
-    for current in function.blocks(cx).to_vec() {
-        construct.seal_predecessors(cx, current);
+    // In the order of the uses and copies, not of a set.
+    let mut readers: Vec<BlockId> = Vec::new();
+    let mut listed: HashSet<BlockId> = HashSet::default();
+    let users = later.iter().map(|&(user, _, _)| user);
+    let predecessors = copies.iter().map(|&(predecessor, _)| predecessor);
+    let entered = (!cx.block(block).incoming().is_empty()).then_some(block);
+    for reader in users.chain(predecessors).chain(entered) {
+        if listed.insert(reader) {
+            readers.push(reader);
+        }
+    }
+    construct.share_definitions(cx, &defining, &readers);
+    construct.seal_all(cx);
+    for (user, index, use_) in later {
+        let ty = cx.value(values[index]).ty.clone();
+        let read = construct.read(cx, user, index, ty);
+        cx.set_operand(use_, Some(read));
     }
 }
 
@@ -220,7 +250,7 @@ pub fn duplicate_indirect_branches(
             .iter()
             .map(|(predecessor, values)| (*predecessor, copy_into(cx, block, *predecessor, values)))
             .collect();
-        repair_tail_uses(cx, function, block, &copies);
+        repair_tail_uses(cx, block, &copies);
         pending.extend(copies.iter().map(|(predecessor, _)| *predecessor));
         if cx.block(block).incoming().is_empty()
             && cx.block(block).properties.block_address.is_none()
@@ -306,7 +336,7 @@ pub fn duplicate_branch_tails(
             .map(|(predecessor, values)| (*predecessor, copy_into(cx, block, *predecessor, values)))
             .collect();
         if !contained {
-            repair_tail_uses(cx, function, block, &copies);
+            repair_tail_uses(cx, block, &copies);
         }
         if cx.block(block).incoming().is_empty() {
             remove_block(cx, block);

@@ -498,7 +498,7 @@ fn reconstruct_stack_contents(
         }
     }
     if build_phis {
-        construct.seal_all(cx, &blocks);
+        construct.seal_blocks(cx, &blocks);
         for &slot in &indices {
             function.stack_objects[slot].model = StackModel::ContentsSSA;
         }
