@@ -1011,12 +1011,6 @@ fn write_functions(
     overrides.trap_unreachable |= selection.codegen.trap_unreachable;
     let overrides = &overrides;
     crate::x86::policy::set_active_overrides(overrides);
-    // For MIR input Python gives the functions' policies the object format of the triple, and only
-    // the emission that of `--object-format` (TODO_PYTHON.md).
-    let mut stage_overrides = overrides.clone();
-    if from_mir {
-        stage_overrides.object_format = None;
-    }
     if selection.sections.enabled() {
         let object_format = selection
             .policy
@@ -1156,15 +1150,12 @@ fn write_functions(
                 module.data.as_ref(),
             )
             .ok();
-            if from_mir && let Some(policy) = &mut module.functions[index].policy {
-                policy.object_format = crate::x86::policy::object_format(&module.target.triple);
-            }
         }
         if let Err(error) = run_stages(
             module,
             stages.clone(),
             index,
-            &stage_overrides,
+            overrides,
             selection.reparse_after.as_deref(),
         ) {
             if !keep_going {
