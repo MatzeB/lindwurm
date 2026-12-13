@@ -968,6 +968,13 @@ Not done yet:
   different shifts a multiply by a power of two (`pmulhuw` by `2^(16-s)`) or
   a shift per distinct count and blends. Unsigned divisors of at least half
   the range are a compare (`x >= d`) in LLVM; ours run the multiply.
+- **Masked stores for lanes at a constant stride**: libquantum stores the
+  eight qwords of a vector one by one, 16 bytes apart. Edited by hand to a
+  `vpermq` and a masked `vmovdqu64` for each half, the program executes 5%
+  fewer instructions and takes 1.0% fewer cycles on Zen 5 than with single
+  lane stores. A scan of 1202 units of the suites found the pattern in
+  little else: two 12-bit forward DCTs of libjpeg-turbo and gobmk's
+  `buildSpiralOrder`. Worth doing if a second hot program has it.
 - **YMM for the rest of the cross-half graphs**: lane-wise operations and
   shuffles without a 256-bit form work on halves (doc/x86_vectors.md, "YMM
   registers"); graphs with other reductions, wide movmsk, conversions over a

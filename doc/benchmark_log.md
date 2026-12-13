@@ -47,6 +47,47 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-13 19:38 UTC — Products by 2^a ± 1 and direct stores of lane 0
+
+Cycles on a Ryzen 9 9950X, core 2, against `9e0d6b7cb`. Medians, rounds
+interleaved.
+
+**fbgemm's `sdint8` kernels**, cycles against `llc -O3` 23.1, 11 runs. The
+kernels have AVX-512 features and generic tuning.
+
+| size | before | after | after / before |
+|---|---:|---:|---:|
+| 21x256x512 | 1.364 | 1.365 | 1.000 |
+| 176x15x197 | 1.083 | 1.075 | 0.993 |
+| 256x128x160 | 1.018 | 1.017 | 0.999 |
+| 40x100x400 | 1.158 | 1.119 | 0.967 |
+
+The gain at 40x100x400 is the products, with 2% more instructions. What is
+left at 21x256x512 and 40x100x400 is mostly 64-byte loads of memory that two
+32-byte stores have just cleared: the load waits until both have retired,
+1325 and 809 times per call.
+
+**libquantum** (`train.143_25`, 11 runs at two link offsets). "Before the
+planner" is `747d2640b`:
+
+| program | instructions | cycles |
+|---|---:|---:|
+| before the shuffle planner | 6293M | 1.000 |
+| with the planner | 5344M | 1.013 |
+| and lane 0 stored directly | 5139M | 0.991 |
+| and 256-bit vectors only | 5517M | 0.996 |
+| masked strided stores, edited by hand | 4894M | 0.980 |
+
+**Suites.** The two changes were not timed alone: 30 programs ran with them
+and with 64-byte copies and clears on top, which are not part of this entry,
+9 runs at two link offsets, PGO+ThinLTO. The mean was +0.1%. The largest
+differences were jpeg-decode -1.4%, gobmk `train.arb` +0.9% and
+`json_loads` +5.0%. With the hot functions at equal addresses, four shifts,
+jpeg-decode is at 1.001 and gobmk at 1.000, so those two were placement.
+`json_loads` stays at 1.007. The two changes alter one function that runs in
+it, with less than 0.001% of its instructions; the 64-byte accesses alter
+more.
+
 ## 2026-12-13 19:25 UTC — Cold-call eviction pricing experiment parked
 
 Experiment `738f4d253` (`price-cold-call-eviction`, tested from
