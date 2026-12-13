@@ -235,7 +235,8 @@ fn trap_unreachable_takes_one_dash_or_two() {
 }
 
 /// Python's `cg.warn_stack_size.t`: a frame above `"warn-stack-size"` gives LLVM's warning on
-/// standard error, one at the limit none, and the assembly is that without the attribute.
+/// standard error, one at the limit none, and the assembly is that without the attribute. With debug
+/// information it names the file and the line.
 #[test]
 fn a_frame_above_the_limit_warns() {
     let directory = elsewhere("warn_stack_size");
@@ -269,5 +270,11 @@ fn a_frame_above_the_limit_warns() {
     let (warning, plain) = run("plain.ll", "plain.s");
     assert_eq!(warning, "");
     assert_eq!(limited, plain);
+    let input = input.with_file_name("warn_stack_size_debug.ll");
+    let (warning, _) = run(input.to_str().unwrap(), "debug.s");
+    assert_eq!(
+        warning,
+        "warning: big.c:8:0: stack frame size (4008) exceeds limit (100) in function 'big'\n"
+    );
     let _ = std::fs::remove_dir_all(&directory);
 }

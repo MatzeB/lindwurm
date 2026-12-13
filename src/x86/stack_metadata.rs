@@ -58,21 +58,16 @@ pub fn stack_size_warning(
     limit: Option<u64>,
 ) -> Option<String> {
     use crate::bytes::ByteStrExt;
-    use crate::debuginfo::metadata::{DI, subprogram_of};
+    use crate::debuginfo::metadata::DI;
     let size = function.frame_size;
     let limit = limit.filter(|&limit| size > limit)?;
-    // The subprogram of the function's declaration in the module's data. As in Python, the
-    // declaration left of an LLVM function has lost it: only MIR input gives a location.
-    let location = data
-        .and_then(|data| {
-            let value = data.named_global(&function.name)?;
-            match data.value(value).ok()?.kind {
-                crate::llvm_ir::ValueKind::Function(declaration) => Some((data, declaration)),
-                _ => None,
-            }
-        })
-        .and_then(|(data, declaration)| {
-            let subprogram = DI::new(data, subprogram_of(data, declaration)?);
+    let location = function
+        .debug
+        .as_ref()
+        .and_then(|debug| debug.subprogram.id)
+        .zip(data)
+        .and_then(|(subprogram, data)| {
+            let subprogram = DI::new(data, subprogram);
             let file = DI::new(data, subprogram.node("file")?).string("filename");
             let line = subprogram.integer("scopeLine");
             Some(format!("{}:{line}:0", file.escaped()))
