@@ -1,0 +1,1799 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Vectors of 512 bits as arguments and results in ZMM registers, masks in
+// vectors of promoted lanes, and operations that have no 512-bit instruction
+// on them (zmm_abi.ll; cg.zmm_abi.t runs it against llc).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <16 x i32> @sub_i32(<16 x i32>, <16 x i32>) #0
+declare <8 x double> @fdiv_double(<8 x double>, <8 x double>) #0
+declare <64 x i8> @add_i8(<64 x i8>, <64 x i8>) #0
+declare <32 x half> @fma_half(<32 x half>, <32 x half>, <32 x half>) #0
+declare <16 x i32> @call_i32(<16 x i32>, <16 x i32>) #0
+declare <8 x double> @call_double(<8 x double>, <8 x double>) #0
+declare <64 x i8> @call_i8(<64 x i8>, <64 x i8>) #0
+declare <32 x i16> @insert1_i16(<32 x i16>, i16) #0
+declare <64 x i8> @insertv_i8(<64 x i8>, i8, i64) #0
+declare <16 x float> @phi_float(<16 x float>, ptr, i1) #0
+declare <8 x i64> @select_one_i64(<8 x i64>, <8 x i64>, i1) #0
+declare <64 x i8> @select_i8(<64 x i8>, <64 x i8>, <64 x i1>) #0
+declare <16 x i32> @select_i32(<16 x i32>, <16 x i32>, <16 x i1>) #0
+declare <8 x i64> @select_i64(<8 x i64>, <8 x i64>, <8 x i1>) #0
+declare <64 x i8> @select_bits_i8(<64 x i8>, <64 x i8>, i64) #0
+declare <32 x i16> @zext_i8_i16(<32 x i8>) #0
+declare <16 x i16> @trunc_i32_i16(<16 x i32>) #0
+declare <16 x i32> @shcat_i32(<8 x i32>, <8 x i32>) #0
+declare <32 x i8> @shhi_i8(<64 x i8>, <64 x i8>) #0
+declare <64 x i8> @mul_i8(<64 x i8>, <64 x i8>) #0
+declare <64 x i8> @shl3_i8(<64 x i8>) #0
+declare <16 x i32> @bswap_i32(<16 x i32>) #0
+declare <64 x i8> @bitreverse_i8(<64 x i8>) #0
+declare <32 x i16> @ctpop_i16(<32 x i16>) #0
+declare i8 @redumax_i8(<64 x i8>) #0
+declare i16 @redadd_i16(<32 x i16>) #0
+declare <16 x i32> @uadd_sat_i32(<16 x i32>, <16 x i32>) #0
+declare <64 x i8> @shrand2_i8(<64 x i8>, <64 x i8>) #0
+declare <2 x i1> @mask_2(<2 x i1>, <2 x i1>) #0
+declare <4 x i1> @mask_4(<4 x i1>, <4 x i1>) #0
+declare <8 x i1> @mask_8(<8 x i1>, <8 x i1>) #0
+declare <16 x i1> @mask_16(<16 x i1>, <16 x i1>) #0
+declare <32 x i1> @mask_32(<32 x i1>, <32 x i1>) #0
+declare <64 x i1> @mask_64(<64 x i1>, <64 x i1>) #0
+declare <16 x i1> @ext_mask16(<16 x i1>, <16 x i1>) #0
+declare <16 x i32> @ext_i32(<16 x i32>, <16 x i32>) #0
+declare <16 x i32> @llvm.bswap.v16i32(<16 x i32>)
+declare <16 x i32> @llvm.uadd.sat.v16i32(<16 x i32>, <16 x i32>)
+declare <2 x i1> @ext_mask2(<2 x i1>, <2 x i1>) #0
+declare <32 x half> @llvm.fma.v32f16(<32 x half>, <32 x half>, <32 x half>)
+declare <32 x i16> @llvm.ctpop.v32i16(<32 x i16>)
+declare <32 x i1> @ext_mask32(<32 x i1>, <32 x i1>) #0
+declare <4 x i1> @ext_mask4(<4 x i1>, <4 x i1>) #0
+declare <64 x i1> @ext_mask64(<64 x i1>, <64 x i1>) #0
+declare <64 x i8> @ext_i8(<64 x i8>, <64 x i8>) #0
+declare <64 x i8> @llvm.bitreverse.v64i8(<64 x i8>)
+declare <8 x double> @ext_double(<8 x double>, <8 x double>) #0
+declare <8 x i1> @ext_mask8(<8 x i1>, <8 x i1>) #0
+declare i16 @llvm.vector.reduce.add.v32i16(<32 x i16>)
+declare i8 @llvm.vector.reduce.umax.v64i8(<64 x i8>)
+attributes #0 = { "target-cpu"="znver4" }
+}
+g = import generic
+func @sub_i32 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<16 x i32>>, %b:llvm<<16 x i32>>):
+    %r:llvm<<16 x i32>> = g.sub %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<16 x i32>>):
+}
+// ```output
+// sub_i32:
+// 	.cfi_startproc
+// 	vpsubd	%zmm1, %zmm0, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @fdiv_double {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x double>>, %b:llvm<<8 x double>>):
+    %r:llvm<<8 x double>> = g.fdiv %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<8 x double>>):
+}
+// ```output
+// fdiv_double:
+// 	.cfi_startproc
+// 	vdivpd	%zmm1, %zmm0, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_i8 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<64 x i8>>, %b:llvm<<64 x i8>>):
+    %r:llvm<<64 x i8>> = g.add %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<64 x i8>>):
+}
+// ```output
+// add_i8:
+// 	.cfi_startproc
+// 	vpaddb	%zmm1, %zmm0, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @fma_half {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a0:llvm<<32 x half>>, %a1:llvm<<32 x half>>, %a2:llvm<<32 x half>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<32 x half>>, %2:state = g.builtin_call [callee_name="llvm.fma.v32f16", function_type=llvm<"<32 x half> (<32 x half>, <32 x half>, <32 x half>)">] %a0, %a1, %a2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<32 x half>>):
+}
+// ```output
+// fma_half:
+// 	.cfi_startproc
+// 	subq	$488, %rsp
+// 	.cfi_def_cfa_offset 496
+// 	vxorps	%xmm3, %xmm3, %xmm3
+// 	vextracti32x4	$0, %zmm0, %xmm4
+// 	vmovd	%xmm4, %eax
+// 	vmovd	%eax, %xmm5
+// 	vcvtph2ps	%xmm5, %xmm5
+// 	vinsertps	$0, %xmm5, %xmm3, %xmm5
+// 	vpextrw	$1, %xmm4, %eax
+// 	vmovd	%eax, %xmm6
+// 	vcvtph2ps	%xmm6, %xmm6
+// 	vinsertps	$16, %xmm6, %xmm5, %xmm5
+// 	vpextrw	$2, %xmm4, %eax
+// 	vmovd	%eax, %xmm6
+// 	vcvtph2ps	%xmm6, %xmm6
+// 	vinsertps	$32, %xmm6, %xmm5, %xmm5
+// 	vpextrw	$3, %xmm4, %eax
+// 	vmovd	%eax, %xmm6
+// 	vcvtph2ps	%xmm6, %xmm6
+// 	vinsertps	$48, %xmm6, %xmm5, %xmm5
+// 	vpextrw	$4, %xmm4, %eax
+// 	vmovd	%eax, %xmm6
+// 	vcvtph2ps	%xmm6, %xmm6
+// 	vinsertps	$0, %xmm6, %xmm3, %xmm6
+// 	vpextrw	$5, %xmm4, %eax
+// 	vmovd	%eax, %xmm7
+// 	vcvtph2ps	%xmm7, %xmm7
+// 	vinsertps	$16, %xmm7, %xmm6, %xmm6
+// 	vpextrw	$6, %xmm4, %eax
+// 	vmovd	%eax, %xmm7
+// 	vcvtph2ps	%xmm7, %xmm7
+// 	vinsertps	$32, %xmm7, %xmm6, %xmm6
+// 	vpextrw	$7, %xmm4, %eax
+// 	vmovd	%eax, %xmm4
+// 	vcvtph2ps	%xmm4, %xmm4
+// 	vinsertps	$48, %xmm4, %xmm6, %xmm6
+// 	vinserti32x4	$1, %xmm6, %zmm5, %zmm5
+// 	vextracti32x4	$1, %zmm0, %xmm4
+// 	vmovd	%xmm4, %eax
+// 	vmovd	%eax, %xmm6
+// 	vcvtph2ps	%xmm6, %xmm6
+// 	vinsertps	$0, %xmm6, %xmm3, %xmm6
+// 	vpextrw	$1, %xmm4, %eax
+// 	vmovd	%eax, %xmm7
+// 	vcvtph2ps	%xmm7, %xmm7
+// 	vinsertps	$16, %xmm7, %xmm6, %xmm6
+// 	vpextrw	$2, %xmm4, %eax
+// 	vmovd	%eax, %xmm7
+// 	vcvtph2ps	%xmm7, %xmm7
+// 	vinsertps	$32, %xmm7, %xmm6, %xmm6
+// 	vpextrw	$3, %xmm4, %eax
+// 	vmovd	%eax, %xmm7
+// 	vcvtph2ps	%xmm7, %xmm7
+// 	vinsertps	$48, %xmm7, %xmm6, %xmm6
+// 	vinserti32x4	$2, %xmm6, %zmm5, %zmm5
+// 	vpextrw	$4, %xmm4, %eax
+// 	vmovd	%eax, %xmm6
+// 	vcvtph2ps	%xmm6, %xmm6
+// 	vinsertps	$0, %xmm6, %xmm3, %xmm6
+// 	vpextrw	$5, %xmm4, %eax
+// 	vmovd	%eax, %xmm7
+// 	vcvtph2ps	%xmm7, %xmm7
+// 	vinsertps	$16, %xmm7, %xmm6, %xmm6
+// 	vpextrw	$6, %xmm4, %eax
+// 	vmovd	%eax, %xmm7
+// 	vcvtph2ps	%xmm7, %xmm7
+// 	vinsertps	$32, %xmm7, %xmm6, %xmm6
+// 	vpextrw	$7, %xmm4, %eax
+// 	vmovd	%eax, %xmm4
+// 	vcvtph2ps	%xmm4, %xmm4
+// 	vinsertps	$48, %xmm4, %xmm6, %xmm6
+// 	vinserti32x4	$3, %xmm6, %zmm5, %zmm4
+// 	vextracti64x4	$0, %zmm4, %ymm5
+// 	vcvtps2pd	%ymm5, %zmm5
+// 	vextracti32x4	$0, %zmm1, %xmm6
+// 	vmovd	%xmm6, %eax
+// 	vmovd	%eax, %xmm7
+// 	vcvtph2ps	%xmm7, %xmm7
+// 	vinsertps	$0, %xmm7, %xmm3, %xmm7
+// 	vpextrw	$1, %xmm6, %eax
+// 	vmovd	%eax, %xmm8
+// 	vcvtph2ps	%xmm8, %xmm8
+// 	vinsertps	$16, %xmm8, %xmm7, %xmm7
+// 	vpextrw	$2, %xmm6, %eax
+// 	vmovd	%eax, %xmm8
+// 	vcvtph2ps	%xmm8, %xmm8
+// 	vinsertps	$32, %xmm8, %xmm7, %xmm7
+// 	vpextrw	$3, %xmm6, %eax
+// 	vmovd	%eax, %xmm8
+// 	vcvtph2ps	%xmm8, %xmm8
+// 	vinsertps	$48, %xmm8, %xmm7, %xmm7
+// 	vpextrw	$4, %xmm6, %eax
+// 	vmovd	%eax, %xmm8
+// 	vcvtph2ps	%xmm8, %xmm8
+// 	vinsertps	$0, %xmm8, %xmm3, %xmm8
+// 	vpextrw	$5, %xmm6, %eax
+// 	vmovd	%eax, %xmm9
+// 	vcvtph2ps	%xmm9, %xmm9
+// 	vinsertps	$16, %xmm9, %xmm8, %xmm8
+// 	vpextrw	$6, %xmm6, %eax
+// 	vmovd	%eax, %xmm9
+// 	vcvtph2ps	%xmm9, %xmm9
+// 	vinsertps	$32, %xmm9, %xmm8, %xmm8
+// 	vpextrw	$7, %xmm6, %eax
+// 	vmovd	%eax, %xmm6
+// 	vcvtph2ps	%xmm6, %xmm6
+// 	vinsertps	$48, %xmm6, %xmm8, %xmm8
+// 	vinserti32x4	$1, %xmm8, %zmm7, %zmm7
+// 	vextracti32x4	$1, %zmm1, %xmm6
+// 	vmovd	%xmm6, %eax
+// 	vmovd	%eax, %xmm8
+// 	vcvtph2ps	%xmm8, %xmm8
+// 	vinsertps	$0, %xmm8, %xmm3, %xmm8
+// 	vpextrw	$1, %xmm6, %eax
+// 	vmovd	%eax, %xmm9
+// 	vcvtph2ps	%xmm9, %xmm9
+// 	vinsertps	$16, %xmm9, %xmm8, %xmm8
+// 	vpextrw	$2, %xmm6, %eax
+// 	vmovd	%eax, %xmm9
+// 	vcvtph2ps	%xmm9, %xmm9
+// 	vinsertps	$32, %xmm9, %xmm8, %xmm8
+// 	vpextrw	$3, %xmm6, %eax
+// 	vmovd	%eax, %xmm9
+// 	vcvtph2ps	%xmm9, %xmm9
+// 	vinsertps	$48, %xmm9, %xmm8, %xmm8
+// 	vinserti32x4	$2, %xmm8, %zmm7, %zmm7
+// 	vpextrw	$4, %xmm6, %eax
+// 	vmovd	%eax, %xmm8
+// 	vcvtph2ps	%xmm8, %xmm8
+// 	vinsertps	$0, %xmm8, %xmm3, %xmm8
+// 	vpextrw	$5, %xmm6, %eax
+// 	vmovd	%eax, %xmm9
+// 	vcvtph2ps	%xmm9, %xmm9
+// 	vinsertps	$16, %xmm9, %xmm8, %xmm8
+// 	vpextrw	$6, %xmm6, %eax
+// 	vmovd	%eax, %xmm9
+// 	vcvtph2ps	%xmm9, %xmm9
+// 	vinsertps	$32, %xmm9, %xmm8, %xmm8
+// 	vpextrw	$7, %xmm6, %eax
+// 	vmovd	%eax, %xmm6
+// 	vcvtph2ps	%xmm6, %xmm6
+// 	vinsertps	$48, %xmm6, %xmm8, %xmm8
+// 	vinserti32x4	$3, %xmm8, %zmm7, %zmm6
+// 	vextracti64x4	$0, %zmm6, %ymm7
+// 	vcvtps2pd	%ymm7, %zmm7
+// 	vextracti32x4	$0, %zmm2, %xmm8
+// 	vmovd	%xmm8, %eax
+// 	vmovd	%eax, %xmm9
+// 	vcvtph2ps	%xmm9, %xmm9
+// 	vinsertps	$0, %xmm9, %xmm3, %xmm9
+// 	vpextrw	$1, %xmm8, %eax
+// 	vmovd	%eax, %xmm10
+// 	vcvtph2ps	%xmm10, %xmm10
+// 	vinsertps	$16, %xmm10, %xmm9, %xmm9
+// 	vpextrw	$2, %xmm8, %eax
+// 	vmovd	%eax, %xmm10
+// 	vcvtph2ps	%xmm10, %xmm10
+// 	vinsertps	$32, %xmm10, %xmm9, %xmm9
+// 	vpextrw	$3, %xmm8, %eax
+// 	vmovd	%eax, %xmm10
+// 	vcvtph2ps	%xmm10, %xmm10
+// 	vinsertps	$48, %xmm10, %xmm9, %xmm9
+// 	vpextrw	$4, %xmm8, %eax
+// 	vmovd	%eax, %xmm10
+// 	vcvtph2ps	%xmm10, %xmm10
+// 	vinsertps	$0, %xmm10, %xmm3, %xmm10
+// 	vpextrw	$5, %xmm8, %eax
+// 	vmovd	%eax, %xmm11
+// 	vcvtph2ps	%xmm11, %xmm11
+// 	vinsertps	$16, %xmm11, %xmm10, %xmm10
+// 	vpextrw	$6, %xmm8, %eax
+// 	vmovd	%eax, %xmm11
+// 	vcvtph2ps	%xmm11, %xmm11
+// 	vinsertps	$32, %xmm11, %xmm10, %xmm10
+// 	vpextrw	$7, %xmm8, %eax
+// 	vmovd	%eax, %xmm8
+// 	vcvtph2ps	%xmm8, %xmm8
+// 	vinsertps	$48, %xmm8, %xmm10, %xmm10
+// 	vinserti32x4	$1, %xmm10, %zmm9, %zmm9
+// 	vextracti32x4	$1, %zmm2, %xmm8
+// 	vmovd	%xmm8, %eax
+// 	vmovd	%eax, %xmm10
+// 	vcvtph2ps	%xmm10, %xmm10
+// 	vinsertps	$0, %xmm10, %xmm3, %xmm10
+// 	vpextrw	$1, %xmm8, %eax
+// 	vmovd	%eax, %xmm11
+// 	vcvtph2ps	%xmm11, %xmm11
+// 	vinsertps	$16, %xmm11, %xmm10, %xmm10
+// 	vpextrw	$2, %xmm8, %eax
+// 	vmovd	%eax, %xmm11
+// 	vcvtph2ps	%xmm11, %xmm11
+// 	vinsertps	$32, %xmm11, %xmm10, %xmm10
+// 	vpextrw	$3, %xmm8, %eax
+// 	vmovd	%eax, %xmm11
+// 	vcvtph2ps	%xmm11, %xmm11
+// 	vinsertps	$48, %xmm11, %xmm10, %xmm10
+// 	vinserti32x4	$2, %xmm10, %zmm9, %zmm9
+// 	vpextrw	$4, %xmm8, %eax
+// 	vmovd	%eax, %xmm10
+// 	vcvtph2ps	%xmm10, %xmm10
+// 	vinsertps	$0, %xmm10, %xmm3, %xmm10
+// 	vpextrw	$5, %xmm8, %eax
+// 	vmovd	%eax, %xmm11
+// 	vcvtph2ps	%xmm11, %xmm11
+// 	vinsertps	$16, %xmm11, %xmm10, %xmm10
+// 	vpextrw	$6, %xmm8, %eax
+// 	vmovd	%eax, %xmm11
+// 	vcvtph2ps	%xmm11, %xmm11
+// 	vinsertps	$32, %xmm11, %xmm10, %xmm10
+// 	vpextrw	$7, %xmm8, %eax
+// 	vmovd	%eax, %xmm8
+// 	vcvtph2ps	%xmm8, %xmm8
+// 	vinsertps	$48, %xmm8, %xmm10, %xmm10
+// 	vinserti32x4	$3, %xmm10, %zmm9, %zmm8
+// 	vextracti64x4	$0, %zmm8, %ymm9
+// 	vcvtps2pd	%ymm9, %zmm9
+// 	vfmadd213pd	%zmm9, %zmm7, %zmm5
+// 	vextracti32x4	$0, %zmm5, %xmm7
+// 	vmovups	%zmm0, 352(%rsp)
+// 	vmovaps	%xmm7, %xmm0
+// 	vmovups	%xmm7, (%rsp)
+// 	vmovups	%zmm5, 16(%rsp)
+// 	vmovups	%zmm8, 80(%rsp)
+// 	vmovups	%zmm6, 144(%rsp)
+// 	vmovups	%zmm4, 288(%rsp)
+// 	vmovups	%zmm2, 208(%rsp)
+// 	vmovups	%zmm1, 416(%rsp)
+// 	vzeroupper
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vxorps	%xmm0, %xmm0, %xmm0
+// 	vpinsrw	$0, %eax, %xmm0, %xmm1
+// 	vmovups	(%rsp), %xmm2
+// 	vpsrldq	$8, %xmm2, %xmm0
+// 	vmovups	%xmm1, (%rsp)
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	(%rsp), %xmm0
+// 	vpinsrw	$1, %eax, %xmm0, %xmm0
+// 	vmovups	16(%rsp), %zmm1
+// 	vextracti32x4	$1, %zmm1, %xmm2
+// 	vmovups	%xmm0, (%rsp)
+// 	vmovaps	%xmm2, %xmm0
+// 	vmovups	%xmm2, 272(%rsp)
+// 	vzeroupper
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	(%rsp), %xmm0
+// 	vpinsrw	$2, %eax, %xmm0, %xmm0
+// 	vmovups	272(%rsp), %xmm1
+// 	vmovups	%xmm0, (%rsp)
+// 	vpsrldq	$8, %xmm1, %xmm0
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	(%rsp), %xmm0
+// 	vpinsrw	$3, %eax, %xmm0, %xmm0
+// 	vmovups	16(%rsp), %zmm1
+// 	vextracti32x4	$2, %zmm1, %xmm2
+// 	vmovups	%xmm0, (%rsp)
+// 	vmovaps	%xmm2, %xmm0
+// 	vmovups	%xmm2, 272(%rsp)
+// 	vzeroupper
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	(%rsp), %xmm0
+// 	vpinsrw	$4, %eax, %xmm0, %xmm0
+// 	vmovups	272(%rsp), %xmm1
+// 	vmovups	%xmm0, (%rsp)
+// 	vpsrldq	$8, %xmm1, %xmm0
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	(%rsp), %xmm0
+// 	vpinsrw	$5, %eax, %xmm0, %xmm0
+// 	vmovups	16(%rsp), %zmm1
+// 	vextracti32x4	$3, %zmm1, %xmm1
+// 	vmovups	%xmm0, 16(%rsp)
+// 	vmovaps	%xmm1, %xmm0
+// 	vmovups	%xmm1, (%rsp)
+// 	vzeroupper
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	16(%rsp), %xmm0
+// 	vpinsrw	$6, %eax, %xmm0, %xmm0
+// 	vmovups	(%rsp), %xmm1
+// 	vmovups	%xmm0, 16(%rsp)
+// 	vpsrldq	$8, %xmm1, %xmm0
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	16(%rsp), %xmm0
+// 	vpinsrw	$7, %eax, %xmm0, %xmm0
+// 	vmovups	288(%rsp), %zmm1
+// 	vextracti64x4	$1, %zmm1, %ymm1
+// 	vcvtps2pd	%ymm1, %zmm1
+// 	vmovups	144(%rsp), %zmm2
+// 	vextracti64x4	$1, %zmm2, %ymm2
+// 	vcvtps2pd	%ymm2, %zmm2
+// 	vmovups	80(%rsp), %zmm3
+// 	vextracti64x4	$1, %zmm3, %ymm3
+// 	vcvtps2pd	%ymm3, %zmm3
+// 	vfmadd213pd	%zmm3, %zmm2, %zmm1
+// 	vextracti32x4	$0, %zmm1, %xmm2
+// 	vmovups	%zmm0, 16(%rsp)
+// 	vmovaps	%xmm2, %xmm0
+// 	vmovups	%xmm2, 144(%rsp)
+// 	vmovups	%zmm1, 80(%rsp)
+// 	vzeroupper
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vxorps	%xmm0, %xmm0, %xmm0
+// 	vpinsrw	$0, %eax, %xmm0, %xmm1
+// 	vmovups	144(%rsp), %xmm2
+// 	vpsrldq	$8, %xmm2, %xmm0
+// 	vmovups	%xmm1, 144(%rsp)
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	144(%rsp), %xmm0
+// 	vpinsrw	$1, %eax, %xmm0, %xmm0
+// 	vmovups	80(%rsp), %zmm1
+// 	vextracti32x4	$1, %zmm1, %xmm2
+// 	vmovups	%xmm0, 144(%rsp)
+// 	vmovaps	%xmm2, %xmm0
+// 	vmovups	%xmm2, 288(%rsp)
+// 	vzeroupper
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	144(%rsp), %xmm0
+// 	vpinsrw	$2, %eax, %xmm0, %xmm0
+// 	vmovups	288(%rsp), %xmm1
+// 	vmovups	%xmm0, 144(%rsp)
+// 	vpsrldq	$8, %xmm1, %xmm0
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	144(%rsp), %xmm0
+// 	vpinsrw	$3, %eax, %xmm0, %xmm0
+// 	vmovups	80(%rsp), %zmm1
+// 	vextracti32x4	$2, %zmm1, %xmm2
+// 	vmovups	%xmm0, 144(%rsp)
+// 	vmovaps	%xmm2, %xmm0
+// 	vmovups	%xmm2, 288(%rsp)
+// 	vzeroupper
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	144(%rsp), %xmm0
+// 	vpinsrw	$4, %eax, %xmm0, %xmm0
+// 	vmovups	288(%rsp), %xmm1
+// 	vmovups	%xmm0, 144(%rsp)
+// 	vpsrldq	$8, %xmm1, %xmm0
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	144(%rsp), %xmm0
+// 	vpinsrw	$5, %eax, %xmm0, %xmm0
+// 	vmovups	80(%rsp), %zmm1
+// 	vextracti32x4	$3, %zmm1, %xmm1
+// 	vmovups	%xmm0, 80(%rsp)
+// 	vmovaps	%xmm1, %xmm0
+// 	vmovups	%xmm1, 144(%rsp)
+// 	vzeroupper
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	80(%rsp), %xmm0
+// 	vpinsrw	$6, %eax, %xmm0, %xmm0
+// 	vmovups	144(%rsp), %xmm1
+// 	vmovups	%xmm0, 80(%rsp)
+// 	vpsrldq	$8, %xmm1, %xmm0
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	80(%rsp), %xmm0
+// 	vpinsrw	$7, %eax, %xmm0, %xmm0
+// 	vmovups	16(%rsp), %zmm1
+// 	vinserti32x4	$1, %xmm0, %zmm1, %zmm0
+// 	vmovups	352(%rsp), %zmm1
+// 	vextracti32x4	$2, %zmm1, %xmm2
+// 	vmovd	%xmm2, %eax
+// 	vmovd	%eax, %xmm3
+// 	vcvtph2ps	%xmm3, %xmm3
+// 	vxorps	%xmm4, %xmm4, %xmm4
+// 	vinsertps	$0, %xmm3, %xmm4, %xmm3
+// 	vpextrw	$1, %xmm2, %eax
+// 	vmovd	%eax, %xmm5
+// 	vcvtph2ps	%xmm5, %xmm5
+// 	vinsertps	$16, %xmm5, %xmm3, %xmm3
+// 	vpextrw	$2, %xmm2, %eax
+// 	vmovd	%eax, %xmm5
+// 	vcvtph2ps	%xmm5, %xmm5
+// 	vinsertps	$32, %xmm5, %xmm3, %xmm3
+// 	vpextrw	$3, %xmm2, %eax
+// 	vmovd	%eax, %xmm5
+// 	vcvtph2ps	%xmm5, %xmm5
+// 	vinsertps	$48, %xmm5, %xmm3, %xmm3
+// 	vpextrw	$4, %xmm2, %eax
+// 	vmovd	%eax, %xmm5
+// 	vcvtph2ps	%xmm5, %xmm5
+// 	vinsertps	$0, %xmm5, %xmm4, %xmm5
+// 	vpextrw	$5, %xmm2, %eax
+// 	vmovd	%eax, %xmm6
+// 	vcvtph2ps	%xmm6, %xmm6
+// 	vinsertps	$16, %xmm6, %xmm5, %xmm5
+// 	vpextrw	$6, %xmm2, %eax
+// 	vmovd	%eax, %xmm6
+// 	vcvtph2ps	%xmm6, %xmm6
+// 	vinsertps	$32, %xmm6, %xmm5, %xmm5
+// 	vpextrw	$7, %xmm2, %eax
+// 	vmovd	%eax, %xmm2
+// 	vcvtph2ps	%xmm2, %xmm2
+// 	vinsertps	$48, %xmm2, %xmm5, %xmm5
+// 	vinserti32x4	$1, %xmm5, %zmm3, %zmm3
+// 	vextracti32x4	$3, %zmm1, %xmm1
+// 	vmovd	%xmm1, %eax
+// 	vmovd	%eax, %xmm2
+// 	vcvtph2ps	%xmm2, %xmm2
+// 	vinsertps	$0, %xmm2, %xmm4, %xmm2
+// 	vpextrw	$1, %xmm1, %eax
+// 	vmovd	%eax, %xmm5
+// 	vcvtph2ps	%xmm5, %xmm5
+// 	vinsertps	$16, %xmm5, %xmm2, %xmm2
+// 	vpextrw	$2, %xmm1, %eax
+// 	vmovd	%eax, %xmm5
+// 	vcvtph2ps	%xmm5, %xmm5
+// 	vinsertps	$32, %xmm5, %xmm2, %xmm2
+// 	vpextrw	$3, %xmm1, %eax
+// 	vmovd	%eax, %xmm5
+// 	vcvtph2ps	%xmm5, %xmm5
+// 	vinsertps	$48, %xmm5, %xmm2, %xmm2
+// 	vinserti32x4	$2, %xmm2, %zmm3, %zmm3
+// 	vpextrw	$4, %xmm1, %eax
+// 	vmovd	%eax, %xmm2
+// 	vcvtph2ps	%xmm2, %xmm2
+// 	vinsertps	$0, %xmm2, %xmm4, %xmm2
+// 	vpextrw	$5, %xmm1, %eax
+// 	vmovd	%eax, %xmm5
+// 	vcvtph2ps	%xmm5, %xmm5
+// 	vinsertps	$16, %xmm5, %xmm2, %xmm2
+// 	vpextrw	$6, %xmm1, %eax
+// 	vmovd	%eax, %xmm5
+// 	vcvtph2ps	%xmm5, %xmm5
+// 	vinsertps	$32, %xmm5, %xmm2, %xmm2
+// 	vpextrw	$7, %xmm1, %eax
+// 	vmovd	%eax, %xmm1
+// 	vcvtph2ps	%xmm1, %xmm1
+// 	vinsertps	$48, %xmm1, %xmm2, %xmm2
+// 	vinserti32x4	$3, %xmm2, %zmm3, %zmm1
+// 	vextracti64x4	$0, %zmm1, %ymm2
+// 	vcvtps2pd	%ymm2, %zmm2
+// 	vmovups	416(%rsp), %zmm3
+// 	vextracti32x4	$2, %zmm3, %xmm5
+// 	vmovd	%xmm5, %eax
+// 	vmovd	%eax, %xmm6
+// 	vcvtph2ps	%xmm6, %xmm6
+// 	vinsertps	$0, %xmm6, %xmm4, %xmm6
+// 	vpextrw	$1, %xmm5, %eax
+// 	vmovd	%eax, %xmm7
+// 	vcvtph2ps	%xmm7, %xmm7
+// 	vinsertps	$16, %xmm7, %xmm6, %xmm6
+// 	vpextrw	$2, %xmm5, %eax
+// 	vmovd	%eax, %xmm7
+// 	vcvtph2ps	%xmm7, %xmm7
+// 	vinsertps	$32, %xmm7, %xmm6, %xmm6
+// 	vpextrw	$3, %xmm5, %eax
+// 	vmovd	%eax, %xmm7
+// 	vcvtph2ps	%xmm7, %xmm7
+// 	vinsertps	$48, %xmm7, %xmm6, %xmm6
+// 	vpextrw	$4, %xmm5, %eax
+// 	vmovd	%eax, %xmm7
+// 	vcvtph2ps	%xmm7, %xmm7
+// 	vinsertps	$0, %xmm7, %xmm4, %xmm7
+// 	vpextrw	$5, %xmm5, %eax
+// 	vmovd	%eax, %xmm8
+// 	vcvtph2ps	%xmm8, %xmm8
+// 	vinsertps	$16, %xmm8, %xmm7, %xmm7
+// 	vpextrw	$6, %xmm5, %eax
+// 	vmovd	%eax, %xmm8
+// 	vcvtph2ps	%xmm8, %xmm8
+// 	vinsertps	$32, %xmm8, %xmm7, %xmm7
+// 	vpextrw	$7, %xmm5, %eax
+// 	vmovd	%eax, %xmm5
+// 	vcvtph2ps	%xmm5, %xmm5
+// 	vinsertps	$48, %xmm5, %xmm7, %xmm7
+// 	vinserti32x4	$1, %xmm7, %zmm6, %zmm6
+// 	vextracti32x4	$3, %zmm3, %xmm3
+// 	vmovd	%xmm3, %eax
+// 	vmovd	%eax, %xmm5
+// 	vcvtph2ps	%xmm5, %xmm5
+// 	vinsertps	$0, %xmm5, %xmm4, %xmm5
+// 	vpextrw	$1, %xmm3, %eax
+// 	vmovd	%eax, %xmm7
+// 	vcvtph2ps	%xmm7, %xmm7
+// 	vinsertps	$16, %xmm7, %xmm5, %xmm5
+// 	vpextrw	$2, %xmm3, %eax
+// 	vmovd	%eax, %xmm7
+// 	vcvtph2ps	%xmm7, %xmm7
+// 	vinsertps	$32, %xmm7, %xmm5, %xmm5
+// 	vpextrw	$3, %xmm3, %eax
+// 	vmovd	%eax, %xmm7
+// 	vcvtph2ps	%xmm7, %xmm7
+// 	vinsertps	$48, %xmm7, %xmm5, %xmm5
+// 	vinserti32x4	$2, %xmm5, %zmm6, %zmm6
+// 	vpextrw	$4, %xmm3, %eax
+// 	vmovd	%eax, %xmm5
+// 	vcvtph2ps	%xmm5, %xmm5
+// 	vinsertps	$0, %xmm5, %xmm4, %xmm5
+// 	vpextrw	$5, %xmm3, %eax
+// 	vmovd	%eax, %xmm7
+// 	vcvtph2ps	%xmm7, %xmm7
+// 	vinsertps	$16, %xmm7, %xmm5, %xmm5
+// 	vpextrw	$6, %xmm3, %eax
+// 	vmovd	%eax, %xmm7
+// 	vcvtph2ps	%xmm7, %xmm7
+// 	vinsertps	$32, %xmm7, %xmm5, %xmm5
+// 	vpextrw	$7, %xmm3, %eax
+// 	vmovd	%eax, %xmm3
+// 	vcvtph2ps	%xmm3, %xmm3
+// 	vinsertps	$48, %xmm3, %xmm5, %xmm5
+// 	vinserti32x4	$3, %xmm5, %zmm6, %zmm3
+// 	vextracti64x4	$0, %zmm3, %ymm5
+// 	vcvtps2pd	%ymm5, %zmm5
+// 	vmovups	208(%rsp), %zmm6
+// 	vextracti32x4	$2, %zmm6, %xmm7
+// 	vmovd	%xmm7, %eax
+// 	vmovd	%eax, %xmm8
+// 	vcvtph2ps	%xmm8, %xmm8
+// 	vinsertps	$0, %xmm8, %xmm4, %xmm8
+// 	vpextrw	$1, %xmm7, %eax
+// 	vmovd	%eax, %xmm9
+// 	vcvtph2ps	%xmm9, %xmm9
+// 	vinsertps	$16, %xmm9, %xmm8, %xmm8
+// 	vpextrw	$2, %xmm7, %eax
+// 	vmovd	%eax, %xmm9
+// 	vcvtph2ps	%xmm9, %xmm9
+// 	vinsertps	$32, %xmm9, %xmm8, %xmm8
+// 	vpextrw	$3, %xmm7, %eax
+// 	vmovd	%eax, %xmm9
+// 	vcvtph2ps	%xmm9, %xmm9
+// 	vinsertps	$48, %xmm9, %xmm8, %xmm8
+// 	vpextrw	$4, %xmm7, %eax
+// 	vmovd	%eax, %xmm9
+// 	vcvtph2ps	%xmm9, %xmm9
+// 	vinsertps	$0, %xmm9, %xmm4, %xmm9
+// 	vpextrw	$5, %xmm7, %eax
+// 	vmovd	%eax, %xmm10
+// 	vcvtph2ps	%xmm10, %xmm10
+// 	vinsertps	$16, %xmm10, %xmm9, %xmm9
+// 	vpextrw	$6, %xmm7, %eax
+// 	vmovd	%eax, %xmm10
+// 	vcvtph2ps	%xmm10, %xmm10
+// 	vinsertps	$32, %xmm10, %xmm9, %xmm9
+// 	vpextrw	$7, %xmm7, %eax
+// 	vmovd	%eax, %xmm7
+// 	vcvtph2ps	%xmm7, %xmm7
+// 	vinsertps	$48, %xmm7, %xmm9, %xmm9
+// 	vinserti32x4	$1, %xmm9, %zmm8, %zmm8
+// 	vextracti32x4	$3, %zmm6, %xmm6
+// 	vmovd	%xmm6, %eax
+// 	vmovd	%eax, %xmm7
+// 	vcvtph2ps	%xmm7, %xmm7
+// 	vinsertps	$0, %xmm7, %xmm4, %xmm7
+// 	vpextrw	$1, %xmm6, %eax
+// 	vmovd	%eax, %xmm9
+// 	vcvtph2ps	%xmm9, %xmm9
+// 	vinsertps	$16, %xmm9, %xmm7, %xmm7
+// 	vpextrw	$2, %xmm6, %eax
+// 	vmovd	%eax, %xmm9
+// 	vcvtph2ps	%xmm9, %xmm9
+// 	vinsertps	$32, %xmm9, %xmm7, %xmm7
+// 	vpextrw	$3, %xmm6, %eax
+// 	vmovd	%eax, %xmm9
+// 	vcvtph2ps	%xmm9, %xmm9
+// 	vinsertps	$48, %xmm9, %xmm7, %xmm7
+// 	vinserti32x4	$2, %xmm7, %zmm8, %zmm8
+// 	vpextrw	$4, %xmm6, %eax
+// 	vmovd	%eax, %xmm7
+// 	vcvtph2ps	%xmm7, %xmm7
+// 	vinsertps	$0, %xmm7, %xmm4, %xmm7
+// 	vpextrw	$5, %xmm6, %eax
+// 	vmovd	%eax, %xmm9
+// 	vcvtph2ps	%xmm9, %xmm9
+// 	vinsertps	$16, %xmm9, %xmm7, %xmm7
+// 	vpextrw	$6, %xmm6, %eax
+// 	vmovd	%eax, %xmm9
+// 	vcvtph2ps	%xmm9, %xmm9
+// 	vinsertps	$32, %xmm9, %xmm7, %xmm7
+// 	vpextrw	$7, %xmm6, %eax
+// 	vmovd	%eax, %xmm6
+// 	vcvtph2ps	%xmm6, %xmm6
+// 	vinsertps	$48, %xmm6, %xmm7, %xmm7
+// 	vinserti32x4	$3, %xmm7, %zmm8, %zmm6
+// 	vextracti64x4	$0, %zmm6, %ymm7
+// 	vcvtps2pd	%ymm7, %zmm7
+// 	vfmadd213pd	%zmm7, %zmm5, %zmm2
+// 	vextracti32x4	$0, %zmm2, %xmm5
+// 	vmovups	%zmm0, 352(%rsp)
+// 	vmovaps	%xmm5, %xmm0
+// 	vmovups	%xmm5, 208(%rsp)
+// 	vmovups	%zmm2, 16(%rsp)
+// 	vmovups	%zmm6, 80(%rsp)
+// 	vmovups	%zmm3, 144(%rsp)
+// 	vmovups	%zmm1, 288(%rsp)
+// 	vzeroupper
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vxorps	%xmm0, %xmm0, %xmm0
+// 	vpinsrw	$0, %eax, %xmm0, %xmm1
+// 	vmovups	208(%rsp), %xmm2
+// 	vpsrldq	$8, %xmm2, %xmm0
+// 	vmovups	%xmm1, 208(%rsp)
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	208(%rsp), %xmm0
+// 	vpinsrw	$1, %eax, %xmm0, %xmm0
+// 	vmovups	16(%rsp), %zmm1
+// 	vextracti32x4	$1, %zmm1, %xmm2
+// 	vmovups	%xmm0, 208(%rsp)
+// 	vmovaps	%xmm2, %xmm0
+// 	vmovups	%xmm2, 416(%rsp)
+// 	vzeroupper
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	208(%rsp), %xmm0
+// 	vpinsrw	$2, %eax, %xmm0, %xmm0
+// 	vmovups	416(%rsp), %xmm1
+// 	vmovups	%xmm0, 208(%rsp)
+// 	vpsrldq	$8, %xmm1, %xmm0
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	208(%rsp), %xmm0
+// 	vpinsrw	$3, %eax, %xmm0, %xmm0
+// 	vmovups	16(%rsp), %zmm1
+// 	vextracti32x4	$2, %zmm1, %xmm2
+// 	vmovups	%xmm0, 208(%rsp)
+// 	vmovaps	%xmm2, %xmm0
+// 	vmovups	%xmm2, 416(%rsp)
+// 	vzeroupper
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	208(%rsp), %xmm0
+// 	vpinsrw	$4, %eax, %xmm0, %xmm0
+// 	vmovups	416(%rsp), %xmm1
+// 	vmovups	%xmm0, 208(%rsp)
+// 	vpsrldq	$8, %xmm1, %xmm0
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	208(%rsp), %xmm0
+// 	vpinsrw	$5, %eax, %xmm0, %xmm0
+// 	vmovups	16(%rsp), %zmm1
+// 	vextracti32x4	$3, %zmm1, %xmm1
+// 	vmovups	%xmm0, 16(%rsp)
+// 	vmovaps	%xmm1, %xmm0
+// 	vmovups	%xmm1, 208(%rsp)
+// 	vzeroupper
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	16(%rsp), %xmm0
+// 	vpinsrw	$6, %eax, %xmm0, %xmm0
+// 	vmovups	208(%rsp), %xmm1
+// 	vmovups	%xmm0, 16(%rsp)
+// 	vpsrldq	$8, %xmm1, %xmm0
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	16(%rsp), %xmm0
+// 	vpinsrw	$7, %eax, %xmm0, %xmm0
+// 	vmovups	352(%rsp), %zmm1
+// 	vinserti32x4	$2, %xmm0, %zmm1, %zmm0
+// 	vmovups	288(%rsp), %zmm1
+// 	vextracti64x4	$1, %zmm1, %ymm1
+// 	vcvtps2pd	%ymm1, %zmm1
+// 	vmovups	144(%rsp), %zmm2
+// 	vextracti64x4	$1, %zmm2, %ymm2
+// 	vcvtps2pd	%ymm2, %zmm2
+// 	vmovups	80(%rsp), %zmm3
+// 	vextracti64x4	$1, %zmm3, %ymm3
+// 	vcvtps2pd	%ymm3, %zmm3
+// 	vfmadd213pd	%zmm3, %zmm2, %zmm1
+// 	vextracti32x4	$0, %zmm1, %xmm2
+// 	vmovups	%zmm0, 352(%rsp)
+// 	vmovaps	%xmm2, %xmm0
+// 	vmovups	%xmm2, 80(%rsp)
+// 	vmovups	%zmm1, 16(%rsp)
+// 	vzeroupper
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vxorps	%xmm0, %xmm0, %xmm0
+// 	vpinsrw	$0, %eax, %xmm0, %xmm0
+// 	vmovups	80(%rsp), %xmm1
+// 	vmovups	%xmm0, 80(%rsp)
+// 	vpsrldq	$8, %xmm1, %xmm0
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	80(%rsp), %xmm0
+// 	vpinsrw	$1, %eax, %xmm0, %xmm0
+// 	vmovups	16(%rsp), %zmm1
+// 	vextracti32x4	$1, %zmm1, %xmm2
+// 	vmovups	%xmm0, 80(%rsp)
+// 	vmovaps	%xmm2, %xmm0
+// 	vmovups	%xmm2, 144(%rsp)
+// 	vzeroupper
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	80(%rsp), %xmm0
+// 	vpinsrw	$2, %eax, %xmm0, %xmm0
+// 	vmovups	144(%rsp), %xmm1
+// 	vmovups	%xmm0, 80(%rsp)
+// 	vpsrldq	$8, %xmm1, %xmm0
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	80(%rsp), %xmm0
+// 	vpinsrw	$3, %eax, %xmm0, %xmm0
+// 	vmovups	16(%rsp), %zmm1
+// 	vextracti32x4	$2, %zmm1, %xmm2
+// 	vmovups	%xmm0, 80(%rsp)
+// 	vmovaps	%xmm2, %xmm0
+// 	vmovups	%xmm2, 144(%rsp)
+// 	vzeroupper
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	80(%rsp), %xmm0
+// 	vpinsrw	$4, %eax, %xmm0, %xmm0
+// 	vmovups	144(%rsp), %xmm1
+// 	vmovups	%xmm0, 80(%rsp)
+// 	vpsrldq	$8, %xmm1, %xmm0
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	80(%rsp), %xmm0
+// 	vpinsrw	$5, %eax, %xmm0, %xmm0
+// 	vmovups	16(%rsp), %zmm1
+// 	vextracti32x4	$3, %zmm1, %xmm1
+// 	vmovups	%xmm0, 16(%rsp)
+// 	vmovaps	%xmm1, %xmm0
+// 	vmovups	%xmm1, 80(%rsp)
+// 	vzeroupper
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	16(%rsp), %xmm0
+// 	vpinsrw	$6, %eax, %xmm0, %xmm0
+// 	vmovups	80(%rsp), %xmm1
+// 	vmovups	%xmm0, 16(%rsp)
+// 	vpsrldq	$8, %xmm1, %xmm0
+// 	callq	__truncdfhf2@PLT
+// 	vmovd	%xmm0, %eax
+// 	vmovups	16(%rsp), %xmm0
+// 	vpinsrw	$7, %eax, %xmm0, %xmm0
+// 	vmovups	352(%rsp), %zmm1
+// 	vinserti32x4	$3, %xmm0, %zmm1, %zmm0
+// 	addq	$488, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @call_i32 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<16 x i32>>, %b:llvm<<16 x i32>>):
+    %ext_i32:llvm<ptr> = g.global [@ext_i32]
+    %r:llvm<<16 x i32>>, %1:state = g.call [function_type=llvm<"<16 x i32> (<16 x i32>, <16 x i32>)">] %ext_i32, %b, %a, %0
+    %s:llvm<<16 x i32>> = g.add %r, %a
+    g.return
+    > ^exit %1, %s
+  ^exit(%2:state, %3:llvm<<16 x i32>>):
+}
+// ```output
+// call_i32:
+// 	.cfi_startproc
+// 	subq	$72, %rsp
+// 	.cfi_def_cfa_offset 80
+// 	vmovups	%zmm0, (%rsp)
+// 	vmovaps	%zmm1, %zmm0
+// 	vmovups	(%rsp), %zmm1
+// 	callq	ext_i32@PLT
+// 	vpaddd	(%rsp), %zmm0, %zmm0
+// 	addq	$72, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @call_double {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x double>>, %b:llvm<<8 x double>>):
+    %ext_double:llvm<ptr> = g.global [@ext_double]
+    %r:llvm<<8 x double>>, %1:state = g.call [function_type=llvm<"<8 x double> (<8 x double>, <8 x double>)">] %ext_double, %b, %a, %0
+    %s:llvm<<8 x double>> = g.fadd %r, %a
+    g.return
+    > ^exit %1, %s
+  ^exit(%2:state, %3:llvm<<8 x double>>):
+}
+// ```output
+// call_double:
+// 	.cfi_startproc
+// 	subq	$72, %rsp
+// 	.cfi_def_cfa_offset 80
+// 	vmovups	%zmm0, (%rsp)
+// 	vmovaps	%zmm1, %zmm0
+// 	vmovups	(%rsp), %zmm1
+// 	callq	ext_double@PLT
+// 	vaddpd	(%rsp), %zmm0, %zmm0
+// 	addq	$72, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @call_i8 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<64 x i8>>, %b:llvm<<64 x i8>>):
+    %ext_i8:llvm<ptr> = g.global [@ext_i8]
+    %r:llvm<<64 x i8>>, %1:state = g.call [function_type=llvm<"<64 x i8> (<64 x i8>, <64 x i8>)">] %ext_i8, %b, %a, %0
+    %s:llvm<<64 x i8>> = g.add %r, %a
+    g.return
+    > ^exit %1, %s
+  ^exit(%2:state, %3:llvm<<64 x i8>>):
+}
+// ```output
+// call_i8:
+// 	.cfi_startproc
+// 	subq	$72, %rsp
+// 	.cfi_def_cfa_offset 80
+// 	vmovups	%zmm0, (%rsp)
+// 	vmovaps	%zmm1, %zmm0
+// 	vmovups	(%rsp), %zmm1
+// 	callq	ext_i8@PLT
+// 	vpaddb	(%rsp), %zmm0, %zmm0
+// 	addq	$72, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @insert1_i16 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<32 x i16>>, %x:llvm<i16>):
+    %1:llvm<i64> = g.iconst [1]
+    %r:llvm<<32 x i16>> = g.insert_element %a, %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<<32 x i16>>):
+}
+// ```output
+// insert1_i16:
+// 	.cfi_startproc
+// 	vextracti32x4	$0, %zmm0, %xmm1
+// 	vpinsrw	$1, %edi, %xmm1, %xmm1
+// 	vinserti32x4	$0, %xmm1, %zmm0, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @insertv_i8 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<64 x i8>>, %x:llvm<i8>, %i:llvm<i64>):
+    %r:llvm<<64 x i8>> = g.insert_element %a, %x, %i
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<64 x i8>>):
+}
+// ```output
+// insertv_i8:
+// 	.cfi_startproc
+// 	subq	$72, %rsp
+// 	.cfi_def_cfa_offset 80
+// 	vmovups	%zmm0, (%rsp)
+// 	andl	$63, %esi
+// 	movb	%dil, (%rsp,%rsi)
+// 	vmovups	(%rsp), %zmm0
+// 	addq	$72, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @phi_float {
+  attributes "target-cpu"="znver4"
+  ^e(%0:state, %a:llvm<<16 x float>>, %p:llvm<ptr>, %c:llvm<i1>):
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^t %0
+    > ^j %0, %a
+  ^t(%1:state):
+    %l:llvm<<16 x float>>, %2:state = g.load [align=1] %p, %1
+    g.br
+    > ^j %2, %l
+  ^j(%3:state, %r:llvm<<16 x float>>):
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<<16 x float>>):
+}
+// ```output
+// phi_float:
+// 	.cfi_startproc
+// 	testb	$1, %sil
+// 	jne	.LBB9_2
+// 	retq
+// .LBB9_2:
+// 	vmovups	(%rdi), %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @select_one_i64 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x i64>>, %b:llvm<<8 x i64>>, %c:llvm<i1>):
+    %r:llvm<<8 x i64>> = g.select %c, %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<8 x i64>>):
+}
+// ```output
+// select_one_i64:
+// 	.cfi_startproc
+// 	testb	$1, %dil
+// 	vextracti32x4	$0, %zmm1, %xmm2
+// 	vmovq	%xmm2, %rax
+// 	vextracti32x4	$0, %zmm0, %xmm3
+// 	vmovq	%xmm3, %rcx
+// 	cmovneq	%rcx, %rax
+// 	vxorps	%xmm4, %xmm4, %xmm4
+// 	vpinsrq	$0, %rax, %xmm4, %xmm5
+// 	vpextrq	$1, %xmm2, %rax
+// 	vpextrq	$1, %xmm3, %rcx
+// 	cmovneq	%rcx, %rax
+// 	vpinsrq	$1, %rax, %xmm5, %xmm2
+// 	vextracti32x4	$1, %zmm1, %xmm3
+// 	vmovq	%xmm3, %rax
+// 	vextracti32x4	$1, %zmm0, %xmm5
+// 	vmovq	%xmm5, %rcx
+// 	cmovneq	%rcx, %rax
+// 	vpinsrq	$0, %rax, %xmm4, %xmm6
+// 	vpextrq	$1, %xmm3, %rax
+// 	vpextrq	$1, %xmm5, %rcx
+// 	cmovneq	%rcx, %rax
+// 	vpinsrq	$1, %rax, %xmm6, %xmm6
+// 	vinserti32x4	$1, %xmm6, %zmm2, %zmm2
+// 	vextracti32x4	$2, %zmm1, %xmm3
+// 	vmovq	%xmm3, %rax
+// 	vextracti32x4	$2, %zmm0, %xmm5
+// 	vmovq	%xmm5, %rcx
+// 	cmovneq	%rcx, %rax
+// 	vpinsrq	$0, %rax, %xmm4, %xmm6
+// 	vpextrq	$1, %xmm3, %rax
+// 	vpextrq	$1, %xmm5, %rcx
+// 	cmovneq	%rcx, %rax
+// 	vpinsrq	$1, %rax, %xmm6, %xmm6
+// 	vinserti32x4	$2, %xmm6, %zmm2, %zmm2
+// 	vextracti32x4	$3, %zmm1, %xmm1
+// 	vmovq	%xmm1, %rax
+// 	vextracti32x4	$3, %zmm0, %xmm0
+// 	vmovq	%xmm0, %rcx
+// 	cmovneq	%rcx, %rax
+// 	vpinsrq	$0, %rax, %xmm4, %xmm4
+// 	vpextrq	$1, %xmm1, %rax
+// 	vpextrq	$1, %xmm0, %rcx
+// 	cmovneq	%rcx, %rax
+// 	vpinsrq	$1, %rax, %xmm4, %xmm4
+// 	vinserti32x4	$3, %xmm4, %zmm2, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @select_i8 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<64 x i8>>, %b:llvm<<64 x i8>>, %c:llvm<<64 x i1>>):
+    %r:llvm<<64 x i8>> = g.select %c, %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<64 x i8>>):
+}
+// ```output
+// select_i8:
+// 	.cfi_startproc
+// 	vmovups	.Lconst.select_i8.v512.01010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101(%rip), %zmm3
+// 	vandps	%zmm3, %zmm2, %zmm2
+// 	vpxord	%zmm3, %zmm3, %zmm3
+// 	vpsubb	%zmm2, %zmm3, %zmm3
+// 	vandnps	%zmm1, %zmm3, %zmm1
+// 	vpternlogd	$234, %zmm1, %zmm3, %zmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.select_i8.v512.01010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101:
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// ```
+func @select_i32 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<16 x i32>>, %b:llvm<<16 x i32>>, %c:llvm<<16 x i1>>):
+    %r:llvm<<16 x i32>> = g.select %c, %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<16 x i32>>):
+}
+// ```output
+// select_i32:
+// 	.cfi_startproc
+// 	vandps	.Lconst.select_i32.v128.01010101010101010101010101010101(%rip), %xmm2, %xmm2
+// 	vxorps	%xmm3, %xmm3, %xmm3
+// 	vpsubb	%xmm2, %xmm3, %xmm3
+// 	vpmovsxbd	%xmm3, %zmm2
+// 	vandnps	%zmm1, %zmm2, %zmm1
+// 	vpternlogd	$234, %zmm1, %zmm2, %zmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.select_i32.v128.01010101010101010101010101010101:
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// ```
+func @select_i64 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x i64>>, %b:llvm<<8 x i64>>, %c:llvm<<8 x i1>>):
+    %r:llvm<<8 x i64>> = g.select %c, %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<8 x i64>>):
+}
+// ```output
+// select_i64:
+// 	.cfi_startproc
+// 	vandps	.Lconst.select_i64.v128.00010001000100010001000100010001(%rip), %xmm2, %xmm2
+// 	vxorps	%xmm3, %xmm3, %xmm3
+// 	vpsubw	%xmm2, %xmm3, %xmm3
+// 	vpmovsxwq	%xmm3, %zmm2
+// 	vandnps	%zmm1, %zmm2, %zmm1
+// 	vpternlogd	$234, %zmm1, %zmm2, %zmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.select_i64.v128.00010001000100010001000100010001:
+// 	.quad	281479271743489
+// 	.quad	281479271743489
+// ```
+func @select_bits_i8 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<64 x i8>>, %b:llvm<<64 x i8>>, %m:llvm<i64>):
+    %c:llvm<<64 x i1>> = g.bitcast %m
+    %r:llvm<<64 x i8>> = g.select %c, %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<64 x i8>>):
+}
+// ```output
+// select_bits_i8:
+// 	.cfi_startproc
+// 	kmovq	%rdi, %k0
+// 	vpmovm2b	%k0, %zmm2
+// 	vandnps	%zmm1, %zmm2, %zmm1
+// 	vpternlogd	$234, %zmm1, %zmm2, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @zext_i8_i16 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<32 x i8>>):
+    %r:llvm<<32 x i16>> = g.zext %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<32 x i16>>):
+}
+// ```output
+// zext_i8_i16:
+// 	.cfi_startproc
+// 	vpmovzxbw	%ymm0, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @trunc_i32_i16 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<16 x i32>>):
+    %r:llvm<<16 x i16>> = g.trunc %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<16 x i16>>):
+}
+// ```output
+// trunc_i32_i16:
+// 	.cfi_startproc
+// 	vpmovdw	%zmm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @shcat_i32 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x i32>>, %b:llvm<<8 x i32>>):
+    %1:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
+    %r:llvm<<16 x i32>> = g.shuffle_vector %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<<16 x i32>>):
+}
+// ```output
+// shcat_i32:
+// 	.cfi_startproc
+// 	vinserti64x4	$1, %ymm1, %zmm0, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @shhi_i8 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<64 x i8>>, %b:llvm<<64 x i8>>):
+    %1:llvm<<32 x i32>> = g.constant [constant="<32 x i32> <i32 32, i32 33, i32 34, i32 35, i32 36, i32 37, i32 38, i32 39, i32 40, i32 41, i32 42, i32 43, i32 44, i32 45, i32 46, i32 47, i32 48, i32 49, i32 50, i32 51, i32 52, i32 53, i32 54, i32 55, i32 56, i32 57, i32 58, i32 59, i32 60, i32 61, i32 62, i32 63>"]
+    %r:llvm<<32 x i8>> = g.shuffle_vector %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<<32 x i8>>):
+}
+// ```output
+// shhi_i8:
+// 	.cfi_startproc
+// 	vextracti64x4	$1, %zmm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mul_i8 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<64 x i8>>, %b:llvm<<64 x i8>>):
+    %r:llvm<<64 x i8>> = g.mul %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<64 x i8>>):
+}
+// ```output
+// mul_i8:
+// 	.cfi_startproc
+// 	vextracti64x4	$0, %zmm0, %ymm2
+// 	vpunpcklbw	%ymm2, %ymm2, %ymm3
+// 	vpunpckhbw	%ymm2, %ymm2, %ymm2
+// 	vextracti64x4	$0, %zmm1, %ymm4
+// 	vpunpcklbw	%ymm4, %ymm4, %ymm5
+// 	vpmullw	%ymm5, %ymm3, %ymm3
+// 	vpunpckhbw	%ymm4, %ymm4, %ymm4
+// 	vpmullw	%ymm4, %ymm2, %ymm2
+// 	vmovups	.Lconst.mul_i8.v256.00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff(%rip), %ymm4
+// 	vandps	%ymm4, %ymm3, %ymm3
+// 	vandps	%ymm4, %ymm2, %ymm2
+// 	vpackuswb	%ymm2, %ymm3, %ymm3
+// 	vextracti64x4	$1, %zmm0, %ymm0
+// 	vextracti64x4	$1, %zmm1, %ymm1
+// 	vpunpcklbw	%ymm0, %ymm0, %ymm2
+// 	vpunpcklbw	%ymm1, %ymm1, %ymm5
+// 	vpmullw	%ymm5, %ymm2, %ymm2
+// 	vpunpckhbw	%ymm0, %ymm0, %ymm0
+// 	vpunpckhbw	%ymm1, %ymm1, %ymm1
+// 	vpmullw	%ymm1, %ymm0, %ymm0
+// 	vandps	%ymm4, %ymm2, %ymm2
+// 	vandps	%ymm4, %ymm0, %ymm0
+// 	vpackuswb	%ymm0, %ymm2, %ymm2
+// 	vinserti64x4	$1, %ymm2, %zmm3, %zmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.mul_i8.v256.00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff:
+// 	.quad	71777214294589695
+// 	.quad	71777214294589695
+// 	.quad	71777214294589695
+// 	.quad	71777214294589695
+// ```
+func @shl3_i8 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<64 x i8>>):
+    %1:llvm<<64 x i8>> = g.constant [constant="<64 x i8> <i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3>"]
+    %r:llvm<<64 x i8>> = g.shl %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<<64 x i8>>):
+}
+// ```output
+// shl3_i8:
+// 	.cfi_startproc
+// 	vextracti64x4	$0, %zmm0, %ymm1
+// 	vpsllw	$3, %ymm1, %ymm1
+// 	vextracti64x4	$1, %zmm0, %ymm0
+// 	vpsllw	$3, %ymm0, %ymm0
+// 	vmovups	.Lconst.shl3_i8.v256.f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8(%rip), %ymm2
+// 	vandps	%ymm2, %ymm1, %ymm1
+// 	vandps	%ymm2, %ymm0, %ymm0
+// 	vinserti64x4	$1, %ymm0, %zmm1, %zmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.shl3_i8.v256.f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8:
+// 	.quad	17940362863843014904
+// 	.quad	17940362863843014904
+// 	.quad	17940362863843014904
+// 	.quad	17940362863843014904
+// ```
+func @bswap_i32 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<16 x i32>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<16 x i32>>, %2:state = g.builtin_call [callee_name="llvm.bswap.v16i32", function_type=llvm<"<16 x i32> (<16 x i32>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<16 x i32>>):
+}
+// ```output
+// bswap_i32:
+// 	.cfi_startproc
+// 	vextracti32x4	$0, %zmm0, %xmm1
+// 	vmovd	%xmm1, %eax
+// 	bswapl	%eax
+// 	vxorps	%xmm2, %xmm2, %xmm2
+// 	vpinsrd	$0, %eax, %xmm2, %xmm3
+// 	vpextrd	$1, %xmm1, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$1, %eax, %xmm3, %xmm3
+// 	vpextrd	$2, %xmm1, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$2, %eax, %xmm3, %xmm3
+// 	vpextrd	$3, %xmm1, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$3, %eax, %xmm3, %xmm1
+// 	vextracti32x4	$1, %zmm0, %xmm3
+// 	vmovd	%xmm3, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$0, %eax, %xmm2, %xmm4
+// 	vpextrd	$1, %xmm3, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$1, %eax, %xmm4, %xmm4
+// 	vpextrd	$2, %xmm3, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$2, %eax, %xmm4, %xmm4
+// 	vpextrd	$3, %xmm3, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$3, %eax, %xmm4, %xmm4
+// 	vinserti32x4	$1, %xmm4, %zmm1, %zmm1
+// 	vextracti32x4	$2, %zmm0, %xmm3
+// 	vmovd	%xmm3, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$0, %eax, %xmm2, %xmm4
+// 	vpextrd	$1, %xmm3, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$1, %eax, %xmm4, %xmm4
+// 	vpextrd	$2, %xmm3, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$2, %eax, %xmm4, %xmm4
+// 	vpextrd	$3, %xmm3, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$3, %eax, %xmm4, %xmm4
+// 	vinserti32x4	$2, %xmm4, %zmm1, %zmm1
+// 	vextracti32x4	$3, %zmm0, %xmm0
+// 	vmovd	%xmm0, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$0, %eax, %xmm2, %xmm2
+// 	vpextrd	$1, %xmm0, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$1, %eax, %xmm2, %xmm2
+// 	vpextrd	$2, %xmm0, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$2, %eax, %xmm2, %xmm2
+// 	vpextrd	$3, %xmm0, %eax
+// 	bswapl	%eax
+// 	vpinsrd	$3, %eax, %xmm2, %xmm2
+// 	vinserti32x4	$3, %xmm2, %zmm1, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @bitreverse_i8 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<64 x i8>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<64 x i8>>, %2:state = g.builtin_call [callee_name="llvm.bitreverse.v64i8", function_type=llvm<"<64 x i8> (<64 x i8>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<64 x i8>>):
+}
+// ```output
+// bitreverse_i8:
+// 	.cfi_startproc
+// 	vextracti64x4	$0, %zmm0, %ymm1
+// 	vgf2p8affineqb	$0, .Lconst.bitreverse_i8.v256.8040201008040201804020100804020180402010080402018040201008040201(%rip), %ymm1, %ymm1
+// 	vextracti64x4	$1, %zmm0, %ymm0
+// 	vgf2p8affineqb	$0, .Lconst.bitreverse_i8.v256.8040201008040201804020100804020180402010080402018040201008040201(%rip), %ymm0, %ymm0
+// 	vinserti64x4	$1, %ymm0, %zmm1, %zmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.bitreverse_i8.v256.8040201008040201804020100804020180402010080402018040201008040201:
+// 	.quad	9241421688590303745
+// 	.quad	9241421688590303745
+// 	.quad	9241421688590303745
+// 	.quad	9241421688590303745
+// ```
+func @ctpop_i16 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<32 x i16>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<32 x i16>>, %2:state = g.builtin_call [callee_name="llvm.ctpop.v32i16", function_type=llvm<"<32 x i16> (<32 x i16>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<32 x i16>>):
+}
+// ```output
+// ctpop_i16:
+// 	.cfi_startproc
+// 	vextracti64x4	$0, %zmm0, %ymm1
+// 	vextracti64x4	$1, %zmm0, %ymm0
+// 	vmovups	.Lconst.ctpop_i16.v256.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %ymm2
+// 	vpand	%ymm2, %ymm1, %ymm3
+// 	vpsrlw	$4, %ymm1, %ymm1
+// 	vpand	%ymm2, %ymm1, %ymm1
+// 	vmovups	.Lconst.ctpop_i16.v256.0403030203020201030202010201010004030302030202010302020102010100(%rip), %ymm4
+// 	vpshufb	%ymm3, %ymm4, %ymm3
+// 	vpshufb	%ymm1, %ymm4, %ymm1
+// 	vpaddb	%ymm1, %ymm3, %ymm3
+// 	vpand	%ymm2, %ymm0, %ymm1
+// 	vpsrlw	$4, %ymm0, %ymm0
+// 	vpand	%ymm2, %ymm0, %ymm0
+// 	vpshufb	%ymm1, %ymm4, %ymm1
+// 	vpshufb	%ymm0, %ymm4, %ymm4
+// 	vpaddb	%ymm4, %ymm1, %ymm1
+// 	vpsllw	$8, %ymm3, %ymm0
+// 	vpaddb	%ymm3, %ymm0, %ymm0
+// 	vpsllw	$8, %ymm1, %ymm2
+// 	vpaddb	%ymm1, %ymm2, %ymm2
+// 	vpsrlw	$8, %ymm0, %ymm0
+// 	vpsrlw	$8, %ymm2, %ymm2
+// 	vinserti64x4	$1, %ymm2, %zmm0, %zmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.ctpop_i16.v256.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// .section	.rodata
+// .Lconst.ctpop_i16.v256.0403030203020201030202010201010004030302030202010302020102010100:
+// 	.quad	216737935419048192
+// 	.quad	289078108257124865
+// 	.quad	216737935419048192
+// 	.quad	289078108257124865
+// ```
+func @redumax_i8 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<64 x i8>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.umax.v64i8", function_type=llvm<"i8 (<64 x i8>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// redumax_i8:
+// 	.cfi_startproc
+// 	vextracti64x4	$0, %zmm0, %ymm1
+// 	vextracti64x4	$1, %zmm0, %ymm0
+// 	vpmaxub	%ymm0, %ymm1, %ymm1
+// 	vextracti128	$1, %ymm1, %xmm0
+// 	vpmaxub	%xmm0, %xmm1, %xmm0
+// 	vpshufb	.Lconst.redumax_i8.v128.80808080808080800f0e0d0c0b0a0908(%rip), %xmm0, %xmm1
+// 	vpmaxub	%xmm1, %xmm0, %xmm0
+// 	vpshufb	.Lconst.redumax_i8.v128.80808080808080808080808007060504(%rip), %xmm0, %xmm1
+// 	vpmaxub	%xmm1, %xmm0, %xmm0
+// 	vpshufb	.Lconst.redumax_i8.v128.80808080808080808080808080800302(%rip), %xmm0, %xmm1
+// 	vpmaxub	%xmm1, %xmm0, %xmm0
+// 	vpshufb	.Lconst.redumax_i8.v128.80808080808080808080808080808001(%rip), %xmm0, %xmm1
+// 	vpmaxub	%xmm1, %xmm0, %xmm0
+// 	vmovd	%xmm0, %eax
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.redumax_i8.v128.80808080808080808080808080808001:
+// 	.quad	9259542123273814017
+// 	.quad	9259542123273814144
+// .section	.rodata
+// .Lconst.redumax_i8.v128.80808080808080808080808080800302:
+// 	.quad	9259542123273782018
+// 	.quad	9259542123273814144
+// .section	.rodata
+// .Lconst.redumax_i8.v128.80808080808080808080808007060504:
+// 	.quad	9259542121235744004
+// 	.quad	9259542123273814144
+// .section	.rodata
+// .Lconst.redumax_i8.v128.80808080808080800f0e0d0c0b0a0908:
+// 	.quad	1084818905618843912
+// 	.quad	9259542123273814144
+// ```
+func @redadd_i16 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<32 x i16>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i16>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v32i16", function_type=llvm<"i16 (<32 x i16>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i16>):
+}
+// ```output
+// redadd_i16:
+// 	.cfi_startproc
+// 	vextracti64x4	$0, %zmm0, %ymm1
+// 	vextracti64x4	$1, %zmm0, %ymm0
+// 	vpaddw	%ymm0, %ymm1, %ymm1
+// 	vextracti128	$1, %ymm1, %xmm0
+// 	vpaddw	%xmm0, %xmm1, %xmm0
+// 	vpsrldq	$8, %xmm0, %xmm1
+// 	vpaddw	%xmm1, %xmm0, %xmm0
+// 	vpsrldq	$4, %xmm0, %xmm1
+// 	vpaddw	%xmm1, %xmm0, %xmm0
+// 	vpsrldq	$2, %xmm0, %xmm1
+// 	vpaddw	%xmm1, %xmm0, %xmm0
+// 	vmovd	%xmm0, %eax
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @uadd_sat_i32 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<16 x i32>>, %b:llvm<<16 x i32>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<16 x i32>>, %2:state = g.builtin_call [callee_name="llvm.uadd.sat.v16i32", function_type=llvm<"<16 x i32> (<16 x i32>, <16 x i32>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<16 x i32>>):
+}
+// ```output
+// uadd_sat_i32:
+// 	.cfi_startproc
+// 	vpternlogd	$255, %zmm2, %zmm2, %zmm2
+// 	vxorps	%zmm2, %zmm1, %zmm2
+// 	vpminud	%zmm2, %zmm0, %zmm0
+// 	vpaddd	%zmm1, %zmm0, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @shrand2_i8 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<64 x i8>>, %b:llvm<<64 x i8>>):
+    %1:llvm<<64 x i32>> = g.constant [constant="<64 x i32> <i32 64, i32 21, i32 5, i32 65, i32 120, i32 74, i32 5, i32 29, i32 89, i32 18, i32 113, i32 39, i32 10, i32 42, i32 56, i32 64, i32 7, i32 48, i32 81, i32 109, i32 39, i32 82, i32 91, i32 48, i32 37, i32 14, i32 93, i32 110, i32 85, i32 122, i32 101, i32 116, i32 121, i32 46, i32 84, i32 107, i32 0, i32 88, i32 37, i32 10, i32 77, i32 35, i32 42, i32 64, i32 37, i32 35, i32 87, i32 122, i32 85, i32 89, i32 36, i32 109, i32 98, i32 83, i32 69, i32 29, i32 20, i32 98, i32 40, i32 30, i32 91, i32 10, i32 124, i32 58>"]
+    %r:llvm<<64 x i8>> = g.shuffle_vector %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<<64 x i8>>):
+}
+// ```output
+// shrand2_i8:
+// 	.cfi_startproc
+// 	vmovups	.Lconst.shrand2_i8.v512.3a7c0a5b1e2862141d4553626d2459557a572325402a234d0a2558006b542e7974657a556e5d0e25305b52276d51300740382a0a277112591d054a7841051540(%rip), %zmm2
+// 	vpermt2b	%zmm1, %zmm2, %zmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.shrand2_i8.v512.3a7c0a5b1e2862141d4553626d2459557a572325402a234d0a2558006b542e7974657a556e5d0e25305b52276d51300740382a0a277112591d054a7841051540:
+// 	.quad	2091159482330846528
+// 	.quad	4627494840222945881
+// 	.quad	3484469065992450055
+// 	.quad	8387244388389817893
+// 	.quad	731087273341496953
+// 	.quad	8815553438498300749
+// 	.quad	2109183682695944533
+// 	.quad	4214254737776206356
+// ```
+func @mask_2 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<2 x i1>>, %b:llvm<<2 x i1>>):
+    %ext_mask2:llvm<ptr> = g.global [@ext_mask2]
+    %c:llvm<<2 x i1>>, %1:state = g.call [function_type=llvm<"<2 x i1> (<2 x i1>, <2 x i1>)">] %ext_mask2, %b, %a, %0
+    %r:llvm<<2 x i1>> = g.xor %c, %a
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<2 x i1>>):
+}
+// ```output
+// mask_2:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	vmovups	.Lconst.mask_2.v128.00000000000000010000000000000001(%rip), %xmm2
+// 	vandps	%xmm2, %xmm1, %xmm1
+// 	vandps	%xmm2, %xmm0, %xmm0
+// 	vxorps	%xmm3, %xmm3, %xmm3
+// 	vpsubq	%xmm1, %xmm3, %xmm4
+// 	vpsubq	%xmm0, %xmm3, %xmm0
+// 	vmovups	%xmm0, (%rsp)
+// 	vmovaps	%xmm4, %xmm0
+// 	vmovups	(%rsp), %xmm1
+// 	callq	ext_mask2@PLT
+// 	vandps	.Lconst.mask_2.v128.00000000000000010000000000000001(%rip), %xmm0, %xmm0
+// 	vxorps	%xmm1, %xmm1, %xmm1
+// 	vpsubq	%xmm0, %xmm1, %xmm1
+// 	vxorps	(%rsp), %xmm1, %xmm0
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.mask_2.v128.00000000000000010000000000000001:
+// 	.quad	1
+// 	.quad	1
+// ```
+func @mask_4 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x i1>>, %b:llvm<<4 x i1>>):
+    %ext_mask4:llvm<ptr> = g.global [@ext_mask4]
+    %c:llvm<<4 x i1>>, %1:state = g.call [function_type=llvm<"<4 x i1> (<4 x i1>, <4 x i1>)">] %ext_mask4, %b, %a, %0
+    %r:llvm<<4 x i1>> = g.xor %c, %a
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<4 x i1>>):
+}
+// ```output
+// mask_4:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	vmovups	.Lconst.mask_4.v128.00000001000000010000000100000001(%rip), %xmm2
+// 	vandps	%xmm2, %xmm1, %xmm1
+// 	vandps	%xmm2, %xmm0, %xmm0
+// 	vxorps	%xmm3, %xmm3, %xmm3
+// 	vpsubd	%xmm1, %xmm3, %xmm4
+// 	vpsubd	%xmm0, %xmm3, %xmm0
+// 	vmovups	%xmm0, (%rsp)
+// 	vmovaps	%xmm4, %xmm0
+// 	vmovups	(%rsp), %xmm1
+// 	callq	ext_mask4@PLT
+// 	vandps	.Lconst.mask_4.v128.00000001000000010000000100000001(%rip), %xmm0, %xmm0
+// 	vxorps	%xmm1, %xmm1, %xmm1
+// 	vpsubd	%xmm0, %xmm1, %xmm1
+// 	vxorps	(%rsp), %xmm1, %xmm0
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.mask_4.v128.00000001000000010000000100000001:
+// 	.quad	4294967297
+// 	.quad	4294967297
+// ```
+func @mask_8 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x i1>>, %b:llvm<<8 x i1>>):
+    %ext_mask8:llvm<ptr> = g.global [@ext_mask8]
+    %c:llvm<<8 x i1>>, %1:state = g.call [function_type=llvm<"<8 x i1> (<8 x i1>, <8 x i1>)">] %ext_mask8, %b, %a, %0
+    %r:llvm<<8 x i1>> = g.xor %c, %a
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<8 x i1>>):
+}
+// ```output
+// mask_8:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	vmovups	.Lconst.mask_8.v128.00010001000100010001000100010001(%rip), %xmm2
+// 	vandps	%xmm2, %xmm1, %xmm1
+// 	vandps	%xmm2, %xmm0, %xmm0
+// 	vxorps	%xmm3, %xmm3, %xmm3
+// 	vpsubw	%xmm1, %xmm3, %xmm4
+// 	vpsubw	%xmm0, %xmm3, %xmm0
+// 	vmovups	%xmm0, (%rsp)
+// 	vmovaps	%xmm4, %xmm0
+// 	vmovups	(%rsp), %xmm1
+// 	callq	ext_mask8@PLT
+// 	vandps	.Lconst.mask_8.v128.00010001000100010001000100010001(%rip), %xmm0, %xmm0
+// 	vxorps	%xmm1, %xmm1, %xmm1
+// 	vpsubw	%xmm0, %xmm1, %xmm1
+// 	vxorps	(%rsp), %xmm1, %xmm0
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.mask_8.v128.00010001000100010001000100010001:
+// 	.quad	281479271743489
+// 	.quad	281479271743489
+// ```
+func @mask_16 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<16 x i1>>, %b:llvm<<16 x i1>>):
+    %ext_mask16:llvm<ptr> = g.global [@ext_mask16]
+    %c:llvm<<16 x i1>>, %1:state = g.call [function_type=llvm<"<16 x i1> (<16 x i1>, <16 x i1>)">] %ext_mask16, %b, %a, %0
+    %r:llvm<<16 x i1>> = g.xor %c, %a
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<16 x i1>>):
+}
+// ```output
+// mask_16:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	vmovups	.Lconst.mask_16.v128.01010101010101010101010101010101(%rip), %xmm2
+// 	vandps	%xmm2, %xmm1, %xmm1
+// 	vandps	%xmm2, %xmm0, %xmm0
+// 	vxorps	%xmm3, %xmm3, %xmm3
+// 	vpsubb	%xmm1, %xmm3, %xmm4
+// 	vpsubb	%xmm0, %xmm3, %xmm0
+// 	vmovups	%xmm0, (%rsp)
+// 	vmovaps	%xmm4, %xmm0
+// 	vmovups	(%rsp), %xmm1
+// 	callq	ext_mask16@PLT
+// 	vandps	.Lconst.mask_16.v128.01010101010101010101010101010101(%rip), %xmm0, %xmm0
+// 	vxorps	%xmm1, %xmm1, %xmm1
+// 	vpsubb	%xmm0, %xmm1, %xmm1
+// 	vxorps	(%rsp), %xmm1, %xmm0
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.mask_16.v128.01010101010101010101010101010101:
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// ```
+func @mask_32 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<32 x i1>>, %b:llvm<<32 x i1>>):
+    %ext_mask32:llvm<ptr> = g.global [@ext_mask32]
+    %c:llvm<<32 x i1>>, %1:state = g.call [function_type=llvm<"<32 x i1> (<32 x i1>, <32 x i1>)">] %ext_mask32, %b, %a, %0
+    %r:llvm<<32 x i1>> = g.xor %c, %a
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<32 x i1>>):
+}
+// ```output
+// mask_32:
+// 	.cfi_startproc
+// 	subq	$40, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	vmovups	.Lconst.mask_32.v256.0101010101010101010101010101010101010101010101010101010101010101(%rip), %ymm2
+// 	vandps	%ymm2, %ymm1, %ymm1
+// 	vandps	%ymm2, %ymm0, %ymm0
+// 	vxorps	%ymm3, %ymm3, %ymm3
+// 	vpsubb	%ymm1, %ymm3, %ymm4
+// 	vpsubb	%ymm0, %ymm3, %ymm0
+// 	vmovups	%ymm0, (%rsp)
+// 	vmovaps	%ymm4, %ymm0
+// 	vmovups	(%rsp), %ymm1
+// 	callq	ext_mask32@PLT
+// 	vandps	.Lconst.mask_32.v256.0101010101010101010101010101010101010101010101010101010101010101(%rip), %ymm0, %ymm0
+// 	vxorps	%ymm1, %ymm1, %ymm1
+// 	vpsubb	%ymm0, %ymm1, %ymm1
+// 	vxorps	(%rsp), %ymm1, %ymm0
+// 	addq	$40, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.mask_32.v256.0101010101010101010101010101010101010101010101010101010101010101:
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// ```
+func @mask_64 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<64 x i1>>, %b:llvm<<64 x i1>>):
+    %ext_mask64:llvm<ptr> = g.global [@ext_mask64]
+    %c:llvm<<64 x i1>>, %1:state = g.call [function_type=llvm<"<64 x i1> (<64 x i1>, <64 x i1>)">] %ext_mask64, %b, %a, %0
+    %r:llvm<<64 x i1>> = g.xor %c, %a
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<64 x i1>>):
+}
+// ```output
+// mask_64:
+// 	.cfi_startproc
+// 	subq	$72, %rsp
+// 	.cfi_def_cfa_offset 80
+// 	vmovups	.Lconst.mask_64.v512.01010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101(%rip), %zmm2
+// 	vandps	%zmm2, %zmm1, %zmm1
+// 	vandps	%zmm2, %zmm0, %zmm0
+// 	vpxord	%zmm3, %zmm3, %zmm3
+// 	vpsubb	%zmm1, %zmm3, %zmm4
+// 	vpsubb	%zmm0, %zmm3, %zmm0
+// 	vmovups	%zmm0, (%rsp)
+// 	vmovaps	%zmm4, %zmm0
+// 	vmovups	(%rsp), %zmm1
+// 	callq	ext_mask64@PLT
+// 	vmovups	.Lconst.mask_64.v512.01010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101(%rip), %zmm1
+// 	vandps	%zmm1, %zmm0, %zmm0
+// 	vpxord	%zmm1, %zmm1, %zmm1
+// 	vpsubb	%zmm0, %zmm1, %zmm1
+// 	vxorps	(%rsp), %zmm1, %zmm0
+// 	addq	$72, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.mask_64.v512.01010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101:
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// ```

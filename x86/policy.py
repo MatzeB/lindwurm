@@ -726,7 +726,9 @@ def policy_from_attributes(
     target_cpu = "generic"
     tune_cpu: str | None = None
     feature_string = ""
-    min_legal_vector_width: int | None = None
+    # Without the attribute LLVM assumes that 512-bit values may be present,
+    # whatever width the function prefers (X86TargetMachine::getSubtargetImpl()).
+    min_legal_vector_width = 512
     prefer_vector_width = 0
     optimize_for_size = False
     minimum_size = False
@@ -794,10 +796,6 @@ def policy_from_attributes(
     if tune_cpu is None:
         tune_cpu = "generic" if target_cpu == "x86-64" else target_cpu
     features = subtarget_features(target_cpu, tune_cpu, feature_string)
-    if min_legal_vector_width is None:
-        # For an explicit preference, match LLVM's assumption that 512-bit
-        # values may already be present when the IR gives no required width.
-        min_legal_vector_width = 512 if prefer_vector_width else 0
     function_alignment, loop_alignment = _ALIGNMENT_BY_CPU.get(
         tune_cpu, _DEFAULT_ALIGNMENT
     )

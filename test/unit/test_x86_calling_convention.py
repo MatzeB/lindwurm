@@ -54,6 +54,10 @@ from x86.gen.registers import (
     R_XMM2,
     R_YMM0,
     R_YMM1,
+    R_YMM2,
+    R_ZMM0,
+    R_ZMM1,
+    R_ZMM3,
 )
 
 i32 = IntegerType(32)
@@ -186,6 +190,7 @@ def test_results_of_more_than_three_parts_go_to_memory() -> None:
 
 
 v4i64 = VectorType(i64, 4)
+v8i64 = VectorType(i64, 8)
 v2i64 = VectorType(i64, 2)
 
 
@@ -209,6 +214,19 @@ def test_wide_vectors_take_ymm_registers_in_turn_with_avx() -> None:
     assert second.argument_locations == [R_YMM0, R_YMM1]
 
 
+def test_wide_vectors_and_masks_pass_in_zmm_registers() -> None:
+    """llc 23 with AVX-512: one ZMM register each, a mask in the vector of
+    its promoted lanes, `<8 x i1>` as `<8 x i16>`."""
+    v8i1, v64i1 = VectorType(IntegerType(1), 8), VectorType(IntegerType(1), 64)
+    convention = decide_calling_conv(
+        FunctionType(v8i64, (v8i1, v8i64, v4i64, v64i1), False),
+        for_call=False,
+        vector_bits=512,
+    )
+    assert convention.argument_locations == [R_XMM0, R_ZMM1, R_YMM2, R_ZMM3]
+    assert convention.return_values == [R_ZMM0]
+
+
 def test_vectors_past_the_eighth_register_take_16_byte_slots() -> None:
     """llc 23: the ninth and tenth `<2 x i64>` at 0 and 16 on the stack, a
     double after them in an 8-byte slot."""
@@ -226,16 +244,18 @@ def test_vectors_past_the_eighth_register_take_16_byte_slots() -> None:
     ("types", "vector_bits", "message"),
     [
         ((v4i64,), 128, "without AVX"),
-        ((VectorType(i64, 8),), 256, "wider than a YMM register"),
-        ((v4i64,) * 9, 256, "32-byte aligned area"),
+        ((v8i64,), 256, "without 512-bit"),
+        ((VectorType(i64, 16),), 512, "wider than a ZMM register"),
+        ((v4i64,) * 9, 256, "aligned to its size"),
+        ((v8i64,) * 9, 512, "aligned to its size"),
     ],
 )
 def test_unsupported_wide_vector_boundaries_are_rejected(
     types: tuple[VectorType, ...], vector_bits: int, message: str
 ) -> None:
     """Without AVX LLVM passes a vector of 256 bits in XMM halves, a wider
-    one in the registers it fills, and one past the eighth register in a
-    32-byte aligned slot: none of these yet."""
+    one than the registers in those it fills, and one past the eighth
+    register in a slot aligned to its size: none of these yet."""
     with pytest.raises(ValueError, match=message):
         decide_calling_conv(
             FunctionType(typ_void, types, False), for_call=True, vector_bits=vector_bits

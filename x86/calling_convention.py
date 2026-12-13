@@ -35,6 +35,7 @@ from .gen.registers import (
     CLS_VR128,
     CLS_VR128X,
     CLS_VR256,
+    CLS_VR512,
     R_EFLAGS,
     R_R8,
     R_R9,
@@ -129,6 +130,21 @@ def _float_bits(element: LLVMType) -> int | None:
     return {typ_half: 16, typ_bfloat: 16, typ_float: 32, typ_double: 64}.get(element)
 
 
+def promoted_mask(typ: LLVMType) -> LLVMType:
+    """The vector a mask `<N x i1>` passes and returns as: lanes that fill an
+    XMM register, bytes at least, as CC_X86_64_C promotes one; the bits above
+    the lowest of each lane mean nothing. Any other type is itself."""
+    if (
+        isinstance(typ, LLVMVectorType)
+        and not typ.scalable
+        and typ.element_type == LLVMIntegerType(1)
+        and typ.num_elements in (2, 4, 8, 16, 32, 64)
+    ):
+        lanes = typ.num_elements
+        return LLVMVectorType(LLVMIntegerType(max(8, 128 // lanes)), lanes)
+    return typ
+
+
 def _sse_vector(typ: LLVMType) -> bool:
     """A vector of up to 16 bytes, of floats, doubles or integers of whole
     bytes: SysV's SSE class, one XMM register, as LLVM's CC_X86_64_C passes
@@ -145,13 +161,14 @@ def _sse_vector(typ: LLVMType) -> bool:
     return bits * typ.num_elements <= 128
 
 
-def _wide_vector(typ: LLVMType, vector_bits: int) -> bool:
-    """A vector of 17 to 32 bytes, of the element types of `_sse_vector()`:
-    one YMM register, as CC_X86_64_C passes and RetCC_X86_64_C returns it
-    where the function has AVX (`vector_bits` 256). Without AVX, LLVM
-    splits it into XMM halves, and a wider vector into the registers it
-    fills, which the boundary does not take apart yet: rejected, as is any
-    wider vector."""
+def _wide_vector(typ: LLVMType, vector_bits: int) -> tuple[Register, ...]:
+    """The argument registers of a vector of 17 to 64 bytes, of the element
+    types of `_sse_vector()`, empty for any other type: the YMM registers up
+    to 32 bytes, the ZMM ones above, as CC_X86_64_C passes and
+    RetCC_X86_64_C returns it where the function has such registers
+    (`vector_bits`). Otherwise LLVM splits it into the registers it fills,
+    which the boundary does not take apart yet: rejected, as is any wider
+    vector."""
     if (
         not isinstance(typ, LLVMVectorType)
         or typ.scalable
@@ -164,24 +181,30 @@ def _wide_vector(typ: LLVMType, vector_bits: int) -> bool:
             )
         )
     ):
-        return False
+        return ()
     element = typ.element_type
     bits = (
         element.bits
         if isinstance(element, LLVMIntegerType)
         else _float_bits(element) or 64
     ) * typ.num_elements
-    if bits > 256:
+    if bits > 512:
         raise ValueError(
-            f"Unsupported vector argument or result {typ}: wider than a YMM "
+            f"Unsupported vector argument or result {typ}: wider than a ZMM "
             "register (TODO.md, Calling-convention boundaries)"
+        )
+    if bits > 256 and vector_bits < 512:
+        raise ValueError(
+            f"Unsupported vector argument or result {typ} without 512-bit "
+            "vectors: LLVM passes it in YMM halves (TODO.md, "
+            "Calling-convention boundaries)"
         )
     if vector_bits < 256:
         raise ValueError(
             f"Unsupported vector argument or result {typ} without AVX: LLVM "
             "passes it in XMM halves (TODO.md, Calling-convention boundaries)"
         )
-    return True
+    return ZMM_PARAMETER_REGS if bits > 256 else YMM_PARAMETER_REGS
 
 
 def aggregate_members(typ: LLVMType) -> tuple[LLVMType, ...]:
@@ -234,6 +257,12 @@ GR_RETURN_REGS = (R_RAX, R_RDX, R_RCX)
 FP_RETURN_REGS = CLS_VR128.members[:2]
 # The YMM registers around FP_PARAMETER_REGS, for vectors of 256 bits.
 YMM_PARAMETER_REGS = CLS_VR256.members[:8]
+# The ZMM registers around those, for vectors of 512 bits.
+ZMM_PARAMETER_REGS = CLS_VR512.members[:8]
+# Any of the three: what a variadic call counts in AL.
+VECTOR_PARAMETER_REGS: frozenset[Register] = frozenset(
+    (*FP_PARAMETER_REGS, *YMM_PARAMETER_REGS, *ZMM_PARAMETER_REGS)
+)
 
 
 @dataclass(slots=True, frozen=True)
@@ -297,9 +326,11 @@ def _return_registers(
     three integer registers' worth, or more than four floating-point members.
     Extended results and a third/fourth float or double use ST0/ST1.
     Explicit bridges drain or populate the x87 stack at those boundaries.
-    A vector of 256 bits returns in YMM0, with AVX."""
-    if len(return_types) == 1 and _wide_vector(return_types[0], vector_bits):
-        return [YMM_PARAMETER_REGS[0]]
+    A vector of 256 bits returns in YMM0, with AVX, one of 512 in ZMM0,
+    with 512-bit vectors."""
+    return_types = [promoted_mask(typ) for typ in return_types]
+    if len(return_types) == 1 and (wide := _wide_vector(return_types[0], vector_bits)):
+        return [wide[0]]
     floating = sum(typ in _SSE_SCALARS or _sse_vector(typ) for typ in return_types)
     extended = sum(typ is typ_x86_fp80 for typ in return_types)
     integer = sum(
@@ -384,10 +415,11 @@ def decide_calling_conv(
     RAX. `vector_bits` is the widest vector register of the function's
     features, as LLVM classifies by the caller's or callee's own features,
     whatever the other side has: 256 with AVX, where a vector of 256 bits
-    passes in a YMM register, taking the floating-point register in turn.
-    A vector of up to 16 bytes past the eighth register goes on the stack,
-    in a 16-byte slot of its own alignment; one of 32 bytes would need a
-    32-byte aligned area and is rejected.
+    passes in a YMM register, taking the floating-point register in turn,
+    and 512 where LLVM makes vectors of that width legal, one in a ZMM
+    register. A vector of up to 16 bytes past the eighth register goes on
+    the stack, in a 16-byte slot of its own alignment; a wider one would
+    need an area aligned to its size and is rejected.
 
     `convention` is the LLVM calling convention (`convention_rules()`).
     preserve_none passes integers in PRESERVE_NONE_GR_PARAMETER_REGS, the
@@ -466,6 +498,9 @@ def decide_calling_conv(
             # The next argument's 8-byte slot comes after it.
             stack_offset = (stack_offset + memory.size + 7) & -8
             continue
+        # Vector legalization gives a mask this type
+        # (`_promote_boundary_masks()` in x86/isel/vector_legalize.py).
+        parameter_type = promoted_mask(parameter_type)
         for llvm_parameter_type in aggregate_members(parameter_type):
             if llvm_parameter_type is typ_x86_fp80:
                 stack_offset = (stack_offset + 15) & -16
@@ -477,16 +512,14 @@ def decide_calling_conv(
                 if fp_parameter_index >= len(FP_PARAMETER_REGS):
                     if wide:
                         raise ValueError(
-                            "Unsupported vector argument of 32 bytes on the stack: "
-                            "it needs a 32-byte aligned area"
+                            "Unsupported vector argument of 32 bytes or more on "
+                            "the stack: it needs an area aligned to its size"
                         )
                     stack_offset = (stack_offset + 15) & -16
                     argument_locations.append(StackBlock(stack_offset, 16, 16))
                     stack_offset += 16
                     continue
-                register = (YMM_PARAMETER_REGS if wide else FP_PARAMETER_REGS)[
-                    fp_parameter_index
-                ]
+                register = (wide or FP_PARAMETER_REGS)[fp_parameter_index]
                 arguments.append(register)
                 argument_locations.append(register)
                 fp_parameter_index += 1

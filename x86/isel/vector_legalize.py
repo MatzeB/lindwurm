@@ -85,6 +85,7 @@ from llvm_ir.types import (
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import type_state
+from x86.calling_convention import promoted_mask
 from x86.gen.features import X86Feature
 from x86.instruction_lists import ROUNDING_IMMEDIATES
 from x86.isel._isel_gather import gather_zmm_legal
@@ -1293,7 +1294,14 @@ class X86VectorLegalization(VectorLegalizationPolicy):
     operation on them works on chunks of lanes that fit one piece of every
     operand (`chunk_lanes()`), and must have a packed form there."""
 
-    __slots__ = ("allow_zmm", "features", "split_gather_lane_stores", "ymm", "zmm")
+    __slots__ = (
+        "allow_zmm",
+        "features",
+        "narrow_zmm",
+        "split_gather_lane_stores",
+        "ymm",
+        "zmm",
+    )
 
     def __init__(
         self,
@@ -1302,6 +1310,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         ymm: bool = False,
         zmm: bool = False,
         allow_zmm: bool = False,
+        narrow_zmm: bool = False,
         split_gather_lane_stores: bool = False,
     ) -> None:
         self.features = features
@@ -1310,6 +1319,8 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         # 512-bit pieces in ZMM registers, and 256-bit vectors in YMM ones.
         self.zmm = zmm
         self.allow_zmm = allow_zmm
+        # With ZMM pieces, operations without a ZMM form work on chunks.
+        self.narrow_zmm = narrow_zmm
         self.split_gather_lane_stores = split_gather_lane_stores
 
     def for_component(
@@ -1543,11 +1554,13 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         on chunks of 128 bits, which `vextracti128` takes out and
         `vinserti128` puts together, as LLVM's x86 lowering splits such
         operations into halves. A chunk of a vector of 256 bits or more must
-        be one of its halves."""
+        be one of its halves. With `narrow_zmm`, one on a vector of 512 bits
+        or more without a 512-bit form (`_zmm_operation()`) works on chunks
+        of 256 bits where it has a form for those, else of 128."""
         if not self.ymm:
             return None
-        if self.zmm and _widest_bits(operation) >= 512:
-            # ZMM pieces only for what has a 512-bit form (`_zmm_operation()`).
+        wide = self.zmm and _widest_bits(operation) >= 512
+        if wide and (not self.narrow_zmm or _zmm_operation(operation, self.features)):
             return None
         name = operation.name
         if not (
@@ -1579,8 +1592,17 @@ class X86VectorLegalization(VectorLegalizationPolicy):
             or max(element_bits(t) * t.num_elements for t in vectors) < 256
         ):
             return None
-        if _ymm_operation(operation, self.features):
+        native = _ymm_operation(operation, self.features)
+        if native and not wide:
             return None
+        if wide and native and name is not ops.I_ShuffleVector:
+            lanes = min(256 // element_bits(t) for t in vectors)
+            if all(
+                element_bits(t) * lanes
+                in (128, min(256, element_bits(t) * t.num_elements))
+                for t in vectors
+            ):
+                return lanes
         lanes = min(128 // element_bits(t) for t in vectors)
         if any(
             element_bits(t) * t.num_elements >= 256 and element_bits(t) * lanes != 128
@@ -1642,9 +1664,10 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         return tuple(parts)
 
 
-def _wide_abi_vector(value: Value) -> bool:
-    """A vector of 17 to 32 bytes, which the calling convention passes in a
-    YMM register with AVX (x86/calling_convention.py)."""
+def _wide_abi_vector(value: Value, bits: int) -> bool:
+    """A vector of more than `bits // 2` and up to `bits` bits, 256 or 512,
+    which the calling convention passes in a YMM or ZMM register
+    (x86/calling_convention.py)."""
     if value.type is type_state:
         return False
     typ = g.value_type(value)
@@ -1653,7 +1676,7 @@ def _wide_abi_vector(value: Value) -> bool:
         and not typ.scalable
         and typ.element_type != typ_i1
         and not lane_only(typ)
-        and 128 < element_bits(typ) * typ.num_elements <= 256
+        and bits // 2 < element_bits(typ) * typ.num_elements <= bits
     )
 
 
@@ -1672,9 +1695,10 @@ def _abi_boundary(operation: Operation) -> bool:
 
 
 def _touches_wide_abi_vector(
-    component: list[Operation], arguments: list[Value]
+    component: list[Operation], arguments: list[Value], bits: int
 ) -> bool:
-    """Whether a YMM value crosses a function boundary.
+    """Whether a vector of `bits` bits, a YMM or ZMM value, crosses a
+    function boundary.
 
     Entry and exit arguments are part of the component even when a
     returned constant leaves it with no operations.
@@ -1684,10 +1708,12 @@ def _touches_wide_abi_vector(
         assert isinstance(block, Block)
         function = block.parent
         assert isinstance(function, MIFunction)
-        if block in (function.entry(), function.exit()) and _wide_abi_vector(argument):
+        if block in (function.entry(), function.exit()) and _wide_abi_vector(
+            argument, bits
+        ):
             return True
     return any(
-        _wide_abi_vector(value)
+        _wide_abi_vector(value, bits)
         for operation in component
         if _abi_boundary(operation)
         for value in (*operation.results, *g.data_inputs(operation))
@@ -1712,13 +1738,22 @@ def _component_policy(
     """The pieces of a graph: those of `_ymm_policy()`, or ZMM pieces where
     the target has them (`zmm_registers()`), every operation on vectors of
     512 bits or more has a ZMM form (`_zmm_operation()`) and those of 256
-    bits could take YMM pieces, and that costs less (`_cost()`)."""
+    bits could take YMM pieces, and that costs less (`_cost()`).
+
+    A graph that only ZMM pieces can hold takes them whatever they cost: one
+    with a vector of 512 bits at an ABI boundary, or a target intrinsic of
+    512 bits that does not split (`_whole_zmm_intrinsic()`). An operation
+    without a ZMM form then works on halves or quarters of its vectors
+    (`narrow_lanes()`)."""
     chosen = _ymm_policy(policy, component, arguments, layout)
     if policy.ymm or not policy.allow_zmm:
         return chosen
     # A target intrinsic of 512 bits needs them, whatever they cost.
     forced = _target_intrinsic_bits(component) >= 512
-    zmm = X86VectorLegalization(policy.features, zmm=True)
+    required = _touches_wide_abi_vector(component, arguments, 512) or any(
+        _whole_zmm_intrinsic(operation, policy.features) for operation in component
+    )
+    zmm = X86VectorLegalization(policy.features, zmm=True, narrow_zmm=required)
     ymm = X86VectorLegalization(policy.features, ymm=True)
     wide = False
     for operation in component:
@@ -1729,8 +1764,11 @@ def _component_policy(
         widest = _widest_bits(operation)
         if widest >= 512:
             wide = True
-            if not _zmm_operation(operation, policy.features) and not rejects(
-                zmm, operation, layout
+            if (
+                not _zmm_operation(operation, policy.features)
+                and not (required and _abi_boundary(operation))
+                and zmm.narrow_lanes(operation, layout) is None
+                and not rejects(zmm, operation, layout)
             ):
                 return chosen
         elif (
@@ -1740,6 +1778,8 @@ def _component_policy(
             and not rejects(ymm, operation, layout)
         ):
             return chosen
+    if required:
+        return zmm
     if not wide or any(
         rejects(zmm, op, layout) and not rejects(chosen, op, layout) for op in component
     ):
@@ -1801,6 +1841,23 @@ def _stores_all_lanes(component: list[Operation]) -> bool:
             if len(lanes) == typ.num_elements:
                 return True
     return False
+
+
+def _whole_zmm_intrinsic(operation: Operation, features: X86Feature) -> bool:
+    """Whether `operation` is a target intrinsic on vectors of 512 bits that
+    has no form on halves of them: what moves lanes across the register, as
+    `vpermt2ps` and `vcompressps` do, and the truncating stores."""
+    if operation.name is not ops.I_BuiltinCall:
+        return False
+    if (parts := compress_expand(operation)) is not None:
+        return vector_bits(parts.typ) == 512 and compress_expand_legal(parts, features)
+    name = operation.props(BuiltinCallProperties).callee_name
+    if name in TRUNCATING_STORES:
+        return True
+    intrinsic = SIMD_INTRINSICS.get(name)
+    return (
+        intrinsic is not None and intrinsic.bits == 512 and intrinsic.narrower is None
+    )
 
 
 def _target_intrinsic_bits(component: list[Operation]) -> int:
@@ -2084,7 +2141,7 @@ def _ymm_policy(
     ):
         return policy
     ymm = X86VectorLegalization(policy.features, ymm=True)
-    abi = _touches_wide_abi_vector(component, arguments)
+    abi = _touches_wide_abi_vector(component, arguments, 256)
     wide = False
     for operation in component:
         inputs = g.data_inputs(operation)
@@ -2365,7 +2422,8 @@ def legalize_x86_vectors(
     become integer lanes; the masked loads and stores the target keeps read
     them so (`lower_masked_memory_masks()`)."""
     ctx = RewriteContext(function)
-    expanded = _run_rules(ctx, R_SPLIT_VOLATILE_AGGREGATE_STORE)
+    expanded = _promote_boundary_masks(function, policy)
+    expanded = _run_rules(ctx, R_SPLIT_VOLATILE_AGGREGATE_STORE) or expanded
     # `half` and `bfloat` as their bits, before the check meets vectors of
     # them; a comparison's extensions convert in a later scan.
     expanded = (
@@ -2436,6 +2494,76 @@ def legalize_x86_vectors(
         legalize_vectors(function, vectors, parallel_loads=parallel_loads) or changed
     )
     return _run_rules(ctx, R_JOIN_MOVMSK_PAIRS) or changed or expanded
+
+
+def _promoted_mask(value: Value, policy: X86Policy) -> VectorType | None:
+    """The vector `value` crosses a function boundary in if it is a mask
+    `<N x i1>` (`promoted_mask()`). 64 lanes do only with AVX-512BW, without
+    which LLVM passes 64 scalars."""
+    if value.type is type_state:
+        return None
+    typ = g.value_type(value)
+    promoted = promoted_mask(typ)
+    if promoted is typ:
+        return None
+    assert isinstance(promoted, VectorType)
+    if promoted.num_elements == 64 and not (
+        X86Feature.FeatureBWI in policy.features and zmm_registers(policy)
+    ):
+        raise ValueError(
+            "Unsupported argument or result type <64 x i1>: without avx512bw "
+            "it takes 64 scalars"
+        )
+    return promoted
+
+
+def _receive_mask(block: Block, value: Value, promoted: VectorType) -> None:
+    """Retype the mask `value`, an argument or the result of a call in
+    `block`, to the lanes it arrives in, of which its users read the lowest
+    bits."""
+    typ = g.value_type(value)
+    uses = list(value.uses)
+    value.type = LLVMValueType(promoted)
+    mask = build_value(block, ops.I_Trunc, typ, (value,), CastProperties())
+    for use in uses:
+        use.set(mask)
+
+
+def _promote_boundary_masks(function: MIFunction, policy: X86Policy) -> bool:
+    """Masks `<N x i1>` as arguments and results, of the function and of its
+    calls, in the lanes the calling convention gives them. A sent mask is
+    sign-extended, which is the comparison that makes most of them."""
+    changed = False
+    for argument in function.entry().arguments:
+        if (promoted := _promoted_mask(argument, policy)) is not None:
+            _receive_mask(function.blocks[0], argument, promoted)
+            changed = True
+    for block in function.blocks:
+        for operation in list(block.operations):
+            if operation.name is ops.I_Return:
+                sent = operation.operands
+            elif operation.name in (ops.I_Call, ops.I_Invoke):
+                sent = operation.operands[1:]
+            else:
+                continue
+            for operand in sent:
+                if (promoted := _promoted_mask(operand.value, policy)) is not None:
+                    operand.set(
+                        build_value(
+                            block,
+                            ops.I_SExt,
+                            promoted,
+                            (operand.value,),
+                            CastProperties(),
+                        )
+                    )
+                    changed = True
+            if operation.name is ops.I_Call:
+                for result in operation.results:
+                    if (promoted := _promoted_mask(result, policy)) is not None:
+                        _receive_mask(block, result, promoted)
+                        changed = True
+    return changed
 
 
 def _add_vector_mask(_ctx: RewriteContext, operation: Operation) -> bool:

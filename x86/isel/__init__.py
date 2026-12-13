@@ -208,7 +208,7 @@ from ..callee_saves import PUSH_ORDER
 from ..calling_convention import (
     FP_PARAMETER_REGS,
     GR_PARAMETER_REGS,
-    YMM_PARAMETER_REGS,
+    VECTOR_PARAMETER_REGS,
     aggregate_members,
     decide_calling_conv,
     memory_arguments,
@@ -552,6 +552,7 @@ from .vector import (
     TRUNCATING_STORES,
     require_vector_features,
     vector_bits,
+    zmm_registers,
 )
 
 
@@ -1445,7 +1446,10 @@ def _member_moves(typ: LLVMType) -> tuple[MIOperationName, MIOperationName]:
 
 def _vector_register_bits(policy: X86Policy) -> int:
     """The widest vector register the calling convention passes a vector in
-    for a function of these features: YMM with AVX (x86/calling_convention.py)."""
+    for a function of these features: YMM with AVX, ZMM where 512-bit
+    vectors are legal in LLVM (x86/calling_convention.py)."""
+    if zmm_registers(policy):
+        return 512
     return 256 if X86Feature.FeatureAVX in policy.features else 128
 
 
@@ -1634,12 +1638,7 @@ def _setup_function_arguments(ctx: X86ISel) -> None:
             incoming_offset=8 + convention.stack_end(),
         ),
         sum(reg in GR_PARAMETER_REGS for reg in convention.arguments) * 8,
-        48
-        + sum(
-            reg in FP_PARAMETER_REGS or reg in YMM_PARAMETER_REGS
-            for reg in convention.arguments
-        )
-        * 16,
+        48 + sum(reg in VECTOR_PARAMETER_REGS for reg in convention.arguments) * 16,
     )
     ctx.varargs = info
     registers = (*GR_PARAMETER_REGS, *FP_PARAMETER_REGS)
@@ -2746,8 +2745,7 @@ def _isel_call(
         # SysV AL counts vector registers used by all arguments, including
         # named parameters, not just the variadic part.
         count = sum(
-            reg in FP_PARAMETER_REGS or reg in YMM_PARAMETER_REGS
-            for reg in calling_convention.arguments
+            reg in VECTOR_PARAMETER_REGS for reg in calling_convention.arguments
         )
         # A 32-bit constant like any other, so that it can share a register
         # with another zero; the call reads only its low byte.
