@@ -167,7 +167,8 @@ pub(super) fn compared_invariant(
     let mut found: Vec<ValueId> = Vec::new();
     let mut seen: HashSet<InstructionId> = HashSet::default();
     // In walk order: describing users ranks new terms, and the bound on `seen` decides which
-    // are looked at.
+    // are looked at. Describing one takes all it is computed from, a whole function of merges at
+    // worst, so the other conditions come first.
     let mut frontier: Vec<ValueId> = ordered;
     for _ in 0..4 {
         let mut upper = Vec::new();
@@ -194,16 +195,19 @@ pub(super) fn compared_invariant(
                 };
                 upper.push(result);
                 let same_type = *analysis.module().value_type(result)? == register.ty;
-                if same_type
+                if !same_type {
+                    continue;
+                }
+                let dominates = analysis
+                    .module()
+                    .dominance_info(function)?
+                    .dominator_tree()
+                    .is_some_and(|tree| tree.dominates(user_block, compare_block));
+                if dominates
+                    && flag_free(analysis.module(), result, &leaves)?
                     && described(analysis, header, &members, result)?.as_ref() == Some(register)
                 {
-                    let dominance = analysis.module().dominance_info(function)?;
-                    let dominates = dominance
-                        .dominator_tree()
-                        .is_some_and(|tree| tree.dominates(user_block, compare_block));
-                    if dominates && flag_free(analysis.module(), result, &leaves)? {
-                        found.push(result);
-                    }
+                    found.push(result);
                 }
             }
         }
