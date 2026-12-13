@@ -31,7 +31,6 @@ func @store24 {
 // store24:
 // 	.cfi_startproc
 // 	movw	%si, (%rdi)
-// 	andl	$16777215, %esi
 // 	shrl	$16, %esi
 // 	movb	%sil, 2(%rdi)
 // 	retq
@@ -68,8 +67,6 @@ func @store40 {
 // store40:
 // 	.cfi_startproc
 // 	movl	%esi, (%rdi)
-// 	movabsq	$1099511627775, %rax
-// 	andq	%rax, %rsi
 // 	shrq	$32, %rsi
 // 	movb	%sil, 4(%rdi)
 // 	retq

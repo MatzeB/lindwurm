@@ -1220,8 +1220,10 @@ extensions, shifts and ors, a store shifts its value down for each
 (`_split_odd_memory()`; paq8p's `i24`, spirit's `i40`). An integer of 17
 to 63 bits that fills no whole bytes, `i28` or `i36`, accesses its store
 size the same way through the integer of that many bytes: the load
-truncates to it, the store zero-extends from it. Masks the scalar
-legalization adds around them are redundant where llc has none. A `select`
+truncates to it, the store zero-extends from it. A store of a whole number
+of bytes that reads a truncation from a native integer shifts that integer
+directly. Each piece's truncation discards bits beyond its access width.
+Stores with partial-byte padding still clear the padding bits. A `select`
 of structs selects member by member, as SelectionDAG splits it
 (`_split_struct_select()`). All new
 operations belong to the original MIR CFG.

@@ -1554,6 +1554,15 @@ def _split_odd_memory(_ctx: RewriteContext, operation: Operation) -> bool:
             CastProperties(),
         )
     )
+    stored_type = typ
+    if not loading and typ == original and g.matches(stored_value, ops.I_Trunc):
+        source = g.operation(stored_value).operands[0].value
+        source_type = g.value_type(source)
+        if isinstance(source_type, IntegerType) and source_type.bits in (32, 64):
+            # Each piece truncates the shifted value before storing it.
+            # All bits it reads are already below the original truncation.
+            stored_value = source
+            stored_type = source_type
     for offset, size in _byte_pieces(typ.bits // 8):
         piece_type = IntegerType(size * 8)
         piece_address = _piece_address(block, address, offset)
@@ -1594,8 +1603,8 @@ def _split_odd_memory(_ctx: RewriteContext, operation: Operation) -> bool:
                 stored = build_value(
                     block,
                     ops.I_LShr,
-                    typ,
-                    (stored, build_iconst(function, typ, offset * 8)),
+                    stored_type,
+                    (stored, build_iconst(function, stored_type, offset * 8)),
                     BinOpProperties(),
                 )
             stored = build_value(
