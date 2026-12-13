@@ -310,6 +310,22 @@ pub fn is_vector_register(name: &str) -> bool {
         .any(|prefix| name.starts_with(prefix))
 }
 
+/// Reject a vector of one integer or pointer lane. LLVM passes and returns it as that scalar, in an
+/// integer register; its value is in an XMM register here, and the boundary does not move it yet. One
+/// floating-point lane is in an XMM register either way.
+fn check_lanes(ty: &LlvmType) -> Result<(), String> {
+    match ty {
+        LlvmType::Vector {
+            count: 1,
+            scalable: false,
+            element,
+        } if matches!(**element, LlvmType::Integer(_) | LlvmType::Pointer { .. }) => Err(format!(
+            "Unsupported vector argument or result {ty:?} of one lane: LLVM passes the scalar"
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// The registers of a result's members, or none when they do not fit (the result then goes to
 /// memory). Floating members past the second need the x87 stack, which is not supported.
 fn return_registers(types: &[LlvmType], vector_bits: u32) -> Result<Option<Vec<String>>, String> {
@@ -318,6 +334,9 @@ fn return_registers(types: &[LlvmType], vector_bits: u32) -> Result<Option<Vec<S
         .map(|ty| promoted_mask(ty).unwrap_or_else(|| ty.clone()))
         .collect();
     let types = types.as_slice();
+    for ty in types {
+        check_lanes(ty)?;
+    }
     if types.len() == 1
         && let Some(wide) = wide_vector(&types[0], vector_bits)?
     {
@@ -487,6 +506,7 @@ pub fn decide_calling_conv_full(
         // `x86/vector_legalize.rs`).
         let promoted = promoted_mask(parameter);
         for member in aggregate_members(promoted.as_ref().unwrap_or(parameter))? {
+            check_lanes(&member)?;
             match member {
                 LlvmType::Half | LlvmType::BFloat | LlvmType::Float | LlvmType::Double => {
                     if fp < 8 {
@@ -567,6 +587,9 @@ pub fn decide_calling_conv_full(
                     if sse_vector(vector) || wide_vector(vector, vector_bits)?.is_some() =>
                 {
                     let wide = wide_vector(vector, vector_bits)?;
+                    if wide.is_some() && variadic {
+                        return Err("Unsupported vector argument of 32 bytes or more of a variadic function: LLVM passes it on the stack, in an area aligned to its size".into());
+                    }
                     if fp >= 8 {
                         if wide.is_some() {
                             return Err("Unsupported vector argument of 32 bytes or more on the stack: it needs an area aligned to its size".into());
@@ -1320,6 +1343,36 @@ mod tests {
             expected.map(|name| Location::Register(name.into()))
         );
         assert_eq!(convention.return_values, ["zmm0"]);
+    }
+
+    /// Python's `test_variadic_functions_refuse_wide_vectors` and
+    /// `test_vectors_of_one_integer_lane_are_refused`.
+    #[test]
+    fn vectors_llvm_places_elsewhere_are_refused() {
+        let decide = |result: &str, parameter: &str, variadic| {
+            decide_calling_conv_full(
+                &LlvmType::from_mir_text(result),
+                &[LlvmType::from_mir_text(parameter)],
+                256,
+                &[None],
+                false,
+                None,
+                C,
+                true,
+                variadic,
+            )
+        };
+        let error = decide("void", "<4 x i64>", true).unwrap_err();
+        assert!(error.contains("variadic function"), "{error}");
+        decide("void", "<4 x i64>", false).unwrap();
+        decide("void", "<2 x i64>", true).unwrap();
+        for lane in ["<1 x i64>", "<1 x ptr>"] {
+            for (result, parameter) in [("void", lane), (lane, "i64")] {
+                let error = decide(result, parameter, false).unwrap_err();
+                assert!(error.contains("of one lane"), "{error}");
+            }
+        }
+        decide("<1 x float>", "<1 x double>", false).unwrap();
     }
 
     /// Python's `test_unsupported_wide_vector_boundaries_are_rejected`.
