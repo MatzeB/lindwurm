@@ -183,6 +183,7 @@ def main() -> None:
     parser.add_argument(
         "--seed", type=int, default=0, help="the random seed of --sample (default 0)"
     )
+    parser.add_argument("-j", "--jobs", type=int, default=8, help="files compared at a time (default 8)")
     parser.add_argument(
         "--python-timeout",
         type=int,
@@ -361,7 +362,7 @@ def main() -> None:
             print(*outcome, flush=True)
         return outcome
 
-    with ThreadPoolExecutor(8) as pool:
+    with ThreadPoolExecutor(args.jobs) as pool:
         results = list(pool.map(make_and_compare, files))
     if args.corpus:
         for path, status, message in results:
