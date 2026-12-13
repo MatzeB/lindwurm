@@ -516,12 +516,7 @@ fn merge_congruent_phis(
     let assumed = {
         let dominance = module.dominance_info(function)?;
         let tree = dominance.dominator_tree().ok_or(IrError::BrokenLink)?;
-        poison::assumed_not_poison(
-            module,
-            tree,
-            preheader,
-            &mut crate::hash::HashMap::default(),
-        )?
+        poison::assumed_not_poison_once(module, tree, preheader)?
     };
     let mut phis = Vec::new();
     for &id in module.block(header)?.instructions() {

@@ -396,12 +396,7 @@ impl ExpressionExpander<'_, '_, '_> {
             .ok_or(ExpansionError::NonCanonicalLoop(header))?;
         let dominance = module.dominance_info(self.emitter.function())?;
         let tree = dominance.dominator_tree().ok_or(IrError::BrokenLink)?;
-        for value in poison::assumed_not_poison(
-            module,
-            tree,
-            preheader,
-            &mut crate::hash::HashMap::default(),
-        )? {
+        for value in poison::assumed_not_poison_once(module, tree, preheader)? {
             if !inputs.contains(&PoisonInput::Value(value)) {
                 inputs.push(PoisonInput::Value(value));
             }

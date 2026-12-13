@@ -10,6 +10,7 @@
 //! is undefined behaviour where any of them is poison, so code that such a branch dominates may
 //! take them as not poison (LLVM's `programUndefinedIfPoison()`).
 use super::recurrence::{Factor, Linear, RecurrenceError, RecurrenceExpressions, Term, TermId};
+use crate::hash::HashSet;
 use crate::llvm_ir::{
     Attribute, AttributeKind, Constant, IrError, Module, Opcode, Type, ValueId, ValueKind,
 };
@@ -393,12 +394,7 @@ pub fn post_increment_adds_poison(
     let instruction = module.instruction(user)?;
     // Python's `_assumed_before`: code of a block that strictly dominates the user's.
     let mut assumed = match tree.immediate_dominator(instruction.parent) {
-        Some(dominator) => assumed_not_poison(
-            module,
-            tree,
-            dominator,
-            &mut crate::hash::HashMap::default(),
-        )?,
+        Some(dominator) => assumed_not_poison_once(module, tree, dominator)?,
         None => Vec::new(),
     };
     if instruction.opcode != Opcode::Phi
@@ -856,18 +852,58 @@ pub fn assumed_not_poison(
         chain.push(member);
         current = tree.immediate_dominator(member);
     }
-    let mut found = current.map(|c| cache[&c].clone()).unwrap_or_default();
+    let mut found = Assumed::from(current.map(|c| cache[&c].clone()).unwrap_or_default());
     for &member in chain.iter().rev() {
-        for &id in module.block(member)?.instructions() {
+        found.add_block(module, member)?;
+        cache.insert(member, found.values.clone());
+    }
+    Ok(found.values)
+}
+
+/// [`assumed_not_poison`] for a single question: without the answers for the blocks on the way,
+/// each a copy of all values found so far.
+pub fn assumed_not_poison_once(
+    module: &Module,
+    tree: &crate::graph::dominance::DominatorTree<crate::llvm_ir::BlockId>,
+    block: crate::llvm_ir::BlockId,
+) -> Result<Vec<ValueId>, IrError> {
+    let mut chain = vec![block];
+    while let Some(dominator) = tree.immediate_dominator(chain[chain.len() - 1]) {
+        chain.push(dominator);
+    }
+    let mut found = Assumed::from(Vec::new());
+    for &member in chain.iter().rev() {
+        found.add_block(module, member)?;
+    }
+    Ok(found.values)
+}
+
+/// The values of [`assumed_not_poison`] in the order they are found, each once.
+struct Assumed {
+    values: Vec<ValueId>,
+    seen: HashSet<ValueId>,
+}
+impl From<Vec<ValueId>> for Assumed {
+    fn from(values: Vec<ValueId>) -> Self {
+        let seen = values.iter().copied().collect();
+        Assumed { values, seen }
+    }
+}
+impl Assumed {
+    fn add_block(
+        &mut self,
+        module: &Module,
+        block: crate::llvm_ir::BlockId,
+    ) -> Result<(), IrError> {
+        for &id in module.block(block)?.instructions() {
             for operand in undefined_if_poison(module, module.instruction(id)?)? {
                 for value in propagates_poison_of(module, operand)? {
-                    if !found.contains(&value) {
-                        found.push(value);
+                    if self.seen.insert(value) {
+                        self.values.push(value);
                     }
                 }
             }
         }
-        cache.insert(member, found.clone());
+        Ok(())
     }
-    Ok(cache[&block].clone())
 }
