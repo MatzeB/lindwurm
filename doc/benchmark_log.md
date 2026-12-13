@@ -47,6 +47,37 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-13: calls that agree with LLVM, MIR round trip, stack contents
+
+PGO+ThinLTO with LLVM 23.1, instruction counts by DynamoRIO; code bytes are
+summed over the programs of a suite, which share most of their code. No
+cycles were measured.
+
+All commits from extending narrow arguments to dropping stack contents
+before late tail copies, against 8c35ff70c:
+
+| suite | Ir | change | code bytes |
+| --- | ---: | ---: | ---: |
+| cpython | 154.2 G | +14.1 M | +2314 of 131.7 M |
+| spec2006-redist | 560.5 G | -22.0 M | +3484 of 28.1 M |
+| openssl | 139.9 G | 0 | -924 of 28.8 M |
+| zstd | 117.8 G | 0 | +24 of 2.6 M |
+| imagecodecs | 37.8 G | -27 k | +175 of 3.8 M |
+| folly | 58.5 G | -49 k | -12 of 0.8 M |
+| default | 1091.0 G | +1.5 k | -13 of 1.3 M |
+
+- CPython's change is `pickle`, +12.9 M or +0.33%, half of it in
+  `PyMemoTable_Set`, whose code is the same, and half in `save`, where one
+  constant is written differently: the memo table hashes addresses.
+- The arguments' extension alone changed 93 of 226 programs and added 132
+  bytes to 14.8 MB of text.
+- Not following the order in which edges were made costs 403.gcc 1729 bytes
+  that do not run: in a slow path inlined about 70 times one more value gets
+  a stack slot of its own.
+- Dropping stack contents before late tail copies, alone and against an
+  older base: cpython -10.1 M Ir and -286 bytes, imagecodecs -20 k and +10,
+  spec2006-redist -788 and +61, openssl unchanged.
+
 ## 2026-12-13 19:46 UTC — 64-byte clears and copies for memory accessed that way
 
 On top of the entry below, fbgemm's `sdint8` kernels on a Ryzen 9 9950X, core
