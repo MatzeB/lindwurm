@@ -26,7 +26,7 @@ once the function is written.
 `MIFunction::verify` checks the structure, types, def/use links and dominance of the MIR. The
 driver runs it after every pass when `cfg!(debug_assertions)` holds, that is in dev builds and
 under `cargo test`. Release builds run it once per function, after register allocation, whose
-mistakes would otherwise give wrong code without another sign; it takes about 5% of the compile
+mistakes would otherwise give wrong code without another sign; it takes about 1% of the compile
 time. A failure is an error as any other: `llpc_backend` names the function, the values and their
 registers on standard error, writes no output and exits with status 1. Set `LLPARSE_VERIFY=1` to
 verify after every pass in any build, `LLPARSE_VERIFY=2` after register allocation and once more before
@@ -36,8 +36,10 @@ steps of the strength-reduction pipeline (`llvm_transform::verify_between_passes
 verified once when it is parsed.
 
 The verifier is cheap enough to stay on in dev builds: contexts for diagnostics are formatted only
-when an error is reported (`ir::LazyStr`), the use-list check is linear in the number of uses,
-and its sets use the integer-id hasher `ir::FastSet`/`ir::FastMap`.
+when an error is reported (`ir::LazyStr`), tables go by the numbers of values, operands and edges,
+and the checks of register lifetimes and of cycles in a block run only where a quick question
+cannot say that the block is right (`mir/verify_quick.rs`). The questions report nothing, so
+messages do not depend on them; `tests/compiler/verify_quick.rs` compares the two on damaged MIR.
 
 ## Per-pass timing
 

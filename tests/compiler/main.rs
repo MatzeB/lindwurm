@@ -26,6 +26,7 @@ mod stack_coloring;
 mod stack_probe;
 mod strength_reduction;
 mod structor_comdat;
+mod verify_quick;
 mod verify_registers;
 mod x86_builder;
 mod x86_builder_corpus;

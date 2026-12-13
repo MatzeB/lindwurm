@@ -7,8 +7,9 @@ use crate::x86::instructions::{AddressKind, Constraint, ControlFlow, Opcode, Ope
 use crate::x86::operands::{AddressProps, AddressTarget, PropValue};
 use crate::x86::registers::{
     CLS_GR64, CLS_GR64_NOREX, CLS_VR128, CLS_VR128X, CLS_VR256, CLS_VR256X, CLS_VR512, Register,
-    RegisterUnits, SubRegIndex,
+    RegisterClass, RegisterUnits, SubRegIndex,
 };
+use smallvec::SmallVec;
 
 pub(super) struct MachineCheck<'a> {
     pub context: &'a Context,
@@ -19,6 +20,28 @@ pub(super) struct MachineCheck<'a> {
     pub errors: &'a mut Vec<VerifyError>,
     /// The context of an error, made when there is one.
     pub location: &'a dyn Fn() -> String,
+}
+
+/// Which of an operation's operands its opcode describes. It may name others, which are not there.
+struct Described(SmallVec<[u64; 2]>);
+
+impl Described {
+    fn new(operands: usize) -> Self {
+        Described(SmallVec::from_elem(0, operands.div_ceil(64)))
+    }
+    fn insert(&mut self, operand: usize) {
+        if let Some(word) = self.0.get_mut(operand / 64) {
+            *word |= 1 << (operand % 64);
+        }
+    }
+    fn contains(&self, operand: usize) -> bool {
+        self.0[operand / 64] >> (operand % 64) & 1 == 1
+    }
+}
+
+/// Whether two register classes have a register in common.
+fn share_members(first: RegisterClass, second: RegisterClass) -> bool {
+    first == second || first.members().any(|member| second.contains(member))
 }
 
 impl MachineCheck<'_> {
@@ -177,12 +200,7 @@ impl MachineCheck<'_> {
                             class.class.text_name()
                         ));
                     }
-                    Type::Class(value_class)
-                        if !value_class
-                            .class
-                            .members()
-                            .any(|member| class.class.contains(member)) =>
-                    {
+                    Type::Class(value_class) if !share_members(value_class.class, class.class) => {
                         self.error(format!(
                             "value of x.{} read by an operand of x.{}",
                             value_class.class.text_name(),
@@ -222,16 +240,16 @@ impl MachineCheck<'_> {
     /// `constraint`, of an operand or a result, names registers sharing units with `expected`.
     fn check_register_constraint(
         &mut self,
-        what: &str,
+        what: &dyn Fn() -> String,
         constraint: Option<&Type>,
         expected: Constraint,
     ) {
         let Some(units) = constraint.and_then(constraint_units) else {
-            self.error(format!("{what} must be a register"));
+            self.error(format!("{} must be a register", what()));
             return;
         };
         if !units.intersects(&expected_units(expected)) {
-            self.error(format!("{what} must be in {}", expected_name(expected)));
+            self.error(format!("{} must be in {}", what(), expected_name(expected)));
         }
     }
 
@@ -291,8 +309,8 @@ impl MachineCheck<'_> {
             return;
         }
         let constraints = &properties.operand_constraints;
-        let results: Vec<&Type> = op.results().iter().map(|&v| &c.value(v).ty).collect();
-        let operand_values: Vec<Option<&Type>> = op
+        let results: SmallVec<[&Type; 4]> = op.results().iter().map(|&v| &c.value(v).ty).collect();
+        let operand_values: SmallVec<[Option<&Type>; 8]> = op
             .operands()
             .iter()
             .map(|&id| c.operand(id).value.map(|v| &c.value(v).ty))
@@ -331,7 +349,7 @@ impl MachineCheck<'_> {
             }
         }
         // Operands and results against the description.
-        let mut described = std::collections::BTreeSet::new();
+        let mut described = Described::new(constraints.len());
         let mut address_number = 0;
         for spec in info.operands() {
             match *spec {
@@ -350,10 +368,10 @@ impl MachineCheck<'_> {
                     constraint,
                 } => {
                     let index = usize::from(operand);
-                    let what = format!("operand {index} ({})", spec_name(name, constraint));
+                    let what = || format!("operand {index} ({})", spec_name(name, constraint));
                     described.insert(index);
                     match constraints.get(index) {
-                        None => self.error(format!("missing {what}")),
+                        None => self.error(format!("missing {}", what())),
                         Some(found) => {
                             self.check_register_constraint(&what, found.as_ref(), constraint)
                         }
@@ -376,12 +394,12 @@ impl MachineCheck<'_> {
                     omissible,
                     ..
                 } => {
-                    let what = format!("result {result} ({})", spec_name(name, constraint));
+                    let what = || format!("result {result} ({})", spec_name(name, constraint));
                     // Only what the opcode marks may be left out, as VZEROUPPER goes without its
                     // YMM results. Without a written register the allocator would keep a value
                     // there across.
                     if results.get(usize::from(result)).is_none() && !omissible {
-                        self.error(format!("missing {what}"));
+                        self.error(format!("missing {}", what()));
                     }
                     if let Some(found) = results.get(usize::from(result)) {
                         self.check_register_constraint(&what, Some(found), constraint);
@@ -392,8 +410,9 @@ impl MachineCheck<'_> {
                             // Without the mark nothing keeps the result out of the registers of
                             // the operands (the register verifier).
                             self.error(format!(
-                                "{what} is written before the operands are read: it must be \
-                                 early_clobber"
+                                "{} is written before the operands are read: it must be \
+                                 early_clobber",
+                                what()
                             ));
                         }
                     }
@@ -422,7 +441,7 @@ impl MachineCheck<'_> {
                             continue; // reported with the referenced operands
                         }
                         described.insert(index);
-                        let what = format!("operand {index} ({name} address)");
+                        let what = || format!("operand {index} ({name} address)");
                         self.check_register_constraint(
                             &what,
                             constraints[index].as_ref(),
@@ -461,7 +480,7 @@ impl MachineCheck<'_> {
             }
         }
         for (index, constraint) in constraints.iter().enumerate() {
-            if !described.contains(&index) && matches!(constraint, Some(Type::Class(_))) {
+            if !described.contains(index) && matches!(constraint, Some(Type::Class(_))) {
                 self.error(format!(
                     "operand {index} is none the opcode describes, so it must be in a fixed register"
                 ));

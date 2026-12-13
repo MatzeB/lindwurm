@@ -1,6 +1,6 @@
 use super::*;
 use crate::ir::{FastMap as HashMap, FastSet as HashSet};
-use crate::ir::{ValueProducer, VerifyError, VerifyOptions};
+use crate::ir::{LazyStr, ValueProducer, VerifyError, VerifyOptions};
 use crate::x86::registers::RegisterUnits;
 use std::collections::VecDeque;
 
@@ -15,7 +15,12 @@ fn report(errors: &mut Vec<VerifyError>, context: &str, message: impl Into<Strin
 /// of a fixed register, before it every one but the state, the exception value. The edge feeds
 /// exactly those `arbitrary` values. Other arguments are ordinary ones, such as a value the
 /// allocator keeps in a callee-saved register across the call (Python's `_check_landing_pad`).
-fn check_landing_pad(c: &Context, pad: BlockId, ctx: &str, errors: &mut Vec<VerifyError>) {
+fn check_landing_pad(
+    c: &Context,
+    pad: BlockId,
+    ctx: &LazyStr<impl Fn() -> String>,
+    errors: &mut Vec<VerifyError>,
+) {
     let block = c.block(pad);
     let &[edge] = block.incoming() else {
         report(
@@ -63,7 +68,7 @@ fn check_landing_pad(c: &Context, pad: BlockId, ctx: &str, errors: &mut Vec<Veri
 fn check_successor_probabilities(
     c: &Context,
     block: BlockId,
-    ctx: &str,
+    ctx: &LazyStr<impl Fn() -> String>,
     errors: &mut Vec<VerifyError>,
 ) {
     let properties = &c.block(block).properties;
@@ -143,14 +148,29 @@ impl MIFunction {
         unspillable: &[crate::x86::registers::Register],
         unavailable: &RegisterUnits,
     ) -> Vec<VerifyError> {
+        self.verify_asking(c, data, unspillable, unavailable, true)
+    }
+    /// [`MIFunction::verify_with`]; without `ask_first` the checks run for everything
+    /// (`verify_quick.rs`), and give the same errors.
+    pub fn verify_asking(
+        &self,
+        c: &Context,
+        data: Option<&crate::llvm_ir::Module>,
+        unspillable: &[crate::x86::registers::Register],
+        unavailable: &RegisterUnits,
+        ask_first: bool,
+    ) -> Vec<VerifyError> {
         let options = VerifyOptions {
             scheduled: self.properties.contains(&FunctionProperty::Scheduled),
+            ask_first,
             ..Default::default()
         };
         let registers_assigned = self
             .properties
             .contains(&FunctionProperty::RegistersAssigned);
         let mut errors = c.verify_region(self.body, options);
+        let well_formed = errors.is_empty();
+        let mut order = super::verify_quick::DefinitionOrder::new(c);
         let mut labels = HashSet::default();
         let mut names = HashSet::default();
         let mut stack_names = HashSet::default();
@@ -172,11 +192,13 @@ impl MIFunction {
         }
         for &b in self.blocks(c) {
             let block = c.block(b);
-            let ctx = format!(
-                "func @{}, block ^{}",
-                self.name.escaped(),
-                block.label.escaped()
-            );
+            let ctx = LazyStr::new(|| {
+                format!(
+                    "func @{}, block ^{}",
+                    self.name.escaped(),
+                    block.label.escaped()
+                )
+            });
             if !labels.insert(&block.label) {
                 report(&mut errors, &ctx, "duplicate block label");
             }
@@ -190,7 +212,7 @@ impl MIFunction {
             // The register of each argument, as of a result (Python's `_check_result_constraint`
             // of `check_block`).
             for &argument in block.arguments() {
-                let location = || ctx.clone();
+                let location = || ctx.to_string();
                 super::verify_machine::MachineCheck {
                     context: c,
                     function: self,
@@ -274,8 +296,7 @@ impl MIFunction {
             }
             for &o in block.operations() {
                 let op = c.operation(o);
-                let ctx =
-                    crate::ir::LazyStr::new(|| format!("{ctx}, g.{}", c.op_name(op.name).name));
+                let ctx = LazyStr::new(|| format!("{}, g.{}", &*ctx, c.op_name(op.name).name));
                 let Some(generic_op) = GenericOp::from_id(op.name) else {
                     if let Some(opcode) = super::x86_instructions::instruction_of(c, op.name) {
                         let location = || ctx.to_string();
@@ -487,19 +508,26 @@ impl MIFunction {
                     _ => {}
                 }
             }
-            check_cycles(c, b, &ctx, &mut errors);
+            if !(ask_first && well_formed && order.holds(c, b)) {
+                check_cycles(c, b, &ctx, &mut errors);
+            }
         }
         if !unspillable.is_empty() && options.scheduled && !registers_assigned && errors.is_empty()
         {
             self.unspillable_lifetime_errors(c, unspillable, &mut errors);
         }
         if registers_assigned && errors.is_empty() {
-            self.register_lifetime_errors(c, &mut errors);
+            self.register_lifetime_errors(c, ask_first, &mut errors);
         }
         errors
     }
 }
-fn check_cycles(c: &Context, b: BlockId, ctx: &str, errors: &mut Vec<VerifyError>) {
+fn check_cycles(
+    c: &Context,
+    b: BlockId,
+    ctx: &LazyStr<impl Fn() -> String>,
+    errors: &mut Vec<VerifyError>,
+) {
     let operations = c.block(b).operations();
     let mut degree: HashMap<_, usize> = operations.iter().map(|&o| (o, 0)).collect();
     let mut users: HashMap<_, Vec<_>> = HashMap::default();

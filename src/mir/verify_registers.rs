@@ -15,11 +15,12 @@
 //! result is written first. Its register shares no unit with any register operand of the
 //! instruction except its tied operand. Address registers of memory operands count as reads.
 use super::*;
-use crate::ir::{FastMap as HashMap, FastSet as HashSet};
+use crate::ir::FastMap as HashMap;
 use crate::ir::{OperationId, ValueId, VerifyError};
 use crate::x86::operands::PropValue;
-use crate::x86::registers::Register;
-use std::collections::VecDeque;
+use crate::x86::registers::{Register, RegisterUnits};
+use std::cell::OnceCell;
+use std::collections::BTreeSet;
 
 /// The base allocation of `value`, without applying a use's subregister selector.
 pub fn assigned_register(context: &Context, value: ValueId) -> Option<Register> {
@@ -30,17 +31,166 @@ pub fn assigned_register(context: &Context, value: ValueId) -> Option<Register> 
     }
 }
 
+/// The units the clobber mask of `operation` names.
+pub(super) fn clobbered_units(c: &Context, operation: OperationId) -> RegisterUnits {
+    match crate::x86::extension_analysis::property(c, operation, "clobbers") {
+        Some(PropValue::Clobbers(units)) => *units,
+        _ => RegisterUnits::EMPTY,
+    }
+}
+
+/// The values of a function that have a register, numbered in the order of their definitions.
+pub(super) struct RegisterValues {
+    values: Vec<(ValueId, Register)>,
+    /// Per value of the context its number here, `NONE` without a register.
+    numbers: Vec<u32>,
+}
+
+const NONE: u32 = u32::MAX;
+
+impl RegisterValues {
+    fn new(c: &Context, blocks: &[BlockId]) -> Self {
+        let mut result = RegisterValues {
+            values: Vec::new(),
+            numbers: vec![NONE; c.value_bound()],
+        };
+        for &block in blocks {
+            let values = c.block(block).arguments().iter().copied().chain(
+                c.block(block)
+                    .operations()
+                    .iter()
+                    .flat_map(|&o| c.operation(o).results().iter().copied()),
+            );
+            for value in values {
+                let number = &mut result.numbers[value.index()];
+                if *number == NONE
+                    && let Some(register) = assigned_register(c, value)
+                {
+                    *number = result.values.len() as u32;
+                    result.values.push((value, register));
+                }
+            }
+        }
+        result
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.values.len()
+    }
+
+    pub(super) fn find(&self, value: ValueId) -> Option<u32> {
+        Some(self.numbers[value.index()]).filter(|&number| number != NONE)
+    }
+
+    pub(super) fn register(&self, number: u32) -> Register {
+        self.values[number as usize].1
+    }
+
+    /// The values of an edge's operands that have a register and are not `arbitrary`.
+    fn edge_values(&self, c: &Context, block: BlockId, mut each: impl FnMut(u32)) {
+        for &edge in c.block(block).outgoing() {
+            for &operand in c.edge(edge).operands() {
+                if let Some(value) = c.operand(operand).value
+                    && let Some(number) = self.find(value)
+                    && !super::state::is_arbitrary(c, value)
+                {
+                    each(number);
+                }
+            }
+        }
+    }
+
+    /// The values live at the end of each block, its edges' operands included, in the order of
+    /// their numbers: from each value's reads back to its definition, without requiring an exit
+    /// path.
+    fn live_outs(&self, c: &Context, blocks: &[BlockId]) -> Vec<Vec<u32>> {
+        let mut position = vec![NONE; c.block_bound()];
+        for (index, block) in blocks.iter().enumerate() {
+            position[block.index()] = index as u32;
+        }
+        // The block that defines each value, and the reads from before the definition: the value
+        // is live into those blocks, and at the end of those whose edges pass it on.
+        const ENTERED: bool = false;
+        const LEFT: bool = true;
+        let mut home = vec![NONE; self.len()];
+        let mut reads: Vec<(u32, bool, u32)> = Vec::new();
+        for (index, &block) in blocks.iter().enumerate() {
+            let index = index as u32;
+            let define = |home: &mut Vec<u32>, values: &[ValueId]| {
+                for number in values.iter().filter_map(|&value| self.find(value)) {
+                    home[number as usize] = index;
+                }
+            };
+            define(&mut home, c.block(block).arguments());
+            for &operation in c.block(block).operations() {
+                for &operand in c.operation(operation).operands() {
+                    if let Some(value) = c.operand(operand).value
+                        && let Some(number) = self.find(value)
+                        && home[number as usize] != index
+                    {
+                        reads.push((number, ENTERED, index));
+                    }
+                }
+                define(&mut home, c.operation(operation).results());
+            }
+            self.edge_values(c, block, |number| reads.push((number, LEFT, index)));
+        }
+        reads.sort_unstable();
+        reads.dedup();
+
+        let mut live_out: Vec<Vec<u32>> = vec![Vec::new(); blocks.len()];
+        // Per block, the last value found live into it, and at its end.
+        let mut entered = vec![NONE; blocks.len()];
+        let mut left = vec![NONE; blocks.len()];
+        let mut leaving: Vec<u32> = Vec::new();
+        let predecessors = |index: u32, leaving: &mut Vec<u32>| {
+            for &edge in c.block(blocks[index as usize]).incoming() {
+                let source = position[c.edge(edge).source.index()];
+                leaving.extend(Some(source).filter(|&source| source != NONE));
+            }
+        };
+        for reads in reads.chunk_by(|a, b| a.0 == b.0) {
+            let number = reads[0].0;
+            for &(_, at_end, index) in reads {
+                if at_end {
+                    leaving.push(index);
+                } else if entered[index as usize] != number {
+                    entered[index as usize] = number;
+                    predecessors(index, &mut leaving);
+                }
+            }
+            while let Some(index) = leaving.pop() {
+                let at = index as usize;
+                if left[at] == number {
+                    continue;
+                }
+                left[at] = number;
+                live_out[at].push(number);
+                if home[number as usize] != index && entered[at] != number {
+                    entered[at] = number;
+                    predecessors(index, &mut leaving);
+                }
+            }
+        }
+        live_out
+    }
+}
+
 struct Checker<'a> {
     context: &'a Context,
-    registers: HashMap<ValueId, Register>,
-    order: HashMap<ValueId, usize>,
-    names: HashMap<ValueId, String>,
+    function: &'a MIFunction,
+    values: &'a RegisterValues,
+    /// Made for the first error.
+    names: OnceCell<HashMap<ValueId, String>>,
     errors: &'a mut Vec<VerifyError>,
 }
 
 impl Checker<'_> {
     fn name(&self, value: ValueId) -> &str {
-        self.names.get(&value).map_or("?", String::as_str)
+        self.names
+            .get_or_init(|| crate::mir_print::value_names(self.context, self.function))
+            .get(&value)
+            .map_or("?", String::as_str)
     }
 
     fn error(&mut self, location: &str, message: String) {
@@ -50,115 +200,13 @@ impl Checker<'_> {
         });
     }
 
-    fn sorted(&self, values: &HashSet<ValueId>) -> Vec<ValueId> {
-        let mut sorted: Vec<ValueId> = values.iter().copied().collect();
-        sorted.sort_by_key(|value| self.order[value]);
-        sorted
-    }
-
-    /// The values of an edge's operands that have a register and are not `arbitrary`.
-    fn edge_values(&self, block: BlockId) -> Vec<ValueId> {
-        let mut result = Vec::new();
-        for &edge in self.context.block(block).outgoing() {
-            for &operand in self.context.edge(edge).operands() {
-                if let Some(value) = self.context.operand(operand).value
-                    && self.registers.contains_key(&value)
-                    && !super::state::is_arbitrary(self.context, value)
-                {
-                    result.push(value);
-                }
-            }
-        }
-        result
-    }
-
-    /// Solve register-value liveness afresh, without requiring an exit path.
-    fn live_outs(&self, blocks: &[BlockId]) -> HashMap<BlockId, HashSet<ValueId>> {
-        let c = self.context;
-        let mut uses: HashMap<BlockId, HashSet<ValueId>> = HashMap::default();
-        let mut definitions: HashMap<BlockId, HashSet<ValueId>> = HashMap::default();
-        let mut successors: HashMap<BlockId, Vec<BlockId>> = HashMap::default();
-        let mut predecessors: HashMap<BlockId, Vec<BlockId>> =
-            blocks.iter().map(|&b| (b, Vec::new())).collect();
-        for &block in blocks {
-            let targets: Vec<BlockId> = c
-                .block(block)
-                .outgoing()
-                .iter()
-                .map(|&e| c.edge(e).dest)
-                .collect();
-            for &target in &targets {
-                predecessors.entry(target).or_default().push(block);
-            }
-            successors.insert(block, targets);
-        }
-        for &block in blocks {
-            let mut defined: HashSet<ValueId> =
-                c.block(block).arguments().iter().copied().collect();
-            let mut used: HashSet<ValueId> = HashSet::default();
-            for &operation in c.block(block).operations() {
-                for &operand in c.operation(operation).operands() {
-                    if let Some(value) = c.operand(operand).value
-                        && self.registers.contains_key(&value)
-                        && !defined.contains(&value)
-                    {
-                        used.insert(value);
-                    }
-                }
-                defined.extend(c.operation(operation).results().iter().copied());
-            }
-            for value in self.edge_values(block) {
-                if !defined.contains(&value) {
-                    used.insert(value);
-                }
-            }
-            uses.insert(block, used);
-            definitions.insert(block, defined);
-        }
-
-        let mut live_in: HashMap<BlockId, HashSet<ValueId>> =
-            blocks.iter().map(|&b| (b, HashSet::default())).collect();
-        let mut live_out: HashMap<BlockId, HashSet<ValueId>> =
-            blocks.iter().map(|&b| (b, HashSet::default())).collect();
-        let mut worklist: VecDeque<BlockId> = blocks.iter().rev().copied().collect();
-        let mut queued: HashSet<BlockId> = worklist.iter().copied().collect();
-        while let Some(block) = worklist.pop_front() {
-            queued.remove(&block);
-            let mut outgoing: HashSet<ValueId> = self.edge_values(block).into_iter().collect();
-            for successor in &successors[&block] {
-                if let Some(live) = live_in.get(successor) {
-                    outgoing.extend(live.iter().copied());
-                }
-            }
-            let mut incoming = uses[&block].clone();
-            incoming.extend(
-                outgoing
-                    .iter()
-                    .copied()
-                    .filter(|v| !definitions[&block].contains(v)),
-            );
-            live_out.insert(block, outgoing);
-            if incoming == live_in[&block] {
-                continue;
-            }
-            live_in.insert(block, incoming);
-            for &predecessor in &predecessors[&block] {
-                if queued.insert(predecessor) {
-                    worklist.push_back(predecessor);
-                }
-            }
-        }
-        live_out
-    }
-
-    fn check_overlap(&mut self, location: &str, live: &HashSet<ValueId>, phase: &str) {
-        let mut occupied = crate::x86::registers::RegisterUnits::EMPTY;
-        let mut seen: Vec<ValueId> = Vec::new();
-        for value in self.sorted(live) {
-            let register = self.registers[&value];
+    fn check_overlap(&mut self, location: &str, live: &BTreeSet<u32>, phase: &str) {
+        let mut occupied = RegisterUnits::EMPTY;
+        let mut seen: Vec<(ValueId, Register)> = Vec::new();
+        for &number in live {
+            let (value, register) = self.values.values[number as usize];
             if occupied.intersects(&register.units()) {
-                for &other in &seen {
-                    let other_register = self.registers[&other];
+                for &(other, other_register) in &seen {
                     if register.units().intersects(&other_register.units()) {
                         let message = format!(
                             "Register overlap {phase}: {} (${}) and {} (${})",
@@ -172,7 +220,7 @@ impl Checker<'_> {
                 }
             }
             occupied.insert(&register.units());
-            seen.push(value);
+            seen.push((value, register));
         }
     }
 
@@ -190,7 +238,7 @@ impl Checker<'_> {
                 }
                 _ => continue,
             };
-            let Some(&register) = self.registers.get(&result) else {
+            let Some(register) = assigned_register(c, result) else {
                 continue;
             };
             for (number, &operand) in c.operation(operation).operands().iter().enumerate() {
@@ -200,7 +248,7 @@ impl Checker<'_> {
                 let Some(value) = c.operand(operand).value else {
                     continue;
                 };
-                let Some(&other) = self.registers.get(&value) else {
+                let Some(other) = assigned_register(c, value) else {
                     continue;
                 };
                 if register.units().intersects(&other.units()) {
@@ -219,95 +267,85 @@ impl Checker<'_> {
     }
 }
 
-impl MIFunction {
-    /// Check an allocated function after structural/constraint checks succeed (Python's
-    /// `check_register_lifetimes`).
+impl Checker<'_> {
+    /// Check the lifetimes in one block, at whose end the values `live` are live.
     ///
     /// Reads happen before writes. Killing results before adding inputs permits a dying operand to
     /// share its result's register. All results are writes, including unused results; an unused
     /// output must not overwrite a crossing value. Explicit clobber masks apply to crossing
     /// values, not to results produced by the same instruction (e.g. a call's return value).
-    pub(super) fn register_lifetime_errors(&self, c: &Context, errors: &mut Vec<VerifyError>) {
-        let blocks = self.blocks(c).to_vec();
-        let mut registers: HashMap<ValueId, Register> = HashMap::default();
-        let mut order: HashMap<ValueId, usize> = HashMap::default();
-        for &block in &blocks {
-            let values = c.block(block).arguments().iter().copied().chain(
-                c.block(block)
-                    .operations()
-                    .iter()
-                    .flat_map(|&o| c.operation(o).results().iter().copied()),
+    fn check_block(&mut self, block: BlockId, mut live: BTreeSet<u32>) {
+        let c = self.context;
+        let values = self.values;
+        let location = format!(
+            "func @{}, block ^{}",
+            self.function.name.escaped(),
+            c.block(block).label.escaped()
+        );
+        self.check_overlap(&location, &live, "at block exit");
+        for &operation in c.block(block).operations().iter().rev() {
+            let at = format!(
+                "{location}, x.{}",
+                c.op_name(c.operation(operation).name).name
             );
-            for value in values {
-                if let Some(register) = assigned_register(c, value)
-                    && registers.insert(value, register).is_none()
-                {
-                    order.insert(value, order.len());
+            self.check_early_clobbers(&at, operation);
+            let results = c.operation(operation).results();
+            let defined = results.iter().filter_map(|&result| values.find(result));
+            live.extend(defined.clone());
+            self.check_overlap(&at, &live, "at outputs");
+            for value in defined {
+                live.remove(&value);
+            }
+            if c.has_trait(operation, &crate::ir::Trait::Clobbers) {
+                let clobbers = clobbered_units(c, operation);
+                for &number in &live {
+                    let (value, register) = values.values[number as usize];
+                    if clobbers.intersects(&register.units()) {
+                        let message = format!(
+                            "Clobber overwrites live value {} in ${}",
+                            self.name(value),
+                            register.name()
+                        );
+                        self.error(&at, message);
+                    }
                 }
             }
+            let reads = c.operation(operation).operands().iter();
+            live.extend(
+                reads
+                    .filter_map(|&operand| c.operand(operand).value)
+                    .filter_map(|value| values.find(value)),
+            );
+            self.check_overlap(&at, &live, "at inputs");
         }
+        self.check_overlap(&location, &live, "at block entry");
+    }
+}
+
+impl MIFunction {
+    /// Check an allocated function after structural/constraint checks succeed (Python's
+    /// `check_register_lifetimes`). With `ask_first`, only the blocks that are not certainly right.
+    pub(super) fn register_lifetime_errors(
+        &self,
+        c: &Context,
+        ask_first: bool,
+        errors: &mut Vec<VerifyError>,
+    ) {
+        let blocks = self.blocks(c);
+        let values = RegisterValues::new(c, blocks);
+        let live_out = values.live_outs(c, blocks);
+        let mut occupied = super::verify_quick::Occupied::new(&values);
         let mut checker = Checker {
             context: c,
-            registers,
-            order,
-            names: crate::mir_print::value_names(c, self),
+            function: self,
+            values: &values,
+            names: OnceCell::new(),
             errors,
         };
-        let live_out = checker.live_outs(&blocks);
-        for &block in &blocks {
-            let location = format!(
-                "func @{}, block ^{}",
-                self.name.escaped(),
-                c.block(block).label.escaped()
-            );
-            let mut live = live_out[&block].clone();
-            checker.check_overlap(&location, &live, "at block exit");
-            for &operation in c.block(block).operations().iter().rev() {
-                let at = format!(
-                    "{location}, x.{}",
-                    c.op_name(c.operation(operation).name).name
-                );
-                checker.check_early_clobbers(&at, operation);
-                let defined: HashSet<ValueId> = c
-                    .operation(operation)
-                    .results()
-                    .iter()
-                    .copied()
-                    .filter(|v| checker.registers.contains_key(v))
-                    .collect();
-                let outputs: HashSet<ValueId> = live.union(&defined).copied().collect();
-                checker.check_overlap(&at, &outputs, "at outputs");
-                for value in &defined {
-                    live.remove(value);
-                }
-                if c.has_trait(operation, &crate::ir::Trait::Clobbers) {
-                    let clobbers =
-                        match crate::x86::extension_analysis::property(c, operation, "clobbers") {
-                            Some(PropValue::Clobbers(units)) => *units,
-                            _ => crate::x86::registers::RegisterUnits::EMPTY,
-                        };
-                    for value in checker.sorted(&live) {
-                        let register = checker.registers[&value];
-                        if clobbers.intersects(&register.units()) {
-                            let message = format!(
-                                "Clobber overwrites live value {} in ${}",
-                                checker.name(value),
-                                register.name()
-                            );
-                            checker.error(&at, message);
-                        }
-                    }
-                }
-                for &operand in c.operation(operation).operands() {
-                    if let Some(value) = c.operand(operand).value
-                        && checker.registers.contains_key(&value)
-                    {
-                        live.insert(value);
-                    }
-                }
-                checker.check_overlap(&at, &live, "at inputs");
+        for (&block, live_out) in blocks.iter().zip(&live_out) {
+            if !(ask_first && occupied.lifetimes_hold(c, block, live_out)) {
+                checker.check_block(block, live_out.iter().copied().collect());
             }
-            checker.check_overlap(&location, &live, "at block entry");
         }
     }
 }

@@ -13,6 +13,7 @@ pub mod returns_twice;
 pub mod state;
 mod verify;
 mod verify_machine;
+mod verify_quick;
 pub mod verify_registers;
 pub mod x86_instructions;
 pub mod x86_ops;
