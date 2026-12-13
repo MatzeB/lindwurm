@@ -11,6 +11,7 @@ from mir.arbitrary import ARBITRARY, is_arbitrary
 from mir.mifunction import MIFunction, set_value_name
 from mir.mioperation import FixedRegisterOperand
 from mir.registers import Register
+from regalloc import stack_coloring
 from regalloc.liveness import compute_liveness
 from regalloc.liveness_query import SSALivenessQuery
 
@@ -383,6 +384,13 @@ def test_interference_matches_dense_definition_conflicts(seed: int) -> None:
             expected = frozenset((first, second)) in conflicts
             assert query.interferes(first, second) is expected
             assert query.interferes(second, first) is expected
+    # Stack coloring finds the same conflicts in one scan, as bits of either.
+    numbers = {value: index for index, value in enumerate(values)}
+    bits = stack_coloring._conflicts(fn, numbers, len(values))
+    for index, first in enumerate(values):
+        for other, second in enumerate(values[:index]):
+            found = bits[index] >> other & 1 or bits[other] >> index & 1
+            assert bool(found) is (frozenset((first, second)) in conflicts)
 
 
 def test_query_repr_does_not_walk_function() -> None:
