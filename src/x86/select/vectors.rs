@@ -138,6 +138,17 @@ pub fn vector_shape(ty: &LlvmType) -> Option<(u64, &LlvmType)> {
     }
 }
 
+/// `(a, b, true)` for `factor = 2^a + 2^b`, `(a, b, false)` for `2^a - 2^b`, none for a factor of
+/// neither form.
+pub(super) fn two_shifts(factor: i128) -> Option<(u32, u32, bool)> {
+    let low = factor & -factor;
+    let b = low.trailing_zeros();
+    [(factor - low, true), (factor + low, false)]
+        .into_iter()
+        .find(|&(high, _)| high > 0 && high & (high - 1) == 0)
+        .map(|(high, plus)| (high.trailing_zeros(), b, plus))
+}
+
 /// The bits of a lane: 32 and 64 for float and double, the width of 8/16/32/64-bit integers,
 /// 64 for pointers.
 pub fn element_bits(element: &LlvmType) -> Result<u32> {
@@ -2890,19 +2901,14 @@ impl Selector<'_> {
     ) -> Result<ValueId> {
         let (add, sub, _, _, shl) = Self::lane_ops(lane);
         if lane == 32 {
-            let low = factor & -factor;
-            let b = low.trailing_zeros();
-            for (high, plus) in [(factor - low, true), (factor + low, false)] {
-                if high > 0 && high & (high - 1) == 0 {
-                    let a = high.trailing_zeros();
-                    let high = self.shift_lanes(block, shl, x, a)?;
-                    let low = if b > 0 {
-                        self.shift_lanes(block, shl, x, b)?
-                    } else {
-                        x
-                    };
-                    return self.vector_binary(block, if plus { add } else { sub }, high, low);
-                }
+            if let Some((a, b, plus)) = two_shifts(factor) {
+                let high = self.shift_lanes(block, shl, x, a)?;
+                let low = if b > 0 {
+                    self.shift_lanes(block, shl, x, b)?
+                } else {
+                    x
+                };
+                return self.vector_binary(block, if plus { add } else { sub }, high, low);
             }
         }
         let value = self.splat(factor, lane)?;

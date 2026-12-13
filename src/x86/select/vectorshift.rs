@@ -1,6 +1,6 @@
 //! Packed shifts and multiplies of integer lanes (Python's `_packed_shift`, `_variable_shift`,
 //! `_lane_shift`, `_multiply`, `scalar_splat` and the known-bits of `integer_multiply.py`).
-use super::vectors::{element_bits, vector_bits, vector_shape};
+use super::vectors::{element_bits, two_shifts, vector_bits, vector_shape};
 use super::{Result, Selected, Selector};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
@@ -8,7 +8,8 @@ use crate::mir::{GenericOp, LlvmType};
 use crate::x86::builder::MachineBuilder;
 use crate::x86::features::{
     FeatureAVX2, FeatureAVX512, FeatureAVXVNNI, FeatureBWI, FeatureDQI, FeatureSSE41, FeatureSSSE3,
-    FeatureVLX, FeatureVNNI, TuningFastDPWSSD, TuningSlowPMADDWD,
+    FeatureVLX, FeatureVNNI, TuningFastDPWSSD, TuningFastImmVectorShift, TuningSlowPMADDWD,
+    TuningSlowPMULLD,
 };
 use crate::x86::instructions::*;
 
@@ -1033,6 +1034,81 @@ impl Selector<'_> {
         Ok(None)
     }
 
+    /// The signed dword in every lane of a constant factor that is not undefined, which a widened
+    /// short vector has; none if they differ.
+    fn splat_factor(&self, value: ValueId) -> Option<i128> {
+        if !matchers::matches(self.cx, value, &[GenericOp::Constant])
+            || matchers::is_zeroinitializer(self.cx, value)
+        {
+            return None;
+        }
+        let lanes = matchers::int_lanes(self.cx, value)?;
+        let mut values = lanes.iter().filter_map(|lane| match lane {
+            matchers::IntLane::Value(bits) => Some(i128::from(*bits as u32 as i32)),
+            _ => None,
+        });
+        let first = values.next()?;
+        values.all(|other| other == first).then_some(first)
+    }
+
+    /// The dword product `x * factor` for a factor `2^a +- 1` or its negation as a shift and an add
+    /// or subtract: two cycles where `pmulld` takes three on Zen 5 and ten on Intel's cores. `2^a
+    /// +- 2^b` takes a second shift, worth it on CPUs tuned for slow `pmulld` or with two vector
+    /// shifts per cycle (`TuningFastImmVectorShift`), and in place of the sequence SSE2 needs. Both
+    /// are where LLVM does it; it negates `x * 3` for a factor of -3, though, and here that is
+    /// `x - (x << 2)`.
+    fn multiply_by_shifts(
+        &mut self,
+        block: crate::ir::BlockId,
+        x: ValueId,
+        factor: i128,
+    ) -> Result<Option<ValueId>> {
+        let shifts = if factor < 0 {
+            // x * -(2^a - 2^b) is the same difference the other way around.
+            let low = -factor & factor;
+            let high = low - factor;
+            (high & (high - 1) == 0).then(|| (high.trailing_zeros(), low.trailing_zeros(), false))
+        } else if factor > 0 {
+            two_shifts(factor)
+        } else {
+            None
+        };
+        let Some((a, b, plus)) = shifts else {
+            return Ok(None);
+        };
+        let features = &self.policy.features;
+        if a >= 32
+            || b > 0
+                && features.contains(FeatureSSE41)
+                && !features.contains(TuningSlowPMULLD)
+                && !features.contains(TuningFastImmVectorShift)
+        {
+            return Ok(None);
+        }
+        let high = self.shift_left_dwords(block, x, a)?;
+        let low = self.shift_left_dwords(block, x, b)?;
+        let (opcode, first, second) = match (plus, factor < 0) {
+            (true, _) => (PADDDrr, high, low),
+            (false, true) => (PSUBDrr, low, high),
+            (false, false) => (PSUBDrr, high, low),
+        };
+        Ok(Some(self.vector_binary(block, opcode, first, second)?))
+    }
+
+    fn shift_left_dwords(
+        &mut self,
+        block: crate::ir::BlockId,
+        x: ValueId,
+        count: u32,
+    ) -> Result<ValueId> {
+        match count {
+            0 => Ok(x),
+            // An add runs on more ports than a shift.
+            1 => self.vector_binary(block, PADDDrr, x, x),
+            _ => self.vector_unary(block, PSLLDri, "src1", x, Some(i128::from(count))),
+        }
+    }
+
     /// `mul` of byte, dword and qword lanes (words are plain `pmullw`).
     pub(super) fn vector_multiply(&mut self, instruction: OperationId) -> Result<Selected> {
         let block = self.parent(instruction);
@@ -1054,6 +1130,13 @@ impl Selector<'_> {
                     return Ok(folded);
                 }
                 return Ok(Selected::Value(self.vector_binary(block, PMADDWDrr, a, b)?));
+            }
+            for (x, constant) in [(a, b), (b, a)] {
+                if let Some(factor) = self.splat_factor(constant)
+                    && let Some(product) = self.multiply_by_shifts(block, x, factor)?
+                {
+                    return Ok(Selected::Value(product));
+                }
             }
             if features.contains(FeatureSSE41)
                 && let Some(folded) =
