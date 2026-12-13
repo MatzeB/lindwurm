@@ -14,6 +14,7 @@ use crate::llvm_ir::{
 };
 use num_integer::Integer;
 use num_traits::ToPrimitive;
+use std::cell::RefCell;
 mod arithmetic;
 mod extensions;
 mod phis;
@@ -85,6 +86,8 @@ pub struct LoopRecurrences<'m> {
     analyses: HashMap<BlockId, Recurrences>,
     range_guards: HashMap<BlockId, super::ranges::Guards>,
     range_counts: super::ranges::Counts,
+    /// [`Self::invariant_in`] by term and loop.
+    invariant: RefCell<HashMap<(TermId, BlockId), bool>>,
 }
 /// The cached descriptions of a [`LoopRecurrences`], without its terms.
 #[derive(Default)]
@@ -92,6 +95,7 @@ pub struct RecurrenceCaches {
     analyses: HashMap<BlockId, Recurrences>,
     range_guards: HashMap<BlockId, super::ranges::Guards>,
     range_counts: super::ranges::Counts,
+    invariant: HashMap<(TermId, BlockId), bool>,
 }
 /// A suspended [`LoopRecurrences`]: its terms and caches, with no borrow of the module.
 pub struct RecurrenceState {
@@ -127,6 +131,7 @@ impl<'m> LoopRecurrences<'m> {
             analyses: HashMap::default(),
             range_guards: HashMap::default(),
             range_counts: HashMap::default(),
+            invariant: RefCell::default(),
         })
     }
     /// Take the analysis up again where [`Self::suspend`] left it: the terms and every cached
@@ -156,6 +161,7 @@ impl<'m> LoopRecurrences<'m> {
             analyses: state.caches.analyses,
             range_guards: state.caches.range_guards,
             range_counts: state.caches.range_counts,
+            invariant: RefCell::new(state.caches.invariant),
         })
     }
     /// Release the module so that it can change, keeping the terms and the caches.
@@ -174,6 +180,7 @@ impl<'m> LoopRecurrences<'m> {
             analyses: std::mem::take(&mut self.analyses),
             range_guards: std::mem::take(&mut self.range_guards),
             range_counts: std::mem::take(&mut self.range_counts),
+            invariant: self.invariant.take(),
         }
     }
     /// The immutable graph underlying these descriptions.
@@ -235,51 +242,55 @@ impl<'m> LoopRecurrences<'m> {
     }
     fn linear_varies(&self, header: BlockId, form: &Linear) -> Result<bool, RecurrenceError> {
         self.expressions.check(form)?;
-        let mut pending: Vec<_> = form.terms.iter().map(|(term, _)| *term).collect();
-        let mut seen = HashSet::default();
-        let mut varies = false;
-        while let Some(term) = pending.pop() {
-            if !seen.insert(term) {
-                continue;
-            }
-            match self.expressions.term(term)? {
-                Term::Value(value) if self.local(header, *value)? => varies = true,
-                Term::Value(_) => {}
-                Term::Recurrence { header: outer, .. } => {
-                    if *outer == header
-                        || !self
-                            .loops
-                            .loop_for_header(*outer)?
-                            .unwrap()
-                            .contains(header)
-                    {
-                        varies = true;
-                    }
-                }
-                Term::MinMax { operands, .. } => {
-                    for operand in operands {
-                        pending.extend(operand.terms.iter().map(|(term, _)| *term));
-                    }
-                }
-                Term::Quotient { numerator, .. } => {
-                    pending.extend(numerator.terms.iter().map(|(term, _)| *term))
-                }
-                Term::Product { factors, .. } => {
-                    for factor in factors {
-                        match factor {
-                            Factor::Term(term) => pending.push(*term),
-                            Factor::Sum(value) => {
-                                pending.extend(value.terms.iter().map(|(term, _)| *term))
-                            }
-                        }
-                    }
-                }
-                Term::Extended { value, .. } => {
-                    pending.extend(value.terms.iter().map(|(term, _)| *term))
-                }
+        Ok(!self.terms_invariant(header, form)?)
+    }
+    fn terms_invariant(&self, header: BlockId, form: &Linear) -> Result<bool, RecurrenceError> {
+        for (term, _) in &form.terms {
+            if !self.invariant_in(*term, header)? {
+                return Ok(false);
             }
         }
-        Ok(varies)
+        Ok(true)
+    }
+    /// Whether `term` has one value throughout the loop of `header` (Python's `invariant_in`).
+    /// The answer is kept with the descriptions: a cached one may read an instruction that was
+    /// deleted since, whose place nothing tells any more.
+    fn invariant_in(&self, term: TermId, header: BlockId) -> Result<bool, RecurrenceError> {
+        if let Some(&known) = self.invariant.borrow().get(&(term, header)) {
+            return Ok(known);
+        }
+        let invariant = match self.expressions.term(term)? {
+            Term::Value(value) => !self.local(header, *value)?,
+            Term::Recurrence { header: outer, .. } => self.encloses(*outer, header)?,
+            Term::MinMax { operands, .. } => self.all_invariant(header, operands)?,
+            Term::Quotient { numerator, .. } => self.terms_invariant(header, numerator)?,
+            Term::Product { factors, .. } => {
+                let mut invariant = true;
+                for factor in factors {
+                    invariant = match factor {
+                        Factor::Term(term) => self.invariant_in(*term, header)?,
+                        Factor::Sum(value) => self.terms_invariant(header, value)?,
+                    };
+                    if !invariant {
+                        break;
+                    }
+                }
+                invariant
+            }
+            Term::Extended { value, .. } => self.terms_invariant(header, value)?,
+        };
+        self.invariant
+            .borrow_mut()
+            .insert((term, header), invariant);
+        Ok(invariant)
+    }
+    fn all_invariant(&self, header: BlockId, forms: &[Linear]) -> Result<bool, RecurrenceError> {
+        for form in forms {
+            if !self.terms_invariant(header, form)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
     /// Whether `expression` adds values that vary in the loop, other than by its step
     /// (Python's `varies`).

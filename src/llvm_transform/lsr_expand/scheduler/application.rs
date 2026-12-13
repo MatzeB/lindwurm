@@ -762,6 +762,8 @@ impl ExpressionExpander<'_, '_, '_> {
         self.shared_poison = self.shared_poison(plan)?;
         let mark = self.emitter.inserted.len();
         self.flagged_reuse = true;
+        // The operands replaced so far, for a later failure to restore.
+        let mut replaced: Vec<(OperandId, ValueId)> = Vec::new();
         let result = (|| {
             if plan.function != self.emitter.function() {
                 return Err(IrError::CrossFunction.into());
@@ -821,6 +823,11 @@ impl ExpressionExpander<'_, '_, '_> {
                             .is_ok_and(|old| old.value != Some(value))
                     });
                     if !now.is_empty() {
+                        for &(slot, _) in &now {
+                            if let Some(old) = self.emitter.module.operand(slot)?.value {
+                                replaced.push((slot, old));
+                            }
+                        }
                         self.emitter.module.set_operands(&now)?;
                         rewritten_slots += now.len();
                     }
@@ -860,6 +867,9 @@ impl ExpressionExpander<'_, '_, '_> {
                 joined_increments,
             }),
             Err(error) => {
+                for &(slot, old) in replaced.iter().rev() {
+                    self.emitter.module.set_operand(slot, old)?;
+                }
                 self.emitter.rollback(mark)?;
                 Err(error)
             }

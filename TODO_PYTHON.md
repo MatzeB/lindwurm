@@ -72,3 +72,14 @@ Found on corpus seed 2027 (`30a37ed4…`, `charsequence_reset`). Rust copies it 
   `NO_CODE`, and `g.arbitrary_state` has none (`mir/arbitrary.py`: `KEEP, UNSCHEDULED`), so a
   start block's `arbitrary_state` counts as an instruction although emission writes nothing for
   it. `charsequence_reset` counts 17 instead of 16 and keeps 16-byte alignment where 64 was meant.
+
+## Strength reduction hoists in front of the invoke it reads (pin b191b053)
+
+- [ ] `llvm_transform/lsr_expand.py` `_insertion_point` and `_hoisted` move an expression out of a loop
+  to the end of its only outside predecessor (`_preheader`), also where that block has other successors.
+  If it ends with an invoke and the expression reads the invoke's result, the new instruction lands in
+  front of the definition it reads: invalid IR, which nothing checks. LLVM hoists only to a preheader,
+  a block whose only successor is the loop. Example: the inner loop stores to `%p + 2 * (%i + %n)`, `%p`
+  comes from an invoke whose normal destination is the header of the outer loop; `%n << 1` and
+  `%p + (%n << 1)` are made before the `g.invoke` that defines `%p`. The assembly of this example is
+  right all the same. Rust refuses it (`UnavailableValue`).

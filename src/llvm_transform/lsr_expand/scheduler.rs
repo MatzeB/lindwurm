@@ -543,7 +543,11 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                                     .binary(Opcode::Add, counter.phi, step, key.before)?
                             }
                         }
-                        Action::Alias(child) => self.expanded[&child],
+                        Action::Alias(child) => {
+                            let value = self.expanded[&child];
+                            self.expanded.insert(key, value);
+                            continue;
+                        }
                         Action::Counter {
                             start,
                             step,
@@ -601,9 +605,12 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                                         )?
                                     }
                                 }
+                                // Passed through where it is not available too, as Python does:
+                                // hoisting may have gone to the front of the invoke that makes
+                                // it. What reads it there checks it.
                                 Kind::Unknown(value) => {
-                                    self.emitter.available(value, key.before)?;
-                                    value
+                                    self.expanded.insert(key, value);
+                                    continue;
                                 }
                                 Kind::Binary(op, _, _) => {
                                     self.emitter.binary(op, values[0], values[1], key.before)?
