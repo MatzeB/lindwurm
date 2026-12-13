@@ -196,6 +196,22 @@ def test_explicit_preferred_vector_width(
     assert zmm_registers(_features(attributes)) is enabled
 
 
+@pytest.mark.parametrize("prefer", (None, "128", "256", "512"))
+@pytest.mark.parametrize("required", (None, "0", "256", "512"))
+def test_missing_required_vector_width_allows_zmm(
+    prefer: str | None, required: str | None
+) -> None:
+    """Without "min-legal-vector-width" 512-bit values may be present,
+    whatever width the function or its tuning prefers."""
+    attributes = '"target-cpu"="skylake-avx512"'
+    if prefer is not None:
+        attributes += f' "prefer-vector-width"="{prefer}"'
+    if required is not None:
+        attributes += f' "min-legal-vector-width"="{required}"'
+    enabled = required in (None, "512") or prefer == "512"
+    assert zmm_registers(_features(attributes)) is enabled
+
+
 def test_tuning_follows_llvm() -> None:
     # "x86-64" alone asks for generic tuning, which forms INC/DEC.
     policy = _features('"target-cpu"="x86-64"')

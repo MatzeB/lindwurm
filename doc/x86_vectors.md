@@ -1021,8 +1021,9 @@ form (`_component_policy()` in x86/isel/vector_legalize.py, after
 ZMM registers. LLVM 23 accepts `evex512` in IR as a legacy feature name.
 Following LLVM's `useAVX512Regs()`, `zmm_registers()` allows ZMM pieces
 when the target lacks VL, the tuning allows 512-bit vectors, or the
-function requires a `min-legal-vector-width` above 256. With VL and no
-explicit wider requirement, tuning can prefer YMM registers.
+function requires a `min-legal-vector-width` above 256, which one without
+the attribute does. With VL and a narrower requirement, tuning or
+`prefer-vector-width` can prefer YMM registers (doc/x86_attributes.md).
 The graph's vectors of 256 bits stay in YMM registers under the rules of
 the section before; ZMM pieces must be cheaper by `_cost()` than what that
 chose, which they are wherever a 512-bit vector would otherwise be two

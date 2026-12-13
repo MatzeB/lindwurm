@@ -18,9 +18,10 @@ generation already avoids using the red zone.
 The vector legalizer uses `prefer-vector-width` to override the tuning
 preference for ZMM registers. With AVX-512F and VL, a preferred width
 below 512 disables ZMMs unless the required width exceeds 256. Without
-VL the full-width forms remain available. An explicit preference with
-no required width keeps ZMM legal, as LLVM does when it cannot assume the
-IR lacks 512-bit values. The preference survives MIR capture. It also
+VL the full-width forms remain available. Without `min-legal-vector-width`
+the required width is 512, whatever the function prefers: like LLVM, we
+cannot assume that such IR lacks 512-bit values. Clang writes the attribute
+on every function. The preference survives MIR capture. It also
 controls the use of YMM in memory intrinsic expansion. Other
 narrower-vector profitability heuristics retain their existing tuning.
 
