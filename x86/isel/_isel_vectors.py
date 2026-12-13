@@ -3187,6 +3187,67 @@ def _word_product_sum(ctx: X86ISel, value: Operation) -> Value | None:
     return None
 
 
+def _splat_factor(value: Value) -> int | None:
+    """The signed integer in every lane of a constant factor that is not
+    undefined, which a widened short vector has; None if they differ."""
+    constant = g.payload(value) if g.matches(value, generic_ops.I_Constant) else None
+    if not isinstance(constant, ConstantVector):
+        return None
+    lanes = [x for x in constant.operands if not isinstance(x, UndefValue)]
+    if not lanes or not all(isinstance(lane, ConstantInt) for lane in lanes):
+        return None
+    values = {lane.value for lane in lanes if isinstance(lane, ConstantInt)}
+    return values.pop() if len(values) == 1 else None
+
+
+def _multiply_by_shifts(
+    ctx: X86ISel, block: Block, x: Value, factor: int
+) -> Value | None:
+    """The dword product `x * factor` for a factor `2^a +- 1` or its
+    negation as a shift and an add or subtract: two cycles where `pmulld`
+    takes three on Zen 5 and ten on Intel's cores. `2^a +- 2^b` takes a
+    second shift, worth it on CPUs tuned for slow `pmulld` or with two
+    vector shifts per cycle (`TuningFastImmVectorShift`), and in place of
+    the sequence SSE2 needs. Both are where LLVM does it; it negates
+    `x * 3` for a factor of -3, though, and here that is `x - (x << 2)`."""
+    if factor < 0:
+        # x * -(2^a - 2^b) is the same difference the other way around.
+        low = -factor & factor
+        if not is_power_of_two(low - factor):
+            return None
+        a, b, plus = (low - factor).bit_length() - 1, low.bit_length() - 1, False
+    else:
+        shifts = _two_shifts(factor) if factor else None
+        if shifts is None:
+            return None
+        a, b, plus = shifts
+    features = ctx.policy.features
+    if a >= 32:
+        return None
+    if (
+        b
+        and X86Feature.FeatureSSE41 in features
+        and X86Feature.TuningSlowPMULLD not in features
+        and X86Feature.TuningFastImmVectorShift not in features
+    ):
+        return None
+    high, low = (_shift_left_dwords(ctx, block, x, count) for count in (a, b))
+    if plus:
+        return _binary(ctx, block, ins.I_PADDDrr, high, low)
+    if factor < 0:
+        high, low = low, high
+    return _binary(ctx, block, ins.I_PSUBDrr, high, low)
+
+
+def _shift_left_dwords(ctx: X86ISel, block: Block, x: Value, count: int) -> Value:
+    if count == 0:
+        return x
+    if count == 1:
+        # An add runs on more ports than a shift.
+        return _binary(ctx, block, ins.I_PADDDrr, x, x)
+    return _unary(ctx, block, ins.I_PSLLDri, x, count)
+
+
 def _multiply(ctx: X86ISel, instruction: Operation) -> Value:
     block = isel_parent(ctx, instruction)
     a, b = g.data_inputs(instruction)
@@ -3200,6 +3261,12 @@ def _multiply(ctx: X86ISel, instruction: Operation) -> Value:
             if folded is not None:
                 return folded
             return _binary(ctx, block, ins.I_PMADDWDrr, a, b)
+        for x, constant in ((a, b), (b, a)):
+            factor = _splat_factor(constant)
+            if factor is not None:
+                product = _multiply_by_shifts(ctx, block, x, factor)
+                if product is not None:
+                    return product
         if X86Feature.FeatureSSE41 in ctx.policy.features:
             folded = _fold_load(ctx, instruction, ins.I_PMULLDrr)
             if folded is not None:

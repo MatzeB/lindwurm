@@ -1,0 +1,287 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <4 x i32> @by_3(<4 x i32>) #0
+declare <4 x i32> @by_5(<4 x i32>) #0
+declare <4 x i32> @by_7(<4 x i32>) #0
+declare <4 x i32> @by_minus_3(<4 x i32>) #0
+declare <4 x i32> @by_minus_7(<4 x i32>) #0
+declare <4 x i32> @by_10(<4 x i32>) #0
+declare <4 x i32> @by_12(<4 x i32>) #0
+declare <4 x i32> @by_minus_12(<4 x i32>) #0
+declare <4 x i32> @by_minus_5(<4 x i32>) #0
+declare <4 x i32> @by_100(<4 x i32>) #0
+declare <2 x i32> @short_by_3(<2 x i32>) #0
+declare <16 x i32> @wide_by_5(<16 x i32>) #0
+declare <4 x i32> @skylake_by_10(<4 x i32>) #1
+declare <4 x i32> @skylake_minus_12(<4 x i32>) #1
+declare <4 x i32> @skylake_by_100(<4 x i32>) #1
+declare <4 x i32> @sse2_by_10(<4 x i32>) #2
+attributes #0 = { nounwind "target-cpu"="znver5" }
+attributes #1 = { nounwind "target-cpu"="skylake-avx512" }
+attributes #2 = { nounwind "target-cpu"="x86-64" }
+}
+g = import generic
+func @by_3 {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 3, i32 3, i32 3>"]
+    %y:llvm<<4 x i32>> = g.mul %x, %1
+    g.return
+    > ^exit %0, %y
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// by_3:
+// 	vpaddd	%xmm0, %xmm0, %xmm1
+// 	vpaddd	%xmm0, %xmm1, %xmm0
+// 	retq
+// ```
+func @by_5 {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 5, i32 5, i32 5, i32 5>"]
+    %y:llvm<<4 x i32>> = g.mul %x, %1
+    g.return
+    > ^exit %0, %y
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// by_5:
+// 	vpslld	$2, %xmm0, %xmm1
+// 	vpaddd	%xmm0, %xmm1, %xmm0
+// 	retq
+// ```
+func @by_7 {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 7, i32 7, i32 7, i32 7>"]
+    %y:llvm<<4 x i32>> = g.mul %x, %1
+    g.return
+    > ^exit %0, %y
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// by_7:
+// 	vpslld	$3, %xmm0, %xmm1
+// 	vpsubd	%xmm0, %xmm1, %xmm0
+// 	retq
+// ```
+func @by_minus_3 {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -3, i32 -3, i32 -3, i32 -3>"]
+    %y:llvm<<4 x i32>> = g.mul %x, %1
+    g.return
+    > ^exit %0, %y
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// by_minus_3:
+// 	vpslld	$2, %xmm0, %xmm1
+// 	vpsubd	%xmm1, %xmm0, %xmm0
+// 	retq
+// ```
+func @by_minus_7 {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -7, i32 -7, i32 -7, i32 -7>"]
+    %y:llvm<<4 x i32>> = g.mul %x, %1
+    g.return
+    > ^exit %0, %y
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// by_minus_7:
+// 	vpslld	$3, %xmm0, %xmm1
+// 	vpsubd	%xmm1, %xmm0, %xmm0
+// 	retq
+// ```
+func @by_10 {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 10, i32 10, i32 10, i32 10>"]
+    %y:llvm<<4 x i32>> = g.mul %x, %1
+    g.return
+    > ^exit %0, %y
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// by_10:
+// 	vpmulld	.Lconst.by_10.v128.0000000a0000000a0000000a0000000a(%rip), %xmm0, %xmm0
+// 	retq
+// .section	.rodata
+// .Lconst.by_10.v128.0000000a0000000a0000000a0000000a:
+// 	.quad	42949672970
+// 	.quad	42949672970
+// ```
+func @by_12 {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 12, i32 12, i32 12, i32 12>"]
+    %y:llvm<<4 x i32>> = g.mul %x, %1
+    g.return
+    > ^exit %0, %y
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// by_12:
+// 	vpmulld	.Lconst.by_12.v128.0000000c0000000c0000000c0000000c(%rip), %xmm0, %xmm0
+// 	retq
+// .section	.rodata
+// .Lconst.by_12.v128.0000000c0000000c0000000c0000000c:
+// 	.quad	51539607564
+// 	.quad	51539607564
+// ```
+func @by_minus_12 {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -12, i32 -12, i32 -12, i32 -12>"]
+    %y:llvm<<4 x i32>> = g.mul %x, %1
+    g.return
+    > ^exit %0, %y
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// by_minus_12:
+// 	vpmulld	.Lconst.by_minus_12.v128.fffffff4fffffff4fffffff4fffffff4(%rip), %xmm0, %xmm0
+// 	retq
+// .section	.rodata
+// .Lconst.by_minus_12.v128.fffffff4fffffff4fffffff4fffffff4:
+// 	.quad	18446744026464911348
+// 	.quad	18446744026464911348
+// ```
+func @by_minus_5 {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -5, i32 -5, i32 -5, i32 -5>"]
+    %y:llvm<<4 x i32>> = g.mul %x, %1
+    g.return
+    > ^exit %0, %y
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// by_minus_5:
+// 	vpmulld	.Lconst.by_minus_5.v128.fffffffbfffffffbfffffffbfffffffb(%rip), %xmm0, %xmm0
+// 	retq
+// .section	.rodata
+// .Lconst.by_minus_5.v128.fffffffbfffffffbfffffffbfffffffb:
+// 	.quad	18446744056529682427
+// 	.quad	18446744056529682427
+// ```
+func @by_100 {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 100, i32 100, i32 100, i32 100>"]
+    %y:llvm<<4 x i32>> = g.mul %x, %1
+    g.return
+    > ^exit %0, %y
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// by_100:
+// 	vpmulld	.Lconst.by_100.v128.00000064000000640000006400000064(%rip), %xmm0, %xmm0
+// 	retq
+// .section	.rodata
+// .Lconst.by_100.v128.00000064000000640000006400000064:
+// 	.quad	429496729700
+// 	.quad	429496729700
+// ```
+func @short_by_3 {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<<2 x i32>>):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 3, i32 3>"]
+    %y:llvm<<2 x i32>> = g.mul %x, %1
+    g.return
+    > ^exit %0, %y
+  ^exit(%2:state, %3:llvm<<2 x i32>>):
+}
+// ```output
+// short_by_3:
+// 	vpaddd	%xmm0, %xmm0, %xmm1
+// 	vpaddd	%xmm0, %xmm1, %xmm0
+// 	retq
+// ```
+func @wide_by_5 {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<<16 x i32>>):
+    %1:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5>"]
+    %y:llvm<<16 x i32>> = g.mul %x, %1
+    g.return
+    > ^exit %0, %y
+  ^exit(%2:state, %3:llvm<<16 x i32>>):
+}
+// ```output
+// wide_by_5:
+// 	vpslld	$2, %zmm0, %zmm1
+// 	vpaddd	%zmm0, %zmm1, %zmm0
+// 	retq
+// ```
+func @skylake_by_10 {
+  attributes nounwind "target-cpu"="skylake-avx512"
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 10, i32 10, i32 10, i32 10>"]
+    %y:llvm<<4 x i32>> = g.mul %x, %1
+    g.return
+    > ^exit %0, %y
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// skylake_by_10:
+// 	vpslld	$3, %xmm0, %xmm1
+// 	vpaddd	%xmm0, %xmm0, %xmm0
+// 	vpaddd	%xmm0, %xmm1, %xmm0
+// 	retq
+// ```
+func @skylake_minus_12 {
+  attributes nounwind "target-cpu"="skylake-avx512"
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -12, i32 -12, i32 -12, i32 -12>"]
+    %y:llvm<<4 x i32>> = g.mul %x, %1
+    g.return
+    > ^exit %0, %y
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// skylake_minus_12:
+// 	vpslld	$2, %xmm0, %xmm1
+// 	vpslld	$4, %xmm0, %xmm0
+// 	vpsubd	%xmm0, %xmm1, %xmm0
+// 	retq
+// ```
+func @skylake_by_100 {
+  attributes nounwind "target-cpu"="skylake-avx512"
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 100, i32 100, i32 100, i32 100>"]
+    %y:llvm<<4 x i32>> = g.mul %x, %1
+    g.return
+    > ^exit %0, %y
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// skylake_by_100:
+// 	vpmulld	.Lconst.skylake_by_100.v128.00000064000000640000006400000064(%rip), %xmm0, %xmm0
+// 	retq
+// .section	.rodata
+// .Lconst.skylake_by_100.v128.00000064000000640000006400000064:
+// 	.quad	429496729700
+// 	.quad	429496729700
+// ```
+func @sse2_by_10 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 10, i32 10, i32 10, i32 10>"]
+    %y:llvm<<4 x i32>> = g.mul %x, %1
+    g.return
+    > ^exit %0, %y
+  ^exit(%2:state, %3:llvm<<4 x i32>>):
+}
+// ```output
+// sse2_by_10:
+// 	movaps	%xmm0, %xmm1
+// 	paddd	%xmm0, %xmm1
+// 	pslld	$3, %xmm0
+// 	paddd	%xmm1, %xmm0
+// 	retq
+// ```

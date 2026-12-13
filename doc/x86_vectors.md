@@ -428,8 +428,17 @@ Implemented operations:
   multiply as words: each half unpacked, PMULLW, the low bytes masked and
   packed back with PACKUSWB, as LLVM does. Low-32-bit
   multiplication is PMULLD with SSE4.1; without it PMULUDQ separately for
-  even and odd lanes, then shuffles interleaving their low dwords. Low-64-bit multiplication adds the low-low
-  product to the two cross products shifted left by 32. Neither needs SSE4.1.
+  even and odd lanes, then shuffles interleaving their low dwords.
+  Low-64-bit multiplication adds the low-low product to the two cross
+  products shifted left by 32. Neither needs SSE4.1.
+- Dword products by a constant `2^a +- 1` or its negation are a shift and
+  an add or subtract (`_multiply_by_shifts()`): one instruction more than
+  PMULLD, but a latency of two cycles instead of ten (and two uops) on
+  Intel's cores and three on Zen 5. `2^a +- 2^b` takes a third
+  instruction, so only CPUs tuned `slow-pmulld` or with fast immediate
+  vector shifts (Skylake-SP and later) do that, and SSE2, which has no
+  PMULLD. LLVM decides the same, except that it negates `x * 3` for -3,
+  which here is `x - (x << 2)`. A product that is one PMADDWD stays one.
 - Independent constant logical word shifts on AVX2 use word products.
   A left shift keeps the low product with a power of two; a right shift
   takes the unsigned high product. The right-shift zero lanes take the
