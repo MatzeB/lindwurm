@@ -981,7 +981,7 @@ pub(crate) fn decided_call_convention(
         .chain(std::iter::once(view.return_attributes))
         .find_map(super::memory_arguments::unsupported_call_attribute)
         .or_else(|| {
-            let name = matchers::direct_callee(cx, call)?;
+            let name = matchers::called_function(cx, call)?;
             super::memory_arguments::unsupported_declared_attribute(data?, name)
         });
     if let Some(name) = refused {
@@ -1005,7 +1005,7 @@ pub(crate) fn decided_call_convention(
     if variadic && convention == crate::x86::abi::PRESERVE_NONE {
         return Err("Unsupported variadic preserve_none function".into());
     }
-    let (mut byval, declared_sret) = match matchers::direct_callee(cx, call) {
+    let (mut byval, declared_sret) = match matchers::called_function(cx, call) {
         Some(name) => {
             super::memory_arguments::declared_memory_arguments(data, layout, name, types.len())
                 .unwrap_or_default()

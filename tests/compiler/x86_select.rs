@@ -170,3 +170,26 @@ fn parameters_in_registers_of_their_own_are_refused() {
         }
     }
 }
+
+/// An invoke copies the memory of an argument that is `byval` only on the declaration, as a call
+/// does.
+#[test]
+fn an_invoke_passes_declared_byval_arguments_in_memory() {
+    let input = "target triple = \"x86_64-unknown-linux-gnu\"
+%T = type { i64, i64 }
+declare i32 @personality(...)
+declare void @g(i32, ptr byval(%T))
+define void @f(ptr %p) personality ptr @personality {
+  invoke void @g(i32 1, ptr %p) to label %done unwind label %unwind
+done:
+  ret void
+unwind:
+  %lp = landingpad { ptr, i32 } cleanup
+  resume { ptr, i32 } %lp
+}
+";
+    let assembly = llparse::driver::compile_llvm(input, &Default::default())
+        .unwrap()
+        .to_text();
+    assert!(assembly.contains("movups\t%xmm0, (%rsp)"), "{assembly}");
+}

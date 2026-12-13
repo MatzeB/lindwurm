@@ -578,7 +578,7 @@ pub(crate) fn byval_source_alignment(
         .map(|a| call_site_byval(a))
         .unwrap_or((None, None));
     let mut declared_type = None;
-    if let Some(name) = crate::isel::rewrite::matchers::direct_callee(cx, call)
+    if let Some(name) = crate::isel::rewrite::matchers::called_function(cx, call)
         && let Some(data) = data
         && let Some(global) = data.named_global(name.as_bytes())
         && let Ok(crate::llvm_ir::ValueKind::Function(id)) = data.value(global).map(|v| v.kind)

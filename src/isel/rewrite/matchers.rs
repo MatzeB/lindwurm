@@ -290,6 +290,17 @@ pub fn direct_callee(context: &Context, op: OperationId) -> Option<&ByteString> 
     global_symbol(context, callee)
 }
 
+/// The function a call or invoke names, whose declared attributes belong to the call's ABI (the
+/// `payload` of the target in Python's `call_argument_attributes`).
+pub fn called_function(context: &Context, op: OperationId) -> Option<&ByteString> {
+    let opcode = context.try_opcode(op)?;
+    if opcode != GenericOp::Call.id() && opcode != GenericOp::Invoke.id() {
+        return None;
+    }
+    let callee = operand_value(context, *context.operation(op).operands().first()?);
+    global_symbol(context, callee)
+}
+
 /// The argument's explicit alignment, or one byte without a promise.
 pub fn argument_alignment(context: &Context, op: OperationId, index: usize) -> i64 {
     let Some(view) = call_view(context, op) else {
