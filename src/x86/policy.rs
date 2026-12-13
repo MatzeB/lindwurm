@@ -725,13 +725,15 @@ pub fn object_format(triple: &str) -> ObjectFormat {
 
 impl X86Policy {
     /// The policy for a function whose every block the profile calls cold
-    /// (`FunctionProperty::Cold`): no padding (python/doc/cold_code.md).
+    /// (`FunctionProperty::Cold`): no padding, and jump tables only where `optsize` has them
+    /// (python/doc/cold_code.md).
     pub fn cold(self) -> Self {
         Self {
             function_alignment: 1,
             loop_alignment: 1,
             small_loop_alignment: 1,
             line_runs: false,
+            jump_table_density: 0.4,
             ..self
         }
     }
