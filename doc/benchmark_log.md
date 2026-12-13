@@ -47,6 +47,64 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-13 19:25 UTC — Cold-call eviction pricing experiment parked
+
+Experiment `738f4d253` (`price-cold-call-eviction`, tested from
+`af0842041`) against frozen main `ff5b0e826`. The allocator priced
+preserving the new result in a free caller-saved register across a
+cold call against spilling the chosen resident. The experiment stays
+off main. The prepared default-on branch was `5b5f9d627`.
+
+The selected workloads used native PGO+ThinLTO on a Ryzen 9 9950X.
+Both arms passed their output checks using matching IR and training
+profiles. DynamoRIO supplied Ir. Cycles were measured on CPU 2, using
+the median of three runs at each of four placements, and the mean of
+the placement medians. A repeat of iobuf-ref used eight placements.
+The range is the minimum and maximum of the placement medians, in
+billions of cycles. The busy column shows the observed sibling
+disturbance for base and candidate.
+
+The first window found CPython gains on raytrace, deltablue and go.
+In the second window 11 of the 14 selected rows rose in cycles.
+Richards, json_loads, JPEG decode and zstd decompression all rose
+by more than 2%. Richards and zstd had recorded sibling disturbance.
+The Richards placement ranges separate, with a particularly wide base
+range. Puzzle's loss tracks extra instructions. iobuf-ref was slower
+at each of eight placements without observed sibling disturbance,
+despite executing fewer instructions. The hottest byte-writing loop
+has identical machine code at a different address. Another hot loop
+and the cleanup path have register-home changes, so placement alone
+is unproven.
+
+| Workload | Cycles delta | Ir delta | Base / experiment range (G) | Busy |
+| --- | ---: | ---: | --- | --- |
+| folly/conv-ref | +0.178% | +0.013% | 5.017–5.028 / 5.017–5.061 | 0.0% / 1.1% |
+| cpython/raytrace | -0.887% | -0.197% | 0.875–0.882 / 0.864–0.873 | 0.0% / 0.0% |
+| cpython/deltablue | -2.017% | -0.038% | 0.501–0.510 / 0.494–0.497 | 0.0% / 0.0% |
+| cpython/go | -1.203% | +0.101% | 1.125–1.129 / 1.109–1.118 | 0.0% / 0.0% |
+| folly/f14-ref | +0.083% | -0.653% | 4.328–4.334 / 4.321–4.355 | 0.0% / 0.0% |
+| folly/f14-train | -0.245% | -0.653% | 0.695–0.697 / 0.693–0.696 | 0.0% / 0.0% |
+| folly/iobuf-ref (four offsets) | +0.958% | -0.602% | 4.604–4.635 / 4.652–4.670 | 0.0% / 1.2% |
+| Misc/richards_benchmark | +8.462% | -2.706% | 1.254–1.470 / 1.511–1.534 | 3.7% / 0.0% |
+| Stanford/Puzzle | +1.109% | +1.124% | 0.090–0.090 / 0.090–0.092 | 0.0% / 0.0% |
+| imagecodecs/jpeg-decode | +2.596% | -0.272% | 1.619–1.622 / 1.658–1.667 | 0.0% / 0.0% |
+| imagecodecs/jpeg-transcode | +0.229% | -0.198% | 2.254–2.262 / 2.257–2.265 | 0.0% / 0.0% |
+| openssl/ecdh | -0.215% | +0.005% | 5.175–5.184 / 5.161–5.175 | 0.0% / 1.1% |
+| openssl/modexp | +0.303% | -0.687% | 5.725–5.821 / 5.757–5.791 | 0.0% / 0.0% |
+| openssl/rsa | +0.114% | -0.577% | 3.998–4.069 / 4.019–4.024 | 0.0% / 0.0% |
+| SPEC 462.libquantum/train.143_25 | +0.030% | +0.009% | 1.248–1.250 / 1.249–1.249 | 0.0% / 0.0% |
+| SPEC 456.hmmer/train.leng100 | -0.839% | +0.000% | 63.585–64.633 / 63.483–63.616 | 2.4% / 0.1% |
+| SPEC 445.gobmk/train.arend | +0.330% | -0.100% | 83.785–84.151 / 83.917–84.447 | 0.1% / 0.0% |
+| SPEC 445.gobmk/train.nicklas4 | +0.566% | -0.223% | 18.340–18.408 / 18.413–18.544 | 0.0% / 0.6% |
+| zstd/decompress | +2.096% | +0.033% | 16.153–16.464 / 16.539–16.600 | 3.7% / 4.3% |
+| folly/iobuf-ref (eight offsets) | +0.580% | -0.602% | 4.595–4.625 / 4.621–4.654 | 0.0% / 0.0% |
+| cpython/json_loads | +4.279% | -0.013% | 3.087–3.109 / 3.113–3.285 | 0.0% / 0.0% |
+
+The Trial-only definition-store variant `b44b2bd02` restored Puzzle's
+baseline instruction count. The early census found one effective
+choice change in Trial, and Folly, zstd and imagecodecs were identical
+to the original experiment. The variant was dropped before timing.
+
 ## 2026-12-13 Verifier asks before it checks
 
 CPU seconds in `check_function()` and of the whole `cg_test.py` run, one run

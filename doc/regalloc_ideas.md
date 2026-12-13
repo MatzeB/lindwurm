@@ -1872,3 +1872,9 @@ combined, check:
   of its own: its exchanges displace ordinary block arguments and local
   results, neither carried nor filled on entry, so keeping the caller's
   entry values in place does not cover it.
+
+## Cold-call eviction pricing
+
+Pricing a new result's preservation across cold calls saved stack
+accesses and executed instructions, but the cycle losses outweighed
+the gains in the timing checks.
