@@ -31,7 +31,6 @@ from ir.ir import Block, BlockEdgeOperand, Operation, OpOperand, Value
 from ir.ssa_construction import (
     SSAConstruct,
     ssa_read,
-    ssa_seal_predecessors,
     ssa_values,
     ssa_write,
 )
@@ -524,7 +523,7 @@ def pass_asm_goto_results(ctx: X86ISel) -> None:
             if isinstance(result.type, (FixedRegisterResult, RegisterClassResult))
         ]
         if results:
-            _pass_results(ctx, operation.block, results)
+            _pass_results(operation.block, results)
 
 
 def _argument_type(
@@ -539,8 +538,8 @@ def _argument_type(
     return argument
 
 
-def _pass_results(ctx: X86ISel, block: Block, results: list[Value]) -> None:
-    construct = SSAConstruct()
+def _pass_results(block: Block, results: list[Value]) -> None:
+    construct = SSAConstruct(sealed=True)
     source = ssa_values(construct, block)
     types: list[FixedRegisterResult | RegisterClassResult] = []
     for index, result in enumerate(results):
@@ -557,8 +556,6 @@ def _pass_results(ctx: X86ISel, block: Block, results: list[Value]) -> None:
             argument = dest.add_argument(_argument_type(types[index]))
             edge.add_operand().set(result)
             ssa_write(values, index, argument)
-    for other in ctx.function.blocks:
-        ssa_seal_predecessors(ssa_values(construct, other))
     for index, result in enumerate(results):
         for use in list(result.uses):
             if isinstance(use, BlockEdgeOperand):
