@@ -47,6 +47,40 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-13 03:59 UTC `cd6422b1c` (rebased `3222849ac`) — Cycles: joined call sites, slot sharing with cold size
+
+PGO+ThinLTO on a performance core, 3 runs at 4 offsets (2 for programs of
+4 s and more), 73 timed workloads whose assembly changes. base is
+`f58fb3540`, measured twice. "joined" is `cd6422b1c`, the 02:08 UTC entry.
+"old" is `4ef25436c`, main before slot sharing and the cold size changes, which had
+only been timed separately. Cycles against the mean of the two bases, the
+last column the second base against the first:
+
+| suite | workloads | joined | old | base again |
+|---|---:|---:|---:|---:|
+| cpython | 26 | +0.11% | +0.04% | +0.10% |
+| folly | 12 | -0.08% | -0.02% | +0.01% |
+| imagecodecs | 9 | +0.02% | -0.09% | +0.00% |
+| zstd | 4 | -0.08% | -0.07% | -0.02% |
+| 403.gcc, 445.gobmk | 9 | +0.05% | -0.07% | +0.03% |
+| Misc-C++, Shootout-C++ | 13 | -0.03% | -0.38% | +0.07% |
+| all | 73 | +0.02% | -0.08% | +0.05% |
+
+The two bases differ by 0.09% in the median, 0.59% at the 90th percentile
+and 2.05% at most (`lists1`). Workloads that move by more than 0.5%, twice
+the difference of the bases and twice the standard error over the offsets;
+"all" says that every offset lies outside those of the bases:
+
+- joined: `regex_dna` +1.36% (all), `json_dumps` +0.89%, `pickle` +0.60%,
+  `403.gcc/train.integrate` -0.75% (all), `nqueens` -1.55% (all).
+- old: `regex_dna` +2.78% (all), `pickle` +1.79% (all), `conv-train`
+  +0.69%, `varint-train` -0.55% (all), `varint-ref` -0.62% (all),
+  `jpeg-decode` -0.72% (all), `json_loads` -0.99%.
+
+`Shootout-C++/methcall` is 3.33% faster with old, at every offset, but by
+0.4% to 6.3%, so its standard error keeps it off the list. It is most of the
+C++ difference. The causes of these moves were not looked into.
+
 ## 2026-12-13 02:10 UTC on `094119d6d` — Why the tail changes of cold code cost cycles
 
 No cycles, only counts and sizes. "Both" are the two tail changes of the
@@ -94,7 +128,7 @@ text in each.
 
 Three commits on `f58fb3540`: neighbouring call-site records with one
 landing pad joined, `unreachable` without `ud2`, no frame description for
-empty functions. No cycles measured yet.
+empty functions. Cycles are in the 03:59 UTC entry.
 
 Size of the 420 units of the seven suites, plain, summed over the object
 files with every copy of a function counted:
