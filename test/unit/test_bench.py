@@ -86,6 +86,19 @@ def test_padding_goes_in_front_of_all_code(tmp_path: Path) -> None:
     assert b"# \xff\rend\n" in text
 
 
+def test_padding_moves_hot_functions(tmp_path: Path) -> None:
+    """The linker puts `.text.hot.` in front of `.text`."""
+    asm = tmp_path / "a.s"
+    asm.write_text("\t.text\nf:\n")
+    other = tmp_path / "b.s"
+    other.write_text('\t.section\t.text.hot.,"ax",@progbits\ng:\n')
+    assert bench.has_hot_section([asm, other])
+    assert not bench.has_hot_section([asm])
+    assert bench.padded(asm, 8, hot=True).read_text() == (
+        '\t.section\t.text.hot.,"ax",@progbits\n\t.skip\t8, 0xcc\n\t.text\nf:\n'
+    )
+
+
 def test_padding_without_a_text_directive(tmp_path: Path) -> None:
     asm = tmp_path / "x.s"
     asm.write_text("f:\n\tretq\n")

@@ -1588,8 +1588,9 @@ units per configuration. The cache therefore keeps it.
   its content, and the linker records no object or output path, as the
   objects' fixed names keep clang's temporary names out. The run's paths
   of the assembly are not in the key; their contents in order are.
-  `--offsets` pads the first unit's `.text`, which is other content
-  (`padded()`) and another image.
+  `--offsets` pads the first unit's `.text`, or its `.text.hot.` if any
+  unit has one, as the linker puts that in front of `.text` (`padded()`).
+  That is other content and another image.
 - **Libraries.** A library given as a file, such as the archive an
   external build made, is hashed; one given as a flag (`-lz`), the C
   library and `libm` are named by the driver and its environment, Nix's

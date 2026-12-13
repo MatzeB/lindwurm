@@ -175,8 +175,9 @@ selection; --core any disables pinning. This is not a substitute for a quiet
 machine: the disturbed note still flags sibling activity during samples.
 Small programs move by up to a quarter of
 their time with the position of their code, so `--offsets N` builds N
-variants with 0, 16, 32, ... bytes of unexecuted padding at the start of `.text`
-and averages them, taking the median of the repetitions at each offset. Of the
+variants with 0, 16, 32, ... bytes of unexecuted padding at the start of
+`.text`, or of `.text.hot.` where a profile put functions there, and averages
+them, taking the median of the repetitions at each offset. Of the
 programs in scripts/benchmarks.toml only those marked `layout_sensitive` take
 N offsets, the others one, as their cycles do not move with the position;
 `--all-offsets` gives every one N. Results are relative to the first
@@ -4496,14 +4497,26 @@ def gcc_assembly(
     return out
 
 
-def padded(asm: Path, offset: int) -> Path:
-    """`asm` with `offset` bytes nothing executes at the start of `.text`."""
+_HOT_SECTION = re.compile(rb'^\s*\.section\s+"?\.text\.hot\.', re.MULTILINE)
+
+
+def has_hot_section(asms: list[Path]) -> bool:
+    """Whether a profile put functions of the program into `.text.hot.`."""
+    return any(_HOT_SECTION.search(asm.read_bytes()) for asm in asms)
+
+
+def padded(asm: Path, offset: int, hot: bool = False) -> Path:
+    """`asm`, the first unit of a program, with `offset` bytes nothing
+    executes at the start of `.text`, or with `hot` of `.text.hot.`: the
+    linker places that in front of `.text`, so this moves both."""
     if offset == 0:
         return asm
     text = asm.read_bytes()
     match = re.search(rb"^\s*\.text\s*$", text, re.MULTILINE)
     padding = f"\t.skip\t{offset}, 0xcc\n".encode("ascii")
-    if match is None:
+    if hot:
+        text = b'\t.section\t.text.hot.,"ax",@progbits\n' + padding + text
+    elif match is None:
         text = b"\t.text\n" + padding + text
     else:
         end = match.end()
@@ -6466,11 +6479,12 @@ def measure(
         if args.all_offsets or benchmark.layout_sensitive is not False
         else 1
     )
+    hot = has_hot_section(asms)
     for index in range(offsets):
         # The first translation unit's padding moves all the code after it.
         variant = link(
             benchmark,
-            [padded(asms[0], index * PAD_STEP), *asms[1:]],
+            [padded(asms[0], index * PAD_STEP, hot), *asms[1:]],
             gcc=gcc,
             state=args.build,
         )
