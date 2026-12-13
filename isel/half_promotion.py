@@ -72,6 +72,7 @@ from llvm_ir.types import (
     VectorType,
     typ_double,
     typ_float,
+    typ_half,
 )
 from mir.arbitrary import arbitrary_state
 from mir.mioperation import MIOperationName, MIOperationProperties
@@ -668,6 +669,26 @@ def _promote_integer_conversion_intrinsic(
     return True
 
 
+def _upgrade_fp16_conversion(_ctx: RewriteContext, operation: Operation) -> bool:
+    """LLVM 21's half conversions read or return the i16 encoding."""
+    (source,) = g.call_arguments(operation)
+    result_type = g.value_type(g.result_value(operation))
+    source_type = g.value_type(source)
+    block = operation.block
+    if callee_name(operation).startswith("llvm.convert.from.fp16."):
+        if source_type != _I16 or result_type not in (typ_float, typ_double):
+            return False
+        bits = build_value(block, ops.I_BitCast, typ_half, (source,), CastProperties())
+        result = build_value(block, ops.I_FPExt, result_type, (bits,), CastProperties())
+    else:
+        if source_type not in (typ_float, typ_double) or result_type != _I16:
+            return False
+        half = build_value(block, ops.I_FPTrunc, typ_half, (source,), CastProperties())
+        result = build_value(block, ops.I_BitCast, _I16, (half,), CastProperties())
+    replace_pure(operation, result)
+    return True
+
+
 def half_promotion_rules(
     conversions: HalfConversions | None = None,
 ) -> tuple[RewriteRule[RewriteContext], ...]:
@@ -676,6 +697,10 @@ def half_promotion_rules(
     if conversions is None:
         conversions = HalfConversions()
     return (
+        RewriteRule(
+            _upgrade_fp16_conversion,
+            callee_prefixes=("llvm.convert.from.fp16.", "llvm.convert.to.fp16."),
+        ),
         RewriteRule(_promote_load, operations=(ops.I_Load,)),
         RewriteRule(_promote_store, operations=(ops.I_Store,)),
         RewriteRule(partial(_promote_fpext, conversions), operations=(ops.I_FPExt,)),

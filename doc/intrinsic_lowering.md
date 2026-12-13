@@ -72,3 +72,13 @@ forbids external calls. None of these are silently converted to libc calls.
 Choosing inline copies, thresholds, library availability and calling convention
 remains target policy. The helpers do not introduce library declarations into
 the user's module or copy intrinsic-only attributes onto the library call.
+
+## LLVM 21 intrinsic forms
+
+The reader upgrades the x86 PDEP/PEXT names to the generic intrinsics.
+The lifetime markers and masked memory lowering accept both the original
+immediate-size/alignment arguments and the newer signatures.
+Half-promotion expands `llvm.convert.from.fp16` and `llvm.convert.to.fp16`
+into casts of the i16 encoding, as LLVM's AutoUpgrade does. The fixed-vector
+legalizer lowers the signed-immediate `llvm.vector.splice` and the newer
+left/right spellings with constant offsets to shuffles.

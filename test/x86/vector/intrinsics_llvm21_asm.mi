@@ -1,0 +1,80 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare float @llvm.convert.from.fp16.f32(i16)
+declare i16 @llvm.convert.to.fp16.f32(float)
+declare <4 x i32> @llvm.vector.splice.v4i32(<4 x i32>, <4 x i32>, i32 immarg)
+declare float @decode_half(i16) #0
+declare i16 @encode_half(float) #0
+declare <4 x i32> @splice_left(<4 x i32>, <4 x i32>) #0
+declare <4 x i32> @splice_right(<4 x i32>, <4 x i32>) #0
+attributes #0 = { "target-features"="+avx2,+f16c" }
+}
+g = import generic
+func @decode_half {
+  attributes "target-features"="+avx2,+f16c"
+  ^entry(%0:state, %bits:llvm<i16>):
+    %r:llvm<float>, %1:state = g.builtin_call [callee_name="llvm.convert.from.fp16.f32", function_type=llvm<"float (i16)">] %bits, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// decode_half:
+// 	.cfi_startproc
+// 	vmovd	%edi, %xmm0
+// 	vcvtph2ps	%xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @encode_half {
+  attributes "target-features"="+avx2,+f16c"
+  ^entry(%0:state, %value:llvm<float>):
+    %r:llvm<i16>, %1:state = g.builtin_call [callee_name="llvm.convert.to.fp16.f32", function_type=llvm<"i16 (float)">] %value, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// encode_half:
+// 	.cfi_startproc
+// 	vcvtps2ph	$4, %xmm0, %xmm0
+// 	vmovd	%xmm0, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @splice_left {
+  attributes "target-features"="+avx2,+f16c"
+  ^entry(%0:state, %a:llvm<<4 x i32>>, %b:llvm<<4 x i32>>):
+    %1:llvm<i32> = g.iconst [1]
+    %r:llvm<<4 x i32>>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.vector.splice.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>, i32)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<4 x i32>>):
+}
+// ```output
+// splice_left:
+// 	.cfi_startproc
+// 	vshufps	$15, %xmm1, %xmm0, %xmm1
+// 	vshufps	$137, %xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @splice_right {
+  attributes "target-features"="+avx2,+f16c"
+  ^entry(%0:state, %a:llvm<<4 x i32>>, %b:llvm<<4 x i32>>):
+    %1:llvm<i32> = g.iconst [-1]
+    %r:llvm<<4 x i32>>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.vector.splice.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>, i32)">] %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<4 x i32>>):
+}
+// ```output
+// splice_right:
+// 	.cfi_startproc
+// 	vshufps	$15, %xmm1, %xmm0, %xmm0
+// 	vshufps	$152, %xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```

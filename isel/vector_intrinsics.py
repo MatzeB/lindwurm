@@ -49,6 +49,7 @@ from isel.calls import build_call, build_call_properties
 from isel.generic_build import (
     build_constant,
     build_iconst,
+    build_poison,
     build_undef,
     build_value,
     function_of,
@@ -577,6 +578,48 @@ def _lane_products(block: Block, name: str, a: Value, b: Value) -> tuple[Value, 
     return result, overflow
 
 
+def _fixed_vector_splice(_ctx: RewriteContext, operation: Operation) -> bool:
+    """A fixed-vector splice of a constant offset is a shuffle."""
+    typ = g.value_type(g.result_value(operation))
+    if not isinstance(typ, VectorType) or typ.scalable:
+        return False
+    first, second, offset = g.call_arguments(operation)
+    count = g.int_constant(offset)
+    if count is None:
+        return False
+    name = operation.props(BuiltinCallProperties).callee_name
+    lanes = typ.num_elements
+    if name.startswith("llvm.vector.splice.right."):
+        start = lanes - count if count >= 0 else -1
+    elif name.startswith("llvm.vector.splice.left."):
+        start = count
+    else:
+        # LLVM 21 used one intrinsic and signed offsets for both directions.
+        start = lanes + count if count < 0 else count
+    block = operation.block
+    function = function_of(block)
+    if not 0 <= start <= lanes:
+        result = build_poison(function, typ)
+    else:
+        i32 = IntegerType(32)
+        mask = build_constant(
+            function,
+            ConstantVector(
+                VectorType(i32, lanes),
+                [ConstantInt(i32, index) for index in range(start, start + lanes)],
+            ),
+        )
+        result = build_value(
+            block,
+            ops.I_ShuffleVector,
+            typ,
+            (first, second, mask),
+            MIOperationProperties(),
+        )
+    replace_pure(operation, result)
+    return True
+
+
 def _replace_by(
     _ctx: RewriteContext,
     operation: Operation,
@@ -615,6 +658,10 @@ R_VECTOR_WITH_OVERFLOW = RewriteRule(
 )
 # The expansions of this module, each under the intrinsics it expands.
 VECTOR_INTRINSIC_RULES = (
+    RewriteRule(
+        _fixed_vector_splice,
+        callee_prefixes=("llvm.vector.splice.", "llvm.experimental.vector.splice."),
+    ),
     R_ORDERED_REDUCTIONS,
     R_LAST_ACTIVE_LANE,
     R_FIRST_SET_LANE,
