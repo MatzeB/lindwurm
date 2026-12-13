@@ -1828,11 +1828,12 @@ impl Selector<'_> {
         })
     }
 
-    /// A store of a lane other than the first of a 128-bit half, of a vector only the store reads
-    /// it from, straight from the half (`vextracti128` first for the upper half of a YMM
-    /// register, `vextracti32x4` for a quarter of a ZMM one): a qword as `movhps`, and with SSE4.1
-    /// a float as `extractps $k`, an integer as `pextrb`/`pextrw`/`pextrd`/`pextrq $k` to memory.
-    /// No shift down before a `movss` or `movd`. None for other stores.
+    /// A store of a vector lane only the store reads, straight from the 128-bit half that holds it
+    /// (`vextracti128` first for the upper half of a YMM register, `vextracti32x4` for a quarter of
+    /// a ZMM one). The first lane of the half, an integer, is a `movlps` or `movd` to memory,
+    /// without a general register between. Another lane is a `movhps` as a qword, and with SSE4.1
+    /// `extractps $k` as a float and `pextrb`/`pextrw`/`pextrd $k` as an integer: no shift down
+    /// before a `movss` or `movd`. None for other stores.
     pub(super) fn select_lane_store(
         &mut self,
         store: OperationId,
@@ -1862,11 +1863,15 @@ impl Selector<'_> {
         };
         let lanes = u64::from(128 / width);
         let lane = index % lanes;
-        if lane == 0 {
-            return Ok(None);
-        }
         let floating = matches!(element, LlvmType::Float | LlvmType::Double);
-        let opcode = if width == 64 && lane == 1 {
+        let opcode = if lane == 0 {
+            match (width, floating) {
+                (32, false) => Some(MOVPDI2DImr),
+                (64, false) => Some(MOVLPSmr),
+                // A floating-point lane is its register's scalar already.
+                _ => None,
+            }
+        } else if width == 64 {
             Some(MOVHPSmr)
         } else if self.policy.features.contains(FeatureSSE41) {
             match (width, floating) {
@@ -1892,7 +1897,7 @@ impl Selector<'_> {
         let state = self.state_input(store);
         let input = self.vector_input(half);
         let mut builder = MachineBuilder::new(opcode, block).state(Input::Later(state));
-        builder = if opcode == MOVHPSmr {
+        builder = if matches!(opcode, MOVHPSmr | MOVLPSmr | MOVPDI2DImr) {
             builder.reg("src", input)
         } else {
             builder.reg("src1", input).imm("src2", i128::from(lane))

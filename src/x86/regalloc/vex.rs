@@ -23,6 +23,8 @@ pub fn vex_move(opcode: Opcode) -> Option<Opcode> {
         MOVSDmr => VMOVSDmr,
         MOVUPSmr => VMOVUPSmr,
         MOVHPSmr => VMOVHPSmr,
+        MOVLPSmr => VMOVLPSmr,
+        MOVPDI2DImr => VMOVPDI2DImr,
         MOV64toPQIrr => VMOV64toPQIrr,
         MOVPQIto64rr => VMOVPQIto64rr,
         MOVDI2PDIrr => VMOVDI2PDIrr,
