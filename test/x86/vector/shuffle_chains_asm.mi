@@ -94,7 +94,7 @@ func @interleave_12 {
 // ```output
 // interleave_12:
 // 	vmovd	%esi, %xmm0
-// 	vpshufd	$0, %xmm0, %xmm0
+// 	vpbroadcastd	%xmm0, %xmm0
 // 	vmovups	.Lconst.interleave_12.v128.00000000000000010000000000000000(%rip), %xmm1
 // 	vpblendd	$2, %xmm0, %xmm1, %xmm1
 // 	vmovups	%xmm1, (%rdi)
@@ -144,12 +144,11 @@ func @interleave_12_sse2 {
 // 	shufps	$80, %xmm0, %xmm2
 // 	shufps	$232, %xmm1, %xmm2
 // 	movups	%xmm2, (%rdi)
-// 	movups	.Lconst.interleave_12_sse2.v128.00000000ffffffffffffffff00000000(%rip), %xmm1
-// 	movups	.Lconst.interleave_12_sse2.v128.00000000000000000000000100000000(%rip), %xmm2
-// 	andps	%xmm1, %xmm2
-// 	andnps	%xmm0, %xmm1
-// 	orps	%xmm2, %xmm1
-// 	movups	%xmm1, 16(%rdi)
+// 	movups	.Lconst.interleave_12_sse2.v128.00000000000000000000000100000000(%rip), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	shufps	$156, %xmm1, %xmm2
+// 	pshufd	$120, %xmm2, %xmm2
+// 	movups	%xmm2, 16(%rdi)
 // 	movups	.Lconst.interleave_12_sse2.v128.00000001000000000000000000000001(%rip), %xmm1
 // 	shufps	$250, %xmm1, %xmm0
 // 	shufps	$132, %xmm0, %xmm1
@@ -159,10 +158,6 @@ func @interleave_12_sse2 {
 // .Lconst.interleave_12_sse2.v128.00000001000000000000000000000001:
 // 	.quad	1
 // 	.quad	4294967296
-// .section	.rodata
-// .Lconst.interleave_12_sse2.v128.00000000ffffffffffffffff00000000:
-// 	.quad	18446744069414584320
-// 	.quad	4294967295
 // .section	.rodata
 // .Lconst.interleave_12_sse2.v128.00000000000000000000000100000000:
 // 	.quad	4294967296
@@ -245,8 +240,7 @@ func @blend_dwords {
 // ```output
 // blend_dwords:
 // 	vmovups	(%rsi), %xmm0
-// 	vmovups	(%rdx), %xmm1
-// 	vpblendd	$6, %xmm1, %xmm0, %xmm0
+// 	vpblendd	$6, (%rdx), %xmm0, %xmm0
 // 	vmovups	%xmm0, (%rdi)
 // 	retq
 // ```

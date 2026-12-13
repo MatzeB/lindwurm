@@ -11,8 +11,9 @@ these emitters still select ordinary independently recognizable shuffles.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
+from typing import NamedTuple
 
 from ir.ir import Block, Operation, OperationName, OpOperand, Value, value_block
 from isel import generic_ops
@@ -83,7 +84,7 @@ from x86.isel.vector import (
     lane_index,
     vector_bits,
     zero_lane_insert,
-    zmm_permute,
+    zmm_shuffle_plan,
     zmm_subvector,
     zmm_truncation,
     zmm_unit_broadcast,
@@ -106,6 +107,19 @@ from .integer_minmax import abs_opcode, clamp_bounds, minmax_opcode, unsigned_bo
 from .integer_multiply import PMADD_INTRINSICS, qword_product_opcode
 from .integer_saturation import saturation_opcode
 from .legalize import vector_pool_entry
+from .shuffle_plan import (
+    Halves,
+    Permute,
+    Plan,
+    Source,
+    Splat,
+    Step,
+    Table,
+    dword_permutation,
+    lane_splat,
+    operands,
+    plan_shuffle,
+)
 from .vector_shifts import (
     funnel_shift_form,
     immediate_shifts,
@@ -113,15 +127,6 @@ from .vector_shifts import (
     uniform_shift_opcode,
     variable_shift_opcode,
     word_shift_multiply,
-)
-from .ymm_shuffle import (
-    Halves,
-    InLane,
-    Permute,
-    Plan,
-    Source,
-    lane_splat,
-    plan_shuffle,
 )
 
 
@@ -1190,105 +1195,44 @@ def _shuffle(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         ):
             moved = _shift(ctx, block, source, first * width // 8)
             return moved if g.is_selected(moved, ctx.function) else Forward(moved)
-    if (
-        result_bits <= 128
-        and len(mask) == typ.num_elements
-        and all(lane is None or lane % len(mask) == i for i, lane in enumerate(mask))
-    ):
-        # One blend instruction, where the target has one, before the
-        # shuffles that would take as many or more.
-        blended = _inplace_blend(ctx, block, typ, mask, a, b, single=True)
-        if blended is not None:
-            return blended
-    # Two halves put together: an unpack of their low qwords or dwords.
     half = len(mask) // 2
     if (
-        result_bits in (64, 128)
+        result_bits == 128
         and len(mask) == 2 * half
         and all(mask[i] is None or choices[i] == (a, i) for i in range(half))
         and all(
             mask[half + i] is None or choices[half + i] == (b, i) for i in range(half)
         )
     ):
-        if result_bits == 128:
-            # Two packed truncations of XMM registers, one pack of both.
-            left, right = _packed_truncation(a), _packed_truncation(b)
-            if (
-                left is not None
-                and right is not None
-                and left[1] is right[1]
-                and vector_bits(g.value_type(left[0])) == 128
-                and vector_bits(g.value_type(right[0])) == 128
-            ):
-                return _binary(ctx, block, left[1], left[0], right[0])
-        unpack = ins.I_PUNPCKLQDQrr if result_bits == 128 else ins.I_PUNPCKLDQrr
-        return _binary(ctx, block, unpack, a, b)
-    if width == 64 and len(choices) == 2:
-        (first, i), (second, j) = choices
+        # Two packed truncations of XMM registers, one pack of both.
+        left, right = _packed_truncation(a), _packed_truncation(b)
         if (
-            first is second
-            and i == j == 0
-            and X86Feature.FeatureSSE3 in ctx.policy.features
+            left is not None
+            and right is not None
+            and left[1] is right[1]
+            and vector_bits(g.value_type(left[0])) == 128
+            and vector_bits(g.value_type(right[0])) == 128
         ):
-            # Unlike SHUFPD, not tied to an input that may live on.
-            return _unary(ctx, block, ins.I_MOVDDUPrr, first)
-        return _binary(ctx, block, ins.I_SHUFPDrri, first, second, i | j << 1)
-    if width == 32 and len(choices) == 4:
-        immediate = sum(lane << (i * 2) for i, (_, lane) in enumerate(choices))
-        if all(value is choices[0][0] for value, _ in choices):
-            return _unary(ctx, block, ins.I_PSHUFDri, choices[0][0], immediate)
-        if choices[0][0] is choices[1][0] and choices[2][0] is choices[3][0]:
-            return _binary(
-                ctx, block, ins.I_SHUFPSrri, choices[0][0], choices[2][0], immediate
-            )
-        shuffled = _two_shufps(ctx, block, mask, choices)
-        if shuffled is not None:
-            return shuffled
-    if width == 16:
-        shuffled = _word_shuffle(ctx, block, mask, choices)
-        if shuffled is not None:
-            return shuffled
+            return _binary(ctx, block, left[1], left[0], right[0])
+    if width == 16 and len(defined) > 0 and len(mask) <= 8:
+        source = defined[0][1][0]
+        if g.matches(source, generic_ops.I_InsertElement) and all(
+            value is source for _, (value, _) in defined
+        ):
+            built = _scalar_word_shuffle(ctx, block, source, mask, choices)
+            if built is not None:
+                return built
+    if result_bits <= 128:
+        plan = plan_shuffle(
+            _register_mask(mask, (a, b), typ), width, ctx.policy.features
+        )
+        if plan is not None:
+            return _emit_shuffle(ctx, block, instruction, plan, (a, b))
     lanes = len(mask)
-    in_place = (
-        result_bits <= 128
-        and lanes == typ.num_elements
-        and all(lane is None or lane % lanes == i for i, lane in enumerate(mask))
-    )
-    if in_place:
-        blended = _inplace_blend(ctx, block, typ, mask, a, b)
-        if blended is not None:
-            return blended
-    # Interleaving the low or high halves of two sources: an unpack.
-    if result_bits == 128 and lanes == typ.num_elements and 2 * vector_bits(typ) == 256:
-        for high, unpacks in (
-            (
-                False,
-                (
-                    ins.I_PUNPCKLBWrr,
-                    ins.I_PUNPCKLWDrr,
-                    ins.I_PUNPCKLDQrr,
-                    ins.I_PUNPCKLQDQrr,
-                ),
-            ),
-            (
-                True,
-                (
-                    ins.I_PUNPCKHBWrr,
-                    ins.I_PUNPCKHWDrr,
-                    ins.I_PUNPCKHDQrr,
-                    ins.I_PUNPCKHQDQrr,
-                ),
-            ),
-        ):
-            base = lanes // 2 if high else 0
-            if all(
-                mask[i] is None or choices[i] == ((a, b)[i % 2], base + i // 2)
-                for i in range(lanes)
-            ):
-                unpack = unpacks[(8, 16, 32, 64).index(width)]
-                return _binary(ctx, block, unpack, a, b)
-    if X86Feature.FeatureSSSE3 in ctx.policy.features:
-        return _byte_shuffle(ctx, block, mask, choices, width, a, b)
+    if lanes == typ.num_elements and all(
+        lane is None or lane % lanes == i for i, lane in enumerate(mask)
+    ):
+        return _in_place_logic(ctx, block, width, mask, a, b)
     # Byte shifts and masks cover the remaining fixed permutations on SSE2.
     result = _bits(ctx, 0)
     mask_value = _bits(ctx, (1 << width) - 1)
@@ -1302,158 +1246,41 @@ def _shuffle(ctx: X86ISel, instruction: Operation) -> Value | Forward:
     return result
 
 
-def _two_shufps(
-    ctx: X86ISel,
-    block: Block,
-    mask: Sequence[int | None],
-    choices: list[tuple[Value, int]],
-) -> Value | None:
-    """A shuffle of four dwords from two sources where one half of the
-    result takes a lane of each and the other half lanes of one, as LLVM's
-    `lowerShuffleWithSHUFPS()`: one `shufps` puts the mixed half's two
-    lanes into a temporary, a second one takes them from there and the
-    other half from its source. Undefined lanes go with either."""
-    halves = []
-    for half in (0, 2):
-        lanes = [choices[i] for i in (half, half + 1) if mask[i] is not None]
-        halves.append(lanes)
-    mixed = [
-        h
-        for h, lanes in enumerate(halves)
-        if len(lanes) == 2 and lanes[0][0] is not lanes[1][0]
+def _register_mask(
+    mask: Sequence[int | None], inputs: tuple[Value, Value], typ: VectorType
+) -> tuple[int | None, ...]:
+    """`mask` of vectors of type `typ`, of at most 128 bits, as one of whole
+    XMM registers, the lanes above the vectors and those of an undefined
+    input undefined."""
+    count = typ.num_elements
+    lanes = 128 // element_bits(typ)
+    widened = [
+        None
+        if lane is None or g.is_undef_or_poison(inputs[lane // count])
+        else lane // count * lanes + lane % count
+        for lane in mask
     ]
-    if len(mixed) != 1:
-        return None
-    (mixed_half,) = mixed
-    other = halves[1 - mixed_half]
-    if len({v for v, _ in other}) > 1:
-        return None
-    (first, i), (second, j) = halves[mixed_half]
-    temporary = _binary(
-        ctx, block, ins.I_SHUFPSrri, first, second, i | i << 2 | j << 4 | j << 6
-    )
-    source = other[0][0] if other else first
-    picks = [choices[k][1] if mask[k] is not None else 0 for k in range(4)]
-    if mixed_half:
-        return _binary(
-            ctx,
-            block,
-            ins.I_SHUFPSrri,
-            source,
-            temporary,
-            picks[0] | picks[1] << 2 | 0 << 4 | 2 << 6,
-        )
-    return _binary(
-        ctx,
-        block,
-        ins.I_SHUFPSrri,
-        temporary,
-        source,
-        0 | 2 << 2 | picks[2] << 4 | picks[3] << 6,
-    )
+    return (*widened, *([None] * (lanes - len(mask))))
 
 
-def _inplace_blend(
+def _in_place_logic(
     ctx: X86ISel,
     block: Block,
-    typ: VectorType,
+    width: int,
     mask: Sequence[int | None],
     a: Value,
     b: Value,
-    *,
-    single: bool = False,
-) -> Value | None:
-    """A shuffle of at most 128 bits that keeps every lane in place, as LLVM's
-    `lowerShuffleAsBlend()`, at the widest lanes its mask moves together,
-    undefined lanes going either way: `vpblendd` of dwords and qwords with
-    AVX2, `blendps`/`blendpd` of floating lanes and `pblendw` of others
-    with SSE4.1, and on SSE2 the lanes of `b` under a mask and those of `a`
-    outside it, or-ed together. None for bytes with SSSE3, which `pshufb`
-    of each source does as well, its mask taken from memory, and with
-    `single` where no one instruction does it."""
-    width = element_bits(typ)
-    lanes = len(mask)
-    taken = [None if lane is None else lane >= lanes for lane in mask]
-    coarse = width
-    while coarse < 64 and _uniform_groups(taken, 2 * coarse // width):
-        coarse *= 2
-    per_group = coarse // width
-    groups = [
-        any(t for t in taken[i : i + per_group] if t is not None)
-        for i in range(0, lanes, per_group)
-    ]
-    floating = typ.element_type in (typ_float, typ_double)
-    features = ctx.policy.features
-    if coarse >= 32 and X86Feature.FeatureAVX2 in features and not floating:
-        per = coarse // 32
-        immediate = sum(
-            ((1 << per) - 1) << (i * per) for i, t in enumerate(groups) if t
-        )
-        return _binary(ctx, block, ins.I_VPBLENDDrri, a, b, immediate)
-    if coarse >= 16 and X86Feature.FeatureSSE41 in features:
-        if floating:
-            op = ins.I_BLENDPSrri if width == 32 else ins.I_BLENDPDrri
-            immediate = sum(1 << i for i, t in enumerate(taken) if t)
-        else:
-            op = ins.I_PBLENDWrri
-            per = coarse // 16
-            immediate = sum(
-                ((1 << per) - 1) << (i * per) for i, t in enumerate(groups) if t
-            )
-        return _binary(ctx, block, op, a, b, immediate)
-    if single or (coarse == 8 and X86Feature.FeatureSSSE3 in features):
-        return None
-    select = sum(((1 << width) - 1) << (i * width) for i, t in enumerate(taken) if t)
+) -> Value:
+    """A shuffle that keeps every lane in place, on SSE2: the lanes of `b`
+    under a mask and those of `a` outside it, or-ed together."""
+    select = sum(
+        ((1 << width) - 1) << (i * width)
+        for i, lane in enumerate(mask)
+        if lane is not None and lane >= len(mask)
+    )
     kept = _binary(ctx, block, ins.I_ANDNPSrr, _bits(ctx, select), a)
     moved = _binary(ctx, block, ins.I_ANDPSrr, b, _bits(ctx, select))
     return _binary(ctx, block, ins.I_ORPSrr, kept, moved)
-
-
-def _uniform_groups(taken: Sequence[bool | None], size: int) -> bool:
-    """Whether each group of `size` lanes takes all its defined lanes from
-    the same source."""
-    return all(
-        len({t for t in taken[i : i + size] if t is not None}) <= 1
-        for i in range(0, len(taken), size)
-    )
-
-
-def _word_shuffle(
-    ctx: X86ISel,
-    block: Block,
-    mask: tuple[int | None, ...],
-    choices: list[tuple[Value, int]],
-) -> Value | None:
-    """Permute one four-word half, retaining every defined lane of the other."""
-    defined = [(i, choices[i]) for i, lane in enumerate(mask) if lane is not None]
-    if not defined or len(mask) > 8:
-        return None
-    source = defined[0][1][0]
-    if any(value is not source for _, (value, _) in defined):
-        return None
-    if g.matches(source, generic_ops.I_InsertElement):
-        built = _scalar_word_shuffle(ctx, block, source, mask, choices)
-        if built is not None:
-            return built
-    for start, opcode in ((0, ins.I_PSHUFLWri), (4, ins.I_PSHUFHWri)):
-        if start and len(mask) != 8:
-            continue
-        if not all(
-            (start <= lane < start + 4) if start <= i < start + 4 else lane == i
-            for i, (_, lane) in defined
-        ):
-            continue
-        immediate = sum(
-            (
-                choices[i][1] - start
-                if i < len(mask) and mask[i] is not None
-                else i - start
-            )
-            << (2 * (i - start))
-            for i in range(start, start + 4)
-        )
-        return _unary(ctx, block, opcode, source, immediate)
-    return None
 
 
 def _scalar_word_shuffle(
@@ -1543,11 +1370,9 @@ def _ymm_shuffle(
             else lane
             for lane in mask
         )
-        plan = plan_shuffle(mask, element_bits(typ))
+        plan = plan_shuffle(mask, element_bits(typ), ctx.policy.features)
         if plan is not None:
-            floating = typ.element_type in (typ_float, typ_double)
-            result = _emit_plan(ctx, block, plan, (a, b), floating, {})
-            return result if g.is_selected(result, ctx.function) else Forward(result)
+            return _emit_shuffle(ctx, block, instruction, plan, (a, b))
     if (
         source_bits == 256
         and result_bits == 128
@@ -1620,115 +1445,392 @@ def _quarter(ctx: X86ISel, block: Block, value: Value, offset: int) -> Value:
     return add_reg_res(shift, op.RES_dst)
 
 
-def _ymm_instruction(
-    ctx: X86ISel,
-    block: Block,
-    op: MIOperationName,
-    operands: list[Value],
-    immediate: int | None = None,
-) -> Value:
-    """`op` of `operands`, selected already or not, with `immediate` as the
-    operand after them."""
-    properties = (
-        None
-        if immediate is None
-        else op.properties_type(**{f"src{len(operands) + 1}": immediate})
-    )
-    operation = new_mi_operation(op, block, properties)
-    for number, value in enumerate(operands, 1):
-        _reg_op(ctx, operation, getattr(op, f"OP_src{number}"), value)
-    return add_reg_res(operation, op.RES_dst)
+class _StepForm(NamedTuple):
+    """The 128-bit instructions of a step of x86/isel/shuffle_plan.py: its
+    register and memory form (`vector_form()` gives the wider ones), and
+    those of the floating-point domain where it has them."""
+
+    register: MIOperationName
+    memory: MIOperationName
+    floating: tuple[MIOperationName, MIOperationName] | None = None
 
 
-# `InLane` steps of x86/isel/ymm_shuffle.py by their name.
-_IN_LANE_OPS = {
-    "shufpd": ins.I_VSHUFPDYrri,
-    "shufps": ins.I_VSHUFPSYrri,
-    "punpckldq": ins.I_VPUNPCKLDQYrr,
-    "punpckhdq": ins.I_VPUNPCKHDQYrr,
-    "palignr": ins.I_VPALIGNRYrri,
-    "blend": ins.I_VPBLENDDYrri,
+# The steps that are one instruction of two registers, in their order.
+_STEP_FORMS = {
+    "punpcklbw": _StepForm(ins.I_PUNPCKLBWrr, ins.I_PUNPCKLBWrm),
+    "punpckhbw": _StepForm(ins.I_PUNPCKHBWrr, ins.I_PUNPCKHBWrm),
+    "punpcklwd": _StepForm(ins.I_PUNPCKLWDrr, ins.I_PUNPCKLWDrm),
+    "punpckhwd": _StepForm(ins.I_PUNPCKHWDrr, ins.I_PUNPCKHWDrm),
+    "punpckldq": _StepForm(
+        ins.I_PUNPCKLDQrr, ins.I_PUNPCKLDQrm, (ins.I_UNPCKLPSrr, ins.I_UNPCKLPSrm)
+    ),
+    "punpckhdq": _StepForm(
+        ins.I_PUNPCKHDQrr, ins.I_PUNPCKHDQrm, (ins.I_UNPCKHPSrr, ins.I_UNPCKHPSrm)
+    ),
+    "punpcklqdq": _StepForm(
+        ins.I_PUNPCKLQDQrr, ins.I_PUNPCKLQDQrm, (ins.I_UNPCKLPDrr, ins.I_UNPCKLPDrm)
+    ),
+    "punpckhqdq": _StepForm(
+        ins.I_PUNPCKHQDQrr, ins.I_PUNPCKHQDQrm, (ins.I_UNPCKHPDrr, ins.I_UNPCKHPDrm)
+    ),
+}
+
+# Those with an immediate after them.
+_IMMEDIATE_STEP_FORMS = {
+    "shufps": _StepForm(ins.I_SHUFPSrri, ins.I_SHUFPSrmi),
+    "shufpd": _StepForm(ins.I_SHUFPDrri, ins.I_SHUFPDrmi),
+    "palignr": _StepForm(ins.I_PALIGNRrri, ins.I_PALIGNRrmi),
+    "pblendw": _StepForm(ins.I_PBLENDWrri, ins.I_PBLENDWrmi),
+    "blend": _StepForm(
+        ins.I_VPBLENDDrri, ins.I_VPBLENDDrmi, (ins.I_BLENDPSrri, ins.I_BLENDPSrmi)
+    ),
+}
+
+# Those of one register and an immediate.
+_UNARY_STEP_FORMS = {
+    "pshufd": _StepForm(
+        ins.I_PSHUFDri, ins.I_PSHUFDmi, (ins.I_VPERMILPSri, ins.I_VPERMILPSmi)
+    ),
+    "pshuflw": _StepForm(ins.I_PSHUFLWri, ins.I_PSHUFLWmi),
+    "pshufhw": _StepForm(ins.I_PSHUFHWri, ins.I_PSHUFHWmi),
+}
+
+# Splats by the lane's width: integer and floating, register and memory.
+_SPLATS = {
+    8: ("VPBROADCASTB", "VPBROADCASTB"),
+    16: ("VPBROADCASTW", "VPBROADCASTW"),
+    32: ("VPBROADCASTD", "VBROADCASTSS"),
+    64: ("VPBROADCASTQ", "VBROADCASTSD"),
 }
 
 
-def _emit_plan(
+def _emit_shuffle(
     ctx: X86ISel,
     block: Block,
+    instruction: Operation,
     plan: Plan,
     inputs: tuple[Value, Value],
-    floating: bool,
-    done: dict[Plan, Value],
-) -> Value:
-    """The instructions of a shuffle `plan` (x86/isel/ymm_shuffle.py) of
-    `inputs`, each step once (`done`); `floating` picks the forms of the
-    floating-point domain for the permutes."""
-    if isinstance(plan, Source):
-        return inputs[plan.index]
-    known = done.get(plan)
-    if known is not None:
+) -> Value | Forward:
+    """The instructions of `plan` for the shuffle `instruction` of `inputs`."""
+    typ = g.value_type(inputs[0])
+    assert isinstance(typ, VectorType)
+    reads = [0, 0]
+    pending, seen = [plan], {plan}
+    while pending:
+        step = pending.pop()
+        sources = operands(step)
+        if isinstance(step, Step) and dword_permutation(step) is not None:
+            sources = sources[:1]
+        for operand in sources:
+            if isinstance(operand, Source):
+                reads[operand.index] += 1
+            elif operand not in seen:
+                seen.add(operand)
+                pending.append(operand)
+    whole = vector_bits(typ) == _register_bits(ctx)
+    emitter = _PlanEmitter(
+        ctx,
+        block,
+        instruction,
+        inputs,
+        typ.element_type in (typ_float, typ_double),
+        tuple(whole and count == 1 for count in reads),
+    )
+    result = emitter.emit(plan)
+    return result if g.is_selected(result, ctx.function) else Forward(result)
+
+
+@dataclass(slots=True)
+class _PlanEmitter:
+    """The instructions of a shuffle plan (x86/isel/shuffle_plan.py) of
+    `inputs`, each step once (`done`), in the registers `ctx` is selecting
+    for. `floating` picks the forms of the floating-point domain. An input
+    that one instruction of the plan reads as its last operand (`foldable`)
+    and that is a load comes from memory."""
+
+    ctx: X86ISel
+    block: Block
+    instruction: Operation
+    inputs: tuple[Value, Value]
+    floating: bool
+    foldable: tuple[bool, ...]
+    done: dict[Plan, Value] = field(default_factory=dict)
+
+    def emit(self, plan: Plan) -> Value:
+        if isinstance(plan, Source):
+            return self.inputs[plan.index]
+        known = self.done.get(plan)
+        if known is None:
+            known = self.done[plan] = self._emit(plan)
         return known
-    result: Value
-    if isinstance(plan, Halves):
-        first = _emit_plan(ctx, block, plan.first, inputs, floating, done)
-        second = (
-            first
-            if all(half is None or half < 2 for half in plan.halves)
-            else _emit_plan(ctx, block, plan.second, inputs, floating, done)
-        )
-        # Bit 3 of each selector zeroes its half.
-        low, high = (8 if half is None else half for half in plan.halves)
-        op = ins.I_VPERM2F128rri if floating else ins.I_VPERM2I128rri
-        result = _ymm_instruction(ctx, block, op, [first, second], low | high << 4)
-    elif isinstance(plan, Permute):
-        source = _emit_plan(ctx, block, plan.source, inputs, floating, done)
-        lanes = [k if lane is None else lane for k, lane in enumerate(plan.lanes)]
-        if plan.width == 64:
-            op = ins.I_VPERMPDYri if floating else ins.I_VPERMQYri
-            immediate = sum((lane & 3) << (2 * k) for k, lane in enumerate(lanes))
-            result = _ymm_instruction(ctx, block, op, [source], immediate)
-        else:
-            indices = constant_bits(
-                ctx, sum((lane & 7) << (32 * k) for k, lane in enumerate(lanes)), 256
+
+    def _emit(self, plan: Plan) -> Value:
+        ctx = self.ctx
+        if isinstance(plan, Halves):
+            # Bit 3 of each selector zeroes its half.
+            low, high = (8 if half is None else half for half in plan.halves)
+            forms = (
+                (ins.I_VPERM2F128rri, ins.I_VPERM2F128rmi)
+                if self.floating
+                else (ins.I_VPERM2I128rri, ins.I_VPERM2I128rmi)
             )
-            op = ins.I_VPERMPSYrr if floating else ins.I_VPERMDYrr
-            result = _ymm_instruction(ctx, block, op, [indices, source])
-    else:
-        assert isinstance(plan, InLane)
-        first = _emit_plan(ctx, block, plan.first, inputs, floating, done)
-        second = _emit_plan(ctx, block, plan.second, inputs, floating, done)
-        if plan.op == "pshufd":
-            result = _ymm_instruction(
-                ctx, block, ins.I_VPSHUFDYri, [first], plan.immediate
-            )
-        elif plan.op in ("pshufb", "pshufb_or"):
-            result = _ymm_instruction(
-                ctx,
-                block,
-                ins.I_VPSHUFBYrr,
-                [first, constant_bits(ctx, plan.immediate, 256)],
-            )
-            if plan.op == "pshufb_or":
-                other = _ymm_instruction(
-                    ctx,
-                    block,
-                    ins.I_VPSHUFBYrr,
-                    [second, constant_bits(ctx, plan.extra[0], 256)],
+            first, second = plan.first, plan.second
+            if self._loads(first) and not self._loads(second):
+                first, second = second, first
+                low, high = (half if half == 8 else half ^ 2 for half in (low, high))
+            return self.instruction_of(forms, [first, second], low | high << 4)
+        if isinstance(plan, Permute):
+            lanes = [k if lane is None else lane for k, lane in enumerate(plan.lanes)]
+            if plan.width == 64:
+                letter = "PD" if self.floating else "Q"
+                kind = "Z" if ctx.zmm else "Y"
+                immediate = sum(
+                    (lane & 3) << (2 * k) for k, lane in enumerate(lanes[:4])
                 )
-                result = _ymm_instruction(ctx, block, ins.I_VPORYrr, [result, other])
-        elif plan.op == "shuffled_blend":
-            shuffled = [
-                _ymm_instruction(ctx, block, ins.I_VPSHUFDYri, [value], immediate)
-                for value, immediate in zip((first, second), plan.extra, strict=True)
-            ]
-            result = _ymm_instruction(
-                ctx, block, ins.I_VPBLENDDYrri, shuffled, plan.immediate
+                return self.instruction_of(
+                    _form_pair(f"VPERM{letter}{kind}", "ri", "mi"),
+                    [plan.source],
+                    immediate,
+                )
+            indices = _lane_bits(
+                ctx, sum((lane & 7) << (32 * k) for k, lane in enumerate(lanes))
             )
+            return self.instruction_of(
+                _form_pair("VPERMPSY" if self.floating else "VPERMDY", "rr", "rm"),
+                [indices, plan.source],
+            )
+        if isinstance(plan, Table):
+            return self._table(plan)
+        if isinstance(plan, Splat):
+            return self._splat(plan)
+        assert isinstance(plan, Step)
+        return self._step(plan)
+
+    def _table(self, plan: Table) -> Value:
+        """The lanes `plan` names, undefined ones in place, by the vector of
+        their indices: `vpermb`, `vpermw`, `vpermd` or `vpermq` of one
+        register, `vpermt2b`, ..., `vpermt2q` of two, the `ps` and `pd`
+        forms for floating-point lanes."""
+        ctx = self.ctx
+        count = len(plan.lanes)
+        first, second = plan.first, plan.second
+        swap = 0
+        if second is not None and not self._loads(second) and self._loads(first):
+            first, second, swap = second, first, count
+        span = count if second is None else 2 * count
+        indices = _lane_bits(
+            ctx,
+            sum(
+                ((k if lane is None else lane ^ swap) % span) << (plan.width * k)
+                for k, lane in enumerate(plan.lanes)
+            ),
+        )
+        letter = {8: "B", 16: "W", 32: "D", 64: "Q"}[plan.width]
+        if self.floating:
+            letter = "PS" if plan.width == 32 else "PD"
+        kind = "Z" if ctx.zmm else "Z256" if ctx.ymm else "Z128"
+        if second is None:
+            forms = _form_pair(f"VPERM{letter}{kind}", "rr", "rm")
+            return self.instruction_of(forms, [indices, first])
+        forms = _form_pair(f"VPERMT2{letter}{kind}", "rr", "rm")
+        return self.instruction_of(forms, [first, indices, second])
+
+    def _splat(self, plan: Splat) -> Value:
+        ctx = self.ctx
+        if plan.width == 64 and not (ctx.ymm or ctx.zmm):
+            return self.instruction_of(
+                (ins.I_MOVDDUPrr, ins.I_MOVDDUPrm), [plan.source]
+            )
+        kind = "Z" if ctx.zmm else "Y" if ctx.ymm else ""
+        name = _SPLATS[plan.width][self.floating] + kind
+        result = self.instruction_of(_form_pair(name, "rr", "rm"), [plan.source])
+        operation = result.owner
+        assert isinstance(operation, Operation)
+        if operation.name is getattr(ins, f"I_{name}rr") and kind:
+            # The XMM register at the bottom of the source.
+            constraint = operand_constraints(operation)[0]
+            assert isinstance(constraint, RegisterClassOperand)
+            constraint.register_class = CLS_VR512 if ctx.zmm else CLS_VR256
+            constraint.subregister_index = X86SubReg.sub_xmm
+        return result
+
+    def _step(self, plan: Step) -> Value:
+        ctx = self.ctx
+        op, first, second = plan.op, plan.first, plan.second
+        immediate = plan.immediate
+        size = _register_bits(ctx)
+        if (
+            op == "punpcklqdq"
+            and first == second
+            and self.floating
+            and size == 128
+            and X86Feature.FeatureSSE3 in ctx.policy.features
+        ):
+            # Its operand is not tied, unlike that of `unpcklpd`.
+            return self.instruction_of((ins.I_MOVDDUPrr, ins.I_MOVDDUPrm), [first])
+        dwords = dword_permutation(plan)
+        if dwords is not None and (
+            self._loads(first)
+            # Without VEX the step ties its first operand.
+            or (not self.floating and X86Feature.FeatureAVX not in ctx.policy.features)
+        ):
+            return self._form(_UNARY_STEP_FORMS["pshufd"], [first], dwords)
+        form = _STEP_FORMS.get(op)
+        if form is not None:
+            return self._form(form, [first, second])
+        if (
+            op == "pshufd"
+            and self.floating
+            and X86Feature.FeatureAVX in ctx.policy.features
+            and not self._loads(first)
+        ):
+            # Shorter than `vpermilps`, whose memory form has one operand.
+            form = _IMMEDIATE_STEP_FORMS["shufps"]
+            return self._form(form, [first, first], immediate)
+        form = _UNARY_STEP_FORMS.get(op)
+        if form is not None:
+            return self._form(form, [first], immediate)
+        if (
+            op in ("blend", "pblendw")
+            and self._loads(first)
+            and not self._loads(second)
+        ):
+            first, second = second, first
+            immediate ^= (1 << (size // 32)) - 1 if op == "blend" else 0xFF
+        if op == "pblendw" and self.floating:
+            # Whole dwords; the immediate of `blendps` does not repeat.
+            dwords = sum((immediate >> (2 * k) & 1) << k for k in range(4))
+            immediate = sum(dwords << shift for shift in range(0, size // 32, 4))
+            forms = (ins.I_BLENDPSrri, ins.I_BLENDPSrmi)
+            return self._vector_op(forms, [first, second], immediate)
+        form = _IMMEDIATE_STEP_FORMS.get(op)
+        if form is not None:
+            return self._form(form, [first, second], immediate)
+        if op == "insertps":
+            # From memory it reads one dword, not a lane of 16 bytes.
+            into, lane = self.emit(first), self.emit(second)
+            return _binary(ctx, self.block, ins.I_INSERTPSrri, into, lane, immediate)
+        if op == "align":
+            kind = "Z" if ctx.zmm else "Z256"
+            name = "VALIGND"
+            if not immediate % 2:
+                name, immediate = "VALIGNQ", immediate // 2
+            forms = _form_pair(f"{name}{kind}", "rri", "rmi")
+            return self.instruction_of(forms, [first, second], immediate)
+        if op == "shuf128":
+            letter = "F" if self.floating else "I"
+            forms = _form_pair(f"VSHUF{letter}64X2Z", "rri", "rmi")
+            return self.instruction_of(forms, [first, second], immediate)
+        if op == "permilps":
+            control = _lane_bits(ctx, plan.control)
+            return _binary(
+                ctx, self.block, ins.I_VPERMILPSrr, self.emit(first), control
+            )
+        if op == "select":
+            return self._select(first, second, plan.control)
+        assert op in ("pshufb", "pshufb_or"), op
+        control = _lane_bits(ctx, plan.control)
+        result = _binary(ctx, self.block, ins.I_PSHUFBrr, self.emit(first), control)
+        if op == "pshufb_or":
+            control = _lane_bits(ctx, immediate)
+            other = _binary(ctx, self.block, ins.I_PSHUFBrr, self.emit(second), control)
+            result = _binary(ctx, self.block, ins.I_PORrr, result, other)
+        return result
+
+    def _select(self, first: Plan, second: Plan, control: int) -> Value:
+        """The bits of `second` where `control` has them set, else those of
+        `first`: `vpternlogq`, or `vpblendvb` without AVX-512VL."""
+        ctx = self.ctx
+        size = _register_bits(ctx)
+        if not ctx.zmm and X86Feature.FeatureVLX not in ctx.policy.features:
+            op = ins.I_VPBLENDVBYrrr if ctx.ymm else ins.I_VPBLENDVBrrr
+            return self.instruction_of(
+                (op, None), [first, second, _lane_bits(ctx, control)]
+            )
+        if self._loads(first) and not self._loads(second):
+            first, second = second, first
+            control ^= (1 << size) - 1
+        kind = "Z" if ctx.zmm else "Z256" if ctx.ymm else "Z128"
+        return self.instruction_of(
+            _form_pair(f"VPTERNLOGQ{kind}", "rri", "rmi"),
+            [first, _lane_bits(ctx, control), second],
+            0xB8,
+        )
+
+    def _form(
+        self, form: _StepForm, plans: list[Plan | Value], immediate: int | None = None
+    ) -> Value:
+        forms = (form.register, form.memory)
+        if self.floating and form.floating is not None:
+            avx = X86Feature.FeatureAVX in self.ctx.policy.features
+            if avx or form.floating[0] is not ins.I_VPERMILPSri:
+                forms = form.floating
+        return self._vector_op(forms, plans, immediate)
+
+    def _vector_op(
+        self,
+        forms: tuple[MIOperationName, MIOperationName],
+        plans: list[Plan | Value],
+        immediate: int | None = None,
+    ) -> Value:
+        register, memory = (vector_form(self.ctx, op) for op in forms)
+        return self.instruction_of((register, memory), plans, immediate)
+
+    def _loads(self, plan: Plan) -> bool:
+        return self._load(plan) is not None
+
+    def _load(self, plan: Plan) -> tuple[Operation, AddressMatch] | None:
+        """The load that the last operand `plan` of an instruction can be."""
+        if not isinstance(plan, Source) or not self.foldable[plan.index]:
+            return None
+        return _foldable_load(
+            self.ctx, self.inputs[plan.index], hoist_consumer=self.instruction
+        )
+
+    def instruction_of(
+        self,
+        forms: tuple[MIOperationName, MIOperationName | None],
+        plans: Sequence[Plan | Value],
+        immediate: int | None = None,
+    ) -> Value:
+        """The register form of `forms` with the values of `plans` and then
+        `immediate`, or the memory form where the last one is a load that
+        folds."""
+        ctx = self.ctx
+        *others, last = plans
+        registers = [p if isinstance(p, Value) else self.emit(p) for p in others]
+        op, memory = forms
+        match = None if memory is None or isinstance(last, Value) else self._load(last)
+        if match is None:
+            registers.append(last if isinstance(last, Value) else self.emit(last))
         else:
-            op = _IN_LANE_OPS[plan.op]
-            immediate = None if plan.op.startswith("punpck") else plan.immediate
-            result = _ymm_instruction(ctx, block, op, [first, second], immediate)
-    done[plan] = result
-    return result
+            assert memory is not None
+            op = memory
+        properties = (
+            None
+            if immediate is None
+            else op.properties_type(**{f"src{len(plans) + 1}": immediate})
+        )
+        operation = new_mi_operation(op, self.block, properties)
+        if match is not None:
+            load, address = match
+            state = isel._state_input(ctx, load)
+            isel._isel_state_op(ctx, operation, op.OP_state, state)
+        unnumbered = hasattr(op, "OP_src")
+        for number, value in enumerate(registers, 1):
+            spec = op.OP_src if unnumbered else getattr(op, f"OP_src{number}")
+            _reg_op(ctx, operation, spec, value)
+        if match is not None:
+            spec = op.OP_src if unnumbered else getattr(op, f"OP_src{len(plans)}")
+            isel._isel_address_op(ctx, operation, spec, address)
+            isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
+        return add_reg_res(operation, op.RES_dst)
+
+
+def _form_pair(
+    name: str, register: str, memory: str
+) -> tuple[MIOperationName, MIOperationName]:
+    return getattr(ins, f"I_{name}{register}"), getattr(ins, f"I_{name}{memory}")
 
 
 def select_lane_store(ctx: X86ISel, store: Operation) -> Value | None:
@@ -1802,7 +1904,7 @@ def _zmm_shuffle(
     a: Value,
     b: Value,
     mask: tuple[int | None, ...],
-) -> Value:
+) -> Value | Forward:
     """The shuffles of 512-bit vectors that vector legalization lets
     through (`_zmm_operation()` in x86/isel/vector_legalize.py): broadcasts
     of a scalar, two 256-bit vectors joined (`vinserti64x4 $1`, the lower
@@ -1811,7 +1913,7 @@ def _zmm_shuffle(
     (`zmm_zero_upper()`), every second, fourth or eighth lane kept by a
     truncation of wider lanes (`zmm_truncation()`), the start of a narrow
     vector repeated (`zmm_unit_broadcast()`) and the lanes of one or two
-    vectors put anywhere in the result (`zmm_permute()`)."""
+    vectors that `zmm_shuffle_plan()` has a plan for."""
     typ = g.value_type(a)
     assert isinstance(typ, VectorType)
     if (
@@ -1843,12 +1945,8 @@ def _zmm_shuffle(
         narrow = letter[element_bits(typ)]
         return _unary(ctx, block, getattr(ins, f"I_VPMOV{letter[wide]}{narrow}Zrr"), a)
     first = zmm_subvector(instruction)
-    if (
-        first is None
-        and (width := zmm_permute(instruction, ctx.policy.features)) is not None
-    ):
-        floating = not isinstance(typ.element_type, IntegerType)
-        return _permute_zmm(ctx, block, (a, b), mask, width, floating=floating)
+    if first is None and (plan := zmm_shuffle_plan(instruction, ctx.policy.features)):
+        return _emit_shuffle(ctx, block, instruction, plan, (a, b))
     if first == ZMM_JOIN:
         op = ins.I_VINSERTI64X4Zrri
         operation = new_mi_operation(op, block, op.properties_type(src3=1))
@@ -1883,49 +1981,6 @@ def _zmm_shuffle(
         return _shift(ctx, block, quarter, first % part * width // 8)
     finally:
         ctx.ymm, ctx.zmm = outer
-
-
-_PERMUTES = {8: "B", 16: "W", 32: "D", 64: "Q"}
-
-
-def _permute_zmm(
-    ctx: X86ISel,
-    block: Block,
-    sources: tuple[Value, Value],
-    mask: tuple[int | None, ...],
-    width: int,
-    *,
-    floating: bool,
-) -> Value:
-    """The `width`-bit lanes of the 512-bit `sources` in the order `mask`
-    names, undefined lanes in place, with the lane indices from a constant:
-    `vpermb`, `vpermw`, `vpermd` or `vpermq` where the mask reads only the
-    first source, `vpermt2b`, ..., `vpermt2q` where it reads both, the `ps`
-    and `pd` forms for floating-point lanes."""
-    lanes = 512 // width
-    two = any(lane is not None and lane >= lanes for lane in mask)
-    span = 2 * lanes if two else lanes
-    indices = constant_bits(
-        ctx,
-        sum(
-            ((k if lane is None else lane) % span) << (width * k)
-            for k, lane in enumerate(mask)
-        ),
-        512,
-    )
-    kind = ("PS" if width == 32 else "PD") if floating else _PERMUTES[width]
-    if two:
-        op = getattr(ins, f"I_VPERMT2{kind}Zrr")
-        operation = new_mi_operation(op, block)
-        _reg_op(ctx, operation, op.OP_src1, sources[0])
-        add_reg_op(operation, op.OP_src2, indices)
-        _reg_op(ctx, operation, op.OP_src3, sources[1])
-    else:
-        op = getattr(ins, f"I_VPERM{kind}Zrr")
-        operation = new_mi_operation(op, block)
-        add_reg_op(operation, op.OP_src1, indices)
-        _reg_op(ctx, operation, op.OP_src2, sources[0])
-    return add_reg_res(operation, op.RES_dst)
 
 
 def _zero_upper_zmm(ctx: X86ISel, block: Block, value: Value, kept: int) -> Value:
@@ -2194,37 +2249,6 @@ def _displaced(match: AddressMatch, offset: int) -> AddressMatch | None:
         match.scale,
         match.segment,
     )
-
-
-def _byte_shuffle(
-    ctx: X86ISel,
-    block: Block,
-    mask: tuple[int | None, ...],
-    choices: list[tuple[Value, int]],
-    width: int,
-    a: Value,
-    b: Value,
-) -> Value:
-    """Any shuffle with SSSE3: a `pshufb` of each source with a constant
-    that picks its bytes and zeroes the others (bit 7), or-ed together."""
-    size = width // 8
-    picks: dict[Value, list[int]] = {a: [0x80] * 16, b: [0x80] * 16}
-    for i, (source, lane) in enumerate(choices):
-        if mask[i] is None:
-            continue
-        for k in range(size):
-            picks[source][i * size + k] = lane * size + k
-    result: Value | None = None
-    for source in dict.fromkeys((a, b)):
-        selection = picks[source]
-        if all(byte == 0x80 for byte in selection):
-            continue
-        constant = _bits(ctx, sum(byte << (8 * i) for i, byte in enumerate(selection)))
-        part = _binary(ctx, block, ins.I_PSHUFBrr, source, constant)
-        result = (
-            part if result is None else _binary(ctx, block, ins.I_ORPSrr, result, part)
-        )
-    return result if result is not None else _bits(ctx, 0)
 
 
 def _sign(ctx: X86ISel, block: Block, value: Value, *, absolute: bool) -> Value:

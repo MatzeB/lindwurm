@@ -465,38 +465,19 @@ func @reduce_smin_8i16 {
 // ```output
 // func @reduce_smin_8i16 {
 //   attributes "target-features"=""
-//   constant_pool {
-//     @const.reduce_smin_8i16.v128.0000000000000000000000000000ffff = private unnamed_addr constant <2 x i64> <i64 65535, i64 0>, align 16
-//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state, %10:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
-//     %11:x.vr128 = x.V_SET0
-//     %12:x.vr128 = x.PSRLDQri [8] %10:x.vr128
-//     %13:state = g.arbitrary_state
-//     %14:state, %15:x.vr128 = x.MOVUPSrm [@const.reduce_smin_8i16.v128.0000000000000000000000000000ffff@RIPREL] %13:state
-//     %16:x.vr128 = x.ANDPSrr %12:x.vr128, %15:x.vr128
-//     %17:x.vr128 = x.ORPSrr %11:x.vr128, %16:x.vr128
-//     %18:x.vr128 = x.PSRLDQri [10] %10:x.vr128
-//     %19:x.vr128 = x.ANDPSrr %18:x.vr128, %15:x.vr128
-//     %20:x.vr128 = x.PSLLDQri [2] %19:x.vr128
-//     %21:x.vr128 = x.ORPSrr %17:x.vr128, %20:x.vr128
-//     %22:x.vr128 = x.PSRLDQri [12] %10:x.vr128
-//     %23:x.vr128 = x.ANDPSrr %22:x.vr128, %15:x.vr128
-//     %24:x.vr128 = x.PSLLDQri [4] %23:x.vr128
-//     %25:x.vr128 = x.ORPSrr %21:x.vr128, %24:x.vr128
-//     %26:x.vr128 = x.PSRLDQri [14] %10:x.vr128
-//     %27:x.vr128 = x.ANDPSrr %26:x.vr128, %15:x.vr128
-//     %28:x.vr128 = x.PSLLDQri [6] %27:x.vr128
-//     %29:x.vr128 = x.ORPSrr %25:x.vr128, %28:x.vr128
-//     %30:x.vr128 = x.PMINSWrr %10:x.vr128, %29:x.vr128
-//     %31:x.vr128 = x.PSHUFLWri [238] %30:x.vr128
-//     %32:x.vr128 = x.PMINSWrr %30:x.vr128, %31:x.vr128
-//     %33:x.vr128 = x.PSHUFLWri [229] %32:x.vr128
-//     %34:x.vr128 = x.PMINSWrr %32:x.vr128, %33:x.vr128
-//     %35:x.gr64<sub_32bit> = x.MOVPDI2DIrr %34:x.vr128
+//     %11:x.vr128 = x.PSHUFDri [238] %10:x.vr128
+//     %12:x.vr128 = x.PMINSWrr %10:x.vr128, %11:x.vr128
+//     %13:x.vr128 = x.PSHUFDri [229] %12:x.vr128
+//     %14:x.vr128 = x.PMINSWrr %12:x.vr128, %13:x.vr128
+//     %15:x.vr128 = x.PSHUFLWri [229] %14:x.vr128
+//     %16:x.vr128 = x.PMINSWrr %14:x.vr128, %15:x.vr128
+//     %17:x.gr64<sub_32bit> = x.MOVPDI2DIrr %16:x.vr128
+//     %18:state = g.arbitrary_state
 //     x.RET64
-//     > ^exit %9, %35, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%36:state, %37:x.rax, %38:x.rsp, %39:x.rbx, %40:x.rbp, %41:x.r12, %42:x.r13, %43:x.r14, %44:x.r15):
+//     > ^exit %9, %17, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%19:state, %20:x.rax, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
 // }
 // ```
 data {
@@ -535,9 +516,9 @@ func @reduce_smax_8i32 {
 //     %11:state, %12:x.vr128 = x.VMOVUPSrm [16(#1)] %0:state, %1:x.gr64
 //     %13:state = g.state_join %9:state, %11:state
 //     %14:x.vr128 = x.VPMAXSDrr %10:x.vr128, %12:x.vr128
-//     %15:x.vr128 = x.VPSHUFDri [14] %14:x.vr128
+//     %15:x.vr128 = x.VPUNPCKHQDQrr %14:x.vr128, %14:x.vr128
 //     %16:x.vr128 = x.VPMAXSDrr %14:x.vr128, %15:x.vr128
-//     %17:x.vr128 = x.VPSHUFDri [1] %16:x.vr128
+//     %17:x.vr128 = x.VPSHUFDri [229] %16:x.vr128
 //     %18:x.vr128 = x.VPMAXSDrr %16:x.vr128, %17:x.vr128
 //     %19:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %18:x.vr128
 //     %20:state = g.arbitrary_state
@@ -581,79 +562,23 @@ func @reduce_umin_16i8 {
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state, %10:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
-//     %11:x.vr128 = x.V_SET0
-//     %12:x.vr128 = x.PSRLDQri [8] %10:x.vr128
-//     %13:state = g.arbitrary_state
-//     %14:state, %15:x.vr128 = x.MOVUPSrm [@const.reduce_umin_16i8.v128.000000000000000000000000000000ff@RIPREL] %13:state
-//     %16:x.vr128 = x.ANDPSrr %12:x.vr128, %15:x.vr128
-//     %17:x.vr128 = x.ORPSrr %11:x.vr128, %16:x.vr128
-//     %18:x.vr128 = x.PSRLDQri [9] %10:x.vr128
-//     %19:x.vr128 = x.ANDPSrr %18:x.vr128, %15:x.vr128
-//     %20:x.vr128 = x.PSLLDQri [1] %19:x.vr128
-//     %21:x.vr128 = x.ORPSrr %17:x.vr128, %20:x.vr128
-//     %22:x.vr128 = x.PSRLDQri [10] %10:x.vr128
-//     %23:x.vr128 = x.ANDPSrr %22:x.vr128, %15:x.vr128
-//     %24:x.vr128 = x.PSLLDQri [2] %23:x.vr128
-//     %25:x.vr128 = x.ORPSrr %21:x.vr128, %24:x.vr128
-//     %26:x.vr128 = x.PSRLDQri [11] %10:x.vr128
-//     %27:x.vr128 = x.ANDPSrr %26:x.vr128, %15:x.vr128
-//     %28:x.vr128 = x.PSLLDQri [3] %27:x.vr128
-//     %29:x.vr128 = x.ORPSrr %25:x.vr128, %28:x.vr128
-//     %30:x.vr128 = x.PSRLDQri [12] %10:x.vr128
-//     %31:x.vr128 = x.ANDPSrr %30:x.vr128, %15:x.vr128
-//     %32:x.vr128 = x.PSLLDQri [4] %31:x.vr128
-//     %33:x.vr128 = x.ORPSrr %29:x.vr128, %32:x.vr128
-//     %34:x.vr128 = x.PSRLDQri [13] %10:x.vr128
-//     %35:x.vr128 = x.ANDPSrr %34:x.vr128, %15:x.vr128
-//     %36:x.vr128 = x.PSLLDQri [5] %35:x.vr128
-//     %37:x.vr128 = x.ORPSrr %33:x.vr128, %36:x.vr128
-//     %38:x.vr128 = x.PSRLDQri [14] %10:x.vr128
-//     %39:x.vr128 = x.ANDPSrr %38:x.vr128, %15:x.vr128
-//     %40:x.vr128 = x.PSLLDQri [6] %39:x.vr128
-//     %41:x.vr128 = x.ORPSrr %37:x.vr128, %40:x.vr128
-//     %42:x.vr128 = x.PSRLDQri [15] %10:x.vr128
-//     %43:x.vr128 = x.ANDPSrr %42:x.vr128, %15:x.vr128
-//     %44:x.vr128 = x.PSLLDQri [7] %43:x.vr128
-//     %45:x.vr128 = x.ORPSrr %41:x.vr128, %44:x.vr128
-//     %46:x.vr128 = x.PMINUBrr %10:x.vr128, %45:x.vr128
-//     %47:x.vr128 = x.V_SET0
-//     %48:x.vr128 = x.PSRLDQri [4] %46:x.vr128
-//     %49:state, %50:x.vr128 = x.MOVUPSrm [@const.reduce_umin_16i8.v128.000000000000000000000000000000ff@RIPREL] %13:state
-//     %51:x.vr128 = x.ANDPSrr %48:x.vr128, %50:x.vr128
-//     %52:x.vr128 = x.ORPSrr %47:x.vr128, %51:x.vr128
-//     %53:x.vr128 = x.PSRLDQri [5] %46:x.vr128
-//     %54:x.vr128 = x.ANDPSrr %53:x.vr128, %50:x.vr128
-//     %55:x.vr128 = x.PSLLDQri [1] %54:x.vr128
-//     %56:x.vr128 = x.ORPSrr %52:x.vr128, %55:x.vr128
-//     %57:x.vr128 = x.PSRLDQri [6] %46:x.vr128
-//     %58:x.vr128 = x.ANDPSrr %57:x.vr128, %50:x.vr128
-//     %59:x.vr128 = x.PSLLDQri [2] %58:x.vr128
-//     %60:x.vr128 = x.ORPSrr %56:x.vr128, %59:x.vr128
-//     %61:x.vr128 = x.PSRLDQri [7] %46:x.vr128
-//     %62:x.vr128 = x.ANDPSrr %61:x.vr128, %50:x.vr128
-//     %63:x.vr128 = x.PSLLDQri [3] %62:x.vr128
-//     %64:x.vr128 = x.ORPSrr %60:x.vr128, %63:x.vr128
-//     %65:x.vr128 = x.PMINUBrr %46:x.vr128, %64:x.vr128
-//     %66:x.vr128 = x.V_SET0
-//     %67:x.vr128 = x.PSRLDQri [2] %65:x.vr128
-//     %68:state, %69:x.vr128 = x.MOVUPSrm [@const.reduce_umin_16i8.v128.000000000000000000000000000000ff@RIPREL] %13:state
-//     %70:x.vr128 = x.ANDPSrr %67:x.vr128, %69:x.vr128
-//     %71:x.vr128 = x.ORPSrr %66:x.vr128, %70:x.vr128
-//     %72:x.vr128 = x.PSRLDQri [3] %65:x.vr128
-//     %73:x.vr128 = x.ANDPSrr %72:x.vr128, %69:x.vr128
-//     %74:x.vr128 = x.PSLLDQri [1] %73:x.vr128
-//     %75:x.vr128 = x.ORPSrr %71:x.vr128, %74:x.vr128
-//     %76:x.vr128 = x.PMINUBrr %65:x.vr128, %75:x.vr128
-//     %77:x.vr128 = x.V_SET0
-//     %78:x.vr128 = x.PSRLDQri [1] %76:x.vr128
-//     %79:state, %80:x.vr128 = x.MOVUPSrm [@const.reduce_umin_16i8.v128.000000000000000000000000000000ff@RIPREL] %13:state
-//     %81:x.vr128 = x.ANDPSrr %78:x.vr128, %80:x.vr128
-//     %82:x.vr128 = x.ORPSrr %77:x.vr128, %81:x.vr128
-//     %83:x.vr128 = x.PMINUBrr %76:x.vr128, %82:x.vr128
-//     %84:x.gr64<sub_32bit> = x.MOVPDI2DIrr %83:x.vr128
+//     %11:x.vr128 = x.PSHUFDri [238] %10:x.vr128
+//     %12:x.vr128 = x.PMINUBrr %10:x.vr128, %11:x.vr128
+//     %13:x.vr128 = x.PSHUFDri [229] %12:x.vr128
+//     %14:x.vr128 = x.PMINUBrr %12:x.vr128, %13:x.vr128
+//     %15:x.vr128 = x.PSHUFLWri [229] %14:x.vr128
+//     %16:x.vr128 = x.PMINUBrr %14:x.vr128, %15:x.vr128
+//     %17:x.vr128 = x.V_SET0
+//     %18:x.vr128 = x.PSRLDQri [1] %16:x.vr128
+//     %19:state = g.arbitrary_state
+//     %20:state, %21:x.vr128 = x.MOVUPSrm [@const.reduce_umin_16i8.v128.000000000000000000000000000000ff@RIPREL] %19:state
+//     %22:x.vr128 = x.ANDPSrr %18:x.vr128, %21:x.vr128
+//     %23:x.vr128 = x.ORPSrr %17:x.vr128, %22:x.vr128
+//     %24:x.vr128 = x.PMINUBrr %16:x.vr128, %23:x.vr128
+//     %25:x.gr64<sub_32bit> = x.MOVPDI2DIrr %24:x.vr128
 //     x.RET64
-//     > ^exit %9, %84, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%85:state, %86:x.rax, %87:x.rsp, %88:x.rbx, %89:x.rbp, %90:x.r12, %91:x.r13, %92:x.r14, %93:x.r15):
+//     > ^exit %9, %25, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%26:state, %27:x.rax, %28:x.rsp, %29:x.rbx, %30:x.rbp, %31:x.r12, %32:x.r13, %33:x.r14, %34:x.r15):
 // }
 // ```
 data {
@@ -685,22 +610,18 @@ func @reduce_umax_8i16 {
 // ```output
 // func @reduce_umax_8i16 {
 //   attributes "target-features"="+sse4.1"
-//   constant_pool {
-//     @const.reduce_umax_8i16.v128.80808080808080800f0e0d0c0b0a0908 = private unnamed_addr constant <2 x i64> <i64 1084818905618843912, i64 -9187201950435737472>, align 16
-//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state, %10:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
-//     %11:state = g.arbitrary_state
-//     %12:state, %13:x.vr128 = x.MOVUPSrm [@const.reduce_umax_8i16.v128.80808080808080800f0e0d0c0b0a0908@RIPREL] %11:state
-//     %14:x.vr128 = x.PSHUFBrr %10:x.vr128, %13:x.vr128
-//     %15:x.vr128 = x.PMAXUWrr %10:x.vr128, %14:x.vr128
-//     %16:x.vr128 = x.PSHUFLWri [238] %15:x.vr128
-//     %17:x.vr128 = x.PMAXUWrr %15:x.vr128, %16:x.vr128
-//     %18:x.vr128 = x.PSHUFLWri [229] %17:x.vr128
-//     %19:x.vr128 = x.PMAXUWrr %17:x.vr128, %18:x.vr128
-//     %20:x.gr64<sub_32bit> = x.MOVPDI2DIrr %19:x.vr128
+//     %11:x.vr128 = x.PSHUFDri [238] %10:x.vr128
+//     %12:x.vr128 = x.PMAXUWrr %10:x.vr128, %11:x.vr128
+//     %13:x.vr128 = x.PSHUFDri [229] %12:x.vr128
+//     %14:x.vr128 = x.PMAXUWrr %12:x.vr128, %13:x.vr128
+//     %15:x.vr128 = x.PSHUFLWri [229] %14:x.vr128
+//     %16:x.vr128 = x.PMAXUWrr %14:x.vr128, %15:x.vr128
+//     %17:x.gr64<sub_32bit> = x.MOVPDI2DIrr %16:x.vr128
+//     %18:state = g.arbitrary_state
 //     x.RET64
-//     > ^exit %9, %20, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%21:state, %22:x.rax, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+//     > ^exit %9, %17, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%19:state, %20:x.rax, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
 // }
 // ```

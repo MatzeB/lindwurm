@@ -37,49 +37,47 @@ func @kernel {
 }
 // ```output
 // kernel:
-// 	vmovups	(%rdi), %zmm0
-// 	vmovups	.Lconst.kernel.v512.000000000000000100000002000000030000000400000005000000060000000700000008000000090000000a0000000b0000000c0000000d0000000e0000000f(%rip), %zmm1
-// 	vpermd	%zmm0, %zmm1, %zmm1
-// 	vmovups	.Lconst.kernel.v512.99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999(%rip), %zmm0
-// 	vpmuldq	%zmm0, %zmm1, %zmm2
-// 	vpshufd	$245, %zmm1, %zmm3
-// 	vpmuldq	%zmm0, %zmm3, %zmm0
+// 	vmovups	.Lconst.kernel.v512.000000000000000100000002000000030000000400000005000000060000000700000008000000090000000a0000000b0000000c0000000d0000000e0000000f(%rip), %zmm0
+// 	vpermd	(%rdi), %zmm0, %zmm0
+// 	vmovups	.Lconst.kernel.v512.99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999(%rip), %zmm1
+// 	vpmuldq	%zmm1, %zmm0, %zmm2
+// 	vpshufd	$245, %zmm0, %zmm3
+// 	vpmuldq	%zmm1, %zmm3, %zmm1
 // 	vmovups	.Lconst.kernel.v512.0000001f0000000f0000001d0000000d0000001b0000000b00000019000000090000001700000007000000150000000500000013000000030000001100000001(%rip), %zmm4
-// 	vpermt2d	%zmm0, %zmm4, %zmm2
+// 	vpermt2d	%zmm1, %zmm4, %zmm2
 // 	vpsrad	$2, %zmm2, %zmm2
-// 	vpsrld	$31, %zmm2, %zmm0
-// 	vpaddd	%zmm0, %zmm2, %zmm2
-// 	vmovups	.Lconst.kernel.v512.fffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffe(%rip), %zmm0
-// 	vpminud	%zmm0, %zmm1, %zmm0
-// 	vmovups	.Lconst.kernel.v512.00000001000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001(%rip), %zmm5
-// 	vpaddd	%zmm5, %zmm0, %zmm0
+// 	vpsrld	$31, %zmm2, %zmm1
+// 	vpaddd	%zmm1, %zmm2, %zmm2
+// 	vmovups	.Lconst.kernel.v512.fffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffe(%rip), %zmm1
+// 	vpminud	%zmm1, %zmm0, %zmm1
+// 	vpaddd	.Lconst.kernel.v512.00000001000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001(%rip), %zmm1, %zmm1
 // 	vmovups	.Lconst.kernel.v512.49249249492492494924924949249249492492494924924949249249492492494924924949249249492492494924924949249249492492494924924949249249(%rip), %zmm5
-// 	vpmuludq	%zmm5, %zmm0, %zmm6
-// 	vpshufd	$245, %zmm0, %zmm0
-// 	vpmuludq	%zmm5, %zmm0, %zmm0
-// 	vpermt2d	%zmm0, %zmm4, %zmm6
+// 	vpmuludq	%zmm5, %zmm1, %zmm6
+// 	vpshufd	$245, %zmm1, %zmm1
+// 	vpmuludq	%zmm5, %zmm1, %zmm1
+// 	vpermt2d	%zmm1, %zmm4, %zmm6
 // 	vpsrld	$1, %zmm6, %zmm6
 // 	vpaddd	%zmm2, %zmm6, %zmm6
-// 	vmovups	.Lconst.kernel.v512.aaaaaaabaaaaaaabaaaaaaabaaaaaaabaaaaaaabaaaaaaabaaaaaaabaaaaaaabaaaaaaabaaaaaaabaaaaaaabaaaaaaabaaaaaaabaaaaaaabaaaaaaabaaaaaaab(%rip), %zmm0
-// 	vpmuludq	%zmm0, %zmm1, %zmm2
-// 	vpmuludq	%zmm0, %zmm3, %zmm0
-// 	vpermt2d	%zmm0, %zmm4, %zmm2
+// 	vmovups	.Lconst.kernel.v512.aaaaaaabaaaaaaabaaaaaaabaaaaaaabaaaaaaabaaaaaaabaaaaaaabaaaaaaabaaaaaaabaaaaaaabaaaaaaabaaaaaaabaaaaaaabaaaaaaabaaaaaaabaaaaaaab(%rip), %zmm1
+// 	vpmuludq	%zmm1, %zmm0, %zmm2
+// 	vpmuludq	%zmm1, %zmm3, %zmm1
+// 	vpermt2d	%zmm1, %zmm4, %zmm2
 // 	vpsrld	$1, %zmm2, %zmm2
-// 	vpslld	$1, %zmm2, %zmm0
-// 	vpaddd	%zmm2, %zmm0, %zmm0
-// 	vpsubd	%zmm0, %zmm1, %zmm0
-// 	vpaddd	%zmm0, %zmm6, %zmm6
-// 	vmovups	.Lconst.kernel.v512.80000001800000018000000180000001800000018000000180000001800000018000000180000001800000018000000180000001800000018000000180000001(%rip), %zmm0
-// 	vpmuludq	%zmm0, %zmm1, %zmm2
-// 	vpmuludq	%zmm0, %zmm3, %zmm0
-// 	vpermt2d	%zmm0, %zmm4, %zmm2
+// 	vpslld	$1, %zmm2, %zmm1
+// 	vpaddd	%zmm2, %zmm1, %zmm1
+// 	vpsubd	%zmm1, %zmm0, %zmm1
+// 	vpaddd	%zmm1, %zmm6, %zmm6
+// 	vmovups	.Lconst.kernel.v512.80000001800000018000000180000001800000018000000180000001800000018000000180000001800000018000000180000001800000018000000180000001(%rip), %zmm1
+// 	vpmuludq	%zmm1, %zmm0, %zmm2
+// 	vpmuludq	%zmm1, %zmm3, %zmm1
+// 	vpermt2d	%zmm1, %zmm4, %zmm2
 // 	vpsrld	$31, %zmm2, %zmm2
 // 	vpaddd	%zmm2, %zmm6, %zmm6
-// 	vmovups	.Lconst.kernel.v512.00663d8100663d8100663d8100663d8100663d8100663d8100663d8100663d8100663d8100663d8100663d8100663d8100663d8100663d8100663d8100663d81(%rip), %zmm0
-// 	vpmuludq	%zmm0, %zmm1, %zmm1
-// 	vpmuludq	%zmm0, %zmm3, %zmm3
-// 	vpermt2d	%zmm3, %zmm4, %zmm1
-// 	vpaddd	%zmm1, %zmm6, %zmm6
+// 	vmovups	.Lconst.kernel.v512.00663d8100663d8100663d8100663d8100663d8100663d8100663d8100663d8100663d8100663d8100663d8100663d8100663d8100663d8100663d8100663d81(%rip), %zmm1
+// 	vpmuludq	%zmm1, %zmm0, %zmm0
+// 	vpmuludq	%zmm1, %zmm3, %zmm3
+// 	vpermt2d	%zmm3, %zmm4, %zmm0
+// 	vpaddd	%zmm0, %zmm6, %zmm6
 // 	vmovups	%zmm6, (%rsi)
 // 	vzeroupper
 // 	retq

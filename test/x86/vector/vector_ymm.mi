@@ -1697,9 +1697,9 @@ func @splat_lane_v8f32 {
 //   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state, %12:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
-//     %13:x.vr128 = x.VPSHUFDri [0] %12:x.vr128
+//     %13:x.vr128 = x.VBROADCASTSSrr %12:x.vr128
 //     %14:state, %15:x.vr128 = x.VADDPSrm [(#2)] %0:state, %13:x.vr128, %2:x.gr64
-//     %16:x.vr128 = x.VPSHUFDri [0] %12:x.vr128
+//     %16:x.vr128 = x.VBROADCASTSSrr %12:x.vr128
 //     %17:state, %18:x.vr128 = x.VADDPSrm [16(#2)] %0:state, %16:x.vr128, %2:x.gr64
 //     %19:state = g.state_join %14:state, %17:state
 //     %20:state = g.state_join %11:state, %19:state

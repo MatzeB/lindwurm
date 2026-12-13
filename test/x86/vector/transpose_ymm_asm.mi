@@ -80,12 +80,12 @@ func @columns8 {
 // 	vpunpckldq	%ymm1, %ymm0, %ymm8
 // 	vpunpckhdq	%ymm1, %ymm0, %ymm0
 // 	vpunpckldq	%ymm3, %ymm2, %ymm1
-// 	vshufpd	$0, %ymm1, %ymm8, %ymm9
-// 	vshufpd	$15, %ymm1, %ymm8, %ymm8
+// 	vpunpcklqdq	%ymm1, %ymm8, %ymm9
+// 	vpunpckhqdq	%ymm1, %ymm8, %ymm8
 // 	vpunpckldq	%ymm5, %ymm4, %ymm1
 // 	vpunpckldq	%ymm7, %ymm6, %ymm10
-// 	vshufpd	$0, %ymm10, %ymm1, %ymm11
-// 	vshufpd	$15, %ymm10, %ymm1, %ymm1
+// 	vpunpcklqdq	%ymm10, %ymm1, %ymm11
+// 	vpunpckhqdq	%ymm10, %ymm1, %ymm1
 // 	vperm2i128	$32, %ymm11, %ymm9, %ymm10
 // 	vmovups	%ymm10, (%rsi)
 // 	vpunpckhdq	%ymm3, %ymm2, %ymm2
@@ -94,10 +94,10 @@ func @columns8 {
 // 	vmovups	%ymm3, 32(%rsi)
 // 	vpunpckhdq	%ymm7, %ymm6, %ymm6
 // 	vperm2i128	$49, %ymm11, %ymm9, %ymm9
-// 	vshufpd	$0, %ymm2, %ymm0, %ymm3
-// 	vshufpd	$15, %ymm2, %ymm0, %ymm0
-// 	vshufpd	$0, %ymm6, %ymm4, %ymm2
-// 	vshufpd	$15, %ymm6, %ymm4, %ymm4
+// 	vpunpcklqdq	%ymm2, %ymm0, %ymm3
+// 	vpunpckhqdq	%ymm2, %ymm0, %ymm0
+// 	vpunpcklqdq	%ymm6, %ymm4, %ymm2
+// 	vpunpckhqdq	%ymm6, %ymm4, %ymm4
 // 	vperm2i128	$32, %ymm2, %ymm3, %ymm5
 // 	vmovups	%ymm5, 64(%rsi)
 // 	vperm2i128	$49, %ymm1, %ymm8, %ymm8
@@ -158,10 +158,10 @@ func @columns4d {
 // 	vmovups	32(%rdi), %ymm1
 // 	vmovups	64(%rdi), %ymm2
 // 	vmovups	96(%rdi), %ymm3
-// 	vshufpd	$0, %ymm1, %ymm0, %ymm4
-// 	vshufpd	$15, %ymm1, %ymm0, %ymm0
-// 	vshufpd	$0, %ymm3, %ymm2, %ymm1
-// 	vshufpd	$15, %ymm3, %ymm2, %ymm2
+// 	vunpcklpd	%ymm1, %ymm0, %ymm4
+// 	vunpckhpd	%ymm1, %ymm0, %ymm0
+// 	vunpcklpd	%ymm3, %ymm2, %ymm1
+// 	vunpckhpd	%ymm3, %ymm2, %ymm2
 // 	vperm2f128	$32, %ymm1, %ymm4, %ymm3
 // 	vperm2f128	$49, %ymm1, %ymm4, %ymm4
 // 	vperm2f128	$32, %ymm2, %ymm0, %ymm1

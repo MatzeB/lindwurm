@@ -46,8 +46,7 @@ func @gather_divisible {
 // 	vmovups	(%rcx), %zmm1
 // 	vmovups	.Lconst.gather_divisible.v512.00000000000000010000000000000001000000000000000100000000000000010000000000000001000000000000000100000000000000010000000000000001(%rip), %zmm2
 // 	vpgatherqq	(%rdi,%zmm0,8), %zmm2 {%k1}
-// 	vmovups	.Lconst.gather_divisible.v512.df9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6b(%rip), %zmm0
-// 	vpmullq	%zmm0, %zmm2, %zmm2
+// 	vpmullq	.Lconst.gather_divisible.v512.df9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6b(%rip), %zmm2, %zmm2
 // 	vmovups	.Lconst.gather_divisible.v512.000010c6f45449cb000010c6f45449cb000010c6f45449cb000010c6f45449cb000010c6f45449cb000010c6f45449cb000010c6f45449cb000010c6f45449cb(%rip), %zmm0
 // 	vpcmpuq	$2, %zmm0, %zmm2, %k0
 // 	vpmovm2q	%k0, %zmm0
@@ -282,46 +281,44 @@ func @quot_rem_gather {
 // 	vpgatherqq	(%rdi,%zmm0,8), %zmm1 {%k1}
 // 	vmovups	.Lconst.quot_rem_gather.v512.fffffffffffffffefffffffffffffffefffffffffffffffefffffffffffffffefffffffffffffffefffffffffffffffefffffffffffffffefffffffffffffffe(%rip), %zmm0
 // 	vpminuq	%zmm0, %zmm1, %zmm0
-// 	vmovups	.Lconst.quot_rem_gather.v512.00000000000000010000000000000001000000000000000100000000000000010000000000000001000000000000000100000000000000010000000000000001(%rip), %zmm2
-// 	vpaddq	%zmm2, %zmm0, %zmm0
-// 	vpsrlq	$32, %zmm0, %zmm2
-// 	vmovups	.Lconst.quot_rem_gather.v512.000000009396b38d000000009396b38d000000009396b38d000000009396b38d000000009396b38d000000009396b38d000000009396b38d000000009396b38d(%rip), %zmm3
-// 	vpmuludq	%zmm3, %zmm2, %zmm4
-// 	vpmuludq	%zmm3, %zmm0, %zmm3
+// 	vpaddq	.Lconst.quot_rem_gather.v512.00000000000000010000000000000001000000000000000100000000000000010000000000000001000000000000000100000000000000010000000000000001(%rip), %zmm0, %zmm0
+// 	vmovups	.Lconst.quot_rem_gather.v512.000000009396b38d000000009396b38d000000009396b38d000000009396b38d000000009396b38d000000009396b38d000000009396b38d000000009396b38d(%rip), %zmm2
+// 	vpmuludq	%zmm2, %zmm0, %zmm3
 // 	vpsrlq	$32, %zmm3, %zmm3
-// 	vpaddq	%zmm3, %zmm4, %zmm4
+// 	vpsrlq	$32, %zmm0, %zmm4
+// 	vpmuludq	%zmm2, %zmm4, %zmm2
+// 	vpaddq	%zmm3, %zmm2, %zmm2
 // 	vmovups	.Lconst.quot_rem_gather.v512.00000000218de8a800000000218de8a800000000218de8a800000000218de8a800000000218de8a800000000218de8a800000000218de8a800000000218de8a8(%rip), %zmm3
 // 	vpmuludq	%zmm3, %zmm0, %zmm0
-// 	vmovups	.Lconst.quot_rem_gather.v512.00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff(%rip), %zmm5
-// 	vpandq	%zmm5, %zmm4, %zmm6
-// 	vpaddq	%zmm6, %zmm0, %zmm0
-// 	vpsrlq	$32, %zmm4, %zmm4
-// 	vpsrlq	$32, %zmm0, %zmm0
-// 	vpaddq	%zmm0, %zmm4, %zmm4
-// 	vpmuludq	%zmm3, %zmm2, %zmm2
-// 	vpaddq	%zmm4, %zmm2, %zmm2
-// 	vpsrlq	$17, %zmm2, %zmm2
-// 	vmovups	%zmm2, (%rcx)
-// 	vpsrlq	$1, %zmm1, %zmm0
-// 	vpsrlq	$32, %zmm0, %zmm2
-// 	vmovups	.Lconst.quot_rem_gather.v512.00000000183987390000000018398739000000001839873900000000183987390000000018398739000000001839873900000000183987390000000018398739(%rip), %zmm3
-// 	vpmuludq	%zmm3, %zmm2, %zmm4
-// 	vpmuludq	%zmm3, %zmm0, %zmm3
-// 	vpsrlq	$32, %zmm3, %zmm3
-// 	vpaddq	%zmm3, %zmm4, %zmm4
-// 	vpandq	%zmm5, %zmm4, %zmm5
-// 	vmovups	.Lconst.quot_rem_gather.v512.000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e(%rip), %zmm3
-// 	vpmuludq	%zmm3, %zmm0, %zmm0
+// 	vpmuludq	%zmm3, %zmm4, %zmm4
+// 	vmovups	.Lconst.quot_rem_gather.v512.00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff(%rip), %zmm3
+// 	vpandq	%zmm3, %zmm2, %zmm5
 // 	vpaddq	%zmm5, %zmm0, %zmm0
-// 	vpsrlq	$32, %zmm4, %zmm4
+// 	vpsrlq	$32, %zmm2, %zmm2
 // 	vpsrlq	$32, %zmm0, %zmm0
-// 	vpaddq	%zmm0, %zmm4, %zmm4
-// 	vpmuludq	%zmm3, %zmm2, %zmm2
+// 	vpaddq	%zmm0, %zmm2, %zmm2
+// 	vpaddq	%zmm2, %zmm4, %zmm4
+// 	vpsrlq	$17, %zmm4, %zmm4
+// 	vmovups	%zmm4, (%rcx)
+// 	vpsrlq	$1, %zmm1, %zmm0
+// 	vmovups	.Lconst.quot_rem_gather.v512.00000000183987390000000018398739000000001839873900000000183987390000000018398739000000001839873900000000183987390000000018398739(%rip), %zmm2
+// 	vpmuludq	%zmm2, %zmm0, %zmm4
+// 	vpsrlq	$32, %zmm4, %zmm4
+// 	vpsrlq	$32, %zmm0, %zmm5
+// 	vpmuludq	%zmm2, %zmm5, %zmm2
 // 	vpaddq	%zmm4, %zmm2, %zmm2
-// 	vpsrlq	$18, %zmm2, %zmm2
-// 	vmovups	.Lconst.quot_rem_gather.v512.00000000000f424200000000000f424200000000000f424200000000000f424200000000000f424200000000000f424200000000000f424200000000000f4242(%rip), %zmm0
-// 	vpmullq	%zmm0, %zmm2, %zmm2
-// 	vpsubq	%zmm2, %zmm1, %zmm1
+// 	vmovups	.Lconst.quot_rem_gather.v512.000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e(%rip), %zmm4
+// 	vpmuludq	%zmm4, %zmm0, %zmm0
+// 	vpmuludq	%zmm4, %zmm5, %zmm5
+// 	vpandq	%zmm3, %zmm2, %zmm3
+// 	vpaddq	%zmm3, %zmm0, %zmm0
+// 	vpsrlq	$32, %zmm2, %zmm2
+// 	vpsrlq	$32, %zmm0, %zmm0
+// 	vpaddq	%zmm0, %zmm2, %zmm2
+// 	vpaddq	%zmm2, %zmm5, %zmm5
+// 	vpsrlq	$18, %zmm5, %zmm5
+// 	vpmullq	.Lconst.quot_rem_gather.v512.00000000000f424200000000000f424200000000000f424200000000000f424200000000000f424200000000000f424200000000000f424200000000000f4242(%rip), %zmm5, %zmm5
+// 	vpsubq	%zmm5, %zmm1, %zmm1
 // 	vmovups	%zmm1, 64(%rcx)
 // 	vzeroupper
 // 	retq

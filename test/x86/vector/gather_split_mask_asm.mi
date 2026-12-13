@@ -38,11 +38,9 @@ func @gather_split_mask {
 // 	vpmovqd	%zmm0, %ymm0
 // 	vpmovqd	%zmm1, %ymm1
 // 	vinserti64x4	$1, %ymm1, %zmm0, %zmm0
-// 	vmovups	.Lconst.gather_split_mask.v512.fffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffd(%rip), %zmm1
-// 	vpaddd	%zmm1, %zmm0, %zmm0
-// 	vmovups	.Lconst.gather_split_mask.v512.0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f(%rip), %zmm1
-// 	vandps	%zmm1, %zmm0, %zmm0
 // 	kunpckbw	%k0, %k1, %k1
+// 	vpaddd	.Lconst.gather_split_mask.v512.fffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffd(%rip), %zmm0, %zmm0
+// 	vandps	.Lconst.gather_split_mask.v512.0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f(%rip), %zmm0, %zmm0
 // 	vpternlogd	$255, %zmm1, %zmm1, %zmm1
 // 	vpgatherdd	(%rdi,%zmm0,4), %zmm1 {%k1}
 // 	vmovups	%zmm1, (%rcx)
@@ -105,10 +103,8 @@ func @gather_shared_split_mask {
 // 	vpmovqd	%zmm0, %ymm0
 // 	vpmovqd	%zmm1, %ymm1
 // 	vinserti64x4	$1, %ymm1, %zmm0, %zmm0
-// 	vmovups	.Lconst.gather_shared_split_mask.v512.fffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffd(%rip), %zmm1
-// 	vpaddd	%zmm1, %zmm0, %zmm0
-// 	vmovups	.Lconst.gather_shared_split_mask.v512.0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f(%rip), %zmm1
-// 	vandps	%zmm1, %zmm0, %zmm0
+// 	vpaddd	.Lconst.gather_shared_split_mask.v512.fffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffd(%rip), %zmm0, %zmm0
+// 	vandps	.Lconst.gather_shared_split_mask.v512.0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f(%rip), %zmm0, %zmm0
 // 	vpxord	%zmm1, %zmm1, %zmm1
 // 	kmovq	%k1, %k2
 // 	vpgatherdd	(%rdi,%zmm0,4), %zmm1 {%k2}

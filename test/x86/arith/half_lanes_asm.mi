@@ -297,13 +297,9 @@ func @splat_half_8 {
 // ```output
 // splat_half_8:
 // 	.cfi_startproc
-// 	vpshufb	.Lconst.splat_half_8.v128.01000100010001000100010001000100(%rip), %xmm0, %xmm0
+// 	vpbroadcastw	%xmm0, %xmm0
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.splat_half_8.v128.01000100010001000100010001000100:
-// 	.quad	72058693566333184
-// 	.quad	72058693566333184
 // ```
 func @sphi_half {
   attributes "target-cpu"="haswell"
@@ -916,13 +912,9 @@ func @splat_bfloat_8 {
 // ```output
 // splat_bfloat_8:
 // 	.cfi_startproc
-// 	vpshufb	.Lconst.splat_bfloat_8.v128.01000100010001000100010001000100(%rip), %xmm0, %xmm0
+// 	vpbroadcastw	%xmm0, %xmm0
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.splat_bfloat_8.v128.01000100010001000100010001000100:
-// 	.quad	72058693566333184
-// 	.quad	72058693566333184
 // ```
 func @sphi_bfloat {
   attributes "target-cpu"="haswell"

@@ -4,7 +4,7 @@
 // (`_chunk_by_lanes()` in isel/vector_legalize.py): the last lane of
 // zext_5xi16 is a movzwl of its own 2 bytes, the rest one pmovzxwd or
 // punpcklwd; a short last piece among whole ones joins them in one shuffle
-// (two shufps). A computed source extends the low lanes of a chunk of 32
+// (shufps, or vpblendd and vpshufd). A computed source extends the low lanes of a chunk of 32
 // bits in the register (`_extend_in_register()`): pmovsxbq per chunk with
 // SSE4.1, on SSE2 a step through each lane width. narrow_chunks.ll is the
 // input, cg.narrow_chunks.t runs it.
@@ -43,14 +43,12 @@ func @zext_5xi16 {
 // 	xorps	%xmm1, %xmm1
 // 	punpcklwd	%xmm1, %xmm0
 // 	movzwl	8(%rsi), %esi
+// 	pshufd	$148, %xmm0, %xmm1
+// 	movups	%xmm1, (%rdi)
 // 	movd	%esi, %xmm1
-// 	movaps	%xmm0, %xmm2
-// 	shufps	$15, %xmm1, %xmm2
-// 	movaps	%xmm0, %xmm1
-// 	shufps	$142, %xmm2, %xmm1
+// 	shufps	$14, %xmm1, %xmm0
 // 	pshufd	$148, %xmm0, %xmm0
-// 	movups	%xmm0, (%rdi)
-// 	movups	%xmm1, 16(%rdi)
+// 	movups	%xmm0, 16(%rdi)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -73,10 +71,10 @@ func @zext_5xi16_avx2 {
 // 	vpmovzxwd	(%rsi), %xmm0
 // 	movzwl	8(%rsi), %esi
 // 	vmovd	%esi, %xmm1
-// 	vshufps	$15, %xmm1, %xmm0, %xmm1
-// 	vshufps	$142, %xmm1, %xmm0, %xmm1
+// 	vpblendd	$1, %xmm1, %xmm0, %xmm1
 // 	vpshufd	$148, %xmm0, %xmm0
 // 	vmovups	%xmm0, (%rdi)
+// 	vpshufd	$62, %xmm1, %xmm1
 // 	vmovups	%xmm1, 16(%rdi)
 // 	retq
 // 	.cfi_endproc

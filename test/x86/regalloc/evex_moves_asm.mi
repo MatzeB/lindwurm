@@ -284,7 +284,7 @@ func @tie_copy_xmm {
 // 	vmovaps	%xmm12, %xmm18
 // 	vfmadd213pd	%xmm17, %xmm13, %xmm18
 // 	vfmadd213pd	%xmm13, %xmm17, %xmm12
-// 	vblendpd	$2, %xmm13, %xmm12, %xmm12
+// 	vblendps	$12, %xmm13, %xmm12, %xmm12
 // 	vmulpd	%xmm0, %xmm18, %xmm18
 // 	vmulpd	%xmm1, %xmm18, %xmm18
 // 	vmulpd	%xmm2, %xmm18, %xmm18
@@ -804,7 +804,7 @@ func @edge {
 // 	vmovups	480(%rsi), %ymm19
 // 	vmovups	512(%rsi), %ymm20
 // 	vmovups	544(%rsi), %ymm21
-// 	vshufpd	$10, %ymm1, %ymm0, %ymm12
+// 	vblendps	$204, %ymm1, %ymm0, %ymm12
 // 	vmovaps	%ymm12, %ymm13
 // 	.p2align	4
 // .LBB5_1:
@@ -829,7 +829,7 @@ func @edge {
 // 	vaddpd	%ymm13, %ymm22, %ymm13
 // 	decq	%rdx
 // 	jne	.LBB5_1
-// 	vshufpd	$10, %ymm13, %ymm12, %ymm12
+// 	vblendps	$204, %ymm13, %ymm12, %ymm12
 // 	vmovups	%ymm12, (%rdi)
 // 	vzeroupper
 // 	retq

@@ -5,6 +5,7 @@ Function-level layout queries require an owning MIR module.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 from functools import partial
 from typing import cast
@@ -109,6 +110,9 @@ from x86.isel.integer_multiply import (
 from x86.isel.integer_saturation import expands_saturation, saturation_opcode
 from x86.isel.lower_generic import R_SPLIT_VOLATILE_AGGREGATE_STORE, expand_round
 from x86.isel.memops import has_narrow_masked_moves
+from x86.isel.shuffle_plan import Plan, lane_splat, plan_shuffle
+from x86.isel.shuffle_plan import cost as shuffle_cost
+from x86.isel.shuffle_plan import price as shuffle_price
 from x86.isel.simd_intrinsics import SIMD_INTRINSICS
 from x86.isel.vector import (
     AES_INSTRUCTIONS,
@@ -122,7 +126,6 @@ from x86.isel.vector import (
     lane_only,
     require_vector_features,
     vector_bits,
-    zmm_permute,
     zmm_registers,
     zmm_subvector,
     zmm_truncation,
@@ -142,8 +145,6 @@ from x86.isel.wide_intrinsics import (
     split_simd_intrinsic,
     split_wide_intrinsic,
 )
-from x86.isel.ymm_shuffle import Plan, lane_splat, plan_shuffle
-from x86.isel.ymm_shuffle import cost as shuffle_cost
 from x86.isel.zero_tests import zero_test_rules
 from x86.policy import X86Policy
 
@@ -779,7 +780,7 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
     if name is ops.I_ShuffleVector:
         return (
             _broadcast(operation)
-            or _shuffle_plans(operation) is not None
+            or _shuffle_plans(operation, features) is not None
             or _column_lanes(operation, 256) is not None
         )
     # Lane inserts and extracts: at a constant index in the 128-bit half that
@@ -1019,7 +1020,7 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
             (_zmm_broadcast(operation) and (width not in (8, 16) or has_bw))
             or zmm_subvector(operation) is not None
             or zmm_zero_upper(operation) is not None
-            or zmm_permute(operation, features) is not None
+            or _shuffle_plans(operation, features, 512) is not None
             or zmm_truncation(operation, features) is not None
             or zmm_unit_broadcast(operation, features) is not None
         )
@@ -1111,14 +1112,15 @@ def _column_lanes(operation: Operation, piece_bits: int) -> int | None:
     return lanes
 
 
-def _shuffle_plans(operation: Operation) -> list[Plan] | None:
-    """The plans of a shuffle whose result and inputs are whole 256-bit
-    pieces, one per result piece and for one that reads more than two pieces
-    one per two-input shuffle of `_fold_steps()` (`plan_shuffle()`), or
-    `None` where a piece leaves its upper half undefined (128-bit pieces
-    serve what reads it better) or has no plan. A piece reads the pieces in
-    the order generic legalization gives them (`_shuffle()` of
-    isel/vector_legalize.py): the first it reads is `a`."""
+def _shuffle_plans(
+    operation: Operation, features: X86Feature, bits: int = 256
+) -> list[Plan] | None:
+    """The plans of a shuffle whose result and inputs are whole pieces of
+    `bits` bits, 256 or 512, one per result piece and for one that reads more
+    than two pieces one per two-input shuffle of `_fold_steps()`
+    (`plan_shuffle()`), or `None` where a piece has no plan. For 256 bits
+    also where a piece leaves its upper half undefined (128-bit pieces
+    serve what reads it better)."""
     result_type = g.value_type(operation.results[0])
     inputs = g.data_inputs(operation)[:2]
     source_type = g.value_type(inputs[0])
@@ -1131,63 +1133,105 @@ def _shuffle_plans(operation: Operation) -> list[Plan] | None:
     ):
         return None
     width = element_bits(result_type)
-    if (width * result_type.num_elements) % 256 or (
+    if (width * result_type.num_elements) % bits or (
         width * source_type.num_elements
-    ) % 256:
+    ) % bits:
         return None
-    lanes = 256 // width
-    count = source_type.num_elements
+    lanes = bits // width
     plans: list[Plan] = []
     folded = False
     for start in range(0, len(mask), lanes):
-        pieces: list[tuple[Value, int]] = []
-        piece_mask: list[int | None] = []
-        for lane in mask[start : start + lanes]:
-            if lane is None or g.is_undef_or_poison(inputs[lane // count]):
-                piece_mask.append(None)
-                continue
-            piece = (inputs[lane // count], lane % count // lanes)
-            if piece not in pieces:
-                pieces.append(piece)
-            piece_mask.append(lane % lanes + lanes * pieces.index(piece))
-        if all(lane is None for lane in piece_mask[lanes // 2 :]):
+        steps = _piece_steps(mask[start : start + lanes], inputs, lanes)
+        if bits == 256 and all(lane is None for lane in steps[-1][lanes // 2 :]):
             # An undefined upper half: what reads it needs the lower half
             # only, which 128-bit pieces give, as a reduction tree's steps.
             return None
-        steps = _fold_steps(piece_mask, lanes)
         folded = folded or len(steps) > 1
         for step in steps:
-            plan = plan_shuffle(step, width)
+            plan = plan_shuffle(step, width, features)
             if plan is None:
                 return None
             plans.append(plan)
-    if (folded or width < 32) and _halves_cost(mask, inputs, lanes) <= sum(
-        map(shuffle_cost, plans)
+    if (
+        bits == 256
+        and (folded or width < 32)
+        and _halves_price(mask, inputs, lanes, features)
+        <= sum(map(shuffle_price, plans))
     ):
         # 128-bit halves do better (`narrow_lanes()`), as the unpacks of
-        # bytes do for an interleave of two vectors.
+        # bytes do for an interleave of two vectors. Those of dwords share
+        # their steps within the halves in pairs (R_SHARED_YMM_INTERLEAVES).
         return None
     return plans
 
 
-def _halves_cost(mask: tuple[int | None, ...], inputs: list[Value], lanes: int) -> int:
-    """The instructions of a shuffle on 128-bit halves: one `vextracti128`
-    per upper source half it reads, per result half a 128-bit shuffle of two
-    of them and two more for each further one, and a `vinserti128` per
-    256-bit result piece."""
+def _piece_steps(
+    mask: Sequence[int | None], inputs: list[Value], lanes: int
+) -> list[tuple[int | None, ...]]:
+    """The two-input shuffles of pieces of `lanes` lanes that make a result
+    piece, whose lanes `mask` names in `inputs`. A piece reads the pieces in
+    the order generic legalization gives them (`_shuffle()` of
+    isel/vector_legalize.py): the first it reads is the first input."""
+    count = g.value_type(inputs[0]).num_elements  # ty: ignore[unresolved-attribute]
+    pieces: list[tuple[Value, int]] = []
+    piece_mask: list[int | None] = []
+    for lane in mask:
+        if lane is None or g.is_undef_or_poison(inputs[lane // count]):
+            piece_mask.append(None)
+            continue
+        piece = (inputs[lane // count], lane % count // lanes)
+        if piece not in pieces:
+            pieces.append(piece)
+        piece_mask.append(lane % lanes + lanes * pieces.index(piece))
+    return _fold_steps(piece_mask, lanes)
+
+
+def _chunk_plans(
+    mask: Sequence[int | None],
+    inputs: list[Value],
+    width: int,
+    features: X86Feature,
+) -> list[Plan | None]:
+    """The plans of a shuffle of `width`-bit lanes on XMM registers, without
+    what takes wider registers apart or puts them together; None for a
+    shuffle without SSSE3 that has none."""
+    lanes = 128 // width
+    plans: list[Plan | None] = []
+    for start in range(0, len(mask), lanes):
+        chunk = mask[start : start + lanes]
+        padded = (*chunk, *([None] * (lanes - len(chunk))))
+        plans += [
+            plan_shuffle(step, width, features)
+            for step in _piece_steps(padded, inputs, lanes)
+        ]
+    return plans
+
+
+def _halves_price(
+    mask: tuple[int | None, ...],
+    inputs: list[Value],
+    lanes: int,
+    features: X86Feature,
+) -> int:
+    """The price, as `shuffle_price()` counts, of a shuffle on 128-bit
+    halves: one `vextracti128` per upper source half it reads, the shuffles
+    of the halves, and a `vinserti128` per 256-bit result piece, of `lanes`
+    lanes."""
     half = lanes // 2
     count = g.value_type(inputs[0]).num_elements  # ty: ignore[unresolved-attribute]
-    upper: set[tuple[int, int]] = set()
-    total = len(mask) // lanes
-    for start in range(0, len(mask), half):
-        read = {
-            (lane // count, lane % count // half)
-            for lane in mask[start : start + half]
-            if lane is not None and not g.is_undef_or_poison(inputs[lane // count])
-        }
-        upper.update(chunk for chunk in read if chunk[1] % 2)
-        total += 1 + 2 * max(len(read) - 2, 0)
-    return total + len(upper)
+    upper = {
+        (lane // count, lane % count // half)
+        for lane in mask
+        if lane is not None
+        and not g.is_undef_or_poison(inputs[lane // count])
+        and lane % count // half % 2
+    }
+    shuffles = sum(
+        shuffle_price(plan)
+        for plan in _chunk_plans(mask, inputs, 256 // lanes, features)
+        if plan is not None
+    )
+    return 2 * len(upper) + shuffles + 2 * (len(mask) // lanes)
 
 
 def _fold_steps(mask: list[int | None], lanes: int) -> list[tuple[int | None, ...]]:
@@ -2249,10 +2293,10 @@ def _cost(
             # Legalization builds the columns of a transpose as trees
             # (`_transpose()`), whatever plans there are.
             plans = (
-                _shuffle_plans(operation)
-                if policy.ymm
+                _shuffle_plans(operation, policy.features, 512 if policy.zmm else 256)
+                if (policy.ymm or policy.zmm)
                 and not _broadcast(operation)
-                and _column_lanes(operation, 256) is None
+                and _column_lanes(operation, 512 if policy.zmm else 256) is None
                 else None
             )
             total += (
@@ -2369,7 +2413,8 @@ def _shuffle_cost(
     policy: X86VectorLegalization, operation: Operation, layout: DataLayout
 ) -> int:
     """A shuffle builds each result piece from the source pieces its lanes
-    come from: one instruction per piece. Narrowed, it works on 128-bit
+    come from: on XMM pieces the plans of its 128-bit chunks, of which an
+    undefined one is free, else one instruction per piece. Narrowed, it works on 128-bit
     chunks, takes each 256-bit source piece its mask reads apart, and puts
     each 256-bit result piece together; a splat of one lane of a wide
     vector reads one piece of it, not all."""
@@ -2377,15 +2422,29 @@ def _shuffle_cost(
     source = g.value_type(operation.operands[0].value)
     assert isinstance(result, VectorType) and isinstance(source, VectorType)
     result_pieces = len(policy.pieces(result, layout))
-    if policy.narrow_lanes(operation, layout) is None:
+    narrowed = policy.narrow_lanes(operation, layout) is not None
+    if not narrowed:
         lanes = _column_lanes(operation, 256 if policy.ymm else 128)
         if lanes is not None:
             # A transpose tree has log2(lanes) levels, which the columns of
             # one transpose share: that many instructions per column piece.
             return result_pieces * (lanes.bit_length() - 1)
-        return result_pieces
+        if policy.ymm or policy.zmm or _broadcast(operation):
+            return result_pieces
     mask = g.vector_mask(operation.results[0]) or ()
     bits = element_bits(source)
+    if not mask or bits not in (8, 16, 32, 64):
+        return result_pieces
+    # One without a plan takes at least a shift or mask of each input and an
+    # `or`.
+    shuffles = sum(
+        3 if plan is None else shuffle_cost(plan)
+        for plan in _chunk_plans(
+            mask, g.data_inputs(operation)[:2], bits, policy.features
+        )
+    )
+    if not narrowed:
+        return shuffles
     piece_lanes = max(
         (
             t.num_elements
@@ -2401,8 +2460,7 @@ def _shuffle_cost(
     }
     wide_source = len(read) if bits * piece_lanes >= 256 else 0
     result_bits = element_bits(result) * result.num_elements
-    chunks = -(-result_bits // 128)
-    return chunks + wide_source + (result_pieces if result_bits >= 256 else 0)
+    return shuffles + wide_source + (result_pieces if result_bits >= 256 else 0)
 
 
 def legalize_x86_vectors(
@@ -3052,7 +3110,7 @@ def _truncation_as_shuffle(
     """Truncate qword lanes to dwords by a shuffle of the low dwords, as
     LLVM's x86 lowering does (`combineVectorTruncation()`): `trunc <8 x
     i64>` to `<8 x i32>` is the even lanes of the vector as `<16 x i32>`,
-    `vshufps` and `vpermq` in YMM registers (x86/isel/ymm_shuffle.py), a
+    `vshufps` and `vpermq` in YMM registers (x86/isel/shuffle_plan.py), a
     `shufps` per 128-bit result otherwise, where each piece of the source
     on its own would take a `pshufd` and the pieces then a join. Not the
     qwords of one YMM register under AVX-512VL, which one `vpmovqd`

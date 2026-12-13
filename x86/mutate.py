@@ -1141,7 +1141,7 @@ def _fold_operand(
 
 
 # Loads of whole vectors from the constant pool.
-_POOL_LOADS = frozenset({I_MOVUPSrm, I_VMOVUPSrm, I_VMOVUPSYrm})
+_POOL_LOADS = frozenset({I_MOVUPSrm, I_VMOVUPSrm, I_VMOVUPSYrm, I_VMOVUPSZrm})
 _SCALAR_POOL_LOADS = frozenset({I_MOVSSrm, I_MOVSDrm, I_VMOVSSrm, I_VMOVSDrm})
 
 

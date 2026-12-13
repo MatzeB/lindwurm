@@ -48,7 +48,7 @@ func @bounds_v4i32 {
 // 	shll	$31, %ecx
 // 	sarl	$31, %ecx
 // 	vmovd	%ecx, %xmm1
-// 	vpshufd	$0, %xmm1, %xmm1
+// 	vpbroadcastd	%xmm1, %xmm1
 // 	vpcmpeqd	%xmm2, %xmm2, %xmm2
 // 	vpcmpgtd	%xmm2, %xmm0, %xmm0
 // 	vandps	%xmm1, %xmm0, %xmm0
@@ -56,7 +56,7 @@ func @bounds_v4i32 {
 // 	vorps	(%rsi), %xmm0, %xmm0
 // 	vmovd	%edx, %xmm1
 // 	vpcmpgtd	%xmm2, %xmm0, %xmm2
-// 	vpshufd	$0, %xmm1, %xmm1
+// 	vpbroadcastd	%xmm1, %xmm1
 // 	vpcmpgtd	%xmm0, %xmm1, %xmm1
 // 	vandps	%xmm1, %xmm2, %xmm2
 // 	vandps	.Lconst.bounds_v4i32.v128.00000001000000010000000100000001(%rip), %xmm2, %xmm2

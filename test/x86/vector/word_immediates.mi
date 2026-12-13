@@ -74,14 +74,13 @@ func @word_high {
 // func @word_high {
 //   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state, %12:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %11:state, %12:x.vr128 = x.VPSHUFHWmi [(#1), 99] %0:state, %1:x.gr64
 //     %13:state, %14:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %2:x.gr64
 //     %15:state = g.state_join %11:state, %13:state
-//     %16:x.vr128 = x.VPSHUFHWri [99] %12:x.vr128
-//     %17:state = x.VMOVUPSmr [(#2)] %15:state, %16:x.vr128, %3:x.gr64
+//     %16:state = x.VMOVUPSmr [(#2)] %15:state, %12:x.vr128, %3:x.gr64
 //     x.RET64
-//     > ^exit %17, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%18:state, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
+//     > ^exit %16, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%17:state, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
 // }
 // ```
 func @word_short {
@@ -129,13 +128,12 @@ func @word_second {
 //   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state, %12:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
-//     %13:state, %14:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %2:x.gr64
+//     %13:state, %14:x.vr128 = x.VPSHUFLWmi [(#1), 225] %0:state, %2:x.gr64
 //     %15:state = g.state_join %11:state, %13:state
-//     %16:x.vr128 = x.VPSHUFLWri [225] %14:x.vr128
-//     %17:state = x.VMOVUPSmr [(#2)] %15:state, %16:x.vr128, %3:x.gr64
+//     %16:state = x.VMOVUPSmr [(#2)] %15:state, %14:x.vr128, %3:x.gr64
 //     x.RET64
-//     > ^exit %17, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%18:state, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
+//     > ^exit %16, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%17:state, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
 // }
 // ```
 func @word_cross {
@@ -220,13 +218,12 @@ func @word_mixed {
 //   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state, %12:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
-//     %13:state, %14:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %2:x.gr64
+//     %13:state, %14:x.vr128 = x.VPBLENDWrmi [(#2), 2] %0:state, %12:x.vr128, %2:x.gr64
 //     %15:state = g.state_join %11:state, %13:state
-//     %16:x.vr128 = x.VPBLENDWrri [2] %12:x.vr128, %14:x.vr128
-//     %17:state = x.VMOVUPSmr [(#2)] %15:state, %16:x.vr128, %3:x.gr64
+//     %16:state = x.VMOVUPSmr [(#2)] %15:state, %14:x.vr128, %3:x.gr64
 //     x.RET64
-//     > ^exit %17, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%18:state, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
+//     > ^exit %16, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%17:state, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
 // }
 // ```
 func @word_undef {
@@ -246,14 +243,13 @@ func @word_undef {
 // func @word_undef {
 //   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state, %12:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %11:state, %12:x.vr128 = x.VPSHUFLWmi [(#1), 200] %0:state, %1:x.gr64
 //     %13:state, %14:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %2:x.gr64
 //     %15:state = g.state_join %11:state, %13:state
-//     %16:x.vr128 = x.VPSHUFLWri [200] %12:x.vr128
-//     %17:state = x.VMOVUPSmr [(#2)] %15:state, %16:x.vr128, %3:x.gr64
+//     %16:state = x.VMOVUPSmr [(#2)] %15:state, %12:x.vr128, %3:x.gr64
 //     x.RET64
-//     > ^exit %17, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%18:state, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
+//     > ^exit %16, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%17:state, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
 // }
 // ```
 func @build_byte {

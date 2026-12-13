@@ -286,158 +286,129 @@ func @expand_key_sse {
 }
 // ```output
 // expand_key_sse:
-// 	xorps	%xmm1, %xmm1
+// 	pshufd	$144, %xmm0, %xmm1
 // 	xorps	%xmm2, %xmm2
-// 	shufps	$0, %xmm0, %xmm2
-// 	shufps	$152, %xmm0, %xmm2
-// 	xorps	%xmm0, %xmm2
-// 	xorps	%xmm3, %xmm3
-// 	shufps	$0, %xmm2, %xmm3
-// 	shufps	$152, %xmm2, %xmm3
-// 	xorps	%xmm3, %xmm2
-// 	xorps	%xmm3, %xmm3
-// 	shufps	$0, %xmm2, %xmm3
-// 	shufps	$152, %xmm2, %xmm3
-// 	xorps	%xmm3, %xmm2
+// 	pblendw	$3, %xmm2, %xmm1
+// 	xorps	%xmm0, %xmm1
+// 	pshufd	$144, %xmm1, %xmm3
+// 	pblendw	$3, %xmm2, %xmm3
+// 	xorps	%xmm3, %xmm1
+// 	pshufd	$144, %xmm1, %xmm3
+// 	pblendw	$3, %xmm2, %xmm3
+// 	xorps	%xmm3, %xmm1
 // 	aeskeygenassist	$1, %xmm0, %xmm3
 // 	pshufd	$255, %xmm3, %xmm3
-// 	xorps	%xmm3, %xmm2
-// 	xorps	%xmm3, %xmm3
-// 	shufps	$0, %xmm2, %xmm3
-// 	shufps	$152, %xmm2, %xmm3
-// 	xorps	%xmm2, %xmm3
-// 	xorps	%xmm4, %xmm4
-// 	shufps	$0, %xmm3, %xmm4
-// 	shufps	$152, %xmm3, %xmm4
+// 	xorps	%xmm3, %xmm1
+// 	pshufd	$144, %xmm1, %xmm3
+// 	pblendw	$3, %xmm2, %xmm3
+// 	xorps	%xmm1, %xmm3
+// 	pshufd	$144, %xmm3, %xmm4
+// 	pblendw	$3, %xmm2, %xmm4
 // 	xorps	%xmm4, %xmm3
-// 	xorps	%xmm4, %xmm4
-// 	shufps	$0, %xmm3, %xmm4
-// 	shufps	$152, %xmm3, %xmm4
+// 	pshufd	$144, %xmm3, %xmm4
+// 	pblendw	$3, %xmm2, %xmm4
 // 	xorps	%xmm4, %xmm3
-// 	aeskeygenassist	$2, %xmm2, %xmm4
+// 	aeskeygenassist	$2, %xmm1, %xmm4
 // 	pshufd	$255, %xmm4, %xmm4
 // 	xorps	%xmm4, %xmm3
-// 	xorps	%xmm4, %xmm4
-// 	shufps	$0, %xmm3, %xmm4
-// 	shufps	$152, %xmm3, %xmm4
+// 	pshufd	$144, %xmm3, %xmm4
+// 	pblendw	$3, %xmm2, %xmm4
 // 	xorps	%xmm3, %xmm4
-// 	xorps	%xmm5, %xmm5
-// 	shufps	$0, %xmm4, %xmm5
-// 	shufps	$152, %xmm4, %xmm5
+// 	pshufd	$144, %xmm4, %xmm5
+// 	pblendw	$3, %xmm2, %xmm5
 // 	xorps	%xmm5, %xmm4
-// 	xorps	%xmm5, %xmm5
-// 	shufps	$0, %xmm4, %xmm5
-// 	shufps	$152, %xmm4, %xmm5
+// 	pshufd	$144, %xmm4, %xmm5
+// 	pblendw	$3, %xmm2, %xmm5
 // 	xorps	%xmm5, %xmm4
 // 	aeskeygenassist	$4, %xmm3, %xmm5
 // 	pshufd	$255, %xmm5, %xmm5
 // 	xorps	%xmm5, %xmm4
-// 	xorps	%xmm5, %xmm5
-// 	shufps	$0, %xmm4, %xmm5
-// 	shufps	$152, %xmm4, %xmm5
+// 	pshufd	$144, %xmm4, %xmm5
+// 	pblendw	$3, %xmm2, %xmm5
 // 	xorps	%xmm4, %xmm5
-// 	xorps	%xmm6, %xmm6
-// 	shufps	$0, %xmm5, %xmm6
-// 	shufps	$152, %xmm5, %xmm6
+// 	pshufd	$144, %xmm5, %xmm6
+// 	pblendw	$3, %xmm2, %xmm6
 // 	xorps	%xmm6, %xmm5
-// 	xorps	%xmm6, %xmm6
-// 	shufps	$0, %xmm5, %xmm6
-// 	shufps	$152, %xmm5, %xmm6
+// 	pshufd	$144, %xmm5, %xmm6
+// 	pblendw	$3, %xmm2, %xmm6
 // 	xorps	%xmm6, %xmm5
 // 	aeskeygenassist	$8, %xmm4, %xmm6
 // 	pshufd	$255, %xmm6, %xmm6
 // 	xorps	%xmm6, %xmm5
-// 	xorps	%xmm6, %xmm6
-// 	shufps	$0, %xmm5, %xmm6
-// 	shufps	$152, %xmm5, %xmm6
+// 	pshufd	$144, %xmm5, %xmm6
+// 	pblendw	$3, %xmm2, %xmm6
 // 	xorps	%xmm5, %xmm6
-// 	xorps	%xmm7, %xmm7
-// 	shufps	$0, %xmm6, %xmm7
-// 	shufps	$152, %xmm6, %xmm7
+// 	pshufd	$144, %xmm6, %xmm7
+// 	pblendw	$3, %xmm2, %xmm7
 // 	xorps	%xmm7, %xmm6
-// 	xorps	%xmm7, %xmm7
-// 	shufps	$0, %xmm6, %xmm7
-// 	shufps	$152, %xmm6, %xmm7
+// 	pshufd	$144, %xmm6, %xmm7
+// 	pblendw	$3, %xmm2, %xmm7
 // 	xorps	%xmm7, %xmm6
 // 	aeskeygenassist	$16, %xmm5, %xmm7
 // 	pshufd	$255, %xmm7, %xmm7
 // 	xorps	%xmm7, %xmm6
-// 	xorps	%xmm7, %xmm7
-// 	shufps	$0, %xmm6, %xmm7
-// 	shufps	$152, %xmm6, %xmm7
+// 	pshufd	$144, %xmm6, %xmm7
+// 	pblendw	$3, %xmm2, %xmm7
 // 	xorps	%xmm6, %xmm7
-// 	xorps	%xmm8, %xmm8
-// 	shufps	$0, %xmm7, %xmm8
-// 	shufps	$152, %xmm7, %xmm8
+// 	pshufd	$144, %xmm7, %xmm8
+// 	pblendw	$3, %xmm2, %xmm8
 // 	xorps	%xmm8, %xmm7
-// 	xorps	%xmm8, %xmm8
-// 	shufps	$0, %xmm7, %xmm8
-// 	shufps	$152, %xmm7, %xmm8
+// 	pshufd	$144, %xmm7, %xmm8
+// 	pblendw	$3, %xmm2, %xmm8
 // 	xorps	%xmm8, %xmm7
 // 	aeskeygenassist	$32, %xmm6, %xmm8
 // 	pshufd	$255, %xmm8, %xmm8
 // 	xorps	%xmm8, %xmm7
-// 	xorps	%xmm8, %xmm8
-// 	shufps	$0, %xmm7, %xmm8
-// 	shufps	$152, %xmm7, %xmm8
+// 	pshufd	$144, %xmm7, %xmm8
+// 	pblendw	$3, %xmm2, %xmm8
 // 	xorps	%xmm7, %xmm8
-// 	xorps	%xmm9, %xmm9
-// 	shufps	$0, %xmm8, %xmm9
-// 	shufps	$152, %xmm8, %xmm9
+// 	pshufd	$144, %xmm8, %xmm9
+// 	pblendw	$3, %xmm2, %xmm9
 // 	xorps	%xmm9, %xmm8
-// 	xorps	%xmm9, %xmm9
-// 	shufps	$0, %xmm8, %xmm9
-// 	shufps	$152, %xmm8, %xmm9
+// 	pshufd	$144, %xmm8, %xmm9
+// 	pblendw	$3, %xmm2, %xmm9
 // 	xorps	%xmm9, %xmm8
 // 	aeskeygenassist	$64, %xmm7, %xmm9
 // 	pshufd	$255, %xmm9, %xmm9
 // 	xorps	%xmm9, %xmm8
-// 	xorps	%xmm9, %xmm9
-// 	shufps	$0, %xmm8, %xmm9
-// 	shufps	$152, %xmm8, %xmm9
+// 	pshufd	$144, %xmm8, %xmm9
+// 	pblendw	$3, %xmm2, %xmm9
 // 	xorps	%xmm8, %xmm9
-// 	xorps	%xmm10, %xmm10
-// 	shufps	$0, %xmm9, %xmm10
-// 	shufps	$152, %xmm9, %xmm10
+// 	pshufd	$144, %xmm9, %xmm10
+// 	pblendw	$3, %xmm2, %xmm10
 // 	xorps	%xmm10, %xmm9
-// 	xorps	%xmm10, %xmm10
-// 	shufps	$0, %xmm9, %xmm10
-// 	shufps	$152, %xmm9, %xmm10
+// 	pshufd	$144, %xmm9, %xmm10
+// 	pblendw	$3, %xmm2, %xmm10
 // 	xorps	%xmm10, %xmm9
 // 	aeskeygenassist	$128, %xmm8, %xmm10
 // 	pshufd	$255, %xmm10, %xmm10
 // 	xorps	%xmm10, %xmm9
-// 	xorps	%xmm10, %xmm10
-// 	shufps	$0, %xmm9, %xmm10
-// 	shufps	$152, %xmm9, %xmm10
+// 	pshufd	$144, %xmm9, %xmm10
+// 	pblendw	$3, %xmm2, %xmm10
 // 	xorps	%xmm9, %xmm10
-// 	xorps	%xmm11, %xmm11
-// 	shufps	$0, %xmm10, %xmm11
-// 	shufps	$152, %xmm10, %xmm11
+// 	pshufd	$144, %xmm10, %xmm11
+// 	pblendw	$3, %xmm2, %xmm11
 // 	xorps	%xmm11, %xmm10
-// 	xorps	%xmm11, %xmm11
-// 	shufps	$0, %xmm10, %xmm11
-// 	shufps	$152, %xmm10, %xmm11
+// 	pshufd	$144, %xmm10, %xmm11
+// 	pblendw	$3, %xmm2, %xmm11
 // 	xorps	%xmm11, %xmm10
 // 	aeskeygenassist	$27, %xmm9, %xmm11
 // 	pshufd	$255, %xmm11, %xmm11
 // 	xorps	%xmm11, %xmm10
-// 	xorps	%xmm11, %xmm11
-// 	shufps	$0, %xmm10, %xmm11
-// 	shufps	$152, %xmm10, %xmm11
+// 	pshufd	$144, %xmm10, %xmm11
+// 	pblendw	$3, %xmm2, %xmm11
 // 	xorps	%xmm10, %xmm11
-// 	xorps	%xmm12, %xmm12
-// 	shufps	$0, %xmm11, %xmm12
-// 	shufps	$152, %xmm11, %xmm12
+// 	pshufd	$144, %xmm11, %xmm12
+// 	pblendw	$3, %xmm2, %xmm12
 // 	xorps	%xmm12, %xmm11
-// 	shufps	$0, %xmm11, %xmm1
-// 	shufps	$152, %xmm11, %xmm1
-// 	xorps	%xmm1, %xmm11
-// 	aeskeygenassist	$54, %xmm10, %xmm1
-// 	pshufd	$255, %xmm1, %xmm1
-// 	xorps	%xmm1, %xmm11
+// 	pshufd	$144, %xmm11, %xmm12
+// 	pblendw	$3, %xmm2, %xmm12
+// 	xorps	%xmm12, %xmm11
+// 	aeskeygenassist	$54, %xmm10, %xmm2
+// 	pshufd	$255, %xmm2, %xmm2
+// 	xorps	%xmm2, %xmm11
 // 	movups	%xmm0, (%rdi)
-// 	movups	%xmm2, 16(%rdi)
+// 	movups	%xmm1, 16(%rdi)
 // 	movups	%xmm3, 32(%rdi)
 // 	movups	%xmm4, 48(%rdi)
 // 	movups	%xmm5, 64(%rdi)
@@ -986,129 +957,129 @@ func @expand_key_avx {
 }
 // ```output
 // expand_key_avx:
-// 	vxorps	%xmm1, %xmm1, %xmm1
-// 	vshufps	$0, %xmm0, %xmm1, %xmm2
-// 	vshufps	$152, %xmm0, %xmm2, %xmm2
-// 	vxorps	%xmm2, %xmm0, %xmm2
-// 	vshufps	$0, %xmm2, %xmm1, %xmm3
-// 	vshufps	$152, %xmm2, %xmm3, %xmm3
-// 	vxorps	%xmm3, %xmm2, %xmm2
-// 	vshufps	$0, %xmm2, %xmm1, %xmm3
-// 	vshufps	$152, %xmm2, %xmm3, %xmm3
-// 	vxorps	%xmm3, %xmm2, %xmm2
+// 	vpshufd	$144, %xmm0, %xmm1
+// 	vxorps	%xmm2, %xmm2, %xmm2
+// 	vpblendw	$3, %xmm2, %xmm1, %xmm1
+// 	vxorps	%xmm1, %xmm0, %xmm1
+// 	vpshufd	$144, %xmm1, %xmm3
+// 	vpblendw	$3, %xmm2, %xmm3, %xmm3
+// 	vxorps	%xmm3, %xmm1, %xmm1
+// 	vpshufd	$144, %xmm1, %xmm3
+// 	vpblendw	$3, %xmm2, %xmm3, %xmm3
+// 	vxorps	%xmm3, %xmm1, %xmm1
 // 	vaeskeygenassist	$1, %xmm0, %xmm3
 // 	vpshufd	$255, %xmm3, %xmm3
-// 	vxorps	%xmm3, %xmm2, %xmm2
-// 	vshufps	$0, %xmm2, %xmm1, %xmm3
-// 	vshufps	$152, %xmm2, %xmm3, %xmm3
-// 	vxorps	%xmm3, %xmm2, %xmm3
-// 	vshufps	$0, %xmm3, %xmm1, %xmm4
-// 	vshufps	$152, %xmm3, %xmm4, %xmm4
+// 	vxorps	%xmm3, %xmm1, %xmm1
+// 	vpshufd	$144, %xmm1, %xmm3
+// 	vpblendw	$3, %xmm2, %xmm3, %xmm3
+// 	vxorps	%xmm3, %xmm1, %xmm3
+// 	vpshufd	$144, %xmm3, %xmm4
+// 	vpblendw	$3, %xmm2, %xmm4, %xmm4
 // 	vxorps	%xmm4, %xmm3, %xmm3
-// 	vshufps	$0, %xmm3, %xmm1, %xmm4
-// 	vshufps	$152, %xmm3, %xmm4, %xmm4
+// 	vpshufd	$144, %xmm3, %xmm4
+// 	vpblendw	$3, %xmm2, %xmm4, %xmm4
 // 	vxorps	%xmm4, %xmm3, %xmm3
-// 	vaeskeygenassist	$2, %xmm2, %xmm4
+// 	vaeskeygenassist	$2, %xmm1, %xmm4
 // 	vpshufd	$255, %xmm4, %xmm4
 // 	vxorps	%xmm4, %xmm3, %xmm3
-// 	vshufps	$0, %xmm3, %xmm1, %xmm4
-// 	vshufps	$152, %xmm3, %xmm4, %xmm4
+// 	vpshufd	$144, %xmm3, %xmm4
+// 	vpblendw	$3, %xmm2, %xmm4, %xmm4
 // 	vxorps	%xmm4, %xmm3, %xmm4
-// 	vshufps	$0, %xmm4, %xmm1, %xmm5
-// 	vshufps	$152, %xmm4, %xmm5, %xmm5
+// 	vpshufd	$144, %xmm4, %xmm5
+// 	vpblendw	$3, %xmm2, %xmm5, %xmm5
 // 	vxorps	%xmm5, %xmm4, %xmm4
-// 	vshufps	$0, %xmm4, %xmm1, %xmm5
-// 	vshufps	$152, %xmm4, %xmm5, %xmm5
+// 	vpshufd	$144, %xmm4, %xmm5
+// 	vpblendw	$3, %xmm2, %xmm5, %xmm5
 // 	vxorps	%xmm5, %xmm4, %xmm4
 // 	vaeskeygenassist	$4, %xmm3, %xmm5
 // 	vpshufd	$255, %xmm5, %xmm5
 // 	vxorps	%xmm5, %xmm4, %xmm4
-// 	vshufps	$0, %xmm4, %xmm1, %xmm5
-// 	vshufps	$152, %xmm4, %xmm5, %xmm5
+// 	vpshufd	$144, %xmm4, %xmm5
+// 	vpblendw	$3, %xmm2, %xmm5, %xmm5
 // 	vxorps	%xmm5, %xmm4, %xmm5
-// 	vshufps	$0, %xmm5, %xmm1, %xmm6
-// 	vshufps	$152, %xmm5, %xmm6, %xmm6
+// 	vpshufd	$144, %xmm5, %xmm6
+// 	vpblendw	$3, %xmm2, %xmm6, %xmm6
 // 	vxorps	%xmm6, %xmm5, %xmm5
-// 	vshufps	$0, %xmm5, %xmm1, %xmm6
-// 	vshufps	$152, %xmm5, %xmm6, %xmm6
+// 	vpshufd	$144, %xmm5, %xmm6
+// 	vpblendw	$3, %xmm2, %xmm6, %xmm6
 // 	vxorps	%xmm6, %xmm5, %xmm5
 // 	vaeskeygenassist	$8, %xmm4, %xmm6
 // 	vpshufd	$255, %xmm6, %xmm6
 // 	vxorps	%xmm6, %xmm5, %xmm5
-// 	vshufps	$0, %xmm5, %xmm1, %xmm6
-// 	vshufps	$152, %xmm5, %xmm6, %xmm6
+// 	vpshufd	$144, %xmm5, %xmm6
+// 	vpblendw	$3, %xmm2, %xmm6, %xmm6
 // 	vxorps	%xmm6, %xmm5, %xmm6
-// 	vshufps	$0, %xmm6, %xmm1, %xmm7
-// 	vshufps	$152, %xmm6, %xmm7, %xmm7
+// 	vpshufd	$144, %xmm6, %xmm7
+// 	vpblendw	$3, %xmm2, %xmm7, %xmm7
 // 	vxorps	%xmm7, %xmm6, %xmm6
-// 	vshufps	$0, %xmm6, %xmm1, %xmm7
-// 	vshufps	$152, %xmm6, %xmm7, %xmm7
+// 	vpshufd	$144, %xmm6, %xmm7
+// 	vpblendw	$3, %xmm2, %xmm7, %xmm7
 // 	vxorps	%xmm7, %xmm6, %xmm6
 // 	vaeskeygenassist	$16, %xmm5, %xmm7
 // 	vpshufd	$255, %xmm7, %xmm7
 // 	vxorps	%xmm7, %xmm6, %xmm6
-// 	vshufps	$0, %xmm6, %xmm1, %xmm7
-// 	vshufps	$152, %xmm6, %xmm7, %xmm7
+// 	vpshufd	$144, %xmm6, %xmm7
+// 	vpblendw	$3, %xmm2, %xmm7, %xmm7
 // 	vxorps	%xmm7, %xmm6, %xmm7
-// 	vshufps	$0, %xmm7, %xmm1, %xmm8
-// 	vshufps	$152, %xmm7, %xmm8, %xmm8
+// 	vpshufd	$144, %xmm7, %xmm8
+// 	vpblendw	$3, %xmm2, %xmm8, %xmm8
 // 	vxorps	%xmm8, %xmm7, %xmm7
-// 	vshufps	$0, %xmm7, %xmm1, %xmm8
-// 	vshufps	$152, %xmm7, %xmm8, %xmm8
+// 	vpshufd	$144, %xmm7, %xmm8
+// 	vpblendw	$3, %xmm2, %xmm8, %xmm8
 // 	vxorps	%xmm8, %xmm7, %xmm7
 // 	vaeskeygenassist	$32, %xmm6, %xmm8
 // 	vpshufd	$255, %xmm8, %xmm8
 // 	vxorps	%xmm8, %xmm7, %xmm7
-// 	vshufps	$0, %xmm7, %xmm1, %xmm8
-// 	vshufps	$152, %xmm7, %xmm8, %xmm8
+// 	vpshufd	$144, %xmm7, %xmm8
+// 	vpblendw	$3, %xmm2, %xmm8, %xmm8
 // 	vxorps	%xmm8, %xmm7, %xmm8
-// 	vshufps	$0, %xmm8, %xmm1, %xmm9
-// 	vshufps	$152, %xmm8, %xmm9, %xmm9
+// 	vpshufd	$144, %xmm8, %xmm9
+// 	vpblendw	$3, %xmm2, %xmm9, %xmm9
 // 	vxorps	%xmm9, %xmm8, %xmm8
-// 	vshufps	$0, %xmm8, %xmm1, %xmm9
-// 	vshufps	$152, %xmm8, %xmm9, %xmm9
+// 	vpshufd	$144, %xmm8, %xmm9
+// 	vpblendw	$3, %xmm2, %xmm9, %xmm9
 // 	vxorps	%xmm9, %xmm8, %xmm8
 // 	vaeskeygenassist	$64, %xmm7, %xmm9
 // 	vpshufd	$255, %xmm9, %xmm9
 // 	vxorps	%xmm9, %xmm8, %xmm8
-// 	vshufps	$0, %xmm8, %xmm1, %xmm9
-// 	vshufps	$152, %xmm8, %xmm9, %xmm9
+// 	vpshufd	$144, %xmm8, %xmm9
+// 	vpblendw	$3, %xmm2, %xmm9, %xmm9
 // 	vxorps	%xmm9, %xmm8, %xmm9
-// 	vshufps	$0, %xmm9, %xmm1, %xmm10
-// 	vshufps	$152, %xmm9, %xmm10, %xmm10
+// 	vpshufd	$144, %xmm9, %xmm10
+// 	vpblendw	$3, %xmm2, %xmm10, %xmm10
 // 	vxorps	%xmm10, %xmm9, %xmm9
-// 	vshufps	$0, %xmm9, %xmm1, %xmm10
-// 	vshufps	$152, %xmm9, %xmm10, %xmm10
+// 	vpshufd	$144, %xmm9, %xmm10
+// 	vpblendw	$3, %xmm2, %xmm10, %xmm10
 // 	vxorps	%xmm10, %xmm9, %xmm9
 // 	vaeskeygenassist	$128, %xmm8, %xmm10
 // 	vpshufd	$255, %xmm10, %xmm10
 // 	vxorps	%xmm10, %xmm9, %xmm9
-// 	vshufps	$0, %xmm9, %xmm1, %xmm10
-// 	vshufps	$152, %xmm9, %xmm10, %xmm10
+// 	vpshufd	$144, %xmm9, %xmm10
+// 	vpblendw	$3, %xmm2, %xmm10, %xmm10
 // 	vxorps	%xmm10, %xmm9, %xmm10
-// 	vshufps	$0, %xmm10, %xmm1, %xmm11
-// 	vshufps	$152, %xmm10, %xmm11, %xmm11
+// 	vpshufd	$144, %xmm10, %xmm11
+// 	vpblendw	$3, %xmm2, %xmm11, %xmm11
 // 	vxorps	%xmm11, %xmm10, %xmm10
-// 	vshufps	$0, %xmm10, %xmm1, %xmm11
-// 	vshufps	$152, %xmm10, %xmm11, %xmm11
+// 	vpshufd	$144, %xmm10, %xmm11
+// 	vpblendw	$3, %xmm2, %xmm11, %xmm11
 // 	vxorps	%xmm11, %xmm10, %xmm10
 // 	vaeskeygenassist	$27, %xmm9, %xmm11
 // 	vpshufd	$255, %xmm11, %xmm11
 // 	vxorps	%xmm11, %xmm10, %xmm10
-// 	vshufps	$0, %xmm10, %xmm1, %xmm11
-// 	vshufps	$152, %xmm10, %xmm11, %xmm11
+// 	vpshufd	$144, %xmm10, %xmm11
+// 	vpblendw	$3, %xmm2, %xmm11, %xmm11
 // 	vxorps	%xmm11, %xmm10, %xmm11
-// 	vshufps	$0, %xmm11, %xmm1, %xmm12
-// 	vshufps	$152, %xmm11, %xmm12, %xmm12
+// 	vpshufd	$144, %xmm11, %xmm12
+// 	vpblendw	$3, %xmm2, %xmm12, %xmm12
 // 	vxorps	%xmm12, %xmm11, %xmm11
-// 	vshufps	$0, %xmm11, %xmm1, %xmm1
-// 	vshufps	$152, %xmm11, %xmm1, %xmm1
-// 	vxorps	%xmm1, %xmm11, %xmm11
-// 	vaeskeygenassist	$54, %xmm10, %xmm1
-// 	vpshufd	$255, %xmm1, %xmm1
-// 	vxorps	%xmm1, %xmm11, %xmm11
+// 	vpshufd	$144, %xmm11, %xmm12
+// 	vpblendw	$3, %xmm2, %xmm12, %xmm12
+// 	vxorps	%xmm12, %xmm11, %xmm11
+// 	vaeskeygenassist	$54, %xmm10, %xmm2
+// 	vpshufd	$255, %xmm2, %xmm2
+// 	vxorps	%xmm2, %xmm11, %xmm11
 // 	vmovups	%xmm0, (%rdi)
-// 	vmovups	%xmm2, 16(%rdi)
+// 	vmovups	%xmm1, 16(%rdi)
 // 	vmovups	%xmm3, 32(%rdi)
 // 	vmovups	%xmm4, 48(%rdi)
 // 	vmovups	%xmm5, 64(%rdi)

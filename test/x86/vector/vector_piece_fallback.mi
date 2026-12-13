@@ -32,7 +32,7 @@ func @narrow {
 //     %14:state = g.state_join %10:state, %12:state
 //     %15:x.vr128 = x.CVTPD2PSrr %11:x.vr128
 //     %16:x.vr128 = x.CVTPD2PSrr %13:x.vr128
-//     %17:x.vr128 = x.PUNPCKLQDQrr %15:x.vr128, %16:x.vr128
+//     %17:x.vr128 = x.UNPCKLPDrr %15:x.vr128, %16:x.vr128
 //     %18:state = x.MOVUPSmr [(#2)] %14:state, %17:x.vr128, %2:x.gr64
 //     x.RET64
 //     > ^exit %18, %3, %4, %5, %6, %7, %8, %9

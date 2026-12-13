@@ -1,10 +1,10 @@
 // RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // Shuffles of 256-bit vectors from ymm_shuffle.ll with AVX2, run to
-// emission (x86/isel/ymm_shuffle.py): even and odd lanes as vshufpd/vshufps
+// emission (x86/isel/shuffle_plan.py): even and odd lanes as vshufpd/vshufps
 // and vpermpd/vpermq, a lane carried over from the vector before as
 // vperm2f128/vperm2i128 and vshufpd/vpalignr, reversals as vpermq/vpermd,
-// half swaps and joins as vperm2f128/vperm2i128, a swap within the halves as
-// vpshufd. Qword lanes truncate to dwords as the even dwords, and sums only
+// half joins as vperm2f128/vperm2i128 and swaps as vpermq, a swap within the
+// halves as vpshufd. Qword lanes truncate to dwords as the even dwords, and sums only
 // truncated are dword sums of the truncation. Qword lane 1 of a half is
 // stored by vmovhps. A splat of lane 0 of a loaded 128-bit vector is one
 // vbroadcastss from memory; a splat of lane 0 after an insert into lane 2
@@ -52,8 +52,7 @@ func @even_v4f64 {
 // ```output
 // even_v4f64:
 // 	vmovups	(%rdi), %ymm0
-// 	vmovups	32(%rdi), %ymm1
-// 	vshufpd	$0, %ymm1, %ymm0, %ymm0
+// 	vunpcklpd	32(%rdi), %ymm0, %ymm0
 // 	vpermpd	$216, %ymm0, %ymm0
 // 	vmovups	%ymm0, (%rsi)
 // 	vzeroupper
@@ -74,8 +73,7 @@ func @odd_v4f64 {
 // ```output
 // odd_v4f64:
 // 	vmovups	(%rdi), %ymm0
-// 	vmovups	32(%rdi), %ymm1
-// 	vshufpd	$15, %ymm1, %ymm0, %ymm0
+// 	vunpckhpd	32(%rdi), %ymm0, %ymm0
 // 	vpermpd	$216, %ymm0, %ymm0
 // 	vmovups	%ymm0, (%rsi)
 // 	vzeroupper
@@ -96,8 +94,7 @@ func @even_v8i32 {
 // ```output
 // even_v8i32:
 // 	vmovups	(%rdi), %ymm0
-// 	vmovups	32(%rdi), %ymm1
-// 	vshufps	$136, %ymm1, %ymm0, %ymm0
+// 	vshufps	$136, 32(%rdi), %ymm0, %ymm0
 // 	vpermq	$216, %ymm0, %ymm0
 // 	vmovups	%ymm0, (%rsi)
 // 	vzeroupper
@@ -119,8 +116,7 @@ func @odd_v8i32 {
 // ```output
 // odd_v8i32:
 // 	vmovups	(%rdi), %ymm0
-// 	vmovups	32(%rdi), %ymm1
-// 	vshufps	$221, %ymm1, %ymm0, %ymm0
+// 	vshufps	$221, 32(%rdi), %ymm0, %ymm0
 // 	vpermq	$216, %ymm0, %ymm0
 // 	vpaddd	%ymm0, %ymm0, %ymm0
 // 	vmovups	%ymm0, (%rsi)
@@ -142,8 +138,7 @@ func @odd_v8f32 {
 // ```output
 // odd_v8f32:
 // 	vmovups	(%rdi), %ymm0
-// 	vmovups	32(%rdi), %ymm1
-// 	vshufps	$221, %ymm1, %ymm0, %ymm0
+// 	vshufps	$221, 32(%rdi), %ymm0, %ymm0
 // 	vpermpd	$216, %ymm0, %ymm0
 // 	vmovups	%ymm0, (%rsi)
 // 	vzeroupper
@@ -167,12 +162,11 @@ func @funnel_v4f64 {
 }
 // ```output
 // funnel_v4f64:
-// 	vmovups	(%rdi), %ymm0
-// 	vmovups	32(%rdi), %ymm1
-// 	vperm2f128	$33, %ymm1, %ymm0, %ymm0
-// 	vshufpd	$5, %ymm1, %ymm0, %ymm0
-// 	vaddpd	%ymm1, %ymm0, %ymm0
-// 	vmovups	%ymm0, (%rsi)
+// 	vmovups	32(%rdi), %ymm0
+// 	vperm2f128	$3, (%rdi), %ymm0, %ymm1
+// 	vshufpd	$5, %ymm0, %ymm1, %ymm1
+// 	vaddpd	%ymm0, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rsi)
 // 	vzeroupper
 // 	retq
 // ```
@@ -194,12 +188,11 @@ func @funnel_v8i32 {
 }
 // ```output
 // funnel_v8i32:
-// 	vmovups	(%rdi), %ymm0
-// 	vmovups	32(%rdi), %ymm1
-// 	vperm2i128	$33, %ymm1, %ymm0, %ymm0
-// 	vpalignr	$12, %ymm0, %ymm1, %ymm0
-// 	vpaddd	%ymm1, %ymm0, %ymm0
-// 	vmovups	%ymm0, (%rsi)
+// 	vmovups	32(%rdi), %ymm0
+// 	vperm2i128	$3, (%rdi), %ymm0, %ymm1
+// 	vpalignr	$12, %ymm1, %ymm0, %ymm1
+// 	vpaddd	%ymm0, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rsi)
 // 	vzeroupper
 // 	retq
 // ```
@@ -295,7 +288,7 @@ func @swap_halves_v8f32 {
 // ```output
 // swap_halves_v8f32:
 // 	vmovups	(%rdi), %ymm0
-// 	vperm2f128	$1, %ymm0, %ymm0, %ymm1
+// 	vpermpd	$78, %ymm0, %ymm1
 // 	vaddps	%ymm0, %ymm1, %ymm1
 // 	vmovups	%ymm1, (%rsi)
 // 	vzeroupper
@@ -319,11 +312,10 @@ func @low_halves_v4i64 {
 }
 // ```output
 // low_halves_v4i64:
-// 	vmovups	(%rdi), %ymm0
-// 	vmovups	32(%rdi), %ymm1
-// 	vperm2i128	$32, %ymm1, %ymm0, %ymm0
-// 	vpaddq	%ymm1, %ymm0, %ymm0
-// 	vmovups	%ymm0, (%rsi)
+// 	vmovups	32(%rdi), %ymm0
+// 	vperm2i128	$2, (%rdi), %ymm0, %ymm1
+// 	vpaddq	%ymm0, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rsi)
 // 	vzeroupper
 // 	retq
 // ```
@@ -345,10 +337,9 @@ func @interleave_v4f64 {
 }
 // ```output
 // interleave_v4f64:
-// 	vmovups	(%rdi), %ymm0
+// 	vpermpd	$68, (%rdi), %ymm0
 // 	vmovups	32(%rdi), %ymm1
-// 	vperm2f128	$34, %ymm1, %ymm0, %ymm2
-// 	vperm2f128	$0, %ymm0, %ymm0, %ymm0
+// 	vpermpd	$68, %ymm1, %ymm2
 // 	vshufpd	$12, %ymm2, %ymm0, %ymm0
 // 	vaddpd	%ymm1, %ymm0, %ymm0
 // 	vmovups	%ymm0, (%rsi)

@@ -1754,11 +1754,11 @@ func @fptrunc_v8double_float {
 //     %19:state = g.state_join %11:state, %13:state, %15:state, %17:state
 //     %20:x.vr128 = x.CVTPD2PSrr %12:x.vr128
 //     %21:x.vr128 = x.CVTPD2PSrr %14:x.vr128
-//     %22:x.vr128 = x.PUNPCKLQDQrr %20:x.vr128, %21:x.vr128
+//     %22:x.vr128 = x.UNPCKLPDrr %20:x.vr128, %21:x.vr128
 //     %23:state = x.MOVUPSmr [(#2)] %19:state, %22:x.vr128, %3:x.gr64
 //     %24:x.vr128 = x.CVTPD2PSrr %16:x.vr128
 //     %25:x.vr128 = x.CVTPD2PSrr %18:x.vr128
-//     %26:x.vr128 = x.PUNPCKLQDQrr %24:x.vr128, %25:x.vr128
+//     %26:x.vr128 = x.UNPCKLPDrr %24:x.vr128, %25:x.vr128
 //     %27:state = x.MOVUPSmr [16(#2)] %23:state, %26:x.vr128, %3:x.gr64
 //     x.RET64
 //     > ^exit %27, %4, %5, %6, %7, %8, %9, %10

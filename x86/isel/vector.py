@@ -33,6 +33,7 @@ from mir.mistate import type_state
 from x86.gen.features import X86Feature
 from x86.gen.instructions import AES_INSTRUCTIONS as AES_INSTRUCTIONS
 from x86.gen.instructions import TARGET_INSTRUCTIONS as TARGET_INSTRUCTIONS
+from x86.isel.shuffle_plan import Plan, plan_shuffle
 from x86.policy import X86Policy
 
 
@@ -158,28 +159,30 @@ def zmm_truncation(operation: Operation, features: X86Feature) -> int | None:
     return wide
 
 
-def zmm_permute(operation: Operation, features: X86Feature) -> int | None:
-    """The lane width of a shuffle that puts lanes of one or two 512-bit
-    vectors anywhere in a 512-bit result: `vpermw`, `vpermd` or `vpermq`
-    with a vector of lane indices for one source, `vpermt2w`, `vpermt2d`
-    or `vpermt2q` for two; of byte lanes `vpermb` and `vpermt2b`, which
-    need VBMI. None for any other operation."""
+def zmm_shuffle_plan(operation: Operation, features: X86Feature) -> Plan | None:
+    """The plan (x86/isel/shuffle_plan.py) of a shuffle that puts lanes of one
+    or two 512-bit vectors anywhere in a 512-bit result. Bytes and words
+    need BW. None for any other operation."""
     if operation.name is not ops.I_ShuffleVector:
         return None
-    a = g.data_inputs(operation)[0]
-    source = g.value_type(a)
+    inputs = g.data_inputs(operation)[:2]
+    source = g.value_type(inputs[0])
     mask = g.vector_mask(operation.results[0])
     if (
         mask is None
         or not isinstance(source, VectorType)
+        or source.element_type == typ_i1
         or element_bits(source) * source.num_elements != 512
         or len(mask) != source.num_elements
         or element_bits(source) not in (8, 16, 32, 64)
-        or (element_bits(source) == 8 and X86Feature.FeatureVBMI not in features)
-        or (element_bits(source) == 16 and X86Feature.FeatureBWI not in features)
     ):
         return None
-    return element_bits(source)
+    count = source.num_elements
+    mask = tuple(
+        None if lane is None or g.is_undef_or_poison(inputs[lane // count]) else lane
+        for lane in mask
+    )
+    return plan_shuffle(mask, element_bits(source), features)
 
 
 def zmm_unit_broadcast(operation: Operation, features: X86Feature) -> int | None:

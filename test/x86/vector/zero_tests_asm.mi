@@ -567,8 +567,7 @@ func @shuffle_zero_sse2 {
 // ```output
 // shuffle_zero_sse2:
 // 	movups	(%rdi), %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	shufpd	$1, %xmm0, %xmm1
+// 	pshufd	$238, %xmm0, %xmm1
 // 	orps	%xmm0, %xmm1
 // 	movq	%xmm1, %rax
 // 	testq	%rax, %rax

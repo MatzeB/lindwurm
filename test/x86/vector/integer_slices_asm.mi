@@ -838,75 +838,10 @@ func @encoded {
 // 	cvtsi2sd	%edi, %xmm0
 // 	andps	.Lconst.encoded.v128.00000000000000000f0f0f0f0f0f0f0f(%rip), %xmm0
 // 	orps	.Lconst.encoded.v128.00000000000000003030303030303030(%rip), %xmm0
-// 	movups	.Lconst.encoded.v128.000000000000000000000000000000ff(%rip), %xmm1
-// 	movaps	%xmm0, %xmm2
-// 	andps	%xmm1, %xmm2
-// 	xorps	%xmm3, %xmm3
-// 	orps	%xmm2, %xmm3
-// 	pslldq	$1, %xmm2
-// 	orps	%xmm2, %xmm3
-// 	movaps	%xmm0, %xmm2
-// 	psrldq	$1, %xmm2
-// 	andps	%xmm1, %xmm2
-// 	movaps	%xmm2, %xmm4
-// 	pslldq	$2, %xmm4
-// 	orps	%xmm4, %xmm3
-// 	pslldq	$3, %xmm2
-// 	orps	%xmm2, %xmm3
-// 	movaps	%xmm0, %xmm2
-// 	psrldq	$2, %xmm2
-// 	andps	%xmm1, %xmm2
-// 	movaps	%xmm2, %xmm4
-// 	pslldq	$4, %xmm4
-// 	orps	%xmm4, %xmm3
-// 	pslldq	$5, %xmm2
-// 	orps	%xmm2, %xmm3
-// 	movaps	%xmm0, %xmm2
-// 	psrldq	$3, %xmm2
-// 	andps	%xmm1, %xmm2
-// 	movaps	%xmm2, %xmm4
-// 	pslldq	$6, %xmm4
-// 	orps	%xmm4, %xmm3
-// 	pslldq	$7, %xmm2
-// 	orps	%xmm2, %xmm3
-// 	movaps	%xmm0, %xmm2
-// 	psrldq	$4, %xmm2
-// 	andps	%xmm1, %xmm2
-// 	movaps	%xmm2, %xmm4
-// 	pslldq	$8, %xmm4
-// 	orps	%xmm4, %xmm3
-// 	pslldq	$9, %xmm2
-// 	orps	%xmm2, %xmm3
-// 	movaps	%xmm0, %xmm2
-// 	psrldq	$5, %xmm2
-// 	andps	%xmm1, %xmm2
-// 	movaps	%xmm2, %xmm4
-// 	pslldq	$10, %xmm4
-// 	orps	%xmm4, %xmm3
-// 	pslldq	$11, %xmm2
-// 	orps	%xmm2, %xmm3
-// 	movaps	%xmm0, %xmm2
-// 	psrldq	$6, %xmm2
-// 	andps	%xmm1, %xmm2
-// 	movaps	%xmm2, %xmm4
-// 	pslldq	$12, %xmm4
-// 	orps	%xmm4, %xmm3
-// 	pslldq	$13, %xmm2
-// 	orps	%xmm2, %xmm3
-// 	psrldq	$7, %xmm0
-// 	andps	%xmm1, %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	pslldq	$14, %xmm1
-// 	orps	%xmm1, %xmm3
-// 	pslldq	$15, %xmm0
-// 	orps	%xmm0, %xmm3
-// 	movups	%xmm3, (%rdx)
+// 	punpcklbw	%xmm0, %xmm0
+// 	movups	%xmm0, (%rdx)
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.encoded.v128.000000000000000000000000000000ff:
-// 	.quad	255
-// 	.zero	8
 // .section	.rodata
 // .Lconst.encoded.v128.00000000000000003030303030303030:
 // 	.quad	3472328296227680304

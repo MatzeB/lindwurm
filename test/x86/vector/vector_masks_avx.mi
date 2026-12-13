@@ -2064,7 +2064,7 @@ func @hex_v32i8 {
 //     %85:x.vr128 = x.VPSLLWri [8] %84:x.vr128
 //     %86:x.vr128 = x.VPSRAWri [8] %85:x.vr128
 //     %87:x.vr128 = x.VPACKSSWBrr %86:x.vr128, %86:x.vr128
-//     %88:x.vr128 = x.VPUNPCKLDQrr %51:x.vr128, %87:x.vr128
+//     %88:x.vr128 = x.VINSERTPSrri [16] %51:x.vr128, %87:x.vr128
 //     %89:state, %90:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.8000000a8000000a8000000a8000000a@RIPREL] %16:state
 //     %91:x.vr128 = x.VPSRLDQri [8] %12:x.vr128
 //     %92:x.vr128 = x.VPMOVSXBDrr %91:x.vr128
@@ -2121,7 +2121,7 @@ func @hex_v32i8 {
 //     %158:x.vr128 = x.VPSLLWri [8] %157:x.vr128
 //     %159:x.vr128 = x.VPSRAWri [8] %158:x.vr128
 //     %160:x.vr128 = x.VPACKSSWBrr %159:x.vr128, %159:x.vr128
-//     %161:x.vr128 = x.VPUNPCKLDQrr %124:x.vr128, %160:x.vr128
+//     %161:x.vr128 = x.VINSERTPSrri [16] %124:x.vr128, %160:x.vr128
 //     %162:x.vr128 = x.VPUNPCKLQDQrr %88:x.vr128, %161:x.vr128
 //     %163:state = x.VMOVUPSmr [(#2)] %15:state, %162:x.vr128, %3:x.gr64
 //     %164:state, %165:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.8000000a8000000a8000000a8000000a@RIPREL] %16:state
@@ -2179,7 +2179,7 @@ func @hex_v32i8 {
 //     %232:x.vr128 = x.VPSLLWri [8] %231:x.vr128
 //     %233:x.vr128 = x.VPSRAWri [8] %232:x.vr128
 //     %234:x.vr128 = x.VPACKSSWBrr %233:x.vr128, %233:x.vr128
-//     %235:x.vr128 = x.VPUNPCKLDQrr %198:x.vr128, %234:x.vr128
+//     %235:x.vr128 = x.VINSERTPSrri [16] %198:x.vr128, %234:x.vr128
 //     %236:state, %237:x.vr128 = x.VMOVUPSrm [@const.hex_v32i8.v128.8000000a8000000a8000000a8000000a@RIPREL] %16:state
 //     %238:x.vr128 = x.VPSRLDQri [8] %14:x.vr128
 //     %239:x.vr128 = x.VPMOVSXBDrr %238:x.vr128
@@ -2236,7 +2236,7 @@ func @hex_v32i8 {
 //     %305:x.vr128 = x.VPSLLWri [8] %304:x.vr128
 //     %306:x.vr128 = x.VPSRAWri [8] %305:x.vr128
 //     %307:x.vr128 = x.VPACKSSWBrr %306:x.vr128, %306:x.vr128
-//     %308:x.vr128 = x.VPUNPCKLDQrr %271:x.vr128, %307:x.vr128
+//     %308:x.vr128 = x.VINSERTPSrri [16] %271:x.vr128, %307:x.vr128
 //     %309:x.vr128 = x.VPUNPCKLQDQrr %235:x.vr128, %308:x.vr128
 //     %310:state = x.VMOVUPSmr [16(#2)] %163:state, %309:x.vr128, %3:x.gr64
 //     x.RET64

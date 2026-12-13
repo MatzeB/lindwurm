@@ -109,7 +109,7 @@ func @bytes {
 // ```output
 // bytes:
 // 	.cfi_startproc
-// 	vperm2i128	$1, %ymm0, %ymm0, %ymm0
+// 	vpermq	$78, %ymm0, %ymm0
 // 	vpshufb	.Lconst.bytes.v256.000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f(%rip), %ymm0, %ymm0
 // 	vpaddb	%ymm1, %ymm0, %ymm0
 // 	retq

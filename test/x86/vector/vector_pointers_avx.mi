@@ -50,7 +50,7 @@ func @swap_loop {
 //     x.RET64
 //     > ^exit %15, %4, %5, %6, %7, %8, %9, %10
 //   ^loop(%16:state, %17:x.gr64, %18:x.vr128):
-//     %19:x.vr128 = x.VSHUFPDrri [1] %18:x.vr128, %18:x.vr128
+//     %19:x.vr128 = x.VPSHUFDri [78] %18:x.vr128
 //     %20:state = x.CALL64pcrel32 [@clobber@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %16:state, %13:state
 //     %21:x.gr64<sub_32bit>, %22:x.eflags = x.ADD32ri [4294967295] %17:x.gr64<sub_32bit>
 //     x.JCC_1 [$x.equal] %22:x.eflags
@@ -80,7 +80,7 @@ func @broadcast {
 //   attributes "target-cpu"="x86-64" "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:x.vr128 = x.VMOV64toPQIrr %1:x.gr64
-//     %11:x.vr128 = x.VMOVDDUPrr %10:x.vr128
+//     %11:x.vr128 = x.VPUNPCKLQDQrr %10:x.vr128, %10:x.vr128
 //     %12:state = x.VMOVUPSmr [(#2)] %0:state, %11:x.vr128, %2:x.gr64
 //     x.RET64
 //     > ^exit %12, %3, %4, %5, %6, %7, %8, %9

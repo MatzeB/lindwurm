@@ -1072,8 +1072,7 @@ func @select_i8 {
 // ```output
 // select_i8:
 // 	.cfi_startproc
-// 	vmovups	.Lconst.select_i8.v512.01010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101(%rip), %zmm3
-// 	vandps	%zmm3, %zmm2, %zmm2
+// 	vandps	.Lconst.select_i8.v512.01010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101(%rip), %zmm2, %zmm2
 // 	vpxord	%zmm3, %zmm3, %zmm3
 // 	vpsubb	%zmm2, %zmm3, %zmm3
 // 	vandnps	%zmm1, %zmm3, %zmm1
@@ -1457,34 +1456,18 @@ func @redumax_i8 {
 // 	vpmaxub	%ymm0, %ymm1, %ymm1
 // 	vextracti128	$1, %ymm1, %xmm0
 // 	vpmaxub	%xmm0, %xmm1, %xmm0
-// 	vpshufb	.Lconst.redumax_i8.v128.80808080808080800f0e0d0c0b0a0908(%rip), %xmm0, %xmm1
+// 	vpunpckhqdq	%xmm0, %xmm0, %xmm1
 // 	vpmaxub	%xmm1, %xmm0, %xmm0
-// 	vpshufb	.Lconst.redumax_i8.v128.80808080808080808080808007060504(%rip), %xmm0, %xmm1
+// 	vpshufd	$229, %xmm0, %xmm1
 // 	vpmaxub	%xmm1, %xmm0, %xmm0
-// 	vpshufb	.Lconst.redumax_i8.v128.80808080808080808080808080800302(%rip), %xmm0, %xmm1
+// 	vpshuflw	$229, %xmm0, %xmm1
 // 	vpmaxub	%xmm1, %xmm0, %xmm0
-// 	vpshufb	.Lconst.redumax_i8.v128.80808080808080808080808080808001(%rip), %xmm0, %xmm1
+// 	vpalignr	$1, %xmm0, %xmm0, %xmm1
 // 	vpmaxub	%xmm1, %xmm0, %xmm0
 // 	vmovd	%xmm0, %eax
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.redumax_i8.v128.80808080808080808080808080808001:
-// 	.quad	9259542123273814017
-// 	.quad	9259542123273814144
-// .section	.rodata
-// .Lconst.redumax_i8.v128.80808080808080808080808080800302:
-// 	.quad	9259542123273782018
-// 	.quad	9259542123273814144
-// .section	.rodata
-// .Lconst.redumax_i8.v128.80808080808080808080808007060504:
-// 	.quad	9259542121235744004
-// 	.quad	9259542123273814144
-// .section	.rodata
-// .Lconst.redumax_i8.v128.80808080808080800f0e0d0c0b0a0908:
-// 	.quad	1084818905618843912
-// 	.quad	9259542123273814144
 // ```
 func @redadd_i16 {
   attributes "target-cpu"="znver4"
@@ -1777,8 +1760,7 @@ func @mask_64 {
 // 	vmovaps	%zmm4, %zmm0
 // 	vmovups	(%rsp), %zmm1
 // 	callq	ext_mask64@PLT
-// 	vmovups	.Lconst.mask_64.v512.01010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101(%rip), %zmm1
-// 	vandps	%zmm1, %zmm0, %zmm0
+// 	vandps	.Lconst.mask_64.v512.01010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101(%rip), %zmm0, %zmm0
 // 	vpxord	%zmm1, %zmm1, %zmm1
 // 	vpsubb	%zmm0, %zmm1, %zmm1
 // 	vxorps	(%rsp), %zmm1, %zmm0

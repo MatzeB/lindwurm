@@ -260,8 +260,7 @@ func @bytes_reversed {
 }
 // ```output
 // bytes_reversed:
-// 	vmovups	(%rsi), %ymm0
-// 	vperm2i128	$1, %ymm0, %ymm0, %ymm0
+// 	vpermq	$78, (%rsi), %ymm0
 // 	vpshufb	.Lconst.bytes_reversed.v256.000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f(%rip), %ymm0, %ymm0
 // 	vmovups	%ymm0, (%rdi)
 // 	vzeroupper
@@ -479,39 +478,36 @@ func @interleave_three {
 }
 // ```output
 // interleave_three:
-// 	vmovups	(%rsi), %ymm0
+// 	vmovups	32(%rsi), %ymm0
 // 	vaddps	%ymm0, %ymm0, %ymm0
-// 	vmovups	32(%rsi), %ymm1
-// 	vmovups	64(%rsi), %ymm2
+// 	vmovups	64(%rsi), %ymm1
+// 	vmovups	(%rsi), %ymm2
 // 	vaddps	%ymm1, %ymm1, %ymm1
 // 	vaddps	%ymm2, %ymm2, %ymm2
 // 	vmovups	.Lconst.interleave_three.v256.0000000700000002000000050000000400000001000000020000000100000000(%rip), %ymm3
-// 	vpermps	%ymm0, %ymm3, %ymm3
-// 	vmovups	.Lconst.interleave_three.v256.0000000200000006000000050000000100000003000000020000000000000000(%rip), %ymm4
-// 	vpermps	%ymm1, %ymm4, %ymm4
-// 	vpblendd	$146, %ymm4, %ymm3, %ymm3
-// 	vmovups	.Lconst.interleave_three.v256.0000000700000006000000010000000400000003000000000000000100000000(%rip), %ymm4
-// 	vpermps	%ymm2, %ymm4, %ymm4
-// 	vpblendd	$36, %ymm4, %ymm3, %ymm3
-// 	vmovups	%ymm3, (%rdi)
-// 	vmovups	.Lconst.interleave_three.v256.0000000700000004000000050000000400000003000000020000000100000002(%rip), %ymm3
 // 	vpermps	%ymm2, %ymm3, %ymm3
-// 	vmovups	.Lconst.interleave_three.v256.0000000500000006000000050000000400000003000000020000000300000000(%rip), %ymm4
+// 	vmovups	.Lconst.interleave_three.v256.0000000200000006000000050000000100000003000000020000000000000000(%rip), %ymm4
 // 	vpermps	%ymm0, %ymm4, %ymm4
-// 	vpblendd	$146, %ymm4, %ymm3, %ymm3
-// 	vmovups	.Lconst.interleave_three.v256.0000000700000006000000040000000400000003000000030000000100000000(%rip), %ymm4
+// 	vblendps	$146, %ymm4, %ymm3, %ymm3
+// 	vmovups	.Lconst.interleave_three.v256.0000000700000006000000010000000400000003000000000000000100000000(%rip), %ymm4
 // 	vpermps	%ymm1, %ymm4, %ymm4
-// 	vpblendd	$36, %ymm4, %ymm3, %ymm3
-// 	vmovups	%ymm3, 32(%rdi)
-// 	vmovups	.Lconst.interleave_three.v256.0000000700000007000000050000000400000006000000020000000100000005(%rip), %ymm3
-// 	vpermps	%ymm1, %ymm3, %ymm3
-// 	vmovups	.Lconst.interleave_three.v256.0000000700000006000000050000000600000003000000020000000500000000(%rip), %ymm1
-// 	vpermps	%ymm2, %ymm1, %ymm1
-// 	vpblendd	$146, %ymm1, %ymm3, %ymm3
-// 	vmovups	.Lconst.interleave_three.v256.0000000700000006000000070000000400000003000000060000000100000000(%rip), %ymm1
-// 	vpermps	%ymm0, %ymm1, %ymm1
-// 	vpblendd	$36, %ymm1, %ymm3, %ymm3
-// 	vmovups	%ymm3, 64(%rdi)
+// 	vblendps	$36, %ymm4, %ymm3, %ymm3
+// 	vmovups	.Lconst.interleave_three.v256.0000000700000007000000050000000400000006000000020000000100000005(%rip), %ymm4
+// 	vpermps	%ymm0, %ymm4, %ymm4
+// 	vmovups	.Lconst.interleave_three.v256.0000000700000006000000050000000600000003000000020000000500000000(%rip), %ymm5
+// 	vpermps	%ymm1, %ymm5, %ymm5
+// 	vblendps	$146, %ymm5, %ymm4, %ymm4
+// 	vshufps	$198, %ymm1, %ymm1, %ymm1
+// 	vshufps	$108, %ymm2, %ymm2, %ymm5
+// 	vblendps	$146, %ymm5, %ymm1, %ymm1
+// 	vshufps	$240, %ymm0, %ymm0, %ymm0
+// 	vblendps	$36, %ymm0, %ymm1, %ymm1
+// 	vmovups	%ymm3, (%rdi)
+// 	vmovups	%ymm1, 32(%rdi)
+// 	vmovups	.Lconst.interleave_three.v256.0000000700000006000000070000000400000003000000060000000100000000(%rip), %ymm0
+// 	vpermps	%ymm2, %ymm0, %ymm0
+// 	vblendps	$36, %ymm0, %ymm4, %ymm4
+// 	vmovups	%ymm4, 64(%rdi)
 // 	vzeroupper
 // 	retq
 // .section	.rodata
@@ -532,24 +528,6 @@ func @interleave_three {
 // 	.quad	12884901890
 // 	.quad	21474836486
 // 	.quad	30064771078
-// .section	.rodata
-// .Lconst.interleave_three.v256.0000000700000006000000040000000400000003000000030000000100000000:
-// 	.quad	4294967296
-// 	.quad	12884901891
-// 	.quad	17179869188
-// 	.quad	30064771078
-// .section	.rodata
-// .Lconst.interleave_three.v256.0000000700000004000000050000000400000003000000020000000100000002:
-// 	.quad	4294967298
-// 	.quad	12884901890
-// 	.quad	21474836484
-// 	.quad	30064771076
-// .section	.rodata
-// .Lconst.interleave_three.v256.0000000500000006000000050000000400000003000000020000000300000000:
-// 	.quad	12884901888
-// 	.quad	12884901890
-// 	.quad	21474836484
-// 	.quad	21474836486
 // .section	.rodata
 // .Lconst.interleave_three.v256.0000000700000006000000010000000400000003000000000000000100000000:
 // 	.quad	4294967296

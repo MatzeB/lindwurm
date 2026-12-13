@@ -228,7 +228,7 @@ func @trunc_v16i32_i8 {
 //     %29:x.vr128 = x.PSLLWri [8] %28:x.vr128
 //     %30:x.vr128 = x.PSRAWri [8] %29:x.vr128
 //     %31:x.vr128 = x.PACKSSWBrr %30:x.vr128, %30:x.vr128
-//     %32:x.vr128 = x.PUNPCKLDQrr %25:x.vr128, %31:x.vr128
+//     %32:x.vr128 = x.INSERTPSrri [16] %25:x.vr128, %31:x.vr128
 //     %33:x.vr128 = x.PSLLDri [16] %16:x.vr128
 //     %34:x.vr128 = x.PSRADri [16] %33:x.vr128
 //     %35:x.vr128 = x.PACKSSDWrr %34:x.vr128, %34:x.vr128
@@ -241,7 +241,7 @@ func @trunc_v16i32_i8 {
 //     %42:x.vr128 = x.PSLLWri [8] %41:x.vr128
 //     %43:x.vr128 = x.PSRAWri [8] %42:x.vr128
 //     %44:x.vr128 = x.PACKSSWBrr %43:x.vr128, %43:x.vr128
-//     %45:x.vr128 = x.PUNPCKLDQrr %38:x.vr128, %44:x.vr128
+//     %45:x.vr128 = x.INSERTPSrri [16] %38:x.vr128, %44:x.vr128
 //     %46:x.vr128 = x.PUNPCKLQDQrr %32:x.vr128, %45:x.vr128
 //     %47:state = x.MOVUPSmr [(#2)] %19:state, %46:x.vr128, %3:x.gr64
 //     x.RET64
@@ -303,24 +303,24 @@ func @deinterleave_v64i8 {
 //     %23:x.vr128 = x.PSHUFBrr %12:x.vr128, %22:x.vr128
 //     %24:state, %25:x.vr128 = x.MOVUPSrm [@const.deinterleave_v64i8.v128.0e0c0a08060402008080808080808080@RIPREL] %20:state
 //     %26:x.vr128 = x.PSHUFBrr %14:x.vr128, %25:x.vr128
-//     %27:x.vr128 = x.ORPSrr %23:x.vr128, %26:x.vr128
+//     %27:x.vr128 = x.PORrr %23:x.vr128, %26:x.vr128
 //     %28:state, %29:x.vr128 = x.MOVUPSrm [@const.deinterleave_v64i8.v128.80808080808080800f0d0b0907050301@RIPREL] %20:state
 //     %30:x.vr128 = x.PSHUFBrr %12:x.vr128, %29:x.vr128
 //     %31:state, %32:x.vr128 = x.MOVUPSrm [@const.deinterleave_v64i8.v128.0f0d0b09070503018080808080808080@RIPREL] %20:state
 //     %33:x.vr128 = x.PSHUFBrr %14:x.vr128, %32:x.vr128
-//     %34:x.vr128 = x.ORPSrr %30:x.vr128, %33:x.vr128
+//     %34:x.vr128 = x.PORrr %30:x.vr128, %33:x.vr128
 //     %35:x.vr128 = x.PADDBrr %27:x.vr128, %34:x.vr128
 //     %36:state = x.MOVUPSmr [(#2)] %19:state, %35:x.vr128, %3:x.gr64
 //     %37:state, %38:x.vr128 = x.MOVUPSrm [@const.deinterleave_v64i8.v128.80808080808080800e0c0a0806040200@RIPREL] %20:state
 //     %39:x.vr128 = x.PSHUFBrr %16:x.vr128, %38:x.vr128
 //     %40:state, %41:x.vr128 = x.MOVUPSrm [@const.deinterleave_v64i8.v128.0e0c0a08060402008080808080808080@RIPREL] %20:state
 //     %42:x.vr128 = x.PSHUFBrr %18:x.vr128, %41:x.vr128
-//     %43:x.vr128 = x.ORPSrr %39:x.vr128, %42:x.vr128
+//     %43:x.vr128 = x.PORrr %39:x.vr128, %42:x.vr128
 //     %44:state, %45:x.vr128 = x.MOVUPSrm [@const.deinterleave_v64i8.v128.80808080808080800f0d0b0907050301@RIPREL] %20:state
 //     %46:x.vr128 = x.PSHUFBrr %16:x.vr128, %45:x.vr128
 //     %47:state, %48:x.vr128 = x.MOVUPSrm [@const.deinterleave_v64i8.v128.0f0d0b09070503018080808080808080@RIPREL] %20:state
 //     %49:x.vr128 = x.PSHUFBrr %18:x.vr128, %48:x.vr128
-//     %50:x.vr128 = x.ORPSrr %46:x.vr128, %49:x.vr128
+//     %50:x.vr128 = x.PORrr %46:x.vr128, %49:x.vr128
 //     %51:x.vr128 = x.PADDBrr %43:x.vr128, %50:x.vr128
 //     %52:state = x.MOVUPSmr [16(#2)] %36:state, %51:x.vr128, %3:x.gr64
 //     x.RET64

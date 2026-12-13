@@ -1,6 +1,6 @@
 Native-check exception: ymm_shuffle_check.ll runs the shuffles of 256-bit
 vectors of ymm_shuffle.ll, which AVX2 selects as vperm2i128, vpermq, vpermd
-and the shuffles within the halves (x86/isel/ymm_shuffle.py), on fixed
+and the shuffles within the halves (x86/isel/shuffle_plan.py), on fixed
 inputs and compares each result with the one computed beforehand. A failed
 check prints its number, and the exit status counts the failures. The
 assembly is ymm_shuffle_asm.mi; the comparison runs on x86-64 Linux with

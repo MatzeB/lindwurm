@@ -290,7 +290,7 @@ func @volatile_float {
 //   attributes "target-cpu"="x86-64-v3"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state, %11:x.vr128 = x.VMOVSSrm [(#1)] %0:state, %1:x.gr64
-//     %12:x.vr128 = x.VPSHUFDri [0] %11:x.vr128
+//     %12:x.vr128 = x.VBROADCASTSSrr %11:x.vr128
 //     %13:state = x.VMOVUPSmr [(#2)] %10:state, %12:x.vr128, %2:x.gr64
 //     x.RET64
 //     > ^exit %13, %11, %3, %4, %5, %6, %7, %8, %9
@@ -371,7 +371,7 @@ func @sse2_double {
 //   attributes "target-features"="+sse2,-sse3,-avx,-avx2"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state, %11:x.vr128 = x.MOVSDrm [(#1)] %0:state, %1:x.gr64
-//     %12:x.vr128 = x.SHUFPDrri [0] %11:x.vr128, %11:x.vr128
+//     %12:x.vr128 = x.UNPCKLPDrr %11:x.vr128, %11:x.vr128
 //     %13:state = x.MOVUPSmr [(#2)] %10:state, %12:x.vr128, %2:x.gr64
 //     x.RET64
 //     > ^exit %13, %11, %3, %4, %5, %6, %7, %8, %9

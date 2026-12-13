@@ -37,11 +37,9 @@ func @high_half {
 // 	vmovq	%rax, %xmm1
 // 	vpextrq	$1, %xmm0, %rax
 // 	vpinsrq	$1, %rax, %xmm1, %xmm1
+// 	vmovups	%xmm1, (%rdi)
 // 	vxorps	%xmm0, %xmm0, %xmm0
-// 	vinserti128	$1, %xmm0, %ymm1, %ymm0
-// 	vxorps	%ymm1, %ymm1, %ymm1
-// 	vperm2i128	$48, %ymm1, %ymm0, %ymm0
-// 	vmovups	%ymm0, (%rdi)
+// 	vmovups	%xmm0, 16(%rdi)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc

@@ -531,16 +531,12 @@ Implemented operations:
   and an add. Qword remainder additionally needs the DQ low-product
   instruction. Signed qword division, narrower qword pieces, and
   nonuniform divisors still fall back to scalar lanes.
-- Constant-index insert/extract and fixed shuffles. Common two-qword shuffles
-  use SHUFPD, four-dword shuffles use PSHUFD or SHUFPS when possible;
-  contiguous lanes of one source shift down with PSRLDQ, two halves join with
-  PUNPCKLQDQ/PUNPCKLDQ, and interleaving the low or high halves of two
-  sources is one unpack. Four dwords of two sources, one half of the
-  result mixing both, are two SHUFPS (`_two_shufps()`, LLVM's
-  `lowerShuffleWithSHUFPS()`). A shuffle that keeps every lane in place is one
-  blend, as LLVM's `lowerShuffleAsBlend()`: VPBLENDD of integer dwords and
-  qwords with AVX2, BLENDPS/BLENDPD or PBLENDW with SSE4.1, else ANDPS,
-  ANDNPS and ORPS under a constant mask (`_inplace_blend()`). Before
+- Constant-index insert/extract and fixed shuffles. Contiguous lanes of one
+  source shift down with PSRLDQ; the others take the cheapest plan of
+  `plan_shuffle()`, the same planner as for YMM and ZMM registers ("Shuffle
+  plans" below). SSE2 has no plan for bytes and words of two sources, which
+  ANDPS, ANDNPS and ORPS blend under a constant mask where every lane stays
+  in place (`_in_place_logic()`), and shifts and masks else. Before
   legalization, a chain of shuffles whose lanes all come from constants or
   one scalar becomes such a blend of a splat with a constant
   (isel/shuffle_chains.py). With SSSE3, a chain of at least two operations
@@ -809,10 +805,10 @@ and words, still build the half in an XMM register and put it back with
 `vinserti128`.
 
 The choice between YMM and 128-bit pieces estimates each shuffle by what
-it builds rather than by its widest operand (`_shuffle_cost()`): one
-instruction per result piece, and narrowed, one per 128-bit chunk, one per
-256-bit source piece its mask reads and one per 256-bit result piece put
-together. A splat of one lane of a wide vector, which the SLP vectorizer
+it builds rather than by its widest operand (`_shuffle_cost()`): its plans
+(below), and narrowed, the plans of its 128-bit chunks (`_chunk_plans()`),
+one instruction per 256-bit source piece its mask reads and one per 256-bit
+result piece put together. A splat of one lane of a wide vector, which the SLP vectorizer
 makes for GSM's products, reads a single piece of it.
 
 An extract takes the lane out of the 128-bit half that holds it
@@ -842,46 +838,85 @@ of the lower half of such a vector broadcasts it from the 128-bit vector
 builds the table indices of each round so; llc makes the same insert as
 `vmovq`, `vpbroadcastq` and `vpblendd`.
 
-A shuffle whose result and inputs are whole 256-bit pieces stays in YMM
-registers where each result piece reads at most two input pieces, defines
-lanes in its upper half (a reduction tree's steps, which leave it
-undefined, only need the lower half, which 128-bit pieces give), and
-`plan_shuffle()` (x86/isel/ymm_shuffle.py) has a plan for it, as LLVM's
-`lowerV4F64Shuffle()` and its siblings choose one:
+### Shuffle plans
 
-- `vperm2i128`/`vperm2f128` where each result half is a whole input half
-  (or zero);
-- one instruction within the halves: `vshufpd` (each qword from either
-  qword of its half of the operand that its position reads), `vpshufd`,
-  `vshufps`, `vpunpckl/hdq`, `vpalignr` and `vpblendd` for dwords whose
-  choice is the same in both halves, or two `vpshufd` and a blend;
-- `vpermq`/`vpermpd` by an immediate, `vpermd`/`vpermps` by a vector of
-  indices, for lanes of one input;
-- two steps: the input halves each result half reads put together by
-  `vperm2i128`, then a step within the halves (a lane carried over from
-  the vector before, TSVC s254: `vperm2f128 $0x21` and `vshufpd $5`); or a
-  step within the halves that leaves every qword of the result in some
+A shuffle of XMM, YMM or ZMM registers is selected by a plan:
+`plan_shuffle()` (x86/isel/shuffle_plan.py) takes the mask, the lane width
+and the features and returns the cheapest of the candidates it knows, as
+LLVM's `lowerShuffle()` and its functions per type choose one. An
+instruction counts two and a vector from the constant pool one
+(`price()`), so one step with a table of indices is cheaper than two steps
+and dearer than one. The steps are the same for every register width, less
+what a width or the target lacks:
+
+- one instruction within each 128 bits, by an immediate or none: the
+  unpacks of every lane width, `vpshufd`, `vshufps`, `vshufpd`,
+  `vpshuflw`/`vpshufhw`, `vpalignr`, `vpblendw`, `vpblendd`, and
+  `insertps` in XMM registers;
+- within each 128 bits by a constant: `vpermilps`, `vpshufb` of one input,
+  or one of each input with the bytes of the other zeroed (index bit 7) and
+  `vpor`; lanes of two inputs in place by `vpternlogq` with a mask, or
+  `vpblendvb` without AVX-512VL;
+- across them: `vperm2i128` of two YMM registers, `vshufi64x2` of ZMM
+  registers, `vpermq` by an immediate, `valignd`/`valignq`, a splat of lane
+  0, and by a vector of indices `vpermd`, with AVX-512 `vpermb` to `vpermq`
+  of one input and `vpermt2b` to `vpermt2q` of two (bytes need VBMI, words
+  BW, and XMM and YMM registers VL).
+
+Where one step does not do it or takes a constant of indices, compositions
+of steps compete:
+
+- the input halves each result half reads put together by `vperm2i128`,
+  then a step within the halves (a lane carried over from the vector
+  before, TSVC s254: `vperm2f128 $0x21` and `vshufpd $5`), and the same
+  with `vshufi64x2` in ZMM registers (bytes reversed without VBMI);
+- a step within the halves that leaves every qword of the result in some
   qword, then `vpermq` (the even lanes of two vectors, s128: `vshufpd $0`,
-  `vpermpd $0xd8`, where LLVM takes three instructions);
-- two permutes and a blend, which take any shuffle of 32- or 64-bit lanes.
+  `vpermpd $0xd8`, where LLVM takes three instructions), or `vpermt2q`;
+- each input shuffled and the two blended, which takes any shuffle of 32-
+  or 64-bit lanes, or the inputs blended and the result shuffled;
+- two `vshufps`, or `vshufps` and `vpshufd`, for dwords;
+- a rotation of bytes over a ZMM register, `valignq` by whole 128-bit lanes
+  and `vpalignr`;
+- any bytes without VBMI: the words that hold the even and the odd ones put
+  in place by `vpermw` or `vpermt2w`, and a `vpshufb` of each.
 
-A result piece that reads more than two pieces is the two-input shuffles
+Each mask is tried at the coarsest lanes it moves together first: bytes that
+move as dwords take the plans of dwords, which have more steps without a
+constant.
+
+A vector shuffle of the whole pieces of YMM or ZMM registers has a plan per
+result piece. One that reads more than two pieces is the two-input shuffles
 that generic legalization makes of it (`_fold_sources()`): the lanes of the
-first two pieces, then each further piece into the lanes placed so far, a
-permute and a blend. `_shuffle_plans()` plans each (`_fold_steps()`), so
-TSVC s351's interleave of five vectors stays in YMM registers, and its
-gathers with it, four lanes each from a YMM register of qword indices.
+first two pieces, then each further piece into the lanes placed so far.
+`_shuffle_plans()` plans each (`_fold_steps()`), so TSVC s351's interleave
+of five vectors stays in YMM registers, and its gathers with it, four lanes
+each from a YMM register of qword indices. For YMM registers a piece must
+define lanes in its upper half (a reduction tree's steps, which leave it
+undefined, only need the lower half, which 128-bit pieces give), and the
+plans must be cheaper than the same shuffle on 128-bit halves
+(`_halves_price()`), which wins for the interleave of two whole vectors.
 
-Byte and word lanes take the plans of the half, qword, dword or word lanes
-their mask moves together, or `vpshufb` by a vector of byte indices where
-every lane stays in its half: of one input, or of each with the bytes of
-the other zeroed (index bit 7) and `vpor`, as LLVM's `lowerShuffleWithPSHUFB()`.
-The two-step plans take it too: after `vperm2i128`, or before `vpermq`. The
-cheapest plan counts in the graph's cost, one per
-instruction. Selection emits the plan, each step once (`_emit_plan()`), in
-the floating-point domain for float lanes. `test/unit/test_ymm_shuffle.py`
-runs the plans on labelled bytes against their masks, and
-`cg.ymm_shuffle.t` runs the selected code.
+Selection emits a plan step by step, each once (`_PlanEmitter`), in the
+floating-point domain for float lanes (`vunpcklps`, `vblendps`,
+`vpermpd`). The last operand of an instruction comes from memory where it
+is a load that nothing else reads, of the whole register, and aligned for
+SSE (`_foldable_load()`); blends, `vperm2i128`, `vpternlogq` and `vpermt2*`
+swap their inputs for that. A step that reads one register twice
+(`vpunpckldq` of a register with itself) has no such operand and becomes a
+`vpshufd` of the memory (`dword_permutation()`): folding one of two reads
+would load twice. `insertps` never folds, as its memory form reads one
+dword and not a lane of the vector.
+
+`test/unit/test_shuffle_plan.py` runs plans for every width and feature set
+on labelled bytes against their masks; `cg.ymm_shuffle.t` and
+`cg.shuffle_steps.t` run the selected code.
+
+SSE2 alone has no plan for bytes or words that mix two inputs. Lanes that
+stay in place are masked and or-ed together (`_in_place_logic()`), others
+shifted and masked one by one.
+
+### The choice between YMM and XMM pieces
 
 Lane-wise operations and other shuffles without a 256-bit form work on
 the 128-bit halves of their YMM values (`narrow_lanes()`): `vextracti128`
@@ -1061,11 +1096,10 @@ lane 0 of an undefined vector that only splats read: `vpbroadcastd %ebp,
 memory), a scalar put into lane 0 of zeros, the shuffles that join two
 256-bit vectors or take one apart, those that keep the low 128 or 256 bits
 and take zeros for the rest (`vmovdqa` of the XMM or YMM register, which
-zeroes the ZMM register above it, `zmm_zero_upper()`), those that put the
-lanes of one or two vectors anywhere in the result (`vpermw`, `vpermd`,
-`vpermq` with a constant of lane indices, `vpermt2w`, `vpermt2d`,
-`vpermt2q` for two, of byte lanes `vpermb` and `vpermt2b` with VBMI,
-`zmm_permute()`), those that keep every second, fourth or eighth lane
+zeroes the ZMM register above it, `zmm_zero_upper()`), those of whole ZMM
+registers that have a plan (`_shuffle_plans()`, "Shuffle plans"), which
+is all of dwords and qwords and with BW all of bytes and words, those that
+keep every second, fourth or eighth lane
 of one vector from the first, a truncation of wider lanes (`vpmovqd`,
 `zmm_truncation()`), those that repeat the first 8 to 128 bits of a
 vector of at most 128 bits in every unit of that width, the rest
@@ -1552,7 +1586,7 @@ Types, by width and element:
 | 128 bits of `i8`/`i16`/`i32`/`i64`/`float`/`double`/`ptr` | legal (XMM) |
 | 32 and 64 bits of such lanes (`<2 x float>`, `<8 x i8>`) | legal, in the low lanes of an XMM register; LLVM widens them to 128 bits, which is what selection does in effect |
 | 256 bits with AVX2 | YMM pieces where the graph is cheaper so, shuffles of two pieces per result piece by a plan of cross-half permutes and steps within the halves (`plan_shuffle()`), the columns of a transpose as interleaves within the halves and `vperm2i128` across them (`_column_lanes()`, `interleave_lanes()`), operations without a 256-bit form on halves (`narrow_lanes()`); LLVM makes them legal with AVX and splits integer operations into halves without AVX2, which can follow |
-| 512 bits with AVX-512 where the CPU uses ZMM registers (`zmm_registers()`) | ZMM pieces where every operation on them has a ZMM form (`_zmm_operation()`) and the graph is cheaper so; LLVM makes them legal there |
+| 512 bits with AVX-512 where the CPU uses ZMM registers (`zmm_registers()`) | ZMM pieces, shuffles by the same plans, where every operation on them has a ZMM form (`_zmm_operation()`) and the graph is cheaper so; LLVM makes them legal there |
 | wider, or 256 and 512 bits without those features | split into the widest legal pieces |
 | a tail of another width, an odd lane count (`<3 x float>`, `<6 x i8>`) | widened to the next legal width |
 | under 32 bits (`<2 x i8>`, `<2 x i16>`) | widened to 32 bits |

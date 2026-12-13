@@ -351,39 +351,15 @@ func @reduce_smin_8i16 {
 // reduce_smin_8i16:
 // 	.cfi_startproc
 // 	movups	(%rdi), %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	psrldq	$8, %xmm1
-// 	movups	.Lconst.reduce_smin_8i16.v128.0000000000000000000000000000ffff(%rip), %xmm2
-// 	andps	%xmm2, %xmm1
-// 	xorps	%xmm3, %xmm3
-// 	orps	%xmm1, %xmm3
-// 	movaps	%xmm0, %xmm1
-// 	psrldq	$10, %xmm1
-// 	andps	%xmm2, %xmm1
-// 	pslldq	$2, %xmm1
-// 	orps	%xmm1, %xmm3
-// 	movaps	%xmm0, %xmm1
-// 	psrldq	$12, %xmm1
-// 	andps	%xmm2, %xmm1
-// 	pslldq	$4, %xmm1
-// 	orps	%xmm1, %xmm3
-// 	movaps	%xmm0, %xmm1
-// 	psrldq	$14, %xmm1
-// 	andps	%xmm2, %xmm1
-// 	pslldq	$6, %xmm1
-// 	orps	%xmm1, %xmm3
-// 	pminsw	%xmm3, %xmm0
-// 	pshuflw	$238, %xmm0, %xmm1
+// 	pshufd	$238, %xmm0, %xmm1
+// 	pminsw	%xmm1, %xmm0
+// 	pshufd	$229, %xmm0, %xmm1
 // 	pminsw	%xmm1, %xmm0
 // 	pshuflw	$229, %xmm0, %xmm1
 // 	pminsw	%xmm1, %xmm0
 // 	movd	%xmm0, %eax
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.reduce_smin_8i16.v128.0000000000000000000000000000ffff:
-// 	.quad	65535
-// 	.zero	8
 // ```
 func @reduce_smax_8i32 {
   attributes "target-features"="+avx2"
@@ -400,9 +376,9 @@ func @reduce_smax_8i32 {
 // 	vmovups	(%rdi), %xmm0
 // 	vmovups	16(%rdi), %xmm1
 // 	vpmaxsd	%xmm1, %xmm0, %xmm0
-// 	vpshufd	$14, %xmm0, %xmm1
+// 	vpunpckhqdq	%xmm0, %xmm0, %xmm1
 // 	vpmaxsd	%xmm1, %xmm0, %xmm0
-// 	vpshufd	$1, %xmm0, %xmm1
+// 	vpshufd	$229, %xmm0, %xmm1
 // 	vpmaxsd	%xmm1, %xmm0, %xmm0
 // 	vmovd	%xmm0, %eax
 // 	retq
@@ -421,83 +397,18 @@ func @reduce_umin_16i8 {
 // reduce_umin_16i8:
 // 	.cfi_startproc
 // 	movups	(%rdi), %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	psrldq	$8, %xmm1
-// 	movups	.Lconst.reduce_umin_16i8.v128.000000000000000000000000000000ff(%rip), %xmm2
-// 	andps	%xmm2, %xmm1
-// 	xorps	%xmm3, %xmm3
-// 	orps	%xmm3, %xmm1
-// 	movaps	%xmm0, %xmm4
-// 	psrldq	$9, %xmm4
-// 	andps	%xmm2, %xmm4
-// 	pslldq	$1, %xmm4
-// 	orps	%xmm4, %xmm1
-// 	movaps	%xmm0, %xmm4
-// 	psrldq	$10, %xmm4
-// 	andps	%xmm2, %xmm4
-// 	pslldq	$2, %xmm4
-// 	orps	%xmm4, %xmm1
-// 	movaps	%xmm0, %xmm4
-// 	psrldq	$11, %xmm4
-// 	andps	%xmm2, %xmm4
-// 	pslldq	$3, %xmm4
-// 	orps	%xmm4, %xmm1
-// 	movaps	%xmm0, %xmm4
-// 	psrldq	$12, %xmm4
-// 	andps	%xmm2, %xmm4
-// 	pslldq	$4, %xmm4
-// 	orps	%xmm4, %xmm1
-// 	movaps	%xmm0, %xmm4
-// 	psrldq	$13, %xmm4
-// 	andps	%xmm2, %xmm4
-// 	pslldq	$5, %xmm4
-// 	orps	%xmm4, %xmm1
-// 	movaps	%xmm0, %xmm4
-// 	psrldq	$14, %xmm4
-// 	andps	%xmm2, %xmm4
-// 	pslldq	$6, %xmm4
-// 	orps	%xmm4, %xmm1
-// 	movaps	%xmm0, %xmm4
-// 	psrldq	$15, %xmm4
-// 	andps	%xmm2, %xmm4
-// 	pslldq	$7, %xmm4
-// 	orps	%xmm4, %xmm1
+// 	pshufd	$238, %xmm0, %xmm1
 // 	pminub	%xmm1, %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	psrldq	$4, %xmm1
-// 	andps	%xmm2, %xmm1
-// 	orps	%xmm3, %xmm1
-// 	movaps	%xmm0, %xmm4
-// 	psrldq	$5, %xmm4
-// 	andps	%xmm2, %xmm4
-// 	pslldq	$1, %xmm4
-// 	orps	%xmm4, %xmm1
-// 	movaps	%xmm0, %xmm4
-// 	psrldq	$6, %xmm4
-// 	andps	%xmm2, %xmm4
-// 	pslldq	$2, %xmm4
-// 	orps	%xmm4, %xmm1
-// 	movaps	%xmm0, %xmm4
-// 	psrldq	$7, %xmm4
-// 	andps	%xmm2, %xmm4
-// 	pslldq	$3, %xmm4
-// 	orps	%xmm4, %xmm1
+// 	pshufd	$229, %xmm0, %xmm1
 // 	pminub	%xmm1, %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	psrldq	$2, %xmm1
-// 	andps	%xmm2, %xmm1
-// 	orps	%xmm3, %xmm1
-// 	movaps	%xmm0, %xmm4
-// 	psrldq	$3, %xmm4
-// 	andps	%xmm2, %xmm4
-// 	pslldq	$1, %xmm4
-// 	orps	%xmm4, %xmm1
+// 	pshuflw	$229, %xmm0, %xmm1
 // 	pminub	%xmm1, %xmm0
 // 	movaps	%xmm0, %xmm1
 // 	psrldq	$1, %xmm1
-// 	andps	%xmm2, %xmm1
-// 	orps	%xmm1, %xmm3
-// 	pminub	%xmm3, %xmm0
+// 	andps	.Lconst.reduce_umin_16i8.v128.000000000000000000000000000000ff(%rip), %xmm1
+// 	xorps	%xmm2, %xmm2
+// 	orps	%xmm1, %xmm2
+// 	pminub	%xmm2, %xmm0
 // 	movd	%xmm0, %eax
 // 	retq
 // 	.cfi_endproc
@@ -519,20 +430,15 @@ func @reduce_umax_8i16 {
 // reduce_umax_8i16:
 // 	.cfi_startproc
 // 	movups	(%rdi), %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	pshufb	.Lconst.reduce_umax_8i16.v128.80808080808080800f0e0d0c0b0a0908(%rip), %xmm1
+// 	pshufd	$238, %xmm0, %xmm1
 // 	pmaxuw	%xmm1, %xmm0
-// 	pshuflw	$238, %xmm0, %xmm1
+// 	pshufd	$229, %xmm0, %xmm1
 // 	pmaxuw	%xmm1, %xmm0
 // 	pshuflw	$229, %xmm0, %xmm1
 // 	pmaxuw	%xmm1, %xmm0
 // 	movd	%xmm0, %eax
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.reduce_umax_8i16.v128.80808080808080800f0e0d0c0b0a0908:
-// 	.quad	1084818905618843912
-// 	.quad	9259542123273814144
 // ```
 func @umin_4i32 {
   attributes "target-features"=""
@@ -757,13 +663,13 @@ func @reduce_smax_4i32 {
 // reduce_smax_4i32:
 // 	.cfi_startproc
 // 	movups	(%rdi), %xmm0
-// 	pshufd	$14, %xmm0, %xmm1
+// 	pshufd	$238, %xmm0, %xmm1
 // 	movaps	%xmm0, %xmm2
 // 	pcmpgtd	%xmm1, %xmm2
 // 	andps	%xmm2, %xmm0
 // 	andnps	%xmm1, %xmm2
 // 	orps	%xmm2, %xmm0
-// 	pshufd	$1, %xmm0, %xmm1
+// 	pshufd	$229, %xmm0, %xmm1
 // 	movaps	%xmm0, %xmm2
 // 	pcmpgtd	%xmm1, %xmm2
 // 	andps	%xmm2, %xmm0
@@ -789,7 +695,7 @@ func @reduce_smin_4i64 {
 // 	vmovups	16(%rdi), %xmm1
 // 	vpcmpgtq	%xmm0, %xmm1, %xmm2
 // 	vblendvpd	%xmm2, %xmm0, %xmm1, %xmm1
-// 	vshufpd	$1, %xmm1, %xmm1, %xmm0
+// 	vpunpckhqdq	%xmm1, %xmm1, %xmm0
 // 	vpcmpgtq	%xmm1, %xmm0, %xmm2
 // 	vblendvpd	%xmm2, %xmm1, %xmm0, %xmm0
 // 	vmovq	%xmm0, %rax
@@ -816,7 +722,7 @@ func @reduce_umax_4i64 {
 // 	vpcmpgtq	%xmm4, %xmm3, %xmm3
 // 	vblendvpd	%xmm3, %xmm0, %xmm1, %xmm1
 // 	vxorps	%xmm2, %xmm1, %xmm0
-// 	vshufpd	$1, %xmm1, %xmm1, %xmm3
+// 	vpunpckhqdq	%xmm1, %xmm1, %xmm3
 // 	vxorps	%xmm2, %xmm3, %xmm2
 // 	vpcmpgtq	%xmm2, %xmm0, %xmm0
 // 	vblendvpd	%xmm0, %xmm1, %xmm3, %xmm3
@@ -864,8 +770,7 @@ func @reduce_umin_8i64 {
 // 	xorps	%xmm2, %xmm3
 // 	pcmpgtq	%xmm3, %xmm0
 // 	blendvpd	%xmm0, %xmm2, %xmm1
-// 	movaps	%xmm1, %xmm2
-// 	shufpd	$1, %xmm1, %xmm2
+// 	pshufd	$238, %xmm1, %xmm2
 // 	movups	.Lconst.reduce_umin_8i64.v128.80000000000000008000000000000000(%rip), %xmm0
 // 	xorps	%xmm2, %xmm0
 // 	movups	.Lconst.reduce_umin_8i64.v128.80000000000000008000000000000000(%rip), %xmm3

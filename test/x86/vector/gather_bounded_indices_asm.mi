@@ -31,8 +31,7 @@ func @lookup_nneg {
 // ```output
 // lookup_nneg:
 // 	.cfi_startproc
-// 	vmovups	(%rsi), %xmm0
-// 	vpshufd	$147, %xmm0, %xmm0
+// 	vpshufd	$147, (%rsi), %xmm0
 // 	vxorps	%xmm1, %xmm1, %xmm1
 // 	vpcmpeqd	%xmm2, %xmm2, %xmm2
 // 	vpgatherdd	%xmm2, (%rdi,%xmm0,4), %xmm1

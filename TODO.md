@@ -2022,9 +2022,14 @@ common-base pointer joins or scalar word builds. See doc/x86_vectors.md.
 **8. General shuffle chains, constant blends and state-limited folding.**
 `isel/shuffle_chains.py:R_COMPOSE_SHUFFLE_CHAINS` only composes constants
 and one scalar; chains of two non-splat vectors remain. In
-`x86/isel/_isel_vectors.py:_inplace_blend()`, commute a constant to a foldable
-memory operand where legal, and simplify SSE2 constant blends instead of
-always emitting the full mask/and/and-not/or sequence. Coverage:
+`x86/isel/_isel_vectors.py:_in_place_logic()`, simplify SSE2 constant blends
+instead of always emitting the full mask/and/and-not/or sequence. What
+`plan_shuffle()` does not know yet: a splat of another lane than the first
+from memory (`vpbroadcastb 33(%rdi)`), `vpblendvb` with its second input from
+memory, bytes of two inputs with AVX2 alone in fewer than nine instructions
+(`vpermd` first, then `vpshufb`), the truncating `vpmovwb` of two YMM inputs
+joined in a ZMM register, and a merge by mask register where the mask
+constant costs more. Coverage:
 `test/x86/vector/shuffle_chains_asm.mi` (`interleave_24`,
 `interleave_12_sse2`) and `ymm_shuffle_asm.mi`; the general two-vector chain
 needs a minimized fixture.

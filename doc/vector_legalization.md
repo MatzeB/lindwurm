@@ -717,9 +717,9 @@ code shows in the existing captures and is checked there.
    The choice stays one per graph (`for_component()`), though, and is made
    by an estimate of the instructions (`_cost()` in the x86 policy) rather
    than by making 256-bit types legal: where the wide values only feed
-   operations that work on halves, as a deinterleave of bytes between
-   loads and stores does (vector_wide_avx.mi), taking them apart and
-   putting them together costs more than 128-bit pieces throughout, which
+   operations that work on halves, as an interleave of the bytes of two
+   vectors does, taking them apart and putting them together costs more
+   than 128-bit pieces throughout, which
    LLVM's per-type legality cannot see. Without AVX2 LLVM makes the 256-bit
    types legal as well and splits the integer operations; that can follow
    once selection has those AVX forms.

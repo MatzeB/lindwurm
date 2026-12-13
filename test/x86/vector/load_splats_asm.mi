@@ -259,7 +259,7 @@ func @volatile_float {
 // volatile_float:
 // 	.cfi_startproc
 // 	vmovss	(%rdi), %xmm0
-// 	vpshufd	$0, %xmm0, %xmm1
+// 	vbroadcastss	%xmm0, %xmm1
 // 	vmovups	%xmm1, (%rsi)
 // 	retq
 // 	.cfi_endproc
@@ -333,7 +333,7 @@ func @sse2_double {
 // 	.cfi_startproc
 // 	movsd	(%rdi), %xmm0
 // 	movaps	%xmm0, %xmm1
-// 	shufpd	$0, %xmm0, %xmm1
+// 	unpcklpd	%xmm0, %xmm1
 // 	movups	%xmm1, (%rsi)
 // 	retq
 // 	.cfi_endproc

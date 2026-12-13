@@ -34,17 +34,11 @@ func @blend_sse2_float2 {
 // 	.cfi_startproc
 // 	movsd	(%rdi), %xmm0
 // 	movsd	(%rsi), %xmm1
-// 	movups	.Lconst.blend_sse2_float2.v128.0000000000000000ffffffff00000000(%rip), %xmm2
-// 	andps	%xmm2, %xmm1
-// 	andnps	%xmm0, %xmm2
-// 	orps	%xmm1, %xmm2
-// 	movsd	%xmm2, (%rdx)
+// 	shufps	$80, %xmm1, %xmm0
+// 	pshufd	$232, %xmm0, %xmm0
+// 	movsd	%xmm0, (%rdx)
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.blend_sse2_float2.v128.0000000000000000ffffffff00000000:
-// 	.quad	18446744069414584320
-// 	.zero	8
 // ```
 func @blend_sse2_word2 {
   attributes "target-features"="+sse2,-ssse3,-sse4.1,-avx"
@@ -124,17 +118,11 @@ func @blend_ssse3_float2 {
 // 	.cfi_startproc
 // 	movsd	(%rdi), %xmm0
 // 	movsd	(%rsi), %xmm1
-// 	movups	.Lconst.blend_ssse3_float2.v128.0000000000000000ffffffff00000000(%rip), %xmm2
-// 	andps	%xmm2, %xmm1
-// 	andnps	%xmm0, %xmm2
-// 	orps	%xmm1, %xmm2
-// 	movsd	%xmm2, (%rdx)
+// 	shufps	$80, %xmm1, %xmm0
+// 	pshufd	$232, %xmm0, %xmm0
+// 	movsd	%xmm0, (%rdx)
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.blend_ssse3_float2.v128.0000000000000000ffffffff00000000:
-// 	.quad	18446744069414584320
-// 	.zero	8
 // ```
 func @blend_ssse3_word2 {
   attributes "target-features"="+ssse3,-sse4.1,-avx"
@@ -153,18 +141,21 @@ func @blend_ssse3_word2 {
 // blend_ssse3_word2:
 // 	.cfi_startproc
 // 	movss	(%rdi), %xmm0
+// 	pshufb	.Lconst.blend_ssse3_word2.v128.80808080808080808080808080800100(%rip), %xmm0
 // 	movss	(%rsi), %xmm1
-// 	movups	.Lconst.blend_ssse3_word2.v128.000000000000000000000000ffff0000(%rip), %xmm2
-// 	andps	%xmm2, %xmm1
-// 	andnps	%xmm0, %xmm2
-// 	orps	%xmm1, %xmm2
-// 	movss	%xmm2, (%rdx)
+// 	pshufb	.Lconst.blend_ssse3_word2.v128.80808080808080808080808003028080(%rip), %xmm1
+// 	por	%xmm1, %xmm0
+// 	movss	%xmm0, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.blend_ssse3_word2.v128.000000000000000000000000ffff0000:
-// 	.quad	4294901760
-// 	.zero	8
+// .Lconst.blend_ssse3_word2.v128.80808080808080808080808080800100:
+// 	.quad	9259542123273781504
+// 	.quad	9259542123273814144
+// .section	.rodata
+// .Lconst.blend_ssse3_word2.v128.80808080808080808080808003028080:
+// 	.quad	9259542121168404608
+// 	.quad	9259542123273814144
 // ```
 func @blend_ssse3_word4 {
   attributes "target-features"="+ssse3,-sse4.1,-avx"
@@ -183,18 +174,21 @@ func @blend_ssse3_word4 {
 // blend_ssse3_word4:
 // 	.cfi_startproc
 // 	movsd	(%rdi), %xmm0
+// 	pshufb	.Lconst.blend_ssse3_word4.v128.80808080808080808080050480800100(%rip), %xmm0
 // 	movsd	(%rsi), %xmm1
-// 	movups	.Lconst.blend_ssse3_word4.v128.0000000000000000ffff0000ffff0000(%rip), %xmm2
-// 	andps	%xmm2, %xmm1
-// 	andnps	%xmm0, %xmm2
-// 	orps	%xmm1, %xmm2
-// 	movsd	%xmm2, (%rdx)
+// 	pshufb	.Lconst.blend_ssse3_word4.v128.80808080808080800706808003028080(%rip), %xmm1
+// 	por	%xmm1, %xmm0
+// 	movsd	%xmm0, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.blend_ssse3_word4.v128.0000000000000000ffff0000ffff0000:
-// 	.quad	18446462603027742720
-// 	.zero	8
+// .Lconst.blend_ssse3_word4.v128.80808080808080808080050480800100:
+// 	.quad	9259406350767620352
+// 	.quad	9259542123273814144
+// .section	.rodata
+// .Lconst.blend_ssse3_word4.v128.80808080808080800706808003028080:
+// 	.quad	506233295420424320
+// 	.quad	9259542123273814144
 // ```
 func @blend_sse41_float2 {
   attributes "target-features"="+sse4.1,-avx"

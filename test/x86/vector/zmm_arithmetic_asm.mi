@@ -82,8 +82,7 @@ func @integers {
 // 	vmovups	(%rsi), %zmm1
 // 	vpaddd	%zmm1, %zmm0, %zmm2
 // 	vpmulld	%zmm0, %zmm2, %zmm2
-// 	vmovups	.Lconst.integers.v512.000000100000000f0000000e0000000d0000000c0000000b0000000a000000090000000800000007000000060000000500000004000000030000000200000001(%rip), %zmm3
-// 	vpsubd	%zmm3, %zmm2, %zmm2
+// 	vpsubd	.Lconst.integers.v512.000000100000000f0000000e0000000d0000000c0000000b0000000a000000090000000800000007000000060000000500000004000000030000000200000001(%rip), %zmm2, %zmm2
 // 	vmovups	%zmm2, (%rdx)
 // 	vpmullq	%zmm1, %zmm0, %zmm2
 // 	vpternlogd	$190, %zmm1, %zmm0, %zmm2
@@ -130,10 +129,8 @@ func @floats {
 // 	vaddps	%zmm1, %zmm0, %zmm2
 // 	vsubps	%zmm1, %zmm2, %zmm2
 // 	vdivps	%zmm0, %zmm2, %zmm2
-// 	vmovups	.Lconst.floats.v512.80000000800000008000000080000000800000008000000080000000800000008000000080000000800000008000000080000000800000008000000080000000(%rip), %zmm0
-// 	vxorps	%zmm0, %zmm2, %zmm2
-// 	vmovups	.Lconst.floats.v512.7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff(%rip), %zmm0
-// 	vandps	%zmm0, %zmm2, %zmm2
+// 	vxorps	.Lconst.floats.v512.80000000800000008000000080000000800000008000000080000000800000008000000080000000800000008000000080000000800000008000000080000000(%rip), %zmm2, %zmm2
+// 	vandps	.Lconst.floats.v512.7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff(%rip), %zmm2, %zmm2
 // 	vsqrtps	%zmm2, %zmm2
 // 	vpxord	%zmm0, %zmm0, %zmm0
 // 	vmulps	%zmm0, %zmm2, %zmm2
@@ -398,23 +395,21 @@ func @reversed_wide {
 }
 // ```output
 // reversed_wide:
-// 	vmovups	96(%rdi), %ymm0
-// 	vmovups	.Lconst.reversed_wide.v256.0000000000000001000000020000000300000004000000050000000600000007(%rip), %ymm1
-// 	vpermd	%ymm0, %ymm1, %ymm0
-// 	vmovups	64(%rdi), %ymm2
-// 	vmovups	32(%rdi), %ymm3
-// 	vmovups	(%rdi), %ymm4
-// 	vmovups	%ymm0, (%rsi)
-// 	vpermd	%ymm2, %ymm1, %ymm2
-// 	vmovups	%ymm2, 32(%rsi)
-// 	vpermd	%ymm3, %ymm1, %ymm3
-// 	vmovups	%ymm3, 64(%rsi)
-// 	vpermd	%ymm4, %ymm1, %ymm1
-// 	vmovups	%ymm1, 96(%rsi)
+// 	vmovups	64(%rdi), %zmm0
+// 	vmovups	(%rdi), %zmm1
+// 	vmovups	.Lconst.reversed_wide.v512.000000000000000100000002000000030000000400000005000000060000000700000008000000090000000a0000000b0000000c0000000d0000000e0000000f(%rip), %zmm2
+// 	vpermd	%zmm0, %zmm2, %zmm0
+// 	vmovups	%zmm0, (%rsi)
+// 	vpermd	%zmm1, %zmm2, %zmm2
+// 	vmovups	%zmm2, 64(%rsi)
 // 	vzeroupper
 // 	retq
 // .section	.rodata
-// .Lconst.reversed_wide.v256.0000000000000001000000020000000300000004000000050000000600000007:
+// .Lconst.reversed_wide.v512.000000000000000100000002000000030000000400000005000000060000000700000008000000090000000a0000000b0000000c0000000d0000000e0000000f:
+// 	.quad	60129542159
+// 	.quad	51539607565
+// 	.quad	42949672971
+// 	.quad	34359738377
 // 	.quad	25769803783
 // 	.quad	17179869189
 // 	.quad	8589934595

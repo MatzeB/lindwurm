@@ -32,8 +32,8 @@ func @interleave_f64 {
 // 	.cfi_startproc
 // 	vmovups	(%rdi), %ymm0
 // 	vmovups	(%rsi), %ymm1
-// 	vshufpd	$0, %ymm1, %ymm0, %ymm2
-// 	vshufpd	$15, %ymm1, %ymm0, %ymm0
+// 	vunpcklpd	%ymm1, %ymm0, %ymm2
+// 	vunpckhpd	%ymm1, %ymm0, %ymm0
 // 	vperm2f128	$32, %ymm0, %ymm2, %ymm1
 // 	vmovups	%ymm1, (%rdx)
 // 	vperm2f128	$49, %ymm0, %ymm2, %ymm2
