@@ -1,0 +1,118 @@
+// RUN: --run-pass=x86.late_combine.x86_late_combine
+// Rewrites that choose by the registers of their operands, where one reads
+// an uncommitted ARBITRARY value, which has no register: they leave the
+// instruction alone. Some would also read the value several times, and each
+// read would see other bits (doc/arbitrary_and_undef.md).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+
+// The sum has two readers, which have to see the same one.
+func @shared_sum scheduled registers_assigned {
+  ^entry(%s:state, %m:x.rdi, %p:x.rsi):
+    %u:x.gr64 = g.arbitrary [x.gr64]
+    %sum:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %p:x.gr64, %u:x.gr64
+    %s1:state = x.MOV64mi32 [(#1), 1] %s:state, %sum:x.gr64
+    %s2:state, %v:x.gr64[x.rcx] = x.MOV64rm [(#1)] %s1:state, %sum:x.gr64
+    x.RET64
+    > ^exit %s2, %v
+  ^exit(%out_s:state, %out:x.rcx):
+}
+// ```output
+// func @shared_sum scheduled registers_assigned {
+//   ^entry(%s:state, %m:x.rdi, %p:x.rsi):
+//     %u:x.gr64 = g.arbitrary [x.gr64]
+//     %sum:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %p:x.gr64, %u:x.gr64
+//     %s1:state = x.MOV64mi32 [(#1), 1] %s:state, %sum:x.gr64
+//     %s2:state, %v:x.gr64[x.rcx] = x.MOV64rm [(#1)] %s1:state, %sum:x.gr64
+//     x.RET64
+//     > ^exit %s2, %v
+//   ^exit(%out_s:state, %out:x.rcx):
+// }
+// ```
+
+func @slow_lea scheduled registers_assigned {
+  attributes "target-cpu"="haswell"
+  ^entry(%s:state, %p:x.rdi):
+    %u:x.gr64 = g.arbitrary [x.gr64]
+    %r:x.gr64[x.rax] = x.LEA64r [42(#0,#1)] %p:x.gr64, %u:x.gr64
+    x.RET64
+    > ^exit %s, %r
+  ^exit(%out_s:state, %out:x.rax):
+}
+// ```output
+// func @slow_lea scheduled registers_assigned {
+//   attributes "target-cpu"="haswell"
+//   ^entry(%s:state, %p:x.rdi):
+//     %u:x.gr64 = g.arbitrary [x.gr64]
+//     %r:x.gr64[x.rax] = x.LEA64r [42(#0,#1)] %p:x.gr64, %u:x.gr64
+//     x.RET64
+//     > ^exit %s, %r
+//   ^exit(%out_s:state, %out:x.rax):
+// }
+// ```
+
+// 19 = 1 + 9 * 2 would take two LEAs that read the value three times.
+func @multiply_19 scheduled registers_assigned {
+  ^entry(%s:state):
+    %u:x.gr64 = g.arbitrary [x.gr64]
+    %r:x.gr64[x.rax], %f:x.eflags = x.IMUL64rri32 [19] %u:x.gr64
+    x.RET64
+    > ^exit %s, %r
+  ^exit(%out_s:state, %out:x.rax):
+}
+// ```output
+// func @multiply_19 scheduled registers_assigned {
+//   ^entry(%s:state):
+//     %u:x.gr64 = g.arbitrary [x.gr64]
+//     %r:x.gr64[x.rax], %f:x.eflags = x.IMUL64rri32 [19] %u:x.gr64
+//     x.RET64
+//     > ^exit %s, %r
+//   ^exit(%out_s:state, %out:x.rax):
+// }
+// ```
+
+func @product scheduled registers_assigned {
+  ^entry(%s:state):
+    %u:x.gr64 = g.arbitrary [x.gr64]
+    %copy:x.gr64[x.rax] = x.MOV64rr %u:x.gr64
+    %c:x.gr64[x.rcx] = x.MOV64ri [11400714819323198485]
+    %low:x.rax, %high:x.rdx, %f:x.eflags = x.MUL64r %copy:x.rax, %c:x.gr64
+    x.RET64
+    > ^exit %s, %low, %high
+  ^exit(%out_s:state, %out_low:x.rax, %out_high:x.rdx):
+}
+// ```output
+// func @product scheduled registers_assigned {
+//   ^entry(%s:state):
+//     %u:x.gr64 = g.arbitrary [x.gr64]
+//     %copy:x.gr64[x.rax] = x.MOV64rr %u:x.gr64
+//     %c:x.gr64[x.rcx] = x.MOV64ri [11400714819323198485]
+//     %low:x.rax, %high:x.rdx, %f:x.eflags = x.MUL64r %copy:x.rax, %c:x.gr64
+//     x.RET64
+//     > ^exit %s, %low, %high
+//   ^exit(%out_s:state, %out_low:x.rax, %out_high:x.rdx):
+// }
+// ```
+
+// One read stays one read, so the negation folds.
+func @negated scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rax):
+    %u:x.gr64 = g.arbitrary [x.gr64]
+    %n:x.gr64[x.rcx], %f1:x.eflags = x.NEG64r %u:x.gr64
+    %r:x.gr64[x.rax], %f2:x.eflags = x.ADD64rr %p:x.gr64, %n:x.gr64
+    x.RET64
+    > ^exit %s, %r
+  ^exit(%out_s:state, %out:x.rax):
+}
+// ```output
+// func @negated scheduled registers_assigned {
+//   ^entry(%s:state, %p:x.rax):
+//     %u:x.gr64 = g.arbitrary [x.gr64]
+//     %0:x.gr64[x.rax], %1:x.eflags = x.SUB64rr %p:x.gr64, %u:x.gr64
+//     x.RET64
+//     > ^exit %s, %0
+//   ^exit(%out_s:state, %out:x.rax):
+// }
+// ```

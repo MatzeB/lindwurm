@@ -290,7 +290,9 @@ def _split_slow_lea(operation: Operation, amount: int, policy: X86Policy) -> Non
     dest = assigned_register(operation.results[0])
     base_reg = assigned_register(base)
     index_reg = assigned_register(index)
-    assert dest is not None and base_reg is not None and index_reg is not None
+    assert dest is not None
+    if base_reg is None or index_reg is None:
+        return  # An uncommitted ARBITRARY has no register to choose by.
     scale = address.scale
     add_base = False
     if scale == 0 and base_reg is index_reg:
@@ -620,7 +622,11 @@ def _fold_negation(
     negation = _negation(operation.operands[1].value, negation_name, block)
     if negation is not None:
         source = negation.operands[0].value
-        assert assigned_register(source) is assigned_register(negation.results[0])
+        # An uncommitted ARBITRARY has no register.
+        assert assigned_register(source) in (
+            None,
+            assigned_register(negation.results[0]),
+        )
         _subtraction(operation, subtract, operation.operands[0].value, source)
         invalidate_operation(negation)
         return True
@@ -837,7 +843,8 @@ def _place_multiply_constant(operation: Operation) -> None:
         return
     variable = move.operands[0].value
     register = assigned_register(variable)
-    assert register is not None
+    if register is None:
+        return  # An uncommitted ARBITRARY.
     if register.register_units & R_RAX.register_units:
         return  # Materializing the constant would overwrite the variable.
     operations = operation.block.operations
@@ -984,7 +991,9 @@ def _fold_shared_lea(operation: Operation) -> bool:
     index = operation.operands[address.index].value
     base_register = assigned_register(base)
     index_register = assigned_register(index)
-    assert base_register is not None and index_register is not None
+    if base_register is None or index_register is None:
+        # An uncommitted ARBITRARY: each of the users would read other bits.
+        return False
     units = base_register.register_units | index_register.register_units
     users: dict[Operation, AddressProperties] = {}
     for use in operation.results[0].uses:
@@ -1289,7 +1298,10 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
                 scratch = assigned_register(operation.results[0])
                 assert scratch is not None
                 source = assigned_register(operation.operands[0].value)
-                assert source is not None
+                if source is None:
+                    # An uncommitted ARBITRARY, which the LEAs would read
+                    # more than once.
+                    continue
                 if scratch.register_units & source.register_units:
                     if pop_liveness is None:
                         pop_liveness = RegisterLivenessQuery(
