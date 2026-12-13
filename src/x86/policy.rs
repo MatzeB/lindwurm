@@ -27,6 +27,10 @@ pub struct X86Policy {
     /// The function's `warn-stack-size`: a fixed frame of more bytes gives a warning
     /// (`x86/stack_metadata.rs`).
     pub warn_stack_size: Option<u64>,
+    /// The bytes between two probes of a stack allocation, `stack-probe-size`, where
+    /// `"probe-stack"="inline-asm"` asks for them and `no-stack-arg-probe` does not forbid them
+    /// (`STACK_PROBE_FIXED` and `STACK_PROBE_DYNAMIC`).
+    pub stack_probe_size: Option<i64>,
     /// Expand constant-size memcmp/bcmp calls; off with `minsize`, as LLVM's ExpandMemCmp.
     pub expand_memcmp: bool,
     /// Calls in tail position may become tail jumps; `"disable-tail-calls"="true"` leaves only
@@ -443,6 +447,9 @@ impl X86Policy {
         let mut min_legal_vector_width = 512;
         let mut prefer_vector_width = 0;
         let mut warn_stack_size = None;
+        let mut probe_stack = false;
+        let mut probe_size = 4096;
+        let mut no_stack_arg_probe = false;
         let mut minsize = false;
         let mut tail_calls = true;
         let mut zero_call_used_regs = "skip".to_string();
@@ -475,6 +482,25 @@ impl X86Policy {
                     }
                     warn_stack_size = limit;
                 }
+                ("probe-stack", value) => {
+                    let value = value.as_deref().unwrap_or("None");
+                    if value != "inline-asm" {
+                        return Err(format!("unsupported \"probe-stack\"=\"{value}\""));
+                    }
+                    probe_stack = true;
+                }
+                ("stack-probe-size", value) => {
+                    let value = value.as_deref().unwrap_or("None");
+                    if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+                        return Err(format!("invalid \"stack-probe-size\"=\"{value}\""));
+                    }
+                    probe_size = value
+                        .parse()
+                        .ok()
+                        .filter(|size| (16..1 << 31).contains(size) && size % 16 == 0)
+                        .ok_or_else(|| format!("unsupported \"stack-probe-size\"=\"{value}\""))?;
+                }
+                ("no-stack-arg-probe", _) => no_stack_arg_probe = true,
                 ("minsize", None) => {
                     minsize = true;
                     optsize = true;
@@ -534,6 +560,7 @@ impl X86Policy {
             min_legal_vector_width,
             prefer_vector_width,
             warn_stack_size,
+            stack_probe_size: (probe_stack && !no_stack_arg_probe).then_some(probe_size),
             expand_memcmp: !minsize,
             tail_calls,
             zero_call_used_regs,
@@ -609,6 +636,9 @@ const HANDLED: &[&str] = &[
     "min-legal-vector-width",
     "prefer-vector-width",
     "warn-stack-size",
+    "probe-stack",
+    "stack-probe-size",
+    "no-stack-arg-probe",
     "optsize",
     "minsize",
     "no-jump-tables",
@@ -978,7 +1008,10 @@ impl X86Policy {
     /// [`Self::from_attributes`] of `function`, whose name the refusal of a value says.
     fn from_function_attributes(function: &crate::mir::MIFunction) -> Result<Self, String> {
         Self::from_attributes(function.attributes.as_deref()).map_err(|error| {
-            if error.contains("stack-size\"=") {
+            if ["warn-stack-size", "probe-stack", "stack-probe-size"]
+                .iter()
+                .any(|name| error.contains(&format!("\"{name}\"=")))
+            {
                 format!("@{}: {error}", function.name.escaped())
             } else {
                 error
@@ -1094,7 +1127,6 @@ mod tests {
     #[test]
     fn attributes_asking_for_other_code_are_refused() {
         for (attributes, spelling) in [
-            (r#""probe-stack"="inline-asm""#, r#""probe-stack""#),
             ("alignstack(16)", "alignstack"),
             ("noimplicitfloat", "noimplicitfloat"),
             (
@@ -1152,11 +1184,38 @@ mod tests {
                 "disable-tail-calls" | "no-jump-tables" => r#"="false""#,
                 "frame-pointer" => r#"="none""#,
                 "prefer-vector-width" => r#"="256""#,
+                "probe-stack" => r#"="inline-asm""#,
+                "stack-probe-size" => r#"="4096""#,
                 "warn-stack-size" => r#"="512""#,
                 "zero-call-used-regs" => r#"="skip""#,
                 _ => "",
             };
             policy(&format!("\"{name}\"{argument}")).unwrap();
+        }
+    }
+
+    /// The probe step is kept where `"probe-stack"` asks for probes and nothing forbids them;
+    /// named probe functions and steps that are no multiple of 16 are refused.
+    #[test]
+    fn stack_probe_attributes_give_the_step() {
+        let step = |text: &str| policy(text).map(|policy| policy.stack_probe_size);
+        assert_eq!(step(r#""probe-stack"="inline-asm""#), Ok(Some(4096)));
+        assert_eq!(
+            step(r#""stack-probe-size"="1024" "probe-stack"="inline-asm""#),
+            Ok(Some(1024))
+        );
+        assert_eq!(step(r#""stack-probe-size"="1024""#), Ok(None));
+        assert_eq!(
+            step(r#""probe-stack"="inline-asm" "no-stack-arg-probe""#),
+            Ok(None)
+        );
+        for (text, error) in [
+            (r#""probe-stack"="__chkstk""#, "unsupported"),
+            (r#""stack-probe-size"="17""#, "unsupported"),
+            (r#""stack-probe-size"="2147483648""#, "unsupported"),
+            (r#""stack-probe-size"="+16""#, "invalid"),
+        ] {
+            assert_eq!(step(text).unwrap_err(), format!("{error} {text}"));
         }
     }
 
@@ -1183,7 +1242,6 @@ mod tests {
             "nocf_check",
             "noimplicitfloat",
             "no-realign-stack",
-            "no-stack-arg-probe",
             "no_callee_saved_registers",
             "no_caller_saved_registers",
             "patchable-function",
@@ -1191,7 +1249,6 @@ mod tests {
             "patchable-function-entry-section",
             "patchable-function-prefix",
             "preallocated",
-            "probe-stack",
             "reciprocal-estimates",
             "safeseh",
             "safestack",
@@ -1202,7 +1259,6 @@ mod tests {
             "sanitize_type",
             "speculative_load_hardening",
             "split-stack",
-            "stack-probe-size",
             "stackrealign",
             "tail-pad-to-size",
             "tail-pad-value",

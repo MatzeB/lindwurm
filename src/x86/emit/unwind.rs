@@ -25,8 +25,8 @@ use crate::x86::access::operand_value;
 use crate::x86::callee_saves::{PUSH_ORDER, register_operand, register_result};
 use crate::x86::extension_analysis::{int_property, memory_property, opcode_of};
 use crate::x86::instructions::{
-    ADD64ri32, LEA64r, MOV64mr, MOV64rm, MOV64rr, OperandSpec, POP64r, PUSH64r, SUB64ri32,
-    XCHG64rr, traits,
+    ADD64ri32, LEA64r, MOV64mr, MOV64rm, MOV64rr, OperandSpec, POP64r, PUSH64r, STACK_PROBE_FIXED,
+    SUB64ri32, XCHG64rr, traits,
 };
 use crate::x86::regalloc::support::assigned_register;
 use crate::x86::registers::{CLS_GR64, R_RBP, R_RSP, Register};
@@ -201,6 +201,10 @@ fn defined_offset(cx: &Context, operation: OperationId, frame: &Frame) -> Option
     }
     if opcode == POP64r {
         return frame.rsp.map(|rsp| rsp + SLOT);
+    }
+    if opcode == STACK_PROBE_FIXED {
+        let size = int_property(cx, operation, "size")? as i64;
+        return frame.rsp.map(|rsp| rsp - size);
     }
     if opcode == ADD64ri32 || opcode == SUB64ri32 {
         let source = offset_of(

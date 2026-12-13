@@ -24,12 +24,14 @@ use crate::isel::rewrite::RewriteContext;
 use crate::isel::rewrite::matchers;
 use crate::mir::generic::Fields;
 use crate::mir::state::{input_state, state_operand, state_result};
-use crate::mir::{FixedRegister, FunctionProperty, GenericOp, GenericProps, Type, add_mi_operand};
+use crate::mir::{
+    ClassConstraint, FixedRegister, FunctionProperty, GenericOp, GenericProps, Type, add_mi_operand,
+};
 use crate::mir::{LlvmType, MIFunction};
 use crate::x86::builder::{Address, Input, MachineBuilder};
 use crate::x86::instructions::*;
-use crate::x86::operands::ConstantAddress;
-use crate::x86::registers::Register;
+use crate::x86::operands::{ConstantAddress, PropValue};
+use crate::x86::registers::{R_EFLAGS, Register};
 
 const STACK_ALIGNMENT: i64 = 16;
 
@@ -367,14 +369,25 @@ impl Selector<'_> {
             )?;
             difference = aligned.result("dst");
         }
-        let write =
-            self.build(MachineBuilder::new(MOV64rr, block).reg("src", Input::Now(difference)))?;
-        let stack_pointer = write.result("dst");
-        self.cx.set_value_type(stack_pointer, rsp_type());
-        accesses.push((write.op, false));
+        let empty = matchers::int_constant(self.cx, size).is_some_and(|size| *size == 0.into());
+        let write = if let Some(step) = self.policy.stack_probe_size
+            && (!empty || alignment > STACK_ALIGNMENT)
+        {
+            let rsp = self.entry_stack_pointer();
+            let probe = self.probe_dynamic_target(block, rsp, difference, step);
+            accesses.push((probe, true));
+            probe
+        } else {
+            let write =
+                self.build(MachineBuilder::new(MOV64rr, block).reg("src", Input::Now(difference)))?;
+            self.cx.set_value_type(write.result("dst"), rsp_type());
+            write.op
+        };
+        let stack_pointer = self.cx.operation(write).results()[0];
+        accesses.push((write, false));
         let pointer = self.register_move(block, MOV64rr, stack_pointer)?;
         self.stack_state_chains
-            .insert(alloca, vec![write.op, self.owner(pointer)]);
+            .insert(alloca, vec![write, self.owner(pointer)]);
         let result = matchers::result_value(self.cx, alloca);
         self.map_value(result, pointer);
         Ok((pointer, accesses))
@@ -449,11 +462,78 @@ impl Selector<'_> {
         state: ValueId,
     ) -> Result<(ValueId, ValueId)> {
         let rsp = self.entry_stack_pointer();
-        let operation = self.adjust_stack_pointer(call, rsp, -size, state)?;
-        self.stack_accesses
-            .insert(call, vec![(operation, true), (operation, false)]);
-        let results = self.cx.operation(operation).results().to_vec();
-        Ok((results[0], results[1]))
+        let mut accesses = Vec::new();
+        let operation = if let Some(step) = self.policy.stack_probe_size {
+            let block = self.parent(call);
+            assert!(size > 0);
+            let address = Address {
+                constant: Some(ConstantAddress::offset(-size)),
+                base: Some(Input::Now(rsp)),
+                ..Address::default()
+            };
+            let target = self.build(MachineBuilder::new(LEA64r, block).address("src", address))?;
+            accesses.push((target.op, true));
+            let probe = self.probe_dynamic_target(block, rsp, target.result("dst"), step);
+            self.add_stack_state(probe, state)?;
+            probe
+        } else {
+            self.adjust_stack_pointer(call, rsp, -size, state)?
+        };
+        accesses.extend([(operation, true), (operation, false)]);
+        self.stack_accesses.insert(call, accesses);
+        let results = self.cx.operation(operation).results();
+        Ok((results[0], *results.last().expect("a state")))
+    }
+
+    /// `STACK_PROBE_DYNAMIC` from `rsp` down to `target` in steps of `step` bytes; without its
+    /// state operand and result, which come last.
+    fn probe_dynamic_target(
+        &mut self,
+        block: BlockId,
+        rsp: ValueId,
+        target: ValueId,
+        step: i64,
+    ) -> OperationId {
+        let mut properties = crate::mir::OperationProperties::machine(STACK_PROBE_DYNAMIC);
+        properties.machine[0] = PropValue::Int(step.into());
+        properties.machine[1] = PropValue::Int(0);
+        let id = crate::mir::x86_instructions::instruction_op(self.cx, STACK_PROBE_DYNAMIC);
+        let terminator = self
+            .cx
+            .block(block)
+            .terminator()
+            .filter(|&last| self.cx.has_trait(last, &crate::ir::Trait::Terminator));
+        let operation = self.cx.add_operation(block, id, properties);
+        if terminator.is_some() {
+            let index = self.cx.block(block).operations().len() - 2;
+            self.cx.move_operation(operation, block, index);
+        }
+        add_mi_operand(self.cx, operation, Some(rsp), Some(rsp_type()));
+        let class = || ClassConstraint::new(crate::x86::registers::CLS_GR64_NOSP);
+        add_mi_operand(self.cx, operation, Some(target), Some(Type::Class(class())));
+        self.cx.add_result(operation, rsp_type());
+        let mut scratch = class();
+        scratch.early_clobber = true;
+        self.cx.add_result(operation, Type::Class(scratch));
+        let flags = FixedRegister {
+            register: R_EFLAGS,
+            subregister: None,
+            early_clobber: false,
+        };
+        self.cx.add_result(operation, Type::Register(flags));
+        operation
+    }
+
+    /// Append the state operand `state` to the selected `operation`, and the state result.
+    fn add_stack_state(&mut self, operation: OperationId, state: ValueId) -> Result<()> {
+        let operand = add_mi_operand(self.cx, operation, None, Some(Type::State));
+        if self.is_selected(state) {
+            self.cx.set_operand(operand, Some(state));
+        } else {
+            self.set_or_enqueue_state(operand, state)?;
+        }
+        self.cx.add_result(operation, Type::State);
+        Ok(())
     }
 
     /// Add the `size` bytes of `select_call_area` back to `stack_pointer` after the call, taking
@@ -488,13 +568,7 @@ impl Selector<'_> {
         };
         let built = self.build(MachineBuilder::new(LEA64r, block).address("src", address))?;
         self.cx.set_value_type(built.result("dst"), rsp_type());
-        let operand = add_mi_operand(self.cx, built.op, None, Some(Type::State));
-        if self.is_selected(state) {
-            self.cx.set_operand(operand, Some(state));
-        } else {
-            self.set_or_enqueue_state(operand, state)?;
-        }
-        self.cx.add_result(built.op, Type::State);
+        self.add_stack_state(built.op, state)?;
         Ok(built.op)
     }
 

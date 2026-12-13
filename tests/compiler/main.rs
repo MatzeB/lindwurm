@@ -23,6 +23,7 @@ mod rewrite;
 mod rewrite_passes;
 mod simplify_cram;
 mod stack_coloring;
+mod stack_probe;
 mod strength_reduction;
 mod structor_comdat;
 mod verify_registers;

@@ -639,6 +639,20 @@ def extra_instructions():
     # x86/setcc.py: SETcc writing a full register whose other bits come from a zero it is tied to.
     widen = [("OP_zero", ("rr", "zero", 0, ("cls", "GR32"))), ("OP_EFLAGS", ("rr", "", 1, ("reg", "EFLAGS"))),
              ("OP_cond", ("cc", "cond")), ("RES_dst", ("wr", "dst", 0, ("cls", "GR32"), 0))]
+    # x86/stack_probe.py: stack probe loops, which the emitter expands.
+    rsp, eflags = ("reg", "RSP"), ("reg", "EFLAGS")
+    probe_layout = (("int", "step"), ("int", "size"))
+    probe_fixed = [("OP_RSP", ("rr", "", 0, rsp)), ("OP_state", ("rs", 1)),
+                   ("OP_step", ("imm", "step", 32, False)), ("OP_size", ("imm", "size", 32, False)),
+                   ("RES_RSP", ("wr", "", 0, rsp, None)),
+                   ("RES_scratch", ("wr", "scratch", 1, ("reg", "R11"), None)),
+                   ("RES_EFLAGS", ("wr", "", 2, eflags, None)), ("RES_state", ("ws", 3))]
+    nosp = ("cls", "GR64_NOSP")
+    probe_dynamic = [("OP_RSP", ("rr", "", 0, rsp)), reg("target", 1, nosp), ("OP_state", ("rs", 2)),
+                     ("OP_step", ("imm", "step", 32, False)),
+                     ("RES_RSP", ("wr", "", 0, rsp, None)),
+                     ("RES_scratch", ("wr", "scratch", 1, nosp, None, True)),
+                     ("RES_EFLAGS", ("wr", "", 2, eflags, None)), ("RES_state", ("ws", 3))]
     return [
         ("SETCC32r", {"AsmString": "set${cond}\t$dst", "_layout": (("cc", "cond"),)}, widen, "NONE", []),
         ("INLINEASM", {"AsmString": "", "_layout": asm_layout}, asm, "NONE", ["CLOBBERS"]),
@@ -653,6 +667,10 @@ def extra_instructions():
         ("LIFETIME_CONTENTS", {"AsmString": "", "_layout": ()}, [], "NONE", ["NO_CODE"]),
         ("LIFETIME_END", {"AsmString": "", "_layout": life_layout}, life, "NONE", ["NO_CODE"]),
         ("LIFETIME_START", {"AsmString": "", "_layout": life_layout}, life, "NONE", ["NO_CODE"]),
+        ("STACK_PROBE_DYNAMIC", {"AsmString": "", "_layout": probe_layout}, probe_dynamic, "NONE",
+         ["MAY_LOAD", "MAY_STORE"]),
+        ("STACK_PROBE_FIXED", {"AsmString": "", "_layout": probe_layout}, probe_fixed, "NONE",
+         ["MAY_STORE"]),
         # x86/trap.py: what ends a block that control never leaves, besides TRAP.
         ("TRAP_KEEP", {"AsmString": "ud2", "_layout": (("trapslots", "folded"),)}, keep, "NORETURN",
          ["TERMINATOR", "HAS_SIDE_EFFECTS", "MAY_LOAD"]),

@@ -31,14 +31,14 @@ use crate::x86::callee_saves::{
 use crate::x86::extension_analysis::opcode_of;
 use crate::x86::frame::{PUSH_SIZE, dominated, flags_live_into};
 use crate::x86::instructions::{
-    ADD64ri32, ControlFlow, LEA64r, MOV64mr, MOV64rr, Opcode, OperandSpec, POP64r, PUSH64r,
-    PropKind, SUB64ri32,
+    ADD64ri32, ControlFlow, LEA64r, MOV64mi32, MOV64mr, MOV64rr, Opcode, OperandSpec, POP64r,
+    PUSH64r, PropKind, STACK_PROBE_FIXED, SUB64ri32,
 };
 use crate::x86::operands::{AddressProps, ConstantAddress, PropValue};
 use crate::x86::policy::{FramePointerKind, X86Policy};
 use crate::x86::regalloc::ordered::OrderedMap;
 use crate::x86::regalloc::support::assigned_register;
-use crate::x86::registers::{CLS_GR64, R_EFLAGS, R_RBP, R_RSP, Register};
+use crate::x86::registers::{CLS_GR64, R_EFLAGS, R_R11, R_RBP, R_RSP, Register};
 use crate::x86::schedule::pressure::compute_liveness;
 use crate::x86::stack_ssa::stack_addresses;
 
@@ -225,6 +225,7 @@ fn set_up(
     saves: &mut [CalleeSave],
     mut keep_flags: bool,
     stores: &[OperationId],
+    probe_size: Option<i64>,
 ) -> (ValueId, ValueId) {
     for (index, &value) in pushes.iter().enumerate() {
         let (operation, new_sp, new_state) = push(cx, before, value, sp, state);
@@ -262,7 +263,9 @@ fn set_up(
         keep_flags = keep_flags || flags_live_across(cx, before);
     }
     let rest = frame_size - PUSH_SIZE * (pushes.len() + stores.len()) as i64;
-    if rest != 0 {
+    if let Some(step) = probe_size.filter(|&step| rest >= step) {
+        (sp, state) = probe_frame(cx, function, before, sp, state, rest, step, keep_flags);
+    } else if rest != 0 {
         (sp, state) = adjust_stack_pointer(cx, before, sp, state, -rest, keep_flags);
     }
     for &store in stores {
@@ -274,6 +277,76 @@ fn set_up(
             "a pushed store's state is unused"
         );
         cx.invalidate_operation(store);
+    }
+    (sp, state)
+}
+
+/// Whether R11 and the flags are free at `before`, where a probe loop goes: the actual liveness
+/// after allocation.
+fn probe_scratch_is_free(cx: &Context, function: &MIFunction, before: OperationId) -> bool {
+    let block = block_of(cx, before);
+    let liveness = compute_liveness(cx, function);
+    let mut live: HashSet<ValueId> = liveness[&block].live_out.iter().collect();
+    for &operation in cx.block(block).operations().iter().rev() {
+        for result in cx.operation(operation).results() {
+            live.remove(result);
+        }
+        for &operand in cx.operation(operation).operands() {
+            live.extend(cx.operand(operand).value);
+        }
+        if operation == before {
+            break;
+        }
+    }
+    !live
+        .iter()
+        .any(|&value| overlaps(cx, value, R_R11) || overlaps(cx, value, R_EFLAGS))
+}
+
+/// Subtract `size` bytes, `step` or more, from the stack pointer in front of `before`, touching
+/// each `step` of them: a loop of more than 8 steps where R11 and the flags are free, else one by
+/// one. Returns the new stack pointer and state.
+#[allow(clippy::too_many_arguments)] // Python's `_probe_frame`.
+fn probe_frame(
+    cx: &mut Context,
+    function: &MIFunction,
+    before: OperationId,
+    mut sp: ValueId,
+    mut state: ValueId,
+    mut size: i64,
+    step: i64,
+    keep_flags: bool,
+) -> (ValueId, ValueId) {
+    let block = block_of(cx, before);
+    if size > 8 * step && !keep_flags && probe_scratch_is_free(cx, function, before) {
+        let probe = built(
+            MachineBuilder::new(STACK_PROBE_FIXED, block)
+                .before(before)
+                .reg("rsp", sp)
+                .state(state)
+                .imm("step", step.into())
+                .imm("size", size.into())
+                .build(cx),
+        );
+        return (probe.result("rsp"), probe.state().expect("a state result"));
+    }
+    // Each push has already touched its part of the frame. Walk only the remainder, keeping live
+    // flags via LEA and MOV.
+    while size >= step {
+        (sp, state) = adjust_stack_pointer(cx, before, sp, state, -step, keep_flags);
+        let probe = built(
+            MachineBuilder::new(MOV64mi32, block)
+                .before(before)
+                .state(state)
+                .address("dst", plain_address(0, sp))
+                .imm("src", 0)
+                .build(cx),
+        );
+        state = probe.state().expect("a state result");
+        size -= step;
+    }
+    if size != 0 {
+        return adjust_stack_pointer(cx, before, sp, state, -size, keep_flags);
     }
     (sp, state)
 }
@@ -809,6 +882,7 @@ fn shrink_wrapped_frame(
     saved: &[ValueId],
     stores: &[OperationId],
     frame_pointer: bool,
+    probe_size: Option<i64>,
 ) -> Result<()> {
     let size = function.frame_size as i64;
     let entry = function.entry(cx).ok_or("a function without blocks")?;
@@ -870,6 +944,7 @@ fn shrink_wrapped_frame(
         pushes,
         flags_live_in.contains(&save),
         stores,
+        probe_size,
     );
     let setup_result = cx.operation(setup).results()[0];
     cx.replace_uses_with(setup_result, Some(frame_state));
@@ -1171,6 +1246,7 @@ fn lower_frame(cx: &mut Context, function: &MIFunction, policy: &X86Policy) -> R
                 &saved,
                 &stores,
                 use_frame_pointer,
+                policy.stack_probe_size,
             )?;
         } else if frame_size != 0 {
             let rsp = body_rsp.ok_or("no stack pointer")?;
@@ -1206,6 +1282,7 @@ fn lower_frame(cx: &mut Context, function: &MIFunction, policy: &X86Policy) -> R
                 &mut pushes,
                 false,
                 &stores,
+                policy.stack_probe_size,
             );
             for use_ in old_uses {
                 cx.set_operand(use_, Some(rsp));

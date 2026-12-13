@@ -232,6 +232,7 @@ struct Emitter<'a> {
     /// The keys of the jump tables, in the order of their blocks.
     jump_tables: Vec<usize>,
     cfi: Option<CfiRows>,
+    has_frame_pointer: bool,
     lsda: Option<LsdaPlan>,
     call_sites: Vec<CallSite>,
     gap_start: String,
@@ -1091,6 +1092,9 @@ impl<'a> Emitter<'a> {
         if opcode == INLINEASM {
             return self.emit_inline_asm(operation, &[]);
         }
+        if opcode == STACK_PROBE_FIXED || opcode == STACK_PROBE_DYNAMIC {
+            return self.emit_stack_probe(operation, opcode);
+        }
         if opcode == INLINEASM_BR {
             // A fall-through target may have no label.
             let labels: Vec<Option<String>> = targets
@@ -1512,6 +1516,49 @@ impl<'a> Emitter<'a> {
             let label = self.target_label(not_taken)?;
             self.out.push_str(&format!("\tjmp\t{label}\n"));
         }
+        Ok(())
+    }
+
+    /// The loops of `STACK_PROBE_FIXED` and `STACK_PROBE_DYNAMIC`.
+    fn emit_stack_probe(&mut self, operation: OperationId, opcode: Opcode) -> Res<()> {
+        let cx = self.cx;
+        let property = |name| match field(cx, operation, opcode, name)? {
+            PropValue::Int(value) => Ok(*value as i64),
+            _ => Err(format!("{} without its {name}", opcode.name())),
+        };
+        let step = property("step")?;
+        if opcode == STACK_PROBE_FIXED {
+            let size = property("size")?;
+            let tail = size % step;
+            let cfa = self.function.frame_size as i64 + 8;
+            let rsp_cfa = self.cfi.is_some() && !self.has_frame_pointer;
+            self.out
+                .push_str(&format!("\tleaq\t-{}(%rsp), %r11\n", size - tail));
+            if rsp_cfa {
+                self.out
+                    .push_str(&format!("\t.cfi_def_cfa %r11, {}\n", cfa - tail));
+            }
+            self.out.push_str(&format!(
+                "1:\n\tsubq\t${step}, %rsp\n\tmovq\t$0, (%rsp)\n\tcmpq\t%r11, %rsp\n\tjne\t1b\n"
+            ));
+            if tail != 0 {
+                self.out.push_str(&format!("\tsubq\t${tail}, %rsp\n"));
+            }
+            if rsp_cfa {
+                self.out.push_str(&format!("\t.cfi_def_cfa %rsp, {cfa}\n"));
+            }
+            return Ok(());
+        }
+        let target = att_register(operand_register(cx, operation, opcode, 1, None)?)?;
+        let scratch = write_register(cx, operation, opcode, 1)?;
+        self.out.push_str(&format!(
+            // Close any short, unprobed tail from the previous allocation.
+            "\tcmpq\t%rsp, {target}\n\tje\t3f\n\ttestb\t$0, (%rsp)\n\
+             1:\n\tleaq\t-{step}(%rsp), {scratch}\n\
+             \tcmpq\t{target}, {scratch}\n\tjbe\t2f\n\
+             \tmovq\t{scratch}, %rsp\n\tmovq\t$0, (%rsp)\n\tjmp\t1b\n\
+             2:\n\tmovq\t{target}, %rsp\n\tmovq\t$0, (%rsp)\n3:\n"
+        ));
         Ok(())
     }
 
@@ -2205,6 +2252,8 @@ pub fn emit_function_text(
             .map(|&b| cx.block(b).properties.jump_table.as_ref().unwrap().key)
             .collect(),
         cfi,
+        has_frame_pointer: policy.decide_frame_pointer(cx, function)
+            == crate::x86::policy::FramePointerKind::All,
         lsda,
         call_sites: Vec::new(),
         gap_start: function_begin.clone(),
