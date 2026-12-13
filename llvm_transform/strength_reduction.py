@@ -3323,6 +3323,8 @@ class _Instance:
         seen: set[Instruction] = set()
         # In walk order: describing users ranks new terms, and the bound on
         # `seen` decides which are looked at.
+        # Describing one takes all it is computed from, a whole function of
+        # merges at worst, so the other conditions come first.
         frontier: list[Value] = list(leaves)
         for _ in range(4):
             upper: list[Value] = []
@@ -3339,9 +3341,9 @@ class _Instance:
                     upper.append(user)
                     if (
                         user.type == node.type
-                        and self._compared_node(user) == node
                         and self.expander.dominates(user, compare)
                         and _flag_free(user, leaves)
+                        and self._compared_node(user) == node
                     ):
                         found.append(user)
             frontier = upper
