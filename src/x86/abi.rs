@@ -6,7 +6,13 @@
 //! Semantic types and incoming extension facts remain attached to values; only required
 //! extensions introduce operations. Stack arguments, aggregates, variadics, invokes, and special
 //! calling conventions remain generic.
+//!
+//! The extensions that `signext` and `zeroext` ask of an argument or a result do not depend on
+//! that: they are planned and inserted for every call, invoke and return, whatever its locations,
+//! since LLVM compiles the other side to rely on them. An `i16 signext` -5 arrives as the 32 bits
+//! 0xfffffffb in a register and in a stack slot alike.
 use crate::bytes::ByteStrExt;
+use crate::hash::HashMap;
 use crate::ir::{OperationId, ValueId};
 use crate::isel::generic_build::Construction;
 use crate::isel::legalize::extend_before;
@@ -593,8 +599,6 @@ pub fn decide_calling_conv_full(
 #[derive(Clone, Debug)]
 pub struct CallPlan {
     pub convention: CallingConvention,
-    pub argument_extensions: Vec<Option<Extension>>,
-    pub return_extension: Option<Extension>,
     pub materialized: bool,
 }
 
@@ -611,6 +615,14 @@ pub struct AbiPlan {
     pub entry_extensions: Vec<Option<Extension>>,
     pub return_extension: Option<Extension>,
     pub calls: Vec<(OperationId, CallPlan)>,
+    /// What every call and invoke with such an argument has to extend, by argument; `calls` has
+    /// only those whose registers are planned here.
+    pub argument_extensions: Vec<(OperationId, Vec<Option<Extension>>)>,
+    /// The types such a call passes its arguments as: extending widens the operand, and
+    /// preserve_none chooses registers by the width before that.
+    pub argument_types: HashMap<OperationId, Vec<LlvmType>>,
+    /// What the result of a call or invoke promises.
+    pub result_extensions: HashMap<OperationId, Extension>,
     /// Whether materialization ran; individual boundaries may remain generic.
     pub materialized: bool,
     pub entry_materialized: bool,
@@ -950,7 +962,8 @@ pub fn plan_x86_abi(module: &mut Module, index: usize) -> Result<(), String> {
     let function = &module.functions[index];
     for &block in function.blocks(&module.contexts[index]) {
         for &operation in module.contexts[index].block(block).operations() {
-            if module.contexts[index].opcode(operation) != GenericOp::Call.id() {
+            let opcode = module.contexts[index].opcode(operation);
+            if opcode != GenericOp::Call.id() && opcode != GenericOp::Invoke.id() {
                 continue;
             }
             let context = &module.contexts[index];
@@ -967,7 +980,7 @@ pub fn plan_x86_abi(module: &mut Module, index: usize) -> Result<(), String> {
                 continue;
             };
             let arguments: Vec<ValueId> = matchers::call_arguments(context, operation);
-            let callee = matchers::direct_callee(context, operation).cloned();
+            let callee = matchers::called_function(context, operation).cloned();
             let callee_function = callee.as_deref().and_then(|n| declared(module, n));
             let mut argument_attribute_names: Vec<Names> = Vec::new();
             for index in 0..arguments.len() {
@@ -988,7 +1001,21 @@ pub fn plan_x86_abi(module: &mut Module, index: usize) -> Result<(), String> {
                 .iter()
                 .map(|&a| matchers::value_type(context, a))
                 .collect();
-            if !view.bundles.is_empty()
+            let extensions: Vec<Option<Extension>> = argument_types
+                .iter()
+                .zip(&argument_attribute_names)
+                .map(|(ty, names)| extension(ty, names))
+                .collect::<Result<_, _>>()?;
+            if extensions.iter().any(Option::is_some) {
+                plan.argument_extensions.push((operation, extensions));
+                plan.argument_types
+                    .insert(operation, argument_types.clone());
+            }
+            if let Some(extension) = return_extension(&result, &return_attribute_names, darwin)? {
+                plan.result_extensions.insert(operation, extension);
+            }
+            if opcode != GenericOp::Call.id()
+                || !view.bundles.is_empty()
                 || view.forwards_variadic_arguments
                 || variadic
                 || !supported_attributes(&return_attribute_names)
@@ -1010,12 +1037,6 @@ pub fn plan_x86_abi(module: &mut Module, index: usize) -> Result<(), String> {
                         &argument_types,
                         view.calling_convention as u16,
                     ),
-                    argument_extensions: argument_types
-                        .iter()
-                        .zip(&argument_attribute_names)
-                        .map(|(ty, names)| extension(ty, names))
-                        .collect::<Result<_, _>>()?,
-                    return_extension: return_extension(&result, &return_attribute_names, darwin)?,
                     materialized: false,
                 },
             ));
@@ -1031,7 +1052,11 @@ fn constrain_result(
     register: &str,
     extension: Option<Extension>,
 ) {
-    let ty = context.value(value).ty.clone();
+    let mut ty = context.value(value).ty.unconstrained().clone();
+    if let Type::Scalar { extension, .. } = &mut ty {
+        // The constraint declares it.
+        *extension = None;
+    }
     context.set_value_type(
         value,
         Type::Fixed(
@@ -1042,19 +1067,6 @@ fn constrain_result(
             },
         ),
     );
-}
-
-fn extend_argument(
-    context: &mut Context,
-    scope: &Construction<'_>,
-    block: crate::ir::BlockId,
-    value: ValueId,
-    extension: Option<Extension>,
-) -> ValueId {
-    match extension {
-        None => value,
-        Some(e) => extend_before(context, scope, block, value, e.kind, e.extent_bits),
-    }
 }
 
 fn entry_registers(
@@ -1088,12 +1100,7 @@ fn entry_registers(
     true
 }
 
-fn returns(
-    context: &mut Context,
-    scope: &Construction<'_>,
-    function: &crate::mir::MIFunction,
-    plan: &AbiPlan,
-) -> bool {
+fn returns(context: &mut Context, function: &crate::mir::MIFunction, plan: &AbiPlan) -> bool {
     let Some(convention) = &plan.function else {
         return false;
     };
@@ -1111,7 +1118,7 @@ fn returns(
     }
     let register = &convention.return_values[0];
     let edges = context.block(exit).incoming().to_vec();
-    for &edge in &edges {
+    for edge in edges {
         let source = context.edge(edge).source;
         let terminator = context.block(source).terminator();
         if context.edge(edge).operands().len() != 2
@@ -1122,16 +1129,73 @@ fn returns(
     }
     let exit_value = context.block(exit).arguments()[1];
     constrain_result(context, exit_value, register, None);
-    for edge in edges {
+    true
+}
+
+/// Extend what calls and invokes send, as their attributes ask.
+fn extend_arguments(context: &mut Context, scope: &Construction<'_>, plan: &AbiPlan) {
+    for (call, extensions) in &plan.argument_extensions {
+        let block = context.operation(*call).block.expect("a placed call");
+        for (index, extension) in extensions.iter().enumerate() {
+            let Some(e) = extension else { continue };
+            let operand = context.operation(*call).operands()[index + 1];
+            let value = matchers::operand_value(context, operand);
+            let extended = extend_before(context, scope, block, value, e.kind, e.extent_bits);
+            context.set_operand(operand, Some(extended));
+        }
+    }
+}
+
+/// Give the results of calls and invokes the extension they arrive with.
+fn declare_results(context: &mut Context, plan: &AbiPlan) {
+    for (&call, &promised) in &plan.result_extensions {
+        let result = context.operation(call).results()[0];
+        let mut ty = context.value(result).ty.clone();
+        let Type::Scalar { extension, .. } = &mut ty else {
+            unreachable!("a narrow integer is a legalized scalar");
+        };
+        *extension = Some(promised);
+        context.set_value_type(result, ty);
+    }
+}
+
+/// Extend what the function returns, as its attributes ask. Nothing may come between a `musttail`
+/// call and its return; the callee has the same contract.
+fn extend_result(
+    context: &mut Context,
+    scope: &Construction<'_>,
+    function: &crate::mir::MIFunction,
+    plan: &AbiPlan,
+) {
+    let Some(extension) = plan.return_extension else {
+        return;
+    };
+    let exit = function.exit(context).expect("an exit block");
+    if let &[_, result] = context.block(exit).arguments() {
+        // A narrow integer comes back in RAX whatever the arguments are. The register marks the
+        // boundary, which takes the extended carrier.
+        constrain_result(context, result, "rax", None);
+    }
+    for edge in context.block(exit).incoming().to_vec() {
         let source = context.edge(edge).source;
-        let terminator = context.block(source).terminator().unwrap();
+        let terminator = context.block(source).terminator();
+        if terminator.is_none_or(|t| context.opcode(t) != GenericOp::Return.id()) {
+            continue;
+        }
         let operand = context.edge(edge).operands()[1];
         let value = matchers::operand_value(context, operand);
-        let _ = terminator;
-        let extended = extend_argument(context, scope, source, value, plan.return_extension);
+        if matchers::defining_op(context, value).is_some_and(|owner| {
+            matchers::call_record(context, owner).is_some_and(|call| {
+                context.opcode(owner) == GenericOp::Call.id()
+                    && call.tail_kind == TailCallKind::Musttail
+            })
+        }) {
+            continue;
+        }
+        let (kind, width) = (extension.kind, extension.extent_bits);
+        let extended = extend_before(context, scope, source, value, kind, width);
         context.set_operand(operand, Some(extended));
     }
-    true
 }
 
 /// Assign register constraints and insert required outgoing extensions.
@@ -1150,6 +1214,9 @@ pub fn materialize_x86_abi(module: &mut Module, index: usize) -> Result<(), Stri
     if plan.function.is_some() {
         plan.entry_materialized = entry_registers(context, function, &plan);
     }
+    extend_arguments(context, &scope, &plan);
+    declare_results(context, &plan);
+    extend_result(context, &scope, function, &plan);
     for (call, call_plan) in &mut plan.calls {
         if call_plan.materialized {
             continue;
@@ -1178,20 +1245,10 @@ pub fn materialize_x86_abi(module: &mut Module, index: usize) -> Result<(), Stri
                     .operand_constraints = vec![None; count];
             }
         }
-        for (position, (location, extension)) in convention
-            .argument_locations
-            .iter()
-            .zip(&call_plan.argument_extensions)
-            .enumerate()
-        {
+        for (position, location) in convention.argument_locations.iter().enumerate() {
             let Location::Register(register) = location else {
                 unreachable!()
             };
-            let slot = context.operation(call).operands()[position + 1];
-            let value = matchers::operand_value(context, slot);
-            let block = context.operation(call).block.expect("a placed call");
-            let extended = extend_argument(context, &scope, block, value, *extension);
-            context.set_operand(slot, Some(extended));
             context
                 .properties_mut::<crate::mir::OperationProperties>(call)
                 .unwrap()
@@ -1199,12 +1256,13 @@ pub fn materialize_x86_abi(module: &mut Module, index: usize) -> Result<(), Stri
         }
         if let Some(register) = convention.return_values.first() {
             let result = context.operation(call).results()[0];
-            constrain_result(context, result, register, call_plan.return_extension);
+            let extension = plan.result_extensions.get(&call).copied();
+            constrain_result(context, result, register, extension);
         }
         call_plan.materialized = true;
     }
     if plan.function.is_some() {
-        plan.returns_materialized = returns(context, &scope, function, &plan);
+        plan.returns_materialized = returns(context, function, &plan);
     }
     plan.materialized = true;
     module.functions[index].abi_plan = Some(plan);

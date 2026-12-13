@@ -28,9 +28,14 @@ impl Selector<'_> {
             return Err("g.iconst without its value".into());
         };
         let result = self.cx.operation(operation).results()[0];
-        // The bits of its own width: a negative i32 fits a MOV32ri, which is shorter than the
-        // MOV64ri32 of the sign-extended value.
-        let bits = self.gpr_bits(result)?;
+        // All bits of its carrier, which holds the value itself: what reads an `i16` -5 may rely on
+        // its sign extension (`constant_extension()`), as the callee of a `signext` argument does.
+        // Not more: a negative i32 fits a MOV32ri, which is shorter than the MOV64ri32 of a 64-bit
+        // value.
+        let bits = match self.cx.value(result).ty.unconstrained() {
+            Type::Scalar { bits, .. } => *bits,
+            _ => self.gpr_bits(result)?,
+        };
         Ok(Selected::Value(self.int_constant(&constant.value, bits)?))
     }
 

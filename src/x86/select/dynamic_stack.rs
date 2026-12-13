@@ -231,6 +231,7 @@ fn stack_argument_bytes(
         cx.data.as_ref(),
         &cx.layout,
         call,
+        None,
         &view,
         &result,
         false,

@@ -2905,16 +2905,16 @@ impl Selector<'_> {
         lane: u32,
     ) -> Result<ValueId> {
         let (add, sub, _, _, shl) = Self::lane_ops(lane);
-        if lane == 32 {
-            if let Some((a, b, plus)) = two_shifts(factor) {
-                let high = self.shift_lanes(block, shl, x, a)?;
-                let low = if b > 0 {
-                    self.shift_lanes(block, shl, x, b)?
-                } else {
-                    x
-                };
-                return self.vector_binary(block, if plus { add } else { sub }, high, low);
-            }
+        if lane == 32
+            && let Some((a, b, plus)) = two_shifts(factor)
+        {
+            let high = self.shift_lanes(block, shl, x, a)?;
+            let low = if b > 0 {
+                self.shift_lanes(block, shl, x, b)?
+            } else {
+                x
+            };
+            return self.vector_binary(block, if plus { add } else { sub }, high, low);
         }
         let value = self.splat(factor, lane)?;
         if lane == 64 {

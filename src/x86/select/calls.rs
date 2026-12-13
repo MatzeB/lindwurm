@@ -156,10 +156,8 @@ impl Selector<'_> {
         result: &LlvmType,
         tail: bool,
     ) -> Result<crate::x86::abi::CallingConvention> {
-        let planned = self
-            .source
-            .abi_plan
-            .as_ref()
+        let plan = self.source.abi_plan.as_ref();
+        let planned = plan
             .and_then(|plan| plan.calls.iter().find(|(op, _)| *op == call))
             .map(|(_, plan)| plan.convention.clone());
         Ok(match planned {
@@ -169,6 +167,7 @@ impl Selector<'_> {
                 self.data,
                 &self.layout,
                 call,
+                plan.and_then(|plan| plan.argument_types.get(&call)),
                 view,
                 result,
                 tail,
@@ -977,16 +976,20 @@ pub(crate) fn decided_call_convention(
     data: Option<&crate::llvm_ir::Module>,
     layout: &crate::llvm_ir::DataLayout,
     call: OperationId,
+    argument_types: Option<&Vec<LlvmType>>,
     view: &matchers::CallView<'_>,
     result: &LlvmType,
     tail: bool,
     vector_bits: u32,
 ) -> Result<crate::x86::abi::CallingConvention> {
-    let call_arguments = matchers::call_arguments(cx, call);
-    let types: Vec<LlvmType> = call_arguments
-        .iter()
-        .map(|&a| matchers::value_type(cx, a))
-        .collect();
+    // `argument_types` are the ones before the ABI extended the arguments.
+    let types: Vec<LlvmType> = match argument_types {
+        Some(types) => types.clone(),
+        None => matchers::call_arguments(cx, call)
+            .iter()
+            .map(|&a| matchers::value_type(cx, a))
+            .collect(),
+    };
     let convention = view.calling_convention as u16;
     crate::x86::abi::convention_rules(convention, true)?;
     let variadic = match view.function_type {
