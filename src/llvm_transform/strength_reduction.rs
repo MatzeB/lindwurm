@@ -36,7 +36,7 @@
 //!   `implement` then only cleans up, as Python does for a loop without a plan.
 use crate::hash::HashSet;
 
-use super::linked_loop_simplify::simplify_loop_of;
+use super::linked_loop_simplify::{LoopEntry, enter_loop, simplify_loop_of};
 use super::{
     ExitConditionPreparation, ExitValueReport, SolutionOutcome, StrengthReduceError, form_lcssa,
     lower_scalar_geps, place_lsr_increments, prepare_lsr_exit_conditions,
@@ -229,6 +229,37 @@ fn innermost_loops(
         .collect())
 }
 
+/// See that code can go in front of each loop around another, where the expander puts what does not
+/// vary in it (Python's `_enter_outer_loops`): whether that added blocks, and the blocks of the
+/// loops that cannot be entered that way. Those in them are left alone.
+fn enter_outer_loops(
+    module: &mut Module,
+    function: FunctionId,
+) -> Result<(bool, HashSet<BlockId>), IrError> {
+    let outer: Vec<(BlockId, HashSet<BlockId>)> = {
+        let info = module.loop_info(function)?;
+        let parents: HashSet<_> = info.loops().iter().filter_map(|l| l.parent()).collect();
+        let loops = info.loops().iter();
+        loops
+            .filter(|l| parents.contains(&l.header()))
+            .map(|l| (l.header(), l.blocks().iter().copied().collect()))
+            .collect()
+    };
+    let mut changed = false;
+    let mut closed = HashSet::default();
+    for (header, blocks) in outer {
+        match enter_loop(module, header, &blocks)? {
+            LoopEntry::Present => {}
+            LoopEntry::Added => {
+                changed = true;
+                super::python_names::name_new_values(module)?;
+            }
+            LoopEntry::Closed => closed.extend(blocks),
+        }
+    }
+    Ok((changed, closed))
+}
+
 /// Strength-reduce the innermost loops of `function` (Python's `strength_reduce`); whether a
 /// loop was prepared or the GEPs were lowered.
 pub fn strength_reduce(
@@ -244,7 +275,7 @@ pub fn strength_reduce(
     crate::llvm_transform::verify_between_passes(module)?;
     // The loops of Python's `function_loops`, in its order.
     let _loops = crate::llvm_ir::CycleLoops::enable();
-    let loops = innermost_loops(module, function)?;
+    let mut loops = innermost_loops(module, function)?;
     if loops.is_empty() {
         // A function without loops needs no preparation, not even of its GEPs.
         return Ok(false);
@@ -252,10 +283,18 @@ pub fn strength_reduce(
     let mut changed = lower_scalar_geps(module, function, layout)?;
     // Python makes its `Namer` after the GEPs are lowered.
     let _naming = super::python_names::Naming::start(module, function)?;
+    let (entered, closed) = enter_outer_loops(module, function)?;
+    if entered {
+        changed = true;
+        loops = innermost_loops(module, function)?;
+    }
     // LLVM runs LoopSimplify before. All loops first, so that one analysis of the graph serves
     // them all: innermost loops do not share blocks, and the blocks one gets are in no other.
     let mut simplified = Vec::new();
     for (header, blocks) in loops {
+        if closed.contains(&header) {
+            continue;
+        }
         if simplify_loop_of(module, header, &blocks)?.is_some() {
             simplified.push(header);
         }

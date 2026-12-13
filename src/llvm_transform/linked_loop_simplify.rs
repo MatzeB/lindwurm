@@ -55,6 +55,59 @@ fn edge_sources(module: &Module, block: BlockId) -> Result<Vec<BlockId>, IrError
     Ok(sources)
 }
 
+/// What [`enter_loop`] found or did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoopEntry {
+    /// There was such a block.
+    Present,
+    /// A preheader was added, which the caller's loops miss.
+    Added,
+    /// There has to be one and the edges cannot be moved.
+    Closed,
+}
+
+/// See that a single edge enters the loop of `header` with these `blocks` from outside, from a block
+/// that can compute in front of its terminator what the loop reads (Python's `enter_loop`): a
+/// terminator with a result, an invoke, may define some of it. The normal edge of an invoke moves,
+/// too.
+pub(super) fn enter_loop(
+    module: &mut Module,
+    header: BlockId,
+    blocks: &HashSet<BlockId>,
+) -> Result<LoopEntry, IrError> {
+    let mut outside = edge_sources(module, header)?;
+    outside.retain(|source| !blocks.contains(source));
+    let terminator = |source: BlockId| {
+        let last = module.block(source)?.instructions().last();
+        module.instruction(*last.ok_or(IrError::BrokenLink)?)
+    };
+    if let [source] = outside[..]
+        && terminator(source)?.result.is_none()
+    {
+        return Ok(LoopEntry::Present);
+    }
+    for &source in &outside {
+        let closed = match terminator(source)?.opcode {
+            Opcode::Br | Opcode::Switch => false,
+            Opcode::Invoke => module.successors(source)?.get(1) == Some(&header),
+            _ => true,
+        };
+        if closed {
+            return Ok(LoopEntry::Closed);
+        }
+    }
+    if outside.is_empty() {
+        return Ok(LoopEntry::Closed);
+    }
+    let mut name = module
+        .name(module.block(header)?.value)?
+        .unwrap_or_default()
+        .to_vec();
+    name.extend(b".preheader");
+    module.split_predecessors_unverified(header, &outside, Some(name.into()))?;
+    Ok(LoopEntry::Added)
+}
+
 /// [`simplify_loop`] for the loop of `header` with these `blocks`, in function order. Only they,
 /// the exits and the edges into those and the header are looked at: finding the loops of the
 /// function again for each would take time quadratic in a function with many loops.
