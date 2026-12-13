@@ -22,7 +22,11 @@ pub fn zmm_registers(policy: &super::policy::X86Policy) -> bool {
     features.contains(FeatureAVX512)
         && (policy.min_legal_vector_width > 256
             || !features.contains(FeatureVLX)
-            || !features.contains(TuningPrefer256Bit))
+            || if policy.prefer_vector_width != 0 {
+                policy.prefer_vector_width >= 512
+            } else {
+                !features.contains(TuningPrefer256Bit)
+            })
 }
 
 /// Whether `operation` puts a scalar into lane 0 of a vector of zeros (or undefined lanes): the

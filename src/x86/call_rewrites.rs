@@ -49,6 +49,14 @@ fn rewrite_families(
     Ok(changed)
 }
 
+fn prefers_256_bit_memory(policy: &X86Policy) -> bool {
+    if policy.prefer_vector_width != 0 {
+        policy.prefer_vector_width >= 256
+    } else {
+        !policy.features.contains(TuningPrefer128Bit)
+    }
+}
+
 /// At most two load pairs (`MaxLoadsPerMemcmp`, also with `optsize`), none with `minsize`.
 /// Equality compares 32-byte vectors with AVX and 16 with SSE2 unless the CPU prefers narrower
 /// ones; three-way results integers only, as vectors do not order bytes (LLVM's PR33329).
@@ -57,7 +65,7 @@ pub fn memcmp_policy(policy: &X86Policy) -> MemCmpPolicy {
     let mut vectors: Vec<u64> = Vec::new();
     if features.contains(FeatureSSE2) {
         vectors = vec![16];
-        if features.contains(FeatureAVX) && !features.contains(TuningPrefer128Bit) {
+        if features.contains(FeatureAVX) && prefers_256_bit_memory(policy) {
             vectors = vec![32, 16];
         }
     }
@@ -90,7 +98,7 @@ pub fn memory_lowering_policy(policy: &X86Policy) -> MemoryLoweringPolicy {
         };
         let mut widths = vec![16u64];
         if features.contains(FeatureAVX)
-            && (!features.contains(TuningPrefer128Bit) || features.contains(TuningAllowLight256Bit))
+            && (prefers_256_bit_memory(policy) || features.contains(TuningAllowLight256Bit))
         {
             widths.insert(0, 32);
         }

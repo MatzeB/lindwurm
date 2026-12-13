@@ -20,6 +20,9 @@ pub struct X86Policy {
     ///
     /// [`zmm_registers`]: super::vector_policy::zmm_registers
     pub min_legal_vector_width: u64,
+    /// The function's `prefer-vector-width`, which overrides the tuning CPU's preference; 0 for
+    /// none.
+    pub prefer_vector_width: u64,
     /// Expand constant-size memcmp/bcmp calls; off with `minsize`, as LLVM's ExpandMemCmp.
     pub expand_memcmp: bool,
     /// Calls in tail position may become tail jumps; `"disable-tail-calls"="true"` leaves only
@@ -412,7 +415,8 @@ impl X86Policy {
         let mut target_cpu = "generic".to_string();
         let mut tune_cpu = None;
         let mut feature_string = String::new();
-        let mut min_legal_vector_width = 0;
+        let mut min_legal_vector_width = None;
+        let mut prefer_vector_width = 0;
         let mut minsize = false;
         let mut tail_calls = true;
         let mut zero_call_used_regs = "skip".to_string();
@@ -427,7 +431,12 @@ impl X86Policy {
                 ("min-legal-vector-width", Some(value))
                     if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) =>
                 {
-                    min_legal_vector_width = value.parse().unwrap_or(u64::MAX);
+                    min_legal_vector_width = Some(value.parse().unwrap_or(u64::MAX));
+                }
+                ("prefer-vector-width", Some(value))
+                    if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) =>
+                {
+                    prefer_vector_width = value.parse().unwrap_or(u64::MAX);
                 }
                 ("minsize", None) => {
                     minsize = true;
@@ -464,6 +473,10 @@ impl X86Policy {
                 target_cpu.clone()
             }
         });
+        // For an explicit preference, match LLVM's assumption that 512-bit values may already be
+        // present when the IR gives no required width.
+        let min_legal_vector_width =
+            min_legal_vector_width.unwrap_or(if prefer_vector_width != 0 { 512 } else { 0 });
         // Python's `_ALIGNMENT_BY_CPU` (empty: LLVM's x86 backend has no alignment tuning) and
         // `_DEFAULT_ALIGNMENT`; nothing is aligned when optimizing for size.
         let (function_alignment, loop_alignment) = alignment_by_cpu(&tune_cpu).unwrap_or((16, 16));
@@ -486,6 +499,7 @@ impl X86Policy {
             tune_cpu: tune_cpu.clone(),
             features,
             min_legal_vector_width,
+            prefer_vector_width,
             expand_memcmp: !minsize,
             tail_calls,
             zero_call_used_regs,
@@ -558,20 +572,33 @@ const HANDLED: &[&str] = &[
     "tune-cpu",
     "target-features",
     "min-legal-vector-width",
+    "prefer-vector-width",
     "optsize",
     "minsize",
     "no-jump-tables",
-    // Unwind tables, whichever kind it asks for.
+    // Unwind tables (doc/x86_unwind.md), whichever kind it asks for.
     "uwtable",
+    "nounwind",
     "naked",
-    // The floating-point environment may change: llvm.set.rounding is selected, and the
-    // operations that assume the default environment are refused in such a function.
+    // The floating-point environment may change: llvm.set.rounding is
+    // selected, and llvm2mir refuses the operations that assume the
+    // default environment in such a function (doc/x86_isel.md).
     "strictfp",
-    // No call but a `musttail` one becomes a tail jump.
+    // No call but a `musttail` one becomes a tail jump, and no return is
+    // copied to make one (`tail_calls`, isel/tail_returns.py).
     "disable-tail-calls",
-    // Calls of the C library's functions stay calls: clang's -fno-builtin.
+    // Calls of the C library's functions stay calls: clang's
+    // -fno-builtin, `no-builtin-NAME` for one function
+    // (`builtin_disabled()` in isel/calls.py).
     "no-builtins",
-    // Registers zeroed before returning.
+    // Callee attributes consumed at call sites by builtin recognition,
+    // GOT call selection and the abnormal-edge model, respectively.
+    "nobuiltin",
+    "nonlazybind",
+    "returns_twice",
+    // Frames already leave the red zone unused.
+    "noredzone",
+    // Registers zeroed before returning (x86/zero_call_used_regs.py).
     "zero-call-used-regs",
 ];
 /// `no-builtin-NAME`, clang's -fno-builtin-NAME, as "no-builtins" for NAME.
@@ -580,7 +607,6 @@ const HANDLED_PREFIXES: &[&str] = &["no-builtin-"];
 /// that ignores them is still correct (Python's `_NO_EFFECT`).
 const NO_EFFECT: &[&str] = &[
     // Facts the optimizer established or the frontend promises.
-    "nounwind",
     "memory",
     "mustprogress",
     "nofree",
@@ -589,21 +615,90 @@ const NO_EFFECT: &[&str] = &[
     "norecurse",
     "noreturn",
     "nocallback",
-    "nomerge",
     "speculatable",
     "cold",
     "hot",
     "noinline",
     "alwaysinline",
     "inlinehint",
-    "optnone",
     "local_unnamed_addr",
-    // Sanitizer passes run before the backend.
+    "null_pointer_is_valid",
+    "nocreateundeforpoison",
+    "nodivergencesource",
+    // Inlining, outlining and interprocedural contracts. Lindwurm does
+    // not run an inliner or outliner or rename functions.
+    "flatten",
+    "builtin",
+    "noduplicate",
+    "noipa",
+    "nooutline",
+    "inline-max-stacksize",
+    "no-inline-line-tables",
+    "sample-profile-suffix-elision-policy",
+    "profile-checksum-mismatch",
+    "profile-sample-accurate",
+    "use-sample-profile",
+    "thinlto-internalize",
+    "fmv-features",
+    "optdebug",
+    "optforfuzzing",
+    "noprofile",
+    "skipprofile",
+    // Coroutines, diagnostics, profiling and frontend annotations that
+    // are handled in IR before the x86 backend runs.
+    "coro_elide_safe",
+    "coro_only_destroy_when_complete",
+    "presplitcoroutine",
+    "cfi-canonical-jump-table",
+    "device-init",
+    "dontcall-error",
+    "dontcall-warn",
+    "instcombine-no-verify-fixpoint",
+    "instrument-function-entry",
+    "instrument-function-exit",
+    "memprof",
+    "modular-format",
+    "kernel",
+    "no_openmp",
+    "no_openmp_constructs",
+    "no_openmp_routines",
+    "objc_arc_inert",
+    "sycl-module-id",
+    "thunk",
+    // Interface for GC rewriting and section names for global variables.
+    "gc-leaf-function",
+    "guard_nocf",
+    "instrument",
+    "jumptable",
+    "bss-section",
+    "data-section",
+    "relro-section",
+    "rodata-section",
+    // Sanitizer passes run before the backend, which introduces no
+    // sanitizer instrumentation of its own. Attributes that also
+    // affect native frames are refused (see doc/x86_attributes.md).
     "disable_sanitizer_instrumentation",
-    // What an allocator is and returns, for the optimizer.
+    "no_sanitize_thread",
+    "nosanitize_bounds",
+    "nosanitize_coverage",
+    "sanitize_alloc_token",
+    "sanitize_memtag",
+    "sanitize_numerical_stability",
+    "sanitize_realtime",
+    "sanitize_realtime_blocking",
+    "sanitize_thread_no_checking_at_run_time",
+    // What an allocator is and returns, for the optimizer
+    // (doc/memory_disambiguation.md, "Allocation attributes"): the
+    // size of the block, from C's alloc_size (jemalloc's je_malloc);
+    // alloc, realloc or free and how the block starts out; the family
+    // whose free releases it. Clang writes them on the C library's
+    // allocators by name, on a definition only from alloc_size or
+    // after linking. A fresh block is a separate object only through
+    // `noalias` on the return, which is read where calls are.
     "allocsize",
     "allockind",
     "alloc-family",
+    "alloc-variant-zeroed",
     // Permissions about floating point.
     "no-trapping-math",
     "no-infs-fp-math",
@@ -612,16 +707,84 @@ const NO_EFFECT: &[&str] = &[
     "approx-func-fp-math",
     "unsafe-fp-math",
     "less-precise-fpmad",
-    // The stack protector and the size from which `ssp` protects a character array.
+    // The stack protector (llvm_transform/stack_protector.py) and the
+    // size from which `ssp` protects a character array.
     "ssp",
     "sspstrong",
     "sspreq",
     "nossp",
     "stack-protector-buffer-size",
+    // Specific to other targets. These do not request x86 code.
+    "aarch64-jump-table-hardening",
+    "aarch64_in_za",
+    "aarch64_in_zt0",
+    "aarch64_inout_za",
+    "aarch64_inout_zt0",
+    "aarch64_new_za",
+    "aarch64_new_zt0",
+    "aarch64_out_za",
+    "aarch64_out_zt0",
+    "aarch64_preserves_za",
+    "aarch64_preserves_zt0",
+    "aarch64_pstate_sm_body",
+    "aarch64_pstate_sm_compatible",
+    "aarch64_pstate_sm_enabled",
+    "aarch64_za_state_agnostic",
+    "amdgpu-cluster-dims",
+    "amdgpu-expand-waitcnt-profiling",
+    "amdgpu-flat-work-group-size",
+    "amdgpu-ieee",
+    "amdgpu-max-num-workgroups",
+    "amdgpu-num-sgpr",
+    "amdgpu-num-vgpr",
+    "amdgpu-waves-per-eu",
+    "backchain",
+    "bpf_fastcall",
+    "branch-protection-pauth-lr",
+    "branch-target-enforcement",
+    "cmse_nonsecure_call",
+    "cmse_nonsecure_entry",
+    "enable-maximal-reconvergence",
+    "guarded-control-stack",
+    "hlsl.shader",
+    "hw-shadow-stack",
+    "hybrid_patchable",
+    // X86 interrupt handlers are denoted by a calling convention.
+    "interrupt",
+    "long-call",
+    "micromips",
+    "mips16",
+    "mnop-mcount",
+    "mrecord-mcount",
+    "no-prototype",
+    "nomicromips",
+    "nomips16",
+    "nvvm.maxclusterrank",
+    "nvvm.maxntid",
+    "nvvm.minctasm",
+    "packed-stack",
+    "ptrauth-auth-traps",
+    "ptrauth-calls",
+    "ptrauth-indirect-gotos",
+    "ptrauth-returns",
+    "save-fp",
+    "save-reg-params",
+    "shadowcallstack",
+    "short-call",
+    "sign-return-address",
+    "sign-return-address-key",
+    "signal",
+    "toc-data",
+    "uniform-work-group-size",
+    "vscale_range",
+    "wasm-export-name",
+    "wasm-import-module",
+    "wasm-import-name",
+    "zos-ppa1-name",
 ];
-/// Accepted although not honored, because every function clang compiles for Linux carries them
-/// (Python's `_KNOWN_GAPS`, empty now). Each is a gap to close.
-const KNOWN_GAPS: &[&str] = &[];
+/// Historically accepted (Python's `_KNOWN_GAPS`). The machine passes do not yet preserve the
+/// source call sites for nomerge or honor optnone's request to skip optimization.
+const KNOWN_GAPS: &[&str] = &["nomerge", "optnone"];
 
 /// Refuse a function whose attributes ask for what is not done (Python's `check_attributes`,
 /// which `x86_policy()` calls): the attributes of its groups, then those directly on it, each
@@ -886,14 +1049,17 @@ mod tests {
     }
 
     /// Python's `test_attributes_asking_for_other_code_are_refused` and
-    /// `test_unimplemented_copy_attribute_contracts_are_rejected`.
+    /// `test_unimplemented_copy_attribute_contract_is_rejected`.
     #[test]
     fn attributes_asking_for_other_code_are_refused() {
         for (attributes, spelling) in [
             (r#""probe-stack"="inline-asm""#, r#""probe-stack""#),
             ("alignstack(16)", "alignstack"),
             ("noimplicitfloat", "noimplicitfloat"),
-            (r#""prefer-vector-width"="128""#, r#""prefer-vector-width""#),
+            (
+                r#""future-unknown-attribute""#,
+                r#""future-unknown-attribute""#,
+            ),
         ] {
             assert_eq!(
                 checked("#0", &format!("attributes #0 = {{ {attributes} }}\n")),
@@ -913,6 +1079,146 @@ mod tests {
             ),
             Ok(())
         );
+    }
+
+    /// The policy of `@f` with `attributes`, or why it is refused.
+    fn policy(attributes: &str) -> Result<X86Policy, String> {
+        checked("#0", &format!("attributes #0 = {{ {attributes} }}\n"))?;
+        X86Policy::from_attributes(Some(attributes))
+    }
+
+    /// Python's `test_no_effect_attribute_does_not_change_policy`.
+    #[test]
+    fn no_effect_attributes_do_not_change_the_policy() {
+        let plain = format!("{:?}", X86Policy::from_attributes(None).unwrap());
+        for name in NO_EFFECT {
+            assert_eq!(
+                format!("{:?}", policy(&format!("\"{name}\"")).unwrap()),
+                plain,
+                "{name}"
+            );
+        }
+        // What clang gives the functions of fbgemm.
+        let clang = r#"nobuiltin "sample-profile-suffix-elision-policy"="selected""#;
+        assert_eq!(format!("{:?}", policy(clang).unwrap()), plain);
+    }
+
+    /// Python's `test_checked_attribute_spelling_is_accepted`.
+    #[test]
+    fn checked_attribute_spellings_are_accepted() {
+        for name in HANDLED.iter().chain(KNOWN_GAPS) {
+            let argument = match *name {
+                "disable-tail-calls" | "no-jump-tables" => r#"="false""#,
+                "frame-pointer" => r#"="none""#,
+                "prefer-vector-width" => r#"="256""#,
+                "zero-call-used-regs" => r#"="skip""#,
+                _ => "",
+            };
+            policy(&format!("\"{name}\"{argument}")).unwrap();
+        }
+    }
+
+    /// Python's `test_unsupported_codegen_attribute_stays_refused`.
+    #[test]
+    fn unsupported_codegen_attributes_stay_refused() {
+        for name in [
+            "alignstack",
+            "allow_direct_access_in_hot_patch_function",
+            "convergent",
+            "denormal-fp-math",
+            "denormal-fp-math-f32",
+            "denormal_fpenv",
+            "fentry-call",
+            "instrument-function-entry-inlined",
+            "instrument-function-exit-inlined",
+            "fn_ret_thunk_extern",
+            "function-instrument",
+            "indirect-tls-seg-refs",
+            "loader-replaceable",
+            "marked_for_windows_hot_patching",
+            "nocf_check",
+            "noimplicitfloat",
+            "no-realign-stack",
+            "no-stack-arg-probe",
+            "no_callee_saved_registers",
+            "no_caller_saved_registers",
+            "patchable-function",
+            "patchable-function-entry",
+            "patchable-function-entry-section",
+            "patchable-function-prefix",
+            "preallocated",
+            "probe-stack",
+            "reciprocal-estimates",
+            "safeseh",
+            "safestack",
+            "sanitize_address",
+            "sanitize_hwaddress",
+            "sanitize_memory",
+            "sanitize_thread",
+            "sanitize_type",
+            "speculative_load_hardening",
+            "split-stack",
+            "stack-probe-size",
+            "stackrealign",
+            "tail-pad-to-size",
+            "tail-pad-value",
+            "trap-func-name",
+            "use-soft-float",
+            "warn-stack-size",
+            "xray-ignore-loops",
+            "xray-instruction-threshold",
+            "xray-log-args",
+            "xray-skip-entry",
+            "xray-skip-exit",
+        ] {
+            assert_eq!(
+                policy(&format!("\"{name}\"")).unwrap_err(),
+                format!("@f: unsupported function attribute \"{name}\"")
+            );
+        }
+    }
+
+    /// Python's `test_explicit_preferred_vector_width`.
+    #[test]
+    fn explicit_preferred_vector_width() {
+        for (cpu, features, prefer, required, enabled) in [
+            ("znver5", "", "256", Some("256"), false),
+            ("znver5", "", "128", Some("512"), true),
+            ("znver5", "", "256", None, true),
+            ("skylake-avx512", "", "512", Some("0"), true),
+            ("skylake-avx512", "-avx512vl", "256", Some("0"), true),
+            ("haswell", "", "512", Some("512"), false),
+        ] {
+            let required = required
+                .map(|width| format!(r#" "min-legal-vector-width"="{width}""#))
+                .unwrap_or_default();
+            let policy = policy(&format!(
+                r#""target-cpu"="{cpu}" "target-features"="{features}" "prefer-vector-width"="{prefer}"{required}"#
+            ))
+            .unwrap();
+            assert_eq!(
+                crate::x86::vector_policy::zmm_registers(&policy),
+                enabled,
+                "{cpu} {features} {prefer} {required}"
+            );
+        }
+    }
+
+    /// Python's `test_preferred_vector_width_on_copies`: the widest access of a copy.
+    #[test]
+    fn preferred_vector_width_on_copies() {
+        for (preference, width) in [(128, 128), (256, 256)] {
+            let policy = policy(&format!(
+                r#""target-features"="+avx2" "prefer-vector-width"="{preference}""#
+            ))
+            .unwrap();
+            let memory = crate::x86::call_rewrites::memory_lowering_policy(&policy);
+            let crate::mir::LlvmType::Vector { count, element, .. } = &memory.accesses[0].ty else {
+                panic!("no vector access first");
+            };
+            assert_eq!(**element, crate::mir::LlvmType::Integer(8));
+            assert_eq!(count * 8, width);
+        }
     }
 
     #[test]
