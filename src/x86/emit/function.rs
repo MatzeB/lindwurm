@@ -1724,8 +1724,7 @@ fn inline_asm_operand(
             text.push_str(&signed(entry.index));
         }
         return match modifier {
-            Some("c" | "P") => Ok(text),
-            Some("p") if intel => Ok(text),
+            Some("c" | "P" | "p") => Ok(text),
             Some("a") if intel => Ok(bformat!("[rip + {}]", text)),
             Some("a") => Ok(bformat!("{}(%rip)", text)),
             Some(m) => Err(format!("inline asm modifier {m} of a symbol")),

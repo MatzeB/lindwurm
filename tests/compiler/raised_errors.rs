@@ -90,3 +90,26 @@ fn an_earlier_function_fails_first() {
     let error = driver::compile_llvm(input, &Options::default()).unwrap_err();
     assert_eq!(error.to_string(), MESSAGE);
 }
+
+/// The inline assembly constraint `^Ws` takes a symbol or a block label, no other pointer and no
+/// offset from a label (Python's `cg.inline_asm_ws.t`).
+#[test]
+fn the_symbolic_asm_constraint_refuses_other_values() {
+    for operand in [
+        "null",
+        "getelementptr (i8, ptr blockaddress(@f, %target), i64 1)",
+    ] {
+        let input = format!(
+            "target triple = \"x86_64-unknown-linux-gnu\"\n\
+             define void @f() {{\n  br label %target\ntarget:\n  \
+             call void asm sideeffect \"# ${{0:c}}\", \"^Ws\"(ptr {operand})\n  ret void\n}}\n"
+        );
+        let error = driver::compile_llvm(input, &Options::default()).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("inline asm constraint ^Ws requires a symbol or block label"),
+            "{error}"
+        );
+    }
+}

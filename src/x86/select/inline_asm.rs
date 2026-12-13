@@ -211,8 +211,14 @@ impl Selector<'_> {
         Ok(self.input_of(argument))
     }
 
-    /// An LLVM `i` operand may be an address with a constant addend.
-    fn symbolic_immediate(&self, value: ValueId, bits: u32) -> Option<AsmOperand> {
+    /// A symbol or block label, with a constant addend where permitted: for a block label only
+    /// with `allow_block_offset`.
+    fn symbolic_immediate(
+        &self,
+        value: ValueId,
+        bits: u32,
+        allow_block_offset: bool,
+    ) -> Option<AsmOperand> {
         let mut value = value;
         if bits == 64 && matchers::matches(self.cx, value, &[GenericOp::Ptrtoint]) {
             let op = matchers::defining_op(self.cx, value)?;
@@ -234,6 +240,9 @@ impl Selector<'_> {
         let symbol = if let Some(name) = matchers::global_symbol(self.cx, value) {
             name.clone()
         } else {
+            if offset != 0 && !allow_block_offset {
+                return None;
+            }
             let source = matchers::source(self.cx, value)?;
             let Some(DataValue::String(text)) = source.attributes.get("constant") else {
                 return None;
@@ -461,6 +470,13 @@ impl Selector<'_> {
                 }
                 continue;
             }
+            if constraint.symbolic {
+                let symbol = self
+                    .symbolic_immediate(argument, bits_of(&ty)?, false)
+                    .ok_or("inline asm constraint ^Ws requires a symbol or block label")?;
+                entries.push(symbol);
+                continue;
+            }
             if constraint.allows_immediate() {
                 if let Some(value) = matchers::int_constant(self.cx, argument).cloned() {
                     let index =
@@ -477,7 +493,7 @@ impl Selector<'_> {
                         entries.push(AsmOperand::new(AsmOperandKind::Immediate, 0, bits_of(&ty)?));
                         continue;
                     }
-                    if let Some(symbol) = self.symbolic_immediate(argument, bits_of(&ty)?) {
+                    if let Some(symbol) = self.symbolic_immediate(argument, bits_of(&ty)?, true) {
                         entries.push(symbol);
                         continue;
                     }

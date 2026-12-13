@@ -18,6 +18,8 @@ pub struct Constraint {
     /// `{ax}`, or a letter naming one register such as `a`.
     pub register: Option<Register>,
     pub codes: String,
+    /// `^Ws`: a symbol with a constant addend, or a block label.
+    pub symbolic: bool,
     /// The condition of a flag output, `{@ccz}`.
     pub condition: Option<CondCode>,
     /// `!i`: an indirect destination of `callbr`, which takes no argument.
@@ -141,6 +143,12 @@ pub fn parse_constraints(text: &str) -> Result<Constraints, String> {
         }
         if rest == "!i" && !(constraint.output || constraint.indirect || constraint.early_clobber) {
             constraint.label = true;
+            result.operands.push(constraint);
+            continue;
+        }
+        if rest == "^Ws" && !(constraint.output || constraint.indirect || constraint.early_clobber)
+        {
+            constraint.symbolic = true;
             result.operands.push(constraint);
             continue;
         }
