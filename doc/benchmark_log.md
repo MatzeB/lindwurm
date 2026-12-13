@@ -52,9 +52,9 @@ of the pinned core was busy. Unless an entry says otherwise:
 PGO+ThinLTO on a performance core, 3 runs at 4 offsets (2 for programs of
 4 s and more), 73 timed workloads whose assembly changes. base is
 `f58fb3540`, measured twice. "joined" is `cd6422b1c`, the 02:08 UTC entry.
-"old" is `4ef25436c`, main before slot sharing and the cold size changes, which had
-only been timed separately. Cycles against the mean of the two bases, the
-last column the second base against the first:
+"old" is `4ef25436c`, main before slot sharing and the cold size changes,
+which had only been timed separately. Cycles against the mean of the two
+bases, the last column the second base against the first:
 
 | suite | workloads | joined | old | base again |
 |---|---:|---:|---:|---:|
@@ -79,7 +79,19 @@ the difference of the bases and twice the standard error over the offsets;
 
 `Shootout-C++/methcall` is 3.33% faster with old, at every offset, but by
 0.4% to 6.3%, so its standard error keeps it off the list. It is most of the
-C++ difference. The causes of these moves were not looked into.
+C++ difference. The causes of the other moves were not looked into.
+
+methcall: slot sharing leaves its assembly alone. `318499b49` drops the
+`.p2align 4` in front of a block of the second loop that runs in every third
+iteration. The block then starts two bytes earlier, and at offset 0 these are
+the last two of a 64-byte line: 3100M cycles against 2720M, with the same
+instructions. The other offsets stay within 60M. The block counts as cold
+because the program has only two counts that matter, 1,000,000,000 and
+333,333,333. The second is the hot and the cold count, so anything up to
+333,333,332 is cold, and the block, which ran 333,333,333 times, comes out at
+268,435,456, as the loop's exit probability is rounded to 1/2^30. Of the
+modules of this window the cold count is more than a millionth of all
+executions in 10 of the 13 C++ programs and in none of the other suites.
 
 ## 2026-12-13 02:10 UTC on `094119d6d` — Why the tail changes of cold code cost cycles
 
