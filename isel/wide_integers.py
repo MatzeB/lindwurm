@@ -432,12 +432,27 @@ def _add_sub(
     # The limbs above the one with the top bit keep nothing (_join()).
     count = (typ.bits - 1) // 64 + 1
     left, right = _parts(block, lhs), _parts(block, rhs)
+    words = _add_sub_words(operation, left[:count], right[:count], add, policy)
+    return _join(operation, words + left[count:])
+
+
+def _add_sub_words(
+    operation: Operation,
+    left: list[Value],
+    right: list[Value],
+    add: bool,
+    policy: WideIntegerPolicy,
+) -> list[Value]:
+    if not left:
+        return []
     if policy.carry_operations:
-        words, _ = _carry_chain(operation, left[:count], right[:count], add)
-        return _join(operation, words + left[count:])
+        words, _ = _carry_chain(operation, left, right, add)
+        return words
+    block = operation.block
+    name = ops.I_Add if add else ops.I_Sub
     sums = [
         build_value(block, name, _LIMB, (a, b), BinOpProperties())
-        for a, b in zip(left[:count], right[:count], strict=True)
+        for a, b in zip(left, right, strict=True)
     ]
     words = [sums[0]]
     carry: Value | None = None
@@ -457,7 +472,7 @@ def _add_sub(
         words.append(
             build_value(block, name, _LIMB, (sums[index], carry), BinOpProperties())
         )
-    return _join(operation, words + left[count:])
+    return words
 
 
 def _carry_chain(
@@ -613,14 +628,15 @@ def _i128_signed_product(
     return result, overflow
 
 
-def _multiply(operation: Operation, lhs: Value, rhs: Value) -> Value:
+def _multiply(
+    operation: Operation, lhs: Value, rhs: Value, policy: WideIntegerPolicy
+) -> Value:
     block = operation.block
     typ = g.value_type(operation.results[0])
     assert isinstance(typ, IntegerType)
-    if _limbs(typ) != 2:
-        raise ValueError(
-            f"Unsupported i{typ.bits} multiplication: wide integers multiply "
-            "only up to 128 bits (TODO.md, wide integers)"
+    if _limbs(typ) > 2:
+        return _multiply_words(
+            operation, _parts(block, lhs), _parts(block, rhs), policy
         )
     lo, hi = _parts(block, lhs)
     rlo, rhi = _parts(block, rhs)
@@ -632,6 +648,35 @@ def _multiply(operation: Operation, lhs: Value, rhs: Value) -> Value:
     high = build_value(block, ops.I_Add, _LIMB, (high, cross1), BinOpProperties())
     high = build_value(block, ops.I_Add, _LIMB, (high, cross2), BinOpProperties())
     return _join(operation, [low, high])
+
+
+def _multiply_words(
+    operation: Operation,
+    left: list[Value],
+    right: list[Value],
+    policy: WideIntegerPolicy,
+) -> Value:
+    """Accumulate truncated schoolbook rows. A high partial product belongs
+    one limb above its low half. Neither contributes beyond the result."""
+    block = operation.block
+    words = [_constant(block, 0)] * len(left)
+    for index, limb in enumerate(left):
+        row = right[: len(left) - index]
+        low = [
+            build_value(block, ops.I_Mul, _LIMB, (limb, other), BinOpProperties())
+            for other in row
+        ]
+        words[index:] = _add_sub_words(operation, words[index:], low, True, policy)
+        high = [
+            build_value(
+                block, I_UMulHigh, _LIMB, (limb, other), MIOperationProperties()
+            )
+            for other in row[:-1]
+        ]
+        words[index + 1 :] = _add_sub_words(
+            operation, words[index + 1 :], high, True, policy
+        )
+    return _join(operation, words)
 
 
 def _shift_limbs(
@@ -1169,7 +1214,8 @@ def _rewrite(
         lhs, rhs = inputs
         result = _add_sub(operation, lhs, rhs, policy)
     elif name is ops.I_Mul:
-        result = _multiply(operation, *inputs)
+        lhs, rhs = inputs
+        result = _multiply(operation, lhs, rhs, policy)
     elif name in (ops.I_Shl, ops.I_LShr, ops.I_AShr):
         result = _shift(operation, *inputs)
     elif name is ops.I_ICmp:

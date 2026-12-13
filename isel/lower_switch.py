@@ -19,7 +19,7 @@ Function-level layout queries require an owning MIR module.
 from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from analysis.branch_probability import DENOMINATOR, probabilities_from_masses
 from ir.ir import Block, Operation, Value
@@ -422,7 +422,8 @@ def _materialize(
             if isinstance(test, Equal):
                 yes_reach, no_reach = _split(reach, [(test.value, test.value)])
             else:
-                yes_reach, no_reach = _split(reach, [(-(1 << 64), test.value - 1)])
+                low = -(1 << (ctx.width - 1))
+                yes_reach, no_reach = _split(reach, [(low, test.value - 1)])
         else:
             assert isinstance(test, InRange)
             condition = _compare(
@@ -584,9 +585,9 @@ def lower_switches(function: MIFunction, policy: SwitchLoweringPolicy) -> bool:
     names = {get_value_name(block) for block in function}
     for switch in switches:
         typ = g.value_type(switch.operands[0].value)
-        if not isinstance(typ, IntegerType) or not 1 <= typ.bits <= 64:
+        if not isinstance(typ, IntegerType) or not 1 <= typ.bits <= 128:
             raise ValueError(
-                "Switch materialization requires integer widths 1 through 64"
+                "Switch materialization requires integer widths 1 through 128"
             )
         bits = typ.bits
         low, high = -(1 << (bits - 1)), (1 << (bits - 1)) - 1
@@ -595,9 +596,20 @@ def lower_switches(function: MIFunction, policy: SwitchLoweringPolicy) -> bool:
             cases = _zero_extend_selector(switch, bits, 32)
             bits, low, high = 32, 0, (1 << bits) - 1
         facts, masses = _switch_masses(switch, bits, low, high)
+        # Wide selectors retain their high bits in comparisons. The table,
+        # packed-value and bit-test paths assume a native integer index.
         plan = plan_switch(
             switch,
-            policy,
+            replace(
+                policy,
+                allow_jump_tables=False,
+                allow_bit_tests=False,
+                allow_value_tables=False,
+                allow_packed_values=False,
+                allow_affine_values=False,
+            )
+            if bits > 64
+            else policy,
             facts=facts or SwitchFacts(low, high),
             layout=layout,
         )
@@ -610,7 +622,7 @@ def lower_switches(function: MIFunction, policy: SwitchLoweringPolicy) -> bool:
             block,
             state,
             plan.selector,
-            32 if plan.bits <= 32 else 64,
+            32 if plan.bits <= 32 else max(64, plan.bits),
             names,
             masses=masses,
             profiled=has_profiled_probabilities(block),

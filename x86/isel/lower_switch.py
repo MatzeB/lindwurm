@@ -4,11 +4,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from isel import generic_ops
-from isel import matchers as g
 from isel.lower_switch import lower_switches
 from isel.switch import SwitchLoweringPolicy
-from llvm_ir.types import IntegerType
 from mir.mifunction import MIFunction
 from x86.policy import X86Policy
 
@@ -21,15 +18,6 @@ POLICY = SwitchLoweringPolicy(
 
 
 def lower_x86_switches(function: MIFunction, policy: X86Policy) -> bool:
-    for block in function:
-        for operation in block:
-            if operation.name is not generic_ops.I_Switch:
-                continue
-            typ = g.value_type(operation.operands[0].value)
-            if not isinstance(typ, IntegerType) or not 1 <= typ.bits <= 64:
-                raise ValueError(
-                    "X86 switch selectors require integer widths 1 through 64"
-                )
     return lower_switches(
         function,
         replace(

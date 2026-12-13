@@ -436,11 +436,13 @@ def test_no_exit_switch_loop() -> None:
 
 
 def test_wide_switch_rejected() -> None:
-    with pytest.raises(ValueError, match="X86 switch selectors"):
+    with pytest.raises(
+        ValueError, match="Switch materialization requires integer widths"
+    ):
         _compile("""
             define void @wide(i64 %x) {
-              %selector = zext i64 %x to i128
-              switch i128 %selector, label %done []
+              %selector = zext i64 %x to i129
+              switch i129 %selector, label %done []
             done: ret void
             }
         """)

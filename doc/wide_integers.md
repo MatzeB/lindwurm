@@ -66,8 +66,9 @@ join still read would have two readers and could not fold into the other.
   products to the high result. The high-by-high product falls outside the
   result. A cross product with a zero limb, as of a zero-extended factor,
   folds away, and x86 takes the low product from the `mul` that computes
-  the high half, so `zext(a) * zext(b)` is one `mul`. Wider multiplication
-  is rejected (Remaining work).
+  the high half, so `zext(a) * zext(b)` is one `mul`. Wider products accumulate
+  the low and high partial products in schoolbook rows. The final
+  carry and partial products above the result width are discarded.
 - Equality xors the limbs and ors the differences together, in a chain,
   then compares that with zero once, as LLVM does for every expanded width;
   the halves give LLVM a tree of the same operations. Two limbs used to
@@ -234,9 +235,9 @@ The pass rejects, with a message naming the operation and the width:
   would expand into thousands; LLVM allows widths up to 2^23 bits;
 - intrinsics with integers of more than two limbs; an invoke whose result
   goes to memory, as for a struct that does;
-- multiplication of more than two limbs, division and remainder, which
-  `lower_x86_mir` turns into runtime calls for i128 only, and every other
-  operation without an expansion above.
+- division and remainder, which `lower_x86_mir` turns into runtime
+  calls for i128 only, and every other operation without an expansion
+  above.
 
 ## Remaining work
 
@@ -247,9 +248,11 @@ see [x86 runtime lowering](x86_isel.md#wide-integers).
 
 Ranked by how likely code needs them; TODO.md item 3 tracks them:
 
-1. Multiplication of more than two limbs: schoolbook below a limit, a
-   runtime routine above it, as LLVM's `ExpandIntRes_MUL` and libcalls.
-2. Wide switches, which `lower_x86_switches` rejects before this pass runs.
+1. Large products currently use schoolbook expansion. A runtime routine
+   could bound code size at the largest widths.
+2. Switch selectors through i128 use the existing compare and branch
+   plans, with the comparisons lowered in limbs by this pass. Indexed
+   plans and selectors wider than i128 remain open.
 3. Division and remainder beyond i128, which LLVM expands into a loop
    (`ExpandLargeDivRem`); runtime helpers for i65..i127.
 4. Bit counts, byte swaps and bit reversal at wide widths other than i128.

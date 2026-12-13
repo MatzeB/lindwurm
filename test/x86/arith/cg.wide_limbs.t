@@ -18,9 +18,6 @@ What wide integers do not support yet is diagnosed.
   >   printf '  %s\n  ret void\n}\n' "$3" >> "$1.ll"
   >   cg_test.py "$1.ll" 2>&1 | tail -1
   > }
-  $ wide mul i256 '%z = mul i256 %x, %y
-  >   store i256 %z, ptr %r'
-  ValueError: Unsupported i256 multiplication: wide integers multiply only up to 128 bits (TODO.md, wide integers)
   $ wide udiv i256 '%z = udiv i256 %x, %y
   >   store i256 %z, ptr %r'
   ValueError: Unsupported wide integer operation udiv on i256 (TODO.md, wide integers)

@@ -258,9 +258,8 @@ block arguments, and arguments and results as llc passes them (an invoke
 whose result goes to memory is rejected, as for structs). ClamAV's i256
 equality networks build and pass. Left, ranked by how likely code needs them,
 each diagnosed by name and width now:
-1. multiplication of more than two limbs (`_multiply()`): schoolbook up to a
-   limit, a runtime routine beyond;
-2. wide switches (`lower_x86_switches` rejects them before the pass);
+1. a runtime routine to bound code size for large schoolbook products;
+2. indexed plans for wide switches and selectors wider than i128;
 3. division/remainder beyond i128 (LLVM's `ExpandLargeDivRem` loop) and
    i65..i127 runtime helpers; sharing i128 quotient/remainder helper calls;
 4. ctpop/ctlz/cttz/bswap/bitreverse at wide widths other than i128, and
