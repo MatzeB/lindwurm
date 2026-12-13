@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
@@ -312,6 +313,13 @@ def check_block_structure(
     if not operations:
         ctx.error("Block should not be empty")
         return False
+    # Compared by identity; looked for only when the block has one.
+    if len(set(operations)) != len(operations):
+        for operation, count in Counter(operations).items():
+            if count > 1:
+                ctx.error(
+                    f"Operation {describe_operation(operation)} is listed {count} times"
+                )
     return True
 
 

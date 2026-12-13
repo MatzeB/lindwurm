@@ -241,6 +241,14 @@ def _change_edge(function: MIFunction, rng: random.Random) -> Undo | None:
     )()
 
 
+def _list_twice(function: MIFunction, rng: random.Random) -> Undo:
+    operation = rng.choice(_operations(function))
+    return _change(
+        operation.block.operations,
+        lambda items: items.insert(rng.randrange(len(items)), operation),
+    )
+
+
 DAMAGES: tuple[Damage, ...] = (
     _break_operand,
     _break_operation,
@@ -250,6 +258,7 @@ DAMAGES: tuple[Damage, ...] = (
     _change_operands,
     _change_register,
     _drop_use,
+    _list_twice,
     _move_operation,
     _read_another_value,
     _remove_operation,

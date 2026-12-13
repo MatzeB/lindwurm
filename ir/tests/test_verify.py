@@ -214,6 +214,7 @@ def test_block_argument_diagnostics(damage: str, message: str) -> None:
         ("early_terminator", "Terminator must be last"),
         ("detached", "Bad block link; expected ^block0, got INVALID_BLOCK"),
         ("wrong_block", "Bad block link; expected ^block0, got <detached>"),
+        ("listed_twice", "Operation ordinary is listed 2 times"),
     ],
 )
 def test_operation_structure_diagnostics(damage: str, message: str) -> None:
@@ -229,6 +230,8 @@ def test_operation_structure_diagnostics(damage: str, message: str) -> None:
             op.block = INVALID_BLOCK
         case "wrong_block":
             op.block = Block()
+        case "listed_twice":
+            block.operations[:0] = [Operation(OperationName("ordinary"), block)] * 2
     errors = verify_region(region)
     assert len(errors) == 1 and message in errors[0]
 

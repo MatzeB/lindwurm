@@ -14,10 +14,10 @@ passes of a merged pass together after the last of them, or one by one with
 The checks follow the function's properties, so MIR read from text gets
 the same ones as the pipeline's result at that point:
 
-- Always: structure and SSA links, dominance, typed properties, the state
-  an opcode declares, the types of generic operations, terminator shapes,
-  block arguments and their edges, frames and jump tables as their
-  properties say.
+- Always: structure and SSA links, an operation listed once in its block,
+  dominance, typed properties, the state an opcode declares, the types of
+  generic operations, terminator shapes, block arguments and their edges,
+  frames and jump tables as their properties say.
 - Before `REGISTERS_ASSIGNED`: a value fits its operand's register class,
   and an edge passes no value of another register bank.
 - `SCHEDULED` without `REGISTERS_ASSIGNED`, where the caller names the
