@@ -118,6 +118,75 @@ functions at 1.71% of user cycles in base and 1.45% in candidate.
 Matching the evaluator's address matched only part of the linked
 layout. No sibling disturbance was recorded for the nqueens controls.
 
+
+## 2026-12-13 11:31 UTC `f856e7a66` — One shuffle planner for XMM, YMM and ZMM
+
+The shuffle planner and the lanes taken out of ZMM registers, against
+`747d2640b`, on a Ryzen 9 9950X, `-march=native`, PGO+ThinLTO, LLVM 23.1.0.
+The suites were built with the branch before its last fix (`f856e7a66`); the
+FBGEMM kernels include it.
+
+Executed instructions (DynamoRIO) of the workloads whose assembly changes.
+Nothing grows by more than 0.12% (hmmer `test.bombesin`, an alignment nop in
+front of an inner loop). CPython was not counted yet.
+
+| suite | workloads | instructions |
+|---|---:|---:|
+| default | 47 | -2.09% |
+| spec2006 | 21 | -1.53% |
+| folly | 15 | -0.45% |
+| openssl | 22 | -0.43% |
+| imagecodecs | 9 | -0.15% |
+| zstd | 4 | -0.07% |
+
+Cycles of 29 of them, chosen by their counts, median of 5 runs (9 for six
+short programs) at one code position: 0.995 of the base on average. Ten
+were measured again, base and branch interleaved, 15 runs at each of two
+link offsets; the mean over both:
+
+| workload | cycles | instructions |
+|---|---:|---:|
+| oourafft | -5.1% | -7.0% |
+| puzzle | -3.5% | -44.2% |
+| loop_unroll | -2.5% | -7.4% |
+| gcc train.integrate | -0.1% | -0.1% |
+| fannkuch | +0.1% | -4.2% |
+| openssl aes-256-ctr | +0.3% | -1.4% |
+| zstd ref | +0.6% | -0.1% |
+| jpeg-decode | +0.6% | -0.1% |
+| zstd train | +0.8% | -0.1% |
+| libquantum train.143_25 | +1.4% | -15.1% |
+
+- The second offset moved the code by 16 bytes in fannkuch only (+1.0% and
+  -0.8%). In zstd it moved the hot functions by 64 bytes, in libquantum,
+  jpeg-decode and aes-256-ctr not at all, and for the others it was not
+  checked. Their losses may still come from the code's position.
+- Known losses: libquantum and zstd. libquantum's hot loops went from YMM
+  `vshufpd` and `vpermq` to ZMM `vpermt2q` and `vextracti32x4`. They lose 38%
+  of the dispatch slots to the backend, 28% before; failed store forwards
+  are negligible. The cause is open.
+
+FBGEMM's kernels, cycles, median of 7 runs:
+
+| kernel | branch/base | branch/llc | base/llc |
+|---|---:|---:|---:|
+| SparseDenseInt8MM 21x256x512 | 0.951 | 1.367 | 1.438 |
+| SparseDenseInt8MM 176x15x197 | 0.821 | 1.085 | 1.322 |
+| SparseDenseInt8MM 256x128x160 | 0.968 | 1.018 | 1.051 |
+| SparseDenseInt8MM 40x100x400 | 0.888 | 1.159 | 1.304 |
+| transpose 16x256 | 0.483 | 1.049 | 2.172 |
+| transpose 256x256 | 1.001 | 0.997 | 0.996 |
+| transpose 33x65 | 0.747 | 0.825 | 1.105 |
+| transpose 127x129 | 0.964 | 0.993 | 1.030 |
+| transpose 64x20 | 0.786 | 1.003 | 1.275 |
+| transpose 64x24 | 0.751 | 1.059 | 1.411 |
+| transpose 100x4 | 0.949 | 0.977 | 1.029 |
+
+The runs of the branch spread by 35% for transpose 16x256, 16% for 64x20 and
+8% for 64x24, so the size of those gains is uncertain. SparseDenseInt8MM
+executes 0.98 to 1.02 of llc's instructions; what it still loses in cycles
+has another cause.
+
 ## 2026-12-13 03:59 UTC `cd6422b1c` (rebased `c9fc1d649`) — Cycles: joined call sites, slot sharing with cold size
 
 PGO+ThinLTO on a performance core, 3 runs at 4 offsets (2 for programs of
