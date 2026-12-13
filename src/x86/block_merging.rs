@@ -616,7 +616,7 @@ pub type Visits = Box<dyn Fn(&Context, &MIFunction) -> HashMap<BlockId, f64>>;
 
 /// What sharing common tails takes from its caller (Python's `CommonTails`).
 pub struct CommonTails<S> {
-    /// The fewest instructions a shared tail has, its terminator included.
+    /// The fewest instructions a shared tail has, its terminator included; 1 acts as 2.
     pub minimum: usize,
     /// A block that runs at most this often per call of the function may end in a jump to a tail
     /// it used to hold.
@@ -821,11 +821,14 @@ fn share_tails<S: PartialEq + Clone, E: FnOnce(&Context, &MIFunction) -> HashMap
     let Some(entry) = function.entry(cx) else {
         return 0;
     };
+    // Replacing a lone jump with a jump to a shared copy leaves the original blocks eligible to
+    // share another copy in the next round.
+    let minimum = tails.minimum.max(2);
     let mut groups: Vec<Vec<BlockId>> = Vec::new();
     let mut keys: HashMap<Vec<Signature>, usize> = HashMap::default();
     for &block in function.blocks(cx) {
         if ends_alike(cx, block, entry)
-            && let Some(key) = tail_signature(cx, block, tails.minimum)
+            && let Some(key) = tail_signature(cx, block, minimum)
         {
             let index = *keys.entry(key).or_insert_with(|| {
                 groups.push(Vec::new());
@@ -863,7 +866,7 @@ fn share_tails<S: PartialEq + Clone, E: FnOnce(&Context, &MIFunction) -> HashMap
                 if visits[&block] > rare {
                     continue;
                 }
-                let count = common_tail(cx, function, keeper, block, tails.minimum);
+                let count = common_tail(cx, function, keeper, block, minimum);
                 if count < best || count == 0 {
                     continue;
                 }
