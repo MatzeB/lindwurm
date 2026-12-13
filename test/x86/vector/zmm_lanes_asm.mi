@@ -44,8 +44,7 @@ func @store_qwords {
 // store_qwords:
 // 	vmovups	(%rdi), %zmm0
 // 	vpaddq	%zmm0, %zmm0, %zmm0
-// 	vmovq	%xmm0, %rax
-// 	movq	%rax, (%rsi)
+// 	vmovlps	%xmm0, (%rsi)
 // 	vmovhps	%xmm0, 24(%rsi)
 // 	vextracti32x4	$2, %zmm0, %xmm0
 // 	vmovhps	%xmm0, 48(%rsi)
@@ -207,7 +206,7 @@ func @predicated {
 // 	vmovq	%xmm0, %rax
 // 	testq	%rdx, %rax
 // 	jne	.LBB4_2
-// 	movq	%rax, (%rsi)
+// 	vmovlps	%xmm0, (%rsi)
 // .LBB4_2:
 // 	vextracti32x4	$1, %zmm0, %xmm1
 // 	vpextrq	$1, %xmm1, %rax
@@ -228,7 +227,7 @@ func @predicated {
 // 	vzeroupper
 // 	retq
 // .LBB4_8:
-// 	movq	%rax, 48(%rsi)
+// 	vmovlps	%xmm0, 48(%rsi)
 // 	vzeroupper
 // 	retq
 // .section	.rodata

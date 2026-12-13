@@ -447,8 +447,7 @@ func @pairs {
 // 	testq	%rcx, %rcx
 // 	je	.LBB0_5
 // 	vextracti128	$1, %ymm2, %xmm4
-// 	vmovq	%xmm4, %rcx
-// 	movq	%rcx, 80(%rdi,%rax,8)
+// 	vmovlps	%xmm4, 80(%rdi,%rax,8)
 // .LBB0_5:
 // 	vpextrq	$1, %xmm3, %rcx
 // 	testq	%rcx, %rcx
@@ -464,8 +463,7 @@ func @pairs {
 // 	testq	%rcx, %rcx
 // 	je	.LBB0_9
 // 	vextracti128	$1, %ymm2, %xmm4
-// 	vmovq	%xmm4, %rcx
-// 	movq	%rcx, 144(%rdi,%rax,8)
+// 	vmovlps	%xmm4, 144(%rdi,%rax,8)
 // .LBB0_9:
 // 	vpextrq	$1, %xmm3, %rcx
 // 	testq	%rcx, %rcx
@@ -481,8 +479,7 @@ func @pairs {
 // 	testq	%rcx, %rcx
 // 	je	.LBB0_13
 // 	vextracti128	$1, %ymm2, %xmm4
-// 	vmovq	%xmm4, %rcx
-// 	movq	%rcx, 208(%rdi,%rax,8)
+// 	vmovlps	%xmm4, 208(%rdi,%rax,8)
 // .LBB0_13:
 // 	vpextrq	$1, %xmm3, %rcx
 // 	testq	%rcx, %rcx
@@ -498,8 +495,7 @@ func @pairs {
 // 	testq	%rcx, %rcx
 // 	je	.LBB0_17
 // 	vextracti128	$1, %ymm2, %xmm4
-// 	vmovq	%xmm4, %rcx
-// 	movq	%rcx, 272(%rdi,%rax,8)
+// 	vmovlps	%xmm4, 272(%rdi,%rax,8)
 // .LBB0_17:
 // 	vpextrq	$1, %xmm3, %rcx
 // 	testq	%rcx, %rcx
@@ -515,8 +511,7 @@ func @pairs {
 // 	testq	%rcx, %rcx
 // 	je	.LBB0_21
 // 	vextracti128	$1, %ymm2, %xmm4
-// 	vmovq	%xmm4, %rcx
-// 	movq	%rcx, 336(%rdi,%rax,8)
+// 	vmovlps	%xmm4, 336(%rdi,%rax,8)
 // .LBB0_21:
 // 	vpextrq	$1, %xmm3, %rcx
 // 	testq	%rcx, %rcx
@@ -532,8 +527,7 @@ func @pairs {
 // 	testq	%rcx, %rcx
 // 	je	.LBB0_25
 // 	vextracti128	$1, %ymm2, %xmm4
-// 	vmovq	%xmm4, %rcx
-// 	movq	%rcx, 400(%rdi,%rax,8)
+// 	vmovlps	%xmm4, 400(%rdi,%rax,8)
 // .LBB0_25:
 // 	vpextrq	$1, %xmm3, %rcx
 // 	testq	%rcx, %rcx
@@ -566,8 +560,7 @@ func @pairs {
 // 	testq	%rcx, %rcx
 // 	je	.LBB0_1
 // 	vextracti128	$1, %ymm3, %xmm12
-// 	vmovq	%xmm12, %rcx
-// 	movq	%rcx, 16(%rdi,%rax,8)
+// 	vmovlps	%xmm12, 16(%rdi,%rax,8)
 // 	vpextrq	$1, %xmm2, %rcx
 // 	testq	%rcx, %rcx
 // 	jne	.LBB0_2

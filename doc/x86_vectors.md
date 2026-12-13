@@ -830,8 +830,9 @@ store reads goes to memory from the half that holds it
 llc's `vmovhpd`; with SSE4.1 any other lane but the first is `extractps
 $k` for a float and `pextrb`, `pextrw` or `pextrd $k` for an integer, as
 llc stores them (TSVC `s128`, test/x86/vector/lane_stores.ll). The first
-lane is a plain store. A chain of inserts, each read only
-by the next, builds each half it sets in an XMM register as for 128 bits,
+lane of the half is a plain store for a float and `vmovlps` or `vmovd` to
+memory for a qword or dword, not through a general register. A chain of
+inserts, each read only by the next, builds each half it sets in an XMM register as for 128 bits,
 from that half of the chain's first vector or from nothing, and puts it in
 place with `vinserti128` (`_insert_ymm()`).
 

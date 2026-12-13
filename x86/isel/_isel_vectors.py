@@ -1831,14 +1831,15 @@ def _form_pair(
 
 
 def select_lane_store(ctx: X86ISel, store: Operation) -> Value | None:
-    """A store of a lane other than the first of a 128-bit half, of a
-    vector only the store reads it from, straight from the half
-    (`vextracti128` first for the upper half of a YMM register,
-    `vextracti32x4` for a quarter of a ZMM one): a qword as
-    `movhps`, and with SSE4.1 a float as `extractps $k`, an integer as
-    `pextrb`/`pextrw`/`pextrd`/`pextrq $k` to memory, as llc does. No
-    shift down before a `movss` or `movd` (TSVC `s128`). Returns the
-    store's state, or `None` for other stores."""
+    """A store of a vector lane only the store reads, straight from the
+    128-bit half that holds it (`vextracti128` first for the upper half of
+    a YMM register, `vextracti32x4` for a quarter of a ZMM one), as llc
+    does. The first lane of the half, an integer, is a `movlps` or `movd`
+    to memory, without a general register between. Another lane is a
+    `movhps` as a qword, and with SSE4.1 `extractps $k` as a float and
+    `pextrb`/`pextrw`/`pextrd $k` as an integer: no shift down before a
+    `movss` or `movd` (TSVC `s128`). Returns the store's state, or `None`
+    for other stores."""
     value, pointer = (operand.value for operand in store.operands[:2])
     if len(value.uses) != 1 or not g.matches(value, generic_ops.I_ExtractElement):
         return None
@@ -1855,11 +1856,13 @@ def select_lane_store(ctx: X86ISel, store: Operation) -> Value | None:
     width = element_bits(typ)
     lanes = 128 // width
     lane = index % lanes
-    if lane == 0:
-        return None
     floating = typ.element_type in (typ_float, typ_double)
     op: MIOperationName | None = None
-    if width == 64 and lane == 1:
+    if lane == 0:
+        # A floating-point lane is its register's scalar already.
+        if not floating:
+            op = {32: ins.I_MOVPDI2DImr, 64: ins.I_MOVLPSmr}.get(width)
+    elif width == 64:
         op = ins.I_MOVHPSmr
     elif X86Feature.FeatureSSE41 in ctx.policy.features:
         if width == 32:
@@ -1874,12 +1877,11 @@ def select_lane_store(ctx: X86ISel, store: Operation) -> Value | None:
         half = _extract_half(ctx, block, source, index >= lanes)
     elif vector_bits(typ) == 512:
         half = _extract_quarter(ctx, block, source, index // lanes)
-    properties = (
-        op.properties_type() if op is ins.I_MOVHPSmr else op.properties_type(src2=lane)
-    )
+    whole = not hasattr(op, "OP_src1")
+    properties = op.properties_type() if whole else op.properties_type(src2=lane)
     operation = new_mi_operation(op, block, properties)
     isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, store))
-    _reg_op(ctx, operation, op.OP_src if op is ins.I_MOVHPSmr else op.OP_src1, half)
+    _reg_op(ctx, operation, op.OP_src if whole else op.OP_src1, half)
     address = match_address(pointer, ctx.data_layout, protected=ctx.protected_addresses)
     isel._isel_address_op(ctx, operation, op.OP_dst, address)
     return add_state_res(operation, op.RES_state)

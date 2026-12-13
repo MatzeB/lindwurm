@@ -3,8 +3,9 @@
 ; memory straight from its 128-bit half, as `extractps $k` for a float and
 ; `pextrb`/`pextrw`/`pextrd $k` for an integer, where it was shifted down
 ; first and stored with `movss`/`movd` (TSVC s128). A qword's second lane
-; is `movhps`, the first lane a plain store, a lane of the upper YMM half
-; comes after `vextracti128`. Without SSE4.1 the shift stays.
+; is `movhps`; the first lane of a half is stored by `movlps` or `movd`, not
+; through a general register; a lane of the upper YMM half comes after
+; `vextracti128`. Without SSE4.1 the shift stays.
 ; lane_stores_asm.mi holds the assembly; cg.lane_stores.t runs
 ; lane_stores_check.ll.
 target triple = "x86_64-unknown-linux-gnu"
@@ -75,6 +76,25 @@ define void @f32_sse2(<4 x float> %v, ptr %p) #1 {
   %p1 = getelementptr float, ptr %p, i64 1
   store float %e1, ptr %p
   store float %e3, ptr %p1
+  ret void
+}
+
+; The first lane of each half: stored with no general register.
+define void @first_lanes(<4 x i64> %q, <4 x i32> %d, ptr %p) #0 {
+  %q2 = extractelement <4 x i64> %q, i64 2
+  %d0 = extractelement <4 x i32> %d, i64 0
+  %p8 = getelementptr i8, ptr %p, i64 8
+  store i64 %q2, ptr %p
+  store i32 %d0, ptr %p8
+  ret void
+}
+
+define void @first_lanes_sse2(<2 x i64> %q, <4 x i32> %d, ptr %p) #1 {
+  %q0 = extractelement <2 x i64> %q, i64 0
+  %d0 = extractelement <4 x i32> %d, i64 0
+  %p8 = getelementptr i8, ptr %p, i64 8
+  store i64 %q0, ptr %p
+  store i32 %d0, ptr %p8
   ret void
 }
 

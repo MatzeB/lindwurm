@@ -13,6 +13,8 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 @i64_upper_name = private constant [10 x i8] c"i64_upper\00"
 @f32_shared_name = private constant [11 x i8] c"f32_shared\00"
 @f32_sse2_name = private constant [9 x i8] c"f32_sse2\00"
+@first_lanes_name = private constant [12 x i8] c"first_lanes\00"
+@first_lanes_sse2_name = private constant [17 x i8] c"first_lanes_sse2\00"
 
 ; What each function should leave in the first 16 bytes of the buffer.
 @f32_lanes_expect = private constant [4 x float] [float 1.0, float 3.0, float 4.0, float 2.0]
@@ -23,7 +25,10 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 @i64_upper_expect = private constant [2 x i64] [i64 81985529216486895, i64 -6148914691236517206]
 @f32_shared_expect = private constant [4 x i32] [i32 1077936128, i32 -1431655766, i32 -1431655766, i32 -1431655766]
 @f32_sse2_expect = private constant [4 x i32] [i32 1073741824, i32 1082130432, i32 -1431655766, i32 -1431655766]
+@first_lanes_expect = private constant [4 x i32] [i32 -1985229329, i32 19088743, i32 -559038737, i32 -1431655766]
 
+declare void @first_lanes(<4 x i64>, <4 x i32>, ptr)
+declare void @first_lanes_sse2(<2 x i64>, <4 x i32>, ptr)
 declare void @f32_lanes(<4 x float>, ptr)
 declare void @f32_upper(<8 x float>, ptr)
 declare void @i32_lane(<4 x i32>, ptr)
@@ -88,6 +93,14 @@ define i32 @main() #0 {
   call void @f32_sse2(<4 x float> <float 1.0, float 2.0, float 3.0, float 4.0>, ptr %b)
   %f7 = call i32 @same(ptr %b, ptr @f32_sse2_expect, ptr @f32_sse2_name)
 
+  call void @llvm.memset.p0.i64(ptr %b, i8 -86, i64 16, i1 false)
+  call void @first_lanes(<4 x i64> <i64 1, i64 2, i64 81985529216486895, i64 4>, <4 x i32> <i32 -559038737, i32 5, i32 6, i32 7>, ptr %b)
+  %f8 = call i32 @same(ptr %b, ptr @first_lanes_expect, ptr @first_lanes_name)
+
+  call void @llvm.memset.p0.i64(ptr %b, i8 -86, i64 16, i1 false)
+  call void @first_lanes_sse2(<2 x i64> <i64 81985529216486895, i64 4>, <4 x i32> <i32 -559038737, i32 5, i32 6, i32 7>, ptr %b)
+  %f9 = call i32 @same(ptr %b, ptr @first_lanes_expect, ptr @first_lanes_sse2_name)
+
   %s1 = add i32 %f0, %f1
   %s2 = add i32 %s1, %f2
   %s3 = add i32 %s2, %f3
@@ -96,7 +109,9 @@ define i32 @main() #0 {
   %s6 = add i32 %s5, %f6a
   %s7 = add i32 %s6, %f6b
   %s8 = add i32 %s7, %f7
-  ret i32 %s8
+  %s9 = add i32 %s8, %f8
+  %s10 = add i32 %s9, %f9
+  ret i32 %s10
 }
 
 attributes #0 = { "target-cpu"="x86-64-v3" }
