@@ -14,6 +14,7 @@ use crate::llvm_ir::{
 };
 use num_integer::Integer;
 use num_traits::ToPrimitive;
+use smallvec::SmallVec;
 use std::cell::RefCell;
 mod arithmetic;
 mod extensions;
@@ -63,14 +64,56 @@ enum Pending {
     Term(TermId),
 }
 
+/// Which phis under analysis a description read, itself or through a cached one: a bit for each
+/// by its depth, and [`Reads::CUT_SHORT`]. Python has them in an `int`; a chain of merges nests
+/// as deep as it is long, so a word is not enough.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Reads(SmallVec<[u64; 2]>);
+impl Reads {
+    /// The bit of a description that rests on one cut short by [`MAX_NESTING`]; the phis have
+    /// the bits above it.
+    const CUT_SHORT: usize = 0;
+
+    fn is_empty(&self) -> bool {
+        self.0.iter().all(|&word| word == 0)
+    }
+    fn insert(&mut self, bit: usize) {
+        if bit / 64 >= self.0.len() {
+            self.0.resize(bit / 64 + 1, 0);
+        }
+        self.0[bit / 64] |= 1 << (bit % 64);
+    }
+    fn remove(&mut self, bit: usize) {
+        if let Some(word) = self.0.get_mut(bit / 64) {
+            *word &= !(1 << (bit % 64));
+        }
+    }
+    fn add(&mut self, other: &Reads) {
+        if other.0.len() > self.0.len() {
+            self.0.resize(other.0.len(), 0);
+        }
+        for (word, other) in self.0.iter_mut().zip(&other.0) {
+            *word |= other;
+        }
+    }
+    fn is_subset(&self, other: &Reads) -> bool {
+        self.0
+            .iter()
+            .enumerate()
+            .all(|(index, word)| word & !other.0.get(index).copied().unwrap_or(0) == 0)
+    }
+}
+
 /// The state of one loop's analysis (Python's `Recurrences`, without its header and blocks).
 #[derive(Default)]
 pub(super) struct Recurrences {
     cache: HashMap<Key, Option<Expression>>,
-    /// Header phis being analysed, as the terms that stand for them meanwhile, and the cache
-    /// entries made since, which may depend on those terms.
+    /// Phis being analysed, as the terms that stand for them meanwhile, and their bits; the
+    /// cache entries made since, and which phis under analysis those have read.
     pending: HashMap<Key, Pending>,
+    pending_bits: HashMap<Key, usize>,
     provisional: Vec<Key>,
+    reads: HashMap<Key, Reads>,
     /// How many computations of each description are under way, how often one was cut short
     /// ([`MAX_NESTING`]), and every cache entry in the order it was made.
     computing: HashMap<Key, usize>,
@@ -88,6 +131,13 @@ pub struct LoopRecurrences<'m> {
     range_counts: super::ranges::Counts,
     /// [`Self::invariant_in`] by term and loop.
     invariant: RefCell<HashMap<(TermId, BlockId), bool>>,
+    /// The phis under analysis in all loops nest: each has the bit of its depth. `reads` are
+    /// the bits of those that the description being computed has read.
+    pending_depth: usize,
+    reads: Reads,
+    /// How many descriptions were computed.
+    #[cfg(test)]
+    computed: usize,
 }
 /// The cached descriptions of a [`LoopRecurrences`], without its terms.
 #[derive(Default)]
@@ -132,6 +182,10 @@ impl<'m> LoopRecurrences<'m> {
             range_guards: HashMap::default(),
             range_counts: HashMap::default(),
             invariant: RefCell::default(),
+            pending_depth: 0,
+            reads: Reads::default(),
+            #[cfg(test)]
+            computed: 0,
         })
     }
     /// Take the analysis up again where [`Self::suspend`] left it: the terms and every cached
@@ -162,6 +216,10 @@ impl<'m> LoopRecurrences<'m> {
             range_guards: state.caches.range_guards,
             range_counts: state.caches.range_counts,
             invariant: RefCell::new(state.caches.invariant),
+            pending_depth: 0,
+            reads: Reads::default(),
+            #[cfg(test)]
+            computed: 0,
         })
     }
     /// Release the module so that it can change, keeping the terms and the caches.
@@ -370,7 +428,11 @@ impl<'m> LoopRecurrences<'m> {
         extension: Option<Extension>,
     ) -> Result<Option<Expression>, RecurrenceError> {
         let key = (value, extension);
-        if let Some(known) = self.state(header).cache.get(&key) {
+        let state = self.analyses.entry(header).or_default();
+        if let Some(known) = state.cache.get(&key) {
+            if let Some(reads) = state.reads.get(&key) {
+                self.reads.add(reads);
+            }
             return Ok(known.clone());
         }
         if extension.is_none()
@@ -379,8 +441,9 @@ impl<'m> LoopRecurrences<'m> {
         {
             self.warm_up(header, value)?;
         }
-        if self.state(header).pending.contains_key(&key) {
-            // A header phi being analysed stands for itself for now.
+        if let Some(&bit) = self.state(header).pending_bits.get(&key) {
+            // A phi being analysed stands for itself for now.
+            self.reads.insert(bit);
             return self.term_expression(value, extension).map(Some);
         }
         let state = self.state(header);
@@ -389,11 +452,19 @@ impl<'m> LoopRecurrences<'m> {
             // Describing the value needs its description again and again: as SCEV does with a
             // cycle, take it as unknown, a term of its own, which is never wrong.
             state.cut_short += 1;
+            self.reads.insert(Reads::CUT_SHORT);
             return self.term_expression(value, extension).map(Some);
         }
         state.computing.insert(key, nesting + 1);
         let (cut_short, made) = (state.cut_short, state.made.len());
+        let outer_reads = std::mem::take(&mut self.reads);
+        #[cfg(test)]
+        {
+            self.computed += 1;
+        }
         let result = self.compute(header, value, extension);
+        let reads = std::mem::replace(&mut self.reads, outer_reads);
+        self.reads.add(&reads);
         let state = self.state(header);
         if nesting != 0 {
             state.computing.insert(key, nesting);
@@ -406,12 +477,16 @@ impl<'m> LoopRecurrences<'m> {
             // again when asked.
             for entry in state.made.drain(made..) {
                 state.cache.remove(&entry);
+                state.reads.remove(&entry);
             }
         }
         state.cache.insert(key, result.clone());
         state.made.push(key);
         if !state.pending.is_empty() {
             state.provisional.push(key);
+            if !reads.is_empty() {
+                state.reads.insert(key, reads);
+            }
         }
         Ok(result)
     }
@@ -944,6 +1019,78 @@ impl<'m> LoopRecurrences<'m> {
             Ok(Some((kind.opposite(), lhs, rhs)))
         } else {
             Ok(None)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A sum along a chain of merges, each of which reads the sum before it through a merge of
+    /// its own first, as generated serializers add up the bytes of their optional fields.
+    fn chain_of_merges(steps: usize) -> (String, String) {
+        let mut lines = String::from("  br label %s0\ns0:\n");
+        let mut total = "0".to_string();
+        for i in 0..steps {
+            let next = i + 1;
+            lines += &format!(
+                "  %b{i} = load volatile i1, ptr %p\n  br i1 %b{i}, label %t{i}, label %s{next}\n\
+t{i}:\n  br i1 %b{i}, label %u{i}, label %v{i}\n\
+u{i}:\n  %w{i} = call i64 @put(i64 {total})\n  br label %v{i}\n\
+v{i}:\n  %x{i} = phi i64 [ {total}, %t{i} ], [ %w{i}, %u{i} ]\n  br label %s{next}\n\
+s{next}:\n  %y{i} = phi i64 [ %x{i}, %v{i} ], [ {total}, %s{i} ]\n"
+            );
+            total = format!("%y{i}");
+        }
+        let source = format!(
+            "declare i64 @put(i64)\ndefine void @f(ptr %p, i64 %n) {{\nentry:\n{lines}  br label %loop\n\
+loop:\n  %i = phi i64 [ {total}, %s{steps} ], [ %i.next, %loop ]\n\
+  %i.next = add i64 %i, 1\n  %stop = icmp eq i64 %i.next, %n\n\
+  br i1 %stop, label %exit, label %loop\nexit:\n  ret void\n}}\n"
+        );
+        (source, total[1..].to_string())
+    }
+
+    #[test]
+    fn nested_merges_are_described_once() {
+        // One description per value, not twice as many for every further step. The longer
+        // chain has more phis under analysis at once than a word has bits.
+        for steps in [18, 100] {
+            let (source, total) = chain_of_merges(steps);
+            let module = crate::llvm_parse::parse_module(&source).unwrap();
+            let named = |name: &str| {
+                module
+                    .values()
+                    .map(|(value, _)| value)
+                    .find(|&value| module.name_str(value).unwrap() == Some(name))
+                    .unwrap()
+            };
+            let (function, _) = module
+                .functions()
+                .find(|(_, function)| !function.blocks().is_empty())
+                .unwrap();
+            let ValueKind::Block(header) = module.value(named("loop")).unwrap().kind else {
+                panic!("a block")
+            };
+            let layout = crate::llvm_transform::x86_default_data_layout();
+            let mut analysis = LoopRecurrences::new(&module, function, layout).unwrap();
+            // Ask for the last sum only: from the first on, each would be in the cache.
+            let described = analysis.describe(header, named("i")).unwrap().unwrap();
+            assert_eq!(
+                described.start,
+                analysis
+                    .expressions_mut()
+                    .unknown(named(&total))
+                    .unwrap()
+                    .unwrap()
+            );
+            assert!(described.step.is_constant());
+            assert!(
+                analysis.computed <= 6 * steps,
+                "{} for {steps}",
+                analysis.computed
+            );
         }
     }
 }

@@ -23,8 +23,8 @@ impl LoopRecurrences<'_> {
             Pending::Value(value) => *self.expressions.term(term)? == Term::Value(value),
         })
     }
-    /// Make the phi of `key` stand for itself (Python's entry in `_pending`), and start its
-    /// list of provisional descriptions; returns the list it replaces.
+    /// Make the phi of `key` stand for itself until [`Self::end_pending`], which takes the list
+    /// of provisional descriptions that this returns (Python's `_begin`).
     fn begin_pending(
         &mut self,
         header: BlockId,
@@ -35,17 +35,38 @@ impl LoopRecurrences<'_> {
             (Some(_), _) | (None, None) => Pending::Value(key.0),
             (None, Some(_)) => Pending::Term(itself.start.terms[0].0),
         };
+        let bit = Reads::CUT_SHORT + 1 + self.pending_depth;
+        self.pending_depth += 1;
         let state = self.state(header);
         state.pending.insert(key, pending);
+        state.pending_bits.insert(key, bit);
         Ok(std::mem::take(&mut state.provisional))
     }
-    /// The end of a phi's analysis (Python's `finally`): what was described meanwhile used the
-    /// provisional phi and is dropped.
+    /// Forget the descriptions that read the phi while it stood for itself, and those that rest
+    /// on a cut or on a phi of another loop under analysis (Python's `_end`). The others stay,
+    /// for the analyses around this one to judge: a sum in a chain of nested merges is an
+    /// operand at each level, and would be described twice as often at every further level.
     fn end_pending(&mut self, header: BlockId, key: Key, outer: Vec<Key>) {
-        let state = self.state(header);
+        self.pending_depth -= 1;
+        let state = self.analyses.entry(header).or_default();
         state.pending.remove(&key);
+        let bit = state.pending_bits.remove(&key).expect("a pending phi");
+        self.reads.remove(bit);
+        let mut keep = Reads::default();
+        for &bit in state.pending_bits.values() {
+            keep.insert(bit);
+        }
         for provisional in std::mem::replace(&mut state.provisional, outer) {
-            state.cache.remove(&provisional);
+            if state
+                .reads
+                .get(&provisional)
+                .is_some_and(|reads| !reads.is_subset(&keep))
+            {
+                state.reads.remove(&provisional);
+                state.cache.remove(&provisional);
+            } else if !state.pending.is_empty() {
+                state.provisional.push(provisional);
+            }
         }
     }
     /// Python's `_phi`: a header phi `{start,+,step}`, where the values on entry agree and each
