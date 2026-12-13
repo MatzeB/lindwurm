@@ -88,6 +88,69 @@ Compile time (`instructions:u`): DynamicBenchmark.cpp of folly
 63.47G → 62.65G (-1.3%), AsyncSocket.cpp 450.1G → 448.0G (-0.5%).
 
 ## 2026-12-12 20:05 UTC `46ceb2d83`..`af82446be` (measured before the rebase, on `e1a053381`) — Cold code for size
+## 2026-12-13 00:31 UTC `4ef25436c` — Cycles of cold code for size, section prefixes and slot sharing
+
+One window, PGO+ThinLTO, `-march=native` (Zen 5), LLVM 23.1.0: `--offsets 4
+--all-offsets -r 3 --remeasure-perf`, two offsets for programs of 4 s and
+more. 133 timed workloads whose assembly or sections changed. All builds are
+on `4ef25436c`, which is also measured a second time (base2). Geomeans of
+the cycles against the base; slot sharing only where it changed the
+assembly:
+
+| | cold, with tails | cold (adopted) | section prefixes | slot sharing | base2 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| CPython (26) | +0.41% | -0.42% | -0.04% | -0.16% | -0.13% |
+| folly (12) | -0.09% | +0.19% | +0.31% | +0.15% | -0.01% |
+| default set (49) | +0.02% | +0.03% | +0.03% | -0.32% (1) | +0.04% |
+| imagecodecs (9) | +0.20% | +0.07% | +0.33% | -0.01% (5) | -0.01% |
+| zstd (4) | +0.70% | +0.05% | +1.38% | +0.01% | +0.02% |
+| openssl (22) | -0.00% | +0.09% | +0.29% | - | -0.01% |
+| SPEC 2006 (11) | +0.15% | -0.07% | -0.02% | -0.06% (9) | +0.08% |
+| all (133) | +0.12% | -0.04% | +0.14% | -0.06% (57) | -0.00% |
+
+base2 differs from the base by 0.06% in the median, 0.41% at the 90th
+percentile and 2.10% at most (regex_dna, one offset). Below, "outside the
+noise" is more than 0.5%, twice the difference of the two bases and twice the
+standard error over the offsets.
+
+- **Cold code with the tail changes** (no tail copies into cold blocks,
+  common tails of cold blocks; not adopted): json_loads +12.8%, unpack-tuple
+  +4.7%, coroutines +3.4%, jpeg-decode +1.6%, regex_effbot +1.4%, zstd train
+  +1.2% and ref +0.9%, at every offset but for regex_effbot. unpack-tuple
+  executes the same number of instructions, json_loads and coroutines 0.3%
+  more. Cause not known yet.
+- **Cold code without them** (adopted: no padding, jump tables, instruction
+  forms): none of these losses. Outside the noise are ecdh +1.5%, json_loads
+  +1.2%, varint +0.6% and +0.8%, jpeg-decode +0.7%, ecdsa +0.6%, jpeg-errors
+  +0.5%; and regex_effbot -1.3%, deltablue -1.2%, scimark-fft -0.8%,
+  richards -0.5%. huffbench is 6.4% faster with either version, at two
+  offsets only.
+- **Section prefixes by default** (as llc; not adopted): the same
+  instructions, in another order in memory. zstd test +2.5%, train +1.8%,
+  ref +1.1%, iobuf +1.3% and +1.4%, jpeg +0.6% to +1.2%, against flops-2
+  -1.6%, regex_effbot -1.3% and deltablue -0.8%.
+- **Slot sharing** across paths that do not return: neutral; gobmk
+  train.arend and train.buzco at six offsets are within 0.1%.
+
+Section sizes over the distinct linked programs, against the base:
+
+| | `.text`, with tails | `.text`, adopted | `.eh_frame`, with tails | `.eh_frame`, adopted |
+| --- | ---: | ---: | ---: | ---: |
+| folly | -2.39% | -1.31% | -2.27% | -0.06% |
+| CPython | -2.80% | -0.84% | -9.10% | -0.03% |
+| zstd | -5.98% | -2.37% | -16.47% | 0 |
+| openssl | -4.71% | -2.72% | -9.74% | -0.08% |
+| imagecodecs | -2.94% | -1.86% | -8.22% | -0.09% |
+| SPEC 2006 | -1.98% | -0.83% | -6.52% | +0.02% |
+| default set | -1.35% | -1.03% | -1.42% | +0.03% |
+
+CPython's `.rodata` shrinks by 2.17% and SPEC 2006's by 3.85% with both, by
+the jump tables.
+
+## 2026-12-12 20:05 UTC (measured on `e1a053381`) — Cold code for size
+
+The steps "tail copies" and "common tails" were not adopted; their cycles
+are in the entry above.
 
 doc/cold_code.md. PGO+ThinLTO, `-march=native` (Zen 5), LLVM 23.1.0. Bytes
 of `.text` over all units of a program (35 of folly, 213 of CPython), each

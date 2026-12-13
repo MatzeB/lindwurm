@@ -1,9 +1,9 @@
 # Cold code
 
 With a profile, llpc compiles code that training ran hardly ever or never
-for size: padding, copies and fast forms that only pay where code runs
-often cost bytes in the binary, in the instruction cache lines next to warm
-code and in page reads, and win nothing there. Code without a profile is
+for size: padding and fast forms that only pay where code runs often cost
+bytes in the binary, in the instruction cache lines next to warm code and
+in page reads, and win nothing there. Code without a profile is
 compiled as before, whatever the static estimates say about it, and so are
 the warm blocks of a profiled function.
 
@@ -67,11 +67,26 @@ operands, a select of expensive arms does not become a branch, and an
 indirect call reads its target from memory where the CPU would rather have
 it in a register.
 
+## What was left out
+
+Two further savings are LLVM's as well and gave about as much text again as
+all of the above: no tail copies into cold blocks except of a lone terminator, and
+tails of two instructions shared among cold blocks, in loops too. Nearly all
+of the unwind table rows saved came with them, as a copied return repeats the
+rows around its epilogue. They are not in because programs became slower that
+execute the same instructions, some of them by a lot, at every code position
+(doc/benchmark_log.md, 2026-12-13). The cause is not known yet; until it is,
+a change to cold code needs its cycles measured, not only its executed
+instructions.
+
 ## What is left
 
 - The instruction forms in cold blocks of warm functions. LLVM decides these
   by block too. The whole functions gained little, so this does not justify
   another frequency computation before selection yet.
+- Tails of cold blocks, as above: which blocks pay for them, and whether a
+  narrower condition keeps the bytes, such as a count of 0 or a function
+  that is cold as a whole.
 - The other choices of `optsize` changed nothing or added bytes in cold
   functions: INC and DEC (the same form on most CPUs already), folds of
   shared address sums, high-half division.

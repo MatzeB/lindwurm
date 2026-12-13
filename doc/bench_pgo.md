@@ -344,7 +344,6 @@ code is hot and cold (llvm_analysis/profile_summary.py):
 ## What is left
 
 1. **Profile hotness in llpc:**
-   - `.text.hot.` and `.text.unlikely.` sections without a section option;
    - a look at the frequency cap of `BlockFrequencyInfo.bounded_weight()`
      under real counts;
    - the rules tuned on the static estimates.

@@ -1,16 +1,14 @@
 // RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --asm=full
 // Captured from cold_code.ll: code the profile calls cold is compiled for
 // size (doc/cold_code.md). @never, @sparse, @joined and @copied are
-// `cold` as a whole; @cold_loop and @failures have cold blocks next to warm
-// ones, by the counts of their `profile` entry. @often is @never with a warm
-// loop.
+// `cold` as a whole; @cold_loop has cold blocks next to warm ones, by the
+// counts of its `profile` entry. @often is @never with a warm loop.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
 declare i64 @never(ptr, i64)
 declare i64 @often(ptr, i64)
 declare i64 @cold_loop(ptr, i64)
-declare i32 @failures(ptr, i32)
 declare i32 @sparse(i32)
 declare i32 @joined(ptr, i32)
 declare void @copied(ptr, ptr)
@@ -172,107 +170,6 @@ func @cold_loop profiled {
 // .size	cold_loop, .Lfunc_end2-cold_loop
 // 	.cfi_endproc
 // ```
-func @failures profiled {
-  profile entry=100000 cold=2
-  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>):
-    %1:llvm<i32> = g.iconst [11]
-    %a:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
-    %2:llvm<i32> = g.iconst [22]
-    %3:llvm<i32> = g.iconst [1000]
-    %report:llvm<ptr> = g.global [@report]
-    %4:llvm<i32> = g.iconst [4]
-    %5:llvm<i32> = g.iconst [0]
-    %6:llvm<i32> = g.iconst [3]
-    %7:llvm<i32> = g.iconst [1]
-    %8:llvm<i32> = g.iconst [7]
-    %9:llvm<i32> = g.iconst [-1]
-    %10:llvm<i32> = g.iconst [2]
-    g.br [probabilities=(0x00000000, 0x80000000), profiled=true] %a
-    > ^fail1 %0
-    > ^next1 %0
-  ^next1(%11:state):
-    %b:llvm<i1> = g.icmp [pred=$g.eq] %x, %2
-    g.br [probabilities=(0x00000000, 0x80000000), profiled=true] %b
-    > ^fail2 %11
-    > ^next2 %11
-  ^next2(%12:state):
-    %c:llvm<i1> = g.icmp [pred=$g.sgt] %x, %3
-    g.br [probabilities=(0x40000000, 0x40000000), profiled=true] %c
-    > ^big %12
-    > ^small %12
-  ^big(%13:state):
-    %14:state = g.call [function_type=llvm<"void (i32)">] %report, %4, %13
-    g.br
-    > ^out %14, %5
-  ^small(%15:state):
-    %16:state = g.call [function_type=llvm<"void (i32)">] %report, %6, %15
-    g.br
-    > ^out %16, %5
-  ^fail1(%17:state):
-    %18:state = g.call [function_type=llvm<"void (i32)">] %report, %7, %17
-    %19:state = g.store [align=4] %8, %p, %18
-    g.br
-    > ^out %19, %9
-  ^fail2(%20:state):
-    %21:state = g.call [function_type=llvm<"void (i32)">] %report, %10, %20
-    %22:state = g.store [align=4] %8, %p, %21
-    g.br
-    > ^out %22, %9
-  ^out(%23:state, %r:llvm<i32>):
-    g.return
-    > ^exit %23, %r
-  ^exit(%24:state, %25:llvm<i32>):
-}
-// ```output
-// .text
-// .globl	failures
-// .p2align	4, 0x90
-// .type	failures,@function
-// failures:
-// 	.cfi_startproc
-// 	pushq	%rax
-// 	.cfi_def_cfa_offset 16
-// 	cmpl	$11, %esi
-// 	je	.LBB3_5
-// 	cmpl	$22, %esi
-// 	je	.LBB3_7
-// 	cmpl	$1000, %esi
-// 	jg	.LBB3_4
-// 	movl	$3, %edi
-// 	callq	report@PLT
-// 	xorl	%eax, %eax
-// 	popq	%rcx
-// 	.cfi_def_cfa_offset 8
-// 	retq
-// .LBB3_4:
-// 	.cfi_def_cfa_offset 16
-// 	movl	$4, %edi
-// 	callq	report@PLT
-// 	xorl	%eax, %eax
-// 	popq	%rcx
-// 	.cfi_def_cfa_offset 8
-// 	retq
-// .LBB3_5:
-// 	.cfi_def_cfa_offset 16
-// 	movq	%rdi, (%rsp)
-// 	movl	$1, %edi
-// .LBB3_6:
-// 	callq	report@PLT
-// 	movq	(%rsp), %rax
-// 	movl	$7, (%rax)
-// 	movl	$4294967295, %eax
-// 	popq	%rcx
-// 	.cfi_def_cfa_offset 8
-// 	retq
-// .LBB3_7:
-// 	.cfi_def_cfa_offset 16
-// 	movq	%rdi, (%rsp)
-// 	movl	$2, %edi
-// 	jmp	.LBB3_6
-// .Lfunc_end3:
-// .size	failures, .Lfunc_end3-failures
-// 	.cfi_endproc
-// ```
 func @sparse cold {
   profile entry=0 cold=2
   ^entry(%0:state, %x:llvm<i32>):
@@ -332,73 +229,73 @@ func @sparse cold {
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 16
 // 	cmpl	$22, %edi
-// 	jge	.LBB4_5
+// 	jge	.LBB3_5
 // 	cmpl	$11, %edi
-// 	jge	.LBB4_11
+// 	jge	.LBB3_11
 // 	cmpl	$6, %edi
-// 	jge	.LBB4_14
+// 	jge	.LBB3_14
 // 	testl	%edi, %edi
-// 	jne	.LBB4_8
-// .LBB4_4:
+// 	jne	.LBB3_8
+// .LBB3_4:
 // 	movl	$1, %edi
 // 	callq	report@PLT
 // 	movl	$1, %eax
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
-// .LBB4_5:
+// .LBB3_5:
 // 	.cfi_def_cfa_offset 16
 // 	cmpl	$33, %edi
-// 	jl	.LBB4_9
+// 	jl	.LBB3_9
 // 	cmpl	$39, %edi
-// 	jge	.LBB4_12
+// 	jge	.LBB3_12
 // 	cmpl	$33, %edi
-// 	je	.LBB4_17
-// .LBB4_8:
+// 	je	.LBB3_17
+// .LBB3_8:
 // 	xorl	%eax, %eax
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
-// .LBB4_9:
+// .LBB3_9:
 // 	.cfi_def_cfa_offset 16
 // 	cmpl	$28, %edi
-// 	jge	.LBB4_14
+// 	jge	.LBB3_14
 // 	cmpl	$22, %edi
-// 	je	.LBB4_4
-// 	jmp	.LBB4_8
-// .LBB4_11:
+// 	je	.LBB3_4
+// 	jmp	.LBB3_8
+// .LBB3_11:
 // 	cmpl	$17, %edi
-// 	jl	.LBB4_16
-// .LBB4_12:
-// 	jne	.LBB4_8
+// 	jl	.LBB3_16
+// .LBB3_12:
+// 	jne	.LBB3_8
 // 	movl	$4000, %edi
 // 	callq	report@PLT
 // 	movl	$4, %eax
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
-// .LBB4_14:
+// .LBB3_14:
 // 	.cfi_def_cfa_offset 16
-// 	jne	.LBB4_8
+// 	jne	.LBB3_8
 // 	movl	$20, %edi
 // 	callq	report@PLT
 // 	movl	$2, %eax
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
-// .LBB4_16:
+// .LBB3_16:
 // 	.cfi_def_cfa_offset 16
 // 	cmpl	$11, %edi
-// 	jne	.LBB4_8
-// .LBB4_17:
+// 	jne	.LBB3_8
+// .LBB3_17:
 // 	movl	$300, %edi
 // 	callq	report@PLT
 // 	movl	$3, %eax
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
-// .Lfunc_end4:
-// .size	sparse, .Lfunc_end4-sparse
+// .Lfunc_end3:
+// .size	sparse, .Lfunc_end3-sparse
 // 	.cfi_endproc
 // ```
 func @joined cold {
@@ -436,14 +333,14 @@ func @joined cold {
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 16
 // 	testl	%esi, %esi
-// 	je	.LBB5_2
+// 	je	.LBB4_2
 // 	movl	$20, %edi
 // 	callq	report@PLT
 // 	movl	$2, %eax
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
-// .LBB5_2:
+// .LBB4_2:
 // 	.cfi_def_cfa_offset 16
 // 	movq	%rdi, (%rsp)
 // 	movl	$1, %edi
@@ -453,8 +350,8 @@ func @joined cold {
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
-// .Lfunc_end5:
-// .size	joined, .Lfunc_end5-joined
+// .Lfunc_end4:
+// .size	joined, .Lfunc_end4-joined
 // 	.cfi_endproc
 // ```
 func @copied cold {
@@ -475,7 +372,7 @@ func @copied cold {
 // 	.cfi_startproc
 // 	movl	$100, %edx
 // 	jmp	memcpy@PLT
-// .Lfunc_end6:
-// .size	copied, .Lfunc_end6-copied
+// .Lfunc_end5:
+// .size	copied, .Lfunc_end5-copied
 // 	.cfi_endproc
 // ```

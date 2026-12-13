@@ -1464,14 +1464,23 @@ places to measure first.
 optimized with a training profile. llpc already takes its `!prof` branch
 weights, and compiles what the profile calls cold for size. What is left:
 
-- **Section prefixes by default.** `function_section_prefix()`
-  (x86/elf_sections.py) puts functions into `.text.hot.` and
-  `.text.unlikely.` as CodeGenPrepare does, but only where a section option
-  is given (`-function-sections` and the like); otherwise everything goes
-  to `.text`. llc does it with every profile.
+- **Section prefixes by default: measured, not adopted.**
+  `function_section_prefix()` (x86/elf_sections.py) puts functions into
+  `.text.hot.` and `.text.unlikely.` as CodeGenPrepare does, but only where
+  a section option is given (`-function-sections` and the like); otherwise
+  everything goes to `.text`. llc does it with every profile. Doing the same
+  gained no cycles and lost some on zstd and folly's iobuf
+  (doc/benchmark_log.md, 2026-12-13). It may pay together with an order
+  within the hot section (below), or in programs larger than these.
+- **Tails of cold blocks.** Keeping tail copies out of cold blocks and
+  sharing their common tails saves about as much text again as the rest of
+  doc/cold_code.md, and the unwind table rows of the copied returns, but
+  slowed CPython's json_loads and unpack-tuple and zstd with about the same
+  executed instructions. Find the blocks, then a condition that keeps the
+  bytes.
 - **Cold blocks of warm functions.** Cold functions are compiled for size,
-  and cold blocks get no padding and few copies (doc/cold_code.md). llc
-  chooses smaller instructions by block too.
+  and cold blocks get no padding (doc/cold_code.md). llc chooses smaller
+  instructions by block too.
 - **The frequency cap under real counts.**
   `BlockFrequencyInfo.bounded_weight()` caps at 10^6 visits per entry,
   which flattens the hot loop nests of a `main`.

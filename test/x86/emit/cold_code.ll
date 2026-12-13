@@ -65,44 +65,6 @@ none:
   ret i64 0
 }
 
-; Three failures end in the same store and return, on paths training never
-; took: they share them, where a warm path has its own copy of the return.
-define i32 @failures(ptr %p, i32 %x) !prof !21 {
-entry:
-  %a = icmp eq i32 %x, 11
-  br i1 %a, label %fail1, label %next1, !prof !24
-
-next1:
-  %b = icmp eq i32 %x, 22
-  br i1 %b, label %fail2, label %next2, !prof !24
-
-next2:
-  %c = icmp sgt i32 %x, 1000
-  br i1 %c, label %big, label %small, !prof !25
-
-big:
-  call void @report(i32 4)
-  br label %out
-
-small:
-  call void @report(i32 3)
-  br label %out
-
-fail1:
-  call void @report(i32 1)
-  store i32 7, ptr %p, align 4
-  br label %out
-
-fail2:
-  call void @report(i32 2)
-  store i32 7, ptr %p, align 4
-  br label %out
-
-out:
-  %r = phi i32 [ 0, %big ], [ 0, %small ], [ -1, %fail1 ], [ -1, %fail2 ]
-  ret i32 %r
-}
-
 ; A sparse switch training never ran: 8 cases in a range of 40 are fewer
 ; than 40%, so it gets compares, not a table of 160 bytes.
 define i32 @sparse(i32 %x) !prof !20 {
@@ -138,8 +100,7 @@ other:
   ret i32 0
 }
 
-; Two paths of a function training never ran meet at its return, and stay
-; on one: no copy of the epilogue. The call reads its target from memory, as
+; The call of a function training never ran reads its target from memory, as
 ; the shorter form.
 define i32 @joined(ptr %hook, i32 %x) !prof !20 {
 entry:
@@ -189,5 +150,3 @@ declare void @report(i32)
 !21 = !{!"function_entry_count", i64 100000}
 !22 = !{!"branch_weights", i32 1900, i32 100}
 !23 = !{!"branch_weights", i32 2000000000, i32 0}
-!24 = !{!"branch_weights", i32 0, i32 100000}
-!25 = !{!"branch_weights", i32 50000, i32 50000}
