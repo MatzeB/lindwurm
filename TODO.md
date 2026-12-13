@@ -7,15 +7,14 @@ The pinned revision is the submodule's (`git submodule status`); how the pin mov
 
 At the pin: every `.mi` test with a RUN line passes `target/debug/cg_test --check`; the
 whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on all compared test
-inputs (995; 13 skipped, mostly inputs Python or real LLVM rejects). With Clang's forwarded backend switches
+inputs (1013; 14 skipped, mostly inputs Python or real LLVM rejects). With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
-each are exact; the 4 more skipped are Mach-O inputs, which these switches refuse.
+of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-Corpus, with debug verification on: 50 of 50 files are exact for each seed 2053-2059, run over the pins from
-`6bf78bce` on (2059 at the pin). At the pin the 42 AVX-512 files of 1 MB and up are exact, and so are three very
-large files that take Python longer than the comparison's 300 s (`19047861`, `cc635f5e` and `24fdcd76`;
-`--python-timeout 5400`); the 307 smaller AVX-512 files were exact at `47a689be`. The whole corpus (14,935 files,
+Corpus, with debug verification on: all 400 files of seed 7015 are exact at `ff5b0e82`, as were the samples at the
+pins before it. All 349 AVX-512 files are exact at `9e0d6b7c`. Three very large files that take Python longer than the
+comparison's 300 s (`19047861`, `cc635f5e` and `24fdcd76`; `--python-timeout 5400`) were exact at an earlier pin. The whole corpus (14,935 files,
 slices 0-14 of `--sample 1000 --seed 1`) was last compared at Python `c044105d` and is exact there, with the 11 files
 over the time limit compared on their own.
 
