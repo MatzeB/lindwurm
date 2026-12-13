@@ -1,5 +1,5 @@
-//! Sharing frame storage between stack objects (Python `regalloc/stack_coloring.py`,
-//! `regalloc/stack_lifetimes.py` and `regalloc/liveness_query.py`).
+//! Sharing frame storage between stack objects (Python `regalloc/stack_coloring.py` and
+//! `regalloc/stack_lifetimes.py`).
 //!
 //! Contents-SSA objects whose versions do not interfere share a color
 //! ([`color_stack_objects`]); opaque objects with proven lifetime regions share one too, if none of
@@ -8,13 +8,12 @@
 use crate::hash::{HashMap, HashSet};
 use std::cmp::Reverse;
 
-use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
-use crate::ir::{BlockId, OperandOwner, OperationId, ValueId, ValueProducer};
+use crate::ir::{BlockId, OperandOwner, OperationId, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, FunctionProperty, MIFunction, StackModel, Type};
 use crate::x86::access::value_block;
 
-// ---- liveness_query
+// ---- bit sets
 
 /// A fixed-size bit set (Python's unbounded integers used as bit sets).
 #[derive(Clone)]
@@ -47,308 +46,9 @@ impl Bits {
             *a |= b;
         }
     }
-    fn and(&mut self, other: &Bits) {
-        for (a, b) in self.0.iter_mut().zip(&other.0) {
-            *a &= b;
-        }
-    }
     fn and_not(&mut self, other: &Bits) {
         for (a, b) in self.0.iter_mut().zip(&other.0) {
             *a &= !b;
-        }
-    }
-    /// The highest set bit plus one (Python's `bit_length`).
-    fn bit_length(&self) -> usize {
-        for (i, &w) in self.0.iter().enumerate().rev() {
-            if w != 0 {
-                return i * 64 + 64 - w.leading_zeros() as usize;
-            }
-        }
-        0
-    }
-    /// Remove and return the lowest set bit.
-    fn pop_lowest(&mut self) -> Option<usize> {
-        for (i, w) in self.0.iter_mut().enumerate() {
-            if *w != 0 {
-                let bit = w.trailing_zeros() as usize;
-                *w &= *w - 1;
-                return Some(i * 64 + bit);
-            }
-        }
-        None
-    }
-    /// The bits `low..=high`.
-    /// Bits `low..=high`, set a word at a time.
-    fn range(count: usize, low: usize, high: usize) -> Bits {
-        let mut bits = Bits::new(count);
-        let mut index = low;
-        while index <= high {
-            let (word, bit) = (index / 64, index % 64);
-            let last = (high - index).min(63 - bit);
-            // Bits `bit..=bit + last` of the word.
-            bits.0[word] |= (u64::MAX >> (63 - last)) << bit;
-            index += last + 1;
-        }
-        bits
-    }
-}
-
-/// A use of a value: the block, and the operation, or None for an edge use after every
-/// instruction of its source.
-type Use = (BlockId, Option<OperationId>);
-
-/// On-demand SSA liveness and interference, without enumerating live sets.
-///
-/// Caches only CFG structure: dominance, reachability without DFS backedges, and the backedge
-/// targets reachable in that reduced graph. Queries inspect current uses and instruction order.
-/// live_in is before block arguments; live_out includes edge operands after terminator results.
-/// Interference includes definition writes, even unused ones, but not physical-register
-/// clobbers, ties or early-clobber constraints.
-pub struct SSALivenessQuery<'a> {
-    cx: &'a Context,
-    number: HashMap<BlockId, usize>,
-    successors: Vec<Vec<usize>>,
-    reduced: Vec<Bits>,
-    back_targets: Vec<Bits>,
-    dom: Option<DominatorTree<BlockId>>,
-    count: usize,
-}
-
-impl<'a> SSALivenessQuery<'a> {
-    pub fn new(cx: &'a Context, function: &MIFunction) -> Self {
-        let blocks = function.blocks(cx);
-        let dom = blocks.first().map(|&entry| {
-            compute_dominator_tree(
-                entry,
-                |b| cx.predecessors_iter(b),
-                |b| cx.successors_iter(b),
-            )
-        });
-        let mut ordered: Vec<BlockId> =
-            dom.as_ref().map(|d| d.preorder.clone()).unwrap_or_default();
-        let seen: HashSet<BlockId> = ordered.iter().copied().collect();
-        ordered.extend(blocks.iter().copied().filter(|b| !seen.contains(b)));
-        let number: HashMap<BlockId, usize> =
-            ordered.iter().enumerate().map(|(i, &b)| (b, i)).collect();
-        let successors: Vec<Vec<usize>> = ordered
-            .iter()
-            .map(|&b| {
-                cx.block(b)
-                    .outgoing()
-                    .iter()
-                    .map(|&e| number[&cx.edge(e).dest])
-                    .collect()
-            })
-            .collect();
-        let count = ordered.len();
-        let mut reduced = vec![Bits::new(count); count];
-        let mut back_targets = vec![Bits::new(count); count];
-        let mut colors = vec![0u8; count];
-        let mut reduced_edges: Vec<Vec<usize>> = vec![Vec::new(); count];
-        // Iterative DFS forest, including disconnected and irreducible cycles.
-        for root in 0..count {
-            if colors[root] != 0 {
-                continue;
-            }
-            colors[root] = 1;
-            let mut stack: Vec<(usize, usize)> = vec![(root, 0)];
-            while let Some(&mut (node, ref mut next)) = stack.last_mut() {
-                let successor = successors[node].get(*next).copied();
-                if successor.is_some() {
-                    *next += 1;
-                }
-                match successor {
-                    None => {
-                        let mut reach = Bits::new(count);
-                        reach.set(node);
-                        let mut targets = back_targets[node].clone();
-                        for &child in &reduced_edges[node] {
-                            reach.or(&reduced[child]);
-                            targets.or(&back_targets[child]);
-                        }
-                        reduced[node] = reach;
-                        back_targets[node] = targets;
-                        colors[node] = 2;
-                        stack.pop();
-                    }
-                    Some(successor) if colors[successor] == 1 => back_targets[node].set(successor),
-                    Some(successor) => {
-                        reduced_edges[node].push(successor);
-                        if colors[successor] == 0 {
-                            colors[successor] = 1;
-                            stack.push((successor, 0));
-                        }
-                    }
-                }
-            }
-        }
-        Self {
-            cx,
-            number,
-            successors,
-            reduced,
-            back_targets,
-            dom,
-            count,
-        }
-    }
-
-    /// None marks an edge use, after every instruction in its source.
-    fn uses(&self, value: ValueId) -> Vec<Use> {
-        if is_arbitrary(self.cx, value) {
-            return Vec::new();
-        }
-        let mut result = Vec::new();
-        for &use_ in self.cx.value(value).uses() {
-            match self.cx.operand(use_).owner {
-                OperandOwner::Edge(edge) => result.push((self.cx.edge(edge).source, None)),
-                OperandOwner::Operation(operation) => result.push((
-                    crate::x86::access::block_of(self.cx, operation),
-                    Some(operation),
-                )),
-            }
-        }
-        result
-    }
-
-    fn reaches(&self, value: ValueId, mut starts: Bits, uses: &[Use]) -> bool {
-        let mut used = Bits::new(self.count);
-        for (block, _) in uses {
-            used.set(self.number[block]);
-        }
-        if used.is_empty() || starts.is_empty() {
-            return false;
-        }
-        let definition = value_block(self.cx, value);
-        let allowed = match &self.dom {
-            Some(dom) if dom.is_reachable(definition) && starts.bit_length() <= dom.len() => {
-                let info = dom.node(definition);
-                // An old SSA instance cannot survive passing its definition again. Search only
-                // its strict dominance subtree.
-                if info.last > info.pre {
-                    Bits::range(self.count, info.pre + 1, info.last)
-                } else {
-                    Bits::new(self.count)
-                }
-            }
-            // Dominance is undefined for entry-unreachable components. Exact graph search still
-            // works: stop at the definition.
-            _ => return self.reaches_without(starts, &used, self.number[&definition]),
-        };
-        starts.and(&allowed);
-        let mut visited = Bits::new(self.count);
-        while let Some(index) = starts.pop_lowest() {
-            let mut reach = self.reduced[index].clone();
-            reach.and(&allowed);
-            if reach.intersects(&used) {
-                return true;
-            }
-            visited.or(&reach);
-            starts.or(&self.back_targets[index]);
-            starts.and(&allowed);
-            starts.and_not(&visited);
-        }
-        false
-    }
-
-    fn reaches_without(&self, mut starts: Bits, used: &Bits, stop: usize) -> bool {
-        let mut visited = Bits::new(self.count);
-        visited.set(stop);
-        starts.and_not(&visited);
-        while let Some(index) = starts.pop_lowest() {
-            let mut bit = Bits::new(self.count);
-            bit.set(index);
-            if bit.intersects(used) {
-                return true;
-            }
-            visited.or(&bit);
-            for &successor in &self.successors[index] {
-                if (visited.0[successor / 64] >> (successor % 64)) & 1 == 0 {
-                    starts.set(successor);
-                }
-            }
-        }
-        false
-    }
-
-    /// Is value needed before block's arguments are defined?
-    pub fn live_in(&self, value: ValueId, block: BlockId) -> bool {
-        let mut starts = Bits::new(self.count);
-        starts.set(self.number[&block]);
-        self.reaches(value, starts, &self.uses(value))
-    }
-
-    fn live_out_with(&self, value: ValueId, block: BlockId, uses: &[Use]) -> bool {
-        if uses
-            .iter()
-            .any(|&(user, operation)| user == block && operation.is_none())
-        {
-            return true;
-        }
-        let mut starts = Bits::new(self.count);
-        for &successor in &self.successors[self.number[&block]] {
-            starts.set(successor);
-        }
-        self.reaches(value, starts, uses)
-    }
-
-    fn live_at(&self, value: ValueId, operation: OperationId, after: bool) -> bool {
-        let block = crate::x86::access::block_of(self.cx, operation);
-        let operations = self.cx.block(block).operations();
-        let position = operations
-            .iter()
-            .position(|&o| o == operation)
-            .expect("an operation of its block");
-        if let ValueProducer::Operation(owner) = self.cx.value(value).owner
-            && crate::x86::access::block_of(self.cx, owner) == block
-        {
-            let defined = operations
-                .iter()
-                .position(|&o| o == owner)
-                .expect("an operation of its block");
-            if defined > position || (defined == position && !after) {
-                return false;
-            }
-        }
-        let uses = self.uses(value);
-        for &(user, instruction) in &uses {
-            if user == block
-                && let Some(instruction) = instruction
-            {
-                let used = operations
-                    .iter()
-                    .position(|&o| o == instruction)
-                    .expect("an operation of its block");
-                if used > position || (used == position && !after) {
-                    return true;
-                }
-            }
-        }
-        self.live_out_with(value, block, &uses)
-    }
-
-    pub fn live_after(&self, value: ValueId, operation: OperationId) -> bool {
-        self.live_at(value, operation, true)
-    }
-
-    /// Would sharing storage let a definition overwrite the other value?
-    ///
-    /// Equal values and ARBITRARY values do not interfere. Two definitions at the same point
-    /// conflict, including otherwise unused results/arguments.
-    pub fn interferes(&self, first: ValueId, second: ValueId) -> bool {
-        if first == second || is_arbitrary(self.cx, first) || is_arbitrary(self.cx, second) {
-            return false;
-        }
-        if self.cx.value(first).owner == self.cx.value(second).owner {
-            return true;
-        }
-        self.live_at_definition(first, second) || self.live_at_definition(second, first)
-    }
-
-    fn live_at_definition(&self, value: ValueId, definition: ValueId) -> bool {
-        match self.cx.value(definition).owner {
-            ValueProducer::Block(block) => self.live_in(value, block),
-            ValueProducer::Operation(operation) => self.live_after(value, operation),
         }
     }
 }
@@ -361,8 +61,6 @@ pub struct StackColor {
     pub objects: Vec<usize>,
     pub size_bytes: u64,
     pub alignment: u64,
-    /// The blocks in which the contents of one of the objects are live ([`color_stack_objects`]).
-    blocks: HashSet<BlockId>,
 }
 
 /// The colors and the color of each colored slot (an index into `colors`).
@@ -388,31 +86,130 @@ fn size_order(function: &MIFunction, slot: usize) -> (Reverse<u64>, Reverse<u64>
     (Reverse(object.size_bytes), Reverse(object.alignment))
 }
 
-/// The blocks in which one of `values` is defined or live: values interfere only in a block that
-/// both have.
-fn live_blocks(cx: &Context, values: &[ValueId]) -> HashSet<BlockId> {
-    let mut blocks: HashSet<BlockId> = HashSet::default();
-    for &value in values {
-        let mut seen: HashSet<BlockId> = HashSet::from_iter([value_block(cx, value)]);
-        let mut pending: Vec<BlockId> = cx
-            .value(value)
-            .uses()
-            .iter()
-            .map(|&use_| match cx.operand(use_).owner {
-                OperandOwner::Edge(edge) => cx.edge(edge).source,
-                OperandOwner::Operation(operation) => crate::x86::access::block_of(cx, operation),
-            })
-            .collect();
-        while let Some(block) = pending.pop() {
-            if seen.insert(block) {
-                for &edge in cx.block(block).incoming() {
-                    pending.push(cx.edge(edge).source);
+/// The contents versions of the objects to color, numbered, with the object of each.
+struct Versions {
+    values: Vec<ValueId>,
+    object: Vec<usize>,
+    number: HashMap<ValueId, usize>,
+}
+
+/// Which of the versions are needed after each block's terminator, by its edges included.
+fn live_out(cx: &Context, versions: &Versions) -> HashMap<BlockId, Vec<usize>> {
+    let mut live_out: HashMap<BlockId, Vec<usize>> = HashMap::default();
+    // Blocks at whose end the value is live, and those it is live into.
+    let mut leaving: Vec<BlockId> = Vec::new();
+    let mut entered: HashSet<BlockId> = HashSet::default();
+    let mut left: HashSet<BlockId> = HashSet::default();
+    let predecessors = |block: BlockId, leaving: &mut Vec<BlockId>| {
+        let incoming = cx.block(block).incoming();
+        leaving.extend(incoming.iter().map(|&edge| cx.edge(edge).source));
+    };
+    for (number, &value) in versions.values.iter().enumerate() {
+        entered.clear();
+        left.clear();
+        entered.insert(value_block(cx, value));
+        for &use_ in cx.value(value).uses() {
+            match cx.operand(use_).owner {
+                OperandOwner::Edge(edge) => leaving.push(cx.edge(edge).source),
+                OperandOwner::Operation(operation) => {
+                    let block = crate::x86::access::block_of(cx, operation);
+                    if entered.insert(block) {
+                        predecessors(block, &mut leaving);
+                    }
                 }
             }
         }
-        blocks.extend(seen);
+        while let Some(block) = leaving.pop() {
+            if !left.insert(block) {
+                continue;
+            }
+            live_out.entry(block).or_default().push(number);
+            if entered.insert(block) {
+                predecessors(block, &mut leaving);
+            }
+        }
     }
-    blocks
+    live_out
+}
+
+/// The versions live at a point, and the objects that have one of them.
+struct Live {
+    versions: Bits,
+    /// How many live versions each object has.
+    count: Vec<u32>,
+    objects: Bits,
+}
+
+impl Live {
+    fn insert(&mut self, version: usize, object: usize) {
+        if !self.versions.contains(version) {
+            self.versions.set(version);
+            self.count[object] += 1;
+            self.objects.set(object);
+        }
+    }
+    fn remove(&mut self, version: usize, object: usize) {
+        if self.versions.contains(version) {
+            self.versions.clear(version);
+            self.count[object] -= 1;
+            if self.count[object] == 0 {
+                self.objects.clear(object);
+            }
+        }
+    }
+}
+
+/// For each of `count` objects, as bits, those whose contents are live where one of its own is
+/// defined. Of two versions live at once one is defined while the other is live, so either object
+/// has the other's bit.
+fn contents_conflicts(
+    cx: &Context,
+    function: &MIFunction,
+    versions: &Versions,
+    count: usize,
+) -> Vec<Bits> {
+    let mut conflicts = vec![Bits::new(count); count];
+    let live_out = live_out(cx, versions);
+    // Note the conflicts of `values`, defined together while `live` are, and take them out of it.
+    let mut define = |live: &mut Live, values: &[ValueId]| {
+        let mut together: Option<Bits> = None;
+        for number in values.iter().filter_map(|v| versions.number.get(v)) {
+            together
+                .get_or_insert_with(|| live.objects.clone())
+                .set(versions.object[*number]);
+        }
+        let Some(together) = together else {
+            return;
+        };
+        for &number in values.iter().filter_map(|v| versions.number.get(v)) {
+            let object = versions.object[number];
+            // With the object's own bit, which nothing asks for.
+            conflicts[object].or(&together);
+            live.remove(number, object);
+        }
+    };
+    for &block in function.blocks(cx) {
+        let mut live = Live {
+            versions: Bits::new(versions.values.len()),
+            count: vec![0; count],
+            objects: Bits::new(count),
+        };
+        for &number in live_out.get(&block).map_or(&[][..], |numbers| numbers) {
+            live.insert(number, versions.object[number]);
+        }
+        for &operation in cx.block(block).operations().iter().rev() {
+            define(&mut live, cx.operation(operation).results());
+            for &operand in cx.operation(operation).operands() {
+                if let Some(value) = cx.operand(operand).value
+                    && let Some(&number) = versions.number.get(&value)
+                {
+                    live.insert(number, versions.object[number]);
+                }
+            }
+        }
+        define(&mut live, cx.block(block).arguments());
+    }
+    conflicts
 }
 
 /// Greedily share storage, largest objects first; ties retain input order.
@@ -469,50 +266,45 @@ pub fn color_stack_objects(
     if candidates.len() < 2 {
         return Ok(Coloring::default());
     }
-    let query = SSALivenessQuery::new(cx, function);
-    let mut coloring = Coloring::default();
     candidates.sort_by_key(|(slot, _)| size_order(function, *slot));
-    // Per object with a color: its versions and the blocks they are live in.
-    let mut placed: HashMap<usize, (Vec<ValueId>, HashSet<BlockId>)> = HashMap::default();
-    for (slot, values) in candidates {
-        let live = live_blocks(cx, &values);
-        let object = &function.stack_objects[slot];
-        let mut chosen = None;
-        for (color_index, color) in coloring.colors.iter().enumerate() {
-            let clash = !color.blocks.is_disjoint(&live)
-                && color.objects.iter().any(|other| {
-                    let (other_values, other_live) = &placed[other];
-                    !other_live.is_disjoint(&live)
-                        && values
-                            .iter()
-                            .any(|&a| other_values.iter().any(|&b| query.interferes(a, b)))
-                });
-            if !clash {
-                chosen = Some(color_index);
-                break;
-            }
+    let count = candidates.len();
+    let mut numbered = Versions {
+        values: Vec::new(),
+        object: Vec::new(),
+        number: HashMap::default(),
+    };
+    for (object, (_, values)) in candidates.iter().enumerate() {
+        for &value in values.iter().filter(|&&value| !is_arbitrary(cx, value)) {
+            numbered.number.insert(value, numbered.values.len());
+            numbered.values.push(value);
+            numbered.object.push(object);
         }
-        let color_index = match chosen {
-            Some(i) => {
-                let color = &mut coloring.colors[i];
-                color.objects.push(slot);
-                color.size_bytes = color.size_bytes.max(object.size_bytes);
-                color.alignment = color.alignment.max(object.alignment);
-                color.blocks.extend(live.iter().copied());
-                i
-            }
-            None => {
-                coloring.colors.push(StackColor {
-                    objects: vec![slot],
-                    size_bytes: object.size_bytes,
-                    alignment: object.alignment,
-                    blocks: live.clone(),
-                });
-                coloring.colors.len() - 1
-            }
-        };
-        coloring.of.insert(slot, color_index);
-        placed.insert(slot, (values, live));
+    }
+    let conflicts = contents_conflicts(cx, function, &numbered, count);
+    let mut coloring = Coloring::default();
+    // Per color: its objects by number and those they conflict with.
+    let mut sets: Vec<(Bits, Bits)> = Vec::new();
+    for (number, &(slot, _)) in candidates.iter().enumerate() {
+        let object = &function.stack_objects[slot];
+        let fitting = sets.iter().position(|(members, conflicting)| {
+            !members.intersects(&conflicts[number]) && !conflicting.contains(number)
+        });
+        let index = fitting.unwrap_or_else(|| {
+            coloring.colors.push(StackColor {
+                objects: Vec::new(),
+                size_bytes: 0,
+                alignment: 0,
+            });
+            sets.push((Bits::new(count), Bits::new(count)));
+            sets.len() - 1
+        });
+        let color = &mut coloring.colors[index];
+        color.objects.push(slot);
+        color.size_bytes = color.size_bytes.max(object.size_bytes);
+        color.alignment = color.alignment.max(object.alignment);
+        sets[index].0.set(number);
+        sets[index].1.or(&conflicts[number]);
+        coloring.of.insert(slot, index);
     }
     Ok(coloring)
 }
@@ -841,7 +633,6 @@ pub fn color_lifetime_regions(
                     objects: vec![slot],
                     size_bytes: object.size_bytes,
                     alignment: object.alignment,
-                    blocks: HashSet::default(),
                 });
                 let mut members = Bits::new(count);
                 members.set(bit);
@@ -855,28 +646,4 @@ pub fn color_lifetime_regions(
         coloring.of.insert(slot, index);
     }
     Ok(coloring)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Bits;
-
-    #[test]
-    fn range_sets_the_bits_one_at_a_time_would() {
-        for count in [1, 63, 64, 65, 130, 200] {
-            for low in 0..count {
-                for high in low..count {
-                    let mut expected = Bits::new(count);
-                    for index in low..=high {
-                        expected.set(index);
-                    }
-                    assert_eq!(
-                        Bits::range(count, low, high).0,
-                        expected.0,
-                        "{low}..={high}"
-                    );
-                }
-            }
-        }
-    }
 }

@@ -1,5 +1,5 @@
-//! `x86_layout_frame` (Python `x86/frame.py`, with `regalloc/stack_coloring.py`,
-//! `regalloc/stack_lifetimes.py` and `regalloc/liveness_query.py`; here `x86/stack_coloring.rs`).
+//! `x86_layout_frame` (Python `x86/frame.py`, with `regalloc/stack_coloring.py` and
+//! `regalloc/stack_lifetimes.py`; here `x86/stack_coloring.rs`).
 //!
 //! The shape of the stack frame: where each stack object goes, how large the frame is, which
 //! callee-saved registers the prologue pushes, and in which block the frame is set up.
