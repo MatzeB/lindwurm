@@ -25,9 +25,12 @@ once the function is written.
 
 `MIFunction::verify` checks the structure, types, def/use links and dominance of the MIR. The
 driver runs it after every pass when `cfg!(debug_assertions)` holds, that is in dev builds and
-under `cargo test`, and not in release builds. Set
-`LLPARSE_VERIFY=1` or `LLPARSE_VERIFY=0` to force it either way. The input module of a run from
-MIR text is always verified once. The same switch governs the LLVM module verification between the
+under `cargo test`. Release builds run it once per function, after register allocation, whose
+mistakes would otherwise give wrong code without another sign; it takes about 5% of the compile
+time. A failure is an error as any other: `llpc_backend` names the function, the values and their
+registers on standard error, writes no output and exits with status 1. Set `LLPARSE_VERIFY=1` to
+verify after every pass in any build, or `LLPARSE_VERIFY=0` for none. The input module of a run from
+MIR text is always verified once. Where every pass is verified, so is the LLVM module between the
 steps of the strength-reduction pipeline (`llvm_transform::verify_between_passes`); the LLVM module is
 verified once when it is parsed.
 

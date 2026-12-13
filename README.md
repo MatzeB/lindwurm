@@ -18,7 +18,8 @@ target/release/cg_test --asm=full input.ll
 `cg_test` is the counterpart of Python's `cg_test.py` and takes its options: `--stop-after=PASS`,
 `--start-after=PASS` and `--run-pass=PASS` (pass names from `--list-passes`), `--function=NAME`,
 `--print-analysis=NAME`, and `--check` for the `// RUN:` / `// CHECK` tests of `.mi` files. Debug builds
-verify the IR after each pass (`LLPARSE_VERIFY=0` turns it off).
+verify the IR after each pass, release builds the MIR after register allocation (`LLPARSE_VERIFY=0`
+turns it off, `LLPARSE_VERIFY=1` verifies after each pass in any build).
 
 The first build also generates the x86 tables (`build.rs`: the LLVM TableGen dump from Nix, then the pinned Python
 repository in `python/`, which needs `git submodule update --init`); see [doc/x86_tables.md](doc/x86_tables.md).
@@ -135,6 +136,18 @@ syntax. Code models other than small, relocation
 models other than static and PIC, emulated TLS, the basic-block section and address-map
 switches, `-partition-static-data-sections`, `-call-graph-section`, other `-x86-asm-syntax` values and any
 other option are refused with exit status 1.
+
+A failure writes no output, exits with status 1 and prints the reason on standard error after
+`llpc_backend: `. Release builds verify the MIR once per function, after register allocation. A mistake
+of the backend found there is reported as
+
+```
+llpc_backend: verifier failure after register allocation: @FUNCTION: PLACE: MESSAGE
+```
+
+where the message has the values and their registers. `grep 'llpc_backend: verifier failure after '`
+finds exactly these; any other message is an input or option the backend refuses, or a crash
+(exit status 101).
 
 ## Checks
 

@@ -1365,22 +1365,78 @@ pub mod timing {
     }
 }
 
-/// Whether the MIR is verified after each pass: by default in debug builds (which `cargo test`
-/// uses), not in release builds, where it is a large part of the run time. The environment
-/// variable `LLPARSE_VERIFY` (`1`/`0`) overrides the default.
-pub(crate) fn verify_between_passes() -> bool {
-    static CHOICE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    VERIFY_EACH.load(std::sync::atomic::Ordering::Relaxed)
-        || *CHOICE.get_or_init(|| {
-            !matches!(
-                std::env::var("LLPARSE_VERIFY_EACH").as_deref(),
-                Err(_) | Ok("" | "0")
-            ) || match std::env::var("LLPARSE_VERIFY").as_deref() {
-                Ok("1") => true,
-                Ok("0") => false,
-                _ => cfg!(debug_assertions),
-            }
+/// The message for MIR that `stage` left wrong. Reports of builds count these by the words
+/// `verifier failure after` (README.md), which no refusal of an input uses.
+fn verifier_failure(stage: &str, function: &[u8], error: &crate::ir::VerifyError) -> String {
+    let pass = match stage {
+        "x86.regalloc.x86_allocate_registers" => "register allocation",
+        stage => stage,
+    };
+    let name = function.escaped();
+    let context = error.context.as_str();
+    let place = context
+        .strip_prefix(&format!("func @{name}"))
+        .map_or(context, |rest| rest.trim_start_matches([',', ' ']));
+    let separator = if place.is_empty() { "" } else { ": " };
+    format!(
+        "verifier failure after {pass}: @{name}: {place}{separator}{}",
+        error.message
+    )
+}
+
+/// After which passes the MIR of a function is verified.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Verification {
+    Never,
+    /// Once, after register allocation, whose mistakes give wrong code without another sign.
+    Allocation,
+    EachPass,
+}
+
+impl Verification {
+    /// The choice of the environment variables `LLPARSE_VERIFY_EACH` and `LLPARSE_VERIFY` (`1` for
+    /// each pass, `0` for none). By default debug builds (which `cargo test` uses) verify after
+    /// each pass; release builds, where that is a large part of the run time, after register
+    /// allocation.
+    fn choose(each: Option<&str>, verify: Option<&str>, debug: bool) -> Self {
+        match (each, verify) {
+            (Some(each), _) if !matches!(each, "" | "0") => Self::EachPass,
+            (_, Some("1")) => Self::EachPass,
+            (_, Some("0")) => Self::Never,
+            _ if debug => Self::EachPass,
+            _ => Self::Allocation,
+        }
+    }
+
+    fn current() -> Self {
+        static CHOICE: std::sync::OnceLock<Verification> = std::sync::OnceLock::new();
+        if VERIFY_EACH.load(std::sync::atomic::Ordering::Relaxed) {
+            return Self::EachPass;
+        }
+        *CHOICE.get_or_init(|| {
+            // A value that is no text asks for verification, as any other unknown one.
+            let each = std::env::var_os("LLPARSE_VERIFY_EACH");
+            let verify = std::env::var_os("LLPARSE_VERIFY");
+            Self::choose(
+                each.as_deref().map(|value| value.to_str().unwrap_or("1")),
+                verify.as_deref().and_then(std::ffi::OsStr::to_str),
+                cfg!(debug_assertions),
+            )
         })
+    }
+
+    fn follows(self, stage: &str) -> bool {
+        match self {
+            Self::Never => false,
+            Self::Allocation => stage == "x86.regalloc.x86_allocate_registers",
+            Self::EachPass => true,
+        }
+    }
+}
+
+/// Whether the LLVM module and the MIR are verified after each pass.
+pub(crate) fn verify_between_passes() -> bool {
+    Verification::current() == Verification::EachPass
 }
 
 /// `--verify-each`: verify between passes from now on.
@@ -1407,7 +1463,7 @@ fn run_stages(
         }
         timing::time(STAGES[stage], || run_stage(stage, module, index, overrides))?;
         maybe_reparse(module, index, stage, reparse_after)?;
-        if !verify_between_passes() {
+        if !Verification::current().follows(STAGES[stage]) {
             continue;
         }
         if let Some(error) = timing::time("(verify)", || {
@@ -1422,9 +1478,10 @@ fn run_stages(
         })
         .as_ref()
         {
-            return fail(format!(
-                "verification failed after {}: {}",
-                STAGES[stage], error.message
+            return fail(verifier_failure(
+                STAGES[stage],
+                &module.functions[index].name,
+                error,
             ));
         }
     }
@@ -2593,4 +2650,47 @@ fn simplify_transferred(module: &mut mir::Module, index: usize) -> Result<()> {
     cx.initializers = Some(initializers.clone());
     crate::isel::generic_simplify::simplify_transferred(&mut cx).map_err(DriverError)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod verification_tests {
+    use super::Verification::{self, *};
+
+    #[test]
+    fn verifier_failures_have_a_fixed_prefix() {
+        let mut error = crate::ir::VerifyError {
+            context: "func @f, block ^entry, x.LEA64r".into(),
+            message: "Register overlap at inputs: %8 ($RAX) and %10 ($RAX)".into(),
+        };
+        assert_eq!(
+            super::verifier_failure("x86.regalloc.x86_allocate_registers", b"f", &error),
+            "verifier failure after register allocation: @f: block ^entry, x.LEA64r: \
+             Register overlap at inputs: %8 ($RAX) and %10 ($RAX)"
+        );
+        error.context = "func @f".into();
+        assert!(
+            super::verifier_failure("isel.llvm2mir.llvm2mir", b"f", &error)
+                .starts_with("verifier failure after isel.llvm2mir.llvm2mir: @f: Register")
+        );
+    }
+
+    #[test]
+    fn release_builds_verify_the_register_allocation() {
+        for (each, verify, debug, expected) in [
+            (None, None, false, Allocation),
+            (None, None, true, EachPass),
+            (None, Some("0"), false, Never),
+            (None, Some("0"), true, Never),
+            (None, Some("1"), false, EachPass),
+            (None, Some(""), false, Allocation),
+            (Some("0"), None, false, Allocation),
+            (Some("1"), Some("0"), false, EachPass),
+        ] {
+            assert_eq!(Verification::choose(each, verify, debug), expected);
+        }
+        let allocation = "x86.regalloc.x86_allocate_registers";
+        assert!(super::STAGES.contains(&allocation));
+        assert!(Allocation.follows(allocation) && !Never.follows(allocation));
+        assert!(!Allocation.follows("x86.late_combine.x86_late_combine"));
+    }
 }
