@@ -70,7 +70,7 @@ Why and where it runs: doc/block_merging.md.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass, fields
 
@@ -86,6 +86,7 @@ from mir.arbitrary import ARBITRARY, localize_unallocated_arbitrary
 from mir.infinite_loops import never_reached
 from mir.jump_table import block_jump_table, remap_jump_table_edges
 from mir.mifunction import (
+    FRAME_LOWERED,
     REGISTERS_ASSIGNED,
     MIFunction,
     block_address,
@@ -104,6 +105,7 @@ from mir.mioperation import (
     MIOperationProperties,
     RegisterClassResult,
 )
+from mir.mistack import StackObject
 from mir.registers import assigned_register
 from mir.stack_model import StackContentsType
 from mir.traits import NO_CODE, UNSCHEDULED
@@ -164,6 +166,72 @@ def _same_type(a: Type, b: Type) -> bool:
     if isinstance(a, StackContentsType) and isinstance(b, StackContentsType):
         return a.stack_object is b.stack_object
     return a == b
+
+
+def _same_colored_stack_result(a: Value, b: Value, left: Block, right: Block) -> bool:
+    """Whether matched frame stores can use either private SSA slot."""
+    first, second = a.type, b.type
+    if not isinstance(first, StackContentsType) or not isinstance(
+        second, StackContentsType
+    ):
+        return False
+    function = left.parent
+    assert isinstance(function, MIFunction)
+    if not function.has_property(FRAME_LOWERED):
+        return False
+    x, y = first.stack_object, second.stack_object
+    # At this point the paired instructions' concrete memory operands
+    # already match. No use may take either logical slot version outside
+    # its block.
+    return (
+        x.does_not_escape
+        and y.does_not_escape
+        and x.offset is not None
+        and x.offset == y.offset
+        and x.size_bytes == y.size_bytes
+        and all(
+            isinstance(use, OpOperand) and use.owner.block is left for use in a.uses
+        )
+        and all(
+            isinstance(use, OpOperand) and use.owner.block is right for use in b.uses
+        )
+    )
+
+
+def _matched_values(
+    a: Block, b: Block, xs: Sequence[Operation], ys: Sequence[Operation]
+) -> Iterable[tuple[Value, Value]]:
+    for x, y in zip(xs, ys, strict=True):
+        yield from zip(x.results, y.results, strict=True)
+        yield from zip(
+            (operand.value for operand in x.operands),
+            (operand.value for operand in y.operands),
+            strict=True,
+        )
+    yield from zip(
+        (operand.value for edge in a.outs for operand in edge.operands),
+        (operand.value for edge in b.outs for operand in edge.operands),
+        strict=True,
+    )
+
+
+def _slot_mapping_agrees(
+    a: Block, b: Block, xs: Sequence[Operation], ys: Sequence[Operation]
+) -> bool:
+    """Check a bijection over the whole matched suffix, including live-ins."""
+    left: dict[StackObject, StackObject] = {}
+    right: dict[StackObject, StackObject] = {}
+    for x, y in _matched_values(a, b, xs, ys):
+        if not isinstance(x.type, StackContentsType):
+            continue
+        if not isinstance(y.type, StackContentsType):
+            return False
+        first, second = x.type.stack_object, y.type.stack_object
+        if left.setdefault(first, second) is not second:
+            return False
+        if right.setdefault(second, first) is not first:
+            return False
+    return True
 
 
 def _same_properties(a: object, b: object) -> bool:
@@ -279,6 +347,7 @@ def _match_tails(a: Block, b: Block, count: int) -> dict[Value, Value] | int:
     outside: dict[Value, Value] = {}
     xs = a.operations[len(a.operations) - count :]
     ys = b.operations[len(b.operations) - count :]
+    colored = False
     for index, (x, y) in enumerate(zip(xs, ys, strict=True)):
         if x.name is not y.name or not _same_properties(x.properties, y.properties):
             return count - index - 1
@@ -289,7 +358,9 @@ def _match_tails(a: Block, b: Block, count: int) -> dict[Value, Value] | int:
                 return count - index - 1
         for number, (r, s) in enumerate(zip(x.results, y.results, strict=True)):
             if not _same_type(r.type, s.type):
-                return count - index - 1
+                if not _same_colored_stack_result(r, s, a, b):
+                    return count - index - 1
+                colored = True
             positions_a[r] = positions_b[s] = (index, number)
     for e, f in zip(a.outs, b.outs, strict=True):
         if e.dest is not f.dest or len(e.operands) != len(f.operands):
@@ -297,6 +368,8 @@ def _match_tails(a: Block, b: Block, count: int) -> dict[Value, Value] | int:
         for p, q in zip(e.operands, f.operands, strict=True):
             if not _same_value(p.value, q.value, positions_a, positions_b, outside):
                 return 0
+    if colored and not _slot_mapping_agrees(a, b, xs, ys):
+        return 0
     return outside
 
 

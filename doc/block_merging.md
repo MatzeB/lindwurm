@@ -65,6 +65,28 @@ such a read away from its instance's block gets an instance of its own
 (`localize_unallocated_arbitrary()`, doc/arbitrary_and_undef.md); one
 nothing reads any more goes.
 
+After frame lowering, equivalent stores can each define a different
+private stack object assigned to the same physical frame storage. The
+stores must have the same opcode, concrete address and operand homes, so
+they write the same number of bytes at the same displacement. The objects
+must have the same frame offset and extent, and their addresses must stay
+private. Each differently named contents value has to be defined by its
+matched store and read only within its own block. A read of incoming
+contents from different logical slots still prevents merging, even at one
+physical offset. Reads of the same logical object use the existing
+edge-specific SSA values. The correspondence between stack objects must
+be one to one across all operands, results and outgoing values of the
+matched code.
+
+The chosen block keeps its original stack SSA identity, and the frame
+keeps all laid-out objects. Memory disambiguation and stack coloring have
+already run. Their results remain valid because the merge keeps access
+order and the same physical bytes on each path. The unwind check compares
+the physical frame/register state at entry, and CFI after layout reads
+the same register homes and concrete displacements. Current debug
+emission records the subprogram and variables, without stack slot
+locations. There is no slot renumbering or frame compaction in this pass.
+
 What the instructions do not show has to agree as well, and the target says
 what that is (`entry_states`). On x86 it is the unwinder's description
 (`unwind_entry_states()` of x86/unwind.py): the distance of RSP and RBP from

@@ -1,0 +1,125 @@
+// RUN: --run-pass=x86.passes.x86_merge_identical_blocks
+// Two paths have the same local spill/reload at one physical frame offset.
+// The slots are logically distinct, with contents used only in each path.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @colored(i32, i64)
+declare i64 @incoming(i32, i64, i64)
+}
+x = import x86
+func @colored scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %x:x.rdi<sub_32bit>, %in:x.rsi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %body:x.gr64[x.rsp], %unused:x.eflags, %init:state = x.SUB64ri32 [8] %sp:x.gr64, %s:state
+    %flags:x.eflags = x.TEST32rr %x:x.gr64<sub_32bit>, %x:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal] %flags:x.eflags
+    > ^yes %init
+    > ^no %init
+  ^yes(%sy:state):
+    %y_store:state, %y_slot:contents(first) = x.MOV64mr [(#2)] %sy:state, %in:x.gr64, %body:x.gr64
+    %y_load:state, %y:x.gr64[x.rax] = x.MOV64rm [(#2)] %y_store:state, %y_slot:contents(first), %body:x.gr64
+    %y_sp:x.gr64[x.rsp], %y_flags:x.eflags, %y_end:state = x.ADD64ri32 [8] %body:x.gr64, %y_load:state
+    x.RET64 %y_end:state
+    > ^exit %y_end, %y, %y_sp, %bx, %bp, %r12, %r13, %r14, %r15
+  ^no(%sn:state):
+    %n_store:state, %n_slot:contents(second) = x.MOV64mr [(#2)] %sn:state, %in:x.gr64, %body:x.gr64
+    %n_load:state, %n:x.gr64[x.rax] = x.MOV64rm [(#2)] %n_store:state, %n_slot:contents(second), %body:x.gr64
+    %n_sp:x.gr64[x.rsp], %n_flags:x.eflags, %n_end:state = x.ADD64ri32 [8] %body:x.gr64, %n_load:state
+    x.RET64 %n_end:state
+    > ^exit %n_end, %n, %n_sp, %bx, %bp, %r12, %r13, %r14, %r15
+  ^exit(%so:state, %ret:x.rax, %spo:x.rsp, %bxo:x.rbx, %bpo:x.rbp, %r12o:x.r12, %r13o:x.r13, %r14o:x.r14, %r15o:x.r15):
+  frame {
+    first: size=8, align=8, does_not_escape=true, model=ssa, offset=0
+    second: size=8, align=8, does_not_escape=true, model=ssa, offset=0
+    size=8
+  }
+}
+// ```output
+// func @colored scheduled registers_assigned frame_layouted frame_lowered {
+//   ^entry(%s:state, %x:x.rdi<sub_32bit>, %in:x.rsi, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+//     %body:x.gr64[x.rsp], %unused:x.eflags, %init:state = x.SUB64ri32 [8] %sp:x.gr64, %s:state
+//     %flags:x.eflags = x.TEST32rr %x:x.gr64<sub_32bit>, %x:x.gr64<sub_32bit>
+//     x.JMP_1
+//     > ^yes %init
+//   ^yes(%sy:state):
+//     %y_store:state, %y_slot:contents(first) = x.MOV64mr [(#2)] %sy:state, %in:x.gr64, %body:x.gr64
+//     %y_load:state, %y:x.gr64[x.rax] = x.MOV64rm [(#2)] %y_store:state, %y_slot:contents(first), %body:x.gr64
+//     %y_sp:x.gr64[x.rsp], %y_flags:x.eflags, %y_end:state = x.ADD64ri32 [8] %body:x.gr64, %y_load:state
+//     x.RET64 %y_end:state
+//     > ^exit %y_end, %y, %y_sp, %bx, %bp, %r12, %r13, %r14, %r15
+//   ^exit(%so:state, %ret:x.rax, %spo:x.rsp, %bxo:x.rbx, %bpo:x.rbp, %r12o:x.r12, %r13o:x.r13, %r14o:x.r14, %r15o:x.r15):
+//   frame {
+//     first: size=8, align=8, does_not_escape=true, model=ssa, offset=0
+//     second: size=8, align=8, does_not_escape=true, model=ssa, offset=0
+//     size=8
+//   }
+// }
+// ```
+// These loads come from distinct live-in slots with different stored
+// values. An equal offset alone cannot unite their SSA contents types.
+func @incoming scheduled registers_assigned frame_layouted frame_lowered {
+  ^entry(%s:state, %x:x.rdi<sub_32bit>, %first:x.rsi, %second:x.rdx, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+    %body:x.gr64[x.rsp], %unused:x.eflags, %init:state = x.SUB64ri32 [8] %sp:x.gr64, %s:state
+    %flags:x.eflags = x.TEST32rr %x:x.gr64<sub_32bit>, %x:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal] %flags:x.eflags
+    > ^save_first %init
+    > ^save_second %init
+  ^save_first(%sy:state):
+    %y_store:state, %y_slot:contents(first) = x.MOV64mr [(#2)] %sy:state, %first:x.gr64, %body:x.gr64
+    x.JMP_1
+    > ^read_first %y_store
+  ^save_second(%sn:state):
+    %n_store:state, %n_slot:contents(second) = x.MOV64mr [(#2)] %sn:state, %second:x.gr64, %body:x.gr64
+    x.JMP_1
+    > ^read_second %n_store
+  ^read_first(%ys:state):
+    %y_load:state, %y:x.gr64[x.rax] = x.MOV64rm [(#2)] %ys:state, %y_slot:contents(first), %body:x.gr64
+    %y_sp:x.gr64[x.rsp], %y_flags:x.eflags, %y_end:state = x.ADD64ri32 [8] %body:x.gr64, %y_load:state
+    x.RET64 %y_end:state
+    > ^exit %y_end, %y, %y_sp, %bx, %bp, %r12, %r13, %r14, %r15
+  ^read_second(%ns:state):
+    %n_load:state, %n:x.gr64[x.rax] = x.MOV64rm [(#2)] %ns:state, %n_slot:contents(second), %body:x.gr64
+    %n_sp:x.gr64[x.rsp], %n_flags:x.eflags, %n_end:state = x.ADD64ri32 [8] %body:x.gr64, %n_load:state
+    x.RET64 %n_end:state
+    > ^exit %n_end, %n, %n_sp, %bx, %bp, %r12, %r13, %r14, %r15
+  ^exit(%so:state, %ret:x.rax, %spo:x.rsp, %bxo:x.rbx, %bpo:x.rbp, %r12o:x.r12, %r13o:x.r13, %r14o:x.r14, %r15o:x.r15):
+  frame {
+    first: size=8, align=8, does_not_escape=true, model=ssa, offset=0
+    second: size=8, align=8, does_not_escape=true, model=ssa, offset=0
+    size=8
+  }
+}
+// ```output
+// func @incoming scheduled registers_assigned frame_layouted frame_lowered {
+//   ^entry(%s:state, %x:x.rdi<sub_32bit>, %first:x.rsi, %second:x.rdx, %sp:x.rsp, %bx:x.rbx, %bp:x.rbp, %r12:x.r12, %r13:x.r13, %r14:x.r14, %r15:x.r15):
+//     %body:x.gr64[x.rsp], %unused:x.eflags, %init:state = x.SUB64ri32 [8] %sp:x.gr64, %s:state
+//     %flags:x.eflags = x.TEST32rr %x:x.gr64<sub_32bit>, %x:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal] %flags:x.eflags
+//     > ^save_first %init
+//     > ^save_second %init
+//   ^save_first(%sy:state):
+//     %y_store:state, %y_slot:contents(first) = x.MOV64mr [(#2)] %sy:state, %first:x.gr64, %body:x.gr64
+//     x.JMP_1
+//     > ^read_first %y_store
+//   ^save_second(%sn:state):
+//     %n_store:state, %n_slot:contents(second) = x.MOV64mr [(#2)] %sn:state, %second:x.gr64, %body:x.gr64
+//     x.JMP_1
+//     > ^read_second %n_store
+//   ^read_first(%ys:state):
+//     %y_load:state, %y:x.gr64[x.rax] = x.MOV64rm [(#2)] %ys:state, %y_slot:contents(first), %body:x.gr64
+//     %y_sp:x.gr64[x.rsp], %y_flags:x.eflags, %y_end:state = x.ADD64ri32 [8] %body:x.gr64, %y_load:state
+//     x.RET64 %y_end:state
+//     > ^exit %y_end, %y, %y_sp, %bx, %bp, %r12, %r13, %r14, %r15
+//   ^read_second(%ns:state):
+//     %n_load:state, %n:x.gr64[x.rax] = x.MOV64rm [(#2)] %ns:state, %n_slot:contents(second), %body:x.gr64
+//     %n_sp:x.gr64[x.rsp], %n_flags:x.eflags, %n_end:state = x.ADD64ri32 [8] %body:x.gr64, %n_load:state
+//     x.RET64 %n_end:state
+//     > ^exit %n_end, %n, %n_sp, %bx, %bp, %r12, %r13, %r14, %r15
+//   ^exit(%so:state, %ret:x.rax, %spo:x.rsp, %bxo:x.rbx, %bpo:x.rbp, %r12o:x.r12, %r13o:x.r13, %r14o:x.r14, %r15o:x.r15):
+//   frame {
+//     first: size=8, align=8, does_not_escape=true, model=ssa, offset=0
+//     second: size=8, align=8, does_not_escape=true, model=ssa, offset=0
+//     size=8
+//   }
+// }
+// ```
