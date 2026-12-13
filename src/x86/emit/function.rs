@@ -1223,7 +1223,7 @@ impl<'a> Emitter<'a> {
         if asmstring.contains_slice(b"$fpresult") {
             // The results the table lacks of the x87 call pseudos: `fpresult<N>` is result
             // N + 1, in an XMM register.
-            for number in 0..8 {
+            for number in 0..10 {
                 let name = format!("$fpresult{number}");
                 if asmstring.contains_slice(name.as_bytes()) {
                     let text = write_register(cx, operation, opcode, number + 1)?;

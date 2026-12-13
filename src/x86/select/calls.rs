@@ -247,7 +247,7 @@ impl Selector<'_> {
             if x87_results.is_empty() {
                 return Ok(native);
             }
-            crate::x86::gen_tables::folds::x87_call_form(native, &x87_results).ok_or_else(|| {
+            crate::x86::fp80_opcodes::call_opcode(native, &x87_results).ok_or_else(|| {
                 format!(
                     "no x87 call form of {} with results {x87_results:?}",
                     native.name()

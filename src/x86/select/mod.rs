@@ -1225,14 +1225,10 @@ impl<'a> Selector<'a> {
                             let member = members[parts.len()].clone();
                             parts.push(self.incoming_stack_value(offset, &member)?);
                         }
-                        Location::Block { offset, .. }
-                            if members[parts.len()] == crate::mir::LlvmType::X86Fp80 =>
-                        {
+                        // The 16-byte slot of an fp80 or a vector.
+                        Location::Block { offset, .. } => {
                             let member = members[parts.len()].clone();
                             parts.push(self.incoming_stack_value(offset, &member)?);
-                        }
-                        Location::Block { .. } => {
-                            return Err("byval aggregates are not selected yet".into());
                         }
                     }
                 }

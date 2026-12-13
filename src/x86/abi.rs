@@ -245,15 +245,6 @@ fn vector_bits_of(ty: &LlvmType) -> Option<u64> {
     Some(width * count)
 }
 
-/// The scalars SysV passes and returns in the low bits of an XMM register: `half` and `bfloat` in
-/// the low 16, as LLVM does since its f16 ABI (Python's `_SSE_SCALARS`).
-fn sse_scalar(ty: &LlvmType) -> bool {
-    matches!(
-        ty,
-        LlvmType::Half | LlvmType::BFloat | LlvmType::Float | LlvmType::Double
-    )
-}
-
 fn sse_vector(ty: &LlvmType) -> bool {
     vector_bits_of(ty).is_some_and(|bits| bits <= 128)
 }
@@ -326,89 +317,54 @@ fn check_lanes(ty: &LlvmType) -> Result<(), String> {
     }
 }
 
-/// The registers of a result's members, or none when they do not fit (the result then goes to
-/// memory). Floating members past the second need the x87 stack, which is not supported.
-fn return_registers(types: &[LlvmType], vector_bits: u32) -> Result<Option<Vec<String>>, String> {
+/// The registers one member of a result may return in, best first.
+fn return_candidates(ty: &LlvmType, convention: u16) -> Result<&'static [&'static str], String> {
+    Ok(match ty {
+        LlvmType::X86Fp80 => &["st0", "st1"],
+        LlvmType::Float | LlvmType::Double if convention == FAST => {
+            &["xmm0", "xmm1", "xmm2", "st0", "st1"]
+        }
+        LlvmType::Float | LlvmType::Double => &["xmm0", "xmm1", "st0", "st1"],
+        LlvmType::Half | LlvmType::BFloat => &["xmm0", "xmm1", "xmm2"],
+        ty if sse_vector(ty) => &["xmm0", "xmm1", "xmm2", "xmm3"],
+        LlvmType::Integer(_) | LlvmType::Pointer { .. } => &GR_RETURNS,
+        other => return Err(format!("Unsupported result type {other:?}")),
+    })
+}
+
+/// The registers of RetCC_X86_64_C for a result's members, or none when they do not fit (the result
+/// then goes to memory). Each member takes the first register left for its type: RAX, RDX and RCX for
+/// integers, XMM0 and XMM1 for float and double, then ST0 and ST1, and XMM0 to XMM2 for half and
+/// bfloat, to XMM3 for a vector of up to 128 bits. fastcc also returns a float or double in XMM2. A
+/// vector of 256 bits returns in YMM0, with AVX, one of 512 in ZMM0, with 512-bit vectors.
+fn return_registers(
+    types: &[LlvmType],
+    vector_bits: u32,
+    convention: u16,
+) -> Result<Option<Vec<String>>, String> {
     let types: Vec<LlvmType> = types
         .iter()
         .map(|ty| promoted_mask(ty).unwrap_or_else(|| ty.clone()))
         .collect();
-    let types = types.as_slice();
-    for ty in types {
+    for ty in &types {
         check_lanes(ty)?;
     }
-    if types.len() == 1
-        && let Some(wide) = wide_vector(&types[0], vector_bits)?
+    if let [ty] = types.as_slice()
+        && let Some(wide) = wide_vector(ty, vector_bits)?
     {
         return Ok(Some(vec![format!("{wide}0")]));
     }
-    // More than three integer registers' worth, or more than four floating-point members
-    // (the third and fourth use the x87 stack), and the result goes to memory.
-    let floating = types
-        .iter()
-        .filter(|t| sse_scalar(t) || sse_vector(t))
-        .count();
-    let extended = types
-        .iter()
-        .filter(|t| matches!(t, LlvmType::X86Fp80))
-        .count();
-    let integer: usize = types
-        .iter()
-        .filter(|t| !matches!(t, LlvmType::X86Fp80) && !sse_scalar(t) && !sse_vector(t))
-        .map(|t| {
-            if matches!(t, LlvmType::Integer(bits) if *bits > 64 && *bits <= 128) {
-                2
-            } else {
-                1
+    let mut taken = Vec::new();
+    for ty in &types {
+        let pair = matches!(ty, LlvmType::Integer(bits) if *bits > 64 && *bits <= 128);
+        for _ in 0..if pair { 2 } else { 1 } {
+            if first_free(return_candidates(ty, convention)?, &mut taken).is_none() {
+                return Ok(None);
             }
-        })
-        .sum();
-    if integer > GR_RETURNS.len() || floating.saturating_sub(2) + extended > 2 {
-        return Ok(None);
-    }
-    let mut values = Vec::new();
-    let (mut gr, mut fp, mut x87) = (0usize, 0usize, 0usize);
-    for ty in types {
-        match ty {
-            LlvmType::X86Fp80 => {
-                values.push(format!("st{x87}"));
-                x87 += 1;
-            }
-            ty if sse_scalar(ty) && fp >= 2 => {
-                // The third and fourth floating-point members use the x87 stack.
-                values.push(format!("st{x87}"));
-                x87 += 1;
-            }
-            ty if sse_scalar(ty) => {
-                values.push(format!("xmm{fp}"));
-                fp += 1;
-            }
-            ty if sse_vector(ty) => {
-                if fp >= 2 {
-                    return Ok(None);
-                }
-                values.push(format!("xmm{fp}"));
-                fp += 1;
-            }
-            LlvmType::Integer(bits) if *bits > 64 && *bits <= 128 => {
-                if gr + 2 > GR_RETURNS.len() {
-                    return Ok(None);
-                }
-                values.push(GR_RETURNS[gr].to_string());
-                values.push(GR_RETURNS[gr + 1].to_string());
-                gr += 2;
-            }
-            LlvmType::Integer(_) | LlvmType::Pointer { .. } => {
-                if gr >= GR_RETURNS.len() {
-                    return Ok(None);
-                }
-                values.push(GR_RETURNS[gr].to_string());
-                gr += 1;
-            }
-            other => return Err(format!("Unsupported result type {other:?}")),
         }
     }
-    Ok(Some(values))
+    // In the order the members took them.
+    Ok(Some(taken))
 }
 
 /// The register of the static-chain pointer, the `nest` parameter.
@@ -450,12 +406,13 @@ pub fn decide_calling_conv_full(
         LlvmType::Void => Vec::new(),
         other => vec![other.clone()],
     };
-    let (mut return_values, return_pointer) = match return_registers(&return_types, vector_bits)? {
-        Some(values) => (values, false),
-        // Too many members for the registers: LLVM demotes the result to an sret argument in
-        // front of the others, which the callee returns in RAX.
-        None => (vec!["rax".to_string()], true),
-    };
+    let (mut return_values, return_pointer) =
+        match return_registers(&return_types, vector_bits, convention)? {
+            Some(values) => (values, false),
+            // Too many members for the registers: LLVM demotes the result to an sret argument in
+            // front of the others, which the callee returns in RAX.
+            None => (vec!["rax".to_string()], true),
+        };
     if returns_sret && matches!(result, LlvmType::Void) {
         return_values.push("rax".to_string());
     }
@@ -1338,6 +1295,69 @@ mod tests {
             expected.map(|name| Location::Register(name.into()))
         );
         assert_eq!(convention.return_values, ["zmm0"]);
+    }
+
+    /// Python's `test_result_members_take_the_first_free_register`: as llc 23.1 returns them.
+    #[test]
+    fn result_members_take_the_first_free_register() {
+        let returned = |members: &str, convention: u16| {
+            let result = LlvmType::from_mir_text(&format!("{{ {members} }}"));
+            let found = decide_calling_conv_full(
+                &result,
+                &[],
+                128,
+                &[],
+                false,
+                None,
+                convention,
+                false,
+                false,
+            )
+            .unwrap();
+            if found.return_pointer {
+                "memory".to_string()
+            } else {
+                found.return_values.join(" ")
+            }
+        };
+        let vector = "<2 x double>";
+        for (members, c, fast) in [
+            (vec!["double"; 3], "xmm0 xmm1 st0", "xmm0 xmm1 xmm2"),
+            (vec!["float"; 4], "xmm0 xmm1 st0 st1", "xmm0 xmm1 xmm2 st0"),
+            (vec!["double"; 5], "memory", "xmm0 xmm1 xmm2 st0 st1"),
+            (vec!["half"; 3], "xmm0 xmm1 xmm2", "xmm0 xmm1 xmm2"),
+            (vec!["bfloat"; 4], "memory", "memory"),
+            (
+                vec![vector; 4],
+                "xmm0 xmm1 xmm2 xmm3",
+                "xmm0 xmm1 xmm2 xmm3",
+            ),
+            (vec![vector; 5], "memory", "memory"),
+            (
+                vec!["double", vector, "double"],
+                "xmm0 xmm1 st0",
+                "xmm0 xmm1 xmm2",
+            ),
+            (
+                vec!["double", "double", "half"],
+                "xmm0 xmm1 xmm2",
+                "xmm0 xmm1 xmm2",
+            ),
+            (
+                vec!["x86_fp80", "double", "double", "double"],
+                "st0 xmm0 xmm1 st1",
+                "st0 xmm0 xmm1 xmm2",
+            ),
+            (
+                vec!["i64", "double", "i64", "i64"],
+                "rax xmm0 rdx rcx",
+                "rax xmm0 rdx rcx",
+            ),
+        ] {
+            let members = members.join(", ");
+            assert_eq!(returned(&members, C), c, "{members}");
+            assert_eq!(returned(&members, FAST), fast, "fastcc {members}");
+        }
     }
 
     /// Python's `test_variadic_functions_refuse_wide_vectors` and
