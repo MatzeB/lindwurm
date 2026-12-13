@@ -149,6 +149,7 @@ def test_incoming_edges_take_the_order_of_their_sources() -> None:
     exit_block = function.exit()
     edges = list(exit_block.ins)
     assert len(edges) == 2
-    exit_block.ins.reverse()
-    sort_incoming_edges(function.blocks)
-    assert all(a is b for a, b in zip(exit_block.ins, edges, strict=True))
+    for sort in (sort_incoming_edges, sort_into_definition_order):
+        exit_block.ins.reverse()
+        sort(function.blocks)
+        assert all(a is b for a, b in zip(exit_block.ins, edges, strict=True))

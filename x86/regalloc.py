@@ -7,6 +7,7 @@ from typing import cast
 from analysis.register_pressure import PressureBank
 from ir.ir import Block, BlockEdgeOperand, Operation, OperationName, OpOperand, Value
 from isel.extensions import ExtensionKind
+from mir.definition_order import sort_incoming_edges
 from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
 from mir.mioperation import (
     FixedRegisterResult,
@@ -340,6 +341,8 @@ def x86_allocate_registers(
 
     if policy is None:
         policy = function_policy(function)
+    # Of edges that run equally often, a join takes the first.
+    sort_incoming_edges(function.blocks)
     widen_evex_classes(function, policy)
     _narrow_to_use_classes(function)
     _widen_sign_extended_arguments(function)

@@ -104,6 +104,7 @@ from ir.ssa_construction import (
 )
 from mir.block_address import is_block_address_branch
 from mir.branch_probability import mir_branch_probabilities
+from mir.definition_order import sort_incoming_edges
 from mir.emitted_blocks import emitted_blocks
 from mir.jump_table import block_jump_table
 from mir.mifunction import (
@@ -351,6 +352,8 @@ def duplicate_indirect_branches(
     assert function.has_property(REGISTERS_ASSIGNED)
     if limit <= 0:
         return
+    # The order of the copies.
+    sort_incoming_edges(function.blocks)
     pending = [block for block in function if is_block_address_branch(block)]
     while pending:
         block = pending.pop()
@@ -407,6 +410,8 @@ def duplicate_return_blocks(
     that jump to it (see the module documentation)."""
     if limit <= 0:
         return
+    # The order of the copies.
+    sort_incoming_edges(function.blocks)
     entry = function.entry()
     allocated = function.has_property(REGISTERS_ASSIGNED)
     forward = forwarding_blocks(function) if allocated else {}
@@ -463,6 +468,8 @@ def duplicate_branch_tails(
     assert function.has_property(BLOCKS_LAYOUTED)
     if limit <= 0:
         return
+    # The order of the copies.
+    sort_incoming_edges(function.blocks)
     entry = function.entry()
     following = dict(pairwise(emitted_blocks(function.blocks[:-1])))
     forward = forwarding_blocks(function)
@@ -549,6 +556,8 @@ def duplicate_jump_targets(
     assert function.has_property(BLOCKS_LAYOUTED)
     if limit <= 0:
         return
+    # The order of the copies.
+    sort_incoming_edges(function.blocks)
     entry = function.entry()
     layout = emitted_blocks(function.blocks[:-1])
     following = dict(pairwise(layout))

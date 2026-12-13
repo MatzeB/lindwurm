@@ -112,10 +112,12 @@ def definition_order(blocks: Sequence[Block]) -> dict[Block, list[Operation]]:
 
 def sort_into_definition_order(blocks: Sequence[Block]) -> None:
     """Put the operation list of each of a function's blocks into
-    definition_order()."""
+    definition_order(), and their incoming edges into the order of their
+    sources: what reading a dump gives."""
     order = definition_order(blocks)
     for block in blocks:
         block.operations[:] = order[block]
+    sort_incoming_edges(blocks)
 
 
 def sort_incoming_edges(blocks: Sequence[Block]) -> None:
