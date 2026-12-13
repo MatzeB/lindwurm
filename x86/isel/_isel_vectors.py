@@ -25,6 +25,7 @@ from isel.generic_ops import (
     LLVMValueType,
     MemoryAccessProperties,
 )
+from isel.half_bits import HALF_TYPES
 from isel.isel import Forward, isel_map_state, isel_map_value, isel_parent
 from isel.magic_division import is_power_of_two, signed_division, unsigned_division
 from isel.masked_memory import masked_parts
@@ -461,6 +462,26 @@ def _extract_byte_of_word(
     return result
 
 
+def low_word(bits: Value) -> Value | None:
+    """The value in an XMM register whose low 16 bits are the i16 `bits`: a
+    `half` they are the bits of, or a vector they are lane 0 of."""
+    if g.matches(bits, generic_ops.I_BitCast):
+        half = g.input_value(bits, 0)
+        return half if g.value_type(half) in HALF_TYPES else None
+    if not g.matches(bits, generic_ops.I_ExtractElement):
+        return None
+    vector, index = g.data_inputs(g.operation(bits))
+    typ = g.value_type(vector)
+    assert isinstance(typ, VectorType)
+    if (
+        typ.element_type == IntegerType(16)
+        and vector_bits(typ) <= 128
+        and g.int_constant(index) == 0
+    ):
+        return vector
+    return None
+
+
 def _insert(ctx: X86ISel, instruction: Operation) -> Value | Forward:
     source, scalar, _ = g.data_inputs(instruction)
     typ = g.value_type(instruction.results[0])
@@ -479,6 +500,13 @@ def _insert(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         return _insert_ymm(ctx, block, instruction, typ)
     if index is None:
         return _bits(ctx, 0)
+    if (
+        index == 0
+        and typ.element_type == IntegerType(16)
+        and g.is_undef_or_poison(source)
+        and (word := low_word(scalar)) is not None
+    ):
+        return Forward(word)
     if (
         typ.element_type == IntegerType(8)
         and X86Feature.FeatureSSE41 not in ctx.policy.features

@@ -771,7 +771,7 @@ def _register_class_for_type(mir_type: Type) -> RegisterClass:
     ir_type = mir_type.llvm_type
     if isinstance(ir_type, LLVMVectorType):
         return {256: CLS_VR256, 512: CLS_VR512}.get(vector_bits(ir_type), CLS_VR128)
-    if ir_type in (typ_float, typ_double, typ_x86_fp80):
+    if ir_type in (typ_float, typ_double, typ_x86_fp80) or ir_type in HALF_TYPES:
         return CLS_VR128
     if isinstance(ir_type, LLVMIntegerType):
         assert ir_type.bits <= 64
@@ -4931,6 +4931,11 @@ def _isel_bitcast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         # a general register, above which neither defines anything.
         if LLVMIntegerType(16) not in (source_type, dest_type):
             raise ValueError("Unsupported half-precision bitcast")
+        if (
+            dest_type in HALF_TYPES
+            and (lane := _isel_vectors.low_word(source)) is not None
+        ):
+            return Forward(lane)
         op = I_MOVPDI2DIrr if source_type in HALF_TYPES else I_MOVDI2PDIrr
         return _register_move(ctx, isel_parent(ctx, instruction), op, source)
     if source_type in (typ_float, typ_double):

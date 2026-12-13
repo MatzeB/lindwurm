@@ -16,10 +16,13 @@ or `__extendhfsf2`. `fptrunc` of a `float` rounds once; one of a `double`
 would round twice through `float` and needs the target's own conversion
 (`__truncdfhf2`). Lanes the target has no vector conversion for convert
 one by one.
-`fcmp` compares the exact `float` values; `fadd`, `fsub`, `fmul` and `fdiv`
-compute in `float` and round back, `fneg` flips the sign bit, and a
-`select` chooses between bits. Arguments, returns and block arguments keep
-their type.
+`fcmp` compares the exact `float` values; `fadd`, `fsub`, `fmul`, `fdiv`,
+`frem` and the math intrinsics of `_THROUGH_FLOAT` compute in `float` and
+round back, `llvm.fma` in `double`, where the product and the sum are exact.
+`fneg`, `llvm.fabs` and `llvm.copysign` change the sign bit, a `select`
+chooses between bits, and lanes are extracted, inserted and shuffled as
+bits. Casts from and to integers go through `float`. Arguments, returns and
+block arguments keep their type.
 `half_promotion_rules()` gives the rewrite rules.
 """
 
@@ -33,8 +36,15 @@ from ir.ir import Block, Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.calls import callee_name, callee_properties
+from isel.call_state import UNORDERED_ATTRIBUTES
+from isel.calls import (
+    build_call,
+    build_call_properties,
+    callee_name,
+    callee_properties,
+)
 from isel.generic_build import (
+    build_constant,
     build_fconst,
     build_iconst,
     build_poison,
@@ -55,7 +65,15 @@ from isel.half_bits import HALF_TYPES, from_float, to_float
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import declare_function, replace_pure
 from llvm_ir.float_format import FORMATS, convert
-from llvm_ir.types import FunctionType, IntegerType, Type, VectorType, typ_float
+from llvm_ir.types import (
+    FunctionType,
+    IntegerType,
+    Type,
+    VectorType,
+    typ_double,
+    typ_float,
+)
+from mir.arbitrary import arbitrary_state
 from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import type_state
 
@@ -323,16 +341,230 @@ def _promote_shuffle(_ctx: RewriteContext, shuffle: Operation) -> bool:
     return True
 
 
-def _wide(typ: Type) -> Type:
+def _promote_extract(_ctx: RewriteContext, extract: Operation) -> bool:
+    """A `half` lane is the i16 lane of the vector's bits."""
+    typ = g.value_type(extract.results[0])
+    if not _is_half(typ):
+        return False
+    vector, index = g.data_inputs(extract)
+    block = extract.block
+    bits = build_value(
+        block,
+        ops.I_ExtractElement,
+        _I16,
+        (bits_of(block, vector), index),
+        extract.props(MIOperationProperties),
+    )
+    replace_pure(extract, _from_bits(block, typ, bits))
+    _drop_unread(vector)
+    return True
+
+
+def _promote_insert(_ctx: RewriteContext, insert: Operation) -> bool:
+    """The bits of a `half` go into the i16 lane of the vector's bits."""
+    typ = g.value_type(insert.results[0])
+    if not _is_half(typ):
+        return False
+    vector, value, index = g.data_inputs(insert)
+    block = insert.block
+    bits = build_value(
+        block,
+        ops.I_InsertElement,
+        _bits_type(typ),
+        (bits_of(block, vector), bits_of(block, value), index),
+        insert.props(MIOperationProperties),
+    )
+    replace_pure(insert, _from_bits(block, typ, bits))
+    for source in (vector, value):
+        _drop_unread(source)
+    return True
+
+
+def _wide(typ: Type, element: Type = typ_float) -> Type:
+    """`typ` with `element` lanes."""
     if isinstance(typ, VectorType):
-        return VectorType(typ_float, typ.num_elements)
-    return typ_float
+        return VectorType(element, typ.num_elements)
+    return element
+
+
+def _promote_to_integer(_ctx: RewriteContext, cast: Operation) -> bool:
+    """`fptosi` and `fptoui` of the exact `float`."""
+    (source,) = g.data_inputs(cast)
+    typ = g.value_type(source)
+    if not _is_half(typ):
+        return False
+    wide = build_value(cast.block, ops.I_FPExt, _wide(typ), (source,), CastProperties())
+    cast.operands[0].set(wide)
+    return True
+
+
+def _promote_from_integer(_ctx: RewriteContext, cast: Operation) -> bool:
+    """`sitofp` and `uitofp` through `float`, as LLVM: exact for `half`,
+    whose largest value a `float` holds with all bits below it; a `bfloat`
+    of an integer of more than 24 bits rounds twice."""
+    typ = g.value_type(cast.results[0])
+    if not _is_half(typ):
+        return False
+    block = cast.block
+    name = cast.name
+    assert isinstance(name, MIOperationName)
+    wide = build_value(
+        block, name, _wide(typ), g.data_inputs(cast), cast.props(CastProperties)
+    )
+    replace_pure(
+        cast, build_value(block, ops.I_FPTrunc, typ, (wide,), CastProperties())
+    )
+    return True
+
+
+# Intrinsics of one to three `half` values computed in `float` and rounded
+# back, as LLVM promotes them.
+_THROUGH_FLOAT = (
+    "acos",
+    "asin",
+    "atan",
+    "atan2",
+    "ceil",
+    "cos",
+    "cosh",
+    "exp",
+    "exp10",
+    "exp2",
+    "floor",
+    "log",
+    "log10",
+    "log2",
+    "maximum",
+    "maximumnum",
+    "maxnum",
+    "minimum",
+    "minimumnum",
+    "minnum",
+    "nearbyint",
+    "pow",
+    "rint",
+    "round",
+    "roundeven",
+    "sin",
+    "sinh",
+    "sqrt",
+    "tan",
+    "tanh",
+    "trunc",
+)
+_FORMAT_NAMES = {typ_float: "f32", typ_double: "f64"}
+
+
+def _intrinsic(call: Operation) -> str:
+    return call.props(BuiltinCallProperties).callee_name.split(".")[1]
+
+
+def _call(block: Block, stem: str, result: Type, arguments: list[Value]) -> Value:
+    """The intrinsic `stem`, overloaded by the type of its `arguments`,
+    with the arbitrary state the transfer gives such a call."""
+    function = function_of(block)
+    typ = g.value_type(arguments[0])
+    signature = FunctionType(result, (typ,) * len(arguments), False)
+    lanes = f"v{typ.num_elements}" if isinstance(typ, VectorType) else ""
+    callee = declare_function(
+        function, f"{stem}.{lanes}{_FORMAT_NAMES[_element(typ)]}", signature
+    )
+    call = build_call(
+        block,
+        result,
+        (build_constant(function, callee), *arguments),
+        build_call_properties(
+            ops.I_BuiltinCall,
+            {
+                "function_type": signature,
+                "num_arguments": len(arguments),
+                "attributes": UNORDERED_ATTRIBUTES,
+            },
+        ),
+    )
+    call.add_operand(arbitrary_state(function))
+    call.add_result(type_state)
+    return call.results[0]
+
+
+def _promote_math(
+    conversions: HalfConversions, _ctx: RewriteContext, call: Operation
+) -> bool:
+    """The intrinsics of `_THROUGH_FLOAT` in `float`. `llvm.fma` in
+    `double`, whose one rounding back needs the target's `from_double`;
+    `llvm.fmuladd` as the two operations, which round one by one, as llc."""
+    typ = g.value_type(call.results[0])
+    if not _is_half(typ):
+        return False
+    block = call.block
+    intrinsic = _intrinsic(call)
+    arguments = list(g.call_arguments(call))
+    if intrinsic == "fmuladd":
+        first, second, third = arguments
+        product = build_value(
+            block, ops.I_FMul, typ, (first, second), BinOpProperties()
+        )
+        replace_pure(
+            call,
+            build_value(block, ops.I_FAdd, typ, (product, third), BinOpProperties()),
+        )
+        return True
+    element: Type = typ_float
+    if intrinsic == "fma":
+        if conversions.from_double is _no_double:
+            return False
+        element = typ_double
+    wide = _wide(typ, element)
+    result = _call(
+        block,
+        f"llvm.{intrinsic}",
+        wide,
+        [
+            build_value(block, ops.I_FPExt, wide, (value,), CastProperties())
+            for value in arguments
+        ],
+    )
+    replace_pure(
+        call, build_value(block, ops.I_FPTrunc, typ, (result,), CastProperties())
+    )
+    return True
+
+
+def _promote_sign(_ctx: RewriteContext, call: Operation) -> bool:
+    """`llvm.fabs` clears the sign bit, `llvm.copysign` takes the second
+    argument's."""
+    typ = g.value_type(call.results[0])
+    if not _is_half(typ):
+        return False
+    block = call.block
+    function = function_of(block)
+    bits_type = _bits_type(typ)
+    assert isinstance(bits_type, IntegerType | VectorType)
+    arguments = g.call_arguments(call)
+    parts = [
+        build_value(
+            block,
+            ops.I_And,
+            bits_type,
+            (bits_of(block, value), build_splat(function, bits_type, mask)),
+            BinOpProperties(),
+        )
+        for value, mask in zip(arguments, (0x7FFF, -0x8000), strict=False)
+    ]
+    bits = parts[0]
+    if len(parts) == 2:
+        bits = build_value(block, ops.I_Or, bits_type, tuple(parts), BinOpProperties())
+    replace_pure(call, _from_bits(block, typ, bits))
+    for value in arguments:
+        _drop_unread(value)
+    return True
 
 
 def _promote_arithmetic(_ctx: RewriteContext, operation: Operation) -> bool:
     """`fadd`, `fsub`, `fmul` and `fdiv` in `float`, rounded back: `float`
     has more than twice the precision plus two bits, so rounding twice
-    gives the correctly rounded result, as LLVM promotes them."""
+    gives the correctly rounded result, as LLVM promotes them. The exact
+    `frem` is a `half` itself."""
     typ = g.value_type(operation.results[0])
     if not _is_half(typ):
         return False
@@ -454,8 +686,19 @@ def half_promotion_rules(
         RewriteRule(_promote_shuffle, operations=(ops.I_ShuffleVector,)),
         RewriteRule(
             _promote_arithmetic,
-            operations=(ops.I_FAdd, ops.I_FSub, ops.I_FMul, ops.I_FDiv),
+            operations=(ops.I_FAdd, ops.I_FSub, ops.I_FMul, ops.I_FDiv, ops.I_FRem),
         ),
+        RewriteRule(_promote_extract, operations=(ops.I_ExtractElement,)),
+        RewriteRule(_promote_insert, operations=(ops.I_InsertElement,)),
+        RewriteRule(_promote_to_integer, operations=(ops.I_FPToSI, ops.I_FPToUI)),
+        RewriteRule(_promote_from_integer, operations=(ops.I_SIToFP, ops.I_UIToFP)),
+        RewriteRule(
+            partial(_promote_math, conversions),
+            callee_prefixes=tuple(
+                f"llvm.{name}." for name in (*_THROUGH_FLOAT, "fma", "fmuladd")
+            ),
+        ),
+        RewriteRule(_promote_sign, callee_prefixes=("llvm.fabs.", "llvm.copysign.")),
         RewriteRule(_promote_fneg, operations=(ops.I_FNeg,)),
         RewriteRule(_promote_select, operations=(ops.I_Select,)),
         RewriteRule(_fold_bits, operations=(ops.I_BitCast,)),
