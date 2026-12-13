@@ -1032,12 +1032,11 @@ def _fold_lea(
 def _keep_low_half(
     operand: OpOperand, constraint: OperandConstraintType | None
 ) -> None:
-    """Let `operand` read the XMM register inside a YMM value as the operand
-    of the register form did (`x.vr256<sub_xmm>`, x86_combine)."""
-    if (
-        isinstance(constraint, RegisterClassOperand)
-        and constraint.subregister_index is X86SubReg.sub_xmm
-    ):
+    """Let `operand` read the XMM or YMM register inside a wider value as the
+    operand of the register form did (`x.vr256<sub_xmm>`, x86_combine)."""
+    if isinstance(
+        constraint, RegisterClassOperand
+    ) and constraint.subregister_index in (X86SubReg.sub_xmm, X86SubReg.sub_ymm):
         new = operand_constraints(operand.owner)[operand.number]
         assert isinstance(new, RegisterClassOperand)
         new.register_class = constraint.register_class

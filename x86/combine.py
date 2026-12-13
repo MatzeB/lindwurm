@@ -591,13 +591,17 @@ def _read_low_half(
 ) -> None:
     """Let `use` read the low 128 bits of the 256-bit `value` in place, or of
     the 512-bit one with `wide_class` that of ZMM registers; one that reads
-    the YMM register around its XMM value reads `value` whole."""
+    the YMM register around its XMM value (`x.vr128<in x.vr256>`) reads a
+    256-bit `value` whole and the low half of a 512-bit one."""
     assert isinstance(use, OpOperand)
     constraint = operand_constraints(use.owner)[use.number]
     assert isinstance(constraint, RegisterClassOperand)
     constraint.register_class = wide_class
     if constraint.outer_class is None:
         constraint.subregister_index = X86SubReg.sub_xmm
+    elif wide_class is not CLS_VR256:
+        assert constraint.outer_class is CLS_VR256
+        constraint.subregister_index = X86SubReg.sub_ymm
     constraint.outer_class = None
     use.set(value)
 

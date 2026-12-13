@@ -111,4 +111,40 @@ define i64 @extended(ptr %in, ptr %out) #0 {
   ret i64 %s
 }
 
+; The low 128 bits below others in a YMM register: vinserti128 reads the YMM
+; register inside the ZMM one.
+define void @join_zero(ptr %in, ptr %out) #0 {
+  %a = load <8 x i64>, ptr %in, align 1
+  %v = add <8 x i64> %a, %a
+  %q = shufflevector <8 x i64> %v, <8 x i64> poison, <2 x i32> <i32 0, i32 1>
+  %y = shufflevector <2 x i64> %q, <2 x i64> zeroinitializer, <4 x i32> <i32 0, i32 1, i32 2, i32 3>
+  store <8 x i64> %v, ptr %out, align 1
+  %p = getelementptr i8, ptr %out, i64 64
+  store <4 x i64> %y, ptr %p, align 1
+  ret void
+}
+
+define void @join_other(ptr %in, ptr %out, <2 x i64> %m) #0 {
+  %a = load <8 x i64>, ptr %in, align 1
+  %v = add <8 x i64> %a, %a
+  %q = shufflevector <8 x i64> %v, <8 x i64> poison, <2 x i32> <i32 0, i32 1>
+  %y = shufflevector <2 x i64> %q, <2 x i64> %m, <4 x i32> <i32 0, i32 1, i32 2, i32 3>
+  store <8 x i64> %v, ptr %out, align 1
+  %p = getelementptr i8, ptr %out, i64 64
+  store <4 x i64> %y, ptr %p, align 1
+  ret void
+}
+
+; Lane 0 blended into a YMM value: vblendpd reads the YMM register as well.
+define void @blend_low(ptr %in, ptr %out, <4 x double> %m) #0 {
+  %a = load <8 x double>, ptr %in, align 1
+  %v = fadd <8 x double> %a, %a
+  %e = extractelement <8 x double> %v, i64 0
+  %y = insertelement <4 x double> %m, double %e, i64 0
+  store <8 x double> %v, ptr %out, align 1
+  %p = getelementptr i8, ptr %out, i64 64
+  store <4 x double> %y, ptr %p, align 1
+  ret void
+}
+
 attributes #0 = { nounwind "min-legal-vector-width"="512" "target-cpu"="x86-64-v4" }

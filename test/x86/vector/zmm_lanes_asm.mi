@@ -1,7 +1,8 @@
 // RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // Lanes taken out of ZMM registers: the low 128 bits read in place, also from
 // zmm16 to zmm31, the others from the quarter vextracti32x4 takes out, and
-// stores straight from there (zmm_lanes.ll; cg.zmm_lanes.t runs it).
+// stores straight from there. Those that go into a YMM value are read as the
+// YMM register inside the ZMM one (zmm_lanes.ll; cg.zmm_lanes.t runs it).
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -11,6 +12,9 @@ declare void @store_floats(ptr, ptr) #0
 declare i64 @sum_low(ptr) #0
 declare void @predicated(ptr, ptr, i64) #0
 declare i64 @extended(ptr, ptr) #0
+declare void @join_zero(ptr, ptr) #0
+declare void @join_other(ptr, ptr, <2 x i64>) #0
+declare void @blend_low(ptr, ptr, <4 x double>) #0
 attributes #0 = { nounwind "min-legal-vector-width"="512" "target-cpu"="x86-64-v4" }
 }
 g = import generic
@@ -267,6 +271,93 @@ func @extended {
 // 	vextracti32x4	$3, %zmm16, %xmm0
 // 	vmovq	%xmm0, %rcx
 // 	addq	%rcx, %rax
+// 	vzeroupper
+// 	retq
+// ```
+
+func @join_zero {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="x86-64-v4"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<8 x i64>>, %1:state = g.load [align=1] %in, %0
+    %v:llvm<<8 x i64>> = g.add %a, %a
+    %2:state = g.store [align=1] %v, %out, %1
+    %3:llvm<<8 x i64>> = g.poison
+    %4:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+    %q:llvm<<2 x i64>> = g.shuffle_vector %v, %3, %4
+    %5:llvm<<2 x i64>> = g.constant [constant="<2 x i64> zeroinitializer"]
+    %6:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+    %y:llvm<<4 x i64>> = g.shuffle_vector %q, %5, %6
+    %7:llvm<i64> = g.iconst [64]
+    %p:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %7
+    %8:state = g.store [align=1] %y, %p, %2
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// join_zero:
+// 	vmovups	(%rdi), %zmm0
+// 	vpaddq	%zmm0, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rsi)
+// 	vxorps	%xmm1, %xmm1, %xmm1
+// 	vinserti128	$1, %xmm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, 64(%rsi)
+// 	vzeroupper
+// 	retq
+// ```
+
+func @join_other {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="x86-64-v4"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>, %m:llvm<<2 x i64>>):
+    %a:llvm<<8 x i64>>, %1:state = g.load [align=1] %in, %0
+    %v:llvm<<8 x i64>> = g.add %a, %a
+    %2:state = g.store [align=1] %v, %out, %1
+    %3:llvm<<8 x i64>> = g.poison
+    %4:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+    %q:llvm<<2 x i64>> = g.shuffle_vector %v, %3, %4
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+    %y:llvm<<4 x i64>> = g.shuffle_vector %q, %m, %5
+    %6:llvm<i64> = g.iconst [64]
+    %p:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %6
+    %7:state = g.store [align=1] %y, %p, %2
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// join_other:
+// 	vmovups	(%rdi), %zmm1
+// 	vpaddq	%zmm1, %zmm1, %zmm1
+// 	vmovups	%zmm1, (%rsi)
+// 	vinserti128	$1, %xmm0, %ymm1, %ymm0
+// 	vmovups	%ymm0, 64(%rsi)
+// 	vzeroupper
+// 	retq
+// ```
+
+func @blend_low {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="x86-64-v4"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>, %m:llvm<<4 x double>>):
+    %a:llvm<<8 x double>>, %1:state = g.load [align=1] %in, %0
+    %v:llvm<<8 x double>> = g.fadd %a, %a
+    %2:state = g.store [align=1] %v, %out, %1
+    %3:llvm<i64> = g.iconst [0]
+    %e:llvm<double> = g.extract_element %v, %3
+    %y:llvm<<4 x double>> = g.insert_element %m, %e, %3
+    %4:llvm<i64> = g.iconst [64]
+    %p:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %4
+    %5:state = g.store [align=1] %y, %p, %2
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// blend_low:
+// 	vmovups	(%rdi), %zmm1
+// 	vaddpd	%zmm1, %zmm1, %zmm1
+// 	vmovups	%zmm1, (%rsi)
+// 	vblendpd	$1, %ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, 64(%rsi)
 // 	vzeroupper
 // 	retq
 // ```
