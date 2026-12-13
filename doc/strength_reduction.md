@@ -215,9 +215,15 @@ loop's blocks in function order, never its set of blocks
 (doc/determinism.md).
 
 A description can need itself while it is computed. A header phi does so
-by its nature and stands for itself meanwhile, as a term whose provisional
-results are dropped afterwards. Other values reach themselves through the
-proofs about extensions: the sign extension of a counter is its zero
+by its nature and stands for itself meanwhile, and so does a phi that merges
+values, to tell whether they go through it. Afterwards the descriptions that
+read it are dropped, and only those: each description records which phis under
+analysis it read, itself or through others. Dropping all that was described
+meanwhile would be simpler, but a serializer that adds up the size of one
+optional field after the other is a chain of merges, each reading the sum
+before it twice, and the work would double with every field.
+
+Other values reach themselves through the proofs about extensions: the sign extension of a counter is its zero
 extension where the latch's comparison bounds the counter, and describing
 the comparison's operand may describe that very extension again. Mostly the
 inner computation ends, as the phi it reaches stands for itself; in CPython's

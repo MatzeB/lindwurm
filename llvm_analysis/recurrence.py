@@ -820,6 +820,10 @@ def format_expression(expression: Expression, name: Callable[[Value], str]) -> s
 # not end.
 _MAX_NESTING = 8
 
+# The bit of `LoopRecurrences.reads` for a description cut short that way; the
+# phis under analysis have the bits above it.
+_CUT_SHORT = 1
+
 
 @dataclass(slots=True, frozen=True)
 class _Extension:
@@ -848,6 +852,11 @@ class LoopRecurrences:
         # _term_range() by term, reading and guards, for the same reason.
         # The guards of a loop are made once, so their identity names them.
         self._ranges: dict[_RangeKey, tuple[int, int] | None] = {}
+        # The phis under analysis in all loops nest: each has the bit of its
+        # depth. `reads` are the bits of those that the description being
+        # computed has read, `_CUT_SHORT` if it rests on a cut.
+        self.pending_depth = 0
+        self.reads = 0
 
     def of(self, header: BasicBlock) -> Recurrences:
         analysis = self._analyses.get(header)
@@ -1355,11 +1364,13 @@ class Recurrences:
         self.manager = manager
         manager._register(self)
         self._cache: dict[tuple[Value, _Extension | None], Expression | None] = {}
-        # Header phis being analysed, as the terms that stand for them
-        # meanwhile, and the cache entries made since, which may depend on
-        # those terms.
+        # Phis being analysed, as the terms that stand for them meanwhile,
+        # and their bits; the cache entries made since, and which phis under
+        # analysis those have read.
         self._pending: dict[tuple[Value, _Extension | None], Term] = {}
+        self._pending_bits: dict[tuple[Value, _Extension | None], int] = {}
         self._provisional: list[tuple[Value, _Extension | None]] = []
+        self._reads: dict[tuple[Value, _Extension | None], int] = {}
         # How many computations of each description are under way, how
         # often one was cut short (`_MAX_NESTING`), and every cache entry
         # in the order it was made.
@@ -1451,7 +1462,9 @@ class Recurrences:
         self, value: Value, extension: _Extension | None
     ) -> Expression | None:
         key = (value, extension)
+        manager = self.manager
         if key in self._cache:
+            manager.reads |= self._reads.get(key, 0)
             return self._cache[key]
         if (
             extension is None
@@ -1460,7 +1473,8 @@ class Recurrences:
         ):
             self._warm_up(value)
         if key in self._pending:
-            # A header phi being analysed stands for itself for now.
+            # A phi being analysed stands for itself for now.
+            manager.reads |= self._pending_bits[key]
             return self._term_expression(value, extension)
         nesting = self._computing.get(key, 0)
         if nesting >= _MAX_NESTING:
@@ -1470,12 +1484,16 @@ class Recurrences:
             # does with a cycle, take it as unknown, a term of its own,
             # which is never wrong.
             self._cut_short += 1
+            manager.reads |= _CUT_SHORT
             return self._term_expression(value, extension)
         self._computing[key] = nesting + 1
         cut_short, made = self._cut_short, len(self._made)
+        outer_reads, manager.reads = manager.reads, 0
         try:
             result = self._compute(value, extension)
         finally:
+            reads = manager.reads
+            manager.reads |= outer_reads
             if nesting:
                 self._computing[key] = nesting
             else:
@@ -1485,12 +1503,51 @@ class Recurrences:
             # it is described again when asked.
             for entry in self._made[made:]:
                 self._cache.pop(entry, None)
+                self._reads.pop(entry, None)
             del self._made[made:]
         self._cache[key] = result
         self._made.append(key)
         if self._pending:
             self._provisional.append(key)
+            if reads:
+                self._reads[key] = reads
         return result
+
+    def _begin(
+        self, key: tuple[Value, _Extension | None], itself: Expression
+    ) -> list[tuple[Value, _Extension | None]]:
+        """Let the phi of `key` stand for `itself` until `_end()`, which takes
+        the result."""
+        self._pending[key] = itself.start.terms[0][0] if itself.base is None else key[0]
+        self._pending_bits[key] = _CUT_SHORT << 1 << self.manager.pending_depth
+        self.manager.pending_depth += 1
+        outer, self._provisional = self._provisional, []
+        return outer
+
+    def _end(
+        self,
+        key: tuple[Value, _Extension | None],
+        outer: list[tuple[Value, _Extension | None]],
+    ) -> None:
+        """Forget the descriptions that read the phi while it stood for
+        itself, and those that rest on a cut or on a phi of another loop
+        under analysis. The others stay, for the analyses around this one to
+        judge: a sum in a chain of nested merges is an operand at each level,
+        and would be described twice as often at every further level."""
+        del self._pending[key]
+        manager = self.manager
+        manager.pending_depth -= 1
+        manager.reads &= ~self._pending_bits.pop(key)
+        keep = 0
+        for bit in self._pending_bits.values():
+            keep |= bit
+        for provisional in self._provisional:
+            if self._reads.get(provisional, 0) & ~keep:
+                self._reads.pop(provisional, None)
+                self._cache.pop(provisional, None)
+            elif self._pending:
+                outer.append(provisional)
+        self._provisional = outer
 
     def _warm_up(self, value: Instruction) -> None:
         """Describe the operands of `value` bottom-up, so that long chains of
@@ -2005,11 +2062,7 @@ class Recurrences:
 
         key = (phi, extension)
         itself = self._term_expression(phi, extension)
-        self._pending[key] = (
-            phi if itself.base is not None else itself.start.terms[0][0]
-        )
-        outer_provisional = self._provisional
-        self._provisional = []
+        outer = self._begin(key, itself)
         shifted: Expression | None = None
         try:
             step: Linear | None = None
@@ -2036,11 +2089,7 @@ class Recurrences:
                     return None
                 step = difference.start
         finally:
-            del self._pending[key]
-            # Descriptions made meanwhile used the provisional phi.
-            for provisional in self._provisional:
-                self._cache.pop(provisional, None)
-            self._provisional = outer_provisional
+            self._end(key, outer)
         if shifted is not None:
             return shifted
         assert step is not None
@@ -2060,11 +2109,7 @@ class Recurrences:
             return None
         key = (phi, extension)
         itself = self._term_expression(phi, extension)
-        self._pending[key] = (
-            phi if itself.base is not None else itself.start.terms[0][0]
-        )
-        outer_provisional = self._provisional
-        self._provisional = []
+        outer = self._begin(key, itself)
         try:
             first: Expression | None = None
             for value in incoming:
@@ -2079,10 +2124,7 @@ class Recurrences:
                     return None
                 first = described
         finally:
-            del self._pending[key]
-            for provisional in self._provisional:
-                self._cache.pop(provisional, None)
-            self._provisional = outer_provisional
+            self._end(key, outer)
         return first
 
     def _shifted(

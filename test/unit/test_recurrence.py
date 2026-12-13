@@ -7,6 +7,7 @@ import pytest
 from isel.preparation import lower_geps
 from llvm_analysis.loops import LoopBlocks, function_loops
 from llvm_analysis.recurrence import (
+    Expression,
     Extended,
     Guards,
     Linear,
@@ -16,6 +17,7 @@ from llvm_analysis.recurrence import (
     Rec,
     Recurrences,
     Term,
+    _Extension,
     _own_range,
     format_expression,
     format_linear,
@@ -1111,3 +1113,67 @@ exit:
     assert described["not.m"] == "-1 * %m + -1"
     assert described["b"] == "{-1 * %c,+,-1}"
     assert described["b.next"] == "{-1 * %c + -1,+,-1}"
+
+
+def test_nested_merges_are_described_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A sum along a chain of merges, each of which reads the sum before it
+    through a merge of its own first, as generated serializers add up the
+    bytes of their optional fields: one description per value, not twice as
+    many for every further step."""
+    steps = 18
+    lines = ["  br label %s0", "s0:"]
+    total = "0"
+    for i in range(steps):
+        lines += [
+            f"  %b{i} = load volatile i1, ptr %p",
+            f"  br i1 %b{i}, label %t{i}, label %s{i + 1}",
+            f"t{i}:",
+            f"  br i1 %b{i}, label %u{i}, label %v{i}",
+            f"u{i}:",
+            f"  %w{i} = call i64 @put(i64 {total})",
+            f"  br label %v{i}",
+            f"v{i}:",
+            f"  %x{i} = phi i64 [ {total}, %t{i} ], [ %w{i}, %u{i} ]",
+            f"  br label %s{i + 1}",
+            f"s{i + 1}:",
+            f"  %y{i} = phi i64 [ %x{i}, %v{i} ], [ {total}, %s{i} ]",
+        ]
+        total = f"%y{i}"
+    source = "\n".join(
+        [
+            "declare i64 @put(i64)",
+            "define void @f(ptr %p, i64 %n) {",
+            "entry:",
+            *lines,
+            "  br label %loop",
+            "loop:",
+            f"  %i = phi i64 [ {total}, %s{steps} ], [ %i.next, %loop ]",
+            "  %i.next = add i64 %i, 1",
+            "  %stop = icmp eq i64 %i.next, %n",
+            "  br i1 %stop, label %exit, label %loop",
+            "exit:",
+            "  ret void",
+            "}",
+        ]
+    )
+    computed: list[Value] = []
+    compute = Recurrences._compute
+
+    def counted(
+        self: Recurrences, value: Value, extension: _Extension | None
+    ) -> Expression | None:
+        computed.append(value)
+        return compute(self, value, extension)
+
+    monkeypatch.setattr(Recurrences, "_compute", counted)
+    # Ask for the last sum only: from the first on, each would be in the cache.
+    module = parse(StringIO(source))
+    assert module is not None
+    function = module.symbols["f"]
+    assert isinstance(function, Function)
+    (loop,) = function_loops(function)
+    (counter,) = (value for value in loop.header if value.name == "i")
+    described = LoopRecurrences([loop]).of(loop.header).describe(counter)
+    assert described is not None
+    assert format_expression(described, _name) == f"{{{total},+,1}}"
+    assert len(computed) <= 6 * steps
