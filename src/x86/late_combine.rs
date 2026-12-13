@@ -1411,10 +1411,7 @@ pub fn x86_late_combine(
     function: &mut MIFunction,
     policy: &X86Policy,
 ) -> Result<(), String> {
-    let use_inc_dec = policy.optimize_for_size
-        || !policy
-            .features
-            .contains(crate::x86::gen_tables::features::TuningSlowIncDec);
+    let use_inc_dec = policy.use_inc_dec;
     crate::x86::flags_late::reuse_surviving_memory_comparisons(cx, function);
     fixup_setcc(cx, function);
     reuse_surviving_comparisons(cx, function);

@@ -257,13 +257,8 @@ impl Selector<'_> {
         input_state: ValueId,
         incdec: bool,
     ) -> Result<(ValueId, ValueId)> {
-        let use_inc_dec = self.policy.optimize_for_size
-            || !self
-                .policy
-                .features
-                .contains(crate::x86::gen_tables::features::TuningSlowIncDec);
         if incdec
-            && use_inc_dec
+            && self.policy.use_inc_dec
             && (kind == "add" || kind == "sub")
             && let Some(step) = matchers::int_constant(self.cx, value)
         {

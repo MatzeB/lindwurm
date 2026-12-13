@@ -105,12 +105,11 @@ pub fn memory_lowering_policy(policy: &X86Policy) -> MemoryLoweringPolicy {
         });
         accesses = vectors.chain(accesses).collect();
     }
-    let small = policy.optimize_for_size;
     MemoryLoweringPolicy {
         max_bytes: 512,
         accesses,
-        max_copy_stores: if small { 4 } else { 8 },
-        max_set_stores: if small { 8 } else { 16 },
+        max_copy_stores: policy.memory_inline_max_stores,
+        max_set_stores: policy.memset_inline_max_stores,
         allow_overlap: true,
         disambiguation: Some(policy.disambiguation),
     }

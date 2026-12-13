@@ -28,8 +28,13 @@ pub struct X86Policy {
     /// The registers zeroed in front of returns and tail calls, `"zero-call-used-regs"`
     /// (`x86/zero_call_used_regs.rs`): "skip" for none.
     pub zero_call_used_regs: String,
-    /// `optsize` or `minsize`: smaller store budgets for inlined memory operations.
-    pub optimize_for_size: bool,
+    /// Late combining may form INC/DEC; not on CPUs where they are slower than ADD/SUB
+    /// (`TuningSlowIncDec`), unless the function is optimized for size.
+    pub use_inc_dec: bool,
+    /// The store budgets of constant-size memory intrinsics expanded inline, LLVM's for x86 (a
+    /// copy also needs one load per store); half of it for size.
+    pub memory_inline_max_stores: usize,
+    pub memset_inline_max_stores: usize,
     /// Turn expensive integer-conditioned FP selects into conditional work; off for size.
     pub select_diamonds: bool,
     /// Divide 32-bit values by a constant whose magic number needs 33 bits, or a shift in front,
@@ -470,6 +475,8 @@ impl X86Policy {
         };
         let features = subtarget_features(&target_cpu, &tune_cpu, &feature_string)?;
         let features_fast_imm16 = features.contains(super::gen_tables::features::TuningFastImm16);
+        let use_inc_dec =
+            optsize || !features.contains(super::gen_tables::features::TuningSlowIncDec);
         let guard_wide_divisions =
             !optsize && features.contains(super::gen_tables::features::TuningSlowDivide64);
         let high_multiply_division = !optsize
@@ -482,7 +489,9 @@ impl X86Policy {
             expand_memcmp: !minsize,
             tail_calls,
             zero_call_used_regs,
-            optimize_for_size: optsize,
+            use_inc_dec,
+            memory_inline_max_stores: if optsize { 4 } else { 8 },
+            memset_inline_max_stores: if optsize { 8 } else { 16 },
             select_diamonds: !optsize,
             high_multiply_division,
             split_serial_multiply: !optsize && tune_cpu == "znver5",
@@ -725,14 +734,19 @@ pub fn object_format(triple: &str) -> ObjectFormat {
 
 impl X86Policy {
     /// The policy for a function whose every block the profile calls cold
-    /// (`FunctionProperty::Cold`): no padding, and jump tables only where `optsize` has them
-    /// (python/doc/cold_code.md).
+    /// (`FunctionProperty::Cold`): no padding, and of the choices `optsize` makes those
+    /// that were seen to save bytes there (python/doc/cold_code.md).
     pub fn cold(self) -> Self {
         Self {
             function_alignment: 1,
             loop_alignment: 1,
             small_loop_alignment: 1,
             line_runs: false,
+            guard_wide_divisions: false,
+            memory_inline_max_stores: 4,
+            memset_inline_max_stores: 8,
+            select_diamonds: false,
+            fold_call_target_loads: true,
             jump_table_density: 0.4,
             ..self
         }
