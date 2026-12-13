@@ -242,17 +242,16 @@ impl Module {
         Ok(weights)
     }
 
-    // Only fresh metadata nodes/operand slots are allocated. Inputs are existing
-    // constants, so restoring their use lists also removes every fresh edge.
+    // Only fresh metadata nodes/operand slots are allocated, so unlinking those slots restores
+    // the use lists. Saving the lists first would copy the uses of the weights' constants in the
+    // whole module for every instruction that gets a profile.
     fn with_weight_allocation<T>(
         &mut self,
         weights: &[ValueId],
         edit: impl FnOnce(&mut Self) -> Result<T, IrError>,
     ) -> Result<T, IrError> {
-        let mut uses = HashMap::default();
         for &value in weights {
             self.check_profile_weight(value)?;
-            uses.entry(value).or_insert_with(|| self.save_uses(value));
         }
         let counts = (self.metadata_nodes.len(), self.operands.len());
         let hints: Vec<_> = self
@@ -263,10 +262,12 @@ impl Module {
         let result = edit(self);
         if result.is_err() {
             self.metadata_nodes.truncate(counts.0);
-            self.operands.truncate(counts.1);
-            for (_, original) in uses {
-                self.restore_uses(original);
+            for slot in counts.1..self.operands.len() {
+                if let Some(value) = self.operands.get(slot).and_then(|operand| operand.value) {
+                    self.unlink_use(value, OperandId::new(self.id, slot));
+                }
             }
+            self.operands.truncate(counts.1);
             for (hint, discarded) in self.use_list_orders.iter_mut().zip(hints) {
                 hint.discarded = discarded;
             }
@@ -488,6 +489,25 @@ impl Module {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_edit_takes_the_new_weights_out_of_the_use_lists() {
+        let mut module = crate::llvm_parse::parse_module("define i32 @f(i32 %x) {\n %a = add i32 %x, 1\n %b = mul i32 %a, 1\n ret i32 %b\n}\n!0 = !{i32 1, i32 2}\n").unwrap();
+        let one = module.add_integer_constant(Type::Integer(32), 1).unwrap();
+        let two = module.add_integer_constant(Type::Integer(32), 2).unwrap();
+        let before = module.state_text();
+        let weights = [one, two, one];
+        let result: Result<(), IrError> = module.with_weight_allocation(&weights, |module| {
+            module.build_branch_weights(&BranchWeightProfile {
+                weights: weights.to_vec(),
+                expected: true,
+            })?;
+            assert_eq!(module.uses(one)?.count(), 5);
+            Err(IrError::InvalidMetadata)
+        });
+        assert_eq!(result, Err(IrError::InvalidMetadata));
+        assert_eq!(module.state_text(), before);
+    }
 
     #[test]
     fn final_verification_rejects_bad_profile_prefixes_and_values_with_reciprocal_links() {

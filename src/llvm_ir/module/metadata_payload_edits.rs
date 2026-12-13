@@ -153,26 +153,16 @@ impl Module {
                 self.operands.get(slot.slot()).as_ref().unwrap().value != Some(value)
             })
             .collect();
-        let detached: HashSet<_> = removed
-            .iter()
-            .copied()
-            .chain(changes.iter().map(|&(slot, _)| slot))
-            .collect();
-        let mut original_uses = HashMap::default();
-        for value in detached
-            .iter()
-            .filter_map(|slot| self.operands.get(slot.slot()).as_ref().unwrap().value)
-            .chain(changes.iter().map(|&(_, value)| value))
-        {
-            original_uses
-                .entry(value)
-                .or_insert_with(|| self.save_uses(value));
-        }
         let changed = original.distinct != distinct
             || original.data.as_ref() != Some(&data)
             || !changes.is_empty();
-        for &value in original_uses.keys() {
-            self.retain_uses(value, |slot| !detached.contains(slot));
+        // A failed edit relinks these instead of restoring saved use lists: that of a small
+        // constant holds its uses in the whole module.
+        let mut unlinked = Vec::new();
+        for &slot in removed.iter().chain(changes.iter().map(|(slot, _)| slot)) {
+            if let Some(value) = self.operands.get(slot.slot()).as_ref().unwrap().value {
+                unlinked.extend(self.unlink_use_logged(value, slot));
+            }
         }
         for slot in removed {
             self.operands.set(slot.slot(), None);
@@ -220,11 +210,14 @@ impl Module {
         })();
         if let Err(error) = validation {
             self.metadata_nodes[id.slot()] = original;
+            for &(slot, value) in &changes {
+                self.unlink_use(value, slot);
+            }
             for (slot, operand) in original_operands {
                 self.operands.set(slot.slot(), Some(operand));
             }
-            for (_, uses) in original_uses {
-                self.restore_uses(uses);
+            for removed in unlinked.into_iter().rev() {
+                self.relink_use(removed);
             }
             return Err(error);
         }
