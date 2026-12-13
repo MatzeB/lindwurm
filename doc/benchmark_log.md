@@ -165,7 +165,10 @@ In the second window 12 of the 14 selected rows rose in cycles.
 Richards, json_loads, JPEG decode and zstd decompression all rose
 by more than 2%. Richards and zstd had recorded sibling disturbance.
 The Richards placement ranges separate, with a particularly wide base
-range. Puzzle's loss tracks extra instructions. iobuf-ref was slower
+range. In a follow-up the fastest base placement took about 13% fewer
+cycles than the other base placements, with fewer empty front-end dispatch
+slots and fewer loads dispatched. The counters did not isolate a cause
+that supports a dispatch-header placement rule. Puzzle's loss tracks extra instructions. iobuf-ref was slower
 at each of eight placements without observed sibling disturbance,
 despite executing fewer instructions. The hottest byte-writing loop
 has identical machine code at a different address. Another hot loop
