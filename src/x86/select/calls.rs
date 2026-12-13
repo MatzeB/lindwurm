@@ -167,7 +167,6 @@ impl Selector<'_> {
                 self.data,
                 &self.layout,
                 call,
-                plan.and_then(|plan| plan.argument_types.get(&call)),
                 view,
                 result,
                 tail,
@@ -966,6 +965,31 @@ impl Selector<'_> {
     }
 }
 
+/// The types a call passes its arguments as. An operand has its type but for an extended narrow
+/// integer, which is 32 bits wide by then: that one has its parameter's type, as preserve_none
+/// chooses registers by width.
+fn call_argument_types(
+    cx: &crate::mir::Context,
+    call: OperationId,
+    view: &matchers::CallView<'_>,
+) -> Vec<LlvmType> {
+    let mut types: Vec<LlvmType> = matchers::call_arguments(cx, call)
+        .iter()
+        .map(|&argument| matchers::value_type(cx, argument))
+        .collect();
+    if let Type::Llvm(text) = view.function_type
+        && let LlvmType::Function { parameters, .. } = LlvmType::from_mir_text(text)
+    {
+        // A variadic call has more arguments than parameters.
+        for (ty, parameter) in types.iter_mut().zip(parameters) {
+            if matches!(parameter, LlvmType::Integer(..32)) && matches!(ty, LlvmType::Integer(_)) {
+                *ty = parameter;
+            }
+        }
+    }
+    types
+}
+
 /// The calling convention selection decides from a call's types where the ABI plan has none
 /// (Python `_call_convention` without a plan); with `tail` one that returns in RAX what a call
 /// forwarding our sret pointer returns. `vector_bits` is the widest vector register the
@@ -976,20 +1000,12 @@ pub(crate) fn decided_call_convention(
     data: Option<&crate::llvm_ir::Module>,
     layout: &crate::llvm_ir::DataLayout,
     call: OperationId,
-    argument_types: Option<&Vec<LlvmType>>,
     view: &matchers::CallView<'_>,
     result: &LlvmType,
     tail: bool,
     vector_bits: u32,
 ) -> Result<crate::x86::abi::CallingConvention> {
-    // `argument_types` are the ones before the ABI extended the arguments.
-    let types: Vec<LlvmType> = match argument_types {
-        Some(types) => types.clone(),
-        None => matchers::call_arguments(cx, call)
-            .iter()
-            .map(|&a| matchers::value_type(cx, a))
-            .collect(),
-    };
+    let types = call_argument_types(cx, call, view);
     let convention = view.calling_convention as u16;
     crate::x86::abi::convention_rules(convention, true)?;
     let variadic = match view.function_type {

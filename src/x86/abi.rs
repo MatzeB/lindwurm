@@ -641,9 +641,6 @@ pub struct AbiPlan {
     /// What every call and invoke with such an argument has to extend, by argument; `calls` has
     /// only those whose registers are planned here.
     pub argument_extensions: Vec<(OperationId, Vec<Option<Extension>>)>,
-    /// The types such a call passes its arguments as: extending widens the operand, and
-    /// preserve_none chooses registers by the width before that.
-    pub argument_types: HashMap<OperationId, Vec<LlvmType>>,
     /// What the result of a call or invoke promises.
     pub result_extensions: HashMap<OperationId, Extension>,
     /// Whether materialization ran; individual boundaries may remain generic.
@@ -1031,8 +1028,6 @@ pub fn plan_x86_abi(module: &mut Module, index: usize) -> Result<(), String> {
                 .collect::<Result<_, _>>()?;
             if extensions.iter().any(Option::is_some) {
                 plan.argument_extensions.push((operation, extensions));
-                plan.argument_types
-                    .insert(operation, argument_types.clone());
             }
             if let Some(extension) = return_extension(&result, &return_attribute_names, darwin)? {
                 plan.result_extensions.insert(operation, extension);
