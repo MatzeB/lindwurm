@@ -7,7 +7,15 @@ import pytest
 from llvm_ir.function import Function
 from llvm_parse.parser import parse
 from x86.gen.features import X86Feature
-from x86.policy import UnsupportedAttributeError, X86Policy, x86_policy
+from x86.isel.vector import zmm_registers
+from x86.policy import (
+    _HANDLED,
+    _KNOWN_GAPS,
+    _NO_EFFECT,
+    UnsupportedAttributeError,
+    X86Policy,
+    x86_policy,
+)
 
 
 def _function(header: str, groups: str = "") -> Function:
@@ -67,6 +75,7 @@ def test_attributes_asking_for_other_code_are_refused() -> None:
         '"probe-stack"="inline-asm"',
         "alignstack(16)",
         "noimplicitfloat",
+        '"future-unknown-attribute"',
     ):
         function = _function("#0", f"attributes #0 = {{ {attributes} }}\n")
         with pytest.raises(UnsupportedAttributeError, match="unsupported"):
@@ -74,7 +83,113 @@ def test_attributes_asking_for_other_code_are_refused() -> None:
 
 
 def _features(attributes: str) -> X86Policy:
+    if not attributes:
+        return x86_policy(_function(""))
     return x86_policy(_function("#0", f"attributes #0 = {{ {attributes} }}\n"))
+
+
+@pytest.mark.parametrize("name", sorted(_NO_EFFECT))
+def test_no_effect_attribute_does_not_change_policy(name: str) -> None:
+    # Exercise the complete spelling allowlist, including legacy strings.
+    assert _features(f'"{name}"') == _features("")
+
+
+@pytest.mark.parametrize("name", sorted(_HANDLED | _KNOWN_GAPS))
+def test_checked_attribute_spelling_is_accepted(name: str) -> None:
+    values = {
+        "disable-tail-calls": "false",
+        "frame-pointer": "none",
+        "no-jump-tables": "false",
+        "prefer-vector-width": "256",
+        "zero-call-used-regs": "skip",
+    }
+    argument = f'="{values[name]}"' if name in values else ""
+    _features(f'"{name}"{argument}')
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "alignstack",
+        "allow_direct_access_in_hot_patch_function",
+        "convergent",
+        "denormal-fp-math",
+        "denormal-fp-math-f32",
+        "denormal_fpenv",
+        "fentry-call",
+        "fn_ret_thunk_extern",
+        "function-instrument",
+        "indirect-tls-seg-refs",
+        "loader-replaceable",
+        "marked_for_windows_hot_patching",
+        "nocf_check",
+        "noimplicitfloat",
+        "no-realign-stack",
+        "no-stack-arg-probe",
+        "no_callee_saved_registers",
+        "no_caller_saved_registers",
+        "patchable-function",
+        "patchable-function-entry",
+        "patchable-function-entry-section",
+        "patchable-function-prefix",
+        "preallocated",
+        "probe-stack",
+        "reciprocal-estimates",
+        "safeseh",
+        "safestack",
+        "sanitize_address",
+        "sanitize_hwaddress",
+        "sanitize_memory",
+        "sanitize_thread",
+        "sanitize_type",
+        "speculative_load_hardening",
+        "split-stack",
+        "stack-probe-size",
+        "stackrealign",
+        "tail-pad-to-size",
+        "tail-pad-value",
+        "trap-func-name",
+        "use-soft-float",
+        "warn-stack-size",
+        "xray-ignore-loops",
+        "xray-instruction-threshold",
+        "xray-log-args",
+        "xray-skip-entry",
+        "xray-skip-exit",
+    ],
+)
+def test_unsupported_codegen_attribute_stays_refused(name: str) -> None:
+    with pytest.raises(UnsupportedAttributeError, match="unsupported function"):
+        _features(f'"{name}"')
+
+
+def test_clang_fbgemm_attributes() -> None:
+    assert _features(
+        'nobuiltin "sample-profile-suffix-elision-policy"="selected"'
+    ) == _features("")
+
+
+@pytest.mark.parametrize(
+    ("cpu", "features", "prefer", "required", "enabled"),
+    (
+        ("znver5", "", "256", "256", False),
+        ("znver5", "", "128", "512", True),
+        ("znver5", "", "256", None, True),
+        ("skylake-avx512", "", "512", "0", True),
+        ("skylake-avx512", "-avx512vl", "256", "0", True),
+        ("haswell", "", "512", "512", False),
+    ),
+)
+def test_explicit_preferred_vector_width(
+    cpu: str, features: str, prefer: str, required: str | None, enabled: bool
+) -> None:
+    attributes = (
+        f'"target-cpu"="{cpu}" "target-features"="{features}" '
+        f'"prefer-vector-width"="{prefer}"'
+    )
+    if required is not None:
+        attributes += f' "min-legal-vector-width"="{required}"'
+    assert zmm_registers(_features(attributes)) is enabled
 
 
 def test_tuning_follows_llvm() -> None:

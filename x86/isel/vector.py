@@ -48,7 +48,11 @@ def zmm_registers(policy: X86Policy) -> bool:
     return X86Feature.FeatureAVX512 in features and (
         policy.min_legal_vector_width > 256
         or X86Feature.FeatureVLX not in features
-        or X86Feature.TuningPrefer256Bit not in features
+        or (
+            policy.prefer_vector_width >= 512
+            if policy.prefer_vector_width
+            else X86Feature.TuningPrefer256Bit not in features
+        )
     )
 
 

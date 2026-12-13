@@ -76,6 +76,7 @@ class X86Policy:
     tune_cpu: str = "generic"
     features: X86Feature = BASELINE_FEATURES
     min_legal_vector_width: int = 0
+    prefer_vector_width: int = 0
     # Bytes to align the function to, and its hot loop blocks (block layout
     # decides which ones); 1 aligns nothing.
     function_alignment: int = 16
@@ -267,11 +268,13 @@ _HANDLED = frozenset(
         "tune-cpu",
         "target-features",
         "min-legal-vector-width",
+        "prefer-vector-width",
         "optsize",
         "minsize",
         "no-jump-tables",
         # Unwind tables (doc/x86_unwind.md), whichever kind it asks for.
         "uwtable",
+        "nounwind",
         "naked",
         # The floating-point environment may change: llvm.set.rounding is
         # selected, and llvm2mir refuses the operations that assume the
@@ -284,6 +287,13 @@ _HANDLED = frozenset(
         # -fno-builtin, `no-builtin-NAME` for one function
         # (`builtin_disabled()` in isel/calls.py).
         "no-builtins",
+        # Callee attributes consumed at call sites by builtin recognition,
+        # GOT call selection and the abnormal-edge model, respectively.
+        "nobuiltin",
+        "nonlazybind",
+        "returns_twice",
+        # Frames already leave the red zone unused.
+        "noredzone",
         # Registers zeroed before returning (x86/zero_call_used_regs.py).
         "zero-call-used-regs",
     )
@@ -295,7 +305,6 @@ _HANDLED_PREFIXES = ("no-builtin-",)
 _NO_EFFECT = frozenset(
     (
         # Facts the optimizer established or the frontend promises.
-        "nounwind",
         "memory",
         "mustprogress",
         "nofree",
@@ -304,18 +313,80 @@ _NO_EFFECT = frozenset(
         "norecurse",
         "noreturn",
         "nocallback",
-        "nomerge",
         "speculatable",
         "cold",
         "hot",
         "noinline",
         "alwaysinline",
         "inlinehint",
-        "optnone",
         "local_unnamed_addr",
+        "null_pointer_is_valid",
+        "nocreateundeforpoison",
+        "nodivergencesource",
+        # Inlining, outlining and interprocedural contracts. Lindwurm does
+        # not run an inliner or outliner or rename functions.
+        "flatten",
+        "builtin",
+        "noduplicate",
+        "noipa",
+        "nooutline",
+        "inline-max-stacksize",
+        "no-inline-line-tables",
+        "sample-profile-suffix-elision-policy",
+        "profile-checksum-mismatch",
+        "profile-sample-accurate",
+        "use-sample-profile",
+        "thinlto-internalize",
+        "fmv-features",
+        "optdebug",
+        "optforfuzzing",
+        "noprofile",
+        "skipprofile",
+        # Coroutines, diagnostics, profiling and frontend annotations that
+        # are handled in IR before the x86 backend runs.
+        "coro_elide_safe",
+        "coro_only_destroy_when_complete",
+        "presplitcoroutine",
+        "cfi-canonical-jump-table",
+        "device-init",
+        "dontcall-error",
+        "dontcall-warn",
+        "instcombine-no-verify-fixpoint",
+        "instrument-function-entry",
+        "instrument-function-entry-inlined",
+        "instrument-function-exit",
+        "instrument-function-exit-inlined",
+        "memprof",
+        "modular-format",
+        "kernel",
+        "no_openmp",
+        "no_openmp_constructs",
+        "no_openmp_routines",
+        "objc_arc_inert",
+        "sycl-module-id",
+        "thunk",
+        # Interface for GC rewriting and section names for global variables.
+        "gc-leaf-function",
+        "guard_nocf",
+        "instrument",
+        "jumptable",
+        "bss-section",
+        "data-section",
+        "relro-section",
+        "rodata-section",
         # Sanitizer passes run before the backend, which introduces no
-        # sanitizer instrumentation of its own.
+        # sanitizer instrumentation of its own. Attributes that also
+        # affect native frames are refused (see doc/x86_attributes.md).
         "disable_sanitizer_instrumentation",
+        "no_sanitize_thread",
+        "nosanitize_bounds",
+        "nosanitize_coverage",
+        "sanitize_alloc_token",
+        "sanitize_memtag",
+        "sanitize_numerical_stability",
+        "sanitize_realtime",
+        "sanitize_realtime_blocking",
+        "sanitize_thread_no_checking_at_run_time",
         # What an allocator is and returns, for the optimizer
         # (doc/memory_disambiguation.md, "Allocation attributes"): the
         # size of the block, from C's alloc_size (jemalloc's je_malloc);
@@ -327,6 +398,7 @@ _NO_EFFECT = frozenset(
         "allocsize",
         "allockind",
         "alloc-family",
+        "alloc-variant-zeroed",
         # Permissions about floating point.
         "no-trapping-math",
         "no-infs-fp-math",
@@ -342,11 +414,78 @@ _NO_EFFECT = frozenset(
         "sspreq",
         "nossp",
         "stack-protector-buffer-size",
+        # Specific to other targets. These do not request x86 code.
+        "aarch64-jump-table-hardening",
+        "aarch64_in_za",
+        "aarch64_in_zt0",
+        "aarch64_inout_za",
+        "aarch64_inout_zt0",
+        "aarch64_new_za",
+        "aarch64_new_zt0",
+        "aarch64_out_za",
+        "aarch64_out_zt0",
+        "aarch64_preserves_za",
+        "aarch64_preserves_zt0",
+        "aarch64_pstate_sm_body",
+        "aarch64_pstate_sm_compatible",
+        "aarch64_pstate_sm_enabled",
+        "aarch64_za_state_agnostic",
+        "amdgpu-cluster-dims",
+        "amdgpu-expand-waitcnt-profiling",
+        "amdgpu-flat-work-group-size",
+        "amdgpu-ieee",
+        "amdgpu-max-num-workgroups",
+        "amdgpu-num-sgpr",
+        "amdgpu-num-vgpr",
+        "amdgpu-waves-per-eu",
+        "backchain",
+        "bpf_fastcall",
+        "branch-protection-pauth-lr",
+        "branch-target-enforcement",
+        "cmse_nonsecure_call",
+        "cmse_nonsecure_entry",
+        "enable-maximal-reconvergence",
+        "guarded-control-stack",
+        "hlsl.shader",
+        "hw-shadow-stack",
+        "hybrid_patchable",
+        # X86 interrupt handlers are denoted by a calling convention.
+        "interrupt",
+        "long-call",
+        "micromips",
+        "mips16",
+        "mnop-mcount",
+        "mrecord-mcount",
+        "no-prototype",
+        "nomicromips",
+        "nomips16",
+        "nvvm.maxclusterrank",
+        "nvvm.maxntid",
+        "nvvm.minctasm",
+        "packed-stack",
+        "ptrauth-auth-traps",
+        "ptrauth-calls",
+        "ptrauth-indirect-gotos",
+        "ptrauth-returns",
+        "save-fp",
+        "save-reg-params",
+        "shadowcallstack",
+        "short-call",
+        "sign-return-address",
+        "sign-return-address-key",
+        "signal",
+        "toc-data",
+        "uniform-work-group-size",
+        "vscale_range",
+        "wasm-export-name",
+        "wasm-import-module",
+        "wasm-import-name",
+        "zos-ppa1-name",
     )
 )
-# Accepted although we do not honor them, because every function clang
-# compiles for Linux carries them. Each is a gap to close.
-_KNOWN_GAPS: frozenset[str] = frozenset()
+# Historically accepted. The machine passes do not yet preserve the source
+# call sites for nomerge or honor optnone's request to skip optimization.
+_KNOWN_GAPS = frozenset(("nomerge", "optnone"))
 
 
 def check_attributes(function: Function) -> None:
@@ -483,6 +622,7 @@ POLICY_ATTRIBUTES = frozenset(
         "tune-cpu",
         "target-features",
         "min-legal-vector-width",
+        "prefer-vector-width",
         "optsize",
         "minsize",
         "uwtable",
@@ -584,7 +724,8 @@ def policy_from_attributes(
     target_cpu = "generic"
     tune_cpu: str | None = None
     feature_string = ""
-    min_legal_vector_width = 0
+    min_legal_vector_width: int | None = None
+    prefer_vector_width = 0
     optimize_for_size = False
     minimum_size = False
     jump_tables = True
@@ -616,6 +757,11 @@ def policy_from_attributes(
         ):
             if attribute.argument.isascii() and attribute.argument.isdecimal():
                 min_legal_vector_width = int(attribute.argument)
+        elif attribute.name == "prefer-vector-width" and isinstance(
+            attribute.argument, str
+        ):
+            if attribute.argument.isascii() and attribute.argument.isdecimal():
+                prefer_vector_width = int(attribute.argument)
         elif attribute.name in ("optsize", "minsize"):
             optimize_for_size = True
             minimum_size = minimum_size or attribute.name == "minsize"
@@ -646,6 +792,10 @@ def policy_from_attributes(
     if tune_cpu is None:
         tune_cpu = "generic" if target_cpu == "x86-64" else target_cpu
     features = subtarget_features(target_cpu, tune_cpu, feature_string)
+    if min_legal_vector_width is None:
+        # For an explicit preference, match LLVM's assumption that 512-bit
+        # values may already be present when the IR gives no required width.
+        min_legal_vector_width = 512 if prefer_vector_width else 0
     function_alignment, loop_alignment = _ALIGNMENT_BY_CPU.get(
         tune_cpu, _DEFAULT_ALIGNMENT
     )
@@ -673,6 +823,7 @@ def policy_from_attributes(
         tune_cpu=tune_cpu,
         features=features,
         min_legal_vector_width=min_legal_vector_width,
+        prefer_vector_width=prefer_vector_width,
         function_alignment=function_alignment,
         loop_alignment=loop_alignment,
         small_loop_alignment=small_loop_alignment,

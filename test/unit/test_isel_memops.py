@@ -495,19 +495,24 @@ def test_shared_copy_widths_respect_features_and_each_unaligned_tuning(
     assert [access.size for _, access in chunks] == widths
 
 
-@pytest.mark.parametrize(
-    "attribute,name",
-    [
-        ("noimplicitfloat", "noimplicitfloat"),
-        ('"prefer-vector-width"="128"', "prefer-vector-width"),
-    ],
-)
-def test_unimplemented_copy_attribute_contracts_are_rejected(
-    attribute: str, name: str
-) -> None:
-    function = _function(_module(f"define void @f() {attribute} {{ ret void }}"))
-    with pytest.raises(UnsupportedAttributeError, match=name):
+def test_unimplemented_copy_attribute_contract_is_rejected() -> None:
+    function = _function(_module("define void @f() noimplicitfloat { ret void }"))
+    with pytest.raises(UnsupportedAttributeError, match="noimplicitfloat"):
         x86_policy(function)
+
+
+@pytest.mark.parametrize(("preference", "widths"), ((128, [16, 16]), (256, [32])))
+def test_preferred_vector_width_on_copies(preference: int, widths: list[int]) -> None:
+    function = _function(
+        _module(
+            'define void @f() "target-features"="+avx2" '
+            f'"prefer-vector-width"="{preference}" {{ ret void }}'
+        )
+    )
+    policy = memory_lowering_policy(x86_policy(function))
+    chunks = plan_memory_accesses(32, 16, 16, policy, policy.max_copy_stores)
+    assert chunks is not None
+    assert [access.size for _, access in chunks] == widths
 
 
 @pytest.mark.parametrize("kind,limit", [("memcpy", 8), ("memmove", 8), ("memset", 16)])
