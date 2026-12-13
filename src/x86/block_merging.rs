@@ -33,7 +33,9 @@ use crate::bytes::{ByteStrExt, ByteString};
 use crate::graph::branch_probability::probabilities_from_weights;
 use crate::hash::{HashMap, HashSet};
 
-use crate::ir::{BlockId, EdgeId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
+use crate::ir::{
+    BlockId, EdgeId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer,
+};
 use crate::mir::emitted_blocks::never_reached;
 use crate::mir::generic::GenericOp;
 use crate::mir::{
@@ -108,7 +110,7 @@ fn argument_type(cx: &Context, value: ValueId) -> Type {
     ty
 }
 
-fn local(cx: &Context, use_: crate::ir::OperandId, block: BlockId) -> bool {
+fn local(cx: &Context, use_: OperandId, block: BlockId) -> bool {
     match cx.operand(use_).owner {
         OperandOwner::Edge(edge) => cx.edge(edge).source == block,
         OperandOwner::Operation(owner) => cx.operation(owner).block == Some(block),
@@ -228,10 +230,107 @@ fn any_bits(cx: &Context, value: ValueId) -> bool {
         && assigned_register(cx, value).is_none()
 }
 
+/// Whether matched frame stores can use either private stack object: `a` and `b`, their results in
+/// blocks `left` and `right`, are the contents of two objects at one place in the frame.
+fn same_colored_stack_result(
+    cx: &Context,
+    function: &MIFunction,
+    a: ValueId,
+    b: ValueId,
+    left: BlockId,
+    right: BlockId,
+) -> bool {
+    let (Type::StackContents(first), Type::StackContents(second)) =
+        (&cx.value(a).ty, &cx.value(b).ty)
+    else {
+        return false;
+    };
+    if !function
+        .properties
+        .contains(&FunctionProperty::FrameLowered)
+    {
+        return false;
+    }
+    let object = |name: &ByteString| {
+        function
+            .stack_objects
+            .iter()
+            .find(|object| object.name == *name)
+            .expect("a stack object")
+    };
+    let (x, y) = (object(first), object(second));
+    let read_in = |value: ValueId, block: BlockId| {
+        cx.value(value).uses().iter().all(|&use_| {
+            matches!(cx.operand(use_).owner, OperandOwner::Operation(owner)
+                if cx.operation(owner).block == Some(block))
+        })
+    };
+    // At this point the paired instructions' concrete memory operands already match. No use may
+    // take either logical slot version outside its block.
+    x.does_not_escape
+        && y.does_not_escape
+        && x.offset.is_some()
+        && x.offset == y.offset
+        && x.size_bytes == y.size_bytes
+        && read_in(a, left)
+        && read_in(b, right)
+}
+
+/// Check that the stack objects of `a` and `b` correspond one to one over the whole matched
+/// suffix `xs` and `ys`, including what is live into it and what the edges out pass.
+fn slot_mapping_agrees(
+    cx: &Context,
+    a: BlockId,
+    b: BlockId,
+    xs: &[OperationId],
+    ys: &[OperationId],
+) -> bool {
+    let passed = |operands: &[OperandId]| -> Vec<Option<ValueId>> {
+        operands.iter().map(|&o| cx.operand(o).value).collect()
+    };
+    let values = |block: BlockId, operations: &[OperationId]| {
+        let mut values: Vec<Option<ValueId>> = Vec::new();
+        for &operation in operations {
+            let operation = cx.operation(operation);
+            values.extend(operation.results().iter().copied().map(Some));
+            values.extend(passed(operation.operands()));
+        }
+        for &edge in cx.block(block).outgoing() {
+            values.extend(passed(cx.edge(edge).operands()));
+        }
+        values
+    };
+    let (of_a, of_b) = (values(a, xs), values(b, ys));
+    assert_eq!(of_a.len(), of_b.len());
+    let mut left: HashMap<&ByteString, &ByteString> = HashMap::default();
+    let mut right: HashMap<&ByteString, &ByteString> = HashMap::default();
+    for (x, y) in of_a.into_iter().zip(of_b) {
+        let (Some(x), Some(y)) = (x, y) else { continue };
+        let Type::StackContents(first) = &cx.value(x).ty else {
+            continue;
+        };
+        let Type::StackContents(second) = &cx.value(y).ty else {
+            return false;
+        };
+        if *left.entry(first).or_insert(second) != second
+            || *right.entry(second).or_insert(first) != first
+        {
+            return false;
+        }
+    }
+    true
+}
+
 /// What the last `count` operations of `a` and its edges out read from outside them, each mapped
 /// to what those of `b` read in its place; if the two do not emit the same, the number of
 /// operations behind the last pair that differs, which may still agree.
-fn match_tails(cx: &Context, a: BlockId, b: BlockId, count: usize) -> Result<Outside, usize> {
+fn match_tails(
+    cx: &Context,
+    function: &MIFunction,
+    a: BlockId,
+    b: BlockId,
+    count: usize,
+) -> Result<Outside, usize> {
     let mut matching = Matching {
         cx,
         positions_a: HashMap::default(),
@@ -241,6 +340,7 @@ fn match_tails(cx: &Context, a: BlockId, b: BlockId, count: usize) -> Result<Out
     let (ops_a, ops_b) = (cx.block(a).operations(), cx.block(b).operations());
     let xs = &ops_a[ops_a.len() - count..];
     let ys = &ops_b[ops_b.len() - count..];
+    let mut colored = false;
     for (index, (&x, &y)) in xs.iter().zip(ys).enumerate() {
         let differs = Err(count - index - 1);
         if cx.opcode(x) != cx.opcode(y) || !same_properties(cx, x, y) {
@@ -257,7 +357,10 @@ fn match_tails(cx: &Context, a: BlockId, b: BlockId, count: usize) -> Result<Out
         }
         for (number, (&r, &s)) in x.results().iter().zip(y.results()).enumerate() {
             if cx.value(r).ty != cx.value(s).ty {
-                return differs;
+                if !same_colored_stack_result(cx, function, r, s, a, b) {
+                    return differs;
+                }
+                colored = true;
             }
             matching.positions_a.insert(r, (index, number));
             matching.positions_b.insert(s, (index, number));
@@ -275,17 +378,20 @@ fn match_tails(cx: &Context, a: BlockId, b: BlockId, count: usize) -> Result<Out
             }
         }
     }
+    if colored && !slot_mapping_agrees(cx, a, b, xs, ys) {
+        return Err(0);
+    }
     Ok(matching.outside)
 }
 
 /// What `a` reads from outside, its arguments included, each mapped to what `b` reads in its
 /// place; None if the two do not emit the same.
-fn match_blocks(cx: &Context, a: BlockId, b: BlockId) -> Option<Outside> {
+fn match_blocks(cx: &Context, function: &MIFunction, a: BlockId, b: BlockId) -> Option<Outside> {
     let count = cx.block(a).operations().len();
     if count != cx.block(b).operations().len() {
         return None;
     }
-    match_tails(cx, a, b, count).ok()
+    match_tails(cx, function, a, b, count).ok()
 }
 
 fn is_argument_of(cx: &Context, value: ValueId, block: BlockId) -> bool {
@@ -551,7 +657,13 @@ fn tail_signature(cx: &Context, block: BlockId, minimum: usize) -> Option<Vec<Si
 
 /// How many operations at the ends of `a` and `b` can be one block: 0, or those of at least
 /// `minimum` instructions.
-fn common_tail(cx: &Context, a: BlockId, b: BlockId, minimum: usize) -> usize {
+fn common_tail(
+    cx: &Context,
+    function: &MIFunction,
+    a: BlockId,
+    b: BlockId,
+    minimum: usize,
+) -> usize {
     let (ops_a, ops_b) = (cx.block(a).operations(), cx.block(b).operations());
     let mut count = ops_a
         .iter()
@@ -561,7 +673,7 @@ fn common_tail(cx: &Context, a: BlockId, b: BlockId, minimum: usize) -> usize {
         .count();
     let mut outside = None;
     while count != 0 {
-        match match_tails(cx, a, b, count) {
+        match match_tails(cx, function, a, b, count) {
             Ok(matched) => {
                 outside = Some(matched);
                 break;
@@ -751,7 +863,7 @@ fn share_tails<S: PartialEq + Clone, E: FnOnce(&Context, &MIFunction) -> HashMap
                 if visits[&block] > rare {
                     continue;
                 }
-                let count = common_tail(cx, keeper, block, tails.minimum);
+                let count = common_tail(cx, function, keeper, block, tails.minimum);
                 if count < best || count == 0 {
                     continue;
                 }
@@ -821,7 +933,8 @@ fn share_tails<S: PartialEq + Clone, E: FnOnce(&Context, &MIFunction) -> HashMap
                 } else {
                     block
                 };
-                let mut outside = match_blocks(cx, keeper, block).expect("the tails match");
+                let mut outside =
+                    match_blocks(cx, function, keeper, block).expect("the tails match");
                 let unread =
                     unread_arguments(cx, keeper, block, &outside).expect("the arguments pair up");
                 for (argument, partner) in unread {
@@ -931,7 +1044,7 @@ fn merge_whole_blocks<S: PartialEq, E: FnOnce(&Context, &MIFunction) -> HashMap<
             for block in group {
                 let mut merged = false;
                 for &keeper in &kept {
-                    let Some(mut outside) = match_blocks(cx, keeper, block) else {
+                    let Some(mut outside) = match_blocks(cx, function, keeper, block) else {
                         continue;
                     };
                     let Some(unread) = unread_arguments(cx, keeper, block, &outside) else {
