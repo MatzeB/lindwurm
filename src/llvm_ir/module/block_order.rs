@@ -70,7 +70,13 @@ impl Module {
             .position(|&id| id == anchor)
             .ok_or(IrError::BrokenLink)?;
         order.insert(position, block);
-        self.set_block_order(function, &order)
+        if self.function(function)?.blocks().first() != order.first() {
+            return self.set_block_order(function, &order);
+        }
+        // Behind the same entry, with the same blocks: nothing to check.
+        self.discard_use_list_orders();
+        self.functions[function.slot()].as_mut().unwrap().blocks = order;
+        Ok(())
     }
 
     /// Move a block to the end of its function's layout.

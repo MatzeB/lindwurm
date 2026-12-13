@@ -91,7 +91,6 @@ pub use module::AlignmentQueryError;
 pub use module::BlockAddressTargets;
 pub use module::BlockClone;
 pub use module::BranchWeightProfile;
-pub use module::CycleLoops;
 pub use module::FunctionEntryProfile;
 pub use module::MAX_ALIGNMENT;
 pub use module::NoAliasScopeConflict;
@@ -126,6 +125,7 @@ pub use module::{
     ValueUse, Visibility,
 };
 pub use module::{AssumeFact, AssumeStringAttribute};
+pub use module::{CycleLoops, KeptGraph};
 pub use module::{LandingPadSplit, PhiIncomingEdge};
 pub use module::{MetadataClass, MetadataUse, MetadataUseOwner};
 pub use module::{PointerDereferenceability, PointerQueryError};

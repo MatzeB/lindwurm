@@ -112,7 +112,7 @@ pub use alignment_queries::AlignmentQueryError;
 pub use assumptions::{AssumeFact, AssumeStringAttribute};
 pub use block_cloning::{BlockClone, RegionClone};
 pub use call_immediates::ScalarConstantFold;
-pub use cfg_queries::{ControlFlowGraph, HeldGraph};
+pub use cfg_queries::{ControlFlowGraph, HeldGraph, KeptGraph};
 pub use constant_queries::ArrayConstantForm;
 pub use convergence::ConvergenceControlKind;
 pub use cycle_queries::{Cycle, CycleInfo};

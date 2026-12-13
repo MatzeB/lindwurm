@@ -1,5 +1,6 @@
 //! Loop preparation through grouped predecessor splitting.
-use crate::llvm_ir::{BlockId, IrError, Module, Opcode};
+use crate::hash::HashSet;
+use crate::llvm_ir::{BlockId, IrError, Module, Opcode, OperandOwner};
 
 struct SplitGroup {
     destination: BlockId,
@@ -34,51 +35,98 @@ pub fn simplify_loop(
     let Some(natural) = loops.loop_for_header(header)? else {
         return Ok(None);
     };
-    let cfg = loops.control_flow_graph();
-    let mut outside = Vec::new();
-    let mut inside = Vec::new();
-    for &predecessor in natural.outside_predecessors() {
-        if !outside.contains(&predecessor) {
-            outside.push(predecessor);
+    let blocks = natural.blocks().to_vec();
+    let added = simplify_loop_of(module, header, &blocks)?;
+    crate::llvm_transform::verify_between_passes(module)?;
+    Ok(added)
+}
+
+/// The sources of the edges into `block`, one per edge.
+fn edge_sources(module: &Module, block: BlockId) -> Result<Vec<BlockId>, IrError> {
+    let mut sources = Vec::new();
+    for use_ in module.value_uses(module.block(block)?.value)? {
+        if let OperandOwner::Instruction(user) = use_.owner {
+            let user = module.instruction(user)?;
+            if user.opcode.is_terminator() {
+                sources.push(user.parent);
+            }
         }
     }
-    for &predecessor in natural.backedge_sources() {
-        if !inside.contains(&predecessor) {
-            inside.push(predecessor);
+    Ok(sources)
+}
+
+/// [`simplify_loop`] for the loop of `header` with these `blocks`, in function order. Only they,
+/// the exits and the edges into those and the header are looked at: finding the loops of the
+/// function again for each would take time quadratic in a function with many loops.
+pub(super) fn simplify_loop_of(
+    module: &mut Module,
+    header: BlockId,
+    blocks: &[BlockId],
+) -> Result<Option<Vec<BlockId>>, IrError> {
+    let members: HashSet<BlockId> = blocks.iter().copied().collect();
+    let distinct = |sources: &[BlockId], inside: bool| {
+        let mut found = Vec::new();
+        for &source in sources {
+            if members.contains(&source) == inside && !found.contains(&source) {
+                found.push(source);
+            }
         }
-    }
+        found
+    };
+    let entering = edge_sources(module, header)?;
+    let outside = distinct(&entering, false);
+    let inside = distinct(&entering, true);
     if outside.is_empty() || inside.is_empty() {
         return Ok(None);
     }
+    let has_preheader = match outside[..] {
+        [source] => {
+            let terminator = *module
+                .block(source)?
+                .instructions()
+                .last()
+                .ok_or(IrError::BrokenLink)?;
+            module.successors(source)? == [header]
+                && matches!(
+                    module.instruction(terminator)?.opcode,
+                    Opcode::Br | Opcode::Switch | Opcode::IndirectBr
+                )
+        }
+        _ => false,
+    };
+    let backedges = entering.iter().filter(|&b| members.contains(b)).count();
+    let mut exits = Vec::new();
+    let mut seen = HashSet::default();
+    for &block in blocks {
+        for target in module.successors(block)? {
+            if !members.contains(&target) && seen.insert(target) {
+                exits.push(target);
+            }
+        }
+    }
     let mut plans = Vec::new();
-    if natural.preheader().is_none() {
+    if !has_preheader {
         plans.push(SplitGroup {
             destination: header,
             sources: outside,
             latch: false,
         });
     }
-    if natural.latch().is_none() {
+    if backedges != 1 {
         plans.push(SplitGroup {
             destination: header,
             sources: inside,
             latch: true,
         });
     }
-    for &exit in natural.exit_blocks() {
-        let predecessors = cfg.predecessors(exit)?;
-        if predecessors.iter().all(|&b| natural.contains(b)) {
+    for exit in exits {
+        let predecessors = edge_sources(module, exit)?;
+        if predecessors.iter().all(|b| members.contains(b)) {
             continue;
-        }
-        let mut sources = Vec::new();
-        for &predecessor in predecessors {
-            if natural.contains(predecessor) && !sources.contains(&predecessor) {
-                sources.push(predecessor);
-            }
         }
         plans.push(SplitGroup {
             destination: exit,
-            sources,
+            sources: distinct(&predecessors, true),
             latch: false,
         });
     }
@@ -114,9 +162,9 @@ pub fn simplify_loop(
                 if plan.destination == header {
                     return Ok(None);
                 }
-                for &source in cfg.predecessors(plan.destination)? {
+                for source in edge_sources(module, plan.destination)? {
                     let terminator = *module.block(source)?.instructions().last().unwrap();
-                    let successors = cfg.successors(source)?;
+                    let successors = module.successors(source)?;
                     if module.instruction(terminator)?.opcode != Opcode::Invoke
                         || successors.get(1) != Some(&plan.destination)
                         || successors.first() == Some(&plan.destination)
@@ -172,18 +220,18 @@ pub fn simplify_loop(
         )?;
         if plan.latch {
             // Python places the merged latch after its last original source.
-            let mut order = module.function(function)?.blocks().to_vec();
-            order.retain(|&b| b != split);
+            let order = module.function(module.block(header)?.parent)?.blocks();
             let position = order
                 .iter()
                 .rposition(|b| plan.sources.contains(b))
                 .unwrap()
                 + 1;
-            order.insert(position, split);
-            module.set_block_order(function, &order)?;
+            match order.get(position).copied() {
+                Some(next) => module.move_block_before(split, next)?,
+                None => module.move_block_to_end(split)?,
+            }
         }
         added.push(split);
     }
-    crate::llvm_transform::verify_between_passes(module)?;
     Ok(Some(added))
 }

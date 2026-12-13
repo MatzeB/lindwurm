@@ -231,12 +231,10 @@ pub fn prepare_lsr_exit_conditions(
         .loop_for_header(header)?
         .ok_or(RecurrenceError::InvalidLoop(header))?;
     let latch = natural.latch();
-    let exiting: Vec<_> = module
-        .function(function)?
+    let exiting: Vec<_> = natural
         .blocks()
         .iter()
         .copied()
-        .filter(|&b| natural.contains(b))
         .filter_map(|b| {
             let successors = analysis.loop_info().control_flow_graph().successors(b);
             match successors {

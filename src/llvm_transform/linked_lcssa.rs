@@ -63,15 +63,9 @@ pub fn form_lcssa(
     let tree = dominance.dominator_tree().unwrap();
     // Python's order: the loop's blocks as the function has them, and the exits as their
     // successors come up. The phis get their names in the order they are made.
-    let ordered: Vec<BlockId> = module
-        .function(function)?
-        .blocks()
-        .iter()
-        .copied()
-        .filter(|&block| natural.contains(block))
-        .collect();
+    let ordered = natural.blocks();
     let mut exits: Vec<BlockId> = Vec::new();
-    for &block in &ordered {
+    for &block in ordered {
         for &successor in cfg.successors(block)? {
             if !natural.contains(successor) && !exits.contains(&successor) {
                 exits.push(successor);
@@ -79,7 +73,7 @@ pub fn form_lcssa(
         }
     }
     let mut plans = Vec::new();
-    for &block in &ordered {
+    for &block in ordered {
         for &id in module.block(block)?.instructions() {
             let Some(value) = module.instruction(id)?.result else {
                 continue;

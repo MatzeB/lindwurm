@@ -1171,3 +1171,28 @@ fn a_guarded_stable_outer_counter_does_not_need_a_second_offset_counter() {
         }
     }
 }
+
+/// Python's `cg.lsr_shared_exit.t`: both loops have exit blocks of their own before the first one
+/// is reduced, so that its rewrite of `%buffer` does not split the second loop's edges to it.
+#[test]
+fn loops_that_leave_for_one_block_get_their_exits_before_one_is_reduced() {
+    let mut m =
+        llvm_parse::parse_module(include_str!("../python/test/x86/loops/lsr_shared_exit.ll"))
+            .unwrap();
+    let f = m
+        .functions()
+        .find(|(_, f)| !f.blocks().is_empty())
+        .unwrap()
+        .0;
+    llvm_transform::x86_strength_reduce(&mut m, f).unwrap();
+    let text = llvm_print::print_module(&m).unwrap();
+    assert!(!text.contains("crit_edge"), "{text}");
+    for line in [
+        "br i1 %b.zero, label %second.loopexit, label %second.more",
+        "br i1 %b.large, label %second.loopexit, label %second.latch",
+        "%why.merge = phi i64 [ 2, %second ], [ 3, %second.more ]",
+        "%buffer = phi ptr [ null, %entry ], [ %p, %first.loopexit ], [ %p, %second.loopexit ]",
+    ] {
+        assert!(text.contains(line), "{line} is missing in {text}");
+    }
+}

@@ -17,6 +17,8 @@ pub(super) struct CfgData {
     successors: HashMap<BlockId, Vec<BlockId>>,
     predecessors: HashMap<BlockId, Vec<BlockId>>,
     tree: OnceLock<Option<DominatorTree<BlockId>>>,
+    /// Each block's index in the function's layout, which is part of the graph.
+    positions: OnceLock<HashMap<BlockId, usize>>,
     /// Per invoke with a result, its normal destination and whether that edge dominates it,
     /// made on the first dominance query (`DominanceInfo`). An error is the graph's.
     pub(super) invoke_edges: OnceLock<Result<Arc<InvokeEdges>, IrError>>,
@@ -45,6 +47,26 @@ impl CfgData {
 /// stale analyses behind.
 #[derive(Default)]
 pub(super) struct AnalysisCache(Mutex<Option<(FunctionId, Arc<CfgData>)>>);
+
+thread_local! {
+    static KEPT_GRAPH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// While this guard lives, the cached graph of a function counts as its graph until the function
+/// has another number of blocks or [`Module::forget_graph`] is called: Python's `FunctionCFG`, for
+/// strength reduction, which changes the graph only by splitting edges. Without it every query
+/// compares the whole graph, quadratic in a function with many loops. Dev builds still compare.
+pub struct KeptGraph(bool);
+impl KeptGraph {
+    pub fn enable() -> Self {
+        Self(KEPT_GRAPH.with(|cell| cell.replace(true)))
+    }
+}
+impl Drop for KeptGraph {
+    fn drop(&mut self) {
+        KEPT_GRAPH.with(|cell| cell.set(self.0));
+    }
+}
 
 /// A function's control flow graph as it was taken, for a caller that knows the graph has not
 /// changed since (Python's strength reduction keeps its loops and dominators through the plan
@@ -106,6 +128,14 @@ impl ControlFlowGraph<'_> {
     }
     pub fn blocks(&self) -> &[BlockId] {
         self.blocks
+    }
+    /// Each block's index in [`Self::blocks`], made on first use (Python's
+    /// `FunctionCFG.positions`).
+    pub fn positions(&self) -> &HashMap<BlockId, usize> {
+        self.data.positions.get_or_init(|| {
+            let blocks = self.blocks.iter().enumerate();
+            blocks.map(|(index, &block)| (block, index)).collect()
+        })
     }
 
     /// Targets in terminator operand order, including parallel occurrences.
@@ -328,6 +358,24 @@ impl Module {
         })
     }
 
+    /// Whether `data` is the graph of `function` by the rule of [`KeptGraph`].
+    fn keeps_graph(&self, function: FunctionId, data: &CfgData) -> Result<bool, IrError> {
+        let kept = KEPT_GRAPH.with(std::cell::Cell::get)
+            && data.successors.len() == self.function(function)?.blocks().len();
+        if cfg!(debug_assertions) && kept {
+            assert!(
+                self.cfg_signature_matches(function, &data.signature),
+                "a kept control flow graph that changed"
+            );
+        }
+        Ok(kept)
+    }
+
+    /// The graph of a function changes while a [`KeptGraph`] lives: find it again when asked.
+    pub fn forget_graph(&mut self) {
+        *self.analyses.0.lock().unwrap() = None;
+    }
+
     pub fn control_flow_graph(
         &self,
         function: FunctionId,
@@ -335,7 +383,8 @@ impl Module {
         // The cached graph is compared with the function's as it is, item by item.
         if let Some((cached, data)) = &*self.analyses.0.lock().unwrap()
             && *cached == function
-            && self.cfg_signature_matches(function, &data.signature)
+            && (self.keeps_graph(function, data)?
+                || self.cfg_signature_matches(function, &data.signature))
         {
             return Ok(ControlFlowGraph {
                 module: self,
@@ -371,6 +420,7 @@ impl Module {
             successors,
             predecessors,
             tree: OnceLock::new(),
+            positions: OnceLock::new(),
             loops: OnceLock::new(),
             cycle_loops: OnceLock::new(),
             invoke_edges: OnceLock::new(),

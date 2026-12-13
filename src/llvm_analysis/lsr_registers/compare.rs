@@ -164,20 +164,18 @@ impl Registers<'_, '_> {
         use crate::llvm_ir::Opcode;
         let mut result = HashSet::default();
         let module = self.analysis.module();
-        let function = self.analysis.function();
         let Some(natural) = self.analysis.loop_info().loop_for_header(self.header)? else {
             return Ok(result);
         };
         let Some(latch) = natural.latch() else {
             return Ok(result);
         };
-        let members: HashSet<_> = natural.blocks().iter().copied().collect();
         let Some(tree) = self.analysis.loop_info().dominance_info().dominator_tree() else {
             return Ok(result);
         };
         let mut candidates = Vec::new();
-        for &block in module.function(function)?.blocks() {
-            if !members.contains(&block) || !tree.dominates(block, latch) {
+        for &block in natural.blocks() {
+            if !tree.dominates(block, latch) {
                 continue;
             }
             for &id in module.block(block)?.instructions() {
@@ -208,8 +206,7 @@ impl Registers<'_, '_> {
                         };
                         let user = module.instruction(user_id)?;
                         if super::super::lsr_uses::memory_access(module, user_id, slot)?.is_some() {
-                            if members.contains(&user.parent) && tree.dominates(user.parent, latch)
-                            {
+                            if natural.contains(user.parent) && tree.dominates(user.parent, latch) {
                                 feeds = true;
                             }
                         } else if user.opcode == Opcode::GetElementPtr

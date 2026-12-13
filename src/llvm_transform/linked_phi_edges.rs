@@ -80,6 +80,7 @@ pub fn prepare_lsr_phi_edges_reading(
             module.split_phi_incoming_edge_and_verify_function(slot, Some(split_name.into()))?;
         // Python inserts the split block in front of its target.
         module.move_block_before(block, target)?;
+        module.forget_graph();
         merge_parallel_edges(module, function, edge.source, target, block)?;
         added.push(block);
     }
@@ -190,6 +191,7 @@ fn merge_parallel_edges(
         module.set_phi_incomings(phi, &incoming)?;
     }
     module.set_operands(&labels)?;
+    module.forget_graph();
     module.verify_function(function)
 }
 

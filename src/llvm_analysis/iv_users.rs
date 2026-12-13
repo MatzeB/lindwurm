@@ -2,8 +2,7 @@
 use super::recurrence::{Expression, LoopRecurrences, RecurrenceError};
 use crate::hash::{HashMap, HashSet};
 use crate::llvm_ir::{
-    BlockId, FunctionId, InstructionId, IrError, Module, Opcode, OperandId, OperandOwner, Type,
-    ValueId,
+    BlockId, InstructionId, IrError, Module, Opcode, OperandId, OperandOwner, Type, ValueId,
 };
 
 /// One (user, counter value) pair. Repeated occurrences remain separate operand
@@ -55,7 +54,8 @@ pub fn collect_counter_uses_with_processed(
         }
     }
     let mut entered = processed.clone();
-    let positions = Positions::new(module, function)?;
+    // The index of each instruction in its block, for the blocks that hold a user.
+    let mut positions = HashMap::default();
     let mut phis = Vec::new();
     for &id in module.block(header)?.instructions() {
         if module.instruction(id)?.opcode != Opcode::Phi {
@@ -98,7 +98,10 @@ pub fn collect_counter_uses_with_processed(
                     results.push(false);
                     continue;
                 };
-                let users = ordered_users(module, value, &positions)?;
+                let users = {
+                    let blocks = analysis.loop_info().control_flow_graph().positions();
+                    ordered_users(module, value, blocks, &mut positions)?
+                };
                 events.push(Event::Finish);
                 events.push(Event::Users {
                     value,
@@ -156,70 +159,16 @@ pub fn collect_counter_uses_with_processed(
 }
 struct User {
     id: InstructionId,
+    position: (usize, usize),
     slots: Vec<OperandId>,
 }
-/// The position of each instruction of the function in layout order, by the instruction's
-/// creation index: this is made for every collection, where hashing or sorting all handles of
-/// a large function showed up as a cost of its own. The instructions a function was read with
-/// follow each other and are in a table. Those that strength reduction added come after the
-/// instructions of the whole module, so a table up to them would grow with the module: what is
-/// beyond twice the function's size is in a sorted list.
-struct Positions {
-    first: usize,
-    table: Vec<u32>,
-    beyond: Vec<(usize, u32)>,
-}
-impl Positions {
-    const NONE: u32 = u32::MAX;
-
-    fn new(module: &Module, function: FunctionId) -> Result<Self, IrError> {
-        let blocks = module.function(function)?.blocks();
-        let mut first = usize::MAX;
-        let mut count = 0;
-        for &block in blocks {
-            let instructions = module.block(block)?.instructions();
-            count += instructions.len();
-            for id in instructions {
-                first = first.min(id.creation_index());
-            }
-        }
-        let mut table = vec![Self::NONE; 2 * count];
-        let mut beyond = Vec::new();
-        let mut position = 0;
-        for &block in blocks {
-            for &id in module.block(block)?.instructions() {
-                let index = id.creation_index();
-                match table.get_mut(index - first) {
-                    Some(entry) => *entry = position,
-                    None => beyond.push((index, position)),
-                }
-                position += 1;
-            }
-        }
-        beyond.sort_unstable();
-        Ok(Positions {
-            first,
-            table,
-            beyond,
-        })
-    }
-    /// `None` for an instruction that is not of the function.
-    fn get(&self, id: InstructionId) -> Option<u32> {
-        let index = id.creation_index();
-        match self.table.get(index.checked_sub(self.first)?) {
-            Some(&position) => (position != Self::NONE).then_some(position),
-            None => self
-                .beyond
-                .binary_search_by_key(&index, |&(index, _)| index)
-                .ok()
-                .map(|entry| self.beyond[entry].1),
-        }
-    }
-}
+/// The instructions that read `value`, the last in the function first. `blocks` has the place of
+/// each block, and `positions` gets those of the instructions of each block with a user.
 fn ordered_users(
     module: &Module,
     value: ValueId,
-    positions: &Positions,
+    blocks: &HashMap<BlockId, usize>,
+    positions: &mut HashMap<InstructionId, usize>,
 ) -> Result<Vec<User>, RecurrenceError> {
     let mut users: Vec<User> = Vec::new();
     let mut indices = HashMap::default();
@@ -227,12 +176,17 @@ fn ordered_users(
         let OperandOwner::Instruction(id) = use_.owner else {
             continue;
         };
-        if positions.get(id).is_none() {
-            return Err(IrError::CrossFunction.into());
+        let block = module.instruction(id)?.parent;
+        let &place = blocks.get(&block).ok_or(IrError::CrossFunction)?;
+        if !positions.contains_key(&id) {
+            let instructions = module.block(block)?.instructions();
+            positions.extend(instructions.iter().enumerate().map(|(i, &id)| (id, i)));
         }
+        let position = (place, positions[&id]);
         let index = *indices.entry(id).or_insert_with(|| {
             users.push(User {
                 id,
+                position,
                 slots: Vec::new(),
             });
             users.len() - 1
@@ -243,7 +197,7 @@ fn ordered_users(
         user.slots
             .sort_by_key(|&slot| module.operand(slot).expect("validated use").index);
     }
-    users.sort_by_key(|user| std::cmp::Reverse(positions.get(user.id)));
+    users.sort_by_key(|user| std::cmp::Reverse(user.position));
     Ok(users)
 }
 enum Event {

@@ -255,21 +255,7 @@ impl CandidatePlan {
             .loop_for_header(self.header)?
             .ok_or(RecurrenceError::InvalidLoop(self.header))?;
         let members: HashSet<_> = natural.blocks().iter().copied().collect();
-        let Some(tree) = analysis.loop_info().dominance_info().dominator_tree() else {
-            return Ok(vec![]);
-        };
-        let dominated: HashSet<_> = tree
-            .preorder
-            .iter()
-            .copied()
-            .filter(|&b| tree.dominates(self.header, b))
-            .collect();
-        let mut positions = HashMap::default();
-        for &block in module.function(analysis.function())?.blocks() {
-            for &id in module.block(block)?.instructions() {
-                positions.insert(id, positions.len());
-            }
-        }
+        let function = analysis.function();
         // Python's worklist: the registers the formulas use, the last one first; a
         // register is replaced by its operands, in their order.
         let mut pending: Vec<Item> = self
@@ -326,11 +312,16 @@ impl CandidatePlan {
                     let OperandOwner::Instruction(id) = module.operand(slot).ok()?.owner else {
                         return None;
                     };
-                    positions.contains_key(&id).then_some((slot, id))
+                    let block = module.instruction(id).ok()?.parent;
+                    (module.block(block).ok()?.parent == function).then_some((slot, id))
                 })
                 .collect();
             for (read, user) in users {
-                if !dominated.contains(&module.operand_use_block(read)?) {
+                let block = module.operand_use_block(read)?;
+                let Some(tree) = analysis.loop_info().dominance_info().dominator_tree() else {
+                    return Ok(vec![]);
+                };
+                if !tree.is_reachable(block) || !tree.dominates(self.header, block) {
                     continue;
                 }
                 if modeled(module, user)?

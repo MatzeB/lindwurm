@@ -82,14 +82,12 @@ fn exit_count_computable(
         .loop_info()
         .loop_for_header(header)?
         .ok_or(RecurrenceError::InvalidLoop(header))?;
-    let function = module.block(header)?.parent;
     let mut exiting = Vec::new();
-    for &block in module.function(function)?.blocks() {
-        if natural.contains(block)
-            && module
-                .successors(block)?
-                .iter()
-                .any(|&s| !natural.contains(s))
+    for &block in natural.blocks() {
+        if module
+            .successors(block)?
+            .iter()
+            .any(|&s| !natural.contains(s))
         {
             exiting.push(block);
         }

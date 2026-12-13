@@ -183,16 +183,10 @@ pub fn simplify_lsr_maximum_bounds(
         .dominator_tree()
         .ok_or(IrError::BrokenLink)?;
     let mut candidates = vec![];
-    let loop_blocks: crate::hash::HashSet<BlockId> = module
-        .function(function)?
-        .blocks()
-        .iter()
-        .copied()
-        .filter(|&b| natural.contains(b))
-        .collect();
-    for &block in module.function(function)?.blocks() {
+    let loop_blocks: crate::hash::HashSet<BlockId> = natural.blocks().iter().copied().collect();
+    for &block in natural.blocks() {
         // As in Python, the exiting block need not dominate the latch.
-        if !natural.contains(block) || !tree.is_reachable(block) {
+        if !tree.is_reachable(block) {
             continue;
         }
         let &branch = module

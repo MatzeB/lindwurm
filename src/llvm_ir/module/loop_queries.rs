@@ -226,13 +226,7 @@ impl Module {
                 dominance,
             });
         }
-        let positions: HashMap<_, _> = cfg
-            .blocks()
-            .iter()
-            .enumerate()
-            .map(|(i, &b)| (b, i))
-            .collect();
-        let natural = self.natural_loop_data(&cfg, &positions, &dominance)?;
+        let natural = self.natural_loop_data(&cfg, cfg.positions(), &dominance)?;
         let data = Arc::new(if cycles {
             python_order(cfg.blocks(), natural)
         } else {

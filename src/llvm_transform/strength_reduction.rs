@@ -1,7 +1,7 @@
 //! Loop strength reduction, in the shape of Python's `llvm_transform/strength_reduction.py`:
-//! [`strength_reduce`] takes the innermost loops of a function one by one, [`prepare`] gives a
-//! loop LoopSimplify form, LCSSA phis and its analysis, [`Instance::plan`] decides and
-//! [`Instance::implement`] carries the decision out.
+//! [`strength_reduce`] gives the innermost loops of a function LoopSimplify form and then takes
+//! them one by one: [`prepare`] gives a loop LCSSA phis and its analysis, [`Instance::plan`]
+//! decides and [`Instance::implement`] carries the decision out.
 //!
 //! The steps keep the files of the staged implementation they came from (`linked_*`,
 //! `lsr_expand`); the output after the pass is Python's.
@@ -36,10 +36,11 @@
 //!   `implement` then only cleans up, as Python does for a loop without a plan.
 use crate::hash::HashSet;
 
+use super::linked_loop_simplify::simplify_loop_of;
 use super::{
     ExitConditionPreparation, ExitValueReport, SolutionOutcome, StrengthReduceError, form_lcssa,
     lower_scalar_geps, place_lsr_increments, prepare_lsr_exit_conditions,
-    reduce_shadow_induction_in_loop, rewrite_lsr_exit_values, simplify_loop,
+    reduce_shadow_induction_in_loop, rewrite_lsr_exit_values,
 };
 use crate::llvm_analysis::{lsr_policy::StrengthReductionPolicy, lsr_selection::SelectionOptions};
 use crate::llvm_ir::{
@@ -70,8 +71,8 @@ pub struct Plan {
     solution: super::linked_lsr_solution::Solution,
 }
 
-/// LoopSimplify form, LCSSA phis and the analyses for the loop of `header` (Python's
-/// `_prepare`); none where the loop cannot be given that form.
+/// LCSSA phis and the analyses for the loop of `header`, which is in LoopSimplify form (Python's
+/// `_prepare`); none where the loop cannot be given the phis.
 pub fn prepare<'a, P: StrengthReductionPolicy>(
     module: &mut Module,
     header: BlockId,
@@ -80,11 +81,6 @@ pub fn prepare<'a, P: StrengthReductionPolicy>(
     options: SelectionOptions,
 ) -> Result<Option<Instance<'a, P>>, StrengthReduceError> {
     let function = module.block(header)?.parent;
-    if simplify_loop(module, header)?.is_none() {
-        return Ok(None);
-    }
-    // Later names are built from these (`{source}.{target}_crit_edge`).
-    super::python_names::name_new_values(module)?;
     let Some(lcssa_phis) = form_lcssa(module, header)? else {
         return Ok(None);
     };
@@ -218,15 +214,18 @@ impl<P: StrengthReductionPolicy> Instance<'_, P> {
     }
 }
 
-/// The headers of the innermost loops of `function`, in the order of its loops.
-fn innermost_headers(module: &Module, function: FunctionId) -> Result<Vec<BlockId>, IrError> {
+/// The headers and blocks of the innermost loops of `function`, in the order of its loops.
+fn innermost_loops(
+    module: &Module,
+    function: FunctionId,
+) -> Result<Vec<(BlockId, Vec<BlockId>)>, IrError> {
     let info = module.loop_info(function)?;
     let parents: HashSet<_> = info.loops().iter().filter_map(|l| l.parent()).collect();
     Ok(info
         .loops()
         .iter()
         .filter(|l| !parents.contains(&l.header()))
-        .map(|l| l.header())
+        .map(|l| (l.header(), l.blocks().to_vec()))
         .collect())
 }
 
@@ -245,15 +244,27 @@ pub fn strength_reduce(
     crate::llvm_transform::verify_between_passes(module)?;
     // The loops of Python's `function_loops`, in its order.
     let _loops = crate::llvm_ir::CycleLoops::enable();
-    let headers = innermost_headers(module, function)?;
-    if headers.is_empty() {
+    let loops = innermost_loops(module, function)?;
+    if loops.is_empty() {
         // A function without loops needs no preparation, not even of its GEPs.
         return Ok(false);
     }
     let mut changed = lower_scalar_geps(module, function, layout)?;
     // Python makes its `Namer` after the GEPs are lowered.
     let _naming = super::python_names::Naming::start(module, function)?;
-    for header in headers {
+    // LLVM runs LoopSimplify before. All loops first, so that one analysis of the graph serves
+    // them all: innermost loops do not share blocks, and the blocks one gets are in no other.
+    let mut simplified = Vec::new();
+    for (header, blocks) in loops {
+        if simplify_loop_of(module, header, &blocks)?.is_some() {
+            simplified.push(header);
+        }
+        // Later names are built from these (`{source}.{target}_crit_edge`).
+        super::python_names::name_new_values(module)?;
+    }
+    crate::llvm_transform::verify_between_passes(module)?;
+    let _graph = crate::llvm_ir::KeptGraph::enable();
+    for header in simplified {
         let Some(mut instance) = prepare(module, header, layout, policy, options)? else {
             continue;
         };
