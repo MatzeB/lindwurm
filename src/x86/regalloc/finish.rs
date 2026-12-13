@@ -1992,6 +1992,10 @@ pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
     for edge in edges {
         reconcile_from(env, edge);
     }
+    // Nothing looks ahead any more. The analysis is among the largest things in memory here, and
+    // the peak of a large function is in `simplify_boundary_parameters`.
+    env.ctx.flow = None;
+    drop(flow);
 
     // Last, so that every eviction point is on record before the stores that have to reach them
     // are placed.
@@ -2009,6 +2013,8 @@ pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
             env.cx.remove_block_argument(parameter);
         }
     }
+    // All edges are reconciled and all spills placed: only the entry states are still read.
+    env.ctx.exit_states = HashMap::default();
     simplify_boundary_parameters(env);
     if !env
         .ctx
