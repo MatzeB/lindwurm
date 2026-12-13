@@ -30,6 +30,7 @@ use crate::bytes::{ByteStrExt, ByteString};
 use crate::hash::{HashMap, HashSet};
 
 use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
+use crate::mir::emitted_blocks::never_reached;
 use crate::mir::generic::GenericOp;
 use crate::mir::{
     BlockProperties, Context, FunctionProperty, MIFunction, OperationProperties, Type,
@@ -39,7 +40,6 @@ use crate::x86::instructions::ControlFlow;
 use crate::x86::passes::{remove_block, self_contained, shape};
 use crate::x86::regalloc::support::{assigned_register, localize_unallocated_arbitrary};
 use crate::x86::registers::{Register, SubRegIndex};
-use crate::x86::tail_duplication::never_reached;
 
 /// Where a value is: values with equal homes are the same bits in the same place, whatever
 /// defined them (Python's `_home`).

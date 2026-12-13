@@ -13,11 +13,13 @@ use super::format::{
 };
 use super::fp80::{RegionPlan, plan as fp80_plan};
 use super::lsda::{
-    CallSite, LsdaPlan, ModuleExceptions, is_invoke, lsda_plan, personality_reference, write_lsda,
+    CallSite, LsdaPlan, ModuleExceptions, add_call_site, is_invoke, lsda_plan,
+    personality_reference, write_lsda,
 };
 use super::unwind::{CfiDirective, CfiRows, cfi_rows, has_unwind_table};
 use crate::ir::{BlockId, EdgeId, OperationId, Trait, ValueId};
 use crate::llvm_ir::{Linkage, Visibility};
+use crate::mir::emitted_blocks::{emitted_blocks, landing_block};
 use crate::mir::generic::GenericOp;
 use crate::mir::{Context, FunctionProperty, MIFunction, Module, OperationProperties, Type};
 use crate::x86::features::FeatureAVX;
@@ -234,6 +236,8 @@ struct Emitter<'a> {
     call_sites: Vec<CallSite>,
     gap_start: String,
     gap_has_call: bool,
+    /// The module's functions and variables, for what the LLVM declaration of a callee promises.
+    data: Option<&'a crate::llvm_ir::Module>,
     labels: usize,
     inline_asm_count: usize,
 }
@@ -582,21 +586,6 @@ fn block_targets(cx: &Context, block: BlockId) -> Vec<BlockId> {
     }
 }
 
-/// Whether only the never-taken edge of a `loop_infinite` leads to `block`.
-fn never_reached(cx: &Context, block: BlockId) -> bool {
-    let incoming = cx.block(block).incoming();
-    if incoming.len() != 1 {
-        return false;
-    }
-    let edge: EdgeId = incoming[0];
-    let source = cx.edge(edge).source;
-    cx.block(source)
-        .operations()
-        .last()
-        .is_some_and(|&t| cx.operation(t).name == GenericOp::LoopInfinite.id())
-        && cx.block(source).outgoing().get(1) == Some(&edge)
-}
-
 /// The blocks some branch names, which are the ones that need a label (Python
 /// `_referenced_blocks`).
 fn referenced_blocks(cx: &Context, layout: &[BlockId]) -> HashSet<BlockId> {
@@ -623,7 +612,8 @@ fn referenced_blocks(cx: &Context, layout: &[BlockId]) -> HashSet<BlockId> {
                 referenced.insert(targets[0]);
             }
             ControlFlow::Invoke => {
-                referenced.insert(targets[1]);
+                // The call-site table names the landing pad wherever it is.
+                referenced.insert(landing_block(cx, targets[1]));
             }
             ControlFlow::AsmGoto => {
                 // The template names its indirect targets wherever they are.
@@ -1390,21 +1380,52 @@ impl<'a> Emitter<'a> {
             return Ok(None);
         }
         if !is_invoke(self.cx, operation) {
-            if is_call(self.cx, operation) {
+            if is_call(self.cx, operation) && !self.cannot_unwind(operation)? {
                 self.gap_has_call = true;
             }
             return Ok(None);
         }
         let begin = self.call_site_label();
         if self.gap_has_call {
-            self.call_sites.push(CallSite {
+            let gap = CallSite {
                 begin: self.gap_start.clone(),
                 end: begin.clone(),
                 pad: None,
                 action: 0,
-            });
+            };
+            add_call_site(&mut self.call_sites, gap);
         }
         Ok(Some(begin))
+    }
+
+    /// Whether `call` names a function declared `nounwind`. An indirect call, a runtime function
+    /// without a declaration and `_Unwind_Resume`, which unwinds this very frame again, may all
+    /// unwind.
+    fn cannot_unwind(&self, call: OperationId) -> Res<bool> {
+        let opcode = crate::x86::extension_analysis::opcode_of(self.cx, call)
+            .ok_or("a call without an opcode")?;
+        let Some(name) = opcode.info().operands().iter().find_map(|spec| match spec {
+            OperandSpec::CallTarget { name } => Some(name),
+            _ => None,
+        }) else {
+            return Ok(false);
+        };
+        let PropValue::Address(target) = field(self.cx, call, opcode, name)? else {
+            return Err("a call target that is no address".into());
+        };
+        let AddressTarget::Symbol(symbol) = &target.target else {
+            return Ok(false);
+        };
+        let Some(data) = self.data else {
+            return Ok(false);
+        };
+        let Some(callee) = crate::isel::calls::declared_function(data, symbol) else {
+            return Ok(false);
+        };
+        let attributes =
+            crate::llvm_analysis::branch_probability::function_attributes(data, callee)
+                .map_err(|error| format!("{error:?}"))?;
+        Ok(attributes.iter().any(|a| a.is_flag("nounwind")))
     }
 
     fn end_call_site(&mut self, operation: OperationId, begin: &str) -> Res<()> {
@@ -1418,14 +1439,15 @@ impl<'a> Emitter<'a> {
         let action = self.lsda.as_ref().and_then(|l| l.action(pad));
         let label = match action {
             None => None,
-            Some(_) => Some(self.block_label(pad)?.to_string()),
+            Some(_) => Some(self.block_label(landing_block(self.cx, pad))?.to_string()),
         };
-        self.call_sites.push(CallSite {
+        let site = CallSite {
             begin: begin.to_string(),
             end: end.clone(),
             pad: label,
             action: action.unwrap_or(0),
-        });
+        };
+        add_call_site(&mut self.call_sites, site);
         self.gap_start = end;
         self.gap_has_call = false;
         Ok(())
@@ -2108,11 +2130,7 @@ pub fn emit_function_text(
     }
 
     let blocks = function.blocks(cx);
-    let layout: Vec<BlockId> = blocks[..blocks.len().saturating_sub(1)]
-        .iter()
-        .copied()
-        .filter(|&b| !never_reached(cx, b) && !crate::mir::returns_twice::is_dispatch(cx, b))
-        .collect();
+    let layout = emitted_blocks(cx, function);
     let mut region_plan = if writer.fp80_stack_regions {
         fp80_plan(cx, function)?
     } else {
@@ -2187,6 +2205,7 @@ pub fn emit_function_text(
         call_sites: Vec::new(),
         gap_start: function_begin.clone(),
         gap_has_call: false,
+        data: writer.data,
         labels: 0,
         inline_asm_count: 0,
     };
@@ -2229,12 +2248,13 @@ pub fn emit_function_text(
     let end_label = format.private_label(&format!("func_end{number}"));
     emitter.out.push_str(&format!("{end_label}:\n"));
     if emitter.lsda.is_some() && emitter.gap_has_call {
-        emitter.call_sites.push(CallSite {
+        let gap = CallSite {
             begin: emitter.gap_start.clone(),
             end: end_label.clone(),
             pad: None,
             action: 0,
-        });
+        };
+        add_call_site(&mut emitter.call_sites, gap);
     }
     emitter.out.push_bytes(&fill_function_size(
         format.function_size,

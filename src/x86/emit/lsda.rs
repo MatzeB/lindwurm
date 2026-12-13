@@ -22,6 +22,22 @@ pub struct CallSite {
     pub action: i64,
 }
 
+/// Append `site`, or extend the entry before it where both lead to the same landing pad with the
+/// same action, or both to none. Between two entries stands only code that cannot unwind, as a
+/// call that may gets an entry of its own, so the code in the middle may have any entry. For
+/// example `invoke a() unwind %pad`, a call of a `nounwind` function and `invoke b() unwind %pad`
+/// take one entry.
+pub fn add_call_site(call_sites: &mut Vec<CallSite>, site: CallSite) {
+    if let Some(last) = call_sites.last_mut()
+        && last.pad == site.pad
+        && last.action == site.action
+    {
+        last.end = site.end;
+        return;
+    }
+    call_sites.push(site);
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ActionRecord {
     pub filter: i64,

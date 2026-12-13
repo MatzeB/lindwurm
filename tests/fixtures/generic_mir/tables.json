@@ -3348,7 +3348,7 @@
   "isel/generic_symbols.py": "510840530bc5b27632912e4f8ff179dd66ba6d71fdae48dd8e8f8d7ed433ef6c",
   "mir/arbitrary.py": "5fd3233701a8918fcbbf5ce447f1861d783fefc57412c77c0cc8d2275b67eea5",
   "mir/mistate.py": "81d8a7c897dfee6830e65b81f1eb06f4ad6ef18945b0ef9257f0a39405dfec68",
-  "mir/infinite_loops.py": "5140190b02dad03b5740198345bc3e61ecaffeb1f444fbf9ebf1d6bf589f097e",
+  "mir/infinite_loops.py": "f3192b10b1b243c05c06092ea0bf17d3b30ba476565739d63fed99c931b3c1ed",
   "mir/returns_twice.py": "378482deb35b3bb8375eebd4ee81b8fa67ddbce77571305d5c753de8261ba8a1",
   "mir/mistack.py": "161288d50ba8ec8de70b8fb5f3bcf09976bf89212e834410faf4d2b740b1b2aa"
  }

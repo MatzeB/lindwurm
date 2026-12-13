@@ -48,11 +48,11 @@ func @rich scheduled registers_assigned frame_layouted frame_lowered blocks_layo
     x.RET64 %25:state
     > ^exit %25, %23, %27, %3, %4, %5, %6, %7, %8
   ^lp1.pad(%28:state, %29:x.rdx) landing_pad(catch @_ZTIi, catch @_ZTIc):
-    // cfi_rows: .cfi_def_cfa_offset 16
     // exception_table: action 9
     x.JMP_1
     > ^lp1 %28, %29
   ^lp1(%30:state, %31:x.gr64[x.rdx]):
+    // cfi_rows: .cfi_def_cfa_offset 16
     %32:x.gr64<sub_32bit>[x.rax], %33:x.eflags = x.MOV32r0
     %34:x.eflags = x.CMP32ri [1] %31:x.gr64<sub_32bit>
     %35:x.gr64<sub_32bit>[x.rax] = x.SETCC32r [$x.not_equal] %32:x.gr64<sub_32bit>, %34:x.eflags
@@ -62,11 +62,11 @@ func @rich scheduled registers_assigned frame_layouted frame_lowered blocks_layo
     x.RET64 %38:state
     > ^exit %38, %36, %40, %3, %4, %5, %6, %7, %8
   ^lp2.pad(%41:state, %42:x.rax) landing_pad(cleanup, catch @_ZTId):
-    // cfi_rows: .cfi_def_cfa_offset 16
     // exception_table: action 5
     x.JMP_1
     > ^lp2 %41, %42
   ^lp2(%43:state, %44:x.gr64[x.rax]):
+    // cfi_rows: .cfi_def_cfa_offset 16
     %45:x.gr64<sub_32bit>[x.rdi] = x.MOV32ri [2]
     %46:state, %47:contents(stack) = x.MOV64mr [0(#2)] %9:state, %44:x.gr64, %10:x.gr64
     %48:state = x.CALL64pcrel32 [@sink@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %43:state, %45:x.rdi, %9:state
@@ -84,11 +84,11 @@ func @rich scheduled registers_assigned frame_layouted frame_lowered blocks_layo
     x.RET64 %58:state
     > ^exit %58, %57, %60, %3, %4, %5, %6, %7, %8
   ^lp4.pad(%61:state) landing_pad(catch @_ZTIi, catch @_ZTIc, catch null):
-    // cfi_rows: .cfi_def_cfa_offset 16
     // exception_table: action 15
     x.JMP_1
     > ^lp4 %61
   ^lp4(%62:state):
+    // cfi_rows: .cfi_def_cfa_offset 16
     %63:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [4]
     %64:state, %65:x.gr64[x.rcx], %66:x.rsp = x.POP64r %62:state, %10:x.rsp
     // cfi_rows: .cfi_def_cfa_offset 8

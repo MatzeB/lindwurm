@@ -761,22 +761,6 @@ fn directives(old: &Row, new: &Row) -> Vec<CfiDirective> {
     directives
 }
 
-/// Whether only the never-taken edge of a `LOOP_INFINITE` leads to `block`: its trap is not
-/// emitted.
-fn never_reached(cx: &Context, block: BlockId) -> bool {
-    let incoming = cx.block(block).incoming();
-    if incoming.len() != 1 {
-        return false;
-    }
-    let edge = incoming[0];
-    let source = cx.edge(edge).source;
-    cx.block(source)
-        .operations()
-        .last()
-        .is_some_and(|&t| cx.operation(t).name == crate::mir::GenericOp::LoopInfinite.id())
-        && cx.block(source).outgoing().get(1) == Some(&edge)
-}
-
 /// The rows of a laid-out function, in its block order: rows follow addresses, so each block is
 /// reconciled with the one before it. An error says the frame cannot be described (Python's
 /// ValueError).
@@ -788,7 +772,6 @@ pub fn cfi_rows(cx: &Context, function: &MIFunction) -> Result<CfiRows, String> 
         return Err("cfi_rows needs blocks_layouted".into());
     }
     let mut rows = CfiRows::default();
-    let blocks = function.blocks(cx);
     let Some(entry) = function.entry(cx) else {
         return Ok(rows);
     };
@@ -798,10 +781,7 @@ pub fn cfi_rows(cx: &Context, function: &MIFunction) -> Result<CfiRows, String> 
     });
     let mut emitted = initial_row();
     let kept = crate::x86::callee_saves::saved_registers(cx, function);
-    for &block in blocks[..blocks.len() - 1]
-        .iter()
-        .filter(|&&b| !never_reached(cx, b) && !crate::mir::returns_twice::is_dispatch(cx, b))
-    {
+    for block in crate::mir::emitted_blocks::emitted_blocks(cx, function) {
         let Some(state) = at_entry.get(&block) else {
             continue;
         };

@@ -3,6 +3,7 @@ pub mod cfg_analyses;
 pub mod cold_blocks;
 pub mod dead_code;
 pub mod definition_order;
+pub mod emitted_blocks;
 pub mod equal_arguments;
 pub mod generic;
 pub mod llvm_type;

@@ -9,7 +9,7 @@ use crate::hash::HashMap;
 use crate::ir::ssa_construction::SSAConstruct;
 use crate::ir::{BlockId, OperandOwner, ValueId};
 use crate::mir::branch_probability::mir_branch_probabilities;
-use crate::mir::generic::GenericOp;
+use crate::mir::emitted_blocks::emitted_blocks;
 use crate::mir::{Context, FunctionProperty, MIFunction};
 use crate::x86::block_layout::forwarding_blocks;
 use crate::x86::instructions::ControlFlow;
@@ -50,21 +50,6 @@ fn jumps(cx: &Context, block: BlockId) -> bool {
             .is_empty()
 }
 
-/// Whether only the never-taken edge of a `LOOP_INFINITE` leads to `block`.
-pub(crate) fn never_reached(cx: &Context, block: BlockId) -> bool {
-    let incoming = cx.block(block).incoming();
-    if incoming.len() != 1 {
-        return false;
-    }
-    let edge = incoming[0];
-    let source = cx.edge(edge).source;
-    cx.block(source)
-        .operations()
-        .last()
-        .is_some_and(|&t| cx.operation(t).name == GenericOp::LoopInfinite.id())
-        && cx.block(source).outgoing().get(1) == Some(&edge)
-}
-
 pub fn duplicate_jump_targets(
     cx: &mut Context,
     function: &mut MIFunction,
@@ -80,12 +65,7 @@ pub fn duplicate_jump_targets(
         return Ok(());
     }
     let entry = function.entry(cx).expect("an entry block");
-    let blocks = function.blocks(cx).to_vec();
-    let layout: Vec<BlockId> = blocks[..blocks.len().saturating_sub(1)]
-        .iter()
-        .copied()
-        .filter(|&b| !never_reached(cx, b) && !crate::mir::returns_twice::is_dispatch(cx, b))
-        .collect();
+    let layout = emitted_blocks(cx, function);
     let following: HashMap<BlockId, BlockId> = layout.windows(2).map(|w| (w[0], w[1])).collect();
     let mut targets: Vec<BlockId> = Vec::new();
     for &source in &layout {
@@ -272,11 +252,7 @@ pub fn duplicate_branch_tails(
     }
     let entry = function.entry(cx).expect("an entry block");
     let blocks = function.blocks(cx).to_vec();
-    let layout: Vec<BlockId> = blocks[..blocks.len().saturating_sub(1)]
-        .iter()
-        .copied()
-        .filter(|&b| !never_reached(cx, b) && !crate::mir::returns_twice::is_dispatch(cx, b))
-        .collect();
+    let layout = emitted_blocks(cx, function);
     let following: HashMap<BlockId, BlockId> = layout.windows(2).map(|w| (w[0], w[1])).collect();
     let forward = forwarding_blocks(cx, function);
     let loops = compute_loopinfo(
