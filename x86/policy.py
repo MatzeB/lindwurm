@@ -349,9 +349,9 @@ _NO_EFFECT = frozenset(
         "presplitcoroutine",
         "cfi-canonical-jump-table",
         "device-init",
-        "dontcall-error",
-        "dontcall-warn",
         "instcombine-no-verify-fixpoint",
+        # PassBuilder inserts the pre-inlining hooks while optimizing IR.
+        # TargetPassConfig owns the distinct *-inlined spellings.
         "instrument-function-entry",
         "instrument-function-exit",
         "memprof",

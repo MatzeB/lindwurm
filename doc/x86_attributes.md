@@ -33,8 +33,41 @@ narrower-vector profitability heuristics retain their existing tuning.
 | Security and unwind | `nocf_check`, `fn_ret_thunk_extern`, `speculative_load_hardening`, `safeseh`. These require the corresponding CET, thunk, hardening or Windows exception support. |
 | Sanitizer-aware frames | `sanitize_address`, `sanitize_hwaddress`, `sanitize_memory`, `sanitize_thread`, `sanitize_type`. LLVM also uses these to suppress shrink wrapping, beyond the IR-level instrumentation. |
 | Layout and instrumentation | `allow_direct_access_in_hot_patch_function`, `marked_for_windows_hot_patching`, `patchable-function`, `patchable-function-entry`, `patchable-function-entry-section`, `patchable-function-prefix`, `loader-replaceable`, `tail-pad-to-size`, `tail-pad-value`, `fentry-call`, `instrument-function-entry-inlined`, `instrument-function-exit-inlined`, `function-instrument`, `xray-ignore-loops`, `xray-instruction-threshold`, `xray-log-args`, `xray-skip-entry`, `xray-skip-exit`. These require patch sites, hooks or object records. The two `-inlined` attributes (`-pg`) are consumed by LLVM's code generator, which inserts the calls after inlining; without the suffix the middle end has inserted them already. |
+| Call diagnostics | `dontcall-error`, `dontcall-warn`. LLVM diagnoses the surviving call during instruction selection. |
 | Selection constraints | `convergent` requires preserving call convergence through machine transforms. `indirect-tls-seg-refs` selects a different TLS addressing form. `trap-func-name` changes trap lowering. |
 
 `nomerge` and `optnone` remain accepted for existing inputs. Preserving
 source call sites and skipping all relevant machine optimizations remain
 open.
+
+## Pass placement at the external backend boundary
+
+A pass's directory does not determine when its attributes take effect.
+The normal Clang IR optimization pipelines, including `-O0`, run
+`EntryExitInstrumenterPass(PostInlining=false)` from
+`PassBuilderPipelines.cpp`. This consumes `instrument-function-entry`
+and `instrument-function-exit` before LLVM sends the optimized module
+to the external backend. `TargetPassConfig` runs the separate
+`post-inline-ee-instrument` during code generation, so the two
+`*-inlined` spellings are refused until Lindwurm can insert the calls.
+
+LLVM's inliner propagates diagnostic locations for `dontcall-error`
+and `dontcall-warn`. The diagnostic itself comes later, from
+`diagnoseDontCall` in SelectionDAG, FastISel or GlobalISel. These
+spellings are refused on definitions. Diagnosing calls to declarations
+with these attributes still needs a call-site check.
+
+Sample-profile suffix elision is consumed by sample-profile name
+matching. `use-sample-profile` and `profile-sample-accurate` are used
+by the profile loader, and `profile-checksum-mismatch` is set by the
+sample profile matcher. `no-inline-line-tables` affects the inliner's
+debug-location handling, and `instrument` is used by the IR
+`InstrumentorPass` in the optimization pipeline. `gc-leaf-function`
+is read by statepoint rewriting, and `cfi-canonical-jump-table` by
+type-test lowering. None requires an x86 instruction here.
+
+LLVM also reads `nooutline` in MachineOutliner. Lindwurm has no
+outliner, so it already meets that constraint. `noredzone` is read by
+X86FrameLowering, and Lindwurm already avoids the red zone. The
+sanitizer flags that LLVM's machine shrink wrapping checks are listed
+under refusals above.

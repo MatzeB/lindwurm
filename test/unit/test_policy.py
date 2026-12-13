@@ -116,6 +116,8 @@ def test_checked_attribute_spelling_is_accepted(name: str) -> None:
         "denormal-fp-math",
         "denormal-fp-math-f32",
         "denormal_fpenv",
+        "dontcall-error",
+        "dontcall-warn",
         "fentry-call",
         "instrument-function-entry-inlined",
         "instrument-function-exit-inlined",
