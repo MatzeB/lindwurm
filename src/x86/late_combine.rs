@@ -124,8 +124,11 @@ fn split_slow_lea(cx: &mut Context, operation: OperationId, amount: i64, use_inc
     let base = operand_value(cx, operation, address.base as usize);
     let mut index = operand_value(cx, operation, address.index as usize);
     let dest = assigned_register(cx, cx.operation(operation).results()[0]).expect("assigned");
-    let base_reg = assigned_register(cx, base).expect("an assigned base");
-    let index_reg = assigned_register(cx, index).expect("an assigned index");
+    let (Some(base_reg), Some(index_reg)) =
+        (assigned_register(cx, base), assigned_register(cx, index))
+    else {
+        return; // An uncommitted `arbitrary` has no register to choose by.
+    };
     let mut scale = address.scale;
     let mut add_base = false;
     let (prefix_base, displacement, suffix);
@@ -725,10 +728,10 @@ fn fold_negation(
     let block = block_of(cx, operation);
     if let Some(neg) = negation(cx, operand_value(cx, operation, 1), negation_opcode, block) {
         let source = operand_value(cx, neg, 0);
-        debug_assert_eq!(
-            assigned_register(cx, source),
-            assigned_register(cx, cx.operation(neg).results()[0])
-        );
+        // An uncommitted `arbitrary` has no register.
+        debug_assert!(assigned_register(cx, source).is_none_or(|register| {
+            assigned_register(cx, cx.operation(neg).results()[0]) == Some(register)
+        }));
         let minuend = operand_value(cx, operation, 0);
         subtraction(cx, operation, subtract, minuend, source);
         cx.invalidate_operation(neg);
@@ -1098,7 +1101,9 @@ fn place_multiply_constant(cx: &mut Context, operation: OperationId) {
         return;
     }
     let variable = operand_value(cx, move_, 0);
-    let register = assigned_register(cx, variable).expect("an assigned register");
+    let Some(register) = assigned_register(cx, variable) else {
+        return; // An uncommitted `arbitrary`.
+    };
     if register.units().intersects(&R_RAX.units()) {
         return; // Materializing the constant would overwrite the variable.
     }
@@ -1243,8 +1248,11 @@ fn fold_shared_lea(cx: &mut Context, operation: OperationId) -> bool {
     }
     let base = operand_value(cx, operation, address.base as usize);
     let index = operand_value(cx, operation, address.index as usize);
+    if assigned_register(cx, base).is_none() || assigned_register(cx, index).is_none() {
+        // An uncommitted `arbitrary`: each of the users would read other bits.
+        return false;
+    }
     let units = units_of(cx, base).union(&units_of(cx, index));
-    assert!(assigned_register(cx, base).is_some() && assigned_register(cx, index).is_some());
     let block = block_of(cx, operation);
     let mut users: Vec<(OperationId, usize, crate::x86::operands::AddressProps)> = Vec::new();
     let uses = cx.value(result).uses().to_vec();
@@ -1497,8 +1505,10 @@ pub fn x86_late_combine(
             if let Some(shifts) = sum_factor(cx, operation, policy) {
                 let product = cx.operation(operation).results()[0];
                 let mut scratch = assigned_register(cx, product);
-                let source = assigned_register(cx, operand_value(cx, operation, 0))
-                    .expect("an assigned source");
+                let Some(source) = assigned_register(cx, operand_value(cx, operation, 0)) else {
+                    // An uncommitted `arbitrary`, which the LEAs would read more than once.
+                    continue;
+                };
                 let scratch_register = scratch.expect("an assigned product");
                 if scratch_register.units().intersects(&source.units()) {
                     let liveness = pop_liveness
