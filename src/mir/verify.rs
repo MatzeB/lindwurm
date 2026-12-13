@@ -528,10 +528,13 @@ fn check_cycles(
     ctx: &LazyStr<impl Fn() -> String>,
     errors: &mut Vec<VerifyError>,
 ) {
-    let operations = c.block(b).operations();
+    // One listed twice is an error of its own (`ir/verify.rs`) and no cycle.
+    let mut seen = HashSet::default();
+    let mut operations = c.block(b).operations().to_vec();
+    operations.retain(|&o| seen.insert(o));
     let mut degree: HashMap<_, usize> = operations.iter().map(|&o| (o, 0)).collect();
     let mut users: HashMap<_, Vec<_>> = HashMap::default();
-    for &o in operations {
+    for &o in &operations {
         for &id in c.operation(o).operands() {
             if let Some(v) = c.operand(id).value
                 && let ValueProducer::Operation(p) = c.value(v).owner

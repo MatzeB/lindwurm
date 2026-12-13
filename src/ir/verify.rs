@@ -75,6 +75,18 @@ impl<T, B> Context<T, B> {
             if exit && !block.outs.is_empty() {
                 error(&mut errors, &ctx, "empty exit block has successors");
             }
+            let mut sorted = block.operations.clone();
+            sorted.sort_unstable();
+            for same in sorted.chunk_by(|a, b| a == b) {
+                if let [first, _, ..] = same {
+                    let name = &self.op_name(self.operation(*first).name).name;
+                    error(
+                        &mut errors,
+                        &ctx,
+                        format!("operation {name} is listed {} times", same.len()),
+                    );
+                }
+            }
             for (oi, &o) in block.operations.iter().enumerate() {
                 let op = self.operation(o);
                 let ctx =

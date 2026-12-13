@@ -103,7 +103,7 @@ type Undo = Box<dyn FnOnce(&mut Context)>;
 fn damage(c: &mut Context, parts: &Parts, random: &mut Random) -> Option<Undo> {
     let value = random.of(&parts.values);
     let old = c.value(value).ty.clone();
-    match random.below(6) {
+    match random.below(7) {
         // A value moves to the register of another one.
         0 | 1 => {
             let new = register(c, random.of(&parts.values))?;
@@ -147,6 +147,18 @@ fn damage(c: &mut Context, parts: &Parts, random: &mut Random) -> Option<Undo> {
             Some(Box::new(move |c| {
                 *c.properties_mut::<OperationProperties>(operation).unwrap() = before;
             }))
+        }
+        // An instruction stands in the place of another one, too.
+        5 => {
+            let block = random.of(&parts.blocks);
+            let before = c.block(block).operations().to_vec();
+            if before.is_empty() {
+                return None;
+            }
+            let mut order = before.clone();
+            order[random.below(before.len())] = random.of(&before);
+            c.reorder_operations(block, order);
+            Some(Box::new(move |c| c.reorder_operations(block, before)))
         }
         // Two instructions change places.
         _ => {
@@ -220,6 +232,7 @@ fn damaged_mir_gives_the_errors_of_the_checks_alone() {
         "Clobber overwrites live value",
         "Early-clobber result",
         "cyclic operation dependencies within block",
+        "is listed 2 times",
     ] {
         assert!(messages.contains(expected), "no damage gave {expected:?}");
     }
