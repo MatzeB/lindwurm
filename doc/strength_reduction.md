@@ -415,7 +415,9 @@ What remains different:
 `isel_preparation()` runs `strength_reduce()` when the target passes its
 policy, as x86 does; it replaces `count_down_to_exits()` and
 `rotate_induction_updates()`, which stay for preparation without a policy.
-Every loop gets LoopSimplify form first, as `llc` gives it.
+Every innermost loop gets LoopSimplify form first, as `llc` gives it, so that
+one analysis of the CFG (`FunctionCFG`) serves them all until a split edge
+adds a block.
 
 `llvm_transform/lsr_expand.py` is SCEVExpander in LSR mode, over a tree of
 nodes built from our expressions: a recurrence reuses a header phi that computes it with
@@ -531,7 +533,7 @@ A counter used in a block that the entry does not reach, or by a phi on an
 edge from one, has no place in the dominator tree; such operands become
 poison instead of an expansion, where LLVM expands them like any other.
 
-Only the loop being reduced gets LoopSimplify form; an enclosing loop's
+Only innermost loops get LoopSimplify form; an enclosing loop's
 "preheader" is the single block outside it that enters its header, and may
 branch past the loop too (the middle loop of test/inputs/queens.ll). LLVM
 hoists only into a dedicated preheader, since llc's LoopSimplify gives every

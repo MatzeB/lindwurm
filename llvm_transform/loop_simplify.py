@@ -52,12 +52,12 @@ def form_lcssa(
     loop: LoopBlocks,
     dominators: DominatorTree[BasicBlock],
     fresh_name: Callable[[str], str],
+    ordered: list[BasicBlock],
 ) -> list[Phi] | None:
     """Put `loop` into LCSSA form; return the phis added, or None where that
-    needs more than one phi per value and exit."""
+    needs more than one phi per value and exit. `ordered` are its blocks in
+    function order."""
     blocks = loop.blocks
-    function = loop.header.parent
-    ordered = [block for block in function.basic_blocks if block in blocks]
     exits: list[BasicBlock] = []
     for block in ordered:
         for successor in block.successors():

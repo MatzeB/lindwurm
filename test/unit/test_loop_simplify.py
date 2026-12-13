@@ -11,6 +11,7 @@ import pytest
 from llvm_analysis.loops import LoopBlocks, function_loops
 from llvm_ir.basic_block import BasicBlock
 from llvm_ir.function import Function
+from llvm_ir.instructions import Phi
 from llvm_ir.names import Namer
 from llvm_parse.parser import parse
 from llvm_print.print import print_context, print_module
@@ -25,6 +26,11 @@ def _loop(source: str, header: str) -> tuple[Function, LoopBlocks]:
     assert isinstance(function, Function)
     (loop,) = [loop for loop in function_loops(function) if loop.header.name == header]
     return function, loop
+
+
+def _form_lcssa(function: Function, loop: LoopBlocks) -> list[Phi] | None:
+    ordered = [block for block in function.basic_blocks if block in loop.blocks]
+    return form_lcssa(loop, dominator_tree(function), Namer(function), ordered)
 
 
 def _print(function: Function) -> str:
@@ -54,7 +60,7 @@ def test_split_exit_preserves_predecessor_order(
         block for block in function.basic_blocks if block.name == "loop.loopexit"
     )
     assert [block.name for block in exit_block.predecessors()] == ["loop", "right"]
-    phis = form_lcssa(loop, dominator_tree(function), Namer(function))
+    phis = _form_lcssa(function, loop)
     assert phis is not None and len(phis) == 1
     assert [block.name for block in phis[0].operands[1::2]] == ["loop", "right"]
 
@@ -146,7 +152,7 @@ exit:
 """
     function, loop = _loop(source, "loop")
     assert loop.blocks >= {loop.header}
-    added = form_lcssa(loop, dominator_tree(function), Namer(function))
+    added = _form_lcssa(function, loop)
     assert added == []
 
 
@@ -172,7 +178,7 @@ join:
 """
     function, loop = _loop(source, "loop")
     before = _print(function)
-    assert form_lcssa(loop, dominator_tree(function), Namer(function)) is None
+    assert _form_lcssa(function, loop) is None
     assert _print(function) == before
 
 
@@ -192,5 +198,5 @@ exit:
 """
     function, loop = _loop(source, "loop")
     before = _print(function)
-    assert form_lcssa(loop, dominator_tree(function), Namer(function)) is None
+    assert _form_lcssa(function, loop) is None
     assert _print(function) == before

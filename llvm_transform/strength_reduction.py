@@ -185,23 +185,29 @@ class _CounterUsers:
     stack where `IVUsers::AddUsersIfInteresting` recurses: a long chain of
     them must not exhaust Python's stack."""
 
-    def __init__(self, recurrences: Recurrences, processed: set[Instruction]) -> None:
+    def __init__(
+        self,
+        recurrences: Recurrences,
+        processed: set[Instruction],
+        block_positions: dict[BasicBlock, int],
+    ) -> None:
         self.recurrences = recurrences
         self.blocks = recurrences.blocks
         self.processed = processed
         self.uses: list[CounterUse] = []
-        function = recurrences.header.parent
-        self.positions: dict[Instruction, tuple[int, int]] = {
-            instruction: (block_index, index)
-            for block_index, block in enumerate(function.basic_blocks)
-            for index, instruction in enumerate(block.instructions)
-        }
+        self.block_positions = block_positions
+        self.positions: dict[Instruction, tuple[int, int]] = {}
 
     def _position(self, user: Instruction) -> tuple[int, int]:
         position = self.positions.get(user)
         if position is None:
             block = user.parent
-            return -1, block.instructions.index(user)
+            place = self.block_positions[block]
+            self.positions.update(
+                (instruction, (place, index))
+                for index, instruction in enumerate(block.instructions)
+            )
+            position = self.positions[user]
         return position
 
     def _enter(self, value: Instruction) -> _UserVisit | bool:
@@ -268,13 +274,16 @@ class _CounterUsers:
 
 
 def collect_uses(
-    recurrences: Recurrences, processed: set[Instruction] | None = None
+    recurrences: Recurrences,
+    block_positions: dict[BasicBlock, int],
+    processed: set[Instruction] | None = None,
 ) -> list[CounterUse]:
-    """LLVM's `IVUsers` for the loop of `recurrences`. `processed` collects
-    every instruction the walk looked at, users and operands."""
+    """LLVM's `IVUsers` for the loop of `recurrences`. `block_positions` are
+    the indices of the function's blocks; `processed` collects every
+    instruction the walk looked at, users and operands."""
     if processed is None:
         processed = set()
-    walk = _CounterUsers(recurrences, processed)
+    walk = _CounterUsers(recurrences, processed, block_positions)
     for phi in recurrences.header.instructions:
         if not isinstance(phi, Phi):
             break
@@ -514,6 +523,53 @@ def dominator_tree(function: Function) -> DominatorTree[BasicBlock]:
     )
 
 
+class FunctionCFG:
+    """The loops and dominators of a function and the places of its blocks,
+    kept while its CFG stays. The transformations here change the CFG only by
+    splitting edges, which adds a block."""
+
+    def __init__(self, function: Function) -> None:
+        self.function = function
+        self._blocks = -1
+        self._loops: list[LoopBlocks] = []
+        self._dominators: DominatorTree[BasicBlock] | None = None
+        self._positions: dict[BasicBlock, int] | None = None
+
+    def _refresh(self) -> None:
+        count = len(self.function.basic_blocks)
+        if count != self._blocks:
+            self._blocks = count
+            self._loops = []
+            self._dominators = None
+            self._positions = None
+
+    def loops(self) -> list[LoopBlocks]:
+        """`function_loops()`."""
+        self._refresh()
+        if not self._loops:
+            self._loops = function_loops(self.function)
+        return self._loops
+
+    def dominators(self) -> DominatorTree[BasicBlock]:
+        self._refresh()
+        if self._dominators is None:
+            self._dominators = dominator_tree(self.function)
+        return self._dominators
+
+    def positions(self) -> dict[BasicBlock, int]:
+        """Each block's index in the function."""
+        self._refresh()
+        if self._positions is None:
+            self._positions = {
+                block: index for index, block in enumerate(self.function.basic_blocks)
+            }
+        return self._positions
+
+    def ordered(self, blocks: set[BasicBlock]) -> list[BasicBlock]:
+        """`blocks` in function order."""
+        return sorted(blocks, key=self.positions().__getitem__)
+
+
 def _access_type(user: Instruction, operand: Value) -> Type | None:
     """The type `user` accesses in memory at `operand`, if it is its pointer:
     `isAddressUse()` and `getAccessType()`."""
@@ -584,17 +640,18 @@ class _Instance:
         loop: LoopBlocks,
         preheader: BasicBlock,
         latch: BasicBlock,
-        dominators: DominatorTree[BasicBlock],
+        cfg: FunctionCFG,
         policy: StrengthReductionPolicy,
         fresh_name: Callable[[str], str],
         manager: LoopRecurrences,
     ) -> None:
         self.loop = loop
+        self.cfg = cfg
         self.constants = loop.header.parent.parent.constants
         self.blocks = loop.blocks
         self.preheader = preheader
         self.latch = latch
-        self.dominators = dominators
+        self.dominators = cfg.dominators()
         self.policy = policy
         self.fresh_name = fresh_name
         self.recurrences = manager.of(loop.header)
@@ -767,10 +824,8 @@ class _Instance:
         relational tests also need the recurrence not to wrap. The exits go
         in function order: describing operands ranks new terms, and a set of
         blocks iterates in address order."""
-        for block in self.loop.header.parent.basic_blocks:
-            if block not in self.blocks or all(
-                s in self.blocks for s in block.successors()
-            ):
+        for block in self.cfg.ordered(self.blocks):
+            if all(s in self.blocks for s in block.successors()):
                 continue
             branch = block.terminator()
             if not isinstance(branch, Br) or len(branch.operands) != 3:
@@ -881,9 +936,8 @@ class _Instance:
         latch = self.latch
         exiting = [
             block
-            for block in self.loop.header.parent.basic_blocks
-            if block in self.blocks
-            and any(s not in self.blocks for s in block.successors())
+            for block in self.cfg.ordered(self.blocks)
+            if any(s not in self.blocks for s in block.successors())
         ]
         if latch not in exiting:
             self.increment_position = latch.terminator()
@@ -1974,9 +2028,7 @@ class _Instance:
         if self._nsw is not None:
             return self._nsw
         result: set[Expression] = set()
-        for block in self.loop.header.parent.basic_blocks:
-            if block not in self.blocks:
-                continue
+        for block in self.cfg.ordered(self.blocks):
             if not self.dominators.dominates(block, self.latch):
                 continue
             for instruction in block.instructions:
@@ -2850,7 +2902,7 @@ class _Instance:
         processed: set[Instruction] = set()
         self.counter_uses = []
         self.unreachable_uses = []
-        for use in collect_uses(self.recurrences, processed):
+        for use in collect_uses(self.recurrences, self.cfg.positions(), processed):
             if self._reachable_use(use):
                 self.counter_uses.append(use)
             else:
@@ -3393,7 +3445,7 @@ class _Instance:
         for loop in manager.loops.values():
             if source in loop.blocks and target in loop.blocks:
                 loop.blocks.add(block)
-        self.dominators = dominator_tree(function)
+        self.dominators = self.cfg.dominators()
         self.expander.dominators = self.dominators
         return block
 
@@ -4132,28 +4184,21 @@ def _is_lifetime_marker(user: Instruction) -> bool:
 
 
 def _prepare(
-    function: Function,
+    cfg: FunctionCFG,
     loop: LoopBlocks,
     policy: StrengthReductionPolicy,
     fresh_name: Callable[[str], str],
 ) -> _Instance | None:
-    """LoopSimplify form, LCSSA phis and the analyses for `loop`."""
-    if not loop.innermost:
-        return None
-    # llc runs LoopSimplify and LCSSA before LSR.
-    if not simplify_loop(loop, fresh_name):
-        return None
+    """LCSSA phis and the analyses for `loop`, which is in LoopSimplify form."""
     simplified = _loop_simplified(loop)
     assert simplified is not None
     preheader, latch = simplified
-    dominators = dominator_tree(function)
-    lcssa = form_lcssa(loop, dominators, fresh_name)
+    lcssa = form_lcssa(loop, cfg.dominators(), fresh_name, cfg.ordered(loop.blocks))
     if lcssa is None:
         return None
-    manager = LoopRecurrences(function_loops(function))
-    instance = _Instance(
-        loop, preheader, latch, dominators, policy, fresh_name, manager
-    )
+    # Splitting an edge adds to the blocks of these loops; `cfg` drops them then.
+    manager = LoopRecurrences(cfg.loops())
+    instance = _Instance(loop, preheader, latch, cfg, policy, fresh_name, manager)
     instance.lcssa_phis = lcssa
     return instance
 
@@ -4168,7 +4213,9 @@ def plan_loop(
     `function`; None where there is nothing to do. The loop gets LoopSimplify
     form and LCSSA phis, and the compare of the exit test may move next to
     its branch."""
-    instance = _prepare(function, loop, policy, fresh_name)
+    if not loop.innermost or not simplify_loop(loop, fresh_name):
+        return None
+    instance = _prepare(FunctionCFG(function), loop, policy, fresh_name)
     if instance is None:
         return None
     return instance.plan()
@@ -4186,14 +4233,19 @@ def strength_reduce(
     if not function.basic_blocks:
         return False
     fresh_name = Namer(function)
-    headers = [loop.header for loop in function_loops(function) if loop.innermost]
+    cfg = FunctionCFG(function)
+    # LLVM runs LoopSimplify before. All loops first, so that one analysis of
+    # the CFG serves them all: innermost loops do not share blocks, and the
+    # blocks one gets are in no other.
+    loops = [
+        (loop, simplify_loop(loop, fresh_name))
+        for loop in cfg.loops()
+        if loop.innermost
+    ]
     changed = False
-    for header in headers:
-        loops = {loop.header: loop for loop in function_loops(function)}
-        loop = loops.get(header)
-        if loop is None or not loop.innermost:
-            continue
-        instance = _prepare(function, loop, policy, fresh_name)
+    for loop, simplified in loops:
+        header = loop.header
+        instance = _prepare(cfg, loop, policy, fresh_name) if simplified else None
         if instance is None:
             if on_plan is not None:
                 on_plan(header, None)

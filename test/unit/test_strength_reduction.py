@@ -29,6 +29,7 @@ from llvm_transform.lsr_expand import Expander
 from llvm_transform.lsr_formula import Formula, Registers, UseKind, legal_use
 from llvm_transform.strength_reduction import (
     Fixup,
+    FunctionCFG,
     LSRUse,
     _Instance,
     _prepare,
@@ -64,7 +65,7 @@ def _uses(source: str) -> list[str]:
     return [
         f"{use.user.name or type(use.user).__name__} %{use.operand.name}:"
         f" {format_expression(use.expression, _name)}"
-        for use in collect_uses(recurrences)
+        for use in collect_uses(recurrences, FunctionCFG(function).positions())
     ]
 
 
@@ -1113,7 +1114,7 @@ exit:
     (loop,) = function_loops(function)
     isa, tune = CPUS["generic"]
     policy = X86StrengthReductionPolicy(X86Policy(features=isa | tune))
-    instance = _prepare(function, loop, policy, Namer(function))
+    instance = _prepare(FunctionCFG(function), loop, policy, Namer(function))
     assert instance is not None
     iv, test = loop.header.instructions[:2]
     register = instance.recurrences.describe(iv)
@@ -1139,7 +1140,7 @@ def _instance(source: str) -> _Instance:
     (loop,) = function_loops(function)
     isa, tune = CPUS["generic"]
     policy = X86StrengthReductionPolicy(X86Policy(features=isa | tune))
-    instance = _prepare(function, loop, policy, Namer(function))
+    instance = _prepare(FunctionCFG(function), loop, policy, Namer(function))
     assert instance is not None
     return instance
 
@@ -1234,7 +1235,7 @@ def test_chain_from_a_flagged_head_keeps_its_links() -> None:
     path = Path(__file__).parents[1] / "x86/loops/lsr_chain_poison.ll"
     instance = _instance(path.read_text())
     processed: set[Instruction] = set()
-    collect_uses(instance.recurrences, processed)
+    collect_uses(instance.recurrences, instance.cfg.positions(), processed)
     instance._collect_chains(processed)
     assert instance.chains
     instance.expander = Expander(
@@ -1259,7 +1260,7 @@ def test_chain_whose_links_read_its_source_is_generated() -> None:
     path = Path(__file__).parents[1] / "x86/loops/lsr_chain_poison_kept.ll"
     instance = _instance(path.read_text())
     processed: set[Instruction] = set()
-    collect_uses(instance.recurrences, processed)
+    collect_uses(instance.recurrences, instance.cfg.positions(), processed)
     instance._collect_chains(processed)
     assert instance.chains
     instance.expander = Expander(
