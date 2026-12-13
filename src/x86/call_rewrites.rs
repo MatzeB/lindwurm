@@ -13,13 +13,17 @@ use super::features::{
 };
 use super::policy::X86Policy;
 use crate::isel::lower_memops::{
-    MemOpAccess, MemoryLoweringPolicy, memory_intrinsic_rule, scalar_accesses,
+    MEMORY_INTRINSICS, MemOpAccess, MemoryLoweringPolicy, memory_intrinsic_rule,
+    rewrite_memory_intrinsic, scalar_accesses,
 };
 use crate::isel::masked_memory::{MaskedAccess, MaskedKind, masked_memory_rules};
 use crate::isel::memcmp::{MemCmpPolicy, memcmp_rules};
 use crate::isel::partial_libcalls::partial_libcall_rule;
-use crate::isel::rewrite::{RewriteContext, Rewrites, module_layout, rewrite_calls, rewrites_of};
-use crate::mir::{LlvmType, Module};
+use crate::isel::pointer_classes::{Object, PointerClasses, is_pointer, pointer_classes};
+use crate::isel::rewrite::{
+    RewriteContext, RewriteRule, Rewrites, matchers, module_layout, rewrite_calls, rewrites_of,
+};
+use crate::mir::{Context, GenericOp, LlvmType, MIFunction, Module, Type};
 
 /// Whether `sqrtss`/`sqrtsd` compute the square root of the type: SSE2, always present on
 /// x86-64 (`X86TTIImpl::haveFastSqrt`).
@@ -76,10 +80,145 @@ pub fn memcmp_policy(policy: &X86Policy) -> MemCmpPolicy {
     }
 }
 
-/// As LLVM's `getOptimalMemOpType()`: 32-byte vectors with AVX unless the CPU prefers 128-bit
-/// ones, 16-byte vectors with SSE2, at any alignment unless unaligned accesses of that width are
-/// slow.
+/// What may take a pointer to memory it reads or writes as a vector.
+const ACCESSES: [GenericOp; 4] = [
+    GenericOp::Load,
+    GenericOp::Store,
+    GenericOp::Call,
+    GenericOp::BuiltinCall,
+];
+
+/// Expands `llvm.memcpy`, `memmove` and `memset`, with 64-byte accesses where the function also
+/// accesses the object with vectors of 512 bits (Python's `x86_memory_intrinsic_rule()`).
+///
+/// A load of 64 bytes does not get them from two 32-byte stores in the store buffer, it waits until
+/// both have retired. LLVM decides by the CPU alone: 64 bytes wherever it prefers 512 bits, never on
+/// Skylake. Here a function without such accesses never starts to use ZMM registers for its copies,
+/// and one with them gets its 64-byte stores on Skylake too. Not seen are accesses in a caller or
+/// callee, and those through a pointer that was itself loaded.
+fn x86_memory_intrinsic_rule(
+    policy: &X86Policy,
+    context: &Context,
+    function: &MIFunction,
+    layout: &crate::llvm_ir::DataLayout,
+) -> RewriteRule<()> {
+    let narrow = memory_lowering_policy(policy);
+    if !super::vector_policy::zmm_registers(policy)
+        || !has_512_bit_vectors(context, function, layout)
+    {
+        return memory_intrinsic_rule(narrow, true);
+    }
+    let wide = memory_lowering_policy_of(policy, true);
+    let mut classes = pointer_classes(context, function);
+    let wide_classes = wide_classes(context, function, layout, &mut classes);
+    let classes = std::cell::RefCell::new(classes);
+    RewriteRule::new("rewrite_memory_intrinsic", move |cx, call| {
+        let found = matchers::call_arguments(cx.context, call)
+            .into_iter()
+            .any(|argument| {
+                is_pointer(cx.context, argument)
+                    && wide_classes.contains(&classes.borrow_mut().find(cx.context, argument))
+            });
+        rewrite_memory_intrinsic(cx, call, if found { &wide } else { &narrow }, true)
+    })
+    .on_callee_prefixes(&MEMORY_INTRINSICS)
+}
+
+/// The classes of the pointers that a load, store or call takes together with a vector of 512 bits or
+/// more, or for one.
+fn wide_classes(
+    context: &Context,
+    function: &MIFunction,
+    layout: &crate::llvm_ir::DataLayout,
+    classes: &mut PointerClasses,
+) -> crate::hash::HashSet<Object> {
+    let mut found = crate::hash::HashSet::default();
+    for &block in function.blocks(context) {
+        for &operation in context.block(block).operations() {
+            let opcode = context.opcode(operation);
+            if !ACCESSES.iter().any(|access| access.id() == opcode) {
+                continue;
+            }
+            let operation = context.operation(operation);
+            let values: Vec<_> = operation
+                .operands()
+                .iter()
+                .map(|&operand| matchers::operand_value(context, operand))
+                .collect();
+            if values
+                .iter()
+                .chain(operation.results())
+                .any(|&value| is_512_bit(context, value, layout))
+            {
+                for &value in &values {
+                    if is_pointer(context, value) {
+                        found.insert(classes.find(context, value));
+                    }
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Whether a value of `function` is a fixed vector of 512 bits or more. The
+/// `min-legal-vector-width` attribute does not say: without it LLVM assumes 512, and inlining keeps
+/// it when the vectors are gone.
+fn has_512_bit_vectors(
+    context: &Context,
+    function: &MIFunction,
+    layout: &crate::llvm_ir::DataLayout,
+) -> bool {
+    function.blocks(context).iter().any(|&block| {
+        let block = context.block(block);
+        let results = block
+            .operations()
+            .iter()
+            .flat_map(|&operation| context.operation(operation).results());
+        block
+            .arguments()
+            .iter()
+            .chain(results)
+            .any(|&value| is_512_bit(context, value, layout))
+    })
+}
+
+fn is_512_bit(
+    context: &Context,
+    value: crate::ir::ValueId,
+    layout: &crate::llvm_ir::DataLayout,
+) -> bool {
+    // Most values are no vectors, and a type is text here.
+    let Type::Llvm(text) = context.value(value).ty.unconstrained() else {
+        return false;
+    };
+    if !text.starts_with('<') {
+        return false;
+    }
+    let ty = matchers::value_type(context, value);
+    matches!(
+        ty,
+        LlvmType::Vector {
+            scalable: false,
+            ..
+        }
+    ) && ty.to_llvm().is_some_and(|llvm| {
+        layout
+            .size_in_bits(&llvm.types, llvm.get())
+            .is_ok_and(|bits| bits >= 512)
+    })
+}
+
+/// As LLVM's `getOptimalMemOpType()` without its 64-byte vectors: 32-byte ones with AVX unless the CPU
+/// prefers 128-bit ones, 16-byte ones with SSE2, at any alignment unless unaligned accesses of that
+/// width are slow.
 pub fn memory_lowering_policy(policy: &X86Policy) -> MemoryLoweringPolicy {
+    memory_lowering_policy_of(policy, false)
+}
+
+/// [`memory_lowering_policy`]; `wide` offers 64-byte vectors first, for the memory that
+/// [`x86_memory_intrinsic_rule`] finds accessed that way.
+fn memory_lowering_policy_of(policy: &X86Policy, wide: bool) -> MemoryLoweringPolicy {
     let features = &policy.features;
     let mut accesses = scalar_accesses();
     if features.contains(FeatureSSE1) && features.contains(FeatureSSE2) {
@@ -103,18 +242,31 @@ pub fn memory_lowering_policy(policy: &X86Policy) -> MemoryLoweringPolicy {
             widths.insert(0, 32);
         }
         let slow32 = features.contains(TuningSlowUAMem32);
-        let vectors = widths.into_iter().map(|width| MemOpAccess {
+        let access = |width: u64, lane: u64, minimum_alignment| MemOpAccess {
             ty: LlvmType::Vector {
-                count: width * 8 / element,
+                count: width * 8 / lane,
                 scalable: false,
-                element: Box::new(LlvmType::Integer(element as u32)),
+                element: Box::new(LlvmType::Integer(lane as u32)),
             },
-            minimum_alignment: alignment.max(if width == 32 && slow32 { 32 } else { 1 }),
+            minimum_alignment,
+        };
+        // Byte lanes in a ZMM register are AVX512BW's.
+        let lane = if features.contains(FeatureBWI) {
+            element
+        } else {
+            32
+        };
+        let zmm = wide.then(|| access(64, lane, alignment));
+        let vectors = widths.into_iter().map(|width| {
+            let minimum = if width == 32 && slow32 { 32 } else { 1 };
+            access(width, element, alignment.max(minimum))
         });
-        accesses = vectors.chain(accesses).collect();
+        accesses = zmm.into_iter().chain(vectors).chain(accesses).collect();
     }
     MemoryLoweringPolicy {
-        max_bytes: 512,
+        // The store budgets decide alone, as LLVM has no byte limit: with 64-byte accesses they
+        // cover a 512-byte copy and a 1024-byte set, which this limit admits.
+        max_bytes: 1024,
         accesses,
         max_copy_stores: policy.memory_inline_max_stores,
         max_set_stores: policy.memset_inline_max_stores,
@@ -240,9 +392,12 @@ pub fn masked_memory_legality(policy: &X86Policy) -> impl Fn(&MaskedAccess) -> b
 /// PMADDUBSW and lane-independent ZMM intrinsics.
 pub fn x86_rewrite_memory_calls(module: &mut Module, function: usize) -> Result<bool, String> {
     let policy = X86Policy::of_function(&module.functions[function])?;
-    let memory = rewrites_of(vec![memory_intrinsic_rule(
-        memory_lowering_policy(&policy),
-        true,
+    let layout = module_layout(&module.target, module.data.as_ref());
+    let memory = rewrites_of(vec![x86_memory_intrinsic_rule(
+        &policy,
+        &module.contexts[function],
+        &module.functions[function],
+        &layout,
     )]);
     let legal: std::rc::Rc<crate::isel::masked_memory::MaskedMemoryLegality> =
         std::rc::Rc::new(masked_memory_legality(&policy));

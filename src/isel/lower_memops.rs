@@ -598,10 +598,13 @@ pub fn split_at_stores(
     split
 }
 
+/// The memory intrinsics [`memory_intrinsic_rule`] is for.
+pub const MEMORY_INTRINSICS: [&str; 3] = ["llvm.memcpy.", "llvm.memmove.", "llvm.memset."];
+
 /// Plan and expand one bounded memory call; leave unsupported calls alone. Inline variants
 /// ignore store budgets, zero bytes only forward state, and non-integral-pointer modules retain
 /// copies to preserve external state.
-fn rewrite_memory_intrinsic<X>(
+pub fn rewrite_memory_intrinsic<X>(
     cx: &mut RewriteContext<'_, X>,
     call: OperationId,
     policy: &MemoryLoweringPolicy,
@@ -690,5 +693,5 @@ pub fn memory_intrinsic_rule<X: 'static>(
     RewriteRule::new("rewrite_memory_intrinsic", move |cx, call| {
         rewrite_memory_intrinsic(cx, call, &policy, parallel_loads)
     })
-    .on_callee_prefixes(&["llvm.memcpy.", "llvm.memmove.", "llvm.memset."])
+    .on_callee_prefixes(&MEMORY_INTRINSICS)
 }
