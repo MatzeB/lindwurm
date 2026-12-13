@@ -47,7 +47,7 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
-## 2026-12-13 03:59 UTC `cd6422b1c` (rebased `3222849ac`) — Cycles: joined call sites, slot sharing with cold size
+## 2026-12-13 03:59 UTC `cd6422b1c` (rebased `c9fc1d649`) — Cycles: joined call sites, slot sharing with cold size
 
 PGO+ThinLTO on a performance core, 3 runs at 4 offsets (2 for programs of
 4 s and more), 73 timed workloads whose assembly changes. base is
@@ -136,7 +136,7 @@ The evaluation loop and the regex matchers are a third of what "trained"
 saves on CPython. Leaving out blocks in loops as well keeps only 0.3% of the
 text in each.
 
-## 2026-12-13 02:08 UTC `26f5f773b` (rebased `3222849ac`) — Joined call sites, nothing for `unreachable`
+## 2026-12-13 02:08 UTC `26f5f773b` (rebased `c9fc1d649`) — Joined call sites, nothing for `unreachable`
 
 Three commits on `f58fb3540`: neighbouring call-site records with one
 landing pad joined, `unreachable` without `ud2`, no frame description for
