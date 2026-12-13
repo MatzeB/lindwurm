@@ -32,8 +32,8 @@ from ir.ir import (
 from ir.mutate import invalidate_operation
 from ir.ssa_construction import (
     SSAConstruct,
+    ssa_arguments,
     ssa_read,
-    ssa_seal_predecessors,
     ssa_values,
     ssa_write,
 )
@@ -269,7 +269,7 @@ def carry_loop_invariants(
             by_value.setdefault(value, []).append(loop)
     carried: dict[Value, CarriedValue] = {}
     for value, loops in by_value.items():
-        carried.update(_split(function, value, loops, register_class, stand_in))
+        carried.update(_split(value, loops, register_class, stand_in))
     folded = False
     if fold_constant is not None:
         for loop, value in left_out:
@@ -315,7 +315,6 @@ def _rebuild(
 
 
 def _split(
-    function: MIFunction,
     value: Value,
     loops: list[Loop[Block]],
     register_class: Callable[[Value], RegisterClass | None],
@@ -331,8 +330,10 @@ def _split(
     cls = register_class(value)
     assert cls is not None
     uses = list(value.uses)
-    old_arguments = {block: len(block.arguments) for block in function.blocks}
-    construct = SSAConstruct()
+    # Every write comes before the first read. Only the blocks between the
+    # definitions and the reads are looked at: a function can have thousands of
+    # loops that carry a value each.
+    construct = SSAConstruct(sealed=True)
     assert isinstance(value, Value)
     definition = value_block(value)
     assert definition is not INVALID_BLOCK
@@ -347,8 +348,6 @@ def _split(
             edge.add_operand()
         ssa_write(ssa_values(construct, header), 0, argument)
         arguments.append((loop, argument))
-    for block in function.blocks:
-        ssa_seal_predecessors(ssa_values(construct, block))
 
     def read(block: Block) -> Value:
         return ssa_read(ssa_values(construct, block), 0, stand_in(value, cls))
@@ -370,7 +369,6 @@ def _split(
         carried[argument] = CarriedValue(entry, loop)
     # SSA construction shares the supplied type among the arguments it
     # discovers from one read; allocation assigns each its own register.
-    for block, count in old_arguments.items():
-        for argument in block.arguments[count:]:
-            argument.type = copy(argument.type)
+    for argument in (*carried, *ssa_arguments(construct)):
+        argument.type = copy(argument.type)
     return carried
