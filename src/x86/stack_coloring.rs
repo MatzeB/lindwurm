@@ -361,6 +361,8 @@ pub struct StackColor {
     pub objects: Vec<usize>,
     pub size_bytes: u64,
     pub alignment: u64,
+    /// The blocks in which the contents of one of the objects are live ([`color_stack_objects`]).
+    blocks: HashSet<BlockId>,
 }
 
 /// The colors and the color of each colored slot (an index into `colors`).
@@ -384,6 +386,33 @@ fn eligible(function: &MIFunction, slot: usize, excluded: &HashSet<usize>) -> bo
 fn size_order(function: &MIFunction, slot: usize) -> (Reverse<u64>, Reverse<u64>) {
     let object = &function.stack_objects[slot];
     (Reverse(object.size_bytes), Reverse(object.alignment))
+}
+
+/// The blocks in which one of `values` is defined or live: values interfere only in a block that
+/// both have.
+fn live_blocks(cx: &Context, values: &[ValueId]) -> HashSet<BlockId> {
+    let mut blocks: HashSet<BlockId> = HashSet::default();
+    for &value in values {
+        let mut seen: HashSet<BlockId> = HashSet::from_iter([value_block(cx, value)]);
+        let mut pending: Vec<BlockId> = cx
+            .value(value)
+            .uses()
+            .iter()
+            .map(|&use_| match cx.operand(use_).owner {
+                OperandOwner::Edge(edge) => cx.edge(edge).source,
+                OperandOwner::Operation(operation) => crate::x86::access::block_of(cx, operation),
+            })
+            .collect();
+        while let Some(block) = pending.pop() {
+            if seen.insert(block) {
+                for &edge in cx.block(block).incoming() {
+                    pending.push(cx.edge(edge).source);
+                }
+            }
+        }
+        blocks.extend(seen);
+    }
+    blocks
 }
 
 /// Greedily share storage, largest objects first; ties retain input order.
@@ -443,21 +472,21 @@ pub fn color_stack_objects(
     let query = SSALivenessQuery::new(cx, function);
     let mut coloring = Coloring::default();
     candidates.sort_by_key(|(slot, _)| size_order(function, *slot));
-    let mut placed: Vec<(usize, Vec<ValueId>)> = Vec::new();
+    // Per object with a color: its versions and the blocks they are live in.
+    let mut placed: HashMap<usize, (Vec<ValueId>, HashSet<BlockId>)> = HashMap::default();
     for (slot, values) in candidates {
+        let live = live_blocks(cx, &values);
         let object = &function.stack_objects[slot];
         let mut chosen = None;
         for (color_index, color) in coloring.colors.iter().enumerate() {
-            let clash = color.objects.iter().any(|other| {
-                let other_values = &placed
-                    .iter()
-                    .find(|(s, _)| s == other)
-                    .expect("a placed object")
-                    .1;
-                values
-                    .iter()
-                    .any(|&a| other_values.iter().any(|&b| query.interferes(a, b)))
-            });
+            let clash = !color.blocks.is_disjoint(&live)
+                && color.objects.iter().any(|other| {
+                    let (other_values, other_live) = &placed[other];
+                    !other_live.is_disjoint(&live)
+                        && values
+                            .iter()
+                            .any(|&a| other_values.iter().any(|&b| query.interferes(a, b)))
+                });
             if !clash {
                 chosen = Some(color_index);
                 break;
@@ -469,6 +498,7 @@ pub fn color_stack_objects(
                 color.objects.push(slot);
                 color.size_bytes = color.size_bytes.max(object.size_bytes);
                 color.alignment = color.alignment.max(object.alignment);
+                color.blocks.extend(live.iter().copied());
                 i
             }
             None => {
@@ -476,12 +506,13 @@ pub fn color_stack_objects(
                     objects: vec![slot],
                     size_bytes: object.size_bytes,
                     alignment: object.alignment,
+                    blocks: live.clone(),
                 });
                 coloring.colors.len() - 1
             }
         };
         coloring.of.insert(slot, color_index);
-        placed.push((slot, values));
+        placed.insert(slot, (values, live));
     }
     Ok(coloring)
 }
@@ -810,6 +841,7 @@ pub fn color_lifetime_regions(
                     objects: vec![slot],
                     size_bytes: object.size_bytes,
                     alignment: object.alignment,
+                    blocks: HashSet::default(),
                 });
                 let mut members = Bits::new(count);
                 members.set(bit);
