@@ -243,9 +243,10 @@ FBGEMM kernels include it.
 
 Executed instructions (DynamoRIO) of the workloads whose assembly changes.
 Nothing grows by more than 0.12% (hmmer `test.bombesin`, an alignment nop in
-front of an inner loop), CPython aside: its `pickle` gains 0.85%, in `save`
-and the memo table, whose linked code is the same in both programs. The memo
-table hashes the addresses of objects, so its probes vary with the heap.
+front of an inner loop), CPython aside: its `pickle` executes 0.85%
+more, in `save` and the memo table, whose linked code is the same in both
+programs. The memo table hashes the addresses of objects, so its probes vary
+with the heap.
 
 | suite | workloads | instructions |
 |---|---:|---:|
