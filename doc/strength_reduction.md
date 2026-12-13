@@ -417,7 +417,11 @@ policy, as x86 does; it replaces `count_down_to_exits()` and
 `rotate_induction_updates()`, which stay for preparation without a policy.
 Every innermost loop gets LoopSimplify form first, as `llc` gives it, so that
 one analysis of the CFG (`FunctionCFG`) serves them all until a split edge
-adds a block.
+adds a block. It matters for the code too that all have the form before
+the first is reduced: where two loops leave for one block, the rewrite of a
+phi there splits each critical edge that passes the value, and would split
+those of a loop that has no exit block of its own yet
+(`test/x86/loops/lsr_shared_exit.ll`).
 
 `llvm_transform/lsr_expand.py` is SCEVExpander in LSR mode, over a tree of
 nodes built from our expressions: a recurrence reuses a header phi that computes it with
