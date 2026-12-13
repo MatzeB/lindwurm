@@ -463,6 +463,8 @@ pub fn duplicate_return_blocks_with(
     if limit == 0 {
         return;
     }
+    // The order of the copies.
+    crate::mir::definition_order::sort_incoming_edges(context, function);
     let entry = function.entry(context).expect("an entry block");
     let frequencies = (options.min_frequency > 0.0).then(|| {
         let loops = crate::graph::loops::compute_loopinfo(

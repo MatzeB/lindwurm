@@ -9,6 +9,7 @@ use crate::hash::{HashMap, HashSet};
 use crate::ir::ssa_construction::SSAConstruct;
 use crate::ir::{BlockId, OperandId, OperandOwner, ValueId};
 use crate::mir::branch_probability::mir_branch_probabilities;
+use crate::mir::definition_order::sort_incoming_edges;
 use crate::mir::emitted_blocks::emitted_blocks;
 use crate::mir::{Context, FunctionProperty, MIFunction};
 use crate::x86::block_layout::forwarding_blocks;
@@ -64,6 +65,8 @@ pub fn duplicate_jump_targets(
     if limit == 0 {
         return Ok(());
     }
+    // The order of the copies.
+    sort_incoming_edges(cx, function);
     let entry = function.entry(cx).expect("an entry block");
     let layout = emitted_blocks(cx, function);
     let following: HashMap<BlockId, BlockId> = layout.windows(2).map(|w| (w[0], w[1])).collect();
@@ -223,6 +226,8 @@ pub fn duplicate_indirect_branches(
     if limit == 0 {
         return Ok(());
     }
+    // The order of the copies.
+    sort_incoming_edges(cx, function);
     let mut pending: Vec<BlockId> = function
         .blocks(cx)
         .iter()
@@ -280,6 +285,8 @@ pub fn duplicate_branch_tails(
     if limit == 0 {
         return Ok(());
     }
+    // The order of the copies.
+    sort_incoming_edges(cx, function);
     let entry = function.entry(cx).expect("an entry block");
     let blocks = function.blocks(cx).to_vec();
     let layout = emitted_blocks(cx, function);

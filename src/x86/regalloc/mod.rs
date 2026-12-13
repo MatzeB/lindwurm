@@ -42,6 +42,8 @@ pub fn x86_allocate_registers(
 ) -> Result<(), String> {
     let mut unallocatable_units = prelude::reserved_units();
 
+    // Of edges that run equally often, a join takes the first.
+    crate::mir::definition_order::sort_incoming_edges(cx, function);
     evex::widen_evex_classes(cx, function, policy);
     prelude::narrow_to_use_classes(cx, function);
     prelude::widen_sign_extended_arguments(cx, function, &|cx, v| hooks::is_narrow(cx, v));

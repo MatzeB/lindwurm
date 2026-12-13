@@ -147,13 +147,15 @@ pub fn definition_order(cx: &Context, blocks: &[BlockId]) -> HashMap<BlockId, Ve
     order
 }
 
-/// Put the operation list of each of a function's blocks into [`definition_order`].
+/// Put the operation list of each of a function's blocks into [`definition_order`], and their
+/// incoming edges into the order of their sources: what reading a dump gives.
 pub fn sort_into_definition_order(cx: &mut Context, function: &MIFunction) {
     let blocks = function.blocks(cx).to_vec();
     let mut order = definition_order(cx, &blocks);
     for block in blocks {
         cx.reorder_operations(block, order.remove(&block).expect("a block"));
     }
+    sort_incoming_edges(cx, function);
 }
 
 /// Order the incoming edges of each of a function's blocks by their sources, in the order of the
