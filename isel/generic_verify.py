@@ -62,6 +62,45 @@ _LLVM_FUNCTION_PARTS = (Instruction, BasicBlock, Argument)
 _NATIVE_CONSTANTS = (ConstantInt, ConstantFP, UndefValue)
 
 
+# The records whose fields check_generic_properties() looks at.
+_CHECKED_RECORDS = (
+    AllocaProperties,
+    AtomicAccessProperties,
+    AtomicCmpXchgProperties,
+    AtomicRMWProperties,
+    BinOpProperties,
+    BranchProperties,
+    CatchSwitchProperties,
+    CompareProperties,
+    DbgRecordProperties,
+    FMAProperties,
+    FNegProperties,
+    FenceProperties,
+    GatherProperties,
+    GetElementPtrProperties,
+    IndicesProperties,
+    LoadProperties,
+    MemoryAccessProperties,
+    ScatterProperties,
+    SelectProperties,
+)
+_HAS_FIELD_CHECKS: dict[type, bool] = {}
+
+
+def has_field_checks(record: type) -> bool:
+    """Whether check_generic_properties() looks at more of a record of this
+    class than the class: at a field, or at a payload in `value`, which an
+    instance may also have where the class does not say so."""
+    found = _HAS_FIELD_CHECKS.get(record)
+    if found is None:
+        found = _HAS_FIELD_CHECKS[record] = (
+            issubclass(record, _CHECKED_RECORDS)
+            or hasattr(record, "value")
+            or "__dict__" in dir(record)
+        )
+    return found
+
+
 def _check_atomic_access(
     ctx: VerifyContext, properties: AtomicAccessProperties
 ) -> None:

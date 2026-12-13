@@ -34,6 +34,7 @@ from .mioperation import (
     FixedRegisterResult,
     RegisterClassResult,
 )
+from .verify_quick import lifetimes_hold
 
 
 def _live_outs(
@@ -172,6 +173,8 @@ def check_register_lifetimes(ctx: VerifyContext, function: MIFunction) -> None:
     order = {value: index for index, value in enumerate(registers)}
     live_out = _live_outs(function, registers)
     for block in function.blocks:
+        if lifetimes_hold(block, live_out[block], registers):
+            continue
         with context_block(ctx, block):
             live = set(live_out[block])
             _check_overlap(ctx, live, registers, order, "at block exit")

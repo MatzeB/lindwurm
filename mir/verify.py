@@ -110,6 +110,17 @@ from .mistate import STATE_JOIN, StateType
 from .returns_twice import is_dispatch
 from .stack_model import StackContentsType, StackModel
 from .traits import UNSCHEDULED
+from .verify_quick import (
+    FunctionLinks,
+    branch_holds,
+    edges_hold,
+    fixed_register_feeds,
+    function_links,
+    operation_holds,
+    says_nothing,
+    share_members,
+    uses_hold,
+)
 from .verify_registers import assigned_register, check_register_lifetimes
 
 
@@ -225,20 +236,6 @@ def _check_register_value(ctx: MIVerifyContext, value: Value) -> Register | None
     return None
 
 
-# Whether two register classes have a register in common, by pair.
-_SHARED_MEMBERS: dict[tuple[RegisterClass, RegisterClass], bool] = {}
-
-
-def _share_members(first: RegisterClass, second: RegisterClass) -> bool:
-    key = (first, second)
-    shared = _SHARED_MEMBERS.get(key)
-    if shared is None:
-        shared = _SHARED_MEMBERS[key] = not set(first.members).isdisjoint(
-            second.members
-        )
-    return shared
-
-
 def _check_value_fits_class(
     ctx: MIVerifyContext, value: Value, register_class: RegisterClass
 ) -> None:
@@ -253,17 +250,14 @@ def _check_value_fits_class(
     value_type = value.type
     if isinstance(value_type, FixedRegisterResult):
         register = value_type.register
-        if register not in register_class.members and not any(
-            register in member.sub_registers.values()
-            for member in register_class.members
-        ):
+        if not fixed_register_feeds(register, register_class):
             ctx.error(
                 f"value in {value_type.register.name} read by an operand of "
                 f"x.{register_class.name.lower()}"
             )
     elif isinstance(value_type, RegisterClassResult):
         value_class = value_type.register_class
-        if not _share_members(value_class, register_class):
+        if not share_members(value_class, register_class):
             ctx.error(
                 f"value of x.{value_class.name.lower()} read by an operand of "
                 f"x.{register_class.name.lower()}"
@@ -749,14 +743,30 @@ def _check_trailing_state(
         ctx.error("Expected exactly one state result, the last")
 
 
+def _check_generic_operation(ctx: MIVerifyContext, operation: Operation) -> None:
+    if isinstance(operation.name, MIOperationName):
+        _check_generic_state(ctx, operation, operation.name)
+        check_generic_types(ctx, operation)
+
+
 def _check_operation(
     ctx: MIVerifyContext, block: Block, operation: Operation, is_last: bool
 ) -> None:
+    function = block.parent
+    if (
+        isinstance(function, MIFunction)
+        and operation_holds(ctx, function, block, operation, is_last)
+        and (
+            is_mi_operation(operation)
+            or says_nothing(_check_generic_operation, ctx, operation)
+        )
+    ):
+        return
     with context_operation(ctx, operation):
+        name = operation.name
         check_operation_structure(ctx, block, operation, is_last)
 
         properties = operation.properties
-        name = operation.name
         if not check_generic_properties(ctx, operation):
             return
 
@@ -798,7 +808,6 @@ def _check_operation(
             _check_generic_state(ctx, operation, name)
             check_generic_types(ctx, operation)
 
-        function = block.parent
         assert isinstance(function, MIFunction)
         _check_referenced_operands(ctx, function, operation)
 
@@ -985,8 +994,32 @@ def _check_landing_pad(ctx: MIVerifyContext, block: Block) -> None:
             )
 
 
+def _check_block_edges(ctx: MIVerifyContext, block: Block, is_end: bool) -> None:
+    """The edges of a block, its arguments, and what the edges pass them."""
+    for index, edge in enumerate(block.ins):
+        check_block_in_edge(ctx, block, edge, index)
+    for index, edge in enumerate(block.outs):
+        check_block_out_edge(ctx, block, edge, index)
+    if is_end and block.outs:
+        ctx.error("Exit block must have no outgoing edges")
+    for index, argument in enumerate(block.arguments):
+        check_block_argument(ctx, block, index, argument)
+        _check_result_constraint(ctx, argument.type)
+
+        for edge in block.ins:
+            edge_operands = edge.operands
+            if not (0 <= index < len(edge_operands)):
+                continue
+            operand = edge_operands[index]
+            _check_block_edge_operand(ctx, argument, operand)
+
+
 def _check_block(
-    ctx: MIVerifyContext, function: MIFunction, block: Block, is_end: bool
+    ctx: MIVerifyContext,
+    function: MIFunction,
+    links: FunctionLinks,
+    block: Block,
+    is_end: bool,
 ) -> None:
     with context_block(ctx, block):
         if block.properties is not None and not isinstance(
@@ -996,22 +1029,8 @@ def _check_block(
                 f"Wrong block properties type: got {type(block.properties)} "
                 f"expected {MIBlockProperties} or None"
             )
-        for index, edge in enumerate(block.ins):
-            check_block_in_edge(ctx, block, edge, index)
-        for index, edge in enumerate(block.outs):
-            check_block_out_edge(ctx, block, edge, index)
-        if is_end and block.outs:
-            ctx.error("Exit block must have no outgoing edges")
-        for index, argument in enumerate(block.arguments):
-            check_block_argument(ctx, block, index, argument)
-            _check_result_constraint(ctx, argument.type)
-
-            for edge in block.ins:
-                edge_operands = edge.operands
-                if not (0 <= index < len(edge_operands)):
-                    continue
-                operand = edge_operands[index]
-                _check_block_edge_operand(ctx, argument, operand)
+        if not edges_hold(ctx, links, block, is_end):
+            _check_block_edges(ctx, block, is_end)
 
         if is_landing_pad(block):
             _check_landing_pad(ctx, block)
@@ -1021,7 +1040,8 @@ def _check_block(
 
         operations = block.operations
         last = operations[-1]
-        _check_control_flow(ctx, function, block, last)
+        if not branch_holds(links, block, last):
+            _check_control_flow(ctx, function, block, last)
         for operation in operations:
             _check_operation(ctx, block, operation, is_last=operation is last)
 
@@ -1143,6 +1163,8 @@ def _check_dominance(ctx: MIVerifyContext, function: MIFunction) -> None:
 
     for block in function.blocks:
         if not tree.is_reachable(block):
+            continue
+        if uses_hold(tree, block, scheduled):
             continue
         positions = {op: index for index, op in enumerate(block.operations)}
         with context_block(ctx, block):
@@ -1312,20 +1334,19 @@ def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
             elif set(table.entries) != set(range(len(dispatch.outs))):
                 ctx.error(f"Jump table {index} does not cover every successor")
     _check_block_addresses(ctx, function)
-    definitions: set[Value] = {
-        argument for block in function.blocks for argument in block.arguments
-    }
-    definitions.update(
-        result
-        for block in function.blocks
-        for operation in block.operations
-        for result in operation.results
-    )
+    # Only asked for once registers are assigned.
+    definitions: set[Value] = set()
+    if ctx.registers_assigned:
+        for block in function.blocks:
+            definitions.update(block.arguments)
+            for operation in block.operations:
+                definitions.update(operation.results)
     # Nothing changes the function during the walk: index long use lists.
+    links = function_links(function)
     ctx.use_sets = {}
     try:
         for block in function.blocks:
-            _check_block(ctx, function, block, is_end=block is exit_block)
+            _check_block(ctx, function, links, block, is_end=block is exit_block)
             for edge in block.outs:
                 if edge.dest not in blocks:
                     with context_block(ctx, block):

@@ -15,11 +15,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, cast, runtime_checkable
 
-from ir.ir import Block, Operation, Trait
-from mir.protocols import implements
+from ir.ir import Block, Operation, OperationName, Trait
 
+from .lookup import LookupTable
 from .mifunction import MIBlockProperties
 from .mioperation import MIOperationName
 
@@ -41,23 +41,32 @@ class ReferencesJumpTables(Protocol):
     def jump_table_references(self) -> Iterable[MIJumpTable]: ...
 
 
+def _refers_to_tables(cls: type) -> bool:
+    return issubclass(cls, ReferencesJumpTables)
+
+
+def _field_names(name: OperationName) -> tuple[str, ...]:
+    specs = name.operands_results if isinstance(name, MIOperationName) else ()
+    return tuple(spec.name for spec in specs if spec.name)
+
+
+# Whether the values of a type refer to jump tables, and the property fields
+# that an opcode's specs name.
+_REFERENCES = LookupTable(_refers_to_tables)
+_FIELDS = LookupTable(_field_names)
+
+
 def jump_table_users(function: MIFunction) -> dict[MIJumpTable, list[Operation]]:
     """A fresh use map, including references to tables without an owner."""
     users: dict[MIJumpTable, list[Operation]] = {}
     for block in function.blocks:
         for operation in block.operations:
-            name = operation.name
-            if not isinstance(name, MIOperationName):
-                continue
             referenced: dict[MIJumpTable, None] = {}
-            for spec in name.operands_results:
-                value = (
-                    getattr(operation.properties, spec.name, None)
-                    if spec.name
-                    else None
-                )
-                if implements(value, ReferencesJumpTables):
-                    referenced.update(dict.fromkeys(value.jump_table_references()))
+            for field in _FIELDS[operation.name]:
+                value = getattr(operation.properties, field, None)
+                if _REFERENCES[type(value)]:
+                    tables = cast(ReferencesJumpTables, value).jump_table_references()
+                    referenced.update(dict.fromkeys(tables))
             for table in referenced:
                 users.setdefault(table, []).append(operation)
     return users

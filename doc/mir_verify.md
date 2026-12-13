@@ -84,6 +84,49 @@ takes O(n^2), so for the walk over the blocks `check_function()` sets
 first time it is asked about. Nothing changes the function during the walk,
 and the index is dropped at its end; a context used without it scans.
 
+## Asking first
+
+Nearly everything the verifier sees is right, and it runs some thirty times
+per function. Most of its time went into preparing messages nobody reads: a
+context for every operation, operand and edge, names, the text of what an
+opcode expects. So `mir/verify.py` first asks `mir/verify_quick.py` whether a
+piece is certainly right, and runs the checks only where the answer is no:
+
+| Question | asked for | stands for |
+|---|---|---|
+| `operation_holds()` | an operation | its links, properties, operands, results, constraints, ties, references and specs |
+| `edges_hold()` | a block | its arguments, its edges and what they pass |
+| `branch_holds()` | a terminator | an ordinary branch's edge count and destinations |
+| `uses_hold()` | a block | dominance of everything read there |
+| `lifetimes_hold()` | a block | no overlap or clobber of live registers |
+
+Only the checks report, so messages and their order do not depend on the
+questions. An answer of no costs a little time and nothing else: rare forms,
+such as an early clobber or an invoke's results read in another block, are
+simply left to the checks. An answer of yes must be right. Where the IR is
+damaged so that a question raises an exception, the answer is no, and the
+checks say what is wrong or raise it themselves. Where the checks would stop
+with an exception at the first place that meets the damage, the questions may
+get past that place, and the error is found at a later one.
+
+What makes the questions cheap:
+
+- What an opcode's specs ask is worked out once per opcode, what a property
+  field's type can refer to once per type (`LookupTable`), whether a
+  register can hold an operand of a class once per pair.
+- `function_links()` walks the edges once and keeps those that are in the
+  right list at both ends exactly once. The check looks for each edge in the
+  lists of both ends, which takes n^2 steps for a switch with n edges.
+- As long as no two live registers share a unit, the union of their units
+  says whether another fits. The check compares a new one with all others
+  and sorts the live values for the order of its messages.
+
+A check added to the verifier needs its part in the question that stands for
+it. `test/unit/test_verify_quick.py` damages MIR after every pass in eleven
+ways and compares the errors with those of the checks alone. It finds a
+missing part only if a kind of damage reaches the check, so a new check needs
+its kind of damage there as well.
+
 ## State
 
 Every generic operation takes the state its opcode declares, and an opcode

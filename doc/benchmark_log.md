@@ -47,6 +47,26 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-13 Verifier asks before it checks
+
+CPU seconds in `check_function()` and of the whole `cg_test.py` run, one run
+each, pinned to a core of a busy machine, before (f3ade25ae) and after:
+
+| Input | runs | verifier | whole compile |
+|---|---:|---:|---:|
+| Thrift `module_types`, 160 structs | 720 | 7.49 -> 2.89 | 17.4 -> 12.6 |
+| `unicode_script` -O2 | 192 | 12.02 -> 4.11 | 26.7 -> 16.4 |
+
+Old and new verifier were compared on every module of `test/` up to 60 KB, on
+each function after every pass and with four random kinds of damage each
+time: 999,810 comparisons, 495,912 of them with errors and 21,585 ending in
+an exception, all the same.
+
+What is left in the profile is spread thin: the walk over operands and
+results, 19 `isinstance` tests per generic property record (about 3%), the
+dominator tree (7%), computed anew for each run even where the CFG did not
+change.
+
 ## 2026-12-13 11:31 UTC — Switch cases and colored spill-slot block merging
 
 The frozen comparison used `1a5a70312` and `d1fa47f21` on Zen 5 with the
