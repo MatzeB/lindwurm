@@ -634,7 +634,7 @@ impl Selector<'_> {
     }
 
     fn pass_results(&mut self, block: crate::ir::BlockId, results: &[ValueId]) {
-        let mut construct = crate::ir::ssa_construction::SSAConstruct::new();
+        let mut construct = crate::ir::ssa_construction::SSAConstruct::new_sealed();
         let types: Vec<Type> = results
             .iter()
             .map(|&r| argument_type(&self.cx.value(r).ty))
@@ -653,9 +653,6 @@ impl Selector<'_> {
                     .add_operand(crate::ir::OperandOwner::Edge(edge), Some(result));
                 construct.write(dest, index, argument);
             }
-        }
-        for other in self.function.blocks(self.cx).to_vec() {
-            construct.seal_predecessors(self.cx, other);
         }
         for (index, &result) in results.iter().enumerate() {
             for use_ in self.cx.value(result).uses().to_vec() {
