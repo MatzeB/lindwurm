@@ -8,10 +8,10 @@ use super::vector_actions::{
 };
 use super::vector_masks::{X86MaskTarget, compare_width, mask_bits};
 use super::vector_policy::{
-    X86VectorPolicy, element_bits, lane_only, legal_bits, zmm_permute, zmm_subvector,
-    zmm_truncation, zmm_zero_upper,
+    X86VectorPolicy, element_bits, lane_only, legal_bits, zmm_subvector, zmm_truncation,
+    zmm_zero_upper,
 };
-use super::vector_ymm::{cost, vector_types, ymm_operation};
+use super::vector_ymm::{cost, shuffle_plans, vector_types, ymm_operation};
 use super::wide_intrinsics::{is_wide_intrinsic, split_wide_intrinsic};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::generic_build::{Const, build_constant, build_iconst, build_poison};
@@ -252,7 +252,7 @@ pub(super) fn zmm_operation(
         return (zmm_broadcast(cx, operation) && (!matches!(width, Some(8 | 16)) || has_bw))
             || zmm_subvector(cx.context, operation).is_some()
             || zmm_zero_upper(cx.context, operation).is_some()
-            || zmm_permute(cx.context, operation, features).is_some()
+            || shuffle_plans(cx, operation, features, 512).is_some()
             || zmm_truncation(cx.context, operation, features).is_some()
             || super::vector_policy::zmm_unit_broadcast(cx.context, operation, features).is_some();
     }

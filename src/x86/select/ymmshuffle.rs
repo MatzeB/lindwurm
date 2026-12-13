@@ -1,9 +1,7 @@
-//! Shuffles of 256-bit vectors (Python's `_ymm_shuffle`, `_broadcast`, `_lane_splat`, `_quarter`,
-//! `_emit_plan`).
+//! Shuffles of 256-bit vectors (Python's `_ymm_shuffle`, `_broadcast`, `_lane_splat`, `_quarter`).
 use super::fold::Fold;
 use super::vectors::{element_bits, vector_bits, vector_shape};
 use super::{Result, Selected, Selector};
-use crate::hash::HashMap;
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::mir::{ClassConstraint, GenericOp, LlvmType, OperationProperties, Type};
@@ -11,8 +9,7 @@ use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::features::FeatureAVX2;
 use crate::x86::instructions::*;
 use crate::x86::registers::{CLS_VR128, CLS_VR256, sub_xmm};
-use crate::x86::ymm_shuffle::{Plan, lane_splat, plan_shuffle};
-use num_traits::ToPrimitive;
+use crate::x86::shuffle_plan::{lane_splat, plan_shuffle};
 
 impl Selector<'_> {
     /// Let operand `index` of a 128-bit instruction read the low half of a 256-bit value.
@@ -50,25 +47,6 @@ impl Selector<'_> {
         let mut constraint = ClassConstraint::new(CLS_VR128);
         constraint.outer = Some(CLS_VR256);
         properties.operand_constraints[index] = Some(Type::Class(constraint));
-    }
-
-    /// `opcode` of `operands`, selected already or not, with `immediate` as the operand after
-    /// them.
-    fn ymm_instruction(
-        &mut self,
-        block: crate::ir::BlockId,
-        opcode: Opcode,
-        operands: &[ValueId],
-        immediate: Option<i128>,
-    ) -> Result<ValueId> {
-        let mut builder = MachineBuilder::new(opcode, block);
-        for (number, &value) in operands.iter().enumerate() {
-            builder = builder.reg(&format!("src{}", number + 1), self.vector_input(value));
-        }
-        if let Some(immediate) = immediate {
-            builder = builder.imm(&format!("src{}", operands.len() + 1), immediate);
-        }
-        Ok(self.build(builder)?.result("dst"))
     }
 
     fn broadcast_memory_opcode(width: u32, floating: bool) -> Result<Opcode> {
@@ -261,173 +239,11 @@ impl Selector<'_> {
         Ok(shift.result("dst"))
     }
 
-    /// The instructions of a shuffle `plan` of `inputs`, each step once (`done`).
-    fn emit_plan(
-        &mut self,
-        block: crate::ir::BlockId,
-        plan: &Plan,
-        inputs: (ValueId, ValueId),
-        floating: bool,
-        done: &mut HashMap<Plan, ValueId>,
-    ) -> Result<ValueId> {
-        if let Plan::Source(index) = plan {
-            return Ok(if *index == 0 { inputs.0 } else { inputs.1 });
-        }
-        if let Some(&known) = done.get(plan) {
-            return Ok(known);
-        }
-        let result = match plan {
-            Plan::Source(_) => unreachable!(),
-            Plan::Halves {
-                first,
-                second,
-                halves,
-            } => {
-                let first_value = self.emit_plan(block, first, inputs, floating, done)?;
-                let all_low = [halves.0, halves.1].iter().all(|h| h.is_none_or(|h| h < 2));
-                let second_value = if all_low {
-                    first_value
-                } else {
-                    self.emit_plan(block, second, inputs, floating, done)?
-                };
-                // Bit 3 of each selector zeroes its half.
-                let low = halves.0.map_or(8, |h| h as i128);
-                let high = halves.1.map_or(8, |h| h as i128);
-                let opcode = if floating {
-                    VPERM2F128rri
-                } else {
-                    VPERM2I128rri
-                };
-                self.ymm_instruction(
-                    block,
-                    opcode,
-                    &[first_value, second_value],
-                    Some(low | high << 4),
-                )?
-            }
-            Plan::Permute {
-                source,
-                width,
-                lanes,
-            } => {
-                let source_value = self.emit_plan(block, source, inputs, floating, done)?;
-                let lanes: Vec<usize> = lanes
-                    .iter()
-                    .enumerate()
-                    .map(|(k, l)| l.unwrap_or(k))
-                    .collect();
-                if *width == 64 {
-                    let opcode = if floating { VPERMPDYri } else { VPERMQYri };
-                    let immediate: i128 = lanes
-                        .iter()
-                        .enumerate()
-                        .map(|(k, &l)| ((l & 3) as i128) << (2 * k))
-                        .sum();
-                    self.ymm_instruction(block, opcode, &[source_value], Some(immediate))?
-                } else {
-                    let mut words = [0u128; 2];
-                    for (k, &lane) in lanes.iter().enumerate() {
-                        words[k / 4] |= ((lane & 7) as u128) << (32 * (k % 4));
-                    }
-                    let indices = self.constant_bits(words[0], words[1], 256)?;
-                    let opcode = if floating { VPERMPSYrr } else { VPERMDYrr };
-                    self.ymm_instruction(block, opcode, &[indices, source_value], None)?
-                }
-            }
-            Plan::InLane {
-                op,
-                first,
-                second,
-                immediate,
-                extra,
-            } => {
-                let first_value = self.emit_plan(block, first, inputs, floating, done)?;
-                let second_value = self.emit_plan(block, second, inputs, floating, done)?;
-                let big =
-                    |n: &num_bigint::BigInt| n.to_i128().ok_or_else(|| "an immediate".to_string());
-                match *op {
-                    "pshufd" => self.ymm_instruction(
-                        block,
-                        VPSHUFDYri,
-                        &[first_value],
-                        Some(big(immediate)?),
-                    )?,
-                    "pshufb" | "pshufb_or" => {
-                        let words = self.u256_words(immediate)?;
-                        let constant = self.constant_bits(words.0, words.1, 256)?;
-                        let mut result = self.ymm_instruction(
-                            block,
-                            VPSHUFBYrr,
-                            &[first_value, constant],
-                            None,
-                        )?;
-                        if *op == "pshufb_or" {
-                            let words = self.u256_words(&extra.0)?;
-                            let constant = self.constant_bits(words.0, words.1, 256)?;
-                            let other = self.ymm_instruction(
-                                block,
-                                VPSHUFBYrr,
-                                &[second_value, constant],
-                                None,
-                            )?;
-                            result =
-                                self.ymm_instruction(block, VPORYrr, &[result, other], None)?;
-                        }
-                        result
-                    }
-                    "shuffled_blend" => {
-                        let mut shuffled = Vec::new();
-                        for (value, imm) in [(first_value, &extra.0), (second_value, &extra.1)] {
-                            shuffled.push(self.ymm_instruction(
-                                block,
-                                VPSHUFDYri,
-                                &[value],
-                                Some(big(imm)?),
-                            )?);
-                        }
-                        self.ymm_instruction(block, VPBLENDDYrri, &shuffled, Some(big(immediate)?))?
-                    }
-                    other => {
-                        let opcode = match other {
-                            "shufpd" => VSHUFPDYrri,
-                            "shufps" => VSHUFPSYrri,
-                            "punpckldq" => VPUNPCKLDQYrr,
-                            "punpckhdq" => VPUNPCKHDQYrr,
-                            "palignr" => VPALIGNRYrri,
-                            "blend" => VPBLENDDYrri,
-                            _ => return Err(format!("unknown in-lane step {other}")),
-                        };
-                        let imm = if other.starts_with("punpck") {
-                            None
-                        } else {
-                            Some(big(immediate)?)
-                        };
-                        self.ymm_instruction(block, opcode, &[first_value, second_value], imm)?
-                    }
-                }
-            }
-        };
-        done.insert(plan.clone(), result);
-        Ok(result)
-    }
-
-    fn u256_words(&self, number: &num_bigint::BigInt) -> Result<(u128, u128)> {
-        let modulus = num_bigint::BigInt::from(1) << 256;
-        let wrapped = num_integer::Integer::mod_floor(number, &modulus);
-        let low_mask: num_bigint::BigInt = (num_bigint::BigInt::from(1) << 128) - 1;
-        let low: num_bigint::BigInt = &wrapped & &low_mask;
-        let high: num_bigint::BigInt = &wrapped >> 128;
-        let (low, high) = (
-            low.to_u128().ok_or("an immediate")?,
-            high.to_u128().ok_or("an immediate")?,
-        );
-        Ok((low, high))
-    }
-
     /// The shuffles of 256-bit vectors that vector legalization lets through.
     pub(super) fn ymm_shuffle(
         &mut self,
         block: crate::ir::BlockId,
+        instruction: OperationId,
         a: ValueId,
         b: ValueId,
         mask: &[Option<usize>],
@@ -498,11 +314,8 @@ impl Selector<'_> {
                     })
                 })
                 .collect();
-            if let Some(plan) = plan_shuffle(&mask, width) {
-                let floating = matches!(element, LlvmType::Float | LlvmType::Double);
-                let result =
-                    self.emit_plan(block, &plan, (a, b), floating, &mut HashMap::default())?;
-                return Ok(self.selected_or_forward(result));
+            if let Some(plan) = plan_shuffle(&mask, width, &self.policy.features) {
+                return self.emit_shuffle(block, instruction, &plan, [a, b]);
             }
         }
         if source_bits == 256 && result_bits == 128 && !defined.is_empty() {

@@ -1110,7 +1110,7 @@ fn pool_read(cx: &Context, load: OperationId) -> Option<(ConstantAddress, i16, V
     let opcode = opcode_of(cx, load)?;
     if !matches!(
         opcode,
-        MOVUPSrm | VMOVUPSrm | VMOVUPSYrm | MOVSSrm | MOVSDrm | VMOVSSrm | VMOVSDrm
+        MOVUPSrm | VMOVUPSrm | VMOVUPSYrm | VMOVUPSZrm | MOVSSrm | MOVSDrm | VMOVSSrm | VMOVSDrm
     ) || cx.operation(load).operands().len() != 1
     {
         return None;

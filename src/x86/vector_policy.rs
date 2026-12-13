@@ -5,9 +5,8 @@
 //! are legal, wider
 //! ones split into 128-bit pieces, and those of another width widen their last piece to the next
 //! legal one, as LLVM widens every short x86 vector.
-use super::features::{
-    FeatureAVX512, FeatureBWI, FeatureVBMI, FeatureVLX, Features, TuningPrefer256Bit,
-};
+use super::features::{FeatureAVX512, FeatureBWI, FeatureVLX, Features, TuningPrefer256Bit};
+use super::shuffle_plan::{Plan, plan_shuffle};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::mir::{Context, GenericOp, LlvmType};
@@ -196,11 +195,13 @@ pub fn zmm_truncation(
     Some(wide)
 }
 
-/// The lane width of a shuffle that puts lanes of one or two 512-bit vectors anywhere in a 512-bit
-/// result: `vpermw`, `vpermd` or `vpermq` with a vector of lane indices for one source,
-/// `vpermt2w`, `vpermt2d` or `vpermt2q` for two; of byte lanes `vpermb` and `vpermt2b`, which need
-/// VBMI. None for any other operation.
-pub fn zmm_permute(context: &Context, operation: OperationId, features: &Features) -> Option<u32> {
+/// The plan (`x86/shuffle_plan.rs`) of a shuffle that puts lanes of one or two 512-bit vectors
+/// anywhere in a 512-bit result. Bytes and words need BW. None for any other operation.
+pub fn zmm_shuffle_plan(
+    context: &Context,
+    operation: OperationId,
+    features: &Features,
+) -> Option<Plan> {
     if context.opcode(operation) != GenericOp::ShuffleVector.id() {
         return None;
     }
@@ -208,20 +209,23 @@ pub fn zmm_permute(context: &Context, operation: OperationId, features: &Feature
     let source = matchers::value_type(context, inputs[0]);
     let result = context.operation(operation).results()[0];
     let mask = matchers::vector_mask(context, result)?;
-    let LlvmType::Vector { count: lanes, .. } = &source else {
+    let LlvmType::Vector { count, element, .. } = &source else {
         return None;
     };
-    let lanes = *lanes as usize;
-    let width = element_bits(&source);
-    if width as usize * lanes != 512
-        || mask.len() != lanes
-        || ![8, 16, 32, 64].contains(&width)
-        || (width == 8 && !features.contains(FeatureVBMI))
-        || (width == 16 && !features.contains(FeatureBWI))
-    {
+    let count = *count as usize;
+    if **element == LlvmType::Integer(1) {
         return None;
     }
-    Some(width)
+    let width = element_bits(&source);
+    if width as usize * count != 512 || mask.len() != count || ![8, 16, 32, 64].contains(&width) {
+        return None;
+    }
+    let undefined = [0, 1].map(|index| matchers::is_undef_or_poison(context, inputs[index]));
+    let mask: Vec<Option<usize>> = mask
+        .iter()
+        .map(|lane| lane.filter(|lane| !undefined[lane / count]))
+        .collect();
+    plan_shuffle(&mask, width, features)
 }
 
 /// The bits of the unit a shuffle repeats in a 512-bit result: the first 8, 16, 32, 64 or 128

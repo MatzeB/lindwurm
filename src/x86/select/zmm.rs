@@ -15,7 +15,7 @@ use crate::x86::instructions::*;
 use crate::x86::registers::{CLS_VR128X, CLS_VR256X, CLS_VR512, CLS_VR512_0_15, sub_xmm, sub_ymm};
 use crate::x86::vector_masks::mask_bits;
 use crate::x86::vector_policy::{
-    ZmmSubvector, zmm_permute, zmm_subvector, zmm_truncation, zmm_zero_upper,
+    ZmmSubvector, zmm_shuffle_plan, zmm_subvector, zmm_truncation, zmm_zero_upper,
 };
 
 impl Selector<'_> {
@@ -25,7 +25,8 @@ impl Selector<'_> {
     /// taken out (`vextracti64x4`), lanes within one 128-bit part (`vextracti32x4` and a byte
     /// shift within the part), the low 128 or 256 bits kept with zeros above (`zmm_zero_upper()`),
     /// every second, fourth or eighth lane kept by a truncation of wider lanes
-    /// (`zmm_truncation()`) and the lanes of one vector moved anywhere in it (`zmm_permute()`).
+    /// (`zmm_truncation()`) and the lanes of one or two vectors that `zmm_shuffle_plan()` has a plan
+    /// for.
     pub(super) fn zmm_shuffle(
         &mut self,
         block: BlockId,
@@ -91,17 +92,9 @@ impl Selector<'_> {
         }
         let subvector = zmm_subvector(self.cx, instruction);
         if subvector.is_none()
-            && let Some(width) = zmm_permute(self.cx, instruction, &self.policy.features)
+            && let Some(plan) = zmm_shuffle_plan(self.cx, instruction, &self.policy.features)
         {
-            let (_, element) = vector_shape(&ty).ok_or("not a vector")?;
-            let floating = !matches!(element, LlvmType::Integer(_));
-            return Ok(Selected::Value(self.permute_zmm(
-                block,
-                (a, b),
-                mask,
-                width,
-                floating,
-            )?));
+            return self.emit_shuffle(block, instruction, &plan, [a, b]);
         }
         let first = match subvector {
             Some(ZmmSubvector::Join) => {
@@ -151,66 +144,6 @@ impl Selector<'_> {
         let shifted = self.shift_bytes(block, quarter, (first % part * width / 8) as u32, false);
         (self.ymm, self.zmm) = outer;
         Ok(Selected::Value(shifted?))
-    }
-
-    /// The `width`-bit lanes of the 512-bit `sources` in the order `mask` names, undefined lanes
-    /// in place, with the lane indices from a constant: `vpermb`, `vpermw`, `vpermd` or `vpermq`
-    /// where the mask reads only the first source, `vpermt2b`, ..., `vpermt2q` where it reads
-    /// both, the `ps` and `pd` forms for floating-point lanes.
-    fn permute_zmm(
-        &mut self,
-        block: BlockId,
-        sources: (ValueId, ValueId),
-        mask: &[Option<usize>],
-        width: u32,
-        floating: bool,
-    ) -> Result<ValueId> {
-        let lanes = 512 / width as usize;
-        let two = mask.iter().any(|lane| lane.is_some_and(|l| l >= lanes));
-        let span = if two { 2 * lanes } else { lanes };
-        let mut words = [0u128; 4];
-        for (k, lane) in mask.iter().enumerate() {
-            let index = (lane.unwrap_or(k) % span) as u128;
-            let bit = width as usize * k;
-            words[bit / 128] |= index << (bit % 128);
-        }
-        let indices = self.constant_words(&words, 512)?;
-        let kind = if floating {
-            if width == 32 { 4 } else { 5 }
-        } else {
-            width_index(width)?
-        };
-        if two {
-            let opcode = [
-                VPERMT2BZrr,
-                VPERMT2WZrr,
-                VPERMT2DZrr,
-                VPERMT2QZrr,
-                VPERMT2PSZrr,
-                VPERMT2PDZrr,
-            ][kind];
-            let first = self.vector_input(sources.0);
-            let second = self.vector_input(sources.1);
-            return Ok(self
-                .build(
-                    MachineBuilder::new(opcode, block)
-                        .reg("src1", first)
-                        .reg("src2", Input::Now(indices))
-                        .reg("src3", second),
-                )?
-                .result("dst"));
-        }
-        let opcode = [
-            VPERMBZrr, VPERMWZrr, VPERMDZrr, VPERMQZrr, VPERMPSZrr, VPERMPDZrr,
-        ][kind];
-        let input = self.vector_input(sources.0);
-        Ok(self
-            .build(
-                MachineBuilder::new(opcode, block)
-                    .reg("src1", Input::Now(indices))
-                    .reg("src2", input),
-            )?
-            .result("dst"))
     }
 
     /// The low `kept` bits (128 or 256) of the 512-bit `value`, zeros above: `vmovdqa` of its XMM

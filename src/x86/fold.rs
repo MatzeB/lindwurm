@@ -223,7 +223,7 @@ fn fold_operand(
 
 // Loads of whole vectors from the constant pool, and scalar ones.
 fn is_pool_load(opcode: Opcode) -> bool {
-    matches!(opcode, MOVUPSrm | VMOVUPSrm | VMOVUPSYrm)
+    matches!(opcode, MOVUPSrm | VMOVUPSrm | VMOVUPSYrm | VMOVUPSZrm)
 }
 
 fn is_scalar_pool_load(opcode: Opcode) -> bool {

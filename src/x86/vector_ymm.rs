@@ -1,12 +1,9 @@
 //! 256-bit (YMM) pieces for vector legalization with AVX2 (Python's `_ymm_policy()`,
 //! `_ymm_operation()`, `_cost()` and the YMM `narrow_lanes()` in `x86/isel/vector_legalize.py`).
-//!
-//! Not ported: the shuffle plans of `x86/isel/ymm_shuffle.py`; a shuffle of whole 256-bit pieces
-//! is taken to have none, and the join of `movmsk` halves is not recognized by the cost.
 use super::features::{FeatureAVX2, FeatureAVX512, FeatureVLX, Features};
+use super::shuffle_plan::{Plan, cost as plan_cost, lane_splat, plan_shuffle, price as plan_price};
 use super::vector_actions::{X86VectorLegalization, mask_compare, native_intrinsic};
 use super::vector_policy::{X86VectorPolicy, element_bits, lane_only};
-use super::ymm_shuffle::{Plan, cost as plan_cost, lane_splat, plan_shuffle};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::masked_memory::{MaskedKind, masked_kind};
 use crate::isel::rewrite::{RewriteContext, matchers};
@@ -326,7 +323,7 @@ pub(super) fn ymm_operation(
     }
     if name == GenericOp::ShuffleVector {
         return broadcast(cx, operation)
-            || shuffle_plans(cx, operation).is_some()
+            || shuffle_plans(cx, operation, features, 256).is_some()
             || column_lanes(cx, operation, 256).is_some();
     }
     matches!(name, GenericOp::InsertElement | GenericOp::ExtractElement)
@@ -348,6 +345,11 @@ pub(super) fn vector_types(cx: &RewriteContext<'_, ()>, operation: OperationId) 
         .collect()
 }
 
+/// A shuffle builds each result piece from the source pieces its lanes come from: on XMM pieces
+/// the plans of its 128-bit chunks, of which an undefined one is free, else one instruction per
+/// piece. Narrowed, it works on 128-bit chunks, takes each 256-bit source piece its mask reads
+/// apart, and puts each 256-bit result piece together; a splat of one lane of a wide vector reads
+/// one piece of it, not all.
 fn shuffle_cost(
     policy: &X86VectorLegalization,
     cx: &RewriteContext<'_, ()>,
@@ -356,15 +358,33 @@ fn shuffle_cost(
     let result = cx.value_type(cx.result(operation));
     let source = cx.value_type(matchers::data_inputs(cx.context, operation)[0]);
     let result_pieces = policy.pieces(&result).len() as u64;
-    if narrow_lanes(policy, cx, operation).is_none() {
+    let narrowed = narrow_lanes(policy, cx, operation).is_some();
+    if !narrowed {
         if let Some(lanes) = column_lanes(cx, operation, if policy.policy.ymm { 256 } else { 128 })
         {
+            // A transpose tree has log2(lanes) levels, which the columns of one transpose share:
+            // that many instructions per column piece.
             return result_pieces * u64::from(lanes.ilog2());
         }
-        return result_pieces;
+        if policy.policy.ymm || policy.policy.zmm || broadcast(cx, operation) {
+            return result_pieces;
+        }
     }
     let mask = matchers::vector_mask(cx.context, cx.result(operation)).unwrap_or_default();
-    let bits = u64::from(element_bits(&source));
+    let width = element_bits(&source);
+    let bits = u64::from(width);
+    if mask.is_empty() || ![8, 16, 32, 64].contains(&bits) {
+        return result_pieces;
+    }
+    let inputs = matchers::data_inputs(cx.context, operation);
+    // One without a plan takes at least a shift or mask of each input and an `or`.
+    let shuffles: u64 = chunk_plans(cx, &mask, &inputs[..2], width, &policy.features)
+        .iter()
+        .map(|plan| plan.as_ref().map_or(3, |plan| u64::from(plan_cost(plan))))
+        .sum();
+    if !narrowed {
+        return shuffles;
+    }
     let (source_lanes, _) = vector(&source).unwrap();
     let piece_lanes = policy
         .pieces(&source)
@@ -388,8 +408,7 @@ fn shuffle_cost(
         0
     };
     let result_bits = u64::from(element_bits(&result)) * vector(&result).unwrap().0;
-    let chunks = result_bits.div_ceil(128);
-    chunks + wide_source + if result_bits >= 256 { result_pieces } else { 0 }
+    shuffles + wide_source + if result_bits >= 256 { result_pieces } else { 0 }
 }
 
 /// The lanes a lane-wise operation or a shuffle on a vector of 256 bits or more that has no
@@ -550,17 +569,18 @@ pub(super) fn cost(
         }
         if cx.context.opcode(operation) == GenericOp::ShuffleVector.id() {
             // Legalization builds the columns of a transpose as trees, whatever plans there are.
-            let plans = if policy.policy.ymm
+            let bits = if policy.policy.zmm { 512 } else { 256 };
+            let plans = if (policy.policy.ymm || policy.policy.zmm)
                 && !broadcast(cx, operation)
-                && column_lanes(cx, operation, 256).is_none()
+                && column_lanes(cx, operation, bits).is_none()
             {
-                shuffle_plans(cx, operation)
+                shuffle_plans(cx, operation, &policy.features, bits)
             } else {
                 None
             };
             total += match plans {
                 None => shuffle_cost(policy, cx, operation),
-                Some(plans) => plans.iter().map(|p| plan_cost(p) as u64).sum(),
+                Some(plans) => plans.iter().map(|p| u64::from(plan_cost(p))).sum(),
             };
             continue;
         }
@@ -759,30 +779,82 @@ impl X86VectorLegalization {
     }
 }
 
-/// The instructions of a shuffle on 128-bit halves: one `vextracti128` per upper source half it
-/// reads, per result half a 128-bit shuffle of two of them and two more for each further one, and
-/// a `vinserti128` per 256-bit result piece.
-fn halves_cost(
+/// The two-input shuffles of pieces of `lanes` lanes that make a result piece, whose lanes `mask`
+/// names in `inputs`. A piece reads the pieces in the order generic legalization gives them
+/// (`isel/vector_legalize.rs`): the first it reads is the first input.
+fn piece_steps(
     cx: &RewriteContext<'_, ()>,
     mask: &[Option<usize>],
     inputs: &[ValueId],
     lanes: usize,
-) -> usize {
+) -> Vec<Vec<Option<usize>>> {
+    let count = lanes_of_vector_ty(&cx.value_type(inputs[0])) as usize;
+    let mut pieces: Vec<(ValueId, usize)> = Vec::new();
+    let piece_mask: Vec<Option<usize>> = mask
+        .iter()
+        .map(|lane| {
+            let lane = (*lane)?;
+            let input = inputs[lane / count];
+            if matchers::is_undef_or_poison(cx.context, input) {
+                return None;
+            }
+            let piece = (input, lane % count / lanes);
+            let position = pieces.iter().position(|p| *p == piece).unwrap_or_else(|| {
+                pieces.push(piece);
+                pieces.len() - 1
+            });
+            Some(lane % lanes + lanes * position)
+        })
+        .collect();
+    fold_steps(&piece_mask, lanes)
+}
+
+/// The plans of a shuffle of `width`-bit lanes on XMM registers, without what takes wider
+/// registers apart or puts them together; none for a shuffle without SSSE3 that has none.
+fn chunk_plans(
+    cx: &RewriteContext<'_, ()>,
+    mask: &[Option<usize>],
+    inputs: &[ValueId],
+    width: u32,
+    features: &Features,
+) -> Vec<Option<Plan>> {
+    let lanes = (128 / width) as usize;
+    let mut plans = Vec::new();
+    for chunk in mask.chunks(lanes) {
+        let mut padded = chunk.to_vec();
+        padded.resize(lanes, None);
+        for step in piece_steps(cx, &padded, inputs, lanes) {
+            plans.push(plan_shuffle(&step, width, features));
+        }
+    }
+    plans
+}
+
+/// The price, as `plan_price()` counts, of a shuffle on 128-bit halves: one `vextracti128` per
+/// upper source half it reads, the shuffles of the halves, and a `vinserti128` per 256-bit result
+/// piece, of `lanes` lanes.
+fn halves_price(
+    cx: &RewriteContext<'_, ()>,
+    mask: &[Option<usize>],
+    inputs: &[ValueId],
+    lanes: usize,
+    features: &Features,
+) -> u32 {
     let half = lanes / 2;
     let count = lanes_of_vector_ty(&cx.value_type(inputs[0])) as usize;
-    let mut upper = crate::hash::HashSet::default();
-    let mut total = mask.len() / lanes;
-    for start in (0..mask.len()).step_by(half) {
-        let read: crate::hash::HashSet<(usize, usize)> = mask[start..start + half]
-            .iter()
-            .flatten()
-            .filter(|&&lane| !matchers::is_undef_or_poison(cx.context, inputs[lane / count]))
-            .map(|&lane| (lane / count, lane % count / half))
-            .collect();
-        upper.extend(read.iter().copied().filter(|c| c.1 % 2 == 1));
-        total += 1 + 2 * read.len().saturating_sub(2);
-    }
-    total + upper.len()
+    let upper: crate::hash::HashSet<(usize, usize)> = mask
+        .iter()
+        .flatten()
+        .filter(|&&lane| !matchers::is_undef_or_poison(cx.context, inputs[lane / count]))
+        .map(|&lane| (lane / count, lane % count / half))
+        .filter(|chunk| chunk.1 % 2 == 1)
+        .collect();
+    let shuffles: u32 = chunk_plans(cx, mask, inputs, 256 / lanes as u32, features)
+        .iter()
+        .flatten()
+        .map(plan_price)
+        .sum();
+    2 * upper.len() as u32 + shuffles + 2 * (mask.len() / lanes) as u32
 }
 
 fn lanes_of_vector_ty(ty: &LlvmType) -> u64 {
@@ -817,15 +889,19 @@ fn fold_steps(mask: &[Option<usize>], lanes: usize) -> Vec<Vec<Option<usize>>> {
     steps
 }
 
-/// The plans of a shuffle whose result and inputs are whole 256-bit pieces, one per result piece
-/// and for one that reads more than two pieces one per two-input shuffle; none where a piece
-/// leaves its upper half undefined or has no plan.
-fn shuffle_plans(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Option<Vec<Plan>> {
+/// The plans of a shuffle whose result and inputs are whole pieces of `bits` bits, 256 or 512, one
+/// per result piece and for one that reads more than two pieces one per two-input shuffle of
+/// `fold_steps()`, or none where a piece has no plan. For 256 bits also where a piece leaves its
+/// upper half undefined (128-bit pieces serve what reads it better).
+pub(super) fn shuffle_plans(
+    cx: &RewriteContext<'_, ()>,
+    operation: OperationId,
+    features: &Features,
+    bits: u32,
+) -> Option<Vec<Plan>> {
     let result_type = cx.value_type(cx.result(operation));
-    let inputs: Vec<ValueId> = matchers::data_inputs(cx.context, operation)
-        .into_iter()
-        .take(2)
-        .collect();
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let inputs = &inputs[..2];
     let source_type = cx.value_type(inputs[0]);
     let mask = matchers::vector_mask(cx.context, cx.result(operation))?;
     let ((result_lanes, r), (count, _)) = (vector(&result_type)?, vector(&source_type)?);
@@ -833,46 +909,33 @@ fn shuffle_plans(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Option<
         return None;
     }
     let width = element_bits(&result_type);
-    if (u64::from(width) * result_lanes) % 256 != 0 || (u64::from(width) * count) % 256 != 0 {
+    let whole = |lanes: u64| (u64::from(width) * lanes).is_multiple_of(bits.into());
+    if !whole(result_lanes) || !whole(count) {
         return None;
     }
-    let lanes = (256 / width) as usize;
-    let count = count as usize;
+    let lanes = (bits / width) as usize;
     let mut plans = Vec::new();
     let mut folded = false;
-    for start in (0..mask.len()).step_by(lanes) {
-        let mut pieces: Vec<(ValueId, usize)> = Vec::new();
-        let mut piece_mask: Vec<Option<usize>> = Vec::new();
-        for lane in &mask[start..start + lanes] {
-            let Some(lane) = lane else {
-                piece_mask.push(None);
-                continue;
-            };
-            if matchers::is_undef_or_poison(cx.context, inputs[lane / count]) {
-                piece_mask.push(None);
-                continue;
-            }
-            let piece = (inputs[lane / count], lane % count / lanes);
-            if !pieces.contains(&piece) {
-                pieces.push(piece);
-            }
-            let position = pieces.iter().position(|p| *p == piece).unwrap();
-            piece_mask.push(Some(lane % lanes + lanes * position));
-        }
-        if piece_mask[lanes / 2..].iter().all(Option::is_none) {
-            // An undefined upper half: what reads it needs the lower half only.
+    for chunk in mask.chunks(lanes) {
+        let steps = piece_steps(cx, chunk, inputs, lanes);
+        let last = steps.last().expect("a step");
+        if bits == 256 && last[lanes / 2..].iter().all(Option::is_none) {
+            // An undefined upper half: what reads it needs the lower half only, which 128-bit
+            // pieces give, as a reduction tree's steps.
             return None;
         }
-        let steps = fold_steps(&piece_mask, lanes);
         folded = folded || steps.len() > 1;
         for step in steps {
-            plans.push(plan_shuffle(&step, width)?);
+            plans.push(plan_shuffle(&step, width, features)?);
         }
     }
-    if (folded || width < 32)
-        && halves_cost(cx, &mask, &inputs, lanes) <= plans.iter().map(plan_cost).sum::<usize>()
+    if bits == 256
+        && (folded || width < 32)
+        && halves_price(cx, &mask, inputs, lanes, features) <= plans.iter().map(plan_price).sum()
     {
-        // 128-bit halves do better (`narrow_lanes()`).
+        // 128-bit halves do better (`narrow_lanes()`), as the unpacks of bytes do for an
+        // interleave of two vectors. Those of dwords share their steps within the halves in pairs
+        // (the shared YMM interleaves rule).
         return None;
     }
     Some(plans)
