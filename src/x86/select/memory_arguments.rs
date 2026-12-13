@@ -20,6 +20,35 @@ const UNSUPPORTED: [&str; 8] = [
     "preallocated",
 ];
 
+fn unsupported(name: &str) -> Option<&'static str> {
+    UNSUPPORTED.into_iter().find(|&refused| refused == name)
+}
+
+/// The first of [`UNSUPPORTED`] among the attributes of an argument or the result of a call.
+pub fn unsupported_call_attribute(attributes: &[crate::mir::DataValue]) -> Option<&'static str> {
+    crate::x86::abi::data_names(attributes)
+        .iter()
+        .filter(|(_, string)| !string)
+        .find_map(|(name, _)| unsupported(name))
+}
+
+/// The first of [`UNSUPPORTED`] on a parameter or the result of the declared function `name`.
+pub fn unsupported_declared_attribute(
+    data: &crate::llvm_ir::Module,
+    name: &[u8],
+) -> Option<&'static str> {
+    let crate::llvm_ir::ValueKind::Function(id) = data.value(data.named_global(name)?).ok()?.kind
+    else {
+        return None;
+    };
+    let function = data.function(id).ok()?;
+    (0..function.arguments().len())
+        .filter_map(|index| function.argument_attributes(index))
+        .flatten()
+        .chain(function.return_attributes())
+        .find_map(|attribute| unsupported(attribute.kind()?.as_str()))
+}
+
 /// What each parameter of the declared function `name` passes in memory (the size and alignment
 /// of a `byval` block) and the parameter that carries the `sret` pointer.
 // Python's tuple.

@@ -140,3 +140,33 @@ fn fp80_constants_keep_their_bits() {
         assert!(assembly.contains(&name), "{assembly}");
     }
 }
+
+/// A parameter that LLVM passes in a register of its own is refused, on a definition, on a call and
+/// on a declaration whose call does not repeat the attribute.
+#[test]
+fn parameters_in_registers_of_their_own_are_refused() {
+    for name in ["nest", "inreg", "swiftself", "swiftasync", "swifterror"] {
+        let definition = format!("define void @f(i32 %a, ptr {name} %p) {{\n  ret void\n}}\n");
+        let call = |declared: &str, written: &str| {
+            format!(
+                "declare void @g(i32, ptr {declared})\n\
+                 define void @f(ptr %p) {{\n  call void @g(i32 1, ptr {written} %p)\n  ret void\n}}\n"
+            )
+        };
+        let mut inputs = vec![definition];
+        if name != "swifterror" {
+            // The parser takes only a `swifterror` value for it, whose alloca is refused already.
+            inputs.extend([call(name, ""), call(name, name), call("", name)]);
+        }
+        for input in inputs {
+            let input = format!("target triple = \"x86_64-unknown-linux-gnu\"\n{input}");
+            let error = llparse::driver::compile_llvm(input.clone(), &Default::default())
+                .expect_err(&input)
+                .to_string();
+            assert!(
+                error.contains(&format!("[the attribute {name}]")),
+                "{error}"
+            );
+        }
+    }
+}

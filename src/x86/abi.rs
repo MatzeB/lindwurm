@@ -631,7 +631,8 @@ fn llvm_names(attributes: &[crate::llvm_ir::Attribute]) -> Names {
         .collect()
 }
 
-fn data_names(attributes: &[DataValue]) -> Names {
+/// The names of a call's attributes.
+pub(super) fn data_names(attributes: &[DataValue]) -> Names {
     attributes
         .iter()
         .filter_map(|attribute| {

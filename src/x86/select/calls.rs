@@ -972,21 +972,22 @@ pub(crate) fn decided_call_convention(
     vector_bits: u32,
 ) -> Result<crate::x86::abi::CallingConvention> {
     let call_arguments = matchers::call_arguments(cx, call);
-    if view
+    // On the call or on the declaration it names: LLVM passes such a value in a register of its own.
+    // Python passes it as any other (TODO_PYTHON.md), which other compilers do not agree with.
+    let refused = view
         .argument_attributes
         .iter()
         .map(|v| v.as_slice())
         .chain(std::iter::once(view.return_attributes))
-        .any(|names| {
-            names.iter().any(|a| {
-                let text = format!("{a:?}");
-                ["inalloca", "preallocated", "byref", "inreg", "nest"]
-                    .iter()
-                    .any(|bad| text.contains(bad))
-            })
-        })
-    {
-        return Err("this call's calling convention is not planned yet (attributes)".into());
+        .find_map(super::memory_arguments::unsupported_call_attribute)
+        .or_else(|| {
+            let name = matchers::direct_callee(cx, call)?;
+            super::memory_arguments::unsupported_declared_attribute(data?, name)
+        });
+    if let Some(name) = refused {
+        return Err(format!(
+            "this call's calling convention is not planned yet (attributes) [the attribute {name}]"
+        ));
     }
     let types: Vec<LlvmType> = call_arguments
         .iter()
