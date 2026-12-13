@@ -1048,26 +1048,17 @@ func @mul1 {
 // ```output
 // func @mul1 {
 //   attributes "target-cpu"="x86-64"
-//   constant_pool {
-//     @const.mul1.v128.00000000000000000000000000000011 = private unnamed_addr constant <2 x i64> <i64 17, i64 0>, align 16
-//   }
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:state = g.arbitrary_state
 //     %9:state, %10:x.vr128 = x.MOVSSrm [@mul1.in@RIPREL] %8:state
-//     %11:state, %12:x.vr128 = x.MOVUPSrm [@const.mul1.v128.00000000000000000000000000000011@RIPREL] %8:state
-//     %13:x.vr128 = x.PMULUDQrr %10:x.vr128, %12:x.vr128
-//     %14:x.vr128 = x.PSHUFDri [136] %13:x.vr128
-//     %15:x.vr128 = x.PSRLDQri [4] %10:x.vr128
-//     %16:x.vr128 = x.PSRLDQri [4] %12:x.vr128
-//     %17:x.vr128 = x.PMULUDQrr %15:x.vr128, %16:x.vr128
-//     %18:x.vr128 = x.PSHUFDri [136] %17:x.vr128
-//     %19:x.vr128 = x.PUNPCKLDQrr %14:x.vr128, %18:x.vr128
-//     %20:x.gr64<sub_32bit> = x.MOVPDI2DIrr %19:x.vr128
-//     %21:x.eflags = x.CMP32ri [4294967279] %20:x.gr64<sub_32bit>
-//     %22:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %21:x.eflags
+//     %11:x.vr128 = x.PSLLDri [4] %10:x.vr128
+//     %12:x.vr128 = x.PADDDrr %11:x.vr128, %10:x.vr128
+//     %13:x.gr64<sub_32bit> = x.MOVPDI2DIrr %12:x.vr128
+//     %14:x.eflags = x.CMP32ri [4294967279] %13:x.gr64<sub_32bit>
+//     %15:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %14:x.eflags
 //     x.RET64
-//     > ^exit %0, %22, %1, %2, %3, %4, %5, %6, %7
-//   ^exit(%23:state, %24:x.rax, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
+//     > ^exit %0, %15, %1, %2, %3, %4, %5, %6, %7
+//   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
 // }
 // ```
 // Guard mul2: mul <2 x i32> %v, <i32 17, i32 4275878552>; preserve matching

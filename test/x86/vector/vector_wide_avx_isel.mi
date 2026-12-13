@@ -446,29 +446,26 @@ func @loop_v8i32 {
 // ```output
 // func @loop_v8i32 {
 //   attributes "target-cpu"="haswell"
-//   constant_pool {
-//     @const.loop_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007 = private unnamed_addr constant <4 x i64> <i64 30064771079, i64 30064771079, i64 30064771079, i64 30064771079>, align 32
-//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:x.gr64<sub_32bit> = x.MOV32ri [0]
 //     %12:x.vr256 = x.AVX_SET0
-//     %13:state = g.arbitrary_state
-//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [@const.loop_v8i32.v256.0000000700000007000000070000000700000007000000070000000700000007@RIPREL] %13:state
 //     x.JMP_1
 //     > ^loop %0, %11, %12
-//   ^done(%16:state):
-//     %17:state = x.VMOVUPSYmr [(#2)] %16:state, %23:x.vr256, %3:x.gr64
+//   ^done(%13:state):
+//     %14:state = x.VMOVUPSYmr [(#2)] %13:state, %22:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %17, %4, %5, %6, %7, %8, %9, %10
-//   ^loop(%18:state, %19:x.gr64, %20:x.vr256):
-//     %21:state, %22:x.vr256 = x.VPMULLDYrm [(#2,#3,4)] %18:state, %15:x.vr256, %1:x.gr64, %19:x.gr64
-//     %23:x.vr256 = x.VPADDDYrr %20:x.vr256, %22:x.vr256
-//     %24:x.gr64 = x.LEA64r [8(#0)] %19:x.gr64
-//     %25:x.eflags = x.CMP64ri32 [32] %24:x.gr64
-//     x.JCC_1 [$x.below] %25:x.eflags
-//     > ^loop %21, %24, %23
-//     > ^done %21
-//   ^exit(%26:state, %27:x.rsp, %28:x.rbx, %29:x.rbp, %30:x.r12, %31:x.r13, %32:x.r14, %33:x.r15):
+//     > ^exit %14, %4, %5, %6, %7, %8, %9, %10
+//   ^loop(%15:state, %16:x.gr64, %17:x.vr256):
+//     %18:state, %19:x.vr256 = x.VMOVUPSYrm [(#1,#2,4)] %15:state, %1:x.gr64, %16:x.gr64
+//     %20:x.vr256 = x.VPSLLDYri [3] %19:x.vr256
+//     %21:x.vr256 = x.VPSUBDYrr %20:x.vr256, %19:x.vr256
+//     %22:x.vr256 = x.VPADDDYrr %17:x.vr256, %21:x.vr256
+//     %23:x.gr64 = x.LEA64r [8(#0)] %16:x.gr64
+//     %24:x.eflags = x.CMP64ri32 [32] %23:x.gr64
+//     x.JCC_1 [$x.below] %24:x.eflags
+//     > ^loop %18, %23, %22
+//     > ^done %18
+//   ^exit(%25:state, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
 // }
 // ```
 // Guard zext_v16i8_i64: zext <16 x i8> %a to <16 x i64>; preserve matching

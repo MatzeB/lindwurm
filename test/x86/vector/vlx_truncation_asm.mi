@@ -293,15 +293,10 @@ func @dword_product {
 // ```output
 // dword_product:
 // 	.cfi_startproc
-// 	vpmulld	.Lconst.dword_product.v256.0000000300000003000000030000000300000003000000030000000300000003(%rip), %ymm0, %ymm0
+// 	vpaddd	%ymm0, %ymm0, %ymm1
+// 	vpaddd	%ymm0, %ymm1, %ymm0
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.dword_product.v256.0000000300000003000000030000000300000003000000030000000300000003:
-// 	.quad	12884901891
-// 	.quad	12884901891
-// 	.quad	12884901891
-// 	.quad	12884901891
 // ```
 func @word_product_sum_slow {
   attributes "target-cpu"="icelake-server"
