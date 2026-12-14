@@ -117,6 +117,10 @@ impl UsePool {
         self.rows.reserve(additional);
     }
 
+    pub(super) fn shrink(&mut self) {
+        super::shrink_table(&mut self.rows);
+    }
+
     /// The operand of row `slot`; `None` past the end or for a retired operand.
     pub(crate) fn get(&self, slot: usize) -> Option<Operand> {
         self.rows.get(slot)?.operand(self.module)

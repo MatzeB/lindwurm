@@ -131,6 +131,24 @@ impl Payload {
 }
 
 impl Payloads {
+    /// Give back spare room, as [`super::Module::shrink_tables`] does.
+    pub(super) fn shrink(&mut self) {
+        macro_rules! shrink {
+            ($($table:ident),*) => { $(super::shrink_table(&mut self.$table);)* };
+        }
+        shrink!(
+            geps,
+            aggregate_indices,
+            allocas,
+            memory,
+            cmpxchg,
+            atomic_rmw,
+            landing_pads,
+            calls,
+            operand_lists
+        );
+    }
+
     /// Store an instruction's operand list.
     pub(crate) fn store_operands(
         &mut self,

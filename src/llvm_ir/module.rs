@@ -2697,6 +2697,11 @@ pub struct Module {
     stripped_definitions: u64,
 }
 
+/// See [`Module::shrink_tables`].
+fn shrink_table<T>(table: &mut Vec<T>) {
+    table.shrink_to(table.len() + table.len() / 8);
+}
+
 impl Default for Module {
     fn default() -> Self {
         Self::new()
@@ -4699,6 +4704,27 @@ impl Module {
         self.instructions.reserve(instructions);
         self.values.reserve(values);
         self.operands.reserve(operands);
+    }
+
+    /// Give back the room the arenas of a module just read have beyond their rows, which is more
+    /// than the rows take where a reader's estimate (`reserve`) was high or an arena doubled
+    /// last. The arenas live as long as the module. An eighth stays for what the passes add.
+    pub fn shrink_tables(&mut self) {
+        macro_rules! shrink {
+            ($($table:ident),*) => { $(shrink_table(&mut self.$table);)* };
+        }
+        // The smaller ones first: a table that moves exists twice meanwhile.
+        shrink!(
+            blocks,
+            constants,
+            debug_records,
+            instructions,
+            metadata_nodes,
+            values,
+            metadata_values
+        );
+        self.payloads.shrink();
+        self.operands.shrink();
     }
 
     fn add_value(

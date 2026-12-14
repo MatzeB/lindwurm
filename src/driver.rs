@@ -670,6 +670,7 @@ fn compile_llvm_marked(
     })
     .map_err(parse_error)?;
     drop(text);
+    timing::time("(shrink LLVM tables)", || llvm.shrink_tables());
     if selection.strip_debug_info {
         crate::isel::debug_records::strip_debug_info(&mut llvm).ctx()?;
     }
