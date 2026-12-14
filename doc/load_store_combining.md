@@ -10,7 +10,7 @@ doc/benchmark_log.md, "load and store combining survey".
 
 Except where a bullet says otherwise, these run on generic MIR within
 `rewrite_generic_mir`, after GEP expansion and before scalar legalization,
-with x86's limits (8 bytes, 16 for zero vectors and field copies).
+using widths supplied by the target.
 
 - **Byte compositions** (`isel/byte_combine.py`, doc/isel.md "Combining
   byte accesses"): an OR/ADD tree of zero-extended loads, shifted by multiples
@@ -26,8 +26,8 @@ with x86's limits (8 bytes, 16 for zero vectors and field copies).
 - **Constant stores** (`isel/store_merging.py`, doc/isel.md "Store
   merging", and "Runs of constant stores" below): the stores of constants
   in a block's run of stores, sorted by address, become stores of 2, 4 or
-  8 bytes, or of a zero vector of 16, across the stores between them that
-  the alias query separates.
+  8 bytes, or of a vector with zero or repeated bytes, across stores
+  that the alias query separates.
 - **Vector windows** (`isel/load_window.py`): a lane-zero scalar inserted
   into a shifted vector load rereads the window from the scalar's address.
 - **Halves computed apart** (`isel/combined_halves.py`, below): the two
@@ -255,10 +255,16 @@ there. Constants are integers, floating-point values (their encoding),
 null pointers and zero vectors, of a type that fills its store size, so
 not `i1` or `x86_fp80`. From the lowest address, the widest store whose
 bytes adjacent stores tile exactly is taken: 16 bytes if all of them are
-zero and the target gives a zero vector size (x86: `<2 x i64>`, a zeroed
-XMM register and `movups`), else 8, 4 or 2 up to the target's limit. Any
-mix of widths that tiles the bytes merges, unlike LLVM, which merges
-stores of one width.
+zero and the target supports that zero vector size, else 8, 4 or 2 up
+to the target's limit. Mixed widths can form a tile.
+
+A target can also opt in to a wider vector for repeated nonzero tiles.
+The initialization must start at fixed offsets of a local object and
+contain at least two adjacent tiles of identical bytes. Each tile must
+combine several scalar stores. A bounded walk through derived pointers
+and block arguments rejects an object with a visible local read, to avoid
+widening stores whose bytes could otherwise forward to those loads. The
+walk cannot inspect reads in a callee.
 
 The merged store takes the place of the last of its stores in the run.
 Each of the others moves down to it, past the stores between, and each

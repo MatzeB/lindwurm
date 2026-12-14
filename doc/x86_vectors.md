@@ -606,6 +606,12 @@ ABI arguments/results remain unsupported. The fallback below handles vector
 comparisons/selects and mask computations that packed selection cannot select.
 Unsupported operations still receive diagnostics.
 
+For constant-store merging, x86 supplies a 16-byte zero vector width
+and, with AVX2, a 32-byte repeated tile width. The latter uses one
+constant register for several stores of the same pattern. See
+[Combining loads and stores](load_store_combining.md#runs-of-constant-stores)
+for the state-chain and forwarding guards.
+
 ## Wide vectors
 
 The vector MIR pass splits vectors wider than 128 bits into 128-bit pieces

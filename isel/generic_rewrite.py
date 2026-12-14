@@ -139,6 +139,8 @@ class GenericRewritePolicy:
     # The size of a zero vector store that runs of zero bytes may merge
     # into, beyond `merge_store_bytes`.
     merge_zero_vector_bytes: int = 0
+    # A vector width for repeated runs of scalar constants in local objects.
+    merge_pattern_vector_bytes: int = 0
     # The widest vector, in bytes, that two adjacent field copies may merge
     # into.
     merge_copy_bytes: int = 0
@@ -3137,6 +3139,7 @@ def rewrite_generic_mir(
         policy.merge_store_bytes,
         policy.disambiguation,
         policy.merge_zero_vector_bytes,
+        policy.merge_pattern_vector_bytes,
     )
     changed |= merge_field_copies(
         function, policy.merge_copy_bytes, policy.disambiguation

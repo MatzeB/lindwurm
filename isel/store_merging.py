@@ -4,8 +4,8 @@ Run after GEP/constant-expression expansion and before scalar legalization.
 `merge_constant_stores()` takes the runs of stores of a block that follow one
 another along exclusively used state edges, and merges the stores of
 constants that tile adjacent bytes of one object, in address order, into
-stores of 2, 4 or 8 bytes up to the target's `max_bytes`, or into one store
-of a zero vector of `zero_vector_bytes` where the target allows it. The
+stores of 2, 4 or 8 bytes up to the target's `max_bytes`, a zero vector,
+or repeated vector constants on local objects without visible reloads. The
 merged store takes the place of the last of its stores in the run; every
 store it moves past must be disjoint from the stores that move
 (isel/memory_disambiguate.py, `accesses_disjoint()`). Constants are
@@ -20,7 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from itertools import pairwise
 
-from ir.ir import Block, Operation, OpOperand, Value
+from ir.ir import Block, BlockEdgeOperand, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -41,9 +41,11 @@ from isel.memory_disambiguate import (
     memory_address,
 )
 from isel.unread_loads import unordered_load
+from llvm_ir.constant_pool import ConstantPool
 from llvm_ir.constants import (
     ConstantAggregateZero,
     ConstantPointerNull,
+    ConstantVector,
 )
 from llvm_ir.data_layout import DataLayout, LayoutError
 from llvm_ir.types import (
@@ -233,6 +235,79 @@ def _movable(
     return True
 
 
+def _tile(group: list[_Store], start: int, width: int) -> list[_Store]:
+    """The stores at `start` that tile exactly `width` bytes, if any."""
+    end, size = start, 0
+    while end < len(group) and size < width:
+        if (
+            end > start
+            and group[end].offset != group[end - 1].offset + group[end - 1].size
+        ):
+            return []
+        size += group[end].size
+        end += 1
+    return group[start:end] if size == width else []
+
+
+def _combined_bits(parts: list[_Store]) -> int:
+    bits = 0
+    for part in parts:
+        assert part.bits is not None
+        bits |= part.bits << (8 * (part.offset - parts[0].offset))
+    return bits
+
+
+def _has_local_reader(base: Value) -> bool:
+    """Conservatively keep scalar stores when this function visibly reloads
+    the local object. Follow address arithmetic and block arguments, but
+    do not look into callees. Bound the pointer-use walk for large objects."""
+    pending = [base]
+    seen: set[Value] = set()
+    budget = 512
+    while pending:
+        value = pending.pop()
+        if value in seen:
+            continue
+        seen.add(value)
+        for use in value.uses:
+            budget -= 1
+            if budget < 0:
+                return True
+            if isinstance(use, BlockEdgeOperand):
+                pending.append(use.owner.dest.arguments[use.number])
+            elif isinstance(use, OpOperand) and use.number == 0:
+                if use.owner.name in (
+                    ops.I_Load,
+                    ops.I_AtomicRMW,
+                    ops.I_AtomicCmpXchg,
+                    ops.I_PtrToInt,
+                ):
+                    return True
+                if use.owner.name is I_PtrAdd:
+                    pending.append(use.owner.results[0])
+    return False
+
+
+def _pattern_width(first: _Store, width: int, readers: dict[Value, bool]) -> int:
+    address = first.address
+    assert address is not None
+    if not width or address.terms or not g.matches(address.base, ops.I_Alloca):
+        return 0
+    base = address.base
+    if base not in readers:
+        readers[base] = _has_local_reader(base)
+    return 0 if readers[base] else width
+
+
+def _pattern_bits(parts: list[_Store]) -> int:
+    # At least three scalar stores per vector to pay for its materialization.
+    return (
+        _combined_bits(parts)
+        if len(parts) >= 3 and all(p.size <= 8 for p in parts)
+        else 0
+    )
+
+
 def _plan(
     group: list[_Store],
     run: list[_Store],
@@ -240,34 +315,47 @@ def _plan(
     policy: DisambiguationPolicy,
     max_bytes: int,
     zero_vector_bytes: int,
+    pattern_vector_bytes: int,
 ) -> list[list[_Store]]:
     """Merges of address-adjacent stores, widest first from the left."""
     plans: list[list[_Store]] = []
     start = 0
+    previous_pattern: tuple[int, int, int] | None = None
+    widths = tuple(
+        width for width in (pattern_vector_bytes, zero_vector_bytes) if width
+    )
     while start < len(group):
         taken = 0
-        widths = (zero_vector_bytes, *_WIDTHS) if zero_vector_bytes else _WIDTHS
-        for width in widths:
-            if width > max(max_bytes, zero_vector_bytes):
+        for width in (*widths, *_WIDTHS):
+            if width > max(max_bytes, zero_vector_bytes, pattern_vector_bytes):
                 continue
-            end, size = start, 0
-            while end < len(group) and size < width:
-                if (
-                    end > start
-                    and group[end].offset != group[end - 1].offset + group[end - 1].size
-                ):
-                    break
-                size += group[end].size
-                end += 1
-            parts = group[start:end]
-            if size != width or len(parts) < 2:
+            parts = _tile(group, start, width)
+            if len(parts) < 2:
                 continue
-            if width > max_bytes and any(part.bits for part in parts):
+            if width == pattern_vector_bytes:
+                bits = _pattern_bits(parts)
+                if not bits:
+                    continue
+                end = start + len(parts)
+                if previous_pattern != (start, parts[0].offset, bits):
+                    following = _tile(group, end, width)
+                    if (
+                        not following
+                        or following[0].offset != parts[0].offset + width
+                        or _pattern_bits(following) != bits
+                        or not _movable(following, run, layout, policy)
+                    ):
+                        continue
+                if not _movable(parts, run, layout, policy):
+                    continue
+                previous_pattern = (end, parts[0].offset + width, bits)
+            elif (
+                width > max_bytes and any(part.bits for part in parts)
+            ) or not _movable(parts, run, layout, policy):
                 continue
-            if _movable(parts, run, layout, policy):
-                plans.append(parts)
-                taken = len(parts)
-                break
+            plans.append(parts)
+            taken = len(parts)
+            break
         start += taken or 1
     return plans
 
@@ -283,17 +371,27 @@ def _merge(parts: list[_Store]) -> None:
         if part.operation is not last:
             replace_uses_with(state_result(part.operation), input_state(part.operation))
             invalidate_operation(part.operation)
+    bits = _combined_bits(parts)
+    function = function_of(last)
     if size > 8:
-        zero = ConstantAggregateZero(VectorType(IntegerType(64), size // 8))
-        value = build_constant(function_of(last), zero)
+        lane = IntegerType(64)
+        typ = VectorType(lane, size // 8)
+        if not bits:
+            constant = ConstantAggregateZero(typ)
+        else:
+            assert function.module is not None
+            data = function.module.data
+            pool = data.constants if data is not None else ConstantPool()
+            constant = pool.aggregate(
+                ConstantVector,
+                typ,
+                (pool.integer(lane, bits >> shift) for shift in range(0, 8 * size, 64)),
+            )
+        value = build_constant(function, constant)
     else:
-        bits = 0
-        for part in parts:
-            assert part.bits is not None
-            bits |= part.bits << (8 * (part.offset - parts[0].offset))
         if bits >> (8 * size - 1):
             bits -= 1 << (8 * size)
-        value = build_iconst(function_of(last), IntegerType(8 * size), bits)
+        value = build_iconst(function, IntegerType(8 * size), bits)
     (outgoing,) = build_values(
         last.block,
         ops.I_Store,
@@ -315,6 +413,8 @@ def _merge_run(
     policy: DisambiguationPolicy,
     max_bytes: int,
     zero_vector_bytes: int,
+    pattern_vector_bytes: int,
+    readers: dict[Value, bool],
 ) -> bool:
     run = []
     for position, operation in enumerate(operations):
@@ -326,7 +426,17 @@ def _merge_run(
     plans = [
         plan
         for group in _groups(constants)
-        for plan in _plan(group, run, layout, policy, max_bytes, zero_vector_bytes)
+        for plan in _plan(
+            group,
+            run,
+            layout,
+            policy,
+            max_bytes,
+            zero_vector_bytes,
+            _pattern_width(group[0], pattern_vector_bytes, readers)
+            if len(group) >= 6
+            else 0,
+        )
     ]
     for plan in plans:
         _merge(plan)
@@ -338,19 +448,27 @@ def merge_constant_stores(
     max_bytes: int,
     policy: DisambiguationPolicy = DEFAULT_DISAMBIGUATION,
     zero_vector_bytes: int = 0,
+    pattern_vector_bytes: int = 0,
 ) -> bool:
     """Merge the constant stores of each run, preserving state order."""
     layout = function.data_layout
     if not layout.little_endian or max_bytes < 2:
         return False
     changed = False
+    readers: dict[Value, bool] = {}
     for block in function:
         for run in _runs(block):
             for start in range(0, len(run), _MAX_RUN):
                 window = run[start : start + _MAX_RUN]
                 if len(window) > 1:
                     changed |= _merge_run(
-                        window, layout, policy, max_bytes, zero_vector_bytes
+                        window,
+                        layout,
+                        policy,
+                        max_bytes,
+                        zero_vector_bytes,
+                        pattern_vector_bytes,
+                        readers,
                     )
     return changed
 
