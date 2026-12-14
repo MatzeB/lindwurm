@@ -145,6 +145,12 @@ Plain base-only 64-bit LEA to MOV is implemented in `x86/late_combine.py`;
 This comparison does not justify changes to inlining, IPA, vectorization,
 loop counters, rotation or unrolling.
 
+- Parked byte-wide SETcc (`codex_2_setcc_local_width`): kept 640/692 removals.
+  CPython pickle gained +0.205% Ir and +4.27% stack accesses, json_dumps +0.366% Ir.
+  The extension splits the allocator's live interval and can avoid call spills.
+- Parked signed load differences (`codex_2_sext_sub_loads`): zero of 500 suite
+  units changed. Fixed-4 saved 80 B, but 19/48 Autovec functions grew (+123 B net).
+
 ## Loop pointer lifetimes
 
 - GCC's `hashtab.c:htab_traverse` retains both the old slot pointer and
