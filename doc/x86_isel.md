@@ -2990,7 +2990,10 @@ this hook.
   function returns on the edges into its exit block, the result of an
   invoke past its normal edge. A vector of up to 128 bits that is none of
   32, 64 or 128, as `<2 x i8>` or `<3 x float>`, crosses there as the low
-  lanes of a whole register. Its 64
+  lanes of a whole register. LLVM passes the lanes of `<3 x i16>` and of
+  three, five, six or seven bytes one by one instead, in integer registers;
+  those are refused. On the stack a vector of one `float` or `double` lane
+  has the 8-byte slot of the scalar. Its 64
   lanes need AVX-512BW, without which LLVM passes 64 scalars. A call
   clobbers caller-saved
   general-purpose registers, EFLAGS and all XMM registers; callee-saved

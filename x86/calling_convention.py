@@ -217,11 +217,12 @@ def _wide_vector(typ: LLVMType, vector_bits: int) -> tuple[Register, ...]:
     return ZMM_PARAMETER_REGS if bits > 256 else YMM_PARAMETER_REGS
 
 
-def _check_lanes(typ: LLVMType) -> None:
+def check_boundary_lanes(typ: LLVMType) -> None:
     """Reject a vector of one integer or pointer lane. LLVM passes and returns
     it as that scalar, in an integer register; its value is in an XMM register
     here, and the boundary does not move it yet. One floating-point lane is in
-    an XMM register either way."""
+    an XMM register either way. The lanes of a vector of i8 or i16 below 64
+    bits go in an integer register each if their number is no power of two."""
     if (
         isinstance(typ, LLVMVectorType)
         and not typ.scalable
@@ -231,6 +232,18 @@ def _check_lanes(typ: LLVMType) -> None:
         raise ValueError(
             f"Unsupported vector argument or result {typ} of one lane: LLVM "
             "passes the scalar (TODO.md, Calling-convention boundaries)"
+        )
+    if (
+        isinstance(typ, LLVMVectorType)
+        and not typ.scalable
+        and isinstance(typ.element_type, LLVMIntegerType)
+        and typ.element_type.bits in (8, 16)
+        and typ.num_elements & (typ.num_elements - 1)
+        and typ.element_type.bits * typ.num_elements < 64
+    ):
+        raise ValueError(
+            f"Unsupported vector argument or result {typ}: LLVM passes each "
+            "lane as a scalar (TODO.md, Calling-convention boundaries)"
         )
 
 
@@ -387,7 +400,7 @@ def _return_registers(
     with 512-bit vectors."""
     return_types = [promoted_mask(typ) for typ in return_types]
     for typ in return_types:
-        _check_lanes(typ)
+        check_boundary_lanes(typ)
     if len(return_types) == 1 and (wide := _wide_vector(return_types[0], vector_bits)):
         return [wide[0]]
     taken: set[Register] = set()
@@ -545,7 +558,7 @@ def decide_calling_conv(
                 argument_locations.append(StackBlock(stack_offset, 16, 16))
                 stack_offset += 16
                 continue
-            _check_lanes(llvm_parameter_type)
+            check_boundary_lanes(llvm_parameter_type)
             wide = _wide_vector(llvm_parameter_type, vector_bits)
             if wide and llvm_function_type.variable_arguments:
                 raise ValueError(
@@ -560,6 +573,14 @@ def decide_calling_conv(
                             "Unsupported vector argument of 32 bytes or more on "
                             "the stack: it needs an area aligned to its size"
                         )
+                    if (
+                        isinstance(llvm_parameter_type, LLVMVectorType)
+                        and llvm_parameter_type.num_elements == 1
+                    ):
+                        # One floating-point lane, passed as the scalar.
+                        argument_locations.append(stack_offset)
+                        stack_offset += 8
+                        continue
                     stack_offset = (stack_offset + 15) & -16
                     argument_locations.append(StackBlock(stack_offset, 16, 16))
                     stack_offset += 16

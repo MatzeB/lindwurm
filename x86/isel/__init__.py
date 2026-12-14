@@ -1492,6 +1492,8 @@ def _forwards_stack_arguments(function: MIFunction) -> bool:
 def _incoming_stack_value(ctx: X86ISel, location: int, typ: LLVMType) -> Value:
     """Load an argument of `typ` from its incoming stack slot at the entry."""
     extended = typ is typ_x86_fp80
+    if isinstance(typ, LLVMVectorType) and typ.num_elements == 1:
+        typ = typ.element_type  # Passed as the scalar.
     vector = isinstance(typ, LLVMVectorType)
     wide = extended or vector
     slot = _incoming_slot(ctx, location, 16 if wide else 8, 16 if wide else 8)
@@ -2640,6 +2642,8 @@ def _isel_call(
             else StackObject(8, 8, outgoing_offset=location)
         )
         location = location if area_pointer is not None and not tail else 0
+        if isinstance(typ, LLVMVectorType):
+            typ = typ.element_type  # One lane, passed as the scalar.
         # A narrow argument's upper bits are unspecified by the ABI, and so are
         # those above a `half` in its XMM register.
         op = (

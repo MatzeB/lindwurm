@@ -94,7 +94,7 @@ from mir.critical_edges import split_edge
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import type_state
-from x86.calling_convention import promoted_mask
+from x86.calling_convention import check_boundary_lanes, promoted_mask
 from x86.gen.features import X86Feature
 from x86.instruction_lists import ROUNDING_IMMEDIATES
 from x86.isel._isel_gather import gather_wide_index, gather_zmm_legal
@@ -2865,6 +2865,8 @@ def _boundary_type(value: Value, policy: X86Policy) -> VectorType | None:
             return None
         if typ.num_elements == 1:
             return None  # Refused: LLVM passes one lane as its scalar.
+        # A call is planned by the types of its operands, widened by then.
+        check_boundary_lanes(typ)
         return VectorType(typ.element_type, 128 // bits)
     assert isinstance(promoted, VectorType)
     if promoted.num_elements == 64 and not (

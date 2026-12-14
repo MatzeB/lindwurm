@@ -4,8 +4,10 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 data {
 declare <2 x i8> @mask_bytes(<16 x i8>)
 declare <3 x float> @three_floats(<3 x float>, <3 x float>)
-declare <3 x i32> @through_a_call(<3 x i32>, <6 x i8>)
-declare <3 x i32> @callee(<6 x i8>, <3 x i32>)
+declare <3 x i32> @through_a_call(<3 x i32>, <12 x i8>)
+declare <3 x i32> @callee(<12 x i8>, <3 x i32>)
+declare double @one_lane_on_the_stack(<8 x i8>, double, double, double, double, double, double, double, <1 x float>, <1 x double>)
+declare double @one_lane_passed(<1 x float>, <1 x double>)
 }
 g = import generic
 func @mask_bytes {
@@ -46,9 +48,9 @@ func @three_floats {
 // 	.cfi_endproc
 // ```
 func @through_a_call {
-  ^entry(%0:state, %a:llvm<<3 x i32>>, %b:llvm<<6 x i8>>):
+  ^entry(%0:state, %a:llvm<<3 x i32>>, %b:llvm<<12 x i8>>):
     %callee:llvm<ptr> = g.global [@callee]
-    %r:llvm<<3 x i32>>, %1:state = g.call [function_type=llvm<"<3 x i32> (<6 x i8>, <3 x i32>)">] %callee, %b, %a, %0
+    %r:llvm<<3 x i32>>, %1:state = g.call [function_type=llvm<"<3 x i32> (<12 x i8>, <3 x i32>)">] %callee, %b, %a, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<<3 x i32>>):
@@ -62,6 +64,53 @@ func @through_a_call {
 // 	movaps	%xmm1, %xmm0
 // 	movups	(%rsp), %xmm1
 // 	callq	callee@PLT
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @one_lane_on_the_stack {
+  ^entry(%0:state, %1:llvm<<8 x i8>>, %2:llvm<double>, %3:llvm<double>, %4:llvm<double>, %5:llvm<double>, %6:llvm<double>, %7:llvm<double>, %8:llvm<double>, %a:llvm<<1 x float>>, %b:llvm<<1 x double>>):
+    %9:llvm<i32> = g.iconst [0]
+    %r:llvm<double> = g.extract_element %b, %9
+    g.return
+    > ^exit %0, %r
+  ^exit(%10:state, %11:llvm<double>):
+}
+// ```output
+// one_lane_on_the_stack:
+// 	.cfi_startproc
+// 	movss	8(%rsp), %xmm0
+// 	movsd	16(%rsp), %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @one_lane_passed {
+  ^entry(%0:state, %a:llvm<<1 x float>>, %b:llvm<<1 x double>>):
+    %one_lane_on_the_stack:llvm<ptr> = g.global [@one_lane_on_the_stack]
+    %1:llvm<<8 x i8>> = g.constant [constant="<8 x i8> zeroinitializer"]
+    %2:llvm<double> = g.fconst [0x0p+0]
+    %r:llvm<double>, %3:state = g.call [function_type=llvm<"double (<8 x i8>, double, double, double, double, double, double, double, <1 x float>, <1 x double>)">] %one_lane_on_the_stack, %1, %2, %2, %2, %2, %2, %2, %2, %a, %b, %0
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<double>):
+}
+// ```output
+// one_lane_passed:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movss	%xmm0, (%rsp)
+// 	movsd	%xmm1, 8(%rsp)
+// 	xorps	%xmm0, %xmm0
+// 	xorps	%xmm1, %xmm1
+// 	xorps	%xmm2, %xmm2
+// 	xorps	%xmm3, %xmm3
+// 	xorps	%xmm4, %xmm4
+// 	xorps	%xmm5, %xmm5
+// 	xorps	%xmm6, %xmm6
+// 	xorps	%xmm7, %xmm7
+// 	callq	one_lane_on_the_stack@PLT
 // 	addq	$24, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
