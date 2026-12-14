@@ -42,6 +42,14 @@ fn directive(size: usize) -> &'static str {
 }
 
 fn constant_form(value: i128, form: Option<&'static str>) -> &'static str {
+    // Assemblers reject or cut off wider LEB128 operands.
+    let limit = 1i128 << if form == Some("sdata") { 63 } else { 64 };
+    if !(-(1i128 << 63)..limit).contains(&value) {
+        let form = form.map_or("None".into(), |form| format!("'{form}'"));
+        crate::raise::value_error(format!(
+            "debug info constant wider than 64 bits: Constant(value={value}, form={form})"
+        ));
+    }
     if let Some(form) = form {
         return form;
     }
@@ -162,6 +170,10 @@ impl<'a> Writer<'a> {
                     "strx4"
                 }
             }
+            Value::Block(bytes) => {
+                assert!(bytes.len() < 1 << 8);
+                "block1"
+            }
             Value::Flag => "flag_present",
             Value::Reference(_) => "ref4",
             Value::Address(_) => {
@@ -190,6 +202,7 @@ impl<'a> Writer<'a> {
         match (form, value) {
             ("udata", Value::Constant { value, .. }) => uleb128(*value as u128).len(),
             ("sdata", Value::Constant { value, .. }) => sleb128(*value).len(),
+            ("block1", Value::Block(bytes)) => 1 + bytes.len(),
             ("strp" | "ref4" | "sec_offset" | "strx4", _) => 4,
             ("strx1", _) => 1,
             ("strx2", _) => 2,
@@ -348,6 +361,12 @@ impl<'a> Writer<'a> {
             }
             ("sdata", Value::Constant { value, .. }) => {
                 self.line(format!(".sleb128\t{value}"), &name)
+            }
+            ("block1", Value::Block(bytes)) => {
+                self.line(format!(".byte\t{}", bytes.len()), &name);
+                for byte in bytes {
+                    self.line(format!(".byte\t{byte}"), "");
+                }
             }
             ("strp", Value::String(bytes)) => {
                 let label = self.string_label(bytes);
@@ -611,6 +630,7 @@ fn value_repr(dies: &Dies, value: &Value) -> String {
             "Constant(value={value}, form={})",
             form.map_or("None".to_string(), str_repr)
         ),
+        Value::Block(bytes) => format!("Block(value={})", crate::bytes::python_repr(bytes, true)),
         Value::String(bytes) => format!("String(value={})", crate::bytes::python_repr(bytes, true)),
         Value::Flag => "Flag()".to_string(),
         Value::Address(symbol) => format!("Address(symbol={})", str_repr(symbol)),

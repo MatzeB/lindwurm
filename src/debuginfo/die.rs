@@ -4,7 +4,8 @@
 //! attribute value says what it is, not how it is encoded; the writer picks the form:
 //!
 //! - `Constant`: an integer, data1 to data8 by size, or `udata`/`sdata` when the attribute
-//!   asks for one (`form`);
+//!   asks for one (`form`); at most 64 bits wide;
+//! - `Block`: bytes (`block1`), such as an integer of more than 64 bits;
 //! - `String`: bytes in `.debug_str`;
 //! - `Flag`: present;
 //! - `Reference`: another DIE of the same unit (`ref4`);
@@ -39,6 +40,8 @@ pub enum Value {
         value: i128,
         form: Option<&'static str>,
     },
+    /// At most 255 bytes, an integer's in the target's byte order.
+    Block(Vec<u8>),
     String(Vec<u8>),
     Flag,
     /// The address of `symbol`, an assembly expression such as `f` or `.Lfunc_begin0`.

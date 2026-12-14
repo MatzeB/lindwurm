@@ -78,6 +78,14 @@ impl<'m> DI<'m> {
         }
     }
 
+    /// An integer field of any width.
+    pub fn wide_integer(&self, name: &str) -> IntegerValue {
+        match self.field(name) {
+            Some(MetadataValue::Integer(value)) => value.clone(),
+            _ => self.integer(name).into(),
+        }
+    }
+
     /// The integer of a field that is a plain integer (Python's `MDInteger`), None otherwise.
     pub fn plain_integer(&self, name: &str) -> Option<i128> {
         match self.field(name) {

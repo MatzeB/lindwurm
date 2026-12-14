@@ -385,6 +385,12 @@ pub fn format_value(die: &Die, index: usize, ctx: &UnitContext<'_>) -> ByteStrin
     if name == AT.get("ranges") {
         return ranges(form, value, ctx);
     }
+    if name == AT.get("const_value")
+        && let AttributeValue::Bytes(bytes) = value
+    {
+        let bytes: Vec<String> = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        return format!("<{}>", bytes.join(" ")).into();
+    }
     if block_prefix(form).is_some() || form_in(form, &["exprloc", "block"]) {
         let AttributeValue::Bytes(bytes) = value else {
             return "<no block>".into();

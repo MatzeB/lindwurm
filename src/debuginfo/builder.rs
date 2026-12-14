@@ -12,7 +12,9 @@ use super::metadata::{DI, is_kind};
 use super::module::FileTable;
 use super::target::DebugTarget;
 use crate::hash::HashMap;
-use crate::llvm_ir::{DebugNodeKind as K, GlobalId, MetadataId, MetadataValue, Module};
+use crate::llvm_ir::{
+    DebugNodeKind as K, GlobalId, IntegerValue, MetadataId, MetadataValue, Module,
+};
 use std::cell::RefCell;
 
 const TYPE_KINDS: [K; 4] = [
@@ -495,20 +497,12 @@ impl<'m, 't> UnitBuilder<'m, 't> {
                     "name",
                     Value::String(element_view.string("name").to_vec()),
                 );
-                let value = element_view.integer("value");
-                if unsigned {
-                    self.add(
-                        enumerator,
-                        "const_value",
-                        Value::constant_form(value.rem_euclid(1 << 64), "udata"),
-                    );
-                } else {
-                    self.add(
-                        enumerator,
-                        "const_value",
-                        Value::constant_form(value, "sdata"),
-                    );
-                }
+                let value = enumerator_value(
+                    &element_view.wide_integer("value"),
+                    unsigned,
+                    view.integer("size"),
+                );
+                self.add(enumerator, "const_value", value);
             }
         } else if [
             "structure_type",
@@ -1015,8 +1009,42 @@ impl<'m, 't> UnitBuilder<'m, 't> {
     }
 }
 
+/// The signed 64-bit number with the bits of `value`.
+fn signed64(value: i128) -> i128 {
+    i128::from(value as i64)
+}
+
+/// `value` of an enumeration type of `bits` bits. All enumerators of a type wider than 64 bits
+/// are blocks of the type's size, as clang writes them. (llc, reading text, takes the width from
+/// the digits and drops the bits of an incomplete last byte.)
+fn enumerator_value(value: &IntegerValue, unsigned: bool, bits: i128) -> Value {
+    if bits <= 64
+        && let Some(value) = num_traits::ToPrimitive::to_i128(value)
+        && (-(1i128 << 63)..1 << 64).contains(&value)
+    {
+        return if unsigned {
+            Value::constant_form(value.rem_euclid(1 << 64), "udata")
+        } else {
+            Value::constant_form(signed64(value), "sdata")
+        };
+    }
+    let value = value.to_bigint();
+    let width = i128::from(value.bits()) + i128::from(!unsigned);
+    let size = (bits.max(width) + 7) / 8;
+    let size = usize::try_from(size).expect("the size of an enumerator");
+    // Two's complement, extended to the size.
+    let mut bytes = value.to_signed_bytes_le();
+    let fill = if value.sign() == num_bigint::Sign::Minus {
+        0xff
+    } else {
+        0
+    };
+    bytes.resize(size, fill);
+    Value::Block(bytes)
+}
+
 /// The operations of a `DIExpression` as (DW_OP name, operand) pairs, the operand 0 for those
-/// that take none; None when it is not one.
+/// that take none and signed for `DW_OP_consts`; None when it is not one.
 pub fn expression_operations(
     module: &Module,
     expression: Option<MetadataId>,
@@ -1038,7 +1066,11 @@ pub fn expression_operations(
             }
             pending = words.into_iter().next();
         } else if let (MetadataValue::Integer(number), Some(name)) = (value, pending.as_ref()) {
-            let number = num_traits::ToPrimitive::to_i128(number).unwrap_or(0);
+            let mut number = num_traits::ToPrimitive::to_i128(number).unwrap_or(0);
+            // LLVM prints every operand as an unsigned 64-bit number.
+            if name == "DW_OP_consts" {
+                number = signed64(number);
+            }
             result.push((name.clone(), number));
             pending = None;
         } else {
