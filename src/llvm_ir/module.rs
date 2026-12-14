@@ -2652,6 +2652,8 @@ pub struct Module {
     types: TypeTable,
     defer_type_binding: bool,
     defer_instruction_metadata_contracts: bool,
+    /// While recording, the values that lost a read, in order (`record_released_values`).
+    released_values: Option<Vec<ValueId>>,
     /// A node being filled by the builder that reserved it, which nothing refers to yet: no
     /// instruction or call can depend on it, so its edits skip `check_metadata_contract_users`
     /// and the module-wide scans it does (`rewrite_fresh_metadata_data`).
@@ -2728,6 +2730,7 @@ impl Module {
             types: TypeTable::new(),
             defer_type_binding: false,
             defer_instruction_metadata_contracts: false,
+            released_values: None,
             unreferenced_metadata: None,
             defer_metadata_scopes: false,
             functions: Vec::new(),
@@ -4435,6 +4438,25 @@ impl Module {
         let operand = self.operand_links_mut(slot);
         operand.prev = Link::NONE;
         operand.next = Link::NONE;
+        if let Some(released) = &mut self.released_values {
+            released.push(value);
+        }
+    }
+
+    /// Record the values that lose a read from now on, for [`Self::take_released_values`]; or
+    /// stop doing so. A pass that rewrites a small part of a function finds what it made dead
+    /// among them without a walk over the function.
+    pub(crate) fn record_released_values(&mut self, record: bool) {
+        self.released_values = record.then(Vec::new);
+    }
+
+    /// The values that lost a read since the recording began or since the last call, perhaps
+    /// several times, and perhaps erased since or read again.
+    pub(crate) fn take_released_values(&mut self) -> Vec<ValueId> {
+        self.released_values
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
     }
 
     /// As [`Self::unlink_use`], returning where the slot was, for [`Self::relink_use`].
@@ -4545,6 +4567,9 @@ impl Module {
             operand.next = Link::NONE;
         }
         self.values[value.slot()].uses = UseList::default();
+        if let Some(released) = &mut self.released_values {
+            released.push(value);
+        }
     }
 
     /// Make `slots` the use list of `value`, in that order; each slot is in no other list.

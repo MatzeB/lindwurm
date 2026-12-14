@@ -122,18 +122,34 @@ pub fn eliminate_dead_code(module: &mut Module, function: FunctionId) -> Result<
 /// their operands that became so. A call that became unused stays, also a pure one such as
 /// `llvm.smax`, and so does a cycle of values that read only each other.
 ///
-/// Python starts from the operands its rewrite replaced. Here every unused instruction is a
-/// start except `kept`, those unused before the rewrite, which Python's list never holds.
-pub(super) fn delete_dead(
-    module: &mut Module,
-    function: FunctionId,
-    kept: &[InstructionId],
-) -> Result<usize, IrError> {
-    let kept: HashSet<InstructionId> = kept.iter().copied().collect();
+/// Python starts from the operands its rewrite replaced. Here the starts are the values that
+/// lost a read since `module` records them (`Module::record_released_values`), and those made
+/// since then, from creation index `made_since` on, which may never have had one.
+pub(super) fn delete_released(module: &mut Module, made_since: usize) -> Result<usize, IrError> {
+    let mut starts = module.take_released_values();
+    for (value, _) in module.values().rev() {
+        if value.creation_index() < made_since {
+            break;
+        }
+        starts.push(value);
+    }
+    let worklist = starts
+        .into_iter()
+        .filter_map(|value| match module.value(value).ok()?.kind {
+            ValueKind::Instruction(id) => Some(id),
+            _ => None,
+        })
+        .collect();
+    delete_dead_from(module, worklist)
+}
+
+/// [`delete_released`] for a rewrite that was not recorded: every unused instruction of
+/// `function` is a start, also one unused before the rewrite.
+pub(super) fn delete_all_dead(module: &mut Module, function: FunctionId) -> Result<usize, IrError> {
     let mut worklist = Vec::new();
     for &block in module.function(function)?.blocks() {
         for &id in module.block(block)?.instructions() {
-            if !kept.contains(&id) && unused_removable(module, id)? {
+            if unused_removable(module, id)? {
                 worklist.push(id);
             }
         }

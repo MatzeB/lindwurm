@@ -65,7 +65,8 @@ thread_local! {
     static NAMER: std::cell::RefCell<Option<Namer>> = const { std::cell::RefCell::new(None) };
 }
 
-fn next_value_index(module: &Module) -> usize {
+/// The creation index of the next value made.
+pub(super) fn next_value_index(module: &Module) -> usize {
     module
         .values()
         .next_back()

@@ -113,7 +113,7 @@ pub fn apply_lsr_solution_in_loop(
         materialize_lsr_solution_in_loop(module, header, layout, policy, options, None, &[])?;
     if report.outcome == SolutionOutcome::Applied || report.poisoned_unreachable_slots != 0 {
         let function = module.block(header)?.parent;
-        report.removed_instructions = super::dce::delete_dead(module, function, &[])?
+        report.removed_instructions = super::dce::delete_all_dead(module, function)?
             + super::dce::delete_dead_phis(module, header)?;
     }
     Ok(report)

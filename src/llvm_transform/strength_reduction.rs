@@ -27,9 +27,10 @@
 //! - **Names are given at sync points, not at creation** (`python_names`). Python's `Namer`
 //!   makes a name unique when a value is made; here the new values are named in creation
 //!   order by `name_new_values`, which must run before any of them can be deleted.
-//! - **What is deleted is found, not listed.** Python collects the operands its rewrite
-//!   replaced (`dead`) and deletes from them. `dce::delete_dead` starts from every unused
-//!   instruction except those that were unused before the plan (`Plan::unused`).
+//! - **What is deleted is recorded by the module.** Python collects the operands its rewrite
+//!   replaced (`dead`) and deletes from them. `dce::delete_released` starts from the values
+//!   that lost a read since the plan began, as `Module::record_released_values` notes them,
+//!   and from the new ones.
 //! - **Unreachable counter uses are poisoned at the start of the plan**
 //!   (`plan_lsr_solution`); Python does it first thing in `implement()`.
 //! - **A loop for which no formulas are found has a plan here**, where Python has none:
@@ -43,9 +44,7 @@ use super::{
     reduce_shadow_induction_in_loop, rewrite_lsr_exit_values,
 };
 use crate::llvm_analysis::{lsr_policy::StrengthReductionPolicy, lsr_selection::SelectionOptions};
-use crate::llvm_ir::{
-    BlockId, DataLayout, FunctionId, InstructionId, IrError, Module, Opcode, ValueId,
-};
+use crate::llvm_ir::{BlockId, DataLayout, FunctionId, InstructionId, IrError, Module, ValueId};
 
 /// Python's `_Instance`: the strength reduction of one loop.
 pub struct Instance<'a, P> {
@@ -63,10 +62,10 @@ pub struct Instance<'a, P> {
 /// What `plan` decided.
 pub struct Plan {
     exit: ExitConditionPreparation,
-    /// What nothing read before the plan changed anything. Python deletes the values its
-    /// rewrite made dead (`_delete_dead` of its `dead` list, `_delete_dead_phis` of the
-    /// header) and no others: code that was dead already stays.
-    unused: Vec<InstructionId>,
+    /// The creation index of the first value made since the plan began to change the loop.
+    /// Python deletes the values its rewrite made dead (`_delete_dead` of its `dead` list,
+    /// `_delete_dead_phis` of the header) and no others: code that was dead already stays.
+    made_since: usize,
     /// The formula chosen for each use, and the chains.
     solution: super::linked_lsr_solution::Solution,
 }
@@ -125,20 +124,8 @@ impl<P: StrengthReductionPolicy> Instance<'_, P> {
                 .map(|use_| (use_.user, use_.operand))
                 .collect()
         };
-        let mut unused = Vec::new();
-        for &block in module.function(self.function)?.blocks() {
-            for &id in module.block(block)?.instructions() {
-                let instruction = module.instruction(id)?;
-                if instruction.opcode == Opcode::Phi && block == self.header {
-                    continue;
-                }
-                if let Some(result) = instruction.result
-                    && module.uses(result)?.is_empty()
-                {
-                    unused.push(id);
-                }
-            }
-        }
+        let made_since = super::python_names::next_value_index(module);
+        module.record_released_values(true);
         reduce_shadow_induction_in_loop(module, self.header, self.layout, self.policy)?;
         super::python_names::name_new_values(module)?;
         let exit = prepare_lsr_exit_conditions(module, self.header, self.layout, self.policy)?;
@@ -154,7 +141,7 @@ impl<P: StrengthReductionPolicy> Instance<'_, P> {
         )?;
         Ok(Some(Plan {
             exit,
-            unused,
+            made_since,
             solution,
         }))
     }
@@ -174,7 +161,7 @@ impl<P: StrengthReductionPolicy> Instance<'_, P> {
         // Python's order from here: what the rewrite left unused goes, the joined increments
         // sink, the increments move, and the dead phis of the header go after each step
         // that can leave one.
-        super::dce::delete_dead(module, self.function, &plan.unused)?;
+        super::dce::delete_released(module, plan.made_since)?;
         if formula.outcome == SolutionOutcome::Applied {
             if !formula.joined_increments.is_empty() {
                 super::linked_congruent_ivs::sink_joined_increments(
@@ -194,7 +181,7 @@ impl<P: StrengthReductionPolicy> Instance<'_, P> {
             super::python_names::name_new_values(module)?;
             // Python leaves a replaced phi in the header, and it goes here with the
             // increment that fed it; `replace_congruent_ivs` took the phi already.
-            super::dce::delete_dead(module, self.function, &plan.unused)?;
+            super::dce::delete_released(module, plan.made_since)?;
             super::dce::delete_dead_phis(module, self.header)?;
             let exit_values = rewrite_lsr_exit_values(module, self.header, self.layout)?;
             if ExitValueReport::changed(&exit_values) {
@@ -202,6 +189,7 @@ impl<P: StrengthReductionPolicy> Instance<'_, P> {
             }
             super::python_names::name_new_values(module)?;
         }
+        module.record_released_values(false);
         super::linked_phi_cleanup::remove_trivial_phis_in_order(module, &self.lcssa_phis)?;
         Ok(())
     }
