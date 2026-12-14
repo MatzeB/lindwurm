@@ -21,6 +21,7 @@ use crate::ir::{
     BlockId, EdgeId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer,
 };
 use crate::mir::branch_probability::mir_branch_probabilities;
+use crate::mir::emitted_blocks::never_reached;
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, Type};
 use crate::x86::access::{block_of, operand_values, owner_of, value_block, value_of_operand};
@@ -1402,6 +1403,33 @@ fn restore_at_entry(env: &mut Env, block: BlockId, value: ValueId) {
     let (Some(register), Some(parameter)) = (register, parameter) else {
         return;
     };
+    if never_reached(env.cx, block)
+        && let Some(&slot) = env.ctx.spill_infos.get(&value)
+    {
+        // The synthetic trap reads this value only to keep its unwind home live. Read the slot in
+        // the trap's metadata without adding code.
+        let mut terminator = env.cx.block(block).terminator().expect("a trap");
+        while let Some(&use_) = env.cx.value(parameter).uses().first() {
+            let operand = env.cx.operand(use_);
+            assert_eq!(operand.owner, OperandOwner::Operation(terminator));
+            let index = operand.number;
+            (terminator, _) = hooks::fold_reload_or_trap(
+                env.cx,
+                env.function,
+                terminator,
+                index,
+                slot,
+                &HashSet::default(),
+                &HashSet::default(),
+            )
+            .expect("a trap reads its values from their slots");
+        }
+        let entry = env.ctx.entry_states.get_mut(&block).unwrap();
+        entry.register.remove(&value);
+        entry.in_memory.insert(value);
+        entry.current.remove(&value);
+        return;
+    }
     let top = top_of(env.cx, block);
     let reloaded = emit_restore(env, top, value, register);
     env.ctx.origin.insert(reloaded, value);
