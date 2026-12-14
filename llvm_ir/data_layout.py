@@ -122,6 +122,13 @@ class DataLayout:
     )
     _aggregate_alignment: int = field(init=False, default=1)
     _vectors_element_aligned: bool = field(init=False, default=False)
+    # The layouts asked for so far: a struct of large nested structs, such as
+    # CPython's `_PyRuntimeState`, takes thousands of steps to lay out and is
+    # asked about for every address computed into it. A struct gets its body
+    # once, and an opaque one has no layout to remember.
+    _structs: dict[IdentityKey[StructType], StructLayout] = field(
+        init=False, hash=False, compare=False, repr=False, default_factory=dict
+    )
 
     def __post_init__(self) -> None:
         specification = self.specification
@@ -306,9 +313,13 @@ class DataLayout:
     ) -> StructLayout:
         if type.opaque:
             raise LayoutError("Opaque struct has no layout")
-        if identity_key(type) in visiting:
+        key = identity_key(type)
+        known = self._structs.get(key)
+        if known is not None:
+            return known
+        if key in visiting:
             raise LayoutError("Recursive by-value struct has no finite layout")
-        visiting = visiting | {identity_key(type)}
+        visiting = visiting | {key}
         offsets: list[int] = []
         size = 0
         alignment = 1
@@ -321,4 +332,6 @@ class DataLayout:
             # Packed structs remove inter-field padding, not padding within the
             # field's allocation (e.g. i24 still occupies four bytes).
             size += _align_up((bits + 7) // 8, element_alignment)
-        return StructLayout(_align_up(size, alignment), alignment, tuple(offsets))
+        layout = StructLayout(_align_up(size, alignment), alignment, tuple(offsets))
+        self._structs[key] = layout
+        return layout

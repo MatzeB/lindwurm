@@ -158,7 +158,7 @@ def test_empty_structs_and_zero_length_members() -> None:
     assert DataLayout("a:128").alloc_size(empty) == 0
 
 
-def test_identified_struct_definitions_are_not_cached() -> None:
+def test_an_opaque_struct_gets_a_layout_with_its_body() -> None:
     layout = DataLayout("i64:64")
     node = IdentifiedStructType("node")
     array = ArrayType(node, 2)
@@ -376,3 +376,15 @@ def test_sizes_alignments_and_offsets_against_llvm(specification: str) -> None:
     assert [
         int(value) for value in re.findall(r"ret i64 (\d+)", result.stdout)
     ] == expected
+
+
+def test_nested_structs_are_laid_out_once() -> None:
+    """Each level holds the one below twice: without remembering layouts this
+    takes 2**200 steps."""
+    layout = DataLayout()
+    type: Type = IntegerType(8)
+    for _ in range(200):
+        type = StructType((type, type))
+    assert layout.alloc_size(type) == 1 << 200
+    assert isinstance(type, StructType)
+    assert layout.struct_layout(type).field_offsets == (0, 1 << 199)
