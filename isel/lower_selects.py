@@ -243,36 +243,40 @@ def _in_select_chain(select: Operation) -> bool:
     )
 
 
-def _load_arm(select: Operation, arm: int, moved: set[Operation]) -> Operation | None:
-    """The load that `select`'s `arm` is, where it can go into that arm: in
-    the select's block, read by nothing else, neither volatile nor atomic,
-    and its state passed on only to what goes behind the merge (`moved`),
-    directly, through state joins of the block or over its edges."""
+def _arm_load(select: Operation, arm: int) -> Operation | None:
+    """The load that `select`'s `arm` is, if only the select reads it, in
+    the select's block, and it is neither volatile nor atomic."""
     value = select.operands[arm].value
     load = value.owner
     if (
-        _in_select_chain(select)
-        or not isinstance(load, Operation)
+        not isinstance(load, Operation)
         or load.block is not select.block
         or not unordered_load(load)
         or len(value.uses) != 1
     ):
         return None
-    block = select.block
+    return load
+
+
+def _goes_into_arm(load: Operation, moved: set[Operation]) -> bool:
+    """Whether the state of `load` is passed on only to what goes behind the
+    merge (`moved`), directly, through state joins of the block or over its
+    edges."""
+    block = load.block
     pending = [state_result(load)]
     while pending:
         for use in pending.pop().uses:
             if isinstance(use, BlockEdgeOperand):
                 if use.owner.source is not block:
-                    return None
+                    return False
                 continue
             assert isinstance(use, OpOperand)
             user = use.owner
             if user.block is block and user.name is STATE_JOIN:
                 pending.append(user.results[0])
             elif user not in moved:
-                return None
-    return load
+                return False
+    return True
 
 
 def _predictable(select: Operation, percent: int | None) -> int | None:
@@ -292,24 +296,28 @@ def _lower(
     ctx: Context,
     select: Operation,
     slices: tuple[tuple[Operation, ...], ...],
+    moved: set[Operation],
     rare: int | None = None,
     loads: tuple[Operation, ...] = (),
 ) -> None:
     """Make the diamond of `select`, an arm for each nonempty slice. With
     two empty ones the arm `rare` gets an empty block, so that the two
-    edges do not join the same blocks. `loads` are loads of the slices
-    (`_load_arm()`): each reads its arm's state and passes on its own."""
+    edges do not join the same blocks. `moved` goes behind the merge
+    (`_dependent_operations()`). `loads` are loads of the slices
+    (`_load_arms()`): each reads its arm's state and passes on its own."""
     block = select.block
-    moved = _dependent_operations(select)
     for load in loads:
         # Only the arm runs it: in front of the branch, and behind the merge
         # on the other path, nothing waits for it.
         replace_uses_with(state_result(load), state_operand(load).value)
     merge = _new_block(ctx, "end")
     result = merge.add_argument(select.results[0].type)
-    for operation in tuple(block.operations):
-        if operation in moved:
-            move_operation(operation, merge)
+    # All at once: taking one after the other out of a long list searches it
+    # for each. The terminator stays last.
+    merge.operations[:] = [op for op in block.operations if op in moved]
+    block.operations[:] = [op for op in block.operations if op not in moved]
+    for operation in merge.operations:
+        operation.block = merge
     move_successor_probabilities(block, merge)
     for edge in tuple(block.outs):
         set_edge_source(edge, merge)
@@ -398,11 +406,22 @@ def _lower(
     ctx.function.blocks[position:position] = [*arms, merge]
 
 
-def _load_arms(select: Operation) -> tuple[Operation | None, ...]:
-    """`_load_arm()` of each arm, or () where neither is one."""
+def _load_arms(
+    select: Operation,
+) -> tuple[tuple[Operation | None, ...], set[Operation]] | None:
+    """For each arm of `select` the load that can go into it, or None, and
+    what then goes behind the merge; None where neither arm is such a load.
+    Finding what moves reads the whole block, so it is left to the selects
+    that have a load to move."""
+    loads = [_arm_load(select, arm) for arm in (1, 2)]
+    if not any(loads) or _in_select_chain(select):
+        return None
     moved = _dependent_operations(select)
-    loads = (_load_arm(select, 1, moved), _load_arm(select, 2, moved))
-    return loads if any(loads) else ()
+    loads = [
+        load if load is not None and _goes_into_arm(load, moved) else None
+        for load in loads
+    ]
+    return (tuple(loads), moved) if any(loads) else None
 
 
 def lower_selects(function: MIFunction, policy: SelectLoweringPolicy) -> bool:
@@ -452,13 +471,21 @@ def lower_selects(function: MIFunction, policy: SelectLoweringPolicy) -> bool:
         true_slice = _slice(select, 1, policy.max_slice_size)
         false_slice = _slice(select, 2, policy.max_slice_size)
         rare = _predictable(select, policy.predictable_percent)
-        loads = _load_arms(select) if policy.load_arms and predictable else ()
-        if loads and g.value_type(select.results[0]) != IntegerType(1):
+        found = (
+            _load_arms(select)
+            if policy.load_arms
+            and predictable
+            and g.value_type(select.results[0]) != IntegerType(1)
+            else None
+        )
+        if found is not None:
+            loads, moved = found
             slices = tuple((load,) if load is not None else () for load in loads)
             _lower(
                 ctx,
                 select,
                 (slices[0], slices[1]),
+                moved,
                 loads=tuple(load for load in loads if load is not None),
             )
             predictable -= 1
@@ -468,7 +495,13 @@ def lower_selects(function: MIFunction, policy: SelectLoweringPolicy) -> bool:
             and predictable
             and g.value_type(select.results[0]) != IntegerType(1)
         ):
-            _lower(ctx, select, (true_slice, false_slice), rare)
+            _lower(
+                ctx,
+                select,
+                (true_slice, false_slice),
+                _dependent_operations(select),
+                rare,
+            )
             predictable -= 1
             changed = True
         elif (
@@ -476,7 +509,12 @@ def lower_selects(function: MIFunction, policy: SelectLoweringPolicy) -> bool:
             and (true_slice or false_slice)
             and policy.profitable(select, true_slice, false_slice)
         ):
-            _lower(ctx, select, (true_slice, false_slice))
+            _lower(
+                ctx,
+                select,
+                (true_slice, false_slice),
+                _dependent_operations(select),
+            )
             remaining -= 1
             changed = True
     return changed
