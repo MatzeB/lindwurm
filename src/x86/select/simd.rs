@@ -405,6 +405,41 @@ impl Selector<'_> {
         Ok(built.result("dst"))
     }
 
+    /// The four-lane conversion reads exactly eight bytes from a padded load.
+    fn fold_four_half_load(
+        &mut self,
+        call: OperationId,
+        source: ValueId,
+    ) -> Result<Option<(OperationId, super::address::AddressMatch)>> {
+        if !matchers::matches(self.cx, source, &[GenericOp::ShuffleVector])
+            || self.cx.value(source).uses().len() != 1
+        {
+            return Ok(None);
+        }
+        let widen = matchers::defining_op(self.cx, source).expect("a shuffle");
+        let inputs = matchers::data_inputs(self.cx, widen);
+        let (low, high) = (inputs[0], inputs[1]);
+        let four = LlvmType::Vector {
+            count: 4,
+            scalable: false,
+            element: Box::new(LlvmType::Integer(16)),
+        };
+        if matchers::value_type(self.cx, low) != four
+            || !matchers::is_undef_or_poison(self.cx, high)
+            || !matchers::vector_mask(self.cx, source)
+                .is_some_and(|mask| mask.starts_with(&[Some(0), Some(1), Some(2), Some(3)]))
+        {
+            return Ok(None);
+        }
+        let fold = super::fold::Fold {
+            hoist_consumer: Some(call),
+            hoist_inputs: Some(vec![low]),
+            absorbed: vec![widen],
+            ..super::fold::Fold::default()
+        };
+        self.match_load_address_operand(low, &fold)
+    }
+
     /// The instruction of the `simd_intrinsic()` entry `name` for `call`.
     pub(super) fn select_simd_intrinsic(
         &mut self,
@@ -442,10 +477,13 @@ impl Selector<'_> {
                     hoist_consumer: Some(call),
                     ..super::fold::Fold::default()
                 };
-                let found = match memory {
+                let mut found = match memory {
                     Some(_) => self.foldable_vector_load_with(source, &fold)?,
                     None => None,
                 };
+                if found.is_none() && op == VCVTPH2PSrr {
+                    found = self.fold_four_half_load(call, source)?;
+                }
                 let (Some(opcode), Some((load, address))) = (memory, found) else {
                     return self.register_move(block, op, source);
                 };
