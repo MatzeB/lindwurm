@@ -247,10 +247,16 @@ same from the other side, in four steps:
   which match opcodes and classes, see nothing new. It needs AVX-512F and
   VL, which every AVX-512 CPU but Knights Landing has, so that the
   allocator's copies, spills and reloads of such values have 128- and
-  256-bit EVEX moves. `_narrow_to_use_classes()` (x86/regalloc.py) then
-  narrows a value that an instruction without EVEX form reads, or that an
-  edge passes to a block argument, back to xmm0 to xmm15, a tied operand
-  with its result.
+  256-bit EVEX moves. Block arguments, which no instruction limits, get the
+  extending classes too, and so do the results of the zero and all-ones
+  pseudos. `_narrow_to_use_classes()` (x86/regalloc.py) then narrows a value
+  that an instruction without EVEX form reads back to xmm0 to xmm15, a tied
+  operand with its result. Edges pass the narrow class on in both
+  directions, to a fixed point: a value is as narrow as the argument it
+  feeds, and an argument as narrow as each value it receives, since an edge
+  reloads or rebuilds a value in the value's own class. Only vector
+  arguments that were widened take part
+  (test/x86/regalloc/evex_arguments_asm.mi).
 - Right after allocation, `admit_extended_registers()` gives the classes
   of their EVEX forms to the instructions the allocator made itself and
   put in xmm16 to xmm31 outside their classes. A copy, reload or
@@ -277,9 +283,10 @@ same from the other side, in four steps:
 Calls clobber xmm16 to xmm31 in every x86-64 convention, and the clobber
 masks of calls and of Darwin's thread-local calls say so; the allocator
 counts all 32 registers in its XMM pressure bank on such targets. What is
-left: block arguments stay in xmm0 to xmm15, so loop-carried values do not
-use the upper bank; and instructions whose EVEX form has another name, such
-as `vpxor` (`vpxord`), keep their values below 16.
+left: instructions whose EVEX form has another name, such as `vpxor`
+(`vpxord`), keep their values below 16; and one such reader keeps the whole
+group of connected arguments there, where a copy in front of a reader
+behind the loop would let the loop use all 32.
 
 The allocator takes xmm0 to xmm15 first, which VEX encodes in fewer
 bytes, but for values that may be in xmm16 to xmm31 too only while more

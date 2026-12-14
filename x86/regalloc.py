@@ -25,7 +25,12 @@ from regalloc.class_constraints import constrain_operand_classes
 from regalloc.liveness import compute_liveness
 from regalloc.regalloc import RegAllocContext, allocate_registers
 
-from .evex import admit_extended_registers, evex_forms, widen_evex_classes
+from .evex import (
+    admit_extended_registers,
+    evex_forms,
+    is_wide_argument,
+    widen_evex_classes,
+)
 from .extension_analysis import KnownExtensions, x86_extension_rule
 from .gen import registers
 from .gen.features import X86Feature
@@ -147,19 +152,24 @@ VALUE_FLOW_HOOKS = ValueFlowHooks(
 
 
 def _narrow_to_use_classes(function: MIFunction) -> None:
-    """Give a value the class its uses all accept, where that is a subclass
-    of its own: an EVEX instruction defines `x.vr128x`, xmm0 to xmm31, and a
-    VEX one that reads the result takes only xmm0 to xmm15 (`x.vr128`), as
-    LLVM's constrainRegClass() narrows a virtual register to what each of
-    its instructions accepts. An edge passes the value in its argument's
-    class. A result tied to an operand narrows the operand with it, which
-    may narrow the value the operand reads in turn. The allocator picks from
-    the value's class and has no copy for a register outside an operand's."""
+    """Give a value the class its uses all accept, where that is a subclass of
+    its own: an EVEX instruction defines `x.vr128x`, xmm0 to xmm31, and a VEX
+    one that reads the result takes only xmm0 to xmm15 (`x.vr128`), as LLVM's
+    constrainRegClass() narrows a virtual register to what each of its
+    instructions accepts. An edge passes the value in its argument's class. A
+    result tied to an operand narrows the operand with it, which may narrow the
+    value the operand reads in turn, and a block argument that may be in xmm16
+    to xmm31 the values its edges pass. Such an argument is also only as wide
+    as each of those values: an edge rebuilds or reloads a value in its own
+    class. The allocator picks from the value's class and has no copy for a
+    register outside an operand's."""
     pending = [
         value
         for block in function.blocks
-        for operation in block.operations
-        for value in operation.results
+        for value in (
+            *filter(is_wide_argument, block.arguments),
+            *(result for op in block.operations for result in op.results),
+        )
     ]
     while pending:
         value = pending.pop()
@@ -169,10 +179,23 @@ def _narrow_to_use_classes(function: MIFunction) -> None:
             or typ.subregister_index is not None
         ):
             continue
-        narrowed = _use_class(value.uses, typ.register_class)
+        owner = value.owner
+        incoming: list[Value] = []
+        if isinstance(owner, Block) and is_wide_argument(value):
+            incoming = [edge.operands[value.number].value for edge in owner.ins]
+        narrowed = _use_class(value.uses, typ.register_class, incoming)
         if narrowed is None:
             continue
         typ.register_class = narrowed
+        pending.extend(incoming)
+        pending.extend(
+            argument
+            for use in value.uses
+            if isinstance(use, BlockEdgeOperand)
+            and is_wide_argument(argument := use.owner.dest.arguments[use.number])
+        )
+        if isinstance(owner, Block):
+            continue
         if typ.tied_to is None:
             continue
         operation = value.owner
@@ -188,11 +211,17 @@ def _narrow_to_use_classes(function: MIFunction) -> None:
 
 
 def _use_class(
-    uses: Sequence[object], register_class: RegisterClass
+    uses: Sequence[object],
+    register_class: RegisterClass,
+    incoming: Sequence[Value] = (),
 ) -> RegisterClass | None:
-    """The smallest class that operand uses ask for, if it lies within
-    `register_class` and within every other class asked for."""
+    """The smallest class that operand uses ask for or `incoming` values have,
+    if it lies within `register_class` and within every other of them."""
     classes = [register_class]
+    for value in incoming:
+        typ = value.type
+        if isinstance(typ, RegisterClassResult) and typ.subregister_index is None:
+            classes.append(typ.register_class)
     for use in uses:
         if isinstance(use, BlockEdgeOperand):
             argument = use.owner.dest.arguments[use.number]

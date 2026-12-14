@@ -6,7 +6,8 @@ and VL, an instruction whose EVEX form the subtarget has (`EVEX_FORMS`,
 generated from LLVM's records, with the features each form needs) keeps its
 VEX opcode, but its register operands and results take the EVEX classes,
 `x.vr128x` and `x.vr256x`, which add xmm16 to xmm31 (ymm16 to ymm31), and one
-that reads the low part of a ZMM register in place reads it from all 32. The
+that reads the low part of a ZMM register in place reads it from all 32. Block
+arguments take the EVEX classes too. The
 passes before allocation, which match opcodes and classes, see nothing new.
 `_narrow_to_use_classes()` in x86/regalloc.py then narrows each value read
 where only xmm0 to xmm15 will do back to those.
@@ -20,12 +21,14 @@ same.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from copy import copy
 from dataclasses import fields
 from functools import cache
 from typing import cast
 
-from ir.ir import Operation
+from ir.ir import Block, Operation, Value
+from mir.arbitrary import ARBITRARY
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     FixedRegisterOperand,
@@ -120,15 +123,38 @@ def _wide_class(
 
 def widen_evex_classes(function: MIFunction, policy: X86Policy) -> None:
     """Let the operands and results of instructions with an EVEX form take
-    xmm16 to xmm31 as well."""
+    xmm16 to xmm31 as well, and block arguments, which no instruction
+    limits: what reads and feeds them does, in _narrow_to_use_classes().
+    Zero and all-ones have AVX-512 forms of their own (_EVEX_CONSTANTS)."""
     forms = evex_forms(policy.features)
     if not forms:
         return
     for block in function.blocks:
+        _widen_values(block.arguments)
         for operation in block.operations:
             evex = forms.get(operation.name)
             if evex is not None:
                 _widen(operation, evex)
+            elif operation.name in _EVEX_CONSTANTS or operation.name is ARBITRARY:
+                _widen_values(operation.results)
+
+
+def _widen_values(values: Iterable[Value]) -> None:
+    for value in values:
+        typ = value.type
+        if isinstance(typ, RegisterClassResult) and typ.subregister_index is None:
+            typ.register_class = _WIDE.get(typ.register_class, typ.register_class)
+
+
+def is_wide_argument(value: Value) -> bool:
+    """Whether `value` is a block argument that may be in xmm16 to xmm31."""
+    typ = value.type
+    return (
+        isinstance(value.owner, Block)
+        and isinstance(typ, RegisterClassResult)
+        and typ.subregister_index is None
+        and typ.register_class in _WIDE.values()
+    )
 
 
 def _widen(operation: Operation, evex: MIOperationName) -> None:
@@ -173,18 +199,18 @@ def admit_extended_registers(function: MIFunction, policy: X86Policy) -> None:
         return
     for block in function.blocks:
         for operation in block.operations:
+            constant = _EVEX_CONSTANTS.get(operation.name)
+            if constant is not None:
+                # Its class may be the wide one already.
+                if _extended(operation):
+                    _retarget(operation, constant)
+                    _widen_values(operation.results)
+                continue
             if not _outside_class(operation):
                 continue
             evex = forms.get(operation.name)
             if evex is not None:
                 _widen(operation, evex)
-                continue
-            constant = _EVEX_CONSTANTS.get(operation.name)
-            if constant is not None:
-                _retarget(operation, constant)
-                typ = operation.results[0].type
-                assert isinstance(typ, RegisterClassResult)
-                typ.register_class = _WIDE[typ.register_class]
 
 
 # Zero and all-ones pseudos, as allocation's rematerializations make them,
