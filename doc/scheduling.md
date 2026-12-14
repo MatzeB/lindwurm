@@ -75,6 +75,12 @@ back.
    and first, unless they depend on the reader already: the walk then
    reaches every chain from its end.
 
+   Two chains may start with the same links once CSE has merged them, such as
+   the sums of one value with two constants of the same low limb. The links
+   behind the shared one both read its flags and overwrite them, so no order
+   keeps both chains together: before the walk, `_split_flag_chains()` gives
+   each chain its own copy of the shared links.
+
 6. **Schedule.** A depth-first walk from the roots, the operations that
    nothing in the block depends on, emits each operation after its
    dependencies (postorder). Roots come in libfirm's order: the terminator

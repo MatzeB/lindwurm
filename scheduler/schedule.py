@@ -351,12 +351,27 @@ def _is_clonable_definition(result: Value, registers: frozenset[Register]) -> bo
 
     Ordinary outputs may still be live on the original. Flag inputs would
     require recursively repairing the copy, which this pass does not support.
-    Only scalar properties are supported: copying richer target properties
-    needs an explicit policy, not a shallow copy of nested mutable objects.
     """
     operation = result.owner
-    if not isinstance(operation, Operation):
-        return False
+    return (
+        isinstance(operation, Operation)
+        and _is_repeatable_link(operation)
+        and not any(
+            _is_unspillable_result(operand.value.type, registers)
+            for operand in operation.operands
+        )
+        and all(
+            output is result or not _is_unspillable_result(output.type, registers)
+            for output in operation.results
+        )
+    )
+
+
+def _is_repeatable_link(operation: Operation) -> bool:
+    """Whether `operation` can be repeated where the flags it reads, if any,
+    are still there. Only scalar properties are supported: copying richer
+    target properties needs an explicit policy, not a shallow copy of nested
+    mutable objects."""
     if any(operation.has_trait(trait) for trait in (TERMINATOR, KEEP, MI_CLOBBERS)):
         return False
     properties = operation.properties
@@ -372,17 +387,9 @@ def _is_clonable_definition(result: Value, registers: frozenset[Register]) -> bo
         return False
     for operand in operation.operands:
         value = operand.value
-        if (
-            not isinstance(value, Value)
-            or value.type is type_state
-            or _is_unspillable_result(value.type, registers)
-        ):
+        if not isinstance(value, Value) or value.type is type_state:
             return False
-    return all(
-        output.type is not type_state
-        and (output is result or not _is_unspillable_result(output.type, registers))
-        for output in operation.results
-    )
+    return all(output.type is not type_state for output in operation.results)
 
 
 def _insert_before(before: Operation, insert: Operation) -> None:
@@ -1114,6 +1121,55 @@ def _flag_input(
     return None
 
 
+def _split_flag_chains(block: Block, registers: frozenset[Register]) -> None:
+    """Give every chain of flags (_add_flag_chain_order()) links of its own.
+    Two chains that start alike share their first links once CSE has run, as
+    the sums of `x` with two wide constants that agree in their low limbs. The
+    links behind a shared one each read its flags and overwrite them, so no
+    order keeps both chains together: all but the first of these links get a
+    copy of the links in front of them, as far as those can be repeated. A
+    link whose own flags nothing reads starts no chain, and the repair gives
+    it the flags again."""
+    for producer in tuple(block.operations):
+        for result in tuple(producer.results):
+            if not _is_unspillable_result(result.type, registers):
+                continue
+            links = [
+                use
+                for use in result.uses
+                if isinstance(use, OpOperand)
+                and use.owner.block is block
+                and any(
+                    output.uses and _is_unspillable_result(output.type, registers)
+                    for output in use.owner.results
+                )
+            ]
+            if len(links) < 2:
+                continue
+            shared = [producer]
+            while (link := _flag_input(shared[-1], block, registers)) is not None:
+                shared.append(link)
+            if not all(_is_repeatable_link(link) for link in shared):
+                continue
+            positions = {
+                operation: index for index, operation in enumerate(block.operations)
+            }
+            links.sort(key=lambda use: positions[use.owner])
+            for use in links[1:]:
+                reader = use
+                for link in shared:
+                    clone = _clone_before(link, reader.owner)
+                    reader.set(clone.results[reader.value.number])
+                    reader = next(
+                        (
+                            operand
+                            for operand in clone.operands
+                            if _is_unspillable_result(operand.value.type, registers)
+                        ),
+                        reader,
+                    )
+
+
 def _add_flag_chain_order(
     block: Block,
     before: dict[Operation, list[Operation]],
@@ -1296,6 +1352,8 @@ def schedule_function(
     does not keep it."""
     sort_into_definition_order(function.blocks)
     for block in function.blocks:
+        if unspillable_registers:
+            _split_flag_chains(block, unspillable_registers)
         _schedule_dependencies(
             block,
             unspillable_registers,
