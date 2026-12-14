@@ -138,8 +138,18 @@ def reconstruct_stack_contents(
                 add_mi_operand(operation, types[slot], definitions[slot])
         elif build_phis:
             modeled.setdefault(slot, []).append(access)
+    # A single store that supplies every read needs no walk over the blocks
+    # between them.
+    single = _single_store_slots(function, accesses) if build_phis else {}
     for slot, accessed in modeled.items():
-        _construct_contents(types[slot], accessed)
+        operation = single.get(slot)
+        if operation is None:
+            _construct_contents(types[slot], accessed)
+            continue
+        contents = operation.add_result(types[slot])
+        for access in accessed:
+            if access.reads:
+                add_mi_operand(access.operation, types[slot], contents)
     for slot in indices if build_phis else definitions:
         slot.model = StackModel.CONTENTS_SSA
     # A read can precede all stores on some paths, e.g. after allocation of
