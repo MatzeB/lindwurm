@@ -7433,16 +7433,10 @@ def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:
                 value in ctx.entry_states[block].register
                 and value in ctx.exit_states[block].register
                 for block in members
-            ) and (
-                value in ctx.carried
-                or _reload_weight(ctx, members, value, entering=True)
-                <= _reload_weight(ctx, members, value, entering=False)
             ):
                 # Nothing in this loop took its register, so there is nothing
-                # to restore on the back edges. Forgetting it would add a
-                # reload after the loop, and save one only where the value
-                # enters in memory. One carried through an enclosing loop
-                # has room there and stays whatever the weights say.
+                # to restore on the back edges, and forgetting it would only
+                # add a reload after the loop.
                 continue
             changed = False
             for block in retaining:
@@ -7498,28 +7492,6 @@ def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:
         elif value in reads[block]:
             continue
         forget(block, value)
-
-
-def _reload_weight(
-    ctx: RegAllocContext, members: dict[Block, None], value: Value, *, entering: bool
-) -> float:
-    """How often the edges into a loop that bring `value` in memory only run
-    (`entering`), or the edges that leave it for a block that expects the
-    value in a register."""
-    if entering:
-        return sum(
-            _edge_weight(ctx, edge)
-            for member in members
-            for edge in member.ins
-            if edge.source not in members
-            and value not in ctx.exit_states[edge.source].register
-        )
-    return sum(
-        _edge_weight(ctx, edge)
-        for member in members
-        for edge in member.outs
-        if edge.dest not in members and value in ctx.entry_states[edge.dest].register
-    )
 
 
 def _sibling_edge_lacks(ctx: RegAllocContext, edge: BlockEdge, value: Value) -> bool:
