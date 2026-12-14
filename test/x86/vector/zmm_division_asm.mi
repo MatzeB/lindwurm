@@ -48,8 +48,7 @@ func @kernel {
 // 	vpsrad	$2, %zmm2, %zmm2
 // 	vpsrld	$31, %zmm2, %zmm1
 // 	vpaddd	%zmm1, %zmm2, %zmm2
-// 	vpbroadcastd	.Lconst.kernel.f32.fffffffe(%rip), %zmm1
-// 	vpminud	%zmm1, %zmm0, %zmm1
+// 	vpminud	.Lconst.kernel.f32.fffffffe(%rip){1to16}, %zmm0, %zmm1
 // 	vpaddd	.Lconst.kernel.f32.00000001(%rip){1to16}, %zmm1, %zmm1
 // 	vpbroadcastd	.Lconst.kernel.f32.49249249(%rip), %zmm5
 // 	vpmuludq	%zmm5, %zmm1, %zmm6

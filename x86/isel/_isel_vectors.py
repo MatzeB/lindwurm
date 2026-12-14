@@ -105,7 +105,13 @@ from ..operands import (
 )
 from ._isel_address import AddressMatch, match_address
 from .fp_minmax import minmax_operands
-from .integer_minmax import abs_opcode, clamp_bounds, minmax_opcode, unsigned_bound
+from .integer_minmax import (
+    MINMAX_KINDS,
+    abs_opcode,
+    clamp_bounds,
+    minmax_opcode,
+    unsigned_bound,
+)
 from .integer_multiply import PMADD_INTRINSICS, qword_product_opcode
 from .integer_saturation import saturation_opcode
 from .legalize import vector_pool_entry
@@ -4739,17 +4745,16 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
             or g.call_properties(call).function_type.variable_arguments
         ):
             raise ValueError(f"Invalid vector intrinsic: {name}")
-        if saturating is not None:
-            folded = _fold_binary_load(
-                ctx,
-                call,
-                opcode,
-                arguments[0],
-                arguments[1],
-                commutative=kind[1:4] == "add",
-            )
-            if folded is not None:
-                return folded
+        folded = _fold_binary_load(
+            ctx,
+            call,
+            opcode,
+            arguments[0],
+            arguments[1],
+            commutative=kind in MINMAX_KINDS or kind[1:4] == "add",
+        )
+        if folded is not None:
+            return folded
         return _binary(
             ctx,
             isel_parent(ctx, call),

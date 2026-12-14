@@ -45,6 +45,10 @@ _EMBEDDED_BROADCASTS = {
     ins.I_VPXORDZrm: ins.I_VPXORDZrmb,
     ins.I_VPXORQZrm: ins.I_VPXORQZrmb,
     ins.I_VPMULLDZrm: ins.I_VPMULLDZrmb,
+    ins.I_VPMINSDZrm: ins.I_VPMINSDZrmb,
+    ins.I_VPMINUDZrm: ins.I_VPMINUDZrmb,
+    ins.I_VPMAXSDZrm: ins.I_VPMAXSDZrmb,
+    ins.I_VPMAXUDZrm: ins.I_VPMAXUDZrmb,
 }
 
 

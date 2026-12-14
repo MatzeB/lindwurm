@@ -262,13 +262,12 @@ func @smin_8i32 {
 //   attributes "target-features"="+avx2"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state, %12:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
-//     %13:state, %14:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     %13:state, %14:x.vr256 = x.VPMINSDYrm [(#2)] %0:state, %12:x.vr256, %2:x.gr64
 //     %15:state = g.state_join %11:state, %13:state
-//     %16:x.vr256 = x.VPMINSDYrr %12:x.vr256, %14:x.vr256
-//     %17:state = x.VMOVUPSYmr [(#2)] %15:state, %16:x.vr256, %3:x.gr64
+//     %16:state = x.VMOVUPSYmr [(#2)] %15:state, %14:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %17, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%18:state, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
+//     > ^exit %16, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%17:state, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
 // }
 // ```
 func @umax_16i16 {
@@ -288,13 +287,12 @@ func @umax_16i16 {
 //   attributes "target-features"="+avx2"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state, %12:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
-//     %13:state, %14:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     %13:state, %14:x.vr256 = x.VPMAXUWYrm [(#2)] %0:state, %12:x.vr256, %2:x.gr64
 //     %15:state = g.state_join %11:state, %13:state
-//     %16:x.vr256 = x.VPMAXUWYrr %12:x.vr256, %14:x.vr256
-//     %17:state = x.VMOVUPSYmr [(#2)] %15:state, %16:x.vr256, %3:x.gr64
+//     %16:state = x.VMOVUPSYmr [(#2)] %15:state, %14:x.vr256, %3:x.gr64
 //     x.RET64
-//     > ^exit %17, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%18:state, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
+//     > ^exit %16, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%17:state, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
 // }
 // ```
 data {
@@ -512,19 +510,18 @@ func @reduce_smax_8i32 {
 // func @reduce_smax_8i32 {
 //   attributes "target-features"="+avx2"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state, %10:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
-//     %11:state, %12:x.vr128 = x.VMOVUPSrm [16(#1)] %0:state, %1:x.gr64
-//     %13:state = g.state_join %9:state, %11:state
-//     %14:x.vr128 = x.VPMAXSDrr %10:x.vr128, %12:x.vr128
-//     %15:x.vr128 = x.VPUNPCKHQDQrr %14:x.vr128, %14:x.vr128
-//     %16:x.vr128 = x.VPMAXSDrr %14:x.vr128, %15:x.vr128
-//     %17:x.vr128 = x.VPSHUFDri [229] %16:x.vr128
-//     %18:x.vr128 = x.VPMAXSDrr %16:x.vr128, %17:x.vr128
-//     %19:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %18:x.vr128
-//     %20:state = g.arbitrary_state
+//     %9:state, %10:x.vr128 = x.VMOVUPSrm [16(#1)] %0:state, %1:x.gr64
+//     %11:state, %12:x.vr128 = x.VPMAXSDrm [(#2)] %0:state, %10:x.vr128, %1:x.gr64
+//     %13:state = g.state_join %11:state, %9:state
+//     %14:x.vr128 = x.VPUNPCKHQDQrr %12:x.vr128, %12:x.vr128
+//     %15:x.vr128 = x.VPMAXSDrr %12:x.vr128, %14:x.vr128
+//     %16:x.vr128 = x.VPSHUFDri [229] %15:x.vr128
+//     %17:x.vr128 = x.VPMAXSDrr %15:x.vr128, %16:x.vr128
+//     %18:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %17:x.vr128
+//     %19:state = g.arbitrary_state
 //     x.RET64
-//     > ^exit %13, %19, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%21:state, %22:x.rax, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+//     > ^exit %13, %18, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%20:state, %21:x.rax, %22:x.rsp, %23:x.rbx, %24:x.rbp, %25:x.r12, %26:x.r13, %27:x.r14, %28:x.r15):
 // }
 // ```
 func @reduce_umin_16i8 {

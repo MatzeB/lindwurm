@@ -1,0 +1,81 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Keep: an integer minimum or maximum takes a loaded or constant operand
+// from memory, on either side; a volatile load stays on its own.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <4 x i32> @min_loaded(<4 x i32>, ptr) #0
+declare <16 x i8> @max_constant(<16 x i8>) #0
+declare <4 x i32> @min_first(<4 x i32>, ptr) #0
+declare <8 x i16> @min_volatile(<8 x i16>, ptr) #0
+declare <4 x i32> @llvm.umin.v4i32(<4 x i32>, <4 x i32>)
+declare <16 x i8> @llvm.smax.v16i8(<16 x i8>, <16 x i8>)
+declare <8 x i16> @llvm.smin.v8i16(<8 x i16>, <8 x i16>)
+attributes #0 = { nounwind "target-cpu"="haswell" }
+}
+g = import generic
+func @min_loaded {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %x:llvm<<4 x i32>>, %p:llvm<ptr>):
+    %y:llvm<<4 x i32>>, %1:state = g.load [align=4] %p, %0
+    %2:state = g.arbitrary_state
+    %r:llvm<<4 x i32>>, %3:state = g.builtin_call [callee_name="llvm.umin.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>)">] %x, %y, %2
+    g.return
+    > ^exit %1, %r
+  ^exit(%4:state, %5:llvm<<4 x i32>>):
+}
+// ```output
+// min_loaded:
+// 	vpminud	(%rdi), %xmm0, %xmm0
+// 	retq
+// ```
+func @max_constant {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %x:llvm<<16 x i8>>):
+    %1:state = g.arbitrary_state
+    %2:llvm<<16 x i8>> = g.constant [constant="<16 x i8> <i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3>"]
+    %r:llvm<<16 x i8>>, %3:state = g.builtin_call [callee_name="llvm.smax.v16i8", function_type=llvm<"<16 x i8> (<16 x i8>, <16 x i8>)">] %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<<16 x i8>>):
+}
+// ```output
+// max_constant:
+// 	vpmaxsb	.Lconst.max_constant.v128.03030303030303030303030303030303(%rip), %xmm0, %xmm0
+// 	retq
+// .section	.rodata
+// .Lconst.max_constant.v128.03030303030303030303030303030303:
+// 	.quad	217020518514230019
+// 	.quad	217020518514230019
+// ```
+func @min_first {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %x:llvm<<4 x i32>>, %p:llvm<ptr>):
+    %y:llvm<<4 x i32>>, %1:state = g.load [align=4] %p, %0
+    %2:state = g.arbitrary_state
+    %r:llvm<<4 x i32>>, %3:state = g.builtin_call [callee_name="llvm.umin.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>)">] %y, %x, %2
+    g.return
+    > ^exit %1, %r
+  ^exit(%4:state, %5:llvm<<4 x i32>>):
+}
+// ```output
+// min_first:
+// 	vpminud	(%rdi), %xmm0, %xmm0
+// 	retq
+// ```
+func @min_volatile {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %x:llvm<<8 x i16>>, %p:llvm<ptr>):
+    %y:llvm<<8 x i16>>, %1:state = g.load [align=2, volatile=true] %p, %0
+    %2:state = g.arbitrary_state
+    %r:llvm<<8 x i16>>, %3:state = g.builtin_call [callee_name="llvm.smin.v8i16", function_type=llvm<"<8 x i16> (<8 x i16>, <8 x i16>)">] %x, %y, %2
+    g.return
+    > ^exit %1, %r
+  ^exit(%4:state, %5:llvm<<8 x i16>>):
+}
+// ```output
+// min_volatile:
+// 	vmovups	(%rdi), %xmm1
+// 	vpminsw	%xmm1, %xmm0, %xmm0
+// 	retq
+// ```

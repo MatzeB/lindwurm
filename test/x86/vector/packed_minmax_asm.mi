@@ -250,8 +250,7 @@ func @smin_8i32 {
 // smin_8i32:
 // 	.cfi_startproc
 // 	vmovups	(%rdi), %ymm0
-// 	vmovups	(%rsi), %ymm1
-// 	vpminsd	%ymm1, %ymm0, %ymm0
+// 	vpminsd	(%rsi), %ymm0, %ymm0
 // 	vmovups	%ymm0, (%rdx)
 // 	vzeroupper
 // 	retq
@@ -273,8 +272,7 @@ func @umax_16i16 {
 // umax_16i16:
 // 	.cfi_startproc
 // 	vmovups	(%rdi), %ymm0
-// 	vmovups	(%rsi), %ymm1
-// 	vpmaxuw	%ymm1, %ymm0, %ymm0
+// 	vpmaxuw	(%rsi), %ymm0, %ymm0
 // 	vmovups	%ymm0, (%rdx)
 // 	vzeroupper
 // 	retq
@@ -374,8 +372,7 @@ func @reduce_smax_8i32 {
 // reduce_smax_8i32:
 // 	.cfi_startproc
 // 	vmovups	(%rdi), %xmm0
-// 	vmovups	16(%rdi), %xmm1
-// 	vpmaxsd	%xmm1, %xmm0, %xmm0
+// 	vpmaxsd	16(%rdi), %xmm0, %xmm0
 // 	vpunpckhqdq	%xmm0, %xmm0, %xmm1
 // 	vpmaxsd	%xmm1, %xmm0, %xmm0
 // 	vpshufd	$229, %xmm0, %xmm1

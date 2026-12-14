@@ -58,8 +58,7 @@ func @slide_avx2 {
 // 	.cfi_startproc
 // 	vmovd	%esi, %xmm0
 // 	vpbroadcastd	%xmm0, %ymm0
-// 	vpbroadcastd	.Lconst.slide_avx2.f32.0000ffff(%rip), %ymm1
-// 	vpminud	%ymm1, %ymm0, %ymm0
+// 	vpminud	.Lconst.slide_avx2.v256.0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff(%rip), %ymm0, %ymm0
 // 	vpackusdw	%ymm0, %ymm0, %ymm0
 // 	vpermq	$216, %ymm0, %ymm0
 // 	vmovaps	%xmm0, %xmm0
@@ -71,8 +70,11 @@ func @slide_avx2 {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.slide_avx2.f32.0000ffff:
-// 	.long	65535
+// .Lconst.slide_avx2.v256.0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff:
+// 	.quad	281470681808895
+// 	.quad	281470681808895
+// 	.quad	281470681808895
+// 	.quad	281470681808895
 // ```
 func @slide_sse2 {
   attributes "target-features"="+sse2"
