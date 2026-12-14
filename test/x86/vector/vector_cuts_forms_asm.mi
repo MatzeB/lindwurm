@@ -36,7 +36,7 @@ func @bytes_shift_into_permute {
 // 	vpsllw	$3, %ymm1, %ymm1
 // 	vextracti64x4	$1, %zmm0, %ymm0
 // 	vpsllw	$3, %ymm0, %ymm0
-// 	vmovups	.Lconst.bytes_shift_into_permute.v256.f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8(%rip), %ymm2
+// 	vpbroadcastd	.Lconst.bytes_shift_into_permute.f32.f8f8f8f8(%rip), %ymm2
 // 	vandps	%ymm2, %ymm1, %ymm1
 // 	vandps	%ymm2, %ymm0, %ymm0
 // 	vinserti64x4	$1, %ymm0, %zmm1, %zmm0
@@ -46,11 +46,8 @@ func @bytes_shift_into_permute {
 // 	vzeroupper
 // 	retq
 // .section	.rodata
-// .Lconst.bytes_shift_into_permute.v256.f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8:
-// 	.quad	17940362863843014904
-// 	.quad	17940362863843014904
-// 	.quad	17940362863843014904
-// 	.quad	17940362863843014904
+// .Lconst.bytes_shift_into_permute.f32.f8f8f8f8:
+// 	.long	4177066232
 // ```
 func @dword_add_after_avx_max {
   attributes nounwind "target-features"="+avx"

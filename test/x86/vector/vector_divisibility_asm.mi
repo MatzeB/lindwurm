@@ -44,10 +44,10 @@ func @gather_divisible {
 // 	vmovups	(%rsi), %zmm0
 // 	vpcmpuq	$1, (%rdx), %zmm0, %k1
 // 	vmovups	(%rcx), %zmm1
-// 	vmovups	.Lconst.gather_divisible.v512.00000000000000010000000000000001000000000000000100000000000000010000000000000001000000000000000100000000000000010000000000000001(%rip), %zmm2
+// 	vpbroadcastq	.Lconst.gather_divisible.f64.0000000000000001(%rip), %zmm2
 // 	vpgatherqq	(%rdi,%zmm0,8), %zmm2 {%k1}
 // 	vpmullq	.Lconst.gather_divisible.v512.df9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6b(%rip), %zmm2, %zmm2
-// 	vmovups	.Lconst.gather_divisible.v512.000010c6f45449cb000010c6f45449cb000010c6f45449cb000010c6f45449cb000010c6f45449cb000010c6f45449cb000010c6f45449cb000010c6f45449cb(%rip), %zmm0
+// 	vpbroadcastq	.Lconst.gather_divisible.f64.000010c6f45449cb(%rip), %zmm0
 // 	vpcmpuq	$2, %zmm0, %zmm2, %k0
 // 	vpmovm2q	%k0, %zmm0
 // 	vpsubq	%zmm0, %zmm1, %zmm1
@@ -63,16 +63,6 @@ func @gather_divisible {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.gather_divisible.v512.000010c6f45449cb000010c6f45449cb000010c6f45449cb000010c6f45449cb000010c6f45449cb000010c6f45449cb000010c6f45449cb000010c6f45449cb:
-// 	.quad	18446688733643
-// 	.quad	18446688733643
-// 	.quad	18446688733643
-// 	.quad	18446688733643
-// 	.quad	18446688733643
-// 	.quad	18446688733643
-// 	.quad	18446688733643
-// 	.quad	18446688733643
-// .section	.rodata
 // .Lconst.gather_divisible.v512.df9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6b:
 // 	.quad	16109806864799210091
 // 	.quad	16109806864799210091
@@ -83,15 +73,11 @@ func @gather_divisible {
 // 	.quad	16109806864799210091
 // 	.quad	16109806864799210091
 // .section	.rodata
-// .Lconst.gather_divisible.v512.00000000000000010000000000000001000000000000000100000000000000010000000000000001000000000000000100000000000000010000000000000001:
+// .Lconst.gather_divisible.f64.0000000000000001:
 // 	.quad	1
-// 	.quad	1
-// 	.quad	1
-// 	.quad	1
-// 	.quad	1
-// 	.quad	1
-// 	.quad	1
-// 	.quad	1
+// .section	.rodata
+// .Lconst.gather_divisible.f64.000010c6f45449cb:
+// 	.quad	18446688733643
 // ```
 func @gather_constant_mask {
   attributes "target-cpu"="znver5"
@@ -146,7 +132,7 @@ func @divisible_dwords {
 // ```output
 // divisible_dwords:
 // 	.cfi_startproc
-// 	vmovups	.Lconst.divisible_dwords.v256.ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3(%rip), %ymm0
+// 	vpbroadcastd	.Lconst.divisible_dwords.f32.ba2e8ba3(%rip), %ymm0
 // 	vpmulld	(%rdi), %ymm0, %ymm0
 // 	vpaddd	.Lconst.divisible_dwords.v256.5d1745d15d1745d15d1745d15d1745d15d1745d15d1745d15d1745d15d1745d1(%rip), %ymm0, %ymm0
 // 	vxorps	.Lconst.divisible_dwords.v256.8000000080000000800000008000000080000000800000008000000080000000(%rip), %ymm0, %ymm0
@@ -187,11 +173,8 @@ func @divisible_dwords {
 // 	.quad	6707906935503930833
 // 	.quad	6707906935503930833
 // .section	.rodata
-// .Lconst.divisible_dwords.v256.ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3:
-// 	.quad	13415813875302828963
-// 	.quad	13415813875302828963
-// 	.quad	13415813875302828963
-// 	.quad	13415813875302828963
+// .Lconst.divisible_dwords.f32.ba2e8ba3:
+// 	.long	3123612579
 // ```
 func @divisible_words {
   attributes "target-cpu"="znver5"
@@ -279,19 +262,19 @@ func @quot_rem_gather {
 // 	vpcmpuq	$1, (%rdx), %zmm0, %k1
 // 	vpternlogd	$255, %zmm1, %zmm1, %zmm1
 // 	vpgatherqq	(%rdi,%zmm0,8), %zmm1 {%k1}
-// 	vmovups	.Lconst.quot_rem_gather.v512.fffffffffffffffefffffffffffffffefffffffffffffffefffffffffffffffefffffffffffffffefffffffffffffffefffffffffffffffefffffffffffffffe(%rip), %zmm0
+// 	vpbroadcastq	.Lconst.quot_rem_gather.f64.fffffffffffffffe(%rip), %zmm0
 // 	vpminuq	%zmm0, %zmm1, %zmm0
-// 	vpaddq	.Lconst.quot_rem_gather.v512.00000000000000010000000000000001000000000000000100000000000000010000000000000001000000000000000100000000000000010000000000000001(%rip), %zmm0, %zmm0
-// 	vmovups	.Lconst.quot_rem_gather.v512.000000009396b38d000000009396b38d000000009396b38d000000009396b38d000000009396b38d000000009396b38d000000009396b38d000000009396b38d(%rip), %zmm2
+// 	vpaddq	.Lconst.quot_rem_gather.f64.0000000000000001(%rip){1to8}, %zmm0, %zmm0
+// 	vpbroadcastq	.Lconst.quot_rem_gather.f64.000000009396b38d(%rip), %zmm2
 // 	vpmuludq	%zmm2, %zmm0, %zmm3
 // 	vpsrlq	$32, %zmm3, %zmm3
 // 	vpsrlq	$32, %zmm0, %zmm4
 // 	vpmuludq	%zmm2, %zmm4, %zmm2
 // 	vpaddq	%zmm3, %zmm2, %zmm2
-// 	vmovups	.Lconst.quot_rem_gather.v512.00000000218de8a800000000218de8a800000000218de8a800000000218de8a800000000218de8a800000000218de8a800000000218de8a800000000218de8a8(%rip), %zmm3
+// 	vpbroadcastq	.Lconst.quot_rem_gather.f64.00000000218de8a8(%rip), %zmm3
 // 	vpmuludq	%zmm3, %zmm0, %zmm0
 // 	vpmuludq	%zmm3, %zmm4, %zmm4
-// 	vmovups	.Lconst.quot_rem_gather.v512.00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff(%rip), %zmm3
+// 	vpbroadcastq	.Lconst.quot_rem_gather.f64.00000000ffffffff(%rip), %zmm3
 // 	vpandq	%zmm3, %zmm2, %zmm5
 // 	vpaddq	%zmm5, %zmm0, %zmm0
 // 	vpsrlq	$32, %zmm2, %zmm2
@@ -301,13 +284,13 @@ func @quot_rem_gather {
 // 	vpsrlq	$17, %zmm4, %zmm4
 // 	vmovups	%zmm4, (%rcx)
 // 	vpsrlq	$1, %zmm1, %zmm0
-// 	vmovups	.Lconst.quot_rem_gather.v512.00000000183987390000000018398739000000001839873900000000183987390000000018398739000000001839873900000000183987390000000018398739(%rip), %zmm2
+// 	vpbroadcastq	.Lconst.quot_rem_gather.f64.0000000018398739(%rip), %zmm2
 // 	vpmuludq	%zmm2, %zmm0, %zmm4
 // 	vpsrlq	$32, %zmm4, %zmm4
 // 	vpsrlq	$32, %zmm0, %zmm5
 // 	vpmuludq	%zmm2, %zmm5, %zmm2
 // 	vpaddq	%zmm4, %zmm2, %zmm2
-// 	vmovups	.Lconst.quot_rem_gather.v512.000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e(%rip), %zmm4
+// 	vpbroadcastq	.Lconst.quot_rem_gather.f64.000000008637ab6e(%rip), %zmm4
 // 	vpmuludq	%zmm4, %zmm0, %zmm0
 // 	vpmuludq	%zmm4, %zmm5, %zmm5
 // 	vpandq	%zmm3, %zmm2, %zmm3
@@ -324,36 +307,6 @@ func @quot_rem_gather {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.quot_rem_gather.v512.00000000183987390000000018398739000000001839873900000000183987390000000018398739000000001839873900000000183987390000000018398739:
-// 	.quad	406423353
-// 	.quad	406423353
-// 	.quad	406423353
-// 	.quad	406423353
-// 	.quad	406423353
-// 	.quad	406423353
-// 	.quad	406423353
-// 	.quad	406423353
-// .section	.rodata
-// .Lconst.quot_rem_gather.v512.000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e000000008637ab6e:
-// 	.quad	2251795310
-// 	.quad	2251795310
-// 	.quad	2251795310
-// 	.quad	2251795310
-// 	.quad	2251795310
-// 	.quad	2251795310
-// 	.quad	2251795310
-// 	.quad	2251795310
-// .section	.rodata
-// .Lconst.quot_rem_gather.v512.00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff:
-// 	.quad	4294967295
-// 	.quad	4294967295
-// 	.quad	4294967295
-// 	.quad	4294967295
-// 	.quad	4294967295
-// 	.quad	4294967295
-// 	.quad	4294967295
-// 	.quad	4294967295
-// .section	.rodata
 // .Lconst.quot_rem_gather.v512.00000000000f424200000000000f424200000000000f424200000000000f424200000000000f424200000000000f424200000000000f424200000000000f4242:
 // 	.quad	1000002
 // 	.quad	1000002
@@ -364,45 +317,26 @@ func @quot_rem_gather {
 // 	.quad	1000002
 // 	.quad	1000002
 // .section	.rodata
-// .Lconst.quot_rem_gather.v512.00000000000000010000000000000001000000000000000100000000000000010000000000000001000000000000000100000000000000010000000000000001:
-// 	.quad	1
-// 	.quad	1
-// 	.quad	1
-// 	.quad	1
-// 	.quad	1
-// 	.quad	1
-// 	.quad	1
-// 	.quad	1
-// .section	.rodata
-// .Lconst.quot_rem_gather.v512.fffffffffffffffefffffffffffffffefffffffffffffffefffffffffffffffefffffffffffffffefffffffffffffffefffffffffffffffefffffffffffffffe:
-// 	.quad	18446744073709551614
-// 	.quad	18446744073709551614
-// 	.quad	18446744073709551614
-// 	.quad	18446744073709551614
-// 	.quad	18446744073709551614
-// 	.quad	18446744073709551614
-// 	.quad	18446744073709551614
+// .Lconst.quot_rem_gather.f64.fffffffffffffffe:
 // 	.quad	18446744073709551614
 // .section	.rodata
-// .Lconst.quot_rem_gather.v512.000000009396b38d000000009396b38d000000009396b38d000000009396b38d000000009396b38d000000009396b38d000000009396b38d000000009396b38d:
-// 	.quad	2476127117
-// 	.quad	2476127117
-// 	.quad	2476127117
-// 	.quad	2476127117
-// 	.quad	2476127117
-// 	.quad	2476127117
-// 	.quad	2476127117
+// .Lconst.quot_rem_gather.f64.0000000000000001:
+// 	.quad	1
+// .section	.rodata
+// .Lconst.quot_rem_gather.f64.000000009396b38d:
 // 	.quad	2476127117
 // .section	.rodata
-// .Lconst.quot_rem_gather.v512.00000000218de8a800000000218de8a800000000218de8a800000000218de8a800000000218de8a800000000218de8a800000000218de8a800000000218de8a8:
+// .Lconst.quot_rem_gather.f64.00000000218de8a8:
 // 	.quad	562948264
-// 	.quad	562948264
-// 	.quad	562948264
-// 	.quad	562948264
-// 	.quad	562948264
-// 	.quad	562948264
-// 	.quad	562948264
-// 	.quad	562948264
+// .section	.rodata
+// .Lconst.quot_rem_gather.f64.00000000ffffffff:
+// 	.quad	4294967295
+// .section	.rodata
+// .Lconst.quot_rem_gather.f64.0000000018398739:
+// 	.quad	406423353
+// .section	.rodata
+// .Lconst.quot_rem_gather.f64.000000008637ab6e:
+// 	.quad	2251795310
 // ```
 func @count_multiples {
   attributes "target-cpu"="znver5"
@@ -432,7 +366,7 @@ func @count_multiples {
 // 	vmovups	(%rdi), %ymm0
 // 	vpmulld	.Lconst.count_multiples.v256.cccccccdcccccccdcccccccdcccccccdcccccccdcccccccdcccccccdcccccccd(%rip), %ymm0, %ymm1
 // 	vpmulld	.Lconst.count_multiples.v256.ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3(%rip), %ymm0, %ymm0
-// 	vmovups	.Lconst.count_multiples.v256.8000000080000000800000008000000080000000800000008000000080000000(%rip), %ymm2
+// 	vpbroadcastd	.Lconst.count_multiples.f32.80000000(%rip), %ymm2
 // 	vxorps	%ymm2, %ymm1, %ymm1
 // 	vxorps	%ymm2, %ymm0, %ymm0
 // 	vpcmpgtd	.Lconst.count_multiples.v256.b3333333b3333333b3333333b3333333b3333333b3333333b3333333b3333333(%rip), %ymm1, %ymm1
@@ -440,7 +374,7 @@ func @count_multiples {
 // 	vpcmpeqd	%ymm2, %ymm2, %ymm2
 // 	vxorps	%ymm2, %ymm1, %ymm1
 // 	vxorps	%ymm2, %ymm0, %ymm0
-// 	vmovups	.Lconst.count_multiples.v256.0000000100000001000000010000000100000001000000010000000100000001(%rip), %ymm2
+// 	vpbroadcastd	.Lconst.count_multiples.f32.00000001(%rip), %ymm2
 // 	vpternlogd	$168, %ymm2, %ymm0, %ymm1
 // 	vextracti128	$1, %ymm1, %xmm0
 // 	vpaddd	%xmm0, %xmm1, %xmm0
@@ -452,12 +386,6 @@ func @count_multiples {
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.count_multiples.v256.8000000080000000800000008000000080000000800000008000000080000000:
-// 	.quad	9223372039002259456
-// 	.quad	9223372039002259456
-// 	.quad	9223372039002259456
-// 	.quad	9223372039002259456
 // .section	.rodata
 // .Lconst.count_multiples.v256.b3333333b3333333b3333333b3333333b3333333b3333333b3333333b3333333:
 // 	.quad	12912720853744169779
@@ -471,12 +399,6 @@ func @count_multiples {
 // 	.quad	10900348771804500340
 // 	.quad	10900348771804500340
 // .section	.rodata
-// .Lconst.count_multiples.v256.0000000100000001000000010000000100000001000000010000000100000001:
-// 	.quad	4294967297
-// 	.quad	4294967297
-// 	.quad	4294967297
-// 	.quad	4294967297
-// .section	.rodata
 // .Lconst.count_multiples.v256.cccccccdcccccccdcccccccdcccccccdcccccccdcccccccdcccccccdcccccccd:
 // 	.quad	14757395263262608589
 // 	.quad	14757395263262608589
@@ -488,4 +410,10 @@ func @count_multiples {
 // 	.quad	13415813875302828963
 // 	.quad	13415813875302828963
 // 	.quad	13415813875302828963
+// .section	.rodata
+// .Lconst.count_multiples.f32.80000000:
+// 	.long	2147483648
+// .section	.rodata
+// .Lconst.count_multiples.f32.00000001:
+// 	.long	1
 // ```

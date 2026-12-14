@@ -106,7 +106,7 @@ func @train {
 // 	vpbroadcastd	%edx, %zmm1
 // 	vpmulld	%zmm0, %zmm1, %zmm1
 // 	vpsrad	$15, %zmm1, %zmm1
-// 	vpaddd	.Lconst.train.v512.00000001000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001(%rip), %zmm1, %zmm1
+// 	vpaddd	.Lconst.train.f32.00000001(%rip){1to16}, %zmm1, %zmm1
 // 	vpsrad	$1, %zmm1, %zmm1
 // 	vpmovsxwd	(%rsi), %zmm0
 // 	vpaddd	%zmm0, %zmm1, %zmm1
@@ -115,15 +115,8 @@ func @train {
 // 	vzeroupper
 // 	retq
 // .section	.rodata
-// .Lconst.train.v512.00000001000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001:
-// 	.quad	4294967297
-// 	.quad	4294967297
-// 	.quad	4294967297
-// 	.quad	4294967297
-// 	.quad	4294967297
-// 	.quad	4294967297
-// 	.quad	4294967297
-// 	.quad	4294967297
+// .Lconst.train.f32.00000001:
+// 	.long	1
 // ```
 func @accumulate {
   attributes nounwind "target-cpu"="znver4"

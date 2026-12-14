@@ -858,22 +858,15 @@ func @bitmix {
 // 	vmovups	(%rsi), %zmm0
 // 	vpaddd	(%rdx), %zmm0, %zmm1
 // 	vpsrad	$8, %zmm0, %zmm0
-// 	vmovups	.Lconst.bitmix.v512.ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00(%rip), %zmm2
+// 	vpbroadcastd	.Lconst.bitmix.f32.ffffff00(%rip), %zmm2
 // 	vpternlogd	$234, %zmm0, %zmm2, %zmm1
 // 	vmovups	%zmm1, (%rdi)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.bitmix.v512.ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00:
-// 	.quad	18446742978492890880
-// 	.quad	18446742978492890880
-// 	.quad	18446742978492890880
-// 	.quad	18446742978492890880
-// 	.quad	18446742978492890880
-// 	.quad	18446742978492890880
-// 	.quad	18446742978492890880
-// 	.quad	18446742978492890880
+// .Lconst.bitmix.f32.ffffff00:
+// 	.long	4294967040
 // ```
 func @invariant_guard {
   attributes "target-features"="+avx512f,+avx512vl"

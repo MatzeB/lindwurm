@@ -1,0 +1,178 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @ymm_splat(ptr) "target-cpu"="haswell"
+declare void @ymm_period(ptr) "target-cpu"="haswell"
+declare void @zmm_period(ptr) "target-cpu"="skylake-avx512"
+declare void @zmm_splat64(ptr) "target-cpu"="znver5"
+declare void @nonrepeating(ptr) "target-cpu"="znver5"
+declare void @add_vex(ptr, ptr) "target-cpu"="haswell" "min-legal-vector-width"="512"
+declare void @add_evex(ptr, ptr) "target-cpu"="znver5" "min-legal-vector-width"="512"
+}
+g = import generic
+func @ymm_splat {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %out:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -37, i32 -37, i32 -37, i32 -37, i32 -37, i32 -37, i32 -37, i32 -37>"]
+    %2:state = g.store [align=1] %1, %out, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// ymm_splat:
+// 	.cfi_startproc
+// 	vpbroadcastd	.Lconst.ymm_splat.f32.ffffffdb(%rip), %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.ymm_splat.f32.ffffffdb:
+// 	.long	4294967259
+// ```
+func @ymm_period {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %out:llvm<ptr>):
+    %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 1, i64 0, i64 1, i64 0>"]
+    %2:state = g.store [align=1] %1, %out, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// ymm_period:
+// 	.cfi_startproc
+// 	vbroadcastf128	.Lconst.ymm_period.v128.00000000000000000000000000000001(%rip), %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.ymm_period.v128.00000000000000000000000000000001:
+// 	.quad	1
+// 	.zero	8
+// ```
+func @zmm_period {
+  attributes "target-cpu"="skylake-avx512"
+  ^entry(%0:state, %out:llvm<ptr>):
+    %1:llvm<<8 x i64>> = g.constant [constant="<8 x i64> <i64 1, i64 0, i64 1, i64 0, i64 1, i64 0, i64 1, i64 0>"]
+    %2:state = g.store [align=1] %1, %out, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// zmm_period:
+// 	.cfi_startproc
+// 	vbroadcasti32x4	.Lconst.zmm_period.v128.00000000000000000000000000000001(%rip), %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.zmm_period.v128.00000000000000000000000000000001:
+// 	.quad	1
+// 	.zero	8
+// ```
+func @zmm_splat64 {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %out:llvm<ptr>):
+    %1:llvm<<8 x i64>> = g.constant [constant="<8 x i64> <i64 9223372036854775807, i64 9223372036854775807, i64 9223372036854775807, i64 9223372036854775807, i64 9223372036854775807, i64 9223372036854775807, i64 9223372036854775807, i64 9223372036854775807>"]
+    %2:state = g.store [align=1] %1, %out, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// zmm_splat64:
+// 	.cfi_startproc
+// 	vpbroadcastq	.Lconst.zmm_splat64.f64.7fffffffffffffff(%rip), %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.zmm_splat64.f64.7fffffffffffffff:
+// 	.quad	9223372036854775807
+// ```
+func @nonrepeating {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %out:llvm<ptr>):
+    %1:llvm<<8 x i64>> = g.constant [constant="<8 x i64> <i64 3, i64 0, i64 5, i64 0, i64 3, i64 1, i64 5, i64 0>"]
+    %2:state = g.store [align=1] %1, %out, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// nonrepeating:
+// 	.cfi_startproc
+// 	vmovups	.Lconst.nonrepeating.v512.00000000000000000000000000000005000000000000000100000000000000030000000000000000000000000000000500000000000000000000000000000003(%rip), %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.nonrepeating.v512.00000000000000000000000000000005000000000000000100000000000000030000000000000000000000000000000500000000000000000000000000000003:
+// 	.quad	3
+// 	.zero	8
+// 	.quad	5
+// 	.zero	8
+// 	.quad	3
+// 	.quad	1
+// 	.quad	5
+// 	.zero	8
+// ```
+func @add_vex {
+  attributes "target-cpu"="haswell" "min-legal-vector-width"="512"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<8 x i32>>, %1:state = g.load [align=1, volatile=true] %in, %0
+    %2:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -37, i32 -37, i32 -37, i32 -37, i32 -37, i32 -37, i32 -37, i32 -37>"]
+    %y:llvm<<8 x i32>> = g.add %x, %2
+    %3:state = g.store [align=1] %y, %out, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// add_vex:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vpaddd	.Lconst.add_vex.v256.ffffffdbffffffdbffffffdbffffffdbffffffdbffffffdbffffffdbffffffdb(%rip), %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.add_vex.v256.ffffffdbffffffdbffffffdbffffffdbffffffdbffffffdbffffffdbffffffdb:
+// 	.quad	18446743919090728923
+// 	.quad	18446743919090728923
+// 	.quad	18446743919090728923
+// 	.quad	18446743919090728923
+// ```
+func @add_evex {
+  attributes "target-cpu"="znver5" "min-legal-vector-width"="512"
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<16 x i32>>, %1:state = g.load [align=1, volatile=true] %in, %0
+    %2:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 -37, i32 -37, i32 -37, i32 -37, i32 -37, i32 -37, i32 -37, i32 -37, i32 -37, i32 -37, i32 -37, i32 -37, i32 -37, i32 -37, i32 -37, i32 -37>"]
+    %y:llvm<<16 x i32>> = g.add %x, %2
+    %3:state = g.store [align=1] %y, %out, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// add_evex:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %zmm0
+// 	vpaddd	.Lconst.add_evex.f32.ffffffdb(%rip){1to16}, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.add_evex.f32.ffffffdb:
+// 	.long	4294967259
+// ```

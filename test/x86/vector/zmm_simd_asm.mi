@@ -64,7 +64,7 @@ func @pshufb_narrow {
 // 	vpunpckhbw	%ymm0, %ymm0, %ymm0
 // 	vpunpckhbw	%ymm3, %ymm3, %ymm3
 // 	vpmullw	%ymm3, %ymm0, %ymm0
-// 	vmovups	.Lconst.pshufb_narrow.v256.00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff(%rip), %ymm3
+// 	vpbroadcastd	.Lconst.pshufb_narrow.f32.00ff00ff(%rip), %ymm3
 // 	vandps	%ymm3, %ymm2, %ymm2
 // 	vandps	%ymm3, %ymm0, %ymm0
 // 	vpackuswb	%ymm0, %ymm2, %ymm2
@@ -82,11 +82,8 @@ func @pshufb_narrow {
 // 	vzeroupper
 // 	retq
 // .section	.rodata
-// .Lconst.pshufb_narrow.v256.00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff:
-// 	.quad	71777214294589695
-// 	.quad	71777214294589695
-// 	.quad	71777214294589695
-// 	.quad	71777214294589695
+// .Lconst.pshufb_narrow.f32.00ff00ff:
+// 	.long	16711935
 // ```
 func @packuswb {
   attributes nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "target-features"="+avx,+avx2,+avx512bw,+avx512dq,+avx512f,+avx512vl,+bmi,+bmi2,+evex512"
@@ -136,7 +133,7 @@ func @packuswb_narrow {
 // 	vpunpckhbw	%ymm0, %ymm0, %ymm0
 // 	vpunpckhbw	%ymm3, %ymm3, %ymm3
 // 	vpmullw	%ymm3, %ymm0, %ymm0
-// 	vmovups	.Lconst.packuswb_narrow.v256.00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff(%rip), %ymm3
+// 	vpbroadcastd	.Lconst.packuswb_narrow.f32.00ff00ff(%rip), %ymm3
 // 	vandps	%ymm3, %ymm2, %ymm2
 // 	vandps	%ymm3, %ymm0, %ymm0
 // 	vpackuswb	%ymm0, %ymm2, %ymm2
@@ -154,11 +151,8 @@ func @packuswb_narrow {
 // 	vzeroupper
 // 	retq
 // .section	.rodata
-// .Lconst.packuswb_narrow.v256.00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff:
-// 	.quad	71777214294589695
-// 	.quad	71777214294589695
-// 	.quad	71777214294589695
-// 	.quad	71777214294589695
+// .Lconst.packuswb_narrow.f32.00ff00ff:
+// 	.long	16711935
 // ```
 func @others {
   attributes nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "target-features"="+avx,+avx2,+avx512bw,+avx512dq,+avx512f,+avx512vl,+bmi,+bmi2,+evex512"

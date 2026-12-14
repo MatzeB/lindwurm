@@ -605,7 +605,7 @@ func @umax_4i64 {
 // 	.cfi_startproc
 // 	vmovups	(%rdi), %ymm0
 // 	vmovups	(%rsi), %ymm1
-// 	vmovups	.Lconst.umax_4i64.v256.8000000000000000800000000000000080000000000000008000000000000000(%rip), %ymm2
+// 	vpbroadcastq	.Lconst.umax_4i64.f64.8000000000000000(%rip), %ymm2
 // 	vxorps	%ymm2, %ymm0, %ymm3
 // 	vxorps	%ymm2, %ymm1, %ymm2
 // 	vpcmpgtq	%ymm2, %ymm3, %ymm3
@@ -615,10 +615,7 @@ func @umax_4i64 {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.umax_4i64.v256.8000000000000000800000000000000080000000000000008000000000000000:
-// 	.quad	9223372036854775808
-// 	.quad	9223372036854775808
-// 	.quad	9223372036854775808
+// .Lconst.umax_4i64.f64.8000000000000000:
 // 	.quad	9223372036854775808
 // ```
 func @smax_8i64 {

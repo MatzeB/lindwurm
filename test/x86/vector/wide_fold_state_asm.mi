@@ -33,9 +33,9 @@ func @fold_parallel_read {
 // fold_parallel_read:
 // 	.cfi_startproc
 // 	vmovups	32(%rsi), %ymm0
-// 	vmovups	.Lconst.fold_parallel_read.v256.0000000000000001000000000000000000000000000000010000000000000000(%rip), %ymm1
+// 	vbroadcastf128	.Lconst.fold_parallel_read.v128.00000000000000010000000000000000(%rip), %ymm1
 // 	vpclmulqdq	$17, %ymm1, %ymm0, %ymm2
-// 	vmovups	.Lconst.fold_parallel_read.v256.0000000000000000000000000000000100000000000000000000000000000001(%rip), %ymm3
+// 	vbroadcastf128	.Lconst.fold_parallel_read.v128.00000000000000000000000000000001(%rip), %ymm3
 // 	vpclmulqdq	$0, %ymm3, %ymm0, %ymm0
 // 	vpternlogq	$150, 32(%rdx), %ymm0, %ymm2
 // 	vmovups	(%rsi), %ymm0
@@ -48,15 +48,11 @@ func @fold_parallel_read {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.fold_parallel_read.v256.0000000000000001000000000000000000000000000000010000000000000000:
-// 	.zero	8
-// 	.quad	1
+// .Lconst.fold_parallel_read.v128.00000000000000010000000000000000:
 // 	.zero	8
 // 	.quad	1
 // .section	.rodata
-// .Lconst.fold_parallel_read.v256.0000000000000000000000000000000100000000000000000000000000000001:
-// 	.quad	1
-// 	.zero	8
+// .Lconst.fold_parallel_read.v128.00000000000000000000000000000001:
 // 	.quad	1
 // 	.zero	8
 // ```
@@ -86,9 +82,9 @@ func @fold_preserve_write {
 // fold_preserve_write:
 // 	.cfi_startproc
 // 	vmovups	(%rsi), %ymm0
-// 	vmovups	.Lconst.fold_preserve_write.v256.0000000000000001000000000000000000000000000000010000000000000000(%rip), %ymm1
+// 	vbroadcastf128	.Lconst.fold_preserve_write.v128.00000000000000010000000000000000(%rip), %ymm1
 // 	vpclmulqdq	$17, %ymm1, %ymm0, %ymm2
-// 	vmovups	.Lconst.fold_preserve_write.v256.0000000000000000000000000000000100000000000000000000000000000001(%rip), %ymm3
+// 	vbroadcastf128	.Lconst.fold_preserve_write.v128.00000000000000000000000000000001(%rip), %ymm3
 // 	vpclmulqdq	$0, %ymm3, %ymm0, %ymm0
 // 	vmovups	(%rdx), %ymm4
 // 	vpternlogq	$150, %ymm4, %ymm0, %ymm2
@@ -106,15 +102,11 @@ func @fold_preserve_write {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.fold_preserve_write.v256.0000000000000001000000000000000000000000000000010000000000000000:
-// 	.zero	8
-// 	.quad	1
+// .Lconst.fold_preserve_write.v128.00000000000000010000000000000000:
 // 	.zero	8
 // 	.quad	1
 // .section	.rodata
-// .Lconst.fold_preserve_write.v256.0000000000000000000000000000000100000000000000000000000000000001:
-// 	.quad	1
-// 	.zero	8
+// .Lconst.fold_preserve_write.v128.00000000000000000000000000000001:
 // 	.quad	1
 // 	.zero	8
 // ```

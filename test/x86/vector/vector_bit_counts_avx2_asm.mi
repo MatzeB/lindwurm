@@ -533,11 +533,11 @@ func @ctpop_v8i32_avx2 {
 // ```output
 // ctpop_v8i32_avx2:
 // 	vmovups	(%rsi), %ymm0
-// 	vmovups	.Lconst.ctpop_v8i32_avx2.v256.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %ymm1
+// 	vpbroadcastd	.Lconst.ctpop_v8i32_avx2.f32.0f0f0f0f(%rip), %ymm1
 // 	vpand	%ymm1, %ymm0, %ymm2
 // 	vpsrlw	$4, %ymm0, %ymm0
 // 	vpand	%ymm1, %ymm0, %ymm0
-// 	vmovups	.Lconst.ctpop_v8i32_avx2.v256.0403030203020201030202010201010004030302030202010302020102010100(%rip), %ymm1
+// 	vbroadcastf128	.Lconst.ctpop_v8i32_avx2.v128.04030302030202010302020102010100(%rip), %ymm1
 // 	vpshufb	%ymm2, %ymm1, %ymm2
 // 	vpshufb	%ymm0, %ymm1, %ymm1
 // 	vpaddb	%ymm1, %ymm2, %ymm2
@@ -551,15 +551,10 @@ func @ctpop_v8i32_avx2 {
 // 	vzeroupper
 // 	retq
 // .section	.rodata
-// .Lconst.ctpop_v8i32_avx2.v256.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
-// 	.quad	1085102592571150095
-// 	.quad	1085102592571150095
-// 	.quad	1085102592571150095
-// 	.quad	1085102592571150095
+// .Lconst.ctpop_v8i32_avx2.f32.0f0f0f0f:
+// 	.long	252645135
 // .section	.rodata
-// .Lconst.ctpop_v8i32_avx2.v256.0403030203020201030202010201010004030302030202010302020102010100:
-// 	.quad	216737935419048192
-// 	.quad	289078108257124865
+// .Lconst.ctpop_v8i32_avx2.v128.04030302030202010302020102010100:
 // 	.quad	216737935419048192
 // 	.quad	289078108257124865
 // ```
@@ -579,9 +574,9 @@ func @ctlz_v32i8_avx2 {
 // ctlz_v32i8_avx2:
 // 	vmovups	(%rsi), %ymm0
 // 	vpsrlw	$4, %ymm0, %ymm1
-// 	vmovups	.Lconst.ctlz_v32i8_avx2.v256.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %ymm2
+// 	vpbroadcastd	.Lconst.ctlz_v32i8_avx2.f32.0f0f0f0f(%rip), %ymm2
 // 	vpand	%ymm2, %ymm1, %ymm1
-// 	vmovups	.Lconst.ctlz_v32i8_avx2.v256.0000000000000000010101010202030400000000000000000101010102020304(%rip), %ymm2
+// 	vbroadcastf128	.Lconst.ctlz_v32i8_avx2.v128.00000000000000000101010102020304(%rip), %ymm2
 // 	vpshufb	%ymm0, %ymm2, %ymm0
 // 	vpshufb	%ymm1, %ymm2, %ymm2
 // 	vxorps	%ymm3, %ymm3, %ymm3
@@ -592,17 +587,12 @@ func @ctlz_v32i8_avx2 {
 // 	vzeroupper
 // 	retq
 // .section	.rodata
-// .Lconst.ctlz_v32i8_avx2.v256.0000000000000000010101010202030400000000000000000101010102020304:
-// 	.quad	72340172854919940
-// 	.zero	8
-// 	.quad	72340172854919940
-// 	.zero	8
+// .Lconst.ctlz_v32i8_avx2.f32.0f0f0f0f:
+// 	.long	252645135
 // .section	.rodata
-// .Lconst.ctlz_v32i8_avx2.v256.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
-// 	.quad	1085102592571150095
-// 	.quad	1085102592571150095
-// 	.quad	1085102592571150095
-// 	.quad	1085102592571150095
+// .Lconst.ctlz_v32i8_avx2.v128.00000000000000000101010102020304:
+// 	.quad	72340172854919940
+// 	.zero	8
 // ```
 func @cttz_v4i64_avx2 {
   attributes nounwind "target-features"="+avx2"
@@ -622,11 +612,11 @@ func @cttz_v4i64_avx2 {
 // 	vpcmpeqd	%ymm1, %ymm1, %ymm1
 // 	vpaddq	%ymm1, %ymm0, %ymm1
 // 	vpandn	%ymm1, %ymm0, %ymm0
-// 	vmovups	.Lconst.cttz_v4i64_avx2.v256.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %ymm1
+// 	vpbroadcastd	.Lconst.cttz_v4i64_avx2.f32.0f0f0f0f(%rip), %ymm1
 // 	vpand	%ymm1, %ymm0, %ymm2
 // 	vpsrlw	$4, %ymm0, %ymm0
 // 	vpand	%ymm1, %ymm0, %ymm0
-// 	vmovups	.Lconst.cttz_v4i64_avx2.v256.0403030203020201030202010201010004030302030202010302020102010100(%rip), %ymm1
+// 	vbroadcastf128	.Lconst.cttz_v4i64_avx2.v128.04030302030202010302020102010100(%rip), %ymm1
 // 	vpshufb	%ymm2, %ymm1, %ymm2
 // 	vpshufb	%ymm0, %ymm1, %ymm1
 // 	vpaddb	%ymm1, %ymm2, %ymm2
@@ -636,15 +626,10 @@ func @cttz_v4i64_avx2 {
 // 	vzeroupper
 // 	retq
 // .section	.rodata
-// .Lconst.cttz_v4i64_avx2.v256.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
-// 	.quad	1085102592571150095
-// 	.quad	1085102592571150095
-// 	.quad	1085102592571150095
-// 	.quad	1085102592571150095
+// .Lconst.cttz_v4i64_avx2.f32.0f0f0f0f:
+// 	.long	252645135
 // .section	.rodata
-// .Lconst.cttz_v4i64_avx2.v256.0403030203020201030202010201010004030302030202010302020102010100:
-// 	.quad	216737935419048192
-// 	.quad	289078108257124865
+// .Lconst.cttz_v4i64_avx2.v128.04030302030202010302020102010100:
 // 	.quad	216737935419048192
 // 	.quad	289078108257124865
 // ```

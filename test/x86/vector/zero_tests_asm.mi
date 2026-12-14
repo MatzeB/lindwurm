@@ -529,7 +529,7 @@ func @reduce_or_masks_v4i64 {
 // reduce_or_masks_v4i64:
 // 	vmovups	(%rsi), %ymm0
 // 	vmovups	(%rdi), %ymm1
-// 	vmovups	.Lconst.reduce_or_masks_v4i64.v256.8000000000000000800000000000000080000000000000008000000000000000(%rip), %ymm2
+// 	vpbroadcastq	.Lconst.reduce_or_masks_v4i64.f64.8000000000000000(%rip), %ymm2
 // 	vxorps	%ymm2, %ymm0, %ymm0
 // 	vxorps	%ymm2, %ymm1, %ymm1
 // 	vpcmpgtq	%ymm1, %ymm0, %ymm2
@@ -541,10 +541,7 @@ func @reduce_or_masks_v4i64 {
 // 	vzeroupper
 // 	retq
 // .section	.rodata
-// .Lconst.reduce_or_masks_v4i64.v256.8000000000000000800000000000000080000000000000008000000000000000:
-// 	.quad	9223372036854775808
-// 	.quad	9223372036854775808
-// 	.quad	9223372036854775808
+// .Lconst.reduce_or_masks_v4i64.f64.8000000000000000:
 // 	.quad	9223372036854775808
 // ```
 func @shuffle_zero_sse2 {

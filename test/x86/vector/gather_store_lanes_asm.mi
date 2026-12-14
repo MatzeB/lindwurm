@@ -40,7 +40,7 @@ func @column {
 // ```output
 // column:
 // 	.cfi_startproc
-// 	vmovups	.Lconst.column.v256.0000000000002580000000000000258000000000000025800000000000002580(%rip), %ymm2
+// 	vpbroadcastq	.Lconst.column.f64.0000000000002580(%rip), %ymm2
 // 	vpmuludq	%ymm2, %ymm0, %ymm3
 // 	vpsrlq	$32, %ymm0, %ymm0
 // 	vpmuludq	%ymm2, %ymm0, %ymm0
@@ -64,9 +64,6 @@ func @column {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.column.v256.0000000000002580000000000000258000000000000025800000000000002580:
-// 	.quad	9600
-// 	.quad	9600
-// 	.quad	9600
+// .Lconst.column.f64.0000000000002580:
 // 	.quad	9600
 // ```

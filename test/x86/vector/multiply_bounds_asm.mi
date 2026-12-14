@@ -32,25 +32,19 @@ func @masks {
 }
 // ```output
 // masks:
-// 	vmovups	.Lconst.masks.v256.00000000000000ff00000000000000ff00000000000000ff00000000000000ff(%rip), %ymm0
+// 	vpbroadcastq	.Lconst.masks.f64.00000000000000ff(%rip), %ymm0
 // 	vandps	(%rdi), %ymm0, %ymm0
-// 	vmovups	.Lconst.masks.v256.00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff(%rip), %ymm1
+// 	vpbroadcastq	.Lconst.masks.f64.00000000ffffffff(%rip), %ymm1
 // 	vandps	(%rsi), %ymm1, %ymm1
 // 	vpmuludq	%ymm1, %ymm0, %ymm0
 // 	vmovups	%ymm0, (%rdx)
 // 	vzeroupper
 // 	retq
 // .section	.rodata
-// .Lconst.masks.v256.00000000000000ff00000000000000ff00000000000000ff00000000000000ff:
-// 	.quad	255
-// 	.quad	255
-// 	.quad	255
+// .Lconst.masks.f64.00000000000000ff:
 // 	.quad	255
 // .section	.rodata
-// .Lconst.masks.v256.00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff:
-// 	.quad	4294967295
-// 	.quad	4294967295
-// 	.quad	4294967295
+// .Lconst.masks.f64.00000000ffffffff:
 // 	.quad	4294967295
 // ```
 func @wide_mask {
@@ -71,9 +65,9 @@ func @wide_mask {
 }
 // ```output
 // wide_mask:
-// 	vmovups	.Lconst.wide_mask.v256.00000001ffffffff00000001ffffffff00000001ffffffff00000001ffffffff(%rip), %ymm0
+// 	vpbroadcastq	.Lconst.wide_mask.f64.00000001ffffffff(%rip), %ymm0
 // 	vandps	(%rdi), %ymm0, %ymm0
-// 	vmovups	.Lconst.wide_mask.v256.00000000000000ff00000000000000ff00000000000000ff00000000000000ff(%rip), %ymm1
+// 	vpbroadcastq	.Lconst.wide_mask.f64.00000000000000ff(%rip), %ymm1
 // 	vandps	(%rsi), %ymm1, %ymm1
 // 	vpsrlq	$32, %ymm1, %ymm2
 // 	vpmuludq	%ymm2, %ymm0, %ymm2
@@ -87,16 +81,10 @@ func @wide_mask {
 // 	vzeroupper
 // 	retq
 // .section	.rodata
-// .Lconst.wide_mask.v256.00000001ffffffff00000001ffffffff00000001ffffffff00000001ffffffff:
-// 	.quad	8589934591
-// 	.quad	8589934591
-// 	.quad	8589934591
+// .Lconst.wide_mask.f64.00000001ffffffff:
 // 	.quad	8589934591
 // .section	.rodata
-// .Lconst.wide_mask.v256.00000000000000ff00000000000000ff00000000000000ff00000000000000ff:
-// 	.quad	255
-// 	.quad	255
-// 	.quad	255
+// .Lconst.wide_mask.f64.00000000000000ff:
 // 	.quad	255
 // ```
 func @sum_constant {
@@ -170,7 +158,7 @@ func @shifts {
 // 	vmovups	(%rdi), %ymm0
 // 	vpsllq	$40, %ymm0, %ymm0
 // 	vpsrlq	$40, %ymm0, %ymm0
-// 	vmovups	.Lconst.shifts.v256.0000000000800000000000000080000000000000008000000000000000800000(%rip), %ymm1
+// 	vpbroadcastq	.Lconst.shifts.f64.0000000000800000(%rip), %ymm1
 // 	vxorps	%ymm1, %ymm0, %ymm0
 // 	vpsubq	%ymm1, %ymm0, %ymm0
 // 	vmovups	(%rsi), %ymm1
@@ -180,10 +168,7 @@ func @shifts {
 // 	vzeroupper
 // 	retq
 // .section	.rodata
-// .Lconst.shifts.v256.0000000000800000000000000080000000000000008000000000000000800000:
-// 	.quad	8388608
-// 	.quad	8388608
-// 	.quad	8388608
+// .Lconst.shifts.f64.0000000000800000:
 // 	.quad	8388608
 // ```
 func @mask_constant {
@@ -201,7 +186,7 @@ func @mask_constant {
 }
 // ```output
 // mask_constant:
-// 	vmovups	.Lconst.mask_constant.v256.000000000000ffff000000000000ffff000000000000ffff000000000000ffff(%rip), %ymm0
+// 	vpbroadcastq	.Lconst.mask_constant.f64.000000000000ffff(%rip), %ymm0
 // 	vandps	(%rdi), %ymm0, %ymm0
 // 	vpmuludq	.Lconst.mask_constant.v256.0000000000011170000000000001117000000000000111700000000000011170(%rip), %ymm0, %ymm0
 // 	vmovups	%ymm0, (%rdx)
@@ -214,9 +199,6 @@ func @mask_constant {
 // 	.quad	70000
 // 	.quad	70000
 // .section	.rodata
-// .Lconst.mask_constant.v256.000000000000ffff000000000000ffff000000000000ffff000000000000ffff:
-// 	.quad	65535
-// 	.quad	65535
-// 	.quad	65535
+// .Lconst.mask_constant.f64.000000000000ffff:
 // 	.quad	65535
 // ```

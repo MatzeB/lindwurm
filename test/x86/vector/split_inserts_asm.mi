@@ -63,7 +63,7 @@ func @gather_lanes {
 // 	vinserti128	$1, %xmm1, %ymm0, %ymm1
 // 	vpbroadcastq	%xmm0, %ymm0
 // 	vpsrlvq	.Lconst.gather_lanes.v256.000000000000001a0000000000000012000000000000000a0000000000000002(%rip), %ymm0, %ymm0
-// 	vmovups	.Lconst.gather_lanes.v256.000000000000003f000000000000003f000000000000003f000000000000003f(%rip), %ymm2
+// 	vpbroadcastq	.Lconst.gather_lanes.f64.000000000000003f(%rip), %ymm2
 // 	vandps	%ymm2, %ymm0, %ymm0
 // 	vmovups	%ymm0, (%rdi)
 // 	vpermq	$149, %ymm1, %ymm1
@@ -79,17 +79,14 @@ func @gather_lanes {
 // 	.quad	22
 // 	.quad	26
 // .section	.rodata
-// .Lconst.gather_lanes.v256.000000000000003f000000000000003f000000000000003f000000000000003f:
-// 	.quad	63
-// 	.quad	63
-// 	.quad	63
-// 	.quad	63
-// .section	.rodata
 // .Lconst.gather_lanes.v256.000000000000001a0000000000000012000000000000000a0000000000000002:
 // 	.quad	2
 // 	.quad	10
 // 	.quad	18
 // 	.quad	26
+// .section	.rodata
+// .Lconst.gather_lanes.f64.000000000000003f:
+// 	.quad	63
 // ```
 func @upper_lanes {
   attributes nounwind "target-cpu"="x86-64-v3"

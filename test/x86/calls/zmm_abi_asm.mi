@@ -1228,7 +1228,7 @@ func @mul_i8 {
 // 	vpmullw	%ymm5, %ymm3, %ymm3
 // 	vpunpckhbw	%ymm4, %ymm4, %ymm4
 // 	vpmullw	%ymm4, %ymm2, %ymm2
-// 	vmovups	.Lconst.mul_i8.v256.00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff(%rip), %ymm4
+// 	vpbroadcastd	.Lconst.mul_i8.f32.00ff00ff(%rip), %ymm4
 // 	vandps	%ymm4, %ymm3, %ymm3
 // 	vandps	%ymm4, %ymm2, %ymm2
 // 	vpackuswb	%ymm2, %ymm3, %ymm3
@@ -1247,11 +1247,8 @@ func @mul_i8 {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.mul_i8.v256.00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff:
-// 	.quad	71777214294589695
-// 	.quad	71777214294589695
-// 	.quad	71777214294589695
-// 	.quad	71777214294589695
+// .Lconst.mul_i8.f32.00ff00ff:
+// 	.long	16711935
 // ```
 func @shl3_i8 {
   attributes "target-cpu"="znver4"
@@ -1269,18 +1266,15 @@ func @shl3_i8 {
 // 	vpsllw	$3, %ymm1, %ymm1
 // 	vextracti64x4	$1, %zmm0, %ymm0
 // 	vpsllw	$3, %ymm0, %ymm0
-// 	vmovups	.Lconst.shl3_i8.v256.f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8(%rip), %ymm2
+// 	vpbroadcastd	.Lconst.shl3_i8.f32.f8f8f8f8(%rip), %ymm2
 // 	vandps	%ymm2, %ymm1, %ymm1
 // 	vandps	%ymm2, %ymm0, %ymm0
 // 	vinserti64x4	$1, %ymm0, %zmm1, %zmm0
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.shl3_i8.v256.f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8:
-// 	.quad	17940362863843014904
-// 	.quad	17940362863843014904
-// 	.quad	17940362863843014904
-// 	.quad	17940362863843014904
+// .Lconst.shl3_i8.f32.f8f8f8f8:
+// 	.long	4177066232
 // ```
 func @bswap_i32 {
   attributes "target-cpu"="znver4"
@@ -1392,11 +1386,11 @@ func @ctpop_i16 {
 // 	.cfi_startproc
 // 	vextracti64x4	$0, %zmm0, %ymm1
 // 	vextracti64x4	$1, %zmm0, %ymm0
-// 	vmovups	.Lconst.ctpop_i16.v256.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %ymm2
+// 	vpbroadcastd	.Lconst.ctpop_i16.f32.0f0f0f0f(%rip), %ymm2
 // 	vpand	%ymm2, %ymm1, %ymm3
 // 	vpsrlw	$4, %ymm1, %ymm1
 // 	vpand	%ymm2, %ymm1, %ymm1
-// 	vmovups	.Lconst.ctpop_i16.v256.0403030203020201030202010201010004030302030202010302020102010100(%rip), %ymm4
+// 	vbroadcastf128	.Lconst.ctpop_i16.v128.04030302030202010302020102010100(%rip), %ymm4
 // 	vpshufb	%ymm3, %ymm4, %ymm3
 // 	vpshufb	%ymm1, %ymm4, %ymm1
 // 	vpaddb	%ymm1, %ymm3, %ymm3
@@ -1416,15 +1410,10 @@ func @ctpop_i16 {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.ctpop_i16.v256.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
-// 	.quad	1085102592571150095
-// 	.quad	1085102592571150095
-// 	.quad	1085102592571150095
-// 	.quad	1085102592571150095
+// .Lconst.ctpop_i16.f32.0f0f0f0f:
+// 	.long	252645135
 // .section	.rodata
-// .Lconst.ctpop_i16.v256.0403030203020201030202010201010004030302030202010302020102010100:
-// 	.quad	216737935419048192
-// 	.quad	289078108257124865
+// .Lconst.ctpop_i16.v128.04030302030202010302020102010100:
 // 	.quad	216737935419048192
 // 	.quad	289078108257124865
 // ```
@@ -1699,7 +1688,7 @@ func @mask_32 {
 // 	.cfi_startproc
 // 	subq	$40, %rsp
 // 	.cfi_def_cfa_offset 48
-// 	vmovups	.Lconst.mask_32.v256.0101010101010101010101010101010101010101010101010101010101010101(%rip), %ymm2
+// 	vpbroadcastd	.Lconst.mask_32.f32.01010101(%rip), %ymm2
 // 	vandps	%ymm2, %ymm1, %ymm1
 // 	vandps	%ymm2, %ymm0, %ymm0
 // 	vxorps	%ymm3, %ymm3, %ymm3
@@ -1723,6 +1712,9 @@ func @mask_32 {
 // 	.quad	72340172838076673
 // 	.quad	72340172838076673
 // 	.quad	72340172838076673
+// .section	.rodata
+// .Lconst.mask_32.f32.01010101:
+// 	.long	16843009
 // ```
 func @mask_64 {
   attributes "target-cpu"="znver4"
@@ -1739,7 +1731,7 @@ func @mask_64 {
 // 	.cfi_startproc
 // 	subq	$72, %rsp
 // 	.cfi_def_cfa_offset 80
-// 	vmovups	.Lconst.mask_64.v512.01010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101(%rip), %zmm2
+// 	vpbroadcastd	.Lconst.mask_64.f32.01010101(%rip), %zmm2
 // 	vandps	%zmm2, %zmm1, %zmm1
 // 	vandps	%zmm2, %zmm0, %zmm0
 // 	vpxord	%zmm3, %zmm3, %zmm3
@@ -1767,4 +1759,7 @@ func @mask_64 {
 // 	.quad	72340172838076673
 // 	.quad	72340172838076673
 // 	.quad	72340172838076673
+// .section	.rodata
+// .Lconst.mask_64.f32.01010101:
+// 	.long	16843009
 // ```

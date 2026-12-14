@@ -76,7 +76,7 @@ func @pmaddubsw_narrow {
 // 	vpunpckhbw	%ymm0, %ymm0, %ymm0
 // 	vpunpckhbw	%ymm3, %ymm3, %ymm3
 // 	vpmullw	%ymm3, %ymm0, %ymm0
-// 	vmovups	.Lconst.pmaddubsw_narrow.v256.00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff(%rip), %ymm3
+// 	vpbroadcastd	.Lconst.pmaddubsw_narrow.f32.00ff00ff(%rip), %ymm3
 // 	vandps	%ymm3, %ymm2, %ymm2
 // 	vandps	%ymm3, %ymm0, %ymm0
 // 	vpackuswb	%ymm0, %ymm2, %ymm2
@@ -94,11 +94,8 @@ func @pmaddubsw_narrow {
 // 	vzeroupper
 // 	retq
 // .section	.rodata
-// .Lconst.pmaddubsw_narrow.v256.00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff:
-// 	.quad	71777214294589695
-// 	.quad	71777214294589695
-// 	.quad	71777214294589695
-// 	.quad	71777214294589695
+// .Lconst.pmaddubsw_narrow.f32.00ff00ff:
+// 	.long	16711935
 // ```
 func @permb {
   attributes nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "target-features"="+avx,+avx2,+avx512bw,+avx512dq,+avx512f,+avx512vbmi,+avx512vl,+bmi,+bmi2,+fma,+sse4.2"

@@ -39,7 +39,7 @@ func @gather_split_mask {
 // 	vpmovqd	%zmm1, %ymm1
 // 	vinserti64x4	$1, %ymm1, %zmm0, %zmm0
 // 	kunpckbw	%k0, %k1, %k1
-// 	vpaddd	.Lconst.gather_split_mask.v512.fffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffd(%rip), %zmm0, %zmm0
+// 	vpaddd	.Lconst.gather_split_mask.f32.fffffffd(%rip){1to16}, %zmm0, %zmm0
 // 	vandps	.Lconst.gather_split_mask.v512.0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f(%rip), %zmm0, %zmm0
 // 	vpternlogd	$255, %zmm1, %zmm1, %zmm1
 // 	vpgatherdd	(%rdi,%zmm0,4), %zmm1 {%k1}
@@ -58,15 +58,8 @@ func @gather_split_mask {
 // 	.quad	133143986207
 // 	.quad	133143986207
 // .section	.rodata
-// .Lconst.gather_split_mask.v512.fffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffd:
-// 	.quad	18446744065119617021
-// 	.quad	18446744065119617021
-// 	.quad	18446744065119617021
-// 	.quad	18446744065119617021
-// 	.quad	18446744065119617021
-// 	.quad	18446744065119617021
-// 	.quad	18446744065119617021
-// 	.quad	18446744065119617021
+// .Lconst.gather_split_mask.f32.fffffffd:
+// 	.long	4294967293
 // ```
 func @gather_shared_split_mask {
   attributes "target-cpu"="znver5"
@@ -103,7 +96,7 @@ func @gather_shared_split_mask {
 // 	vpmovqd	%zmm0, %ymm0
 // 	vpmovqd	%zmm1, %ymm1
 // 	vinserti64x4	$1, %ymm1, %zmm0, %zmm0
-// 	vpaddd	.Lconst.gather_shared_split_mask.v512.fffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffd(%rip), %zmm0, %zmm0
+// 	vpaddd	.Lconst.gather_shared_split_mask.f32.fffffffd(%rip){1to16}, %zmm0, %zmm0
 // 	vandps	.Lconst.gather_shared_split_mask.v512.0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f(%rip), %zmm0, %zmm0
 // 	vpxord	%zmm1, %zmm1, %zmm1
 // 	kmovq	%k1, %k2
@@ -123,13 +116,6 @@ func @gather_shared_split_mask {
 // 	.quad	133143986207
 // 	.quad	133143986207
 // .section	.rodata
-// .Lconst.gather_shared_split_mask.v512.fffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffdfffffffd:
-// 	.quad	18446744065119617021
-// 	.quad	18446744065119617021
-// 	.quad	18446744065119617021
-// 	.quad	18446744065119617021
-// 	.quad	18446744065119617021
-// 	.quad	18446744065119617021
-// 	.quad	18446744065119617021
-// 	.quad	18446744065119617021
+// .Lconst.gather_shared_split_mask.f32.fffffffd:
+// 	.long	4294967293
 // ```

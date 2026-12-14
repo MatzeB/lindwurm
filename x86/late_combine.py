@@ -67,6 +67,7 @@ from mir.stack_model import StackContentsType
 from regalloc.post_regalloc_liveness import RegisterLivenessQuery
 
 from .backedge_shifts import hoist_hot_backedge_shifts
+from .constant_broadcasts import shrink_vector_constant_reads
 from .extension_analysis import KnownExtensions, x86_extension_rule
 from .flags import reuse_surviving_comparisons, reuse_surviving_memory_comparisons
 from .gen.features import X86Feature
@@ -1334,3 +1335,4 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
     for operation, offset in slow_leas:
         if operation.block is not INVALID_BLOCK:
             _split_slow_lea(operation, offset, policy)
+    shrink_vector_constant_reads(function, policy)

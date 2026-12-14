@@ -107,7 +107,7 @@ func @sum_quotients {
 // 	xorl	%eax, %eax
 // 	vxorps	%ymm0, %ymm0, %ymm0
 // 	vpcmpeqd	%ymm1, %ymm1, %ymm1
-// 	vmovups	.Lconst.sum_quotients.v256.4924924949249249492492494924924949249249492492494924924949249249(%rip), %ymm2
+// 	vpbroadcastd	.Lconst.sum_quotients.f32.49249249(%rip), %ymm2
 // 	vxorps	%ymm3, %ymm3, %ymm3
 // 	vxorps	%ymm7, %ymm7, %ymm7
 // 	vxorps	%ymm4, %ymm4, %ymm4
@@ -313,11 +313,8 @@ func @sum_quotients {
 // 	vzeroupper
 // 	retq
 // .section	.rodata
-// .Lconst.sum_quotients.v256.4924924949249249492492494924924949249249492492494924924949249249:
-// 	.quad	5270498307387724361
-// 	.quad	5270498307387724361
-// 	.quad	5270498307387724361
-// 	.quad	5270498307387724361
+// .Lconst.sum_quotients.f32.49249249:
+// 	.long	1227133513
 // ```
 func @sum_quotients_zen5 {
   attributes nounwind "target-cpu"="znver5"
@@ -416,9 +413,9 @@ func @sum_quotients_zen5 {
 // sum_quotients_zen5:
 // 	xorl	%eax, %eax
 // 	vpxord	%zmm0, %zmm0, %zmm0
-// 	vmovups	.Lconst.sum_quotients_zen5.v512.49249249492492494924924949249249492492494924924949249249492492494924924949249249492492494924924949249249492492494924924949249249(%rip), %zmm1
-// 	vmovups	.Lconst.sum_quotients_zen5.v512.fffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffe(%rip), %zmm2
-// 	vmovups	.Lconst.sum_quotients_zen5.v512.00000001000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001(%rip), %zmm3
+// 	vpbroadcastd	.Lconst.sum_quotients_zen5.f32.49249249(%rip), %zmm1
+// 	vpbroadcastd	.Lconst.sum_quotients_zen5.f32.fffffffe(%rip), %zmm2
+// 	vpbroadcastd	.Lconst.sum_quotients_zen5.f32.00000001(%rip), %zmm3
 // 	vmovups	.Lconst.sum_quotients_zen5.v512.0000001f0000000f0000001d0000000d0000001b0000000b00000019000000090000001700000007000000150000000500000013000000030000001100000001(%rip), %zmm4
 // 	vpxord	%zmm5, %zmm5, %zmm5
 // 	vpxord	%zmm6, %zmm6, %zmm6
@@ -516,36 +513,6 @@ func @sum_quotients_zen5 {
 // 	vzeroupper
 // 	retq
 // .section	.rodata
-// .Lconst.sum_quotients_zen5.v512.00000001000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001:
-// 	.quad	4294967297
-// 	.quad	4294967297
-// 	.quad	4294967297
-// 	.quad	4294967297
-// 	.quad	4294967297
-// 	.quad	4294967297
-// 	.quad	4294967297
-// 	.quad	4294967297
-// .section	.rodata
-// .Lconst.sum_quotients_zen5.v512.fffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffefffffffe:
-// 	.quad	18446744069414584318
-// 	.quad	18446744069414584318
-// 	.quad	18446744069414584318
-// 	.quad	18446744069414584318
-// 	.quad	18446744069414584318
-// 	.quad	18446744069414584318
-// 	.quad	18446744069414584318
-// 	.quad	18446744069414584318
-// .section	.rodata
-// .Lconst.sum_quotients_zen5.v512.49249249492492494924924949249249492492494924924949249249492492494924924949249249492492494924924949249249492492494924924949249249:
-// 	.quad	5270498307387724361
-// 	.quad	5270498307387724361
-// 	.quad	5270498307387724361
-// 	.quad	5270498307387724361
-// 	.quad	5270498307387724361
-// 	.quad	5270498307387724361
-// 	.quad	5270498307387724361
-// 	.quad	5270498307387724361
-// .section	.rodata
 // .Lconst.sum_quotients_zen5.v512.0000001f0000000f0000001d0000000d0000001b0000000b00000019000000090000001700000007000000150000000500000013000000030000001100000001:
 // 	.quad	73014444033
 // 	.quad	81604378627
@@ -555,4 +522,13 @@ func @sum_quotients_zen5 {
 // 	.quad	115964117003
 // 	.quad	124554051597
 // 	.quad	133143986191
+// .section	.rodata
+// .Lconst.sum_quotients_zen5.f32.49249249:
+// 	.long	1227133513
+// .section	.rodata
+// .Lconst.sum_quotients_zen5.f32.fffffffe:
+// 	.long	4294967294
+// .section	.rodata
+// .Lconst.sum_quotients_zen5.f32.00000001:
+// 	.long	1
 // ```

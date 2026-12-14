@@ -249,14 +249,11 @@ func @avx2_constants {
 // ```output
 // avx2_constants:
 // 	.cfi_startproc
-// 	vmovups	.Lconst.avx2_constants.v256.00ff00ff80007fff00ff00ff80007fff00ff00ff80007fff00ff00ff80007fff(%rip), %ymm0
+// 	vpbroadcastq	.Lconst.avx2_constants.f64.00ff00ff80007fff(%rip), %ymm0
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.avx2_constants.v256.00ff00ff80007fff00ff00ff80007fff00ff00ff80007fff00ff00ff80007fff:
-// 	.quad	71777216425394175
-// 	.quad	71777216425394175
-// 	.quad	71777216425394175
+// .Lconst.avx2_constants.f64.00ff00ff80007fff:
 // 	.quad	71777216425394175
 // ```
 func @ssse3_before_store {

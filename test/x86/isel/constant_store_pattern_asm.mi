@@ -52,7 +52,7 @@ func @init_pattern {
 // 	.cfi_startproc
 // 	subq	$72, %rsp
 // 	.cfi_def_cfa_offset 80
-// 	vmovups	.Lconst.init_pattern.v256.0000000000000000000000000000000100000000000000000000000000000001(%rip), %ymm0
+// 	vbroadcastf128	.Lconst.init_pattern.v128.00000000000000000000000000000001(%rip), %ymm0
 // 	vmovups	%ymm0, (%rsp)
 // 	vmovups	%ymm0, 32(%rsp)
 // 	movq	%rdi, %rax
@@ -65,9 +65,7 @@ func @init_pattern {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.init_pattern.v256.0000000000000000000000000000000100000000000000000000000000000001:
-// 	.quad	1
-// 	.zero	8
+// .Lconst.init_pattern.v128.00000000000000000000000000000001:
 // 	.quad	1
 // 	.zero	8
 // ```
@@ -116,7 +114,7 @@ func @local_reload {
 // 	.cfi_startproc
 // 	subq	$72, %rsp
 // 	.cfi_def_cfa_offset 80
-// 	vmovups	.Lconst.local_reload.v256.0000000000000000000000000000000100000000000000000000000000000001(%rip), %ymm0
+// 	vbroadcastf128	.Lconst.local_reload.v128.00000000000000000000000000000001(%rip), %ymm0
 // 	vmovups	%ymm0, (%rsp)
 // 	vmovups	%ymm0, 32(%rsp)
 // 	movq	(%rsp,%rsi,8), %rax
@@ -126,9 +124,7 @@ func @local_reload {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.local_reload.v256.0000000000000000000000000000000100000000000000000000000000000001:
-// 	.quad	1
-// 	.zero	8
+// .Lconst.local_reload.v128.00000000000000000000000000000001:
 // 	.quad	1
 // 	.zero	8
 // ```
@@ -289,16 +285,14 @@ func @init_destination {
 // ```output
 // init_destination:
 // 	.cfi_startproc
-// 	vmovups	.Lconst.init_destination.v256.0000000000000000000000000000000100000000000000000000000000000001(%rip), %ymm0
+// 	vbroadcastf128	.Lconst.init_destination.v128.00000000000000000000000000000001(%rip), %ymm0
 // 	vmovups	%ymm0, (%rdi)
 // 	vmovups	%ymm0, 32(%rdi)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.init_destination.v256.0000000000000000000000000000000100000000000000000000000000000001:
-// 	.quad	1
-// 	.zero	8
+// .Lconst.init_destination.v128.00000000000000000000000000000001:
 // 	.quad	1
 // 	.zero	8
 // ```

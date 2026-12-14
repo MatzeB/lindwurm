@@ -93,7 +93,7 @@ func @lookup_signed {
 // 	.cfi_startproc
 // 	vmovups	(%rsi), %ymm0
 // 	vpsrlq	$33, %ymm0, %ymm0
-// 	vmovups	.Lconst.lookup_signed.v256.0000000040000000000000004000000000000000400000000000000040000000(%rip), %ymm1
+// 	vpbroadcastq	.Lconst.lookup_signed.f64.0000000040000000(%rip), %ymm1
 // 	vxorps	%ymm1, %ymm0, %ymm0
 // 	vpsubq	%ymm1, %ymm0, %ymm0
 // 	vextracti128	$1, %ymm0, %xmm1
@@ -106,10 +106,7 @@ func @lookup_signed {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.lookup_signed.v256.0000000040000000000000004000000000000000400000000000000040000000:
-// 	.quad	1073741824
-// 	.quad	1073741824
-// 	.quad	1073741824
+// .Lconst.lookup_signed.f64.0000000040000000:
 // 	.quad	1073741824
 // ```
 func @lookup_unsigned {

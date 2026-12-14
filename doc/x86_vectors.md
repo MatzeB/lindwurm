@@ -606,6 +606,14 @@ ABI arguments/results remain unsupported. The fallback below handles vector
 comparisons/selects and mask computations that packed selection cannot select.
 Unsupported operations still receive diagnostics.
 
+Late combining shrinks remaining YMM and ZMM reads of repeated constant
+pool entries. A standalone load can broadcast a repeated dword, qword or
+128-bit tile. Dword broadcasts also cover byte and word splats without
+selecting the narrower broadcast instructions. Selected EVEX integer
+operations with an existing pool operand can use an embedded dword or
+qword broadcast. Other folded memory operands retain their full-width
+read, and the pool drops entries that no longer have any readers.
+
 For constant-store merging, x86 supplies a 16-byte zero vector width
 and, with AVX2, a 32-byte repeated tile width. The latter uses one
 constant register for several stores of the same pattern. See

@@ -214,7 +214,7 @@ func @multiples {
 // 	.cfi_startproc
 // 	xorl	%eax, %eax
 // 	vmovups	.Lconst.multiples.v256.00000000000090ab000000000000607200000000000030390000000000000000(%rip), %ymm1
-// 	vmovups	.Lconst.multiples.v256.000000000000c0e4000000000000c0e4000000000000c0e4000000000000c0e4(%rip), %ymm3
+// 	vpbroadcastq	.Lconst.multiples.f64.000000000000c0e4(%rip), %ymm3
 // 	.p2align	5
 // .LBB3_1:
 // 	vmovups	%ymm1, (%rdi,%rax,8)
@@ -226,15 +226,12 @@ func @multiples {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.multiples.v256.000000000000c0e4000000000000c0e4000000000000c0e4000000000000c0e4:
-// 	.quad	49380
-// 	.quad	49380
-// 	.quad	49380
-// 	.quad	49380
-// .section	.rodata
 // .Lconst.multiples.v256.00000000000090ab000000000000607200000000000030390000000000000000:
 // 	.zero	8
 // 	.quad	12345
 // 	.quad	24690
 // 	.quad	37035
+// .section	.rodata
+// .Lconst.multiples.f64.000000000000c0e4:
+// 	.quad	49380
 // ```

@@ -608,8 +608,8 @@ func @round_v8f32 {
 // ```output
 // round_v8f32:
 // 	xorl	%eax, %eax
-// 	vmovups	.Lconst.round_v8f32.v256.8000000080000000800000008000000080000000800000008000000080000000(%rip), %ymm0
-// 	vmovups	.Lconst.round_v8f32.v256.3effffff3effffff3effffff3effffff3effffff3effffff3effffff3effffff(%rip), %ymm1
+// 	vpbroadcastd	.Lconst.round_v8f32.f32.80000000(%rip), %ymm0
+// 	vpbroadcastd	.Lconst.round_v8f32.f32.3effffff(%rip), %ymm1
 // 	.p2align	4
 // .LBB23_1:
 // 	vmovups	(%rsi,%rax,4), %ymm2
@@ -624,15 +624,9 @@ func @round_v8f32 {
 // 	vzeroupper
 // 	retq
 // .section	.rodata
-// .Lconst.round_v8f32.v256.3effffff3effffff3effffff3effffff3effffff3effffff3effffff3effffff:
-// 	.quad	4539628421151457279
-// 	.quad	4539628421151457279
-// 	.quad	4539628421151457279
-// 	.quad	4539628421151457279
+// .Lconst.round_v8f32.f32.80000000:
+// 	.long	2147483648
 // .section	.rodata
-// .Lconst.round_v8f32.v256.8000000080000000800000008000000080000000800000008000000080000000:
-// 	.quad	9223372039002259456
-// 	.quad	9223372039002259456
-// 	.quad	9223372039002259456
-// 	.quad	9223372039002259456
+// .Lconst.round_v8f32.f32.3effffff:
+// 	.long	1056964607
 // ```

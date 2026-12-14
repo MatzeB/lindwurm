@@ -102,7 +102,7 @@ func @ult_16i16 {
 // ult_16i16:
 // 	vmovups	(%rsi), %ymm0
 // 	vmovups	(%rdi), %ymm1
-// 	vmovups	.Lconst.ult_16i16.v256.8000800080008000800080008000800080008000800080008000800080008000(%rip), %ymm2
+// 	vpbroadcastd	.Lconst.ult_16i16.f32.80008000(%rip), %ymm2
 // 	vxorps	%ymm2, %ymm0, %ymm0
 // 	vxorps	%ymm2, %ymm1, %ymm1
 // 	vpcmpgtw	%ymm1, %ymm0, %ymm0
@@ -112,11 +112,8 @@ func @ult_16i16 {
 // 	vzeroupper
 // 	retq
 // .section	.rodata
-// .Lconst.ult_16i16.v256.8000800080008000800080008000800080008000800080008000800080008000:
-// 	.quad	9223512776490647552
-// 	.quad	9223512776490647552
-// 	.quad	9223512776490647552
-// 	.quad	9223512776490647552
+// .Lconst.ult_16i16.f32.80008000:
+// 	.long	2147516416
 // ```
 func @olt_4f64 {
   attributes nounwind "target-cpu"="x86-64-v3"
