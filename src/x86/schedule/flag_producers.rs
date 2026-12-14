@@ -99,14 +99,16 @@ fn movable(cx: &Context, operation: OperationId, units: &RegisterUnits) -> bool 
     defines
 }
 
-/// The first operation of the block, in `operations`, that reads `operation`'s flags.
+/// Where the first operation stands that reads the flags of `operations[index]`, all of them
+/// operations of the scheduled block `block`.
 fn first_reader(
     cx: &Context,
-    operation: OperationId,
+    index: usize,
     block: BlockId,
     operations: &[OperationId],
     units: &RegisterUnits,
-) -> Option<OperationId> {
+) -> Option<usize> {
+    let operation = operations[index];
     let mut readers: HashSet<OperationId> = HashSet::default();
     for &result in cx.operation(operation).results() {
         if !fixed_units(cx, result).intersects(units) {
@@ -120,25 +122,27 @@ fn first_reader(
             }
         }
     }
-    operations
-        .iter()
-        .copied()
-        .find(|other| readers.contains(other))
+    if readers.is_empty() {
+        return None;
+    }
+    (index + 1..operations.len()).find(|&position| readers.contains(&operations[position]))
 }
 
-/// The operations of the block `reader` depends on, other than through `producer`.
+/// The operations of `window`, everything from some place of the block to `reader`, that `reader`
+/// depends on, other than through `producer`. What stands in front of the window depends on nothing
+/// in it, so the walk need not go there: it would go to the start of the block for every producer.
 fn cone(
     cx: &Context,
     reader: OperationId,
     producer: OperationId,
-    block: BlockId,
+    window: &HashSet<OperationId>,
 ) -> HashSet<OperationId> {
     let mut cone: HashSet<OperationId> = HashSet::default();
     let mut stack = vec![reader];
     while let Some(current) = stack.pop() {
         for value in operand_values(cx, current) {
             if let ValueProducer::Operation(owner) = cx.value(value).owner
-                && cx.operation(owner).block == Some(block)
+                && window.contains(&owner)
                 && owner != producer
                 && cone.insert(owner)
             {
@@ -193,9 +197,10 @@ fn hoist_in_block(
         if !movable(cx, producer, units) {
             continue;
         }
-        let Some(reader) = first_reader(cx, producer, block, &operations, units) else {
+        let Some(reader_position) = first_reader(cx, index - 1, block, &operations, units) else {
             continue;
         };
+        let reader = operations[reader_position];
         if should_schedule_adjacent.is_some_and(|adjacent| adjacent(cx, producer, reader)) {
             continue;
         }
@@ -207,7 +212,6 @@ fn hoist_in_block(
             start -= 1;
             group.insert(0, operations[start]);
         }
-        let cone = cone(cx, reader, producer, block);
         let inputs: HashSet<OperationId> = group
             .iter()
             .flat_map(|&member| operand_values(cx, member))
@@ -216,16 +220,24 @@ fn hoist_in_block(
                 ValueProducer::Block(_) => None,
             })
             .collect();
-        let mut position = start;
-        while position > 0 {
-            let before = operations[position - 1];
-            if !cone.contains(&before)
-                || inputs.contains(&before)
-                || touches(cx, before, units)
-                || has_state(cx, before)
-            {
+        let mut passable = start;
+        while passable > 0 {
+            let before = operations[passable - 1];
+            if inputs.contains(&before) || touches(cx, before, units) || has_state(cx, before) {
                 break;
             }
+            passable -= 1;
+        }
+        if passable == start {
+            continue;
+        }
+        let window = operations[passable..reader_position]
+            .iter()
+            .copied()
+            .collect();
+        let cone = cone(cx, reader, producer, &window);
+        let mut position = start;
+        while position > passable && cone.contains(&operations[position - 1]) {
             position -= 1;
         }
         if position < start {
