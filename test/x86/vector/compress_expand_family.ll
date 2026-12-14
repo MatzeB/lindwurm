@@ -1145,7 +1145,8 @@ define void @remap(ptr %out, ptr %a, ptr %pass, i64 %k) #0 {
   ret void
 }
 
-; The floating-point form of that gather, its pass-through kept.
+; The floating-point form of that gather, its pass-through kept. A compress
+; under a mask of every lane changes nothing but needs a ZMM register.
 define void @gather_qps(ptr %out, ptr %a, ptr %pass, i64 %k) #0 {
   %bits = trunc i64 %k to i8
   %mask = bitcast i8 %bits to <8 x i1>
@@ -1153,7 +1154,29 @@ define void @gather_qps(ptr %out, ptr %a, ptr %pass, i64 %k) #0 {
   %slot = alloca <8 x i64>, align 64
   %low = and <8 x i64> %raw, splat (i64 15)
   store volatile <8 x i64> %low, ptr %slot, align 64
-  %index = load volatile <8 x i64>, ptr %slot, align 64
+  %kept = load volatile <8 x i64>, ptr %slot, align 64
+  %index = call <8 x i64> @llvm.x86.avx512.mask.compress.v8i64(<8 x i64> %kept, <8 x i64> zeroinitializer, <8 x i1> splat (i1 true))
+  %through = load <8 x float>, ptr %a, align 1
+  %r = call <8 x float> @llvm.x86.avx512.mask.gather.qps.512(<8 x float> %through, ptr %pass, <8 x i64> %index, <8 x i1> %mask, i32 4)
+  store <8 x float> %r, ptr %out, align 1
+  ret void
+}
+
+; The same in a graph that does without ZMM registers: two gathers.
+define void @gather_halves(ptr %out, ptr %a, ptr %pass, i64 %k) #0 {
+  %bits = trunc i64 %k to i8
+  %mask = bitcast i8 %bits to <8 x i1>
+  %slot = alloca <4 x i64>, align 32
+  %low.raw = load <4 x i64>, ptr %a, align 1
+  %upper = getelementptr i8, ptr %a, i64 32
+  %high.raw = load <4 x i64>, ptr %upper, align 1
+  %low.index = and <4 x i64> %low.raw, splat (i64 15)
+  %high.index = and <4 x i64> %high.raw, splat (i64 15)
+  store volatile <4 x i64> %low.index, ptr %slot, align 32
+  %low = load volatile <4 x i64>, ptr %slot, align 32
+  store volatile <4 x i64> %high.index, ptr %slot, align 32
+  %high = load volatile <4 x i64>, ptr %slot, align 32
+  %index = shufflevector <4 x i64> %low, <4 x i64> %high, <8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>
   %through = load <8 x float>, ptr %a, align 1
   %r = call <8 x float> @llvm.x86.avx512.mask.gather.qps.512(<8 x float> %through, ptr %pass, <8 x i64> %index, <8 x i1> %mask, i32 4)
   store <8 x float> %r, ptr %out, align 1

@@ -94,7 +94,7 @@ from mir.mistate import type_state
 from x86.calling_convention import promoted_mask
 from x86.gen.features import X86Feature
 from x86.instruction_lists import ROUNDING_IMMEDIATES
-from x86.isel._isel_gather import gather_zmm_legal
+from x86.isel._isel_gather import gather_wide_index, gather_zmm_legal
 from x86.isel.byte_shuffles import byte_shuffle_rule
 from x86.isel.compress_expand import (
     compress_expand,
@@ -985,7 +985,11 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
     )
     has_bw = X86Feature.FeatureBWI in features
     if name is I_Gather:
-        return gather_zmm_legal(operation, features)
+        # A YMM register of data does not ask for ZMM ones by itself: only a
+        # graph that needs them anyway takes it (`_component_policy()`).
+        return gather_zmm_legal(operation, features) and not gather_wide_index(
+            operation
+        )
     if name is I_Scatter:
         return True
     if name in _ZMM_LANEWISE:
@@ -1834,6 +1838,10 @@ def _component_policy(
                     required
                     and (
                         _abi_boundary(operation)
+                        or (
+                            operation.name is I_Gather
+                            and gather_zmm_legal(operation, policy.features)
+                        )
                         # Only the sign extensions are rewritten. They
                         # materialize their masks with chunk-local compares.
                         or _mask_compare(operation, policy.features)

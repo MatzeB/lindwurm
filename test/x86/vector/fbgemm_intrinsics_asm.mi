@@ -381,11 +381,16 @@ func @gather512_qps {
 // ```output
 // gather512_qps:
 // 	.cfi_startproc
-// 	vmovups	(%rdx), %zmm0
-// 	kxnorw	%k1, %k1, %k1
-// 	vxorps	%ymm1, %ymm1, %ymm1
-// 	vgatherqps	(%rsi,%zmm0,4), %ymm1 {%k1}
-// 	vmovups	%ymm1, (%rdi)
+// 	vmovups	(%rdx), %ymm0
+// 	vmovups	32(%rdx), %ymm1
+// 	vxorps	%xmm2, %xmm2, %xmm2
+// 	vpcmpeqd	%xmm3, %xmm3, %xmm3
+// 	vxorps	%xmm4, %xmm4, %xmm4
+// 	vpcmpeqd	%xmm5, %xmm5, %xmm5
+// 	vgatherqps	%xmm5, (%rsi,%ymm0,4), %xmm4
+// 	vgatherqps	%xmm3, (%rsi,%ymm1,4), %xmm2
+// 	vinserti128	$1, %xmm2, %ymm4, %ymm0
+// 	vmovups	%ymm0, (%rdi)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc

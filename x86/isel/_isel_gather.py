@@ -44,7 +44,14 @@ from llvm_ir.constants import (
     ConstantVector,
 )
 from llvm_ir.instructions import FLAG_NSW
-from llvm_ir.types import IntegerType, PointerType, VectorType, typ_double, typ_i1
+from llvm_ir.types import (
+    IntegerType,
+    PointerType,
+    VectorType,
+    typ_double,
+    typ_float,
+    typ_i1,
+)
 from mir.mioperation import (
     MIOperandSpec,
     MIOperationName,
@@ -120,6 +127,18 @@ def gather_zmm_legal(operation: Operation, features: X86Feature) -> bool:
     return index.element_type.bits == 64 and (
         typ.element_type in (IntegerType(64), typ_double, PointerType(0))
         or X86Feature.FeatureVLX in features
+    )
+
+
+def gather_wide_index(operation: Operation) -> bool:
+    """Whether only the indices of a gather fill a ZMM register: those of
+    qwords for dword data, which two gathers of half of them serve too."""
+    typ = g.value_type(operation.results[0])
+    index = g.value_type(g.data_inputs(operation)[1])
+    assert isinstance(typ, VectorType) and isinstance(index, VectorType)
+    return index.element_type == IntegerType(64) and typ.element_type in (
+        IntegerType(32),
+        typ_float,
     )
 
 

@@ -120,6 +120,7 @@ target triple = "x86_64-unknown-linux-gnu"
 @name.two_widths = private constant [11 x i8] c"two_widths\00"
 @name.remap = private constant [6 x i8] c"remap\00"
 @name.gather_qps = private constant [11 x i8] c"gather_qps\00"
+@name.gather_halves = private constant [14 x i8] c"gather_halves\00"
 
 ; The name, the function, whether it expands, whether it writes a whole zeroed
 ; vector (0), keeps the pass-through (1) or the memory (2), lanes, lane bytes.
@@ -361,6 +362,7 @@ declare void @mask_inserted(ptr, ptr, ptr, i64)
 declare void @two_widths(ptr, ptr, ptr, i64)
 declare void @remap(ptr, ptr, ptr, i64)
 declare void @gather_qps(ptr, ptr, ptr, i64)
+declare void @gather_halves(ptr, ptr, ptr, i64)
 declare i32 @memcmp(ptr, ptr, i64)
 declare i32 @puts(ptr)
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
@@ -528,8 +530,12 @@ gathered.latch:
 finish:
   call void @gather_qps(ptr @actual, ptr @data, ptr @through, i64 %mask)
   %f3 = call i32 @check(ptr @name.gather_qps)
+  call void @llvm.memset.p0.i64(ptr @actual, i8 -91, i64 192, i1 false)
+  call void @gather_halves(ptr @actual, ptr @data, ptr @through, i64 %mask)
+  %f4 = call i32 @check(ptr @name.gather_halves)
   %sum = add i32 %f1, %f2
-  %all = add i32 %sum, %f3
+  %more.failed = add i32 %f3, %f4
+  %all = add i32 %sum, %more.failed
   ret i32 %all
 }
 

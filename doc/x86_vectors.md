@@ -1416,7 +1416,9 @@ The form follows from the element and index width:
 
 A full ZMM of dword data with dword indices, or qword data with dword or
 qword indices, uses the EVEX gather with an opmask, and so does, with VL, a
-YMM of dword data with a ZMM of qword indices. The destination stays
+YMM of dword data with a ZMM of qword indices, in a graph that needs ZMM
+registers for something else; otherwise that is two gathers of four lanes
+(`gather_wide_index()`). The destination stays
 tied to its pass-through and early-clobbers the index, including aliases
 between ZMM and the lower register holding dword indices. The opmask is
 tied to its writeback, so any other use keeps its own copy. Constant masks

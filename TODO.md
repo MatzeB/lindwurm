@@ -2296,6 +2296,12 @@ openzl's pivco kernels are AVX-512 F/BW/VL/VBMI without DQ, where no
 `mergeVectorVector`'s `<8 x i1>` compare mask of a masked `<8 x i8>` load
 keeps those functions on YMM pieces; llc uses the compare's mask register.
 A group whose readers all take the mask register needs no lanes at all.
+A gather of eight dwords by qword indices is one `vpgatherqd` of a ZMM
+register only in graphs that need ZMM registers anyway
+(`gather_wide_index()`); in all others it is two of YMM registers, where
+llc takes the one. Taking it everywhere changes Adobe `loop_unroll`,
+Shootout `matrix` and `ary2`, Stanford `Oscar` and linpack's `dmxpy`: not
+timed.
 Compress and expand of dwords and qwords are refused without BW and DQ for
 the same moves, though the instructions need only AVX-512F; every CPU with
 VL has both. The 128- and 256-bit forms of the AVX-512 permutes,
