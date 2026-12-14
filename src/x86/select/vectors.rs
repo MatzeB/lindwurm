@@ -1797,6 +1797,16 @@ impl Selector<'_> {
         Ok((number < count).then_some(number))
     }
 
+    /// The instruction that replaces one half of a YMM register; AVX alone has the floating-point
+    /// one.
+    pub(super) fn insert_half(&self) -> Opcode {
+        if self.policy.features.contains(FeatureAVX2) {
+            VINSERTI128rri
+        } else {
+            VINSERTF128rri
+        }
+    }
+
     /// A 128-bit half of a 256-bit value.
     pub(super) fn extract_half(
         &mut self,
@@ -1804,9 +1814,14 @@ impl Selector<'_> {
         value: ValueId,
         upper: bool,
     ) -> Result<ValueId> {
+        let extract = if self.policy.features.contains(FeatureAVX2) {
+            VEXTRACTI128rri
+        } else {
+            VEXTRACTF128rri
+        };
         let input = self.vector_input(value);
         let built = self.build(
-            MachineBuilder::new(VEXTRACTI128rri, block)
+            MachineBuilder::new(extract, block)
                 .reg("src1", input)
                 .imm("src2", i128::from(upper)),
         )?;
@@ -2311,7 +2326,7 @@ impl Selector<'_> {
             };
             let second = self.vector_input(half);
             let put = self.build(
-                MachineBuilder::new(VINSERTI128rri, block)
+                MachineBuilder::new(self.insert_half(), block)
                     .reg("src1", first)
                     .reg("src2", second)
                     .imm("src3", i128::from(upper)),
@@ -2423,7 +2438,7 @@ impl Selector<'_> {
         built?;
         let (low, high) = (self.vector_input(halves[0]), self.vector_input(halves[1]));
         let put = self.build(
-            MachineBuilder::new(VINSERTI128rri, block)
+            MachineBuilder::new(self.insert_half(), block)
                 .reg("src1", low)
                 .reg("src2", high)
                 .imm("src3", 1),

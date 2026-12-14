@@ -4,7 +4,7 @@ use super::features::{FeatureAVX2, FeatureAVX512, FeatureVLX, Features};
 use super::shuffle_plan::{Plan, cost as plan_cost, lane_splat, plan_shuffle, price as plan_price};
 use super::vector_actions::{X86VectorLegalization, mask_compare, native_intrinsic};
 use super::vector_policy::{X86VectorPolicy, element_bits, lane_only};
-use super::vector_zmm::{misfit, target_intrinsic_bits, widest_bits};
+use super::vector_zmm::{intrinsic_needs, misfit, target_intrinsic_bits, widest_bits};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::masked_memory::{MaskedKind, masked_kind};
 use crate::isel::rewrite::{RewriteContext, matchers};
@@ -326,6 +326,46 @@ pub(super) fn ymm_operation(
             || column_lanes(cx, operation, 256).is_some();
     }
     matches!(name, GenericOp::InsertElement | GenericOp::ExtractElement)
+}
+
+/// Whether `operation` has a selection for YMM pieces with AVX but not AVX2, whose YMM instructions
+/// work on floating-point lanes only, besides memory accesses, moves and what takes halves apart or
+/// joins them.
+pub(super) fn avx_operation(
+    cx: &RewriteContext<'_, ()>,
+    operation: OperationId,
+    features: &Features,
+) -> bool {
+    let opcode = cx.context.opcode(operation);
+    if is_constant_operation(opcode) {
+        return true;
+    }
+    let floating = || {
+        vector_types(cx, operation).iter().all(|ty| {
+            vector(ty).is_some_and(|(_, e)| matches!(e, LlvmType::Float | LlvmType::Double))
+        })
+    };
+    match GenericOp::from_id(opcode) {
+        Some(GenericOp::Load | GenericOp::Store | GenericOp::Freeze) => true,
+        Some(
+            GenericOp::Fadd | GenericOp::Fsub | GenericOp::Fmul | GenericOp::Fdiv | GenericOp::Fneg,
+        ) => floating(),
+        Some(GenericOp::ExtractElement | GenericOp::Bitcast) => {
+            ymm_operation(cx, operation, features)
+        }
+        Some(GenericOp::Fpext | GenericOp::Fptrunc | GenericOp::Sitofp | GenericOp::Fptosi) => {
+            ymm_conversion(cx, operation, features)
+        }
+        Some(GenericOp::BuiltinCall) => {
+            let target = cx.callee_name(operation).unwrap_or_default();
+            let stem = target.strip_prefix("llvm.").unwrap_or(&target);
+            intrinsic_needs(cx, operation, features) == 256
+                || (floating()
+                    && matches!(stem.split('.').next(), Some("sqrt" | "fabs"))
+                    && ymm_operation(cx, operation, features))
+        }
+        _ => false,
+    }
 }
 
 pub(super) fn vector_types(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Vec<LlvmType> {

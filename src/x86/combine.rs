@@ -642,15 +642,17 @@ fn whole_operand(cx: &Context, operation: OperationId, number: usize) -> bool {
         .is_some_and(|c| c.class == CLS_VR256 && c.subregister.is_none() && c.outer.is_none())
 }
 
-/// `vextracti128 $0` copies the low half of a YMM register out; the instructions that read the
-/// copy read it in place. `vinserti128 $0` puts an XMM value into a zeroed YMM register; a VEX
+/// `vextracti128 $0`, or `vextractf128 $0` without AVX2, copies the low half of a YMM register out;
+/// the instructions that read the copy read it in place. `vinserti128 $0` puts an XMM value into a zeroed YMM register; a VEX
 /// instruction that computes the value zeroes the upper half anyway, so its result becomes the
 /// 256-bit value.
 fn combine_low_half(cx: &mut Context, operation: OperationId) {
     let Some(opcode) = opcode_of(cx, operation) else {
         return;
     };
-    if opcode == VEXTRACTI128rri && int_property(cx, operation, "src2") == Some(0) {
+    if [VEXTRACTI128rri, VEXTRACTF128rri].contains(&opcode)
+        && int_property(cx, operation, "src2") == Some(0)
+    {
         let source = operand_value(cx, operation, 0);
         for use_ in cx.value(result(cx, operation, 0)).uses().to_vec() {
             if reads_low_half(cx, use_) {

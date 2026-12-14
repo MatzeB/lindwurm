@@ -368,7 +368,7 @@ impl Selector<'_> {
             // it replaces.
             let (first, second) = (self.vector_input(a), self.vector_input(b));
             let both = self.build(
-                MachineBuilder::new(VINSERTI128rri, block)
+                MachineBuilder::new(self.insert_half(), block)
                     .reg("src1", first)
                     .imm("src3", 1)
                     .reg("src2", second),

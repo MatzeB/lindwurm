@@ -1,7 +1,7 @@
 //! 512-bit (ZMM) pieces for vector legalization with AVX-512 (Python's `_component_policy()`,
 //! `_zmm_operation()`, `_target_intrinsic_bits()` and `narrow_target_intrinsics()` in
 //! `x86/isel/vector_legalize.py`).
-use super::features::{FeatureAVX, FeatureBWI, FeatureDQI, Features};
+use super::features::{FeatureAVX, FeatureAVX2, FeatureBWI, FeatureDQI, Features};
 use super::integer_multiply::{narrow_word_intrinsic, pmadd_lanes};
 use super::select::gather::{gather_wide_index, gather_zmm_legal};
 use super::vector_actions::{
@@ -13,7 +13,8 @@ use super::vector_policy::{
     zmm_zero_upper,
 };
 use super::vector_ymm::{
-    abi_boundary, cost, shuffle_plans, touches_wide_abi_vector, vector_types, ymm_operation,
+    abi_boundary, avx_operation, cost, shuffle_plans, touches_wide_abi_vector, vector_types,
+    ymm_operation,
 };
 use super::wide_intrinsics::{
     is_wide_intrinsic, narrowest_simd_form, split_wide_intrinsic, splits_to_generic,
@@ -471,6 +472,12 @@ pub(super) fn misfit(
         return false;
     }
     let ymm = X86VectorLegalization::new(features, X86VectorPolicy::YMM);
+    if !features.contains(FeatureAVX2) {
+        let has_form = avx_operation(cx, operation, features)
+            || abi_boundary(cx, operation)
+            || rejects(&ymm, cx, operation);
+        return !has_form;
+    }
     let has_form = ymm_operation(cx, operation, features)
         || policy.narrow_zmm && abi_boundary(cx, operation)
         || ymm.narrow_lanes(cx, operation).is_some()
@@ -482,7 +489,7 @@ pub(super) fn misfit(
 /// `operation` for; 0 for any other operation. One that moves lanes across the register, as
 /// `vpermt2ps` and `vcompressps` do, needs its whole vectors, and so does one whose form of half
 /// the width the target does not have.
-fn intrinsic_needs(
+pub(super) fn intrinsic_needs(
     cx: &RewriteContext<'_, ()>,
     operation: OperationId,
     features: &Features,
