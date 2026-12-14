@@ -459,7 +459,7 @@ pub fn decide_calling_conv_full(
             stack = (stack + size + 7) & -8;
             continue;
         }
-        // Vector legalization gives a mask this type (`promote_boundary_masks()` in
+        // Vector legalization gives a mask this type (`promote_boundary_vectors()` in
         // `x86/vector_legalize.rs`).
         let promoted = promoted_mask(parameter);
         for member in aggregate_members(promoted.as_ref().unwrap_or(parameter))? {

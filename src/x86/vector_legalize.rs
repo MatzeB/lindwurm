@@ -5,9 +5,9 @@ use super::integer_minmax::{expands_abs, expands_minmax, packed_minmax};
 use super::policy::X86Policy;
 use super::vector_actions::X86VectorLegalization;
 use super::vector_masks::X86MaskTarget;
-use super::vector_policy::{TypeAction, X86VectorPolicy};
+use super::vector_policy::{TypeAction, X86VectorPolicy, element_bits, lane_only, legal_bits};
 use crate::hash::HashSet;
-use crate::ir::{OperationId, ValueId};
+use crate::ir::{BlockId, OperationId, ValueId};
 use crate::isel::calls::build_call_properties;
 use crate::isel::generic_build::{ResultType, build};
 use crate::isel::generic_build::{build_constant, build_iconst, build_poison};
@@ -269,9 +269,11 @@ fn add_vector_mask(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> b
     true
 }
 
-/// The vector `value` crosses a function boundary in if it is a mask `<N x i1>` (`promoted_mask()`).
-/// 64 lanes do only with AVX-512BW, without which LLVM passes 64 scalars.
-fn boundary_mask(
+/// The vector `value` crosses a function boundary in if it is not its own: a mask `<N x i1>` as
+/// `promoted_mask()`, of which 64 lanes do only with AVX-512BW, without which LLVM passes 64
+/// scalars; a vector of up to 128 bits that no register holds as it is, as `<2 x i8>` or
+/// `<3 x float>`, as the low lanes of one that fills an XMM register, as LLVM widens it.
+fn boundary_type(
     cx: &RewriteContext<'_, ()>,
     value: ValueId,
     policy: &X86Policy,
@@ -279,8 +281,27 @@ fn boundary_mask(
     if cx.context.value(value).ty == crate::mir::Type::State {
         return Ok(None);
     }
-    let promoted = super::abi::promoted_mask(&cx.value_type(value));
-    if matches!(promoted, Some(LlvmType::Vector { count: 64, .. }))
+    let ty = cx.value_type(value);
+    let Some(promoted) = super::abi::promoted_mask(&ty) else {
+        let LlvmType::Vector { count, element, .. } = &ty else {
+            return Ok(None);
+        };
+        if **element == LlvmType::Integer(1) || lane_only(&ty) {
+            return Ok(None);
+        }
+        let bits = element_bits(&ty);
+        let size = u64::from(bits) * count;
+        // One lane is refused: LLVM passes it as its scalar.
+        if size > 128 || legal_bits(size as u32, false, false) || *count == 1 {
+            return Ok(None);
+        }
+        return Ok(Some(LlvmType::Vector {
+            count: u64::from(128 / bits),
+            scalable: false,
+            element: element.clone(),
+        }));
+    };
+    if matches!(promoted, LlvmType::Vector { count: 64, .. })
         && !(policy.features.contains(super::features::FeatureBWI)
             && super::vector_policy::zmm_registers(policy))
     {
@@ -289,45 +310,151 @@ fn boundary_mask(
                 .into(),
         );
     }
-    Ok(promoted)
+    Ok(Some(promoted))
 }
 
-/// Retype the mask `value`, an argument or the result of a call in `block`, to the lanes it arrives
-/// in, of which its users read the lowest bits.
-fn receive_mask(
+/// The low `lanes` lanes of `value` in a vector of `count`.
+fn low_lanes(
     cx: &mut RewriteContext<'_, ()>,
-    block: crate::ir::BlockId,
+    block: BlockId,
     value: ValueId,
-    promoted: &LlvmType,
+    lanes: u64,
+    count: u64,
+) -> ValueId {
+    let ty = cx.value_type(value);
+    let LlvmType::Vector { element, .. } = &ty else {
+        panic!("a vector")
+    };
+    let vector = |element: LlvmType| LlvmType::Vector {
+        count,
+        scalable: false,
+        element: Box::new(element),
+    };
+    let result_type = vector((**element).clone());
+    let indices: Vec<String> = (0..count)
+        .map(|i| {
+            if i < lanes {
+                format!("i32 {i}")
+            } else {
+                "i32 poison".into()
+            }
+        })
+        .collect();
+    let poison = build_poison(cx.context, cx.function, &ty);
+    let mask = build_constant(
+        cx.context,
+        cx.function,
+        &Const::Text(
+            vector(LlvmType::Integer(32)),
+            format!("<{}>", indices.join(", ")),
+        ),
+    );
+    cx.build_value(
+        block,
+        GenericOp::ShuffleVector,
+        &result_type,
+        &[value, poison, mask],
+        Plain,
+    )
+}
+
+fn is_mask(ty: &LlvmType) -> bool {
+    matches!(ty, LlvmType::Vector { element, .. } if **element == LlvmType::Integer(1))
+}
+
+fn lanes_of(ty: &LlvmType) -> u64 {
+    let LlvmType::Vector { count, .. } = ty else {
+        panic!("a vector type")
+    };
+    *count
+}
+
+/// `value` as the vector it crosses a boundary in.
+fn send_vector(
+    cx: &mut RewriteContext<'_, ()>,
+    block: BlockId,
+    value: ValueId,
+    boundary: &LlvmType,
+) -> ValueId {
+    let ty = cx.value_type(value);
+    if is_mask(&ty) {
+        return cx.build_value(block, GenericOp::Sext, boundary, &[value], Cast::new());
+    }
+    low_lanes(cx, block, value, lanes_of(&ty), lanes_of(boundary))
+}
+
+/// Retype `value`, an argument or the result of a call in `block`, to the vector it arrives in, of
+/// which its users read the low lanes, and of a mask the lowest bits.
+fn receive_vector(
+    cx: &mut RewriteContext<'_, ()>,
+    block: BlockId,
+    value: ValueId,
+    boundary: &LlvmType,
 ) {
     let ty = cx.value_type(value);
     let uses = cx.context.value(value).uses().to_vec();
-    cx.context.set_value_type(value, promoted.result_type());
-    let mask = cx.build_value(block, GenericOp::Trunc, &ty, &[value], Cast::new());
+    cx.context.set_value_type(value, boundary.result_type());
+    let own = if is_mask(&ty) {
+        cx.build_value(block, GenericOp::Trunc, &ty, &[value], Cast::new())
+    } else {
+        low_lanes(cx, block, value, lanes_of(&ty), lanes_of(&ty))
+    };
     for use_ in uses {
-        cx.context.set_operand(use_, Some(mask));
+        cx.context.set_operand(use_, Some(own));
     }
 }
 
-/// Masks `<N x i1>` as arguments and results, of the function and of its calls, in the lanes the
-/// calling convention gives them. A sent mask is sign-extended, which is the comparison that makes
-/// most of them. What the function returns is on the edges into its exit block.
-fn promote_boundary_masks(
+/// `bitcast <16 x i1> %m to <2 x i8>`, or back, through the integer of the bits, which `pmovmskb`
+/// and its kin make.
+fn mask_bits_as_lanes(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
+    let source = matchers::data_inputs(cx.context, operation)[0];
+    let ty = cx.value_type(source);
+    let result = cx.value_type(cx.result(operation));
+    if !matches!(ty, LlvmType::Vector { .. }) || !matches!(result, LlvmType::Vector { .. }) {
+        return false;
+    }
+    let (mask, lanes) = if is_mask(&ty) {
+        (&ty, &result)
+    } else {
+        (&result, &ty)
+    };
+    let count = lanes_of(mask);
+    if !is_mask(mask) || is_mask(lanes) || lane_only(lanes) || ![8, 16, 32, 64].contains(&count) {
+        return false;
+    }
+    let block = cx.block_of(operation);
+    let bits = cx.build_value(
+        block,
+        GenericOp::Bitcast,
+        LlvmType::Integer(count as u32),
+        &[source],
+        Cast::new(),
+    );
+    let replacement = cx.build_value(block, GenericOp::Bitcast, &result, &[bits], Cast::new());
+    replace_pure(cx.context, operation, replacement);
+    true
+}
+
+/// Masks `<N x i1>` and short vectors as arguments and results, of the function and of its calls, in
+/// the lanes the calling convention gives them (`boundary_type()`). A sent mask is sign-extended,
+/// which is the comparison that makes most of them. What the function returns is on the edges into
+/// its exit block.
+fn promote_boundary_vectors(
     cx: &mut RewriteContext<'_, ()>,
     policy: &X86Policy,
 ) -> Result<bool, String> {
     let mut changed = false;
     let exit = cx.function.exit(cx.context).expect("an exit block");
     for result in cx.context.block(exit).arguments().to_vec() {
-        if let Some(promoted) = boundary_mask(cx, result, policy)? {
+        if let Some(promoted) = boundary_type(cx, result, policy)? {
             cx.context.set_value_type(result, promoted.result_type());
             changed = true;
         }
     }
     let entry = cx.function.entry(cx.context).expect("an entry block");
     for argument in cx.context.block(entry).arguments().to_vec() {
-        if let Some(promoted) = boundary_mask(cx, argument, policy)? {
-            receive_mask(cx, entry, argument, &promoted);
+        if let Some(promoted) = boundary_type(cx, argument, policy)? {
+            receive_vector(cx, entry, argument, &promoted);
             changed = true;
         }
     }
@@ -347,10 +474,9 @@ fn promote_boundary_masks(
             };
             for operand in sent {
                 let value = matchers::operand_value(cx.context, operand);
-                if let Some(promoted) = boundary_mask(cx, value, policy)? {
-                    let extended =
-                        cx.build_value(block, GenericOp::Sext, &promoted, &[value], Cast::new());
-                    cx.context.set_operand(operand, Some(extended));
+                if let Some(promoted) = boundary_type(cx, value, policy)? {
+                    let sent = send_vector(cx, block, value, &promoted);
+                    cx.context.set_operand(operand, Some(sent));
                     changed = true;
                 }
             }
@@ -358,14 +484,14 @@ fn promote_boundary_masks(
             let normal = invoke.then(|| cx.context.block(block).outgoing()[0]);
             let mut receiver = normal.map_or(block, |edge| cx.context.edge(edge).dest);
             for result in cx.context.operation(operation).results().to_vec() {
-                if let Some(promoted) = boundary_mask(cx, result, policy)? {
+                if let Some(promoted) = boundary_type(cx, result, policy)? {
                     if let Some(edge) = normal
                         && cx.context.block(receiver).incoming().len() > 1
                     {
                         receiver = super::passes::split_edge(cx.context, cx.function, edge);
                         build(cx.context, receiver, GenericOp::Br, &[], Branch::new());
                     }
-                    receive_mask(cx, receiver, result, &promoted);
+                    receive_vector(cx, receiver, result, &promoted);
                     changed = true;
                 }
             }
@@ -390,7 +516,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
         policy: policy.clone(),
     };
     cx.disambiguation = policy.disambiguation;
-    let mut changed = promote_boundary_masks(&mut cx, &policy)?;
+    let mut changed = promote_boundary_vectors(&mut cx, &policy)?;
     changed |= apply_rewrites(
         &rewrites_of(vec![
             crate::x86::lower_generic::rule_split_volatile_aggregate_store(),
@@ -443,6 +569,14 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     )?;
     changed |= apply_rewrites(
         &rewrites_of(super::zero_tests::zero_test_rules(&policy.features)),
+        &mut cx,
+        false,
+    )?;
+    changed |= apply_rewrites(
+        &rewrites_of(vec![
+            RewriteRule::new("R_MASK_BITS_AS_LANES", mask_bits_as_lanes)
+                .on_operations(&[GenericOp::Bitcast]),
+        ]),
         &mut cx,
         false,
     )?;
