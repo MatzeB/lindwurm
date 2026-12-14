@@ -235,3 +235,13 @@ define { i64, i64, i64, i64, <8 x float>, <5 x i16> } @give_mem_wide(ptr %p) {
   %x = load { i64, i64, i64, i64, <8 x float>, <5 x i16> }, ptr %p, align 16
   ret { i64, i64, i64, i64, <8 x float>, <5 x i16> } %x
 }
+
+define void @take_mem_pointers({ i64, i64, i64, i64, <3 x ptr>, <7 x ptr>, <1 x ptr> } %x, ptr %p) {
+  store { i64, i64, i64, i64, <3 x ptr>, <7 x ptr>, <1 x ptr> } %x, ptr %p, align 16
+  ret void
+}
+
+define { i64, i64, i64, i64, <3 x ptr>, <7 x ptr>, <1 x ptr> } @give_mem_pointers(ptr %p) {
+  %x = load { i64, i64, i64, i64, <3 x ptr>, <7 x ptr>, <1 x ptr> }, ptr %p, align 16
+  ret { i64, i64, i64, i64, <3 x ptr>, <7 x ptr>, <1 x ptr> } %x
+}

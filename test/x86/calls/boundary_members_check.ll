@@ -6,8 +6,8 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 target triple = "x86_64-unknown-linux-gnu"
 
 @failures = internal global i32 0
-@wanted = internal global [256 x i8] zeroinitializer, align 16
-@got = internal global [256 x i8] zeroinitializer, align 16
+@wanted = internal global [256 x i8] zeroinitializer, align 64
+@got = internal global [256 x i8] zeroinitializer, align 64
 
 declare i32 @puts(ptr)
 declare i32 @memcmp(ptr, ptr, i64)
@@ -467,6 +467,28 @@ define internal void @test_mem_wide() {
   ret void
 }
 
+declare void @take_mem_pointers({ i64, i64, i64, i64, <3 x ptr>, <7 x ptr>, <1 x ptr> }, ptr)
+declare { i64, i64, i64, i64, <3 x ptr>, <7 x ptr>, <1 x ptr> } @give_mem_pointers(ptr)
+@value_mem_pointers = internal global { i64, i64, i64, i64, <3 x ptr>, <7 x ptr>, <1 x ptr> } { i64 -3627993656693599897, i64 3687835878267001189, i64 9090220536709249208, i64 -4962100419917109874, <3 x ptr> <ptr inttoptr (i64 18254964120391204406 to ptr), ptr inttoptr (i64 14575033254955901532 to ptr), ptr inttoptr (i64 8711291595683002683 to ptr)>, <7 x ptr> <ptr inttoptr (i64 3572118683379122258 to ptr), ptr inttoptr (i64 11162844756621991460 to ptr), ptr inttoptr (i64 6350862140615568392 to ptr), ptr inttoptr (i64 14915405330450842441 to ptr), ptr inttoptr (i64 13339356320099245831 to ptr), ptr inttoptr (i64 6447499695184941036 to ptr), ptr inttoptr (i64 17976628407973899229 to ptr)>, <1 x ptr> <ptr inttoptr (i64 1485666276295100165 to ptr)> }, align 16
+@name_mem_pointers = private constant [13 x i8] c"mem_pointers\00"
+
+define internal void @test_mem_pointers() {
+  %x = load { i64, i64, i64, i64, <3 x ptr>, <7 x ptr>, <1 x ptr> }, ptr @value_mem_pointers, align 16
+  %c0 = call ptr @memset(ptr @wanted, i32 0, i64 256)
+  store { i64, i64, i64, i64, <3 x ptr>, <7 x ptr>, <1 x ptr> } %x, ptr @wanted, align 16
+  %c1 = call ptr @memset(ptr @got, i32 0, i64 256)
+  call void @take_mem_pointers({ i64, i64, i64, i64, <3 x ptr>, <7 x ptr>, <1 x ptr> } %x, ptr @got)
+  call void @check(ptr @name_mem_pointers)
+  %c2 = call ptr @memset(ptr @got, i32 0, i64 256)
+  %y = call { i64, i64, i64, i64, <3 x ptr>, <7 x ptr>, <1 x ptr> } @give_mem_pointers(ptr @value_mem_pointers)
+  store { i64, i64, i64, i64, <3 x ptr>, <7 x ptr>, <1 x ptr> } %y, ptr @got, align 16
+  call void @check(ptr @name_mem_pointers)
+  %c3 = call ptr @memset(ptr @got, i32 0, i64 256)
+  %z = call ptr @give_mem_pointers(ptr @got, ptr @value_mem_pointers)
+  call void @check(ptr @name_mem_pointers)
+  ret void
+}
+
 define internal void @check(ptr %name) {
   %order = call i32 @memcmp(ptr @wanted, ptr @got, i64 256)
   %ok = icmp eq i32 %order, 0
@@ -507,6 +529,7 @@ define i32 @main() {
   call void @test_mem_packed()
   call void @test_mem_last()
   call void @test_mem_wide()
+  call void @test_mem_pointers()
   %count = load i32, ptr @failures
   ret i32 %count
 }

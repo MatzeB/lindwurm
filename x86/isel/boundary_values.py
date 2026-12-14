@@ -54,6 +54,7 @@ from llvm_ir.constants import ConstantInt, ConstantVector, PoisonValue
 from llvm_ir.types import (
     FunctionType,
     IntegerType,
+    PointerType,
     StructType,
     Type,
     VectorType,
@@ -251,6 +252,8 @@ def _integer_from_pieces(
 
 def _piece_vector(piece: Type) -> VectorType:
     """The vector of 16 bytes with lanes of the type of a piece."""
+    if isinstance(piece, PointerType):
+        return VectorType(piece, 2)
     size = (
         piece.bits // 8
         if isinstance(piece, IntegerType)
