@@ -23,11 +23,25 @@ See doc/regalloc.md, "Stores into a filled slot".
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 
 from graph.dfs import postorder
-from ir.ir import Block, BlockEdge, Operation, Value, successor_blocks
+from graph.dominance import (
+    DominatorTree,
+    DomTreeNode,
+    compute_dominator_tree,
+    dominance_frontiers,
+)
+from ir.ir import (
+    Block,
+    BlockEdge,
+    Operation,
+    Value,
+    predecessor_blocks,
+    successor_blocks,
+)
 from ir.mutate import invalidate_operation, replace_uses_with
 from mir.arbitrary import is_arbitrary_instance
 from mir.mifunction import MIFunction
@@ -63,26 +77,37 @@ class _Event:
     transfer: Transfer
 
 
-# The slots at the end of a block not visited yet.
-_NOTHING: dict[StackObject, _Number] = {}
+type _SlotDefinition = Operation | _SlotJoin | StackObject
+
+
+@dataclass(slots=True, eq=False)
+class _SlotJoin:
+    """The contents of one slot where its reaching stores meet."""
+
+    block: Block
+    incoming: tuple[_SlotDefinition, ...] = field(default=(), repr=False)
+    number: _Number = field(default=_TOP, repr=False)
+
+
+@dataclass(slots=True)
+class _SlotSources:
+    # Each load or store reads the value of its reaching definition.
+    reaching: dict[Operation, _SlotDefinition] = field(default_factory=dict)
+    joins: dict[Block, list[_SlotJoin]] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
 class _Numbering:
     blocks: list[Block]
-    reachable: set[Block]
+    edges: dict[Block, list[BlockEdge]]
     events: dict[Block, list[_Event]]
     # The register block arguments that take what their edges pass.
     arguments: dict[Block, list[Value]]
-    # The slots whose contents a block needs from its predecessors.
-    needed: dict[Block, list[StackObject]]
+    slots: _SlotSources
     # The values a walk gives a number: results of moves and reloads, and
     # the arguments above. Any other value is its own number.
     tracked: set[Value]
     numbers: dict[Value, _Number] = field(default_factory=dict)
-    # Per block, what each slot holds at its top and at its end.
-    entries: dict[Block, dict[StackObject, _Number]] = field(default_factory=dict)
-    exits: dict[Block, dict[StackObject, _Number]] = field(default_factory=dict)
     # What a slot held in front of each store, and what the store writes.
     before: dict[Operation, _Number] = field(default_factory=dict)
     written: dict[Operation, _Number] = field(default_factory=dict)
@@ -182,51 +207,32 @@ def _join(
     return number
 
 
-def _entry_contents(
-    numbering: _Numbering, block: Block, edges: list[BlockEdge]
-) -> dict[StackObject, _Number]:
-    """What each slot `block` needs holds at its top. A function of many
-    branches passes most slots by most joins, so the edges are compared
-    before `_join()` is asked, which returns what they agree on."""
-    needed = numbering.needed.get(block, ())
-    if not needed:
-        return {}
-    old = numbering.entries.get(block, {})
-    passed = [numbering.exits.get(edge.source, _NOTHING) for edge in edges]
-    contents: dict[StackObject, _Number] = {}
-    for slot in needed:
-        if passed:
-            number = passed[0].get(slot, _TOP)
-            for other in passed:
-                if other.get(slot, _TOP) is not number:
-                    number = _join(
-                        numbering,
-                        block,
-                        _intern(numbering, ("entry", block, slot)),
-                        tuple(slots.get(slot, _TOP) for slots in passed),
-                    )
-                    break
-        else:
-            number = _intern(numbering, ("entry", block, slot))
-        if old.get(slot, _TOP) is not number:
-            numbering.changed = True
-        contents[slot] = number
-    return contents
+def _slot_number(numbering: _Numbering, definition: _SlotDefinition) -> _Number:
+    if isinstance(definition, Operation):
+        return numbering.written.get(definition, _TOP)
+    if isinstance(definition, _SlotJoin):
+        return definition.number
+    # A slot has its own initial value before any store.
+    return definition
 
 
 def _walk(numbering: _Numbering) -> None:
     """Number every tracked value and slot once, blocks in reverse postorder."""
     numbering.joins.clear()
     for block in numbering.blocks:
-        edges = [edge for edge in block.ins if edge.source in numbering.reachable]
+        edges = numbering.edges[block]
         for argument in numbering.arguments.get(block, ()):
             incoming = tuple(
                 _number(numbering, edge.operands[argument.number].value)
                 for edge in edges
             )
             _assign(numbering, argument, _join(numbering, block, argument, incoming))
-        contents = _entry_contents(numbering, block, edges)
-        numbering.entries[block] = dict(contents)
+        for join in numbering.slots.joins.get(block, ()):
+            incoming = tuple(_slot_number(numbering, item) for item in join.incoming)
+            number = _join(numbering, block, join, incoming)
+            if number is not join.number:
+                join.number = number
+                numbering.changed = True
         for event in numbering.events.get(block, ()):
             operation, transfer = event.operation, event.transfer
             if isinstance(transfer, Move):
@@ -242,25 +248,23 @@ def _walk(numbering: _Numbering) -> None:
                 for (_, result), number in zip(transfer.pairs, moved, strict=True):
                     _assign(numbering, operation.results[result], number)
             elif isinstance(transfer, SlotLoad):
-                slot = transfer.slot
-                assert isinstance(slot, StackObject)
+                definition = numbering.slots.reaching[operation]
                 _assign(
                     numbering,
                     operation.results[transfer.result],
-                    _low(numbering, contents[slot], transfer.bits),
+                    _low(numbering, _slot_number(numbering, definition), transfer.bits),
                 )
             else:
-                slot = transfer.slot
-                assert isinstance(slot, StackObject)
+                definition = numbering.slots.reaching[operation]
                 number = _low(
                     numbering,
                     _number(numbering, operation.operands[transfer.operand].value),
                     transfer.bits,
                 )
-                numbering.before[operation] = contents.get(slot, _TOP)
+                numbering.before[operation] = _slot_number(numbering, definition)
+                if numbering.written.get(operation, _TOP) is not number:
+                    numbering.changed = True
                 numbering.written[operation] = number
-                contents[slot] = number
-        numbering.exits[block] = contents
 
 
 def _candidates(
@@ -303,41 +307,137 @@ def _candidates(
     return events, candidates
 
 
-def _needed_slots(
+@dataclass(slots=True)
+class _SlotAccesses:
+    stores: dict[Block, Operation] = field(default_factory=dict)
+    reads_at_entry: list[tuple[Block, Operation]] = field(default_factory=list)
+
+
+def _frontier_closure(
+    stores: dict[Block, Operation], frontiers: dict[Block, dict[Block, None]]
+) -> set[Block]:
+    pending = list(stores)
+    joins: set[Block] = set()
+    while pending:
+        for join in frontiers[pending.pop()]:
+            if join not in joins:
+                joins.add(join)
+                if join not in stores:
+                    pending.append(join)
+    return joins
+
+
+@dataclass(slots=True)
+class _DefinitionRanges:
+    """The innermost defining subtree at each change of dominator preorder."""
+
+    positions: list[int]
+    blocks: list[Block | None]
+
+    def at(self, info: DomTreeNode[Block] | None) -> Block | None:
+        if info is None:
+            return None
+        return self.blocks[bisect_right(self.positions, info.pre) - 1]
+
+
+def _definition_ranges(
+    tree: DominatorTree[Block], stores: dict[Block, Operation], joins: set[Block]
+) -> _DefinitionRanges:
+    # Each definition's subtree covers one interval. At its end the nearest
+    # enclosing definition resumes, without walking or storing the blocks in
+    # between. The append order also resolves coincident interval boundaries.
+    nodes = sorted(
+        (tree.nodes[block] for block in stores.keys() | joins),
+        key=lambda node: node.pre,
+    )
+    positions = [-1]
+    blocks: list[Block | None] = [None]
+    enclosing: list[DomTreeNode[Block]] = []
+    for node in nodes:
+        while enclosing and enclosing[-1].last < node.pre:
+            positions.append(enclosing.pop().last + 1)
+            blocks.append(enclosing[-1].node if enclosing else None)
+        positions.append(node.pre)
+        blocks.append(node.node)
+        enclosing.append(node)
+    while enclosing:
+        positions.append(enclosing.pop().last + 1)
+        blocks.append(enclosing[-1].node if enclosing else None)
+    return _DefinitionRanges(positions, blocks)
+
+
+@dataclass(slots=True)
+class _SlotResolver:
+    slot: StackObject
+    stores: dict[Block, Operation]
+    ranges: _DefinitionRanges
+    sources: _SlotSources
+    joins: dict[Block, _SlotJoin] = field(default_factory=dict)
+    pending: list[_SlotJoin] = field(default_factory=list)
+
+    def join(self, block: Block) -> _SlotJoin:
+        join = self.joins.get(block)
+        if join is None:
+            join = self.joins[block] = _SlotJoin(block)
+            self.sources.joins.setdefault(block, []).append(join)
+            self.pending.append(join)
+        return join
+
+    def at_exit(self, info: DomTreeNode[Block] | None) -> _SlotDefinition:
+        block = self.ranges.at(info)
+        if block is None:
+            return self.slot
+        store = self.stores.get(block)
+        return self.join(block) if store is None else store
+
+
+def _slot_sources(
     blocks: list[Block],
-    reachable: set[Block],
+    edges: dict[Block, list[BlockEdge]],
     events: dict[Block, list[_Event]],
-) -> dict[Block, list[StackObject]]:
-    """The slots each block reads or stores to before it has stored to them
-    itself, and those its successors need that it does not store to: what
-    it has to know of its predecessors' ends."""
-    stored: dict[Block, set[StackObject]] = {}
-    needed: dict[Block, dict[StackObject, None]] = {}
-    pending: list[tuple[Block, StackObject]] = []
+) -> _SlotSources:
+    """Resolve each access to a reaching store, live join or initial value."""
+    sources = _SlotSources()
+    accesses: dict[StackObject, _SlotAccesses] = {}
     for block in blocks:
-        written: set[StackObject] = set()
         for event in events.get(block, ()):
-            transfer = event.transfer
+            operation, transfer = event.operation, event.transfer
             if isinstance(transfer, Move):
                 continue
             slot = transfer.slot
             assert isinstance(slot, StackObject)
-            if slot not in written:
-                pending.append((block, slot))
+            slot_accesses = accesses.get(slot)
+            if slot_accesses is None:
+                slot_accesses = accesses[slot] = _SlotAccesses()
+            previous = slot_accesses.stores.get(block)
+            if previous is None:
+                slot_accesses.reads_at_entry.append((block, operation))
+            else:
+                sources.reaching[operation] = previous
             if isinstance(transfer, SlotStore):
-                written.add(slot)
-        stored[block] = written
-    while pending:
-        block, slot = pending.pop()
-        slots = needed.setdefault(block, {})
-        if slot in slots:
-            continue
-        slots[slot] = None
-        for edge in block.ins:
-            source = edge.source
-            if source in reachable and slot not in stored[source]:
-                pending.append((source, slot))
-    return {block: list(slots) for block, slots in needed.items()}
+                slot_accesses.stores[block] = operation
+
+    tree = compute_dominator_tree(blocks[0], predecessor_blocks, successor_blocks)
+    frontiers = dominance_frontiers(tree, predecessor_blocks)
+    for slot, slot_accesses in accesses.items():
+        stores = slot_accesses.stores
+        frontier = _frontier_closure(stores, frontiers)
+        resolver = _SlotResolver(
+            slot, stores, _definition_ranges(tree, stores, frontier), sources
+        )
+        for block, operation in slot_accesses.reads_at_entry:
+            sources.reaching[operation] = (
+                resolver.join(block)
+                if block in frontier
+                else resolver.at_exit(tree.nodes[block].idom)
+            )
+        # A join is only created when an access or another live join reads it.
+        while resolver.pending:
+            join = resolver.pending.pop()
+            join.incoming = tuple(
+                resolver.at_exit(tree.nodes[edge.source]) for edge in edges[join.block]
+            )
+    return sources
 
 
 def remove_filled_stores(
@@ -358,6 +458,10 @@ def remove_filled_stores(
     blocks = postorder((function.entry(),), successors=successor_blocks)
     blocks.reverse()
     reachable = set(blocks)
+    edges = {
+        block: [edge for edge in block.ins if edge.source in reachable]
+        for block in blocks
+    }
     tracked: set[Value] = set()
     for block in blocks:
         kept: list[_Event] = []
@@ -394,10 +498,10 @@ def remove_filled_stores(
             tracked.update(joined)
     numbering = _Numbering(
         blocks,
-        reachable,
+        edges,
         events,
         arguments,
-        _needed_slots(blocks, reachable, events),
+        _slot_sources(blocks, edges, events),
         tracked,
     )
     walks = 0

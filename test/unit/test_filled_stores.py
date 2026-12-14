@@ -149,6 +149,33 @@ def test_a_store_stays_when_one_path_stored_another_value() -> None:
     assert stores == ["x", "y", "x"]
 
 
+def test_a_dominating_store_resumes_beyond_one_subtree() -> None:
+    count, stores = _removed(
+        _ENTRY
+        + """\
+    %4:state = x.MOV64mr [stack] %3:state, %x:x.gr64
+    %5:x.eflags = x.TEST64rr %y:x.gr64, %y:x.gr64
+    x.JCC_1 [$x.not_equal] %5:x.eflags
+    > ^left %0
+    > ^right %0
+  ^left(%6:state):
+    %7:state = x.MOV64mr [stack] %3:state, %y:x.gr64
+    x.RET64 %6:state
+    > ^exit %6, %x
+  ^right(%8:state):
+    x.JMP_1
+    > ^done %8
+  ^done(%9:state):
+    %10:state = x.MOV64mr [stack] %3:state, %x:x.gr64
+    %11:state, %r:x.gr64[x.rax] = x.MOV64rm [stack] %3:state
+    x.RET64 %9:state
+    > ^exit %9, %r
+"""
+    )
+    assert count == 1
+    assert stores == ["x", "y"]
+
+
 def test_a_slot_holds_a_loop_argument_its_edges_all_stored() -> None:
     # The header's argument %a takes %x on entry and %b on the back edge;
     # the slot is filled with %x on entry, and with the new value where one

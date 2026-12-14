@@ -1732,7 +1732,11 @@ copy holds what its source holds, a reload what its slot holds, a block
 argument and a slot at the top of a block what their edges pass when those
 agree, and two of them in one block that receive the same on every edge
 hold the same. That last rule is what finds a slot holding a loop's
-argument. The numbering is optimistic around loops and repeats until
+argument. Slot contents use sparse definitions. Stores define the contents,
+and joins are placed at the iterated dominance frontier of the stores only
+where another access or join needs the contents. A load or store reads its
+reaching definition directly, including across blocks that just pass the
+contents through. The numbering is optimistic around loops and repeats until
 nothing changes; a slot nothing has stored to holds a value of its own, so
 a store that only repeats itself on the next round stays. A transfer of 32
 bits leaves the low half: an 8-byte store of a 32-bit copy is not a store
