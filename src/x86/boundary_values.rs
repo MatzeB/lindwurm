@@ -273,6 +273,7 @@ fn integer_from_pieces(
 /// The vector of 16 bytes with lanes of the type of a piece.
 fn piece_vector(piece: &LlvmType) -> LlvmType {
     let size = match piece {
+        LlvmType::Pointer { .. } => 8,
         LlvmType::Integer(bits) => u64::from(bits / 8),
         LlvmType::Half => 2,
         LlvmType::Float => 4,
