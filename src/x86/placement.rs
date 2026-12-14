@@ -227,6 +227,9 @@ struct DominatorPathMinimum<'a> {
     frequencies: &'a BlockFrequencyInfo<BlockId>,
     /// None where a frequency is NaN, which no order of comparisons of the walk reproduces.
     levels: std::cell::OnceCell<Option<Lifting>>,
+    /// By the preorder number of a block, the nearest one above it in the tree that runs less
+    /// often.
+    rarer: std::cell::OnceCell<Vec<Option<BlockId>>>,
 }
 
 /// By the preorder numbers of the tree: `up[k][v]`, the ancestor 2^k steps above `v`, and
@@ -245,7 +248,68 @@ impl<'a> DominatorPathMinimum<'a> {
             tree,
             frequencies,
             levels: std::cell::OnceCell::new(),
+            rarer: std::cell::OnceCell::new(),
         }
+    }
+
+    fn rarer_above(&self) -> Vec<Option<BlockId>> {
+        let tree = self.tree;
+        let mut rarer: Vec<Option<BlockId>> = Vec::with_capacity(tree.preorder.len());
+        for &block in &tree.preorder {
+            let own = self.frequencies.frequency(block);
+            let mut above = tree.immediate_dominator(block);
+            while let Some(at) = above
+                && self.frequencies.frequency(at) >= own
+            {
+                above = rarer[tree.node(at).pre];
+            }
+            rarer.push(above);
+        }
+        rarer
+    }
+
+    /// Move definitions that cost `cost` together up from `block` towards `top`, both exclusive,
+    /// along the one path between: each block that runs less often than what is below takes the
+    /// definition. The last to do so, if any, and its frequency.
+    fn climb(&self, block: BlockId, top: BlockId, mut cost: f64) -> (Option<BlockId>, f64) {
+        let tree = self.tree;
+        let rarer = self.rarer.get_or_init(|| self.rarer_above());
+        let last = tree.depth(top);
+        let start = cost;
+        let mut site = None;
+        let mut above = tree.immediate_dominator(block);
+        while let Some(at) = above
+            && tree.depth(at) > last
+        {
+            let own = self.frequencies.frequency(at);
+            above = if own < cost * (1.0 - SITE_TOLERANCE) {
+                site = Some(at);
+                cost = own;
+                tree.immediate_dominator(at)
+            } else {
+                // Those between run at least as often as `at`.
+                rarer[tree.node(at).pre]
+            };
+        }
+        if cfg!(debug_assertions) {
+            let walked = self.climb_each(block, top, start);
+            assert_eq!((site, cost), walked, "where the definitions climb to");
+        }
+        (site, cost)
+    }
+
+    /// `climb()` by a walk over every block.
+    fn climb_each(&self, block: BlockId, top: BlockId, mut cost: f64) -> (Option<BlockId>, f64) {
+        let mut site = None;
+        let mut above = self.tree.immediate_dominator(block);
+        while let Some(at) = above.filter(|&at| at != top) {
+            let own = self.frequencies.frequency(at);
+            if own < cost * (1.0 - SITE_TOLERANCE) {
+                (site, cost) = (Some(at), own);
+            }
+            above = self.tree.immediate_dominator(at);
+        }
+        (site, cost)
     }
 
     /// The least frequent block from `early` down to `late`, which it dominates, preferring the
@@ -1180,99 +1244,129 @@ const SITE_TOLERANCE: f64 = 1e-9;
 /// path below it holds the definition if it runs less often; a block where the paths to several
 /// definitions part holds one for all of them if it runs less often than they do together and no
 /// path from it avoids them all (`avoidable`).
+///
+/// Only the blocks with uses and those where paths part are looked at one by one; `path_minimum`
+/// knows what matters on the paths between them.
 fn constant_sites(
     cx: &Context,
     operation: OperationId,
     tree: &DominatorTree<BlockId>,
-    frequencies: &BlockFrequencyInfo<BlockId>,
+    path_minimum: &DominatorPathMinimum<'_>,
     budget: &mut i64,
 ) -> Vec<(BlockId, Uses)> {
     let early = cx.operation(operation).block.expect("a placed operation");
     let mut own: HashMap<BlockId, Uses> = HashMap::default();
-    let mut children: HashMap<BlockId, Vec<BlockId>> = HashMap::default();
-    let mut linked: HashSet<BlockId> = HashSet::default();
     for &result in cx.operation(operation).results() {
         for &use_ in cx.value(result).uses() {
-            let mut block = use_block(cx, use_);
+            let block = use_block(cx, use_);
             if !tree.is_reachable(block) {
                 return Vec::new();
             }
-            if let Some(uses) = own.get_mut(&block) {
-                uses.push(use_);
-                continue;
-            }
-            own.insert(block, vec![use_]);
-            while block != early && linked.insert(block) {
-                let parent = tree.immediate_dominator(block).expect("a dominator");
-                children.entry(parent).or_default().push(block);
-                block = parent;
-            }
+            own.entry(block).or_default().push(use_);
         }
     }
-    // Preorder, with the children as the dominator tree has them, whatever order the uses came
-    // in.
-    let mut order: Vec<BlockId> = Vec::new();
-    let mut stack = vec![early];
-    while let Some(block) = stack.pop() {
-        order.push(block);
-        if let Some(below) = children.get_mut(&block) {
-            below.sort_by_key(|child| std::cmp::Reverse(tree.node(*child).pre));
-            stack.extend(below.iter().copied());
-        }
-    }
+    let (order, children) = joined_paths(early, own.keys().copied(), tree);
+    let frequency = |block| path_minimum.frequencies.frequency(block);
     let mut cost: HashMap<BlockId, f64> = HashMap::default();
-    let mut holds: HashSet<BlockId> = HashSet::default();
-    for &block in order.iter().rev() {
-        let frequency = frequencies.frequency(block);
-        if own.contains_key(&block) {
-            cost.insert(block, frequency);
-            holds.insert(block);
-            continue;
-        }
-        let below = &children[&block];
+    // The highest block with a definition on the path from each block up to the next in `order`,
+    // itself included; none if its definitions are below.
+    let mut holder: HashMap<BlockId, Option<BlockId>> = HashMap::default();
+    for &(block, parent) in order.iter().rev() {
+        let below = children.get(&block).map_or(&[][..], |below| below);
         let copies = crate::graph::block_frequency::py_sum(below.iter().map(|child| cost[child]));
-        if frequency < copies * (1.0 - SITE_TOLERANCE)
-            && (below.len() == 1
-                || !avoidable(
-                    cx,
-                    block,
-                    &sites_below(block, &children, &holds),
-                    tree,
-                    budget,
-                ))
-        {
-            cost.insert(block, frequency);
-            holds.insert(block);
-        } else {
-            cost.insert(block, copies);
+        let held = own.contains_key(&block)
+            || (frequency(block) < copies * (1.0 - SITE_TOLERANCE)
+                && (below.len() == 1
+                    || !avoidable(
+                        cx,
+                        block,
+                        &sites_below(block, &children, &holder),
+                        tree,
+                        budget,
+                    )));
+        let mut site = held.then_some(block);
+        let mut total = if held { frequency(block) } else { copies };
+        if let Some(parent) = parent {
+            let (higher, cost) = path_minimum.climb(block, parent, total);
+            site = higher.or(site);
+            total = cost;
         }
+        cost.insert(block, total);
+        holder.insert(block, site);
     }
     let mut sites: Vec<(BlockId, Uses)> = Vec::new();
-    for &block in &order {
+    for &(block, _) in &order {
         // In preorder, what a site serves follows it directly.
         if let Some(last) = sites.last_mut()
             && tree.dominates(last.0, block)
         {
             last.1
                 .extend(own.get(&block).into_iter().flatten().copied());
-        } else if holds.contains(&block) {
-            sites.push((block, own.get(&block).cloned().unwrap_or_default()));
+        } else if let Some(site) = holder[&block] {
+            sites.push((site, own.get(&block).cloned().unwrap_or_default()));
         }
     }
     sites
+}
+
+/// Blocks in preorder, each with the next one above, and the children of each, last in preorder
+/// first.
+type JoinedPaths = (
+    Vec<(BlockId, Option<BlockId>)>,
+    HashMap<BlockId, Vec<BlockId>>,
+);
+
+/// The dominator tree's paths from `top` down to `ends`, as a tree of `top`, the ends and the
+/// blocks where paths part.
+fn joined_paths(
+    top: BlockId,
+    ends: impl Iterator<Item = BlockId>,
+    tree: &DominatorTree<BlockId>,
+) -> JoinedPaths {
+    let mut ends: Vec<BlockId> = ends.filter(|&end| end != top).collect();
+    ends.sort_unstable_by_key(|&end| tree.node(end).pre);
+    let mut parents: HashMap<BlockId, Option<BlockId>> = HashMap::default();
+    parents.insert(top, None);
+    // The path down to the last end so far.
+    let mut path = vec![top];
+    for block in ends {
+        let join = tree.nearest_common_dominator(path[path.len() - 1], block);
+        let depth = tree.depth(join);
+        let mut below = None;
+        while tree.depth(path[path.len() - 1]) > depth {
+            below = path.pop();
+        }
+        let above = path[path.len() - 1];
+        if above != join {
+            parents.insert(join, Some(above));
+            parents.insert(below.expect("a block below the join"), Some(join));
+            path.push(join);
+        }
+        parents.insert(block, Some(join));
+        path.push(block);
+    }
+    let mut order: Vec<(BlockId, Option<BlockId>)> = parents.into_iter().collect();
+    order.sort_unstable_by_key(|&(block, _)| tree.node(block).pre);
+    let mut children: HashMap<BlockId, Vec<BlockId>> = HashMap::default();
+    for &(block, parent) in order.iter().rev() {
+        if let Some(parent) = parent {
+            children.entry(parent).or_default().push(block);
+        }
+    }
+    (order, children)
 }
 
 /// The highest blocks below `top` that hold a definition.
 fn sites_below(
     top: BlockId,
     children: &HashMap<BlockId, Vec<BlockId>>,
-    holds: &HashSet<BlockId>,
+    holder: &HashMap<BlockId, Option<BlockId>>,
 ) -> Vec<BlockId> {
     let mut sites = Vec::new();
     let mut stack: Vec<BlockId> = children[&top].clone();
     while let Some(block) = stack.pop() {
-        if holds.contains(&block) {
-            sites.push(block);
+        if let Some(site) = holder[&block] {
+            sites.push(site);
         } else {
             stack.extend(children[&block].iter().copied());
         }
@@ -1542,7 +1636,7 @@ fn sink(
                     path_minimum.sink_below(early, late, unspillable)
                 };
                 if !unspillable && is_constant(cx, operation) {
-                    let sites = constant_sites(cx, operation, tree, frequencies, &mut site_budget);
+                    let sites = constant_sites(cx, operation, tree, path_minimum, &mut site_budget);
                     if sites.len() == 1 {
                         best = sites[0].0;
                     } else if !sites.is_empty()
