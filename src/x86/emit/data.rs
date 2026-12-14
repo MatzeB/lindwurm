@@ -629,7 +629,12 @@ impl<'a, 'o> DataWriter<'a, 'o> {
     fn scalar(&mut self, value: &Relocatable, types: &TypeTable, ty: &Type) -> Result<()> {
         let size = self.eval.layout.store_size(types, ty).map_err(ir_err)?;
         if !value.symbolic() {
-            self.integer(&value.offset, size);
+            // The bits above an odd width are zero: what loads it relies on it.
+            let bits = match ty {
+                Type::Integer(bits) => u64::from(*bits),
+                _ => 8 * size,
+            };
+            self.integer(&(&value.offset & ((BigInt::from(1) << bits) - 1)), size);
             return Ok(());
         }
         match directive_for(size) {
