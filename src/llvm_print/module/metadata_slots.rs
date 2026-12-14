@@ -150,6 +150,19 @@ impl MetadataSlots {
                 }
                 continue;
             }
+            // LLVM writes every expression where it is used, shared or not.
+            if !cyclic
+                && !node.distinct
+                && matches!(
+                    node.data,
+                    Some(MetadataNodeData::Specialized {
+                        kind: crate::llvm_ir::DebugNodeKind::Expression,
+                        ..
+                    })
+                )
+            {
+                continue;
+            }
             if cyclic && local.contains(&id) {
                 return Err(IrError::CrossFunction);
             }
