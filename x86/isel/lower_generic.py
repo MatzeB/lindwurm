@@ -187,6 +187,7 @@ from x86.isel.atomic_rewrites import (
 from x86.isel.packed_extracts import R_SHARED_PACKED_SIGNED_EXTRACTS
 from x86.isel.shuffle_rewrites import R_SHARED_YMM_INTERLEAVES
 from x86.isel.thread_local import thread_local_rule, thread_pointer_rule
+from x86.isel.vector import vector_register_bits
 from x86.isel.word_rewrites import R_TRUNCATED_FIELD, R_WIDEN_MASKED_RMW
 from x86.policy import X86Policy
 
@@ -2109,9 +2110,7 @@ def lower_x86_mir(function: MIFunction, policy: X86Policy) -> bool:
     sort_into_definition_order(function.blocks)
     changed = lower_dynamic_allocas(function)
     changed |= split_cmpxchg_arguments(function)
-    changed |= save_stack_around_invokes(
-        function, 256 if X86Feature.FeatureAVX in policy.features else 128
-    )
+    changed |= save_stack_around_invokes(function, vector_register_bits(policy))
     changed |= _fold_subtracted_constant_divisions(function)
     rewrite_policy = x86_rewrite_policy(policy)
     changed |= rewrite_generic_mir(

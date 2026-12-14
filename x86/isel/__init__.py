@@ -560,7 +560,7 @@ from .vector import (
     TRUNCATING_STORES,
     require_vector_features,
     vector_bits,
-    zmm_registers,
+    vector_register_bits,
 )
 
 
@@ -1458,15 +1458,6 @@ def _member_moves(typ: LLVMType) -> tuple[MIOperationName, MIOperationName]:
     return moves
 
 
-def _vector_register_bits(policy: X86Policy) -> int:
-    """The widest vector register the calling convention passes a vector in
-    for a function of these features: YMM with AVX, ZMM where 512-bit
-    vectors are legal in LLVM (x86/calling_convention.py)."""
-    if zmm_registers(policy):
-        return 512
-    return 256 if X86Feature.FeatureAVX in policy.features else 128
-
-
 def _incoming_slot(ctx: X86ISel, location: int, size: int, align: int) -> StackObject:
     """The incoming argument slot of `size` bytes at byte `location` of the
     caller's stack arguments, one object for every access."""
@@ -2349,7 +2340,7 @@ def _call_convention(
             # What a tail call forwarding our sret pointer returns in RAX.
             returns_sret=tail and sret_index(call_attributes) is not None,
             nest=nest_index(call_attributes),
-            vector_bits=_vector_register_bits(ctx.policy),
+            vector_bits=vector_register_bits(ctx.policy),
             convention=g.call_properties(llvm_call).calling_convention,
         )
     )
@@ -9582,7 +9573,7 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
         byval=memory_arguments(parameter_attributes, data_layout),
         returns_sret=sret is not None,
         nest=nest_index(parameter_attributes),
-        vector_bits=_vector_register_bits(policy),
+        vector_bits=vector_register_bits(policy),
         convention=declaration.calling_convention,
     )
     if not data_layout.little_endian or data_layout.pointer_size_bits() != 64:

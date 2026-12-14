@@ -37,6 +37,15 @@ from x86.isel.shuffle_plan import Plan, plan_shuffle
 from x86.policy import X86Policy
 
 
+def vector_register_bits(policy: X86Policy) -> int:
+    """The widest vector register the calling convention passes a vector in
+    for a function of these features: YMM with AVX, ZMM where 512-bit
+    vectors are legal in LLVM (x86/calling_convention.py)."""
+    if zmm_registers(policy):
+        return 512
+    return 256 if X86Feature.FeatureAVX in policy.features else 128
+
+
 def zmm_registers(policy: X86Policy) -> bool:
     """Whether vector legalization may give a graph ZMM pieces.
 
