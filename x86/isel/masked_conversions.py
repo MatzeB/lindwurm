@@ -157,7 +157,10 @@ def _rewrite(policy: X86Policy, _ctx: RewriteContext, call: Operation) -> bool:
     if g.int_constant(mask) == -1:
         return True
     converted = call.results[0]
-    select = g.operation(_select(call, converted, mask, passthru))
+    assert isinstance(source_type, VectorType)
+    select = g.operation(
+        _select(call, converted, mask, passthru, source_type.num_elements)
+    )
     replace_uses_with(converted, select.results[0])
     select.operands[1].set(converted)
     return True
@@ -232,8 +235,16 @@ def _extend(call: Operation) -> bool:
     return True
 
 
-def _select(call: Operation, value: Value, mask: Value, passthru: Value) -> Value:
-    """`value` where `mask` has a lane's bit set, `passthru` elsewhere."""
+def _select(
+    call: Operation,
+    value: Value,
+    mask: Value,
+    passthru: Value,
+    converted: int | None = None,
+) -> Value:
+    """`value` where `mask` has a lane's bit set, `passthru` elsewhere. Only
+    the low `converted` lanes are under the mask, where there are fewer than
+    lanes: those above, zero in `value`, are zero."""
     function = function_of(call)
     block = call.block
     result_type = g.value_type(value)
@@ -246,20 +257,29 @@ def _select(call: Operation, value: Value, mask: Value, passthru: Value) -> Valu
         (mask,),
         CastProperties(),
     )
-    if mask_type.bits != result_type.num_elements:
-        # An i8 mask of two or four lanes: its low bits.
+    count = result_type.num_elements
+    if converted is None or converted > count:
+        converted = count
+    if mask_type.bits != count or converted != count:
+        # An i8 mask of two or four lanes: its low bits. Above them, set.
+        bits = VectorType(IntegerType(1), mask_type.bits)
         lanes = build_value(
             block,
             I_ShuffleVector,
-            VectorType(IntegerType(1), result_type.num_elements),
+            VectorType(IntegerType(1), count),
             (
                 lanes,
-                build_poison(function, g.value_type(lanes)),
+                build_poison(function, bits)
+                if converted == count
+                else build_splat(function, bits, 1),
                 build_constant(
                     function,
                     ConstantVector(
-                        VectorType(_I32, result_type.num_elements),
-                        [ConstantInt(_I32, i) for i in range(result_type.num_elements)],
+                        VectorType(_I32, count),
+                        [
+                            ConstantInt(_I32, i if i < converted else mask_type.bits)
+                            for i in range(count)
+                        ],
                     ),
                 ),
             ),

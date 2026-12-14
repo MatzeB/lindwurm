@@ -20,7 +20,9 @@ addresses `getelementptr iS, ptr base, sext(index)`, S the scale in bits,
 which the masked memory rewrite keeps for the ZMM gather and isel/gather.py
 takes apart into base, index and scale again. Its name says the index (`d`,
 `q`) and data lanes (`i`, `q` integers, `s`, `d` floating-point) of 512
-bits for the wider of the two.
+bits for the wider of the two. Those of 128 and 256 bits are `gather3siv4.df`
+and its kin, named as the scatters are (x86/isel/scatter_intrinsics.py):
+their low lanes are gathered as for AVX2.
 """
 
 from __future__ import annotations
@@ -198,6 +200,10 @@ def _rewrite(policy: X86Policy, _ctx: RewriteContext, call: Operation) -> bool:
 
 
 _WIDE_NAME = re.compile(r"llvm\.x86\.avx512\.mask\.gather\.([dq])p([idsq])\.512")
+_NARROW_NAME = re.compile(
+    r"llvm\.x86\.avx512\.mask\.gather3(siv|div)([248])\.(df|di|sf|si)"
+)
+_NARROW_DATA = {"sf": "s", "si": "i", "df": "d", "di": "q"}
 _WIDE_DATA = {
     "i": IntegerType(32),
     "s": typ_float,
@@ -210,7 +216,7 @@ _I1 = IntegerType(1)
 def avx512_gather_intrinsic_rule(policy: X86Policy) -> RewriteRule[RewriteContext]:
     return RewriteRule(
         partial(_rewrite_wide, policy),
-        callee_prefixes=("llvm.x86.avx512.mask.gather.",),
+        callee_prefixes=("llvm.x86.avx512.mask.gather",),
     )
 
 
@@ -221,26 +227,41 @@ def _rewrite_wide(policy: X86Policy, _ctx: RewriteContext, call: Operation) -> b
     through: the masked memory rewrite keeps it for `vpgatherdd` and the
     others (isel/gather.py takes the addresses apart again)."""
     name = call.props(BuiltinCallProperties).callee_name
-    match = _WIDE_NAME.fullmatch(name)
-    if match is None:
+    if (match := _WIDE_NAME.fullmatch(name)) is not None:
+        index_letter, data_letter = match.groups()
+        element = _WIDE_DATA[data_letter]
+        index_bits = 32 if index_letter == "d" else 64
+        data_bits = 32 if data_letter in ("i", "s") else 64
+        bits = 512
+    elif (match := _NARROW_NAME.fullmatch(name)) is not None:
+        kind, count, data_letters = match.groups()
+        element = _WIDE_DATA[_NARROW_DATA[data_letters]]
+        index_bits = 32 if kind == "siv" else 64
+        data_bits = 32 if data_letters[0] == "s" else 64
+        bits = int(count) * data_bits
+        if bits not in (128, 256):
+            raise ValueError(f"Unknown gather intrinsic {name}")
+    else:
         raise ValueError(f"Unknown gather intrinsic {name}")
-    if X86Feature.FeatureAVX512 not in policy.features:
-        raise ValueError(f"{name} requires the avx512f target feature")
-    index_letter, data_letter = match.groups()
-    element = _WIDE_DATA[data_letter]
-    index_bits = 32 if index_letter == "d" else 64
-    data_bits = 32 if data_letter in ("i", "s") else 64
-    lanes = 512 // max(index_bits, data_bits)
+    needed, spelling = (
+        (X86Feature.FeatureAVX512, "avx512f")
+        if bits == 512
+        else (X86Feature.FeatureAVX512 | X86Feature.FeatureVLX, "avx512vl")
+    )
+    if needed not in policy.features:
+        raise ValueError(f"{name} requires the {spelling} target feature")
+    lanes = bits // max(index_bits, data_bits)
+    result_type = VectorType(element, max(lanes, 128 // data_bits))
     data = VectorType(element, lanes)
-    index_type = VectorType(IntegerType(index_bits), lanes)
+    index_type = VectorType(IntegerType(index_bits), max(lanes, 128 // index_bits))
     mask_type = VectorType(_I1, lanes)
     function_type = g.call_properties(call).function_type
     arguments = g.call_arguments(call)
     if (
-        function_type.return_type != data
+        function_type.return_type != result_type
         or function_type.variable_arguments
         or [g.value_type(argument) for argument in arguments]
-        != [data, PointerType(0), index_type, mask_type, _I32]
+        != [result_type, PointerType(0), index_type, mask_type, _I32]
     ):
         raise ValueError(f"Invalid signature for {name}")
     source, base, index, mask, scale_value = arguments
@@ -250,6 +271,8 @@ def _rewrite_wide(policy: X86Policy, _ctx: RewriteContext, call: Operation) -> b
     function = function_of(call)
     block = call.block
     i64 = IntegerType(64)
+    source = _low_lanes(call, source, lanes)
+    index = _low_lanes(call, index, lanes)
     if index_bits == 32:
         index = build_value(
             block, I_SExt, VectorType(i64, lanes), (index,), CastProperties()
@@ -283,6 +306,11 @@ def _rewrite_wide(policy: X86Policy, _ctx: RewriteContext, call: Operation) -> b
     )
     if state is not None:
         replace_uses_with(state_result(call), gather.add_result(type_state))
-    replace_uses_with(call.results[0], gather.results[0])
+    value = gather.results[0]
+    if data != result_type:
+        # The lanes above the gathered ones are zero.
+        zeros = build_constant(function, ConstantAggregateZero(data))
+        value = _shuffle(call, value, zeros, list(range(result_type.num_elements)))
+    replace_uses_with(call.results[0], value)
     invalidate_operation(call)
     return True

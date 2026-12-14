@@ -1185,24 +1185,35 @@ its graph takes into those of their width, and the choice of the pieces
 counts a PMADDWD of ZMM registers as one YMM graphs can split. A graph
 with a target intrinsic of 512 bits that may take ZMM pieces takes them
 whatever they cost, one with one of 256 bits YMM pieces, so that only a
-graph that cannot narrows its intrinsics (but see "Graphs that need ZMM
+graph that cannot narrows its intrinsics (but see "Graphs that need wide
 registers"). PAQ8p's `Mixer::p` so takes
 `vpmaddwd` of ZMM registers on Zen 4, and two of YMM registers where the
 CPU prefers them.
 
-### Graphs that need ZMM registers
+### Graphs that need wide registers
 
-Some graphs only ZMM pieces can hold: one with a 512-bit vector as an
-argument or result of the function or of a call, which lives in a ZMM
-register, and one with a target intrinsic of 512 bits that has no narrower
-form, as `vpermt2ps` and `vcompressps`, which move lanes across the whole
-register (`_whole_zmm_intrinsic()`). Such a graph takes them whatever they
-cost and also where one of its other operations has no ZMM form: that
-operation then works on chunks (`narrow_lanes()`), of 256 bits where it
-has a YMM form, else of 128 bits, which `vextracti64x4` and
-`vextracti32x4` take out of the register and their insertions put
-together, as LLVM's lowering splits such an operation. A shuffle without a
-ZMM form works on 128-bit chunks, since it moves lanes between halves.
+Some graphs cannot do with narrow pieces (`_needed_bits()`): those with a
+vector as an argument or result of the function or of a call that lives in
+one YMM or ZMM register, and those with a target intrinsic that needs its
+whole vector (`_intrinsic_needs()`), because it moves lanes across the
+register, as `vpermt2ps` and `vcompressps` do, or because the target has no
+form of half the width. A new target intrinsic needs the width of its widest
+vector unless `_intrinsic_needs()` says that it splits. So an intrinsic the
+target supports never meets pieces it has no form for, whatever surrounds
+it; what surrounds it has to fit instead:
+
+- An operation without a form at that width works on chunks where it can
+  (`narrow_lanes()`), of 256 bits where it has a YMM form, else of 128 bits,
+  which `vextracti64x4` and `vextracti32x4` take out of the register and
+  their insertions put together, as LLVM's lowering splits such an
+  operation. A shuffle without a ZMM form works on 128-bit chunks, since it
+  moves lanes between halves.
+- The others, and those that would go lane by lane at this width but not at
+  a narrower one, leave the graph (`cut_misfits()`): they become graphs of
+  their own, with the operations that they alone connect to it, and choose
+  their pieces freely. doc/vector_legalization.md, "Cutting a graph", has
+  the method.
+
 Without such a need, one operation that has no ZMM form still keeps its
 graph to YMM pieces.
 
@@ -1641,7 +1652,7 @@ Operations on legal types are legal where selection has a packed form
 | gathers | when native gathers are profitable, kept as `g.gather` and split into supported widths, including full ZMM forms; otherwise expanded before legalization (`rewrite_masked_memory()`) | |
 | scatters | AVX-512 constant masks with qword indices | variable masks and narrower indices |
 
-### Constant-mask scatters
+### Scatters
 
 Legal constant-mask scatters with several active lanes become `g.scatter`
 with a scalar base, a packed qword index, the stored vector and a state
@@ -1656,6 +1667,10 @@ and VL. The vector index is part of a VSIB address. The hardware clears the
 mask, so the opcode ties the mask input to its write-back result. Repeated
 and overlapping addresses retain the store order required by LLVM. BW is
 needed for the allocator's mask copies and spills.
+
+The scatter intrinsics of immintrin.h take a variable mask, dword or qword
+indices and dword or qword lanes (x86/isel/scatter_intrinsics.py). They stay
+calls through legalization, since `g.scatter` has constant masks only.
 
 Zen tuning scalarizes these scatters. Measurements on Zen 4 and Zen 5
 favor explicit lane extracts and stores in the hot loops where we tested

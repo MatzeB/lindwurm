@@ -2576,7 +2576,7 @@ _MASK_UNPACK = {
 }
 
 
-def _mask_register(ctx: X86ISel, block: Block, value: Value) -> Value:
+def mask_register(ctx: X86ISel, block: Block, value: Value) -> Value:
     """The mask register with the sign bit of each lane of the
     vector `value`: that of the compare whose mask `value` is, made in the
     mask register directly, a constant's bits through a general register
@@ -2681,7 +2681,7 @@ def _mask_bits(ctx: X86ISel, block: Block, call: Operation) -> Value:
     name = call.props(BuiltinCallProperties).callee_name
     (value,) = g.call_arguments(call)
     _width, bits = MASK_BITS[name]
-    mask = _mask_register(ctx, block, value)
+    mask = mask_register(ctx, block, value)
     move = {8: ins.I_KMOVBrk, 16: ins.I_KMOVWrk, 64: ins.I_KMOVQrk}[bits]
     return isel._register_move(ctx, block, move, mask)
 
@@ -4228,7 +4228,7 @@ def zero_test_flags(ctx: X86ISel, block: Block, value: Value) -> Value | None:
     ):
         # The sign bits of a 512-bit mask: `kortest` of its mask register.
         (vector,) = g.call_arguments(g.operation(value))
-        mask = _mask_register(ctx, block, vector)
+        mask = mask_register(ctx, block, vector)
         _width, bits = MASK_BITS[name]
         op = {8: ins.I_KORTESTBkk, 16: ins.I_KORTESTWkk, 64: ins.I_KORTESTQkk}[bits]
         operation = new_mi_operation(op, block)
@@ -4750,7 +4750,7 @@ def _masked_memory_evex(
 ) -> tuple[Value, Value | None]:
     """A masked load or store under EVEX: `vmovups`/`vmovupd`, for byte
     and word lanes `vmovdqu8`/`vmovdqu16`, under the mask register of the
-    mask (`_mask_register()`) as write mask, which
+    mask (`mask_register()`) as write mask, which
     leaves the memory of inactive lanes alone and does not fault on it, as
     `vmaskmov*` of 256 bits; a load zeroes those lanes, or keeps the
     pass-through's where it has one that is neither zero nor undefined."""
@@ -4758,7 +4758,7 @@ def _masked_memory_evex(
     store, merge, zero = _MASKED_EVEX_MOVES[
         element_bits(typ), max(128, vector_bits(typ))
     ]
-    register = _mask_register(ctx, block, mask)
+    register = mask_register(ctx, block, mask)
     if stored is not None:
         op = store
         operation = new_mi_operation(op, block)
@@ -4867,7 +4867,7 @@ def select_compress_expand(
     typ = parts.typ
     assert compress_expand_legal(parts, ctx.policy.features)
     block = isel_parent(ctx, call)
-    register = _mask_register(ctx, block, parts.mask)
+    register = mask_register(ctx, block, parts.mask)
     if (
         parts.pointer is not None
         and not parts.expand
@@ -4920,15 +4920,17 @@ def select_compress_expand(
 
 def select_truncating_store(ctx: X86ISel, call: Operation, name: str) -> Value:
     """The `TRUNCATING_STORES` intrinsic `name`: `vpmovdb`, `vpmovsdb`,
-    ... of the 512-bit data to memory under the mask register of the
+    ... of the data to memory under the mask register of the
     integer mask, unmasked where the mask is constant with every lane's bit
     set, as LLVM. The state after the store."""
-    wide, narrow, saturation = TRUNCATING_STORES[name]
-    lanes = 512 // wide
+    wide, narrow, saturation, size = TRUNCATING_STORES[name]
+    lanes = size // wide
     if wide == 16 and X86Feature.FeatureBWI not in ctx.policy.features:
         raise ValueError(f"{name} requires the avx512bw target feature")
     if X86Feature.FeatureAVX512 not in ctx.policy.features:
         raise ValueError(f"{name} requires the avx512f target feature")
+    if size < 512 and X86Feature.FeatureVLX not in ctx.policy.features:
+        raise ValueError(f"{name} requires the avx512vl target feature")
     pointer, data, mask = g.call_arguments(call)
     function_type = g.call_properties(call).function_type
     if function_type.variable_arguments or tuple(function_type.parameter_types) != (
@@ -4944,7 +4946,8 @@ def select_truncating_store(ctx: X86ISel, call: Operation, name: str) -> Value:
     letter = {8: "B", 16: "W", 32: "D", 64: "Q"}
     op = getattr(
         ins,
-        f"I_VPMOV{saturation}{letter[wide]}{letter[narrow]}Z"
+        f"I_VPMOV{saturation}{letter[wide]}{letter[narrow]}"
+        + {128: "Z128", 256: "Z256", 512: "Z"}[size]
         + ("mr" if whole else "mrk"),
     )
     register = None if whole else _integer_mask(ctx, block, mask, lanes)

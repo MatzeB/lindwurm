@@ -269,6 +269,34 @@ a constant lane loads the lanes one by one, as a split load does
 (`_extract()`) and LLVM's `scalarizeExtractedVectorLoad()` does, so the
 lanes of a loaded vector need no extracts either.
 
+### Cutting a graph
+
+One decision per graph fails where two operations of a graph contradict each
+other: a target intrinsic that exists for 512 bits only, and a byte shift
+that has no form of 512 bits. Either choice of pieces leaves one of them
+without code. LLVM's type legalizer has no such conflict, since each value
+has its type's registers, and an operation without a form at that width
+takes its operands apart and joins its results by itself.
+
+`cut_graph()` (isel/vector_cuts.py) does that for a group of operations at
+once. A vector that crosses into or out of the group is taken apart into
+vectors legal on both sides and put together on the other; the shuffles
+between the two, the bridges, belong to no graph, so nothing joins the two
+sides any longer, and both are legalized as if they had always been graphs
+of their own. Inside the group, values keep their pieces, which is why the
+group is as large as possible: the target cuts where the need ends, not
+around each operation.
+
+The target names the bridges (`VectorLegalizationPolicy.bridges`), and
+`vector_components()` leaves them out. Bridges are legal operations on legal
+types, and legalization does not touch them. A vector they read or make is
+one piece on either side, which the target has to keep in mind when it
+chooses pieces: a graph needs at least the width of its widest bridge
+operand.
+
+Vectors of `i1` and vectors whose lanes no register holds have no such
+pieces. The operations they connect stay on one side.
+
 ### Unrolling
 
 Which operations go lane by lane is decided per connected graph

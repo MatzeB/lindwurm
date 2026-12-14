@@ -41,6 +41,7 @@ from isel.expand import (
     expand_infinity_compare,
     expand_integer_intrinsic,
     expand_is_fpclass,
+    expand_is_fpclass_f80,
     expand_minmax,
     expand_narrow_umul_overflow,
     expand_non_native_funnel_shift,
@@ -729,6 +730,11 @@ R_EXPAND_OVERFLOW = RewriteRule(
         f"llvm.{kind}.with.overflow."
         for kind in ("sadd", "uadd", "ssub", "usub", "smul", "umul")
     ),
+)
+# Before wide integers are lowered: its tests read parts of an i80.
+R_EXPAND_IS_FPCLASS_F80 = RewriteRule(
+    partial(_expand_intrinsic, expand=expand_is_fpclass_f80),
+    callees=("llvm.is.fpclass.f80",),
 )
 R_EXPAND_IS_FPCLASS = RewriteRule(
     partial(_expand_intrinsic, expand=expand_is_fpclass),

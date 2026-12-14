@@ -12,6 +12,7 @@ from functools import partial
 from math import prod
 from typing import cast
 
+from graph.disjoint_sets import DisjointSets
 from ir.ir import Block, Operand, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
@@ -51,6 +52,7 @@ from isel.rewrite import RewriteContext, RewriteRule, apply_rewrites, rewrites_o
 from isel.rewrite_utils import append_operation, declare_function, replace_pure
 from isel.shuffle_chains import R_COMPOSE_SHUFFLE_CHAINS
 from isel.truncated_lanes import R_EXTRACT_TRUNCATED_LANE
+from isel.vector_cuts import GraphCuts, cut_graph
 from isel.vector_intrinsics import VECTOR_INTRINSIC_RULES
 from isel.vector_legalize import (
     OperationAction,
@@ -61,6 +63,7 @@ from isel.vector_legalize import (
     lane_intrinsic,
     legalize_vectors,
     rejects,
+    shared_vector,
     vector_components,
 )
 from isel.vector_masks import MaskTarget, extend_mask_arguments, lower_vector_masks
@@ -119,6 +122,11 @@ from x86.isel.integer_multiply import (
 from x86.isel.integer_saturation import expands_saturation, saturation_opcode
 from x86.isel.lower_generic import R_SPLIT_VOLATILE_AGGREGATE_STORE, expand_round
 from x86.isel.memops import has_narrow_masked_moves
+from x86.isel.scatter_intrinsics import (
+    MASK_INDEX,
+    require_scatters,
+    scatter_intrinsic,
+)
 from x86.isel.shuffle_plan import Plan, lane_splat, plan_shuffle
 from x86.isel.shuffle_plan import cost as shuffle_cost
 from x86.isel.shuffle_plan import price as shuffle_price
@@ -150,9 +158,11 @@ from x86.isel.vector_shifts import (
 )
 from x86.isel.wide_intrinsics import (
     WIDE_INTRINSICS,
+    narrowest_simd_form,
     split_lane_local_ymm,
     split_simd_intrinsic,
     split_wide_intrinsic,
+    splits_to_generic,
 )
 from x86.isel.zero_tests import zero_test_rules
 from x86.policy import X86Policy
@@ -426,8 +436,12 @@ class X86MaskTarget(MaskTarget):
         return next((m for m in made if m[1] in read), made[0] if made else None)
 
     def mask_argument(self, call: Operation) -> tuple[int, int] | None:
-        """Compress and expand (x86/isel/compress_expand.py) read their
-        mask in a mask register, from integer lanes of the data's width."""
+        """Compress and expand (x86/isel/compress_expand.py) and the scatter
+        intrinsics (x86/isel/scatter_intrinsics.py) read their mask in a mask
+        register, from integer lanes of the data's width, or of the index's
+        where that is wider."""
+        if (scatter := scatter_intrinsic(call)) is not None:
+            return MASK_INDEX, scatter.wide
         parts = compress_expand(call)
         if parts is None or not compress_expand_legal(parts, self.policy.features):
             return None
@@ -1079,7 +1093,8 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
             width, lanes = MASK_LANES[target]
             return width * lanes == 512 and _zmm_mask_lanes(width, features)
         if target in TRUNCATING_STORES:
-            return TRUNCATING_STORES[target][0] != 16 or has_bw
+            wide, *_, bits = TRUNCATING_STORES[target]
+            return bits == 512 and (wide != 16 or has_bw)
         if target in CARRYLESS_MULTIPLY:
             return CARRYLESS_MULTIPLY[target] == 512
         if target in TERNARY_LOGIC:
@@ -1364,6 +1379,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
 
     __slots__ = (
         "allow_zmm",
+        "cuts",
         "features",
         "narrow_zmm",
         "split_gather_lane_stores",
@@ -1380,6 +1396,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         allow_zmm: bool = False,
         narrow_zmm: bool = False,
         split_gather_lane_stores: bool = False,
+        cuts: GraphCuts | None = None,
     ) -> None:
         self.features = features
         # 256-bit pieces in YMM registers (`for_component()`).
@@ -1390,6 +1407,12 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         # With ZMM pieces, operations without a ZMM form work on chunks.
         self.narrow_zmm = narrow_zmm
         self.split_gather_lane_stores = split_gather_lane_stores
+        # Where `cut_misfits()` took graphs apart.
+        self.cuts = GraphCuts() if cuts is None else cuts
+
+    @property
+    def bridges(self) -> AbstractSet[Operation]:
+        return self.cuts.bridges
 
     def for_component(
         self, component: list[Operation], arguments: list[Value], layout: DataLayout
@@ -1808,58 +1831,28 @@ def _component_policy(
     512 bits or more has a ZMM form (`_zmm_operation()`) and those of 256
     bits could take YMM pieces, and that costs less (`_cost()`).
 
-    A graph that only ZMM pieces can hold takes them whatever they cost: one
-    with a vector of 512 bits at an ABI boundary, or a target intrinsic of
-    512 bits that does not split (`_whole_zmm_intrinsic()`). An operation
-    without a ZMM form then works on halves or quarters of its vectors
-    (`narrow_lanes()`)."""
-    chosen = _ymm_policy(policy, component, arguments, layout)
+    A graph that only ZMM pieces can hold takes them whatever they cost
+    (`_needed_bits()`). An operation without a ZMM form then works on halves
+    or quarters of its vectors (`narrow_lanes()`), or is in a graph of its
+    own by now (`cut_misfits()`)."""
+    needed = _needed_bits(policy, component, arguments)
+    if needed == 512:
+        return X86VectorLegalization(policy.features, zmm=True, narrow_zmm=True)
+    chosen = _ymm_policy(policy, component, layout, needed == 256)
     if policy.ymm or not policy.allow_zmm:
         return chosen
-    # A target intrinsic of 512 bits needs them, whatever they cost.
+    # A target intrinsic of 512 bits is better whole, whatever the rest costs.
     forced = _target_intrinsic_bits(component) >= 512
-    required = _touches_wide_abi_vector(component, arguments, 512) or any(
-        _whole_zmm_intrinsic(operation, policy.features) for operation in component
-    )
-    zmm = X86VectorLegalization(policy.features, zmm=True, narrow_zmm=required)
-    ymm = X86VectorLegalization(policy.features, ymm=True)
+    zmm = X86VectorLegalization(policy.features, zmm=True)
     wide = False
     for operation in component:
         for typ in _vector_types(operation):
             bits = element_bits(typ) * typ.num_elements
-            if bits % 512 and not _legal_bits(bits, ymm=True) and not required:
+            if bits % 512 and not _legal_bits(bits, ymm=True):
                 return chosen
-        widest = _widest_bits(operation)
-        if widest >= 512:
-            wide = True
-            if (
-                not _zmm_operation(operation, policy.features)
-                and not (
-                    required
-                    and (
-                        _abi_boundary(operation)
-                        or (
-                            operation.name is I_Gather
-                            and gather_zmm_legal(operation, policy.features)
-                        )
-                        # Only the sign extensions are rewritten. They
-                        # materialize their masks with chunk-local compares.
-                        or _mask_compare(operation, policy.features)
-                    )
-                )
-                and zmm.narrow_lanes(operation, layout) is None
-                and not rejects(zmm, operation, layout)
-            ):
-                return chosen
-        elif (
-            widest == 256
-            and not _ymm_operation(operation, policy.features)
-            and ymm.narrow_lanes(operation, layout) is None
-            and not rejects(ymm, operation, layout)
-        ):
+        wide = wide or _widest_bits(operation) >= 512
+        if _misfit(operation, zmm, layout):
             return chosen
-    if required:
-        return zmm
     if not wide or any(
         rejects(zmm, op, layout) and not rejects(chosen, op, layout) for op in component
     ):
@@ -1876,6 +1869,44 @@ def _component_policy(
     ):
         return chosen
     return zmm
+
+
+def _misfit(
+    operation: Operation,
+    policy: X86VectorLegalization,
+    layout: DataLayout,
+) -> bool:
+    """Whether `operation` has no form in a graph of the YMM or ZMM pieces
+    of `policy`: none for its vectors of 512 bits with ZMM pieces or of 256
+    bits, none on halves or quarters of them (`narrow_lanes()`), nor lane by
+    lane."""
+    widest = _widest_bits(operation)
+    features = policy.features
+    if 0 < _intrinsic_needs(operation, features) <= (512 if policy.zmm else 256):
+        return False  # As it is, or split (`narrow_target_intrinsics()`).
+    if policy.zmm and widest >= 512:
+        if _zmm_operation(operation, features):
+            return False
+        if policy.narrow_zmm and (
+            _abi_boundary(operation)
+            or (operation.name is I_Gather and gather_zmm_legal(operation, features))
+            # Only the sign extensions are rewritten. They materialize their
+            # masks with chunk-local compares.
+            or _mask_compare(operation, features)
+        ):
+            return False
+        return policy.narrow_lanes(operation, layout) is None and not rejects(
+            policy, operation, layout
+        )
+    if widest < 256:
+        return False
+    ymm = X86VectorLegalization(features, ymm=True)
+    return (
+        not _ymm_operation(operation, features)
+        and not (policy.narrow_zmm and _abi_boundary(operation))
+        and ymm.narrow_lanes(operation, layout) is None
+        and not rejects(ymm, operation, layout)
+    )
 
 
 def _stores_all_lanes(component: list[Operation]) -> bool:
@@ -1923,26 +1954,67 @@ def _stores_all_lanes(component: list[Operation]) -> bool:
     return False
 
 
-def _whole_zmm_intrinsic(operation: Operation, features: X86Feature) -> bool:
-    """Whether `operation` is a target intrinsic on vectors of 512 bits that
-    has no form on halves of them: what moves lanes across the register, as
-    `vpermt2ps` and `vcompressps` do, and the truncating stores."""
+def _intrinsic_needs(operation: Operation, features: X86Feature) -> int:
+    """The narrowest pieces, in bits, that `narrow_target_intrinsics()` can
+    split the target intrinsic `operation` for; 0 for any other operation.
+    One that moves lanes across the register, as `vpermt2ps` and
+    `vcompressps` do, needs its whole vectors, and so does one whose form of
+    half the width the target does not have."""
     if operation.name is not ops.I_BuiltinCall:
-        return False
+        return 0
     if (parts := compress_expand(operation)) is not None:
-        return vector_bits(parts.typ) == 512 and compress_expand_legal(parts, features)
+        return vector_bits(parts.typ)
     name = operation.props(BuiltinCallProperties).callee_name
-    if name in TRUNCATING_STORES:
-        return True
-    intrinsic = SIMD_INTRINSICS.get(name)
-    return (
-        intrinsic is not None
-        and intrinsic.bits == 512
-        and (
-            intrinsic.narrower is None
-            or SIMD_INTRINSICS[intrinsic.narrower].feature not in features
-        )
-    )
+    if not name.startswith("llvm.x86."):
+        return 0
+    if name in PMADD_INTRINSICS or name in MASK_BITS or name in MASK_LANES:
+        return 128
+    if name in WIDE_INTRINSICS:
+        return 128 if splits_to_generic(name, features) else 256
+    if name in SIMD_INTRINSICS:
+        return narrowest_simd_form(operation, features)
+    return _widest_bits(operation)
+
+
+def _needed_bits(
+    policy: X86VectorLegalization, component: list[Operation], arguments: list[Value]
+) -> int:
+    """The pieces a graph cannot do without, 512 or 256 bits, else 128:
+    those that hold the vectors a function boundary passes in one register
+    (`_touches_wide_abi_vector()`), what a target intrinsic needs
+    (`_intrinsic_needs()`), and the vectors that join the graph to another
+    one it was cut from (`cut_misfits()`)."""
+    needed = 128
+    for operation in component:
+        needed = max(needed, _operation_needs(policy, operation))
+    for bits in (512, 256):
+        if needed < bits and _touches_wide_abi_vector(component, arguments, bits):
+            needed = bits
+    if needed > 256 and not policy.allow_zmm:
+        return 256
+    if needed > 128 and X86Feature.FeatureAVX not in policy.features:
+        return 128
+    return min(needed, 512)
+
+
+def _operation_needs(policy: X86VectorLegalization, operation: Operation) -> int:
+    """`_needed_bits()` of one operation."""
+    needed = _intrinsic_needs(operation, policy.features)
+    bridges = policy.cuts.bridges
+    if not bridges:
+        return needed
+    for value in (*operation.results, *(o.value for o in operation.operands)):
+        if shared_vector(value) and (
+            value.owner in bridges
+            or any(
+                isinstance(use, OpOperand) and use.owner in bridges
+                for use in value.uses
+            )
+        ):
+            typ = g.value_type(value)
+            assert isinstance(typ, VectorType)
+            needed = max(needed, element_bits(typ) * typ.num_elements)
+    return needed
 
 
 def _target_intrinsic_bits(component: list[Operation]) -> int:
@@ -1962,6 +2034,171 @@ def _target_intrinsic_bits(component: list[Operation]) -> int:
     )
 
 
+def cut_misfits(function: MIFunction, policy: X86VectorLegalization) -> bool:
+    """Make every graph fit for the pieces it needs (`_needed_bits()`): the
+    operations that have no form in such a graph (`_misfit()`) move into
+    narrower graphs of their own (isel/vector_cuts.py), and with them what
+    only they join to it. So what a target intrinsic needs decides the pieces
+    of its graph, and none is ever asked for vectors it does not have. For
+    example the bytes' shift of
+
+        %s = g.shl <64 x i8> %v, %n
+        %r = g.builtin_call @llvm.x86.avx512.permvar.qi.512(%s, %i)
+
+    works on halves in YMM registers, which are joined for `vpermb`."""
+    layout = function.data_layout
+    position: dict[Operation, int] = {}
+    changed = False
+    for component, arguments in vector_components(function):
+        needed = _needed_bits(policy, component, arguments)
+        if needed == 128 or (
+            needed == 256
+            and cast(
+                X86VectorLegalization,
+                policy.for_component(component, arguments, layout),
+            ).zmm
+        ):
+            continue
+        wide = X86VectorLegalization(
+            policy.features, ymm=True, zmm=needed == 512, narrow_zmm=True
+        )
+        misfits = {
+            op
+            for op in component
+            if _operation_needs(policy, op) < needed
+            and (
+                _misfit(op, wide, layout)
+                # Lane by lane at this width, packed on narrower pieces.
+                or (rejects(wide, op, layout) and not rejects(policy, op, layout))
+            )
+        }
+        if not misfits:
+            continue
+        if not position:
+            position = {
+                op: i for i, op in enumerate(op for block in function for op in block)
+            }
+        for group in _cut_groups(policy, component, arguments, misfits, needed, layout):
+            group.sort(key=position.__getitem__)
+            ymm = X86VectorLegalization(policy.features, ymm=True)
+            narrow = (
+                ymm
+                if needed == 512
+                and X86Feature.FeatureAVX2 in policy.features
+                and not any(
+                    _misfit(op, ymm, layout)
+                    or (rejects(ymm, op, layout) and not rejects(policy, op, layout))
+                    for op in group
+                )
+                else policy
+            )
+            cut_graph(
+                group,
+                partial(wide.pieces, layout=layout),
+                partial(narrow.pieces, layout=layout),
+                policy.cuts,
+            )
+            changed = True
+    return changed
+
+
+def _uncut(policy: X86VectorLegalization, value: Value, layout: DataLayout) -> bool:
+    """Whether `value` is a vector that cannot pass from one graph to
+    another: masks of `i1` lanes and lanes no register holds."""
+    if not shared_vector(value):
+        return False
+    typ = g.value_type(value)
+    assert isinstance(typ, VectorType)
+    return (
+        typ.element_type == typ_i1
+        or policy.type_action(typ, layout) is TypeAction.SCALARIZE
+    )
+
+
+def _cut_groups(
+    policy: X86VectorLegalization,
+    component: list[Operation],
+    arguments: list[Value],
+    misfits: set[Operation],
+    needed: int,
+    layout: DataLayout,
+) -> list[list[Operation]]:
+    """What `cut_misfits()` takes out of a graph, each group a graph of its
+    own: the operations the misfits leave without a path to one that needs
+    the pieces of `needed` bits, joined by the values they share. What an
+    uncuttable value joins (`_uncut()`) goes together, unless it needs the
+    pieces itself."""
+    groups: DisjointSets[Operation | Value] = DisjointSets()
+    # Operations and arguments joined by values that cannot cross.
+    for operation in component:
+        for value in (*operation.results, *(o.value for o in operation.operands)):
+            if _uncut(policy, value, layout):
+                groups.union(operation, value)
+    for argument in arguments:
+        if _uncut(policy, argument, layout):
+            for passed in _passed(argument):
+                groups.union(argument, passed)
+    bound = {groups.find(op) for op in misfits}
+    misfits = {op for op in component if groups.find(op) in bound}
+
+    # What stays joined to an operation in need once the misfits are out.
+    kept: DisjointSets[Operation | Value] = DisjointSets()
+    for operation in component:
+        if operation in misfits:
+            continue
+        for value in (*operation.results, *(o.value for o in operation.operands)):
+            if shared_vector(value) and value.owner not in misfits:
+                kept.union(operation, value)
+    for argument in arguments:
+        for passed in _passed(argument):
+            if passed.owner not in misfits:
+                kept.union(argument, passed)
+    roots = {
+        kept.find(op)
+        for op in component
+        if op not in misfits
+        and (
+            _operation_needs(policy, op) >= needed
+            or _touches_wide_abi_vector([op], [], needed)
+        )
+    } | {
+        kept.find(argument)
+        for argument in arguments
+        if _touches_wide_abi_vector([], [argument], needed)
+    }
+    out = {op for op in component if op in misfits or kept.find(op) not in roots}
+    narrow: DisjointSets[Operation | Value] = DisjointSets()
+    for operation in component:
+        if operation not in out:
+            continue
+        for value in (*operation.results, *(o.value for o in operation.operands)):
+            if shared_vector(value) and (
+                (isinstance(value.owner, Operation) and value.owner in out)
+                or (isinstance(value.owner, Block) and kept.find(value) not in roots)
+                or _uncut(policy, value, layout)
+            ):
+                narrow.union(operation, value)
+    for argument in arguments:
+        if kept.find(argument) not in roots:
+            for passed in _passed(argument):
+                narrow.union(argument, passed)
+    result: dict[Operation | Value, list[Operation]] = {}
+    for operation in component:
+        if operation in out:
+            result.setdefault(narrow.find(operation), []).append(operation)
+    return list(result.values())
+
+
+def _passed(argument: Value) -> list[Value]:
+    """The vectors the edges pass for block argument `argument`."""
+    assert isinstance(argument.owner, Block)
+    return [
+        value
+        for edge in argument.owner.ins
+        if shared_vector(value := edge.operands[argument.number].value)
+    ]
+
+
 def narrow_target_intrinsics(
     function: MIFunction, policy: X86VectorLegalization
 ) -> bool:
@@ -1975,8 +2212,8 @@ def narrow_target_intrinsics(
     the 512-bit ones of `SIMD_INTRINSICS` (`split_simd_intrinsic()`). A
     target intrinsic is otherwise legal or an error."""
     layout = function.data_layout
-    changed = False
-    for component, arguments in vector_components(function):
+    changed = cut_misfits(function, policy)
+    for component, arguments in vector_components(function, policy.bridges):
         chosen = policy.for_component(component, arguments, layout)
         widest = max(
             lanes
@@ -2196,8 +2433,8 @@ def _narrow_mask_bits(operation: Operation) -> None:
 def _ymm_policy(
     policy: X86VectorLegalization,
     component: list[Operation],
-    arguments: list[Value],
     layout: DataLayout,
+    needed: bool,
 ) -> X86VectorLegalization:
     """With AVX2, a graph takes YMM pieces where every operation on vectors
     of 256 bits or more keeps its data in its 128-bit half or converts
@@ -2207,61 +2444,30 @@ def _ymm_policy(
     (`_cost()`): selection gives the first the 256-bit forms of their
     instructions, and vectors of up to 128 bits stay in XMM registers.
     Every vector is at most 128 bits or a whole number of 256-bit pieces.
-    A graph with a vector of 256 bits at an ABI boundary, which the calling
-    convention passes in a YMM register, takes YMM pieces whatever they
-    cost (`_touches_wide_abi_vector()`)."""
+    A graph that has `needed` of them (`_needed_bits()`) takes YMM pieces
+    whatever they cost, and with AVX alone only that or a target intrinsic
+    makes it."""
     if policy.ymm:
         return policy
-    if X86Feature.FeatureAVX2 not in policy.features and not (
-        X86Feature.FeatureAVX in policy.features
-        and any(
-            op.name is ops.I_BuiltinCall
-            and (
-                intrinsic := SIMD_INTRINSICS.get(
-                    op.props(BuiltinCallProperties).callee_name
-                )
-            )
-            is not None
-            and intrinsic.bits == 256
-            and intrinsic.feature is X86Feature.FeatureAVX
-            for op in component
-        )
+    ymm = X86VectorLegalization(policy.features, ymm=True)
+    if needed:
+        return ymm
+    if X86Feature.FeatureAVX2 not in policy.features and (
+        X86Feature.FeatureAVX not in policy.features
+        or _target_intrinsic_bits(component) != 256
     ):
         return policy
-    ymm = X86VectorLegalization(policy.features, ymm=True)
-    abi = _touches_wide_abi_vector(component, arguments, 256)
     wide = False
     for operation in component:
-        inputs = g.data_inputs(operation)
-        if operation.name is ops.I_ShuffleVector:
-            inputs = inputs[:2]  # The lane indices are no vector data.
-        widest = 0
-        for value in (*operation.results, *inputs):
-            if value.type is type_state:
-                continue
-            typ = g.value_type(value)
-            if not isinstance(typ, VectorType):
-                continue
-            if typ.element_type == typ_i1 or lane_only(typ):
-                # The mask of a compare its extensions read has their
-                # lanes; what makes or reads any other unrolls, as does
-                # what touches lanes no register holds.
-                continue
+        for typ in _vector_types(operation):
             bits = element_bits(typ) * typ.num_elements
             if bits % 256 and not _legal_bits(bits):
                 return policy
-            widest = max(widest, bits)
-        if widest >= 256:
-            wide = True
-            if (
-                not _ymm_operation(operation, policy.features)
-                and not (abi and _abi_boundary(operation))
-                and ymm.narrow_lanes(operation, layout) is None
-                and not rejects(ymm, operation, layout)
-            ):
-                return policy
-    if abi or _target_intrinsic_bits(component) == 256:
-        # A target intrinsic of 256 bits needs them too.
+        wide = wide or _widest_bits(operation) >= 256
+        if _misfit(operation, ymm, layout):
+            return policy
+    if _target_intrinsic_bits(component) == 256:
+        # A target intrinsic of 256 bits is better whole.
         return ymm
     if not wide:
         return policy
@@ -2539,6 +2745,7 @@ def legalize_x86_vectors(
     )
     require_vector_features(function, policy)
     require_compress_expand(function, policy)
+    require_scatters(function, policy)
     features = policy.features
     expanded = combine_loaded_bytes(function, 32, policy.disambiguation) or expanded
     expanded = (

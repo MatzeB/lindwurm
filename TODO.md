@@ -410,8 +410,8 @@ family tables to track later work.
 4. **Carry and borrow.** Done for `addcarry.{32,64}` and
    `subborrow.{32,64}`. Adjacent links keep CF where it can survive, and
    the public result keeps the intrinsic's byte-first field order.
-5. **Random and seed values.** `rdrand.*` uses the state chain,
-   width-specific results and CF materialization. Reuse these for `rdseed.*`.
+5. **Random and seed values.** Done for `rdrand.*` and `rdseed.*`: the state
+   chain, width-specific results and CF materialization.
 6. **Scalar bit manipulation and CRC.** Add BMI memory forms and constant
    folds for BEXTR/BZHI. Audit their feature checks. TBM BEXTRI uses a
    different immediate encoding. Keep the current CRC forms and LLVM's
@@ -424,10 +424,9 @@ family tables to track later work.
    MASKMOV. Preserve access width, implicit pointer operands where
    required, and fault suppression. Put MOVDIRI/MOVDIR64B and the
    read-shared move/conversion families in separate memory-effect batches.
-9. **Indexed and packed memory.** Extend existing generic gather support
-   for the `avx2.gather.*` calls. Add AVX-512 gather and scatter by mask
-   representation and index/data width. Compress/expand need their own
-   active-lane memory footprint and merge/zero handling.
+9. **Indexed and packed memory.** Done for the AVX2 and AVX-512 gathers and
+   scatters with `<N x i1>` masks. Those with integer masks, which LLVM
+   upgrades on reading, are refused.
 10. **Target atomics.** Group `atomic.bt*` and `atomic.*.cc` by locked
     update and flag projection. Handle CMPCCXADD and AADD/AAND/AOR/AXOR
     with their own tied operands and memory semantics.
@@ -2301,6 +2300,10 @@ openzl's pivco kernels are AVX-512 F/BW/VL/VBMI without DQ, where no
 `mergeVectorVector`'s `<8 x i1>` compare mask of a masked `<8 x i8>` load
 keeps those functions on YMM pieces; llc uses the compare's mask register.
 A group whose readers all take the mask register needs no lanes at all.
+A masked truncation with fewer lanes than its result (`vpmovqd` of 256
+bits) blends with its lanes, where the instruction's own mask would do, and
+a graph cut for a 512-bit intrinsic copies the low half of a ZMM register
+out with `vextracti64x4 $0`, which could be read in place.
 A gather of eight dwords by qword indices is one `vpgatherqd` of a ZMM
 register only in graphs that need ZMM registers anyway
 (`gather_wide_index()`); in all others it is two of YMM registers, where

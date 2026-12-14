@@ -1,0 +1,82 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @bytes_shift_into_permute(ptr, ptr, ptr) #0
+declare void @scatter(ptr, <16 x i32>, <16 x float>, i16) #0
+declare void @truncating_store(ptr, <4 x i64>, i8) #0
+declare <64 x i8> @llvm.x86.avx512.permvar.qi.512(<64 x i8>, <64 x i8>)
+declare void @llvm.x86.avx512.mask.scatter.dps.512(ptr, <16 x i1>, <16 x i32>, <16 x float>, i32 immarg)
+declare void @llvm.x86.avx512.mask.pmovus.qd.mem.256(ptr, <4 x i64>, i8)
+attributes #0 = { nounwind "min-legal-vector-width"="512" "target-features"="+avx512f,+avx512bw,+avx512dq,+avx512vl,+avx512vbmi" }
+}
+g = import generic
+func @bytes_shift_into_permute {
+  attributes nounwind "min-legal-vector-width"="512" "target-features"="+avx512f,+avx512bw,+avx512dq,+avx512vl,+avx512vbmi"
+  ^entry(%0:state, %in:llvm<ptr>, %index:llvm<ptr>, %out:llvm<ptr>):
+    %a:llvm<<64 x i8>>, %1:state = g.load [align=1] %in, %0
+    %i:llvm<<64 x i8>>, %2:state = g.load [align=1] %index, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<<64 x i8>> = g.constant [constant="<64 x i8> <i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3, i8 3>"]
+    %s:llvm<<64 x i8>> = g.shl %a, %4
+    %r:llvm<<64 x i8>>, %5:state = g.builtin_call [callee_name="llvm.x86.avx512.permvar.qi.512", function_type=llvm<"<64 x i8> (<64 x i8>, <64 x i8>)">] %s, %i, %3
+    %6:state = g.store [align=1] %r, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// bytes_shift_into_permute:
+// 	vmovups	(%rdi), %zmm0
+// 	vextracti64x4	$0, %zmm0, %ymm1
+// 	vpsllw	$3, %ymm1, %ymm1
+// 	vextracti64x4	$1, %zmm0, %ymm0
+// 	vpsllw	$3, %ymm0, %ymm0
+// 	vmovups	.Lconst.bytes_shift_into_permute.v256.f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8(%rip), %ymm2
+// 	vandps	%ymm2, %ymm1, %ymm1
+// 	vandps	%ymm2, %ymm0, %ymm0
+// 	vinserti64x4	$1, %ymm0, %zmm1, %zmm0
+// 	vmovups	(%rsi), %zmm1
+// 	vpermb	%zmm0, %zmm1, %zmm1
+// 	vmovups	%zmm1, (%rdx)
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.bytes_shift_into_permute.v256.f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8f8:
+// 	.quad	17940362863843014904
+// 	.quad	17940362863843014904
+// 	.quad	17940362863843014904
+// 	.quad	17940362863843014904
+// ```
+func @scatter {
+  attributes nounwind "min-legal-vector-width"="512" "target-features"="+avx512f,+avx512bw,+avx512dq,+avx512vl,+avx512vbmi"
+  ^entry(%0:state, %base:llvm<ptr>, %index:llvm<<16 x i32>>, %data:llvm<<16 x float>>, %bits:llvm<i16>):
+    %m:llvm<<16 x i1>> = g.bitcast %bits
+    %1:llvm<i32> = g.iconst [4]
+    %2:state = g.builtin_call [callee_argument_attributes=((), (), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.mask.scatter.dps.512", function_type=llvm<"void (ptr, <16 x i1>, <16 x i32>, <16 x float>, i32)">] %base, %m, %index, %data, %1, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// scatter:
+// 	kmovw	%esi, %k1
+// 	vscatterdps	%zmm1, (%rdi,%zmm0,4) {%k1}
+// 	vzeroupper
+// 	retq
+// ```
+func @truncating_store {
+  attributes nounwind "min-legal-vector-width"="512" "target-features"="+avx512f,+avx512bw,+avx512dq,+avx512vl,+avx512vbmi"
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<<4 x i64>>, %m:llvm<i8>):
+    %1:state = g.builtin_call [callee_name="llvm.x86.avx512.mask.pmovus.qd.mem.256", function_type=llvm<"void (ptr, <4 x i64>, i8)">] %p, %v, %m, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// truncating_store:
+// 	kmovq	%rsi, %k1
+// 	vpmovusqd	%ymm0, (%rdi) {%k1}
+// 	vzeroupper
+// 	retq
+// ```

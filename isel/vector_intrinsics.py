@@ -656,8 +656,61 @@ R_VECTOR_WITH_OVERFLOW = RewriteRule(
         f"llvm.{kind}.with.overflow." for kind, _, _ in _WITH_OVERFLOW
     ),
 )
+
+
 # The expansions of this module, each under the intrinsics it expands.
+def _three_way_compare(_ctx: RewriteContext, call: Operation) -> bool:
+    """`llvm.scmp` and `llvm.ucmp` of vectors: -1, 0 or 1 in each lane, the
+    mask of `a < b` minus that of `a > b`, whose lanes are 0 and -1. Both
+    comparisons read one choice of an undefined lane."""
+    name = call.props(BuiltinCallProperties).callee_name
+    result_type = g.value_type(call.results[0])
+    first, second = g.call_arguments(call)
+    typ = g.value_type(first)
+    if not isinstance(result_type, VectorType) or not isinstance(typ, VectorType):
+        return False  # `expand_three_way_compare()`
+    assert isinstance(result_type.element_type, IntegerType)
+    # Lanes of less than a byte are computed in bytes.
+    lanes = result_type
+    if result_type.element_type.bits < 8:
+        lanes = VectorType(IntegerType(8), result_type.num_elements)
+    signed = name.startswith("llvm.scmp.")
+    block = call.block
+    first, second = (
+        build_value(block, ops.I_Freeze, typ, (value,), MIOperationProperties())
+        for value in (first, second)
+    )
+    masks = [
+        build_value(
+            block,
+            ops.I_SExt,
+            lanes,
+            (
+                build_value(
+                    block,
+                    ops.I_ICmp,
+                    VectorType(IntegerType(1), typ.num_elements),
+                    (first, second),
+                    CompareProperties(pred=predicate),
+                ),
+            ),
+            CastProperties(),
+        )
+        for predicate in (
+            (Predicate.SLT, Predicate.SGT) if signed else (Predicate.ULT, Predicate.UGT)
+        )
+    ]
+    result = build_value(block, ops.I_Sub, lanes, masks, BinOpProperties())
+    if lanes is not result_type:
+        result = build_value(
+            block, ops.I_Trunc, result_type, (result,), CastProperties()
+        )
+    replace_pure(call, result)
+    return True
+
+
 VECTOR_INTRINSIC_RULES = (
+    RewriteRule(_three_way_compare, callee_prefixes=("llvm.scmp.", "llvm.ucmp.")),
     RewriteRule(
         _fixed_vector_splice,
         callee_prefixes=("llvm.vector.splice.", "llvm.experimental.vector.splice."),

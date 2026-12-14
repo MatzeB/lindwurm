@@ -19,6 +19,7 @@ Function-level layout queries require an owning MIR module.
 from __future__ import annotations
 
 import re
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from math import gcd
@@ -289,6 +290,12 @@ class VectorLegalizationPolicy:
     """Target choices, separate from the scalar carrier/operation policy."""
 
     __slots__ = ()
+
+    @property
+    def bridges(self) -> AbstractSet[Operation]:
+        """The operations between graphs that the target cut apart
+        (isel/vector_cuts.py): they stay as they are and join nothing."""
+        return frozenset()
 
     def type_action(self, typ: VectorType, layout: DataLayout) -> TypeAction:
         """What vector type `typ` becomes, whatever the operations around."""
@@ -3543,16 +3550,22 @@ def _lane_range(start: int, lanes: int) -> ConstantVector:
     )
 
 
+def shared_vector(value: Value) -> bool:
+    """Whether `value` is a vector that joins the operations of a graph:
+    constants are not, each user takes its own pieces of them."""
+    return (
+        value.type is not type_state
+        and isinstance(g.value_type(value), VectorType)
+        and not (isinstance(value.owner, Operation) and value.owner.name in _CONSTANTS)
+    )
+
+
 def vector_components(
-    function: MIFunction,
+    function: MIFunction, bridges: AbstractSet[Operation] = frozenset()
 ) -> list[tuple[list[Operation], list[Value]]]:
-    """The connected vector graphs `legalize_vectors()` decides on: their
-    operations and block arguments (`_components()`)."""
-    return _components(function)
-
-
-def _components(function: MIFunction) -> list[tuple[list[Operation], list[Value]]]:
-    """The connected vector graphs of `function`: operations joined by the
+    """The connected vector graphs `legalize_vectors()` decides on, their
+    operations and block arguments, without the `bridges` between them
+    (isel/vector_cuts.py): operations joined by the
     vector values they define or read, block arguments by the values their
     edges pass. Constants join nothing, each user takes its own pieces of
     them. Each graph is legalized on its own: the unrolling decision
@@ -3573,28 +3586,19 @@ def _components(function: MIFunction) -> list[tuple[list[Operation], list[Value]
         if ra is not rb:
             parent[ra] = rb
 
-    def vector(value: Value) -> bool:
-        return (
-            value.type is not type_state
-            and isinstance(g.value_type(value), VectorType)
-            and not (
-                isinstance(value.owner, Operation) and value.owner.name in _CONSTANTS
-            )
-        )
-
     operations: list[Operation] = []
     arguments: list[Value] = []
     for block in function:
         for argument in block.arguments:
-            if vector(argument):
+            if shared_vector(argument):
                 arguments.append(argument)
                 parent.setdefault(argument, argument)
                 for edge in block.ins:
                     passed = edge.operands[argument.number].value
-                    if vector(passed):
+                    if shared_vector(passed):
                         union(argument, passed)
         for op in block:
-            if op.name in _CONSTANTS:
+            if op.name in _CONSTANTS or op in bridges:
                 continue
             values = [
                 v
@@ -3606,7 +3610,7 @@ def _components(function: MIFunction) -> list[tuple[list[Operation], list[Value]
             operations.append(op)
             parent.setdefault(op, op)
             for v in values:
-                if vector(v):
+                if shared_vector(v):
                     union(op, v)
     groups: dict[object, tuple[list[Operation], list[Value]]] = {}
     for op in operations:
@@ -3630,7 +3634,7 @@ def legalize_vectors(
     changed = expand_vector_operations(function, policy)
     operations = [op for block in function for op in block]
     loops = LoopFacts()
-    for component, arguments in _components(function):
+    for component, arguments in vector_components(function, policy.bridges):
         chosen = policy.for_component(component, arguments, layout)
         ctx = Context(function, chosen, layout, parallel_loads, loops=loops)
         ctx.stacked = {

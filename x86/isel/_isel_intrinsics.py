@@ -593,13 +593,22 @@ _RDRAND = {
     "llvm.x86.rdrand.16": insn.I_RDRAND16r,
     "llvm.x86.rdrand.32": insn.I_RDRAND32r,
     "llvm.x86.rdrand.64": insn.I_RDRAND64r,
+    "llvm.x86.rdseed.16": insn.I_RDSEED16r,
+    "llvm.x86.rdseed.32": insn.I_RDSEED32r,
+    "llvm.x86.rdseed.64": insn.I_RDSEED64r,
 }
 
 
 def isel_rdrand(ctx: X86ISel, call: Operation, name: str) -> Value:
-    """Read one hardware random value and return success as a zero-extended CF."""
-    if X86Feature.FeatureRDRAND not in ctx.policy.features:
-        raise ValueError(f"{name} requires rdrnd")
+    """Read one hardware random value or seed and return success as a
+    zero-extended CF."""
+    feature, spelling = (
+        (X86Feature.FeatureRDSEED, "rdseed")
+        if name.startswith("llvm.x86.rdseed.")
+        else (X86Feature.FeatureRDRAND, "rdrnd")
+    )
+    if feature not in ctx.policy.features:
+        raise ValueError(f"{name} requires {spelling}")
     block = isel_parent(ctx, call)
     op = _RDRAND[name]
     operation = new_mi_operation(op, block)

@@ -243,6 +243,20 @@ groups address reported inputs. Before selection, the reader upgrades older
   it there twice, as two shifts by one count do (TODO.md, "Register
   allocation").
 
+- The scatters `avx512.mask.scatter.*.512`, `scattersiv*` and
+  `scatterdiv*` (x86/isel/scatter_intrinsics.py) stay calls until
+  selection, with their mask in integer lanes as compress and expand have
+  it. The 128- and 256-bit gathers `gather3siv*` and `gather3div*` become
+  `g.gather` of their low lanes (x86/isel/gather_intrinsics.py).
+- The truncations `avx512.mask.pmov*` to registers are conversions under a
+  select (x86/isel/masked_conversions.py): a result with more lanes than the
+  source has zeros above them whatever the mask says, so the select takes
+  the converted value there. Those to memory, `.mem.*`, are the masked
+  stores of `TRUNCATING_STORES`.
+- The packed compares `avx.cmp.ps.256` and its kin, which Rust's intrinsics
+  call where Clang's headers write an `fcmp`, become that `fcmp`
+  (x86/isel/generic_intrinsics.py).
+
 The vector dispatch is in `x86/isel/_isel_vectors.py`. Its exact-name maps
 also come from `x86/llvmtables/instruction_groups.py` and
 `x86/isel/{integer_multiply,vector}.py`. Cross-check early rewrites such as
@@ -266,8 +280,6 @@ except where noted.
 - Shifts: `psra.q` and `psrai.q` (VPSRAQ) below 512 bits,
   `psllv/psrav/psrlv.w`; `pmulh.w` and `pmulhu.w` at 512 bits;
   `dbpsadbw`.
-- Remaining truncations `mask.pmov{,s,us}.{db,dw,qb,qw,qd,wb}`,
-  register and `.mem`.
 - Scalar `mask.{min,max}.{ss,sd}.round`, `mask.cvt{ss2sd,sd2ss}.round`,
   `mask.cmp.ss/sd`, `vcomi.ss/sd`, `rcp14.ss/sd` and `rsqrt14.ss/sd`.
 - Scalar conversions with a rounding or to unsigned: `vcvt{ss,sd}2{si,usi}`,
@@ -276,8 +288,6 @@ except where noted.
 - Masked conversions whose result has another lane count than the source
   (the 128-bit `cvt(t)ps2(u)qq`, `cvt(t)pd2(u)dq`, `cvtpd2ps`,
   `cvt(u)qq2ps`) and the narrower masked `vcvtps2ph` forms.
-- Scatters (`scatter*`, `scattersiv*`, `scatterdiv*`) and the 128/256-bit
-  gathers `gather3{siv,div}*`.
 - A packed reduction for `llvm.vector.reduce.fmin/fmax`. These currently
   reduce lane by lane using the scalar minimum/maximum-number lowering.
 
@@ -498,9 +508,9 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.rdrand.16` | `{ i16, i32 } ()` | `unknown` | — | defines EFLAGS, 2 results, second result from CF | Well |
 | `llvm.x86.rdrand.32` | `{ i32, i32 } ()` | `unknown` | — | defines EFLAGS, 2 results, second result from CF | Well |
 | `llvm.x86.rdrand.64` | `{ i64, i32 } ()` | `unknown` | — | defines EFLAGS, 2 results, second result from CF | Well |
-| `llvm.x86.rdseed.16` | `{ i16, i32 } ()` | `unknown` | — | defines EFLAGS, 2 results, second result from CF | Missing |
-| `llvm.x86.rdseed.32` | `{ i32, i32 } ()` | `unknown` | — | defines EFLAGS, 2 results, second result from CF | Missing |
-| `llvm.x86.rdseed.64` | `{ i64, i32 } ()` | `unknown` | — | defines EFLAGS, 2 results, second result from CF | Missing |
+| `llvm.x86.rdseed.16` | `{ i16, i32 } ()` | `unknown` | — | defines EFLAGS, 2 results, second result from CF | Well |
+| `llvm.x86.rdseed.32` | `{ i32, i32 } ()` | `unknown` | — | defines EFLAGS, 2 results, second result from CF | Well |
+| `llvm.x86.rdseed.64` | `{ i64, i32 } ()` | `unknown` | — | defines EFLAGS, 2 results, second result from CF | Well |
 | `llvm.x86.subborrow.32` | `{ i8, i32 } (i8, i32, i32)` | `none` | — | D, defines EFLAGS, reads EFLAGS, 2 results | Well |
 | `llvm.x86.subborrow.64` | `{ i8, i64 } (i8, i64, i64)` | `none` | — | D, defines EFLAGS, reads EFLAGS, 2 results | Well |
 
@@ -698,22 +708,22 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.avx512.mask.gather.qpi.512` | `<8 x i32> (<8 x i32>, ptr, <8 x i64>, <8 x i1>, i32)` | `read` | 4 | D | Well |
 | `llvm.x86.avx512.mask.gather.qpq.512` | `<8 x i64> (<8 x i64>, ptr, <8 x i64>, <8 x i1>, i32)` | `read` | 4 | D | Well |
 | `llvm.x86.avx512.mask.gather.qps.512` | `<8 x float> (<8 x float>, ptr, <8 x i64>, <8 x i1>, i32)` | `read` | 4 | D | Well |
-| `llvm.x86.avx512.mask.gather3div2.df` | `<2 x double> (<2 x double>, ptr, <2 x i64>, <2 x i1>, i32)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx512.mask.gather3div2.di` | `<2 x i64> (<2 x i64>, ptr, <2 x i64>, <2 x i1>, i32)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx512.mask.gather3div4.df` | `<4 x double> (<4 x double>, ptr, <4 x i64>, <4 x i1>, i32)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx512.mask.gather3div4.di` | `<4 x i64> (<4 x i64>, ptr, <4 x i64>, <4 x i1>, i32)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx512.mask.gather3div4.sf` | `<4 x float> (<4 x float>, ptr, <2 x i64>, <2 x i1>, i32)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx512.mask.gather3div4.si` | `<4 x i32> (<4 x i32>, ptr, <2 x i64>, <2 x i1>, i32)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx512.mask.gather3div8.sf` | `<4 x float> (<4 x float>, ptr, <4 x i64>, <4 x i1>, i32)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx512.mask.gather3div8.si` | `<4 x i32> (<4 x i32>, ptr, <4 x i64>, <4 x i1>, i32)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx512.mask.gather3siv2.df` | `<2 x double> (<2 x double>, ptr, <4 x i32>, <2 x i1>, i32)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx512.mask.gather3siv2.di` | `<2 x i64> (<2 x i64>, ptr, <4 x i32>, <2 x i1>, i32)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx512.mask.gather3siv4.df` | `<4 x double> (<4 x double>, ptr, <4 x i32>, <4 x i1>, i32)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx512.mask.gather3siv4.di` | `<4 x i64> (<4 x i64>, ptr, <4 x i32>, <4 x i1>, i32)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx512.mask.gather3siv4.sf` | `<4 x float> (<4 x float>, ptr, <4 x i32>, <4 x i1>, i32)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx512.mask.gather3siv4.si` | `<4 x i32> (<4 x i32>, ptr, <4 x i32>, <4 x i1>, i32)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx512.mask.gather3siv8.sf` | `<8 x float> (<8 x float>, ptr, <8 x i32>, <8 x i1>, i32)` | `read` | 4 | D | Missing |
-| `llvm.x86.avx512.mask.gather3siv8.si` | `<8 x i32> (<8 x i32>, ptr, <8 x i32>, <8 x i1>, i32)` | `read` | 4 | D | Missing |
+| `llvm.x86.avx512.mask.gather3div2.df` | `<2 x double> (<2 x double>, ptr, <2 x i64>, <2 x i1>, i32)` | `read` | 4 | D | Well |
+| `llvm.x86.avx512.mask.gather3div2.di` | `<2 x i64> (<2 x i64>, ptr, <2 x i64>, <2 x i1>, i32)` | `read` | 4 | D | Well |
+| `llvm.x86.avx512.mask.gather3div4.df` | `<4 x double> (<4 x double>, ptr, <4 x i64>, <4 x i1>, i32)` | `read` | 4 | D | Well |
+| `llvm.x86.avx512.mask.gather3div4.di` | `<4 x i64> (<4 x i64>, ptr, <4 x i64>, <4 x i1>, i32)` | `read` | 4 | D | Well |
+| `llvm.x86.avx512.mask.gather3div4.sf` | `<4 x float> (<4 x float>, ptr, <2 x i64>, <2 x i1>, i32)` | `read` | 4 | D | Well |
+| `llvm.x86.avx512.mask.gather3div4.si` | `<4 x i32> (<4 x i32>, ptr, <2 x i64>, <2 x i1>, i32)` | `read` | 4 | D | Well |
+| `llvm.x86.avx512.mask.gather3div8.sf` | `<4 x float> (<4 x float>, ptr, <4 x i64>, <4 x i1>, i32)` | `read` | 4 | D | Well |
+| `llvm.x86.avx512.mask.gather3div8.si` | `<4 x i32> (<4 x i32>, ptr, <4 x i64>, <4 x i1>, i32)` | `read` | 4 | D | Well |
+| `llvm.x86.avx512.mask.gather3siv2.df` | `<2 x double> (<2 x double>, ptr, <4 x i32>, <2 x i1>, i32)` | `read` | 4 | D | Well |
+| `llvm.x86.avx512.mask.gather3siv2.di` | `<2 x i64> (<2 x i64>, ptr, <4 x i32>, <2 x i1>, i32)` | `read` | 4 | D | Well |
+| `llvm.x86.avx512.mask.gather3siv4.df` | `<4 x double> (<4 x double>, ptr, <4 x i32>, <4 x i1>, i32)` | `read` | 4 | D | Well |
+| `llvm.x86.avx512.mask.gather3siv4.di` | `<4 x i64> (<4 x i64>, ptr, <4 x i32>, <4 x i1>, i32)` | `read` | 4 | D | Well |
+| `llvm.x86.avx512.mask.gather3siv4.sf` | `<4 x float> (<4 x float>, ptr, <4 x i32>, <4 x i1>, i32)` | `read` | 4 | D | Well |
+| `llvm.x86.avx512.mask.gather3siv4.si` | `<4 x i32> (<4 x i32>, ptr, <4 x i32>, <4 x i1>, i32)` | `read` | 4 | D | Well |
+| `llvm.x86.avx512.mask.gather3siv8.sf` | `<8 x float> (<8 x float>, ptr, <8 x i32>, <8 x i1>, i32)` | `read` | 4 | D | Well |
+| `llvm.x86.avx512.mask.gather3siv8.si` | `<8 x i32> (<8 x i32>, ptr, <8 x i32>, <8 x i1>, i32)` | `read` | 4 | D | Well |
 | `llvm.x86.avx512.mask.scatter.dpd.512` | `void (ptr, <8 x i1>, <8 x i32>, <8 x double>, i32)` | `unknown` | 4 | — | Missing |
 | `llvm.x86.avx512.mask.scatter.dpi.512` | `void (ptr, <16 x i1>, <16 x i32>, <16 x i32>, i32)` | `unknown` | 4 | — | Missing |
 | `llvm.x86.avx512.mask.scatter.dpq.512` | `void (ptr, <8 x i1>, <8 x i32>, <8 x i64>, i32)` | `unknown` | 4 | — | Missing |
@@ -722,22 +732,22 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.avx512.mask.scatter.qpi.512` | `void (ptr, <8 x i1>, <8 x i64>, <8 x i32>, i32)` | `unknown` | 4 | — | Missing |
 | `llvm.x86.avx512.mask.scatter.qpq.512` | `void (ptr, <8 x i1>, <8 x i64>, <8 x i64>, i32)` | `unknown` | 4 | — | Missing |
 | `llvm.x86.avx512.mask.scatter.qps.512` | `void (ptr, <8 x i1>, <8 x i64>, <8 x float>, i32)` | `unknown` | 4 | — | Missing |
-| `llvm.x86.avx512.mask.scatterdiv2.df` | `void (ptr, <2 x i1>, <2 x i64>, <2 x double>, i32)` | `unknown` | 4 | — | Missing |
-| `llvm.x86.avx512.mask.scatterdiv2.di` | `void (ptr, <2 x i1>, <2 x i64>, <2 x i64>, i32)` | `unknown` | 4 | — | Missing |
-| `llvm.x86.avx512.mask.scatterdiv4.df` | `void (ptr, <4 x i1>, <4 x i64>, <4 x double>, i32)` | `unknown` | 4 | — | Missing |
-| `llvm.x86.avx512.mask.scatterdiv4.di` | `void (ptr, <4 x i1>, <4 x i64>, <4 x i64>, i32)` | `unknown` | 4 | — | Missing |
-| `llvm.x86.avx512.mask.scatterdiv4.sf` | `void (ptr, <2 x i1>, <2 x i64>, <4 x float>, i32)` | `unknown` | 4 | — | Missing |
-| `llvm.x86.avx512.mask.scatterdiv4.si` | `void (ptr, <2 x i1>, <2 x i64>, <4 x i32>, i32)` | `unknown` | 4 | — | Missing |
-| `llvm.x86.avx512.mask.scatterdiv8.sf` | `void (ptr, <4 x i1>, <4 x i64>, <4 x float>, i32)` | `unknown` | 4 | — | Missing |
-| `llvm.x86.avx512.mask.scatterdiv8.si` | `void (ptr, <4 x i1>, <4 x i64>, <4 x i32>, i32)` | `unknown` | 4 | — | Missing |
-| `llvm.x86.avx512.mask.scattersiv2.df` | `void (ptr, <2 x i1>, <4 x i32>, <2 x double>, i32)` | `unknown` | 4 | — | Missing |
-| `llvm.x86.avx512.mask.scattersiv2.di` | `void (ptr, <2 x i1>, <4 x i32>, <2 x i64>, i32)` | `unknown` | 4 | — | Missing |
-| `llvm.x86.avx512.mask.scattersiv4.df` | `void (ptr, <4 x i1>, <4 x i32>, <4 x double>, i32)` | `unknown` | 4 | — | Missing |
-| `llvm.x86.avx512.mask.scattersiv4.di` | `void (ptr, <4 x i1>, <4 x i32>, <4 x i64>, i32)` | `unknown` | 4 | — | Missing |
-| `llvm.x86.avx512.mask.scattersiv4.sf` | `void (ptr, <4 x i1>, <4 x i32>, <4 x float>, i32)` | `unknown` | 4 | — | Missing |
-| `llvm.x86.avx512.mask.scattersiv4.si` | `void (ptr, <4 x i1>, <4 x i32>, <4 x i32>, i32)` | `unknown` | 4 | — | Missing |
-| `llvm.x86.avx512.mask.scattersiv8.sf` | `void (ptr, <8 x i1>, <8 x i32>, <8 x float>, i32)` | `unknown` | 4 | — | Missing |
-| `llvm.x86.avx512.mask.scattersiv8.si` | `void (ptr, <8 x i1>, <8 x i32>, <8 x i32>, i32)` | `unknown` | 4 | — | Missing |
+| `llvm.x86.avx512.mask.scatterdiv2.df` | `void (ptr, <2 x i1>, <2 x i64>, <2 x double>, i32)` | `unknown` | 4 | — | Well |
+| `llvm.x86.avx512.mask.scatterdiv2.di` | `void (ptr, <2 x i1>, <2 x i64>, <2 x i64>, i32)` | `unknown` | 4 | — | Well |
+| `llvm.x86.avx512.mask.scatterdiv4.df` | `void (ptr, <4 x i1>, <4 x i64>, <4 x double>, i32)` | `unknown` | 4 | — | Well |
+| `llvm.x86.avx512.mask.scatterdiv4.di` | `void (ptr, <4 x i1>, <4 x i64>, <4 x i64>, i32)` | `unknown` | 4 | — | Well |
+| `llvm.x86.avx512.mask.scatterdiv4.sf` | `void (ptr, <2 x i1>, <2 x i64>, <4 x float>, i32)` | `unknown` | 4 | — | Well |
+| `llvm.x86.avx512.mask.scatterdiv4.si` | `void (ptr, <2 x i1>, <2 x i64>, <4 x i32>, i32)` | `unknown` | 4 | — | Well |
+| `llvm.x86.avx512.mask.scatterdiv8.sf` | `void (ptr, <4 x i1>, <4 x i64>, <4 x float>, i32)` | `unknown` | 4 | — | Well |
+| `llvm.x86.avx512.mask.scatterdiv8.si` | `void (ptr, <4 x i1>, <4 x i64>, <4 x i32>, i32)` | `unknown` | 4 | — | Well |
+| `llvm.x86.avx512.mask.scattersiv2.df` | `void (ptr, <2 x i1>, <4 x i32>, <2 x double>, i32)` | `unknown` | 4 | — | Well |
+| `llvm.x86.avx512.mask.scattersiv2.di` | `void (ptr, <2 x i1>, <4 x i32>, <2 x i64>, i32)` | `unknown` | 4 | — | Well |
+| `llvm.x86.avx512.mask.scattersiv4.df` | `void (ptr, <4 x i1>, <4 x i32>, <4 x double>, i32)` | `unknown` | 4 | — | Well |
+| `llvm.x86.avx512.mask.scattersiv4.di` | `void (ptr, <4 x i1>, <4 x i32>, <4 x i64>, i32)` | `unknown` | 4 | — | Well |
+| `llvm.x86.avx512.mask.scattersiv4.sf` | `void (ptr, <4 x i1>, <4 x i32>, <4 x float>, i32)` | `unknown` | 4 | — | Well |
+| `llvm.x86.avx512.mask.scattersiv4.si` | `void (ptr, <4 x i1>, <4 x i32>, <4 x i32>, i32)` | `unknown` | 4 | — | Well |
+| `llvm.x86.avx512.mask.scattersiv8.sf` | `void (ptr, <8 x i1>, <8 x i32>, <8 x float>, i32)` | `unknown` | 4 | — | Well |
+| `llvm.x86.avx512.mask.scattersiv8.si` | `void (ptr, <8 x i1>, <8 x i32>, <8 x i32>, i32)` | `unknown` | 4 | — | Well |
 | `llvm.x86.avx512.scatter.dpd.512` | `void (ptr, i8, <8 x i32>, <8 x double>, i32)` | `unknown` | 4 | — | Missing |
 | `llvm.x86.avx512.scatter.dpi.512` | `void (ptr, i16, <16 x i32>, <16 x i32>, i32)` | `unknown` | 4 | — | Missing |
 | `llvm.x86.avx512.scatter.dpq.512` | `void (ptr, i8, <8 x i32>, <8 x i64>, i32)` | `unknown` | 4 | — | Missing |
@@ -822,109 +832,109 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.avx512.kadd.d` | `<32 x i1> (<32 x i1>, <32 x i1>)` | `none` | — | D | Missing |
 | `llvm.x86.avx512.kadd.q` | `<64 x i1> (<64 x i1>, <64 x i1>)` | `none` | — | D | Missing |
 | `llvm.x86.avx512.kadd.w` | `<16 x i1> (<16 x i1>, <16 x i1>)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmov.db.128` | `<16 x i8> (<4 x i32>, <16 x i8>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmov.db.256` | `<16 x i8> (<8 x i32>, <16 x i8>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmov.db.512` | `<16 x i8> (<16 x i32>, <16 x i8>, i16)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmov.db.mem.128` | `void (ptr, <4 x i32>, i8)` | `argmem: readwrite` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmov.db.mem.256` | `void (ptr, <8 x i32>, i8)` | `argmem: readwrite` | — | D | Missing |
+| `llvm.x86.avx512.mask.pmov.db.128` | `<16 x i8> (<4 x i32>, <16 x i8>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmov.db.256` | `<16 x i8> (<8 x i32>, <16 x i8>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmov.db.512` | `<16 x i8> (<16 x i32>, <16 x i8>, i16)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmov.db.mem.128` | `void (ptr, <4 x i32>, i8)` | `argmem: readwrite` | — | D | Well |
+| `llvm.x86.avx512.mask.pmov.db.mem.256` | `void (ptr, <8 x i32>, i8)` | `argmem: readwrite` | — | D | Well |
 | `llvm.x86.avx512.mask.pmov.db.mem.512` | `void (ptr, <16 x i32>, i16)` | `argmem: readwrite` | — | D | Well |
-| `llvm.x86.avx512.mask.pmov.dw.128` | `<8 x i16> (<4 x i32>, <8 x i16>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmov.dw.256` | `<8 x i16> (<8 x i32>, <8 x i16>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmov.dw.512` | `<16 x i16> (<16 x i32>, <16 x i16>, i16)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmov.dw.mem.128` | `void (ptr, <4 x i32>, i8)` | `argmem: readwrite` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmov.dw.mem.256` | `void (ptr, <8 x i32>, i8)` | `argmem: readwrite` | — | D | Missing |
+| `llvm.x86.avx512.mask.pmov.dw.128` | `<8 x i16> (<4 x i32>, <8 x i16>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmov.dw.256` | `<8 x i16> (<8 x i32>, <8 x i16>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmov.dw.512` | `<16 x i16> (<16 x i32>, <16 x i16>, i16)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmov.dw.mem.128` | `void (ptr, <4 x i32>, i8)` | `argmem: readwrite` | — | D | Well |
+| `llvm.x86.avx512.mask.pmov.dw.mem.256` | `void (ptr, <8 x i32>, i8)` | `argmem: readwrite` | — | D | Well |
 | `llvm.x86.avx512.mask.pmov.dw.mem.512` | `void (ptr, <16 x i32>, i16)` | `argmem: readwrite` | — | D | Well |
-| `llvm.x86.avx512.mask.pmov.qb.128` | `<16 x i8> (<2 x i64>, <16 x i8>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmov.qb.256` | `<16 x i8> (<4 x i64>, <16 x i8>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmov.qb.512` | `<16 x i8> (<8 x i64>, <16 x i8>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmov.qb.mem.128` | `void (ptr, <2 x i64>, i8)` | `argmem: readwrite` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmov.qb.mem.256` | `void (ptr, <4 x i64>, i8)` | `argmem: readwrite` | — | D | Missing |
+| `llvm.x86.avx512.mask.pmov.qb.128` | `<16 x i8> (<2 x i64>, <16 x i8>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmov.qb.256` | `<16 x i8> (<4 x i64>, <16 x i8>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmov.qb.512` | `<16 x i8> (<8 x i64>, <16 x i8>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmov.qb.mem.128` | `void (ptr, <2 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
+| `llvm.x86.avx512.mask.pmov.qb.mem.256` | `void (ptr, <4 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
 | `llvm.x86.avx512.mask.pmov.qb.mem.512` | `void (ptr, <8 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
-| `llvm.x86.avx512.mask.pmov.qd.128` | `<4 x i32> (<2 x i64>, <4 x i32>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmov.qd.mem.128` | `void (ptr, <2 x i64>, i8)` | `argmem: readwrite` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmov.qd.mem.256` | `void (ptr, <4 x i64>, i8)` | `argmem: readwrite` | — | D | Missing |
+| `llvm.x86.avx512.mask.pmov.qd.128` | `<4 x i32> (<2 x i64>, <4 x i32>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmov.qd.mem.128` | `void (ptr, <2 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
+| `llvm.x86.avx512.mask.pmov.qd.mem.256` | `void (ptr, <4 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
 | `llvm.x86.avx512.mask.pmov.qd.mem.512` | `void (ptr, <8 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
-| `llvm.x86.avx512.mask.pmov.qw.128` | `<8 x i16> (<2 x i64>, <8 x i16>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmov.qw.256` | `<8 x i16> (<4 x i64>, <8 x i16>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmov.qw.512` | `<8 x i16> (<8 x i64>, <8 x i16>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmov.qw.mem.128` | `void (ptr, <2 x i64>, i8)` | `argmem: readwrite` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmov.qw.mem.256` | `void (ptr, <4 x i64>, i8)` | `argmem: readwrite` | — | D | Missing |
+| `llvm.x86.avx512.mask.pmov.qw.128` | `<8 x i16> (<2 x i64>, <8 x i16>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmov.qw.256` | `<8 x i16> (<4 x i64>, <8 x i16>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmov.qw.512` | `<8 x i16> (<8 x i64>, <8 x i16>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmov.qw.mem.128` | `void (ptr, <2 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
+| `llvm.x86.avx512.mask.pmov.qw.mem.256` | `void (ptr, <4 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
 | `llvm.x86.avx512.mask.pmov.qw.mem.512` | `void (ptr, <8 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
-| `llvm.x86.avx512.mask.pmov.wb.128` | `<16 x i8> (<8 x i16>, <16 x i8>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmov.wb.mem.128` | `void (ptr, <8 x i16>, i8)` | `argmem: readwrite` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmov.wb.mem.256` | `void (ptr, <16 x i16>, i16)` | `argmem: readwrite` | — | D | Missing |
+| `llvm.x86.avx512.mask.pmov.wb.128` | `<16 x i8> (<8 x i16>, <16 x i8>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmov.wb.mem.128` | `void (ptr, <8 x i16>, i8)` | `argmem: readwrite` | — | D | Well |
+| `llvm.x86.avx512.mask.pmov.wb.mem.256` | `void (ptr, <16 x i16>, i16)` | `argmem: readwrite` | — | D | Well |
 | `llvm.x86.avx512.mask.pmov.wb.mem.512` | `void (ptr, <32 x i16>, i32)` | `argmem: readwrite` | — | D | Well |
-| `llvm.x86.avx512.mask.pmovs.db.128` | `<16 x i8> (<4 x i32>, <16 x i8>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovs.db.256` | `<16 x i8> (<8 x i32>, <16 x i8>, i8)` | `none` | — | D | Missing |
+| `llvm.x86.avx512.mask.pmovs.db.128` | `<16 x i8> (<4 x i32>, <16 x i8>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovs.db.256` | `<16 x i8> (<8 x i32>, <16 x i8>, i8)` | `none` | — | D | Well |
 | `llvm.x86.avx512.mask.pmovs.db.512` | `<16 x i8> (<16 x i32>, <16 x i8>, i16)` | `none` | — | D | Incomplete |
-| `llvm.x86.avx512.mask.pmovs.db.mem.128` | `void (ptr, <4 x i32>, i8)` | `argmem: readwrite` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovs.db.mem.256` | `void (ptr, <8 x i32>, i8)` | `argmem: readwrite` | — | D | Missing |
+| `llvm.x86.avx512.mask.pmovs.db.mem.128` | `void (ptr, <4 x i32>, i8)` | `argmem: readwrite` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovs.db.mem.256` | `void (ptr, <8 x i32>, i8)` | `argmem: readwrite` | — | D | Well |
 | `llvm.x86.avx512.mask.pmovs.db.mem.512` | `void (ptr, <16 x i32>, i16)` | `argmem: readwrite` | — | D | Well |
-| `llvm.x86.avx512.mask.pmovs.dw.128` | `<8 x i16> (<4 x i32>, <8 x i16>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovs.dw.256` | `<8 x i16> (<8 x i32>, <8 x i16>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovs.dw.512` | `<16 x i16> (<16 x i32>, <16 x i16>, i16)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovs.dw.mem.128` | `void (ptr, <4 x i32>, i8)` | `argmem: readwrite` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovs.dw.mem.256` | `void (ptr, <8 x i32>, i8)` | `argmem: readwrite` | — | D | Missing |
+| `llvm.x86.avx512.mask.pmovs.dw.128` | `<8 x i16> (<4 x i32>, <8 x i16>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovs.dw.256` | `<8 x i16> (<8 x i32>, <8 x i16>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovs.dw.512` | `<16 x i16> (<16 x i32>, <16 x i16>, i16)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovs.dw.mem.128` | `void (ptr, <4 x i32>, i8)` | `argmem: readwrite` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovs.dw.mem.256` | `void (ptr, <8 x i32>, i8)` | `argmem: readwrite` | — | D | Well |
 | `llvm.x86.avx512.mask.pmovs.dw.mem.512` | `void (ptr, <16 x i32>, i16)` | `argmem: readwrite` | — | D | Well |
-| `llvm.x86.avx512.mask.pmovs.qb.128` | `<16 x i8> (<2 x i64>, <16 x i8>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovs.qb.256` | `<16 x i8> (<4 x i64>, <16 x i8>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovs.qb.512` | `<16 x i8> (<8 x i64>, <16 x i8>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovs.qb.mem.128` | `void (ptr, <2 x i64>, i8)` | `argmem: readwrite` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovs.qb.mem.256` | `void (ptr, <4 x i64>, i8)` | `argmem: readwrite` | — | D | Missing |
+| `llvm.x86.avx512.mask.pmovs.qb.128` | `<16 x i8> (<2 x i64>, <16 x i8>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovs.qb.256` | `<16 x i8> (<4 x i64>, <16 x i8>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovs.qb.512` | `<16 x i8> (<8 x i64>, <16 x i8>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovs.qb.mem.128` | `void (ptr, <2 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovs.qb.mem.256` | `void (ptr, <4 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
 | `llvm.x86.avx512.mask.pmovs.qb.mem.512` | `void (ptr, <8 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
-| `llvm.x86.avx512.mask.pmovs.qd.128` | `<4 x i32> (<2 x i64>, <4 x i32>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovs.qd.256` | `<4 x i32> (<4 x i64>, <4 x i32>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovs.qd.512` | `<8 x i32> (<8 x i64>, <8 x i32>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovs.qd.mem.128` | `void (ptr, <2 x i64>, i8)` | `argmem: readwrite` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovs.qd.mem.256` | `void (ptr, <4 x i64>, i8)` | `argmem: readwrite` | — | D | Missing |
+| `llvm.x86.avx512.mask.pmovs.qd.128` | `<4 x i32> (<2 x i64>, <4 x i32>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovs.qd.256` | `<4 x i32> (<4 x i64>, <4 x i32>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovs.qd.512` | `<8 x i32> (<8 x i64>, <8 x i32>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovs.qd.mem.128` | `void (ptr, <2 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovs.qd.mem.256` | `void (ptr, <4 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
 | `llvm.x86.avx512.mask.pmovs.qd.mem.512` | `void (ptr, <8 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
-| `llvm.x86.avx512.mask.pmovs.qw.128` | `<8 x i16> (<2 x i64>, <8 x i16>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovs.qw.256` | `<8 x i16> (<4 x i64>, <8 x i16>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovs.qw.512` | `<8 x i16> (<8 x i64>, <8 x i16>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovs.qw.mem.128` | `void (ptr, <2 x i64>, i8)` | `argmem: readwrite` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovs.qw.mem.256` | `void (ptr, <4 x i64>, i8)` | `argmem: readwrite` | — | D | Missing |
+| `llvm.x86.avx512.mask.pmovs.qw.128` | `<8 x i16> (<2 x i64>, <8 x i16>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovs.qw.256` | `<8 x i16> (<4 x i64>, <8 x i16>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovs.qw.512` | `<8 x i16> (<8 x i64>, <8 x i16>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovs.qw.mem.128` | `void (ptr, <2 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovs.qw.mem.256` | `void (ptr, <4 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
 | `llvm.x86.avx512.mask.pmovs.qw.mem.512` | `void (ptr, <8 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
-| `llvm.x86.avx512.mask.pmovs.wb.128` | `<16 x i8> (<8 x i16>, <16 x i8>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovs.wb.256` | `<16 x i8> (<16 x i16>, <16 x i8>, i16)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovs.wb.512` | `<32 x i8> (<32 x i16>, <32 x i8>, i32)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovs.wb.mem.128` | `void (ptr, <8 x i16>, i8)` | `argmem: readwrite` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovs.wb.mem.256` | `void (ptr, <16 x i16>, i16)` | `argmem: readwrite` | — | D | Missing |
+| `llvm.x86.avx512.mask.pmovs.wb.128` | `<16 x i8> (<8 x i16>, <16 x i8>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovs.wb.256` | `<16 x i8> (<16 x i16>, <16 x i8>, i16)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovs.wb.512` | `<32 x i8> (<32 x i16>, <32 x i8>, i32)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovs.wb.mem.128` | `void (ptr, <8 x i16>, i8)` | `argmem: readwrite` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovs.wb.mem.256` | `void (ptr, <16 x i16>, i16)` | `argmem: readwrite` | — | D | Well |
 | `llvm.x86.avx512.mask.pmovs.wb.mem.512` | `void (ptr, <32 x i16>, i32)` | `argmem: readwrite` | — | D | Well |
-| `llvm.x86.avx512.mask.pmovus.db.128` | `<16 x i8> (<4 x i32>, <16 x i8>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovus.db.256` | `<16 x i8> (<8 x i32>, <16 x i8>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovus.db.512` | `<16 x i8> (<16 x i32>, <16 x i8>, i16)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovus.db.mem.128` | `void (ptr, <4 x i32>, i8)` | `argmem: readwrite` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovus.db.mem.256` | `void (ptr, <8 x i32>, i8)` | `argmem: readwrite` | — | D | Missing |
+| `llvm.x86.avx512.mask.pmovus.db.128` | `<16 x i8> (<4 x i32>, <16 x i8>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovus.db.256` | `<16 x i8> (<8 x i32>, <16 x i8>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovus.db.512` | `<16 x i8> (<16 x i32>, <16 x i8>, i16)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovus.db.mem.128` | `void (ptr, <4 x i32>, i8)` | `argmem: readwrite` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovus.db.mem.256` | `void (ptr, <8 x i32>, i8)` | `argmem: readwrite` | — | D | Well |
 | `llvm.x86.avx512.mask.pmovus.db.mem.512` | `void (ptr, <16 x i32>, i16)` | `argmem: readwrite` | — | D | Well |
-| `llvm.x86.avx512.mask.pmovus.dw.128` | `<8 x i16> (<4 x i32>, <8 x i16>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovus.dw.256` | `<8 x i16> (<8 x i32>, <8 x i16>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovus.dw.512` | `<16 x i16> (<16 x i32>, <16 x i16>, i16)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovus.dw.mem.128` | `void (ptr, <4 x i32>, i8)` | `argmem: readwrite` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovus.dw.mem.256` | `void (ptr, <8 x i32>, i8)` | `argmem: readwrite` | — | D | Missing |
+| `llvm.x86.avx512.mask.pmovus.dw.128` | `<8 x i16> (<4 x i32>, <8 x i16>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovus.dw.256` | `<8 x i16> (<8 x i32>, <8 x i16>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovus.dw.512` | `<16 x i16> (<16 x i32>, <16 x i16>, i16)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovus.dw.mem.128` | `void (ptr, <4 x i32>, i8)` | `argmem: readwrite` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovus.dw.mem.256` | `void (ptr, <8 x i32>, i8)` | `argmem: readwrite` | — | D | Well |
 | `llvm.x86.avx512.mask.pmovus.dw.mem.512` | `void (ptr, <16 x i32>, i16)` | `argmem: readwrite` | — | D | Well |
-| `llvm.x86.avx512.mask.pmovus.qb.128` | `<16 x i8> (<2 x i64>, <16 x i8>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovus.qb.256` | `<16 x i8> (<4 x i64>, <16 x i8>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovus.qb.512` | `<16 x i8> (<8 x i64>, <16 x i8>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovus.qb.mem.128` | `void (ptr, <2 x i64>, i8)` | `argmem: readwrite` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovus.qb.mem.256` | `void (ptr, <4 x i64>, i8)` | `argmem: readwrite` | — | D | Missing |
+| `llvm.x86.avx512.mask.pmovus.qb.128` | `<16 x i8> (<2 x i64>, <16 x i8>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovus.qb.256` | `<16 x i8> (<4 x i64>, <16 x i8>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovus.qb.512` | `<16 x i8> (<8 x i64>, <16 x i8>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovus.qb.mem.128` | `void (ptr, <2 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovus.qb.mem.256` | `void (ptr, <4 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
 | `llvm.x86.avx512.mask.pmovus.qb.mem.512` | `void (ptr, <8 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
-| `llvm.x86.avx512.mask.pmovus.qd.128` | `<4 x i32> (<2 x i64>, <4 x i32>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovus.qd.256` | `<4 x i32> (<4 x i64>, <4 x i32>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovus.qd.512` | `<8 x i32> (<8 x i64>, <8 x i32>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovus.qd.mem.128` | `void (ptr, <2 x i64>, i8)` | `argmem: readwrite` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovus.qd.mem.256` | `void (ptr, <4 x i64>, i8)` | `argmem: readwrite` | — | D | Missing |
+| `llvm.x86.avx512.mask.pmovus.qd.128` | `<4 x i32> (<2 x i64>, <4 x i32>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovus.qd.256` | `<4 x i32> (<4 x i64>, <4 x i32>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovus.qd.512` | `<8 x i32> (<8 x i64>, <8 x i32>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovus.qd.mem.128` | `void (ptr, <2 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovus.qd.mem.256` | `void (ptr, <4 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
 | `llvm.x86.avx512.mask.pmovus.qd.mem.512` | `void (ptr, <8 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
-| `llvm.x86.avx512.mask.pmovus.qw.128` | `<8 x i16> (<2 x i64>, <8 x i16>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovus.qw.256` | `<8 x i16> (<4 x i64>, <8 x i16>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovus.qw.512` | `<8 x i16> (<8 x i64>, <8 x i16>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovus.qw.mem.128` | `void (ptr, <2 x i64>, i8)` | `argmem: readwrite` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovus.qw.mem.256` | `void (ptr, <4 x i64>, i8)` | `argmem: readwrite` | — | D | Missing |
+| `llvm.x86.avx512.mask.pmovus.qw.128` | `<8 x i16> (<2 x i64>, <8 x i16>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovus.qw.256` | `<8 x i16> (<4 x i64>, <8 x i16>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovus.qw.512` | `<8 x i16> (<8 x i64>, <8 x i16>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovus.qw.mem.128` | `void (ptr, <2 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovus.qw.mem.256` | `void (ptr, <4 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
 | `llvm.x86.avx512.mask.pmovus.qw.mem.512` | `void (ptr, <8 x i64>, i8)` | `argmem: readwrite` | — | D | Well |
-| `llvm.x86.avx512.mask.pmovus.wb.128` | `<16 x i8> (<8 x i16>, <16 x i8>, i8)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovus.wb.256` | `<16 x i8> (<16 x i16>, <16 x i8>, i16)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovus.wb.512` | `<32 x i8> (<32 x i16>, <32 x i8>, i32)` | `none` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovus.wb.mem.128` | `void (ptr, <8 x i16>, i8)` | `argmem: readwrite` | — | D | Missing |
-| `llvm.x86.avx512.mask.pmovus.wb.mem.256` | `void (ptr, <16 x i16>, i16)` | `argmem: readwrite` | — | D | Missing |
+| `llvm.x86.avx512.mask.pmovus.wb.128` | `<16 x i8> (<8 x i16>, <16 x i8>, i8)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovus.wb.256` | `<16 x i8> (<16 x i16>, <16 x i8>, i16)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovus.wb.512` | `<32 x i8> (<32 x i16>, <32 x i8>, i32)` | `none` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovus.wb.mem.128` | `void (ptr, <8 x i16>, i8)` | `argmem: readwrite` | — | D | Well |
+| `llvm.x86.avx512.mask.pmovus.wb.mem.256` | `void (ptr, <16 x i16>, i16)` | `argmem: readwrite` | — | D | Well |
 | `llvm.x86.avx512.mask.pmovus.wb.mem.512` | `void (ptr, <32 x i16>, i32)` | `argmem: readwrite` | — | D | Well |
 | `llvm.x86.avx512.permvar.df.256` | `<4 x double> (<4 x double>, <4 x i64>)` | `none` | — | D, IC | Incomplete |
 | `llvm.x86.avx512.permvar.df.512` | `<8 x double> (<8 x double>, <8 x i64>)` | `none` | — | D, IC | Incomplete |
@@ -1161,15 +1171,15 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.sha256msg1` | `<4 x i32> (<4 x i32>, <4 x i32>)` | `none` | — | D | Missing |
 | `llvm.x86.sha256msg2` | `<4 x i32> (<4 x i32>, <4 x i32>)` | `none` | — | D | Missing |
 | `llvm.x86.sha256rnds2` | `<4 x i32> (<4 x i32>, <4 x i32>, <4 x i32>)` | `none` | — | D | Missing |
-| `llvm.x86.vgf2p8affineinvqb.128` | `<16 x i8> (<16 x i8>, <16 x i8>, i8)` | `none` | 2 | D | Missing |
-| `llvm.x86.vgf2p8affineinvqb.256` | `<32 x i8> (<32 x i8>, <32 x i8>, i8)` | `none` | 2 | D | Missing |
-| `llvm.x86.vgf2p8affineinvqb.512` | `<64 x i8> (<64 x i8>, <64 x i8>, i8)` | `none` | 2 | D | Missing |
-| `llvm.x86.vgf2p8affineqb.128` | `<16 x i8> (<16 x i8>, <16 x i8>, i8)` | `none` | 2 | D | Missing |
-| `llvm.x86.vgf2p8affineqb.256` | `<32 x i8> (<32 x i8>, <32 x i8>, i8)` | `none` | 2 | D | Missing |
-| `llvm.x86.vgf2p8affineqb.512` | `<64 x i8> (<64 x i8>, <64 x i8>, i8)` | `none` | 2 | D | Missing |
-| `llvm.x86.vgf2p8mulb.128` | `<16 x i8> (<16 x i8>, <16 x i8>)` | `none` | — | D | Missing |
-| `llvm.x86.vgf2p8mulb.256` | `<32 x i8> (<32 x i8>, <32 x i8>)` | `none` | — | D | Missing |
-| `llvm.x86.vgf2p8mulb.512` | `<64 x i8> (<64 x i8>, <64 x i8>)` | `none` | — | D | Missing |
+| `llvm.x86.vgf2p8affineinvqb.128` | `<16 x i8> (<16 x i8>, <16 x i8>, i8)` | `none` | 2 | D | Well |
+| `llvm.x86.vgf2p8affineinvqb.256` | `<32 x i8> (<32 x i8>, <32 x i8>, i8)` | `none` | 2 | D | Well |
+| `llvm.x86.vgf2p8affineinvqb.512` | `<64 x i8> (<64 x i8>, <64 x i8>, i8)` | `none` | 2 | D | Well |
+| `llvm.x86.vgf2p8affineqb.128` | `<16 x i8> (<16 x i8>, <16 x i8>, i8)` | `none` | 2 | D | Well |
+| `llvm.x86.vgf2p8affineqb.256` | `<32 x i8> (<32 x i8>, <32 x i8>, i8)` | `none` | 2 | D | Well |
+| `llvm.x86.vgf2p8affineqb.512` | `<64 x i8> (<64 x i8>, <64 x i8>, i8)` | `none` | 2 | D | Well |
+| `llvm.x86.vgf2p8mulb.128` | `<16 x i8> (<16 x i8>, <16 x i8>)` | `none` | — | D | Well |
+| `llvm.x86.vgf2p8mulb.256` | `<32 x i8> (<32 x i8>, <32 x i8>)` | `none` | — | D | Well |
+| `llvm.x86.vgf2p8mulb.512` | `<64 x i8> (<64 x i8>, <64 x i8>)` | `none` | — | D | Well |
 | `llvm.x86.vsha512msg1` | `<4 x i64> (<4 x i64>, <2 x i64>)` | `none` | — | D | Missing |
 | `llvm.x86.vsha512msg2` | `<4 x i64> (<4 x i64>, <4 x i64>)` | `none` | — | D | Missing |
 | `llvm.x86.vsha512rnds2` | `<4 x i64> (<4 x i64>, <4 x i64>, <2 x i64>)` | `none` | — | D | Missing |
@@ -1187,8 +1197,8 @@ constant-folding switches. Their individual preconditions still apply.
 
 | Intrinsic | LLVM signature | Memory | Immarg | Results and properties | Coverage |
 |---|---|---|---|---|---|
-| `llvm.x86.avx.cmp.pd.256` | `<4 x double> (<4 x double>, <4 x double>, i8)` | `none` | 2 | D | Missing |
-| `llvm.x86.avx.cmp.ps.256` | `<8 x float> (<8 x float>, <8 x float>, i8)` | `none` | 2 | D | Missing |
+| `llvm.x86.avx.cmp.pd.256` | `<4 x double> (<4 x double>, <4 x double>, i8)` | `none` | 2 | D | Well |
+| `llvm.x86.avx.cmp.ps.256` | `<8 x float> (<8 x float>, <8 x float>, i8)` | `none` | 2 | D | Well |
 | `llvm.x86.avx.max.pd.256` | `<4 x double> (<4 x double>, <4 x double>)` | `none` | — | D, IC | Well |
 | `llvm.x86.avx.max.ps.256` | `<8 x float> (<8 x float>, <8 x float>)` | `none` | — | D, IC | Well |
 | `llvm.x86.avx.min.pd.256` | `<4 x double> (<4 x double>, <4 x double>)` | `none` | — | D, IC | Well |
@@ -1263,13 +1273,13 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.avx512fp16.min.ph.128` | `<8 x half> (<8 x half>, <8 x half>)` | `none` | — | D, IC | Incomplete |
 | `llvm.x86.avx512fp16.min.ph.256` | `<16 x half> (<16 x half>, <16 x half>)` | `none` | — | D, IC | Incomplete |
 | `llvm.x86.avx512fp16.min.ph.512` | `<32 x half> (<32 x half>, <32 x half>, i32)` | `none` | 2 | D, IC | Incomplete |
-| `llvm.x86.sse.cmp.ps` | `<4 x float> (<4 x float>, <4 x float>, i8)` | `none` | 2 | D | Missing |
+| `llvm.x86.sse.cmp.ps` | `<4 x float> (<4 x float>, <4 x float>, i8)` | `none` | 2 | D | Well |
 | `llvm.x86.sse.cmp.ss` | `<4 x float> (<4 x float>, <4 x float>, i8)` | `none` | 2 | D, IC | Well |
 | `llvm.x86.sse.max.ps` | `<4 x float> (<4 x float>, <4 x float>)` | `none` | — | D, IC | Well |
 | `llvm.x86.sse.max.ss` | `<4 x float> (<4 x float>, <4 x float>)` | `none` | — | D, IC | Well |
 | `llvm.x86.sse.min.ps` | `<4 x float> (<4 x float>, <4 x float>)` | `none` | — | D, IC | Well |
 | `llvm.x86.sse.min.ss` | `<4 x float> (<4 x float>, <4 x float>)` | `none` | — | D, IC | Well |
-| `llvm.x86.sse2.cmp.pd` | `<2 x double> (<2 x double>, <2 x double>, i8)` | `none` | 2 | D | Missing |
+| `llvm.x86.sse2.cmp.pd` | `<2 x double> (<2 x double>, <2 x double>, i8)` | `none` | 2 | D | Well |
 | `llvm.x86.sse2.cmp.sd` | `<2 x double> (<2 x double>, <2 x double>, i8)` | `none` | 2 | D, IC | Well |
 | `llvm.x86.sse2.max.pd` | `<2 x double> (<2 x double>, <2 x double>)` | `none` | — | D, IC | Well |
 | `llvm.x86.sse2.max.sd` | `<2 x double> (<2 x double>, <2 x double>)` | `none` | — | D, IC | Well |

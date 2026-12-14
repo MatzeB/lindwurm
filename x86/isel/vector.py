@@ -304,7 +304,7 @@ _LANE_BITS = {"b": 8, "w": 16, "d": 32, "q": 64}
 # example `llvm.x86.avx512.cvtmask2d.256(i8)` makes an `<8 x i32>`. Those of
 # 128 and 256 bits need VL. Mask lowering takes them for a mask that is a
 # `bitcast` of an integer (`X86MaskTarget.from_bits()`); a mask register
-# that selection needs of one is the `kmov` alone (`_mask_register()` in
+# that selection needs of one is the `kmov` alone (`mask_register()` in
 # x86/isel/_isel_vectors.py).
 MASK_LANES: dict[str, tuple[int, int]] = {
     f"llvm.x86.avx512.cvtmask2{letter}.{bits}": (width, bits // width)
@@ -312,18 +312,21 @@ MASK_LANES: dict[str, tuple[int, int]] = {
     for letter, width in _LANE_BITS.items()
 }
 
-# The masked truncating stores of 512-bit vectors by name: the lane width
-# of the data, the width each lane is stored with and the saturation of
-# the instruction (`vpmovdb`, `vpmovsdb`, `vpmovusdb`). For example
+# The masked truncating stores by name: the lane width of the data, the
+# width each lane is stored with, the saturation of the instruction
+# (`vpmovdb`, `vpmovsdb`, `vpmovusdb`) and the bits of the data, below 512
+# with VL. For example
 # `llvm.x86.avx512.mask.pmov.db.mem.512(ptr %p, <16 x i32> %v, i16 %m)`
 # stores the low byte of each lane of `%v` whose bit of `%m` is set:
 # `vpmovdb %zmm0, (%rdi) {%k1}`. Words need BW.
-TRUNCATING_STORES: dict[str, tuple[int, int, str]] = {
-    f"llvm.x86.avx512.mask.pmov{kind}.{wide}{narrow}.mem.512": (
+TRUNCATING_STORES: dict[str, tuple[int, int, str, int]] = {
+    f"llvm.x86.avx512.mask.pmov{kind}.{wide}{narrow}.mem.{bits}": (
         _LANE_BITS[wide],
         _LANE_BITS[narrow],
         kind.upper(),
+        bits,
     )
+    for bits in (128, 256, 512)
     for kind in ("", "s", "us")
     for wide, narrow in (
         ("q", "b"),

@@ -8,7 +8,7 @@ that precondition. Callee/type checks still select among the expansion families.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from ir.ir import Block, Operation, Value
 from isel import generic_ops
@@ -1064,6 +1064,143 @@ def expand_is_fpclass(value: Operation) -> Value | None:
             BinOpProperties(),
         )
     return result
+
+
+def _combine_tests(
+    block: Block, name: MIOperationName, tests: Sequence[Value]
+) -> Value:
+    result = tests[0]
+    for test in tests[1:]:
+        result = build_value(
+            block, name, IntegerType(1), (result, test), BinOpProperties()
+        )
+    return result
+
+
+def _both(block: Block, first: Value, second: Value) -> Value:
+    return _combine_tests(block, generic_ops.I_And, (first, second))
+
+
+def expand_is_fpclass_f80(value: Operation) -> Value | None:
+    """Expand `llvm.is.fpclass.f80` into integer tests of the value's sign and
+    exponent, the upper 16 of its 80 bits, and its significand, the lower
+    64, whose highest bit is the integer part: set for normal values,
+    infinities and NaNs, clear for zeros and subnormals. It may disagree with
+    the exponent in encodings the x87 reads but does not make. Set under an
+    exponent of zero, the value is a subnormal, as the x87's FXAM has it
+    (LLVM's answer depends on the classes asked for together). Clear under
+    another exponent, the x87 refuses the operand: such a value is a NaN if
+    both kinds are asked for, as for LLVM and glibc, and else in no class."""
+    block = value.block
+    function = function_of(block)
+    if value.props(BuiltinCallProperties).callee_name != "llvm.is.fpclass.f80":
+        return None
+    arguments = g.call_arguments(value)
+    mask = g.int_constant(arguments[1]) if len(arguments) == 2 else None
+    if mask is None or g.value_type(arguments[0]) is not typ_x86_fp80:
+        raise ValueError("Invalid llvm.is.fpclass.f80")
+    i32, i64, i80 = IntegerType(32), IntegerType(64), IntegerType(80)
+    pattern = build_value(
+        block, generic_ops.I_BitCast, i80, (arguments[0],), CastProperties()
+    )
+    significand = build_value(
+        block, generic_ops.I_Trunc, i64, (pattern,), CastProperties()
+    )
+    upper = build_value(
+        block,
+        generic_ops.I_Trunc,
+        i32,
+        (
+            build_value(
+                block,
+                generic_ops.I_LShr,
+                i80,
+                (pattern, build_iconst(function, i80, 64)),
+                BinOpProperties(),
+            ),
+        ),
+        CastProperties(),
+    )
+    largest = 0x7FFF
+    exponent = build_value(
+        block,
+        generic_ops.I_And,
+        i32,
+        (upper, build_iconst(function, i32, largest)),
+        BinOpProperties(),
+    )
+    integer_bit, quiet = -1 << 63, -1 << 62
+
+    tests: list[Value] = []
+    nans = mask & (_SIGNALING_NAN | _QUIET_NAN)
+    if nans == _SIGNALING_NAN | _QUIET_NAN:
+        special = _compare(block, Predicate.EQ, exponent, largest)
+        tests.append(
+            _both(
+                block, special, _compare(block, Predicate.NE, significand, integer_bit)
+            )
+        )
+        tests.append(
+            _both(
+                block,
+                _compare(block, Predicate.NE, exponent, 0),
+                _compare(block, Predicate.SGE, significand, 0),
+            )
+        )
+    elif nans:
+        test = (
+            _compare(block, Predicate.UGE, significand, quiet)
+            if nans == _QUIET_NAN
+            else _in_range(block, significand, integer_bit + 1, quiet)
+        )
+        tests.append(
+            _both(block, _compare(block, Predicate.EQ, exponent, largest), test)
+        )
+    for (negative, positive), kind in zip(
+        _SIGNED_CLASSES, ("infinity", "normal", "subnormal", "zero"), strict=True
+    ):
+        wanted = (mask >> negative & 1, mask >> positive & 1)
+        if wanted == (0, 0):
+            continue
+        if kind == "infinity":
+            test = _both(
+                block,
+                _compare(block, Predicate.EQ, exponent, largest),
+                _compare(block, Predicate.EQ, significand, integer_bit),
+            )
+        elif kind == "normal":
+            test = _both(
+                block,
+                _in_range(block, exponent, 1, largest),
+                _compare(block, Predicate.SLT, significand, 0),
+            )
+        elif kind == "subnormal":
+            test = _both(
+                block,
+                _compare(block, Predicate.EQ, exponent, 0),
+                _compare(block, Predicate.NE, significand, 0),
+            )
+        else:
+            test = _both(
+                block,
+                _compare(block, Predicate.EQ, exponent, 0),
+                _compare(block, Predicate.EQ, significand, 0),
+            )
+        if wanted != (1, 1):
+            sign = _compare(
+                block, Predicate.UGT if wanted[0] else Predicate.ULE, upper, largest
+            )
+            test = _both(block, test, sign)
+        tests.append(test)
+    if not tests:
+        return build_value(
+            block,
+            generic_ops.I_Freeze,
+            IntegerType(1),
+            (build_iconst(function, IntegerType(1), 0),),
+            MIOperationProperties(),
+        )
+    return _combine_tests(block, generic_ops.I_Or, tests)
 
 
 # What a comparison of a magnitude with +infinity becomes on its bits.

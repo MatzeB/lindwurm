@@ -17,7 +17,7 @@ is `vpcompressb %zmm0, %zmm0 {%k1} {z}`. Bytes and words need VBMI2, the
 others AVX-512F, and those of 128 or 256 bits VL (`compress_expand_legal()`).
 Mask lowering gives them an integer mask of the data's lane width
 (`X86MaskTarget.mask_argument()` in x86/isel/vector_legalize.py), which
-selection moves into a mask register (`_mask_register()` in
+selection moves into a mask register (`mask_register()` in
 x86/isel/_isel_vectors.py); vector legalization keeps them on pieces of
 their width. A zero or undefined `passthru` selects the zeroing form.
 """

@@ -73,8 +73,9 @@ from ..operands import (
     add_state_res,
 )
 from ._isel_address import AddressMatch, match_address
-from ._isel_vectors import _mask_register, compare_into_mask, constant_bits
+from ._isel_vectors import compare_into_mask, constant_bits, mask_register
 from .isel_context import X86ISel
+from .scatter_intrinsics import scatter_intrinsic
 
 # (lane bits, floating point, index bits, Y form) -> instruction.
 _FORMS: dict[tuple[int, bool, int, bool], MIOperationName] = {
@@ -356,7 +357,7 @@ def select_gather(ctx: X86ISel, gather: Operation) -> tuple[Value, Value]:
         if active is None:
             register = _joined_compare_mask(ctx, block, gather, mask)
             if register is None:
-                register = _mask_register(ctx, block, mask)
+                register = mask_register(ctx, block, mask)
         elif all(active):
             ones = new_mi_operation(ins.I_KSET1W, block)
             register = add_reg_res(ones, ins.I_KSET1W.RES_dst)
@@ -474,4 +475,26 @@ def select_scatter(ctx: X86ISel, scatter: Operation) -> Value:
     state = add_state_res(operation, opcode.RES_state)
     add_reg_res(operation, opcode.RES_mask_wb)
     isel_map_state(ctx, scatter, state)
+    return state
+
+
+def select_scatter_intrinsic(ctx: X86ISel, call: Operation) -> Value:
+    """`vscatter*` of the intrinsic `call` (x86/isel/scatter_intrinsics.py)
+    under the mask register of its integer mask. The state after it."""
+    shape = scatter_intrinsic(call)
+    assert shape is not None
+    base, mask, index, source, scale_value = g.call_arguments(call)
+    scale = g.int_constant(scale_value)
+    assert scale is not None
+    block = isel_parent(ctx, call)
+    op = shape.op
+    register = mask_register(ctx, block, mask)
+    operation = new_mi_operation(op, block)
+    isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, call))
+    add_reg_op(operation, op.OP_mask, register)
+    isel._isel_reg_op(ctx, operation, op.OP_src, source)
+    _indexed_address(ctx, operation, op.OP_dst, base, index, scale)
+    state = add_state_res(operation, op.RES_state)
+    add_reg_res(operation, op.RES_mask_wb)
+    isel_map_state(ctx, call, state)
     return state

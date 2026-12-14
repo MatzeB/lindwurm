@@ -55,7 +55,7 @@ from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import optional_input_state, state_result, type_state
 from x86.gen.features import X86Feature
 from x86.isel.masked_conversions import canonical_conversion
-from x86.isel.simd_intrinsics import SIMD_INTRINSICS
+from x86.isel.simd_intrinsics import SIMD_INTRINSICS, SimdKind
 from x86.isel.vector import zmm_registers
 from x86.policy import X86Policy
 
@@ -268,6 +268,38 @@ def _half(typ: Type) -> VectorType:
     return VectorType(typ.element_type, typ.num_elements // 2)
 
 
+def splits_to_generic(name: str, features: X86Feature) -> bool:
+    """Whether `split_wide_intrinsic()` makes `name` of `WIDE_INTRINSICS`
+    generic operations, which take pieces of any width."""
+    return name in _TERNARY_LOGIC and X86Feature.FeatureVLX not in features
+
+
+def narrowest_simd_form(call: Operation, features: X86Feature) -> int:
+    """The bits of the narrowest form that `split_simd_intrinsic()` and
+    `split_lane_local_ymm()` can give `call` of `SIMD_INTRINSICS` with
+    `features`."""
+    name = call.props(BuiltinCallProperties).callee_name
+    intrinsic = SIMD_INTRINSICS[name]
+    if intrinsic.bits == 256 and name not in _LANE_LOCAL_YMM:
+        return 256
+    if intrinsic.bits > 256 and (
+        any(not isinstance(argument, VectorType) for argument in intrinsic.arguments)
+        and intrinsic.kind is not SimdKind.BINARY_IMMEDIATE
+        and not (
+            intrinsic.kind is SimdKind.CONVERT
+            and len(intrinsic.arguments) >= 3
+            and canonical_conversion(call)
+        )
+    ):
+        return intrinsic.bits
+    while intrinsic.narrower is not None:
+        narrower = SIMD_INTRINSICS[intrinsic.narrower]
+        if narrower.feature not in features:
+            break
+        intrinsic = narrower
+    return intrinsic.bits
+
+
 def split_simd_intrinsic(function: MIFunction, call: Operation, widest: int) -> bool:
     """Split a 512-bit intrinsic of `SIMD_INTRINSICS` that works within
     128-bit lanes into its `narrower` form on the halves of its operands,
@@ -297,7 +329,13 @@ def _split_simd(function: MIFunction, call: Operation, widest: int) -> None:
     arity = len(narrower)
     immediates: tuple[IntegerType, ...] = ()
     rest = None
-    if any(not isinstance(argument, VectorType) for argument in intrinsic.arguments):
+    if intrinsic.kind is SimdKind.BINARY_IMMEDIATE:
+        # Each lane by the same immediate, the last argument.
+        *_, immediate = narrower
+        assert isinstance(immediate, IntegerType)
+        arity -= 1
+        immediates = (immediate,)
+    elif any(not isinstance(argument, VectorType) for argument in intrinsic.arguments):
         if not canonical_conversion(call):
             raise ValueError(f"Cannot split {props.callee_name}")
         arity = sum(isinstance(argument, VectorType) for argument in narrower)

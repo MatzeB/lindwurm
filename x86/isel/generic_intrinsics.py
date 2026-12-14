@@ -16,6 +16,17 @@ as LLVM's x86 lowering gives them: `eq` is ordered (ZF set, PF clear),
 COMI and UCOMI differ only in the exception a quiet NaN raises, which the
 default floating-point environment does not observe. Selection then makes
 the `ucomiss` and SETcc of any scalar `fcmp`.
+
+`llvm.x86.avx.cmp.ps.256(a, b, i8 1)` and the other packed CMPPS and CMPPD
+intrinsics, which Rust's `_mm256_cmp_ps()` calls and Clang's does not, are
+the mask of an `fcmp`, as Clang spells them:
+
+    %c = fcmp olt <8 x float> %a, %b
+    %m = sext <8 x i1> %c to <8 x i32>
+    %r = bitcast <8 x i32> %m to <8 x float>
+
+The upper 16 of the 32 predicates are the lower ones with the other choice
+of which NaNs raise an exception.
 """
 
 from __future__ import annotations
@@ -25,19 +36,22 @@ from functools import partial
 
 from ir.ir import Block, Operation, Value
 from isel import matchers as g
-from isel.generic_build import build_iconst, build_value, function_of
+from isel.generic_build import build_iconst, build_splat, build_value, function_of
 from isel.generic_ops import (
     BuiltinCallProperties,
     CastProperties,
     CompareProperties,
+    I_BitCast,
     I_ExtractElement,
     I_FCmp,
+    I_SExt,
     I_ZExt,
 )
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import replace_pure
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import (
+    FunctionType,
     IntegerType,
     Type,
     VectorType,
@@ -57,6 +71,32 @@ _PREDICATES = {
     "gt": Predicate.OGT,
     "ge": Predicate.OGE,
 }
+_PACKED_COMPARE = {
+    "llvm.x86.sse.cmp.ps": (typ_float, 4, X86Feature.FeatureSSE1, "sse"),
+    "llvm.x86.sse2.cmp.pd": (typ_double, 2, X86Feature.FeatureSSE2, "sse2"),
+    "llvm.x86.avx.cmp.ps.256": (typ_float, 8, X86Feature.FeatureAVX, "avx"),
+    "llvm.x86.avx.cmp.pd.256": (typ_double, 4, X86Feature.FeatureAVX, "avx"),
+}
+# By the low four bits of the immediate; None for what holds never or always.
+_PACKED_PREDICATES = (
+    Predicate.OEQ,
+    Predicate.OLT,
+    Predicate.OLE,
+    Predicate.UNO,
+    Predicate.UNE,
+    Predicate.UGE,
+    Predicate.UGT,
+    Predicate.ORD,
+    Predicate.UEQ,
+    Predicate.ULT,
+    Predicate.ULE,
+    None,
+    Predicate.ONE,
+    Predicate.OGE,
+    Predicate.OGT,
+    None,
+)
+_NEVER = 11
 _I32 = IntegerType(32)
 _I64 = IntegerType(64)
 
@@ -64,6 +104,7 @@ _I64 = IntegerType(64)
 def generic_intrinsic_rule(policy: X86Policy) -> RewriteRule[RewriteContext]:
     return RewriteRule(
         partial(_rewrite, policy),
+        callees=tuple(_PACKED_COMPARE),
         callee_prefixes=(
             "llvm.x86.sse.comi",
             "llvm.x86.sse.ucomi",
@@ -78,6 +119,8 @@ def _rewrite(policy: X86Policy, _ctx: RewriteContext, call: Operation) -> bool:
     function_type = g.call_properties(call).function_type
     arguments = g.call_arguments(call)
     types = tuple(g.value_type(argument) for argument in arguments)
+    if name in _PACKED_COMPARE:
+        return _packed_compare(policy, call, name)
     match = _COMPARE.fullmatch(name)
     if match is None:
         raise ValueError(f"Unknown intrinsic {name}")
@@ -89,6 +132,39 @@ def _rewrite(policy: X86Policy, _ctx: RewriteContext, call: Operation) -> bool:
     _check_feature(policy, name, precision == "sd")
     first, second = arguments
     replace_pure(call, _compare(call.block, element, first, second, _PREDICATES[kind]))
+    return True
+
+
+def _packed_compare(policy: X86Policy, call: Operation, name: str) -> bool:
+    element, lanes, feature, spelling = _PACKED_COMPARE[name]
+    vector = VectorType(element, lanes)
+    if feature not in policy.features:
+        raise ValueError(f"{name} requires the {spelling} target feature")
+    if g.call_properties(call).function_type != FunctionType(
+        vector, (vector, vector, IntegerType(8)), False
+    ):
+        raise ValueError(f"Invalid signature for {name}")
+    first, second, immediate = g.call_arguments(call)
+    number = g.int_constant(immediate)
+    if number is None or not 0 <= number < 32:
+        raise ValueError(f"{name} needs a constant predicate below 32")
+    if number > 7 and X86Feature.FeatureAVX not in policy.features:
+        raise ValueError(f"{name} needs AVX for predicate {number}")
+    block = call.block
+    predicate = _PACKED_PREDICATES[number % 16]
+    masks = VectorType(_I32 if element is typ_float else _I64, lanes)
+    if predicate is None:
+        mask = build_splat(function_of(call), masks, 0 if number % 16 == _NEVER else -1)
+    else:
+        compare = build_value(
+            block,
+            I_FCmp,
+            VectorType(IntegerType(1), lanes),
+            (first, second),
+            CompareProperties(pred=predicate),
+        )
+        mask = build_value(block, I_SExt, masks, (compare,), CastProperties())
+    replace_pure(call, build_value(block, I_BitCast, vector, (mask,), CastProperties()))
     return True
 
 

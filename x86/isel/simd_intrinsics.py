@@ -486,6 +486,33 @@ for (
     )
 
 
+# Galois field products and affine transforms of bytes, eight to a qword.
+for _bits, _wide in (
+    (128, X86Feature.FeatureGFNI),
+    (256, X86Feature.FeatureGFNI | X86Feature.FeatureAVX),
+    (512, X86Feature.FeatureGFNI | X86Feature.FeatureAVX512),
+):
+    _spelling = {128: "gfni", 256: "gfni and avx", 512: "gfni and avx512f"}[_bits]
+    _v = _vector(_I8, _bits)
+    for _stem, _op, _immediate in (
+        ("vgf2p8mulb", ins.I_GF2P8MULBrr, ()),
+        ("vgf2p8affineqb", ins.I_GF2P8AFFINEQBrri, (_I8,)),
+        ("vgf2p8affineinvqb", ins.I_GF2P8AFFINEINVQBrri, (_I8,)),
+    ):
+        _add(
+            f"{_stem}.{_bits}",
+            SimdKind.BINARY_IMMEDIATE if _immediate else SimdKind.BINARY,
+            _op,
+            _bits,
+            (_wide, _spelling),
+            _v,
+            _v,
+            _v,
+            *_immediate,
+            narrower=None if _bits == 128 else f"{_stem}.{_bits // 2}",
+        )
+
+
 # The masked AVX-512 lane conversions, all lanes of whose result come from
 # the lanes of the source under the same bit of the mask:
 # x86/isel/masked_conversions.py brings them to all lanes in the current
@@ -641,6 +668,38 @@ _masked(
     VectorType(typ_float, 8),
     VectorType(typ_double, 8),
 )
+
+
+# Truncations, also with signed or unsigned saturation. The lanes of a
+# 128-bit result above those of the source are zero, whatever the mask.
+for _kind in ("", "s", "us"):
+    for _from, _to in ("qb", "qw", "qd", "db", "dw", "wb"):
+        for _bits in (128, 256, 512):
+            _source = _vector(_ELEMENTS[_from], _bits)
+            _lanes = _source.num_elements
+            _narrow = _ELEMENTS[_to]
+            _result = VectorType(_narrow, max(_lanes, 128 // _narrow.bits))
+            _feature, _spelling = (
+                _AVX512BW if _from == "w" else (X86Feature.FeatureAVX512, "avx512f")
+            )
+            if _bits < 512:
+                _feature |= X86Feature.FeatureVLX
+                _spelling += " and avx512vl"
+            _add(
+                f"avx512.mask.pmov{_kind}.{_from}{_to}.{_bits}",
+                SimdKind.CONVERT,
+                getattr(
+                    ins,
+                    f"I_VPMOV{_kind.upper()}{_from.upper()}{_to.upper()}"
+                    f"{_WIDTHS[_bits]}rr",
+                ),
+                _bits,
+                (_feature, _spelling),
+                _result,
+                _source,
+                _result,
+                IntegerType(max(8, _lanes)),
+            )
 
 
 def _half_vector(typ: Type) -> Type:

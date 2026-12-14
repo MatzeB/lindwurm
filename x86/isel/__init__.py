@@ -554,6 +554,7 @@ from .compress_expand import compress_expand
 from .divrem import division_pairs
 from .isel_context import VarArgs, X86ISel
 from .memops import memory_lowering_policy
+from .scatter_intrinsics import SCATTER_INTRINSICS
 from .simd_intrinsics import SIMD_INTRINSICS
 from .vector import (
     TRUNCATING_STORES,
@@ -2113,6 +2114,8 @@ def _isel_builtin(
         if state is None:
             state = _isel_builtin_state(ctx, llvm_call)
         return state, result
+    if target_name in SCATTER_INTRINSICS:
+        return _isel_gather.select_scatter_intrinsic(ctx, llvm_call), None
     if target_name in TRUNCATING_STORES:
         state = _isel_vectors.select_truncating_store(ctx, llvm_call, target_name)
         return state, None

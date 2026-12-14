@@ -19,7 +19,7 @@ from x86.isel.gather_intrinsics import (
     gather_intrinsic_rule,
 )
 from x86.isel.generic_intrinsics import generic_intrinsic_rule
-from x86.isel.lower_generic import x86_fast_sqrt
+from x86.isel.lower_generic import R_EXPAND_IS_FPCLASS_F80, x86_fast_sqrt
 from x86.isel.masked_byte_gather import masked_byte_gather_rule
 from x86.isel.masked_conversions import (
     masked_conversion_rule,
@@ -69,6 +69,7 @@ def x86_rewrite_memory_calls(
             masked_conversion_rule(policy),
             narrow_masked_bfloat_rule(),
             generic_intrinsic_rule(policy),
+            R_EXPAND_IS_FPCLASS_F80,
         ),
         rewrites_of(
             gather_intrinsic_rule(policy),
