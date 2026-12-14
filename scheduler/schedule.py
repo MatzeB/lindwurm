@@ -1199,14 +1199,6 @@ def _schedule_dependencies(
             operation, definitions[operation], need, registers
         )
 
-    def feeds_unspillable(definition: Operation, user: Operation) -> bool:
-        return any(
-            operand.value.owner is definition
-            and not _holds_register(operand.value, registers)
-            and not isinstance(operand.value.type, (StateType, AntiDependencyType))
-            for operand in user.operands
-        )
-
     before: dict[Operation, list[Operation]] = {}
     for operation, local in definitions.items():
         tie_order = index
@@ -1227,10 +1219,16 @@ def _schedule_dependencies(
                     tie_order[definition] = min(tie_order[definition], operand.number)
         # The most demanding operand first, and a flag producer right in front
         # of its reader, so that nothing clobbers the flags in between.
+        unspillable = {
+            operand.value.owner
+            for operand in operation.operands
+            if not _holds_register(operand.value, registers)
+            and not isinstance(operand.value.type, (StateType, AntiDependencyType))
+        }
         before[operation] = sorted(
             local,
-            key=lambda definition, user=operation: (
-                feeds_unspillable(definition, user),
+            key=lambda definition, unspillable=unspillable, tie_order=tie_order: (
+                definition in unspillable,
                 -need[definition],
                 tie_order[definition],
             ),
