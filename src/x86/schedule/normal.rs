@@ -937,13 +937,25 @@ fn operand_values_with_edges(cx: &Context, operation: OperationId) -> Vec<ValueI
 /// The operations of the same block whose results `operation` reads.
 fn local_definitions(cx: &Context, operation: OperationId) -> Vec<OperationId> {
     let mut result: Vec<OperationId> = Vec::new();
+    // Beyond a few, a set finds those in `result` already: a join can have thousands of operands.
+    let mut seen: HashSet<OperationId> = HashSet::default();
     for value in operand_values_with_edges(cx, operation) {
         if let Some(owner) = owner_of(cx, value)
             && cx.operation(owner).block == cx.operation(operation).block
             && owner != operation
-            && !result.contains(&owner)
+            && !(if result.len() < 32 {
+                result.contains(&owner)
+            } else {
+                if seen.is_empty() {
+                    seen.extend(&result);
+                }
+                seen.contains(&owner)
+            })
         {
             result.push(owner);
+            if !seen.is_empty() {
+                seen.insert(owner);
+            }
         }
     }
     result
@@ -1410,19 +1422,6 @@ fn add_flag_chain_order(
     }
 }
 
-fn feeds_unspillable(
-    cx: &Context,
-    definition: OperationId,
-    user: OperationId,
-    registers: &Registers,
-) -> bool {
-    operand_values(cx, user).into_iter().any(|value| {
-        owner_of(cx, value) == Some(definition)
-            && !holds_register(cx, value, registers)
-            && !is_state(cx, value)
-    })
-}
-
 /// Order the operations of `block` the way libfirm's "normal" scheduler (beschednormal.c) does.
 /// Given banks, readers of carried values follow `ReachedReaders`.
 fn schedule_dependencies(
@@ -1480,19 +1479,23 @@ fn schedule_dependencies(
                 let definition = owner_of(cx, value_of_operand(cx, operand));
                 if matches!(constraint, Some(Type::Register(_)))
                     && let Some(definition) = definition
-                    && local.contains(&definition)
+                    && let Some(entry) = tie_order.get_mut(&definition)
                 {
-                    let entry = tie_order.get_mut(&definition).expect("a local definition");
                     *entry = (*entry).min(number);
                 }
             }
         }
         // The most demanding operand first, and a flag producer right in front of its reader, so
         // that nothing clobbers the flags in between.
+        let unspillable: HashSet<OperationId> = operand_values(cx, operation)
+            .into_iter()
+            .filter(|&value| !holds_register(cx, value, registers) && !is_state(cx, value))
+            .filter_map(|value| owner_of(cx, value))
+            .collect();
         let mut sorted = local.clone();
         sorted.sort_by_key(|&definition| {
             (
-                feeds_unspillable(cx, definition, operation, registers),
+                unspillable.contains(&definition),
                 -need[&definition],
                 tie_order[&definition],
             )
