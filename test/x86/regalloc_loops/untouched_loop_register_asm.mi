@@ -1,0 +1,261 @@
+// RUN: --start-before=x86.regalloc.x86_allocate_registers --check-regalloc
+// %rows is read before each round's two light loops and again in the next
+// round; only the busy loop takes its register. Neither light loop reads
+// %rows or needs its register, so no reload of it follows them: each used to
+// end in one, as _keep_unused_loop_values_in_memory() took %rows to memory
+// throughout every loop that does not read it.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @rows(ptr, ptr, i64)
+}
+g = import generic
+x = import x86
+func @rows scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+    %11:state, %12:x.gr64 = x.MOV64rm [(#1)] %0:state, %2:x.gr64
+    %13:state, %14:x.gr64 = x.MOV64rm [8(#1)] %0:state, %2:x.gr64
+    %15:state, %16:x.gr64 = x.MOV64rm [16(#1)] %0:state, %2:x.gr64
+    %17:state, %18:x.gr64 = x.MOV64rm [24(#1)] %0:state, %2:x.gr64
+    %19:state, %20:x.gr64 = x.MOV64rm [32(#1)] %0:state, %2:x.gr64
+    %21:state, %22:x.gr64 = x.MOV64rm [40(#1)] %0:state, %2:x.gr64
+    %23:state, %24:x.gr64 = x.MOV64rm [48(#1)] %0:state, %2:x.gr64
+    %25:state, %26:x.gr64 = x.MOV64rm [56(#1)] %0:state, %2:x.gr64
+    %27:state, %28:x.gr64 = x.MOV64rm [64(#1)] %0:state, %2:x.gr64
+    %29:state, %30:x.gr64 = x.MOV64rm [72(#1)] %0:state, %2:x.gr64
+    %31:state, %32:x.gr64 = x.MOV64rm [80(#1)] %0:state, %2:x.gr64
+    %33:state, %34:x.gr64 = x.MOV64rm [88(#1)] %0:state, %2:x.gr64
+    %35:x.gr64<sub_32bit> = x.MOV32ri [0]
+    %36:state = g.state_join %11:state, %13:state, %15:state, %17:state, %19:state, %21:state, %23:state, %25:state, %27:state, %29:state, %31:state, %33:state
+    x.JMP_1
+    > ^row %36, %35, %35
+  ^exit.0(%37:state):
+    x.RET64
+    > ^exit %37, %39, %4, %5, %6, %7, %8, %9, %10
+  ^next(%38:state, %39:x.gr64):
+    %40:x.gr64 = x.LEA64r [1(#0)] %43:x.gr64
+    %41:x.eflags = x.CMP64rr %40:x.gr64, %3:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %41:x.eflags
+    > ^exit.0 %38
+    > ^next_row
+  ^next_row:
+    x.JMP_1
+    > ^row %38, %40, %39
+  ^row(%42:state, %43:x.gr64, %44:x.gr64):
+    %45:state, %46:x.gr64 = x.MOV64rm [(#1,#2,8)] %42:state, %1:x.gr64, %43:x.gr64
+    x.JMP_1
+    > ^busy %45, %35, %44
+  ^middle(%47:state, %48:x.gr64):
+    %49:x.eflags = x.TEST64rr %48:x.gr64, %48:x.gr64
+    x.JCC_1 [$x.greater, probabilities=(0x50000000, 0x30000000)] %49:x.eflags
+    > ^light2.preheader %47
+    > ^middle_next
+  ^middle_next:
+    x.JMP_1
+    > ^next %47, %48
+  ^light2.preheader(%50:state):
+    x.JMP_1
+    > ^light2 %50, %35, %48
+  ^light2.loopexit(%51:state):
+    x.JMP_1
+    > ^next %51, %67
+  ^after(%52:state):
+    %53:state, %54:x.gr64 = x.MOV64rm [(#1)] %52:state, %46:x.gr64
+    %55:state, %56:x.gr64 = x.MOV64rm [(#1,#2,8)] %52:state, %1:x.gr64, %54:x.gr64
+    %57:state, %58:x.gr64 = x.MOV64rm [(#1)] %52:state, %56:x.gr64
+    %59:state = g.state_join %53:state, %55:state, %57:state
+    %60:x.eflags = x.TEST64rr %58:x.gr64, %58:x.gr64
+    x.JCC_1 [$x.greater, probabilities=(0x50000000, 0x30000000)] %60:x.eflags
+    > ^light1.preheader %59
+    > ^after_middle
+  ^after_middle:
+    x.JMP_1
+    > ^middle %59, %105
+  ^light1.preheader(%61:state):
+    x.JMP_1
+    > ^light1 %61, %35, %105
+  ^light1.loopexit(%62:state):
+    x.JMP_1
+    > ^middle %62, %112
+  ^light2(%63:state, %64:x.gr64, %65:x.gr64):
+    %66:state, %67:x.gr64, %68:x.eflags = x.SUB64rm [(#2,#3,8)] %63:state, %65:x.gr64, %56:x.gr64, %64:x.gr64
+    %69:x.gr64 = x.LEA64r [1(#0)] %64:x.gr64
+    %70:x.eflags = x.CMP64ri32 [32] %69:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %70:x.eflags
+    > ^light2.loopexit %66
+    > ^light2_light2
+  ^light2_light2:
+    x.JMP_1
+    > ^light2 %66, %69, %67
+  ^busy(%71:state, %72:x.gr64, %73:x.gr64):
+    %74:state, %75:x.gr64, %76:x.eflags = x.XOR64rm [(#2,#3,8)] %71:state, %12:x.gr64, %46:x.gr64, %72:x.gr64
+    %77:x.gr64, %78:x.eflags = x.ADD64rr %75:x.gr64, %14:x.gr64
+    %79:x.gr64, %80:x.eflags = x.XOR64rr %77:x.gr64, %16:x.gr64
+    %81:x.gr64, %82:x.eflags = x.IMUL64rri32 [7] %79:x.gr64
+    %83:x.gr64, %84:x.eflags = x.ADD64rr %81:x.gr64, %18:x.gr64
+    %85:x.gr64, %86:x.eflags = x.XOR64rr %83:x.gr64, %20:x.gr64
+    %87:x.gr64, %88:x.eflags = x.ADD64rr %85:x.gr64, %22:x.gr64
+    %89:x.gr64, %90:x.eflags = x.XOR64rr %87:x.gr64, %24:x.gr64
+    %91:x.gr64, %92:x.eflags = x.IMUL64rri32 [7] %89:x.gr64
+    %93:x.gr64, %94:x.eflags = x.ADD64rr %91:x.gr64, %26:x.gr64
+    %95:x.gr64, %96:x.eflags = x.XOR64rr %93:x.gr64, %28:x.gr64
+    %97:x.gr64, %98:x.eflags = x.ADD64rr %95:x.gr64, %30:x.gr64
+    %99:x.gr64, %100:x.eflags = x.XOR64rr %97:x.gr64, %32:x.gr64
+    %101:x.gr64, %102:x.eflags = x.IMUL64rri32 [7] %99:x.gr64
+    %103:x.gr64, %104:x.eflags = x.ADD64rr %101:x.gr64, %34:x.gr64
+    %105:x.gr64 = x.LEA64r [(#0,#1)] %73:x.gr64, %103:x.gr64
+    %106:x.gr64 = x.LEA64r [1(#0)] %72:x.gr64
+    %107:x.eflags = x.CMP64ri32 [64] %106:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %107:x.eflags
+    > ^after %74
+    > ^busy_busy
+  ^busy_busy:
+    x.JMP_1
+    > ^busy %74, %106, %105
+  ^light1(%108:state, %109:x.gr64, %110:x.gr64):
+    %111:state, %112:x.gr64, %113:x.eflags = x.XOR64rm [(#2,#3,8)] %108:state, %110:x.gr64, %56:x.gr64, %109:x.gr64
+    %114:x.gr64 = x.LEA64r [1(#0)] %109:x.gr64
+    %115:x.eflags = x.CMP64rr %58:x.gr64, %114:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %115:x.eflags
+    > ^light1.loopexit %111
+    > ^light1_light1
+  ^light1_light1:
+    x.JMP_1
+    > ^light1 %111, %114, %112
+  ^exit(%116:state, %117:x.rax, %118:x.rsp, %119:x.rbx, %120:x.rbp, %121:x.r12, %122:x.r13, %123:x.r14, %124:x.r15):
+}
+// ```output
+// rows:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r14, -32
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r13, -40
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %r12, -48
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 56
+// 	.cfi_offset %rbx, -56
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 64
+// 	movq	(%rsi), %rax
+// 	movq	8(%rsi), %rcx
+// 	movq	16(%rsi), %r8
+// 	movq	24(%rsi), %r9
+// 	movq	32(%rsi), %r10
+// 	movq	40(%rsi), %r11
+// 	movq	48(%rsi), %rbx
+// 	movq	56(%rsi), %r14
+// 	movq	64(%rsi), %r15
+// 	movq	72(%rsi), %r12
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 72
+// 	movq	80(%rsi), %r13
+// 	movq	88(%rsi), %rsi
+// 	xorl	%ebp, %ebp
+// 	pushq	%rdx
+// 	.cfi_def_cfa_offset 80
+// 	subq	$16, %rsp
+// 	.cfi_def_cfa_offset 96
+// 	xorl	%edx, %edx
+// 	jmp	.LBB0_3
+// 	.p2align	4
+// .LBB0_1:
+// 	movq	%rbp, (%rsp)
+// 	movq	%rdx, %r12
+// 	xorl	%edx, %edx
+// 	testq	%rdi, %rdi
+// 	jg	.LBB0_9
+// 	jmp	.LBB0_10
+// 	.p2align	4
+// 	.p2align	6,,48
+// .LBB0_2:
+// 	movq	%rdi, %rdx
+// 	movq	%rsi, %rdi
+// 	movq	(%rsp), %rsi
+// .LBB0_3:
+// 	movq	%rdx, (%rsp)
+// 	movq	(%rdi,%rbp,8), %rdx
+// 	movq	%rbp, 8(%rsp)
+// 	movq	%rsi, %rbp
+// 	xorl	%esi, %esi
+// 	movq	(%rsp), %rdi
+// 	.p2align	4
+// .LBB0_4:
+// 	movq	%rax, %r12
+// 	xorq	(%rdx,%rsi,8), %r12
+// 	addq	%rcx, %r12
+// 	xorq	%r8, %r12
+// 	imulq	$7, %r12, %r12
+// 	addq	%r9, %r12
+// 	xorq	%r10, %r12
+// 	addq	%r11, %r12
+// 	xorq	%rbx, %r12
+// 	imulq	$7, %r12, %r12
+// 	addq	%r14, %r12
+// 	xorq	%r15, %r12
+// 	addq	24(%rsp), %r12
+// 	xorq	%r13, %r12
+// 	imulq	$7, %r12, %r12
+// 	addq	%rbp, %r12
+// 	addq	%r12, %rdi
+// 	incq	%rsi
+// 	cmpq	$64, %rsi
+// 	jne	.LBB0_4
+// 	movq	(%rdx), %rdx
+// 	movq	32(%rsp), %rsi
+// 	movq	(%rsi,%rdx,8), %rdx
+// 	movq	(%rdx), %r12
+// 	testq	%r12, %r12
+// 	jle	.LBB0_1
+// 	movq	%rbp, (%rsp)
+// 	movq	%r12, %rbp
+// 	movq	%rdx, %r12
+// 	xorl	%edx, %edx
+// 	.p2align	4
+// .LBB0_7:
+// 	xorq	(%r12,%rdx,8), %rdi
+// 	incq	%rdx
+// 	cmpq	%rdx, %rbp
+// 	jne	.LBB0_7
+// 	xorl	%edx, %edx
+// 	testq	%rdi, %rdi
+// 	jle	.LBB0_10
+// 	.p2align	4
+// .LBB0_9:
+// 	subq	(%r12,%rdx,8), %rdi
+// 	incq	%rdx
+// 	cmpq	$32, %rdx
+// 	jne	.LBB0_9
+// .LBB0_10:
+// 	movq	8(%rsp), %rdx
+// 	leaq	1(%rdx), %rbp
+// 	cmpq	16(%rsp), %rbp
+// 	jne	.LBB0_2
+// 	movq	%rdi, %rax
+// 	addq	$40, %rsp
+// 	.cfi_def_cfa_offset 56
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

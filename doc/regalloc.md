@@ -1234,11 +1234,17 @@ takes over the parameter that carried the value in, which goes with the
 edge's obligation. Siblings that all want the value keep sharing the one
 restore in front of the branch.
 
-A value carried through an enclosing loop (below) that keeps its register
-throughout a loop is left alone: its loop was chosen to have room for it,
-nothing has to be restored on the back edges, and forgetting the register
-would only add a reload after the loop. Its slot is also filled already when
-it entered in memory, so a boundary that displaces it stores nothing.
+A value that keeps its register throughout a loop is left alone: no back
+edge has to restore it, and forgetting the register would add a reload after
+the loop. With several inner loops in a row, none of which reads the value,
+each of them would end in such a reload, although the value is read only in
+the next round of the loop around them. Forgetting it pays only where the
+loop is entered with the value in memory and left mostly towards blocks that
+do not expect it in a register, so `_reload_weight()` compares how often the
+two kinds of edges run. A value carried through an enclosing loop (below)
+stays without that comparison: its loop was chosen to have room for it. Its
+slot is also filled already when it entered in memory, so a boundary that
+displaces it stores nothing.
 
 A value evicted only on paths that together run less often than the loop is
 entered keeps its register obligation: the store on the rare path and the
