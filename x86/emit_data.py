@@ -237,7 +237,9 @@ class _DataWriter:
         """An integer, floating-point or pointer value, in its store size."""
         size = self.layout.store_size(type)
         if value.plus is None and value.minus is None:
-            self.integer(value.offset, size)
+            # The bits above an odd width are zero: what loads it relies on it.
+            bits = type.bits if isinstance(type, IntegerType) else 8 * size
+            self.integer(value.offset & ((1 << bits) - 1), size)
             return
         directive = _DIRECTIVES.get(size)
         if directive is None or size < 4:

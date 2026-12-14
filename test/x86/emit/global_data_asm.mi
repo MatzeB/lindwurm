@@ -14,6 +14,10 @@ $grp = comdat any
 @i16v = global i16 -300
 @i64v = global i64 -1234567890123
 @i128v = global i128 170141183460469231731687303715884105727
+@i7v = global i7 -1
+@i65v = global i65 -1, align 16
+@odd = global { i3, i33, i129 } { i3 -1, i33 -2, i129 -3 }, align 16
+@sevens = global [3 x i7] [i7 -1, i7 2, i7 -3]
 @f32v = global float 1.500000e+00
 @f64v = global double -2.250000e+00
 @f80v = global x86_fp80 0xK4000C000000000000000
@@ -121,6 +125,44 @@ func @construct {
 // 	.quad	18446744073709551615
 // 	.quad	9223372036854775807
 // .size	i128v, 16
+// .data
+// .globl	i7v
+// .type	i7v,@object
+// i7v:
+// 	.byte	127
+// .size	i7v, 1
+// .data
+// .p2align	4
+// .globl	i65v
+// .type	i65v,@object
+// i65v:
+// 	.quad	18446744073709551615
+// 	.byte	1
+// 	.zero	7
+// .size	i65v, 16
+// .data
+// .p2align	4
+// .globl	odd
+// .type	odd,@object
+// odd:
+// 	.byte	7
+// 	.zero	7
+// 	.long	4294967294
+// 	.byte	1
+// 	.zero	3
+// 	.quad	18446744073709551613
+// 	.quad	18446744073709551615
+// 	.byte	1
+// 	.zero	15
+// .size	odd, 48
+// .data
+// .globl	sevens
+// .type	sevens,@object
+// sevens:
+// 	.byte	127
+// 	.byte	2
+// 	.byte	125
+// .size	sevens, 3
 // .data
 // .p2align	2
 // .globl	f32v
