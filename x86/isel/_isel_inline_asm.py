@@ -552,59 +552,55 @@ def _tied_input(
         raise InlineAsmError("inline asm input tied to a non-register output")
     result = operation.results[output.index]
     result_type = result.type
+    assert isinstance(result_type, (FixedRegisterResult, RegisterClassResult))
+    bits = _bits(typ)
+    if bits != output.bits:
+        if (
+            not _uses_gpr(result_type)
+            or not isinstance(typ, (IntegerType, PointerType))
+            or result_type.subregister_index == X86SubReg.sub_8bit_hi
+            or output.bits > 64
+        ):
+            raise InlineAsmError("inline asm tied registers have different widths")
+        # The tie holds the whole input even if the result only names its
+        # low part. A q modifier can read the high half in the template.
+        # LLVM prints both operands at the output width by default.
+        result_type.subregister_index = _SUB_REGISTERS.get(max(bits, output.bits))
+        if bits < output.bits:
+            argument = isel._isel_extended(
+                ctx,
+                operation.block,
+                argument,
+                1 if typ == typ_i1 else bits,
+                max(32, output.bits),
+                signed=False,
+            )
+    register_operand: FixedRegisterOperand | RegisterClassOperand
+    register_class = None
     if isinstance(result_type, FixedRegisterResult):
-        fixed = FixedRegisterOperand(
+        register_operand = FixedRegisterOperand(
             result_type.register, result_type.subregister_index
         )
-        bits = _bits(typ)
-        if bits == output.bits:
-            operand = _register_input(ctx, operation, fixed, argument, typ)
-        elif (
-            result_type.register in CLS_GR64
-            and isinstance(typ, (IntegerType, PointerType))
-            and result_type.subregister_index != X86SubReg.sub_8bit_hi
-            and output.bits <= 64
-        ):
-            if bits < output.bits:
-                from_bits = 1 if typ == typ_i1 else bits
-                argument = isel._isel_extended(
-                    ctx,
-                    operation.block,
-                    argument,
-                    from_bits,
-                    max(32, output.bits),
-                    signed=False,
-                )
-                operand = add_mi_operand(operation, fixed, argument)
-            else:
-                operand = isel._isel_reg_op_direct(ctx, operation, fixed, argument)
-        else:
-            raise InlineAsmError(
-                "inline asm tied named registers have different widths"
-            )
-        if result_type.early_clobber:
-            if result_type.tied_to is not None:
-                raise InlineAsmError(
-                    "multiple inputs tied to a named early-clobber output"
-                )
-            result_type.tied_to = operand.number
-            ties.append((operand.number, result.number))
-        return AsmOperand(AsmOperandKind.OPERAND, operand.number, output.bits)
-    assert isinstance(result_type, RegisterClassResult)
-    register_operand = RegisterClassOperand(result_type.register_class)
-    register_operand.subregister_index = result_type.subregister_index
-    operand = _register_input(ctx, operation, register_operand, argument, typ)
-    constraints = operand_constraints(operation)
-    tied = constraints[operand.number]
-    assert isinstance(tied, RegisterClassOperand)
-    tied.tied_to = result.number
-    result_type.tied_to = operand.number
-    ties.append((operand.number, result.number))
+    else:
+        register_class = result_type.register_class
+        register_operand = RegisterClassOperand(register_class)
+        register_operand.subregister_index = result_type.subregister_index
+    if bits < output.bits:
+        operand = add_mi_operand(operation, register_operand, argument)
+    else:
+        operand = _register_input(ctx, operation, register_operand, argument, typ)
+    if isinstance(result_type, RegisterClassResult):
+        assert isinstance(register_operand, RegisterClassOperand)
+        register_operand.tied_to = result.number
+        result_type.tied_to = operand.number
+        ties.append((operand.number, result.number))
+    elif result_type.early_clobber:
+        if result_type.tied_to is not None:
+            raise InlineAsmError("multiple inputs tied to a named early-clobber output")
+        result_type.tied_to = operand.number
+        ties.append((operand.number, result.number))
     return AsmOperand(
-        AsmOperandKind.OPERAND,
-        operand.number,
-        _bits(typ),
-        result_type.register_class,
+        AsmOperandKind.OPERAND, operand.number, output.bits, register_class
     )
 
 
