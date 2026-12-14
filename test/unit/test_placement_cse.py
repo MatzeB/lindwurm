@@ -15,6 +15,7 @@ from graph.dominance import compute_dominator_tree
 from graph.loops import compute_loopinfo
 from ir.ir import Block, Operation, predecessor_blocks, successor_blocks
 from ir_transform.placement import (
+    _SITE_TOLERANCE,
     _DominatorPathMinimum,
     _hoist,
     _PlacementCSE,
@@ -75,6 +76,33 @@ def test_dominator_path_minimum_keeps_the_nearest_tie() -> None:
     assert minimum.sink_below(blocks[0], blocks[66], False) is blocks[15]
     assert minimum.sink_below(blocks[16], blocks[66], False) is blocks[66]
     assert minimum.sink_below(blocks[0], blocks[99], True) is blocks[99]
+
+
+def test_climb_ends_where_a_walk_over_every_block_does() -> None:
+    blocks = [Block() for _ in range(120)]
+    for source, target in pairwise(blocks):
+        source.add_successor(target)
+    tree = compute_dominator_tree(blocks[0], predecessor_blocks, successor_blocks)
+    # Levels that repeat, and differences within and just above the tolerance,
+    # several of which add up to more than it.
+    weights = {
+        block: (1 + index * 7 % 5) * (1.0 + (index * 11 % 13) * 4e-10)
+        for index, block in enumerate(blocks)
+    }
+    frequencies = BlockFrequencyInfo(BranchProbabilityInfo({}, {}), weights)
+    minimum = _DominatorPathMinimum(tree, frequencies)
+    for first in range(0, 120, 7):
+        for last in range(first, 120):
+            site = last
+            for index in range(last - 1, first, -1):
+                limit = weights[blocks[site]] * (1.0 - _SITE_TOLERANCE)
+                if weights[blocks[index]] < limit:
+                    site = index
+            climbed, cost = minimum.climb(
+                blocks[last], blocks[first], weights[blocks[last]]
+            )
+            assert (climbed or blocks[last]) is blocks[site]
+            assert cost == weights[blocks[site]]
 
 
 def _function(source: str) -> MIFunction:

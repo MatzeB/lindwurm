@@ -21,7 +21,7 @@ The reasons, what is pinned and what is left to do are in doc/placement.md.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Hashable, Iterator
+from collections.abc import Callable, Hashable, Iterable, Iterator
 from copy import copy
 from dataclasses import dataclass, field, fields
 from enum import Enum
@@ -287,6 +287,10 @@ class _DominatorPathMinimum:
     levels: list[tuple[list[int], list[int]]] | None = field(
         default=None, init=False, repr=False
     )
+    # Per block, the nearest one above it in the tree that runs less often.
+    rarer: dict[Block, Block | None] | None = field(
+        default=None, init=False, repr=False
+    )
 
     def __post_init__(self) -> None:
         self.walk_budget = len(self.tree.preorder)
@@ -348,6 +352,44 @@ class _DominatorPathMinimum:
                 best_weight = weight
                 best_block = node.node
         return best_block
+
+    def _rarer_above(self) -> dict[Block, Block | None]:
+        tree = self.tree
+        frequency = self.frequencies.frequency
+        rarer: dict[Block, Block | None] = {}
+        for block in tree.preorder:
+            own = frequency(block)
+            above = tree.immediate_dominator(block)
+            while above is not None and frequency(above) >= own:
+                above = rarer[above]
+            rarer[block] = above
+        return rarer
+
+    def climb(
+        self, block: Block, top: Block, cost: float
+    ) -> tuple[Block | None, float]:
+        """Move definitions that cost `cost` together up from `block` towards
+        `top`, both exclusive, along the one path between: each block that
+        runs less often than what is below takes the definition. Return the
+        last to do so, if any, and its frequency."""
+        tree = self.tree
+        frequency = self.frequencies.frequency
+        if self.rarer is None:
+            self.rarer = self._rarer_above()
+        rarer = self.rarer
+        last = tree.depth(top)
+        site: Block | None = None
+        above = tree.immediate_dominator(block)
+        while above is not None and tree.depth(above) > last:
+            own = frequency(above)
+            if own < cost * (1.0 - _SITE_TOLERANCE):
+                site = above
+                cost = own
+                above = tree.immediate_dominator(above)
+            else:
+                # Those between run at least as often as `above`.
+                above = rarer[above]
+        return site, cost
 
 
 def _sink_before_calls(
@@ -789,7 +831,7 @@ def _sink(
                 else:
                     best = path_minimum.sink_below(early, late, unspillable)
                 if split_constants and not unspillable and _is_constant(operation):
-                    sites = _constant_sites(operation, tree, frequencies, site_budget)
+                    sites = _constant_sites(operation, tree, path_minimum, site_budget)
                     if len(sites) == 1:
                         best = sites[0][0]
                     elif sites:
@@ -851,7 +893,7 @@ def _is_constant(operation: Operation) -> bool:
 def _constant_sites(
     operation: Operation,
     tree: DominatorTree[Block],
-    frequencies: BlockFrequencyInfo[Block],
+    path_minimum: _DominatorPathMinimum,
     budget: list[int],
 ) -> list[tuple[Block, _Uses]]:
     """The blocks to define constant `operation` in, each with the uses its
@@ -874,75 +916,100 @@ def _constant_sites(
     A definition then runs on no path that needs none, below the block where
     the paths part, whatever the branch probabilities: the rule CSE has for
     every other operation (`_speculates()`). `budget` bounds the searches.
+
+    Only the blocks with uses and those where paths part are looked at one by
+    one; `path_minimum` knows what matters on the paths between them.
     """
     early = operation.block
     own: dict[Block, _Uses] = {}
-    children: dict[Block, list[Block]] = {}
-    linked: set[Block] = set()
     for result in operation.results:
         for use in result.uses:
             block = _use_block(use)
             if not tree.is_reachable(block):
                 return []
-            if block in own:
-                own[block].append(use)
-                continue
-            own[block] = [use]
-            while block is not early and block not in linked:
-                linked.add(block)
-                parent = tree.immediate_dominator(block)
-                assert parent is not None
-                children.setdefault(parent, []).append(block)
-                block = parent
-    # Preorder, with the children as the dominator tree has them, whatever
-    # order the uses came in.
-    order: list[Block] = []
-    stack = [early]
-    while stack:
-        block = stack.pop()
-        order.append(block)
-        below = children.get(block)
-        if below is not None:
-            below.sort(key=lambda child: tree.nodes[child].pre, reverse=True)
-            stack.extend(below)
+            own.setdefault(block, []).append(use)
+    order, children = _joined_paths(early, own, tree)
+    frequency = path_minimum.frequencies.frequency
     cost: dict[Block, float] = {}
-    holds: set[Block] = set()
-    for block in reversed(order):
-        frequency = frequencies.frequency(block)
-        if block in own:
-            cost[block] = frequency
-            holds.add(block)
-            continue
-        below = children[block]
+    # The highest block with a definition on the path from each block up to
+    # the next in `order`, itself included; none if its definitions are below.
+    holder: dict[Block, Block | None] = {}
+    for block, parent in reversed(order):
+        below = children.get(block, [])
         copies = sum(cost[child] for child in below)
-        if frequency < copies * (1.0 - _SITE_TOLERANCE) and (
-            len(below) == 1
-            or not _avoidable(block, _sites_below(block, children, holds), tree, budget)
-        ):
-            cost[block] = frequency
-            holds.add(block)
-        else:
-            cost[block] = copies
+        held = block in own or (
+            frequency(block) < copies * (1.0 - _SITE_TOLERANCE)
+            and (
+                len(below) == 1
+                or not _avoidable(
+                    block, _sites_below(block, children, holder), tree, budget
+                )
+            )
+        )
+        site = block if held else None
+        total = frequency(block) if held else copies
+        if parent is not None:
+            higher, total = path_minimum.climb(block, parent, total)
+            site = higher or site
+        cost[block] = total
+        holder[block] = site
     sites: list[tuple[Block, _Uses]] = []
-    for block in order:
+    for block, _ in order:
+        site = holder[block]
         # In preorder, what a site serves follows it directly.
         if sites and tree.dominates(sites[-1][0], block):
             sites[-1][1].extend(own.get(block, ()))
-        elif block in holds:
-            sites.append((block, list(own.get(block, ()))))
+        elif site is not None:
+            sites.append((site, list(own.get(block, ()))))
     return sites
 
 
+def _joined_paths(
+    top: Block, ends: Iterable[Block], tree: DominatorTree[Block]
+) -> tuple[list[tuple[Block, Block | None]], dict[Block, list[Block]]]:
+    """The dominator tree's paths from `top` down to `ends`, as a tree of
+    `top`, the ends and the blocks where paths part: its blocks in preorder,
+    each with the next one above, and their children, last in preorder
+    first."""
+    parents: dict[Block, Block | None] = {top: None}
+    # The path down to the last end so far.
+    path = [top]
+    for block in sorted(ends, key=lambda end: tree.nodes[end].pre):
+        if block is top:
+            continue
+        join = tree.nearest_common_dominator(path[-1], block)
+        depth = tree.depth(join)
+        below: Block | None = None
+        while tree.depth(path[-1]) > depth:
+            below = path.pop()
+        if path[-1] is not join:
+            assert below is not None
+            parents[join] = path[-1]
+            parents[below] = join
+            path.append(join)
+        parents[block] = join
+        path.append(block)
+    order = sorted(parents.items(), key=lambda item: tree.nodes[item[0]].pre)
+    children: dict[Block, list[Block]] = {}
+    for block, parent in reversed(order):
+        if parent is not None:
+            children.setdefault(parent, []).append(block)
+    return order, children
+
+
 def _sites_below(
-    top: Block, children: dict[Block, list[Block]], holds: set[Block]
+    top: Block,
+    children: dict[Block, list[Block]],
+    holder: dict[Block, Block | None],
 ) -> list[Block]:
     """The highest blocks below `top` that hold a definition."""
     sites: list[Block] = []
     stack = list(children[top])
     while stack:
         block = stack.pop()
-        if block in holds:
-            sites.append(block)
+        site = holder[block]
+        if site is not None:
+            sites.append(site)
         else:
             stack.extend(children[block])
     return sites
