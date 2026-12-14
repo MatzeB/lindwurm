@@ -5,6 +5,7 @@ use super::{Result, Selected, Selector};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::mir::{ClassConstraint, GenericOp, LlvmType, OperationProperties, Type};
+use crate::x86::access::owner_of;
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::features::FeatureAVX2;
 use crate::x86::instructions::*;
@@ -47,6 +48,19 @@ impl Selector<'_> {
         let mut constraint = ClassConstraint::new(CLS_VR128);
         constraint.outer = Some(CLS_VR256);
         properties.operand_constraints[index] = Some(Type::Class(constraint));
+    }
+
+    /// The ZMM form of a `broadcast_memory_opcode`.
+    fn zmm_broadcast_memory_opcode(width: u32, floating: bool) -> Result<Opcode> {
+        Ok(match (width, floating) {
+            (8, _) => VPBROADCASTBZrm,
+            (16, _) => VPBROADCASTWZrm,
+            (32, true) => VBROADCASTSSZrm,
+            (32, false) => VPBROADCASTDZrm,
+            (64, true) => VBROADCASTSDZrm,
+            (64, false) => VPBROADCASTQZrm,
+            _ => return Err("a broadcast width".into()),
+        })
     }
 
     fn broadcast_memory_opcode(width: u32, floating: bool) -> Result<Opcode> {
@@ -114,8 +128,13 @@ impl Selector<'_> {
         self.register_move(block, opcode, low)
     }
 
-    /// Lane `lane` of the vector `source` of at most 128 bits in all lanes of a YMM register.
-    fn lane_splat_value(
+    /// Lane `lane` of the vector `source` of at most 128 bits, for a ZMM register at most 256, in
+    /// all lanes of a YMM or ZMM register: `vbroadcastss`, `vpbroadcastd` and the others from the
+    /// XMM register, or from the lane's bytes in memory where `source` is a load only this reads.
+    /// Another lane than 0 moves down by `vpshufd`, or `vpsrldq` for other widths, first, after
+    /// `vextracti128 $1` from the upper half; qword lane 1 for a YMM register is one
+    /// `vpermq`/`vpermpd` of the XMM register read as YMM, as in LLVM.
+    pub(super) fn lane_splat_value(
         &mut self,
         block: crate::ir::BlockId,
         source: ValueId,
@@ -133,7 +152,11 @@ impl Selector<'_> {
             matched = self.displaced(&address, offset).map(|moved| (load, moved));
         }
         if let Some((load, address)) = matched {
-            let opcode = Self::broadcast_memory_opcode(width, floating)?;
+            let opcode = if self.zmm {
+                Self::zmm_broadcast_memory_opcode(width, floating)?
+            } else {
+                Self::broadcast_memory_opcode(width, floating)?
+            };
             let state = self.state_input(load);
             let builder = MachineBuilder::new(opcode, block).state(Input::Later(state));
             let builder = self.with_address(builder, "src", &address, false)?;
@@ -144,7 +167,7 @@ impl Selector<'_> {
             );
             return Ok(built.result("dst"));
         }
-        if lane > 0 && width == 64 {
+        if lane > 0 && width == 64 && !self.zmm {
             let opcode = if floating { VPERMPDYri } else { VPERMQYri };
             let input = self.vector_input(source);
             let built = self.build(
@@ -156,30 +179,51 @@ impl Selector<'_> {
             return Ok(built.result("dst"));
         }
         let mut low = source;
+        let mut lane = lane;
+        // A YMM source, of which the next instruction reads the lower half.
+        let mut whole = vector_bits(ty)? == 256;
+        if whole && lane as u32 * width >= 128 {
+            low = self.extract_half(block, source, true)?;
+            lane -= (128 / width) as usize;
+            whole = false;
+        }
         if lane > 0 {
             // The lane at the bottom.
-            let outer = self.ymm;
-            self.ymm = false;
+            let outer = (self.ymm, self.zmm);
+            (self.ymm, self.zmm) = (false, false);
             let moved = if width == 32 {
-                self.vector_unary(block, PSHUFDri, "src1", source, Some(lane as i128 * 0x55))
+                self.vector_unary(block, PSHUFDri, "src1", low, Some(lane as i128 * 0x55))
             } else {
-                self.shift_bytes(block, source, lane as u32 * width / 8, false)
+                self.shift_bytes(block, low, lane as u32 * width / 8, false)
             };
-            self.ymm = outer;
+            (self.ymm, self.zmm) = outer;
             low = moved?;
+            if whole {
+                let shuffle = owner_of(self.cx, low).expect("the shuffle");
+                self.low_half(shuffle, 0);
+                whole = false;
+            }
         }
-        let opcode = match (width, floating) {
-            (8, _) => VPBROADCASTBYrr,
-            (16, _) => VPBROADCASTWYrr,
-            (32, true) => VBROADCASTSSYrr,
-            (32, false) => VPBROADCASTDYrr,
-            (64, true) => VBROADCASTSDYrr,
-            _ => VPBROADCASTQYrr,
+        let opcode = match (width, floating, self.zmm) {
+            (8, _, false) => VPBROADCASTBYrr,
+            (8, _, true) => VPBROADCASTBZrr,
+            (16, _, false) => VPBROADCASTWYrr,
+            (16, _, true) => VPBROADCASTWZrr,
+            (32, true, false) => VBROADCASTSSYrr,
+            (32, true, true) => VBROADCASTSSZrr,
+            (32, false, false) => VPBROADCASTDYrr,
+            (32, false, true) => VPBROADCASTDZrr,
+            (64, true, false) => VBROADCASTSDYrr,
+            (64, true, true) => VBROADCASTSDZrr,
+            (_, _, false) => VPBROADCASTQYrr,
+            (_, _, true) => VPBROADCASTQZrr,
         };
         let input = self.vector_input(low);
-        Ok(self
-            .build(MachineBuilder::new(opcode, block).reg("src", input))?
-            .result("dst"))
+        let built = self.build(MachineBuilder::new(opcode, block).reg("src", input))?;
+        if whole {
+            self.low_half(built.op, 0);
+        }
+        Ok(built.result("dst"))
     }
 
     /// `address` `offset` bytes further on, or none where the displacement no longer fits its 32

@@ -263,7 +263,8 @@ pub(super) fn zmm_operation(
             || zmm_zero_upper(cx.context, operation).is_some()
             || shuffle_plans(cx, operation, features, 512).is_some()
             || zmm_truncation(cx.context, operation, features).is_some()
-            || super::vector_policy::zmm_unit_broadcast(cx.context, operation, features).is_some();
+            || super::vector_policy::zmm_unit_broadcast(cx.context, operation, features).is_some()
+            || super::vector_policy::zmm_lane_splat(cx.context, operation, features).is_some();
     }
     if matches!(
         name,

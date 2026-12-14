@@ -26,7 +26,8 @@ impl Selector<'_> {
     /// taken out (`vextracti64x4`), lanes within one 128-bit part (`vextracti32x4` and a byte
     /// shift within the part), the low 128 or 256 bits kept with zeros above (`zmm_zero_upper()`),
     /// every second, fourth or eighth lane kept by a truncation of wider lanes
-    /// (`zmm_truncation()`) and the lanes of one or two vectors that `zmm_shuffle_plan()` has a plan
+    /// (`zmm_truncation()`), the start of a narrow vector repeated (`zmm_unit_broadcast()`),
+    /// another lane of one repeated (`zmm_lane_splat()`) and the lanes of one or two vectors that `zmm_shuffle_plan()` has a plan
     /// for.
     pub(super) fn zmm_shuffle(
         &mut self,
@@ -72,6 +73,11 @@ impl Selector<'_> {
                 &ty,
                 unit,
             )?));
+        }
+        if let Some(lane) =
+            crate::x86::vector_policy::zmm_lane_splat(self.cx, instruction, &self.policy.features)
+        {
+            return Ok(Selected::Value(self.lane_splat_value(block, a, lane, &ty)?));
         }
         if let Some(kept) = zmm_zero_upper(self.cx, instruction) {
             return Ok(Selected::Value(self.zero_upper_zmm(block, a, kept)?));

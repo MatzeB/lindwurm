@@ -293,6 +293,48 @@ pub fn zmm_unit_broadcast(
     None
 }
 
+/// The lane of a vector of at most 256 bits that a shuffle repeats in all lanes of a 512-bit
+/// result, such as lane 1 of
+///
+/// ```text
+/// shufflevector <2 x float> %pair, <2 x float> poison, <16 x i32> splat (i32 1)
+/// ```
+///
+/// which is a shuffle of the XMM register and a broadcast, or a broadcast of the lane from memory;
+/// one of the upper half of a YMM register is taken out first. None for any other operation, and
+/// where only lanes of the first 128 bits are defined, as for `zmm_unit_broadcast()`.
+pub fn zmm_lane_splat(
+    context: &Context,
+    operation: OperationId,
+    features: &Features,
+) -> Option<usize> {
+    if context.opcode(operation) != GenericOp::ShuffleVector.id() {
+        return None;
+    }
+    let source = matchers::value_type(context, matchers::data_inputs(context, operation)[0]);
+    let result = context.operation(operation).results()[0];
+    let mask = matchers::vector_mask(context, result)?;
+    let LlvmType::Vector { count, element, .. } = &source else {
+        return None;
+    };
+    if **element == LlvmType::Integer(1) {
+        return None;
+    }
+    let width = element_bits(&source);
+    let lanes = *count as usize;
+    if ![8, 16, 32, 64].contains(&width)
+        || width as usize * lanes > 256
+        || width as usize * mask.len() != 512
+        || (width < 32 && !features.contains(FeatureBWI))
+        || mask[128 / width as usize..].iter().all(Option::is_none)
+    {
+        return None;
+    }
+    let mut used = mask.iter().flatten().copied();
+    let lane = used.next()?;
+    (used.all(|other| other == lane) && lane < lanes).then_some(lane)
+}
+
 const LANE_BITS: [(&str, u32); 4] = [("b", 8), ("w", 16), ("d", 32), ("q", 64)];
 
 /// The masked truncating stores by name: the lane width of the data, the width each lane is stored
