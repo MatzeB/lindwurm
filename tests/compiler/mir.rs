@@ -922,3 +922,29 @@ func @h {
         );
     }
 }
+
+/// The result may have a widened MIR constraint before the encoding is chosen; the final
+/// instruction must be able to name its assigned register (cg.final_register_encoding.t).
+#[test]
+fn final_opcodes_name_their_registers() {
+    let path = "python/test/x86/vector/final_register_encoding.mi";
+    let module = llparse::mir_parse::parse_file(std::fs::read(path).unwrap()).unwrap();
+    let messages = |final_register_classes: bool| -> Vec<String> {
+        module.functions[0]
+            .verify_with(
+                &module.contexts[0],
+                module.data.as_ref(),
+                &[],
+                &llparse::x86::registers::RegisterUnits::EMPTY,
+                final_register_classes,
+            )
+            .into_iter()
+            .map(|error| error.message)
+            .collect()
+    };
+    assert_eq!(messages(false), Vec::<String>::new());
+    assert_eq!(
+        messages(true),
+        ["result 1 (dst) uses $YMM17, which is not in the final opcode class vr256"]
+    );
+}

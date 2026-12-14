@@ -1435,6 +1435,12 @@ impl Verification {
     }
 }
 
+/// Whether the opcodes after `stage` are those emitted, so that the registers must be in their
+/// classes. The release default verifies at no such stage.
+fn encodings_are_final(stage: usize) -> bool {
+    STAGES[..=stage].contains(&"x86.evex.x86_use_evex_forms")
+}
+
 /// Whether the LLVM module and the MIR are verified after each pass.
 pub(crate) fn verify_between_passes() -> bool {
     Verification::current() == Verification::EachPass
@@ -1480,6 +1486,7 @@ fn run_stages(
                     module.data.as_ref(),
                     &crate::x86::regalloc::prelude::UNSPILLABLE_REGISTERS,
                     &unavailable,
+                    encodings_are_final(stage),
                 )
                 .into_iter()
                 .next()

@@ -199,7 +199,14 @@ fn damaged_mir_gives_the_errors_of_the_checks_alone() {
         let function = &module.functions[0];
         let c = &mut module.contexts[0];
         let errors = |c: &Context, ask_first: bool| {
-            function.verify_asking(c, None, &[R_EFLAGS], &RegisterUnits::EMPTY, ask_first)
+            function.verify_asking(
+                c,
+                None,
+                &[R_EFLAGS],
+                &RegisterUnits::EMPTY,
+                false,
+                ask_first,
+            )
         };
         let parts = parts(c, function);
         assert_eq!(errors(c, true), []);

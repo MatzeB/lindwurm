@@ -127,28 +127,44 @@ impl Module {
             );
         }
         for (context, function) in self.contexts.iter().zip(&self.functions) {
-            errors.extend(function.verify_with(context, data, unspillable, &unavailable(function)));
+            errors.extend(function.verify_with(
+                context,
+                data,
+                unspillable,
+                &unavailable(function),
+                false,
+            ));
         }
         errors
     }
 }
 impl MIFunction {
     pub fn verify(&self, c: &Context) -> Vec<VerifyError> {
-        self.verify_with(c, None, &[], &RegisterUnits::EMPTY)
+        self.verify_with(c, None, &[], &RegisterUnits::EMPTY, false)
     }
     /// [`MIFunction::verify`] with the registers whose values can be neither copied nor spilled,
     /// as the scheduler gets them (Python's `MIVerifyContext.unspillable`): once scheduled, the
     /// values of one such register cannot overlap; none skips that check. `unavailable` holds the
     /// units of the registers the function's target does not have, as its tables may list more
-    /// than its features give it: no value may be in one, a clobber mask may name them.
+    /// than its features give it: no value may be in one, a clobber mask may name them. With
+    /// `final_register_classes` the registers must be in the classes of their opcodes: the target
+    /// has resolved the forms that allow wider allocation classes (x86's EVEX forms).
     pub fn verify_with(
         &self,
         c: &Context,
         data: Option<&crate::llvm_ir::Module>,
         unspillable: &[crate::x86::registers::Register],
         unavailable: &RegisterUnits,
+        final_register_classes: bool,
     ) -> Vec<VerifyError> {
-        self.verify_asking(c, data, unspillable, unavailable, true)
+        self.verify_asking(
+            c,
+            data,
+            unspillable,
+            unavailable,
+            final_register_classes,
+            true,
+        )
     }
     /// [`MIFunction::verify_with`]; without `ask_first` the checks run for everything
     /// (`verify_quick.rs`), and give the same errors.
@@ -158,6 +174,7 @@ impl MIFunction {
         data: Option<&crate::llvm_ir::Module>,
         unspillable: &[crate::x86::registers::Register],
         unavailable: &RegisterUnits,
+        final_register_classes: bool,
         ask_first: bool,
     ) -> Vec<VerifyError> {
         let options = VerifyOptions {
@@ -217,6 +234,7 @@ impl MIFunction {
                     context: c,
                     function: self,
                     registers_assigned,
+                    final_register_classes,
                     unavailable,
                     errors: &mut errors,
                     location: &location,
@@ -304,6 +322,7 @@ impl MIFunction {
                             context: c,
                             function: self,
                             registers_assigned,
+                            final_register_classes,
                             unavailable,
                             errors: &mut errors,
                             location: &location,

@@ -6,8 +6,8 @@ use crate::ir::VerifyError;
 use crate::x86::instructions::{AddressKind, Constraint, ControlFlow, Opcode, OperandSpec, traits};
 use crate::x86::operands::{AddressProps, AddressTarget, PropValue};
 use crate::x86::registers::{
-    CLS_GR64, CLS_GR64_NOREX, CLS_VR128, CLS_VR128X, CLS_VR256, CLS_VR256X, CLS_VR512, Register,
-    RegisterClass, RegisterUnits, SubRegIndex,
+    CLS_GR32, CLS_GR64, CLS_GR64_NOREX, CLS_VR128, CLS_VR128X, CLS_VR256, CLS_VR256X, CLS_VR512,
+    Register, RegisterClass, RegisterUnits, SubRegIndex,
 };
 use smallvec::SmallVec;
 
@@ -15,6 +15,9 @@ pub(super) struct MachineCheck<'a> {
     pub context: &'a Context,
     pub function: &'a MIFunction,
     pub registers_assigned: bool,
+    /// Final encodings use the opcode's classes, after the target has resolved any forms that
+    /// allow wider allocation classes.
+    pub final_register_classes: bool,
     /// The units of the registers the function's target does not have.
     pub unavailable: &'a RegisterUnits,
     pub errors: &'a mut Vec<VerifyError>,
@@ -71,6 +74,21 @@ fn selected(register: Option<Register>, subregister: Option<SubRegIndex>) -> Opt
         (Some(register), Some(index)) => register.recursive_sub_register(index),
         (register, None) => register,
         (None, Some(_)) => None,
+    }
+}
+
+/// The operand view used by the instruction's spelling (Python's `encoded_register`).
+fn encoded_register(constraint: Option<&Type>, register: Option<Register>) -> Option<Register> {
+    match constraint? {
+        Type::Register(fixed) => selected(register, fixed.subregister),
+        Type::Class(class) => {
+            let register = selected(register, class.subregister)?;
+            match class.outer {
+                Some(outer) => outer.outer_register(register),
+                None => Some(register),
+            }
+        }
+        _ => None,
     }
 }
 
@@ -253,6 +271,68 @@ impl MachineCheck<'_> {
         }
     }
 
+    /// The register an instruction names must be one its opcode can encode.
+    fn check_encoded_register(
+        &mut self,
+        what: &dyn Fn() -> String,
+        constraint: Option<&Type>,
+        register: Option<Register>,
+        expected: Constraint,
+    ) {
+        let Some(register) = encoded_register(constraint, register) else {
+            return;
+        };
+        let admitted = match expected {
+            Constraint::Register(expected) => register == expected,
+            Constraint::Class(class) => class.contains(register),
+        };
+        if !admitted {
+            self.error(format!(
+                "{} uses ${}, which is not in the final opcode class {}",
+                what(),
+                register.name(),
+                expected_name(expected)
+            ));
+        }
+    }
+
+    /// The register operand `index` of `op` is read from (Python's `encoded_input`).
+    fn encoded_input(
+        &self,
+        op: &crate::ir::Operation,
+        opcode: Opcode,
+        index: usize,
+        constraint: Option<&Type>,
+    ) -> Option<Register> {
+        if let Some(Type::Register(fixed)) = constraint {
+            return Some(fixed.register);
+        }
+        let c = self.context;
+        let value = c.operand(*op.operands().get(index)?).value?;
+        if let Some(Type::Class(class)) = constraint
+            && state::is_arbitrary(c, value)
+        {
+            // Any register will do: that of the tied result, else the first of the class.
+            let tied = opcode
+                .info()
+                .operands()
+                .iter()
+                .find_map(|spec| match *spec {
+                    OperandSpec::WriteRegister {
+                        result,
+                        tied_to: Some(tied),
+                        ..
+                    } if usize::from(tied) == index => op.results().get(usize::from(result)),
+                    _ => None,
+                });
+            return match tied {
+                Some(&result) => value_register(&c.value(result).ty).flatten(),
+                None => class.class.members().next(),
+            };
+        }
+        value_register(&c.value(value).ty).flatten()
+    }
+
     fn check_tie(&mut self, operand_type: &Type, operand: &Type, result: &Type) {
         if !self.registers_assigned {
             return;
@@ -373,7 +453,12 @@ impl MachineCheck<'_> {
                     match constraints.get(index) {
                         None => self.error(format!("missing {}", what())),
                         Some(found) => {
-                            self.check_register_constraint(&what, found.as_ref(), constraint)
+                            let found = found.as_ref();
+                            self.check_register_constraint(&what, found, constraint);
+                            if self.final_register_classes {
+                                let register = self.encoded_input(op, opcode, index, found);
+                                self.check_encoded_register(&what, found, register, constraint);
+                            }
                         }
                     }
                 }
@@ -403,6 +488,10 @@ impl MachineCheck<'_> {
                     }
                     if let Some(found) = results.get(usize::from(result)) {
                         self.check_register_constraint(&what, Some(found), constraint);
+                        if self.final_register_classes {
+                            let register = value_register(found).flatten();
+                            self.check_encoded_register(&what, Some(found), register, constraint);
+                        }
                         if early_clobber
                             && !matches!(found, Type::Class(c) if c.early_clobber)
                             && !matches!(found, Type::Register(r) if r.early_clobber)
@@ -442,11 +531,13 @@ impl MachineCheck<'_> {
                         }
                         described.insert(index);
                         let what = || format!("operand {index} ({name} address)");
-                        self.check_register_constraint(
-                            &what,
-                            constraints[index].as_ref(),
-                            Constraint::Class(class),
-                        );
+                        let found = constraints[index].as_ref();
+                        let class = Constraint::Class(class);
+                        self.check_register_constraint(&what, found, class);
+                        if self.final_register_classes {
+                            let register = self.encoded_input(op, opcode, index, found);
+                            self.check_encoded_register(&what, found, register, class);
+                        }
                     }
                 }
                 _ => {}
@@ -462,6 +553,17 @@ impl MachineCheck<'_> {
                         && let Ok(number) = number.parse::<usize>()
                     {
                         described.insert(number);
+                        let class = Constraint::Class(match kind {
+                            "s32" => CLS_GR32,
+                            "s64" | "u64" => CLS_GR64,
+                            _ => CLS_VR128,
+                        });
+                        if self.final_register_classes {
+                            let what = || format!("operand {number} (program)");
+                            let found = constraints.get(number).and_then(Option::as_ref);
+                            let register = self.encoded_input(op, opcode, number, found);
+                            self.check_encoded_register(&what, found, register, class);
+                        }
                     }
                 }
             }
