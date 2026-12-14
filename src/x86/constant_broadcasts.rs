@@ -30,6 +30,10 @@ fn embedded_broadcast(opcode: Opcode) -> Option<Opcode> {
         VPXORDZrm => VPXORDZrmb,
         VPXORQZrm => VPXORQZrmb,
         VPMULLDZrm => VPMULLDZrmb,
+        VPMINSDZrm => VPMINSDZrmb,
+        VPMINUDZrm => VPMINUDZrmb,
+        VPMAXSDZrm => VPMAXSDZrmb,
+        VPMAXUDZrm => VPMAXUDZrmb,
         _ => return None,
     })
 }

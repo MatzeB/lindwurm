@@ -19,6 +19,7 @@ const VEX_SAME_INPUTS: &[(Opcode, Opcode)] = &[
     (ADDSDrr, VADDSDrr),
     (ADDSSrm, VADDSSrm),
     (ADDSSrr, VADDSSrr),
+    (ANDNPSrm, VANDNPSrm),
     (ANDNPSrr, VANDNPSrr),
     (ANDPSrm, VANDPSrm),
     (ANDPSrr, VANDPSrr),
@@ -221,17 +222,29 @@ const VEX_SAME_INPUTS: &[(Opcode, Opcode)] = &[
     (PMADDWDrm, VPMADDWDrm),
     (PMADDUBSWrr, VPMADDUBSWrr),
     (PMADDWDrr, VPMADDWDrr),
+    (PMAXSBrm, VPMAXSBrm),
     (PMAXSBrr, VPMAXSBrr),
+    (PMAXSDrm, VPMAXSDrm),
     (PMAXSDrr, VPMAXSDrr),
+    (PMAXSWrm, VPMAXSWrm),
     (PMAXSWrr, VPMAXSWrr),
+    (PMAXUBrm, VPMAXUBrm),
     (PMAXUBrr, VPMAXUBrr),
+    (PMAXUDrm, VPMAXUDrm),
     (PMAXUDrr, VPMAXUDrr),
+    (PMAXUWrm, VPMAXUWrm),
     (PMAXUWrr, VPMAXUWrr),
+    (PMINSBrm, VPMINSBrm),
     (PMINSBrr, VPMINSBrr),
+    (PMINSDrm, VPMINSDrm),
     (PMINSDrr, VPMINSDrr),
+    (PMINSWrm, VPMINSWrm),
     (PMINSWrr, VPMINSWrr),
+    (PMINUBrm, VPMINUBrm),
     (PMINUBrr, VPMINUBrr),
+    (PMINUDrm, VPMINUDrm),
     (PMINUDrr, VPMINUDrr),
+    (PMINUWrm, VPMINUWrm),
     (PMINUWrr, VPMINUWrr),
     (PMOVMSKBrr, VPMOVMSKBrr),
     (PMOVSXBDrm, VPMOVSXBDrm),
@@ -258,13 +271,17 @@ const VEX_SAME_INPUTS: &[(Opcode, Opcode)] = &[
     (PMOVZXWDrr, VPMOVZXWDrr),
     (PMOVZXWQrm, VPMOVZXWQrm),
     (PMOVZXWQrr, VPMOVZXWQrr),
+    (PMULDQrm, VPMULDQrm),
     (PMULDQrr, VPMULDQrr),
+    (PMULHUWrm, VPMULHUWrm),
     (PMULHUWrr, VPMULHUWrr),
+    (PMULHWrm, VPMULHWrm),
     (PMULHWrr, VPMULHWrr),
     (PMULLDrm, VPMULLDrm),
     (PMULLDrr, VPMULLDrr),
     (PMULLWrm, VPMULLWrm),
     (PMULLWrr, VPMULLWrr),
+    (PMULUDQrm, VPMULUDQrm),
     (PMULUDQrr, VPMULUDQrr),
     (PORrr, VPORrr),
     (PSADBWrr, VPSADBWrr),
@@ -547,5 +564,25 @@ impl Selector<'_> {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::vectors::PACKED_MEMORY_FORMS;
+    use super::*;
+
+    /// The packed memory forms selection folds loads into all have a VEX form. A legacy memory
+    /// operand has to be aligned to 16 bytes, so that a form without one would keep a load that
+    /// only AVX allows to fold (Python's `test_vex_memory_forms.py`).
+    #[test]
+    fn packed_memory_forms_have_vex_forms() {
+        let missing: Vec<&str> = PACKED_MEMORY_FORMS
+            .iter()
+            .map(|&(_, memory)| memory)
+            .filter(|&op| !op.name().starts_with('V') && lookup(VEX_SAME_INPUTS, op).is_none())
+            .map(|op| op.name())
+            .collect();
+        assert!(missing.is_empty(), "{missing:?}");
     }
 }

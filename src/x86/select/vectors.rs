@@ -24,7 +24,7 @@ use crate::x86::operands::{AddressTarget, ConstantAddress, Relocation};
 use crate::x86::shuffle_plan::plan_shuffle;
 use crate::x86::vector_policy::{carryless_multiply_bits, ternary_logic_bits};
 
-const PACKED_MEMORY_FORMS: &[(Opcode, Opcode)] = &[
+pub(super) const PACKED_MEMORY_FORMS: &[(Opcode, Opcode)] = &[
     (ADDPDrr, ADDPDrm),
     (ADDPSrr, ADDPSrm),
     (ANDNPSrr, ANDNPSrm),
@@ -72,6 +72,18 @@ const PACKED_MEMORY_FORMS: &[(Opcode, Opcode)] = &[
     (PHSUBWrr, PHSUBWrm),
     (PMADDUBSWrr, PMADDUBSWrm),
     (PMADDWDrr, PMADDWDrm),
+    (PMAXSBrr, PMAXSBrm),
+    (PMAXSDrr, PMAXSDrm),
+    (PMAXSWrr, PMAXSWrm),
+    (PMAXUBrr, PMAXUBrm),
+    (PMAXUDrr, PMAXUDrm),
+    (PMAXUWrr, PMAXUWrm),
+    (PMINSBrr, PMINSBrm),
+    (PMINSDrr, PMINSDrm),
+    (PMINSWrr, PMINSWrm),
+    (PMINUBrr, PMINUBrm),
+    (PMINUDrr, PMINUDrm),
+    (PMINUWrr, PMINUWrm),
     (PMULDQrr, PMULDQrm),
     (PMULHRSWrr, PMULHRSWrm),
     (PMULHUWrr, PMULHUWrm),
@@ -1423,18 +1435,16 @@ impl Selector<'_> {
             if name != format!("llvm.{kind}.v{count}i{width}") || arguments.len() != 2 {
                 return Err(format!("Invalid vector intrinsic: {name}"));
             }
-            if saturating {
-                let commutative = &kind[1..4] == "add";
-                if let Some(Selected::Value(folded)) = self.fold_binary_load(
-                    block,
-                    opcode,
-                    arguments[0],
-                    arguments[1],
-                    commutative,
-                    vector_bits(return_type)?,
-                )? {
-                    return Ok(Some(folded));
-                }
+            let commutative = !saturating || &kind[1..4] == "add";
+            if let Some(Selected::Value(folded)) = self.fold_binary_load(
+                block,
+                opcode,
+                arguments[0],
+                arguments[1],
+                commutative,
+                vector_bits(return_type)?,
+            )? {
+                return Ok(Some(folded));
             }
             return Ok(Some(self.vector_binary(
                 block,
