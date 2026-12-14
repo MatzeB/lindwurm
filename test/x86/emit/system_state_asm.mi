@@ -1,0 +1,84 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// The intrinsics of system_state.ll, each in the state chain
+// (x86/isel/_isel_counters.py, x86/isel/_isel_cache_state.py).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @llvm.x86.xgetbv(i32)
+declare void @llvm.x86.xsetbv(i32, i32, i32)
+declare i64 @extended_control(i32)
+declare i64 @change_control(i64, ptr)
+declare void @discard_control()
+}
+g = import generic
+func @extended_control {
+  ^entry(%0:state, %register:llvm<i32>):
+    %value:llvm<i64>, %1:state = g.builtin_call [callee_name="llvm.x86.xgetbv", function_type=llvm<"i64 (i32)">] %register, %0
+    g.return
+    > ^exit %1, %value
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// extended_control:
+// 	.cfi_startproc
+// 	movl	%edi, %ecx
+// 	xgetbv
+// 	shlq	$32, %rdx
+// 	orq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @change_control {
+  ^entry(%0:state, %value:llvm<i64>, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %before:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.x86.xgetbv", function_type=llvm<"i64 (i32)">] %1, %0
+    %3:state = g.store [align=8] %value, %p, %2
+    %4:llvm<i64> = g.iconst [32]
+    %high64:llvm<i64> = g.lshr %value, %4
+    %high:llvm<i32> = g.trunc %high64
+    %low:llvm<i32> = g.trunc %value
+    %5:state = g.builtin_call [callee_name="llvm.x86.xsetbv", function_type=llvm<"void (i32, i32, i32)">] %1, %high, %low, %3
+    %after:llvm<i64>, %6:state = g.builtin_call [callee_name="llvm.x86.xgetbv", function_type=llvm<"i64 (i32)">] %1, %5
+    %changed:llvm<i64> = g.xor %before, %after
+    g.return
+    > ^exit %6, %changed
+  ^exit(%7:state, %8:llvm<i64>):
+}
+// ```output
+// change_control:
+// 	.cfi_startproc
+// 	xorl	%ecx, %ecx
+// 	xgetbv
+// 	movq	%rdi, (%rsi)
+// 	movl	%edx, %esi
+// 	movq	%rdi, %rdx
+// 	shrq	$32, %rdx
+// 	movl	%eax, %r8d
+// 	movq	%rdi, %rax
+// 	xsetbv
+// 	movl	%esi, %eax
+// 	shlq	$32, %rax
+// 	orq	%rax, %r8
+// 	xgetbv
+// 	shlq	$32, %rdx
+// 	orq	%rdx, %rax
+// 	xorq	%r8, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @discard_control {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [1]
+    %value:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.x86.xgetbv", function_type=llvm<"i64 (i32)">] %1, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// discard_control:
+// 	.cfi_startproc
+// 	movl	$1, %ecx
+// 	xgetbv
+// 	retq
+// 	.cfi_endproc
+// ```

@@ -30,6 +30,9 @@ and the second load reads `%s1`. The forms and feature checks are llc's:
 - `sse3.monitor` and `sse3.mwait` (SSE3), `monitorx` and `mwaitx` (MWAITX)
   take their operands in RAX, ECX and EDX, and ECX, EAX and, for MWAITX,
   EBX.
+- `xsetbv` writes EDX:EAX to the extended control register ECX names, as llc
+  without asking for a feature; its counterpart XGETBV is with the counters
+  (x86/isel/_isel_counters.py).
 - `umonitor`, `umwait` and `tpause` (WAITPKG): UMONITOR takes the address
   in a register; UMWAIT and TPAUSE take the control in a register, the
   deadline in EDX:EAX, and return CF, whether the wait ended by the
@@ -70,6 +73,7 @@ from ..gen.instructions import (
     I_VZEROUPPER_INTRINSIC,
     I_WBINVD,
     I_WBNOINVD,
+    I_XSETBV,
     I_CLZERO64r,
     I_MONITOR64rrr,
     I_MONITORX64rrr,
@@ -134,6 +138,9 @@ _FIXED: dict[str, tuple[MIOperationName, _Feature, tuple[tuple[str, int], ...]]]
         (("RAX", 0), ("ECX", 1), ("EDX", 2)),
     ),
     "llvm.x86.mwaitx": (I_MWAITXrrr, _MWAITX, (("ECX", 0), ("EAX", 1), ("EBX", 2))),
+    # The arguments are the register's number, then the value's high and low
+    # halves.
+    "llvm.x86.xsetbv": (I_XSETBV, None, (("EDX", 1), ("EAX", 2), ("ECX", 0))),
     "llvm.x86.umonitor": (I_UMONITOR64, _WAITPKG, (("src", 0),)),
     # The arguments are the control, then the deadline's high and low halves.
     "llvm.x86.umwait": (I_UMWAIT, _WAITPKG, (("EAX", 2), ("EDX", 1), ("src", 0))),

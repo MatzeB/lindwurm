@@ -1,4 +1,5 @@
-"""Select ordered x86 counter reads, including their fixed-register results."""
+"""Select ordered x86 reads of counters and of the extended control registers
+(XGETBV), including their fixed-register results."""
 
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ from ..gen.instructions import (
     I_RDPRU,
     I_RDTSC,
     I_RDTSCP,
+    I_XGETBV,
     I_OR64rr,
     I_SHL64ri,
 )
@@ -28,17 +30,26 @@ def _read_counter(
     block = isel_parent(ctx, call)
     read = new_mi_operation(opcode, block)
     isel._isel_state_op(ctx, read, opcode.OP_state, isel._state_input(ctx, call))
-    if opcode in (I_RDPMC, I_RDPRU):
+    if opcode in (I_RDPMC, I_RDPRU, I_XGETBV):
         (counter,) = g.call_arguments(call)
         isel._isel_reg_op(ctx, read, opcode.OP_ECX, counter)
     state = add_state_res(read, opcode.RES_state)
     isel_map_state(ctx, call, state)
 
-    # All four reads write EDX:EAX and therefore clear the high 32 bits
+    # All these reads write EDX:EAX and therefore clear the high 32 bits
     # of the corresponding physical registers.
-    low = add_reg_res(read, opcode.RES_EAX if opcode is I_RDPRU else opcode.RES_RAX)
-    aux = add_reg_res(read, opcode.RES_RCX) if opcode is I_RDTSCP else None
-    high = add_reg_res(read, opcode.RES_EDX if opcode is I_RDPRU else opcode.RES_RDX)
+    aux = None
+    if opcode is I_XGETBV:
+        high = add_reg_res(read, opcode.RES_EDX)
+        low = add_reg_res(read, opcode.RES_EAX)
+    elif opcode is I_RDPRU:
+        low = add_reg_res(read, opcode.RES_EAX)
+        high = add_reg_res(read, opcode.RES_EDX)
+    else:
+        low = add_reg_res(read, opcode.RES_RAX)
+        if opcode is I_RDTSCP:
+            aux = add_reg_res(read, opcode.RES_RCX)
+        high = add_reg_res(read, opcode.RES_RDX)
     shift = new_mi_operation(I_SHL64ri, block, I_SHL64ri.properties_type(src2=32))
     add_reg_op(shift, I_SHL64ri.OP_src1, high)
     shifted = add_reg_res(shift, I_SHL64ri.RES_dst)
@@ -73,6 +84,11 @@ def isel_x86_rdpru(ctx: X86ISel, call: Operation) -> tuple[Value, Value | None]:
     return _read_counter(ctx, call, I_RDPRU)
 
 
+def isel_x86_xgetbv(ctx: X86ISel, call: Operation) -> tuple[Value, Value | None]:
+    """As llc, without asking for the xsave target feature."""
+    return _read_counter(ctx, call, I_XGETBV)
+
+
 def isel_x86_rdpid(ctx: X86ISel, call: Operation) -> tuple[Value, Value]:
     if X86Feature.FeatureRDPID not in ctx.policy.features:
         raise ValueError("llvm.x86.rdpid requires the rdpid target feature")
@@ -93,4 +109,5 @@ COUNTER_INTRINSICS = {
     "llvm.x86.rdpmc": isel_x86_rdpmc,
     "llvm.x86.rdpru": isel_x86_rdpru,
     "llvm.x86.rdpid": isel_x86_rdpid,
+    "llvm.x86.xgetbv": isel_x86_xgetbv,
 }

@@ -11,9 +11,9 @@ InstCombine implementations cited below are from the same pinned source.
 
 | Coverage | Intrinsics | Meaning |
 |---|---:|---|
-| Handled well | 463 | Direct lowering has the relevant operand forms and no specific parity gap identified in this audit. |
+| Handled well | 465 | Direct lowering has the relevant operand forms and no specific parity gap identified in this audit. |
 | Handled but incomplete | 277 | Direct lowering exists, with a concrete feature, operand-form, or simplification gap described below. |
-| Missing | 945 | A call with that LLVM 23 name has no selection or lowering route. |
+| Missing | 943 | A call with that LLVM 23 name has no selection or lowering route. |
 | Total | 1,685 | One row per TableGen intrinsic ID. |
 
 Coverage is for **calls to the named intrinsic**. Selecting the same machine
@@ -219,6 +219,9 @@ groups address reported inputs. Before selection, the reader upgrades older
   is joined as a 64-bit value, RDTSCP also exposes ECX, and RDPMC and RDPRU
   take the selector in ECX. RDPID and RDPRU require their LLVM target
   features. LLVM emits RDTSC, RDTSCP and RDPMC without feature predicates.
+  XGETBV is there too, its register's number in ECX, and XSETBV with the
+  instructions on fixed registers of `x86/isel/_isel_cache_state.py`; LLVM
+  has no predicate for them either.
   The state edges provide compiler ordering only.
 - PMADDUBSW at 128, 256 and 512 bits (`SIMD_INTRINSICS`) accepts register
   operands and folds a legal second-source load. The first source is unsigned and the second
@@ -2172,7 +2175,7 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.xabort` | `void (i8)` | `unknown` | 0 | — | Missing |
 | `llvm.x86.xbegin` | `i32 ()` | `unknown` | — | — | Missing |
 | `llvm.x86.xend` | `void ()` | `unknown` | — | — | Missing |
-| `llvm.x86.xgetbv` | `i64 (i32)` | `unknown` | — | — | Missing |
+| `llvm.x86.xgetbv` | `i64 (i32)` | `unknown` | — | — | Well |
 | `llvm.x86.xresldtrk` | `void ()` | `unknown` | — | — | Missing |
 | `llvm.x86.xrstor` | `void (ptr, i32, i32)` | `unknown` | — | — | Missing |
 | `llvm.x86.xrstor64` | `void (ptr, i32, i32)` | `unknown` | — | — | Missing |
@@ -2186,5 +2189,5 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.xsaveopt64` | `void (ptr, i32, i32)` | `unknown` | — | — | Missing |
 | `llvm.x86.xsaves` | `void (ptr, i32, i32)` | `unknown` | — | — | Missing |
 | `llvm.x86.xsaves64` | `void (ptr, i32, i32)` | `unknown` | — | — | Missing |
-| `llvm.x86.xsetbv` | `void (i32, i32, i32)` | `unknown` | — | — | Missing |
+| `llvm.x86.xsetbv` | `void (i32, i32, i32)` | `unknown` | — | — | Well |
 | `llvm.x86.xsusldtrk` | `void ()` | `unknown` | — | — | Missing |
