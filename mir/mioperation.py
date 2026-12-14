@@ -42,6 +42,7 @@ class FixedRegisterResult(Type):
     register: Register
     subregister_index: SubRegIndex | None = None
     early_clobber: bool = False
+    tied_to: int | None = None
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -450,6 +451,13 @@ def remap_mi_operands(operation: MIOperation, mapping: Sequence[int | None]) -> 
         if new_index is not None:
             remapped[new_index] = constraints[old_index]
     constraints[:] = remapped
+    for result in operation.results:
+        constraint = result.type
+        if (
+            isinstance(constraint, FixedRegisterResult)
+            and constraint.tied_to is not None
+        ):
+            constraint.tied_to = remapped_operand_index(mapping, constraint.tied_to)
 
 
 def remove_mi_operands(operation: MIOperation, start: int, count: int) -> None:

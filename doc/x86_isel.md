@@ -660,7 +660,7 @@ the call's arguments in order:
 | `{eax}`, `a`, `b`, `c`, `d`, `S`, `D` | the named GPR family at the operand type's width; high-byte names address the high byte for `i8` |
 | `{xmm1}`, `{ymm1}`, `{zmm1}` | that vector register; its width must match the vector type, as in llc |
 | `0`-`9` | the output's register, tied; an output in memory shares its memory |
-| `=&r` and the like, `+&r` | an early-clobber result, in a register of its own apart from every input but its tied one (doc/mir_verify.md); in a named register (`=&{eax}`) rejected |
+| `=&r` and the like, `+&r` | an early-clobber result, in a register of its own apart from every input but its tied one (doc/mir_verify.md); a named output (`=&{eax}`) keeps its fixed register |
 | `i`, `n`, `e` and the like, with a constant | an immediate, `$42` |
 | `i` with a symbol | a relocatable immediate, with a constant addend when present |
 | `^Ws` | a global symbol with an optional addend, or a block label. Use `${N:p}` for a bare global symbol |

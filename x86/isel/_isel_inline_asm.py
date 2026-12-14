@@ -222,10 +222,8 @@ def _check_named_register(ctx: X86ISel, register: Register) -> None:
 def _result_constraint(constraint: Constraint, typ: Type) -> ResultConstraintType:
     bits = _bits(typ)
     if constraint.register is not None:
-        if constraint.early_clobber:
-            raise InlineAsmError("inline asm early-clobber output in a named register")
         full, index = _fixed(constraint.register, typ)
-        return FixedRegisterResult(full, index)
+        return FixedRegisterResult(full, index, early_clobber=constraint.early_clobber)
     register_class = _register_class(constraint, typ)
     result = RegisterClassResult(register_class, early_clobber=constraint.early_clobber)
     if register_class is CLS_GR64:
@@ -495,6 +493,19 @@ def select_inline_asm(
         )
     if next(labels, None) is not None:
         raise InlineAsmError("asm goto destination without a label constraint")
+    for result in operation.results:
+        fixed = result.type
+        if not isinstance(fixed, FixedRegisterResult) or not fixed.early_clobber:
+            continue
+        if any(
+            index != fixed.tied_to
+            and isinstance(operand, FixedRegisterOperand)
+            and fixed.register.register_units & operand.expected_register.register_units
+            for index, operand in enumerate(operand_constraints(operation))
+        ):
+            raise InlineAsmError(
+                "named early-clobber output overlaps an untied named input"
+            )
     properties.asm = AsmOperands(tuple(entries), tuple(ties))
 
     isel_map_state(ctx, call, state)
@@ -571,6 +582,13 @@ def _tied_input(
             raise InlineAsmError(
                 "inline asm tied named registers have different widths"
             )
+        if result_type.early_clobber:
+            if result_type.tied_to is not None:
+                raise InlineAsmError(
+                    "multiple inputs tied to a named early-clobber output"
+                )
+            result_type.tied_to = operand.number
+            ties.append((operand.number, result.number))
         return AsmOperand(AsmOperandKind.OPERAND, operand.number, output.bits)
     assert isinstance(result_type, RegisterClassResult)
     register_operand = RegisterClassOperand(result_type.register_class)

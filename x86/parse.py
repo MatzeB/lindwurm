@@ -740,6 +740,14 @@ def _finish_inline_asm(parse: Parser, operation: Operation) -> None:
             raise parse.fail("INLINEASM ties a missing operand or result")
         operand_constraint = constraints[operand]
         result_constraint = operation.results[result].type
+        if (
+            isinstance(operand_constraint, FixedRegisterOperand)
+            and isinstance(result_constraint, FixedRegisterResult)
+            and result_constraint.early_clobber
+            and operand_constraint.expected_register is result_constraint.register
+        ):
+            result_constraint.tied_to = operand
+            continue
         if not isinstance(operand_constraint, RegisterClassOperand) or not isinstance(
             result_constraint, RegisterClassResult
         ):

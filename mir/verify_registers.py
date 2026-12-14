@@ -133,9 +133,7 @@ def _check_early_clobbers(
         ):
             continue
         register = registers[result]
-        tied_to = (
-            constraint.tied_to if isinstance(constraint, RegisterClassResult) else None
-        )
+        tied_to = constraint.tied_to
         for operand in operation.operands:
             if (
                 operand.number == tied_to

@@ -2372,11 +2372,23 @@ def _pin_fixed_and_tied(
     num_constraints: int,
     pinned: ValueSet,
     last_uses: set[OpOperand],
+    early_fixed_ties: dict[int, Register],
 ) -> None:
     """Pass 1: Pin fixed registers and tied operands."""
     next_uses = state.next_uses
     fixed_units = 0
-    for index in range(num_constraints):
+    exclusive_units = 0
+    for register in early_fixed_ties.values():
+        exclusive_units |= register.register_units
+    indices: Iterable[int] = range(num_constraints)
+    if early_fixed_ties:
+        # Fix the early-tied homes before choosing registers for any
+        # class-constrained ties using the same value.
+        indices = (
+            *early_fixed_ties,
+            *(i for i in indices if i not in early_fixed_ties),
+        )
+    for index in indices:
         operand = operands[index]
         constraint = constraints[index]
         if isinstance(constraint, StateType):
@@ -2588,13 +2600,20 @@ def _pin_fixed_and_tied(
                 current_value, current_register = _remap_operand(state, operand)
                 assert current_register is None
 
-            if last_use and _tie_coalesces(
-                state,
-                tied_constraint,
-                local_avoid_units,
-                current_register,
-                desired_register,
-                desired_weight,
+            if (
+                last_use
+                and (
+                    current_register is None
+                    or not _clobbered(exclusive_units, current_register)
+                )
+                and _tie_coalesces(
+                    state,
+                    tied_constraint,
+                    local_avoid_units,
+                    current_register,
+                    desired_register,
+                    desired_weight,
+                )
             ):
                 # The result takes the operand's register over as-is.
                 # TODO: "freeze" so reg isn't displaced by other tied ops
@@ -2718,6 +2737,7 @@ def _resolve_operands(
     last_uses: set[OpOperand],
     *,
     keep_dying: bool = False,
+    exclusive_units: RegisterUnits = 0,
 ) -> list[tuple[Value, Register]]:
     """Pass 2: Resolve remaining operands, free last uses.
 
@@ -2798,7 +2818,9 @@ def _resolve_operands(
                 operand.set(reloaded)
                 current_value = reloaded
                 current_register = reload_register
-            elif current_register not in register_class:
+            elif current_register not in register_class or _clobbered(
+                exclusive_units, current_register
+            ):
                 current_value, current_register = _copy_into_class(
                     state,
                     operation,
@@ -3170,6 +3192,7 @@ def _allocate_operation(
         pinned.add(_origin(state.ctx, operand_value))
 
     fixed_early: list[Value] = []
+    early_fixed_ties: dict[int, Register] = {}
     early: list[Value] = []
     for result in results:
         constraint = result.type
@@ -3178,7 +3201,11 @@ def _allocate_operation(
             and constraint.early_clobber
         ):
             if isinstance(constraint, FixedRegisterResult):
-                fixed_early.append(result)
+                tied = constraint.tied_to
+                if tied is not None and not is_arbitrary(operands[tied].value):
+                    early_fixed_ties[tied] = constraint.register
+                else:
+                    fixed_early.append(result)
             elif constraint.tied_to is None:
                 early.append(result)
     if fixed_early:
@@ -3197,7 +3224,11 @@ def _allocate_operation(
         num_constraints,
         pinned,
         last_uses,
+        early_fixed_ties,
     )
+    exclusive_units = 0
+    for register in early_fixed_ties.values():
+        exclusive_units |= register.register_units
     vacated = _resolve_operands(
         state,
         operation,
@@ -3208,6 +3239,7 @@ def _allocate_operation(
         pinned,
         last_uses,
         keep_dying=bool(early),
+        exclusive_units=exclusive_units,
     )
     if fixed_early or early:
         results = [

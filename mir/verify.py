@@ -378,7 +378,7 @@ def _check_result_tie(
     operation: MIOperation,
     constraint: Type | None,
 ) -> None:
-    if not isinstance(constraint, RegisterClassResult):
+    if not isinstance(constraint, (FixedRegisterResult, RegisterClassResult)):
         return
     tied_to = constraint.tied_to
     if tied_to is None:
@@ -396,6 +396,15 @@ def _check_result_tie(
         return
     constraints = operand_constraints(operation)
     partner = constraints[tied_to] if tied_to < len(constraints) else None
+    if isinstance(constraint, FixedRegisterResult):
+        if not (
+            constraint.early_clobber
+            and isinstance(partner, FixedRegisterOperand)
+            and partner.expected_register is constraint.register
+            and partner.subregister_index == constraint.subregister_index
+        ):
+            ctx.error("Fixed early-clobber tie requires the same register operand")
+        return
     if not isinstance(partner, RegisterClassOperand):
         ctx.error("tied_to partner must have RegisterClassOperand constraint")
         return
