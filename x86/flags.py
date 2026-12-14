@@ -201,14 +201,17 @@ def reuse_surviving_memory_comparisons(function: MIFunction) -> None:
 
 
 # The flag-producing add has a data result as well as its state and flags.
-_UNFOLD_FLAG_ADDITION = {
+_UNFOLD_ARITHMETIC = {
     ins.I_ADD32rm: (ins.I_MOV32rm, ins.I_ADD32rr, False),
     ins.I_ADD64rm: (ins.I_MOV64rm, ins.I_ADD64rr, False),
+    ins.I_SUB32rm: (ins.I_MOV32rm, ins.I_SUB32rr, False),
+    ins.I_SUB64rm: (ins.I_MOV64rm, ins.I_SUB64rr, False),
 }
 
 
 def x86_prepare_flag_rematerialization(flags: Value) -> Value | None:
-    """Split a memory CMP/TEST/ADD into a load and repeatable register operation.
+    """Split a memory CMP, TEST, ADD or SUB into a load and a register operation
+    that can be repeated.
 
     Both replacements start at the old instruction's position. All memory
     users follow the load, so later flag copies never repeat a memory access
@@ -220,9 +223,9 @@ def x86_prepare_flag_rematerialization(flags: Value) -> Value | None:
     does: the register operation's flags can be moved, copied or recomputed.
 
     Any other producer, one that cannot be repeated such as a locked
-    instruction, keeps the condition its readers test in a byte with a
-    SETcc right after it; a comparison of that byte sets the flags again
-    (`_capture_flags()`).
+    instruction or the last `sbb` of a wide subtraction, keeps the condition
+    its readers test in a byte with a SETcc right after it; a comparison of
+    that byte sets the flags again (`_capture_flags()`).
     """
     operation = flags.owner
     assert isinstance(operation, Operation)
@@ -231,8 +234,8 @@ def x86_prepare_flag_rematerialization(flags: Value) -> Value | None:
         return _unfold_read_modify_write(operation, flags)
     if not isinstance(opcode, MIOperationName):
         return _capture_flags(operation, flags)
-    arithmetic = opcode in _UNFOLD_FLAG_ADDITION
-    form = _UNFOLD_FLAG_ADDITION.get(opcode) or UNFOLD_COMPARISON.get(opcode)
+    arithmetic = opcode in _UNFOLD_ARITHMETIC
+    form = _UNFOLD_ARITHMETIC.get(opcode) or UNFOLD_COMPARISON.get(opcode)
     if form is None:
         return _capture_flags(operation, flags)
     if (
@@ -541,10 +544,11 @@ def recompute_flags(operation: Operation, before: Operation) -> Operation | None
     carry out of an `add`, where only the carry is read, is `cmp` of the sum
     with its first operand (`_carry_of_sum()`). A `lock cmpxchg` sets the
     flags of `cmp` of the expected value with the old one
-    (`_comparison_of_exchange()`). A locked instruction's flags read for
-    one flag, one reader a SETcc whose byte is zero-extended, are set again
-    from that byte (`_flag_of_setcc()`): the old bit of a locked bit test,
-    the zero or sign test of a LOCK ADD.
+    (`_comparison_of_exchange()`). The flags of an instruction that cannot
+    be repeated (`_needs_capture()`), read for one flag by a SETcc among
+    others, are set again from the SETcc's byte (`_flag_of_setcc()`): the
+    old bit of a locked bit test, the zero or sign test of a LOCK ADD, the
+    borrow of a wide subtraction.
     """
     op = COMPARISON_OF_SUBTRACTION.get(operation.name)
     if op is None:
@@ -552,9 +556,9 @@ def recompute_flags(operation: Operation, before: Operation) -> Operation | None
             return comparison
         if (comparison := _comparison_of_exchange(operation, before)) is not None:
             return comparison
-        if (test := _flag_of_setcc(operation, before)) is not None:
+        if (test := _test_result(operation, before)) is not None:
             return test
-        return _test_result(operation, before)
+        return _flag_of_setcc(operation, before)
     immediate = getattr(operation.properties, "src2", None)
     properties = (
         op.properties_type(src2=immediate)
@@ -755,14 +759,29 @@ def _restore(
     return test, add_reg_res(test, op.RES_EFLAGS)
 
 
+def _needs_capture(operation: Operation) -> bool:
+    """Whether `operation` cannot be repeated to set its flags again: it
+    stores, has other side effects, or reads flags itself, as `adc` and
+    `sbb` do, which are gone where its own are."""
+    return (
+        operation.has_trait(MAY_STORE)
+        or operation.has_trait(HAS_SIDEEFFECTS)
+        or any(
+            isinstance(operand.value, Value)
+            and assigned_register(operand.value) is R_EFLAGS
+            for operand in operation.operands
+        )
+    )
+
+
 def _flag_of_setcc(operation: Operation, before: Operation) -> Operation | None:
-    """For a locked instruction, which cannot be repeated, whose flags are
-    read for one condition or its negation alone, one of whose readers is a
-    SETcc of a byte `v`: an instruction that sets those flags from `v`
-    again (`_BYTE_RESTORES`), or from `v` zero-extended
-    (`_WORD_RESTORES`): `bt $0, v` for the CF of SETB, `test v, v` for the
-    ZF of SETNE and so on."""
-    if not operation.has_trait(MAY_STORE):
+    """For an instruction that cannot be repeated whose flags are read for
+    one condition or its negation alone, one of whose readers is a SETcc of a
+    byte `v`: an instruction that sets those flags from `v` again
+    (`_BYTE_RESTORES`), or from `v` zero-extended (`_WORD_RESTORES`):
+    `bt $0, v` for the CF of SETB, `test v, v` for the ZF of SETNE and so
+    on."""
+    if not _needs_capture(operation):
         return None
     flags = operation.results[-1]
     if _condition_pair(flags) is None:
@@ -790,8 +809,7 @@ def _flag_of_setcc(operation: Operation, before: Operation) -> Operation | None:
 
 
 def _capture_flags(operation: Operation, flags: Value) -> Value | None:
-    """Keep the flags of `operation`, which stores or has other side effects
-    and so cannot be repeated, in a byte:
+    """Keep the flags of `operation`, which cannot be repeated, in a byte:
     a SETcc right after it of the one condition pair its readers test, and
     a comparison of that byte which sets those flags again
     (`_BYTE_RESTORES`) and which all readers read instead. That
@@ -806,7 +824,7 @@ def _capture_flags(operation: Operation, flags: Value) -> Value | None:
     """
     if (
         operation.has_trait(TERMINATOR)
-        or not (operation.has_trait(MAY_STORE) or operation.has_trait(HAS_SIDEEFFECTS))
+        or not _needs_capture(operation)
         or flags is not operation.results[-1]
     ):
         return None

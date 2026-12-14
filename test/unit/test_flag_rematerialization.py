@@ -102,7 +102,7 @@ def _setcc(block: Block, flags: Value) -> Operation:
 @pytest.mark.parametrize(
     "condition", [CCODE.EQUAL, CCODE.SIGN, CCODE.BELOW, CCODE.OVERFLOW]
 )
-def test_borrow_result_recovers_only_zero_sign_flags(
+def test_borrow_flags_come_from_the_result_or_a_setcc(
     bits: int, condition: CCODE
 ) -> None:
     _, block, _, word, _ = _base()
@@ -121,8 +121,13 @@ def test_borrow_result_recovers_only_zero_sign_flags(
     add_reg_res(user, ins.I_SETCCr.RES_dst)
 
     recovered = recompute_flags(subtract, user)
-    if condition in (CCODE.BELOW, CCODE.OVERFLOW):
+    if condition is CCODE.BELOW:
+        # A byte gives CF again as it is only once zero-extended.
         assert recovered is None
+    elif condition is CCODE.OVERFLOW:
+        assert recovered is not None
+        assert recovered.name is ins.I_CMP8ri
+        assert recovered.operands[0].value is user.results[0]
     else:
         assert recovered is not None
         assert recovered.name is (ins.I_TEST32rr if bits == 32 else ins.I_TEST64rr)
@@ -441,13 +446,33 @@ def test_recompute_and_unfold_hooks_repair_local_arithmetic_flags(
     assert not any(op.name is ins.I_MOV32rm for op in operations)
 
 
-def test_unsupported_carry_rematerialization_reports_the_conflict() -> None:
+def test_carry_link_keeps_its_condition_in_a_byte() -> None:
     function = _parse(
         """
         %carry:x.eflags = x.TEST32rr %p:g, %p:g
         %sum:g, %f:x.eflags = x.ADC32rr %carry:x.eflags, %p:g, %q:g
         %c:g, %dead:x.eflags = x.ADD32ri [1] %sum:g
         %r:g = x.CMOV32rr [$x.equal] %f:x.eflags, %c:g, %sum:g
+    """,
+        result="r",
+    )
+    _schedule(function)
+    names = [op.name for op in function.entry().operations]
+    assert names.count(ins.I_ADC32rr) == 1
+    setcc = names.index(ins.I_SETCCr)
+    assert names.index(ins.I_ADC32rr) < setcc < names.index(ins.I_ADD32ri)
+    assert names[names.index(ins.I_CMOV32rr) - 1] is ins.I_TEST8rr
+
+
+def test_unsupported_carry_rematerialization_reports_the_conflict() -> None:
+    # One byte does not hold two conditions.
+    function = _parse(
+        """
+        %carry:x.eflags = x.TEST32rr %p:g, %p:g
+        %sum:g, %f:x.eflags = x.ADC32rr %carry:x.eflags, %p:g, %q:g
+        %c:g, %dead:x.eflags = x.ADD32ri [1] %sum:g
+        %d:g = x.CMOV32rr [$x.equal] %f:x.eflags, %c:g, %sum:g
+        %r:g = x.CMOV32rr [$x.below] %f:x.eflags, %c:g, %d:g
     """,
         result="r",
     )

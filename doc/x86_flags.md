@@ -85,6 +85,29 @@ SETcc's own flags survive to them, as they do there. Readers that test
 conditions of two pairs, such as `e` and `s`, are not kept in one byte;
 selection does not give them a locked instruction's flags.
 
+The last link of a carry chain is treated alike (`_needs_capture()`). The
+carry out of `llvm.usub.with.overflow.i128` is CF of an `sbb` that reads the
+flags of the `sub` before it: repeating it would take the whole chain again.
+The scheduler normally places the chain behind what clobbers its flags, but
+cannot where a link reads memory a store in between may change:
+
+```
+subq  (%rdx), %rdi
+sbbq  8(%rdx), %rsi
+setae %dl
+movq  %r8, (%rcx)
+shrq  $32, %r9
+cmpb  $1, %dl
+setb  (%rax)
+```
+
+The first `sub` or `add` of a chain can be repeated, or be replaced by a
+comparison. Where it reads memory, its load is split off first
+(`_UNFOLD_ARITHMETIC`), so that nothing is loaded twice.
+
+The last link's readers test one condition pair too: a comparison of wide
+integers for two conditions goes limb by limb, without a chain.
+
 ## Flags live into an exit block
 
 The scheduler keeps the flags of a comparison live into a block whose only
