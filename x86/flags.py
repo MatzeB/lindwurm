@@ -200,8 +200,15 @@ def reuse_surviving_memory_comparisons(function: MIFunction) -> None:
                 invalidate_operation(operation)
 
 
+# The flag-producing add has a data result as well as its state and flags.
+_UNFOLD_FLAG_ADDITION = {
+    ins.I_ADD32rm: (ins.I_MOV32rm, ins.I_ADD32rr, False),
+    ins.I_ADD64rm: (ins.I_MOV64rm, ins.I_ADD64rr, False),
+}
+
+
 def x86_prepare_flag_rematerialization(flags: Value) -> Value | None:
-    """Split a memory CMP/TEST into a load and a repeatable register operation.
+    """Split a memory CMP/TEST/ADD into a load and repeatable register operation.
 
     Both replacements start at the old instruction's position. All memory
     users follow the load, so later flag copies never repeat a memory access
@@ -222,11 +229,18 @@ def x86_prepare_flag_rematerialization(flags: Value) -> Value | None:
     opcode = operation.name
     if isinstance(opcode, MIOperationName) and opcode in UNFOLD_READ_MODIFY_WRITE:
         return _unfold_read_modify_write(operation, flags)
-    if not isinstance(opcode, MIOperationName) or opcode not in UNFOLD_COMPARISON:
+    if not isinstance(opcode, MIOperationName):
         return _capture_flags(operation, flags)
-    if len(operation.results) != 2 or flags is not operation.results[1]:
+    arithmetic = opcode in _UNFOLD_FLAG_ADDITION
+    form = _UNFOLD_FLAG_ADDITION.get(opcode) or UNFOLD_COMPARISON.get(opcode)
+    if form is None:
+        return _capture_flags(operation, flags)
+    if (
+        len(operation.results) != (3 if arithmetic else 2)
+        or flags is not operation.results[-1]
+    ):
         return None
-    load_opcode, compare_opcode, memory_left = UNFOLD_COMPARISON[opcode]
+    load_opcode, compare_opcode, memory_left = form
     address = getattr(operation.properties, "src1" if memory_left else "src2")
     assert isinstance(address, AddressProperties)
     state_spec = opcode.OP_state
@@ -275,6 +289,9 @@ def x86_prepare_flag_rematerialization(flags: Value) -> Value | None:
         assert other is not None
         add_reg_op(compare, compare_opcode.OP_src1, other)
         add_reg_op(compare, compare_opcode.OP_src2, loaded)
+    if arithmetic:
+        computed = add_reg_res(compare, compare_opcode.RES_dst)
+        replace_uses_with(operation.results[1], computed)
     new_flags = add_reg_res(compare, compare_opcode.RES_EFLAGS)
 
     insert_before(operation, load)
