@@ -47,6 +47,41 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-14 23:01 UTC — Registers that a loop neither reads nor takes
+
+`424b99b99` keeps a spilled value in its register through a loop that does
+not read it and leaves the register alone, where each such loop ended in a
+reload before. Base is `8f792ca80`, on a 9950X (Zen 5), `--march znver5`,
+CPU 2. Ratios are new/base cycles.
+
+Medians of 15 samples at two placements of the kernel or program. The
+kernels are FBGEMM's generic FP32 to FP16 embedding lookup; iobuf (folly)
+and the PNG workloads (imagecodecs) are built with PGO and ThinLTO.
+
+| Workload | Offset 0 | Offset 32 | Instructions |
+|---|---:|---:|---:|
+| Generic FP32→FP16, path 0 | 0.952 | 0.962 | 0.966 |
+| Generic FP32→FP16, path 1 | 0.991 | 0.994 | 0.997 |
+| png-read | 0.991 | 0.980 | 0.995 |
+| png-suite | 1.003 | 0.983 | 0.999 |
+| iobuf | 1.012 | 1.007 | 0.999 |
+
+iobuf's loss is placement: one reload moved from the end of a loop to its
+start, which shifts the code between by five bytes. With that region at
+eight offsets from 0 to 56 the ratio of lower quartiles (six samples) is
+0.994 to 1.006, 0.999 on average. fannkuch, without a profile, takes 0.989,
+0.993, 0.988 and 0.989 at offsets 0, 16, 32 and 48 (four samples).
+
+Executed instructions, with DynamoRIO:
+
+| Suite | Mode | Workloads | Change |
+|---|---|---:|---|
+| llvm-test-suite | plain | 126 | fannkuch -0.62% (stack accesses -42%), syr2k -0.17%, lpbench and hash -0.13%, none more |
+| CPython | PGO, ThinLTO | 26 | pickle -0.42%, the others 0.00 to -0.06% |
+| imagecodecs | PGO, ThinLTO | 9 | PNG -0.06 to -0.53%, JPEG -0.01 to -0.03% |
+| folly | PGO, ThinLTO | 18 | iobuf -0.11%, the others within 0.01% |
+| zstd | PGO, ThinLTO | 4 | within 0.01%, code -0.68% |
+
 ## 2026-12-14 21:54 UTC — Groups of masks in AVX-512 mask registers
 
 Connected vector masks live in mask registers where that saves
