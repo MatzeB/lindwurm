@@ -48,6 +48,7 @@ from regalloc.check import (
     ConstantRead,
     Move,
     OperandSource,
+    SlotConstant,
     SlotLoad,
     SlotRead,
     SlotStore,
@@ -79,6 +80,7 @@ from .gen.instructions import (
     I_KMOVWmk,
     I_LEA64_32r,
     I_LEA64r,
+    I_MOV32mi,
     I_MOV32mr,
     I_MOV32r0,
     I_MOV32r1,
@@ -86,7 +88,10 @@ from .gen.instructions import (
     I_MOV32ri,
     I_MOV32rm,
     I_MOV32rr,
+    I_MOV64mi32,
     I_MOV64mr,
+    I_MOV64ri,
+    I_MOV64ri32,
     I_MOV64rm,
     I_MOV64rr,
     I_MOVAPSrr,
@@ -639,7 +644,13 @@ def swap(
 # values: a rematerialization uses `mov $imm` instead, as LLVM's
 # X86InstrInfo::reMaterialize() does, because the flags may be live where it
 # goes. Late combine turns `mov $0` back into `xor` where they are not.
-_FLAG_CLOBBERING_CONSTANTS = {I_MOV32r0: 0, I_MOV32r1: 1, I_MOV32r_1: -1}
+_FLAG_CLOBBERING_CONSTANTS: dict[OperationName, int] = {
+    I_MOV32r0: 0,
+    I_MOV32r1: 1,
+    I_MOV32r_1: -1,
+}
+_MASK32 = 0xFFFFFFFF
+_MASK64 = 0xFFFFFFFFFFFFFFFF
 
 
 def rematerialize(before: Operation, value: Value) -> Value:
@@ -882,6 +893,60 @@ def spill(before: Operation, value: Value, stack_address: StackObject) -> Value:
     insert_before(before, operation)
 
     return result
+
+
+def register_constant(operation: Operation) -> int | None:
+    """The contents of the whole register, as an unsigned number, that an
+    instruction without register operands sets to an integer; None for other
+    operations."""
+    name = operation.name
+    constant = _FLAG_CLOBBERING_CONSTANTS.get(name)
+    if constant is None:
+        if name not in (I_MOV32ri, I_MOV64ri32, I_MOV64ri):
+            return None
+        # A symbol's address is no number yet.
+        constant = getattr(operation.properties, "src")  # noqa: B009
+        if not isinstance(constant, int):
+            return None
+    return constant & (_MASK64 if name in (I_MOV64ri32, I_MOV64ri) else _MASK32)
+
+
+def spill_constant(before: Operation, value: Value, stack_address: StackObject) -> bool:
+    """Store the constant `value` to the frame as an immediate, where an
+    instruction has room for it: one of 32 bits, sign-extended for a slot of
+    8 bytes. False for anything else."""
+    assert isinstance(value.owner, Operation)
+    constant = register_constant(value.owner)
+    if constant is None:
+        return False
+    if stack_address.size_bytes == 4:
+        op = I_MOV32mi
+        source = constant & _MASK32
+        source -= (source & 0x80000000) << 1
+    elif stack_address.size_bytes == 8:
+        op = I_MOV64mi32
+        source = constant - ((constant >> 63) << 64)
+        if not -0x80000000 <= source < 0x80000000:
+            return False
+    else:
+        return False
+    function = before.block.parent
+    assert isinstance(function, MIFunction)
+    operation: MIOperation = Operation(
+        name=op, block=INVALID_BLOCK, properties=op.properties_type(src=source)
+    )
+    add_state_op(operation, op.OP_state, frame_setup(function))
+    address = ConstantAddress(
+        offset=0,
+        relocation=RelocationType.STACK_ADDRESS,
+        symbol_or_stackaddress=stack_address,
+    )
+    add_address_op(
+        operation, op.OP_dst, address=address, base=None, index=None, scale=1
+    )
+    add_state_res(operation, op.RES_state)
+    insert_before(before, operation)
+    return True
 
 
 # TEST x,x and CMP x,0 produce the same modeled flags. Unlike an ordinary
@@ -1665,6 +1730,14 @@ def classify_transfer(operation: Operation) -> Transfer | None:
         slot = _spill_slot(operation, op.OP_dst)
         if slot is not None:
             return SlotStore(slot, cast(ReadRegister, op.OP_src).operand_index, bits)
+    if op in (I_MOV32mi, I_MOV64mi32):
+        assert isinstance(op, MIOperationName)
+        slot = _spill_slot(operation, op.OP_dst)
+        constant = getattr(operation.properties, "src")  # noqa: B009
+        if slot is not None and isinstance(constant, int):
+            narrow = op is I_MOV32mi
+            mask = _MASK32 if narrow else _MASK64
+            return SlotConstant(slot, constant & mask, 32 if narrow else None)
     if op in _SLOT_LOADS:
         assert isinstance(op, MIOperationName)
         slot = _spill_slot(operation, op.OP_src)

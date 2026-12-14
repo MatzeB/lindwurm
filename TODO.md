@@ -4186,6 +4186,28 @@ LoopSimplify's predecessor order (2026-10-21), merged passes verified once
    parsing and output 3%, frame layout and stack contents about 1% each.
    Dataclass construction is about 7% of self time across passes.
 
+### What still grows faster than its input (2026-12-14)
+
+Found with generated initializers of growing size; none is the bulk of the
+compile time of a real input we have, so each waits for one that needs it.
+
+- **Descriptions repeated per loop.** `_remember_tested_invariants()` of
+  `llvm_transform/strength_reduction.py` describes, for every loop, each
+  value tested in a block above it (`_warm_up()`, `linear()` of
+  `llvm_analysis/recurrence.py`): loops times tests in a long chain of
+  loops. Either keep descriptions across loops and invalidate them as
+  strength reduction rewrites, or skip those no loop asks for and accept
+  slightly different code: describing a value ranks its terms, and the
+  ranks order the additions built later.
+- **Positions in long blocks.** `list.index()`, `insert()` and `remove()` on
+  `block.operations` in `insert_before()`, `_fold_allocated_reloads()`,
+  `_fold_unchanged_private_reload()` and `invalidate_operation()` walk the
+  block for each inserted, folded or removed instruction. It takes block
+  lists that know the position of an operation.
+- **Allocator summaries.** `_shift()` and `_merge()` of `regalloc/flow.py`
+  and the liveness sets touch every live value in every block: values times
+  blocks where many values live through a long function.
+
 ## LLVM benchmarking-only coverage follow-up (2026-10-29)
 
 The root-suite inventory, every missing target and the compiler diagnostics

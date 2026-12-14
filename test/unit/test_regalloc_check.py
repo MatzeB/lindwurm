@@ -17,6 +17,7 @@ from mir.arbitrary import ARBITRARY
 from mir.mifunction import MIFunction
 from passes.run import PassRunContext, pass_name
 from regalloc.check import (
+    SlotConstant,
     SlotLoad,
     SlotStore,
     Transfer,
@@ -24,6 +25,7 @@ from regalloc.check import (
     check_value_flow,
     snapshot_value_flow,
 )
+from x86.gen.instructions import MOV32miProperties
 from x86.parse import parse_mir
 from x86.regalloc import VALUE_FLOW_HOOKS, x86_allocate_registers
 
@@ -127,6 +129,20 @@ def test_missing_store_of_an_arbitrary_value_is_reported() -> None:
     (error, *_) = check_value_flow(function, snapshot, VALUE_FLOW_HOOKS)
     assert "holding nothing known" in error
     assert "no store to the slot on the path" in error
+
+
+def test_a_wrong_constant_in_a_slot_is_reported() -> None:
+    function, snapshot = _allocated()
+    store = next(
+        op
+        for op in _operations(function)
+        if isinstance(VALUE_FLOW_HOOKS.classify(op), SlotConstant)
+    )
+    properties = store.props(MOV32miProperties)
+    properties.src += 1000
+    errors = check_value_flow(function, snapshot, VALUE_FLOW_HOOKS)
+    assert errors
+    assert "holding nothing known" in errors[0]
 
 
 def test_exchanged_operands_are_reported() -> None:

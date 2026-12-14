@@ -1176,6 +1176,11 @@ and enough scratch registers remain for the other stack copies. Otherwise a
 private temporary slot saves the old contents and redirects all pending reads,
 breaking slot cycles as well as dependencies on occupied load destinations.
 
+A constant that has to arrive in a slot needs no register where the target
+stores it as an immediate (`RegAllocContext.spill_constant`; x86 `movl $0,
+slot`). With every register taken, going through one would store and reload
+what that register holds around the constant and its store.
+
 Pending register stores protect their source registers until they run. If a
 stack copy needs one of those registers as scratch, reconciliation parks the
 source and turns the store into a memory move. Register moves and values

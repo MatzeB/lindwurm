@@ -6,7 +6,7 @@ from io import StringIO
 
 from mir.mifunction import MIFunction
 from mir.mistack import StackObject
-from regalloc.check import SlotLoad, SlotStore
+from regalloc.check import SlotConstant, SlotLoad, SlotStore
 from regalloc.filled_stores import remove_filled_stores
 from test.mir.fixtures import parse_mir_fragment
 from x86.mutate import classify_transfer
@@ -46,7 +46,7 @@ def _slots(function: MIFunction) -> set[StackObject]:
     for block in function.blocks:
         for operation in block.operations:
             transfer = classify_transfer(operation)
-            if isinstance(transfer, (SlotStore, SlotLoad)):
+            if isinstance(transfer, (SlotStore, SlotConstant, SlotLoad)):
                 assert isinstance(transfer.slot, StackObject)
                 slots.add(transfer.slot)
     return slots
@@ -311,3 +311,15 @@ def test_only_the_named_slots_lose_stores() -> None:
     )
     assert remove_filled_stores(function, set(), classify_transfer) == 0
     assert remove_filled_stores(function, _slots(function), classify_transfer) == 1
+
+
+def test_a_constant_goes_when_every_path_stored_the_same_number() -> None:
+    stored = "x.MOV64mi32 [stack, 7] %3:state"
+    diamond = _DIAMOND.replace("x.MOV64mr [stack] %3:state, %x:x.gr64", stored)
+    for right, removed in ((7, 1), (8, 0)):
+        body = _ENTRY + diamond.format(
+            right=f"    %11:state = x.MOV64mi32 [stack, {right}] %3:state"
+        )
+        # The stores of the same number that go: the join's, and the one in
+        # the block on the right.
+        assert _removed(body)[0] == 2 * removed

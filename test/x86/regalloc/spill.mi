@@ -112,26 +112,26 @@ func @main scheduled {
 //     %21:state = x.MOV64mr [stack.2] %8:state, %4:x.gr64
 //     %22:state = x.MOV64mr [stack.3] %8:state, %3:x.gr64
 //     %23:state = x.MOV64mr [stack.4] %8:state, %2:x.gr64
-//     %24:x.gr64<sub_32bit>[x.rbx] = x.MOV32ri [16]
-//     %25:state = x.MOV32mr [stack.5] %8:state, %24:x.gr64<sub_32bit>
-//     %26:x.gr64<sub_32bit>[x.rbx] = x.MOV32ri [17]
-//     %27:state = x.MOV32mr [stack.6] %8:state, %26:x.gr64<sub_32bit>
-//     %28:x.gr64<sub_32bit>[x.rbx] = x.MOV32ri [18]
-//     %29:state = x.MOV32mr [stack.7] %8:state, %28:x.gr64<sub_32bit>
-//     %30:x.gr64<sub_32bit>[x.rbx] = x.MOV32ri [19]
-//     %31:state = x.MOV32mr [stack.8] %8:state, %30:x.gr64<sub_32bit>
-//     %32:x.gr64<sub_32bit>[x.rbx] = x.MOV32ri [0]
-//     %33:state = x.MOV32mr [stack.9] %8:state, %32:x.gr64<sub_32bit>
-//     %34:x.gr64<sub_32bit>[x.r15] = x.MOV32ri [10]
-//     %35:x.gr64<sub_32bit>[x.r14] = x.MOV32ri [11]
-//     %36:x.gr64<sub_32bit>[x.r13] = x.MOV32ri [12]
-//     %37:x.gr64<sub_32bit>[x.r12] = x.MOV32ri [13]
-//     %38:x.gr64<sub_32bit>[x.rbp] = x.MOV32ri [14]
-//     %39:x.gr64<sub_32bit>[x.rbx] = x.MOV32ri [15]
+//     %24:state = x.MOV32mi [stack.5, 16] %8:state
+//     %25:state = x.MOV32mi [stack.6, 17] %8:state
+//     %26:state = x.MOV32mi [stack.7, 18] %8:state
+//     %27:state = x.MOV32mi [stack.8, 19] %8:state
+//     %28:state = x.MOV32mi [stack.9, 0] %8:state
+//     %29:x.gr64<sub_32bit>[x.r15] = x.MOV32ri [10]
+//     %30:x.gr64<sub_32bit>[x.r14] = x.MOV32ri [11]
+//     %31:x.gr64<sub_32bit>[x.r13] = x.MOV32ri [12]
+//     %32:x.gr64<sub_32bit>[x.r12] = x.MOV32ri [13]
+//     %33:x.gr64<sub_32bit>[x.rbp] = x.MOV32ri [14]
+//     %34:x.gr64<sub_32bit>[x.rbx] = x.MOV32ri [15]
 //     x.JMP_1
-//     > ^loop %0, %9, %10, %11, %12, %13, %14, %15, %16, %34, %35, %36, %37, %38, %39, %17
-//   ^exit.0(%40:state):
-//     %41:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [2(#0)] %134:x.gr64
+//     > ^loop %0, %9, %10, %11, %12, %13, %14, %15, %16, %29, %30, %31, %32, %33, %34, %17
+//   ^exit.0(%35:state):
+//     %36:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [2(#0)] %129:x.gr64
+//     %37:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [(#0,#1)] %36:x.gr64, %97:x.gr64
+//     %38:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [(#0,#1)] %37:x.gr64, %98:x.gr64
+//     %39:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [(#0,#1)] %38:x.gr64, %99:x.gr64
+//     %40:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [(#0,#1)] %39:x.gr64, %100:x.gr64
+//     %41:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [(#0,#1)] %40:x.gr64, %101:x.gr64
 //     %42:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [(#0,#1)] %41:x.gr64, %102:x.gr64
 //     %43:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [(#0,#1)] %42:x.gr64, %103:x.gr64
 //     %44:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [(#0,#1)] %43:x.gr64, %104:x.gr64
@@ -139,69 +139,64 @@ func @main scheduled {
 //     %46:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [(#0,#1)] %45:x.gr64, %106:x.gr64
 //     %47:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [(#0,#1)] %46:x.gr64, %107:x.gr64
 //     %48:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [(#0,#1)] %47:x.gr64, %108:x.gr64
-//     %49:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [(#0,#1)] %48:x.gr64, %109:x.gr64
-//     %50:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [(#0,#1)] %49:x.gr64, %110:x.gr64
-//     %51:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [(#0,#1)] %50:x.gr64, %111:x.gr64
-//     %52:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [(#0,#1)] %51:x.gr64, %112:x.gr64
-//     %53:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [(#0,#1)] %52:x.gr64, %113:x.gr64
-//     %54:state, %55:x.gr64<sub_32bit>[x.rbx], %56:x.eflags = x.ADD32rm [stack.10] %8:state, %53:x.gr64<sub_32bit>
-//     %57:state, %58:x.gr64<sub_32bit>[x.rbx], %59:x.eflags = x.ADD32rm [stack.11] %8:state, %55:x.gr64<sub_32bit>
-//     %60:state, %61:x.gr64<sub_32bit>[x.rbx], %62:x.eflags = x.ADD32rm [stack.5] %8:state, %58:x.gr64<sub_32bit>
-//     %63:state, %64:x.gr64<sub_32bit>[x.rbx], %65:x.eflags = x.ADD32rm [stack.6] %8:state, %61:x.gr64<sub_32bit>
-//     %66:state, %67:x.gr64<sub_32bit>[x.rbx], %68:x.eflags = x.ADD32rm [stack.7] %8:state, %64:x.gr64<sub_32bit>
-//     %69:state, %70:x.gr64<sub_32bit>[x.rbx], %71:x.eflags = x.ADD32rm [stack.8] %8:state, %67:x.gr64<sub_32bit>
-//     %72:x.gr64<sub_32bit>[x.rax] = x.LEA64_32r [(#0,#1)] %70:x.gr64, %101:x.gr64
-//     %73:state, %74:x.gr64[x.rbx] = x.MOV64rm [stack.4] %8:state
-//     %75:state, %76:x.gr64[x.rbp] = x.MOV64rm [stack.3] %8:state
-//     %77:state, %78:x.gr64[x.r12] = x.MOV64rm [stack.2] %8:state
-//     %79:state, %80:x.gr64[x.r13] = x.MOV64rm [stack.1] %8:state
-//     %81:state, %82:x.gr64[x.r14] = x.MOV64rm [stack.0] %8:state
-//     %83:state, %84:x.gr64[x.r15] = x.MOV64rm [stack] %8:state
+//     %49:state, %50:x.gr64<sub_32bit>[x.rbx], %51:x.eflags = x.ADD32rm [stack.10] %8:state, %48:x.gr64<sub_32bit>
+//     %52:state, %53:x.gr64<sub_32bit>[x.rbx], %54:x.eflags = x.ADD32rm [stack.11] %8:state, %50:x.gr64<sub_32bit>
+//     %55:state, %56:x.gr64<sub_32bit>[x.rbx], %57:x.eflags = x.ADD32rm [stack.5] %8:state, %53:x.gr64<sub_32bit>
+//     %58:state, %59:x.gr64<sub_32bit>[x.rbx], %60:x.eflags = x.ADD32rm [stack.6] %8:state, %56:x.gr64<sub_32bit>
+//     %61:state, %62:x.gr64<sub_32bit>[x.rbx], %63:x.eflags = x.ADD32rm [stack.7] %8:state, %59:x.gr64<sub_32bit>
+//     %64:state, %65:x.gr64<sub_32bit>[x.rbx], %66:x.eflags = x.ADD32rm [stack.8] %8:state, %62:x.gr64<sub_32bit>
+//     %67:x.gr64<sub_32bit>[x.rax] = x.LEA64_32r [(#0,#1)] %65:x.gr64, %96:x.gr64
+//     %68:state, %69:x.gr64[x.rbx] = x.MOV64rm [stack.4] %8:state
+//     %70:state, %71:x.gr64[x.rbp] = x.MOV64rm [stack.3] %8:state
+//     %72:state, %73:x.gr64[x.r12] = x.MOV64rm [stack.2] %8:state
+//     %74:state, %75:x.gr64[x.r13] = x.MOV64rm [stack.1] %8:state
+//     %76:state, %77:x.gr64[x.r14] = x.MOV64rm [stack.0] %8:state
+//     %78:state, %79:x.gr64[x.r15] = x.MOV64rm [stack] %8:state
 //     x.RET64
-//     > ^exit %40, %72, %1, %74, %76, %78, %80, %82, %84
-//   ^loop(%85:state, %86:x.gr64<sub_32bit>[x.rcx], %87:x.gr64<sub_32bit>[x.rdx], %88:x.gr64<sub_32bit>[x.rsi], %89:x.gr64<sub_32bit>[x.rdi], %90:x.gr64<sub_32bit>[x.r8], %91:x.gr64<sub_32bit>[x.r9], %92:x.gr64<sub_32bit>[x.r10], %93:x.gr64<sub_32bit>[x.r11], %94:x.gr64<sub_32bit>[x.r15], %95:x.gr64<sub_32bit>[x.r14], %96:x.gr64<sub_32bit>[x.r13], %97:x.gr64<sub_32bit>[x.r12], %98:x.gr64<sub_32bit>[x.rbp], %99:x.gr64<sub_32bit>[x.rbx], %100:x.gr64<sub_32bit>[x.rax]):
-//     %101:x.gr64<sub_32bit>[x.rax] = x.LEA64_32r [-10(#0)] %100:x.gr64
-//     %102:x.gr64<sub_32bit>[x.rcx] = x.LEA64_32r [2(#0)] %86:x.gr64
-//     %103:x.gr64<sub_32bit>[x.rdx] = x.LEA64_32r [3(#0)] %87:x.gr64
-//     %104:x.gr64<sub_32bit>[x.rsi] = x.LEA64_32r [4(#0)] %88:x.gr64
-//     %105:x.gr64<sub_32bit>[x.rdi] = x.LEA64_32r [5(#0)] %89:x.gr64
-//     %106:x.gr64<sub_32bit>[x.r8] = x.LEA64_32r [6(#0)] %90:x.gr64
-//     %107:x.gr64<sub_32bit>[x.r9] = x.LEA64_32r [7(#0)] %91:x.gr64
-//     %108:x.gr64<sub_32bit>[x.r10] = x.LEA64_32r [8(#0)] %92:x.gr64
-//     %109:x.gr64<sub_32bit>[x.r11] = x.LEA64_32r [9(#0)] %93:x.gr64
-//     %110:x.gr64<sub_32bit>[x.r15] = x.LEA64_32r [10(#0)] %94:x.gr64
-//     %111:x.gr64<sub_32bit>[x.r14] = x.LEA64_32r [-1(#0)] %95:x.gr64
-//     %112:x.gr64<sub_32bit>[x.r13] = x.LEA64_32r [-2(#0)] %96:x.gr64
-//     %113:x.gr64<sub_32bit>[x.r12] = x.LEA64_32r [-3(#0)] %97:x.gr64
-//     %114:x.gr64<sub_32bit>[x.rbp] = x.LEA64_32r [-4(#0)] %98:x.gr64
-//     %115:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [-5(#0)] %99:x.gr64
-//     %116:state = x.MOV32mr [stack.11] %8:state, %115:x.gr64<sub_32bit>
-//     %117:state, %118:x.gr64<sub_32bit>[x.rbx] = x.MOV32rm [stack.5] %8:state
-//     %119:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [-6(#0)] %118:x.gr64
-//     %120:state = x.MOV32mr [stack.5] %8:state, %119:x.gr64<sub_32bit>
-//     %121:state, %122:x.gr64<sub_32bit>[x.rbx] = x.MOV32rm [stack.6] %8:state
-//     %123:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [-7(#0)] %122:x.gr64
-//     %124:state = x.MOV32mr [stack.6] %8:state, %123:x.gr64<sub_32bit>
-//     %125:state, %126:x.gr64<sub_32bit>[x.rbx] = x.MOV32rm [stack.7] %8:state
-//     %127:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [-8(#0)] %126:x.gr64
-//     %128:state = x.MOV32mr [stack.7] %8:state, %127:x.gr64<sub_32bit>
-//     %129:state, %130:x.gr64<sub_32bit>[x.rbx] = x.MOV32rm [stack.8] %8:state
-//     %131:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [-9(#0)] %130:x.gr64
-//     %132:state = x.MOV32mr [stack.8] %8:state, %131:x.gr64<sub_32bit>
-//     %133:state, %134:x.gr64<sub_32bit>[x.rbx] = x.MOV32rm [stack.9] %8:state
-//     %135:state = x.MOV32mr [stack.10] %8:state, %114:x.gr64<sub_32bit>
-//     %136:x.gr64<sub_32bit>[x.rbp] = x.LEA64_32r [1(#0)] %134:x.gr64
-//     %137:x.eflags = x.CMP32ri [13] %136:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.less] %137:x.eflags
+//     > ^exit %35, %67, %1, %69, %71, %73, %75, %77, %79
+//   ^loop(%80:state, %81:x.gr64<sub_32bit>[x.rcx], %82:x.gr64<sub_32bit>[x.rdx], %83:x.gr64<sub_32bit>[x.rsi], %84:x.gr64<sub_32bit>[x.rdi], %85:x.gr64<sub_32bit>[x.r8], %86:x.gr64<sub_32bit>[x.r9], %87:x.gr64<sub_32bit>[x.r10], %88:x.gr64<sub_32bit>[x.r11], %89:x.gr64<sub_32bit>[x.r15], %90:x.gr64<sub_32bit>[x.r14], %91:x.gr64<sub_32bit>[x.r13], %92:x.gr64<sub_32bit>[x.r12], %93:x.gr64<sub_32bit>[x.rbp], %94:x.gr64<sub_32bit>[x.rbx], %95:x.gr64<sub_32bit>[x.rax]):
+//     %96:x.gr64<sub_32bit>[x.rax] = x.LEA64_32r [-10(#0)] %95:x.gr64
+//     %97:x.gr64<sub_32bit>[x.rcx] = x.LEA64_32r [2(#0)] %81:x.gr64
+//     %98:x.gr64<sub_32bit>[x.rdx] = x.LEA64_32r [3(#0)] %82:x.gr64
+//     %99:x.gr64<sub_32bit>[x.rsi] = x.LEA64_32r [4(#0)] %83:x.gr64
+//     %100:x.gr64<sub_32bit>[x.rdi] = x.LEA64_32r [5(#0)] %84:x.gr64
+//     %101:x.gr64<sub_32bit>[x.r8] = x.LEA64_32r [6(#0)] %85:x.gr64
+//     %102:x.gr64<sub_32bit>[x.r9] = x.LEA64_32r [7(#0)] %86:x.gr64
+//     %103:x.gr64<sub_32bit>[x.r10] = x.LEA64_32r [8(#0)] %87:x.gr64
+//     %104:x.gr64<sub_32bit>[x.r11] = x.LEA64_32r [9(#0)] %88:x.gr64
+//     %105:x.gr64<sub_32bit>[x.r15] = x.LEA64_32r [10(#0)] %89:x.gr64
+//     %106:x.gr64<sub_32bit>[x.r14] = x.LEA64_32r [-1(#0)] %90:x.gr64
+//     %107:x.gr64<sub_32bit>[x.r13] = x.LEA64_32r [-2(#0)] %91:x.gr64
+//     %108:x.gr64<sub_32bit>[x.r12] = x.LEA64_32r [-3(#0)] %92:x.gr64
+//     %109:x.gr64<sub_32bit>[x.rbp] = x.LEA64_32r [-4(#0)] %93:x.gr64
+//     %110:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [-5(#0)] %94:x.gr64
+//     %111:state = x.MOV32mr [stack.11] %8:state, %110:x.gr64<sub_32bit>
+//     %112:state, %113:x.gr64<sub_32bit>[x.rbx] = x.MOV32rm [stack.5] %8:state
+//     %114:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [-6(#0)] %113:x.gr64
+//     %115:state = x.MOV32mr [stack.5] %8:state, %114:x.gr64<sub_32bit>
+//     %116:state, %117:x.gr64<sub_32bit>[x.rbx] = x.MOV32rm [stack.6] %8:state
+//     %118:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [-7(#0)] %117:x.gr64
+//     %119:state = x.MOV32mr [stack.6] %8:state, %118:x.gr64<sub_32bit>
+//     %120:state, %121:x.gr64<sub_32bit>[x.rbx] = x.MOV32rm [stack.7] %8:state
+//     %122:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [-8(#0)] %121:x.gr64
+//     %123:state = x.MOV32mr [stack.7] %8:state, %122:x.gr64<sub_32bit>
+//     %124:state, %125:x.gr64<sub_32bit>[x.rbx] = x.MOV32rm [stack.8] %8:state
+//     %126:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [-9(#0)] %125:x.gr64
+//     %127:state = x.MOV32mr [stack.8] %8:state, %126:x.gr64<sub_32bit>
+//     %128:state, %129:x.gr64<sub_32bit>[x.rbx] = x.MOV32rm [stack.9] %8:state
+//     %130:state = x.MOV32mr [stack.10] %8:state, %109:x.gr64<sub_32bit>
+//     %131:x.gr64<sub_32bit>[x.rbp] = x.LEA64_32r [1(#0)] %129:x.gr64
+//     %132:x.eflags = x.CMP32ri [13] %131:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.less] %132:x.eflags
 //     > ^loop_loop
-//     > ^exit.0 %85
+//     > ^exit.0 %80
 //   ^loop_loop:
-//     %138:state = x.MOV32mr [stack.9] %8:state, %136:x.gr64<sub_32bit>
-//     %139:state, %140:x.gr64<sub_32bit>[x.rbp] = x.MOV32rm [stack.10] %8:state
-//     %141:state, %142:x.gr64<sub_32bit>[x.rbx] = x.MOV32rm [stack.11] %8:state
+//     %133:state = x.MOV32mr [stack.9] %8:state, %131:x.gr64<sub_32bit>
+//     %134:state, %135:x.gr64<sub_32bit>[x.rbp] = x.MOV32rm [stack.10] %8:state
+//     %136:state, %137:x.gr64<sub_32bit>[x.rbx] = x.MOV32rm [stack.11] %8:state
 //     x.JMP_1
-//     > ^loop %85, %102, %103, %104, %105, %106, %107, %108, %109, %110, %111, %112, %113, %140, %142, %101
-//   ^exit(%143:state, %144:x.rax, %145:x.rsp, %146:x.rbx, %147:x.rbp, %148:x.r12, %149:x.r13, %150:x.r14, %151:x.r15):
+//     > ^loop %80, %97, %98, %99, %100, %101, %102, %103, %104, %105, %106, %107, %108, %135, %137, %96
+//   ^exit(%138:state, %139:x.rax, %140:x.rsp, %141:x.rbx, %142:x.rbp, %143:x.r12, %144:x.r13, %145:x.r14, %146:x.r15):
 //   frame {
 //     stack: size=8, align=8, does_not_escape=true, model=direct
 //     stack.0: size=8, align=8, does_not_escape=true, model=direct

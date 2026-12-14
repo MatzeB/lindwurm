@@ -434,6 +434,12 @@ class RegAllocContext:
     make_spill_slot: Callable[[Value], StackObject]
     spill: Callable[[Operation, Value, StackObject], Value]
     reload: Callable[[Operation, StackObject], Value]
+    # Store a rematerializable value to a slot in front of an operation
+    # without a register, such as an immediate; False, and no change, where
+    # the target has no such store.
+    spill_constant: Callable[[Operation, Value, StackObject], bool] = field(
+        default=lambda *_: False
+    )
     # Exchange the registers of two values in front of an operation: the first
     # value comes out in the second's register and the second in the first's,
     # as new values in that order. None where the target has no swap for
@@ -3747,7 +3753,12 @@ def reconcile_edge(
         )
         if ready_memory is not None:
             transfer = memory_moves.pop(ready_memory)
-            if _stack_object(ctx, transfer.target) is read_slot(transfer.source):
+            slot = _stack_object(ctx, transfer.target)
+            if slot is read_slot(transfer.source):
+                continue
+            if _is_rematerializable(transfer.source) and ctx.spill_constant(
+                at, transfer.source, slot
+            ):
                 continue
             scratch = scratch_register(transfer)
             loaded = restore(transfer.source, scratch)

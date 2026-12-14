@@ -61,10 +61,12 @@ from .mutate import (
     narrow_reads,
     operand_bits,
     recreated_constants,
+    register_constant,
     reload,
     rematerialize,
     replacement_operands,
     spill,
+    spill_constant,
     swap,
     value_bits,
 )
@@ -140,6 +142,7 @@ VALUE_FLOW_HOOKS = ValueFlowHooks(
     value_bits,
     operand_bits,
     constant_read,
+    register_constant,
 )
 
 
@@ -395,6 +398,7 @@ def x86_allocate_registers(
         make_spill_slot=moves.make_spill_slot,
         spill=spill,
         reload=moves.reload,
+        spill_constant=spill_constant,
         swap=moves.swap,
         stand_in_type=moves.stand_in_type,
         classify=classify_transfer,

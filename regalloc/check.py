@@ -99,7 +99,19 @@ class SlotLoad:
     bits: int | None = None
 
 
-type Transfer = Move | SlotStore | SlotLoad
+@dataclass(slots=True, frozen=True)
+class SlotConstant:
+    """Store `constant`, an immediate, into the spill slot `slot`: its low
+    `bits` bits, or the contents of a whole register, as an unsigned number.
+    What an invariant operation computes may arrive in a slot this way
+    (`ValueFlowHooks.register_constant`)."""
+
+    slot: object
+    constant: int
+    bits: int | None = None
+
+
+type Transfer = Move | SlotStore | SlotConstant | SlotLoad
 
 
 @dataclass(slots=True, frozen=True)
@@ -161,6 +173,10 @@ class ValueFlowHooks:
     # form may read the constant where a rematerialization of the load
     # would have been.
     constant_read: Callable[[Operation], object | None] = field(default=lambda _: None)
+    # The whole contents, as an unsigned number, of the register an invariant
+    # operation writes an integer to; None for anything else. A SlotConstant
+    # may store it.
+    register_constant: Callable[[Operation], int | None] = field(default=lambda _: None)
 
 
 @dataclass(slots=True, frozen=True)
@@ -206,6 +222,9 @@ class ValueFlowSnapshot:
     # The register results of the invariant loads from constant memory, by
     # their ValueFlowHooks.constant_read key.
     constant_reads: dict[object, set[Value]] = field(default_factory=dict)
+    # The register results of the invariant operations that make an integer,
+    # by their ValueFlowHooks.register_constant.
+    register_constants: dict[int, set[Value]] = field(default_factory=dict)
     # The results of original narrow moves, by what they move, how many bits
     # and the operation's name: an inserted move of the same bits with the
     # same name computes the same, and edge moves may merge the two.
@@ -312,6 +331,11 @@ def snapshot_value_flow(
                 key = hooks.constant_read(operation)
                 if key is not None:
                     snapshot.constant_reads.setdefault(key, set()).update(
+                        result for result in results if _is_register_value(result)
+                    )
+                constant = hooks.register_constant(operation)
+                if constant is not None:
+                    snapshot.register_constants.setdefault(constant, set()).update(
                         result for result in results if _is_register_value(result)
                     )
     leaders = snapshot.leaders = equal_arguments(function)
@@ -668,6 +692,8 @@ class _Checker:
             elif isinstance(kind, SlotStore):
                 value = operation.operands[kind.operand].value
                 state[kind.slot] = self.truncate(state.get(value, _UNKNOWN), kind.bits)
+            elif isinstance(kind, SlotConstant):
+                state[kind.slot] = self.stored_constant(kind)
             elif isinstance(kind, SlotLoad):
                 result = operation.results[kind.result]
                 state[result] = self.truncate(state.get(kind.slot, _UNKNOWN), kind.bits)
@@ -675,6 +701,19 @@ class _Checker:
                 self.sources[result] = _Loaded(kind.slot, block)
             else:
                 self.rematerialized(operation, state)
+
+    def stored_constant(self, store: SlotConstant) -> Contents:
+        """The values whose register holds what `store` writes, as far as it
+        writes it."""
+        bits = store.bits
+        mask = -1 if bits is None else (1 << bits) - 1
+        values = frozenset(
+            value
+            for constant, results in self.snapshot.register_constants.items()
+            if constant & mask == store.constant
+            for value in results
+        )
+        return self.truncate(values, bits)
 
     def rematerialized(self, operation: Operation, state: FlowState) -> None:
         candidates = []
@@ -974,7 +1013,7 @@ class _Checker:
         for block in function.blocks:
             for operation in block.operations:
                 if operation not in self.snapshot.operands and isinstance(
-                    kind := self.hooks.classify(operation), SlotStore
+                    kind := self.hooks.classify(operation), (SlotStore, SlotConstant)
                 ):
                     self.slots.add(kind.slot)
         order = _reverse_postorder(function)

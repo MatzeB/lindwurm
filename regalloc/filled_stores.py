@@ -8,13 +8,15 @@ whatever only fed the removed store is left to dead-code removal.
 
 "The same bits" is proven by value numbering over the allocator's transfers,
 which the target recognizes as for regalloc/check.py (`Move`, `SlotStore`,
-`SlotLoad`): a copy holds what its source holds, a reload what its slot holds,
-a block argument what its edges pass when they all pass the same, and so does
-a slot at the top of a block. Two of those in one block that receive the same
-on every edge hold the same, which is how a slot is found to hold a loop's
-block argument: on each edge into the header it was stored what the argument
-receives there. A slot nothing has stored to yet holds something of its own.
-Everything else, an uncommitted ARBITRARY included, holds a value of its own.
+`SlotConstant`, `SlotLoad`): a copy holds what its source holds, a reload what
+its slot holds, a block argument what its edges pass when they all pass the
+same, and so does a slot at the top of a block. Two of those in one block that
+receive the same on every edge hold the same, which is how a slot is found to
+hold a loop's block argument: on each edge into the header it was stored what
+the argument receives there. An immediate is known by its number, apart from
+any register that holds the same. A slot nothing has stored to yet holds
+something of its own. Everything else, an uncommitted ARBITRARY included, holds
+a value of its own.
 
 The numbering is optimistic (Simpson's RPO algorithm): an edge not visited yet
 does not speak against the others, and the walk repeats until nothing changes.
@@ -49,7 +51,7 @@ from mir.mioperation import FixedRegisterResult, RegisterClassResult
 from mir.mistack import StackObject
 from mir.mistate import StateType
 
-from .check import Move, SlotLoad, SlotStore, Transfer
+from .check import Move, SlotConstant, SlotLoad, SlotStore, Transfer
 
 
 class _Top:
@@ -256,11 +258,12 @@ def _walk(numbering: _Numbering) -> None:
                 )
             else:
                 definition = numbering.slots.reaching[operation]
-                number = _low(
-                    numbering,
-                    _number(numbering, operation.operands[transfer.operand].value),
-                    transfer.bits,
+                stored = (
+                    _intern(numbering, ("constant", transfer.constant))
+                    if isinstance(transfer, SlotConstant)
+                    else _number(numbering, operation.operands[transfer.operand].value)
                 )
+                number = _low(numbering, stored, transfer.bits)
                 numbering.before[operation] = _slot_number(numbering, definition)
                 if numbering.written.get(operation, _TOP) is not number:
                     numbering.changed = True
@@ -279,7 +282,8 @@ def _candidates(
     a store of the second's size writes."""
     events: dict[Block, list[_Event]] = {}
     stores: dict[StackObject, int] = {}
-    widths: dict[StackObject, tuple[int | None, int]] = {}
+    widths: dict[StackObject, int | None] = {}
+    units: dict[StackObject, int] = {}
     mixed: set[StackObject] = set()
     for block in function.blocks:
         for operation in block.operations:
@@ -292,14 +296,18 @@ def _candidates(
             slot = transfer.slot
             if not isinstance(slot, StackObject) or slot not in slots:
                 continue
-            if isinstance(transfer, SlotStore):
-                value = operation.operands[transfer.operand].value
+            if not isinstance(transfer, SlotLoad):
                 stores[slot] = stores.get(slot, 0) + 1
-            else:
-                value = operation.results[transfer.result]
-            width = (transfer.bits, _units(value))
-            if widths.setdefault(slot, width) != width:
+            if widths.setdefault(slot, transfer.bits) != transfer.bits:
                 mixed.add(slot)
+            if not isinstance(transfer, SlotConstant):
+                size = _units(
+                    operation.operands[transfer.operand].value
+                    if isinstance(transfer, SlotStore)
+                    else operation.results[transfer.result]
+                )
+                if units.setdefault(slot, size) != size:
+                    mixed.add(slot)
             events.setdefault(block, []).append(_Event(operation, transfer))
     candidates = {
         slot for slot, count in stores.items() if count > 1 and slot not in mixed
@@ -414,7 +422,7 @@ def _slot_sources(
                 slot_accesses.reads_at_entry.append((block, operation))
             else:
                 sources.reaching[operation] = previous
-            if isinstance(transfer, SlotStore):
+            if not isinstance(transfer, SlotLoad):
                 slot_accesses.stores[block] = operation
 
     tree = compute_dominator_tree(blocks[0], predecessor_blocks, successor_blocks)
@@ -449,8 +457,8 @@ def remove_filled_stores(
     every path to them; return how many went.
 
     `slots` are private to the allocator, written only by the operations
-    `classify` takes for a `SlotStore`. Call it once the function's stores
-    and edge transfers are complete.
+    `classify` takes for a `SlotStore` or `SlotConstant`. Call it once the
+    function's stores and edge transfers are complete.
     """
     events, candidates = _candidates(function, slots, classify)
     if not candidates:
@@ -519,8 +527,9 @@ def remove_filled_stores(
         if held is _TOP or held is not numbering.written[operation]:
             continue
         transfer = classify(operation)
-        assert isinstance(transfer, SlotStore)
-        if is_arbitrary_instance(operation.operands[transfer.operand].value):
+        if isinstance(transfer, SlotStore) and is_arbitrary_instance(
+            operation.operands[transfer.operand].value
+        ):
             continue
         state = next(
             operand.value

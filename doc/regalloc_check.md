@@ -44,7 +44,10 @@ allocated function or a spill slot.
   rematerialize: `hoist_edge_moves` merges equal constants of several edges
   into one of them, which then feeds the others' readers.
 - A copy or swap passes on what its operands hold; a spill store passes a
-  value's set into its slot, a reload out of it. A transfer of only the low
+  value's set into its slot, a reload out of it. A store of an immediate
+  (`SlotConstant`) puts the results of the original operations there whose
+  register holds that number (`ValueFlowHooks.register_constant`), as far
+  as the store reaches. A transfer of only the low
   bits of a register (x86's `movl`, `xchgl` and 4-byte slots, the `bits` of
   `Move`, `SlotStore` and `SlotLoad`) passes on a value as it is where the
   value is that narrow (`ValueFlowHooks.value_bits`), and otherwise as
