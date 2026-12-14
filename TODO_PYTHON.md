@@ -79,3 +79,11 @@ Found on corpus seed 2027 (`30a37ed4…`, `charsequence_reset`). Rust copies it 
   result with `VMOVPQIto64rr` or `VMOVPDI2DIrr`, whose operand class is `vr128`, so the verifier
   fails after selection ("value in XMM17 read by an operand of x.vr128"). Without verification the
   assembly is right (`vmovq %xmm17, %rax`); the Z forms take these registers.
+
+## Comparisons with `i1 true` in the branch probabilities (pin 798a071ee)
+
+Found with the odd-width generator. Rust copies it until Python changes it.
+
+- [ ] `_zero_heuristic` in `llvm_analysis/branch_probability.py` tests `right.value == -1`, and the
+  value of an `i1 true` is 1. LLVM's `calcZeroHeuristics()` asks `isMinusOne()`, which holds for it:
+  `br (icmp eq i1 %x, true)` is 3/8 likely there and 1/2 in Python, `ne` and `sgt` 5/8.

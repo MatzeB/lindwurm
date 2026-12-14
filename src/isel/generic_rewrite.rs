@@ -1007,12 +1007,15 @@ fn fold_constant_select(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     }
     let mut difference = signed_value(&(&true_value - &false_value), bits);
     // At most 2^63, as for `c ? 2^63 - 1 : -1` of an i64: a power of two, which is a shift.
+    if difference == BigInt::from(0) {
+        return false;
+    }
     let Ok(magnitude) = u128::try_from(difference.magnitude().clone()) else {
         return false;
     };
     let cheap_magnitude = magnitude & (magnitude - 1) == 0
         || i64::try_from(magnitude).is_ok_and(|m| cheap(m, &cx.extra.policy.cheap_factors));
-    if difference == BigInt::from(0) || !cheap_magnitude {
+    if !cheap_magnitude {
         return false;
     }
     let mut base = false_value.clone();
@@ -2816,22 +2819,22 @@ fn complement_subtraction(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     };
     let inputs = matchers::data_inputs(cx.context, operation);
     let (ones, value) = (inputs[0], inputs[1]);
-    let Some(lanes) = matchers::int_lanes(cx.context, ones) else {
-        return false;
-    };
-    // The value of every lane, poison lanes aside, as LLVM's constant matchers see it.
-    let mut defined = lanes
-        .iter()
-        .filter(|lane| !matches!(lane, matchers::IntLane::Poison));
-    let Some(first) = defined.next().copied() else {
-        return false;
-    };
-    let mask = if bits >= 128 {
-        u128::MAX
+    let all_ones = if let Some(constant) = matchers::int_constant(cx.context, ones) {
+        // At every width, of wide integers too.
+        let mask = (BigInt::from(1) << bits) - 1;
+        constant & &mask == mask
+    } else if let Some(lanes) = matchers::int_lanes(cx.context, ones) {
+        // The value of every lane, poison lanes aside, as LLVM's constant matchers see it.
+        let mask = matchers::IntLane::Value(u128::MAX >> (128 - bits));
+        let mut defined = lanes
+            .iter()
+            .filter(|lane| !matches!(lane, matchers::IntLane::Poison))
+            .peekable();
+        defined.peek().is_some() && defined.all(|&lane| lane == mask)
     } else {
-        (1u128 << bits) - 1
+        false
     };
-    if first != matchers::IntLane::Value(mask) || defined.any(|&lane| lane != first) {
+    if !all_ones {
         return false;
     }
     let complement = cx.build_value(

@@ -17,6 +17,7 @@
 //! - A 32-bit integer product fits in the sum of its factors' unsigned bit widths. A sum needs
 //!   at most one bit more than its widest input.
 //! - Shifts and scaled-index `lea`s by constants move zero extensions; `sar` copies the sign.
+//! - 64-bit `crc32` writes its 32-bit CRC zero-extended to 64 bits.
 //! - `movmsk` writes one bit per lane, `pextrb`/`pextrw` the lane's 8 or 16 bits.
 //! - `setcc` writes 0 or 1 into the low byte.
 //! - `and` of two values is zero where either is; `or` and `xor` where both are.
@@ -126,6 +127,13 @@ impl KnownExtensions {
     /// Follow cycles of block arguments too (`infer_argument_cycles`).
     pub fn with_argument_cycles(mut self) -> Self {
         self.infer_argument_cycles = true;
+        self
+    }
+
+    /// Establish nothing for block arguments: while a CFG is being built, even resolved incoming
+    /// values cannot until every incoming edge exists (`infer_block_arguments=False`).
+    pub fn without_block_arguments(mut self) -> Self {
+        self.infer_block_arguments = false;
         self
     }
 
@@ -601,6 +609,10 @@ pub fn x86_extension_rule(
         {
             facts.push(Extension::new(b, Zero, 64));
         }
+    } else if matches!(opcode, CRC32r64r8 | CRC32r64m8 | CRC32r64r64 | CRC32r64m64)
+        && cx.operation(operation).results().last() == Some(&result)
+    {
+        facts.push(Extension::new(32, Zero, 64));
     } else if let Some(lanes) = movmsk_lanes(opcode) {
         facts.push(Extension::new(lanes, Zero, 64));
     } else if let Some(bits) = extract_bits(opcode) {

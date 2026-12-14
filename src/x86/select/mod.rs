@@ -17,6 +17,7 @@ use crate::mir::{
     OperationProperties, Type, add_mi_operand, new_mi_operation,
 };
 use crate::x86::abi::{CallingConvention, Location};
+use crate::x86::extension_analysis::{KnownExtensions, x86_extension_rule};
 use crate::x86::policy::X86Policy;
 use crate::x86::registers::*;
 use std::collections::VecDeque;
@@ -177,8 +178,7 @@ pub struct Selector<'a> {
     /// The flags of the instruction on memory that computed a value, for its comparisons.
     pub memory_flags: HashMap<ValueId, ValueId>,
     /// The flags of a comparison several users in its block share.
-    extension_cache: HashMap<ValueId, Vec<extension::Extension>>,
-    extension_pending: crate::hash::HashSet<ValueId>,
+    extensions: KnownExtensions,
     pub shared_flags: HashMap<OperationId, (crate::x86::operands::CondCode, ValueId)>,
     pub convention: CallingConvention,
     pub entry: BlockId,
@@ -503,8 +503,7 @@ impl<'a> Selector<'a> {
             full_products: HashMap::default(),
             memory_flags: HashMap::default(),
             shared_flags: HashMap::default(),
-            extension_cache: HashMap::default(),
-            extension_pending: Default::default(),
+            extensions: KnownExtensions::new(x86_extension_rule).without_block_arguments(),
             convention,
             entry,
             exit,
