@@ -377,7 +377,7 @@ def make_case(seed: int, number: int, cpu: str) -> Case:
         if rng.random() < 0.08:
             argument = make_argument(rng, f"a{index}", memory_type(rng))
             argument.role, argument.attributes = "byval", ""
-            argument.align = rng.choice((0, 1, 4, 8, 8, 16))
+            argument.align = rng.choice((0, 1, 4, 8, 8, 16, 32, 64))
         else:
             # One odd type among plain ones, or any: a type we refuse hides
             # the rest of its case.

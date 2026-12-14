@@ -3054,8 +3054,13 @@ this hook.
   aliasing an outgoing argument block with its source; a `musttail` call,
   which stores its byval blocks over the incoming ones, copies through
   temporaries where a source may be one of them (below).
-  ABI stack alignments above sixteen still require unsupported stack
-  realignment and are rejected. The callee's pointer is
+  If any outgoing argument requires more than sixteen-byte alignment, the
+  function uses dynamic call areas. For an over-aligned call it saves RSP,
+  rounds the bottom of the outgoing area down and restores the saved RSP
+  after the call. The frame pointer anchors the locals and unwind rows.
+  An invoke saves and restores RSP on its regular and exceptional paths.
+  A musttail call can reuse incoming memory only if it also meets the
+  callee's alignment requirement. The callee's pointer is
   the address of its incoming block, which it may write. An `sret` pointer
   is an ordinary first argument, but a function defined with one returns it
   in `rax`, as SysV requires and C callers may rely on (`sret_argument`);

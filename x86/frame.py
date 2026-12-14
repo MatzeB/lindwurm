@@ -814,7 +814,10 @@ def _offsets(
         if (
             stack_object.alignment <= 0
             or stack_object.alignment & (stack_object.alignment - 1)
-            or stack_object.alignment > STACK_ALIGNMENT
+            or (
+                stack_object.alignment > STACK_ALIGNMENT
+                and stack_object.incoming_offset is None
+            )
         ):
             raise ValueError("Stack object requires unsupported alignment")
         if stack_object.incoming_offset is not None:

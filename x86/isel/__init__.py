@@ -1823,10 +1823,9 @@ def _copy_byval(
     chunks do not imply overlapping source/destination ranges.
     `destination_slot` replaces the outgoing block, for a tail call's
     temporary copy and the incoming block it fills (`_isel_call()`)."""
-    if location.align > STACK_ALIGNMENT:
-        # Dynamic call areas have no outgoing StackObject for frame layout
-        # to validate. They have the same stack-alignment limit as static ones.
-        raise ValueError("Byval stack alignment above 16 bytes is unsupported")
+    assert location.align <= STACK_ALIGNMENT or (
+        area_pointer is not None or destination_slot is not None
+    )
     source = pointer
     if not isinstance(source, StackObject) and not g.is_selected(source, ctx.function):
         selected = _isel_value_now(ctx, source)
@@ -2493,6 +2492,7 @@ def _isel_call(
     # restores it on both edges.
     area_size = 0
     area_pointer: Value | None = None
+    saved_area_pointer: Value | None = None
     stack_end = calling_convention.stack_end()
     if stack_end and ctx.function.has_property(DYNAMIC_STACK) and not tail:
         if invoke and not _isel_dynamic_stack.saves_stack_before(llvm_call):
@@ -2501,8 +2501,14 @@ def _isel_call(
                 "stack whose stack pointer is not saved around it"
             )
         area_size = (stack_end + 15) & -16
-        area_pointer, stack_access.state = _isel_dynamic_stack.select_call_area(
-            ctx, llvm_call, area_size, state_input
+        area_pointer, stack_access.state, saved_area_pointer = (
+            _isel_dynamic_stack.select_call_area(
+                ctx,
+                llvm_call,
+                area_size,
+                _isel_dynamic_stack.call_area_alignment(calling_convention),
+                state_input,
+            )
         )
     # Each argument, or each member of an i128, struct or array one, with
     # its constraint, LLVM type and original argument index. The last keeps
@@ -2788,7 +2794,7 @@ def _isel_call(
         isel_map_state(ctx, llvm_load, result_state)
     if area_pointer is not None and not invoke:
         result_state = _isel_dynamic_stack.release_call_area(
-            ctx, llvm_call, area_pointer, area_size, result_state
+            ctx, llvm_call, area_pointer, area_size, result_state, saved_area_pointer
         )
     if result_slot is not None and invoke:
         # Its normal destination loads it (`_isel_eh.select_invoke()`).
@@ -4515,6 +4521,10 @@ def _tail_call_obstacle(
             return "arguments are passed on the stack"
         if stack_end > ctx.calling_convention.stack_end():
             return "the callee takes more stack arguments than the caller"
+        if _isel_dynamic_stack.call_area_alignment(convention) > (
+            _isel_dynamic_stack.call_area_alignment(ctx.calling_convention)
+        ):
+            return "the callee requires stricter stack alignment than the caller"
     taken = set(convention.arguments)
     if properties.forwards_variadic_arguments:
         taken.update(_VARIADIC_REGISTERS)
@@ -9676,6 +9686,8 @@ def _select_function(ctx: X86ISel) -> MIFunction:
                         "Integer division/remainder supports scalar widths 1 to 64"
                     )
 
+    if _isel_dynamic_stack.has_overaligned_call(ctx.source):
+        ctx.function.add_property(DYNAMIC_STACK)
     _isel_dynamic_stack.select_dynamic_allocas(ctx)
     blocks = tuple(ctx.source.blocks[:-1])
     covered: set[Block] = set()

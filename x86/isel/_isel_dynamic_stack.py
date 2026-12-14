@@ -57,6 +57,7 @@ from ir.ssa_construction import (
 )
 from isel import generic_ops
 from isel import matchers as g
+from isel.calling_convention import CallingConvention, StackBlock
 from isel.generic_build import (
     build,
     build_iconst,
@@ -288,6 +289,40 @@ def _copy_stack_pointer(ctx: X86ISel, block: Block) -> Value:
 _PTR = PointerType(0)
 
 
+def call_area_alignment(convention: CallingConvention) -> int:
+    """Required RSP alignment before the call pushes its return address."""
+    return max(
+        STACK_ALIGNMENT,
+        max(
+            (
+                location.align
+                for location in convention.argument_locations
+                if isinstance(location, StackBlock)
+            ),
+            default=0,
+        ),
+    )
+
+
+def has_overaligned_call(function: MIFunction) -> bool:
+    """Whether an outgoing byval area may need to realign RSP."""
+    for block in function:
+        for call in block.operations:
+            if call.name not in (generic_ops.I_Call, generic_ops.I_Invoke):
+                continue
+            for index in range(g.call_properties(call).num_arguments):
+                attributes = call_argument_attributes(call, index)
+                if not any(
+                    attr.name == "byval" and not attr.is_string for attr in attributes
+                ):
+                    continue
+                (memory,) = memory_arguments((attributes,), function.data_layout)
+                assert memory is not None
+                if memory.align > STACK_ALIGNMENT:
+                    return True
+    return False
+
+
 def save_stack_around_invokes(function: MIFunction, vector_bits: int) -> bool:
     """In a function with a dynamic stack, call `llvm.stacksave` before each
     invoke that passes arguments on the stack and `llvm.stackrestore` of
@@ -305,7 +340,7 @@ def save_stack_around_invokes(function: MIFunction, vector_bits: int) -> bool:
         or stack_intrinsic(instruction) == "stackrestore"
         for block in function
         for instruction in block
-    ):
+    ) and not has_overaligned_call(function):
         return False
     invokes = [
         block.terminator()
@@ -480,16 +515,41 @@ def select_dynamic_allocas(ctx: X86ISel) -> None:
 
 
 def select_call_area(
-    ctx: X86ISel, call: Operation, size: int, state: Value
-) -> tuple[Value, Value]:
+    ctx: X86ISel, call: Operation, size: int, alignment: int, state: Value
+) -> tuple[Value, Value, Value | None]:
     """Allocate `size` bytes for the stack arguments of `call` in a function
     with a dynamic stack, where the arrays start at RSP: a LEA of RSP minus
-    them into RSP, which clobbers no flags, taking `state`. The new RSP,
-    which addresses the arguments, and the state after it;
-    `release_call_area()` adds them back after the call."""
+    them into RSP, taking `state`. With stricter alignment save the old RSP
+    and round down the new one before writing it. Return the new RSP,
+    the resulting state, and the original RSP when it was saved.
+    `release_call_area()` restores the original stack pointer."""
     rsp = _entry_stack_pointer(ctx)
     step = ctx.policy.stack_probe_size
-    if step is None:
+    saved = None
+    if alignment > STACK_ALIGNMENT:
+        block = isel_parent(ctx, call)
+        saved = _copy_stack_pointer(ctx, block)
+        assert isinstance(saved.owner, Operation)
+        lea = new_mi_operation(insn.I_LEA64r, block)
+        add_address_op(
+            lea, insn.I_LEA64r.OP_src, ConstantAddress(-size), saved, None, 0
+        )
+        unaligned = add_reg_res(lea, insn.I_LEA64r.RES_dst)
+        op = insn.I_AND64ri32
+        align = new_mi_operation(op, block, op.properties_type(src2=-alignment))
+        add_reg_op(align, op.OP_src1, unaligned)
+        target = add_reg_res(align, op.RES_dst)
+        add_reg_res(align, op.RES_EFLAGS)
+        accesses = [(saved.owner, True)]
+        if step is None:
+            operation = _write_call_rsp(ctx, call, target, state)
+        else:
+            operation = _probe_dynamic_target(block, rsp, target, step)
+            accesses.append((operation, True))
+            _append_call_area_state(ctx, operation, state)
+        accesses.append((operation, False))
+        ctx.stack_accesses[call] = accesses
+    elif step is None:
         operation = _adjust_stack_pointer(ctx, call, rsp, -size, state)
         ctx.stack_accesses[call] = [(operation, True), (operation, False)]
     else:
@@ -502,19 +562,13 @@ def select_call_area(
         operation = _probe_dynamic_target(
             block, rsp, add_reg_res(target, insn.I_LEA64r.RES_dst), step
         )
-        if g.is_selected(state, ctx.function):
-            add_mi_operand(operation, type_state, state)
-        else:
-            isel._set_or_enqueue_state(
-                ctx, add_mi_operand(operation, type_state), state
-            )
-        operation.add_result(type_state)
+        _append_call_area_state(ctx, operation, state)
         ctx.stack_accesses[call] = [
             (target, True),
             (operation, True),
             (operation, False),
         ]
-    return operation.results[0], operation.results[-1]
+    return operation.results[0], operation.results[-1], saved
 
 
 def _probe_dynamic_target(
@@ -531,13 +585,40 @@ def _probe_dynamic_target(
 
 
 def release_call_area(
-    ctx: X86ISel, call: Operation, stack_pointer: Value, size: int, state: Value
+    ctx: X86ISel,
+    call: Operation,
+    stack_pointer: Value,
+    size: int,
+    state: Value,
+    saved: Value | None,
 ) -> Value:
-    """Add the `size` bytes of `select_call_area()` back to `stack_pointer`
-    after the call, taking the call's `state`; the state after it."""
-    operation = _adjust_stack_pointer(ctx, call, stack_pointer, size, state)
+    """Release the outgoing area, restoring the saved pointer if aligned."""
+    operation = (
+        _adjust_stack_pointer(ctx, call, stack_pointer, size, state)
+        if saved is None
+        else _write_call_rsp(ctx, call, saved, state)
+    )
     ctx.stack_accesses[call].append((operation, False))
     return operation.results[1]
+
+
+def _write_call_rsp(
+    ctx: X86ISel, call: Operation, pointer: Value, state: Value
+) -> Operation:
+    op = insn.I_MOV64rr
+    operation = new_mi_operation(op, isel_parent(ctx, call))
+    add_reg_op(operation, op.OP_src, pointer)
+    add_reg_res_direct(operation, FixedRegisterResult(R_RSP))
+    _append_call_area_state(ctx, operation, state)
+    return operation
+
+
+def _append_call_area_state(ctx: X86ISel, operation: Operation, state: Value) -> None:
+    if g.is_selected(state, ctx.function):
+        add_mi_operand(operation, type_state, state)
+    else:
+        isel._set_or_enqueue_state(ctx, add_mi_operand(operation, type_state), state)
+    operation.add_result(type_state)
 
 
 def _adjust_stack_pointer(
@@ -550,11 +631,7 @@ def _adjust_stack_pointer(
     )
     assert operation.operands[0].value is stack_pointer
     add_reg_res_direct(operation, FixedRegisterResult(R_RSP))
-    if g.is_selected(state, ctx.function):
-        add_mi_operand(operation, type_state, state)
-    else:
-        isel._set_or_enqueue_state(ctx, add_mi_operand(operation, type_state), state)
-    operation.add_result(type_state)
+    _append_call_area_state(ctx, operation, state)
     return operation
 
 
