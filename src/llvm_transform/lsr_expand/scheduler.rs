@@ -183,6 +183,21 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
             return Ok(Some(Vec::new()));
         };
         let module: &Module = self.emitter.module;
+        let flagged = |assumed: &[ValueId]| {
+            crate::llvm_analysis::poison::reuse_poison(
+                module,
+                choice.counter.phi,
+                choice.counter.increment,
+                inputs,
+                assumed,
+                &self.emitter.plain_soon.borrow(),
+            )
+        };
+        // Mostly the description reads every source itself, and then more values that cannot be
+        // poison change nothing: do not collect those of all blocks above the loop.
+        if flagged(&[])?.is_some_and(|flagged| flagged.is_empty()) {
+            return Ok(Some(Vec::new()));
+        }
         let dominance = module.dominance_info(self.emitter.function())?;
         let tree = dominance.dominator_tree().ok_or(IrError::BrokenLink)?;
         let mut assumed = crate::llvm_analysis::poison::assumed_not_poison(
@@ -204,14 +219,7 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                 assumed.push(value);
             }
         }
-        Ok(crate::llvm_analysis::poison::reuse_poison(
-            module,
-            choice.counter.phi,
-            choice.counter.increment,
-            inputs,
-            &assumed,
-            &self.emitter.plain_soon.borrow(),
-        )?)
+        Ok(flagged(&assumed)?)
     }
     pub fn module(&self) -> &Module {
         self.emitter.module()
