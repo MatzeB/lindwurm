@@ -1230,7 +1230,10 @@ def _inline_asm_operand(
     if register in CLS_GR64:
         constraint = entry.constraint(operation)
         assert constraint is not None
-        default = entry.spelling or constraint.subregister_index
+        # Compare with None: the index of the 16-bit part is zero.
+        default = entry.spelling
+        if default is None:
+            default = constraint.subregister_index
         index = operand_sub_register(default, modifier)
         if index is not None:
             sub_register = get_recursive_sub_register(register, index)

@@ -28,6 +28,44 @@ define i64 @widen_named(i32 %v) {
   ret i64 %r
 }
 
+; The template names the 16- and 8-bit parts without a size suffix, so the
+; spelling alone says how many bytes each store writes.
+define i16 @store_word(i32 %v, ptr %p) {
+  %r = call i16 asm "mov $0, $1", "=r,=*m,0"(ptr elementtype(i16) %p, i32 %v)
+  ret i16 %r
+}
+
+define i16 @store_word_named(i64 %v, ptr %p) {
+  %r = call i16 asm "mov $2, $1", "=&{cx},=*m,0"(ptr elementtype(i16) %p, i64 %v)
+  ret i16 %r
+}
+
+define i8 @store_byte(i64 %v, ptr %p) {
+  %r = call i8 asm "mov $0, $1", "=r,=*m,0"(ptr elementtype(i8) %p, i64 %v)
+  ret i8 %r
+}
+
+define i1 @stores_ok() {
+  %p = alloca i64
+  store i64 -1, ptr %p
+  %a = call i16 @store_word(i32 305419896, ptr %p)
+  %x = load i64, ptr %p
+  %xok = icmp eq i64 %x, -43400
+  store i64 -1, ptr %p
+  %b = call i16 @store_word_named(i64 1311768467463790320, ptr %p)
+  %y = load i64, ptr %p
+  %yok = icmp eq i64 %y, -8464
+  store i64 -1, ptr %p
+  %c = call i8 @store_byte(i64 1311768467463790320, ptr %p)
+  %z = load i64, ptr %p
+  %zok = icmp eq i64 %z, -16
+  %aok = icmp eq i16 %a, 22136
+  %xy = and i1 %xok, %yok
+  %xyz = and i1 %xy, %zok
+  %ok = and i1 %xyz, %aok
+  ret i1 %ok
+}
+
 define i32 @main() {
   %a = call i32 @high_class(i64 1311768467463790320)
   %b = call i32 @high_named(i64 1311768467463790320)
@@ -42,7 +80,9 @@ define i32 @main() {
   %ab = and i1 %aok, %bok
   %abc = and i1 %ab, %cok
   %de = and i1 %dok, %eok
-  %ok = and i1 %abc, %de
+  %stores = call i1 @stores_ok()
+  %ties = and i1 %abc, %de
+  %ok = and i1 %ties, %stores
   br i1 %ok, label %pass, label %fail
 pass:
   ret i32 0

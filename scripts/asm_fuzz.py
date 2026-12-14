@@ -157,13 +157,16 @@ def mixed_case(index: int, rng: random.Random, first: int, other: int) -> Case:
     out = rng.choice(("r", "{cx}", "{r9w}"))
     early = "&" if rng.getrandbits(1) else ""
     if rng.getrandbits(1):
+        bits = rng.choice((8, 16, 32))
+        # The suffix of the second instruction only agrees with `$0` if that
+        # has the width of the output.
         body = (
             f"define i64 @case{index}(i64 %a, i64 %unused, i64 %b) {{\n"
-            f'  %r = call i32 asm "shrq $$32, ${{1:q}}", '
-            f'"={early}{out},0,~{{flags}}"(i64 %a)\n'
-            "  %wide = zext i32 %r to i64\n  ret i64 %wide\n}\n"
+            f'  %r = call i{bits} asm "shrq $$32, ${{1:q}}; '
+            f'add{SUFFIX[bits]} $$0, $0", "={early}{out},0,~{{flags}}"(i64 %a)\n'
+            f"  %wide = zext i{bits} %r to i64\n  ret i64 %wide\n}}\n"
         )
-        return Case(index, body, first, other, first >> 32)
+        return Case(index, body, first, other, (first >> 32) & ((1 << bits) - 1))
     body = (
         f"define i64 @case{index}(i64 %a, i64 %unused, i64 %b) {{\n"
         "  %low = trunc i64 %a to i32\n"
