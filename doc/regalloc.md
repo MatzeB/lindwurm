@@ -1752,6 +1752,7 @@ This lets the proof find a register argument that agrees with a slot even
 where the slot needs no join of its own. A repeated pair closes a cycle
 only if every other predecessor obligation also agrees. Each store has
 its own fixed edge budget and keeps the store if the proof exceeds it.
+The proof compares whole numbers and does not match a truncation to a join.
 The numbering is optimistic around loops and repeats until
 nothing changes; a slot nothing has stored to holds a value of its own, so
 a store that only repeats itself on the next round stays. A transfer of 32

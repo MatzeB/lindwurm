@@ -7418,6 +7418,7 @@ def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:
     # of its own, so the reload would otherwise sit in front of the branch,
     # where every round of a loop exited there executes it. Siblings that
     # all want it share the one reload in front of the branch as before.
+    parameter_users: _ParameterUsers | None = None
     while propagated:
         block, value = propagated.pop()
         if value_block(value) is block:
@@ -7429,7 +7430,9 @@ def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:
                 continue
             if value in reads[block]:
                 if _sibling_edge_lacks(ctx, edges[0], value):
-                    _restore_at_entry(ctx, block, value)
+                    parameter_users = _restore_at_entry(
+                        ctx, block, value, parameter_users
+                    )
                 continue
         elif edges:
             if value in reads[block] or (
@@ -7466,7 +7469,30 @@ def _sibling_edge_lacks(ctx: RegAllocContext, edge: BlockEdge, value: Value) -> 
     )
 
 
-def _restore_at_entry(ctx: RegAllocContext, block: Block, value: Value) -> None:
+type _ParameterUsers = dict[tuple[Value, Value], list[AllocState]]
+
+
+def _index_boundary_parameter_users(ctx: RegAllocContext) -> _ParameterUsers:
+    """Index references by original value and its boundary parameter."""
+    parameters = {
+        parameter
+        for originals in ctx.boundary_parameters.values()
+        for parameter in originals.values()
+    }
+    users: _ParameterUsers = {}
+    for boundary in chain(ctx.entry_states.values(), ctx.exit_states.values()):
+        for original, representative in boundary.current.items():
+            if representative in parameters:
+                users.setdefault((original, representative), []).append(boundary)
+    return users
+
+
+def _restore_at_entry(
+    ctx: RegAllocContext,
+    block: Block,
+    value: Value,
+    parameter_users: _ParameterUsers | None,
+) -> _ParameterUsers | None:
     """Reload `value` at the top of `block` rather than on its one incoming
     edge, which holds it only in memory.
 
@@ -7480,7 +7506,7 @@ def _restore_at_entry(ctx: RegAllocContext, block: Block, value: Value) -> None:
     register = entry.register.get(value)
     parameter = ctx.boundary_parameters.get(block, {}).get(value)
     if register is None or parameter is None:
-        return
+        return parameter_users
     if never_reached(block) and value in ctx.spill_infos:
         # The synthetic trap reads this value only to keep its unwind home
         # live. Read the slot in the trap's metadata without adding code.
@@ -7496,19 +7522,21 @@ def _restore_at_entry(ctx: RegAllocContext, block: Block, value: Value) -> None:
         del entry.register[value]
         entry.in_memory.add(value)
         entry.current.pop(value, None)
-        return
+        return parameter_users
     reloaded = _emit_restore(ctx, _top_of(block), value, register)
     _stand_in(ctx, reloaded, value)
     replace_uses_with(parameter, reloaded)
     del entry.register[value]
     entry.in_memory.add(value)
     entry.current.pop(value, None)
-    for boundary in ctx.entry_states.values():
+    if parameter_users is None:
+        parameter_users = _index_boundary_parameter_users(ctx)
+    # Restores only remove parameter references or replace one with a
+    # reload. A trap or the entry above may have dropped an indexed one.
+    for boundary in parameter_users.pop((value, parameter), ()):
         if boundary.current.get(value) is parameter:
             boundary.current[value] = reloaded
-    for boundary in ctx.exit_states.values():
-        if boundary.current.get(value) is parameter:
-            boundary.current[value] = reloaded
+    return parameter_users
 
 
 def _hammock_joins(entry: Block) -> set[Block]:
