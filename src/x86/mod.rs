@@ -8,6 +8,7 @@ pub mod available_registers;
 pub mod backedge_shifts;
 pub mod block_layout;
 pub mod block_merging;
+pub mod boundary_values;
 pub mod branch_conditions;
 pub mod builder;
 pub mod byte_shuffles;

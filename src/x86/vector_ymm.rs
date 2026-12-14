@@ -667,21 +667,24 @@ fn wide_abi_vector(cx: &RewriteContext<'_, ()>, value: ValueId, register: u64) -
 const ABI_CALLS: [GenericOp; 3] = [GenericOp::Call, GenericOp::InlineAsmCall, GenericOp::Invoke];
 
 /// A call of a function that is no intrinsic, which passes its vectors as the calling convention
-/// says, or inline assembly, which takes each in one register; or a part of such a call's struct
-/// result, which arrives in the register of its own.
+/// says, or inline assembly, which takes each in one register; or a member of a struct such a call or
+/// the function returns or takes, which has a register of its own.
 pub(super) fn abi_boundary(cx: &RewriteContext<'_, ()>, operation: OperationId) -> bool {
     let is_call = |operation: OperationId| {
         ABI_CALLS
             .iter()
             .any(|o| o.id() == cx.context.opcode(operation))
     };
+    if cx.context.opcode(operation) == GenericOp::InsertValue.id() {
+        return true;
+    }
     if cx.context.opcode(operation) == GenericOp::ExtractValue.id() {
         let mut source = matchers::data_inputs(cx.context, operation)[0];
         while matchers::matches(cx.context, source, &[GenericOp::ExtractValue]) {
             let extract = matchers::defining_op(cx.context, source).expect("an extract");
             source = matchers::data_inputs(cx.context, extract)[0];
         }
-        return matchers::defining_op(cx.context, source).is_some_and(is_call);
+        return matchers::defining_op(cx.context, source).is_none_or(is_call);
     }
     is_call(operation)
 }

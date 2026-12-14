@@ -14,7 +14,7 @@
 use crate::bytes::ByteStrExt;
 use crate::hash::HashMap;
 use crate::ir::{OperationId, ValueId};
-use crate::isel::aggregates::aggregate_leaves;
+use crate::isel::aggregates::{aggregate_leaves, leaves};
 use crate::isel::generic_build::Construction;
 use crate::isel::legalize::extend_before;
 use crate::isel::rewrite::matchers;
@@ -101,9 +101,17 @@ const PRESERVE_NONE_GR_PARAMETERS: [&str; 12] = [
     "r12", "r13", "r14", "r15", "rdi", "rsi", "rdx", "rcx", "r8", "r9", "r11", "rax",
 ];
 
-/// The first of `registers` no earlier argument took, which it takes, as CCAssignToReg allocates.
+/// Whether the registers named `a` and `b` are the same one or a vector register and a part of it.
+fn overlap(a: &str, b: &str) -> bool {
+    a == b || (is_vector_register(a) && is_vector_register(b) && a[3..] == b[3..])
+}
+
+/// The first of `registers` no earlier argument took, nor a part of it, which it takes, as
+/// CCAssignToReg allocates.
 fn first_free(registers: &[&str], taken: &mut Vec<String>) -> Option<String> {
-    let register = registers.iter().find(|r| !taken.iter().any(|t| t == *r))?;
+    let register = registers
+        .iter()
+        .find(|r| !taken.iter().any(|t| overlap(t, r)))?;
     taken.push(register.to_string());
     Some(register.to_string())
 }
@@ -259,8 +267,8 @@ pub fn abi_parts(ty: &LlvmType) -> Option<Vec<LlvmType>> {
     scalar_parts(ty)
 }
 
-/// The bits of an SSE vector (up to 16 bytes of halves, floats, doubles or integers of whole bytes), one
-/// XMM register: the element width and the size of the vector.
+/// The bits of a vector of lanes a register holds: halves, floats, doubles, pointers or integers of
+/// whole bytes.
 fn vector_bits_of(ty: &LlvmType) -> Option<u64> {
     let LlvmType::Vector {
         count,
@@ -273,14 +281,14 @@ fn vector_bits_of(ty: &LlvmType) -> Option<u64> {
     let width = match &**element {
         LlvmType::Half | LlvmType::BFloat => 16,
         LlvmType::Float => 32,
-        LlvmType::Double => 64,
+        LlvmType::Double | LlvmType::Pointer { .. } => 64,
         LlvmType::Integer(bits @ (8 | 16 | 32 | 64)) => u64::from(*bits),
         _ => return None,
     };
     Some(width * count)
 }
 
-/// Such a vector, or an fp128: SysV's SSE class, one XMM register.
+/// Such a vector of up to 16 bytes, or an fp128: SysV's SSE class, one XMM register.
 fn sse_vector(ty: &LlvmType) -> bool {
     *ty == LlvmType::Fp128 || vector_bits_of(ty).is_some_and(|bits| bits <= 128)
 }
@@ -304,29 +312,175 @@ pub fn promoted_mask(ty: &LlvmType) -> Option<LlvmType> {
     })
 }
 
-/// The registers, `ymm` or `zmm`, of a vector of 17 to 64 bytes: the YMM ones up to 32 bytes, the
-/// ZMM ones above, as CC_X86_64_C passes and RetCC_X86_64_C returns it where the function has such
-/// registers (`vector_bits`). None for any other type. Otherwise LLVM splits it into the registers it
-/// fills, which the boundary does not take apart yet: rejected, as is any wider vector.
-fn wide_vector(ty: &LlvmType, vector_bits: u32) -> Result<Option<&'static str>, String> {
-    let Some(bits) = vector_bits_of(ty).filter(|&bits| bits > 128) else {
-        return Ok(None);
+/// The registers, `ymm` or `zmm`, of a vector of 32 or 64 bytes, as CC_X86_64_C passes and
+/// RetCC_X86_64_C returns it. None for any other type.
+fn wide_vector(ty: &LlvmType) -> Option<&'static str> {
+    let bits = vector_bits_of(ty).filter(|&bits| bits > 128)?;
+    Some(if bits > 256 { "zmm" } else { "ymm" })
+}
+
+/// What a vector passes and returns as in a function whose vector registers have `vector_bits` bits, as
+/// LLVM's getVectorTypeBreakdownForCallingConv() and the x86 hooks around it have it: a vector that
+/// fills a register itself; a shorter one the low lanes of an XMM register; one of a number of lanes
+/// that is no power of two the low lanes of the next one that fills a register; a wider one its halves,
+/// quarters and so on; and each lane as a scalar where there is a single one, other than a `half` or
+/// `bfloat`, or where the vector of the next power of two fills no register, as that of `<3 x i8>` or,
+/// without AVX, of `<3 x i64>`. A mask `<N x i1>` is `promoted_mask()`, or a scalar for each lane where
+/// no register holds that or N is no power of two.
+fn vector_members(ty: &LlvmType, vector_bits: u32) -> Result<Vec<LlvmType>, String> {
+    let LlvmType::Vector {
+        count,
+        scalable: false,
+        element,
+    } = ty
+    else {
+        return Err(format!("Unsupported vector argument or result {ty}"));
     };
-    let refused = |reason: &str| {
-        Err(format!(
-            "Unsupported vector argument or result {ty:?}{reason}"
-        ))
+    let (count, element, vector_bits) = (*count, &**element, u64::from(vector_bits));
+    let vector = |lanes: u64| LlvmType::Vector {
+        count: lanes,
+        scalable: false,
+        element: Box::new(element.clone()),
     };
-    if bits > 512 {
-        return refused(": wider than a ZMM register");
+    let scalars = || vec![element.clone(); count as usize];
+    if *element == LlvmType::Integer(1) {
+        return Ok(match promoted_mask(ty) {
+            Some(promoted) if vector_bits_of(&promoted) <= Some(vector_bits) => vec![promoted],
+            _ => scalars(),
+        });
     }
-    if bits > 256 && vector_bits < 512 {
-        return refused(" without 512-bit vectors");
+    let Some(size) = vector_bits_of(ty).filter(|&size| size != 0) else {
+        return Err(format!("Unsupported vector argument or result {ty}"));
+    };
+    let half = matches!(element, LlvmType::Half | LlvmType::BFloat);
+    if count == 1 && !half {
+        return Ok(scalars());
     }
-    if vector_bits < 256 {
-        return refused(" without AVX");
+    let bits = size / count;
+    if count.is_power_of_two() {
+        if size < 128 {
+            return Ok(vec![vector(128 / bits)]);
+        }
+        let parts = (size / vector_bits).max(1);
+        return Ok(vec![vector(count / parts); parts as usize]);
     }
-    Ok(Some(if bits > 256 { "zmm" } else { "ymm" }))
+    let mut widened = count.next_power_of_two();
+    if half {
+        widened = widened.max(8); // Three of them take a register too.
+    }
+    Ok(if (128..=vector_bits).contains(&(bits * widened)) {
+        vec![vector(widened)]
+    } else {
+        scalars()
+    })
+}
+
+/// The scalars and vectors an argument or result passes as, each with a place of its own:
+/// [`aggregate_members`], and of each vector among them the [`vector_members`].
+/// `x86/boundary_values.rs` gives the values these types.
+pub fn boundary_members(ty: &LlvmType, vector_bits: u32) -> Result<Vec<LlvmType>, String> {
+    let mut result = Vec::new();
+    for member in aggregate_members(ty)? {
+        if matches!(member, LlvmType::Vector { .. }) {
+            result.extend(vector_members(&member, vector_bits)?);
+        } else {
+            result.push(member);
+        }
+    }
+    Ok(result)
+}
+
+/// The offsets and widths, 8, 4, 2 or 1, of the moves that cover `size` bytes once, the widest first,
+/// as LLVM splits a store of an odd width.
+fn piece_widths(size: u64) -> Vec<(u64, u64)> {
+    let mut result = Vec::new();
+    let mut offset = 0;
+    for width in [8, 4, 2, 1] {
+        while size - offset >= width {
+            result.push((offset, width));
+            offset += width;
+        }
+    }
+    result
+}
+
+/// [`memory_pieces`] of a scalar or vector.
+fn scalar_pieces(ty: &LlvmType) -> Result<Vec<(u64, LlvmType)>, String> {
+    let (count, element) = match ty {
+        LlvmType::Half | LlvmType::BFloat => return Ok(vec![(0, LlvmType::Integer(16))]),
+        LlvmType::Integer(bits) => {
+            let widths = piece_widths(u64::from(bits.div_ceil(8)));
+            return Ok(widths
+                .into_iter()
+                .map(|(offset, width)| (offset, LlvmType::Integer(8 * width as u32)))
+                .collect());
+        }
+        LlvmType::Vector {
+            count: 1, element, ..
+        } => return scalar_pieces(element),
+        LlvmType::Vector { count, element, .. } if **element == LlvmType::Integer(1) => {
+            return scalar_pieces(&LlvmType::Integer(*count as u32));
+        }
+        LlvmType::Vector { count, element, .. } => (*count, &**element),
+        _ => return Ok(vec![(0, ty.clone())]),
+    };
+    let size = vector_bits_of(ty).unwrap_or(0) / 8;
+    if size == 0 {
+        return Err(format!("Unsupported vector in a result in memory: {ty}"));
+    }
+    let whole = size & !15;
+    let mut pieces: Vec<(u64, LlvmType)> = (0..whole)
+        .step_by(16)
+        .map(|offset| {
+            let vector = LlvmType::Vector {
+                count: 16 * count / size,
+                scalable: false,
+                element: Box::new(element.clone()),
+            };
+            (offset, vector)
+        })
+        .collect();
+    if size > whole && matches!(element, LlvmType::Pointer { .. }) {
+        pieces.push((whole, element.clone())); // One pointer lane: no float stands for it.
+    } else {
+        pieces.extend(
+            piece_widths(size - whole)
+                .into_iter()
+                .map(|(offset, width)| {
+                    let piece = match width {
+                        8 => LlvmType::Double,
+                        4 => LlvmType::Float,
+                        width => LlvmType::Integer(8 * width as u32),
+                    };
+                    (whole + offset, piece)
+                }),
+        );
+    }
+    Ok(pieces)
+}
+
+/// The offset and type of each store that writes a result returned in memory, as LLVM stores each
+/// member with the bytes of its type and no more: an integer zero-extended to whole bytes, in pieces
+/// where its width is no power of two, `half` as its bits, a vector 16 bytes at a time and the rest as
+/// `double`, `float` and integers. An integer wider than 128 bits has the i64 parts
+/// [`aggregate_members`] passes it in.
+pub fn memory_pieces(
+    ty: &LlvmType,
+    layout: &crate::llvm_ir::DataLayout,
+) -> Result<Vec<(u64, LlvmType)>, String> {
+    if matches!(ty, LlvmType::Integer(bits) if *bits > 128) {
+        return Ok((0..).step_by(8).zip(aggregate_members(ty)?).collect());
+    }
+    let mut result = Vec::new();
+    for leaf in leaves(layout, ty)? {
+        let pieces = scalar_pieces(&leaf.ty)?;
+        result.extend(
+            pieces
+                .into_iter()
+                .map(|(offset, piece)| (leaf.offset + offset, piece)),
+        );
+    }
+    Ok(result)
 }
 
 /// Whether the register `name` is one of those that vectors pass in: what a variadic call counts in
@@ -335,34 +489,6 @@ pub fn is_vector_register(name: &str) -> bool {
     ["xmm", "ymm", "zmm"]
         .iter()
         .any(|prefix| name.starts_with(prefix))
-}
-
-/// Reject a vector of one integer or pointer lane. LLVM passes and returns it as that scalar, in an
-/// integer register; its value is in an XMM register here, and the boundary does not move it yet. One
-/// floating-point lane is in an XMM register either way. The lanes of a vector of i8 or i16 below 64
-/// bits go in an integer register each if their number is no power of two.
-pub fn check_boundary_lanes(ty: &LlvmType) -> Result<(), String> {
-    match ty {
-        LlvmType::Vector {
-            count: 1,
-            scalable: false,
-            element,
-        } if matches!(**element, LlvmType::Integer(_) | LlvmType::Pointer { .. }) => Err(format!(
-            "Unsupported vector argument or result {ty:?} of one lane: LLVM passes the scalar"
-        )),
-        LlvmType::Vector {
-            count,
-            scalable: false,
-            element,
-        } if matches!(**element, LlvmType::Integer(bits @ (8 | 16)) if u64::from(bits) * count < 64)
-            && !count.is_power_of_two() =>
-        {
-            Err(format!(
-                "Unsupported vector argument or result {ty}: LLVM passes each lane as a scalar"
-            ))
-        }
-        _ => Ok(()),
-    }
 }
 
 /// The registers one member of a result may return in, best first.
@@ -375,44 +501,42 @@ fn return_candidates(ty: &LlvmType, convention: u16) -> Result<&'static [&'stati
         LlvmType::Float | LlvmType::Double => &["xmm0", "xmm1", "st0", "st1"],
         LlvmType::Half | LlvmType::BFloat => &["xmm0", "xmm1", "xmm2"],
         ty if sse_vector(ty) => &["xmm0", "xmm1", "xmm2", "xmm3"],
+        ty if wide_vector(ty) == Some("ymm") => &["ymm0", "ymm1", "ymm2", "ymm3"],
+        ty if wide_vector(ty) == Some("zmm") => &["zmm0", "zmm1", "zmm2", "zmm3"],
         LlvmType::Integer(_) | LlvmType::Pointer { .. } => &GR_RETURNS,
         other => return Err(format!("Unsupported result type {other:?}")),
     })
 }
 
-/// The registers of RetCC_X86_64_C for a result's members, or none when they do not fit (the result
-/// then goes to memory). Each member takes the first register left for its type: RAX, RDX and RCX for
-/// integers, XMM0 and XMM1 for float and double, then ST0 and ST1, and XMM0 to XMM2 for half and
-/// bfloat, to XMM3 for a vector of up to 128 bits. fastcc also returns a float or double in XMM2. A
-/// vector of 256 bits returns in YMM0, with AVX, one of 512 in ZMM0, with 512-bit vectors.
+/// The registers of RetCC_X86_64_C for the [`boundary_members`] of a result, or none when they do not
+/// fit (the result then goes to memory). Each member takes the first register left for its type: RAX,
+/// RDX and RCX for integers, XMM0 and XMM1 for float and double, then ST0 and ST1, XMM0 to XMM2 for half
+/// and bfloat, and to XMM3 for a vector, or the YMM or ZMM register around one of them for one of 256 or
+/// 512 bits. fastcc also returns a float or double in XMM2.
 fn return_registers(
-    types: &[LlvmType],
+    ty: &LlvmType,
     vector_bits: u32,
     convention: u16,
 ) -> Result<Option<Vec<String>>, String> {
-    let types: Vec<LlvmType> = types
-        .iter()
-        .map(|ty| promoted_mask(ty).unwrap_or_else(|| ty.clone()))
-        .collect();
-    for ty in &types {
-        check_boundary_lanes(ty)?;
-    }
-    if let [ty] = types.as_slice()
-        && let Some(wide) = wide_vector(ty, vector_bits)?
-    {
-        return Ok(Some(vec![format!("{wide}0")]));
+    if *ty == LlvmType::Void {
+        return Ok(Some(Vec::new()));
     }
     let mut taken = Vec::new();
-    for ty in &types {
-        let pair = matches!(ty, LlvmType::Integer(bits) if *bits > 64 && *bits <= 128);
+    for member in boundary_members(ty, vector_bits)? {
+        let pair = matches!(member, LlvmType::Integer(bits) if bits > 64 && bits <= 128);
         for _ in 0..if pair { 2 } else { 1 } {
-            if first_free(return_candidates(ty, convention)?, &mut taken).is_none() {
+            if first_free(return_candidates(&member, convention)?, &mut taken).is_none() {
                 return Ok(None);
             }
         }
     }
     // In the order the members took them.
     Ok(Some(taken))
+}
+
+/// Whether a result of `ty` finds no registers: LLVM returns it through a hidden pointer then.
+pub fn returns_in_memory(ty: &LlvmType, vector_bits: u32, convention: u16) -> Result<bool, String> {
+    Ok(return_registers(ty, vector_bits, convention)?.is_none())
 }
 
 /// The register of the static-chain pointer, the `nest` parameter.
@@ -448,14 +572,11 @@ pub fn decide_calling_conv_full(
         return Err("Unsupported variadic preserve_none function".into());
     }
     let result = &*result.resolved();
-    let return_types: Vec<LlvmType> = match result {
-        LlvmType::Struct { .. } | LlvmType::Array { .. } => aggregate_members(result)?,
-        LlvmType::Integer(bits) if *bits > 128 => aggregate_members(result)?,
-        LlvmType::Void => Vec::new(),
-        other => vec![other.clone()],
-    };
+    // A struct or array of scalars returns member by member, as LLVM's RetCC_X86_64_C does:
+    // integers and pointers in RAX, RDX and RCX, float and double in XMM0 and XMM1. C's
+    // `_Complex double` is one.
     let (mut return_values, return_pointer) =
-        match return_registers(&return_types, vector_bits, convention)? {
+        match return_registers(result, vector_bits, convention)? {
             Some(values) => (values, false),
             // Too many members for the registers: LLVM demotes the result to an sret argument in
             // front of the others, which the callee returns in RAX.
@@ -507,11 +628,7 @@ pub fn decide_calling_conv_full(
             stack = (stack + size + 7) & -8;
             continue;
         }
-        // Vector legalization gives a mask this type (`promote_boundary_vectors()` in
-        // `x86/vector_legalize.rs`).
-        let promoted = promoted_mask(parameter);
-        for member in aggregate_members(promoted.as_ref().unwrap_or(parameter))? {
-            check_boundary_lanes(&member)?;
+        for member in boundary_members(parameter, vector_bits)? {
             match member {
                 LlvmType::Half | LlvmType::BFloat | LlvmType::Float | LlvmType::Double => {
                     if fp < 8 {
@@ -589,21 +706,15 @@ pub fn decide_calling_conv_full(
                     general(&mut locations, &mut taken, &mut stack, ty)
                 }
                 ref vector @ (LlvmType::Vector { .. } | LlvmType::Fp128)
-                    if sse_vector(vector) || wide_vector(vector, vector_bits)?.is_some() =>
+                    if sse_vector(vector) || wide_vector(vector).is_some() =>
                 {
-                    let wide = wide_vector(vector, vector_bits)?;
+                    let wide = wide_vector(vector);
                     if wide.is_some() && variadic {
                         return Err("Unsupported vector argument of 32 bytes or more of a variadic function: LLVM passes it on the stack, in an area aligned to its size".into());
                     }
                     if fp >= 8 {
                         if wide.is_some() {
                             return Err("Unsupported vector argument of 32 bytes or more on the stack: it needs an area aligned to its size".into());
-                        }
-                        if matches!(vector, LlvmType::Vector { count: 1, .. }) {
-                            // One floating-point lane, passed as the scalar.
-                            locations.push(Location::Stack(stack));
-                            stack += 8;
-                            continue;
                         }
                         // A 16-byte slot of its own alignment.
                         stack = (stack + 15) & -16;
@@ -846,6 +957,16 @@ fn declared<'a>(module: &'a Module, name: &[u8]) -> Option<&'a crate::llvm_ir::F
         crate::llvm_ir::ValueKind::Function(id) => data.function(id).ok(),
         _ => None,
     }
+}
+
+/// The declared result type and the calling convention of the function `name`, if the module's data
+/// has its declaration.
+pub(super) fn declared_result(module: &Module, name: &[u8]) -> Option<(LlvmType, u16)> {
+    let source = declared(module, name)?;
+    let data = module.data.as_ref()?;
+    let result = LlvmType::from_llvm_identified(Some(data))(data.ty(source.return_type))
+        .unwrap_or(LlvmType::Other(String::new()));
+    Some((result, source.calling_convention.number()))
 }
 
 /// The scalar signature the block arguments of a function stand for, for one whose module data
@@ -1416,13 +1537,12 @@ mod tests {
         }
     }
 
-    /// Python's `test_variadic_functions_refuse_wide_vectors` and
-    /// `test_vectors_of_one_integer_lane_are_refused`.
+    /// Python's `test_variadic_functions_refuse_wide_vectors`.
     #[test]
-    fn vectors_llvm_places_elsewhere_are_refused() {
-        let decide = |result: &str, parameter: &str, variadic| {
+    fn variadic_functions_refuse_wide_vectors() {
+        let decide = |parameter: &str, variadic| {
             decide_calling_conv_full(
-                &LlvmType::from_mir_text(result),
+                &LlvmType::Void,
                 &[LlvmType::from_mir_text(parameter)],
                 256,
                 &[None],
@@ -1433,17 +1553,114 @@ mod tests {
                 variadic,
             )
         };
-        let error = decide("void", "<4 x i64>", true).unwrap_err();
+        let error = decide("<4 x i64>", true).unwrap_err();
         assert!(error.contains("variadic function"), "{error}");
-        decide("void", "<4 x i64>", false).unwrap();
-        decide("void", "<2 x i64>", true).unwrap();
-        for lane in ["<1 x i64>", "<1 x ptr>"] {
-            for (result, parameter) in [("void", lane), (lane, "i64")] {
-                let error = decide(result, parameter, false).unwrap_err();
-                assert!(error.contains("of one lane"), "{error}");
+        decide("<4 x i64>", false).unwrap();
+        decide("<2 x i64>", true).unwrap();
+    }
+
+    fn short(ty: &LlvmType) -> String {
+        match ty {
+            LlvmType::Vector { count, element, .. } => format!("{count}x{element}"),
+            other => other.to_string(),
+        }
+    }
+
+    /// Python's `test_vectors_pass_as_llc_takes_them_apart`: as llc 23.1 -mcpu=x86-64, x86-64-v3 and
+    /// x86-64-v4 pass and return each, alone and as the member of a struct.
+    #[test]
+    fn vectors_pass_as_llc_takes_them_apart() {
+        let times = |scalar: &str, count: usize| vec![scalar; count].join(" ");
+        let same = |text: &str| [text.to_string(), text.to_string(), text.to_string()];
+        for (ty, expected) in [
+            ("<1 x i64>", same("i64")),
+            ("<1 x ptr>", same("ptr")),
+            ("<2 x float>", same("4xfloat")),
+            ("<3 x float>", same("4xfloat")),
+            ("<2 x i8>", same("16xi8")),
+            ("<3 x i8>", same("i8 i8 i8")),
+            ("<3 x i16>", same("i16 i16 i16")),
+            ("<6 x i16>", same("8xi16")),
+            ("<1 x half>", same("8xhalf")),
+            ("<3 x half>", same("8xhalf")),
+            (
+                "<3 x i64>",
+                [times("i64", 3), "4xi64".into(), "4xi64".into()],
+            ),
+            (
+                "<8 x float>",
+                [times("4xfloat", 2), "8xfloat".into(), "8xfloat".into()],
+            ),
+            (
+                "<12 x float>",
+                [times("float", 12), times("float", 12), "16xfloat".into()],
+            ),
+            (
+                "<16 x float>",
+                [times("4xfloat", 4), times("8xfloat", 2), "16xfloat".into()],
+            ),
+            (
+                "<32 x float>",
+                [
+                    times("4xfloat", 8),
+                    times("8xfloat", 4),
+                    times("16xfloat", 2),
+                ],
+            ),
+            ("<1 x i1>", same("i1")),
+            ("<3 x i1>", same("i1 i1 i1")),
+            ("<4 x i1>", same("4xi32")),
+            (
+                "<32 x i1>",
+                [times("i1", 32), "32xi8".into(), "32xi8".into()],
+            ),
+        ] {
+            for (bits, expected) in [128, 256, 512].into_iter().zip(expected) {
+                for whole in [ty.to_string(), format!("{{ {ty} }}")] {
+                    let members = boundary_members(&LlvmType::from_mir_text(&whole), bits).unwrap();
+                    let members: Vec<String> = members.iter().map(short).collect();
+                    assert_eq!(members.join(" "), expected, "{whole} at {bits}");
+                }
             }
         }
-        decide("<1 x float>", "<1 x double>", false).unwrap();
+    }
+
+    /// Python's `test_vectors_of_odd_lanes_are_refused`.
+    #[test]
+    fn vectors_of_odd_lanes_are_refused() {
+        let error = boundary_members(&LlvmType::from_mir_text("<4 x i7>"), 128).unwrap_err();
+        assert!(error.contains("Unsupported vector"), "{error}");
+    }
+
+    /// Python's `test_results_in_memory_have_the_bytes_of_their_members`.
+    #[test]
+    fn results_in_memory_have_the_bytes_of_their_members() {
+        let ty = LlvmType::from_mir_text(
+            "{ half, i24, i1, i96, <2 x float>, <7 x float>, <3 x i8>, <4 x i1>, <3 x ptr> }",
+        );
+        let layout =
+            crate::llvm_parse::parse_data_layout("e-m:e-i64:64-i128:128-f80:128-n8:16:32:64-S128")
+                .unwrap();
+        let pieces = memory_pieces(&ty, &layout).unwrap();
+        let pieces: Vec<(u64, String)> = pieces.iter().map(|(at, p)| (*at, short(p))).collect();
+        let expected = [
+            (0, "i16"),
+            (4, "i16"),
+            (6, "i8"),
+            (8, "i8"),
+            (16, "i64"),
+            (24, "i32"),
+            (32, "double"),
+            (64, "4xfloat"),
+            (80, "double"),
+            (88, "float"),
+            (96, "i16"),
+            (98, "i8"),
+            (100, "i8"),
+            (128, "2xptr"),
+            (144, "ptr"),
+        ];
+        assert_eq!(pieces, expected.map(|(at, piece)| (at, piece.to_string())));
     }
 
     /// Python's `test_nested_aggregates_pass_as_their_scalars`.
@@ -1472,9 +1689,6 @@ mod tests {
     #[test]
     fn unsupported_wide_vector_boundaries_are_rejected() {
         for (parameters, vector_bits, message) in [
-            (vec!["<4 x i64>"], 128, "without AVX"),
-            (vec!["<8 x i64>"], 256, "without 512-bit"),
-            (vec!["<16 x i64>"], 512, "wider than a ZMM register"),
             (vec!["<4 x i64>"; 9], 256, "aligned to its size"),
             (vec!["<8 x i64>"; 9], 512, "aligned to its size"),
         ] {

@@ -17,23 +17,88 @@ use crate::x86::operands::{AddressTarget, ConstantAddress, Relocation};
 use crate::x86::policy::ObjectFormat;
 use crate::x86::registers::*;
 
+/// The frame's stack alignment: what a slot can be aligned to.
+const STACK_ALIGNMENT: i64 = 16;
+
+/// Memory in the frame for a result: a slot, or a pointer into one.
+#[derive(Clone, Copy)]
+pub(super) enum ResultMemory {
+    Slot(usize),
+    Pointer(ValueId),
+}
+
 impl Selector<'_> {
-    /// The members of a result of type `result` that came back in the frame slot `slot`, loaded
-    /// in `block` from `state` on; and the state behind the loads.
+    /// The type of what `call` gives, which `legalize_boundary_values()` may have made another than
+    /// that of its function type.
+    pub(super) fn call_result_type(&self, call: OperationId) -> Result<LlvmType> {
+        let declared = self.invoke_return_type(call)?;
+        if declared == LlvmType::Void {
+            return Ok(declared);
+        }
+        let result = matchers::result_value(self.cx, call);
+        Ok(matchers::value_type(self.cx, result)
+            .resolved()
+            .into_owned())
+    }
+
+    /// Memory in the frame for a result of `ty`, as the base of accesses and as a pointer. LLVM's
+    /// callees store a vector of 32 or 64 bytes as aligned as its type is: where that is more than
+    /// the frame, the pointer is the aligned address in a slot with room for the difference.
+    fn allocate_result(&mut self, ty: &LlvmType) -> Result<(ResultMemory, ValueId)> {
+        let llvm = ty.to_llvm().ok_or("a result the layout cannot size")?;
+        let size = self
+            .layout
+            .alloc_size(&llvm.types, llvm.get())
+            .map_err(|e| e.to_string())?;
+        let align = self
+            .layout
+            .abi_alignment(&llvm.types, llvm.get())
+            .map_err(|e| e.to_string())?;
+        let slot = self.argument_slot(None, None);
+        self.slots[slot].size = size;
+        self.slots[slot].alignment = align;
+        let room = align as i64 - STACK_ALIGNMENT;
+        if room <= 0 {
+            return Ok((ResultMemory::Slot(slot), self.stack_pointer(slot, 0)?));
+        }
+        self.slots[slot].size = size + room as u64;
+        self.slots[slot].alignment = STACK_ALIGNMENT as _;
+        let above = self.stack_pointer(slot, room)?;
+        let entry = self.entry;
+        let aligned = self.build(
+            MachineBuilder::new(AND64ri32, entry)
+                .reg("src1", Input::Now(above))
+                .imm("src2", -i128::from(align)),
+        )?;
+        let pointer = aligned.result("dst");
+        Ok((ResultMemory::Pointer(pointer), pointer))
+    }
+
+    /// The pieces of a result declared as `result` that came back in `memory`
+    /// (`allocate_result()`), loaded in `block` from `state` on; and the state behind the loads.
     pub(super) fn load_memory_result(
         &mut self,
         result: &LlvmType,
-        slot: usize,
+        memory: ResultMemory,
         state: ValueId,
         block: crate::ir::BlockId,
     ) -> Result<(Vec<ValueId>, ValueId)> {
         let mut chain = state;
         let mut parts = Vec::new();
-        for (offset, member) in self.memory_result_members(result)? {
-            let frame = self.frame_setup();
-            let address = Address::constant(self.stack_address(slot, offset));
+        for (offset, member) in crate::x86::abi::memory_pieces(result, &self.layout)? {
+            let offset = offset as i64;
+            let (address, frame) = match memory {
+                ResultMemory::Slot(slot) => {
+                    let frame = self.frame_setup();
+                    (
+                        Address::constant(self.stack_address(slot, offset)),
+                        Some(frame),
+                    )
+                }
+                ResultMemory::Pointer(pointer) => (Address::base(pointer, offset), None),
+            };
             let (after, loaded) =
-                self.member_load(block, Input::Now(chain), &member, address, Some(frame))?;
+                self.member_load(block, Input::Now(chain), &member, address, frame)?;
             chain = after;
             parts.push(loaded);
         }
@@ -214,11 +279,12 @@ impl Selector<'_> {
         let target = matchers::operand_value(self.cx, operands[0]);
         let call_arguments = matchers::call_arguments(self.cx, call);
         let convention = self.call_convention(call, &view, &result, tail)?;
+        // What the call gives is of the types its result crosses in.
+        let declared = result;
+        let result = self.call_result_type(call)?;
         let result_parts = crate::x86::abi::abi_parts(&result);
         // Results on the x87 stack drain into XMM registers in the call's pseudo.
-        let returned_types = result_parts
-            .clone()
-            .unwrap_or_else(|| vec![(*result).clone()]);
+        let returned_types = result_parts.clone().unwrap_or_else(|| vec![result.clone()]);
         let x87_results: Vec<(usize, u32)> = convention
             .return_values
             .iter()
@@ -319,23 +385,11 @@ impl Selector<'_> {
             if tail {
                 return Err("A tail call returning in memory".into());
             }
-            let llvm = result.to_llvm().ok_or("a result the layout cannot size")?;
-            let size = self
-                .layout
-                .alloc_size(&llvm.types, llvm.get())
-                .map_err(|e| e.to_string())?;
-            let align = self
-                .layout
-                .abi_alignment(&llvm.types, llvm.get())
-                .map_err(|e| e.to_string())?;
-            let slot = self.argument_slot(None, None);
-            self.slots[slot].size = size;
-            self.slots[slot].alignment = align;
-            let pointer = self.stack_pointer(slot)?;
+            let (memory, pointer) = self.allocate_result(&declared)?;
             arguments.push(pointer);
             argument_types.push(LlvmType::Pointer { address_space: 0 });
             argument_numbers.push(None);
-            result_slot = Some(slot);
+            result_slot = Some(memory);
         }
         for (number, &argument) in call_arguments.iter().enumerate() {
             let ty = matchers::value_type(self.cx, argument);
@@ -810,7 +864,7 @@ impl Selector<'_> {
             let Selected::Value(chain) = state else {
                 unreachable!()
             };
-            let (parts, after) = self.load_memory_result(&result, slot, chain, block)?;
+            let (parts, after) = self.load_memory_result(&declared, slot, chain, block)?;
             state = Selected::Value(after);
             loaded_parts = Some(parts);
         }
@@ -829,7 +883,7 @@ impl Selector<'_> {
             let limbs = self.from_abi_parts(&result, returned, block)?;
             self.aggregate_parts
                 .insert(matchers::result_value(self.cx, call), limbs);
-        } else if !matches!(*result, LlvmType::Void) {
+        } else if result != LlvmType::Void {
             let returned = built.result("return");
             if !invoke {
                 self.map_value(matchers::result_value(self.cx, call), returned);

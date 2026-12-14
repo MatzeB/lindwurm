@@ -333,7 +333,7 @@ impl Selector<'_> {
             if done != 0 {
                 let source = match source {
                     ByvalSource::Value(source) => source,
-                    ByvalSource::Slot(slot) => self.stack_pointer(slot)?,
+                    ByvalSource::Slot(slot) => self.stack_pointer(slot, 0)?,
                 };
                 let (address, frame) = self.block_destination(area, slot, base)?;
                 let mut lea = MachineBuilder::new(LEA64r, block).address("src", address);
@@ -468,73 +468,20 @@ impl Selector<'_> {
 }
 
 impl Selector<'_> {
-    /// The offset and type of each member of a result returned in memory.
-    pub(super) fn memory_result_members(
-        &self,
-        ty: &crate::mir::LlvmType,
-    ) -> Result<Vec<(i64, crate::mir::LlvmType)>> {
-        use crate::mir::LlvmType;
-        let ty = &*ty.resolved();
-        let (members, offsets): (Vec<LlvmType>, Vec<i64>) = match ty {
-            LlvmType::Struct { fields, .. } => {
-                let llvm = ty.to_llvm().ok_or("a struct the layout cannot size")?;
-                let layout = self
-                    .layout
-                    .struct_layout(&llvm.types, llvm.get())
-                    .map_err(|e| e.to_string())?;
-                let offsets = layout.field_offsets.iter().map(|&o| o as i64);
-                (fields.clone(), offsets.collect())
-            }
-            LlvmType::Array { count, element } => {
-                let llvm = element.to_llvm().ok_or("a member the layout cannot size")?;
-                let size = self
-                    .layout
-                    .alloc_size(&llvm.types, llvm.get())
-                    .map_err(|e| e.to_string())? as i64;
-                (
-                    vec![(**element).clone(); *count as usize],
-                    (0..*count as i64).map(|i| i * size).collect(),
-                )
-            }
-            // A wide integer passes as the i64 parts of its store size.
-            _ => {
-                let members = crate::x86::abi::aggregate_members(ty)?;
-                return Ok((0..).step_by(8).zip(members).collect());
-            }
-        };
-        let mut leaves = Vec::new();
-        for (offset, member) in offsets.into_iter().zip(members) {
-            if matches!(
-                &*member.resolved(),
-                LlvmType::Struct { .. } | LlvmType::Array { .. }
-            ) {
-                let inner = self.memory_result_members(&member)?;
-                leaves.extend(inner.into_iter().map(|(at, leaf)| (offset + at, leaf)));
-            } else if member == LlvmType::Integer(128) {
-                leaves.extend([0, 8].map(|at| (offset + at, LlvmType::Integer(64))));
-            } else {
-                leaves.push((offset, member));
-            }
-        }
-        Ok(leaves)
-    }
-
-    /// The load and the store of a member of a result in memory.
+    /// The load and the store of a piece of a result in memory (`memory_pieces()`).
     pub(super) fn member_moves(ty: &crate::mir::LlvmType) -> Result<(Opcode, Opcode)> {
         use crate::mir::LlvmType;
         Ok(match ty {
             LlvmType::Float => (MOVSSrm, MOVSSmr),
             LlvmType::Double => (MOVSDrm, MOVSDmr),
-            LlvmType::Vector { .. } => (MOVUPSrm, MOVUPSmr),
+            LlvmType::Vector { .. } | LlvmType::Fp128 => (MOVUPSrm, MOVUPSmr),
             LlvmType::X86Fp80 => (X87_LOAD80, X87_STORE80),
             LlvmType::Integer(8) => (MOVZX32rm8, MOV8mr),
             LlvmType::Integer(16) => (MOVZX32rm16, MOV16mr),
             LlvmType::Integer(32) => (MOV32rm, MOV32mr),
             LlvmType::Integer(64) | LlvmType::Pointer { .. } => (MOV64rm, MOV64mr),
             other => {
-                return Err(format!(
-                    "Unsupported member of a result in memory: {other:?}"
-                ));
+                return Err(format!("Unsupported piece of a result in memory: {other}"));
             }
         })
     }
@@ -596,11 +543,11 @@ impl Selector<'_> {
         Ok(built.state().expect("a store's state"))
     }
 
-    /// `lea` of a new frame slot in the entry block.
-    pub(super) fn stack_pointer(&mut self, slot: usize) -> Result<ValueId> {
+    /// `lea` of an address in a new frame slot in the entry block.
+    pub(super) fn stack_pointer(&mut self, slot: usize, offset: i64) -> Result<ValueId> {
         let entry = self.entry;
         let frame = self.frame_setup();
-        let address = Address::constant(self.stack_address(slot, 0));
+        let address = Address::constant(self.stack_address(slot, offset));
         Ok(self
             .build(
                 MachineBuilder::new(LEA64r, entry)

@@ -86,7 +86,7 @@ impl Selector<'_> {
             // Incoming argument offsets are relative to the first stack argument, one word above
             // the hardware return slot.
             let slot = self.incoming_slot(-8, 8, 8);
-            return Ok((state, self.stack_pointer(slot)?));
+            return Ok((state, self.stack_pointer(slot, 0)?));
         }
         let depth = if arguments.len() == 1 {
             matchers::int_constant(self.cx, arguments[0]).cloned()

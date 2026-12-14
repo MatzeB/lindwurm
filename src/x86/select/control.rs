@@ -283,8 +283,11 @@ impl Selector<'_> {
         }
         if let Some(pointer) = self.return_pointer {
             // Store the members where the caller's pointer says, then return it.
-            let value_type = source_returned_type(self, source_edge);
-            let members = self.memory_result_members(&value_type)?;
+            let return_type = match &self.declared_result {
+                Some(declared) => declared.resolved().into_owned(),
+                None => source_returned_type(self, source_edge),
+            };
+            let members = crate::x86::abi::memory_pieces(&return_type, &self.layout)?;
             let mut state = if let Some(&first) = self.cx.block(source_block).outgoing().first() {
                 self.cx
                     .operand(self.cx.edge(first).operands()[0])
@@ -299,7 +302,7 @@ impl Selector<'_> {
                     continue; // Poison members are left alone.
                 }
                 let address = crate::x86::builder::Address {
-                    constant: Some(crate::x86::operands::ConstantAddress::offset(offset)),
+                    constant: Some(crate::x86::operands::ConstantAddress::offset(offset as i64)),
                     base: Some(Input::Now(pointer)),
                     ..Default::default()
                 };

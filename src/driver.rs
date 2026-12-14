@@ -13,13 +13,14 @@ use crate::x86::registers::RegisterUnits;
 use crate::{llvm_parse, llvm_transform, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 50] = [
+pub const STAGES: [&str; 51] = [
     "isel.debug_records.detach_debug_records",
     "x86.stack_protector.x86_protect_stack",
     "x86.strength_reduction.x86_strength_reduce",
     "isel.llvm2mir.llvm2mir",
     "x86.isel.call_rewrites.x86_rewrite_libcalls",
     "isel.tail_returns.duplicate_returns_for_tail_calls",
+    "x86.isel.boundary_values.legalize_boundary_values",
     "isel.aggregates.split_aggregates",
     "x86.isel.call_rewrites.x86_rewrite_memory_calls",
     "x86.isel.vector_legalize.legalize_x86_vectors",
@@ -1697,6 +1698,10 @@ fn run_stage(
             } = module;
             let context = &mut contexts[function];
             crate::isel::cse::cse_constants(context, &functions[function]);
+        }
+        "x86.isel.boundary_values.legalize_boundary_values" => {
+            crate::x86::boundary_values::legalize_boundary_values(module, function)
+                .map_err(DriverError)?;
         }
         "isel.aggregates.split_aggregates" => {
             let mir::Module {

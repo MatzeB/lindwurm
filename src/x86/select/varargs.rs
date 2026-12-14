@@ -277,9 +277,9 @@ impl Selector<'_> {
             self.memory_store(&mut access, MOV32mr, destination, 0, gp)?;
             let fp = self.int_constant(&num_bigint::BigInt::from(info.fp_offset), 32)?;
             self.memory_store(&mut access, MOV32mr, destination, 4, fp)?;
-            let overflow = self.stack_pointer(info.overflow_area)?;
+            let overflow = self.stack_pointer(info.overflow_area, 0)?;
             self.memory_store(&mut access, MOV64mr, destination, 8, overflow)?;
-            let save = self.stack_pointer(info.save_area)?;
+            let save = self.stack_pointer(info.save_area, 0)?;
             self.memory_store(&mut access, MOV64mr, destination, 16, save)?;
         }
         let state = Selected::Value(access.state.expect("the accesses made a state"));

@@ -155,9 +155,9 @@ pub struct Selector<'a> {
     divrem_pairs: HashMap<OperationId, divrem::DivisionPair>,
     /// The selected members of each wide integer or struct value.
     pub aggregate_parts: HashMap<ValueId, Vec<ValueId>>,
-    /// The frame slot an invoke's result too large for the registers comes back in, loaded at
-    /// the start of its normal destination (`select_invoke`).
-    invoke_result_slots: HashMap<OperationId, usize>,
+    /// The frame slot an invoke's result too large for the registers comes back in, or a pointer
+    /// into it, loaded at the start of its normal destination (`select_invoke`).
+    invoke_result_slots: HashMap<OperationId, calls::ResultMemory>,
     /// A state argument whose readers are to read another state instead, but for the one
     /// operand that defines that state from it: the loads at the start of an invoke's normal
     /// destination, which the destination's other operations follow.

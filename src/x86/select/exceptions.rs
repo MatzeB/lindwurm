@@ -182,19 +182,7 @@ impl Selector<'_> {
             .iter()
             .copied()
             .find(|&r| self.cx.value(r).ty != Type::State);
-        let view = matchers::call_view(self.cx, invoke).ok_or("an invoke without its record")?;
-        let Type::Llvm(text) = view.function_type else {
-            return Err("an invoke without its function type".into());
-        };
-        let LlvmType::Function {
-            result: return_type,
-            ..
-        } = LlvmType::from_mir_text(text)
-        else {
-            return Err("an invoke without its function type".into());
-        };
-        let return_type = return_type.resolved().into_owned();
-        let is_struct = crate::x86::abi::scalar_parts(&return_type).is_some();
+        let is_struct = crate::x86::abi::scalar_parts(&self.call_result_type(invoke)?).is_some();
         let results: Vec<ValueId> = if slot.is_some() {
             Vec::new()
         } else if is_struct {
@@ -319,7 +307,7 @@ impl Selector<'_> {
         &mut self,
         invoke: OperationId,
         normal: BlockId,
-        slot: usize,
+        memory: super::calls::ResultMemory,
     ) -> Result<()> {
         let source_block = self.cx.operation(invoke).block.expect("a placed invoke");
         let result = matchers::result_value(self.cx, invoke);
@@ -340,8 +328,8 @@ impl Selector<'_> {
         }
         let state = self.add_block_arguments(normal)?;
         let block = self.block(normal);
-        let return_type = self.invoke_return_type(invoke)?;
-        let (parts, after) = self.load_memory_result(&return_type, slot, state, block)?;
+        let declared = self.invoke_return_type(invoke)?;
+        let (parts, after) = self.load_memory_result(&declared, memory, state, block)?;
         let loads: Vec<OperationId> = parts
             .iter()
             .filter_map(|&part| match self.cx.value(part).owner {
@@ -364,6 +352,7 @@ impl Selector<'_> {
             return Err("one load reads the destination's state".into());
         };
         self.state_substitutes.push((state, first, after));
+        let return_type = self.call_result_type(invoke)?;
         if crate::x86::abi::scalar_parts(&return_type).is_some() {
             let limbs = self.from_abi_parts(&return_type, parts, block)?;
             self.aggregate_parts.insert(result, limbs);

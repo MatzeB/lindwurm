@@ -48,10 +48,10 @@ const TRACED_USES: usize = 8;
 
 /// A scalar or vector in a struct or array: its type, its indices and its offset in bytes.
 #[derive(Clone, Debug)]
-struct Leaf {
-    ty: LlvmType,
-    path: Vec<i64>,
-    offset: u64,
+pub struct Leaf {
+    pub ty: LlvmType,
+    pub path: Vec<i64>,
+    pub offset: u64,
 }
 
 /// The scalars and vectors in a struct or array in memory order, those of members that are
@@ -67,7 +67,7 @@ pub fn aggregate_leaves(ty: &LlvmType) -> Vec<LlvmType> {
 }
 
 /// The leaves of `ty` in the order of [`aggregate_leaves`].
-fn leaves(layout: &crate::llvm_ir::DataLayout, ty: &LlvmType) -> R<Vec<Leaf>> {
+pub fn leaves(layout: &crate::llvm_ir::DataLayout, ty: &LlvmType) -> R<Vec<Leaf>> {
     let member = |index: u64, offset: u64, inner: &[Leaf], result: &mut Vec<Leaf>| {
         result.extend(inner.iter().map(|leaf| {
             let mut path = Vec::with_capacity(leaf.path.len() + 1);
