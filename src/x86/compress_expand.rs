@@ -19,9 +19,13 @@
 //! which selection moves into a mask register (`mask_register()` in `select/zmm.rs`); vector
 //! legalization keeps them on pieces of their width. A zero or undefined `passthru` selects the
 //! zeroing form.
-use super::features::{FeatureAVX512, FeatureBWI, FeatureDQI, FeatureVBMI2, FeatureVLX, Features};
+use super::features::{
+    FEATURE_NAMES, Feature, FeatureAVX512, FeatureBWI, FeatureDQI, FeatureVBMI2, FeatureVLX,
+    Features,
+};
+use super::policy::X86Policy;
 use crate::ir::{OperationId, ValueId};
-use crate::isel::rewrite::matchers;
+use crate::isel::rewrite::{RewriteContext, matchers};
 use crate::mir::Context;
 use crate::mir::{GenericOp, LlvmType};
 
@@ -112,33 +116,87 @@ pub fn vector_bits(ty: &LlvmType) -> u32 {
     bits
 }
 
-/// Whether the target has the instruction for `parts`, and the mask register moves its mask
-/// needs: `kmovq` and `vpmov*2m` of BW, those of dword and qword lanes also DQ
-/// (`zmm_mask_lanes()` in `x86/vector_zmm.rs`).
-pub fn compress_expand_legal(parts: &CompressExpand, features: &Features) -> bool {
+/// The features of the instruction for `parts` and of the mask register moves its mask needs:
+/// `kmovq` and `vpmov*2m` of BW, those of dword and qword lanes also DQ (`zmm_mask_lanes()` in
+/// `x86/vector_zmm.rs`). None where no CPU has it.
+fn needed_features(parts: &CompressExpand) -> Option<Vec<Feature>> {
     let LlvmType::Vector {
-        element, scalable, ..
+        element,
+        scalable,
+        count,
     } = &parts.ty
     else {
-        return false;
+        return None;
     };
-    if matches!(**element, LlvmType::Pointer { .. }) || *scalable {
-        return false;
+    if *scalable {
+        return None;
     }
     let width = match **element {
         LlvmType::Float => 32,
         LlvmType::Double => 64,
-        LlvmType::Integer(bits) if [8, 16, 32, 64].contains(&bits) => bits,
-        _ => return false,
+        LlvmType::Integer(bits) if [8, 16, 32, 64].contains(&bits) => u64::from(bits),
+        _ => return None,
     };
-    let bits = vector_bits(&parts.ty);
+    let bits = width * count;
     if !matches!(bits, 128 | 256 | 512) {
-        return false;
+        return None;
     }
-    let mut needed = vec![FeatureAVX512, FeatureBWI];
-    needed.push(if width < 32 { FeatureVBMI2 } else { FeatureDQI });
+    let mut needed = vec![
+        FeatureAVX512,
+        FeatureBWI,
+        if width < 32 { FeatureVBMI2 } else { FeatureDQI },
+    ];
     if bits < 512 {
         needed.push(FeatureVLX);
     }
-    needed.into_iter().all(|feature| features.contains(feature))
+    Some(needed)
+}
+
+/// Whether the target has the instruction for `parts`, and the mask register moves its mask
+/// needs.
+pub fn compress_expand_legal(parts: &CompressExpand, features: &Features) -> bool {
+    needed_features(parts)
+        .is_some_and(|needed| needed.into_iter().all(|feature| features.contains(feature)))
+}
+
+/// Refuse the compress and expand calls that selection has no instruction for: nothing takes them
+/// apart. Those of 512 bits also need ZMM registers, which a function that prefers 256 bits has
+/// only where its `min-legal-vector-width` asks for them; LLVM stops there too.
+pub fn require_compress_expand(
+    cx: &RewriteContext<'_, ()>,
+    policy: &X86Policy,
+) -> Result<(), String> {
+    for block in cx.blocks() {
+        for &operation in cx.context.block(block).operations() {
+            let Some(parts) = compress_expand(cx.context, operation) else {
+                continue;
+            };
+            let name = cx.callee_name(operation).unwrap_or_default();
+            let Some(needed) = needed_features(&parts) else {
+                return Err(format!("X86 has no instruction for {name}"));
+            };
+            let missing: Vec<Feature> = needed
+                .into_iter()
+                .filter(|&feature| !policy.features.contains(feature))
+                .collect();
+            if !missing.is_empty() {
+                // The table is in the order of the names.
+                let names: Vec<&str> = FEATURE_NAMES
+                    .iter()
+                    .filter(|(_, member)| missing.contains(member))
+                    .map(|&(name, _)| name)
+                    .collect();
+                return Err(format!(
+                    "{name} needs the {} target features",
+                    names.join(", ")
+                ));
+            }
+            if vector_bits(&parts.ty) == 512 && !super::vector_policy::zmm_registers(policy) {
+                return Err(format!(
+                    "{name} needs ZMM registers in a function of a min-legal-vector-width above 256"
+                ));
+            }
+        }
+    }
+    Ok(())
 }

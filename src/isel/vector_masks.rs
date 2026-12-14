@@ -37,10 +37,11 @@ pub trait MaskTarget {
         None
     }
     /// An intrinsic that makes the lanes of a mask of type `ty` (`<N x i1>`) from the bits of an
-    /// `iN`, lane 0 from bit 0, and the lane width it makes them at; none where a mask made so
-    /// stays `<N x i1>`.
+    /// `iN`, lane 0 from bit 0, and the lane width it makes them at, one of `read` where the
+    /// target can; none where a mask made so stays `<N x i1>`. Whether there is one does not
+    /// depend on `read`.
     #[allow(clippy::wrong_self_convention)] // Python's `MaskTarget.from_bits()`.
-    fn from_bits(&self, _ty: &LlvmType) -> Option<(&'static str, u32)> {
+    fn from_bits(&self, _ty: &LlvmType, _read: &[u32]) -> Option<(&'static str, u32)> {
         None
     }
     /// For a target call that reads a mask under its own rules, which the target selects only
@@ -188,24 +189,57 @@ fn makes_mask<X, T: MaskTarget>(
             matchers::int_constant(cx.context, matchers::data_inputs(cx.context, operation)[2])
                 .is_some()
         }
-        Some(GenericOp::Bitcast) => bits_width(cx, target, operation).is_some(),
+        Some(GenericOp::Bitcast) => bits_width(cx, target, operation, &[]).is_some(),
         _ => false,
     }
 }
 
-/// The lane width at which the target makes the mask a `bitcast` of an `iN` defines
-/// (`MaskTarget::from_bits()`), none if it does not.
+/// The lane width at which the target makes the mask a `bitcast` of an `iN` defines, whose group
+/// is read at the widths `read` (`MaskTarget::from_bits()`), none if it does not.
 fn bits_width<X, T: MaskTarget>(
     cx: &RewriteContext<'_, X>,
     target: &T,
     operation: OperationId,
+    read: &[u32],
 ) -> Option<u32> {
     let source = cx.value_type(matchers::data_inputs(cx.context, operation)[0]);
     if !matches!(source, LlvmType::Integer(_)) {
         return None;
     }
     let result = cx.context.operation(operation).results()[0];
-    target.from_bits(&cx.value_type(result)).map(|made| made.1)
+    target
+        .from_bits(&cx.value_type(result), read)
+        .map(|made| made.1)
+}
+
+/// The lane widths at which the readers of mask `value` that make no mask of `members` take it.
+fn read_widths<X, T: MaskTarget>(
+    cx: &RewriteContext<'_, X>,
+    target: &T,
+    value: ValueId,
+    members: &HashSet<ValueId>,
+) -> Vec<u32> {
+    let context = &*cx.context;
+    let mut widths: Vec<u32> = Vec::new();
+    for &use_ in context.value(value).uses() {
+        let OperandOwner::Operation(user) = context.operand(use_).owner else {
+            continue;
+        };
+        if context
+            .operation(user)
+            .results()
+            .iter()
+            .any(|r| members.contains(r))
+        {
+            continue;
+        }
+        if let Some(width) = read_width(cx, target, user)
+            && !widths.contains(&width)
+        {
+            widths.push(width);
+        }
+    }
+    widths
 }
 
 /// Whether `operation`, reading mask `value` and making no mask, has an integer form.
@@ -502,6 +536,11 @@ fn widths<X, T: MaskTarget>(
     group: &[ValueId],
 ) {
     let context = &*cx.context;
+    let members: HashSet<ValueId> = group.iter().copied().collect();
+    let read: Vec<u32> = group
+        .iter()
+        .flat_map(|&value| read_widths(cx, target, value, &members))
+        .collect();
     for &value in group {
         if let ValueProducer::Operation(owner) = context.value(value).owner {
             match name_of(cx, owner) {
@@ -519,7 +558,7 @@ fn widths<X, T: MaskTarget>(
                     );
                 }
                 Some(GenericOp::Bitcast) => {
-                    let width = bits_width(cx, target, owner).expect("a mask from bits");
+                    let width = bits_width(cx, target, owner, &read).expect("a mask from bits");
                     state.width.insert(value, width);
                 }
                 _ => {}
@@ -657,29 +696,10 @@ fn settle_widths<X, T: MaskTarget>(
         sources.push((value, passed));
     }
     // The widths at which readers that make no mask take each mask.
-    let mut taken: Vec<(ValueId, Vec<u32>)> = Vec::new();
-    for &value in group {
-        let mut widths: Vec<u32> = Vec::new();
-        for &use_ in context.value(value).uses() {
-            let OperandOwner::Operation(user) = context.operand(use_).owner else {
-                continue;
-            };
-            if context
-                .operation(user)
-                .results()
-                .iter()
-                .any(|r| members.contains(r))
-            {
-                continue;
-            }
-            if let Some(width) = read_width(cx, target, user)
-                && !widths.contains(&width)
-            {
-                widths.push(width);
-            }
-        }
-        taken.push((value, widths));
-    }
+    let taken: Vec<(ValueId, Vec<u32>)> = group
+        .iter()
+        .map(|&value| (value, read_widths(cx, target, value, &members)))
+        .collect();
     let mut candidates: Vec<u32> = group.iter().map(|v| state.width[v]).collect();
     candidates.extend(taken.iter().flat_map(|(_, w)| w.iter().copied()));
     candidates.sort_unstable();
@@ -1087,7 +1107,8 @@ fn make<X, T: MaskTarget>(cx: Cx<'_, '_, X>, target: &T, state: &mut State, valu
             )
         }
         GenericOp::Bitcast => {
-            let (name, _) = target.from_bits(&ty).expect("a mask from bits");
+            let (name, made) = target.from_bits(&ty, &[width]).expect("a mask from bits");
+            assert_eq!(made, width, "a mask from bits at the width of its group");
             call(cx, owner, name, &mask_type, &[inputs[0]])
         }
         GenericOp::Select => {
@@ -1812,6 +1833,39 @@ fn constant_mask_arguments<X, T: MaskTarget>(cx: Cx<'_, '_, X>, target: &T) -> b
                 set_mask_argument(cx, call, index, integer);
                 changed = true;
             }
+        }
+    }
+    changed
+}
+
+/// After `lower_vector_masks()`, give the target calls of `MaskTarget::mask_argument()` whose mask
+/// stayed `<N x i1>`, one that a function or a load returns or whose lanes a scalar choice selects,
+/// its sign extension: the target has no other form for them, and vector legalization extends the
+/// mask lane by lane.
+pub fn extend_mask_arguments<X, T: MaskTarget>(cx: Cx<'_, '_, X>, target: &T) -> bool {
+    let mut changed = false;
+    for block in cx.blocks() {
+        for call in cx.context.block(block).operations().to_vec() {
+            if name_of(cx, call) != Some(GenericOp::BuiltinCall) {
+                continue;
+            }
+            let Some((index, bits)) = target.mask_argument(cx, call) else {
+                continue;
+            };
+            let mask = cx.call_arguments(call)[index];
+            if !is_mask(cx, mask) {
+                continue;
+            }
+            let extended_type = vector_of(lanes_of(&cx.value_type(mask)), bits);
+            let extended = cx.build_value(
+                block,
+                GenericOp::Sext,
+                &extended_type,
+                &[mask],
+                crate::mir::generic::Cast::new(),
+            );
+            set_mask_argument(cx, call, index, extended);
+            changed = true;
         }
     }
     changed

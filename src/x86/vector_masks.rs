@@ -1,6 +1,6 @@
 //! x86's side of vector mask lowering (Python's `X86MaskTarget` and `compare_width()` in
 //! `x86/isel/vector_legalize.py`).
-use super::features::{FeatureSSE41, FeatureSSE42, Features};
+use super::features::{FeatureAVX512, FeatureSSE41, FeatureSSE42, FeatureVLX, Features};
 use crate::ir::OperationId;
 use crate::isel::rewrite::{RewriteContext, matchers};
 use crate::isel::vector_masks::MaskTarget;
@@ -98,23 +98,36 @@ impl MaskTarget for X86MaskTarget {
             .map(|&(name, _, bits)| (name, bits))
     }
 
-    /// `kmov` and `vpmovm2*` (`MASK_LANES`) for a mask of 512 bits' lanes where ZMM registers may
-    /// be used: its graph decides that only later, and `narrow_target_intrinsics()` expands it
-    /// where it does not take them (`narrow_mask_lanes()`).
-    fn from_bits(&self, ty: &LlvmType) -> Option<(&'static str, u32)> {
-        if !super::vector_policy::zmm_registers(&self.policy) {
-            return None;
-        }
+    /// `kmov` and `vpmovm2*` (`MASK_LANES`), of 512 bits where ZMM registers may be used, of 128
+    /// and 256 with VL: the widest whose lanes a reader takes, as a mask register of it serves the
+    /// readers of narrower lanes too, else the widest. Its graph decides only later which
+    /// registers it has, and `narrow_target_intrinsics()` expands it where they are too narrow
+    /// (`narrow_mask_lanes()`).
+    fn from_bits(&self, ty: &LlvmType, read: &[u32]) -> Option<(&'static str, u32)> {
         let LlvmType::Vector { count, .. } = ty else {
             return None;
         };
-        MASK_LANES
+        let features = &self.policy.features;
+        let widest = if super::vector_policy::zmm_registers(&self.policy) {
+            512
+        } else {
+            256
+        };
+        let vl = features.contains(FeatureAVX512) && features.contains(FeatureVLX);
+        let made: Vec<(&'static str, u32)> = MASK_LANES
             .iter()
-            .find(|&&(_, width, bits)| {
-                u64::from(bits) == *count
-                    && super::vector_zmm::zmm_mask_lanes(width, &self.policy.features)
+            .filter(|&&(_, width, lanes)| {
+                u64::from(lanes) == *count
+                    && width * lanes <= widest
+                    && (width * lanes == 512 || vl)
+                    && super::vector_zmm::zmm_mask_lanes(width, features)
             })
             .map(|&(name, width, _)| (name, width))
+            .collect();
+        made.iter()
+            .find(|(_, width)| read.contains(width))
+            .or(made.first())
+            .copied()
     }
 
     /// Compress and expand (`x86/compress_expand.rs`) read their mask in a mask register, from
@@ -153,19 +166,29 @@ pub fn mask_bits(name: &str) -> Option<(u32, u32)> {
         .map(|&(_, width, bits)| (width, bits))
 }
 
-/// Their inverses, `kmov` into a mask register and `vpmovm2*`: a 512-bit vector of integer lanes
-/// from the bits of an integer, lane 0 from bit 0, by name: the lane width and the integer they
-/// take (Python's `MASK_LANES`). Mask lowering takes them for a mask that is a `bitcast` of an
-/// integer where ZMM registers may be used (`X86MaskTarget::from_bits()`); a mask register that
-/// selection needs of one is the `kmov` alone (`mask_register()` in `select/zmm.rs`).
-pub const MASK_LANES: [(&str, u32, u32); 4] = [
-    ("llvm.x86.avx512.cvtmask2q.512", 64, 8),
-    ("llvm.x86.avx512.cvtmask2d.512", 32, 16),
-    ("llvm.x86.avx512.cvtmask2w.512", 16, 32),
+/// Their inverses, `kmov` into a mask register and `vpmovm2*`: a vector of integer lanes from the
+/// bits of an integer, lane 0 from bit 0, by name: the lane width and the lanes, which are the
+/// bits of the integer they take (Python's `MASK_LANES`). For example
+/// `llvm.x86.avx512.cvtmask2d.256(i8)` makes an `<8 x i32>`. Those of 128 and 256 bits need VL.
+/// Mask lowering takes them for a mask that is a `bitcast` of an integer
+/// (`X86MaskTarget::from_bits()`); a mask register that selection needs of one is the `kmov` alone
+/// (`mask_register()` in `select/zmm.rs`).
+pub const MASK_LANES: [(&str, u32, u32); 12] = [
     ("llvm.x86.avx512.cvtmask2b.512", 8, 64),
+    ("llvm.x86.avx512.cvtmask2w.512", 16, 32),
+    ("llvm.x86.avx512.cvtmask2d.512", 32, 16),
+    ("llvm.x86.avx512.cvtmask2q.512", 64, 8),
+    ("llvm.x86.avx512.cvtmask2b.256", 8, 32),
+    ("llvm.x86.avx512.cvtmask2w.256", 16, 16),
+    ("llvm.x86.avx512.cvtmask2d.256", 32, 8),
+    ("llvm.x86.avx512.cvtmask2q.256", 64, 4),
+    ("llvm.x86.avx512.cvtmask2b.128", 8, 16),
+    ("llvm.x86.avx512.cvtmask2w.128", 16, 8),
+    ("llvm.x86.avx512.cvtmask2d.128", 32, 4),
+    ("llvm.x86.avx512.cvtmask2q.128", 64, 2),
 ];
 
-/// The lane width and integer bits of the `MASK_LANES` intrinsic `name`.
+/// The lane width and lanes of the `MASK_LANES` intrinsic `name`.
 pub fn mask_lanes(name: &str) -> Option<(u32, u32)> {
     MASK_LANES
         .iter()

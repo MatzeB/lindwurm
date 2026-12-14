@@ -150,3 +150,56 @@ fn inline_asm_operands_need_registers_the_target_has() {
         compile(&clobber, "+sse2").unwrap();
     }
 }
+
+/// The compress and expand calls without an instruction (Python's
+/// `test_compress_without_an_instruction`): refused by name with what is missing.
+#[test]
+fn compress_without_an_instruction() {
+    const AVX512: &str = "+avx512f,+avx512bw,+avx512dq,+avx512vl";
+    let cases = [
+        (
+            "<8 x i32>",
+            "v8i32",
+            "+avx512f,+avx512bw",
+            "",
+            "llvm.x86.avx512.mask.compress.v8i32 needs the avx512dq, avx512vl target features",
+        ),
+        (
+            "<32 x i8>",
+            "v32i8",
+            AVX512,
+            "",
+            "llvm.x86.avx512.mask.compress.v32i8 needs the avx512vbmi2 target features",
+        ),
+        (
+            "<8 x double>",
+            "v8f64",
+            AVX512,
+            "\"min-legal-vector-width\"=\"256\" \"prefer-vector-width\"=\"256\"",
+            "llvm.x86.avx512.mask.compress.v8f64 needs ZMM registers in a function of a \
+             min-legal-vector-width above 256",
+        ),
+        (
+            "<3 x i32>",
+            "v3i32",
+            AVX512,
+            "",
+            "X86 has no instruction for llvm.x86.avx512.mask.compress.v3i32",
+        ),
+    ];
+    for (ty, name, features, attributes, message) in cases {
+        let lanes = ty[1..].split(' ').next().unwrap();
+        let input = format!(
+            "target triple = \"x86_64-unknown-linux-gnu\"\n\
+             declare {ty} @llvm.x86.avx512.mask.compress.{name}({ty}, {ty}, <{lanes} x i1>)\n\
+             define void @f(ptr %p, <{lanes} x i1> %m) \"target-cpu\"=\"haswell\" \
+             \"target-features\"=\"{features}\" {attributes} {{\n  \
+             %v = load {ty}, ptr %p\n  \
+             %r = call {ty} @llvm.x86.avx512.mask.compress.{name}({ty} %v, \
+             {ty} zeroinitializer, <{lanes} x i1> %m)\n  \
+             store {ty} %r, ptr %p\n  ret void\n}}\n"
+        );
+        let error = driver::compile_llvm(&input, &Options::default()).unwrap_err();
+        assert_eq!(error.to_string(), message);
+    }
+}

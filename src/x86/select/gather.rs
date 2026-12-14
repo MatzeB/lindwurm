@@ -418,16 +418,18 @@ impl Selector<'_> {
                 (64, true, 32) => VGATHERDPDZrm,
                 (64, true, 64) => VGATHERQPDZrm,
                 (32, true, 32) => VGATHERDPSZrm,
+                (32, true, 64) => VGATHERQPSZrm,
                 (64, false, 32) => VPGATHERDQZrm,
                 (64, false, 64) => VPGATHERQQZrm,
+                (32, false, 64) => VPGATHERQDZrm,
                 (32, false, 32) => VPGATHERDDZrm,
                 _ => return Err("no ZMM gather form".into()),
             };
-            let width = 512 / lane_bits;
+            let width = 512 / lane_bits.max(index_bits);
             if lanes as u32 != width {
                 return Err("a ZMM gather of other than full width".into());
             }
-            (opcode, width, 512)
+            (opcode, width, width * lane_bits)
         } else {
             let ymm = lanes as u32 > gather_lanes(lane_bits, index_bits, false);
             (
@@ -543,15 +545,15 @@ impl Selector<'_> {
     }
 }
 
-/// Whether a gather can be selected with full ZMM data (Python's `gather_zmm_legal`): dword
-/// indices, or qword indices for qword lanes. KMOVQ copies and spills the mask; VPMOVD/Q2M can
-/// read an arbitrary mask.
+/// Whether a gather can be selected with ZMM data or indices (Python's `gather_zmm_legal`). KMOVQ
+/// copies and spills the mask; VPMOVD/Q2M can read an arbitrary mask, the YMM one of dword lanes
+/// with VL.
 pub fn gather_zmm_legal(
     cx: &crate::mir::Context,
     operation: crate::ir::OperationId,
     features: &crate::x86::features::Features,
 ) -> bool {
-    use crate::x86::features::{FeatureAVX512, FeatureBWI, FeatureDQI};
+    use crate::x86::features::{FeatureAVX512, FeatureBWI, FeatureDQI, FeatureVLX};
     if ![FeatureAVX512, FeatureBWI, FeatureDQI]
         .iter()
         .all(|&f| features.contains(f))
@@ -566,10 +568,12 @@ pub fn gather_zmm_legal(
     };
     match **index {
         LlvmType::Integer(32) => true,
-        LlvmType::Integer(64) => matches!(
-            **element,
-            LlvmType::Integer(64) | LlvmType::Double | LlvmType::Pointer { address_space: 0 }
-        ),
+        LlvmType::Integer(64) => {
+            matches!(
+                **element,
+                LlvmType::Integer(64) | LlvmType::Double | LlvmType::Pointer { address_space: 0 }
+            ) || features.contains(FeatureVLX)
+        }
         _ => false,
     }
 }

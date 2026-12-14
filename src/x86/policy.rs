@@ -55,6 +55,11 @@ pub struct X86Policy {
     pub high_multiply_division: bool,
     /// Lower shift/add factors on serial multiply/xorshift loop chains.
     pub split_serial_multiply: bool,
+    /// A compressing store as `vpcompress*` into a register and a masked store of the lanes it
+    /// filled, where the form with a memory destination is microcoded (tuning CPUs in
+    /// [`COMPRESS_THROUGH_REGISTER_CPUS`]) and BMI2 makes the second mask with one `pext`; not for
+    /// size.
+    pub compress_through_register: bool,
     /// Extend a ZMM register's lanes to four or eight times their width from an XMM register in
     /// two steps, the first into a YMM register (`vpmovzxbw` and `vpmovzxwd` for `vpmovzxbd`),
     /// where the one 512-bit extension from an XMM register holds a loop up whose loads miss the
@@ -436,6 +441,12 @@ fn attribute_list(text: &str) -> Vec<(String, Option<String>)> {
 /// (`widen_through_ymm`). LLVM uses the one instruction.
 pub const WIDEN_THROUGH_YMM_CPUS: &[&str] = &["znver5"];
 
+/// Tuning CPUs on which `vpcompress*` and `vcompressp*` with a memory destination are microcoded
+/// and take well over a hundred cycles, where the register forms take a few: Zen 4
+/// (`compress_through_register`). Zen 5's memory form is quicker than the register form and a
+/// masked store. LLVM uses the memory form for every CPU.
+pub const COMPRESS_THROUGH_REGISTER_CPUS: &[&str] = &["znver4"];
+
 impl X86Policy {
     /// The policy of a function with these attributes (`MIFunction::attributes`).
     pub fn from_attributes(attributes: Option<&str>) -> Result<Self, String> {
@@ -554,6 +565,9 @@ impl X86Policy {
         let high_multiply_division = !optsize
             && HIGH_MULTIPLY_DIVISION_CPUS.contains(&tune_cpu.as_str())
             && features.contains(super::gen_tables::features::FeatureBMI2);
+        let compress_through_register = !optsize
+            && COMPRESS_THROUGH_REGISTER_CPUS.contains(&tune_cpu.as_str())
+            && features.contains(super::gen_tables::features::FeatureBMI2);
         Ok(Self {
             tune_cpu: tune_cpu.clone(),
             features,
@@ -570,6 +584,7 @@ impl X86Policy {
             select_diamonds: !optsize,
             high_multiply_division,
             split_serial_multiply: !optsize && tune_cpu == "znver5",
+            compress_through_register,
             widen_through_ymm: !optsize && WIDEN_THROUGH_YMM_CPUS.contains(&tune_cpu.as_str()),
             guard_wide_divisions,
             fold_call_target_loads: optsize

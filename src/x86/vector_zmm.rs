@@ -295,8 +295,8 @@ pub(super) fn zmm_operation(
         if let Some((lane, _)) = mask_bits(&target) {
             return zmm_mask_lanes(lane, features);
         }
-        if let Some((lane, _)) = super::vector_masks::mask_lanes(&target) {
-            return zmm_mask_lanes(lane, features);
+        if let Some((lane, lanes)) = super::vector_masks::mask_lanes(&target) {
+            return lane * lanes == 512 && zmm_mask_lanes(lane, features);
         }
         if let Some((wide, ..)) = super::vector_policy::truncating_store(&target) {
             return wide != 16 || has_bw;
@@ -408,7 +408,7 @@ impl X86VectorLegalization {
         for &operation in component {
             for ty in vector_types(cx, operation) {
                 let bits = u64::from(element_bits(&ty)) * vector(&ty).unwrap().0;
-                if !bits.is_multiple_of(512) && !legal_bits(bits as u32, true, false) {
+                if !bits.is_multiple_of(512) && !legal_bits(bits as u32, true, false) && !required {
                     return chosen;
                 }
             }
@@ -601,7 +601,9 @@ pub fn narrow_target_intrinsics(
             } else if mask_bits(&name).is_some() && widest < 16 {
                 narrow_mask_bits(cx, operation);
                 changed = true;
-            } else if super::vector_masks::mask_lanes(&name).is_some() && widest < 16 {
+            } else if super::vector_masks::mask_lanes(&name)
+                .is_some_and(|(width, lanes)| widest as u32 * 32 < width * lanes)
+            {
                 narrow_mask_lanes(cx, operation);
                 changed = true;
             } else if is_wide_intrinsic(&name) && widest < 16 {
@@ -702,22 +704,32 @@ fn chunk_bits(
     )
 }
 
-/// The lanes of a mask from the bits of an integer (`MASK_LANES`) for a graph without ZMM pieces,
-/// as LLVM expands a `bitcast` to `<N x i1>` without mask registers: the integer's bytes spread
-/// over the lanes, byte `i / 8` in lane `i`, each lane's bit `i % 8` tested by an `and` and a
-/// compare, which is extended to the lane width.
+/// The lanes of a mask from the bits of an integer (`MASK_LANES`) for a graph whose pieces are
+/// narrower, as LLVM expands a `bitcast` to `<N x i1>` without mask registers: the integer's bytes
+/// spread over the lanes, byte `i / 8` in lane `i`, each lane's bit `i % 8` tested by an `and` and
+/// a compare, which is extended to the lane width. An integer of up to 16 bits is extended first:
+/// no register holds a vector of its bytes.
 fn narrow_mask_lanes(cx: &mut RewriteContext<'_, ()>, operation: OperationId) {
     let name = cx.callee_name(operation).unwrap_or_default();
     let (width, lanes) = super::vector_masks::mask_lanes(&name).expect("a MASK_LANES intrinsic");
     let lanes = u64::from(lanes);
     let block = cx.block_of(operation);
-    let source = cx.call_arguments(operation)[0];
+    let mut source = cx.call_arguments(operation)[0];
     let vector = |count: u64, element: LlvmType| LlvmType::Vector {
         count,
         scalable: false,
         element: Box::new(element),
     };
-    let byte_vector = vector(lanes / 8, LlvmType::Integer(8));
+    if lanes < 32 {
+        source = cx.build_value(
+            block,
+            GenericOp::Zext,
+            LlvmType::Integer(32),
+            &[source],
+            crate::mir::generic::Cast::new(),
+        );
+    }
+    let byte_vector = vector((lanes / 8).max(4), LlvmType::Integer(8));
     let lane_bytes = vector(lanes, LlvmType::Integer(8));
     let bytes_of = cx.build_value(
         block,

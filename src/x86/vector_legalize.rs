@@ -17,7 +17,7 @@ use crate::isel::rewrite::{RewriteContext, module_layout};
 use crate::isel::rewrite::{RewriteRule, apply_rewrites, matchers, rewrites_of};
 use crate::isel::vector_components::is_constant_operation;
 use crate::isel::vector_legalize::{Legalizer, OperationAction, VectorPolicy};
-use crate::isel::vector_masks::lower_vector_masks;
+use crate::isel::vector_masks::{extend_mask_arguments, lower_vector_masks};
 use crate::mir::generic::Fields;
 use crate::mir::generic::Plain;
 use crate::mir::generic::{BinOp, Branch, Cast, Select};
@@ -407,6 +407,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
         &mut cx,
         true,
     )?;
+    super::compress_expand::require_compress_expand(&cx, &policy)?;
     changed |= crate::isel::loaded_bytes::combine_loaded_bytes(&mut cx, 32);
     changed |= apply_rewrites(
         &rewrites_of(vec![
@@ -517,6 +518,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
         },
     );
     changed |= lower_vector_masks(&mut cx, &target, &excluded);
+    changed |= extend_mask_arguments(&mut cx, &target);
     changed |= crate::isel::masked_memory::lower_masked_memory_masks(&mut cx)?;
     changed |= super::vector_zmm::narrow_target_intrinsics(
         &mut cx,

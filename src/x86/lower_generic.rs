@@ -2754,14 +2754,6 @@ fn lower_thread_local(
         let block = cx.block_of(operation);
         cx.build_value(block, op, ty, &[], properties)
     };
-    let thread_pointer = |cx: &mut RewriteContext<'_, GenericExtra>| {
-        x86(
-            cx,
-            X86Op::ThreadPointer,
-            &ty,
-            vec![("segment", DataValue::Bool(policy.thread_pointer_segment))],
-        )
-    };
     let expanded = match policy.object_format {
         crate::x86::policy::ObjectFormat::MachO => {
             x86(cx, X86Op::TlvAddress, &ty, vec![("symbol", symbol())])
@@ -2771,7 +2763,7 @@ fn lower_thread_local(
             if model == 1 {
                 if policy.tls_descriptors {
                     // The descriptor call returns the offset from the thread pointer.
-                    let base = thread_pointer(cx);
+                    let base = thread_pointer(cx, operation, &ty, policy);
                     let offset = x86(
                         cx,
                         X86Op::TlsDescriptor,
@@ -2804,7 +2796,7 @@ fn lower_thread_local(
                         vec![("symbol", DataValue::String(name))],
                     )
                 } else {
-                    thread_pointer(cx)
+                    thread_pointer(cx, operation, &ty, policy)
                 };
                 let mut offset = x86(
                     cx,
@@ -2848,6 +2840,49 @@ fn lower_thread_local(
     };
     replace_pure(cx.context, operation, expanded);
     true
+}
+
+/// Make `llvm.thread.pointer` the thread pointer that the access sequences start from, which
+/// addresses fold into `%fs:` alike (Python's `_lower_thread_pointer`).
+fn lower_thread_pointer(
+    cx: &mut RewriteContext<'_, GenericExtra>,
+    operation: OperationId,
+    policy: &X86Policy,
+) -> bool {
+    if policy.object_format != crate::x86::policy::ObjectFormat::Elf {
+        crate::raise::value_error(format!("No thread pointer for {:?}", policy.object_format));
+    }
+    let ty = cx.value_type(cx.result(operation));
+    let pointer = thread_pointer(cx, operation, &ty, policy);
+    replace_pure(cx.context, operation, pointer);
+    true
+}
+
+/// The thread pointer, of the pointer type `ty`.
+fn thread_pointer(
+    cx: &mut RewriteContext<'_, GenericExtra>,
+    operation: OperationId,
+    ty: &LlvmType,
+    policy: &X86Policy,
+) -> crate::ir::ValueId {
+    let properties: GenericProps = crate::mir::generic::LlvmSource {
+        payload: DataValue::Null,
+        attributes: [(
+            "segment".to_string(),
+            DataValue::Bool(policy.thread_pointer_segment),
+        )]
+        .into_iter()
+        .collect(),
+    }
+    .into();
+    let block = cx.block_of(operation);
+    cx.build_value(
+        block,
+        crate::mir::x86_ops::X86Op::ThreadPointer,
+        ty,
+        &[],
+        properties,
+    )
 }
 
 /// The type ID of each type info the landing pads of the function catch or filter: its position,
@@ -2921,6 +2956,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
     let module_base: std::rc::Rc<std::cell::RefCell<Option<crate::bytes::ByteString>>> =
         Default::default();
     let thread_policy = policy.clone();
+    let pointer_policy = policy.clone();
     let mut rules = vec![rule_lower_constant()];
     if fma {
         rules.push(
@@ -3057,6 +3093,11 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
             lower_thread_local(cx, op, &thread_policy, &module_base)
         })
         .on_operations(&[GenericOp::ThreadLocal]),
+        // Newer versions of LLVM name the type of the pointer, older ones do not.
+        RewriteRule::new("lower_thread_pointer", move |cx, op| {
+            lower_thread_pointer(cx, op, &pointer_policy)
+        })
+        .on_callees(&["llvm.thread.pointer", "llvm.thread.pointer.p0"]),
         super::shared_vector_rewrites::rule_shared_packed_signed_extracts(),
         super::shared_vector_rewrites::rule_shared_ymm_interleaves(
             policy.features.contains(super::features::FeatureAVX2),
