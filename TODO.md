@@ -950,6 +950,8 @@ the loop's VEX-only values need at once.
 - It gains where that eviction happens: a generic FP32 to FP16 kernel with
   all-ones splats took 0.985 of main's cycles instead of 1.086. Current
   main no longer has the eviction there.
+- sphereflake gains nothing: 0.9995, 1.0018, 1.0025 and 0.9995 of main's
+  cycles at four placements, with the same number of instructions.
 - Misc/perlin executes 8.4% fewer instructions but takes 0.75% more cycles at
   every placement tried. Its FP scheduler is full, and only constant loads
   and register copies went, which do not wait there. The longer encodings
