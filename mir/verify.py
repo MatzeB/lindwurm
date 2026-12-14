@@ -113,8 +113,11 @@ from .stack_model import StackContentsType, StackModel
 from .traits import UNSCHEDULED
 from .verify_quick import (
     FunctionLinks,
+    admits_register,
     branch_holds,
     edges_hold,
+    encoded_input,
+    encoded_register,
     fixed_register_feeds,
     function_links,
     operation_holds,
@@ -138,6 +141,9 @@ class MIVerifyContext(VerifyContext):
     """
 
     registers_assigned: bool = False
+    # Final encodings use the opcode's classes, after the target has
+    # resolved any forms that allow wider allocation classes.
+    final_register_classes: bool = False
     block_name: Callable[[Block], str] = describe_mi_block
     # The registers whose values can be neither copied nor spilled, as the
     # scheduler is given them (x86's flags). Once scheduled, the values of
@@ -595,6 +601,21 @@ def _check_register_constraint(
         ctx.error(f"{what} must be in {expected.name.lower()}")
 
 
+def _check_encoded_register(
+    ctx: MIVerifyContext,
+    what: str,
+    constraint: Type | None,
+    register: Register | None,
+    expected: Register | RegisterClass,
+) -> None:
+    register = encoded_register(constraint, register)
+    if register is not None and not admits_register(expected, register):
+        ctx.error(
+            f"{what} uses ${register.name}, which is not in the final opcode "
+            f"class {expected.name.lower()}"
+        )
+
+
 def _spec_name(spec: MIOperandSpec) -> str:
     """The name of what a spec describes: its own, or that of the state or
     the fixed register it stands for."""
@@ -633,6 +654,14 @@ def _check_operand_specs(ctx: MIVerifyContext, operation: MIOperation) -> None:
                 _check_register_constraint(
                     ctx, what, constraints[index], spec.constraint
                 )
+                if ctx.final_register_classes:
+                    _check_encoded_register(
+                        ctx,
+                        what,
+                        constraints[index],
+                        encoded_input(operation, index, constraints[index]),
+                        spec.constraint,
+                    )
         elif isinstance(spec, (WriteState, AntiDependencyState, WriteRegister)):
             index = spec.result_index
             what = f"result {index} ({_spec_name(spec)})"
@@ -647,6 +676,14 @@ def _check_operand_specs(ctx: MIVerifyContext, operation: MIOperation) -> None:
             if isinstance(spec, WriteRegister):
                 written = results[index].type
                 _check_register_constraint(ctx, what, written, spec.constraint)
+                if ctx.final_register_classes:
+                    _check_encoded_register(
+                        ctx,
+                        what,
+                        written,
+                        assigned_register(results[index]),
+                        spec.constraint,
+                    )
                 if spec.early_clobber and not (
                     isinstance(written, (FixedRegisterResult, RegisterClassResult))
                     and written.early_clobber
@@ -673,6 +710,16 @@ def _check_operand_specs(ctx: MIVerifyContext, operation: MIOperation) -> None:
                     constraints[index],
                     register_class,
                 )
+                if ctx.final_register_classes and not implements(
+                    value, VerifyOperandReferences
+                ):
+                    _check_encoded_register(
+                        ctx,
+                        f"operand {index} ({spec.name} address)",
+                        constraints[index],
+                        encoded_input(operation, index, constraints[index]),
+                        register_class,
+                    )
     for index, constraint in enumerate(constraints):
         if index not in described and isinstance(constraint, RegisterClassOperand):
             ctx.error(

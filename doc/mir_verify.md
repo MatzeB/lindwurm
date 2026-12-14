@@ -350,6 +350,13 @@ one left behind after deleting its dispatch block. See
   there from giving an opcode operands or results it does not have
   (`test/unit/test_mir_verify.py`).
 
+At the final encoding boundary, the verifier checks the assigned registers
+against the opcode's classes, applying the subregister or enclosing-register
+view named by the instruction. x86 enables the check at its existing
+verification boundary after EVEX selection. The earlier checks allow the
+wider allocation classes used before that selection. Properties with a
+custom binding verifier, such as inline assembly, check their own bindings.
+
 Before selection, generic MIR keeps semantic types deriving from
 `RegisterValueType`. Their optional fixed-register result constraint describes
 an ABI boundary without discarding the semantic type. Generic calls can carry

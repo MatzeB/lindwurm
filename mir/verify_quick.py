@@ -50,6 +50,7 @@ from mir.registers import (
     RegisterClass,
     SubRegIndex,
     get_recursive_sub_register,
+    outer_register,
 )
 
 from .arbitrary import is_arbitrary
@@ -174,7 +175,7 @@ class _OpcodeQuestions:
     # Indices of operands and results that are states, and index and units
     # of those in registers.
     read_states: tuple[int, ...]
-    reads: tuple[tuple[int, int], ...]
+    reads: tuple[tuple[int, int, ReadRegister], ...]
     written_states: tuple[int, ...]
     writes: tuple[tuple[int, int, WriteRegister], ...]
     # The operands above as bits.
@@ -187,12 +188,12 @@ def _questions(name: OperationName) -> _OpcodeQuestions:
     specs = name.operands_results if isinstance(name, MIOperationName) else []
     read_states = tuple(s.operand_index for s in specs if isinstance(s, ReadState))
     reads = tuple(
-        (s.operand_index, s.constraint.register_units)
+        (s.operand_index, s.constraint.register_units, s)
         for s in specs
         if isinstance(s, ReadRegister)
     )
     described = 0
-    for index in (*read_states, *(index for index, _ in reads)):
+    for index in (*read_states, *(index for index, _, _ in reads)):
         described |= 1 << index
     return _OpcodeQuestions(
         terminator=name.has_trait(TERMINATOR),
@@ -226,6 +227,63 @@ def _value_register(value: Value) -> Register | None:
     if kind == _FIXED:
         return cast(FixedRegisterResult, typ).register
     return None
+
+
+def encoded_register(
+    constraint: Type | None, register: Register | None
+) -> Register | None:
+    """Apply the operand view used by the instruction's spelling."""
+    if register is None or not isinstance(
+        constraint,
+        (
+            FixedRegisterOperand,
+            FixedRegisterResult,
+            RegisterClassOperand,
+            RegisterClassResult,
+        ),
+    ):
+        return None
+    if constraint.subregister_index is not None:
+        register = get_recursive_sub_register(register, constraint.subregister_index)
+    if (
+        register is not None
+        and isinstance(constraint, RegisterClassOperand)
+        and constraint.outer_class
+    ):
+        register = outer_register(register, constraint.outer_class)
+    return register
+
+
+def admits_register(expected: Register | RegisterClass, register: Register) -> bool:
+    return (
+        register is expected if isinstance(expected, Register) else register in expected
+    )
+
+
+def encoded_input(
+    operation: Operation, index: int, constraint: Type | None
+) -> Register | None:
+    if isinstance(constraint, FixedRegisterOperand):
+        return constraint.expected_register
+    if index >= len(operation.operands):
+        return None
+    value = operation.operands[index].value
+    if isinstance(constraint, RegisterClassOperand) and is_arbitrary(value):
+        if constraint.tied_to is not None and constraint.tied_to < len(
+            operation.results
+        ):
+            return _value_register(operation.results[constraint.tied_to])
+        return next(iter(constraint.register_class), None)
+    return _value_register(value)
+
+
+def _encoding_holds(
+    constraint: Type | None,
+    register: Register | None,
+    expected: Register | RegisterClass,
+) -> bool:
+    register = encoded_register(constraint, register)
+    return register is None or admits_register(expected, register)
 
 
 def _constraint_units(constraint: Type | None) -> int:
@@ -514,6 +572,16 @@ def _operation_holds(
                         & register_class.register_units
                     ):
                         return False
+                    if (
+                        ctx.final_register_classes
+                        and not references & _VERIFY_REFERENCES
+                        and not _encoding_holds(
+                            constraints[at],
+                            encoded_input(operation, at, constraints[at]),
+                            register_class,
+                        )
+                    ):
+                        return False
                     described |= 1 << at
     if not machine:
         # The caller checks the state and the types of a generic opcode.
@@ -524,8 +592,14 @@ def _operation_holds(
     for at in questions.read_states:
         if at >= count or _KINDS[type(constraints[at])] != _STATE:
             return False
-    for at, units in questions.reads:
+    for at, units, spec in questions.reads:
         if at >= count or not _constraint_units(constraints[at]) & units:
+            return False
+        if ctx.final_register_classes and not _encoding_holds(
+            constraints[at],
+            encoded_input(operation, at, constraints[at]),
+            spec.constraint,
+        ):
             return False
     count = len(results)
     for at in questions.written_states:
@@ -542,6 +616,10 @@ def _operation_holds(
             and not cast(
                 FixedRegisterResult | RegisterClassResult, written
             ).early_clobber
+        ):
+            return False
+        if ctx.final_register_classes and not _encoding_holds(
+            written, _value_register(results[at]), spec.constraint
         ):
             return False
     return True

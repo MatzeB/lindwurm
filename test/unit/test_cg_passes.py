@@ -243,7 +243,9 @@ def _transfer_index(stages: tuple[Stage[StageContext], ...]) -> int:
 
 def test_merged_passes_verify_once(monkeypatch: pytest.MonkeyPatch) -> None:
     checked: list[str] = []
-    monkeypatch.setattr(cg_test, "check_mir", lambda _f, where: checked.append(where))
+    monkeypatch.setattr(
+        cg_test, "check_mir", lambda _f, where, **_kwargs: checked.append(where)
+    )
     # Merged passes as a default run has them, whatever LLPARSE_VERIFY_EACH
     # the suite runs with.
     cg_function(CGContext(StringIO(), {}, verify_each=False), _function(), 0)
@@ -284,7 +286,9 @@ def test_merged_pass_failure_names_its_passes(
 
 def test_verify_each_checks_every_pass(monkeypatch: pytest.MonkeyPatch) -> None:
     checked: list[str] = []
-    monkeypatch.setattr(cg_test, "check_mir", lambda _f, where: checked.append(where))
+    monkeypatch.setattr(
+        cg_test, "check_mir", lambda _f, where, **_kwargs: checked.append(where)
+    )
     cg_function(CGContext(StringIO(), {}, verify_each=True), _function(), 0)
     assert checked[:3] == [
         f"after {pass_name(llvm2mir)}",

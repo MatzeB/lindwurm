@@ -18,7 +18,7 @@ from x86.emit import x86_symbol_names
 TESTS = Path(__file__).parents[1]
 
 
-def _reverse_edges(function: MIFunction, _where: str) -> None:
+def _reverse_edges(function: MIFunction, _where: str, **_kwargs: bool) -> None:
     for block in function.blocks:
         block.ins.reverse()
 

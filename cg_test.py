@@ -129,6 +129,7 @@ from x86.emit import (
     x86_symbol_names,
 )
 from x86.emit_data import x86_emit_globals
+from x86.evex import x86_use_evex_forms
 from x86.frame import x86_layout_frame
 from x86.gen.features import X86Feature
 from x86.isel.abi_phases import plan_x86_abi
@@ -282,9 +283,14 @@ def after_schedule_pressure(
             ctx.schedule_statistics = PressureScheduleStatistics()
 
 
-def check_mir(function: MIFunction, where: str) -> None:
+def check_mir(
+    function: MIFunction, where: str, *, final_register_classes: bool = False
+) -> None:
     """Verify `function`, and exit with the errors if it fails."""
-    verify_ctx = MIVerifyContext(unspillable=UNSPILLABLE_REGISTERS)
+    verify_ctx = MIVerifyContext(
+        unspillable=UNSPILLABLE_REGISTERS,
+        final_register_classes=final_register_classes,
+    )
     if function.policy is not None:
         features = function_policy(function).features
         verify_ctx.unavailable = missing_register_units(features)
@@ -318,9 +324,10 @@ def verify_deferred(ctx: CGContext, value: object) -> None:
     if not ctx.unverified:
         return
     where = f"after {', '.join(ctx.unverified)}"
+    final_register_classes = pass_name(x86_use_evex_forms) in ctx.unverified
     ctx.unverified.clear()
     if isinstance(value, MIFunction):
-        check_mir(value, where)
+        check_mir(value, where, final_register_classes=final_register_classes)
 
 
 def verify_before_printing(
