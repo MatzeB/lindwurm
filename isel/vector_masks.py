@@ -55,6 +55,7 @@ Function-level layout queries require an owning MIR module.
 
 from __future__ import annotations
 
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 
 from ir.ir import (
@@ -133,11 +134,14 @@ class MaskTarget:
         None where the chunks of `movmsk()` take them."""
         return None
 
-    def from_bits(self, typ: VectorType) -> tuple[str, int] | None:
+    def from_bits(
+        self, typ: VectorType, read: AbstractSet[int]
+    ) -> tuple[str, int] | None:
         """An intrinsic that makes the lanes of a mask of type `typ`
         (`<N x i1>`) from the bits of an `iN`, lane 0 from bit 0, and the
-        lane width it makes them at; None where a mask made so stays
-        `<N x i1>`."""
+        lane width it makes them at, one of `read` where the target can;
+        None where a mask made so stays `<N x i1>`. Whether there is one
+        does not depend on `read`."""
         return None
 
     def mask_argument(self, call: Operation) -> tuple[int, int] | None:
@@ -241,18 +245,40 @@ def _makes_mask(ctx: _Context, operation: Operation) -> bool:
     if name is ops.I_InsertElement:
         return g.int_constant(g.data_inputs(operation)[2]) is not None
     if name is ops.I_BitCast:
-        return _bits_width(ctx, operation) is not None
+        return _bits_width(ctx, operation, frozenset()) is not None
     return False
 
 
-def _bits_width(ctx: _Context, operation: Operation) -> int | None:
+def _bits_width(
+    ctx: _Context, operation: Operation, read: AbstractSet[int]
+) -> int | None:
     """The lane width at which the target makes the mask a `bitcast` of an
-    `iN` defines (`MaskTarget.from_bits()`), None if it does not."""
+    `iN` defines, whose group is read at the widths `read`
+    (`MaskTarget.from_bits()`), None if it does not."""
     source = g.value_type(operation.operands[0].value)
     if not isinstance(source, IntegerType):
         return None
-    made = ctx.target.from_bits(g.value_type(operation.results[0]))  # ty: ignore[invalid-argument-type]
+    typ = g.value_type(operation.results[0])
+    assert isinstance(typ, VectorType)
+    made = ctx.target.from_bits(typ, read)
     return made[1] if made is not None else None
+
+
+def _read_widths(ctx: _Context, value: Value, members: AbstractSet[Value]) -> set[int]:
+    """The lane widths at which the readers of mask `value` that make no
+    mask of `members` take it."""
+    widths: set[int] = set()
+    for use in value.uses:
+        if isinstance(use, BlockEdgeOperand):
+            continue
+        assert isinstance(use, OpOperand)
+        user = use.owner
+        if any(result in members for result in user.results):
+            continue
+        width = _read_width(ctx, user)
+        if width is not None:
+            widths.add(width)
+    return widths
 
 
 def _reads_mask(ctx: _Context, operation: Operation, value: Value) -> bool:
@@ -446,6 +472,8 @@ def _widths(ctx: _Context, group: list[Value]) -> None:
     """The lane width of each mask: its compare's, a truncated vector's, or
     that of the first mask it is made from."""
     pending = list(group)
+    members = set(group)
+    read = {width for value in group for width in _read_widths(ctx, value, members)}
     for value in group:
         owner = value.owner
         if isinstance(owner, Operation):
@@ -460,7 +488,7 @@ def _widths(ctx: _Context, group: list[Value]) -> None:
                 assert bits is not None
                 ctx.width[value] = bits
             elif owner.name is ops.I_BitCast:
-                width = _bits_width(ctx, owner)
+                width = _bits_width(ctx, owner, read)
                 assert width is not None
                 ctx.width[value] = width
     changed = True
@@ -545,20 +573,7 @@ def _settle_widths(ctx: _Context, group: list[Value]) -> None:
             passed = [operand.value for operand in owner.operands]
         sources[value] = list(dict.fromkeys(v for v in passed if v in members))
     # The widths at which readers that make no mask take each mask.
-    taken: dict[Value, set[int]] = {}
-    for value in group:
-        widths: set[int] = set()
-        for use in value.uses:
-            if isinstance(use, BlockEdgeOperand):
-                continue
-            assert isinstance(use, OpOperand)
-            user = use.owner
-            if any(result in members for result in user.results):
-                continue
-            width = _read_width(ctx, user)
-            if width is not None:
-                widths.add(width)
-        taken[value] = widths
+    taken = {value: _read_widths(ctx, value, members) for value in group}
     candidates = sorted({ctx.width[value] for value in group}.union(*taken.values()))
     if len(candidates) < 2:
         return
@@ -785,8 +800,8 @@ def _make(ctx: _Context, value: Value) -> None:
             MIOperationProperties() if name is ops.I_Freeze else BinOpProperties(),
         )
     elif name is ops.I_BitCast:
-        made = ctx.target.from_bits(typ)
-        assert made is not None
+        made = ctx.target.from_bits(typ, {width})
+        assert made is not None and made[1] == width
         ctx.new[value] = _call(owner.block, made[0], mask_type.llvm_type, [inputs[0]])
     elif name is ops.I_Select:
         c, a, b = (_mask(ctx, owner.block, v, width) for v in inputs)
@@ -1281,6 +1296,38 @@ def _constant_mask_arguments(ctx: _Context) -> bool:
             if lanes is not None:
                 set_mask_argument(call, index, _integer_constant(block, lanes, bits))
                 changed = True
+    return changed
+
+
+def extend_mask_arguments(function: MIFunction, target: MaskTarget) -> bool:
+    """After `lower_vector_masks()`, give the target calls of
+    `MaskTarget.mask_argument()` whose mask stayed `<N x i1>`, one that a
+    function or a load returns or whose lanes a scalar choice selects, its
+    sign extension: the target has no other form for them, and vector
+    legalization extends the mask lane by lane."""
+    changed = False
+    for block in function:
+        for call in list(block.operations):
+            if call.name is not ops.I_BuiltinCall:
+                continue
+            reader = target.mask_argument(call)
+            if reader is None:
+                continue
+            index, bits = reader
+            mask = g.call_arguments(call)[index]
+            if not _is_mask(mask):
+                continue
+            typ = g.value_type(mask)
+            assert isinstance(typ, VectorType)
+            extended = build_value(
+                block,
+                ops.I_SExt,
+                _integer_vector(bits, typ.num_elements),
+                [mask],
+                CastProperties(),
+            )
+            set_mask_argument(call, index, extended)
+            changed = True
     return changed
 
 

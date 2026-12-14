@@ -264,6 +264,62 @@ def test_target_intrinsic_on_an_illegal_type() -> None:
         _legalize(source, function)
 
 
+_AVX512 = "+avx512f,+avx512bw,+avx512dq,+avx512vl"
+
+
+@pytest.mark.parametrize(
+    ("typ", "name", "features", "attributes", "message"),
+    [
+        (
+            "<8 x i32>",
+            "v8i32",
+            "+avx512f,+avx512bw",
+            "",
+            "compress.v8i32 needs the avx512dq, avx512vl target features",
+        ),
+        (
+            "<32 x i8>",
+            "v32i8",
+            _AVX512,
+            "",
+            "compress.v32i8 needs the avx512vbmi2 target features",
+        ),
+        (
+            "<8 x double>",
+            "v8f64",
+            _AVX512,
+            '"min-legal-vector-width"="256" "prefer-vector-width"="256"',
+            "compress.v8f64 needs ZMM registers",
+        ),
+        (
+            "<3 x i32>",
+            "v3i32",
+            _AVX512,
+            "",
+            "X86 has no instruction for llvm.x86.avx512.mask.compress.v3i32",
+        ),
+    ],
+)
+def test_compress_without_an_instruction(
+    typ: str, name: str, features: str, attributes: str, message: str
+) -> None:
+    lanes = typ[1:].split()[0]
+    source, function = _transfer(f"""
+        declare {typ} @llvm.x86.avx512.mask.compress.{name}(
+            {typ}, {typ}, <{lanes} x i1>)
+        define void @f(ptr %p, <{lanes} x i1> %m)
+            "target-cpu"="haswell" "target-features"="{features}" {attributes} {{
+            %v = load {typ}, ptr %p
+            %r = call {typ} @llvm.x86.avx512.mask.compress.{name}(
+                {typ} %v, {typ} zeroinitializer, <{lanes} x i1> %m)
+            store {typ} %r, ptr %p
+            ret void
+        }}
+    """)
+    with pytest.raises(ValueError, match=message):
+        _legalize(source, function)
+
+
 def test_scalar_fallback_does_not_hide_missing_features() -> None:
     source, function = _transfer("""
         define i16 @f(ptr %p) "target-features"="-sse2" {

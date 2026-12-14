@@ -146,6 +146,11 @@ class X86Policy:
     high_multiply_division: bool = False
     # Lower shift/add factors on serial multiply/xorshift loop chains.
     split_serial_multiply: bool = False
+    # A compressing store as `vpcompress*` into a register and a masked store
+    # of the lanes it filled, where the form with a memory destination is
+    # microcoded (tuning CPUs in _COMPRESS_THROUGH_REGISTER_CPUS) and BMI2
+    # makes the second mask with one `pext`; not for size.
+    compress_through_register: bool = False
     # Extend a ZMM register's lanes to four or eight times their width from
     # an XMM register in two steps, the first into a YMM register (`vpmovzxbw`
     # and `vpmovzxwd` for `vpmovzxbd`), where the one 512-bit extension from
@@ -669,6 +674,13 @@ _REGISTER_CALL_TARGET_CPUS = frozenset(
 # (`widen_through_ymm`). LLVM uses the one instruction.
 _WIDEN_THROUGH_YMM_CPUS = frozenset({"znver5"})
 
+# Tuning CPUs on which `vpcompress*` and `vcompressp*` with a memory
+# destination are microcoded and take well over a hundred cycles, where the
+# register forms take a few: Zen 4 (`compress_through_register`). Zen 5's
+# memory form is quicker than the register form and a masked store. LLVM
+# uses the memory form for every CPU.
+_COMPRESS_THROUGH_REGISTER_CPUS = frozenset({"znver4"})
+
 
 DEFAULT_POLICY = X86Policy()
 
@@ -1044,6 +1056,9 @@ def policy_from_attributes(
         and tune_cpu in _HIGH_MULTIPLY_DIVISION_CPUS
         and X86Feature.FeatureBMI2 in features,
         split_serial_multiply=not optimize_for_size and tune_cpu == "znver5",
+        compress_through_register=not optimize_for_size
+        and tune_cpu in _COMPRESS_THROUGH_REGISTER_CPUS
+        and X86Feature.FeatureBMI2 in features,
         widen_through_ymm=not optimize_for_size and tune_cpu in _WIDEN_THROUGH_YMM_CPUS,
         fold_call_target_loads=optimize_for_size
         or tune_cpu not in _REGISTER_CALL_TARGET_CPUS,

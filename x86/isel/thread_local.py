@@ -184,6 +184,28 @@ def _lower_thread_local(
     return True
 
 
+# Newer versions of LLVM name the type of the pointer, older ones do not.
+_THREAD_POINTER_INTRINSICS = ("llvm.thread.pointer", "llvm.thread.pointer.p0")
+
+
+def _lower_thread_pointer(
+    _ctx: RewriteContext, operation: Operation, policy: X86Policy
+) -> bool:
+    if policy.object_format is not ObjectFormat.ELF:
+        raise ValueError(f"No thread pointer for {policy.object_format}")
+    replace_pure(operation, _thread_pointer(operation, policy))
+    return True
+
+
+def thread_pointer_rule(policy: X86Policy) -> RewriteRule[RewriteContext]:
+    """The rule making `llvm.thread.pointer` the thread pointer that the
+    access sequences start from, which addresses fold into `%fs:` alike."""
+    return RewriteRule(
+        partial(_lower_thread_pointer, policy=policy),
+        callees=_THREAD_POINTER_INTRINSICS,
+    )
+
+
 def thread_local_rule(policy: X86Policy) -> RewriteRule[RewriteContext]:
     """The rule replacing each thread-local address by its access sequence,
     for one function: it keeps the symbol that names the function's

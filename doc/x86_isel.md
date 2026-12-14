@@ -1461,7 +1461,8 @@ symbolic displacement (`x@TPOFF`, `x@DTPOFF`), and the thread pointer is the
 `%fs` segment, as LLVM's `matchLoadInAddress()` folds the load of `%fs:0`.
 That relies on `%fs:0` holding the thread pointer itself, which LLVM assumes
 for glibc, Android and Fuchsia only (`X86Policy.thread_pointer_segment`);
-elsewhere the thread pointer stays a register. A LEA ignores segments, so
+elsewhere the thread pointer stays a register. `llvm.thread.pointer` is the
+same value and folds alike (`thread_pointer_rule()`). A LEA ignores segments, so
 `_isel_address()` matches with `segment=False`, and `AddressProperties`
 carries the segment for every pass that copies an address.
 

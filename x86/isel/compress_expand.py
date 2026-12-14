@@ -30,9 +30,11 @@ from ir.ir import Operation, Value
 from isel import matchers as g
 from isel.generic_ops import BuiltinCallProperties, I_BuiltinCall
 from llvm_ir.types import PointerType, VectorType
-from x86.gen.features import X86Feature
+from mir.mifunction import MIFunction
+from x86.gen.features import FEATURE_NAMES, X86Feature
+from x86.policy import X86Policy
 
-from .vector import element_bits, vector_bits
+from .vector import element_bits, vector_bits, zmm_registers
 
 _REGISTER_FORMS = {
     "llvm.x86.avx512.mask.compress.": False,
@@ -86,26 +88,57 @@ def compress_expand(call: Operation) -> CompressExpand | None:
     return None
 
 
-def compress_expand_legal(parts: CompressExpand, features: X86Feature) -> bool:
-    """Whether the target has the instruction for `parts`, and the mask
-    register moves its mask needs: `kmovq` and `vpmov*2m` of BW, those of
-    dword and qword lanes also DQ (`_zmm_mask_lanes()` in
-    x86/isel/vector_legalize.py)."""
+def _needed_features(parts: CompressExpand) -> X86Feature | None:
+    """The features of the instruction for `parts` and of the mask register
+    moves its mask needs: `kmovq` and `vpmov*2m` of BW, those of dword and
+    qword lanes also DQ (`_zmm_mask_lanes()` in x86/isel/vector_legalize.py).
+    None where no CPU has it."""
     typ = parts.typ
     if isinstance(typ.element_type, PointerType) or typ.scalable:
-        return False
+        return None
     try:
         width = element_bits(typ)
     except ValueError:
-        return False
-    bits = vector_bits(typ)
+        return None
+    bits = width * typ.num_elements
     if bits not in (128, 256, 512):
-        return False
+        return None
     needed = X86Feature.FeatureAVX512 | X86Feature.FeatureBWI
-    if width < 32:
-        needed |= X86Feature.FeatureVBMI2
-    else:
-        needed |= X86Feature.FeatureDQI
+    needed |= X86Feature.FeatureVBMI2 if width < 32 else X86Feature.FeatureDQI
     if bits < 512:
         needed |= X86Feature.FeatureVLX
-    return needed in features
+    return needed
+
+
+def compress_expand_legal(parts: CompressExpand, features: X86Feature) -> bool:
+    """Whether the target has the instruction for `parts`, and the mask
+    register moves its mask needs."""
+    needed = _needed_features(parts)
+    return needed is not None and needed in features
+
+
+def require_compress_expand(function: MIFunction, policy: X86Policy) -> None:
+    """Refuse the compress and expand calls that selection has no
+    instruction for: nothing takes them apart. Those of 512 bits also need
+    ZMM registers, which a function that prefers 256 bits has only where
+    its `min-legal-vector-width` asks for them; LLVM stops there too."""
+    for block in function:
+        for operation in block:
+            parts = compress_expand(operation)
+            if parts is None:
+                continue
+            name = operation.props(BuiltinCallProperties).callee_name
+            needed = _needed_features(parts)
+            if needed is None:
+                raise ValueError(f"X86 has no instruction for {name}")
+            if needed not in policy.features:
+                missing = needed & ~policy.features
+                names = sorted(
+                    name for name, member in FEATURE_NAMES.items() if member in missing
+                )
+                raise ValueError(f"{name} needs the {', '.join(names)} target features")
+            if vector_bits(parts.typ) == 512 and not zmm_registers(policy):
+                raise ValueError(
+                    f"{name} needs ZMM registers in a function of a "
+                    "min-legal-vector-width above 256"
+                )

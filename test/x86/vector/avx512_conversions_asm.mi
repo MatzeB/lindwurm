@@ -113,8 +113,7 @@ func @cvtpd2udq512 {
 // 	kmovb	%ecx, %k0
 // 	vmovups	(%rdx), %ymm0
 // 	vcvttpd2udq	(%rsi), %ymm1
-// 	vpmovm2q	%k0, %zmm2
-// 	vpmovqd	%zmm2, %ymm2
+// 	vpmovm2d	%k0, %ymm2
 // 	vandnps	%ymm0, %ymm2, %ymm0
 // 	vpternlogd	$234, %ymm0, %ymm2, %ymm1
 // 	vmovups	%ymm1, (%rdi)
@@ -158,10 +157,9 @@ func @rcp14 {
 // 	.cfi_startproc
 // 	kmovb	%edi, %k0
 // 	vrcp14ps	%xmm0, %xmm0
-// 	vpmovm2q	%k0, %zmm2
-// 	vextracti64x4	$0, %zmm2, %ymm2
-// 	vpmovqd	%ymm2, %xmm2
+// 	vpmovm2d	%k0, %ymm2
 // 	vandnps	%xmm1, %xmm2, %xmm1
+// 	vextracti128	$0, %ymm2, %xmm2
 // 	vpternlogd	$234, %xmm1, %xmm2, %xmm0
 // 	vzeroupper
 // 	retq
@@ -203,10 +201,7 @@ func @compress256 {
 // ```output
 // compress256:
 // 	.cfi_startproc
-// 	kmovb	%edi, %k0
-// 	vpmovm2q	%k0, %zmm2
-// 	vextracti64x4	$0, %zmm2, %ymm2
-// 	vpmovq2m	%ymm2, %k1
+// 	kmovb	%edi, %k1
 // 	vpcompressq	%ymm0, %ymm1 {%k1}
 // 	vmovaps	%ymm1, %ymm0
 // 	retq

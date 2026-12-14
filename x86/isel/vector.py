@@ -296,21 +296,21 @@ MASK_BITS: dict[str, tuple[int, int]] = {
     "llvm.x86.avx512.cvtb2mask.512": (8, 64),
 }
 
-# Their inverses, `kmov` into a mask register and `vpmovm2*`: a 512-bit
-# vector of integer lanes from the bits of an integer, lane 0 from bit 0,
-# by name: the lane width and the integer they take. Mask lowering takes
-# them for a mask that is a `bitcast` of an integer where ZMM registers may
-# be used (`X86MaskTarget.from_bits()`); a mask register that selection
-# needs of one is the `kmov` alone (`_mask_register()` in
+_LANE_BITS = {"b": 8, "w": 16, "d": 32, "q": 64}
+
+# Their inverses, `kmov` into a mask register and `vpmovm2*`: a vector of
+# integer lanes from the bits of an integer, lane 0 from bit 0, by name: the
+# lane width and the lanes, which are the bits of the integer they take. For
+# example `llvm.x86.avx512.cvtmask2d.256(i8)` makes an `<8 x i32>`. Those of
+# 128 and 256 bits need VL. Mask lowering takes them for a mask that is a
+# `bitcast` of an integer (`X86MaskTarget.from_bits()`); a mask register
+# that selection needs of one is the `kmov` alone (`_mask_register()` in
 # x86/isel/_isel_vectors.py).
 MASK_LANES: dict[str, tuple[int, int]] = {
-    "llvm.x86.avx512.cvtmask2q.512": (64, 8),
-    "llvm.x86.avx512.cvtmask2d.512": (32, 16),
-    "llvm.x86.avx512.cvtmask2w.512": (16, 32),
-    "llvm.x86.avx512.cvtmask2b.512": (8, 64),
+    f"llvm.x86.avx512.cvtmask2{letter}.{bits}": (width, bits // width)
+    for bits in (512, 256, 128)
+    for letter, width in _LANE_BITS.items()
 }
-
-_LANE_BITS = {"b": 8, "w": 16, "d": 32, "q": 64}
 
 # The masked truncating stores of 512-bit vectors by name: the lane width
 # of the data, the width each lane is stored with and the saturation of

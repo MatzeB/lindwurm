@@ -47,6 +47,7 @@ from llvm_ir.types import (
     VectorType,
     typ_double,
     typ_float,
+    typ_i1,
 )
 from mir.mioperation import (
     MIOperandSpec,
@@ -2559,27 +2560,44 @@ _MASK_PACK = {
 }
 
 
+_MASK_UNPACK = {
+    (8, 128): ins.I_VPMOVM2BZ128rk,
+    (8, 256): ins.I_VPMOVM2BZ256rk,
+    (8, 512): ins.I_VPMOVM2BZrk,
+    (16, 128): ins.I_VPMOVM2WZ128rk,
+    (16, 256): ins.I_VPMOVM2WZ256rk,
+    (16, 512): ins.I_VPMOVM2WZrk,
+    (32, 128): ins.I_VPMOVM2DZ128rk,
+    (32, 256): ins.I_VPMOVM2DZ256rk,
+    (32, 512): ins.I_VPMOVM2DZrk,
+    (64, 128): ins.I_VPMOVM2QZ128rk,
+    (64, 256): ins.I_VPMOVM2QZ256rk,
+    (64, 512): ins.I_VPMOVM2QZrk,
+}
+
+
 def _mask_register(ctx: X86ISel, block: Block, value: Value) -> Value:
     """The mask register with the sign bit of each lane of the
     vector `value`: that of the compare whose mask `value` is, made in the
     mask register directly, a constant's bits through a general register
-    (`kmov`), the integer's of lanes made of one (`MASK_LANES`, truncated
-    or not), else `vpmov*2m` of it."""
+    (`kmov`), the integer's of lanes made of one (`MASK_LANES`, of the same
+    or another lane width), else `vpmov*2m` of it."""
     source = value
     while g.matches(source, generic_ops.I_BitCast):
         source = g.data_inputs(g.operation(source))[0]
     lanes = source
-    while g.matches(lanes, generic_ops.I_Trunc):
-        # Lanes of all ones or zeros keep their sign bit when truncated.
-        lanes = g.data_inputs(g.operation(lanes))[0]
+    while (same := _same_mask_lanes(lanes)) is not None:
+        lanes = same
     typ, source_type = g.value_type(value), g.value_type(source)
     assert isinstance(typ, VectorType) and isinstance(source_type, VectorType)
     size = vector_bits(typ)
     if (
-        g.matches(lanes, generic_ops.I_BuiltinCall)
+        size >= 128
+        and g.matches(lanes, generic_ops.I_BuiltinCall)
         and g.operation(lanes).props(BuiltinCallProperties).callee_name in MASK_LANES
     ):
-        # The integer's bits are the mask register's.
+        # The integer's bits are the mask register's; an instruction ignores
+        # those above its vector's lanes.
         return _bits_into_mask(ctx, block, g.operation(lanes))
     if (bits := _constant_mask_bits(value)) is not None:
         lanes = typ.num_elements
@@ -2610,6 +2628,32 @@ def _mask_register(ctx: X86ISel, block: Block, value: Value) -> Value:
     return isel._register_move(
         ctx, block, _MASK_PACK[element_bits(typ), max(128, size)], value
     )
+
+
+def _same_mask_lanes(value: Value) -> Value | None:
+    """The mask whose lanes `value`, a mask of integer lanes of all ones or
+    zeros, has from lane 0 on, at another width or as the low lanes of it."""
+    if g.matches(value, generic_ops.I_Trunc, generic_ops.I_SExt):
+        source = g.data_inputs(g.operation(value))[0]
+        typ = g.value_type(source)
+        # The extension of a compare's `<N x i1>` is the mask itself.
+        return (
+            source
+            if isinstance(typ, VectorType) and typ.element_type != typ_i1
+            else None
+        )
+    if g.matches(value, generic_ops.I_ShuffleVector):
+        order = g.vector_mask(value)
+        source = g.data_inputs(g.operation(value))[0]
+        typ = g.value_type(source)
+        assert isinstance(typ, VectorType)
+        if (
+            order is not None
+            and len(order) <= typ.num_elements
+            and all(lane is None or lane == i for i, lane in enumerate(order))
+        ):
+            return source
+    return None
 
 
 def _constant_mask_bits(value: Value) -> int | None:
@@ -2645,27 +2689,20 @@ def _mask_bits(ctx: X86ISel, block: Block, call: Operation) -> Value:
 def _mask_lanes(ctx: X86ISel, block: Block, call: Operation) -> Value:
     """`MASK_LANES`: `kmov` of the integer into a mask register,
     `vpmovm2*` of that."""
-    name = call.props(BuiltinCallProperties).callee_name
-    width, _bits = MASK_LANES[name]
+    width, lanes = MASK_LANES[call.props(BuiltinCallProperties).callee_name]
     mask = _bits_into_mask(ctx, block, call)
-    op = {
-        8: ins.I_VPMOVM2BZrk,
-        16: ins.I_VPMOVM2WZrk,
-        32: ins.I_VPMOVM2DZrk,
-        64: ins.I_VPMOVM2QZrk,
-    }[width]
-    return isel._register_move(ctx, block, op, mask)
+    return isel._register_move(ctx, block, _MASK_UNPACK[width, width * lanes], mask)
 
 
 def _bits_into_mask(ctx: X86ISel, block: Block, call: Operation) -> Value:
     """The mask register with the bits of the integer of `MASK_LANES` call
     `call`: `kmov` from a general register, which scalar legalization made
-    32 bits wide for an i8 or i16."""
+    32 bits wide for an integer of fewer."""
     _width, bits = MASK_LANES[call.props(BuiltinCallProperties).callee_name]
     (source,) = g.call_arguments(call)
-    move = {8: ins.I_KMOVBkr, 16: ins.I_KMOVWkr, 32: ins.I_KMOVDkr, 64: ins.I_KMOVQkr}[
-        bits
-    ]
+    move = {16: ins.I_KMOVWkr, 32: ins.I_KMOVDkr, 64: ins.I_KMOVQkr}.get(
+        bits, ins.I_KMOVBkr
+    )
     return isel._register_move(ctx, block, move, source)
 
 
@@ -4751,6 +4788,74 @@ def _masked_memory_evex(
     return state, add_reg_res(operation, op.RES_dst)
 
 
+def _compress_op(typ: VectorType, kind: str, suffix: str) -> MIOperationName:
+    """The `COMPRESS` or `EXPAND` instruction for vectors of `typ`."""
+    stem = _COMPRESS_EXPAND_STEMS[
+        element_bits(typ), isinstance(typ.element_type, IntegerType)
+    ]
+    width = {128: "Z128", 256: "Z256", 512: "Z"}[vector_bits(typ)]
+    return getattr(ins, f"I_{stem.format(kind)}{width}{suffix}")
+
+
+# The stores under a mask register that `_MASKED_EVEX_MOVES` leaves to AVX's
+# `vmaskmov*`, whose mask is a vector.
+_FILLED_LANE_STORES: dict[tuple[int, int], MIOperationName] = {
+    (32, 128): ins.I_VMOVUPSZ128mrk,
+    (64, 128): ins.I_VMOVUPDZ128mrk,
+    (32, 256): ins.I_VMOVUPSZ256mrk,
+    (64, 256): ins.I_VMOVUPDZ256mrk,
+}
+
+
+def _compress_then_store(
+    ctx: X86ISel, block: Block, call: Operation, parts: CompressExpand, mask: Value
+) -> Value:
+    """A compressing store as the register form and a store of the lanes it
+    filled (`X86Policy.compress_through_register`): `pext` of the mask's bits
+    by themselves gives as many low bits as the mask has active lanes, and
+    the store under those leaves the memory behind them alone."""
+    assert parts.data is not None and parts.pointer is not None
+    typ = parts.typ
+    lanes = typ.num_elements
+    op = _compress_op(typ, "COMPRESS", "rrkz")
+    compress = new_mi_operation(op, block)
+    add_reg_op(compress, op.OP_mask, mask)
+    isel._isel_reg_op(ctx, compress, op.OP_src1, parts.data)
+    packed = add_reg_res(compress, op.RES_dst)
+    out, into, extract = {
+        16: (ins.I_KMOVWrk, ins.I_KMOVWkr, ins.I_PEXT32rr),
+        32: (ins.I_KMOVDrk, ins.I_KMOVDkr, ins.I_PEXT32rr),
+        64: (ins.I_KMOVQrk, ins.I_KMOVQkr, ins.I_PEXT64rr),
+    }.get(lanes, (ins.I_KMOVBrk, ins.I_KMOVBkr, ins.I_PEXT32rr))
+    bits = isel._register_move(ctx, block, out, mask)
+    if lanes < 8:
+        # The mask register may have bits above the vector's lanes.
+        low = new_mi_operation(
+            ins.I_AND32ri, block, ins.I_AND32ri.properties_type(src2=(1 << lanes) - 1)
+        )
+        add_reg_op(low, ins.I_AND32ri.OP_src1, bits)
+        bits = add_reg_res(low, ins.I_AND32ri.RES_dst)
+        add_reg_res(low, ins.I_AND32ri.RES_EFLAGS)
+    count = new_mi_operation(extract, block)
+    add_reg_op(count, extract.OP_src1, bits)
+    add_reg_op(count, extract.OP_src2, bits)
+    filled = isel._register_move(ctx, block, into, add_reg_res(count, extract.RES_dst))
+    address = match_address(
+        parts.pointer, ctx.data_layout, protected=ctx.protected_addresses
+    )
+    op = _FILLED_LANE_STORES.get((element_bits(typ), vector_bits(typ)))
+    if op is None:
+        op, _, _ = _MASKED_EVEX_MOVES[element_bits(typ), vector_bits(typ)]
+    store = new_mi_operation(op, block)
+    isel._isel_state_op(ctx, store, op.OP_state, isel._state_input(ctx, call))
+    add_reg_op(store, op.OP_mask, filled)
+    add_reg_op(store, op.OP_src, packed)
+    isel._isel_address_op(ctx, store, op.OP_dst, address)
+    state = add_state_res(store, op.RES_state)
+    isel_map_state(ctx, call, state)
+    return state
+
+
 def select_compress_expand(
     ctx: X86ISel, call: Operation, parts: CompressExpand
 ) -> tuple[Value | None, Value | None]:
@@ -4760,17 +4865,15 @@ def select_compress_expand(
     store, an expanding load. The state after a memory form, and the
     result of one that has one."""
     typ = parts.typ
-    if not compress_expand_legal(parts, ctx.policy.features):
-        raise ValueError(
-            f"Unsupported compress or expand of {typ}: "
-            "needs AVX-512 (VBMI2 for bytes and words, VL below 512 bits)"
-        )
+    assert compress_expand_legal(parts, ctx.policy.features)
     block = isel_parent(ctx, call)
     register = _mask_register(ctx, block, parts.mask)
-    stem = _COMPRESS_EXPAND_STEMS[
-        element_bits(typ), isinstance(typ.element_type, IntegerType)
-    ]
-    width = {128: "Z128", 256: "Z256", 512: "Z"}[vector_bits(typ)]
+    if (
+        parts.pointer is not None
+        and not parts.expand
+        and ctx.policy.compress_through_register
+    ):
+        return _compress_then_store(ctx, block, call, parts, register), None
     kind = "EXPAND" if parts.expand else "COMPRESS"
     memory = parts.pointer is not None
     zeroed = parts.passthru is not None and (
@@ -4786,7 +4889,7 @@ def select_compress_expand(
         suffix = "mrk"
     else:
         suffix = ("rm" if memory else "rr") + ("kz" if zeroed else "k")
-    op = getattr(ins, f"I_{stem.format(kind)}{width}{suffix}")
+    op = _compress_op(typ, kind, suffix)
     operation = new_mi_operation(op, block)
     state = None
     if memory:

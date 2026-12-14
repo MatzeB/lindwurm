@@ -6,8 +6,10 @@ Function-level layout queries require an owning MIR module.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import replace
 from functools import partial
+from math import prod
 from typing import cast
 
 from ir.ir import Block, Operand, Operation, OpOperand, Value
@@ -61,7 +63,7 @@ from isel.vector_legalize import (
     rejects,
     vector_components,
 )
-from isel.vector_masks import MaskTarget, lower_vector_masks
+from isel.vector_masks import MaskTarget, extend_mask_arguments, lower_vector_masks
 from isel.vector_saturation import saturating_kind
 from isel.wide_integers import lower_wide_integer_bitcasts
 from llvm_ir.constants import (
@@ -94,7 +96,11 @@ from x86.gen.features import X86Feature
 from x86.instruction_lists import ROUNDING_IMMEDIATES
 from x86.isel._isel_gather import gather_zmm_legal
 from x86.isel.byte_shuffles import byte_shuffle_rule
-from x86.isel.compress_expand import compress_expand, compress_expand_legal
+from x86.isel.compress_expand import (
+    compress_expand,
+    compress_expand_legal,
+    require_compress_expand,
+)
 from x86.isel.half_conversions import x86_half_conversions
 from x86.isel.integer_minmax import (
     abs_opcode,
@@ -383,6 +389,9 @@ def compare_width(operation: Operation, features: X86Feature) -> int | None:
     return bits
 
 
+_VL = X86Feature.FeatureAVX512 | X86Feature.FeatureVLX
+
+
 class X86MaskTarget(MaskTarget):
     __slots__ = ("policy",)
 
@@ -395,19 +404,26 @@ class X86MaskTarget(MaskTarget):
     def movmsk(self, width: int) -> tuple[str, VectorType] | None:
         return _MOVMSKS.get(width)
 
-    def from_bits(self, typ: VectorType) -> tuple[str, int] | None:
-        """`kmov` and `vpmovm2*` (`MASK_LANES`) for a mask of 512 bits'
-        lanes where ZMM registers may be used: its graph decides that only
-        later, and `narrow_target_intrinsics()` expands it where it does not
-        take them (`_narrow_mask_lanes()`)."""
-        if not zmm_registers(self.policy):
-            return None
-        for name, (width, bits) in MASK_LANES.items():
-            if bits == typ.num_elements and _zmm_mask_lanes(
-                width, self.policy.features
-            ):
-                return name, width
-        return None
+    def from_bits(
+        self, typ: VectorType, read: AbstractSet[int]
+    ) -> tuple[str, int] | None:
+        """`kmov` and `vpmovm2*` (`MASK_LANES`), of 512 bits where ZMM
+        registers may be used, of 128 and 256 with VL: the widest whose
+        lanes a reader takes, as a mask register of it serves the readers of
+        narrower lanes too, else the widest. Its graph decides only later
+        which registers it has, and `narrow_target_intrinsics()` expands it
+        where they are too narrow (`_narrow_mask_lanes()`)."""
+        features = self.policy.features
+        widest = 512 if zmm_registers(self.policy) else 256
+        made = [
+            (name, width)
+            for name, (width, lanes) in MASK_LANES.items()
+            if lanes == typ.num_elements
+            and width * lanes <= widest
+            and (width * lanes == 512 or _VL in features)
+            and _zmm_mask_lanes(width, features)
+        ]
+        return next((m for m in made if m[1] in read), made[0] if made else None)
 
     def mask_argument(self, call: Operation) -> tuple[int, int] | None:
         """Compress and expand (x86/isel/compress_expand.py) read their
@@ -1056,7 +1072,8 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
         if target in MASK_BITS:
             return _zmm_mask_lanes(MASK_BITS[target][0], features)
         if target in MASK_LANES:
-            return _zmm_mask_lanes(MASK_LANES[target][0], features)
+            width, lanes = MASK_LANES[target]
+            return width * lanes == 512 and _zmm_mask_lanes(width, features)
         if target in TRUNCATING_STORES:
             return TRUNCATING_STORES[target][0] != 16 or has_bw
         if target in CARRYLESS_MULTIPLY:
@@ -1806,7 +1823,7 @@ def _component_policy(
     for operation in component:
         for typ in _vector_types(operation):
             bits = element_bits(typ) * typ.num_elements
-            if bits % 512 and not _legal_bits(bits, ymm=True):
+            if bits % 512 and not _legal_bits(bits, ymm=True) and not required:
                 return chosen
         widest = _widest_bits(operation)
         if widest >= 512:
@@ -1968,7 +1985,7 @@ def narrow_target_intrinsics(
             elif name in MASK_BITS and widest < 16:
                 _narrow_mask_bits(operation)
                 changed = True
-            elif name in MASK_LANES and widest < 16:
+            elif name in MASK_LANES and widest * 32 < prod(MASK_LANES[name]):
                 _narrow_mask_lanes(operation)
                 changed = True
             elif name in WIDE_INTRINSICS and widest < 16:
@@ -2046,16 +2063,19 @@ def _chunk_bits(block: Block, mask: Value, width: int, first: int) -> Value:
 
 def _narrow_mask_lanes(operation: Operation) -> None:
     """The lanes of a mask from the bits of an integer (`MASK_LANES`) for a
-    graph without ZMM pieces, as LLVM expands a `bitcast` to `<N x i1>`
-    without mask registers: the integer's bytes spread over the lanes, byte
-    `i / 8` in lane `i`, each lane's bit `i % 8` tested by an `and` and a
-    compare, which is extended to the lane width."""
+    graph whose pieces are narrower, as LLVM expands a `bitcast` to `<N x
+    i1>` without mask registers: the integer's bytes spread over the lanes,
+    byte `i / 8` in lane `i`, each lane's bit `i % 8` tested by an `and` and
+    a compare, which is extended to the lane width. An integer of up to 16
+    bits is extended first: no register holds a vector of its bytes."""
     block = operation.block
     function = function_of(operation)
     width, lanes = MASK_LANES[operation.props(BuiltinCallProperties).callee_name]
     (source,) = g.call_arguments(operation)
     i8, i32 = IntegerType(8), IntegerType(32)
-    byte_vector = VectorType(i8, lanes // 8)
+    if lanes < 32:
+        source = build_value(block, ops.I_ZExt, i32, (source,), CastProperties())
+    byte_vector = VectorType(i8, max(4, lanes // 8))
     lane_bytes = VectorType(i8, lanes)
     bytes_of = build_value(
         block, ops.I_BitCast, byte_vector, (source,), CastProperties()
@@ -2493,8 +2513,9 @@ def legalize_x86_vectors(
     `llvm.round` of vectors with SSE4.1 into a
     packed truncation (`expand_round()`), as do the reductions and min/max
     that the policy expands (`expand_vector_operations()`), then masks
-    become integer lanes; the masked loads and stores the target keeps read
-    them so (`lower_masked_memory_masks()`)."""
+    become integer lanes; compress and expand, and the masked loads and
+    stores the target keeps, read them so (`extend_mask_arguments()`,
+    `lower_masked_memory_masks()`)."""
     ctx = RewriteContext(function)
     expanded = _promote_boundary_masks(function, policy)
     expanded = _run_rules(ctx, R_SPLIT_VOLATILE_AGGREGATE_STORE) or expanded
@@ -2509,6 +2530,7 @@ def legalize_x86_vectors(
         or expanded
     )
     require_vector_features(function, policy)
+    require_compress_expand(function, policy)
     features = policy.features
     expanded = combine_loaded_bytes(function, 32, policy.disambiguation) or expanded
     expanded = (
@@ -2557,11 +2579,13 @@ def legalize_x86_vectors(
     _step_casts(function, vectors)
     _run_rules(ctx, narrow_truncated_arithmetic_rule(features))
     _run_rules(ctx, truncation_shuffle_rule(features))
+    target = X86MaskTarget(policy)
     changed = lower_vector_masks(
         function,
-        X86MaskTarget(policy),
+        target,
         exclude=_lane_bound_masks(function, vectors),
     )
+    changed = extend_mask_arguments(function, target) or changed
     changed = lower_masked_memory_masks(function) or changed
     changed = narrow_target_intrinsics(function, vectors) or changed
     changed = (

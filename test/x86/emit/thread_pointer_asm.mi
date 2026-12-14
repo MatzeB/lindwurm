@@ -1,0 +1,45 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// `llvm.thread.pointer` is the thread pointer of the TLS access sequences:
+// `%fs:0` as a value, the segment in an address, as folly's rseq access
+// computes one.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare ptr @pointer() nounwind
+declare i32 @field() nounwind
+declare ptr @llvm.thread.pointer.p0()
+}
+g = import generic
+func @pointer {
+  attributes nounwind
+  ^entry(%0:state):
+    %r:llvm<ptr>, %1:state = g.builtin_call [callee_name="llvm.thread.pointer.p0", function_type=llvm<"ptr ()">] %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<ptr>):
+}
+// ```output
+// pointer:
+// 	movq	%fs:0, %rax
+// 	retq
+// ```
+func @field {
+  attributes nounwind
+  ^entry(%0:state):
+    %t:llvm<ptr>, %1:state = g.builtin_call [callee_name="llvm.thread.pointer.p0", function_type=llvm<"ptr ()">] %0
+    %a:llvm<i64> = g.ptrtoint %t
+    %2:llvm<i64> = g.iconst [16]
+    %b:llvm<i64> = g.add %a, %2
+    %p:llvm<ptr> = g.inttoptr %b
+    %3:llvm<i64> = g.iconst [4]
+    %f:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %3
+    %r:llvm<i32>, %4:state = g.load %f, %1
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// field:
+// 	movl	%fs:20, %eax
+// 	retq
+// ```

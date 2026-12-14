@@ -185,7 +185,7 @@ from x86.isel.atomic_rewrites import (
 )
 from x86.isel.packed_extracts import R_SHARED_PACKED_SIGNED_EXTRACTS
 from x86.isel.shuffle_rewrites import R_SHARED_YMM_INTERLEAVES
-from x86.isel.thread_local import thread_local_rule
+from x86.isel.thread_local import thread_local_rule, thread_pointer_rule
 from x86.isel.word_rewrites import R_TRUNCATED_FIELD, R_WIDEN_MASKED_RMW
 from x86.policy import X86Policy
 
@@ -2048,6 +2048,7 @@ def x86_rewrites(policy: X86Policy) -> Rewrites[GenericRewriteContext]:
     return rewrites_of(
         *x86_lowering_rules(policy),
         thread_local_rule(policy),
+        thread_pointer_rule(policy),
         R_SHARED_PACKED_SIGNED_EXTRACTS,
         *(
             (R_SHARED_YMM_INTERLEAVES,)

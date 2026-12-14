@@ -1,0 +1,157 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Masks that are the bits of an integer, in graphs of every register width,
+// from fbgemm. Their lanes take the width a reader takes them at, with VL
+// also in XMM and YMM registers, and a reader that takes a mask register
+// reads the `kmov` of the integer.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @remove_zeroes(ptr, ptr) #0
+declare void @remap(ptr, ptr, ptr, i8) #1
+declare void @compress_store_zen5(ptr, <16 x float>, i16) #2
+declare void @compress_store_low_lanes(ptr, <4 x i32>, i8) #1
+declare <16 x i8> @masked_bytes_no_dq(ptr, i16) #3
+declare <8 x i32> @llvm.x86.avx512.mask.compress.v8i32(<8 x i32>, <8 x i32>, <8 x i1>)
+declare <8 x i64> @llvm.masked.load.v8i64.p0(ptr, <8 x i1>, <8 x i64>)
+declare <16 x i8> @llvm.masked.load.v16i8.p0(ptr, <16 x i1>, <16 x i8>)
+declare <8 x i32> @llvm.x86.avx512.mask.gather.qpi.512(<8 x i32>, ptr, <8 x i64>, <8 x i1>, i32)
+declare void @llvm.masked.compressstore.v8f64(<8 x double>, ptr, <8 x i1>)
+declare void @llvm.masked.compressstore.v16f32(<16 x float>, ptr, <16 x i1>)
+declare void @llvm.masked.compressstore.v4i32(<4 x i32>, ptr, <4 x i1>)
+attributes #0 = { nounwind "min-legal-vector-width"="256" "prefer-vector-width"="256" "target-cpu"="haswell" "tune-cpu"="znver4" "target-features"="+avx512bw,+avx512dq,+avx512f,+avx512vl" }
+attributes #1 = { nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "tune-cpu"="znver4" "target-features"="+avx512bw,+avx512dq,+avx512f,+avx512vl" }
+attributes #2 = { nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "tune-cpu"="znver5" "target-features"="+avx512bw,+avx512dq,+avx512f,+avx512vl" }
+attributes #3 = { nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "target-features"="+avx512bw,+avx512f,+avx512vl" }
+}
+g = import generic
+// A function that prefers 256 bits: `vpcompressd` of a YMM register under
+// the integer, where the mask of `<8 x i1>` used to stay without lanes.
+func @remove_zeroes {
+  attributes nounwind "min-legal-vector-width"="256" "prefer-vector-width"="256" "target-cpu"="haswell" "tune-cpu"="znver4" "target-features"="+avx512bw,+avx512dq,+avx512f,+avx512vl"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %v:llvm<<8 x i32>>, %1:state = g.load [align=32] %p, %0
+    %limit:llvm<i8>, %2:state = g.load [align=1] %out, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %5:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %m:llvm<<8 x i1>> = g.icmp [pred=$g.ne] %v, %5
+    %bits:llvm<i8> = g.bitcast %m
+    %both:llvm<i8> = g.and %bits, %limit
+    %mask:llvm<<8 x i1>> = g.bitcast %both
+    %r:llvm<<8 x i32>>, %6:state = g.builtin_call [callee_name="llvm.x86.avx512.mask.compress.v8i32", function_type=llvm<"<8 x i32> (<8 x i32>, <8 x i32>, <8 x i1>)">] %v, %4, %mask, %3
+    %7:state = g.store [align=32] %r, %out, %6
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// remove_zeroes:
+// 	vmovups	(%rdi), %ymm0
+// 	vxorps	%ymm1, %ymm1, %ymm1
+// 	vpcmpeqd	%ymm1, %ymm0, %ymm1
+// 	vmovmskps	%ymm1, %eax
+// 	movzbl	(%rsi), %ecx
+// 	andnl	%ecx, %eax, %eax
+// 	kmovb	%eax, %k1
+// 	vpcompressd	%ymm0, %ymm0 {%k1} {z}
+// 	vmovups	%ymm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// ```
+// Eight dwords gathered by a ZMM register of qword indices, in one graph
+// with the compressing store of qwords: the graph keeps its ZMM pieces.
+// Tuned for Zen 4, the store goes through a register.
+func @remap {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "tune-cpu"="znver4" "target-features"="+avx512bw,+avx512dq,+avx512f,+avx512vl"
+  ^entry(%0:state, %out:llvm<ptr>, %p:llvm<ptr>, %table:llvm<ptr>, %k:llvm<i8>):
+    %mask:llvm<<8 x i1>> = g.bitcast %k
+    %1:llvm<<8 x i64>> = g.constant [constant="<8 x i64> zeroinitializer"]
+    %index:llvm<<8 x i64>>, %2:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=1, is_string=false)), (), ()), callee_name="llvm.masked.load.v8i64.p0", function_type=llvm<"<8 x i64> (ptr, <8 x i1>, <8 x i64>)">] %p, %mask, %1, %0
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %4:llvm<i32> = g.iconst [4]
+    %dwords:llvm<<8 x i32>>, %5:state = g.builtin_call [callee_name="llvm.x86.avx512.mask.gather.qpi.512", function_type=llvm<"<8 x i32> (<8 x i32>, ptr, <8 x i64>, <8 x i1>, i32)">] %3, %table, %index, %mask, %4, %2
+    %wide:llvm<<8 x i64>> = g.sext %dwords
+    %lanes:llvm<<8 x double>> = g.bitcast %wide
+    %6:llvm<<8 x i64>> = g.constant [constant="<8 x i64> <i64 -1, i64 -1, i64 -1, i64 -1, i64 -1, i64 -1, i64 -1, i64 -1>"]
+    %found:llvm<<8 x i1>> = g.icmp [pred=$g.sgt] %wide, %6
+    %7:state = g.builtin_call [callee_name="llvm.masked.compressstore.v8f64", function_type=llvm<"void (<8 x double>, ptr, <8 x i1>)">] %lanes, %out, %found, %5
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// remap:
+// 	kmovb	%ecx, %k1
+// 	vmovupd	(%rsi), %zmm0 {%k1} {z}
+// 	vxorps	%ymm1, %ymm1, %ymm1
+// 	vpgatherqd	(%rdx,%zmm0,4), %ymm1 {%k1}
+// 	vpmovsxdq	%ymm1, %zmm0
+// 	vpternlogd	$255, %zmm1, %zmm1, %zmm1
+// 	vpcmpq	$6, %zmm1, %zmm0, %k1
+// 	vcompresspd	%zmm0, %zmm0 {%k1} {z}
+// 	kmovb	%k1, %eax
+// 	pextl	%eax, %eax, %eax
+// 	kmovb	%eax, %k1
+// 	vmovupd	%zmm0, (%rdi) {%k1}
+// 	vzeroupper
+// 	retq
+// ```
+// Zen 5, as every CPU but Zen 4, compresses to memory directly.
+func @compress_store_zen5 {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "tune-cpu"="znver5" "target-features"="+avx512bw,+avx512dq,+avx512f,+avx512vl"
+  ^entry(%0:state, %out:llvm<ptr>, %v:llvm<<16 x float>>, %k:llvm<i16>):
+    %mask:llvm<<16 x i1>> = g.bitcast %k
+    %1:state = g.builtin_call [callee_name="llvm.masked.compressstore.v16f32", function_type=llvm<"void (<16 x float>, ptr, <16 x i1>)">] %v, %out, %mask, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// compress_store_zen5:
+// 	kmovw	%esi, %k1
+// 	vcompressps	%zmm0, (%rdi) {%k1}
+// 	vzeroupper
+// 	retq
+// ```
+// The mask register has the byte's upper bits too: cleared before their
+// count makes the second mask.
+func @compress_store_low_lanes {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "tune-cpu"="znver4" "target-features"="+avx512bw,+avx512dq,+avx512f,+avx512vl"
+  ^entry(%0:state, %out:llvm<ptr>, %v:llvm<<4 x i32>>, %k:llvm<i8>):
+    %byte:llvm<<8 x i1>> = g.bitcast %k
+    %1:llvm<<8 x i1>> = g.poison
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+    %mask:llvm<<4 x i1>> = g.shuffle_vector %byte, %1, %2
+    %3:state = g.builtin_call [callee_name="llvm.masked.compressstore.v4i32", function_type=llvm<"void (<4 x i32>, ptr, <4 x i1>)">] %v, %out, %mask, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// compress_store_low_lanes:
+// 	kmovb	%esi, %k1
+// 	vpcompressd	%xmm0, %xmm0 {%k1} {z}
+// 	kmovb	%k1, %eax
+// 	andl	$15, %eax
+// 	pextl	%eax, %eax, %eax
+// 	kmovb	%eax, %k1
+// 	vmovups	%xmm0, (%rdi) {%k1}
+// 	retq
+// ```
+// Byte lanes need no DQ, which dword lanes would.
+func @masked_bytes_no_dq {
+  attributes nounwind "min-legal-vector-width"="512" "target-cpu"="haswell" "target-features"="+avx512bw,+avx512f,+avx512vl"
+  ^entry(%0:state, %p:llvm<ptr>, %k:llvm<i16>):
+    %mask:llvm<<16 x i1>> = g.bitcast %k
+    %1:llvm<<16 x i8>> = g.constant [constant="<16 x i8> zeroinitializer"]
+    %r:llvm<<16 x i8>>, %2:state = g.builtin_call [argument_attributes=((Attribute(name="align", argument=1, is_string=false)), (), ()), callee_name="llvm.masked.load.v16i8.p0", function_type=llvm<"<16 x i8> (ptr, <16 x i1>, <16 x i8>)">] %p, %mask, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<16 x i8>>):
+}
+// ```output
+// masked_bytes_no_dq:
+// 	kmovw	%esi, %k1
+// 	vmovdqu8	(%rdi), %xmm0 {%k1} {z}
+// 	retq
+// ```

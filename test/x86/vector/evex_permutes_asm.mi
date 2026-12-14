@@ -727,15 +727,16 @@ func @convert_zeroed_128 {
 // 	.cfi_startproc
 // 	kmovb	%edi, %k0
 // 	vcvtneps2bf16	%xmm0, %xmm0
-// 	vpmovm2q	%k0, %zmm1
-// 	vextracti64x4	$0, %zmm1, %ymm1
-// 	vpcmpeqd	%ymm2, %ymm2, %ymm2
-// 	vinserti64x4	$1, %ymm2, %zmm1, %zmm1
-// 	vpmovqw	%zmm1, %xmm1
+// 	vpmovm2w	%k0, %xmm1
+// 	vmovups	.Lconst.convert_zeroed_128.v128.0000000000000000ffffffffffffffff(%rip), %xmm2
+// 	vpunpcklqdq	%xmm2, %xmm1, %xmm1
 // 	vandps	%xmm0, %xmm1, %xmm0
-// 	vzeroupper
 // 	retq
 // 	.cfi_endproc
+// .section	.rodata
+// .Lconst.convert_zeroed_128.v128.0000000000000000ffffffffffffffff:
+// 	.quad	18446744073709551615
+// 	.zero	8
 // ```
 func @convert_all_128 {
   attributes "target-cpu"="znver4"

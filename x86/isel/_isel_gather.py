@@ -90,20 +90,24 @@ _FORMS: dict[tuple[int, bool, int, bool], MIOperationName] = {
 }
 
 
-# Full ZMM data; qword lanes can use either a YMM of dword indices or
-# a ZMM of qword indices. The mask occupies its own register bank.
+# ZMM data or indices: qword lanes can use either a YMM of dword indices or
+# a ZMM of qword indices, which also gathers a YMM of dword lanes. The mask
+# occupies its own register bank.
 _ZMM_FORMS: dict[tuple[int, bool, int], MIOperationName] = {
     (64, True, 32): ins.I_VGATHERDPDZrm,
     (64, True, 64): ins.I_VGATHERQPDZrm,
+    (32, True, 64): ins.I_VGATHERQPSZrm,
     (32, True, 32): ins.I_VGATHERDPSZrm,
     (64, False, 32): ins.I_VPGATHERDQZrm,
     (64, False, 64): ins.I_VPGATHERQQZrm,
+    (32, False, 64): ins.I_VPGATHERQDZrm,
     (32, False, 32): ins.I_VPGATHERDDZrm,
 }
 
 
 def gather_zmm_legal(operation: Operation, features: X86Feature) -> bool:
-    # KMOVQ copies/spills the mask; VPMOVD/Q2M can read an arbitrary mask.
+    # KMOVQ copies/spills the mask; VPMOVD/Q2M can read an arbitrary mask,
+    # the YMM one of dword lanes with VL.
     required = X86Feature.FeatureAVX512 | X86Feature.FeatureBWI | X86Feature.FeatureDQI
     if required not in features:
         return False
@@ -111,9 +115,11 @@ def gather_zmm_legal(operation: Operation, features: X86Feature) -> bool:
     index = g.value_type(g.data_inputs(operation)[1])
     assert isinstance(typ, VectorType) and isinstance(index, VectorType)
     assert isinstance(index.element_type, IntegerType)
-    bits = index.element_type.bits
-    return bits == 32 or (
-        bits == 64 and typ.element_type in (IntegerType(64), typ_double, PointerType(0))
+    if index.element_type.bits == 32:
+        return True
+    return index.element_type.bits == 64 and (
+        typ.element_type in (IntegerType(64), typ_double, PointerType(0))
+        or X86Feature.FeatureVLX in features
     )
 
 
@@ -296,9 +302,9 @@ def select_gather(ctx: X86ISel, gather: Operation) -> tuple[Value, Value]:
     if ctx.zmm:
         assert gather_zmm_legal(gather, ctx.policy.features)
         op = _ZMM_FORMS[lane_bits, floating, index_bits]
-        width = 512 // lane_bits
+        width = 512 // max(lane_bits, index_bits)
         assert lanes == width
-        data_bits = 512
+        data_bits = width * lane_bits
     else:
         ymm = lanes > _lanes(lane_bits, index_bits, False)
         op = _FORMS[lane_bits, floating, index_bits, ymm]

@@ -1256,20 +1256,21 @@ the mask register where its readers take it:
   loads again (`narrow_target_intrinsics()`);
 - a mask that is the bits of an integer, `bitcast i64 to <64 x i1>` as
   intrinsics code makes an `__mmask64` one, is one intrinsic of the integer
-  where ZMM registers may be used (`X86MaskTarget.from_bits()`,
-  `MASK_LANES`): `kmov` of the integer into a mask register, which a
-  reader that takes the mask register reads directly, `vpmovm2*` of it for
-  one that takes lanes. A masked load under such a mask is `kmovq` and one
-  masked move, where it went lane by lane before. A graph that does not
-  take ZMM pieces expands it as LLVM does without mask registers
+  (`X86MaskTarget.from_bits()`, `MASK_LANES`): `kmov` of the integer into
+  a mask register, which a reader that takes the mask register reads
+  directly, `vpmovm2*` of it for one that takes lanes. Its vector has 512
+  bits where ZMM registers may be used, 128 or 256 with VL, and the lanes
+  the widest that a reader of the group takes: a mask of eight lanes is
+  `<8 x i64>` for qwords and `<8 x i32>` for dwords, so that it does not
+  ask a graph of YMM registers for ZMM ones. Without DQ there is no
+  `vpmovm2d`/`vpmovm2q`, and the lanes are bytes or words. A graph whose
+  pieces are narrower expands it as LLVM does without mask registers
   (`_narrow_mask_lanes()`): the integer's bytes spread over the lanes, each
   lane's bit tested by `and` and `pcmpeqb`. A reader that takes the mask
-  register of a truncation of those lanes, as a masked byte load of a
-  `<16 x i1>` made at dword width, takes the `kmov` too. A mask of an
-  integer's bits whose lanes are only extracted stays `<N x i1>`: bit
-  tests of the integer. Without DQ there is no `vpmovm2d`/`vpmovm2q`, so
-  a mask of 8 or 16 lanes made of an integer stays `<N x i1>`, and a masked
-  load under it goes lane by lane, where a `kmovw` would do (TODO.md);
+  register of those lanes at another width, or of their first ones as clang
+  makes an `__mmask8` of four lanes, takes the `kmov` too
+  (`_same_mask_lanes()`). A mask of an integer's bits whose lanes are only
+  extracted stays `<N x i1>`: bit tests of the integer;
 - compress and expand (x86/isel/compress_expand.py), the register forms
   `llvm.x86.avx512.mask.{compress,expand}` and `llvm.masked.expandload`
   and `llvm.masked.compressstore`, read their mask in a mask register, as
@@ -1277,7 +1278,16 @@ the mask register where its readers take it:
   mask: mask lowering gives them the mask at the data's lane width
   (`X86MaskTarget.mask_argument()`, also for a constant mask), and vector
   legalization keeps them on pieces of their own width, which they cannot
-  be split into: bytes and words need VBMI2, and 128 and 256 bits VL;
+  be split into: bytes and words need VBMI2, and 128 and 256 bits VL. A
+  mask that stays `<N x i1>`, as one that a function returns, is extended
+  for them lane by lane (`extend_mask_arguments()`), and a graph with a
+  vector of 512 bits among them takes ZMM pieces whatever else it holds.
+  `require_compress_expand()` refuses the calls without an instruction,
+  among them 512 bits in a function that prefers 256 and whose
+  `min-legal-vector-width` does not ask for more: LLVM stops there too.
+  Zen 4 runs the compressing stores from microcode, so they compress into a
+  register there and store under a second mask of as many low bits as the
+  first has set, `pext` of it by itself (`compress_through_register`);
 - other readers of the mask's lanes take them from the mask register with
   `vpmovm2*`.
 
@@ -1405,7 +1415,8 @@ The form follows from the element and index width:
 | i64 | `vpgatherdq` | `vpgatherqq` |
 
 A full ZMM of dword data with dword indices, or qword data with dword or
-qword indices, uses the EVEX gather with an opmask. The destination stays
+qword indices, uses the EVEX gather with an opmask, and so does, with VL, a
+YMM of dword data with a ZMM of qword indices. The destination stays
 tied to its pass-through and early-clobbers the index, including aliases
 between ZMM and the lower register holding dword indices. The opmask is
 tied to its writeback, so any other use keeps its own copy. Constant masks

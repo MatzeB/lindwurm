@@ -695,9 +695,9 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.avx512.mask.gather.dpq.512` | `<8 x i64> (<8 x i64>, ptr, <8 x i32>, <8 x i1>, i32)` | `read` | 4 | D | Well |
 | `llvm.x86.avx512.mask.gather.dps.512` | `<16 x float> (<16 x float>, ptr, <16 x i32>, <16 x i1>, i32)` | `read` | 4 | D | Well |
 | `llvm.x86.avx512.mask.gather.qpd.512` | `<8 x double> (<8 x double>, ptr, <8 x i64>, <8 x i1>, i32)` | `read` | 4 | D | Well |
-| `llvm.x86.avx512.mask.gather.qpi.512` | `<8 x i32> (<8 x i32>, ptr, <8 x i64>, <8 x i1>, i32)` | `read` | 4 | D | Incomplete |
+| `llvm.x86.avx512.mask.gather.qpi.512` | `<8 x i32> (<8 x i32>, ptr, <8 x i64>, <8 x i1>, i32)` | `read` | 4 | D | Well |
 | `llvm.x86.avx512.mask.gather.qpq.512` | `<8 x i64> (<8 x i64>, ptr, <8 x i64>, <8 x i1>, i32)` | `read` | 4 | D | Well |
-| `llvm.x86.avx512.mask.gather.qps.512` | `<8 x float> (<8 x float>, ptr, <8 x i64>, <8 x i1>, i32)` | `read` | 4 | D | Incomplete |
+| `llvm.x86.avx512.mask.gather.qps.512` | `<8 x float> (<8 x float>, ptr, <8 x i64>, <8 x i1>, i32)` | `read` | 4 | D | Well |
 | `llvm.x86.avx512.mask.gather3div2.df` | `<2 x double> (<2 x double>, ptr, <2 x i64>, <2 x i1>, i32)` | `read` | 4 | D | Missing |
 | `llvm.x86.avx512.mask.gather3div2.di` | `<2 x i64> (<2 x i64>, ptr, <2 x i64>, <2 x i1>, i32)` | `read` | 4 | D | Missing |
 | `llvm.x86.avx512.mask.gather3div4.df` | `<4 x double> (<4 x double>, ptr, <4 x i64>, <4 x i1>, i32)` | `read` | 4 | D | Missing |
