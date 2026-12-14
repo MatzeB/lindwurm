@@ -236,10 +236,10 @@ fn output_move(constraint: &Type, ty: &LlvmType) -> Result<Option<Opcode>> {
 fn result_constraint(constraint: &Constraint, ty: &LlvmType) -> Result<Type> {
     let bits = bits_of(ty)?;
     if let Some(register) = constraint.register {
-        if constraint.early_clobber {
-            return Err("inline asm early-clobber output in a named register".into());
-        }
-        return Ok(Type::Register(fixed(register, ty)?));
+        return Ok(Type::Register(FixedRegister {
+            early_clobber: constraint.early_clobber,
+            ..fixed(register, ty)?
+        }));
     }
     let class = register_class(constraint, ty)?;
     let mut result = ClassConstraint::new(class);
@@ -508,6 +508,8 @@ impl Selector<'_> {
         let mut ties: Vec<(i64, i64)> = Vec::new();
         let mut result_types: Vec<Type> = Vec::new();
         let mut operand_count = 0i64;
+        // The operands in named registers.
+        let mut fixed_inputs: Vec<(i64, Register)> = Vec::new();
         let mut outputs = output_types.iter();
         let mut inputs = arguments.iter().copied().enumerate();
         let mut deferred: Vec<Deferred> = Vec::new();
@@ -587,17 +589,31 @@ impl Selector<'_> {
                         let result_type = result_types[output.index as usize - 1].clone();
                         operand_count += 1;
                         let (operand_type, input, bits) = match &result_type {
-                            Type::Register(fixed) => (
-                                Type::Register(*fixed),
-                                self.tied_named_input(
+                            Type::Register(fixed) => {
+                                let operand = FixedRegister {
+                                    early_clobber: false,
+                                    ..*fixed
+                                };
+                                let input = self.tied_named_input(
                                     argument,
                                     &ty,
-                                    *fixed,
+                                    operand,
                                     &output,
                                     &mut deferred,
-                                )?,
-                                output.bits,
-                            ),
+                                )?;
+                                if fixed.early_clobber {
+                                    if ties.iter().any(|&(_, result)| result == output.index) {
+                                        return Err(
+                                            "multiple inputs tied to a named early-clobber \
+                                                    output"
+                                                .into(),
+                                        );
+                                    }
+                                    ties.push((operand_count, output.index));
+                                }
+                                fixed_inputs.push((operand_count, fixed.register));
+                                (Type::Register(operand), input, output.bits)
+                            }
                             Type::Class(class) => {
                                 let mut operand = ClassConstraint::new(class.class);
                                 operand.subregister = class.subregister;
@@ -670,6 +686,9 @@ impl Selector<'_> {
             let constraint_type = operand_constraint(constraint, &ty)?;
             operand_count += 1;
             let input = self.register_input(argument, &ty, &constraint_type, &mut deferred)?;
+            if let Type::Register(fixed) = &constraint_type {
+                fixed_inputs.push((operand_count, fixed.register));
+            }
             builder = builder.extra_operand(constraint_type, input);
             entries.push(AsmOperand::new(
                 AsmOperandKind::Operand,
@@ -679,6 +698,21 @@ impl Selector<'_> {
         }
         if labels.next().is_some() {
             return Err("asm goto destination without a label constraint".into());
+        }
+        for (index, ty) in result_types.iter().enumerate() {
+            let Type::Register(output) = ty else { continue };
+            if !output.early_clobber {
+                continue;
+            }
+            let tied = ties
+                .iter()
+                .find(|&&(_, result)| result == index as i64 + 1)
+                .map(|&(operand, _)| operand);
+            if fixed_inputs.iter().any(|&(operand, register)| {
+                Some(operand) != tied && register.units().intersects(&output.register.units())
+            }) {
+                return Err("named early-clobber output overlaps an untied named input".into());
+            }
         }
         builder = builder.value(
             "asm",

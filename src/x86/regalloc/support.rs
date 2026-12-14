@@ -258,6 +258,13 @@ pub fn result_tied_operand(cx: &Context, operation: OperationId, result: usize) 
         })
 }
 
+/// The operand that may share the register of `result`, an early-clobber result in a fixed
+/// register, which inline assembly ties to it (Python's `FixedRegisterResult.tied_to`).
+pub fn fixed_early_tie(cx: &Context, operation: OperationId, result: usize) -> Option<usize> {
+    crate::x86::extension_analysis::property(cx, operation, "asm")?;
+    result_tied_operand(cx, operation, result)
+}
+
 /// The same operation under another opcode whose properties have (at least) the fields of the
 /// old one's, by name (Python's `_retarget`): the values of those carry over, the others have
 /// their defaults. Operands, results and their constraints stay.

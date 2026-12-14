@@ -474,8 +474,20 @@ impl MachineCheck<'_> {
                         described.insert(entry.index as usize);
                     }
                 }
-                for &(operand, _) in &asm.ties {
+                for &(operand, result) in &asm.ties {
                     described.insert(operand as usize);
+                    let partner = constraints.get(operand as usize).and_then(Option::as_ref);
+                    match (results.get(result as usize), partner) {
+                        (Some(Type::Class(_)), Some(Type::Class(_))) => {}
+                        (Some(Type::Register(result)), Some(Type::Register(partner)))
+                            if result.early_clobber
+                                && partner.register == result.register
+                                && partner.subregister == result.subregister => {}
+                        (Some(Type::Register(_)), _) => {
+                            self.error("Fixed early-clobber tie requires the same register operand")
+                        }
+                        _ => self.error("INLINEASM: a tied operand needs a register class"),
+                    }
                 }
             }
         }

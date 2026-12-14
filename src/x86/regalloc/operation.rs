@@ -5,6 +5,7 @@
 use super::alloc::*;
 use super::hooks;
 use super::ordered::OrderedSet;
+use super::support::fixed_early_tie;
 use crate::graph::loops::LoopId;
 use crate::ir::{EdgeId, OperandId, OperandOwner, OperationId, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
@@ -226,6 +227,16 @@ pub fn remap_operand(
     (current, Some(get_register(env.cx, current)))
 }
 
+/// The registers of the early-clobber results of inline assembly tied to an input: only that input
+/// may be in one.
+fn exclusive_units(early_fixed_ties: &[(usize, Register)]) -> RegisterUnits {
+    let mut units = RegisterUnits::EMPTY;
+    for (_, register) in early_fixed_ties {
+        units.insert(&register.units());
+    }
+    units
+}
+
 /// Pass 1: Pin fixed registers and tied operands.
 #[allow(clippy::too_many_arguments)]
 pub fn pin_fixed_and_tied(
@@ -238,9 +249,18 @@ pub fn pin_fixed_and_tied(
     num_constraints: usize,
     pinned: &mut ValueSet,
     last_uses: &mut OrderedSet<OperandId>,
+    early_fixed_ties: &[(usize, Register)],
 ) {
     let mut fixed_units = RegisterUnits::EMPTY;
-    for index in 0..num_constraints {
+    let exclusive_units = exclusive_units(early_fixed_ties);
+    // Fix the early-tied homes before choosing registers for any class-constrained ties using the
+    // same value.
+    let is_early = |index: usize| early_fixed_ties.iter().any(|&(i, _)| i == index);
+    let indices = early_fixed_ties
+        .iter()
+        .map(|&(index, _)| index)
+        .chain((0..num_constraints).filter(|&index| !is_early(index)));
+    for index in indices {
         let operand = operands[index];
         let constraint = &constraints[index];
         if matches!(constraint, Some(Type::State)) {
@@ -459,6 +479,7 @@ pub fn pin_fixed_and_tied(
             }
 
             if last_use
+                && current_register.is_none_or(|r| !clobbered(&exclusive_units, r))
                 && tie_coalesces(
                     &env.ctx,
                     state,
@@ -636,7 +657,9 @@ pub fn resolve_operands(
     pinned: &mut ValueSet,
     last_uses: &mut OrderedSet<OperandId>,
     keep_dying: bool,
+    early_fixed_ties: &[(usize, Register)],
 ) -> Vec<(ValueId, Register)> {
+    let exclusive_units = exclusive_units(early_fixed_ties);
     let mut dying: Vec<(ValueId, Register)> = Vec::new();
     // Values whose register a tied operand at its last use passed to the result, by origin:
     // another operand reading the same value reads that register before the operation writes it.
@@ -717,7 +740,10 @@ pub fn resolve_operands(
                     current_value = reloaded;
                     current_register = Some(reload_register);
                 }
-                Some(register) if !register_class.contains(register) => {
+                Some(register)
+                    if !register_class.contains(register)
+                        || clobbered(&exclusive_units, register) =>
+                {
                     let (value, register) = copy_into_class(
                         env,
                         state,
@@ -1249,10 +1275,20 @@ pub fn allocate_operation(
     }
 
     let mut fixed_early: Vec<ValueId> = Vec::new();
+    let mut early_fixed_ties: Vec<(usize, Register)> = Vec::new();
     let mut early: Vec<ValueId> = Vec::new();
     for &result in &results {
         match &env.cx.value(result).ty {
-            Type::Register(fixed) if fixed.early_clobber => fixed_early.push(result),
+            Type::Register(fixed) if fixed.early_clobber => {
+                match fixed_early_tie(env.cx, operation, env.cx.value(result).number) {
+                    Some(tied)
+                        if !is_arbitrary(env.cx, value_of_operand(env.cx, operands[tied])) =>
+                    {
+                        early_fixed_ties.push((tied, fixed.register));
+                    }
+                    _ => fixed_early.push(result),
+                }
+            }
             Type::Class(class)
                 if class.early_clobber
                     && tied_operand_of(env.cx, operation, env.cx.value(result).number)
@@ -1282,6 +1318,7 @@ pub fn allocate_operation(
         num_constraints,
         &mut pinned,
         last_uses,
+        &early_fixed_ties,
     );
     // A commutation or a copy of part of a value changed the constraints in place.
     let constraints = constraints_of(env.cx, operation);
@@ -1296,6 +1333,7 @@ pub fn allocate_operation(
         &mut pinned,
         last_uses,
         !early.is_empty(),
+        &early_fixed_ties,
     );
     if !fixed_early.is_empty() || !early.is_empty() {
         results.retain(|r| !fixed_early.contains(r) && !early.contains(r));

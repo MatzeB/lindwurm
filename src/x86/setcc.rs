@@ -156,11 +156,9 @@ fn operand_is_tied(cx: &Context, operation: OperationId, number: usize) -> bool 
     let Some(opcode) = opcode_of(cx, operation) else {
         return false;
     };
-    if let Some(PropValue::Asm(asm)) = property(cx, operation, "asm") {
-        return asm
-            .ties
-            .iter()
-            .any(|&(operand, _)| operand as usize == number);
+    if property(cx, operation, "asm").is_some() {
+        return crate::x86::schedule::pressure::operand_tied_result(cx, operation, number)
+            .is_some();
     }
     opcode.info().operands().iter().any(|spec| {
         matches!(spec, crate::x86::instructions::OperandSpec::WriteRegister { tied_to: Some(t), .. } if usize::from(*t) == number)

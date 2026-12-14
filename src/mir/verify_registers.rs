@@ -228,7 +228,13 @@ impl Checker<'_> {
         let c = self.context;
         for &result in c.operation(operation).results() {
             let tied_to = match &c.value(result).ty {
-                Type::Register(fixed) if fixed.early_clobber => None,
+                Type::Register(fixed) if fixed.early_clobber => {
+                    crate::x86::regalloc::support::fixed_early_tie(
+                        c,
+                        operation,
+                        c.value(result).number,
+                    )
+                }
                 Type::Class(class) if class.early_clobber => {
                     crate::x86::regalloc::support::result_tied_operand(
                         c,

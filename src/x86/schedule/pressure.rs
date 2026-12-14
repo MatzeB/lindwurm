@@ -115,10 +115,19 @@ pub fn tied_result(opcode: crate::x86::instructions::Opcode, operand: usize) -> 
 }
 
 /// The result tied to operand `number` of `operation`: by the description, or for inline
-/// assembly by the ties its properties record.
+/// assembly by the ties its properties record. An operand in a fixed register has none, as in
+/// Python; the early-clobber result in the same register knows it
+/// (`support::fixed_early_tie`).
 pub fn operand_tied_result(cx: &Context, operation: OperationId, number: usize) -> Option<usize> {
     let opcode = crate::x86::extension_analysis::opcode_of(cx, operation)?;
     if let Some(PropValue::Asm(asm)) = property(cx, operation, "asm") {
+        let constraints = &cx
+            .operation(operation)
+            .properties::<crate::mir::OperationProperties>()?
+            .operand_constraints;
+        if !matches!(constraints.get(number), Some(Some(Type::Class(_)))) {
+            return None;
+        }
         return asm
             .ties
             .iter()
