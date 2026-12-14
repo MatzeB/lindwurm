@@ -656,8 +656,9 @@ the call's arguments in order:
 |---|---|
 | `r`, `q`, `R`, `l`, `g` | a general-purpose register of the value's width, with bitwise transfers for float and double |
 | `x`, `v`, `Y` (`float`, `double`, a vector of 128 bits) | an XMM register |
-| `x`, `v`, `Y` (a vector of 256 bits) | a YMM register |
-| `{eax}`, `a`, `b`, `c`, `d`, `S`, `D`, `{xmm1}`, `{ymm1}` | that register, as a fixed-register operand or result; an XMM one for a 256-bit vector or a YMM one for a narrower value rejected, as llc does |
+| `x`, `v`, `Y` (a vector of 256 or 512 bits) | a YMM or ZMM register of the corresponding width |
+| `{eax}`, `a`, `b`, `c`, `d`, `S`, `D` | the named GPR family at the operand type's width; high-byte names address the high byte for `i8` |
+| `{xmm1}`, `{ymm1}`, `{zmm1}` | that vector register; its width must match the vector type, as in llc |
 | `0`-`9` | the output's register, tied; an output in memory shares its memory |
 | `=&r` and the like, `+&r` | an early-clobber result, in a register of its own apart from every input but its tied one (doc/mir_verify.md); in a named register (`=&{eax}`) rejected |
 | `i`, `n`, `e` and the like, with a constant | an immediate, `$42` |
@@ -668,7 +669,8 @@ the call's arguments in order:
 | `*m` (`=*m`) | memory at the argument's address, which goes in a register: `(%rax)` |
 
 Scalar float and double operands constrained to general-purpose registers
-cross between XMM and the integer register with MOVD or MOVQ; a vector in a
+cross between XMM and the integer register with MOVD or MOVQ, as do 32- and
+64-bit integer and pointer operands in named XMM registers. A vector in a
 general-purpose register is rejected. A tied input uses the output's
 assigned register class. Vector legalization keeps a vector the assembly
 reads or makes whole, in one register, as it does at a call

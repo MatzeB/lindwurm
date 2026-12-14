@@ -75,8 +75,18 @@ from ..gen.instructions import (
     I_MOVDI2PDIrr,
     I_MOVPDI2DIrr,
     I_MOVPQIto64rr,
+    I_SHL32ri,
+    I_SHR32ri,
 )
-from ..gen.registers import CLS_GR64, CLS_VR128, CLS_VR256, X86SubReg
+from ..gen.registers import (
+    CLS_GR64,
+    CLS_VR128,
+    CLS_VR128X,
+    CLS_VR256,
+    CLS_VR256X,
+    CLS_VR512,
+    X86SubReg,
+)
 from ..inline_asm import (
     I_INLINEASM,
     I_INLINEASM_BR,
@@ -92,7 +102,7 @@ from ..inline_asm import (
     allows_vector,
     parse_constraints,
 )
-from ..operands import add_state_res, adjust_register_operand
+from ..operands import add_reg_op, add_reg_res, add_state_res, adjust_register_operand
 from .isel_context import X86ISel
 from .vector import element_bits
 
@@ -121,7 +131,7 @@ def _bits(typ: Type) -> int:
 
 
 def _vector_bits(typ: Type) -> int:
-    """The width of a vector one XMM or YMM register holds whole, 0 for
+    """The width of a vector one vector register holds whole, 0 for
     other types."""
     if not isinstance(typ, VectorType) or typ.scalable:
         return 0
@@ -129,12 +139,11 @@ def _vector_bits(typ: Type) -> int:
         bits = element_bits(typ) * typ.num_elements
     except ValueError:
         return 0
-    return bits if bits in (128, 256) else 0
+    return bits if bits in (128, 256, 512) else 0
 
 
 def _vector(typ: Type) -> bool:
-    """A value of a vector register: a float, a double or a vector of 128
-    or 256 bits."""
+    """A float, double or vector that fits one vector register."""
     return typ is typ_float or typ is typ_double or _vector_bits(typ) != 0
 
 
@@ -165,7 +174,7 @@ def _full_register(register: Register) -> tuple[Register, X86SubReg | None]:
 
 def _register_class(constraint: Constraint, typ: Type) -> RegisterClass:
     if _vector(typ) and allows_vector(constraint):
-        return CLS_VR256 if _vector_bits(typ) == 256 else CLS_VR128
+        return {256: CLS_VR256, 512: CLS_VR512}.get(_vector_bits(typ), CLS_VR128)
     if allows_register(constraint):
         return CLS_GR64
     raise InlineAsmError(
@@ -173,15 +182,23 @@ def _register_class(constraint: Constraint, typ: Type) -> RegisterClass:
     )
 
 
-def _fixed(register: Register, bits: int) -> tuple[Register, X86SubReg | None]:
+def _fixed(register: Register, typ: Type) -> tuple[Register, X86SubReg | None]:
+    bits = _bits(typ)
     full, index = _full_register(register)
-    if full in CLS_GR64 and index is None:
-        index = _SUB_REGISTERS.get(bits)
-    elif (bits == 256) != (full in CLS_VR256) and (
-        full in CLS_VR128 or full in CLS_VR256
-    ):
-        # llc refuses `{xmm1}` for a 256-bit value: it does not match the
-        # type.
+    if full in CLS_GR64:
+        _gpr_float(typ)  # Diagnose a vector in a GPR before allocation.
+        if index != X86SubReg.sub_8bit_hi or typ != IntegerType(8):
+            index = _SUB_REGISTERS.get(bits)
+        return full, index
+
+    # LLVM selects the width of a GPR from the operand type. The XMM,
+    # YMM and ZMM spellings, however, each require their own vector width.
+    expected = {256: CLS_VR256X, 512: CLS_VR512}.get(bits, CLS_VR128X)
+    if full not in expected:
+        raise InlineAsmError(
+            f"inline asm register {full.asmname} for a {bits}-bit value"
+        )
+    if full in CLS_VR128X and bits < 32:
         raise InlineAsmError(
             f"inline asm register {full.asmname} for a {bits}-bit value"
         )
@@ -207,7 +224,7 @@ def _result_constraint(constraint: Constraint, typ: Type) -> ResultConstraintTyp
     if constraint.register is not None:
         if constraint.early_clobber:
             raise InlineAsmError("inline asm early-clobber output in a named register")
-        full, index = _fixed(constraint.register, bits)
+        full, index = _fixed(constraint.register, typ)
         return FixedRegisterResult(full, index)
     register_class = _register_class(constraint, typ)
     result = RegisterClassResult(register_class, early_clobber=constraint.early_clobber)
@@ -221,7 +238,7 @@ def _operand_constraint(
 ) -> FixedRegisterOperand | RegisterClassOperand:
     bits = _bits(typ)
     if constraint.register is not None:
-        full, index = _fixed(constraint.register, bits)
+        full, index = _fixed(constraint.register, typ)
         return FixedRegisterOperand(full, index)
     register_class = _register_class(constraint, typ)
     operand = RegisterClassOperand(register_class)
@@ -248,6 +265,15 @@ def _register_input(
     argument: Value,
     typ: Type,
 ) -> OpOperand:
+    if (
+        isinstance(constraint, FixedRegisterOperand)
+        and constraint.subregister_index == X86SubReg.sub_8bit_hi
+    ):
+        # Fixed-register transfers copy the enclosing register. Put the
+        # byte in its high position before the transfer (even with a REX
+        # source register, from which a movb to AH cannot be encoded).
+        value = _shift_high_byte(ctx, operation.block, I_SHL32ri, argument)
+        return add_mi_operand(operation, constraint, value)
     if typ == typ_i1:
         value = isel._isel_zero_extended_to(ctx, operation.block, argument, 1, 64)
         adjust_register_operand(constraint)
@@ -256,7 +282,40 @@ def _register_input(
         op = I_MOVPDI2DIrr if typ is typ_float else I_MOVPQIto64rr
         bits = isel._register_move(ctx, operation.block, op, argument)
         return add_mi_operand(operation, constraint, bits)
+    if (
+        isinstance(constraint, FixedRegisterOperand)
+        and constraint.expected_register in CLS_VR128X
+        and not _vector(typ)
+    ):
+        op = I_MOVDI2PDIrr if _bits(typ) == 32 else I_MOV64toPQIrr
+        bits = isel._register_move(ctx, operation.block, op, argument)
+        return add_mi_operand(operation, constraint, bits)
     return isel._isel_reg_op_direct(ctx, operation, constraint, argument)
+
+
+def _shift_high_byte(
+    ctx: X86ISel, block: Block, opcode: MIOperationName, value: Value
+) -> Value:
+    shift = new_mi_operation(opcode, block, opcode.properties_type(src2=8))
+    if g.is_selected(value, ctx.function):
+        add_reg_op(shift, opcode.OP_src1, value)
+    else:
+        isel._isel_reg_op(ctx, shift, opcode.OP_src1, value)
+    result = add_reg_res(shift, opcode.RES_dst)
+    add_reg_res(shift, opcode.RES_EFLAGS)
+    return result
+
+
+def _output_move(result: Value, typ: Type) -> MIOperationName | None:
+    constraint = result.type
+    if _uses_gpr(constraint) and _gpr_float(typ):
+        return I_MOVDI2PDIrr if typ is typ_float else I_MOV64toPQIrr
+    if isinstance(constraint, FixedRegisterResult):
+        if constraint.subregister_index == X86SubReg.sub_8bit_hi:
+            return I_SHR32ri
+        if constraint.register in CLS_VR128X and not _vector(typ):
+            return I_MOVPDI2DIrr if _bits(typ) == 32 else I_MOVPQIto64rr
+    return None
 
 
 def _uses_gpr(constraint: object) -> bool:
@@ -349,16 +408,15 @@ def select_inline_asm(
                 result_type.subregister_index = _SUB_REGISTERS.get(_bits(typ))
                 result = operation.add_result(result_type)
                 kind = AsmOperandKind.FLAG_OUTPUT
-            if branch and (
-                kind is AsmOperandKind.FLAG_OUTPUT
-                or (_uses_gpr(result.type) and _gpr_float(typ))
-            ):
+            move = _output_move(result, typ)
+            if branch and (kind is AsmOperandKind.FLAG_OUTPUT or move is not None):
                 raise InlineAsmError("asm goto output that needs code behind it")
-            if _uses_gpr(result.type) and _gpr_float(typ):
-                op = I_MOVDI2PDIrr if typ is typ_float else I_MOV64toPQIrr
-                results.append(isel._register_move(ctx, block, op, result))
-            else:
+            if move is None:
                 results.append(result)
+            elif move is I_SHR32ri:
+                results.append(_shift_high_byte(ctx, block, move, result))
+            else:
+                results.append(isel._register_move(ctx, block, move, result))
             entries.append(
                 AsmOperand(
                     kind, result.number, _bits(typ), condition=constraint.condition
@@ -368,6 +426,8 @@ def select_inline_asm(
         position, argument = next(arguments)
         typ = g.value_type(argument)
         if constraint.indirect:
+            if constraint.register is not None:
+                raise InlineAsmError("inline asm indirect named register constraint")
             if constraint.codes and not allows_memory(constraint):
                 raise InlineAsmError(f"inline asm constraint *{constraint.codes}")
             operand = isel._isel_reg_op_direct(
@@ -485,8 +545,33 @@ def _tied_input(
         fixed = FixedRegisterOperand(
             result_type.register, result_type.subregister_index
         )
-        operand = _register_input(ctx, operation, fixed, argument, typ)
-        return AsmOperand(AsmOperandKind.OPERAND, operand.number, _bits(typ))
+        bits = _bits(typ)
+        if bits == output.bits:
+            operand = _register_input(ctx, operation, fixed, argument, typ)
+        elif (
+            result_type.register in CLS_GR64
+            and isinstance(typ, (IntegerType, PointerType))
+            and result_type.subregister_index != X86SubReg.sub_8bit_hi
+            and output.bits <= 64
+        ):
+            if bits < output.bits:
+                from_bits = 1 if typ == typ_i1 else bits
+                argument = isel._isel_extended(
+                    ctx,
+                    operation.block,
+                    argument,
+                    from_bits,
+                    max(32, output.bits),
+                    signed=False,
+                )
+                operand = add_mi_operand(operation, fixed, argument)
+            else:
+                operand = isel._isel_reg_op_direct(ctx, operation, fixed, argument)
+        else:
+            raise InlineAsmError(
+                "inline asm tied named registers have different widths"
+            )
+        return AsmOperand(AsmOperandKind.OPERAND, operand.number, output.bits)
     assert isinstance(result_type, RegisterClassResult)
     register_operand = RegisterClassOperand(result_type.register_class)
     register_operand.subregister_index = result_type.subregister_index

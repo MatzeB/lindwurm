@@ -1229,6 +1229,17 @@ def _inline_asm_operand(
         modifier = None
     if register in CLS_GR64:
         index = operand_sub_register(entry.bits, modifier)
+        if modifier is None and entry.bits == 8:
+            constraint = (
+                operation.results[entry.index].type
+                if entry.kind is AsmOperandKind.RESULT
+                else operand_constraints(operation)[entry.index]
+            )
+            if (
+                isinstance(constraint, (FixedRegisterResult, FixedRegisterOperand))
+                and constraint.subregister_index == X86SubReg.sub_8bit_hi
+            ):
+                index = X86SubReg.sub_8bit_hi
         if index is not None:
             sub_register = get_recursive_sub_register(register, index)
             assert sub_register is not None

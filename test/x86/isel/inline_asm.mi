@@ -71,7 +71,7 @@ func @fixed {
 // ```output
 // func @fixed {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state, %11:x.rax<sub_16bit> = x.INLINEASM ["movl %ecx, %eax\n\taddl %edx, %eax", ("r1:32", "o1:32", "o2:32"), 0x800800002000000] %0:state, %1:x.rcx<sub_16bit>, %2:x.rdx<sub_16bit>
+//     %10:state, %11:x.rax<sub_32bit> = x.INLINEASM ["movl %ecx, %eax\n\taddl %edx, %eax", ("r1:32", "o1:32", "o2:32"), 0x800800002000000] %0:state, %1:x.rcx<sub_32bit>, %2:x.rdx<sub_32bit>
 //     x.RET64
 //     > ^exit %10, %11, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
