@@ -157,6 +157,11 @@ pub fn parse_constraints(text: &str) -> Result<Constraints, String> {
             result.operands.push(constraint);
             continue;
         }
+        if rest == "^Yk" {
+            constraint.codes = rest.into();
+            result.operands.push(constraint);
+            continue;
+        }
         if rest.contains('|') || rest.starts_with(['^', '!']) {
             return Err(format!("inline asm constraint {entry}"));
         }

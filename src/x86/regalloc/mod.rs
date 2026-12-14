@@ -26,6 +26,7 @@ pub mod vex;
 
 use crate::hash::HashMap;
 use crate::mir::{Context, FunctionProperty, MIFunction};
+use crate::x86::features::FeatureBWI;
 use crate::x86::policy::X86Policy;
 use crate::x86::registers::{CLS_VR128, CLS_VR128X, R_RBP, R_RSP, Register};
 use crate::x86::schedule::pressure::{PressureBank, compute_liveness};
@@ -52,6 +53,7 @@ pub fn x86_allocate_registers(
     let moves = Moves {
         narrow,
         whole,
+        wide_masks: policy.features.contains(FeatureBWI),
         slot_classes: HashMap::default(),
     };
     let mut unallocatable_modeled: Vec<Register> = vec![R_RSP];
@@ -61,8 +63,7 @@ pub fn x86_allocate_registers(
     }
     // High-byte reads and NOREX addresses (doc/x86_isel.md).
     {
-        let narrow = &moves.narrow;
-        constrain(cx, function, narrow, &unallocatable_units);
+        constrain(cx, function, &moves, &unallocatable_units);
     }
     let liveness = compute_liveness(cx, function);
     // What the allocator hands out, to measure a loop's room in.
@@ -101,14 +102,15 @@ pub fn x86_allocate_registers(
 fn constrain(
     cx: &mut Context,
     function: &MIFunction,
-    narrow: &crate::hash::HashSet<crate::ir::ValueId>,
+    moves: &Moves,
     units: &crate::x86::registers::RegisterUnits,
 ) {
     class_constraints::constrain_operand_classes(
         cx,
         function,
         &mut |cx, before, value, class| {
-            hooks::make_copy(cx, before, value, narrow.contains(&value), class)
+            let narrow = moves.narrow.contains(&value);
+            hooks::make_copy(cx, before, value, narrow, class, moves.wide_masks)
         },
         &|cx, v| hooks::copy_register_class(cx, v),
         units,

@@ -352,8 +352,7 @@ const MASK_CLASSES: [RegisterClass; 14] = [
     CLS_VK4WM, CLS_VK8WM, CLS_VK16WM, CLS_VK32WM, CLS_VK64WM,
 ];
 
-/// Whether `value` is in a mask register, which `kmovq` copies, spills to eight bytes and
-/// reloads whatever lanes it holds.
+/// Whether `value` is in an AVX-512 mask register.
 pub fn is_mask(cx: &Context, value: ValueId) -> bool {
     match &cx.value(value).ty {
         Type::Register(fixed) => CLS_VK64.contains(fixed.register),
@@ -524,16 +523,18 @@ pub fn long_recreation(cx: &Context, value: ValueId) -> bool {
 ///
 /// `register_class` is the class the copy is for, None for the value's own. A smaller class of
 /// the same registers becomes the copy's. One of XMM registers takes a YMM value's low half
-/// (`copy_low_half()`): the move by the value's width would write a YMM register.
+/// (`copy_low_half()`): the move by the value's width would write a YMM register. Without
+/// `wide_masks` (AVX-512BW), `kmovw` copies masks.
 pub fn make_copy(
     cx: &mut Context,
     before: OperationId,
     value: ValueId,
     narrow: bool,
     register_class: Option<RegisterClass>,
+    wide_masks: bool,
 ) -> ValueId {
     if is_mask(cx, value) {
-        return copy_mask(cx, before, value, register_class);
+        return copy_mask(cx, before, value, register_class, wide_masks);
     }
     if let Some(class) = register_class
         && vector_bytes(cx, value) == 32
@@ -580,20 +581,22 @@ pub fn make_copy(
     result
 }
 
-/// `kmovq` of the mask register of `value`, in front of `before`, into one of its class or of
-/// `register_class`.
+/// A copy of the mask register of `value`, in front of `before`, into one of its class or of
+/// `register_class`. AVX-512F alone has KMOVW.
 fn copy_mask(
     cx: &mut Context,
     before: OperationId,
     value: ValueId,
     register_class: Option<RegisterClass>,
+    wide_masks: bool,
 ) -> ValueId {
     let class = register_class.unwrap_or(match &cx.value(value).ty {
         Type::Class(constraint) => constraint.class,
         _ => CLS_VK64,
     });
     let block = block_of(cx, before);
-    let built = MachineBuilder::new(KMOVQkk, block)
+    let opcode = if wide_masks { KMOVQkk } else { KMOVWkk };
+    let built = MachineBuilder::new(opcode, block)
         .before(before)
         .reg("src", Input::Now(value))
         .build(cx)
@@ -767,18 +770,9 @@ pub fn make_spill_slot(
     value: ValueId,
     whole: bool,
     narrow: bool,
+    wide_masks: bool,
 ) -> SlotId {
-    // Preserve the complete modeled register, including XMM upper lanes. A YMM or ZMM slot keeps
-    // the frame's 16-byte alignment: vmovups needs no more.
-    let narrow = (narrow || is_narrow(cx, value)) && !whole;
-    let bytes = vector_bytes(cx, value);
-    let size = if bytes != 0 {
-        u64::from(bytes)
-    } else if narrow {
-        4
-    } else {
-        8
-    };
+    let size = spill_slot_bytes(cx, value, whole, narrow, wide_masks);
     let mut number = function.stack_objects.len();
     let name = loop {
         let name = crate::bytes::ByteString::from(format!("\u{1}{number}"));
@@ -793,6 +787,27 @@ pub fn make_spill_slot(
     function.stack_objects.push(object);
     function.slots_named = false;
     SlotId(function.stack_objects.len() - 1)
+}
+
+/// The size of the slot [`make_spill_slot`] makes. Without `wide_masks` a mask takes 2 bytes, the
+/// full width that KMOVW can preserve.
+pub fn spill_slot_bytes(
+    cx: &Context,
+    value: ValueId,
+    whole: bool,
+    narrow: bool,
+    wide_masks: bool,
+) -> u64 {
+    if !wide_masks && is_mask(cx, value) {
+        return 2;
+    }
+    // Preserve the complete modeled register, including XMM upper lanes. A YMM or ZMM slot keeps
+    // the frame's 16-byte alignment: vmovups needs no more.
+    match vector_bytes(cx, value) {
+        0 if (narrow || is_narrow(cx, value)) && !whole => 4,
+        0 => 8,
+        bytes => bytes.into(),
+    }
 }
 
 /// The instructions whose reload folds read 64 bits of a slot.
@@ -980,7 +995,12 @@ pub fn spill(
 ) -> ValueId {
     let frame_state = frame_setup(cx, function);
     let extended = extended_class(cx, value);
-    let mut opcode = match function.stack_objects[slot.0].size_bytes {
+    let mask = is_mask(cx, value);
+    let opcode = match function.stack_objects[slot.0].size_bytes {
+        2 if mask => KMOVWmk,
+        _ if mask => KMOVQmk,
+        _ if extended == Some(CLS_VR256X) => VMOVUPSYmr,
+        _ if extended.is_some() => VMOVUPSmr,
         4 => MOV32mr,
         8 => MOV64mr,
         16 => MOVUPSmr,
@@ -988,17 +1008,6 @@ pub fn spill(
         64 => VMOVUPSZmr,
         size => panic!("a spill slot of {size} bytes"),
     };
-    if let Some(class) = extended {
-        opcode = if class == CLS_VR256X {
-            VMOVUPSYmr
-        } else {
-            VMOVUPSmr
-        };
-    }
-    let mask = is_mask(cx, value);
-    if mask {
-        opcode = KMOVQmk;
-    }
     assert_eq!(
         opcode == MOV32mr || opcode == MOV64mr,
         vector_bytes(cx, value) == 0 && !mask
@@ -1037,9 +1046,15 @@ pub fn reload(
     slot: SlotId,
     register_class: Option<RegisterClass>,
 ) -> ValueId {
-    // Allocator spill slots are 4-byte narrow or 8-byte GPRs, 16-byte XMMs, 32-byte YMMs or
-    // 64-byte ZMMs, never user allocas. A 4-byte reload is a narrow value.
-    let mut opcode = match function.stack_objects[slot.0].size_bytes {
+    // A 4-byte GPR reload is narrow. On AVX-512F without BW the mask spill is two bytes, the full
+    // width that KMOVW can preserve.
+    let extended = register_class.filter(|&class| class == CLS_VR128X || class == CLS_VR256X);
+    let mask = register_class.filter(|class| MASK_CLASSES.contains(class));
+    let opcode = match function.stack_objects[slot.0].size_bytes {
+        2 if mask.is_some() => KMOVWkm,
+        _ if mask.is_some() => KMOVQkm,
+        _ if extended == Some(CLS_VR256X) => VMOVUPSYrm,
+        _ if extended.is_some() => VMOVUPSrm,
         4 => MOV32rm,
         8 => MOV64rm,
         16 => MOVUPSrm,
@@ -1047,18 +1062,6 @@ pub fn reload(
         64 => VMOVUPSZrm,
         size => panic!("a spill slot of {size} bytes"),
     };
-    let extended = register_class.filter(|&class| class == CLS_VR128X || class == CLS_VR256X);
-    if let Some(class) = extended {
-        opcode = if class == CLS_VR256X {
-            VMOVUPSYrm
-        } else {
-            VMOVUPSrm
-        };
-    }
-    let mask = register_class.filter(|class| MASK_CLASSES.contains(class));
-    if mask.is_some() {
-        opcode = KMOVQkm;
-    }
     let frame_state = frame_setup(cx, function);
     let block = block_of(cx, before);
     let built = MachineBuilder::new(opcode, block)
@@ -1763,6 +1766,7 @@ pub fn classify_transfer(
         || opcode == VMOVAPSYrr
         || opcode == VMOVAPSZrr
         || opcode == KMOVQkk
+        || opcode == KMOVWkk
     {
         return Some(Transfer::Move {
             pairs: vec![(
@@ -1795,6 +1799,7 @@ pub fn classify_transfer(
         || opcode == VMOVUPSYmr
         || opcode == VMOVUPSZmr
         || opcode == KMOVQmk
+        || opcode == KMOVWmk
     {
         let slot = spill_slot(cx, operation, "dst", slots)?;
         return Some(Transfer::SlotStore {
@@ -1810,6 +1815,7 @@ pub fn classify_transfer(
         || opcode == VMOVUPSYrm
         || opcode == VMOVUPSZrm
         || opcode == KMOVQkm
+        || opcode == KMOVWkm
     {
         let slot = spill_slot(cx, operation, "src", slots)?;
         return Some(Transfer::SlotLoad {

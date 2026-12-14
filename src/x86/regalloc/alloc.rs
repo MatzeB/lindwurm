@@ -311,23 +311,15 @@ pub struct Env<'a> {
 pub struct Moves {
     pub narrow: HashSet<ValueId>,
     pub whole: HashSet<ValueId>,
+    /// Whether the target moves whole mask registers (AVX-512BW).
+    pub wide_masks: bool,
     pub slot_classes: HashMap<SlotId, RegisterClass>,
 }
 
 /// The bytes a slot for `value` takes (`make_spill_slot`'s size), without making it.
 fn spill_slot_bytes(cx: &Context, moves: &Moves, value: ValueId) -> u64 {
-    let narrow = (moves.narrow.contains(&value) || hooks::is_narrow(cx, value))
-        && !moves.whole.contains(&value);
-    match u64::from(hooks::vector_bytes(cx, value)) {
-        0 => {
-            if narrow {
-                4
-            } else {
-                8
-            }
-        }
-        bytes => bytes,
-    }
+    let (whole, narrow) = (moves.whole.contains(&value), moves.narrow.contains(&value));
+    hooks::spill_slot_bytes(cx, value, whole, narrow, moves.wide_masks)
 }
 
 /// `make_copy` of the function's move hooks.
@@ -338,7 +330,8 @@ pub fn make_copy(
     register_class: Option<RegisterClass>,
 ) -> ValueId {
     let narrow = env.ctx.moves.narrow.contains(&value);
-    hooks::make_copy(env.cx, before, value, narrow, register_class)
+    let wide_masks = env.ctx.moves.wide_masks;
+    hooks::make_copy(env.cx, before, value, narrow, register_class, wide_masks)
 }
 
 /// `swap` of the function's move hooks: two narrow values swap narrow.
@@ -358,7 +351,14 @@ pub fn swap_values(
 pub fn make_spill_slot_for(env: &mut Env, value: ValueId) -> SlotId {
     let whole = env.ctx.moves.whole.contains(&value);
     let narrow = env.ctx.moves.narrow.contains(&value);
-    let slot = hooks::make_spill_slot(env.cx, env.function, value, whole, narrow);
+    let slot = hooks::make_spill_slot(
+        env.cx,
+        env.function,
+        value,
+        whole,
+        narrow,
+        env.ctx.moves.wide_masks,
+    );
     if let Some(class) = hooks::copy_register_class(env.cx, value) {
         env.ctx.moves.slot_classes.insert(slot, class);
     }

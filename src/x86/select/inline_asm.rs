@@ -15,16 +15,17 @@ use crate::mir::generic::GenericOp;
 use crate::mir::{ClassConstraint, DataValue, FixedRegister, LlvmType, Type};
 use crate::x86::available_registers::missing_register_units;
 use crate::x86::builder::{Input, MachineBuilder};
-use crate::x86::features::{FeatureEGPR, Features};
+use crate::x86::features::{FeatureAVX512, FeatureBWI, FeatureEGPR, Features};
 use crate::x86::inline_asm::{Constraint, gpr_subregister, parse_constraints};
 use crate::x86::instructions::{
-    INLINEASM, INLINEASM_BR, MOV64toPQIrr, MOVDI2PDIrr, MOVPDI2DIrr, MOVPQIto64rr, Opcode, SHL32ri,
-    SHR32ri,
+    INLINEASM, INLINEASM_BR, KMOVDkr, KMOVDrk, KMOVQkr, KMOVQrk, KMOVWkr, KMOVWrk, MOV64toPQIrr,
+    MOVDI2PDIrr, MOVPDI2DIrr, MOVPQIto64rr, Opcode, SHL32ri, SHR32ri,
 };
 use crate::x86::operands::{AsmOperand, AsmOperandKind, AsmOperands, PropValue};
 use crate::x86::registers::{
-    CLS_GR64, CLS_VR128, CLS_VR128X, CLS_VR256, CLS_VR256X, CLS_VR512, Register, RegisterClass,
-    SubRegIndex, sub_8bit, sub_8bit_hi, sub_16bit, sub_32bit,
+    CLS_GR64, CLS_VK16WM, CLS_VK32WM, CLS_VK64, CLS_VK64WM, CLS_VR128, CLS_VR128X, CLS_VR256,
+    CLS_VR256X, CLS_VR512, Register, RegisterClass, SubRegIndex, sub_8bit, sub_8bit_hi, sub_16bit,
+    sub_32bit,
 };
 
 fn bits_of(ty: &LlvmType) -> Result<u32> {
@@ -165,8 +166,8 @@ fn register_class(constraint: &Constraint, ty: &LlvmType) -> Result<RegisterClas
 
 /// An input made once the operation exists ([`Selector::register_input`]).
 enum Deferred {
-    /// An `i1`, zero-extended to the whole register.
-    Boolean(ValueId),
+    /// An `i1`, zero-extended to the whole register, and then moved by the opcode, if any.
+    Boolean(ValueId, Option<Opcode>),
     /// A float or double in a general-purpose register, or an integer in an XMM one, moved there by
     /// the opcode.
     Move(Opcode, ValueId),
@@ -236,7 +237,40 @@ impl RegisterBinding {
         })
     }
 
-    fn resolve(constraint: &Constraint, ty: &LlvmType) -> Result<Self> {
+    /// A scalar in a mask register, named or of their class (Python's `_mask_binding`).
+    fn mask(features: &Features, constraint: &Constraint, ty: &LlvmType) -> Result<Self> {
+        if !matches!(ty, LlvmType::Integer(_)) {
+            return Err("inline asm mask constraints need scalar integer operands".into());
+        }
+        let bits = bits_of(ty)?;
+        if !features.contains(FeatureAVX512) {
+            return Err("inline asm mask constraints require AVX-512F".into());
+        }
+        let wide = features.contains(FeatureBWI);
+        if !wide && bits > 16 {
+            return Err("inline asm mask operands above 16 bits require AVX-512BW".into());
+        }
+        let (class, read, write) = match bits {
+            64 => (CLS_VK64WM, KMOVQkr, KMOVQrk),
+            _ if wide => (CLS_VK32WM, KMOVDkr, KMOVDrk),
+            _ => (CLS_VK16WM, KMOVWkr, KMOVWrk),
+        };
+        Ok(Self {
+            location: constraint
+                .register
+                .map_or(Location::Class(class), Location::Register),
+            part: None,
+            ty: ty.clone(),
+            bits,
+            read: Some(read),
+            write: Some(write),
+        })
+    }
+
+    fn resolve(features: &Features, constraint: &Constraint, ty: &LlvmType) -> Result<Self> {
+        if constraint.codes == "^Yk" || constraint.register.is_some_and(|r| CLS_VK64.contains(r)) {
+            return Self::mask(features, constraint, ty);
+        }
         let bits = bits_of(ty)?;
         if let Some(register) = constraint.register {
             let (location, part) = fixed(register, ty, bits)?;
@@ -293,7 +327,7 @@ impl Selector<'_> {
     ) -> Input {
         deferred.push(match binding.read {
             Some(SHL32ri) => Deferred::HighByte(argument),
-            _ if binding.ty == LlvmType::Integer(1) => Deferred::Boolean(argument),
+            read if binding.ty == LlvmType::Integer(1) => Deferred::Boolean(argument, read),
             Some(opcode) => Deferred::Move(opcode, argument),
             None => return self.input_of(argument),
         });
@@ -335,6 +369,11 @@ impl Selector<'_> {
         }
         let mut input_binding = if *ty == binding.ty {
             binding.clone()
+        } else if matches!(binding.read, Some(KMOVWkr | KMOVDkr | KMOVQkr)) {
+            RegisterBinding {
+                ty: ty.clone(),
+                ..binding.clone()
+            }
         } else {
             RegisterBinding::new(binding.location, binding.part, ty, bits)?
         };
@@ -560,7 +599,7 @@ impl Selector<'_> {
                 let ty = outputs.next().ok_or("fewer output types than outputs")?;
                 let index = result_types.len() as i64 + 1;
                 let binding = if constraint.condition.is_none() {
-                    let binding = RegisterBinding::resolve(constraint, ty)?;
+                    let binding = RegisterBinding::resolve(&self.policy.features, constraint, ty)?;
                     result_types.push(binding.result(constraint.early_clobber));
                     entries.push(AsmOperand::register(AsmOperandKind::Result, index, None));
                     Some(binding)
@@ -590,6 +629,9 @@ impl Selector<'_> {
             let (position, argument) = inputs.next().ok_or("fewer arguments than inputs")?;
             let ty = matchers::value_type(self.cx, argument);
             if constraint.indirect {
+                if constraint.codes == "^Yk" {
+                    return Err("inline asm indirect mask register constraint".into());
+                }
                 if constraint.register.is_some() {
                     return Err("inline asm indirect named register constraint".into());
                 }
@@ -696,12 +738,14 @@ impl Selector<'_> {
                 continue;
             }
             if constraint.register.is_none()
-                && !(constraint.allows_register() || constraint.allows_vector())
+                && !(constraint.allows_register()
+                    || constraint.allows_vector()
+                    || constraint.codes == "^Yk")
             {
                 // A memory operand of a value, which would need a slot to hold it.
                 return Err(format!("inline asm constraint '{}'", constraint.codes));
             }
-            let binding = RegisterBinding::resolve(constraint, &ty)?;
+            let binding = RegisterBinding::resolve(&self.policy.features, constraint, &ty)?;
             operand_count += 1;
             let input = self.register_input(&binding, argument, &mut deferred);
             if let Location::Register(register) = binding.location {
@@ -758,7 +802,13 @@ impl Selector<'_> {
         // operation.
         for (&operand, input) in built.empty.iter().zip(deferred) {
             let value = match input {
-                Deferred::Boolean(argument) => self.zero_extended_to(block, argument, 1, 64)?,
+                Deferred::Boolean(argument, opcode) => {
+                    let extended = self.zero_extended_to(block, argument, 1, 64)?;
+                    match opcode {
+                        Some(opcode) => self.register_move(block, opcode, extended)?,
+                        None => extended,
+                    }
+                }
                 Deferred::Move(opcode, argument) => self.register_move(block, opcode, argument)?,
                 Deferred::HighByte(argument) => self.shift_high_byte(block, SHL32ri, argument)?,
                 Deferred::Extended(argument, from_bits, to_bits) => {
