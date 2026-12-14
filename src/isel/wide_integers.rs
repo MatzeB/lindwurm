@@ -1620,6 +1620,11 @@ fn rewrite<X>(
     if matches!(name, Load | Store) {
         return memory(cx, operation, parallel_loads);
     }
+    if matches!(name, InsertValue | ExtractValue) {
+        // A member of a struct or array that crosses a boundary: its limbs are among those the
+        // target passes for the whole.
+        return Ok(());
+    }
     if matches!(name, JoinIntegers | ExtractInteger | Arbitrary) {
         // An ARBITRARY feeds an argument the target sets, as the result of a second return is
         // (doc/returns_twice.md): it stays one value.

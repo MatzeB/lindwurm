@@ -550,16 +550,18 @@ fn split(cx: Cx<'_, '_>, parallel_loads: bool) -> R<bool> {
     }
     for operation in operations {
         match opcode(splitter.cx, operation) {
-            Some(name @ (GenericOp::Load | GenericOp::Select | GenericOp::Freeze)) => {
-                if is_aggregate(splitter.cx, splitter.cx.result(operation)) {
-                    splitter.split_definition(operation, name)?;
-                }
+            Some(name @ (GenericOp::Load | GenericOp::Select | GenericOp::Freeze))
+                if is_aggregate(splitter.cx, splitter.cx.result(operation)) =>
+            {
+                splitter.split_definition(operation, name)?;
             }
-            Some(GenericOp::Store) => {
-                let value = matchers::data_inputs(splitter.cx.context, operation)[0];
-                if is_aggregate(splitter.cx, value) {
-                    splitter.store(operation)?;
-                }
+            Some(GenericOp::Store)
+                if is_aggregate(
+                    splitter.cx,
+                    matchers::data_inputs(splitter.cx.context, operation)[0],
+                ) =>
+            {
+                splitter.store(operation)?;
             }
             _ => {}
         }

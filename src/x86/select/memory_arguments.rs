@@ -510,6 +510,8 @@ impl Selector<'_> {
             ) {
                 let inner = self.memory_result_members(&member)?;
                 leaves.extend(inner.into_iter().map(|(at, leaf)| (offset + at, leaf)));
+            } else if member == LlvmType::Integer(128) {
+                leaves.extend([0, 8].map(|at| (offset + at, LlvmType::Integer(64))));
             } else {
                 leaves.push((offset, member));
             }

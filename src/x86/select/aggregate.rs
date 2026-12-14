@@ -25,13 +25,6 @@ pub(super) fn part_class(member: &LlvmType) -> RegisterClass {
     }
 }
 
-fn is_aggregate(ty: &LlvmType) -> bool {
-    matches!(
-        &*ty.resolved(),
-        LlvmType::Struct { .. } | LlvmType::Array { .. }
-    )
-}
-
 impl Selector<'_> {
     /// An undefined value for a part of type `member`.
     pub(super) fn undef_part(&mut self, member: &LlvmType, block: crate::ir::BlockId) -> ValueId {
@@ -101,7 +94,7 @@ impl Selector<'_> {
             };
             let mut replaced = self.aggregate_parts(inputs[0])?;
             let member = matchers::value_type(self.cx, inputs[1]);
-            let inserted = if is_aggregate(&member) {
+            let inserted = if scalar_parts(&member).is_some() {
                 self.aggregate_parts(inputs[1])?
             } else {
                 vec![
@@ -115,7 +108,7 @@ impl Selector<'_> {
             replaced.splice(place, inserted);
             parts = replaced;
         } else if matchers::matches(self.cx, source_value, &[GenericOp::ExtractValue]) {
-            // A member that is a struct or array itself.
+            // A member that has several parts itself.
             let extract = matchers::defining_op(self.cx, source_value).expect("an extract");
             parts = self.extracted_parts(extract)?;
         } else if matchers::matches(self.cx, source_value, &[GenericOp::Call]) {
