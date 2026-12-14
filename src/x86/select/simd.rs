@@ -15,7 +15,7 @@ use crate::mir::{GenericOp, LlvmType};
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::features::{FeatureAVX, FeatureAVXNECONVERT, FeatureAVXVNNI};
 use crate::x86::instructions::*;
-use crate::x86::simd_intrinsics::{SimdIntrinsic, SimdKind, masked_evex_forms, simd_intrinsic};
+use crate::x86::simd_intrinsics::{SimdIntrinsic, SimdKind, evex_forms, simd_intrinsic};
 
 /// The VEX form that AVX-NE-CONVERT has of the intrinsic `name`.
 fn vex_form(name: &str) -> Option<Opcode> {
@@ -23,6 +23,92 @@ fn vex_form(name: &str) -> Option<Opcode> {
         "llvm.x86.vcvtneps2bf16128" => Some(VCVTNEPS2BF16rr),
         "llvm.x86.vcvtneps2bf16256" => Some(VCVTNEPS2BF16Yrr),
         _ => None,
+    }
+}
+
+fn no_rounding(name: &str, mode: Option<i64>) -> String {
+    let mode = mode.map_or("None".into(), |mode| mode.to_string());
+    format!("{name} has no form of rounding control {mode}")
+}
+
+/// Whether a shift by an XMM count is an EVEX instruction itself, not one with a VEX form.
+fn evex_shift(op: Opcode) -> bool {
+    op.name().contains('Z')
+}
+
+/// Rounding controls: the mode of MXCSR, and the bit that suppresses exceptions, which the bits of
+/// a rounding come with.
+const CURRENT: i64 = 4;
+const SUPPRESS: i64 = 8;
+
+/// Whether `op` does what rounding control `mode` says: nothing, to suppress exceptions, with the
+/// current mode named beside it or not, or to round as well.
+fn rounds(op: Opcode, mode: Option<i64>) -> bool {
+    match mode {
+        Some(CURRENT) => true,
+        Some(mode) if has_rounding(op) => (SUPPRESS..=SUPPRESS + 3).contains(&mode),
+        Some(mode) => mode == SUPPRESS || mode == SUPPRESS | CURRENT,
+        None => false,
+    }
+}
+
+fn has_rounding(op: Opcode) -> bool {
+    let mut operands = op.info().operands().iter();
+    operands.any(|spec| matches!(spec, OperandSpec::Immediate { rounding: true, .. }))
+}
+
+/// The operands of `op` that are data, in order, the pass-through `src0` not among them.
+fn source_names(op: Opcode) -> Vec<&'static str> {
+    ["src", "src1", "src2", "src3"]
+        .into_iter()
+        .filter(|&wanted| {
+            op.info().operands().iter().any(|spec| {
+                matches!(spec, OperandSpec::ReadRegister { name, .. }
+                    | OperandSpec::Address { name, .. } if *name == wanted)
+            })
+        })
+        .collect()
+}
+
+/// The immediate operand of `op`, the rounding aside.
+fn immediate_name(op: Opcode) -> Option<&'static str> {
+    ["src2", "src3", "src4"].into_iter().find(|&wanted| {
+        op.info()
+            .operands()
+            .iter()
+            .any(|spec| matches!(spec, OperandSpec::Immediate { name, .. } if *name == wanted))
+    })
+}
+
+fn has_passthrough(op: Opcode) -> bool {
+    op.info()
+        .operands()
+        .iter()
+        .any(|spec| matches!(spec, OperandSpec::ReadRegister { name: "src0", .. }))
+}
+
+/// An EVEX instruction to make: `op`, or its `memory` form where the last source is a load that only
+/// the call reads, its immediate and rounding control, the integer of a write mask with its lanes
+/// and the pass-through.
+struct Evex {
+    op: Opcode,
+    memory: Option<Opcode>,
+    immediate: Option<i128>,
+    mode: i64,
+    mask: Option<(ValueId, u32)>,
+    passthrough: Option<ValueId>,
+}
+
+impl Evex {
+    fn new(op: Opcode) -> Self {
+        Self {
+            op,
+            memory: None,
+            immediate: None,
+            mode: CURRENT,
+            mask: None,
+            passthrough: None,
+        }
     }
 }
 
@@ -145,117 +231,122 @@ impl Selector<'_> {
         Ok(built.result("dst"))
     }
 
-    /// A merging or unmasked EVEX instruction and its optional SAE or rounding mode.
+    fn rounding_control(&self, control: ValueId) -> Option<i64> {
+        matchers::int_constant(self.cx, control).and_then(num_traits::ToPrimitive::to_i64)
+    }
+
+    /// An EVEX instruction, plain where the mask has all lanes, under the mask otherwise, merging or,
+    /// for a pass-through of zeros, zeroing; with suppressed exceptions or a rounding from registers
+    /// only. VFIXUPIMM has no pass-through of its own: the source it overwrites is that.
     fn simd_masked_evex(
         &mut self,
         call: OperationId,
+        name: &str,
         intrinsic: &SimdIntrinsic,
         arguments: &[ValueId],
     ) -> Result<ValueId> {
-        let block = self.parent(call);
-        let forms = masked_evex_forms(intrinsic.op);
-        let mut tail = arguments.iter().copied();
-        let mut next = || tail.next().ok_or("a missing argument");
-        let mut source = next()?;
-        let mut other = None;
+        let forms = evex_forms(intrinsic);
+        let (sources, tail) = arguments.split_at(source_names(forms.plain).len());
+        let mut tail = tail.iter().copied().peekable();
         let mut immediate = None;
-        let second = forms.plain.info().operands().iter().find(|spec| {
-            matches!(
-                spec,
-                OperandSpec::ReadRegister { name: "src2", .. }
-                    | OperandSpec::Immediate { name: "src2", .. }
-            )
-        });
-        match second {
-            Some(OperandSpec::ReadRegister { .. }) => {
-                other = Some(std::mem::replace(&mut source, next()?))
-            }
-            Some(_) => {
-                let value = matchers::int_constant(self.cx, next()?)
-                    .ok_or("Expected a constant AVX-512 immediate")?;
-                let low = value & num_bigint::BigInt::from(0xFF);
-                immediate = Some(i128::try_from(low).expect("a byte"));
-            }
-            None => {}
+        if immediate_name(forms.plain).is_some() {
+            let value = tail.next().and_then(|v| matchers::int_constant(self.cx, v));
+            let value = value.ok_or_else(|| format!("{name} needs a constant immediate"))?;
+            let low = value & num_bigint::BigInt::from(0xFF);
+            immediate = Some(i128::try_from(low).expect("a byte"));
         }
-        let (passthrough, mask) = (next()?, next()?);
-        let mode = match tail.next() {
-            None => Some(4),
-            Some(control) => {
-                matchers::int_constant(self.cx, control).and_then(|mode| u8::try_from(mode).ok())
-            }
+        let merges = forms.merge.is_some_and(has_passthrough);
+        let is_vector = |&value: &ValueId| {
+            matches!(
+                matchers::value_type(self.cx, value),
+                LlvmType::Vector { .. }
+            )
         };
-        let mode = mode
-            .filter(|mode| [4, 8, 9, 10, 11].contains(mode))
-            .ok_or("Invalid AVX-512 rounding control")?;
+        let passthrough = tail.next_if(is_vector);
+        let mask = tail.next().ok_or("a missing mask")?;
+        let mode = match tail.next() {
+            Some(control) => self.rounding_control(control),
+            None => Some(CURRENT),
+        };
         let (lanes, _) = vector_shape(&intrinsic.result).ok_or("a vector result")?;
+        let (source_lanes, _) = vector_shape(&intrinsic.arguments[0]).ok_or("a vector source")?;
+        let lanes = lanes.min(source_lanes);
         let every = (num_bigint::BigInt::from(1) << lanes) - 1;
         let masked =
             matchers::int_constant(self.cx, mask).is_none_or(|bits| (bits & &every) != every);
-        let (opcode, memory) = match (mode != 4, masked) {
-            (true, true) => (forms.sae_merge, None),
-            (true, false) => (forms.sae, None),
-            (false, true) => (Some(forms.merge), forms.merge_memory),
-            (false, false) => (Some(forms.plain), forms.memory),
+        let zero = masked
+            && merges
+            && forms.zero.is_some()
+            && passthrough.is_some_and(|value| matchers::is_zeroinitializer(self.cx, value));
+        let (op, memory) = match (mode == Some(CURRENT), masked) {
+            (false, false) => (forms.sae, None),
+            (false, true) if zero => (forms.sae_zero, None),
+            (false, true) => (forms.sae_merge, None),
+            (true, false) => (Some(forms.plain), forms.memory),
+            (true, true) if zero => (forms.zero, forms.zero_memory),
+            (true, true) => (forms.merge, forms.merge_memory),
         };
-        let rounds = |opcode: Opcode| {
-            opcode
-                .info()
-                .operands()
-                .iter()
-                .any(|spec| matches!(spec, OperandSpec::Immediate { rounding: true, .. }))
+        let (Some(op), Some(mode)) = (op.filter(|&op| rounds(op, mode)), mode) else {
+            return Err(no_rounding(name, mode));
         };
-        let mut opcode = opcode
-            .filter(|&opcode| [4, 8].contains(&mode) || rounds(opcode))
-            .ok_or("AVX-512 instruction has no requested rounding form")?;
-        let fold = super::fold::Fold {
-            hoist_consumer: Some(call),
-            ..super::fold::Fold::default()
+        let evex = Evex {
+            op,
+            memory,
+            immediate,
+            mode,
+            mask: masked.then_some((mask, lanes as u32)),
+            passthrough: passthrough.filter(|_| has_passthrough(op)),
         };
+        self.evex(call, &evex, sources)
+    }
+
+    /// The instruction of `evex` on the `sources` in their order.
+    fn evex(&mut self, call: OperationId, evex: &Evex, sources: &[ValueId]) -> Result<ValueId> {
+        let block = self.parent(call);
+        let mut op = evex.op;
         let mut found = None;
-        if let Some(memory) = memory {
-            found = self.foldable_vector_load_with(source, &fold)?;
+        if let Some(memory) = evex.memory {
+            let fold = super::fold::Fold {
+                hoist_consumer: Some(call),
+                ..super::fold::Fold::default()
+            };
+            found = self.foldable_vector_load_with(sources[sources.len() - 1], &fold)?;
             if found.is_some() {
-                opcode = memory;
+                op = memory;
             }
         }
-        let mut builder = MachineBuilder::new(opcode, block);
-        if rounds(opcode) {
-            builder = builder.imm("rc", i128::from(mode & 3));
-        } else if let Some(immediate) = immediate {
-            builder = builder.imm("src2", immediate);
+        let mut builder = MachineBuilder::new(op, block);
+        if has_rounding(op) {
+            builder = builder.imm("rc", i128::from(evex.mode & 3));
+        }
+        if let Some(name) = immediate_name(op) {
+            builder = builder.imm(name, evex.immediate.expect("an immediate"));
         }
         if let Some((load, _)) = &found {
             let state = self.state_input(*load);
             builder = builder.state(Input::Later(state));
         }
-        if masked {
-            builder = builder
-                .reg("src0", self.vector_input(passthrough))
-                .reg("mask", Input::Empty);
+        let names = source_names(op);
+        assert_eq!(names.len(), sources.len());
+        // In the operands' order: the mask comes after the source an instruction overwrites.
+        for spec in op.info().operands() {
+            let OperandSpec::ReadRegister { name, .. } = spec else {
+                continue;
+            };
+            if *name == "mask" {
+                builder = builder.reg(name, Input::Empty);
+            } else if *name == "src0" {
+                let value = evex.passthrough.expect("a pass-through");
+                builder = builder.reg(name, self.vector_input(value));
+            } else if let Some(at) = names.iter().position(|source| source == name) {
+                builder = builder.reg(name, self.vector_input(sources[at]));
+            }
         }
-        // The last source: `src` of an instruction that has no other operand, else `src1`.
-        let name = if let Some(other) = other {
-            builder = builder.reg("src1", self.vector_input(other));
-            "src2"
-        } else if opcode.info().operands().iter().any(|spec| {
-            matches!(
-                spec,
-                OperandSpec::ReadRegister { name: "src", .. }
-                    | OperandSpec::Address { name: "src", .. }
-            )
-        }) {
-            "src"
-        } else {
-            "src1"
-        };
-        builder = match &found {
-            None => builder.reg(name, self.vector_input(source)),
-            Some((_, address)) => self.with_address(builder, name, address, false)?,
-        };
+        if let Some((_, address)) = &found {
+            builder = self.with_address(builder, names[names.len() - 1], address, false)?;
+        }
         let mut built = builder.build(self.cx)?;
-        if masked {
-            // In the operands' order: the state and the pass-through, the mask, the sources.
+        if let Some((mask, lanes)) = evex.mask {
             let mask_operand = built.empty[0];
             let position = |selector: &Self, operand| {
                 let operands = selector.cx.operation(built.op).operands();
@@ -269,7 +360,7 @@ impl Selector<'_> {
                 .count();
             let rest = built.pending.split_off(before);
             self.resolve(&built)?;
-            let register = self.integer_mask(block, mask, lanes as u32)?;
+            let register = self.integer_mask(block, mask, lanes)?;
             self.cx.set_operand(mask_operand, Some(register));
             built.pending = rest;
         }
@@ -368,21 +459,26 @@ impl Selector<'_> {
                 );
                 Ok(built.result("dst"))
             }
-            SimdKind::MaskedEvex => self.simd_masked_evex(call, intrinsic, &arguments),
-            SimdKind::BinarySae => {
-                let (a, b, control) = (arguments[0], arguments[1], arguments[2]);
-                let mode = matchers::int_constant(self.cx, control);
-                match mode.and_then(|mode| u8::try_from(mode).ok()) {
-                    Some(4) => self.simd_direct(call, op, &[a, b]),
-                    Some(8) => {
-                        let name = format!("{}b", op.name());
-                        let op = Opcode::by_name(&name).expect("the form with SAE");
-                        let (a, b) = (self.vector_input(a), self.vector_input(b));
-                        let builder = MachineBuilder::new(op, block).reg("src1", a).reg("src2", b);
-                        Ok(self.build(builder)?.result("dst"))
-                    }
-                    _ => Err(format!("{name} needs rounding control 4 or 8")),
+            SimdKind::MaskedEvex => self.simd_masked_evex(call, name, intrinsic, &arguments),
+            SimdKind::Rounded => {
+                let (&control, sources) = arguments.split_last().expect("a rounding control");
+                let mode = self.rounding_control(control);
+                if mode == Some(CURRENT) {
+                    return self.simd_direct(call, op, sources);
                 }
+                let op = Opcode::by_name(&format!("{}b", op.name())).expect("the form with SAE");
+                let Some(mode) = mode.filter(|&mode| rounds(op, Some(mode))) else {
+                    return Err(no_rounding(name, mode));
+                };
+                let evex = Evex {
+                    mode,
+                    ..Evex::new(op)
+                };
+                self.evex(call, &evex, sources)
+            }
+            SimdKind::Classify => {
+                let mask = self.classify_into_mask(call)?;
+                self.register_move(block, KMOVWrk, mask)
             }
             SimdKind::Direct => self.simd_direct(call, op, &arguments),
             SimdKind::TwoTables => {
@@ -408,6 +504,15 @@ impl Selector<'_> {
                 let low = i128::try_from(value & num_bigint::BigInt::from(0xFF)).expect("a byte");
                 if op == CMPSSrri_Int || op == CMPSDrri_Int {
                     return self.compare_scalar(block, name, op, a, b, low);
+                }
+                if [VDBPSADBWZ128rri, VDBPSADBWZ256rri, VDBPSADBWZrri].contains(&op) {
+                    let stem = op.name().strip_suffix("rri").expect("of registers");
+                    let evex = Evex {
+                        memory: Opcode::by_name(&format!("{stem}rmi")),
+                        immediate: Some(low),
+                        ..Evex::new(op)
+                    };
+                    return self.evex(call, &evex, &[a, b]);
                 }
                 self.vector_binary_imm(block, op, a, b, low)
             }
@@ -452,7 +557,7 @@ impl Selector<'_> {
                 )?;
                 Ok(built.result("dst"))
             }
-            SimdKind::Shift if intrinsic.bits == 512 => self.simd_direct(call, op, &arguments),
+            SimdKind::Shift if evex_shift(op) => self.simd_direct(call, op, &arguments),
             SimdKind::Shift => self.vector_binary(block, op, arguments[0], arguments[1]),
             SimdKind::ShiftImmediate => {
                 let (a, count) = (arguments[0], arguments[1]);
@@ -462,7 +567,7 @@ impl Selector<'_> {
                     let low = constant & num_bigint::BigInt::from(0xFFFF_FFFFu32);
                     let immediate = low.min(num_bigint::BigInt::from(255));
                     let immediate = i128::try_from(immediate).expect("a byte");
-                    if intrinsic.bits == 512 {
+                    if evex_shift(op) {
                         let stem = op.name().strip_suffix("rr").expect("a shift by a register");
                         let op = Opcode::by_name(&format!("{stem}ri")).expect("its immediate form");
                         let a = self.vector_input(a);
@@ -480,7 +585,7 @@ impl Selector<'_> {
                     );
                 }
                 let moved = self.register_move(block, MOVDI2PDIrr, count)?;
-                if intrinsic.bits == 512 {
+                if evex_shift(op) {
                     return self.simd_direct(call, op, &[a, moved]);
                 }
                 self.vector_binary(block, op, a, moved)

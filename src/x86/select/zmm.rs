@@ -13,6 +13,7 @@ use crate::mir::{ClassConstraint, GenericOp, LlvmType, OperationProperties, Type
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::instructions::*;
 use crate::x86::registers::{CLS_VR128X, CLS_VR256X, CLS_VR512, CLS_VR512_0_15, sub_xmm, sub_ymm};
+use crate::x86::simd_intrinsics::{SimdKind, simd_intrinsic};
 use crate::x86::vector_masks::mask_bits;
 use crate::x86::vector_policy::{
     ZmmSubvector, zmm_shuffle_plan, zmm_subvector, zmm_truncation, zmm_zero_upper,
@@ -648,6 +649,73 @@ impl Selector<'_> {
         Ok(mask)
     }
 
+    /// The mask register of VFPCLASSPS/PD, the `Classify` calls of `simd_intrinsic()`, made once in
+    /// the call's block as that of a compare is. A load of the source that only the call reads is
+    /// the memory operand.
+    pub(super) fn classify_into_mask(&mut self, call: OperationId) -> Result<ValueId> {
+        if let Some(&known) = self.mask_registers.get(&call) {
+            return Ok(known);
+        }
+        let arguments = matchers::call_arguments(self.cx, call);
+        let classes = matchers::int_constant(self.cx, arguments[1])
+            .ok_or("vfpclass needs a constant immediate")?;
+        let classes = i128::try_from(classes & num_bigint::BigInt::from(0xFF)).expect("a byte");
+        let name = matchers::callee_name(self.cx, call).unwrap_or_default();
+        let op = simd_intrinsic(&name).ok_or("a classification")?.op;
+        let block = self.parent(call);
+        let fold = Fold {
+            hoist_consumer: Some(call),
+            ..Fold::default()
+        };
+        let mask =
+            if let Some((load, address)) = self.foldable_vector_load_with(arguments[0], &fold)? {
+                let stem = op.name().strip_suffix("ri").expect("of a register");
+                let memory = Opcode::by_name(&format!("{stem}mi")).expect("its memory form");
+                let state = self.state_input(load);
+                let builder = MachineBuilder::new(memory, block)
+                    .imm("src2", classes)
+                    .state(Input::Later(state));
+                let builder = self.with_address(builder, "src1", &address, false)?;
+                let built = self.build(builder)?;
+                let state = built.state().expect("the memory form's state");
+                self.map_state(load, Selected::Value(state));
+                built.result("dst")
+            } else {
+                let source = self.vector_input(arguments[0]);
+                let builder = MachineBuilder::new(op, block).imm("src2", classes);
+                self.build(builder.reg("src1", source))?.result("dst")
+            };
+        self.mask_registers.insert(call, mask);
+        Ok(mask)
+    }
+
+    /// The `Classify` call whose mask register has the low `lanes` bits of the integer `value`, all
+    /// that an instruction under the mask reads: `value` is the call's result, maybe in the wider
+    /// register that scalar legalization gave it. An extension from fewer bits than the call has
+    /// lanes clears some of them, such as the upper eight of `zext (trunc i16 %m to i8) to i16`, and
+    /// is the call's mask only where the instruction does not read them.
+    fn classified(&self, mut value: ValueId, lanes: u32) -> Option<OperationId> {
+        let mut cleared = lanes;
+        while matchers::matches(self.cx, value, &[GenericOp::Zext, GenericOp::Trunc]) {
+            let extends = matchers::matches(self.cx, value, &[GenericOp::Zext]);
+            value = matchers::input_value(self.cx, value, 0);
+            if extends && let LlvmType::Integer(bits) = matchers::value_type(self.cx, value) {
+                cleared = cleared.min(bits);
+            }
+        }
+        if !matchers::matches(self.cx, value, &[GenericOp::BuiltinCall]) {
+            return None;
+        }
+        let call = matchers::defining_op(self.cx, value)?;
+        let intrinsic = simd_intrinsic(&matchers::callee_name(self.cx, call)?)?;
+        if intrinsic.kind != SimdKind::Classify {
+            return None;
+        }
+        // VFPCLASS clears the bits above its lanes.
+        let (classes, _) = vector_shape(&intrinsic.arguments[0])?;
+        (u64::from(lanes).min(classes) <= u64::from(cleared)).then_some(call)
+    }
+
     fn compare_into_mask_in(&mut self, block: BlockId, compare: OperationId) -> Result<ValueId> {
         let inputs = matchers::data_inputs(self.cx, compare);
         let (mut a, mut b) = (inputs[0], inputs[1]);
@@ -890,6 +958,9 @@ impl Selector<'_> {
         let (_, bits) =
             crate::x86::vector_masks::mask_lanes(&name).ok_or("a MASK_LANES intrinsic")?;
         let source = matchers::call_arguments(self.cx, call)[0];
+        if let Some(classified) = self.classified(source, bits) {
+            return self.classify_into_mask(classified);
+        }
         let opcode = match bits {
             16 => KMOVWkr,
             32 => KMOVDkr,
@@ -1275,10 +1346,13 @@ impl Selector<'_> {
         lanes: u32,
     ) -> Result<ValueId> {
         let movement = match lanes {
-            8 | 16 => KMOVWkr,
+            ..=16 => KMOVWkr,
             32 => KMOVDkr,
             _ => KMOVQkr,
         };
+        if let Some(call) = self.classified(mask, lanes) {
+            return self.classify_into_mask(call);
+        }
         if let Some(bits) = matchers::int_constant(self.cx, mask) {
             let load = if lanes == 64 { MOV64ri } else { MOV32ri };
             let low = bits & &((num_bigint::BigInt::from(1) << lanes) - 1);

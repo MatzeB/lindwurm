@@ -24,11 +24,12 @@
 //!   VPERMI2*, which overwrites the indices instead of the first vector.
 //! - `Direct`: the instruction `op` itself on the arguments in their order: VFMADDSUB213,
 //!   VDPBF16PS, VCVTNE2PS2BF16, the dot products of VNNI.
-//! - `BinarySae`: 512-bit VMINP*/VMAXP* of the two arguments, whose third is 4, or 8 to suppress
-//!   exceptions (`{sae}`).
-//! - `MaskedEvex`: an instruction of [`masked_evex_forms()`] on the source or sources and its
-//!   immediate, then the pass-through, the mask and a rounding control: 4 for the current mode, 8
-//!   for `{sae}`, or with a rounding mode in the low two bits.
+//! - `Rounded`: the instruction of the arguments before the last, an i32 that is 4 for the current
+//!   rounding mode, or 8 or more for a form that suppresses exceptions and, where the instruction
+//!   rounds, rounds as given.
+//! - `MaskedEvex`: an operation of some sources and maybe an immediate ([`evex_forms()`]), under a
+//!   write mask with a pass-through, or none for a mask of all lanes, and maybe a rounding control.
+//! - `Classify`: VFPCLASSPS/PD, an integer of one bit for each lane.
 //! - `Shift`: a shift of all lanes by the count in the low quadword of an XMM register; the
 //!   256-bit forms take their count in an XMM register too.
 //! - `ShiftImmediate`: the same by an i32: a constant is the immediate, any other value moves
@@ -56,10 +57,11 @@ pub enum SimdKind {
     Test,
     ScalarUnary,
     BinaryImmediate,
-    BinarySae,
+    Rounded,
     MaskedEvex,
     Direct,
     TwoTables,
+    Classify,
 }
 
 /// An intrinsic of `kind`: `op` is the 128-bit instruction, the YMM form of which selection takes
@@ -67,7 +69,8 @@ pub enum SimdKind {
 /// 512; `condition` is a `Test`'s. `narrower` names the intrinsic of half the width that does on
 /// each half what this one does on the whole, for one that works within 128-bit lanes. `vnni_vex`
 /// is the short VNNI form selected with AVX-VNNI. `legacy_arguments` gives a same-width spelling of
-/// the operands accepted at the register boundary.
+/// the operands accepted at the register boundary. `zeroes` says of a `MaskedEvex` that the lanes
+/// its mask leaves out are zero whatever the pass-through.
 #[derive(Clone, Debug)]
 pub struct SimdIntrinsic {
     pub kind: SimdKind,
@@ -85,6 +88,7 @@ pub struct SimdIntrinsic {
     pub narrower: Option<String>,
     pub vnni_vex: Option<Opcode>,
     pub legacy_arguments: Option<Vec<LlvmType>>,
+    pub zeroes: bool,
 }
 
 impl SimdIntrinsic {
@@ -98,43 +102,53 @@ impl SimdIntrinsic {
     }
 }
 
-/// The forms of a `MaskedEvex` intrinsic's instruction: unmasked and merging, with SAE or an
-/// embedded rounding mode, and with the source in memory.
-pub struct MaskedEvexForms {
+/// The forms of an EVEX instruction: `plain`, under a write mask that keeps the pass-through
+/// (`merge`) or zeroes (`zero`), with suppressed exceptions or a rounding (`sae`), and with its last
+/// source in memory.
+pub struct EvexForms {
     pub plain: Opcode,
-    pub merge: Opcode,
+    pub merge: Option<Opcode>,
+    pub zero: Option<Opcode>,
     pub sae: Option<Opcode>,
     pub sae_merge: Option<Opcode>,
+    pub sae_zero: Option<Opcode>,
     pub memory: Option<Opcode>,
     pub merge_memory: Option<Opcode>,
+    pub zero_memory: Option<Opcode>,
 }
 
-/// The forms of the instruction `plain` of a `MaskedEvex` intrinsic (Python's
-/// `MASKED_EVEX_FORMS`): `VGETEXPPSZr` has `rk`, `rb`, `rbk`, `m` and `mk`, and `VMINSHZrr_Int`
-/// those of registers only.
-pub fn masked_evex_forms(plain: Opcode) -> MaskedEvexForms {
+/// The forms of the instruction on registers of a `MaskedEvex` intrinsic (Python's
+/// `_evex_forms`): VRNDSCALEPSZrri has VRNDSCALEPSZrrik and the others there are, and VMINSHZrr_Int
+/// those of registers only. With `zeroes`, lanes the mask leaves out are zero whatever the
+/// pass-through.
+pub fn evex_forms(intrinsic: &SimdIntrinsic) -> EvexForms {
+    let plain = intrinsic.op;
     let name = plain.name();
     let (stem, suffix) = match name.strip_suffix("_Int") {
         Some(stem) => (stem, "_Int"),
         None => (name, ""),
     };
-    let form = |stem: &str, more: &str| op(&format!("{stem}{more}{suffix}"));
-    let registers_only = [VCVTPS2PHZrr, VPMOVSDBZrr].contains(&plain) || !suffix.is_empty();
-    let rounds = ![VCVTPS2PHZrr, VPMOVSDBZrr, VRCPPHZr, VRSQRTPHZr].contains(&plain);
-    let memory = (!registers_only).then(|| {
-        let (base, kind) = [("rri", "rmi"), ("rr", "rm"), ("r", "m")]
-            .into_iter()
-            .find_map(|(register, memory)| Some((stem.strip_suffix(register)?, memory)))
-            .expect("a register form");
-        format!("{base}{kind}")
-    });
-    MaskedEvexForms {
+    let form = |more: &str| Opcode::by_name(&format!("{stem}{more}{suffix}"));
+    let base = [("rri", "rmi"), ("rr", "rm"), ("r", "m")]
+        .into_iter()
+        .find_map(|(register, memory)| Some((stem.strip_suffix(register)?, memory)));
+    let (base, kind) = base.expect("a register form");
+    let memory = |more: &str| {
+        (suffix.is_empty())
+            .then(|| Opcode::by_name(&format!("{base}{kind}{more}")))
+            .flatten()
+    };
+    let merges = if intrinsic.zeroes { "kz" } else { "k" };
+    EvexForms {
         plain,
-        merge: form(stem, "k"),
-        sae: rounds.then(|| form(stem, "b")),
-        sae_merge: rounds.then(|| form(stem, "bk")),
-        memory: memory.as_deref().map(|stem| form(stem, "")),
-        merge_memory: memory.as_deref().map(|stem| form(stem, "k")),
+        merge: form(merges),
+        zero: form("kz"),
+        sae: form("b"),
+        sae_merge: form(&format!("b{merges}")),
+        sae_zero: form("bkz"),
+        memory: memory(""),
+        merge_memory: memory(merges),
+        zero_memory: memory("kz"),
     }
 }
 
@@ -256,6 +270,7 @@ impl Table {
                 narrower: narrower.map(|name| format!("llvm.x86.{name}")),
                 vnni_vex: None,
                 legacy_arguments: None,
+                zeroes: false,
             },
         );
     }
@@ -286,6 +301,7 @@ impl Table {
             intrinsic.spelling = match feature.1 {
                 "avx512f" => "avx512f and avx512vl",
                 "avx512bw" => "avx512bw and avx512vl",
+                "avx512dq" => "avx512dq and avx512vl",
                 "avx512vbmi" => "avx512vbmi and avx512vl",
                 "avx512bf16" => "avx512bf16 and avx512vl",
                 "avx512fp16" => "avx512fp16 and avx512vl",
@@ -1294,7 +1310,7 @@ impl Table {
                 let name = format!("V{}{}", stem.to_uppercase(), p.to_uppercase());
                 self.add(
                     &format!("{family}.{stem}.{p}.512"),
-                    SimdKind::BinarySae,
+                    SimdKind::Rounded,
                     op(&format!("{name}Zrr")),
                     512,
                     feature,
@@ -1316,61 +1332,222 @@ impl Table {
                 );
             }
         }
+        // Operations under a write mask, `(sources..., [immediate], pass-through, mask[, rounding])`:
+        // the instruction, the operands of its plain register form, the lanes of sources and
+        // result, whether there is a rounding at 512 bits, the feature, and the widths.
         let (half, float, double) = (LlvmType::Half, LlvmType::Float, LlvmType::Double);
-        for (name, opcode, source, result) in [
-            ("rndscale.ps", VRNDSCALEPSZrri, &float, &float),
-            ("rndscale.pd", VRNDSCALEPDZrri, &double, &double),
-            ("getexp.ps", VGETEXPPSZr, &float, &float),
-            ("getexp.pd", VGETEXPPDZr, &double, &double),
-            ("getmant.ps", VGETMANTPSZrri, &float, &float),
-            ("getmant.pd", VGETMANTPDZrri, &double, &double),
-            ("vcvtps2ph", VCVTPS2PHZrr, &float, &int(16)),
-            ("pmovs.db", VPMOVSDBZrr, &int(32), &int(8)),
-            ("vcvtph2psx", VCVTPH2PSXZrr, &half, &float),
-            ("rcp.ph", VRCPPHZr, &half, &half),
-            ("rsqrt.ph", VRSQRTPHZr, &half, &half),
-            ("rndscale.ph", VRNDSCALEPHZrri, &half, &half),
-            ("scalef.ps", VSCALEFPSZrr, &float, &float),
-            ("scalef.pd", VSCALEFPDZrr, &double, &double),
-            ("scalef.ph", VSCALEFPHZrr, &half, &half),
-            ("vcvtps2phx", VCVTPS2PHXZrr, &float, &half),
+        let all = &[128, 256, 512][..];
+        let wide = &[512][..];
+        for (name, stem, operands, source, result, rounding, feature, widths) in [
+            (
+                "rndscale.ps",
+                "VRNDSCALEPS",
+                "rri",
+                &float,
+                &float,
+                true,
+                AVX512F,
+                all,
+            ),
+            (
+                "rndscale.pd",
+                "VRNDSCALEPD",
+                "rri",
+                &double,
+                &double,
+                true,
+                AVX512F,
+                all,
+            ),
+            (
+                "rndscale.ph",
+                "VRNDSCALEPH",
+                "rri",
+                &half,
+                &half,
+                true,
+                AVX512FP16,
+                wide,
+            ),
+            (
+                "getexp.ps",
+                "VGETEXPPS",
+                "r",
+                &float,
+                &float,
+                true,
+                AVX512F,
+                all,
+            ),
+            (
+                "getexp.pd",
+                "VGETEXPPD",
+                "r",
+                &double,
+                &double,
+                true,
+                AVX512F,
+                all,
+            ),
+            (
+                "getmant.ps",
+                "VGETMANTPS",
+                "rri",
+                &float,
+                &float,
+                true,
+                AVX512F,
+                all,
+            ),
+            (
+                "getmant.pd",
+                "VGETMANTPD",
+                "rri",
+                &double,
+                &double,
+                true,
+                AVX512F,
+                all,
+            ),
+            (
+                "reduce.ps",
+                "VREDUCEPS",
+                "rri",
+                &float,
+                &float,
+                true,
+                AVX512DQ,
+                all,
+            ),
+            (
+                "reduce.pd",
+                "VREDUCEPD",
+                "rri",
+                &double,
+                &double,
+                true,
+                AVX512DQ,
+                all,
+            ),
+            (
+                "range.ps", "VRANGEPS", "rri", &float, &float, true, AVX512DQ, all,
+            ),
+            (
+                "range.pd", "VRANGEPD", "rri", &double, &double, true, AVX512DQ, all,
+            ),
+            (
+                "scalef.ps",
+                "VSCALEFPS",
+                "rr",
+                &float,
+                &float,
+                true,
+                AVX512F,
+                all,
+            ),
+            (
+                "scalef.pd",
+                "VSCALEFPD",
+                "rr",
+                &double,
+                &double,
+                true,
+                AVX512F,
+                all,
+            ),
+            (
+                "scalef.ph",
+                "VSCALEFPH",
+                "rr",
+                &half,
+                &half,
+                true,
+                AVX512FP16,
+                wide,
+            ),
+            (
+                "vcvtps2ph",
+                "VCVTPS2PH",
+                "rr",
+                &float,
+                &int(16),
+                false,
+                AVX512F,
+                all,
+            ),
+            (
+                "pmovs.db",
+                "VPMOVSDB",
+                "rr",
+                &int(32),
+                &int(8),
+                false,
+                AVX512F,
+                wide,
+            ),
+            (
+                "vcvtph2psx",
+                "VCVTPH2PSX",
+                "rr",
+                &half,
+                &float,
+                true,
+                AVX512FP16,
+                wide,
+            ),
+            (
+                "vcvtps2phx",
+                "VCVTPS2PHX",
+                "rr",
+                &float,
+                &half,
+                true,
+                AVX512FP16,
+                wide,
+            ),
+            (
+                "rcp.ph", "VRCPPH", "r", &half, &half, false, AVX512FP16, wide,
+            ),
+            (
+                "rsqrt.ph", "VRSQRTPH", "r", &half, &half, false, AVX512FP16, wide,
+            ),
         ] {
-            let (family, feature) = if *source == half || *result == half {
-                ("avx512fp16", AVX512FP16)
+            let family = if feature == AVX512FP16 {
+                "avx512fp16"
             } else {
-                ("avx512", AVX512F)
+                "avx512"
             };
-            let count = if name == "vcvtph2psx" {
-                16
-            } else {
-                lane_count(&vector(source.clone(), 512))
-            };
-            let data = lanes(source.clone(), count);
-            let out = lanes(result.clone(), count);
-            let mut arguments = vec![data.clone()];
-            if name.starts_with("scalef.") {
-                arguments.push(data);
+            for &bits in widths {
+                let count = if name == "vcvtph2psx" {
+                    16
+                } else {
+                    lane_count(&vector(source.clone(), bits))
+                };
+                let data = lanes(source.clone(), count);
+                // VCVTPS2PH of four lanes gives eight, the upper ones zero.
+                let packs = name == "vcvtps2ph";
+                let out = lanes(result.clone(), if packs { count.max(8) } else { count });
+                let mut arguments = vec![data.clone()];
+                if name.starts_with("range") || name.starts_with("scale") {
+                    arguments.push(data);
+                }
+                if operands == "rri" || packs {
+                    arguments.push(int(32));
+                }
+                arguments.extend([out.clone(), int(8.max(count as u32))]);
+                if rounding && bits == 512 {
+                    arguments.push(int(32));
+                }
+                self.add_evex(
+                    &format!("{family}.mask.{name}.{bits}"),
+                    SimdKind::MaskedEvex,
+                    (stem, operands),
+                    bits,
+                    feature,
+                    out,
+                    arguments,
+                );
             }
-            if name.starts_with("rndscale.")
-                || name.starts_with("getmant.")
-                || opcode == VCVTPS2PHZrr
-            {
-                arguments.push(int(32));
-            }
-            arguments.extend([out.clone(), int(count as u32)]);
-            if masked_evex_forms(opcode).sae.is_some() {
-                arguments.push(int(32));
-            }
-            self.add(
-                &format!("{family}.mask.{name}.512"),
-                SimdKind::MaskedEvex,
-                opcode,
-                512,
-                feature,
-                out,
-                arguments,
-                None,
-            );
         }
         // Scalar-half min/max carry the upper lanes of the first source.
         for (name, opcode) in [("min", VMINSHZrr_Int), ("max", VMAXSHZrr_Int)] {
@@ -1386,6 +1563,7 @@ impl Table {
                 None,
             );
         }
+        self.more_evex_intrinsics();
         // LLVM 21 describes both multiplicands as dword vectors. LLVM 23 describes their byte or
         // word lanes. Both have the same register bits.
         for (name, input, vex) in [
@@ -1414,6 +1592,131 @@ impl Table {
                 intrinsic.legacy_arguments = Some(vec![data; 3]);
             }
         }
+    }
+
+    /// VFIXUPIMM, VFPCLASS and the instructions that are EVEX alone: shifts of words by a count in
+    /// each lane, and of qwords with the sign, the upper half of word products, and sums of absolute
+    /// differences of four bytes at offsets the immediate chooses.
+    fn more_evex_intrinsics(&mut self) {
+        for p in ["ps", "pd"] {
+            let big = p.to_uppercase();
+            let v = vector(element(p), 512);
+            self.add(
+                &format!("avx512.vfmaddsub.{p}.512"),
+                SimdKind::Rounded,
+                op(&format!("VFMADDSUB213{big}Zr")),
+                512,
+                AVX512F,
+                v.clone(),
+                vec![v.clone(), v.clone(), v, int(32)],
+                None,
+            );
+            for bits in [128, 256, 512] {
+                let data = vector(element(p), bits);
+                let mask = int(8.max(lane_count(&data) as u32));
+                // Lanes of the second operand, or of the first, or constants, by the class of the
+                // second and the table in the third. The first is the pass-through of `mask`;
+                // `maskz` gives zeros.
+                for family in ["mask", "maskz"] {
+                    let table = vector(int(if p == "ps" { 32 } else { 64 }), bits);
+                    let mut arguments =
+                        vec![data.clone(), data.clone(), table, int(32), mask.clone()];
+                    if bits == 512 {
+                        arguments.push(int(32));
+                    }
+                    let name = format!("avx512.{family}.fixupimm.{p}.{bits}");
+                    self.add_evex(
+                        &name,
+                        SimdKind::MaskedEvex,
+                        (&format!("VFIXUPIMM{big}"), "rri"),
+                        bits,
+                        AVX512F,
+                        data.clone(),
+                        arguments,
+                    );
+                    let intrinsic = self.0.get_mut(&format!("llvm.x86.{name}"));
+                    intrinsic.expect("the intrinsic").zeroes = family == "maskz";
+                }
+                // The classes of the lanes into a mask register. The intrinsic `avx512.fpclass.*`
+                // of `<N x i1>` is a bitcast of this one's integer, which is named as LLVM once
+                // did, without the mask it had (`x86/masked_conversions.rs`).
+                self.add_evex(
+                    &format!("avx512.mask.fpclass.{p}.{bits}"),
+                    SimdKind::Classify,
+                    (&format!("VFPCLASS{big}"), "ri"),
+                    bits,
+                    AVX512DQ,
+                    mask,
+                    vec![data, int(32)],
+                );
+            }
+        }
+        for bits in [128, 256, 512] {
+            for (name, stem, letter, feature) in [
+                ("psllv.w", "VPSLLVW", "w", AVX512BW),
+                ("psrlv.w", "VPSRLVW", "w", AVX512BW),
+                ("psrav.w", "VPSRAVW", "w", AVX512BW),
+                ("psrav.q", "VPSRAVQ", "q", AVX512F),
+                ("pmulh.w", "VPMULHW", "w", AVX512BW),
+                ("pmulhu.w", "VPMULHUW", "w", AVX512BW),
+            ] {
+                let product = name.starts_with("pmulh");
+                if product && bits != 512 {
+                    continue; // SSE2's and AVX2's, in TARGET_INSTRUCTIONS.
+                }
+                let data = vector(element(letter), bits);
+                let full = format!("avx512.{name}.{bits}");
+                self.add_evex(
+                    &full,
+                    SimdKind::Direct,
+                    (stem, "rr"),
+                    bits,
+                    feature,
+                    data.clone(),
+                    vec![data.clone(), data],
+                );
+                if bits > 128 && !product {
+                    self.set_narrower(&full, &format!("avx512.{name}.{}", bits / 2));
+                }
+            }
+            let full = format!("avx512.dbpsadbw.{bits}");
+            let bytes = vector(int(8), bits);
+            self.add_evex(
+                &full,
+                SimdKind::BinaryImmediate,
+                ("VDBPSADBW", "rri"),
+                bits,
+                AVX512BW,
+                vector(int(16), bits),
+                vec![bytes.clone(), bytes, int(32)],
+            );
+            if bits > 128 {
+                self.set_narrower(&full, &format!("avx512.dbpsadbw.{}", bits / 2));
+            }
+            if bits < 512 {
+                let data = vector(int(64), bits);
+                for (suffix, kind, count) in [
+                    ("", SimdKind::Shift, vector(int(64), 128)),
+                    ("i", SimdKind::ShiftImmediate, int(32)),
+                ] {
+                    self.add_evex(
+                        &format!("avx512.psra{suffix}.q.{bits}"),
+                        kind,
+                        ("VPSRAQ", "rr"),
+                        bits,
+                        AVX512F,
+                        data.clone(),
+                        vec![data.clone(), count],
+                    );
+                }
+            }
+        }
+    }
+
+    /// Both names without `llvm.x86.`.
+    fn set_narrower(&mut self, name: &str, narrower: &str) {
+        let intrinsic = self.0.get_mut(&format!("llvm.x86.{name}"));
+        intrinsic.expect("the intrinsic").narrower = Some(format!("llvm.x86.{narrower}"));
     }
 
     /// A masked AVX-512 lane conversion (Python's `_masked`): `(source, passthru, mask[, i32
@@ -1735,6 +2038,17 @@ pub fn simd_intrinsic(name: &str) -> Option<&'static SimdIntrinsic> {
     table().intrinsics.get(name)
 }
 
+/// The names of the `Classify` intrinsics.
+pub fn classifications() -> Vec<&'static str> {
+    let intrinsics = table().intrinsics.iter();
+    let mut names: Vec<&'static str> = intrinsics
+        .filter(|(_, intrinsic)| intrinsic.kind == SimdKind::Classify)
+        .map(|(name, _)| name.as_str())
+        .collect();
+    names.sort_unstable();
+    names
+}
+
 /// Every intrinsic of the table, in no particular order.
 #[cfg(test)]
 pub(crate) fn simd_intrinsics() -> impl Iterator<Item = &'static SimdIntrinsic> {
@@ -1761,8 +2075,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_table_has_its_406_calls() {
-        assert_eq!(build().len(), 406);
+    fn the_table_has_its_477_calls() {
+        assert_eq!(build().len(), 477);
         assert_eq!(table().rounds.len(), 17);
         let pack = simd_intrinsic("llvm.x86.avx2.packuswb").unwrap();
         assert_eq!(
