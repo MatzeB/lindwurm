@@ -70,6 +70,9 @@ from mir.returns_twice import is_dispatch
 type Path = tuple[int, ...]
 
 _DEFINITIONS = (ops.I_Load, ops.I_Select, ops.I_Freeze)
+# From how many uses on all leaves of a value are traced for the extractions
+# that read it, rather than one for each of them.
+_TRACED_USES = 8
 _REMOVABLE = (
     ops.I_InsertValue,
     ops.I_ExtractValue,
@@ -130,8 +133,15 @@ class _Splitter:
     function: MIFunction
     layout: DataLayout
     parallel_loads: bool
-    # The leaves of the values that `build_whole()` made.
-    built: dict[Value, dict[Path, Value]] = field(default_factory=dict)
+    # Where the leaves of a value come from, for values that `trace()` went
+    # through or `build_whole()` made: a value and the path in it, which may
+    # come from elsewhere in turn.
+    origins: dict[Value, dict[Path, tuple[Value, Path]]] = field(default_factory=dict)
+    # What took the place of a value that `origins` may still name.
+    replaced: dict[Value, Value] = field(default_factory=dict)
+
+    def leaves_of(self, value: Value) -> list[Leaf]:
+        return list(leaves(g.value_type(value), self.layout))
 
     def build_whole(self, block: Block, typ: Type, parts: list[Value]) -> Value:
         """The value of type `typ` with the leaves `parts`."""
@@ -146,17 +156,58 @@ class _Splitter:
                 IndicesProperties(indices=path),
             )
         if paths:
-            self.built[whole] = dict(zip(paths, parts, strict=True))
+            self.origins[whole] = {
+                path: (part, ()) for path, part in zip(paths, parts, strict=True)
+            }
         return whole
+
+    def trace(self, value: Value) -> None:
+        """Find out where every leaf of `value` comes from in one walk over
+        the insertions that made it. `origin()` goes over them again for each
+        leaf it is asked for, unless they were traced."""
+        value = self.current(value)
+        if value in self.origins:
+            return
+        origins: dict[Path, tuple[Value, Path]] = {}
+        left = dict.fromkeys(leaf.path for leaf in self.leaves_of(value))
+        at = value
+        while left and g.matches(at, ops.I_InsertValue) and at not in self.origins:
+            insertion = g.operation(at)
+            whole, member = g.data_inputs(insertion)
+            inserted = insertion.props(IndicesProperties).indices
+            if not _is_aggregate(member):
+                if inserted in left:
+                    del left[inserted]
+                    origins[inserted] = member, ()
+            else:
+                self.trace(member)
+                for leaf in self.leaves_of(member):
+                    path = (*inserted, *leaf.path)
+                    if path in left:
+                        del left[path]
+                        origins[path] = member, leaf.path
+            at = self.current(whole)
+        if left and g.matches(at, ops.I_ExtractValue):
+            self.trace(g.data_inputs(g.operation(at))[0])
+        for path in left:
+            origins[path] = at, path
+        self.origins[value] = origins
+
+    def current(self, value: Value) -> Value:
+        """What `value` was replaced by, if it was."""
+        while (replacement := self.replaced.get(value)) is not None:
+            value = replacement
+        return value
 
     def origin(self, value: Value, path: Path) -> tuple[Value, Path]:
         """The value that has the leaf at `path` of `value`, and where: the
         leaf itself, with no path, if an insertion put it there."""
+        value = self.current(value)
         while path:
-            known = self.built.get(value)
-            if known is not None:
-                return known[path], ()
-            if g.matches(value, ops.I_InsertValue):
+            known = self.origins.get(value)
+            if known is not None and known[path] != (value, path):
+                value, path = known[path]
+            elif g.matches(value, ops.I_InsertValue):
                 insertion = g.operation(value)
                 whole, member = g.data_inputs(insertion)
                 inserted = insertion.props(IndicesProperties).indices
@@ -170,6 +221,7 @@ class _Splitter:
                 path = (*extraction.props(IndicesProperties).indices, *path)
             else:
                 break
+            value = self.current(value)
         return value, path
 
     def leaf(self, block: Block, value: Value, typ: Type, path: Path) -> Value:
@@ -191,9 +243,11 @@ class _Splitter:
         )
 
     def parts(self, block: Block, value: Value) -> list[Value]:
+        """All leaves of `value`, for uses in `block`."""
+        self.trace(value)
         return [
             self.leaf(block, value, leaf.typ, leaf.path)
-            for leaf in leaves(g.value_type(value), self.layout)
+            for leaf in self.leaves_of(value)
         ]
 
     def split_definition(self, operation: Operation) -> None:
@@ -223,8 +277,12 @@ class _Splitter:
             ]
         whole = self.build_whole(block, g.value_type(result), parts)
         inherit_value_name(result, whole)
-        replace_uses_with(result, whole)
+        self.replace(result, whole)
         invalidate_operation(operation)
+
+    def replace(self, value: Value, replacement: Value) -> None:
+        replace_uses_with(value, replacement)
+        self.replaced[value] = replacement
 
     def address(self, block: Block, pointer: Value, offset: int) -> Value:
         if not offset:
@@ -289,13 +347,15 @@ class _Splitter:
         value, pointer = g.data_inputs(operation)
         typ = g.value_type(value)
         state = input_state(operation)
-        for leaf in leaves(typ, self.layout):
+        for leaf, part in zip(
+            self.leaves_of(value), self.parts(block, value), strict=True
+        ):
             (state,) = build_values(
                 block,
                 ops.I_Store,
                 (type_state,),
                 (
-                    self.leaf(block, value, leaf.typ, leaf.path),
+                    part,
                     self.address(block, pointer, leaf.offset),
                     state,
                 ),
@@ -314,7 +374,7 @@ class _Splitter:
             block.add_argument(LLVMValueType(leaf.typ))
             for leaf in leaves(typ, self.layout)
         ]
-        replace_uses_with(argument, self.build_whole(block, typ, parts))
+        self.replace(argument, self.build_whole(block, typ, parts))
         return parts
 
     def feed_arguments(self, argument: Value, parts: list[Value]) -> None:
@@ -324,12 +384,8 @@ class _Splitter:
         assert isinstance(block, Block)
         for edge in block.ins:
             value = edge.operands[argument.number].value
-            for part, leaf in zip(
-                parts, leaves(g.value_type(argument), self.layout), strict=True
-            ):
-                operand = edge.add_operand(
-                    self.leaf(edge.source, value, leaf.typ, leaf.path)
-                )
+            for part, passed in zip(parts, self.parts(edge.source, value), strict=True):
+                operand = edge.add_operand(passed)
                 assert operand.number == part.number
         remove_block_argument(argument)
 
@@ -340,12 +396,13 @@ class _Splitter:
             return
         (source,) = g.data_inputs(extraction)
         path = extraction.props(IndicesProperties).indices
+        if len(source.uses) > _TRACED_USES:
+            self.trace(source)
         value, _ = self.origin(source, path)
         if value is not source or isinstance(g.payload(source), Constant):
-            replace_pure(
-                extraction,
-                self.leaf(extraction.block, source, g.value_type(result), path),
-            )
+            part = self.leaf(extraction.block, source, g.value_type(result), path)
+            replace_pure(extraction, part)
+            self.replaced[result] = part
 
 
 def _splits(function: MIFunction, argument: Value) -> bool:

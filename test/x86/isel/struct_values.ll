@@ -249,3 +249,44 @@ exit:
   store { i8, fp128 } %w, ptr %q
   ret void
 }
+
+; Built member by member, some of them twice and one as a whole, and taken
+; apart again by more reads than are followed one by one.
+define void @chain_nested(ptr %p, ptr %q) {
+  %l = load { i8, { i32, [2 x i16] }, ptr }, ptr %p
+  %a = extractvalue { i8, { i32, [2 x i16] }, ptr } %l, 0
+  %b = extractvalue { i8, { i32, [2 x i16] }, ptr } %l, 1, 0
+  %c = extractvalue { i8, { i32, [2 x i16] }, ptr } %l, 1, 1, 0
+  %d = extractvalue { i8, { i32, [2 x i16] }, ptr } %l, 1, 1, 1
+  %e = extractvalue { i8, { i32, [2 x i16] }, ptr } %l, 2
+  %i0 = insertvalue { i32, [2 x i16] } poison, i32 %b, 0
+  %i1 = insertvalue { i32, [2 x i16] } %i0, i16 %d, 1, 0
+  %i2 = insertvalue { i32, [2 x i16] } %i1, i16 %d, 1, 1
+  %i3 = insertvalue { i32, [2 x i16] } %i2, i16 %c, 1, 0
+  %v0 = insertvalue { i8, { i32, [2 x i16] }, ptr } zeroinitializer, i32 7, 1, 0
+  %v1 = insertvalue { i8, { i32, [2 x i16] }, ptr } %v0, ptr %e, 2
+  %v2 = insertvalue { i8, { i32, [2 x i16] }, ptr } %v1, { i32, [2 x i16] } %i3, 1
+  %v3 = insertvalue { i8, { i32, [2 x i16] }, ptr } %v2, i8 %a, 0
+  store { i8, { i32, [2 x i16] }, ptr } %v3, ptr %q
+  %f = extractvalue { i8, { i32, [2 x i16] }, ptr } %v3, 0
+  %g = extractvalue { i8, { i32, [2 x i16] }, ptr } %v3, 1, 0
+  %h = extractvalue { i8, { i32, [2 x i16] }, ptr } %v3, 1, 1, 0
+  %j = extractvalue { i8, { i32, [2 x i16] }, ptr } %v3, 1, 1, 1
+  %k = extractvalue { i8, { i32, [2 x i16] }, ptr } %v3, 2
+  %m = extractvalue { i8, { i32, [2 x i16] }, ptr } %v3, 1
+  %n = extractvalue { i32, [2 x i16] } %m, 1
+  %o = extractvalue { i8, { i32, [2 x i16] }, ptr } %v3, 1, 1
+  %qg = getelementptr { i8, { i32, [2 x i16] }, ptr }, ptr %q, i32 0, i32 1
+  %qh = getelementptr { i8, { i32, [2 x i16] }, ptr }, ptr %q, i32 0, i32 1, i32 1
+  %qj = getelementptr { i8, { i32, [2 x i16] }, ptr }, ptr %q, i32 0, i32 1, i32 1, i32 1
+  %qk = getelementptr { i8, { i32, [2 x i16] }, ptr }, ptr %q, i32 0, i32 2
+  store volatile i8 %f, ptr %q
+  store volatile i32 %g, ptr %qg
+  store volatile i16 %h, ptr %qh
+  store volatile i16 %j, ptr %qj
+  store volatile ptr %k, ptr %qk
+  store { i32, [2 x i16] } %m, ptr %qg
+  store [2 x i16] %n, ptr %qh
+  store [2 x i16] %o, ptr %qh
+  ret void
+}

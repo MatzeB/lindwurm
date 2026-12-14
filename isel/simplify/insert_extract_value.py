@@ -98,6 +98,39 @@ def _fields(constant: Constant) -> list[Constant] | None:
     return None
 
 
+def _field(constant: Constant, index: int) -> Constant | None:
+    """`_fields(constant)[index]`, without making the others."""
+    typ = constant.type
+    if isinstance(typ, StructType):
+        count = len(typ.element_types)
+    elif isinstance(typ, ArrayType):
+        count = typ.num_elements
+    else:
+        return None
+    if not 0 <= index < count:
+        return None
+    member = (
+        typ.element_types[index] if isinstance(typ, StructType) else typ.element_type
+    )
+    if isinstance(constant, UndefValue):
+        return (PoisonValue if isinstance(constant, PoisonValue) else UndefValue)(
+            type=member
+        )
+    if isinstance(constant, ConstantAggregateZero):
+        return null_of(member)
+    if isinstance(constant, ConstantStruct | ConstantArray):
+        field = constant.operands[index]
+        return field if isinstance(field, Constant) else None
+    if (
+        isinstance(constant, ConstantDataSequential)
+        and isinstance(member, IntegerType)
+        and member.bits == 8
+    ):
+        byte = constant.data_elements[index]
+        return ConstantInt(type=member, value=byte - 256 if byte > 127 else byte)
+    return None
+
+
 def _is_null(constant: Constant) -> bool:
     if isinstance(constant, ConstantAggregateZero | ConstantPointerNull):
         return True
@@ -125,10 +158,10 @@ def aggregate_constant(fields: list[Constant], typ: LLVMType) -> Constant:
 def extract_constant(constant: Constant, indices: Sequence[int]) -> Constant | None:
     """extractvalue.constant: LLVM's ConstantFoldExtractValueInstruction."""
     for index in indices:
-        fields = _fields(constant)
-        if fields is None or not 0 <= index < len(fields):
+        field = _field(constant, index)
+        if field is None:
             return None
-        constant = fields[index]
+        constant = field
     return constant
 
 

@@ -39,6 +39,7 @@ declare { i8, fp128 } @id_quad(i32, i64, i64, i64, i64, { i8, fp128 }, i64)
 declare void @copy_quad(ptr, ptr)
 declare void @call_quad(ptr, ptr)
 declare void @loop_quad(ptr, ptr)
+declare void @chain_nested(ptr, ptr)
 }
 g = import generic
 func @copy_flat {
@@ -1039,6 +1040,79 @@ func @loop_quad {
 // 	movb	%cl, (%rsi)
 // 	movq	%rdx, 16(%rsi)
 // 	movq	%r8, 24(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @chain_nested {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %l:llvm<{ i8, { i32, [2 x i16] }, ptr }>, %1:state = g.load %p, %0
+    %2:llvm<{ i8, { i32, [2 x i16] }, ptr }> = g.constant [constant="{ i8, { i32, [2 x i16] }, ptr } { i8 0, { i32, [2 x i16] } { i32 7, [2 x i16] zeroinitializer }, ptr null }"]
+    %e:llvm<ptr> = g.extract_value [indices=(2)] %l
+    %v1:llvm<{ i8, { i32, [2 x i16] }, ptr }> = g.insert_value [indices=(2)] %2, %e
+    %3:llvm<{ i32, [2 x i16] }> = g.poison
+    %b:llvm<i32> = g.extract_value [indices=(1, 0)] %l
+    %i0:llvm<{ i32, [2 x i16] }> = g.insert_value [indices=(0)] %3, %b
+    %d:llvm<i16> = g.extract_value [indices=(1, 1, 1)] %l
+    %i1:llvm<{ i32, [2 x i16] }> = g.insert_value [indices=(1, 0)] %i0, %d
+    %i2:llvm<{ i32, [2 x i16] }> = g.insert_value [indices=(1, 1)] %i1, %d
+    %c:llvm<i16> = g.extract_value [indices=(1, 1, 0)] %l
+    %i3:llvm<{ i32, [2 x i16] }> = g.insert_value [indices=(1, 0)] %i2, %c
+    %v2:llvm<{ i8, { i32, [2 x i16] }, ptr }> = g.insert_value [indices=(1)] %v1, %i3
+    %a:llvm<i8> = g.extract_value [indices=(0)] %l
+    %v3:llvm<{ i8, { i32, [2 x i16] }, ptr }> = g.insert_value [indices=(0)] %v2, %a
+    %4:state = g.store %v3, %q, %1
+    %f:llvm<i8> = g.extract_value [indices=(0)] %v3
+    %5:state = g.store [volatile=true] %f, %q, %4
+    %g:llvm<i32> = g.extract_value [indices=(1, 0)] %v3
+    %6:llvm<i32> = g.iconst [0]
+    %7:llvm<i32> = g.iconst [1]
+    %qg:llvm<ptr> = g.gep [source_element_type=llvm<{ i8, { i32, [2 x i16] }, ptr }>] %q, %6, %7
+    %8:state = g.store [volatile=true] %g, %qg, %5
+    %h:llvm<i16> = g.extract_value [indices=(1, 1, 0)] %v3
+    %qh:llvm<ptr> = g.gep [source_element_type=llvm<{ i8, { i32, [2 x i16] }, ptr }>] %q, %6, %7, %7
+    %9:state = g.store [volatile=true] %h, %qh, %8
+    %j:llvm<i16> = g.extract_value [indices=(1, 1, 1)] %v3
+    %qj:llvm<ptr> = g.gep [source_element_type=llvm<{ i8, { i32, [2 x i16] }, ptr }>] %q, %6, %7, %7, %7
+    %10:state = g.store [volatile=true] %j, %qj, %9
+    %k:llvm<ptr> = g.extract_value [indices=(2)] %v3
+    %11:llvm<i32> = g.iconst [2]
+    %qk:llvm<ptr> = g.gep [source_element_type=llvm<{ i8, { i32, [2 x i16] }, ptr }>] %q, %6, %11
+    %12:state = g.store [volatile=true] %k, %qk, %10
+    %m:llvm<{ i32, [2 x i16] }> = g.extract_value [indices=(1)] %v3
+    %13:state = g.store %m, %qg, %12
+    %n:llvm<[2 x i16]> = g.extract_value [indices=(1)] %m
+    %14:state = g.store %n, %qh, %13
+    %o:llvm<[2 x i16]> = g.extract_value [indices=(1, 1)] %v3
+    %15:state = g.store %o, %qh, %14
+    g.return
+    > ^exit %15
+  ^exit(%16:state):
+}
+// ```output
+// chain_nested:
+// 	.cfi_startproc
+// 	movzbl	(%rdi), %eax
+// 	movl	4(%rdi), %ecx
+// 	movzwl	8(%rdi), %edx
+// 	movzwl	10(%rdi), %r8d
+// 	movq	16(%rdi), %rdi
+// 	movb	%al, (%rsi)
+// 	movl	%ecx, 4(%rsi)
+// 	movw	%dx, 8(%rsi)
+// 	movw	%r8w, 10(%rsi)
+// 	movq	%rdi, 16(%rsi)
+// 	movb	%al, (%rsi)
+// 	movl	%ecx, 4(%rsi)
+// 	movw	%dx, 8(%rsi)
+// 	movw	%r8w, 10(%rsi)
+// 	movq	%rdi, 16(%rsi)
+// 	movl	%ecx, 4(%rsi)
+// 	movw	%dx, 8(%rsi)
+// 	movw	%r8w, 10(%rsi)
+// 	movw	%dx, 8(%rsi)
+// 	movw	%r8w, 10(%rsi)
+// 	movw	%dx, 8(%rsi)
+// 	movw	%r8w, 10(%rsi)
 // 	retq
 // 	.cfi_endproc
 // ```

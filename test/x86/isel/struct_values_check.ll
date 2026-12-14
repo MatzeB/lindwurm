@@ -27,6 +27,7 @@ target triple = "x86_64-unknown-linux-gnu"
 @name_call_fp = private constant [8 x i8] c"call_fp\00"
 @name_copy_array = private constant [11 x i8] c"copy_array\00"
 @name_call_array = private constant [11 x i8] c"call_array\00"
+@name_chain_nested = private constant [13 x i8] c"chain_nested\00"
 @name_copy_nested = private constant [12 x i8] c"copy_nested\00"
 @name_call_nested = private constant [12 x i8] c"call_nested\00"
 @name_loop_nested = private constant [12 x i8] c"loop_nested\00"
@@ -56,6 +57,7 @@ declare void @copy_fp(ptr, ptr)
 declare void @call_fp(ptr, ptr)
 declare void @copy_array(ptr, ptr)
 declare void @call_array(ptr, ptr)
+declare void @chain_nested(ptr, ptr)
 declare void @copy_nested(ptr, ptr)
 declare void @call_nested(ptr, ptr)
 declare void @loop_nested(ptr, ptr)
@@ -221,6 +223,7 @@ define i32 @main() {
   call void @check(ptr @call_fp, ptr @bytes_fp, ptr @name_call_fp)
   call void @check(ptr @copy_array, ptr @bytes_array, ptr @name_copy_array)
   call void @check(ptr @call_array, ptr @bytes_array, ptr @name_call_array)
+  call void @check(ptr @chain_nested, ptr @bytes_nested, ptr @name_chain_nested)
   call void @check(ptr @copy_nested, ptr @bytes_nested, ptr @name_copy_nested)
   call void @check(ptr @call_nested, ptr @bytes_nested, ptr @name_call_nested)
   call void @check(ptr @loop_nested, ptr @bytes_nested, ptr @name_loop_nested)
