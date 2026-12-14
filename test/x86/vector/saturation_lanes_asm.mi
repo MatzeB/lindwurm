@@ -104,11 +104,11 @@ func @slide_sse2 {
 // 	pcmpgtd	%xmm3, %xmm5
 // 	pcmpgtd	%xmm2, %xmm4
 // 	andps	%xmm5, %xmm0
-// 	movups	.Lconst.slide_sse2.v128.0000ffff0000ffff0000ffff0000ffff(%rip), %xmm2
-// 	andnps	%xmm2, %xmm5
+// 	pcmpeqd	%xmm2, %xmm2
+// 	xorps	%xmm2, %xmm5
 // 	orps	%xmm5, %xmm0
 // 	andps	%xmm4, %xmm1
-// 	andnps	%xmm2, %xmm4
+// 	xorps	%xmm2, %xmm4
 // 	orps	%xmm4, %xmm1
 // 	pslld	$16, %xmm0
 // 	psrad	$16, %xmm0
@@ -130,10 +130,6 @@ func @slide_sse2 {
 // .Lconst.slide_sse2.v128.8000ffff8000ffff8000ffff8000ffff:
 // 	.quad	9223653509684068351
 // 	.quad	9223653509684068351
-// .section	.rodata
-// .Lconst.slide_sse2.v128.0000ffff0000ffff0000ffff0000ffff:
-// 	.quad	281470681808895
-// 	.quad	281470681808895
 // ```
 func @usub_sse2 {
   attributes "target-features"="+sse2"

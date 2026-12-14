@@ -256,6 +256,14 @@ one of 0 the constant 0. `x * -1` then becomes `0 - x` and
 `x * -2**k` `0 - (x << k)`, and `a - (0 - b)` and `a + (0 - b)` fold into
 `a + b` and `a - b`, so `x - q * 255` read as a byte is `x + q`.
 
+The generic vector rewrite can replace an integer splat by all ones when
+the two agree on every lane bit read by any user. It follows masks,
+constant shifts and truncations, and includes the lower bits that can
+carry into a demanded arithmetic result. An unknown use demands every
+bit. The rewrite clears poison flags that depend on changed bits. An AND
+with the resulting all-ones operand disappears, and an OR becomes the
+all-ones value.
+
 A subtraction from all ones, `-1 - x`, is the complement `x ^ -1`
 (`R_COMPLEMENT_SUBTRACTION`), the form DAGCombiner's visitSUB and
 InstCombine's visitSub give it: a target selects a NOT, or folds it into

@@ -83,6 +83,7 @@ from .generic_analysis.demanded_bits import (
 )
 from .generic_analysis.known_bits import known_bits
 from .generic_analysis.loop_values import is_tested_carried_add
+from .generic_analysis.vector_demanded_bits import demanded_lane_bits
 from .generic_build import build_iconst, build_splat, build_value, build_values
 from .generic_ops import LLVMValueType
 from .invariant_phis import duplicate_over_invariant_phi
@@ -1557,6 +1558,57 @@ def _narrow_demanded_multiply(
 
 R_NARROW_DEMANDED_MULTIPLY = RewriteRule(
     _narrow_demanded_multiply, operations=(ops.I_Mul,)
+)
+
+
+def _narrow_demanded_splat(ctx: GenericRewriteContext, operation: Operation) -> bool:
+    """Use an all-ones splat where no reader observes a difference."""
+    result = operation.results[0]
+    typ = g.value_type(result)
+    if (
+        not isinstance(typ, VectorType)
+        or typ.scalable
+        or not isinstance(typ.element_type, IntegerType)
+        or typ.element_type.bits not in (8, 16, 32, 64)
+    ):
+        return False
+    width = typ.element_type.bits
+    full = (1 << width) - 1
+    inputs = g.data_inputs(operation)
+    for index, operand in enumerate(inputs):
+        literal = _splat_int(operand)
+        if literal is None or literal & full in (0, full):
+            continue
+        other = inputs[1 - index]
+        if _splat_int(other) is not None:
+            return False
+        name = operation.name
+        if name not in (ops.I_And, ops.I_Or) and len(operand.uses) != 1:
+            return False
+        flagged = [operation]
+        demanded = demanded_lane_bits(result, flagged)
+        if name in (ops.I_Add, ops.I_Sub, ops.I_Mul):
+            # Carries, borrows and partial products include the low bits
+            # below any demanded result bit.
+            demanded = (1 << demanded.bit_length()) - 1
+        if not demanded or literal & demanded != demanded:
+            return False
+        drop_poison_flags(flagged)
+        if name is ops.I_And:
+            replace_pure(operation, other)
+        else:
+            ones = build_splat(ctx.function, typ, -1)
+            if name is ops.I_Or:
+                replace_pure(operation, ones)
+            else:
+                operation.operands[index].set(ones)
+        return True
+    return False
+
+
+R_NARROW_DEMANDED_SPLAT = RewriteRule(
+    _narrow_demanded_splat,
+    operations=(ops.I_Add, ops.I_Sub, ops.I_Mul, ops.I_And, ops.I_Or, ops.I_Xor),
 )
 
 
@@ -3062,6 +3114,7 @@ GENERIC_RULES: tuple[RewriteRule[GenericRewriteContext], ...] = (
     R_SHIFT_FREE_WIDTH_MASK,
     R_ICMP_MERGE_BIT_TESTS,
     R_NARROW_DEMANDED_MULTIPLY,
+    R_NARROW_DEMANDED_SPLAT,
     R_FOLD_NEGATION,
     R_COMPLEMENT_SUBTRACTION,
     R_SIGN_EXTEND_IN_REGISTER,

@@ -1,0 +1,145 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @demanded_add_zmm(ptr, ptr, ptr) #0
+declare void @keep_carry_ymm(ptr, ptr) #1
+declare void @keep_full_xmm(ptr, ptr, ptr) #1
+declare void @demanded_and_xmm(ptr, ptr) #1
+attributes #0 = { "target-cpu"="skylake-avx512" "min-legal-vector-width"="512" }
+attributes #1 = { "target-cpu"="haswell" }
+}
+g = import generic
+func @demanded_add_zmm {
+  attributes "target-cpu"="skylake-avx512" "min-legal-vector-width"="512"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %raw:llvm<<16 x i32>>, %1:state = g.load [align=1] %a, %0
+    %bits:llvm<<16 x i32>>, %2:state = g.load [align=1] %b, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 65535, i32 65535, i32 65535, i32 65535, i32 65535, i32 65535, i32 65535, i32 65535, i32 65535, i32 65535, i32 65535, i32 65535, i32 65535, i32 65535, i32 65535, i32 65535>"]
+    %in:llvm<<16 x i32>> = g.and %raw, %4
+    %5:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 16777215, i32 16777215, i32 16777215, i32 16777215, i32 16777215, i32 16777215, i32 16777215, i32 16777215, i32 16777215, i32 16777215, i32 16777215, i32 16777215, i32 16777215, i32 16777215, i32 16777215, i32 16777215>"]
+    %sum:llvm<<16 x i32>> = g.add [flags=("nuw", "nsw")] %in, %5
+    %6:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 8388607, i32 8388607, i32 8388607, i32 8388607, i32 8388607, i32 8388607, i32 8388607, i32 8388607, i32 8388607, i32 8388607, i32 8388607, i32 8388607, i32 8388607, i32 8388607, i32 8388607, i32 8388607>"]
+    %low:llvm<<16 x i32>> = g.and %bits, %6
+    %7:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 8388608, i32 8388608, i32 8388608, i32 8388608, i32 8388608, i32 8388608, i32 8388608, i32 8388608, i32 8388608, i32 8388608, i32 8388608, i32 8388608, i32 8388608, i32 8388608, i32 8388608, i32 8388608>"]
+    %mask:llvm<<16 x i32>> = g.or %low, %7
+    %result:llvm<<16 x i32>> = g.and %sum, %mask
+    %8:state = g.store [align=1] %result, %out, %3
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// demanded_add_zmm:
+// 	.cfi_startproc
+// 	vpbroadcastd	.Lconst.demanded_add_zmm.f32.007fffff(%rip), %zmm0
+// 	vandps	(%rsi), %zmm0, %zmm0
+// 	vpbroadcastd	.Lconst.demanded_add_zmm.f32.0000ffff(%rip), %zmm1
+// 	vandps	(%rdi), %zmm1, %zmm1
+// 	vpternlogd	$255, %zmm2, %zmm2, %zmm2
+// 	vpaddd	%zmm2, %zmm1, %zmm1
+// 	vpbroadcastd	.Lconst.demanded_add_zmm.f32.00800000(%rip), %zmm2
+// 	vpternlogd	$168, %zmm1, %zmm2, %zmm0
+// 	vmovups	%zmm0, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.demanded_add_zmm.f32.007fffff:
+// 	.long	8388607
+// .section	.rodata
+// .Lconst.demanded_add_zmm.f32.0000ffff:
+// 	.long	65535
+// .section	.rodata
+// .Lconst.demanded_add_zmm.f32.00800000:
+// 	.long	8388608
+// ```
+func @keep_carry_ymm {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>):
+    %in:llvm<<8 x i32>>, %1:state = g.load [align=1] %a, %0
+    %2:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 16777214, i32 16777214, i32 16777214, i32 16777214, i32 16777214, i32 16777214, i32 16777214, i32 16777214>"]
+    %sum:llvm<<8 x i32>> = g.add %in, %2
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1>"]
+    %shifted:llvm<<8 x i32>> = g.lshr %sum, %3
+    %4:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 8388607, i32 8388607, i32 8388607, i32 8388607, i32 8388607, i32 8388607, i32 8388607, i32 8388607>"]
+    %result:llvm<<8 x i32>> = g.and %shifted, %4
+    %5:state = g.store [align=1] %result, %out, %1
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// keep_carry_ymm:
+// 	.cfi_startproc
+// 	vpbroadcastd	.Lconst.keep_carry_ymm.f32.00fffffe(%rip), %ymm0
+// 	vpaddd	(%rdi), %ymm0, %ymm0
+// 	vpsrld	$1, %ymm0, %ymm0
+// 	vandps	.Lconst.keep_carry_ymm.v256.007fffff007fffff007fffff007fffff007fffff007fffff007fffff007fffff(%rip), %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.keep_carry_ymm.v256.007fffff007fffff007fffff007fffff007fffff007fffff007fffff007fffff:
+// 	.quad	36028792732385279
+// 	.quad	36028792732385279
+// 	.quad	36028792732385279
+// 	.quad	36028792732385279
+// .section	.rodata
+// .Lconst.keep_carry_ymm.f32.00fffffe:
+// 	.long	16777214
+// ```
+func @keep_full_xmm {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>, %second:llvm<ptr>):
+    %in:llvm<<4 x i32>>, %1:state = g.load [align=1] %a, %0
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 16777215, i32 16777215, i32 16777215, i32 16777215>"]
+    %sum:llvm<<4 x i32>> = g.add %in, %2
+    %3:state = g.store [align=1] %sum, %out, %1
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 16777215, i32 16777215, i32 16777215, i32 16777215>"]
+    %result:llvm<<4 x i32>> = g.and %sum, %4
+    %5:state = g.store [align=1] %result, %second, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// keep_full_xmm:
+// 	.cfi_startproc
+// 	vmovups	.Lconst.keep_full_xmm.v128.00ffffff00ffffff00ffffff00ffffff(%rip), %xmm0
+// 	vpaddd	(%rdi), %xmm0, %xmm1
+// 	vmovups	%xmm1, (%rsi)
+// 	vandps	%xmm0, %xmm1, %xmm1
+// 	vmovups	%xmm1, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.keep_full_xmm.v128.00ffffff00ffffff00ffffff00ffffff:
+// 	.quad	72057589759737855
+// 	.quad	72057589759737855
+// ```
+func @demanded_and_xmm {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>):
+    %in:llvm<<4 x i32>>, %1:state = g.load [align=1] %a, %0
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 65535, i32 65535, i32 65535, i32 65535>"]
+    %masked:llvm<<4 x i32>> = g.and %in, %2
+    %result:llvm<<4 x i16>> = g.trunc %masked
+    %3:state = g.store [align=1] %result, %out, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// demanded_and_xmm:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %xmm0
+// 	vpslld	$16, %xmm0, %xmm0
+// 	vpsrad	$16, %xmm0, %xmm0
+// 	vpackssdw	%xmm0, %xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```

@@ -47,6 +47,27 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-14 21:18 UTC — All-ones vector splats
+
+The patch was timed on `81619219e` with Zen 5 on CPU 2, five samples
+at each of offsets 0 and 32, alternating the order. Ratios are
+candidate/base cycles, using the median at each placement.
+
+| Autovec kernel | Offset 0 | Offset 32 |
+|---|---:|---:|
+| Generic FP32→FP16, path 0 | 0.998 | 1.006 |
+| Generic FP32→FP16, path 1 | 1.000 | 1.001 |
+| fp16_124 | 1.000 | 0.998 |
+| f32_124 | 1.002 | 0.999 |
+
+The generic fast path had cost 6.7% more cycles on the earlier
+`88b85c8cd` base, and 8.7% more on the earlier wide-argument base.
+The new base removes that loss at both tested placements. In the
+60-function static screen on `88b85c8cd`, the rule reduced loop
+constant reads from 1,169 to 1,134 sites and from 3,315.17 to 2,990.58
+modeled visits. The screen uses final MIR block frequencies normalized
+per function entry. It does not measure executed counts.
+
 ## 2026-12-14 20:24 UTC — Vector block arguments in xmm16 to xmm31
 
 Block arguments take the EVEX classes under AVX-512VL. Base is main

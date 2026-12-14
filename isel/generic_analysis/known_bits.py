@@ -158,11 +158,18 @@ def shift_known(name: OperationName, value: KnownBits, amount: KnownBits) -> Kno
     return result if result is not None else KnownBits(bits, mask, 0)
 
 
-def known_bits(term: Term, depth: int = 0) -> KnownBits | None:
-    """What is known of the bits of an integer term; None for other types."""
+def known_bits(
+    term: Term, depth: int = 0, *, unknown_value: Term | None = None
+) -> KnownBits | None:
+    """Known bits of an integer term, or None for other types.
+
+    Treat `unknown_value` as opaque when the caller plans to change it.
+    """
     bits = _bits_of(term)
     if bits is None:
         return None
+    if term is unknown_value:
+        return KnownBits(bits)
     constant = as_constant(term)
     if constant is not None:
         return _constant(constant, bits)
@@ -176,7 +183,12 @@ def known_bits(term: Term, depth: int = 0) -> KnownBits | None:
         for _source, value in incoming(term):
             if value is term:
                 continue
-            known = known_bits(value, max(depth + 1, MAX_DEPTH - 1)) or unknown
+            known = (
+                known_bits(
+                    value, max(depth + 1, MAX_DEPTH - 1), unknown_value=unknown_value
+                )
+                or unknown
+            )
             result = known if result is None else result.intersect(known)
         return result or unknown
     operation = term.owner
@@ -185,31 +197,8 @@ def known_bits(term: Term, depth: int = 0) -> KnownBits | None:
         return unknown
     assert isinstance(operation, Operation)
     operands = operation.operands
-    if name is I_Select:
-        left = known_bits(operands[1].value, depth + 1) or unknown
-        right = known_bits(operands[2].value, depth + 1) or unknown
-        return left.intersect(right)
-    if name is I_And or name is I_Or or name is I_Xor:
-        left = known_bits(operands[0].value, depth + 1) or unknown
-        right = known_bits(operands[1].value, depth + 1) or unknown
-        if name is I_And:
-            return KnownBits(bits, left.zero | right.zero, left.one & right.one)
-        if name is I_Or:
-            return KnownBits(bits, left.zero & right.zero, left.one | right.one)
-        return KnownBits(
-            bits,
-            (left.zero & right.zero) | (left.one & right.one),
-            (left.zero & right.one) | (left.one & right.zero),
-        )
-    if name is I_Add or name is I_Sub:
-        left = known_bits(operands[0].value, depth + 1) or unknown
-        right = known_bits(operands[1].value, depth + 1) or unknown
-        if name is I_Add:
-            return _add_carry(left, right, 0)
-        # LHS - RHS is LHS + ~RHS + 1.
-        return _add_carry(left, KnownBits(bits, right.one, right.zero), 1)
     if name is I_ZExt or name is I_SExt or name is I_Trunc:
-        inner = known_bits(operands[0].value, depth + 1)
+        inner = known_bits(operands[0].value, depth + 1, unknown_value=unknown_value)
         if inner is None:
             return unknown
         mask = (1 << bits) - 1
@@ -222,10 +211,33 @@ def known_bits(term: Term, depth: int = 0) -> KnownBits | None:
         if inner.one & sign:
             return KnownBits(bits, inner.zero, inner.one | high)
         return KnownBits(bits, inner.zero, inner.one)
-    # Shifts
-    value = known_bits(operands[0].value, depth + 1) or unknown
-    amount = known_bits(operands[1].value, depth + 1) or unknown
-    return shift_known(name, value, amount)
+    offset = 1 if name is I_Select else 0
+    left = (
+        known_bits(operands[offset].value, depth + 1, unknown_value=unknown_value)
+        or unknown
+    )
+    right = (
+        known_bits(operands[offset + 1].value, depth + 1, unknown_value=unknown_value)
+        or unknown
+    )
+    if name is I_Select:
+        return left.intersect(right)
+    if name is I_And:
+        return KnownBits(bits, left.zero | right.zero, left.one & right.one)
+    if name is I_Or:
+        return KnownBits(bits, left.zero & right.zero, left.one | right.one)
+    if name is I_Xor:
+        return KnownBits(
+            bits,
+            (left.zero & right.zero) | (left.one & right.one),
+            (left.zero & right.one) | (left.one & right.zero),
+        )
+    if name is I_Add:
+        return _add_carry(left, right, 0)
+    if name is I_Sub:
+        # LHS - RHS is LHS + ~RHS + 1.
+        return _add_carry(left, KnownBits(bits, right.one, right.zero), 1)
+    return shift_known(name, left, right)
 
 
 def _constant_sign_bits(constant: Constant, bits: int) -> int | None:
