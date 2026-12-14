@@ -528,7 +528,7 @@ def decide_calling_conv(
             stack_offset = (stack_offset + memory.size + 7) & -8
             continue
         # Vector legalization gives a mask this type
-        # (`_promote_boundary_masks()` in x86/isel/vector_legalize.py).
+        # (`_promote_boundary_vectors()` in x86/isel/vector_legalize.py).
         parameter_type = promoted_mask(parameter_type)
         for llvm_parameter_type in aggregate_members(parameter_type):
             if llvm_parameter_type is typ_x86_fp80:

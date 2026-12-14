@@ -2970,9 +2970,11 @@ this hook.
   returns as the vector of lanes that fill an XMM register, bytes at least
   (`promoted_mask()`), of whose lanes only the lowest bit counts; the
   boundary converts it before vector legalization
-  (`_promote_boundary_masks()` in x86/isel/vector_legalize.py): what a
+  (`_promote_boundary_vectors()` in x86/isel/vector_legalize.py): what a
   function returns on the edges into its exit block, the result of an
-  invoke past its normal edge. Its 64
+  invoke past its normal edge. A vector of up to 128 bits that is none of
+  32, 64 or 128, as `<2 x i8>` or `<3 x float>`, crosses there as the low
+  lanes of a whole register. Its 64
   lanes need AVX-512BW, without which LLVM passes 64 scalars. A call
   clobbers caller-saved
   general-purpose registers, EFLAGS and all XMM registers; callee-saved

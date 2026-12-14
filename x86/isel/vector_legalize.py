@@ -2764,7 +2764,7 @@ def legalize_x86_vectors(
     stores the target keeps, read them so (`extend_mask_arguments()`,
     `lower_masked_memory_masks()`)."""
     ctx = RewriteContext(function)
-    expanded = _promote_boundary_masks(function, policy)
+    expanded = _promote_boundary_vectors(function, policy)
     expanded = _run_rules(ctx, R_SPLIT_VOLATILE_AGGREGATE_STORE) or expanded
     # `half` and `bfloat` as their bits, before the check meets vectors of
     # them; a comparison's extensions convert in a later scan.
@@ -2794,6 +2794,7 @@ def legalize_x86_vectors(
         or expanded
     )
     expanded = _run_rules(ctx, *zero_test_rules(features)) or expanded
+    expanded = _run_rules(ctx, R_MASK_BITS_AS_LANES) or expanded
     # After the zero tests, which take a mask's only test whole.
     expanded = _run_rules(ctx, R_INVERTED_MASK_BITS) or expanded
     expanded = lower_wide_integer_bitcasts(function) or expanded
@@ -2842,16 +2843,29 @@ def legalize_x86_vectors(
     return _run_rules(ctx, R_JOIN_MOVMSK_PAIRS) or changed or expanded
 
 
-def _promoted_mask(value: Value, policy: X86Policy) -> VectorType | None:
-    """The vector `value` crosses a function boundary in if it is a mask
-    `<N x i1>` (`promoted_mask()`). 64 lanes do only with AVX-512BW, without
-    which LLVM passes 64 scalars."""
+def _boundary_type(value: Value, policy: X86Policy) -> VectorType | None:
+    """The vector `value` crosses a function boundary in if it is not its
+    own: a mask `<N x i1>` as `promoted_mask()`, of which 64 lanes do only
+    with AVX-512BW, without which LLVM passes 64 scalars; a vector of up to
+    128 bits that no register holds as it is, as `<2 x i8>` or `<3 x float>`,
+    as the low lanes of one that fills an XMM register, as LLVM widens it."""
     if value.type is type_state:
         return None
     typ = g.value_type(value)
     promoted = promoted_mask(typ)
     if promoted is typ:
-        return None
+        if (
+            not isinstance(typ, VectorType)
+            or typ.element_type == typ_i1
+            or lane_only(typ)
+        ):
+            return None
+        bits = element_bits(typ)
+        if bits * typ.num_elements > 128 or _legal_bits(bits * typ.num_elements):
+            return None
+        if typ.num_elements == 1:
+            return None  # Refused: LLVM passes one lane as its scalar.
+        return VectorType(typ.element_type, 128 // bits)
     assert isinstance(promoted, VectorType)
     if promoted.num_elements == 64 and not (
         X86Feature.FeatureBWI in policy.features and zmm_registers(policy)
@@ -2863,32 +2877,74 @@ def _promoted_mask(value: Value, policy: X86Policy) -> VectorType | None:
     return promoted
 
 
-def _receive_mask(block: Block, value: Value, promoted: VectorType) -> None:
-    """Retype the mask `value`, an argument or the result of a call in
-    `block`, to the lanes it arrives in, of which its users read the lowest
-    bits."""
+def _low_lanes(block: Block, value: Value, lanes: int, count: int) -> Value:
+    """The low `lanes` lanes of `value` in a vector of `count`."""
     typ = g.value_type(value)
+    assert isinstance(typ, VectorType)
+    function = function_of(block)
+    i32 = IntegerType(32)
+    return build_value(
+        block,
+        ops.I_ShuffleVector,
+        VectorType(typ.element_type, count),
+        (
+            value,
+            build_poison(function, typ),
+            build_constant(
+                function,
+                ConstantVector(
+                    VectorType(i32, count),
+                    [
+                        ConstantInt(i32, i) if i < lanes else PoisonValue(i32)
+                        for i in range(count)
+                    ],
+                ),
+            ),
+        ),
+        MIOperationProperties(),
+    )
+
+
+def _send_vector(block: Block, value: Value, boundary: VectorType) -> Value:
+    """`value` as the vector it crosses a boundary in."""
+    typ = g.value_type(value)
+    assert isinstance(typ, VectorType)
+    if typ.element_type == typ_i1:
+        return build_value(block, ops.I_SExt, boundary, (value,), CastProperties())
+    return _low_lanes(block, value, typ.num_elements, boundary.num_elements)
+
+
+def _receive_vector(block: Block, value: Value, boundary: VectorType) -> None:
+    """Retype `value`, an argument or the result of a call in `block`, to the
+    vector it arrives in, of which its users read the low lanes, and of a
+    mask the lowest bits."""
+    typ = g.value_type(value)
+    assert isinstance(typ, VectorType)
     uses = list(value.uses)
-    value.type = LLVMValueType(promoted)
-    mask = build_value(block, ops.I_Trunc, typ, (value,), CastProperties())
+    value.type = LLVMValueType(boundary)
+    if typ.element_type == typ_i1:
+        own = build_value(block, ops.I_Trunc, typ, (value,), CastProperties())
+    else:
+        own = _low_lanes(block, value, typ.num_elements, typ.num_elements)
     for use in uses:
-        use.set(mask)
+        use.set(own)
 
 
-def _promote_boundary_masks(function: MIFunction, policy: X86Policy) -> bool:
-    """Masks `<N x i1>` as arguments and results, of the function and of its
-    calls, in the lanes the calling convention gives them. A sent mask is
-    sign-extended, which is the comparison that makes most of them. What the
-    function returns is on the edges into its exit block."""
+def _promote_boundary_vectors(function: MIFunction, policy: X86Policy) -> bool:
+    """Masks `<N x i1>` and short vectors as arguments and results, of the
+    function and of its calls, in the lanes the calling convention gives them
+    (`_boundary_type()`). A sent mask is sign-extended, which is the
+    comparison that makes most of them. What the function returns is on the
+    edges into its exit block."""
     changed = False
     exit_block = function.exit()
     for result in exit_block.arguments:
-        if (promoted := _promoted_mask(result, policy)) is not None:
+        if (promoted := _boundary_type(result, policy)) is not None:
             result.type = LLVMValueType(promoted)
             changed = True
     for argument in function.entry().arguments:
-        if (promoted := _promoted_mask(argument, policy)) is not None:
-            _receive_mask(function.blocks[0], argument, promoted)
+        if (promoted := _boundary_type(argument, policy)) is not None:
+            _receive_vector(function.blocks[0], argument, promoted)
             changed = True
     for block in function.blocks:
         for operation in list(block.operations):
@@ -2901,27 +2957,19 @@ def _promote_boundary_masks(function: MIFunction, policy: X86Policy) -> bool:
             else:
                 continue
             for operand in sent:
-                if (promoted := _promoted_mask(operand.value, policy)) is not None:
-                    operand.set(
-                        build_value(
-                            block,
-                            ops.I_SExt,
-                            promoted,
-                            (operand.value,),
-                            CastProperties(),
-                        )
-                    )
+                if (promoted := _boundary_type(operand.value, policy)) is not None:
+                    operand.set(_send_vector(block, operand.value, promoted))
                     changed = True
             receiver = block
             if operation.name is ops.I_Invoke:
                 # Its results exist past the normal edge only.
                 receiver = block.outs[0].dest
             for result in operation.results:
-                if (promoted := _promoted_mask(result, policy)) is not None:
+                if (promoted := _boundary_type(result, policy)) is not None:
                     if operation.name is ops.I_Invoke and len(receiver.ins) > 1:
                         receiver = split_edge(function, block.outs[0])
                         build(receiver, ops.I_Br, (), BranchProperties())
-                    _receive_mask(receiver, result, promoted)
+                    _receive_vector(receiver, result, promoted)
                     changed = True
     return changed
 
@@ -2951,6 +2999,39 @@ def _add_vector_mask(_ctx: RewriteContext, operation: Operation) -> bool:
 
 
 R_ADD_VECTOR_MASK = RewriteRule(_add_vector_mask, operations=(ops.I_Add,))
+
+
+def _mask_bits_as_lanes(_ctx: RewriteContext, operation: Operation) -> bool:
+    """`bitcast <16 x i1> %m to <2 x i8>`, or back, through the integer of
+    the bits, which `pmovmskb` and its kin make."""
+    (source,) = g.data_inputs(operation)
+    typ, result = g.value_type(source), g.value_type(operation.results[0])
+    if not isinstance(typ, VectorType) or not isinstance(result, VectorType):
+        return False
+    mask, lanes = (typ, result) if typ.element_type == typ_i1 else (result, typ)
+    if (
+        mask.element_type != typ_i1
+        or lanes.element_type == typ_i1
+        or lane_only(lanes)
+        or mask.num_elements not in (8, 16, 32, 64)
+    ):
+        return False
+    block = operation.block
+    bits = build_value(
+        block,
+        ops.I_BitCast,
+        IntegerType(mask.num_elements),
+        (source,),
+        CastProperties(),
+    )
+    replace_pure(
+        operation,
+        build_value(block, ops.I_BitCast, result, (bits,), CastProperties()),
+    )
+    return True
+
+
+R_MASK_BITS_AS_LANES = RewriteRule(_mask_bits_as_lanes, operations=(ops.I_BitCast,))
 
 
 def _inverted_mask_bits(_ctx: RewriteContext, operation: Operation) -> bool:

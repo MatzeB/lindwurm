@@ -1,0 +1,69 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <2 x i8> @mask_bytes(<16 x i8>)
+declare <3 x float> @three_floats(<3 x float>, <3 x float>)
+declare <3 x i32> @through_a_call(<3 x i32>, <6 x i8>)
+declare <3 x i32> @callee(<6 x i8>, <3 x i32>)
+}
+g = import generic
+func @mask_bytes {
+  ^entry(%0:state, %a:llvm<<16 x i8>>):
+    %1:llvm<<16 x i8>> = g.constant [constant="<16 x i8> zeroinitializer"]
+    %c:llvm<<16 x i1>> = g.icmp [pred=$g.eq] %a, %1
+    %r:llvm<<2 x i8>> = g.bitcast %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<<2 x i8>>):
+}
+// ```output
+// mask_bytes:
+// 	.cfi_startproc
+// 	xorps	%xmm1, %xmm1
+// 	pcmpeqb	%xmm1, %xmm0
+// 	pmovmskb	%xmm0, %eax
+// 	movzbl	%al, %ecx
+// 	shrl	$8, %eax
+// 	shll	$8, %eax
+// 	orl	%eax, %ecx
+// 	movd	%ecx, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @three_floats {
+  ^entry(%0:state, %a:llvm<<3 x float>>, %b:llvm<<3 x float>>):
+    %r:llvm<<3 x float>> = g.fadd %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<3 x float>>):
+}
+// ```output
+// three_floats:
+// 	.cfi_startproc
+// 	addps	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @through_a_call {
+  ^entry(%0:state, %a:llvm<<3 x i32>>, %b:llvm<<6 x i8>>):
+    %callee:llvm<ptr> = g.global [@callee]
+    %r:llvm<<3 x i32>>, %1:state = g.call [function_type=llvm<"<3 x i32> (<6 x i8>, <3 x i32>)">] %callee, %b, %a, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<3 x i32>>):
+}
+// ```output
+// through_a_call:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movups	%xmm0, (%rsp)
+// 	movaps	%xmm1, %xmm0
+// 	movups	(%rsp), %xmm1
+// 	callq	callee@PLT
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
