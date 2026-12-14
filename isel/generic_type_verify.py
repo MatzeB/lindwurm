@@ -198,9 +198,10 @@ def _arity(
 def _widened(ctx: VerifyContext, shape: _Shape, *, result: bool) -> bool:
     """Once scalar legalization has given an integer operation carriers, its
     operands and, with `result`, its result share one carrier at least as
-    wide as the operation computes. True if a value has a carrier, which
-    then replaces the type checks: legalization may have extended or
-    masked an operand to the carrier, so the source types need not agree."""
+    wide as the operation computes, and one source width
+    (`_check_source_widths()`). True if a value has a carrier, which then
+    replaces the type checks: an extended i1 counts as an integer of the
+    carrier's width."""
     operation = shape.operation
     values = list(shape.values)
     if result:
@@ -219,13 +220,20 @@ def _widened(ctx: VerifyContext, shape: _Shape, *, result: bool) -> bool:
             f"of at least {width} bits, got "
             + ", ".join("?" if bits is None else f"i{bits}" for bits in carriers)
         )
+    else:
+        _check_source_widths(ctx, operation, shape)
     return True
+
+
+_SHIFTS = frozenset((ops.I_Shl, ops.I_LShr, ops.I_AShr))
 
 
 def _check_binary(ctx: VerifyContext, operation: Operation) -> None:
     shape = _Shape(operation)
     typed = _arity(ctx, shape, 2, 1)
-    if typed is None or _widened(ctx, shape, result=True):
+    if typed is None:
+        return
+    if _widened(ctx, shape, result=True):
         return
     (left, right), (result,) = typed[0], typed[1]
     if not left == right == result:
@@ -238,6 +246,30 @@ def _check_binary(ctx: VerifyContext, operation: Operation) -> None:
             ctx.error(f"Expected a floating-point type, got {_type_name(result)}")
     elif not _is_int(result):
         ctx.error(f"Expected an integer type, got {_type_name(result)}")
+
+
+def _check_source_widths(
+    ctx: VerifyContext, operation: Operation, shape: _Shape
+) -> None:
+    """The integers an operation combines in carriers have one source width
+    nevertheless: simplification reads values at that width, and takes a
+    constant -64 of an i7 for 64 beside an i32. Shift amounts are numbers of
+    their own. The mask that clears the bits above a value's source width is
+    a constant of the carrier: its result declares the zero extension."""
+    result = operation.results[0].type
+    if operation.name is ops.I_And and (
+        isinstance(result, LegalizedScalarType) and result.extension is not None
+    ):
+        return
+    types = shape.operands[:1] if operation.name in _SHIFTS else shape.operands
+    if operation.name is not ops.I_ICmp:
+        types = types + shape.results
+    widths = {typ.bits for typ in types if isinstance(typ, IntegerType)}
+    if len(widths) > 1:
+        ctx.error(
+            f"Integers of different widths: {_fmt(shape.operands)} -> "
+            f"{_fmt(shape.results)}"
+        )
 
 
 def _check_fma(ctx: VerifyContext, operation: Operation) -> None:

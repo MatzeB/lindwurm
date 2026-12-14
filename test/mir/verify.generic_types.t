@@ -121,3 +121,16 @@ hold the width it computes in.
   Function check failed:
     after parsing: Block ^entry: Operation g.add: Operands and result of a 64-bit operation need one carrier of at least 64 bits, got i32, i32, i32
   [1]
+
+Their source widths agree as well, as simplification reads values at them.
+
+  $ sed 's/= g.trunc %c/= g.iconst [3]/; s/%t:i32<i8>/%t:i32<i7>/' legal.mi > bad.mi
+  $ cg_test.py -o out.mi bad.mi
+  Function check failed:
+    after parsing: Block ^entry: Operation g.icmp: Integers of different widths: i8, i7 -> i1
+  [1]
+  $ sed 's/%b:i32<i8>/%b:i32<i7>/' legal.mi > bad.mi
+  $ cg_test.py -o out.mi bad.mi
+  Function check failed:
+    after parsing: Block ^entry: Operation g.add: Integers of different widths: i8, i7 -> i8
+  [1]

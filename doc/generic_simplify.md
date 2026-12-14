@@ -253,6 +253,15 @@ value whose MIR type differs from the planned result type -- after scalar
 legalization a different carrier, or a missing register constraint -- so a
 replacement always has the root's exact type.
 
+The extension a carrier declares (doc/mir_verify.md, "Extensions") is not
+part of that comparison, so `simplify()` asks for it separately: a
+replacement has to hold every extension the planned result declares. To the
+rules, `and i32 %x, 15` of an `i32<i4>` is `%x`, as no bit of the i4 goes;
+the mask is there for the 28 bits above, which a store of the byte reads.
+Source widths also decide what a constant means, so legalization gives an
+operation's integer operands one width: it extends both operands of a
+comparison or neither (`_legalize_compare()`).
+
 
 ## Implemented rules
 

@@ -193,12 +193,13 @@ shuffle; a pointer and an integer offset for `ptr_add`. A block argument
 takes values of its logical type, and of its carrier once both have one.
 
 Types are logical: `i32<i8>` counts as i8. Once scalar legalization has
-given an integer operation carriers, the operands may have been extended or
-masked to the carrier, an `i1` compared at 32 bits against a zero-extended
-operand, so the source types no longer have to agree: the operands and the
-result share one carrier instead, at least as wide as the operation
-computes (its `bits`, or the width the printer implies when it leaves that
-out). The test is whether a value has a carrier, not whether `bits` is set,
+given an integer operation carriers, the operands and the result share one
+carrier, at least as wide as the operation computes (its `bits`, or the width
+the printer implies when it leaves that out). Their source widths still have
+to agree, shift amounts and the result of a comparison aside: simplification
+reads values at their source width, where an `i32<i7>` constant of -64 is 64
+beside an `i32`. Only the `and` whose result declares an extension may take
+its mask at the carrier's width. The test is whether a value has a carrier, not whether `bits` is set,
 because MIR read back from text has no width where it was the implied one.
 A block argument in a fixed register is an ABI boundary, where a value may
 come extended as the convention asks (a `zeroext i1` return passed as i8),

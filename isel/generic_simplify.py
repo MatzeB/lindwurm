@@ -15,7 +15,8 @@ trying anything else, and may query the simplification of operations that
 do not exist (`query()`), down to LLVM's recursion limit. It sees the
 logical LLVM type of the result and may return a value only if it has that
 type; `simplify()` also rejects values whose MIR type differs from the
-planned result's, such as one without its register constraint. Constants
+planned result's, such as one without its register constraint, and those
+that do not hold an extension the planned result declares. Constants
 carry their type. See doc/generic_simplify.md.
 
 `simplify_generic_mir()` applies the rules to every pure operation of a
@@ -41,6 +42,7 @@ from functools import partial
 from graph.dfs import postorder
 from ir.ir import TERMINATOR, Block, Operation, OperationName, Value, successor_blocks
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
+from isel.extensions import Extension, constant_extension
 from isel.generic_ext_ops import I_PtrAdd
 from llvm_ir.constants import Constant, ConstantExpr, ConstantInt, ConstantPtrAuth
 from llvm_ir.function import Function
@@ -99,6 +101,7 @@ from .generic_ops import (
     I_ZExt,
     LegalizedScalarType,
     LLVMValueType,
+    value_extension,
 )
 from .legalize import ScalarLegalizationPolicy, legalize_operation
 from .matchers import payload
@@ -241,11 +244,33 @@ def simplify(
             not isinstance(found, RegisterValueType)
             or found != result_type
             or found.register_constraint != result_type.register_constraint
+            or not _keeps_extension(result_type, value_extension(result))
         ):
             return None
     elif isinstance(result, Constant):
         assert result.type == typ, "simplified to a constant of another type"
+        if (
+            isinstance(result, ConstantInt)
+            and isinstance(typ, IntegerType)
+            and isinstance(result_type, LegalizedScalarType)
+            and not _keeps_extension(
+                result_type,
+                constant_extension(result.value, typ.bits, result_type.carrier_bits),
+            )
+        ):
+            return None
     return result
+
+
+def _keeps_extension(declared: RegisterValueType, extension: Extension | None) -> bool:
+    """Whether a value of `extension` holds what the type `declared` says of
+    the carrier above the source bits (isel/extensions.py). The rules see
+    source types only, for which `and i32 %x, 15` of an `i32<i4>` is `%x`,
+    where it is there to clear the bits above the four."""
+    wanted = declared.extension if isinstance(declared, LegalizedScalarType) else None
+    return wanted is None or (
+        extension is not None and extension.covers(wanted.kind, wanted.extent_bits)
+    )
 
 
 def materialize_constant(

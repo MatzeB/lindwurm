@@ -178,7 +178,8 @@ def known_extended(value: Value, kind: ExtensionKind, width: int) -> bool:
 
 def _masked_value(block: Block, value: Value, typ: LegalizedScalarType) -> Value:
     """`value` of carrier `typ` with the bits above its source type cleared,
-    for an operation of `block`."""
+    for an operation of `block`: `and i32 %x, 8` for `%value = and i4 %x, -8`,
+    whose constant takes the mask in."""
     assert isinstance(typ.source_type, IntegerType)
     function = function_of(block)
     low_bits = (1 << typ.source_type.bits) - 1
@@ -186,6 +187,14 @@ def _masked_value(block: Block, value: Value, typ: LegalizedScalarType) -> Value
     if constant is not None:
         return build_iconst(function, typ, constant & low_bits)
     carrier = LegalizedScalarType(IntegerType(typ.carrier_bits), typ.carrier_bits)
+    if g.matches(value, ops.I_And):
+        for source, other in (
+            (g.input_value(value, 0), g.input_value(value, 1)),
+            (g.input_value(value, 1), g.input_value(value, 0)),
+        ):
+            if (constant := g.int_constant(other)) is not None:
+                value, low_bits = source, low_bits & constant
+                break
     mask = build_iconst(function, carrier, low_bits)
     # The mask clears the carrier above the source bits, which the result
     # declares (isel/extensions.py).
@@ -207,6 +216,12 @@ def extend_before(block: Block, value: Value, kind: ExtensionKind, width: int) -
     bits above its type are known to be so already."""
     if known_extended(value, kind, width):
         return value
+    return _extended(block, value, kind, width)
+
+
+def _extended(block: Block, value: Value, kind: ExtensionKind, width: int) -> Value:
+    """`value` extended by `kind` to `width` bits in `block`, as a value of
+    that width also where the carrier has the bits already."""
     name = ops.I_SExt if kind is ExtensionKind.SIGN else ops.I_ZExt
     # Legalization has run: the result is a carrier of its own width.
     return build_value(
@@ -273,8 +288,14 @@ def _legalize_compare(ctx: ScalarLegalizationContext, operation: Operation) -> b
             if predicate in _SIGNED_PREDICATES
             else ExtensionKind.ZERO
         )
-        for operand in operation.operands:
-            operand.set(extend_before(operation.block, operand.value, kind, width))
+        # Both or neither: the operands keep one type. Simplification reads a
+        # constant at its source width, where the -64 of an i7 that has the
+        # carrier of a 32-bit comparison would be 64.
+        if not all(
+            known_extended(operand.value, kind, width) for operand in operation.operands
+        ):
+            for operand in operation.operands:
+                operand.set(_extended(operation.block, operand.value, kind, width))
     operation.properties = replace(properties, operation_bits=width)
     return True
 

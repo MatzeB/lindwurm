@@ -1,0 +1,101 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Keep: the bits above an i4 cleared by the one `and` that masks it, before a
+// byte is stored; a comparison of an i7 that is a constant only after
+// legalization, which is true; a remainder whose divisor is a constant only
+// after the transfer, expanded without the state it had.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @store_sign(i4, ptr) nounwind
+declare void @store_signs(<4 x float>, ptr) nounwind
+declare i1 @late_constant() nounwind
+declare i8 @late_divisor(i64, i1) nounwind
+}
+g = import generic
+func @store_sign {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i4>, %p:llvm<ptr>):
+    %1:llvm<i4> = g.iconst [-8]
+    %s:llvm<i4> = g.and %x, %1
+    %2:state = g.store %s, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// store_sign:
+// 	andl	$8, %edi
+// 	movb	%dil, (%rsi)
+// 	retq
+// ```
+func @store_signs {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<<4 x float>>, %p:llvm<ptr>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.olt] %x, %1
+    %m:llvm<i4> = g.bitcast %c
+    %2:llvm<i4> = g.iconst [-8]
+    %s:llvm<i4> = g.and %m, %2
+    %3:state = g.store %s, %p, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// store_signs:
+// 	xorps	%xmm1, %xmm1
+// 	cmpps	$1, %xmm1, %xmm0
+// 	movmskps	%xmm0, %eax
+// 	andl	$8, %eax
+// 	movb	%al, (%rdi)
+// 	retq
+// ```
+func @late_constant {
+  attributes nounwind
+  ^entry(%0:state):
+    %1:llvm<i8> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %m:llvm<ptr> = g.alloca [allocated_type=llvm<i64>] %2
+    %3:state = g.store %1, %m, %0
+    %v:llvm<i8>, %4:state = g.load %m, %3
+    %z:llvm<i10> = g.zext %v
+    %5:llvm<i10> = g.iconst [1]
+    %y:llvm<i10> = g.shl %z, %5
+    %t:llvm<i7> = g.trunc %y
+    %6:llvm<i7> = g.iconst [-64]
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %t, %6
+    g.return
+    > ^exit %4, %c
+  ^exit(%7:state, %8:llvm<i1>):
+}
+// ```output
+// late_constant:
+// 	pushq	%rax
+// 	movb	$0, (%rsp)
+// 	movl	$1, %eax
+// 	popq	%rcx
+// 	retq
+// ```
+func @late_divisor {
+  attributes nounwind
+  ^entry(%0:state, %a:llvm<i64>, %s:llvm<i1>):
+    %1:llvm<i64> = g.iconst [259]
+    %r:llvm<i64>, %2:state = g.srem %a, %1, %0
+    %t:llvm<i8> = g.trunc %r
+    g.return
+    > ^exit %2, %t
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// late_divisor:
+// 	movabsq	$9116537611717461803, %rax
+// 	imulq	%rdi
+// 	movq	%rdx, %rax
+// 	sarq	$7, %rax
+// 	shrq	$63, %rdx
+// 	addq	%rdx, %rax
+// 	leaq	(%rax,%rax,2), %rax
+// 	subq	%rax, %rdi
+// 	movq	%rdi, %rax
+// 	retq
+// ```
