@@ -1229,32 +1229,43 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
         reads.insert(block, set);
     }
     let mut propagated: Vec<(BlockId, ValueId)> = Vec::new();
+    // The unresolved predecessors (by edge) of the joins with a register to drop. An absent value,
+    // which can never acquire a slot during this walk, blocks for good: `None`.
+    type Blocked = HashMap<BlockId, HashMap<ValueId, Option<usize>>>;
+    let mut blocked: Blocked = HashMap::default();
 
     fn forget(
         env: &mut Env,
         propagated: &mut Vec<(BlockId, ValueId)>,
+        blocked: &mut Blocked,
         block: BlockId,
         value: ValueId,
     ) -> bool {
-        let mut changed = false;
-        for entry in [true, false] {
-            let boundary = if entry {
-                env.ctx.entry_states.get_mut(&block).unwrap()
-            } else {
-                env.ctx.exit_states.get_mut(&block).unwrap()
-            };
-            if boundary.register.contains_key(&value) {
+        let drop_register = |boundary: &mut AllocState| {
+            let held = boundary.register.contains_key(&value);
+            if held {
                 boundary.register.remove(&value);
                 boundary.in_memory.insert(value);
-                changed = true;
             }
-        }
-        if changed {
+            held
+        };
+        let entered = drop_register(env.ctx.entry_states.get_mut(&block).unwrap());
+        let exited = drop_register(env.ctx.exit_states.get_mut(&block).unwrap());
+        if entered || exited {
             for &edge in env.cx.block(block).outgoing() {
-                propagated.push((env.cx.edge(edge).dest, value));
+                let dest = env.cx.edge(edge).dest;
+                if exited
+                    && let Some(Some(missing)) = blocked
+                        .get_mut(&dest)
+                        .and_then(|waiting| waiting.get_mut(&value))
+                    && *missing > 0
+                {
+                    *missing -= 1;
+                }
+                propagated.push((dest, value));
             }
         }
-        changed
+        entered || exited
     }
 
     let mut pending = vec![flow.loops.root];
@@ -1287,10 +1298,24 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
                 .filter(move |&&edge| !member_set.contains(&cx.edge(edge).source))
                 .map(move |&edge| edge_weight(cx, ctx, edge))
         }));
+        let mut register_blocks: HashMap<ValueId, Vec<BlockId>> = HashMap::default();
+        for &block in &members {
+            let entry = &env.ctx.entry_states[&block].register;
+            let exit = &env.ctx.exit_states[&block].register;
+            let exiting = exit.keys().filter(|value| !entry.contains_key(value));
+            for value in entry.keys().chain(exiting) {
+                register_blocks.entry(value).or_default().push(block);
+            }
+        }
+        // Visit only actual register obligations. Other blocks cannot change for a value, and may
+        // pass thousands of unrelated spill slots.
         let infos: Vec<ValueId> = env.ctx.spill_infos.keys().collect();
         // (The dict order of `spill_infos` is that of creation: keep it.)
         let infos = ordered_spill_values(&env.ctx, infos);
         for value in infos {
+            let Some(retaining) = register_blocks.get(&value) else {
+                continue;
+            };
             if used.contains(&value)
                 || demoted.contains(&value)
                 || member_set.contains(&value_block(env.cx, value))
@@ -1334,8 +1359,8 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
                 continue;
             }
             let mut changed = false;
-            for &block in &members {
-                changed |= forget(env, &mut propagated, block, value);
+            for &block in retaining {
+                changed |= forget(env, &mut propagated, &mut blocked, block, value);
             }
             if changed {
                 env.ctx.displaced.insert(value);
@@ -1354,21 +1379,51 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
         if value_block(env.cx, value) == block {
             continue;
         }
-        let all_memory = env.cx.block(block).incoming().iter().all(|&edge| {
-            let exit = &env.ctx.exit_states[&env.cx.edge(edge).source];
-            exit.in_memory.contains(&value) && !exit.register.contains_key(&value)
-        });
-        if !all_memory {
-            continue;
-        }
-        if reads[&block].contains(&value) {
-            let incoming = env.cx.block(block).incoming().to_vec();
-            if incoming.len() == 1 && sibling_edge_lacks(env.cx, &env.ctx, incoming[0], value) {
-                restore_at_entry(env, block, value);
+        match *env.cx.block(block).incoming() {
+            [] => {
+                if reads[&block].contains(&value) {
+                    continue;
+                }
             }
-            continue;
+            [edge] => {
+                let exit = &env.ctx.exit_states[&env.cx.edge(edge).source];
+                if !exit.in_memory.contains(&value) || exit.register.contains_key(&value) {
+                    continue;
+                }
+                if reads[&block].contains(&value) {
+                    if sibling_edge_lacks(env.cx, &env.ctx, edge, value) {
+                        restore_at_entry(env, block, value);
+                    }
+                    continue;
+                }
+            }
+            ref edges => {
+                let ctx = &env.ctx;
+                if reads[&block].contains(&value)
+                    || !ctx.entry_states[&block].register.contains_key(&value)
+                        && !ctx.exit_states[&block].register.contains_key(&value)
+                {
+                    continue;
+                }
+                let waiting = blocked.entry(block).or_default();
+                let missing = *waiting.entry(value).or_insert_with(|| {
+                    let mut missing = 0;
+                    for &edge in edges {
+                        let exit = &ctx.exit_states[&env.cx.edge(edge).source];
+                        if exit.register.contains_key(&value) {
+                            missing += 1;
+                        } else if !exit.in_memory.contains(&value) {
+                            return None;
+                        }
+                    }
+                    Some(missing)
+                });
+                if missing != Some(0) {
+                    continue;
+                }
+            }
         }
-        forget(env, &mut propagated, block, value);
+        forget(env, &mut propagated, &mut blocked, block, value);
     }
 }
 
