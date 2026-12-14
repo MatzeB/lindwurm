@@ -85,6 +85,7 @@ from x86.isel.vector import (
     lane_index,
     vector_bits,
     zero_lane_insert,
+    zmm_lane_splat,
     zmm_shuffle_plan,
     zmm_subvector,
     zmm_truncation,
@@ -1936,8 +1937,9 @@ def _zmm_shuffle(
     (`vextracti64x4`), the low 128 or 256 bits kept with zeros above
     (`zmm_zero_upper()`), every second, fourth or eighth lane kept by a
     truncation of wider lanes (`zmm_truncation()`), the start of a narrow
-    vector repeated (`zmm_unit_broadcast()`) and the lanes of one or two
-    vectors that `zmm_shuffle_plan()` has a plan for."""
+    vector repeated (`zmm_unit_broadcast()`), another lane of one repeated
+    (`zmm_lane_splat()`) and the lanes of one or two vectors that
+    `zmm_shuffle_plan()` has a plan for."""
     typ = g.value_type(a)
     assert isinstance(typ, VectorType)
     if (
@@ -1960,6 +1962,9 @@ def _zmm_shuffle(
     unit = zmm_unit_broadcast(instruction, ctx.policy.features)
     if unit is not None:
         return _unit_broadcast_zmm(ctx, block, instruction, a, typ, unit)
+    lane = zmm_lane_splat(instruction, ctx.policy.features)
+    if lane is not None:
+        return _lane_splat(ctx, block, a, lane, typ)
     kept = zmm_zero_upper(instruction)
     if kept is not None:
         return _zero_upper_zmm(ctx, block, a, kept)
@@ -2195,12 +2200,14 @@ def _broadcast(ctx: X86ISel, block: Block, insert: Value, typ: VectorType) -> Va
 def _lane_splat(
     ctx: X86ISel, block: Block, source: Value, lane: int, typ: VectorType
 ) -> Value:
-    """Lane `lane` of the vector `source` of at most 128 bits in all lanes of
-    a YMM register: `vbroadcastss`, `vpbroadcastd` and the others from the
-    XMM register, or from the lane's bytes in memory where `source` is a
-    load only this reads. Another lane than 0 moves down by `vpshufd`, or
-    `vpsrldq` for bytes and words, first; qword lane 1 is one
-    `vpermq`/`vpermpd` of the XMM register read as YMM, as in LLVM."""
+    """Lane `lane` of the vector `source` of at most 128 bits, for a ZMM
+    register at most 256, in all lanes of a YMM or ZMM register:
+    `vbroadcastss`, `vpbroadcastd` and the others from the XMM register, or
+    from the lane's bytes in memory where `source` is a load only this
+    reads. Another lane than 0 moves down by `vpshufd`, or `vpsrldq` for
+    other widths, first, after `vextracti128 $1` from the upper half; qword
+    lane 1 for a YMM register is one `vpermq`/`vpermpd` of the XMM register
+    read as YMM, as in LLVM."""
     width = element_bits(typ)
     floating = typ.element_type in (typ_float, typ_double)
     match = isel._match_load_address_operand(ctx, source)
@@ -2215,31 +2222,42 @@ def _lane_splat(
             32: ins.I_VBROADCASTSSYrm if floating else ins.I_VPBROADCASTDYrm,
             64: ins.I_VBROADCASTSDYrm if floating else ins.I_VPBROADCASTQYrm,
         }[width]
+        if ctx.zmm:
+            op = _ZMM_BROADCASTS[op]
         operation = new_mi_operation(op, block)
         isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, load))
         isel._isel_address_op(ctx, operation, op.OP_src, address)
         isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
         return add_reg_res(operation, op.RES_dst)
-    if lane and width == 64:
+    if lane and width == 64 and not ctx.zmm:
         op = ins.I_VPERMPDYri if floating else ins.I_VPERMQYri
         operation = new_mi_operation(op, block, op.properties_type(src2=0x55))
         _reg_op(ctx, operation, op.OP_src1, source)
         _read_around(operation)
         return add_reg_res(operation, op.RES_dst)
     low: Value = source
+    # A YMM source, of which the next instruction reads the lower half.
+    whole = vector_bits(typ) == 256
+    if whole and lane * width >= 128:
+        low = _extract_half(ctx, block, source, True)
+        lane -= 128 // width
+        whole = False
     if lane:
         # The lane at the bottom.
-        outer = ctx.ymm
-        ctx.ymm = False
+        outer = ctx.ymm, ctx.zmm
+        ctx.ymm = ctx.zmm = False
         try:
             moved = (
-                _unary(ctx, block, ins.I_PSHUFDri, source, lane * 0x55)
+                _unary(ctx, block, ins.I_PSHUFDri, low, lane * 0x55)
                 if width == 32
-                else _shift(ctx, block, source, lane * width // 8)
+                else _shift(ctx, block, low, lane * width // 8)
             )
         finally:
-            ctx.ymm = outer
-        assert isinstance(moved, Value)
+            ctx.ymm, ctx.zmm = outer
+        if whole:
+            assert isinstance(moved.owner, Operation)
+            _low_half(moved.owner, 0)
+            whole = False
         low = moved
     op = {
         8: ins.I_VPBROADCASTBYrr,
@@ -2247,9 +2265,27 @@ def _lane_splat(
         32: ins.I_VBROADCASTSSYrr if floating else ins.I_VPBROADCASTDYrr,
         64: ins.I_VBROADCASTSDYrr if floating else ins.I_VPBROADCASTQYrr,
     }[width]
+    if ctx.zmm:
+        op = _ZMM_BROADCASTS[op]
     operation = new_mi_operation(op, block)
     _reg_op(ctx, operation, op.OP_src, low)
+    if whole:
+        _low_half(operation, 0)
     return add_reg_res(operation, op.RES_dst)
+
+
+_ZMM_BROADCASTS: dict[MIOperationName, MIOperationName] = {
+    getattr(ins, f"I_{name}Y{form}"): getattr(ins, f"I_{name}Z{form}")
+    for name in (
+        "VPBROADCASTB",
+        "VPBROADCASTW",
+        "VPBROADCASTD",
+        "VPBROADCASTQ",
+        "VBROADCASTSS",
+        "VBROADCASTSD",
+    )
+    for form in ("rr", "rm")
+}
 
 
 def _displaced(match: AddressMatch, offset: int) -> AddressMatch | None:

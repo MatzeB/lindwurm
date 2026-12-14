@@ -239,6 +239,39 @@ def zmm_unit_broadcast(operation: Operation, features: X86Feature) -> int | None
     return None
 
 
+def zmm_lane_splat(operation: Operation, features: X86Feature) -> int | None:
+    """The lane of a vector of at most 256 bits that a shuffle repeats in
+    all lanes of a 512-bit result, such as lane 1 of
+
+        shufflevector <2 x float> %pair, <2 x float> poison,
+                      <16 x i32> splat (i32 1)
+
+    which is a shuffle of the XMM register and a broadcast, or a broadcast
+    of the lane from memory; one of the upper half of a YMM register is
+    taken out first. None for any other operation, and where only lanes of
+    the first 128 bits are defined, as for `zmm_unit_broadcast()`."""
+    if operation.name is not ops.I_ShuffleVector:
+        return None
+    source = g.value_type(g.data_inputs(operation)[0])
+    mask = g.vector_mask(operation.results[0])
+    if (
+        mask is None
+        or not isinstance(source, VectorType)
+        or source.element_type == typ_i1
+        or (width := element_bits(source)) not in (8, 16, 32, 64)
+        or width * source.num_elements > 256
+        or width * len(mask) != 512
+        or (width < 32 and X86Feature.FeatureBWI not in features)
+        or all(lane is None for lane in mask[128 // width :])
+    ):
+        return None
+    used = {lane for lane in mask if lane is not None}
+    if len(used) != 1:
+        return None
+    (lane,) = used
+    return lane if lane < source.num_elements else None
+
+
 def _zero_lane(constant: object, index: int) -> bool:
     """Whether lane `index` of the vector constant `constant` is zero or
     undefined."""

@@ -139,6 +139,7 @@ from x86.isel.vector import (
     lane_only,
     require_vector_features,
     vector_bits,
+    zmm_lane_splat,
     zmm_registers,
     zmm_subvector,
     zmm_truncation,
@@ -1003,7 +1004,8 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
     a scalar, a scalar put into lane 0 of zeros, the shuffles that join or
     take apart 256-bit halves, those that truncate wider lanes
     (`zmm_truncation()`) and those that repeat the start of a narrow vector
-    (`zmm_unit_broadcast()`). The AVX-512 form of a lane-wise one works
+    (`zmm_unit_broadcast()`) or one lane of it (`zmm_lane_splat()`). The
+    AVX-512 form of a lane-wise one works
     on the whole register, lane by lane, so the 128-bit selection of the
     operation means the same with it (`zmm_form()` in
     x86/isel/_isel_vectors.py)."""
@@ -1083,6 +1085,7 @@ def _zmm_operation(operation: Operation, features: X86Feature) -> bool:
             or _shuffle_plans(operation, features, 512) is not None
             or zmm_truncation(operation, features) is not None
             or zmm_unit_broadcast(operation, features) is not None
+            or zmm_lane_splat(operation, features) is not None
         )
     if name in (ops.I_BitCast, ops.I_PtrToInt, ops.I_IntToPtr):
         # Between vectors of qword lanes or of any lanes: the same register.

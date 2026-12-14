@@ -1,0 +1,127 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Keep: one lane of a narrower vector in all lanes of a ZMM register
+// (`zmm_lane_splat()`): another lane than 0, of the upper half of a YMM
+// register, and from memory. Without a form the shuffle would keep the whole
+// graph, here the multiply-add, in YMM registers.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <16 x float> @llvm.fma.v16f32(<16 x float>, <16 x float>, <16 x float>)
+declare void @scale_and_bias(ptr, ptr, i64, ptr) #0
+declare void @upper_half(<4 x i64>, ptr) #0
+declare void @word_of_memory(ptr, ptr) #0
+declare void @lower_half(<8 x i32>, ptr) #0
+attributes #0 = { nounwind "target-cpu"="znver4" }
+}
+g = import generic
+func @scale_and_bias {
+  attributes nounwind "target-cpu"="znver4"
+  ^entry(%0:state, %data:llvm<ptr>, %pair:llvm<ptr>, %index:llvm<i64>, %sums:llvm<ptr>):
+    %slot:llvm<ptr> = g.gep [source_element_type=llvm<<2 x float>>] %pair, %index
+    %loaded:llvm<<2 x float>>, %1:state = g.load [align=4] %slot, %0
+    %bytes:llvm<<16 x i8>>, %2:state = g.load [align=1] %data, %0
+    %sum:llvm<<16 x float>>, %3:state = g.load [align=4] %sums, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %both:llvm<<2 x float>> = g.fneg %loaded
+    %5:llvm<<2 x float>> = g.poison
+    %6:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1>"]
+    %bias:llvm<<16 x float>> = g.shuffle_vector %both, %5, %6
+    %7:state = g.arbitrary_state
+    %8:llvm<<2 x float>> = g.poison
+    %9:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %scale:llvm<<16 x float>> = g.shuffle_vector %both, %8, %9
+    %words:llvm<<16 x i32>> = g.zext %bytes
+    %values:llvm<<16 x float>> = g.sitofp %words
+    %product:llvm<<16 x float>>, %10:state = g.builtin_call [callee_name="llvm.fma.v16f32", function_type=llvm<"<16 x float> (<16 x float>, <16 x float>, <16 x float>)">] %scale, %values, %sum, %7
+    %result:llvm<<16 x float>> = g.fadd %bias, %product
+    %11:state = g.store [align=4] %result, %sums, %4
+    g.return
+    > ^exit %11
+  ^exit(%12:state):
+}
+// ```output
+// scale_and_bias:
+// 	vmovsd	(%rsi,%rdx,8), %xmm0
+// 	vpmovzxbd	(%rdi), %zmm1
+// 	vxorps	.Lconst.scale_and_bias.v128.00000000000000008000000080000000(%rip), %xmm0, %xmm0
+// 	vcvtdq2ps	%zmm1, %zmm1
+// 	vbroadcastss	%xmm0, %zmm2
+// 	vfmadd213ps	(%rcx), %zmm1, %zmm2
+// 	vpshufd	$85, %xmm0, %xmm0
+// 	vbroadcastss	%xmm0, %zmm0
+// 	vaddps	%zmm2, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rcx)
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.scale_and_bias.v128.00000000000000008000000080000000:
+// 	.quad	9223372039002259456
+// 	.zero	8
+// ```
+func @upper_half {
+  attributes nounwind "target-cpu"="znver4"
+  ^entry(%0:state, %x:llvm<<4 x i64>>, %p:llvm<ptr>):
+    %old:llvm<<8 x i64>>, %1:state = g.load [align=8] %p, %0
+    %2:llvm<<4 x i64>> = g.poison
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3>"]
+    %splat:llvm<<8 x i64>> = g.shuffle_vector %x, %2, %3
+    %new:llvm<<8 x i64>> = g.add %old, %splat
+    %4:state = g.store [align=8] %new, %p, %1
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// upper_half:
+// 	vextracti128	$1, %ymm0, %xmm0
+// 	vpsrldq	$8, %xmm0, %xmm0
+// 	vpbroadcastq	%xmm0, %zmm0
+// 	vpaddq	(%rdi), %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @word_of_memory {
+  attributes nounwind "target-cpu"="znver4"
+  ^entry(%0:state, %words:llvm<ptr>, %p:llvm<ptr>):
+    %x:llvm<<16 x i16>>, %1:state = g.load [align=2] %words, %0
+    %old:llvm<<32 x i16>>, %2:state = g.load [align=2] %p, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<<16 x i16>> = g.poison
+    %5:llvm<<32 x i32>> = g.constant [constant="<32 x i32> <i32 9, i32 9, i32 9, i32 9, i32 9, i32 9, i32 9, i32 9, i32 9, i32 9, i32 9, i32 9, i32 9, i32 9, i32 9, i32 9, i32 9, i32 9, i32 9, i32 9, i32 9, i32 9, i32 9, i32 9, i32 9, i32 9, i32 9, i32 9, i32 9, i32 9, i32 9, i32 9>"]
+    %splat:llvm<<32 x i16>> = g.shuffle_vector %x, %4, %5
+    %new:llvm<<32 x i16>> = g.add %old, %splat
+    %6:state = g.store [align=2] %new, %p, %3
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// word_of_memory:
+// 	vpbroadcastw	18(%rdi), %zmm0
+// 	vpaddw	(%rsi), %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// ```
+func @lower_half {
+  attributes nounwind "target-cpu"="znver4"
+  ^entry(%0:state, %x:llvm<<8 x i32>>, %p:llvm<ptr>):
+    %old:llvm<<16 x i32>>, %1:state = g.load [align=4] %p, %0
+    %2:llvm<<8 x i32>> = g.poison
+    %3:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %splat:llvm<<16 x i32>> = g.shuffle_vector %x, %2, %3
+    %new:llvm<<16 x i32>> = g.add %old, %splat
+    %4:state = g.store [align=4] %new, %p, %1
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// lower_half:
+// 	vpbroadcastd	%xmm0, %zmm0
+// 	vpaddd	(%rdi), %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```

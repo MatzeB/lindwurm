@@ -1137,7 +1137,10 @@ of one vector from the first, a truncation of wider lanes (`vpmovqd`,
 vector of at most 128 bits in every unit of that width, the rest
 undefined (`vpbroadcastd`, from memory where the load is just those
 bits, `vshufi64x2 $0` for 128 bits, `zmm_unit_broadcast()`; openzl
-decodes with a dword at the bottom of every 128-bit lane), the masked
+decodes with a dword at the bottom of every 128-bit lane), those that
+repeat any one lane of a vector of at most 256 bits
+(`zmm_lane_splat()`: `vbroadcastss` after a `vpshufd`, or of the lane in
+memory; a loaded pair of scale and bias is such a vector), the masked
 truncating stores of 512 bits (`llvm.x86.avx512.mask.pmov{,s,us}.*.mem.512`,
 `TRUNCATING_STORES`: `vpmovdb %zmm0, (%rdi) {%k1}`, unmasked under a
 constant mask of every lane, the mask's `kmov` straight from the
