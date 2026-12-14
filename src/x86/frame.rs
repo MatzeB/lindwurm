@@ -986,7 +986,10 @@ impl Layout<'_> {
         for &slot in stack_objects {
             let object = &objects[slot];
             let alignment = object.alignment as i64;
-            if alignment <= 0 || alignment & (alignment - 1) != 0 || alignment > STACK_ALIGNMENT {
+            if alignment <= 0
+                || alignment & (alignment - 1) != 0
+                || (alignment > STACK_ALIGNMENT && object.incoming_offset.is_none())
+            {
                 return Err("Stack object requires unsupported alignment".into());
             }
             if let Some(incoming) = object.incoming_offset {

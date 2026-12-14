@@ -75,6 +75,46 @@ fn is_dynamic_alloca(cx: &crate::mir::Context, function: &MIFunction, alloca: Op
         || props.dynamic_size_lowered
 }
 
+/// Required RSP alignment before the call pushes its return address.
+pub(super) fn call_area_alignment(convention: &crate::x86::abi::CallingConvention) -> i64 {
+    convention
+        .argument_locations
+        .iter()
+        .filter_map(|location| match location {
+            crate::x86::abi::Location::Block { align, .. } => Some(*align),
+            _ => None,
+        })
+        .fold(STACK_ALIGNMENT, i64::max)
+}
+
+/// Whether an outgoing byval area may need to realign RSP.
+pub(super) fn has_overaligned_call(
+    cx: &crate::mir::Context,
+    data: Option<&crate::llvm_ir::Module>,
+    layout: &crate::llvm_ir::DataLayout,
+    function: &MIFunction,
+) -> Result<bool> {
+    for &block in function.blocks(cx) {
+        for &call in cx.block(block).operations() {
+            let opcode = cx.opcode(call);
+            if opcode != GenericOp::Call.id() && opcode != GenericOp::Invoke.id() {
+                continue;
+            }
+            let view = matchers::call_view(cx, call).ok_or("a call without its record")?;
+            for index in 0..view.num_arguments as usize {
+                if super::memory_arguments::is_byval(cx, data, call, index)
+                    && super::memory_arguments::byval_source_alignment(
+                        cx, data, layout, call, index,
+                    )? > STACK_ALIGNMENT as u64
+                {
+                    return Ok(true);
+                }
+            }
+        }
+    }
+    Ok(false)
+}
+
 /// In a function with a dynamic stack, call `llvm.stacksave` before each invoke that passes
 /// arguments on the stack and `llvm.stackrestore` of what it saved at the start of its landing
 /// pad and of a new block on its normal edge, which release the invoke's argument area on either
@@ -97,7 +137,7 @@ pub fn save_stack_around_invokes(
                     || stack_intrinsic(cx.context, instruction) == Some("stackrestore")
             })
     });
-    if !dynamic {
+    if !dynamic && !has_overaligned_call(cx.context, cx.data.as_ref(), &cx.layout, cx.function)? {
         return Ok(false);
     }
     let mut invokes = Vec::new();
@@ -453,17 +493,49 @@ impl Selector<'_> {
     }
 
     /// Allocate `size` bytes for the stack arguments of `call` in a function with a dynamic stack,
-    /// where the arrays start at RSP: a LEA of RSP minus them into RSP, which clobbers no flags.
-    /// The new RSP, which addresses the arguments, and the state after it.
+    /// where the arrays start at RSP: a LEA of RSP minus them into RSP. With stricter alignment
+    /// save the old RSP and round down the new one before writing it. Returns the new RSP, the
+    /// resulting state, and the original RSP when it was saved; `release_call_area` restores the
+    /// original stack pointer.
     pub(super) fn select_call_area(
         &mut self,
         call: OperationId,
         size: i64,
+        alignment: i64,
         state: ValueId,
-    ) -> Result<(ValueId, ValueId)> {
+    ) -> Result<(ValueId, ValueId, Option<ValueId>)> {
         let rsp = self.entry_stack_pointer();
         let mut accesses = Vec::new();
-        let operation = if let Some(step) = self.policy.stack_probe_size {
+        let mut original = None;
+        let operation = if alignment > STACK_ALIGNMENT {
+            let block = self.parent(call);
+            let saved = self.copy_stack_pointer(block)?;
+            original = Some(saved);
+            let address = Address {
+                constant: Some(ConstantAddress::offset(-size)),
+                base: Some(Input::Now(saved)),
+                ..Address::default()
+            };
+            let unaligned = self
+                .build(MachineBuilder::new(LEA64r, block).address("src", address))?
+                .result("dst");
+            let target = self
+                .build(
+                    MachineBuilder::new(AND64ri32, block)
+                        .imm("src2", i128::from(-alignment))
+                        .reg("src1", Input::Now(unaligned)),
+                )?
+                .result("dst");
+            accesses.push((self.owner(saved), true));
+            if let Some(step) = self.policy.stack_probe_size {
+                let probe = self.probe_dynamic_target(block, rsp, target, step);
+                accesses.push((probe, true));
+                self.add_stack_state(probe, state)?;
+                probe
+            } else {
+                self.write_call_rsp(call, target, state)?
+            }
+        } else if let Some(step) = self.policy.stack_probe_size {
             let block = self.parent(call);
             assert!(size > 0);
             let address = Address {
@@ -475,14 +547,17 @@ impl Selector<'_> {
             accesses.push((target.op, true));
             let probe = self.probe_dynamic_target(block, rsp, target.result("dst"), step);
             self.add_stack_state(probe, state)?;
+            accesses.push((probe, true));
             probe
         } else {
-            self.adjust_stack_pointer(call, rsp, -size, state)?
+            let adjust = self.adjust_stack_pointer(call, rsp, -size, state)?;
+            accesses.push((adjust, true));
+            adjust
         };
-        accesses.extend([(operation, true), (operation, false)]);
+        accesses.push((operation, false));
         self.stack_accesses.insert(call, accesses);
         let results = self.cx.operation(operation).results();
-        Ok((results[0], *results.last().expect("a state")))
+        Ok((results[0], *results.last().expect("a state"), original))
     }
 
     /// `STACK_PROBE_DYNAMIC` from `rsp` down to `target` in steps of `step` bytes; without its
@@ -536,21 +611,40 @@ impl Selector<'_> {
         Ok(())
     }
 
-    /// Add the `size` bytes of `select_call_area` back to `stack_pointer` after the call, taking
-    /// the call's `state`; the state after it.
+    /// Release the `size` bytes of `select_call_area` at `stack_pointer` after the call, restoring
+    /// the `saved` pointer if it was aligned, taking the call's `state`; the state after it.
     pub(super) fn release_call_area(
         &mut self,
         call: OperationId,
         stack_pointer: ValueId,
         size: i64,
         state: ValueId,
+        saved: Option<ValueId>,
     ) -> Result<ValueId> {
-        let operation = self.adjust_stack_pointer(call, stack_pointer, size, state)?;
+        let operation = match saved {
+            None => self.adjust_stack_pointer(call, stack_pointer, size, state)?,
+            Some(saved) => self.write_call_rsp(call, saved, state)?,
+        };
         self.stack_accesses
             .entry(call)
             .or_default()
             .push((operation, false));
         Ok(self.cx.operation(operation).results()[1])
+    }
+
+    /// Copy `pointer` into RSP for `call`, taking `state`.
+    fn write_call_rsp(
+        &mut self,
+        call: OperationId,
+        pointer: ValueId,
+        state: ValueId,
+    ) -> Result<OperationId> {
+        let block = self.parent(call);
+        let built =
+            self.build(MachineBuilder::new(MOV64rr, block).reg("src", Input::Now(pointer)))?;
+        self.cx.set_value_type(built.result("dst"), rsp_type());
+        self.add_stack_state(built.op, state)?;
+        Ok(built.op)
     }
 
     fn adjust_stack_pointer(

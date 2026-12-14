@@ -591,6 +591,13 @@ impl Selector<'_> {
                     "the callee takes more stack arguments than the caller",
                 ));
             }
+            if super::dynamic_stack::call_area_alignment(&convention)
+                > super::dynamic_stack::call_area_alignment(&self.convention)
+            {
+                return Ok(Some(
+                    "the callee requires stricter stack alignment than the caller",
+                ));
+            }
         }
         let mut taken: Vec<String> = convention
             .argument_locations

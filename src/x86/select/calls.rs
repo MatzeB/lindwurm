@@ -285,7 +285,7 @@ impl Selector<'_> {
         // slots, addressed through the frame pointer. An invoke cannot release its area behind
         // it, being a terminator: `save_stack_around_invokes()` saved RSP before it and restores
         // it on both edges.
-        let mut area: Option<(ValueId, i64)> = None;
+        let mut area: Option<(ValueId, i64, Option<ValueId>)> = None;
         let stack_end = stack_end(&convention);
         if stack_end != 0
             && self
@@ -302,9 +302,11 @@ impl Selector<'_> {
                 );
             }
             let size = (stack_end + 15) & -16;
-            let (pointer, state) = self.select_call_area(call, size, state_input)?;
+            let alignment = super::dynamic_stack::call_area_alignment(&convention);
+            let (pointer, state, saved) =
+                self.select_call_area(call, size, alignment, state_input)?;
             state_input = state;
-            area = Some((pointer, size));
+            area = Some((pointer, size, saved));
         }
         let mut arguments: Vec<ValueId> = Vec::new();
         let mut argument_types: Vec<LlvmType> = Vec::new();
@@ -390,7 +392,7 @@ impl Selector<'_> {
                 let (address, _) = if tail {
                     self.incoming_destination(*offset, *size, *align)
                 } else {
-                    self.outgoing_destination(area.map(|(p, _)| p), *offset, 16, 16)?
+                    self.outgoing_destination(area.map(|(p, ..)| p), *offset, 16, 16)?
                 };
                 let builder = MachineBuilder::new(X87_STORE80, block)
                     .state(self.input_of(state_input))
@@ -408,7 +410,7 @@ impl Selector<'_> {
                 let (address, frame) = if tail {
                     self.incoming_destination(*offset, 16, 16)
                 } else {
-                    self.outgoing_destination(area.map(|(p, _)| p), *offset, 16, 16)?
+                    self.outgoing_destination(area.map(|(p, ..)| p), *offset, 16, 16)?
                 };
                 let mut builder = MachineBuilder::new(MOVUPSmr, block)
                     .state(self.input_of(state_input))
@@ -460,7 +462,7 @@ impl Selector<'_> {
                     state_input,
                     ByvalSource::Value(*argument),
                     location,
-                    area.map(|(p, _)| p),
+                    area.map(|(p, ..)| p),
                     source_alignment,
                     None,
                 )?;
@@ -485,7 +487,7 @@ impl Selector<'_> {
             let (address, frame) = if tail {
                 self.incoming_destination(*offset, 8, 8)
             } else {
-                self.outgoing_destination(area.map(|(p, _)| p), *offset, 8, 8)?
+                self.outgoing_destination(area.map(|(p, ..)| p), *offset, 8, 8)?
             };
             let mut builder = MachineBuilder::new(opcode, block)
                 .state(self.input_of(state_input))
@@ -780,13 +782,13 @@ impl Selector<'_> {
         if let Some((load, _)) = memory_target {
             self.map_state(load, state);
         }
-        if let Some((pointer, size)) = area
+        if let Some((pointer, size, saved)) = area
             && !invoke
         {
             let Selected::Value(after) = state else {
                 unreachable!()
             };
-            state = Selected::Value(self.release_call_area(call, pointer, size, after)?);
+            state = Selected::Value(self.release_call_area(call, pointer, size, after, saved)?);
         }
         if let Some(slot) = result_slot
             && invoke

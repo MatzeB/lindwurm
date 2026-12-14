@@ -289,11 +289,7 @@ impl Selector<'_> {
         else {
             return Err("not a byval block".into());
         };
-        if *align > 16 {
-            // Dynamic call areas have no outgoing frame slot for frame layout to validate. They
-            // have the same stack-alignment limit as static ones.
-            return Err("Byval stack alignment above 16 bytes is unsupported".into());
-        }
+        assert!(*align <= 16 || area.is_some() || destination.is_some());
         let source = match pointer {
             ByvalSource::Value(pointer) => ByvalSource::Value(
                 self.select_value_now(pointer)?
@@ -593,6 +589,26 @@ impl Selector<'_> {
             )?
             .result("dst"))
     }
+}
+
+/// Whether the argument `index` of `call` is `byval`, by the call's attributes or the
+/// declaration's.
+pub(crate) fn is_byval(
+    cx: &crate::mir::Context,
+    data: Option<&crate::llvm_ir::Module>,
+    call: crate::ir::OperationId,
+    index: usize,
+) -> bool {
+    if crate::isel::rewrite::matchers::call_view(cx, call)
+        .and_then(|view| view.argument_attributes.get(index))
+        .is_some_and(|attributes| call_site_byval(attributes).0.is_some())
+    {
+        return true;
+    }
+    crate::isel::rewrite::matchers::called_function(cx, call)
+        .and_then(|name| declaration(data, name.as_bytes()))
+        .and_then(|function| function.argument_attributes(index))
+        .is_some_and(|attributes| has_attribute(attributes, AttributeKind::ByVal))
 }
 
 /// The alignment the source pointer of the `byval` argument `index` of `call` promises: its

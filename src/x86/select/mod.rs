@@ -1068,6 +1068,11 @@ impl<'a> Selector<'a> {
                 }
             }
         }
+        if dynamic_stack::has_overaligned_call(self.cx, self.data, &self.layout, self.source)? {
+            self.function
+                .properties
+                .insert(crate::mir::FunctionProperty::DynamicStack);
+        }
         self.select_dynamic_allocas()?;
         let source_exit = self.source.exit(self.cx).expect("an exit block");
         // The blocks that lead only to the exit first, each with its predecessors; then the rest,
