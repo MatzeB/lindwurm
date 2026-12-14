@@ -387,7 +387,8 @@ def _comparison_library_call(value: Value) -> bool:
 
 def _zero_heuristic(compare: ins.ICmp) -> tuple[int, int] | None:
     """`calcZeroHeuristics()`: comparisons with 0, 1 and -1, and of what
-    `strcmp` and the like return."""
+    `strcmp` and the like return. LLVM asks for 1 before -1, so the i1
+    `true`, which is both, counts as 1, as ConstantInt holds it."""
     left, right = compare.operands
     if isinstance(right, ins.BitCast):
         right = right.operands[0]

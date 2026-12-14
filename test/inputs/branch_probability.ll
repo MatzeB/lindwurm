@@ -84,6 +84,25 @@ done:
   ret void
 }
 
+; `true` is 1 to LLVM, which it asks for before -1: an i1 compared with it for
+; equality gets no heuristic.
+define void @zero_bool(i1 %x) {
+entry:
+  %true = icmp eq i1 %x, true
+  br i1 %true, label %a, label %b1
+b1:
+  %below = icmp slt i1 %x, true
+  br i1 %below, label %a, label %b2
+b2:
+  %false = icmp eq i1 %x, false
+  br i1 %false, label %a, label %b
+a:
+  call void @work()
+  br label %b
+b:
+  ret void
+}
+
 define void @strings(ptr %a, ptr %b) {
 entry:
   %r = call i32 @strcmp(ptr %a, ptr %b)
