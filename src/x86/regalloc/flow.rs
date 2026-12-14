@@ -377,15 +377,11 @@ impl LiveClobbers {
         self.join((domain, RegisterUnits::EMPTY), &[value]);
     }
 
+    /// Add `values` to the group of `key`. They are in none: a value is in one group only, and the
+    /// callers have taken them out of theirs.
     fn join(&mut self, key: (RegisterUnits, RegisterUnits), values: &[ValueId]) {
         match self.groups.iter_mut().find(|(k, _)| *k == key) {
-            Some((_, group)) => {
-                for &value in values {
-                    if !group.contains(&value) {
-                        group.push(value);
-                    }
-                }
-            }
+            Some((_, group)) => group.extend_from_slice(values),
             None => self.groups.push((key, values.to_vec())),
         }
     }
