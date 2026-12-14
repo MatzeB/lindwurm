@@ -117,6 +117,9 @@ kernels with two rows per bag take 0.943 to 0.968 of the cycles of
 `00bf94f29`, those with 100 rows 0.995 and 0.990. Against `8f792ca80`
 perlin takes 0.908, loop_unroll, linpack-pc, ReedSolomon and syr2k 0.996
 to 1.000, and floyd-warshall, run once, 1.003.
+Reducing a small JPEG to 256 colours, a driver of libjpeg-turbo's
+`jquant2.c`, takes 0.962 (llc 0.931), though the loop of
+`fill_inverse_cmap` moves 12 masks to or from the stack.
 
 A variant that counts no complement of a mask moves one more group of the
 conversion to half there. It executes 2% fewer instructions than the rule

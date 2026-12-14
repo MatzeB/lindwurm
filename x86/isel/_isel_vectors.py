@@ -123,6 +123,7 @@ from .mask_groups import (
     constant_mask_bits,
     in_mask_register,
     is_mask,
+    is_zero_vector,
     sign_bits_clear,
 )
 from .shuffle_plan import (
@@ -2683,28 +2684,43 @@ def _compare_into_mask(ctx: X86ISel, block: Block, compare: Operation) -> Value:
     assert isinstance(typ, VectorType)
     width = element_bits(typ)
     predicate = compare.props(CompareProperties).pred
+    tested = _tested_for_zero(ctx, compare)
+    if tested is not None:
+        a, b = tested
     # The second operand from memory where it is a load only this reads; the
     # first one so with the operands swapped.
     # A load of less than a register stays on its own.
     size = _evex_size(vector_bits(typ))
     whole = vector_bits(typ) >= 128
-    match = _foldable_load(ctx, b, hoist_consumer=compare) if whole else None
+    match = (
+        _foldable_load(ctx, b, hoist_consumer=compare, hoist_inputs=(a, b))
+        if whole and a is not b
+        else None
+    )
     if (
         whole
         and match is None
-        and (match := _foldable_load(ctx, a, hoist_consumer=compare))
+        and a is not b
+        and (
+            match := _foldable_load(ctx, a, hoist_consumer=compare, hoist_inputs=(a, b))
+        )
     ):
         a, b = b, a
         predicate = _SWAPPED_PREDICATES.get(predicate, predicate)
-    form = "rri" if match is None else "rmi"
-    if compare.name is generic_ops.I_FCmp:
-        op = getattr(ins, f"I_VCMPP{'S' if width == 32 else 'D'}{size}{form}")
-        code = _EVEX_FLOAT_PREDICATES[predicate]
+    form = "rr" if match is None else "rm"
+    letter = {8: "B", 16: "W", 32: "D", 64: "Q"}[width]
+    if tested is not None:
+        test = "TESTNM" if predicate is LLVMPredicate.EQ else "TESTM"
+        op = getattr(ins, f"I_VP{test}{letter}{size}{form}")
+        properties = op.properties_type()
+    elif compare.name is generic_ops.I_FCmp:
+        op = getattr(ins, f"I_VCMPP{'S' if width == 32 else 'D'}{size}{form}i")
+        properties = op.properties_type(cc=_EVEX_FLOAT_PREDICATES[predicate])
     else:
         code, unsigned = _EVEX_INTEGER_PREDICATES[predicate]
-        letter = {8: "B", 16: "W", 32: "D", 64: "Q"}[width]
-        op = getattr(ins, f"I_VPCMP{'U' if unsigned else ''}{letter}{size}{form}")
-    operation = new_mi_operation(op, block, op.properties_type(cc=code))
+        op = getattr(ins, f"I_VPCMP{'U' if unsigned else ''}{letter}{size}{form}i")
+        properties = op.properties_type(cc=code)
+    operation = new_mi_operation(op, block, properties)
     if match is not None:
         load, address = match
         isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, load))
@@ -2718,6 +2734,37 @@ def _compare_into_mask(ctx: X86ISel, block: Block, compare: Operation) -> Value:
         else:
             isel._isel_reg_op(ctx, operation, spec, value)
     return add_reg_res(operation, op.RES_dst)
+
+
+def _tested_for_zero(ctx: X86ISel, compare: Operation) -> tuple[Value, Value] | None:
+    """The two vectors whose common bits `compare` tests for zero in each
+    lane, for `vptestnm` (equal) or `vptestm` (not equal), which take no
+    register of zeros: the operands of an `and` that only the compare reads,
+    otherwise the compared vector twice. That one stays with `vpcmp` where
+    it is a load that folds. An `and` with a complement is made by `vpandn`
+    and tested itself, as is a vector made of a scalar `and`."""
+    if compare.name is not generic_ops.I_ICmp or compare.props(
+        CompareProperties
+    ).pred not in (LLVMPredicate.EQ, LLVMPredicate.NE):
+        return None
+    value, zero = g.data_inputs(compare)
+    if not is_zero_vector(zero):
+        return None
+    source = value
+    while len(source.uses) == 1 and g.matches(source, generic_ops.I_BitCast):
+        source = g.input_value(source, 0)
+    if (
+        len(source.uses) == 1
+        and isinstance(g.value_type(source), VectorType)
+        and g.matches(source, generic_ops.I_And)
+        and g.operation(source).block is compare.block
+    ):
+        a, b = g.data_inputs(g.operation(source))
+        if complemented(a) is None and complemented(b) is None:
+            return a, b
+    if _foldable_load(ctx, value, hoist_consumer=compare) is not None:
+        return None
+    return value, value
 
 
 # The predicate that holds of the operands swapped where one holds.

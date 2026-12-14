@@ -1368,12 +1368,26 @@ register, the lanes for other readers, an `and` that would read its data
 from memory, and logic, which `vpternlog` takes two operations at a time
 as lanes. A complement that is not part of a blend or of an `and` of masks
 counts too: groups with long logic are shorter in mask registers, but
-slower where that makes one chain of `k` instructions. A single compare of lanes as wide as the data thus stays a packed
-compare and a variable blend. A group with a member that has no such form,
-as a shuffle of masks, a block argument or a load, stays lanes, and so does
-one of more than seven compares, as many as there are registers that can
-be write masks. The forms need BW, DQ and VL; a CPU without all of them
+slower where that makes one chain of `k` instructions. A single compare of
+lanes as wide as the data thus stays a packed compare and a variable blend.
+A group with a member that has no such form, as a shuffle of masks, a block
+argument or a load, stays lanes, and so does one of more than seven
+compares, as many as there are registers that can be write masks. The forms need BW, DQ and VL; a CPU without all of them
 keeps masks as lanes between their readers.
+
+### Bit tests into mask registers
+
+A compare of integer lanes with zero into a mask register is `vptestnm` for
+equal and `vptestm` for not equal (`_tested_for_zero()` in
+`x86/isel/_isel_vectors.py`). They test the bits two vectors have in common,
+so they take the operands of an `and` that only the compare reads, and need
+no register of zeros. Any other vector is tested against itself, but for a
+load, which `vpcmp` reads from memory. Only a vector of zeros makes such a
+test: `(x & 12) == 12` stays an `and` and a compare.
+
+These and `vpcmp` read their second operand from memory, a spilled value or
+a constant of their block among them, and a constant that repeats 32 or 64
+bits as `{1toN}` (`x86/constant_broadcasts.py`).
 
 ## Gathers
 

@@ -296,9 +296,8 @@ func @gather512 {
 // gather512:
 // 	.cfi_startproc
 // 	vmovups	(%rdx), %zmm0
-// 	vpbroadcastd	.Lconst.gather512.f32.000003e8(%rip), %zmm1
-// 	vpcmpd	$1, %zmm1, %zmm0, %k1
 // 	vmovups	(%rcx), %zmm1
+// 	vpcmpd	$1, .Lconst.gather512.f32.000003e8(%rip){1to16}, %zmm0, %k1
 // 	vpgatherdd	(%rsi,%zmm0,4), %zmm1 {%k1}
 // 	vmovups	%zmm1, (%rdi)
 // 	vzeroupper

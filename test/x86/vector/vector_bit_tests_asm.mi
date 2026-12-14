@@ -1,0 +1,207 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Keep: compares of lanes with zero into mask registers are vptestm or vptestnm
+// without a register of zeros, the and that only they read included. equals_seven
+// is no test for zero and stays vpcmp; loaded_zeros keeps its load in vpcmp;
+// shared_and tests the and, which is needed itself, and scalar_and the vector made
+// of one; splat constants are read by the test with {1toN}.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <16 x i32> @bits_clear(<16 x i32>, <16 x i32>, <16 x i32>, <16 x i32>) #0
+declare <8 x i64> @bits_set(<8 x i64>, ptr, <8 x i64>, <8 x i64>) #0
+declare <16 x i32> @low_bits_clear(<16 x i32>, <16 x i32>, <16 x i32>) #0
+declare <64 x i8> @zero_bytes(<64 x i8>, <64 x i8>, <64 x i8>) #0
+declare <16 x i32> @loaded_zeros(ptr, <16 x i32>, <16 x i32>) #0
+declare <32 x i16> @shared_and(<32 x i16>, <32 x i16>, <32 x i16>) #0
+declare <16 x i32> @other_bits_clear(<16 x i32>, <16 x i32>, <16 x i32>, <16 x i32>) #0
+declare <16 x i32> @cast_and(<8 x i64>, <8 x i64>, <16 x i32>, <16 x i32>) #0
+declare <16 x i32> @equals_seven(<16 x i32>, <16 x i32>, <16 x i32>) #0
+declare <8 x i64> @scalar_and(i64, i64, <8 x i64>, <8 x i64>) #0
+attributes #0 = { nounwind "target-cpu"="znver5" }
+}
+g = import generic
+func @bits_clear {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %a:llvm<<16 x i32>>, %b:llvm<<16 x i32>>, %x:llvm<<16 x i32>>, %y:llvm<<16 x i32>>):
+    %t:llvm<<16 x i32>> = g.and %a, %b
+    %1:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %m:llvm<<16 x i1>> = g.icmp [pred=$g.eq] %t, %1
+    %r:llvm<<16 x i32>> = g.select %m, %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<<16 x i32>>):
+}
+// ```output
+// bits_clear:
+// 	vptestnmd	%zmm1, %zmm0, %k1
+// 	vpblendmd	%zmm2, %zmm3, %zmm0 {%k1}
+// 	retq
+// ```
+func @bits_set {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %a:llvm<<8 x i64>>, %p:llvm<ptr>, %x:llvm<<8 x i64>>, %y:llvm<<8 x i64>>):
+    %b:llvm<<8 x i64>>, %1:state = g.load [align=64] %p, %0
+    %t:llvm<<8 x i64>> = g.and %a, %b
+    %2:llvm<<8 x i64>> = g.constant [constant="<8 x i64> zeroinitializer"]
+    %m:llvm<<8 x i1>> = g.icmp [pred=$g.ne] %t, %2
+    %r:llvm<<8 x i64>> = g.select %m, %x, %y
+    g.return
+    > ^exit %1, %r
+  ^exit(%3:state, %4:llvm<<8 x i64>>):
+}
+// ```output
+// bits_set:
+// 	vptestmq	(%rdi), %zmm0, %k1
+// 	vpblendmq	%zmm1, %zmm2, %zmm0 {%k1}
+// 	retq
+// ```
+func @low_bits_clear {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %a:llvm<<16 x i32>>, %x:llvm<<16 x i32>>, %y:llvm<<16 x i32>>):
+    %1:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %t:llvm<<16 x i32>> = g.and %a, %1
+    %2:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %m:llvm<<16 x i1>> = g.icmp [pred=$g.eq] %t, %2
+    %r:llvm<<16 x i32>> = g.select %m, %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<16 x i32>>):
+}
+// ```output
+// low_bits_clear:
+// 	vptestnmd	.Lconst.low_bits_clear.f32.00000007(%rip){1to16}, %zmm0, %k1
+// 	vpblendmd	%zmm1, %zmm2, %zmm0 {%k1}
+// 	retq
+// .section	.rodata
+// .Lconst.low_bits_clear.f32.00000007:
+// 	.long	7
+// ```
+func @zero_bytes {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %a:llvm<<64 x i8>>, %x:llvm<<64 x i8>>, %y:llvm<<64 x i8>>):
+    %1:llvm<<64 x i8>> = g.constant [constant="<64 x i8> zeroinitializer"]
+    %m:llvm<<64 x i1>> = g.icmp [pred=$g.eq] %a, %1
+    %r:llvm<<64 x i8>> = g.select %m, %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<<64 x i8>>):
+}
+// ```output
+// zero_bytes:
+// 	vptestnmb	%zmm0, %zmm0, %k1
+// 	vpblendmb	%zmm1, %zmm2, %zmm0 {%k1}
+// 	retq
+// ```
+func @loaded_zeros {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<<16 x i32>>, %y:llvm<<16 x i32>>):
+    %a:llvm<<16 x i32>>, %1:state = g.load [align=64] %p, %0
+    %2:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %m:llvm<<16 x i1>> = g.icmp [pred=$g.eq] %a, %2
+    %r:llvm<<16 x i32>> = g.select %m, %x, %y
+    g.return
+    > ^exit %1, %r
+  ^exit(%3:state, %4:llvm<<16 x i32>>):
+}
+// ```output
+// loaded_zeros:
+// 	vpxord	%zmm2, %zmm2, %zmm2
+// 	vpcmpd	$0, (%rdi), %zmm2, %k1
+// 	vpblendmd	%zmm0, %zmm1, %zmm0 {%k1}
+// 	retq
+// ```
+func @shared_and {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %a:llvm<<32 x i16>>, %b:llvm<<32 x i16>>, %y:llvm<<32 x i16>>):
+    %t:llvm<<32 x i16>> = g.and %a, %b
+    %1:llvm<<32 x i16>> = g.constant [constant="<32 x i16> zeroinitializer"]
+    %m:llvm<<32 x i1>> = g.icmp [pred=$g.ne] %t, %1
+    %r:llvm<<32 x i16>> = g.select %m, %t, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<<32 x i16>>):
+}
+// ```output
+// shared_and:
+// 	vandps	%zmm1, %zmm0, %zmm0
+// 	vptestmw	%zmm0, %zmm0, %k1
+// 	vpblendmw	%zmm0, %zmm2, %zmm0 {%k1}
+// 	retq
+// ```
+func @other_bits_clear {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %a:llvm<<16 x i32>>, %b:llvm<<16 x i32>>, %x:llvm<<16 x i32>>, %y:llvm<<16 x i32>>):
+    %1:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
+    %n:llvm<<16 x i32>> = g.xor %b, %1
+    %t:llvm<<16 x i32>> = g.and %a, %n
+    %2:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %m:llvm<<16 x i1>> = g.icmp [pred=$g.eq] %t, %2
+    %r:llvm<<16 x i32>> = g.select %m, %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<16 x i32>>):
+}
+// ```output
+// other_bits_clear:
+// 	vandnps	%zmm0, %zmm1, %zmm1
+// 	vptestnmd	%zmm1, %zmm1, %k1
+// 	vpblendmd	%zmm2, %zmm3, %zmm0 {%k1}
+// 	retq
+// ```
+func @cast_and {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %a:llvm<<8 x i64>>, %b:llvm<<8 x i64>>, %x:llvm<<16 x i32>>, %y:llvm<<16 x i32>>):
+    %t:llvm<<8 x i64>> = g.and %a, %b
+    %c:llvm<<16 x i32>> = g.bitcast %t
+    %1:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %m:llvm<<16 x i1>> = g.icmp [pred=$g.eq] %c, %1
+    %r:llvm<<16 x i32>> = g.select %m, %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<<16 x i32>>):
+}
+// ```output
+// cast_and:
+// 	vptestnmd	%zmm1, %zmm0, %k1
+// 	vpblendmd	%zmm2, %zmm3, %zmm0 {%k1}
+// 	retq
+// ```
+func @equals_seven {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %a:llvm<<16 x i32>>, %x:llvm<<16 x i32>>, %y:llvm<<16 x i32>>):
+    %1:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7, i32 7>"]
+    %m:llvm<<16 x i1>> = g.icmp [pred=$g.eq] %a, %1
+    %r:llvm<<16 x i32>> = g.select %m, %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<<16 x i32>>):
+}
+// ```output
+// equals_seven:
+// 	vpcmpd	$0, .Lconst.equals_seven.f32.00000007(%rip){1to16}, %zmm0, %k1
+// 	vpblendmd	%zmm1, %zmm2, %zmm0 {%k1}
+// 	retq
+// .section	.rodata
+// .Lconst.equals_seven.f32.00000007:
+// 	.long	7
+// ```
+func @scalar_and {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %x:llvm<<8 x i64>>, %y:llvm<<8 x i64>>):
+    %t:llvm<i64> = g.and %a, %b
+    %v:llvm<<8 x i8>> = g.bitcast %t
+    %1:llvm<<8 x i8>> = g.constant [constant="<8 x i8> zeroinitializer"]
+    %m:llvm<<8 x i1>> = g.icmp [pred=$g.eq] %v, %1
+    %r:llvm<<8 x i64>> = g.select %m, %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<<8 x i64>>):
+}
+// ```output
+// scalar_and:
+// 	andq	%rsi, %rdi
+// 	vmovq	%rdi, %xmm2
+// 	vptestnmb	%xmm2, %xmm2, %k1
+// 	vpblendmq	%zmm0, %zmm1, %zmm0 {%k1}
+// 	retq
+// ```

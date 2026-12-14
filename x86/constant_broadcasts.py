@@ -49,6 +49,23 @@ _EMBEDDED_BROADCASTS = {
     ins.I_VPMINUDZrm: ins.I_VPMINUDZrmb,
     ins.I_VPMAXSDZrm: ins.I_VPMAXSDZrmb,
     ins.I_VPMAXUDZrm: ins.I_VPMAXUDZrmb,
+    # Compares and bit tests into a mask register.
+    ins.I_VPCMPDZrmi: ins.I_VPCMPDZrmbi,
+    ins.I_VPCMPDZ256rmi: ins.I_VPCMPDZ256rmbi,
+    ins.I_VPCMPQZrmi: ins.I_VPCMPQZrmbi,
+    ins.I_VPCMPQZ256rmi: ins.I_VPCMPQZ256rmbi,
+    ins.I_VPCMPUDZrmi: ins.I_VPCMPUDZrmbi,
+    ins.I_VPCMPUDZ256rmi: ins.I_VPCMPUDZ256rmbi,
+    ins.I_VPCMPUQZrmi: ins.I_VPCMPUQZrmbi,
+    ins.I_VPCMPUQZ256rmi: ins.I_VPCMPUQZ256rmbi,
+    ins.I_VPTESTMDZrm: ins.I_VPTESTMDZrmb,
+    ins.I_VPTESTMDZ256rm: ins.I_VPTESTMDZ256rmb,
+    ins.I_VPTESTMQZrm: ins.I_VPTESTMQZrmb,
+    ins.I_VPTESTMQZ256rm: ins.I_VPTESTMQZ256rmb,
+    ins.I_VPTESTNMDZrm: ins.I_VPTESTNMDZrmb,
+    ins.I_VPTESTNMDZ256rm: ins.I_VPTESTNMDZ256rmb,
+    ins.I_VPTESTNMQZrm: ins.I_VPTESTNMQZrmb,
+    ins.I_VPTESTNMQZ256rm: ins.I_VPTESTNMQZ256rmb,
 }
 
 
@@ -169,7 +186,13 @@ def _broadcast(
         entry = float_pool_entry(
             function, typ_float if period == 32 else typ_double, bits
         )
-    properties = name.properties_type()
+    # A compare keeps its predicate.
+    predicate = getattr(operation.properties, "cc", None)
+    properties = (
+        name.properties_type()
+        if predicate is None
+        else name.properties_type(cc=predicate)
+    )
     properties.operand_constraints.extend(operand_constraints(operation))
     address = replace(address, symbol_or_stackaddress=SymbolName(entry.name))
     setattr(properties, address_field, replace(src, address=address))

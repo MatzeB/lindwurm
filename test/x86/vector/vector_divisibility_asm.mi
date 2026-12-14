@@ -47,8 +47,7 @@ func @gather_divisible {
 // 	vpbroadcastq	.Lconst.gather_divisible.f64.0000000000000001(%rip), %zmm2
 // 	vpgatherqq	(%rdi,%zmm0,8), %zmm2 {%k1}
 // 	vpmullq	.Lconst.gather_divisible.v512.df9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6bdf9187fd78819a6b(%rip), %zmm2, %zmm2
-// 	vpbroadcastq	.Lconst.gather_divisible.f64.000010c6f45449cb(%rip), %zmm0
-// 	vpcmpuq	$2, %zmm0, %zmm2, %k0
+// 	vpcmpuq	$2, .Lconst.gather_divisible.f64.000010c6f45449cb(%rip){1to8}, %zmm2, %k0
 // 	vpmovm2q	%k0, %zmm0
 // 	vpsubq	%zmm0, %zmm1, %zmm1
 // 	vextracti64x4	$0, %zmm1, %ymm0
@@ -353,11 +352,9 @@ func @count_multiples {
 // 	.cfi_startproc
 // 	vmovups	(%rdi), %ymm0
 // 	vpmulld	.Lconst.count_multiples.v256.cccccccdcccccccdcccccccdcccccccdcccccccdcccccccdcccccccdcccccccd(%rip), %ymm0, %ymm1
-// 	vpbroadcastd	.Lconst.count_multiples.f32.33333333(%rip), %ymm2
-// 	vpcmpud	$2, %ymm2, %ymm1, %k0
+// 	vpcmpud	$2, .Lconst.count_multiples.f32.33333333(%rip){1to8}, %ymm1, %k0
 // 	vpmulld	.Lconst.count_multiples.v256.ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3(%rip), %ymm0, %ymm0
-// 	vpbroadcastd	.Lconst.count_multiples.f32.1745d174(%rip), %ymm1
-// 	vpcmpud	$2, %ymm1, %ymm0, %k1
+// 	vpcmpud	$2, .Lconst.count_multiples.f32.1745d174(%rip){1to8}, %ymm0, %k1
 // 	korw	%k1, %k0, %k1
 // 	vpbroadcastd	.Lconst.count_multiples.f32.00000001(%rip), %ymm0
 // 	vmovdqa32	%ymm0, %ymm0 {%k1} {z}

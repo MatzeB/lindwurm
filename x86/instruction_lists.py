@@ -1113,6 +1113,25 @@ _FIRST_OPERAND_MEMORY_FORMS: list[tuple[MIOperationName, MIOperationName]] = [
 ]
 
 
+def _mask_compare_memory_forms() -> list[tuple[MIOperationName, MIOperationName]]:
+    """The integer compares and bit tests into a mask register with their
+    second operand from memory, for every lane and vector width."""
+    return [
+        (
+            getattr(ins, f"I_{name}{lane}{size}rr{immediate}"),
+            getattr(ins, f"I_{name}{lane}{size}rm{immediate}"),
+        )
+        for name, immediate in (
+            ("VPCMP", "i"),
+            ("VPCMPU", "i"),
+            ("VPTESTM", ""),
+            ("VPTESTNM", ""),
+        )
+        for lane in "BWDQ"
+        for size in ("Z128", "Z256", "Z")
+    ]
+
+
 def _reload_folds() -> dict[
     tuple[MIOperationName, str], tuple[MIOperationName, dict[str, str]]
 ]:
@@ -1130,6 +1149,7 @@ def _reload_folds() -> dict[
             (_vector_form(register, bits), _vector_form(memory, bits))
             for bits in (128, 256, 512)
         ]
+    pairs += _mask_compare_memory_forms()
     folds: dict[tuple[MIOperationName, str], tuple[MIOperationName, dict[str, str]]]
     folds = {
         (register, "src2"): (memory, {})

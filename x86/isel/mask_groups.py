@@ -146,6 +146,17 @@ def cast_lanes(value: Value) -> Value | None:
     return source
 
 
+def is_zero_vector(value: Value) -> bool:
+    """Whether every lane of `value` is the integer constant zero."""
+    if not g.matches(value, generic_ops.I_Constant):
+        return False
+    payload = g.payload(value)
+    return isinstance(payload, ConstantAggregateZero) or (
+        isinstance(payload, ConstantVector)
+        and all(constant_lane(lane) == 0 for lane in payload.operands)
+    )
+
+
 def constant_mask_bits(value: Value) -> int | None:
     """The sign bits of the lanes of constant `value`, lane 0 in bit 0;
     None where `value` is not a constant of integer lanes."""
