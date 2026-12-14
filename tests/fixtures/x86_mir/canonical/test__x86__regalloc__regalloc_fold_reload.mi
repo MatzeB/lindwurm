@@ -51,6 +51,7 @@ func @bit scheduled {
   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
 }
 func @low_half scheduled {
+  attributes "target-cpu"="x86-64-v3"
   ^entry(%0:state, %1:x.ymm0, %2:x.xmm1, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:state = g.frame_setup %0:state
     %11:state, %12:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %10:state

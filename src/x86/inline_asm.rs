@@ -4,8 +4,13 @@
 //! (`i`, a constant or a symbol with an addend), effective addresses (`p`, `ip`), SSE registers,
 //! flag outputs (`{@ccz}`), ties of inputs to outputs, clobbers and the labels of `callbr` (`!i`).
 
-use super::operands::CondCode;
-use super::registers::{R_DF, R_EFLAGS, R_FPSW, Register, RegisterUnits};
+use super::operands::{AsmOperand, AsmOperandKind, AsmOperands, CondCode, PropValue};
+use super::registers::{
+    CLS_GR64, R_DF, R_EFLAGS, R_FPSW, Register, RegisterUnits, SubRegIndex, sub_8bit, sub_8bit_hi,
+    sub_16bit, sub_32bit,
+};
+use crate::ir::OperationId;
+use crate::mir::{Context, OperationProperties, Type};
 
 /// One comma-separated entry of LLVM's constraint string.
 #[derive(Clone, Debug, Default)]
@@ -215,6 +220,151 @@ impl Constraint {
     }
     pub fn allows_immediate(&self) -> bool {
         self.codes.chars().any(|c| IMMEDIATE_CODES.contains(c))
+    }
+}
+
+/// The part of a general-purpose register a value of `bits` is in; none for all of it.
+pub fn gpr_subregister(bits: u32) -> Option<SubRegIndex> {
+    match bits {
+        8 => Some(sub_8bit),
+        16 => Some(sub_16bit),
+        32 => Some(sub_32bit),
+        _ => None,
+    }
+}
+
+/// The width of a part of a general-purpose register.
+pub fn gpr_part_bits(part: Option<SubRegIndex>) -> u32 {
+    match part {
+        Some(sub_8bit | sub_8bit_hi) => 8,
+        Some(sub_16bit) => 16,
+        Some(sub_32bit) => 32,
+        _ => 64,
+    }
+}
+
+/// Whether a register constraint is a general-purpose register or their class.
+fn uses_gpr(constraint: &Type) -> bool {
+    match constraint {
+        Type::Register(fixed) => CLS_GR64.contains(fixed.register),
+        Type::Class(class) => class.class == CLS_GR64,
+        _ => false,
+    }
+}
+
+/// The part of the register a register constraint names.
+pub fn constraint_part(constraint: &Type) -> Option<SubRegIndex> {
+    match constraint {
+        Type::Register(fixed) => fixed.subregister,
+        Type::Class(class) => class.subregister,
+        _ => None,
+    }
+}
+
+impl AsmOperand {
+    /// The register constraint of the result or operand the entry names.
+    fn constraint<'a>(
+        &self,
+        results: &[&'a Type],
+        operands: &'a [Option<Type>],
+    ) -> Option<&'a Type> {
+        let index = usize::try_from(self.index).ok()?;
+        let constraint = match self.kind {
+            AsmOperandKind::Result | AsmOperandKind::FlagOutput => results.get(index).copied(),
+            _ => operands.get(index).and_then(Option::as_ref),
+        };
+        constraint.filter(|c| matches!(c, Type::Register(_) | Type::Class(_)))
+    }
+}
+
+impl AsmOperands {
+    /// What is wrong with the registers and edges the template's entries and ties refer to, in an
+    /// operation with these results, operand constraints and `edges` outgoing edges (Python's
+    /// `verify_references`).
+    pub fn reference_errors(
+        &self,
+        results: &[&Type],
+        operands: &[Option<Type>],
+        edges: usize,
+    ) -> Vec<String> {
+        let mut errors = Vec::new();
+        for (number, entry) in self.entries.iter().enumerate() {
+            let address = matches!(entry.kind, AsmOperandKind::Memory | AsmOperandKind::Address);
+            if entry.kind == AsmOperandKind::Label {
+                if entry.index <= 0 || entry.index >= edges as i64 {
+                    errors.push(format!("inline asm operand {number} has no label edge"));
+                }
+                continue;
+            }
+            if !entry.is_direct_register() && !address && entry.kind != AsmOperandKind::FlagOutput {
+                continue;
+            }
+            let Some(constraint) = entry.constraint(results, operands) else {
+                errors.push(format!(
+                    "inline asm operand {number} has no register binding"
+                ));
+                continue;
+            };
+            let part = constraint_part(constraint);
+            if address && (!uses_gpr(constraint) || part.is_some()) {
+                errors.push(format!(
+                    "inline asm operand {number} needs a full address register"
+                ));
+            }
+            if entry.spelling.is_some()
+                && (!uses_gpr(constraint) || gpr_part_bits(entry.spelling) >= gpr_part_bits(part))
+            {
+                errors.push(format!(
+                    "inline asm operand {number} has an invalid register view"
+                ));
+            }
+        }
+        for &(operand, result) in &self.ties {
+            let exists = |index: i64, count| usize::try_from(index).is_ok_and(|i| i < count);
+            if !exists(operand, operands.len()) || !exists(result, results.len()) {
+                errors.push("inline asm ties a missing operand or result".into());
+                continue;
+            }
+            // Python keeps the last operand tied to a result in its constraint.
+            let last = self.ties.iter().rev().find(|&&(_, r)| r == result);
+            if !matches!(results[result as usize], Type::Register(_) | Type::Class(_))
+                || last.is_some_and(|&(o, _)| o != operand)
+            {
+                errors.push("inline asm tie differs from its register binding".into());
+            }
+        }
+        errors
+    }
+}
+
+/// Forget the spelling of the template's registers that their constraints imply: older MIR text
+/// repeats the width of each (part of Python's `_finish_inline_asm`).
+pub(crate) fn drop_implied_spellings(cx: &mut Context, operation: OperationId) {
+    let results: Vec<Type> = cx
+        .operation(operation)
+        .results()
+        .iter()
+        .map(|&value| cx.value(value).ty.clone())
+        .collect();
+    let Some(properties) = cx.properties_mut::<OperationProperties>(operation) else {
+        return;
+    };
+    let results: Vec<&Type> = results.iter().collect();
+    let operands = &properties.operand_constraints;
+    for value in &mut properties.machine {
+        let PropValue::Asm(asm) = value else { continue };
+        for entry in &mut asm.entries {
+            if entry.spelling.is_none() {
+                continue;
+            }
+            let Some(constraint) = entry.constraint(&results, operands) else {
+                continue;
+            };
+            let part = constraint_part(constraint);
+            if !uses_gpr(constraint) || part == entry.spelling || part == Some(sub_8bit_hi) {
+                entry.spelling = None;
+            }
+        }
     }
 }
 

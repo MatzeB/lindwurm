@@ -73,6 +73,14 @@ Found on corpus seed 2027 (`30a37ed4…`, `charsequence_reset`). Rust copies it 
   start block's `arbitrary_state` counts as an instruction although emission writes nothing for
   it. `charsequence_reset` counts 17 instead of 16 and keeps 16-byte alignment where 64 was meant.
 
+## 16-bit inline-asm outputs tied to a wider input
+
+- [ ] Since 883a10cd, `_inline_asm_operand` (`x86/emit.py`) takes `entry.spelling or
+  constraint.subregister_index`. `X86SubReg.sub_16bit` is 0, so a 16-bit spelling counts as none and
+  `$0` prints at the input's width: `call i16 asm "movw $$5, $0", "=r,0"(i32 %x)` writes `%eax`,
+  where llc writes `%ax`. Test for `None` instead. Rust copies it in `default_sub_register`
+  (`src/x86/emit/function.rs`).
+
 ## Integer inline-asm outputs in XMM16 to XMM31
 
 - [ ] `call i64 asm "", "={xmm17}"()` (also `i32` and `ptr`), with AVX-512: `_output_move` reads the

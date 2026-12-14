@@ -640,16 +640,14 @@ fn modifier_sub_register(modifier: &str) -> Option<SubRegIndex> {
     })
 }
 
-/// The part of a 64-bit register `$N` prints: by its modifier, or by the width of its value;
-/// None for all of it.
-fn operand_sub_register(bits: u32, modifier: Option<&str>) -> Res<Option<SubRegIndex>> {
+/// The part of a 64-bit register `$N` prints, none for all of it: the modifier overrides the
+/// register binding's default part.
+fn operand_sub_register(
+    default: Option<SubRegIndex>,
+    modifier: Option<&str>,
+) -> Res<Option<SubRegIndex>> {
     match modifier {
-        None => Ok(match bits {
-            8 => Some(sub_8bit),
-            16 => Some(sub_16bit),
-            32 => Some(sub_32bit),
-            _ => None,
-        }),
+        None => Ok(default),
         Some("q") => Ok(None),
         Some(m) => modifier_sub_register(m)
             .map(Some)
@@ -1777,8 +1775,17 @@ fn inline_asm_register(cx: &Context, operation: OperationId, entry: &AsmOperand)
     }
 }
 
-/// Whether an operand or result of `INLINEASM` is in a high-byte register.
-fn is_high_byte_operand(cx: &Context, operation: OperationId, entry: &AsmOperand) -> Res<bool> {
+/// The part of its register an operand or result of `INLINEASM` prints without a modifier.
+fn default_sub_register(
+    cx: &Context,
+    operation: OperationId,
+    entry: &AsmOperand,
+) -> Res<Option<SubRegIndex>> {
+    // Python's `entry.spelling or ...`: the part with the index 0, `sub_16bit`, counts as none
+    // (TODO_PYTHON.md).
+    if entry.spelling.is_some_and(|part| part != sub_16bit) {
+        return Ok(entry.spelling);
+    }
     let index = entry.index as usize;
     let constraint = if entry.kind == AsmOperandKind::Result {
         let value = *cx
@@ -1790,7 +1797,7 @@ fn is_high_byte_operand(cx: &Context, operation: OperationId, entry: &AsmOperand
     } else {
         operand_constraint(cx, operation, index)?
     };
-    Ok(matches!(constraint, Type::Register(fixed) if fixed.subregister == Some(sub_8bit_hi)))
+    Ok(crate::x86::inline_asm::constraint_part(&constraint))
 }
 
 /// `$number` of an `INLINEASM` template, with its modifier (Python `_inline_asm_operand`).
@@ -1853,11 +1860,8 @@ fn inline_asm_operand(
         other => other,
     };
     if CLS_GR64.contains(register) {
-        let mut index = operand_sub_register(entry.bits, modifier)?;
-        if modifier.is_none() && entry.bits == 8 && is_high_byte_operand(cx, operation, entry)? {
-            index = Some(sub_8bit_hi);
-        }
-        if let Some(sub) = index {
+        let default = default_sub_register(cx, operation, entry)?;
+        if let Some(sub) = operand_sub_register(default, modifier)? {
             register = register
                 .recursive_sub_register(sub)
                 .ok_or("no such sub-register")?;

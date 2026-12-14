@@ -957,6 +957,11 @@ impl<'a> Parser<'a> {
                 }
             }
         }
+        if machine.is_some_and(|m| {
+            m == crate::x86::instructions::INLINEASM || m == crate::x86::instructions::INLINEASM_BR
+        }) {
+            crate::x86::inline_asm::drop_implied_spellings(&mut self.context, op);
+        }
         self.end_line()
     }
     fn edge(&mut self, s: &mut FunctionState, block: BlockId) -> Result<()> {

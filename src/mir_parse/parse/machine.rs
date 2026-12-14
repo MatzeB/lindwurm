@@ -1,6 +1,7 @@
 //! Parsing the properties of x86 machine instructions: bare values in the order of the
 //! instruction's layout (`x86/operands.rs`, Python's `x86/parse.py`).
 use super::*;
+use crate::x86::inline_asm::gpr_subregister;
 use crate::x86::instructions::{AddressKind, Opcode, PropKind, traits};
 use crate::x86::operands::{
     AddressProps, AddressTarget, CondCode, ConstantAddress, PropValue, Relocation, Segment,
@@ -214,7 +215,7 @@ impl Parser<'_> {
             }
         })
     }
-    /// `("r1:32", "o1:32"), ties=(1: 1)`: the operands of an inline assembly template.
+    /// `("r1", "o1:32", "i3:32"), ties=(1: 1)`: the operands of an inline assembly template.
     fn asm_operands(&mut self) -> Result<AsmOperands> {
         let mut asm = AsmOperands::default();
         self.expect('(')?;
@@ -222,7 +223,7 @@ impl Parser<'_> {
             let text = self.quoted_bytes()?;
             let malformed =
                 || self.error(format!("malformed inline asm operand '{}'", text.escaped()));
-            // `([romifas])(-?\d+):(\d+)(?::(.*))?`, the detail a flag output's condition or a
+            // `([romifasl])(-?\d+)(?::(\d+)(?::(.*))?)?`, the detail a flag output's condition or a
             // symbol, whose bytes it keeps.
             let colon = |from: usize| {
                 text[from..]
@@ -240,16 +241,26 @@ impl Parser<'_> {
                 .next()
                 .and_then(AsmOperandKind::from_letter)
                 .ok_or_else(malformed)?;
-            let (index, bits) = head[1..].split_once(':').ok_or_else(malformed)?;
+            let (index, bits) = match head[1..].split_once(':') {
+                Some((index, bits)) => (index, Some(bits)),
+                None => (&head[1..], None),
+            };
             let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-            if !digits(index.strip_prefix('-').unwrap_or(index)) || !digits(bits) {
+            if !digits(index.strip_prefix('-').unwrap_or(index)) || !bits.is_none_or(digits) {
                 return Err(malformed());
             }
-            let mut entry = AsmOperand::new(
-                kind,
-                index.parse().map_err(|_| malformed())?,
-                bits.parse().map_err(|_| malformed())?,
-            );
+            let index = index.parse().map_err(|_| malformed())?;
+            let bits = bits
+                .map(|bits| bits.parse().map_err(|_| malformed()))
+                .transpose()?;
+            let mut entry = AsmOperand::new(kind, index, bits.unwrap_or(0));
+            if entry.is_direct_register() {
+                // The legacy spelling always included a width. `finish_inline_asm` discards it
+                // when the register constraint already implies the same view.
+                entry = AsmOperand::register(kind, index, bits.and_then(gpr_subregister));
+            } else if bits.is_none() {
+                return Err(malformed());
+            }
             match (kind, detail) {
                 (AsmOperandKind::FlagOutput, Some(detail)) => {
                     let condition: u8 = std::str::from_utf8(detail)

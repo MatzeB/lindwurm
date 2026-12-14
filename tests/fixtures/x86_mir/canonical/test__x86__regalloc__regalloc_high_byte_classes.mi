@@ -55,7 +55,7 @@ func @restored_in_r8 scheduled {
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
     %10:state, %11:x.gr64<sub_32bit> = x.MOVZX32rm16 [(#1)] %0:state, %1:x.gr64
     %12:state = x.INLINEASM ["", (), 0xb4000000000000000000000000000000000000000000000000000000000002d08008000260000cf] %10:state
-    %13:state = x.INLINEASM ["", ("o1:64"), 0x800800002000000] %12:state, %11:x.r8
+    %13:state = x.INLINEASM ["", ("o1"), 0x800800002000000] %12:state, %11:x.r8
     %14:state = x.MOV8mr_NOREX [(#2)] %13:state, %11:x.gr64_abcd<sub_8bit_hi>, %2:x.gr64_norex
     x.RET64
     > ^exit %14, %3, %4, %5, %6, %7, %8, %9

@@ -16,7 +16,7 @@ use crate::mir::{ClassConstraint, DataValue, FixedRegister, LlvmType, Type};
 use crate::x86::available_registers::missing_register_units;
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::features::{FeatureEGPR, Features};
-use crate::x86::inline_asm::{Constraint, parse_constraints};
+use crate::x86::inline_asm::{Constraint, gpr_subregister, parse_constraints};
 use crate::x86::instructions::{
     INLINEASM, INLINEASM_BR, MOV64toPQIrr, MOVDI2PDIrr, MOVPDI2DIrr, MOVPQIto64rr, Opcode, SHL32ri,
     SHR32ri,
@@ -79,15 +79,6 @@ fn gpr_float(ty: &LlvmType) -> Result<bool> {
     Ok(matches!(ty, LlvmType::Float | LlvmType::Double))
 }
 
-fn width_sub_register(bits: u32) -> Option<SubRegIndex> {
-    match bits {
-        8 => Some(sub_8bit),
-        16 => Some(sub_16bit),
-        32 => Some(sub_32bit),
-        _ => None,
-    }
-}
-
 /// The 64-bit register around a general-purpose register `{eax}` names, and the part of it;
 /// vector registers are as they are.
 fn full_register(register: Register) -> (Register, Option<SubRegIndex>) {
@@ -128,14 +119,14 @@ fn check_named_register(features: &Features, register: Register) -> Result<()> {
     Ok(())
 }
 
-fn fixed(register: Register, ty: &LlvmType) -> Result<FixedRegister> {
-    let bits = bits_of(ty)?;
+/// The register an operand in the named register `register` is in, and the part of it.
+fn fixed(register: Register, ty: &LlvmType, bits: u32) -> Result<(Register, Option<SubRegIndex>)> {
     let (full, mut index) = full_register(register);
     if CLS_GR64.contains(full) {
         // Diagnose a vector in a general-purpose register before allocation.
         gpr_float(ty)?;
         if index != Some(sub_8bit_hi) || *ty != LlvmType::Integer(8) {
-            index = width_sub_register(bits);
+            index = gpr_subregister(bits);
         }
     } else {
         // LLVM selects the width of a general-purpose register from the operand type. The XMM,
@@ -152,11 +143,7 @@ fn fixed(register: Register, ty: &LlvmType) -> Result<FixedRegister> {
             ));
         }
     }
-    Ok(FixedRegister {
-        register: full,
-        subregister: index,
-        early_clobber: false,
-    })
+    Ok((full, index))
 }
 
 fn register_class(constraint: &Constraint, ty: &LlvmType) -> Result<RegisterClass> {
@@ -190,170 +177,182 @@ enum Deferred {
     Extended(ValueId, u32, u32),
 }
 
-/// Whether a register constraint is a general-purpose register or their class.
-fn uses_gpr(constraint: &Type) -> bool {
-    match constraint {
-        Type::Register(fixed) => CLS_GR64.contains(fixed.register),
-        Type::Class(class) => class.class == CLS_GR64,
-        _ => false,
-    }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Location {
+    Register(Register),
+    Class(RegisterClass),
 }
 
-/// Whether a register constraint is a high-byte register.
-fn is_high_byte(constraint: &Type) -> bool {
-    matches!(constraint, Type::Register(fixed) if fixed.subregister == Some(sub_8bit_hi))
+/// A resolved LLVM asm register operand, before allocation.
+#[derive(Clone)]
+struct RegisterBinding {
+    location: Location,
+    part: Option<SubRegIndex>,
+    ty: LlvmType,
+    bits: u32,
+    /// The instruction in front of the template that takes an input into the register.
+    read: Option<Opcode>,
+    /// The instruction behind the template that takes an output out of it.
+    write: Option<Opcode>,
 }
 
-/// Whether a register constraint is a named XMM register for an integer or a pointer.
-fn is_integer_in_xmm(constraint: &Type, ty: &LlvmType) -> bool {
-    matches!(constraint, Type::Register(fixed) if CLS_VR128X.contains(fixed.register))
-        && !is_vector(ty)
-}
-
-/// The instruction behind the template that takes an output out of its register, if it needs one
-/// (Python `_output_move`).
-fn output_move(constraint: &Type, ty: &LlvmType) -> Result<Option<Opcode>> {
-    if uses_gpr(constraint) && gpr_float(ty)? {
-        return Ok(Some(if *ty == LlvmType::Float {
-            MOVDI2PDIrr
+impl RegisterBinding {
+    fn new(
+        location: Location,
+        part: Option<SubRegIndex>,
+        ty: &LlvmType,
+        bits: u32,
+    ) -> Result<Self> {
+        let gpr = match location {
+            Location::Register(register) => CLS_GR64.contains(register),
+            Location::Class(class) => class == CLS_GR64,
+        };
+        let moves = if part == Some(sub_8bit_hi) {
+            Some((SHL32ri, SHR32ri))
+        } else if gpr && gpr_float(ty)? {
+            Some(if *ty == LlvmType::Float {
+                (MOVPDI2DIrr, MOVDI2PDIrr)
+            } else {
+                (MOVPQIto64rr, MOV64toPQIrr)
+            })
+        } else if matches!(location, Location::Register(r) if CLS_VR128X.contains(r))
+            && !is_vector(ty)
+        {
+            Some(if bits == 32 {
+                (MOVDI2PDIrr, MOVPDI2DIrr)
+            } else {
+                (MOV64toPQIrr, MOVPQIto64rr)
+            })
         } else {
-            MOV64toPQIrr
-        }));
+            None
+        };
+        Ok(Self {
+            location,
+            part,
+            ty: ty.clone(),
+            bits,
+            read: moves.map(|m| m.0),
+            write: moves.map(|m| m.1),
+        })
     }
-    if is_high_byte(constraint) {
-        return Ok(Some(SHR32ri));
-    }
-    if is_integer_in_xmm(constraint, ty) {
-        return Ok(Some(if bits_of(ty)? == 32 {
-            MOVPDI2DIrr
+
+    fn resolve(constraint: &Constraint, ty: &LlvmType) -> Result<Self> {
+        let bits = bits_of(ty)?;
+        if let Some(register) = constraint.register {
+            let (location, part) = fixed(register, ty, bits)?;
+            return Self::new(Location::Register(location), part, ty, bits);
+        }
+        let class = register_class(constraint, ty)?;
+        let part = if class == CLS_GR64 {
+            gpr_subregister(bits)
         } else {
-            MOVPQIto64rr
-        }));
+            None
+        };
+        Self::new(Location::Class(class), part, ty, bits)
     }
-    Ok(None)
-}
 
-fn result_constraint(constraint: &Constraint, ty: &LlvmType) -> Result<Type> {
-    let bits = bits_of(ty)?;
-    if let Some(register) = constraint.register {
-        return Ok(Type::Register(FixedRegister {
-            early_clobber: constraint.early_clobber,
-            ..fixed(register, ty)?
-        }));
+    fn is_gpr(&self) -> bool {
+        match self.location {
+            Location::Register(register) => CLS_GR64.contains(register),
+            Location::Class(class) => class == CLS_GR64,
+        }
     }
-    let class = register_class(constraint, ty)?;
-    let mut result = ClassConstraint::new(class);
-    result.early_clobber = constraint.early_clobber;
-    if class == CLS_GR64 {
-        result.subregister = width_sub_register(bits);
-    }
-    Ok(Type::Class(result))
-}
 
-fn operand_constraint(constraint: &Constraint, ty: &LlvmType) -> Result<Type> {
-    let bits = bits_of(ty)?;
-    if let Some(register) = constraint.register {
-        return Ok(Type::Register(fixed(register, ty)?));
+    /// The constraint of an operand.
+    fn operand(&self) -> Type {
+        self.result(false)
     }
-    let class = register_class(constraint, ty)?;
-    let mut operand = ClassConstraint::new(class);
-    if class == CLS_GR64 {
-        operand.subregister = width_sub_register(bits);
+
+    /// The constraint of a result.
+    fn result(&self, early_clobber: bool) -> Type {
+        match self.location {
+            Location::Register(register) => Type::Register(FixedRegister {
+                register,
+                subregister: self.part,
+                early_clobber,
+            }),
+            Location::Class(class) => {
+                let mut constraint = ClassConstraint::new(class);
+                constraint.subregister = self.part;
+                constraint.early_clobber = early_clobber;
+                Type::Class(constraint)
+            }
+        }
     }
-    Ok(Type::Class(operand))
 }
 
 impl Selector<'_> {
     /// A register input: a byte for a high-byte register is shifted there, an `i1` is zero-extended
-    /// to the whole register, and a float or double in a general-purpose register or an integer in
-    /// an XMM one is moved there bitwise, which the caller does once the operation exists
-    /// (`deferred`, Python's `_register_input`).
+    /// to the whole register, and a value of another register bank is moved bitwise, which the
+    /// caller does once the operation exists (`deferred`, Python's `_register_input`).
     fn register_input(
         &self,
+        binding: &RegisterBinding,
         argument: ValueId,
-        ty: &LlvmType,
-        constraint: &Type,
         deferred: &mut Vec<Deferred>,
-    ) -> Result<Input> {
-        if is_high_byte(constraint) {
-            deferred.push(Deferred::HighByte(argument));
-            return Ok(Input::Empty);
-        }
-        if *ty == LlvmType::Integer(1) {
-            deferred.push(Deferred::Boolean(argument));
-            return Ok(Input::Empty);
-        }
-        if uses_gpr(constraint) && gpr_float(ty)? {
-            let opcode = if *ty == LlvmType::Float {
-                MOVPDI2DIrr
-            } else {
-                MOVPQIto64rr
-            };
-            deferred.push(Deferred::Move(opcode, argument));
-            return Ok(Input::Empty);
-        }
-        if is_integer_in_xmm(constraint, ty) {
-            let opcode = if bits_of(ty)? == 32 {
-                MOVDI2PDIrr
-            } else {
-                MOV64toPQIrr
-            };
-            deferred.push(Deferred::Move(opcode, argument));
-            return Ok(Input::Empty);
-        }
-        Ok(self.input_of(argument))
+    ) -> Input {
+        deferred.push(match binding.read {
+            Some(SHL32ri) => Deferred::HighByte(argument),
+            _ if binding.ty == LlvmType::Integer(1) => Deferred::Boolean(argument),
+            Some(opcode) => Deferred::Move(opcode, argument),
+            None => return self.input_of(argument),
+        });
+        Input::Empty
     }
 
-    /// An input in the register of the output `output` of type `result` (Python's `_tied_input`):
-    /// its constraint and value. Where the widths differ, the result gets the register of the wider
-    /// one.
+    /// An input in the register of the output `output`, resolved as `binding` (Python's
+    /// `_tied_input`): its constraint, value and the part the template spells where that is not
+    /// the constraint's. An input wider than the result `result` widens the register the result
+    /// holds.
     fn tied_input(
         &self,
         argument: ValueId,
         ty: &LlvmType,
-        output: &AsmOperand,
+        output: &mut AsmOperand,
+        binding: &RegisterBinding,
         result: &mut Type,
         deferred: &mut Vec<Deferred>,
-    ) -> Result<(Type, Input)> {
+    ) -> Result<(Type, Input, Option<SubRegIndex>)> {
         let bits = bits_of(ty)?;
-        if bits != output.bits {
-            if !uses_gpr(result)
+        let mut spelling = None;
+        if bits != binding.bits {
+            if !binding.is_gpr()
                 || !matches!(ty, LlvmType::Integer(_) | LlvmType::Pointer { .. })
-                || is_high_byte(result)
-                || output.bits > 64
+                || binding.part == Some(sub_8bit_hi)
+                || binding.bits > 64
             {
                 return Err("inline asm tied registers have different widths".into());
             }
-            // The tie holds the whole input even if the result only names its low part. A q
-            // modifier can read the high half in the template. LLVM prints both operands at the
-            // output width by default.
-            let width = width_sub_register(bits.max(output.bits));
-            match result {
-                Type::Register(fixed) => fixed.subregister = width,
-                Type::Class(class) => class.subregister = width,
-                _ => {}
+            if bits > binding.bits {
+                spelling = binding.part;
+                output.spelling = spelling;
+                match result {
+                    Type::Register(fixed) => fixed.subregister = gpr_subregister(bits),
+                    Type::Class(class) => class.subregister = gpr_subregister(bits),
+                    _ => {}
+                }
             }
         }
-        let constraint = match &*result {
-            Type::Register(fixed) => Type::Register(FixedRegister {
-                early_clobber: false,
-                ..*fixed
-            }),
-            Type::Class(class) => {
-                let mut operand = ClassConstraint::new(class.class);
-                operand.subregister = class.subregister;
-                Type::Class(operand)
-            }
-            _ => return Err("an output without a register constraint".into()),
+        let mut input_binding = if *ty == binding.ty {
+            binding.clone()
+        } else {
+            RegisterBinding::new(binding.location, binding.part, ty, bits)?
         };
-        let input = if bits < output.bits {
+        if bits > binding.bits {
+            input_binding.part = gpr_subregister(bits);
+        }
+        let input = if bits < binding.bits {
             let from_bits = if *ty == LlvmType::Integer(1) { 1 } else { bits };
-            deferred.push(Deferred::Extended(argument, from_bits, output.bits.max(32)));
+            deferred.push(Deferred::Extended(
+                argument,
+                from_bits,
+                binding.bits.max(32),
+            ));
             Input::Empty
         } else {
-            self.register_input(argument, ty, &constraint, deferred)?
+            self.register_input(&input_binding, argument, deferred)
         };
-        Ok((constraint, input))
+        Ok((input_binding.operand(), input, spelling))
     }
 
     /// A byte shifted to or from the high-byte position of its register (Python's
@@ -530,6 +529,8 @@ impl Selector<'_> {
         let mut entries: Vec<AsmOperand> = Vec::new();
         let mut ties: Vec<(i64, i64)> = Vec::new();
         let mut result_types: Vec<Type> = Vec::new();
+        // The binding of each result, none for a flag output.
+        let mut bindings: Vec<Option<RegisterBinding>> = Vec::new();
         let mut operand_count = 0i64;
         // The operands in named registers.
         let mut fixed_inputs: Vec<(i64, Register)> = Vec::new();
@@ -557,28 +558,33 @@ impl Selector<'_> {
             }
             if constraint.output && !constraint.indirect {
                 let ty = outputs.next().ok_or("fewer output types than outputs")?;
-                let (constraint_type, kind) = if constraint.condition.is_none() {
-                    (result_constraint(constraint, ty)?, AsmOperandKind::Result)
+                let index = result_types.len() as i64 + 1;
+                let binding = if constraint.condition.is_none() {
+                    let binding = RegisterBinding::resolve(constraint, ty)?;
+                    result_types.push(binding.result(constraint.early_clobber));
+                    entries.push(AsmOperand::register(AsmOperandKind::Result, index, None));
+                    Some(binding)
                 } else {
                     if !matches!(ty, LlvmType::Integer(_)) {
                         return Err("inline asm flag output requires an integer".into());
                     }
+                    let bits = bits_of(ty)?;
                     let mut result = ClassConstraint::new(CLS_GR64);
-                    result.subregister = width_sub_register(bits_of(ty)?);
-                    (Type::Class(result), AsmOperandKind::FlagOutput)
+                    result.subregister = gpr_subregister(bits);
+                    result_types.push(Type::Class(result));
+                    let mut entry = AsmOperand::new(AsmOperandKind::FlagOutput, index, bits);
+                    entry.condition = constraint.condition;
+                    entries.push(entry);
+                    None
                 };
-                let after = output_move(&constraint_type, ty)?;
-                if branch && (kind == AsmOperandKind::FlagOutput || after.is_some()) {
+                let after = binding.as_ref().and_then(|b| b.write);
+                if branch && (constraint.condition.is_some() || after.is_some()) {
                     return Err("asm goto output that needs code behind it".into());
                 }
                 if let Some(opcode) = after {
-                    output_moves.push((result_types.len(), opcode));
+                    output_moves.push((bindings.len(), opcode));
                 }
-                result_types.push(constraint_type);
-                let index = result_types.len() as i64;
-                let mut entry = AsmOperand::new(kind, index, bits_of(ty)?);
-                entry.condition = constraint.condition;
-                entries.push(entry);
+                bindings.push(binding);
                 continue;
             }
             let (position, argument) = inputs.next().ok_or("fewer arguments than inputs")?;
@@ -601,42 +607,47 @@ impl Selector<'_> {
             }
             if let Some(tied) = constraint.tied {
                 let output = entries
-                    .get(tied)
-                    .ok_or("inline asm input tied to a later operand")?
-                    .clone();
+                    .get_mut(tied)
+                    .ok_or("inline asm input tied to a later operand")?;
                 match output.kind {
                     // The same memory, which holds the input's value, as LLVM has it.
-                    AsmOperandKind::Memory => entries.push(output),
+                    AsmOperandKind::Memory => {
+                        let memory = output.clone();
+                        entries.push(memory);
+                    }
                     AsmOperandKind::Result => {
                         operand_count += 1;
-                        let (operand_type, input) = self.tied_input(
+                        let index = output.index;
+                        let result = index as usize - 1;
+                        let (operand_type, input, spelling) = self.tied_input(
                             argument,
                             &ty,
-                            &output,
-                            &mut result_types[output.index as usize - 1],
+                            output,
+                            bindings[result].as_ref().expect("a result's binding"),
+                            &mut result_types[result],
                             &mut deferred,
                         )?;
-                        match &result_types[output.index as usize - 1] {
+                        match &result_types[result] {
                             Type::Register(fixed) => {
                                 if fixed.early_clobber {
-                                    if ties.iter().any(|&(_, result)| result == output.index) {
+                                    if ties.iter().any(|&(_, result)| result == index) {
                                         return Err(
                                             "multiple inputs tied to a named early-clobber \
                                                     output"
                                                 .into(),
                                         );
                                     }
-                                    ties.push((operand_count, output.index));
+                                    ties.push((operand_count, index));
                                 }
                                 fixed_inputs.push((operand_count, fixed.register));
                             }
-                            _ => ties.push((operand_count, output.index)),
+                            _ => ties.push((operand_count, index)),
                         }
                         builder = builder.extra_operand(operand_type, input);
-                        entries.push(AsmOperand::new(
+                        entries.push(AsmOperand::register(
                             AsmOperandKind::Operand,
                             operand_count,
-                            output.bits,
+                            spelling,
                         ));
                     }
                     _ => return Err("inline asm input tied to a non-register output".into()),
@@ -690,17 +701,17 @@ impl Selector<'_> {
                 // A memory operand of a value, which would need a slot to hold it.
                 return Err(format!("inline asm constraint '{}'", constraint.codes));
             }
-            let constraint_type = operand_constraint(constraint, &ty)?;
+            let binding = RegisterBinding::resolve(constraint, &ty)?;
             operand_count += 1;
-            let input = self.register_input(argument, &ty, &constraint_type, &mut deferred)?;
-            if let Type::Register(fixed) = &constraint_type {
-                fixed_inputs.push((operand_count, fixed.register));
+            let input = self.register_input(&binding, argument, &mut deferred);
+            if let Location::Register(register) = binding.location {
+                fixed_inputs.push((operand_count, register));
             }
-            builder = builder.extra_operand(constraint_type, input);
-            entries.push(AsmOperand::new(
+            builder = builder.extra_operand(binding.operand(), input);
+            entries.push(AsmOperand::register(
                 AsmOperandKind::Operand,
                 operand_count,
-                bits_of(&ty)?,
+                None,
             ));
         }
         if labels.next().is_some() {

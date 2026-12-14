@@ -2,7 +2,7 @@
 //! condition codes, addresses with their relocations, and the property values an instruction's
 //! layout (`InstructionInfo::properties`) asks for.
 use super::instructions::{AddressKind, PropField, PropKind};
-use super::registers::RegisterUnits;
+use super::registers::{RegisterUnits, SubRegIndex};
 
 /// An x86 condition code (Python's `CCODE`). Bit 0 negates; the low four bits are the hardware
 /// condition; `FLOAT` and `FLOAT_PARITY` mark conditions on floating-point comparison flags.
@@ -340,17 +340,21 @@ impl AsmOperandKind {
     }
 }
 
-/// One entry of [`AsmOperands`]: the index of a result or operand, or the immediate, and the
-/// width of the value, which a register prints in unless a modifier says otherwise.
+/// One entry of [`AsmOperands`]: the index of a result or operand, or the immediate. Registers use
+/// their MIR constraint for the default spelling. A mixed-width tie can name a narrower part than
+/// the register allocation needs to preserve.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AsmOperand {
     pub kind: AsmOperandKind,
     pub index: i64,
+    /// The width of the value; 0 for a register, whose constraint has it.
     pub bits: u32,
     /// The condition a flag output captures.
     pub condition: Option<CondCode>,
     /// The symbol of a symbolic immediate.
     pub symbol: Option<crate::bytes::ByteString>,
+    /// The part of the register `$N` prints, where it is not the constraint's.
+    pub spelling: Option<SubRegIndex>,
 }
 
 impl AsmOperand {
@@ -361,12 +365,31 @@ impl AsmOperand {
             bits,
             condition: None,
             symbol: None,
+            spelling: None,
         }
     }
-    /// How MIR writes it: `m1:16`, `f0:8:4` for a flag output of condition 4, `s8:64:sym` for a
+    /// A result or an operand in a register.
+    pub fn register(kind: AsmOperandKind, index: i64, spelling: Option<SubRegIndex>) -> Self {
+        Self {
+            spelling,
+            ..Self::new(kind, index, 0)
+        }
+    }
+    /// Whether the template names the register of a result or an operand itself.
+    pub fn is_direct_register(&self) -> bool {
+        matches!(self.kind, AsmOperandKind::Result | AsmOperandKind::Operand)
+    }
+    /// How MIR writes it: `r1`, `o2:32` with a spelling of its own, `m1:16`, `f0:8:4` for a flag output of condition 4, `s8:64:sym` for a
     /// symbol.
     pub fn text(&self) -> crate::bytes::ByteString {
-        let text = format!("{}{}:{}", self.kind.letter(), self.index, self.bits);
+        let key = format!("{}{}", self.kind.letter(), self.index);
+        if self.is_direct_register() {
+            return match self.spelling {
+                None => key.into(),
+                part => format!("{key}:{}", crate::x86::inline_asm::gpr_part_bits(part)).into(),
+            };
+        }
+        let text = format!("{key}:{}", self.bits);
         if let Some(condition) = self.condition {
             return format!("{text}:{}", condition.0).into();
         }

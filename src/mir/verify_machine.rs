@@ -500,6 +500,11 @@ impl MachineCheck<'_> {
         }
         // Referenced operands and frame slots.
         for value in &properties.machine {
+            if let PropValue::Asm(asm) = value {
+                for error in asm.reference_errors(&results, constraints, edges) {
+                    self.error(error);
+                }
+            }
             let (address, constant) = match value {
                 PropValue::Mem(address) => (Some(address), address.address.as_ref()),
                 PropValue::Address(constant) => (None, Some(constant)),
