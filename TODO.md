@@ -3112,6 +3112,12 @@ jumps. The parts, by owner:
   longer than a push, and in sum the stack traffic takes more bytes
   (log, "LLVM 23 timing baseline"). A preservation choice that counted
   bytes in front-end bound code would weigh this.
+  Three cheaper ways are not worth a rule. Bounds for FBGEMM's
+  EmbeddingSpMDMAutovec, 354,847 bytes larger than llc's, and what a trial
+  saved in 60 of its kernels (620,877 bytes): the most used slots within
+  reach of a one-byte offset, 94,017 and 380; one store in place of several
+  where it runs no more often, about 53,000 and 200; a push in place of a
+  later `mov` of a callee-saved register, 32,332, not tried.
 
 **R2. methcall: same instructions, cycles depend on placement.** The hot
 loops are instruction for instruction the same as llc's: a virtual call
