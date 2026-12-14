@@ -86,16 +86,13 @@ pub fn append_operation(context: &mut Context, operation: OperationId) {
         .operation(operation)
         .block
         .expect("a placed operation");
-    let rest: Vec<OperationId> = context
-        .block(block)
-        .operations()
-        .iter()
-        .copied()
-        .filter(|&other| other != operation)
-        .collect();
-    let end = match rest.last() {
-        Some(&last) if context.has_trait(last, &crate::ir::Trait::Terminator) => rest.len() - 1,
-        _ => rest.len(),
+    // The index in the list without the operation.
+    let operations = context.block(block).operations();
+    let others = operations.len() - 1;
+    let last = operations.iter().rev().find(|&&other| other != operation);
+    let end = match last {
+        Some(&last) if context.has_trait(last, &crate::ir::Trait::Terminator) => others - 1,
+        _ => others,
     };
     context.move_operation(operation, block, end);
 }
