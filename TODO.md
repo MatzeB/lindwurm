@@ -939,6 +939,27 @@ both in registers, using rbp as a general register. `deflate_slow` makes
 workload's cycles), and the allocator's exit-path choices are not cheap
 to change. Report in `~/bench_reports_keep/claude_2_png_pgo/report.md`.
 
+## Low vector registers by a loop's need: parked
+
+Branch `claude_2_victim_home` (1fc8e455f, 2026-12-14). Under AVX-512 a value
+that may be in xmm16 to xmm31 takes xmm0 to xmm15 first until four are left,
+and VEX-only values of a loop can then evict a constant every round while
+registers above 15 are free. The branch leaves as many low registers free as
+the loop's VEX-only values need at once.
+
+- It gains where that eviction happens: a generic FP32 to FP16 kernel with
+  all-ones splats took 0.985 of main's cycles instead of 1.086. Current
+  main no longer has the eviction there.
+- Misc/perlin executes 8.4% fewer instructions but takes 0.75% more cycles at
+  every placement tried. Its FP scheduler is full, and only constant loads
+  and register copies went, which do not wait there. The longer encodings
+  are not the cause; what is, is unknown.
+- If it is taken up: raise the reserve only where the eviction costs a store
+  or a chain of instructions, not a constant read from memory.
+- `llc -O3` needs 19 to 29% fewer cycles than main for perlin: it selects by
+  mask registers (VPTESTNMD and masked moves) where main widens a compare
+  (VPMOVSXDQ) for VBLENDVPD. That is for instruction selection.
+
 ## BMI2: what is left
 
 The BMI2 selections are described in doc/x86_isel.md and measured in
