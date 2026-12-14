@@ -138,12 +138,9 @@ pub fn rewrite_generic_mir(
 pub type Cx<'a, 'b> = &'a mut RewriteContext<'b, GenericExtra>;
 
 /// Replace the operation by `result`, which takes over the operation's name unless it has one
-/// of its own (Python `replace_pure`).
+/// of its own, and bypass any state on the operation (Python `replace_pure`).
 pub fn replace(cx: Cx<'_, '_>, operation: OperationId, result: ValueId) {
-    let old = cx.result(operation);
-    cx.context.replace_uses_with(old, Some(result));
-    crate::isel::rewrite::builder::inherit_value_name(cx.context, old, result);
-    cx.context.invalidate_operation(operation);
+    crate::isel::rewrite::builder::replace_pure(cx.context, operation, result);
 }
 
 /// `value` as a signed number of `bits` bits: what a multiplication by it does to the low `bits`
@@ -3273,14 +3270,19 @@ fn narrow_demanded_remainder(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     } else {
         GenericOp::Udiv
     };
-    let states: Vec<ValueId> = cx
-        .context
-        .operation(operation)
-        .operands()
-        .iter()
-        .filter_map(|&operand| cx.context.operand(operand).value)
-        .filter(|&state| cx.context.value(state).ty == Type::State)
-        .collect();
+    // A division by this constant cannot trap and is ordered behind nothing, also where the
+    // remainder still has the state of an unknown divisor.
+    let entry = cx.function.entry(cx.context).expect("an entry block");
+    let unordered = crate::mir::state::arbitrary_state(cx.context, entry);
+    let mut states = vec![unordered];
+    states.extend(
+        cx.context
+            .operation(operation)
+            .operands()
+            .iter()
+            .filter_map(|&operand| cx.context.operand(operand).value)
+            .filter(|&state| cx.context.value(state).ty == Type::State),
+    );
     let block = cx.context.operation(operation).block;
     // The users of `value` of opcode `name` in the remainder's block.
     let local_users = |cx: &RewriteContext<'_, GenericExtra>, value: ValueId, name: GenericOp| {
@@ -3343,18 +3345,14 @@ fn narrow_demanded_remainder(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     }
     let quotient = match quotient {
         Some(quotient) => quotient,
-        None => {
-            let mut operands = vec![value, amount];
-            operands.extend(states);
-            cx.build_value(
-                cx.block_of(operation),
-                division,
-                &ty,
-                &operands,
-                crate::mir::generic::generic_properties(division, Fields::new())
-                    .expect("a well-formed record"),
-            )
-        }
+        None => cx.build_value(
+            cx.block_of(operation),
+            division,
+            &ty,
+            &[value, amount, unordered],
+            crate::mir::generic::generic_properties(division, Fields::new())
+                .expect("a well-formed record"),
+        ),
     };
     let product = cx.build_value(
         cx.block_of(operation),
