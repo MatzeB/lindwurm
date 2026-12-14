@@ -513,8 +513,11 @@ impl Selector<'_> {
             .find(|&r| self.cx.value(r).ty != Type::State);
         let call_uses = call_result.map_or(0, |r| self.cx.value(r).uses().len());
         if !returned.is_empty() {
+            // The declared type: that of the returned value may be another for the same register.
             let exit = self.source.exit(self.cx).expect("an exit block");
-            let function_return = matchers::value_type(self.cx, self.cx.block(exit).arguments()[1]);
+            let function_return = self.declared_result.clone().unwrap_or_else(|| {
+                matchers::value_type(self.cx, self.cx.block(exit).arguments()[1])
+            });
             // A musttail call's `ret undef` returns the callee's result.
             let undefined = musttail
                 && call_uses == 0

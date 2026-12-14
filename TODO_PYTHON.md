@@ -79,3 +79,24 @@ Found on corpus seed 2027 (`30a37ed4…`, `charsequence_reset`). Rust copies it 
   result with `VMOVPQIto64rr` or `VMOVPDI2DIrr`, whose operand class is `vr128`, so the verifier
   fails after selection ("value in XMM17 read by an operand of x.vr128"). Without verification the
   assembly is right (`vmovq %xmm17, %rax`); the Z forms take these registers.
+
+## `lower_fp128` skips the operation after a replaced constant
+
+`lower_fp128()` (`isel/quad.py`) iterates over `block` while `_retype()` removes constants from it, so
+the operation after a removed one is not visited. Nothing retypes a constant that only a block edge
+reads then, and the verifier refuses the function: "Block argument of type <2 x i64> is passed fp128".
+Rust compiles it.
+
+- [ ] Iterate over a copy of the operations:
+
+```llvm
+define fp128 @phi(fp128 %a, i1 %c) {
+  br i1 %c, label %x, label %y
+x:
+  br label %y
+y:
+  %p = phi fp128 [ 0xL00000000000000000000000000000000, %0 ], [ %a, %x ]
+  %s = select i1 %c, fp128 %p, fp128 0xL00000000000000008000000000000000
+  ret fp128 %s
+}
+```

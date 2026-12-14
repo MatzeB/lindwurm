@@ -31,10 +31,11 @@ pub fn x86_fast_sqrt(ty: &LlvmType) -> bool {
     matches!(ty, LlvmType::Float | LlvmType::Double)
 }
 
-fn rewrite_families(
+/// `pass` on the generic MIR of `function`.
+fn with_context(
     module: &mut Module,
     function: usize,
-    families: &[Rewrites<()>],
+    pass: impl FnOnce(&mut RewriteContext<'_, ()>) -> Result<bool, String>,
 ) -> Result<bool, String> {
     let Module {
         contexts,
@@ -46,11 +47,21 @@ fn rewrite_families(
     let context = &mut contexts[function];
     let layout = module_layout(target, data.as_ref());
     let mut cx = RewriteContext::new(context, &functions[function], data, ()).with_layout(layout);
-    let mut changed = false;
-    for rewrites in families {
-        changed |= rewrite_calls(rewrites, &mut cx)?;
-    }
-    Ok(changed)
+    pass(&mut cx)
+}
+
+fn rewrite_families(
+    module: &mut Module,
+    function: usize,
+    families: &[Rewrites<()>],
+) -> Result<bool, String> {
+    with_context(module, function, |cx| {
+        let mut changed = false;
+        for rewrites in families {
+            changed |= rewrite_calls(rewrites, cx)?;
+        }
+        Ok(changed)
+    })
 }
 
 fn prefers_256_bit_memory(policy: &X86Policy) -> bool {
@@ -488,10 +499,12 @@ fn unaligned_load_rule(
     .on_callees(&names)
 }
 
-/// Rewrite scalar libcalls, then memcmp, before duplicating tail returns.
+/// Rewrite `fp128` arithmetic into libcalls (`isel/quad.rs`), scalar libcalls, then memcmp, before
+/// duplicating tail returns.
 pub fn x86_rewrite_libcalls(module: &mut Module, function: usize) -> Result<bool, String> {
     let policy = X86Policy::of_function(&module.functions[function])?;
     let sqrt = rewrites_of(vec![partial_libcall_rule(x86_fast_sqrt)]);
     let memcmp = rewrites_of(memcmp_rules(memcmp_policy(&policy)));
-    rewrite_families(module, function, &[sqrt, memcmp])
+    let changed = with_context(module, function, crate::isel::quad::lower_fp128)?;
+    Ok(rewrite_families(module, function, &[sqrt, memcmp])? || changed)
 }

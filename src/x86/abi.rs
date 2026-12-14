@@ -245,8 +245,9 @@ fn vector_bits_of(ty: &LlvmType) -> Option<u64> {
     Some(width * count)
 }
 
+/// Such a vector, or an fp128: SysV's SSE class, one XMM register.
 fn sse_vector(ty: &LlvmType) -> bool {
-    vector_bits_of(ty).is_some_and(|bits| bits <= 128)
+    *ty == LlvmType::Fp128 || vector_bits_of(ty).is_some_and(|bits| bits <= 128)
 }
 
 /// The vector a mask `<N x i1>` passes and returns as: lanes that fill an XMM register, bytes at
@@ -540,7 +541,7 @@ pub fn decide_calling_conv_full(
                 ref ty @ (LlvmType::Integer(_) | LlvmType::Pointer { .. }) => {
                     general(&mut locations, &mut taken, &mut stack, ty)
                 }
-                ref vector @ LlvmType::Vector { .. }
+                ref vector @ (LlvmType::Vector { .. } | LlvmType::Fp128)
                     if sse_vector(vector) || wide_vector(vector, vector_bits)?.is_some() =>
                 {
                     let wide = wide_vector(vector, vector_bits)?;

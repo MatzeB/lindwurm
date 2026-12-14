@@ -65,11 +65,24 @@ pub fn with_identified_types<R>(
     data: Option<&crate::llvm_ir::Module>,
     body: impl FnOnce() -> R,
 ) -> R {
-    let table = identified_table(data);
-    let previous = IDENTIFIED.with(|t| std::mem::replace(&mut *t.borrow_mut(), table));
-    let result = body();
-    IDENTIFIED.with(|t| *t.borrow_mut() = previous);
-    result
+    identified_types(data).with(body)
+}
+
+/// The identified types of a module, for a body that changes the module's data.
+pub struct IdentifiedTypes(std::rc::Rc<crate::hash::HashMap<String, LlvmType>>);
+
+pub fn identified_types(data: Option<&crate::llvm_ir::Module>) -> IdentifiedTypes {
+    IdentifiedTypes(identified_table(data))
+}
+
+impl IdentifiedTypes {
+    /// [`with_identified_types`] of these.
+    pub fn with<R>(self, body: impl FnOnce() -> R) -> R {
+        let previous = IDENTIFIED.with(|t| std::mem::replace(&mut *t.borrow_mut(), self.0));
+        let result = body();
+        IDENTIFIED.with(|t| *t.borrow_mut() = previous);
+        result
+    }
 }
 
 fn identified_table(

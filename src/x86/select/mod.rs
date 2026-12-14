@@ -197,6 +197,8 @@ pub struct Selector<'a> {
     stack_argument_starts: Vec<(OperationId, OperandId)>,
     /// Whether the function is variadic, and what its `va_start` fills the `va_list` with.
     pub variadic: bool,
+    /// The declared result type.
+    pub declared_result: Option<crate::mir::LlvmType>,
     /// Whether a parameter of the function is passed by value in memory.
     pub own_byval: bool,
     /// The frame slot of the scratch memory of the x87 pseudos, made on first use.
@@ -363,6 +365,7 @@ pub fn select_x86_instructions(
     }
     selector.sret_index = sret_index;
     selector.variadic = plan.signature.as_ref().is_some_and(|s| s.2);
+    selector.declared_result = plan.signature.as_ref().map(|s| s.0.clone());
     selector.own_byval = own_byval;
     let function = crate::mir::with_identified_types(data.as_ref(), || -> Result<MIFunction> {
         selector.select()?;
@@ -513,6 +516,7 @@ impl<'a> Selector<'a> {
             stack_accesses: HashMap::default(),
             stack_argument_starts: Vec::new(),
             variadic: false,
+            declared_result: None,
             own_byval: false,
             fp80_scratch: None,
             fp80_constants: Vec::new(),
