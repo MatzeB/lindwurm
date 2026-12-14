@@ -1777,6 +1777,22 @@ fn inline_asm_register(cx: &Context, operation: OperationId, entry: &AsmOperand)
     }
 }
 
+/// Whether an operand or result of `INLINEASM` is in a high-byte register.
+fn is_high_byte_operand(cx: &Context, operation: OperationId, entry: &AsmOperand) -> Res<bool> {
+    let index = entry.index as usize;
+    let constraint = if entry.kind == AsmOperandKind::Result {
+        let value = *cx
+            .operation(operation)
+            .results()
+            .get(index)
+            .ok_or("inline asm result out of range")?;
+        cx.value(value).ty.clone()
+    } else {
+        operand_constraint(cx, operation, index)?
+    };
+    Ok(matches!(constraint, Type::Register(fixed) if fixed.subregister == Some(sub_8bit_hi)))
+}
+
 /// `$number` of an `INLINEASM` template, with its modifier (Python `_inline_asm_operand`).
 fn inline_asm_operand(
     cx: &Context,
@@ -1837,7 +1853,11 @@ fn inline_asm_operand(
         other => other,
     };
     if CLS_GR64.contains(register) {
-        if let Some(sub) = operand_sub_register(entry.bits, modifier)? {
+        let mut index = operand_sub_register(entry.bits, modifier)?;
+        if modifier.is_none() && entry.bits == 8 && is_high_byte_operand(cx, operation, entry)? {
+            index = Some(sub_8bit_hi);
+        }
+        if let Some(sub) = index {
             register = register
                 .recursive_sub_register(sub)
                 .ok_or("no such sub-register")?;

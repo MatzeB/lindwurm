@@ -72,3 +72,10 @@ Found on corpus seed 2027 (`30a37ed4…`, `charsequence_reset`). Rust copies it 
   `NO_CODE`, and `g.arbitrary_state` has none (`mir/arbitrary.py`: `KEEP, UNSCHEDULED`), so a
   start block's `arbitrary_state` counts as an instruction although emission writes nothing for
   it. `charsequence_reset` counts 17 instead of 16 and keeps 16-byte alignment where 64 was meant.
+
+## Integer inline-asm outputs in XMM16 to XMM31
+
+- [ ] `call i64 asm "", "={xmm17}"()` (also `i32` and `ptr`), with AVX-512: `_output_move` reads the
+  result with `VMOVPQIto64rr` or `VMOVPDI2DIrr`, whose operand class is `vr128`, so the verifier
+  fails after selection ("value in XMM17 read by an operand of x.vr128"). Without verification the
+  assembly is right (`vmovq %xmm17, %rax`); the Z forms take these registers.
