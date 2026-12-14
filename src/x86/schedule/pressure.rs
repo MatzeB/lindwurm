@@ -9,6 +9,7 @@ use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
 use crate::x86::access::value_of_operand as value_of;
 use crate::x86::extension_analysis::property;
+use crate::x86::features::FeatureAVX512;
 use crate::x86::instructions::OperandSpec;
 use crate::x86::operands::PropValue;
 use crate::x86::policy::X86Policy;
@@ -74,7 +75,8 @@ impl PressureBank {
     }
 }
 
-/// GPR/XMM banks for the x86 allocator's whole-register model.
+/// GPR/XMM banks for the x86 allocator's whole-register model. With AVX-512 a third bank, MASK,
+/// holds K1--7, the mask registers that can guard an instruction.
 pub fn x86_pressure_banks(
     context: &Context,
     function: &MIFunction,
@@ -85,7 +87,7 @@ pub fn x86_pressure_banks(
     if policy.reserve_frame_pointer(context, function) {
         excluded.push(R_RBP);
     }
-    vec![
+    let mut banks = vec![
         PressureBank::new(
             "GPR",
             CLS_GR64
@@ -94,7 +96,11 @@ pub fn x86_pressure_banks(
                 .collect(),
         ),
         PressureBank::new("XMM", CLS_VR128.members().collect()),
-    ]
+    ];
+    if policy.features.contains(FeatureAVX512) {
+        banks.push(PressureBank::new("MASK", CLS_VK64WM.members().collect()));
+    }
+    banks
 }
 
 /// The result of an operand whose result is tied to it: operand index to result index, from the

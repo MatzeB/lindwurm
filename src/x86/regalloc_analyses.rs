@@ -10,7 +10,7 @@ use crate::x86::regalloc::analyses::{flow_notes, pressure_notes};
 use crate::x86::regalloc::hooks::copy_register_class;
 use crate::x86::schedule::pressure::x86_pressure_banks;
 
-/// `regalloc.pressure`: GPR and XMM demand at each instruction.
+/// `regalloc.pressure`: the demand of each bank at each instruction.
 pub fn x86_pressure_notes(
     context: &Context,
     function: &MIFunction,
