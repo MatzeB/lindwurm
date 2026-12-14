@@ -116,6 +116,7 @@ from llvm_ir.instructions import (
 )
 from llvm_ir.instructions import Predicate as LLVMPredicate
 from llvm_ir.target import ObjectFormat
+from llvm_ir.types import ArrayType as LLVMArrayType
 from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import IntegerType as LLVMIntegerType
 from llvm_ir.types import PointerType as LLVMPointerType
@@ -1421,13 +1422,26 @@ def _stack_pointer(ctx: X86ISel, slot: StackObject) -> Value:
 
 def _memory_result_members(ctx: X86ISel, typ: LLVMType) -> list[tuple[int, LLVMType]]:
     """The offset and type of each member of a result returned in memory."""
-    members = aggregate_members(typ)
     if isinstance(typ, LLVMStructType):
+        members: Sequence[LLVMType] = typ.contained_types
         offsets = ctx.data_layout.struct_layout(typ).field_offsets
-    else:
-        size = ctx.data_layout.alloc_size(members[0]) if members else 0
+    elif isinstance(typ, LLVMArrayType):
+        members = (typ.element_type,) * typ.num_elements
+        size = ctx.data_layout.alloc_size(typ.element_type)
         offsets = tuple(index * size for index in range(len(members)))
-    return list(zip(offsets, members, strict=True))
+    else:
+        # A wide integer passes as the i64 parts of its store size.
+        members = aggregate_members(typ)
+        return [(8 * index, member) for index, member in enumerate(members)]
+    return [
+        (offset + inner, leaf)
+        for offset, member in zip(offsets, members, strict=True)
+        for inner, leaf in (
+            _memory_result_members(ctx, member)
+            if isinstance(member, (LLVMStructType, LLVMArrayType))
+            else ((0, member),)
+        )
+    ]
 
 
 def _member_moves(typ: LLVMType) -> tuple[MIOperationName, MIOperationName]:

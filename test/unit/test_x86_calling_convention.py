@@ -152,9 +152,19 @@ def test_sret_definitions_return_the_pointer() -> None:
     assert convention.return_values == [R_RAX]
 
 
-def test_nested_aggregates_are_refused() -> None:
+def test_nested_aggregates_pass_as_their_scalars() -> None:
+    pair = StructType((typ_float, ptr))
+    assert aggregate_members(StructType((i64, ArrayType(pair, 2), i64))) == (
+        i64,
+        typ_float,
+        ptr,
+        typ_float,
+        ptr,
+        i64,
+    )
+    assert aggregate_members(StructType((StructType(()), i64))) == (i64,)
     with pytest.raises(ValueError, match="aggregate"):
-        aggregate_members(StructType((StructType((i64,)), i64)))
+        aggregate_members(StructType((StructType((IntegerType(128),)), i64)))
 
 
 def test_integers_wider_than_128_bits_pass_as_llc_passes_them() -> None:

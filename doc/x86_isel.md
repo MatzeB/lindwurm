@@ -4232,8 +4232,8 @@ expands incoming and outgoing arguments using the original logical signature.
 The source declaration and call signatures remain i128 in standalone MIR.
 Tail calls with i128 arguments currently use ordinary calls; they need a
 separate eligibility check for outgoing stack placement. Wide atomic memory
-accesses, variadic retrieval of i128, and nested aggregate members remain
-unsupported.
+accesses, variadic retrieval of i128, and i128 members of structs and arrays
+remain unsupported.
 
 ## Explicit special calls
 

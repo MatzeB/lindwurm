@@ -247,26 +247,31 @@ def check_boundary_lanes(typ: LLVMType) -> None:
         )
 
 
+def aggregate_leaves(typ: LLVMType) -> tuple[LLVMType, ...]:
+    """The scalars and vectors in a struct or array in memory order, those of
+    members that are aggregates too; anything else is itself."""
+    if isinstance(typ, LLVMStructType):
+        members: Sequence[LLVMType] = typ.contained_types
+    elif isinstance(typ, LLVMArrayType):
+        return aggregate_leaves(typ.element_type) * typ.num_elements
+    else:
+        return (typ,)
+    return tuple(leaf for member in members for leaf in aggregate_leaves(member))
+
+
 def aggregate_members(typ: LLVMType) -> tuple[LLVMType, ...]:
     """The scalars a struct or array argument or result passes as, one after
     the other, as LLVM splits a first-class aggregate into its members
-    before CC_X86_64_C assigns each of them; anything else is itself. Only
-    one level: a member that is an aggregate itself is not supported. An
-    integer wider than 128 bits passes as the i64 parts of its store size,
-    as LLVM splits it before assigning each part like an i64."""
+    before CC_X86_64_C assigns each of them, down to the scalars in members
+    that are aggregates; anything else is itself. An integer wider than 128
+    bits passes as the i64 parts of its store size, as LLVM splits it before
+    assigning each part like an i64."""
     if isinstance(typ, LLVMIntegerType) and typ.bits > 128:
         return (LLVMIntegerType(64),) * -(-typ.bits // 64)
-    if isinstance(typ, LLVMStructType):
-        members: tuple[LLVMType, ...] = typ.contained_types
-    elif isinstance(typ, LLVMArrayType):
-        members = (typ.element_type,) * typ.num_elements
-    else:
+    if not isinstance(typ, (LLVMStructType, LLVMArrayType)):
         return (typ,)
-    if any(
-        isinstance(m, (LLVMStructType, LLVMArrayType))
-        or (isinstance(m, LLVMIntegerType) and m.bits > 64)
-        for m in members
-    ):
+    members = aggregate_leaves(typ)
+    if any(isinstance(m, LLVMIntegerType) and m.bits > 64 for m in members):
         raise ValueError(f"Unsupported aggregate argument or result: {typ}")
     return members
 

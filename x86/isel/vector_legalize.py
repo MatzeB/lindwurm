@@ -1807,8 +1807,10 @@ def _abi_boundary(operation: Operation) -> bool:
     in one register; or a part of such a call's struct result, which
     arrives in the register of its own."""
     if operation.name is ops.I_ExtractValue:
-        source = g.data_inputs(operation)[0].owner
-        return isinstance(source, Operation) and source.name in _ABI_CALLS
+        source = g.data_inputs(operation)[0]
+        while g.matches(source, ops.I_ExtractValue):
+            (source,) = g.data_inputs(g.operation(source))
+        return g.matches(source, *_ABI_CALLS)
     return operation.name in _ABI_CALLS
 
 

@@ -1,0 +1,107 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare { i64, { i32, float }, [2 x i16] } @shuffle({ i64, { i32, float }, [2 x i16] }, float) noinline nounwind
+declare { i64, { i32, float }, [2 x i16] } @whole(i1, { i32, float }, { i64, { i32, float }, [2 x i16] }) noinline nounwind
+declare { [3 x { i64, double }], i8 } @large(i64, double) noinline nounwind
+}
+g = import generic
+func @shuffle {
+  attributes nounwind
+  ^entry(%0:state, %a:llvm<{ i64, { i32, float }, [2 x i16] }>, %f:llvm<float>):
+    %i:llvm<i64> = g.extract_value [indices=(0)] %a
+    %h:llvm<i16> = g.extract_value [indices=(2, 1)] %a
+    %w:llvm<i64> = g.zext %h
+    %s:llvm<i64> = g.add %i, %w
+    %r0:llvm<{ i64, { i32, float }, [2 x i16] }> = g.insert_value [indices=(0)] %a, %s
+    %n:llvm<i32> = g.extract_value [indices=(1, 0)] %a
+    %1:llvm<i32> = g.iconst [1]
+    %m:llvm<i32> = g.add %n, %1
+    %r1:llvm<{ i64, { i32, float }, [2 x i16] }> = g.insert_value [indices=(1, 0)] %r0, %m
+    %r2:llvm<{ i64, { i32, float }, [2 x i16] }> = g.insert_value [indices=(1, 1)] %r1, %f
+    g.return
+    > ^exit %0, %r2
+  ^exit(%2:state, %3:llvm<{ i64, { i32, float }, [2 x i16] }>):
+}
+// ```output
+// shuffle:
+// 	movzwl	%r8w, %eax
+// 	addq	%rax, %rsi
+// 	movq	%rsi, (%rdi)
+// 	incl	%edx
+// 	movl	%edx, 8(%rdi)
+// 	movss	%xmm1, 12(%rdi)
+// 	movw	%cx, 16(%rdi)
+// 	movw	%r8w, 18(%rdi)
+// 	movq	%rdi, %rax
+// 	retq
+// ```
+func @whole {
+  attributes nounwind
+  ^entry(%0:state, %c:llvm<i1>, %p:llvm<{ i32, float }>, %a:llvm<{ i64, { i32, float }, [2 x i16] }>):
+    %1:llvm<{ i64, { i32, float }, [2 x i16] }> = g.constant [constant="{ i64, { i32, float }, [2 x i16] } { i64 7, { i32, float } { i32 1, float 2.000000e+00 }, [2 x i16] [i16 3, i16 4] }"]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^take %0
+    > ^join %0, %p
+  ^take(%2:state):
+    %own:llvm<{ i32, float }> = g.extract_value [indices=(1)] %a
+    g.br
+    > ^join %2, %own
+  ^join(%3:state, %q:llvm<{ i32, float }>):
+    %f:llvm<float> = g.extract_value [indices=(1)] %q
+    %d:llvm<float> = g.fadd %f, %f
+    %t:llvm<{ i32, float }> = g.insert_value [indices=(1)] %q, %d
+    %r:llvm<{ i64, { i32, float }, [2 x i16] }> = g.insert_value [indices=(1)] %1, %t
+    %n:llvm<i32> = g.extract_value [indices=(0)] %q
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<{ i64, { i32, float }, [2 x i16] }>):
+}
+// ```output
+// whole:
+// 	movq	8(%rsp), %rax
+// 	testb	$1, %sil
+// 	jne	.LBB1_2
+// 	movl	%edx, %r8d
+// 	movaps	%xmm0, %xmm1
+// .LBB1_2:
+// 	movl	$7, %eax
+// 	movq	%rax, (%rdi)
+// 	movl	%r8d, 8(%rdi)
+// 	addss	%xmm1, %xmm1
+// 	movss	%xmm1, 12(%rdi)
+// 	movl	$3, %eax
+// 	movw	%ax, 16(%rdi)
+// 	movl	$4, %eax
+// 	movw	%ax, 18(%rdi)
+// 	movq	%rdi, %rax
+// 	retq
+// ```
+func @large {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i64>, %d:llvm<double>):
+    %1:llvm<{ [3 x { i64, double }], i8 }> = g.constant [constant="{ [3 x { i64, double }], i8 } zeroinitializer"]
+    %a:llvm<{ [3 x { i64, double }], i8 }> = g.insert_value [indices=(0, 1, 0)] %1, %x
+    %b:llvm<{ [3 x { i64, double }], i8 }> = g.insert_value [indices=(0, 2, 1)] %a, %d
+    %2:llvm<i8> = g.iconst [9]
+    %c:llvm<{ [3 x { i64, double }], i8 }> = g.insert_value [indices=(1)] %b, %2
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<{ [3 x { i64, double }], i8 }>):
+}
+// ```output
+// large:
+// 	xorl	%eax, %eax
+// 	movq	%rax, (%rdi)
+// 	xorps	%xmm1, %xmm1
+// 	movsd	%xmm1, 8(%rdi)
+// 	movq	%rsi, 16(%rdi)
+// 	movsd	%xmm1, 24(%rdi)
+// 	movq	%rax, 32(%rdi)
+// 	movsd	%xmm0, 40(%rdi)
+// 	movl	$9, %eax
+// 	movb	%al, 48(%rdi)
+// 	movq	%rdi, %rax
+// 	retq
+// ```

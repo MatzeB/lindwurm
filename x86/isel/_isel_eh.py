@@ -24,7 +24,8 @@ clobbers. The result serves every use the normal edge dominates, not only phis.
 A struct value selects to one value per member (`ISelContext.aggregate_parts`):
 the exception value's `{ptr, i32}`, phis of it, what `insertvalue` builds,
 constant structs, and the results of calls and invokes that return one in
-several registers (`x86/calling_convention.py`); `extractvalue` picks a member. `resume`
+several registers (`x86/calling_convention.py`); `extractvalue` picks a member. A member
+that is a struct or array has its scalars there one after the other. `resume`
 is lowered earlier to `_Unwind_Resume` and unreachable by lower_x86_mir.
 The same mapping carries i128 values as low/high i64 words: explicit generic
 integer joins/extracts, arguments, call results, returns and CFG edge values.
@@ -60,7 +61,7 @@ from mir.mistate import StateType
 from mir.returns_twice import is_dispatch
 
 from .. import isel
-from ..calling_convention import aggregate_members
+from ..calling_convention import aggregate_leaves, aggregate_members
 from ..gen.registers import R_RAX, R_RDX
 from ..generic_ops import I_CmpXchgPair
 from . import _isel_atomics
@@ -74,11 +75,26 @@ def scalar_parts(source_type: LLVMType) -> tuple[LLVMType, ...] | None:
     if isinstance(source_type, IntegerType) and source_type.bits > 64:
         limbs = max(128, 1 << (source_type.bits - 1).bit_length()) // 64
         return (IntegerType(64),) * limbs
-    if isinstance(source_type, ArrayType):
-        return (source_type.element_type,) * source_type.num_elements
-    if not isinstance(source_type, StructType):
+    if not isinstance(source_type, (ArrayType, StructType)):
         return None
-    return source_type.contained_types
+    return aggregate_leaves(source_type)
+
+
+def _member_parts(source_type: LLVMType, indices: Sequence[int]) -> slice:
+    """Where the parts of the member at `indices` are among scalar_parts()
+    of a struct, array or wide integer."""
+    start = 0
+    for index in indices:
+        if isinstance(source_type, StructType):
+            members = source_type.contained_types
+            start += sum(len(aggregate_leaves(typ)) for typ in members[:index])
+            source_type = members[index]
+        elif isinstance(source_type, ArrayType):
+            source_type = source_type.element_type
+            start += index * len(aggregate_leaves(source_type))
+        else:  # A limb of a wide integer.
+            start += index
+    return slice(start, start + len(aggregate_leaves(source_type)))
 
 
 def abi_parts(source_type: LLVMType) -> tuple[LLVMType, ...] | None:
@@ -157,14 +173,19 @@ def aggregate_parts(ctx: X86ISel, source_value: Value) -> tuple[Value, ...]:
         parts = tuple(selected)
     elif g.matches(source_value, generic_ops.I_InsertValue):
         aggregate, member = g.data_inputs(g.operation(source_value))
-        (index,) = (
-            g.operation(source_value).props(generic_ops.IndicesProperties).indices
-        )
+        indices = g.operation(source_value).props(generic_ops.IndicesProperties).indices
         replaced = list(aggregate_parts(ctx, aggregate))
-        value = isel._isel_value_now(ctx, member)
-        assert value is not None
-        replaced[index] = value
+        if isinstance(g.value_type(member), (ArrayType, StructType)):
+            inserted = aggregate_parts(ctx, member)
+        else:
+            value = isel._isel_value_now(ctx, member)
+            assert value is not None
+            inserted = (value,)
+        replaced[_member_parts(g.value_type(aggregate), indices)] = inserted
         parts = tuple(replaced)
+    elif g.matches(source_value, generic_ops.I_ExtractValue):
+        # A member that is a struct or array itself.
+        parts = _extracted_parts(ctx, g.operation(source_value))
     else:
         raise Exception(
             f"No ISEL pattern for struct value {type(source_value).__name__}"
@@ -173,12 +194,17 @@ def aggregate_parts(ctx: X86ISel, source_value: Value) -> tuple[Value, ...]:
     return parts
 
 
+def _extracted_parts(ctx: X86ISel, extract: Operation) -> tuple[Value, ...]:
+    (aggregate,) = g.data_inputs(extract)
+    indices = extract.props(generic_ops.IndicesProperties).indices
+    return aggregate_parts(ctx, aggregate)[
+        _member_parts(g.value_type(aggregate), indices)
+    ]
+
+
 def extract_value(ctx: X86ISel, source_value: Operation) -> Value:
-    (aggregate,) = g.data_inputs(source_value)
-    indices = source_value.props(generic_ops.IndicesProperties).indices
-    if len(indices) != 1:
-        raise Exception("extractvalue of a nested struct")
-    return aggregate_parts(ctx, aggregate)[indices[0]]
+    (part,) = _extracted_parts(ctx, source_value)
+    return part
 
 
 def parameter_block_arguments(
