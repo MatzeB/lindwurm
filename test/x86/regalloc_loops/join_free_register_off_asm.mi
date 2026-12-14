@@ -200,16 +200,16 @@ func @cols scheduled {
 // 	movq	56(%rax), %rbp
 // 	movq	%r9, 56(%rsp)
 // 	movq	64(%rax), %r9
-// 	movq	%r8, 40(%rsp)
+// 	movq	%r8, 32(%rsp)
 // 	movq	72(%rax), %r8
 // 	movq	%rcx, 8(%rsp)
 // 	movq	80(%rax), %rcx
 // 	movq	88(%rax), %rax
-// 	movq	%rdx, 48(%rsp)
+// 	movq	%rdx, 40(%rsp)
 // 	xorl	%edx, %edx
 // 	movq	%rax, 24(%rsp)
-// 	movq	%rcx, 32(%rsp)
-// 	movq	48(%rsp), %rax
+// 	movq	%rcx, 48(%rsp)
+// 	movq	40(%rsp), %rax
 // 	movq	8(%rsp), %rcx
 // 	jmp	.LBB0_3
 // 	.p2align	4
@@ -218,7 +218,7 @@ func @cols scheduled {
 // 	movq	%rdx, 8(%rsp)
 // 	movq	$0, (%rsp)
 // 	movq	%rdi, %rdx
-// 	movq	32(%rsp), %rcx
+// 	movq	48(%rsp), %rcx
 // 	movq	16(%rsp), %rdi
 // 	cmpq	(%rsp), %rdi
 // 	jg	.LBB0_7
@@ -229,7 +229,7 @@ func @cols scheduled {
 // 	movq	%rdi, %rcx
 // 	movq	%rdx, %rdi
 // 	movq	%rax, %rdx
-// 	movq	48(%rsp), %rax
+// 	movq	40(%rsp), %rax
 // .LBB0_3:
 // 	movss	(%rax,%rdx,4), %xmm0
 // 	movq	%rcx, %rax
@@ -241,7 +241,7 @@ func @cols scheduled {
 // 	movq	%rdx, 8(%rsp)
 // 	movq	%rdi, %rdx
 // 	xorl	%edi, %edi
-// 	movq	32(%rsp), %rcx
+// 	movq	48(%rsp), %rcx
 // 	movq	24(%rsp), %rax
 // 	.p2align	4
 // .LBB0_5:
@@ -302,7 +302,6 @@ func @cols scheduled {
 // 	jne	.LBB0_8
 // 	movq	%rdi, %rdx
 // 	movq	%rax, %rdi
-// 	movq	32(%rsp), %rcx
 // .LBB0_10:
 // 	movq	8(%rsp), %rax
 // 	movq	%rax, (%r10,%rax,8)
@@ -319,7 +318,7 @@ func @cols scheduled {
 // 	movq	24(%rsp), %rcx
 // 	movq	%rax, (%rcx,%rax,8)
 // 	incq	%rax
-// 	cmpq	40(%rsp), %rax
+// 	cmpq	32(%rsp), %rax
 // 	jne	.LBB0_2
 // 	addq	$72, %rsp
 // 	.cfi_def_cfa_offset 56

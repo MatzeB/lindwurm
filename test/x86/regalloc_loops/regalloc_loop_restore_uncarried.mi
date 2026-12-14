@@ -107,25 +107,25 @@ func @sum scheduled {
 //     > ^after_check
 //   ^after_check:
 //     x.JMP_1
-//     > ^check %49, %46
-//   ^check(%53:state, %54:x.gr64[x.rcx]):
-//     %55:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [1(#0)] %43:x.gr64
-//     %56:state, %57:x.eflags = x.CMP32rm [stack] %13:state, %55:x.gr64<sub_32bit>
-//     x.JCC_1 [$x.less] %57:x.eflags
+//     > ^check %49, %44, %45, %46
+//   ^check(%53:state, %54:x.gr64[x.rax], %55:x.vr128[x.xmm0], %56:x.gr64[x.rcx]):
+//     %57:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [1(#0)] %43:x.gr64
+//     %58:state, %59:x.eflags = x.CMP32rm [stack] %13:state, %57:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.less] %59:x.eflags
 //     > ^check_outer
 //     > ^exit.0 %53
 //   ^check_outer:
-//     %58:state, %59:x.gr64[x.rax] = x.MOV64rm [stack.2] %13:state
-//     %60:state, %61:x.vr128[x.xmm0] = x.MOVUPSrm [stack.0] %13:state
 //     x.JMP_1
-//     > ^outer %53, %55, %59, %61, %54
-//   ^fail(%62:state):
-//     %63:x.vr128[x.xmm0] = x.MOVAPSrr %39:x.vr128
-//     %64:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %62:state, %63:x.xmm0, %13:state
-//     %65:state, %66:x.gr64[x.rcx] = x.MOV64rm [stack.1] %13:state
+//     > ^outer %53, %57, %54, %55, %56
+//   ^fail(%60:state):
+//     %61:x.vr128[x.xmm0] = x.MOVAPSrr %39:x.vr128
+//     %62:state = x.CALL64pcrel32 [@report@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f80002f9000080003c0000c3] %60:state, %61:x.xmm0, %13:state
+//     %63:state, %64:x.gr64[x.rax] = x.MOV64rm [stack.2] %13:state
+//     %65:state, %66:x.vr128[x.xmm0] = x.MOVUPSrm [stack.0] %13:state
+//     %67:state, %68:x.gr64[x.rcx] = x.MOV64rm [stack.1] %13:state
 //     x.JMP_1
-//     > ^check %64, %66
-//   ^exit(%67:state, %68:x.xmm0, %69:x.rsp, %70:x.rbx, %71:x.rbp, %72:x.r12, %73:x.r13, %74:x.r14, %75:x.r15):
+//     > ^check %62, %64, %66, %68
+//   ^exit(%69:state, %70:x.xmm0, %71:x.rsp, %72:x.rbx, %73:x.rbp, %74:x.r12, %75:x.r13, %76:x.r14, %77:x.r15):
 //   frame {
 //     stack: size=4, align=4, does_not_escape=true, model=direct
 //     stack.0: size=16, align=16, does_not_escape=true, model=direct
