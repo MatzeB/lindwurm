@@ -706,10 +706,13 @@ impl Selector<'_> {
         let Some(&returned) = self.cx.block(exit).arguments().get(1) else {
             return Ok(None);
         };
-        if !matches!(
-            matchers::value_type(self.cx, returned),
-            LlvmType::Integer(1 | 8)
-        ) {
+        // The function's own type: one lane of `<1 x i8>` or the member of a struct is an integer
+        // here too, but keeps its register value.
+        let declared = match &self.declared_result {
+            Some(declared) => declared.clone(),
+            None => matchers::value_type(self.cx, returned),
+        };
+        if !matches!(declared, LlvmType::Integer(1 | 8)) {
             return Ok(None);
         }
         let mut condition = source_value;
