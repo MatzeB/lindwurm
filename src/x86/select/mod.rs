@@ -58,6 +58,7 @@ mod jump_table;
 mod latency_folds;
 mod lifetime;
 mod loops;
+mod mask_groups;
 mod memory;
 mod memory_arguments;
 mod rmw;
@@ -149,9 +150,11 @@ pub struct Selector<'a> {
     /// Selecting 512-bit vectors: they take their EVEX forms of ZMM registers (`zmm_form()`);
     /// `ymm` is off then.
     pub zmm: bool,
-    /// The mask register of each compare of 512-bit vectors, which the readers of its mask share
-    /// (`zmm::compare_into_mask()`).
+    /// The mask register of each compare, or logic of masks, selected into one, which the readers
+    /// of its mask share (`compare_into_mask()`, `mask_group_register()`).
     pub mask_registers: HashMap<OperationId, ValueId>,
+    /// Whether each mask seen so far lives in a mask register (`mask_groups`).
+    mask_groups: HashMap<ValueId, bool>,
     /// Lines of the constant pool the selection made.
     pool_entries: Vec<String>,
     divrem_pairs: HashMap<OperationId, divrem::DivisionPair>,
@@ -490,6 +493,7 @@ impl<'a> Selector<'a> {
             ymm: false,
             zmm: false,
             mask_registers: HashMap::default(),
+            mask_groups: HashMap::default(),
             pool_entries: Vec::new(),
             divrem_pairs,
             aggregate_parts: HashMap::default(),

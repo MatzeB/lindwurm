@@ -583,27 +583,6 @@ impl Selector<'_> {
         self.vector_binary(block, XORPSrr, value, flip)
     }
 
-    /// Whether no lane of integer vector `value` has its sign bit set, also the bits of an
-    /// `llvm.fabs`.
-    fn sign_bits_clear(&self, value: ValueId) -> bool {
-        let known = crate::isel::generic_analysis::known_bits::value_known_bits(
-            self.cx,
-            Some(self.source),
-            value,
-            0,
-        );
-        if known.is_some_and(|known| known.zero.bit(u64::from(known.bits) - 1)) {
-            return true;
-        }
-        let Some(source) = self.cast_lanes(value) else {
-            return false;
-        };
-        matchers::matches(self.cx, source, &[GenericOp::BuiltinCall])
-            && matchers::defining_op(self.cx, source)
-                .and_then(|call| matchers::callee_name(self.cx, call))
-                .is_some_and(|name| name.starts_with("llvm.fabs."))
-    }
-
     /// An unsigned compare as `x == min(x, y)` for `x <= y` and `x == max(x, y)` for `x >= y`,
     /// where one instruction takes the minimum: two instructions and one constant at most, where
     /// a signed compare of lanes with flipped sign bits takes a constant for the flip too, and
@@ -3800,6 +3779,20 @@ impl Selector<'_> {
             return Ok(None);
         }
         vector_bits(&result_type)?;
+        if matches!(
+            op,
+            Some(
+                GenericOp::Sext
+                    | GenericOp::Trunc
+                    | GenericOp::And
+                    | GenericOp::Or
+                    | GenericOp::Xor
+            )
+        ) && self.in_mask_register(result)?
+        {
+            let lanes = self.mask_group_lanes(operation, result)?;
+            return Ok(Some(Selected::Value(lanes)));
+        }
         match op {
             Some(GenericOp::ShuffleVector) => self.vector_shuffle(operation).map(Some),
             Some(GenericOp::Fneg) => {
@@ -3999,6 +3992,9 @@ impl Selector<'_> {
         }
         let block = self.parent(operation);
         if op == GenericOp::And {
+            if let Some(masked) = self.masked_lanes(operation, &inputs, ty)? {
+                return Ok(Selected::Value(masked));
+            }
             // `~m & b`, as blends of masks have it, is one andnps.
             for (negated, other) in [(inputs[0], inputs[1]), (inputs[1], inputs[0])] {
                 if let Some(inner) = self.complemented(negated) {
@@ -4064,6 +4060,9 @@ impl Selector<'_> {
                 continue;
             }
             let inner_inputs = matchers::data_inputs(self.cx, inner);
+            if self.in_mask_register(inner_inputs[0])? || self.in_mask_register(inner_inputs[1])? {
+                continue; // A masked move, not logic on the mask's lanes.
+            }
             if inner_inputs
                 .iter()
                 .all(|&leaf| self.cx.value_block(leaf) != block_of)
@@ -4151,79 +4150,6 @@ impl Selector<'_> {
             }
         }
         Ok(None)
-    }
-
-    /// Whether every lane of `value` is all ones or all zeros: a compare's mask, logic, integer
-    /// casts and shuffles of masks, and constants of such lanes.
-    fn is_mask(&self, value: ValueId, depth: u32) -> bool {
-        if depth > 8 {
-            return false;
-        }
-        if matchers::is_zeroinitializer(self.cx, value) {
-            return true;
-        }
-        if matchers::matches(self.cx, value, &[GenericOp::Constant]) {
-            let ty = matchers::value_type(self.cx, value);
-            let Some((_, LlvmType::Integer(bits))) = vector_shape(&ty) else {
-                return false;
-            };
-            let ones = (1u128 << bits) - 1;
-            return matchers::int_lanes(self.cx, value).is_some_and(|lanes| {
-                lanes
-                    .iter()
-                    .all(|l| matches!(l, matchers::IntLane::Value(v) if *v == 0 || *v == ones))
-            });
-        }
-        let Some(owner) = matchers::defining_op(self.cx, value) else {
-            return false;
-        };
-        match GenericOp::from_id(self.cx.opcode(owner)) {
-            Some(GenericOp::Sext | GenericOp::Trunc) => {
-                let source =
-                    matchers::operand_value(self.cx, self.cx.operation(owner).operands()[0]);
-                let source_type = matchers::value_type(self.cx, source);
-                if matches!(vector_shape(&source_type), Some((_, LlvmType::Integer(1)))) {
-                    return true;
-                }
-                self.is_mask(source, depth + 1)
-            }
-            Some(GenericOp::And | GenericOp::Or | GenericOp::Xor) => {
-                matchers::data_inputs(self.cx, owner)
-                    .into_iter()
-                    .all(|v| self.is_mask(v, depth + 1))
-            }
-            Some(GenericOp::ShuffleVector) => matchers::data_inputs(self.cx, owner)
-                .into_iter()
-                .take(2)
-                .all(|v| matchers::is_undef_or_poison(self.cx, v) || self.is_mask(v, depth + 1)),
-            _ => false,
-        }
-    }
-
-    /// `x` where `value` is `x ^ -1` of vector lanes.
-    fn complemented(&self, value: ValueId) -> Option<ValueId> {
-        if !matchers::matches(self.cx, value, &[GenericOp::Xor]) {
-            return None;
-        }
-        let inputs = matchers::data_inputs(self.cx, matchers::defining_op(self.cx, value)?);
-        for (x, ones) in [(inputs[0], inputs[1]), (inputs[1], inputs[0])] {
-            if !matchers::matches(self.cx, ones, &[GenericOp::Constant]) {
-                continue;
-            }
-            let ty = matchers::value_type(self.cx, ones);
-            let Some((_, LlvmType::Integer(bits))) = vector_shape(&ty) else {
-                continue;
-            };
-            let all = (1u128 << bits) - 1;
-            let lanes = matchers::int_lanes(self.cx, ones);
-            if lanes.is_some_and(|l| {
-                l.iter()
-                    .all(|l| matches!(l, matchers::IntLane::Value(v) if *v == all))
-            }) {
-                return Some(x);
-            }
-        }
-        None
     }
 
     /// `(x ^ s) - s` of qword lanes, `s` the sign `x >> 63` (how legalization expands `llvm.abs`),
