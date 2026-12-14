@@ -22,6 +22,8 @@
 //!   The upper halves are clean after either one (`x86/vzeroupper.rs`).
 //! - `sse3.monitor` and `sse3.mwait` (SSE3), `monitorx` and `mwaitx` (MWAITX) take their operands
 //!   in RAX, ECX and EDX, and ECX, EAX and, for MWAITX, EBX.
+//! - `xsetbv` writes EDX:EAX to the extended control register ECX names, as llc without asking for
+//!   a feature; its counterpart XGETBV is with the counters (`counters.rs`).
 //! - `umonitor`, `umwait` and `tpause` (WAITPKG): UMONITOR takes the address in a register;
 //!   UMWAIT and TPAUSE take the control in a register, the deadline in EDX:EAX, and return CF,
 //!   whether the wait ended by the operating system's time limit, as SETB.
@@ -85,6 +87,8 @@ fn fixed(name: &str) -> Option<(Opcode, NeededFeature, FixedOperands)> {
         "llvm.x86.sse3.mwait" => (MWAITrr, SSE3, &[("ecx", 0), ("eax", 1)]),
         "llvm.x86.monitorx" => (MONITORX64rrr, MWAITX, &[("rax", 0), ("ecx", 1), ("edx", 2)]),
         "llvm.x86.mwaitx" => (MWAITXrrr, MWAITX, &[("ecx", 0), ("eax", 1), ("ebx", 2)]),
+        // The arguments are the register's number, then the value's high and low halves.
+        "llvm.x86.xsetbv" => (XSETBV, None, &[("edx", 1), ("eax", 2), ("ecx", 0)]),
         "llvm.x86.umonitor" => (UMONITOR64, WAITPKG, &[("src", 0)]),
         // The arguments are the control, then the deadline's high and low halves.
         "llvm.x86.umwait" => (UMWAIT, WAITPKG, &[("eax", 2), ("edx", 1), ("src", 0)]),

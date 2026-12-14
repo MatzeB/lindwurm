@@ -1,12 +1,14 @@
-//! Select ordered x86 counter reads, including their fixed-register results (Python
-//! `x86/isel/_isel_counters.py`).
+//! Select ordered x86 reads of counters and of the extended control registers (XGETBV),
+//! including their fixed-register results (Python `x86/isel/_isel_counters.py`).
 
 use super::{Result, Selected, Selector};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::features::{FeatureRDPID, FeatureRDPRU};
-use crate::x86::instructions::{OR64rr, Opcode, RDPID64, RDPMC, RDPRU, RDTSC, RDTSCP, SHL64ri};
+use crate::x86::instructions::{
+    OR64rr, Opcode, RDPID64, RDPMC, RDPRU, RDTSC, RDTSCP, SHL64ri, XGETBV,
+};
 
 impl Selector<'_> {
     /// The state and value of the counter intrinsic `name`, or None when it is not one (Python
@@ -42,6 +44,8 @@ impl Selector<'_> {
                 self.map_value(matchers::result_value(self.cx, call), value);
                 (state, Some(value))
             }
+            // As llc, without asking for the xsave target feature.
+            "llvm.x86.xgetbv" => self.read_counter(call, XGETBV)?,
             _ => return Ok(None),
         }))
     }
@@ -54,7 +58,7 @@ impl Selector<'_> {
         let block = self.parent(call);
         let state = self.state_input(call);
         let mut builder = MachineBuilder::new(opcode, block).state(Input::Later(state));
-        if matches!(opcode, RDPMC | RDPRU) {
+        if matches!(opcode, RDPMC | RDPRU | XGETBV) {
             let counter = matchers::call_arguments(self.cx, call)[0];
             builder = builder.reg("ecx", Input::Later(counter));
         }
@@ -62,11 +66,15 @@ impl Selector<'_> {
         let state = Selected::Value(read.state().expect("a counter read's state"));
         self.map_state(call, state);
 
-        // All four reads write EDX:EAX and therefore clear the high 32 bits of the corresponding
+        // All these reads write EDX:EAX and therefore clear the high 32 bits of the corresponding
         // physical registers.
-        let low = read.result(if opcode == RDPRU { "eax" } else { "rax" });
+        let (low, high) = if matches!(opcode, RDPRU | XGETBV) {
+            ("eax", "edx")
+        } else {
+            ("rax", "rdx")
+        };
+        let (low, high) = (read.result(low), read.result(high));
         let aux = (opcode == RDTSCP).then(|| read.result("rcx"));
-        let high = read.result(if opcode == RDPRU { "edx" } else { "rdx" });
         let shifted = self.build(
             MachineBuilder::new(SHL64ri, block)
                 .imm("src2", 32)
