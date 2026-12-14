@@ -169,9 +169,8 @@ def _hoist_in_block(
         if reader_position is None:
             continue
         reader = operations[reader_position]
-        if (
-            should_schedule_adjacent is not None
-            and should_schedule_adjacent(producer, reader)
+        if should_schedule_adjacent is not None and should_schedule_adjacent(
+            producer, reader
         ):
             continue
         # The operations right in front of the producer that only feed it,
