@@ -17,7 +17,7 @@ that nothing in between writes its bytes, so that a fold can take it there.
 
 from __future__ import annotations
 
-from collections.abc import Container
+from collections.abc import Container, Iterable
 from typing import cast
 
 from ir.ir import TERMINATOR, Block, Operation, OpOperand, Value
@@ -121,21 +121,39 @@ def load_fold_would_cycle(
     """
     if data_inputs is None:
         data_inputs = tuple(operand.value for operand in consumer.operands)
-    pending = [
-        value
-        for value in data_inputs
-        if value.type is not type_state and value.owner is not load
-    ]
+    return _depends_on(
+        (
+            value
+            for value in data_inputs
+            if value.type is not type_state and value.owner is not load
+        ),
+        load,
+    )
+
+
+def _depends_on(values: Iterable[Value], load: Operation) -> bool:
+    """Whether one of `values`, which an operation of the load's block reads,
+    is made by `load` or of what it makes.
+
+    The walk goes backwards from `values`. It ends at the state the load
+    reads, since nothing the load depends on depends on the load; without
+    that end it would follow the effects back to the start of the block for
+    every load. It ends at definitions of other blocks as well: one that
+    read the load would stand below the load's block, not above it.
+    """
+    incoming = optional_input_state(load)
+    pending = list(values)
     seen: set[Value] = set()
     while pending:
         value = pending.pop()
-        if value in seen:
+        if value is incoming or value in seen:
             continue
         seen.add(value)
-        if isinstance(value.owner, Operation):
-            if value.owner is load:
-                return True
-            pending.extend(operand.value for operand in value.owner.operands)
+        owner = value.owner
+        if owner is load:
+            return True
+        if isinstance(owner, Operation) and owner.block is load.block:
+            pending.extend(operand.value for operand in owner.operands)
     return False
 
 
@@ -298,17 +316,8 @@ def contract_load_state(load: Operation, consumer: Operation) -> Value | None:
             retained.append(value)
     # Retained dependencies must not transitively consume the load's data or
     # state output: otherwise folding would introduce a dependency cycle.
-    pending = list(retained)
-    seen: set[Value] = set()
-    while pending:
-        value = pending.pop()
-        if value in seen:
-            continue
-        seen.add(value)
-        if isinstance(value.owner, Operation):
-            if value.owner is load:
-                return None
-            pending.extend(operand.value for operand in value.owner.operands)
+    if _depends_on(retained, load):
+        return None
     return join_states(consumer.block, retained)
 
 
