@@ -276,34 +276,30 @@ fn in_select_chain(context: &Context, select: OperationId) -> bool {
             })
 }
 
-/// The load that `select`'s `arm` is, where it can go into that arm: in the select's block, read
-/// by nothing else, neither volatile nor atomic, and its state passed on only to what goes behind
-/// the merge (`moved`), directly, through state joins of the block or over its edges.
-fn load_arm(
-    context: &Context,
-    select: OperationId,
-    arm: usize,
-    moved: &HashSet<OperationId>,
-) -> Option<OperationId> {
+/// The load that `select`'s `arm` is, if only the select reads it, in the select's block, and it is
+/// neither volatile nor atomic.
+fn arm_load(context: &Context, select: OperationId, arm: usize) -> Option<OperationId> {
     let value = operand_value_at(context, select, arm);
-    let block = context.operation(select).block;
     let ValueProducer::Operation(load) = context.value(value).owner else {
         return None;
     };
-    if in_select_chain(context, select)
-        || context.operation(load).block != block
-        || !crate::isel::unread_loads::unordered_load(context, load)
-        || context.value(value).uses().len() != 1
-    {
-        return None;
-    }
+    (context.operation(load).block == context.operation(select).block
+        && crate::isel::unread_loads::unordered_load(context, load)
+        && context.value(value).uses().len() == 1)
+        .then_some(load)
+}
+
+/// Whether the state of `load` is passed on only to what goes behind the merge (`moved`), directly,
+/// through state joins of the block or over its edges.
+fn goes_into_arm(context: &Context, load: OperationId, moved: &HashSet<OperationId>) -> bool {
+    let block = context.operation(load).block;
     let mut pending = vec![state_result(context, load)];
     while let Some(state) = pending.pop() {
         for &use_ in context.value(state).uses() {
             match context.operand(use_).owner {
                 OperandOwner::Edge(edge) => {
                     if Some(context.edge(edge).source) != block {
-                        return None;
+                        return false;
                     }
                 }
                 OperandOwner::Operation(user) => {
@@ -312,23 +308,29 @@ fn load_arm(
                     {
                         pending.push(context.operation(user).results()[0]);
                     } else if !moved.contains(&user) {
-                        return None;
+                        return false;
                     }
                 }
             }
         }
     }
-    Some(load)
+    true
 }
 
-/// `load_arm()` of each arm, or None where neither is one.
-fn load_arms(context: &Context, select: OperationId) -> Option<[Option<OperationId>; 2]> {
+/// For each arm of `select` the load that can go into it, or None, and what then goes behind the
+/// merge; None where neither arm is such a load. Finding what moves reads the whole block, so it is
+/// left to the selects that have a load to move.
+fn load_arms(
+    context: &Context,
+    select: OperationId,
+) -> Option<([Option<OperationId>; 2], HashSet<OperationId>)> {
+    let loads = [1, 2].map(|arm| arm_load(context, select, arm));
+    if loads.iter().all(Option::is_none) || in_select_chain(context, select) {
+        return None;
+    }
     let moved = dependent_operations(context, select);
-    let loads = [
-        load_arm(context, select, 1, &moved),
-        load_arm(context, select, 2, &moved),
-    ];
-    loads.iter().any(Option::is_some).then_some(loads)
+    let loads = loads.map(|load| load.filter(|&load| goes_into_arm(context, load, &moved)));
+    loads.iter().any(Option::is_some).then_some((loads, moved))
 }
 
 fn move_to_end(context: &mut Context, operation: OperationId, block: BlockId) {
@@ -336,17 +338,18 @@ fn move_to_end(context: &mut Context, operation: OperationId, block: BlockId) {
 }
 
 /// Make the diamond of `select`, an arm for each nonempty slice. With two empty ones the arm
-/// `rare` gets an empty block, so that the two edges do not join the same blocks. `loads` are
-/// loads of the slices (`load_arm()`): each reads its arm's state and passes on its own.
+/// `rare` gets an empty block, so that the two edges do not join the same blocks. `moved` goes
+/// behind the merge (`dependent_operations()`). `loads` are loads of the slices (`load_arms()`):
+/// each reads its arm's state and passes on its own.
 fn lower<X>(
     cx: &mut RewriteContext<'_, X>,
     select: OperationId,
     slices: [&[OperationId]; 2],
+    moved: &HashSet<OperationId>,
     rare: Option<usize>,
     loads: &[OperationId],
 ) -> Result<(), String> {
     let block = cx.block_of(select);
-    let moved = dependent_operations(cx.context, select);
     for &load in loads {
         // Only the arm runs it: in front of the branch, and behind the merge on the other path,
         // nothing waits for it.
@@ -362,11 +365,8 @@ fn lower<X>(
     let select_result = cx.result(select);
     let result_type = cx.context.value(select_result).ty.clone();
     let result = cx.context.add_argument(merge, result_type);
-    for operation in cx.context.block(block).operations().to_vec() {
-        if moved.contains(&operation) {
-            move_to_end(cx.context, operation, merge);
-        }
-    }
+    cx.context
+        .move_operations_where(block, merge, |operation| moved.contains(&operation));
     crate::mir::move_successor_probabilities(cx.context, block, merge);
     for edge in cx.context.block(block).outgoing().to_vec() {
         cx.context.set_edge_source(edge, merge);
@@ -587,31 +587,34 @@ pub fn lower_selects<X>(cx: &mut RewriteContext<'_, X>, policy: &SelectLoweringP
         let true_slice = arm_slice(context, select, 1, policy.max_slice_size);
         let false_slice = arm_slice(context, select, 2, policy.max_slice_size);
         let rare = predictable(context, select, policy.predictable_percent);
-        let loads = if policy.load_arms && predictable_left > 0 {
+        let found = if policy.load_arms
+            && predictable_left > 0
+            && matchers::value_type(context, result) != LlvmType::Integer(1)
+        {
             load_arms(context, select)
         } else {
             None
         };
-        if let Some(loads) = loads
-            && matchers::value_type(context, result) != LlvmType::Integer(1)
-        {
+        if let Some((loads, moved)) = found {
             let slices = loads.map(|load| load.into_iter().collect::<Vec<_>>());
             let loads: Vec<OperationId> = loads.into_iter().flatten().collect();
-            lower(cx, select, [&slices[0], &slices[1]], None, &loads).expect("a diamond");
+            lower(cx, select, [&slices[0], &slices[1]], &moved, None, &loads).expect("a diamond");
             predictable_left -= 1;
             changed = true;
         } else if rare.is_some()
             && predictable_left > 0
             && matchers::value_type(context, result) != LlvmType::Integer(1)
         {
-            lower(cx, select, [&true_slice, &false_slice], rare, &[]).expect("a diamond");
+            let moved = dependent_operations(context, select);
+            lower(cx, select, [&true_slice, &false_slice], &moved, rare, &[]).expect("a diamond");
             predictable_left -= 1;
             changed = true;
         } else if remaining > 0
             && (!true_slice.is_empty() || !false_slice.is_empty())
             && (policy.profitable)(context, select, &true_slice, &false_slice)
         {
-            lower(cx, select, [&true_slice, &false_slice], None, &[]).expect("a diamond");
+            let moved = dependent_operations(context, select);
+            lower(cx, select, [&true_slice, &false_slice], &moved, None, &[]).expect("a diamond");
             remaining -= 1;
             changed = true;
         }
