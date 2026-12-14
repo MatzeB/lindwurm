@@ -5,7 +5,7 @@ use super::{Result, Selected, Selector};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::matchers;
 use crate::mir::{GenericOp, GenericProps, LlvmType};
-use crate::x86::abi::{abi_parts, scalar_parts};
+use crate::x86::abi::{abi_parts, member_parts, scalar_parts};
 use crate::x86::registers::{CLS_GR64, CLS_VR128, CLS_VR256, CLS_VR512, RegisterClass};
 
 /// The class of the register a part of type `member` is in (Python's `_register_class_for_type`).
@@ -23,6 +23,13 @@ pub(super) fn part_class(member: &LlvmType) -> RegisterClass {
         | LlvmType::X86Fp80 => CLS_VR128,
         _ => CLS_GR64,
     }
+}
+
+fn is_aggregate(ty: &LlvmType) -> bool {
+    matches!(
+        &*ty.resolved(),
+        LlvmType::Struct { .. } | LlvmType::Array { .. }
+    )
 }
 
 impl Selector<'_> {
@@ -99,17 +106,25 @@ impl Selector<'_> {
             let GenericProps::Indices(indices) = matchers::generic(self.cx, insert).clone() else {
                 return Err("an insert without its indices".into());
             };
-            if indices.indices.len() != 1 {
-                return Err("insertvalue of a nested struct".into());
-            }
             let mut replaced = self.aggregate_parts(inputs[0])?;
-            let value = self
-                .select_value_now(inputs[1])?
-                .ok_or("cannot select the member")?;
-            *replaced
-                .get_mut(indices.indices[0] as usize)
-                .ok_or("an index out of range")? = value;
+            let member = matchers::value_type(self.cx, inputs[1]);
+            let inserted = if is_aggregate(&member) {
+                self.aggregate_parts(inputs[1])?
+            } else {
+                vec![
+                    self.select_value_now(inputs[1])?
+                        .ok_or("cannot select the member")?,
+                ]
+            };
+            let place = member_parts(&ty, &indices.indices)
+                .filter(|place| place.end <= replaced.len())
+                .ok_or("an index out of range")?;
+            replaced.splice(place, inserted);
             parts = replaced;
+        } else if matchers::matches(self.cx, source_value, &[GenericOp::ExtractValue]) {
+            // A member that is a struct or array itself.
+            let extract = matchers::defining_op(self.cx, source_value).expect("an extract");
+            parts = self.extracted_parts(extract)?;
         } else if matchers::matches(self.cx, source_value, &[GenericOp::Call]) {
             let call = matchers::defining_op(self.cx, source_value).expect("a call");
             self.call(call, false)?;
@@ -174,21 +189,24 @@ impl Selector<'_> {
         Ok(parts)
     }
 
-    /// `extract_integer`: one limb of a wide integer.
-    pub(super) fn select_extract_integer(&mut self, operation: OperationId) -> Result<Selected> {
+    /// The parts of the member that an `extractvalue` or `extract_integer` takes.
+    fn extracted_parts(&mut self, operation: OperationId) -> Result<Vec<ValueId>> {
         let aggregate = matchers::data_inputs(self.cx, operation)[0];
         let GenericProps::Indices(indices) = matchers::generic(self.cx, operation).clone() else {
             return Err("an extract without its indices".into());
         };
-        if indices.indices.len() != 1 {
-            return Err("extractvalue of a nested struct".into());
-        }
         let parts = self.aggregate_parts(aggregate)?;
-        let part = parts
-            .get(indices.indices[0] as usize)
-            .copied()
-            .ok_or("an index out of range")?;
-        Ok(Selected::Value(part))
+        let ty = matchers::value_type(self.cx, aggregate);
+        let part = member_parts(&ty, &indices.indices).and_then(|place| parts.get(place));
+        Ok(part.ok_or("an index out of range")?.to_vec())
+    }
+
+    /// One scalar member of a struct or array, or one limb of a wide integer.
+    pub(super) fn select_extract_integer(&mut self, operation: OperationId) -> Result<Selected> {
+        match self.extracted_parts(operation)?[..] {
+            [part] => Ok(Selected::Value(part)),
+            _ => Err("an extract of several parts as one value".into()),
+        }
     }
 
     /// The parts a value passes as at a call or return, selected, or the value itself.

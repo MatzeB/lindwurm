@@ -676,7 +676,11 @@ pub(super) fn abi_boundary(cx: &RewriteContext<'_, ()>, operation: OperationId) 
             .any(|o| o.id() == cx.context.opcode(operation))
     };
     if cx.context.opcode(operation) == GenericOp::ExtractValue.id() {
-        let source = matchers::data_inputs(cx.context, operation)[0];
+        let mut source = matchers::data_inputs(cx.context, operation)[0];
+        while matchers::matches(cx.context, source, &[GenericOp::ExtractValue]) {
+            let extract = matchers::defining_op(cx.context, source).expect("an extract");
+            source = matchers::data_inputs(cx.context, extract)[0];
+        }
         return matchers::defining_op(cx.context, source).is_some_and(is_call);
     }
     is_call(operation)

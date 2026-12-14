@@ -176,26 +176,35 @@ pub fn decide_calling_conv(
 
 const GR_RETURNS: [&str; 3] = ["rax", "rdx", "rcx"];
 
-/// The scalars a struct or array argument or result passes as, one after the other; anything
-/// else is itself. An integer wider than 128 bits passes as the i64 parts of its store size. Only
-/// one level: a member that is an aggregate itself, or an integer wider than 64 bits, is not
-/// supported.
+/// The scalars and vectors in a struct or array in memory order, those of members that are
+/// aggregates too; anything else is itself.
+pub fn aggregate_leaves(ty: &LlvmType) -> Vec<LlvmType> {
+    match &*ty.resolved() {
+        LlvmType::Struct { fields, .. } => fields.iter().flat_map(aggregate_leaves).collect(),
+        LlvmType::Array { count, element } => {
+            vec![aggregate_leaves(element); *count as usize].concat()
+        }
+        other => vec![other.clone()],
+    }
+}
+
+/// The scalars a struct or array argument or result passes as, one after the other, down to those in
+/// members that are aggregates; anything else is itself. An integer wider than 128 bits passes as the
+/// i64 parts of its store size.
 pub fn aggregate_members(ty: &LlvmType) -> Result<Vec<LlvmType>, String> {
     let ty = &*ty.resolved();
-    let members: Vec<LlvmType> = match ty {
+    match ty {
         LlvmType::Integer(bits) if *bits > 128 => {
-            vec![LlvmType::Integer(64); bits.div_ceil(64) as usize]
+            return Ok(vec![LlvmType::Integer(64); bits.div_ceil(64) as usize]);
         }
-        LlvmType::Struct { fields, .. } => fields.clone(),
-        LlvmType::Array { count, element } => vec![(**element).clone(); *count as usize],
+        LlvmType::Struct { .. } | LlvmType::Array { .. } => {}
         other => return Ok(vec![other.clone()]),
-    };
-    if members.iter().any(|m| {
-        matches!(
-            m,
-            LlvmType::Struct { .. } | LlvmType::Array { .. } | LlvmType::Named(_)
-        ) || matches!(m, LlvmType::Integer(bits) if *bits > 64)
-    }) {
+    }
+    let members = aggregate_leaves(ty);
+    if members
+        .iter()
+        .any(|m| matches!(m, LlvmType::Integer(bits) if *bits > 64))
+    {
         return Err(format!("Unsupported aggregate argument or result: {ty:?}"));
     }
     Ok(members)
@@ -209,10 +218,39 @@ pub fn scalar_parts(ty: &LlvmType) -> Option<Vec<LlvmType>> {
             let limbs = (128u32.max(1 << (32 - (bits - 1).leading_zeros())) / 64) as usize;
             Some(vec![LlvmType::Integer(64); limbs])
         }
-        LlvmType::Array { count, element } => Some(vec![(**element).clone(); *count as usize]),
-        LlvmType::Struct { fields, .. } => Some(fields.clone()),
+        aggregate @ (LlvmType::Array { .. } | LlvmType::Struct { .. }) => {
+            Some(aggregate_leaves(aggregate))
+        }
         _ => None,
     }
+}
+
+/// Where the parts of the member at `indices` are among the [`scalar_parts`] of a struct, array or
+/// wide integer.
+pub fn member_parts(ty: &LlvmType, indices: &[i64]) -> Option<std::ops::Range<usize>> {
+    let mut ty = ty.clone();
+    let mut start = 0;
+    for &index in indices {
+        let index = usize::try_from(index).ok()?;
+        let member = match &*ty.resolved() {
+            LlvmType::Struct { fields, .. } => {
+                let before = fields.get(..index)?.iter();
+                start += before.map(|f| aggregate_leaves(f).len()).sum::<usize>();
+                fields.get(index)?.clone()
+            }
+            LlvmType::Array { element, .. } => {
+                start += index * aggregate_leaves(element).len();
+                (**element).clone()
+            }
+            // A limb of a wide integer.
+            other => {
+                start += index;
+                other.clone()
+            }
+        };
+        ty = member;
+    }
+    Some(start..start + aggregate_leaves(&ty).len())
 }
 
 /// The parts a value passes as at a call or return: those of [`scalar_parts`], but for an
@@ -1407,6 +1445,24 @@ mod tests {
             }
         }
         decide("<1 x float>", "<1 x double>", false).unwrap();
+    }
+
+    /// Python's `test_nested_aggregates_pass_as_their_scalars`.
+    #[test]
+    fn nested_aggregates_pass_as_their_scalars() {
+        let members = |text: &str| aggregate_members(&LlvmType::from_mir_text(text));
+        let scalars = |texts: &[&str]| texts.iter().map(|t| LlvmType::from_mir_text(t)).collect();
+        assert_eq!(
+            members("{ i64, [2 x { float, ptr }], i64 }"),
+            Ok(scalars(&["i64", "float", "ptr", "float", "ptr", "i64"]))
+        );
+        assert_eq!(members("{ {}, i64 }"), Ok(scalars(&["i64"])));
+        let error = members("{ { i128 }, i64 }").unwrap_err();
+        assert!(error.contains("aggregate"), "{error}");
+        let ty = LlvmType::from_mir_text("{ i64, [2 x { float, ptr }], i64 }");
+        assert_eq!(member_parts(&ty, &[1, 1]), Some(3..5));
+        assert_eq!(member_parts(&ty, &[1, 0, 1]), Some(2..3));
+        assert_eq!(member_parts(&ty, &[2]), Some(5..6));
     }
 
     /// Python's `test_unsupported_wide_vector_boundaries_are_rejected`.

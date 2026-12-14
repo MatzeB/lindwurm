@@ -473,30 +473,48 @@ impl Selector<'_> {
         &self,
         ty: &crate::mir::LlvmType,
     ) -> Result<Vec<(i64, crate::mir::LlvmType)>> {
+        use crate::mir::LlvmType;
         let ty = &*ty.resolved();
-        let members = crate::x86::abi::aggregate_members(ty)?;
-        let offsets: Vec<i64> = if let crate::mir::LlvmType::Struct { .. } = ty {
-            let llvm = ty.to_llvm().ok_or("a struct the layout cannot size")?;
-            self.layout
-                .struct_layout(&llvm.types, llvm.get())
-                .map_err(|e| e.to_string())?
-                .field_offsets
-                .iter()
-                .map(|&o| o as i64)
-                .collect()
-        } else {
-            let size = match members.first() {
-                Some(m) => {
-                    let llvm = m.to_llvm().ok_or("a member the layout cannot size")?;
-                    self.layout
-                        .alloc_size(&llvm.types, llvm.get())
-                        .map_err(|e| e.to_string())? as i64
-                }
-                None => 0,
-            };
-            (0..members.len() as i64).map(|i| i * size).collect()
+        let (members, offsets): (Vec<LlvmType>, Vec<i64>) = match ty {
+            LlvmType::Struct { fields, .. } => {
+                let llvm = ty.to_llvm().ok_or("a struct the layout cannot size")?;
+                let layout = self
+                    .layout
+                    .struct_layout(&llvm.types, llvm.get())
+                    .map_err(|e| e.to_string())?;
+                let offsets = layout.field_offsets.iter().map(|&o| o as i64);
+                (fields.clone(), offsets.collect())
+            }
+            LlvmType::Array { count, element } => {
+                let llvm = element.to_llvm().ok_or("a member the layout cannot size")?;
+                let size = self
+                    .layout
+                    .alloc_size(&llvm.types, llvm.get())
+                    .map_err(|e| e.to_string())? as i64;
+                (
+                    vec![(**element).clone(); *count as usize],
+                    (0..*count as i64).map(|i| i * size).collect(),
+                )
+            }
+            // A wide integer passes as the i64 parts of its store size.
+            _ => {
+                let members = crate::x86::abi::aggregate_members(ty)?;
+                return Ok((0..).step_by(8).zip(members).collect());
+            }
         };
-        Ok(offsets.into_iter().zip(members).collect())
+        let mut leaves = Vec::new();
+        for (offset, member) in offsets.into_iter().zip(members) {
+            if matches!(
+                &*member.resolved(),
+                LlvmType::Struct { .. } | LlvmType::Array { .. }
+            ) {
+                let inner = self.memory_result_members(&member)?;
+                leaves.extend(inner.into_iter().map(|(at, leaf)| (offset + at, leaf)));
+            } else {
+                leaves.push((offset, member));
+            }
+        }
+        Ok(leaves)
     }
 
     /// The load and the store of a member of a result in memory.
