@@ -459,13 +459,10 @@ Implemented operations:
   uses the native per-word shift instead. Splat counts still use the
   ordinary packed shift.
 - Integer truncation, zero extension, and sign extension between supported
-  vector shapes. With SSSE3 a truncation of an XMM register is one `pshufb`
-  (`_truncate_by_shuffle()`), which also takes in a right shift by whole
-  bytes that only the truncation reads, unless copies of the sign reach the
-  result; the upper half of qwords is one `pshufd`. Without such a shift one
-  pack that the lane bits make exact, or the native narrowing move of
-  AVX-512VL, comes first, since neither reads a constant. The words of a YMM
-  source shuffle in each half, which are then joined. Other truncations first
+  vector shapes. A word-to-byte truncation uses a low-byte shuffle with
+  SSSE3 (joining the two shuffled halves of a YMM source), or a native
+  narrowing move with AVX-512BW and VL. A signed or unsigned pack takes
+  precedence where the lane bits make it exact. Other truncations first
   sign-extend each lane's retained low bits to make signed packs exact.
   Qword-to-dword truncation gathers the
   low halves with PSHUFD. Lanes whose top half and one more bit already copy
@@ -477,8 +474,8 @@ Implemented operations:
   `vpunpcklqdq`. Lanes whose top half is zero, by their known bits or by
   a `trunc nuw` to the narrow width, pack unsigned without the shifts
   (`packuswb`, with SSE4.1 `packusdw`), as LLVM's
-  truncateVectorWithPACKUS packs them: without SSSE3, dwords shifted right
-  by 24 and truncated to bytes are `psrld`, `packssdw`, `packuswb`
+  truncateVectorWithPACKUS packs them: dwords shifted right by 24 and
+  truncated to bytes are `psrld`, `packssdw`, `packuswb`
   (`_top_bits()`). Extensions unpack with zero or replicated sign
   bits, or with SSE4.1 are one PMOVSX/PMOVZX to any wider lane. Where the
   lanes are a load only the extension reads, PMOVSX/PMOVZX reads them from
@@ -486,7 +483,7 @@ Implemented operations:
   as the lanes and needs no alignment. Vector legalization gives such a
   load's chunks loads of their own (doc/vector_legalization.md, step 9,
   "Loads that extensions narrow").
-  With AVX-512VL (and BW for words) every other truncation of an XMM or YMM
+  With AVX-512VL (and BW for words) every truncation of an XMM or YMM
   register is one `vpmov*` instead (`_truncates_natively()`), as LLVM's
   `LowerTRUNCATE()` takes it, unless a saturating pack matches: dwords
   shifted right by 4 and truncated to bytes are `vpsrld` and `vpmovdb`.

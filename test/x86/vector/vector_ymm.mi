@@ -1308,7 +1308,6 @@ func @trunc_v4i64_i8 {
 // func @trunc_v4i64_i8 {
 //   attributes "target-cpu"="haswell"
 //   constant_pool {
-//     @const.trunc_v4i64_i8.v128.8080808080808080808080800c080400 = private unnamed_addr constant <2 x i64> <i64 -9187201952389790720, i64 -9187201950435737472>, align 16
 //     @const.trunc_v4i64_i8.v256.0000000000000001000000000000000100000000000000010000000000000001 = private unnamed_addr constant <4 x i64> <i64 1, i64 1, i64 1, i64 1>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
@@ -1318,12 +1317,16 @@ func @trunc_v4i64_i8 {
 //     %16:x.vr256 = x.VPSHUFDYri [136] %15:x.vr256
 //     %17:x.vr128 = x.VEXTRACTI128rri [1] %16:x.vr256
 //     %18:x.vr128 = x.VPUNPCKLQDQrr %16:x.vr256<sub_xmm>, %17:x.vr128
-//     %19:state, %20:x.vr128 = x.VMOVUPSrm [@const.trunc_v4i64_i8.v128.8080808080808080808080800c080400@RIPREL] %11:state
-//     %21:x.vr128 = x.VPSHUFBrr %18:x.vr128, %20:x.vr128
-//     %22:state = x.VMOVSSmr [(#2)] %14:state, %21:x.vr128, %3:x.gr64
+//     %19:x.vr128 = x.VPSLLDri [16] %18:x.vr128
+//     %20:x.vr128 = x.VPSRADri [16] %19:x.vr128
+//     %21:x.vr128 = x.VPACKSSDWrr %20:x.vr128, %20:x.vr128
+//     %22:x.vr128 = x.VPSLLWri [8] %21:x.vr128
+//     %23:x.vr128 = x.VPSRAWri [8] %22:x.vr128
+//     %24:x.vr128 = x.VPACKSSWBrr %23:x.vr128, %23:x.vr128
+//     %25:state = x.VMOVSSmr [(#2)] %14:state, %24:x.vr128, %3:x.gr64
 //     x.RET64
-//     > ^exit %22, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%23:state, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
+//     > ^exit %25, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%26:state, %27:x.rsp, %28:x.rbx, %29:x.rbp, %30:x.r12, %31:x.r13, %32:x.r14, %33:x.r15):
 // }
 // ```
 // Guard fpext_v4f32: fpext <4 x float> %a to <4 x double>; preserve matching

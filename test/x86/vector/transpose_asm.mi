@@ -1129,26 +1129,29 @@ func @conversions {
 // 	movups	48(%rdi), %xmm1
 // 	cvttpd2dq	%xmm1, %xmm1
 // 	punpcklqdq	%xmm1, %xmm0
-// 	pshufb	.Lconst.conversions.v128.80808080808080800d0c090805040100(%rip), %xmm0
+// 	pslld	$16, %xmm0
+// 	psrad	$16, %xmm0
+// 	packssdw	%xmm0, %xmm0
 // 	movsd	%xmm0, 64(%rsi)
 // 	movups	64(%rdi), %xmm0
-// 	movups	80(%rdi), %xmm1
 // 	cvttps2dq	%xmm0, %xmm0
+// 	pslld	$16, %xmm0
+// 	psrad	$16, %xmm0
+// 	packssdw	%xmm0, %xmm0
+// 	psllw	$8, %xmm0
+// 	psraw	$8, %xmm0
+// 	packsswb	%xmm0, %xmm0
+// 	movups	80(%rdi), %xmm1
 // 	cvttps2dq	%xmm1, %xmm1
-// 	movups	.Lconst.conversions.v128.8080808080808080808080800c080400(%rip), %xmm2
-// 	pshufb	%xmm2, %xmm0
-// 	pshufb	%xmm2, %xmm1
+// 	pslld	$16, %xmm1
+// 	psrad	$16, %xmm1
+// 	packssdw	%xmm1, %xmm1
+// 	psllw	$8, %xmm1
+// 	psraw	$8, %xmm1
+// 	packsswb	%xmm1, %xmm1
 // 	punpckldq	%xmm1, %xmm0
 // 	movsd	%xmm0, 72(%rsi)
 // 	retq
-// .section	.rodata
-// .Lconst.conversions.v128.8080808080808080808080800c080400:
-// 	.quad	9259542121319760896
-// 	.quad	9259542123273814144
-// .section	.rodata
-// .Lconst.conversions.v128.80808080808080800d0c090805040100:
-// 	.quad	940136352262127872
-// 	.quad	9259542123273814144
 // ```
 func @abs_lanes {
   attributes nounwind "target-cpu"="core2"
