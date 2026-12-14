@@ -476,7 +476,14 @@ impl Selector<'_> {
             };
             // A narrow argument's upper bits are unspecified by the ABI, and so are those above a
             // `half` in its XMM register.
-            let opcode = match ty {
+            let scalar = match ty {
+                // One lane, passed as the scalar.
+                LlvmType::Vector {
+                    count: 1, element, ..
+                } => element,
+                ty => ty,
+            };
+            let opcode = match scalar {
                 LlvmType::Float | LlvmType::Half | LlvmType::BFloat => MOVSSmr,
                 LlvmType::Double => MOVSDmr,
                 LlvmType::X86Fp80 | LlvmType::Vector { .. } => {

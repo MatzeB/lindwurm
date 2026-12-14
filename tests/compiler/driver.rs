@@ -989,3 +989,65 @@ fn data_names_the_blocks_of_stripped_definitions() {
         assert!(asm.contains(label), "{asm}");
     }
 }
+
+#[test]
+fn a_vector_of_one_float_takes_the_stack_slot_of_its_scalar() {
+    let llvm = r#"
+target triple = "x86_64-unknown-linux-gnu"
+define double @f(double %a, double %b, double %c, double %d, double %e, double %f, double %g,
+                 double %h, <1 x float> %v, <1 x double> %w, double %z) {
+  ret double %z
+}
+"#;
+    let asm = driver::compile_llvm(llvm, &Options::default())
+        .unwrap()
+        .into_utf8()
+        .unwrap();
+    assert!(asm.contains("24(%rsp), %xmm0"), "{asm}");
+}
+
+#[test]
+fn avx_without_avx2_adds_integers_in_xmm_registers() {
+    let llvm = r#"
+target triple = "x86_64-unknown-linux-gnu"
+define <8 x i32> @f(<8 x i32> %a, <8 x i32> %b) "target-features"="+avx" {
+  %s = add <8 x i32> %a, %b
+  ret <8 x i32> %s
+}
+"#;
+    let asm = driver::compile_llvm(llvm, &Options::default())
+        .unwrap()
+        .into_utf8()
+        .unwrap();
+    assert_eq!(asm.matches("vpaddd").count(), 2, "{asm}");
+    for line in asm.lines().filter(|line| line.contains("vpaddd")) {
+        assert!(!line.contains("%ymm"), "{asm}");
+    }
+}
+
+#[test]
+fn no_call_of_a_target_intrinsic_is_split() {
+    // A byte shift has no 512-bit form and VPERMB no narrower one for 64 lanes: the call stays
+    // whole and the shift works on halves.
+    let llvm = r#"
+target triple = "x86_64-unknown-linux-gnu"
+declare <64 x i8> @llvm.x86.avx512.permvar.qi.512(<64 x i8>, <64 x i8>)
+define void @f(ptr %p, ptr %q) "target-features"="+avx512vbmi,+avx512vl" {
+  %a = load <64 x i8>, ptr %p
+  %n = and <64 x i8> %a, splat (i8 7)
+  %s = shl <64 x i8> %a, %n
+  %r = call <64 x i8> @llvm.x86.avx512.permvar.qi.512(<64 x i8> %s, <64 x i8> %a)
+  store <64 x i8> %r, ptr %q
+  ret void
+}
+"#;
+    let asm = driver::compile_llvm(llvm, &Options::default())
+        .unwrap()
+        .into_utf8()
+        .unwrap();
+    let calls: Vec<_> = asm.lines().filter(|l| l.contains("vpermb")).collect();
+    assert!(
+        matches!(calls[..], [call] if call.contains("%zmm")),
+        "{asm}"
+    );
+}

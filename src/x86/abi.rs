@@ -304,8 +304,9 @@ pub fn is_vector_register(name: &str) -> bool {
 
 /// Reject a vector of one integer or pointer lane. LLVM passes and returns it as that scalar, in an
 /// integer register; its value is in an XMM register here, and the boundary does not move it yet. One
-/// floating-point lane is in an XMM register either way.
-fn check_lanes(ty: &LlvmType) -> Result<(), String> {
+/// floating-point lane is in an XMM register either way. The lanes of a vector of i8 or i16 below 64
+/// bits go in an integer register each if their number is no power of two.
+pub fn check_boundary_lanes(ty: &LlvmType) -> Result<(), String> {
     match ty {
         LlvmType::Vector {
             count: 1,
@@ -314,6 +315,17 @@ fn check_lanes(ty: &LlvmType) -> Result<(), String> {
         } if matches!(**element, LlvmType::Integer(_) | LlvmType::Pointer { .. }) => Err(format!(
             "Unsupported vector argument or result {ty:?} of one lane: LLVM passes the scalar"
         )),
+        LlvmType::Vector {
+            count,
+            scalable: false,
+            element,
+        } if matches!(**element, LlvmType::Integer(bits @ (8 | 16)) if u64::from(bits) * count < 64)
+            && !count.is_power_of_two() =>
+        {
+            Err(format!(
+                "Unsupported vector argument or result {ty}: LLVM passes each lane as a scalar"
+            ))
+        }
         _ => Ok(()),
     }
 }
@@ -348,7 +360,7 @@ fn return_registers(
         .map(|ty| promoted_mask(ty).unwrap_or_else(|| ty.clone()))
         .collect();
     for ty in &types {
-        check_lanes(ty)?;
+        check_boundary_lanes(ty)?;
     }
     if let [ty] = types.as_slice()
         && let Some(wide) = wide_vector(ty, vector_bits)?
@@ -464,7 +476,7 @@ pub fn decide_calling_conv_full(
         // `x86/vector_legalize.rs`).
         let promoted = promoted_mask(parameter);
         for member in aggregate_members(promoted.as_ref().unwrap_or(parameter))? {
-            check_lanes(&member)?;
+            check_boundary_lanes(&member)?;
             match member {
                 LlvmType::Half | LlvmType::BFloat | LlvmType::Float | LlvmType::Double => {
                     if fp < 8 {
@@ -551,6 +563,12 @@ pub fn decide_calling_conv_full(
                     if fp >= 8 {
                         if wide.is_some() {
                             return Err("Unsupported vector argument of 32 bytes or more on the stack: it needs an area aligned to its size".into());
+                        }
+                        if matches!(vector, LlvmType::Vector { count: 1, .. }) {
+                            // One floating-point lane, passed as the scalar.
+                            locations.push(Location::Stack(stack));
+                            stack += 8;
+                            continue;
                         }
                         // A 16-byte slot of its own alignment.
                         stack = (stack + 15) & -16;

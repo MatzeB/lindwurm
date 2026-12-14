@@ -295,6 +295,8 @@ fn boundary_type(
         if size > 128 || legal_bits(size as u32, false, false) || *count == 1 {
             return Ok(None);
         }
+        // A call is planned by the types of its operands, widened by then.
+        super::abi::check_boundary_lanes(&ty)?;
         return Ok(Some(LlvmType::Vector {
             count: u64::from(128 / bits),
             scalable: false,

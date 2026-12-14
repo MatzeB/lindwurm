@@ -230,6 +230,13 @@ impl Selector<'_> {
 
     /// An argument of `ty` loaded from its incoming stack slot at the entry.
     pub fn incoming_stack_value(&mut self, location: i64, ty: &LlvmType) -> Result<ValueId> {
+        let ty = match ty {
+            // Passed as the scalar.
+            LlvmType::Vector {
+                count: 1, element, ..
+            } => element,
+            ty => ty,
+        };
         let wide = matches!(ty, LlvmType::X86Fp80 | LlvmType::Vector { .. });
         let size = if wide { 16 } else { 8 };
         let slot = self.incoming_slot(location, size, size);

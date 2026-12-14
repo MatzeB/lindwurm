@@ -1,8 +1,8 @@
 //! Errors Python raises from code whose Rust counterpart has no error path
 //! (`llparse::raise`): the drivers report them and exit with status 1, without a panic.
 //!
-//! A vector of `fp128` lanes reaches `element_bits` in the vector legalization, where Python
-//! raises `ValueError("Unsupported X86 vector element type: fp128")`. (`half` lanes no longer do:
+//! A vector of `ppc_fp128` lanes reaches `element_bits` in the vector legalization, where Python
+//! raises `ValueError("Unsupported X86 vector element type: ppc_fp128")`. (`half` lanes no longer do:
 //! `isel/half_promotion.rs` converts them, with F16C or lane by lane.)
 //!
 //! An `inalloca` or `swifterror` allocation of a dynamic size or an over-alignment reaches the
@@ -13,23 +13,23 @@ use std::process::Command;
 
 use llparse::driver::{self, Options};
 
-const MESSAGE: &str = "Unsupported X86 vector element type: fp128";
+const MESSAGE: &str = "Unsupported X86 vector element type: ppc_fp128";
 
-/// A copy and a sum of `fp128` vectors in memory.
+/// A copy and a sum of `ppc_fp128` vectors in memory.
 fn inputs() -> [&'static str; 2] {
     [
         "target triple = \"x86_64-unknown-linux-gnu\"\n\
          define void @copy(ptr %p, ptr %q) {\n  \
-         %x = load <4 x fp128>, ptr %p\n  store <4 x fp128> %x, ptr %q\n  ret void\n}\n",
+         %x = load <4 x ppc_fp128>, ptr %p\n  store <4 x ppc_fp128> %x, ptr %q\n  ret void\n}\n",
         "target triple = \"x86_64-unknown-linux-gnu\"\n\
          define void @sum(ptr %p, ptr %q) {\n  \
-         %x = load <2 x fp128>, ptr %p\n  %y = fadd <2 x fp128> %x, %x\n  \
-         store <2 x fp128> %y, ptr %q\n  ret void\n}\n",
+         %x = load <2 x ppc_fp128>, ptr %p\n  %y = fadd <2 x ppc_fp128> %x, %x\n  \
+         store <2 x ppc_fp128> %y, ptr %q\n  ret void\n}\n",
     ]
 }
 
 #[test]
-fn fp128_vectors_are_an_error_of_the_driver() {
+fn ppc_fp128_vectors_are_an_error_of_the_driver() {
     for input in inputs() {
         let error = driver::compile_llvm(input, &Options::default()).unwrap_err();
         assert_eq!(error.to_string(), MESSAGE);
@@ -37,11 +37,11 @@ fn fp128_vectors_are_an_error_of_the_driver() {
 }
 
 #[test]
-fn fp128_vectors_exit_with_a_diagnostic() {
+fn ppc_fp128_vectors_exit_with_a_diagnostic() {
     let directory = std::env::temp_dir().join(format!("raised_errors_{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     for (index, input) in inputs().iter().enumerate() {
-        let path: PathBuf = directory.join(format!("fp128_{index}.ll"));
+        let path: PathBuf = directory.join(format!("ppc_fp128_{index}.ll"));
         std::fs::write(&path, input).unwrap();
         for (tool, binary) in [
             ("cg_test", env!("CARGO_BIN_EXE_cg_test")),
