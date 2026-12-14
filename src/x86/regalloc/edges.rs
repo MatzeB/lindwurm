@@ -580,6 +580,11 @@ pub fn reconcile_edge(
             if Some(slot) == r.read_slot(transfer.source) {
                 continue;
             }
+            if is_rematerializable(r.env.cx, transfer.source)
+                && hooks::spill_constant(r.env.cx, r.env.function, at, transfer.source, slot)
+            {
+                continue;
+            }
             let scratch = r.scratch_register(&transfer);
             let loaded = r.restore(transfer.source, scratch);
             emit_store(r.env, at, loaded, transfer.target);

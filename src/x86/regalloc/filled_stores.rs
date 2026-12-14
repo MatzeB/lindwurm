@@ -12,7 +12,8 @@
 //! reload what its slot holds, a block argument what its edges pass when they all pass the same,
 //! and so does a slot at the top of a block. Two of those in one block that receive the same on
 //! every edge hold the same. A slot nothing has stored to yet holds something of its own, and so
-//! does everything else, an uncommitted `arbitrary` included.
+//! does everything else, an uncommitted `arbitrary` included. An immediate is known by its number,
+//! apart from any register that holds the same.
 //!
 //! The numbering is optimistic (Simpson's RPO algorithm): an edge not visited yet does not speak
 //! against the others, and the walk repeats until nothing changes.
@@ -44,6 +45,13 @@ pub enum Transfer {
         operand: usize,
         bits: Option<u32>,
     },
+    /// Store `constant`, an immediate, into the spill slot: its low `bits` bits, or the contents of
+    /// a whole register, as an unsigned number.
+    SlotConstant {
+        slot: SlotId,
+        constant: u64,
+        bits: Option<u32>,
+    },
     /// Result `result` receives the contents of the spill slot.
     SlotLoad {
         slot: SlotId,
@@ -63,6 +71,7 @@ const SPARE_WALKS: usize = 16;
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Key {
     Value(ValueId),
+    Constant(u64),
     /// What a slot holds before any store.
     Initial(SlotId),
     /// What a slot holds where its reaching stores meet, and the edges do not say: the index of
@@ -279,8 +288,16 @@ impl Numbering<'_> {
                         let number = self.low(number, *bits);
                         self.assign(cx.operation(operation).results()[*result], number);
                     }
-                    Transfer::SlotStore { operand, bits, .. } => {
-                        let number = self.number(operand_value(cx, operation, *operand));
+                    Transfer::SlotStore { bits, .. } | Transfer::SlotConstant { bits, .. } => {
+                        let number = match transfer {
+                            Transfer::SlotConstant { constant, .. } => {
+                                self.intern(Key::Constant(*constant))
+                            }
+                            Transfer::SlotStore { operand, .. } => {
+                                self.number(operand_value(cx, operation, *operand))
+                            }
+                            _ => unreachable!("a store"),
+                        };
                         let number = self.low(number, *bits);
                         let before = self.slot_number(slots.reaching[&operation]);
                         self.before.insert(operation, before);
@@ -321,13 +338,15 @@ fn candidates(
 ) -> (Events, HashSet<SlotId>) {
     let mut events: Events = HashMap::default();
     let mut stores: HashMap<SlotId, usize> = HashMap::default();
-    let mut widths: HashMap<SlotId, (Option<u32>, usize)> = HashMap::default();
+    let mut widths: HashMap<SlotId, Option<u32>> = HashMap::default();
+    let mut sizes: HashMap<SlotId, usize> = HashMap::default();
     let mut mixed: HashSet<SlotId> = HashSet::default();
     for &block in function.blocks(cx) {
         for &operation in cx.block(block).operations() {
             let Some(transfer) = classify(cx, operation) else {
                 continue;
             };
+            // An immediate is in no register.
             let (slot, value, bits) = match &transfer {
                 Transfer::Move { .. } => {
                     events.entry(block).or_default().push((operation, transfer));
@@ -339,14 +358,23 @@ fn candidates(
                     bits,
                 } => {
                     *stores.entry(*slot).or_default() += 1;
-                    (*slot, operand_value(cx, operation, *operand), *bits)
+                    (*slot, Some(operand_value(cx, operation, *operand)), *bits)
+                }
+                Transfer::SlotConstant { slot, bits, .. } => {
+                    *stores.entry(*slot).or_default() += 1;
+                    (*slot, None, *bits)
                 }
                 Transfer::SlotLoad { slot, result, bits } => {
-                    (*slot, cx.operation(operation).results()[*result], *bits)
+                    let value = cx.operation(operation).results()[*result];
+                    (*slot, Some(value), *bits)
                 }
             };
-            let width = (bits, units(cx, value));
-            if *widths.entry(slot).or_insert(width) != width {
+            if *widths.entry(slot).or_insert(bits) != bits {
+                mixed.insert(slot);
+            }
+            if let Some(size) = value.map(|value| units(cx, value))
+                && *sizes.entry(slot).or_insert(size) != size
+            {
                 mixed.insert(slot);
             }
             events.entry(block).or_default().push((operation, transfer));
@@ -479,7 +507,9 @@ fn slot_sources(
         for (operation, transfer) in events.get(&block).map_or(&[][..], |e| e) {
             let (slot, store) = match transfer {
                 Transfer::Move { .. } => continue,
-                Transfer::SlotStore { slot, .. } => (*slot, true),
+                Transfer::SlotStore { slot, .. } | Transfer::SlotConstant { slot, .. } => {
+                    (*slot, true)
+                }
                 Transfer::SlotLoad { slot, .. } => (*slot, false),
             };
             let number = *numbers.entry(slot).or_insert_with(|| {
@@ -583,7 +613,7 @@ pub fn remove_filled_stores(
                     let results = cx.operation(operation).results();
                     tracked.extend(pairs.iter().map(|&(_, result)| results[result]));
                 }
-                Transfer::SlotStore { slot, .. } => {
+                Transfer::SlotStore { slot, .. } | Transfer::SlotConstant { slot, .. } => {
                     if !candidates.contains(slot) {
                         continue;
                     }
@@ -657,21 +687,25 @@ pub fn remove_filled_stores(
             "numbering does not settle"
         );
     }
-    let mut filled: Vec<(OperationId, usize)> = Vec::new();
+    let mut filled: Vec<(OperationId, Option<usize>)> = Vec::new();
     for &block in &blocks {
         for (operation, transfer) in events.get(&block).map_or(&[][..], |e| e) {
-            let Transfer::SlotStore { operand, .. } = transfer else {
-                continue;
+            let operand = match transfer {
+                Transfer::SlotStore { operand, .. } => Some(*operand),
+                Transfer::SlotConstant { .. } => None,
+                _ => continue,
             };
             let held = numbering.before[operation];
             if held != TOP && held == numbering.written[operation] {
-                filled.push((*operation, *operand));
+                filled.push((*operation, operand));
             }
         }
     }
     let mut removed = 0;
     for (operation, operand) in filled {
-        if is_arbitrary_instance(cx, operand_value(cx, operation, operand)) {
+        if operand
+            .is_some_and(|operand| is_arbitrary_instance(cx, operand_value(cx, operation, operand)))
+        {
             continue;
         }
         let state = cx
@@ -761,6 +795,33 @@ func @f scheduled registers_assigned {{
         );
         assert_eq!(count, 1);
         assert_eq!(stores, ["x", "y"]);
+    }
+
+    #[test]
+    fn a_constant_goes_when_every_path_stored_the_same_number() {
+        for (right, gone) in [(7, 2), (8, 0)] {
+            let (count, _) = removed(&format!(
+                "    %4:state = x.MOV64mi32 [stack, 7] %3:state
+    %5:x.eflags = x.TEST64rr %y:x.gr64, %y:x.gr64
+    x.JCC_1 [$x.not_equal] %5:x.eflags
+    > ^left %0
+    > ^right %0
+  ^left(%6:state):
+    x.JMP_1
+    > ^join %6
+  ^right(%7:state):
+    %11:state = x.MOV64mi32 [stack, {right}] %3:state
+    x.JMP_1
+    > ^join %7
+  ^join(%8:state):
+    %12:state = x.MOV64mi32 [stack, 7] %3:state
+    %13:state, %r:x.gr64[x.rax] = x.MOV64rm [stack] %3:state
+    x.RET64 %8:state
+    > ^exit %8, %r
+"
+            ));
+            assert_eq!(count, gone);
+        }
     }
 
     #[test]

@@ -1750,6 +1750,70 @@ fn spill_slot(
 /// What an instruction the allocator inserted does with values: the copies, swaps, spills and
 /// reloads made above, also in the VEX forms `use_vex_moves` gives them (Python
 /// `classify_transfer`). A store into or a load from a slot is one only for a slot of `slots`.
+/// The contents of the whole register, as an unsigned number, that an instruction without
+/// register operands sets to an integer; None for other operations.
+fn register_constant(cx: &Context, operation: OperationId) -> Option<u64> {
+    let opcode = opcode_of(cx, operation)?;
+    let constant = match flag_clobbering_constant(opcode) {
+        Some(constant) => constant,
+        None if matches!(opcode, MOV32ri | MOV64ri32 | MOV64ri) => {
+            // A symbol's address is no number yet.
+            let Some(PropValue::Int(constant)) = property(cx, operation, "src") else {
+                return None;
+            };
+            *constant
+        }
+        None => return None,
+    };
+    Some(if matches!(opcode, MOV64ri32 | MOV64ri) {
+        constant as u64
+    } else {
+        u64::from(constant as u32)
+    })
+}
+
+/// Store the constant `value` to the frame as an immediate, where an instruction has room for it:
+/// one of 32 bits, sign-extended for a slot of 8 bytes. False, and no change, for anything else.
+pub fn spill_constant(
+    cx: &mut Context,
+    function: &MIFunction,
+    before: OperationId,
+    value: ValueId,
+    slot: SlotId,
+) -> bool {
+    let defining = owner_of(cx, value).expect("a value an operation defines");
+    let Some(constant) = register_constant(cx, defining) else {
+        return false;
+    };
+    let (opcode, source) = match function.stack_objects[slot.0].size_bytes {
+        4 => (MOV32mi, constant as i32),
+        8 => match i32::try_from(constant as i64) {
+            Ok(source) => (MOV64mi32, source),
+            Err(_) => return false,
+        },
+        _ => return false,
+    };
+    let frame_state = frame_setup(cx, function);
+    let block = block_of(cx, before);
+    MachineBuilder::new(opcode, block)
+        .before(before)
+        .state(Input::Now(frame_state))
+        .imm("src", i128::from(source))
+        .address(
+            "dst",
+            Address {
+                constant: Some(slot_address(function, slot)),
+                scale: 1,
+                ..Address::default()
+            },
+        )
+        // The main state operand already names the frame-ready state.
+        .without_frame_state()
+        .build(cx)
+        .expect("a store of an immediate");
+    true
+}
+
 pub fn classify_transfer(
     cx: &Context,
     operation: OperationId,
@@ -1806,6 +1870,22 @@ pub fn classify_transfer(
             slot,
             operand: register_operand(opcode, "src"),
             bits,
+        });
+    }
+    if matches!(opcode, MOV32mi | MOV64mi32) {
+        let slot = spill_slot(cx, operation, "dst", slots)?;
+        let Some(PropValue::Int(constant)) = property(cx, operation, "src") else {
+            return None;
+        };
+        let narrow = opcode == MOV32mi;
+        return Some(Transfer::SlotConstant {
+            slot,
+            constant: if narrow {
+                u64::from(*constant as u32)
+            } else {
+                *constant as u64
+            },
+            bits: narrow.then_some(32),
         });
     }
     if opcode == MOV32rm
