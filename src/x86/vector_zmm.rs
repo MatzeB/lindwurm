@@ -3,6 +3,7 @@
 //! `x86/isel/vector_legalize.py`).
 use super::features::{FeatureBWI, FeatureDQI, Features};
 use super::integer_multiply::{narrow_word_intrinsic, pmadd_lanes};
+use super::select::gather::{gather_wide_index, gather_zmm_legal};
 use super::vector_actions::{
     DIVISIONS, X86VectorLegalization, mask_compare, native_intrinsic, splat_divisor,
 };
@@ -185,7 +186,10 @@ pub(super) fn zmm_operation(
         .map(|ty| element_bits(&ty));
     let has_bw = features.contains(FeatureBWI);
     if name == GenericOp::Gather {
-        return crate::x86::select::gather::gather_zmm_legal(cx.context, operation, features);
+        // A YMM register of data does not ask for ZMM ones by itself: only a graph that needs
+        // them anyway takes it (`component_policy()`).
+        return gather_zmm_legal(cx.context, operation, features)
+            && !gather_wide_index(cx.context, operation);
     }
     if name == GenericOp::Scatter {
         return true;
@@ -418,6 +422,8 @@ impl X86VectorLegalization {
                 if !(zmm_operation(cx, operation, &self.features)
                     || required
                         && (super::vector_ymm::abi_boundary(cx, operation)
+                            || (cx.context.opcode(operation) == GenericOp::Gather.id()
+                                && gather_zmm_legal(cx.context, operation, &self.features))
                             // Only the sign extensions are rewritten. They materialize their
                             // masks with chunk-local compares.
                             || super::vector_actions::mask_compare(

@@ -578,6 +578,18 @@ pub fn gather_zmm_legal(
     }
 }
 
+/// Whether only the indices of a gather fill a ZMM register: those of qwords for dword data, which
+/// two gathers of half of them serve too.
+pub fn gather_wide_index(cx: &crate::mir::Context, operation: OperationId) -> bool {
+    let ty = matchers::value_type(cx, matchers::result_value(cx, operation));
+    let index = matchers::value_type(cx, matchers::data_inputs(cx, operation)[1]);
+    let (LlvmType::Vector { element, .. }, LlvmType::Vector { element: index, .. }) = (&ty, &index)
+    else {
+        return false;
+    };
+    **index == LlvmType::Integer(64) && matches!(**element, LlvmType::Integer(32) | LlvmType::Float)
+}
+
 /// The gather instruction (Python's `_FORMS`) by lane bits (64, else 32), whether the lanes are
 /// floating point, whether the indices are dwords (else qwords) and whether it is the Y form.
 fn gather_form(lane_bits: u32, floating: bool, dword_indices: bool, ymm: bool) -> Opcode {
