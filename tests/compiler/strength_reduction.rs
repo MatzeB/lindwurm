@@ -1,6 +1,6 @@
 //! Strength reduction on loops it once failed on, against Python's assembly.
 
-use llparse::driver::{self, Options};
+use llparse::driver::{self, Options, Selection};
 
 /// The instructions and labels of `@f`.
 fn code(input: &str) -> Vec<String> {
@@ -82,4 +82,65 @@ loop:
 declare i32 @llvm.smin.i32(i32, i32)
 ";
     assert!(code(input).contains(&"movw $0, (%rax,%rdx,2)".to_string()));
+}
+
+/// The inner loop's count after the loop is computed from the outer loop's counter, which Python
+/// reuses although its update has wrap flags, and takes those off; a second counter of the same
+/// values is what a refusal makes.
+#[test]
+fn an_exit_value_from_a_flagged_counter_around_the_loop() {
+    let input = "target triple = \"x86_64-unknown-linux-gnu\"
+define i64 @f(ptr %p, i64 %n) {
+entry:
+  br label %outer
+outer:
+  %offset = phi i64 [ 24, %entry ], [ %offset.next, %latch ]
+  %row = phi i64 [ 0, %entry ], [ %row.next, %latch ]
+  %sum = phi i64 [ 0, %entry ], [ %sum.next, %latch ]
+  %end = getelementptr i8, ptr %p, i64 %offset
+  %count = udiv exact i64 %offset, 24
+  %extra = and i64 %n, 7
+  br label %inner
+inner:
+  %left = phi i64 [ %count, %outer ], [ %left.next, %inner ]
+  %at = phi ptr [ %end, %outer ], [ %before, %inner ]
+  %i = phi i64 [ 0, %outer ], [ %i.next, %inner ]
+  %before = getelementptr i8, ptr %at, i64 -24
+  %v = load i64, ptr %before
+  store i64 %v, ptr %at
+  %left.next = add nsw i64 %left, -1
+  %i.next = add i64 %i, 1
+  %done = icmp eq i64 %i.next, %extra
+  br i1 %done, label %latch, label %inner
+latch:
+  %left.out = phi i64 [ %left.next, %inner ]
+  %sum.next = add i64 %sum, %left.out
+  %row.next = add i64 %row, 1
+  %offset.next = add nuw nsw i64 %offset, 24
+  %last = icmp eq i64 %offset.next, 384
+  br i1 %last, label %exit, label %outer
+exit:
+  ret i64 %sum.next
+}
+";
+    let options = Options {
+        selection: Selection {
+            stop_after: Some("x86.strength_reduction.x86_strength_reduce".into()),
+            ..Selection::default()
+        },
+        ..Options::default()
+    };
+    let reduced = driver::compile_llvm(input, &options)
+        .unwrap()
+        .into_utf8()
+        .unwrap();
+    assert_eq!(reduced.matches("[ 24, %entry ]").count(), 1, "{reduced}");
+    assert!(
+        reduced.contains("%lsr.udiv = udiv i64 %offset, 24"),
+        "{reduced}"
+    );
+    assert!(
+        reduced.contains("%offset.next = add i64 %offset, 24"),
+        "{reduced}"
+    );
 }

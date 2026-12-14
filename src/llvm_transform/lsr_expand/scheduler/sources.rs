@@ -41,10 +41,15 @@ impl ExpressionExpander<'_, '_, '_> {
         }
         Ok(source)
     }
+    /// Let the expansions from here on reuse counters whose updates carry wrap flags: the caller
+    /// clears those with [`Self::drop_reused_wrap_flags`] once they all succeeded.
+    pub(crate) fn reuse_flagged_counters(&mut self) {
+        self.flagged_reuse = true;
+    }
     /// Python reuses a header counter whose update merely carries `nsw` or
     /// `nuw` and clears the flags: the reused counter wraps like the
     /// recurrence it computes. Do that once the whole expansion succeeded.
-    pub(super) fn drop_reused_wrap_flags(
+    pub(crate) fn drop_reused_wrap_flags(
         &mut self,
     ) -> Result<Vec<(ValueId, ValueId)>, ExpansionError> {
         let reused = std::mem::take(&mut *self.reused.borrow_mut());

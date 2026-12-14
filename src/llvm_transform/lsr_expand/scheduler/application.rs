@@ -761,7 +761,7 @@ impl ExpressionExpander<'_, '_, '_> {
     ) -> Result<ApplicationReport, ApplicationError> {
         self.shared_poison = self.shared_poison(plan)?;
         let mark = self.emitter.inserted.len();
-        self.flagged_reuse = true;
+        self.reuse_flagged_counters();
         // The operands replaced so far, for a later failure to restore.
         let mut replaced: Vec<(OperandId, ValueId)> = Vec::new();
         let result = (|| {

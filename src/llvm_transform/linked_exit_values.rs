@@ -418,6 +418,7 @@ pub fn rewrite_lsr_exit_values(
     }
     let inputs = ExpansionInputs::capture_for_loop(analysis.into_inner(), header)?;
     let mut expander = ExpressionExpander::new(module, function, layout, &inputs)?;
+    expander.reuse_flagged_counters();
     let expanded = (|| -> Result<Vec<_>, ExpansionError> {
         let mut assignments = vec![];
         for plan in &plans {
@@ -431,6 +432,8 @@ pub fn rewrite_lsr_exit_values(
                 )?,
             ));
         }
+        // The value may start from the counter of a loop around this one.
+        expander.drop_reused_wrap_flags()?;
         Ok(assignments)
     })();
     let inserted = expander.into_inserted();
