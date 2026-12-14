@@ -291,6 +291,21 @@ except where noted.
 - A packed reduction for `llvm.vector.reduce.fmin/fmax`. These currently
   reduce lane by lane using the scalar minimum/maximum-number lowering.
 
+The calls of 256 and 512 bits among them, each refused at every width of the
+graph around it, without their prefix `llvm.x86.avx512.`:
+
+`dbpsadbw.{256,512}`, `fpclass.pd.{256,512}`, `fpclass.ps.{256,512}`,
+`mask.fixupimm.pd.{256,512}`, `mask.fixupimm.ps.{256,512}`,
+`mask.getexp.pd.256`, `mask.getexp.ps.256`, `mask.getmant.pd.256`,
+`mask.getmant.ps.256`, `mask.range.pd.{256,512}`, `mask.range.ps.{256,512}`,
+`mask.reduce.pd.{256,512}`, `mask.reduce.ps.{256,512}`,
+`mask.rndscale.pd.256`, `mask.rndscale.ps.256`, `mask.scalef.pd.256`,
+`mask.scalef.ps.256`, `mask.vcvtps2ph.256`, `maskz.fixupimm.pd.{256,512}`,
+`maskz.fixupimm.ps.{256,512}`, `pmulhu.w.512`, `pmulh.w.512`,
+`psllv.w.{256,512}`, `psrai.q.256`, `psra.q.256`, `psrav.q.{256,512}`,
+`psrav.w.{256,512}`, `psrlv.w.{256,512}`, `vfmaddsub.pd.512`,
+`vfmaddsub.ps.512`.
+
 ## Design for new support
 
 ### Name, types and forms
