@@ -378,9 +378,10 @@ fn single_store_slots(
             }
         }
     }
-    let mut candidates: Vec<(usize, usize)> = writes
-        .into_iter()
-        .filter_map(|(slot, index)| index.map(|index| (slot, index)))
+    // Per slot its store, for those still in question.
+    let mut candidates: HashMap<usize, usize> = writes
+        .iter()
+        .filter_map(|&(slot, index)| index.map(|index| (slot, index)))
         .collect();
     if candidates.is_empty() {
         return Vec::new();
@@ -392,13 +393,12 @@ fn single_store_slots(
         |b| cx.successors_iter(b),
     );
     for (index, access) in accesses.iter().enumerate() {
-        let Some(at) = candidates.iter().position(|&(slot, _)| slot == access.slot) else {
-            continue;
-        };
         if !access.reads {
             continue;
         }
-        let store_index = candidates[at].1;
+        let Some(&store_index) = candidates.get(&access.slot) else {
+            continue;
+        };
         let store = block_of(cx, accesses[store_index].operation);
         let reader = block_of(cx, access.operation);
         if (store == reader && store_index >= index)
@@ -406,12 +406,12 @@ fn single_store_slots(
             || !dominators.is_reachable(reader)
             || !dominators.dominates(store, reader)
         {
-            candidates.remove(at);
+            candidates.remove(&access.slot);
         }
     }
-    candidates
-        .into_iter()
-        .map(|(slot, index)| (slot, accesses[index].operation))
+    writes
+        .iter()
+        .filter_map(|(slot, _)| Some((*slot, accesses[*candidates.get(slot)?].operation)))
         .collect()
 }
 
@@ -465,18 +465,18 @@ fn reconstruct_stack_contents(
         0
     };
     let limit = budget.unwrap_or(STACK_SSA_BUDGET);
-    let mut definitions: Vec<(usize, crate::ir::ValueId)> = Vec::new();
+    let mut definitions: HashMap<usize, crate::ir::ValueId> = HashMap::default();
     if indices.len() * boundaries > limit {
         for (slot, operation) in single_store_slots(cx, function, accesses) {
             let ty = contents_type(function, slot);
-            definitions.push((slot, cx.add_result(operation, ty)));
+            definitions.insert(slot, cx.add_result(operation, ty));
         }
     }
     let build_phis = (indices.len() - definitions.len()) * boundaries <= limit;
     // The accesses that are left to contents SSA, per object (by its number), in order.
     let mut modeled: Vec<Vec<&StackAccess>> = vec![Vec::new(); indices.len()];
     for access in accesses {
-        if let Some(&(_, definition)) = definitions.iter().find(|(slot, _)| *slot == access.slot) {
+        if let Some(&definition) = definitions.get(&access.slot) {
             if access.reads {
                 let ty = contents_type(function, access.slot);
                 add_mi_operand(cx, access.operation, Some(definition), Some(ty));
@@ -485,9 +485,26 @@ fn reconstruct_stack_contents(
             modeled[numbers[&access.slot]].push(access);
         }
     }
+    // A single store that supplies every read needs no walk over the blocks between them.
+    let single: HashMap<usize, OperationId> = if build_phis {
+        single_store_slots(cx, function, accesses)
+            .into_iter()
+            .collect()
+    } else {
+        HashMap::default()
+    };
     for (&slot, accessed) in indices.iter().zip(&modeled) {
-        if !accessed.is_empty() {
-            construct_contents(cx, &contents_type(function, slot), accessed);
+        if accessed.is_empty() {
+            continue;
+        }
+        let ty = contents_type(function, slot);
+        let Some(&operation) = single.get(&slot) else {
+            construct_contents(cx, &ty, accessed);
+            continue;
+        };
+        let contents = cx.add_result(operation, ty.clone());
+        for access in accessed.iter().filter(|access| access.reads) {
+            add_mi_operand(cx, access.operation, Some(contents), Some(ty.clone()));
         }
     }
     if build_phis {
@@ -495,7 +512,7 @@ fn reconstruct_stack_contents(
             function.stack_objects[slot].model = StackModel::ContentsSSA;
         }
     } else {
-        for &(slot, _) in &definitions {
+        for &slot in definitions.keys() {
             function.stack_objects[slot].model = StackModel::ContentsSSA;
         }
     }
