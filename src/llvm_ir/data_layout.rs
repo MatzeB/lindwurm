@@ -227,9 +227,12 @@ impl Eq for NamedBodies {}
 /// (`Module::named_types_stamp`): layouts are made per function and stage, and each copied them.
 type ModuleTypeMaps = (Arc<NamedBodies>, Arc<HashMap<NamedTypeId, TypeName>>);
 
+/// The known structs of a module, by `Module::named_types_stamp`, and a target layout.
+type ModuleStructs = ((u64, u64), DataLayout, KnownStructs);
+
 std::thread_local! {
-    /// The known structs of the last module and target layout.
-    static MODULE_STRUCTS: std::cell::RefCell<Option<((u64, u64), DataLayout, KnownStructs)>> =
+    /// Those of the last module and target layout.
+    static MODULE_STRUCTS: std::cell::RefCell<Option<ModuleStructs>> =
         const { std::cell::RefCell::new(None) };
     static MODULE_TYPE_MAPS: std::cell::RefCell<Option<((u64, u64), ModuleTypeMaps)>> =
         const { std::cell::RefCell::new(None) };
