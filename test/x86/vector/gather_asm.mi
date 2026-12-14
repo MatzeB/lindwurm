@@ -532,31 +532,25 @@ func @strided_where {
 // 	vmovups	(%rdx), %ymm0
 // 	vmovups	(%rsi), %ymm1
 // 	vmovups	32(%rsi), %ymm2
-// 	vxorps	.Lconst.strided_where.v256.8000000080000000800000008000000080000000800000008000000080000000(%rip), %ymm0, %ymm3
-// 	vpcmpgtd	.Lconst.strided_where.v256.8000006480000064800000648000006480000064800000648000006480000064(%rip), %ymm3, %ymm3
-// 	vextracti128	$0, %ymm0, %xmm4
-// 	vextracti128	$0, %ymm3, %xmm5
-// 	vpgatherqd	%xmm5, (%rdi,%ymm1,4), %xmm4
-// 	vextracti128	$1, %ymm0, %xmm0
+// 	vpmaxud	.Lconst.strided_where.v256.0000006500000065000000650000006500000065000000650000006500000065(%rip), %ymm0, %ymm3
+// 	vpcmpeqd	%ymm0, %ymm3, %ymm3
+// 	vextracti128	$0, %ymm3, %xmm4
+// 	vextracti128	$0, %ymm0, %xmm5
+// 	vpgatherqd	%xmm4, (%rdi,%ymm1,4), %xmm5
 // 	vextracti128	$1, %ymm3, %xmm1
+// 	vextracti128	$1, %ymm0, %xmm0
 // 	vpgatherqd	%xmm1, (%rdi,%ymm2,4), %xmm0
-// 	vinserti128	$1, %xmm0, %ymm4, %ymm0
+// 	vinserti128	$1, %xmm0, %ymm5, %ymm0
 // 	vmovups	%ymm0, (%rcx)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.strided_where.v256.8000000080000000800000008000000080000000800000008000000080000000:
-// 	.quad	9223372039002259456
-// 	.quad	9223372039002259456
-// 	.quad	9223372039002259456
-// 	.quad	9223372039002259456
-// .section	.rodata
-// .Lconst.strided_where.v256.8000006480000064800000648000006480000064800000648000006480000064:
-// 	.quad	9223372468498989156
-// 	.quad	9223372468498989156
-// 	.quad	9223372468498989156
-// 	.quad	9223372468498989156
+// .Lconst.strided_where.v256.0000006500000065000000650000006500000065000000650000006500000065:
+// 	.quad	433791696997
+// 	.quad	433791696997
+// 	.quad	433791696997
+// 	.quad	433791696997
 // ```
 func @expanded {
   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):

@@ -1,0 +1,129 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Keep: an unsigned compare of vector lanes needs no flipped sign bits where
+// x == min(x, y) says the same, where a constant is the last one, or where the
+// operands have the same sign. Only `flipped` takes the two flips.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <16 x i8> @below_constant(<16 x i8>) #0
+declare <4 x i32> @at_least(<4 x i32>, <4 x i32>) #0
+declare <8 x i16> @below_one(<8 x i16>) #0
+declare <4 x i32> @known_signs(<4 x float>, <4 x float>) #0
+declare <4 x i32> @same_sign(<4 x i32>, <4 x i32>) #0
+declare <4 x i32> @flipped(<4 x i32>, <4 x i32>) #0
+declare <4 x float> @llvm.fabs.v4f32(<4 x float>)
+attributes #0 = { nounwind "target-cpu"="haswell" }
+}
+g = import generic
+func @below_constant {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %x:llvm<<16 x i8>>):
+    %1:llvm<<16 x i8>> = g.constant [constant="<16 x i8> <i8 100, i8 100, i8 100, i8 100, i8 100, i8 100, i8 100, i8 100, i8 100, i8 100, i8 100, i8 100, i8 100, i8 100, i8 100, i8 100>"]
+    %c:llvm<<16 x i1>> = g.icmp [pred=$g.ult] %x, %1
+    %r:llvm<<16 x i8>> = g.sext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<<16 x i8>>):
+}
+// ```output
+// below_constant:
+// 	vpminub	.Lconst.below_constant.v128.63636363636363636363636363636363(%rip), %xmm0, %xmm1
+// 	vpcmpeqb	%xmm0, %xmm1, %xmm0
+// 	retq
+// .section	.rodata
+// .Lconst.below_constant.v128.63636363636363636363636363636363:
+// 	.quad	7161677110969590627
+// 	.quad	7161677110969590627
+// ```
+func @at_least {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %x:llvm<<4 x i32>>, %y:llvm<<4 x i32>>):
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.uge] %x, %y
+    %r:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<4 x i32>>):
+}
+// ```output
+// at_least:
+// 	vpmaxud	%xmm1, %xmm0, %xmm1
+// 	vpcmpeqd	%xmm0, %xmm1, %xmm0
+// 	retq
+// ```
+func @below_one {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %x:llvm<<8 x i16>>):
+    %1:llvm<<8 x i16>> = g.constant [constant="<8 x i16> <i16 1, i16 1, i16 1, i16 1, i16 1, i16 1, i16 1, i16 1>"]
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.ult] %x, %1
+    %r:llvm<<8 x i16>> = g.sext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<<8 x i16>>):
+}
+// ```output
+// below_one:
+// 	vxorps	%xmm1, %xmm1, %xmm1
+// 	vpcmpeqw	%xmm1, %xmm0, %xmm0
+// 	retq
+// ```
+func @known_signs {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %x:llvm<<4 x float>>, %y:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %a:llvm<<4 x float>>, %2:state = g.builtin_call [callee_name="llvm.fabs.v4f32", function_type=llvm<"<4 x float> (<4 x float>)">] %x, %1
+    %i:llvm<<4 x i32>> = g.bitcast %a
+    %b:llvm<<4 x float>>, %3:state = g.builtin_call [callee_name="llvm.fabs.v4f32", function_type=llvm<"<4 x float> (<4 x float>)">] %y, %1
+    %j:llvm<<4 x i32>> = g.bitcast %b
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.ugt] %i, %j
+    %r:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<<4 x i32>>):
+}
+// ```output
+// known_signs:
+// 	vmovups	.Lconst.known_signs.v128.7fffffff7fffffff7fffffff7fffffff(%rip), %xmm2
+// 	vandps	%xmm2, %xmm0, %xmm0
+// 	vandps	%xmm2, %xmm1, %xmm1
+// 	vpcmpgtd	%xmm1, %xmm0, %xmm0
+// 	retq
+// .section	.rodata
+// .Lconst.known_signs.v128.7fffffff7fffffff7fffffff7fffffff:
+// 	.quad	9223372034707292159
+// 	.quad	9223372034707292159
+// ```
+func @same_sign {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %x:llvm<<4 x i32>>, %y:llvm<<4 x i32>>):
+    %c:llvm<<4 x i1>> = g.icmp [flags=("samesign"), pred=$g.ult] %x, %y
+    %r:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<4 x i32>>):
+}
+// ```output
+// same_sign:
+// 	vpcmpgtd	%xmm0, %xmm1, %xmm0
+// 	retq
+// ```
+func @flipped {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %x:llvm<<4 x i32>>, %y:llvm<<4 x i32>>):
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %x, %y
+    %r:llvm<<4 x i32>> = g.sext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<4 x i32>>):
+}
+// ```output
+// flipped:
+// 	vmovups	.Lconst.flipped.v128.80000000800000008000000080000000(%rip), %xmm2
+// 	vxorps	%xmm2, %xmm1, %xmm1
+// 	vxorps	%xmm2, %xmm0, %xmm0
+// 	vpcmpgtd	%xmm0, %xmm1, %xmm0
+// 	retq
+// .section	.rodata
+// .Lconst.flipped.v128.80000000800000008000000080000000:
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
+// ```

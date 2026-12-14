@@ -38,7 +38,7 @@ from llvm_ir.constants import (
     ConstantVector,
     UndefValue,
 )
-from llvm_ir.instructions import FLAG_NNEG, FLAG_NUW
+from llvm_ir.instructions import FLAG_NNEG, FLAG_NUW, FLAG_SAMESIGN
 from llvm_ir.instructions import Predicate as LLVMPredicate
 from llvm_ir.types import (
     IntegerType,
@@ -2415,6 +2415,60 @@ def _flip_sign(
     return _binary(ctx, block, ins.I_XORPSrr, value, flip)
 
 
+def _sign_bits_clear(value: Value) -> bool:
+    """Whether no lane of integer vector `value` has its sign bit set, also
+    the bits of an `llvm.fabs`."""
+    known = known_bits(value)
+    if known is not None and known.zero >> (known.bits - 1):
+        return True
+    source = _cast_lanes(value)
+    if source is None or not g.matches(source, generic_ops.I_BuiltinCall):
+        return False
+    name = g.operation(source).props(BuiltinCallProperties).callee_name
+    return name.startswith("llvm.fabs.")
+
+
+def _compare_by_minimum(
+    ctx: X86ISel, block: Block, predicate: LLVMPredicate, a: Value, b: Value, width: int
+) -> Value | None:
+    """An unsigned compare as `x == min(x, y)` for `x <= y` and `x ==
+    max(x, y)` for `x >= y`, where one instruction takes the minimum: two
+    instructions and one constant at most, where a signed compare of lanes
+    with flipped sign bits takes a constant for the flip too, and `<=` one
+    more instruction for the negation. A strict compare with a constant is
+    one that is not strict with the next constant, as LLVM's
+    `LowerVSETCC()` makes it, or equality where that is the last one."""
+    forms = {
+        8: (ins.I_PMINUBrr, ins.I_PMAXUBrr, ins.I_PCMPEQBrr),
+        16: (ins.I_PMINUWrr, ins.I_PMAXUWrr, ins.I_PCMPEQWrr),
+        32: (ins.I_PMINUDrr, ins.I_PMAXUDrr, ins.I_PCMPEQDrr),
+    }.get(width)
+    if forms is None or (
+        width != 8 and X86Feature.FeatureSSE41 not in ctx.policy.features
+    ):
+        return None
+    minimum, maximum, equal = forms
+    less = predicate in (LLVMPredicate.ULT, LLVMPredicate.ULE)
+    if predicate in (LLVMPredicate.ULT, LLVMPredicate.UGT):
+        constant = g.payload(b)
+        if not isinstance(constant, ConstantVector):
+            return None
+        bits = 0
+        for i, lane in enumerate(constant.operands):
+            if not isinstance(lane, ConstantInt):
+                return None
+            bound = (lane.value & ((1 << width) - 1)) + (-1 if less else 1)
+            if bound < 0 or bound >> width:
+                return None
+            bits |= bound << (i * width)
+        b = _lane_bits(ctx, bits)
+        if bits == (0 if less else (1 << (width * len(constant.operands))) - 1):
+            # Below 1, or above all but the greatest.
+            return _binary(ctx, block, equal, a, b)
+    bounded = _binary(ctx, block, minimum if less else maximum, a, b)
+    return _binary(ctx, block, equal, bounded, a)
+
+
 def select_mask(ctx: X86ISel, compare: Operation) -> Value:
     """The mask of vector `icmp`/`fcmp` `compare`: each lane all ones where
     it holds, zeros where not, at the width of the operands' lanes."""
@@ -2465,6 +2519,16 @@ def select_mask(ctx: X86ISel, compare: Operation) -> Value:
         LLVMPredicate.ULT,
         LLVMPredicate.ULE,
     )
+    if unsigned:
+        same_sign = compare.props(CompareProperties).flags & FLAG_SAMESIGN or (
+            _sign_bits_clear(a) and _sign_bits_clear(b)
+        )
+        if not same_sign or predicate in (LLVMPredicate.UGE, LLVMPredicate.ULE):
+            mask = _compare_by_minimum(ctx, block, predicate, a, b, width)
+            if mask is not None:
+                return mask
+        # Lanes of the same sign have the same order signed and unsigned.
+        unsigned = not same_sign
     if unsigned:
         a = _flip_sign(ctx, block, a, width, typ.num_elements)
         b = _flip_sign(ctx, block, b, width, typ.num_elements)

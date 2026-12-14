@@ -1557,8 +1557,15 @@ result type:
   read a whole XMM register. Single-use, state, volatile/atomic and alignment
   checks are the ordinary packed-load checks. Legacy SSE memory compares
   require alignment; with AVX their VEX memory forms allow unaligned reads.
-  Unsigned order flips the sign bit of each lane
-  of both operands first, a constant operand at compile time. Comparing
+  Unsigned order is signed order where both operands have the same sign: the
+  compare carries `samesign`, or the sign bits are known to be clear, also
+  as the result of `llvm.fabs`. Otherwise bytes, and with SSE4.1 words and
+  doublewords, compare through the minimum: `x <= y` is `x == min(x, y)`,
+  `x >= y` is `x == max(x, y)`, and a strict compare with a constant is one
+  of these with the next constant, or plain equality below 1 and above the
+  greatest value but one (`_compare_by_minimum()`). What is left flips the
+  sign bit of each lane of both operands first, a constant operand at
+  compile time. Comparing
   qwords needs SSE4.1 for equality and SSE4.2 for order; without them the
   group stays `<N x i1>` and its compares go lane by lane. Floating-point compares are `cmpps` and
   `cmppd` with the eight SSE predicates, operands swapped for the other

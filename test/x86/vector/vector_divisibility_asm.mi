@@ -135,31 +135,25 @@ func @divisible_dwords {
 // 	vpbroadcastd	.Lconst.divisible_dwords.f32.ba2e8ba3(%rip), %ymm0
 // 	vpmulld	(%rdi), %ymm0, %ymm0
 // 	vpaddd	.Lconst.divisible_dwords.v256.5d1745d15d1745d15d1745d15d1745d15d1745d15d1745d15d1745d15d1745d1(%rip), %ymm0, %ymm0
-// 	vxorps	.Lconst.divisible_dwords.v256.8000000080000000800000008000000080000000800000008000000080000000(%rip), %ymm0, %ymm0
-// 	vpcmpgtd	.Lconst.divisible_dwords.v256.9745d1739745d1739745d1739745d1739745d1739745d1739745d1739745d173(%rip), %ymm0, %ymm0
-// 	vandps	.Lconst.divisible_dwords.v256.0000000100000001000000010000000100000001000000010000000100000001(%rip), %ymm0, %ymm0
-// 	vextracti128	$1, %ymm0, %xmm1
-// 	vpaddd	%xmm1, %xmm0, %xmm1
-// 	vpsrldq	$8, %xmm1, %xmm0
-// 	vpaddd	%xmm0, %xmm1, %xmm1
-// 	vpsrldq	$4, %xmm1, %xmm0
-// 	vpaddd	%xmm0, %xmm1, %xmm1
-// 	vmovd	%xmm1, %eax
+// 	vpmaxud	.Lconst.divisible_dwords.v256.1745d1741745d1741745d1741745d1741745d1741745d1741745d1741745d174(%rip), %ymm0, %ymm1
+// 	vpcmpeqd	%ymm0, %ymm1, %ymm1
+// 	vandps	.Lconst.divisible_dwords.v256.0000000100000001000000010000000100000001000000010000000100000001(%rip), %ymm1, %ymm1
+// 	vextracti128	$1, %ymm1, %xmm0
+// 	vpaddd	%xmm0, %xmm1, %xmm0
+// 	vpsrldq	$8, %xmm0, %xmm1
+// 	vpaddd	%xmm1, %xmm0, %xmm0
+// 	vpsrldq	$4, %xmm0, %xmm1
+// 	vpaddd	%xmm1, %xmm0, %xmm0
+// 	vmovd	%xmm0, %eax
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.divisible_dwords.v256.8000000080000000800000008000000080000000800000008000000080000000:
-// 	.quad	9223372039002259456
-// 	.quad	9223372039002259456
-// 	.quad	9223372039002259456
-// 	.quad	9223372039002259456
-// .section	.rodata
-// .Lconst.divisible_dwords.v256.9745d1739745d1739745d1739745d1739745d1739745d1739745d1739745d173:
-// 	.quad	10900348767509533043
-// 	.quad	10900348767509533043
-// 	.quad	10900348767509533043
-// 	.quad	10900348767509533043
+// .Lconst.divisible_dwords.v256.1745d1741745d1741745d1741745d1741745d1741745d1741745d1741745d174:
+// 	.quad	1676976732802240884
+// 	.quad	1676976732802240884
+// 	.quad	1676976732802240884
+// 	.quad	1676976732802240884
 // .section	.rodata
 // .Lconst.divisible_dwords.v256.0000000100000001000000010000000100000001000000010000000100000001:
 // 	.quad	4294967297
@@ -197,32 +191,26 @@ func @divisible_words {
 // 	vmovups	.Lconst.divisible_words.v128.6db76db76db76db76db76db76db76db7(%rip), %xmm0
 // 	vpmullw	(%rdi), %xmm0, %xmm0
 // 	vpaddw	.Lconst.divisible_words.v128.12491249124912491249124912491249(%rip), %xmm0, %xmm0
-// 	vxorps	.Lconst.divisible_words.v128.80008000800080008000800080008000(%rip), %xmm0, %xmm0
-// 	vpcmpgtw	.Lconst.divisible_words.v128.a492a492a492a492a492a492a492a492(%rip), %xmm0, %xmm0
-// 	vpcmpeqd	%xmm1, %xmm1, %xmm1
-// 	vxorps	%xmm1, %xmm0, %xmm0
-// 	vandps	.Lconst.divisible_words.v128.00010001000100010001000100010001(%rip), %xmm0, %xmm0
-// 	vpsrldq	$8, %xmm0, %xmm1
-// 	vpaddw	%xmm1, %xmm0, %xmm0
-// 	vpsrldq	$4, %xmm0, %xmm1
-// 	vpaddw	%xmm1, %xmm0, %xmm0
-// 	vpsrldq	$2, %xmm0, %xmm1
-// 	vpaddw	%xmm1, %xmm0, %xmm0
-// 	vmovd	%xmm0, %eax
+// 	vpminuw	.Lconst.divisible_words.v128.24922492249224922492249224922492(%rip), %xmm0, %xmm1
+// 	vpcmpeqw	%xmm0, %xmm1, %xmm1
+// 	vandps	.Lconst.divisible_words.v128.00010001000100010001000100010001(%rip), %xmm1, %xmm1
+// 	vpsrldq	$8, %xmm1, %xmm0
+// 	vpaddw	%xmm0, %xmm1, %xmm1
+// 	vpsrldq	$4, %xmm1, %xmm0
+// 	vpaddw	%xmm0, %xmm1, %xmm1
+// 	vpsrldq	$2, %xmm1, %xmm0
+// 	vpaddw	%xmm0, %xmm1, %xmm1
+// 	vmovd	%xmm1, %eax
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.divisible_words.v128.80008000800080008000800080008000:
-// 	.quad	9223512776490647552
-// 	.quad	9223512776490647552
-// .section	.rodata
-// .Lconst.divisible_words.v128.a492a492a492a492a492a492a492a492:
-// 	.quad	11858721718553191570
-// 	.quad	11858721718553191570
 // .section	.rodata
 // .Lconst.divisible_words.v128.00010001000100010001000100010001:
 // 	.quad	281479271743489
 // 	.quad	281479271743489
+// .section	.rodata
+// .Lconst.divisible_words.v128.24922492249224922492249224922492:
+// 	.quad	2635208942062544018
+// 	.quad	2635208942062544018
 // .section	.rodata
 // .Lconst.divisible_words.v128.12491249124912491249124912491249:
 // 	.quad	1317604471031272009
@@ -365,19 +353,15 @@ func @count_multiples {
 // 	.cfi_startproc
 // 	vmovups	(%rdi), %ymm0
 // 	vpmulld	.Lconst.count_multiples.v256.cccccccdcccccccdcccccccdcccccccdcccccccdcccccccdcccccccdcccccccd(%rip), %ymm0, %ymm1
+// 	vpminud	.Lconst.count_multiples.v256.3333333333333333333333333333333333333333333333333333333333333333(%rip), %ymm1, %ymm2
+// 	vpcmpeqd	%ymm1, %ymm2, %ymm2
 // 	vpmulld	.Lconst.count_multiples.v256.ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3(%rip), %ymm0, %ymm0
-// 	vpbroadcastd	.Lconst.count_multiples.f32.80000000(%rip), %ymm2
-// 	vxorps	%ymm2, %ymm1, %ymm1
-// 	vxorps	%ymm2, %ymm0, %ymm0
-// 	vpcmpgtd	.Lconst.count_multiples.v256.b3333333b3333333b3333333b3333333b3333333b3333333b3333333b3333333(%rip), %ymm1, %ymm1
-// 	vpcmpgtd	.Lconst.count_multiples.v256.9745d1749745d1749745d1749745d1749745d1749745d1749745d1749745d174(%rip), %ymm0, %ymm0
-// 	vpcmpeqd	%ymm2, %ymm2, %ymm2
-// 	vxorps	%ymm2, %ymm1, %ymm1
-// 	vxorps	%ymm2, %ymm0, %ymm0
-// 	vpbroadcastd	.Lconst.count_multiples.f32.00000001(%rip), %ymm2
-// 	vpternlogd	$168, %ymm2, %ymm0, %ymm1
-// 	vextracti128	$1, %ymm1, %xmm0
-// 	vpaddd	%xmm0, %xmm1, %xmm0
+// 	vpminud	.Lconst.count_multiples.v256.1745d1741745d1741745d1741745d1741745d1741745d1741745d1741745d174(%rip), %ymm0, %ymm1
+// 	vpcmpeqd	%ymm0, %ymm1, %ymm1
+// 	vpbroadcastd	.Lconst.count_multiples.f32.00000001(%rip), %ymm0
+// 	vpternlogd	$168, %ymm0, %ymm1, %ymm2
+// 	vextracti128	$1, %ymm2, %xmm0
+// 	vpaddd	%xmm0, %xmm2, %xmm0
 // 	vpsrldq	$8, %xmm0, %xmm1
 // 	vpaddd	%xmm1, %xmm0, %xmm0
 // 	vpsrldq	$4, %xmm0, %xmm1
@@ -387,17 +371,17 @@ func @count_multiples {
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
-// .Lconst.count_multiples.v256.b3333333b3333333b3333333b3333333b3333333b3333333b3333333b3333333:
-// 	.quad	12912720853744169779
-// 	.quad	12912720853744169779
-// 	.quad	12912720853744169779
-// 	.quad	12912720853744169779
+// .Lconst.count_multiples.v256.3333333333333333333333333333333333333333333333333333333333333333:
+// 	.quad	3689348814741910323
+// 	.quad	3689348814741910323
+// 	.quad	3689348814741910323
+// 	.quad	3689348814741910323
 // .section	.rodata
-// .Lconst.count_multiples.v256.9745d1749745d1749745d1749745d1749745d1749745d1749745d1749745d174:
-// 	.quad	10900348771804500340
-// 	.quad	10900348771804500340
-// 	.quad	10900348771804500340
-// 	.quad	10900348771804500340
+// .Lconst.count_multiples.v256.1745d1741745d1741745d1741745d1741745d1741745d1741745d1741745d174:
+// 	.quad	1676976732802240884
+// 	.quad	1676976732802240884
+// 	.quad	1676976732802240884
+// 	.quad	1676976732802240884
 // .section	.rodata
 // .Lconst.count_multiples.v256.cccccccdcccccccdcccccccdcccccccdcccccccdcccccccdcccccccdcccccccd:
 // 	.quad	14757395263262608589
@@ -410,9 +394,6 @@ func @count_multiples {
 // 	.quad	13415813875302828963
 // 	.quad	13415813875302828963
 // 	.quad	13415813875302828963
-// .section	.rodata
-// .Lconst.count_multiples.f32.80000000:
-// 	.long	2147483648
 // .section	.rodata
 // .Lconst.count_multiples.f32.00000001:
 // 	.long	1
