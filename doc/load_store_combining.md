@@ -259,12 +259,11 @@ zero and the target supports that zero vector size, else 8, 4 or 2 up
 to the target's limit. Mixed widths can form a tile.
 
 A target can also opt in to a wider vector for repeated nonzero tiles.
-The initialization must start at fixed offsets of a local object and
-contain at least two adjacent tiles of identical bytes. Each tile must
-combine several scalar stores. A bounded walk through derived pointers
-and block arguments rejects an object with a visible local read, to avoid
-widening stores whose bytes could otherwise forward to those loads. The
-walk cannot inspect reads in a callee.
+The addresses must differ by fixed offsets, and there must be at least
+two adjacent tiles of identical bytes, each combining several scalar
+stores. Each new tile wholly contains the scalar stores it replaces.
+Any load previously covered by one of those stores remains covered by
+one store.
 
 The merged store takes the place of the last of its stores in the run.
 Each of the others moves down to it, past the stores between, and each

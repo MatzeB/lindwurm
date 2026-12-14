@@ -7,6 +7,7 @@ declare void @init_pattern(ptr) "target-cpu"="haswell"
 declare i64 @local_reload(ptr, i64) "target-cpu"="haswell"
 declare void @ordered_stores(ptr) "target-cpu"="haswell"
 declare void @alias_between(ptr, i64) "target-cpu"="haswell"
+declare void @init_destination(ptr) "target-cpu"="haswell"
 }
 g = import generic
 func @init_pattern {
@@ -115,19 +116,21 @@ func @local_reload {
 // 	.cfi_startproc
 // 	subq	$72, %rsp
 // 	.cfi_def_cfa_offset 80
-// 	movq	$1, (%rsp)
-// 	movq	$0, 8(%rsp)
-// 	movq	$1, 16(%rsp)
-// 	movq	$0, 24(%rsp)
-// 	movq	$1, 32(%rsp)
-// 	movq	$0, 40(%rsp)
-// 	movq	$1, 48(%rsp)
-// 	movq	$0, 56(%rsp)
+// 	vmovups	.Lconst.local_reload.v256.0000000000000000000000000000000100000000000000000000000000000001(%rip), %ymm0
+// 	vmovups	%ymm0, (%rsp)
+// 	vmovups	%ymm0, 32(%rsp)
 // 	movq	(%rsp,%rsi,8), %rax
 // 	addq	$72, %rsp
 // 	.cfi_def_cfa_offset 8
+// 	vzeroupper
 // 	retq
 // 	.cfi_endproc
+// .section	.rodata
+// .Lconst.local_reload.v256.0000000000000000000000000000000100000000000000000000000000000001:
+// 	.quad	1
+// 	.zero	8
+// 	.quad	1
+// 	.zero	8
 // ```
 func @ordered_stores {
   attributes "target-cpu"="haswell"
@@ -249,4 +252,53 @@ func @alias_between {
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
+// ```
+func @init_destination {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %slot:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:state = g.store [align=8] %1, %slot, %0
+    %3:llvm<ptr> = g.constant [constant="ptr null"]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %slot, %1
+    %4:state = g.store [align=8] %3, %p1, %2
+    %5:llvm<i64> = g.iconst [2]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %slot, %5
+    %6:state = g.store [align=8] %1, %p2, %4
+    %7:llvm<ptr> = g.constant [constant="ptr null"]
+    %8:llvm<i64> = g.iconst [3]
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %slot, %8
+    %9:state = g.store [align=8] %7, %p3, %6
+    %10:llvm<i64> = g.iconst [4]
+    %p4:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %slot, %10
+    %11:state = g.store [align=8] %1, %p4, %9
+    %12:llvm<ptr> = g.constant [constant="ptr null"]
+    %13:llvm<i64> = g.iconst [5]
+    %p5:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %slot, %13
+    %14:state = g.store [align=8] %12, %p5, %11
+    %15:llvm<i64> = g.iconst [6]
+    %p6:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %slot, %15
+    %16:state = g.store [align=8] %1, %p6, %14
+    %17:llvm<ptr> = g.constant [constant="ptr null"]
+    %18:llvm<i64> = g.iconst [7]
+    %p7:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %slot, %18
+    %19:state = g.store [align=8] %17, %p7, %16
+    g.return
+    > ^exit %19
+  ^exit(%20:state):
+}
+// ```output
+// init_destination:
+// 	.cfi_startproc
+// 	vmovups	.Lconst.init_destination.v256.0000000000000000000000000000000100000000000000000000000000000001(%rip), %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vmovups	%ymm0, 32(%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.init_destination.v256.0000000000000000000000000000000100000000000000000000000000000001:
+// 	.quad	1
+// 	.zero	8
+// 	.quad	1
+// 	.zero	8
 // ```

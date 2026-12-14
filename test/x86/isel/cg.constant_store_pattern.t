@@ -1,6 +1,5 @@
-Repeated scalar constants become vector stores on local stack objects.
-Local reloads and intervening observable or aliasing stores keep the
-scalar form.
+Repeated scalar constants become vector stores on stack objects and
+caller-provided storage. Observable and aliasing stores can break the run.
 
   $ export PATH="${TESTDIR}/../../..:$PATH"
   $ cg_test.py --check-regalloc "${TESTDIR}/constant_store_pattern.ll" -o tested.s

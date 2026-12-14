@@ -610,7 +610,9 @@ For constant-store merging, x86 supplies a 16-byte zero vector width
 and, with AVX2, a 32-byte repeated tile width. The latter uses one
 constant register for several stores of the same pattern. See
 [Combining loads and stores](load_store_combining.md#runs-of-constant-stores)
-for the state-chain and forwarding guards.
+for the state-chain and alias checks. Widening can still change the
+latency of a subsequent scalar reload on CPUs with a fast path for
+exact-width forwarding.
 
 ## Wide vectors
 

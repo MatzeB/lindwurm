@@ -2,6 +2,8 @@ target triple = "x86_64-unknown-linux-gnu"
 
 @failure = private constant [23 x i8] c"constant store pattern\00"
 declare void @init_pattern(ptr)
+declare void @init_destination(ptr)
+declare i64 @local_reload(ptr, i64)
 declare i32 @puts(ptr)
 
 define void @consume(ptr %input, ptr %output) {
@@ -10,9 +12,7 @@ define void @consume(ptr %input, ptr %output) {
   ret void
 }
 
-define i32 @main() {
-  %out = alloca [8 x i64], align 16
-  call void @init_pattern(ptr %out)
+define i1 @matches(ptr %out) {
   %p0 = getelementptr i64, ptr %out, i64 0
   %v0 = load i64, ptr %p0, align 8
   %ok0 = icmp eq i64 %v0, 1
@@ -44,7 +44,21 @@ define i32 @main() {
   %all5 = and i1 %all4, %ok5
   %all6 = and i1 %all5, %ok6
   %all7 = and i1 %all6, %ok7
-  br i1 %all7, label %pass, label %fail
+  ret i1 %all7
+}
+
+define i32 @main() {
+  %out = alloca [8 x i64], align 16
+  call void @init_pattern(ptr %out)
+  %stack = call i1 @matches(ptr %out)
+  store <8 x i64> zeroinitializer, ptr %out, align 16
+  call void @init_destination(ptr %out)
+  %dest = call i1 @matches(ptr %out)
+  %val = call i64 @local_reload(ptr %out, i64 6)
+  %reload = icmp eq i64 %val, 1
+  %a = and i1 %stack, %dest
+  %all = and i1 %a, %reload
+  br i1 %all, label %pass, label %fail
 pass:
   ret i32 0
 fail:

@@ -5,7 +5,7 @@ Run after GEP/constant-expression expansion and before scalar legalization.
 another along exclusively used state edges, and merges the stores of
 constants that tile adjacent bytes of one object, in address order, into
 stores of 2, 4 or 8 bytes up to the target's `max_bytes`, a zero vector,
-or repeated vector constants on local objects without visible reloads. The
+or repeated vector constants. The
 merged store takes the place of the last of its stores in the run; every
 store it moves past must be disjoint from the stores that move
 (isel/memory_disambiguate.py, `accesses_disjoint()`). Constants are
@@ -20,7 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from itertools import pairwise
 
-from ir.ir import Block, BlockEdgeOperand, Operation, OpOperand, Value
+from ir.ir import Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -257,48 +257,6 @@ def _combined_bits(parts: list[_Store]) -> int:
     return bits
 
 
-def _has_local_reader(base: Value) -> bool:
-    """Conservatively keep scalar stores when this function visibly reloads
-    the local object. Follow address arithmetic and block arguments, but
-    do not look into callees. Bound the pointer-use walk for large objects."""
-    pending = [base]
-    seen: set[Value] = set()
-    budget = 512
-    while pending:
-        value = pending.pop()
-        if value in seen:
-            continue
-        seen.add(value)
-        for use in value.uses:
-            budget -= 1
-            if budget < 0:
-                return True
-            if isinstance(use, BlockEdgeOperand):
-                pending.append(use.owner.dest.arguments[use.number])
-            elif isinstance(use, OpOperand) and use.number == 0:
-                if use.owner.name in (
-                    ops.I_Load,
-                    ops.I_AtomicRMW,
-                    ops.I_AtomicCmpXchg,
-                    ops.I_PtrToInt,
-                ):
-                    return True
-                if use.owner.name is I_PtrAdd:
-                    pending.append(use.owner.results[0])
-    return False
-
-
-def _pattern_width(first: _Store, width: int, readers: dict[Value, bool]) -> int:
-    address = first.address
-    assert address is not None
-    if not width or address.terms or not g.matches(address.base, ops.I_Alloca):
-        return 0
-    base = address.base
-    if base not in readers:
-        readers[base] = _has_local_reader(base)
-    return 0 if readers[base] else width
-
-
 def _pattern_bits(parts: list[_Store]) -> int:
     # At least three scalar stores per vector to pay for its materialization.
     return (
@@ -414,7 +372,6 @@ def _merge_run(
     max_bytes: int,
     zero_vector_bytes: int,
     pattern_vector_bytes: int,
-    readers: dict[Value, bool],
 ) -> bool:
     run = []
     for position, operation in enumerate(operations):
@@ -433,9 +390,7 @@ def _merge_run(
             policy,
             max_bytes,
             zero_vector_bytes,
-            _pattern_width(group[0], pattern_vector_bytes, readers)
-            if len(group) >= 6
-            else 0,
+            pattern_vector_bytes,
         )
     ]
     for plan in plans:
@@ -455,7 +410,6 @@ def merge_constant_stores(
     if not layout.little_endian or max_bytes < 2:
         return False
     changed = False
-    readers: dict[Value, bool] = {}
     for block in function:
         for run in _runs(block):
             for start in range(0, len(run), _MAX_RUN):
@@ -468,7 +422,6 @@ def merge_constant_stores(
                         max_bytes,
                         zero_vector_bytes,
                         pattern_vector_bytes,
-                        readers,
                     )
     return changed
 

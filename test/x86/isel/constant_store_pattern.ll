@@ -90,3 +90,22 @@ define void @alias_between(ptr %out, i64 %index) "target-cpu"="haswell" {
   call void @consume(ptr %slot, ptr %out)
   ret void
 }
+
+define void @init_destination(ptr %slot) "target-cpu"="haswell" {
+  store i64 1, ptr %slot, align 8
+  %p1 = getelementptr i64, ptr %slot, i64 1
+  store ptr null, ptr %p1, align 8
+  %p2 = getelementptr i64, ptr %slot, i64 2
+  store i64 1, ptr %p2, align 8
+  %p3 = getelementptr i64, ptr %slot, i64 3
+  store ptr null, ptr %p3, align 8
+  %p4 = getelementptr i64, ptr %slot, i64 4
+  store i64 1, ptr %p4, align 8
+  %p5 = getelementptr i64, ptr %slot, i64 5
+  store ptr null, ptr %p5, align 8
+  %p6 = getelementptr i64, ptr %slot, i64 6
+  store i64 1, ptr %p6, align 8
+  %p7 = getelementptr i64, ptr %slot, i64 7
+  store ptr null, ptr %p7, align 8
+  ret void
+}
