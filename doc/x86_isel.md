@@ -2455,6 +2455,22 @@ general register and back (`vmovd %xmm0, %eax; vmovd %eax, %xmm0`) before
 `vcvtph2ps`, where llc converts XMM0 directly: the i16 bits are a general
 register value between the two.
 
+## Quadruple precision
+
+x86 has no instruction for `fp128`; SysV passes one like a vector of 16
+bytes. `lower_fp128()` (isel/quad.py), the first rewrite after the transfer,
+therefore gives each value the type `<2 x i64>` and makes arithmetic,
+comparisons and conversions calls of the runtime functions LLVM calls:
+`__addtf3` and its kin of compiler-rt and libgcc, and for `frem` and the
+math intrinsics glibc's `fmodf128`, `sqrtf128` and so on. Everything after it
+sees ordinary vectors and calls: a bitcast to `i128` reads two lanes, and a
+sign change is a logic operation. A comparison calls the function named for
+it, whose result on a NaN makes the ordered comparison false; an unordered
+one negates its opposite. `one` and `ueq` take two calls.
+
+Only the function types of calls still say `fp128`, for the calling
+convention (`_sse_vector()`).
+
 ## Floating-point environment
 
 The rounding mode is kept twice, in the x87 control word (bits 10 and 11)

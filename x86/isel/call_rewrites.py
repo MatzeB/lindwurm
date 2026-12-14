@@ -12,6 +12,7 @@ from __future__ import annotations
 from isel.masked_memory import masked_memory_rules
 from isel.memcmp import memcmp_rules
 from isel.partial_libcalls import partial_libcall_rule
+from isel.quad import lower_fp128
 from isel.rewrite import RewriteContext, Rewrites, rewrite_calls, rewrites_of
 from mir.mifunction import MIFunction
 from x86.isel.gather_intrinsics import (
@@ -38,11 +39,16 @@ from x86.policy import X86Policy
 
 
 def x86_rewrite_libcalls(function: MIFunction, policy: X86Policy) -> bool:
-    """Rewrite scalar libcalls, then memcmp, before duplicating tail returns."""
-    return _rewrite_families(
-        function,
-        rewrites_of(partial_libcall_rule(x86_fast_sqrt)),
-        rewrites_of(*memcmp_rules(memcmp_policy(policy))),
+    """Rewrite `fp128` arithmetic into libcalls (isel/quad.py), scalar
+    libcalls, then memcmp, before duplicating tail returns."""
+    changed = lower_fp128(function)
+    return (
+        _rewrite_families(
+            function,
+            rewrites_of(partial_libcall_rule(x86_fast_sqrt)),
+            rewrites_of(*memcmp_rules(memcmp_policy(policy))),
+        )
+        or changed
     )
 
 

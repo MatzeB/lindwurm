@@ -31,7 +31,7 @@ some `tailcc` signatures.
 ## What the cases draw from
 
 - **Types**: integers of any width to 256 bits, `half`, `bfloat`, `float`,
-  `double`, `x86_fp80`, pointers; vectors of common and odd elements and
+  `double`, `x86_fp80`, `fp128`, pointers; vectors of common and odd elements and
   counts, also of `i1`; structs and arrays as values; `byval` and `sret`
   memory.
 - **Attributes**: `signext` and `zeroext` on narrow integers, `inreg`,

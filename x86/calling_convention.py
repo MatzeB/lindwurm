@@ -24,7 +24,14 @@ from llvm_ir.types import PointerType as LLVMPointerType
 from llvm_ir.types import StructType as LLVMStructType
 from llvm_ir.types import Type as LLVMType
 from llvm_ir.types import VectorType as LLVMVectorType
-from llvm_ir.types import typ_bfloat, typ_double, typ_float, typ_half, typ_x86_fp80
+from llvm_ir.types import (
+    typ_bfloat,
+    typ_double,
+    typ_float,
+    typ_fp128,
+    typ_half,
+    typ_x86_fp80,
+)
 from llvm_ir.types import typ_void as llvm_typ_void
 from mir.registers import Register, RegisterUnits
 
@@ -148,8 +155,10 @@ def promoted_mask(typ: LLVMType) -> LLVMType:
 
 def _sse_vector(typ: LLVMType) -> bool:
     """A vector of up to 16 bytes, of floats, doubles or integers of whole
-    bytes: SysV's SSE class, one XMM register, as LLVM's CC_X86_64_C passes
-    and RetCC_X86_64_C returns it."""
+    bytes, or an fp128: SysV's SSE class, one XMM register, as LLVM's
+    CC_X86_64_C passes and RetCC_X86_64_C returns it."""
+    if typ is typ_fp128:
+        return True
     if not isinstance(typ, LLVMVectorType) or typ.scalable:
         return False
     element = typ.element_type

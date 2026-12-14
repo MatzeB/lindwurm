@@ -137,8 +137,8 @@ left. Fusing their loops would change the order in which they create and
 name blocks, and the assembly with it. A merged pass therefore runs its
 passes one after the other, unchanged, and verifies once, after the last.
 The x86 call-preparation stages each use `isel.rewrite.rewrite_calls` to
-collect calls and dispatch registered callbacks. `x86_rewrite_libcalls` runs
-scalar libcalls and memcmp; `duplicate_returns_for_tail_calls` follows it;
+collect calls and dispatch registered callbacks. `x86_rewrite_libcalls`
+lowers `fp128` (isel/quad.py), then runs scalar libcalls and memcmp; `duplicate_returns_for_tail_calls` follows it;
 `x86_rewrite_memory_calls` then expands memory intrinsics and masked accesses.
 This boundary lets return duplication see the cold sqrt calls and intact
 memory calls with tail markers. Each stage runs its families one after the
@@ -247,7 +247,7 @@ removed, and by the checks in the last column.
 | `x86_protect_stack` (LLVM IR) | an LLVM function with `ssp`, `sspstrong` or `sspreq` | the guard stored into a slot through `llvm.stackprotector`, compared before returns, tail calls and throwing `noreturn` calls, with a shared `__stack_chk_fail` block (llvm_transform/stack_protector.py) | runs before the transfer, which selection's marking of the slot needs |
 | `x86_strength_reduce` (LLVM IR) | LLVM GEPs in loops | loop addresses as byte offsets | runs before the transfer |
 | `llvm2mir` | an LLVM function | unscheduled generic MIR with state and never-taken exits for infinite loops, simplified once in reverse postorder (`simplify_transferred()`); GEPs, constant expressions, memory intrinsics and `<N x i1>` masks still there | every reachable block reaches an end (doc/infinite_loops.md) |
-| `x86_rewrite_libcalls` | generic MIR from the transfer | scalar libcalls and memcmp rewritten; remaining cold libcalls retained | registry callbacks check eligibility and plan before mutation |
+| `x86_rewrite_libcalls` | generic MIR from the transfer | no `fp128` values; scalar libcalls and memcmp rewritten; remaining cold libcalls retained | registry callbacks check eligibility and plan before mutation |
 | `duplicate_returns_for_tail_calls` | cold sqrt calls and intact tail memory/masked calls | a `tail` call in its returning block, before its expansion | order between the two rewrite stages |
 | `x86_rewrite_memory_calls` | tail-return duplication complete | memory intrinsics and masked accesses expanded; rejected/target-legal calls retained | registry callbacks check eligibility and plan before mutation |
 | `legalize_x86_vectors` | the above; within it: `half` and `bfloat` held as i16 bits first (isel/half_promotion.py, doc/x86_isel.md "Half precision"), then `lower_wide_integer_bitcasts()` (the generic legalizer cannot scalarize a cast that changes lane count), then the mask pass, then `lower_masked_memory_masks()`, then `legalize_vectors()` | no `half` loads, stores, conversions or comparisons; i128-vector bitcasts as `<2 x i64>` with integer pairs; masks as integer lanes; every vector a legal piece, except at function and call boundaries | order within `legalize_x86_vectors()`; `lower_wide_integers` names a leftover wide bitcast |

@@ -297,6 +297,8 @@ multiply-subtract) would let the sharing logic, now x86-specific, serve future
 backends and the i128 helper calls too.
 
 **4. Calling-convention boundaries.**
+`fp128` (isel/quad.py) has no vectors, no `llvm.is.fpclass`, saturating
+conversions or `frexp` and `ldexp`, and no atomic accesses.
 `x86/calling_convention.py:aggregate_members()` does not recursively flatten
 aggregates or accept wide-integer members. Scalar fp80 arguments, ST0/ST1
 results and third/fourth float/double result members now have explicit
