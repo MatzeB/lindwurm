@@ -380,7 +380,10 @@ first.
   outside the class first, such as an argument in R8: the verifier does not
   let a fixed register feed an operand whose class it is not in.
   `copy_register_class()` answers with the narrowed class, so preservation
-  copies, edge transfers and split loop invariants stay in it; a reload for
+  copies and split loop invariants stay in it. An edge hands the value to a
+  block argument, which has a class of its own: what the edge recreates or
+  copies for it may be in any register its instruction writes
+  (`_set_register()`). A reload for
   a reader of a wider class lands in the value's own class
   (`_reload_class()`), and a restored or copied value keeps the class where
   its register lies in it (`_keep_class()`). A value that still arrives

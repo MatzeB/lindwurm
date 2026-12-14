@@ -72,6 +72,7 @@ from mir.mioperation import (
     OperandConstraintType,
     RegisterClassOperand,
     RegisterClassResult,
+    WriteRegister,
     clobbered_register_units,
     operand_constraints,
     stand_in_type,
@@ -3355,19 +3356,37 @@ def _emit_restore(
     else:
         stack_object = ctx.spill_infos[source]
         reloaded = ctx.reload(at, stack_object)
-    reloaded_type = reloaded.type
-    assert isinstance(reloaded_type, RegisterClassResult)
-    assert register in reloaded_type.register_class
-    reloaded_type._register = register
+    _set_register(reloaded, register)
     return reloaded
 
 
 def _set_register(value: Value, register: Register) -> None:
-    """Give a value the edge code made the register it is in."""
+    """Give a value the edge code made the register it is in.
+
+    A value recreated for an edge starts in the class of the one it stands
+    for, which that one's readers may have narrowed: x86's store of a high
+    byte takes no address in R8 to R15. They do not read the new value, whose
+    register is the block argument's, so it may be in any register its
+    instruction writes."""
     value_type = value.type
     assert isinstance(value_type, RegisterClassResult)
+    if register not in value_type.register_class:
+        value_type.register_class = _written_class(value)
     assert register in value_type.register_class
     value_type._register = register
+
+
+def _written_class(value: Value) -> RegisterClass:
+    """The register class the opcode defining `value` declares for it."""
+    operation = value.owner
+    assert isinstance(operation, Operation)
+    name = operation.name
+    assert isinstance(name, MIOperationName)
+    for spec in name.operands_results:
+        if isinstance(spec, WriteRegister) and spec.result_index == value.number:
+            assert isinstance(spec.constraint, RegisterClass)
+            return spec.constraint
+    raise AssertionError(f"{name} declares no register for result {value.number}")
 
 
 def _emit_move(
@@ -3375,10 +3394,7 @@ def _emit_move(
 ) -> Value:
     """Copy `value` into `register` as a new value."""
     copy = duplicate_value(ctx, at, value)
-    copy_type = copy.type
-    assert isinstance(copy_type, RegisterClassResult)
-    assert register in copy_type.register_class
-    copy_type._register = register
+    _set_register(copy, register)
     return copy
 
 
