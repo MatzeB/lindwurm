@@ -111,7 +111,7 @@ pub fn try_preserve(
         }
     }
     let saved = copy_value(env, state, current, before, None);
-    env.ctx.origin.insert(saved, original);
+    stand_in(&mut env.ctx, saved, original);
     let old_register = state.register[&original];
     free_register(&env.ctx, state, current, old_register);
     assign_register(env, state, saved, register);

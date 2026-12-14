@@ -55,13 +55,6 @@ pub fn fold_reload(
     {
         return operation;
     }
-    let block = block_of(env.cx, operation);
-    let operations = env.cx.block(block).operations();
-    let position = operations
-        .iter()
-        .position(|&o| o == operation)
-        .expect("the operation");
-    let later: Vec<OperationId> = operations[position + 1..].to_vec();
     let constraints = constraints_of(env.cx, operation);
     for (index, constraint) in constraints.iter().enumerate() {
         if !matches!(constraint, Some(Type::Class(_)))
@@ -69,7 +62,7 @@ pub fn fold_reload(
         {
             continue;
         }
-        if let Some(folded) = fold_operand_reload(env, state, last_uses, operation, index, &later) {
+        if let Some(folded) = fold_operand_reload(env, state, last_uses, operation, index) {
             return folded;
         }
     }
@@ -92,15 +85,38 @@ pub fn fold_reload(
                 continue;
             }
             commute_reload(env.cx, &commutation, operation, last_uses);
-            if let Some(folded) =
-                fold_operand_reload(env, state, last_uses, operation, untied, &later)
-            {
+            if let Some(folded) = fold_operand_reload(env, state, last_uses, operation, untied) {
                 return folded;
             }
             commute_reload(env.cx, &commutation, operation, last_uses);
         }
     }
     operation
+}
+
+/// Whether an operation after `operation` in its block reads `original` or a value that stands in
+/// for it.
+fn read_later(env: &Env, original: ValueId, operation: OperationId) -> bool {
+    let block = block_of(env.cx, operation);
+    let stand_ins = env.ctx.stand_ins.get(&original);
+    let readers: HashSet<OperationId> = std::iter::once(&original)
+        .chain(stand_ins.into_iter().flatten())
+        .filter(|&&value| origin(&env.ctx, value) == original)
+        .flat_map(|&value| env.cx.value(value).uses())
+        .filter_map(|&use_| match env.cx.operand(use_).owner {
+            OperandOwner::Operation(reader) => Some(reader),
+            OperandOwner::Edge(_) => None,
+        })
+        .filter(|&reader| reader != operation && env.cx.operation(reader).block == Some(block))
+        .collect();
+    if readers.is_empty() {
+        return false;
+    }
+    // Only where another operation of the block reads it does its position matter.
+    let operations = env.cx.block(block).operations().iter().rev();
+    operations
+        .take_while(|&&later| later != operation)
+        .any(|later| readers.contains(later))
 }
 
 /// Swap the operands of `commutation`; whether an operand is a value's last use goes with the
@@ -135,7 +151,6 @@ fn fold_operand_reload(
     last_uses: &mut OrderedSet<OperandId>,
     operation: OperationId,
     index: usize,
-    later: &[OperationId],
 ) -> Option<OperationId> {
     let operands = env.cx.operation(operation).operands().to_vec();
     let value = value_of_operand(env.cx, operands[index]);
@@ -162,13 +177,7 @@ fn fold_operand_reload(
     {
         return None;
     }
-    if later.iter().any(|&later_operation| {
-        env.cx
-            .operation(later_operation)
-            .operands()
-            .iter()
-            .any(|&other| origin(&env.ctx, value_of_operand(env.cx, other)) == original)
-    }) {
+    if read_later(env, original, operation) {
         return None;
     }
     let dying: Vec<(usize, OperandId)> = operands
@@ -430,7 +439,7 @@ pub fn seed_state(
             for edge in env.cx.block(block).incoming().to_vec() {
                 env.cx.add_operand(OperandOwner::Edge(edge), None);
             }
-            env.ctx.origin.insert(current, value);
+            stand_in(&mut env.ctx, current, value);
             env.ctx
                 .boundary_parameters
                 .get_or_insert_with(block, OrderedMap::new)
@@ -1432,7 +1441,7 @@ fn restore_at_entry(env: &mut Env, block: BlockId, value: ValueId) {
     }
     let top = top_of(env.cx, block);
     let reloaded = emit_restore(env, top, value, register);
-    env.ctx.origin.insert(reloaded, value);
+    stand_in(&mut env.ctx, reloaded, value);
     env.cx.replace_uses_with(parameter, Some(reloaded));
     let entry = env.ctx.entry_states.get_mut(&block).unwrap();
     entry.register.remove(&value);

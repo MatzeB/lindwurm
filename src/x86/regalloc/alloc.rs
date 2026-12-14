@@ -180,6 +180,8 @@ pub struct RegAllocContext {
     pub local_reloads: OrderedMap<ValueId, SlotId>,
     /// Reload/copy value -> the pre-regalloc value it stands in for.
     pub origin: HashMap<ValueId, ValueId>,
+    /// The other way round: the reloads and copies of each value.
+    pub stand_ins: HashMap<ValueId, Vec<ValueId>>,
     /// State at each allocated block's entry and exit, so an edge can be reconciled from
     /// whichever end is allocated second.
     pub entry_states: HashMap<BlockId, AllocState>,
@@ -267,6 +269,7 @@ impl RegAllocContext {
             spill_points: OrderedMap::new(),
             local_reloads: OrderedMap::new(),
             origin: HashMap::default(),
+            stand_ins: HashMap::default(),
             entry_states: HashMap::default(),
             exit_states: HashMap::default(),
             join_preferences: OrderedMap::new(),
@@ -403,6 +406,12 @@ pub fn get_register(cx: &Context, value: ValueId) -> Register {
 
 pub fn origin(ctx: &RegAllocContext, value: ValueId) -> ValueId {
     ctx.origin.get(&value).copied().unwrap_or(value)
+}
+
+/// Note that `value`, a restore or copy, stands in for `original`.
+pub fn stand_in(ctx: &mut RegAllocContext, value: ValueId, original: ValueId) {
+    ctx.origin.insert(value, original);
+    ctx.stand_ins.entry(original).or_default().push(value);
 }
 
 /// The constraint of operand `number` of `operation`.
@@ -1574,7 +1583,7 @@ pub fn restore_value(
         env.ctx.local_reloads.insert(reloaded, slot);
         reloaded
     };
-    env.ctx.origin.insert(reloaded, original);
+    stand_in(&mut env.ctx, reloaded, original);
     assign_register(env, state, reloaded, register);
     state.instructions_inserted = true;
     reloaded
