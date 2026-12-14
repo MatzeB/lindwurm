@@ -251,11 +251,14 @@ same from the other side, in four steps:
   extending classes too, and so do the results of the zero and all-ones
   pseudos. `_narrow_to_use_classes()` (x86/regalloc.py) then narrows a value
   that an instruction without EVEX form reads back to xmm0 to xmm15, a tied
-  operand with its result. Edges pass the narrow class on in both
-  directions, to a fixed point: a value is as narrow as the argument it
-  feeds, and an argument as narrow as each value it receives, since an edge
-  reloads or rebuilds a value in the value's own class. Only vector
-  arguments that were widened take part
+  operand with its result. Edges pass the narrow class back, to a fixed
+  point: a value is as narrow as the argument it feeds. The other way an
+  argument is wider than a value it receives, such as a call's result in
+  xmm0 or a zero that a VEX instruction reads too, since the edge makes a
+  new value for the argument's register: its copies and reloads have EVEX
+  forms, and so do most constants (`wider_result()`). Only a constant that
+  must be recreated and has none keeps the argument in xmm0 to xmm15
+  (`recreated_low()`). Only vector arguments that were widened take part
   (test/x86/regalloc/evex_arguments_asm.mi).
 - Right after allocation, `admit_extended_registers()` gives the classes
   of their EVEX forms to the instructions the allocator made itself and

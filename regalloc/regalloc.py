@@ -487,6 +487,11 @@ class RegAllocContext:
     # then keeps such a value in a register for the reads that overwrite it
     # as well (_reads_in_place()).
     copy_cheaper: Callable[[Value], bool] = field(default=lambda _: False)
+    # A wider class than its opcode declares that a new value's definition
+    # can write in another encoding, None where it has none.
+    wider_result: Callable[[Value], RegisterClass | None] = field(
+        default=lambda _: None
+    )
     # Whether recreating a rematerializable value takes a long instruction
     # or a load, as a symbol's address does: one read several times is then
     # better kept in a register that the calls between its reads leave.
@@ -3387,22 +3392,22 @@ def _emit_restore(
     else:
         stack_object = ctx.spill_infos[source]
         reloaded = ctx.reload(at, stack_object)
-    _set_register(reloaded, register)
+    _set_register(ctx, reloaded, register)
     return reloaded
 
 
-def _set_register(value: Value, register: Register) -> None:
+def _set_register(ctx: RegAllocContext, value: Value, register: Register) -> None:
     """Give a value the edge code made the register it is in.
 
     A value recreated for an edge starts in the class of the one it stands
     for, which that one's readers may have narrowed: x86's store of a high
     byte takes no address in R8 to R15. They do not read the new value, whose
     register is the block argument's, so it may be in any register its
-    instruction writes."""
+    instruction writes, in another encoding too (`wider_result`)."""
     value_type = value.type
     assert isinstance(value_type, RegisterClassResult)
     if register not in value_type.register_class:
-        value_type.register_class = _written_class(value)
+        value_type.register_class = ctx.wider_result(value) or _written_class(value)
     assert register in value_type.register_class
     value_type._register = register
 
@@ -3425,7 +3430,7 @@ def _emit_move(
 ) -> Value:
     """Copy `value` into `register` as a new value."""
     copy = duplicate_value(ctx, at, value)
-    _set_register(copy, register)
+    _set_register(ctx, copy, register)
     return copy
 
 
@@ -3594,7 +3599,7 @@ def reconcile_edge(
         if slot is None:
             return _emit_restore(ctx, at, value, register)
         loaded = ctx.reload(at, slot)
-        _set_register(loaded, register)
+        _set_register(ctx, loaded, register)
         return loaded
 
     def finish_load(transfer: Transfer, register: Register) -> None:
@@ -3658,8 +3663,8 @@ def reconcile_edge(
         if swapped is None:
             return False
         arrived, displaced = swapped
-        _set_register(arrived, target_register)
-        _set_register(displaced, source_register)
+        _set_register(ctx, arrived, target_register)
+        _set_register(ctx, displaced, source_register)
         del moves[target_register]
         arrived_units |= target_register.register_units
         if transfer.operand is not None:
@@ -3841,7 +3846,7 @@ def reconcile_edge(
         assert slot is not None
         scratch = scratch_register(transfer)
         loaded = ctx.reload(at, slot)
-        _set_register(loaded, scratch)
+        _set_register(ctx, loaded, scratch)
         temporary = ctx.make_spill_slot(transfer.source)
         ctx.spill(at, loaded, temporary)
         saved_slots[slot] = temporary

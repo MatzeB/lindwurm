@@ -1,0 +1,281 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc --asm=body
+// Reduced from random programs whose allocation failed: an edge had to make a
+// new value for a block argument in ymm16 and up from one in the class of ymm0
+// to ymm15 (doc/x86_vectors.md), a copied or recreated one in
+// recreated_constants, a reloaded one in reloaded_sums. They run nowhere;
+// low_readers in evex_arguments_asm.mi shows such values in ymm16 to ymm18.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @recreated_constants(float, float, <4 x i32>, <4 x double>) nounwind "target-cpu"="znver5" "prefer-vector-width"="256"
+declare void @reloaded_sums(float, <8 x i32>) nounwind "target-cpu"="skylake-avx512" "prefer-vector-width"="256"
+}
+g = import generic
+func @recreated_constants {
+  attributes nounwind "target-cpu"="znver5" "prefer-vector-width"="256"
+  ^entry(%0:state, %aF0:llvm<float>, %aF1:llvm<float>, %aX0:llvm<<4 x i32>>, %aG0:llvm<<4 x double>>):
+    %1:llvm<<4 x double>> = g.constant [constant="<4 x double> <double 1.000000e+00, double 1.000000e+00, double 1.000000e+00, double 1.000000e+00>"]
+    %2:llvm<float> = g.fconst [qnan]
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 1, i32 1, i32 1>"]
+    %5:llvm<<4 x double>> = g.constant [constant="<4 x double> <double 1.000000e+00, double 1.000000e+00, double 1.000000e+00, double 1.000000e+00>"]
+    %6:llvm<<4 x double>> = g.constant [constant="<4 x double> zeroinitializer"]
+    %7:llvm<float> = g.fconst [0x0p+0]
+    %8:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %9:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %10:llvm<ptr> = g.constant [constant="ptr null"]
+    %11:llvm<i1> = g.iconst [0]
+    %12:llvm<<4 x double>> = g.constant [constant="<4 x double> zeroinitializer"]
+    %13:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 1, i32 1, i32 1>"]
+    %14:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %15:llvm<<4 x double>> = g.constant [constant="<4 x double> zeroinitializer"]
+    %16:llvm<<4 x double>> = g.constant [constant="<4 x double> <double 1.000000e+00, double 1.000000e+00, double 1.000000e+00, double 1.000000e+00>"]
+    %17:llvm<float> = g.fconst [0x1p+0]
+    %18:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 1, i32 1, i32 1>"]
+    %19:llvm<<4 x double>> = g.constant [constant="<4 x double> zeroinitializer"]
+    %20:llvm<ptr> = g.constant [constant="ptr null"]
+    %21:llvm<ptr> = g.constant [constant="ptr null"]
+    %22:llvm<ptr> = g.constant [constant="ptr null"]
+    %23:llvm<<4 x double>> = g.constant [constant="<4 x double> <double 1.000000e+00, double 1.000000e+00, double 1.000000e+00, double 1.000000e+00>"]
+    %24:llvm<ptr> = g.constant [constant="ptr null"]
+    %25:llvm<<4 x double>> = g.constant [constant="<4 x double> <double 1.000000e+00, double 1.000000e+00, double 1.000000e+00, double 1.000000e+00>"]
+    %26:llvm<ptr> = g.constant [constant="ptr null"]
+    %27:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 1, i32 1, i32 1>"]
+    %28:llvm<ptr> = g.constant [constant="ptr null"]
+    %29:llvm<ptr> = g.constant [constant="ptr null"]
+    %30:llvm<ptr> = g.constant [constant="ptr null"]
+    g.br
+    > ^loop %0, %1, %2, %3, %4, %5, %aX0, %6, %7, %8
+  ^loop(%31:state, %x1:llvm<<4 x double>>, %x2:llvm<float>, %x8:llvm<<4 x i32>>, %x9:llvm<<4 x i32>>, %x11:llvm<<4 x double>>, %x13:llvm<<4 x i32>>, %x16:llvm<<4 x double>>, %x17:llvm<float>, %x19:llvm<<4 x i32>>):
+    %v14:llvm<<4 x i32>>, %32:state = g.builtin_call [callee_name="llvm.x86.ssse3.phadd.d.128", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>)">] %9, %x13, %31
+    %v15:llvm<float>, %33:state = g.load [align=1] %10, %32
+    %v25:llvm<<4 x double>> = g.fadd %12, %x1
+    %v32:llvm<<4 x i32>> = g.add %13, %x19
+    %v38:llvm<<4 x i32>> = g.add %18, %aX0
+    %v17:llvm<<4 x double>> = g.fadd %x1, %23
+    %v37:llvm<<4 x i32>> = g.add %27, %x8
+    %v36:llvm<float> = g.fadd %x17, %7
+    %v20:llvm<i1> = g.fcmp [pred=$g.olt] %v15, %17
+    %v19:llvm<float> = g.select %v20, %x2, %7
+    g.br [probabilities=(0x7c000000, 0x04000000)] %11
+    > ^loop %33, %v25, %7, %v32, %14, %15, %x9, %16, %17, %v38
+    > ^exit %33
+  ^exit(%34:state):
+    %35:state = g.store [align=1] %19, %20, %34
+    %36:state = g.store [align=1] %x11, %21, %35
+    %37:state = g.store [align=1] %x16, %22, %36
+    %38:state = g.store [align=1] %v17, %24, %37
+    %39:state = g.store [align=1] %25, %26, %38
+    %40:state = g.store [align=1] %v37, %28, %39
+    %41:state = g.store [align=1] %v36, %29, %40
+    %42:state = g.store [align=1] %v19, %30, %41
+    g.return
+    > ^abi_exit %42
+  ^abi_exit(%43:state):
+}
+// ```output
+// recreated_constants:
+// 	vxorps	%xmm0, %xmm0, %xmm0
+// 	vmovss	.Lconst.recreated_constants.f32.3f800000(%rip), %xmm1
+// 	vaddss	%xmm0, %xmm1, %xmm3
+// 	vmovups	.Lconst.recreated_constants.v128.00000001000000010000000100000001(%rip), %xmm4
+// 	vpaddd	%xmm2, %xmm4, %xmm5
+// 	vpbroadcastq	.Lconst.recreated_constants.f64.3ff0000000000000(%rip), %ymm6
+// 	vmovss	.Lconst.recreated_constants.f32.7fc00000(%rip), %xmm7
+// 	vxorps	%ymm8, %ymm8, %ymm8
+// 	xorl	%eax, %eax
+// 	vxorps	%ymm10, %ymm10, %ymm10
+// 	vmovups	.Lconst.recreated_constants.v128.00000001000000010000000100000001(%rip), %xmm11
+// 	vmovaps	%ymm6, %ymm9
+// 	vxorps	%ymm12, %ymm12, %ymm12
+// 	vxorps	%xmm13, %xmm13, %xmm13
+// 	vmovaps	%xmm3, %xmm14
+// 	vmovaps	%ymm6, %ymm2
+// 	vxorps	%xmm3, %xmm3, %xmm3
+// 	jmp	.LBB0_2
+// 	.p2align	4
+// 	.p2align	6,,52
+// .LBB0_1:
+// 	vaddpd	%ymm2, %ymm10, %ymm2
+// 	vpaddd	%xmm0, %xmm11, %xmm3
+// 	vxorps	%ymm9, %ymm9, %ymm9
+// 	vmovaps	%xmm14, %xmm13
+// 	vmovaps	%xmm5, %xmm0
+// 	vxorps	%xmm7, %xmm7, %xmm7
+// 	vpbroadcastq	.Lconst.recreated_constants.f64.3ff0000000000000(%rip), %ymm12
+// .LBB0_2:
+// 	vmovss	0, %xmm6
+// 	testb	%al, %al
+// 	jne	.LBB0_1
+// 	vcmpss	$1, %xmm1, %xmm6, %xmm6
+// 	vandps	%xmm7, %xmm6, %xmm6
+// 	vpaddd	%xmm3, %xmm4, %xmm4
+// 	vmovups	%ymm8, 0
+// 	vmovups	%ymm9, 0
+// 	vmovups	%ymm12, 0
+// 	vpbroadcastq	.Lconst.recreated_constants.f64.3ff0000000000000(%rip), %ymm0
+// 	vaddpd	%ymm0, %ymm2, %ymm2
+// 	vmovups	%ymm2, 0
+// 	vmovups	%ymm0, 0
+// 	vmovups	%xmm4, 0
+// 	vmovss	%xmm13, 0
+// 	vmovss	%xmm6, 0
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.recreated_constants.f32.7fc00000:
+// 	.long	2143289344
+// .section	.rodata
+// .Lconst.recreated_constants.f32.3f800000:
+// 	.long	1065353216
+// .section	.rodata
+// .Lconst.recreated_constants.v128.00000001000000010000000100000001:
+// 	.quad	4294967297
+// 	.quad	4294967297
+// .section	.rodata
+// .Lconst.recreated_constants.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// ```
+func @reloaded_sums {
+  attributes nounwind "target-cpu"="skylake-avx512" "prefer-vector-width"="256"
+  ^entry(%0:state, %aF1:llvm<float>, %aY0:llvm<<8 x i32>>):
+    %1:llvm<ptr> = g.constant [constant="ptr null"]
+    %2:llvm<float> = g.fconst [0x0p+0]
+    %v5:llvm<float>, %3:state = g.call [function_type=llvm<"float (float)">] %1, %2, %0
+    %4:llvm<ptr> = g.constant [constant="ptr null"]
+    %v9:llvm<float>, %5:state = g.load [align=1] %4, %3
+    %6:llvm<<4 x double>> = g.constant [constant="<4 x double> zeroinitializer"]
+    %7:llvm<<4 x double>> = g.constant [constant="<4 x double> zeroinitializer"]
+    %8:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %9:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %10:llvm<<4 x double>> = g.constant [constant="<4 x double> zeroinitializer"]
+    %11:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %12:llvm<<4 x double>> = g.constant [constant="<4 x double> zeroinitializer"]
+    %13:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %14:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %15:llvm<<4 x double>> = g.constant [constant="<4 x double> zeroinitializer"]
+    %16:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %17:llvm<ptr> = g.constant [constant="ptr null"]
+    %18:llvm<i1> = g.iconst [0]
+    %19:llvm<<4 x double>> = g.constant [constant="<4 x double> zeroinitializer"]
+    %20:llvm<<4 x double>> = g.constant [constant="<4 x double> zeroinitializer"]
+    %21:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1>"]
+    %22:llvm<<4 x double>> = g.constant [constant="<4 x double> <double 1.000000e+00, double 1.000000e+00, double 1.000000e+00, double 1.000000e+00>"]
+    %23:llvm<<4 x double>> = g.constant [constant="<4 x double> <double 1.000000e+00, double 1.000000e+00, double 1.000000e+00, double 1.000000e+00>"]
+    %24:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1>"]
+    %25:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1>"]
+    %26:llvm<<4 x double>> = g.constant [constant="<4 x double> <double 1.000000e+00, double 1.000000e+00, double 1.000000e+00, double 1.000000e+00>"]
+    %27:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1>"]
+    %28:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1>"]
+    %29:llvm<ptr> = g.constant [constant="ptr null"]
+    %30:llvm<ptr> = g.constant [constant="ptr null"]
+    %31:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1>"]
+    %32:llvm<ptr> = g.constant [constant="ptr null"]
+    %33:llvm<ptr> = g.constant [constant="ptr null"]
+    %34:llvm<ptr> = g.constant [constant="ptr null"]
+    %35:llvm<<4 x double>> = g.constant [constant="<4 x double> zeroinitializer"]
+    %36:llvm<ptr> = g.constant [constant="ptr null"]
+    %37:llvm<<4 x double>> = g.constant [constant="<4 x double> <double 1.000000e+00, double 1.000000e+00, double 1.000000e+00, double 1.000000e+00>"]
+    %38:llvm<ptr> = g.constant [constant="ptr null"]
+    %39:llvm<ptr> = g.constant [constant="ptr null"]
+    %40:llvm<ptr> = g.constant [constant="ptr null"]
+    %41:llvm<<4 x double>> = g.constant [constant="<4 x double> <double 1.000000e+00, double 1.000000e+00, double 1.000000e+00, double 1.000000e+00>"]
+    %42:llvm<<4 x double>> = g.constant [constant="<4 x double> zeroinitializer"]
+    %43:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1>"]
+    %44:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1, i32 1>"]
+    g.br
+    > ^loop %5, %6, %7, %8, %9, %10, %11, %12, %13, %14, %15, %aY0, %16
+  ^loop(%45:state, %x0:llvm<<4 x double>>, %x1:llvm<<4 x double>>, %x3:llvm<<8 x i32>>, %x5:llvm<<8 x i32>>, %x6:llvm<<4 x double>>, %x8:llvm<<8 x i32>>, %x10:llvm<<4 x double>>, %x11:llvm<<8 x i32>>, %x13:llvm<<8 x i32>>, %x14:llvm<<4 x double>>, %x17:llvm<<8 x i32>>, %x19:llvm<<8 x i32>>):
+    %v16:llvm<<8 x i32>>, %46:state = g.load [align=1] %17, %45
+    %v38:llvm<<4 x double>> = g.fadd %x0, %19
+    %v39:llvm<<4 x double>> = g.fadd %x1, %20
+    %v40:llvm<<8 x i32>> = g.add %x3, %aY0
+    %v45:llvm<<8 x i32>> = g.add %x8, %x19
+    %v50:llvm<<8 x i32>> = g.add %x13, %25
+    %v51:llvm<<4 x double>> = g.fadd %x14, %26
+    %v52:llvm<<8 x i32>> = g.add %x17, %27
+    %v54:llvm<<8 x i32>> = g.add %x19, %28
+    %v42:llvm<<8 x i32>> = g.add %31, %x3
+    %v43:llvm<<4 x double>> = g.fadd %37, %x0
+    %v11:llvm<float> = g.fadd %v5, %v9
+    %v47:llvm<<4 x double>> = g.fadd %41, %42
+    %v48:llvm<<8 x i32>> = g.add %43, %44
+    g.br [probabilities=(0x7c000000, 0x04000000)] %18
+    > ^loop %46, %v38, %v39, %v40, %21, %22, %v45, %23, %24, %v50, %v51, %v52, %v54
+    > ^exit %46
+  ^exit(%47:state):
+    %48:state = g.store [align=1] %v45, %29, %47
+    %49:state = g.store [align=1] %x13, %30, %48
+    %50:state = g.store [align=1] %v42, %32, %49
+    %51:state = g.store [align=1] %x17, %33, %50
+    %52:state = g.store [align=1] %x14, %34, %51
+    %53:state = g.store [align=1] %35, %36, %52
+    %54:state = g.store [align=1] %v43, %38, %53
+    %55:state = g.store [align=1] %v11, %39, %54
+    %56:state = g.store [align=1] %v39, %40, %55
+    g.return
+    > ^abi_exit %56
+  ^abi_exit(%57:state):
+}
+// ```output
+// reloaded_sums:
+// 	subq	$40, %rsp
+// 	vxorps	%xmm0, %xmm0, %xmm0
+// 	xorl	%eax, %eax
+// 	vmovups	%ymm1, (%rsp)
+// 	vzeroupper
+// 	callq	*%rax
+// 	vpbroadcastd	.Lconst.reloaded_sums.f32.00000001(%rip), %ymm1
+// 	vpbroadcastq	.Lconst.reloaded_sums.f64.3ff0000000000000(%rip), %ymm2
+// 	vmovss	0, %xmm3
+// 	vxorps	%ymm4, %ymm4, %ymm4
+// 	xorl	%eax, %eax
+// 	vpbroadcastd	.Lconst.reloaded_sums.f32.00000001(%rip), %ymm5
+// 	vxorps	%ymm6, %ymm6, %ymm6
+// 	vpbroadcastq	.Lconst.reloaded_sums.f64.3ff0000000000000(%rip), %ymm7
+// 	vxorps	%ymm11, %ymm11, %ymm11
+// 	vxorps	%ymm10, %ymm10, %ymm10
+// 	vxorps	%ymm12, %ymm12, %ymm12
+// 	vxorps	%ymm8, %ymm8, %ymm8
+// 	vxorps	%ymm14, %ymm14, %ymm14
+// 	vxorps	%ymm15, %ymm15, %ymm15
+// 	vxorps	%ymm9, %ymm9, %ymm9
+// 	vmovups	(%rsp), %ymm16
+// 	vmovups	(%rsp), %ymm13
+// 	jmp	.LBB1_2
+// 	.p2align	4
+// 	.p2align	6,,44
+// .LBB1_1:
+// 	vaddpd	%ymm6, %ymm11, %ymm11
+// 	vpaddd	%ymm13, %ymm12, %ymm12
+// 	vpaddd	%ymm5, %ymm14, %ymm14
+// 	vaddpd	%ymm7, %ymm15, %ymm15
+// 	vpaddd	%ymm5, %ymm16, %ymm16
+// 	vpaddd	%ymm5, %ymm9, %ymm9
+// .LBB1_2:
+// 	vpaddd	%ymm9, %ymm8, %ymm8
+// 	vaddpd	%ymm6, %ymm10, %ymm10
+// 	testb	%al, %al
+// 	jne	.LBB1_1
+// 	vaddpd	%ymm11, %ymm2, %ymm2
+// 	vpaddd	%ymm12, %ymm1, %ymm1
+// 	vmovups	%ymm8, 0
+// 	vmovups	%ymm14, 0
+// 	vmovups	%ymm1, 0
+// 	vmovups	%ymm16, 0
+// 	vmovups	%ymm15, 0
+// 	vmovups	%ymm4, 0
+// 	vmovups	%ymm2, 0
+// 	vaddss	%xmm3, %xmm0, %xmm0
+// 	vmovss	%xmm0, 0
+// 	vmovups	%ymm10, 0
+// 	addq	$40, %rsp
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.reloaded_sums.f32.00000001:
+// 	.long	1
+// .section	.rodata
+// .Lconst.reloaded_sums.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// ```

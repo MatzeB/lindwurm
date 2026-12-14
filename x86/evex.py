@@ -54,6 +54,7 @@ from .gen.registers import (
     CLS_VR512,
     CLS_VR512_0_15,
 )
+from .instruction_lists import VEX_MOVES
 from .policy import X86Policy
 
 # The VEX classes and the EVEX classes that extend them.
@@ -155,6 +156,60 @@ def is_wide_argument(value: Value) -> bool:
         and typ.subregister_index is None
         and typ.register_class in _WIDE.values()
     )
+
+
+def wider_result(
+    value: Value, forms: dict[MIOperationName, MIOperationName]
+) -> RegisterClass | None:
+    """The class with xmm16 to xmm31 for `value`, a result in a class
+    without them, if the EVEX form of its instruction in `forms`
+    (evex_forms()) writes it: a copy, reload or recreated value that
+    allocation may put there (admit_extended_registers())."""
+    operation = value.owner
+    typ = value.type
+    if (
+        not isinstance(operation, Operation)
+        or not isinstance(typ, RegisterClassResult)
+        or typ.subregister_index is not None
+    ):
+        return None
+    wide = _WIDE.get(typ.register_class)
+    name = cast(MIOperationName, operation.name)
+    if wide is None or not forms:
+        return None
+    if name in _EVEX_CONSTANTS:
+        return wide
+    # The allocator's XMM moves are SSE ones until use_vex_moves().
+    evex = forms.get(VEX_MOVES.get(name, name))
+    if evex is None:
+        return None
+    for spec in evex.operands_results:
+        if isinstance(spec, WriteRegister) and spec.result_index == value.number:
+            return _wide_class(typ.register_class, spec.constraint)
+    return None
+
+
+def recreated_low(
+    value: Value, forms: dict[MIOperationName, MIOperationName]
+) -> RegisterClass | None:
+    """The class of `value` if recreating it can only write xmm0 to xmm15:
+    its instruction reads no register, which is what allocation recreates
+    rather than copies or reloads, and has no EVEX form in `forms`."""
+    operation = value.owner
+    typ = value.type
+    if (
+        not isinstance(operation, Operation)
+        or not isinstance(typ, RegisterClassResult)
+        or typ.register_class not in _WIDE
+        or operation.name is ARBITRARY
+        or any(
+            isinstance(constraint, (RegisterClassOperand, FixedRegisterOperand))
+            for constraint in operand_constraints(operation)
+        )
+        or wider_result(value, forms) is not None
+    ):
+        return None
+    return typ.register_class
 
 
 def _widen(operation: Operation, evex: MIOperationName) -> None:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from typing import cast
 
 from analysis.register_pressure import PressureBank
@@ -29,7 +30,9 @@ from .evex import (
     admit_extended_registers,
     evex_forms,
     is_wide_argument,
+    recreated_low,
     widen_evex_classes,
+    wider_result,
 )
 from .extension_analysis import KnownExtensions, x86_extension_rule
 from .gen import registers
@@ -151,7 +154,9 @@ VALUE_FLOW_HOOKS = ValueFlowHooks(
 )
 
 
-def _narrow_to_use_classes(function: MIFunction) -> None:
+def _narrow_to_use_classes(
+    function: MIFunction, forms: dict[MIOperationName, MIOperationName]
+) -> None:
     """Give a value the class its uses all accept, where that is a subclass of
     its own: an EVEX instruction defines `x.vr128x`, xmm0 to xmm31, and a VEX
     one that reads the result takes only xmm0 to xmm15 (`x.vr128`), as LLVM's
@@ -159,10 +164,11 @@ def _narrow_to_use_classes(function: MIFunction) -> None:
     instructions accepts. An edge passes the value in its argument's class. A
     result tied to an operand narrows the operand with it, which may narrow the
     value the operand reads in turn, and a block argument that may be in xmm16
-    to xmm31 the values its edges pass. Such an argument is also only as wide
-    as each of those values: an edge rebuilds or reloads a value in its own
-    class. The allocator picks from the value's class and has no copy for a
-    register outside an operand's."""
+    to xmm31 the values its edges pass. Such an argument is also as narrow as
+    a value an edge can recreate in xmm0 to xmm15 only (recreated_low());
+    what it copies or reloads has an EVEX form of `forms`, whatever class
+    the value itself is in. The allocator picks from the value's class and
+    has no copy for a register outside an operand's."""
     pending = [
         value
         for block in function.blocks
@@ -183,7 +189,8 @@ def _narrow_to_use_classes(function: MIFunction) -> None:
         incoming: list[Value] = []
         if isinstance(owner, Block) and is_wide_argument(value):
             incoming = [edge.operands[value.number].value for edge in owner.ins]
-        narrowed = _use_class(value.uses, typ.register_class, incoming)
+        bounds = [low for v in incoming if (low := recreated_low(v, forms))]
+        narrowed = _use_class(value.uses, typ.register_class, bounds)
         if narrowed is None:
             continue
         typ.register_class = narrowed
@@ -213,15 +220,11 @@ def _narrow_to_use_classes(function: MIFunction) -> None:
 def _use_class(
     uses: Sequence[object],
     register_class: RegisterClass,
-    incoming: Sequence[Value] = (),
+    bounds: Sequence[RegisterClass] = (),
 ) -> RegisterClass | None:
-    """The smallest class that operand uses ask for or `incoming` values have,
-    if it lies within `register_class` and within every other of them."""
-    classes = [register_class]
-    for value in incoming:
-        typ = value.type
-        if isinstance(typ, RegisterClassResult) and typ.subregister_index is None:
-            classes.append(typ.register_class)
+    """The smallest class that operand uses ask for or `bounds` names, if it
+    lies within `register_class` and within every other of them."""
+    classes = [register_class, *bounds]
     for use in uses:
         if isinstance(use, BlockEdgeOperand):
             argument = use.owner.dest.arguments[use.number]
@@ -386,7 +389,8 @@ def x86_allocate_registers(
     # Of edges that run equally often, a join takes the first.
     sort_incoming_edges(function.blocks)
     widen_evex_classes(function, policy)
-    _narrow_to_use_classes(function)
+    forms = evex_forms(policy.features)
+    _narrow_to_use_classes(function, forms)
     _widen_sign_extended_arguments(function)
     moves = _NarrowMoves(
         _narrow_arguments(function),
@@ -433,6 +437,7 @@ def x86_allocate_registers(
         classify=classify_transfer,
         copy_register_class=copy_register_class,
         copy_cheaper=_copy_cheaper,
+        wider_result=partial(wider_result, forms=forms),
         long_recreation=_long_recreation,
         pressure_banks=pressure_banks,
         cheaper_registers=_cheaper_registers(policy),

@@ -1,8 +1,9 @@
 // RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc --asm=body
 // Keep: no stack access in sums and scalar_sums, whose twenty carried sums
 // use ymm16 and up. In low_readers instructions without an EVEX form read
-// the eighteen carried sums behind the loop, vpmovmskb among them: the sums
-// stay in ymm0 to ymm15, and some go to the stack.
+// the eighteen carried sums behind the loop, vpmovmskb among them: the new
+// sums stay in ymm0 to ymm15, and some go to the stack, but the back edge
+// may reload or copy one into ymm16 and up for the next round.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -763,9 +764,6 @@ func @low_readers {
 // low_readers:
 // 	subq	$104, %rsp
 // 	xorl	%eax, %eax
-// 	vxorps	%ymm0, %ymm0, %ymm0
-// 	vmovups	%ymm0, (%rsp)
-// 	vmovups	%ymm0, 32(%rsp)
 // 	vxorps	%ymm1, %ymm1, %ymm1
 // 	vxorps	%ymm2, %ymm2, %ymm2
 // 	vxorps	%ymm3, %ymm3, %ymm3
@@ -781,10 +779,15 @@ func @low_readers {
 // 	vxorps	%ymm13, %ymm13, %ymm13
 // 	vxorps	%ymm14, %ymm14, %ymm14
 // 	vxorps	%ymm15, %ymm15, %ymm15
+// 	vpxord	%ymm16, %ymm16, %ymm16
+// 	vpxord	%ymm17, %ymm17, %ymm17
+// 	vpxord	%ymm18, %ymm18, %ymm18
 // 	jmp	.LBB2_2
 // 	.p2align	4
 // .LBB2_1:
-// 	vmovups	64(%rsp), %ymm0
+// 	vmovaps	%ymm0, %ymm18
+// 	vmovups	(%rsp), %ymm16
+// 	vmovups	32(%rsp), %ymm17
 // .LBB2_2:
 // 	vpaddb	(%rdi,%rax), %ymm1, %ymm1
 // 	vpaddb	32(%rdi,%rax), %ymm2, %ymm2
@@ -801,17 +804,15 @@ func @low_readers {
 // 	vpaddb	384(%rdi,%rax), %ymm13, %ymm13
 // 	vpaddb	416(%rdi,%rax), %ymm14, %ymm14
 // 	vpaddb	448(%rdi,%rax), %ymm15, %ymm15
-// 	vpaddb	480(%rdi,%rax), %ymm0, %ymm0
-// 	vmovups	%ymm0, 64(%rsp)
-// 	vmovups	(%rsp), %ymm0
-// 	vpaddb	512(%rdi,%rax), %ymm0, %ymm0
+// 	vpaddb	480(%rdi,%rax), %ymm16, %ymm0
 // 	vmovups	%ymm0, (%rsp)
-// 	vmovups	32(%rsp), %ymm0
-// 	vpaddb	544(%rdi,%rax), %ymm0, %ymm0
+// 	vpaddb	512(%rdi,%rax), %ymm17, %ymm0
 // 	vmovups	%ymm0, 32(%rsp)
+// 	vpaddb	544(%rdi,%rax), %ymm18, %ymm0
 // 	addq	$1024, %rax
 // 	cmpq	%rax, %rdx
 // 	jne	.LBB2_1
+// 	vmovups	%ymm0, 64(%rsp)
 // 	vxorps	%ymm0, %ymm0, %ymm0
 // 	vpcmpgtb	%ymm1, %ymm0, %ymm1
 // 	vpmovmskb	%ymm1, %eax
@@ -858,13 +859,13 @@ func @low_readers {
 // 	vpcmpgtb	%ymm15, %ymm0, %ymm15
 // 	vpmovmskb	%ymm15, %eax
 // 	movl	%eax, 56(%rsi)
-// 	vpcmpgtb	64(%rsp), %ymm0, %ymm1
-// 	vpmovmskb	%ymm1, %eax
-// 	movl	%eax, 60(%rsi)
 // 	vpcmpgtb	(%rsp), %ymm0, %ymm1
 // 	vpmovmskb	%ymm1, %eax
+// 	movl	%eax, 60(%rsi)
+// 	vpcmpgtb	32(%rsp), %ymm0, %ymm1
+// 	vpmovmskb	%ymm1, %eax
 // 	movl	%eax, 64(%rsi)
-// 	vpcmpgtb	32(%rsp), %ymm0, %ymm0
+// 	vpcmpgtb	64(%rsp), %ymm0, %ymm0
 // 	vpmovmskb	%ymm0, %eax
 // 	movl	%eax, 68(%rsi)
 // 	addq	$104, %rsp
