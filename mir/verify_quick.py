@@ -76,6 +76,7 @@ from .mioperation import (
     RegisterClassOperand,
     RegisterClassResult,
     RegisterValueType,
+    VerifyOperandReferences,
     WriteRegister,
     WriteState,
 )
@@ -150,12 +151,14 @@ def fixed_register_feeds(register: Register, register_class: RegisterClass) -> b
 
 
 # What a property field's value refers to, by its type.
-_OPERANDS, _FRAME = 1, 2
+_OPERANDS, _FRAME, _VERIFY_REFERENCES = 1, 2, 4
 
 
 def _type_references(cls: type) -> int:
     operands = _OPERANDS if issubclass(cls, ReferencesOperands) else 0
-    return operands | (_FRAME if issubclass(cls, ReferencesFrame) else 0)
+    frame = _FRAME if issubclass(cls, ReferencesFrame) else 0
+    checked = _VERIFY_REFERENCES if issubclass(cls, VerifyOperandReferences) else 0
+    return operands | frame | checked
 
 
 _REFERENCES = LookupTable(_type_references)
@@ -486,6 +489,15 @@ def _operation_holds(
             continue
         if references & _FRAME and not _frame_references_hold(
             function, cast(ReferencesFrame, value)
+        ):
+            return False
+        if (
+            references & _VERIFY_REFERENCES
+            and next(
+                iter(cast(VerifyOperandReferences, value).verify_references(operation)),
+                None,
+            )
+            is not None
         ):
             return False
         if references & _OPERANDS:

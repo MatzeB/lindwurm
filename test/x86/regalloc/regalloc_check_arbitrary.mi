@@ -37,7 +37,7 @@ func @twice scheduled {
 //     %14:state = x.MOV64mr [stack.3] %8:state, %3:x.gr64
 //     %15:state = x.MOV64mr [stack.4] %8:state, %2:x.gr64
 //     %16:state = x.MOV64mr [stack.5] %8:state, %9:x.gr64
-//     %17:state, %18:x.rax = x.INLINEASM ["", ("r1:64"), 0x1fb0000fc0000000000000000000000000000067e000000000001ffff80000be000000003c0000fc] %0:state
+//     %17:state, %18:x.rax = x.INLINEASM ["", ("r1"), 0x1fb0000fc0000000000000000000000000000067e000000000001ffff80000be000000003c0000fc] %0:state
 //     x.JMP_1
 //     > ^reads %17, %18
 //   ^reads(%19:state, %20:x.gr64[x.rax]):

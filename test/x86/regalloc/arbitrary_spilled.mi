@@ -36,7 +36,7 @@ func @reloaded scheduled {
 //     %14:state = x.MOV64mr [stack.3] %8:state, %3:x.gr64
 //     %15:state = x.MOV64mr [stack.4] %8:state, %2:x.gr64
 //     %16:state = x.MOV64mr [stack.5] %8:state, %9:x.gr64
-//     %17:state, %18:x.rax = x.INLINEASM ["", ("r1:64"), 0x1fb0000fc0000000000000000000000000000067e000000000001ffff80000be000000003c0000fc] %0:state
+//     %17:state, %18:x.rax = x.INLINEASM ["", ("r1"), 0x1fb0000fc0000000000000000000000000000067e000000000001ffff80000be000000003c0000fc] %0:state
 //     %19:state, %20:x.gr64[x.rcx] = x.MOV64rm [stack.5] %8:state
 //     %21:x.gr64[x.rax] = x.LEA64r [(#0,#1,2)] %18:x.gr64, %20:x.gr64
 //     %22:x.gr64[x.rax] = x.LEA64r [(#0,#1,4)] %21:x.gr64, %20:x.gr64
@@ -82,7 +82,7 @@ func @folded scheduled {
 //     %14:state = x.MOV64mr [stack.3] %8:state, %3:x.gr64
 //     %15:state = x.MOV64mr [stack.4] %8:state, %2:x.gr64
 //     %16:state = x.MOV64mr [stack.5] %8:state, %9:x.gr64
-//     %17:state, %18:x.rax = x.INLINEASM ["", ("r1:64"), 0x1fb0000fc0000000000000000000000000000067e000000000001ffff80000be000000003c0000fc] %0:state
+//     %17:state, %18:x.rax = x.INLINEASM ["", ("r1"), 0x1fb0000fc0000000000000000000000000000067e000000000001ffff80000be000000003c0000fc] %0:state
 //     %19:state, %20:x.gr64[x.rcx] = x.MOV64rm [stack.5] %8:state
 //     %21:x.gr64[x.rax], %22:x.eflags = x.IMUL64rr %18:x.gr64, %20:x.gr64
 //     %23:x.gr64[x.rax], %24:x.eflags = x.XOR64rr %21:x.gr64, %20:x.gr64

@@ -408,6 +408,13 @@ class ReferencesOperands(Protocol):
     def remap_operands(self, mapping: Sequence[int | None]) -> None: ...
 
 
+@runtime_checkable
+class VerifyOperandReferences(Protocol):
+    """A referenced property that checks its bindings to an operation."""
+
+    def verify_references(self, operation: MIOperation) -> Iterable[str]: ...
+
+
 def remapped_operand_index(mapping: Sequence[int | None], index: int) -> int:
     """Follow one stored operand index; negative means "no operand"."""
     if index < 0:

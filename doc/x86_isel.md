@@ -671,8 +671,12 @@ the call's arguments in order:
 Scalar float and double operands constrained to general-purpose registers
 cross between XMM and the integer register with MOVD or MOVQ, as do 32- and
 64-bit integer and pointer operands in named XMM registers. A vector in a
-general-purpose register is rejected. A tied input uses the output's
-assigned register class. Vector legalization keeps a vector the assembly
+general-purpose register is rejected. Selection resolves each register
+binding once, including the part of the register and any transfer between
+register banks. A tied input uses the output's binding. If integer widths
+differ, the binding keeps the larger width for allocation and uses the
+output width for the default template spelling. Vector legalization keeps
+a vector the assembly
 reads or makes whole, in one register, as it does at a call
 (`_abi_boundary()` in `x86/isel/vector_legalize.py`): a 256-bit one takes
 YMM pieces with its graph, and a part of a struct of such results, which

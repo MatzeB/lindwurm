@@ -99,6 +99,7 @@ from .mioperation import (
     RegisterClassResult,
     RegisterValueType,
     TrailingState,
+    VerifyOperandReferences,
     WriteRegister,
     WriteState,
     clobbered_register_units,
@@ -557,6 +558,9 @@ def _check_referenced_operands(
                         ctx.error(f"{spec.name}: stack object lies outside the frame")
         if not implements(value, ReferencesOperands):
             continue
+        if implements(value, VerifyOperandReferences):
+            for error in value.verify_references(operation):
+                ctx.error(error)
         for index in value.operand_indices():
             if index < 0:
                 continue

@@ -67,6 +67,7 @@ from .inline_asm import (
     AsmOperands,
     InlineAsmProperties,
     parse_asm_operand,
+    uses_gpr,
 )
 from .operands import (
     CCODE,
@@ -756,10 +757,20 @@ def _finish_inline_asm(parse: Parser, operation: Operation) -> None:
         result_constraint.tied_to = operand
     entries = []
     for entry in properties.asm.entries:
-        if entry.kind is AsmOperandKind.OPERAND and entry.index < len(constraints):
-            constraint = constraints[entry.index]
-            if isinstance(constraint, RegisterClassOperand):
-                entry = replace(entry, register_class=constraint.register_class)
+        if entry.kind in (AsmOperandKind.OPERAND, AsmOperandKind.RESULT):
+            binding = entry.constraint(operation)
+            if isinstance(binding, RegisterClassOperand):
+                entry = replace(entry, register_class=binding.register_class)
+            if (
+                entry.spelling is not None
+                and binding is not None
+                and (
+                    not uses_gpr(binding)
+                    or binding.subregister_index
+                    in (entry.spelling, X86SubReg.sub_8bit_hi)
+                )
+            ):
+                entry = replace(entry, spelling=None)
         entries.append(entry)
     properties.asm.entries = tuple(entries)
 

@@ -445,3 +445,9 @@ Both forms retain the shared call attributes. Their branching counterparts
 are `g.builtin_call_br` and `g.inline_asm_call_br`; destinations remain CFG
 edges. Ordinary `g.call` and `g.invoke` retain their callee as operand zero.
 See doc/isel.md, "Call kinds and properties", for the property interfaces.
+
+For x86 `INLINEASM`, a register entry such as `"r1"` or `"o2"` refers to
+the result or operand constraint that supplies its default spelling. A
+mixed-width tie can record a narrower spelling such as `"o2:32"` while
+keeping its full register constraint. Readback also accepts older entries
+that repeat the width of the constraint.

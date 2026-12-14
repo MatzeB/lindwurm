@@ -34,7 +34,7 @@ func @validate_bool {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:x.gr64<sub_32bit> = x.MOV32ri [0]
 //     %10:x.gr64<sub_32bit> = x.MOV32ri [1]
-//     %11:state = x.INLINEASM_BR ["cmpb $$1, ${0:b}\nja ${1:l}", ("o1:8", "l1:0"), 0x800800002000000, probabilities=(0x40000000, 0x40000000)] %0:state, %1:x.gr64<sub_8bit>
+//     %11:state = x.INLINEASM_BR ["cmpb $$1, ${0:b}\nja ${1:l}", ("o1", "l1:0"), 0x800800002000000, probabilities=(0x40000000, 0x40000000)] %0:state, %1:x.gr64<sub_8bit>
 //     > ^ok %11
 //     > ^invalid %11
 //   ^ok(%12:state):
@@ -66,7 +66,7 @@ func @output_both {
 // ```output
 // func @output_both {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state, %10:x.gr64<sub_32bit> = x.INLINEASM_BR ["movl $1, $0\ntestl $0, $0\njz ${2:l}", ("r1:32", "o1:32", "l1:0"), 0x800000000000, probabilities=(0x40000000, 0x40000000)] %0:state, %1:x.gr64<sub_32bit>
+//     %9:state, %10:x.gr64<sub_32bit> = x.INLINEASM_BR ["movl $1, $0\ntestl $0, $0\njz ${2:l}", ("r1", "o1", "l1:0"), 0x800000000000, probabilities=(0x40000000, 0x40000000)] %0:state, %1:x.gr64<sub_32bit>
 //     > ^ok %9, %10
 //     > ^zero %9, %10
 //   ^ok(%11:state, %12:x.gr64<sub_32bit>):
@@ -107,7 +107,7 @@ func @join {
 // func @join {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1,2)] %2:x.gr64, %2:x.gr64
-//     %11:state, %12:x.gr64<sub_32bit> = x.INLINEASM_BR ["leal 1($1), $0\ncmpl $$5, $0\njb ${2:l}", ("r1:32", "o1:32", "l1:0"), 0x1e700000c0000000000000000000000000000067e000000000000001f80000b9000080003c0000c3, probabilities=(0x40000000, 0x40000000)] %0:state, %1:x.gr64<sub_32bit>
+//     %11:state, %12:x.gr64<sub_32bit> = x.INLINEASM_BR ["leal 1($1), $0\ncmpl $$5, $0\njb ${2:l}", ("r1", "o1", "l1:0"), 0x1e700000c0000000000000000000000000000067e000000000000001f80000b9000080003c0000c3, probabilities=(0x40000000, 0x40000000)] %0:state, %1:x.gr64<sub_32bit>
 //     > ^big %11, %12
 //     > ^small %11, %12
 //   ^done(%13:state, %14:x.gr64, %15:x.gr64<sub_32bit>):
@@ -152,7 +152,7 @@ func @three_way {
 //     %9:x.gr64<sub_32bit> = x.MOV32ri [2]
 //     %10:x.gr64<sub_32bit> = x.MOV32ri [0]
 //     %11:x.gr64<sub_32bit> = x.MOV32ri [1]
-//     %12:state = x.INLINEASM_BR ["cmpl $$10, $0\njb ${1:l}\ncmpl $$20, $0\njb ${2:l}", ("o1:32", "l1:0", "l2:0"), 0x800000000000, probabilities=(0x2aaaaaab, 0x2aaaaaab, 0x2aaaaaab)] %0:state, %1:x.gr64<sub_32bit>
+//     %12:state = x.INLINEASM_BR ["cmpl $$10, $0\njb ${1:l}\ncmpl $$20, $0\njb ${2:l}", ("o1", "l1:0", "l2:0"), 0x800000000000, probabilities=(0x2aaaaaab, 0x2aaaaaab, 0x2aaaaaab)] %0:state, %1:x.gr64<sub_32bit>
 //     > ^large %12
 //     > ^small %12
 //     > ^medium %12
@@ -203,7 +203,7 @@ func @shared_target {
 //     x.RET64
 //     > ^exit %14, %15, %3, %4, %5, %6, %7, %8, %9
 //   ^asm(%16:state):
-//     %17:state, %18:x.gr64<sub_32bit> = x.INLINEASM_BR ["movl $1, $0\naddl $$7, $0\njmp ${2:l}", ("r1:32", "o1:32", "l1:0"), 0x0, probabilities=(0x40000000, 0x40000000)] %16:state, %1:x.gr64<sub_32bit>
+//     %17:state, %18:x.gr64<sub_32bit> = x.INLINEASM_BR ["movl $1, $0\naddl $$7, $0\njmp ${2:l}", ("r1", "o1", "l1:0"), 0x0, probabilities=(0x40000000, 0x40000000)] %16:state, %1:x.gr64<sub_32bit>
 //     > ^fall %17
 //     > ^target %17, %18
 //   ^exit(%19:state, %20:x.rax, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
@@ -237,7 +237,7 @@ func @countdown {
 //     > ^exit %10, %12, %2, %3, %4, %5, %6, %7, %8
 //   ^loop(%13:state, %14:x.gr64, %15:x.gr64):
 //     %16:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %15:x.gr64, %14:x.gr64
-//     %17:state, %18:x.gr64<sub_32bit> = x.INLINEASM_BR ["decl $0\njnz ${2:l}", ("r1:32", "o1:32", "l1:0"), ties=(1: 1), 0x800000000000, probabilities=(0x04000000, 0x7c000000)] %13:state, %14:x.gr64<sub_32bit>
+//     %17:state, %18:x.gr64<sub_32bit> = x.INLINEASM_BR ["decl $0\njnz ${2:l}", ("r1", "o1", "l1:0"), ties=(1: 1), 0x800000000000, probabilities=(0x04000000, 0x7c000000)] %13:state, %14:x.gr64<sub_32bit>
 //     > ^exit.0 %17, %18
 //     > ^loop %17, %18, %16
 //   ^exit(%19:state, %20:x.rax, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
@@ -263,7 +263,7 @@ func @two_outputs {
 // ```output
 // func @two_outputs {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state, %10:x.gr64, %11:x.rdx = x.INLINEASM_BR ["movq $2, $0\nmovq $2, $1\nnegq $1\njs ${3:l}", ("r1:64", "r2:64", "o1:64", "l1:0"), 0x800000000000, probabilities=(0x40000000, 0x40000000)] %0:state, %1:x.gr64
+//     %9:state, %10:x.gr64, %11:x.rdx = x.INLINEASM_BR ["movq $2, $0\nmovq $2, $1\nnegq $1\njs ${3:l}", ("r1", "r2", "o1", "l1:0"), 0x800000000000, probabilities=(0x40000000, 0x40000000)] %0:state, %1:x.gr64
 //     > ^positive %9, %10
 //     > ^negative %9, %11
 //   ^positive(%12:state, %13:x.gr64):

@@ -38,14 +38,20 @@ from llvm_ir.keywords import decode_keyword
 from mir.mioperation import (
     MI_CLOBBERS,
     ControlFlowShape,
+    FixedRegisterOperand,
+    FixedRegisterResult,
     MIOperandSpec,
+    MIOperation,
     MIOperationProperties,
     ReadState,
+    RegisterClassOperand,
+    RegisterClassResult,
     WriteState,
     mioperation_name,
+    operand_constraints,
     remapped_operand_index,
 )
-from mir.registers import Register, RegisterClass, RegisterUnits
+from mir.registers import Register, RegisterClass, RegisterUnits, SubRegIndex
 from mir.symbol import SymbolName
 from mir_parse.scan import quote_string
 
@@ -69,8 +75,9 @@ class AsmOperandKind(Enum):
 @dataclass(slots=True, frozen=True)
 class AsmOperand:
     """What `$N` of the template stands for: a result or an operand of the
-    operation by its index, or an immediate. `bits` is the width of the
-    value, which a register prints in unless a modifier says otherwise."""
+    operation by its index, or an immediate. Registers use their MIR
+    constraint for the default spelling. A mixed-width tie can name a
+    narrower part than the register allocation needs to preserve."""
 
     kind: AsmOperandKind
     index: int
@@ -81,14 +88,53 @@ class AsmOperand:
 
     condition: CCODE | None = None
     symbol: SymbolName | None = None
+    spelling: X86SubReg | None = None
+
+    def constraint(self, operation: MIOperation) -> AsmRegisterConstraint | None:
+        if self.kind in (AsmOperandKind.RESULT, AsmOperandKind.FLAG_OUTPUT):
+            if 0 <= self.index < len(operation.results):
+                result = operation.results[self.index].type
+                if isinstance(result, (FixedRegisterResult, RegisterClassResult)):
+                    return result
+        else:
+            constraints = operand_constraints(operation)
+            if 0 <= self.index < len(constraints):
+                operand = constraints[self.index]
+                if isinstance(operand, (FixedRegisterOperand, RegisterClassOperand)):
+                    return operand
+        return None
 
     def text(self) -> str:
-        text = f"{self.kind.value}{self.index}:{self.bits}"
+        key = f"{self.kind.value}{self.index}"
+        if self.kind in _DIRECT_REGISTER_KINDS:
+            if self.spelling is None:
+                return key
+            return f"{key}:{_GPR_PART_BITS[self.spelling]}"
+        text = f"{key}:{self.bits}"
         if self.condition is not None:
             return f"{text}:{self.condition.value}"
         if self.symbol is not None:
             return f"{text}:{self.symbol}"
         return text
+
+
+type AsmRegisterConstraint = (
+    FixedRegisterOperand
+    | FixedRegisterResult
+    | RegisterClassOperand
+    | RegisterClassResult
+)
+
+_DIRECT_REGISTER_KINDS = (AsmOperandKind.RESULT, AsmOperandKind.OPERAND)
+_ADDRESS_KINDS = (AsmOperandKind.MEMORY, AsmOperandKind.ADDRESS)
+
+
+def uses_gpr(constraint: AsmRegisterConstraint) -> bool:
+    if isinstance(constraint, FixedRegisterOperand):
+        return constraint.expected_register in CLS_GR64
+    if isinstance(constraint, FixedRegisterResult):
+        return constraint.register in CLS_GR64
+    return constraint.register_class is CLS_GR64
 
 
 @dataclass(slots=True)
@@ -114,6 +160,46 @@ class AsmOperands:
         for entry in self.entries:
             if entry.register_class is not None:
                 yield entry.index, entry.register_class
+
+    def verify_references(self, operation: MIOperation) -> Iterable[str]:
+        """Check template entries reference the typed registers and edges."""
+        for number, entry in enumerate(self.entries):
+            if entry.kind is AsmOperandKind.LABEL:
+                if not 0 < entry.index < len(operation.block.outs):
+                    yield f"inline asm operand {number} has no label edge"
+                continue
+            if entry.kind not in (
+                *_DIRECT_REGISTER_KINDS,
+                *_ADDRESS_KINDS,
+                AsmOperandKind.FLAG_OUTPUT,
+            ):
+                continue
+            constraint = entry.constraint(operation)
+            if constraint is None:
+                yield f"inline asm operand {number} has no register binding"
+                continue
+            if entry.kind in _ADDRESS_KINDS and (
+                not uses_gpr(constraint) or constraint.subregister_index is not None
+            ):
+                yield f"inline asm operand {number} needs a full address register"
+            if entry.spelling is not None and (
+                not uses_gpr(constraint)
+                or _GPR_PART_BITS[entry.spelling]
+                >= _GPR_PART_BITS.get(constraint.subregister_index, 64)
+            ):
+                yield f"inline asm operand {number} has an invalid register view"
+        for operand, result in self.ties:
+            if not (
+                0 <= operand < len(operation.operands)
+                and 0 <= result < len(operation.results)
+            ):
+                yield "inline asm ties a missing operand or result"
+                continue
+            constraint = operation.results[result].type
+            if not isinstance(
+                constraint, (FixedRegisterResult, RegisterClassResult)
+            ) or (constraint.tied_to != operand):
+                yield "inline asm tie differs from its register binding"
 
     def remap_operands(self, mapping: Sequence[int | None]) -> None:
         self.entries = tuple(
@@ -387,11 +473,22 @@ _WIDTH_SUB_REGISTERS = {
 }
 
 
-def operand_sub_register(bits: int, modifier: str | None) -> X86SubReg | None:
-    """The part of a 64-bit register `$N` prints: by its modifier, or by the
-    width of its value; None for all of it."""
+_GPR_PART_BITS: dict[SubRegIndex, int] = {
+    part: bits for bits, part in _WIDTH_SUB_REGISTERS.items()
+}
+_GPR_PART_BITS[X86SubReg.sub_8bit_hi] = 8
+
+
+def gpr_subregister(bits: int) -> X86SubReg | None:
+    return _WIDTH_SUB_REGISTERS.get(bits)
+
+
+def operand_sub_register(
+    default: SubRegIndex | None, modifier: str | None
+) -> SubRegIndex | None:
+    """The modifier overrides the register binding's default part."""
     if modifier is None:
-        return _WIDTH_SUB_REGISTERS.get(bits)
+        return default
     if modifier == "q":
         return None
     sub_register = _MODIFIER_SUB_REGISTERS.get(modifier)
@@ -486,13 +583,19 @@ def asm_operands_text(properties: InlineAsmProperties) -> str:
 
 
 def parse_asm_operand(text: str) -> AsmOperand:
-    """An entry of `asm_operands_text()` back; the class of a register
-    operand is left for the caller to take from its constraint."""
-    match = re.fullmatch(r"([romifasl])(-?\d+):(\d+)(?::(.*))?", text, re.DOTALL)
+    """Read a template entry, before its MIR constraints are available."""
+    match = re.fullmatch(r"([romifasl])(-?\d+)(?::(\d+)(?::(.*))?)?", text, re.DOTALL)
     if match is None:
         raise ValueError(f"malformed inline asm operand '{text}'")
     kind = AsmOperandKind(match[1])
     detail = match[4]
+    if kind in _DIRECT_REGISTER_KINDS and detail is None:
+        # The legacy spelling always included a width. The parser discards
+        # it when the register constraint already implies the same view.
+        spelling = None if match[3] is None else gpr_subregister(int(match[3]))
+        return AsmOperand(kind, int(match[2]), spelling=spelling)
+    if match[3] is None or kind in _DIRECT_REGISTER_KINDS:
+        raise ValueError(f"malformed inline asm operand '{text}'")
     condition = None
     symbol = None
     if kind is AsmOperandKind.FLAG_OUTPUT and detail is not None:
