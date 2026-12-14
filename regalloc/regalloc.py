@@ -18,7 +18,7 @@ import math
 from collections.abc import Callable, Iterable, Iterator
 from copy import copy
 from dataclasses import dataclass, field
-from itertools import chain, groupby
+from itertools import chain, groupby, islice
 
 from analysis.block_frequency import (
     BlockFrequencyInfo,
@@ -537,6 +537,8 @@ class RegAllocContext:
     # Reload/copy value -> the pre-regalloc value it stands in for. Scaffolding
     # for this pass only; nothing outside it looks at the relation.
     origin: dict[Value, Value] = field(default_factory=dict)
+    # The other way round: the reloads and copies of each value.
+    stand_ins: dict[Value, list[Value]] = field(default_factory=dict, repr=False)
     # State at each allocated block's entry and exit, so an edge can be
     # reconciled from whichever end is allocated second.
     entry_states: dict[Block, AllocState] = field(default_factory=dict)
@@ -630,6 +632,34 @@ def _iter_bits(value: int) -> Iterator[int]:
 def _origin(ctx: RegAllocContext, value: Value) -> Value:
     """The pre-regalloc value a restore or copy stands in for."""
     return ctx.origin.get(value, value)
+
+
+def _stand_in(ctx: RegAllocContext, value: Value, original: Value) -> None:
+    """Note that `value`, a restore or copy, stands in for `original`."""
+    ctx.origin[value] = original
+    ctx.stand_ins.setdefault(original, []).append(value)
+
+
+def _read_later(ctx: RegAllocContext, original: Value, operation: Operation) -> bool:
+    """Whether an operation after `operation` in its block reads `original`
+    or a value that stands in for it."""
+    block = operation.block
+    readers = {
+        use.owner
+        for value in (original, *ctx.stand_ins.get(original, ()))
+        if _origin(ctx, value) is original
+        for use in value.uses
+        if isinstance(use, OpOperand)
+        and use.owner is not operation
+        and use.owner.block is block
+    }
+    if not readers:
+        return False
+    operations = block.operations
+    return any(
+        later in readers
+        for later in islice(operations, operations.index(operation) + 1, None)
+    )
 
 
 def _is_rematerializable(value: Value) -> bool:
@@ -1541,7 +1571,7 @@ def _restore_value(
         reloaded = ctx.reload(before, stack_object)
         ctx.local_reloads[reloaded] = stack_object
         action = "Reloaded"
-    ctx.origin[reloaded] = original
+    _stand_in(ctx, reloaded, original)
     _assign_register(state, reloaded, register, " (reload)")
     state.instructions_inserted = True
     if DEBUG:
@@ -1984,7 +2014,7 @@ def _try_preserve(
         )
     saved = _copy_value(state, current, before)
     assert isinstance(saved.owner, Operation)
-    ctx.origin[saved] = original
+    _stand_in(ctx, saved, original)
     _free_register(state, current, state.register[original], " (preserved)")
     _assign_register(state, saved, register, " (preserved)")
     return True
@@ -6317,8 +6347,6 @@ def _fold_reload(
     """
     if operation.name.has_trait(UNSCHEDULED) or operation.name is ARBITRARY:
         return operation
-    block = operation.block
-    later = block.operations[block.operations.index(operation) + 1 :]
     constraints = operand_constraints(operation)
     for index, constraint in enumerate(constraints):
         if (
@@ -6326,7 +6354,7 @@ def _fold_reload(
             or constraint.tied_to is not None
         ):
             continue
-        folded = _fold_operand_reload(state, last_uses, operation, index, later)
+        folded = _fold_operand_reload(state, last_uses, operation, index)
         if folded is not None:
             return folded
     for commutation in state.ctx.can_commute(operation):
@@ -6348,7 +6376,7 @@ def _fold_reload(
             ):
                 continue
             _commute_reload(commutation, operation, last_uses)
-            folded = _fold_operand_reload(state, last_uses, operation, untied, later)
+            folded = _fold_operand_reload(state, last_uses, operation, untied)
             if folded is not None:
                 return folded
             _commute_reload(commutation, operation, last_uses)
@@ -6381,7 +6409,6 @@ def _fold_operand_reload(
     last_uses: set[OpOperand],
     operation: MIOperation,
     index: int,
-    later: list[Operation],
 ) -> MIOperation | None:
     """`operation` with operand `index` read from its slot, where its value
     is in memory only and nothing later in the block reads it, and the
@@ -6406,11 +6433,7 @@ def _fold_operand_reload(
         len(same_value) > 1 and not any(operand in last_uses for operand in same_value)
     ):
         return None
-    if any(
-        _origin(ctx, other.value) is original
-        for later_operation in later
-        for other in later_operation.operands
-    ):
+    if _read_later(ctx, original, operation):
         return None
     dying = [(i, operand) for i, operand in enumerate(operands) if operand in last_uses]
     folded = ctx.fold_reload(
@@ -6617,7 +6640,7 @@ def _seed_state(
             current = block.add_argument(constraint)
             for edge in block.ins:
                 edge.add_operand()
-            ctx.origin[current] = value
+            _stand_in(ctx, current, value)
             ctx.boundary_parameters.setdefault(block, {})[value] = current
         entry.current[value] = current
         _assign_register(state, current, register, " (live-in)")
@@ -7399,7 +7422,7 @@ def _restore_at_entry(ctx: RegAllocContext, block: Block, value: Value) -> None:
         entry.current.pop(value, None)
         return
     reloaded = _emit_restore(ctx, _top_of(block), value, register)
-    ctx.origin[reloaded] = value
+    _stand_in(ctx, reloaded, value)
     replace_uses_with(parameter, reloaded)
     del entry.register[value]
     entry.in_memory.add(value)
