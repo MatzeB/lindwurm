@@ -4,7 +4,9 @@ use llparse::ir::OperandOwner;
 use llparse::mir::{Context, MIFunction};
 use llparse::x86::access::value_of_operand;
 use llparse::x86::extension_analysis::{opcode_of, property};
-use llparse::x86::instructions::{CMP8ri, LOCK_SUB32mr, SETCCr};
+use llparse::x86::instructions::{
+    ADC32rr, ADD32ri, CMOV32rr, CMP8ri, LOCK_SUB32mr, SETCCr, TEST8rr,
+};
 use llparse::x86::operands::{CondCode, PropValue};
 use llparse::x86::schedule::normal::{Registers, schedule_function};
 use llparse::x86::schedule::unspillable_registers;
@@ -33,6 +35,10 @@ fn parse(body: &str, state: &str, result: &str) -> llparse::mir::Module {
 }
 
 fn schedule(cx: &mut Context, function: &MIFunction) {
+    try_schedule(cx, function).unwrap();
+}
+
+fn try_schedule(cx: &mut Context, function: &MIFunction) -> Result<(), String> {
     schedule_function(
         cx,
         function,
@@ -41,7 +47,58 @@ fn schedule(cx: &mut Context, function: &MIFunction) {
         false,
         &[],
     )
-    .unwrap();
+}
+
+#[test]
+fn a_carry_link_keeps_its_condition_in_a_byte() {
+    let mut module = parse(
+        "
+        %carry:x.eflags = x.TEST32rr %p:g, %p:g
+        %sum:g, %f:x.eflags = x.ADC32rr %carry:x.eflags, %p:g, %q:g
+        %clobber:g, %dead:x.eflags = x.ADD32ri [1] %sum:g
+        %r:g = x.CMOV32rr [$x.equal] %f:x.eflags, %clobber:g, %sum:g
+    ",
+        "s",
+        "r",
+    );
+    let (cx, function) = (&mut module.contexts[0], &module.functions[0]);
+    schedule(cx, function);
+    let entry = function.entry(cx).unwrap();
+    let names: Vec<_> = cx
+        .block(entry)
+        .operations()
+        .iter()
+        .map(|&op| opcode_of(cx, op))
+        .collect();
+    let index = |opcode| names.iter().position(|n| *n == Some(opcode)).unwrap();
+    assert_eq!(names.iter().filter(|n| **n == Some(ADC32rr)).count(), 1);
+    assert!(index(ADC32rr) < index(SETCCr) && index(SETCCr) < index(ADD32ri));
+    assert_eq!(names[index(CMOV32rr) - 1], Some(TEST8rr));
+}
+
+#[test]
+fn an_unsupported_carry_rematerialization_reports_the_conflict() {
+    // One byte does not hold two conditions.
+    let mut module = parse(
+        "
+        %carry:x.eflags = x.TEST32rr %p:g, %p:g
+        %sum:g, %f:x.eflags = x.ADC32rr %carry:x.eflags, %p:g, %q:g
+        %c:g, %dead:x.eflags = x.ADD32ri [1] %sum:g
+        %d:g = x.CMOV32rr [$x.equal] %f:x.eflags, %c:g, %sum:g
+        %r:g = x.CMOV32rr [$x.below] %f:x.eflags, %c:g, %d:g
+    ",
+        "s",
+        "r",
+    );
+    let (cx, function) = (&mut module.contexts[0], &module.functions[0]);
+    let error = try_schedule(cx, function).unwrap_err();
+    let mut rest = error.as_str();
+    for part in ["ADC32rr", "CMOV32rr", "ADD32ri", "unsupported"] {
+        let at = rest
+            .find(part)
+            .unwrap_or_else(|| panic!("{part} in {error}"));
+        rest = &rest[at + part.len()..];
+    }
 }
 
 #[test]

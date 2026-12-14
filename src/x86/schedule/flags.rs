@@ -13,6 +13,8 @@ use crate::x86::gen_tables::folds::{
 };
 use crate::x86::instructions::*;
 use crate::x86::operands::{CondCode, PropValue};
+use crate::x86::regalloc::support::assigned_register;
+use crate::x86::registers::R_EFLAGS;
 use crate::x86::select::compare::{ZERO_SIGN, flag_producer_kind};
 
 /// The index of the operand `name` reads, for the register operands of an instruction.
@@ -109,34 +111,36 @@ fn with_address(
     }
 }
 
-/// The flag-producing `add`s of memory, which have a sum as well as a state and flags, as
-/// `UNFOLD_COMPARISON` has the comparisons.
-const UNFOLD_FLAG_ADDITION: [(Opcode, Opcode, Opcode, bool); 2] = [
+/// The flag-producing `add`s and `sub`s of memory, which have a data result as well as a state and
+/// flags, as `UNFOLD_COMPARISON` has the comparisons.
+const UNFOLD_ARITHMETIC: [(Opcode, Opcode, Opcode, bool); 4] = [
     (ADD32rm, MOV32rm, ADD32rr, false),
     (ADD64rm, MOV64rm, ADD64rr, false),
+    (SUB32rm, MOV32rm, SUB32rr, false),
+    (SUB64rm, MOV64rm, SUB64rr, false),
 ];
 
-/// Split a memory CMP/TEST/ADD into a load and a repeatable register operation. Both replacements
-/// start at the old instruction's position. All memory users follow the load, so later flag
+/// Split a memory CMP, TEST, ADD or SUB into a load and a register operation that can be repeated.
+/// Both replacements start at the old instruction's position. All memory users follow the load, so later flag
 /// copies never repeat a memory access or observe memory after an intervening store/call.
 /// Unsupported producers are left unchanged.
 ///
 /// An instruction updating memory, `add $1, (p)`, becomes load, register operation and store in
 /// its place: the register operation's flags can be moved, copied or recomputed.
 ///
-/// Any other producer, one that cannot be repeated such as a locked instruction, keeps the
-/// condition its readers test in a byte with a SETcc right after it; a comparison of that byte
-/// sets the flags again (`capture_flags`).
+/// Any other producer, one that cannot be repeated such as a locked instruction or the last `sbb`
+/// of a wide subtraction, keeps the condition its readers test in a byte with a SETcc right after
+/// it; a comparison of that byte sets the flags again (`capture_flags`).
 pub fn prepare_rematerialization(cx: &mut Context, flags: ValueId) -> Option<ValueId> {
     let operation = owner_of(cx, flags)?;
     let opcode = opcode_of(cx, operation)?;
     if UNFOLD_READ_MODIFY_WRITE.iter().any(|(m, ..)| *m == opcode) {
         return unfold_read_modify_write(cx, operation, flags);
     }
-    let addition = UNFOLD_FLAG_ADDITION.iter().find(|(m, ..)| *m == opcode);
-    let arithmetic = addition.is_some();
+    let data_result = UNFOLD_ARITHMETIC.iter().find(|(m, ..)| *m == opcode);
+    let arithmetic = data_result.is_some();
     let Some(&(_, load, compare, memory_left)) =
-        addition.or_else(|| UNFOLD_COMPARISON.iter().find(|(m, ..)| *m == opcode))
+        data_result.or_else(|| UNFOLD_COMPARISON.iter().find(|(m, ..)| *m == opcode))
     else {
         return capture_flags(cx, operation, flags);
     };
@@ -289,10 +293,11 @@ const CARRY_COMPARISONS: [(Opcode, Opcode); 6] = [
 /// result: all the same flags after `and`, `or` and `xor`, just ZF and SF after arithmetic,
 /// which is all a compare against zero reads there. The carry out of an `add`, where only the
 /// carry is read, is `cmp` of the sum with its first operand. A `lock cmpxchg` sets the flags of
-/// `cmp` of the expected value with the old one (`comparison_of_exchange`). A locked
-/// instruction's flags read for one condition pair, one reader a SETcc, are set again from that
-/// byte or its zero extension (`flag_of_setcc`): the old bit of a locked bit test, the zero or sign
-/// test of a LOCK ADD.
+/// `cmp` of the expected value with the old one (`comparison_of_exchange`). The flags of an
+/// instruction that cannot be repeated (`needs_capture`), read for one condition pair by a SETcc
+/// among others, are set again from the SETcc's byte or its zero extension (`flag_of_setcc`): the
+/// old bit of a locked bit test, the zero or sign test of a LOCK ADD, the borrow of a wide
+/// subtraction.
 pub fn recompute_flags(
     cx: &mut Context,
     operation: OperationId,
@@ -306,10 +311,10 @@ pub fn recompute_flags(
         if let Some(comparison) = comparison_of_exchange(cx, operation, before) {
             return Some(comparison);
         }
-        if let Some(test) = flag_of_setcc(cx, operation, before) {
+        if let Some(test) = test_result(cx, operation, before) {
             return Some(test);
         }
-        return test_result(cx, operation, before);
+        return flag_of_setcc(cx, operation, before);
     };
     let block = block_of(cx, before);
     let immediate = int_property(cx, operation, "src2");
@@ -528,8 +533,21 @@ fn restore(
     (built.op, built.result("eflags"))
 }
 
-/// For a locked instruction, which cannot be repeated, whose flags are read for one condition or
-/// its negation alone, one of whose readers is a SETcc of a byte `v`: an instruction that sets
+/// Whether `operation` cannot be repeated to set its flags again: it stores, has other side
+/// effects, or reads flags itself, as `adc` and `sbb` do, which are gone where its own are.
+fn needs_capture(cx: &Context, operation: OperationId) -> bool {
+    opcode_of(cx, operation).is_some_and(|opcode| {
+        let info = opcode.info();
+        info.has_trait(traits::MAY_STORE) || info.has_trait(traits::HAS_SIDE_EFFECTS)
+    }) || cx.operation(operation).operands().iter().any(|&operand| {
+        cx.operand(operand)
+            .value
+            .is_some_and(|value| assigned_register(cx, value) == Some(R_EFLAGS))
+    })
+}
+
+/// For an instruction that cannot be repeated, whose flags are read for one condition or its
+/// negation alone, one of whose readers is a SETcc of a byte `v`: an instruction that sets
 /// those flags from `v` again (`byte_restore`), or from `v` zero-extended (`word_restore`): `bt
 /// $0, v` for the CF of SETB, `test v, v` for the ZF of SETNE and so on.
 fn flag_of_setcc(
@@ -537,10 +555,7 @@ fn flag_of_setcc(
     operation: OperationId,
     before: OperationId,
 ) -> Option<OperationId> {
-    if !opcode_of(cx, operation)?
-        .info()
-        .has_trait(traits::MAY_STORE)
-    {
+    if !needs_capture(cx, operation) {
         return None;
     }
     let flags = *cx.operation(operation).results().last()?;
@@ -573,8 +588,7 @@ fn flag_of_setcc(
     None
 }
 
-/// Keep the flags of `operation`, which stores or has other side effects and so cannot be
-/// repeated, in a byte: a SETcc right after it of the one condition pair its readers test, and a
+/// Keep the flags of `operation`, which cannot be repeated, in a byte: a SETcc right after it of the one condition pair its readers test, and a
 /// comparison of that byte which sets those flags again (`byte_restore`) and which all readers
 /// read instead. That comparison can be repeated wherever the flags are clobbered or read in
 /// another block:
@@ -589,7 +603,7 @@ fn flag_of_setcc(
 fn capture_flags(cx: &mut Context, operation: OperationId, flags: ValueId) -> Option<ValueId> {
     let info = opcode_of(cx, operation)?.info();
     if info.has_trait(traits::TERMINATOR)
-        || !(info.has_trait(traits::MAY_STORE) || info.has_trait(traits::HAS_SIDE_EFFECTS))
+        || !needs_capture(cx, operation)
         || cx.operation(operation).results().last() != Some(&flags)
     {
         return None;

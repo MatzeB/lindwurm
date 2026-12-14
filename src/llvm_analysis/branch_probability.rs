@@ -329,8 +329,8 @@ impl Facts<'_> {
             .value
     }
 
-    /// The number of an integer constant, signed; that of an `i1 true` is 1, as Python's
-    /// `ConstantInt` has it, where LLVM's `isMinusOne()` holds as well (TODO_PYTHON.md).
+    /// The number of an integer constant, signed. That of an `i1 true`, which is both 1
+    /// and -1, is 1: LLVM asks for 1 first.
     fn integer(&self, value: ValueId) -> Option<i128> {
         match self.module.fold_integer_constant(value).ok()? {
             IntegerConstantFold::Value(v) => {
