@@ -1375,6 +1375,7 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
     // in a register: the edge from that predecessor has no block of its own, so the reload would
     // otherwise sit in front of the branch, where every round of a loop exited there executes it.
     // Siblings that all want it share the one reload in front of the branch as before.
+    let mut parameter_users: Option<ParameterUsers> = None;
     while let Some((block, value)) = propagated.pop() {
         if value_block(env.cx, value) == block {
             continue;
@@ -1392,7 +1393,7 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
                 }
                 if reads[&block].contains(&value) {
                     if sibling_edge_lacks(env.cx, &env.ctx, edge, value) {
-                        restore_at_entry(env, block, value);
+                        restore_at_entry(env, block, value, &mut parameter_users);
                     }
                     continue;
                 }
@@ -1449,6 +1450,40 @@ fn sibling_edge_lacks(cx: &Context, ctx: &RegAllocContext, edge: EdgeId, value: 
         })
 }
 
+/// Which state of a block.
+#[derive(Clone, Copy)]
+enum Boundary {
+    Entry,
+    Exit,
+}
+
+/// The states whose `current` has a boundary parameter for a value, by the two.
+type ParameterUsers = HashMap<(ValueId, ValueId), Vec<(Boundary, BlockId)>>;
+
+/// Index references by original value and its boundary parameter.
+fn index_boundary_parameter_users(ctx: &RegAllocContext) -> ParameterUsers {
+    let parameters: HashSet<ValueId> = ctx
+        .boundary_parameters
+        .values()
+        .flat_map(|originals| originals.iter().map(|(_, &parameter)| parameter))
+        .collect();
+    let mut users = ParameterUsers::default();
+    for (side, states) in [
+        (Boundary::Entry, &ctx.entry_states),
+        (Boundary::Exit, &ctx.exit_states),
+    ] {
+        for (&block, boundary) in states {
+            for (&original, &representative) in boundary.current.iter() {
+                if parameters.contains(&representative) {
+                    let of_pair = users.entry((original, representative)).or_default();
+                    of_pair.push((side, block));
+                }
+            }
+        }
+    }
+    users
+}
+
 /// Reload `value` at the top of `block` rather than on its one incoming edge, which holds it only
 /// in memory.
 ///
@@ -1456,7 +1491,12 @@ fn sibling_edge_lacks(cx: &Context, ctx: &RegAllocContext, edge: EdgeId, value: 
 /// they read the reload instead, which takes the parameter's register, and the parameter goes with
 /// the edge's register obligation. Later blocks that inherited the parameter as the value's
 /// representative read the reload too.
-fn restore_at_entry(env: &mut Env, block: BlockId, value: ValueId) {
+fn restore_at_entry(
+    env: &mut Env,
+    block: BlockId,
+    value: ValueId,
+    parameter_users: &mut Option<ParameterUsers>,
+) {
     let register = env.ctx.entry_states[&block].register.get(&value).copied();
     let parameter = env
         .ctx
@@ -1502,12 +1542,15 @@ fn restore_at_entry(env: &mut Env, block: BlockId, value: ValueId) {
     entry.register.remove(&value);
     entry.in_memory.insert(value);
     entry.current.remove(&value);
-    for boundary in env
-        .ctx
-        .entry_states
-        .values_mut()
-        .chain(env.ctx.exit_states.values_mut())
-    {
+    // Restores only remove parameter references or replace one with a reload. A trap or the entry
+    // above may have dropped an indexed one.
+    let users = parameter_users.get_or_insert_with(|| index_boundary_parameter_users(&env.ctx));
+    for (side, block) in users.remove(&(value, parameter)).unwrap_or_default() {
+        let states = match side {
+            Boundary::Entry => &mut env.ctx.entry_states,
+            Boundary::Exit => &mut env.ctx.exit_states,
+        };
+        let boundary = states.get_mut(&block).unwrap();
         if boundary.current.get(&value) == Some(&parameter) {
             boundary.current.insert(value, reloaded);
         }
