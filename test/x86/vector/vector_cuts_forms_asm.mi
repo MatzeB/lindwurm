@@ -128,7 +128,7 @@ func @truncating_store {
 }
 // ```output
 // truncating_store:
-// 	kmovq	%rsi, %k1
+// 	kmovw	%esi, %k1
 // 	vpmovusqd	%ymm0, (%rdi) {%k1}
 // 	vzeroupper
 // 	retq

@@ -558,40 +558,43 @@ def adjust(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
         for name in intrinsic_fp
         if name.endswith(("rr", "r"))
     ]
-    # Packed AVX-512 intrinsics, including merge masking and the forms
-    # with an SAE literal. Their immediate controls are explicit in MIR.
-    intrinsic_fp += (
-        [
-            f"V{stem}{precision}{width}{form}"
-            for stem, forms in (
-                ("MIN", ("rr", "rm", "rrb")),
-                ("MAX", ("rr", "rm", "rrb")),
-                ("GETEXP", ("r", "rk", "rb", "rbk", "m", "mk")),
-                ("GETMANT", ("rri", "rrik", "rrib", "rribk", "rmi", "rmik")),
-                ("RNDSCALE", ("rri", "rrik", "rrib", "rribk", "rmi", "rmik")),
-                ("SCALEF", ("rr", "rrk", "rrb", "rrbk", "rm", "rmk")),
-            )
-            for precision in ("PS", "PD", "PH")
-            for width in ("Z128", "Z256", "Z")
-            for form in forms
-        ]
-        + [
-            f"VCVTPS2PH{width}{form}"
-            for width in ("Z128", "Z256", "Z")
-            for form in ("rr", "rrk")
-        ]
-        + [
-            f"V{stem}{width}{form}"
-            for stem, forms in (
-                ("RCPPH", ("r", "rk", "m", "mk")),
-                ("RSQRTPH", ("r", "rk", "m", "mk")),
-                ("CVTPH2PSX", ("rr", "rrk", "rrb", "rrbk", "rm", "rmk")),
-                ("CVTPS2PHX", ("rr", "rrk", "rrb", "rrbk", "rm", "rmk")),
-            )
-            for width in ("Z128", "Z256", "Z")
-            for form in forms
-        ]
-    )
+    # Packed AVX-512 intrinsics, also under a mask that merges or zeroes and
+    # in the forms that suppress exceptions (b) or round. Their immediate
+    # controls are explicit in MIR.
+    masks = ("", "k", "kz", "b", "bk", "bkz")
+    unary = [f"{form}{mask}" for form in ("r", "m") for mask in masks]
+    binary = [f"{form}{mask}" for form in ("rr", "rm") for mask in masks]
+    with_immediate = [f"{form}{mask}" for form in ("rri", "rmi") for mask in masks]
+    intrinsic_fp += [
+        f"V{stem}{precision}{width}{form}"
+        for stem, forms in (
+            ("MIN", binary),
+            ("MAX", binary),
+            ("GETEXP", unary),
+            ("GETMANT", with_immediate),
+            ("RNDSCALE", with_immediate),
+            ("REDUCE", with_immediate),
+            ("RANGE", with_immediate),
+            ("FIXUPIMM", with_immediate),
+            ("FPCLASS", ("ri", "mi")),
+            ("SCALEF", binary),
+            ("FMADDSUB213", unary),
+        )
+        for precision in ("PS", "PD", "PH")
+        for width in ("Z128", "Z256", "Z")
+        for form in forms
+    ] + [
+        f"V{stem}{width}{form}"
+        for stem, forms in (
+            ("CVTPS2PH", ("rr", "rrk", "rrkz")),
+            ("RCPPH", unary),
+            ("RSQRTPH", unary),
+            ("CVTPH2PSX", binary),
+            ("CVTPS2PHX", binary),
+        )
+        for width in ("Z128", "Z256", "Z")
+        for form in forms
+    ]
     intrinsic_fp += [
         f"V{stem}SHZ{form}_Int"
         for stem in ("MIN", "MAX")

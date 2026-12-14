@@ -121,6 +121,7 @@ from .shuffle_plan import (
     operands,
     plan_shuffle,
 )
+from .simd_intrinsics import SIMD_INTRINSICS, SimdKind
 from .vector_shifts import (
     funnel_shift_form,
     immediate_shifts,
@@ -2503,6 +2504,57 @@ def compare_into_mask(ctx: X86ISel, compare: Operation) -> Value:
     return mask
 
 
+def classify_into_mask(ctx: X86ISel, call: Operation) -> Value:
+    """The mask register of VFPCLASSPS/PD, the `CLASSIFY` calls of
+    `SIMD_INTRINSICS`, made once in the call's block as that of a compare is.
+    A load of the source that only the call reads is the memory operand."""
+    known = ctx.mask_registers.get(call)
+    if known is not None:
+        return known
+    source, immediate = g.call_arguments(call)
+    classes = g.int_constant(immediate)
+    if classes is None:
+        raise ValueError("vfpclass needs a constant immediate")
+    op = SIMD_INTRINSICS[call.props(BuiltinCallProperties).callee_name].op
+    block = isel_parent(ctx, call)
+    match = _foldable_load(ctx, source, hoist_consumer=call)
+    if match is not None:
+        op = _CLASSIFY_MEMORY[op]
+    operation = new_mi_operation(op, block, op.properties_type(src2=classes & 0xFF))
+    if match is None:
+        isel._isel_reg_op(ctx, operation, op.OP_src1, source)
+    else:
+        load, address = match
+        isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, load))
+        isel._isel_address_op(ctx, operation, op.OP_src1, address)
+        isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
+    mask = add_reg_res(operation, op.RES_dst)
+    ctx.mask_registers[call] = mask
+    return mask
+
+
+_CLASSIFY_MEMORY = {
+    intrinsic.op: getattr(ins, f"I_{intrinsic.op.name.rsplit('.', 1)[-1][:-2]}mi")
+    for intrinsic in SIMD_INTRINSICS.values()
+    if intrinsic.kind is SimdKind.CLASSIFY
+}
+
+
+def _classified(value: Value) -> Operation | None:
+    """The `CLASSIFY` call whose integer `value` is, maybe in the wider
+    register that scalar legalization gave it: an instruction under a mask
+    reads only the bits of its lanes."""
+    while g.matches(value, generic_ops.I_ZExt, generic_ops.I_Trunc):
+        (value,) = g.data_inputs(g.operation(value))
+    if not g.matches(value, generic_ops.I_BuiltinCall):
+        return None
+    call = g.operation(value)
+    intrinsic = SIMD_INTRINSICS.get(call.props(BuiltinCallProperties).callee_name)
+    if intrinsic is None or intrinsic.kind is not SimdKind.CLASSIFY:
+        return None
+    return call
+
+
 def _compare_into_mask(ctx: X86ISel, block: Block, compare: Operation) -> Value:
     a, b = g.data_inputs(compare)
     typ = g.value_type(a)
@@ -2712,6 +2764,8 @@ def _bits_into_mask(ctx: X86ISel, block: Block, call: Operation) -> Value:
     32 bits wide for an integer of fewer."""
     _width, bits = MASK_LANES[call.props(BuiltinCallProperties).callee_name]
     (source,) = g.call_arguments(call)
+    if (classified := _classified(source)) is not None:
+        return classify_into_mask(ctx, classified)
     move = {16: ins.I_KMOVWkr, 32: ins.I_KMOVDkr, 64: ins.I_KMOVQkr}.get(
         bits, ins.I_KMOVBkr
     )
@@ -4980,9 +5034,15 @@ def _integer_mask(ctx: X86ISel, block: Block, mask: Value, lanes: int) -> Value:
     `kmov` from a general register, `kmovw` for up to 16 lanes, which needs
     no DQ, the integer's bits above those lanes left as they come. Scalar
     legalization has put an i8 or i16 into a 32-bit register."""
-    move = {8: ins.I_KMOVWkr, 16: ins.I_KMOVWkr, 32: ins.I_KMOVDkr}.get(
-        lanes, ins.I_KMOVQkr
+    move = (
+        ins.I_KMOVWkr
+        if lanes <= 16
+        else ins.I_KMOVDkr
+        if lanes == 32
+        else ins.I_KMOVQkr
     )
+    if (classified := _classified(mask)) is not None:
+        return classify_into_mask(ctx, classified)
     bits = g.int_constant(mask)
     if bits is not None:
         load = ins.I_MOV64ri if lanes == 64 else ins.I_MOV32ri

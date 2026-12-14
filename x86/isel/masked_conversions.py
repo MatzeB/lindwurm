@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from functools import partial
 
-from ir.ir import Operation, Value
+from ir.ir import Operand, Operation, OpOperand, Value
 from ir.mutate import replace_uses_with
 from isel import matchers as g
 from isel.call_state import UNORDERED_ATTRIBUTES
@@ -45,6 +45,7 @@ from isel.generic_ops import (
     CastProperties,
     I_BitCast,
     I_BuiltinCall,
+    I_Constant,
     I_FPExt,
     I_Select,
     I_ShuffleVector,
@@ -52,7 +53,7 @@ from isel.generic_ops import (
 )
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import declare_function, replace_pure
-from llvm_ir.constants import ConstantInt, ConstantVector
+from llvm_ir.constants import ConstantAggregateZero, ConstantInt, ConstantVector
 from llvm_ir.types import FunctionType, IntegerType, VectorType, typ_float
 from mir.mioperation import MIOperationProperties
 from x86.gen.features import X86Feature
@@ -88,6 +89,93 @@ _NARROW = "llvm.x86.vcvtneps2bf16128"
 
 def narrow_masked_bfloat_rule() -> RewriteRule[RewriteContext]:
     return RewriteRule(_narrow_bfloat, callees=(_NARROW_MASKED,))
+
+
+def classify_rule(policy: X86Policy) -> RewriteRule[RewriteContext]:
+    return RewriteRule(partial(_classify, policy), callees=tuple(_CLASSIFY))
+
+
+_CLASSIFY = {
+    name.replace(".mask.", "."): name
+    for name, intrinsic in SIMD_INTRINSICS.items()
+    if intrinsic.kind is SimdKind.CLASSIFY
+}
+
+
+def _classify(policy: X86Policy, _ctx: RewriteContext, call: Operation) -> bool:
+    """`llvm.x86.avx512.fpclass.*` as the i1 lanes of the integer VFPCLASS
+    gives."""
+    name = call.props(BuiltinCallProperties).callee_name
+    intrinsic = SIMD_INTRINSICS[_CLASSIFY[name]]
+    if intrinsic.feature not in policy.features:
+        raise ValueError(f"{name} requires the {intrinsic.spelling} target feature")
+    source_type = intrinsic.arguments[0]
+    assert isinstance(source_type, VectorType)
+    if g.call_properties(call).function_type != FunctionType(
+        VectorType(IntegerType(1), source_type.num_elements),
+        intrinsic.arguments,
+        False,
+    ):
+        raise ValueError(f"Invalid signature for {name}")
+    function = function_of(call)
+    signature = FunctionType(intrinsic.result, intrinsic.arguments, False)
+    bits = build_call(
+        call.block,
+        intrinsic.result,
+        (
+            build_constant(
+                function, declare_function(function, _CLASSIFY[name], signature)
+            ),
+            *g.call_arguments(call),
+        ),
+        build_call_properties(
+            I_BuiltinCall,
+            {
+                "function_type": signature,
+                "num_arguments": 2,
+                "attributes": UNORDERED_ATTRIBUTES,
+            },
+        ),
+    ).results[0]
+    for use in list(call.results[0].uses):
+        if (integer := _integer_of(use, source_type.num_elements)) is not None:
+            replace_pure(integer, bits)
+    replace_pure(call, _mask_lanes(call, bits, source_type.num_elements))
+    return True
+
+
+def _integer_of(use: Operand, lanes: int) -> Operation | None:
+    """The `bitcast` to an integer of the i1 `lanes` that `use` reads, or of
+    eight with zeros above them, as Clang widens two or four for a
+    `__mmask8`: the bits that VFPCLASS gives already."""
+    if not isinstance(use, OpOperand):
+        return None
+    reader = use.owner
+    if lanes < 8:
+        if reader.name is not I_ShuffleVector or reader.operands[0] is not use:
+            return None
+        widened = reader.results[0]
+        order = g.vector_mask(widened)
+        payload = g.data_inputs(reader)[1]
+        if (
+            order is None
+            or len(order) != 8
+            or list(order[:lanes]) != list(range(lanes))
+            or any(lane is None or lane < lanes for lane in order[lanes:])
+            or not g.matches(payload, I_Constant)
+            or not isinstance(g.payload(payload), ConstantAggregateZero)
+            or len(widened.uses) != 1
+        ):
+            return None
+        (only,) = widened.uses
+        if not isinstance(only, OpOperand):
+            return None
+        reader = only.owner
+    if reader.name is I_BitCast and g.value_type(reader.results[0]) == IntegerType(
+        max(8, lanes)
+    ):
+        return reader
+    return None
 
 
 def canonical_conversion(call: Operation) -> bool:
@@ -233,6 +321,34 @@ def _extend(call: Operation) -> bool:
         value = _select(call, value, mask, passthru)
     replace_pure(call, value)
     return True
+
+
+def _mask_lanes(call: Operation, mask: Value, count: int) -> Value:
+    """The low `count` bits of the integer `mask` as i1 lanes."""
+    function = function_of(call)
+    bits = g.value_type(mask)
+    assert isinstance(bits, IntegerType)
+    typ = VectorType(IntegerType(1), bits.bits)
+    lanes = build_value(call.block, I_BitCast, typ, (mask,), CastProperties())
+    if bits.bits == count:
+        return lanes
+    return build_value(
+        call.block,
+        I_ShuffleVector,
+        VectorType(IntegerType(1), count),
+        (
+            lanes,
+            build_poison(function, typ),
+            build_constant(
+                function,
+                ConstantVector(
+                    VectorType(_I32, count),
+                    [ConstantInt(_I32, i) for i in range(count)],
+                ),
+            ),
+        ),
+        MIOperationProperties(),
+    )
 
 
 def _select(

@@ -32,6 +32,12 @@ arguments `<16 x i16>`. The kinds:
   the form x86/isel/masked_conversions.py gives it.
 - `CONVERT_IMMEDIATE`: VCVTPS2PH, `float` lanes to the i16 bits of `half`
   ones, rounding as its immediate (the intrinsic's second argument) says.
+- `ROUNDED`: the instruction of the arguments before the last, an i32 that
+  is 4 for the current rounding mode, or 8 or more for a form that
+  suppresses exceptions and, where the instruction rounds, rounds as given.
+- `MASKED_EVEX`: an operation of some sources and maybe an immediate, under
+  a write mask with a pass-through, or none for a mask of all lanes.
+- `CLASSIFY`: VFPCLASSPS/PD, an integer of one bit for each lane.
 - `TEST`: PTEST and VTESTPS/PD, an i32 that is a condition of their flags:
   ZF for `testz`, CF for `testc`, neither for `testnzc`.
 
@@ -72,10 +78,28 @@ class SimdKind(Enum):
     TEST = auto()
     SCALAR_UNARY = auto()
     BINARY_IMMEDIATE = auto()
-    BINARY_SAE = auto()
+    ROUNDED = auto()
     MASKED_EVEX = auto()
     DIRECT = auto()
     TWO_TABLES = auto()
+    CLASSIFY = auto()
+
+
+@dataclass(slots=True, frozen=True)
+class EvexForms:
+    """The forms of an EVEX instruction: `plain`, under a write mask that
+    keeps the pass-through (`merge`) or zeroes (`zero`), with suppressed
+    exceptions or a rounding (`sae`), and with its last source in memory."""
+
+    plain: MIOperationName
+    merge: MIOperationName | None
+    zero: MIOperationName | None
+    sae: MIOperationName | None
+    sae_merge: MIOperationName | None
+    sae_zero: MIOperationName | None
+    memory: MIOperationName | None
+    merge_memory: MIOperationName | None
+    zero_memory: MIOperationName | None
 
 
 @dataclass(slots=True, frozen=True)
@@ -87,7 +111,8 @@ class SimdIntrinsic:
     width that does on each half what this one does on the whole, for one
     that works within 128-bit lanes. `vnni_vex` is the short VNNI form
     selected with AVX-VNNI. `legacy_arguments` gives a same-width spelling
-    of the operands accepted at the register boundary."""
+    of the operands accepted at the register boundary. `evex` has the
+    forms of a `MASKED_EVEX`."""
 
     kind: SimdKind
     op: MIOperationName
@@ -100,6 +125,7 @@ class SimdIntrinsic:
     narrower: str | None = None
     vnni_vex: MIOperationName | None = None
     legacy_arguments: tuple[Type, ...] = ()
+    evex: EvexForms | None = None
 
 
 _I8 = IntegerType(8)
@@ -149,6 +175,7 @@ def _add(
     narrower: str | None = None,
     vnni_vex: MIOperationName | None = None,
     legacy_arguments: tuple[Type, ...] = (),
+    evex: EvexForms | None = None,
 ) -> None:
     SIMD_INTRINSICS[f"llvm.x86.{name}"] = SimdIntrinsic(
         kind,
@@ -162,6 +189,7 @@ def _add(
         None if narrower is None else f"llvm.x86.{narrower}",
         vnni_vex,
         legacy_arguments,
+        evex,
     )
 
 
@@ -1082,7 +1110,7 @@ for _name, _op in (
     )
     _add(
         f"{_family}.{_name}.512",
-        SimdKind.BINARY_SAE,
+        SimdKind.ROUNDED,
         _op,
         512,
         _feature,
@@ -1112,308 +1140,161 @@ for _name, _bits, _op in (
     )
 
 
-@dataclass(slots=True, frozen=True)
-class MaskedEVEXForms:
-    plain: MIOperationName
-    merge: MIOperationName
-    sae: MIOperationName | None
-    sae_merge: MIOperationName | None
-    memory: MIOperationName | None
-    merge_memory: MIOperationName | None
-
-
-MASKED_EVEX_FORMS: dict[MIOperationName, MaskedEVEXForms] = {}
-for _name, _type, _result, _forms, _immediate, _rounding in (
-    (
-        "rndscale.ps",
-        typ_float,
-        typ_float,
-        MaskedEVEXForms(
-            ins.I_VRNDSCALEPSZrri,
-            ins.I_VRNDSCALEPSZrrik,
-            ins.I_VRNDSCALEPSZrrib,
-            ins.I_VRNDSCALEPSZrribk,
-            ins.I_VRNDSCALEPSZrmi,
-            ins.I_VRNDSCALEPSZrmik,
-        ),
-        True,
-        True,
-    ),
-    (
-        "rndscale.pd",
-        typ_double,
-        typ_double,
-        MaskedEVEXForms(
-            ins.I_VRNDSCALEPDZrri,
-            ins.I_VRNDSCALEPDZrrik,
-            ins.I_VRNDSCALEPDZrrib,
-            ins.I_VRNDSCALEPDZrribk,
-            ins.I_VRNDSCALEPDZrmi,
-            ins.I_VRNDSCALEPDZrmik,
-        ),
-        True,
-        True,
-    ),
-    (
-        "getexp.ps",
-        typ_float,
-        typ_float,
-        MaskedEVEXForms(
-            ins.I_VGETEXPPSZr,
-            ins.I_VGETEXPPSZrk,
-            ins.I_VGETEXPPSZrb,
-            ins.I_VGETEXPPSZrbk,
-            ins.I_VGETEXPPSZm,
-            ins.I_VGETEXPPSZmk,
-        ),
-        False,
-        True,
-    ),
-    (
-        "getexp.pd",
-        typ_double,
-        typ_double,
-        MaskedEVEXForms(
-            ins.I_VGETEXPPDZr,
-            ins.I_VGETEXPPDZrk,
-            ins.I_VGETEXPPDZrb,
-            ins.I_VGETEXPPDZrbk,
-            ins.I_VGETEXPPDZm,
-            ins.I_VGETEXPPDZmk,
-        ),
-        False,
-        True,
-    ),
-    (
-        "getmant.ps",
-        typ_float,
-        typ_float,
-        MaskedEVEXForms(
-            ins.I_VGETMANTPSZrri,
-            ins.I_VGETMANTPSZrrik,
-            ins.I_VGETMANTPSZrrib,
-            ins.I_VGETMANTPSZrribk,
-            ins.I_VGETMANTPSZrmi,
-            ins.I_VGETMANTPSZrmik,
-        ),
-        True,
-        True,
-    ),
-    (
-        "getmant.pd",
-        typ_double,
-        typ_double,
-        MaskedEVEXForms(
-            ins.I_VGETMANTPDZrri,
-            ins.I_VGETMANTPDZrrik,
-            ins.I_VGETMANTPDZrrib,
-            ins.I_VGETMANTPDZrribk,
-            ins.I_VGETMANTPDZrmi,
-            ins.I_VGETMANTPDZrmik,
-        ),
-        True,
-        True,
-    ),
-    (
-        "vcvtps2ph",
-        typ_float,
-        _I16,
-        MaskedEVEXForms(
-            ins.I_VCVTPS2PHZrr,
-            ins.I_VCVTPS2PHZrrk,
-            None,
-            None,
-            None,
-            None,
-        ),
-        True,
-        False,
-    ),
-    (
-        "pmovs.db",
-        _I32,
-        _I8,
-        MaskedEVEXForms(
-            ins.I_VPMOVSDBZrr,
-            ins.I_VPMOVSDBZrrk,
-            None,
-            None,
-            None,
-            None,
-        ),
-        False,
-        False,
-    ),
-    (
-        "vcvtph2psx",
-        typ_half,
-        typ_float,
-        MaskedEVEXForms(
-            ins.I_VCVTPH2PSXZrr,
-            ins.I_VCVTPH2PSXZrrk,
-            ins.I_VCVTPH2PSXZrrb,
-            ins.I_VCVTPH2PSXZrrbk,
-            ins.I_VCVTPH2PSXZrm,
-            ins.I_VCVTPH2PSXZrmk,
-        ),
-        False,
-        True,
-    ),
-    (
-        "rcp.ph",
-        typ_half,
-        typ_half,
-        MaskedEVEXForms(
-            ins.I_VRCPPHZr,
-            ins.I_VRCPPHZrk,
-            None,
-            None,
-            ins.I_VRCPPHZm,
-            ins.I_VRCPPHZmk,
-        ),
-        False,
-        False,
-    ),
-    (
-        "rsqrt.ph",
-        typ_half,
-        typ_half,
-        MaskedEVEXForms(
-            ins.I_VRSQRTPHZr,
-            ins.I_VRSQRTPHZrk,
-            None,
-            None,
-            ins.I_VRSQRTPHZm,
-            ins.I_VRSQRTPHZmk,
-        ),
-        False,
-        False,
-    ),
-    (
-        "rndscale.ph",
-        typ_half,
-        typ_half,
-        MaskedEVEXForms(
-            ins.I_VRNDSCALEPHZrri,
-            ins.I_VRNDSCALEPHZrrik,
-            ins.I_VRNDSCALEPHZrrib,
-            ins.I_VRNDSCALEPHZrribk,
-            ins.I_VRNDSCALEPHZrmi,
-            ins.I_VRNDSCALEPHZrmik,
-        ),
-        True,
-        True,
-    ),
-    (
-        "scalef.ps",
-        typ_float,
-        typ_float,
-        MaskedEVEXForms(
-            ins.I_VSCALEFPSZrr,
-            ins.I_VSCALEFPSZrrk,
-            ins.I_VSCALEFPSZrrb,
-            ins.I_VSCALEFPSZrrbk,
-            ins.I_VSCALEFPSZrm,
-            ins.I_VSCALEFPSZrmk,
-        ),
-        False,
-        True,
-    ),
-    (
-        "scalef.pd",
-        typ_double,
-        typ_double,
-        MaskedEVEXForms(
-            ins.I_VSCALEFPDZrr,
-            ins.I_VSCALEFPDZrrk,
-            ins.I_VSCALEFPDZrrb,
-            ins.I_VSCALEFPDZrrbk,
-            ins.I_VSCALEFPDZrm,
-            ins.I_VSCALEFPDZrmk,
-        ),
-        False,
-        True,
-    ),
-    (
-        "scalef.ph",
-        typ_half,
-        typ_half,
-        MaskedEVEXForms(
-            ins.I_VSCALEFPHZrr,
-            ins.I_VSCALEFPHZrrk,
-            ins.I_VSCALEFPHZrrb,
-            ins.I_VSCALEFPHZrrbk,
-            ins.I_VSCALEFPHZrm,
-            ins.I_VSCALEFPHZrmk,
-        ),
-        False,
-        True,
-    ),
-    (
-        "vcvtps2phx",
-        typ_float,
-        typ_half,
-        MaskedEVEXForms(
-            ins.I_VCVTPS2PHXZrr,
-            ins.I_VCVTPS2PHXZrrk,
-            ins.I_VCVTPS2PHXZrrb,
-            ins.I_VCVTPS2PHXZrrbk,
-            ins.I_VCVTPS2PHXZrm,
-            ins.I_VCVTPS2PHXZrmk,
-        ),
-        False,
-        True,
-    ),
-):
-    _fp16 = typ_half in (_type, _result)
-    _family, _feature = ("avx512fp16", _FP16) if _fp16 else ("avx512", _AVX512F)
-    _lanes = 16 if _name == "vcvtph2psx" else _vector(_type, 512).num_elements
-    _binary_operands = _name.startswith("scalef.")
-    _data = VectorType(_type, _lanes)
-    _out = VectorType(_result, _lanes)
-    _mask = IntegerType(_lanes)
+def _rounded(
+    name: str, op: str, *operands: Type, feature: tuple[X86Feature, str]
+) -> None:
+    """A 512-bit instruction of `operands` and a rounding."""
     _add(
-        f"{_family}.mask.{_name}.512",
-        SimdKind.MASKED_EVEX,
-        _forms.plain,
+        name,
+        SimdKind.ROUNDED,
+        getattr(ins, f"I_{op}"),
         512,
-        _feature,
-        _out,
-        _data,
-        *((_data,) if _binary_operands else ()),
-        *((_I32,) if _immediate else ()),
-        _out,
-        _mask,
-        *((_I32,) if _rounding else ()),
+        feature,
+        operands[0],
+        *operands,
+        _I32,
     )
-    MASKED_EVEX_FORMS[_forms.plain] = _forms
+
+
+for _p, _element in (("ps", typ_float), ("pd", typ_double)):
+    _v = _vector(_element, 512)
+    _rounded(
+        f"avx512.vfmaddsub.{_p}.512",
+        f"VFMADDSUB213{_p.upper()}Zr",
+        _v,
+        _v,
+        _v,
+        feature=_AVX512F,
+    )
+
+
+def _evex_forms(
+    stem: str, operands: str, *, zeroes: bool = False, scalar: bool = False
+) -> EvexForms:
+    """The forms of the EVEX instruction `stem` on registers, whose plain one
+    is `stem` and `operands`: `_evex_forms("VRNDSCALEPSZ", "rri")` has
+    VRNDSCALEPSZrri, VRNDSCALEPSZrrik and the others there are. With
+    `zeroes`, lanes the mask leaves out are zero whatever the pass-through."""
+
+    suffix = "_Int" if scalar else ""
+    memory = {"r": "m", "rr": "rm", "rri": "rmi"}[operands]
+    if operands == "ri":
+        memory = "mi"
+    plain = _form(stem + operands + suffix)
+    assert plain is not None
+    zero = _form(f"{stem}{operands}kz{suffix}")
+    sae_zero = _form(f"{stem}{operands}bkz{suffix}")
+    return EvexForms(
+        plain,
+        zero if zeroes else _form(f"{stem}{operands}k{suffix}"),
+        zero,
+        _form(f"{stem}{operands}b{suffix}"),
+        sae_zero if zeroes else _form(f"{stem}{operands}bk{suffix}"),
+        sae_zero,
+        None if scalar else _form(stem + memory),
+        None if scalar else _form(f"{stem}{memory}{'kz' if zeroes else 'k'}"),
+        None if scalar else _form(f"{stem}{memory}kz"),
+    )
+
+
+def _form(name: str) -> MIOperationName | None:
+    return getattr(ins, f"I_{name}", None)
+
+
+# Operations under a write mask, `(sources..., [immediate], pass-through,
+# mask[, rounding])`: the stem, the operands of the plain register form, the
+# lanes of sources and result, whether there is a rounding at 512 bits, the
+# feature, and the widths.
+_ALL = (128, 256, 512)
+for _name, _stem, _operands, _type, _result, _rounding, _feature, _widths in (
+    ("rndscale.ps", "VRNDSCALEPS", "rri", typ_float, typ_float, True, _AVX512F, _ALL),
+    ("rndscale.pd", "VRNDSCALEPD", "rri", typ_double, typ_double, True, _AVX512F, _ALL),
+    ("rndscale.ph", "VRNDSCALEPH", "rri", typ_half, typ_half, True, _FP16, (512,)),
+    ("getexp.ps", "VGETEXPPS", "r", typ_float, typ_float, True, _AVX512F, _ALL),
+    ("getexp.pd", "VGETEXPPD", "r", typ_double, typ_double, True, _AVX512F, _ALL),
+    ("getmant.ps", "VGETMANTPS", "rri", typ_float, typ_float, True, _AVX512F, _ALL),
+    ("getmant.pd", "VGETMANTPD", "rri", typ_double, typ_double, True, _AVX512F, _ALL),
+    ("reduce.ps", "VREDUCEPS", "rri", typ_float, typ_float, True, _AVX512DQ, _ALL),
+    ("reduce.pd", "VREDUCEPD", "rri", typ_double, typ_double, True, _AVX512DQ, _ALL),
+    ("range.ps", "VRANGEPS", "rri", typ_float, typ_float, True, _AVX512DQ, _ALL),
+    ("range.pd", "VRANGEPD", "rri", typ_double, typ_double, True, _AVX512DQ, _ALL),
+    ("scalef.ps", "VSCALEFPS", "rr", typ_float, typ_float, True, _AVX512F, _ALL),
+    ("scalef.pd", "VSCALEFPD", "rr", typ_double, typ_double, True, _AVX512F, _ALL),
+    ("scalef.ph", "VSCALEFPH", "rr", typ_half, typ_half, True, _FP16, (512,)),
+    ("vcvtps2ph", "VCVTPS2PH", "rr", typ_float, _I16, False, _AVX512F, _ALL),
+    ("pmovs.db", "VPMOVSDB", "rr", _I32, _I8, False, _AVX512F, (512,)),
+    ("vcvtph2psx", "VCVTPH2PSX", "rr", typ_half, typ_float, True, _FP16, (512,)),
+    ("vcvtps2phx", "VCVTPS2PHX", "rr", typ_float, typ_half, True, _FP16, (512,)),
+    ("rcp.ph", "VRCPPH", "r", typ_half, typ_half, False, _FP16, (512,)),
+    ("rsqrt.ph", "VRSQRTPH", "r", typ_half, typ_half, False, _FP16, (512,)),
+):
+    _family = "avx512fp16" if _feature is _FP16 else "avx512"
+    for _bits in _widths:
+        _lanes = 16 if _name == "vcvtph2psx" else _vector(_type, _bits).num_elements
+        _data = VectorType(_type, _lanes)
+        # VCVTPS2PH of four lanes gives eight, the upper ones zero.
+        _out = VectorType(_result, max(_lanes, 8) if _name == "vcvtps2ph" else _lanes)
+        _add(
+            f"{_family}.mask.{_name}.{_bits}",
+            SimdKind.MASKED_EVEX,
+            getattr(ins, f"I_{_stem}{_WIDTHS[_bits]}{_operands}"),
+            _bits,
+            _evex_feature(_feature, _bits),
+            _out,
+            _data,
+            *((_data,) if _name[:5] in ("range", "scale") else ()),
+            *((_I32,) if _operands == "rri" or _name == "vcvtps2ph" else ()),
+            _out,
+            IntegerType(max(8, _lanes)),
+            *((_I32,) if _rounding and _bits == 512 else ()),
+            evex=_evex_forms(f"{_stem}{_WIDTHS[_bits]}", _operands),
+        )
+
+# VFIXUPIMM: lanes of the second operand, or of the first, or constants, by
+# the class of the second and the table in the third. The first is the
+# pass-through of `mask`; `maskz` gives zeros.
+for _p, _element, _table in (("ps", typ_float, _I32), ("pd", typ_double, _I64)):
+    for _bits in _ALL:
+        _data = _vector(_element, _bits)
+        for _family in ("mask", "maskz"):
+            _add(
+                f"avx512.{_family}.fixupimm.{_p}.{_bits}",
+                SimdKind.MASKED_EVEX,
+                getattr(ins, f"I_VFIXUPIMM{_p.upper()}{_WIDTHS[_bits]}rri"),
+                _bits,
+                _evex_feature(_AVX512F, _bits),
+                _data,
+                _data,
+                _data,
+                _vector(_table, _bits),
+                _I32,
+                IntegerType(max(8, _data.num_elements)),
+                *((_I32,) if _bits == 512 else ()),
+                evex=_evex_forms(
+                    f"VFIXUPIMM{_p.upper()}{_WIDTHS[_bits]}",
+                    "rri",
+                    zeroes=_family == "maskz",
+                ),
+            )
+        # The classes of the lanes into a mask register. The intrinsic
+        # `avx512.fpclass.*` of `<N x i1>` is a bitcast of this one's
+        # integer, which is named as LLVM once did, without the mask it had
+        # (x86/isel/masked_conversions.py).
+        _add(
+            f"avx512.mask.fpclass.{_p}.{_bits}",
+            SimdKind.CLASSIFY,
+            getattr(ins, f"I_VFPCLASS{_p.upper()}{_WIDTHS[_bits]}ri"),
+            _bits,
+            _evex_feature(_AVX512DQ, _bits),
+            IntegerType(max(8, _data.num_elements)),
+            _data,
+            _I32,
+        )
 
 # Scalar-half min/max carry the upper lanes of the first source.
-for _name, _forms in (
-    (
-        "min",
-        MaskedEVEXForms(
-            ins.I_VMINSHZrr_Int,
-            ins.I_VMINSHZrrk_Int,
-            ins.I_VMINSHZrrb_Int,
-            ins.I_VMINSHZrrbk_Int,
-            None,
-            None,
-        ),
-    ),
-    (
-        "max",
-        MaskedEVEXForms(
-            ins.I_VMAXSHZrr_Int,
-            ins.I_VMAXSHZrrk_Int,
-            ins.I_VMAXSHZrrb_Int,
-            ins.I_VMAXSHZrrbk_Int,
-            None,
-            None,
-        ),
-    ),
-):
+for _name in ("min", "max"):
     _data = _vector(typ_half, 128)
+    _forms = _evex_forms(f"V{_name.upper()}SHZ", "rr", scalar=True)
     _add(
         f"avx512fp16.mask.{_name}.sh.round",
         SimdKind.MASKED_EVEX,
@@ -1426,8 +1307,63 @@ for _name, _forms in (
         _data,
         _I8,
         _I32,
+        evex=_forms,
     )
-    MASKED_EVEX_FORMS[_forms.plain] = _forms
+
+# Shifts of words by a count in each lane, and of qwords with the sign, the
+# upper half of word products, and sums of absolute differences of four bytes
+# at offsets the immediate chooses, all of them EVEX alone.
+for _bits in _ALL:
+    _w = _WIDTHS[_bits]
+    for _name, _op, _element, _feature in (
+        ("psllv.w", "VPSLLVW", _I16, _AVX512BW),
+        ("psrlv.w", "VPSRLVW", _I16, _AVX512BW),
+        ("psrav.w", "VPSRAVW", _I16, _AVX512BW),
+        ("psrav.q", "VPSRAVQ", _I64, _AVX512F),
+        ("pmulh.w", "VPMULHW", _I16, _AVX512BW),
+        ("pmulhu.w", "VPMULHUW", _I16, _AVX512BW),
+    ):
+        if _name.startswith("pmulh") and _bits != 512:
+            continue  # SSE2's and AVX2's, in TARGET_INSTRUCTIONS.
+        _data = _vector(_element, _bits)
+        _add(
+            f"avx512.{_name}.{_bits}",
+            SimdKind.DIRECT,
+            getattr(ins, f"I_{_op}{_w}rr"),
+            _bits,
+            _evex_feature(_feature, _bits),
+            _data,
+            _data,
+            _data,
+            narrower=f"avx512.{_name}.{_bits // 2}"
+            if _bits > 128 and not _name.startswith("pmulh")
+            else None,
+        )
+    _add(
+        f"avx512.dbpsadbw.{_bits}",
+        SimdKind.BINARY_IMMEDIATE,
+        getattr(ins, f"I_VDBPSADBW{_w}rri"),
+        _bits,
+        _evex_feature(_AVX512BW, _bits),
+        _vector(_I16, _bits),
+        _vector(_I8, _bits),
+        _vector(_I8, _bits),
+        _I32,
+        narrower=f"avx512.dbpsadbw.{_bits // 2}" if _bits > 128 else None,
+    )
+    if _bits < 512:
+        for _immediate in (False, True):
+            _data = _vector(_I64, _bits)
+            _add(
+                f"avx512.psra{'i' if _immediate else ''}.q.{_bits}",
+                SimdKind.SHIFT_IMMEDIATE if _immediate else SimdKind.SHIFT,
+                getattr(ins, f"I_VPSRAQ{_w}rr"),
+                _bits,
+                _evex_feature(_AVX512F, _bits),
+                _data,
+                _data,
+                _I32 if _immediate else _vector(_I64, 128),
+            )
 
 # LLVM 21 describes both multiplicands as dword vectors. LLVM 23
 # describes their byte or word lanes. Both have the same register bits.
