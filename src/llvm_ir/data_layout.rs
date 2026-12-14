@@ -181,7 +181,30 @@ pub struct DataLayout {
     vectors_element_aligned: bool,
     named_structs: Arc<NamedBodies>,
     identified_names: Arc<HashMap<NamedTypeId, TypeName>>,
+    known_structs: KnownStructs,
 }
+
+/// The layouts of the named structs asked for so far: a struct of large nested structs, such as
+/// CPython's `_PyRuntimeState`, takes thousands of steps to lay out and is asked about for every
+/// address computed into it. Layouts of one module share them.
+#[derive(Clone, Debug, Default)]
+struct KnownStructs(Arc<std::sync::Mutex<HashMap<TypeName, Arc<KnownStruct>>>>);
+
+#[derive(Debug)]
+struct KnownStruct {
+    layout: StructLayout<TypeSize>,
+    /// The size in bits and the alignment of a value of the type.
+    value: (TypeSize, u64),
+}
+
+/// What a layout has worked out says nothing about the layout itself.
+impl PartialEq for KnownStructs {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for KnownStructs {}
 
 /// The bodies of a module's named types by name, in a table of the layout's own: a layout
 /// answers for types of any table, and follows a name into this one.
@@ -205,6 +228,9 @@ impl Eq for NamedBodies {}
 type ModuleTypeMaps = (Arc<NamedBodies>, Arc<HashMap<NamedTypeId, TypeName>>);
 
 std::thread_local! {
+    /// The known structs of the last module and target layout.
+    static MODULE_STRUCTS: std::cell::RefCell<Option<((u64, u64), DataLayout, KnownStructs)>> =
+        const { std::cell::RefCell::new(None) };
     static MODULE_TYPE_MAPS: std::cell::RefCell<Option<((u64, u64), ModuleTypeMaps)>> =
         const { std::cell::RefCell::new(None) };
 }
@@ -272,6 +298,7 @@ impl Default for DataLayout {
             vectors_element_aligned: false,
             named_structs: Arc::default(),
             identified_names: Arc::default(),
+            known_structs: KnownStructs::default(),
         }
     }
 }
@@ -293,6 +320,19 @@ impl DataLayout {
             .unwrap_or(fallback)
             .clone()
             .into_target_layout();
+        let stamp = module.named_types_stamp();
+        layout.known_structs = MODULE_STRUCTS.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            if let Some((cached, target, known)) = &*cache
+                && *cached == stamp
+                && *target == layout
+            {
+                return known.clone();
+            }
+            let known = KnownStructs::default();
+            *cache = Some((stamp, layout.clone(), known.clone()));
+            known
+        });
         (layout.named_structs, layout.identified_names) = module_type_maps(module);
         layout
     }
@@ -300,6 +340,7 @@ impl DataLayout {
     pub(crate) fn into_target_layout(mut self) -> Self {
         self.named_structs = Arc::default();
         self.identified_names = Arc::default();
+        self.known_structs = KnownStructs::default();
         self
     }
 
@@ -571,6 +612,50 @@ impl DataLayout {
         Ok((types, &types[body]))
     }
 
+    /// The layout of the named struct `name`. Nothing is remembered of a type without one: an
+    /// opaque or a recursive one.
+    fn named_struct_layout(
+        &self,
+        name: &TypeName,
+        visiting: &mut BTreeSet<TypeName>,
+    ) -> Result<Arc<KnownStruct>, LayoutError> {
+        let known = || self.known_structs.0.lock().expect("no panic holds it");
+        if let Some(known) = known().get(name) {
+            return Ok(known.clone());
+        }
+        if !visiting.insert(name.clone()) {
+            return Err(invalid("recursive by-value struct"));
+        }
+        let (types, body) = self.named_body(name)?;
+        body.validate(types)
+            .map_err(|err| invalid(err.to_string()))?;
+        let layout = self.struct_layout_inner(types, body, visiting)?;
+        let value = self.struct_value(types, body, &layout)?;
+        visiting.remove(name);
+        let result = Arc::new(KnownStruct { layout, value });
+        known().insert(name.clone(), result.clone());
+        Ok(result)
+    }
+
+    /// The size in bits and the alignment of a value of the struct type `ty`.
+    fn struct_value(
+        &self,
+        types: &TypeTable,
+        ty: &Type,
+        layout: &StructLayout<TypeSize>,
+    ) -> Result<(TypeSize, u64), LayoutError> {
+        let (_, ty) = self.resolve_named(types, ty)?;
+        let alignment = match ty {
+            Type::Struct { packed: true, .. } => 1,
+            _ => layout.alignment.max(self.aggregate_alignment.abi),
+        };
+        let bits = layout
+            .size_bytes
+            .checked_mul(8)
+            .ok_or_else(|| invalid("struct size overflow"))?;
+        Ok((bits, alignment))
+    }
+
     fn named_key<'a>(&'a self, ty: &'a Type) -> Result<Option<&'a TypeName>, LayoutError> {
         match ty {
             Type::Named(name) => Ok(Some(name)),
@@ -687,27 +772,19 @@ impl DataLayout {
                 };
                 Ok((size, self.vectors.get(&bits).map_or(fallback, |a| a.abi)))
             }
-            Type::Struct { packed, .. } => {
+            Type::Struct { .. } => {
                 let layout = self.struct_layout_inner(types, ty, visiting)?;
-                let alignment = if *packed {
-                    1
-                } else {
-                    layout.alignment.max(self.aggregate_alignment.abi)
-                };
-                Ok((
-                    layout
-                        .size_bytes
-                        .checked_mul(8)
-                        .ok_or_else(|| invalid("struct size overflow"))?,
-                    alignment,
-                ))
+                self.struct_value(types, ty, &layout)
             }
             Type::Named(_) | Type::Identified(_) => {
                 let name = self.named_key(ty)?.unwrap();
+                let (types, body) = self.named_body(name)?;
+                if matches!(body, Type::Struct { .. }) {
+                    return Ok(self.named_struct_layout(name, visiting)?.value);
+                }
                 if !visiting.insert(name.clone()) {
                     return Err(invalid("recursive by-value struct"));
                 }
-                let (types, body) = self.named_body(name)?;
                 body.validate(types)
                     .map_err(|err| invalid(err.to_string()))?;
                 let result = self.type_layout(types, body, visiting);
@@ -725,15 +802,7 @@ impl DataLayout {
         visiting: &mut BTreeSet<TypeName>,
     ) -> Result<StructLayout<TypeSize>, LayoutError> {
         if let Some(name) = self.named_key(ty)? {
-            if !visiting.insert(name.clone()) {
-                return Err(invalid("recursive by-value struct"));
-            }
-            let (types, body) = self.named_body(name)?;
-            body.validate(types)
-                .map_err(|err| invalid(err.to_string()))?;
-            let result = self.struct_layout_inner(types, body, visiting);
-            visiting.remove(name);
-            return result;
+            return Ok(self.named_struct_layout(name, visiting)?.layout.clone());
         }
         let Type::Struct { fields, packed } = ty else {
             return Err(invalid("expected struct type"));
