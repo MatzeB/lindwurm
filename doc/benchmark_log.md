@@ -47,6 +47,53 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-14 15:55 UTC — Repeated stores and vector constant broadcasts
+
+Zen 5 (Ryzen 9 9950X), CPU 2, LLVM 23.1, native/plain. The timed revisions
+were base `4864db7a0`, store merging `b52dccdfd`, and broadcasts on top
+`2c2a5b372`. Four positions (0/16/32/48 bytes), with three samples per
+position. The table gives the mean of the four per-position medians and
+their range. The microbenchmarks alternate arm order. The five suite
+binaries are byte-identical between base and store merging.
+
+| Kernel or workload | Reference cycles (M), range | Changed cycles (M), range | Ratio |
+| --- | ---: | ---: | ---: |
+| Initializer, base to stores | 400.673 (400.454–400.807) | 112.487 (112.236–112.638) | 0.2807 |
+| Initializer, stores to broadcast | 112.487 (112.236–112.638) | 112.425 (112.263–112.537) | 0.9994 |
+| Autovec-shaped BF16 rounding | 351.858 (344.362–357.859) | 351.122 (344.599–357.149) | 0.9979 |
+| XMM reloads under pressure | 150.332 (150.271–150.366) | 150.318 (150.266–150.370) | 0.9999 |
+| YMM reloads under pressure | 150.303 (150.249–150.333) | 150.336 (150.253–150.390) | 1.0002 |
+| ZMM reloads under pressure | 310.396 (310.285–310.454) | 310.456 (310.339–310.511) | 1.0002 |
+| ZMM folded to embedded broadcasts | 310.457 (310.325–310.570) | 310.507 (310.304–310.639) | 1.0002 |
+| Folly iobuf-ref | 4,888.779 (4,871.973–4,898.959) | 4,895.312 (4,871.788–4,930.402) | 1.0013 |
+| zstd decompress | 13,766.428 (13,755.470–13,783.120) | 13,760.887 (13,751.686–13,767.986) | 0.9996 |
+| zstd ref | 15,677.370 (15,663.705–15,683.581) | 15,687.052 (15,675.620–15,700.635) | 1.0006 |
+| imagecodecs JPEG encode | 1,025.873 (1,024.526–1,026.619) | 1,025.223 (1,023.815–1,026.301) | 0.9994 |
+| imagecodecs PNG suite | 446.254 (444.679–447.682) | 445.946 (445.220–446.482) | 0.9993 |
+
+The initializer loop has a direct and a pointer-routed read after every
+initialization. Store merging decreases its Ir from 1.088G to 0.544G.
+The jemalloc suite calls the changed initializer once per workload, which
+makes it unsuitable for this cycle comparison. The work repro's
+`jemalloc_je_buf_writer_terminate` is 2,330 to 1,123 text bytes with
+store merging on Zen 5. Broadcasts bring it to 1,126 bytes.
+
+Broadcasts keep throughput level in the controls and the five workloads.
+In 28 extracted Autovec functions the change is +48 text bytes and
+−4,796 bytes of read-only data. The default set totals +1,923 text bytes
+and −100,176 read-only bytes with the same static instruction count.
+The static Ir count also stays equal in Folly, zstd, imagecodecs and
+OpenSSL. DynamoRIO Ir is unchanged by A in all 126 default workloads,
+and the B/A geomean is 0.99999985. Folly iobuf-ref and the two timed zstd
+programs have exactly the same Ir between A and B.
+
+Reported sibling use stayed below 2.2% in the suite timings. The early
+one-minute load averages were still decaying after the machine went idle.
+The placement medians and all individual samples are in
+`~/bench_reports_keep/codex2_fbgemm_const/window-placements.md` and
+`window-samples.csv`. The pressure controls and cycle results measure
+Zen 5 only.
+
 ## 2026-12-13: calls that agree with LLVM, MIR round trip, stack contents
 
 PGO+ThinLTO with LLVM 23.1, instruction counts by DynamoRIO; code bytes are
