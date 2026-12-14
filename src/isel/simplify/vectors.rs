@@ -476,6 +476,11 @@ fn fold_shuffle(first: &C, second: &C, mask: &[i64], ty: &LlvmType) -> Option<C>
     Some(vector_constant(lanes, ty))
 }
 
+/// How many shuffles a lane is followed through. LLVM stops after three, its limit for recursion that
+/// branches; this walk does not. A part of a load that vector legalization widens in steps and slices
+/// off again for a store takes four and more.
+const SHUFFLE_CHAIN: usize = 8;
+
 /// foldIdentityShuffles: the root vector lane `lane` of the result comes from, at the same
 /// lane.
 fn identity_root(
@@ -485,15 +490,12 @@ fn identity_root(
     second: &Term,
     selected: i64,
     root: Option<Term>,
-    recurse: u32,
 ) -> Option<Term> {
-    let (mut first, mut second, mut selected, mut recurse) =
-        (first.clone(), second.clone(), selected, recurse);
-    loop {
-        if recurse == 0 || selected == -1 {
+    let (mut first, mut second, mut selected) = (first.clone(), second.clone(), selected);
+    for _ in 0..SHUFFLE_CHAIN {
+        if selected == -1 {
             return None;
         }
-        recurse -= 1;
         let source_type = term_type(sx, &first)?;
         let (width, _, _) = vector_parts(&source_type)?;
         let width = width as i64;
@@ -513,6 +515,7 @@ fn identity_root(
         }
         return Some(root);
     }
+    None
 }
 
 /// shuffle.*: simplifyShuffleVectorInst.
@@ -598,7 +601,7 @@ pub fn simplify_shufflevector(
     // shuffle.identity, shuffle.chain
     let mut root: Option<Term> = None;
     for (lane, &selected) in mask.iter().enumerate() {
-        root = identity_root(sx, lane as i64, &first, &second, selected, root, sx.recurse);
+        root = identity_root(sx, lane as i64, &first, &second, selected, root);
         match &root {
             Some(found) if term_type(sx, found).as_ref() == Some(ty) => {}
             _ => return None,
