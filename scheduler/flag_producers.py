@@ -87,8 +87,10 @@ def _movable(operation: Operation, units: int) -> bool:
     return defines
 
 
-def _first_reader(operation: Operation, units: int) -> Operation | None:
-    """The first operation of the block that reads `operation`'s flags."""
+def _first_reader(index: int, operations: list[Operation], units: int) -> int | None:
+    """Where the first operation stands that reads the flags of
+    `operations[index]`, all of them operations of one scheduled block."""
+    operation = operations[index]
     block = operation.block
     readers = {
         use.owner
@@ -97,13 +99,23 @@ def _first_reader(operation: Operation, units: int) -> Operation | None:
         for use in result.uses
         if isinstance(use, OpOperand) and use.owner.block is block
     }
-    return next((other for other in block.operations if other in readers), None)
+    if not readers:
+        return None
+    return next(
+        position
+        for position in range(index + 1, len(operations))
+        if operations[position] in readers
+    )
 
 
-def _cone(reader: Operation, producer: Operation) -> set[Operation]:
-    """The operations of the block `reader` depends on, other than through
-    `producer`."""
-    block = reader.block
+def _cone(
+    reader: Operation, producer: Operation, window: set[Operation]
+) -> set[Operation]:
+    """The operations of `window`, everything from some place of the block
+    to `reader`, that `reader` depends on, other than through `producer`.
+    What stands in front of the window depends on nothing in it, so the
+    walk need not go there: it would go to the start of the block for
+    every producer."""
     cone: set[Operation] = set()
     stack = [reader]
     while stack:
@@ -112,7 +124,7 @@ def _cone(reader: Operation, producer: Operation) -> set[Operation]:
             owner = operand.value.owner
             if (
                 isinstance(owner, Operation)
-                and owner.block is block
+                and owner in window
                 and owner is not producer
                 and owner not in cone
             ):
@@ -153,8 +165,11 @@ def _hoist_in_block(
         index += 1
         if not _movable(producer, units):
             continue
-        reader = _first_reader(producer, units)
-        if reader is None or (
+        reader_position = _first_reader(index - 1, operations, units)
+        if reader_position is None:
+            continue
+        reader = operations[reader_position]
+        if (
             should_schedule_adjacent is not None
             and should_schedule_adjacent(producer, reader)
         ):
@@ -167,23 +182,23 @@ def _hoist_in_block(
         while start > 0 and _feeds_only(operations[start - 1], group, units):
             start -= 1
             group.insert(0, operations[start])
-        cone = _cone(reader, producer)
         inputs = {
             operand.value.owner
             for member in group
             for operand in member.operands
             if isinstance(operand.value.owner, Operation)
         }
-        position = start
-        while position > 0:
-            before = operations[position - 1]
-            if (
-                before not in cone
-                or before in inputs
-                or _touches(before, units)
-                or _has_state(before)
-            ):
+        passable = start
+        while passable > 0:
+            before = operations[passable - 1]
+            if before in inputs or _touches(before, units) or _has_state(before):
                 break
+            passable -= 1
+        if passable == start:
+            continue
+        cone = _cone(reader, producer, set(operations[passable:reader_position]))
+        position = start
+        while position > passable and operations[position - 1] in cone:
             position -= 1
         if position < start:
             operations[position:index] = group + operations[position:start]
