@@ -1,7 +1,7 @@
 //! 512-bit (ZMM) pieces for vector legalization with AVX-512 (Python's `_component_policy()`,
 //! `_zmm_operation()`, `_target_intrinsic_bits()` and `narrow_target_intrinsics()` in
 //! `x86/isel/vector_legalize.py`).
-use super::features::{FeatureBWI, FeatureDQI, Features};
+use super::features::{FeatureAVX, FeatureBWI, FeatureDQI, Features};
 use super::integer_multiply::{narrow_word_intrinsic, pmadd_lanes};
 use super::select::gather::{gather_wide_index, gather_zmm_legal};
 use super::vector_actions::{
@@ -12,14 +12,18 @@ use super::vector_policy::{
     X86VectorPolicy, element_bits, lane_only, legal_bits, zmm_subvector, zmm_truncation,
     zmm_zero_upper,
 };
-use super::vector_ymm::{cost, shuffle_plans, vector_types, ymm_operation};
-use super::wide_intrinsics::{is_wide_intrinsic, split_wide_intrinsic};
+use super::vector_ymm::{
+    abi_boundary, cost, shuffle_plans, touches_wide_abi_vector, vector_types, ymm_operation,
+};
+use super::wide_intrinsics::{
+    is_wide_intrinsic, narrowest_simd_form, split_wide_intrinsic, splits_to_generic,
+};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::generic_build::{Const, build_constant, build_iconst, build_poison};
 use crate::isel::masked_memory::{MaskedKind, masked_kind, masked_parts};
 use crate::isel::rewrite::builder::replace_pure;
 use crate::isel::rewrite::{RewriteContext, matchers};
-use crate::isel::vector_components::is_constant_operation;
+use crate::isel::vector_components::{is_constant_operation, shared_vector, vector_components};
 use crate::isel::vector_intrinsics::builtin_with;
 use crate::isel::vector_legalize::{VectorPolicy, lane_intrinsic, rejects};
 use crate::mir::generic::{GenericProps, Plain};
@@ -291,7 +295,7 @@ pub(super) fn zmm_operation(
                 && super::compress_expand::compress_expand_legal(&parts, features);
         }
         if let Some(intrinsic) = super::simd_intrinsics::simd_intrinsic(&target) {
-            return intrinsic.bits == 512 && features.contains(intrinsic.feature);
+            return intrinsic.bits == 512 && intrinsic.supported(features);
         }
         if let Some(lanes) = pmadd_lanes(&target) {
             return lanes == 16 && has_bw;
@@ -302,8 +306,8 @@ pub(super) fn zmm_operation(
         if let Some((lane, lanes)) = super::vector_masks::mask_lanes(&target) {
             return lane * lanes == 512 && zmm_mask_lanes(lane, features);
         }
-        if let Some((wide, ..)) = super::vector_policy::truncating_store(&target) {
-            return wide != 16 || has_bw;
+        if let Some((wide, .., bits)) = super::vector_policy::truncating_store(&target) {
+            return bits == 512 && (wide != 16 || has_bw);
         }
         if let Some(bits) = super::vector_policy::carryless_multiply_bits(&target)
             .or_else(|| super::vector_policy::ternary_logic_bits(&target))
@@ -374,78 +378,39 @@ impl X86VectorLegalization {
     /// (`zmm_operation()`) and those of 256 bits could take YMM pieces, and that costs less
     /// (`cost()`).
     ///
-    /// A graph that only ZMM pieces can hold takes them whatever they cost: one with a vector of 512
-    /// bits at an ABI boundary, or a target intrinsic of 512 bits that does not split
-    /// (`whole_zmm_intrinsic()`). An operation without a ZMM form then works on halves or quarters of
-    /// its vectors (`narrow_lanes()`).
+    /// A graph that only ZMM pieces can hold takes them whatever they cost (`needed_bits()`). An
+    /// operation without a ZMM form then works on halves or quarters of its vectors
+    /// (`narrow_lanes()`), or is in a graph of its own by now (`cut_misfits()`).
     pub fn component_policy(
         &self,
         cx: &RewriteContext<'_, ()>,
         component: &[OperationId],
         arguments: &[ValueId],
     ) -> X86VectorLegalization {
-        let chosen = self.ymm_policy(cx, component, arguments);
+        let needed = needed_bits(self, cx, component, arguments);
+        let mut zmm = X86VectorLegalization::new(&self.features, X86VectorPolicy::ZMM);
+        if needed == 512 {
+            zmm.narrow_zmm = true;
+            return zmm;
+        }
+        let chosen = self.ymm_policy(cx, component, needed == 256);
         if self.policy.ymm || !self.allow_zmm {
             return chosen;
         }
-        // A target intrinsic of 512 bits needs them, whatever they cost.
+        // A target intrinsic of 512 bits is better whole, whatever the rest costs.
         let forced = target_intrinsic_bits(cx, component) >= 512;
-        let required = super::vector_ymm::touches_wide_abi_vector(cx, component, arguments, 512)
-            || component
-                .iter()
-                .any(|&operation| whole_zmm_intrinsic(cx, operation, &self.features));
-        let zmm = X86VectorLegalization {
-            features: self.features.clone(),
-            policy: X86VectorPolicy::ZMM,
-            allow_zmm: false,
-            split_gather_lane_stores: false,
-            narrow_zmm: required,
-        };
-        let ymm = X86VectorLegalization {
-            features: self.features.clone(),
-            policy: X86VectorPolicy::YMM,
-            allow_zmm: false,
-            split_gather_lane_stores: false,
-            narrow_zmm: false,
-        };
         let mut wide = false;
         for &operation in component {
             for ty in vector_types(cx, operation) {
                 let bits = u64::from(element_bits(&ty)) * vector(&ty).unwrap().0;
-                if !bits.is_multiple_of(512) && !legal_bits(bits as u32, true, false) && !required {
+                if !bits.is_multiple_of(512) && !legal_bits(bits as u32, true, false) {
                     return chosen;
                 }
             }
-            let widest = widest_bits(cx, operation);
-            if widest >= 512 {
-                wide = true;
-                if !(zmm_operation(cx, operation, &self.features)
-                    || required
-                        && (super::vector_ymm::abi_boundary(cx, operation)
-                            || (cx.context.opcode(operation) == GenericOp::Gather.id()
-                                && gather_zmm_legal(cx.context, operation, &self.features))
-                            // Only the sign extensions are rewritten. They materialize their
-                            // masks with chunk-local compares.
-                            || super::vector_actions::mask_compare(
-                                cx,
-                                operation,
-                                &self.features,
-                            ))
-                    || zmm.narrow_lanes(cx, operation).is_some()
-                    || rejects(&zmm, cx, operation))
-                {
-                    return chosen;
-                }
-            } else if widest == 256
-                && !ymm_operation(cx, operation, &self.features)
-                && ymm.narrow_lanes(cx, operation).is_none()
-                && !rejects(&ymm, cx, operation)
-            {
+            wide = wide || widest_bits(cx, operation) >= 512;
+            if misfit(cx, operation, &zmm) {
                 return chosen;
             }
-        }
-        if required {
-            return zmm;
         }
         if !wide
             || component
@@ -472,31 +437,153 @@ impl X86VectorLegalization {
     }
 }
 
-/// Whether `operation` is a target intrinsic on vectors of 512 bits that has no form on halves of
-/// them: what moves lanes across the register, as `vpermt2ps` and `vcompressps` do, and the
-/// truncating stores.
-fn whole_zmm_intrinsic(
+/// Whether `operation` has no form in a graph of the YMM or ZMM pieces of `policy`: none for its
+/// vectors of 512 bits with ZMM pieces or of 256 bits, none on halves or quarters of them
+/// (`narrow_lanes()`), nor lane by lane.
+pub(super) fn misfit(
+    cx: &RewriteContext<'_, ()>,
+    operation: OperationId,
+    policy: &X86VectorLegalization,
+) -> bool {
+    let widest = widest_bits(cx, operation);
+    let features = &policy.features;
+    let needs = intrinsic_needs(cx, operation, features);
+    if 0 < needs && needs <= if policy.policy.zmm { 512 } else { 256 } {
+        return false; // As it is, or split (`narrow_target_intrinsics()`).
+    }
+    if policy.policy.zmm && widest >= 512 {
+        if zmm_operation(cx, operation, features) {
+            return false;
+        }
+        if policy.narrow_zmm
+            && (abi_boundary(cx, operation)
+                || (cx.context.opcode(operation) == GenericOp::Gather.id()
+                    && gather_zmm_legal(cx.context, operation, features))
+                // Only the sign extensions are rewritten. They materialize their masks with
+                // chunk-local compares.
+                || mask_compare(cx, operation, features))
+        {
+            return false;
+        }
+        return policy.narrow_lanes(cx, operation).is_none() && !rejects(policy, cx, operation);
+    }
+    if widest < 256 {
+        return false;
+    }
+    let ymm = X86VectorLegalization::new(features, X86VectorPolicy::YMM);
+    let has_form = ymm_operation(cx, operation, features)
+        || policy.narrow_zmm && abi_boundary(cx, operation)
+        || ymm.narrow_lanes(cx, operation).is_some()
+        || rejects(&ymm, cx, operation);
+    !has_form
+}
+
+/// The narrowest pieces, in bits, that `narrow_target_intrinsics()` can split the target intrinsic
+/// `operation` for; 0 for any other operation. One that moves lanes across the register, as
+/// `vpermt2ps` and `vcompressps` do, needs its whole vectors, and so does one whose form of half
+/// the width the target does not have.
+fn intrinsic_needs(
     cx: &RewriteContext<'_, ()>,
     operation: OperationId,
     features: &Features,
-) -> bool {
+) -> u64 {
     if cx.context.opcode(operation) != GenericOp::BuiltinCall.id() {
-        return false;
+        return 0;
     }
     if let Some(parts) = super::compress_expand::compress_expand(cx.context, operation) {
-        return super::compress_expand::vector_bits(&parts.ty) == 512
-            && super::compress_expand::compress_expand_legal(&parts, features);
+        return u64::from(super::compress_expand::vector_bits(&parts.ty));
     }
     let name = cx.callee_name(operation).unwrap_or_default();
-    super::vector_policy::truncating_store(&name).is_some()
-        || super::simd_intrinsics::simd_intrinsic(&name).is_some_and(|intrinsic| {
-            intrinsic.bits == 512
-                && intrinsic
-                    .narrower
-                    .as_deref()
-                    .and_then(super::simd_intrinsics::simd_intrinsic)
-                    .is_none_or(|narrower| !narrower.supported(features))
-        })
+    if !name.starts_with("llvm.x86.") {
+        return 0;
+    }
+    if pmadd_lanes(&name).is_some()
+        || mask_bits(&name).is_some()
+        || super::vector_masks::mask_lanes(&name).is_some()
+    {
+        return 128;
+    }
+    if is_wide_intrinsic(&name) {
+        return if splits_to_generic(&name, features) {
+            128
+        } else {
+            256
+        };
+    }
+    if let Some(intrinsic) = super::simd_intrinsics::simd_intrinsic(&name) {
+        return u64::from(narrowest_simd_form(
+            cx.context, operation, &name, intrinsic, features,
+        ));
+    }
+    widest_bits(cx, operation)
+}
+
+/// The pieces a graph cannot do without, 512 or 256 bits, else 128: those that hold the vectors a
+/// function boundary passes in one register (`touches_wide_abi_vector()`), what a target intrinsic
+/// needs (`intrinsic_needs()`), and the vectors that join the graph to another one it was cut from
+/// (`cut_misfits()`).
+pub(super) fn needed_bits(
+    policy: &X86VectorLegalization,
+    cx: &RewriteContext<'_, ()>,
+    component: &[OperationId],
+    arguments: &[ValueId],
+) -> u64 {
+    let mut needed = component
+        .iter()
+        .map(|&operation| operation_needs(policy, cx, operation))
+        .fold(128, u64::max);
+    for bits in [512, 256] {
+        if needed < bits && touches_wide_abi_vector(cx, component, arguments, bits) {
+            needed = bits;
+        }
+    }
+    if needed > 256 && !policy.allow_zmm {
+        return 256;
+    }
+    if needed > 128 && !policy.features.contains(FeatureAVX) {
+        return 128;
+    }
+    needed.min(512)
+}
+
+/// `needed_bits()` of one operation.
+pub(super) fn operation_needs(
+    policy: &X86VectorLegalization,
+    cx: &RewriteContext<'_, ()>,
+    operation: OperationId,
+) -> u64 {
+    let mut needed = intrinsic_needs(cx, operation, &policy.features);
+    let bridges = &policy.cuts.bridges;
+    if bridges.is_empty() {
+        return needed;
+    }
+    for value in operation_values(cx, operation) {
+        let crosses = shared_vector(cx, value)
+            && (matchers::defining_op(cx.context, value).is_some_and(|o| bridges.contains(&o))
+                || cx.context.value(value).uses().iter().any(|&use_| {
+                    matches!(cx.context.operand(use_).owner,
+                        crate::ir::OperandOwner::Operation(user) if bridges.contains(&user))
+                }));
+        if crosses {
+            let ty = cx.value_type(value);
+            needed = needed.max(u64::from(element_bits(&ty)) * vector(&ty).expect("a vector").0);
+        }
+    }
+    needed
+}
+
+/// The results of `operation` and the values of all its operands.
+pub(super) fn operation_values(
+    cx: &RewriteContext<'_, ()>,
+    operation: OperationId,
+) -> Vec<ValueId> {
+    let data = cx.context.operation(operation);
+    let operands = data.operands().iter();
+    data.results()
+        .iter()
+        .copied()
+        .chain(operands.filter_map(|&o| cx.context.operand(o).value))
+        .collect()
 }
 
 /// Whether a wide vector is consumed exclusively by scalar lane stores (Python
@@ -581,10 +668,11 @@ fn stores_all_lanes(cx: &RewriteContext<'_, ()>, component: &[OperationId]) -> b
 /// error.
 pub fn narrow_target_intrinsics(
     cx: &mut RewriteContext<'_, ()>,
-    policy: &X86VectorLegalization,
+    policy: &mut X86VectorLegalization,
 ) -> Result<bool, String> {
-    let mut changed = false;
-    for (component, arguments) in crate::isel::vector_components::vector_components(cx) {
+    let mut changed = super::vector_cuts::cut_misfits(cx, policy);
+    let policy = &*policy;
+    for (component, arguments) in vector_components(cx, &policy.cuts.bridges) {
         let chosen = policy.component_policy(cx, &component, &arguments);
         let widest = [4, 8, 16]
             .into_iter()

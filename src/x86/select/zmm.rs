@@ -1159,7 +1159,7 @@ impl Selector<'_> {
         Ok((state, Some(built.result("dst"))))
     }
 
-    /// The `truncating_store()` intrinsic `name`: `vpmovdb`, `vpmovsdb`, ... of the 512-bit data
+    /// The `truncating_store()` intrinsic `name`: `vpmovdb`, `vpmovsdb`, ... of the data
     /// to memory under the mask register of the integer mask, unmasked where the mask is constant
     /// with every lane's bit set, as LLVM. The state after the store (Python's
     /// `select_truncating_store`).
@@ -1168,9 +1168,9 @@ impl Selector<'_> {
         call: OperationId,
         name: &str,
     ) -> Result<Selected> {
-        let (wide, narrow, saturation) =
+        let (wide, narrow, saturation, size) =
             crate::x86::vector_policy::truncating_store(name).ok_or("a truncating store")?;
-        let lanes = 512 / wide;
+        let lanes = size / wide;
         if wide == 16
             && !self
                 .policy
@@ -1185,6 +1185,14 @@ impl Selector<'_> {
             .contains(crate::x86::features::FeatureAVX512)
         {
             return Err(format!("{name} requires the avx512f target feature"));
+        }
+        if size < 512
+            && !self
+                .policy
+                .features
+                .contains(crate::x86::features::FeatureVLX)
+        {
+            return Err(format!("{name} requires the avx512vl target feature"));
         }
         let arguments = matchers::call_arguments(self.cx, call);
         let [pointer, data, mask] = arguments[..] else {
@@ -1225,9 +1233,14 @@ impl Selector<'_> {
             _ => "Q",
         };
         let opcode_name = format!(
-            "VPMOV{saturation}{}{}Z{}",
+            "VPMOV{saturation}{}{}{}{}",
             letter(wide),
             letter(narrow),
+            match size {
+                128 => "Z128",
+                256 => "Z256",
+                _ => "Z",
+            },
             if whole { "mr" } else { "mrk" }
         );
         let opcode =

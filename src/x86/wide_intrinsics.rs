@@ -19,6 +19,7 @@ use super::features::{
     Feature, FeatureAVX, FeatureAVX2, FeatureAVX512, FeatureVAES, FeatureVLX, FeatureVPCLMULQDQ,
     Features,
 };
+use super::simd_intrinsics::{SimdIntrinsic, SimdKind};
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::isel::generic_build::{
     Const, ResultType, build, build_constant, build_iconst, build_poison, build_splat,
@@ -444,6 +445,47 @@ fn half_of(ty: &LlvmType) -> Result<LlvmType, String> {
     }
 }
 
+/// Whether `split_wide_intrinsic()` makes `name` of `WIDE_INTRINSICS` generic operations, which take
+/// pieces of any width.
+pub fn splits_to_generic(name: &str, features: &Features) -> bool {
+    TERNARY_LOGIC.contains(&name) && !features.contains(FeatureVLX)
+}
+
+/// The bits of the narrowest form that `split_simd_intrinsic()` and `split_lane_local_ymm()` can
+/// give `call` of the `intrinsic` named `name` with `features`.
+pub fn narrowest_simd_form(
+    context: &crate::mir::Context,
+    call: OperationId,
+    name: &str,
+    intrinsic: &SimdIntrinsic,
+    features: &Features,
+) -> u32 {
+    if intrinsic.bits == 256 && !LANE_LOCAL_YMM.iter().any(|(n, ..)| *n == name) {
+        return 256;
+    }
+    if intrinsic.bits > 256
+        && intrinsic
+            .arguments
+            .iter()
+            .any(|argument| !matches!(argument, LlvmType::Vector { .. }))
+        && intrinsic.kind != SimdKind::BinaryImmediate
+        && !(intrinsic.kind == SimdKind::Convert
+            && intrinsic.arguments.len() >= 3
+            && super::masked_conversions::canonical_conversion(context, call))
+    {
+        return intrinsic.bits;
+    }
+    let mut intrinsic = intrinsic;
+    while let Some(narrower) = intrinsic.narrower.as_deref() {
+        let narrower = super::simd_intrinsics::simd_intrinsic(narrower).expect("the narrower form");
+        if !narrower.supported(features) {
+            break;
+        }
+        intrinsic = narrower;
+    }
+    intrinsic.bits
+}
+
 /// Split a 512-bit intrinsic of `simd_intrinsic()` that works within 128-bit lanes into its
 /// `narrower` form on the halves of its operands, and those again while they are wider than
 /// `widest` i32 lanes, the widest pieces of the call's graph. False for any other call.
@@ -497,7 +539,11 @@ fn split_simd(
     let mut arity = narrower_arguments.len();
     let mut immediates: Vec<LlvmType> = Vec::new();
     let mut rest = None;
-    if intrinsic
+    if intrinsic.kind == SimdKind::BinaryImmediate {
+        // Each lane by the same immediate, the last argument.
+        arity -= 1;
+        immediates = vec![narrower_arguments[arity].clone()];
+    } else if intrinsic
         .arguments
         .iter()
         .any(|argument| !is_vector(argument))

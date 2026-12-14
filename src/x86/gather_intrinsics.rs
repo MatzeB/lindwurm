@@ -17,11 +17,13 @@
 //! `getelementptr iS, ptr base, sext(index)`, S the scale in bits, which the masked memory
 //! rewrite keeps for the ZMM gather and `isel/gather.rs` takes apart into base, index and scale
 //! again. Its name says the index (`d`, `q`) and data lanes (`i`, `q` integers, `s`, `d`
-//! floating-point) of 512 bits for the wider of the two.
+//! floating-point) of 512 bits for the wider of the two. Those of 128 and 256 bits are
+//! `gather3siv4.df` and its kin, named as the scatters are (`x86/scatter_intrinsics.rs`): their low
+//! lanes are gathered as for AVX2.
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::features::{FeatureAVX2, FeatureAVX512};
+use super::features::{FeatureAVX2, FeatureAVX512, FeatureVLX};
 use super::policy::X86Policy;
 use crate::ir::{OperationId, ValueId};
 use crate::isel::generic_build::{Const, ResultType, build_constant, build_poison, build_values};
@@ -311,22 +313,43 @@ pub fn avx512_gather_intrinsic_rule<X: 'static>(policy: X86Policy) -> RewriteRul
     RewriteRule::new("AVX-512 gather intrinsics", move |cx, call| {
         rewrite_wide(&policy, cx, call)
     })
-    .on_callee_prefixes(&["llvm.x86.avx512.mask.gather."])
+    .on_callee_prefixes(&["llvm.x86.avx512.mask.gather"])
 }
 
-/// The index and data letters of `name`,
-/// `llvm\.x86\.avx512\.mask\.gather\.([dq])p([idsq])\.512`.
-fn wide_letters(name: &str) -> Option<(char, char)> {
-    let rest = name
-        .strip_prefix("llvm.x86.avx512.mask.gather.")?
-        .strip_suffix(".512")?;
-    let mut letters = rest.chars();
+/// The index bits, the data letter and the bits of the register of `name`,
+/// `llvm\.x86\.avx512\.mask\.gather\.([dq])p([idsq])\.512` or
+/// `llvm\.x86\.avx512\.mask\.gather3(siv|div)([248])\.(df|di|sf|si)`.
+fn wide_name(name: &str) -> Option<(u64, char, u64)> {
+    let rest = name.strip_prefix("llvm.x86.avx512.mask.gather")?;
+    if let Some(rest) = rest.strip_prefix('3') {
+        let (index_bits, rest) = match rest.strip_prefix("siv") {
+            Some(rest) => (32, rest),
+            None => (64, rest.strip_prefix("div")?),
+        };
+        let (count, letters) = rest.split_once('.')?;
+        let count: u64 = match count {
+            "2" => 2,
+            "4" => 4,
+            "8" => 8,
+            _ => return None,
+        };
+        let (data, data_bits) = match letters {
+            "sf" => ('s', 32),
+            "si" => ('i', 32),
+            "df" => ('d', 64),
+            "di" => ('q', 64),
+            _ => return None,
+        };
+        let bits = count * data_bits;
+        return matches!(bits, 128 | 256).then_some((index_bits, data, bits));
+    }
+    let mut letters = rest.strip_prefix('.')?.strip_suffix(".512")?.chars();
     let (index, p, data) = (letters.next()?, letters.next()?, letters.next()?);
     (letters.next().is_none()
         && matches!(index, 'd' | 'q')
         && p == 'p'
         && matches!(data, 'i' | 'd' | 's' | 'q'))
-    .then_some((index, data))
+    .then_some((if index == 'd' { 32 } else { 64 }, data, 512))
 }
 
 /// `llvm.x86.avx512.mask.gather.dpi.512(src, base, index, mask, scale)` and its kin as
@@ -335,11 +358,14 @@ fn wide_letters(name: &str) -> Option<(char, char)> {
 /// `vpgatherdd` and the others (`isel/gather.rs` takes the addresses apart again).
 fn rewrite_wide<X>(policy: &X86Policy, cx: &mut RewriteContext<'_, X>, call: OperationId) -> bool {
     let name = cx.callee_name(call).unwrap_or_default();
-    let Some((index_letter, data_letter)) = wide_letters(&name) else {
+    let Some((index_bits, data_letter, bits)) = wide_name(&name) else {
         crate::raise::value_error(format!("Unknown gather intrinsic {name}"));
     };
-    if !policy.features.contains(FeatureAVX512) {
-        crate::raise::value_error(format!("{name} requires the avx512f target feature"));
+    if !policy.features.contains(FeatureAVX512)
+        || bits < 512 && !policy.features.contains(FeatureVLX)
+    {
+        let spelling = if bits == 512 { "avx512f" } else { "avx512vl" };
+        crate::raise::value_error(format!("{name} requires the {spelling} target feature"));
     }
     let (element, mangled) = match data_letter {
         'i' => (LlvmType::Integer(32), "i32"),
@@ -347,15 +373,18 @@ fn rewrite_wide<X>(policy: &X86Policy, cx: &mut RewriteContext<'_, X>, call: Ope
         'd' => (LlvmType::Double, "f64"),
         _ => (LlvmType::Integer(64), "i64"),
     };
-    let index_bits: u64 = if index_letter == 'd' { 32 } else { 64 };
     let data_bits: u64 = if matches!(data_letter, 'i' | 's') {
         32
     } else {
         64
     };
-    let lanes = 512 / index_bits.max(data_bits);
+    let lanes = bits / index_bits.max(data_bits);
+    let result_type = vector(element.clone(), lanes.max(128 / data_bits));
     let data = vector(element, lanes);
-    let index_type = vector(LlvmType::Integer(index_bits as u32), lanes);
+    let index_type = vector(
+        LlvmType::Integer(index_bits as u32),
+        lanes.max(128 / index_bits),
+    );
     let mask_type = vector(LlvmType::Integer(1), lanes);
     let pointer = LlvmType::Pointer { address_space: 0 };
     let signature = match matchers::call_view(cx.context, call).map(|view| view.function_type) {
@@ -369,10 +398,10 @@ fn rewrite_wide<X>(policy: &X86Policy, cx: &mut RewriteContext<'_, X>, call: Ope
     };
     let arguments = cx.call_arguments(call);
     let argument_types: Vec<LlvmType> = arguments.iter().map(|&a| cx.value_type(a)).collect();
-    if signature != Some((data.clone(), false))
+    if signature != Some((result_type.clone(), false))
         || argument_types
             != [
-                data.clone(),
+                result_type.clone(),
                 pointer.clone(),
                 index_type,
                 mask_type.clone(),
@@ -381,7 +410,7 @@ fn rewrite_wide<X>(policy: &X86Policy, cx: &mut RewriteContext<'_, X>, call: Ope
     {
         crate::raise::value_error(format!("Invalid signature for {name}"));
     }
-    let (source, base, mut index, mask, scale_value) = (
+    let (mut source, base, mut index, mask, scale_value) = (
         arguments[0],
         arguments[1],
         arguments[2],
@@ -395,6 +424,8 @@ fn rewrite_wide<X>(policy: &X86Policy, cx: &mut RewriteContext<'_, X>, call: Ope
         crate::raise::value_error(format!("{name} needs a constant scale of 1, 2, 4 or 8"));
     };
     let block = cx.block_of(call);
+    source = low_lanes(cx, call, source, lanes);
+    index = low_lanes(cx, call, index, lanes);
     if index_bits == 32 {
         index = cx.build_value(
             block,
@@ -432,8 +463,18 @@ fn rewrite_wide<X>(policy: &X86Policy, cx: &mut RewriteContext<'_, X>, call: Ope
         cx.context.replace_uses_with(old, Some(new));
     }
     let old = cx.result(call);
-    let new = cx.result(gather);
-    cx.context.replace_uses_with(old, Some(new));
+    let mut value = cx.result(gather);
+    if data != result_type {
+        // The lanes above the gathered ones are zero.
+        let zeros = build_constant(
+            cx.context,
+            cx.function,
+            &Const::Text(data, "zeroinitializer".into()),
+        );
+        let all: Vec<u64> = (0..lanes_of(&result_type).0).collect();
+        value = shuffle(cx, call, value, zeros, &all);
+    }
+    cx.context.replace_uses_with(old, Some(value));
     cx.context.invalidate_operation(call);
     true
 }

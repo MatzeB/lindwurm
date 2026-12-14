@@ -10,6 +10,7 @@ pub mod block_frequency;
 pub mod branch_probability;
 pub mod demand_placement;
 pub mod dfs;
+pub mod disjoint_sets;
 pub mod dominance;
 pub mod loops;
 pub mod min_cut;

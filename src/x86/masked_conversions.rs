@@ -247,7 +247,14 @@ fn rewrite<X>(policy: &X86Policy, cx: &mut RewriteContext<'_, X>, call: Operatio
         return true;
     }
     let converted = cx.result(call);
-    let select = select(cx, call, converted, mask, passthru);
+    let LlvmType::Vector {
+        count: converted_lanes,
+        ..
+    } = source_type
+    else {
+        unreachable!("a vector");
+    };
+    let select = select(cx, call, converted, mask, passthru, converted_lanes);
     cx.context.replace_uses_with(converted, Some(select));
     let select_operation = matchers::defining_op(cx.context, select).expect("the select");
     let operand = cx.context.operation(select_operation).operands()[1];
@@ -273,19 +280,21 @@ fn extend<X>(cx: &mut RewriteContext<'_, X>, call: OperationId) -> bool {
         Cast::new(),
     );
     if matchers::int_constant(cx.context, mask) != Some(&BigInt::from(-1)) {
-        value = select(cx, call, value, mask, passthru);
+        value = select(cx, call, value, mask, passthru, u64::MAX);
     }
     replace_pure(cx.context, call, value);
     true
 }
 
-/// `value` where `mask` has a lane's bit set, `passthru` elsewhere.
+/// `value` where `mask` has a lane's bit set, `passthru` elsewhere. Only the low `converted` lanes
+/// are under the mask, where there are fewer than lanes: those above, zero in `value`, are zero.
 fn select<X>(
     cx: &mut RewriteContext<'_, X>,
     call: OperationId,
     value: ValueId,
     mask: ValueId,
     passthru: ValueId,
+    converted: u64,
 ) -> ValueId {
     let block = cx.block_of(call);
     let result_type = cx.value_type(value);
@@ -302,11 +311,25 @@ fn select<X>(
         &[mask],
         Cast::new(),
     );
-    if u64::from(mask_bits) != count {
-        // An i8 mask of two or four lanes: its low bits.
+    let converted = converted.min(count);
+    if u64::from(mask_bits) != count || converted != count {
+        // An i8 mask of two or four lanes: its low bits. Above them, set.
         let lanes_type = cx.value_type(lanes);
-        let poison = build_poison(cx.context, cx.function, &lanes_type);
-        let indices: Vec<String> = (0..count).map(|i| format!("i32 {i}")).collect();
+        let above = if converted == count {
+            build_poison(cx.context, cx.function, &lanes_type)
+        } else {
+            build_splat(cx.context, cx.function, &lanes_type, 1)
+        };
+        let indices: Vec<String> = (0..count)
+            .map(|i| {
+                if i < converted {
+                    i
+                } else {
+                    u64::from(mask_bits)
+                }
+            })
+            .map(|i| format!("i32 {i}"))
+            .collect();
         let order = build_constant(
             cx.context,
             cx.function,
@@ -319,7 +342,7 @@ fn select<X>(
             block,
             GenericOp::ShuffleVector,
             vector(LlvmType::Integer(1), count),
-            &[lanes, poison, order],
+            &[lanes, above, order],
             Plain,
         );
     }

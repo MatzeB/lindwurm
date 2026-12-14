@@ -295,14 +295,20 @@ pub fn zmm_unit_broadcast(
 
 const LANE_BITS: [(&str, u32); 4] = [("b", 8), ("w", 16), ("d", 32), ("q", 64)];
 
-/// The masked truncating stores of 512-bit vectors by name: the lane width of the data, the width
-/// each lane is stored with and the saturation of the instruction (`vpmovdb`, `vpmovsdb`,
-/// `vpmovusdb`; Python's `TRUNCATING_STORES`). For example
+/// The masked truncating stores by name: the lane width of the data, the width each lane is stored
+/// with, the saturation of the instruction (`vpmovdb`, `vpmovsdb`, `vpmovusdb`) and the bits of the
+/// data, below 512 with VL (Python's `TRUNCATING_STORES`). For example
 /// `llvm.x86.avx512.mask.pmov.db.mem.512(ptr %p, <16 x i32> %v, i16 %m)` stores the low byte of
 /// each lane of `%v` whose bit of `%m` is set: `vpmovdb %zmm0, (%rdi) {%k1}`. Words need BW.
-pub fn truncating_store(name: &str) -> Option<(u32, u32, &'static str)> {
+pub fn truncating_store(name: &str) -> Option<(u32, u32, &'static str, u32)> {
     let rest = name.strip_prefix("llvm.x86.avx512.mask.pmov")?;
-    let rest = rest.strip_suffix(".mem.512")?;
+    let (rest, size) = rest.split_once(".mem.")?;
+    let size = match size {
+        "128" => 128,
+        "256" => 256,
+        "512" => 512,
+        _ => return None,
+    };
     let (kind, pair) = rest.split_once('.')?;
     let saturation = match kind {
         "" => "",
@@ -321,7 +327,7 @@ pub fn truncating_store(name: &str) -> Option<(u32, u32, &'static str)> {
     }
     let (wide, narrow) = (bits(&pair[..1])?, bits(&pair[1..])?);
     // qb, qw, qd, db, dw and wb.
-    (narrow < wide).then_some((wide, narrow, saturation))
+    (narrow < wide).then_some((wide, narrow, saturation, size))
 }
 
 /// Whether lane `index` of the vector constant `value` is zero or undefined (Python's

@@ -408,6 +408,7 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
         true,
     )?;
     super::compress_expand::require_compress_expand(&cx, &policy)?;
+    super::scatter_intrinsics::require_scatters(&cx, &policy)?;
     changed |= crate::isel::loaded_bytes::combine_loaded_bytes(&mut cx, 32);
     changed |= apply_rewrites(
         &rewrites_of(vec![
@@ -507,29 +508,14 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
         &mut cx,
         false,
     )?;
-    let excluded = lane_bound_masks(
-        &cx,
-        &X86VectorLegalization {
-            features: policy.features.clone(),
-            policy: X86VectorPolicy::default(),
-            allow_zmm: super::vector_policy::zmm_registers(&policy),
-            split_gather_lane_stores: false,
-            narrow_zmm: false,
-        },
-    );
+    let mut vectors = X86VectorLegalization::new(&policy.features, X86VectorPolicy::default());
+    vectors.allow_zmm = super::vector_policy::zmm_registers(&policy);
+    vectors.split_gather_lane_stores = policy.tune_cpu.starts_with("znver");
+    let excluded = lane_bound_masks(&cx, &vectors);
     changed |= lower_vector_masks(&mut cx, &target, &excluded);
     changed |= extend_mask_arguments(&mut cx, &target);
     changed |= crate::isel::masked_memory::lower_masked_memory_masks(&mut cx)?;
-    changed |= super::vector_zmm::narrow_target_intrinsics(
-        &mut cx,
-        &X86VectorLegalization {
-            features: policy.features.clone(),
-            policy: X86VectorPolicy::default(),
-            allow_zmm: super::vector_policy::zmm_registers(&policy),
-            split_gather_lane_stores: false,
-            narrow_zmm: false,
-        },
-    )?;
+    changed |= super::vector_zmm::narrow_target_intrinsics(&mut cx, &mut vectors)?;
     // `legalize_vectors()`: expansions again (masks may have made min/max), then each graph.
     changed |= expand_vector_operations(&mut cx, &policy.features);
     let operations: Vec<_> = cx
@@ -537,17 +523,10 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
         .into_iter()
         .flat_map(|b| cx.context.block(b).operations().to_vec())
         .collect();
-    let legalization = X86VectorLegalization {
-        features: policy.features.clone(),
-        policy: X86VectorPolicy::default(),
-        allow_zmm: super::vector_policy::zmm_registers(&policy),
-        split_gather_lane_stores: policy.tune_cpu.starts_with("znver"),
-        narrow_zmm: false,
-    };
-    let components = crate::isel::vector_components::vector_components(&cx);
+    let components = crate::isel::vector_components::vector_components(&cx, &vectors.cuts.bridges);
     let loops = crate::isel::vector_legalize::SharedLoopFacts::default();
     for (component, arguments) in components {
-        let chosen = legalization.component_policy(&cx, &component, &arguments);
+        let chosen = vectors.component_policy(&cx, &component, &arguments);
         let mut legalizer = Legalizer::new(&chosen);
         legalizer.loops = loops.clone();
         legalizer.stacked = component
@@ -1220,14 +1199,8 @@ fn expand_vector_operations(cx: &mut RewriteContext<'_, ()>, features: &Features
             .flat_map(|b| cx.context.block(b).operations().to_vec())
             .collect()
     };
-    let policy = X86VectorLegalization {
-        features: features.clone(),
-        policy: X86VectorPolicy::default(),
-        // Expansion does not choose pieces.
-        allow_zmm: false,
-        split_gather_lane_stores: false,
-        narrow_zmm: false,
-    };
+    // Expansion does not choose pieces.
+    let policy = X86VectorLegalization::new(features, X86VectorPolicy::default());
     changed |= super::vector_saturation::form_saturating_arithmetic(cx, &policy);
     for operation in all(cx) {
         if cx.context.is_live(operation)
@@ -1629,11 +1602,8 @@ fn lane_bound_masks(
     vectors: &X86VectorLegalization,
 ) -> HashSet<ValueId> {
     let zmm = vectors.allow_zmm.then(|| X86VectorLegalization {
-        features: vectors.features.clone(),
-        policy: super::vector_policy::X86VectorPolicy::ZMM,
         allow_zmm: vectors.allow_zmm,
-        split_gather_lane_stores: false,
-        narrow_zmm: false,
+        ..X86VectorLegalization::new(&vectors.features, X86VectorPolicy::ZMM)
     });
     let mut excluded: Vec<ValueId> = Vec::new();
     let mut lane_bound: HashSet<OperationId> = HashSet::default();

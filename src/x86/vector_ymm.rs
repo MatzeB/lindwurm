@@ -4,6 +4,7 @@ use super::features::{FeatureAVX2, FeatureAVX512, FeatureVLX, Features};
 use super::shuffle_plan::{Plan, cost as plan_cost, lane_splat, plan_shuffle, price as plan_price};
 use super::vector_actions::{X86VectorLegalization, mask_compare, native_intrinsic};
 use super::vector_policy::{X86VectorPolicy, element_bits, lane_only};
+use super::vector_zmm::{misfit, target_intrinsic_bits, widest_bits};
 use crate::ir::{OperationId, ValueId};
 use crate::isel::masked_memory::{MaskedKind, masked_kind};
 use crate::isel::rewrite::{RewriteContext, matchers};
@@ -289,11 +290,9 @@ pub(super) fn ymm_operation(
             return intrinsic.bits == 256
                 || (intrinsic.bits == 512
                     && intrinsic.narrower.as_deref().is_some_and(|narrower| {
-                        features.contains(
-                            super::simd_intrinsics::simd_intrinsic(narrower)
-                                .expect("a SIMD intrinsic")
-                                .feature,
-                        )
+                        super::simd_intrinsics::simd_intrinsic(narrower)
+                            .expect("a SIMD intrinsic")
+                            .supported(features)
                     }));
         }
         if let Some(lanes) = super::integer_multiply::pmadd_lanes(&target) {
@@ -423,7 +422,7 @@ pub fn narrow_lanes(
     if !policy.policy.ymm {
         return None;
     }
-    let wide = policy.policy.zmm && super::vector_zmm::widest_bits(cx, operation) >= 512;
+    let wide = policy.policy.zmm && widest_bits(cx, operation) >= 512;
     if wide
         && (!policy.narrow_zmm || super::vector_zmm::zmm_operation(cx, operation, &policy.features))
     {
@@ -680,87 +679,46 @@ impl X86VectorLegalization {
     /// With AVX2, a graph takes YMM pieces where every operation on vectors of 256 bits or more
     /// keeps its data in its 128-bit half or converts between such a vector and one of at most
     /// 128 bits, goes lane by lane anyway, or works on 128-bit chunks of it, and where that costs
-    /// less than 128-bit pieces. A graph with a vector of 256 bits at an ABI boundary takes YMM
-    /// pieces whatever they cost.
+    /// less than 128-bit pieces. A graph that has `needed` of them (`needed_bits()`) takes YMM
+    /// pieces whatever they cost, and with AVX alone only that or a target intrinsic makes it.
     pub(super) fn ymm_policy(
         &self,
         cx: &RewriteContext<'_, ()>,
         component: &[OperationId],
-        arguments: &[ValueId],
+        needed: bool,
     ) -> X86VectorLegalization {
         let same = || X86VectorLegalization {
-            features: self.features.clone(),
-            policy: self.policy,
             allow_zmm: self.allow_zmm,
-            split_gather_lane_stores: false,
-            narrow_zmm: false,
+            ..X86VectorLegalization::new(&self.features, self.policy)
         };
         if self.policy.ymm {
             return same();
         }
-        // Without AVX2, an AVX intrinsic of 256 bits still asks for YMM pieces.
-        let avx_ymm_intrinsic = self.features.contains(super::features::FeatureAVX)
-            && component.iter().any(|&op| {
-                cx.context.opcode(op) == GenericOp::BuiltinCall.id()
-                    && cx
-                        .callee_name(op)
-                        .and_then(|name| super::simd_intrinsics::simd_intrinsic(&name))
-                        .is_some_and(|intrinsic| {
-                            intrinsic.bits == 256
-                                && intrinsic.feature == super::features::FeatureAVX
-                        })
-            });
-        if !self.features.contains(FeatureAVX2) && !avx_ymm_intrinsic {
+        let ymm = X86VectorLegalization::new(&self.features, X86VectorPolicy::YMM);
+        if needed {
+            return ymm;
+        }
+        if !self.features.contains(FeatureAVX2)
+            && (!self.features.contains(super::features::FeatureAVX)
+                || target_intrinsic_bits(cx, component) != 256)
+        {
             return same();
         }
-        let ymm = X86VectorLegalization {
-            features: self.features.clone(),
-            policy: X86VectorPolicy::YMM,
-            allow_zmm: false,
-            split_gather_lane_stores: false,
-            narrow_zmm: false,
-        };
-        let abi = touches_wide_abi_vector(cx, component, arguments, 256);
         let mut wide = false;
         for &operation in component {
-            let mut widest = 0u64;
-            for ty in cx
-                .context
-                .operation(operation)
-                .results()
-                .iter()
-                .copied()
-                .chain({
-                    let mut inputs = matchers::data_inputs(cx.context, operation);
-                    if cx.context.opcode(operation) == GenericOp::ShuffleVector.id() {
-                        inputs.truncate(2);
-                    }
-                    inputs
-                })
-                .filter_map(|v| vector_value(cx, v))
-            {
-                if vector(&ty).is_some_and(|(_, e)| *e == LlvmType::Integer(1)) || lane_only(&ty) {
-                    continue;
-                }
+            for ty in vector_types(cx, operation) {
                 let bits = u64::from(element_bits(&ty)) * vector(&ty).unwrap().0;
                 if !bits.is_multiple_of(256) && !legal_bits(bits) {
                     return same();
                 }
-                widest = widest.max(bits);
             }
-            if widest >= 256 {
-                wide = true;
-                if !(ymm_operation(cx, operation, &self.features)
-                    || abi && abi_boundary(cx, operation)
-                    || ymm.narrow_lanes(cx, operation).is_some()
-                    || rejects(&ymm, cx, operation))
-                {
-                    return same();
-                }
+            wide = wide || widest_bits(cx, operation) >= 256;
+            if misfit(cx, operation, &ymm) {
+                return same();
             }
         }
-        if abi || super::vector_zmm::target_intrinsic_bits(cx, component) == 256 {
-            // A target intrinsic of 256 bits needs them too.
+        if target_intrinsic_bits(cx, component) == 256 {
+            // A target intrinsic of 256 bits is better whole.
             return ymm;
         }
         if !wide {

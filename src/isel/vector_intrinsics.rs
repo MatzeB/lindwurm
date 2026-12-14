@@ -763,8 +763,81 @@ fn fixed_vector_splice(cx: &mut RewriteContext<'_, ()>, operation: OperationId) 
     true
 }
 
+/// `llvm.scmp` and `llvm.ucmp` of vectors: -1, 0 or 1 in each lane, the mask of `a < b` minus that of
+/// `a > b`, whose lanes are 0 and -1. Both comparisons read one choice of an undefined lane.
+fn three_way_compare(cx: Cx<'_, '_>, call: OperationId) -> bool {
+    let name = cx.callee_name(call).unwrap_or_default();
+    let result_type = cx.value_type(cx.result(call));
+    let arguments = cx.call_arguments(call);
+    let ty = cx.value_type(arguments[0]);
+    let (LlvmType::Vector { count, element, .. }, LlvmType::Vector { .. }) = (&result_type, &ty)
+    else {
+        return false; // `expand_three_way_compare()`
+    };
+    let LlvmType::Integer(bits) = **element else {
+        panic!("integer lanes")
+    };
+    // Lanes of less than a byte are computed in bytes.
+    let computed = if bits < 8 {
+        vector_of(*count, &LlvmType::Integer(8))
+    } else {
+        result_type.clone()
+    };
+    let block = cx.block_of(call);
+    let frozen = [arguments[0], arguments[1]].map(|value| {
+        cx.build_value(
+            block,
+            GenericOp::Freeze,
+            &ty,
+            &[value],
+            crate::mir::generic::Plain,
+        )
+    });
+    let predicates = if name.starts_with("llvm.scmp.") {
+        [Predicate::Slt, Predicate::Sgt]
+    } else {
+        [Predicate::Ult, Predicate::Ugt]
+    };
+    let masks = predicates.map(|predicate| {
+        let compare = cx.build_value(
+            block,
+            GenericOp::Icmp,
+            vector_of(lanes(&ty), &i1()),
+            &frozen,
+            crate::mir::generic::Compare::new(predicate),
+        );
+        cx.build_value(
+            block,
+            GenericOp::Sext,
+            &computed,
+            &[compare],
+            crate::mir::generic::Cast::new(),
+        )
+    });
+    let mut result = cx.build_value(
+        block,
+        GenericOp::Sub,
+        &computed,
+        &masks,
+        crate::mir::generic::BinOp::new(),
+    );
+    if computed != result_type {
+        result = cx.build_value(
+            block,
+            GenericOp::Trunc,
+            &result_type,
+            &[result],
+            crate::mir::generic::Cast::new(),
+        );
+    }
+    replace_pure(cx.context, call, result);
+    true
+}
+
 pub fn vector_intrinsic_rules() -> Vec<RewriteRule<()>> {
     vec![
+        RewriteRule::new("_three_way_compare", three_way_compare)
+            .on_callee_prefixes(&["llvm.scmp.", "llvm.ucmp."]),
         RewriteRule::new("_fixed_vector_splice", fixed_vector_splice)
             .on_callee_prefixes(&["llvm.vector.splice.", "llvm.experimental.vector.splice."]),
         RewriteRule::new("R_ORDERED_REDUCTIONS", |cx, op| {

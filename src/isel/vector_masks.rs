@@ -494,7 +494,10 @@ fn lowered_groups<X, T: MaskTarget>(
     excluded: &HashSet<ValueId>,
 ) -> Vec<Vec<ValueId>> {
     let mut graph: HashMap<ValueId, usize> = HashMap::default();
-    for (index, (component, arguments)) in vector_components(cx).into_iter().enumerate() {
+    for (index, (component, arguments)) in vector_components(cx, &HashSet::default())
+        .into_iter()
+        .enumerate()
+    {
         for operation in component {
             for &result in cx.context.operation(operation).results() {
                 graph.insert(result, index);

@@ -130,13 +130,17 @@ impl MaskTarget for X86MaskTarget {
             .copied()
     }
 
-    /// Compress and expand (`x86/compress_expand.rs`) read their mask in a mask register, from
-    /// integer lanes of the data's width.
+    /// Compress and expand (`x86/compress_expand.rs`) and the scatter intrinsics
+    /// (`x86/scatter_intrinsics.rs`) read their mask in a mask register, from integer lanes of the
+    /// data's width, or of the index's where that is wider.
     fn mask_argument<X>(
         &self,
         cx: &RewriteContext<'_, X>,
         call: OperationId,
     ) -> Option<(usize, u32)> {
+        if let Some(scatter) = super::scatter_intrinsics::scatter_intrinsic(cx.context, call) {
+            return Some((super::scatter_intrinsics::MASK_INDEX, scatter.wide));
+        }
         let parts = super::compress_expand::compress_expand(cx.context, call)?;
         if !super::compress_expand::compress_expand_legal(&parts, &self.policy.features) {
             return None;

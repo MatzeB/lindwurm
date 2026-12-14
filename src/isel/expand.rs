@@ -1328,7 +1328,7 @@ fn compare_bound<X>(
     anchor: OperationId,
     predicate: Predicate,
     lhs: ValueId,
-    bound: u64,
+    bound: i64,
 ) -> R<ValueId> {
     let ty = cx.value_type(lhs);
     let constant = build_iconst(cx.context, cx.function, &ty, bound);
@@ -1390,8 +1390,8 @@ pub fn expand_infinity_compare<X>(
         LlvmType::Double => (64, 52),
         _ => return Ok(None),
     };
-    let infinity: u64 = ((1u64 << (bits - mantissa - 1)) - 1) << mantissa;
-    if crate::isel::float_bits::float_constant_bits(cx, bound) != Some(u128::from(infinity)) {
+    let infinity: i64 = ((1i64 << (bits - mantissa - 1)) - 1) << mantissa;
+    if crate::isel::float_bits::float_constant_bits(cx, bound) != Some(infinity as u128) {
         return Ok(None);
     }
     let Some(source) = absolute_source(cx, magnitude) else {
@@ -1421,8 +1421,8 @@ fn in_range<X>(
     cx: &mut RewriteContext<'_, X>,
     anchor: OperationId,
     value: ValueId,
-    low: u64,
-    high: u64,
+    low: i64,
+    high: i64,
 ) -> R<ValueId> {
     let ty = cx.value_type(value);
     let constant = build_iconst(cx.context, cx.function, &ty, low);
@@ -1463,9 +1463,9 @@ pub fn expand_is_fpclass<X>(
     let mask: u64 = u64::try_from(&mask).map_err(|_| format!("Invalid {}", info.name))?;
     let integer = LlvmType::Integer(bits);
     let boolean = i1();
-    let infinity: u64 = ((1u64 << (bits - mantissa - 1)) - 1) << mantissa;
-    let quiet: u64 = 1 << (mantissa - 1);
-    let smallest_normal: u64 = 1 << mantissa;
+    let infinity: i64 = ((1i64 << (bits - mantissa - 1)) - 1) << mantissa;
+    let quiet: i64 = 1 << (mantissa - 1);
+    let smallest_normal: i64 = 1 << mantissa;
     let pattern = cx.build_value(
         cx.block_of(value),
         GenericOp::Bitcast,
@@ -1563,6 +1563,144 @@ pub fn expand_is_fpclass<X>(
             &[result, test],
             crate::mir::generic::BinOp::new(),
         );
+    }
+    Ok(Some(result))
+}
+
+/// The tests of `first` and `second` in `anchor`'s block, both of which hold.
+fn both<X>(
+    cx: &mut RewriteContext<'_, X>,
+    anchor: OperationId,
+    first: ValueId,
+    second: ValueId,
+) -> ValueId {
+    cx.build_value(
+        cx.block_of(anchor),
+        GenericOp::And,
+        i1(),
+        &[first, second],
+        crate::mir::generic::BinOp::new(),
+    )
+}
+
+/// Expand `llvm.is.fpclass.f80` into integer tests of the value's sign and exponent, the upper 16
+/// of its 80 bits, and its significand, the lower 64, whose highest bit is the integer part: set for
+/// normal values, infinities and NaNs, clear for zeros and subnormals. It may disagree with the
+/// exponent in encodings the x87 reads but does not make. Set under an exponent of zero, the value is
+/// a subnormal, as the x87's FXAM has it (LLVM's answer depends on the classes asked for together).
+/// Clear under another exponent, the x87 refuses the operand: such a value is a NaN if both kinds are
+/// asked for, as for LLVM and glibc, and else in no class.
+pub fn expand_is_fpclass_f80<X>(
+    cx: &mut RewriteContext<'_, X>,
+    value: OperationId,
+) -> R<Option<ValueId>> {
+    let Some(info) = call_info(cx, value) else {
+        return Ok(None);
+    };
+    if info.name != "llvm.is.fpclass.f80" {
+        return Ok(None);
+    }
+    let mask = if info.arguments.len() == 2 {
+        matchers::int_constant(cx.context, info.arguments[1]).cloned()
+    } else {
+        None
+    };
+    let mask = mask
+        .filter(|_| cx.value_type(info.arguments[0]) == LlvmType::X86Fp80)
+        .and_then(|mask| u64::try_from(&mask).ok())
+        .ok_or_else(|| format!("Invalid {}", info.name))?;
+    let block = cx.block_of(value);
+    let (i32, i64, i80) = (
+        LlvmType::Integer(32),
+        LlvmType::Integer(64),
+        LlvmType::Integer(80),
+    );
+    let cast = crate::mir::generic::Cast::new;
+    let binary = crate::mir::generic::BinOp::new;
+    let pattern = cx.build_value(
+        block,
+        GenericOp::Bitcast,
+        &i80,
+        &[info.arguments[0]],
+        cast(),
+    );
+    let significand = cx.build_value(block, GenericOp::Trunc, &i64, &[pattern], cast());
+    let count = build_iconst(cx.context, cx.function, &i80, 64);
+    let shifted = cx.build_value(block, GenericOp::Lshr, &i80, &[pattern, count], binary());
+    let upper = cx.build_value(block, GenericOp::Trunc, &i32, &[shifted], cast());
+    let largest = 0x7fff;
+    let constant = build_iconst(cx.context, cx.function, &i32, largest);
+    let exponent = cx.build_value(block, GenericOp::And, &i32, &[upper, constant], binary());
+    let (integer_bit, quiet) = (-1i64 << 63, -1i64 << 62);
+
+    let (signaling_nan, quiet_nan) = (1u64, 2u64);
+    let mut tests: Vec<ValueId> = Vec::new();
+    let nans = mask & (signaling_nan | quiet_nan);
+    if nans == signaling_nan | quiet_nan {
+        let special = compare_bound(cx, value, Predicate::Eq, exponent, largest)?;
+        let other = compare_bound(cx, value, Predicate::Ne, significand, integer_bit)?;
+        tests.push(both(cx, value, special, other));
+        let nonzero = compare_bound(cx, value, Predicate::Ne, exponent, 0)?;
+        let clear = compare_bound(cx, value, Predicate::Sge, significand, 0)?;
+        tests.push(both(cx, value, nonzero, clear));
+    } else if nans != 0 {
+        let test = if nans == quiet_nan {
+            compare_bound(cx, value, Predicate::Uge, significand, quiet)?
+        } else {
+            in_range(cx, value, significand, integer_bit + 1, quiet)?
+        };
+        let special = compare_bound(cx, value, Predicate::Eq, exponent, largest)?;
+        tests.push(both(cx, value, special, test));
+    }
+    // inf, normal, subnormal, zero: each a pair of its negative and its positive test bit.
+    for (kind, (negative, positive)) in [(2, 9), (3, 8), (4, 7), (5, 6)].into_iter().enumerate() {
+        let wanted = (mask >> negative & 1, mask >> positive & 1);
+        if wanted == (0, 0) {
+            continue;
+        }
+        let (first, second) = match kind {
+            0 => (
+                compare_bound(cx, value, Predicate::Eq, exponent, largest)?,
+                compare_bound(cx, value, Predicate::Eq, significand, integer_bit)?,
+            ),
+            1 => (
+                in_range(cx, value, exponent, 1, largest)?,
+                compare_bound(cx, value, Predicate::Slt, significand, 0)?,
+            ),
+            2 => (
+                compare_bound(cx, value, Predicate::Eq, exponent, 0)?,
+                compare_bound(cx, value, Predicate::Ne, significand, 0)?,
+            ),
+            _ => (
+                compare_bound(cx, value, Predicate::Eq, exponent, 0)?,
+                compare_bound(cx, value, Predicate::Eq, significand, 0)?,
+            ),
+        };
+        let mut test = both(cx, value, first, second);
+        if wanted != (1, 1) {
+            let predicate = if wanted.0 == 1 {
+                Predicate::Ugt
+            } else {
+                Predicate::Ule
+            };
+            let sign = compare_bound(cx, value, predicate, upper, largest)?;
+            test = both(cx, value, test, sign);
+        }
+        tests.push(test);
+    }
+    if tests.is_empty() {
+        let constant = build_iconst(cx.context, cx.function, i1(), 0);
+        return Ok(Some(cx.build_value(
+            block,
+            GenericOp::Freeze,
+            i1(),
+            &[constant],
+            crate::mir::generic::Plain,
+        )));
+    }
+    let mut result = tests[0];
+    for &test in &tests[1..] {
+        result = cx.build_value(block, GenericOp::Or, i1(), &[result, test], binary());
     }
     Ok(Some(result))
 }

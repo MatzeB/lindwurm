@@ -408,6 +408,7 @@ pub fn x86_rewrite_memory_calls(module: &mut Module, function: usize) -> Result<
         super::masked_conversions::masked_conversion_rule(policy.clone()),
         super::masked_conversions::narrow_masked_bfloat_rule(),
         super::generic_intrinsics::generic_intrinsic_rule(policy.clone()),
+        super::lower_generic::rule_expand_is_fpclass_f80(),
     ]);
     let mut masked_rules = vec![
         super::gather_intrinsics::gather_intrinsic_rule(policy.clone(), refused.clone()),

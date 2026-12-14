@@ -12,6 +12,7 @@ use super::vector_policy::{TypeAction, X86VectorPolicy, element_bits, lane_only,
 use crate::ir::{OperationId, ValueId};
 use crate::isel::rewrite::{RewriteContext, matchers};
 use crate::isel::vector_components::is_constant_operation;
+use crate::isel::vector_cuts::GraphCuts;
 use crate::isel::vector_legalize::{OperationAction, VectorPolicy, lane_intrinsic};
 use crate::mir::{GenericOp, LlvmType, Type};
 use num_bigint::BigInt;
@@ -25,6 +26,22 @@ pub struct X86VectorLegalization {
     pub split_gather_lane_stores: bool,
     /// With ZMM pieces, operations without a ZMM form work on chunks.
     pub narrow_zmm: bool,
+    /// Where `cut_misfits()` (`x86/vector_cuts.rs`) took graphs apart.
+    pub cuts: GraphCuts,
+}
+
+impl X86VectorLegalization {
+    /// The legalization with the pieces of `policy`, which no graph widens.
+    pub fn new(features: &Features, policy: X86VectorPolicy) -> Self {
+        Self {
+            features: features.clone(),
+            policy,
+            allow_zmm: false,
+            split_gather_lane_stores: false,
+            narrow_zmm: false,
+            cuts: GraphCuts::default(),
+        }
+    }
 }
 
 fn vector(ty: &LlvmType) -> Option<(u64, &LlvmType)> {

@@ -405,6 +405,10 @@ impl Selector<'_> {
                 return self.compress_expand_call(call, &parts, None);
             }
             let name = matchers::callee_name(self.cx, call).unwrap_or_default();
+            if let Some(scatter) = crate::x86::scatter_intrinsics::scatter_intrinsic(self.cx, call)
+            {
+                return Ok((self.select_scatter_intrinsic(call, &scatter)?, None));
+            }
             if crate::x86::vector_policy::truncating_store(&name).is_some() {
                 return Ok((self.select_truncating_store(call, &name)?, None));
             }
@@ -742,15 +746,20 @@ impl Selector<'_> {
         Ok(value)
     }
 
-    /// Read one hardware random value and return success as a zero-extended CF.
+    /// Read one hardware random value or seed and return success as a zero-extended CF.
     fn select_rdrand(
         &mut self,
         call: OperationId,
         name: &str,
         opcode: Opcode,
     ) -> Result<(Selected, Option<ValueId>)> {
-        if !self.policy.features.contains(FeatureRDRAND) {
-            return Err(format!("{name} requires rdrnd"));
+        let (feature, spelling) = if name.starts_with("llvm.x86.rdseed.") {
+            (FeatureRDSEED, "rdseed")
+        } else {
+            (FeatureRDRAND, "rdrnd")
+        };
+        if !self.policy.features.contains(feature) {
+            return Err(format!("{name} requires {spelling}"));
         }
         let block = self.parent(call);
         let input = self.state_input(call);
@@ -1150,17 +1159,21 @@ impl Selector<'_> {
     }
 }
 
-/// CRC32 by `llvm.x86.sse42.crc32.<crc bits>.<data bits>`: the register and the memory form of
-/// the data operand, and the data's bits.
+/// The instruction of an RDRAND or RDSEED intrinsic.
 fn rdrand_form(name: &str) -> Option<Opcode> {
     Some(match name {
         "llvm.x86.rdrand.16" => RDRAND16r,
         "llvm.x86.rdrand.32" => RDRAND32r,
         "llvm.x86.rdrand.64" => RDRAND64r,
+        "llvm.x86.rdseed.16" => RDSEED16r,
+        "llvm.x86.rdseed.32" => RDSEED32r,
+        "llvm.x86.rdseed.64" => RDSEED64r,
         _ => return None,
     })
 }
 
+/// CRC32 by `llvm.x86.sse42.crc32.<crc bits>.<data bits>`: the register and the memory form of
+/// the data operand, and the data's bits.
 fn crc32_forms(name: &str) -> Option<(Opcode, Opcode, u32)> {
     Some(match name {
         "llvm.x86.sse42.crc32.32.8" => (CRC32r32r8, CRC32r32m8, 8),

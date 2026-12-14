@@ -370,6 +370,37 @@ impl Selector<'_> {
         Ok(state)
     }
 
+    /// `vscatter*` of the intrinsic `call` (`x86/scatter_intrinsics.rs`) under the mask register of
+    /// its integer mask. The state after it.
+    pub(super) fn select_scatter_intrinsic(
+        &mut self,
+        call: OperationId,
+        shape: &crate::x86::scatter_intrinsics::ScatterIntrinsic,
+    ) -> Result<Selected> {
+        let arguments = matchers::call_arguments(self.cx, call);
+        let [base, mask, index, source, scale] = arguments[..] else {
+            return Err("a scatter's arguments".into());
+        };
+        let scale = matchers::int_constant(self.cx, scale)
+            .and_then(num_traits::ToPrimitive::to_i64)
+            .ok_or("a scatter's scale")?;
+        let block = self.parent(call);
+        let mask = self.mask_register(block, mask)?;
+        let state_input = self.state_input(call);
+        let (address, base_register) = self.indexed_address(base, scale, 0)?;
+        let builder = MachineBuilder::new(shape.op, block)
+            .state(Input::Later(state_input))
+            .reg("mask", Input::Now(mask))
+            .reg("src", Input::Empty)
+            .address("dst", address);
+        let built = self.build(builder)?;
+        self.set_or_enqueue(built.empty[0], source);
+        self.fill_indexed_address(&built.empty[1..], base_register, index);
+        let state = Selected::Value(built.state().expect("a scatter's state"));
+        self.map_state(call, state);
+        Ok(state)
+    }
+
     /// The state and value of `gather`.
     pub(super) fn select_gather(&mut self, gather: OperationId) -> Result<(Selected, ValueId)> {
         let result = matchers::result_value(self.cx, gather);

@@ -556,6 +556,26 @@ fn expansion_rule(
     move |cx, op| expand_intrinsic(cx, op, expand)
 }
 
+/// Before wide integers are lowered: its tests read parts of an i80 (Python's
+/// `R_EXPAND_IS_FPCLASS_F80`).
+pub fn rule_expand_is_fpclass_f80<X: 'static>() -> RewriteRule<X> {
+    RewriteRule::new("R_EXPAND_IS_FPCLASS_F80", |cx, call| {
+        let view = matchers::call_view(cx.context, call).expect("a call");
+        if !view.bundles.is_empty() {
+            return false;
+        }
+        match crate::isel::expand::expand_is_fpclass_f80(cx, call) {
+            Ok(Some(replacement)) => {
+                replace_pure(cx.context, call, replacement);
+                true
+            }
+            Ok(None) => false,
+            Err(message) => crate::raise::value_error(message),
+        }
+    })
+    .on_callees(&["llvm.is.fpclass.f80"])
+}
+
 fn expand_funnel_shift(
     cx: &mut RewriteContext<'_, GenericExtra>,
     operation: OperationId,

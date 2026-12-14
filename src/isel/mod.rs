@@ -56,6 +56,7 @@ pub mod tail_returns;
 pub mod truncated_lanes;
 pub mod unread_loads;
 pub mod vector_components;
+pub mod vector_cuts;
 pub mod vector_intrinsics;
 pub mod vector_legalize;
 pub mod vector_masks;

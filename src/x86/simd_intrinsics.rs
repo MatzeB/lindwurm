@@ -76,6 +76,8 @@ pub struct SimdIntrinsic {
     pub feature: Feature,
     /// Whether it needs AVX-512VL besides `feature`.
     pub vl: bool,
+    /// Another feature it needs: the AVX or AVX-512F of GFNI's wider registers.
+    pub besides: Option<Feature>,
     pub spelling: &'static str,
     pub result: LlvmType,
     pub arguments: Vec<LlvmType>,
@@ -88,7 +90,11 @@ pub struct SimdIntrinsic {
 impl SimdIntrinsic {
     /// Whether `features` have the instruction.
     pub fn supported(&self, features: &Features) -> bool {
-        features.contains(self.feature) && (!self.vl || features.contains(FeatureVLX))
+        features.contains(self.feature)
+            && (!self.vl || features.contains(FeatureVLX))
+            && self
+                .besides
+                .is_none_or(|besides| features.contains(besides))
     }
 }
 
@@ -242,6 +248,7 @@ impl Table {
                 bits,
                 feature: feature.0,
                 vl: false,
+                besides: None,
                 spelling: feature.1,
                 result,
                 arguments,
@@ -454,6 +461,7 @@ fn build_table() -> Table {
         );
     }
     t.intrinsics_of_immintrin();
+    t.galois_fields();
     t.masked_conversions();
     t.evex_intrinsics();
     // Packs: signed words to signed or unsigned bytes, dwords to words.
@@ -1602,6 +1610,7 @@ impl Table {
             MASK,
             None,
         );
+        self.truncations();
         // Each masked conversion splits into the one of half its width on the halves of its
         // source and pass-through, where there is one (`x86/wide_intrinsics.rs`).
         let mut narrowed = Vec::new();
@@ -1639,6 +1648,84 @@ impl Table {
         }
         for (name, narrower) in narrowed {
             self.0.get_mut(&name).expect("the intrinsic").narrower = Some(narrower);
+        }
+    }
+}
+
+impl Table {
+    /// Truncations, also with signed or unsigned saturation. The lanes of a 128-bit result above
+    /// those of the source are zero, whatever the mask.
+    fn truncations(&mut self) {
+        for kind in ["", "s", "us"] {
+            for (from, to) in [
+                ("q", "b"),
+                ("q", "w"),
+                ("q", "d"),
+                ("d", "b"),
+                ("d", "w"),
+                ("w", "b"),
+            ] {
+                for bits in [128, 256, 512] {
+                    let source = vector(element(from), bits);
+                    let count = lane_count(&source);
+                    let least = lane_count(&vector(element(to), 128));
+                    let result = lanes(element(to), count.max(least));
+                    let mask = int(8.max(count as u32));
+                    let stem = format!(
+                        "VPMOV{}{}{}",
+                        kind.to_uppercase(),
+                        from.to_uppercase(),
+                        to.to_uppercase()
+                    );
+                    self.add_evex(
+                        &format!("avx512.mask.pmov{kind}.{from}{to}.{bits}"),
+                        SimdKind::Convert,
+                        (&stem, "rr"),
+                        bits,
+                        if from == "w" { AVX512BW } else { AVX512F },
+                        result.clone(),
+                        vec![source, result, mask],
+                    );
+                }
+            }
+        }
+    }
+
+    /// Galois field products and affine transforms of bytes, eight to a qword.
+    fn galois_fields(&mut self) {
+        for (bits, spelling, besides) in [
+            (128, "gfni", None),
+            (256, "gfni and avx", Some(FeatureAVX)),
+            (512, "gfni and avx512f", Some(FeatureAVX512)),
+        ] {
+            let v = vector(int(8), bits);
+            for (stem, op, immediate) in [
+                ("vgf2p8mulb", GF2P8MULBrr, false),
+                ("vgf2p8affineqb", GF2P8AFFINEQBrri, true),
+                ("vgf2p8affineinvqb", GF2P8AFFINEINVQBrri, true),
+            ] {
+                let mut arguments = vec![v.clone(), v.clone()];
+                let mut kind = SimdKind::Binary;
+                if immediate {
+                    arguments.push(int(8));
+                    kind = SimdKind::BinaryImmediate;
+                }
+                let name = format!("{stem}.{bits}");
+                let narrower = (bits > 128).then(|| format!("{stem}.{}", bits / 2));
+                self.add_narrowing(
+                    &name,
+                    kind,
+                    op,
+                    bits,
+                    (FeatureGFNI, spelling),
+                    v.clone(),
+                    arguments,
+                    None,
+                    narrower.as_deref(),
+                );
+                let intrinsic = self.0.get_mut(&format!("llvm.x86.{name}"));
+                intrinsic.expect("the intrinsic").besides = besides;
+            }
         }
     }
 }
