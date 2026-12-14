@@ -177,6 +177,12 @@ search stays inside the dominance region of the block, as CSE's does, and
 a budget shared by the whole placement bounds it; once spent, the
 estimate decides alone.
 
+Only the blocks with uses and those where paths part are visited one by
+one. On the path between two of them a definition moves up only to blocks
+that run less often, so each block knows the nearest one above that does
+(`_DominatorPathMinimum.climb()`): a constant used far below its
+definition does not cost a step per block between.
+
 The cases, by what the paths below a block do:
 
 - The two sides of a branch that both need the constant get a copy each;

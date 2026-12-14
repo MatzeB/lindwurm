@@ -39,11 +39,12 @@ A slot with one full store and only reads dominated by that store can
 attach the reads directly to its contents result. This avoids discovering
 and then removing a chain of identical block arguments, for example when
 a spill precedes a chain of invokes and its reload follows the chain.
-Large exception-handling graphs use this shortcut when the number of
-slots times the total blocks and incoming edges exceeds the budget.
-If the remaining slots still exceed the budget, they keep their
+All functions use this shortcut: the result is what the lazy SSA
+constructor finds, which the other slots go through. In large
+exception-handling graphs the number of those slots times the total
+blocks and incoming edges can exceed a budget. Then they keep their
 direct-access model and receive separate storage from other contents
-slots. The ordinary path uses the lazy SSA constructor directly.
+slots.
 
 `regalloc/stack_ssa.py` accepts the target's complete access sequence in schedule
 order. It uses the existing lazy SSA constructor with one logical variable per
@@ -91,9 +92,15 @@ and C while B conflicts with C.
 Of two versions live at once, SSA has one defined while the other is live. One
 backward scan of each block, from the versions its successors need, therefore
 finds all conflicts at the definitions. They are kept per object as bits, as
-are the members of a color and all they conflict with, so that a candidate is
-tested against a color, not against its members. Two versions defined at one
-point conflict, unused ones included.
+are the members of a color, so that a candidate is tested against a color, not
+against its members. A definition notes its conflicts on one side only, so the
+other side is read from the transposed bits. Two versions defined at one point
+conflict, unused ones included.
+
+Many spill slots live at once need a color each, and testing every candidate
+against all of them would be quadratic. A color whose first member conflicts
+with the candidate does not fit, and the first members are kept as bits too:
+only the colors left by these are tested, in the order they were made in.
 
 Dead stores are included because their writes can destroy another object's
 live bytes. Partial writes and folded loads already have their required
