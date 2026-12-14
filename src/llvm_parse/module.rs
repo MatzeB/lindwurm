@@ -1209,6 +1209,16 @@ fn parse_metadata_value(
     Err(error(line, "unsupported metadata value"))
 }
 
+/// The wrappers of the metadata nodes one function's operands name, so that each node has one
+/// there, as in LLVM: every debug record names a variable, an expression and a location.
+#[derive(Default)]
+struct MetadataWrappers {
+    by_node: HashMap<MetadataId, ValueId>,
+    /// The nodes of the expressions written out in an operand, by their text.
+    expressions: HashMap<Vec<u8>, MetadataId>,
+}
+
+#[expect(clippy::too_many_arguments, reason = "the reader's state")]
 fn resolve_metadata_operand(
     graph: &mut Module,
     globals: &HashMap<ValueName, ValueId>,
@@ -1217,6 +1227,7 @@ fn resolve_metadata_operand(
     spelling: &[u8],
     line: usize,
     pending: &mut Vec<PendingMetadataValue>,
+    wrappers: &mut MetadataWrappers,
 ) -> Result<ValueId, ParseError> {
     let spaces = module_address_spaces(graph);
     if may_start_type(spelling)
@@ -1250,17 +1261,43 @@ fn resolve_metadata_operand(
                 .ok_or_else(|| error(line, "invalid metadata operand string"))?,
         )
     } else {
-        let begin = pending.len();
-        let node = parse_metadata_node(graph, spelling, line, pending)?;
-        for value in &mut pending[begin..] {
-            value.locals = Some(named.clone());
+        // Expressions are uniqued and have no operands of their own, so that the same text is
+        // the same node.
+        let expression = spelling.starts_with(b"!DIExpression(");
+        let known = expression
+            .then(|| wrappers.expressions.get(spelling).copied())
+            .flatten();
+        let node = match known {
+            Some(node) => node,
+            None => {
+                let begin = pending.len();
+                let node = parse_metadata_node(graph, spelling, line, pending)?;
+                for value in &mut pending[begin..] {
+                    value.locals = Some(named.clone());
+                }
+                if expression && pending.len() == begin {
+                    wrappers.expressions.insert(spelling.to_vec(), node);
+                }
+                node
+            }
+        };
+        if let Some(&value) = wrappers.by_node.get(&node) {
+            return Ok(value);
         }
         MetadataAsValueData::Node(node)
+    };
+    let node = match data {
+        MetadataAsValueData::Node(node) => Some(node),
+        _ => None,
     };
     let wrapper = graph
         .add_metadata_as_value(Some(scope), data)
         .map_err(|err| error(line, format!("{err:?}")))?;
-    Ok(graph.metadata_as_value(wrapper).unwrap().value)
+    let value = graph.metadata_as_value(wrapper).unwrap().value;
+    if let Some(node) = node {
+        wrappers.by_node.insert(node, value);
+    }
+    Ok(value)
 }
 
 fn typed_value_with_address_spaces<'a>(
@@ -2236,6 +2273,7 @@ fn resolve_operands(
         let mut defined = HashSet::default();
         let mut begun = HashSet::default();
         let mut forward = Vec::new();
+        let mut wrappers = MetadataWrappers::default();
         for pending in instructions {
             let PendingInstruction { id, line, .. } = pending;
             text_order::set_line(line);
@@ -2289,6 +2327,7 @@ fn resolve_operands(
                         spelling,
                         line,
                         &mut pending_metadata_values,
+                        &mut wrappers,
                     )?
                 } else if let Some(name) = spelling.strip_prefix(b"%") {
                     let name = parsed_value_name(name, line, "local", false)?;
@@ -2345,6 +2384,7 @@ fn resolve_operands(
                     &spelling,
                     line,
                     &mut pending_metadata_values,
+                    &mut wrappers,
                 )?;
                 graph
                     .set_operand(slot, value)
