@@ -109,7 +109,14 @@ fn with_address(
     }
 }
 
-/// Split a memory CMP/TEST into a load and a repeatable register operation. Both replacements
+/// The flag-producing `add`s of memory, which have a sum as well as a state and flags, as
+/// `UNFOLD_COMPARISON` has the comparisons.
+const UNFOLD_FLAG_ADDITION: [(Opcode, Opcode, Opcode, bool); 2] = [
+    (ADD32rm, MOV32rm, ADD32rr, false),
+    (ADD64rm, MOV64rm, ADD64rr, false),
+];
+
+/// Split a memory CMP/TEST/ADD into a load and a repeatable register operation. Both replacements
 /// start at the old instruction's position. All memory users follow the load, so later flag
 /// copies never repeat a memory access or observe memory after an intervening store/call.
 /// Unsupported producers are left unchanged.
@@ -126,14 +133,16 @@ pub fn prepare_rematerialization(cx: &mut Context, flags: ValueId) -> Option<Val
     if UNFOLD_READ_MODIFY_WRITE.iter().any(|(m, ..)| *m == opcode) {
         return unfold_read_modify_write(cx, operation, flags);
     }
+    let addition = UNFOLD_FLAG_ADDITION.iter().find(|(m, ..)| *m == opcode);
+    let arithmetic = addition.is_some();
     let Some(&(_, load, compare, memory_left)) =
-        UNFOLD_COMPARISON.iter().find(|(m, ..)| *m == opcode)
+        addition.or_else(|| UNFOLD_COMPARISON.iter().find(|(m, ..)| *m == opcode))
     else {
         return capture_flags(cx, operation, flags);
     };
     let (load_opcode, compare_opcode) = (load, compare);
     let results = cx.operation(operation).results().to_vec();
-    if results.len() != 2 || flags != results[1] {
+    if results.len() != if arithmetic { 3 } else { 2 } || Some(&flags) != results.last() {
         return None;
     }
     let block = block_of(cx, operation);
@@ -184,10 +193,11 @@ pub fn prepare_rematerialization(cx: &mut Context, flags: ValueId) -> Option<Val
     if let Some(constant) = constant {
         builder = builder.imm("src2", constant);
     }
-    let new_flags = builder
-        .build(cx)
-        .expect("a register comparison")
-        .result("eflags");
+    let computed = builder.build(cx).expect("a register operation");
+    let new_flags = computed.result("eflags");
+    if arithmetic {
+        cx.replace_uses_with(results[1], Some(computed.result("dst")));
+    }
     cx.replace_uses_with(results[0], Some(load_state));
     cx.replace_uses_with(flags, Some(new_flags));
     cx.invalidate_operation(operation);
