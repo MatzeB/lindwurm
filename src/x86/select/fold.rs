@@ -336,29 +336,39 @@ impl Selector<'_> {
                 .filter_map(|&o| self.cx.operand(o).value)
                 .collect(),
         };
-        let mut pending: Vec<ValueId> = operands
-            .into_iter()
-            .filter(|&v| {
-                self.cx.value(v).ty != Type::State
-                    && self.cx.value(v).owner != ValueProducer::Operation(load)
-            })
-            .collect();
+        let data = operands.into_iter().filter(|&v| {
+            self.cx.value(v).ty != Type::State
+                && self.cx.value(v).owner != ValueProducer::Operation(load)
+        });
+        self.depends_on(data.collect(), load)
+    }
+
+    /// Whether one of `values`, which an operation of the load's block reads, is made by `load` or
+    /// of what it makes.
+    ///
+    /// The walk goes backwards from `values`. It ends at the state the load reads, since nothing the
+    /// load depends on depends on the load; without that end it would follow the effects back to the
+    /// start of the block for every load. It ends at definitions of other blocks as well: one that
+    /// read the load would stand below the load's block, not above it.
+    pub(super) fn depends_on(&self, values: Vec<ValueId>, load: OperationId) -> bool {
+        let incoming = crate::mir::state::optional_input_state(self.cx, load);
+        let block = self.cx.operation(load).block;
+        let mut pending = values;
         let mut seen = crate::hash::HashSet::default();
         while let Some(value) = pending.pop() {
-            if !seen.insert(value) {
+            if Some(value) == incoming || !seen.insert(value) {
                 continue;
             }
-            if let ValueProducer::Operation(owner) = self.cx.value(value).owner {
-                if owner == load {
-                    return true;
-                }
-                pending.extend(
-                    self.cx
-                        .operation(owner)
-                        .operands()
-                        .iter()
-                        .filter_map(|&o| self.cx.operand(o).value),
-                );
+            let ValueProducer::Operation(owner) = self.cx.value(value).owner else {
+                continue;
+            };
+            if owner == load {
+                return true;
+            }
+            let data = self.cx.operation(owner);
+            if data.block == block {
+                let operands = data.operands().iter();
+                pending.extend(operands.filter_map(|&o| self.cx.operand(o).value));
             }
         }
         false

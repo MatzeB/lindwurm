@@ -142,24 +142,8 @@ impl Selector<'_> {
             }
         }
         // Retained dependencies must not consume the load's outputs.
-        let mut pending = retained.clone();
-        let mut seen = crate::hash::HashSet::default();
-        while let Some(value) = pending.pop() {
-            if !seen.insert(value) {
-                continue;
-            }
-            if let ValueProducer::Operation(owner) = self.cx.value(value).owner {
-                if owner == load {
-                    return None;
-                }
-                pending.extend(
-                    self.cx
-                        .operation(owner)
-                        .operands()
-                        .iter()
-                        .filter_map(|&o| self.cx.operand(o).value),
-                );
-            }
+        if self.depends_on(retained.clone(), load) {
+            return None;
         }
         let block = self.cx.operation(consumer).block?;
         Some(crate::mir::state::join_states(
