@@ -161,7 +161,8 @@ def lower_fp128(function: MIFunction) -> bool:
     for block in function.blocks:
         for argument in block.arguments:
             _retype(argument)
-        for operation in block:
+        # A copy: `_retype()` takes a constant out of the block.
+        for operation in list(block):
             for operand in _inputs(operation):
                 _retype(operand)
             for result in operation.results:

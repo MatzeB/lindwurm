@@ -1,0 +1,57 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare fp128 @chosen(i32) nounwind
+}
+g = import generic
+func @chosen {
+  attributes nounwind
+  ^entry(%0:state, %c:llvm<i32>):
+    %1:llvm<i32> = g.iconst [1]
+    %2:llvm<i32> = g.iconst [2]
+    %3:llvm<fp128> = g.fconst [0x1p+0]
+    %4:llvm<fp128> = g.fconst [0x1p+1]
+    %5:llvm<fp128> = g.fconst [0x1p+2]
+    g.switch [probabilities=(0x2aaaaaab, 0x2aaaaaab, 0x2aaaaaab)] %c, %1, %2
+    > ^join %0, %3
+    > ^one %0
+    > ^two %0
+  ^one(%6:state):
+    g.br
+    > ^join %6, %4
+  ^two(%7:state):
+    g.br
+    > ^join %7, %5
+  ^join(%8:state, %r:llvm<fp128>):
+    g.return
+    > ^exit %8, %r
+  ^exit(%9:state, %10:llvm<fp128>):
+}
+// ```output
+// chosen:
+// 	cmpl	$1, %edi
+// 	je	.LBB0_3
+// 	cmpl	$2, %edi
+// 	je	.LBB0_4
+// 	movups	.Lconst.chosen.v128.3fff0000000000000000000000000000(%rip), %xmm0
+// 	retq
+// .LBB0_3:
+// 	movups	.Lconst.chosen.v128.40000000000000000000000000000000(%rip), %xmm0
+// 	retq
+// .LBB0_4:
+// 	movups	.Lconst.chosen.v128.40010000000000000000000000000000(%rip), %xmm0
+// 	retq
+// .section	.rodata
+// .Lconst.chosen.v128.40000000000000000000000000000000:
+// 	.zero	8
+// 	.quad	4611686018427387904
+// .section	.rodata
+// .Lconst.chosen.v128.40010000000000000000000000000000:
+// 	.zero	8
+// 	.quad	4611967493404098560
+// .section	.rodata
+// .Lconst.chosen.v128.3fff0000000000000000000000000000:
+// 	.zero	8
+// 	.quad	4611404543450677248
+// ```
