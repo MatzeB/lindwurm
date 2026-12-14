@@ -9,6 +9,8 @@ use crate::ir::{BlockId, EdgeId, OperationId, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, Type};
 use crate::x86::access::{block_of, owner_of, value_of_operand};
+use crate::x86::extension_analysis::opcode_of;
+use crate::x86::instructions::{Constraint, OperandSpec};
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
 
 /// Store `value`'s register into `target`'s slot, creating it if needed.
@@ -38,13 +40,41 @@ pub fn emit_restore(
 }
 
 /// Give a value the edge code made the register it is in.
+///
+/// A value recreated for an edge starts in the class of the one it stands for, which that one's
+/// readers may have narrowed: x86's store of a high byte takes no address in R8 to R15. They do
+/// not read the new value, whose register is the block argument's, so it may be in any register
+/// its instruction writes.
 pub fn set_register(cx: &mut Context, value: ValueId, register: Register) {
     let Type::Class(mut class) = cx.value(value).ty.clone() else {
         panic!("a register class value")
     };
+    if !class.class.contains(register) {
+        class.class = written_class(cx, value);
+    }
     assert!(class.class.contains(register));
     class.assigned = Some(register);
     cx.set_value_type(value, Type::Class(class));
+}
+
+/// The register class the opcode defining `value` declares for it.
+fn written_class(cx: &Context, value: ValueId) -> RegisterClass {
+    let operation = owner_of(cx, value).expect("a value the edge code made");
+    let opcode = opcode_of(cx, operation).expect("a machine instruction");
+    let number = cx.value(value).number;
+    opcode
+        .info()
+        .operands()
+        .iter()
+        .find_map(|spec| match *spec {
+            OperandSpec::WriteRegister {
+                result,
+                constraint: Constraint::Class(class),
+                ..
+            } if usize::from(result) == number => Some(class),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{} declares no register for result {number}", opcode.name()))
 }
 
 /// Copy `value` into `register` as a new value.
