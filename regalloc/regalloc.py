@@ -1021,6 +1021,35 @@ def _inherit_tied_preferences(state: RegAllocState, last_uses: set[OpOperand]) -
                     state.tied_preferences[value] = register, min(strength, weight)
 
 
+def _commutations(
+    state: RegAllocState,
+    operation: MIOperation,
+    index: int,
+    desired_register: Register | None,
+    last_uses: set[OpOperand],
+) -> list[CommutationInfo]:
+    """The ways to commute `operation`, one that puts an operand dying in the
+    desired register in place of the tied operand `index` first. A fused
+    multiply-add can exchange its tied factor for the other factor or for the
+    addend: if both die here, overwriting the factor needs no copy either, but
+    the sum then leaves the register the loop carries it in."""
+    commutations = list(state.ctx.can_commute(operation))
+    if desired_register is None or len(commutations) < 2:
+        return commutations
+    preferred = []
+    for info in commutations:
+        other = info.index1 if info.index0 == index else info.index0
+        operand = operation.operands[other]
+        current = (
+            _current_value(state, operand.value)
+            if index in (info.index0, info.index1) and operand in last_uses
+            else None
+        )
+        if current is not None and get_register(current) is desired_register:
+            preferred.append(info)
+    return preferred + [info for info in commutations if info not in preferred]
+
+
 def _tie_coalesces(
     state: RegAllocState,
     tied_constraint: RegisterClassResult,
@@ -2528,7 +2557,9 @@ def _pin_fixed_and_tied(
             # needs no copy either.
             commuted = False
             rebuilt = False
-            for commutation_info in state.ctx.can_commute(operation):
+            for commutation_info in _commutations(
+                state, operation, index, desired_register, last_uses
+            ):
                 other: int | None
                 if commutation_info.index0 == index:
                     other = commutation_info.index1

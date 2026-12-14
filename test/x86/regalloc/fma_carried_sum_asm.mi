@@ -1,0 +1,55 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc --asm=body
+// Keep: no vmovaps in the loop. The multiply-add can overwrite the dying
+// factor without a copy as well as the dying sum, but the sum is what the
+// loop carries in its register.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @fma_sum(ptr, ptr, i64, <8 x float>, <8 x float>) #0
+declare <8 x float> @llvm.fma.v8f32(<8 x float>, <8 x float>, <8 x float>)
+attributes #0 = { nounwind "target-cpu"="haswell" }
+}
+g = import generic
+func @fma_sum {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>, %n:llvm<i64>, %bias:llvm<<8 x float>>, %scale:llvm<<8 x float>>):
+    %1:llvm<<8 x float>> = g.constant [constant="<8 x float> zeroinitializer"]
+    %2:llvm<i64> = g.iconst [-1]
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [32]
+    %5:state = g.arbitrary_state
+    g.br
+    > ^loop %0, %p, %n, %1
+  ^loop(%6:state, %lsr.iv1:llvm<ptr>, %lsr.iv:llvm<i64>, %sum:llvm<<8 x float>>):
+    %ai:llvm<<8 x i32>>, %7:state = g.load [align=4] %lsr.iv1, %6
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %3
+    %scevgep:llvm<ptr> = g.ptr_add %lsr.iv1, %4
+    %af:llvm<<8 x float>> = g.sitofp %ai
+    %base:llvm<<8 x float>> = g.fadd %sum, %bias
+    %next:llvm<<8 x float>>, %8:state = g.builtin_call [callee_name="llvm.fma.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %scale, %af, %base, %5
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %7
+    > ^loop %7, %scevgep, %lsr.iv.next, %next
+  ^exit(%9:state):
+    %10:state = g.store [align=4] %next, %out, %9
+    g.return
+    > ^abi_exit %10
+  ^abi_exit(%11:state):
+}
+// ```output
+// fma_sum:
+// 	vxorps	%ymm2, %ymm2, %ymm2
+// 	.p2align	5
+// .LBB0_1:
+// 	vaddps	%ymm0, %ymm2, %ymm2
+// 	vmovups	(%rdi), %ymm3
+// 	vcvtdq2ps	%ymm3, %ymm3
+// 	vfmadd231ps	%ymm1, %ymm3, %ymm2
+// 	addq	$32, %rdi
+// 	decq	%rdx
+// 	jne	.LBB0_1
+// 	vmovups	%ymm2, (%rsi)
+// 	vzeroupper
+// 	retq
+// ```

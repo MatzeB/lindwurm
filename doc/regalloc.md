@@ -693,8 +693,13 @@ target's `can_commute()` whether the tied operand can trade places with
 another, and does so when the other one holds the register the result
 wants, or when the other one dies here and its register would suit the
 result as it is. The target may offer several such trades for one
-operation; the allocator takes the first that helps. So the live coefficient of a Horner step stays where it is
-and the dying partial sum is overwritten. Two operands holding the same
+operation; the allocator takes the first that helps, trying one that brings
+in the wanted register before the others (`_commutations()`). So the live
+coefficient of a Horner step stays where it is and the dying partial sum is
+overwritten. A multiply-add whose second factor dies as well could overwrite
+that without a copy, but the sum would leave the register the loop carries
+it in and need a copy on the back edge
+(test/x86/regalloc/fma_carried_sum_asm.mi). Two operands holding the same
 value never trade places: nothing would change but the last-use bookkeeping.
 
 A tied operand that lives on also trades places with a rematerializable
