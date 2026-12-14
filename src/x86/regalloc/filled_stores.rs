@@ -24,7 +24,7 @@ use crate::graph::dominance::{DominatorTree, compute_dominator_tree, dominance_f
 use crate::ir::{BlockId, EdgeId, OperationId, ValueId};
 use crate::mir::state::is_arbitrary_instance;
 use crate::mir::{Context, MIFunction, Type};
-use crate::x86::access::{operand_value, value_of_operand};
+use crate::x86::access::{operand_value, owner_block, value_block, value_of_operand};
 
 use super::hooks::SlotId;
 
@@ -325,6 +325,116 @@ fn units(cx: &Context, value: ValueId) -> usize {
     }
 }
 
+/// The maximum of predecessor pairs examined for one missed equality. Each store has the same
+/// budget regardless of which other stores were considered.
+const EQUALITY_EDGE_LIMIT: usize = 128;
+
+impl Numbering<'_> {
+    /// The block whose edges `number` joins, if it stands for a join.
+    fn join_block(&self, cx: &Context, number: Number) -> Option<BlockId> {
+        match self.keys[number as usize] {
+            Key::Join(join) => Some(self.slots.joins[join].block),
+            Key::Value(value) if self.tracked.contains(&value) => owner_block(cx, value),
+            _ => None,
+        }
+    }
+
+    /// What the edges of its block pass to the join `number`.
+    fn edge_numbers(&mut self, cx: &Context, number: Number, block: BlockId) -> Vec<Number> {
+        let (slots, edges) = (self.slots, self.edges);
+        match self.keys[number as usize] {
+            Key::Join(join) => slots.joins[join]
+                .incoming
+                .iter()
+                .map(|&source| self.slot_number(source))
+                .collect(),
+            Key::Value(value) => {
+                let position = cx.value(value).number;
+                edges[&block]
+                    .iter()
+                    .map(|&edge| {
+                        let value = value_of_operand(cx, cx.edge(edge).operands()[position]);
+                        self.number(value)
+                    })
+                    .collect()
+            }
+            _ => unreachable!("a join"),
+        }
+    }
+
+    /// Whether `number` means the same on every edge into `block` as in it.
+    fn available_on_entry(
+        &self,
+        cx: &Context,
+        tree: &DominatorTree<BlockId>,
+        number: Number,
+        block: BlockId,
+    ) -> bool {
+        let definition = match self.keys[number as usize] {
+            Key::Value(value) => value_block(cx, value),
+            Key::Join(join) => self.slots.joins[join].block,
+            Key::Initial(_) | Key::Constant(_) => return true,
+            Key::Low(..) => return false,
+        };
+        tree.strictly_dominates(definition, block)
+    }
+
+    /// Prove equality at the store by comparing corresponding incoming edges.
+    ///
+    /// A slot can pass through a register join with no store frontier of its own there. Project
+    /// the later join onto its predecessors while keeping the earlier, dominating number fixed.
+    /// For joins at the same entry, advance both together. The visited pairs are obligations of
+    /// this one proof: a back edge may repeat a pair, but every path into the cycle must also
+    /// agree before any store is removed.
+    fn equal_reaching_numbers(
+        &mut self,
+        cx: &Context,
+        tree: &DominatorTree<BlockId>,
+        left: Number,
+        right: Number,
+    ) -> bool {
+        let mut pending = vec![(left, right)];
+        let mut seen: HashSet<(Number, Number)> = HashSet::default();
+        let mut remaining = EQUALITY_EDGE_LIMIT;
+        while let Some((left, right)) = pending.pop() {
+            if left == TOP || right == TOP {
+                return false;
+            }
+            if left == right || !seen.insert((left, right)) {
+                continue;
+            }
+            let left_block = self.join_block(cx, left);
+            let right_block = self.join_block(cx, right);
+            let (block, project_left, project_right) = match (left_block, right_block) {
+                (Some(a), Some(b)) if a == b => (a, true, true),
+                (Some(block), _) if self.available_on_entry(cx, tree, right, block) => {
+                    (block, true, false)
+                }
+                (_, Some(block)) if self.available_on_entry(cx, tree, left, block) => {
+                    (block, false, true)
+                }
+                _ => return false,
+            };
+            let count = self.edges[&block].len();
+            if count > remaining {
+                return false;
+            }
+            remaining -= count;
+            let mut side = |number, project| {
+                if project {
+                    self.edge_numbers(cx, number, block)
+                } else {
+                    vec![number; count]
+                }
+            };
+            let (lefts, rights) = (side(left, project_left), side(right, project_right));
+            assert!(lefts.len() == count && rights.len() == count);
+            pending.extend(lefts.into_iter().zip(rights));
+        }
+        true
+    }
+}
+
 type Events = HashMap<BlockId, Vec<(OperationId, Transfer)>>;
 
 /// The transfers of each block, and the slots a store may be removed from: those stored to more
@@ -496,6 +606,7 @@ impl SlotResolver<'_> {
 /// Resolve each access to a reaching store, live join or initial value.
 fn slot_sources(
     cx: &Context,
+    tree: &DominatorTree<BlockId>,
     blocks: &[BlockId],
     edges: &HashMap<BlockId, Vec<EdgeId>>,
     events: &Events,
@@ -533,18 +644,13 @@ fn slot_sources(
             }
         }
     }
-    let tree = compute_dominator_tree(
-        blocks[0],
-        |block| cx.predecessors_iter(block),
-        |block| cx.successors_iter(block),
-    );
-    let frontiers = dominance_frontiers(&tree, |block| cx.predecessors_iter(block));
+    let frontiers = dominance_frontiers(tree, |block| cx.predecessors_iter(block));
     for of_slot in &accesses {
         let frontier = frontier_closure(&of_slot.stores, &frontiers);
         let mut resolver = SlotResolver {
             accesses: of_slot,
-            tree: &tree,
-            ranges: DefinitionRanges::new(&tree, &of_slot.stores, &frontier),
+            tree,
+            ranges: DefinitionRanges::new(tree, &of_slot.stores, &frontier),
             sources: &mut sources,
             joins: HashMap::default(),
             pending: Vec::new(),
@@ -654,7 +760,12 @@ pub fn remove_filled_stores(
             arguments.insert(block, joined);
         }
     }
-    let slots = slot_sources(cx, &blocks, &edges, &events);
+    let tree = compute_dominator_tree(
+        blocks[0],
+        |block| cx.predecessors_iter(block),
+        |block| cx.successors_iter(block),
+    );
+    let slots = slot_sources(cx, &tree, &blocks, &edges, &events);
     let mut numbering = Numbering {
         blocks: &blocks,
         edges: &edges,
@@ -696,7 +807,10 @@ pub fn remove_filled_stores(
                 _ => continue,
             };
             let held = numbering.before[operation];
-            if held != TOP && held == numbering.written[operation] {
+            let written = numbering.written[operation];
+            if held != TOP
+                && (held == written || numbering.equal_reaching_numbers(cx, &tree, held, written))
+            {
                 filled.push((*operation, operand));
             }
         }
@@ -821,6 +935,89 @@ func @f scheduled registers_assigned {{
 "
             ));
             assert_eq!(count, gone);
+        }
+    }
+
+    #[test]
+    fn a_slot_at_a_rotated_header() {
+        // The latch either writes the next iteration's %a, or leaves the slot one iteration
+        // behind. On entry both paths hold %a.
+        for (back_a, back_b, update, expected) in [
+            ("b", "a", "b", ["x", "saved"]),
+            ("b", "a", "a", ["x", "a"]),
+            ("b", "c", "b", ["x", "saved"]),
+            ("b", "c", "a", ["x", "a"]),
+        ] {
+            let (count, stores) = removed(&format!(
+                "    %4:state = x.MOV64mr [stack] %3:state, %x:x.gr64
+    x.JMP_1
+    > ^head %0, %x, %y, %x
+  ^head(%5:state, %a:x.gr64[x.rdi], %b:x.gr64[x.rsi], %c:x.gr64[x.rdx]):
+    %6:state = x.MOV64mr [stack] %3:state, %a:x.gr64
+    %7:x.eflags = x.TEST64rr %y:x.gr64, %y:x.gr64
+    x.JCC_1 [$x.not_equal] %7:x.eflags
+    > ^latch %5
+    > ^done %5
+  ^latch(%8:state):
+    %saved:x.gr64[x.rcx] = x.MOV64rr %{update}:x.gr64
+    %9:state = x.MOV64mr [stack] %3:state, %saved:x.gr64
+    x.JMP_1
+    > ^head %8, %{back_a}, %{back_b}, %a
+  ^done(%10:state):
+    %11:state, %r:x.gr64[x.rax] = x.MOV64rm [stack] %3:state
+    x.RET64 %10:state
+    > ^exit %10, %r
+"
+            ));
+            assert_eq!(count, 1);
+            assert_eq!(stores, expected);
+        }
+    }
+
+    #[test]
+    fn a_register_join_without_a_slot_join() {
+        // %q has a register join but the store of %a dominates both arrivals. For the store of %a
+        // to be redundant on the back edge, %b has to agree with %a as well. They take different
+        // arguments around the loop.
+        for (initial_b, expected) in [("x", &["x", "y"][..]), ("y", &["x", "a", "y"][..])] {
+            let (count, stores) = removed(&format!(
+                "    %4:state = x.MOV64mr [stack] %3:state, %x:x.gr64
+    x.JMP_1
+    > ^head %0, %x, %{initial_b}
+  ^head(%5:state, %a:x.gr64[x.rdi], %b:x.gr64[x.rsi]):
+    %6:state = x.MOV64mr [stack] %3:state, %a:x.gr64
+    %7:x.eflags = x.TEST64rr %a:x.gr64, %a:x.gr64
+    x.JCC_1 [$x.not_equal] %7:x.eflags
+    > ^left %5
+    > ^right %5
+  ^left(%8:state):
+    x.JMP_1
+    > ^late %8, %a
+  ^right(%9:state):
+    x.JMP_1
+    > ^late %9, %b
+  ^late(%10:state, %q:x.gr64[x.rsi]):
+    %11:x.eflags = x.TEST64rr %q:x.gr64, %q:x.gr64
+    x.JCC_1 [$x.not_equal] %11:x.eflags
+    > ^back %10
+    > ^reset %10
+  ^back(%12:state):
+    x.JMP_1
+    > ^head %12, %q, %a
+  ^reset(%13:state):
+    %14:state = x.MOV64mr [stack] %3:state, %y:x.gr64
+    %15:x.eflags = x.TEST64rr %b:x.gr64, %b:x.gr64
+    x.JCC_1 [$x.not_equal] %15:x.eflags
+    > ^head %13, %y, %y
+    > ^done %13
+  ^done(%16:state):
+    %17:state, %r:x.gr64[x.rax] = x.MOV64rm [stack] %3:state
+    x.RET64 %16:state
+    > ^exit %16, %r
+"
+            ));
+            assert_eq!(count, 3 - expected.len());
+            assert_eq!(stores, expected);
         }
     }
 
