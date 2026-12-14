@@ -30,7 +30,7 @@ use super::rewrite::{RewriteContext, matchers};
 use super::simplify::constant::C;
 use super::simplify::context::read_constant;
 use super::simplify::insert_extract_value::constant_fields;
-use crate::hash::HashMap;
+use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::mir::generic::{Indices, Plain};
 use crate::mir::state::{input_state, join_states};
@@ -39,6 +39,12 @@ use std::rc::Rc;
 
 type Cx<'a, 'b> = &'a mut RewriteContext<'b, ()>;
 type R<T> = Result<T, String>;
+/// Per leaf of a value the value it comes from, and the path in that.
+type Origins = HashMap<Vec<i64>, (ValueId, Vec<i64>)>;
+
+/// From how many uses on all leaves of a value are traced for the extractions that read it, rather
+/// than one for each of them.
+const TRACED_USES: usize = 8;
 
 /// A scalar or vector in a struct or array: its type, its indices and its offset in bytes.
 #[derive(Clone, Debug)]
@@ -140,8 +146,11 @@ fn indices(cx: &RewriteContext<'_, ()>, operation: OperationId) -> Vec<i64> {
 struct Splitter<'a, 'b> {
     cx: Cx<'a, 'b>,
     parallel_loads: bool,
-    /// The leaves of the values that `build_whole()` made.
-    built: HashMap<ValueId, HashMap<Vec<i64>, ValueId>>,
+    /// Where the leaves of a value come from, for values that `trace()` went through or
+    /// `build_whole()` made: a value and the path in it, which may come from elsewhere in turn.
+    origins: HashMap<ValueId, Origins>,
+    /// What took the place of a value that `origins` may still name.
+    replaced: HashMap<ValueId, ValueId>,
     /// The leaves of the types seen.
     types: HashMap<LlvmType, Rc<Vec<Leaf>>>,
     /// The constants read, and the members of the structs and arrays in them: reading each leaf of a
@@ -204,19 +213,77 @@ impl Splitter<'_, '_> {
         }
         if !leaves.is_empty() {
             let paths = leaves.iter().map(|leaf| leaf.path.clone());
-            self.built
-                .insert(whole, paths.zip(parts.iter().copied()).collect());
+            let parts = parts.iter().map(|&part| (part, Vec::new()));
+            self.origins.insert(whole, paths.zip(parts).collect());
         }
         Ok(whole)
     }
 
+    /// Find out where every leaf of `value` comes from in one walk over the insertions that made it.
+    /// `origin()` goes over them again for each leaf it is asked for, unless they were traced.
+    fn trace(&mut self, value: ValueId) -> R<()> {
+        let value = self.current(value);
+        if self.origins.contains_key(&value) {
+            return Ok(());
+        }
+        let mut origins = Origins::default();
+        let leaves = self.leaves(&self.cx.value_type(value))?;
+        let mut left: HashSet<Vec<i64>> = leaves.iter().map(|leaf| leaf.path.clone()).collect();
+        let mut at = value;
+        while !left.is_empty() && !self.origins.contains_key(&at) {
+            let Some(insertion) = matchers::defining_op(self.cx.context, at)
+                .filter(|&o| opcode(self.cx, o) == Some(GenericOp::InsertValue))
+            else {
+                break;
+            };
+            let inputs = matchers::data_inputs(self.cx.context, insertion);
+            let (whole, member) = (inputs[0], inputs[1]);
+            let inserted = indices(self.cx, insertion);
+            if is_aggregate(self.cx, member) {
+                self.trace(member)?;
+                for leaf in self.leaves(&self.cx.value_type(member))?.iter() {
+                    let path = [&inserted[..], &leaf.path].concat();
+                    if left.remove(&path) {
+                        origins.insert(path, (member, leaf.path.clone()));
+                    }
+                }
+            } else if left.remove(&inserted) {
+                origins.insert(inserted, (member, Vec::new()));
+            }
+            at = self.current(whole);
+        }
+        if !left.is_empty()
+            && let Some(extraction) = matchers::defining_op(self.cx.context, at)
+            && opcode(self.cx, extraction) == Some(GenericOp::ExtractValue)
+        {
+            self.trace(matchers::data_inputs(self.cx.context, extraction)[0])?;
+        }
+        origins.extend(left.into_iter().map(|path| (path.clone(), (at, path))));
+        self.origins.insert(value, origins);
+        Ok(())
+    }
+
+    /// What `value` was replaced by, if it was.
+    fn current(&self, mut value: ValueId) -> ValueId {
+        while let Some(&replacement) = self.replaced.get(&value) {
+            value = replacement;
+        }
+        value
+    }
+
     /// The value that has the leaf at `path` of `value`, and where: the leaf itself, with no path,
     /// if an insertion put it there.
-    fn origin(&self, mut value: ValueId, path: &[i64]) -> (ValueId, Vec<i64>) {
+    fn origin(&self, value: ValueId, path: &[i64]) -> (ValueId, Vec<i64>) {
+        let mut value = self.current(value);
         let mut path = path.to_vec();
         while !path.is_empty() {
-            if let Some(known) = self.built.get(&value) {
-                return (known[&path], Vec::new());
+            if let Some(known) = self.origins.get(&value) {
+                let (from, inner) = &known[&path];
+                if (*from, inner) != (value, &path) {
+                    value = self.current(*from);
+                    path.clone_from(inner);
+                    continue;
+                }
             }
             let Some(owner) = matchers::defining_op(self.cx.context, value) else {
                 break;
@@ -238,6 +305,7 @@ impl Splitter<'_, '_> {
                 }
                 _ => break,
             }
+            value = self.current(value);
         }
         (value, path)
     }
@@ -276,7 +344,9 @@ impl Splitter<'_, '_> {
         )
     }
 
+    /// All leaves of `value`, for uses in `block`.
     fn parts(&mut self, block: BlockId, value: ValueId) -> R<Vec<ValueId>> {
+        self.trace(value)?;
         let leaves = self.leaves(&self.cx.value_type(value))?;
         Ok(leaves
             .iter()
@@ -312,9 +382,14 @@ impl Splitter<'_, '_> {
         };
         let whole = self.build_whole(block, &ty, &parts)?;
         inherit_value_name(self.cx.context, result, whole);
-        self.cx.context.replace_uses_with(result, Some(whole));
+        self.replace(result, whole);
         self.cx.context.invalidate_operation(operation);
         Ok(())
+    }
+
+    fn replace(&mut self, value: ValueId, replacement: ValueId) {
+        self.cx.context.replace_uses_with(value, Some(replacement));
+        self.replaced.insert(value, replacement);
     }
 
     fn address(&mut self, block: BlockId, pointer: ValueId, offset: u64) -> ValueId {
@@ -402,8 +477,8 @@ impl Splitter<'_, '_> {
         let (value, pointer) = (inputs[0], inputs[1]);
         let ty = self.cx.value_type(value);
         let mut state = input_state(self.cx.context, operation);
-        for leaf in self.leaves(&ty)?.iter() {
-            let part = self.leaf(block, value, &leaf.ty, &leaf.path);
+        let parts = self.parts(block, value)?;
+        for (leaf, part) in self.leaves(&ty)?.iter().zip(parts) {
             let address = self.address(block, pointer, leaf.offset);
             let properties = self.access(operation, &ty, leaf.offset)?;
             state = build_values(
@@ -434,7 +509,7 @@ impl Splitter<'_, '_> {
             })
             .collect();
         let whole = self.build_whole(block, &ty, &parts)?;
-        self.cx.context.replace_uses_with(argument, Some(whole));
+        self.replace(argument, whole);
         Ok(parts)
     }
 
@@ -443,12 +518,10 @@ impl Splitter<'_, '_> {
         let ValueProducer::Block(block) = self.cx.context.value(argument).owner else {
             panic!("a block argument")
         };
-        let leaves = self.leaves(&self.cx.value_type(argument))?;
         for edge in self.cx.context.block(block).incoming().to_vec() {
             let source = self.cx.context.edge(edge).source;
             let value = self.passed(edge, argument);
-            for (&part, leaf) in parts.iter().zip(leaves.iter()) {
-                let made = self.leaf(source, value, &leaf.ty, &leaf.path);
+            for (&part, made) in parts.iter().zip(self.parts(source, value)?) {
                 let operand = self
                     .cx
                     .context
@@ -470,13 +543,16 @@ impl Splitter<'_, '_> {
     }
 
     /// Read a leaf where it comes from.
-    fn fold_extraction(&mut self, extraction: OperationId) {
+    fn fold_extraction(&mut self, extraction: OperationId) -> R<()> {
         let result = self.cx.result(extraction);
         if is_aggregate(self.cx, result) || self.cx.context.value(result).uses().is_empty() {
-            return;
+            return Ok(());
         }
         let source = matchers::data_inputs(self.cx.context, extraction)[0];
         let path = indices(self.cx, extraction);
+        if self.cx.context.value(source).uses().len() > TRACED_USES {
+            self.trace(source)?;
+        }
         if self.origin(source, &path).0 != source
             || matchers::matches(self.cx.context, source, &[GenericOp::Constant])
         {
@@ -484,7 +560,9 @@ impl Splitter<'_, '_> {
             let ty = self.cx.value_type(result);
             let leaf = self.leaf(block, source, &ty, &path);
             replace_pure(self.cx.context, extraction, leaf);
+            self.replaced.insert(result, leaf);
         }
+        Ok(())
     }
 
     /// Whether a block argument is the program's to split: not one that the function's callers, its
@@ -535,7 +613,8 @@ fn split(cx: Cx<'_, '_>, parallel_loads: bool) -> R<bool> {
     let mut splitter = Splitter {
         cx,
         parallel_loads,
-        built: HashMap::default(),
+        origins: HashMap::default(),
+        replaced: HashMap::default(),
         types: HashMap::default(),
         constants: HashMap::default(),
         members: HashMap::default(),
@@ -572,7 +651,7 @@ fn split(cx: Cx<'_, '_>, parallel_loads: bool) -> R<bool> {
     for &block in &blocks {
         for operation in splitter.cx.context.block(block).operations().to_vec() {
             if opcode(splitter.cx, operation) == Some(GenericOp::ExtractValue) {
-                splitter.fold_extraction(operation);
+                splitter.fold_extraction(operation)?;
             }
         }
     }
