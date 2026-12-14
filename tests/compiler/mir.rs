@@ -594,6 +594,32 @@ func @h {
             "{new}: {found:?}"
         );
     }
+
+    // Their source widths agree as well, as simplification reads values at them.
+    for (changes, expected) in [
+        (
+            &[
+                ("= g.trunc %c", "= g.iconst [3]"),
+                ("%t:i32<i8>", "%t:i32<i7>"),
+            ][..],
+            "Integers of different widths: i8, i7 -> i1",
+        ),
+        (
+            &[("%b:i32<i8>", "%b:i32<i7>")][..],
+            "Integers of different widths: i8, i7 -> i8",
+        ),
+    ] {
+        let mut text = LEGAL.to_string();
+        for (old, new) in changes {
+            assert_eq!(text.matches(old).count(), 1, "{old}");
+            text = text.replace(old, new);
+        }
+        let found = verify_messages(&text);
+        assert!(
+            found.len() == 1 && found[0].contains(expected),
+            "{changes:?}: {found:?}"
+        );
+    }
 }
 
 /// Generic terminators have the edges their opcode declares: `return` one to the exit block,

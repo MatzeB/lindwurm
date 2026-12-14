@@ -223,21 +223,25 @@ fn legalize_compare(cx: Scx<'_, '_>, operation: OperationId) -> bool {
             predicate,
             Predicate::Slt | Predicate::Sle | Predicate::Sgt | Predicate::Sge
         );
-        for operand in operands {
-            let value = matchers::operand_value(cx.context, operand);
-            let block = cx
-                .context
-                .operation(operation)
-                .block
-                .expect("a placed operation");
-            let kind = if sign {
-                crate::mir::ExtensionKind::Sign
-            } else {
-                crate::mir::ExtensionKind::Zero
-            };
-            let (context, scope) = cx.construction();
-            let extended = extend_before(context, &scope, block, value, kind, width);
-            cx.context.set_operand(operand, Some(extended));
+        let kind = if sign {
+            crate::mir::ExtensionKind::Sign
+        } else {
+            crate::mir::ExtensionKind::Zero
+        };
+        // Both or neither: the operands keep one type. Simplification reads a constant at its
+        // source width, where the -64 of an i7 that has the carrier of a 32-bit comparison would be
+        // 64.
+        if ![a, b]
+            .iter()
+            .all(|&value| known_extended(cx.context, value, sign, width))
+        {
+            let block = cx.block_of(operation);
+            for operand in operands {
+                let value = matchers::operand_value(cx.context, operand);
+                let (context, scope) = cx.construction();
+                let value = extended(context, &scope, block, value, kind, width);
+                cx.context.set_operand(operand, Some(value));
+            }
         }
     }
     record.operation_bits = Some(i64::from(width));
@@ -299,11 +303,25 @@ fn masked_value(cx: Scx<'_, '_>, anchor: OperationId, value: ValueId) -> ValueId
         crate::isel::rewrite::builder::append_operation(cx.context, folded);
         return cx.context.add_result(folded, result_type);
     }
+    // `and i32 %x, 8` for `%value = and i4 %x, -8`, whose constant takes the mask in.
+    let mut value = value;
+    let mut low_bits = (BigInt::one() << source_bits) - 1;
+    if matchers::matches(cx.context, value, &[GenericOp::And]) {
+        let first = matchers::input_value(cx.context, value, 0);
+        let second = matchers::input_value(cx.context, value, 1);
+        for (source, other) in [(first, second), (second, first)] {
+            if let Some(constant) = matchers::int_constant(cx.context, other) {
+                low_bits &= constant;
+                value = source;
+                break;
+            }
+        }
+    }
     let mask = cx.context.add_operation(
         block,
         GenericOp::Iconst.id(),
         OperationProperties::new(GenericProps::IConst(crate::mir::generic::IConst {
-            value: (BigInt::one() << source_bits) - 1,
+            value: low_bits,
         })),
     );
     crate::isel::rewrite::builder::append_operation(cx.context, mask);
@@ -560,6 +578,11 @@ pub fn value_extension(context: &Context, value: ValueId) -> Option<crate::mir::
             ));
         }
     }
+    declared_extension(ty)
+}
+
+/// The extension that a carrier's type declares.
+pub fn declared_extension(ty: &Type) -> Option<crate::mir::Extension> {
     match ty {
         Type::Fixed(_, constraint) => constraint.extension,
         Type::Scalar { extension, .. } => *extension,
@@ -600,7 +623,20 @@ pub fn extend_before(
     if known_extended(context, value, sign, width) {
         return value;
     }
-    let op = if sign {
+    extended(context, scope, block, value, kind, width)
+}
+
+/// `value` extended by `kind` to `width` bits in `block`, as a value of that width also where the
+/// carrier has the bits already.
+fn extended(
+    context: &mut Context,
+    scope: &Construction<'_>,
+    block: BlockId,
+    value: ValueId,
+    kind: crate::mir::ExtensionKind,
+    width: u32,
+) -> ValueId {
+    let op = if kind == crate::mir::ExtensionKind::Sign {
         GenericOp::Sext
     } else {
         GenericOp::Zext

@@ -216,7 +216,13 @@ pub fn simplify(
     match &result {
         Some(Term::Value(value)) => {
             let found = &sx.mir.value(*value).ty;
-            if !is_register_value_type(found) || found != result_type {
+            if !is_register_value_type(found)
+                || found != result_type
+                || !keeps_extension(
+                    result_type,
+                    super::legalize::value_extension(sx.mir, *value),
+                )
+            {
                 return None;
             }
         }
@@ -225,10 +231,28 @@ pub fn simplify(
                 *constant.ty() == ty,
                 "simplified to a constant of another type"
             );
+            if let (Const::Int { value, .. }, LlvmType::Integer(bits)) = (&**constant, &ty)
+                && let Type::Scalar { bits: carrier, .. } = result_type.unconstrained()
+                && !keeps_extension(
+                    result_type,
+                    Some(crate::mir::constant_extension(value, *bits, *carrier)),
+                )
+            {
+                return None;
+            }
         }
         None => {}
     }
     result
+}
+
+/// Whether a value of `extension` holds what the type `declared` says of the carrier above the
+/// source bits (`isel/extensions.rs`). The rules see source types only, for which `and i32 %x, 15`
+/// of an `i32<i4>` is `%x`, where it is there to clear the bits above the four.
+fn keeps_extension(declared: &Type, extension: Option<crate::mir::Extension>) -> bool {
+    super::legalize::declared_extension(declared).is_none_or(|wanted| {
+        extension.is_some_and(|extension| extension.covers(wanted.kind, wanted.extent_bits))
+    })
 }
 
 /// Python's `RegisterValueType`: a type a data value of generic MIR may have.

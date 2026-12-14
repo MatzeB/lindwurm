@@ -248,9 +248,9 @@ fn operation_bits(c: &Context, operation: OperationId) -> Option<u32> {
 }
 
 /// Once scalar legalization has given an integer operation carriers, its operands and, with
-/// `result`, its result share one carrier at least as wide as the operation computes. True if a
-/// value has a carrier, which then replaces the type checks: legalization may have extended or
-/// masked an operand to the carrier, so the source types need not agree.
+/// `result`, its result share one carrier at least as wide as the operation computes, and one source
+/// width (`check_source_widths()`). True if a value has a carrier, which then replaces the type
+/// checks: an extended i1 counts as an integer of the carrier's width.
 fn widened(
     c: &Context,
     operation: OperationId,
@@ -283,8 +283,56 @@ fn widened(
                 .collect::<Vec<_>>()
                 .join(", ")
         ));
+    } else {
+        check_source_widths(c, operation, shape, errors);
     }
     true
+}
+
+/// The integers an operation combines in carriers have one source width nevertheless:
+/// simplification reads values at that width, and takes a constant -64 of an i7 for 64 beside an
+/// i32. Shift amounts are numbers of their own. The mask that clears the bits above a value's source
+/// width is a constant of the carrier: its result declares the zero extension.
+fn check_source_widths(
+    c: &Context,
+    operation: OperationId,
+    shape: &Shape,
+    errors: &mut Vec<String>,
+) {
+    let opcode = c.opcode(operation);
+    let result = &c.value(c.operation(operation).results()[0]).ty;
+    if opcode == GenericOp::And.id()
+        && is_carrier(result)
+        && crate::isel::legalize::declared_extension(result).is_some()
+    {
+        return;
+    }
+    let shifts = [GenericOp::Shl, GenericOp::Lshr, GenericOp::Ashr];
+    let operands = if shifts.iter().any(|shift| shift.id() == opcode) {
+        &shape.operands[..1]
+    } else {
+        &shape.operands[..]
+    };
+    let results = if opcode == GenericOp::Icmp.id() {
+        &[][..]
+    } else {
+        &shape.results[..]
+    };
+    let mut widths = operands.iter().chain(results).filter_map(|ty| match ty {
+        Some(LlvmType::Integer(bits)) => Some(*bits),
+        _ => None,
+    });
+    let Some(first) = widths.next() else {
+        return;
+    };
+    if widths.any(|bits| bits != first) {
+        let all = |types: &[Option<LlvmType>]| names(&types.iter().flatten().collect::<Vec<_>>());
+        errors.push(format!(
+            "Integers of different widths: {} -> {}",
+            all(&shape.operands),
+            all(&shape.results)
+        ));
+    }
 }
 
 fn check_binary(c: &Context, operation: OperationId, op: GenericOp, errors: &mut Vec<String>) {
