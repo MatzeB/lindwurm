@@ -22,6 +22,8 @@ from llvm_ir.constants import (
 )
 from llvm_ir.types import ArrayType, IntegerType, PointerType, StructType, typ_float
 from llvm_parse.parser import parse
+from mir.mimodule import MIModule
+from mir.mitarget import MITarget
 
 _I8, _I32 = IntegerType(8), IntegerType(32)
 _STRUCT = StructType((_I32, typ_float, PointerType(0), ArrayType(_I8, 2)))
@@ -64,7 +66,8 @@ define void @f(ptr %p) {
 """)
     )
     assert module is not None
-    function = llvm2mir(module.functions[0])
+    target = MITarget("x86_64-unknown-linux-gnu", "e-p:64:64")
+    function = llvm2mir(module.functions[0], module=MIModule(target, data=module))
     calls: list[Constant] = []
     monkeypatch.setattr(insert_extract_value, "_fields", calls.append)
     assert split_aggregates(function)
