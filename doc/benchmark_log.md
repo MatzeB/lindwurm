@@ -47,6 +47,49 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-14 20:24 UTC — Vector block arguments in xmm16 to xmm31
+
+Block arguments take the EVEX classes under AVX-512VL. Base is main
+`88b85c8cd`, the change the three commits up to `1d31101e8` (before their
+rebase onto main). LLVM 23.1, plain.
+
+Cycles on Zen 5 (Ryzen 9 9950X, CPU 2) of single fbgemm Autovec embedding
+kernels, called by a driver with 32 bags of 100 rows; 7 interleaved runs,
+medians, spread of each at most 1.8%. These were built from `3b106c621` and
+`a8f78eb14`, an earlier base and state of the change; the final code of the
+change for these kernels is the same as its state rebased onto `88b85c8cd`,
+and the instruction savings there are the same.
+
+| Kernel (input, width) | Cycles, change/base | llc/base | Instructions |
+| --- | ---: | ---: | ---: |
+| fp16, 124, weighted | 0.776 | 0.868 | -19.8% |
+| float, 124, weighted | 0.773 | 0.761 | -24.7% |
+| bf16, 124 | 0.907 | 0.891 | -12.6% |
+| u8, 320, weighted | 0.992 | 0.954 | -1.7% |
+
+A second window at four code positions gave 0.807 and 0.777 for the first
+two. Of the 60 kernels of the sample these four have fewer vector stack
+accesses in their loops, and none has more stack accesses.
+
+Executed instructions (DynamoRIO) and code bytes of folly, imagecodecs, zstd
+and the default set, 157 workloads each for skylake-avx512 and znver5:
+
+| Workload | skylake-avx512 | znver5 |
+| --- | ---: | ---: |
+| Linpack/linpack-pc, instructions | -1.80% | 0.00% |
+| Misc/revertBits, instructions | -0.30% | -0.72% |
+| Misc-C++/Large/sphereflake, instructions | -0.21% | -0.21% |
+| Misc-C++/Large/sphereflake, stack accesses | -9.93% | -9.93% |
+| SmallPT/smallpt, instructions | +0.02% | +0.02% |
+| Misc-C++/Large/ray, instructions | +0.01% | +0.01% |
+
+All others are within 0.03%. The two small losses are a copy each in a loop,
+where a join's value now has another register than one of its edges. Code
+bytes per suite change by -0.020% to +0.012%. Single programs grow with the
+EVEX prefix of registers above 15, sphereflake by 2.5% and 2.6%, nussinov by
+1.1% and puzzle by 1.0% on skylake-avx512; revertBits shrinks by 1.7% and
+6.1%. Skylake cycles were not measured.
+
 ## 2026-12-14 15:55 UTC — Repeated stores and vector constant broadcasts
 
 Zen 5 (Ryzen 9 9950X), CPU 2, LLVM 23.1, native/plain. The timed revisions
