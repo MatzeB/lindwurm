@@ -1428,7 +1428,7 @@ impl Selector<'_> {
 
     /// The vector that `value` is a bitcast of lane by lane, as of floats to integers. One that
     /// regroups the lanes, as of `<8 x i32>` to `<4 x i64>`, has the signs of some of them only.
-    fn cast_lanes(&self, value: ValueId) -> Option<ValueId> {
+    pub(super) fn cast_lanes(&self, value: ValueId) -> Option<ValueId> {
         if !matchers::matches(self.cx, value, &[GenericOp::Bitcast]) {
             return None;
         }

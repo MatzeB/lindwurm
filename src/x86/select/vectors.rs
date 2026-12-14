@@ -583,6 +583,83 @@ impl Selector<'_> {
         self.vector_binary(block, XORPSrr, value, flip)
     }
 
+    /// Whether no lane of integer vector `value` has its sign bit set, also the bits of an
+    /// `llvm.fabs`.
+    fn sign_bits_clear(&self, value: ValueId) -> bool {
+        let known = crate::isel::generic_analysis::known_bits::value_known_bits(
+            self.cx,
+            Some(self.source),
+            value,
+            0,
+        );
+        if known.is_some_and(|known| known.zero.bit(u64::from(known.bits) - 1)) {
+            return true;
+        }
+        let Some(source) = self.cast_lanes(value) else {
+            return false;
+        };
+        matchers::matches(self.cx, source, &[GenericOp::BuiltinCall])
+            && matchers::defining_op(self.cx, source)
+                .and_then(|call| matchers::callee_name(self.cx, call))
+                .is_some_and(|name| name.starts_with("llvm.fabs."))
+    }
+
+    /// An unsigned compare as `x == min(x, y)` for `x <= y` and `x == max(x, y)` for `x >= y`,
+    /// where one instruction takes the minimum: two instructions and one constant at most, where
+    /// a signed compare of lanes with flipped sign bits takes a constant for the flip too, and
+    /// `<=` one more instruction for the negation. A strict compare with a constant is one that
+    /// is not strict with the next constant, as LLVM's `LowerVSETCC()` makes it, or equality
+    /// where that is the last one.
+    fn compare_by_minimum(
+        &mut self,
+        block: crate::ir::BlockId,
+        predicate: Predicate,
+        a: ValueId,
+        mut b: ValueId,
+        width: u32,
+    ) -> Result<Option<ValueId>> {
+        let (minimum, maximum, equal) = match width {
+            8 => (PMINUBrr, PMAXUBrr, PCMPEQBrr),
+            16 => (PMINUWrr, PMAXUWrr, PCMPEQWrr),
+            32 => (PMINUDrr, PMAXUDrr, PCMPEQDrr),
+            _ => return Ok(None),
+        };
+        if width != 8 && !self.policy.features.contains(FeatureSSE41) {
+            return Ok(None);
+        }
+        let less = matches!(predicate, Predicate::Ult | Predicate::Ule);
+        if matches!(predicate, Predicate::Ult | Predicate::Ugt) {
+            if !matchers::matches(self.cx, b, &[GenericOp::Constant])
+                || matchers::is_zeroinitializer(self.cx, b)
+            {
+                return Ok(None);
+            }
+            let Some(lanes) = matchers::int_lanes(self.cx, b) else {
+                return Ok(None);
+            };
+            let greatest = (1u128 << width) - 1;
+            let last = if less { 0 } else { greatest };
+            let mut bounds = Vec::with_capacity(lanes.len());
+            for lane in lanes {
+                let matchers::IntLane::Value(value) = lane else {
+                    return Ok(None);
+                };
+                if value == last {
+                    return Ok(None);
+                }
+                bounds.push(if less { value - 1 } else { value + 1 });
+            }
+            b = self.lane_constant(&bounds, width)?;
+            if bounds.iter().all(|&bound| bound == last) {
+                // Below 1, or above all but the greatest.
+                return self.vector_binary(block, equal, a, b).map(Some);
+            }
+        }
+        let bound = if less { minimum } else { maximum };
+        let bounded = self.vector_binary(block, bound, a, b)?;
+        self.vector_binary(block, equal, bounded, a).map(Some)
+    }
+
     fn float_compare(
         &mut self,
         block: crate::ir::BlockId,
@@ -682,8 +759,19 @@ impl Selector<'_> {
             predicate,
             Predicate::Ugt | Predicate::Uge | Predicate::Ult | Predicate::Ule
         ) {
-            a = self.flip_sign(block, a, width, count)?;
-            b = self.flip_sign(block, b, width, count)?;
+            let samesign = crate::mir::generic::Flags::keyword_bit("samesign").expect("samesign");
+            let same_sign = props.flags.contains(samesign)
+                || (self.sign_bits_clear(a) && self.sign_bits_clear(b));
+            if (!same_sign || matches!(predicate, Predicate::Uge | Predicate::Ule))
+                && let Some(mask) = self.compare_by_minimum(block, predicate, a, b, width)?
+            {
+                return Ok(mask);
+            }
+            // Lanes of the same sign have the same order signed and unsigned.
+            if !same_sign {
+                a = self.flip_sign(block, a, width, count)?;
+                b = self.flip_sign(block, b, width, count)?;
+            }
         }
         // Greater than, the swapped operands for less than; the others negate.
         let (swap, negate) = match predicate {
