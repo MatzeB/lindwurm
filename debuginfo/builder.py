@@ -4,8 +4,8 @@
 milestone 1 writes (doc/debug_info.md): a DIE per type node, made where it
 is first needed under its scope's DIE and kept, namespace and class scopes
 made on demand, subprograms (declarations inside their class, definitions
-with their code range and parameters) and global variables. A node's DIE is
-made once; attribute order is llc's.
+with their code range and parameters), template parameters and global
+variables. A node's DIE is made once; attribute order is llc's.
 
     builder = UnitBuilder(unit_node, version, files, target)
     builder.add_function(record)
@@ -18,8 +18,22 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from llvm_ir.globals import GlobalVariable
-from llvm_ir.metadata import MDInteger, MDKeyword, MDNode, MDSpecializedNode, Metadata
+from llvm_ir.constants import ConstantFP, ConstantInt
+from llvm_ir.float_format import float_type_bits
+from llvm_ir.globals import GlobalValue, GlobalVariable
+from llvm_ir.metadata import (
+    MDFieldString,
+    MDInteger,
+    MDKeyword,
+    MDNode,
+    MDSpecializedNode,
+    MDString,
+    MDTuple,
+    Metadata,
+    ValueAsMetadata,
+)
+from llvm_ir.types import IntegerType
+from llvm_ir.values import Value
 
 from .die import (
     Address,
@@ -83,6 +97,8 @@ _DEFAULT_TAGS = {
     "DIBasicType": "base_type",
     "DIStringType": "string_type",
     "DISubroutineType": "subroutine_type",
+    "DITemplateTypeParameter": "template_type_parameter",
+    "DITemplateValueParameter": "template_value_parameter",
 }
 
 
@@ -163,7 +179,10 @@ class UnitBuilder:
                 return False
             view = DI(node)
             if view.kind == "DICompositeType":
-                return _tag(node) != TAG["enumeration_type"]
+                if _tag(node) != TAG["enumeration_type"]:
+                    return True
+                node = view.node("baseType")
+                continue
             if view.kind == "DIDerivedType":
                 if _tag(node) in _UNSIZED_POINTERS:
                     return True
@@ -179,6 +198,23 @@ class UnitBuilder:
                 )
             return False
         return False
+
+    def _constant(self, die: Die, constant: Value, type_node: MDNode | None) -> None:
+        """`DW_AT_const_value` of an integer or floating-point constant of
+        the type `type_node`; nothing for any other value."""
+        if isinstance(constant, ConstantInt):
+            assert isinstance(constant.type, IntegerType)
+            unsigned = self._unsigned(type_node)
+            attribute = _constant_value(constant.value, unsigned, constant.type.bits)
+            die.add(AT["const_value"], attribute)
+        elif isinstance(constant, ConstantFP):
+            # Its encoding, as an unsigned integer.
+            bits = float_type_bits(constant.type)
+            die.add(AT["const_value"], _constant_value(constant.bits, True, bits))
+
+    def _linkage_name(self, die: Die, name: bytes) -> None:
+        """Without the `\\1` that keeps LLVM from mangling a name."""
+        self._string(die, "linkage_name", name.removeprefix(b"\1"))
 
     # ------------------------------------------------------------ scopes
 
@@ -254,9 +290,12 @@ class UnitBuilder:
             encoding = view.keyword("encoding")
             if encoding is not None:
                 die.add(AT["encoding"], Constant(ATE.number(encoding), "data1"))
-            size = view.integer("size") >> 3
-            if size:
-                die.add(AT["byte_size"], Constant(size))
+            size = (view.integer("size") + 7) >> 3
+            die.add(AT["byte_size"], Constant(size))
+            bits = view.integer("dataSize")
+            if bits and bits != 8 * size and die.tag == TAG["base_type"]:
+                # `_BitInt(13)` is in two bytes.
+                die.add(AT["bit_size"], Constant(bits))
         if "DIFlagBigEndian" in view.words("flags"):
             die.add(AT["endianity"], Constant(1, "data1"))
         elif "DIFlagLittleEndian" in view.words("flags"):
@@ -274,8 +313,11 @@ class UnitBuilder:
             die.add(AT["byte_size"], Constant(size))
         if die.tag == TAG["ptr_to_member_type"]:
             self._type(die, view.node("extraData"), "containing_type")
+        self._access(die, node)
         if "DIFlagFwdDecl" not in view.words("flags"):
             self._source_line(die, node)
+        if die.tag == TAG["template_alias"]:
+            self._template_parameters(die, view.operands("extraData"))
 
     def _subroutine_type(self, die: Die, node: MDNode) -> None:
         view = DI(node)
@@ -374,9 +416,8 @@ class UnitBuilder:
         if tag == TAG["array_type"]:
             if "DIFlagVector" in flags:
                 die.add(AT["GNU_vector"], Flag())
-                size = view.integer("size") >> 3
-                if size:
-                    die.add(AT["byte_size"], Constant(size))
+                if _is_padded_vector(view):
+                    die.add(AT["byte_size"], Constant(view.integer("size") >> 3))
             self._type(die, view.node("baseType"))
             for element in view.nodes("elements"):
                 if is_kind(element, "DISubrange"):
@@ -405,8 +446,12 @@ class UnitBuilder:
             TAG["union_type"],
             TAG["interface_type"],
         ):
+            if tag != TAG["interface_type"]:
+                self._template_parameters(die, view.operands("templateParams"))
             for element in view.nodes("elements"):
                 self._element(die, element)
+            if "DIFlagExportSymbols" in flags:
+                die.add(AT["export_symbols"], Flag())
             holder = view.node("vtableHolder")
             if holder is not None:
                 self._type(die, holder, "containing_type")
@@ -467,7 +512,16 @@ class UnitBuilder:
         flags = view.words("flags")
         bitfield = "DIFlagBitField" in flags
         offset = view.integer("offset")
-        if bitfield:
+        if tag == TAG["inheritance"] and "DIFlagVirtual" in flags:
+            # A virtual base has no fixed offset: `offset` is where, before
+            # the object's vtable address, the vtable has the base's.
+            read_offset = (
+                bytes([OP["dup"], OP["deref"], OP["constu"]])
+                + uleb128(offset)
+                + bytes([OP["minus"], OP["deref"], OP["plus"]])
+            )
+            die.add(AT["data_member_location"], Expression((read_offset,)))
+        elif bitfield:
             die.add(AT["bit_size"], Constant(view.integer("size")))
             die.add(AT["data_bit_offset"], Constant(offset))
         else:
@@ -500,8 +554,8 @@ class UnitBuilder:
         if "DIFlagArtificial" in view.words("flags"):
             die.add(AT["artificial"], Flag())
         constant = view.fields.get("extraData")
-        if isinstance(constant, MDInteger):
-            die.add(AT["const_value"], Constant(constant.value, "sdata"))
+        if isinstance(constant, ValueAsMetadata):
+            self._constant(die, constant.value, view.node("baseType"))
         align = view.integer("align") >> 3
         if align:
             die.add(AT["alignment"], Constant(align, "udata"))
@@ -556,9 +610,11 @@ class UnitBuilder:
                     die.add(AT["decl_file"], Constant(index))
             if view.integer("line") != declaration_view.integer("line"):
                 die.add(AT["decl_line"], Constant(view.integer("line")))
+        if "DISPFlagDefinition" not in view.words("spFlags"):
+            self._template_parameters(die, view.operands("templateParams"))
         linkage = view.string("linkageName")
         if linkage and linkage != declaration_linkage:
-            die.add(AT["linkage_name"], String(linkage))
+            self._linkage_name(die, linkage)
         if declaration is None or self.minimal:
             return False
         die.add(AT["specification"], Reference(self.subprogram_die(declaration)))
@@ -637,6 +693,8 @@ class UnitBuilder:
         self.ranges.append((function.begin, function.end, function.section))
         self._subprogram_attributes(die, node)
         if self.minimal:
+            if "DIFlagNameIsSimplified" in DI(node).words("flags"):
+                self._template_parameters(die, DI(node).operands("templateParams"))
             return
         parameters = []
         # A parameter optimized out has no record left, but stays in
@@ -660,6 +718,9 @@ class UnitBuilder:
         types = self._types(node)
         if len(types) > 1 and types[-1] is None:
             die.child(TAG["unspecified_parameters"])
+        # llc gives a definition its attributes, and these with them, after
+        # its scope's children.
+        self._template_parameters(die, DI(node).operands("templateParams"))
         # Types declared in the function: retainedNodes keeps them, and
         # their scope puts their DIEs under the subprogram's, as llc does.
         for retained in DI(node).nodes("retainedNodes"):
@@ -679,6 +740,54 @@ class UnitBuilder:
         self._type(die, view.node("type"))
         if "DIFlagArtificial" in view.words("flags"):
             die.add(AT["artificial"], Flag())
+
+    # ------------------------------------------------------------ templates
+
+    def _template_parameters(
+        self, die: Die, parameters: Sequence[Metadata | None]
+    ) -> None:
+        """llc's addTemplateParams(): a child of `die` for each template
+        parameter."""
+        for node in parameters:
+            if not isinstance(node, MDSpecializedNode) or node.kind not in (
+                "DITemplateTypeParameter",
+                "DITemplateValueParameter",
+            ):
+                continue
+            tag = _tag(node)
+            if tag is None:
+                continue
+            view = DI(node)
+            parameter = die.child(tag)
+            # Template template parameters and packs have no type.
+            if tag in (TAG["template_type_parameter"], TAG["template_value_parameter"]):
+                self._type(parameter, view.node("type"))
+            self._string(parameter, "name", view.string("name"))
+            if view.boolean("defaulted"):
+                parameter.add(AT["default_value"], Flag())
+            if node.kind == "DITemplateValueParameter":
+                self._template_value(parameter, view)
+
+    def _template_value(self, die: Die, view: DI) -> None:
+        """What a template value parameter stands for: a constant, the
+        address of a global, a template's name or a pack's parameters. One
+        optimized out (`poison`) has no value."""
+        value = view.fields.get("value")
+        if isinstance(value, ValueAsMetadata):
+            if isinstance(value.value, GlobalValue):
+                # The parameter is the address, not what is stored there.
+                address = AddressOperation(self.target.symbol(value.value.name))
+                stack_value = bytes([OP["stack_value"]])
+                die.add(AT["location"], Expression((address, stack_value)))
+            else:
+                self._constant(die, value.value, view.node("type"))
+        elif die.tag == TAG["GNU_template_template_param"]:
+            if isinstance(value, (MDFieldString, MDString)):
+                die.add(AT["GNU_template_name"], String(value.value))
+        elif die.tag == TAG["GNU_template_parameter_pack"] and isinstance(
+            value, MDTuple
+        ):
+            self._template_parameters(die, value.operands)
 
     # ------------------------------------------------------------ globals
 
@@ -711,10 +820,9 @@ class UnitBuilder:
         align = view.integer("align") >> 3
         if align:
             die.add(AT["alignment"], Constant(align, "udata"))
+        self._template_parameters(die, view.operands("templateParams"))
         self._global_location(die, locations)
-        linkage = view.string("linkageName")
-        if linkage:
-            die.add(AT["linkage_name"], String(linkage))
+        self._linkage_name(die, view.string("linkageName"))
 
     def _global_location(
         self,
@@ -752,9 +860,28 @@ class UnitBuilder:
             die.add(AT["location"], Expression(tuple(p for p in parts if p != b"")))
 
 
+def _is_padded_vector(vector: DI) -> bool:
+    """Whether a vector type is larger than its elements, as three floats in
+    16 bytes: only then does its size say anything."""
+    element = vector.node("baseType")
+    ranges = list(vector.nodes("elements"))
+    if element is None or not ranges or not is_kind(ranges[0], "DISubrange"):
+        return False
+    count = DI(ranges[0]).integer("count")
+    return vector.integer("size") != count * DI(element).integer("size")
+
+
 def _signed64(value: int) -> int:
     """The signed 64-bit number with the bits of `value`."""
     return (value + (1 << 63)) % (1 << 64) - (1 << 63)
+
+
+def _constant_value(value: int, unsigned: bool, bits: int) -> Constant | Block:
+    """An integer constant of `bits` bits, a block when wider than 64."""
+    value %= 1 << bits
+    if not unsigned and value >> (bits - 1):
+        value -= 1 << bits
+    return _enumerator_value(value, unsigned, bits)
 
 
 def _enumerator_value(value: int, unsigned: bool, bits: int) -> Constant | Block:
@@ -766,7 +893,10 @@ def _enumerator_value(value: int, unsigned: bool, bits: int) -> Constant | Block
         if unsigned:
             return Constant(value % (1 << 64), "udata")
         return Constant(_signed64(value), "sdata")
-    size = (max(bits, value.bit_length() + (not unsigned)) + 7) // 8
+    # A negative number needs as many bits as its complement, and the sign.
+    magnitude = value if value >= 0 else ~value
+    needed = magnitude.bit_length() + (not unsigned)
+    size = (max(bits, needed) + 7) // 8
     return Block((value % (1 << (8 * size))).to_bytes(size, "little"))
 
 
@@ -813,9 +943,22 @@ _SIMPLE_OPERATIONS = {
     "DW_OP_plus_uconst": "uleb",
     "DW_OP_constu": "uleb",
     "DW_OP_consts": "sleb",
+    "DW_OP_deref_size": "byte",
     "DW_OP_plus": None,
     "DW_OP_minus": None,
     "DW_OP_mul": None,
+    "DW_OP_div": None,
+    "DW_OP_mod": None,
+    "DW_OP_and": None,
+    "DW_OP_or": None,
+    "DW_OP_xor": None,
+    "DW_OP_shl": None,
+    "DW_OP_shr": None,
+    "DW_OP_shra": None,
+    "DW_OP_neg": None,
+    "DW_OP_not": None,
+    "DW_OP_dup": None,
+    "DW_OP_over": None,
     "DW_OP_deref": None,
     "DW_OP_stack_value": None,
 }
@@ -828,10 +971,15 @@ def _encode_operations(operations: list[tuple[str, int]]) -> bytes | None:
     for name, operand in operations:
         if name not in _SIMPLE_OPERATIONS:
             return None
+        if name == "DW_OP_constu" and operand < 32:
+            out.append(OP["lit0"] + operand)
+            continue
         out.append(OP.number(name))
         kind = _SIMPLE_OPERATIONS[name]
         if kind == "uleb":
             out += uleb128(operand)
         elif kind == "sleb":
             out += sleb128(operand)
+        elif kind == "byte":
+            out.append(operand)
     return bytes(out)

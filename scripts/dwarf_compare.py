@@ -79,9 +79,6 @@ _LATER_TAGS = frozenset(
         "label",
         "imported_declaration",
         "imported_module",
-        "template_type_parameter",
-        "template_value_parameter",
-        "GNU_template_parameter_pack",
     )
 )
 _LATER_ATTRIBUTES = frozenset(
@@ -116,6 +113,7 @@ _TYPE_TAGS = frozenset(
         "rvalue_reference_type",
         "structure_type",
         "subroutine_type",
+        "template_alias",
         "typedef",
         "union_type",
         "ptr_to_member_type",

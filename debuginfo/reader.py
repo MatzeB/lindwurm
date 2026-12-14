@@ -79,11 +79,13 @@ class Symbol:
 @dataclass(slots=True, frozen=True)
 class Target:
     """What a relocated address points to: a section and an offset in it,
-    and for TLS offsets the symbol."""
+    and for TLS offsets the symbol; for a symbol of another object no
+    section, the symbol and an offset from it."""
 
     section: str
     offset: int
     tls: str | None = None
+    external: str | None = None
 
 
 @dataclass(slots=True)
@@ -99,6 +101,9 @@ class ElfObject:
         """`f`, `f+4` or `.text+0x10` for an address."""
         if target.tls is not None:
             return f"{target.tls}@dtpoff"
+        if target.external is not None:
+            offset = f"{target.offset:+d}" if target.offset else ""
+            return f"{target.external}{offset}"
         candidates = [
             symbol
             for symbol in self.symbols
@@ -141,7 +146,12 @@ def read_object(data: bytes) -> ElfObject:
         end = data.index(b"\0", table_offset + offset)
         return data[table_offset + offset : end].decode("utf-8", "surrogateescape")
 
-    section_names = [name_at(names_offset, header[0]) for header in headers]
+    # Comdat sections share a name, such as `.data`: those after the first
+    # are told apart by their index.
+    section_names: list[str] = []
+    for index, header in enumerate(headers):
+        name = name_at(names_offset, header[0])
+        section_names.append(f"{name}#{index}" if name in section_names else name)
     obj = ElfObject()
     raw: dict[str, bytearray] = {}
     for name, header in zip(section_names, headers, strict=True):
@@ -200,7 +210,9 @@ def read_object(data: bytes) -> ElfObject:
                 raise DwarfError(
                     f"unexpected relocation type {kind} in {target_section}"
                 )
-            if symbol.section is not None and not symbol.section.startswith(".debug"):
+            if symbol.section is None:
+                places[place] = Target("", addend, external=symbol.name)
+            elif not symbol.section.startswith(".debug"):
                 places[place] = Target(symbol.section, value)
     obj.sections = {name: bytes(contents) for name, contents in raw.items()}
     return obj

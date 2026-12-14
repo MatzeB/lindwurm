@@ -1,0 +1,642 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --dwarf-dump
+// The classes of class_members.ll, captured after the transfer and read
+// back from the object GNU as makes (--dwarf-dump): the virtual base's
+// offset is read through the vtable, typedefs have their accessibility,
+// static members their constants in their type's signedness, and the
+// members of anonymous aggregates count as the class's own
+// (DW_AT_export_symbols). Only the padded vector has a size. The location of
+// the variable kept as a bool computes its value (DW_OP_deref_size).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@_ZL8switched = internal unnamed_addr global i1 false, align 4, !dbg !95
+declare dso_local noundef i32 @_ZNK7Derived3getEv(ptr nofree noundef nonnull readonly align 16 captures(none) dereferenceable(48)) local_unnamed_addr #0 align 2
+declare dso_local void @_Z12set_switchedv() local_unnamed_addr #1
+declare dso_local noundef range(i32 7, 1001) i32 @_Z12get_switchedv() local_unnamed_addr #2
+attributes #0 = { mustprogress nofree norecurse nosync nounwind willreturn memory(argmem: read) uwtable }
+attributes #1 = { mustprogress nofree norecurse nosync nounwind willreturn memory(write, argmem: none, inaccessiblemem: none, target_mem: none) uwtable }
+attributes #2 = { mustprogress nofree norecurse nosync nounwind willreturn memory(read, argmem: none, inaccessiblemem: none, target_mem: none) uwtable }
+!llvm.dbg.cu = !{!2}
+!0 = !DIGlobalVariableExpression(var: !1, expr: !DIExpression())
+!1 = distinct !DIGlobalVariable(name: "defined", linkageName: "_ZN7Derived7definedE", scope: !2, file: !3, line: 30, type: !23, isLocal: false, isDefinition: true, declaration: !26)
+!2 = distinct !DICompileUnit(language: DW_LANG_C_plus_plus_14, file: !3, producer: "clang", isOptimized: true, runtimeVersion: 0, emissionKind: FullDebug, globals: !4, splitDebugInlining: false, nameTableKind: None)
+!3 = !DIFile(filename: "class_members.cpp", directory: "/src", checksumkind: CSK_MD5, checksum: "bedf87e81025881b3287a3db2ef76b04")
+!4 = !{!0, !5, !12, !18, !21, !24}
+!5 = !DIGlobalVariableExpression(var: !6, expr: !DIExpression())
+!6 = distinct !DIGlobalVariable(name: "padded", scope: !2, file: !3, line: 34, type: !7, isLocal: false, isDefinition: true)
+!7 = !DIDerivedType(tag: DW_TAG_typedef, name: "float3", file: !3, line: 32, baseType: !8)
+!8 = !DICompositeType(tag: DW_TAG_array_type, baseType: !9, size: 128, flags: DIFlagVector, elements: !10)
+!9 = !DIBasicType(name: "float", size: 32, encoding: DW_ATE_float)
+!10 = !{!11}
+!11 = !DISubrange(count: 3)
+!12 = !DIGlobalVariableExpression(var: !13, expr: !DIExpression())
+!13 = distinct !DIGlobalVariable(name: "full", scope: !2, file: !3, line: 35, type: !14, isLocal: false, isDefinition: true)
+!14 = !DIDerivedType(tag: DW_TAG_typedef, name: "float4", file: !3, line: 33, baseType: !15)
+!15 = !DICompositeType(tag: DW_TAG_array_type, baseType: !9, size: 128, flags: DIFlagVector, elements: !16)
+!16 = !{!17}
+!17 = !DISubrange(count: 4)
+!18 = !DIGlobalVariableExpression(var: !19, expr: !DIExpression())
+!19 = distinct !DIGlobalVariable(name: "odd", scope: !2, file: !3, line: 36, type: !20, isLocal: false, isDefinition: true)
+!20 = !DIBasicType(name: "_BitInt(13)", size: 16, dataSize: 13, encoding: DW_ATE_signed)
+!21 = !DIGlobalVariableExpression(var: !22, expr: !DIExpression())
+!22 = distinct !DIGlobalVariable(name: "renamed", linkageName: "other_name", scope: !2, file: !3, line: 37, type: !23, isLocal: false, isDefinition: true)
+!23 = !DIBasicType(name: "int", size: 32, encoding: DW_ATE_signed)
+!24 = !DIGlobalVariableExpression(var: !25, expr: !DIExpression())
+!25 = distinct !DIGlobalVariable(name: "switched", linkageName: "_ZL8switched", scope: !2, file: !3, line: 38, type: !23, isLocal: true, isDefinition: true)
+!26 = !DIDerivedType(tag: DW_TAG_variable, name: "defined", scope: !27, file: !3, line: 12, baseType: !23, flags: DIFlagPublic | DIFlagStaticMember)
+!27 = distinct !DICompositeType(tag: DW_TAG_class_type, name: "Derived", file: !3, line: 3, size: 512, flags: DIFlagTypePassByReference | DIFlagNonTrivial, elements: !28, vtableHolder: !27, identifier: "_ZTS7Derived")
+!28 = !{!29, !42, !46, !47, !49, !52, !55, !58, !26, !61, !62, !65, !70, !75, !77, !78, !80, !83, !85, !91}
+!29 = !DIDerivedType(tag: DW_TAG_inheritance, scope: !27, baseType: !30, offset: 24, flags: DIFlagPublic | DIFlagVirtual, extraData: i32 0)
+!30 = distinct !DICompositeType(tag: DW_TAG_structure_type, name: "Base", file: !3, line: 1, size: 128, flags: DIFlagTypePassByReference | DIFlagNonTrivial, elements: !31, vtableHolder: !30, identifier: "_ZTS4Base")
+!31 = !{!32, !37, !38}
+!32 = !DIDerivedType(tag: DW_TAG_member, name: "_vptr$Base", scope: !3, file: !3, baseType: !33, size: 64, flags: DIFlagArtificial)
+!33 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !34, size: 64)
+!34 = !DIDerivedType(tag: DW_TAG_pointer_type, name: "__vtbl_ptr_type", baseType: !35, size: 64)
+!35 = !DISubroutineType(types: !36)
+!36 = !{!23}
+!37 = !DIDerivedType(tag: DW_TAG_member, name: "b", scope: !30, file: !3, line: 1, baseType: !23, size: 32, offset: 64)
+!38 = !DISubprogram(name: "~Base", linkageName: "_ZN4BaseD4Ev", scope: !30, file: !3, line: 1, type: !39, scopeLine: 1, containingType: !30, virtualIndex: 0, flags: DIFlagPrototyped, spFlags: DISPFlagVirtual | DISPFlagOptimized)
+!39 = !DISubroutineType(types: !40)
+!40 = !{null, !41}
+!41 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !30, size: 64, flags: DIFlagArtificial | DIFlagObjectPointer)
+!42 = !DIDerivedType(tag: DW_TAG_inheritance, scope: !27, baseType: !43, offset: 64, flags: DIFlagProtected, extraData: i32 0)
+!43 = distinct !DICompositeType(tag: DW_TAG_structure_type, name: "Other", file: !3, line: 2, size: 32, flags: DIFlagTypePassByValue, elements: !44, identifier: "_ZTS5Other")
+!44 = !{!45}
+!45 = !DIDerivedType(tag: DW_TAG_member, name: "o", scope: !43, file: !3, line: 2, baseType: !23, size: 32)
+!46 = !DIDerivedType(tag: DW_TAG_member, name: "_vptr$Derived", scope: !3, file: !3, baseType: !33, size: 64, flags: DIFlagArtificial)
+!47 = !DIDerivedType(tag: DW_TAG_variable, name: "answer", scope: !27, file: !3, line: 7, baseType: !48, flags: DIFlagPublic | DIFlagStaticMember, extraData: i32 42)
+!48 = !DIDerivedType(tag: DW_TAG_const_type, baseType: !23)
+!49 = !DIDerivedType(tag: DW_TAG_variable, name: "top", scope: !27, file: !3, line: 8, baseType: !50, flags: DIFlagPublic | DIFlagStaticMember, extraData: i8 -56)
+!50 = !DIDerivedType(tag: DW_TAG_const_type, baseType: !51)
+!51 = !DIBasicType(name: "unsigned char", size: 8, encoding: DW_ATE_unsigned_char)
+!52 = !DIDerivedType(tag: DW_TAG_variable, name: "yes", scope: !27, file: !3, line: 9, baseType: !53, flags: DIFlagPublic | DIFlagStaticMember, extraData: i1 true)
+!53 = !DIDerivedType(tag: DW_TAG_const_type, baseType: !54)
+!54 = !DIBasicType(name: "bool", size: 8, encoding: DW_ATE_boolean)
+!55 = !DIDerivedType(tag: DW_TAG_variable, name: "half", scope: !27, file: !3, line: 10, baseType: !56, flags: DIFlagPublic | DIFlagStaticMember, extraData: double 5.000000e-01)
+!56 = !DIDerivedType(tag: DW_TAG_const_type, baseType: !57)
+!57 = !DIBasicType(name: "double", size: 64, encoding: DW_ATE_float)
+!58 = !DIDerivedType(tag: DW_TAG_variable, name: "none", scope: !27, file: !3, line: 11, baseType: !59, flags: DIFlagPublic | DIFlagStaticMember, extraData: i64 -1)
+!59 = !DIDerivedType(tag: DW_TAG_const_type, baseType: !60)
+!60 = !DIBasicType(name: "unsigned long", size: 64, encoding: DW_ATE_unsigned)
+!61 = !DIDerivedType(tag: DW_TAG_member, name: "plain", scope: !27, file: !3, line: 13, baseType: !23, size: 32, offset: 96, flags: DIFlagPublic)
+!62 = !DIDerivedType(tag: DW_TAG_variable, name: "negative", scope: !27, file: !3, line: 16, baseType: !63, flags: DIFlagProtected | DIFlagStaticMember, extraData: i64 -3)
+!63 = !DIDerivedType(tag: DW_TAG_const_type, baseType: !64)
+!64 = !DIBasicType(name: "long", size: 64, encoding: DW_ATE_signed)
+!65 = !DIDerivedType(tag: DW_TAG_member, scope: !27, file: !3, line: 17, baseType: !66, size: 32, offset: 128, flags: DIFlagProtected)
+!66 = distinct !DICompositeType(tag: DW_TAG_union_type, scope: !27, file: !3, line: 17, size: 32, flags: DIFlagProtected | DIFlagExportSymbols | DIFlagTypePassByValue, elements: !67, identifier: "_ZTSN7DerivedUt_E")
+!67 = !{!68, !69}
+!68 = !DIDerivedType(tag: DW_TAG_member, name: "i", scope: !66, file: !3, line: 17, baseType: !23, size: 32)
+!69 = !DIDerivedType(tag: DW_TAG_member, name: "f", scope: !66, file: !3, line: 17, baseType: !9, size: 32)
+!70 = !DIDerivedType(tag: DW_TAG_member, scope: !27, file: !3, line: 18, baseType: !71, size: 16, offset: 160, flags: DIFlagProtected)
+!71 = distinct !DICompositeType(tag: DW_TAG_structure_type, scope: !27, file: !3, line: 18, size: 16, flags: DIFlagProtected | DIFlagExportSymbols | DIFlagTypePassByValue, elements: !72, identifier: "_ZTSN7DerivedUt0_E")
+!72 = !{!73}
+!73 = !DIDerivedType(tag: DW_TAG_member, name: "s", scope: !71, file: !3, line: 18, baseType: !74, size: 16)
+!74 = !DIBasicType(name: "short", size: 16, encoding: DW_ATE_signed)
+!75 = !DIDerivedType(tag: DW_TAG_member, name: "bits", scope: !27, file: !3, line: 19, baseType: !76, size: 3, offset: 176, flags: DIFlagProtected | DIFlagBitField, extraData: i64 176)
+!76 = !DIBasicType(name: "unsigned int", size: 32, encoding: DW_ATE_unsigned)
+!77 = !DIDerivedType(tag: DW_TAG_member, name: "more", scope: !27, file: !3, line: 20, baseType: !23, size: 7, offset: 179, flags: DIFlagProtected | DIFlagBitField, extraData: i64 176)
+!78 = !DIDerivedType(tag: DW_TAG_member, name: "hidden", scope: !27, file: !3, line: 23, baseType: !79, size: 16, offset: 192)
+!79 = !DIDerivedType(tag: DW_TAG_typedef, name: "private_type", scope: !27, file: !3, line: 22, baseType: !74)
+!80 = !DIDerivedType(tag: DW_TAG_member, name: "aligned", scope: !27, file: !3, line: 24, baseType: !81, size: 8, align: 128, offset: 256)
+!81 = !DIDerivedType(tag: DW_TAG_typedef, name: "protected_type", scope: !27, file: !3, line: 15, baseType: !82, flags: DIFlagProtected)
+!82 = !DIBasicType(name: "char", size: 8, encoding: DW_ATE_signed_char)
+!83 = !DIDerivedType(tag: DW_TAG_member, name: "wide", scope: !27, file: !3, line: 25, baseType: !84, size: 64, offset: 320)
+!84 = !DIDerivedType(tag: DW_TAG_typedef, name: "alias_type", scope: !27, file: !3, line: 6, baseType: !64, flags: DIFlagPublic)
+!85 = !DISubprogram(name: "get", linkageName: "_ZNK7Derived3getEv", scope: !27, file: !3, line: 27, type: !86, scopeLine: 27, flags: DIFlagPublic | DIFlagPrototyped, spFlags: DISPFlagOptimized)
+!86 = !DISubroutineType(types: !87)
+!87 = !{!88, !89}
+!88 = !DIDerivedType(tag: DW_TAG_typedef, name: "public_type", scope: !27, file: !3, line: 5, baseType: !23, flags: DIFlagPublic)
+!89 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !90, size: 64, flags: DIFlagArtificial | DIFlagObjectPointer)
+!90 = !DIDerivedType(tag: DW_TAG_const_type, baseType: !27)
+!91 = !DISubprogram(name: "~Derived", linkageName: "_ZN7DerivedD4Ev", scope: !27, file: !3, line: 28, type: !92, scopeLine: 28, containingType: !27, virtualIndex: 0, flags: DIFlagPublic | DIFlagPrototyped, spFlags: DISPFlagVirtual | DISPFlagOptimized)
+!92 = !DISubroutineType(types: !93)
+!93 = !{null, !94}
+!94 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !27, size: 64, flags: DIFlagArtificial | DIFlagObjectPointer)
+!95 = !DIGlobalVariableExpression(var: !25, expr: !DIExpression(DW_OP_deref_size, 1, DW_OP_constu, 993, DW_OP_mul, DW_OP_constu, 7, DW_OP_plus, DW_OP_stack_value))
+!108 = distinct !DISubprogram(name: "get", linkageName: "_ZNK7Derived3getEv", scope: !27, file: !3, line: 31, type: !86, scopeLine: 31, flags: DIFlagPrototyped | DIFlagAllCallsDescribed, spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: !2, declaration: !85, retainedNodes: !109, keyInstructions: true)
+!109 = !{!110}
+!110 = !DILocalVariable(name: "this", arg: 1, scope: !108, type: !111, flags: DIFlagArtificial | DIFlagObjectPointer)
+!111 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !90, size: 64)
+!llvm.module.flags = !{!96, !97, !98, !99, !100, !101}
+!llvm.ident = !{!102}
+!96 = !{i32 7, !"Dwarf Version", i32 5}
+!97 = !{i32 2, !"Debug Info Version", i32 3}
+!98 = !{i32 8, !"PIC Level", i32 2}
+!99 = !{i32 7, !"PIE Level", i32 2}
+!100 = !{i32 7, !"uwtable", i32 2}
+!101 = !{i32 7, !"debug-info-assignment-tracking", i1 true}
+!102 = !{!"clang"}
+}
+g = import generic
+func @_ZNK7Derived3getEv {
+  attributes nounwind uwtable
+  debug !108 variables [!110]
+  ^entry(%0:state, %1:llvm<ptr>):
+    %2:llvm<i64> = g.iconst [12]
+    %3:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %1, %2
+    %4:llvm<i32>, %5:state = g.load [align=4, tbaa=TBAATag(access=105, chain=(105, 106, 107), path=((116, 12), (105, 0), (106, 0), (107, 0)))] %3, %0
+    g.return
+    > ^exit %5, %4
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// _ZNK7Derived3getEv:
+// .Lfunc_begin0:
+// 	.file	0 "/src" "class_members.cpp" md5 0xbedf87e81025881b3287a3db2ef76b04
+// 	.loc	0 31 0
+// 	.cfi_startproc
+// 	movl	12(%rdi), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+data {
+!122 = distinct !DISubprogram(name: "set_switched", linkageName: "_Z12set_switchedv", scope: !3, file: !3, line: 39, type: !123, scopeLine: 39, flags: DIFlagPrototyped | DIFlagAllCallsDescribed, spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: !2, keyInstructions: true)
+!123 = !DISubroutineType(types: !124)
+!124 = !{null}
+}
+func @_Z12set_switchedv {
+  attributes nounwind uwtable
+  debug !122
+  ^entry(%0:state):
+    %1:llvm<i1> = g.iconst [1]
+    %_ZL8switched:llvm<ptr> = g.global [@_ZL8switched]
+    %2:state = g.store [align=4] %1, %_ZL8switched, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// _Z12set_switchedv:
+// .Lfunc_begin1:
+// 	.loc	0 39 0
+// 	.cfi_startproc
+// 	movb	$1, _ZL8switched(%rip)
+// 	retq
+// 	.cfi_endproc
+// ```
+data {
+!127 = distinct !DISubprogram(name: "get_switched", linkageName: "_Z12get_switchedv", scope: !3, file: !3, line: 40, type: !35, scopeLine: 40, flags: DIFlagPrototyped | DIFlagAllCallsDescribed, spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: !2, keyInstructions: true)
+}
+func @_Z12get_switchedv {
+  attributes nounwind uwtable
+  debug !127
+  ^entry(%0:state):
+    %_ZL8switched:llvm<ptr> = g.global [@_ZL8switched]
+    %1:llvm<i1>, %2:state = g.load [align=4] %_ZL8switched, %0
+    %3:llvm<i32> = g.iconst [1000]
+    %4:llvm<i32> = g.iconst [7]
+    %5:llvm<i32> = g.select %1, %3, %4
+    g.return
+    > ^exit %2, %5
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// _Z12get_switchedv:
+// .Lfunc_begin2:
+// 	.loc	0 40 0
+// 	.cfi_startproc
+// 	movzbl	_ZL8switched(%rip), %eax
+// 	testb	%al, %al
+// 	movl	$7, %eax
+// 	movl	$1000, %ecx
+// 	cmovnel	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+
+// ```postamble
+// unit DWARF 5, 8-byte addresses
+// line table files: "/src/class_members.cpp" md5
+// DW_TAG_compile_unit
+//   DW_AT_producer "clang (lindwurm 0.1.0)"
+//   DW_AT_language DW_LANG_C_plus_plus_14
+//   DW_AT_name "class_members.cpp"
+//   DW_AT_stmt_list <line table>
+//   DW_AT_comp_dir "/src"
+//   DW_AT_low_pc _ZNK7Derived3getEv
+//   DW_AT_high_pc end of _Z12get_switchedv
+//   DW_TAG_class_type
+//     DW_AT_containing_type -> DW_TAG_class_type "Derived"
+//     DW_AT_calling_convention DW_CC_pass_by_reference
+//     DW_AT_name "Derived"
+//     DW_AT_byte_size 64
+//     DW_AT_decl_file "/src/class_members.cpp"
+//     DW_AT_decl_line 3
+//     DW_TAG_inheritance
+//       DW_AT_type -> DW_TAG_structure_type "Base"
+//       DW_AT_data_member_location (DW_OP_dup, DW_OP_deref, DW_OP_constu 24, DW_OP_minus, DW_OP_deref, DW_OP_plus)
+//       DW_AT_accessibility DW_ACCESS_public
+//       DW_AT_virtuality DW_VIRTUALITY_virtual
+//     DW_TAG_inheritance
+//       DW_AT_type -> DW_TAG_structure_type "Other"
+//       DW_AT_data_member_location 8
+//       DW_AT_accessibility DW_ACCESS_protected
+//     DW_TAG_member
+//       DW_AT_name "_vptr$Derived"
+//       DW_AT_type -> DW_TAG_pointer_type -> DW_TAG_pointer_type "__vtbl_ptr_type"
+//       DW_AT_data_member_location 0
+//       DW_AT_artificial true
+//     DW_TAG_variable
+//       DW_AT_name "answer"
+//       DW_AT_type -> DW_TAG_const_type -> DW_TAG_base_type "int"
+//       DW_AT_decl_file "/src/class_members.cpp"
+//       DW_AT_decl_line 7
+//       DW_AT_external true
+//       DW_AT_declaration true
+//       DW_AT_accessibility DW_ACCESS_public
+//       DW_AT_const_value 42
+//     DW_TAG_variable
+//       DW_AT_name "top"
+//       DW_AT_type -> DW_TAG_const_type -> DW_TAG_base_type "unsigned char"
+//       DW_AT_decl_file "/src/class_members.cpp"
+//       DW_AT_decl_line 8
+//       DW_AT_external true
+//       DW_AT_declaration true
+//       DW_AT_accessibility DW_ACCESS_public
+//       DW_AT_const_value 200
+//     DW_TAG_variable
+//       DW_AT_name "yes"
+//       DW_AT_type -> DW_TAG_const_type -> DW_TAG_base_type "bool"
+//       DW_AT_decl_file "/src/class_members.cpp"
+//       DW_AT_decl_line 9
+//       DW_AT_external true
+//       DW_AT_declaration true
+//       DW_AT_accessibility DW_ACCESS_public
+//       DW_AT_const_value 1
+//     DW_TAG_variable
+//       DW_AT_name "half"
+//       DW_AT_type -> DW_TAG_const_type -> DW_TAG_base_type "double"
+//       DW_AT_decl_file "/src/class_members.cpp"
+//       DW_AT_decl_line 10
+//       DW_AT_external true
+//       DW_AT_declaration true
+//       DW_AT_accessibility DW_ACCESS_public
+//       DW_AT_const_value 4602678819172646912
+//     DW_TAG_variable
+//       DW_AT_name "none"
+//       DW_AT_type -> DW_TAG_const_type -> DW_TAG_base_type "unsigned long"
+//       DW_AT_decl_file "/src/class_members.cpp"
+//       DW_AT_decl_line 11
+//       DW_AT_external true
+//       DW_AT_declaration true
+//       DW_AT_accessibility DW_ACCESS_public
+//       DW_AT_const_value 18446744073709551615
+//     DW_TAG_variable
+//       DW_AT_name "defined"
+//       DW_AT_type -> DW_TAG_base_type "int"
+//       DW_AT_decl_file "/src/class_members.cpp"
+//       DW_AT_decl_line 12
+//       DW_AT_external true
+//       DW_AT_declaration true
+//       DW_AT_accessibility DW_ACCESS_public
+//     DW_TAG_member
+//       DW_AT_name "plain"
+//       DW_AT_type -> DW_TAG_base_type "int"
+//       DW_AT_decl_file "/src/class_members.cpp"
+//       DW_AT_decl_line 13
+//       DW_AT_data_member_location 12
+//       DW_AT_accessibility DW_ACCESS_public
+//     DW_TAG_variable
+//       DW_AT_name "negative"
+//       DW_AT_type -> DW_TAG_const_type -> DW_TAG_base_type "long"
+//       DW_AT_decl_file "/src/class_members.cpp"
+//       DW_AT_decl_line 16
+//       DW_AT_external true
+//       DW_AT_declaration true
+//       DW_AT_accessibility DW_ACCESS_protected
+//       DW_AT_const_value -3
+//     DW_TAG_member
+//       DW_AT_type -> DW_TAG_union_type
+//       DW_AT_decl_file "/src/class_members.cpp"
+//       DW_AT_decl_line 17
+//       DW_AT_data_member_location 16
+//       DW_AT_accessibility DW_ACCESS_protected
+//     DW_TAG_union_type
+//       DW_AT_export_symbols true
+//       DW_AT_calling_convention DW_CC_pass_by_value
+//       DW_AT_byte_size 4
+//       DW_AT_accessibility DW_ACCESS_protected
+//       DW_AT_decl_file "/src/class_members.cpp"
+//       DW_AT_decl_line 17
+//       DW_TAG_member
+//         DW_AT_name "i"
+//         DW_AT_type -> DW_TAG_base_type "int"
+//         DW_AT_decl_file "/src/class_members.cpp"
+//         DW_AT_decl_line 17
+//         DW_AT_data_member_location 0
+//       DW_TAG_member
+//         DW_AT_name "f"
+//         DW_AT_type -> DW_TAG_base_type "float"
+//         DW_AT_decl_file "/src/class_members.cpp"
+//         DW_AT_decl_line 17
+//         DW_AT_data_member_location 0
+//     DW_TAG_member
+//       DW_AT_type -> DW_TAG_structure_type
+//       DW_AT_decl_file "/src/class_members.cpp"
+//       DW_AT_decl_line 18
+//       DW_AT_data_member_location 20
+//       DW_AT_accessibility DW_ACCESS_protected
+//     DW_TAG_structure_type
+//       DW_AT_export_symbols true
+//       DW_AT_calling_convention DW_CC_pass_by_value
+//       DW_AT_byte_size 2
+//       DW_AT_accessibility DW_ACCESS_protected
+//       DW_AT_decl_file "/src/class_members.cpp"
+//       DW_AT_decl_line 18
+//       DW_TAG_member
+//         DW_AT_name "s"
+//         DW_AT_type -> DW_TAG_base_type "short"
+//         DW_AT_decl_file "/src/class_members.cpp"
+//         DW_AT_decl_line 18
+//         DW_AT_data_member_location 0
+//     DW_TAG_member
+//       DW_AT_name "bits"
+//       DW_AT_type -> DW_TAG_base_type "unsigned int"
+//       DW_AT_decl_file "/src/class_members.cpp"
+//       DW_AT_decl_line 19
+//       DW_AT_bit_size 3
+//       DW_AT_data_bit_offset 176
+//       DW_AT_accessibility DW_ACCESS_protected
+//     DW_TAG_member
+//       DW_AT_name "more"
+//       DW_AT_type -> DW_TAG_base_type "int"
+//       DW_AT_decl_file "/src/class_members.cpp"
+//       DW_AT_decl_line 20
+//       DW_AT_bit_size 7
+//       DW_AT_data_bit_offset 179
+//       DW_AT_accessibility DW_ACCESS_protected
+//     DW_TAG_member
+//       DW_AT_name "hidden"
+//       DW_AT_type -> DW_TAG_typedef "private_type"
+//       DW_AT_decl_file "/src/class_members.cpp"
+//       DW_AT_decl_line 23
+//       DW_AT_data_member_location 24
+//     DW_TAG_typedef
+//       DW_AT_type -> DW_TAG_base_type "short"
+//       DW_AT_name "private_type"
+//       DW_AT_decl_file "/src/class_members.cpp"
+//       DW_AT_decl_line 22
+//     DW_TAG_member
+//       DW_AT_name "aligned"
+//       DW_AT_type -> DW_TAG_typedef "protected_type"
+//       DW_AT_decl_file "/src/class_members.cpp"
+//       DW_AT_decl_line 24
+//       DW_AT_alignment 16
+//       DW_AT_data_member_location 32
+//     DW_TAG_typedef
+//       DW_AT_type -> DW_TAG_base_type "char"
+//       DW_AT_name "protected_type"
+//       DW_AT_accessibility DW_ACCESS_protected
+//       DW_AT_decl_file "/src/class_members.cpp"
+//       DW_AT_decl_line 15
+//     DW_TAG_member
+//       DW_AT_name "wide"
+//       DW_AT_type -> DW_TAG_typedef "alias_type"
+//       DW_AT_decl_file "/src/class_members.cpp"
+//       DW_AT_decl_line 25
+//       DW_AT_data_member_location 40
+//     DW_TAG_typedef
+//       DW_AT_type -> DW_TAG_base_type "long"
+//       DW_AT_name "alias_type"
+//       DW_AT_accessibility DW_ACCESS_public
+//       DW_AT_decl_file "/src/class_members.cpp"
+//       DW_AT_decl_line 6
+//     DW_TAG_subprogram
+//       DW_AT_linkage_name "_ZNK7Derived3getEv"
+//       DW_AT_name "get"
+//       DW_AT_decl_file "/src/class_members.cpp"
+//       DW_AT_decl_line 27
+//       DW_AT_type -> DW_TAG_typedef "public_type"
+//       DW_AT_declaration true
+//       DW_AT_external true
+//       DW_AT_accessibility DW_ACCESS_public
+//       DW_TAG_formal_parameter
+//         DW_AT_type -> DW_TAG_pointer_type -> DW_TAG_const_type -> DW_TAG_class_type "Derived"
+//         DW_AT_artificial true
+//     DW_TAG_typedef
+//       DW_AT_type -> DW_TAG_base_type "int"
+//       DW_AT_name "public_type"
+//       DW_AT_accessibility DW_ACCESS_public
+//       DW_AT_decl_file "/src/class_members.cpp"
+//       DW_AT_decl_line 5
+//     DW_TAG_subprogram
+//       DW_AT_linkage_name "_ZN7DerivedD4Ev"
+//       DW_AT_name "~Derived"
+//       DW_AT_decl_file "/src/class_members.cpp"
+//       DW_AT_decl_line 28
+//       DW_AT_virtuality DW_VIRTUALITY_virtual
+//       DW_AT_vtable_elem_location (DW_OP_constu 0)
+//       DW_AT_containing_type -> DW_TAG_class_type "Derived"
+//       DW_AT_declaration true
+//       DW_AT_external true
+//       DW_AT_accessibility DW_ACCESS_public
+//       DW_TAG_formal_parameter
+//         DW_AT_type -> DW_TAG_pointer_type -> DW_TAG_class_type "Derived"
+//         DW_AT_artificial true
+//   DW_TAG_structure_type
+//     DW_AT_containing_type -> DW_TAG_structure_type "Base"
+//     DW_AT_calling_convention DW_CC_pass_by_reference
+//     DW_AT_name "Base"
+//     DW_AT_byte_size 16
+//     DW_AT_decl_file "/src/class_members.cpp"
+//     DW_AT_decl_line 1
+//     DW_TAG_member
+//       DW_AT_name "_vptr$Base"
+//       DW_AT_type -> DW_TAG_pointer_type -> DW_TAG_pointer_type "__vtbl_ptr_type"
+//       DW_AT_data_member_location 0
+//       DW_AT_artificial true
+//     DW_TAG_member
+//       DW_AT_name "b"
+//       DW_AT_type -> DW_TAG_base_type "int"
+//       DW_AT_decl_file "/src/class_members.cpp"
+//       DW_AT_decl_line 1
+//       DW_AT_data_member_location 8
+//     DW_TAG_subprogram
+//       DW_AT_linkage_name "_ZN4BaseD4Ev"
+//       DW_AT_name "~Base"
+//       DW_AT_decl_file "/src/class_members.cpp"
+//       DW_AT_decl_line 1
+//       DW_AT_virtuality DW_VIRTUALITY_virtual
+//       DW_AT_vtable_elem_location (DW_OP_constu 0)
+//       DW_AT_containing_type -> DW_TAG_structure_type "Base"
+//       DW_AT_declaration true
+//       DW_AT_external true
+//       DW_TAG_formal_parameter
+//         DW_AT_type -> DW_TAG_pointer_type -> DW_TAG_structure_type "Base"
+//         DW_AT_artificial true
+//   DW_TAG_pointer_type
+//     DW_AT_type -> DW_TAG_pointer_type "__vtbl_ptr_type"
+//   DW_TAG_pointer_type
+//     DW_AT_type -> DW_TAG_subroutine_type -> DW_TAG_base_type "int"
+//     DW_AT_name "__vtbl_ptr_type"
+//   DW_TAG_subroutine_type
+//     DW_AT_type -> DW_TAG_base_type "int"
+//   DW_TAG_base_type
+//     DW_AT_name "int"
+//     DW_AT_encoding DW_ATE_signed
+//     DW_AT_byte_size 4
+//   DW_TAG_pointer_type
+//     DW_AT_type -> DW_TAG_structure_type "Base"
+//   DW_TAG_structure_type
+//     DW_AT_calling_convention DW_CC_pass_by_value
+//     DW_AT_name "Other"
+//     DW_AT_byte_size 4
+//     DW_AT_decl_file "/src/class_members.cpp"
+//     DW_AT_decl_line 2
+//     DW_TAG_member
+//       DW_AT_name "o"
+//       DW_AT_type -> DW_TAG_base_type "int"
+//       DW_AT_decl_file "/src/class_members.cpp"
+//       DW_AT_decl_line 2
+//       DW_AT_data_member_location 0
+//   DW_TAG_const_type
+//     DW_AT_type -> DW_TAG_base_type "int"
+//   DW_TAG_const_type
+//     DW_AT_type -> DW_TAG_base_type "unsigned char"
+//   DW_TAG_base_type
+//     DW_AT_name "unsigned char"
+//     DW_AT_encoding DW_ATE_unsigned_char
+//     DW_AT_byte_size 1
+//   DW_TAG_const_type
+//     DW_AT_type -> DW_TAG_base_type "bool"
+//   DW_TAG_base_type
+//     DW_AT_name "bool"
+//     DW_AT_encoding DW_ATE_boolean
+//     DW_AT_byte_size 1
+//   DW_TAG_const_type
+//     DW_AT_type -> DW_TAG_base_type "double"
+//   DW_TAG_base_type
+//     DW_AT_name "double"
+//     DW_AT_encoding DW_ATE_float
+//     DW_AT_byte_size 8
+//   DW_TAG_const_type
+//     DW_AT_type -> DW_TAG_base_type "unsigned long"
+//   DW_TAG_base_type
+//     DW_AT_name "unsigned long"
+//     DW_AT_encoding DW_ATE_unsigned
+//     DW_AT_byte_size 8
+//   DW_TAG_const_type
+//     DW_AT_type -> DW_TAG_base_type "long"
+//   DW_TAG_base_type
+//     DW_AT_name "long"
+//     DW_AT_encoding DW_ATE_signed
+//     DW_AT_byte_size 8
+//   DW_TAG_base_type
+//     DW_AT_name "float"
+//     DW_AT_encoding DW_ATE_float
+//     DW_AT_byte_size 4
+//   DW_TAG_base_type
+//     DW_AT_name "short"
+//     DW_AT_encoding DW_ATE_signed
+//     DW_AT_byte_size 2
+//   DW_TAG_base_type
+//     DW_AT_name "unsigned int"
+//     DW_AT_encoding DW_ATE_unsigned
+//     DW_AT_byte_size 4
+//   DW_TAG_base_type
+//     DW_AT_name "char"
+//     DW_AT_encoding DW_ATE_signed_char
+//     DW_AT_byte_size 1
+//   DW_TAG_pointer_type
+//     DW_AT_type -> DW_TAG_const_type -> DW_TAG_class_type "Derived"
+//   DW_TAG_const_type
+//     DW_AT_type -> DW_TAG_class_type "Derived"
+//   DW_TAG_pointer_type
+//     DW_AT_type -> DW_TAG_class_type "Derived"
+//   DW_TAG_subprogram
+//     DW_AT_low_pc _ZNK7Derived3getEv
+//     DW_AT_high_pc end of _ZNK7Derived3getEv
+//     DW_AT_object_pointer -> DW_TAG_formal_parameter "this"
+//     DW_AT_decl_line 31
+//     DW_AT_specification -> DW_TAG_subprogram "get"
+//     DW_TAG_formal_parameter
+//       DW_AT_name "this"
+//       DW_AT_type -> DW_TAG_pointer_type -> DW_TAG_const_type -> DW_TAG_class_type "Derived"
+//       DW_AT_artificial true
+//   DW_TAG_pointer_type
+//     DW_AT_type -> DW_TAG_const_type -> DW_TAG_class_type "Derived"
+//   DW_TAG_subprogram
+//     DW_AT_low_pc _Z12set_switchedv
+//     DW_AT_high_pc end of _Z12set_switchedv
+//     DW_AT_linkage_name "_Z12set_switchedv"
+//     DW_AT_name "set_switched"
+//     DW_AT_decl_file "/src/class_members.cpp"
+//     DW_AT_decl_line 39
+//     DW_AT_external true
+//   DW_TAG_subprogram
+//     DW_AT_low_pc _Z12get_switchedv
+//     DW_AT_high_pc end of _Z12get_switchedv
+//     DW_AT_linkage_name "_Z12get_switchedv"
+//     DW_AT_name "get_switched"
+//     DW_AT_decl_file "/src/class_members.cpp"
+//     DW_AT_decl_line 40
+//     DW_AT_type -> DW_TAG_base_type "int"
+//     DW_AT_external true
+//   DW_TAG_variable
+//     DW_AT_specification -> DW_TAG_variable "defined"
+//     DW_AT_linkage_name "_ZN7Derived7definedE"
+//   DW_TAG_variable
+//     DW_AT_name "padded"
+//     DW_AT_type -> DW_TAG_typedef "float3"
+//     DW_AT_external true
+//     DW_AT_decl_file "/src/class_members.cpp"
+//     DW_AT_decl_line 34
+//   DW_TAG_typedef
+//     DW_AT_type -> DW_TAG_array_type -> DW_TAG_base_type "float"
+//     DW_AT_name "float3"
+//     DW_AT_decl_file "/src/class_members.cpp"
+//     DW_AT_decl_line 32
+//   DW_TAG_array_type
+//     DW_AT_GNU_vector true
+//     DW_AT_byte_size 16
+//     DW_AT_type -> DW_TAG_base_type "float"
+//     DW_TAG_subrange_type
+//       DW_AT_type -> DW_TAG_base_type "__ARRAY_SIZE_TYPE__"
+//       DW_AT_count 3
+//   DW_TAG_base_type
+//     DW_AT_name "__ARRAY_SIZE_TYPE__"
+//     DW_AT_byte_size 8
+//     DW_AT_encoding DW_ATE_unsigned
+//   DW_TAG_variable
+//     DW_AT_name "full"
+//     DW_AT_type -> DW_TAG_typedef "float4"
+//     DW_AT_external true
+//     DW_AT_decl_file "/src/class_members.cpp"
+//     DW_AT_decl_line 35
+//   DW_TAG_typedef
+//     DW_AT_type -> DW_TAG_array_type -> DW_TAG_base_type "float"
+//     DW_AT_name "float4"
+//     DW_AT_decl_file "/src/class_members.cpp"
+//     DW_AT_decl_line 33
+//   DW_TAG_array_type
+//     DW_AT_GNU_vector true
+//     DW_AT_type -> DW_TAG_base_type "float"
+//     DW_TAG_subrange_type
+//       DW_AT_type -> DW_TAG_base_type "__ARRAY_SIZE_TYPE__"
+//       DW_AT_count 4
+//   DW_TAG_variable
+//     DW_AT_name "odd"
+//     DW_AT_type -> DW_TAG_base_type "_BitInt(13)"
+//     DW_AT_external true
+//     DW_AT_decl_file "/src/class_members.cpp"
+//     DW_AT_decl_line 36
+//   DW_TAG_base_type
+//     DW_AT_name "_BitInt(13)"
+//     DW_AT_encoding DW_ATE_signed
+//     DW_AT_byte_size 2
+//     DW_AT_bit_size 13
+//   DW_TAG_variable
+//     DW_AT_name "renamed"
+//     DW_AT_type -> DW_TAG_base_type "int"
+//     DW_AT_external true
+//     DW_AT_decl_file "/src/class_members.cpp"
+//     DW_AT_decl_line 37
+//     DW_AT_linkage_name "other_name"
+//   DW_TAG_variable
+//     DW_AT_name "switched"
+//     DW_AT_type -> DW_TAG_base_type "int"
+//     DW_AT_decl_file "/src/class_members.cpp"
+//     DW_AT_decl_line 38
+//     DW_AT_location (DW_OP_addr _ZL8switched, DW_OP_deref_size 1, DW_OP_constu 993, DW_OP_mul, DW_OP_lit7, DW_OP_plus, DW_OP_stack_value)
+//     DW_AT_linkage_name "_ZL8switched"
+// ```

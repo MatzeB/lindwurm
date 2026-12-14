@@ -264,7 +264,25 @@ are rejected as without split DWARF.
   `subrange_type` children (`DW_AT_count`, `DW_AT_lower_bound`, the
   `__ARRAY_SIZE_TYPE__` index type llc invents), `subroutine_type` with
   `formal_parameter` type children and `unspecified_parameters` for `...`,
-  `inheritance`, `DW_AT_type` omitted for void.
+  `inheritance`, `DW_AT_type` omitted for void. Typedefs and members have
+  `DW_AT_accessibility`, an anonymous aggregate whose members count as the
+  enclosing class's `DW_AT_export_symbols`, a static member the
+  `DW_AT_const_value` of its `extraData`. A virtual base has no fixed
+  offset: its `DW_AT_data_member_location` is an expression that reads the
+  offset from the vtable.
+- **Template parameters**: `templateParams` of types, subprograms and
+  variables and the `extraData` of a `template_alias` become
+  `DW_TAG_template_type_parameter` and `template_value_parameter`,
+  `GNU_template_template_param` (`DW_AT_GNU_template_name`) and
+  `GNU_template_parameter_pack`, whose children are its parameters;
+  `DW_AT_default_value` marks defaults. They come before a type's members
+  and a declaration's arguments, and after a definition's. A value is a
+  `DW_AT_const_value`, or for a global or function `DW_AT_location` with
+  its address as the value (`DW_OP_stack_value`). Tools read them: a
+  post-link step that looks for marker types finds its argument here.
+- **Constants** follow the signedness of their type, an enumeration's of
+  its underlying type; a floating-point constant is its encoding as an
+  unsigned number, one of more than 64 bits a block of its type's size.
 - **Scopes**: a node's DIE goes under its scope's DIE: the unit for a file
   scope, `DW_TAG_namespace` or the composite type otherwise.
 - **Subprograms**: `DW_AT_low_pc`, `DW_AT_high_pc`, `DW_AT_name`,
@@ -322,7 +340,7 @@ DIEs with the same attribute values, up to order, forms and offsets.
    (`DW_AT_inline`) for functions only inlined.
 5. **The rest llc writes**: `DW_TAG_call_site` (`DIFlagAllCallsDescribed`),
    `DW_AT_frame_base`, `.debug_frame` for functions without unwind tables,
-   `DW_TAG_imported_declaration`/`module`, template parameters, labels,
+   `DW_TAG_imported_declaration`/`module`, labels,
    `DW_AT_noreturn`, `DW_AT_calling_convention`, string offsets and the
    address table for unsplit version 5 units, Mach-O sections and
    compression. Split DWARF is done (above); its full unit gets lexical
@@ -362,7 +380,8 @@ Why a reader of our own and not `llvm-dwarfdump`:
   LLVM toolchain, which only the bench shell provides;
 - the printed form is ours to keep stable: no offsets, forms or
   abbreviation numbers; references print as the tag and name path of
-  what they point to; addresses as `symbol+offset` from the relocations,
+  what they point to; addresses as `symbol+offset` from the relocations
+  (of two comdat sections with one name the second is `NAME#INDEX`),
   a `high_pc` as `end of f`; `DW_AT_decl_file` as the file's path;
 - the same reader is the verifier's, and the differential check reads
   llc's objects with it: it handles the forms llc writes (`strx*`,
