@@ -519,13 +519,6 @@ pub fn legalize_x86_vectors(module: &mut Module, function: usize) -> Result<bool
     };
     cx.disambiguation = policy.disambiguation;
     let mut changed = promote_boundary_vectors(&mut cx, &policy)?;
-    changed |= apply_rewrites(
-        &rewrites_of(vec![
-            crate::x86::lower_generic::rule_split_volatile_aggregate_store(),
-        ]),
-        &mut cx,
-        false,
-    )?;
     // `half` and `bfloat` as their bits, before the vectors of them are legalized; a comparison's
     // extensions convert in a later scan.
     changed |= apply_rewrites(

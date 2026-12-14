@@ -14,7 +14,7 @@ use super::context::{
 };
 use super::icmp::{boolean, boolean_type};
 use super::poison::guaranteed_not_poison;
-use super::value_tracking::resolved;
+use super::value_tracking::resolved_in;
 use crate::mir::generic::GenericProps;
 use crate::mir::{GenericOp, LlvmType};
 use num_traits::{One, Zero};
@@ -64,8 +64,8 @@ fn indices_of(sx: &Sx<'_>, properties: Props) -> Option<Vec<i64>> {
     Some(record.indices.clone())
 }
 
-fn field_types(sx: &Sx<'_>, ty: &LlvmType) -> Option<Vec<LlvmType>> {
-    match resolved(sx, ty) {
+fn field_types(data: Option<&crate::llvm_ir::Module>, ty: &LlvmType) -> Option<Vec<LlvmType>> {
+    match resolved_in(data, ty) {
         LlvmType::Struct { fields, .. } => Some(fields),
         LlvmType::Array { count, element } => Some(vec![*element; count as usize]),
         _ => None,
@@ -74,7 +74,12 @@ fn field_types(sx: &Sx<'_>, ty: &LlvmType) -> Option<Vec<LlvmType>> {
 
 /// The fields of a constant struct or array.
 fn fields(sx: &Sx<'_>, constant: &C) -> Option<Vec<C>> {
-    let types = field_types(sx, constant.ty())?;
+    constant_fields(sx.data, constant)
+}
+
+/// [`fields`] of a constant of the module with `data`.
+pub fn constant_fields(data: Option<&crate::llvm_ir::Module>, constant: &C) -> Option<Vec<C>> {
+    let types = field_types(data, constant.ty())?;
     match &**constant {
         Const::Poison { .. } => Some(types.into_iter().map(Const::poison).collect()),
         Const::Undef { .. } => Some(types.into_iter().map(Const::undef).collect()),

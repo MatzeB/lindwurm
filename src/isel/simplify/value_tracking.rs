@@ -873,11 +873,16 @@ const STRIPPED: [GenericOp; 4] = [
 
 /// A named type as the struct it names.
 pub fn resolved(sx: &Sx<'_>, ty: &LlvmType) -> LlvmType {
+    resolved_in(sx.data, ty)
+}
+
+/// [`resolved`] with the types of `data`.
+pub fn resolved_in(data: Option<&crate::llvm_ir::Module>, ty: &LlvmType) -> LlvmType {
     match ty {
         LlvmType::Named(_) => {
             let body = ty.resolved().into_owned();
             if matches!(body, LlvmType::Named(_)) {
-                crate::mir::with_identified_types(sx.data, || ty.resolved().into_owned())
+                crate::mir::with_identified_types(data, || ty.resolved().into_owned())
             } else {
                 body
             }

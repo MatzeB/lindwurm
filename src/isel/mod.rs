@@ -1,5 +1,6 @@
 //! Instruction selection stages. `llvm2mir` transfers LLVM SSA into generic MIR.
 pub mod address_arguments;
+pub mod aggregates;
 pub mod alias_metadata;
 pub mod atomic_expand;
 pub mod block_arguments;

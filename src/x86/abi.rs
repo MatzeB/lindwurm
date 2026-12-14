@@ -14,6 +14,7 @@
 use crate::bytes::ByteStrExt;
 use crate::hash::HashMap;
 use crate::ir::{OperationId, ValueId};
+use crate::isel::aggregates::aggregate_leaves;
 use crate::isel::generic_build::Construction;
 use crate::isel::legalize::extend_before;
 use crate::isel::rewrite::matchers;
@@ -175,18 +176,6 @@ pub fn decide_calling_conv(
 }
 
 const GR_RETURNS: [&str; 3] = ["rax", "rdx", "rcx"];
-
-/// The scalars and vectors in a struct or array in memory order, those of members that are
-/// aggregates too; anything else is itself.
-pub fn aggregate_leaves(ty: &LlvmType) -> Vec<LlvmType> {
-    match &*ty.resolved() {
-        LlvmType::Struct { fields, .. } => fields.iter().flat_map(aggregate_leaves).collect(),
-        LlvmType::Array { count, element } => {
-            vec![aggregate_leaves(element); *count as usize].concat()
-        }
-        other => vec![other.clone()],
-    }
-}
 
 /// The scalars a struct or array argument or result passes as, one after the other, down to those in
 /// members that are aggregates; anything else is itself. An integer wider than 128 bits passes as the

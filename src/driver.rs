@@ -13,13 +13,14 @@ use crate::x86::registers::RegisterUnits;
 use crate::{llvm_parse, llvm_transform, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 49] = [
+pub const STAGES: [&str; 50] = [
     "isel.debug_records.detach_debug_records",
     "x86.stack_protector.x86_protect_stack",
     "x86.strength_reduction.x86_strength_reduce",
     "isel.llvm2mir.llvm2mir",
     "x86.isel.call_rewrites.x86_rewrite_libcalls",
     "isel.tail_returns.duplicate_returns_for_tail_calls",
+    "isel.aggregates.split_aggregates",
     "x86.isel.call_rewrites.x86_rewrite_memory_calls",
     "x86.isel.vector_legalize.legalize_x86_vectors",
     "isel.unread_loads.remove_unread_loads",
@@ -1696,6 +1697,21 @@ fn run_stage(
             } = module;
             let context = &mut contexts[function];
             crate::isel::cse::cse_constants(context, &functions[function]);
+        }
+        "isel.aggregates.split_aggregates" => {
+            let mir::Module {
+                contexts,
+                functions,
+                data,
+                target,
+                ..
+            } = module;
+            let context = &mut contexts[function];
+            let layout = crate::isel::rewrite::module_layout(target, data.as_ref());
+            let mut cx =
+                crate::isel::rewrite::RewriteContext::new(context, &functions[function], data, ())
+                    .with_layout(layout);
+            crate::isel::aggregates::split_aggregates(&mut cx, true).map_err(DriverError)?;
         }
         "x86.isel.call_rewrites.x86_rewrite_memory_calls" => {
             crate::x86::call_rewrites::x86_rewrite_memory_calls(module, function)
