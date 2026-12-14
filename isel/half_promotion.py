@@ -64,6 +64,12 @@ from isel.generic_ops import (
 from isel.half_bits import HALF_TYPES, from_float, to_float
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import declare_function, replace_pure
+from llvm_ir.constants import (
+    ConstantFP,
+    ConstantInt,
+    ConstantVector,
+    UndefValue,
+)
 from llvm_ir.float_format import FORMATS, convert
 from llvm_ir.types import (
     FunctionType,
@@ -176,8 +182,22 @@ def _promote_load(_ctx: RewriteContext, load: Operation) -> bool:
 
 def _promote_store(_ctx: RewriteContext, store: Operation) -> bool:
     value = store.operands[0].value
-    if g.value_type(value) not in HALF_TYPES:
+    typ = g.value_type(value)
+    if not _is_half(typ):
         return False
+    constant = g.payload(value)
+    if isinstance(constant, ConstantVector) and all(
+        isinstance(lane, (ConstantFP, UndefValue)) for lane in constant.operands
+    ):
+        lanes = [
+            ConstantInt(_I16, (lane.bits ^ 0x8000) - 0x8000)
+            if isinstance(lane, ConstantFP)
+            else type(lane)(_I16)
+            for lane in constant.operands
+        ]
+        bits = ConstantVector(VectorType(_I16, len(lanes)), lanes)
+        store.operands[0].set(build_constant(function_of(store.block), bits))
+        return True
     store.operands[0].set(bits_of(store.block, value))
     return True
 

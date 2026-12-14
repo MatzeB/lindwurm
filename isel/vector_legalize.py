@@ -1108,13 +1108,16 @@ def _load_part(
                 MIOperationProperties(),
             )
         else:
-            poison = _constant(anchor, PoisonValue(typ))
-            wide = _shuffle_of(
-                anchor,
-                loaded,
-                poison,
-                [*range(count), *[None] * (width - count)],
-            )
+            # Twice the lanes at a time: no target widens a part of a small
+            # register to a large one at once.
+            wide = loaded
+            while (now := _lanes_of(g.value_type(wide))) < width:
+                wide = _shuffle_of(
+                    anchor,
+                    wide,
+                    _constant(anchor, PoisonValue(g.value_type(wide))),
+                    [*range(count), *[None] * (min(2 * now, width) - count)],
+                )
             result = (
                 wide
                 if result is None
@@ -1123,8 +1126,9 @@ def _load_part(
                     result,
                     wide,
                     [
-                        width + i - first if first <= i < first + count else i
-                        for i in range(width)
+                        *range(first),
+                        *range(width, width + count),
+                        *[None] * (width - first - count),
                     ],
                 )
             )

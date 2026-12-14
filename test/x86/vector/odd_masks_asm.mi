@@ -165,10 +165,10 @@ func @slt_6xi16 {
 // slt_6xi16:
 // 	movsd	(%rsi), %xmm1
 // 	movss	8(%rsi), %xmm0
-// 	insertps	$32, %xmm0, %xmm1
+// 	punpcklqdq	%xmm0, %xmm1
 // 	movsd	(%rdi), %xmm2
 // 	movss	8(%rdi), %xmm0
-// 	insertps	$32, %xmm0, %xmm2
+// 	punpcklqdq	%xmm0, %xmm2
 // 	movaps	%xmm1, %xmm0
 // 	pcmpgtw	%xmm2, %xmm0
 // 	pblendvb	%xmm0, %xmm2, %xmm1
@@ -194,11 +194,11 @@ func @ugt_7xi16 {
 // ugt_7xi16:
 // 	movsd	(%rdi), %xmm1
 // 	movss	8(%rdi), %xmm0
-// 	insertps	$32, %xmm0, %xmm1
+// 	punpcklqdq	%xmm0, %xmm1
 // 	pinsrw	$6, 12(%rdi), %xmm1
 // 	movsd	(%rsi), %xmm2
 // 	movss	8(%rsi), %xmm0
-// 	insertps	$32, %xmm0, %xmm2
+// 	punpcklqdq	%xmm0, %xmm2
 // 	pinsrw	$6, 12(%rsi), %xmm2
 // 	movups	.Lconst.ugt_7xi16.v128.80008000800080008000800080008000(%rip), %xmm0
 // 	movaps	%xmm1, %xmm3
@@ -235,10 +235,10 @@ func @slt_12xi8 {
 // slt_12xi8:
 // 	vmovsd	(%rsi), %xmm0
 // 	vmovss	8(%rsi), %xmm1
-// 	vinsertps	$32, %xmm1, %xmm0, %xmm0
+// 	vpunpcklqdq	%xmm1, %xmm0, %xmm0
 // 	vmovsd	(%rdi), %xmm1
 // 	vmovss	8(%rdi), %xmm2
-// 	vinsertps	$32, %xmm2, %xmm1, %xmm1
+// 	vpunpcklqdq	%xmm2, %xmm1, %xmm1
 // 	vpcmpgtb	%xmm1, %xmm0, %xmm2
 // 	vpblendvb	%xmm2, %xmm1, %xmm0, %xmm0
 // 	vmovsd	%xmm0, (%rdx)
