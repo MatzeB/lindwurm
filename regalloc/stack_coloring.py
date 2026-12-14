@@ -26,9 +26,8 @@ class StackColor:
     objects: list[StackObject] = field(repr=False)
     size_bytes: int
     alignment: int
-    # The objects by number and those they conflict with, as bits.
+    # The objects by number, as bits.
     members: int = field(default=0, repr=False)
-    conflicts: int = field(default=0, repr=False)
 
 
 def _eligible(slot: StackObject, excluded: AbstractSet[StackObject]) -> bool:
@@ -77,24 +76,45 @@ def _live_out(numbers: dict[Value, int]) -> dict[Block, list[Value]]:
     return live_out
 
 
-def _define(
-    numbers: dict[Value, int],
-    conflicts: list[int],
-    live: dict[Value, None],
-    values: Iterable[Value],
-) -> None:
-    """Note the conflicts of `values`, defined together while `live` are, and
-    take them out of `live`."""
-    defined = [value for value in values if value in numbers]
-    if not defined:
-        return
-    together = 0
-    for value in (*live, *defined):
-        together |= 1 << numbers[value]
-    for value in defined:
-        # With the object's own bit, which nothing asks for.
-        conflicts[numbers[value]] |= together
-        live.pop(value, None)
+@dataclass(slots=True)
+class _Live:
+    """Contents versions live at a point, with their objects as bits."""
+
+    numbers: dict[Value, int]
+    values: set[Value] = field(default_factory=set)
+    # How many of the versions each object has.
+    counts: dict[int, int] = field(default_factory=dict)
+    objects: int = 0
+
+    def add(self, value: Value) -> None:
+        if value in self.values:
+            return
+        self.values.add(value)
+        number = self.numbers[value]
+        count = self.counts.get(number, 0)
+        self.counts[number] = count + 1
+        if not count:
+            self.objects |= 1 << number
+
+    def define(self, conflicts: list[int], values: Iterable[Value]) -> None:
+        """Note the conflicts of `values`, defined together here, and take
+        them out."""
+        numbers = self.numbers
+        defined = [value for value in values if value in numbers]
+        if not defined:
+            return
+        together = self.objects
+        for value in defined:
+            together |= 1 << numbers[value]
+        for value in defined:
+            # With the object's own bit, which nothing asks for.
+            number = numbers[value]
+            conflicts[number] |= together
+            if value in self.values:
+                self.values.remove(value)
+                self.counts[number] -= 1
+                if not self.counts[number]:
+                    self.objects ^= 1 << number
 
 
 def _conflicts(
@@ -107,14 +127,42 @@ def _conflicts(
     conflicts = [0] * count
     live_out = _live_out(numbers)
     for block in function.blocks:
-        live = dict.fromkeys(live_out.get(block, ()))
+        live = _Live(numbers)
+        for value in live_out.get(block, ()):
+            live.add(value)
         for operation in reversed(block.operations):
-            _define(numbers, conflicts, live, operation.results)
+            live.define(conflicts, operation.results)
             for operand in operation.operands:
                 if operand.value in numbers:
-                    live[operand.value] = None
-        _define(numbers, conflicts, live, block.arguments)
+                    live.add(operand.value)
+        live.define(conflicts, block.arguments)
     return conflicts
+
+
+# Per bit of a byte, whether it is set in each byte, as a binary digit.
+_BIT_DIGITS = [
+    bytes(ord("0") + (byte >> bit & 1) for byte in range(256)) for bit in range(8)
+]
+
+
+@dataclass(slots=True)
+class _Columns:
+    """The bits of `rows`, read by column: which rows have a given bit."""
+
+    rows: list[int]
+    width: int = field(init=False)
+    # The rows one after the other, the last one first.
+    data: bytes = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.width = (len(self.rows) + 7) // 8
+        self.data = b"".join(
+            row.to_bytes(self.width, "little") for row in reversed(self.rows)
+        )
+
+    def column(self, number: int) -> int:
+        digits = self.data[number >> 3 :: self.width].translate(_BIT_DIGITS[number & 7])
+        return int(digits, 2)
 
 
 def color_stack_objects(
@@ -162,20 +210,29 @@ def color_stack_objects(
         },
         len(candidates),
     )
-    colors: list[StackColor] = []
+    columns = _Columns(conflicts)
+    # The colors by the number of their first object, and those as bits: in
+    # the order the colors were made in.
+    colors: dict[int, StackColor] = {}
+    firsts = 0
     result: dict[StackObject, StackColor] = {}
     for number, slot in enumerate(candidates):
-        for color in colors:
-            if color.members & conflicts[number] or color.conflicts >> number & 1:
-                continue
-            color.objects.append(slot)
-            color.size_bytes = max(color.size_bytes, slot.size_bytes)
-            color.alignment = max(color.alignment, slot.alignment)
-            break
+        conflicting = conflicts[number]
+        if firsts & ~conflicting:
+            conflicting |= columns.column(number)
+        fitting = firsts & ~conflicting
+        while fitting:
+            first = fitting & -fitting
+            color = colors[first.bit_length() - 1]
+            if not color.members & conflicting:
+                color.objects.append(slot)
+                color.size_bytes = max(color.size_bytes, slot.size_bytes)
+                color.alignment = max(color.alignment, slot.alignment)
+                break
+            fitting ^= first
         else:
-            color = StackColor([slot], slot.size_bytes, slot.alignment)
-            colors.append(color)
+            color = colors[number] = StackColor([slot], slot.size_bytes, slot.alignment)
+            firsts |= 1 << number
         color.members |= 1 << number
-        color.conflicts |= conflicts[number]
         result[slot] = color
     return result
