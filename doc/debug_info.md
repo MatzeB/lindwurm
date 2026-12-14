@@ -159,7 +159,10 @@ the driver writes no debug information for Mach-O yet. Nothing in
   length, flags `DW_FORM_flag_present`, constants the smallest
   `DW_FORM_data1/2/4/8` (`DW_FORM_sdata` for negative enumerators and
   bounds), `DW_FORM_sec_offset` for `DW_AT_stmt_list`, `DW_FORM_exprloc`
-  for locations. These are valid in both versions. llc's version 5 uses
+  for locations. Assemblers take LEB128 operands of at most 64 bits, so
+  the enumerators of a wider type are `DW_FORM_block1` with the bytes of
+  the type's size, as clang writes them, and the writer refuses any other
+  constant that is wider. These are valid in both versions. llc's version 5 uses
   `DW_FORM_strx1`/`DW_FORM_addrx` with `.debug_str_offsets` and
   `.debug_addr`, which are smaller but need two more tables; that is an
   encoding difference, not a semantic one, and a later step.

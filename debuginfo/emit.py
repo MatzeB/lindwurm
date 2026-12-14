@@ -35,6 +35,7 @@ from typing import TextIO
 from .die import (
     Address,
     AddressOperation,
+    Block,
     Constant,
     ConstantOperation,
     Die,
@@ -55,6 +56,9 @@ _DIRECTIVES = {1: ".byte", 2: ".short", 4: ".long", 8: ".quad"}
 
 
 def _constant_form(value: Constant) -> str:
+    # Assemblers reject or cut off wider LEB128 operands.
+    if not -(1 << 63) <= value.value < (1 << 63 if value.form == "sdata" else 1 << 64):
+        raise ValueError(f"debug info constant wider than 64 bits: {value}")
     if value.form is not None:
         return value.form
     if value.value < 0:
@@ -113,6 +117,9 @@ class _Writer:
     def form(self, attribute: int, value: Value) -> str:
         if isinstance(value, Constant):
             return _constant_form(value)
+        if isinstance(value, Block):
+            assert len(value.value) < 1 << 8
+            return "block1"
         if isinstance(value, String):
             if not self.split:
                 return "strp"
@@ -149,6 +156,9 @@ class _Writer:
         if form == "sdata":
             assert isinstance(value, Constant)
             return len(sleb128(value.value))
+        if form == "block1":
+            assert isinstance(value, Block)
+            return 1 + len(value.value)
         if form in ("strp", "ref4", "sec_offset", "strx4"):
             return 4
         if form == "strx1":
@@ -263,6 +273,11 @@ class _Writer:
         elif form == "sdata":
             assert isinstance(value, Constant)
             self.line(f".sleb128\t{value.value}", name)
+        elif form == "block1":
+            assert isinstance(value, Block)
+            self.line(f".byte\t{len(value.value)}", name)
+            for byte in value.value:
+                self.line(f".byte\t{byte}")
         elif form == "strp":
             assert isinstance(value, String)
             label = self.string_label(value.value)

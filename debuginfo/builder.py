@@ -24,6 +24,7 @@ from llvm_ir.metadata import MDInteger, MDKeyword, MDNode, MDSpecializedNode, Me
 from .die import (
     Address,
     AddressOperation,
+    Block,
     Constant,
     ConstantOperation,
     Die,
@@ -394,12 +395,10 @@ class UnitBuilder:
                 element_view = DI(element)
                 enumerator.add(AT["name"], String(element_view.string("name")))
                 value = element_view.integer("value")
-                if unsigned:
-                    enumerator.add(
-                        AT["const_value"], Constant(value % (1 << 64), "udata")
-                    )
-                else:
-                    enumerator.add(AT["const_value"], Constant(value, "sdata"))
+                enumerator.add(
+                    AT["const_value"],
+                    _enumerator_value(value, unsigned, view.integer("size")),
+                )
         elif tag in (
             TAG["structure_type"],
             TAG["class_type"],
@@ -753,11 +752,30 @@ class UnitBuilder:
             die.add(AT["location"], Expression(tuple(p for p in parts if p != b"")))
 
 
+def _signed64(value: int) -> int:
+    """The signed 64-bit number with the bits of `value`."""
+    return (value + (1 << 63)) % (1 << 64) - (1 << 63)
+
+
+def _enumerator_value(value: int, unsigned: bool, bits: int) -> Constant | Block:
+    """`value` of an enumeration type of `bits` bits. All enumerators of a
+    type wider than 64 bits are blocks of the type's size, as clang writes
+    them. (llc, reading text, takes the width from the digits and drops the
+    bits of an incomplete last byte.)"""
+    if bits <= 64 and -(1 << 63) <= value < 1 << 64:
+        if unsigned:
+            return Constant(value % (1 << 64), "udata")
+        return Constant(_signed64(value), "sdata")
+    size = (max(bits, value.bit_length() + (not unsigned)) + 7) // 8
+    return Block((value % (1 << (8 * size))).to_bytes(size, "little"))
+
+
 def expression_operations(
     expression: MDNode | None,
 ) -> list[tuple[str, int]] | None:
     """The operations of a `DIExpression` as (DW_OP name, operand) pairs,
-    the operand 0 for those that take none; None when it is not one."""
+    the operand 0 for those that take none and signed for `DW_OP_consts`;
+    None when it is not one."""
     if expression is None:
         return []
     if not is_kind(expression, "DIExpression"):
@@ -771,7 +789,10 @@ def expression_operations(
                 result.append((pending, 0))
             pending = value.words[0]
         elif isinstance(value, MDInteger) and pending is not None:
-            result.append((pending, value.value))
+            # LLVM prints every operand as an unsigned 64-bit number.
+            signed = pending == "DW_OP_consts"
+            operand = _signed64(value.value) if signed else value.value
+            result.append((pending, operand))
             pending = None
         else:
             return None

@@ -10,7 +10,8 @@ value says what it is, not how it is encoded; the writer picks the form:
     variable.add(AT["type"], Reference(int_type))
 
 - `Constant`: an integer, data1 to data8 by size, or `udata`/`sdata` when
-  the attribute asks for one (`form`);
+  the attribute asks for one (`form`); at most 64 bits wide;
+- `Block`: bytes (`block1`), such as an integer of more than 64 bits;
 - `String`: bytes in `.debug_str`;
 - `Flag`: present;
 - `Reference`: another DIE of the same unit (`ref4`);
@@ -35,6 +36,13 @@ class Constant:
     # A form name from dwarf.FORM ("udata", "sdata", "data1", ...) when the
     # attribute needs that one; None picks the smallest fixed size.
     form: str | None = None
+
+
+@dataclass(slots=True, frozen=True)
+class Block:
+    """At most 255 bytes, an integer's in the target's byte order."""
+
+    value: bytes
 
 
 @dataclass(slots=True, frozen=True)
@@ -101,7 +109,15 @@ class Reference:
 
 
 Value = (
-    Constant | String | Flag | Address | Length | SectionOffset | Expression | Reference
+    Constant
+    | Block
+    | String
+    | Flag
+    | Address
+    | Length
+    | SectionOffset
+    | Expression
+    | Reference
 )
 
 

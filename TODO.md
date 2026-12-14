@@ -636,7 +636,8 @@ changes they need. Left, in order:
   (milestone 4). Until then a type whose scope is a lexical block goes to
   the enclosing subprogram.
 - **The rest llc writes** (milestone 5): call sites and the callee
-  declarations they name, template parameters, imported entities, labels,
+  declarations they name, template parameters, the constants of static
+  members (`extraData`), imported entities, labels,
   `.debug_frame` for functions without unwind tables, `DW_AT_GNU_pubnames`
   and accelerator tables where llc writes them.
 - **Encodings**: version 5's `DW_FORM_strx1`/`DW_FORM_addrx` with

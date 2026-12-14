@@ -277,6 +277,8 @@ def format_value(die: DIE, index: int, ctx: UnitContext) -> str:
         return "<line table>"
     if name == AT["ranges"]:
         return _ranges(attribute.form, value, ctx)
+    if name == AT["const_value"] and isinstance(value, bytes):
+        return f"<{value.hex(' ')}>"
     if form in _BLOCK_PREFIX or form in (FORM["exprloc"], FORM["block"]):
         assert isinstance(value, bytes)
         prefix = _BLOCK_PREFIX.get(form) or len(uleb128(len(value)))
