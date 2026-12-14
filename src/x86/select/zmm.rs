@@ -795,8 +795,8 @@ impl Selector<'_> {
     /// the same or another lane width), else `vpmov*2m` of it.
     pub(super) fn mask_register(&mut self, block: BlockId, value: ValueId) -> Result<ValueId> {
         let mut source = value;
-        while matchers::matches(self.cx, source, &[GenericOp::Bitcast]) {
-            source = matchers::input_value(self.cx, source, 0);
+        while let Some(inner) = self.cast_lanes(source) {
+            source = inner;
         }
         let mut lanes = source;
         while let Some(same) = self.same_mask_lanes(lanes) {
@@ -1420,8 +1420,20 @@ impl Selector<'_> {
         Ok(Some(built.result("dst")))
     }
 
+    /// The vector that `value` is a bitcast of lane by lane, as of floats to integers. One that
+    /// regroups the lanes, as of `<8 x i32>` to `<4 x i64>`, has the signs of some of them only.
+    fn cast_lanes(&self, value: ValueId) -> Option<ValueId> {
+        if !matchers::matches(self.cx, value, &[GenericOp::Bitcast]) {
+            return None;
+        }
+        let source = matchers::input_value(self.cx, value, 0);
+        let count =
+            |value| vector_shape(&matchers::value_type(self.cx, value)).map(|(count, _)| count);
+        (count(value).is_some() && count(value) == count(source)).then_some(source)
+    }
+
     /// The compare of 512-bit vectors of `lanes` lanes whose mask `mask` is, sign-extended,
-    /// truncated or bitcast to lanes of another width; none for any other mask.
+    /// truncated or bitcast lane by lane; none for any other mask.
     fn wide_compare_of(&self, mask: ValueId, lanes: u64) -> Option<OperationId> {
         let mut value = mask;
         for _ in 0..4 {
@@ -1446,11 +1458,11 @@ impl Selector<'_> {
                 let width = element_bits(element).ok()?;
                 return (u64::from(width) * count == 512 && count == lanes).then_some(compare);
             }
-            if matchers::matches(self.cx, value, &[GenericOp::Trunc, GenericOp::Bitcast]) {
-                value = matchers::input_value(self.cx, value, 0);
-                continue;
-            }
-            return None;
+            value = if matchers::matches(self.cx, value, &[GenericOp::Trunc]) {
+                matchers::input_value(self.cx, value, 0)
+            } else {
+                self.cast_lanes(value)?
+            };
         }
         None
     }
