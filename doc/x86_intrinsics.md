@@ -185,6 +185,10 @@ groups address reported inputs. Before selection, the reader upgrades older
   mask register for an instruction that takes it as one. The gap to llc is
   that of all masks: a select expands it to lanes, and `and`, `not` and
   tests of two masks go through general or vector registers.
+  An instruction under such an integer takes the mask register itself
+  (`_classified()` in x86/isel/_isel_vectors.py) where every bit it reads is
+  still the classification's: not behind `zext (trunc i16 %m to i8) to i16`,
+  which clears eight of sixteen.
 - `psllv.w`, `psrlv.w`, `psrav.w` and `psrav.q`, `psra.q` and `psrai.q`
   below 512 bits, `dbpsadbw`, `pmulh.w.512`, `pmulhu.w.512` and
   `vfmaddsub.p{s,d}.512` are one EVEX instruction each.

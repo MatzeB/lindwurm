@@ -1,0 +1,83 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+//
+// @lower_half_read takes the mask register of the classification as it is,
+// since its instruction reads only lanes that the truncation keeps. The others
+// clear bits that theirs reads.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <16 x i1> @llvm.x86.avx512.fpclass.ps.512(<16 x float>, i32 immarg)
+declare <8 x float> @llvm.x86.avx512.mask.getexp.ps.256(<8 x float>, <8 x float>, i8)
+declare <16 x float> @upper_half_cleared(<16 x float>) #0
+declare <8 x float> @lower_half_read(<16 x float>, <8 x float>) #0
+declare <8 x float> @quarter_read(<16 x float>, <8 x float>) #0
+attributes #0 = { nounwind "target-features"="+avx512f,+avx512bw,+avx512dq,+avx512vl" }
+}
+g = import generic
+func @upper_half_cleared {
+  attributes nounwind "target-features"="+avx512f,+avx512bw,+avx512dq,+avx512vl"
+  ^entry(%0:state, %x:llvm<<16 x float>>):
+    %1:llvm<i32> = g.iconst [64]
+    %c:llvm<<16 x i1>>, %2:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.fpclass.ps.512", function_type=llvm<"<16 x i1> (<16 x float>, i32)">] %x, %1, %0
+    %b:llvm<i16> = g.bitcast %c
+    %t:llvm<i8> = g.trunc %b
+    %z:llvm<i16> = g.zext %t
+    %m:llvm<<16 x i1>> = g.bitcast %z
+    %3:llvm<<16 x float>> = g.constant [constant="<16 x float> zeroinitializer"]
+    %r:llvm<<16 x float>> = g.select %m, %3, %x
+    g.return
+    > ^exit %2, %r
+  ^exit(%4:state, %5:llvm<<16 x float>>):
+}
+// ```output
+// upper_half_cleared:
+// 	vfpclassps	$64, %zmm0, %k0
+// 	kmovw	%k0, %eax
+// 	movzbl	%al, %eax
+// 	kmovw	%eax, %k0
+// 	vpmovm2d	%k0, %zmm1
+// 	vandnps	%zmm0, %zmm1, %zmm0
+// 	retq
+// ```
+func @lower_half_read {
+  attributes nounwind "target-features"="+avx512f,+avx512bw,+avx512dq,+avx512vl"
+  ^entry(%0:state, %x:llvm<<16 x float>>, %y:llvm<<8 x float>>):
+    %1:llvm<i32> = g.iconst [64]
+    %c:llvm<<16 x i1>>, %2:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.fpclass.ps.512", function_type=llvm<"<16 x i1> (<16 x float>, i32)">] %x, %1, %0
+    %b:llvm<i16> = g.bitcast %c
+    %m:llvm<i8> = g.trunc %b
+    %r:llvm<<8 x float>>, %3:state = g.builtin_call [callee_name="llvm.x86.avx512.mask.getexp.ps.256", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, i8)">] %y, %y, %m, %2
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<<8 x float>>):
+}
+// ```output
+// lower_half_read:
+// 	vfpclassps	$64, %zmm0, %k1
+// 	vmovaps	%ymm1, %ymm0
+// 	vgetexpps	%ymm1, %ymm0 {%k1}
+// 	retq
+// ```
+func @quarter_read {
+  attributes nounwind "target-features"="+avx512f,+avx512bw,+avx512dq,+avx512vl"
+  ^entry(%0:state, %x:llvm<<16 x float>>, %y:llvm<<8 x float>>):
+    %1:llvm<i32> = g.iconst [64]
+    %c:llvm<<16 x i1>>, %2:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.fpclass.ps.512", function_type=llvm<"<16 x i1> (<16 x float>, i32)">] %x, %1, %0
+    %b:llvm<i16> = g.bitcast %c
+    %t:llvm<i4> = g.trunc %b
+    %m:llvm<i8> = g.zext %t
+    %r:llvm<<8 x float>>, %3:state = g.builtin_call [callee_name="llvm.x86.avx512.mask.getexp.ps.256", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, i8)">] %y, %y, %m, %2
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<<8 x float>>):
+}
+// ```output
+// quarter_read:
+// 	vfpclassps	$64, %zmm0, %k0
+// 	kmovw	%k0, %eax
+// 	andl	$15, %eax
+// 	kmovw	%eax, %k1
+// 	vmovaps	%ymm1, %ymm0
+// 	vgetexpps	%ymm1, %ymm0 {%k1}
+// 	retq
+// ```

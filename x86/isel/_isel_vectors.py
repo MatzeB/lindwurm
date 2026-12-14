@@ -2540,19 +2540,32 @@ _CLASSIFY_MEMORY = {
 }
 
 
-def _classified(value: Value) -> Operation | None:
-    """The `CLASSIFY` call whose integer `value` is, maybe in the wider
-    register that scalar legalization gave it: an instruction under a mask
-    reads only the bits of its lanes."""
+def _classified(value: Value, lanes: int) -> Operation | None:
+    """The `CLASSIFY` call whose mask register has the low `lanes` bits of the
+    integer `value`, all that an instruction under the mask reads: `value` is
+    the call's result, maybe in the wider register that scalar legalization
+    gave it. An extension from fewer bits than the call has lanes clears
+    some of them, such as the upper eight of `zext (trunc i16 %m to i8) to
+    i16`, and is the call's mask only where the instruction does not read
+    them."""
+    cleared = lanes
     while g.matches(value, generic_ops.I_ZExt, generic_ops.I_Trunc):
+        extends = g.matches(value, generic_ops.I_ZExt)
         (value,) = g.data_inputs(g.operation(value))
+        if extends:
+            typ = g.value_type(value)
+            assert isinstance(typ, IntegerType)
+            cleared = min(cleared, typ.bits)
     if not g.matches(value, generic_ops.I_BuiltinCall):
         return None
     call = g.operation(value)
     intrinsic = SIMD_INTRINSICS.get(call.props(BuiltinCallProperties).callee_name)
     if intrinsic is None or intrinsic.kind is not SimdKind.CLASSIFY:
         return None
-    return call
+    source = intrinsic.arguments[0]
+    assert isinstance(source, VectorType)
+    # VFPCLASS clears the bits above its lanes.
+    return call if min(lanes, source.num_elements) <= cleared else None
 
 
 def _compare_into_mask(ctx: X86ISel, block: Block, compare: Operation) -> Value:
@@ -2647,8 +2660,8 @@ def mask_register(ctx: X86ISel, block: Block, value: Value) -> Value:
     (`kmov`), the integer's of lanes made of one (`MASK_LANES`, of the same
     or another lane width), else `vpmov*2m` of it."""
     source = value
-    while g.matches(source, generic_ops.I_BitCast):
-        source = g.data_inputs(g.operation(source))[0]
+    while (inner := _cast_lanes(source)) is not None:
+        source = inner
     lanes = source
     while (same := _same_mask_lanes(lanes)) is not None:
         lanes = same
@@ -2692,6 +2705,23 @@ def mask_register(ctx: X86ISel, block: Block, value: Value) -> Value:
     return isel._register_move(
         ctx, block, _MASK_PACK[element_bits(typ), max(128, size)], value
     )
+
+
+def _cast_lanes(value: Value) -> Value | None:
+    """The vector that `value` is a bitcast of lane by lane, as of floats to
+    integers. One that regroups the lanes, as of `<8 x i32>` to `<4 x i64>`,
+    has the signs of some of them only."""
+    if not g.matches(value, generic_ops.I_BitCast):
+        return None
+    source = g.input_value(value, 0)
+    typ, source_type = g.value_type(value), g.value_type(source)
+    if (
+        not isinstance(typ, VectorType)
+        or not isinstance(source_type, VectorType)
+        or typ.num_elements != source_type.num_elements
+    ):
+        return None
+    return source
 
 
 def _same_mask_lanes(value: Value) -> Value | None:
@@ -2764,7 +2794,7 @@ def _bits_into_mask(ctx: X86ISel, block: Block, call: Operation) -> Value:
     32 bits wide for an integer of fewer."""
     _width, bits = MASK_LANES[call.props(BuiltinCallProperties).callee_name]
     (source,) = g.call_arguments(call)
-    if (classified := _classified(source)) is not None:
+    if (classified := _classified(source, bits)) is not None:
         return classify_into_mask(ctx, classified)
     move = {16: ins.I_KMOVWkr, 32: ins.I_KMOVDkr, 64: ins.I_KMOVQkr}.get(
         bits, ins.I_KMOVBkr
@@ -5041,7 +5071,7 @@ def _integer_mask(ctx: X86ISel, block: Block, mask: Value, lanes: int) -> Value:
         if lanes == 32
         else ins.I_KMOVQkr
     )
-    if (classified := _classified(mask)) is not None:
+    if (classified := _classified(mask, lanes)) is not None:
         return classify_into_mask(ctx, classified)
     bits = g.int_constant(mask)
     if bits is not None:
@@ -5477,8 +5507,8 @@ def _blend(ctx: X86ISel, value: Operation) -> Value | None:
 
 def _wide_compare_of(mask: Value, lanes: int) -> Operation | None:
     """The compare of 512-bit vectors of `lanes` lanes whose mask `mask` is,
-    sign-extended, truncated or bitcast to lanes of another width; None for
-    any other mask."""
+    sign-extended, truncated or bitcast lane by lane; None for any other
+    mask."""
     value = mask
     for _ in range(4):
         if g.matches(value, generic_ops.I_SExt):
@@ -5504,10 +5534,12 @@ def _wide_compare_of(mask: Value, lanes: int) -> Operation | None:
             ):
                 return compare
             return None
-        if g.matches(value, generic_ops.I_Trunc, generic_ops.I_BitCast):
+        if g.matches(value, generic_ops.I_Trunc):
             value = g.input_value(value, 0)
-            continue
-        return None
+        elif (source := _cast_lanes(value)) is not None:
+            value = source
+        else:
+            return None
     return None
 
 
