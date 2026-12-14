@@ -3125,6 +3125,11 @@ pub fn x86_rewrite_policy(policy: &X86Policy) -> GenericRewritePolicy {
         merge_store_bytes: 8,
         // Sixteen zero bytes are one store of a zeroed XMM register.
         merge_zero_vector_bytes: 16,
+        merge_pattern_vector_bytes: if policy.features.contains(super::features::FeatureAVX2) {
+            32
+        } else {
+            0
+        },
         // Two fields copied as one XMM register of 8 or 16 bytes.
         merge_copy_bytes: 16,
         combine_access_bytes: 8,

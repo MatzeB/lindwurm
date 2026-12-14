@@ -54,6 +54,8 @@ pub struct GenericRewritePolicy {
     /// The size of a zero vector store that runs of zero bytes may merge into, beyond
     /// `merge_store_bytes`.
     pub merge_zero_vector_bytes: u32,
+    /// A vector width for repeated runs of scalar constants.
+    pub merge_pattern_vector_bytes: u32,
     /// The widest vector, in bytes, that two adjacent field copies may merge into.
     pub merge_copy_bytes: u32,
     /// Whether address-only joins of one common pointer plus constant displacements become a
@@ -130,6 +132,7 @@ pub fn rewrite_generic_mir(
         cx,
         policy.merge_store_bytes,
         policy.merge_zero_vector_bytes,
+        policy.merge_pattern_vector_bytes,
     );
     changed |= crate::isel::store_merging::merge_field_copies(cx, policy.merge_copy_bytes);
     Ok(changed)

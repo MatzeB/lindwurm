@@ -5,7 +5,7 @@
 //! [`merge_constant_stores`] takes the runs of stores of a block that follow one another along
 //! exclusively used state edges, and merges the stores of constants that tile adjacent bytes of
 //! one object, in address order, into stores of 2, 4 or 8 bytes up to the target's `max_bytes`,
-//! or into one store of a zero vector of `zero_vector_bytes` where the target allows it. The
+//! a zero vector, or repeated vector constants. The
 //! merged store takes the place of the last of its stores in the run; every store it moves past
 //! must be disjoint from the stores that move (`memory_disambiguate::accesses_disjoint`).
 //! Constants are integers, floating-point values, null pointers and zero vectors. Only little
@@ -235,54 +235,125 @@ fn movable<X>(cx: &RewriteContext<'_, X>, merged: &[usize], run: &[Store]) -> bo
     true
 }
 
+/// The stores from `start` on that tile exactly `width` bytes, if any.
+fn tile<'a>(group: &'a [usize], run: &[Store], start: usize, width: u64) -> &'a [usize] {
+    let (mut end, mut size) = (start, 0);
+    while end < group.len() && size < width {
+        if end > start {
+            let previous = &run[group[end - 1]];
+            if run[group[end]].offset != &previous.offset + previous.size {
+                return &[];
+            }
+        }
+        size += run[group[end]].size;
+        end += 1;
+    }
+    if size == width {
+        &group[start..end]
+    } else {
+        &[]
+    }
+}
+
+/// The bits the stores write together, the first store's lowest.
+fn combined_bits(parts: &[usize], run: &[Store]) -> BigInt {
+    let mut bits = BigInt::zero();
+    for &part in parts {
+        let shift = 8 * (&run[part].offset - &run[parts[0]].offset);
+        let shift = u64::try_from(shift).expect("an offset within the store");
+        bits |= run[part].bits.as_ref().expect("a constant") << shift;
+    }
+    bits
+}
+
+/// The bits of a vector tile worth its constant: at least three scalar stores per vector pay for
+/// its materialization. Zero otherwise.
+fn pattern_bits(parts: &[usize], run: &[Store]) -> BigInt {
+    if parts.len() >= 3 && parts.iter().all(|&part| run[part].size <= 8) {
+        combined_bits(parts, run)
+    } else {
+        BigInt::zero()
+    }
+}
+
+/// The target's widths for merged stores, in bytes, 0 for none.
+#[derive(Clone, Copy)]
+struct Widths {
+    /// The widest integer store.
+    max: u64,
+    /// A zero vector.
+    zero_vector: u64,
+    /// A vector constant that adjacent tiles repeat.
+    pattern_vector: u64,
+}
+
 /// Merges of address-adjacent stores, widest first from the left.
 fn plan<X>(
     cx: &RewriteContext<'_, X>,
     group: &[usize],
     run: &[Store],
-    max_bytes: u64,
-    zero_vector_bytes: u64,
+    widths: Widths,
 ) -> Vec<Vec<usize>> {
     let mut plans = Vec::new();
-    let mut widths = Vec::new();
-    if zero_vector_bytes != 0 {
-        widths.push(zero_vector_bytes);
-    }
-    widths.extend(WIDTHS);
+    let candidates: Vec<u64> = [widths.pattern_vector, widths.zero_vector]
+        .into_iter()
+        .filter(|&width| width != 0)
+        .chain(WIDTHS)
+        .filter(|&width| {
+            width
+                <= widths
+                    .max
+                    .max(widths.zero_vector)
+                    .max(widths.pattern_vector)
+        })
+        .collect();
+    // Where the last pattern tile ended, in the group and in memory, and its bits.
+    let mut previous_pattern: Option<(usize, BigInt, BigInt)> = None;
     let mut start = 0;
     while start < group.len() {
         let mut taken = 0;
-        for &width in &widths {
-            if width > max_bytes.max(zero_vector_bytes) {
+        for &width in &candidates {
+            let parts = tile(group, run, start, width);
+            if parts.len() < 2 {
                 continue;
             }
-            let (mut end, mut size) = (start, 0);
-            while end < group.len() && size < width {
-                if end > start {
-                    let previous = &run[group[end - 1]];
-                    if run[group[end]].offset != &previous.offset + previous.size {
-                        break;
+            if width == widths.pattern_vector {
+                let bits = pattern_bits(parts, run);
+                if bits.is_zero() {
+                    continue;
+                }
+                let end = start + parts.len();
+                let offset = &run[parts[0]].offset;
+                let repeats = previous_pattern
+                    .as_ref()
+                    .is_some_and(|(at, address, pattern)| {
+                        (*at, address, pattern) == (start, offset, &bits)
+                    });
+                if !repeats {
+                    let following = tile(group, run, end, width);
+                    if following.is_empty()
+                        || run[following[0]].offset != offset + width
+                        || pattern_bits(following, run) != bits
+                        || !movable(cx, following, run)
+                    {
+                        continue;
                     }
                 }
-                size += run[group[end]].size;
-                end += 1;
-            }
-            let parts = &group[start..end];
-            if size != width || parts.len() < 2 {
-                continue;
-            }
-            if width > max_bytes
+                if !movable(cx, parts, run) {
+                    continue;
+                }
+                previous_pattern = Some((end, offset + width, bits));
+            } else if (width > widths.max
                 && parts
                     .iter()
-                    .any(|&part| run[part].bits.as_ref().is_some_and(|bits| !bits.is_zero()))
+                    .any(|&part| run[part].bits.as_ref().is_some_and(|bits| !bits.is_zero())))
+                || !movable(cx, parts, run)
             {
                 continue;
             }
-            if movable(cx, parts, run) {
-                plans.push(parts.to_vec());
-                taken = parts.len();
-                break;
-            }
+            plans.push(parts.to_vec());
+            taken = parts.len();
+            break;
         }
         start += taken.max(1);
     }
@@ -308,20 +379,26 @@ fn merge<X>(cx: &mut RewriteContext<'_, X>, parts: &[usize], run: &[Store]) {
             cx.context.invalidate_operation(operation);
         }
     }
+    let mut bits = combined_bits(parts, run);
     let value = if size > 8 {
         let ty = LlvmType::Vector {
             count: size / 8,
             scalable: false,
             element: Box::new(LlvmType::Integer(64)),
         };
-        Const::Text(ty, "zeroinitializer".to_string())
-    } else {
-        let mut bits = BigInt::zero();
-        for &part in parts {
-            let shift = 8 * (&run[part].offset - &first.offset);
-            let shift = u64::try_from(shift).expect("an offset within the store");
-            bits |= run[part].bits.as_ref().expect("a constant") << shift;
+        if bits.is_zero() {
+            Const::Text(ty, "zeroinitializer".to_string())
+        } else {
+            let lanes: Vec<String> = (0..size / 8)
+                .map(|lane| {
+                    let word: BigInt = (&bits >> (64 * lane)) & BigInt::from(u64::MAX);
+                    let word = u64::try_from(word).expect("64 bits");
+                    format!("i64 {}", word as i64)
+                })
+                .collect();
+            Const::Text(ty, format!("<{}>", lanes.join(", ")))
         }
+    } else {
         if !(&bits >> (8 * size - 1)).is_zero() {
             bits -= BigInt::from(1) << (8 * size);
         }
@@ -349,8 +426,7 @@ fn merge<X>(cx: &mut RewriteContext<'_, X>, parts: &[usize], run: &[Store]) {
 fn merge_run<X>(
     cx: &mut RewriteContext<'_, X>,
     operations: &[OperationId],
-    max_bytes: u64,
-    zero_vector_bytes: u64,
+    widths: Widths,
 ) -> bool {
     let mut run = Vec::new();
     for (position, &operation) in operations.iter().enumerate() {
@@ -361,7 +437,7 @@ fn merge_run<X>(
     }
     let mut plans = Vec::new();
     for group in groups(cx, &mut run) {
-        plans.extend(plan(cx, &group, &run, max_bytes, zero_vector_bytes));
+        plans.extend(plan(cx, &group, &run, widths));
     }
     for parts in &plans {
         merge(cx, parts, &run);
@@ -370,26 +446,28 @@ fn merge_run<X>(
 }
 
 /// Merge the constant stores of each run, preserving state order. `zero_vector_bytes` is the
-/// size of a zero vector store that runs of zero bytes may merge into, beyond `max_bytes`.
+/// size of a zero vector store that runs of zero bytes may merge into, beyond `max_bytes`,
+/// `pattern_vector_bytes` that of a vector constant two or more adjacent tiles repeat.
 pub fn merge_constant_stores<X>(
     cx: &mut RewriteContext<'_, X>,
     max_bytes: u32,
     zero_vector_bytes: u32,
+    pattern_vector_bytes: u32,
 ) -> bool {
     if !cx.layout.little_endian() || max_bytes < 2 {
         return false;
     }
+    let widths = Widths {
+        max: u64::from(max_bytes),
+        zero_vector: u64::from(zero_vector_bytes),
+        pattern_vector: u64::from(pattern_vector_bytes),
+    };
     let mut changed = false;
     for block in cx.blocks() {
         for run in runs(cx, block) {
             for window in run.chunks(MAX_RUN) {
                 if window.len() > 1 {
-                    changed |= merge_run(
-                        cx,
-                        window,
-                        u64::from(max_bytes),
-                        u64::from(zero_vector_bytes),
-                    );
+                    changed |= merge_run(cx, window, widths);
                 }
             }
         }
