@@ -90,6 +90,39 @@ EVEX prefix of registers above 15, sphereflake by 2.5% and 2.6%, nussinov by
 1.1% and puzzle by 1.0% on skylake-avx512; revertBits shrinks by 1.7% and
 6.1%. Skylake cycles were not measured.
 
+## 2026-12-14 19:28 UTC — Splats to ZMM registers and short vectors of half
+
+Commits `58e17c9bf` (the splat of any lane to a ZMM register) and
+`a4e76f947` (short vectors of `half` convert packed), each against the main
+it went onto, and llc 23. Single kernels of fbgemm's
+`EmbeddingSpMDMAutovec.cc`, called by a small driver with 32 bags of 100
+weighted rows (`~/bench_reports_keep/fbgemm_kernel_driver`, not checked in;
+its README describes it); compiled for haswell with AVX-512F/BW/DQ/VL and
+tuned for znver4. Ryzen 9950X, CPU 2, quiet machine, variants interleaved,
+medians of 7 runs (14 for the second commit), user-space cycles. All
+variants compute the same results.
+
+| Kernel | before | splat | ratio | llc |
+| --- | ---: | ---: | ---: | ---: |
+| u8, 320 wide | 1,362.0M | 756.9M | 0.556 | 710.3M |
+| u8, 96 wide | 1,154.7M | 683.4M | 0.592 | 588.5M |
+
+| Kernel | before | half | ratio |
+| --- | ---: | ---: | ---: |
+| u8, 320 wide | 757.1M | 720.7M | 0.952 |
+| u8, 96 wide | 682.8M | 597.9M | 0.876 |
+| bf16, 508 wide | 1,590.8M | 1,580.7M | 0.994 |
+| fp16, 508 wide | 1,543.7M | 1,543.2M | 1.000 |
+
+The first commit leaves the instruction counts of the 508-wide kernels within
+0.02% and their cycles within the spread. The runs of u8 320 in the second
+table have outliers of up to 66%, so its 5% is less certain than
+the rest. In the same window llc's u8 96 took 581.4M: what is left to it is
+about 3%. Three edits of the assembly by hand showed where the difference
+came from: the half pair alone 0.875 of the code with the splat, the
+accumulator form of the multiply-adds (five register copies fewer) 0.986,
+the weight as an embedded broadcast 0.992, all three together 0.878.
+
 ## 2026-12-14 15:55 UTC — Repeated stores and vector constant broadcasts
 
 Zen 5 (Ryzen 9 9950X), CPU 2, LLVM 23.1, native/plain. The timed revisions
