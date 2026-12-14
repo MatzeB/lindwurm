@@ -56,6 +56,7 @@ from llvm_ir.instructions import (
     Predicate,
 )
 from llvm_ir.types import IntegerType, PointerType, VectorType, typ_i1
+from mir.arbitrary import arbitrary_state
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import StateType, type_state
@@ -1615,10 +1616,16 @@ def _narrow_demanded_remainder(
         replace_pure(operation, value)
         return True
     division = ops.I_SDiv if signed else ops.I_UDiv
-    states = tuple(
-        operand.value
-        for operand in operation.operands
-        if isinstance(operand.value.type, StateType)
+    # A division by this constant cannot trap and is ordered behind nothing,
+    # also where the remainder still has the state of an unknown divisor.
+    unordered = arbitrary_state(function_of(operation))
+    states = (
+        unordered,
+        *(
+            operand.value
+            for operand in operation.operands
+            if isinstance(operand.value.type, StateType)
+        ),
     )
     quotient = None
     if g.known_defined(value):
@@ -1656,7 +1663,11 @@ def _narrow_demanded_remainder(
         )
     if quotient is None:
         quotient = build_value(
-            operation.block, division, typ, (value, amount, *states), BinOpProperties()
+            operation.block,
+            division,
+            typ,
+            (value, amount, unordered),
+            BinOpProperties(),
         )
     product = build_value(
         operation.block, ops.I_Mul, typ, (quotient, amount), BinOpProperties()
