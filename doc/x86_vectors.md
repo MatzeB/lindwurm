@@ -1217,6 +1217,12 @@ it; what surrounds it has to fit instead:
 Without such a need, one operation that has no ZMM form still keeps its
 graph to YMM pieces.
 
+With AVX and no AVX2, YMM registers have floating-point operations and
+moves only (`_avx_operation()`). A graph takes YMM pieces there only for a
+target intrinsic or a vector at a function boundary, and its integer
+operations are cut off into XMM pieces, `vextractf128` and `vinsertf128`
+between them.
+
 The width LLVM requires is unlimited for a function without the
 `min-legal-vector-width` attribute, which Clang always writes: its
 512-bit vectors are legal even where the tuning prefers 256 bits.

@@ -1,5 +1,6 @@
 Target intrinsics in graphs with operations that have no form at their width
-(isel/vector_cuts.py), in a loop too, against llc's code.
+(isel/vector_cuts.py), in a loop too, against llc's code. Some with AVX but
+not AVX2, whose code may not hold an instruction of AVX2.
 
   $ PATH=${TESTDIR}/../../..:$PATH
   $ if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] && grep -qw avx512bw /proc/cpuinfo && grep -qw avx512dq /proc/cpuinfo && grep -qw avx512vl /proc/cpuinfo && grep -qw avx512vbmi /proc/cpuinfo && grep -qw gfni /proc/cpuinfo; then

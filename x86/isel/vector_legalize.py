@@ -824,6 +824,33 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
     return name in (ops.I_InsertElement, ops.I_ExtractElement)
 
 
+def _avx_operation(operation: Operation, features: X86Feature) -> bool:
+    """Whether `operation` has a selection for YMM pieces with AVX but not
+    AVX2, whose YMM instructions work on floating-point lanes only, besides
+    memory accesses, moves and what takes halves apart or joins them."""
+    name = operation.name
+    types = _vector_types(operation)
+    floating = all(t.element_type in (typ_float, typ_double) for t in types)
+    if name in (ops.I_Load, ops.I_Store, ops.I_Freeze, *_CONSTANTS):
+        return True
+    if name in (ops.I_FAdd, ops.I_FSub, ops.I_FMul, ops.I_FDiv, ops.I_FNeg):
+        return floating
+    if name in (ops.I_ExtractElement, ops.I_BitCast):
+        return _ymm_operation(operation, features)
+    if name in (ops.I_FPExt, ops.I_FPTrunc):
+        return _ymm_conversion(operation, features)
+    if name in (ops.I_SIToFP, ops.I_FPToSI):
+        return _ymm_conversion(operation, features)
+    if name is ops.I_BuiltinCall:
+        target = operation.props(BuiltinCallProperties).callee_name
+        return _intrinsic_needs(operation, features) == 256 or (
+            floating
+            and target.removeprefix("llvm.").split(".")[0] in ("sqrt", "fabs")
+            and _ymm_operation(operation, features)
+        )
+    return False
+
+
 # Lane-wise operations whose AVX-512 form works on ZMM registers lane by lane.
 _ZMM_LANEWISE = frozenset(
     (
@@ -1901,6 +1928,12 @@ def _misfit(
     if widest < 256:
         return False
     ymm = X86VectorLegalization(features, ymm=True)
+    if X86Feature.FeatureAVX2 not in features:
+        return not (
+            _avx_operation(operation, features)
+            or _abi_boundary(operation)
+            or rejects(ymm, operation, layout)
+        )
     return (
         not _ymm_operation(operation, features)
         and not (policy.narrow_zmm and _abi_boundary(operation))

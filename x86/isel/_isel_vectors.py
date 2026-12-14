@@ -644,7 +644,7 @@ def _insert_ymm(
                 )
         finally:
             ctx.ymm = outer
-        put = ins.I_VINSERTI128rri
+        put = _insert_half(ctx)
         operation = new_mi_operation(put, block, put.properties_type(src3=int(upper)))
         if result is None:
             _reg_op(ctx, operation, put.OP_src1, source)
@@ -819,7 +819,7 @@ def _insert_widened(
     low, high = (
         half.source_value if isinstance(half, Forward) else half for half in halves
     )
-    put = ins.I_VINSERTI128rri
+    put = _insert_half(ctx)
     operation = new_mi_operation(put, block, put.properties_type(src3=1))
     _reg_op(ctx, operation, put.OP_src1, low)
     _read_around(operation)
@@ -1410,7 +1410,7 @@ def _ymm_shuffle(
         # The upper half put into the YMM register around the lower one,
         # whose upper bits it replaces (LLVM: INSERT_SUBREG into an
         # undefined register, then vinserti128).
-        insert = ins.I_VINSERTI128rri
+        insert = _insert_half(ctx)
         both = new_mi_operation(insert, block, insert.properties_type(src3=1))
         isel._isel_reg_op(ctx, both, insert.OP_src1, a)
         _read_around(both)
@@ -1888,8 +1888,20 @@ def select_lane_store(ctx: X86ISel, store: Operation) -> Value | None:
     return add_state_res(operation, op.RES_state)
 
 
+def _insert_half(ctx: X86ISel) -> MIOperationName:
+    """The instruction that replaces one half of a YMM register; AVX alone
+    has the floating-point one."""
+    if X86Feature.FeatureAVX2 in ctx.policy.features:
+        return ins.I_VINSERTI128rri
+    return ins.I_VINSERTF128rri
+
+
 def _extract_half(ctx: X86ISel, block: Block, value: Value, upper: bool) -> Value:
-    extract = ins.I_VEXTRACTI128rri
+    extract = (
+        ins.I_VEXTRACTI128rri
+        if X86Feature.FeatureAVX2 in ctx.policy.features
+        else ins.I_VEXTRACTF128rri
+    )
     operation = new_mi_operation(
         extract, block, extract.properties_type(src2=int(upper))
     )

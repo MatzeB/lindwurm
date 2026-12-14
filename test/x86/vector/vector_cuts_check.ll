@@ -10,10 +10,14 @@ target triple = "x86_64-unknown-linux-gnu"
 @n5 = private unnamed_addr constant [9 x i8] c"packsswb\00"
 @n6 = private unnamed_addr constant [7 x i8] c"affine\00"
 @n7 = private unnamed_addr constant [6 x i8] c"permd\00"
-@n8 = private unnamed_addr constant [13 x i8] c"loop_permvar\00"
-@t_table = private constant [9 x ptr] [ptr @t_permvar_qi, ptr @t_min_ps, ptr @t_rndscale_pd, ptr @t_permi2d, ptr @t_pmovus_db, ptr @t_packsswb, ptr @t_affine, ptr @t_permd, ptr @t_loop_permvar]
-@o_table = private constant [9 x ptr] [ptr @o_permvar_qi, ptr @o_min_ps, ptr @o_rndscale_pd, ptr @o_permi2d, ptr @o_pmovus_db, ptr @o_packsswb, ptr @o_affine, ptr @o_permd, ptr @o_loop_permvar]
-@names = private constant [9 x ptr] [ptr @n0, ptr @n1, ptr @n2, ptr @n3, ptr @n4, ptr @n5, ptr @n6, ptr @n7, ptr @n8]
+@n8 = private unnamed_addr constant [11 x i8] c"avx_max_ps\00"
+@n9 = private unnamed_addr constant [13 x i8] c"avx_cvtps2dq\00"
+@n10 = private unnamed_addr constant [10 x i8] c"avx_ptest\00"
+@n11 = private unnamed_addr constant [13 x i8] c"loop_permvar\00"
+@n12 = private unnamed_addr constant [13 x i8] c"loop_avx_max\00"
+@t_table = private constant [13 x ptr] [ptr @t_permvar_qi, ptr @t_min_ps, ptr @t_rndscale_pd, ptr @t_permi2d, ptr @t_pmovus_db, ptr @t_packsswb, ptr @t_affine, ptr @t_permd, ptr @t_avx_max_ps, ptr @t_avx_cvtps2dq, ptr @t_avx_ptest, ptr @t_loop_permvar, ptr @t_loop_avx_max]
+@o_table = private constant [13 x ptr] [ptr @o_permvar_qi, ptr @o_min_ps, ptr @o_rndscale_pd, ptr @o_permi2d, ptr @o_pmovus_db, ptr @o_packsswb, ptr @o_affine, ptr @o_permd, ptr @o_avx_max_ps, ptr @o_avx_cvtps2dq, ptr @o_avx_ptest, ptr @o_loop_permvar, ptr @o_loop_avx_max]
+@names = private constant [13 x ptr] [ptr @n0, ptr @n1, ptr @n2, ptr @n3, ptr @n4, ptr @n5, ptr @n6, ptr @n7, ptr @n8, ptr @n9, ptr @n10, ptr @n11, ptr @n12]
 @in = internal global [2048 x i8] zeroinitializer, align 64
 @ours = internal global [2048 x i8] zeroinitializer, align 64
 @oracle = internal global [2048 x i8] zeroinitializer, align 64
@@ -32,7 +36,11 @@ declare void @t_pmovus_db(ptr, ptr)
 declare void @t_packsswb(ptr, ptr)
 declare void @t_affine(ptr, ptr)
 declare void @t_permd(ptr, ptr)
+declare void @t_avx_max_ps(ptr, ptr)
+declare void @t_avx_cvtps2dq(ptr, ptr)
+declare void @t_avx_ptest(ptr, ptr)
 declare void @t_loop_permvar(ptr, ptr)
+declare void @t_loop_avx_max(ptr, ptr)
 declare void @o_permvar_qi(ptr, ptr)
 declare void @o_min_ps(ptr, ptr)
 declare void @o_rndscale_pd(ptr, ptr)
@@ -41,7 +49,11 @@ declare void @o_pmovus_db(ptr, ptr)
 declare void @o_packsswb(ptr, ptr)
 declare void @o_affine(ptr, ptr)
 declare void @o_permd(ptr, ptr)
+declare void @o_avx_max_ps(ptr, ptr)
+declare void @o_avx_cvtps2dq(ptr, ptr)
+declare void @o_avx_ptest(ptr, ptr)
 declare void @o_loop_permvar(ptr, ptr)
+declare void @o_loop_avx_max(ptr, ptr)
 
 define internal i32 @check(i1 %bad, ptr %message) {
   br i1 %bad, label %fail, label %pass
@@ -143,7 +155,7 @@ reported:
   %one = call i32 @check(i1 %bad, ptr %n)
   %failures.next = add i32 %failures, %one
   %k.next = add i64 %k, 1
-  %last = icmp eq i64 %k.next, 9
+  %last = icmp eq i64 %k.next, 13
   br i1 %last, label %done, label %function
 done:
   ret i32 %failures.next
