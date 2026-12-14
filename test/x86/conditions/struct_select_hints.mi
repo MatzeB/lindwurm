@@ -1,6 +1,6 @@
-// RUN: --run-pass=x86.isel.lower_generic.lower_x86_mir
+// RUN: --run-pass=isel.aggregates.split_aggregates
 // The member selects of a split struct select keep its probabilities and
-// profiled mark: each picks on the same condition (x86/isel/lower_generic.py).
+// profiled mark: each picks on the same condition (isel/aggregates.py).
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {

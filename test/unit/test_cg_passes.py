@@ -15,6 +15,7 @@ import pytest
 import cg_test
 import x86.passes as x86_passes
 from cg_test import CGContext, cg_function, cg_mir
+from isel.aggregates import split_aggregates
 from isel.cse import cse_constants
 from isel.debug_records import detach_debug_records
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
@@ -248,6 +249,7 @@ def test_merged_passes_verify_once(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = [
         x86_rewrite_libcalls,
         duplicate_returns_for_tail_calls,
+        split_aggregates,
         x86_rewrite_memory_calls,
     ]
     assert checked[:3] == [
@@ -336,6 +338,7 @@ def test_transfer_reuses_pass_hooks_across_functions() -> None:
         llvm2mir,
         x86_rewrite_libcalls,
         duplicate_returns_for_tail_calls,
+        split_aggregates,
         x86_rewrite_memory_calls,
         legalize_x86_vectors,
         remove_unread_loads,

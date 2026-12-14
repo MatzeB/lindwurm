@@ -122,7 +122,7 @@ def aggregate_constant(fields: list[Constant], typ: LLVMType) -> Constant:
     return ConstantArray(typ, fields)
 
 
-def _extract(constant: Constant, indices: Sequence[int]) -> Constant | None:
+def extract_constant(constant: Constant, indices: Sequence[int]) -> Constant | None:
     """extractvalue.constant: LLVM's ConstantFoldExtractValueInstruction."""
     for index in indices:
         fields = _fields(constant)
@@ -218,7 +218,7 @@ def simplify_extractvalue(
     aggregate = operands[0]
     constant = as_constant(aggregate)
     if constant is not None:
-        return _extract(constant, indices)
+        return extract_constant(constant, indices)
     # extractvalue.insert-chain: back through insertions of other fields
     current = aggregate
     seen: list[Term] = []

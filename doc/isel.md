@@ -1336,7 +1336,9 @@ emitted for another opcode starts with its own defaults.
 `extract_value`, `insert_value` and `extract_integer` share
 `IndicesProperties`. Its required `indices` tuple is a nonempty path of
 nonnegative integer indices. Aggregate operations can have nested paths;
-integer extraction uses exactly one limb index. Rebuilding the same opcode
+integer extraction uses exactly one limb index. `split_aggregates()`
+(isel/aggregates.py, whose docstring describes it) leaves structs and arrays
+only at calls, returns and landing pads. Rebuilding the same opcode
 copies its path, while creating a different opcode requires an explicit path.
 The existing `indices=(...)` MIR spelling is unchanged.
 
@@ -1904,7 +1906,7 @@ alignments and the constant globals a copy reads from with
 
 The x86 pipeline uses two named stages in `x86/isel/call_rewrites.py`:
 `x86_rewrite_libcalls` runs the scalar math libcall family, then the memcmp
-family, then `duplicate_returns_for_tail_calls` runs, then
+family, then `duplicate_returns_for_tail_calls` and `split_aggregates` run, then
 `x86_rewrite_memory_calls` runs ordinary/inline memory intrinsics, then
 masked accesses, each family a registry of its own.
 Return duplication must see the cold sqrt calls created by libcall rewriting

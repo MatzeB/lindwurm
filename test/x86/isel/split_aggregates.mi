@@ -1,0 +1,84 @@
+// RUN: --run-pass=isel.aggregates.split_aggregates
+// Operations on structs and arrays become one for each scalar in them
+// (isel/aggregates.py).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @copy(ptr, ptr)
+declare void @volatile_copy(ptr, ptr)
+declare void @empty(ptr, ptr)
+}
+g = import generic
+// The loads read the same state; each leaf has the alignment of its offset.
+func @copy {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %v:llvm<{ i64, [2 x i32] }>, %1:state = g.load [align=16] %p, %0
+    %2:state = g.store [align=8] %v, %q, %1
+    g.return
+    > ^abi_exit %2
+  ^abi_exit(%3:state):
+}
+// ```output
+// func @copy {
+//   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+//     %1:llvm<i64>, %2:state = g.load [align=16] %p, %0
+//     %3:llvm<i64> = g.iconst [8]
+//     %4:llvm<ptr> = g.ptr_add %p, %3
+//     %5:llvm<i32>, %6:state = g.load [align=8] %4, %0
+//     %7:llvm<i64> = g.iconst [12]
+//     %8:llvm<ptr> = g.ptr_add %p, %7
+//     %9:llvm<i32>, %10:state = g.load [align=4] %8, %0
+//     %11:state = g.state_join %2:state, %6:state, %10:state
+//     %12:state = g.store [align=8] %1, %q, %11
+//     %13:llvm<i64> = g.iconst [8]
+//     %14:llvm<ptr> = g.ptr_add %q, %13
+//     %15:state = g.store [align=8] %5, %14, %12
+//     %16:llvm<i64> = g.iconst [12]
+//     %17:llvm<ptr> = g.ptr_add %q, %16
+//     %18:state = g.store [align=4] %9, %17, %15
+//     g.return
+//     > ^abi_exit %18
+//   ^abi_exit(%19:state):
+// }
+// ```
+// The accesses of a volatile one are in order.
+func @volatile_copy {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %v:llvm<{ i8, i32 }>, %1:state = g.load [align=1, volatile=true] %p, %0
+    %2:state = g.store [align=2, volatile=true] %v, %q, %1
+    g.return
+    > ^abi_exit %2
+  ^abi_exit(%3:state):
+}
+// ```output
+// func @volatile_copy {
+//   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+//     %1:llvm<i8>, %2:state = g.load [align=1, volatile=true] %p, %0
+//     %3:llvm<i64> = g.iconst [4]
+//     %4:llvm<ptr> = g.ptr_add %p, %3
+//     %5:llvm<i32>, %6:state = g.load [align=1, volatile=true] %4, %2
+//     %7:state = g.store [align=2, volatile=true] %1, %q, %6
+//     %8:llvm<i64> = g.iconst [4]
+//     %9:llvm<ptr> = g.ptr_add %q, %8
+//     %10:state = g.store [align=2, volatile=true] %5, %9, %7
+//     g.return
+//     > ^abi_exit %10
+//   ^abi_exit(%11:state):
+// }
+// ```
+func @empty {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %v:llvm<{}>, %1:state = g.load [align=1] %p, %0
+    %2:state = g.store [align=1] %v, %q, %1
+    g.return
+    > ^abi_exit %2
+  ^abi_exit(%3:state):
+}
+// ```output
+// func @empty {
+//   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+//     g.return
+//     > ^abi_exit %0
+//   ^abi_exit(%1:state):
+// }
+// ```

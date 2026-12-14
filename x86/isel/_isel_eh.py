@@ -41,6 +41,7 @@ from dataclasses import replace
 from ir.ir import INVALID_BLOCK, Block, BlockEdge, Operation, OpOperand, Value
 from isel import generic_ops
 from isel import matchers as g
+from isel.aggregates import aggregate_leaves
 from isel.generic_ext_ops import I_JoinIntegers
 from isel.isel import (
     isel_block,
@@ -61,7 +62,7 @@ from mir.mistate import StateType
 from mir.returns_twice import is_dispatch
 
 from .. import isel
-from ..calling_convention import aggregate_leaves, aggregate_members
+from ..calling_convention import aggregate_members
 from ..gen.registers import R_RAX, R_RDX
 from ..generic_ops import I_CmpXchgPair
 from . import _isel_atomics
@@ -158,12 +159,6 @@ def aggregate_parts(ctx: X86ISel, source_value: Value) -> tuple[Value, ...]:
     elif g.matches(source_value, generic_ops.I_InlineAsmCallBr):
         isel._isel_inline_asm.select_asm_goto(ctx, g.operation(source_value))
         parts = ctx.aggregate_parts[source_value]
-    elif g.matches(source_value, generic_ops.I_Freeze):
-        # As with a scalar freeze, each selected register already has
-        # concrete bits. Cache the parts so every extraction sees the same
-        # values, including any member made arbitrary.
-        (operand,) = g.data_inputs(g.operation(source_value))
-        parts = aggregate_parts(ctx, operand)
     elif g.matches(source_value, I_JoinIntegers):
         selected = []
         for operand in g.data_inputs(g.operation(source_value)):

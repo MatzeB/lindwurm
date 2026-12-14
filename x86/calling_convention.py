@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import cast
 
+from isel.aggregates import aggregate_leaves
 from isel.calling_convention import CallingConvention, StackBlock
 from llvm_ir.attributes import Attribute
 from llvm_ir.calling_convention import (
@@ -245,18 +246,6 @@ def check_boundary_lanes(typ: LLVMType) -> None:
             f"Unsupported vector argument or result {typ}: LLVM passes each "
             "lane as a scalar (TODO.md, Calling-convention boundaries)"
         )
-
-
-def aggregate_leaves(typ: LLVMType) -> tuple[LLVMType, ...]:
-    """The scalars and vectors in a struct or array in memory order, those of
-    members that are aggregates too; anything else is itself."""
-    if isinstance(typ, LLVMStructType):
-        members: Sequence[LLVMType] = typ.contained_types
-    elif isinstance(typ, LLVMArrayType):
-        return aggregate_leaves(typ.element_type) * typ.num_elements
-    else:
-        return (typ,)
-    return tuple(leaf for member in members for leaf in aggregate_leaves(member))
 
 
 def aggregate_members(typ: LLVMType) -> tuple[LLVMType, ...]:

@@ -120,7 +120,7 @@ from x86.isel.integer_multiply import (
     word_product_rule,
 )
 from x86.isel.integer_saturation import expands_saturation, saturation_opcode
-from x86.isel.lower_generic import R_SPLIT_VOLATILE_AGGREGATE_STORE, expand_round
+from x86.isel.lower_generic import expand_round
 from x86.isel.memops import has_narrow_masked_moves
 from x86.isel.scatter_intrinsics import (
     MASK_INDEX,
@@ -2767,7 +2767,6 @@ def legalize_x86_vectors(
     `lower_masked_memory_masks()`)."""
     ctx = RewriteContext(function)
     expanded = _promote_boundary_vectors(function, policy)
-    expanded = _run_rules(ctx, R_SPLIT_VOLATILE_AGGREGATE_STORE) or expanded
     # `half` and `bfloat` as their bits, before the check meets vectors of
     # them; a comparison's extensions convert in a later scan.
     expanded = (

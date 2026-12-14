@@ -1234,9 +1234,7 @@ size the same way through the integer of that many bytes: the load
 truncates to it, the store zero-extends from it. A store of a whole number
 of bytes that reads a truncation from a native integer shifts that integer
 directly. Each piece's truncation discards bits beyond its access width.
-Stores with partial-byte padding still clear the padding bits. A `select`
-of structs selects member by member, as SelectionDAG splits it
-(`_split_struct_select()`). All new
+Stores with partial-byte padding still clear the padding bits. All new
 operations belong to the original MIR CFG.
 
 `x86_lowering_rules(policy)` returns the local rules in first-match order:
@@ -1249,8 +1247,7 @@ fixpoint. The lowering rules take a plain `RewriteContext`, the layout
 coming from the function, so they run with the generic context as well.
 They come first where both sets have rules for a key: `llvm.abs.` (the
 absolute difference of an `nsw` subtraction before the generic expansion
-of the others), loads (odd sizes split before the generic narrowing) and
-selects (structs split before the generic select rules); in that order
+of the others), loads (odd sizes split before the generic narrowing); in that order
 they ran when the lowering had its own fixpoint, before the generic one. The thread-local rule follows the
 lowering rules, as constant expressions they expand may hold the addresses
 it replaces. Dynamic allocas and subtracted constant divisions precede that
@@ -1289,7 +1286,6 @@ call; `expand_round`'s vector-legalization caller enforces the same precondition
 | `_widen_overflow_arithmetic` | `llvm.{s,u}{add,sub,mul}.with.overflow.` prefixes | scalar widths without an instruction whose flags report the overflow (not 8, 16, 32 or 64; `smul` of 8, `umul` of 8 and 16): the arithmetic in a wider type, overflow where extending the narrow result again differs |
 | `_lower_frem` | `I_FRem` | float, double or extended precision |
 | `_split_odd_memory` | `I_Load`, `I_Store` | odd integer accesses; volatile/atomic forms rejected |
-| `_split_struct_select` | `I_Select` | struct result |
 
 `_lower_libm_call` recognizes libm's ceil, cos, exp, exp2, floor, log, log10, log2,
 nearbyint, pow, rint, round, sin, tan and trunc intrinsics. The SSE4.1 rounding
@@ -3204,9 +3200,10 @@ this hook.
   parallel stores. See [memory expansion](isel.md#small-memory-intrinsics).
   Volatile copies in address space zero use an ordered `rep movsb`. A
   register count handles variable lengths and zero performs no accesses.
-- **Volatile aggregate stores** become member stores in layout order
-  before vector legalization. The members thread one state chain and
-  leave aggregate padding untouched.
+- **Loads and stores of structs and arrays** become one for each scalar
+  before vector legalization (`split_aggregates()`, isel/aggregates.py).
+  Those of a volatile one thread one state chain in layout order; the
+  padding is never accessed.
 - **`memcmp` and `bcmp`** of small constant sizes expand into loads and
   comparisons before that (`rewrite_memcmp()`, doc/isel.md "Comparing
   memory") with LLVM's x86 choices (`memcmp_policy()` in
@@ -3301,7 +3298,7 @@ this hook.
 
 `x86/isel/call_rewrites.py` supplies two preparation stages using the generic
 call snapshot runner. `x86_rewrite_libcalls` selects scalar math libcalls then
-memcmp; `duplicate_returns_for_tail_calls` runs next;
+memcmp; `duplicate_returns_for_tail_calls` and `split_aggregates` run next;
 `x86_rewrite_memory_calls` selects ordinary/inline memory intrinsics then
 masked accesses. This order preserves cold sqrt tail calls and duplicates
 returns while tail memory calls are still present. Each registry binds
@@ -4232,8 +4229,9 @@ expands incoming and outgoing arguments using the original logical signature.
 The source declaration and call signatures remain i128 in standalone MIR.
 Tail calls with i128 arguments currently use ordinary calls; they need a
 separate eligibility check for outgoing stack placement. Wide atomic memory
-accesses, variadic retrieval of i128, and i128 members of structs and arrays
-remain unsupported.
+accesses and variadic retrieval of i128 remain unsupported. An i128 member of
+a struct or array passes as two independent words, which may straddle the
+registers and the stack, unlike an i128 argument; wider ones are refused.
 
 ## Explicit special calls
 

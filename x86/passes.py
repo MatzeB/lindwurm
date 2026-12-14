@@ -27,6 +27,7 @@ from ir.ir import (
 )
 from ir_transform.placement import place_operations
 from ir_transform.reassociate import reassociate_scheduled
+from isel.aggregates import split_aggregates
 from isel.cse import cse_constants
 from isel.debug_records import detach_debug_records
 from isel.generic_simplify import simplify_legalized_mir
@@ -581,6 +582,10 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
                 arguments=lambda state: (state.policy,),
             ),
             _mir_stage(duplicate_returns_for_tail_calls),
+            _mir_stage(
+                split_aggregates,
+                keywords=lambda state: {"parallel_loads": state.options.parallel_loads},
+            ),
             _mir_stage(
                 x86_rewrite_memory_calls,
                 arguments=lambda state: (state.policy, state.options.parallel_loads),
