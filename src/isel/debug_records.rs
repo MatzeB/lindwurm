@@ -174,3 +174,40 @@ pub fn strip_debug_info(llvm: &mut Module) -> Result<(), IrError> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A dropped record leaves no use of a value it describes, alone or in a list.
+    #[test]
+    fn dropped_records_leave_no_uses() {
+        let mut llvm = crate::llvm_parse::parse_module(
+            "define void @f(ptr %p, i64 %i) !dbg !3 {
+    #dbg_value(i64 %i, !5, !DIExpression(), !6)
+    #dbg_value(!DIArgList(ptr %p, i64 %i), !5, !DIExpression(DW_OP_LLVM_arg, 0, DW_OP_LLVM_arg, 1, DW_OP_plus, DW_OP_stack_value), !6)
+  ret void
+}
+!llvm.dbg.cu = !{!0}
+!llvm.module.flags = !{!2}
+!0 = distinct !DICompileUnit(language: DW_LANG_C99, file: !1, emissionKind: FullDebug)
+!1 = !DIFile(filename: \"a.c\", directory: \"/\")
+!2 = !{i32 2, !\"Debug Info Version\", i32 3}
+!3 = distinct !DISubprogram(name: \"f\", file: !1, type: !4, unit: !0, spFlags: DISPFlagDefinition)
+!4 = !DISubroutineType(types: !{null})
+!5 = !DILocalVariable(name: \"v\", scope: !3, file: !1)
+!6 = !DILocation(line: 1, scope: !3)
+",
+        )
+        .unwrap();
+        let function = llvm.functions().next().unwrap().0;
+        let arguments = llvm.function(function).unwrap().arguments().to_vec();
+        let uses = |llvm: &Module| -> Vec<usize> {
+            let count = |&value| llvm.uses(value).unwrap().count();
+            arguments.iter().map(count).collect()
+        };
+        assert_eq!(uses(&llvm), [1, 2]);
+        drop_debug_instructions(&mut llvm, function).unwrap();
+        assert_eq!(uses(&llvm), [0, 0]);
+    }
+}

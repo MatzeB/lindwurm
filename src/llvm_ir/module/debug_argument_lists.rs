@@ -3,6 +3,28 @@ use super::super::DebugNodeKind;
 use super::*;
 
 impl Module {
+    /// Empty the argument list `node`, which nothing reads any more, so that its values lose
+    /// these uses; false for any other metadata.
+    pub(super) fn release_argument_list(&mut self, node: MetadataId) -> bool {
+        let Some(MetadataNodeData::Specialized {
+            kind: DebugNodeKind::ArgumentList,
+            fields,
+        }) = &mut self.metadata_nodes[node.slot()].data
+        else {
+            return false;
+        };
+        for (_, field) in std::mem::take(fields) {
+            let MetadataValue::TypedValue { operand, .. } = field else {
+                continue;
+            };
+            if let Some(value) = self.operands.get(operand.slot()).and_then(|o| o.value) {
+                self.unlink_use(value, operand);
+            }
+            self.operands.set(operand.slot(), None);
+        }
+        true
+    }
+
     pub(super) fn check_debug_argument_values(&self, values: &[ValueId]) -> Result<(), IrError> {
         let mut scope = None;
         for &value in values {

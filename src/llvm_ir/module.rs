@@ -4141,12 +4141,17 @@ impl Module {
         for &value in &values {
             if let ValueKind::MetadataAsValue(id) = self.values[value.slot()].kind
                 && self.values[value.slot()].uses.is_empty()
-                && matches!(
-                    self.metadata_values[id.slot()].as_ref().map(|w| &w.data),
-                    Some(MetadataAsValueData::Value { .. })
-                )
             {
-                wrappers.push(id);
+                let describes = match self.metadata_values[id.slot()].as_ref().map(|w| &w.data) {
+                    Some(MetadataAsValueData::Value { .. }) => true,
+                    // The values of `!DIArgList(ptr %p, i64 %i)` are the operands of the list,
+                    // which only the records of its function can name.
+                    Some(&MetadataAsValueData::Node(node)) => self.release_argument_list(node),
+                    _ => false,
+                };
+                if describes {
+                    wrappers.push(id);
+                }
             }
         }
         for id in wrappers {
