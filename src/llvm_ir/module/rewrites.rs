@@ -68,6 +68,17 @@ impl Module {
     }
 
     pub(super) fn check_linked_instruction(&self, id: InstructionId) -> Result<(), IrError> {
+        self.check_linked_instruction_impl(id, false)
+    }
+
+    /// `rewritten`: the instruction was linked before, in the same function and with the same
+    /// result, so that the metadata reading its result passed the check of its scope already.
+    /// That check walks the module's metadata graph, which a rewrite adds no links to.
+    fn check_linked_instruction_impl(
+        &self,
+        id: InstructionId,
+        rewritten: bool,
+    ) -> Result<(), IrError> {
         self.instruction_form(id)?;
         let instruction = self.instruction(id)?;
         self.verify_instruction_sizedness(instruction)?;
@@ -100,7 +111,7 @@ impl Module {
             )?;
         }
         if let Some(result) = instruction.result {
-            self.check_dependent_value_uses(std::iter::once(result))?;
+            self.check_dependent_value_uses_impl(std::iter::once(result), rewritten)?;
             if !self.defer_instruction_metadata_contracts && self.is_storage_pointer(result)? {
                 self.check_inalloca_users(result, StorageContractView::default())?;
             }
@@ -214,7 +225,7 @@ impl Module {
                 .map(|(_, operand)| operand.value)
                 .eq(values.iter().copied().map(Some))
         {
-            return self.check_linked_instruction(id).map(|()| false);
+            return self.check_linked_instruction_impl(id, true).map(|()| false);
         }
         let arena_length = self.operands.len();
         let new_slots = slots
@@ -266,7 +277,7 @@ impl Module {
                 .cloned()
                 .collect(),
         });
-        if let Err(error) = self.check_linked_instruction(id) {
+        if let Err(error) = self.check_linked_instruction_impl(id, true) {
             // Undo the links in reverse: the new uses come off the tails, then the old ones
             // go back between their old neighbors.
             self.instructions[id.slot()] = Some(original);

@@ -9496,6 +9496,15 @@ impl Module {
         &self,
         roots: impl IntoIterator<Item = ValueId>,
     ) -> Result<(), IrError> {
+        self.check_dependent_value_uses_impl(roots, false)
+    }
+
+    /// `scope_preserved`: the uses linked the same values, of the same function, before the edit.
+    fn check_dependent_value_uses_impl(
+        &self,
+        roots: impl IntoIterator<Item = ValueId>,
+        scope_preserved: bool,
+    ) -> Result<(), IrError> {
         let mut pending: Vec<_> = roots.into_iter().collect();
         let mut seen = HashSet::default();
         while let Some(value) = pending.pop() {
@@ -9503,7 +9512,7 @@ impl Module {
                 continue;
             }
             for slot in self.uses(value)? {
-                self.check_operand_assignment(slot, value)?;
+                self.check_operand_assignment_impl(slot, value, true, scope_preserved)?;
                 match self.operand(slot)?.owner {
                     OperandOwner::Constant(owner) => pending.push(owner),
                     OperandOwner::IndirectSymbol(owner) => {
