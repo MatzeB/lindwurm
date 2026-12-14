@@ -87,10 +87,8 @@ func @gather_shared_split_mask {
 // 	vmovups	64(%rsi), %zmm1
 // 	vpcmpuq	$1, (%rdx), %zmm0, %k0
 // 	vpcmpuq	$1, 64(%rdx), %zmm1, %k1
-// 	vpmovm2q	%k0, %zmm2
-// 	vpmovqd	%zmm2, %ymm2
-// 	vpmovm2q	%k1, %zmm3
-// 	vpmovqd	%zmm3, %ymm3
+// 	vpmovm2d	%k0, %ymm2
+// 	vpmovm2d	%k1, %ymm3
 // 	vinserti64x4	$1, %ymm3, %zmm2, %zmm2
 // 	vpmovd2m	%zmm2, %k1
 // 	vpmovqd	%zmm0, %ymm0

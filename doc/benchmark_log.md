@@ -47,6 +47,42 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-14 21:54 UTC — Groups of masks in AVX-512 mask registers
+
+Connected vector masks live in mask registers where that saves
+instructions (`x86/isel/mask_groups.py`). Base is main `8f792ca80`, LLVM
+23.1, plain.
+
+Cycles on Zen 5 (Ryzen 9 9950X, CPU 2) of fbgemm Autovec embedding kernels
+with half output, called by a driver; 7 interleaved runs at two
+code positions, medians. Most runs spread by less than 6%, those of the
+first kernel by up to 18%; an earlier window gave the same changes within
+0.03.
+
+| Kernel (input, width, rows per bag) | Cycles, change/base | Instructions |
+| --- | ---: | ---: |
+| fp16, 124, 2 | 0.964 | -4.8% |
+| float, 124, 2 | 0.960 | -5.3% |
+| bf16, 124, 2 | 0.966 | -4.9% |
+| fp16, 508, 2 | 0.953 | -7.1% |
+| bf16, 508, 2 | 0.953 | -6.8% |
+| float, 508, 2 | 0.946 | -7.4% |
+| fp16, 124, 100 | 0.993 | -0.5% |
+| float, 124, 100 | 0.995 | -0.9% |
+
+llvm-test-suite's `Misc/perlin` takes 0.905 of the cycles with 23% fewer
+instructions, llc's code 0.744; hand edits of our code reach 0.830 with
+`vptestnmd` and with `vmovq` instead of `vmovsd` for integer lanes.
+
+A variant that counts no complement of a mask moves one more group of the
+conversion to half there. It executes 2% fewer instructions than the rule
+above and takes 10% more cycles, 5 to 8% more than the base.
+
+Of a sample of 60 Autovec kernels 22483 instructions become 22242. In 36
+kernels with half output vector logic, blends, mask transfers and mask
+logic take 7619 bytes before, 6445 after and 3513 in llc's code; their code
+77464, 75996 and 64354 bytes.
+
 ## 2026-12-14 21:18 UTC — All-ones vector splats
 
 The patch was timed on `81619219e` with Zen 5 on CPU 2, five samples

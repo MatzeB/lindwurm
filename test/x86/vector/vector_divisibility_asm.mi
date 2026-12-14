@@ -353,35 +353,24 @@ func @count_multiples {
 // 	.cfi_startproc
 // 	vmovups	(%rdi), %ymm0
 // 	vpmulld	.Lconst.count_multiples.v256.cccccccdcccccccdcccccccdcccccccdcccccccdcccccccdcccccccdcccccccd(%rip), %ymm0, %ymm1
-// 	vpminud	.Lconst.count_multiples.v256.3333333333333333333333333333333333333333333333333333333333333333(%rip), %ymm1, %ymm2
-// 	vpcmpeqd	%ymm1, %ymm2, %ymm2
+// 	vpbroadcastd	.Lconst.count_multiples.f32.33333333(%rip), %ymm2
+// 	vpcmpud	$2, %ymm2, %ymm1, %k0
 // 	vpmulld	.Lconst.count_multiples.v256.ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3ba2e8ba3(%rip), %ymm0, %ymm0
-// 	vpminud	.Lconst.count_multiples.v256.1745d1741745d1741745d1741745d1741745d1741745d1741745d1741745d174(%rip), %ymm0, %ymm1
-// 	vpcmpeqd	%ymm0, %ymm1, %ymm1
+// 	vpbroadcastd	.Lconst.count_multiples.f32.1745d174(%rip), %ymm1
+// 	vpcmpud	$2, %ymm1, %ymm0, %k1
+// 	korw	%k1, %k0, %k1
 // 	vpbroadcastd	.Lconst.count_multiples.f32.00000001(%rip), %ymm0
-// 	vpternlogd	$168, %ymm0, %ymm1, %ymm2
-// 	vextracti128	$1, %ymm2, %xmm0
-// 	vpaddd	%xmm0, %xmm2, %xmm0
-// 	vpsrldq	$8, %xmm0, %xmm1
-// 	vpaddd	%xmm1, %xmm0, %xmm0
-// 	vpsrldq	$4, %xmm0, %xmm1
-// 	vpaddd	%xmm1, %xmm0, %xmm0
-// 	vmovd	%xmm0, %eax
+// 	vmovdqa32	%ymm0, %ymm0 {%k1} {z}
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vpaddd	%xmm1, %xmm0, %xmm1
+// 	vpsrldq	$8, %xmm1, %xmm0
+// 	vpaddd	%xmm0, %xmm1, %xmm1
+// 	vpsrldq	$4, %xmm1, %xmm0
+// 	vpaddd	%xmm0, %xmm1, %xmm1
+// 	vmovd	%xmm1, %eax
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
-// .section	.rodata
-// .Lconst.count_multiples.v256.3333333333333333333333333333333333333333333333333333333333333333:
-// 	.quad	3689348814741910323
-// 	.quad	3689348814741910323
-// 	.quad	3689348814741910323
-// 	.quad	3689348814741910323
-// .section	.rodata
-// .Lconst.count_multiples.v256.1745d1741745d1741745d1741745d1741745d1741745d1741745d1741745d174:
-// 	.quad	1676976732802240884
-// 	.quad	1676976732802240884
-// 	.quad	1676976732802240884
-// 	.quad	1676976732802240884
 // .section	.rodata
 // .Lconst.count_multiples.v256.cccccccdcccccccdcccccccdcccccccdcccccccdcccccccdcccccccdcccccccd:
 // 	.quad	14757395263262608589
@@ -394,6 +383,12 @@ func @count_multiples {
 // 	.quad	13415813875302828963
 // 	.quad	13415813875302828963
 // 	.quad	13415813875302828963
+// .section	.rodata
+// .Lconst.count_multiples.f32.33333333:
+// 	.long	858993459
+// .section	.rodata
+// .Lconst.count_multiples.f32.1745d174:
+// 	.long	390451572
 // .section	.rodata
 // .Lconst.count_multiples.f32.00000001:
 // 	.long	1

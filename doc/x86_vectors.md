@@ -1282,10 +1282,10 @@ the mask register where its readers take it:
 - a test of those bits against zero is `kortest` of the mask register
   (`zero_test_flags()`), so TSVC s332's search compares, tests and
   branches in three instructions, as llc;
-- a blend under the mask of such a compare, of data of as many lanes in
-  any register, is `vpblendm*` with the mask register as write mask
-  (`_masked_blend()`), where the mask's lanes would take a `vpmovm2*`, a
-  truncation to the data's lanes and `vblendvps`;
+- a blend under a mask that lives in a mask register (next section), of
+  data of as many lanes in any register, is `vpblendm*` with it as write
+  mask (`_masked_blend()`), and data kept under one, `m & x`, a
+  zero-masking move (`_masked_lanes()`);
 - a masked load or store of 512 bits, of 32- or 64-bit lanes, which
   `masked_memory_legality()` keeps, is `vmovups`/`vmovupd` under the mask
   register as write mask (`_masked_memory_zmm()`), which, like
@@ -1345,6 +1345,35 @@ Each compare makes its mask register once, in its own block
 for the first lane after it share it. Mask registers are of the classes
 `x.vk1` to `x.vk64`, by lanes; copies are `kmovq`, a spill slot holds 8
 bytes (x86/mutate.py), and calls clobber them all (`CALL_CLOBBERS`).
+
+### Groups of masks in mask registers
+
+Whether a mask is selected as lanes or into a mask register is decided for
+all masks connected with it at once (x86/isel/mask_groups.py), those it is
+made of and those made of it by lane-wise casts and by the logic of masks:
+a mask computed both ways would cost more than either. In mask registers
+
+- a compare of vectors of any width writes one directly, whatever its
+  predicate, and a cast to another lane width is the same register;
+- logic of masks is `kand`, `kor`, `kxor` and `knot`, and `kandn` for an
+  `and` with a complement (`mask_group_register()`);
+- a blend and an `and` with data read the register as write mask; any other
+  reader takes the lanes with one `vpmovm2*`.
+
+The group goes there where that takes fewer instructions (`_saves()`). What
+it saves are the `vpmovm2*` of the compares of 512 bits, the extensions and
+truncations of masks, and the second instruction of a compare that has no
+packed form. What it costs are constant masks, which come through a general
+register, the lanes for other readers, an `and` that would read its data
+from memory, and logic, which `vpternlog` takes two operations at a time
+as lanes. A complement that is not part of a blend or of an `and` of masks
+counts too: groups with long logic are shorter in mask registers, but
+slower where that makes one chain of `k` instructions. A single compare of lanes as wide as the data thus stays a packed
+compare and a variable blend. A group with a member that has no such form,
+as a shuffle of masks, a block argument or a load, stays lanes, and so does
+one of more than seven compares, as many as there are registers that can
+be write masks. The forms need BW, DQ and VL; a CPU without all of them
+keeps masks as lanes between their readers.
 
 ## Gathers
 
@@ -1610,7 +1639,7 @@ type to recognize vector min/max intrinsics; a call can have no data result,
 or no results at all, so inspecting its first MIR result is not sufficient.
 With SSE4.1 selection makes a blend one variable blend, whose mask goes in
 XMM0, and with AVX its VEX form, where it sees that the mask's lanes are all
-ones or all zeros (`_is_mask()`: compares, their logic, integer casts and
+ones or all zeros (`is_mask()`: compares, their logic, integer casts and
 shuffles, constants of such lanes). As LLVM selects VSELECT, dword lanes
 take `blendvps`, qword lanes `blendvpd` and narrower ones `pblendvb`; they
 read only each lane's or byte's sign bit. The masks of split

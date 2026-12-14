@@ -1430,6 +1430,20 @@ search did per function.
 - **Effort by frequency.** Every block gets the same budgets. Beams of 64
   and 256 states for short blocks moved no executed count, so more effort
   needs a reason per block, such as its frequency times its excess.
+- **A shorter vector part costs scalar spills.** Branch
+  `claude_3_shift_truncate` (dadefc087, reverted on main) makes a right
+  shift and a truncation in an XMM register one `vpshufb`. In
+  `png_do_read_transformations` of libpng (haswell), the loop from RGB to
+  gray without a gamma table, unrolled by eight, tests bytes of vectors for
+  eight groups of `cmov`; with the shuffle the rest of the block comes out
+  in another order and more scalars are live at once: per eight pixels 5
+  instructions (253 to 258) and 17 stack accesses (40 to 57) more, and 9%
+  more cycles in a driver of `png_set_rgb_to_gray()` on Zen 5, at two
+  placements. Each of the two shuffles in the loop causes all of it on its
+  own, the three elsewhere in the function nothing, and their constants
+  take no general register. The order is the suspect; its choice has not
+  been traced. The shuffle comes back when this loop does not lose by it.
+  No benchmark of ours runs the loop.
 - **Code.** `_restore_flags()`, `_dominance_query()`,
   `_schedule_dependencies()` and `_problem()` define inner functions, which
   AGENTS.md asks to avoid; `schedule_adjacent()` runs before and after the
@@ -2304,11 +2318,9 @@ arithmetic, memory, conversions, splats, reductions, PMADDWD and compares
 into mask registers, and masked loads and stores of 32- and 64-bit lanes
 under them; a graph with a gather or a shuffle across the 256-bit halves of
 a 512-bit vector keeps YMM pieces where it lacks EVEX gathers or the
-necessary shuffle plans. Logic of masks (`and` of two compares) goes through their lanes,
-`vpmovm2*` and `vpand`, where `kandb` would do; a mask that an edge passes
+necessary shuffle plans. A mask that an edge passes
 on is its lanes, which the block after it turns back into a mask register
-(`vpmovq2m`); the compare of a 256-bit or narrower vector still makes
-lanes, as without AVX-512. A reduction reads the low 256 bits through
+(`vpmovq2m`). A reduction reads the low 256 bits through
 `vextracti64x4 $0`, and a lane extract the low 128 bits through
 `vextracti32x4 $0`, where LLVM reads the register in place. Allocation uses
 xmm16 to xmm31 for instructions with an EVEX form of the same operands

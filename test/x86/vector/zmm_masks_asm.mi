@@ -177,9 +177,8 @@ func @mask_lanes {
 // 	vmovups	(%rsi), %zmm1
 // 	vpcmpq	$5, %zmm1, %zmm0, %k0
 // 	vpcmpq	$4, %zmm1, %zmm0, %k1
+// 	kandw	%k1, %k0, %k0
 // 	vpmovm2q	%k0, %zmm0
-// 	vpmovm2q	%k1, %zmm1
-// 	vandps	%zmm1, %zmm0, %zmm0
 // 	vmovups	%zmm0, (%rdx)
 // 	vzeroupper
 // 	retq
