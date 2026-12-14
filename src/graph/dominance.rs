@@ -217,7 +217,8 @@ pub fn dominance_frontiers<N: NodeKey, I: IntoIterator<Item = N>>(
                     break;
                 }
                 let frontier = frontiers.get_mut(&node).expect("a node of the tree");
-                if !frontier.contains(&join) {
+                // The walks of one join follow each other, so only the last can be this one.
+                if frontier.last() != Some(&join) {
                     frontier.push(join);
                 }
                 runner = tree.node(node).idom;

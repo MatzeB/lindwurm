@@ -19,6 +19,7 @@
 use crate::hash::{HashMap, HashSet};
 
 use crate::graph::dfs::postorder;
+use crate::graph::dominance::{DominatorTree, compute_dominator_tree, dominance_frontiers};
 use crate::ir::{BlockId, EdgeId, OperationId, ValueId};
 use crate::mir::state::is_arbitrary_instance;
 use crate::mir::{Context, MIFunction, Type};
@@ -62,27 +63,53 @@ const SPARE_WALKS: usize = 16;
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Key {
     Value(ValueId),
-    /// What a slot holds at the top of a block, where the edges do not say.
-    Entry(BlockId, SlotId),
+    /// What a slot holds before any store.
+    Initial(SlotId),
+    /// What a slot holds where its reaching stores meet, and the edges do not say: the index of
+    /// the [`SlotJoin`].
+    Join(usize),
     /// The low bits of another number.
     Low(u32, Number),
 }
 
+/// What gave a slot its contents at some point.
+#[derive(Clone, Copy)]
+enum SlotDefinition {
+    Store(OperationId),
+    /// An index into [`SlotSources::joins`].
+    Join(usize),
+    /// Nothing has stored to the slot yet.
+    Initial(SlotId),
+}
+
+/// The contents of one slot where its reaching stores meet.
+struct SlotJoin {
+    block: BlockId,
+    incoming: Vec<SlotDefinition>,
+}
+
+#[derive(Default)]
+struct SlotSources {
+    /// Each load or store reads the value of its reaching definition.
+    reaching: HashMap<OperationId, SlotDefinition>,
+    joins: Vec<SlotJoin>,
+    block_joins: HashMap<BlockId, Vec<usize>>,
+}
+
 struct Numbering<'a> {
     blocks: &'a [BlockId],
-    reachable: &'a HashSet<BlockId>,
+    /// The edges from reachable blocks.
+    edges: &'a HashMap<BlockId, Vec<EdgeId>>,
     events: &'a HashMap<BlockId, Vec<(OperationId, Transfer)>>,
     /// The register block arguments that take what their edges pass.
     arguments: HashMap<BlockId, Vec<ValueId>>,
-    /// The slots whose contents a block needs from its predecessors.
-    needed: HashMap<BlockId, Vec<SlotId>>,
+    slots: &'a SlotSources,
+    /// The numbers of `slots.joins`.
+    slot_joins: Vec<Number>,
     /// The values a walk gives a number: results of moves and reloads, and the arguments above.
     /// Any other value is its own number.
     tracked: HashSet<ValueId>,
     numbers: HashMap<ValueId, Number>,
-    /// Per block, what each slot holds at its top and at its end.
-    entries: HashMap<BlockId, HashMap<SlotId, Number>>,
-    exits: HashMap<BlockId, HashMap<SlotId, Number>>,
     /// What a slot held in front of each store, and what the store writes.
     before: HashMap<OperationId, Number>,
     written: HashMap<OperationId, Number>,
@@ -189,62 +216,22 @@ impl Numbering<'_> {
         number
     }
 
-    /// What each slot `block` needs holds at its top. A function of many branches passes most
-    /// slots by most joins, so the edges are compared before [`Self::join`] is asked, which returns
-    /// what they agree on.
-    fn entry_contents(
-        &mut self,
-        cx: &Context,
-        block: BlockId,
-        edges: &[EdgeId],
-    ) -> HashMap<SlotId, Number> {
-        let Some(needed) = self.needed.remove(&block) else {
-            return HashMap::default();
-        };
-        let old = self.entries.remove(&block).unwrap_or_default();
-        let mut contents = HashMap::default();
-        for &slot in &needed {
-            let passed = |exits: &HashMap<BlockId, HashMap<SlotId, Number>>, edge: EdgeId| {
-                exits
-                    .get(&cx.edge(edge).source)
-                    .and_then(|slots| slots.get(&slot))
-                    .copied()
-                    .unwrap_or(TOP)
-            };
-            let first = edges.first().map(|&edge| passed(&self.exits, edge));
-            let number = match first {
-                Some(first) if edges.iter().all(|&e| passed(&self.exits, e) == first) => first,
-                _ => {
-                    let own = self.intern(Key::Entry(block, slot));
-                    if edges.is_empty() {
-                        own
-                    } else {
-                        let incoming = edges.iter().map(|&e| passed(&self.exits, e)).collect();
-                        self.join(block, own, incoming)
-                    }
-                }
-            };
-            if old.get(&slot).copied().unwrap_or(TOP) != number {
-                self.changed = true;
-            }
-            contents.insert(slot, number);
+    fn slot_number(&mut self, definition: SlotDefinition) -> Number {
+        match definition {
+            SlotDefinition::Store(store) => self.written.get(&store).copied().unwrap_or(TOP),
+            SlotDefinition::Join(join) => self.slot_joins[join],
+            // A slot has its own initial value before any store.
+            SlotDefinition::Initial(slot) => self.intern(Key::Initial(slot)),
         }
-        self.needed.insert(block, needed);
-        contents
     }
 
     /// Number every tracked value and slot once, blocks in reverse postorder.
     fn walk(&mut self, cx: &Context) {
         self.joins.clear();
-        let (blocks, events) = (self.blocks, self.events);
+        let (blocks, events, slots) = (self.blocks, self.events, self.slots);
+        let all_edges = self.edges;
         for &block in blocks {
-            let edges: Vec<_> = cx
-                .block(block)
-                .incoming()
-                .iter()
-                .copied()
-                .filter(|&edge| self.reachable.contains(&cx.edge(edge).source))
-                .collect();
+            let edges = &all_edges[&block];
             for argument in self.arguments.get(&block).cloned().unwrap_or_default() {
                 let position = cx.value(argument).number;
                 let incoming: Vec<Number> = edges
@@ -258,8 +245,19 @@ impl Numbering<'_> {
                 let number = self.join(block, own, incoming);
                 self.assign(argument, number);
             }
-            let mut contents = self.entry_contents(cx, block, &edges);
-            self.entries.insert(block, contents.clone());
+            for &join in slots.block_joins.get(&block).map_or(&[][..], |j| j) {
+                let incoming = slots.joins[join]
+                    .incoming
+                    .iter()
+                    .map(|&definition| self.slot_number(definition))
+                    .collect();
+                let own = self.intern(Key::Join(join));
+                let number = self.join(block, own, incoming);
+                if self.slot_joins[join] != number {
+                    self.slot_joins[join] = number;
+                    self.changed = true;
+                }
+            }
             for (operation, transfer) in events.get(&block).map_or(&[][..], |e| e) {
                 let operation = *operation;
                 match transfer {
@@ -276,25 +274,22 @@ impl Numbering<'_> {
                             self.assign(cx.operation(operation).results()[result], number);
                         }
                     }
-                    Transfer::SlotLoad { slot, result, bits } => {
-                        let number = self.low(contents[slot], *bits);
+                    Transfer::SlotLoad { result, bits, .. } => {
+                        let number = self.slot_number(slots.reaching[&operation]);
+                        let number = self.low(number, *bits);
                         self.assign(cx.operation(operation).results()[*result], number);
                     }
-                    Transfer::SlotStore {
-                        slot,
-                        operand,
-                        bits,
-                    } => {
+                    Transfer::SlotStore { operand, bits, .. } => {
                         let number = self.number(operand_value(cx, operation, *operand));
                         let number = self.low(number, *bits);
-                        self.before
-                            .insert(operation, contents.get(slot).copied().unwrap_or(TOP));
-                        self.written.insert(operation, number);
-                        contents.insert(*slot, number);
+                        let before = self.slot_number(slots.reaching[&operation]);
+                        self.before.insert(operation, before);
+                        if self.written.insert(operation, number).unwrap_or(TOP) != number {
+                            self.changed = true;
+                        }
                     }
                 }
             }
-            self.exits.insert(block, contents);
         }
     }
 }
@@ -365,48 +360,183 @@ fn candidates(
     (events, candidates)
 }
 
-/// The slots each block reads or stores to before it has stored to them itself, and those its
-/// successors need that it does not store to: what it has to know of its predecessors' ends.
-fn needed_slots(
+/// The accesses of one slot.
+struct SlotAccesses {
+    slot: SlotId,
+    /// The last store of each block.
+    stores: HashMap<BlockId, OperationId>,
+    reads_at_entry: Vec<(BlockId, OperationId)>,
+}
+
+fn frontier_closure(
+    stores: &HashMap<BlockId, OperationId>,
+    frontiers: &HashMap<BlockId, Vec<BlockId>>,
+) -> HashSet<BlockId> {
+    let mut pending: Vec<BlockId> = stores.keys().copied().collect();
+    let mut joins: HashSet<BlockId> = HashSet::default();
+    while let Some(block) = pending.pop() {
+        for &join in frontiers.get(&block).map_or(&[][..], |f| f) {
+            if joins.insert(join) && !stores.contains_key(&join) {
+                pending.push(join);
+            }
+        }
+    }
+    joins
+}
+
+/// The innermost defining subtree at each change of dominator preorder.
+struct DefinitionRanges(Vec<(usize, Option<BlockId>)>);
+
+impl DefinitionRanges {
+    /// Each definition's subtree covers one interval. At its end the nearest enclosing definition
+    /// resumes, without walking or storing the blocks in between. The order of insertion also
+    /// resolves coincident interval boundaries.
+    fn new(
+        tree: &DominatorTree<BlockId>,
+        stores: &HashMap<BlockId, OperationId>,
+        joins: &HashSet<BlockId>,
+    ) -> Self {
+        let only_joins = joins.iter().filter(|join| !stores.contains_key(join));
+        let mut nodes: Vec<_> = stores
+            .keys()
+            .chain(only_joins)
+            .map(|&block| tree.node(block))
+            .collect();
+        nodes.sort_unstable_by_key(|node| node.pre);
+        // Positions count from 1, for the range before the first definition.
+        let mut ranges = vec![(0, None)];
+        let mut enclosing: Vec<(usize, BlockId)> = Vec::new();
+        for node in nodes {
+            while let Some(&(last, _)) = enclosing.last()
+                && last < node.pre
+            {
+                enclosing.pop();
+                ranges.push((last + 2, enclosing.last().map(|&(_, block)| block)));
+            }
+            ranges.push((node.pre + 1, Some(node.node)));
+            enclosing.push((node.last, node.node));
+        }
+        while let Some((last, _)) = enclosing.pop() {
+            ranges.push((last + 2, enclosing.last().map(|&(_, block)| block)));
+        }
+        DefinitionRanges(ranges)
+    }
+
+    fn at(&self, pre: usize) -> Option<BlockId> {
+        let after = self.0.partition_point(|&(position, _)| position <= pre + 1);
+        self.0[after - 1].1
+    }
+}
+
+struct SlotResolver<'a> {
+    accesses: &'a SlotAccesses,
+    tree: &'a DominatorTree<BlockId>,
+    ranges: DefinitionRanges,
+    sources: &'a mut SlotSources,
+    joins: HashMap<BlockId, usize>,
+    pending: Vec<usize>,
+}
+
+impl SlotResolver<'_> {
+    fn join(&mut self, block: BlockId) -> SlotDefinition {
+        let sources = &mut *self.sources;
+        let pending = &mut self.pending;
+        SlotDefinition::Join(*self.joins.entry(block).or_insert_with(|| {
+            let join = sources.joins.len();
+            sources.joins.push(SlotJoin {
+                block,
+                incoming: Vec::new(),
+            });
+            sources.block_joins.entry(block).or_default().push(join);
+            pending.push(join);
+            join
+        }))
+    }
+
+    /// The definition that reaches the end of `block`, None above the entry.
+    fn at_exit(&mut self, block: Option<BlockId>) -> SlotDefinition {
+        let Some(definition) = block.and_then(|b| self.ranges.at(self.tree.node(b).pre)) else {
+            return SlotDefinition::Initial(self.accesses.slot);
+        };
+        match self.accesses.stores.get(&definition) {
+            Some(&store) => SlotDefinition::Store(store),
+            None => self.join(definition),
+        }
+    }
+}
+
+/// Resolve each access to a reaching store, live join or initial value.
+fn slot_sources(
     cx: &Context,
     blocks: &[BlockId],
-    reachable: &HashSet<BlockId>,
+    edges: &HashMap<BlockId, Vec<EdgeId>>,
     events: &Events,
-) -> HashMap<BlockId, Vec<SlotId>> {
-    let mut stored: HashMap<BlockId, HashSet<SlotId>> = HashMap::default();
-    let mut needed: HashMap<BlockId, Vec<SlotId>> = HashMap::default();
-    let mut seen: HashSet<(BlockId, SlotId)> = HashSet::default();
-    let mut pending: Vec<(BlockId, SlotId)> = Vec::new();
+) -> SlotSources {
+    let mut sources = SlotSources::default();
+    let mut accesses: Vec<SlotAccesses> = Vec::new();
+    let mut numbers: HashMap<SlotId, usize> = HashMap::default();
     for &block in blocks {
-        let mut written: HashSet<SlotId> = HashSet::default();
-        for (_, transfer) in events.get(&block).map_or(&[][..], |e| e) {
+        for (operation, transfer) in events.get(&block).map_or(&[][..], |e| e) {
             let (slot, store) = match transfer {
                 Transfer::Move { .. } => continue,
                 Transfer::SlotStore { slot, .. } => (*slot, true),
                 Transfer::SlotLoad { slot, .. } => (*slot, false),
             };
-            if !written.contains(&slot) {
-                pending.push((block, slot));
+            let number = *numbers.entry(slot).or_insert_with(|| {
+                accesses.push(SlotAccesses {
+                    slot,
+                    stores: HashMap::default(),
+                    reads_at_entry: Vec::new(),
+                });
+                accesses.len() - 1
+            });
+            let of_slot = &mut accesses[number];
+            match of_slot.stores.get(&block) {
+                None => of_slot.reads_at_entry.push((block, *operation)),
+                Some(&previous) => {
+                    let previous = SlotDefinition::Store(previous);
+                    sources.reaching.insert(*operation, previous);
+                }
             }
             if store {
-                written.insert(slot);
-            }
-        }
-        stored.insert(block, written);
-    }
-    while let Some((block, slot)) = pending.pop() {
-        if !seen.insert((block, slot)) {
-            continue;
-        }
-        needed.entry(block).or_default().push(slot);
-        for &edge in cx.block(block).incoming() {
-            let source = cx.edge(edge).source;
-            if reachable.contains(&source) && !stored[&source].contains(&slot) {
-                pending.push((source, slot));
+                of_slot.stores.insert(block, *operation);
             }
         }
     }
-    needed
+    let tree = compute_dominator_tree(
+        blocks[0],
+        |block| cx.predecessors_iter(block),
+        |block| cx.successors_iter(block),
+    );
+    let frontiers = dominance_frontiers(&tree, |block| cx.predecessors_iter(block));
+    for of_slot in &accesses {
+        let frontier = frontier_closure(&of_slot.stores, &frontiers);
+        let mut resolver = SlotResolver {
+            accesses: of_slot,
+            tree: &tree,
+            ranges: DefinitionRanges::new(&tree, &of_slot.stores, &frontier),
+            sources: &mut sources,
+            joins: HashMap::default(),
+            pending: Vec::new(),
+        };
+        for &(block, operation) in &of_slot.reads_at_entry {
+            let definition = if frontier.contains(&block) {
+                resolver.join(block)
+            } else {
+                resolver.at_exit(tree.immediate_dominator(block))
+            };
+            resolver.sources.reaching.insert(operation, definition);
+        }
+        // A join is only created when an access or another live join reads it.
+        while let Some(join) = resolver.pending.pop() {
+            let incoming = edges[&resolver.sources.joins[join].block]
+                .iter()
+                .map(|&edge| resolver.at_exit(Some(cx.edge(edge).source)))
+                .collect();
+            resolver.sources.joins[join].incoming = incoming;
+        }
+    }
+    sources
 }
 
 /// Remove the stores into the allocator's slots that write what the slot holds on every path to
@@ -428,6 +558,14 @@ pub fn remove_filled_stores(
     let mut blocks = postorder([entry], |block| cx.successors_iter(block));
     blocks.reverse();
     let reachable: HashSet<BlockId> = blocks.iter().copied().collect();
+    let edges: HashMap<BlockId, Vec<EdgeId>> = blocks
+        .iter()
+        .map(|&block| {
+            let edges = cx.block(block).incoming().iter().copied();
+            let edges = edges.filter(|&edge| reachable.contains(&cx.edge(edge).source));
+            (block, edges.collect())
+        })
+        .collect();
     let mut tracked: HashSet<ValueId> = HashSet::default();
     for &block in &blocks {
         let Some(all) = events.remove(&block) else {
@@ -486,17 +624,16 @@ pub fn remove_filled_stores(
             arguments.insert(block, joined);
         }
     }
-    let needed = needed_slots(cx, &blocks, &reachable, &events);
+    let slots = slot_sources(cx, &blocks, &edges, &events);
     let mut numbering = Numbering {
         blocks: &blocks,
-        reachable: &reachable,
+        edges: &edges,
         events: &events,
         arguments,
-        needed,
+        slots: &slots,
+        slot_joins: vec![TOP; slots.joins.len()],
         tracked,
         numbers: HashMap::default(),
-        entries: HashMap::default(),
-        exits: HashMap::default(),
         before: HashMap::default(),
         written: HashMap::default(),
         interned: HashMap::default(),
@@ -552,4 +689,99 @@ pub fn remove_filled_stores(
         removed += 1;
     }
     removed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::x86::regalloc::hooks::classify_transfer;
+
+    /// Python's `test_filled_stores.py`: how many stores of @f go, and the values the others
+    /// write.
+    fn removed(body: &str) -> (usize, Vec<String>) {
+        let text = format!(
+            r#"target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+x = import x86
+func @f scheduled registers_assigned {{
+  ^entry(%0:state, %x:x.rdi, %y:x.rsi):
+    %3:state = g.frame_setup %0:state
+{body}  ^exit(%90:state, %91:x.rax):
+  frame {{
+    stack: size=8, align=8, does_not_escape=true, model=direct
+  }}
+}}
+"#
+        );
+        let mut module = crate::mir_parse::parse_file(text).unwrap();
+        let function = &module.functions[0];
+        let cx = &mut module.contexts[0];
+        let slots: HashMap<_, _> = function
+            .stack_objects
+            .iter()
+            .enumerate()
+            .map(|(index, slot)| (slot.name.clone(), SlotId(index)))
+            .collect();
+        let classify = |cx: &Context, operation| classify_transfer(cx, operation, &slots);
+        let count = remove_filled_stores(cx, function, &classify);
+        let mut stores = Vec::new();
+        for &block in function.blocks(cx) {
+            for &operation in cx.block(block).operations() {
+                if let Some(Transfer::SlotStore { operand, .. }) = classify(cx, operation) {
+                    let value = operand_value(cx, operation, operand);
+                    stores.push(cx.value(value).name.as_ref().unwrap().to_text().to_string());
+                }
+            }
+        }
+        (count, stores)
+    }
+
+    #[test]
+    fn a_dominating_store_resumes_beyond_one_subtree() {
+        let (count, stores) = removed(
+            "    %4:state = x.MOV64mr [stack] %3:state, %x:x.gr64
+    %5:x.eflags = x.TEST64rr %y:x.gr64, %y:x.gr64
+    x.JCC_1 [$x.not_equal] %5:x.eflags
+    > ^left %0
+    > ^right %0
+  ^left(%6:state):
+    %7:state = x.MOV64mr [stack] %3:state, %y:x.gr64
+    x.RET64 %6:state
+    > ^exit %6, %x
+  ^right(%8:state):
+    x.JMP_1
+    > ^done %8
+  ^done(%9:state):
+    %10:state = x.MOV64mr [stack] %3:state, %x:x.gr64
+    %11:state, %r:x.gr64[x.rax] = x.MOV64rm [stack] %3:state
+    x.RET64 %9:state
+    > ^exit %9, %r
+",
+        );
+        assert_eq!(count, 1);
+        assert_eq!(stores, ["x", "y"]);
+    }
+
+    #[test]
+    fn a_restored_value_stored_back_in_a_loop_goes() {
+        let (count, stores) = removed(
+            "    %4:state = x.MOV64mr [stack] %3:state, %x:x.gr64
+    x.JMP_1
+    > ^loop %0
+  ^loop(%5:state):
+    %6:state, %r:x.gr64[x.rax] = x.MOV64rm [stack] %3:state
+    %8:state = x.MOV64mr [stack] %3:state, %r:x.gr64
+    %9:x.eflags = x.TEST64rr %r:x.gr64, %r:x.gr64
+    x.JCC_1 [$x.not_equal] %9:x.eflags
+    > ^loop %5
+    > ^done %5
+  ^done(%10:state):
+    x.RET64 %10:state
+    > ^exit %10, %r
+",
+        );
+        assert_eq!(count, 1);
+        assert_eq!(stores, ["x"]);
+    }
 }
