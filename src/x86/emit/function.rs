@@ -1781,9 +1781,7 @@ fn default_sub_register(
     operation: OperationId,
     entry: &AsmOperand,
 ) -> Res<Option<SubRegIndex>> {
-    // Python's `entry.spelling or ...`: the part with the index 0, `sub_16bit`, counts as none
-    // (TODO_PYTHON.md).
-    if entry.spelling.is_some_and(|part| part != sub_16bit) {
+    if entry.spelling.is_some() {
         return Ok(entry.spelling);
     }
     let index = entry.index as usize;
