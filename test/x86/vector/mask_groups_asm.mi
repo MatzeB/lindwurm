@@ -87,9 +87,9 @@ func @half_compares {
 // ```output
 // half_compares:
 // 	vpcmpd	$1, %xmm1, %xmm0, %k1
-// 	vpcmpd	$0, %xmm1, %xmm0, %k2
 // 	vpblendmq	%xmm2, %xmm3, %xmm3 {%k1}
-// 	vpblendmq	%xmm4, %xmm3, %xmm0 {%k2}
+// 	vpcmpd	$0, %xmm1, %xmm0, %k1
+// 	vpblendmq	%xmm4, %xmm3, %xmm0 {%k1}
 // 	retq
 // ```
 func @lanes_too {

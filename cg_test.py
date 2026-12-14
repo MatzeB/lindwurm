@@ -1344,7 +1344,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--register-pressure",
         action="store_true",
-        help="report block/function GPR and XMM pressure before allocation to "
+        help="report block/function register pressure before allocation to "
         "stderr, and what the pressure scheduler did",
     )
     parser.add_argument(

@@ -25,13 +25,13 @@ func @scatter_dwords {
 // ```output
 // scatter_dwords:
 // 	.cfi_startproc
-// 	kxnorw	%k1, %k1, %k1
 // 	vmovups	(%rdx), %ymm0
 // 	vmovups	32(%rdx), %ymm1
 // 	vmovups	(%rsi), %ymm2
 // 	vmovups	32(%rsi), %ymm3
 // 	vmovups	64(%rsi), %ymm4
 // 	vmovups	96(%rsi), %ymm5
+// 	kxnorw	%k1, %k1, %k1
 // 	vextracti128	$0, %ymm0, %xmm6
 // 	kxnorw	%k2, %k2, %k2
 // 	vpscatterqd	%xmm6, (%rdi,%ymm2,4) {%k2}

@@ -726,10 +726,10 @@ func @convert_zeroed_128 {
 // convert_zeroed_128:
 // 	.cfi_startproc
 // 	kmovb	%edi, %k0
-// 	vcvtneps2bf16	%xmm0, %xmm0
 // 	vpmovm2w	%k0, %xmm1
 // 	vmovups	.Lconst.convert_zeroed_128.v128.0000000000000000ffffffffffffffff(%rip), %xmm2
 // 	vpunpcklqdq	%xmm2, %xmm1, %xmm1
+// 	vcvtneps2bf16	%xmm0, %xmm0
 // 	vandps	%xmm0, %xmm1, %xmm0
 // 	retq
 // 	.cfi_endproc

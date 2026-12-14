@@ -218,13 +218,13 @@ func @cvt512 {
 // ```output
 // cvt512:
 // 	.cfi_startproc
-// 	kmovw	%ecx, %k0
 // 	vmovups	(%rdx), %zmm0
-// 	vcvtps2dq	(%rsi), %zmm1
-// 	vpmovm2d	%k0, %zmm2
-// 	vandnps	%zmm0, %zmm2, %zmm0
-// 	vpternlogd	$234, %zmm0, %zmm2, %zmm1
-// 	vmovups	%zmm1, (%rdi)
+// 	kmovw	%ecx, %k0
+// 	vpmovm2d	%k0, %zmm1
+// 	vandnps	%zmm0, %zmm1, %zmm0
+// 	vcvtps2dq	(%rsi), %zmm2
+// 	vpternlogd	$234, %zmm0, %zmm1, %zmm2
+// 	vmovups	%zmm2, (%rdi)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
@@ -325,8 +325,8 @@ func @gather512all {
 // gather512all:
 // 	.cfi_startproc
 // 	vmovups	(%rdx), %zmm0
-// 	kxnorw	%k1, %k1, %k1
 // 	vpxord	%zmm1, %zmm1, %zmm1
+// 	kxnorw	%k1, %k1, %k1
 // 	vpgatherdd	(%rsi,%zmm0,4), %zmm1 {%k1}
 // 	vmovups	%zmm1, (%rdi)
 // 	vzeroupper
@@ -349,8 +349,8 @@ func @gather512_dpd {
 // ```output
 // gather512_dpd:
 // 	.cfi_startproc
-// 	kmovb	%ecx, %k1
 // 	vmovups	(%rdx), %ymm0
+// 	kmovb	%ecx, %k1
 // 	vpxord	%zmm1, %zmm1, %zmm1
 // 	vgatherdpd	(%rsi,%ymm0,8), %zmm1 {%k1}
 // 	vmovups	%zmm1, (%rdi)
@@ -405,12 +405,12 @@ func @cvtph512_masked {
 // cvtph512_masked:
 // 	.cfi_startproc
 // 	kmovw	%edx, %k0
-// 	vcvtph2ps	(%rsi), %zmm0
-// 	vmovups	(%rdi), %zmm1
-// 	vpmovm2d	%k0, %zmm2
-// 	vandnps	%zmm1, %zmm2, %zmm1
-// 	vpternlogd	$234, %zmm1, %zmm2, %zmm0
-// 	vmovups	%zmm0, (%rdi)
+// 	vpmovm2d	%k0, %zmm0
+// 	vcvtph2ps	(%rsi), %zmm1
+// 	vmovups	(%rdi), %zmm2
+// 	vandnps	%zmm2, %zmm0, %zmm2
+// 	vpternlogd	$234, %zmm2, %zmm0, %zmm1
+// 	vmovups	%zmm1, (%rdi)
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc

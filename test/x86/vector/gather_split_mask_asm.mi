@@ -35,10 +35,10 @@ func @gather_split_mask {
 // 	vmovups	64(%rsi), %zmm1
 // 	vpcmpuq	$1, (%rdx), %zmm0, %k0
 // 	vpcmpuq	$1, 64(%rdx), %zmm1, %k1
+// 	kunpckbw	%k0, %k1, %k1
 // 	vpmovqd	%zmm0, %ymm0
 // 	vpmovqd	%zmm1, %ymm1
 // 	vinserti64x4	$1, %ymm1, %zmm0, %zmm0
-// 	kunpckbw	%k0, %k1, %k1
 // 	vpaddd	.Lconst.gather_split_mask.f32.fffffffd(%rip){1to16}, %zmm0, %zmm0
 // 	vandps	.Lconst.gather_split_mask.v512.0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f(%rip), %zmm0, %zmm0
 // 	vpternlogd	$255, %zmm1, %zmm1, %zmm1
@@ -90,10 +90,10 @@ func @gather_shared_split_mask {
 // 	vpmovm2d	%k0, %ymm2
 // 	vpmovm2d	%k1, %ymm3
 // 	vinserti64x4	$1, %ymm3, %zmm2, %zmm2
-// 	vpmovd2m	%zmm2, %k1
 // 	vpmovqd	%zmm0, %ymm0
 // 	vpmovqd	%zmm1, %ymm1
 // 	vinserti64x4	$1, %ymm1, %zmm0, %zmm0
+// 	vpmovd2m	%zmm2, %k1
 // 	vpaddd	.Lconst.gather_shared_split_mask.f32.fffffffd(%rip){1to16}, %zmm0, %zmm0
 // 	vandps	.Lconst.gather_shared_split_mask.v512.0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f0000001f(%rip), %zmm0, %zmm0
 // 	vpxord	%zmm1, %zmm1, %zmm1

@@ -16,7 +16,7 @@ from .register_pressure import x86_pressure_banks
 
 
 def x86_pressure_notes(function: MIFunction) -> Notes:
-    """`regalloc.pressure`: GPR and XMM demand at each instruction."""
+    """`regalloc.pressure`: the demand of each bank at each instruction."""
     return pressure_notes(function, x86_pressure_banks(function))
 
 

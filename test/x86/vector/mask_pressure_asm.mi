@@ -1,0 +1,181 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Keep: the fourteen compares into mask registers of overlap_checks, as a
+// vectorized loop has them, are scheduled next to the logic that reads them, so
+// that none is stored: no kmovq and no stack frame. mask_over_call reads its
+// mask on both sides of a call and has to store it.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @overlap_checks(i64, i64, <4 x i64>, <4 x i64>, <4 x i64>, <4 x i64>, <4 x i64>, <4 x i64>, <4 x i64>, ptr, ptr) #0
+declare void @clobber()
+declare void @llvm.masked.store.v16f32.p0(<16 x float>, ptr, <16 x i1>)
+declare void @mask_over_call(ptr, ptr, ptr) #0
+attributes #0 = { nounwind "target-cpu"="znver5" }
+}
+g = import generic
+func @overlap_checks {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %s0:llvm<<4 x i64>>, %s1:llvm<<4 x i64>>, %s2:llvm<<4 x i64>>, %s3:llvm<<4 x i64>>, %s4:llvm<<4 x i64>>, %s5:llvm<<4 x i64>>, %s6:llvm<<4 x i64>>, %ends:llvm<ptr>, %out:llvm<ptr>):
+    %e0:llvm<<4 x i64>>, %1:state = g.load [align=32] %ends, %0
+    %2:llvm<i64> = g.iconst [32]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %ends, %2
+    %e1:llvm<<4 x i64>>, %3:state = g.load [align=32] %p1, %0
+    %4:llvm<i64> = g.iconst [64]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %ends, %4
+    %e2:llvm<<4 x i64>>, %5:state = g.load [align=32] %p2, %0
+    %6:llvm<i64> = g.iconst [96]
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %ends, %6
+    %e3:llvm<<4 x i64>>, %7:state = g.load [align=32] %p3, %0
+    %8:llvm<i64> = g.iconst [128]
+    %p4:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %ends, %8
+    %e4:llvm<<4 x i64>>, %9:state = g.load [align=32] %p4, %0
+    %10:llvm<i64> = g.iconst [160]
+    %p5:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %ends, %10
+    %e5:llvm<<4 x i64>>, %11:state = g.load [align=32] %p5, %0
+    %12:llvm<i64> = g.iconst [192]
+    %p6:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %ends, %12
+    %e6:llvm<<4 x i64>>, %13:state = g.load [align=32] %p6, %0
+    %14:state = g.state_join %1:state, %3:state, %5:state, %7:state, %9:state, %11:state, %13:state
+    %15:llvm<<4 x i64>> = g.poison
+    %16:llvm<i64> = g.iconst [0]
+    %a0:llvm<<4 x i64>> = g.insert_element %15, %a, %16
+    %17:llvm<<4 x i64>> = g.poison
+    %18:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %as:llvm<<4 x i64>> = g.shuffle_vector %a0, %17, %18
+    %x0:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %as, %e0
+    %19:llvm<<4 x i64>> = g.poison
+    %b0:llvm<<4 x i64>> = g.insert_element %19, %b, %16
+    %20:llvm<<4 x i64>> = g.poison
+    %21:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %bs:llvm<<4 x i64>> = g.shuffle_vector %b0, %20, %21
+    %y0:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %s0, %bs
+    %m0:llvm<<4 x i1>> = g.and %x0, %y0
+    %x1:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %as, %e1
+    %y1:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %s1, %bs
+    %m1:llvm<<4 x i1>> = g.and %x1, %y1
+    %g0:llvm<<4 x i1>> = g.or %m0, %m1
+    %x2:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %as, %e2
+    %y2:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %s2, %bs
+    %m2:llvm<<4 x i1>> = g.and %x2, %y2
+    %g1:llvm<<4 x i1>> = g.or %g0, %m2
+    %i0:llvm<i4> = g.bitcast %g1
+    %22:llvm<i4> = g.iconst [0]
+    %c0:llvm<i1> = g.icmp [pred=$g.ne] %i0, %22
+    %z0:llvm<i8> = g.zext %c0
+    %23:state = g.store [align=1] %z0, %out, %14
+    %x3:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %as, %e3
+    %y3:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %s3, %bs
+    %m3:llvm<<4 x i1>> = g.and %x3, %y3
+    %x4:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %as, %e4
+    %y4:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %s4, %bs
+    %m4:llvm<<4 x i1>> = g.and %x4, %y4
+    %h:llvm<<4 x i1>> = g.or %m3, %m4
+    %i1:llvm<i4> = g.bitcast %h
+    %c1:llvm<i1> = g.icmp [pred=$g.ne] %i1, %22
+    %z1:llvm<i8> = g.zext %c1
+    %24:llvm<i64> = g.iconst [1]
+    %q1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %24
+    %25:state = g.store [align=1] %z1, %q1, %23
+    %x5:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %as, %e5
+    %y5:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %s5, %bs
+    %m5:llvm<<4 x i1>> = g.and %x5, %y5
+    %i2:llvm<i4> = g.bitcast %m5
+    %c2:llvm<i1> = g.icmp [pred=$g.ne] %i2, %22
+    %z2:llvm<i8> = g.zext %c2
+    %26:llvm<i64> = g.iconst [2]
+    %q2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %26
+    %27:state = g.store [align=1] %z2, %q2, %25
+    %x6:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %as, %e6
+    %y6:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %s6, %bs
+    %m6:llvm<<4 x i1>> = g.and %x6, %y6
+    %i3:llvm<i4> = g.bitcast %m6
+    %c3:llvm<i1> = g.icmp [pred=$g.ne] %i3, %22
+    %z3:llvm<i8> = g.zext %c3
+    %28:llvm<i64> = g.iconst [3]
+    %q3:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %28
+    %29:state = g.store [align=1] %z3, %q3, %27
+    g.return
+    > ^exit %29
+  ^exit(%30:state):
+}
+// ```output
+// overlap_checks:
+// 	vmovq	%rsi, %xmm7
+// 	vpbroadcastq	%xmm7, %ymm7
+// 	vpcmpuq	$1, %ymm7, %ymm0, %k0
+// 	vpcmpuq	$1, %ymm7, %ymm1, %k1
+// 	vpcmpuq	$1, %ymm7, %ymm2, %k2
+// 	vmovq	%rdi, %xmm0
+// 	vpbroadcastq	%xmm0, %ymm0
+// 	vpcmpuq	$1, (%rdx), %ymm0, %k3
+// 	kandw	%k0, %k3, %k3
+// 	vpcmpuq	$1, 32(%rdx), %ymm0, %k0
+// 	kandw	%k1, %k0, %k0
+// 	korw	%k0, %k3, %k3
+// 	vpcmpuq	$1, 64(%rdx), %ymm0, %k0
+// 	vpcmpuq	$1, 96(%rdx), %ymm0, %k1
+// 	vpcmpuq	$1, 128(%rdx), %ymm0, %k4
+// 	vpcmpuq	$1, 160(%rdx), %ymm0, %k5
+// 	vpcmpuq	$1, 192(%rdx), %ymm0, %k6
+// 	kandw	%k2, %k0, %k0
+// 	korw	%k0, %k3, %k3
+// 	vpcmpuq	$1, %ymm7, %ymm3, %k0
+// 	kandw	%k0, %k1, %k1
+// 	vpcmpuq	$1, %ymm7, %ymm4, %k0
+// 	kandw	%k0, %k4, %k4
+// 	vpcmpuq	$1, %ymm7, %ymm5, %k0
+// 	korw	%k4, %k1, %k1
+// 	vpcmpuq	$1, %ymm7, %ymm6, %k2
+// 	vpmovm2q	%k3, %ymm0
+// 	vptest	%ymm0, %ymm0
+// 	vpmovm2q	%k1, %ymm0
+// 	vpmovm2q	%k5, %ymm1
+// 	setne	(%rcx)
+// 	vptest	%ymm0, %ymm0
+// 	setne	1(%rcx)
+// 	vpmovm2q	%k0, %ymm0
+// 	vptest	%ymm0, %ymm1
+// 	setne	2(%rcx)
+// 	vpmovm2q	%k6, %ymm0
+// 	vpmovm2q	%k2, %ymm1
+// 	vptest	%ymm1, %ymm0
+// 	setne	3(%rcx)
+// 	vzeroupper
+// 	retq
+// ```
+func @mask_over_call {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<16 x float>>, %1:state = g.load [align=64] %a, %0
+    %2:llvm<<16 x float>> = g.constant [constant="<16 x float> zeroinitializer"]
+    %m:llvm<<16 x i1>> = g.fcmp [pred=$g.olt] %x, %2
+    %3:state = g.builtin_call [argument_attributes=((), (Attribute(name="align", argument=64, is_string=false)), ()), callee_name="llvm.masked.store.v16f32.p0", function_type=llvm<"void (<16 x float>, ptr, <16 x i1>)">] %x, %out, %m, %1
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %4:state = g.call [function_type=llvm<"void ()">] %clobber, %3
+    %y:llvm<<16 x float>>, %5:state = g.load [align=64] %b, %4
+    %6:state = g.builtin_call [argument_attributes=((), (Attribute(name="align", argument=64, is_string=false)), ()), callee_name="llvm.masked.store.v16f32.p0", function_type=llvm<"void (<16 x float>, ptr, <16 x i1>)">] %y, %out, %m, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// mask_over_call:
+// 	subq	$24, %rsp
+// 	vmovups	(%rdi), %zmm0
+// 	vpxord	%zmm1, %zmm1, %zmm1
+// 	vcmpps	$1, %zmm1, %zmm0, %k1
+// 	vmovups	%zmm0, (%rdx) {%k1}
+// 	kmovq	%k1, (%rsp)
+// 	movq	%rdx, 8(%rsp)
+// 	movq	%rsi, 16(%rsp)
+// 	vzeroupper
+// 	callq	clobber@PLT
+// 	movq	16(%rsp), %rax
+// 	vmovups	(%rax), %zmm0
+// 	kmovq	(%rsp), %k1
+// 	movq	8(%rsp), %rax
+// 	vmovups	%zmm0, (%rax) {%k1}
+// 	addq	$24, %rsp
+// 	vzeroupper
+// 	retq
+// ```

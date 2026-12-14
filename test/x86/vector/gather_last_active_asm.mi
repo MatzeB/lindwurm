@@ -29,8 +29,8 @@ func @last_matching_lane {
 // last_matching_lane:
 // 	.cfi_startproc
 // 	vmovups	(%rdi), %zmm0
-// 	kxnorw	%k1, %k1, %k1
 // 	vpxord	%zmm1, %zmm1, %zmm1
+// 	kxnorw	%k1, %k1, %k1
 // 	vpgatherqq	(,%zmm0), %zmm1 {%k1}
 // 	vmovq	%xmm1, %rax
 // 	xorl	%ecx, %ecx

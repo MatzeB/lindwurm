@@ -1812,7 +1812,7 @@ formats literally, so a format changes only together with it.
 | Name | Notes |
 |---|---|
 | `regalloc.liveness` | each block's live-in and live-out values (`compute_liveness()`) |
-| `regalloc.pressure` | GPR and XMM demand at each instruction (`instruction_pressure()`) |
+| `regalloc.pressure` | the demand of each register bank at each instruction (`instruction_pressure()`) |
 | `regalloc.loops` | each block's loop depth, whether it heads its loop, and its frequency |
 | `regalloc.flow` | the lookahead of each register value where it is defined: next-use distance, use weight, clobbered units, affinity, local clobbers before the use, and hints |
 | `regalloc.state` | the register of each block argument and of each live-in and live-out value |

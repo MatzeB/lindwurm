@@ -74,6 +74,15 @@ llvm-test-suite's `Misc/perlin` takes 0.905 of the cycles with 23% fewer
 instructions, llc's code 0.744; hand edits of our code reach 0.830 with
 `vptestnmd` and with `vmovq` instead of `vmovsd` for integer lanes.
 
+The pressure search counts mask registers as a bank of their own since the
+next commit, on `00bf94f29`. Without that `Shootout-C++/matrix` stores 12
+masks on the stack in a block with 14 compares and takes 1.018 of the
+cycles of its parent `8f792ca80`, with it 0.994. With both commits the six
+kernels with two rows per bag take 0.943 to 0.968 of the cycles of
+`00bf94f29`, those with 100 rows 0.995 and 0.990. Against `8f792ca80`
+perlin takes 0.908, loop_unroll, linpack-pc, ReedSolomon and syr2k 0.996
+to 1.000, and floyd-warshall, run once, 1.003.
+
 A variant that counts no complement of a mask moves one more group of the
 conversion to half there. It executes 2% fewer instructions than the rule
 above and takes 10% more cycles, 5 to 8% more than the base.

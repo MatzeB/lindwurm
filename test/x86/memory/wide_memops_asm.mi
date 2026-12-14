@@ -140,13 +140,13 @@ func @skylake_masked {
 }
 // ```output
 // skylake_masked:
+// 	vpxord	%zmm1, %zmm1, %zmm1
+// 	vmovups	%zmm1, (%rdi)
 // 	vandps	.Lconst.skylake_masked.v128.01010101010101010101010101010101(%rip), %xmm0, %xmm0
 // 	vxorps	%xmm1, %xmm1, %xmm1
 // 	vpsubb	%xmm0, %xmm1, %xmm1
 // 	vpmovsxbd	%xmm1, %zmm0
 // 	vpmovd2m	%zmm0, %k1
-// 	vpxord	%zmm0, %zmm0, %zmm0
-// 	vmovups	%zmm0, (%rdi)
 // 	vmovups	(%rdi), %zmm0 {%k1} {z}
 // 	retq
 // .section	.rodata

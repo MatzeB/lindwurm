@@ -202,11 +202,11 @@ func @bits_after_call {
 // 	pushq	%rax
 // 	vmovups	(%rdi), %zmm0
 // 	vcmppd	$0, (%rsi), %zmm0, %k0
-// 	kmovq	%k0, (%rsp)
+// 	kmovb	%k0, %eax
+// 	movl	%eax, (%rsp)
 // 	vzeroupper
 // 	callq	clobber@PLT
-// 	kmovq	(%rsp), %k0
-// 	kmovb	%k0, %eax
+// 	movl	(%rsp), %eax
 // 	popq	%rcx
 // 	retq
 // ```

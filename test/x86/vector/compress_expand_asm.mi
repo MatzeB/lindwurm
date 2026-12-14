@@ -40,9 +40,9 @@ func @compress_b {
 }
 // ```output
 // compress_b:
-// 	kmovq	%rcx, %k1
 // 	vmovups	(%rsi), %zmm0
 // 	vmovups	(%rdx), %zmm1
+// 	kmovq	%rcx, %k1
 // 	vpcompressb	%zmm0, %zmm1 {%k1}
 // 	vmovups	%zmm1, (%rdi)
 // 	vzeroupper
@@ -62,8 +62,8 @@ func @compress_b_zero {
 }
 // ```output
 // compress_b_zero:
-// 	kmovq	%rdx, %k1
 // 	vmovups	(%rsi), %zmm0
+// 	kmovq	%rdx, %k1
 // 	vpcompressb	%zmm0, %zmm0 {%k1} {z}
 // 	vmovups	%zmm0, (%rdi)
 // 	vzeroupper
@@ -131,9 +131,9 @@ func @expand_b {
 }
 // ```output
 // expand_b:
-// 	kmovq	%rcx, %k1
 // 	vmovups	(%rsi), %zmm0
 // 	vmovups	(%rdx), %zmm1
+// 	kmovq	%rcx, %k1
 // 	vpexpandb	%zmm0, %zmm1 {%k1}
 // 	vmovups	%zmm1, (%rdi)
 // 	vzeroupper
@@ -170,8 +170,8 @@ func @compressstore_b {
 }
 // ```output
 // compressstore_b:
-// 	kmovq	%rdx, %k1
 // 	vmovups	(%rsi), %zmm0
+// 	kmovq	%rdx, %k1
 // 	vpcompressb	%zmm0, (%rdi) {%k1}
 // 	vzeroupper
 // 	retq
@@ -191,9 +191,9 @@ func @expand_w {
 }
 // ```output
 // expand_w:
-// 	kmovw	%ecx, %k1
 // 	vmovups	(%rsi), %ymm0
 // 	vmovups	(%rdx), %ymm1
+// 	kmovw	%ecx, %k1
 // 	vpexpandw	%ymm0, %ymm1 {%k1}
 // 	vmovups	%ymm1, (%rdi)
 // 	vzeroupper
@@ -230,8 +230,8 @@ func @compressstore_ps {
 }
 // ```output
 // compressstore_ps:
-// 	kmovw	%edx, %k1
 // 	vmovups	(%rsi), %zmm0
+// 	kmovw	%edx, %k1
 // 	vcompressps	%zmm0, (%rdi) {%k1}
 // 	vzeroupper
 // 	retq

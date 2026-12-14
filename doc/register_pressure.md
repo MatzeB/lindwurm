@@ -1,7 +1,7 @@
 # Register pressure
 
 `analysis/register_pressure.py` measures scheduled SSA MIR before allocation.
-`x86/register_pressure.py` supplies GPR and XMM banks. Enable the report with:
+`x86/register_pressure.py` supplies the GPR, XMM and MASK banks. Enable the report with:
 
 ```sh
 uv run python cg_test.py --register-pressure test/inputs/euclid.ll
@@ -24,7 +24,7 @@ and indices are snapshots; the referenced MIR can subsequently change.
 Pressure is register demand, including instruction-local occupancy, rather than
 just the number of SSA values live at instruction boundaries. Counts can exceed
 physical capacity. Function maxima are componentwise maxima of block maxima,
-not sums; GPR and XMM peaks need not occur together. All stored blocks count,
+not sums; the peaks of the banks need not occur together. All stored blocks count,
 including unreachable blocks and closed loops. A caller can name the blocks
 it reads (`only`); the register allocator, whose loop budgets
 (doc/regalloc.md) read only the blocks of loops, measures those, and a
@@ -75,8 +75,12 @@ a peak found only at the exit boundary has no instruction location.
 
 GPR contains the allocator's 15 ordinary integer registers: RSP, RIP and APX
 R16--R31 are excluded. Reserving a frame pointer also excludes RBP and reduces
-capacity to 14. XMM contains XMM0--15. Flags are a separate unspillable resource
-and are not included in either bank. Callee-save entry values count like other
+capacity to 14. XMM contains XMM0--15. With AVX-512 there is a
+third bank, MASK, of K1--K7, the mask registers that can guard an instruction.
+Without it a compare into a mask register looks like one that frees a vector
+register at no cost, and the pressure search puts all of a block's compares in
+front, more than there are mask registers. Flags are a separate unspillable
+resource and are not included in any bank. Callee-save entry values count like other
 SSA values until they die or allocation spills them.
 
 Membership comes from register units, not class names. x.gr8/x.gr32/x.gr64 constraints

@@ -115,8 +115,8 @@ func @round_merge {
 // ```output
 // round_merge:
 // 	.cfi_startproc
-// 	kmovw	%edx, %k1
 // 	vmovups	(%rsi), %zmm0
+// 	kmovw	%edx, %k1
 // 	vrndscaleps	$9, (%rdi), %zmm0 {%k1}
 // 	vmovups	%zmm0, (%rcx)
 // 	vzeroupper
@@ -185,9 +185,9 @@ func @to_half {
 // ```output
 // to_half:
 // 	.cfi_startproc
-// 	kmovw	%edx, %k1
 // 	vmovups	(%rdi), %zmm0
 // 	vmovups	(%rsi), %ymm1
+// 	kmovw	%edx, %k1
 // 	vcvtps2ph	$4, %zmm0, %ymm1 {%k1}
 // 	vmovups	%ymm1, (%rcx)
 // 	vzeroupper
@@ -331,10 +331,10 @@ func @half_scalar_max {
 // ```output
 // half_scalar_max:
 // 	.cfi_startproc
-// 	kmovw	%ecx, %k1
 // 	vmovups	(%rdi), %xmm0
 // 	vmovups	(%rsi), %xmm1
 // 	vmovups	(%rdx), %xmm2
+// 	kmovw	%ecx, %k1
 // 	vmaxsh	{sae}, %xmm1, %xmm0, %xmm2 {%k1}
 // 	vmovups	%xmm2, (%r8)
 // 	retq

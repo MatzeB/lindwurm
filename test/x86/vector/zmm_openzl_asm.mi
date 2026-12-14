@@ -188,8 +188,8 @@ func @pmovdb {
 }
 // ```output
 // pmovdb:
-// 	kmovw	%edx, %k1
 // 	vmovups	(%rsi), %zmm0
+// 	kmovw	%edx, %k1
 // 	vpmovdb	%zmm0, (%rdi) {%k1}
 // 	vzeroupper
 // 	retq
@@ -205,8 +205,8 @@ func @pmovwb {
 }
 // ```output
 // pmovwb:
-// 	kmovd	%edx, %k1
 // 	vmovups	(%rsi), %zmm0
+// 	kmovd	%edx, %k1
 // 	vpmovwb	%zmm0, (%rdi) {%k1}
 // 	vzeroupper
 // 	retq
@@ -222,8 +222,8 @@ func @pmovsqd {
 }
 // ```output
 // pmovsqd:
-// 	kmovw	%edx, %k1
 // 	vmovups	(%rsi), %zmm0
+// 	kmovw	%edx, %k1
 // 	vpmovsqd	%zmm0, (%rdi) {%k1}
 // 	vzeroupper
 // 	retq
