@@ -825,6 +825,11 @@ class Expander:
         whose rewrite reads `node` has (`shared_poison`)."""
         if phi in self.inserted:
             return []
+        # Mostly the description reads every source itself, and then more
+        # values that cannot be poison change nothing: do not collect those
+        # of all blocks above the loop.
+        if _reuse_poison(phi, latch, increment, described, {}) == []:
+            return []
         preheader = self._preheader(phi.parent)
         assumed = dict(assumed_not_poison(preheader, self.dominators, self.assumed))
         assumed.update(dict.fromkeys(self.inserted))
