@@ -163,8 +163,13 @@ def test_nested_aggregates_pass_as_their_scalars() -> None:
         i64,
     )
     assert aggregate_members(StructType((StructType(()), i64))) == (i64,)
+    assert aggregate_members(StructType((typ_float, IntegerType(128)))) == (
+        typ_float,
+        i64,
+        i64,
+    )
     with pytest.raises(ValueError, match="aggregate"):
-        aggregate_members(StructType((StructType((IntegerType(128),)), i64)))
+        aggregate_members(StructType((StructType((IntegerType(192),)), i64)))
 
 
 def test_integers_wider_than_128_bits_pass_as_llc_passes_them() -> None:

@@ -1172,6 +1172,10 @@ def _rewrite(
     if name in (ops.I_Load, ops.I_Store):
         _memory(operation, layout, parallel_loads)
         return
+    if name in (ops.I_InsertValue, ops.I_ExtractValue):
+        # A member of a struct or array that crosses a boundary: its limbs
+        # are among those the target passes for the whole.
+        return
     if name in (I_JoinIntegers, I_ExtractInteger) or name is ARBITRARY:
         # An ARBITRARY feeds an argument the target sets, as the result
         # of a second return is (doc/returns_twice.md): it stays one value.
@@ -1318,6 +1322,8 @@ _WIDE_BOUNDARIES = frozenset(
         *ops.NONTERMINATING_CALLS,
         ops.I_Invoke,
         ops.I_Return,
+        ops.I_InsertValue,
+        ops.I_ExtractValue,
         I_JoinIntegers,
         I_ExtractInteger,
         ARBITRARY,

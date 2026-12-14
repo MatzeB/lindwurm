@@ -269,7 +269,7 @@ each diagnosed by name and width now:
 5. the packed-vector form of wide equality (`vpxor`/`vptest`, as llc does
    for ClamAV's `cli_scanpe`), ordered comparisons as an `sbb` chain, carry
    chains without masking their operands' top limbs;
-6. FP conversions other than float/double, recursive aggregate members (4).
+6. FP conversions other than float/double.
 
 OpenSSL's `fe51_mul` gives a concrete full-product/zero-limb priority:
 zero-extended operands currently retain `imul $0` upper cross products and
@@ -299,8 +299,11 @@ backends and the i128 helper calls too.
 **4. Calling-convention boundaries.**
 `fp128` (isel/quad.py) has no vectors, no `llvm.is.fpclass`, saturating
 conversions or `frexp` and `ldexp`, and no atomic accesses.
-`x86/calling_convention.py:aggregate_members()` does not recursively flatten
-aggregates or accept wide-integer members. Scalar fp80 arguments, ST0/ST1
+`x86/calling_convention.py:aggregate_members()` does not accept members of
+more than 128 bits, and a result returned in memory may not have `half`,
+`bfloat`, or integer members of other widths than 8, 16, 32, 64 and 128.
+Short, wide and mask vectors that are members of structs do not cross a
+boundary as those that are arguments do. Scalar fp80 arguments, ST0/ST1
 results and third/fourth float/double result members now have explicit
 bridges, including atomic invoke result drains and fp80 va_arg. `x86/isel/__init__.py:_isel_call()` rejects
 memory results on tail calls/invokes, and `_tail_call_obstacle()` declines

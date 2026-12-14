@@ -78,7 +78,16 @@ def scalar_parts(source_type: LLVMType) -> tuple[LLVMType, ...] | None:
         return (IntegerType(64),) * limbs
     if not isinstance(source_type, (ArrayType, StructType)):
         return None
-    return aggregate_leaves(source_type)
+    return tuple(
+        part
+        for leaf in aggregate_leaves(source_type)
+        for part in scalar_parts(leaf) or (leaf,)
+    )
+
+
+def _part_count(source_type: LLVMType) -> int:
+    parts = scalar_parts(source_type)
+    return 1 if parts is None else len(parts)
 
 
 def _member_parts(source_type: LLVMType, indices: Sequence[int]) -> slice:
@@ -88,14 +97,14 @@ def _member_parts(source_type: LLVMType, indices: Sequence[int]) -> slice:
     for index in indices:
         if isinstance(source_type, StructType):
             members = source_type.contained_types
-            start += sum(len(aggregate_leaves(typ)) for typ in members[:index])
+            start += sum(map(_part_count, members[:index]))
             source_type = members[index]
         elif isinstance(source_type, ArrayType):
             source_type = source_type.element_type
-            start += index * len(aggregate_leaves(source_type))
+            start += index * _part_count(source_type)
         else:  # A limb of a wide integer.
-            start += index
-    return slice(start, start + len(aggregate_leaves(source_type)))
+            return slice(start + index, start + index + 1)
+    return slice(start, start + _part_count(source_type))
 
 
 def abi_parts(source_type: LLVMType) -> tuple[LLVMType, ...] | None:
@@ -170,7 +179,7 @@ def aggregate_parts(ctx: X86ISel, source_value: Value) -> tuple[Value, ...]:
         aggregate, member = g.data_inputs(g.operation(source_value))
         indices = g.operation(source_value).props(generic_ops.IndicesProperties).indices
         replaced = list(aggregate_parts(ctx, aggregate))
-        if isinstance(g.value_type(member), (ArrayType, StructType)):
+        if scalar_parts(g.value_type(member)) is not None:
             inserted = aggregate_parts(ctx, member)
         else:
             value = isel._isel_value_now(ctx, member)
@@ -179,7 +188,7 @@ def aggregate_parts(ctx: X86ISel, source_value: Value) -> tuple[Value, ...]:
         replaced[_member_parts(g.value_type(aggregate), indices)] = inserted
         parts = tuple(replaced)
     elif g.matches(source_value, generic_ops.I_ExtractValue):
-        # A member that is a struct or array itself.
+        # A member that has several parts itself.
         parts = _extracted_parts(ctx, g.operation(source_value))
     else:
         raise Exception(

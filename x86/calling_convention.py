@@ -252,7 +252,9 @@ def aggregate_members(typ: LLVMType) -> tuple[LLVMType, ...]:
     """The scalars a struct or array argument or result passes as, one after
     the other, as LLVM splits a first-class aggregate into its members
     before CC_X86_64_C assigns each of them, down to the scalars in members
-    that are aggregates; anything else is itself. An integer wider than 128
+    that are aggregates; anything else is itself. A member of 65 to 128 bits
+    is two i64 parts with nothing to keep them together: CC_X86_64_I128
+    holds for an argument that is an i128 itself. An integer wider than 128
     bits passes as the i64 parts of its store size, as LLVM splits it before
     assigning each part like an i64."""
     if isinstance(typ, LLVMIntegerType) and typ.bits > 128:
@@ -260,9 +262,16 @@ def aggregate_members(typ: LLVMType) -> tuple[LLVMType, ...]:
     if not isinstance(typ, (LLVMStructType, LLVMArrayType)):
         return (typ,)
     members = aggregate_leaves(typ)
-    if any(isinstance(m, LLVMIntegerType) and m.bits > 64 for m in members):
+    if any(isinstance(m, LLVMIntegerType) and m.bits > 128 for m in members):
         raise ValueError(f"Unsupported aggregate argument or result: {typ}")
-    return members
+    word = LLVMIntegerType(64)
+    return tuple(
+        part
+        for m in members
+        for part in (
+            (word, word) if isinstance(m, LLVMIntegerType) and m.bits > 64 else (m,)
+        )
+    )
 
 
 GR_PARAMETER_REGS = (R_RDI, R_RSI, R_RDX, R_RCX, R_R8, R_R9)

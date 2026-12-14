@@ -1,0 +1,1044 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare { i64, i32 } @id_flat(i32, i64, i64, i64, i64, { i64, i32 }, i64)
+declare void @copy_flat(ptr, ptr)
+declare void @call_flat(ptr, ptr)
+declare void @volatile_flat(ptr, ptr)
+declare { float, double, i8 } @id_fp(i32, i64, i64, i64, i64, { float, double, i8 }, i64)
+declare void @copy_fp(ptr, ptr)
+declare void @call_fp(ptr, ptr)
+declare [3 x i32] @id_array(i32, i64, i64, i64, i64, [3 x i32], i64)
+declare void @copy_array(ptr, ptr)
+declare void @call_array(ptr, ptr)
+declare { i8, { i32, [2 x i16] }, ptr } @id_nested(i32, i64, i64, i64, i64, { i8, { i32, [2 x i16] }, ptr }, i64)
+declare void @copy_nested(ptr, ptr)
+declare void @call_nested(ptr, ptr)
+declare void @loop_nested(ptr, ptr)
+declare void @volatile_nested(ptr, ptr)
+declare <{ i8, i32, i16 }> @id_packed(i32, i64, i64, i64, i64, <{ i8, i32, i16 }>, i64)
+declare void @copy_packed(ptr, ptr)
+declare void @call_packed(ptr, ptr)
+declare { i32, i128, i16 } @id_wide(i32, i64, i64, i64, i64, { i32, i128, i16 }, i64)
+declare void @copy_wide(ptr, ptr)
+declare void @call_wide(ptr, ptr)
+declare void @loop_wide(ptr, ptr)
+declare void @volatile_wide(ptr, ptr)
+declare { i128, i32 } @id_pair(i32, i64, i64, i64, i64, { i128, i32 }, i64)
+declare void @copy_pair(ptr, ptr)
+declare void @call_pair(ptr, ptr)
+declare { [2 x i128], { i128, i8 } } @id_large(i32, i64, i64, i64, i64, { [2 x i128], { i128, i8 } }, i64)
+declare void @copy_large(ptr, ptr)
+declare void @call_large(ptr, ptr)
+declare { i8, <4 x i32>, [1 x <2 x double>] } @id_vector(i32, i64, i64, i64, i64, { i8, <4 x i32>, [1 x <2 x double>] }, i64)
+declare void @copy_vector(ptr, ptr)
+declare void @call_vector(ptr, ptr)
+declare void @loop_vector(ptr, ptr)
+declare { i8, fp128 } @id_quad(i32, i64, i64, i64, i64, { i8, fp128 }, i64)
+declare void @copy_quad(ptr, ptr)
+declare void @call_quad(ptr, ptr)
+declare void @loop_quad(ptr, ptr)
+}
+g = import generic
+func @copy_flat {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %v:llvm<{ i64, i32 }>, %1:state = g.load %p, %0
+    %2:state = g.store %v, %q, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// copy_flat:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	movl	8(%rdi), %edi
+// 	movq	%rax, (%rsi)
+// 	movl	%edi, 8(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @call_flat {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %v:llvm<{ i64, i32 }>, %1:state = g.load %p, %0
+    %id_flat:llvm<ptr> = g.global [@id_flat]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [2]
+    %r:llvm<{ i64, i32 }>, %5:state = g.call [function_type=llvm<"{ i64, i32 } (i32, i64, i64, i64, i64, { i64, i32 }, i64)">] %id_flat, %2, %3, %3, %3, %3, %v, %4, %1
+    %6:state = g.store %r, %q, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// call_flat:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movq	(%rdi), %r9
+// 	movl	8(%rdi), %edi
+// 	movq	%rdi, (%rsp)
+// 	movl	$2, %eax
+// 	movq	%rax, 8(%rsp)
+// 	movl	$1, %edi
+// 	xorl	%r8d, %r8d
+// 	movq	%rsi, 16(%rsp)
+// 	xorl	%esi, %esi
+// 	xorl	%edx, %edx
+// 	xorl	%ecx, %ecx
+// 	callq	id_flat@PLT
+// 	movq	16(%rsp), %rcx
+// 	movq	%rax, (%rcx)
+// 	movl	%edx, 8(%rcx)
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @volatile_flat {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %v:llvm<{ i64, i32 }>, %1:state = g.load [align=4, volatile=true] %p, %0
+    %2:state = g.store [align=4, volatile=true] %v, %q, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// volatile_flat:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	movl	8(%rdi), %edi
+// 	movq	%rax, (%rsi)
+// 	movl	%edi, 8(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @copy_fp {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %v:llvm<{ float, double, i8 }>, %1:state = g.load %p, %0
+    %2:state = g.store %v, %q, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// copy_fp:
+// 	.cfi_startproc
+// 	movss	(%rdi), %xmm0
+// 	movsd	8(%rdi), %xmm1
+// 	movzbl	16(%rdi), %edi
+// 	movss	%xmm0, (%rsi)
+// 	movsd	%xmm1, 8(%rsi)
+// 	movb	%dil, 16(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @call_fp {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %v:llvm<{ float, double, i8 }>, %1:state = g.load %p, %0
+    %id_fp:llvm<ptr> = g.global [@id_fp]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [2]
+    %r:llvm<{ float, double, i8 }>, %5:state = g.call [function_type=llvm<"{ float, double, i8 } (i32, i64, i64, i64, i64, { float, double, i8 }, i64)">] %id_fp, %2, %3, %3, %3, %3, %v, %4, %1
+    %6:state = g.store %r, %q, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// call_fp:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movss	(%rdi), %xmm0
+// 	movsd	8(%rdi), %xmm1
+// 	movzbl	16(%rdi), %r9d
+// 	movl	$2, %eax
+// 	movq	%rax, (%rsp)
+// 	movl	$1, %edi
+// 	xorl	%r8d, %r8d
+// 	movq	%rsi, 8(%rsp)
+// 	xorl	%esi, %esi
+// 	xorl	%edx, %edx
+// 	xorl	%ecx, %ecx
+// 	callq	id_fp@PLT
+// 	movq	8(%rsp), %rcx
+// 	movss	%xmm0, (%rcx)
+// 	movsd	%xmm1, 8(%rcx)
+// 	movb	%al, 16(%rcx)
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @copy_array {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %v:llvm<[3 x i32]>, %1:state = g.load %p, %0
+    %2:state = g.store %v, %q, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// copy_array:
+// 	.cfi_startproc
+// 	movl	(%rdi), %eax
+// 	movl	4(%rdi), %ecx
+// 	movl	8(%rdi), %edi
+// 	movl	%eax, (%rsi)
+// 	movl	%ecx, 4(%rsi)
+// 	movl	%edi, 8(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @call_array {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %v:llvm<[3 x i32]>, %1:state = g.load %p, %0
+    %id_array:llvm<ptr> = g.global [@id_array]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [2]
+    %r:llvm<[3 x i32]>, %5:state = g.call [function_type=llvm<"[3 x i32] (i32, i64, i64, i64, i64, [3 x i32], i64)">] %id_array, %2, %3, %3, %3, %3, %v, %4, %1
+    %6:state = g.store %r, %q, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// call_array:
+// 	.cfi_startproc
+// 	subq	$40, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movl	(%rdi), %r9d
+// 	movl	8(%rdi), %eax
+// 	movl	4(%rdi), %edi
+// 	movq	%rdi, (%rsp)
+// 	movq	%rax, 8(%rsp)
+// 	movl	$2, %eax
+// 	movq	%rax, 16(%rsp)
+// 	movl	$1, %edi
+// 	xorl	%r8d, %r8d
+// 	movq	%rsi, 24(%rsp)
+// 	xorl	%esi, %esi
+// 	xorl	%edx, %edx
+// 	xorl	%ecx, %ecx
+// 	callq	id_array@PLT
+// 	movq	24(%rsp), %rsi
+// 	movl	%eax, (%rsi)
+// 	movl	%edx, 4(%rsi)
+// 	movl	%ecx, 8(%rsi)
+// 	addq	$40, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @copy_nested {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %v:llvm<{ i8, { i32, [2 x i16] }, ptr }>, %1:state = g.load %p, %0
+    %2:state = g.store %v, %q, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// copy_nested:
+// 	.cfi_startproc
+// 	movzbl	(%rdi), %eax
+// 	movl	4(%rdi), %ecx
+// 	movzwl	8(%rdi), %edx
+// 	movzwl	10(%rdi), %r8d
+// 	movq	16(%rdi), %rdi
+// 	movb	%al, (%rsi)
+// 	movl	%ecx, 4(%rsi)
+// 	movw	%dx, 8(%rsi)
+// 	movw	%r8w, 10(%rsi)
+// 	movq	%rdi, 16(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @call_nested {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %v:llvm<{ i8, { i32, [2 x i16] }, ptr }>, %1:state = g.load %p, %0
+    %id_nested:llvm<ptr> = g.global [@id_nested]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [2]
+    %r:llvm<{ i8, { i32, [2 x i16] }, ptr }>, %5:state = g.call [function_type=llvm<"{ i8, { i32, [2 x i16] }, ptr } (i32, i64, i64, i64, i64, { i8, { i32, [2 x i16] }, ptr }, i64)">] %id_nested, %2, %3, %3, %3, %3, %v, %4, %1
+    %6:state = g.store %r, %q, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// call_nested:
+// 	.cfi_startproc
+// 	subq	$88, %rsp
+// 	.cfi_def_cfa_offset 96
+// 	movq	16(%rdi), %rax
+// 	movzwl	10(%rdi), %ecx
+// 	movzwl	8(%rdi), %edx
+// 	movl	4(%rdi), %r8d
+// 	movzbl	(%rdi), %edi
+// 	movq	%rdi, (%rsp)
+// 	movq	%r8, 8(%rsp)
+// 	movq	%rdx, 16(%rsp)
+// 	movq	%rcx, 24(%rsp)
+// 	movq	%rax, 32(%rsp)
+// 	movl	$2, %eax
+// 	movq	%rax, 40(%rsp)
+// 	leaq	48(%rsp), %rdi
+// 	movq	%rsi, 72(%rsp)
+// 	movl	$1, %esi
+// 	xorl	%r8d, %r8d
+// 	xorl	%edx, %edx
+// 	xorl	%ecx, %ecx
+// 	xorl	%r9d, %r9d
+// 	callq	id_nested@PLT
+// 	movzbl	48(%rsp), %eax
+// 	movl	52(%rsp), %ecx
+// 	movzwl	56(%rsp), %edx
+// 	movzwl	58(%rsp), %esi
+// 	movq	64(%rsp), %rdi
+// 	movq	72(%rsp), %r8
+// 	movb	%al, (%r8)
+// 	movl	%ecx, 4(%r8)
+// 	movw	%dx, 8(%r8)
+// 	movw	%si, 10(%r8)
+// 	movq	%rdi, 16(%r8)
+// 	addq	$88, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @loop_nested {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [3]
+    %2:llvm<{ i8, { i32, [2 x i16] }, ptr }> = g.constant [constant="{ i8, { i32, [2 x i16] }, ptr } zeroinitializer"]
+    %3:llvm<i32> = g.iconst [-1]
+    %4:llvm<i32> = g.iconst [0]
+    %5:llvm<i32> = g.iconst [2]
+    g.br
+    > ^loop %0, %1, %2
+  ^loop(%6:state, %lsr.iv:llvm<i32>, %v:llvm<{ i8, { i32, [2 x i16] }, ptr }>):
+    %x:llvm<{ i8, { i32, [2 x i16] }, ptr }>, %7:state = g.load %p, %6
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %3
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %4
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv, %5
+    %f:llvm<{ i8, { i32, [2 x i16] }, ptr }> = g.freeze %v
+    %w:llvm<{ i8, { i32, [2 x i16] }, ptr }> = g.select %c, %x, %f
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %7
+    > ^loop %7, %lsr.iv.next, %w
+  ^exit(%8:state):
+    %9:state = g.store %w, %q, %8
+    g.return
+    > ^abi_exit %9
+  ^abi_exit(%10:state):
+}
+// ```output
+// loop_nested:
+// 	.cfi_startproc
+// 	movl	$3, %eax
+// 	xorl	%ecx, %ecx
+// 	xorl	%edx, %edx
+// 	xorl	%r8d, %r8d
+// 	xorl	%r9d, %r9d
+// 	xorl	%r10d, %r10d
+// 	jmp	.LBB9_10
+// 	.p2align	4
+// 	.p2align	6,,49
+// .LBB9_1:
+// 	cmpl	$2, %eax
+// 	jne	.LBB9_3
+// .LBB9_2:
+// 	movl	4(%rdi), %edx
+// .LBB9_3:
+// 	cmpl	$2, %eax
+// 	jne	.LBB9_5
+// 	movzwl	8(%rdi), %r8d
+// .LBB9_5:
+// 	cmpl	$2, %eax
+// 	jne	.LBB9_7
+// 	movzwl	10(%rdi), %r9d
+// .LBB9_7:
+// 	cmpl	$2, %eax
+// 	jne	.LBB9_9
+// 	movq	16(%rdi), %r10
+// .LBB9_9:
+// 	decl	%eax
+// 	je	.LBB9_12
+// .LBB9_10:
+// 	cmpl	$2, %eax
+// 	jne	.LBB9_1
+// 	movzbl	(%rdi), %ecx
+// 	cmpl	$2, %eax
+// 	je	.LBB9_2
+// 	jmp	.LBB9_3
+// .LBB9_12:
+// 	movb	%cl, (%rsi)
+// 	movl	%edx, 4(%rsi)
+// 	movw	%r8w, 8(%rsi)
+// 	movw	%r9w, 10(%rsi)
+// 	movq	%r10, 16(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @volatile_nested {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %v:llvm<{ i8, { i32, [2 x i16] }, ptr }>, %1:state = g.load [align=4, volatile=true] %p, %0
+    %2:state = g.store [align=4, volatile=true] %v, %q, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// volatile_nested:
+// 	.cfi_startproc
+// 	movzbl	(%rdi), %eax
+// 	movl	4(%rdi), %ecx
+// 	movzwl	8(%rdi), %edx
+// 	movzwl	10(%rdi), %r8d
+// 	movq	16(%rdi), %rdi
+// 	movb	%al, (%rsi)
+// 	movl	%ecx, 4(%rsi)
+// 	movw	%dx, 8(%rsi)
+// 	movw	%r8w, 10(%rsi)
+// 	movq	%rdi, 16(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @copy_packed {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %v:llvm<<{ i8, i32, i16 }>>, %1:state = g.load %p, %0
+    %2:state = g.store %v, %q, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// copy_packed:
+// 	.cfi_startproc
+// 	movzbl	(%rdi), %eax
+// 	movl	1(%rdi), %ecx
+// 	movzwl	5(%rdi), %edi
+// 	movb	%al, (%rsi)
+// 	movl	%ecx, 1(%rsi)
+// 	movw	%di, 5(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @call_packed {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %v:llvm<<{ i8, i32, i16 }>>, %1:state = g.load %p, %0
+    %id_packed:llvm<ptr> = g.global [@id_packed]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [2]
+    %r:llvm<<{ i8, i32, i16 }>>, %5:state = g.call [function_type=llvm<"<{ i8, i32, i16 }> (i32, i64, i64, i64, i64, <{ i8, i32, i16 }>, i64)">] %id_packed, %2, %3, %3, %3, %3, %v, %4, %1
+    %6:state = g.store %r, %q, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// call_packed:
+// 	.cfi_startproc
+// 	subq	$40, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movzbl	(%rdi), %r9d
+// 	movzwl	5(%rdi), %eax
+// 	movl	1(%rdi), %edi
+// 	movq	%rdi, (%rsp)
+// 	movq	%rax, 8(%rsp)
+// 	movl	$2, %eax
+// 	movq	%rax, 16(%rsp)
+// 	movl	$1, %edi
+// 	xorl	%r8d, %r8d
+// 	movq	%rsi, 24(%rsp)
+// 	xorl	%esi, %esi
+// 	xorl	%edx, %edx
+// 	xorl	%ecx, %ecx
+// 	callq	id_packed@PLT
+// 	movq	24(%rsp), %rsi
+// 	movb	%al, (%rsi)
+// 	movl	%edx, 1(%rsi)
+// 	movw	%cx, 5(%rsi)
+// 	addq	$40, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @copy_wide {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %v:llvm<{ i32, i128, i16 }>, %1:state = g.load %p, %0
+    %2:state = g.store %v, %q, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// copy_wide:
+// 	.cfi_startproc
+// 	movl	(%rdi), %eax
+// 	movzwl	32(%rdi), %ecx
+// 	movq	16(%rdi), %rdx
+// 	movq	24(%rdi), %rdi
+// 	movl	%eax, (%rsi)
+// 	movq	%rdx, 16(%rsi)
+// 	movq	%rdi, 24(%rsi)
+// 	movw	%cx, 32(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @call_wide {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %v:llvm<{ i32, i128, i16 }>, %1:state = g.load %p, %0
+    %id_wide:llvm<ptr> = g.global [@id_wide]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [2]
+    %r:llvm<{ i32, i128, i16 }>, %5:state = g.call [function_type=llvm<"{ i32, i128, i16 } (i32, i64, i64, i64, i64, { i32, i128, i16 }, i64)">] %id_wide, %2, %3, %3, %3, %3, %v, %4, %1
+    %6:state = g.store %r, %q, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// call_wide:
+// 	.cfi_startproc
+// 	subq	$104, %rsp
+// 	.cfi_def_cfa_offset 112
+// 	movzwl	32(%rdi), %eax
+// 	movq	24(%rdi), %rcx
+// 	movq	16(%rdi), %rdx
+// 	movl	(%rdi), %edi
+// 	movq	%rdi, (%rsp)
+// 	movq	%rdx, 8(%rsp)
+// 	movq	%rcx, 16(%rsp)
+// 	movq	%rax, 24(%rsp)
+// 	movl	$2, %eax
+// 	movq	%rax, 32(%rsp)
+// 	leaq	48(%rsp), %rdi
+// 	movq	%rsi, 40(%rsp)
+// 	movl	$1, %esi
+// 	xorl	%r8d, %r8d
+// 	xorl	%edx, %edx
+// 	xorl	%ecx, %ecx
+// 	xorl	%r9d, %r9d
+// 	callq	id_wide@PLT
+// 	movl	48(%rsp), %eax
+// 	movq	64(%rsp), %rcx
+// 	movq	72(%rsp), %rdx
+// 	movzwl	80(%rsp), %esi
+// 	movq	40(%rsp), %rdi
+// 	movl	%eax, (%rdi)
+// 	movq	%rcx, 16(%rdi)
+// 	movq	%rdx, 24(%rdi)
+// 	movw	%si, 32(%rdi)
+// 	addq	$104, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @loop_wide {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [3]
+    %2:llvm<{ i32, i128, i16 }> = g.constant [constant="{ i32, i128, i16 } zeroinitializer"]
+    %3:llvm<i32> = g.iconst [-1]
+    %4:llvm<i32> = g.iconst [0]
+    %5:llvm<i32> = g.iconst [2]
+    g.br
+    > ^loop %0, %1, %2
+  ^loop(%6:state, %lsr.iv:llvm<i32>, %v:llvm<{ i32, i128, i16 }>):
+    %x:llvm<{ i32, i128, i16 }>, %7:state = g.load %p, %6
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %3
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %4
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv, %5
+    %f:llvm<{ i32, i128, i16 }> = g.freeze %v
+    %w:llvm<{ i32, i128, i16 }> = g.select %c, %x, %f
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %7
+    > ^loop %7, %lsr.iv.next, %w
+  ^exit(%8:state):
+    %9:state = g.store %w, %q, %8
+    g.return
+    > ^abi_exit %9
+  ^abi_exit(%10:state):
+}
+// ```output
+// loop_wide:
+// 	.cfi_startproc
+// 	movl	$3, %eax
+// 	xorl	%ecx, %ecx
+// 	xorl	%edx, %edx
+// 	xorl	%r8d, %r8d
+// 	xorl	%r9d, %r9d
+// 	jmp	.LBB15_8
+// 	.p2align	4
+// 	.p2align	6,,40
+// .LBB15_1:
+// 	cmpl	$2, %eax
+// 	jne	.LBB15_3
+// .LBB15_2:
+// 	movq	24(%rdi), %r8
+// .LBB15_3:
+// 	cmpl	$2, %eax
+// 	jne	.LBB15_5
+// 	movq	16(%rdi), %rdx
+// .LBB15_5:
+// 	cmpl	$2, %eax
+// 	jne	.LBB15_7
+// 	movzwl	32(%rdi), %r9d
+// .LBB15_7:
+// 	decl	%eax
+// 	je	.LBB15_10
+// .LBB15_8:
+// 	cmpl	$2, %eax
+// 	jne	.LBB15_1
+// 	movl	(%rdi), %ecx
+// 	cmpl	$2, %eax
+// 	je	.LBB15_2
+// 	jmp	.LBB15_3
+// .LBB15_10:
+// 	movl	%ecx, (%rsi)
+// 	movq	%rdx, 16(%rsi)
+// 	movq	%r8, 24(%rsi)
+// 	movw	%r9w, 32(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @volatile_wide {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %v:llvm<{ i32, i128, i16 }>, %1:state = g.load [align=4, volatile=true] %p, %0
+    %2:state = g.store [align=4, volatile=true] %v, %q, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// volatile_wide:
+// 	.cfi_startproc
+// 	movl	(%rdi), %eax
+// 	movq	16(%rdi), %rcx
+// 	movq	24(%rdi), %rdx
+// 	movzwl	32(%rdi), %edi
+// 	movl	%eax, (%rsi)
+// 	movq	%rcx, 16(%rsi)
+// 	movq	%rdx, 24(%rsi)
+// 	movw	%di, 32(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @copy_pair {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %v:llvm<{ i128, i32 }>, %1:state = g.load %p, %0
+    %2:state = g.store %v, %q, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// copy_pair:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	movl	16(%rdi), %ecx
+// 	movq	8(%rdi), %rdi
+// 	movq	%rax, (%rsi)
+// 	movq	%rdi, 8(%rsi)
+// 	movl	%ecx, 16(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @call_pair {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %v:llvm<{ i128, i32 }>, %1:state = g.load %p, %0
+    %id_pair:llvm<ptr> = g.global [@id_pair]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [2]
+    %r:llvm<{ i128, i32 }>, %5:state = g.call [function_type=llvm<"{ i128, i32 } (i32, i64, i64, i64, i64, { i128, i32 }, i64)">] %id_pair, %2, %3, %3, %3, %3, %v, %4, %1
+    %6:state = g.store %r, %q, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// call_pair:
+// 	.cfi_startproc
+// 	subq	$40, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movq	(%rdi), %r9
+// 	movl	16(%rdi), %eax
+// 	movq	8(%rdi), %rdi
+// 	movq	%rdi, (%rsp)
+// 	movq	%rax, 8(%rsp)
+// 	movl	$2, %eax
+// 	movq	%rax, 16(%rsp)
+// 	movl	$1, %edi
+// 	xorl	%r8d, %r8d
+// 	movq	%rsi, 24(%rsp)
+// 	xorl	%esi, %esi
+// 	xorl	%edx, %edx
+// 	xorl	%ecx, %ecx
+// 	callq	id_pair@PLT
+// 	movq	24(%rsp), %rsi
+// 	movq	%rax, (%rsi)
+// 	movq	%rdx, 8(%rsi)
+// 	movl	%ecx, 16(%rsi)
+// 	addq	$40, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @copy_large {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %v:llvm<{ [2 x i128], { i128, i8 } }>, %1:state = g.load %p, %0
+    %2:state = g.store %v, %q, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// copy_large:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	movzbl	48(%rdi), %ecx
+// 	movq	8(%rdi), %rdx
+// 	movq	16(%rdi), %r8
+// 	movq	24(%rdi), %r9
+// 	movq	32(%rdi), %r10
+// 	movq	40(%rdi), %rdi
+// 	movq	%rax, (%rsi)
+// 	movq	%rdx, 8(%rsi)
+// 	movq	%r8, 16(%rsi)
+// 	movq	%r9, 24(%rsi)
+// 	movq	%r10, 32(%rsi)
+// 	movq	%rdi, 40(%rsi)
+// 	movb	%cl, 48(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @call_large {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %v:llvm<{ [2 x i128], { i128, i8 } }>, %1:state = g.load %p, %0
+    %id_large:llvm<ptr> = g.global [@id_large]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [2]
+    %r:llvm<{ [2 x i128], { i128, i8 } }>, %5:state = g.call [function_type=llvm<"{ [2 x i128], { i128, i8 } } (i32, i64, i64, i64, i64, { [2 x i128], { i128, i8 } }, i64)">] %id_large, %2, %3, %3, %3, %3, %v, %4, %1
+    %6:state = g.store %r, %q, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// call_large:
+// 	.cfi_startproc
+// 	subq	$152, %rsp
+// 	.cfi_def_cfa_offset 160
+// 	movzbl	48(%rdi), %eax
+// 	movq	40(%rdi), %rcx
+// 	movq	32(%rdi), %rdx
+// 	movq	24(%rdi), %r8
+// 	movq	16(%rdi), %r9
+// 	movq	8(%rdi), %r10
+// 	movq	(%rdi), %rdi
+// 	movq	%rdi, (%rsp)
+// 	movq	%r10, 8(%rsp)
+// 	movq	%r9, 16(%rsp)
+// 	movq	%r8, 24(%rsp)
+// 	movq	%rdx, 32(%rsp)
+// 	movq	%rcx, 40(%rsp)
+// 	movq	%rax, 48(%rsp)
+// 	movl	$2, %eax
+// 	movq	%rax, 56(%rsp)
+// 	leaq	80(%rsp), %rdi
+// 	movq	%rsi, 64(%rsp)
+// 	movl	$1, %esi
+// 	xorl	%r8d, %r8d
+// 	xorl	%edx, %edx
+// 	xorl	%ecx, %ecx
+// 	xorl	%r9d, %r9d
+// 	callq	id_large@PLT
+// 	movq	80(%rsp), %rax
+// 	movq	88(%rsp), %rcx
+// 	movq	96(%rsp), %rdx
+// 	movq	104(%rsp), %rsi
+// 	movq	112(%rsp), %rdi
+// 	movq	120(%rsp), %r8
+// 	movzbl	128(%rsp), %r9d
+// 	movq	64(%rsp), %r10
+// 	movq	%rax, (%r10)
+// 	movq	%rcx, 8(%r10)
+// 	movq	%rdx, 16(%r10)
+// 	movq	%rsi, 24(%r10)
+// 	movq	%rdi, 32(%r10)
+// 	movq	%r8, 40(%r10)
+// 	movb	%r9b, 48(%r10)
+// 	addq	$152, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @copy_vector {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %v:llvm<{ i8, <4 x i32>, [1 x <2 x double>] }>, %1:state = g.load %p, %0
+    %2:state = g.store %v, %q, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// copy_vector:
+// 	.cfi_startproc
+// 	movups	16(%rdi), %xmm0
+// 	movups	32(%rdi), %xmm1
+// 	movzbl	(%rdi), %edi
+// 	movb	%dil, (%rsi)
+// 	movups	%xmm0, 16(%rsi)
+// 	movups	%xmm1, 32(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @call_vector {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %v:llvm<{ i8, <4 x i32>, [1 x <2 x double>] }>, %1:state = g.load %p, %0
+    %id_vector:llvm<ptr> = g.global [@id_vector]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [2]
+    %r:llvm<{ i8, <4 x i32>, [1 x <2 x double>] }>, %5:state = g.call [function_type=llvm<"{ i8, <4 x i32>, [1 x <2 x double>] } (i32, i64, i64, i64, i64, { i8, <4 x i32>, [1 x <2 x double>] }, i64)">] %id_vector, %2, %3, %3, %3, %3, %v, %4, %1
+    %6:state = g.store %r, %q, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// call_vector:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movzbl	(%rdi), %r9d
+// 	movups	16(%rdi), %xmm0
+// 	movups	32(%rdi), %xmm1
+// 	movl	$2, %eax
+// 	movq	%rax, (%rsp)
+// 	movl	$1, %edi
+// 	xorl	%r8d, %r8d
+// 	movq	%rsi, 8(%rsp)
+// 	xorl	%esi, %esi
+// 	xorl	%edx, %edx
+// 	xorl	%ecx, %ecx
+// 	callq	id_vector@PLT
+// 	movq	8(%rsp), %rcx
+// 	movb	%al, (%rcx)
+// 	movups	%xmm0, 16(%rcx)
+// 	movups	%xmm1, 32(%rcx)
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @loop_vector {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [3]
+    %2:llvm<{ i8, <4 x i32>, [1 x <2 x double>] }> = g.constant [constant="{ i8, <4 x i32>, [1 x <2 x double>] } zeroinitializer"]
+    %3:llvm<i32> = g.iconst [-1]
+    %4:llvm<i32> = g.iconst [0]
+    %5:llvm<i32> = g.iconst [2]
+    g.br
+    > ^loop %0, %1, %2
+  ^loop(%6:state, %lsr.iv:llvm<i32>, %v:llvm<{ i8, <4 x i32>, [1 x <2 x double>] }>):
+    %x:llvm<{ i8, <4 x i32>, [1 x <2 x double>] }>, %7:state = g.load %p, %6
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %3
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %4
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv, %5
+    %f:llvm<{ i8, <4 x i32>, [1 x <2 x double>] }> = g.freeze %v
+    %w:llvm<{ i8, <4 x i32>, [1 x <2 x double>] }> = g.select %c, %x, %f
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %7
+    > ^loop %7, %lsr.iv.next, %w
+  ^exit(%8:state):
+    %9:state = g.store %w, %q, %8
+    g.return
+    > ^abi_exit %9
+  ^abi_exit(%10:state):
+}
+// ```output
+// loop_vector:
+// 	.cfi_startproc
+// 	movl	$3, %eax
+// 	xorl	%ecx, %ecx
+// 	xorps	%xmm0, %xmm0
+// 	xorl	%edx, %edx
+// 	xorl	%r8d, %r8d
+// 	xorl	%r9d, %r9d
+// 	xorl	%r10d, %r10d
+// 	xorps	%xmm1, %xmm1
+// 	jmp	.LBB23_14
+// 	.p2align	4
+// .LBB23_1:
+// 	cmpl	$2, %eax
+// 	jne	.LBB23_3
+// .LBB23_2:
+// 	movl	16(%rdi), %edx
+// .LBB23_3:
+// 	cmpl	$2, %eax
+// 	jne	.LBB23_5
+// 	movl	20(%rdi), %r8d
+// .LBB23_5:
+// 	cmpl	$2, %eax
+// 	jne	.LBB23_7
+// 	movl	24(%rdi), %r9d
+// .LBB23_7:
+// 	cmpl	$2, %eax
+// 	jne	.LBB23_9
+// 	movl	28(%rdi), %r10d
+// .LBB23_9:
+// 	cmpl	$2, %eax
+// 	jne	.LBB23_11
+// 	movsd	32(%rdi), %xmm0
+// .LBB23_11:
+// 	cmpl	$2, %eax
+// 	jne	.LBB23_13
+// 	movsd	40(%rdi), %xmm1
+// .LBB23_13:
+// 	decl	%eax
+// 	je	.LBB23_16
+// .LBB23_14:
+// 	cmpl	$2, %eax
+// 	jne	.LBB23_1
+// 	movzbl	(%rdi), %ecx
+// 	cmpl	$2, %eax
+// 	je	.LBB23_2
+// 	jmp	.LBB23_3
+// .LBB23_16:
+// 	movb	%cl, (%rsi)
+// 	movl	%edx, 16(%rsi)
+// 	movl	%r8d, 20(%rsi)
+// 	movl	%r9d, 24(%rsi)
+// 	movl	%r10d, 28(%rsi)
+// 	movsd	%xmm0, 32(%rsi)
+// 	movsd	%xmm1, 40(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @copy_quad {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %v:llvm<{ i8, fp128 }>, %1:state = g.load %p, %0
+    %2:state = g.store %v, %q, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// copy_quad:
+// 	.cfi_startproc
+// 	movups	16(%rdi), %xmm0
+// 	movzbl	(%rdi), %edi
+// 	movb	%dil, (%rsi)
+// 	movups	%xmm0, 16(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @call_quad {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %v:llvm<{ i8, fp128 }>, %1:state = g.load %p, %0
+    %id_quad:llvm<ptr> = g.global [@id_quad]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [2]
+    %r:llvm<{ i8, fp128 }>, %5:state = g.call [function_type=llvm<"{ i8, fp128 } (i32, i64, i64, i64, i64, { i8, fp128 }, i64)">] %id_quad, %2, %3, %3, %3, %3, %v, %4, %1
+    %6:state = g.store %r, %q, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// call_quad:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movzbl	(%rdi), %r9d
+// 	movups	16(%rdi), %xmm0
+// 	movl	$2, %eax
+// 	movq	%rax, (%rsp)
+// 	movl	$1, %edi
+// 	xorl	%r8d, %r8d
+// 	movq	%rsi, 8(%rsp)
+// 	xorl	%esi, %esi
+// 	xorl	%edx, %edx
+// 	xorl	%ecx, %ecx
+// 	callq	id_quad@PLT
+// 	movq	8(%rsp), %rcx
+// 	movb	%al, (%rcx)
+// 	movups	%xmm0, 16(%rcx)
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @loop_quad {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [3]
+    %2:llvm<{ i8, fp128 }> = g.constant [constant="{ i8, fp128 } zeroinitializer"]
+    %3:llvm<i32> = g.iconst [-1]
+    %4:llvm<i32> = g.iconst [0]
+    %5:llvm<i32> = g.iconst [2]
+    g.br
+    > ^loop %0, %1, %2
+  ^loop(%6:state, %lsr.iv:llvm<i32>, %v:llvm<{ i8, fp128 }>):
+    %x:llvm<{ i8, fp128 }>, %7:state = g.load %p, %6
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %3
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %4
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv, %5
+    %f:llvm<{ i8, fp128 }> = g.freeze %v
+    %w:llvm<{ i8, fp128 }> = g.select %c, %x, %f
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %7
+    > ^loop %7, %lsr.iv.next, %w
+  ^exit(%8:state):
+    %9:state = g.store %w, %q, %8
+    g.return
+    > ^abi_exit %9
+  ^abi_exit(%10:state):
+}
+// ```output
+// loop_quad:
+// 	.cfi_startproc
+// 	movl	$3, %eax
+// 	xorl	%ecx, %ecx
+// 	xorl	%edx, %edx
+// 	xorl	%r8d, %r8d
+// 	jmp	.LBB26_6
+// 	.p2align	4
+// 	.p2align	6,,30
+// .LBB26_1:
+// 	cmpl	$2, %eax
+// 	jne	.LBB26_3
+// .LBB26_2:
+// 	movq	16(%rdi), %rdx
+// .LBB26_3:
+// 	cmpl	$2, %eax
+// 	jne	.LBB26_5
+// 	movq	24(%rdi), %r8
+// .LBB26_5:
+// 	decl	%eax
+// 	je	.LBB26_8
+// .LBB26_6:
+// 	cmpl	$2, %eax
+// 	jne	.LBB26_1
+// 	movzbl	(%rdi), %ecx
+// 	cmpl	$2, %eax
+// 	je	.LBB26_2
+// 	jmp	.LBB26_3
+// .LBB26_8:
+// 	movb	%cl, (%rsi)
+// 	movq	%rdx, 16(%rsi)
+// 	movq	%r8, 24(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```

@@ -1439,6 +1439,8 @@ def _memory_result_members(ctx: X86ISel, typ: LLVMType) -> list[tuple[int, LLVMT
         for inner, leaf in (
             _memory_result_members(ctx, member)
             if isinstance(member, (LLVMStructType, LLVMArrayType))
+            else ((0, LLVMIntegerType(64)), (8, LLVMIntegerType(64)))
+            if isinstance(member, LLVMIntegerType) and member.bits == 128
             else ((0, member),)
         )
     ]
