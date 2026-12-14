@@ -1194,6 +1194,36 @@ pub fn simplify_boundary_parameters(env: &mut Env) {
     crate::ir::deferred_uses::replace_block_arguments(env.cx, &steps);
 }
 
+/// How often the edges into a loop that bring `value` in memory only run, and the edges that
+/// leave it for a block that expects the value in a register (Python's `_reload_weight`, with
+/// `entering` and without).
+fn reload_weights(
+    env: &Env,
+    members: &[BlockId],
+    member_set: &HashSet<BlockId>,
+    value: ValueId,
+) -> (f64, f64) {
+    let (cx, ctx) = (&*env.cx, &env.ctx);
+    let entering = members.iter().flat_map(|&member| {
+        let edges = cx.block(member).incoming().iter();
+        edges.filter(|&&edge| {
+            let source = cx.edge(edge).source;
+            !member_set.contains(&source) && !ctx.exit_states[&source].register.contains_key(&value)
+        })
+    });
+    let leaving = members.iter().flat_map(|&member| {
+        let edges = cx.block(member).outgoing().iter();
+        edges.filter(|&&edge| {
+            let dest = cx.edge(edge).dest;
+            !member_set.contains(&dest) && ctx.entry_states[&dest].register.contains_key(&value)
+        })
+    });
+    (
+        py_sum(entering.map(|&edge| edge_weight(cx, ctx, edge))),
+        py_sum(leaving.map(|&edge| edge_weight(cx, ctx, edge))),
+    )
+}
+
 /// Drop register obligations for spilled values not read inside a loop.
 ///
 /// Run before edge transfers are emitted, when all local spills are known. Allocation may have
@@ -1347,15 +1377,17 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
                 // a reload after the loop.
                 continue;
             }
-            if env.ctx.carried.contains_key(&value)
-                && members.iter().all(|b| {
-                    env.ctx.entry_states[b].register.contains_key(&value)
-                        && env.ctx.exit_states[b].register.contains_key(&value)
-                })
-            {
-                // Carried through an enclosing loop, which has room for it, and nothing in this
-                // one took its register: there is nothing to restore on the back edges, only a
-                // reload to add after the loop.
+            if members.iter().all(|b| {
+                env.ctx.entry_states[b].register.contains_key(&value)
+                    && env.ctx.exit_states[b].register.contains_key(&value)
+            }) && (env.ctx.carried.contains_key(&value) || {
+                let (entering, leaving) = reload_weights(env, &members, &member_set, value);
+                entering <= leaving
+            }) {
+                // Nothing in this loop took its register, so there is nothing to restore on the
+                // back edges. Forgetting it would add a reload after the loop, and save one only
+                // where the value enters in memory. One carried through an enclosing loop has
+                // room there and stays whatever the weights say.
                 continue;
             }
             let mut changed = false;
