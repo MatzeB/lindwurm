@@ -329,9 +329,15 @@ def _repair_tail_uses(
             remove_edge(edge)
     # In the order of the uses and copies, not of a set.
     readers = dict.fromkeys(user for user, _, _ in later)
-    readers.update(dict.fromkeys(predecessor for predecessor, _ in copies))
-    if block.ins:
-        readers[block] = None
+    # With no pre-write reads in the copies, these readers already
+    # close the region under predecessors up to the definitions.
+    # Otherwise keep the full traversal and its order for cyclic reads.
+    if any(
+        ssa_values(construct, predecessor).block_arguments for predecessor, _ in copies
+    ):
+        readers.update(dict.fromkeys(predecessor for predecessor, _ in copies))
+        if block.ins:
+            readers[block] = None
     ssa_share_definitions(construct, defining, readers)
     ssa_seal_all(construct)
     for user, index, use in later:

@@ -95,7 +95,12 @@ meeting points get arguments. A block that becomes a meeting point before its
 predecessors have settled gets an argument too many, which simplification
 removes as before. The first value that a block starts with is not what a
 defining block leaves behind, so reads in front of a definition come before
-the writes, while the construction is unsealed.
+the writes, while the construction is unsealed. When no copy reads before
+its new definitions, the tail duplicator starts the backward walk only
+at the readers beyond the definitions. Their predecessors already
+describe the entire region that needs repair. Starting from the copies
+would also walk the region before them. If a copy has incomplete reads
+at entry, the pass keeps the full traversal and its order.
 
 ## Explicit edge operands
 
