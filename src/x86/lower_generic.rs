@@ -25,9 +25,10 @@ use crate::isel::generic_rewrite::{
     rule_double_fmul, rule_extend_through_add, rule_fold_constant_cast, rule_fold_constant_select,
     rule_fold_extension_chain, rule_fold_masked_extension, rule_fold_negation, rule_freeze,
     rule_gep, rule_icmp_merge_bit_tests, rule_mask_odd_truncation, rule_mul_cheap_factor_split,
-    rule_narrow_demanded_multiply, rule_narrow_extended_comparison, rule_narrow_loaded_bits,
-    rule_narrow_ptradd, rule_narrow_shifted_load, rule_peel_ptradd_offset, rule_relative_load,
-    rule_shift_free_width_mask, rule_shift_scaled_field_mask, rule_sign_extend_in_register,
+    rule_narrow_demanded_multiply, rule_narrow_demanded_splat, rule_narrow_extended_comparison,
+    rule_narrow_loaded_bits, rule_narrow_ptradd, rule_narrow_shifted_load, rule_peel_ptradd_offset,
+    rule_relative_load, rule_shift_free_width_mask, rule_shift_scaled_field_mask,
+    rule_sign_extend_in_register,
 };
 use crate::isel::generic_rewrite::{GepIndex, decompose_indices};
 use crate::isel::lower_memops::memory_intrinsic;
@@ -2943,6 +2944,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         rule_shift_free_width_mask(),
         rule_icmp_merge_bit_tests(),
         rule_narrow_demanded_multiply(),
+        rule_narrow_demanded_splat(),
         rule_fold_negation(),
         crate::isel::generic_rewrite::rule_complement_subtraction(),
         rule_sign_extend_in_register(),

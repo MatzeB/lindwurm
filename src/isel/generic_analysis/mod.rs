@@ -5,3 +5,4 @@ pub mod bounds;
 pub mod demanded_bits;
 pub mod known_bits;
 pub mod loop_values;
+pub mod vector_demanded_bits;

@@ -263,7 +263,20 @@ fn operation_of(mir: &Context, term: &Term) -> Option<(GenericOp, Vec<ValueId>)>
 
 /// What is known of the bits of an integer term; None for other types.
 pub fn known_bits<S: Terms + ?Sized>(source: &S, term: &Term, depth: usize) -> Option<KnownBits> {
+    known_bits_without(source, term, depth, None)
+}
+
+/// [`known_bits`] with nothing known of `unknown_value`, for a caller that plans to change it.
+fn known_bits_without<S: Terms + ?Sized>(
+    source: &S,
+    term: &Term,
+    depth: usize,
+    unknown_value: Option<ValueId>,
+) -> Option<KnownBits> {
     let bits = bits_of(source, term)?;
+    if matches!(term, Term::Value(value) if Some(*value) == unknown_value) {
+        return Some(KnownBits::unknown(bits));
+    }
     if let Some(c) = source.as_constant(term) {
         return Some(constant(&c, bits));
     }
@@ -275,7 +288,8 @@ pub fn known_bits<S: Terms + ?Sized>(source: &S, term: &Term, depth: usize) -> O
         return Some(unknown);
     }
     let recurse = |v: ValueId, d: usize| {
-        known_bits(source, &Term::Value(v), d).unwrap_or_else(|| unknown.clone())
+        known_bits_without(source, &Term::Value(v), d, unknown_value)
+            .unwrap_or_else(|| unknown.clone())
     };
     if source.phi_block(term).is_some() {
         // As LLVM, the incoming values get the last level of the budget. A following PHI must
@@ -346,7 +360,9 @@ pub fn known_bits<S: Terms + ?Sized>(source: &S, term: &Term, depth: usize) -> O
             }
         }
         Zext | Sext | Trunc => {
-            let Some(inner) = known_bits(source, &Term::Value(operands[0]), depth + 1) else {
+            let Some(inner) =
+                known_bits_without(source, &Term::Value(operands[0]), depth + 1, unknown_value)
+            else {
                 return Some(unknown);
             };
             let mask = unknown.mask();
@@ -584,6 +600,17 @@ pub fn value_known_bits(
     depth: usize,
 ) -> Option<KnownBits> {
     known_bits(&Plain { mir, function }, &Term::Value(value), depth)
+}
+
+/// [`value_known_bits`] with nothing known of `unknown_value`, for a caller that plans to change it.
+pub fn value_known_bits_without(
+    mir: &Context,
+    function: Option<&MIFunction>,
+    value: ValueId,
+    unknown_value: ValueId,
+) -> Option<KnownBits> {
+    let term = Term::Value(value);
+    known_bits_without(&Plain { mir, function }, &term, 0, Some(unknown_value))
 }
 
 /// [`num_sign_bits`] of a MIR value outside the simplifier.

@@ -3390,6 +3390,90 @@ pub fn rule_narrow_demanded_multiply() -> RewriteRule<GenericExtra> {
         .on_operations(&[GenericOp::Mul])
 }
 
+/// Use an all-ones splat where no reader observes a difference: it needs no pool constant, and
+/// `x & -1` and `x | -1` need no operation.
+fn narrow_demanded_splat(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    use super::generic_analysis::demanded_bits::{DEMAND_DEPTH, drop_poison_flags};
+    use super::generic_analysis::vector_demanded_bits::{demanded_lane_bits, low_bits};
+    let result = cx.result(operation);
+    let ty = cx.value_type(result);
+    let LlvmType::Vector {
+        scalable: false,
+        element,
+        ..
+    } = &ty
+    else {
+        return false;
+    };
+    let LlvmType::Integer(width @ (8 | 16 | 32 | 64)) = **element else {
+        return false;
+    };
+    let full = BigInt::from(low_bits(u64::from(width)));
+    let inputs = matchers::data_inputs(cx.context, operation);
+    for (index, &operand) in inputs.iter().enumerate() {
+        let Some(literal) = matchers::splat_int(cx.context, operand) else {
+            continue;
+        };
+        let literal = literal & &full;
+        if literal == BigInt::from(0) || literal == full {
+            continue;
+        }
+        let other = inputs[1 - index];
+        if matchers::splat_int(cx.context, other).is_some() {
+            return false;
+        }
+        let name = GenericOp::from_id(cx.context.opcode(operation)).expect("a generic operation");
+        if !matches!(name, GenericOp::And | GenericOp::Or)
+            && cx.context.value(operand).uses().len() != 1
+        {
+            return false;
+        }
+        let mut flagged = vec![operation];
+        let mut demanded = demanded_lane_bits(
+            cx.context,
+            cx.function,
+            result,
+            &mut flagged,
+            DEMAND_DEPTH,
+            result,
+        );
+        if matches!(name, GenericOp::Add | GenericOp::Sub | GenericOp::Mul) {
+            // Carries, borrows and partial products include the low bits below any demanded
+            // result bit.
+            demanded = low_bits(demanded.bits());
+        }
+        let demanded = BigInt::from(demanded);
+        if demanded == BigInt::from(0) || literal & &demanded != demanded {
+            return false;
+        }
+        drop_poison_flags(cx.context, &flagged);
+        if name == GenericOp::And {
+            replace(cx, operation, other);
+        } else {
+            let ones = crate::isel::generic_build::build_splat(cx.context, cx.function, &ty, -1);
+            if name == GenericOp::Or {
+                replace(cx, operation, ones);
+            } else {
+                let slot = cx.context.operation(operation).operands()[index];
+                cx.context.set_operand(slot, Some(ones));
+            }
+        }
+        return true;
+    }
+    false
+}
+
+pub fn rule_narrow_demanded_splat() -> RewriteRule<GenericExtra> {
+    RewriteRule::new("R_NARROW_DEMANDED_SPLAT", narrow_demanded_splat).on_operations(&[
+        GenericOp::Add,
+        GenericOp::Sub,
+        GenericOp::Mul,
+        GenericOp::And,
+        GenericOp::Or,
+        GenericOp::Xor,
+    ])
+}
+
 /// Two comparisons of values with the same constant, joined by `and` or `or`, as one comparison
 /// of the values joined bitwise (DAGCombiner's foldLogicOfSetCCs): (whether `and`, predicate,
 /// constant) -> the join.
