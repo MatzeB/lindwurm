@@ -19,7 +19,7 @@ from isel import generic_ops
 from isel import matchers as g
 from isel.isel import isel_map_state, isel_parent
 from llvm_ir.constants import ConstantAggregateZero
-from llvm_ir.types import VectorType
+from llvm_ir.types import IntegerType, VectorType
 from mir.mioperation import (
     MIOperandSpec,
     MIOperationName,
@@ -37,6 +37,7 @@ from ..operands import (
     add_reg_res,
     add_state_res,
 )
+from ._isel_address import AddressMatch
 from ._isel_vectors import (
     _binary,
     _fold_binary_load,
@@ -121,6 +122,8 @@ def select_simd_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value:
             if op in _CONVERT_MEMORY
             else None
         )
+        if match is None and op is ins.I_VCVTPH2PSrr:
+            match = _fold_four_half_load(ctx, call, source)
         if match is None:
             return isel._register_move(ctx, block, op, source)
         load, address = match
@@ -460,6 +463,27 @@ def _compare_scalar(
     for spec, value in ((op.OP_src1, a), (op.OP_src2, b)):
         isel._isel_reg_op(ctx, operation, spec, value)
     return add_reg_res(operation, op.RES_dst)
+
+
+def _fold_four_half_load(
+    ctx: X86ISel, call: Operation, source: Value
+) -> tuple[Operation, AddressMatch] | None:
+    """The four-lane conversion reads exactly eight bytes from a padded load."""
+    if not g.matches(source, generic_ops.I_ShuffleVector) or len(source.uses) != 1:
+        return None
+    widen = g.operation(source)
+    low, high, _ = g.data_inputs(widen)
+    mask = g.vector_mask(source)
+    if (
+        g.value_type(low) != VectorType(IntegerType(16), 4)
+        or not g.is_undef_or_poison(high)
+        or mask is None
+        or mask[:4] != (0, 1, 2, 3)
+    ):
+        return None
+    return isel._match_load_address_operand(
+        ctx, low, hoist_consumer=call, hoist_inputs=(low,), absorbed=(widen,)
+    )
 
 
 def _memory_form(op: MIOperationName) -> MIOperationName | None:

@@ -15,6 +15,8 @@ declare i32 @f16c_unordered_or_equal(ptr, ptr) #0
 declare i32 @soft_not_one(i16)
 declare void @f16c_ext8(ptr, ptr) #0
 declare void @f16c_ext4(ptr, ptr) #0
+declare void @f16c_ext4_mem(ptr, ptr) #0
+declare void @f16c_ext4_volatile(ptr, ptr) #0
 declare void @f16c_ext16(ptr, ptr) #0
 declare float @soft_widen_arg(half)
 declare half @f16c_narrow_ret(float) #0
@@ -273,6 +275,43 @@ func @f16c_ext4 {
 // f16c_ext4:
 // 	.cfi_startproc
 // 	vmovups	(%rsi), %xmm0
+// 	vcvtph2ps	%xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @f16c_ext4_mem {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %d:llvm<ptr>, %p:llvm<ptr>):
+    %h:llvm<<4 x half>>, %1:state = g.load [align=1] %p, %0
+    %f:llvm<<4 x float>> = g.fpext %h
+    %2:state = g.store %f, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// f16c_ext4_mem:
+// 	.cfi_startproc
+// 	vcvtph2ps	(%rsi), %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @f16c_ext4_volatile {
+  attributes "target-cpu"="haswell" "target-features"="+avx,+avx2,+f16c,+fma"
+  ^entry(%0:state, %d:llvm<ptr>, %p:llvm<ptr>):
+    %h:llvm<<4 x half>>, %1:state = g.load [align=1, volatile=true] %p, %0
+    %f:llvm<<4 x float>> = g.fpext %h
+    %2:state = g.store %f, %d, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// f16c_ext4_volatile:
+// 	.cfi_startproc
+// 	vmovsd	(%rsi), %xmm0
 // 	vcvtph2ps	%xmm0, %xmm0
 // 	vmovups	%xmm0, (%rdi)
 // 	retq

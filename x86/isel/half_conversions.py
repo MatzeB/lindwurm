@@ -12,11 +12,15 @@ the bits inserted into an `<8 x i16>`, converted by
 Lanes convert as they are: `<8 x half>` by `llvm.x86.vcvtph2ps.256`,
 `<4 x half>` widened to eight lanes for the 128-bit form, `<16 x half>` by
 `llvm.x86.avx512.mask.vcvtph2ps.512` of all lanes where the function has
-AVX-512 and as two halves of eight otherwise. These are how Clang's `_cvtsh_ss()`,
+AVX-512 and as two halves of eight otherwise. Other counts up to 16 convert
+as the next of these, with undefined lanes above: a pair of scale and bias,
+`<2 x half>`, is one `vcvtph2ps`. These are how Clang's `_cvtsh_ss()`,
 `_mm_cvtph_ps()` and `_mm256_cvtph_ps()` arrive: as `fpext` of `half`.
 The 128- and 256-bit `vcvtph2ps` intrinsics are those LLVM had before it
 expressed them as `fpext`; here they name the instructions for vector
 legalization and selection (x86/isel/simd_intrinsics.py).
+The selector can fold a four-lane load through the padding shuffle: that
+form of VCVTPH2PS reads precisely the original four words.
 """
 
 from __future__ import annotations
@@ -111,25 +115,36 @@ def _in_lane(block: Block, typ: VectorType, value: Value) -> Value:
     )
 
 
-def _widen(block: Block, bits: Value, lanes: int) -> Value:
-    """`<lanes x i16>` bits in the low lanes of an `<8 x i16>`."""
-    typ = VectorType(_I16, lanes)
-    indices = [ConstantInt(_I32, lane) for lane in range(lanes)] + [
-        PoisonValue(_I32)
-    ] * (8 - lanes)
+def _padded(block: Block, vector: Value, lanes: int) -> Value:
+    """`vector` in the low lanes of one of `lanes` lanes, the others poison."""
+    typ = g.value_type(vector)
+    assert isinstance(typ, VectorType)
+    if typ.num_elements == lanes:
+        return vector
+    function = function_of(block)
+    indices = [
+        ConstantInt(_I32, lane) if lane < typ.num_elements else PoisonValue(_I32)
+        for lane in range(lanes)
+    ]
     return build_value(
         block,
         I_ShuffleVector,
-        _EIGHT_BITS,
+        VectorType(typ.element_type, lanes),
         (
-            bits,
-            build_poison(function_of(block), typ),
-            build_constant(
-                function_of(block), ConstantVector(VectorType(_I32, 8), indices)
-            ),
+            vector,
+            build_poison(function, typ),
+            build_constant(function, ConstantVector(VectorType(_I32, lanes), indices)),
         ),
         MIOperationProperties(),
     )
+
+
+def _packed_lanes(typ: VectorType) -> int | None:
+    """The lanes, 4, 8 or 16, of the packed conversion that converts a vector
+    of type `typ`; None where its lanes go one by one."""
+    if typ.element_type is not typ_half or not 2 <= typ.num_elements <= 16:
+        return None
+    return next(lanes for lanes in (4, 8, 16) if typ.num_elements <= lanes)
 
 
 def _shuffle(block: Block, first: Value, second: Value | None, lanes: range) -> Value:
@@ -176,14 +191,19 @@ class _F16CVectors:
 
     def __call__(self, block: Block, typ: Type, bits: Value) -> Value | None:
         assert isinstance(typ, VectorType)
-        lanes = typ.num_elements
-        if typ.element_type is not typ_half or lanes not in (4, 8, 16):
+        lanes = _packed_lanes(typ)
+        if lanes is None:
             return None
+        floats = self._convert(block, lanes, _padded(block, bits, max(lanes, 8)))
+        if lanes == typ.num_elements:
+            return floats
+        return _shuffle(block, floats, None, range(typ.num_elements))
+
+    def _convert(self, block: Block, lanes: int, bits: Value) -> Value:
+        """`lanes` floats, 4, 8 or 16, of the low lanes of `bits`."""
         floats = VectorType(typ_float, lanes)
         if lanes == 4:
-            return _call(
-                block, "llvm.x86.vcvtph2ps.128", floats, (_widen(block, bits, 4),)
-            )
+            return _call(block, "llvm.x86.vcvtph2ps.128", floats, (bits,))
         if lanes == 8:
             return _call(block, "llvm.x86.vcvtph2ps.256", floats, (bits,))
         function = function_of(block)
@@ -212,27 +232,32 @@ class _F16CVectors:
 
 
 def _f16c_from_floats(block: Block, typ: Type, value: Value) -> Value | None:
-    """VCVTPS2PH of 4, 8 or 16 `float` lanes, 16 as two of eight."""
+    """VCVTPS2PH of 4, 8 or 16 `float` lanes, 16 as two of eight, and of
+    fewer lanes with undefined ones above."""
     assert isinstance(typ, VectorType)
-    lanes = typ.num_elements
-    if typ.element_type is not typ_half or lanes not in (4, 8, 16):
+    lanes = _packed_lanes(typ)
+    if lanes is None:
         return None
+    value = _padded(block, value, lanes)
     rounding = build_iconst(function_of(block), _I32, _CURRENT)
     if lanes == 4:
         bits = _call(block, "llvm.x86.vcvtps2ph.128", _EIGHT_BITS, (value, rounding))
-        return _shuffle(block, bits, None, range(4))
-    if lanes == 8:
-        return _call(block, "llvm.x86.vcvtps2ph.256", _EIGHT_BITS, (value, rounding))
-    low, high = (
-        _call(
-            block,
-            "llvm.x86.vcvtps2ph.256",
-            _EIGHT_BITS,
-            (_shuffle(block, value, None, range(start, start + 8)), rounding),
+    elif lanes == 8:
+        bits = _call(block, "llvm.x86.vcvtps2ph.256", _EIGHT_BITS, (value, rounding))
+    else:
+        low, high = (
+            _call(
+                block,
+                "llvm.x86.vcvtps2ph.256",
+                _EIGHT_BITS,
+                (_shuffle(block, value, None, range(start, start + 8)), rounding),
+            )
+            for start in (0, 8)
         )
-        for start in (0, 8)
-    )
-    return _shuffle(block, low, high, range(16))
+        bits = _shuffle(block, low, high, range(16))
+    if max(lanes, 8) == typ.num_elements:
+        return bits
+    return _shuffle(block, bits, None, range(typ.num_elements))
 
 
 def _runtime(block: Block, name: str, typ: Type, argument: Value) -> Value:

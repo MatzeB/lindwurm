@@ -2445,8 +2445,10 @@ otherwise; narrowing is `vcvtps2ph` of the same widths, 16 lanes two YMM
 conversions joined by `vinserti128`. These are the shapes in which Clang 23
 emits `_cvtsh_ss()`, `_mm_cvtph_ps()`, `_mm256_cvtph_ps()` and
 `_mm512_cvtph_ps()`, and the loop vectorizer `fpext` and `fptrunc` of
-`<N x half>`. Other lane counts convert lane by lane. `bfloat` always
-takes the integer arithmetic of isel/half_bits.py, shared with the atomics
+`<N x half>`. Other counts up to 16 convert at the next of these widths with
+undefined lanes above, so that `<2 x half>`, such as a pair of scale and
+bias, is `vmovss` and one `vcvtph2ps`; longer vectors convert lane by lane.
+`bfloat` always takes the integer arithmetic of isel/half_bits.py, shared with the atomics
 of `half`.
 
 A `half` argument that is converted at once still goes from XMM0 to a

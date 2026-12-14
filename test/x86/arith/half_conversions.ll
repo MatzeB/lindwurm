@@ -85,6 +85,20 @@ define void @f16c_ext4(ptr %d, ptr %p) #0 {
   ret void
 }
 
+define void @f16c_ext4_mem(ptr %d, ptr %p) #0 {
+  %h = load <4 x half>, ptr %p, align 1
+  %f = fpext <4 x half> %h to <4 x float>
+  store <4 x float> %f, ptr %d
+  ret void
+}
+
+define void @f16c_ext4_volatile(ptr %d, ptr %p) #0 {
+  %h = load volatile <4 x half>, ptr %p, align 1
+  %f = fpext <4 x half> %h to <4 x float>
+  store <4 x float> %f, ptr %d
+  ret void
+}
+
 define void @f16c_ext16(ptr %d, ptr %p) #0 {
   %h = load <16 x half>, ptr %p
   %f = fpext <16 x half> %h to <16 x float>

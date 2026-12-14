@@ -1,0 +1,83 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Keep: vectors of 2, 3 and 6 `half` convert by one `vcvtph2ps` or `vcvtps2ph`
+// of the next packed width, the lanes above undefined, not lane by lane.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <2 x float> @scaled_pair(ptr, float) #0
+declare void @narrow_three(<3 x float>, ptr) #0
+declare void @add_six(ptr, ptr) #0
+attributes #0 = { nounwind "target-cpu"="haswell" }
+}
+g = import generic
+func @scaled_pair {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>, %weight:llvm<float>):
+    %h:llvm<<2 x half>>, %1:state = g.load [align=2] %p, %0
+    %2:llvm<<2 x float>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %first:llvm<<2 x float>> = g.insert_element %2, %weight, %3
+    %4:llvm<<2 x float>> = g.poison
+    %5:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
+    %weights:llvm<<2 x float>> = g.shuffle_vector %first, %4, %5
+    %f:llvm<<2 x float>> = g.fpext %h
+    %r:llvm<<2 x float>> = g.fmul %weights, %f
+    g.return
+    > ^exit %1, %r
+  ^exit(%6:state, %7:llvm<<2 x float>>):
+}
+// ```output
+// scaled_pair:
+// 	vbroadcastss	%xmm0, %xmm0
+// 	vmovss	(%rdi), %xmm1
+// 	vcvtph2ps	%xmm1, %xmm1
+// 	vmulps	%xmm1, %xmm0, %xmm0
+// 	retq
+// ```
+func @narrow_three {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %x:llvm<<3 x float>>, %p:llvm<ptr>):
+    %h:llvm<<3 x half>> = g.fptrunc %x
+    %1:state = g.store [align=2] %h, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// narrow_three:
+// 	vcvtps2ph	$4, %xmm0, %xmm0
+// 	vmovss	%xmm0, (%rdi)
+// 	vpextrw	$2, %xmm0, %eax
+// 	movw	%ax, 4(%rdi)
+// 	retq
+// ```
+func @add_six {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %x:llvm<<6 x half>>, %1:state = g.load [align=2] %p, %0
+    %y:llvm<<6 x half>>, %2:state = g.load [align=2] %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %r:llvm<<6 x half>> = g.fadd %x, %y
+    %4:state = g.store [align=2] %r, %p, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// add_six:
+// 	vmovsd	(%rsi), %xmm0
+// 	vmovss	8(%rsi), %xmm1
+// 	vpunpcklqdq	%xmm1, %xmm0, %xmm0
+// 	vcvtph2ps	%xmm0, %ymm0
+// 	vmovsd	(%rdi), %xmm1
+// 	vmovss	8(%rdi), %xmm2
+// 	vpunpcklqdq	%xmm2, %xmm1, %xmm1
+// 	vcvtph2ps	%xmm1, %ymm1
+// 	vaddps	%ymm0, %ymm1, %ymm1
+// 	vcvtps2ph	$4, %ymm1, %xmm0
+// 	vmovsd	%xmm0, (%rdi)
+// 	vpsrldq	$8, %xmm0, %xmm0
+// 	vmovss	%xmm0, 8(%rdi)
+// 	vzeroupper
+// 	retq
+// ```

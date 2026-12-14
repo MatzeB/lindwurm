@@ -580,6 +580,15 @@ unpaired bytes and shared intermediates retain individual inserts. Left:
   selected into another vector is kept whole only because that vector
   crowds the header (jpeg's `encode_mcu_AC_refine`).
 
+- **Embedded broadcasts.** A splat of a loaded lane that one arithmetic
+  operation in its block reads could be its memory operand with AVX-512
+  (`vmulps (%rax){1to4}`), as in llc. Only constants of the pool get this
+  form today (`x86/constant_broadcasts.py`). A splat that a loop keeps in a
+  register has to stay there.
+- **Other lane counts of `half`.** Vectors of more than 16 `half` convert
+  lane by lane (x86/isel/half_conversions.py); they could convert in pieces
+  of 16.
+
 ## Switch lowering: remaining steps
 
 Scalar switch lowering is implemented in `x86/isel/_isel_switch.py`: comparisons,
