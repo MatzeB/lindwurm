@@ -47,6 +47,41 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-14 23:47 UTC — Bit tests into mask registers, scalar loads into xmm16 and up
+
+Base is main `ed31ccf15`. `f10aea0d9` selects `vptestm` and `vptestnm` for
+compares with zero into mask registers, `0515b51d5` on top of it loads
+scalars into xmm16 to xmm31 with `vmovq`, `vmovd` and `vpbroadcastq` with
+the tuning of Zen 5. Plain mode, znver5.
+
+Latency on Zen 5 (Ryzen 9 9950X, CPU 2) of a chain of a load, an operation
+and the move of its result into the next address, in cycles:
+
+| Load | into xmm1, `vmulsd` / `vpaddd` | into xmm17, `vmulsd` / `vpaddd` |
+| --- | ---: | ---: |
+| `vmovsd`, `vmovss`, `vmovddup` | 12.0 / 11.0 | 14.0 / 13.0 |
+| `vmovq`, `vmovd`, `vpbroadcastq` | 12.0 / 11.0 | 12.0 / 11.0 |
+
+So the EVEX forms of the first three cost two cycles, and neither an integer
+load in front of floating-point arithmetic nor the reverse costs any.
+
+Cycles, medians of 5 interleaved runs at each of two code positions
+(window14-2026-12-14.txt):
+
+| Program | Bit tests / base | Both / base | Spread |
+| --- | ---: | ---: | ---: |
+| `Misc/perlin` (llc 0.816) | 0.956 | 0.903 | 0.5% |
+| `Misc/oourafft` | same code | 0.961 | 0.9% |
+| `Misc-C++/Large/sphereflake` | same code | 0.989 | 0.4% |
+| fp-convert, fdtd-2d, oopack | same code | 0.998 to 1.003 | 2.4% |
+| imagecodecs jpeg-encode | 1.000 | 1.000 | 0.4% |
+| fbgemm kernels, 2 rows per bag | 0.985 to 0.997 | same code | 5.3% |
+| fbgemm kernels, 100 rows per bag | 0.998, 0.999 | same code | 1.9% |
+
+Of 202 such loads in loops of the default and imagecodecs suites 105 have a
+register of xmm0 to xmm15 free for the whole life of the value: the
+allocator keeps the last four of those for values that need them.
+
 ## 2026-12-14 23:01 UTC — Registers that a loop neither reads nor takes
 
 `424b99b99` keeps a spilled value in its register through a loop that does
