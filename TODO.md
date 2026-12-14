@@ -493,21 +493,13 @@ folded x86 memory operand. Regressions: `test/x86/isel/inline_asm.mi`,
 `early_clobber_asm.mi` the early-clobber outputs; dedicated
 rejection fixtures for the remaining constraints are absent. See doc/x86_isel.md,
 "Inline assembly".
-Resolve a typed register binding once in selection. The MIR constraint
-and the template's default register spelling should use that same binding,
-including the selected subregister, any bank transfer and the tied input.
-An explicit template modifier still overrides the spelling. Today
-`AsmOperand.bits` and the register operand/result constraints both describe
-parts of the binding, and the emitter consults both for a high-byte name.
-Keep this within the inline-asm MIR representation and check the binding
-through dump/readback. Extend the LLVM comparison across aliases, ties,
-early clobbers and explicit modifiers.
+The register binding and mixed-width spelling now survive MIR readback.
+`scripts/asm_fuzz.py` compares executed bindings against llc.
 
 Other forms that llc takes:
 
-- Mask operands in a named register such as `{k1}` or with the register
-  class constraint `^Yk`. Use typed KMOV transfers at the boundary and
-  select the mask register class by width and target features.
+- Vector-of-i1 mask constraints. Named mask registers and `^Yk` currently
+  take scalar integer values, as in Clang's `__mmaskN` typedefs.
 - Operands in R16 to R31 (`{r16}`) with EGPR: the allocator reserves these
   registers (`RESERVED` in x86/regalloc.py), and selection refuses the names.
 - Outputs in `{xmm16}` or `{ymm16}` and above with AVX-512: the verifier stops

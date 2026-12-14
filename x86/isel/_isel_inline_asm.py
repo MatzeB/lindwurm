@@ -71,6 +71,12 @@ from .. import isel
 from ..available_registers import missing_register_units
 from ..gen.features import X86Feature
 from ..gen.instructions import (
+    I_KMOVDkr,
+    I_KMOVDrk,
+    I_KMOVQkr,
+    I_KMOVQrk,
+    I_KMOVWkr,
+    I_KMOVWrk,
     I_MOV64toPQIrr,
     I_MOVDI2PDIrr,
     I_MOVPDI2DIrr,
@@ -80,6 +86,10 @@ from ..gen.instructions import (
 )
 from ..gen.registers import (
     CLS_GR64,
+    CLS_VK16WM,
+    CLS_VK32WM,
+    CLS_VK64,
+    CLS_VK64WM,
     CLS_VR128,
     CLS_VR128X,
     CLS_VR256,
@@ -266,7 +276,40 @@ def _binding_for(
     return _RegisterBinding(location, part, typ, bits, read, write)
 
 
-def _resolve_register(constraint: Constraint, typ: Type) -> _RegisterBinding:
+_MASK_MOVES = {
+    16: (CLS_VK16WM, I_KMOVWkr, I_KMOVWrk),
+    32: (CLS_VK32WM, I_KMOVDkr, I_KMOVDrk),
+    64: (CLS_VK64WM, I_KMOVQkr, I_KMOVQrk),
+}
+_MASK_INPUT_MOVES = frozenset(move for _, move, _ in _MASK_MOVES.values())
+
+
+def _mask_binding(ctx: X86ISel, constraint: Constraint, typ: Type) -> _RegisterBinding:
+    if not isinstance(typ, IntegerType):
+        raise InlineAsmError("inline asm mask constraints need scalar integer operands")
+    bits = _bits(typ)
+    features = ctx.policy.features
+    if X86Feature.FeatureAVX512 not in features:
+        raise InlineAsmError("inline asm mask constraints require AVX-512F")
+    if X86Feature.FeatureBWI not in features:
+        if bits > 16:
+            raise InlineAsmError(
+                "inline asm mask operands above 16 bits require AVX-512BW"
+            )
+        width = 16
+    else:
+        width = max(32, bits)
+    register_class, read, write = _MASK_MOVES[width]
+    return _RegisterBinding(
+        constraint.register or register_class, None, typ, bits, read, write
+    )
+
+
+def _resolve_register(
+    ctx: X86ISel, constraint: Constraint, typ: Type
+) -> _RegisterBinding:
+    if constraint.codes == "^Yk" or constraint.register in CLS_VK64:
+        return _mask_binding(ctx, constraint, typ)
     bits = _bits(typ)
     if constraint.register is not None:
         location, part = _fixed(constraint.register, typ, bits)
@@ -302,8 +345,9 @@ def _register_input(
         value = _shift_high_byte(ctx, operation.block, move, argument)
         return add_mi_operand(operation, constraint, value)
     if binding.typ == typ_i1:
-        value = isel._isel_zero_extended_to(ctx, operation.block, argument, 1, 64)
-        return add_mi_operand(operation, constraint, value)
+        argument = isel._isel_zero_extended_to(ctx, operation.block, argument, 1, 64)
+        if move is None:
+            return add_mi_operand(operation, constraint, argument)
     if move is not None:
         value = isel._register_move(ctx, operation.block, move, argument)
         return add_mi_operand(operation, constraint, value)
@@ -394,7 +438,7 @@ def select_inline_asm(
         if constraint.output and not constraint.indirect:
             typ = next(output_types)
             if constraint.condition is None:
-                binding = _resolve_register(constraint, typ)
+                binding = _resolve_register(ctx, constraint, typ)
                 result = operation.add_result(binding.result(constraint.early_clobber))
                 bindings[result.number] = binding
                 move = binding.write
@@ -425,6 +469,8 @@ def select_inline_asm(
         position, argument = next(arguments)
         typ = g.value_type(argument)
         if constraint.indirect:
+            if constraint.codes == "^Yk":
+                raise InlineAsmError("inline asm indirect mask register constraint")
             if constraint.register is not None:
                 raise InlineAsmError("inline asm indirect named register constraint")
             if constraint.codes and not allows_memory(constraint):
@@ -478,11 +524,13 @@ def select_inline_asm(
             )
             continue
         if constraint.register is None and not (
-            allows_register(constraint) or allows_vector(constraint)
+            allows_register(constraint)
+            or allows_vector(constraint)
+            or constraint.codes == "^Yk"
         ):
             # A memory operand of a value, which would need a slot to hold it.
             raise InlineAsmError(f"inline asm constraint '{constraint.codes}'")
-        binding = _resolve_register(constraint, typ)
+        binding = _resolve_register(ctx, constraint, typ)
         operand_constraint = binding.operand()
         operand = _register_input(ctx, operation, binding, operand_constraint, argument)
         entries.append(
@@ -584,6 +632,8 @@ def _tied_input(
     input_binding = (
         binding
         if typ == binding.typ
+        else replace(binding, typ=typ)
+        if binding.read in _MASK_INPUT_MOVES
         else _binding_for(binding.location, binding.part, typ, input_bits)
     )
     if input_bits > binding.bits:

@@ -1,0 +1,43 @@
+// RUN: --start-before=x86.setcc.widen_setcc
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @external()
+declare i16 @spill_mask(i16) "target-cpu"="knl"
+}
+g = import generic
+x = import x86
+func @spill_mask scheduled {
+  attributes "target-cpu"="knl"
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = g.frame_setup %0:state
+    %10:x.vk16 = x.KMOVWkr %1:x.gr64<sub_32bit>
+    %11:state, %12:x.vk16wm = x.INLINEASM ["knotw $1, $0", ("r1", "o1"), ties=(1: 1), 0x0] %0:state, %10:x.vk16wm
+    %15:state = x.CALL64pcrel32 [@external@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %11:state, %9:state
+    %16:state, %17:x.vk16wm = x.INLINEASM ["knotw $1, $0", ("r1", "o1"), ties=(1: 1), 0x0] %15:state, %12:x.vk16wm
+    %18:x.gr64<sub_32bit> = x.KMOVWrk %17:x.vk16
+    x.RET64
+    > ^exit %16, %18, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%19:state, %20:x.rax, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
+}
+// ```output
+// spill_mask:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	kmovw	%edi, %k1
+// 	#APP
+// 	knotw %k1, %k1
+// 	#NO_APP
+// 	kmovw	%k1, (%rsp)
+// 	callq	external@PLT
+// 	kmovw	(%rsp), %k1
+// 	#APP
+// 	knotw %k1, %k1
+// 	#NO_APP
+// 	kmovw	%k1, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

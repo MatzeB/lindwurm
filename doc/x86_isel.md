@@ -659,6 +659,7 @@ the call's arguments in order:
 | `x`, `v`, `Y` (a vector of 256 or 512 bits) | a YMM or ZMM register of the corresponding width |
 | `{eax}`, `a`, `b`, `c`, `d`, `S`, `D` | the named GPR family at the operand type's width; high-byte names address the high byte for `i8` |
 | `{xmm1}`, `{ymm1}`, `{zmm1}` | that vector register; its width must match the vector type, as in llc |
+| `{k0}` through `{k7}`, `^Yk` | a named mask register or the writemask class (k1 through k7), for a scalar integer |
 | `0`-`9` | the output's register, tied; an output in memory shares its memory |
 | `=&r` and the like, `+&r` | an early-clobber result, in a register of its own apart from every input but its tied one (doc/mir_verify.md); a named output (`=&{eax}`) keeps its fixed register |
 | `i`, `n`, `e` and the like, with a constant | an immediate, `$42` |
@@ -681,6 +682,10 @@ reads or makes whole, in one register, as it does at a call
 (`_abi_boundary()` in `x86/isel/vector_legalize.py`): a 256-bit one takes
 YMM pieces with its graph, and a part of a struct of such results, which
 `extract_value` takes, counts as the call's.
+
+Scalar mask operands transfer through KMOV. AVX-512F alone supports
+operands up to 16 bits, with KMOVW also used for allocator copies, spills
+and reloads. Wider mask operands require AVX-512BW.
 
 An `i1` register input uses a byte register. LLVM can leave bits above
 the low bit unspecified. We choose zero for those bits, so wider

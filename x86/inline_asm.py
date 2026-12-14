@@ -407,6 +407,10 @@ def parse_constraints(raw: bytes) -> Constraints:
             constraint.symbolic = True
             result.operands.append(constraint)
             continue
+        if rest == "^Yk":
+            constraint.codes = rest
+            result.operands.append(constraint)
+            continue
         if "|" in rest or rest.startswith(("^", "!")):
             raise InlineAsmError(f"inline asm constraint {entry}")
         if rest.startswith("{@cc") and rest.endswith("}"):

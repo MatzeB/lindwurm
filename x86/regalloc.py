@@ -28,6 +28,7 @@ from regalloc.regalloc import RegAllocContext, allocate_registers
 from .evex import admit_extended_registers, evex_forms, widen_evex_classes
 from .extension_analysis import KnownExtensions, x86_extension_rule
 from .gen import registers
+from .gen.features import X86Feature
 from .gen.instructions import I_LEA64r, I_MOV64ri, I_MOV64rm
 from .gen.registers import (
     CLS_GR64,
@@ -222,6 +223,7 @@ class _NarrowMoves:
 
     narrow: set[Value]
     whole: set[Value]
+    wide_masks: bool = True
     slot_classes: dict[StackObject, RegisterClass] = field(default_factory=dict)
 
     def make_copy(
@@ -230,7 +232,13 @@ class _NarrowMoves:
         value: Value,
         register_class: RegisterClass | None = None,
     ) -> Value:
-        return make_copy(before, value, value in self.narrow, register_class)
+        return make_copy(
+            before,
+            value,
+            value in self.narrow,
+            register_class,
+            wide_masks=self.wide_masks,
+        )
 
     def swap(
         self, before: Operation, first: Value, second: Value
@@ -243,7 +251,9 @@ class _NarrowMoves:
         )
 
     def make_spill_slot(self, value: Value) -> StackObject:
-        slot = make_spill_slot(value, value in self.whole, value in self.narrow)
+        slot = make_spill_slot(
+            value, value in self.whole, value in self.narrow, wide_masks=self.wide_masks
+        )
         register_class = copy_register_class(value)
         if register_class is not None:
             self.slot_classes[slot] = register_class
@@ -346,7 +356,11 @@ def x86_allocate_registers(
     widen_evex_classes(function, policy)
     _narrow_to_use_classes(function)
     _widen_sign_extended_arguments(function)
-    moves = _NarrowMoves(_narrow_arguments(function), folded_whole_reads(function))
+    moves = _NarrowMoves(
+        _narrow_arguments(function),
+        folded_whole_reads(function),
+        wide_masks=X86Feature.FeatureBWI in policy.features,
+    )
     unallocatable_modeled = {R_RSP}
     if policy.reserve_frame_pointer:
         unallocatable_units |= R_RBP.register_units

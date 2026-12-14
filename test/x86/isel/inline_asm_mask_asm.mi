@@ -1,0 +1,89 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @named_mask(i64) "target-cpu"="skylake-avx512"
+declare i32 @class_mask(i32, i32) "target-cpu"="skylake-avx512"
+declare i16 @foundation_only(i16) "target-cpu"="knl"
+declare i1 @mask_bit(i1) "target-cpu"="knl"
+}
+g = import generic
+func @named_mask {
+  attributes "target-cpu"="skylake-avx512"
+  ^entry(%0:state, %v:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.inline_asm_call [asm_string=b"knotq $1, $0", constraints=b"={k3},0", function_type=llvm<"i64 (i64)">] %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// named_mask:
+// 	.cfi_startproc
+// 	kmovq	%rdi, %k3
+// 	#APP
+// 	knotq %k3, %k3
+// 	#NO_APP
+// 	kmovq	%k3, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @class_mask {
+  attributes "target-cpu"="skylake-avx512"
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %r:llvm<i32>, %1:state = g.inline_asm_call [asm_string=b"kxord $1, $2, $0", constraints=b"=^Yk,^Yk,{k2}", function_type=llvm<"i32 (i32, i32)">] %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// class_mask:
+// 	.cfi_startproc
+// 	kmovd	%edi, %k1
+// 	kmovd	%esi, %k2
+// 	#APP
+// 	kxord %k1, %k2, %k1
+// 	#NO_APP
+// 	kmovd	%k1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @foundation_only {
+  attributes "target-cpu"="knl"
+  ^entry(%0:state, %v:llvm<i16>):
+    %r:llvm<i16>, %1:state = g.inline_asm_call [asm_string=b"kandw $1, $2, $0", constraints=b"=^Yk,{k1},{k2}", function_type=llvm<"i16 (i16, i16)">] %v, %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// foundation_only:
+// 	.cfi_startproc
+// 	kmovw	%edi, %k1
+// 	kmovw	%k1, %k2
+// 	#APP
+// 	kandw %k1, %k2, %k1
+// 	#NO_APP
+// 	kmovw	%k1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_bit {
+  attributes "target-cpu"="knl"
+  ^entry(%0:state, %v:llvm<i1>):
+    %r:llvm<i1>, %1:state = g.inline_asm_call [asm_string=b"knotw $1, $0", constraints=b"={k3},0", function_type=llvm<"i1 (i1)">] %v, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// mask_bit:
+// 	.cfi_startproc
+// 	andl	$1, %edi
+// 	kmovw	%edi, %k3
+// 	#APP
+// 	knotw %k3, %k3
+// 	#NO_APP
+// 	kmovw	%k3, %eax
+// 	retq
+// 	.cfi_endproc
+// ```

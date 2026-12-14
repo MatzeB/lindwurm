@@ -74,6 +74,9 @@ from .gen.instructions import (
     I_KMOVQkk,
     I_KMOVQkm,
     I_KMOVQmk,
+    I_KMOVWkk,
+    I_KMOVWkm,
+    I_KMOVWmk,
     I_LEA64_32r,
     I_LEA64r,
     I_MOV32mr,
@@ -373,8 +376,7 @@ _MASK_CLASSES = frozenset(
 
 
 def _is_mask(value: Value) -> bool:
-    """Whether `value` is in a mask register, which `kmovq` copies, spills to
-    eight bytes and reloads whatever lanes it holds."""
+    """Whether `value` is in an AVX-512 mask register."""
     constraint = value.type
     if isinstance(constraint, FixedRegisterResult):
         return constraint.register in CLS_VK64
@@ -495,6 +497,8 @@ def make_copy(
     value: Value,
     narrow: bool = False,
     register_class: RegisterClass | None = None,
+    *,
+    wide_masks: bool = True,
 ) -> Value:
     """A copy of `value` in front of `before`; a narrow value is copied with
     `movl`, which leaves the copy a narrow value too, and so is one with
@@ -505,7 +509,7 @@ def make_copy(
     XMM registers takes a YMM value's low half (`_copy_low_half()`): the
     move by the value's width would write a YMM register."""
     if _is_mask(value):
-        return _copy_mask(before, value, register_class)
+        return _copy_mask(before, value, register_class, wide_masks)
     if (
         register_class is not None
         and _vector_bytes(value) == 32
@@ -551,15 +555,18 @@ def _mask_class(value: Value) -> RegisterClass:
 
 
 def _copy_mask(
-    before: MIOperation, value: Value, register_class: RegisterClass | None
+    before: MIOperation,
+    value: Value,
+    register_class: RegisterClass | None,
+    wide_masks: bool,
 ) -> Value:
-    """`kmovq` of the mask register of `value`, in front of `before`, into
-    one of its class or of `register_class`."""
+    """Copy the mask to another mask register. AVX-512F alone has KMOVW."""
+    op = I_KMOVQkk if wide_masks else I_KMOVWkk
     operation: MIOperation = Operation(
-        name=I_KMOVQkk, block=INVALID_BLOCK, properties=MIOperationProperties()
+        name=op, block=INVALID_BLOCK, properties=MIOperationProperties()
     )
-    add_reg_op(operation, I_KMOVQkk.OP_src, value)
-    result = add_reg_res(operation, I_KMOVQkk.RES_dst)
+    add_reg_op(operation, op.OP_src, value)
+    result = add_reg_res(operation, op.RES_dst)
     result_type = result.type
     assert isinstance(result_type, RegisterClassResult)
     result_type.register_class = register_class or _mask_class(value)
@@ -686,7 +693,7 @@ def rematerialize(before: Operation, value: Value) -> Value:
 
 
 def make_spill_slot(
-    value: Value, whole: bool = False, narrow: bool = False
+    value: Value, whole: bool = False, narrow: bool = False, *, wide_masks: bool = True
 ) -> StackObject:
     """A frame slot able to hold `value`'s register.
 
@@ -703,6 +710,8 @@ def make_spill_slot(
     # more.
     narrow = (narrow or is_narrow(value)) and not whole
     size = _vector_bytes(value) or (4 if narrow else 8)
+    if not wide_masks and _is_mask(value):
+        size = 2
     return StackObject(
         size_bytes=size,
         alignment=min(size, 16),
@@ -844,11 +853,12 @@ def spill(before: Operation, value: Value, stack_address: StackObject) -> Value:
     frame_state = frame_setup(function)
 
     extended = _extended_class(value)
-    op = _SPILLS[stack_address.size_bytes]
-    if extended is not None:
-        op = I_VMOVUPSYmr if extended is CLS_VR256X else I_VMOVUPSmr
     if _is_mask(value):
-        op = I_KMOVQmk
+        op = I_KMOVWmk if stack_address.size_bytes == 2 else I_KMOVQmk
+    elif extended is not None:
+        op = I_VMOVUPSYmr if extended is CLS_VR256X else I_VMOVUPSmr
+    else:
+        op = _SPILLS[stack_address.size_bytes]
     assert (op in (I_MOV32mr, I_MOV64mr)) == (
         _vector_bytes(value) == 0 and not _is_mask(value)
     )
@@ -1532,16 +1542,16 @@ def reload(
     function = block.parent
     assert isinstance(function, MIFunction)
 
-    # Allocator spill slots are 4-byte narrow or 8-byte GPRs, 16-byte XMMs,
-    # 32-byte YMMs or 64-byte ZMMs, never user allocas. A 4-byte reload is a
-    # narrow value.
-    op = _RELOADS[stack_address.size_bytes]
+    # A 4-byte GPR reload is narrow. On AVX-512F without BW the mask
+    # spill is two bytes, the full width that KMOVW can preserve.
     extended = register_class if register_class in _EXTENDED_CLASSES else None
-    if extended is not None:
-        op = I_VMOVUPSYrm if extended is CLS_VR256X else I_VMOVUPSrm
     mask = register_class if register_class in _MASK_CLASSES else None
     if mask is not None:
-        op = I_KMOVQkm
+        op = I_KMOVWkm if stack_address.size_bytes == 2 else I_KMOVQkm
+    elif extended is not None:
+        op = I_VMOVUPSYrm if extended is CLS_VR256X else I_VMOVUPSrm
+    else:
+        op = _RELOADS[stack_address.size_bytes]
     properties = op.properties_type()
     operation: MIOperation = Operation(
         name=op, block=INVALID_BLOCK, properties=properties
@@ -1573,6 +1583,7 @@ _COPIES = frozenset(
         I_VMOVAPSYrr,
         I_VMOVAPSZrr,
         I_KMOVQkk,
+        I_KMOVWkk,
     }
 )
 _SLOT_STORES = frozenset(
@@ -1584,6 +1595,7 @@ _SLOT_STORES = frozenset(
         I_VMOVUPSYmr,
         I_VMOVUPSZmr,
         I_KMOVQmk,
+        I_KMOVWmk,
     }
 )
 _SLOT_LOADS = frozenset(
@@ -1595,6 +1607,7 @@ _SLOT_LOADS = frozenset(
         I_VMOVUPSYrm,
         I_VMOVUPSZrm,
         I_KMOVQkm,
+        I_KMOVWkm,
     }
 )
 # The transfers that keep only the low 32 bits of a general purpose register.

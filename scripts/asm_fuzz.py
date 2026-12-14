@@ -4,6 +4,7 @@
 Run in the bench shell. Each case is reproducible by seed and index, and
 only uses bits the IR and the assembly define. The same llc-built driver
 calls both sets of functions with values chosen before either compilation.
+Mixed-width ties also have a direct oracle to distinguish llc truncations.
 Use --keep to save the generated IR and per-stage diagnostics.
 """
 
@@ -50,6 +51,7 @@ class Case:
     body: str
     first: int
     other: int
+    expected: int | None = None
 
 
 def operand(index: int, bits: int, explicit: bool) -> str:
@@ -125,10 +127,60 @@ def high_byte_body(index: int, rng: random.Random) -> str:
     )
 
 
-def make_case(seed: int, index: int, vector_lanes: int) -> Case:
+def mask_body(index: int, rng: random.Random) -> str:
+    """Exercise named and class masks, including a fixed mask on AVX-512F."""
+    bits = rng.choice((8, 16, 32, 64))
+    cpu = "knl" if bits <= 16 and rng.getrandbits(1) else "skylake-avx512"
+    typ = f"i{bits}"
+    suffix = {8: "w", 16: "w", 32: "d", 64: "q"}[bits]
+    out = rng.choice(("^Yk", "{k3}", "{k5}"))
+    src = rng.choice(("^Yk", "{k1}", "{k2}"))
+    first, argument = convert_input("a", typ, bits)
+    if rng.getrandbits(1):
+        extra, other = convert_input("b", typ, bits)
+        first += extra
+        template = f"kxor{suffix} $1, $2, $0"
+        constraints = f"={out},{src},^Yk"
+        argument = f"{argument}, {other}"
+    else:
+        template = f"knot{suffix} $1, $0"
+        constraints = f"={out},0"
+    return (
+        f"define i64 @case{index}(i64 %a, i64 %unused, i64 %b)"
+        f' "target-cpu"="{cpu}" {{\n'
+        f'{first}  %r = call {typ} asm "{template}", "{constraints}"({argument})\n'
+        f"{convert_output(typ, bits)}}}\n"
+    )
+
+
+def mixed_case(index: int, rng: random.Random, first: int, other: int) -> Case:
+    out = rng.choice(("r", "{cx}", "{r9w}"))
+    early = "&" if rng.getrandbits(1) else ""
+    if rng.getrandbits(1):
+        body = (
+            f"define i64 @case{index}(i64 %a, i64 %unused, i64 %b) {{\n"
+            f'  %r = call i32 asm "shrq $$32, ${{1:q}}", '
+            f'"={early}{out},0,~{{flags}}"(i64 %a)\n'
+            "  %wide = zext i32 %r to i64\n  ret i64 %wide\n}\n"
+        )
+        return Case(index, body, first, other, first >> 32)
+    body = (
+        f"define i64 @case{index}(i64 %a, i64 %unused, i64 %b) {{\n"
+        "  %low = trunc i64 %a to i32\n"
+        f'  %r = call i64 asm "incq $1", "={early}{out},0,~{{flags}}"(i32 %low)\n'
+        "  ret i64 %r\n}\n"
+    )
+    return Case(index, body, first, other, (first & 0xFFFF_FFFF) + 1)
+
+
+def make_case(seed: int, index: int, vector_lanes: int, masks: bool) -> Case:
     rng = random.Random(f"{seed}/{index}")  # noqa: S311
     first = rng.getrandbits(56) | 0xFE00_0000_0000_0041
     other = rng.getrandbits(56) | 0x9500_0000_0000_0023
+    if masks and index % 7 == 0:
+        return Case(index, mask_body(index, rng), first, other)
+    if index % 17 == 0:
+        return mixed_case(index, rng, first, other)
     if index % 13 == 0:
         return Case(index, high_byte_body(index, rng), first, other)
     if index % 11 == 0:
@@ -305,12 +357,20 @@ def compare(
         raise RuntimeError(result.stderr)
     left = execute(common, llc_objs, cc, harness, path / "reference")
     right = execute(common, our_objs, cc, harness, path / "test")
-    mismatches = [
-        case.index for case in common if left[case.index] != right[case.index]
-    ]
-    for index in mismatches:
-        print(f"case {index}: candidate {right[index]}, llc {left[index]}")
-    print(f"{len(mismatches)} result mismatches")
+    mismatches = 0
+    reference_errors = 0
+    for case in common:
+        index = case.index
+        reference_value = int(left[index], 16)
+        candidate_value = int(right[index], 16)
+        expected = reference_value if case.expected is None else case.expected
+        if reference_value != expected:
+            reference_errors += 1
+            print(f"case {index}: llc {reference_value:x}, expected {expected:x}")
+        if candidate_value != expected:
+            mismatches += 1
+            print(f"case {index}: candidate {candidate_value:x}, expected {expected:x}")
+    print(f"{mismatches} result mismatches, {reference_errors} reference value errors")
     return int(bool(missing or mismatches))
 
 
@@ -324,14 +384,19 @@ def main() -> int:
     parser.add_argument("--cc", default="cc")
     parser.add_argument("--compiler", help="command accepting INPUT.ll -o OUTPUT.s")
     parser.add_argument("--vector-bits", type=int, choices=(128, 256, 512), default=128)
+    parser.add_argument(
+        "--masks", action="store_true", help="generate AVX-512 mask operands"
+    )
     args = parser.parse_args()
-    if args.vector_bits > 128:
+    if args.vector_bits > 128 or args.masks:
         flags = Path("/proc/cpuinfo").read_text(encoding="ascii").split()
         feature = "avx2" if args.vector_bits == 256 else "avx512vl"
-        if feature not in flags:
+        if args.vector_bits > 128 and feature not in flags:
             parser.error(f"the host needs {feature} to execute those cases")
+        if args.masks and "avx512bw" not in flags:
+            parser.error("the host needs avx512bw to execute the mask cases")
     cases = [
-        make_case(args.seed, index, args.vector_bits // 64)
+        make_case(args.seed, index, args.vector_bits // 64, args.masks)
         for index in (args.case or list(range(args.cases)))
     ]
     if not cases:
