@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from io import StringIO
 
+import pytest
+
 from mir.mifunction import MIFunction
 from mir.mistack import StackObject
 from regalloc.check import SlotConstant, SlotLoad, SlotStore
@@ -216,6 +218,99 @@ def test_a_slot_holds_a_loop_argument_its_edges_all_stored() -> None:
     )
     assert count == 1
     assert stores == ["x", "n"]
+
+
+@pytest.mark.parametrize(
+    ("back_a", "back_b", "update", "expected"),
+    [
+        ("b", "a", "b", (1, ["x", "saved"])),
+        ("b", "a", "a", (1, ["x", "a"])),
+        ("b", "c", "b", (1, ["x", "saved"])),
+        ("b", "c", "a", (1, ["x", "a"])),
+    ],
+)
+def test_a_slot_at_a_rotated_header(
+    back_a: str, back_b: str, update: str, expected: tuple[int, list[str]]
+) -> None:
+    # The latch either writes the next iteration's %a, or leaves the slot
+    # one iteration behind. On entry both paths hold %a.
+    assert (
+        _removed(
+            _ENTRY
+            + f"""\
+    %4:state = x.MOV64mr [stack] %3:state, %x:x.gr64
+    x.JMP_1
+    > ^head %0, %x, %y, %x
+  ^head(%5:state, %a:x.gr64[x.rdi], %b:x.gr64[x.rsi], %c:x.gr64[x.rdx]):
+    %6:state = x.MOV64mr [stack] %3:state, %a:x.gr64
+    %7:x.eflags = x.TEST64rr %y:x.gr64, %y:x.gr64
+    x.JCC_1 [$x.not_equal] %7:x.eflags
+    > ^latch %5
+    > ^done %5
+  ^latch(%8:state):
+    %saved:x.gr64[x.rcx] = x.MOV64rr %{update}:x.gr64
+    %9:state = x.MOV64mr [stack] %3:state, %saved:x.gr64
+    x.JMP_1
+    > ^head %8, %{back_a}, %{back_b}, %a
+  ^done(%10:state):
+    %11:state, %r:x.gr64[x.rax] = x.MOV64rm [stack] %3:state
+    x.RET64 %10:state
+    > ^exit %10, %r
+"""
+        )
+        == expected
+    )
+
+
+@pytest.mark.parametrize(
+    ("initial_b", "removes_header_store"), [("x", True), ("y", False)]
+)
+def test_a_register_join_without_a_slot_join(
+    initial_b: str, removes_header_store: bool
+) -> None:
+    # %q has a register join but the store of %a dominates both arrivals.
+    # For the store of %a to be redundant on the back edge, %b has to
+    # agree with %a as well. They take different arguments around the loop.
+    count, stores = _removed(
+        _ENTRY
+        + f"""\
+    %4:state = x.MOV64mr [stack] %3:state, %x:x.gr64
+    x.JMP_1
+    > ^head %0, %x, %{initial_b}
+  ^head(%5:state, %a:x.gr64[x.rdi], %b:x.gr64[x.rsi]):
+    %6:state = x.MOV64mr [stack] %3:state, %a:x.gr64
+    %7:x.eflags = x.TEST64rr %a:x.gr64, %a:x.gr64
+    x.JCC_1 [$x.not_equal] %7:x.eflags
+    > ^left %5
+    > ^right %5
+  ^left(%8:state):
+    x.JMP_1
+    > ^late %8, %a
+  ^right(%9:state):
+    x.JMP_1
+    > ^late %9, %b
+  ^late(%10:state, %q:x.gr64[x.rsi]):
+    %11:x.eflags = x.TEST64rr %q:x.gr64, %q:x.gr64
+    x.JCC_1 [$x.not_equal] %11:x.eflags
+    > ^back %10
+    > ^reset %10
+  ^back(%12:state):
+    x.JMP_1
+    > ^head %12, %q, %a
+  ^reset(%13:state):
+    %14:state = x.MOV64mr [stack] %3:state, %y:x.gr64
+    %15:x.eflags = x.TEST64rr %b:x.gr64, %b:x.gr64
+    x.JCC_1 [$x.not_equal] %15:x.eflags
+    > ^head %13, %y, %y
+    > ^done %13
+  ^done(%16:state):
+    %17:state, %r:x.gr64[x.rax] = x.MOV64rm [stack] %3:state
+    x.RET64 %16:state
+    > ^exit %16, %r
+"""
+    )
+    assert count == int(removes_header_store)
+    assert stores == (["x", "y"] if removes_header_store else ["x", "a", "y"])
 
 
 def test_a_narrow_copy_is_not_the_whole_value() -> None:

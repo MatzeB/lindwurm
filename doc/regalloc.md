@@ -1745,7 +1745,14 @@ argument. Slot contents use sparse definitions. Stores define the contents,
 and joins are placed at the iterated dominance frontier of the stores only
 where another access or join needs the contents. A load or store reads its
 reaching definition directly, including across blocks that just pass the
-contents through. The numbering is optimistic around loops and repeats until
+contents through. If a store's two numbers still differ, a bounded proof
+compares the incoming values at their joins. A definition that dominates
+another join stays fixed while the proof follows that join's predecessors.
+This lets the proof find a register argument that agrees with a slot even
+where the slot needs no join of its own. A repeated pair closes a cycle
+only if every other predecessor obligation also agrees. Each store has
+its own fixed edge budget and keeps the store if the proof exceeds it.
+The numbering is optimistic around loops and repeats until
 nothing changes; a slot nothing has stored to holds a value of its own, so
 a store that only repeats itself on the next round stays. A transfer of 32
 bits leaves the low half: an 8-byte store of a 32-bit copy is not a store

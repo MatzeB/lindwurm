@@ -26,7 +26,7 @@ See doc/regalloc.md, "Stores into a filled slot".
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field
 
 from graph.dfs import postorder
@@ -43,6 +43,7 @@ from ir.ir import (
     Value,
     predecessor_blocks,
     successor_blocks,
+    value_block,
 )
 from ir.mutate import invalidate_operation, replace_uses_with
 from mir.arbitrary import is_arbitrary_instance
@@ -65,6 +66,10 @@ _TOP = _Top()
 # The walks allowed beyond one per block before the numbering counts as not
 # converging.
 _SPARE_WALKS = 16
+
+# Maximum predecessor pairs examined for one missed equality. Each store
+# has the same budget regardless of which other stores were considered.
+_EQUALITY_EDGE_LIMIT = 128
 
 # A value number: the value, slot entry or interned tuple that stands for
 # everything proven to hold the same bits. Compared by identity.
@@ -216,6 +221,95 @@ def _slot_number(numbering: _Numbering, definition: _SlotDefinition) -> _Number:
         return definition.number
     # A slot has its own initial value before any store.
     return definition
+
+
+def _join_block(numbering: _Numbering, number: _Number) -> Block | None:
+    if isinstance(number, _SlotJoin):
+        return number.block
+    if (
+        isinstance(number, Value)
+        and isinstance(number.owner, Block)
+        and number in numbering.tracked
+    ):
+        return number.owner
+    return None
+
+
+def _edge_numbers(
+    numbering: _Numbering, join: _Number, block: Block
+) -> Iterable[_Number]:
+    if isinstance(join, _SlotJoin):
+        return (_slot_number(numbering, source) for source in join.incoming)
+    assert isinstance(join, Value)
+    return (
+        _number(numbering, edge.operands[join.number].value)
+        for edge in numbering.edges[block]
+    )
+
+
+def _available_on_entry(
+    tree: DominatorTree[Block], number: _Number, block: Block
+) -> bool:
+    if isinstance(number, Value):
+        definition = value_block(number)
+    elif isinstance(number, _SlotJoin):
+        definition = number.block
+    elif isinstance(number, StackObject):
+        return True
+    else:
+        return isinstance(number, tuple) and number[0] == "constant"
+    return definition is not block and tree.dominates(definition, block)
+
+
+def _equal_reaching_numbers(
+    numbering: _Numbering, tree: DominatorTree[Block], left: _Number, right: _Number
+) -> bool:
+    """Prove equality at the store by comparing corresponding incoming edges.
+
+    A slot can pass through a register join with no store frontier of its
+    own there. Project the later join onto its predecessors while keeping
+    the earlier, dominating number fixed. For joins at the same entry,
+    advance both together. The visited pairs are obligations of this one
+    proof: a back edge may repeat a pair, but every path into the cycle
+    must also agree before any store is removed.
+    """
+    pending = [(left, right)]
+    seen: set[tuple[_Number, _Number]] = set()
+    remaining = _EQUALITY_EDGE_LIMIT
+    while pending:
+        pair = pending.pop()
+        left, right = pair
+        if left is _TOP or right is _TOP:
+            return False
+        if left is right or pair in seen:
+            continue
+        seen.add(pair)
+        left_block = _join_block(numbering, left)
+        right_block = _join_block(numbering, right)
+        if left_block is not None and left_block is right_block:
+            block = left_block
+            incoming = zip(
+                _edge_numbers(numbering, left, block),
+                _edge_numbers(numbering, right, block),
+                strict=True,
+            )
+        elif left_block is not None and _available_on_entry(tree, right, left_block):
+            block = left_block
+            incoming = (
+                (source, right) for source in _edge_numbers(numbering, left, block)
+            )
+        elif right_block is not None and _available_on_entry(tree, left, right_block):
+            block = right_block
+            incoming = (
+                (left, source) for source in _edge_numbers(numbering, right, block)
+            )
+        else:
+            return False
+        remaining -= len(numbering.edges[block])
+        if remaining < 0:
+            return False
+        pending.extend(incoming)
+    return True
 
 
 def _walk(numbering: _Numbering) -> None:
@@ -400,6 +494,7 @@ class _SlotResolver:
 
 
 def _slot_sources(
+    tree: DominatorTree[Block],
     blocks: list[Block],
     edges: dict[Block, list[BlockEdge]],
     events: dict[Block, list[_Event]],
@@ -425,7 +520,6 @@ def _slot_sources(
             if not isinstance(transfer, SlotLoad):
                 slot_accesses.stores[block] = operation
 
-    tree = compute_dominator_tree(blocks[0], predecessor_blocks, successor_blocks)
     frontiers = dominance_frontiers(tree, predecessor_blocks)
     for slot, slot_accesses in accesses.items():
         stores = slot_accesses.stores
@@ -504,12 +598,13 @@ def remove_filled_stores(
         if joined:
             arguments[block] = joined
             tracked.update(joined)
+    tree = compute_dominator_tree(blocks[0], predecessor_blocks, successor_blocks)
     numbering = _Numbering(
         blocks,
         edges,
         events,
         arguments,
-        _slot_sources(blocks, edges, events),
+        _slot_sources(tree, blocks, edges, events),
         tracked,
     )
     walks = 0
@@ -524,7 +619,11 @@ def remove_filled_stores(
         assert walks <= len(blocks) + _SPARE_WALKS, "numbering does not settle"
     removed = 0
     for operation, held in numbering.before.items():
-        if held is _TOP or held is not numbering.written[operation]:
+        written = numbering.written[operation]
+        if held is _TOP or (
+            held is not written
+            and not _equal_reaching_numbers(numbering, tree, held, written)
+        ):
             continue
         transfer = classify(operation)
         if isinstance(transfer, SlotStore) and is_arbitrary_instance(
