@@ -3,7 +3,7 @@
 //! operands, then the results.
 
 use super::alloc::*;
-use super::hooks;
+use super::hooks::{self, CommutationInfo};
 use super::ordered::OrderedSet;
 use super::support::fixed_early_tie;
 use crate::graph::loops::LoopId;
@@ -366,7 +366,7 @@ pub fn pin_fixed_and_tied(
             // constant in no register: rebuilt in the result's register, it needs no copy.
             let mut commuted = false;
             let mut rebuilt = false;
-            for commutation in hooks::can_commute(env.cx, operation) {
+            for commutation in commutations(env, state, operation, index, desired, last_uses) {
                 let other = if commutation.index0 == index {
                     Some(commutation.index1)
                 } else if commutation.index1 == index {
@@ -591,6 +591,39 @@ pub fn pin_fixed_and_tied(
             continue;
         }
     }
+}
+
+/// The ways to commute `operation`, one that puts an operand dying in the desired register in
+/// place of the tied operand `index` first. A fused multiply-add can exchange its tied factor for
+/// the other factor or for the addend: if both die here, overwriting the factor needs no copy
+/// either, but the sum then leaves the register the loop carries it in.
+fn commutations(
+    env: &Env,
+    state: &RegAllocState,
+    operation: OperationId,
+    index: usize,
+    desired: Option<Register>,
+    last_uses: &OrderedSet<OperandId>,
+) -> Vec<CommutationInfo> {
+    let commutations = hooks::can_commute(env.cx, operation);
+    if desired.is_none() || commutations.len() < 2 {
+        return commutations;
+    }
+    let (mut ordered, others): (Vec<_>, Vec<_>) = commutations.into_iter().partition(|info| {
+        let other = if info.index0 == index {
+            info.index1
+        } else if info.index1 == index {
+            info.index0
+        } else {
+            return false;
+        };
+        let operand = env.cx.operation(operation).operands()[other];
+        last_uses.contains(&operand)
+            && current_value_of(&env.ctx, state, value_of_operand(env.cx, operand))
+                .is_some_and(|current| Some(get_register(env.cx, current)) == desired)
+    });
+    ordered.extend(others);
+    ordered
 }
 
 fn current_value_of(
