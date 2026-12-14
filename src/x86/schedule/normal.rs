@@ -375,6 +375,21 @@ pub fn is_clonable_definition(cx: &Context, result: ValueId, registers: &Registe
     let Some(operation) = owner_of(cx, result) else {
         return false;
     };
+    is_repeatable_link(cx, operation)
+        && !operand_values(cx, operation)
+            .into_iter()
+            .any(|value| is_unspillable_result(cx, value, registers))
+        && cx
+            .operation(operation)
+            .results()
+            .iter()
+            .all(|&output| output == result || !is_unspillable_result(cx, output, registers))
+}
+
+/// Whether `operation` can be repeated where the flags it reads, if any, are still there. Only
+/// scalar properties are supported: richer target properties need an explicit policy (Python's
+/// `_is_repeatable_link`).
+fn is_repeatable_link(cx: &Context, operation: OperationId) -> bool {
     if is_terminator(cx, operation)
         || cx.has_trait(operation, &Trait::Keep)
         || cx.has_trait(operation, &Trait::Clobbers)
@@ -395,15 +410,13 @@ pub fn is_clonable_definition(cx: &Context, result: ValueId, registers: &Registe
     }) {
         return false;
     }
-    for value in operand_values(cx, operation) {
-        if cx.value(value).ty == Type::State || is_unspillable_result(cx, value, registers) {
-            return false;
-        }
-    }
-    cx.operation(operation).results().iter().all(|&output| {
-        cx.value(output).ty != Type::State
-            && (output == result || !is_unspillable_result(cx, output, registers))
-    })
+    let is_state = |value: ValueId| cx.value(value).ty == Type::State;
+    !operand_values(cx, operation).into_iter().any(is_state)
+        && !cx
+            .operation(operation)
+            .results()
+            .iter()
+            .any(|&output| is_state(output))
 }
 
 /// A copy of `operation`, reading the same values, placed before `before`.
@@ -1339,6 +1352,72 @@ fn flag_input(
     None
 }
 
+/// Give every chain of flags (`add_flag_chain_order()`) links of its own (Python's
+/// `_split_flag_chains`). Two chains that start alike share their first links once CSE has run,
+/// as the sums of `x` with two wide constants that agree in their low limbs. The links behind a
+/// shared one each read its flags and overwrite them, so no order keeps both chains together:
+/// all but the first of these links get a copy of the links in front of them, as far as those
+/// can be repeated. A link whose own flags nothing reads starts no chain, and the repair gives
+/// it the flags again.
+fn split_flag_chains(cx: &mut Context, block: BlockId, registers: &Registers) {
+    for producer in cx.block(block).operations().to_vec() {
+        for result in cx.operation(producer).results().to_vec() {
+            if !is_unspillable_result(cx, result, registers) {
+                continue;
+            }
+            let mut links: Vec<(OperandId, OperationId)> = cx
+                .value(result)
+                .uses()
+                .iter()
+                .filter_map(|&use_| match cx.operand(use_).owner {
+                    OperandOwner::Operation(owner) => Some((use_, owner)),
+                    _ => None,
+                })
+                .filter(|&(_, owner)| {
+                    cx.operation(owner).block == Some(block)
+                        && cx.operation(owner).results().iter().any(|&output| {
+                            !cx.value(output).uses().is_empty()
+                                && is_unspillable_result(cx, output, registers)
+                        })
+                })
+                .collect();
+            if links.len() < 2 {
+                continue;
+            }
+            let mut shared = vec![producer];
+            while let Some(link) = flag_input(cx, shared[shared.len() - 1], block, registers) {
+                shared.push(link);
+            }
+            if !shared.iter().all(|&link| is_repeatable_link(cx, link)) {
+                continue;
+            }
+            links.sort_by_cached_key(|&(_, owner)| position(cx, block, owner));
+            for &(use_, owner) in &links[1..] {
+                let (mut reader, mut before) = (use_, owner);
+                for &link in &shared {
+                    let clone = clone_before(cx, link, before);
+                    let read = cx.operand(reader).value.expect("the flags");
+                    let flags = cx.operation(clone).results()[cx.value(read).number];
+                    cx.set_operand(reader, Some(flags));
+                    let next = cx
+                        .operation(clone)
+                        .operands()
+                        .iter()
+                        .copied()
+                        .find(|&operand| {
+                            cx.operand(operand)
+                                .value
+                                .is_some_and(|value| is_unspillable_result(cx, value, registers))
+                        });
+                    if let Some(next) = next {
+                        (reader, before) = (next, clone);
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Keep a chain of flags together where a link reads them and defines them again, as x86's `adc`
 /// does: such a link cannot be repeated, so nothing that clobbers the flags may come between the
 /// links. The walk puts a flag producer right before its reader when it reaches the producer
@@ -1575,6 +1654,9 @@ pub fn schedule_function(
     // and a dump does not keep it.
     crate::mir::definition_order::sort_into_definition_order(cx, function);
     for block in function.blocks(cx).to_vec() {
+        if !unspillable.is_empty() {
+            split_flag_chains(cx, block, unspillable);
+        }
         schedule_dependencies(cx, block, unspillable, reached_reader_banks);
         fix_unspillable_register_ranges(cx, block, unspillable);
         fix_unspillable_register_ranges(cx, block, single);
