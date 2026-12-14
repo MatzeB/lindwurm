@@ -216,8 +216,7 @@ func @cols scheduled {
 // .LBB0_1:
 // 	movq	%rcx, 16(%rsp)
 // 	movq	%rdx, 8(%rsp)
-// 	xorl	%eax, %eax
-// 	movq	%rax, (%rsp)
+// 	movq	$0, (%rsp)
 // 	movq	%rdi, %rdx
 // 	movq	32(%rsp), %rcx
 // 	movq	16(%rsp), %rdi
