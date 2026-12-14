@@ -51,6 +51,14 @@ impl Bits {
             *a &= !b;
         }
     }
+    /// The set bits, lowest first.
+    fn iter(&self) -> impl Iterator<Item = usize> + '_ {
+        self.0.iter().enumerate().flat_map(|(at, &word)| {
+            let rest = std::iter::successors(Some(word), |&word| Some(word & word.wrapping_sub(1)));
+            rest.take_while(|&word| word != 0)
+                .map(move |word| at * 64 + word.trailing_zeros() as usize)
+        })
+    }
 }
 
 // ---- stack_coloring
@@ -84,6 +92,34 @@ fn eligible(function: &MIFunction, slot: usize, excluded: &HashSet<usize>) -> bo
 fn size_order(function: &MIFunction, slot: usize) -> (Reverse<u64>, Reverse<u64>) {
     let object = &function.stack_objects[slot];
     (Reverse(object.size_bytes), Reverse(object.alignment))
+}
+
+/// The bits of `rows`, a square, read by column: for each bit the rows that have it.
+fn transposed(rows: &[Bits]) -> Vec<Bits> {
+    let mut columns = vec![Bits::new(rows.len()); rows.len()];
+    for (across, rows) in rows.chunks(64).enumerate() {
+        for word in 0..rows[0].0.len() {
+            // A square of 64 bits a side, transposed by swapping ever smaller parts of it.
+            let mut square = [0u64; 64];
+            for (to, row) in square.iter_mut().zip(rows) {
+                *to = row.0[word];
+            }
+            let (mut width, mut mask) = (32, u64::MAX >> 32);
+            while width > 0 {
+                for at in (0..64).filter(|at| at & width == 0) {
+                    let swapped = ((square[at] >> width) ^ square[at + width]) & mask;
+                    square[at] ^= swapped << width;
+                    square[at + width] ^= swapped;
+                }
+                width /= 2;
+                mask ^= mask << width;
+            }
+            for (column, bits) in columns.iter_mut().skip(word * 64).zip(square) {
+                column.0[across] = bits;
+            }
+        }
+    }
+    columns
 }
 
 /// The contents versions of the objects to color, numbered, with the object of each.
@@ -282,12 +318,31 @@ pub fn color_stack_objects(
     }
     let conflicts = contents_conflicts(cx, function, &numbered, count);
     let mut coloring = Coloring::default();
-    // Per color: its objects by number and those they conflict with.
-    let mut sets: Vec<(Bits, Bits)> = Vec::new();
+    // Testing each object against each color in turn would be quadratic. With the conflicts by
+    // column too, all objects that one conflicts with are at hand, and only colors whose first
+    // object is not among them are tested, in the order they were made in.
+    let mut columns: Option<Vec<Bits>> = None;
+    // The objects of each color, by number.
+    let mut members: Vec<Bits> = Vec::new();
+    // The first object of each color, as bits, and the color by the number of that object.
+    let mut firsts = Bits::new(count);
+    let mut started: Vec<usize> = vec![usize::MAX; count];
     for (number, &(slot, _)) in candidates.iter().enumerate() {
         let object = &function.stack_objects[slot];
-        let fitting = sets.iter().position(|(members, conflicting)| {
-            !members.intersects(&conflicts[number]) && !conflicting.contains(number)
+        let conflicting = if firsts.is_subset(&conflicts[number]) {
+            None
+        } else {
+            let columns = columns.get_or_insert_with(|| transposed(&conflicts));
+            let mut conflicting = conflicts[number].clone();
+            conflicting.or(&columns[number]);
+            Some(conflicting)
+        };
+        let fitting = conflicting.and_then(|conflicting| {
+            let mut fitting = firsts.clone();
+            fitting.and_not(&conflicting);
+            let colors = fitting.iter().map(|first| started[first]);
+            let mut colors = colors.filter(|&color| !members[color].intersects(&conflicting));
+            colors.next()
         });
         let index = fitting.unwrap_or_else(|| {
             coloring.colors.push(StackColor {
@@ -295,15 +350,16 @@ pub fn color_stack_objects(
                 size_bytes: 0,
                 alignment: 0,
             });
-            sets.push((Bits::new(count), Bits::new(count)));
-            sets.len() - 1
+            members.push(Bits::new(count));
+            firsts.set(number);
+            started[number] = members.len() - 1;
+            members.len() - 1
         });
         let color = &mut coloring.colors[index];
         color.objects.push(slot);
         color.size_bytes = color.size_bytes.max(object.size_bytes);
         color.alignment = color.alignment.max(object.alignment);
-        sets[index].0.set(number);
-        sets[index].1.or(&conflicts[number]);
+        members[index].set(number);
         coloring.of.insert(slot, index);
     }
     Ok(coloring)
@@ -646,4 +702,29 @@ pub fn color_lifetime_regions(
         coloring.of.insert(slot, index);
     }
     Ok(coloring)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn columns_are_the_rows_that_have_the_bit() {
+        for count in [1, 63, 64, 65, 200] {
+            let mut rows = vec![Bits::new(count); count];
+            for (at, row) in rows.iter_mut().enumerate() {
+                for bit in (0..count).filter(|bit| (at * 31 + bit * bit * 7) % 5 < 2) {
+                    row.set(bit);
+                }
+            }
+            let columns = transposed(&rows);
+            for (bit, column) in columns.iter().enumerate() {
+                let having = (0..count).filter(|&row| rows[row].contains(bit));
+                assert_eq!(
+                    column.iter().collect::<Vec<_>>(),
+                    having.collect::<Vec<_>>()
+                );
+            }
+        }
+    }
 }
