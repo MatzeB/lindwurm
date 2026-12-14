@@ -140,6 +140,8 @@ struct Estimate<N: NodeKey> {
     loop_weights: HashMap<LoopId, u64>,
     /// The nodes of each loop, nested loops included, in loop order.
     scopes: HashMap<LoopId, Rc<LoopNodes<N>>>,
+    /// The targets of the exiting edges of the loops asked about.
+    exits: HashMap<LoopId, Rc<Vec<N>>>,
 }
 
 impl<N: NodeKey> Estimate<N> {
@@ -265,16 +267,23 @@ impl<N: NodeKey> Estimate<N> {
         }
     }
 
-    fn loop_exits(&mut self, id: LoopId) -> Vec<N> {
+    /// Asked for once per exiting edge until the loop has a weight, so kept.
+    fn loop_exits(&mut self, id: LoopId) -> Rc<Vec<N>> {
+        if let Some(exits) = self.exits.get(&id) {
+            return exits.clone();
+        }
         let scope = self.scope(id);
+        let mut seen = HashSet::default();
         let mut exits = Vec::new();
         for &node in &scope.0 {
             for &successor in &self.successors[&node] {
-                if !scope.1.contains(&successor) && !exits.contains(&successor) {
+                if !scope.1.contains(&successor) && seen.insert(successor) {
                     exits.push(successor);
                 }
             }
         }
+        let exits = Rc::new(exits);
+        self.exits.insert(id, exits.clone());
         exits
     }
 
@@ -498,6 +507,7 @@ where
         block_weights: HashMap::default(),
         loop_weights: HashMap::default(),
         scopes: HashMap::default(),
+        exits: HashMap::default(),
     };
     let reverse: Vec<N> = postorder.iter().rev().copied().collect();
     estimate.estimate(&reverse, facts);
