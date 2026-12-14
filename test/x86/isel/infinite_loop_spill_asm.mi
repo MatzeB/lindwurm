@@ -1,0 +1,75 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare fastcc void @f(i64, ptr, i64, i8, ptr)
+}
+g = import generic
+func @f {
+  ^entry(%0:state, %1:llvm<i64>, %2:llvm<ptr>, %3:llvm<i64>, %4:llvm<i8>, %5:llvm<ptr>):
+    %6:llvm<i8> = g.iconst [0]
+    %7:llvm<i1> = g.iconst [0]
+    %8:llvm<ptr> = g.constant [constant="ptr null"]
+    %9:llvm<ptr> = g.constant [constant="ptr null"]
+    %10:llvm<ptr> = g.constant [constant="ptr null"]
+    %11:llvm<i1> = g.iconst [1]
+    %12:llvm<ptr> = g.constant [constant="ptr null"]
+    g.br
+    > ^.prol.loopexit42 %0, %6
+  ^.prol.loopexit42(%13:state, %14:llvm<i8>):
+    g.br [probabilities=(0x40000000, 0x40000000)] %7
+    > ^.loopexit %13
+    > ^.new43.preheader %13
+  ^.new43.preheader(%15:state):
+    g.br
+    > ^.new43 %15, %8
+  ^.new43(%16:state, %17:llvm<ptr>):
+    %18:llvm<i8>, %19:state = g.load [align=1] %9, %16
+    %20:llvm<ptr> = g.ptr_add %17, %3
+    %21:state = g.store [align=1] %18, %20, %19
+    %22:state = g.store [align=1] %4, %10, %21
+    g.br [probabilities=(0x7c000000, 0x04000000)] %11
+    > ^.new43 %22, %2
+    > ^.new43.loopexit %22
+  ^.new43.loopexit(%23:state):
+    g.br
+    > ^.loopexit %23
+  ^.loopexit(%24:state):
+    %25:state = g.store [align=1] %14, %12, %24
+    %26:llvm<ptr> = g.ptr_add %5, %1
+    %.pre:llvm<i8>, %27:state = g.load [align=1] %26, %25
+    g.loop_infinite [probabilities=(0x7ff80000, 0x00080000)]
+    > ^.prol.loopexit42 %27, %.pre
+    > ^.loopexit.never %27
+  ^.loopexit.never(%28:state):
+    g.unreachable %28
+  ^exit(%29:state):
+}
+// ```output
+// f:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	xorl	%eax, %eax
+// 	movl	$1, %r9d
+// 	xorl	%r10d, %r10d
+// 	jmp	.LBB0_3
+// 	.p2align	5
+// .LBB0_1:
+// 	movzbl	0, %ebx
+// 	movb	%bl, (%r11,%rdx)
+// 	movb	%cl, 0
+// 	movq	%rsi, %r11
+// 	testb	%r9b, %r9b
+// 	jne	.LBB0_1
+// .LBB0_2:
+// 	movb	%al, 0
+// 	movzbl	(%r8,%rdi), %eax
+// .LBB0_3:
+// 	xorl	%r11d, %r11d
+// 	testb	%r10b, %r10b
+// 	jne	.LBB0_2
+// 	jmp	.LBB0_1
+// 	.cfi_endproc
+// ```

@@ -52,6 +52,7 @@ from mir.arbitrary import ARBITRARY, is_arbitrary
 from mir.branch_probability import mir_branch_probabilities
 from mir.critical_edges import split_edge
 from mir.dead_code import remove_dead_code
+from mir.infinite_loops import never_reached
 from mir.mifunction import (
     SCHEDULED,
     MIFunction,
@@ -7348,6 +7349,22 @@ def _restore_at_entry(ctx: RegAllocContext, block: Block, value: Value) -> None:
     register = entry.register.get(value)
     parameter = ctx.boundary_parameters.get(block, {}).get(value)
     if register is None or parameter is None:
+        return
+    if never_reached(block) and value in ctx.spill_infos:
+        # The synthetic trap reads this value only to keep its unwind home
+        # live. Read the slot in the trap's metadata without adding code.
+        terminator = block.terminator()
+        while parameter.uses:
+            use = parameter.uses[0]
+            assert isinstance(use, OpOperand) and use.owner is terminator
+            folded = ctx.fold_reload(
+                terminator, use.number, ctx.spill_infos[value], frozenset(), frozenset()
+            )
+            assert folded is not None
+            terminator, _ = folded
+        del entry.register[value]
+        entry.in_memory.add(value)
+        entry.current.pop(value, None)
         return
     reloaded = _emit_restore(ctx, _top_of(block), value, register)
     ctx.origin[reloaded] = value
