@@ -471,20 +471,25 @@ def _fold_shuffle(
     return vector_constant(lanes, typ)
 
 
+# How many shuffles a lane is followed through. LLVM stops after three, its
+# limit for recursion that branches; this walk does not. A part of a load
+# that vector legalization widens in steps and slices off again for a store
+# takes four and more.
+_SHUFFLE_CHAIN = 8
+
+
 def _identity_root(
     lane: int,
     first: Term,
     second: Term,
     selected: int,
     root: Term | None,
-    recurse: int,
 ) -> Term | None:
     """foldIdentityShuffles: the root vector lane `lane` of the result comes
     from, at the same lane."""
-    while True:
-        if recurse <= 0 or selected == -1:
+    for _ in range(_SHUFFLE_CHAIN):
+        if selected == -1:
             return None
-        recurse -= 1
         source_type = term_type(first)
         if not isinstance(source_type, VectorType):
             return None
@@ -505,6 +510,7 @@ def _identity_root(
         if not same(root, source) or element != lane:
             return None
         return root
+    return None
 
 
 def simplify_shufflevector(
@@ -571,7 +577,7 @@ def simplify_shufflevector(
     # shuffle.identity, shuffle.chain
     root: Term | None = None
     for lane, selected in enumerate(mask):
-        root = _identity_root(lane, first, second, selected, root, ctx.recurse)
+        root = _identity_root(lane, first, second, selected, root)
         if root is None or term_type(root) != typ:
             return None
     return root

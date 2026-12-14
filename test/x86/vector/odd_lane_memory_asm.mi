@@ -1,12 +1,15 @@
 // RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // Loads and stores of numbers of lanes that fill no register: `half` lanes move
-// as their bits, and the parts of a load meet in a register of the width.
+// as their bits, the parts of a load meet in a register of the width, and a
+// copy stores the parts it loaded.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
 declare void @three_halves(ptr, ptr)
 declare void @three_constants(ptr)
 declare void @six_floats(ptr, ptr) #0
+declare void @copy12(ptr, ptr)
+declare void @copy7(ptr, ptr)
 attributes #0 = { "target-cpu"="haswell" }
 }
 g = import generic
@@ -70,6 +73,44 @@ func @six_floats {
 // 	vmovups	%xmm0, (%rsi)
 // 	vshufps	$225, %xmm1, %xmm1, %xmm1
 // 	vmovups	%xmm1, 16(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @copy12 {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %x:llvm<<12 x i8>>, %1:state = g.load [align=1] %p, %0
+    %2:state = g.store [align=1] %x, %q, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// copy12:
+// 	.cfi_startproc
+// 	movsd	(%rdi), %xmm0
+// 	movss	8(%rdi), %xmm1
+// 	movsd	%xmm0, (%rsi)
+// 	movss	%xmm1, 8(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @copy7 {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %x:llvm<<7 x i16>>, %1:state = g.load [align=1] %p, %0
+    %2:state = g.store [align=1] %x, %q, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// copy7:
+// 	.cfi_startproc
+// 	movsd	(%rdi), %xmm0
+// 	movss	8(%rdi), %xmm1
+// 	movzwl	12(%rdi), %edi
+// 	movsd	%xmm0, (%rsi)
+// 	movss	%xmm1, 8(%rsi)
+// 	movw	%di, 12(%rsi)
 // 	retq
 // 	.cfi_endproc
 // ```
