@@ -79,3 +79,10 @@ Found on corpus seed 2027 (`30a37ed4…`, `charsequence_reset`). Rust copies it 
   result with `VMOVPQIto64rr` or `VMOVPDI2DIrr`, whose operand class is `vr128`, so the verifier
   fails after selection ("value in XMM17 read by an operand of x.vr128"). Without verification the
   assembly is right (`vmovq %xmm17, %rax`); the Z forms take these registers.
+
+## A restored value outside its register class (pin 796bb8752, older)
+
+- [ ] `_emit_restore` in `regalloc/regalloc.py` fails with `assert register in
+  reloaded_type.register_class` on mpeg2dec's `store.c` (LLVM test suite, Clang 23 `-O2`): bits 8 to 15
+  of an argument are stored in front of a loop that stores a loaded byte through a pointer phi. Rust
+  fails at the same assertion in `set_register`.

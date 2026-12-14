@@ -12,7 +12,7 @@ inputs (1074; 13 skipped, mostly inputs Python or real LLVM rejects). With Clang
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-Corpus, with debug verification on: all 1000 files of seed 7039 are exact at `1a37438f`, as were the samples at
+Corpus, with debug verification on: all 1000 files of seed 7041 are exact at `796bb875`, as were the samples at
 the pins before it. The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
 the files over the time limit were compared with `--python-timeout 3600`.
