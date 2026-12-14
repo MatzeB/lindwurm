@@ -157,6 +157,12 @@ impl SSAConstruct {
         arguments.sort_unstable();
         arguments
     }
+    /// Whether a read of `block`'s entry version waits for the block to be sealed.
+    pub fn has_pending_reads(&self, block: BlockId) -> bool {
+        self.blocks
+            .get(&block)
+            .is_some_and(|values| !values.incomplete.is_empty())
+    }
     /// Whether the construction has touched `block`.
     pub fn has_seen(&self, block: BlockId) -> bool {
         self.blocks.contains_key(&block)

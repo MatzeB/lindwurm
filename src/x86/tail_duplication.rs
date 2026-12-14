@@ -193,7 +193,14 @@ fn repair_tail_uses(
     let users = later.iter().map(|&(user, _, _)| user);
     let predecessors = copies.iter().map(|&(predecessor, _)| predecessor);
     let entered = (!cx.block(block).incoming().is_empty()).then_some(block);
-    for reader in users.chain(predecessors).chain(entered) {
+    // With no pre-write reads in the copies, these readers already close the region under
+    // predecessors up to the definitions. Otherwise keep the full traversal and its order for
+    // cyclic reads.
+    let pending = predecessors
+        .clone()
+        .any(|predecessor| construct.has_pending_reads(predecessor));
+    let definitions = predecessors.chain(entered).filter(|_| pending);
+    for reader in users.chain(definitions) {
         if listed.insert(reader) {
             readers.push(reader);
         }
