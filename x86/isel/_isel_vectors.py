@@ -3062,6 +3062,10 @@ def _integer_cast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         saturated = _saturating_truncate(ctx, instruction)
         if saturated is not None:
             return saturated
+    if width > target_width and vector_bits(source_type) <= 128:
+        shuffled = _truncate_by_shuffle(ctx, block, instruction, width, target_width)
+        if shuffled is not None:
+            return shuffled
     if width > target_width and _truncates_natively(ctx, source_type, target_width):
         return _truncate_vlx(ctx, block, source, width, target_width)
     result: Value = source
@@ -3225,6 +3229,52 @@ def _truncate_vlx(
     letter = {8: "B", 16: "W", 32: "D", 64: "Q"}
     op = getattr(ins, f"I_VPMOV{letter[width]}{letter[target_width]}Z128rr")
     return _unary(ctx, block, op, source)
+
+
+def _truncate_by_shuffle(
+    ctx: X86ISel, block: Block, truncation: Operation, width: int, target_width: int
+) -> Value | None:
+    """A truncation in an XMM register as one shuffle of its bytes, the rest
+    zero. It takes in a right shift by whole bytes that nothing else reads,
+    unless an arithmetic one leaves copies of the sign in the result. None
+    without SSSE3 and where one other instruction does it."""
+    source = truncation.operands[0].value
+    shift = 0
+    if g.matches(source, generic_ops.I_LShr, generic_ops.I_AShr):
+        operation = g.operation(source)
+        value, count = g.data_inputs(operation)
+        amount = _splat_lane(count)
+        if (
+            len(source.uses) == 1
+            and amount is not None
+            and amount % 8 == 0
+            and 0 < amount < width
+            and (operation.name is generic_ops.I_LShr or amount + target_width <= width)
+        ):
+            source, shift = value, amount
+    if width == 64 and target_width == 32:
+        if shift != 32:
+            return None
+        return _unary(ctx, block, ins.I_PSHUFDri, source, 0xDD)
+    if X86Feature.FeatureSSSE3 not in ctx.policy.features:
+        return None
+    if not shift:
+        typ = g.value_type(source)
+        assert isinstance(typ, VectorType)
+        top = _top_bits(truncation, width, target_width)
+        if _truncates_natively(ctx, typ, target_width) or (
+            width == 2 * target_width and max(top.sign - 1, top.zero) >= target_width
+        ):
+            return None
+    lanes = 128 // width
+    pattern = 0
+    for i in range(16):
+        lane, byte = divmod(i, target_width // 8)
+        taken = byte + shift // 8
+        index = lane * (width // 8) + taken
+        kept = lane < lanes and taken < width // 8
+        pattern |= (index if kept else 0x80) << (8 * i)
+    return _binary(ctx, block, ins.I_PSHUFBrr, source, _bits(ctx, pattern))
 
 
 def _truncate_words_to_bytes(ctx: X86ISel, block: Block, source: Value) -> Value:

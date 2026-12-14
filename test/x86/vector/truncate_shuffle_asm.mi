@@ -1,0 +1,137 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Keep: a truncation in an XMM register is one byte shuffle and takes in a
+// right shift by whole bytes that nothing else reads. One pack stays where it
+// is enough: copies of the sign, or a shift that has other readers.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <4 x i16> @high_words(<4 x i32>) #0
+declare <4 x i8> @past_the_lane(<4 x i32>) #0
+declare <2 x i32> @high_dwords(<2 x i64>) #0
+declare <4 x i16> @low_words(<4 x i32>) #0
+declare <4 x i16> @keeps_sign_copies(<4 x i32>) #0
+declare <4 x i32> @shift_read_twice(<4 x i32>, ptr) #0
+declare <4 x i16> @mask(<4 x i32>, <4 x i32>) #0
+attributes #0 = { nounwind "target-cpu"="haswell" }
+}
+g = import generic
+func @high_words {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 16, i32 16, i32 16, i32 16>"]
+    %s:llvm<<4 x i32>> = g.lshr %x, %1
+    %t:llvm<<4 x i16>> = g.trunc %s
+    g.return
+    > ^exit %0, %t
+  ^exit(%2:state, %3:llvm<<4 x i16>>):
+}
+// ```output
+// high_words:
+// 	vpshufb	.Lconst.high_words.v128.80808080808080800f0e0b0a07060302(%rip), %xmm0, %xmm0
+// 	retq
+// .section	.rodata
+// .Lconst.high_words.v128.80808080808080800f0e0b0a07060302:
+// 	.quad	1084816697938281218
+// 	.quad	9259542123273814144
+// ```
+func @past_the_lane {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 24, i32 24, i32 24, i32 24>"]
+    %s:llvm<<4 x i32>> = g.lshr %x, %1
+    %t:llvm<<4 x i8>> = g.trunc %s
+    g.return
+    > ^exit %0, %t
+  ^exit(%2:state, %3:llvm<<4 x i8>>):
+}
+// ```output
+// past_the_lane:
+// 	vpshufb	.Lconst.past_the_lane.v128.8080808080808080808080800f0b0703(%rip), %xmm0, %xmm0
+// 	retq
+// .section	.rodata
+// .Lconst.past_the_lane.v128.8080808080808080808080800f0b0703:
+// 	.quad	9259542121370289923
+// 	.quad	9259542123273814144
+// ```
+func @high_dwords {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %x:llvm<<2 x i64>>):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 32, i64 32>"]
+    %s:llvm<<2 x i64>> = g.lshr %x, %1
+    %t:llvm<<2 x i32>> = g.trunc %s
+    g.return
+    > ^exit %0, %t
+  ^exit(%2:state, %3:llvm<<2 x i32>>):
+}
+// ```output
+// high_dwords:
+// 	vpshufd	$221, %xmm0, %xmm0
+// 	retq
+// ```
+func @low_words {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %t:llvm<<4 x i16>> = g.trunc %x
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<<4 x i16>>):
+}
+// ```output
+// low_words:
+// 	vpshufb	.Lconst.low_words.v128.80808080808080800d0c090805040100(%rip), %xmm0, %xmm0
+// 	retq
+// .section	.rodata
+// .Lconst.low_words.v128.80808080808080800d0c090805040100:
+// 	.quad	940136352262127872
+// 	.quad	9259542123273814144
+// ```
+func @keeps_sign_copies {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 24, i32 24, i32 24, i32 24>"]
+    %s:llvm<<4 x i32>> = g.ashr %x, %1
+    %t:llvm<<4 x i16>> = g.trunc %s
+    g.return
+    > ^exit %0, %t
+  ^exit(%2:state, %3:llvm<<4 x i16>>):
+}
+// ```output
+// keeps_sign_copies:
+// 	vpsrad	$24, %xmm0, %xmm0
+// 	vpackssdw	%xmm0, %xmm0, %xmm0
+// 	retq
+// ```
+func @shift_read_twice {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %x:llvm<<4 x i32>>, %p:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 16, i32 16, i32 16, i32 16>"]
+    %s:llvm<<4 x i32>> = g.lshr %x, %1
+    %t:llvm<<4 x i16>> = g.trunc %s
+    %2:state = g.store [align=2] %t, %p, %0
+    g.return
+    > ^exit %2, %s
+  ^exit(%3:state, %4:llvm<<4 x i32>>):
+}
+// ```output
+// shift_read_twice:
+// 	vpsrld	$16, %xmm0, %xmm0
+// 	vpackusdw	%xmm0, %xmm0, %xmm1
+// 	vmovsd	%xmm1, (%rdi)
+// 	retq
+// ```
+func @mask {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %x:llvm<<4 x i32>>, %y:llvm<<4 x i32>>):
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %x, %y
+    %s:llvm<<4 x i32>> = g.sext %c
+    %t:llvm<<4 x i16>> = g.trunc %s
+    g.return
+    > ^exit %0, %t
+  ^exit(%1:state, %2:llvm<<4 x i16>>):
+}
+// ```output
+// mask:
+// 	vpcmpeqd	%xmm1, %xmm0, %xmm0
+// 	vpackssdw	%xmm0, %xmm0, %xmm0
+// 	retq
+// ```

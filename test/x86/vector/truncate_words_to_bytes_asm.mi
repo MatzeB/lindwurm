@@ -97,9 +97,12 @@ func @narrow_unsigned {
 // narrow_unsigned:
 // 	.cfi_startproc
 // 	vmovups	(%rdi), %xmm0
-// 	vpsrlw	$8, %xmm0, %xmm0
-// 	vpackuswb	%xmm0, %xmm0, %xmm0
+// 	vpshufb	.Lconst.narrow_unsigned.v128.80808080808080800f0d0b0907050301(%rip), %xmm0, %xmm0
 // 	vmovsd	%xmm0, (%rsi)
 // 	retq
 // 	.cfi_endproc
+// .section	.rodata
+// .Lconst.narrow_unsigned.v128.80808080808080800f0d0b0907050301:
+// 	.quad	1084535218666537729
+// 	.quad	9259542123273814144
 // ```

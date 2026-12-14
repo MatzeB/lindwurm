@@ -501,6 +501,7 @@ func @clamp_loose_low_4 {
 // func @clamp_loose_low_4 {
 //   attributes "target-features"="+avx2"
 //   constant_pool {
+//     @const.clamp_loose_low_4.v128.80808080808080800d0c090805040100 = private unnamed_addr constant <2 x i64> <i64 940136352262127872, i64 -9187201950435737472>, align 16
 //     @const.clamp_loose_low_4.v128.00007fff00007fff00007fff00007fff = private unnamed_addr constant <2 x i64> <i64 140733193420799, i64 140733193420799>, align 16
 //     @const.clamp_loose_low_4.v128.ffff7fffffff7fffffff7fffffff7fff = private unnamed_addr constant <2 x i64> <i64 -140737488388097, i64 -140737488388097>, align 16
 //   }
@@ -510,9 +511,8 @@ func @clamp_loose_low_4 {
 //     %13:state, %14:x.vr128 = x.VPMAXSDrm [(#2)] %0:state, %12:x.vr128, %1:x.gr64
 //     %15:state, %16:x.vr128 = x.VMOVUPSrm [@const.clamp_loose_low_4.v128.00007fff00007fff00007fff00007fff@RIPREL] %10:state
 //     %17:x.vr128 = x.VPMINSDrr %16:x.vr128, %14:x.vr128
-//     %18:x.vr128 = x.VPSLLDri [16] %17:x.vr128
-//     %19:x.vr128 = x.VPSRADri [16] %18:x.vr128
-//     %20:x.vr128 = x.VPACKSSDWrr %19:x.vr128, %19:x.vr128
+//     %18:state, %19:x.vr128 = x.VMOVUPSrm [@const.clamp_loose_low_4.v128.80808080808080800d0c090805040100@RIPREL] %10:state
+//     %20:x.vr128 = x.VPSHUFBrr %17:x.vr128, %19:x.vr128
 //     %21:state = x.VMOVSDmr [(#2)] %13:state, %20:x.vr128, %2:x.gr64
 //     x.RET64
 //     > ^exit %21, %3, %4, %5, %6, %7, %8, %9
@@ -537,6 +537,7 @@ func @clamp_loose_high_4 {
 // func @clamp_loose_high_4 {
 //   attributes "target-features"="+avx2"
 //   constant_pool {
+//     @const.clamp_loose_high_4.v128.80808080808080800d0c090805040100 = private unnamed_addr constant <2 x i64> <i64 940136352262127872, i64 -9187201950435737472>, align 16
 //     @const.clamp_loose_high_4.v128.00008000000080000000800000008000 = private unnamed_addr constant <2 x i64> <i64 140737488388096, i64 140737488388096>, align 16
 //     @const.clamp_loose_high_4.v128.ffff8000ffff8000ffff8000ffff8000 = private unnamed_addr constant <2 x i64> <i64 -140733193420800, i64 -140733193420800>, align 16
 //   }
@@ -546,9 +547,8 @@ func @clamp_loose_high_4 {
 //     %13:state, %14:x.vr128 = x.VPMAXSDrm [(#2)] %0:state, %12:x.vr128, %1:x.gr64
 //     %15:state, %16:x.vr128 = x.VMOVUPSrm [@const.clamp_loose_high_4.v128.00008000000080000000800000008000@RIPREL] %10:state
 //     %17:x.vr128 = x.VPMINSDrr %16:x.vr128, %14:x.vr128
-//     %18:x.vr128 = x.VPSLLDri [16] %17:x.vr128
-//     %19:x.vr128 = x.VPSRADri [16] %18:x.vr128
-//     %20:x.vr128 = x.VPACKSSDWrr %19:x.vr128, %19:x.vr128
+//     %18:state, %19:x.vr128 = x.VMOVUPSrm [@const.clamp_loose_high_4.v128.80808080808080800d0c090805040100@RIPREL] %10:state
+//     %20:x.vr128 = x.VPSHUFBrr %17:x.vr128, %19:x.vr128
 //     %21:state = x.VMOVSDmr [(#2)] %13:state, %20:x.vr128, %2:x.gr64
 //     x.RET64
 //     > ^exit %21, %3, %4, %5, %6, %7, %8, %9

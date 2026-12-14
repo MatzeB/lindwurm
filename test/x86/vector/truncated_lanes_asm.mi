@@ -416,11 +416,13 @@ func @trunc_nuw_v2 {
 // ```output
 // trunc_nuw_v2:
 // 	.cfi_startproc
-// 	psrld	$24, %xmm0
-// 	packssdw	%xmm0, %xmm0
-// 	packuswb	%xmm0, %xmm0
+// 	pshufb	.Lconst.trunc_nuw_v2.v128.8080808080808080808080800f0b0703(%rip), %xmm0
 // 	retq
 // 	.cfi_endproc
+// .section	.rodata
+// .Lconst.trunc_nuw_v2.v128.8080808080808080808080800f0b0703:
+// 	.quad	9259542121370289923
+// 	.quad	9259542123273814144
 // ```
 func @trunc_nuw_words_v2 {
   attributes "target-cpu"="x86-64-v2"
@@ -435,8 +437,11 @@ func @trunc_nuw_words_v2 {
 // ```output
 // trunc_nuw_words_v2:
 // 	.cfi_startproc
-// 	psrld	$16, %xmm0
-// 	packusdw	%xmm0, %xmm0
+// 	pshufb	.Lconst.trunc_nuw_words_v2.v128.80808080808080800f0e0b0a07060302(%rip), %xmm0
 // 	retq
 // 	.cfi_endproc
+// .section	.rodata
+// .Lconst.trunc_nuw_words_v2.v128.80808080808080800f0e0b0a07060302:
+// 	.quad	1084816697938281218
+// 	.quad	9259542123273814144
 // ```
