@@ -9,21 +9,61 @@ from isel.generic_ext_ops import I_PtrAdd
 from isel.generic_ops import BuiltinCallProperties
 from isel.masked_memory import masked_address_operand
 
-# The intrinsics whose first argument is an address their instruction
-# takes as its memory operand: the prefetch, and the cache-line and MXCSR
-# operations of x86 (x86/isel/_isel_cache_state.py).
-_ADDRESSING_INTRINSICS = frozenset(
-    (
-        "llvm.prefetch.p0",
-        "llvm.x86.sse2.clflush",
-        "llvm.x86.clflushopt",
-        "llvm.x86.clwb",
-        "llvm.x86.cldemote",
-        "llvm.x86.prefetchrs",
-        "llvm.x86.sse.ldmxcsr",
-        "llvm.x86.sse.stmxcsr",
-    )
-)
+# The intrinsics with an argument that their instruction takes as its memory
+# operand, and its number: the prefetch, and the cache-line, MXCSR and system
+# operations of x86 (x86/isel/_isel_cache_state.py, x86/isel/_isel_system.py).
+_ADDRESSING_INTRINSICS = {
+    "llvm.prefetch.p0": 0,
+    "llvm.x86.sse2.clflush": 0,
+    "llvm.x86.clflushopt": 0,
+    "llvm.x86.clwb": 0,
+    "llvm.x86.cldemote": 0,
+    "llvm.x86.prefetchrs": 0,
+    "llvm.x86.sse.ldmxcsr": 0,
+    "llvm.x86.sse.stmxcsr": 0,
+    "llvm.x86.fxsave": 0,
+    "llvm.x86.fxsave64": 0,
+    "llvm.x86.fxrstor": 0,
+    "llvm.x86.fxrstor64": 0,
+    "llvm.x86.xsave": 0,
+    "llvm.x86.xsave64": 0,
+    "llvm.x86.xsavec": 0,
+    "llvm.x86.xsavec64": 0,
+    "llvm.x86.xsaveopt": 0,
+    "llvm.x86.xsaveopt64": 0,
+    "llvm.x86.xsaves": 0,
+    "llvm.x86.xsaves64": 0,
+    "llvm.x86.xrstor": 0,
+    "llvm.x86.xrstor64": 0,
+    "llvm.x86.xrstors": 0,
+    "llvm.x86.xrstors64": 0,
+    "llvm.x86.invpcid": 1,
+    "llvm.x86.rstorssp": 0,
+    "llvm.x86.clrssbsy": 0,
+    "llvm.x86.wrssd": 1,
+    "llvm.x86.wrssq": 1,
+    "llvm.x86.wrussd": 1,
+    "llvm.x86.wrussq": 1,
+    "llvm.x86.directstore32": 0,
+    "llvm.x86.directstore64": 0,
+    "llvm.x86.movdir64b": 1,
+    "llvm.x86.enqcmd": 1,
+    "llvm.x86.enqcmds": 1,
+    "llvm.x86.movrsqi": 0,
+    "llvm.x86.movrshi": 0,
+    "llvm.x86.movrssi": 0,
+    "llvm.x86.movrsdi": 0,
+    "llvm.x86.aadd32": 0,
+    "llvm.x86.aadd64": 0,
+    "llvm.x86.aand32": 0,
+    "llvm.x86.aand64": 0,
+    "llvm.x86.aor32": 0,
+    "llvm.x86.aor64": 0,
+    "llvm.x86.axor32": 0,
+    "llvm.x86.axor64": 0,
+    "llvm.x86.cmpccxadd32": 0,
+    "llvm.x86.cmpccxadd64": 0,
+}
 
 
 def call_address_operand(operation: Operation) -> int | None:
@@ -31,12 +71,9 @@ def call_address_operand(operation: Operation) -> int | None:
     its address mode, as a load does: a masked load or store, a prefetch, a
     cache-line flush. None for anything else."""
     number = masked_address_operand(operation)
-    if (
-        number is None
-        and operation.name is generic_ops.I_BuiltinCall
-        and operation.props(BuiltinCallProperties).callee_name in _ADDRESSING_INTRINSICS
-    ):
-        return 0
+    if number is None and operation.name is generic_ops.I_BuiltinCall:
+        name = operation.props(BuiltinCallProperties).callee_name
+        return _ADDRESSING_INTRINSICS.get(name)
     return number
 
 

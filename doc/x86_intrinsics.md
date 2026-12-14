@@ -11,9 +11,9 @@ InstCombine implementations cited below are from the same pinned source.
 
 | Coverage | Intrinsics | Meaning |
 |---|---:|---|
-| Handled well | 465 | Direct lowering has the relevant operand forms and no specific parity gap identified in this audit. |
-| Handled but incomplete | 277 | Direct lowering exists, with a concrete feature, operand-form, or simplification gap described below. |
-| Missing | 943 | A call with that LLVM 23 name has no selection or lowering route. |
+| Handled well | 536 | Direct lowering has the relevant operand forms and no specific parity gap identified in this audit. |
+| Handled but incomplete | 281 | Direct lowering exists, with a concrete feature, operand-form, or simplification gap described below. |
+| Missing | 868 | A call with that LLVM 23 name has no selection or lowering route. |
 | Total | 1,685 | One row per TableGen intrinsic ID. |
 
 Coverage is for **calls to the named intrinsic**. Selecting the same machine
@@ -262,6 +262,26 @@ groups address reported inputs. Before selection, the reader upgrades older
   halves. Two of them reading one value in the same fixed register copy
   it there twice, as two shifts by one count do (TODO.md, "Register
   allocation").
+
+- The other processor state is one instruction each in
+  `x86/isel/_isel_system.py`, from one table of opcode, feature, operands
+  and result: the FXSAVE and XSAVE families, the FS and GS bases,
+  protection keys, PTWRITE, INVPCID, INT, user-level model-specific
+  registers, user interrupts, RTM and TSXLDTRK, the shadow stack, the flags
+  register, MOVDIRI, MOVDIR64B, ENQCMD, the scalar MOVRS loads, RAO-INT and
+  CMPccXADD. As in llc, protection keys and the shadow stack need no target
+  feature. The shadow stack pointer, the x87 control and status words and
+  the direction flag are not modeled as registers: the instructions order
+  by state. `xbegin` is `mov $-1, %eax` and an XBEGIN whose abort handler is
+  the next instruction. An abort restores the memory and every register but
+  EAX, so both ways go on with the same values in the same places, and no
+  block has to end there, as it does in LLVM. `flags.read` and
+  `flags.write` push and pop, which is safe since frames leave the red zone
+  unused; their `.u32` forms exist in 32-bit mode only. A restore of the
+  vector state clobbers nothing, as in LLVM. URDMSR and UWRMSR take no
+  immediate and PTWRITE no memory operand yet.
+- A sweep of the functions of clang 23's other x86 headers (ia32intrin.h,
+  xsaveintrin.h and so on), one wrapper each, leaves LWP and Key Locker.
 
 - The scatters `avx512.mask.scatter.*.512`, `scattersiv*` and
   `scatterdiv*` (x86/isel/scatter_intrinsics.py) stay calls until
@@ -580,9 +600,9 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.avx512.vcomi.ss` | `i32 (<4 x float>, <4 x float>, i32, i32)` | `none` | 2, 3 | D, defines EFLAGS, IC | Missing |
 | `llvm.x86.avx512fp16.vcomi.sh` | `i32 (<8 x half>, <8 x half>, i32, i32)` | `none` | 2, 3 | D, defines EFLAGS | Missing |
 | `llvm.x86.flags.read.u32` | `i32 ()` | `unknown` | — | reads EFLAGS | Missing |
-| `llvm.x86.flags.read.u64` | `i64 ()` | `unknown` | — | reads EFLAGS | Missing |
+| `llvm.x86.flags.read.u64` | `i64 ()` | `unknown` | — | reads EFLAGS | Well |
 | `llvm.x86.flags.write.u32` | `void (i32)` | `unknown` | — | defines EFLAGS | Missing |
-| `llvm.x86.flags.write.u64` | `void (i64)` | `unknown` | — | defines EFLAGS | Missing |
+| `llvm.x86.flags.write.u64` | `void (i64)` | `unknown` | — | defines EFLAGS | Well |
 | `llvm.x86.sse.comieq.ss` | `i32 (<4 x float>, <4 x float>)` | `none` | — | D, defines EFLAGS, IC | Well |
 | `llvm.x86.sse.comige.ss` | `i32 (<4 x float>, <4 x float>)` | `none` | — | D, defines EFLAGS, IC | Well |
 | `llvm.x86.sse.comigt.ss` | `i32 (<4 x float>, <4 x float>)` | `none` | — | D, defines EFLAGS, IC | Well |
@@ -610,8 +630,8 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.sse41.ptestc` | `i32 (<2 x i64>, <2 x i64>)` | `none` | — | D, defines EFLAGS | Incomplete |
 | `llvm.x86.sse41.ptestnzc` | `i32 (<2 x i64>, <2 x i64>)` | `none` | — | D, defines EFLAGS | Incomplete |
 | `llvm.x86.sse41.ptestz` | `i32 (<2 x i64>, <2 x i64>)` | `none` | — | D, defines EFLAGS | Incomplete |
-| `llvm.x86.testui` | `i8 ()` | `unknown` | — | defines EFLAGS | Missing |
-| `llvm.x86.xtest` | `i32 ()` | `unknown` | — | defines EFLAGS | Missing |
+| `llvm.x86.testui` | `i8 ()` | `unknown` | — | defines EFLAGS | Well |
+| `llvm.x86.xtest` | `i32 ()` | `unknown` | — | defines EFLAGS | Well |
 
 ### Contiguous loads, stores and mask moves
 
@@ -646,13 +666,13 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.avx2.maskstore.d.256` | `void (ptr, <8 x i32>, <8 x i32>)` | `argmem: readwrite` | — | IC | Well |
 | `llvm.x86.avx2.maskstore.q` | `void (ptr, <2 x i64>, <2 x i64>)` | `argmem: readwrite` | — | IC | Well |
 | `llvm.x86.avx2.maskstore.q.256` | `void (ptr, <4 x i64>, <4 x i64>)` | `argmem: readwrite` | — | IC | Well |
-| `llvm.x86.directstore32` | `void (ptr, i32)` | `unknown` | — | — | Missing |
-| `llvm.x86.directstore64` | `void (ptr, i64)` | `unknown` | — | — | Missing |
-| `llvm.x86.movdir64b` | `void (ptr, ptr)` | `unknown` | — | — | Missing |
-| `llvm.x86.movrsdi` | `i64 (ptr)` | `read` | — | — | Missing |
-| `llvm.x86.movrshi` | `i16 (ptr)` | `read` | — | — | Missing |
-| `llvm.x86.movrsqi` | `i8 (ptr)` | `read` | — | — | Missing |
-| `llvm.x86.movrssi` | `i32 (ptr)` | `read` | — | — | Missing |
+| `llvm.x86.directstore32` | `void (ptr, i32)` | `unknown` | — | — | Well |
+| `llvm.x86.directstore64` | `void (ptr, i64)` | `unknown` | — | — | Well |
+| `llvm.x86.movdir64b` | `void (ptr, ptr)` | `unknown` | — | — | Well |
+| `llvm.x86.movrsdi` | `i64 (ptr)` | `read` | — | — | Well |
+| `llvm.x86.movrshi` | `i16 (ptr)` | `read` | — | — | Well |
+| `llvm.x86.movrsqi` | `i8 (ptr)` | `read` | — | — | Well |
+| `llvm.x86.movrssi` | `i32 (ptr)` | `read` | — | — | Well |
 | `llvm.x86.sse2.maskmov.dqu` | `void (<16 x i8>, <16 x i8>, ptr)` | `unknown` | — | IC | Well |
 | `llvm.x86.sse3.ldu.dq` | `<16 x i8> (ptr)` | `read` | — | D | Well |
 | `llvm.x86.vbcstnebf162ps128` | `<4 x float> (ptr)` | `argmem: read` | — | D | Missing |
@@ -791,12 +811,12 @@ constant-folding switches. Their individual preconditions still apply.
 
 | Intrinsic | LLVM signature | Memory | Immarg | Results and properties | Coverage |
 |---|---|---|---|---|---|
-| `llvm.x86.aadd32` | `void (ptr, i32)` | `argmem: readwrite` | — | — | Missing |
-| `llvm.x86.aadd64` | `void (ptr, i64)` | `argmem: readwrite` | — | — | Missing |
-| `llvm.x86.aand32` | `void (ptr, i32)` | `argmem: readwrite` | — | — | Missing |
-| `llvm.x86.aand64` | `void (ptr, i64)` | `argmem: readwrite` | — | — | Missing |
-| `llvm.x86.aor32` | `void (ptr, i32)` | `argmem: readwrite` | — | — | Missing |
-| `llvm.x86.aor64` | `void (ptr, i64)` | `argmem: readwrite` | — | — | Missing |
+| `llvm.x86.aadd32` | `void (ptr, i32)` | `argmem: readwrite` | — | — | Well |
+| `llvm.x86.aadd64` | `void (ptr, i64)` | `argmem: readwrite` | — | — | Well |
+| `llvm.x86.aand32` | `void (ptr, i32)` | `argmem: readwrite` | — | — | Well |
+| `llvm.x86.aand64` | `void (ptr, i64)` | `argmem: readwrite` | — | — | Well |
+| `llvm.x86.aor32` | `void (ptr, i32)` | `argmem: readwrite` | — | — | Well |
+| `llvm.x86.aor64` | `void (ptr, i64)` | `argmem: readwrite` | — | — | Well |
 | `llvm.x86.atomic.add.cc` | `i8 (ptr, I, i32)` | `unknown` | 2 | defines EFLAGS, overloaded | Well |
 | `llvm.x86.atomic.and.cc` | `i8 (ptr, I, i32)` | `unknown` | 2 | defines EFLAGS, overloaded | Well |
 | `llvm.x86.atomic.btc` | `I (ptr, i8)` | `unknown` | 1 | defines EFLAGS, overloaded | Well |
@@ -808,10 +828,10 @@ constant-folding switches. Their individual preconditions still apply.
 | `llvm.x86.atomic.or.cc` | `i8 (ptr, I, i32)` | `unknown` | 2 | defines EFLAGS, overloaded | Well |
 | `llvm.x86.atomic.sub.cc` | `i8 (ptr, I, i32)` | `unknown` | 2 | defines EFLAGS, overloaded | Well |
 | `llvm.x86.atomic.xor.cc` | `i8 (ptr, I, i32)` | `unknown` | 2 | defines EFLAGS, overloaded | Well |
-| `llvm.x86.axor32` | `void (ptr, i32)` | `argmem: readwrite` | — | — | Missing |
-| `llvm.x86.axor64` | `void (ptr, i64)` | `argmem: readwrite` | — | — | Missing |
-| `llvm.x86.cmpccxadd32` | `i32 (ptr, i32, i32, i32)` | `argmem: readwrite` | 3 | defines EFLAGS | Missing |
-| `llvm.x86.cmpccxadd64` | `i64 (ptr, i64, i64, i32)` | `argmem: readwrite` | 3 | defines EFLAGS | Missing |
+| `llvm.x86.axor32` | `void (ptr, i32)` | `argmem: readwrite` | — | — | Well |
+| `llvm.x86.axor64` | `void (ptr, i64)` | `argmem: readwrite` | — | — | Well |
+| `llvm.x86.cmpccxadd32` | `i32 (ptr, i32, i32, i32)` | `argmem: readwrite` | 3 | defines EFLAGS | Well |
+| `llvm.x86.cmpccxadd64` | `i64 (ptr, i64, i64, i32)` | `argmem: readwrite` | 3 | defines EFLAGS | Well |
 
 ### Vector shuffles, masks and ternary logic
 
@@ -2126,68 +2146,68 @@ constant-folding switches. Their individual preconditions still apply.
 
 | Intrinsic | LLVM signature | Memory | Immarg | Results and properties | Coverage |
 |---|---|---|---|---|---|
-| `llvm.x86.clrssbsy` | `void (ptr)` | `unknown` | — | — | Missing |
-| `llvm.x86.clui` | `void ()` | `unknown` | — | — | Missing |
-| `llvm.x86.enqcmd` | `i8 (ptr, ptr)` | `unknown` | — | defines EFLAGS | Missing |
-| `llvm.x86.enqcmds` | `i8 (ptr, ptr)` | `unknown` | — | defines EFLAGS | Missing |
-| `llvm.x86.fxrstor` | `void (ptr)` | `unknown` | — | — | Missing |
-| `llvm.x86.fxrstor64` | `void (ptr)` | `unknown` | — | — | Missing |
-| `llvm.x86.fxsave` | `void (ptr)` | `unknown` | — | — | Missing |
-| `llvm.x86.fxsave64` | `void (ptr)` | `unknown` | — | — | Missing |
-| `llvm.x86.incsspd` | `void (i32)` | `unknown` | — | — | Missing |
-| `llvm.x86.incsspq` | `void (i64)` | `unknown` | — | — | Missing |
-| `llvm.x86.int` | `void (i8)` | `unknown` | 0 | — | Missing |
-| `llvm.x86.invpcid` | `void (i32, ptr)` | `unknown` | — | — | Missing |
+| `llvm.x86.clrssbsy` | `void (ptr)` | `unknown` | — | — | Well |
+| `llvm.x86.clui` | `void ()` | `unknown` | — | — | Well |
+| `llvm.x86.enqcmd` | `i8 (ptr, ptr)` | `unknown` | — | defines EFLAGS | Well |
+| `llvm.x86.enqcmds` | `i8 (ptr, ptr)` | `unknown` | — | defines EFLAGS | Well |
+| `llvm.x86.fxrstor` | `void (ptr)` | `unknown` | — | — | Well |
+| `llvm.x86.fxrstor64` | `void (ptr)` | `unknown` | — | — | Well |
+| `llvm.x86.fxsave` | `void (ptr)` | `unknown` | — | — | Well |
+| `llvm.x86.fxsave64` | `void (ptr)` | `unknown` | — | — | Well |
+| `llvm.x86.incsspd` | `void (i32)` | `unknown` | — | — | Well |
+| `llvm.x86.incsspq` | `void (i64)` | `unknown` | — | — | Well |
+| `llvm.x86.int` | `void (i8)` | `unknown` | 0 | — | Well |
+| `llvm.x86.invpcid` | `void (i32, ptr)` | `unknown` | — | — | Well |
 | `llvm.x86.llwpcb` | `void (ptr)` | `unknown` | — | — | Missing |
 | `llvm.x86.lwpins32` | `i8 (i32, i32, i32)` | `unknown` | 2 | defines EFLAGS | Missing |
 | `llvm.x86.lwpins64` | `i8 (i64, i32, i32)` | `unknown` | 2 | defines EFLAGS | Missing |
 | `llvm.x86.lwpval32` | `void (i32, i32, i32)` | `unknown` | 2 | — | Missing |
 | `llvm.x86.lwpval64` | `void (i64, i32, i32)` | `unknown` | 2 | — | Missing |
-| `llvm.x86.ptwrite32` | `void (i32)` | `unknown` | — | — | Missing |
-| `llvm.x86.ptwrite64` | `void (i64)` | `unknown` | — | — | Missing |
-| `llvm.x86.rdfsbase.32` | `i32 ()` | `unknown` | — | — | Missing |
-| `llvm.x86.rdfsbase.64` | `i64 ()` | `unknown` | — | — | Missing |
-| `llvm.x86.rdgsbase.32` | `i32 ()` | `unknown` | — | — | Missing |
-| `llvm.x86.rdgsbase.64` | `i64 ()` | `unknown` | — | — | Missing |
-| `llvm.x86.rdpkru` | `i32 ()` | `unknown` | — | — | Missing |
-| `llvm.x86.rdsspd` | `i32 (i32)` | `unknown` | — | — | Missing |
-| `llvm.x86.rdsspq` | `i64 (i64)` | `unknown` | — | — | Missing |
-| `llvm.x86.rstorssp` | `void (ptr)` | `unknown` | — | — | Missing |
-| `llvm.x86.saveprevssp` | `void ()` | `unknown` | — | — | Missing |
+| `llvm.x86.ptwrite32` | `void (i32)` | `unknown` | — | — | Incomplete |
+| `llvm.x86.ptwrite64` | `void (i64)` | `unknown` | — | — | Incomplete |
+| `llvm.x86.rdfsbase.32` | `i32 ()` | `unknown` | — | — | Well |
+| `llvm.x86.rdfsbase.64` | `i64 ()` | `unknown` | — | — | Well |
+| `llvm.x86.rdgsbase.32` | `i32 ()` | `unknown` | — | — | Well |
+| `llvm.x86.rdgsbase.64` | `i64 ()` | `unknown` | — | — | Well |
+| `llvm.x86.rdpkru` | `i32 ()` | `unknown` | — | — | Well |
+| `llvm.x86.rdsspd` | `i32 (i32)` | `unknown` | — | — | Well |
+| `llvm.x86.rdsspq` | `i64 (i64)` | `unknown` | — | — | Well |
+| `llvm.x86.rstorssp` | `void (ptr)` | `unknown` | — | — | Well |
+| `llvm.x86.saveprevssp` | `void ()` | `unknown` | — | — | Well |
 | `llvm.x86.seh.ehguard` | `void (ptr)` | `unknown` | — | — | Missing |
 | `llvm.x86.seh.ehregnode` | `void (ptr)` | `unknown` | — | — | Missing |
 | `llvm.x86.seh.lsda` | `ptr (ptr)` | `none` | — | — | Missing |
-| `llvm.x86.senduipi` | `void (i64)` | `unknown` | — | — | Missing |
-| `llvm.x86.setssbsy` | `void ()` | `unknown` | — | — | Missing |
+| `llvm.x86.senduipi` | `void (i64)` | `unknown` | — | — | Well |
+| `llvm.x86.setssbsy` | `void ()` | `unknown` | — | — | Well |
 | `llvm.x86.slwpcb` | `ptr ()` | `unknown` | — | — | Missing |
-| `llvm.x86.stui` | `void ()` | `unknown` | — | — | Missing |
-| `llvm.x86.urdmsr` | `i64 (i64)` | `inaccessiblemem: readwrite` | — | — | Missing |
-| `llvm.x86.uwrmsr` | `void (i64, i64)` | `inaccessiblemem: readwrite` | — | — | Missing |
-| `llvm.x86.wrfsbase.32` | `void (i32)` | `unknown` | — | — | Missing |
-| `llvm.x86.wrfsbase.64` | `void (i64)` | `unknown` | — | — | Missing |
-| `llvm.x86.wrgsbase.32` | `void (i32)` | `unknown` | — | — | Missing |
-| `llvm.x86.wrgsbase.64` | `void (i64)` | `unknown` | — | — | Missing |
-| `llvm.x86.wrpkru` | `void (i32)` | `unknown` | — | — | Missing |
-| `llvm.x86.wrssd` | `void (i32, ptr)` | `unknown` | — | — | Missing |
-| `llvm.x86.wrssq` | `void (i64, ptr)` | `unknown` | — | — | Missing |
-| `llvm.x86.wrussd` | `void (i32, ptr)` | `unknown` | — | — | Missing |
-| `llvm.x86.wrussq` | `void (i64, ptr)` | `unknown` | — | — | Missing |
-| `llvm.x86.xabort` | `void (i8)` | `unknown` | 0 | — | Missing |
-| `llvm.x86.xbegin` | `i32 ()` | `unknown` | — | — | Missing |
-| `llvm.x86.xend` | `void ()` | `unknown` | — | — | Missing |
+| `llvm.x86.stui` | `void ()` | `unknown` | — | — | Well |
+| `llvm.x86.urdmsr` | `i64 (i64)` | `inaccessiblemem: readwrite` | — | — | Incomplete |
+| `llvm.x86.uwrmsr` | `void (i64, i64)` | `inaccessiblemem: readwrite` | — | — | Incomplete |
+| `llvm.x86.wrfsbase.32` | `void (i32)` | `unknown` | — | — | Well |
+| `llvm.x86.wrfsbase.64` | `void (i64)` | `unknown` | — | — | Well |
+| `llvm.x86.wrgsbase.32` | `void (i32)` | `unknown` | — | — | Well |
+| `llvm.x86.wrgsbase.64` | `void (i64)` | `unknown` | — | — | Well |
+| `llvm.x86.wrpkru` | `void (i32)` | `unknown` | — | — | Well |
+| `llvm.x86.wrssd` | `void (i32, ptr)` | `unknown` | — | — | Well |
+| `llvm.x86.wrssq` | `void (i64, ptr)` | `unknown` | — | — | Well |
+| `llvm.x86.wrussd` | `void (i32, ptr)` | `unknown` | — | — | Well |
+| `llvm.x86.wrussq` | `void (i64, ptr)` | `unknown` | — | — | Well |
+| `llvm.x86.xabort` | `void (i8)` | `unknown` | 0 | — | Well |
+| `llvm.x86.xbegin` | `i32 ()` | `unknown` | — | — | Well |
+| `llvm.x86.xend` | `void ()` | `unknown` | — | — | Well |
 | `llvm.x86.xgetbv` | `i64 (i32)` | `unknown` | — | — | Well |
-| `llvm.x86.xresldtrk` | `void ()` | `unknown` | — | — | Missing |
-| `llvm.x86.xrstor` | `void (ptr, i32, i32)` | `unknown` | — | — | Missing |
-| `llvm.x86.xrstor64` | `void (ptr, i32, i32)` | `unknown` | — | — | Missing |
-| `llvm.x86.xrstors` | `void (ptr, i32, i32)` | `unknown` | — | — | Missing |
-| `llvm.x86.xrstors64` | `void (ptr, i32, i32)` | `unknown` | — | — | Missing |
-| `llvm.x86.xsave` | `void (ptr, i32, i32)` | `unknown` | — | — | Missing |
-| `llvm.x86.xsave64` | `void (ptr, i32, i32)` | `unknown` | — | — | Missing |
-| `llvm.x86.xsavec` | `void (ptr, i32, i32)` | `unknown` | — | — | Missing |
-| `llvm.x86.xsavec64` | `void (ptr, i32, i32)` | `unknown` | — | — | Missing |
-| `llvm.x86.xsaveopt` | `void (ptr, i32, i32)` | `unknown` | — | — | Missing |
-| `llvm.x86.xsaveopt64` | `void (ptr, i32, i32)` | `unknown` | — | — | Missing |
-| `llvm.x86.xsaves` | `void (ptr, i32, i32)` | `unknown` | — | — | Missing |
-| `llvm.x86.xsaves64` | `void (ptr, i32, i32)` | `unknown` | — | — | Missing |
+| `llvm.x86.xresldtrk` | `void ()` | `unknown` | — | — | Well |
+| `llvm.x86.xrstor` | `void (ptr, i32, i32)` | `unknown` | — | — | Well |
+| `llvm.x86.xrstor64` | `void (ptr, i32, i32)` | `unknown` | — | — | Well |
+| `llvm.x86.xrstors` | `void (ptr, i32, i32)` | `unknown` | — | — | Well |
+| `llvm.x86.xrstors64` | `void (ptr, i32, i32)` | `unknown` | — | — | Well |
+| `llvm.x86.xsave` | `void (ptr, i32, i32)` | `unknown` | — | — | Well |
+| `llvm.x86.xsave64` | `void (ptr, i32, i32)` | `unknown` | — | — | Well |
+| `llvm.x86.xsavec` | `void (ptr, i32, i32)` | `unknown` | — | — | Well |
+| `llvm.x86.xsavec64` | `void (ptr, i32, i32)` | `unknown` | — | — | Well |
+| `llvm.x86.xsaveopt` | `void (ptr, i32, i32)` | `unknown` | — | — | Well |
+| `llvm.x86.xsaveopt64` | `void (ptr, i32, i32)` | `unknown` | — | — | Well |
+| `llvm.x86.xsaves` | `void (ptr, i32, i32)` | `unknown` | — | — | Well |
+| `llvm.x86.xsaves64` | `void (ptr, i32, i32)` | `unknown` | — | — | Well |
 | `llvm.x86.xsetbv` | `void (i32, i32, i32)` | `unknown` | — | — | Well |
-| `llvm.x86.xsusldtrk` | `void ()` | `unknown` | — | — | Missing |
+| `llvm.x86.xsusldtrk` | `void ()` | `unknown` | — | — | Well |

@@ -46,6 +46,8 @@ have them, and the baseline ISA otherwise. The forms follow LLVM's:
 - The cache, fence, wait and vector-state intrinsics, `x86.sse2.pause` and
   the like, are one instruction each in the state chain
   (x86/isel/_isel_cache_state.py).
+- The other processor state: XSAVE, segment bases, transactions, the shadow
+  stack and more (x86/isel/_isel_system.py).
 - `x86.sse42.pcmp{e,i}str*128`, the string comparisons, are PCMPESTRI/M
   and PCMPISTRI/M (x86/isel/_isel_string_compare.py).
 - `pdep` and `pext` are BMI2's PDEP and PEXT, of i8 and i16 in 32 bits as
@@ -96,6 +98,7 @@ from ._isel_cache_state import is_cache_state_intrinsic, isel_cache_state
 from ._isel_counters import COUNTER_INTRINSICS
 from ._isel_rounding import select_rounding
 from ._isel_string_compare import is_string_compare, isel_pcmpstr
+from ._isel_system import is_system_intrinsic, isel_system
 from .isel_context import X86ISel
 
 # Intrinsics that are the libm function of the same name: `llvm.floor.f64`
@@ -116,6 +119,8 @@ _COUNT_MEMORY_FORMS = {
     insn.I_POPCNT64rr: insn.I_POPCNT64rm,
 }
 
+# The instruction prefetch of each locality PREFETCHI has.
+_PREFETCHI = {3: insn.I_PREFETCHIT0, 2: insn.I_PREFETCHIT1}
 # The data prefetch of each locality, from none (0) to keep in all caches (3).
 _PREFETCH = {
     0: insn.I_PREFETCHNTA,
@@ -465,8 +470,15 @@ def _prefetch(ctx: X86ISel, llvm_call: Operation, name: str) -> Value | Forward:
     ):
         raise ValueError(f"Invalid prefetch intrinsic {name}")
     if not data:
-        return isel._isel_builtin_state(ctx, llvm_call)
-    if write and X86Feature.FeaturePRFCHW in ctx.policy.features:
+        # An instruction prefetch, at the two locality levels it has.
+        if (
+            X86Feature.FeaturePREFETCHI not in ctx.policy.features
+            or locality not in _PREFETCHI
+        ):
+            return isel._isel_builtin_state(ctx, llvm_call)
+        op = _PREFETCHI[locality]
+        spec = op.OP_src
+    elif write and X86Feature.FeaturePRFCHW in ctx.policy.features:
         op, spec = insn.I_PREFETCHW, insn.I_PREFETCHW.OP_addr
     else:
         op = _PREFETCH[locality]
@@ -705,6 +717,8 @@ def select_intrinsic(
         return counter(ctx, llvm_call)
     if is_cache_state_intrinsic(name):
         return isel_cache_state(ctx, llvm_call, name)
+    if is_system_intrinsic(name):
+        return isel_system(ctx, llvm_call, name)
     if is_atomic_bit_test(name):
         return select_atomic_bit_test(ctx, llvm_call)
     if is_atomic_flag_test(name):

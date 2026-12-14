@@ -1,14 +1,93 @@
 // RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // The intrinsics of system_state.ll, each in the state chain
-// (x86/isel/_isel_counters.py, x86/isel/_isel_cache_state.py).
+// (x86/isel/_isel_counters.py, x86/isel/_isel_cache_state.py,
+// x86/isel/_isel_system.py).
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
 declare i64 @llvm.x86.xgetbv(i32)
 declare void @llvm.x86.xsetbv(i32, i32, i32)
+declare void @llvm.x86.fxsave64(ptr)
+declare void @llvm.x86.fxrstor64(ptr)
+declare void @llvm.x86.xsave64(ptr, i32, i32)
+declare void @llvm.x86.xsavec(ptr, i32, i32)
+declare void @llvm.x86.xsaveopt64(ptr, i32, i32)
+declare void @llvm.x86.xsaves(ptr, i32, i32)
+declare void @llvm.x86.xrstor64(ptr, i32, i32)
+declare void @llvm.x86.xrstors(ptr, i32, i32)
+declare i64 @llvm.x86.rdfsbase.64()
+declare i32 @llvm.x86.rdgsbase.32()
+declare i64 @llvm.x86.rdgsbase.64()
+declare void @llvm.x86.wrfsbase.32(i32)
+declare void @llvm.x86.wrgsbase.64(i64)
+declare i32 @llvm.x86.rdpkru()
+declare void @llvm.x86.wrpkru(i32)
+declare void @llvm.x86.ptwrite32(i32)
+declare void @llvm.x86.ptwrite64(i64)
+declare void @llvm.x86.invpcid(i32, ptr)
+declare void @llvm.x86.int(i8 immarg)
+declare i64 @llvm.x86.urdmsr(i64)
+declare void @llvm.x86.uwrmsr(i64, i64)
+declare void @llvm.x86.clui()
+declare void @llvm.x86.stui()
+declare i8 @llvm.x86.testui()
+declare void @llvm.x86.senduipi(i64)
+declare i32 @llvm.x86.xbegin()
+declare void @llvm.x86.xend()
+declare void @llvm.x86.xabort(i8 immarg)
+declare i32 @llvm.x86.xtest()
+declare void @llvm.x86.xsusldtrk()
+declare void @llvm.x86.xresldtrk()
+declare void @llvm.x86.incsspq(i64)
+declare i32 @llvm.x86.rdsspd(i32)
+declare i64 @llvm.x86.rdsspq(i64)
+declare void @llvm.x86.saveprevssp()
+declare void @llvm.x86.rstorssp(ptr)
+declare void @llvm.x86.setssbsy()
+declare void @llvm.x86.clrssbsy(ptr)
+declare void @llvm.x86.wrssd(i32, ptr)
+declare void @llvm.x86.wrussq(i64, ptr)
+declare i64 @llvm.x86.flags.read.u64()
+declare void @llvm.x86.flags.write.u64(i64)
+declare void @llvm.x86.directstore32(ptr, i32)
+declare void @llvm.x86.directstore64(ptr, i64)
+declare void @llvm.x86.movdir64b(ptr, ptr)
+declare i8 @llvm.x86.enqcmd(ptr, ptr)
+declare i8 @llvm.x86.enqcmds(ptr, ptr)
+declare i8 @llvm.x86.movrsqi(ptr)
+declare i64 @llvm.x86.movrsdi(ptr)
+declare void @llvm.x86.aadd32(ptr, i32)
+declare void @llvm.x86.axor64(ptr, i64)
+declare i32 @llvm.x86.cmpccxadd32(ptr, i32, i32, i32 immarg)
 declare i64 @extended_control(i32)
 declare i64 @change_control(i64, ptr)
 declare void @discard_control()
+declare void @legacy_area(ptr) "target-features"="+fxsr"
+declare void @extended_area(ptr, i32, i32) "target-features"="+xsave"
+declare void @restore_area(ptr, i32, i32) "target-features"="+xsave"
+declare void @compact_areas(ptr, i64) "target-features"="+xsavec,+xsaveopt,+xsaves"
+declare i64 @thread_base() "target-features"="+fsgsbase"
+declare i64 @change_base(i64, ptr) "target-features"="+fsgsbase"
+declare i32 @narrow_bases(i32) "target-features"="+fsgsbase"
+declare i32 @protection_keys(i32)
+declare void @trace(i32, i64) "target-features"="+ptwrite"
+declare void @invalidate(i32, ptr) "target-features"="+invpcid"
+declare void @interrupts()
+declare i64 @user_registers(i64, i64) "target-features"="+usermsr"
+declare i8 @user_interrupts(i64) "target-features"="+uintr"
+declare i32 @transaction(ptr, i32) "target-features"="+rtm"
+declare i1 @in_transaction() "target-features"="+rtm"
+declare i32 @untracked_load(ptr) "target-features"="+tsxldtrk"
+declare i64 @shadow_pointer(i64)
+declare i32 @shadow_pointer_low()
+declare void @shadow_stack(ptr, i64, i32)
+declare i64 @change_flags(i64)
+declare void @direct_stores(ptr, i32, i64) "target-features"="+movdiri"
+declare void @direct_line(ptr, ptr) "target-features"="+movdir64b"
+declare i1 @enqueue(ptr, ptr) "target-features"="+enqcmd"
+declare i64 @shared_loads(ptr) "target-features"="+movrs"
+declare void @remote_updates(ptr, i32, i64) "target-features"="+raoint"
+declare i32 @add_below(ptr, i32, i32) "target-features"="+cmpccxadd"
 }
 g = import generic
 func @extended_control {
@@ -79,6 +158,558 @@ func @discard_control {
 // 	.cfi_startproc
 // 	movl	$1, %ecx
 // 	xgetbv
+// 	retq
+// 	.cfi_endproc
+// ```
+func @legacy_area {
+  attributes "target-features"="+fxsr"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [512]
+    %area:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %2:state = g.builtin_call [callee_name="llvm.x86.fxsave64", function_type=llvm<"void (ptr)">] %area, %0
+    %3:state = g.builtin_call [callee_name="llvm.x86.fxrstor64", function_type=llvm<"void (ptr)">] %area, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// legacy_area:
+// 	.cfi_startproc
+// 	fxsave64	512(%rdi)
+// 	fxrstor64	512(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @extended_area {
+  attributes "target-features"="+xsave"
+  ^entry(%0:state, %p:llvm<ptr>, %high:llvm<i32>, %low:llvm<i32>):
+    %1:state = g.builtin_call [callee_name="llvm.x86.xsave64", function_type=llvm<"void (ptr, i32, i32)">] %p, %high, %low, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// extended_area:
+// 	.cfi_startproc
+// 	movl	%edx, %ecx
+// 	movl	%esi, %edx
+// 	movl	%ecx, %eax
+// 	xsave64	(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @restore_area {
+  attributes "target-features"="+xsave"
+  ^entry(%0:state, %p:llvm<ptr>, %high:llvm<i32>, %low:llvm<i32>):
+    %1:state = g.builtin_call [callee_name="llvm.x86.xrstor64", function_type=llvm<"void (ptr, i32, i32)">] %p, %high, %low, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// restore_area:
+// 	.cfi_startproc
+// 	movl	%edx, %ecx
+// 	movl	%esi, %edx
+// 	movl	%ecx, %eax
+// 	xrstor64	(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @compact_areas {
+  attributes "target-features"="+xsavec,+xsaveopt,+xsaves"
+  ^entry(%0:state, %p:llvm<ptr>, %i:llvm<i64>):
+    %first:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %i
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [7]
+    %3:state = g.builtin_call [callee_name="llvm.x86.xsavec", function_type=llvm<"void (ptr, i32, i32)">] %first, %1, %2, %0
+    %4:llvm<i64> = g.iconst [4096]
+    %second:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %first, %4
+    %5:state = g.builtin_call [callee_name="llvm.x86.xsaveopt64", function_type=llvm<"void (ptr, i32, i32)">] %second, %1, %2, %3
+    %6:state = g.builtin_call [callee_name="llvm.x86.xsaves", function_type=llvm<"void (ptr, i32, i32)">] %p, %1, %2, %5
+    %7:state = g.builtin_call [callee_name="llvm.x86.xrstors", function_type=llvm<"void (ptr, i32, i32)">] %p, %1, %2, %6
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// compact_areas:
+// 	.cfi_startproc
+// 	xorl	%edx, %edx
+// 	movl	$7, %eax
+// 	xsavec	(%rdi,%rsi)
+// 	xsaveopt64	4096(%rdi,%rsi)
+// 	xsaves	(%rdi)
+// 	xrstors	(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @thread_base {
+  attributes "target-features"="+fsgsbase"
+  ^entry(%0:state):
+    %base:llvm<i64>, %1:state = g.builtin_call [callee_name="llvm.x86.rdfsbase.64", function_type=llvm<"i64 ()">] %0
+    g.return
+    > ^exit %1, %base
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// thread_base:
+// 	.cfi_startproc
+// 	rdfsbaseq	%rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @change_base {
+  attributes "target-features"="+fsgsbase"
+  ^entry(%0:state, %base:llvm<i64>, %before:llvm<ptr>):
+    %old:llvm<i64>, %1:state = g.builtin_call [callee_name="llvm.x86.rdgsbase.64", function_type=llvm<"i64 ()">] %0
+    %2:state = g.builtin_call [callee_name="llvm.x86.wrgsbase.64", function_type=llvm<"void (i64)">] %base, %1
+    %new:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.x86.rdgsbase.64", function_type=llvm<"i64 ()">] %2
+    %4:state = g.builtin_call [callee_name="llvm.x86.wrgsbase.64", function_type=llvm<"void (i64)">] %old, %3
+    %5:state = g.store [align=8] %old, %before, %4
+    g.return
+    > ^exit %5, %new
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// change_base:
+// 	.cfi_startproc
+// 	rdgsbaseq	%rax
+// 	wrgsbaseq	%rdi
+// 	rdgsbaseq	%rcx
+// 	wrgsbaseq	%rax
+// 	movq	%rax, (%rsi)
+// 	movq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @narrow_bases {
+  attributes "target-features"="+fsgsbase"
+  ^entry(%0:state, %base:llvm<i32>):
+    %1:state = g.builtin_call [callee_name="llvm.x86.wrfsbase.32", function_type=llvm<"void (i32)">] %base, %0
+    %other:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.x86.rdgsbase.32", function_type=llvm<"i32 ()">] %1
+    g.return
+    > ^exit %2, %other
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// narrow_bases:
+// 	.cfi_startproc
+// 	wrfsbasel	%edi
+// 	rdgsbasel	%eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @protection_keys {
+  ^entry(%0:state, %rights:llvm<i32>):
+    %old:llvm<i32>, %1:state = g.builtin_call [callee_name="llvm.x86.rdpkru", function_type=llvm<"i32 ()">] %0
+    %new:llvm<i32> = g.or %old, %rights
+    %2:state = g.builtin_call [callee_name="llvm.x86.wrpkru", function_type=llvm<"void (i32)">] %new, %1
+    g.return
+    > ^exit %2, %old
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// protection_keys:
+// 	.cfi_startproc
+// 	xorl	%ecx, %ecx
+// 	rdpkru
+// 	orl	%eax, %edi
+// 	movl	%eax, %esi
+// 	movl	%edi, %eax
+// 	xorl	%edx, %edx
+// 	wrpkru
+// 	movl	%esi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @trace {
+  attributes "target-features"="+ptwrite"
+  ^entry(%0:state, %narrow:llvm<i32>, %wide:llvm<i64>):
+    %1:state = g.builtin_call [callee_name="llvm.x86.ptwrite32", function_type=llvm<"void (i32)">] %narrow, %0
+    %2:state = g.builtin_call [callee_name="llvm.x86.ptwrite64", function_type=llvm<"void (i64)">] %wide, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// trace:
+// 	.cfi_startproc
+// 	ptwritel	%edi
+// 	ptwriteq	%rsi
+// 	retq
+// 	.cfi_endproc
+// ```
+func @invalidate {
+  attributes "target-features"="+invpcid"
+  ^entry(%0:state, %kind:llvm<i32>, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [16]
+    %descriptor:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %2:state = g.builtin_call [callee_name="llvm.x86.invpcid", function_type=llvm<"void (i32, ptr)">] %kind, %descriptor, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// invalidate:
+// 	.cfi_startproc
+// 	movl	%edi, %edi
+// 	invpcid	16(%rsi), %rdi
+// 	retq
+// 	.cfi_endproc
+// ```
+func @interrupts {
+  ^entry(%0:state):
+    %1:llvm<i8> = g.iconst [3]
+    %2:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.int", function_type=llvm<"void (i8)">] %1, %0
+    %3:llvm<i8> = g.iconst [-128]
+    %4:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.int", function_type=llvm<"void (i8)">] %3, %2
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// interrupts:
+// 	.cfi_startproc
+// 	int3
+// 	int	$-128
+// 	retq
+// 	.cfi_endproc
+// ```
+func @user_registers {
+  attributes "target-features"="+usermsr"
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:state = g.builtin_call [callee_name="llvm.x86.uwrmsr", function_type=llvm<"void (i64, i64)">] %a, %b, %0
+    %value:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.x86.urdmsr", function_type=llvm<"i64 (i64)">] %b, %1
+    g.return
+    > ^exit %2, %value
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// user_registers:
+// 	.cfi_startproc
+// 	uwrmsr	%rsi, %rdi
+// 	urdmsr	%rsi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @user_interrupts {
+  attributes "target-features"="+uintr"
+  ^entry(%0:state, %index:llvm<i64>):
+    %1:state = g.builtin_call [callee_name="llvm.x86.clui", function_type=llvm<"void ()">] %0
+    %2:state = g.builtin_call [callee_name="llvm.x86.senduipi", function_type=llvm<"void (i64)">] %index, %1
+    %3:state = g.builtin_call [callee_name="llvm.x86.stui", function_type=llvm<"void ()">] %2
+    %enabled:llvm<i8>, %4:state = g.builtin_call [callee_name="llvm.x86.testui", function_type=llvm<"i8 ()">] %3
+    g.return
+    > ^exit %4, %enabled
+  ^exit(%5:state, %6:llvm<i8>):
+}
+// ```output
+// user_interrupts:
+// 	.cfi_startproc
+// 	clui
+// 	senduipi	%rdi
+// 	stui
+// 	xorl	%eax, %eax
+// 	testui
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @transaction {
+  attributes "target-features"="+rtm"
+  ^entry(%0:state, %p:llvm<ptr>, %value:llvm<i32>):
+    %status:llvm<i32>, %1:state = g.builtin_call [callee_name="llvm.x86.xbegin", function_type=llvm<"i32 ()">] %0
+    %2:llvm<i32> = g.iconst [-1]
+    %started:llvm<i1> = g.icmp [pred=$g.eq] %status, %2
+    %3:llvm<i32> = g.iconst [0]
+    %4:llvm<i8> = g.iconst [-1]
+    g.br [probabilities=(0x30000000, 0x50000000)] %started
+    > ^inside %1
+    > ^out %1
+  ^inside(%5:state):
+    %old:llvm<i32>, %6:state = g.load [align=4] %p, %5
+    %taken:llvm<i1> = g.icmp [pred=$g.eq] %old, %3
+    g.br [probabilities=(0x30000000, 0x50000000)] %taken
+    > ^commit %6
+    > ^abort %6
+  ^abort(%7:state):
+    %8:state = g.builtin_call [callee_argument_attributes=((Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.xabort", function_type=llvm<"void (i8)">] %4, %7
+    g.br
+    > ^commit %8
+  ^commit(%9:state):
+    %10:state = g.store [align=4] %value, %p, %9
+    %11:state = g.builtin_call [callee_name="llvm.x86.xend", function_type=llvm<"void ()">] %10
+    g.br
+    > ^out %11
+  ^out(%12:state):
+    g.return
+    > ^exit %12, %status
+  ^exit(%13:state, %14:llvm<i32>):
+}
+// ```output
+// transaction:
+// 	.cfi_startproc
+// 	movl	$-1, %eax
+// 	xbegin	1f
+// 1:
+// 	cmpl	$4294967295, %eax
+// 	je	.LBB16_2
+// 	retq
+// .LBB16_2:
+// 	cmpl	$0, (%rdi)
+// 	je	.LBB16_4
+// 	xabort	$-1
+// 	movl	%esi, (%rdi)
+// 	xend
+// 	retq
+// .LBB16_4:
+// 	movl	%esi, (%rdi)
+// 	xend
+// 	retq
+// 	.cfi_endproc
+// ```
+func @in_transaction {
+  attributes "target-features"="+rtm"
+  ^entry(%0:state):
+    %test:llvm<i32>, %1:state = g.builtin_call [callee_name="llvm.x86.xtest", function_type=llvm<"i32 ()">] %0
+    %2:llvm<i32> = g.iconst [0]
+    %inside:llvm<i1> = g.icmp [pred=$g.ne] %test, %2
+    g.return
+    > ^exit %1, %inside
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// in_transaction:
+// 	.cfi_startproc
+// 	xtest
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @untracked_load {
+  attributes "target-features"="+tsxldtrk"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:state = g.builtin_call [callee_name="llvm.x86.xsusldtrk", function_type=llvm<"void ()">] %0
+    %value:llvm<i32>, %2:state = g.load [align=4] %p, %1
+    %3:state = g.builtin_call [callee_name="llvm.x86.xresldtrk", function_type=llvm<"void ()">] %2
+    g.return
+    > ^exit %3, %value
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// untracked_load:
+// 	.cfi_startproc
+// 	xsusldtrk
+// 	movl	(%rdi), %eax
+// 	xresldtrk
+// 	retq
+// 	.cfi_endproc
+// ```
+func @shadow_pointer {
+  ^entry(%0:state, %none:llvm<i64>):
+    %pointer:llvm<i64>, %1:state = g.builtin_call [callee_name="llvm.x86.rdsspq", function_type=llvm<"i64 (i64)">] %none, %0
+    g.return
+    > ^exit %1, %pointer
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// shadow_pointer:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	rdsspq	%rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @shadow_pointer_low {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.iconst [0]
+    %pointer:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.x86.rdsspd", function_type=llvm<"i32 (i32)">] %1, %0
+    g.return
+    > ^exit %2, %pointer
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// shadow_pointer_low:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	rdsspd	%eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @shadow_stack {
+  ^entry(%0:state, %token:llvm<ptr>, %frames:llvm<i64>, %value:llvm<i32>):
+    %1:state = g.builtin_call [callee_name="llvm.x86.incsspq", function_type=llvm<"void (i64)">] %frames, %0
+    %2:llvm<i64> = g.iconst [8]
+    %next:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %token, %2
+    %3:state = g.builtin_call [callee_name="llvm.x86.rstorssp", function_type=llvm<"void (ptr)">] %next, %1
+    %4:state = g.builtin_call [callee_name="llvm.x86.saveprevssp", function_type=llvm<"void ()">] %3
+    %5:state = g.builtin_call [callee_name="llvm.x86.wrssd", function_type=llvm<"void (i32, ptr)">] %value, %token, %4
+    %6:state = g.builtin_call [callee_name="llvm.x86.wrussq", function_type=llvm<"void (i64, ptr)">] %frames, %next, %5
+    %7:state = g.builtin_call [callee_name="llvm.x86.setssbsy", function_type=llvm<"void ()">] %6
+    %8:state = g.builtin_call [callee_name="llvm.x86.clrssbsy", function_type=llvm<"void (ptr)">] %token, %7
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// shadow_stack:
+// 	.cfi_startproc
+// 	incsspq	%rsi
+// 	rstorssp	8(%rdi)
+// 	saveprevssp
+// 	wrssd	%edx, (%rdi)
+// 	wrussq	%rsi, 8(%rdi)
+// 	setssbsy
+// 	clrssbsy	(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @change_flags {
+  ^entry(%0:state, %set:llvm<i64>):
+    %old:llvm<i64>, %1:state = g.builtin_call [callee_name="llvm.x86.flags.read.u64", function_type=llvm<"i64 ()">] %0
+    %new:llvm<i64> = g.or %old, %set
+    %2:state = g.builtin_call [callee_name="llvm.x86.flags.write.u64", function_type=llvm<"void (i64)">] %new, %1
+    %read:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.x86.flags.read.u64", function_type=llvm<"i64 ()">] %2
+    %4:state = g.builtin_call [callee_name="llvm.x86.flags.write.u64", function_type=llvm<"void (i64)">] %old, %3
+    g.return
+    > ^exit %4, %read
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// change_flags:
+// 	.cfi_startproc
+// 	pushfq
+// 	popq	%rax
+// 	orq	%rax, %rdi
+// 	pushq	%rdi
+// 	popfq
+// 	pushfq
+// 	popq	%rcx
+// 	pushq	%rax
+// 	popfq
+// 	movq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @direct_stores {
+  attributes "target-features"="+movdiri"
+  ^entry(%0:state, %p:llvm<ptr>, %narrow:llvm<i32>, %wide:llvm<i64>):
+    %1:state = g.builtin_call [callee_name="llvm.x86.directstore32", function_type=llvm<"void (ptr, i32)">] %p, %narrow, %0
+    %2:llvm<i64> = g.iconst [8]
+    %next:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %3:state = g.builtin_call [callee_name="llvm.x86.directstore64", function_type=llvm<"void (ptr, i64)">] %next, %wide, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// direct_stores:
+// 	.cfi_startproc
+// 	movdiri	%esi, (%rdi)
+// 	movdiri	%rdx, 8(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @direct_line {
+  attributes "target-features"="+movdir64b"
+  ^entry(%0:state, %to:llvm<ptr>, %from:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [64]
+    %line:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %from, %1
+    %2:state = g.builtin_call [callee_name="llvm.x86.movdir64b", function_type=llvm<"void (ptr, ptr)">] %to, %line, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// direct_line:
+// 	.cfi_startproc
+// 	movdir64b	64(%rsi), %rdi
+// 	retq
+// 	.cfi_endproc
+// ```
+func @enqueue {
+  attributes "target-features"="+enqcmd"
+  ^entry(%0:state, %to:llvm<ptr>, %from:llvm<ptr>):
+    %retry:llvm<i8>, %1:state = g.builtin_call [callee_name="llvm.x86.enqcmd", function_type=llvm<"i8 (ptr, ptr)">] %to, %from, %0
+    %retry.system:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.x86.enqcmds", function_type=llvm<"i8 (ptr, ptr)">] %to, %from, %1
+    %both:llvm<i8> = g.and %retry, %retry.system
+    %3:llvm<i8> = g.iconst [0]
+    %busy:llvm<i1> = g.icmp [pred=$g.ne] %both, %3
+    g.return
+    > ^exit %2, %busy
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// enqueue:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	enqcmd	(%rsi), %rdi
+// 	sete	%al
+// 	xorl	%ecx, %ecx
+// 	enqcmds	(%rsi), %rdi
+// 	sete	%cl
+// 	testb	%cl, %al
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @shared_loads {
+  attributes "target-features"="+movrs"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %byte:llvm<i8>, %1:state = g.builtin_call [callee_name="llvm.x86.movrsqi", function_type=llvm<"i8 (ptr)">] %p, %0
+    %2:llvm<i64> = g.iconst [8]
+    %next:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %word:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.x86.movrsdi", function_type=llvm<"i64 (ptr)">] %next, %1
+    %wide:llvm<i64> = g.zext %byte
+    %sum:llvm<i64> = g.add %wide, %word
+    g.return
+    > ^exit %3, %sum
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// shared_loads:
+// 	.cfi_startproc
+// 	movrsb	(%rdi), %al
+// 	movrsq	8(%rdi), %rdi
+// 	movzbl	%al, %eax
+// 	addq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @remote_updates {
+  attributes "target-features"="+raoint"
+  ^entry(%0:state, %p:llvm<ptr>, %narrow:llvm<i32>, %wide:llvm<i64>):
+    %1:state = g.builtin_call [callee_name="llvm.x86.aadd32", function_type=llvm<"void (ptr, i32)">] %p, %narrow, %0
+    %2:llvm<i64> = g.iconst [8]
+    %next:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %3:state = g.builtin_call [callee_name="llvm.x86.axor64", function_type=llvm<"void (ptr, i64)">] %next, %wide, %1
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// remote_updates:
+// 	.cfi_startproc
+// 	aaddl	%esi, (%rdi)
+// 	axorq	%rdx, 8(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_below {
+  attributes "target-features"="+cmpccxadd"
+  ^entry(%0:state, %p:llvm<ptr>, %limit:llvm<i32>, %amount:llvm<i32>):
+    %1:llvm<i32> = g.iconst [2]
+    %old:llvm<i32>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.cmpccxadd32", function_type=llvm<"i32 (ptr, i32, i32, i32)">] %p, %limit, %amount, %1, %0
+    g.return
+    > ^exit %2, %old
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// add_below:
+// 	.cfi_startproc
+// 	movl	%esi, %eax
+// 	cmpbxadd	%edx, %eax, (%rdi)
 // 	retq
 // 	.cfi_endproc
 // ```

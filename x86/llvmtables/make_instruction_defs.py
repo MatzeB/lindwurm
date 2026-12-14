@@ -157,6 +157,15 @@ OPERAND_TYPES = {
     "anymem": OperandType(
         "AddressOperand", "-1", "AddressProperties", variable_operands=True
     ),
+    # Areas whose size the instruction or XCR0 decides: FXSAVE, XSAVE.
+    "opaquemem": OperandType(
+        "AddressOperand", "-1", "AddressProperties", variable_operands=True
+    ),
+    # The source of MOVDIR64B and ENQCMD, whose address has the width of the
+    # destination's register.
+    "i512mem_GR64": OperandType(
+        "AddressOperand", "512", "AddressProperties", variable_operands=True
+    ),
     # The VSIB addresses of AVX2's gathers: a vector of indices in an XMM or
     # YMM register, the size that of one element.
     "vx32mem": OperandType(
@@ -743,6 +752,42 @@ def adjust(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
         instance["Uses"] = []
         instance["Defs"] = []
         instance["mayStore"] = 1
+
+    # What x86/isel/_isel_system.py selects orders by state too, not by
+    # registers: the x87 words FXSAVE and FXRSTOR save and restore, the shadow
+    # stack pointer, which every call and return moves, and the direction
+    # flag and stack pointer of PUSHF and POPF, which end where they began.
+    unmodeled = ("FPSW", "FPCW", "SSP", "DF", "ESP", "RSP")
+    for name in (
+        "FXSAVE",
+        "FXSAVE64",
+        "FXRSTOR",
+        "FXRSTOR64",
+        "INCSSPD",
+        "INCSSPQ",
+        "RDSSPD",
+        "RDSSPQ",
+        "SAVEPREVSSP",
+        "RSTORSSP",
+        "SETSSBSY",
+        "CLRSSBSY",
+        "RDFLAGS64",
+        "WRFLAGS64",
+    ):
+        instance = data[name]
+        for field in ("Uses", "Defs"):
+            instance[field] = [
+                register
+                for register in instance[field]
+                if register["def"] not in unmodeled
+            ]
+    # `llvm.x86.xbegin` goes on at the next instruction whether the
+    # transaction starts or aborts; the status is in EAX either way
+    # (`_PSEUDO_ASMSTRINGS` in x86/emit.py).
+    status = data["XBEGIN"]
+    status["OutOperandList"]["args"] = []
+    status["Defs"] = copy.deepcopy(data["XABORT_DEF"]["Defs"])
+    status["AsmString"] = ""
 
     # LRINT and LLRINT read the rounding mode and update FP exception
     # flags. Order their conversions with the other environment effects.

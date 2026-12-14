@@ -81,8 +81,11 @@ from .gen.instructions import (
     I_AVX512_512_SETALLONES,
     I_AVX_SET0,
     I_KSET1W,
+    I_RDFLAGS64,
     I_V_SET0,
     I_V_SETALLONES,
+    I_WRFLAGS64,
+    I_XBEGIN,
     I_JMP64m,
     I_MOV32r0,
     I_MULX64Hrm,
@@ -938,6 +941,11 @@ _PSEUDO_ASMSTRINGS: dict[MIOperationName, str] = {
     # The zero and all ones of ZMM registers.
     I_AVX512_512_SET0: "vpxord\t{$dst, $dst, $dst|$dst, $dst, $dst}",
     I_AVX512_512_SETALLONES: _TERNLOG_ONES,
+    # The flags register, through the stack (x86/isel/_isel_system.py).
+    I_RDFLAGS64: "pushf{q}\n\tpop{q}\t$dst",
+    I_WRFLAGS64: "push{q}\t$src\n\tpopf{q}",
+    # An abort comes back behind XBEGIN with its status in EAX.
+    I_XBEGIN: "movl\t$-1, %eax\n\txbegin\t1f\n1:",
     # When both destinations are the same, MULX retains the high half.
     # LLVM's high-only pseudo avoids allocating a dead low-half result.
     I_MULX64Hrr: "mulx{q}\t{$src, $dst, $dst|$dst, $dst, $src}",

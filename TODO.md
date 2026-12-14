@@ -466,10 +466,13 @@ family tables to track later work.
     operations and tile memory before accepting tile dot-product calls.
 19. **Legacy MMX, XOP and SSE4a.** MMX needs register state shared with x87
     and explicit EMMS. XOP and SSE4a can be separate later target groups.
-20. **Other system and platform families.** Treat XSAVE/XRSTOR, segment
-    and protection-key operations, CET, user interrupts, RTM/TSX and
-    platform-specific SEH as separate designs with explicit state or
-    control flow. Keep unsupported target modes diagnosed.
+20. **Other system and platform families.** XSAVE and FXSAVE, segment
+    bases, protection keys, the shadow stack, user interrupts, RTM, direct
+    stores and the rest of `x86/isel/_isel_system.py` are done, each one
+    instruction in the state chain. Left: AMD's LWP, which no current CPU
+    has; immediate operands for URDMSR and UWRMSR and a memory operand for
+    PTWRITE; and platform-specific SEH. Keep unsupported target modes
+    diagnosed.
 
 Regressions: `test/x86/memory/atomics_isel.mi`, `atomics_asm.mi`,
 `test/x86/arith/wide_atomic.mi` and `odd_wide_atomic.mi` cover native forms

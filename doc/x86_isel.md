@@ -1845,8 +1845,8 @@ for one variable, which it does, where llc calls again.
 - **Prefetches and BZHI** (`x86/isel/_isel_intrinsics.py`) follow LLVM's
   patterns. A data `llvm.prefetch` is `prefetcht0`, `t1`, `t2` or `nta`
   for locality 3 down to 0, and a write prefetch `prefetchw` where the CPU
-  has PRFCHW; LLVM drops an instruction prefetch without PREFETCHI, and so
-  do we. The tables give these instructions state, as LLVM's `prefetch`
+  has PRFCHW; an instruction prefetch is `prefetchit0` or `t1` for
+  locality 3 and 2 with PREFETCHI, and dropped otherwise. The tables give these instructions state, as LLVM's `prefetch`
   node has a chain, and the pointer is an address use like a load's
   (`call_address_operand()` in isel/address_uses.py), so its sum folds into
   the memory operand. `llvm.x86.bmi.bzhi.32`/`.64`, which only code
