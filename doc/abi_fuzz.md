@@ -46,7 +46,8 @@ some `tailcc` signatures.
   a missing extension does not show for a value that happens to be clean.
 
 Four families share the cases: a quarter passes mostly narrow integers,
-a fifth structs whose members compete for the same registers, and the rest
+a fifth structs whose members compete for the same registers or cross in
+another form (short, odd and wide vectors, masks, odd integers), and the rest
 common types alone or mixed with odd ones. `--coverage` counts the narrow
 arguments our callers passed by call, extension, place and kind of value.
 

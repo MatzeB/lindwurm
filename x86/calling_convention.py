@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import cast
 
-from isel.aggregates import aggregate_leaves
+from isel.aggregates import aggregate_leaves, leaves
 from isel.calling_convention import CallingConvention, StackBlock
 from llvm_ir.attributes import Attribute
 from llvm_ir.calling_convention import (
@@ -154,98 +154,77 @@ def promoted_mask(typ: LLVMType) -> LLVMType:
     return typ
 
 
+def _vector_bits(typ: LLVMType) -> int:
+    """The bits of a vector of lanes a register holds, else 0."""
+    if not isinstance(typ, LLVMVectorType) or typ.scalable:
+        return 0
+    element = typ.element_type
+    if isinstance(element, LLVMPointerType):
+        bits = 64
+    elif isinstance(element, LLVMIntegerType) and element.bits in (8, 16, 32, 64):
+        bits = element.bits
+    else:
+        bits = _float_bits(element) or 0
+    return bits * typ.num_elements
+
+
 def _sse_vector(typ: LLVMType) -> bool:
     """A vector of up to 16 bytes, of floats, doubles or integers of whole
     bytes, or an fp128: SysV's SSE class, one XMM register, as LLVM's
     CC_X86_64_C passes and RetCC_X86_64_C returns it."""
-    if typ is typ_fp128:
-        return True
-    if not isinstance(typ, LLVMVectorType) or typ.scalable:
-        return False
-    element = typ.element_type
-    if (float_bits := _float_bits(element)) is not None:
-        bits = float_bits
-    elif isinstance(element, LLVMIntegerType) and element.bits in (8, 16, 32, 64):
-        bits = element.bits
-    else:
-        return False
-    return bits * typ.num_elements <= 128
+    return typ is typ_fp128 or 0 < _vector_bits(typ) <= 128
 
 
-def _wide_vector(typ: LLVMType, vector_bits: int) -> tuple[Register, ...]:
-    """The argument registers of a vector of 17 to 64 bytes, of the element
-    types of `_sse_vector()`, empty for any other type: the YMM registers up
-    to 32 bytes, the ZMM ones above, as CC_X86_64_C passes and
-    RetCC_X86_64_C returns it where the function has such registers
-    (`vector_bits`). Otherwise LLVM splits it into the registers it fills,
-    which the boundary does not take apart yet: rejected, as is any wider
-    vector."""
-    if (
-        not isinstance(typ, LLVMVectorType)
-        or typ.scalable
-        or _sse_vector(typ)
-        or not (
-            _float_bits(typ.element_type) is not None
-            or (
-                isinstance(typ.element_type, LLVMIntegerType)
-                and typ.element_type.bits in (8, 16, 32, 64)
-            )
-        )
-    ):
+def _wide_vector(typ: LLVMType) -> tuple[Register, ...]:
+    """The argument registers of a vector of 32 or 64 bytes, empty for any
+    other type: the YMM or the ZMM registers, as CC_X86_64_C passes and
+    RetCC_X86_64_C returns it."""
+    bits = _vector_bits(typ)
+    if bits <= 128:
         return ()
-    element = typ.element_type
-    bits = (
-        element.bits
-        if isinstance(element, LLVMIntegerType)
-        else _float_bits(element) or 64
-    ) * typ.num_elements
-    if bits > 512:
-        raise ValueError(
-            f"Unsupported vector argument or result {typ}: wider than a ZMM "
-            "register (TODO.md, Calling-convention boundaries)"
-        )
-    if bits > 256 and vector_bits < 512:
-        raise ValueError(
-            f"Unsupported vector argument or result {typ} without 512-bit "
-            "vectors: LLVM passes it in YMM halves (TODO.md, "
-            "Calling-convention boundaries)"
-        )
-    if vector_bits < 256:
-        raise ValueError(
-            f"Unsupported vector argument or result {typ} without AVX: LLVM "
-            "passes it in XMM halves (TODO.md, Calling-convention boundaries)"
-        )
     return ZMM_PARAMETER_REGS if bits > 256 else YMM_PARAMETER_REGS
 
 
-def check_boundary_lanes(typ: LLVMType) -> None:
-    """Reject a vector of one integer or pointer lane. LLVM passes and returns
-    it as that scalar, in an integer register; its value is in an XMM register
-    here, and the boundary does not move it yet. One floating-point lane is in
-    an XMM register either way. The lanes of a vector of i8 or i16 below 64
-    bits go in an integer register each if their number is no power of two."""
-    if (
-        isinstance(typ, LLVMVectorType)
-        and not typ.scalable
-        and typ.num_elements == 1
-        and isinstance(typ.element_type, (LLVMIntegerType, LLVMPointerType))
-    ):
+def vector_members(typ: LLVMVectorType, vector_bits: int = 128) -> tuple[LLVMType, ...]:
+    """What a vector passes and returns as in a function whose vector
+    registers have `vector_bits` bits, as LLVM's
+    getVectorTypeBreakdownForCallingConv() and the x86 hooks around it have
+    it: a vector that fills a register itself; a shorter one the low lanes of
+    an XMM register; one of a number of lanes that is no power of two the low
+    lanes of the next one that fills a register; a wider one its halves,
+    quarters and so on; and each lane as a scalar where there is a single
+    one, other than a `half` or `bfloat`, or where the vector of the next
+    power of two fills no register, as that of `<3 x i8>` or, without AVX, of
+    `<3 x i64>`. A mask `<N x i1>` is `promoted_mask()`, or a scalar for each
+    lane where no register holds that or N is no power of two."""
+    lanes, element = typ.num_elements, typ.element_type
+    if typ.scalable:
+        raise ValueError(f"Unsupported vector argument or result {typ}")
+    if element == LLVMIntegerType(1):
+        promoted = promoted_mask(typ)
+        if promoted is typ or _vector_bits(promoted) > vector_bits:
+            return (element,) * lanes
+        return (promoted,)
+    if not _vector_bits(typ):
         raise ValueError(
-            f"Unsupported vector argument or result {typ} of one lane: LLVM "
-            "passes the scalar (TODO.md, Calling-convention boundaries)"
+            f"Unsupported vector argument or result {typ} (TODO.md, "
+            "Calling-convention boundaries)"
         )
-    if (
-        isinstance(typ, LLVMVectorType)
-        and not typ.scalable
-        and isinstance(typ.element_type, LLVMIntegerType)
-        and typ.element_type.bits in (8, 16)
-        and typ.num_elements & (typ.num_elements - 1)
-        and typ.element_type.bits * typ.num_elements < 64
-    ):
-        raise ValueError(
-            f"Unsupported vector argument or result {typ}: LLVM passes each "
-            "lane as a scalar (TODO.md, Calling-convention boundaries)"
-        )
+    half = element in (typ_half, typ_bfloat)
+    if lanes == 1 and not half:
+        return (element,)
+    bits = _vector_bits(typ) // lanes
+    if not lanes & (lanes - 1):
+        if bits * lanes < 128:
+            return (LLVMVectorType(element, 128 // bits),)
+        parts = max(1, bits * lanes // vector_bits)
+        return (LLVMVectorType(element, lanes // parts),) * parts
+    widened = 1 << lanes.bit_length()
+    if half:
+        widened = max(widened, 8)  # Three of them take a register too.
+    if 128 <= bits * widened <= vector_bits:
+        return (LLVMVectorType(element, widened),)
+    return (element,) * lanes
 
 
 def aggregate_members(typ: LLVMType) -> tuple[LLVMType, ...]:
@@ -271,6 +250,97 @@ def aggregate_members(typ: LLVMType) -> tuple[LLVMType, ...]:
         for part in (
             (word, word) if isinstance(m, LLVMIntegerType) and m.bits > 64 else (m,)
         )
+    )
+
+
+def boundary_members(typ: LLVMType, vector_bits: int = 128) -> tuple[LLVMType, ...]:
+    """The scalars and vectors an argument or result passes as, each with a
+    place of its own: `aggregate_members()`, and of each vector among them
+    the `vector_members()`. x86/isel/boundary_values.py gives the values
+    these types."""
+    return tuple(
+        part
+        for member in aggregate_members(typ)
+        for part in (
+            vector_members(member, vector_bits)
+            if isinstance(member, LLVMVectorType)
+            else (member,)
+        )
+    )
+
+
+def piece_widths(size: int) -> Iterator[tuple[int, int]]:
+    """The offsets and widths, 8, 4, 2 or 1, of the moves that cover `size`
+    bytes once, the widest first, as LLVM splits a store of an odd width."""
+    offset = 0
+    for width in (8, 4, 2, 1):
+        while size - offset >= width:
+            yield offset, width
+            offset += width
+
+
+_FLOATING_PIECES: dict[int, LLVMType] = {
+    8: typ_double,
+    4: typ_float,
+    2: LLVMIntegerType(16),
+    1: LLVMIntegerType(8),
+}
+
+
+def _scalar_pieces(typ: LLVMType) -> tuple[tuple[int, LLVMType], ...]:
+    """`memory_pieces()` of a scalar or vector."""
+    if _float_bits(typ) == 16:
+        return ((0, LLVMIntegerType(16)),)
+    if isinstance(typ, LLVMVectorType) and typ.num_elements == 1:
+        return _scalar_pieces(typ.element_type)
+    if isinstance(typ, LLVMVectorType) and typ.element_type == LLVMIntegerType(1):
+        return _scalar_pieces(LLVMIntegerType(typ.num_elements))
+    if isinstance(typ, LLVMIntegerType):
+        return tuple(
+            (offset, LLVMIntegerType(8 * width))
+            for offset, width in piece_widths(-(-typ.bits // 8))
+        )
+    if not isinstance(typ, LLVMVectorType):
+        return ((0, typ),)
+    size = _vector_bits(typ) // 8
+    if not size:
+        raise ValueError(f"Unsupported vector in a result in memory: {typ}")
+    element = typ.element_type
+    whole = size & -16
+    rest = (
+        ((0, element),)  # One pointer lane: no float stands for it.
+        if size - whole and isinstance(element, LLVMPointerType)
+        else (
+            (offset, _FLOATING_PIECES[width])
+            for offset, width in piece_widths(size - whole)
+        )
+    )
+    return (
+        *(
+            (offset, LLVMVectorType(element, 16 * typ.num_elements // size))
+            for offset in range(0, whole, 16)
+        ),
+        *((whole + offset, piece) for offset, piece in rest),
+    )
+
+
+def memory_pieces(
+    typ: LLVMType, layout: DataLayout
+) -> tuple[tuple[int, LLVMType], ...]:
+    """The offset and type of each store that writes a result returned in
+    memory, as LLVM stores each member with the bytes of its type and no
+    more: an integer zero-extended to whole bytes, in pieces where its width
+    is no power of two, `half` as its bits, a vector 16 bytes at a time and
+    the rest as `double`, `float` and integers. An integer wider than 128 bits
+    has the i64 parts `aggregate_members()` passes it in."""
+    if isinstance(typ, LLVMIntegerType) and typ.bits > 128:
+        return tuple(
+            (8 * index, member) for index, member in enumerate(aggregate_members(typ))
+        )
+    return tuple(
+        (leaf.offset + offset, piece)
+        for leaf in leaves(typ, layout)
+        for offset, piece in _scalar_pieces(leaf.typ)
     )
 
 
@@ -384,45 +454,50 @@ def _return_candidates(typ: LLVMType, convention: int) -> Sequence[Register]:
         return FP_RETURN_REGS[:3]
     if _sse_vector(typ):
         return FP_RETURN_REGS
+    if wide := _wide_vector(typ):
+        return wide[: len(FP_RETURN_REGS)]
     if isinstance(typ, (LLVMIntegerType, LLVMPointerType)):
         return GR_RETURN_REGS
     raise Exception(f"TODO: return type {typ}")
 
 
 def _return_registers(
-    return_types: Sequence[LLVMType], vector_bits: int = 128, convention: int = C
+    typ: LLVMType, vector_bits: int = 128, convention: int = C
 ) -> list[Register] | None:
-    """The registers of RetCC_X86_64_C for the members of a result, or None
-    when they do not fit and the result goes to memory instead. Each member
-    takes the first register left for its type: RAX, RDX and RCX for
-    integers, XMM0 and XMM1 for float and double, then ST0 and ST1, and XMM0
-    to XMM2 for half and bfloat, to XMM3 for a vector of up to 128 bits.
+    """The registers of RetCC_X86_64_C for the `boundary_members()` of a
+    result, or None when they do not fit and the result goes to memory
+    instead. Each member takes the first register left for its type: RAX, RDX
+    and RCX for integers, XMM0 and XMM1 for float and double, then ST0 and
+    ST1, XMM0 to XMM2 for half and bfloat, and to XMM3 for a vector, or the
+    YMM or ZMM register around one of them for one of 256 or 512 bits.
     fastcc also returns a float or double in XMM2.
-    Explicit bridges drain or populate the x87 stack at those boundaries.
-    A vector of 256 bits returns in YMM0, with AVX, one of 512 in ZMM0,
-    with 512-bit vectors."""
-    return_types = [promoted_mask(typ) for typ in return_types]
-    for typ in return_types:
-        check_boundary_lanes(typ)
-    if len(return_types) == 1 and (wide := _wide_vector(return_types[0], vector_bits)):
-        return [wide[0]]
+    Explicit bridges drain or populate the x87 stack at those boundaries."""
+    return_types = () if typ is llvm_typ_void else boundary_members(typ, vector_bits)
     taken: set[Register] = set()
     return_values: list[Register] = []
-    for typ in return_types:
-        pair = isinstance(typ, LLVMIntegerType) and 64 < typ.bits <= 128
+    for member in return_types:
+        pair = isinstance(member, LLVMIntegerType) and 64 < member.bits <= 128
         for _ in range(2 if pair else 1):
-            register = _first_free(_return_candidates(typ, convention), taken)
+            register = _first_free(_return_candidates(member, convention), taken)
             if register is None:
                 return None
             return_values.append(register)
     return return_values
 
 
+def returns_in_memory(typ: LLVMType, vector_bits: int, convention: int) -> bool:
+    """Whether a result of `typ` finds no registers: LLVM returns it through a
+    hidden pointer then."""
+    return _return_registers(typ, vector_bits, convention) is None
+
+
 def _first_free(registers: Sequence[Register], taken: set[Register]) -> Register | None:
-    """The first of `registers` no earlier argument took, which it takes,
-    as CCAssignToReg allocates."""
+    """The first of `registers` no earlier argument took, nor a part of it,
+    which it takes, as CCAssignToReg allocates."""
     for register in registers:
-        if register not in taken:
+        if register not in taken and not any(
+            register.register_units & other.register_units for other in taken
+        ):
             taken.add(register)
             return register
     return None
@@ -498,18 +573,10 @@ def decide_calling_conv(
     stack_offset = 0
 
     llvm_return_type = llvm_function_type.return_type
-    if isinstance(llvm_return_type, (LLVMStructType, LLVMArrayType)) or (
-        isinstance(llvm_return_type, LLVMIntegerType) and llvm_return_type.bits > 128
-    ):
-        # A struct or array of scalars returns member by member, as LLVM's
-        # RetCC_X86_64_C does: integers and pointers in RAX, RDX and RCX,
-        # float and double in XMM0 and XMM1. C's `_Complex double` is one.
-        return_types: Sequence[LLVMType] = aggregate_members(llvm_return_type)
-    elif llvm_return_type is llvm_typ_void:
-        return_types = ()
-    else:
-        return_types = (llvm_return_type,)
-    registers = _return_registers(return_types, vector_bits, convention)
+    # A struct or array of scalars returns member by member, as LLVM's
+    # RetCC_X86_64_C does: integers and pointers in RAX, RDX and RCX,
+    # float and double in XMM0 and XMM1. C's `_Complex double` is one.
+    registers = _return_registers(llvm_return_type, vector_bits, convention)
     # Ordinary ST live ranges never cross calls: explicit bridges populate
     # returns or drain call results. Only result-bearing calls expose the
     # x87 bank in MIR, including its unused physical stack registers.
@@ -552,17 +619,13 @@ def decide_calling_conv(
             # The next argument's 8-byte slot comes after it.
             stack_offset = (stack_offset + memory.size + 7) & -8
             continue
-        # Vector legalization gives a mask this type
-        # (`_promote_boundary_vectors()` in x86/isel/vector_legalize.py).
-        parameter_type = promoted_mask(parameter_type)
-        for llvm_parameter_type in aggregate_members(parameter_type):
+        for llvm_parameter_type in boundary_members(parameter_type, vector_bits):
             if llvm_parameter_type is typ_x86_fp80:
                 stack_offset = (stack_offset + 15) & -16
                 argument_locations.append(StackBlock(stack_offset, 16, 16))
                 stack_offset += 16
                 continue
-            check_boundary_lanes(llvm_parameter_type)
-            wide = _wide_vector(llvm_parameter_type, vector_bits)
+            wide = _wide_vector(llvm_parameter_type)
             if wide and llvm_function_type.variable_arguments:
                 raise ValueError(
                     "Unsupported vector argument of 32 bytes or more of a "
@@ -576,14 +639,6 @@ def decide_calling_conv(
                             "Unsupported vector argument of 32 bytes or more on "
                             "the stack: it needs an area aligned to its size"
                         )
-                    if (
-                        isinstance(llvm_parameter_type, LLVMVectorType)
-                        and llvm_parameter_type.num_elements == 1
-                    ):
-                        # One floating-point lane, passed as the scalar.
-                        argument_locations.append(stack_offset)
-                        stack_offset += 8
-                        continue
                     stack_offset = (stack_offset + 15) & -16
                     argument_locations.append(StackBlock(stack_offset, 16, 16))
                     stack_offset += 16

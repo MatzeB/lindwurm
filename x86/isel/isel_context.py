@@ -66,9 +66,9 @@ class X86ISel(ISelContext):
     # (`CallingConvention.return_pointer`).
     return_pointer: Value | None = field(default=None, repr=False)
     # The frame slot an invoke's result too large for the registers comes
-    # back in, loaded at the start of its normal destination
-    # (`_isel_eh.select_invoke()`).
-    invoke_result_slots: dict[Operation, StackObject] = field(
+    # back in, or a pointer into it, loaded at the start of its normal
+    # destination (`_isel_eh.select_invoke()`).
+    invoke_result_slots: dict[Operation, StackObject | Value] = field(
         default_factory=dict, repr=False
     )
     # A state argument whose readers are to read another state instead, but

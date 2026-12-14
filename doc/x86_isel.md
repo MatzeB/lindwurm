@@ -2961,37 +2961,43 @@ this hook.
   more than four floating-point ones, goes to memory, as LLVM demotes it to
   a hidden `sret` argument (`CallingConvention.return_pointer`): the caller
   passes a frame slot in `rdi`, in front of the arguments, and loads the
-  members back after the call; the callee stores them, poison ones left
-  out, and returns the pointer in `rax`. Calls returning in memory are not
-  made tail calls or invokes. Third and fourth float or double members,
-  and extended members, use x87's `st0` and `st1`, with explicit bridges to
-  the internal representation. Members that
-  are aggregates themselves, or `i128`, are not supported. A vector of up to 16 bytes of floats, doubles or whole-byte
-  integers is SysV's SSE class: one XMM register, the next floating-point
-  one, as argument and as result (`<2 x float>` in the low half), and past
-  `xmm7` a 16-byte stack slot of that alignment. With AVX a vector of 17 to
-  32 bytes takes a YMM register the same way, and returns in YMM0, and one
-  of 33 to 64 bytes a ZMM register where LLVM makes 512-bit vectors legal
-  (`zmm_registers()`). As in
-  LLVM the function's own features decide, whatever the other side's are:
-  a caller without AVX passes such a vector in XMM halves, and an AVX
-  callee expects it in a YMM register, which llc does not reconcile
-  either. Here, the halves of a vector wider than the registers and
-  a vector of 32 bytes or more on the stack, which needs an area aligned to
-  its size, are rejected. A mask `<N x i1>` of 2 to 64 lanes passes and
-  returns as the vector of lanes that fill an XMM register, bytes at least
-  (`promoted_mask()`), of whose lanes only the lowest bit counts; the
-  boundary converts it before vector legalization
-  (`_promote_boundary_vectors()` in x86/isel/vector_legalize.py): what a
-  function returns on the edges into its exit block, the result of an
-  invoke past its normal edge. A vector of up to 128 bits that is none of
-  32, 64 or 128, as `<2 x i8>` or `<3 x float>`, crosses there as the low
-  lanes of a whole register. LLVM passes the lanes of `<3 x i16>` and of
-  three, five, six or seven bytes one by one instead, in integer registers;
-  those are refused. On the stack a vector of one `float` or `double` lane
-  has the 8-byte slot of the scalar. Its 64
-  lanes need AVX-512BW, without which LLVM passes 64 scalars. A call
-  clobbers caller-saved
+  members back after the call, or at the start of an invoke's normal
+  destination; the callee stores them, poison ones left out, and returns the
+  pointer in `rax`. Calls returning in memory are not made tail calls. Third
+  and fourth float or double members, and extended members, use x87's `st0`
+  and `st1`, with explicit bridges to the internal representation.
+- **Vectors at a boundary** are SysV's SSE class: one of 16 bytes of floats,
+  doubles, pointers or whole-byte integers takes the next XMM register as
+  argument and as result, and past `xmm7` a 16-byte stack slot of that
+  alignment; one of 32 bytes a YMM register with AVX, one of 64 bytes a ZMM
+  register where LLVM makes 512-bit vectors legal (`zmm_registers()`). Every
+  other one crosses in another form, alone or as the member of a struct, as
+  llc takes it apart (`vector_members()`): `<2 x i8>` and `<3 x float>` as
+  the low lanes of a whole register, a mask `<N x i1>` as the vector of lanes
+  that fill one, bytes at least, of which only the lowest bit counts
+  (`promoted_mask()`), one wider than the registers as its halves or
+  quarters, and each lane as a scalar where there is a single one or no
+  register holds the next power of two, as of `<3 x i8>`, `<1 x i64>` or,
+  without AVX, `<3 x i64>`. As in LLVM the function's own features decide,
+  whatever the other side's are: a caller without AVX passes 32 bytes in XMM
+  halves, and an AVX callee expects them in a YMM register, which llc does
+  not reconcile either.
+  `legalize_boundary_values()` (x86/isel/boundary_values.py) gives the values
+  these types before `split_aggregates()`: what a function returns on the
+  edges into its exit block, the result of an invoke past its normal edge. A
+  result that goes straight from a call to the return keeps its form, so that
+  the call can be a tail call. Refused are a vector of 32 bytes or more on
+  the stack, which needs an area aligned to its size, and as an argument of a
+  variadic function, where LLVM puts it there too; lanes of odd widths; and
+  `<64 x i1>` with 512-bit vectors but without AVX-512BW.
+- **Results in memory** have the bytes a store of each member writes, no
+  more (`memory_pieces()`): a member may be the last thing in the caller's
+  memory. `i1` and `i24` are zero-extended to whole bytes, the latter stored
+  as two bytes and one, `half` is an i16, and a vector goes 16 bytes at a
+  time with the rest as `double`, `float` and integers. Where such a type is
+  aligned to more than 16 bytes, the slot has room to align the pointer
+  (`_allocate_result()`): llc's callees store with aligned moves.
+- **Clobbers**: a call clobbers caller-saved
   general-purpose registers, EFLAGS and all XMM registers; callee-saved
   registers are preserved.
 - **Calling conventions** (`convention_rules()` in
@@ -3298,7 +3304,8 @@ this hook.
 
 `x86/isel/call_rewrites.py` supplies two preparation stages using the generic
 call snapshot runner. `x86_rewrite_libcalls` selects scalar math libcalls then
-memcmp; `duplicate_returns_for_tail_calls` and `split_aggregates` run next;
+memcmp; `duplicate_returns_for_tail_calls`, `legalize_boundary_values` and
+`split_aggregates` run next;
 `x86_rewrite_memory_calls` selects ordinary/inline memory intrinsics then
 masked accesses. This order preserves cold sqrt tail calls and duplicates
 returns while tail memory calls are still present. Each registry binds

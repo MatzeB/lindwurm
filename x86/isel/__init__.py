@@ -116,14 +116,12 @@ from llvm_ir.instructions import (
 )
 from llvm_ir.instructions import Predicate as LLVMPredicate
 from llvm_ir.target import ObjectFormat
-from llvm_ir.types import ArrayType as LLVMArrayType
 from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import IntegerType as LLVMIntegerType
 from llvm_ir.types import PointerType as LLVMPointerType
-from llvm_ir.types import StructType as LLVMStructType
 from llvm_ir.types import Type as LLVMType
 from llvm_ir.types import VectorType as LLVMVectorType
-from llvm_ir.types import typ_double, typ_float, typ_x86_fp80
+from llvm_ir.types import typ_double, typ_float, typ_fp128, typ_x86_fp80
 from llvm_ir.types import typ_void as llvm_typ_void
 from mir.arbitrary import (
     ARBITRARY,
@@ -215,9 +213,9 @@ from ..calling_convention import (
     FP_PARAMETER_REGS,
     GR_PARAMETER_REGS,
     VECTOR_PARAMETER_REGS,
-    aggregate_members,
     decide_calling_conv,
     memory_arguments,
+    memory_pieces,
     nest_index,
     sret_index,
 )
@@ -1414,63 +1412,39 @@ def _stack_address(slot: StackObject, offset: int = 0) -> ConstantAddress:
     )
 
 
-def _stack_pointer(ctx: X86ISel, slot: StackObject) -> Value:
+def _stack_pointer(ctx: X86ISel, slot: StackObject, offset: int = 0) -> Value:
     operation = new_mi_operation(I_LEA64r, ctx.entry)
-    add_address_op(operation, I_LEA64r.OP_src, _stack_address(slot), None, None, 0)
+    address = _stack_address(slot, offset)
+    add_address_op(operation, I_LEA64r.OP_src, address, None, None, 0)
     return add_reg_res(operation, I_LEA64r.RES_dst)
 
 
-def _memory_result_members(ctx: X86ISel, typ: LLVMType) -> list[tuple[int, LLVMType]]:
-    """The offset and type of each member of a result returned in memory."""
-    if isinstance(typ, LLVMStructType):
-        members: Sequence[LLVMType] = typ.contained_types
-        offsets = ctx.data_layout.struct_layout(typ).field_offsets
-    elif isinstance(typ, LLVMArrayType):
-        members = (typ.element_type,) * typ.num_elements
-        size = ctx.data_layout.alloc_size(typ.element_type)
-        offsets = tuple(index * size for index in range(len(members)))
-    else:
-        # A wide integer passes as the i64 parts of its store size.
-        members = aggregate_members(typ)
-        return [(8 * index, member) for index, member in enumerate(members)]
-    return [
-        (offset + inner, leaf)
-        for offset, member in zip(offsets, members, strict=True)
-        for inner, leaf in (
-            _memory_result_members(ctx, member)
-            if isinstance(member, (LLVMStructType, LLVMArrayType))
-            else ((0, LLVMIntegerType(64)), (8, LLVMIntegerType(64)))
-            if isinstance(member, LLVMIntegerType) and member.bits == 128
-            else ((0, member),)
-        )
-    ]
-
-
 def _member_moves(typ: LLVMType) -> tuple[MIOperationName, MIOperationName]:
-    """The load and the store of a member of a result in memory."""
+    """The load and the store of a piece of a result in memory
+    (`memory_pieces()`)."""
     if typ is typ_float:
         return I_MOVSSrm, I_MOVSSmr
     if typ is typ_double:
         return I_MOVSDrm, I_MOVSDmr
     if typ is typ_x86_fp80:
         return _isel_fp80.opcodes.LOAD80, _isel_fp80.opcodes.STORE80
-    if isinstance(typ, LLVMVectorType):
+    if isinstance(typ, LLVMVectorType) or typ is typ_fp128:
         return I_MOVUPSrm, I_MOVUPSmr
     bits = (
         64
         if isinstance(typ, LLVMPointerType)
         else typ.bits
         if isinstance(typ, LLVMIntegerType)
-        else None  # half and bfloat, which have no plain store below SSE4.1
+        else 0
     )
     moves = {
         8: (I_MOVZX32rm8, I_MOV8mr),
         16: (I_MOVZX32rm16, I_MOV16mr),
         32: (I_MOV32rm, I_MOV32mr),
         64: (I_MOV64rm, I_MOV64mr),
-    }.get(bits or 0)
+    }.get(bits)
     if moves is None:
-        raise ValueError(f"Unsupported member of a result in memory: {typ}")
+        raise ValueError(f"Unsupported piece of a result in memory: {typ}")
     return moves
 
 
@@ -2534,13 +2508,8 @@ def _isel_call(
         if tail:
             raise ValueError("A tail call returning in memory")
         return_type = g.call_properties(llvm_call).function_type.return_type
-        result_slot = StackObject(
-            ctx.data_layout.alloc_size(return_type),
-            ctx.data_layout.abi_alignment(return_type),
-        )
-        arguments.append(
-            (_stack_pointer(ctx, result_slot), None, LLVMPointerType(0), None)
-        )
+        result_slot, result_pointer = _allocate_result(ctx, return_type)
+        arguments.append((result_pointer, None, LLVMPointerType(0), None))
     constraints = operand_constraints(llvm_call)
     for index, argument in enumerate(g.call_arguments(llvm_call), start=1):
         members = _isel_eh.abi_parts(g.value_type(argument))
@@ -2705,9 +2674,8 @@ def _isel_call(
     if invoke:
         # Normal destination, then landing pad: the generic invoke's order.
         copy_successor_probabilities(g.value_block(llvm_call), block)
-    returned_types = _isel_eh.abi_parts(llvm_function_type.return_type) or (
-        llvm_function_type.return_type,
-    )
+    result_type = _isel_eh.call_result_type(llvm_call)
+    returned_types = _isel_eh.abi_parts(result_type) or (result_type,)
     x87_results = tuple(
         (
             i,
@@ -2839,15 +2807,12 @@ def _isel_call(
     results = tuple(
         add_reg_res_direct(operation, constraint) for constraint in result_constraints
     )
-    if (
-        _isel_eh.scalar_parts(g.call_properties(llvm_call).function_type.return_type)
-        is not None
-    ):
+    if _isel_eh.scalar_parts(result_type) is not None:
         # One value per member; an invoke passes them on along its normal
         # edge (`x86/isel/_isel_eh.py`).
         ctx.aggregate_parts[g.result_value(llvm_call)] = _isel_eh.from_abi_parts(
             ctx,
-            g.call_properties(llvm_call).function_type.return_type,
+            result_type,
             results if result_slot is None else parts,
             isel_parent(ctx, llvm_call),
         )
@@ -2861,22 +2826,41 @@ def _isel_call(
     return result_state, result_value
 
 
+def _allocate_result(ctx: X86ISel, typ: LLVMType) -> tuple[StackObject | Value, Value]:
+    """Memory in the frame for a result of `typ`, as the base of accesses
+    and as a pointer. LLVM's callees store a vector of 32 or 64 bytes as
+    aligned as its type is: where that is more than the frame, the pointer is
+    the aligned address in a slot with room for the difference."""
+    size, align = ctx.data_layout.alloc_size(typ), ctx.data_layout.abi_alignment(typ)
+    if align <= STACK_ALIGNMENT:
+        slot = StackObject(size, align)
+        return slot, _stack_pointer(ctx, slot)
+    room = align - STACK_ALIGNMENT
+    slot = StackObject(size + room, STACK_ALIGNMENT)
+    op = I_AND64ri32
+    aligned = new_mi_operation(op, ctx.entry, op.properties_type(src2=-align))
+    add_reg_op(aligned, op.OP_src1, _stack_pointer(ctx, slot, room))
+    pointer = add_reg_res(aligned, op.RES_dst)
+    add_reg_res(aligned, op.RES_EFLAGS)
+    return pointer, pointer
+
+
 def load_memory_result(
     ctx: X86ISel,
     llvm_call: Operation,
-    slot: StackObject,
+    slot: StackObject | Value,
     state: Value,
     block: Block | None = None,
 ) -> tuple[tuple[Value, ...], Value]:
-    """The members of the result of `llvm_call` that came back in the frame
-    slot `slot`, loaded in `block`, by default the call's, from `state` on;
-    and the state behind the loads."""
+    """The pieces of the result of `llvm_call` that came back in the frame
+    slot `slot` (`_allocate_result()`), loaded in `block`, by default the
+    call's, from `state` on; and the state behind the loads."""
     access = _MemoryAccess(ctx, llvm_call, block=block)
     access.state = state
     parts = tuple(
         access.load(_member_moves(member)[0], slot, offset)
-        for offset, member in _memory_result_members(
-            ctx, g.call_properties(llvm_call).function_type.return_type
+        for offset, member in memory_pieces(
+            g.call_properties(llvm_call).function_type.return_type, ctx.data_layout
         )
     )
     assert access.state is not None
@@ -4609,9 +4593,7 @@ def _isel_return(ctx: X86ISel, llvm_return: Operation) -> None:
         # operation's own result on its successor edge is an output use,
         # not a register that must be available before the instruction.
         if ctx.return_values:
-            members = _isel_eh.abi_parts(
-                g.call_properties(call).function_type.return_type
-            )
+            members = _isel_eh.abi_parts(_isel_eh.call_result_type(call))
             if members is not None:
                 returned: tuple[Value, ...] = ctx.aggregate_parts[g.result_value(call)][
                     : len(members)
@@ -4652,8 +4634,11 @@ def _isel_return(ctx: X86ISel, llvm_return: Operation) -> None:
         (source_value,) = [
             operand.value for operand in g.value_block(llvm_return).outs[0].operands[1:]
         ]
+        return_type = cast(
+            LLVMFunctionType, g.function_declaration(ctx.source).value_type
+        ).return_type
         for (offset, member), value in zip(
-            _memory_result_members(ctx, g.value_type(source_value)),
+            memory_pieces(return_type, ctx.data_layout),
             returned,
             strict=True,
         ):
@@ -4674,9 +4659,9 @@ def _isel_return(ctx: X86ISel, llvm_return: Operation) -> None:
         for register in ctx.calling_convention.return_values
     )
     if bridged:
-        returned_type = cast(
-            LLVMFunctionType, g.function_declaration(ctx.source).value_type
-        ).return_type
+        returned_type = g.value_type(
+            g.value_block(llvm_return).outs[0].operands[1].value
+        )
         returned_types = _isel_eh.scalar_parts(returned_type) or (returned_type,)
         state, converted = _isel_fp80.bridge_abi(
             ctx,

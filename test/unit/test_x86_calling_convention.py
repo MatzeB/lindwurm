@@ -34,8 +34,10 @@ from llvm_ir.types import (
 from x86.calling_convention import (
     ByvalArgument,
     aggregate_members,
+    boundary_members,
     decide_calling_conv,
     memory_arguments,
+    memory_pieces,
 )
 from x86.gen.registers import (
     R_R8,
@@ -262,9 +264,6 @@ def test_vectors_past_the_eighth_register_take_16_byte_slots() -> None:
 @pytest.mark.parametrize(
     ("types", "vector_bits", "message"),
     [
-        ((v4i64,), 128, "without AVX"),
-        ((v8i64,), 256, "without 512-bit"),
-        ((VectorType(i64, 16),), 512, "wider than a ZMM register"),
         ((v4i64,) * 9, 256, "aligned to its size"),
         ((v8i64,) * 9, 512, "aligned to its size"),
     ],
@@ -272,9 +271,8 @@ def test_vectors_past_the_eighth_register_take_16_byte_slots() -> None:
 def test_unsupported_wide_vector_boundaries_are_rejected(
     types: tuple[VectorType, ...], vector_bits: int, message: str
 ) -> None:
-    """Without AVX LLVM passes a vector of 256 bits in XMM halves, a wider
-    one than the registers in those it fills, and one past the eighth
-    register in a slot aligned to its size: none of these yet."""
+    """LLVM passes one past the eighth register in a slot aligned to its
+    size."""
     with pytest.raises(ValueError, match=message):
         decide_calling_conv(
             FunctionType(typ_void, types, False), for_call=True, vector_bits=vector_bits
@@ -403,16 +401,87 @@ def test_variadic_functions_refuse_wide_vectors(for_call: bool) -> None:
     )
 
 
-@pytest.mark.parametrize("lane", [i64, ptr])
-def test_vectors_of_one_integer_lane_are_refused(lane: Type) -> None:
-    """LLVM passes and returns the scalar, in an integer register."""
-    one = VectorType(lane, 1)
-    for function_type in (
-        FunctionType(typ_void, (one,), False),
-        FunctionType(one, (), False),
-    ):
-        with pytest.raises(ValueError, match="of one lane"):
-            decide_calling_conv(function_type, for_call=False)
+@pytest.mark.parametrize(
+    ("typ", "narrow", "avx", "wide"),
+    [
+        (VectorType(i64, 1), "i64", "i64", "i64"),
+        (VectorType(ptr, 1), "ptr", "ptr", "ptr"),
+        (VectorType(typ_float, 2), "4xfloat", "4xfloat", "4xfloat"),
+        (VectorType(typ_float, 3), "4xfloat", "4xfloat", "4xfloat"),
+        (VectorType(IntegerType(8), 2), "16xi8", "16xi8", "16xi8"),
+        (VectorType(IntegerType(8), 3), "i8 " * 3, "i8 " * 3, "i8 " * 3),
+        (VectorType(IntegerType(16), 3), "i16 " * 3, "i16 " * 3, "i16 " * 3),
+        (VectorType(IntegerType(16), 6), "8xi16", "8xi16", "8xi16"),
+        (VectorType(typ_half, 1), "8xhalf", "8xhalf", "8xhalf"),
+        (VectorType(typ_half, 3), "8xhalf", "8xhalf", "8xhalf"),
+        (VectorType(i64, 3), "i64 " * 3, "4xi64", "4xi64"),
+        (VectorType(typ_float, 8), "4xfloat " * 2, "8xfloat", "8xfloat"),
+        (VectorType(typ_float, 12), "float " * 12, "float " * 12, "16xfloat"),
+        (VectorType(typ_float, 16), "4xfloat " * 4, "8xfloat " * 2, "16xfloat"),
+        (VectorType(typ_float, 32), "4xfloat " * 8, "8xfloat " * 4, "16xfloat " * 2),
+        (VectorType(IntegerType(1), 1), "i1", "i1", "i1"),
+        (VectorType(IntegerType(1), 3), "i1 " * 3, "i1 " * 3, "i1 " * 3),
+        (VectorType(IntegerType(1), 4), "4xi32", "4xi32", "4xi32"),
+        (VectorType(IntegerType(1), 32), "i1 " * 32, "32xi8", "32xi8"),
+    ],
+)
+def test_vectors_pass_as_llc_takes_them_apart(
+    typ: VectorType, narrow: str, avx: str, wide: str
+) -> None:
+    """As llc 23.1 -mcpu=x86-64, x86-64-v3 and x86-64-v4 pass and return each,
+    alone and as the member of a struct."""
+    for bits, expected in ((128, narrow), (256, avx), (512, wide)):
+        for whole in (typ, StructType((typ,))):
+            members = boundary_members(whole, bits)
+            assert " ".join(map(_short, members)) == expected.strip()
+
+
+def _short(typ: Type) -> str:
+    if isinstance(typ, VectorType):
+        return f"{typ.num_elements}x{_short(typ.element_type)}"
+    if isinstance(typ, IntegerType):
+        return f"i{typ.bits}"
+    names = {typ_half: "half", typ_float: "float", typ_double: "double", ptr: "ptr"}
+    return names[typ]
+
+
+def test_vectors_of_odd_lanes_are_refused() -> None:
+    with pytest.raises(ValueError, match="Unsupported vector"):
+        boundary_members(VectorType(IntegerType(7), 4))
+
+
+def test_results_in_memory_have_the_bytes_of_their_members() -> None:
+    typ = StructType(
+        (
+            typ_half,
+            IntegerType(24),
+            IntegerType(1),
+            IntegerType(96),
+            VectorType(typ_float, 2),
+            VectorType(typ_float, 7),
+            VectorType(IntegerType(8), 3),
+            VectorType(IntegerType(1), 4),
+            VectorType(ptr, 3),
+        )
+    )
+    layout = DataLayout("e-m:e-i64:64-i128:128-f80:128-n8:16:32:64-S128")
+    assert [(at, _short(piece)) for at, piece in memory_pieces(typ, layout)] == [
+        (0, "i16"),
+        (4, "i16"),
+        (6, "i8"),
+        (8, "i8"),
+        (16, "i64"),
+        (24, "i32"),
+        (32, "double"),
+        (64, "4xfloat"),
+        (80, "double"),
+        (88, "float"),
+        (96, "i16"),
+        (98, "i8"),
+        (100, "i8"),
+        (128, "2xptr"),
+        (144, "ptr"),
+    ]
 
 
 def test_preserve_none_saves_rbp_alone() -> None:

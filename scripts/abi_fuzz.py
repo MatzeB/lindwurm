@@ -309,13 +309,30 @@ def narrow_type(rng: random.Random) -> Type:
 
 def member_type(rng: random.Random) -> Type:
     """Mostly a struct of up to five members that compete for the same few
-    registers: small integers, floating-point values or short vectors."""
+    registers: small integers, floating-point values, vectors, or members of
+    which each crosses in another form."""
     if rng.random() < 0.25:
         return rng.choice(COMMON_SCALARS)
     small = [integer(n) for n in (1, 8, 8, 16, 32, 64)]
     floating = [FLOAT, FLOAT, DOUBLE, DOUBLE, HALF, BFLOAT]
     vectors = [vector(128 // element.bits, element) for element in COMMON_ELEMENTS]
-    pools = (small, floating, [*floating, *vectors], [*small, *floating, POINTER, FP80])
+    # Members no register holds as they are, and scalars beside them.
+    awkward = [
+        *(
+            vector(rng.choice((1, 2, 2, 3, 3, 4, 5, 6, 7, 8, 12, 16)), element)
+            for element in (*COMMON_ELEMENTS, *ODD_ELEMENTS[:-1])
+        ),
+        *rng.sample(ODD_SCALARS, 4),
+        *rng.sample(COMMON_SCALARS, 2),
+    ]
+    pools = (
+        small,
+        floating,
+        [*floating, *vectors],
+        [*small, *floating, POINTER, FP80],
+        awkward,
+        awkward,
+    )
     pool = rng.choice(pools)
     members = [rng.choice(pool) for _ in range(rng.randint(1, 5))]
     if rng.random() < 0.15:

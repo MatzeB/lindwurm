@@ -13,7 +13,7 @@ from math import prod
 from typing import cast
 
 from graph.disjoint_sets import DisjointSets
-from ir.ir import Block, Operand, Operation, OpOperand, Value
+from ir.ir import Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -22,7 +22,6 @@ from isel.calls import build_call, build_call_properties
 from isel.divisibility import vector_divisibility_rule
 from isel.extracted_lanes import R_LOAD_WORD_FOR_LANES
 from isel.generic_build import (
-    build,
     build_constant,
     build_iconst,
     build_poison,
@@ -32,7 +31,6 @@ from isel.generic_build import (
 from isel.generic_ext_ops import I_Gather, I_Scatter
 from isel.generic_ops import (
     BinOpProperties,
-    BranchProperties,
     BuiltinCallProperties,
     CastProperties,
     CompareProperties,
@@ -90,11 +88,9 @@ from llvm_ir.types import (
     typ_float,
     typ_i1,
 )
-from mir.critical_edges import split_edge
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import type_state
-from x86.calling_convention import check_boundary_lanes, promoted_mask
 from x86.gen.features import X86Feature
 from x86.instruction_lists import ROUNDING_IMMEDIATES
 from x86.isel._isel_gather import gather_wide_index, gather_zmm_legal
@@ -1804,13 +1800,15 @@ _ABI_CALLS = (ops.I_Call, ops.I_InlineAsmCall, ops.I_Invoke)
 def _abi_boundary(operation: Operation) -> bool:
     """A call of a function that is no intrinsic, which passes its vectors
     as the calling convention says, or inline assembly, which takes each
-    in one register; or a part of such a call's struct result, which
-    arrives in the register of its own."""
+    in one register; or a member of a struct such a call or the function
+    returns or takes, which has a register of its own."""
+    if operation.name is ops.I_InsertValue:
+        return True
     if operation.name is ops.I_ExtractValue:
         source = g.data_inputs(operation)[0]
         while g.matches(source, ops.I_ExtractValue):
             (source,) = g.data_inputs(g.operation(source))
-        return g.matches(source, *_ABI_CALLS)
+        return isinstance(source.owner, Block) or g.matches(source, *_ABI_CALLS)
     return operation.name in _ABI_CALLS
 
 
@@ -2766,16 +2764,12 @@ def legalize_x86_vectors(
     stores the target keeps, read them so (`extend_mask_arguments()`,
     `lower_masked_memory_masks()`)."""
     ctx = RewriteContext(function)
-    expanded = _promote_boundary_vectors(function, policy)
     # `half` and `bfloat` as their bits, before the check meets vectors of
     # them; a comparison's extensions convert in a later scan.
-    expanded = (
-        apply_rewrites(
-            rewrites_of(*half_promotion_rules(x86_half_conversions(policy.features))),
-            ctx,
-            fixpoint=True,
-        )
-        or expanded
+    expanded = apply_rewrites(
+        rewrites_of(*half_promotion_rules(x86_half_conversions(policy.features))),
+        ctx,
+        fixpoint=True,
     )
     require_vector_features(function, policy)
     require_compress_expand(function, policy)
@@ -2842,139 +2836,6 @@ def legalize_x86_vectors(
         legalize_vectors(function, vectors, parallel_loads=parallel_loads) or changed
     )
     return _run_rules(ctx, R_JOIN_MOVMSK_PAIRS) or changed or expanded
-
-
-def _boundary_type(value: Value, policy: X86Policy) -> VectorType | None:
-    """The vector `value` crosses a function boundary in if it is not its
-    own: a mask `<N x i1>` as `promoted_mask()`, of which 64 lanes do only
-    with AVX-512BW, without which LLVM passes 64 scalars; a vector of up to
-    128 bits that no register holds as it is, as `<2 x i8>` or `<3 x float>`,
-    as the low lanes of one that fills an XMM register, as LLVM widens it."""
-    if value.type is type_state:
-        return None
-    typ = g.value_type(value)
-    promoted = promoted_mask(typ)
-    if promoted is typ:
-        if (
-            not isinstance(typ, VectorType)
-            or typ.element_type == typ_i1
-            or lane_only(typ)
-        ):
-            return None
-        bits = element_bits(typ)
-        if bits * typ.num_elements > 128 or _legal_bits(bits * typ.num_elements):
-            return None
-        if typ.num_elements == 1:
-            return None  # Refused: LLVM passes one lane as its scalar.
-        # A call is planned by the types of its operands, widened by then.
-        check_boundary_lanes(typ)
-        return VectorType(typ.element_type, 128 // bits)
-    assert isinstance(promoted, VectorType)
-    if promoted.num_elements == 64 and not (
-        X86Feature.FeatureBWI in policy.features and zmm_registers(policy)
-    ):
-        raise ValueError(
-            "Unsupported argument or result type <64 x i1>: without avx512bw "
-            "it takes 64 scalars"
-        )
-    return promoted
-
-
-def _low_lanes(block: Block, value: Value, lanes: int, count: int) -> Value:
-    """The low `lanes` lanes of `value` in a vector of `count`."""
-    typ = g.value_type(value)
-    assert isinstance(typ, VectorType)
-    function = function_of(block)
-    i32 = IntegerType(32)
-    return build_value(
-        block,
-        ops.I_ShuffleVector,
-        VectorType(typ.element_type, count),
-        (
-            value,
-            build_poison(function, typ),
-            build_constant(
-                function,
-                ConstantVector(
-                    VectorType(i32, count),
-                    [
-                        ConstantInt(i32, i) if i < lanes else PoisonValue(i32)
-                        for i in range(count)
-                    ],
-                ),
-            ),
-        ),
-        MIOperationProperties(),
-    )
-
-
-def _send_vector(block: Block, value: Value, boundary: VectorType) -> Value:
-    """`value` as the vector it crosses a boundary in."""
-    typ = g.value_type(value)
-    assert isinstance(typ, VectorType)
-    if typ.element_type == typ_i1:
-        return build_value(block, ops.I_SExt, boundary, (value,), CastProperties())
-    return _low_lanes(block, value, typ.num_elements, boundary.num_elements)
-
-
-def _receive_vector(block: Block, value: Value, boundary: VectorType) -> None:
-    """Retype `value`, an argument or the result of a call in `block`, to the
-    vector it arrives in, of which its users read the low lanes, and of a
-    mask the lowest bits."""
-    typ = g.value_type(value)
-    assert isinstance(typ, VectorType)
-    uses = list(value.uses)
-    value.type = LLVMValueType(boundary)
-    if typ.element_type == typ_i1:
-        own = build_value(block, ops.I_Trunc, typ, (value,), CastProperties())
-    else:
-        own = _low_lanes(block, value, typ.num_elements, typ.num_elements)
-    for use in uses:
-        use.set(own)
-
-
-def _promote_boundary_vectors(function: MIFunction, policy: X86Policy) -> bool:
-    """Masks `<N x i1>` and short vectors as arguments and results, of the
-    function and of its calls, in the lanes the calling convention gives them
-    (`_boundary_type()`). A sent mask is sign-extended, which is the
-    comparison that makes most of them. What the function returns is on the
-    edges into its exit block."""
-    changed = False
-    exit_block = function.exit()
-    for result in exit_block.arguments:
-        if (promoted := _boundary_type(result, policy)) is not None:
-            result.type = LLVMValueType(promoted)
-            changed = True
-    for argument in function.entry().arguments:
-        if (promoted := _boundary_type(argument, policy)) is not None:
-            _receive_vector(function.blocks[0], argument, promoted)
-            changed = True
-    for block in function.blocks:
-        for operation in list(block.operations):
-            sent: Sequence[Operand]
-            if operation.name is ops.I_Return:
-                (edge,) = block.outs
-                sent = edge.operands
-            elif operation.name in (ops.I_Call, ops.I_Invoke):
-                sent = operation.operands[1:]
-            else:
-                continue
-            for operand in sent:
-                if (promoted := _boundary_type(operand.value, policy)) is not None:
-                    operand.set(_send_vector(block, operand.value, promoted))
-                    changed = True
-            receiver = block
-            if operation.name is ops.I_Invoke:
-                # Its results exist past the normal edge only.
-                receiver = block.outs[0].dest
-            for result in operation.results:
-                if (promoted := _boundary_type(result, policy)) is not None:
-                    if operation.name is ops.I_Invoke and len(receiver.ins) > 1:
-                        receiver = split_edge(function, block.outs[0])
-                        build(receiver, ops.I_Br, (), BranchProperties())
-                    _receive_vector(receiver, result, promoted)
-                    changed = True
-    return changed
 
 
 def _add_vector_mask(_ctx: RewriteContext, operation: Operation) -> bool:

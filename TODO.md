@@ -300,10 +300,7 @@ backends and the i128 helper calls too.
 `fp128` (isel/quad.py) has no vectors, no `llvm.is.fpclass`, saturating
 conversions or `frexp` and `ldexp`, and no atomic accesses.
 `x86/calling_convention.py:aggregate_members()` does not accept members of
-more than 128 bits, and a result returned in memory may not have `half`,
-`bfloat`, or integer members of other widths than 8, 16, 32, 64 and 128.
-Short, wide and mask vectors that are members of structs do not cross a
-boundary as those that are arguments do. Scalar fp80 arguments, ST0/ST1
+more than 128 bits. Scalar fp80 arguments, ST0/ST1
 results and third/fourth float/double result members now have explicit
 bridges, including atomic invoke result drains and fp80 va_arg. `x86/isel/__init__.py:_isel_call()` rejects
 memory results on tail calls/invokes, and `_tail_call_obstacle()` declines
@@ -314,17 +311,10 @@ jump where incoming stack arguments are already in place, which our
 other than C's, `fastcc`, `x86_64_sysvcc` and preserve_none are refused
 (`coldcc`, `preserve_mostcc` and `preserve_allcc` are called as C), and
 attributes such as `inreg`, `inalloca`, `preallocated` and Swift ABI
-attributes need lowering. Vectors at boundaries: those of 256 bits pass in YMM
-registers with AVX2 and those of 512 bits in ZMM registers with AVX-512;
-left are vectors split across registers (256 bits in XMM halves without
-AVX, 512 bits in two YMM with AVX2, more than 512 bits), which needs vector
-legalization to hand the boundary its pieces, vectors of 32 bytes or more
-on the stack (an outgoing area of that alignment), which is also where
-LLVM passes every one of a variadic function, vectors of one integer or
-pointer lane, which LLVM passes as that scalar in an integer register,
-vectors of 3 to 7 bytes or of 3 words, whose lanes LLVM passes one by one
-in integer registers where their number is no power of two, masks of other than 2 to
-64 lanes of a power of two, and AVX
+attributes need lowering. Vectors at boundaries: left are those of 32
+bytes or more on the stack (an outgoing area of that alignment), which is
+also where LLVM passes every one of a variadic function, lanes of odd widths
+(`<4 x i7>`), `<64 x i1>` with 512-bit vectors but without AVX-512BW, and AVX
 without AVX2, whose graphs vector legalization does not give YMM pieces.
 `_isel_va_arg()` retrieves scalar integer/pointer/float/double/fp80 values;
 `_setup_function_arguments()` does not prune saves or guard XMM saves with AL.

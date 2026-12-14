@@ -1906,7 +1906,8 @@ alignments and the constant globals a copy reads from with
 
 The x86 pipeline uses two named stages in `x86/isel/call_rewrites.py`:
 `x86_rewrite_libcalls` runs the scalar math libcall family, then the memcmp
-family, then `duplicate_returns_for_tail_calls` and `split_aggregates` run, then
+family, then `duplicate_returns_for_tail_calls`, `legalize_boundary_values`
+and `split_aggregates` run, then
 `x86_rewrite_memory_calls` runs ordinary/inline memory intrinsics, then
 masked accesses, each family a registry of its own.
 Return duplication must see the cold sqrt calls created by libcall rewriting

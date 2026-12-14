@@ -1,0 +1,294 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+//
+// Vectors and struct members in the form a boundary gives them, and results in
+// memory with no more bytes than their members have: @ends_with_a_vector
+// stores eight, the last of the caller's memory. @forwarded returns what its
+// call returns as it is, so it stays a tail call. @aligned_slot passes an
+// address aligned as the type of the result.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare { i64, i64, i64, i64, half, i24, <3 x float> } @odd_members()
+declare { <2 x float>, <4 x i1> } @short_members(<3 x i8>)
+declare { i64, i64, i64, i64, <2 x float> } @may_throw()
+declare <32 x float> @aligned_result()
+declare i32 @__gxx_personality_v0(...)
+declare { i64, i64, i64, i64, <2 x float> } @ends_with_a_vector(ptr, i64)
+declare { i64, i64, i64, i64, half, i24, <3 x float> } @odd_pieces(half, i24, <3 x float>)
+declare i24 @read_odd_pieces(ptr)
+declare <4 x float> @short(ptr, <4 x float>, <4 x float>)
+declare { <2 x float>, <4 x i1> } @forwarded()
+declare { <2 x float>, <4 x i1> } @no_arguments()
+declare <2 x float> @invoked()
+declare <8 x float> @halves(<8 x float>, <8 x float>)
+declare float @aligned_slot()
+}
+g = import generic
+func @ends_with_a_vector {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i64>):
+    %v:llvm<<2 x float>>, %1:state = g.load [align=8] %p, %0
+    %2:llvm<{ i64, i64, i64, i64, <2 x float> }> = g.poison
+    %a:llvm<{ i64, i64, i64, i64, <2 x float> }> = g.insert_value [indices=(0)] %2, %x
+    %r:llvm<{ i64, i64, i64, i64, <2 x float> }> = g.insert_value [indices=(4)] %a, %v
+    g.return
+    > ^exit %1, %r
+  ^exit(%3:state, %4:llvm<{ i64, i64, i64, i64, <2 x float> }>):
+}
+// ```output
+// ends_with_a_vector:
+// 	.cfi_startproc
+// 	movsd	(%rsi), %xmm0
+// 	movq	%rdx, (%rdi)
+// 	movsd	%xmm0, 32(%rdi)
+// 	movq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @odd_pieces {
+  ^entry(%0:state, %h:llvm<half>, %i:llvm<i24>, %v:llvm<<3 x float>>):
+    %1:llvm<{ i64, i64, i64, i64, half, i24, <3 x float> }> = g.poison
+    %a:llvm<{ i64, i64, i64, i64, half, i24, <3 x float> }> = g.insert_value [indices=(4)] %1, %h
+    %b:llvm<{ i64, i64, i64, i64, half, i24, <3 x float> }> = g.insert_value [indices=(5)] %a, %i
+    %r:llvm<{ i64, i64, i64, i64, half, i24, <3 x float> }> = g.insert_value [indices=(6)] %b, %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<{ i64, i64, i64, i64, half, i24, <3 x float> }>):
+}
+// ```output
+// odd_pieces:
+// 	.cfi_startproc
+// 	movd	%xmm0, %eax
+// 	movw	%ax, 32(%rdi)
+// 	movw	%si, 36(%rdi)
+// 	andl	$16777215, %esi
+// 	shrl	$16, %esi
+// 	movb	%sil, 38(%rdi)
+// 	movsd	%xmm1, 48(%rdi)
+// 	psrldq	$8, %xmm1
+// 	movss	%xmm1, 56(%rdi)
+// 	movq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @read_odd_pieces {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %odd_members:llvm<ptr> = g.global [@odd_members]
+    %r:llvm<{ i64, i64, i64, i64, half, i24, <3 x float> }>, %1:state = g.call [function_type=llvm<"{ i64, i64, i64, i64, half, i24, <3 x float> } ()">] %odd_members, %0
+    %v:llvm<<3 x float>> = g.extract_value [indices=(6)] %r
+    %2:state = g.store [align=16] %v, %p, %1
+    %i:llvm<i24> = g.extract_value [indices=(5)] %r
+    g.return
+    > ^exit %2, %i
+  ^exit(%3:state, %4:llvm<i24>):
+}
+// ```output
+// read_odd_pieces:
+// 	.cfi_startproc
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 16
+// 	subq	$64, %rsp
+// 	.cfi_def_cfa_offset 80
+// 	movq	%rsp, %rdi
+// 	callq	odd_members@PLT
+// 	movq	(%rsp), %rax
+// 	movq	8(%rsp), %rax
+// 	movq	16(%rsp), %rax
+// 	movq	24(%rsp), %rax
+// 	movzwl	32(%rsp), %eax
+// 	movzwl	36(%rsp), %eax
+// 	movzbl	38(%rsp), %ecx
+// 	shll	$16, %ecx
+// 	addl	%ecx, %eax
+// 	movsd	48(%rsp), %xmm0
+// 	andps	.Lconst.read_odd_pieces.v128.ffffffff00000000ffffffffffffffff(%rip), %xmm0
+// 	movss	56(%rsp), %xmm1
+// 	movaps	%xmm1, %xmm2
+// 	andps	.Lconst.read_odd_pieces.v128.000000000000000000000000ffffffff(%rip), %xmm2
+// 	pslldq	$8, %xmm2
+// 	orps	%xmm2, %xmm0
+// 	movq	64(%rsp), %rcx
+// 	movsd	%xmm0, (%rcx)
+// 	movss	%xmm1, 8(%rcx)
+// 	addq	$72, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.read_odd_pieces.v128.000000000000000000000000ffffffff:
+// 	.quad	4294967295
+// 	.zero	8
+// .section	.rodata
+// .Lconst.read_odd_pieces.v128.ffffffff00000000ffffffffffffffff:
+// 	.quad	18446744073709551615
+// 	.quad	18446744069414584320
+// ```
+func @short {
+  ^entry(%0:state, %p:llvm<ptr>, %a:llvm<<4 x float>>, %b:llvm<<4 x float>>):
+    %v:llvm<<3 x i8>>, %1:state = g.load [align=4] %p, %0
+    %short_members:llvm<ptr> = g.global [@short_members]
+    %r:llvm<{ <2 x float>, <4 x i1> }>, %2:state = g.call [function_type=llvm<"{ <2 x float>, <4 x i1> } (<3 x i8>)">] %short_members, %v, %1
+    %m:llvm<<4 x i1>> = g.extract_value [indices=(1)] %r
+    %3:llvm<<4 x float>> = g.constant [constant="<4 x float> <float 1.000000e+00, float 1.000000e+00, float 1.000000e+00, float 1.000000e+00>"]
+    %4:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %s:llvm<<4 x float>> = g.select %m, %3, %4
+    g.return
+    > ^exit %2, %s
+  ^exit(%5:state, %6:llvm<<4 x float>>):
+}
+// ```output
+// short:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movzbl	(%rdi), %eax
+// 	movzbl	1(%rdi), %esi
+// 	movzbl	2(%rdi), %edx
+// 	movl	%eax, %edi
+// 	callq	short_members@PLT
+// 	andps	.Lconst.short.v128.00000001000000010000000100000001(%rip), %xmm1
+// 	xorps	%xmm0, %xmm0
+// 	psubd	%xmm1, %xmm0
+// 	andps	.Lconst.short.v128.3f8000003f8000003f8000003f800000(%rip), %xmm0
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.short.v128.3f8000003f8000003f8000003f800000:
+// 	.quad	4575657222473777152
+// 	.quad	4575657222473777152
+// .section	.rodata
+// .Lconst.short.v128.00000001000000010000000100000001:
+// 	.quad	4294967297
+// 	.quad	4294967297
+// ```
+func @forwarded {
+  ^entry(%0:state):
+    %short_members:llvm<ptr> = g.global [@no_arguments]
+    %r:llvm<{ <2 x float>, <4 x i1> }>, %1:state = g.call [function_type=llvm<"{ <2 x float>, <4 x i1> } ()">, tail_kind=$g.tail_call.tail] %short_members, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<{ <2 x float>, <4 x i1> }>):
+}
+// ```output
+// forwarded:
+// 	.cfi_startproc
+// 	jmp	no_arguments@PLT
+// 	.cfi_endproc
+// ```
+func @invoked {
+  personality ptr @__gxx_personality_v0
+  ^entry(%0:state):
+    %may_throw:llvm<ptr> = g.global [@may_throw]
+    %1:llvm<{ ptr, i32 }> = g.arbitrary [state]
+    %r:llvm<{ i64, i64, i64, i64, <2 x float> }>, %2:state = g.invoke [function_type=llvm<"{ i64, i64, i64, i64, <2 x float> } ()">, probabilities=(0x7ffff800, 0x00000800)] %may_throw, %0
+    > ^normal %2
+    > ^pad.pad %2, %1
+  ^normal(%3:state):
+    %v:llvm<<2 x float>> = g.extract_value [indices=(4)] %r
+    g.return
+    > ^exit %3, %v
+  ^pad.pad(%4:state, %5:llvm<{ ptr, i32 }>) landing_pad(cleanup):
+    g.br
+    > ^pad %4
+  ^pad(%6:state):
+    g.resume %5, %6
+  ^exit(%7:state, %8:llvm<<2 x float>>):
+}
+// ```output
+// invoked:
+// .Lfunc_begin5:
+// 	.cfi_startproc
+// 	.cfi_personality 155, DW.ref.__gxx_personality_v0
+// 	.cfi_lsda 27, .Lexception5
+// 	subq	$40, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movq	%rsp, %rdi
+// .Leh5_1:
+// 	callq	may_throw@PLT
+// .Leh5_2:
+// 	movq	(%rsp), %rax
+// 	movq	8(%rsp), %rax
+// 	movq	16(%rsp), %rax
+// 	movq	24(%rsp), %rax
+// 	movsd	32(%rsp), %xmm0
+// 	addq	$40, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB5_2:
+// 	.cfi_def_cfa_offset 48
+// 	movq	%rax, %rdi
+// 	callq	_Unwind_Resume@PLT
+// 	.cfi_endproc
+// .section	.gcc_except_table,"a",@progbits
+// 	.p2align	2, 0x0
+// GCC_except_table5:
+// .Lexception5:
+// 	.byte	255
+// 	.byte	255
+// 	.byte	1
+// 	.uleb128 .Lcst_end5-.Lcst_begin5
+// .Lcst_begin5:
+// 	.uleb128 .Leh5_1-.Lfunc_begin5
+// 	.uleb128 .Leh5_2-.Leh5_1
+// 	.uleb128 .LBB5_2-.Lfunc_begin5
+// 	.uleb128 0
+// 	.uleb128 .Leh5_2-.Lfunc_begin5
+// 	.uleb128 .Lfunc_end5-.Leh5_2
+// 	.byte	0
+// 	.uleb128 0
+// .Lcst_end5:
+// ```
+func @halves {
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<8 x float>>):
+    %r:llvm<<8 x float>> = g.fsub %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<8 x float>>):
+}
+// ```output
+// halves:
+// 	.cfi_startproc
+// 	subps	%xmm2, %xmm0
+// 	subps	%xmm3, %xmm1
+// 	retq
+// 	.cfi_endproc
+// ```
+func @aligned_slot {
+  ^entry(%0:state):
+    %aligned_result:llvm<ptr> = g.global [@aligned_result]
+    %v:llvm<<32 x float>>, %1:state = g.call [function_type=llvm<"<32 x float> ()">] %aligned_result, %0
+    %2:llvm<i32> = g.iconst [31]
+    %r:llvm<float> = g.extract_element %v, %2
+    g.return
+    > ^exit %1, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// aligned_slot:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	subq	$240, %rsp
+// 	.cfi_def_cfa_offset 256
+// 	leaq	112(%rsp), %rbx
+// 	andq	$-128, %rbx
+// 	movq	%rbx, %rdi
+// 	callq	aligned_result@PLT
+// 	movups	(%rbx), %xmm0
+// 	movups	16(%rbx), %xmm0
+// 	movups	32(%rbx), %xmm0
+// 	movups	48(%rbx), %xmm0
+// 	movups	64(%rbx), %xmm0
+// 	movups	80(%rbx), %xmm0
+// 	movups	96(%rbx), %xmm0
+// 	movups	112(%rbx), %xmm0
+// 	psrldq	$12, %xmm0
+// 	addq	$240, %rsp
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

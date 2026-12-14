@@ -52,7 +52,7 @@ from isel.isel import (
 from isel.legalize import legalize_type
 from isel.returns_twice import arrival_call
 from llvm_ir.globals import GlobalValue
-from llvm_ir.types import ArrayType, IntegerType, PointerType, StructType
+from llvm_ir.types import ArrayType, IntegerType, PointerType, StructType, typ_void
 from llvm_ir.types import Type as LLVMType
 from mir.exceptions import FunctionExceptions, exception_type_ids
 from mir.mifunction import MIFunction, is_abnormal_entry, landing_pads
@@ -115,6 +115,13 @@ def abi_parts(source_type: LLVMType) -> tuple[LLVMType, ...] | None:
     if isinstance(source_type, IntegerType) and source_type.bits > 128:
         return aggregate_members(source_type)
     return scalar_parts(source_type)
+
+
+def call_result_type(call: Operation) -> LLVMType:
+    """The type of what `call` gives, which `legalize_boundary_values()` may
+    have made another than that of its function type."""
+    returned = g.call_properties(call).function_type.return_type
+    return returned if returned is typ_void else g.value_type(g.result_value(call))
 
 
 def from_abi_parts(
@@ -362,7 +369,7 @@ def function_exceptions(function: MIFunction) -> FunctionExceptions | None:
 
 
 def _load_invoke_result(
-    ctx: X86ISel, llvm_invoke: Operation, normal: Block, slot: StackObject
+    ctx: X86ISel, llvm_invoke: Operation, normal: Block, slot: StackObject | Value
 ) -> None:
     """Load the result `llvm_invoke` returned in the frame slot `slot` at
     the start of its normal destination, which only its normal edge enters
@@ -384,7 +391,7 @@ def _load_invoke_result(
         use for use in state.uses if isinstance(use, OpOperand) and use.owner in loads
     )
     ctx.state_substitutes.append((state, first, after))
-    return_type = g.call_properties(llvm_invoke).function_type.return_type
+    return_type = call_result_type(llvm_invoke)
     if scalar_parts(return_type) is not None:
         ctx.aggregate_parts[g.result_value(llvm_invoke)] = from_abi_parts(
             ctx, return_type, parts, block
@@ -431,10 +438,7 @@ def select_invoke(ctx: X86ISel, llvm_invoke: Operation) -> Value:
         _load_invoke_result(ctx, llvm_invoke, normal, slot)
     # A struct result is one value per member, which `_isel_call` has put
     # into `aggregate_parts` already; they stand for it on the normal edge.
-    struct = (
-        scalar_parts(g.call_properties(llvm_invoke).function_type.return_type)
-        is not None
-    )
+    struct = scalar_parts(call_result_type(llvm_invoke)) is not None
     results = (
         ()
         if slot is not None

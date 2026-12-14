@@ -29,6 +29,7 @@ from mir.mifunction import MIFunction
 from passes.pipeline import Stage
 from passes.run import PassRunContext, pass_name
 from x86.isel.abi_phases import materialize_x86_abi, plan_x86_abi
+from x86.isel.boundary_values import legalize_boundary_values
 from x86.isel.branch_conditions import split_x86_conditions
 from x86.isel.call_rewrites import x86_rewrite_libcalls, x86_rewrite_memory_calls
 from x86.isel.lower_generic import lower_x86_mir
@@ -249,6 +250,7 @@ def test_merged_passes_verify_once(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = [
         x86_rewrite_libcalls,
         duplicate_returns_for_tail_calls,
+        legalize_boundary_values,
         split_aggregates,
         x86_rewrite_memory_calls,
     ]
@@ -338,6 +340,7 @@ def test_transfer_reuses_pass_hooks_across_functions() -> None:
         llvm2mir,
         x86_rewrite_libcalls,
         duplicate_returns_for_tail_calls,
+        legalize_boundary_values,
         split_aggregates,
         x86_rewrite_memory_calls,
         legalize_x86_vectors,

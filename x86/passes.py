@@ -98,6 +98,7 @@ from x86.gen.registers import R_RBP, R_RSP
 from x86.instruction_lists import REGISTER_EXTENSIONS
 from x86.isel import x86_select_instructions
 from x86.isel.abi_phases import materialize_x86_abi, plan_x86_abi
+from x86.isel.boundary_values import legalize_boundary_values
 from x86.isel.branch_conditions import split_x86_conditions
 from x86.isel.call_rewrites import x86_rewrite_libcalls, x86_rewrite_memory_calls
 from x86.isel.legalize import (
@@ -582,6 +583,9 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
                 arguments=lambda state: (state.policy,),
             ),
             _mir_stage(duplicate_returns_for_tail_calls),
+            _mir_stage(
+                legalize_boundary_values, arguments=lambda state: (state.policy,)
+            ),
             _mir_stage(
                 split_aggregates,
                 keywords=lambda state: {"parallel_loads": state.options.parallel_loads},
