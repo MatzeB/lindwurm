@@ -69,10 +69,9 @@ pub fn call_address_operand(cx: &Context, operation: OperationId) -> Option<usiz
         Some(MaskedKind::Store) => return Some(1),
         _ => {}
     }
-    (matchers::callee_name(cx, operation)
+    matchers::callee_name(cx, operation)
         .as_deref()
-        .is_some_and(|name| ADDRESSING_INTRINSICS.contains(&name)))
-    .then_some(0)
+        .and_then(crate::isel::address_arguments::addressing_argument)
 }
 
 /// Whether the use addresses memory: a load's or store's pointer or a call's address operand.
@@ -759,17 +758,3 @@ pub fn defined_in_pool(pool: Option<&str>, name: impl AsRef<[u8]>) -> bool {
         })
     })
 }
-
-/// The intrinsics whose first argument is an address their instruction takes as its memory
-/// operand: the prefetch, and the cache-line and MXCSR operations of x86
-/// (`x86/select/cache_state.rs`).
-const ADDRESSING_INTRINSICS: [&str; 8] = [
-    "llvm.prefetch.p0",
-    "llvm.x86.sse2.clflush",
-    "llvm.x86.clflushopt",
-    "llvm.x86.clwb",
-    "llvm.x86.cldemote",
-    "llvm.x86.prefetchrs",
-    "llvm.x86.sse.ldmxcsr",
-    "llvm.x86.sse.stmxcsr",
-];

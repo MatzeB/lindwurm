@@ -67,6 +67,7 @@ mod shifts;
 mod shuffle_plan;
 mod simd;
 mod string_compare;
+mod system;
 mod tls;
 mod umul;
 mod varargs;

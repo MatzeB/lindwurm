@@ -26,10 +26,9 @@ fn call_address_operand(
         Some(MaskedKind::Store) => return Some(1),
         _ => {}
     }
-    (cx.callee_name(operation)
+    cx.callee_name(operation)
         .as_deref()
-        .is_some_and(|name| ADDRESSING_INTRINSICS.contains(&name)))
-    .then_some(0)
+        .and_then(addressing_argument)
 }
 
 /// Whether a pointer and its constant-offset descendants only address memory. A derived pointer
@@ -220,16 +219,57 @@ pub fn factor_address_arguments(cx: Cx<'_, '_>) -> bool {
     changed
 }
 
-/// The intrinsics whose first argument is an address their instruction takes as its memory
-/// operand: the prefetch, and the cache-line and MXCSR operations of x86
-/// (`x86/select/cache_state.rs`).
-const ADDRESSING_INTRINSICS: [&str; 8] = [
-    "llvm.prefetch.p0",
-    "llvm.x86.sse2.clflush",
-    "llvm.x86.clflushopt",
-    "llvm.x86.clwb",
-    "llvm.x86.cldemote",
-    "llvm.x86.prefetchrs",
-    "llvm.x86.sse.ldmxcsr",
-    "llvm.x86.sse.stmxcsr",
-];
+/// The number of the argument that the instruction of an intrinsic takes as its memory operand:
+/// the prefetch, and the cache-line, MXCSR and system operations of x86
+/// (`x86/select/cache_state.rs`, `x86/select/system.rs`).
+pub(crate) fn addressing_argument(name: &str) -> Option<usize> {
+    match name {
+        "llvm.prefetch.p0"
+        | "llvm.x86.sse2.clflush"
+        | "llvm.x86.clflushopt"
+        | "llvm.x86.clwb"
+        | "llvm.x86.cldemote"
+        | "llvm.x86.prefetchrs"
+        | "llvm.x86.sse.ldmxcsr"
+        | "llvm.x86.sse.stmxcsr"
+        | "llvm.x86.fxsave"
+        | "llvm.x86.fxsave64"
+        | "llvm.x86.fxrstor"
+        | "llvm.x86.fxrstor64"
+        | "llvm.x86.xsave"
+        | "llvm.x86.xsave64"
+        | "llvm.x86.xsavec"
+        | "llvm.x86.xsavec64"
+        | "llvm.x86.xsaveopt"
+        | "llvm.x86.xsaveopt64"
+        | "llvm.x86.xsaves"
+        | "llvm.x86.xsaves64"
+        | "llvm.x86.xrstor"
+        | "llvm.x86.xrstor64"
+        | "llvm.x86.xrstors"
+        | "llvm.x86.xrstors64"
+        | "llvm.x86.rstorssp"
+        | "llvm.x86.clrssbsy"
+        | "llvm.x86.directstore32"
+        | "llvm.x86.directstore64"
+        | "llvm.x86.movrsqi"
+        | "llvm.x86.movrshi"
+        | "llvm.x86.movrssi"
+        | "llvm.x86.movrsdi"
+        | "llvm.x86.aadd32"
+        | "llvm.x86.aadd64"
+        | "llvm.x86.aand32"
+        | "llvm.x86.aand64"
+        | "llvm.x86.aor32"
+        | "llvm.x86.aor64"
+        | "llvm.x86.axor32"
+        | "llvm.x86.axor64"
+        | "llvm.x86.cmpccxadd32"
+        | "llvm.x86.cmpccxadd64" => Some(0),
+        "llvm.x86.invpcid" | "llvm.x86.wrssd" | "llvm.x86.wrssq" | "llvm.x86.wrussd"
+        | "llvm.x86.wrussq" | "llvm.x86.movdir64b" | "llvm.x86.enqcmd" | "llvm.x86.enqcmds" => {
+            Some(1)
+        }
+        _ => None,
+    }
+}

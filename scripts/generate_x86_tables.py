@@ -325,6 +325,7 @@ def operand_types():
         "i256mem": mem(256), "f256mem": mem(256), "i512mem": mem(512), "f512mem": mem(512),
         "f32mem": mem(32), "f64mem": mem(64),
         "lea64mem": mem(64), "lea64_32mem": mem(64), "anymem": mem(-1),
+        "opaquemem": mem(-1), "i512mem_GR64": mem(512),
         "vx32mem": mem(32, "xmm"), "vx64mem": mem(64, "xmm"),
         "vy32mem": mem(32, "ymm"), "vy64mem": mem(64, "ymm"),
         "vx32xmem": mem(32, "evexxmm"), "vx64xmem": mem(64, "evexxmm"),

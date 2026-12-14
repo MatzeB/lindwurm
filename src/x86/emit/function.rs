@@ -55,6 +55,11 @@ fn pseudo_template(opcode: Opcode) -> Option<&'static str> {
         // The zero and all ones of ZMM registers.
         AVX512_512_SET0 => "vpxord\t{$dst, $dst, $dst|$dst, $dst, $dst}",
         AVX512_512_SETALLONES => TERNLOG_ONES,
+        // The flags register, through the stack (`x86/select/system.rs`).
+        RDFLAGS64 => "pushf{q}\n\tpop{q}\t$dst",
+        WRFLAGS64 => "push{q}\t$src\n\tpopf{q}",
+        // An abort comes back behind XBEGIN with its status in EAX.
+        XBEGIN => "movl\t$-1, %eax\n\txbegin\t1f\n1:",
         MULX64Hrr | MULX64Hrm => "mulx{q}\t{$src, $dst, $dst|$dst, $dst, $src}",
         TLS_addr64 => {
             "data16\n\tleaq\t$sym, %rdi\n\tdata16\n\tdata16\n\trex64\n\tcallq\t__tls_get_addr@PLT"

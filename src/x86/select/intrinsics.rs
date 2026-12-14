@@ -470,6 +470,9 @@ impl Selector<'_> {
             if super::cache_state::is_cache_state_intrinsic(&name) {
                 return self.select_cache_state(call, &name);
             }
+            if super::system::is_system_intrinsic(&name) {
+                return self.select_system(call, &name);
+            }
             if super::rules::is_discarded_intrinsic(&name) {
                 return Ok((self.builtin_state(call)?, None));
             }
@@ -501,6 +504,9 @@ impl Selector<'_> {
         }
         if super::cache_state::is_cache_state_intrinsic(&name) {
             return self.select_cache_state(call, &name);
+        }
+        if super::system::is_system_intrinsic(&name) {
+            return self.select_system(call, &name);
         }
         if super::atomics::parse_bit_test(&name).is_some() {
             return self.select_atomic_bit_test(call, &name);
@@ -1100,7 +1106,7 @@ impl Selector<'_> {
         Ok((result, None))
     }
 
-    /// `llvm.prefetch.p0(ptr, rw, locality, data)`: a prefetch instruction for data accesses.
+    /// `llvm.prefetch.p0(ptr, rw, locality, data)`: a prefetch instruction.
     fn select_prefetch(
         &mut self,
         call: OperationId,
@@ -1122,10 +1128,22 @@ impl Selector<'_> {
         if !matches!(write, 0 | 1) || !matches!(locality, 0..=3) || !matches!(data, 0 | 1) {
             return Err(invalid());
         }
-        if data == 0 {
-            return Ok((self.builtin_state(call)?, None));
-        }
-        let (opcode, operand) = if write == 1
+        let (opcode, operand) = if data == 0 {
+            // An instruction prefetch, at the two locality levels it has.
+            let code = match locality {
+                3 => PREFETCHIT0,
+                2 => PREFETCHIT1,
+                _ => return Ok((self.builtin_state(call)?, None)),
+            };
+            if !self
+                .policy
+                .features
+                .contains(crate::x86::features::FeaturePREFETCHI)
+            {
+                return Ok((self.builtin_state(call)?, None));
+            }
+            (code, "src")
+        } else if write == 1
             && self
                 .policy
                 .features
