@@ -79,13 +79,3 @@ Found on corpus seed 2027 (`30a37ed4…`, `charsequence_reset`). Rust copies it 
   result with `VMOVPQIto64rr` or `VMOVPDI2DIrr`, whose operand class is `vr128`, so the verifier
   fails after selection ("value in XMM17 read by an operand of x.vr128"). Without verification the
   assembly is right (`vmovq %xmm17, %rax`); the Z forms take these registers.
-
-## `save_stack_around_invokes` refuses 64-byte vector arguments
-
-`lower_x86_mir()` (`x86/isel/lower_generic.py`) passes 256 bits at most as the widest vector register, also
-where the function passes vectors in ZMM registers. In a function with a dynamic stack (or an over-aligned
-call), an invoke with such an argument is refused: "Unsupported vector argument or result <8 x double>
-without 512-bit vectors". Rust passes the policy's width and compiles it. Found with
-`scripts/abi_fuzz.py --seed 7030 --case 76 --cpu skylake-avx512`, the caller.
-
-- [ ] Pass the width that the ABI plan uses.
