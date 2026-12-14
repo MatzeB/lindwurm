@@ -83,6 +83,33 @@ pub(crate) fn pool_entry_name(
     name
 }
 
+/// The definition of a pool entry of `width` (32 or 64) floating-point `bits`.
+pub(crate) fn float_pool_line(spelled: &str, width: u32, bits: u128) -> String {
+    let (ty, text) = if width == 32 {
+        (LlvmType::Float, "float")
+    } else {
+        (LlvmType::Double, "double")
+    };
+    let llvm = ty.to_llvm().expect("a float type");
+    let literal = crate::llvm_text::floating::format_floating_bits(llvm.get(), bits)
+        .expect("a float literal");
+    format!(
+        "@{spelled} = private unnamed_addr constant {text} {literal}, align {}",
+        width / 8
+    )
+}
+
+/// The definition of a pool entry of the 64-bit `words`, low first, aligned to its size.
+pub(crate) fn vector_pool_line(spelled: &str, words: &[u64]) -> String {
+    let lanes: Vec<String> = words.iter().map(|&w| format!("i64 {}", w as i64)).collect();
+    format!(
+        "@{spelled} = private unnamed_addr constant <{} x i64> <{}>, align {}",
+        words.len(),
+        lanes.join(", "),
+        8 * words.len()
+    )
+}
+
 /// The start of every constant-pool name of `function` (Python `pool_name_prefix`).
 pub(crate) fn pool_name_prefix(function: &[u8]) -> crate::bytes::ByteString {
     let mut prefix = crate::bytes::ByteString::from("const.");
@@ -133,13 +160,7 @@ fn legalize_float_constant(cx: Scx<'_, '_>, operation: OperationId) -> bool {
     if existing {
         return pooled_load(cx, operation, &name, width);
     }
-    let literal = crate::llvm_text::floating::format_floating_bits(llvm.get(), bits)
-        .expect("a float literal");
-    let type_text = if width == 32 { "float" } else { "double" };
-    let line = format!(
-        "@{spelled} = private unnamed_addr constant {type_text} {literal}, align {}",
-        width / 8
-    );
+    let line = float_pool_line(&spelled, width as u32, bits);
     cx.new_pool_entries.push(line);
     pooled_load(cx, operation, &name, width)
 }

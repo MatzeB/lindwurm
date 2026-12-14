@@ -3543,13 +3543,8 @@ impl Selector<'_> {
                 .iter()
                 .flat_map(|half| [*half as u64, (*half >> 64) as u64])
                 .collect();
-            let lanes: Vec<String> = words.iter().map(|&w| format!("i64 {}", w as i64)).collect();
-            self.pool_entries.push(format!(
-                "@{spelled} = private unnamed_addr constant <{} x i64> <{}>, align {}",
-                words.len(),
-                lanes.join(", "),
-                size / 8
-            ));
+            self.pool_entries
+                .push(crate::x86::legalize::vector_pool_line(&spelled, &words));
         }
         name
     }

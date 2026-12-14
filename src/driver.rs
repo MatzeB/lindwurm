@@ -1971,11 +1971,17 @@ fn run_stage(
             let mir::Module {
                 contexts,
                 functions,
+                data,
                 ..
             } = module;
             let context = &mut contexts[function];
-            crate::x86::late_combine::x86_late_combine(context, &mut functions[function], &policy)
-                .map_err(DriverError)?;
+            crate::x86::late_combine::x86_late_combine(
+                context,
+                &mut functions[function],
+                data.as_ref(),
+                &policy,
+            )
+            .map_err(DriverError)?;
         }
         "x86.passes.x86_duplicate_return_blocks@2" => {
             let mut policy =

@@ -1417,6 +1417,7 @@ fn copy_lea(cx: &mut Context, operation: OperationId) -> OperationId {
 pub fn x86_late_combine(
     cx: &mut Context,
     function: &mut MIFunction,
+    data: Option<&crate::llvm_ir::Module>,
     policy: &X86Policy,
 ) -> Result<(), String> {
     let use_inc_dec = policy.use_inc_dec;
@@ -1553,5 +1554,6 @@ pub fn x86_late_combine(
             split_slow_lea(cx, operation, offset, use_inc_dec);
         }
     }
+    crate::x86::constant_broadcasts::shrink_vector_constant_reads(cx, function, data, policy);
     Ok(())
 }

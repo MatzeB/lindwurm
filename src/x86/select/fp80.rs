@@ -724,20 +724,8 @@ impl Selector<'_> {
                 .as_deref()
                 .is_some_and(|p| p.lines().any(|l| l.trim_start().starts_with(&prefix)));
         if !known {
-            let llvm = if width == 32 {
-                LlvmType::Float
-            } else {
-                LlvmType::Double
-            }
-            .to_llvm()
-            .expect("a float type");
-            let literal = crate::llvm_text::floating::format_floating_bits(llvm.get(), bits)
-                .expect("a float literal");
-            let type_text = if width == 32 { "float" } else { "double" };
-            self.pool_entries.push(format!(
-                "@{spelled} = private unnamed_addr constant {type_text} {literal}, align {}",
-                width / 8
-            ));
+            self.pool_entries
+                .push(crate::x86::legalize::float_pool_line(&spelled, width, bits));
         }
         name
     }
