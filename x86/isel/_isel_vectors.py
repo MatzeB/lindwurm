@@ -5666,7 +5666,8 @@ def _masked_blend(
     ):
         return None
     letter = {8: "B", 16: "W", 32: "D", 64: "Q"}[width]
-    size = {128: "Z128", 256: "Z256", 512: "Z"}[bits]
+    # A vector of less than 128 bits is in the low lanes of an XMM register.
+    size = {128: "Z128", 256: "Z256", 512: "Z"}[max(bits, 128)]
     op = getattr(ins, f"I_VPBLENDM{letter}{size}rrk")
     operation = new_mi_operation(op, block)
     add_reg_op(operation, op.OP_mask, compare_into_mask(ctx, compare))
