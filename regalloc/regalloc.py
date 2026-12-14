@@ -7293,17 +7293,28 @@ def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:
         for block in ctx.entry_states
     }
     propagated: list[tuple[Block, Value]] = []
+    # Count unresolved predecessors only for joins with a register to drop.
+    # An absent value can never acquire a slot during this walk.
+    blocked: dict[Block, dict[Value, int]] = {}
 
     def forget(block: Block, value: Value) -> bool:
-        changed = False
-        for boundary in (ctx.entry_states[block], ctx.exit_states[block]):
-            if value in boundary.register:
-                del boundary.register[value]
-                boundary.in_memory.add(value)
-                changed = True
-        if changed:
-            propagated.extend((edge.dest, value) for edge in block.outs)
-        return changed
+        entry = ctx.entry_states[block]
+        exit_state = ctx.exit_states[block]
+        exited = value in exit_state.register
+        entered = value in entry.register
+        if entered:
+            del entry.register[value]
+            entry.in_memory.add(value)
+        if exited:
+            del exit_state.register[value]
+            exit_state.in_memory.add(value)
+        if entered or exited:
+            for edge in block.outs:
+                waiting = blocked.get(edge.dest)
+                if exited and waiting is not None and waiting.get(value, 0) > 0:
+                    waiting[value] -= 1
+                propagated.append((edge.dest, value))
+        return entered or exited
 
     pending = [ctx.flow.loops.root]
     demoted = set(ctx.demoted_arguments)
@@ -7320,8 +7331,25 @@ def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:
             for edge in member.ins
             if edge.source not in members
         )
+        register_blocks: dict[Value, list[Block]] = {}
+        for block in members:
+            entry = ctx.entry_states[block].register
+            exit_registers = ctx.exit_states[block].register
+            for value in entry:
+                register_blocks.setdefault(value, []).append(block)
+            for value in exit_registers:
+                if value not in entry:
+                    register_blocks.setdefault(value, []).append(block)
+        # Visit only actual register obligations. Other blocks cannot change
+        # for this value, and may pass thousands of unrelated spill slots.
         for value in ctx.spill_infos:
-            if value in used or value in demoted or value_block(value) in members:
+            retaining = register_blocks.get(value)
+            if (
+                retaining is None
+                or value in used
+                or value in demoted
+                or value_block(value) in members
+            ):
                 continue
             if not any(value in ctx.exit_states[block].in_memory for block in members):
                 continue
@@ -7349,7 +7377,7 @@ def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:
                 # after the loop.
                 continue
             changed = False
-            for block in members:
+            for block in retaining:
                 changed |= forget(block, value)
             if changed:
                 ctx.displaced.add(value)
@@ -7367,15 +7395,36 @@ def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:
         block, value = propagated.pop()
         if value_block(value) is block:
             continue
-        if not all(
-            value in ctx.exit_states[edge.source].in_memory
-            and value not in ctx.exit_states[edge.source].register
-            for edge in block.ins
-        ):
-            continue
-        if value in reads[block]:
-            if len(block.ins) == 1 and _sibling_edge_lacks(ctx, block.ins[0], value):
-                _restore_at_entry(ctx, block, value)
+        edges = block.ins
+        if len(edges) == 1:
+            boundary = ctx.exit_states[edges[0].source]
+            if value not in boundary.in_memory or value in boundary.register:
+                continue
+            if value in reads[block]:
+                if _sibling_edge_lacks(ctx, edges[0], value):
+                    _restore_at_entry(ctx, block, value)
+                continue
+        elif edges:
+            if value in reads[block] or (
+                value not in ctx.entry_states[block].register
+                and value not in ctx.exit_states[block].register
+            ):
+                continue
+            waiting = blocked.setdefault(block, {})
+            missing = waiting.get(value)
+            if missing is None:
+                missing = 0
+                for edge in edges:
+                    boundary = ctx.exit_states[edge.source]
+                    if value in boundary.register:
+                        missing += 1
+                    elif value not in boundary.in_memory:
+                        missing = -1
+                        break
+                waiting[value] = missing
+            if missing:
+                continue
+        elif value in reads[block]:
             continue
         forget(block, value)
 

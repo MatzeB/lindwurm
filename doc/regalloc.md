@@ -1207,7 +1207,11 @@ but restoring the caller's RBX on every backedge serves no instruction in that
 loop. The stack copy remains valid until a later use, usually a return. The
 memory assignment propagates through unused exit blocks when all predecessors
 already supply memory, placing restores closer to that use. A path bypassing
-the loop can retain its original register assignment.
+the loop can retain its original register assignment. The loop walk visits
+only the blocks where a value still has a register obligation. At a join,
+propagation counts the predecessors that still supply a register and
+decrements the count on each transition to memory alone. A predecessor with
+neither location permanently blocks the change.
 
 The block that finally reads the value reloads it at its top
 (`_restore_at_entry()`) when it has one predecessor whose branch has another
