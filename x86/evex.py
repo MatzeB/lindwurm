@@ -16,7 +16,8 @@ where only xmm0 to xmm15 will do back to those.
 xmm31 takes its EVEX opcode. The assembly is the same, `vaddss` either way,
 and the assembler encodes EVEX where a register needs it; LLVM selects EVEX
 and re-encodes as VEX what does not (X86CompressEVEX), which comes to the
-same.
+same. Only scalar loads get another instruction on some CPUs
+(`_INTEGER_SCALAR_LOADS`).
 """
 
 from __future__ import annotations
@@ -308,12 +309,24 @@ def _outside_class(operation: Operation) -> bool:
     return False
 
 
+# Scalar loads that some CPUs take longer for in the EVEX form, and the loads
+# of the same bits that they do not.
+_INTEGER_SCALAR_LOADS: dict[MIOperationName, MIOperationName] = {
+    ins.I_VMOVSDrm: ins.I_VMOVQI2PQIZrm,
+    ins.I_VMOVSSrm: ins.I_VMOVDI2PDIZrm,
+    ins.I_VMOVDDUPrm: ins.I_VPBROADCASTQZ128rm,
+}
+
+
 def x86_use_evex_forms(function: MIFunction, policy: X86Policy) -> None:
     """Give the instructions allocation put in xmm16 to xmm31 their EVEX
-    opcodes."""
+    opcodes. With `integer_scalar_evex_loads` those of scalar loads are the
+    integer moves, `vmovq` for `vmovsd`."""
     forms = evex_forms(policy.features)
     if not forms:
         return
+    if policy.integer_scalar_evex_loads:
+        forms = forms | _INTEGER_SCALAR_LOADS
     for block in function.blocks:
         for operation in block.operations:
             # Without a pair the instruction is EVEX already, as VPMULLQ.

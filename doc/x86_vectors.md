@@ -286,6 +286,14 @@ same from the other side, in four steps:
   False dependencies are broken with `vpxord` there (AVX512_128_SET0),
   which needs only VL where an EVEX `vxorps` would need DQ.
 
+On Zen 5 `vmovsd`, `vmovss` and `vmovddup` from memory take two cycles more
+latency in the EVEX form than in the VEX form. The integer moves do not, and
+mixing them with floating-point arithmetic costs nothing there, so with its
+tuning (`integer_scalar_evex_loads`) these loads into xmm16 to xmm31 are
+`vmovq`, `vmovd` and `vpbroadcastq`. Other CPUs keep the floating-point
+forms: an integer load in front of floating-point arithmetic can cost a
+cycle there.
+
 Calls clobber xmm16 to xmm31 in every x86-64 convention, and the clobber
 masks of calls and of Darwin's thread-local calls say so; the allocator
 counts all 32 registers in its XMM pressure bank on such targets. What is

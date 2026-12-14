@@ -157,6 +157,8 @@ class X86Policy:
     # an XMM register holds a loop up whose loads miss the cache (tuning
     # CPUs in _WIDEN_THROUGH_YMM_CPUS; doc/x86_vectors.md, "ZMM registers").
     widen_through_ymm: bool = False
+    # Scalar loads into xmm16 to xmm31 as `vmovq` or `vmovd`.
+    integer_scalar_evex_loads: bool = False
     # Call through a loaded pointer with the load folded in, `call *mem`;
     # off where that slows the loads and stores of stack slots around it
     # (tuning CPUs in _REGISTER_CALL_TARGET_CPUS), unless for size.
@@ -682,6 +684,14 @@ _WIDEN_THROUGH_YMM_CPUS = frozenset({"znver5"})
 _COMPRESS_THROUGH_REGISTER_CPUS = frozenset({"znver4"})
 
 
+# Tuning CPUs on which `vmovsd`, `vmovss` and `vmovddup` from memory take two
+# cycles more in their EVEX form, the one that reaches xmm16 to xmm31, than
+# in their VEX form, whatever reads the value: Zen 5. `vmovq`, `vmovd` and
+# `vpbroadcastq` do not (`integer_scalar_evex_loads`). LLVM uses the
+# floating-point forms.
+_SLOW_SCALAR_EVEX_LOAD_CPUS = frozenset({"znver5"})
+
+
 DEFAULT_POLICY = X86Policy()
 
 
@@ -1060,6 +1070,7 @@ def policy_from_attributes(
         and tune_cpu in _COMPRESS_THROUGH_REGISTER_CPUS
         and X86Feature.FeatureBMI2 in features,
         widen_through_ymm=not optimize_for_size and tune_cpu in _WIDEN_THROUGH_YMM_CPUS,
+        integer_scalar_evex_loads=tune_cpu in _SLOW_SCALAR_EVEX_LOAD_CPUS,
         fold_call_target_loads=optimize_for_size
         or tune_cpu not in _REGISTER_CALL_TARGET_CPUS,
         isel_am_latency_folds=not optimize_for_size,
