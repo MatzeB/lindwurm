@@ -1280,20 +1280,26 @@ impl Legalizer<'_> {
                     ),
                 );
             } else {
-                let poison = constant(cx, anchor, Const::Poison(ty.clone()));
-                let mut indices: Vec<Option<u64>> = (0..count).map(Some).collect();
-                indices.extend((count..width).map(|_| None));
-                let wide = self.shuffle_of(cx, anchor, loaded, poison, &indices);
+                // Twice the lanes at a time: no target widens a part of a small register to a
+                // large one at once.
+                let mut wide = loaded;
+                let mut now = count;
+                while now < width {
+                    now = width.min(2 * now);
+                    let wide_type = cx.value_type(wide);
+                    let poison = constant(cx, anchor, Const::Poison(wide_type));
+                    let indices: Vec<Option<u64>> =
+                        (0..now).map(|i| (i < count).then_some(i)).collect();
+                    wide = self.shuffle_of(cx, anchor, wide, poison, &indices);
+                }
                 result = Some(match result {
                     None => wide,
                     Some(r) => {
                         let merged: Vec<Option<u64>> = (0..width)
-                            .map(|i| {
-                                Some(if first <= i && i < first + count {
-                                    width + i - first
-                                } else {
-                                    i
-                                })
+                            .map(|i| match i {
+                                i if i < first => Some(i),
+                                i if i < first + count => Some(width + i - first),
+                                _ => None,
                             })
                             .collect();
                         self.shuffle_of(cx, anchor, r, wide, &merged)

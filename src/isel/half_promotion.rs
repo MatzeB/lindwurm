@@ -25,11 +25,15 @@
 use std::rc::Rc;
 
 use super::generic_build::{
-    ResultType, build_fconst, build_iconst, build_poison, build_splat, build_values,
+    ResultType, build_constant_of, build_fconst, build_iconst, build_poison, build_splat,
+    build_values,
 };
+use super::generic_simplify::constant_definition;
 use super::half_bits::{from_float, is_half_type, to_float};
 use super::rewrite::builder::replace_pure;
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
+use super::simplify::constant::Const;
+use super::simplify::context::read_constant;
 use crate::ir::{BlockId, OperationId, ValueId};
 use crate::mir::generic::{Cast, Plain};
 use crate::mir::{GenericOp, GenericProps, LlvmType, Type};
@@ -207,13 +211,58 @@ fn promote_load(cx: &mut RewriteContext<'_, ()>, load: OperationId) -> bool {
     true
 }
 
+/// The i16 lanes, of type `ty`, of a vector constant with its lanes written out.
+fn constant_bits(
+    cx: &mut RewriteContext<'_, ()>,
+    value: ValueId,
+    ty: &LlvmType,
+) -> Option<ValueId> {
+    if !matchers::matches(cx.context, value, &[GenericOp::Constant]) {
+        return None;
+    }
+    let constant = read_constant(cx.context, value)?;
+    let Const::Vector { lanes, .. } = &*constant else {
+        return None;
+    };
+    let lanes = lanes
+        .iter()
+        .map(|lane| match &**lane {
+            Const::Fp { bits, .. } => Some(Const::int(
+                LlvmType::Integer(16),
+                i64::from(*bits as u16 as i16),
+            )),
+            _ if lane.is_undef_or_poison() => Some(lane.undef_like(LlvmType::Integer(16))),
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let bits = Const::Vector {
+        ty: ty.clone(),
+        lanes,
+    };
+    let (op, properties) = constant_definition(&bits, cx.data.as_ref());
+    let entry = cx.function.entry(cx.context).expect("an entry block");
+    Some(build_constant_of(
+        cx.context,
+        entry,
+        op,
+        ty.result_type(),
+        properties,
+    ))
+}
+
 fn promote_store(cx: &mut RewriteContext<'_, ()>, store: OperationId) -> bool {
     let value = operand(cx, store, 0);
-    if !is_half_type(&cx.value_type(value)) {
+    let ty = cx.value_type(value);
+    if !is_half(&ty) {
         return false;
     }
-    let block = cx.block_of(store);
-    let bits = bits_of(cx, block, value);
+    let bits = match constant_bits(cx, value, &bits_type(&ty)) {
+        Some(constant) => constant,
+        None => {
+            let block = cx.block_of(store);
+            bits_of(cx, block, value)
+        }
+    };
     let slot = cx.context.operation(store).operands()[0];
     cx.context.set_operand(slot, Some(bits));
     true
