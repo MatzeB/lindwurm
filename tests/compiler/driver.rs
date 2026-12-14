@@ -1051,3 +1051,21 @@ define void @f(ptr %p, ptr %q) "target-features"="+avx512vbmi,+avx512vl" {
         "{asm}"
     );
 }
+
+#[test]
+fn a_packed_struct_constant_is_returned_by_its_members() {
+    let llvm = r#"
+target triple = "x86_64-unknown-linux-gnu"
+define <{ i32, double }> @f() {
+  ret <{ i32, double }> <{ i32 7, double 1.0 }>
+}
+define <{ i32, double }> @z() {
+  ret <{ i32, double }> zeroinitializer
+}
+"#;
+    let asm = driver::compile_llvm(llvm, &Options::default())
+        .unwrap()
+        .into_utf8()
+        .unwrap();
+    assert!(asm.contains("movl\t$7, %eax"), "{asm}");
+}

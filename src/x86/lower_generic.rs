@@ -274,7 +274,13 @@ fn struct_elements(ty: &LlvmType, fields: &[LlvmType], text: &str) -> Option<Vec
     if value == "zeroinitializer" {
         return Some(fields.iter().map(zero_member).collect());
     }
-    let inner = value.strip_prefix('{')?.strip_suffix('}')?;
+    let packed = value
+        .strip_prefix("<{")
+        .and_then(|rest| rest.strip_suffix("}>"));
+    let inner = match packed {
+        Some(inner) => inner,
+        None => value.strip_prefix('{')?.strip_suffix('}')?,
+    };
     // Split at the commas outside brackets.
     let (mut parts, mut depth, mut start) = (Vec::new(), 0i32, 0);
     for (i, c) in inner.char_indices() {
@@ -431,10 +437,7 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
     let resolved =
         crate::mir::with_identified_types(cx.data.as_ref(), || ty.resolved().into_owned());
     let elements = match &resolved {
-        LlvmType::Struct {
-            fields,
-            packed: false,
-        } => struct_elements(&ty, fields, &text),
+        LlvmType::Struct { fields, .. } => struct_elements(&ty, fields, &text),
         LlvmType::Array { count, element } => array_elements(element, *count, &text),
         _ => None,
     };
