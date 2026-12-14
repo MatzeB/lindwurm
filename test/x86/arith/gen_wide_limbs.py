@@ -1,7 +1,9 @@
 """Generate wide_limbs.ll (functions under test), wide_limbs_abi.ll (the
 functions they call with wide arguments and results) and
 wide_limbs_check.ll, which cg.wide_limbs.t runs: integers of 128 to 1000
-bits, as isel/wide_integers.py lowers them into limbs.
+bits, as isel/wide_integers.py lowers them into limbs. Also
+wide_intrinsics.ll and wide_intrinsics_check.ll, which cg.wide_intrinsics.t
+runs: the intrinsics of 65 to 1000 bits that are expanded into limbs.
 
 Every function is `void @op_W(ptr %r, ptr %a, ptr %b)`: operands are loaded
 from memory, the result stored to %r. The checker calls each through a
@@ -19,6 +21,7 @@ import sys
 from pathlib import Path
 
 WIDTHS = (128, 129, 192, 256, 257, 512, 1000)
+INTRINSIC_WIDTHS = (65, 80, 96, 127, 128, 129, 192, 256, 257, 512, 1000)
 # Added to every width: a carry out of the low limb, an immediate above.
 CARRY_CONSTANT = (1 << 64) + 5
 PREDICATES = ("eq", "ne", "ult", "ule", "ugt", "uge", "slt", "sle", "sgt", "sge")
@@ -384,14 +387,89 @@ exit:
                 acc = ((acc + b) ^ (acc << 1)) & m
             width.case(name, a, b, acc, w, f"{name}#{index}")
 
-    tested = [NOTE, HEADER]
-    for width in widths:
-        tested.extend(width.functions)
-    (out / "wide_limbs.ll").write_text("".join(tested))
     callees = [NOTE, HEADER]
     for width in widths:
         callees.extend(width.callees)
     (out / "wide_limbs_abi.ll").write_text("".join(callees))
+    write_modules(out, "wide_limbs", widths)
+
+
+def generate_intrinsics(out: Path) -> None:
+    rng = random.Random(0x1257)  # noqa: S311 - reproducible test values
+    widths = [Width(w, rng) for w in INTRINSIC_WIDTHS]
+    for width in widths:
+        w = width.w
+        m = mask(w)
+        typ = f"i{w}"
+        low, high = -(1 << (w - 1)), (1 << (w - 1)) - 1
+        zero, one, ones = width.value(0), width.value(1), width.value(m)
+        smin, smax, limb = width.value(low), width.value(high), width.value(mask(64))
+        r = [width.rand() for _ in range(6)]
+        width.functions.append(f"\ndeclare {typ} @llvm.ctpop.{typ}({typ})\n")
+        width.functions.append(
+            binary_function(
+                f"ctpop_{w}", w, f"  %z = call {typ} @llvm.ctpop.{typ}({typ} %x)", typ
+            )
+        )
+        for a in (zero, one, ones, smin, smax, limb, *r):
+            width.case(f"ctpop_{w}", a, zero, a.bit_count(), w, "")
+        values = (zero, one, ones, smin, smax, limb, r[0], r[1])
+        for op in ("uadd", "usub", "sadd", "ssub"):
+            name = f"{op}_sat_{w}"
+            callee = f"@llvm.{op}.sat.{typ}"
+            width.functions.append(f"\ndeclare {typ} {callee}({typ}, {typ})\n")
+            width.functions.append(
+                binary_function(
+                    name, w, f"  %z = call {typ} {callee}({typ} %x, {typ} %y)", typ
+                )
+            )
+            for a in values:
+                for b in values:
+                    x, y = (signed(a, w), signed(b, w)) if op[0] == "s" else (a, b)
+                    exact = x + y if op.endswith("add") else x - y
+                    bounds = (low, high) if op[0] == "s" else (0, m)
+                    width.case(name, a, b, min(max(exact, bounds[0]), bounds[1]), w, "")
+        # The second input is the first with bits flipped, %y the count, or the
+        # count a constant.
+        flip = rng.getrandbits(w)
+        counts = {0, 1, 63, 64, 65, w - 1, w, (w + 1) & m, (3 * w + 7) & m, m, *r[1:]}
+        constants = sorted({1, 64, w - 1, w, w + 3, m})
+        for op in ("fshl", "fshr"):
+            callee = f"@llvm.{op}.{typ}"
+            width.functions.append(f"\ndeclare {typ} {callee}({typ}, {typ}, {typ})\n")
+            for count in (None, *constants):
+                by = "ones" if count == m else count
+                name = f"{op}_{w}" if count is None else f"{op}_by_{by}_{w}"
+                amount = "%y" if count is None else str(signed(count, w))
+                for kind in ("funnel", "rotate") if count is None else ("funnel",):
+                    function = f"{kind}_{name}"
+                    second = "%v" if kind == "funnel" else "%x"
+                    width.functions.append(
+                        binary_function(
+                            function,
+                            w,
+                            f"  %v = xor {typ} %x, {signed(flip, w)}\n"
+                            f"  %z = call {typ} {callee}({typ} %x, {typ} {second}, "
+                            f"{typ} {amount})",
+                            typ,
+                        )
+                    )
+                    for b in sorted(counts) if count is None else (zero,):
+                        for a in (r[0], smin):
+                            both = a << w | (a ^ flip if kind == "funnel" else a)
+                            steps = (b if count is None else count) % w
+                            shift = w - steps if op == "fshl" else steps
+                            width.case(function, a, b, both >> shift, w, "")
+    write_modules(out, "wide_intrinsics", widths)
+
+
+def write_modules(out: Path, stem: str, widths: list[Width]) -> None:
+    """The functions of `widths` as `stem`.ll and their cases as
+    `stem`_check.ll."""
+    tested = [NOTE, HEADER]
+    for width in widths:
+        tested.extend(width.functions)
+    (out / f"{stem}.ll").write_text("".join(tested))
 
     check = [NOTE, HEADER]
     check.append("declare i32 @printf(ptr, ...)\n")
@@ -562,9 +640,13 @@ exit:
 """
     )
     entries = descriptors
-    (out / "wide_limbs_check.ll").write_text("".join(check))
-    print(f"{sum(len(w.cases) for w in widths)} cases, {len(entries)} functions")
+    (out / f"{stem}_check.ll").write_text("".join(check))
+    print(
+        f"{stem}: {sum(len(w.cases) for w in widths)} cases, {len(entries)} functions"
+    )
 
 
 if __name__ == "__main__":
-    generate(Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent)
+    target = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent
+    generate(target)
+    generate_intrinsics(target)

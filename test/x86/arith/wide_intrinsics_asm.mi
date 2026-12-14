@@ -1,0 +1,159 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Keep: wide funnel shifts as a choice of limbs and one shld/shrd for each limb
+// of the result, the count of an i96 reduced without a call; saturating sums as
+// a carry chain and a cmov for each limb; population counts as one popcnt for
+// each limb. cg.wide_intrinsics.t runs them.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i128 @llvm.fshl.i128(i128, i128, i128)
+declare i128 @funnel_left(i128, i128, i128) nounwind "target-cpu"="haswell"
+declare i96 @llvm.fshr.i96(i96, i96, i96)
+declare i96 @odd_funnel_right(i96, i96, i96) nounwind "target-cpu"="haswell"
+declare i96 @llvm.uadd.sat.i96(i96, i96)
+declare i96 @saturating_sum(i96, i96) nounwind "target-cpu"="haswell"
+declare i128 @llvm.ssub.sat.i128(i128, i128)
+declare i128 @signed_difference(i128, i128) nounwind "target-cpu"="haswell"
+declare i96 @llvm.ctpop.i96(i96)
+declare i96 @count(i96) nounwind "target-cpu"="haswell"
+}
+g = import generic
+func @funnel_left {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %x0:llvm<i128>, %x1:llvm<i128>, %x2:llvm<i128>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i128>, %2:state = g.builtin_call [callee_name="llvm.fshl.i128", function_type=llvm<"i128 (i128, i128, i128)">] %x0, %x1, %x2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i128>):
+}
+// ```output
+// funnel_left:
+// 	andl	$127, %r8d
+// 	testb	$64, %r8b
+// 	cmovneq	%rdi, %rsi
+// 	movq	%rdi, %rax
+// 	cmovneq	%rcx, %rax
+// 	cmoveq	%rcx, %rdx
+// 	movl	%r8d, %ecx
+// 	shldq	%cl, %rax, %rsi
+// 	movl	%r8d, %ecx
+// 	shldq	%cl, %rdx, %rax
+// 	movq	%rsi, %rdx
+// 	retq
+// ```
+func @odd_funnel_right {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %x0:llvm<i96>, %x1:llvm<i96>, %x2:llvm<i96>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i96>, %2:state = g.builtin_call [callee_name="llvm.fshr.i96", function_type=llvm<"i96 (i96, i96, i96)">] %x0, %x1, %x2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i96>):
+}
+// ```output
+// odd_funnel_right:
+// 	movabsq	$12297829382473034411, %rax
+// 	movq	%rdx, %r10
+// 	movq	%r8, %rdx
+// 	mulxq	%rax, %rdx, %rdx
+// 	shrq	$6, %rdx
+// 	imulq	$96, %rdx, %rdx
+// 	subq	%rdx, %r8
+// 	movl	%r9d, %edx
+// 	movabsq	$192153584101141163, %rax
+// 	mulxq	%rax, %rax, %rax
+// 	imulq	$96, %rax, %rax
+// 	subq	%rax, %rdx
+// 	shlq	$6, %rdx
+// 	addq	%rdx, %r8
+// 	imulq	$2731, %r8, %rax
+// 	shrq	$18, %rax
+// 	imulq	$96, %rax, %rax
+// 	subq	%rax, %r8
+// 	addq	$32, %r8
+// 	movl	%ecx, %eax
+// 	shldq	$32, %r10, %rax
+// 	shlq	$32, %r10
+// 	movl	%esi, %esi
+// 	testb	$64, %r8b
+// 	cmovneq	%rax, %r10
+// 	cmovneq	%rdi, %rax
+// 	cmovneq	%rsi, %rdi
+// 	movl	%r8d, %ecx
+// 	shrdq	%cl, %rax, %r10
+// 	movl	%r8d, %ecx
+// 	shrdq	%cl, %rdi, %rax
+// 	movl	%eax, %edx
+// 	movq	%r10, %rax
+// 	retq
+// ```
+func @saturating_sum {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %x0:llvm<i96>, %x1:llvm<i96>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i96>, %2:state = g.builtin_call [callee_name="llvm.uadd.sat.i96", function_type=llvm<"i96 (i96, i96)">] %x0, %x1, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i96>):
+}
+// ```output
+// saturating_sum:
+// 	movq	%rdi, %rax
+// 	addq	%rdx, %rax
+// 	movl	%esi, %esi
+// 	movl	%ecx, %ecx
+// 	adcq	%rcx, %rsi
+// 	movl	$4294967295, %ecx
+// 	cmpq	%rcx, %rsi
+// 	movq	$-1, %rcx
+// 	cmovaq	%rcx, %rax
+// 	cmovaq	%rcx, %rsi
+// 	movl	%esi, %edx
+// 	retq
+// ```
+func @signed_difference {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %x0:llvm<i128>, %x1:llvm<i128>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i128>, %2:state = g.builtin_call [callee_name="llvm.ssub.sat.i128", function_type=llvm<"i128 (i128, i128)">] %x0, %x1, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i128>):
+}
+// ```output
+// signed_difference:
+// 	movq	%rdi, %rax
+// 	subq	%rdx, %rax
+// 	movq	%rsi, %rdx
+// 	sbbq	%rcx, %rdx
+// 	xorq	%rsi, %rcx
+// 	xorq	%rdx, %rsi
+// 	movq	%rdx, %rdi
+// 	sarq	$63, %rdi
+// 	testq	%rcx, %rsi
+// 	cmovsq	%rdi, %rax
+// 	movabsq	$9223372036854775808, %r8
+// 	xorq	%r8, %rdi
+// 	testq	%rcx, %rsi
+// 	cmovsq	%rdi, %rdx
+// 	retq
+// ```
+func @count {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %x0:llvm<i96>):
+    %1:state = g.arbitrary_state
+    %r:llvm<i96>, %2:state = g.builtin_call [callee_name="llvm.ctpop.i96", function_type=llvm<"i96 (i96)">] %x0, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i96>):
+}
+// ```output
+// count:
+// 	popcntq	%rdi, %rdi
+// 	movl	%esi, %esi
+// 	popcntq	%rsi, %rsi
+// 	leaq	(%rdi,%rsi), %rax
+// 	xorl	%edx, %edx
+// 	retq
+// ```

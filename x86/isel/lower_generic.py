@@ -114,7 +114,13 @@ from isel.rewrite_utils import (
     replace_pure,
 )
 from isel.vector_legalize import constant_lane
-from isel.wide_integers import expand_i128_bit_intrinsic, i128_overflow_parts
+from isel.wide_integers import (
+    expand_i128_bit_intrinsic,
+    expand_wide_funnel_shift,
+    expand_wide_population_count,
+    expand_wide_saturating,
+    i128_overflow_parts,
+)
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
@@ -591,10 +597,13 @@ R_EXPAND_I128_BIT_INTRINSIC = RewriteRule(
     callee_prefixes=(
         "llvm.ctlz.",
         "llvm.cttz.",
-        "llvm.ctpop.",
         "llvm.bswap.",
         "llvm.bitreverse.",
     ),
+)
+R_EXPAND_WIDE_POPULATION_COUNT = RewriteRule(
+    partial(_expand_intrinsic, expand=expand_wide_population_count),
+    callee_prefixes=("llvm.ctpop.",),
 )
 R_EXPAND_ODD_BIT_COUNT = RewriteRule(
     partial(_expand_intrinsic, expand=expand_odd_bit_count),
@@ -604,14 +613,14 @@ R_EXPAND_BITREVERSE = RewriteRule(
     partial(_expand_intrinsic, expand=expand_odd_bitreverse),
     callee_prefixes=("llvm.bitreverse.",),
 )
+_SATURATING = ("llvm.uadd.sat.", "llvm.usub.sat.", "llvm.sadd.sat.", "llvm.ssub.sat.")
+R_EXPAND_WIDE_SATURATING = RewriteRule(
+    partial(_expand_intrinsic, expand=expand_wide_saturating),
+    callee_prefixes=_SATURATING,
+)
 R_EXPAND_SATURATING = RewriteRule(
     partial(_expand_intrinsic, expand=expand_integer_intrinsic),
-    callee_prefixes=(
-        "llvm.uadd.sat.",
-        "llvm.usub.sat.",
-        "llvm.sadd.sat.",
-        "llvm.ssub.sat.",
-    ),
+    callee_prefixes=_SATURATING,
 )
 R_EXPAND_ABS = RewriteRule(
     partial(_expand_intrinsic, expand=expand_abs_difference),
@@ -624,8 +633,10 @@ R_EXPAND_THREE_WAY_COMPARE = RewriteRule(
 
 
 def _expand_funnel_shift(operation: Operation) -> Value | None:
-    return expand_byte_funnel_shift(operation) or expand_non_native_funnel_shift(
-        operation
+    return (
+        expand_byte_funnel_shift(operation)
+        or expand_wide_funnel_shift(operation)
+        or expand_non_native_funnel_shift(operation)
     )
 
 
@@ -1880,6 +1891,8 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
         ),
         R_LOWER_MINMAX,
         R_EXPAND_I128_BIT_INTRINSIC,
+        R_EXPAND_WIDE_POPULATION_COUNT,
+        R_EXPAND_WIDE_SATURATING,
         R_EXPAND_SATURATING_CONVERSION,
         R_LOWER_INTEGER_ROUNDING,
         R_EXPAND_ODD_BIT_COUNT,

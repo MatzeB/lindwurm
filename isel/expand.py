@@ -783,42 +783,89 @@ def expand_narrow_umul_overflow(value: Operation) -> Value | None:
     return build_overflow_result(value, low, overflow)
 
 
+def _unsigned_remainder(block: Block, value: Value, divisor: int) -> Value:
+    """`value` modulo a constant, which cannot trap."""
+    function = function_of(block)
+    typ = g.value_type(value)
+    assert isinstance(typ, IntegerType)
+    return build_values(
+        block,
+        generic_ops.I_URem,
+        (typ, type_state),
+        (value, build_iconst(function, typ, divisor), arbitrary_state(function)),
+        BinOpProperties(),
+    )[0]
+
+
+def count_in_width(block: Block, count: Value, bits: int) -> Value:
+    """`count`, an integer of `bits`, modulo `bits`: of the same width, or an
+    i64 where that is wide. A wide count is the sum of its 64-bit words, each
+    times a power of 2**64, and so is its remainder with the remainders of
+    both, which stay far below 2**64. LLVM calls `__umodti3` up to i128."""
+    if bits <= 64:
+        typ = IntegerType(bits)
+        if bits & (bits - 1) == 0:
+            return _binary(block, generic_ops.I_And, count, bits - 1, typ)
+        return _unsigned_remainder(block, count, bits)
+    wide = IntegerType(bits)
+    word = IntegerType(64)
+    total: Value | None = None
+    for low in range(0, bits, 64):
+        part = count
+        if low:
+            part = _binary(block, generic_ops.I_LShr, part, low, wide)
+        part = build_value(block, generic_ops.I_Trunc, word, (part,), CastProperties())
+        if bits & (bits - 1) == 0:
+            return _binary(block, generic_ops.I_And, part, bits - 1, word)
+        part = _unsigned_remainder(block, part, bits)
+        part = _binary(block, generic_ops.I_Mul, part, (1 << low) % bits, word)
+        total = (
+            part
+            if total is None
+            else build_value(
+                block, generic_ops.I_Add, word, (total, part), BinOpProperties()
+            )
+        )
+    assert total is not None
+    return _unsigned_remainder(block, total, bits)
+
+
 def expand_non_native_funnel_shift(value: Operation) -> Value | None:
-    """Use two ordinary shifts to funnel an integer without an x86 form."""
+    """Use two ordinary shifts to funnel an integer without an x86 form: of up
+    to 64 bits, or wider by a constant. Others shift limbs
+    (`expand_wide_funnel_shift()` in isel/wide_integers.py). The count is
+    taken modulo the width; a count of zero selects one input, as the other's
+    shift by the whole width is poison."""
     typ = g.call_properties(value).function_type.return_type
     if not isinstance(typ, IntegerType) or typ.bits in (8, 16, 32, 64):
         return None
     bits = typ.bits
-    power_of_two = bits & (bits - 1) == 0
-    if not power_of_two and bits > 64:
-        return None
     first, second, count = g.call_arguments(value)
     block = value.block
     function = function_of(block)
-    if power_of_two:
-        amount = build_value(
-            block,
-            generic_ops.I_And,
-            typ,
-            (count, build_iconst(function, typ, bits - 1)),
-            BinOpProperties(),
-        )
-    else:
-        amount, _state = build_values(
-            block,
-            generic_ops.I_URem,
-            (typ, type_state),
-            (count, build_iconst(function, typ, bits), arbitrary_state(function)),
-            BinOpProperties(),
-        )
-    opposite = build_value(
-        block,
-        generic_ops.I_Sub,
-        typ,
-        (build_iconst(function, typ, bits), amount),
-        BinOpProperties(),
-    )
     left = value.props(BuiltinCallProperties).callee_name.startswith("llvm.fshl.")
+    constant = g.int_constant(count)
+    if constant is not None:
+        steps = (constant & ((1 << bits) - 1)) % bits
+        if steps == 0:
+            return first if left else second
+        amount = build_iconst(function, typ, steps)
+        opposite = build_iconst(function, typ, bits - steps)
+    elif bits > 64:
+        return None
+    else:
+        # Read by both shifts and the test for zero.
+        count = build_value(
+            block, generic_ops.I_Freeze, typ, (count,), MIOperationProperties()
+        )
+        amount = count_in_width(block, count, bits)
+        opposite = build_value(
+            block,
+            generic_ops.I_Sub,
+            typ,
+            (build_iconst(function, typ, bits), amount),
+            BinOpProperties(),
+        )
     shifted_left = build_value(
         block,
         generic_ops.I_Shl,
@@ -840,6 +887,8 @@ def expand_non_native_funnel_shift(value: Operation) -> Value | None:
         (shifted_left, shifted_right),
         BinOpProperties(),
     )
+    if constant is not None:
+        return joined
     nonzero = build_value(
         block,
         generic_ops.I_ICmp,

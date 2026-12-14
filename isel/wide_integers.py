@@ -28,6 +28,7 @@ Function-level layout queries require an owning MIR module.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import pairwise
 from math import gcd
 
 from ir.ir import INVALID_BLOCK, Block, Operation, OpOperand, Value
@@ -35,6 +36,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.call_state import UNORDERED_ATTRIBUTES
+from isel.expand import count_in_width
 from isel.generic_analysis.demanded_bits import demanded_low_bits
 from isel.generic_build import (
     build_constant,
@@ -116,6 +118,11 @@ def _limbs(typ: IntegerType) -> int:
     LegalizeTypes, the next power of two, promoted, then halved until the
     halves are legal. The bits above the width are zero in every limb."""
     return max(128, 1 << (typ.bits - 1).bit_length()) // 64
+
+
+def _used_limbs(typ: IntegerType) -> int:
+    """The limbs up to the one with the top bit; those above hold zero."""
+    return (typ.bits - 1) // 64 + 1
 
 
 def _constant(block: Block, value: int) -> Value:
@@ -295,6 +302,10 @@ def lower_wide_integer_bitcasts(function: MIFunction) -> bool:
     return changed
 
 
+def _limb(block: Block, name: MIOperationName, lhs: Value, rhs: Value) -> Value:
+    return build_value(block, name, _LIMB, (lhs, rhs), BinOpProperties())
+
+
 def _cmp(block: Block, pred: Predicate, lhs: Value, rhs: Value) -> Value:
     return build_value(
         block, ops.I_ICmp, _BIT, (lhs, rhs), CompareProperties(pred=pred)
@@ -330,7 +341,6 @@ def _select(
 _I128_BIT_INTRINSICS = {
     "llvm.ctlz.i128": "llvm.ctlz.i64",
     "llvm.cttz.i128": "llvm.cttz.i64",
-    "llvm.ctpop.i128": "llvm.ctpop.i64",
     "llvm.bswap.i128": "llvm.bswap.i64",
     "llvm.bitreverse.i128": "llvm.bitreverse.i64",
 }
@@ -383,24 +393,174 @@ def expand_i128_bit_intrinsic(operation: Operation) -> Value | None:
     lo, hi = _parts(block, value)
     if name in ("llvm.bswap.i64", "llvm.bitreverse.i64"):
         return _join(operation, [_limb_intrinsic(block, name, (v,)) for v in (hi, lo)])
-    if scans:
-        first, second = (hi, lo) if name == "llvm.ctlz.i64" else (lo, hi)
-        nonzero = _cmp(block, Predicate.NE, first, _constant(block, 0))
-        # The first count is only selected for a nonzero word. The second
-        # can see zero on that path's complement, exactly when all i128 bits
-        # are zero; retain the input's zero-is-poison policy there.
-        true = build_iconst(function_of(block), _BIT, 1)
-        near = _limb_intrinsic(block, name, (first, true))
-        far = _limb_intrinsic(block, name, (second, args[1]))
-        far = build_value(
-            block, ops.I_Add, _LIMB, (far, _constant(block, 64)), BinOpProperties()
-        )
-        count = _select(block, nonzero, near, far)
-    else:
-        left = _limb_intrinsic(block, name, (lo,))
-        right = _limb_intrinsic(block, name, (hi,))
-        count = build_value(block, ops.I_Add, _LIMB, (left, right), BinOpProperties())
+    first, second = (hi, lo) if name == "llvm.ctlz.i64" else (lo, hi)
+    nonzero = _cmp(block, Predicate.NE, first, _constant(block, 0))
+    # The first count is only selected for a nonzero word. The second
+    # can see zero on that path's complement, exactly when all i128 bits
+    # are zero; retain the input's zero-is-poison policy there.
+    true = build_iconst(function_of(block), _BIT, 1)
+    near = _limb_intrinsic(block, name, (first, true))
+    far = _limb_intrinsic(block, name, (second, args[1]))
+    far = build_value(
+        block, ops.I_Add, _LIMB, (far, _constant(block, 64)), BinOpProperties()
+    )
+    count = _select(block, nonzero, near, far)
     return _join(operation, [count, _constant(block, 0)])
+
+
+def expand_wide_population_count(operation: Operation) -> Value | None:
+    """The sum of the limbs' population counts, of any wide integer."""
+    props = operation.props(BuiltinCallProperties)
+    typ = props.function_type.return_type
+    if not isinstance(typ, IntegerType) or not 64 < typ.bits <= MAX_WIDE_BITS:
+        return None
+    (value,) = g.call_arguments(operation)
+    block = operation.block
+    words = _parts(block, value)
+    count: Value | None = None
+    for word in words[: _used_limbs(typ)]:
+        part = _limb_intrinsic(block, "llvm.ctpop.i64", (word,))
+        count = (
+            part
+            if count is None
+            else build_value(block, ops.I_Add, _LIMB, (count, part), BinOpProperties())
+        )
+    assert count is not None
+    return _join(operation, [count] + [_constant(block, 0)] * (len(words) - 1))
+
+
+def expand_wide_saturating(operation: Operation) -> Value | None:
+    """`{u,s}{add,sub}.sat` of any wide integer, for a target with carry
+    operations: the limbs' carry chain, and the bound selected for each limb
+    where it overflowed.
+
+    An unsigned difference overflows where it borrows, an unsigned sum where
+    it carries out of its last limb or sets a bit above the width there. A
+    signed sum overflows where the result's sign is neither operand's, a
+    signed difference where the first operand's sign is neither the second's
+    nor the result's. The result's sign is then the wrong one, so the bound is
+    that sign in every bit, the top bit flipped."""
+    props = operation.props(BuiltinCallProperties)
+    typ = props.function_type.return_type
+    if not isinstance(typ, IntegerType) or not 64 < typ.bits <= MAX_WIDE_BITS:
+        return None
+    kind = props.callee_name.split(".")[1]
+    add = kind.endswith("add")
+    block = operation.block
+    # Both operands are read by the sum and by the test for overflow.
+    left, right = (
+        _parts(
+            block,
+            build_value(block, ops.I_Freeze, typ, (value,), MIOperationProperties()),
+        )[: _used_limbs(typ)]
+        for value in g.call_arguments(operation)
+    )
+    words, carry = _carry_chain(operation, left, right, add)
+    top = words[-1]
+    used = (typ.bits - 1) % 64 + 1
+    if kind.startswith("u"):
+        if add and used < 64:
+            overflow = _cmp(
+                block, Predicate.UGT, top, _constant(block, (1 << used) - 1)
+            )
+        else:
+            overflow = carry or build_iconst(function_of(block), _BIT, 0)
+        bounds = [_constant(block, -1 if add else 0)] * len(words)
+    else:
+        # The bits of the width's sign, moved to the limb's.
+        unused = _constant(block, 64 - used)
+        wrong = _limb(
+            block,
+            ops.I_And,
+            _limb(block, ops.I_Xor, left[-1], top),
+            _limb(block, ops.I_Xor, right[-1], top if add else left[-1]),
+        )
+        sign = top
+        if used < 64:
+            wrong, sign = (
+                _limb(block, ops.I_Shl, wrong, unused),
+                _limb(block, ops.I_Shl, top, unused),
+            )
+        overflow = _cmp(block, Predicate.SLT, wrong, _constant(block, 0))
+        smeared = _limb(block, ops.I_AShr, sign, _constant(block, 63))
+        bounds = [smeared] * (len(words) - 1) + [
+            _limb(block, ops.I_Xor, smeared, _constant(block, 1 << (used - 1)))
+        ]
+    selected = [
+        _select(block, overflow, bound, word)
+        for bound, word in zip(bounds, words, strict=True)
+    ]
+    return _join(
+        operation, selected + [_constant(block, 0)] * (_limbs(typ) - len(selected))
+    )
+
+
+def expand_wide_funnel_shift(operation: Operation) -> Value | None:
+    """`fshl`/`fshr` of any wide integer by a variable count, as LLVM's
+    LegalizeTypes expands them.
+
+    The two inputs side by side are twice as many limbs as the result. The
+    bits of the count from 64 up choose the run of limbs the result comes
+    from, its highest first, each halving what is left to choose from: one
+    limb more than the result has remains, and every pair of neighbors takes
+    an i64 funnel shift by the count's low six bits.
+
+    A width between powers of two is promoted: `fshl iN x, y, n` is the
+    promoted `fshl iM x, y << (M - N), n`, and `fshr` shifts by `M - N` more,
+    for a count modulo N."""
+    props = operation.props(BuiltinCallProperties)
+    typ = props.function_type.return_type
+    if not isinstance(typ, IntegerType) or not 64 < typ.bits <= MAX_WIDE_BITS:
+        return None
+    first, second, count = g.call_arguments(operation)
+    if g.int_constant(count) is not None:
+        return None
+    block = operation.block
+    name = props.callee_name.split(".")[1]
+    left = name == "fshl"
+    # All three are read more than once.
+    first, second, count = (
+        build_value(block, ops.I_Freeze, typ, (value,), MIOperationProperties())
+        for value in (first, second, count)
+    )
+    count = count_in_width(block, count, typ.bits)
+    limbs = _limbs(typ)
+    promoted = IntegerType(64 * limbs)
+    if (added := promoted.bits - typ.bits) > 0:
+        function = function_of(block)
+        second = build_value(block, ops.I_ZExt, promoted, (second,), CastProperties())
+        second = build_value(
+            block,
+            ops.I_Shl,
+            promoted,
+            (second, build_iconst(function, promoted, added)),
+            BinOpProperties(),
+        )
+        if not left:
+            count = _limb(block, ops.I_Add, count, _constant(block, added))
+    # The limbs of the result at a count of zero first: for fshl from the
+    # top down, for fshr from the bottom up.
+    words = _parts(block, second) + _parts(block, first)
+    if left:
+        words.reverse()
+    step = limbs // 2
+    while step:
+        bit = _limb(block, ops.I_And, count, _constant(block, 64 * step))
+        further = _cmp(block, Predicate.NE, bit, _constant(block, 0))
+        words = [
+            _select(block, further, words[index + step], words[index])
+            for index in range(limbs + step)
+        ]
+        step //= 2
+    if left:
+        words.reverse()
+    return _join(
+        operation,
+        [
+            _limb_intrinsic(block, f"llvm.{name}.i64", (high, low, count))
+            for low, high in pairwise(words)
+        ],
+    )
 
 
 def _bitwise(operation: Operation, lhs: Value, rhs: Value) -> Value:
@@ -430,7 +590,7 @@ def _add_sub(
     typ = g.value_type(operation.results[0])
     assert isinstance(typ, IntegerType)
     # The limbs above the one with the top bit keep nothing (_join()).
-    count = (typ.bits - 1) // 64 + 1
+    count = _used_limbs(typ)
     left, right = _parts(block, lhs), _parts(block, rhs)
     words = _add_sub_words(operation, left[:count], right[:count], add, policy)
     return _join(operation, words + left[count:])

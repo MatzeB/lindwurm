@@ -78,8 +78,25 @@ join still read would have two readers and could not fold into the other.
   Leading and trailing zero counts test the high and low limb respectively,
   select its count when nonzero, and otherwise add 64 to the count of the
   other limb. The second count keeps the original zero-is-poison flag.
-  Population count adds the counts of both limbs. Byte swap and bit reverse
-  apply the same operation to each limb and exchange the two results.
+  Byte swap and bit reverse apply the same operation to each limb and
+  exchange the two results.
+- Population count, of any width, adds the counts of the limbs.
+- Saturating addition and subtraction, of any width, select each limb of the
+  bound where the carry chain overflowed. Unsigned ones overflow where the
+  chain carries or borrows out, or the sum sets a bit above the width in its
+  last limb; signed ones by the signs of the operands and the result. Where a
+  signed one overflowed, its sign is the wrong one, and gives the bound. The
+  expansion uses the target's carry operations, so a target opts in by
+  registering it.
+- Funnel shifts by a constant, of any width, are two shifts and an `or`. By a
+  variable count they follow LegalizeTypes: with both inputs side by side, the
+  bits of the count from 64 up choose the run of limbs the result comes from,
+  halving what is left for each, and every pair of neighboring limbs takes an
+  i64 funnel shift by the count's low six bits. A width between powers of two
+  moves its second input to the top of the promoted width first. The count
+  modulo such a width comes from the limbs' remainders, each times its power
+  of 2^64 modulo the width, in i64 arithmetic; LLVM calls `__umodti3`, and has
+  no expansion above 128 bits (`count_in_width()` in `isel/expand.py`).
 - Integer min/max intrinsics reach the pass as the comparison and select
   they expand to before it (`expand_minmax()` in `isel/expand.py`), so
   they take any width.
@@ -255,10 +272,9 @@ Ranked by how likely code needs them; TODO.md item 3 tracks them:
    plans and selectors wider than i128 remain open.
 3. Division and remainder beyond i128, which LLVM expands into a loop
    (`ExpandLargeDivRem`); runtime helpers for i65..i127.
-4. Bit counts, byte swaps and bit reversal at wide widths other than i128.
-   Funnel shifts at non-power-of-two widths, overflow intrinsics above
-   i128 or with whole aggregate uses above i64, and wide saturating
-   intrinsics. For directly extracted overflow results at i65 through
+4. Leading and trailing zero counts above i128, byte swaps and bit reversal
+   at wide widths other than i128, saturating shifts. Overflow intrinsics
+   above i128 or with whole aggregate uses above i64. For directly extracted overflow results at i65 through
    i127, x86 extends both operands to i128. Overflow is either overflow
    of that carrier or a result that fails to round-trip through the
    original width. The same rule uses an i64 carrier for multiplication
