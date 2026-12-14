@@ -1400,7 +1400,8 @@ impl Selector<'_> {
             return Ok(None);
         }
         let index = width_index(width)?;
-        let opcode = match bits {
+        // A vector of less than 128 bits is in the low lanes of an XMM register.
+        let opcode = match bits.max(128) {
             128 => [
                 VPBLENDMBZ128rrk,
                 VPBLENDMWZ128rrk,
