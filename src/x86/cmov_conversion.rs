@@ -615,24 +615,52 @@ fn still_convertible(cx: &Context, group: &mut Group, split: &HashSet<BlockId>) 
     true
 }
 
+/// The labels of a function's blocks, kept up to date as the conversion adds blocks; it removes
+/// none.
+struct Labels {
+    taken: HashSet<ByteString>,
+    /// For each label asked for twice, the first number to try behind it: the ones before are
+    /// taken.
+    next: HashMap<ByteString, usize>,
+}
+
+impl Labels {
+    fn new(cx: &Context, function: &MIFunction) -> Self {
+        Self {
+            taken: function
+                .blocks(cx)
+                .iter()
+                .map(|&b| cx.block(b).label.clone())
+                .collect(),
+            next: HashMap::default(),
+        }
+    }
+
+    /// `base`, or the first of `base.0`, `base.1`, ... that no block has.
+    fn unique(&mut self, base: ByteString) -> ByteString {
+        if self.taken.insert(base.clone()) {
+            return base;
+        }
+        let counter = self.next.entry(base.clone()).or_insert(0);
+        loop {
+            let label = base.with_suffix(format_args!(".{counter}"));
+            *counter += 1;
+            if self.taken.insert(label.clone()) {
+                return label;
+            }
+        }
+    }
+}
+
 /// A new block of the function with the label `base`, made unique among its blocks.
 fn new_block(
     cx: &mut Context,
     function: &MIFunction,
+    labels: &mut Labels,
     base: ByteString,
     arguments: bool,
 ) -> BlockId {
-    let taken: HashSet<ByteString> = function
-        .blocks(cx)
-        .iter()
-        .map(|&b| cx.block(b).label.clone())
-        .collect();
-    let mut label = base.clone();
-    let mut counter = 0;
-    while taken.contains(&label) {
-        label = base.with_suffix(format_args!(".{counter}"));
-        counter += 1;
-    }
+    let label = labels.unique(base);
     let block = cx.add_block(function.body, label, BlockProperties::default());
     if arguments {
         cx.add_argument(block, Type::State);
@@ -773,16 +801,22 @@ fn group_probabilities(cx: &Context, group: &Group) -> Option<(Vec<u32>, bool)> 
     found
 }
 
-fn convert(cx: &mut Context, function: &MIFunction, group: &Group, p: &Positions) {
+fn convert(
+    cx: &mut Context,
+    function: &MIFunction,
+    labels: &mut Labels,
+    group: &Group,
+    p: &Positions,
+) {
     let block = group.block;
     let cmovs = &group.cmovs;
     let condition_code = condition(cx, cmovs[0]);
     let moved = dependent_operations(cx, group);
     let name = cx.block(block).label.clone();
     // Placement split the critical edges already: both sides get a block.
-    let true_block = new_block(cx, function, name.with_suffix(".cmov.true"), false);
-    let false_block = new_block(cx, function, name.with_suffix(".cmov.false"), false);
-    let merge = new_block(cx, function, name.with_suffix(".cmov.end"), true);
+    let true_block = new_block(cx, function, labels, name.with_suffix(".cmov.true"), false);
+    let false_block = new_block(cx, function, labels, name.with_suffix(".cmov.false"), false);
+    let merge = new_block(cx, function, labels, name.with_suffix(".cmov.end"), true);
 
     let mut results: Vec<ValueId> = Vec::new();
     for &cmov in cmovs {
@@ -991,10 +1025,12 @@ pub fn x86_convert_cmovs(cx: &mut Context, function: &MIFunction, enabled: bool)
         }
     }
     let mut split: HashSet<BlockId> = HashSet::default();
+    let mut labels: Option<Labels> = None;
     for mut group in dependence_order(cx, chosen) {
         if still_convertible(cx, &mut group, &split) {
             split.insert(group.block);
-            convert(cx, function, &group, &p);
+            let labels = labels.get_or_insert_with(|| Labels::new(cx, function));
+            convert(cx, function, labels, &group, &p);
         }
     }
     !split.is_empty()
