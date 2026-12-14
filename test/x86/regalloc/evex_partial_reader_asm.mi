@@ -1,0 +1,74 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc --asm=body
+// vpinsrq reads the zero, which lives through the loop, as the low half of a
+// register of ymm0 to ymm15. The zero takes that class, though it could be in
+// ymm16 and up, so vpinsrq reads it in place. Keep: no vmovaps in front of it.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @partial_reader(ptr, ptr, i64) nounwind "target-cpu"="skylake-avx512"
+}
+g = import generic
+func @partial_reader {
+  attributes nounwind "target-cpu"="skylake-avx512"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [3]
+    %3:llvm<<4 x i64>> = g.constant [constant="<4 x i64> zeroinitializer"]
+    %4:llvm<<4 x i64>> = g.constant [constant="<4 x i64> zeroinitializer"]
+    %5:llvm<i64> = g.iconst [1]
+    g.br
+    > ^loop %0, %1
+  ^loop(%6:state, %i:llvm<i64>):
+    %lsr.shl:llvm<i64> = g.shl %i, %2
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %x:llvm<i64>, %7:state = g.load [align=8, volatile=true] %scevgep, %6
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
+    g.br [probabilities=(0x30000000, 0x50000000)] %c
+    > ^insert %7
+    > ^latch %7, %3
+  ^insert(%8:state):
+    %o:llvm<<4 x i64>>, %9:state = g.load [align=32, volatile=true] %q, %8
+    %v:llvm<<4 x i64>> = g.insert_element %4, %i, %1
+    %s:llvm<<4 x i64>> = g.add %v, %o
+    g.br
+    > ^latch %9, %s
+  ^latch(%10:state, %r:llvm<<4 x i64>>):
+    %11:state = g.store [align=32, volatile=true] %r, %q, %10
+    %next:llvm<i64> = g.add %i, %5
+    %d:llvm<i1> = g.icmp [pred=$g.ult] %next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %d
+    > ^loop %11, %next
+    > ^exit %11
+  ^exit(%12:state):
+    g.return
+    > ^abi_exit %12
+  ^abi_exit(%13:state):
+}
+// ```output
+// partial_reader:
+// 	xorl	%eax, %eax
+// 	vxorps	%ymm0, %ymm0, %ymm0
+// 	jmp	.LBB0_2
+// 	.p2align	4
+// 	.p2align	6,,30
+// .LBB0_1:
+// 	vmovups	%ymm1, (%rsi)
+// 	incq	%rax
+// 	cmpq	%rdx, %rax
+// 	jae	.LBB0_4
+// .LBB0_2:
+// 	movq	(%rdi,%rax,8), %rcx
+// 	vxorps	%ymm1, %ymm1, %ymm1
+// 	testq	%rcx, %rcx
+// 	jne	.LBB0_1
+// 	vpinsrq	$0, %rax, %xmm0, %xmm1
+// 	vmovups	(%rsi), %ymm2
+// 	vpaddq	%ymm2, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rsi)
+// 	incq	%rax
+// 	cmpq	%rdx, %rax
+// 	jb	.LBB0_2
+// .LBB0_4:
+// 	vzeroupper
+// 	retq
+// ```

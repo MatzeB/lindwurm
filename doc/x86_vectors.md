@@ -251,7 +251,10 @@ same from the other side, in four steps:
   extending classes too, and so do the results of the zero and all-ones
   pseudos. `_narrow_to_use_classes()` (x86/regalloc.py) then narrows a value
   that an instruction without EVEX form reads back to xmm0 to xmm15, a tied
-  operand with its result. Edges pass the narrow class back, to a fixed
+  operand with its result. A read of a part counts too, as VPINSRQ's of the
+  low half of a YMM register: constrain_operand_classes() would otherwise
+  copy a value that lives beyond its block for each such reader
+  (test/x86/regalloc/evex_partial_reader_asm.mi). Edges pass the narrow class back, to a fixed
   point: a value is as narrow as the argument it feeds. The other way an
   argument is wider than a value it receives, such as a call's result in
   xmm0 or a zero that a VEX instruction reads too, since the edge makes a

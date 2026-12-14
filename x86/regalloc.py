@@ -241,6 +241,14 @@ def _use_class(
             and constraint.outer_class is None
         ):
             classes.append(constraint.register_class)
+        elif (
+            isinstance(constraint, RegisterClassOperand)
+            and constraint.outer_class is None
+            and constraint.register_class in (CLS_VR128, CLS_VR256)
+        ):
+            # A part of a value in xmm0 to xmm15, such as VPINSRQ's source
+            # in a YMM register.
+            classes.append(constraint.register_class)
     smallest = min(classes, key=lambda cls: len(cls.members))
     if smallest is register_class or not all(
         set(smallest.members) <= set(cls.members) for cls in classes
