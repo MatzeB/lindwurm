@@ -579,11 +579,21 @@ pub fn rule_expand_is_fpclass_f80<X: 'static>() -> RewriteRule<X> {
     .on_callees(&["llvm.is.fpclass.f80"])
 }
 
+const SATURATING: [&str; 4] = [
+    "llvm.uadd.sat.",
+    "llvm.usub.sat.",
+    "llvm.sadd.sat.",
+    "llvm.ssub.sat.",
+];
+
 fn expand_funnel_shift(
     cx: &mut RewriteContext<'_, GenericExtra>,
     operation: OperationId,
 ) -> Result<Option<crate::ir::ValueId>, String> {
     if let Some(value) = expand_byte_funnel_shift(cx, operation)? {
+        return Ok(Some(value));
+    }
+    if let Some(value) = crate::isel::wide_integers::expand_wide_funnel_shift(cx, operation)? {
         return Ok(Some(value));
     }
     crate::isel::expand::expand_non_native_funnel_shift(cx, operation)
@@ -2807,10 +2817,19 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         .on_callee_prefixes(&[
             "llvm.ctlz.",
             "llvm.cttz.",
-            "llvm.ctpop.",
             "llvm.bswap.",
             "llvm.bitreverse.",
         ]),
+        RewriteRule::new(
+            "R_EXPAND_WIDE_POPULATION_COUNT",
+            expansion_rule(crate::isel::wide_integers::expand_wide_population_count),
+        )
+        .on_callee_prefixes(&["llvm.ctpop."]),
+        RewriteRule::new(
+            "R_EXPAND_WIDE_SATURATING",
+            expansion_rule(crate::isel::wide_integers::expand_wide_saturating),
+        )
+        .on_callee_prefixes(&SATURATING),
         RewriteRule::new(
             "R_EXPAND_SATURATING_CONVERSION",
             expansion_rule(expand_saturating_conversion),
@@ -2840,12 +2859,7 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
             "R_EXPAND_SATURATING",
             expansion_rule(expand_integer_intrinsic),
         )
-        .on_callee_prefixes(&[
-            "llvm.uadd.sat.",
-            "llvm.usub.sat.",
-            "llvm.sadd.sat.",
-            "llvm.ssub.sat.",
-        ]),
+        .on_callee_prefixes(&SATURATING),
         RewriteRule::new("R_EXPAND_ABS", expansion_rule(expand_abs_difference))
             .on_callee_prefixes(&["llvm.abs."]),
         RewriteRule::new(

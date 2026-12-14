@@ -439,10 +439,12 @@ pub fn build_value(
     properties: impl Into<GenericProps>,
 ) -> ValueId {
     let properties = checked(op, properties);
-    // A call is built with `isel::calls::build_call()`, which specializes it.
+    // A call with its callee first is built with `isel::calls::build_call()`, which specializes
+    // it; one of an intrinsic by name is complete.
     assert!(
-        !op.generic()
-            .is_some_and(crate::isel::rewrite::builder::call_record),
+        !op.generic().is_some_and(|op| {
+            op != GenericOp::BuiltinCall && crate::isel::rewrite::builder::call_record(op)
+        }),
         "{op:?}"
     );
     let ty = ty.result_type();

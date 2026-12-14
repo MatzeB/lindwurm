@@ -58,6 +58,11 @@ fn limbs(bits: u32) -> usize {
     (128usize).max(1usize << (usize::BITS - (bits as usize - 1).leading_zeros())) / 64
 }
 
+/// The limbs up to the one with the top bit; those above hold zero.
+fn used_limbs(bits: u32) -> usize {
+    ((bits - 1) / 64 + 1) as usize
+}
+
 fn constant<X>(cx: &mut RewriteContext<'_, X>, anchor: OperationId, value: &BigInt) -> ValueId {
     let modulus = BigInt::one() << 64;
     let mut value = modulo(value, &modulus);
@@ -194,6 +199,23 @@ fn join<X>(cx: &mut RewriteContext<'_, X>, anchor: OperationId, words: Vec<Value
     ))
 }
 
+/// An integer operation of two limbs.
+fn limb<X>(
+    cx: &mut RewriteContext<'_, X>,
+    anchor: OperationId,
+    name: GenericOp,
+    lhs: ValueId,
+    rhs: ValueId,
+) -> ValueId {
+    cx.build_value(
+        cx.block_of(anchor),
+        name,
+        &I64,
+        &[lhs, rhs],
+        crate::mir::generic::BinOp::new(),
+    )
+}
+
 fn cmp<X>(
     cx: &mut RewriteContext<'_, X>,
     anchor: OperationId,
@@ -227,10 +249,9 @@ fn select<X>(
 }
 
 /// The i128 bit intrinsics expanded on limbs, and the i64 intrinsic of each.
-const I128_BIT_INTRINSICS: [(&str, &str); 5] = [
+const I128_BIT_INTRINSICS: [(&str, &str); 4] = [
     ("llvm.ctlz.i128", "llvm.ctlz.i64"),
     ("llvm.cttz.i128", "llvm.cttz.i64"),
-    ("llvm.ctpop.i128", "llvm.ctpop.i64"),
     ("llvm.bswap.i128", "llvm.bswap.i64"),
     ("llvm.bitreverse.i128", "llvm.bitreverse.i64"),
 ];
@@ -259,14 +280,7 @@ fn limb_intrinsic<X>(
         crate::isel::calls::build_call_properties(GenericOp::BuiltinCall, fields, None)
             .expect("a builtin call");
     let block = cx.block_of(anchor);
-    let call = crate::isel::generic_build::build(
-        cx.context,
-        block,
-        GenericOp::BuiltinCall,
-        inputs,
-        properties,
-    );
-    cx.context.add_result(call, (&I64).result_type())
+    cx.build_value(block, GenericOp::BuiltinCall, &I64, inputs, properties)
 }
 
 /// Expose the two scalar limbs while the target can still lower i64 calls.
@@ -319,42 +333,241 @@ pub fn expand_i128_bit_intrinsic<X>(
         let low = limb_intrinsic(cx, operation, name, &[lo]);
         return join(cx, operation, vec![high, low]).map(Some);
     }
-    let count = if scans {
-        let (first, second) = if name == "llvm.ctlz.i64" {
-            (hi, lo)
-        } else {
-            (lo, hi)
-        };
-        let zero = small(cx, operation, 0);
-        let nonzero = cmp(cx, operation, Predicate::Ne, first, zero)?;
-        // The first count is only selected for a nonzero word. The second can see zero on that
-        // path's complement, exactly when all i128 bits are zero; retain the input's
-        // zero-is-poison policy there.
-        let truth = crate::isel::generic_build::build_iconst(cx.context, cx.function, &I1, 1);
-        let near = limb_intrinsic(cx, operation, name, &[first, truth]);
-        let far = limb_intrinsic(cx, operation, name, &[second, args[1]]);
-        let sixty_four = small(cx, operation, 64);
-        let far = cx.build_value(
-            block,
-            GenericOp::Add,
-            &I64,
-            &[far, sixty_four],
-            crate::mir::generic::BinOp::new(),
-        );
-        select(cx, operation, nonzero, near, far)?
+    let (first, second) = if name == "llvm.ctlz.i64" {
+        (hi, lo)
     } else {
-        let left = limb_intrinsic(cx, operation, name, &[lo]);
-        let right = limb_intrinsic(cx, operation, name, &[hi]);
-        cx.build_value(
-            block,
-            GenericOp::Add,
-            &I64,
-            &[left, right],
-            crate::mir::generic::BinOp::new(),
-        )
+        (lo, hi)
     };
     let zero = small(cx, operation, 0);
+    let nonzero = cmp(cx, operation, Predicate::Ne, first, zero)?;
+    // The first count is only selected for a nonzero word. The second can see zero on that
+    // path's complement, exactly when all i128 bits are zero; retain the input's zero-is-poison
+    // policy there.
+    let truth = crate::isel::generic_build::build_iconst(cx.context, cx.function, &I1, 1);
+    let near = limb_intrinsic(cx, operation, name, &[first, truth]);
+    let far = limb_intrinsic(cx, operation, name, &[second, args[1]]);
+    let sixty_four = small(cx, operation, 64);
+    let far = limb(cx, operation, GenericOp::Add, far, sixty_four);
+    let count = select(cx, operation, nonzero, near, far)?;
+    let zero = small(cx, operation, 0);
     join(cx, operation, vec![count, zero]).map(Some)
+}
+
+/// The name, the width and the arguments of a call of an intrinsic on integers of 65 to
+/// [`MAX_WIDE_BITS`] bits.
+fn wide_call<X>(
+    cx: &RewriteContext<'_, X>,
+    operation: OperationId,
+) -> Option<(String, u32, Vec<ValueId>)> {
+    let name = matchers::builtin_record(cx.context, operation)?
+        .callee_name
+        .to_text()
+        .to_string();
+    match cx.value_type(cx.result(operation)) {
+        LlvmType::Integer(bits) if bits > 64 && bits <= MAX_WIDE_BITS => {
+            Some((name, bits, cx.call_arguments(operation)))
+        }
+        _ => None,
+    }
+}
+
+/// The sum of the limbs' population counts, of any wide integer.
+pub fn expand_wide_population_count<X>(
+    cx: &mut RewriteContext<'_, X>,
+    operation: OperationId,
+) -> R<Option<ValueId>> {
+    let Some((name, bits, args)) = wide_call(cx, operation) else {
+        return Ok(None);
+    };
+    let [value] = args[..] else {
+        return Err(format!("Invalid signature for {name}"));
+    };
+    let words = parts(cx, operation, value)?;
+    let mut count = None;
+    for &word in &words[..used_limbs(bits)] {
+        let part = limb_intrinsic(cx, operation, "llvm.ctpop.i64", &[word]);
+        count = Some(match count {
+            None => part,
+            Some(count) => limb(cx, operation, GenericOp::Add, count, part),
+        });
+    }
+    let zero = small(cx, operation, 0);
+    let mut result = vec![zero; words.len()];
+    result[0] = count.expect("a limb");
+    join(cx, operation, result).map(Some)
+}
+
+/// `{u,s}{add,sub}.sat` of any wide integer, for a target with carry operations: the limbs'
+/// carry chain, and the bound selected for each limb where it overflowed.
+///
+/// An unsigned difference overflows where it borrows, an unsigned sum where it carries out of its
+/// last limb or sets a bit above the width there. A signed sum overflows where the result's sign
+/// is neither operand's, a signed difference where the first operand's sign is neither the
+/// second's nor the result's. The result's sign is then the wrong one, so the bound is that sign
+/// in every bit, the top bit flipped.
+pub fn expand_wide_saturating<X>(
+    cx: &mut RewriteContext<'_, X>,
+    operation: OperationId,
+) -> R<Option<ValueId>> {
+    let Some((name, bits, args)) = wide_call(cx, operation) else {
+        return Ok(None);
+    };
+    let kind = name.split('.').nth(1).unwrap_or_default();
+    let add = kind.ends_with("add");
+    let [left, right] = args[..] else {
+        return Err(format!("Invalid signature for {name}"));
+    };
+    // Both operands are read by the sum and by the test for overflow.
+    let ty = LlvmType::Integer(bits);
+    let mut operands = Vec::new();
+    for value in [left, right] {
+        let block = cx.block_of(operation);
+        let frozen = cx.build_value(block, GenericOp::Freeze, &ty, &[value], Plain);
+        let mut words = parts(cx, operation, frozen)?;
+        words.truncate(used_limbs(bits));
+        operands.push(words);
+    }
+    let (left, right) = (&operands[0], &operands[1]);
+    let (words, carry) = carry_chain(cx, operation, left, right, add)?;
+    let last = words.len() - 1;
+    let top = words[last];
+    let used = (bits - 1) % 64 + 1;
+    let (overflow, bounds) = if kind.starts_with('u') {
+        let overflow = if add && used < 64 {
+            let most = constant(cx, operation, &((BigInt::one() << used) - 1));
+            cmp(cx, operation, Predicate::Ugt, top, most)?
+        } else {
+            match carry {
+                Some(carry) => carry,
+                None => crate::isel::generic_build::build_iconst(cx.context, cx.function, &I1, 0),
+            }
+        };
+        let bound = small(cx, operation, if add { -1 } else { 0 });
+        (overflow, vec![bound; words.len()])
+    } else {
+        // The bits of the width's sign, moved to the limb's.
+        let unused = small(cx, operation, i64::from(64 - used));
+        let changed = limb(cx, operation, GenericOp::Xor, left[last], top);
+        let other = if add { top } else { left[last] };
+        let against = limb(cx, operation, GenericOp::Xor, right[last], other);
+        let mut wrong = limb(cx, operation, GenericOp::And, changed, against);
+        let mut sign = top;
+        if used < 64 {
+            wrong = limb(cx, operation, GenericOp::Shl, wrong, unused);
+            sign = limb(cx, operation, GenericOp::Shl, top, unused);
+        }
+        let zero = small(cx, operation, 0);
+        let overflow = cmp(cx, operation, Predicate::Slt, wrong, zero)?;
+        let sixty_three = small(cx, operation, 63);
+        let smeared = limb(cx, operation, GenericOp::Ashr, sign, sixty_three);
+        let flipped = constant(cx, operation, &(BigInt::one() << (used - 1)));
+        let mut bounds = vec![smeared; words.len()];
+        bounds[last] = limb(cx, operation, GenericOp::Xor, smeared, flipped);
+        (overflow, bounds)
+    };
+    let mut selected = Vec::new();
+    for (bound, word) in bounds.into_iter().zip(words) {
+        selected.push(select(cx, operation, overflow, bound, word)?);
+    }
+    let zero = small(cx, operation, 0);
+    selected.resize(limbs(bits), zero);
+    join(cx, operation, selected).map(Some)
+}
+
+/// `fshl`/`fshr` of any wide integer by a variable count, as LLVM's LegalizeTypes expands them.
+///
+/// The two inputs side by side are twice as many limbs as the result. The bits of the count from
+/// 64 up choose the run of limbs the result comes from, its highest first, each halving what is
+/// left to choose from: one limb more than the result has remains, and every pair of neighbors
+/// takes an i64 funnel shift by the count's low six bits.
+///
+/// A width between powers of two is promoted: `fshl iN x, y, n` is the promoted
+/// `fshl iM x, y << (M - N), n`, and `fshr` shifts by `M - N` more, for a count modulo N.
+pub fn expand_wide_funnel_shift<X>(
+    cx: &mut RewriteContext<'_, X>,
+    operation: OperationId,
+) -> R<Option<ValueId>> {
+    let Some((name, bits, args)) = wide_call(cx, operation) else {
+        return Ok(None);
+    };
+    let [first, second, count] = args[..] else {
+        return Err(format!("Invalid signature for {name}"));
+    };
+    if int_of(cx, count).is_some() {
+        return Ok(None);
+    }
+    let left = name.starts_with("llvm.fshl.");
+    let ty = LlvmType::Integer(bits);
+    let block = cx.block_of(operation);
+    // All three are read more than once.
+    let [first, mut second, count] = [first, second, count]
+        .map(|value| cx.build_value(block, GenericOp::Freeze, &ty, &[value], Plain));
+    let mut count = crate::isel::expand::count_in_width(cx, operation, count, bits);
+    let limb_count = limbs(bits);
+    let promoted_bits = 64 * limb_count as u32;
+    if promoted_bits > bits {
+        let added = promoted_bits - bits;
+        let promoted = LlvmType::Integer(promoted_bits);
+        second = cx.build_value(
+            block,
+            GenericOp::Zext,
+            &promoted,
+            &[second],
+            crate::mir::generic::Cast::new(),
+        );
+        let distance =
+            crate::isel::generic_build::build_iconst(cx.context, cx.function, &promoted, added);
+        second = cx.build_value(
+            block,
+            GenericOp::Shl,
+            &promoted,
+            &[second, distance],
+            crate::mir::generic::BinOp::new(),
+        );
+        if !left {
+            let added = small(cx, operation, i64::from(added));
+            count = limb(cx, operation, GenericOp::Add, count, added);
+        }
+    }
+    // The limbs of the result at a count of zero first: for fshl from the top down, for fshr
+    // from the bottom up.
+    let mut words = parts(cx, operation, second)?;
+    words.extend(parts(cx, operation, first)?);
+    if left {
+        words.reverse();
+    }
+    let mut step = limb_count / 2;
+    while step > 0 {
+        let mask = small(cx, operation, 64 * step as i64);
+        let bit = limb(cx, operation, GenericOp::And, count, mask);
+        let zero = small(cx, operation, 0);
+        let further = cmp(cx, operation, Predicate::Ne, bit, zero)?;
+        let mut chosen = Vec::new();
+        for index in 0..limb_count + step {
+            chosen.push(select(
+                cx,
+                operation,
+                further,
+                words[index + step],
+                words[index],
+            )?);
+        }
+        words = chosen;
+        step /= 2;
+    }
+    if left {
+        words.reverse();
+    }
+    let shift = if left {
+        "llvm.fshl.i64"
+    } else {
+        "llvm.fshr.i64"
+    };
+    let result = words
+        .windows(2)
+        .map(|pair| limb_intrinsic(cx, operation, shift, &[pair[1], pair[0], count]))
+        .collect();
+    join(cx, operation, result).map(Some)
 }
 
 fn opcode_of<X>(cx: &RewriteContext<'_, X>, op: OperationId) -> GenericOp {
@@ -401,7 +614,7 @@ fn add_sub<X>(
         return Err("an integer".into());
     };
     // The limbs above the one with the top bit keep nothing (join).
-    let count = ((bits - 1) / 64 + 1) as usize;
+    let count = used_limbs(bits);
     let (left, right) = (parts(cx, operation, lhs)?, parts(cx, operation, rhs)?);
     let mut words = add_sub_words(
         cx,

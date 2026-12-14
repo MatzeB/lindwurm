@@ -809,7 +809,98 @@ pub fn expand_narrow_umul_overflow<X>(
     build_overflow_result(cx, value, low, overflow).map(Some)
 }
 
-/// Use two ordinary shifts to funnel an integer without an x86 form.
+/// `value` modulo a constant, which cannot trap (Python's `_unsigned_remainder`).
+fn unsigned_remainder<X>(
+    cx: &mut RewriteContext<'_, X>,
+    anchor: OperationId,
+    value: ValueId,
+    divisor: u32,
+) -> ValueId {
+    let ty = cx.value_type(value);
+    let divisor = build_iconst(cx.context, cx.function, &ty, divisor);
+    let entry = cx.function.entry(cx.context).expect("an entry block");
+    let state = crate::mir::state::arbitrary_state(cx.context, entry);
+    let block = cx.block_of(anchor);
+    crate::isel::generic_build::build_values(
+        cx.context,
+        block,
+        GenericOp::Urem,
+        [(&ty).result_type(), Type::State],
+        &[value, divisor, state],
+        crate::mir::generic::BinOp::new(),
+    )[0]
+}
+
+/// `count`, an integer of `bits`, modulo `bits`: of the same width, or an i64 where that is wide.
+/// A wide count is the sum of its 64-bit words, each times a power of 2**64, and so is its
+/// remainder with the remainders of both, which stay far below 2**64. LLVM calls `__umodti3` up
+/// to i128.
+pub fn count_in_width<X>(
+    cx: &mut RewriteContext<'_, X>,
+    anchor: OperationId,
+    count: ValueId,
+    bits: u32,
+) -> ValueId {
+    let binary = |cx: &mut RewriteContext<'_, X>,
+                  name: GenericOp,
+                  value: ValueId,
+                  number: BigInt,
+                  ty: &LlvmType| {
+        let number = build_iconst(cx.context, cx.function, ty, number);
+        cx.build_value(
+            cx.block_of(anchor),
+            name,
+            ty,
+            &[value, number],
+            crate::mir::generic::BinOp::new(),
+        )
+    };
+    let power_of_two = bits.is_power_of_two();
+    let wide = LlvmType::Integer(bits);
+    if bits <= 64 {
+        if power_of_two {
+            return binary(cx, GenericOp::And, count, BigInt::from(bits - 1), &wide);
+        }
+        return unsigned_remainder(cx, anchor, count, bits);
+    }
+    let word = LlvmType::Integer(64);
+    let mut total: Option<ValueId> = None;
+    for low in (0..bits).step_by(64) {
+        let mut part = count;
+        if low > 0 {
+            part = binary(cx, GenericOp::Lshr, part, BigInt::from(low), &wide);
+        }
+        part = cx.build_value(
+            cx.block_of(anchor),
+            GenericOp::Trunc,
+            &word,
+            &[part],
+            crate::mir::generic::Cast::new(),
+        );
+        if power_of_two {
+            return binary(cx, GenericOp::And, part, BigInt::from(bits - 1), &word);
+        }
+        part = unsigned_remainder(cx, anchor, part, bits);
+        let scale = (BigInt::from(1) << low) % BigInt::from(bits);
+        part = binary(cx, GenericOp::Mul, part, scale, &word);
+        total = Some(match total {
+            None => part,
+            Some(total) => cx.build_value(
+                cx.block_of(anchor),
+                GenericOp::Add,
+                &word,
+                &[total, part],
+                crate::mir::generic::BinOp::new(),
+            ),
+        });
+    }
+    unsigned_remainder(cx, anchor, total.expect("a word"), bits)
+}
+
+/// Use two ordinary shifts to funnel an integer without an x86 form: of up to 64 bits, or wider
+/// by a constant. Others shift limbs (`expand_wide_funnel_shift()` in isel/wide_integers.rs). The
+/// count is taken modulo the width; a count of zero selects one input, as the other's shift by the
+/// whole width is poison.
 pub fn expand_non_native_funnel_shift<X>(
     cx: &mut RewriteContext<'_, X>,
     value: OperationId,
@@ -821,45 +912,42 @@ pub fn expand_non_native_funnel_shift<X>(
     let Some(bits) = int_bits(&ty).filter(|bits| ![8, 16, 32, 64].contains(bits)) else {
         return Ok(None);
     };
-    let power_of_two = bits & (bits.wrapping_sub(1)) == 0;
-    if !power_of_two && bits > 64 {
-        return Ok(None);
-    }
     let [first, second, count] = info.arguments[..] else {
         return Err(format!("Invalid funnel shift intrinsic {}", info.name));
     };
-    let amount = if power_of_two {
-        let mask = build_iconst(cx.context, cx.function, &ty, bits - 1);
-        cx.build_value(
-            cx.block_of(value),
-            GenericOp::And,
-            &ty,
-            &[count, mask],
-            crate::mir::generic::BinOp::new(),
-        )
-    } else {
-        let width = build_iconst(cx.context, cx.function, &ty, bits);
-        let entry = cx.function.entry(cx.context).expect("an entry block");
-        let state = crate::mir::state::arbitrary_state(cx.context, entry);
-        let block = cx.block_of(value);
-        crate::isel::generic_build::build_values(
-            cx.context,
-            block,
-            GenericOp::Urem,
-            [(&ty).result_type(), Type::State],
-            &[count, width, state],
-            crate::mir::generic::BinOp::new(),
-        )[0]
-    };
-    let width = build_iconst(cx.context, cx.function, &ty, bits);
-    let opposite = cx.build_value(
-        cx.block_of(value),
-        GenericOp::Sub,
-        &ty,
-        &[width, amount],
-        crate::mir::generic::BinOp::new(),
-    );
     let left = info.name.starts_with("llvm.fshl.");
+    let constant = matchers::int_constant(cx.context, count).cloned();
+    let (amount, opposite) = if let Some(constant) = &constant {
+        let width = BigInt::from(bits);
+        let steps: BigInt = (constant & ((BigInt::from(1) << bits) - 1)) % &width;
+        if steps == BigInt::from(0) {
+            return Ok(Some(if left { first } else { second }));
+        }
+        let amount = build_iconst(cx.context, cx.function, &ty, steps.clone());
+        let opposite = build_iconst(cx.context, cx.function, &ty, width - steps);
+        (amount, opposite)
+    } else if bits > 64 {
+        return Ok(None);
+    } else {
+        // Read by both shifts and the test for zero.
+        let count = cx.build_value(
+            cx.block_of(value),
+            GenericOp::Freeze,
+            &ty,
+            &[count],
+            crate::mir::generic::Plain,
+        );
+        let amount = count_in_width(cx, value, count, bits);
+        let width = build_iconst(cx.context, cx.function, &ty, bits);
+        let opposite = cx.build_value(
+            cx.block_of(value),
+            GenericOp::Sub,
+            &ty,
+            &[width, amount],
+            crate::mir::generic::BinOp::new(),
+        );
+        (amount, opposite)
+    };
     let shifted_left = cx.build_value(
         cx.block_of(value),
         GenericOp::Shl,
@@ -881,6 +969,9 @@ pub fn expand_non_native_funnel_shift<X>(
         &[shifted_left, shifted_right],
         crate::mir::generic::BinOp::new(),
     );
+    if constant.is_some() {
+        return Ok(Some(joined));
+    }
     let zero = build_iconst(cx.context, cx.function, &ty, 0);
     let nonzero = cx.build_value(
         cx.block_of(value),
