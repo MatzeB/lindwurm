@@ -12,7 +12,7 @@ use crate::x86::policy::X86Policy;
 use crate::x86::registers::*;
 
 use super::class_constraints::subclass_of;
-use super::evex::evex_forms;
+use super::evex::{EvexForms, evex_forms, is_wide_argument, recreated_low};
 use super::support::{operand_constraints, result_tied_operand, set_operand_constraint};
 
 /// The registers the allocator never hands out (Python's `RESERVED`): the stack pointer, the
@@ -45,11 +45,16 @@ pub const UNSPILLABLE_REGISTERS: [Register; 1] = [R_EFLAGS];
 /// only xmm0 to xmm15 (`x.vr128`), as LLVM's constrainRegClass() narrows a virtual register to
 /// what each of its instructions accepts. An edge passes the value in its argument's class. A
 /// result tied to an operand narrows the operand with it, which may narrow the value the
-/// operand reads in turn. The allocator picks from the value's class and has no copy for a
-/// register outside an operand's.
-pub fn narrow_to_use_classes(cx: &mut Context, function: &MIFunction) {
+/// operand reads in turn, and a block argument that may be in xmm16 to xmm31 the values its
+/// edges pass. Such an argument is also as narrow as a value an edge can recreate in xmm0 to
+/// xmm15 only (`recreated_low()`); what it copies or reloads has an EVEX form of `forms`,
+/// whatever class the value itself is in. The allocator picks from the value's class and has no
+/// copy for a register outside an operand's.
+pub fn narrow_to_use_classes(cx: &mut Context, function: &MIFunction, forms: &EvexForms) {
     let mut pending: Vec<ValueId> = Vec::new();
     for &block in function.blocks(cx) {
+        let arguments = cx.block(block).arguments().iter().copied();
+        pending.extend(arguments.filter(|&argument| is_wide_argument(cx, argument)));
         for &operation in cx.block(block).operations() {
             pending.extend_from_slice(cx.operation(operation).results());
         }
@@ -62,17 +67,43 @@ pub fn narrow_to_use_classes(cx: &mut Context, function: &MIFunction) {
             continue;
         }
         let uses = cx.value(value).uses().to_vec();
-        let Some(narrowed) = use_class(cx, &uses, class.class) else {
+        let number = cx.value(value).number;
+        let incoming: Vec<ValueId> = match cx.value(value).owner {
+            ValueProducer::Block(block) if is_wide_argument(cx, value) => cx
+                .block(block)
+                .incoming()
+                .iter()
+                .map(|&edge| {
+                    let operand = cx.edge(edge).operands()[number];
+                    cx.operand(operand).value.expect("a value")
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let bounds: Vec<RegisterClass> = incoming
+            .iter()
+            .filter_map(|&v| recreated_low(cx, v, forms))
+            .collect();
+        let Some(narrowed) = use_class(cx, &uses, class.class, &bounds) else {
             continue;
         };
         let mut narrowed_type = class;
         narrowed_type.class = narrowed;
         cx.set_value_type(value, Type::Class(narrowed_type));
+        pending.extend(incoming);
+        for &use_ in &uses {
+            let operand = cx.operand(use_);
+            if let OperandOwner::Edge(edge) = operand.owner {
+                let argument = cx.block(cx.edge(edge).dest).arguments()[operand.number];
+                if is_wide_argument(cx, argument) {
+                    pending.push(argument);
+                }
+            }
+        }
         let ValueProducer::Operation(operation) = cx.value(value).owner else {
             continue;
         };
-        let result = cx.value(value).number;
-        let Some(tied) = result_tied_operand(cx, operation, result) else {
+        let Some(tied) = result_tied_operand(cx, operation, number) else {
             continue;
         };
         if let Some(Type::Class(constraint)) = operand_constraints(cx, operation)[tied]
@@ -91,14 +122,16 @@ pub fn narrow_to_use_classes(cx: &mut Context, function: &MIFunction) {
     }
 }
 
-/// The smallest class that operand uses ask for, if it lies within `register_class` and within
-/// every other class asked for.
+/// The smallest class that operand uses ask for or `bounds` names, if it lies within
+/// `register_class` and within every other of them.
 pub fn use_class(
     cx: &Context,
     uses: &[OperandId],
     register_class: RegisterClass,
+    bounds: &[RegisterClass],
 ) -> Option<RegisterClass> {
     let mut classes = vec![register_class];
+    classes.extend_from_slice(bounds);
     for &use_ in uses {
         let operand = cx.operand(use_);
         match operand.owner {
@@ -113,8 +146,12 @@ pub fn use_class(
             }
             OperandOwner::Operation(owner) => {
                 if let Some(Type::Class(class)) = &operand_constraints(cx, owner)[operand.number]
-                    && class.subregister.is_none()
                     && class.outer.is_none()
+                    // A part of a value in xmm0 to xmm15, such as VPINSRQ's source in a YMM
+                    // register, counts too.
+                    && (class.subregister.is_none()
+                        || class.class == CLS_VR128
+                        || class.class == CLS_VR256)
                 {
                     classes.push(class.class);
                 }

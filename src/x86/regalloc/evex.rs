@@ -5,7 +5,8 @@
 //! instruction whose EVEX form the subtarget has (`EVEX_FORMS`, generated from LLVM's records,
 //! with the features each form needs) keeps its VEX opcode, but its register operands and
 //! results take the EVEX classes, `x.vr128x` and `x.vr256x`, which add xmm16 to xmm31 (ymm16 to
-//! ymm31). The passes before allocation, which match opcodes and classes, see nothing new.
+//! ymm31), and so do block arguments. The passes before allocation, which match opcodes and
+//! classes, see nothing new.
 //! `prelude::narrow_to_use_classes()` then narrows each value read where only xmm0 to xmm15
 //! will do back to those.
 //!
@@ -17,8 +18,8 @@
 use crate::hash::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::ir::{OperationId, ValueId};
-use crate::mir::{Context, MIFunction, Type};
+use crate::ir::{OperationId, ValueId, ValueProducer};
+use crate::mir::{Context, GenericOp, MIFunction, Type};
 use crate::x86::extension_analysis::opcode_of;
 use crate::x86::features::*;
 use crate::x86::instructions::*;
@@ -28,6 +29,7 @@ use crate::x86::registers::*;
 use super::support::{
     assigned_register, operand_constraints, retarget_opcode, set_operand_constraint,
 };
+use super::vex::vex_move;
 
 /// The VEX classes and the EVEX classes that extend them.
 fn wide(class: RegisterClass) -> Option<RegisterClass> {
@@ -139,19 +141,101 @@ fn wide_class(class: RegisterClass, spec: Constraint) -> Option<RegisterClass> {
     }
 }
 
-/// Let the operands and results of instructions with an EVEX form take xmm16 to xmm31 as well.
+/// Let the operands and results of instructions with an EVEX form take xmm16 to xmm31 as well,
+/// and block arguments, which no instruction limits: what reads and feeds them does, in
+/// `prelude::narrow_to_use_classes()`. Zero and all-ones have AVX-512 forms of their own
+/// (`evex_constant()`).
 pub fn widen_evex_classes(cx: &mut Context, function: &MIFunction, policy: &X86Policy) {
     let forms = evex_forms(&policy.features);
     if forms.is_empty() {
         return;
     }
     for &block in function.blocks(cx).to_vec().iter() {
+        for argument in cx.block(block).arguments().to_vec() {
+            widen_value(cx, argument);
+        }
         for operation in cx.block(block).operations().to_vec() {
-            if let Some(&evex) = opcode_of(cx, operation).and_then(|o| forms.get(&o)) {
+            let opcode = opcode_of(cx, operation);
+            if let Some(&evex) = opcode.and_then(|o| forms.get(&o)) {
                 widen(cx, operation, evex);
+            } else if opcode.and_then(evex_constant).is_some()
+                || cx.opcode(operation) == GenericOp::Arbitrary.id()
+            {
+                for result in cx.operation(operation).results().to_vec() {
+                    widen_value(cx, result);
+                }
             }
         }
     }
+}
+
+fn widen_value(cx: &mut Context, value: ValueId) {
+    if let Type::Class(mut class) = cx.value(value).ty
+        && class.subregister.is_none()
+        && let Some(wide) = wide(class.class)
+    {
+        class.class = wide;
+        cx.set_value_type(value, Type::Class(class));
+    }
+}
+
+/// Whether `value` is a block argument that may be in xmm16 to xmm31.
+pub fn is_wide_argument(cx: &Context, value: ValueId) -> bool {
+    matches!(cx.value(value).owner, ValueProducer::Block(_))
+        && matches!(&cx.value(value).ty, Type::Class(class)
+            if class.subregister.is_none()
+                && (class.class == CLS_VR128X || class.class == CLS_VR256X))
+}
+
+/// The class with xmm16 to xmm31 for `value`, a result in a class without them, if the EVEX
+/// form of its instruction in `forms` ([`evex_forms`]) writes it: a copy, reload or recreated
+/// value that allocation may put there ([`admit_extended_registers`]).
+pub fn wider_result(cx: &Context, value: ValueId, forms: &EvexForms) -> Option<RegisterClass> {
+    let ValueProducer::Operation(operation) = cx.value(value).owner else {
+        return None;
+    };
+    let Type::Class(class) = &cx.value(value).ty else {
+        return None;
+    };
+    if class.subregister.is_some() || forms.is_empty() {
+        return None;
+    }
+    let wide = wide(class.class)?;
+    let opcode = opcode_of(cx, operation)?;
+    if evex_constant(opcode).is_some() {
+        return Some(wide);
+    }
+    // The allocator's XMM moves are SSE ones until `use_vex_moves()`.
+    let evex = forms.get(&vex_move(opcode).unwrap_or(opcode))?;
+    let number = cx.value(value).number;
+    evex.info().operands().iter().find_map(|spec| match *spec {
+        OperandSpec::WriteRegister {
+            result, constraint, ..
+        } if usize::from(result) == number => Some(wide_class(class.class, constraint)),
+        _ => None,
+    })?
+}
+
+/// The class of `value` if recreating it can only write xmm0 to xmm15: its instruction reads no
+/// register, which is what allocation recreates rather than copies or reloads, and has no EVEX
+/// form in `forms`.
+pub fn recreated_low(cx: &Context, value: ValueId, forms: &EvexForms) -> Option<RegisterClass> {
+    let ValueProducer::Operation(operation) = cx.value(value).owner else {
+        return None;
+    };
+    let Type::Class(class) = &cx.value(value).ty else {
+        return None;
+    };
+    if wide(class.class).is_none()
+        || cx.opcode(operation) == GenericOp::Arbitrary.id()
+        || operand_constraints(cx, operation)
+            .iter()
+            .any(|c| matches!(c, Some(Type::Class(_) | Type::Register(_))))
+        || wider_result(cx, value, forms).is_some()
+    {
+        return None;
+    }
+    Some(class.class)
 }
 
 fn widen(cx: &mut Context, operation: OperationId, evex: Opcode) {
@@ -215,25 +299,23 @@ pub fn admit_extended_registers(cx: &mut Context, function: &MIFunction, policy:
     let extended = extended_units();
     for &block in function.blocks(cx).to_vec().iter() {
         for operation in cx.block(block).operations().to_vec() {
-            if !outside_class(cx, operation, &extended) {
-                continue;
-            }
             let Some(opcode) = opcode_of(cx, operation) else {
                 continue;
             };
-            if let Some(&evex) = forms.get(&opcode) {
-                widen(cx, operation, evex);
+            if let Some(constant) = evex_constant(opcode) {
+                // Its class may be the wide one already.
+                if is_extended(cx, operation, &extended) {
+                    retarget_opcode(cx, operation, constant);
+                    for result in cx.operation(operation).results().to_vec() {
+                        widen_value(cx, result);
+                    }
+                }
                 continue;
             }
-            if let Some(constant) = evex_constant(opcode) {
-                retarget_opcode(cx, operation, constant);
-                let result = cx.operation(operation).results()[0];
-                let Type::Class(class) = cx.value(result).ty else {
-                    panic!("a register class result")
-                };
-                let mut widened = class;
-                widened.class = wide(class.class).expect("a VEX class");
-                cx.set_value_type(result, Type::Class(widened));
+            if let Some(&evex) = forms.get(&opcode)
+                && outside_class(cx, operation, &extended)
+            {
+                widen(cx, operation, evex);
             }
         }
     }

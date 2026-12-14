@@ -46,7 +46,8 @@ pub fn x86_allocate_registers(
     // Of edges that run equally often, a join takes the first.
     crate::mir::definition_order::sort_incoming_edges(cx, function);
     evex::widen_evex_classes(cx, function, policy);
-    prelude::narrow_to_use_classes(cx, function);
+    let forms = evex::evex_forms(&policy.features);
+    prelude::narrow_to_use_classes(cx, function, &forms);
     prelude::widen_sign_extended_arguments(cx, function, &|cx, v| hooks::is_narrow(cx, v));
     let narrow = prelude::narrow_arguments(cx, function, &|cx, f| hooks::narrow_reads(cx, f));
     let whole = hooks::folded_whole_reads(cx, function);
@@ -89,6 +90,7 @@ pub fn x86_allocate_registers(
     );
     let mut ctx = ctx;
     ctx.experiments = experiments.to_vec();
+    ctx.evex_forms = forms;
     let mut env = Env { cx, function, ctx };
     finish::allocate_registers(&mut env)?;
     vex::use_vex_moves(cx, function, policy);

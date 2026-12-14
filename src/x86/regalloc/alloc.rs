@@ -14,6 +14,7 @@
 //! no-call-exchange, join-vote, keep-filled-stores and store-on-edges are ported.
 
 use super::class_constraints::subclass_of;
+use super::evex::EvexForms;
 use super::flow::{FlowCursor, FlowInfo};
 use super::hooks::{self, SlotId};
 use super::loop_invariants::CarriedValue;
@@ -35,6 +36,7 @@ use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
 use crate::x86::schedule::normal::clobbered_register_units;
 use crate::x86::schedule::pressure::PressureBank;
 use std::rc::Rc;
+use std::sync::Arc;
 
 pub type ValueSet = OrderedSet<ValueId>;
 
@@ -153,6 +155,9 @@ pub struct RegAllocContext {
     /// Per class, a subclass whose registers are cheaper to use and how many of them to keep
     /// free for the values that need them.
     pub cheaper_registers: HashMap<RegisterClass, (RegisterClass, usize)>,
+    /// The EVEX forms whose wider classes a new value's definition can write instead of the one
+    /// its opcode declares (`wider_result()`, Python's hook of that name).
+    pub evex_forms: Arc<EvexForms>,
     pub loop_rematerialization: OrderedMap<ValueId, OrderedMap<LoopId, f64>>,
     /// The weight of the recreations of each value with a long recreation that is read several
     /// times, were every call to drop it (`prepare_address_recreations`, `keep-addresses`).
@@ -257,6 +262,7 @@ impl RegAllocContext {
             unallocatable_modeled,
             moves,
             cheaper_registers,
+            evex_forms: Arc::default(),
             loop_rematerialization: OrderedMap::new(),
             address_recreations: HashMap::default(),
             loop_members: HashMap::default(),

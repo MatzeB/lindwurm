@@ -2,6 +2,7 @@
 //! moves that turn the state at the end of a block into the state a successor expects.
 
 use super::alloc::*;
+use super::evex::wider_result;
 use super::hooks::{self, SlotId};
 use super::ordered::OrderedMap;
 use crate::hash::{HashMap, HashSet};
@@ -35,7 +36,7 @@ pub fn emit_restore(
         let slot = env.ctx.spill_infos[&source];
         reload(env, at, slot)
     };
-    set_register(env.cx, reloaded, register);
+    set_register(env, reloaded, register);
     reloaded
 }
 
@@ -44,17 +45,18 @@ pub fn emit_restore(
 /// A value recreated for an edge starts in the class of the one it stands for, which that one's
 /// readers may have narrowed: x86's store of a high byte takes no address in R8 to R15. They do
 /// not read the new value, whose register is the block argument's, so it may be in any register
-/// its instruction writes.
-pub fn set_register(cx: &mut Context, value: ValueId, register: Register) {
-    let Type::Class(mut class) = cx.value(value).ty.clone() else {
+/// its instruction writes, in another encoding too (`wider_result()`).
+pub fn set_register(env: &mut Env, value: ValueId, register: Register) {
+    let Type::Class(mut class) = env.cx.value(value).ty.clone() else {
         panic!("a register class value")
     };
     if !class.class.contains(register) {
-        class.class = written_class(cx, value);
+        class.class = wider_result(env.cx, value, &env.ctx.evex_forms)
+            .unwrap_or_else(|| written_class(env.cx, value));
     }
     assert!(class.class.contains(register));
     class.assigned = Some(register);
-    cx.set_value_type(value, Type::Class(class));
+    env.cx.set_value_type(value, Type::Class(class));
 }
 
 /// The register class the opcode defining `value` declares for it.
@@ -80,7 +82,7 @@ fn written_class(cx: &Context, value: ValueId) -> RegisterClass {
 /// Copy `value` into `register` as a new value.
 pub fn emit_move(env: &mut Env, at: OperationId, value: ValueId, register: Register) -> ValueId {
     let copy = duplicate_value(env, at, value, None);
-    set_register(env.cx, copy, register);
+    set_register(env, copy, register);
     copy
 }
 
@@ -226,7 +228,7 @@ impl Reconciler<'_, '_> {
             None => emit_restore(self.env, self.at, value, register),
             Some(slot) => {
                 let loaded = reload(self.env, self.at, slot);
-                set_register(self.env.cx, loaded, register);
+                set_register(self.env, loaded, register);
                 loaded
             }
         }
@@ -314,8 +316,8 @@ impl Reconciler<'_, '_> {
         let Some((arrived, displaced)) = swapped else {
             return false;
         };
-        set_register(self.env.cx, arrived, target_register);
-        set_register(self.env.cx, displaced, source_register);
+        set_register(self.env, arrived, target_register);
+        set_register(self.env, displaced, source_register);
         self.moves.remove(&target_register);
         self.arrived_units.insert(&target_register.units());
         if let Some(operand) = transfer.operand {
@@ -664,7 +666,7 @@ pub fn reconcile_edge(
         let slot = r.read_slot(transfer.source).expect("a slot");
         let scratch = r.scratch_register(&transfer);
         let loaded = reload(r.env, at, slot);
-        set_register(r.env.cx, loaded, scratch);
+        set_register(r.env, loaded, scratch);
         let temporary = make_spill_slot_for(r.env, transfer.source);
         hooks::spill(r.env.cx, r.env.function, at, loaded, temporary);
         r.saved_slots.insert(slot, temporary);
