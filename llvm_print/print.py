@@ -1647,8 +1647,10 @@ def _with_metadata_globals(
     the metadata is printed with them, and reading it back needs them."""
     roots: list[Metadata | None] = list(metadata)
     if first:
+        # The first part also prints the module flags, whose `CG Profile`
+        # names functions.
         for named in module.named_metadata:
-            if named.name == "llvm.dbg.cu":
+            if named.name == "llvm.dbg.cu" or named.name in _MODULE_DATA_METADATA:
                 roots.extend(named.operands)
     result = set(globals_)
     attached: set[GlobalValue] = set()
@@ -1679,8 +1681,14 @@ def _metadata_globals(
             continue
         seen.add(metadata)
         if isinstance(metadata, ValueAsMetadata):
-            if isinstance(metadata.value, GlobalValue):
-                found.append(metadata.value)
+            # Through constant expressions, as a cast of a function.
+            values = [metadata.value]
+            while values:
+                value = values.pop()
+                if isinstance(value, GlobalValue):
+                    found.append(value)
+                elif isinstance(value, Constant):
+                    values.extend(value.operands)
         elif isinstance(metadata, MDTuple):
             worklist.extend(metadata.operands)
         elif isinstance(metadata, MDSpecializedNode):

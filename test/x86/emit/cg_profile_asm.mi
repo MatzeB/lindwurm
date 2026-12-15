@@ -1,0 +1,89 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// The CG Profile flag as llc writes it: endpoints through pointer casts,
+// edges with a null endpoint left out, counts unsigned, after the globals.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@counter = global i32 0
+declare void @external()
+declare internal void @hot_b()
+declare void @hot_a()
+declare i32 @main()
+!llvm.module.flags = !{!0}
+!0 = !{i32 5, !"CG Profile", !1}
+!1 = distinct !{!2, !3, !4, !5, !6}
+!2 = !{ptr @main, ptr @hot_a, i64 100000}
+!3 = !{ptr @hot_a, ptr @hot_b, i64 -1}
+!4 = !{ptr @hot_a, ptr addrspacecast (ptr addrspace(1) addrspacecast (ptr @external to ptr addrspace(1)) to ptr), i64 7}
+!5 = !{ptr @main, null, i64 5}
+!6 = !{null, ptr @hot_b, i64 5}
+}
+g = import generic
+func @hot_b {
+  ^entry(%0:state):
+    g.return
+    > ^exit %0
+  ^exit(%1:state):
+}
+// ```output
+// hot_b:
+// 	.cfi_startproc
+// 	retq
+// 	.cfi_endproc
+// ```
+func @hot_a {
+  ^entry(%0:state):
+    %hot_b:llvm<ptr> = g.global [@hot_b]
+    %1:state = g.call [function_type=llvm<"void ()">] %hot_b, %0
+    %external:llvm<ptr> = g.global [@external]
+    %2:state = g.call [function_type=llvm<"void ()">] %external, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// hot_a:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	callq	hot_b
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	jmp	external@PLT
+// 	.cfi_endproc
+// ```
+func @main {
+  ^entry(%0:state):
+    %hot_a:llvm<ptr> = g.global [@hot_a]
+    %1:state = g.call [function_type=llvm<"void ()">] %hot_a, %0
+    %2:llvm<i32> = g.iconst [0]
+    g.return
+    > ^exit %1, %2
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// main:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	callq	hot_a@PLT
+// 	xorl	%eax, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+// ```postamble
+// .bss
+// .p2align	2
+// .globl	counter
+// .type	counter,@object
+// counter:
+// 	.zero	4
+// .size	counter, 4
+// 	.cg_profile main, hot_a, 100000
+// 	.cg_profile hot_a, hot_b, 18446744073709551615
+// 	.cg_profile hot_a, external, 7
+// .ident	"lindwurm 0.1.0"
+// .section	.note.GNU-stack,"",@progbits
+// ```

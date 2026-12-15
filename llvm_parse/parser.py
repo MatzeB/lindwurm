@@ -4337,6 +4337,37 @@ class Parser:
                 f"line {pending.line}: Expected function name in blockaddress",
                 at_token=False,
             )
+        self._check_module_flags()
+
+    def _check_module_flags(self) -> None:
+        """Reject a module flag key that `!llvm.module.flags` holds twice,
+        except for `Require` (3) entries, as LLVM's verifier does: which of two
+        values counts is not defined. Running clang's optimization pipeline
+        again on its own output adds a second `CG Profile` so."""
+        seen: set[bytes] = set()
+        for named in self._module.named_metadata:
+            if named.name != "llvm.module.flags":
+                continue
+            for node in named.operands:
+                if not isinstance(node, MDTuple) or len(node.operands) != 3:
+                    continue
+                behavior, key, _value = node.operands
+                if not isinstance(key, MDString):
+                    continue
+                if (
+                    isinstance(behavior, ValueAsMetadata)
+                    and isinstance(behavior.value, ConstantInt)
+                    and behavior.value.value == 3
+                ):
+                    continue
+                if key.value in seen:
+                    name = key.value.decode(errors="backslashreplace")
+                    self._error(
+                        f'Duplicate module flag "{name}": module flag identifiers '
+                        "must be unique (or of 'require' type)",
+                        at_token=False,
+                    )
+                seen.add(key.value)
 
     def _declare_intrinsic(self, placeholder: UnresolvedGlobal) -> None:
         """Declare an `llvm.` function that is called without a declaration.
@@ -4506,11 +4537,12 @@ def parse(
     1.0 to i32)` to `i32 1065353216` while reading), and the attributes of
     ATTRIBUTE_WORDS keep their arguments as written. A word LLVM 23 knows as
     no attribute is rejected, as LLVM rejects it. Not all that LLVM's parser
-    checks is checked, and none of what LLVM's verifier does: an attribute
-    is not checked to apply where it stands, `uselistorder` compares its
-    indexes with the uses of function-local values only, and a phi below a
-    landing pad, or one naming a block that is not a predecessor, is read
-    without complaint.
+    checks is checked, and of what LLVM's verifier does only that a module
+    flag key appears once (`Require` entries aside): an attribute is not
+    checked to apply where it stands, `uselistorder` compares its indexes
+    with the uses of function-local values only, and a phi below a landing
+    pad, or one naming a block that is not a predecessor, is read without
+    complaint.
     """
     scanner = Scanner(fp)
     scanner.begin()

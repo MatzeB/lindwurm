@@ -13,6 +13,8 @@ from llvm_ir.function import Function
 from llvm_ir.globals import GlobalVariable
 from llvm_ir.instructions import GetElementPtr
 from llvm_ir.linkage import Linkage
+from llvm_ir.metadata import MDTuple, ValueAsMetadata
+from llvm_ir.module import Module
 from llvm_ir.types import IntegerType, PointerType
 from llvm_ir.values import User, Value
 from llvm_parse.parser import parse
@@ -77,13 +79,25 @@ def check_constructors() -> None:
     check_uses([user, instruction, gep, global_])
 
 
+def _metadata_values(module: Module) -> list[Value]:
+    """The values numbered metadata tuples hold, such as a cast of a function
+    in the CG Profile flag: what they use is used through them."""
+    return [
+        operand.value
+        for node in module.metadata_nodes.values()
+        if isinstance(node, MDTuple)
+        for operand in node.operands
+        if isinstance(operand, ValueAsMetadata)
+    ]
+
+
 def main() -> None:
     check_constructors()
     for filename in sys.argv[1:]:
         with Path(filename).open(encoding="utf-8") as source:
             module = parse(source)
         assert module is not None, filename
-        check_uses(module.globals)
+        check_uses([*module.globals, *_metadata_values(module)])
     print("Operand uses: OK")
 
 

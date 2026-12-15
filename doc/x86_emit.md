@@ -50,6 +50,17 @@ by their bytes, so the string is a fixed name and a version changed by
 hand, never the Git revision. Mach-O has no `.comment`; LLVM's assembler
 accepts `.ident` there and drops it, so Mach-O output goes without.
 
+Before the footer, after the globals, an ELF module with a `CG Profile`
+flag gets a `.cg_profile caller, callee, count` line per edge, as llc
+writes them (`call_graph_profile()` of `x86/emit_data.py`). The flag is the
+profile's call graph, which clang's `CGProfile` pass builds from block
+counts of direct calls and value profiles of indirect ones; the assembler
+turns the lines into `.llvm.call-graph-profile`, and lld's call graph sort
+places hot callers and callees together from it. Without them a profiled
+build keeps its block layout but loses the function order. An endpoint is
+read through pointer casts, an edge whose endpoint is null (a function
+deleted after the profile was taken) is left out, and counts are unsigned.
+
 On Apple Silicon, `llpc` defaults clang to an x86-64 Apple target because the
 backend is x86-64-only. An explicit option such as
 `--target=x86_64-apple-macos11` overrides that default. The resulting LLVM

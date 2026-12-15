@@ -60,7 +60,7 @@ from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from enum import IntEnum
 from operator import itemgetter
-from typing import TextIO
+from typing import TextIO, cast
 
 from isel.vector_legalize import constant_lane
 from llvm_ir.constants import (
@@ -94,6 +94,7 @@ from llvm_ir.globals import (
     GlobalVariable,
 )
 from llvm_ir.linkage import Linkage
+from llvm_ir.metadata import MDString, MDTuple, ValueAsMetadata
 from llvm_ir.module import Module
 from llvm_ir.target import ObjectFormat
 from llvm_ir.transform import BlockLabelCache
@@ -1048,6 +1049,82 @@ def _emit_ifunc(
     out.write(f"{symbol} = {target}\n")
 
 
+def call_graph_profile(
+    module: Module, symbol_names: Mapping[str, str], format: _AssemblyFormat
+) -> list[str]:
+    """llc's `emitCGProfileMetadata()`: a `.cg_profile caller, callee, count`
+    line per edge of the `CG Profile` module flag, from which the assembler
+    builds `.llvm.call-graph-profile` and the linker orders functions. An
+    endpoint is read through pointer casts; an edge whose endpoint is null
+    (a function deleted after the profile was taken) or has no symbol is
+    left out. Counts are unsigned."""
+    lines = []
+    for edge in _call_graph_edges(module):
+        if len(edge.operands) != 3:
+            raise ValueError("CG Profile: an edge without caller, callee and count")
+        caller = _profile_symbol(edge.operands[0], symbol_names, format)
+        callee = _profile_symbol(edge.operands[1], symbol_names, format)
+        count = edge.operands[2]
+        if not (
+            isinstance(count, ValueAsMetadata) and isinstance(count.value, ConstantInt)
+        ):
+            raise ValueError("CG Profile: a count that is not an integer")
+        if caller is None or callee is None:
+            continue
+        bits = cast(IntegerType, count.value.type).bits
+        lines.append(
+            f"\t.cg_profile {caller}, {callee}, {count.value.value % (1 << bits)}\n"
+        )
+    return lines
+
+
+def _call_graph_edges(module: Module) -> list[MDTuple]:
+    """The edges of the module's `CG Profile` flag, none without one."""
+    for named in module.named_metadata:
+        if named.name != "llvm.module.flags":
+            continue
+        for node in named.operands:
+            if (
+                isinstance(node, MDTuple)
+                and len(node.operands) == 3
+                and isinstance(key := node.operands[1], MDString)
+                and key.value == b"CG Profile"
+            ):
+                edges = node.operands[2]
+                if not isinstance(edges, MDTuple) or not all(
+                    isinstance(edge, MDTuple) for edge in edges.operands
+                ):
+                    raise ValueError("CG Profile: edges that are not nodes")
+                return cast(list[MDTuple], edges.operands)
+    return []
+
+
+def _profile_symbol(
+    operand: object, symbol_names: Mapping[str, str], format: _AssemblyFormat
+) -> str | None:
+    """The symbol of a profile edge's endpoint, None for null or a function
+    without a name (llc's `GetSym` with `stripPointerCasts()`)."""
+    if operand is None:
+        return None
+    if not isinstance(operand, ValueAsMetadata):
+        raise ValueError("CG Profile: an endpoint that is not a value")
+    value = operand.value
+    while isinstance(value, ConstantExpr) and (
+        value.opcode in (ConstantExprOpcode.BITCAST, ConstantExprOpcode.ADDRSPACECAST)
+        or (
+            isinstance(value, GetElementPtrConstantExpr)
+            and all(
+                isinstance(index, ConstantInt) and index.value == 0
+                for index in value.operands[1:]
+            )
+        )
+    ):
+        value = value.operands[0]
+    if not isinstance(value, Function) or not value.name:
+        return None
+    return symbol_names.get(value.name) or format.symbol_name(value.name, value.linkage)
+
+
 def x86_emit_globals(
     out: TextIO,
     globals_: Iterable[GlobalValue],
@@ -1108,4 +1185,6 @@ def x86_emit_globals(
         out.write(_declaration_directives(format, symbol, function))
 
     if footer:
+        if module is not None and object_format is ObjectFormat.ELF:
+            out.writelines(call_graph_profile(module, symbol_names, format))
         x86_emit_module_footer(out, object_format, module)
