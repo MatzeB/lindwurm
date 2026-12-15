@@ -1,0 +1,192 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// wide_compare_shapes.ll: wide comparisons as `cmp` and `sbb` chains.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @pair(ptr, ptr)
+declare i1 @slt(i128, i128)
+declare i64 @sel(i128, i128, i64, i64)
+declare i1 @wide(ptr, ptr)
+declare i32 @constant(i128)
+declare i32 @twice(i128, i128, i32)
+}
+g = import generic
+func @pair {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a.hi:llvm<i64>, %1:state = g.load %p, %0
+    %2:llvm<i64> = g.iconst [8]
+    %a.lo.p:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %2
+    %a.lo:llvm<i64>, %3:state = g.load %a.lo.p, %0
+    %b.hi:llvm<i64>, %4:state = g.load %q, %0
+    %b.lo.p:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %q, %2
+    %b.lo:llvm<i64>, %5:state = g.load %b.lo.p, %0
+    %6:state = g.state_join %1:state, %3:state, %4:state, %5:state
+    %7:llvm<i128> = g.zext %a.hi
+    %8:llvm<i128> = g.iconst [64]
+    %9:llvm<i128> = g.shl [flags=("nuw")] %7, %8
+    %10:llvm<i128> = g.zext %a.lo
+    %11:llvm<i128> = g.or [flags=("disjoint")] %9, %10
+    %12:llvm<i128> = g.zext %b.hi
+    %13:llvm<i128> = g.shl [flags=("nuw")] %12, %8
+    %14:llvm<i128> = g.zext %b.lo
+    %15:llvm<i128> = g.or [flags=("disjoint")] %13, %14
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %11, %15
+    %16:llvm<i32> = g.iconst [1]
+    %17:llvm<i32> = g.iconst [2]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^yes %6
+    > ^no %6
+  ^yes(%18:state):
+    g.return
+    > ^exit %18, %16
+  ^no(%19:state):
+    g.return
+    > ^exit %19, %17
+  ^exit(%20:state, %21:llvm<i32>):
+}
+// ```output
+// pair:
+// 	.cfi_startproc
+// 	movq	8(%rdi), %rax
+// 	cmpq	8(%rsi), %rax
+// 	movq	(%rdi), %rdi
+// 	sbbq	(%rsi), %rdi
+// 	jb	.LBB0_2
+// 	movl	$2, %eax
+// 	retq
+// .LBB0_2:
+// 	movl	$1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @slt {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    g.return
+    > ^exit %0, %c
+  ^exit(%1:state, %2:llvm<i1>):
+}
+// ```output
+// slt:
+// 	.cfi_startproc
+// 	cmpq	%rdx, %rdi
+// 	sbbq	%rcx, %rsi
+// 	setl	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sel {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>, %x:llvm<i64>, %y:llvm<i64>):
+    %c:llvm<i1> = g.icmp [pred=$g.uge] %a, %b
+    %r:llvm<i64> = g.select %c, %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// sel:
+// 	.cfi_startproc
+// 	cmpq	%rdx, %rdi
+// 	sbbq	%rcx, %rsi
+// 	movq	%r9, %rax
+// 	cmovaeq	%r8, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @wide {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<i256>, %1:state = g.load %p, %0
+    %b:llvm<i256>, %2:state = g.load %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %a, %b
+    g.return
+    > ^exit %3, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// wide:
+// 	.cfi_startproc
+// 	movq	(%rsi), %rax
+// 	cmpq	(%rdi), %rax
+// 	movq	8(%rsi), %rax
+// 	sbbq	8(%rdi), %rax
+// 	movq	16(%rsi), %rax
+// 	sbbq	16(%rdi), %rax
+// 	movq	24(%rsi), %rsi
+// 	sbbq	24(%rdi), %rsi
+// 	setl	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @constant {
+  ^entry(%0:state, %a:llvm<i128>):
+    %1:llvm<i128> = g.iconst [1000000]
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %a, %1
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i32> = g.iconst [2]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^yes %0
+    > ^no %0
+  ^yes(%4:state):
+    g.return
+    > ^exit %4, %2
+  ^no(%5:state):
+    g.return
+    > ^exit %5, %3
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// constant:
+// 	.cfi_startproc
+// 	cmpq	$1000000, %rdi
+// 	sbbq	$0, %rsi
+// 	jb	.LBB4_2
+// 	movl	$2, %eax
+// 	retq
+// .LBB4_2:
+// 	movl	$1, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @twice {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %t:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
+    %c:llvm<i1> = g.icmp [pred=$g.sle] %a, %b
+    %z:llvm<i32> = g.zext %c
+    %2:llvm<i32> = g.iconst [9]
+    g.br [probabilities=(0x30000000, 0x50000000)] %t
+    > ^other %0
+    > ^done %0
+  ^other(%3:state):
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^yes %3
+    > ^done %3
+  ^yes(%4:state):
+    g.return
+    > ^exit %4, %z
+  ^done(%5:state):
+    g.return
+    > ^exit %5, %2
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// twice:
+// 	.cfi_startproc
+// 	cmpq	%rdi, %rdx
+// 	sbbq	%rsi, %rcx
+// 	setge	%al
+// 	testl	%r8d, %r8d
+// 	jne	.LBB5_2
+// 	movzbl	%al, %eax
+// 	testb	$1, %al
+// 	jne	.LBB5_3
+// .LBB5_2:
+// 	movl	$9, %eax
+// 	retq
+// .LBB5_3:
+// 	retq
+// 	.cfi_endproc
+// ```

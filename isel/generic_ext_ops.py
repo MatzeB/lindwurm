@@ -22,7 +22,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ir.ir import TERMINATOR, OperationName
-from isel.generic_ops import CastProperties, IndicesProperties, _name
+from isel.generic_ops import (
+    COMPARE_PREDICATES,
+    CastProperties,
+    CompareProperties,
+    IndicesProperties,
+    _name,
+)
+from llvm_ir.instructions import Predicate
 from mir.jump_table import JUMP_TABLE_DISPATCH
 from mir.mioperation import ControlFlowShape, MIOperationProperties
 
@@ -92,6 +99,18 @@ I_UMulHigh = _name("umul_high")
 # that selects them gets them (isel/wide_integers.py, WideIntegerPolicy).
 I_AddCarry = _name("add_carry")
 I_SubBorrow = _name("sub_borrow")
+
+
+# An ordered comparison of two integers given as equal numbers of limbs, the
+# first operand's low first, then the second's: LLVM SelectionDAG's SETCCCARRY
+# chain, a comparison of the low limbs and a subtraction with borrow of each
+# limb above, whose last borrow, or sign against overflow, is the i1 result.
+# The predicate is ULT, UGE, SLT or SGE; only the top limbs are signed. Only a
+# target that selects carry operations gets it (isel/wide_integers.py).
+I_WideCompare = _name("wide_compare", properties_type=CompareProperties)
+COMPARE_PREDICATES[I_WideCompare] = frozenset(
+    (Predicate.ULT, Predicate.UGE, Predicate.SLT, Predicate.SGE)
+)
 
 
 # The low lanes of an integer vector extended to as many lanes of the

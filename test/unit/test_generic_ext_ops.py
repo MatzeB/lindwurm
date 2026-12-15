@@ -18,6 +18,7 @@ from x86.parse import parse_context
 EXTENSIONS = {
     "I_AddCarry": "add_carry",
     "I_SubBorrow": "sub_borrow",
+    "I_WideCompare": "wide_compare",
     "I_ZExtInReg": "zext_in_reg",
     "I_SExtInReg": "sext_in_reg",
     "I_UMulHigh": "umul_high",

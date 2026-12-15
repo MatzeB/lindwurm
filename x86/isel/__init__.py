@@ -50,6 +50,7 @@ from isel.generic_ext_ops import (
     I_Scatter,
     I_SExtInReg,
     I_UMulHigh,
+    I_WideCompare,
     I_ZExtInReg,
 )
 from isel.generic_ops import (
@@ -3998,6 +3999,10 @@ def _isel_condition(
         return CCODE.BELOW, _isel_switch.bit_test_flags(
             ctx, g.operation(llvm_conv), block
         )
+    if g.matches(llvm_conv, I_WideCompare) and _isel_carry.wide_compare_reads_flags(
+        g.operation(llvm_conv)
+    ):
+        return _isel_carry.wide_compare_flags(ctx, g.operation(llvm_conv), block)
     if g.matches(llvm_conv, generic_ops.I_ICmp):
         return _isel_icmp_flags(ctx, g.operation(llvm_conv))
     if (
@@ -9465,6 +9470,7 @@ VALUE_RULES: dict[OperationName, ValueRule] = {
     I_UMulHigh: _isel_umul_high,
     generic_ops.I_Select: _isel_select,
     I_BitTest: _isel_switch.select_bit_test,
+    I_WideCompare: _isel_carry.select_wide_compare,
     generic_ops.I_Shl: _isel_shl,
     generic_ops.I_LShr: _isel_lshr,
     generic_ops.I_AShr: _isel_ashr,

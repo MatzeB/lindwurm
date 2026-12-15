@@ -98,18 +98,12 @@ func @count_shared {
 // ```output
 // count_shared:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
-// 	cmpq	%rdx, %rdi
-// 	setbe	%al
-// 	xorl	%edx, %edx
-// 	xorl	%edi, %edi
-// 	cmpq	%rcx, %rsi
-// 	sete	%dl
-// 	setb	%dil
-// 	andl	%eax, %edx
-// 	orl	%edx, %edi
-// 	movq	%rdi, (%r9)
-// 	leaq	(%r8,%rdi), %rax
+// 	cmpq	%rdi, %rdx
+// 	sbbq	%rsi, %rcx
+// 	setae	%al
+// 	movzbl	%al, %eax
+// 	movq	%rax, (%r9)
+// 	addq	%r8, %rax
 // 	retq
 // 	.cfi_endproc
 // ```

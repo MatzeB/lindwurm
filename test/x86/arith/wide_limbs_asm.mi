@@ -259,24 +259,12 @@ func @slt192 {
 // 	.cfi_startproc
 // 	movq	(%rdi), %rax
 // 	cmpq	(%rsi), %rax
-// 	movl	$0, %eax
-// 	setb	%al
-// 	movq	8(%rsi), %rcx
-// 	xorl	%edx, %edx
-// 	xorl	%r8d, %r8d
-// 	cmpq	%rcx, 8(%rdi)
-// 	sete	%dl
-// 	setb	%r8b
-// 	andl	%edx, %eax
-// 	orl	%r8d, %eax
-// 	movq	16(%rsi), %rsi
-// 	xorl	%ecx, %ecx
-// 	xorl	%edx, %edx
-// 	cmpq	%rsi, 16(%rdi)
-// 	sete	%cl
-// 	setl	%dl
-// 	andl	%ecx, %eax
-// 	orl	%edx, %eax
+// 	movq	8(%rdi), %rax
+// 	sbbq	8(%rsi), %rax
+// 	movq	16(%rdi), %rdi
+// 	sbbq	16(%rsi), %rdi
+// 	setl	%al
+// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```

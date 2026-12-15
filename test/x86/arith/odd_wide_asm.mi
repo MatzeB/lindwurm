@@ -43,22 +43,16 @@ func @slt65 {
 // ```output
 // slt65:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
-// 	cmpq	%rdx, %rdi
-// 	setb	%al
 // 	andq	$1, %rsi
 // 	shlq	$63, %rsi
 // 	sarq	$63, %rsi
 // 	andq	$1, %rcx
 // 	shlq	$63, %rcx
 // 	sarq	$63, %rcx
-// 	xorl	%edx, %edx
-// 	xorl	%edi, %edi
-// 	cmpq	%rcx, %rsi
-// 	sete	%dl
-// 	setl	%dil
-// 	andl	%edx, %eax
-// 	orl	%edi, %eax
+// 	cmpq	%rdx, %rdi
+// 	sbbq	%rcx, %rsi
+// 	setl	%al
+// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```

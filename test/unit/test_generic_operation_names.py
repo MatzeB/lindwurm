@@ -22,6 +22,7 @@ from isel.generic_ext_ops import (
     I_SExtInReg,
     I_SubBorrow,
     I_UMulHigh,
+    I_WideCompare,
     I_ZExtInReg,
     ScatterProperties,
 )
@@ -199,6 +200,7 @@ def test_generic_operation_property_types() -> None:
     special[I_SExtInReg] = g.CastProperties
     special[I_ZExtInReg] = g.CastProperties
     special[I_FMA] = FMAProperties
+    special[I_WideCompare] = g.CompareProperties
     for opcode in ALL_GENERIC_OPERATIONS.values():
         assert opcode.properties_type is special[opcode]
 

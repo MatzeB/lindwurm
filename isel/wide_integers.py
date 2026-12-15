@@ -53,6 +53,7 @@ from isel.generic_ext_ops import (
     I_PtrAdd,
     I_SubBorrow,
     I_UMulHigh,
+    I_WideCompare,
 )
 from isel.generic_ops import (
     BinOpProperties,
@@ -96,7 +97,8 @@ MAX_WIDE_BITS = 4096
 class WideIntegerPolicy:
     """Target choices for lower_wide_integers(). `carry_operations`: the
     target selects g.add_carry and g.sub_borrow on i64 limbs, as x86 does
-    with `adc` and `sbb`."""
+    with `adc` and `sbb`, and g.wide_compare, an ordered comparison as a
+    chain of them that ends in a condition."""
 
     carry_operations: bool = False
 
@@ -1093,7 +1095,24 @@ def _accumulate_comparison(
     return True
 
 
-def _compare(operation: Operation, lhs: Value, rhs: Value) -> Value:
+# The ordered predicates as the strict or non-strict comparison a borrow
+# chain computes, and whether its operands trade places for it: `a > b` is
+# `b < a`, `a <= b` is `b >= a`.
+_BORROW_PREDICATES = {
+    Predicate.ULT: (Predicate.ULT, False),
+    Predicate.UGE: (Predicate.UGE, False),
+    Predicate.UGT: (Predicate.ULT, True),
+    Predicate.ULE: (Predicate.UGE, True),
+    Predicate.SLT: (Predicate.SLT, False),
+    Predicate.SGE: (Predicate.SGE, False),
+    Predicate.SGT: (Predicate.SLT, True),
+    Predicate.SLE: (Predicate.SGE, True),
+}
+
+
+def _compare(
+    operation: Operation, lhs: Value, rhs: Value, policy: WideIntegerPolicy
+) -> Value:
     block = operation.block
     typ = g.value_type(lhs)
     assert isinstance(typ, IntegerType)
@@ -1124,6 +1143,20 @@ def _compare(operation: Operation, lhs: Value, rhs: Value) -> Value:
     if pred in (Predicate.SLT, Predicate.SLE, Predicate.SGT, Predicate.SGE):
         left = _signed_top(block, left, lhs)
         right = _signed_top(block, right, rhs)
+    if policy.carry_operations:
+        # A comparison of the low limbs and a subtraction with borrow of each
+        # above, as LLVM's SETCCCARRY: `cmp` and `sbb` on x86, where the limbs
+        # can come straight from memory.
+        borrow, swap = _BORROW_PREDICATES[pred]
+        if swap:
+            left, right = right, left
+        return build_value(
+            block,
+            I_WideCompare,
+            _BIT,
+            (*left, *right),
+            CompareProperties(pred=borrow),
+        )
     strict = {
         Predicate.SLT: Predicate.SLT,
         Predicate.SLE: Predicate.SLT,
@@ -1385,7 +1418,7 @@ def _rewrite(
     elif name is ops.I_ICmp:
         if _accumulate_comparison(operation, inputs[0], inputs[1], policy):
             return
-        result = _compare(operation, *inputs)
+        result = _compare(operation, inputs[0], inputs[1], policy)
     elif name is ops.I_Select:
         cond, yes, no = inputs
         hints = operation.props(ops.SelectProperties)

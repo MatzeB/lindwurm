@@ -103,7 +103,14 @@ join still read would have two readers and could not fold into the other.
 - Ordered comparisons decide from the top limb down: a limb decides unless
   it is equal to the other side's, the lowest with the predicate's own
   equality, and only the top limb compares signed. Limbs above the one with
-  the top bit decide nothing and are left out.
+  the top bit decide nothing and are left out. A target with carry
+  operations gets `g.wide_compare` instead, LLVM's `SETCCCARRY` chain: the
+  low limbs compared, each limb above subtracted with the borrow, and the
+  last borrow, or for a signed predicate the sign against the overflow, is
+  the result. `a > b` is `b < a` and `a <= b` is `b >= a`, so the operation
+  takes ULT, UGE, SLT and SGE alone. An operand composed of words, `zext hi
+  << 64 | zext lo` as jemalloc's eset compares its summaries, is already a
+  join of those words here, and the chain reads them directly.
   When a two-limb unsigned comparison only increments a counter in its
   block, a target with carry operations can compare the low limbs, subtract
   the high limbs with the borrow, then feed that borrow to the counter.
@@ -156,6 +163,15 @@ reads the EFLAGS the one before defined. Any other carry is a value: `setb`
 makes it 0 or 1, and `bt $0` of such a value puts it back into CF for a
 link it comes from elsewhere, another block or another reader. The pass
 makes no such carries; they keep the operations usable by themselves.
+
+`g.wide_compare` is `cmp` on the low limbs and `sbb` on each above, whose
+differences nothing reads, then one condition of the last flags: `b`, `ae`,
+`l` or `ge`. A limb of the second operand that a load only the comparison
+reads is a memory operand, of `cmp` on either side; an immediate of 32 bits
+is one of either instruction. The flags of `sbb` cannot be set again by
+repeating it, so x86 reads them directly only where the comparison's one
+user is a branch or select in its block; any other user reads a `setcc`
+byte, from which flag repair sets them again (`x86/flags.py`).
 
 Clang's scalar x86 add-carry and subtract-borrow intrinsics also lower
 to these operations, using i32 or i64. The original aggregate has a
@@ -279,8 +295,8 @@ Ranked by how likely code needs them; TODO.md item 3 tracks them:
    of that carrier or a result that fails to round-trip through the
    original width. The same rule uses an i64 carrier for multiplication
    at i33 through i63.
-5. The packed-vector form of wide equality and extending subtraction chains
-   for ordered comparisons beyond the two-limb counter use. The carry
+5. The packed-vector form of wide equality. The counter use of a two-limb
+   comparison could become a `g.wide_compare` whose flags feed `adc`. The carry
    chains could also skip
    masking the top limbs of their operands, which only reach the bits above
    the width that the result masks.

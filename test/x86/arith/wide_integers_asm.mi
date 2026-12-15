@@ -285,16 +285,10 @@ func @wide_slt {
 // ```output
 // wide_slt:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
 // 	cmpq	%rdx, %rdi
-// 	setb	%al
-// 	xorl	%edx, %edx
-// 	xorl	%edi, %edi
-// 	cmpq	%rcx, %rsi
-// 	sete	%dl
-// 	setl	%dil
-// 	andl	%edx, %eax
-// 	orl	%edi, %eax
+// 	sbbq	%rcx, %rsi
+// 	setl	%al
+// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -308,16 +302,10 @@ func @wide_sle {
 // ```output
 // wide_sle:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
-// 	cmpq	%rdx, %rdi
-// 	setbe	%al
-// 	xorl	%edx, %edx
-// 	xorl	%edi, %edi
-// 	cmpq	%rcx, %rsi
-// 	sete	%dl
-// 	setl	%dil
-// 	andl	%edx, %eax
-// 	orl	%edi, %eax
+// 	cmpq	%rdi, %rdx
+// 	sbbq	%rsi, %rcx
+// 	setge	%al
+// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -331,16 +319,10 @@ func @wide_sgt {
 // ```output
 // wide_sgt:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
-// 	cmpq	%rdx, %rdi
-// 	seta	%al
-// 	xorl	%edx, %edx
-// 	xorl	%edi, %edi
-// 	cmpq	%rcx, %rsi
-// 	sete	%dl
-// 	setg	%dil
-// 	andl	%edx, %eax
-// 	orl	%edi, %eax
+// 	cmpq	%rdi, %rdx
+// 	sbbq	%rsi, %rcx
+// 	setl	%al
+// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -354,16 +336,10 @@ func @wide_sge {
 // ```output
 // wide_sge:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
 // 	cmpq	%rdx, %rdi
-// 	setae	%al
-// 	xorl	%edx, %edx
-// 	xorl	%edi, %edi
-// 	cmpq	%rcx, %rsi
-// 	sete	%dl
-// 	setg	%dil
-// 	andl	%edx, %eax
-// 	orl	%edi, %eax
+// 	sbbq	%rcx, %rsi
+// 	setge	%al
+// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -377,16 +353,10 @@ func @wide_ult {
 // ```output
 // wide_ult:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
 // 	cmpq	%rdx, %rdi
+// 	sbbq	%rcx, %rsi
 // 	setb	%al
-// 	xorl	%edx, %edx
-// 	xorl	%edi, %edi
-// 	cmpq	%rcx, %rsi
-// 	sete	%dl
-// 	setb	%dil
-// 	andl	%edx, %eax
-// 	orl	%edi, %eax
+// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -400,16 +370,10 @@ func @wide_ule {
 // ```output
 // wide_ule:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
-// 	cmpq	%rdx, %rdi
-// 	setbe	%al
-// 	xorl	%edx, %edx
-// 	xorl	%edi, %edi
-// 	cmpq	%rcx, %rsi
-// 	sete	%dl
-// 	setb	%dil
-// 	andl	%edx, %eax
-// 	orl	%edi, %eax
+// 	cmpq	%rdi, %rdx
+// 	sbbq	%rsi, %rcx
+// 	setae	%al
+// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -423,16 +387,10 @@ func @wide_ugt {
 // ```output
 // wide_ugt:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
-// 	cmpq	%rdx, %rdi
-// 	seta	%al
-// 	xorl	%edx, %edx
-// 	xorl	%edi, %edi
-// 	cmpq	%rcx, %rsi
-// 	sete	%dl
-// 	seta	%dil
-// 	andl	%edx, %eax
-// 	orl	%edi, %eax
+// 	cmpq	%rdi, %rdx
+// 	sbbq	%rsi, %rcx
+// 	setb	%al
+// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -446,16 +404,10 @@ func @wide_uge {
 // ```output
 // wide_uge:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
 // 	cmpq	%rdx, %rdi
+// 	sbbq	%rcx, %rsi
 // 	setae	%al
-// 	xorl	%edx, %edx
-// 	xorl	%edi, %edi
-// 	cmpq	%rcx, %rsi
-// 	sete	%dl
-// 	seta	%dil
-// 	andl	%edx, %eax
-// 	orl	%edi, %eax
+// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```

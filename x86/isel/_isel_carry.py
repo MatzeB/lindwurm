@@ -6,15 +6,21 @@ link before, in the same block and read by nothing else, reads that link's
 EFLAGS, so a chain becomes `add`, `adc`, `adc`, ... and the scheduler keeps
 the flags between them (doc/wide_integers.md). Any other carry is a value:
 read, `setb` gives it as 0 or 1, and `bt $0` puts it back into CF.
+
+`g.wide_compare` is such a chain that only sets flags: `cmp` on the low
+limbs and `sbb` on each above, its difference unread, and one condition of
+the last flags, CF for an unsigned comparison and SF against OF for a signed
+one (`wide_compare_flags()`). A limb of the second operand that a load only
+the comparison reads comes straight from memory, `cmp` taking either side.
 """
 
 from __future__ import annotations
 
-from ir.ir import Operation, OpOperand, Value
+from ir.ir import Block, Operation, OpOperand, Value
 from isel import matchers as g
-from isel.generic_ext_ops import I_AddCarry, I_SubBorrow
+from isel.generic_ext_ops import I_AddCarry, I_SubBorrow, I_WideCompare
 from isel.generic_ops import CompareProperties, I_Call, I_ICmp, I_InlineAsmCall, I_ZExt
-from isel.isel import isel_map_state, isel_map_value, isel_parent
+from isel.isel import isel_block, isel_map_state, isel_map_value, isel_parent
 from llvm_ir.instructions import Predicate
 from mir.mioperation import new_mi_operation
 from mir.mistate import type_state
@@ -221,3 +227,73 @@ def select_carry_value(ctx: X86ISel, value: Value) -> Value:
     if value.number == 0:
         return result
     return isel._setcc(ctx, isel_parent(ctx, link), flags, CCODE.BELOW)
+
+
+# The condition of a wide comparison's last flags.
+_WIDE_CONDITIONS = {
+    Predicate.ULT: CCODE.BELOW,
+    Predicate.UGE: CCODE.ABOVE_EQUAL,
+    Predicate.SLT: CCODE.LESS,
+    Predicate.SGE: CCODE.GREATER_EQUAL,
+}
+
+
+def wide_compare_reads_flags(compare: Operation) -> bool:
+    """Whether the users of `compare` read its flags: all are instructions
+    of its block, where they share one selection (`ctx.shared_flags`), as
+    those of an `icmp` do. Where readers of the flags overlap with a clobber,
+    flag repair keeps them in a `setcc` byte, since repeating `sbb` cannot
+    set them again (`x86/flags.py`); all readers test one condition or its
+    negation, which that needs. Flags that would reach another block become
+    a value first (`select_wide_compare()`)."""
+    return isel._flags_stay_in_block(compare)
+
+
+def wide_compare_flags(
+    ctx: X86ISel, compare: Operation, block: Block
+) -> tuple[CCODE, Value]:
+    """The condition and flags of a `g.wide_compare`: `cmp` of the low limbs
+    and `sbb` of each pair above, in `block`, once for all its users."""
+    assert compare.name is I_WideCompare
+    shared = ctx.shared_flags.get(compare)
+    if shared is not None:
+        return shared
+    condition = _WIDE_CONDITIONS[compare.props(CompareProperties).pred]
+    inputs = g.data_inputs(compare)
+    count = len(inputs) // 2
+    left, right = inputs[:count], inputs[count:]
+    operands = isel._match_flag_operands(
+        ctx, left[0], right[0], 64, fold_loads=True, commutative=False
+    )
+    flags = isel._emit_flag_operation(ctx, block, isel._CMP_FORMS, 64, operands)
+    for lhs, rhs in zip(left[1:], right[1:], strict=True):
+        register, memory, immediate = _FORMS[64, True, True]
+        imm = isel._match_arithmetic_immediate(rhs)
+        match = None if imm is not None else isel._match_load_address_operand(ctx, rhs)
+        if imm is not None:
+            op = immediate
+            link = new_mi_operation(op, block, op.properties_type(src2=imm))
+        else:
+            op = register if match is None else memory
+            link = new_mi_operation(op, block)
+        if match is not None:
+            load, address = match
+            isel._isel_state_op(ctx, link, op.OP_state, isel._state_input(ctx, load))
+        add_reg_op(link, op.OP_EFLAGS, flags)
+        isel._isel_reg_op(ctx, link, op.OP_src1, lhs)
+        if match is not None:
+            isel._isel_address_op(ctx, link, op.OP_src2, address)
+            isel_map_state(ctx, load, add_state_res(link, op.RES_state))
+        elif imm is None:
+            isel._isel_reg_op(ctx, link, op.OP_src2, rhs)
+        add_reg_res(link, op.RES_dst)
+        flags = add_reg_res(link, op.RES_EFLAGS)
+    ctx.shared_flags[compare] = condition, flags
+    return condition, flags
+
+
+def select_wide_compare(ctx: X86ISel, compare: Operation) -> Value:
+    """A `g.wide_compare` as 0 or 1: a `setcc` of its flags."""
+    block = isel_block(ctx, compare.block)
+    condition, flags = wide_compare_flags(ctx, compare, block)
+    return isel._setcc(ctx, block, flags, condition)
