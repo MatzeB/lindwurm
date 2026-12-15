@@ -733,47 +733,65 @@ impl Selector<'_> {
             return Err("a comparison without its predicate".into());
         };
         let mut predicate = props.pred;
+        let tested = self.tested_for_zero(compare)?;
+        if let Some((x, y)) = tested {
+            (a, b) = (x, y);
+        }
         // The second operand from memory where it is a load only this reads; the first one so
         // with the operands swapped. A load of less than a register stays on its own.
         let bits = super::vectors::vector_bits(&ty)?;
         let whole = bits >= 128;
         let fold = Fold {
             hoist_consumer: Some(compare),
+            hoist_inputs: Some(vec![a, b]),
             ..Fold::default()
         };
         let mut matched = None;
-        if whole {
+        if whole && a != b {
             matched = self.foldable_vector_load_with(b, &fold)?;
         }
-        if whole && matched.is_none() {
+        if whole && matched.is_none() && a != b {
             matched = self.foldable_vector_load_with(a, &fold)?;
             if matched.is_some() {
                 (a, b) = (b, a);
                 predicate = swapped_predicate(predicate);
             }
         }
-        let _ = b;
-        let form = if matched.is_some() { "rmi" } else { "rri" };
+        let form = if matched.is_some() { "rm" } else { "rr" };
         let size = evex_size(bits);
-        let (opcode, code) = if GenericOp::from_id(self.cx.opcode(compare)) == Some(GenericOp::Fcmp)
-        {
+        let letter = ["B", "W", "D", "Q"][width_index(width)?];
+        let (opcode, code) = if tested.is_some() {
+            let test = if predicate == Predicate::Eq {
+                "TESTNM"
+            } else {
+                "TESTM"
+            };
+            (named(&format!("VP{test}{letter}{size}{form}")), None)
+        } else if GenericOp::from_id(self.cx.opcode(compare)) == Some(GenericOp::Fcmp) {
             let code = evex_float_predicate(predicate)
                 .ok_or_else(|| format!("Unsupported vector fcmp predicate {predicate:?}"))?;
             let letter = if width == 32 { "S" } else { "D" };
-            (named(&format!("VCMPP{letter}{size}{form}")), code)
+            (named(&format!("VCMPP{letter}{size}{form}i")), Some(code))
         } else {
             let (code, unsigned) = evex_integer_predicate(predicate)
                 .ok_or_else(|| format!("Unsupported vector icmp predicate {predicate:?}"))?;
             let sign = if unsigned { "U" } else { "" };
-            let letter = ["B", "W", "D", "Q"][width_index(width)?];
-            (named(&format!("VPCMP{sign}{letter}{size}{form}")), code)
+            (
+                named(&format!("VPCMP{sign}{letter}{size}{form}i")),
+                Some(code),
+            )
+        };
+        let with_code = |builder: MachineBuilder| match code {
+            Some(code) => builder.imm("cc", code),
+            None => builder,
         };
         if let Some((load, address)) = matched {
             let state = self.state_input(load);
-            let builder = MachineBuilder::new(opcode, block)
-                .state(Input::Later(state))
-                .reg("src1", Input::Later(a))
-                .imm("cc", code);
+            let builder = with_code(
+                MachineBuilder::new(opcode, block)
+                    .state(Input::Later(state))
+                    .reg("src1", Input::Later(a)),
+            );
             let builder = self.with_address(builder, "src2", &address, false)?;
             let built = self.build(builder)?;
             self.map_state(
@@ -783,13 +801,60 @@ impl Selector<'_> {
             return Ok(built.result("dst"));
         }
         let (a, b) = (self.vector_input(a), self.vector_input(b));
-        let built = self.build(
+        let built = self.build(with_code(
             MachineBuilder::new(opcode, block)
                 .reg("src1", a)
-                .reg("src2", b)
-                .imm("cc", code),
-        )?;
+                .reg("src2", b),
+        ))?;
         Ok(built.result("dst"))
+    }
+
+    /// The two vectors whose common bits `compare` tests for zero in each lane, for `vptestnm`
+    /// (equal) or `vptestm` (not equal), which take no register of zeros: the operands of an `and`
+    /// that only the compare reads, otherwise the compared vector twice. That one stays with `vpcmp`
+    /// where it is a load that folds. An `and` with a complement is made by `vpandn` and tested
+    /// itself, as is a vector made of a scalar `and`.
+    fn tested_for_zero(&mut self, compare: OperationId) -> Result<Option<(ValueId, ValueId)>> {
+        if GenericOp::from_id(self.cx.opcode(compare)) != Some(GenericOp::Icmp) {
+            return Ok(None);
+        }
+        let GenericProps::Compare(props) = matchers::generic(self.cx, compare) else {
+            return Ok(None);
+        };
+        if !matches!(props.pred, Predicate::Eq | Predicate::Ne) {
+            return Ok(None);
+        }
+        let inputs = matchers::data_inputs(self.cx, compare);
+        let (value, zero) = (inputs[0], inputs[1]);
+        if !self.is_zero_vector(zero) {
+            return Ok(None);
+        }
+        let mut source = value;
+        while self.cx.value(source).uses().len() == 1
+            && matchers::matches(self.cx, source, &[GenericOp::Bitcast])
+        {
+            source = matchers::input_value(self.cx, source, 0);
+        }
+        if self.cx.value(source).uses().len() == 1
+            && vector_shape(&matchers::value_type(self.cx, source)).is_some()
+            && matchers::matches(self.cx, source, &[GenericOp::And])
+            && let Some(and) = matchers::defining_op(self.cx, source)
+            && self.cx.operation(and).block == self.cx.operation(compare).block
+        {
+            let operands = matchers::data_inputs(self.cx, and);
+            let (a, b) = (operands[0], operands[1]);
+            if self.complemented(a).is_none() && self.complemented(b).is_none() {
+                return Ok(Some((a, b)));
+            }
+        }
+        let fold = Fold {
+            hoist_consumer: Some(compare),
+            ..Fold::default()
+        };
+        if self.foldable_vector_load_with(value, &fold)?.is_some() {
+            return Ok(None);
+        }
+        Ok(Some((value, value)))
     }
 
     /// The mask register with the sign bit of each lane of the vector `value`: that of

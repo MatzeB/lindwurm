@@ -142,6 +142,19 @@ impl Selector<'_> {
         (count(value).is_some() && count(value) == count(source)).then_some(source)
     }
 
+    /// Whether every lane of `value` is the integer constant zero.
+    pub(super) fn is_zero_vector(&self, value: ValueId) -> bool {
+        if !matchers::matches(self.cx, value, &[GenericOp::Constant]) {
+            return false;
+        }
+        matchers::is_zeroinitializer(self.cx, value)
+            || matchers::int_lanes(self.cx, value).is_some_and(|lanes| {
+                lanes
+                    .iter()
+                    .all(|lane| matches!(lane, matchers::IntLane::Value(0)))
+            })
+    }
+
     /// The sign bits of the lanes of constant `value`, lane 0 in bit 0; none where `value` is not
     /// a constant of integer lanes.
     pub(super) fn constant_mask_bits(&self, value: ValueId) -> Option<u64> {

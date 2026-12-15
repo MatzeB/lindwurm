@@ -34,6 +34,23 @@ fn embedded_broadcast(opcode: Opcode) -> Option<Opcode> {
         VPMINUDZrm => VPMINUDZrmb,
         VPMAXSDZrm => VPMAXSDZrmb,
         VPMAXUDZrm => VPMAXUDZrmb,
+        // Compares and bit tests into a mask register.
+        VPCMPDZrmi => VPCMPDZrmbi,
+        VPCMPDZ256rmi => VPCMPDZ256rmbi,
+        VPCMPQZrmi => VPCMPQZrmbi,
+        VPCMPQZ256rmi => VPCMPQZ256rmbi,
+        VPCMPUDZrmi => VPCMPUDZrmbi,
+        VPCMPUDZ256rmi => VPCMPUDZ256rmbi,
+        VPCMPUQZrmi => VPCMPUQZrmbi,
+        VPCMPUQZ256rmi => VPCMPUQZ256rmbi,
+        VPTESTMDZrm => VPTESTMDZrmb,
+        VPTESTMDZ256rm => VPTESTMDZ256rmb,
+        VPTESTMQZrm => VPTESTMQZrmb,
+        VPTESTMQZ256rm => VPTESTMQZ256rmb,
+        VPTESTNMDZrm => VPTESTNMDZrmb,
+        VPTESTNMDZ256rm => VPTESTNMDZ256rmb,
+        VPTESTNMQZrm => VPTESTNMQZrmb,
+        VPTESTNMQZ256rm => VPTESTNMQZ256rmb,
         _ => return None,
     })
 }
