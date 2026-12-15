@@ -79,6 +79,7 @@ TOGGLE_OPTIONS = frozenset(
         "demand-placement",
         "merge-equal-arguments",
         "reassociate",
+        "reassociate-lengthen",
         "carried-readers-unreached",
     )
 )

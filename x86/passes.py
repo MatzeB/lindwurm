@@ -438,6 +438,9 @@ class X86PipelineOptions:
     # Reassociate scheduled sums for the critical path
     # (ir_transform/reassociate.py).
     reassociate: bool = True
+    # Also swaps that keep a register busy longer, where the block's
+    # pressure fits (ir_transform/reassociate.py).
+    reassociate_lengthen: bool = False
     tls_descriptors: bool = False
     static_relocation: bool = False
     section_options: SectionOptions = field(default_factory=SectionOptions)
@@ -668,7 +671,11 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
         ),
         _mir_stage(
             reassociate_scheduled,
-            arguments=lambda state: (X86_REASSOCIATION, state.options.reassociate),
+            arguments=lambda state: (
+                X86_REASSOCIATION,
+                state.options.reassociate,
+                state.options.reassociate_lengthen,
+            ),
         ),
         _mir_stage(widen_setcc),
         _mir_stage(

@@ -1440,6 +1440,13 @@ def main(argv: list[str] | None = None) -> None:
         help="reassociate scheduled integer sums for the critical path (default: on)",
     )
     parser.add_argument(
+        "--reassociate-lengthen",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="also reassociate where a register stays busy longer, if the "
+        "block's register pressure still fits (default: off)",
+    )
+    parser.add_argument(
         "--no-cmov-conversion",
         dest="cmov_conversion",
         action="store_false",
@@ -1810,6 +1817,7 @@ def main(argv: list[str] | None = None) -> None:
             prologue_spill_pushes=args.prologue_spill_pushes,
             compact_frame=args.compact_frame,
             reassociate=args.reassociate,
+            reassociate_lengthen=args.reassociate_lengthen,
             carried_readers_unreached=args.carried_readers_unreached,
             tls_descriptors=args.tls_descriptors,
             static_relocation=args.relocation_model == "static",

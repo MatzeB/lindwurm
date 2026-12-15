@@ -38,6 +38,15 @@ living at the inner operation in exchange. Where the schedule computes `c`
 between the two, the inner operation moves down to the outer one if it
 writes nothing but its result: its inputs are ready earlier, only the outer
 operation reads it, and it can land inside no other value's flags.
+
+With `lengthen` (`--reassociate-lengthen`, off by default) a block outside
+an accumulator chain takes the swaps that keep a register busy longer as
+well, where its peak pressure afterwards stays within the bank, or does not
+rise where it exceeded it already; else the block is reassociated without
+them. CPython's `k_mul` is the case: `carry = (carry + z[i]) + a[i] * f`,
+the product computed between the two sums, so that adding the carry last
+keeps `z[i]` and the carry live across the multiply, and takes one sum off
+the carry's chain per digit, as LLVM's MachineCombiner does.
 """
 
 from __future__ import annotations
@@ -77,10 +86,15 @@ class ReassociationTarget:
 
 
 def reassociate_scheduled(
-    function: MIFunction, target: ReassociationTarget, enabled: bool = True
+    function: MIFunction,
+    target: ReassociationTarget,
+    enabled: bool = True,
+    lengthen: bool = False,
 ) -> bool:
     """Reassociate the sums of every block (see the module docstring);
-    return whether any changed."""
+    return whether any changed. With `lengthen`, a block may also take
+    swaps that keep a register busy longer where its pressure still fits
+    the registers afterwards."""
     if not enabled:
         return False
     assert function.has_property(SCHEDULED)
@@ -93,18 +107,35 @@ def reassociate_scheduled(
         if loop is None or loop.depth == 0:
             continue
         chain = _carried_chain(block, target)
+        if not chain and lengthen:
+            if liveness is None:
+                liveness = compute_liveness(set(), function)
+            if banks is None:
+                banks = target.banks(function)
+            live_out = liveness[block].live_out
+            before = block_pressure(block, banks, live_out)
+            original_order = list(block.operations)
+            original_values = _operand_values(original_order, target)
+            if not _reassociate_block(block, target, chain, lengthen=True):
+                continue
+            # Busy registers may rise to the bank's size, or not at all in a
+            # block whose pressure exceeds it already.
+            peaks = block_pressure(block, banks, live_out)
+            if all(
+                peaks[bank.name].count
+                <= max(len(bank.registers), before[bank.name].count)
+                for bank in banks
+            ):
+                changed = True
+                continue
+            _restore(block, original_order, original_values)
         if not chain:
             changed |= _reassociate_block(block, target, chain)
             continue
         # Try the recurrence-biased schedule as a block. All operands stay
         # in the same block, so its change in order preserves edge liveness.
         original_order = list(block.operations)
-        original_values = [
-            (operand, operand.value)
-            for operation in original_order
-            if target.family(operation) is not None
-            for operand in operation.operands
-        ]
+        original_values = _operand_values(original_order, target)
         length = len(chain)
         trial_changed = _reassociate_block(block, target, chain)
         if len(chain) == length:
@@ -121,10 +152,7 @@ def reassociate_scheduled(
             continue
         new_order = list(block.operations)
         new_values = [(operand, operand.value) for operand, _ in original_values]
-        block.operations[:] = original_order
-        for operand, value in original_values:
-            if operand.value is not value:
-                operand.set(value)
+        _restore(block, original_order, original_values)
         before = block_pressure(block, banks, live_out)
         # Moving a sum to its late input keeps its two inputs live briefly
         # in place of its single result. Bound that increase even when the
@@ -134,14 +162,36 @@ def reassociate_scheduled(
             <= max(len(bank.registers), before[bank.name].count + 1)
             for bank in banks
         ):
-            block.operations[:] = new_order
-            for operand, value in new_values:
-                if operand.value is not value:
-                    operand.set(value)
+            _restore(block, new_order, new_values)
             changed = True
             continue
         changed |= _reassociate_block(block, target, {})
     return changed
+
+
+def _operand_values(
+    operations: list[Operation], target: ReassociationTarget
+) -> list[tuple[OpOperand, Value]]:
+    """The operands of the associative operations of `operations` with their
+    values, which reassociation may swap."""
+    return [
+        (operand, operand.value)
+        for operation in operations
+        if target.family(operation) is not None
+        for operand in operation.operands
+    ]
+
+
+def _restore(
+    block: Block,
+    order: list[Operation],
+    values: list[tuple[OpOperand, Value]],
+) -> None:
+    """Put `block` back into `order` with the operand `values`."""
+    block.operations[:] = order
+    for operand, value in values:
+        if operand.value is not value:
+            operand.set(value)
 
 
 def _carried_chain(block: Block, target: ReassociationTarget) -> dict[Value, Value]:
@@ -226,7 +276,10 @@ def _carried_chain(block: Block, target: ReassociationTarget) -> dict[Value, Val
 
 
 def _reassociate_block(
-    block: Block, target: ReassociationTarget, chain: dict[Value, Value]
+    block: Block,
+    target: ReassociationTarget,
+    chain: dict[Value, Value],
+    lengthen: bool = False,
 ) -> bool:
     position = {operation: index for index, operation in enumerate(block.operations)}
     depth: dict[Value, int] = {}
@@ -234,7 +287,7 @@ def _reassociate_block(
     for operation in list(block.operations):
         family = target.family(operation)
         if family is not None and _reassociate(
-            operation, family, block, position, depth, target, chain
+            operation, family, block, position, depth, target, chain, lengthen
         ):
             changed = True
         ready = max(
@@ -259,9 +312,11 @@ def _reassociate(
     depth: dict[Value, int],
     target: ReassociationTarget,
     chain: dict[Value, Value],
+    lengthen: bool = False,
 ) -> bool:
     """Swap an operand of `outer` with one of the operation computing its
-    other operand where that shortens the chain to `outer`'s result."""
+    other operand where that shortens the chain to `outer`'s result; with
+    `lengthen` also where a register is then busy longer."""
     if not _only_first_result_read(outer):
         return False
     kind, first, second = family
@@ -317,8 +372,8 @@ def _reassociate(
                 for operation in block.operations[position[inner] + 1 : position[outer]]
             ):
                 continue
-        elif after >= before or _lengthens(
-            inner, outer, late_value, c, block, position
+        elif after >= before or (
+            not lengthen and _lengthens(inner, outer, late_value, c, block, position)
         ):
             continue
         score = (not recurrence, after)

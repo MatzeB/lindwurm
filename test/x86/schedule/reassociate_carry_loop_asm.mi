@@ -1,0 +1,165 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --reassociate-lengthen
+// Keep: from the second digit on, the carry is added last, after z[i] +
+// a[i] * f, though z[i] and the carry then live across the multiply.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @carry_loop(ptr, ptr, i64, i64)
+}
+g = import generic
+func @carry_loop {
+  ^entry(%0:state, %z:llvm<ptr>, %a:llvm<ptr>, %f:llvm<i64>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [12]
+    %scevgep8:llvm<ptr> = g.ptr_add %z, %2
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [-12]
+    %scevgep:llvm<ptr> = g.ptr_add %a, %2
+    %5:llvm<i32> = g.iconst [1073741823]
+    %6:llvm<i64> = g.iconst [-8]
+    %7:llvm<i64> = g.iconst [30]
+    %8:llvm<i64> = g.iconst [-4]
+    %9:llvm<i64> = g.iconst [4]
+    g.br
+    > ^loop %0, %1, %1
+  ^loop(%10:state, %i:llvm<i64>, %carry:llvm<i64>):
+    %lsr.shl11:llvm<i64> = g.shl %i, %3
+    %scevgep21:llvm<ptr> = g.ptr_add %scevgep8, %lsr.shl11
+    %scevgep22:llvm<ptr> = g.ptr_add %scevgep21, %4
+    %zv0:llvm<i32>, %11:state = g.load [align=4] %scevgep22, %10
+    %lsr.shl3:llvm<i64> = g.shl %i, %3
+    %scevgep6:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl3
+    %scevgep7:llvm<ptr> = g.ptr_add %scevgep6, %4
+    %av0:llvm<i32>, %12:state = g.load [align=4] %scevgep7, %10
+    %13:state = g.state_join %11:state, %12:state
+    %zx0:llvm<i64> = g.zext %zv0
+    %s0:llvm<i64> = g.add [flags=("nuw", "nsw")] %carry, %zx0
+    %ax0:llvm<i64> = g.zext %av0
+    %p0:llvm<i64> = g.mul [flags=("nuw")] %ax0, %f
+    %t0:llvm<i64> = g.add %s0, %p0
+    %d0:llvm<i32> = g.trunc %t0
+    %m0:llvm<i32> = g.and %d0, %5
+    %lsr.shl10:llvm<i64> = g.shl %i, %3
+    %scevgep19:llvm<ptr> = g.ptr_add %scevgep8, %lsr.shl10
+    %scevgep20:llvm<ptr> = g.ptr_add %scevgep19, %4
+    %14:state = g.store [align=4] %m0, %scevgep20, %13
+    %lsr.shl9:llvm<i64> = g.shl %i, %3
+    %scevgep17:llvm<ptr> = g.ptr_add %scevgep8, %lsr.shl9
+    %scevgep18:llvm<ptr> = g.ptr_add %scevgep17, %6
+    %zv1:llvm<i32>, %15:state = g.load [align=4] %scevgep18, %14
+    %lsr.shl2:llvm<i64> = g.shl %i, %3
+    %scevgep4:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl2
+    %scevgep5:llvm<ptr> = g.ptr_add %scevgep4, %6
+    %av1:llvm<i32>, %16:state = g.load [align=4] %scevgep5, %14
+    %17:state = g.state_join %15:state, %16:state
+    %c1:llvm<i64> = g.lshr %t0, %7
+    %zx1:llvm<i64> = g.zext %zv1
+    %s1:llvm<i64> = g.add [flags=("nuw", "nsw")] %c1, %zx1
+    %ax1:llvm<i64> = g.zext %av1
+    %p1:llvm<i64> = g.mul [flags=("nuw")] %ax1, %f
+    %t1:llvm<i64> = g.add %s1, %p1
+    %d1:llvm<i32> = g.trunc %t1
+    %m1:llvm<i32> = g.and %d1, %5
+    %lsr.shl8:llvm<i64> = g.shl %i, %3
+    %scevgep15:llvm<ptr> = g.ptr_add %scevgep8, %lsr.shl8
+    %scevgep16:llvm<ptr> = g.ptr_add %scevgep15, %6
+    %18:state = g.store [align=4] %m1, %scevgep16, %17
+    %lsr.shl7:llvm<i64> = g.shl %i, %3
+    %scevgep13:llvm<ptr> = g.ptr_add %scevgep8, %lsr.shl7
+    %scevgep14:llvm<ptr> = g.ptr_add %scevgep13, %8
+    %zv2:llvm<i32>, %19:state = g.load [align=4] %scevgep14, %18
+    %lsr.shl1:llvm<i64> = g.shl %i, %3
+    %scevgep2:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl1
+    %scevgep3:llvm<ptr> = g.ptr_add %scevgep2, %8
+    %av2:llvm<i32>, %20:state = g.load [align=4] %scevgep3, %18
+    %21:state = g.state_join %19:state, %20:state
+    %c2:llvm<i64> = g.lshr %t1, %7
+    %zx2:llvm<i64> = g.zext %zv2
+    %s2:llvm<i64> = g.add [flags=("nuw", "nsw")] %c2, %zx2
+    %ax2:llvm<i64> = g.zext %av2
+    %p2:llvm<i64> = g.mul [flags=("nuw")] %ax2, %f
+    %t2:llvm<i64> = g.add %s2, %p2
+    %d2:llvm<i32> = g.trunc %t2
+    %m2:llvm<i32> = g.and %d2, %5
+    %lsr.shl6:llvm<i64> = g.shl %i, %3
+    %scevgep11:llvm<ptr> = g.ptr_add %scevgep8, %lsr.shl6
+    %scevgep12:llvm<ptr> = g.ptr_add %scevgep11, %8
+    %22:state = g.store [align=4] %m2, %scevgep12, %21
+    %lsr.shl5:llvm<i64> = g.shl %i, %3
+    %scevgep10:llvm<ptr> = g.ptr_add %scevgep8, %lsr.shl5
+    %zv3:llvm<i32>, %23:state = g.load [align=4] %scevgep10, %22
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %lsr.shl
+    %av3:llvm<i32>, %24:state = g.load [align=4] %scevgep1, %22
+    %25:state = g.state_join %23:state, %24:state
+    %c3:llvm<i64> = g.lshr %t2, %7
+    %zx3:llvm<i64> = g.zext %zv3
+    %s3:llvm<i64> = g.add [flags=("nuw", "nsw")] %c3, %zx3
+    %ax3:llvm<i64> = g.zext %av3
+    %p3:llvm<i64> = g.mul [flags=("nuw")] %ax3, %f
+    %t3:llvm<i64> = g.add %s3, %p3
+    %d3:llvm<i32> = g.trunc %t3
+    %m3:llvm<i32> = g.and %d3, %5
+    %lsr.shl4:llvm<i64> = g.shl %i, %3
+    %scevgep9:llvm<ptr> = g.ptr_add %scevgep8, %lsr.shl4
+    %26:state = g.store [align=4] %m3, %scevgep9, %25
+    %next:llvm<i64> = g.add %i, %9
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %next
+    %c4:llvm<i64> = g.lshr %t3, %7
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %26
+    > ^loop %26, %next, %c4
+  ^exit(%27:state):
+    g.return
+    > ^abi_exit %27, %c4
+  ^abi_exit(%28:state, %29:llvm<i64>):
+}
+// ```output
+// carry_loop:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	xorl	%r8d, %r8d
+// 	.p2align	4
+// .LBB0_1:
+// 	movl	(%rdi,%r8,4), %r9d
+// 	addq	%r9, %rax
+// 	movl	(%rsi,%r8,4), %r9d
+// 	imulq	%rdx, %r9
+// 	addq	%r9, %rax
+// 	movq	%rax, %r9
+// 	andl	$1073741823, %r9d
+// 	movl	%r9d, (%rdi,%r8,4)
+// 	shrq	$30, %rax
+// 	movl	4(%rdi,%r8,4), %r9d
+// 	movl	4(%rsi,%r8,4), %r10d
+// 	imulq	%rdx, %r10
+// 	addq	%r9, %r10
+// 	addq	%rax, %r10
+// 	movq	%r10, %rax
+// 	andl	$1073741823, %eax
+// 	movl	%eax, 4(%rdi,%r8,4)
+// 	shrq	$30, %r10
+// 	movl	8(%rdi,%r8,4), %eax
+// 	movl	8(%rsi,%r8,4), %r9d
+// 	imulq	%rdx, %r9
+// 	addq	%rax, %r9
+// 	addq	%r10, %r9
+// 	movq	%r9, %rax
+// 	andl	$1073741823, %eax
+// 	movl	%eax, 8(%rdi,%r8,4)
+// 	shrq	$30, %r9
+// 	movl	12(%rdi,%r8,4), %eax
+// 	movl	12(%rsi,%r8,4), %r10d
+// 	imulq	%rdx, %r10
+// 	addq	%rax, %r10
+// 	leaq	(%r10,%r9), %rax
+// 	movq	%rax, %r9
+// 	andl	$1073741823, %r9d
+// 	movl	%r9d, 12(%rdi,%r8,4)
+// 	shrq	$30, %rax
+// 	addq	$4, %r8
+// 	cmpq	%r8, %rcx
+// 	jne	.LBB0_1
+// 	retq
+// 	.cfi_endproc
+// ```
