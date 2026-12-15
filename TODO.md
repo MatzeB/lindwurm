@@ -984,12 +984,12 @@ constant from memory") cover the constant pool only. Two extensions:
   per round in `ZSTD_encodeSequences`. Over 238 workloads (znver5) no plain
   count is worse and 21 are better, with PGO+ThinLTO 14 are better and one
   is worse (jemalloc kernels-ref, +0.12%, whose counts move with its
-  clock): gobmk executes up to 0.6% fewer instructions and 4% fewer stack accesses, jemalloc's kernels
-  up to 0.9% and 4.6%. It is still not the default, as no cycles came of it:
-  0.99 to 1.01 on jemalloc, gobmk, zlib inflate and json_dumps
-  (doc/benchmark_log.md, 2026-12-15), and with PGO+ThinLTO the code grows by
-  0.3% to 0.4% in jemalloc and 0.16% in xz. The branch has not had a full
-  test run.
+  clock): gobmk executes up to 0.6% fewer instructions and 4% fewer stack
+  accesses, jemalloc's kernels up to 0.9% and 4.6%. It is still not the
+  default, as no cycles came of it: 0.99 to 1.01 on jemalloc, gobmk, zlib
+  inflate and json_dumps (doc/benchmark_log.md, 2026-12-15), and with
+  PGO+ThinLTO the code grows by 0.3% to 0.4% in jemalloc and 0.16% in xz. The
+  branch has not had a full test run.
 - **Tied constants.** A constant that ends up as the tied operand of a
   commutative instruction (`movsd .LC, %xmm1; mulsd %xmm0, %xmm1`) cannot
   fold after allocation, where the result's register is fixed; folding it
