@@ -1987,9 +1987,10 @@ def x86_rewrite_policy(policy: X86Policy) -> GenericRewritePolicy:
         cheap_factors=(3, 5, 9),
         free_load_extensions=True,
         fold_pointer_offsets=True,
-        # LLVM's x86 shouldFoldConstantShiftPairToMask(): unless shifts are
-        # as cheap as masks on the CPU, a shift pair becomes shift and mask.
-        shift_pair_masks=X86Feature.TuningFastScalarShiftMasks not in policy.features,
+        # A masked field's shift pair becomes one shift and the mask on every
+        # CPU, as LLVM's SimplifyDemandedBits makes it; fast scalar shift
+        # masks only keep a bare shift pair, which this rule never sees.
+        shift_pair_masks=True,
         index_scale_shifts=(1, 2, 3),
         disambiguation=policy.disambiguation,
     )

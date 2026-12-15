@@ -125,7 +125,7 @@ class GenericRewritePolicy:
     disambiguation: DisambiguationPolicy = DEFAULT_DISAMBIGUATION
     # Whether `((x >> c) & m) << s` with c > s becomes `(x >> (c - s)) &
     # (m << s)`, one instruction fewer where nothing else absorbs the left
-    # shift (LLVM's shouldFoldConstantShiftPairToMask()).
+    # shift, which takes an immediate mask as wide as the scaled field.
     shift_pair_masks: bool = False
     # Left shifts an address absorbs as its index scale (x86: 1, 2 and 3);
     # such an index keeps its narrow mask and the scale.

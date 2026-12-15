@@ -1,0 +1,78 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc --asm=body
+// Scaled fields on Zen 5 (shifted_fields_znver5.ll): one shift and the scaled mask.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare ptr @leaf(ptr, i64) #0
+declare i64 @narrowed(i64) #0
+declare ptr @byte(ptr, i32) #0
+attributes #0 = { "target-cpu"="znver5" }
+}
+g = import generic
+func @leaf {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %leaf:llvm<ptr>, %key:llvm<i64>):
+    %1:llvm<i64> = g.iconst [12]
+    %s:llvm<i64> = g.lshr %key, %1
+    %2:llvm<i64> = g.iconst [262143]
+    %i:llvm<i64> = g.and %s, %2
+    %p:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<[16 x i8]>] %leaf, %i
+    g.return
+    > ^exit %0, %p
+  ^exit(%3:state, %4:llvm<ptr>):
+}
+// ```output
+// leaf:
+// 	.cfi_startproc
+// 	shrl	$8, %esi
+// 	andl	$4194288, %esi
+// 	leaq	(%rdi,%rsi), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @narrowed {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %key:llvm<i64>):
+    %t:llvm<i32> = g.trunc %key
+    %1:llvm<i32> = g.iconst [12]
+    %r:llvm<i32> = g.lshr %t, %1
+    %2:llvm<i32> = g.iconst [262143]
+    %f:llvm<i32> = g.and %r, %2
+    %e:llvm<i64> = g.zext [flags=("nneg")] %f
+    %3:llvm<i64> = g.iconst [16]
+    %v:llvm<i64> = g.mul [flags=("nuw", "nsw")] %e, %3
+    g.return
+    > ^exit %0, %v
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// narrowed:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	shrl	$8, %eax
+// 	andl	$4194288, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @byte {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %base:llvm<ptr>, %insn:llvm<i32>):
+    %1:llvm<i32> = g.iconst [14]
+    %s:llvm<i32> = g.lshr %insn, %1
+    %2:llvm<i32> = g.iconst [255]
+    %i:llvm<i32> = g.and %s, %2
+    %z:llvm<i64> = g.zext %i
+    %p:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<[16 x i8]>] %base, %z
+    g.return
+    > ^exit %0, %p
+  ^exit(%3:state, %4:llvm<ptr>):
+}
+// ```output
+// byte:
+// 	.cfi_startproc
+// 	shrl	$10, %esi
+// 	andl	$4080, %esi
+// 	leaq	(%rdi,%rsi), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
