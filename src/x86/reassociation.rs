@@ -30,7 +30,7 @@
 //! bank's size and by more than one over the original schedule, the block falls back to the
 //! ordinary rewrites.
 //!
-//! With `lengthen` (`--reassociate-lengthen`, off by default) a block outside an accumulator
+//! With `lengthen` (`--reassociate-lengthen`, on by default) a block outside an accumulator
 //! chain takes the swaps that keep a register busy longer as well, where its peak pressure
 //! afterwards stays within the bank, or does not rise where it exceeded it already; else the block
 //! is reassociated without them. CPython's `k_mul` is the case: `carry = (carry + z[i]) + a[i] *

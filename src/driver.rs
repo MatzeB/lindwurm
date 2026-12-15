@@ -1854,7 +1854,7 @@ fn run_stage(
                 context,
                 &functions[function],
                 overrides.reassociate.unwrap_or(true),
-                overrides.reassociate_lengthen.unwrap_or(false),
+                overrides.reassociate_lengthen.unwrap_or(true),
                 &policy,
             );
         }
