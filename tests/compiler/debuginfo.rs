@@ -4,8 +4,10 @@
 //! back. The tests that assemble use `$LLPARSE_AS` (GNU as or LLVM's `llvm-mc`), or GNU as on
 //! PATH, and are skipped without one.
 use llparse::debuginfo::die::{Dies, Part, Value};
-use llparse::debuginfo::dwarf::{AT, ATE, TAG};
+use llparse::debuginfo::dump::UnitContext;
+use llparse::debuginfo::dwarf::{AT, ATE, FORM, TAG};
 use llparse::debuginfo::emit::{EncodedUnit, SplitUnit, write_split_units, write_units};
+use llparse::debuginfo::reader::{AttributeValue, read_object, read_units};
 use llparse::debuginfo::verify::dump_object;
 use llparse::driver::{self, Options, Selection};
 use llparse::hash::HashMap;
@@ -286,6 +288,12 @@ fn assembler() -> Option<(PathBuf, bool)> {
 }
 
 fn dump(assembly: &str, name: &str) -> Option<String> {
+    let object = assemble_object(assembly, name)?;
+    Some(dump_object(&object).into_utf8().unwrap())
+}
+
+/// The object the assembler makes of `assembly`, None without an assembler.
+fn assemble_object(assembly: &str, name: &str) -> Option<Vec<u8>> {
     let Some((assembler, mc)) = assembler() else {
         eprintln!("skipped: needs $LLPARSE_AS or GNU as");
         return None;
@@ -308,11 +316,9 @@ fn dump(assembly: &str, name: &str) -> Option<String> {
         .status()
         .unwrap();
     assert!(status.success());
-    let dump = dump_object(&std::fs::read(&object).unwrap())
-        .into_utf8()
-        .unwrap();
+    let object = std::fs::read(&object).unwrap();
     std::fs::remove_dir_all(&directory).unwrap();
-    Some(dump)
+    Some(object)
 }
 
 #[test]
@@ -467,6 +473,11 @@ fn split_unit_reads_back() {
         } else {
             "compile_unit"
         };
+        let str_offsets_base = if version >= 5 {
+            "\n  DW_AT_str_offsets_base <base>"
+        } else {
+            ""
+        };
         let dwo_id = if version < 5 {
             "\n  DW_AT_GNU_dwo_id <dwo id>"
         } else {
@@ -482,7 +493,7 @@ fn split_unit_reads_back() {
         };
         let start = format!(
             "skeleton unit DWARF {version}, 8-byte addresses
-DW_TAG_{skeleton}
+DW_TAG_{skeleton}{str_offsets_base}
   DW_AT_{gnu}dwo_name \"hand.dwo\"{dwo_id}
   DW_AT_low_pc f
   DW_AT_high_pc end of f
@@ -504,6 +515,93 @@ DW_TAG_compile_unit
             "{dump}"
         );
         assert!(!dump.contains("error"), "{dump}");
+    }
+}
+
+/// Each version 5 skeleton has its own string offsets in the object, relocated against
+/// `.debug_str`, after its line table's offset (Python
+/// `test_split_skeletons_have_separate_string_offsets`).
+#[test]
+fn split_skeletons_have_separate_string_offsets() {
+    let mut out = llparse::bytes::ByteString::from(
+        ".section .debug_line,\"\",@progbits\n.Lline_table:\n".to_string(),
+    );
+    let names: [&[u8]; 2] = [b"one.dwo", b"two.dwo"];
+    let mut units = Vec::new();
+    for name in names {
+        let mut dies = Dies::default();
+        let skeleton = dies.new_die(TAG.get("skeleton_unit"), None);
+        dies.add(
+            skeleton,
+            AT.get("stmt_list"),
+            Value::SectionOffset(".Lline_table".into()),
+        );
+        dies.add(
+            skeleton,
+            AT.get("comp_dir"),
+            Value::String(b"/src".to_vec()),
+        );
+        dies.add(skeleton, AT.get("dwo_name"), Value::String(name.to_vec()));
+        let unit = dies.new_die(TAG.get("compile_unit"), None);
+        dies.add(unit, AT.get("dwo_name"), Value::String(name.to_vec()));
+        units.push(SplitUnit {
+            dies,
+            skeleton,
+            unit,
+            ranges: None,
+        });
+    }
+    let symbols = HashMap::default();
+    write_split_units(
+        &mut out,
+        &mut units,
+        5,
+        &X86DebugTarget { symbols: &symbols },
+    );
+    let Some(object) = assemble_object(out.to_str().unwrap(), "skeleton_strings") else {
+        return;
+    };
+    let obj = read_object(&object).unwrap();
+    let read = read_units(&obj).unwrap();
+    let relocated = |name: &str| {
+        obj.relocated
+            .iter()
+            .any(|s| s.as_bytes() == name.as_bytes())
+    };
+    assert!(relocated(".debug_str_offsets"));
+    assert!(!relocated(".debug_str_offsets.dwo"));
+    for ((unit, name), base) in read.iter().zip(names).zip([8, 24]) {
+        let attributes: Vec<(u32, u32, i128)> = unit.dies[0]
+            .attributes
+            .iter()
+            .map(|attribute| {
+                let value = match &attribute.value {
+                    AttributeValue::Integer(number) => *number,
+                    AttributeValue::Target(target) => target.offset,
+                    AttributeValue::Bytes(_) => panic!("bytes"),
+                };
+                (attribute.name, attribute.form, value)
+            })
+            .collect();
+        assert_eq!(
+            attributes,
+            [
+                (AT.get("stmt_list"), FORM.get("sec_offset"), 0),
+                (AT.get("str_offsets_base"), FORM.get("sec_offset"), base),
+                (AT.get("comp_dir"), FORM.get("strx1"), 0),
+                (AT.get("dwo_name"), FORM.get("strx1"), 1),
+                (AT.get("addr_base"), FORM.get("sec_offset"), 8),
+            ]
+        );
+        let context = UnitContext {
+            obj: &obj,
+            unit,
+            skeleton: None,
+            files: None,
+        };
+        let string = |index| context.string(FORM.get("strx1"), &AttributeValue::Integer(index));
+        assert_eq!(string(0), b"/src");
+        assert_eq!(string(1), name);
     }
 }
 

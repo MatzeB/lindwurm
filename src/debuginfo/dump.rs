@@ -105,7 +105,8 @@ pub struct UnitContext<'a> {
 }
 
 impl UnitContext<'_> {
-    fn string(&self, form: u32, value: &AttributeValue) -> Vec<u8> {
+    /// The string of an attribute value of the form `form`.
+    pub fn string(&self, form: u32, value: &AttributeValue) -> Vec<u8> {
         let number = match value {
             AttributeValue::Bytes(bytes) => return bytes.clone(),
             AttributeValue::Integer(number) => *number as usize,

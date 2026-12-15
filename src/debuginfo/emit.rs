@@ -97,19 +97,27 @@ struct Writer<'a> {
     version: i128,
     /// Writes the split unit: strings and addresses as indexes.
     split: bool,
+    /// Version 5 skeletons also index strings, in a relocatable contribution.
+    skeleton_string_indexes: bool,
     abbreviations: Vec<Abbreviation>,
     abbreviation_index: HashMap<AbbreviationKey, usize>,
     /// Per unit, per DIE, its abbreviation.
     die_abbreviations: HashMap<(usize, DieId), usize>,
-    /// strp: each string's label in `.debug_str`.
+    /// Labels in `.debug_str` and indexes in the current offsets contribution.
     strings: Vec<(Vec<u8>, String)>,
     string_index: HashMap<Vec<u8>, usize>,
-    /// split: each string's index.
-    indexed_strings: Vec<Vec<u8>>,
-    indexed_string_index: HashMap<Vec<u8>, usize>,
+    indexed_strings: IndexedStrings,
     /// The `.debug_addr` entries (address directives) and their indexes.
     addresses: Vec<ByteString>,
     address_indexes: HashMap<ByteString, usize>,
+}
+
+/// Strings by index, for `strx` forms: those of a split unit, or of one skeleton's string offsets
+/// contribution.
+#[derive(Default)]
+struct IndexedStrings {
+    values: Vec<Vec<u8>>,
+    index: HashMap<Vec<u8>, usize>,
 }
 
 impl<'a> Writer<'a> {
@@ -119,25 +127,26 @@ impl<'a> Writer<'a> {
             target,
             version,
             split,
+            skeleton_string_indexes: false,
             abbreviations: Vec::new(),
             abbreviation_index: HashMap::default(),
             die_abbreviations: HashMap::default(),
             strings: Vec::new(),
             string_index: HashMap::default(),
-            indexed_strings: Vec::new(),
-            indexed_string_index: HashMap::default(),
+            indexed_strings: IndexedStrings::default(),
             addresses: Vec::new(),
             address_indexes: HashMap::default(),
         }
     }
 
     fn indexed_string(&mut self, value: &[u8]) -> usize {
-        if let Some(&index) = self.indexed_string_index.get(value) {
+        let strings = &mut self.indexed_strings;
+        if let Some(&index) = strings.index.get(value) {
             return index;
         }
-        let index = self.indexed_strings.len();
-        self.indexed_strings.push(value.to_vec());
-        self.indexed_string_index.insert(value.to_vec(), index);
+        let index = strings.values.len();
+        strings.values.push(value.to_vec());
+        strings.index.insert(value.to_vec(), index);
         index
     }
 
@@ -155,7 +164,7 @@ impl<'a> Writer<'a> {
         match value {
             Value::Constant { value, form } => constant_form(*value, *form),
             Value::String(bytes) => {
-                if !self.split {
+                if !(self.split || self.skeleton_string_indexes) {
                     return "strp";
                 }
                 if self.version < 5 {
@@ -555,6 +564,8 @@ impl<'a> Writer<'a> {
 fn offset_section(attribute: u32) -> &'static str {
     if attribute == AT.get("stmt_list") {
         "debug_line"
+    } else if attribute == AT.get("str_offsets_base") {
+        "debug_str_offsets"
     } else if attribute == AT.get("addr_base") || attribute == AT.get("GNU_addr_base") {
         "debug_addr"
     } else {
@@ -686,7 +697,7 @@ fn add_after(dies: &mut Dies, die: DieId, anchor: u32, attribute: u32, value: Va
     let attributes = &mut dies.dies[die].attributes;
     match attributes.iter().position(|(name, _)| *name == anchor) {
         Some(position) => attributes.insert(position + 1, (attribute, value)),
-        None => attributes.push((attribute, value)),
+        None => attributes.insert(0, (attribute, value)),
     }
 }
 
@@ -735,7 +746,29 @@ pub fn write_split_units(
         split.layout(index, &mut unit.dies, unit.unit, header_size(version, true));
     }
     let mut skeleton = Writer::new(target, version, false);
+    skeleton.skeleton_string_indexes = version >= 5;
+    // Per skeleton, the label of its string offsets and its strings by index.
+    let mut string_offsets: Vec<(String, IndexedStrings)> = Vec::new();
     for (index, unit) in units.iter_mut().enumerate() {
+        if version >= 5 {
+            let base = target.private_label(&format!("str_offsets_base{index}"));
+            add_after(
+                &mut unit.dies,
+                unit.skeleton,
+                AT.get("stmt_list"),
+                AT.get("str_offsets_base"),
+                Value::SectionOffset(base.clone()),
+            );
+            skeleton.indexed_strings = IndexedStrings::default();
+            skeleton.layout(
+                index,
+                &mut unit.dies,
+                unit.skeleton,
+                header_size(version, true),
+            );
+            string_offsets.push((base, std::mem::take(&mut skeleton.indexed_strings)));
+            continue;
+        }
         skeleton.layout(
             index,
             &mut unit.dies,
@@ -746,10 +779,28 @@ pub fn write_split_units(
     skeleton.abbreviation_table("debug_abbrev");
     writeln!(skeleton.out, "{}", target.section("debug_info")).unwrap();
     for (index, (unit, &number)) in units.iter().zip(&ids).enumerate() {
+        if version >= 5 {
+            skeleton.indexed_strings = std::mem::take(&mut string_offsets[index].1);
+        }
         skeleton.unit(index, &unit.dies, unit.skeleton, "skeleton", Some(number));
+        if version >= 5 {
+            string_offsets[index].1 = std::mem::take(&mut skeleton.indexed_strings);
+        }
     }
     let ranges: Vec<_> = units.iter().map(|unit| unit.ranges.as_ref()).collect();
     write_ranges_of(&mut skeleton, &ranges);
+    if !string_offsets.is_empty() {
+        writeln!(skeleton.out, "{}", target.section("debug_str_offsets")).unwrap();
+        for (base, strings) in &string_offsets {
+            write_string_offsets_header(&mut skeleton, strings.values.len());
+            writeln!(skeleton.out, "{base}:").unwrap();
+            for value in &strings.values {
+                let label = skeleton.string_label(value);
+                let line = target.section_offset(&label, "debug_str");
+                skeleton.line(&line, "");
+            }
+        }
+    }
     skeleton.string_table();
     out.push_bytes(&skeleton.out);
 
@@ -763,19 +814,23 @@ pub fn write_split_units(
     out.push_bytes(&split.out);
 }
 
+fn write_string_offsets_header(writer: &mut Writer<'_>, count: usize) {
+    writer.line(
+        format!(".long\t{}", 4 + 4 * count),
+        "Length of String Offsets Set",
+    );
+    writer.line(".short\t5", "Version");
+    writer.line(".short\t0", "Padding");
+}
+
 /// `.debug_str.dwo` and its offsets by index, plain numbers in the `.dwo` file. Version 5's
 /// offsets have a header, which a split unit's implicit `DW_AT_str_offsets_base` skips.
 fn write_string_offsets(writer: &mut Writer<'_>) {
     let target = writer.target;
-    let strings = writer.indexed_strings.clone();
+    let strings = writer.indexed_strings.values.clone();
     writeln!(writer.out, "{}", target.section("debug_str_offsets.dwo")).unwrap();
     if writer.version >= 5 {
-        writer.line(
-            format!(".long\t{}", 4 + 4 * strings.len()),
-            "Length of String Offsets Set",
-        );
-        writer.line(".short\t5", "Version");
-        writer.line(".short\t0", "Padding");
+        write_string_offsets_header(writer, strings.len());
     }
     let mut offset = 0;
     for value in &strings {
