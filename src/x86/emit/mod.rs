@@ -358,6 +358,8 @@ pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), Stri
         None,
         writer.use_ctors,
     )?;
+    let profile = call_graph_profile(ir, &writer.global_names.symbols.names)?;
+    writer.out.push_bytes(&profile);
     if let Some(debug) = &mut writer.debug {
         let target = crate::x86::debug_info::X86DebugTarget {
             symbols: &writer.global_names.symbols.names,
@@ -379,6 +381,48 @@ pub fn finish_module(module: &Module, writer: &mut AsmWriter) -> Result<(), Stri
         }
     }
     Ok(())
+}
+
+/// llc's `emitCGProfileMetadata`: a `.cg_profile` directive per edge of the `CG Profile`
+/// module flag, which the linker's call graph sort orders the functions by. Edges to a
+/// function a transformation deleted are skipped.
+fn call_graph_profile(
+    ir: &crate::llvm_ir::Module,
+    names: &crate::hash::HashMap<ByteString, ByteString>,
+) -> Result<ByteString, String> {
+    let error = |error: crate::llvm_ir::IrError| format!("CG Profile: {error:?}");
+    let symbol = |value: Option<crate::llvm_ir::ValueId>| -> Result<Option<&ByteString>, String> {
+        let Some(value) = value else {
+            return Ok(None);
+        };
+        let function = ir.strip_pointer_casts(value).map_err(error)?;
+        let Some(name) = ir.name(function).map_err(error)? else {
+            return Ok(None);
+        };
+        Ok(names.get(&ByteString::from(name)))
+    };
+    let mut directives = ByteString::new();
+    for edge in ir.call_graph_profile().map_err(error)? {
+        let (Some(from), Some(to)) = (symbol(edge.from)?, symbol(edge.to)?) else {
+            continue;
+        };
+        let Some(crate::llvm_ir::Constant::Integer(count)) =
+            ir.value(edge.count).map_err(error)?.constant()
+        else {
+            return Err("CG Profile: a count that is not an integer".into());
+        };
+        // getZExtValue() of the count.
+        let mut count = count.to_bigint();
+        if count < num_bigint::BigInt::from(0) {
+            count += num_bigint::BigInt::from(1) << 64;
+        }
+        directives.push_str("\t.cg_profile ");
+        directives.push_bytes(from);
+        directives.push_str(", ");
+        directives.push_bytes(to);
+        directives.push_str(&format!(", {count}\n"));
+    }
+    Ok(directives)
 }
 
 /// The escapes of `.ascii` strings.

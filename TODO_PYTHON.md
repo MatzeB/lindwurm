@@ -3,6 +3,13 @@
 Things the Rust port needed that belong in `~/dev/llparse` and should go to the Python agent. An entry
 is removed once Python's fix is ported.
 
+## Call graph profile (Rust ahead)
+
+Rust writes a `.cg_profile` directive per edge of the `CG Profile` module flag after the globals, as
+llc does (`x86/emit/mod.rs`, requested by the user from an HHVM report: without them lld cannot order
+functions by the profile). Python does it next; then compare the lines and drop this entry. No test
+input or corpus file has the flag, so no comparison differs meanwhile.
+
 ## Assembly trimming (`--asm=body`)
 
 `cg_test.py` drops the framing lines (`.text`, `.globl`, `.p2align`, `.type`, `.size`,
