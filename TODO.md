@@ -151,6 +151,14 @@ loop counters, rotation or unrolling.
 - Parked signed load differences (`codex_2_sext_sub_loads`): zero of 500 suite
   units changed. Fixed-4 saved 80 B, but 19/48 Autovec functions grew (+123 B net).
 
+- Parked join alias majority (`join-alias-majority`): Autovec's
+  `.loopexit39` gave R10 to the argument when the live-through value
+  already had a slot on every edge. It removed 409,600 incoming copies
+  but added 819,200 downstream copies and 409,600 branches. Weighted
+  Ir and stack traffic stayed flat as padding disappeared. The simple
+  path gained 0.196% Ir from padding. Price downstream reconciliation
+  before changing a live-through home.
+
 ## Loop pointer lifetimes
 
 - GCC's `hashtab.c:htab_traverse` retains both the old slot pointer and
