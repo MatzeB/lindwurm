@@ -1439,6 +1439,23 @@ instructions per iteration (its zero sits where no memory form reads it).
 Not worth allocator work alone; reconsider together with embedded
 broadcasts.
 
+The low-register demand comes from selection: the rounding and overflow
+mask group of the conversion to half stays in vector registers (`_saves()`
+of `x86/isel/mask_groups.py`; in mask registers it was 10% slower), and
+its two blends were VEX `vpblendvb`. Branch `claude_3_ternlog_blend`
+(option `--ternary-logic-blends`, not on main) selects such blends, XMM
+and YMM lanes under a vector mask with AVX-512VL, as `vpternlogd`, which
+takes any of the 32 registers and overwrites an operand only the blend
+reads. It removes two of the three rebuilds per iteration and all of them
+in the generic fp16 kernel: 1.5% fewer executed instructions in the
+508-column kernels, 2% in the generic one, 55 functions changed in the
+suites (static -29 instructions, -28 stack accesses). Cycles are neutral:
+on Zen 5 `vpternlogd ymm` has twice the throughput of `vpblendvb` and the
+same latency, and over 8 code offsets the kernels move by -0.3% to +0.4%;
+the gains and losses of one placement were placement. Not landed; the
+topic of these constants is closed unless a loop turns up where the
+rebuilds are on the critical path.
+
 ## Pressure search: what is left
 
 From the review of 2026-11-10 and the ledger after it (benchmark log,
