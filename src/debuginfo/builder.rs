@@ -172,6 +172,30 @@ impl<'m, 't> UnitBuilder<'m, 't> {
         }
     }
 
+    /// Without the `\1` that keeps LLVM from mangling a name.
+    fn linkage_name(&mut self, die: DieId, name: &[u8]) {
+        self.string(
+            die,
+            "linkage_name",
+            name.strip_prefix(b"\x01").unwrap_or(name),
+        );
+    }
+
+    /// Whether the vector type `node` is larger than its elements, as three floats in 16 bytes:
+    /// only then does its size say anything.
+    fn is_padded_vector(&self, node: MetadataId) -> bool {
+        let view = self.di(node);
+        let ranges = view.nodes("elements");
+        let (Some(element), Some(&range)) = (view.node("baseType"), ranges.first()) else {
+            return false;
+        };
+        if !is_kind(self.module, Some(range), K::Subrange) {
+            return false;
+        }
+        let count = self.di(range).integer("count");
+        view.integer("size") != count * self.di(element).integer("size")
+    }
+
     fn add(&mut self, die: DieId, attribute: &str, value: Value) {
         self.tree.add(die, AT.get(attribute), value);
     }
@@ -337,9 +361,12 @@ impl<'m, 't> UnitBuilder<'m, 't> {
                     Value::constant_form(i128::from(number), "data1"),
                 );
             }
-            let size = view.integer("size") >> 3;
-            if size != 0 {
-                self.add(die, "byte_size", Value::constant(size));
+            let size = (view.integer("size") + 7) >> 3;
+            self.add(die, "byte_size", Value::constant(size));
+            let bits = view.integer("dataSize");
+            if bits != 0 && bits != 8 * size && self.tree.dies[die].tag == TAG.get("base_type") {
+                // `_BitInt(13)` is in two bytes.
+                self.add(die, "bit_size", Value::constant(bits));
             }
         }
         if view.has_word("flags", "DIFlagBigEndian") {
@@ -477,8 +504,8 @@ impl<'m, 't> UnitBuilder<'m, 't> {
         if tag == TAG.get("array_type") {
             if flag("DIFlagVector") {
                 self.add(die, "GNU_vector", Value::Flag);
-                let size = view.integer("size") >> 3;
-                if size != 0 {
+                if self.is_padded_vector(node) {
+                    let size = view.integer("size") >> 3;
                     self.add(die, "byte_size", Value::constant(size));
                 }
             }
@@ -734,11 +761,11 @@ impl<'m, 't> UnitBuilder<'m, 't> {
             }
         }
         if !view.has_word("spFlags", "DISPFlagDefinition") {
-            self.function_template_parameters(die, node);
+            self.template_parameters(die, view.nodes("templateParams"));
         }
         let linkage = view.string("linkageName");
         if !linkage.is_empty() && linkage != declaration_linkage {
-            self.add(die, "linkage_name", Value::String(linkage.to_vec()));
+            self.linkage_name(die, linkage);
         }
         let Some(declaration) = declaration.filter(|_| !self.minimal) else {
             return false;
@@ -1094,10 +1121,7 @@ impl<'m, 't> UnitBuilder<'m, 't> {
         }
         self.template_parameters(die, view.nodes("templateParams"));
         self.global_location(die, locations);
-        let linkage = view.string("linkageName");
-        if !linkage.is_empty() {
-            self.add(die, "linkage_name", Value::String(linkage.to_vec()));
-        }
+        self.linkage_name(die, view.string("linkageName"));
     }
 
     fn global_location(
@@ -1192,7 +1216,13 @@ fn enumerator_value(value: &IntegerValue, unsigned: bool, bits: i128) -> Value {
         };
     }
     let value = value.to_bigint();
-    let width = i128::from(value.bits()) + i128::from(!unsigned);
+    // A negative number needs as many bits as its complement, and the sign.
+    let magnitude = if value.sign() == num_bigint::Sign::Minus {
+        -&value - 1
+    } else {
+        value.clone()
+    };
+    let width = i128::from(magnitude.bits()) + i128::from(!unsigned);
     let size = (bits.max(width) + 7) / 8;
     let size = usize::try_from(size).expect("the size of an enumerator");
     // Two's complement, extended to the size.
@@ -1256,20 +1286,33 @@ pub fn is_constant(operations: &[(String, i128)]) -> bool {
 /// translate.
 fn encode_operations(operations: &[(String, i128)]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
+    enum Operand {
+        Unsigned,
+        Signed,
+        Byte,
+        None,
+    }
     for (name, operand) in operations {
         let kind = match name.as_str() {
-            "DW_OP_plus_uconst" | "DW_OP_constu" => Some(true),
-            "DW_OP_consts" => Some(false),
-            "DW_OP_plus" | "DW_OP_minus" | "DW_OP_mul" | "DW_OP_deref" | "DW_OP_stack_value" => {
-                None
-            }
+            "DW_OP_plus_uconst" | "DW_OP_constu" => Operand::Unsigned,
+            "DW_OP_consts" => Operand::Signed,
+            "DW_OP_deref_size" => Operand::Byte,
+            "DW_OP_plus" | "DW_OP_minus" | "DW_OP_mul" | "DW_OP_div" | "DW_OP_mod"
+            | "DW_OP_and" | "DW_OP_or" | "DW_OP_xor" | "DW_OP_shl" | "DW_OP_shr" | "DW_OP_shra"
+            | "DW_OP_neg" | "DW_OP_not" | "DW_OP_dup" | "DW_OP_over" | "DW_OP_deref"
+            | "DW_OP_stack_value" => Operand::None,
             _ => return None,
         };
+        if name == "DW_OP_constu" && (0..32).contains(operand) {
+            out.push(OP.get("lit0") as u8 + *operand as u8);
+            continue;
+        }
         out.push(OP.number(name).expect("a known operation") as u8);
         match kind {
-            Some(true) => out.extend(uleb128(*operand as u128)),
-            Some(false) => out.extend(sleb128(*operand)),
-            None => {}
+            Operand::Unsigned => out.extend(uleb128(*operand as u128)),
+            Operand::Signed => out.extend(sleb128(*operand)),
+            Operand::Byte => out.push(*operand as u8),
+            Operand::None => {}
         }
     }
     Some(out)

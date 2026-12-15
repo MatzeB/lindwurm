@@ -371,6 +371,7 @@ pub fn format_value(die: &Die, index: usize, ctx: &UnitContext<'_>) -> ByteStrin
                 section: low.section.clone(),
                 offset: low.offset + length,
                 tls: None,
+                external: None,
             };
             if let Some(function) = ctx.obj.function_end(&end) {
                 return bformat!("end of {}", function);
@@ -473,6 +474,7 @@ fn ranges(form: u32, value: &AttributeValue, ctx: &UnitContext<'_>) -> ByteStrin
                     section: b.section.clone(),
                     offset: b.offset + length,
                     tls: None,
+                    external: None,
                 });
                 pieces.push(range(begin, end, ctx));
             } else {

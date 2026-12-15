@@ -5,9 +5,9 @@
 The pinned revision is the submodule's (`git submodule status`); how the pin moves and what is checked is in
 [AGENTS.md](AGENTS.md).
 
-At the pin: every `.mi` test with a RUN line but one (below) passes `target/debug/cg_test --check`; the
+At the pin: every `.mi` test with a RUN line passes `target/debug/cg_test --check`; the
 whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on all compared test
-inputs but one (1076; 13 skipped, mostly inputs Python or real LLVM rejects). With Clang's forwarded backend switches
+inputs (1078; 13 skipped, mostly inputs Python or real LLVM rejects). With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
@@ -21,9 +21,7 @@ The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 
 ## Known assembly differences
 
-The DWARF of C++ types is ahead of Python, by the user's request, until Python ports it (TODO_PYTHON.md):
-`test/debuginfo/cxx_dwarf4.ll` and its `cxx_dwarf4_asm.mi` differ by the template parameters of the two
-function template instances; their code is the same.
+None at the pin.
 
 ## Differences in the MIR dumps
 

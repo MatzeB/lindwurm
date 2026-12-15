@@ -57,6 +57,7 @@ debug_tags! { DebugField {
     CoroSuspendIdx => "coroSuspendIdx",
     Count => "count",
     DataLocation => "dataLocation",
+    DataSize => "dataSize",
     DebugInfoForProfiling => "debugInfoForProfiling",
     Declaration => "declaration",
     Defaulted => "defaulted",
@@ -694,6 +695,7 @@ impl DebugNodeKind {
                 DebugFieldSchema { field: DebugField::Align, required: false, value_type: DebugFieldType::Unsigned(u32::MAX as u64), default: Some(DebugFieldDefault::Integer(0)) },
                 DebugFieldSchema { field: DebugField::Encoding, required: false, value_type: DebugFieldType::Symbols { kind: DebugSymbolKind::Encoding, max: 0xff, combination: false, numeric: true }, default: Some(DebugFieldDefault::Integer(0)) },
                 DebugFieldSchema { field: DebugField::Flags, required: false, value_type: DebugFieldType::Symbols { kind: DebugSymbolKind::Flag, max: u32::MAX as u64, combination: true, numeric: true }, default: Some(DebugFieldDefault::Integer(0)) },
+                DebugFieldSchema { field: DebugField::DataSize, required: false, value_type: DebugFieldType::Unsigned(u32::MAX as u64), default: Some(DebugFieldDefault::Integer(0)) },
             ],
             Self::StringType => &[
                 DebugFieldSchema { field: DebugField::Tag, required: false, value_type: DebugFieldType::Symbols { kind: DebugSymbolKind::Tag, max: 0xffff, combination: false, numeric: true }, default: Some(DebugFieldDefault::Symbol(DebugSymbol::DwTagStringType)) },

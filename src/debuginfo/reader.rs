@@ -48,6 +48,8 @@ pub struct Target {
     pub section: ByteString,
     pub offset: i128,
     pub tls: Option<ByteString>,
+    /// For a symbol of another object, its name; the offset is from it.
+    pub external: Option<ByteString>,
 }
 
 #[derive(Default)]
@@ -77,6 +79,13 @@ impl ElfObject {
     pub fn describe(&self, target: &Target) -> ByteString {
         if let Some(tls) = &target.tls {
             return crate::bformat!("{}@dtpoff", tls);
+        }
+        if let Some(external) = &target.external {
+            return if target.offset == 0 {
+                external.clone()
+            } else {
+                crate::bformat!("{}{}", external, format!("{:+}", target.offset))
+            };
         }
         // Python's max() keeps the first of equal values.
         let mut best: Option<&Symbol> = None;
@@ -182,10 +191,18 @@ pub fn read_object(data: &[u8]) -> Result<ElfObject> {
         .get(shstrndx)
         .ok_or_else(|| DwarfError("no section name table".into()))?
         .offset;
-    let section_names: Vec<ByteString> = headers
-        .iter()
-        .map(|h| name_at(data, names_offset, h.name))
-        .collect();
+    // Comdat sections share a name, such as `.data`: those after the first are told apart by their
+    // index.
+    let mut section_names: Vec<ByteString> = Vec::with_capacity(headers.len());
+    for (index, header) in headers.iter().enumerate() {
+        let name = name_at(data, names_offset, header.name);
+        let name = if section_names.contains(&name) {
+            crate::bformat!("{}#{}", name, index)
+        } else {
+            name
+        };
+        section_names.push(name);
+    }
     let mut raw: HashMap<ByteString, Vec<u8>> = HashMap::default();
     for (name, header) in section_names.iter().zip(&headers) {
         let contents = if header.kind == SHT_NOBITS {
@@ -286,6 +303,7 @@ pub fn read_object(data: &[u8]) -> Result<ElfObject> {
                             section: symbol.section.clone().unwrap_or_default(),
                             offset: value,
                             tls: Some(symbol.name.clone()),
+                            external: None,
                         },
                     );
                     continue;
@@ -297,17 +315,30 @@ pub fn read_object(data: &[u8]) -> Result<ElfObject> {
                     ));
                 }
             }
-            if let Some(section) = &symbol.section
-                && !section.starts_with(b".debug")
-            {
-                places.insert(
-                    place,
-                    Target {
-                        section: section.clone(),
-                        offset: value,
-                        tls: None,
-                    },
-                );
+            match &symbol.section {
+                None => {
+                    places.insert(
+                        place,
+                        Target {
+                            section: ByteString::default(),
+                            offset: i128::from(addend),
+                            tls: None,
+                            external: Some(symbol.name.clone()),
+                        },
+                    );
+                }
+                Some(section) if !section.starts_with(b".debug") => {
+                    places.insert(
+                        place,
+                        Target {
+                            section: section.clone(),
+                            offset: value,
+                            tls: None,
+                            external: None,
+                        },
+                    );
+                }
+                Some(_) => {}
             }
         }
     }

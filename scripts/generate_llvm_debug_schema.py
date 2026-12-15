@@ -30,6 +30,7 @@ EXTRA_FIELDS = {
         ("OPTIONAL", "atomGroup", "MDUnsignedField", " (0, UINT64_MAX)"),
         ("OPTIONAL", "atomRank", "MDUnsignedField", " (0, UINT8_MAX)"),
     ],
+    "DIBasicType": [("OPTIONAL", "dataSize", "MDUnsignedField", " (0, UINT32_MAX)")],
     "DISubprogram": [("OPTIONAL", "keyInstructions", "MDBoolField", " ")],
     "DICompositeType": [("OPTIONAL", "enumKind", "DwarfEnumKindField", " ")],
     "DILabel": [
