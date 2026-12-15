@@ -22,7 +22,8 @@
 //! order and stops when it is full; an order by earliest start fills it with fewer operations
 //! that wait. Nothing changes in registers, copies or instruction count.
 //!
-//! `x86_order_loop_bodies` runs it where `X86Policy::loop_latency_order` asks for it, after layout and before `x86_break_false_dependencies`, which then sees
+//! `x86_order_loop_bodies` runs it where `X86Policy::loop_latency_order` asks for it (by default
+//! when tuning for Zen 5), after layout and before `x86_break_false_dependencies`, which then sees
 //! the final order. A block with a call, an unscheduled operation, a value without a register or
 //! more than 1000 operations is left alone.
 

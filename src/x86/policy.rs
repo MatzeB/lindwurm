@@ -69,7 +69,7 @@ pub struct X86Policy {
     /// [`SLOW_SCALAR_EVEX_LOAD_CPUS`]).
     pub integer_scalar_evex_loads: bool,
     /// Order the bodies of innermost one-block loops by earliest start after allocation
-    /// (`x86/loop_order.rs`).
+    /// (`x86/loop_order.rs`), for tuning CPUs in [`LOOP_LATENCY_ORDER_CPUS`].
     pub loop_latency_order: bool,
     /// A 64-bit divide of operands not known to fit 32 bits tests at run time whether they do and
     /// divides with DIV32 then (`select/divrem.rs`), as LLVM's BypassSlowDivision does on CPUs
@@ -250,7 +250,7 @@ pub struct PolicyOverrides {
     pub isel_am_latency_folds: Option<bool>,
     /// `--x86-stack-argument-homes` / `--no-x86-stack-argument-homes` (default off).
     pub stack_argument_homes: Option<bool>,
-    /// `--loop-latency-order` / `--no-loop-latency-order` (default off).
+    /// `--loop-latency-order` / `--no-loop-latency-order` (default on when tuning for Zen 5).
     pub loop_latency_order: Option<bool>,
     /// `--no-flag-reuse`: Some(false) compares against zero with `test` always.
     pub reuse_flags: Option<bool>,
@@ -458,6 +458,11 @@ pub const WIDEN_THROUGH_YMM_CPUS: &[&str] = &["znver5"];
 /// the floating-point forms.
 pub const SLOW_SCALAR_EVEX_LOAD_CPUS: &[&str] = &["znver5"];
 
+/// Tuning CPUs whose loops gain from an order by earliest start after allocation
+/// (`x86/loop_order.rs`): Zen 5, where loads that feed long chains otherwise fill the
+/// floating-point scheduler. Measured there only.
+pub const LOOP_LATENCY_ORDER_CPUS: &[&str] = &["znver5"];
+
 /// Tuning CPUs on which `vpcompress*` and `vcompressp*` with a memory destination are microcoded
 /// and take well over a hundred cycles, where the register forms take a few: Zen 4
 /// (`compress_through_register`). Zen 5's memory form is quicker than the register form and a
@@ -604,7 +609,7 @@ impl X86Policy {
             compress_through_register,
             widen_through_ymm: !optsize && WIDEN_THROUGH_YMM_CPUS.contains(&tune_cpu.as_str()),
             integer_scalar_evex_loads: SLOW_SCALAR_EVEX_LOAD_CPUS.contains(&tune_cpu.as_str()),
-            loop_latency_order: false,
+            loop_latency_order: LOOP_LATENCY_ORDER_CPUS.contains(&tune_cpu.as_str()),
             guard_wide_divisions,
             fold_call_target_loads: optsize
                 || !REGISTER_CALL_TARGET_CPUS.contains(&tune_cpu.as_str()),
