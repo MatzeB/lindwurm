@@ -377,6 +377,13 @@ The surrounding passes and callee-save value model make allocation tractable:
   discount fallthroughs only once the property is set. Layout also aligns hot
   loop blocks that are mostly entered by a jump, as LLVM does, through
   `MIBlockProperties` in `Block.properties`; the MIR prints it as `align=16`.
+- **Loop bodies after allocation** (`scheduler/loop_order.py`, behind
+  `--loop-latency-order`, off by default) reorders each block that branches
+  to itself by earliest start, its registers fixed: no copies, no spills,
+  the same instructions. It needs registers assigned and runs after layout
+  and tail duplication, before false dependencies, which measure their
+  distances in the final order (doc/scheduling.md, "Loop bodies after
+  allocation").
 - **False dependencies** (`scheduler/false_dependencies.py`, LLVM's
   BreakFalseDeps) run after layout: an instruction writing only part of its
   register, such as `cvtsi2sd`, gets a zeroing `xorps` in front where the

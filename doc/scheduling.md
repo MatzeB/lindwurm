@@ -364,6 +364,50 @@ measurements; pressure estimates and instruction counts alone do not predict
 latency. The dated evidence and the deferred leads are in
 `doc/benchmark_log.md` and `TODO.md`.
 
+## Loop bodies after allocation
+
+`order_loop_bodies()` (`scheduler/loop_order.py`, `--loop-latency-order`)
+orders the body of each innermost one-block loop once more, after
+allocation, by the time its inputs are ready at the earliest: the longest
+path of target latencies to it, counted from the start of the iteration.
+Among the operations whose predecessors are placed the earliest goes first,
+and ties keep the order the scheduler above chose. It is the "latency pass
+after allocation" that an earlier attempt before allocation left as its
+lead: that one moved values apart and so needed registers, and added stack
+accesses in a few functions. With the registers fixed the order can change
+nothing else.
+
+The reason is the scheduler of an out-of-order processor, not the length
+of a chain. The processor dispatches in program order into schedulers of
+limited size, from which an operation leaves only when its inputs are
+there. A loop whose loads feed long chains of compares and blends, written
+chain after chain, fills them with operations that wait for the loads,
+while arithmetic further down that waits for nothing cannot enter; dispatch
+stops when they are full. Ordering by earliest start puts the operations
+that will be ready first in front: the loads of all lookups move up, and
+work that depends only on the loop's coordinate comes before the chains.
+The total latency of an iteration is unchanged; what changes is how many
+waiting operations the schedulers hold at once, and so how far ahead of
+the oldest one dispatch can see.
+
+Dependencies are those of the allocated code: the SSA operands, state
+among them; for each register (by its units) the last writer before a read
+or write and the readers before a write; clobbers; and memory, where loads
+pass each other but nothing passes a store or another side effect. The
+terminator stays last, and a pair the target wants adjacent, macro fusion
+on x86, stays adjacent. The latency is the target's table that
+reassociation uses (`instruction_latency()` on x86), so there is one
+table. False dependencies come after it and see the final order.
+
+The pass leaves alone a block with a call, an unscheduled operation, a
+value without a register (only state and undefined values pass) or more
+than 1000 operations: the dependency search is quadratic.
+
+What is left: the order by earliest start is a static priority; a model
+of the processor's schedulers could choose among orders that it ranks
+equal. Loops of more than one block, and loops with calls, keep
+their order.
+
 ## The pressure scheduler
 
 `--scheduler=pressure`, the default, reorders the result of the scheduler

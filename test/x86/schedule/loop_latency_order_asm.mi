@@ -1,0 +1,146 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --loop-latency-order
+// Keep: after allocation the loop body is ordered by earliest start. The
+// fraction and the step of the coordinate, which wait only for the rounding,
+// come right behind it; the second table index is loaded before the first
+// lookup's compare and select; the polynomial of the fraction starts before
+// the second select finishes; the compare of the exit test moves up beside
+// it, as nothing between it and the branch writes the flags. Registers and
+// instructions are those of the order without the option.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @lookups(ptr, ptr, double, double) #0
+attributes #0 = { nounwind "target-cpu"="znver5" }
+}
+g = import generic
+func @lookups {
+  attributes nounwind "target-cpu"="znver5"
+  ^entry(%0:state, %perm:llvm<ptr>, %grad:llvm<ptr>, %x0:llvm<double>, %end:llvm<double>):
+    %1:llvm<double> = g.fconst [0x0p+0]
+    %2:state = g.arbitrary_state
+    %3:llvm<i32> = g.iconst [255]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i64> = g.iconst [8]
+    %6:llvm<double> = g.fconst [0x1.7ae147ae147aep-2]
+    %7:llvm<double> = g.fconst [0x1.8p+2]
+    %8:llvm<double> = g.fconst [-0x1.ep+3]
+    %9:llvm<double> = g.fconst [0x1.4p+3]
+    %10:llvm<i32> = g.iconst [1]
+    %11:llvm<i32> = g.iconst [0]
+    %12:llvm<double> = g.fconst [-0x1p+0]
+    g.br
+    > ^loop %0, %x0, %1
+  ^loop(%13:state, %x:llvm<double>, %acc:llvm<double>):
+    %fl:llvm<double>, %14:state = g.builtin_call [callee_name="llvm.floor.f64", function_type=llvm<"double (double)">] %x, %2
+    %i:llvm<i32> = g.fptosi %fl
+    %ib:llvm<i32> = g.and %i, %3
+    %ie:llvm<i64> = g.zext %ib
+    %gep.prep.0:llvm<i64> = g.mul [flags=("nsw")] %ie, %4
+    %pa:llvm<ptr> = g.ptr_add %perm, %gep.prep.0
+    %h0:llvm<i32>, %15:state = g.load [align=4] %pa, %13
+    %pb:llvm<ptr> = g.ptr_add %pa, %4
+    %h1:llvm<i32>, %16:state = g.load [align=4] %pb, %13
+    %h0e:llvm<i64> = g.sext %h0
+    %gep.prep.3:llvm<i64> = g.mul [flags=("nsw")] %h0e, %5
+    %ga:llvm<ptr> = g.ptr_add %grad, %gep.prep.3
+    %g0:llvm<double>, %17:state = g.load [align=8] %ga, %13
+    %h1e:llvm<i64> = g.sext %h1
+    %gep.prep.5:llvm<i64> = g.mul [flags=("nsw")] %h1e, %5
+    %gb:llvm<ptr> = g.ptr_add %grad, %gep.prep.5
+    %g1:llvm<double>, %18:state = g.load [align=8] %gb, %13
+    %19:state = g.state_join %15:state, %16:state, %17:state, %18:state
+    %xn:llvm<double> = g.fadd %x, %6
+    %more:llvm<i1> = g.fcmp [pred=$g.olt] %xn, %end
+    %f:llvm<double> = g.fsub %x, %fl
+    %ff:llvm<double> = g.fmul %f, %f
+    %fff:llvm<double> = g.fmul %ff, %f
+    %p6:llvm<double> = g.fmul %f, %7
+    %p15:llvm<double> = g.fadd %p6, %8
+    %pf:llvm<double> = g.fmul %p15, %f
+    %p10:llvm<double> = g.fadd %pf, %9
+    %fade:llvm<double> = g.fmul %fff, %p10
+    %c1:llvm<i32> = g.and %h1, %10
+    %z1:llvm<i1> = g.icmp [pred=$g.eq] %c1, %11
+    %n1:llvm<double> = g.fneg %g1
+    %s1:llvm<double> = g.select %z1, %g1, %n1
+    %f1:llvm<double> = g.fadd %f, %12
+    %a1:llvm<double> = g.fmul %s1, %f1
+    %c0:llvm<i32> = g.and %h0, %10
+    %z0:llvm<i1> = g.icmp [pred=$g.eq] %c0, %11
+    %n0:llvm<double> = g.fneg %g0
+    %s0:llvm<double> = g.select %z0, %g0, %n0
+    %a0:llvm<double> = g.fmul %s0, %f
+    %d:llvm<double> = g.fsub %a1, %a0
+    %lerp:llvm<double>, %20:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %fade, %d, %a0, %2
+    %accn:llvm<double> = g.fadd %acc, %lerp
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %19, %xn, %accn
+    > ^exit %19
+  ^exit(%21:state):
+    g.return
+    > ^abi_exit %21, %accn
+  ^abi_exit(%22:state, %23:llvm<double>):
+}
+// ```output
+// lookups:
+// 	vxorps	%xmm2, %xmm2, %xmm2
+// 	vmovsd	.Lconst.lookups.f64.8000000000000000(%rip), %xmm3
+// 	.p2align	4
+// .LBB0_1:
+// 	vroundsd	$9, %xmm0, %xmm0, %xmm4
+// 	vcvttsd2si	%xmm4, %eax
+// 	vsubsd	%xmm4, %xmm0, %xmm4
+// 	vaddsd	.Lconst.lookups.f64.3fd7ae147ae147ae(%rip), %xmm0, %xmm0
+// 	movzbl	%al, %eax
+// 	movslq	4(%rdi,%rax,4), %rcx
+// 	movslq	(%rdi,%rax,4), %rax
+// 	testb	$1, %cl
+// 	vmovsd	(%rsi,%rcx,8), %xmm5
+// 	vxorps	%xmm3, %xmm5, %xmm6
+// 	vmovq	%xmm5, %rdx
+// 	vmovq	%xmm6, %rcx
+// 	vmovsd	(%rsi,%rax,8), %xmm6
+// 	cmoveq	%rdx, %rcx
+// 	testb	$1, %al
+// 	vmovq	%rcx, %xmm5
+// 	vxorps	%xmm3, %xmm6, %xmm7
+// 	vmovq	%xmm6, %rcx
+// 	vmulsd	.Lconst.lookups.f64.4018000000000000(%rip), %xmm4, %xmm6
+// 	vmovq	%xmm7, %rax
+// 	vmulsd	%xmm4, %xmm4, %xmm7
+// 	cmoveq	%rcx, %rax
+// 	vucomisd	%xmm0, %xmm1
+// 	vmulsd	%xmm4, %xmm7, %xmm7
+// 	vaddsd	.Lconst.lookups.f64.c02e000000000000(%rip), %xmm6, %xmm6
+// 	vmulsd	%xmm4, %xmm6, %xmm6
+// 	vaddsd	.Lconst.lookups.f64.4024000000000000(%rip), %xmm6, %xmm6
+// 	vmulsd	%xmm6, %xmm7, %xmm7
+// 	vmovq	%rax, %xmm6
+// 	vmulsd	%xmm4, %xmm6, %xmm6
+// 	vaddsd	.Lconst.lookups.f64.bff0000000000000(%rip), %xmm4, %xmm4
+// 	vmulsd	%xmm4, %xmm5, %xmm5
+// 	vsubsd	%xmm6, %xmm5, %xmm5
+// 	vfmadd213sd	%xmm6, %xmm5, %xmm7
+// 	vaddsd	%xmm7, %xmm2, %xmm2
+// 	ja	.LBB0_1
+// 	vmovaps	%xmm2, %xmm0
+// 	retq
+// .section	.rodata
+// .Lconst.lookups.f64.3fd7ae147ae147ae:
+// 	.quad	4600336947366414254
+// .section	.rodata
+// .Lconst.lookups.f64.4018000000000000:
+// 	.quad	4618441417868443648
+// .section	.rodata
+// .Lconst.lookups.f64.c02e000000000000:
+// 	.quad	13848005904210853888
+// .section	.rodata
+// .Lconst.lookups.f64.4024000000000000:
+// 	.quad	4621819117588971520
+// .section	.rodata
+// .Lconst.lookups.f64.8000000000000000:
+// 	.quad	9223372036854775808
+// .section	.rodata
+// .Lconst.lookups.f64.bff0000000000000:
+// 	.quad	13830554455654793216
+// ```

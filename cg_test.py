@@ -1305,6 +1305,13 @@ def main(argv: list[str] | None = None) -> None:
         "block in loops (default: on, off when optimizing for size)",
     )
     parser.add_argument(
+        "--loop-latency-order",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="order the bodies of innermost one-block loops by earliest start "
+        "after register allocation (default: off)",
+    )
+    parser.add_argument(
         "--x86-stack-argument-homes",
         action=argparse.BooleanOptionalAction,
         default=False,
@@ -1792,6 +1799,7 @@ def main(argv: list[str] | None = None) -> None:
             select_diamonds=args.select_diamonds,
             x86_isel_am_protect=args.x86_isel_am_protect,
             x86_isel_am_latency_folds=args.x86_isel_am_latency_folds,
+            loop_latency_order=args.loop_latency_order,
             x86_stack_argument_homes=args.x86_stack_argument_homes,
             cmov_conversion=args.cmov_conversion,
             merge_blocks=args.merge_blocks,

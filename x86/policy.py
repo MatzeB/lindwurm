@@ -159,6 +159,9 @@ class X86Policy:
     widen_through_ymm: bool = False
     # Scalar loads into xmm16 to xmm31 as `vmovq` or `vmovd`.
     integer_scalar_evex_loads: bool = False
+    # Order the bodies of innermost one-block loops by earliest start after
+    # allocation (x86/loop_order.py).
+    loop_latency_order: bool = False
     # Call through a loaded pointer with the load folded in, `call *mem`;
     # off where that slows the loads and stores of stack slots around it
     # (tuning CPUs in _REGISTER_CALL_TARGET_CPUS), unless for size.

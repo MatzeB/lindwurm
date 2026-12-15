@@ -64,6 +64,7 @@ TOGGLE_OPTIONS = frozenset(
     (
         "x86-isel-am-protect",
         "x86-isel-am-latency-folds",
+        "loop-latency-order",
         "x86-stack-argument-homes",
         "carry-loop-invariants",
         "stack-coloring",

@@ -113,6 +113,7 @@ from x86.isel.wide_intrinsics import parallel_wide_intrinsics
 from x86.late_combine import x86_late_combine
 from x86.latency import instruction_latency
 from x86.loop_alignment import small_loop_size
+from x86.loop_order import x86_order_loop_bodies
 from x86.macro_fusion import X86MacroFusion
 from x86.mutate import can_commute, fold_constant_loads, make_jump
 from x86.operands import DirectCallProperties
@@ -423,6 +424,8 @@ class X86PipelineOptions:
     x86_isel_am_protect: bool = True
     x86_isel_am_latency_folds: bool = True
     x86_stack_argument_homes: bool = False
+    # None: the policy's choice for the tuning CPU.
+    loop_latency_order: bool | None = None
     cmov_conversion: bool = True
     merge_blocks: bool = True
     layout_ties: LayoutTies = LayoutTies.LADDERS
@@ -730,6 +733,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
                 x86_duplicate_jump_targets,
                 arguments=lambda state: (state.policy.tail_duplication,),
             ),
+            _mir_stage(x86_order_loop_bodies, arguments=lambda state: (state.policy,)),
             _mir_stage(x86_break_false_dependencies),
             _mir_stage(x86_zero_call_used_registers),
             _mir_stage(x86_use_evex_forms, arguments=lambda state: (state.policy,)),
@@ -752,6 +756,8 @@ def configured_policy(ctx: X86PipelineOptions, policy: X86Policy) -> X86Policy:
         policy = replace(policy, isel_am_latency_folds=False)
     if ctx.x86_stack_argument_homes:
         policy = replace(policy, stack_argument_homes=True)
+    if ctx.loop_latency_order is not None:
+        policy = replace(policy, loop_latency_order=ctx.loop_latency_order)
     if not ctx.select_diamonds:
         policy = replace(policy, select_diamonds=False)
     if not ctx.cmov_conversion:
