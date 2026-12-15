@@ -440,7 +440,7 @@ class X86PipelineOptions:
     reassociate: bool = True
     # Also swaps that keep a register busy longer, where the block's
     # pressure fits (ir_transform/reassociate.py).
-    reassociate_lengthen: bool = False
+    reassociate_lengthen: bool = True
     tls_descriptors: bool = False
     static_relocation: bool = False
     section_options: SectionOptions = field(default_factory=SectionOptions)

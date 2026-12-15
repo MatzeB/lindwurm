@@ -37,7 +37,9 @@ so it can remain in its register. The middle sum must have one reader,
 and the pair must span the complete update between two observations
 of the accumulator (including its header argument or backedge update).
 The pass leaves longer unobserved sums in their established register,
-where forming a separate partial sum can add a move or another add.
+where forming a separate partial sum can add a move or another add; the
+swaps that keep a register busy longer (below) still form one where the
+block's pressure fits and no instruction is added.
 
 ## Where it runs
 
@@ -101,6 +103,15 @@ one step per operation. A swap must shorten the outer result's depth:
   of another block counts as living on, through the whole loop. In SHA-256's
   rounds the sums of `h + Σ1(e) + Ch(e, f, g) + K[i] + W[i]` are such cases,
   and swapping them spilled more.
+  Since such swaps also shorten chains that matter, a block outside an
+  explicit recurrence first takes them too (`--reassociate-lengthen`, on by
+  default) and keeps them only where its peak pressure afterwards stays
+  within each register bank, or does not rise in a bank it exceeded
+  already; otherwise it is redone without them. CPython's `k_mul` is the
+  case: in `carry = (carry + z[i]) + a[i] * f` the product is scheduled
+  between the two sums, and adding the carry last keeps `z[i]` and the
+  carry live across the multiply but takes one sum per digit off the
+  carry's chain, as MachineCombiner does.
 - Where the schedule computes `c` between the inner and the outer operation
   (a load right in front of its reader), the inner operation moves down to
   the outer one if it writes nothing but its result. A flags write could land

@@ -1,4 +1,4 @@
-// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --reassociate-lengthen
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
 // Keep: from the second digit on, the carry is added last, after z[i] +
 // a[i] * f, though z[i] and the carry then live across the multiply.
 target triple = "x86_64-unknown-linux-gnu"

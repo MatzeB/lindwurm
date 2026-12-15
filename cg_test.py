@@ -1442,9 +1442,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--reassociate-lengthen",
         action=argparse.BooleanOptionalAction,
-        default=False,
+        default=True,
         help="also reassociate where a register stays busy longer, if the "
-        "block's register pressure still fits (default: off)",
+        "block's register pressure still fits (default: on)",
     )
     parser.add_argument(
         "--no-cmov-conversion",

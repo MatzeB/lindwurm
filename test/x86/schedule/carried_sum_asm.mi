@@ -98,9 +98,9 @@ func @unobserved_sum {
 // 	movzwl	-4(%rdi), %ecx
 // 	addl	%ecx, %eax
 // 	movzwl	-2(%rdi), %ecx
-// 	addl	%ecx, %eax
-// 	movzwl	(%rdi), %ecx
-// 	addl	%ecx, %eax
+// 	movzwl	(%rdi), %edx
+// 	addl	%ecx, %edx
+// 	addl	%edx, %eax
 // 	addq	$6, %rdi
 // 	decq	%rsi
 // 	jne	.LBB1_1

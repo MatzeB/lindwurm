@@ -1,4 +1,4 @@
-// RUN: --run-pass=ir_transform.reassociate.reassociate_scheduled
+// RUN: --run-pass=ir_transform.reassociate.reassociate_scheduled --no-reassociate-lengthen
 // Reassociation for the critical path after scheduling
 // (ir_transform/reassociate.py) in loops: the operands trade places, the
 // schedule stays.
@@ -529,7 +529,8 @@ func @two_loads scheduled {
 // ```
 // As late_inner with the counter's increment scheduled between the two
 // sums: b, which dies at the inner sum, would live across it, while m lives
-// on for the next iteration. The sum stays.
+// on for the next iteration. The sum stays (--no-reassociate-lengthen; by
+// default it is swapped, as the block's pressure fits).
 func @lengthened scheduled {
   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
     %13:state = g.arbitrary_state

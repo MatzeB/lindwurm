@@ -39,7 +39,7 @@ between the two, the inner operation moves down to the outer one if it
 writes nothing but its result: its inputs are ready earlier, only the outer
 operation reads it, and it can land inside no other value's flags.
 
-With `lengthen` (`--reassociate-lengthen`, off by default) a block outside
+With `lengthen` (`--reassociate-lengthen`, on by default) a block outside
 an accumulator chain takes the swaps that keep a register busy longer as
 well, where its peak pressure afterwards stays within the bank, or does not
 rise where it exceeded it already; else the block is reassociated without

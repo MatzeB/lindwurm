@@ -47,6 +47,39 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-15 03:45 UTC — Reassociation that keeps a register busy longer
+
+`a2393ebc4` on main `b65b6815b`, `--reassociate-lengthen` against the same
+build without it, and llc 23.1; PGO+ThinLTO, znver5, Ryzen 9 9950X, CPU 2,
+eight code positions, three runs each (window18-2026-12-14.txt). Executed
+instructions are equal in every program.
+
+| Program | Cycles, on / off | llc / off |
+| --- | ---: | ---: |
+| cpython pidigits | 0.93 | 0.92 |
+| cpython regex_dna, regex_effbot | 1.00 | 1.04, 1.01 |
+| imagecodecs jpeg-decode, jpeg-encode | 1.00 | 0.99 |
+| imagecodecs png-read, png-write | 1.00 | 1.04, 1.03 |
+
+pidigits was the largest loss to llc of the workloads codex_2's inventory
+of 2026-12-13 proposed (window17-2026-12-14.txt: jemalloc kernels-ref 0.91,
+pidigits 0.93, jpeg-encode and transcode 0.98, the others 1.00 to 1.04).
+Its cycles go to `k_mul`, whose carry loop now adds the carry last.
+
+Over every unit of default, folly, imagecodecs, zstd, cpython, jemalloc
+and the function suite (znver5), 31 functions change, -111 instructions
+and -72 stack accesses in all; no function gains a stack access. Of the
+blocks the swaps changed, 270 keep them without raising a peak, and 251
+are redone without them: 247 whose GPR pressure exceeded the bank already
+and would rise, 4 that would exceed it.
+
+OpenSSL, where swaps of SHA-256's round sums once spilled more, changes in
+8 functions: `sha256_block_data_order` has 4 more stack accesses and 2
+more instructions, `CRYPTO_ctr128_encrypt` 3 more instructions. Executed
+instructions rise by 0.5% in hash-sha256 and hmac-sha256 and by 1% in
+aes-128-ctr; cycles are equal in all three (1.00, same setup,
+window19-2026-12-14.txt).
+
 ## 2026-12-15 00:39 UTC — Loop bodies ordered by earliest start after allocation
 
 `0567ba8ad` on main `b32811ab0`, `--loop-latency-order` against the same
