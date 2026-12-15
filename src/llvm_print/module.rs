@@ -2326,49 +2326,8 @@ impl DataPrinter {
         metadata: &[MetadataId],
         first: bool,
     ) -> Result<String, IrError> {
-        // The closure.
-        let mut selected: HashSet<ValueId> = HashSet::default();
-        let mut worklist: Vec<ValueId> = roots.to_vec();
-        while let Some(global) = worklist.pop() {
-            if !selected.insert(global) {
-                continue;
-            }
-            let mut constants: Vec<crate::llvm_ir::OperandId> = Vec::new();
-            match module.value(global)?.kind {
-                ValueKind::Function(id) => {
-                    let function = module.function(id)?;
-                    if function.declaration {
-                        constants.extend(function.data().iter().map(|d| d.operand));
-                    }
-                }
-                ValueKind::Global(id) => constants.extend(module.global(id)?.initializer),
-                ValueKind::IndirectSymbol(id) => constants.push(module.indirect_symbol(id)?.target),
-                _ => {}
-            }
-            let mut seen_constants = HashSet::default();
-            while let Some(operand) = constants.pop() {
-                let Some(value) = module.operand(operand)?.value else {
-                    continue;
-                };
-                match module.value(value)? {
-                    v if matches!(
-                        v.kind,
-                        ValueKind::Function(_)
-                            | ValueKind::Global(_)
-                            | ValueKind::IndirectSymbol(_)
-                    ) =>
-                    {
-                        worklist.push(value);
-                    }
-                    v if v.kind == ValueKind::Constant && seen_constants.insert(value) => {
-                        if let Some(constant) = v.constant() {
-                            constants.extend(constant.operands().iter().copied());
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
+        let mut selected = data_closure(module, roots)?;
+        with_metadata_globals(module, &mut selected, metadata, first)?;
         let global_of = |item: &ModuleItem| -> Option<ValueId> {
             match *item {
                 ModuleItem::Function(id) => module.function(id).ok().map(|f| f.value),
@@ -2544,6 +2503,139 @@ impl DataPrinter {
         self.naming[usize::from(bodies)] = Some((key, context.into_state()));
         text
     }
+}
+
+/// The globals `roots` reach through their data (Python's `data_closure`): initializers, alias
+/// targets, a declaration's personality, prefix and prologue.
+fn data_closure(module: &Module, roots: &[ValueId]) -> Result<HashSet<ValueId>, IrError> {
+    let mut selected: HashSet<ValueId> = HashSet::default();
+    let mut worklist: Vec<ValueId> = roots.to_vec();
+    while let Some(global) = worklist.pop() {
+        if !selected.insert(global) {
+            continue;
+        }
+        let mut constants: Vec<crate::llvm_ir::OperandId> = Vec::new();
+        match module.value(global)?.kind {
+            ValueKind::Function(id) => {
+                let function = module.function(id)?;
+                if function.declaration {
+                    constants.extend(function.data().iter().map(|d| d.operand));
+                }
+            }
+            ValueKind::Global(id) => constants.extend(module.global(id)?.initializer),
+            ValueKind::IndirectSymbol(id) => constants.push(module.indirect_symbol(id)?.target),
+            _ => {}
+        }
+        let mut seen_constants = HashSet::default();
+        while let Some(operand) = constants.pop() {
+            let Some(value) = module.operand(operand)?.value else {
+                continue;
+            };
+            match module.value(value)? {
+                v if matches!(
+                    v.kind,
+                    ValueKind::Function(_) | ValueKind::Global(_) | ValueKind::IndirectSymbol(_)
+                ) =>
+                {
+                    worklist.push(value);
+                }
+                v if v.kind == ValueKind::Constant && seen_constants.insert(value) => {
+                    if let Some(constant) = v.constant() {
+                        constants.extend(constant.operands().iter().copied());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(selected)
+}
+
+/// Adds to `selected` the globals that the debug metadata of a part names, such as a template
+/// parameter's `ptr @x`, with what their data needs: the metadata is printed with them, and
+/// reading it back needs them (Python's `_with_metadata_globals`).
+fn with_metadata_globals(
+    module: &Module,
+    selected: &mut HashSet<ValueId>,
+    metadata: &[MetadataId],
+    first: bool,
+) -> Result<(), IrError> {
+    let mut roots: Vec<MetadataId> = metadata.to_vec();
+    if first {
+        for item in module.items() {
+            if let ModuleItem::NamedMetadata(index) = item {
+                let named = module.named_metadata(*index)?;
+                if named.name == "llvm.dbg.cu".into() {
+                    roots.extend(named.operands.iter().copied());
+                }
+            }
+        }
+    }
+    let mut attached: HashSet<ValueId> = HashSet::default();
+    let mut seen: HashSet<MetadataId> = HashSet::default();
+    loop {
+        let fresh: Vec<ValueId> = selected.difference(&attached).copied().collect();
+        for value in fresh {
+            attached.insert(value);
+            if let ValueKind::Global(id) = module.value(value)?.kind {
+                roots.extend(
+                    module
+                        .global(id)?
+                        .metadata()
+                        .iter()
+                        .filter(|a| a.kind.as_bytes() == b"dbg")
+                        .map(|a| a.node),
+                );
+            }
+        }
+        let named = metadata_globals(module, std::mem::take(&mut roots), &mut seen)?;
+        let added: Vec<ValueId> = data_closure(module, &named)?
+            .into_iter()
+            .filter(|v| !selected.contains(v))
+            .collect();
+        if added.is_empty() {
+            return Ok(());
+        }
+        selected.extend(added);
+    }
+}
+
+/// The globals that `roots` and the nodes they reach name as values, not looking into `seen`
+/// again (Python's `_metadata_globals`).
+fn metadata_globals(
+    module: &Module,
+    roots: Vec<MetadataId>,
+    seen: &mut HashSet<MetadataId>,
+) -> Result<Vec<ValueId>, IrError> {
+    let mut found = Vec::new();
+    let mut pending = roots;
+    while let Some(node) = pending.pop() {
+        if !seen.insert(node) {
+            continue;
+        }
+        let Some(body) = &module.metadata_node(node)?.data else {
+            continue;
+        };
+        for value in body.values() {
+            match *value {
+                MetadataValue::Node(inner) => pending.push(inner),
+                MetadataValue::TypedValue { operand, .. } => {
+                    if let Some(value) = module.operand(operand)?.value
+                        && matches!(
+                            module.value(value)?.kind,
+                            ValueKind::Function(_)
+                                | ValueKind::Global(_)
+                                | ValueKind::IndirectSymbol(_)
+                        )
+                    {
+                        found.push(value);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// The numbered nodes that `roots` reach, by number (Python's `_reached_nodes`).
