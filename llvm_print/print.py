@@ -1636,6 +1636,58 @@ def data_closure(roots: Iterable[GlobalValue]) -> set[GlobalValue]:
     return result
 
 
+def _with_metadata_globals(
+    module: Module,
+    globals_: Collection[GlobalValue],
+    metadata: Collection[MDNode],
+    first: bool,
+) -> Collection[GlobalValue]:
+    """`globals_` and the globals that the debug metadata of a part names,
+    such as a template parameter's `ptr @x`, with what their data needs:
+    the metadata is printed with them, and reading it back needs them."""
+    roots: list[Metadata | None] = list(metadata)
+    if first:
+        for named in module.named_metadata:
+            if named.name == "llvm.dbg.cu":
+                roots.extend(named.operands)
+    result = set(globals_)
+    attached: set[GlobalValue] = set()
+    seen: set[Metadata] = set()
+    while True:
+        for global_value in result - attached:
+            attached.add(global_value)
+            if isinstance(global_value, GlobalVariable):
+                roots.extend(n for kind, n in global_value.metadata if kind == "dbg")
+        named = _metadata_globals(roots, seen)
+        roots.clear()
+        added = data_closure(named) - result
+        if not added:
+            return result
+        result |= added
+
+
+def _metadata_globals(
+    roots: Iterable[Metadata | None], seen: set[Metadata]
+) -> list[GlobalValue]:
+    """The globals that `roots` and what they reach name as values, not
+    looking into `seen` again."""
+    found: list[GlobalValue] = []
+    worklist = list(roots)
+    while worklist:
+        metadata = worklist.pop()
+        if metadata is None or metadata in seen:
+            continue
+        seen.add(metadata)
+        if isinstance(metadata, ValueAsMetadata):
+            if isinstance(metadata.value, GlobalValue):
+                found.append(metadata.value)
+        elif isinstance(metadata, MDTuple):
+            worklist.extend(metadata.operands)
+        elif isinstance(metadata, MDSpecializedNode):
+            worklist.extend(field for _, field in metadata.fields)
+    return found
+
+
 def _reached_nodes(roots: Iterable[Metadata | None]) -> list[MDNode]:
     """The numbered nodes that `roots` reach, by number."""
     nodes: dict[MDNode, None] = {}
@@ -1697,6 +1749,9 @@ class DataPrinter:
         for struct_type in module.struct_types:
             if struct_type.name is None:
                 ctx.type_numbers[struct_type] = len(ctx.type_numbers)
+        globals_ = _with_metadata_globals(
+            module, globals_, metadata, first=not self.started
+        )
         selected = [
             g for g in module.globals if g in globals_ and g not in self.printed
         ]
