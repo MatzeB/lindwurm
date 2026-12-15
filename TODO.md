@@ -1414,6 +1414,31 @@ of the cycles. The test whether an order can help is FP operations per
 cycle well below the pipe limit (perlin: 2.1), not the scheduler stall
 alone. Apply it when a loop of that shape that is latency bound turns up.
 
+## Constants rebuilt on a loop's back edge
+
+In the fbgemm SpMDM fp16 kernel for 508 columns all 32 vector registers
+are taken in the hot loop, 25 of them by loop-invariant constants. Three
+values that need a register of xmm0 to xmm15 (VEX-only `vpblendvb`) find
+all sixteen low ones holding constants; `_evict_register()` evicts the
+cheapest, `_spill_value()` drops them as rematerializable, the header keeps
+them as arguments, and `reconcile_edge()` rebuilds a zero and two
+broadcasts in the back-edge block in every iteration. More than 32 values
+are live, so some value is rebuilt whatever the assignment; llc keeps 23
+constants there and folds none of the broadcasts.
+
+A proposal (claude_2's, not tried): a rematerializable value live through a
+loop whose every reader in the loop has a memory form enters the header
+without a register, and each reader folds the pool load (broadcasts become
+`{1toN}` through `shrink_vector_constant_reads()`), as `_slot_serves_loop()`
+does for spilled values with a filled slot. `_fold_allocated_constants()`
+only folds a value with one reader in its own block. Counted on znver5
+after allocation (default, folly, imagecodecs, zstd): of about 8800 such
+rebuilds only about one in ten has every reader foldable, three quarters of
+them in the synthetic Adobe-C++ tests; fp16_508 would lose 2 of 84
+instructions per iteration (its zero sits where no memory form reads it).
+Not worth allocator work alone; reconsider together with embedded
+broadcasts.
+
 ## Pressure search: what is left
 
 From the review of 2026-11-10 and the ledger after it (benchmark log,
