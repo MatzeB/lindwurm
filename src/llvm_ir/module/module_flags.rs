@@ -93,6 +93,20 @@ impl Module {
         Ok(flags)
     }
 
+    /// The first key that two entries other than Require ones share, which makes the module
+    /// invalid, as in LLVM (a `CG Profile` flag from a second run of its pass, for example).
+    pub fn duplicate_module_flag(&self) -> Option<Vec<u8>> {
+        let root = self.named_metadata_id("llvm.module.flags")?;
+        let mut keys = HashSet::default();
+        for &node in &self.named_metadata(root).ok()?.operands {
+            let flag = self.read_module_flag(node).ok()?;
+            if flag.behavior != ModuleFlagBehavior::Require && !keys.insert(flag.key.clone()) {
+                return Some(flag.key);
+            }
+        }
+        None
+    }
+
     /// The first matching entry, including Require entries, as in LLVM's lookup.
     pub fn module_flag(&self, key: &[u8]) -> Result<Option<ModuleFlag>, IrError> {
         Ok(self

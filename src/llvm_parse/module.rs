@@ -2565,7 +2565,19 @@ fn finish_module(
             .bind_type_names()
             .map_err(|err| error(1, format!("{err:?}")))?;
         graph.defer_instruction_metadata_contracts(false);
-        graph.verify().map_err(|err| error(1, format!("{err:?}")))?;
+        graph.verify().map_err(|err| {
+            match graph.duplicate_module_flag() {
+                // LLVM's verifier message, with the key.
+                Some(key) if err == crate::llvm_ir::IrError::InvalidModuleFlag => error(
+                    1,
+                    format!(
+                        "module flag identifiers must be unique (or of 'require' type): !\"{}\"",
+                        String::from_utf8_lossy(&key)
+                    ),
+                ),
+                _ => error(1, format!("{err:?}")),
+            }
+        })?;
     } else {
         graph
             .bind_known_type_names()

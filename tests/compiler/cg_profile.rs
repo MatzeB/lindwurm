@@ -43,3 +43,34 @@ fn call_graph_profile_directives() {
         ]
     );
 }
+
+/// LLVM's pass adds another `CG Profile` flag each time it runs, so a module optimized twice has
+/// two; it is invalid, and the message says which flag repeats, as LLVM's verifier does.
+#[test]
+fn a_repeated_flag_is_named() {
+    let input = r#"target triple = "x86_64-unknown-linux-gnu"
+define void @hot_b() { ret void }
+define void @hot_a() { call void @hot_b() ret void }
+!llvm.module.flags = !{!0, !3}
+!0 = !{i32 5, !"CG Profile", !1}
+!1 = distinct !{!2}
+!2 = !{ptr @hot_a, ptr @hot_b, i64 100}
+!3 = !{i32 5, !"CG Profile", !4}
+!4 = distinct !{!2}
+"#;
+    let path = std::env::temp_dir().join(format!("cg_profile_twice_{}.ll", std::process::id()));
+    std::fs::write(&path, input).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_cg_test"))
+        .arg(&path)
+        .output()
+        .unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert!(!output.status.success());
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        message.contains(
+            "module flag identifiers must be unique (or of 'require' type): !\"CG Profile\""
+        ),
+        "{message}"
+    );
+}
