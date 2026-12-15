@@ -47,6 +47,57 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-15 12:06 UTC — Wide compares, scaled fields and page bases
+
+Three changes found on jemalloc's kernels-ref: `54dddfdde` compares wide
+integers with `cmp` and `sbb` and reads one condition, `9c157d995` folds a
+scaled field into one shift and mask on AMD CPUs too, `b69630965` rounds
+values and loaded pointers down with one `and`.
+
+Cycles and instructions to main `0eea6d86a`, PGO+ThinLTO, znver5, Ryzen 9
+9950X, CPU 2, five runs at one code position (window20-2026-12-15). "Homes"
+is `--x86-stack-argument-homes` with the loop guard of `claude_2_home_loops`
+on the same main; it stays off (TODO.md, "Stack-passed parameters").
+
+| Program | All three: cycles | instructions | Homes: cycles | instructions |
+| --- | ---: | ---: | ---: | ---: |
+| jemalloc kernels-ref | 0.967 | 0.957 | 0.995 | 1.004 |
+| jemalloc kernels-train | 0.966 | 0.961 | 0.992 | 1.000 |
+| jemalloc replay-sqlite-ref | 0.976 | 0.981 | 1.003 | 1.000 |
+| gobmk train.nicklas2 | 1.008 | 1.000 | 0.996 | 0.998 |
+| zlib inflate | 0.999 | 1.000 | 0.999 | 1.000 |
+| cpython json_dumps | 0.988 | 0.998 | 1.007 | 0.999 |
+
+gobmk shows what one position leaves open: of its functions only `gg_sort`
+differs from main's, which this input never runs, and no other symbol
+moves.
+
+Executed instructions against `6482a60c3`, whose code equals that of the
+branches' base, over the 238 workloads of default, folly, imagecodecs,
+zstd, openssl, cpython, zlib, bzip2, xz, jemalloc and four SPEC programs. A
+workload counts from 0.05% on; the wide compare and the two rules are
+measured apart:
+
+| CPU, mode | Wide compare: worse / better | Rules: worse / better |
+| --- | ---: | ---: |
+| znver5, PGO+ThinLTO | 0 / 9 | 1 / 13 |
+| znver5, plain | 0 / 8 | 0 / 16 |
+| znver4, PGO+ThinLTO | 0 / 9 | 0 / 15 |
+| skylake-avx512, PGO+ThinLTO | 0 / 9 | 1 / 7 |
+
+The wide compare gains in jemalloc only: 1.3% to 2.0% in the kernels on Zen,
+up to 0.34% in the replays. The rules save 1.7% to 4.3% in the kernels and
+1.2% to 1.9% in the replays on Zen, less on skylake-avx512, where the scaled
+fields folded before. Besides jemalloc, folly's checksum gains 0.1%, and
+plain zlib inflate makes 6% fewer stack accesses.
+
+Neither loss is one of code. cpython pickle (+0.35%, znver5) has the same
+`_pickle` assembly in both builds; its memo table hashes addresses. jemalloc
+kernels-ref (+0.30%, skylake-avx512) frees by the clock: with
+`dirty_decay_ms:-1,muzzy_decay_ms:-1` and without address randomization it
+executes 2.0% fewer instructions. The kernels' other counts above move with
+the clock in the same way.
+
 ## 2026-12-15 03:45 UTC — Reassociation that keeps a register busy longer
 
 `a2393ebc4` on main `b65b6815b`, `--reassociate-lengthen` against the same
