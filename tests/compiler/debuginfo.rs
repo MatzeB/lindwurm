@@ -541,3 +541,107 @@ fn verifier_finds_relocations_in_dwo_sections() {
         "{dump}"
     );
 }
+
+/// The dump of a fixture's DWARF, its lines without indentation; None without an assembler.
+fn fixture_dump(name: &str, split: bool) -> Option<String> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(format!("{name}.ll"));
+    let selection = Selection {
+        split_dwarf_file: split.then(|| "out.dwo".into()),
+        ..Selection::default()
+    };
+    let assembly = assemble(selection, &std::fs::read_to_string(path).unwrap());
+    let dump = dump(&assembly, &format!("{name}-{split}"))?;
+    let lines: Vec<&str> = dump.lines().map(str::trim).collect();
+    Some(lines.join("\n") + "\n")
+}
+
+/// Template parameters and their values, as llc writes them (clang's output for enumerations of
+/// several underlying types, 128-bit integers, floating point, addresses, null pointers and
+/// nested packs).
+#[test]
+fn template_parameters_have_their_values() {
+    for split in [false, true] {
+        let Some(dump) = fixture_dump("debug_template_values", split) else {
+            return;
+        };
+        for (ty, value) in [
+            ("DW_TAG_enumeration_type \"U8\"", "200"),
+            ("DW_TAG_enumeration_type \"I8\"", "-56"),
+            ("DW_TAG_enumeration_type \"U64\"", "18446744073709551615"),
+            ("DW_TAG_enumeration_type \"UT\"", "255"),
+            (
+                "DW_TAG_base_type \"__int128\"",
+                "<00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 80>",
+            ),
+            (
+                "DW_TAG_base_type \"unsigned __int128\"",
+                "<ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff>",
+            ),
+            ("DW_TAG_base_type \"long\"", "-9223372036854775808"),
+            ("DW_TAG_base_type \"bool\"", "1"),
+            ("DW_TAG_base_type \"double\"", "13832806255468478464"),
+            (
+                "DW_TAG_base_type \"long double\"",
+                "<00 00 00 00 00 00 00 80 ff bf>",
+            ),
+        ] {
+            let found = dump.split("DW_TAG_template_value_parameter\n").any(|die| {
+                die.starts_with(&format!("DW_AT_type -> {ty}\n"))
+                    && die.contains(&format!("\nDW_AT_const_value {value}\n"))
+            });
+            assert!(found, "{ty} {value} (split: {split})\n{dump}");
+        }
+        for tag in [
+            "DW_TAG_GNU_template_parameter_pack\nDW_AT_name \"A\"\n\
+             DW_TAG_template_type_parameter\nDW_AT_type -> DW_TAG_base_type \"int\"\n",
+            "DW_TAG_GNU_template_template_param\nDW_AT_GNU_template_name \"Pk\"\n",
+        ] {
+            assert!(dump.contains(tag), "{tag} (split: {split})\n{dump}");
+        }
+    }
+}
+
+/// Virtual bases, anonymous members, typedefs and constants of classes, and a function's template
+/// parameters after its formal ones, as llc writes them.
+#[test]
+fn class_members_are_complete() {
+    for split in [false, true] {
+        let Some(dump) = fixture_dump("debug_class_members", split) else {
+            return;
+        };
+        for part in [
+            "DW_TAG_inheritance\nDW_AT_type -> DW_TAG_structure_type \"VB\"\n\
+             DW_AT_data_member_location (DW_OP_dup, DW_OP_deref, DW_OP_constu 24, DW_OP_minus, \
+             DW_OP_deref, DW_OP_plus)\nDW_AT_virtuality DW_VIRTUALITY_virtual\n",
+            "DW_TAG_union_type\nDW_AT_export_symbols true\n",
+            "DW_AT_name \"pub_t\"\nDW_AT_accessibility DW_ACCESS_public\n",
+            "DW_AT_name \"prot_t\"\nDW_AT_accessibility DW_ACCESS_protected\n",
+        ] {
+            assert!(dump.contains(part), "{part} (split: {split})\n{dump}");
+        }
+        for (name, value) in [
+            ("i", "4"),
+            ("uc", "200"),
+            ("sc", "-56"),
+            ("b", "1"),
+            ("d", "13832806255468478464"),
+            ("e", "200"),
+            ("ul", "18446744073709551615"),
+        ] {
+            let found = dump.split("\nDW_TAG_").any(|die| {
+                die.contains(&format!("\nDW_AT_name \"{name}\"\n"))
+                    && die.contains(&format!("\nDW_AT_const_value {value}"))
+            });
+            assert!(found, "{name} {value} (split: {split})\n{dump}");
+        }
+        let function = dump
+            .split("DW_TAG_subprogram\n")
+            .find(|die| die.contains("DW_AT_name \"tf<int, 3, long, char>\""))
+            .expect("the function template's instance");
+        let last_formal = function.rfind("DW_TAG_formal_parameter\n").unwrap();
+        let first_template = function.find("DW_TAG_template_type_parameter\n").unwrap();
+        assert!(last_formal < first_template, "{function}");
+    }
+}

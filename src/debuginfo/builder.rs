@@ -13,7 +13,8 @@ use super::module::FileTable;
 use super::target::DebugTarget;
 use crate::hash::HashMap;
 use crate::llvm_ir::{
-    DebugNodeKind as K, GlobalId, IntegerValue, MetadataId, MetadataValue, Module,
+    Constant, DebugNodeKind as K, GlobalId, IntegerValue, MetadataId, MetadataValue, Module,
+    OperandId, Type, TypeRef, ValueKind,
 };
 use std::cell::RefCell;
 
@@ -92,6 +93,8 @@ fn tag_of(module: &Module, node: MetadataId) -> Option<u32> {
             Some(K::BasicType) => Some(TAG.get("base_type")),
             Some(K::StringType) => Some(TAG.get("string_type")),
             Some(K::SubroutineType) => Some(TAG.get("subroutine_type")),
+            Some(K::TemplateTypeParameter) => Some(TAG.get("template_type_parameter")),
+            Some(K::TemplateValueParameter) => Some(TAG.get("template_value_parameter")),
             _ => None,
         },
         Some(word) => TAG.number(&word),
@@ -223,8 +226,12 @@ impl<'m, 't> UnitBuilder<'m, 't> {
             };
             let view = self.di(id);
             match view.kind {
+                Some(K::StringType) => return true,
                 Some(K::CompositeType) => {
-                    return tag_of(self.module, id) != Some(TAG.get("enumeration_type"));
+                    if tag_of(self.module, id) != Some(TAG.get("enumeration_type")) {
+                        return true;
+                    }
+                    node = view.node("baseType");
                 }
                 Some(K::DerivedType) => {
                     if tag_of(self.module, id)
@@ -358,8 +365,12 @@ impl<'m, 't> UnitBuilder<'m, 't> {
         if tag == TAG.get("ptr_to_member_type") {
             self.type_attribute(die, view.node("extraData"), "containing_type");
         }
+        self.access(die, node);
         if !view.has_word("flags", "DIFlagFwdDecl") {
             self.source_line(die, node);
+        }
+        if tag == TAG.get("template_alias") {
+            self.template_parameters(die, view.nodes("extraData"));
         }
     }
 
@@ -513,8 +524,14 @@ impl<'m, 't> UnitBuilder<'m, 't> {
         .iter()
         .any(|name| TAG.get(name) == tag)
         {
+            if tag != TAG.get("interface_type") {
+                self.template_parameters(die, view.nodes("templateParams"));
+            }
             for element in view.nodes("elements") {
                 self.element(die, element);
+            }
+            if flag("DIFlagExportSymbols") {
+                self.add(die, "export_symbols", Value::Flag);
             }
             if let Some(holder) = view.node("vtableHolder") {
                 self.type_attribute(die, Some(holder), "containing_type");
@@ -594,7 +611,16 @@ impl<'m, 't> UnitBuilder<'m, 't> {
         self.type_attribute(die, view.node("baseType"), "type");
         self.source_line(die, node);
         let offset = view.integer("offset");
-        if view.has_word("flags", "DIFlagBitField") {
+        if tag == TAG.get("inheritance") && view.has_word("flags", "DIFlagVirtual") {
+            // A virtual base is at no fixed offset: `offset` is where the vtable has it, before
+            // the address point. BaseAddr = ObAddr + *((*ObAddr) - Offset)
+            let operation = |name: &str| OP.get(name) as u8;
+            let mut bytes = vec![operation("dup"), operation("deref"), operation("constu")];
+            bytes.extend(uleb128(offset as u64 as u128));
+            bytes.extend([operation("minus"), operation("deref"), operation("plus")]);
+            let location = Value::Expression(vec![Part::Bytes(bytes)]);
+            self.add(die, "data_member_location", location);
+        } else if view.has_word("flags", "DIFlagBitField") {
             self.add(die, "bit_size", Value::constant(view.integer("size")));
             self.add(die, "data_bit_offset", Value::constant(offset));
         } else {
@@ -635,8 +661,10 @@ impl<'m, 't> UnitBuilder<'m, 't> {
         if view.has_word("flags", "DIFlagArtificial") {
             self.add(die, "artificial", Value::Flag);
         }
-        if let Some(constant) = view.plain_integer("extraData") {
-            self.add(die, "const_value", Value::constant_form(constant, "sdata"));
+        if let Some(&MetadataValue::TypedValue { ty, operand }) = view.field("extraData")
+            && let Some(constant) = self.constant(ty, operand, view.node("baseType"))
+        {
+            self.add(die, "const_value", constant);
         }
         let align = view.integer("align") >> 3;
         if align != 0 {
@@ -704,6 +732,9 @@ impl<'m, 't> UnitBuilder<'m, 't> {
             if view.integer("line") != declaration_view.integer("line") {
                 self.add(die, "decl_line", Value::constant(view.integer("line")));
             }
+        }
+        if !view.has_word("spFlags", "DISPFlagDefinition") {
+            self.function_template_parameters(die, node);
         }
         let linkage = view.string("linkageName");
         if !linkage.is_empty() && linkage != declaration_linkage {
@@ -841,6 +872,7 @@ impl<'m, 't> UnitBuilder<'m, 't> {
         ));
         self.subprogram_attributes(die, node);
         if self.minimal {
+            self.function_template_parameters(die, node);
             return;
         }
         // A parameter optimized out has no record left, but stays in retainedNodes, from
@@ -878,6 +910,7 @@ impl<'m, 't> UnitBuilder<'m, 't> {
         if types.len() > 1 && types.last() == Some(&MetadataValue::Null) {
             self.tree.child(die, TAG.get("unspecified_parameters"));
         }
+        self.function_template_parameters(die, node);
         // Types declared in the function: retainedNodes keeps them, and their scope puts their
         // DIEs under the subprogram's, as llc does.
         for retained in self.di(node).nodes("retainedNodes") {
@@ -908,6 +941,117 @@ impl<'m, 't> UnitBuilder<'m, 't> {
         self.type_attribute(die, view.node("type"), "type");
         if view.has_word("flags", "DIFlagArtificial") {
             self.add(die, "artificial", Value::Flag);
+        }
+    }
+
+    // ------------------------------------------------------------ templates
+
+    /// The template parameters of the subprogram `node`. llc gives a definition the attributes of
+    /// its subprogram after its code, and so these after its parameters.
+    fn function_template_parameters(&mut self, die: DieId, node: MetadataId) {
+        let view = self.di(node);
+        if !self.minimal || view.has_word("flags", "DIFlagNameIsSimplified") {
+            self.template_parameters(die, view.nodes("templateParams"));
+        }
+    }
+
+    /// llc's addTemplateParams(): a DIE for each template parameter, under `die`.
+    fn template_parameters(&mut self, die: DieId, parameters: Vec<MetadataId>) {
+        for parameter in parameters {
+            let view = self.di(parameter);
+            if !view.is(K::TemplateTypeParameter) && !view.is(K::TemplateValueParameter) {
+                continue;
+            }
+            let Some(tag) = tag_of(self.module, parameter) else {
+                continue;
+            };
+            let child = self.tree.child(die, tag);
+            if view.is(K::TemplateTypeParameter) || tag == TAG.get("template_value_parameter") {
+                self.type_attribute(child, view.node("type"), "type");
+            }
+            self.string(child, "name", view.string("name"));
+            if view.boolean("defaulted") {
+                self.add(child, "default_value", Value::Flag);
+            }
+            if view.is(K::TemplateValueParameter) {
+                self.template_value(child, tag, parameter);
+            }
+        }
+    }
+
+    /// The `DW_AT_const_value` of the integer or floating-point constant `operand`, a value of the
+    /// debug type `node`; None for anything else.
+    fn constant(&self, ty: TypeRef, operand: OperandId, node: Option<MetadataId>) -> Option<Value> {
+        let value = self.module.operand(operand).ok()?.value?;
+        let ty = self.module.ty(ty);
+        Some(match self.module.value(value).ok()?.constant()? {
+            Constant::Integer(number) => {
+                let Type::Integer(bits) = *ty else {
+                    return None;
+                };
+                constant_value(&number.to_bigint(), self.unsigned(node), bits)
+            }
+            &Constant::Bool(flag) => {
+                constant_value(&i32::from(flag).into(), self.unsigned(node), 1)
+            }
+            // llc writes the bits of a floating-point constant as an unsigned integer.
+            &Constant::Floating(pattern) => {
+                let bits = match ty {
+                    Type::Half | Type::BFloat => 16,
+                    Type::Float => 32,
+                    Type::Double => 64,
+                    Type::X86Fp80 => 80,
+                    _ => 128,
+                };
+                constant_value(&pattern.into(), true, bits)
+            }
+            _ => return None,
+        })
+    }
+
+    /// The value of a template value parameter, as llc's constructTemplateValueParameterDIE():
+    /// a constant, the address of a global, a template's name or the parameters of a pack.
+    fn template_value(&mut self, die: DieId, tag: u32, parameter: MetadataId) {
+        let view = self.di(parameter);
+        match view.field("value") {
+            Some(&MetadataValue::TypedValue { ty, operand }) => {
+                let module = self.module;
+                let Some(value) = module.operand(operand).ok().and_then(|o| o.value) else {
+                    return;
+                };
+                let Ok(data) = module.value(value) else {
+                    return;
+                };
+                if let Some(constant) = self.constant(ty, operand, view.node("type")) {
+                    self.add(die, "const_value", constant);
+                    return;
+                }
+                if !matches!(
+                    data.kind,
+                    ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_)
+                ) {
+                    return;
+                }
+                let name = module.name(value).ok().flatten().unwrap_or_default();
+                let symbol = self.target.symbol(name);
+                let stack_value = Part::Bytes(vec![OP.get("stack_value") as u8]);
+                self.add(
+                    die,
+                    "location",
+                    Value::Expression(vec![Part::AddressOperation(symbol), stack_value]),
+                );
+            }
+            Some(MetadataValue::String(name)) if tag == TAG.get("GNU_template_template_param") => {
+                self.add(die, "GNU_template_name", Value::String(name.to_vec()));
+            }
+            Some(&MetadataValue::Node(pack)) if tag == TAG.get("GNU_template_parameter_pack") => {
+                let parameters = super::metadata::tuple_operands(self.module, pack)
+                    .iter()
+                    .filter_map(node_value)
+                    .collect();
+                self.template_parameters(die, parameters);
+            }
+            _ => {}
         }
     }
 
@@ -948,6 +1092,7 @@ impl<'m, 't> UnitBuilder<'m, 't> {
         if align != 0 {
             self.add(die, "alignment", Value::constant_form(align, "udata"));
         }
+        self.template_parameters(die, view.nodes("templateParams"));
         self.global_location(die, locations);
         let linkage = view.string("linkageName");
         if !linkage.is_empty() {
@@ -1012,6 +1157,24 @@ impl<'m, 't> UnitBuilder<'m, 't> {
 /// The signed 64-bit number with the bits of `value`.
 fn signed64(value: i128) -> i128 {
     i128::from(value as i64)
+}
+
+/// A constant of `bits` bits, any extension of which is `number`, as llc's addConstantValue():
+/// a number up to 64 bits, else a block of the constant's bytes. (llc drops the bits of an
+/// incomplete last byte, of a `_BitInt(100)`.)
+fn constant_value(number: &num_bigint::BigInt, unsigned: bool, bits: u32) -> Value {
+    let modulus = num_bigint::BigInt::from(1) << bits;
+    let mut number = ((number % &modulus) + &modulus) % &modulus;
+    if bits > 64 {
+        let (_, mut bytes) = number.to_bytes_le();
+        bytes.resize(bits.div_ceil(8) as usize, 0);
+        return Value::Block(bytes);
+    }
+    if !unsigned && number.bit(u64::from(bits) - 1) {
+        number -= modulus;
+    }
+    let number = num_traits::ToPrimitive::to_i128(&number).expect("at most 64 bits");
+    Value::constant_form(number, if unsigned { "udata" } else { "sdata" })
 }
 
 /// `value` of an enumeration type of `bits` bits. All enumerators of a type wider than 64 bits

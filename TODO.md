@@ -5,14 +5,14 @@
 The pinned revision is the submodule's (`git submodule status`); how the pin moves and what is checked is in
 [AGENTS.md](AGENTS.md).
 
-At the pin: every `.mi` test with a RUN line passes `target/debug/cg_test --check`; the
+At the pin: every `.mi` test with a RUN line but one (below) passes `target/debug/cg_test --check`; the
 whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on all compared test
-inputs (1075; 13 skipped, mostly inputs Python or real LLVM rejects). With Clang's forwarded backend switches
+inputs but one (1076; 13 skipped, mostly inputs Python or real LLVM rejects). With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-Corpus, with debug verification on: all 1000 files of seed 7044 are exact at `81619219`, as were the samples at
+Corpus, with debug verification on: all 1000 files of seed 7045 are exact at `ed31ccf1`, as were the samples at
 the pins before it. The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
 the files over the time limit were compared with `--python-timeout 3600`.
@@ -21,7 +21,9 @@ The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 
 ## Known assembly differences
 
-None at the pin.
+The DWARF of C++ types is ahead of Python, by the user's request, until Python ports it (TODO_PYTHON.md):
+`test/debuginfo/cxx_dwarf4.ll` and its `cxx_dwarf4_asm.mi` differ by the template parameters of the two
+function template instances; their code is the same.
 
 ## Differences in the MIR dumps
 

@@ -3,6 +3,26 @@
 Things the Rust port needed that belong in `~/dev/llparse` and should go to the Python agent. An entry
 is removed once Python's fix is ported.
 
+## DWARF of C++ types (Rust ahead)
+
+For HHVM, which reads the types as reflection, Rust writes before Python (requested by the user,
+`src/debuginfo/builder.rs`, tests `template_parameters_have_their_values` and
+`class_members_are_complete`), as llc does:
+
+- [ ] Template parameters of composite types, template aliases and subprograms (also packs,
+  template template parameters, addresses of globals and functions as values); in function
+  definitions after the formal parameters, in declarations before them; with
+  `-gsimple-template-names` only where the name is simplified.
+- [ ] Constant values: unsigned when the type is unsigned, including enumerations through their base
+  type; more than 64 bits as a block of their bytes (16 for `__int128`); floating point as its bits.
+  The same for static member constants (`extraData` a typed constant: integer, bool, floating point).
+- [ ] The location of a virtual base as `DW_OP_dup, deref, constu OFFSET, minus, deref, plus`.
+- [ ] `DW_AT_accessibility` on typedefs in classes, `DW_AT_export_symbols` on anonymous unions and
+  structures.
+
+Once Python has them, `test/debuginfo/cxx_dwarf4_asm.mi` and the comparison of `cxx_dwarf4.ll` agree
+again (TODO.md).
+
 ## Assembly trimming (`--asm=body`)
 
 `cg_test.py` drops the framing lines (`.text`, `.globl`, `.p2align`, `.type`, `.size`,
