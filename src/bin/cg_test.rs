@@ -254,6 +254,9 @@ fn parse_arguments(
     if explicit_policy.stack_argument_homes.is_some() {
         options.selection.policy.stack_argument_homes = explicit_policy.stack_argument_homes;
     }
+    if explicit_policy.loop_latency_order.is_some() {
+        options.selection.policy.loop_latency_order = explicit_policy.loop_latency_order;
+    }
     if explicit_policy.isel_am_protect.is_some() {
         options.selection.policy.isel_am_protect = explicit_policy.isel_am_protect;
     }

@@ -68,6 +68,9 @@ pub struct X86Policy {
     /// Scalar loads into xmm16 to xmm31 as `vmovq` or `vmovd` (tuning CPUs in
     /// [`SLOW_SCALAR_EVEX_LOAD_CPUS`]).
     pub integer_scalar_evex_loads: bool,
+    /// Order the bodies of innermost one-block loops by earliest start after allocation
+    /// (`x86/loop_order.rs`).
+    pub loop_latency_order: bool,
     /// A 64-bit divide of operands not known to fit 32 bits tests at run time whether they do and
     /// divides with DIV32 then (`select/divrem.rs`), as LLVM's BypassSlowDivision does on CPUs
     /// with TuningSlowDivide64, unless the function is optimized for size.
@@ -247,6 +250,8 @@ pub struct PolicyOverrides {
     pub isel_am_latency_folds: Option<bool>,
     /// `--x86-stack-argument-homes` / `--no-x86-stack-argument-homes` (default off).
     pub stack_argument_homes: Option<bool>,
+    /// `--loop-latency-order` / `--no-loop-latency-order` (default off).
+    pub loop_latency_order: Option<bool>,
     /// `--no-flag-reuse`: Some(false) compares against zero with `test` always.
     pub reuse_flags: Option<bool>,
     /// `--disambiguation`: the memory queries' proofs.
@@ -310,6 +315,9 @@ impl PolicyOverrides {
         }
         if let Some(on) = self.stack_argument_homes {
             policy.stack_argument_homes = on;
+        }
+        if let Some(on) = self.loop_latency_order {
+            policy.loop_latency_order = on;
         }
         if let Some(on) = self.reuse_flags {
             policy.reuse_flags = on;
@@ -596,6 +604,7 @@ impl X86Policy {
             compress_through_register,
             widen_through_ymm: !optsize && WIDEN_THROUGH_YMM_CPUS.contains(&tune_cpu.as_str()),
             integer_scalar_evex_loads: SLOW_SCALAR_EVEX_LOAD_CPUS.contains(&tune_cpu.as_str()),
+            loop_latency_order: false,
             guard_wide_divisions,
             fold_call_target_loads: optsize
                 || !REGISTER_CALL_TARGET_CPUS.contains(&tune_cpu.as_str()),

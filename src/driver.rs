@@ -13,7 +13,7 @@ use crate::x86::registers::RegisterUnits;
 use crate::{llvm_parse, llvm_transform, mir};
 
 /// The qualified names of the ported stages, in pipeline order.
-pub const STAGES: [&str; 51] = [
+pub const STAGES: [&str; 52] = [
     "isel.debug_records.detach_debug_records",
     "x86.stack_protector.x86_protect_stack",
     "x86.strength_reduction.x86_strength_reduce",
@@ -60,6 +60,7 @@ pub const STAGES: [&str; 51] = [
     "scheduler.block_layout.layout_blocks",
     "x86.passes.x86_duplicate_branch_tails",
     "x86.passes.x86_duplicate_jump_targets",
+    "x86.loop_order.x86_order_loop_bodies",
     "x86.false_dependencies.x86_break_false_dependencies",
     "x86.zero_call_used_regs.x86_zero_call_used_registers",
     "x86.evex.x86_use_evex_forms",
@@ -460,6 +461,8 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
             }
             "--x86-stack-argument-homes" => selection.policy.stack_argument_homes = Some(true),
             "--no-x86-stack-argument-homes" => selection.policy.stack_argument_homes = Some(false),
+            "--loop-latency-order" => selection.policy.loop_latency_order = Some(true),
+            "--no-loop-latency-order" => selection.policy.loop_latency_order = Some(false),
             "--merge-equal-arguments" => selection.policy.merge_equal_arguments = Some(true),
             "--no-merge-equal-arguments" => selection.policy.merge_equal_arguments = Some(false),
             "--demand-placement" => selection.policy.demand_placement = true,
@@ -2089,6 +2092,22 @@ fn run_stage(
                 policy.tail_duplication,
             )
             .map_err(DriverError)?;
+        }
+        "x86.loop_order.x86_order_loop_bodies" => {
+            let mut policy =
+                crate::x86::policy::X86Policy::of_function(&module.functions[function])
+                    .map_err(DriverError)?;
+            overrides.apply(&mut policy);
+            let mir::Module {
+                contexts,
+                functions,
+                ..
+            } = module;
+            crate::x86::loop_order::x86_order_loop_bodies(
+                &mut contexts[function],
+                &functions[function],
+                &policy,
+            );
         }
         "x86.false_dependencies.x86_break_false_dependencies" => {
             let mir::Module {

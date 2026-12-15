@@ -42,6 +42,7 @@ pub mod integer_multiply;
 pub mod late_combine;
 pub mod legalize;
 pub mod loop_alignment;
+pub mod loop_order;
 pub mod lower_generic;
 pub mod masked_byte_gather;
 pub mod masked_conversions;
