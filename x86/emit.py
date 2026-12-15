@@ -1897,11 +1897,13 @@ def x86_emit_function(
         debug.add_function(
             DebugFunction(
                 subprogram,
-                function.debug.variables,
-                function_begin,
-                end_label,
-                text_section,
-                function_number,
+                variables=function.debug.variables,
+                inlined=function.debug.inlined,
+                called=function.debug.called,
+                begin=function_begin,
+                end=end_label,
+                section=text_section,
+                number=function_number,
             )
         )
     if unwind_table:

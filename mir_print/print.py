@@ -28,6 +28,7 @@ from ir.print import (
     print_operation,
 )
 from llvm_ir.globals import GlobalVariable
+from llvm_ir.metadata import MDNode
 from llvm_print.print import print_attributes as llvm_print_attributes
 from llvm_print.print import print_context as llvm_print_context
 from llvm_print.print import print_global_variable, print_type_and_value
@@ -374,13 +375,13 @@ def print_function(out: PrintContext, function: MIFunction) -> None:
         infos = ", ".join(map(_type_info, function.exceptions.type_infos))
         out.write(f"  type_infos [{infos}]\n")
     if function.debug is not None and function.debug.subprogram.number is not None:
-        variables = ", ".join(
-            f"!{node.number}"
-            for node in function.debug.variables
-            if node.number is not None
-        )
         out.write(f"  debug !{function.debug.subprogram.number}")
-        out.write(f" variables [{variables}]\n" if variables else "\n")
+        for name in ("variables", "inlined", "called"):
+            nodes: tuple[MDNode, ...] = getattr(function.debug, name)
+            numbers = ", ".join(f"!{n.number}" for n in nodes if n.number is not None)
+            if numbers:
+                out.write(f" {name} [{numbers}]")
+        out.write("\n")
     if function.block_addresses:
         labels = ", ".join(map(quote_string, function.block_addresses))
         out.write(f"  block_addresses [{labels}]\n")

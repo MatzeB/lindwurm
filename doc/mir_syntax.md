@@ -105,9 +105,10 @@ blocks' coldness follows (doc/cold_code.md). A function all of whose blocks
 are cold has the keyword `cold` after its name, besides `profiled` (the
 profile entered it) and `hot_entry` (very often).
 
-`debug !12 variables [!20, !21]` names the function's `DISubprogram` and
-the `DILocalVariable`s its debug records named, nodes of the module's
-data, which then also holds `!llvm.dbg.cu`, every node it and the
+`debug !12 variables [!20, !21] inlined [!30] called [!40]` names the
+function's `DISubprogram`, the `DILocalVariable`s its debug records named,
+the subprograms inlined into it and the declared ones it calls, each list
+left out when empty, nodes of the module's data, which then also holds `!llvm.dbg.cu`, every node it and the
 functions' entries reach, and the `!dbg` attachments of its globals
 (doc/debug_info.md). `!` is a token of its own for these references.
 

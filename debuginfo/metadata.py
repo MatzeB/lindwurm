@@ -8,8 +8,8 @@ flag words of `flags: DIFlagPrototyped | DIFlagArtificial`. A view reads
 the node's few fields into a dictionary when it is made.
 
 `debug_units()` gives the compile units of a module, `dwarf_version()` the
-version its module flag asks for, and `subprogram_of()` the subprogram
-attached to a function.
+version its module flag asks for, `subprogram_of()` the subprogram attached
+to a function, and `scope_subprogram()` the one a lexical block is in.
 """
 
 from __future__ import annotations
@@ -133,3 +133,14 @@ def subprogram_of(function: GlobalObject) -> MDNode | None:
     """The `DISubprogram` attached to `function` as `!dbg`, if any."""
     node = attachment(function)
     return node if is_kind(node, "DISubprogram") else None
+
+
+def is_definition(subprogram: MDNode) -> bool:
+    return "DISPFlagDefinition" in DI(subprogram).words("spFlags")
+
+
+def scope_subprogram(scope: MDNode | None) -> MDNode | None:
+    """The subprogram a local scope, such as a lexical block, is in."""
+    while scope is not None and not is_kind(scope, "DISubprogram"):
+        scope = DI(scope).node("scope")
+    return scope

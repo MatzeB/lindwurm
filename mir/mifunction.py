@@ -319,12 +319,18 @@ def set_block_alignment(block: Block, alignment: int) -> None:
 
 @dataclass(slots=True, eq=False)
 class FunctionDebug:
-    """What debug information says about a function: its `DISubprogram`
-    and the `DILocalVariable`s its records name, in first-use order. The
-    nodes are in the module's data."""
+    """What debug information says about a function: its `DISubprogram`,
+    the `DILocalVariable`s its records name, the subprograms of which code
+    was inlined into it, and the declared subprograms it calls, each in
+    first-use order. The nodes are in the module's data."""
 
     subprogram: MDNode
     variables: tuple[MDNode, ...] = ()
+    inlined: tuple[MDNode, ...] = ()
+    called: tuple[MDNode, ...] = ()
+
+    def nodes(self) -> tuple[MDNode, ...]:
+        return (self.subprogram, *self.variables, *self.inlined, *self.called)
 
 
 @dataclass(slots=True, frozen=True)

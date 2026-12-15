@@ -699,21 +699,33 @@ class Parser:
         return function
 
     def _parse_debug(self) -> FunctionDebug:
-        """`debug !12 variables [!20, !21]`: the function's subprogram and
-        variables, nodes of the module's data (doc/debug_info.md)."""
+        """`debug !12 variables [!20, !21] inlined [!30] called [!40]`: the
+        function's subprogram and variables and the subprograms inlined into
+        it and called, nodes of the module's data (doc/debug_info.md)."""
         data = self.module.data if self.module is not None else None
         if data is None:
             raise self.fail("'debug' needs the module's data")
         subprogram = self._metadata_node(data.metadata_nodes)
-        variables: list[MDNode] = []
-        if self.maybe_name("variables"):
+        return FunctionDebug(
+            subprogram,
+            variables=self._metadata_nodes("variables", data.metadata_nodes),
+            inlined=self._metadata_nodes("inlined", data.metadata_nodes),
+            called=self._metadata_nodes("called", data.metadata_nodes),
+        )
+
+    def _metadata_nodes(
+        self, name: str, nodes: Mapping[int, MDNode]
+    ) -> tuple[MDNode, ...]:
+        """`name [!1, !2]`, or nothing."""
+        found: list[MDNode] = []
+        if self.maybe_name(name):
             self.expect(LBRACKET)
             while not self.maybe(RBRACKET):
-                variables.append(self._metadata_node(data.metadata_nodes))
+                found.append(self._metadata_node(nodes))
                 if not self.maybe(COMMA):
                     self.expect(RBRACKET)
                     break
-        return FunctionDebug(subprogram, tuple(variables))
+        return tuple(found)
 
     def _metadata_node(self, nodes: Mapping[int, MDNode]) -> MDNode:
         self.expect(EXCLAIM)

@@ -53,13 +53,15 @@ Clang's `-g` describes the program in metadata nodes:
   `MetadataAsValue`s, each a use of the value it wraps.
 - **Records are taken off the code first.** The pipeline's first stage,
   `detach_debug_records()` (`isel/debug_records.py`), keeps the function's
-  `DISubprogram` and the `DILocalVariable`s its records and `llvm.dbg.*`
-  calls name, and erases them, before strength reduction. Erasing records
+  `DISubprogram`, the `DILocalVariable`s its records and `llvm.dbg.*`
+  calls name, the subprograms of the scopes its `!dbg` locations were
+  inlined from and the declared subprograms it calls, and erases the
+  records, before strength reduction. Erasing records
   filters each block and each affected use list once per function, preserving
   the order of surviving instructions and uses. The transfer
   puts what it kept on `MIFunction.debug` (`FunctionDebug`); called alone,
   `llvm2mir` reads it from the records itself and skips them. `!dbg`
-  locations on instructions are not read yet.
+  locations on instructions are read for nothing else yet.
 - **GEP preparation keeps metadata references current.** A reverse index
   holds the references in the numbered and named metadata graphs for the
   module being compiled. When lowering replaces a value, it updates the
@@ -67,7 +69,8 @@ Clang's `-g` describes the program in metadata nodes:
   instructions is visited locally, skipping already indexed nodes.
 - **Stripping** the transferred definition (`strip_definition()`) clears
   its attachments; `MIFunction.debug` keeps the subprogram.
-- **MIR text.** A function entry `debug !12 variables [!20, !21]` names
+- **MIR text.** A function entry `debug !12 variables [!20, !21] inlined
+  [!30] called [!40]` names
   the nodes; the `data` block holds `!llvm.dbg.cu`, every node it and the
   functions' entries reach, and the `!dbg` attachments of the globals it
   prints (`DataPrinter`), so a `.mi` capture keeps what emission needs.
@@ -98,8 +101,8 @@ are not uses.
   subprograms reach, and the `!dbg` attachments of the globals it prints,
   so a `.mi` file holds what emission needs.
 - **Function.** `MIFunction.debug` (`FunctionDebug`): the `DISubprogram`
-  and the local variables the function's records named, in first-use
-  order, which `strip_definition()` would otherwise drop with the body.
+  the local variables the function's records named, and the subprograms
+  inlined into it and called by it, in first-use order, which `strip_definition()` would otherwise drop with the body.
   Selection copies it to its result. Milestones 2 and 3 add locations to
   operations, not here.
 - **Emission records.** `x86_emit_function()` records, for a function with
@@ -294,8 +297,30 @@ are rejected as without split DWARF.
   (llc 23 writes none on declarations). Children:
   `formal_parameter`s for the `arg:` variables of `retainedNodes` and of
   the function's records, by argument number, with name, decl and type,
-  and no location yet; then the types declared in the function, which
-  `retainedNodes` keeps too.
+  and no location yet; then what the function declares, which
+  `retainedNodes` keeps too: types, static variables (`DW_TAG_variable`
+  with its address) and imported names. The types of its local variables
+  get their DIEs, the variables come with milestone 3.
+- **Inlined and called functions**: what a function's code inlined and
+  called reaches is declared as llc declares it, as the scope of local
+  types and lambdas, the class of a member function template, the
+  declarations of implicit members (a destructor called through an inlined
+  one). Each subprogram inlined into a function of the unit gets an
+  abstract DIE (`DW_AT_inline`) with its attributes, template parameters
+  and parameters, under which its local types go; its concrete DIE, if it
+  has code, has `DW_AT_abstract_origin` instead of attributes, and its
+  parameters refer to the abstract ones. A definition without code in the
+  unit that only scopes something gets an abstract DIE with attributes
+  only. A function whose subprogram says `DIFlagAllCallsDescribed` gets
+  the declarations of the functions it calls, as llc makes them for its
+  call sites. The subprograms come from the code before the transfer: the
+  scopes of `inlinedAt` locations, and the callees of calls
+  (`FunctionDebug.inlined`, `.called`). llc takes them after instruction
+  selection, which drops code; we can declare a function whose inlined
+  code llc removed.
+- **Imported names**: the unit's `imports` and those in functions'
+  `retainedNodes` become `DW_TAG_imported_declaration`/`module` with
+  `DW_AT_import`, name and source line, after the globals as with llc.
 - **Globals**: `DW_TAG_variable` with name, type, `DW_AT_external`, decl,
   `DW_AT_linkage_name`, `DW_AT_location` as `DW_OP_addr sym` (with
   `DW_OP_plus_uconst` for a fragment offset expression) when a global
@@ -335,17 +360,46 @@ DIEs with the same attribute values, up to order, forms and offsets.
 4. **Lexical blocks and inlined subroutines.** The scope chain of each
    operation's location (`DILexicalBlock`, `inlinedAt`) gives instruction
    ranges per scope; `DW_TAG_lexical_block`, `DW_TAG_inlined_subroutine`
-   with `DW_AT_abstract_origin`, `DW_AT_call_file/line/column`,
-   `DW_AT_ranges` for split scopes, and abstract subprogram DIEs
-   (`DW_AT_inline`) for functions only inlined.
+   with `DW_AT_abstract_origin`, `DW_AT_call_file/line/column` and
+   `DW_AT_ranges` for split scopes. The abstract subprograms they refer to
+   are written already. Until then, what a lexical block declares goes
+   under its function's DIE.
 5. **The rest llc writes**: `DW_TAG_call_site` (`DIFlagAllCallsDescribed`),
    `DW_AT_frame_base`, `.debug_frame` for functions without unwind tables,
-   `DW_TAG_imported_declaration`/`module`, labels,
+   labels,
    `DW_AT_noreturn`, `DW_AT_calling_convention`, string offsets and the
    address table for unsplit version 5 units, Mach-O sections and
    compression. Split DWARF is done (above); its full unit gets lexical
    blocks, inlined subroutines and location lists (`.debug_loclists.dwo`)
    as the unsplit unit does.
+
+### What llc writes and we do not
+
+The type information is complete: compared with llc's on C++ units of
+Folly and fbthrift, every type, member, base, template parameter, static
+member, namespace, import, declaration and global llc writes is there with
+the same attributes. What differs:
+- **Only code**: parameter and variable locations and constants
+  (milestone 3), local variables, inlined subroutines and lexical blocks
+  (milestone 4), call sites with their targets, `DW_AT_frame_base`,
+  `DW_AT_call_all_calls`, labels, and the base types llc makes for
+  `DW_OP_convert` in locations (`DW_ATE_unsigned_32`).
+- **Encoding**: version 5's string offsets, address table, range and
+  location list bases of an unsplit unit, and range lists where we write
+  a single range.
+- **Inlined functions that llc's selection dropped**: we take inlined and
+  called subprograms from the code before selection, llc from what is
+  left after it. Where all the inlined code of a function goes away in
+  selection, we still write its abstract DIE, its declaration and their
+  types; llc writes neither. Line tables (milestone 2) give the code's
+  locations after selection and can close this.
+- **Function-local scopes**: a type or static variable declared in a
+  lexical block goes under its function (milestone 4).
+- **Type units** (`-fdebug-types-section`): every type goes into the
+  compile unit; llc can move a type with an identifier into a unit of
+  its own in `.debug_info` with `DW_UT_type`.
+- **Several compile units** (full LTO): each gets its own copy of what it
+  needs, where llc refers across units (`DW_FORM_ref_addr`).
 
 ## Testing
 
@@ -430,9 +484,9 @@ for each input:
    objects are read with our reader and reduced to what milestone 1
    writes: llc's DIEs and attributes of later milestones go (parameter
    locations, frame bases, call sites and the declarations only they name,
-   local variables, lexical blocks, inlined subroutines, abstract
-   subprograms of inlined functions, whose attributes a concrete DIE with
-   `DW_AT_abstract_origin` takes over), as do the units' code ranges,
+   local variables but not static ones, labels, inlined subroutines; what
+   a lexical block declares counts as its function's), as do the units'
+   code ranges,
    which the subprograms' cover, the table bases, and on both sides the
    types only removed DIEs used. `DW_OP_addrx` compares as `DW_OP_addr`,
    an address without a symbol (a private string) as such, and an empty

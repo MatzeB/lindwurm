@@ -10,6 +10,7 @@ import pytest
 
 from ir.ir import Block, Operation, OperationName
 from isel import generic_ops as ops
+from isel.debug_records import function_debug
 from llvm_ir.instructions import DbgRecord
 from llvm_ir.thread_local import ThreadLocalMode
 from llvm_parse.parser import parse
@@ -164,3 +165,45 @@ def test_x86_preparation_records_preserve_symbol_references_and_hints() -> None:
     assert type(empty) is MIOperationProperties
     for opcode in (xg.I_FloatNeg, xg.I_TLSOffset, xg.I_TLSAddress, xg.I_ThreadPointer):
         assert opcode.asmstring is None and not opcode.has_trait(MI_OPERATION)
+
+
+_INLINED_AND_CALLED = """\
+define void @caller() !dbg !4 {
+  call void @callee(), !dbg !9
+  ret void, !dbg !10
+}
+
+declare !dbg !11 void @callee()
+
+!llvm.dbg.cu = !{!0}
+!llvm.module.flags = !{!2}
+
+!0 = distinct !DICompileUnit(language: DW_LANG_C_plus_plus_14, file: !1, \
+emissionKind: FullDebug)
+!1 = !DIFile(filename: "a.cpp", directory: "/src")
+!2 = !{i32 2, !"Debug Info Version", i32 3}
+!3 = !DISubroutineType(types: !{null})
+!4 = distinct !DISubprogram(name: "caller", scope: !1, file: !1, line: 1, \
+type: !3, flags: DIFlagAllCallsDescribed, spFlags: DISPFlagDefinition, \
+unit: !0)
+!5 = distinct !DISubprogram(name: "helper", scope: !1, file: !1, line: 2, \
+type: !3, spFlags: DISPFlagDefinition, unit: !0)
+!6 = distinct !DILexicalBlock(scope: !5, file: !1, line: 3)
+!7 = distinct !DILocation(line: 5, scope: !4)
+!9 = !DILocation(line: 4, scope: !6, inlinedAt: !7)
+!10 = !DILocation(line: 6, scope: !4)
+!11 = !DISubprogram(name: "callee", scope: !1, file: !1, line: 7, type: !3, \
+spFlags: 0)
+"""
+
+
+def test_function_debug_names_inlined_and_called_subprograms() -> None:
+    """A declaration's `!dbg` comes before its node, and the parser fills
+    it in; the code of `helper` inlined from a lexical block names it."""
+    module = parse(StringIO(_INLINED_AND_CALLED))
+    assert module is not None
+    caller = next(f for f in module.functions if f.name == "caller")
+    debug = function_debug(caller)
+    assert debug is not None
+    assert debug.inlined == (module.metadata_nodes[5],)
+    assert debug.called == (module.metadata_nodes[11],)

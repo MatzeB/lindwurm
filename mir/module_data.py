@@ -172,7 +172,7 @@ def data_block(
         node
         for function in chosen
         if function.debug is not None
-        for node in (function.debug.subprogram, *function.debug.variables)
+        for node in function.debug.nodes()
     ]
     printer.print(text, referenced_globals(module, functions, extra), debug_nodes)
     return f"data {{\n{text.getvalue()}}}\n" if text.getvalue() else ""

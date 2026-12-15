@@ -180,7 +180,9 @@ class ModuleDebug:
                 for name in ("enums", "retainedTypes", "globals", "imports", "macros")
             ):
                 continue
-            builder = UnitBuilder(unit, self.version, self.file_index, self.target)
+            builder = UnitBuilder(
+                unit, self.version, self.file_index, self.target, functions
+            )
             for node in view.nodes("enums"):
                 builder.type_die(node)
             for node in view.nodes("retainedTypes"):
@@ -191,17 +193,17 @@ class ModuleDebug:
             for function in functions:
                 builder.add_function(function)
             if not builder.minimal:
-                done: set[MDNode] = set()
                 for expression in view.nodes("globals"):
-                    variable = DI(expression).node("var")
-                    if variable is None or variable in done:
-                        continue
-                    done.add(variable)
-                    found = locations.get(variable, [])
-                    own = DI(expression).node("expr")
-                    if not found or _is_constant_expression(own):
-                        found = [*found, (None, own)]
-                    builder.add_global(variable, found)
+                    _add_global(builder, expression, locations)
+                for node in view.nodes("imports"):
+                    builder.imported_die(node)
+                # An import can make a subprogram with entities of its own.
+                for node in builder.local_entities:
+                    if is_kind(node, "DIImportedEntity"):
+                        builder.imported_die(node)
+                    else:
+                        _add_global(builder, node, locations)
+                builder.finish()
             builders.append((builder, functions))
         line_label = self.target.private_label("line_table_start0")
         explicit = not self.rows and bool(self.entries)
@@ -423,6 +425,23 @@ def _md5(file: MDNode | None) -> str | None:
     ):
         raise UnsupportedDebugInfoError("invalid checksum")
     return checksum.decode("ascii") if kind == "CSK_MD5" else None
+
+
+def _add_global(
+    builder: UnitBuilder,
+    expression: MDNode,
+    locations: dict[MDNode, list[tuple[GlobalVariable | None, MDNode | None]]],
+) -> None:
+    """The variable of a `DIGlobalVariableExpression` that the unit or a
+    function lists, where the module's globals hold it."""
+    variable = DI(expression).node("var")
+    if variable is None:
+        return
+    found = locations.get(variable, [])
+    own = DI(expression).node("expr")
+    if not found or _is_constant_expression(own):
+        found = [*found, (None, own)]
+    builder.global_die(variable, found)
 
 
 def _is_constant_expression(expression: MDNode | None) -> bool:

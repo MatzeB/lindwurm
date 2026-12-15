@@ -1766,7 +1766,9 @@ class Parser:
             return_attributes=return_attributes,
         )
         function.calling_convention = calling_convention
-        function.metadata.extend(leading_metadata)
+        # The list itself: the node of an attachment is defined later in
+        # the file, and the patch that fills it in writes into this list.
+        function.metadata = leading_metadata
         for argument in arguments:
             argument._parent = function
         attributes: list[Attribute] = []

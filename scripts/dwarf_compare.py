@@ -21,13 +21,13 @@ DIR holds the pinned LLVM's `llc`, `opt`, `clang` and `llvm-dwarfdump`
 3. **llc**: the DIE trees of our object and of llc's (`-O3
    -relocation-model=pic`) are reduced to what milestone 1 writes, then
    compared: llc's DIEs and attributes of later milestones go (locations
-   of parameters, frame bases, call sites, local variables, lexical
-   blocks, inlined subroutines and the abstract subprograms of inlined
-   functions, whose attributes a concrete DIE with `DW_AT_abstract_origin`
-   takes over), as do the unit's code range, which the subprograms' cover,
-   and the string offset and address table bases. Types only those
-   removed DIEs used go from both sides. The unit's children compare as a
-   set, all other children in order, attributes as a set.
+   of parameters, frame bases, call sites, local variables but not static
+   ones, labels and inlined subroutines; what a lexical block declares
+   counts as its function's), as do the unit's code range, which the
+   subprograms' cover, and the string offset and address table bases.
+   Types only those removed DIEs used go from both sides. The unit's
+   children compare as a set, all other children in order, attributes as a
+   set.
 
 With `--split-dwarf` both compilers write split DWARF under one `.dwo`
 name (`--split-dwarf-file`, llc's `-split-dwarf-file`); step 2 also has
@@ -54,7 +54,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from debuginfo.dump import UnitContext, format_value, unit_context
-from debuginfo.dwarf import AT, TAG
+from debuginfo.dwarf import AT, OP, TAG
 from debuginfo.reader import DIE, DwarfError, ElfObject, read_object, read_units
 from debuginfo.verify import verify_units
 from passes.version import IDENT
@@ -77,10 +77,11 @@ _LATER_TAGS = frozenset(
         "GNU_call_site",
         "GNU_call_site_parameter",
         "label",
-        "imported_declaration",
-        "imported_module",
     )
 )
+# The first operation of a location that is an address: a static variable
+# of a function, which is not a local variable.
+_ADDRESS_OPERATIONS = frozenset((OP["addr"], OP["addrx"], OP["GNU_addr_index"]))
 _LATER_ATTRIBUTES = frozenset(
     AT[name]
     for name in (
@@ -172,14 +173,13 @@ class _Tree:
     def _dropped(self, die: DIE) -> bool:
         if die.tag in _LATER_TAGS:
             return True
-        if die.tag == TAG["subprogram"] and die.get(AT["inline"]) is not None:
-            return True
         parent = die.parent
-        # Local variables come with milestone 3.
+        # Local variables come with milestone 3, the static ones are here.
         return (
             die.tag == TAG["variable"]
             and parent is not None
             and parent.tag in (TAG["subprogram"], TAG["lexical_block"])
+            and not _is_static(die)
         )
 
     def _references(self, die: DIE) -> list[int]:
@@ -292,11 +292,26 @@ class _Tree:
         return f"{indent}{TAG.name(die.tag)} " + " ".join(pairs) + "\n"
 
     def _text(self, die: DIE, ctx: UnitContext, keep: set[DIE], depth: int) -> str:
-        text = self._attributes(die, ctx, keep, depth)
+        return self._attributes(die, ctx, keep, depth) + self._children(
+            die, ctx, keep, depth + 1
+        )
+
+    def _children(self, die: DIE, ctx: UnitContext, keep: set[DIE], depth: int) -> str:
+        """The children's text; lexical blocks come with milestone 4, and
+        what is declared in one counts as its function's."""
+        text = ""
         for child in die.children:
             if child in keep:
-                text += self._text(child, ctx, keep, depth + 1)
+                text += self._text(child, ctx, keep, depth)
+            elif child.tag == TAG["lexical_block"]:
+                text += self._children(child, ctx, keep, depth)
         return text
+
+
+def _is_static(variable: DIE) -> bool:
+    location = variable.get(AT["location"])
+    value = location.value if location is not None else None
+    return isinstance(value, bytes) and bool(value) and value[0] in _ADDRESS_OPERATIONS
 
 
 def _label(text: str) -> str:

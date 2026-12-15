@@ -4,21 +4,25 @@
 milestone 1 writes (doc/debug_info.md): a DIE per type node, made where it
 is first needed under its scope's DIE and kept, namespace and class scopes
 made on demand, subprograms (declarations inside their class, definitions
-with their code range and parameters), template parameters and global
-variables. A node's DIE is made once; attribute order is llc's.
+with their code range and parameters, abstract ones for what was inlined),
+template parameters, global variables and imported names. A node's DIE is
+made once; attribute order is llc's.
 
-    builder = UnitBuilder(unit_node, version, files, target)
-    builder.add_function(record)
-    builder.add_global(variable, [(global_or_None, expression)])
+    builder = UnitBuilder(unit_node, version, files, target, functions)
+    for function in functions:
+        builder.add_function(function)
+    builder.global_die(variable, [(global_or_None, expression)])
+    builder.imported_die(entity)    # then builder.local_entities
+    builder.finish()
     builder.die    # the DW_TAG_compile_unit
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 
-from llvm_ir.constants import ConstantFP, ConstantInt
+from llvm_ir.constants import ConstantArray, ConstantDataArray, ConstantFP, ConstantInt
 from llvm_ir.float_format import float_type_bits
 from llvm_ir.globals import GlobalValue, GlobalVariable
 from llvm_ir.metadata import (
@@ -48,9 +52,9 @@ from .die import (
     Reference,
     String,
 )
-from .dwarf import ACCESS, AT, ATE, CC, LANG, OP, TAG, VIRTUALITY
+from .dwarf import ACCESS, AT, ATE, CC, INL, LANG, OP, TAG, VIRTUALITY
 from .leb128 import sleb128, uleb128
-from .metadata import DI, is_kind
+from .metadata import DI, is_definition, is_kind
 from .target import DebugTarget
 
 # Languages whose prototyped functions say so (llvm::dwarf::isC()).
@@ -79,11 +83,14 @@ _UNSIZED_POINTERS = frozenset(
 @dataclass(slots=True)
 class DebugFunction:
     """What emission says about one function with a subprogram: the
-    subprogram, the local variables its records name, and its code's labels
+    subprogram, the local variables its records name, the subprograms
+    inlined into it and the declared ones it calls, and its code's labels
     and section."""
 
     subprogram: MDNode
     variables: tuple[MDNode, ...]
+    inlined: tuple[MDNode, ...]
+    called: tuple[MDNode, ...]
     begin: str
     end: str
     section: str
@@ -124,6 +131,7 @@ class UnitBuilder:
         version: int,
         file_index: Callable[[MDNode | None], int | None],
         target: DebugTarget,
+        functions: Sequence[DebugFunction],
     ) -> None:
         self.unit = unit
         self.version = version
@@ -133,7 +141,20 @@ class UnitBuilder:
         language = view.keyword("language")
         self.language = LANG.number(language) if language else 0
         self.minimal = view.keyword("emissionKind") == "LineTablesOnly"
+        self.profiling = view.boolean("debugInfoForProfiling")
         self.dies: dict[MDNode, Die] = {}
+        # The unit's functions, and the subprograms inlined into them with
+        # the argument variables that records name.
+        self.emitted = {function.subprogram for function in functions}
+        self.inlined = _inlined_arguments(functions)
+        # The abstract DIEs of subprograms and of their parameters.
+        self.abstract: dict[MDNode, Die] = {}
+        self.parameters: dict[MDNode, Die] = {}
+        self.completed: set[MDNode] = set()
+        # Imports and static variables of functions, for the unit's end.
+        self.local_entities: list[MDNode] = []
+        # DIEs of virtual functions whose class has no DIE yet.
+        self.containing_types: list[tuple[Die, MDNode]] = []
         self.index_type: Die | None = None
         self.die = Die(TAG["compile_unit"])
         self.ranges: list[tuple[str, str, str]] = []
@@ -259,6 +280,9 @@ class UnitBuilder:
     def type_die(self, node: MDNode | None) -> Die | None:
         if node is None or not isinstance(node, MDSpecializedNode):
             return None
+        known = self.dies.get(node)
+        if known is not None:
+            return known
         view = DI(node)
         tag = _tag(node)
         if view.kind == "DISubroutineType":
@@ -556,6 +580,9 @@ class UnitBuilder:
         constant = view.fields.get("extraData")
         if isinstance(constant, ValueAsMetadata):
             self._constant(die, constant.value, view.node("baseType"))
+            array = _integer_array_bytes(constant.value)
+            if array is not None:
+                die.add(AT["const_value"], Block(array))
         align = view.integer("align") >> 3
         if align:
             die.add(AT["alignment"], Constant(align, "udata"))
@@ -564,25 +591,105 @@ class UnitBuilder:
     # ------------------------------------------------------------ subprograms
 
     def subprogram_die(self, node: MDNode) -> Die:
-        """The DIE of `node`: a declaration complete with its attributes, a
-        definition only created (its attributes come with its code)."""
-        view = DI(node)
-        context = self.die if self.minimal else self.context_die(view.node("scope"))
-        die = self.dies.get(node)
+        """The DIE that stands for `node` where something refers to it or is
+        declared in it: a declaration complete with its attributes; of a
+        definition the abstract one if it was inlined or has no code here,
+        else the one `add_function()` completes."""
+        emitted = node in self.emitted and node not in self.inlined
+        if emitted or self.minimal or not is_definition(node):
+            return self._subprogram_die(node, self.dies)
+        return self.abstract_die(node)
+
+    def _subprogram_die(self, node: MDNode, dies: dict[MDNode, Die]) -> Die:
+        """The DIE of `node` in `dies`; a definition's is only created."""
+        die = dies.get(node)
         if die is not None:
             return die
+        view = DI(node)
         declaration = view.node("declaration")
-        if declaration is not None and not self.minimal:
+        if self.minimal or declaration is not None:
             context = self.die
+        else:
+            context = self.context_die(view.node("scope"))
+        if declaration is not None and not self.minimal:
             self.subprogram_die(declaration)
-            die = self.dies.get(node)
-            if die is not None:
-                return die
+        # Either may have created it.
+        die = dies.get(node)
+        if die is not None:
+            return die
         die = context.child(TAG["subprogram"])
-        self.dies[node] = die
-        if "DISPFlagDefinition" not in view.words("spFlags"):
+        dies[node] = die
+        if not is_definition(node):
             self._subprogram_attributes(die, node)
         return die
+
+    def abstract_die(self, node: MDNode) -> Die:
+        """llc's abstract subprogram: what all the code of a function that
+        was inlined has in common, its name, type and arguments. Its code
+        and its inlined copies refer to it, and it is the scope of what the
+        function declares."""
+        die = self.abstract.get(node)
+        if die is not None:
+            return die
+        die = self._subprogram_die(node, self.abstract)
+        if die.attributes:
+            # Made, with all it has, while its context was.
+            return die
+        self._subprogram_attributes(die, node)
+        if not self.minimal or "DIFlagNameIsSimplified" in DI(node).words("flags"):
+            self._template_parameters(die, DI(node).operands("templateParams"))
+        form = "implicit_const" if self.version >= 5 else "data1"
+        die.add(AT["inline"], Constant(INL["inlined"], form))
+        return die
+
+    def _abstract_children(self, node: MDNode) -> None:
+        """The parameters of an inlined subprogram's abstract DIE and what
+        it declares, made once: llc makes them after the DIE, when the first
+        function into which it was inlined is done, so that what was
+        declared in it in between comes first. One made only as a scope
+        gets none."""
+        die = self.abstract_die(node)
+        if node in self.completed:
+            return
+        self.completed.add(node)
+        object_pointer = None
+        for variable in self._arguments_of(node, self.inlined.get(node, ())):
+            parameter = die.child(TAG["formal_parameter"])
+            self.parameters[variable] = parameter
+            self._variable(parameter, variable)
+            if "DIFlagObjectPointer" in DI(variable).words("flags"):
+                object_pointer = parameter
+        if object_pointer is not None:
+            die.add(AT["object_pointer"], Reference(object_pointer))
+        self._retained(node)
+
+    def _arguments_of(self, node: MDNode, variables: Iterable[MDNode]) -> list[MDNode]:
+        """The argument variables of `node` by number: those of `variables`
+        and, as a parameter optimized out has no record left, of its
+        retainedNodes, from which llc takes it too."""
+        arguments = []
+        for variable in dict.fromkeys((*variables, *DI(node).nodes("retainedNodes"))):
+            if is_kind(variable, "DILocalVariable"):
+                view = DI(variable)
+                argument = view.integer("arg")
+                if argument and view.node("scope") is node:
+                    arguments.append((argument, variable))
+        arguments.sort(key=lambda pair: pair[0])
+        return [variable for _, variable in arguments]
+
+    def _retained(self, node: MDNode) -> None:
+        """What the retainedNodes of `node` declare besides its arguments:
+        types, the types of local variables, whose own DIEs come with
+        milestone 3, and for `finish()` imported names and static
+        variables."""
+        for retained in DI(node).nodes("retainedNodes"):
+            kind = DI(retained).kind
+            if kind == "DILocalVariable":
+                self.type_die(DI(retained).node("type"))
+            elif kind in _TYPE_KINDS:
+                self.type_die(retained)
+            elif kind in ("DIImportedEntity", "DIGlobalVariableExpression"):
+                self.local_entities.append(retained)
 
     def _subprogram_definition_attributes(self, die: Die, node: MDNode) -> bool:
         """llc's applySubprogramDefinitionAttributes(): what a definition
@@ -610,7 +717,7 @@ class UnitBuilder:
                     die.add(AT["decl_file"], Constant(index))
             if view.integer("line") != declaration_view.integer("line"):
                 die.add(AT["decl_line"], Constant(view.integer("line")))
-        if "DISPFlagDefinition" not in view.words("spFlags"):
+        if not is_definition(node):
             self._template_parameters(die, view.operands("templateParams"))
         linkage = view.string("linkageName")
         if linkage and linkage != declaration_linkage:
@@ -625,12 +732,15 @@ class UnitBuilder:
         return DI(subroutine).operands("types") if subroutine is not None else []
 
     def _subprogram_attributes(self, die: Die, node: MDNode) -> None:
-        """llc's applySubprogramAttributes()."""
-        if self._subprogram_definition_attributes(die, node):
+        """llc's applySubprogramAttributes(): with line tables only, just
+        the name, and the source line for profiling."""
+        located = not self.minimal or self.profiling
+        if located and self._subprogram_definition_attributes(die, node):
             return
         view = DI(node)
         self._string(die, "name", view.string("name"))
-        self._source_line(die, node)
+        if located:
+            self._source_line(die, node)
         if self.minimal:
             return
         flags = view.words("flags")
@@ -652,12 +762,20 @@ class UnitBuilder:
         if virtuality:
             die.add(AT["virtuality"], Constant(virtuality, "data1"))
             index = view.fields.get("virtualIndex")
-            if isinstance(index, MDInteger):
+            # -1: not known.
+            if isinstance(index, MDInteger) and index.value not in (-1, 0xFFFFFFFF):
                 die.add(
                     AT["vtable_elem_location"],
                     Expression((bytes([OP["constu"]]) + uleb128(index.value),)),
                 )
-            self._type(die, view.node("containingType"), "containing_type")
+            containing = view.node("containingType")
+            if containing is not None:
+                # It gets no DIE for this alone, as with llc.
+                type_die = self.dies.get(containing)
+                if type_die is not None:
+                    die.add(AT["containing_type"], Reference(type_die))
+                else:
+                    self.containing_types.append((die, containing))
         if "DISPFlagDefinition" not in sp_flags:
             die.add(AT["declaration"], Flag())
             self._arguments(die, types)
@@ -684,51 +802,115 @@ class UnitBuilder:
             die.add(AT["deleted"], Flag())
 
     def add_function(self, function: DebugFunction) -> None:
-        """The DIE of a function's code: its range, then its subprogram's
-        attributes and parameters."""
+        """The DIEs a function's code needs: its own, with its range, and
+        what the subprograms inlined into it and called by it declare."""
         node = function.subprogram
-        die = self.subprogram_die(node)
+        self.ranges.append((function.begin, function.end, function.section))
+        if self.minimal:
+            # llc describes a function in a unit of line tables only where
+            # something was inlined into it, and the inlined ones by name.
+            if not function.inlined and not self.profiling:
+                return
+            for subprogram in function.inlined:
+                self.abstract_die(subprogram)
+        else:
+            for subprogram in function.inlined:
+                self._abstract_children(subprogram)
+        die = self._subprogram_die(node, self.dies)
         die.add(AT["low_pc"], Address(function.begin))
         die.add(AT["high_pc"], Length(function.end, function.begin))
-        self.ranges.append((function.begin, function.end, function.section))
-        self._subprogram_attributes(die, node)
         if self.minimal:
+            if node in self.inlined:
+                die.add(AT["abstract_origin"], Reference(self.abstract_die(node)))
+                return
+            self._subprogram_attributes(die, node)
             if "DIFlagNameIsSimplified" in DI(node).words("flags"):
                 self._template_parameters(die, DI(node).operands("templateParams"))
             return
-        parameters = []
-        # A parameter optimized out has no record left, but stays in
-        # retainedNodes, from which llc takes it too.
-        retained = [
-            node
-            for node in DI(node).nodes("retainedNodes")
-            if is_kind(node, "DILocalVariable")
-        ]
-        for variable in dict.fromkeys((*function.variables, *retained)):
-            view = DI(variable)
-            argument = view.integer("arg")
-            if argument and view.node("scope") is node:
-                parameters.append((argument, variable))
+        origin = None
+        if node in self.inlined:
+            # Its parameters refer to the abstract ones, also when it is
+            # inlined only into a later function.
+            self._abstract_children(node)
+            origin = self.abstract_die(node)
+        if origin is not None:
+            die.add(AT["abstract_origin"], Reference(origin))
+        else:
+            self._subprogram_attributes(die, node)
         object_pointer = None
-        for _, variable in sorted(parameters, key=lambda pair: pair[0]):
+        for variable in self._arguments_of(node, function.variables):
             parameter = die.child(TAG["formal_parameter"])
-            self._variable(parameter, variable)
+            abstract = self.parameters.get(variable)
+            if abstract is not None:
+                parameter.add(AT["abstract_origin"], Reference(abstract))
+            else:
+                self._variable(parameter, variable)
             if "DIFlagObjectPointer" in DI(variable).words("flags"):
                 object_pointer = parameter
         types = self._types(node)
         if len(types) > 1 and types[-1] is None:
             die.child(TAG["unspecified_parameters"])
-        # llc gives a definition its attributes, and these with them, after
-        # its scope's children.
-        self._template_parameters(die, DI(node).operands("templateParams"))
-        # Types declared in the function: retainedNodes keeps them, and
-        # their scope puts their DIEs under the subprogram's, as llc does.
-        for retained in DI(node).nodes("retainedNodes"):
-            if any(is_kind(retained, kind) for kind in _TYPE_KINDS):
-                self.type_die(retained)
+        if origin is None:
+            # llc gives a definition its attributes, and these with them,
+            # after its scope's children.
+            self._template_parameters(die, DI(node).operands("templateParams"))
+            self._retained(node)
+        # Only optimized code retains its variables.
+        for variable in function.variables:
+            self.type_die(DI(variable).node("type"))
+        for subprogram in function.called:
+            self.subprogram_die(subprogram)
         if object_pointer is not None:
             # llc adds it with the code's attributes, before the rest.
             die.attributes.insert(2, (AT["object_pointer"], Reference(object_pointer)))
+
+    def finish(self) -> None:
+        """What waits until every type that gets a DIE has one."""
+        for die, node in self.containing_types:
+            type_die = self.dies.get(node)
+            if type_die is not None:
+                die.add(AT["containing_type"], Reference(type_die))
+
+    def imported_die(self, node: MDNode) -> Die | None:
+        """llc's getOrCreateImportedEntityDIE(): a using-declaration or
+        directive, None for an entity we write no DIE for."""
+        die = self.dies.get(node)
+        if die is None:
+            context = self.context_die(DI(node).node("scope"))
+            die = self._imported_die(context, node)
+        return die
+
+    def _imported_die(self, context: Die, node: MDNode) -> Die | None:
+        view = DI(node)
+        tag = _tag(node)
+        entity = view.node("entity")
+        if tag is None or entity is None:
+            return None
+        kind = DI(entity).kind
+        target: Die | None
+        if kind == "DINamespace":
+            target = self.namespace_die(entity)
+        elif kind == "DISubprogram":
+            target = self.subprogram_die(entity)
+        elif kind in _TYPE_KINDS:
+            target = self.type_die(entity)
+        elif kind == "DIGlobalVariable":
+            target = self.global_die(entity, ())
+        elif kind == "DIImportedEntity":
+            target = self.imported_die(entity)
+        else:
+            target = self.dies.get(entity)
+        if target is None:
+            return None
+        die = context.child(tag)
+        self.dies[node] = die
+        self._source_line(die, node)
+        die.add(AT["import"], Reference(target))
+        self._string(die, "name", view.string("name"))
+        for element in view.nodes("elements"):
+            if is_kind(element, "DIImportedEntity"):
+                self._imported_die(die, element)
+        return die
 
     def _variable(self, die: Die, node: MDNode) -> None:
         view = DI(node)
@@ -791,15 +973,16 @@ class UnitBuilder:
 
     # ------------------------------------------------------------ globals
 
-    def add_global(
+    def global_die(
         self,
         variable: MDNode,
         locations: Sequence[tuple[GlobalVariable | None, MDNode | None]],
-    ) -> None:
+    ) -> Die:
         """llc's getOrCreateGlobalVariableDIE(): `variable` with the globals
         that hold it and their expressions."""
-        if variable in self.dies:
-            return
+        known = self.dies.get(variable)
+        if known is not None:
+            return known
         view = DI(variable)
         context = self.context_die(view.node("scope"))
         die = context.child(TAG["variable"])
@@ -823,6 +1006,7 @@ class UnitBuilder:
         self._template_parameters(die, view.operands("templateParams"))
         self._global_location(die, locations)
         self._linkage_name(die, view.string("linkageName"))
+        return die
 
     def _global_location(
         self,
@@ -858,6 +1042,47 @@ class UnitBuilder:
             parts.append(encoded)
         if parts:
             die.add(AT["location"], Expression(tuple(p for p in parts if p != b"")))
+
+
+def _integer_array_bytes(constant: Value) -> bytes | None:
+    """The bytes of a constant array of integers of whole bytes, each in
+    little-endian order, as llc writes a static member's array; None for
+    anything else and for more than a one-byte length's worth."""
+    if isinstance(constant, ConstantDataArray):
+        data = constant.data_elements
+    elif isinstance(constant, ConstantArray) and constant.operands:
+        parts = []
+        for element in constant.operands:
+            if not isinstance(element, ConstantInt):
+                return None
+            assert isinstance(element.type, IntegerType)
+            bits = element.type.bits
+            if bits % 8:
+                return None
+            parts.append((element.value % (1 << bits)).to_bytes(bits // 8, "little"))
+        data = b"".join(parts)
+    else:
+        return None
+    return data if len(data) <= 0xFF else None
+
+
+def _inlined_arguments(
+    functions: Iterable[DebugFunction],
+) -> dict[MDNode, dict[MDNode, None]]:
+    """The subprograms inlined into `functions`, each with the argument
+    variables that the functions' records name."""
+    result: dict[MDNode, dict[MDNode, None]] = {}
+    for function in functions:
+        for subprogram in function.inlined:
+            result.setdefault(subprogram, {})
+    if result:
+        for function in functions:
+            for variable in function.variables:
+                view = DI(variable)
+                scope = view.node("scope")
+                if scope in result and view.integer("arg"):
+                    result[scope].setdefault(variable, None)
+    return result
 
 
 def _is_padded_vector(vector: DI) -> bool:

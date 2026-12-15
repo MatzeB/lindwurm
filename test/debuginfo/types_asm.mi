@@ -526,7 +526,7 @@ func @stop {
 // ```
 // ```postamble
 // unit DWARF 5, 8-byte addresses
-// line table files: "/src/types.c" md5
+// line table files: "/src/types.c" md5, "/include/__stdarg_va_list.h" md5
 // DW_TAG_compile_unit
 //   DW_AT_producer "clang version 23.1.0 (lindwurm 0.1.0)"
 //   DW_AT_language DW_LANG_C11
@@ -569,6 +569,55 @@ func @stop {
 //       DW_AT_decl_line 23
 //       DW_AT_type -> DW_TAG_base_type "int"
 //     DW_TAG_unspecified_parameters
+//   DW_TAG_typedef
+//     DW_AT_type -> DW_TAG_typedef "__builtin_va_list"
+//     DW_AT_name "va_list"
+//     DW_AT_decl_file "/include/__stdarg_va_list.h"
+//     DW_AT_decl_line 12
+//   DW_TAG_typedef
+//     DW_AT_type -> DW_TAG_array_type -> DW_TAG_structure_type "__va_list_tag"
+//     DW_AT_name "__builtin_va_list"
+//   DW_TAG_array_type
+//     DW_AT_type -> DW_TAG_structure_type "__va_list_tag"
+//     DW_TAG_subrange_type
+//       DW_AT_type -> DW_TAG_base_type "__ARRAY_SIZE_TYPE__"
+//       DW_AT_count 1
+//   DW_TAG_structure_type
+//     DW_AT_name "__va_list_tag"
+//     DW_AT_byte_size 24
+//     DW_TAG_member
+//       DW_AT_name "gp_offset"
+//       DW_AT_type -> DW_TAG_base_type "unsigned int"
+//       DW_AT_decl_file "/src/types.c"
+//       DW_AT_decl_line 24
+//       DW_AT_data_member_location 0
+//     DW_TAG_member
+//       DW_AT_name "fp_offset"
+//       DW_AT_type -> DW_TAG_base_type "unsigned int"
+//       DW_AT_decl_file "/src/types.c"
+//       DW_AT_decl_line 24
+//       DW_AT_data_member_location 4
+//     DW_TAG_member
+//       DW_AT_name "overflow_arg_area"
+//       DW_AT_type -> DW_TAG_pointer_type
+//       DW_AT_decl_file "/src/types.c"
+//       DW_AT_decl_line 24
+//       DW_AT_data_member_location 8
+//     DW_TAG_member
+//       DW_AT_name "reg_save_area"
+//       DW_AT_type -> DW_TAG_pointer_type
+//       DW_AT_decl_file "/src/types.c"
+//       DW_AT_decl_line 24
+//       DW_AT_data_member_location 16
+//   DW_TAG_base_type
+//     DW_AT_name "unsigned int"
+//     DW_AT_encoding DW_ATE_unsigned
+//     DW_AT_byte_size 4
+//   DW_TAG_pointer_type
+//   DW_TAG_base_type
+//     DW_AT_name "__ARRAY_SIZE_TYPE__"
+//     DW_AT_byte_size 8
+//     DW_AT_encoding DW_ATE_unsigned
 //   DW_TAG_subprogram
 //     DW_AT_low_pc length
 //     DW_AT_high_pc end of length
@@ -659,10 +708,6 @@ func @stop {
 //     DW_AT_name "char"
 //     DW_AT_encoding DW_ATE_signed_char
 //     DW_AT_byte_size 1
-//   DW_TAG_base_type
-//     DW_AT_name "__ARRAY_SIZE_TYPE__"
-//     DW_AT_byte_size 8
-//     DW_AT_encoding DW_ATE_unsigned
 //   DW_TAG_subprogram
 //     DW_AT_low_pc use_flags
 //     DW_AT_high_pc end of use_flags
@@ -714,10 +759,6 @@ func @stop {
 //       DW_AT_decl_file "/src/types.c"
 //       DW_AT_decl_line 3
 //       DW_AT_data_member_location 4
-//   DW_TAG_base_type
-//     DW_AT_name "unsigned int"
-//     DW_AT_encoding DW_ATE_unsigned
-//     DW_AT_byte_size 4
 //   DW_TAG_union_type
 //     DW_AT_name "value"
 //     DW_AT_byte_size 8
@@ -749,7 +790,6 @@ func @stop {
 //     DW_AT_name "double"
 //     DW_AT_encoding DW_ATE_float
 //     DW_AT_byte_size 8
-//   DW_TAG_pointer_type
 //   DW_TAG_subprogram
 //     DW_AT_low_pc stop
 //     DW_AT_high_pc end of stop
