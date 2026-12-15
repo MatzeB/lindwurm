@@ -1399,6 +1399,21 @@ for the truncation. llc keeps it in the XMM register with
 the two loops after that: llpc groups the loop's divisions, which leaves
 more of them waiting for the divider.
 
+## Loop order after allocation: loops through a back-edge block
+
+`scheduler/loop_order.py` reorders only blocks that branch to themselves.
+A loop whose back edge runs through a block of its own, such as the one
+that rebuilds constants in the fbgemm SpMDM kernels, is left alone. A patch
+that also takes those (only the body is reordered; the back-edge block
+runs in front of it as before) is in
+`~/bench_reports_keep/claude_3_uni2/lo/backedge_block.patch`. It is not
+applied because it measured neutral: the kernels' loops dispatch about 3 FP
+operations per cycle, near the pipe limit, so they are bound by throughput
+and no order helps them, although their FP scheduler is full in about 40%
+of the cycles. The test whether an order can help is FP operations per
+cycle well below the pipe limit (perlin: 2.1), not the scheduler stall
+alone. Apply it when a loop of that shape that is latency bound turns up.
+
 ## Pressure search: what is left
 
 From the review of 2026-11-10 and the ledger after it (benchmark log,
