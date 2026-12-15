@@ -885,6 +885,49 @@ Open, besides the next steps above:
   rule standing in for an allocation policy; with rematerialization across
   calls it could select BEXTR as LLVM does, and other constants CSE shares
   across a function would gain too.
+- **Recreating values after a call instead of storing them** (not started).
+  jemalloc's `ecache_alloc` (kernels-ref, PGO+ThinLTO, znver5) makes 4.1
+  calls per invocation in our build and in llc's, but stores 34.7 values to
+  the stack per invocation against llc's 15.1: 75.0M stores against 32.7M,
+  while loads stay close (153M against 142M); over the whole binary stack
+  accesses are even, since `ecache_dalloc` makes fewer. Besides the six
+  arguments on entry, the stores are values spilled right after their
+  definition to survive a later call, slots reused one value after another:
+  words just loaded from memory (about 14M), the thread-local base
+  (`mov %fs:0, r; lea -0x7b0(r), r`), address arithmetic, and one value
+  stored after an `xor` (not checked whether that is a constant at
+  allocation or a join). llc keeps such values in six callee-saved
+  registers; our hot path pushes four. The idea: a value that can be
+  recreated without a store, such as a constant, the thread pointer and
+  addresses computed from it, a `lea` of values that stay live, or a load
+  that stays valid under the alias rules across the call, is not stored
+  before the call but recreated after it. Next: causes and counts over all
+  suites before any change. It differs from two things:
+  - The rematerialization that exists (doc/regalloc.md) covers only
+    instructions without operands: immediates, constant addresses and
+    constant-pool loads. It knows neither the thread pointer, nor
+    computations from live values, nor loads from ordinary memory.
+  - The cold-call eviction rejected on 2026-12-13 (codex_2
+    `price-cold-call-eviction`: fewer stack accesses, but Richards +8.5%
+    cycles) changed which values keep registers. Recreation keeps the
+    assignment and drops a store, so a reload becomes a recreation. It may
+    still lose cycles where a reload was off the critical path and the
+    recreation is not (a recreated load waits on its address), so it
+    needs timings of a few programs early, not counts alone.
+
+  The allocator's experiment `call-exchange`, which swaps an entry value
+  for a value read after several calls, is no substitute. On the rule
+  branch alone (kernels-ref, PGO+ThinLTO, counted with timed freeing off)
+  it costs +88M instructions (+0.84%): `ecache_alloc` makes 16.5M fewer
+  stack accesses but 67.2M more instructions, 38.3M of them a zero that it
+  rebuilds in the eset loop because `%r15` goes to that loop's `sete`, and
+  `ecache_dalloc` makes 13.0M more stack accesses. Plain it gains (-0.20%
+  instructions, -3.9% stack accesses). With the wide compare
+  as well, which removes that loop's `sete`, it is near neutral (bench
+  counts, PGO+ThinLTO): kernels-ref +0.18% instructions and -0.51% stack
+  accesses, kernels-train -0.02% and -0.45%; `ecache_alloc` makes 15.4M
+  fewer stack accesses for 14.4M more instructions, and `ecache_dalloc`
+  12.6M more stack accesses.
 - Free-register preservation covers local fixed-register displacement,
   call clobbers and input permutations, and at a call the exchange with a
   caller's entry value (doc/regalloc.md, "Preserving a displaced value",
