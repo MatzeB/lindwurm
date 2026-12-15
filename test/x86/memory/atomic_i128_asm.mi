@@ -260,17 +260,13 @@ func @rmw_umax {
 // 	movq	%rcx, %rdx
 // .LBB9_1:
 // 	.cfi_register %rbx, %r9
-// 	cmpq	%rsi, %rax
-// 	seta	%cl
-// 	cmpq	%r8, %rdx
-// 	sete	%r10b
-// 	seta	%r11b
-// 	andb	%cl, %r10b
-// 	orb	%r10b, %r11b
-// 	movq	%rsi, %rbx
-// 	cmovneq	%rax, %rbx
+// 	cmpq	%rax, %rsi
 // 	movq	%r8, %rcx
-// 	cmovneq	%rdx, %rcx
+// 	sbbq	%rdx, %rcx
+// 	movq	%rsi, %rbx
+// 	cmovbq	%rax, %rbx
+// 	movq	%r8, %rcx
+// 	cmovbq	%rdx, %rcx
 // 	lock	cmpxchg16b	(%rdi)
 // 	jne	.LBB9_1
 // 	movq	%r9, %rbx
