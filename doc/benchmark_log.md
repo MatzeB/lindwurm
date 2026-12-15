@@ -47,6 +47,29 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-15 00:39 UTC — Loop bodies ordered by earliest start after allocation
+
+`0567ba8ad` on main `b32811ab0`, `--loop-latency-order` against the same
+build without it, plain mode, znver5, Ryzen 9 9950X, CPU 2. Medians of 5
+interleaved runs at each of two code positions (window15-2026-12-14.txt).
+Executed instructions are equal in every program: the option only reorders.
+
+| Program | Cycles, on / off | Spread |
+| --- | ---: | ---: |
+| `Misc/perlin` (llc 0.906) | 0.909 | 0.3% |
+| `Linpack/linpack-pc` | 0.991 | 0.9% |
+| `Misc/fp-convert` | 0.995 | 1.0% |
+| `Polybench/stencils/fdtd-2d` | 0.998 | 2.2% |
+| zstd decompress | 0.998 | 0.8% |
+| whetstone, spectral-norm, n-body | 0.999 to 1.001 | 0.3% |
+| `Misc/oourafft`, `Adobe-C++/loop_unroll` | 1.002 | 5.0% |
+| `Misc/ffbench` | 1.004 | 2.4% |
+| imagecodecs png-read | 1.007 (1.013 and 1.001) | 1.5% |
+
+Reordered loop blocks on znver5, by distinct unit: default 2372 in 738
+functions, folly 143 in 49, imagecodecs 875 in 222, zstd 534 in 145. The
+fbgemm kernels have no one-block hot loop and do not change.
+
 ## 2026-12-14 23:47 UTC — Bit tests into mask registers, scalar loads into xmm16 and up
 
 Base is main `ed31ccf15`. `f10aea0d9` selects `vptestm` and `vptestnm` for
