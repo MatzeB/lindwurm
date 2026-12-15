@@ -65,6 +65,9 @@ pub struct X86Policy {
     /// where the one 512-bit extension from an XMM register holds a loop up whose loads miss the
     /// cache (tuning CPUs in [`WIDEN_THROUGH_YMM_CPUS`]).
     pub widen_through_ymm: bool,
+    /// Scalar loads into xmm16 to xmm31 as `vmovq` or `vmovd` (tuning CPUs in
+    /// [`SLOW_SCALAR_EVEX_LOAD_CPUS`]).
+    pub integer_scalar_evex_loads: bool,
     /// A 64-bit divide of operands not known to fit 32 bits tests at run time whether they do and
     /// divides with DIV32 then (`select/divrem.rs`), as LLVM's BypassSlowDivision does on CPUs
     /// with TuningSlowDivide64, unless the function is optimized for size.
@@ -441,6 +444,12 @@ fn attribute_list(text: &str) -> Vec<(String, Option<String>)> {
 /// (`widen_through_ymm`). LLVM uses the one instruction.
 pub const WIDEN_THROUGH_YMM_CPUS: &[&str] = &["znver5"];
 
+/// Tuning CPUs on which `vmovsd`, `vmovss` and `vmovddup` from memory take two cycles more in
+/// their EVEX form, the one that reaches xmm16 to xmm31, than in their VEX form, whatever reads the
+/// value: Zen 5. `vmovq`, `vmovd` and `vpbroadcastq` do not (`integer_scalar_evex_loads`). LLVM uses
+/// the floating-point forms.
+pub const SLOW_SCALAR_EVEX_LOAD_CPUS: &[&str] = &["znver5"];
+
 /// Tuning CPUs on which `vpcompress*` and `vcompressp*` with a memory destination are microcoded
 /// and take well over a hundred cycles, where the register forms take a few: Zen 4
 /// (`compress_through_register`). Zen 5's memory form is quicker than the register form and a
@@ -586,6 +595,7 @@ impl X86Policy {
             split_serial_multiply: !optsize && tune_cpu == "znver5",
             compress_through_register,
             widen_through_ymm: !optsize && WIDEN_THROUGH_YMM_CPUS.contains(&tune_cpu.as_str()),
+            integer_scalar_evex_loads: SLOW_SCALAR_EVEX_LOAD_CPUS.contains(&tune_cpu.as_str()),
             guard_wide_divisions,
             fold_call_target_loads: optsize
                 || !REGISTER_CALL_TARGET_CPUS.contains(&tune_cpu.as_str()),

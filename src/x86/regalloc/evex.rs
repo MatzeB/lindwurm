@@ -13,7 +13,8 @@
 //! `x86_use_evex_forms()` runs last: an instruction given a register of xmm16 to xmm31 takes
 //! its EVEX opcode. The assembly is the same, `vaddss` either way, and the assembler encodes
 //! EVEX where a register needs it; LLVM selects EVEX and re-encodes as VEX what does not
-//! (X86CompressEVEX), which comes to the same.
+//! (X86CompressEVEX), which comes to the same. Only scalar loads get another instruction on some
+//! CPUs (`INTEGER_SCALAR_LOADS`).
 
 use crate::hash::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -367,11 +368,25 @@ fn outside_class(cx: &Context, operation: OperationId, extended: &RegisterUnits)
     })
 }
 
-/// Give the instructions allocation put in xmm16 to xmm31 their EVEX opcodes.
+/// Scalar loads that some CPUs take longer for in the EVEX form, and the loads of the same bits that
+/// they do not.
+const INTEGER_SCALAR_LOADS: [(Opcode, Opcode); 3] = [
+    (VMOVSDrm, VMOVQI2PQIZrm),
+    (VMOVSSrm, VMOVDI2PDIZrm),
+    (VMOVDDUPrm, VPBROADCASTQZ128rm),
+];
+
+/// Give the instructions allocation put in xmm16 to xmm31 their EVEX opcodes. With
+/// `integer_scalar_evex_loads` those of scalar loads are the integer moves, `vmovq` for `vmovsd`.
 pub fn x86_use_evex_forms(cx: &mut Context, function: &MIFunction, policy: &X86Policy) {
-    let forms = evex_forms(&policy.features);
+    let mut forms = evex_forms(&policy.features);
     if forms.is_empty() {
         return;
+    }
+    if policy.integer_scalar_evex_loads {
+        let mut with_integer_loads = (*forms).clone();
+        with_integer_loads.extend(INTEGER_SCALAR_LOADS);
+        forms = Arc::new(with_integer_loads);
     }
     for &block in function.blocks(cx).to_vec().iter() {
         for operation in cx.block(block).operations().to_vec() {
