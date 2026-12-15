@@ -267,6 +267,9 @@ pub struct PolicyOverrides {
     /// `--reassociate` / `--no-reassociate` (default on): reassociate scheduled integer sums for
     /// the critical path.
     pub reassociate: Option<bool>,
+    /// `--reassociate-lengthen` / `--no-reassociate-lengthen` (default off): also reassociate
+    /// where a register stays busy longer, if the block's register pressure still fits.
+    pub reassociate_lengthen: Option<bool>,
     /// `--carried-readers-unreached` / `--no-carried-readers-unreached` (default on): leave a
     /// reader of a loop-carried value that its next value depends on to the register-need order
     /// where putting it first would leave more values waiting than a register bank holds.

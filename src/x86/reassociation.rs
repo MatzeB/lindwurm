@@ -29,6 +29,15 @@
 //! block is tried with that bias first; where it raises a register bank's demand above the
 //! bank's size and by more than one over the original schedule, the block falls back to the
 //! ordinary rewrites.
+//!
+//! With `lengthen` (`--reassociate-lengthen`, off by default) a block outside an accumulator
+//! chain takes the swaps that keep a register busy longer as well, where its peak pressure
+//! afterwards stays within the bank, or does not rise where it exceeded it already; else the block
+//! is reassociated without them. CPython's `k_mul` is the case: `carry = (carry + z[i]) + a[i] *
+//! f`, the product computed between the two sums, so that adding the carry last keeps `z[i]` and
+//! the carry live across the multiply, and takes one sum off the carry's chain per digit, as LLVM's
+//! MachineCombiner does.
+
 use crate::graph::loops::compute_loopinfo;
 use crate::hash::HashMap;
 use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
@@ -118,6 +127,7 @@ pub fn reassociate_scheduled(
     cx: &mut Context,
     function: &MIFunction,
     enabled: bool,
+    lengthen: bool,
     policy: &X86Policy,
 ) -> bool {
     if !enabled {
@@ -151,21 +161,41 @@ pub fn reassociate_scheduled(
             continue;
         }
         let mut chain = carried_chain(cx, block);
+        if chain.is_empty() && lengthen {
+            let liveness = liveness.get_or_insert_with(|| compute_liveness(cx, function));
+            let banks = banks.get_or_insert_with(|| x86_pressure_banks(cx, function, policy));
+            let live_out = &liveness[&block].live_out;
+            let before = block_pressure(cx, block, banks, live_out);
+            let original_order = cx.block(block).operations().to_vec();
+            let original_values = operand_values(cx, &original_order);
+            if !reassociate_block(cx, block, &mut chain, true) {
+                continue;
+            }
+            // Busy registers may rise to the bank's size, or not at all in a block whose
+            // pressure exceeds it already.
+            let peaks = block_pressure(cx, block, banks, live_out);
+            if banks
+                .iter()
+                .zip(peaks.iter().zip(&before))
+                .all(|(bank, (peak, before))| {
+                    peak.count <= (bank.registers.len() as i64).max(before.count)
+                })
+            {
+                changed = true;
+                continue;
+            }
+            restore(cx, block, original_order, &original_values);
+        }
         if chain.is_empty() {
-            changed |= reassociate_block(cx, block, &mut chain);
+            changed |= reassociate_block(cx, block, &mut chain, false);
             continue;
         }
         // Try the recurrence-biased schedule as a block. All operands stay in the same block, so
         // its change in order preserves edge liveness.
         let original_order = cx.block(block).operations().to_vec();
-        let original_values: Vec<(OperandId, Option<ValueId>)> = original_order
-            .iter()
-            .filter(|&&operation| family(cx, operation).is_some())
-            .flat_map(|&operation| cx.operation(operation).operands().to_vec())
-            .map(|operand| (operand, cx.operand(operand).value))
-            .collect();
+        let original_values = operand_values(cx, &original_order);
         let length = chain.len();
-        let trial_changed = reassociate_block(cx, block, &mut chain);
+        let trial_changed = reassociate_block(cx, block, &mut chain, false);
         if chain.len() == length {
             changed |= trial_changed;
             continue;
@@ -203,9 +233,20 @@ pub fn reassociate_scheduled(
             changed = true;
             continue;
         }
-        changed |= reassociate_block(cx, block, &mut HashMap::default());
+        changed |= reassociate_block(cx, block, &mut HashMap::default(), false);
     }
     changed
+}
+
+/// The operands of the associative operations of `operations` with their values, which
+/// reassociation may swap.
+fn operand_values(cx: &Context, operations: &[OperationId]) -> Vec<(OperandId, Option<ValueId>)> {
+    operations
+        .iter()
+        .filter(|&&operation| family(cx, operation).is_some())
+        .flat_map(|&operation| cx.operation(operation).operands().to_vec())
+        .map(|operand| (operand, cx.operand(operand).value))
+        .collect()
 }
 
 /// Put back an order of `block`'s operations and the values of operands.
@@ -400,6 +441,7 @@ fn reassociate_block(
     cx: &mut Context,
     block: BlockId,
     chain: &mut HashMap<ValueId, ValueId>,
+    lengthen: bool,
 ) -> bool {
     let mut position = positions(cx, block);
     let mut depth: HashMap<ValueId, i64> = HashMap::default();
@@ -414,6 +456,7 @@ fn reassociate_block(
                 &mut position,
                 &mut depth,
                 chain,
+                lengthen,
             )
         {
             changed = true;
@@ -436,7 +479,10 @@ fn reassociate_block(
 }
 
 /// Swap an operand of `outer` with one of the operation computing its other operand where that
-/// shortens the chain to `outer`'s result.
+/// shortens the chain to `outer`'s result; with `lengthen` also where a register is then busy
+/// longer.
+// The parameters of Python's `_reassociate`.
+#[allow(clippy::too_many_arguments)]
 fn reassociate(
     cx: &mut Context,
     outer: OperationId,
@@ -445,6 +491,7 @@ fn reassociate(
     position: &mut HashMap<OperationId, usize>,
     depth: &mut HashMap<ValueId, i64>,
     chain: &mut HashMap<ValueId, ValueId>,
+    lengthen: bool,
 ) -> bool {
     if !only_first_result_read(cx, outer) {
         return false;
@@ -502,7 +549,9 @@ fn reassociate(
             {
                 continue;
             }
-        } else if after >= before || lengthens(cx, inner, outer, late_value, c, block, position) {
+        } else if after >= before
+            || (!lengthen && lengthens(cx, inner, outer, late_value, c, block, position))
+        {
             continue;
         }
         let score = (!recurrence, after);

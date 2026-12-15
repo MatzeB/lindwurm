@@ -478,6 +478,8 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                 selection.policy.carried_readers_unreached = Some(false)
             }
             "--no-reassociate" => selection.policy.reassociate = Some(false),
+            "--reassociate-lengthen" => selection.policy.reassociate_lengthen = Some(true),
+            "--no-reassociate-lengthen" => selection.policy.reassociate_lengthen = Some(false),
             "--stack-coloring" => selection.policy.stack_coloring = Some(true),
             "--no-stack-coloring" => selection.policy.stack_coloring = Some(false),
             "--enable-tlsdesc" => selection.policy.tls_descriptors = true,
@@ -1852,6 +1854,7 @@ fn run_stage(
                 context,
                 &functions[function],
                 overrides.reassociate.unwrap_or(true),
+                overrides.reassociate_lengthen.unwrap_or(false),
                 &policy,
             );
         }

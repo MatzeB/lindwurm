@@ -285,6 +285,9 @@ fn parse_arguments(
     if explicit_policy.reassociate.is_some() {
         options.selection.policy.reassociate = explicit_policy.reassociate;
     }
+    if explicit_policy.reassociate_lengthen.is_some() {
+        options.selection.policy.reassociate_lengthen = explicit_policy.reassociate_lengthen;
+    }
     if explicit_policy.carry_loop_invariants.is_some() {
         options.selection.policy.carry_loop_invariants = explicit_policy.carry_loop_invariants;
     }
