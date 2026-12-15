@@ -235,6 +235,20 @@ pub fn attachment(metadata: &[MetadataAttachment], kind: &str) -> Option<Metadat
         .map(|a| a.node)
 }
 
+pub fn is_definition(module: &Module, subprogram: MetadataId) -> bool {
+    DI::new(module, subprogram).has_word("spFlags", "DISPFlagDefinition")
+}
+
+/// The subprogram a local scope, such as a lexical block, is in.
+pub fn scope_subprogram(module: &Module, mut scope: Option<MetadataId>) -> Option<MetadataId> {
+    while let Some(node) = scope
+        && !is_kind(module, Some(node), DebugNodeKind::Subprogram)
+    {
+        scope = DI::new(module, node).node("scope");
+    }
+    scope
+}
+
 /// The `DISubprogram` attached to a function as `!dbg`, if any.
 pub fn subprogram_of(module: &Module, function: crate::llvm_ir::FunctionId) -> Option<MetadataId> {
     let node = attachment(module.function(function).ok()?.metadata(), "dbg")?;

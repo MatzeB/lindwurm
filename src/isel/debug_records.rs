@@ -4,9 +4,12 @@
 //! A debug record (`#dbg_value(i32 %x, !var, ...)`) or `llvm.dbg.*` call refers to values,
 //! and Python's LLVM IR counts that as a use, which passes read as a reason to keep or not to
 //! fold a value. Debug information must not change code, so the pipeline's first stage takes
-//! what milestone 1 needs, the subprogram and the variables the records name, and erases the
-//! records before strength reduction sees them.
-use crate::debuginfo::metadata::{is_kind, subprogram_of};
+//! what the writer needs, the subprogram, the variables the records name and the subprograms
+//! inlined and called, and erases the records before strength reduction sees them.
+use crate::debuginfo::metadata::{
+    DI, attachment, is_definition, is_kind, scope_subprogram, subprogram_of,
+};
+use crate::hash::{HashMap, HashSet};
 use crate::llvm_ir::{
     BlockItem, DebugNodeKind, FunctionId, InstructionId, IrError, MetadataAsValueData, MetadataId,
     Module, Opcode, OperandId, ValueKind,
@@ -67,8 +70,10 @@ pub fn debug_node(llvm: &Module, id: MetadataId) -> DebugNode {
     }
 }
 
-/// The function's subprogram and the local variables its debug instructions name, in
-/// first-use order; None without a subprogram.
+/// What the function's code says for debug information: its subprogram, the local variables its
+/// debug instructions name, the subprograms inlined into it and the declared ones it calls, in
+/// first-use order; None without a subprogram. Declarations of called functions count only where
+/// the subprogram promises a description of all its calls, as with llc.
 pub fn function_debug(
     llvm: &Module,
     function: FunctionId,
@@ -76,25 +81,83 @@ pub fn function_debug(
     let Some(subprogram) = subprogram_of(llvm, function) else {
         return Ok(None);
     };
+    let describes_calls = DI::new(llvm, subprogram).has_word("flags", "DIFlagAllCallsDescribed");
     let mut variables: Vec<MetadataId> = Vec::new();
-    for item in debug_items(llvm, function)? {
-        let operands: &[OperandId] = match item {
-            BlockItem::DebugRecord(record) => llvm.debug_record(record)?.operands(),
-            BlockItem::Instruction(instruction) => llvm.instruction(instruction)?.operands(),
-        };
-        for &operand in operands {
-            if let Some(node) = metadata_operand(llvm, operand)
-                && is_kind(llvm, Some(node), DebugNodeKind::LocalVariable)
-                && !variables.contains(&node)
-            {
-                variables.push(node);
+    let mut inlined: Vec<MetadataId> = Vec::new();
+    let mut called: Vec<MetadataId> = Vec::new();
+    let mut locations: HashSet<MetadataId> = HashSet::default();
+    let mut scopes: HashMap<MetadataId, Option<MetadataId>> = HashMap::default();
+    for &block in llvm.function(function)?.blocks() {
+        for &item in llvm.block(block)?.items() {
+            let operands: &[OperandId] = match item {
+                BlockItem::DebugRecord(record) => llvm.debug_record(record)?.operands(),
+                BlockItem::Instruction(instruction) if is_debug_call(llvm, instruction) => {
+                    llvm.instruction(instruction)?.operands()
+                }
+                BlockItem::Instruction(instruction) => {
+                    let data = llvm.instruction(instruction)?;
+                    if let Some(location) = attachment(data.metadata(), "dbg") {
+                        add_inlined(llvm, location, &mut inlined, &mut locations, &mut scopes);
+                    }
+                    if describes_calls
+                        && let Some(call) = data.call_operands()
+                        && let Some(target) = llvm.operand(call.callee)?.value
+                        && let ValueKind::Function(callee) = llvm.value(target)?.kind
+                        && let Some(callee) = subprogram_of(llvm, callee)
+                        && !is_definition(llvm, callee)
+                        && !called.contains(&callee)
+                    {
+                        called.push(callee);
+                    }
+                    continue;
+                }
+            };
+            for &operand in operands {
+                if let Some(node) = metadata_operand(llvm, operand)
+                    && is_kind(llvm, Some(node), DebugNodeKind::LocalVariable)
+                    && !variables.contains(&node)
+                {
+                    variables.push(node);
+                }
             }
         }
     }
+    let nodes = |list: Vec<MetadataId>| list.into_iter().map(|v| debug_node(llvm, v)).collect();
     Ok(Some(FunctionDebug {
         subprogram: debug_node(llvm, subprogram),
-        variables: variables.into_iter().map(|v| debug_node(llvm, v)).collect(),
+        variables: nodes(variables),
+        inlined: nodes(inlined),
+        called: nodes(called),
     }))
+}
+
+/// Add the subprograms that the chain of `inlinedAt` from `location` names. `locations` are the
+/// ones seen, `scopes` the subprograms of the scopes seen.
+fn add_inlined(
+    llvm: &Module,
+    location: MetadataId,
+    inlined: &mut Vec<MetadataId>,
+    locations: &mut HashSet<MetadataId>,
+    scopes: &mut HashMap<MetadataId, Option<MetadataId>>,
+) {
+    let mut location = Some(location);
+    while let Some(node) = location
+        && locations.insert(node)
+    {
+        let view = DI::new(llvm, node);
+        let (Some(caller), Some(scope)) = (view.node("inlinedAt"), view.node("scope")) else {
+            return;
+        };
+        let subprogram = *scopes
+            .entry(scope)
+            .or_insert_with(|| scope_subprogram(llvm, Some(scope)));
+        if let Some(subprogram) = subprogram
+            && !inlined.contains(&subprogram)
+        {
+            inlined.push(subprogram);
+        }
+        location = Some(caller);
+    }
 }
 
 /// The functions the `llvm.dbg.*` calls of `function` call: what Python's data block still
@@ -209,5 +272,46 @@ mod tests {
         assert_eq!(uses(&llvm), [1, 2]);
         drop_debug_instructions(&mut llvm, function).unwrap();
         assert_eq!(uses(&llvm), [0, 0]);
+    }
+
+    /// A declaration's `!dbg` comes before its node, and the parser fills it in; the code of
+    /// `helper` inlined from a lexical block names it (Python
+    /// `test_function_debug_names_inlined_and_called_subprograms`).
+    #[test]
+    fn function_debug_names_inlined_and_called_subprograms() {
+        let llvm = crate::llvm_parse::parse_module(
+            "define void @caller() !dbg !4 {
+  call void @callee(), !dbg !9
+  ret void, !dbg !10
+}
+
+declare !dbg !11 void @callee()
+
+!llvm.dbg.cu = !{!0}
+!llvm.module.flags = !{!2}
+
+!0 = distinct !DICompileUnit(language: DW_LANG_C_plus_plus_14, file: !1, emissionKind: FullDebug)
+!1 = !DIFile(filename: \"a.cpp\", directory: \"/src\")
+!2 = !{i32 2, !\"Debug Info Version\", i32 3}
+!3 = !DISubroutineType(types: !{null})
+!4 = distinct !DISubprogram(name: \"caller\", scope: !1, file: !1, line: 1, type: !3, flags: DIFlagAllCallsDescribed, spFlags: DISPFlagDefinition, unit: !0)
+!5 = distinct !DISubprogram(name: \"helper\", scope: !1, file: !1, line: 2, type: !3, spFlags: DISPFlagDefinition, unit: !0)
+!6 = distinct !DILexicalBlock(scope: !5, file: !1, line: 3)
+!7 = distinct !DILocation(line: 5, scope: !4)
+!9 = !DILocation(line: 4, scope: !6, inlinedAt: !7)
+!10 = !DILocation(line: 6, scope: !4)
+!11 = !DISubprogram(name: \"callee\", scope: !1, file: !1, line: 7, type: !3, spFlags: 0)
+",
+        )
+        .unwrap();
+        let caller = llvm
+            .functions()
+            .find(|(_, f)| llvm.name(f.value).ok().flatten() == Some(b"caller".as_slice()))
+            .unwrap()
+            .0;
+        let debug = function_debug(&llvm, caller).unwrap().unwrap();
+        let ids = |nodes: &[DebugNode]| nodes.iter().map(|n| n.id).collect::<Vec<_>>();
+        assert_eq!(ids(&debug.inlined), [llvm.numbered_metadata(5)]);
+        assert_eq!(ids(&debug.called), [llvm.numbered_metadata(11)]);
     }
 }

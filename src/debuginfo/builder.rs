@@ -6,12 +6,12 @@
 //! definitions with their code range and parameters) and global variables. A node's DIE is
 //! made once; attribute order is llc's.
 use super::die::{DieId, Dies, Part, Value};
-use super::dwarf::{ACCESS, AT, ATE, CC, LANG, OP, TAG, VIRTUALITY};
+use super::dwarf::{ACCESS, AT, ATE, CC, INL, LANG, OP, TAG, VIRTUALITY};
 use super::leb128::{sleb128, uleb128};
-use super::metadata::{DI, is_kind};
+use super::metadata::{DI, is_definition, is_kind};
 use super::module::FileTable;
 use super::target::DebugTarget;
-use crate::hash::HashMap;
+use crate::hash::{HashMap, HashSet};
 use crate::llvm_ir::{
     Constant, DebugNodeKind as K, GlobalId, IntegerValue, MetadataId, MetadataValue, Module,
     OperandId, Type, TypeRef, ValueKind,
@@ -25,12 +25,15 @@ const TYPE_KINDS: [K; 4] = [
     K::SubroutineType,
 ];
 
-/// What emission says about one function with a subprogram: the subprogram, the local
-/// variables its records name, and its code's labels and section.
+/// What emission says about one function with a subprogram: the subprogram, the local variables
+/// its records name, the subprograms inlined into it and the declared ones it calls, and its
+/// code's labels and section.
 #[derive(Clone, Debug)]
 pub struct DebugFunction {
     pub subprogram: MetadataId,
     pub variables: Vec<MetadataId>,
+    pub inlined: Vec<MetadataId>,
+    pub called: Vec<MetadataId>,
     pub begin: String,
     pub end: String,
     pub section: crate::bytes::ByteString,
@@ -116,7 +119,21 @@ pub struct UnitBuilder<'m, 't> {
     target: &'t dyn DebugTarget,
     pub language: u32,
     pub minimal: bool,
+    /// `debugInfoForProfiling` of the unit.
+    profiling: bool,
     nodes: HashMap<MetadataId, DieId>,
+    /// The unit's functions, and the subprograms inlined into them with the argument variables
+    /// that records name.
+    emitted: HashSet<MetadataId>,
+    inlined: HashMap<MetadataId, Vec<MetadataId>>,
+    /// The abstract DIEs of subprograms and of their parameters.
+    abstract_dies: HashMap<MetadataId, DieId>,
+    parameters: HashMap<MetadataId, DieId>,
+    completed: HashSet<MetadataId>,
+    /// Imports and static variables of functions, for the unit's end.
+    pub local_entities: Vec<MetadataId>,
+    /// DIEs of virtual functions whose class has no DIE yet.
+    containing_types: Vec<(DieId, MetadataId)>,
     index_type: Option<DieId>,
     pub tree: Dies,
     /// The DW_TAG_compile_unit.
@@ -131,8 +148,10 @@ impl<'m, 't> UnitBuilder<'m, 't> {
         version: i128,
         files: &'t RefCell<FileTable>,
         target: &'t dyn DebugTarget,
+        functions: &[DebugFunction],
     ) -> Self {
         let view = DI::new(module, unit);
+        let profiling = view.boolean("debugInfoForProfiling");
         let language = view
             .keyword("language")
             .map_or(0, |word| LANG.number(&word).expect("a known language"));
@@ -147,7 +166,15 @@ impl<'m, 't> UnitBuilder<'m, 't> {
             target,
             language,
             minimal,
+            profiling,
             nodes: HashMap::default(),
+            emitted: functions.iter().map(|f| f.subprogram).collect(),
+            inlined: inlined_arguments(module, functions),
+            abstract_dies: HashMap::default(),
+            parameters: HashMap::default(),
+            completed: HashSet::default(),
+            local_entities: Vec::new(),
+            containing_types: Vec::new(),
             index_type: None,
             tree,
             die,
@@ -323,6 +350,9 @@ impl<'m, 't> UnitBuilder<'m, 't> {
 
     pub fn type_die(&mut self, node: Option<MetadataId>) -> Option<DieId> {
         let node = node?;
+        if let Some(&known) = self.nodes.get(&node) {
+            return Some(known);
+        }
         let view = self.di(node);
         view.kind?;
         let mut tag = tag_of(self.module, node);
@@ -688,10 +718,13 @@ impl<'m, 't> UnitBuilder<'m, 't> {
         if view.has_word("flags", "DIFlagArtificial") {
             self.add(die, "artificial", Value::Flag);
         }
-        if let Some(&MetadataValue::TypedValue { ty, operand }) = view.field("extraData")
-            && let Some(constant) = self.constant(ty, operand, view.node("baseType"))
-        {
-            self.add(die, "const_value", constant);
+        if let Some(&MetadataValue::TypedValue { ty, operand }) = view.field("extraData") {
+            if let Some(constant) = self.constant(ty, operand, view.node("baseType")) {
+                self.add(die, "const_value", constant);
+            }
+            if let Some(array) = self.integer_array_bytes(ty, operand) {
+                self.add(die, "const_value", Value::Block(array));
+            }
         }
         let align = view.integer("align") >> 3;
         if align != 0 {
@@ -702,34 +735,157 @@ impl<'m, 't> UnitBuilder<'m, 't> {
 
     // ------------------------------------------------------------ subprograms
 
-    /// The DIE of `node`: a declaration complete with its attributes, a definition only
-    /// created (its attributes come with its code).
+    /// The DIE that stands for `node` where something refers to it or is declared in it: a
+    /// declaration complete with its attributes; of a definition the abstract one if it was
+    /// inlined or has no code here, else the one `add_function()` completes.
     pub fn subprogram_die(&mut self, node: MetadataId) -> DieId {
+        let emitted = self.emitted.contains(&node) && !self.inlined.contains_key(&node);
+        if emitted || self.minimal || !is_definition(self.module, node) {
+            return self.subprogram_die_in(node, false);
+        }
+        self.abstract_die(node)
+    }
+
+    /// The DIE of `node` among the abstract DIEs or the others; a definition's is only created.
+    fn subprogram_die_in(&mut self, node: MetadataId, abstract_die: bool) -> DieId {
+        let known = |builder: &Self| {
+            let dies = if abstract_die {
+                &builder.abstract_dies
+            } else {
+                &builder.nodes
+            };
+            dies.get(&node).copied()
+        };
+        if let Some(die) = known(self) {
+            return die;
+        }
         let view = self.di(node);
-        let mut context = if self.minimal {
+        let declaration = view.node("declaration");
+        let context = if self.minimal || declaration.is_some() {
             self.die
         } else {
             self.context_die(view.node("scope"))
         };
-        if let Some(&die) = self.nodes.get(&node) {
-            return die;
-        }
-        let declaration = view.node("declaration");
         if let Some(declaration) = declaration
             && !self.minimal
         {
-            context = self.die;
             self.subprogram_die(declaration);
-            if let Some(&die) = self.nodes.get(&node) {
-                return die;
-            }
+        }
+        // Either may have created it.
+        if let Some(die) = known(self) {
+            return die;
         }
         let die = self.tree.child(context, TAG.get("subprogram"));
-        self.nodes.insert(node, die);
-        if !view.has_word("spFlags", "DISPFlagDefinition") {
+        if abstract_die {
+            self.abstract_dies.insert(node, die);
+        } else {
+            self.nodes.insert(node, die);
+        }
+        if !is_definition(self.module, node) {
             self.subprogram_attributes(die, node);
         }
         die
+    }
+
+    /// llc's abstract subprogram: what all the code of a function that was inlined has in
+    /// common, its name, type and arguments. Its code and its inlined copies refer to it, and it
+    /// is the scope of what the function declares.
+    pub fn abstract_die(&mut self, node: MetadataId) -> DieId {
+        if let Some(&die) = self.abstract_dies.get(&node) {
+            return die;
+        }
+        let die = self.subprogram_die_in(node, true);
+        if !self.tree.dies[die].attributes.is_empty() {
+            // Made, with all it has, while its context was.
+            return die;
+        }
+        self.subprogram_attributes(die, node);
+        let view = self.di(node);
+        if !self.minimal || view.has_word("flags", "DIFlagNameIsSimplified") {
+            self.template_parameters(die, view.nodes("templateParams"));
+        }
+        let form = if self.version >= 5 {
+            "implicit_const"
+        } else {
+            "data1"
+        };
+        let inlined = i128::from(INL.get("inlined"));
+        self.add(die, "inline", Value::constant_form(inlined, form));
+        die
+    }
+
+    /// The parameters of an inlined subprogram's abstract DIE and what it declares, made once:
+    /// llc makes them after the DIE, when the first function into which it was inlined is done,
+    /// so that what was declared in it in between comes first. One made only as a scope gets
+    /// none.
+    fn abstract_children(&mut self, node: MetadataId) {
+        let die = self.abstract_die(node);
+        if !self.completed.insert(node) {
+            return;
+        }
+        let mut object_pointer = None;
+        let variables = self.inlined.get(&node).cloned().unwrap_or_default();
+        for variable in self.arguments_of(node, &variables) {
+            let parameter = self.tree.child(die, TAG.get("formal_parameter"));
+            self.parameters.insert(variable, parameter);
+            self.variable(parameter, variable);
+            if self.di(variable).has_word("flags", "DIFlagObjectPointer") {
+                object_pointer = Some(parameter);
+            }
+        }
+        if let Some(object_pointer) = object_pointer {
+            self.add(die, "object_pointer", Value::Reference(object_pointer));
+        }
+        self.retained(node);
+    }
+
+    /// The argument variables of `node` by number: those of `variables` and, as a parameter
+    /// optimized out has no record left, of its retainedNodes, from which llc takes it too.
+    fn arguments_of(&self, node: MetadataId, variables: &[MetadataId]) -> Vec<MetadataId> {
+        let retained = self.di(node).nodes("retainedNodes");
+        let mut candidates: Vec<MetadataId> = Vec::new();
+        for &variable in variables.iter().chain(&retained) {
+            if !candidates.contains(&variable) {
+                candidates.push(variable);
+            }
+        }
+        let mut arguments: Vec<(i128, MetadataId)> = Vec::new();
+        for variable in candidates {
+            if !is_kind(self.module, Some(variable), K::LocalVariable) {
+                continue;
+            }
+            let view = self.di(variable);
+            let argument = view.integer("arg");
+            if argument != 0 && view.node("scope") == Some(node) {
+                arguments.push((argument, variable));
+            }
+        }
+        arguments.sort_by_key(|&(argument, _)| argument);
+        arguments
+            .into_iter()
+            .map(|(_, variable)| variable)
+            .collect()
+    }
+
+    /// What the retainedNodes of `node` declare besides its arguments: types, the types of
+    /// local variables, whose own DIEs come with milestone 3, and for `finish()` imported names
+    /// and static variables.
+    fn retained(&mut self, node: MetadataId) {
+        for retained in self.di(node).nodes("retainedNodes") {
+            let view = self.di(retained);
+            match view.kind {
+                Some(K::LocalVariable) => {
+                    self.type_die(view.node("type"));
+                }
+                Some(kind) if TYPE_KINDS.contains(&kind) => {
+                    self.type_die(Some(retained));
+                }
+                Some(K::ImportedEntity | K::GlobalVariableExpression) => {
+                    self.local_entities.push(retained);
+                }
+                _ => {}
+            }
+        }
     }
 
     /// llc's applySubprogramDefinitionAttributes(): what a definition with a declaration
@@ -782,14 +938,19 @@ impl<'m, 't> UnitBuilder<'m, 't> {
         }
     }
 
-    /// llc's applySubprogramAttributes().
+    /// llc's applySubprogramAttributes(): with line tables only, just the name, and the source
+    /// line for profiling.
     fn subprogram_attributes(&mut self, die: DieId, node: MetadataId) {
-        if self.subprogram_definition_attributes(die, node) {
+        // With line tables only, just the name, and the source line for profiling.
+        let located = !self.minimal || self.profiling;
+        if located && self.subprogram_definition_attributes(die, node) {
             return;
         }
         let view = self.di(node);
         self.string(die, "name", view.string("name"));
-        self.source_line(die, node);
+        if located {
+            self.source_line(die, node);
+        }
         if self.minimal {
             return;
         }
@@ -828,7 +989,11 @@ impl<'m, 't> UnitBuilder<'m, 't> {
                 "virtuality",
                 Value::constant_form(i128::from(virtuality), "data1"),
             );
-            if let Some(index) = view.plain_integer("virtualIndex") {
+            // -1: not known.
+            if let Some(index) = view.plain_integer("virtualIndex")
+                && index != -1
+                && index != 0xFFFF_FFFF
+            {
                 let mut bytes = vec![OP.get("constu") as u8];
                 bytes.extend(uleb128(index as u128));
                 self.add(
@@ -837,7 +1002,15 @@ impl<'m, 't> UnitBuilder<'m, 't> {
                     Value::Expression(vec![Part::Bytes(bytes)]),
                 );
             }
-            self.type_attribute(die, view.node("containingType"), "containing_type");
+            if let Some(containing) = view.node("containingType") {
+                // It gets no DIE for this alone, as with llc.
+                match self.nodes.get(&containing) {
+                    Some(&type_die) => {
+                        self.add(die, "containing_type", Value::Reference(type_die));
+                    }
+                    None => self.containing_types.push((die, containing)),
+                }
+            }
         }
         if !sp_flag("DISPFlagDefinition") {
             self.add(die, "declaration", Value::Flag);
@@ -874,11 +1047,30 @@ impl<'m, 't> UnitBuilder<'m, 't> {
         }
     }
 
-    /// The DIE of a function's code: its range, then its subprogram's attributes and
-    /// parameters.
+    /// The DIEs a function's code needs: its own, with its range, and what the subprograms
+    /// inlined into it and called by it declare.
     pub fn add_function(&mut self, function: &DebugFunction) {
         let node = function.subprogram;
-        let die = self.subprogram_die(node);
+        self.ranges.push((
+            function.begin.clone(),
+            function.end.clone(),
+            function.section.clone(),
+        ));
+        if self.minimal {
+            // llc describes a function in a unit of line tables only where something was
+            // inlined into it, and the inlined ones by name.
+            if function.inlined.is_empty() && !self.profiling {
+                return;
+            }
+            for &subprogram in &function.inlined {
+                self.abstract_die(subprogram);
+            }
+        } else {
+            for &subprogram in &function.inlined {
+                self.abstract_children(subprogram);
+            }
+        }
+        let die = self.subprogram_die_in(node, false);
         self.add(
             die,
             "low_pc",
@@ -892,43 +1084,43 @@ impl<'m, 't> UnitBuilder<'m, 't> {
                 begin: function.begin.clone(),
             },
         );
-        self.ranges.push((
-            function.begin.clone(),
-            function.end.clone(),
-            function.section.clone(),
-        ));
-        self.subprogram_attributes(die, node);
         if self.minimal {
-            self.function_template_parameters(die, node);
+            if self.inlined.contains_key(&node) {
+                let origin = self.abstract_die(node);
+                self.add(die, "abstract_origin", Value::Reference(origin));
+                return;
+            }
+            self.subprogram_attributes(die, node);
+            let view = self.di(node);
+            if view.has_word("flags", "DIFlagNameIsSimplified") {
+                self.template_parameters(die, view.nodes("templateParams"));
+            }
             return;
         }
-        // A parameter optimized out has no record left, but stays in retainedNodes, from
-        // which llc takes it too.
-        let retained: Vec<MetadataId> = self
-            .di(node)
-            .nodes("retainedNodes")
-            .into_iter()
-            .filter(|&n| is_kind(self.module, Some(n), K::LocalVariable))
-            .collect();
-        let mut candidates: Vec<MetadataId> = Vec::new();
-        for &variable in function.variables.iter().chain(&retained) {
-            if !candidates.contains(&variable) {
-                candidates.push(variable);
-            }
+        let mut origin = None;
+        if self.inlined.contains_key(&node) {
+            // Its parameters refer to the abstract ones, also when it is inlined only into a
+            // later function.
+            self.abstract_children(node);
+            origin = Some(self.abstract_die(node));
         }
-        let mut parameters: Vec<(i128, MetadataId)> = Vec::new();
-        for variable in candidates {
-            let view = self.di(variable);
-            let argument = view.integer("arg");
-            if argument != 0 && view.node("scope") == Some(node) {
-                parameters.push((argument, variable));
-            }
+        match origin {
+            Some(origin) => self.add(die, "abstract_origin", Value::Reference(origin)),
+            None => self.subprogram_attributes(die, node),
         }
-        parameters.sort_by_key(|&(argument, _)| argument);
         let mut object_pointer = None;
-        for (_, variable) in parameters {
+        for variable in self.arguments_of(node, &function.variables) {
             let parameter = self.tree.child(die, TAG.get("formal_parameter"));
-            self.variable(parameter, variable);
+            match self.parameters.get(&variable) {
+                Some(&abstract_parameter) => {
+                    self.add(
+                        parameter,
+                        "abstract_origin",
+                        Value::Reference(abstract_parameter),
+                    );
+                }
+                None => self.variable(parameter, variable),
+            }
             if self.di(variable).has_word("flags", "DIFlagObjectPointer") {
                 object_pointer = Some(parameter);
             }
@@ -937,16 +1129,18 @@ impl<'m, 't> UnitBuilder<'m, 't> {
         if types.len() > 1 && types.last() == Some(&MetadataValue::Null) {
             self.tree.child(die, TAG.get("unspecified_parameters"));
         }
-        self.function_template_parameters(die, node);
-        // Types declared in the function: retainedNodes keeps them, and their scope puts their
-        // DIEs under the subprogram's, as llc does.
-        for retained in self.di(node).nodes("retainedNodes") {
-            if TYPE_KINDS
-                .iter()
-                .any(|&kind| is_kind(self.module, Some(retained), kind))
-            {
-                self.type_die(Some(retained));
-            }
+        if origin.is_none() {
+            // llc gives a definition its attributes, and these with them, after its scope's
+            // children.
+            self.template_parameters(die, self.di(node).nodes("templateParams"));
+            self.retained(node);
+        }
+        // Only optimized code retains its variables.
+        for &variable in &function.variables {
+            self.type_die(self.di(variable).node("type"));
+        }
+        for &subprogram in &function.called {
+            self.subprogram_die(subprogram);
         }
         if let Some(object_pointer) = object_pointer {
             // llc adds it with the code's attributes, before the rest.
@@ -955,6 +1149,50 @@ impl<'m, 't> UnitBuilder<'m, 't> {
                 (AT.get("object_pointer"), Value::Reference(object_pointer)),
             );
         }
+    }
+
+    /// What waits until every type that gets a DIE has one.
+    pub fn finish(&mut self) {
+        for (die, node) in std::mem::take(&mut self.containing_types) {
+            if let Some(&type_die) = self.nodes.get(&node) {
+                self.add(die, "containing_type", Value::Reference(type_die));
+            }
+        }
+    }
+
+    /// llc's getOrCreateImportedEntityDIE(): a using-declaration or directive, None for an
+    /// entity we write no DIE for.
+    pub fn imported_die(&mut self, node: MetadataId) -> Option<DieId> {
+        if let Some(&die) = self.nodes.get(&node) {
+            return Some(die);
+        }
+        let context = self.context_die(self.di(node).node("scope"));
+        self.imported_die_in(context, node)
+    }
+
+    fn imported_die_in(&mut self, context: DieId, node: MetadataId) -> Option<DieId> {
+        let view = self.di(node);
+        let tag = tag_of(self.module, node)?;
+        let entity = view.node("entity")?;
+        let target = match self.di(entity).kind {
+            Some(K::Namespace) => Some(self.namespace_die(entity)),
+            Some(K::Subprogram) => Some(self.subprogram_die(entity)),
+            Some(kind) if TYPE_KINDS.contains(&kind) => self.type_die(Some(entity)),
+            Some(K::GlobalVariable) => Some(self.global_die(entity, &[])),
+            Some(K::ImportedEntity) => self.imported_die(entity),
+            _ => self.nodes.get(&entity).copied(),
+        }?;
+        let die = self.tree.child(context, tag);
+        self.nodes.insert(node, die);
+        self.source_line(die, node);
+        self.add(die, "import", Value::Reference(target));
+        self.string(die, "name", view.string("name"));
+        for element in view.nodes("elements") {
+            if is_kind(self.module, Some(element), K::ImportedEntity) {
+                self.imported_die_in(die, element);
+            }
+        }
+        Some(die)
     }
 
     fn variable(&mut self, die: DieId, node: MetadataId) {
@@ -972,15 +1210,6 @@ impl<'m, 't> UnitBuilder<'m, 't> {
     }
 
     // ------------------------------------------------------------ templates
-
-    /// The template parameters of the subprogram `node`. llc gives a definition the attributes of
-    /// its subprogram after its code, and so these after its parameters.
-    fn function_template_parameters(&mut self, die: DieId, node: MetadataId) {
-        let view = self.di(node);
-        if !self.minimal || view.has_word("flags", "DIFlagNameIsSimplified") {
-            self.template_parameters(die, view.nodes("templateParams"));
-        }
-    }
 
     /// llc's addTemplateParams(): a DIE for each template parameter, under `die`.
     fn template_parameters(&mut self, die: DieId, parameters: Vec<MetadataId>) {
@@ -1036,6 +1265,43 @@ impl<'m, 't> UnitBuilder<'m, 't> {
         })
     }
 
+    /// The bytes of a constant array of integers of whole bytes, each in little-endian order, as
+    /// llc writes a static member's array; None for anything else and for more than a one-byte
+    /// length's worth.
+    fn integer_array_bytes(&self, ty: TypeRef, operand: OperandId) -> Option<Vec<u8>> {
+        let value = self.module.operand(operand).ok()?.value?;
+        let data = match self.module.value(value).ok()?.constant()? {
+            Constant::ByteString(bytes) => bytes.clone(),
+            Constant::Aggregate(elements) if !elements.is_empty() => {
+                let Type::Array { element, .. } = self.module.ty(ty) else {
+                    return None;
+                };
+                let Type::Integer(bits) = *self.module.ty(*element) else {
+                    return None;
+                };
+                if bits % 8 != 0 {
+                    return None;
+                }
+                let modulus = num_bigint::BigInt::from(1) << bits;
+                let mut data = Vec::new();
+                for &element in elements {
+                    let value = self.module.operand(element).ok()?.value?;
+                    let Constant::Integer(number) = self.module.value(value).ok()?.constant()?
+                    else {
+                        return None;
+                    };
+                    let number = ((number.to_bigint() % &modulus) + &modulus) % &modulus;
+                    let (_, mut bytes) = number.to_bytes_le();
+                    bytes.resize((bits / 8) as usize, 0);
+                    data.extend(bytes);
+                }
+                data
+            }
+            _ => return None,
+        };
+        (data.len() <= 0xFF).then_some(data)
+    }
+
     /// The value of a template value parameter, as llc's constructTemplateValueParameterDIE():
     /// a constant, the address of a global, a template's name or the parameters of a pack.
     fn template_value(&mut self, die: DieId, tag: u32, parameter: MetadataId) {
@@ -1086,13 +1352,13 @@ impl<'m, 't> UnitBuilder<'m, 't> {
 
     /// llc's getOrCreateGlobalVariableDIE(): `variable` with the globals that hold it and
     /// their expressions.
-    pub fn add_global(
+    pub fn global_die(
         &mut self,
         variable: MetadataId,
         locations: &[(Option<GlobalId>, Option<MetadataId>)],
-    ) {
-        if self.nodes.contains_key(&variable) {
-            return;
+    ) -> DieId {
+        if let Some(&known) = self.nodes.get(&variable) {
+            return known;
         }
         let view = self.di(variable);
         let context = self.context_die(view.node("scope"));
@@ -1122,6 +1388,7 @@ impl<'m, 't> UnitBuilder<'m, 't> {
         self.template_parameters(die, view.nodes("templateParams"));
         self.global_location(die, locations);
         self.linkage_name(die, view.string("linkageName"));
+        die
     }
 
     fn global_location(
@@ -1234,6 +1501,35 @@ fn enumerator_value(value: &IntegerValue, unsigned: bool, bits: i128) -> Value {
     };
     bytes.resize(size, fill);
     Value::Block(bytes)
+}
+
+/// The subprograms inlined into `functions`, each with the argument variables that the functions'
+/// records name.
+fn inlined_arguments(
+    module: &Module,
+    functions: &[DebugFunction],
+) -> HashMap<MetadataId, Vec<MetadataId>> {
+    let mut result: HashMap<MetadataId, Vec<MetadataId>> = HashMap::default();
+    for function in functions {
+        for &subprogram in &function.inlined {
+            result.entry(subprogram).or_default();
+        }
+    }
+    if !result.is_empty() {
+        for function in functions {
+            for &variable in &function.variables {
+                let view = DI::new(module, variable);
+                if let Some(scope) = view.node("scope")
+                    && view.integer("arg") != 0
+                    && let Some(arguments) = result.get_mut(&scope)
+                    && !arguments.contains(&variable)
+                {
+                    arguments.push(variable);
+                }
+            }
+        }
+    }
+    result
 }
 
 /// The operations of a `DIExpression` as (DW_OP name, operand) pairs, the operand 0 for those

@@ -2358,6 +2358,16 @@ pub fn emit_function_text(
                 .iter()
                 .flat_map(|d| d.variables.iter().filter_map(|v| v.id))
                 .collect(),
+            inlined: function
+                .debug
+                .iter()
+                .flat_map(|d| d.inlined.iter().filter_map(|v| v.id))
+                .collect(),
+            called: function
+                .debug
+                .iter()
+                .flat_map(|d| d.called.iter().filter_map(|v| v.id))
+                .collect(),
             begin: function_begin.clone(),
             end: end_label.clone(),
             section: text_section.clone(),

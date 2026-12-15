@@ -245,7 +245,8 @@ impl ModuleDebug {
             {
                 continue;
             }
-            let mut builder = UnitBuilder::new(module, unit, self.version, &self.files, target);
+            let mut builder =
+                UnitBuilder::new(module, unit, self.version, &self.files, target, &functions);
             for node in view.nodes("enums") {
                 builder.type_die(Some(node));
             }
@@ -260,22 +261,23 @@ impl ModuleDebug {
                 builder.add_function(function);
             }
             if !builder.minimal {
-                let mut done: Vec<MetadataId> = Vec::new();
                 for expression in view.nodes("globals") {
-                    let Some(variable) = DI::new(module, expression).node("var") else {
-                        continue;
-                    };
-                    if done.contains(&variable) {
-                        continue;
-                    }
-                    done.push(variable);
-                    let mut found = locations.get(&variable).cloned().unwrap_or_default();
-                    let own = DI::new(module, expression).node("expr");
-                    if found.is_empty() || is_constant_expression(module, own) {
-                        found.push((None, own));
-                    }
-                    builder.add_global(variable, &found);
+                    add_global(&mut builder, expression, &locations);
                 }
+                for node in view.nodes("imports") {
+                    builder.imported_die(node);
+                }
+                // An import can make a subprogram with entities of its own.
+                let mut index = 0;
+                while let Some(&node) = builder.local_entities.get(index) {
+                    if is_kind(module, Some(node), K::ImportedEntity) {
+                        builder.imported_die(node);
+                    } else {
+                        add_global(&mut builder, node, &locations);
+                    }
+                    index += 1;
+                }
+                builder.finish();
             }
             builders.push((builder, functions));
         }
@@ -679,6 +681,21 @@ fn hex_bytes(text: &str) -> Vec<u8> {
     (0..text.len() / 2)
         .map(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).expect("a hex checksum"))
         .collect()
+}
+
+/// The variable of a `DIGlobalVariableExpression` that the unit or a function lists, where the
+/// module's globals hold it.
+fn add_global(builder: &mut UnitBuilder<'_, '_>, expression: MetadataId, locations: &Locations) {
+    let module = builder.module;
+    let Some(variable) = DI::new(module, expression).node("var") else {
+        return;
+    };
+    let mut found = locations.get(&variable).cloned().unwrap_or_default();
+    let own = DI::new(module, expression).node("expr");
+    if found.is_empty() || is_constant_expression(module, own) {
+        found.push((None, own));
+    }
+    builder.global_die(variable, &found);
 }
 
 fn is_constant_expression(module: &Module, expression: Option<MetadataId>) -> bool {

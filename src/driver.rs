@@ -2267,7 +2267,7 @@ fn run_mir_marked(text: InputText<'_>, options: &Options) -> Result<(ByteString,
             let Some(debug) = &mut function.debug else {
                 continue;
             };
-            for node in std::iter::once(&mut debug.subprogram).chain(&mut debug.variables) {
+            for node in debug.nodes_mut() {
                 let number = node.number.unwrap_or_default();
                 node.id = Some(data.numbered_metadata(number).ok_or_else(|| {
                     DriverError(format!("metadata !{number} is not in the module's data"))

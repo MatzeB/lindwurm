@@ -576,13 +576,33 @@ pub struct DebugNode {
     pub number: Option<u64>,
 }
 
-/// What debug information says about a function (Python `FunctionDebug`): its `DISubprogram`
-/// and the `DILocalVariable`s its records name, in first-use order. The nodes are in the
-/// module's data.
+/// What debug information says about a function (Python `FunctionDebug`): its `DISubprogram`,
+/// the `DILocalVariable`s its records name, the subprograms of which code was inlined into it,
+/// and the declared subprograms it calls, each in first-use order. The nodes are in the module's
+/// data.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FunctionDebug {
     pub subprogram: DebugNode,
     pub variables: Vec<DebugNode>,
+    pub inlined: Vec<DebugNode>,
+    pub called: Vec<DebugNode>,
+}
+
+impl FunctionDebug {
+    /// The subprogram, then the variables, inlined and called subprograms.
+    pub fn nodes(&self) -> impl Iterator<Item = &DebugNode> {
+        std::iter::once(&self.subprogram)
+            .chain(&self.variables)
+            .chain(&self.inlined)
+            .chain(&self.called)
+    }
+
+    pub fn nodes_mut(&mut self) -> impl Iterator<Item = &mut DebugNode> {
+        std::iter::once(&mut self.subprogram)
+            .chain(&mut self.variables)
+            .chain(&mut self.inlined)
+            .chain(&mut self.called)
+    }
 }
 
 /// What a profile says about how often the function's code runs: a block that runs `f` times per

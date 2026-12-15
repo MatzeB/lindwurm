@@ -153,6 +153,21 @@ impl<'a> Parser<'a> {
             number: Some(number),
         })
     }
+    /// `name [!1, !2]`, or nothing.
+    fn metadata_numbers(&mut self, name: &str) -> Result<Vec<crate::mir::DebugNode>> {
+        let mut found = Vec::new();
+        if self.eat_word(name) {
+            self.expect('[')?;
+            while !self.eat(']') {
+                found.push(self.metadata_number()?);
+                if !self.eat(',') {
+                    self.expect(']')?;
+                    break;
+                }
+            }
+        }
+        Ok(found)
+    }
     fn quoted(&mut self) -> Result<String> {
         let t = self.bump();
         Self::text(&t)
@@ -1273,23 +1288,18 @@ impl<'a> Parser<'a> {
                 if self.module.data_blocks.is_empty() {
                     return Err(self.error("'debug' needs the module's data"));
                 }
-                // `debug !12 variables [!20, !21]`: the function's subprogram and variables,
-                // nodes of the module's data, which the driver finds once it reads the data.
+                // `debug !12 variables [!20, !21] inlined [!30] called [!40]`: the function's
+                // subprogram and variables and the subprograms inlined into it and called, nodes
+                // of the module's data, which the driver finds once it reads the data.
                 let subprogram = self.metadata_number()?;
-                let mut variables = Vec::new();
-                if self.eat_word("variables") {
-                    self.expect('[')?;
-                    while !self.eat(']') {
-                        variables.push(self.metadata_number()?);
-                        if !self.eat(',') {
-                            self.expect(']')?;
-                            break;
-                        }
-                    }
-                }
+                let variables = self.metadata_numbers("variables")?;
+                let inlined = self.metadata_numbers("inlined")?;
+                let called = self.metadata_numbers("called")?;
                 s.function.debug = Some(crate::mir::FunctionDebug {
                     subprogram,
                     variables,
+                    inlined,
+                    called,
                 });
                 self.end_line()?;
             } else if s.order.is_empty() && self.word_is("section_prefix") {

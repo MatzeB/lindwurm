@@ -491,17 +491,21 @@ pub fn print_function_with_notes(
     if let Some(debug) = &function.debug
         && let Some(number) = debug.subprogram.number
     {
-        let variables: Vec<String> = debug
-            .variables
-            .iter()
-            .filter_map(|node| node.number.map(|n| format!("!{n}")))
-            .collect();
         write!(out, "  debug !{number}").unwrap();
-        if variables.is_empty() {
-            out.push('\n');
-        } else {
-            writeln!(out, " variables [{}]", variables.join(", ")).unwrap();
+        for (name, nodes) in [
+            ("variables", &debug.variables),
+            ("inlined", &debug.inlined),
+            ("called", &debug.called),
+        ] {
+            let numbers: Vec<String> = nodes
+                .iter()
+                .filter_map(|node| node.number.map(|n| format!("!{n}")))
+                .collect();
+            if !numbers.is_empty() {
+                write!(out, " {name} [{}]", numbers.join(", ")).unwrap();
+            }
         }
+        out.push('\n');
     }
     if !function.block_addresses.is_empty() {
         let labels: Vec<_> = function.block_addresses.iter().map(quote_string).collect();
@@ -1007,16 +1011,13 @@ fn module_asm_roots(data: &crate::llvm_ir::Module) -> Vec<crate::llvm_ir::ValueI
     crate::x86::emit::data::global_values(data)
 }
 
-/// The metadata nodes of a function's debug entry: its subprogram and variables.
+/// The metadata nodes of a function's debug entry: its subprogram, variables, inlined and
+/// called subprograms.
 fn debug_nodes(function: &MIFunction) -> Vec<crate::llvm_ir::MetadataId> {
     function
         .debug
         .iter()
-        .flat_map(|debug| {
-            std::iter::once(&debug.subprogram)
-                .chain(&debug.variables)
-                .filter_map(|node| node.id)
-        })
+        .flat_map(|debug| debug.nodes().filter_map(|node| node.id))
         .collect()
 }
 
