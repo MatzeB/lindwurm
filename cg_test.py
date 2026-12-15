@@ -1309,7 +1309,7 @@ def main(argv: list[str] | None = None) -> None:
         action=argparse.BooleanOptionalAction,
         default=None,
         help="order the bodies of innermost one-block loops by earliest start "
-        "after register allocation (default: off)",
+        "after register allocation (default: on when tuning for Zen 5)",
     )
     parser.add_argument(
         "--x86-stack-argument-homes",

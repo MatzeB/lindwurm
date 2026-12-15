@@ -70,6 +70,12 @@ Reordered loop blocks on znver5, by distinct unit: default 2372 in 738
 functions, folly 143 in 49, imagecodecs 875 in 222, zstd 534 in 145. The
 fbgemm kernels have no one-block hot loop and do not change.
 
+png-read at eight code positions (0 to 56 bytes in steps of 8, five runs
+each, CPU 10 outside the window): 0.988 to 1.016, mean 1.0005. Only the
+first position loses; profiles there show no png function that loses
+consistently, the largest differences being in libc's memmove, which the
+option does not touch. The pass is therefore on by default for Zen 5.
+
 ## 2026-12-14 23:47 UTC — Bit tests into mask registers, scalar loads into xmm16 and up
 
 Base is main `ed31ccf15`. `f10aea0d9` selects `vptestm` and `vptestnm` for

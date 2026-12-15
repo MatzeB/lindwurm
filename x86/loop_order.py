@@ -2,7 +2,8 @@
 the memory traits of the instruction tables and macro fusion.
 
 `x86_order_loop_bodies(function, policy)` orders the bodies of innermost
-one-block loops where `policy.loop_latency_order` asks for it, after layout
+one-block loops where `policy.loop_latency_order` asks for it (by default
+when tuning for Zen 5), after layout
 and before x86/false_dependencies.py, which then sees the final order. For
 example, the loads of perlin's gradient lookups move up beside each other
 and the fade polynomial, which waits only for the coordinate, comes first.

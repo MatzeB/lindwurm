@@ -375,7 +375,8 @@ and ties keep the order the scheduler above chose. It is the "latency pass
 after allocation" that an earlier attempt before allocation left as its
 lead: that one moved values apart and so needed registers, and added stack
 accesses in a few functions. With the registers fixed the order can change
-nothing else.
+nothing else. It is on by default when tuning for Zen 5, the processor
+it was measured on, and an option elsewhere.
 
 The reason is the scheduler of an out-of-order processor, not the length
 of a chain. The processor dispatches in program order into schedulers of

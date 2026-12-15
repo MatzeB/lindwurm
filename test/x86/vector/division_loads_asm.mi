@@ -429,63 +429,64 @@ func @sum_quotients_zen5 {
 // 	vpshufd	$245, %zmm8, %zmm8
 // 	vpmuludq	%zmm1, %zmm8, %zmm8
 // 	vpermt2d	%zmm8, %zmm4, %zmm9
-// 	vpsrld	$1, %zmm9, %zmm9
-// 	vpaddd	%zmm9, %zmm5, %zmm5
 // 	vmovups	256(%rdi,%rax,4), %zmm8
-// 	vpminud	%zmm2, %zmm8, %zmm8
-// 	vpaddd	%zmm3, %zmm8, %zmm8
-// 	vpmuludq	%zmm1, %zmm8, %zmm9
-// 	vpshufd	$245, %zmm8, %zmm8
-// 	vpmuludq	%zmm1, %zmm8, %zmm8
-// 	vpermt2d	%zmm8, %zmm4, %zmm9
 // 	vpsrld	$1, %zmm9, %zmm9
 // 	vpaddd	%zmm9, %zmm5, %zmm5
+// 	vpminud	%zmm2, %zmm8, %zmm8
+// 	vpaddd	%zmm3, %zmm8, %zmm8
+// 	vpmuludq	%zmm1, %zmm8, %zmm9
+// 	vpshufd	$245, %zmm8, %zmm8
+// 	vpmuludq	%zmm1, %zmm8, %zmm8
+// 	vpermt2d	%zmm8, %zmm4, %zmm9
 // 	vmovups	64(%rdi,%rax,4), %zmm8
+// 	vpsrld	$1, %zmm9, %zmm9
+// 	vpaddd	%zmm9, %zmm5, %zmm5
 // 	vpminud	%zmm2, %zmm8, %zmm8
 // 	vpaddd	%zmm3, %zmm8, %zmm8
 // 	vpmuludq	%zmm1, %zmm8, %zmm9
 // 	vpshufd	$245, %zmm8, %zmm8
 // 	vpmuludq	%zmm1, %zmm8, %zmm8
 // 	vpermt2d	%zmm8, %zmm4, %zmm9
-// 	vpsrld	$1, %zmm9, %zmm9
-// 	vpaddd	%zmm9, %zmm6, %zmm6
 // 	vmovups	320(%rdi,%rax,4), %zmm8
-// 	vpminud	%zmm2, %zmm8, %zmm8
-// 	vpaddd	%zmm3, %zmm8, %zmm8
-// 	vpmuludq	%zmm1, %zmm8, %zmm9
-// 	vpshufd	$245, %zmm8, %zmm8
-// 	vpmuludq	%zmm1, %zmm8, %zmm8
-// 	vpermt2d	%zmm8, %zmm4, %zmm9
 // 	vpsrld	$1, %zmm9, %zmm9
 // 	vpaddd	%zmm9, %zmm6, %zmm6
+// 	vpminud	%zmm2, %zmm8, %zmm8
+// 	vpaddd	%zmm3, %zmm8, %zmm8
+// 	vpmuludq	%zmm1, %zmm8, %zmm9
+// 	vpshufd	$245, %zmm8, %zmm8
+// 	vpmuludq	%zmm1, %zmm8, %zmm8
+// 	vpermt2d	%zmm8, %zmm4, %zmm9
 // 	vmovups	128(%rdi,%rax,4), %zmm8
+// 	vpsrld	$1, %zmm9, %zmm9
+// 	vpaddd	%zmm9, %zmm6, %zmm6
 // 	vpminud	%zmm2, %zmm8, %zmm8
 // 	vpaddd	%zmm3, %zmm8, %zmm8
 // 	vpmuludq	%zmm1, %zmm8, %zmm9
 // 	vpshufd	$245, %zmm8, %zmm8
 // 	vpmuludq	%zmm1, %zmm8, %zmm8
 // 	vpermt2d	%zmm8, %zmm4, %zmm9
-// 	vpsrld	$1, %zmm9, %zmm9
-// 	vpaddd	%zmm9, %zmm7, %zmm7
 // 	vmovups	384(%rdi,%rax,4), %zmm8
-// 	vpminud	%zmm2, %zmm8, %zmm8
-// 	vpaddd	%zmm3, %zmm8, %zmm8
-// 	vpmuludq	%zmm1, %zmm8, %zmm9
-// 	vpshufd	$245, %zmm8, %zmm8
-// 	vpmuludq	%zmm1, %zmm8, %zmm8
-// 	vpermt2d	%zmm8, %zmm4, %zmm9
 // 	vpsrld	$1, %zmm9, %zmm9
 // 	vpaddd	%zmm9, %zmm7, %zmm7
+// 	vpminud	%zmm2, %zmm8, %zmm8
+// 	vpaddd	%zmm3, %zmm8, %zmm8
+// 	vpmuludq	%zmm1, %zmm8, %zmm9
+// 	vpshufd	$245, %zmm8, %zmm8
+// 	vpmuludq	%zmm1, %zmm8, %zmm8
+// 	vpermt2d	%zmm8, %zmm4, %zmm9
 // 	vmovups	192(%rdi,%rax,4), %zmm8
+// 	vpsrld	$1, %zmm9, %zmm9
+// 	vpaddd	%zmm9, %zmm7, %zmm7
 // 	vpminud	%zmm2, %zmm8, %zmm8
 // 	vpaddd	%zmm3, %zmm8, %zmm8
 // 	vpmuludq	%zmm1, %zmm8, %zmm9
 // 	vpshufd	$245, %zmm8, %zmm8
 // 	vpmuludq	%zmm1, %zmm8, %zmm8
 // 	vpermt2d	%zmm8, %zmm4, %zmm9
-// 	vpsrld	$1, %zmm9, %zmm9
-// 	vpaddd	%zmm9, %zmm0, %zmm0
 // 	vmovups	448(%rdi,%rax,4), %zmm8
+// 	addq	$128, %rax
+// 	vpsrld	$1, %zmm9, %zmm9
+// 	vpaddd	%zmm9, %zmm0, %zmm0
 // 	vpminud	%zmm2, %zmm8, %zmm8
 // 	vpaddd	%zmm3, %zmm8, %zmm8
 // 	vpmuludq	%zmm1, %zmm8, %zmm9
@@ -494,7 +495,6 @@ func @sum_quotients_zen5 {
 // 	vpermt2d	%zmm8, %zmm4, %zmm9
 // 	vpsrld	$1, %zmm9, %zmm9
 // 	vpaddd	%zmm9, %zmm0, %zmm0
-// 	addq	$128, %rax
 // 	cmpq	%rsi, %rax
 // 	jb	.LBB1_1
 // 	vpaddd	%zmm6, %zmm5, %zmm5

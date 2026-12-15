@@ -378,7 +378,7 @@ The surrounding passes and callee-save value model make allocation tractable:
   loop blocks that are mostly entered by a jump, as LLVM does, through
   `MIBlockProperties` in `Block.properties`; the MIR prints it as `align=16`.
 - **Loop bodies after allocation** (`scheduler/loop_order.py`, behind
-  `--loop-latency-order`, off by default) reorders each block that branches
+  `--loop-latency-order`, on by default when tuning for Zen 5) reorders each block that branches
   to itself by earliest start, its registers fixed: no copies, no spills,
   the same instructions. It needs registers assigned and runs after layout
   and tail duplication, before false dependencies, which measure their

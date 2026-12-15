@@ -160,7 +160,7 @@ class X86Policy:
     # Scalar loads into xmm16 to xmm31 as `vmovq` or `vmovd`.
     integer_scalar_evex_loads: bool = False
     # Order the bodies of innermost one-block loops by earliest start after
-    # allocation (x86/loop_order.py).
+    # allocation (x86/loop_order.py), for CPUs in _LOOP_LATENCY_ORDER_CPUS.
     loop_latency_order: bool = False
     # Call through a loaded pointer with the load folded in, `call *mem`;
     # off where that slows the loads and stores of stack slots around it
@@ -694,6 +694,11 @@ _COMPRESS_THROUGH_REGISTER_CPUS = frozenset({"znver4"})
 # floating-point forms.
 _SLOW_SCALAR_EVEX_LOAD_CPUS = frozenset({"znver5"})
 
+# Tuning CPUs whose loops gain from an order by earliest start after
+# allocation (x86/loop_order.py): Zen 5, where loads that feed long chains
+# otherwise fill the floating-point scheduler. Measured there only.
+_LOOP_LATENCY_ORDER_CPUS = frozenset({"znver5"})
+
 
 DEFAULT_POLICY = X86Policy()
 
@@ -1074,6 +1079,7 @@ def policy_from_attributes(
         and X86Feature.FeatureBMI2 in features,
         widen_through_ymm=not optimize_for_size and tune_cpu in _WIDEN_THROUGH_YMM_CPUS,
         integer_scalar_evex_loads=tune_cpu in _SLOW_SCALAR_EVEX_LOAD_CPUS,
+        loop_latency_order=tune_cpu in _LOOP_LATENCY_ORDER_CPUS,
         fold_call_target_loads=optimize_for_size
         or tune_cpu not in _REGISTER_CALL_TARGET_CPUS,
         isel_am_latency_folds=not optimize_for_size,
