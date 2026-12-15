@@ -264,6 +264,22 @@ bit. The rewrite clears poison flags that depend on changed bits. An AND
 with the resulting all-ones operand disappears, and an OR becomes the
 all-ones value.
 
+A subtraction of a constant mask of the value itself, `x - (x & m)`, is
+`x & ~m` (`R_MASKED_SUBTRACTION`, combinespec's `combine.sub.mask`, as
+InstCombine's visitSub and DAGCombiner's visitSUB fold it): one `and` where
+there were a copy, an `and` and a `sub`. With the negation fold above it
+also takes `x + (0 - (x & m))`. A mask narrowed to a free width, `zext
+((trunc x) & m)`, counts as `x & m`.
+
+A pointer rounded down the same way, `p + (0 - (ptrtoint p & m))`, as
+jemalloc finds the page of an address, becomes `inttoptr (ptrtoint p &
+~m)` (`R_ALIGNED_POINTER`, `combine.ptradd.aligned-base`): LLVM keeps the
+GEP in IR, for its provenance, and folds it in the DAG where the pointer is
+an integer. The integer form hides the object the pointer points into from
+the memory queries (`underlying_object()`), so only a pointer that names no
+object for them anyway is rewritten: a loaded one, not one based on an
+alloca, a global or an argument.
+
 A subtraction from all ones, `-1 - x`, is the complement `x ^ -1`
 (`R_COMPLEMENT_SUBTRACTION`), the form DAGCombiner's visitSUB and
 InstCombine's visitSub give it: a target selects a NOT, or folds it into

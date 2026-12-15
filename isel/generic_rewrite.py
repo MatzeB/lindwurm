@@ -92,6 +92,7 @@ from .memory_disambiguate import (
     DEFAULT_DISAMBIGUATION,
     DisambiguationPolicy,
     stored_load_value,
+    underlying_object,
 )
 from .relative_loads import rewrite_relative_load
 from .rewrite import RewriteContext, RewriteRule, Rewrites, apply_rewrites, rewrites_of
@@ -1829,6 +1830,119 @@ def _complement_subtraction(_ctx: GenericRewriteContext, operation: Operation) -
 R_COMPLEMENT_SUBTRACTION = RewriteRule(_complement_subtraction, operations=(ops.I_Sub,))
 
 
+def _masked_low_bits(value: Value) -> tuple[Value, int] | None:
+    """`x` and the constant `m` where `value` is `x & m`, or `zext ((trunc
+    x) & m)` back to the width of `x`, which is the same with `m` within the
+    narrow width: narrowing makes it of a wide mask."""
+    extension = g.defining_op(value) if g.matches(value, ops.I_ZExt) else None
+    if extension is not None:
+        value = extension.operands[0].value
+    if not g.matches(value, ops.I_And):
+        return None
+    source, mask = g.data_inputs(g.operation(value))
+    constant = g.int_constant(mask)
+    if constant is None:
+        return None
+    mask_type = g.value_type(value)
+    assert isinstance(mask_type, IntegerType)
+    constant &= (1 << mask_type.bits) - 1
+    if extension is not None:
+        if not g.matches(source, ops.I_Trunc):
+            return None
+        source = g.operation(source).operands[0].value
+        if g.value_type(source) != g.value_type(extension.results[0]):
+            return None
+    return source, constant
+
+
+def _masked_subtraction(_ctx: GenericRewriteContext, operation: Operation) -> bool:
+    """`x - (x & m)` is `x & ~m` for a constant `m` (combine.sub.mask, as
+    InstCombine's visitSub and DAGCombiner's visitSUB fold it): one `and`
+    where there were a copy, an `and` and a `sub`. A mask narrowed to a
+    free width, `zext ((trunc x) & m)`, counts as `x & m`."""
+    typ = g.value_type(operation.results[0])
+    if not isinstance(typ, IntegerType):
+        return False
+    value, masked = g.data_inputs(operation)
+    match = _masked_low_bits(masked)
+    if match is None or match[0] is not value:
+        return False
+    keep = ~match[1] & ((1 << typ.bits) - 1)
+    replace_pure(
+        operation,
+        build_value(
+            operation.block,
+            ops.I_And,
+            typ,
+            (value, build_iconst(function_of(operation), typ, _signed(keep, typ.bits))),
+            BinOpProperties(),
+        ),
+    )
+    return True
+
+
+R_MASKED_SUBTRACTION = RewriteRule(_masked_subtraction, operations=(ops.I_Sub,))
+
+
+def _address_base(pointer: Value) -> Value:
+    """The pointer a chain of pointer additions and GEPs starts from."""
+    while g.matches(pointer, I_PtrAdd, ops.I_GetElementPtr):
+        pointer = g.data_inputs(g.operation(pointer))[0]
+    return pointer
+
+
+def _aligned_pointer(_ctx: GenericRewriteContext, operation: Operation) -> bool:
+    """`p + (0 - (ptrtoint p & m))`, a pointer rounded down to a multiple of
+    `~m + 1` as jemalloc finds the page of an address, is `inttoptr
+    (ptrtoint p & ~m)`: LLVM's DAGCombiner folds it once the pointer is an
+    integer, InstCombine would need `llvm.ptrmask` to keep the provenance
+    (combine.ptradd.aligned-base). The integer form loses what memory
+    queries know of the pointer, so only a pointer whose object they cannot
+    name anyway is rewritten (`underlying_object()`): a loaded pointer, not
+    an alloca, global or argument."""
+    pointer, offset = g.data_inputs(operation)
+    typ = g.value_type(pointer)
+    if not isinstance(typ, PointerType) or not g.matches(offset, ops.I_Sub):
+        return False
+    zero, masked = g.data_inputs(g.operation(offset))
+    if g.int_constant(zero) != 0:
+        return False
+    match = _masked_low_bits(masked)
+    if match is None or not g.matches(match[0], ops.I_PtrToInt):
+        return False
+    integer = match[0]
+    if g.operation(integer).operands[0].value is not pointer:
+        return False
+    integer_type = g.value_type(integer)
+    assert isinstance(integer_type, IntegerType)
+    if g.value_type(offset) != integer_type:
+        return False
+    if underlying_object(_address_base(pointer)) is not None:
+        return False
+    keep = ~match[1] & ((1 << integer_type.bits) - 1)
+    block = operation.block
+    aligned = build_value(
+        block,
+        ops.I_And,
+        integer_type,
+        (
+            integer,
+            build_iconst(
+                function_of(operation), integer_type, _signed(keep, integer_type.bits)
+            ),
+        ),
+        BinOpProperties(),
+    )
+    replace_pure(
+        operation,
+        build_value(block, ops.I_IntToPtr, typ, (aligned,), CastProperties()),
+    )
+    return True
+
+
+R_ALIGNED_POINTER = RewriteRule(_aligned_pointer, operations=(I_PtrAdd,))
+
+
 def _sign_extend_in_register(_ctx: GenericRewriteContext, operation: Operation) -> bool:
     """`ashr (shl x, c), c` keeps the low bits of `x` and extends their sign.
     Where those are 8, 16 or 32 bits, it is `sext (trunc x)`, the
@@ -3115,7 +3229,9 @@ GENERIC_RULES: tuple[RewriteRule[GenericRewriteContext], ...] = (
     R_ICMP_MERGE_BIT_TESTS,
     R_NARROW_DEMANDED_MULTIPLY,
     R_NARROW_DEMANDED_SPLAT,
+    R_ALIGNED_POINTER,
     R_FOLD_NEGATION,
+    R_MASKED_SUBTRACTION,
     R_COMPLEMENT_SUBTRACTION,
     R_SIGN_EXTEND_IN_REGISTER,
     R_NARROW_LOADED_BITS,
