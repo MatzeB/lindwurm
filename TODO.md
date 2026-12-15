@@ -34,7 +34,8 @@ still differs from Python's on about half of a corpus sample, all of it text tha
   attribute list;
 - a few value names (`%.pn`) that Python numbers;
 - the LLVM parser folds `getelementptr (i8, ptr @g, i64 0)` to `@g`, as LLVM does, where Python keeps the
-  expression (`test/x86/memory/store_runs_check.ll`).
+  expression (`test/x86/memory/store_runs_check.ll`), and an `addrspacecast` of an `addrspacecast` back to
+  the original space to its operand (`test/x86/emit/cg_profile.ll`);
 - a naked function's assembly, which Python writes between the functions of a dump after selection
   (`test/x86/emit/naked.ll`, `intel_inline_asm.ll`) and Rust leaves out;
 - a module without functions stopped after a pass: Python writes nothing, Rust the target lines.

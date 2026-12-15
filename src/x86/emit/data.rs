@@ -1809,9 +1809,69 @@ pub fn emit_globals(
         emitter.out.push_bytes(&text);
     }
     if footer {
+        if format.is_elf() {
+            let lines = call_graph_profile(ir, names, format)?;
+            emitter.out.push_bytes(&lines);
+        }
         super::emit_module_footer(emitter.out, format, Some(ir));
     }
     Ok(())
+}
+
+/// llc's `emitCGProfileMetadata()`: a `.cg_profile caller, callee, count` line per edge of the
+/// `CG Profile` module flag, from which the assembler builds `.llvm.call-graph-profile` and the
+/// linker orders functions (Python `call_graph_profile`). An endpoint is read through pointer
+/// casts; an edge whose endpoint is null (a function deleted after the profile was taken) or has
+/// no symbol is left out. Counts are unsigned.
+fn call_graph_profile(
+    ir: &IrModule,
+    names: &GlobalNames,
+    format: &AssemblyFormat,
+) -> Result<ByteString> {
+    let symbol = |value: Option<crate::llvm_ir::ValueId>| -> Result<Option<ByteString>> {
+        let Some(value) = value else {
+            return Ok(None);
+        };
+        let function = ir.strip_pointer_casts(value).map_err(ir_err)?;
+        let is_function = matches!(
+            ir.value(function).map_err(ir_err)?.kind,
+            crate::llvm_ir::ValueKind::Function(_)
+        );
+        if !is_function
+            || ir
+                .name(function)
+                .map_err(ir_err)?
+                .is_none_or(<[u8]>::is_empty)
+        {
+            return Ok(None);
+        }
+        Ok(Some(names.symbol(ir, format, function)))
+    };
+    let mut lines = ByteString::new();
+    for edge in ir.call_graph_profile().map_err(ir_err)? {
+        let caller = symbol(edge.from)?;
+        let callee = symbol(edge.to)?;
+        let Some(crate::llvm_ir::Constant::Integer(count)) =
+            ir.value(edge.count).map_err(ir_err)?.constant()
+        else {
+            return Err("CG Profile: a count that is not an integer".into());
+        };
+        let (Some(caller), Some(callee)) = (caller, callee) else {
+            continue;
+        };
+        let bits = match ir.value_type(edge.count).map_err(ir_err)? {
+            crate::llvm_ir::Type::Integer(bits) => *bits,
+            _ => return Err("CG Profile: a count that is not an integer".into()),
+        };
+        let modulus = BigInt::from(1) << bits;
+        let count = ((count.to_bigint() % &modulus) + &modulus) % &modulus;
+        lines.push_str("\t.cg_profile ");
+        lines.push_bytes(&caller);
+        lines.push_str(", ");
+        lines.push_bytes(&callee);
+        lines.push_str(&format!(", {count}\n"));
+    }
+    Ok(lines)
 }
 
 /// Name the entries of a function's pool before its code is written: the code refers to them.

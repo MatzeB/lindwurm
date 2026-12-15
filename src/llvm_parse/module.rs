@@ -2555,6 +2555,17 @@ fn finish_module(
             .normalize_intrinsic_attributes()
             .map_err(|err| error(1, format!("{err:?}")))?;
     }
+    if let Some(key) = graph.duplicate_module_flag() {
+        // The module as a whole, without a line, as LLVM's verifier says it with the key.
+        return Err(error(
+            0,
+            format!(
+                "Duplicate module flag \"{}\": module flag identifiers must be unique (or of \
+                 'require' type)",
+                String::from_utf8_lossy(&key)
+            ),
+        ));
+    }
     graph.defer_metadata_scopes(false);
     graph
         .check_metadata_scopes()
@@ -2565,19 +2576,7 @@ fn finish_module(
             .bind_type_names()
             .map_err(|err| error(1, format!("{err:?}")))?;
         graph.defer_instruction_metadata_contracts(false);
-        graph.verify().map_err(|err| {
-            match graph.duplicate_module_flag() {
-                // LLVM's verifier message, with the key.
-                Some(key) if err == crate::llvm_ir::IrError::InvalidModuleFlag => error(
-                    1,
-                    format!(
-                        "module flag identifiers must be unique (or of 'require' type): !\"{}\"",
-                        String::from_utf8_lossy(&key)
-                    ),
-                ),
-                _ => error(1, format!("{err:?}")),
-            }
-        })?;
+        graph.verify().map_err(|err| error(1, format!("{err:?}")))?;
     } else {
         graph
             .bind_known_type_names()

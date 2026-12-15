@@ -93,15 +93,35 @@ impl Module {
         Ok(flags)
     }
 
-    /// The first key that two entries other than Require ones share, which makes the module
-    /// invalid, as in LLVM (a `CG Profile` flag from a second run of its pass, for example).
+    /// The first key that two entries of `!llvm.module.flags` share, Require (3) entries aside,
+    /// which makes the module invalid, as in LLVM: which of two values counts is not defined.
+    /// Running clang's pipeline again on its own output adds a second `CG Profile` so. As Python's
+    /// parser, it looks only at tuples of three with a string key.
     pub fn duplicate_module_flag(&self) -> Option<Vec<u8>> {
-        let root = self.named_metadata_id("llvm.module.flags")?;
         let mut keys = HashSet::default();
-        for &node in &self.named_metadata(root).ok()?.operands {
-            let flag = self.read_module_flag(node).ok()?;
-            if flag.behavior != ModuleFlagBehavior::Require && !keys.insert(flag.key.clone()) {
-                return Some(flag.key);
+        for (_, named) in self.named_metadata_entries() {
+            if named.name.as_bytes() != b"llvm.module.flags" {
+                continue;
+            }
+            for &node in &named.operands {
+                let Some(MetadataNodeData::Tuple { operands }) =
+                    self.metadata_node(node).ok().and_then(|n| n.data.as_ref())
+                else {
+                    continue;
+                };
+                let [behavior, MetadataValue::String(key), _] = operands.as_slice() else {
+                    continue;
+                };
+                let require = self
+                    .read_flag_value(node, 0, behavior)
+                    .and_then(|value| self.module_flag_integer(&value))
+                    .is_ok_and(|(_, integer)| integer.to_bigint() == BigInt::from(3));
+                if require {
+                    continue;
+                }
+                if !keys.insert(key.to_vec()) {
+                    return Some(key.to_vec());
+                }
             }
         }
         None

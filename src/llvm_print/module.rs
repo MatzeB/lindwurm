@@ -2562,10 +2562,14 @@ fn with_metadata_globals(
 ) -> Result<(), IrError> {
     let mut roots: Vec<MetadataId> = metadata.to_vec();
     if first {
+        // The first part also prints the module flags, whose `CG Profile` names functions.
         for item in module.items() {
             if let ModuleItem::NamedMetadata(index) = item {
                 let named = module.named_metadata(*index)?;
-                if named.name == "llvm.dbg.cu".into() {
+                if named.name == "llvm.dbg.cu".into()
+                    || named.name == "llvm.module.flags".into()
+                    || named.name == "llvm.ident".into()
+                {
                     roots.extend(named.operands.iter().copied());
                 }
             }
@@ -2620,15 +2624,24 @@ fn metadata_globals(
             match *value {
                 MetadataValue::Node(inner) => pending.push(inner),
                 MetadataValue::TypedValue { operand, .. } => {
-                    if let Some(value) = module.operand(operand)?.value
-                        && matches!(
-                            module.value(value)?.kind,
+                    // Through constant expressions, as a cast of a function.
+                    let mut operands = vec![operand];
+                    while let Some(operand) = operands.pop() {
+                        let Some(value) = module.operand(operand)?.value else {
+                            continue;
+                        };
+                        let data = module.value(value)?;
+                        match data.kind {
                             ValueKind::Function(_)
-                                | ValueKind::Global(_)
-                                | ValueKind::IndirectSymbol(_)
-                        )
-                    {
-                        found.push(value);
+                            | ValueKind::Global(_)
+                            | ValueKind::IndirectSymbol(_) => found.push(value),
+                            ValueKind::Constant => {
+                                if let Some(constant) = data.constant() {
+                                    operands.extend(constant.operands().iter().copied());
+                                }
+                            }
+                            _ => {}
+                        }
                     }
                 }
                 _ => {}

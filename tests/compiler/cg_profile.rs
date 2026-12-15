@@ -44,33 +44,70 @@ fn call_graph_profile_directives() {
     );
 }
 
-/// LLVM's pass adds another `CG Profile` flag each time it runs, so a module optimized twice has
-/// two; it is invalid, and the message says which flag repeats, as LLVM's verifier does.
-#[test]
-fn a_repeated_flag_is_named() {
-    let input = r#"target triple = "x86_64-unknown-linux-gnu"
-define void @hot_b() { ret void }
-define void @hot_a() { call void @hot_b() ret void }
-!llvm.module.flags = !{!0, !3}
-!0 = !{i32 5, !"CG Profile", !1}
-!1 = distinct !{!2}
-!2 = !{ptr @hot_a, ptr @hot_b, i64 100}
-!3 = !{i32 5, !"CG Profile", !4}
-!4 = distinct !{!2}
-"#;
-    let path = std::env::temp_dir().join(format!("cg_profile_twice_{}.ll", std::process::id()));
-    std::fs::write(&path, input).unwrap();
+/// The errors of compiling `flags` after a target line: a module flag key appears once in
+/// `!llvm.module.flags`, as LLVM's verifier requires, except for `Require` entries (Python
+/// `test/unit/test_module_flags.py`).
+fn errors(name: &str, flags: &str) -> Option<String> {
+    let path = std::env::temp_dir().join(format!("module_flags_{name}_{}.ll", std::process::id()));
+    std::fs::write(
+        &path,
+        format!("target triple = \"x86_64-unknown-linux-gnu\"\n{flags}"),
+    )
+    .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_cg_test"))
         .arg(&path)
         .output()
         .unwrap();
     std::fs::remove_file(&path).unwrap();
-    assert!(!output.status.success());
-    let message = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        message.contains(
-            "module flag identifiers must be unique (or of 'require' type): !\"CG Profile\""
+    (!output.status.success()).then(|| String::from_utf8_lossy(&output.stderr).into_owned())
+}
+
+/// LLVM's pass adds another `CG Profile` flag each time it runs, so clang's pipeline run again on
+/// its own output leaves two.
+#[test]
+fn duplicate_key_rejected() {
+    let message = errors(
+        "duplicate",
+        "!llvm.module.flags = !{!0, !1}
+!0 = !{i32 5, !\"CG Profile\", !2}
+!1 = !{i32 5, !\"CG Profile\", !2}
+!2 = distinct !{}
+",
+    )
+    .unwrap();
+    assert_eq!(
+        message,
+        "cg_test: Duplicate module flag \"CG Profile\": module flag identifiers must be unique \
+         (or of 'require' type)\n"
+    );
+}
+
+#[test]
+fn duplicate_across_named_metadata() {
+    let message = errors(
+        "across",
+        "!llvm.module.flags = !{!0}
+!llvm.module.flags = !{!1}
+!0 = !{i32 1, !\"PIC Level\", i32 2}
+!1 = !{i32 1, !\"PIC Level\", i32 2}
+",
+    )
+    .unwrap();
+    assert!(message.contains("\"PIC Level\""), "{message}");
+}
+
+#[test]
+fn require_may_repeat() {
+    assert_eq!(
+        errors(
+            "require",
+            "!llvm.module.flags = !{!0, !1, !2}
+!0 = !{i32 1, !\"foo\", i32 1}
+!1 = !{i32 3, !\"foo\", !3}
+!2 = !{i32 3, !\"foo\", !3}
+!3 = !{!\"foo\", i32 1}
+",
         ),
-        "{message}"
+        None
     );
 }
