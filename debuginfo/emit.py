@@ -15,7 +15,8 @@ builder set, or the (begin, end) label pairs of its `DW_AT_ranges`.
 
 `write_split_units()` writes split DWARF into the same assembly: each
 `SplitUnit`'s skeleton into the sections above, with the address table
-`.debug_addr`, and its full unit into `.debug_info.dwo`, `.debug_abbrev.dwo`,
+`.debug_addr` and version 5 string offsets in `.debug_str_offsets`, and its
+full unit into `.debug_info.dwo`, `.debug_abbrev.dwo`,
 `.debug_str.dwo` and `.debug_str_offsets.dwo`, where strings and addresses
 are indexes and nothing needs a relocation (doc/debug_info.md, "Split
 DWARF"):
@@ -99,9 +100,11 @@ class _Writer:
     version: int
     # Writes the split unit: strings and addresses as indexes.
     split: bool = False
+    # Version 5 skeletons also index strings, in a relocatable contribution.
+    skeleton_string_indexes: bool = False
     abbreviations: dict[tuple[object, ...], _Abbreviation] = field(default_factory=dict)
     die_abbreviations: dict[Die, _Abbreviation] = field(default_factory=dict)
-    # strp: each string's label in `.debug_str`; split: its index.
+    # Labels in `.debug_str` and indexes in the current offsets contribution.
     strings: dict[bytes, str] = field(default_factory=dict)
     indexed_strings: dict[bytes, int] = field(default_factory=dict)
     # The `.debug_addr` entries (address directives) and their indexes,
@@ -121,7 +124,7 @@ class _Writer:
             assert len(value.value) < 1 << 8
             return "block1"
         if isinstance(value, String):
-            if not self.split:
+            if not (self.split or self.skeleton_string_indexes):
                 return "strp"
             if self.version < 5:
                 return "GNU_str_index"
@@ -405,6 +408,7 @@ class _Writer:
 # it is not the range lists.
 _OFFSET_SECTIONS = {
     AT["stmt_list"]: "debug_line",
+    AT["str_offsets_base"]: "debug_str_offsets",
     AT["addr_base"]: "debug_addr",
     AT["GNU_addr_base"]: "debug_addr",
 }
@@ -441,7 +445,7 @@ class SplitUnit:
     """A unit of split DWARF: the skeleton stays in the object and says
     where the code is (line table, ranges) and where the rest is
     (`DW_AT_dwo_name`); `unit` is the full unit for the `.dwo` file. The
-    writer adds the DWO ID and the address table's base."""
+    writer adds the DWO ID and the table bases."""
 
     skeleton: Die
     unit: Die
@@ -491,14 +495,35 @@ def write_split_units(
     split = _Writer(StringIO(), target, version, split=True)
     for unit in units:
         split.layout(unit.unit, _header_size(version, True))
-    skeleton = _Writer(out, target, version, addresses=split.addresses)
-    for unit in units:
+    skeleton = _Writer(out, target, version, skeleton_string_indexes=version >= 5)
+    string_offsets: list[tuple[str, dict[bytes, int]]] = []
+    for index, unit in enumerate(units):
+        if version >= 5:
+            base = target.private_label(f"str_offsets_base{index}")
+            _add_after(
+                unit.skeleton,
+                AT["stmt_list"],
+                AT["str_offsets_base"],
+                SectionOffset(base),
+            )
+            skeleton.indexed_strings = {}
+            string_offsets.append((base, skeleton.indexed_strings))
         skeleton.layout(unit.skeleton, _header_size(version, True))
     skeleton.abbreviation_table("debug_abbrev")
     out.write(f"{target.section('debug_info')}\n")
     for index, (unit, number) in enumerate(zip(units, ids, strict=True)):
+        if version >= 5:
+            skeleton.indexed_strings = string_offsets[index][1]
         skeleton.unit(index, unit.skeleton, "skeleton", number)
     _write_ranges_of(skeleton, [(unit.skeleton, unit.ranges) for unit in units])
+    if string_offsets:
+        out.write(f"{target.section('debug_str_offsets')}\n")
+        for base, strings in string_offsets:
+            _write_string_offsets_header(skeleton, len(strings))
+            out.write(f"{base}:\n")
+            for value in strings:
+                label = skeleton.string_label(value)
+                skeleton.line(target.section_offset(label, "debug_str"))
     skeleton.string_table()
 
     split.out = out
@@ -510,12 +535,18 @@ def write_split_units(
     _write_address_table(split, addr_base)
 
 
-def _add_after(die: Die, anchor: int, attribute: int, value: Constant) -> None:
+def _add_after(die: Die, anchor: int, attribute: int, value: Value) -> None:
     for position, (name, _) in enumerate(die.attributes):
         if name == anchor:
             die.attributes.insert(position + 1, (attribute, value))
             return
-    die.add(attribute, value)
+    die.attributes.insert(0, (attribute, value))
+
+
+def _write_string_offsets_header(writer: _Writer, count: int) -> None:
+    writer.line(f".long\t{4 + 4 * count}", "Length of String Offsets Set")
+    writer.line(".short\t5", "Version")
+    writer.line(".short\t0", "Padding")
 
 
 def _write_string_offsets(writer: _Writer) -> None:
@@ -526,9 +557,7 @@ def _write_string_offsets(writer: _Writer) -> None:
     strings = list(writer.indexed_strings)
     writer.out.write(f"{target.section('debug_str_offsets.dwo')}\n")
     if writer.version >= 5:
-        writer.line(f".long\t{4 + 4 * len(strings)}", "Length of String Offsets Set")
-        writer.line(".short\t5", "Version")
-        writer.line(".short\t0", "Padding")
+        _write_string_offsets_header(writer, len(strings))
     offset = 0
     for value in strings:
         writer.line(f".long\t{offset}")

@@ -178,6 +178,7 @@ func @norm1 {
 // line table files: "/src/split.c" md5
 // DW_TAG_skeleton_unit
 //   DW_AT_stmt_list <line table>
+//   DW_AT_str_offsets_base <base>
 //   DW_AT_comp_dir "/src"
 //   DW_AT_dwo_name "objs/split_dwarf.dwo"
 //   DW_AT_low_pc dot

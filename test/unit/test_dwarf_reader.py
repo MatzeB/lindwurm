@@ -20,11 +20,14 @@ from debuginfo.die import (
     Flag,
     Length,
     Reference,
+    SectionOffset,
     String,
 )
-from debuginfo.dwarf import AT, ATE, TAG
+from debuginfo.dump import UnitContext
+from debuginfo.dwarf import AT, ATE, FORM, TAG
 from debuginfo.emit import SplitUnit, write_split_units, write_units
 from debuginfo.leb128 import sleb128, uleb128
+from debuginfo.reader import read_object, read_units
 from debuginfo.verify import dump_object
 from x86.debug_info import X86DebugTarget
 
@@ -71,7 +74,7 @@ def _assembly(version: int) -> str:
     return out.getvalue()
 
 
-def _dump(assembly: str, directory: Path) -> str:
+def _assemble(assembly: str, directory: Path) -> bytes:
     assembler = shutil.which("as")
     if assembler is None:
         pytest.skip("needs the GNU assembler")
@@ -80,7 +83,11 @@ def _dump(assembly: str, directory: Path) -> str:
     subprocess.run(
         [assembler, "--64", "-o", str(directory / "hand.o"), str(source)], check=True
     )
-    return dump_object((directory / "hand.o").read_bytes())
+    return (directory / "hand.o").read_bytes()
+
+
+def _dump(assembly: str, directory: Path) -> str:
+    return dump_object(_assemble(assembly, directory))
 
 
 @pytest.mark.parametrize("version", [4, 5])
@@ -172,13 +179,14 @@ def _split_assembly(version: int) -> str:
 def test_split_unit_reads_back(version: int, tmp_path: Path) -> None:
     gnu = "GNU_" if version < 5 else ""
     skeleton = "skeleton_unit" if version >= 5 else "compile_unit"
+    str_offsets_base = "\n  DW_AT_str_offsets_base <base>" if version >= 5 else ""
     dwo_id = "\n  DW_AT_GNU_dwo_id <dwo id>" if version < 5 else ""
     operation = "DW_OP_addrx" if version >= 5 else "DW_OP_GNU_addr_index"
     dump = _dump(_split_assembly(version), tmp_path)
     assert dump.startswith(
         f"""\
 skeleton unit DWARF {version}, 8-byte addresses
-DW_TAG_{skeleton}
+DW_TAG_{skeleton}{str_offsets_base}
   DW_AT_{gnu}dwo_name "hand.dwo"{dwo_id}
   DW_AT_low_pc f
   DW_AT_high_pc end of f
@@ -200,6 +208,38 @@ DW_TAG_compile_unit
     )
     assert f"DW_AT_location ({operation} g)" in dump
     assert "error" not in dump
+
+
+def test_split_skeletons_have_separate_string_offsets(tmp_path: Path) -> None:
+    out = StringIO()
+    out.write('.section .debug_line,"",@progbits\n.Lline_table:\n')
+    split_units = []
+    names = (b"one.dwo", b"two.dwo")
+    for name in names:
+        skeleton = Die(TAG["skeleton_unit"])
+        skeleton.add(AT["stmt_list"], SectionOffset(".Lline_table"))
+        skeleton.add(AT["comp_dir"], String(b"/src"))
+        skeleton.add(AT["dwo_name"], String(name))
+        unit = Die(TAG["compile_unit"])
+        unit.add(AT["dwo_name"], String(name))
+        split_units.append(SplitUnit(skeleton, unit, None))
+    write_split_units(out, split_units, version=5, target=X86DebugTarget(str))
+
+    obj = read_object(_assemble(out.getvalue(), tmp_path))
+    first, second, *_ = read_units(obj)
+    assert ".debug_str_offsets" in obj.relocated
+    assert ".debug_str_offsets.dwo" not in obj.relocated
+    for unit, name, base in zip((first, second), names, (8, 24), strict=True):
+        assert [(attr.name, attr.form, attr.value) for attr in unit.die.attributes] == [
+            (AT["stmt_list"], FORM["sec_offset"], 0),
+            (AT["str_offsets_base"], FORM["sec_offset"], base),
+            (AT["comp_dir"], FORM["strx1"], 0),
+            (AT["dwo_name"], FORM["strx1"], 1),
+            (AT["addr_base"], FORM["sec_offset"], 8),
+        ]
+        context = UnitContext(obj, unit, None)
+        assert context.string(FORM["strx1"], 0) == b"/src"
+        assert context.string(FORM["strx1"], 1) == name
 
 
 def test_verifier_finds_a_split_unit_without_skeleton(tmp_path: Path) -> None:

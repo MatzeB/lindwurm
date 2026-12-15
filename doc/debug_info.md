@@ -221,7 +221,12 @@ never writes the `.dwo` file and never records its path.
   (`DW_AT_GNU_dwo_name`), the code range (`low_pc`/`high_pc` or
   `DW_AT_ranges`) and `DW_AT_addr_base` (`DW_AT_GNU_addr_base`).
   `ModuleDebug.finish()` builds it next to the full unit and puts these
-  attributes there instead.
+  attributes there instead. In version 5, `DW_AT_str_offsets_base` follows
+  `DW_AT_stmt_list` and points past the header of the skeleton's own
+  `.debug_str_offsets` contribution. The directory and DWO name use
+  `DW_FORM_strx1`, and each table entry is relocated into the object's
+  `.debug_str`. BOLT uses those indexes when rewriting DWO names.
+  Version 4 skeleton strings use `DW_FORM_strp`.
 - **The full unit** in `.debug_info.dwo` (`DW_UT_split_compile`) with its
   own abbreviations in `.debug_abbrev.dwo`: producer, language, name,
   `DW_AT_dwo_name` and everything below. Nothing in the `.dwo` sections may
