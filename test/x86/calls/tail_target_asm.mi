@@ -238,6 +238,7 @@ func @zeroed {
 // zeroed:
 // 	.cfi_startproc
 // 	movq	(%rdi), %rax
+// 	xorl	%eax, %eax
 // 	jmpq	*%rsi
 // 	.cfi_endproc
 // ```

@@ -128,8 +128,12 @@ def _registers_to_zero(
     passed = 0
     for exit in exits:
         values = [operand.value for operand in exit.operands]
+        # Not the result of a tail call, which the callee writes.
         values += [
-            operand.value for edge in exit.block.outs for operand in edge.operands
+            operand.value
+            for edge in exit.block.outs
+            for operand in edge.operands
+            if operand.value.owner is not exit
         ]
         passed |= _units(assigned_register(value) for value in values)
     # LLVM zeroes the x87 stack (eight `fldz` and `fstp %st(0)`) and the
@@ -162,12 +166,17 @@ def _units(registers: Iterable[Register | None]) -> RegisterUnits:
 def _used_units(function: MIFunction) -> RegisterUnits:
     """The registers of the values the function's operations define or its
     blocks receive, the arguments among them: in SSA, every register an
-    operation reads holds one of those."""
+    operation reads holds one of those. The result of a tail call is the
+    callee's, and the arguments of the exit block, which has no operations,
+    are what the exits pass on."""
     values: list[Value] = []
     for block in function.blocks:
+        if not block.operations:
+            continue
         values += block.arguments
         for operation in block.operations:
-            values += operation.results
+            if operation.name.control_flow is not ControlFlowShape.EXIT:  # ty: ignore[unresolved-attribute]
+                values += operation.results
     return _units(assigned_register(value) for value in values)
 
 
