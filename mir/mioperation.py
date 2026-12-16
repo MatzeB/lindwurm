@@ -349,6 +349,14 @@ def operand_constraints(
     return []
 
 
+class SharedProperty:
+    """A value of an operation's properties, such as a symbol's address as an
+    immediate, that nothing changes once the operation is made: copies of the
+    operation share it."""
+
+    __slots__ = ()
+
+
 class ClobberProperties(Protocol):
     """The explicit clobber mask of an operation with MI_CLOBBERS."""
 

@@ -227,6 +227,22 @@ NO_STATE: dict[str, str] = {
     ),
 }
 
+# Instructions whose 32-bit immediate, or 64-bit one, may be a symbol's
+# address: what materializes one, and under the static relocation model what
+# selection folds one into (`_match_symbol_immediate()` of x86/isel).
+SYMBOLIC_IMMEDIATES = frozenset(
+    (
+        "MOV32ri",
+        "MOV64ri",
+        "MOV64ri32",
+        "MOV64mi32",
+        "CMP64ri32",
+        "CMP64mi32",
+        "TEST64ri32",
+        "TEST64mi32",
+    )
+)
+
 # Instructions LLVM guesses side effects for that only read memory here,
 # and why: they take a load's state, not a store's.
 LOAD_ONLY: dict[str, str] = {
@@ -967,9 +983,10 @@ def process_operands(data: dict[str, Instance], instance: Instance) -> OperandIn
             extra_args = operand_type.extra_args
             if extra_args:
                 opinit += f", {extra_args}"
-            symbolic = operand_type.constructor == "ImmediateOperand" and iname(
-                instance
-            ) in {"MOV32ri", "MOV64ri", "MOV64ri32"}
+            symbolic = (
+                operand_type.constructor == "ImmediateOperand"
+                and iname(instance) in SYMBOLIC_IMMEDIATES
+            )
             if symbolic:
                 opinit += ", symbolic=True"
             opinit += ")"

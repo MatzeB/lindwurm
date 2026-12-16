@@ -258,8 +258,8 @@ def x86_prepare_flag_rematerialization(flags: Value) -> Value | None:
     immediate = isinstance(compare_opcode.OP_src2, ImmediateOperand)
     other: Value | None = None
     if immediate:
-        constant = cast(ImmediateSource2Properties, operation.properties).src2
-        assert isinstance(constant, int)
+        # An integer, or a symbol's address.
+        constant = getattr(operation.properties, "src2")  # noqa: B009
         properties = compare_opcode.properties_type(src2=constant)
     else:
         other_spec = opcode.OP_src2 if memory_left else opcode.OP_src1

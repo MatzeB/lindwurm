@@ -941,6 +941,42 @@ def _match_arithmetic_immediate(source_value: Value) -> int | None:
     return value if -(1 << 31) <= value < 1 << 31 else None
 
 
+def _match_symbol_immediate(ctx: X86ISel, value: Value) -> ConstantAddress | None:
+    """The address of a symbol, plus an offset, that the sign-extended 32-bit
+    immediate of a 64-bit instruction holds: under the static relocation
+    model and the small code model, of a symbol bound at link time, with an
+    offset that cannot leave the low 2 GB, as LLVM's selection of an
+    X86ISD::Wrapper (`isOffsetSuitableForCodeModel()`)."""
+    if not ctx.policy.static_relocation:
+        return None
+    offset = 0
+    while value.owner.name in (I_PtrAdd, generic_ops.I_PtrToInt):
+        inputs = g.data_inputs(g.operation(value))
+        if value.owner.name is I_PtrAdd:
+            addend = g.int_constant(inputs[1])
+            if addend is None:
+                return None
+            offset += addend
+        elif _gpr_bits(value) != 64:
+            return None
+        value = inputs[0]
+    symbol = g.payload(value)
+    if (
+        not isinstance(symbol, LLVMGlobalValue)
+        or not symbol.dso_local
+        or not 0 <= offset < _SMALL_SYMBOL_OFFSET
+        or (
+            isinstance(symbol, LLVMGlobalVariable)
+            and (
+                symbol.thread_local_mode is not None
+                or symbol.code_model not in (None, "tiny", "small")
+            )
+        )
+    ):
+        return None
+    return ConstantAddress(offset, RelocationType.ABSOLUTE, SymbolName(symbol.name))
+
+
 def _is_independent_load(ctx: X86ISel, load: Operation) -> bool:
     """A read whose value can be shared without contracting a state edge."""
     return is_arbitrary(_state_input(ctx, load)) and all(
@@ -1695,11 +1731,13 @@ class _MemoryAccess:
                 AddressMatch(ConstantAddress(offset=offset), base, None, 0),
             )
 
-    def begin(self, op: MIOperationName) -> MIOperation:
+    def begin(
+        self, op: MIOperationName, properties: MIOperationProperties | None = None
+    ) -> MIOperation:
         block = self.block
         if block is None:
             block = isel_parent(self.ctx, self.anchor)
-        operation = new_mi_operation(op, block)
+        operation = new_mi_operation(op, block, properties)
         if self.state is None:
             _isel_state_op(
                 self.ctx,
@@ -1731,8 +1769,17 @@ class _MemoryAccess:
         offset: int,
         value: Value,
     ) -> None:
-        operation = self.begin(op)
-        if g.is_selected(value, self.ctx.function):
+        symbol = None
+        if op is I_MOV64mr and not g.is_selected(value, self.ctx.function):
+            symbol = _match_symbol_immediate(self.ctx, value)
+        if symbol is not None:
+            op = I_MOV64mi32
+            operation = self.begin(op, op.properties_type(src=symbol))
+        else:
+            operation = self.begin(op)
+        if symbol is not None:
+            pass  # The immediate is the value.
+        elif g.is_selected(value, self.ctx.function):
             add_reg_op(operation, op.OP_src, value)
         else:
             _isel_reg_op(self.ctx, operation, op.OP_src, value)
@@ -2930,13 +2977,14 @@ class _FlagOperands:
 
     `form` names the operands in order, `r` a register, `m` memory, `i` an
     immediate. Registers come from `first`/`second`, memory from `load` at
-    `address`, the immediate from `immediate`.
+    `address`, the immediate, an integer or a symbol's address, from
+    `immediate`.
     """
 
     form: str
     first: Value | None = None
     second: Value | None = None
-    immediate: int | None = None
+    immediate: int | ConstantAddress | None = None
     load: Operation | None = None
     address: AddressMatch | None = None
 
@@ -2974,7 +3022,9 @@ def _match_flag_operands(
     def load_of(value: Value) -> tuple[Operation, AddressMatch] | None:
         return _match_load_address_operand(ctx, value) if fold_loads else None
 
-    immediate = _match_compare_immediate(second, bits)
+    immediate: int | ConstantAddress | None = _match_compare_immediate(second, bits)
+    if immediate is None and bits == 64:
+        immediate = _match_symbol_immediate(ctx, second)
     if immediate is not None:
         if (match := load_of(first)) is not None:
             return _FlagOperands(
@@ -9030,6 +9080,15 @@ def _isel_store(ctx: X86ISel, llvm_store: Operation) -> Value:
         else _gpr_bits(llvm_store_value)
     )
     mi = None if floating or vector else _match_arithmetic_immediate(llvm_store_value)
+    # LLVM keeps the register of an atomic store.
+    symbol = (
+        _match_symbol_immediate(ctx, llvm_store_value)
+        if bits == 64
+        and not floating
+        and not vector
+        and llvm_store.props(MemoryAccessProperties).ordering is None
+        else None
+    )
     # An integer narrower than its store size is stored zero-extended to it,
     # as LLVM legalizes it: an i1 is a byte of 0 or 1.
     odd = not floating and not vector and bits not in (8, 16, 32, 64)
@@ -9037,6 +9096,14 @@ def _isel_store(ctx: X86ISel, llvm_store: Operation) -> Value:
         if bits > 16:
             raise Exception(f"TODO: Store i{bits}")
         bits = 8 if bits < 8 else 16
+    if symbol is not None:
+        op = I_MOV64mi32
+        operation = new_mi_operation(
+            op, isel_parent(ctx, llvm_store), op.properties_type(src=symbol)
+        )
+        _isel_state_op(ctx, operation, op.OP_state, _state_input(ctx, llvm_store))
+        _isel_address_op(ctx, operation, op.OP_dst, address)
+        return add_state_res(operation, op.RES_state)
     if mi is not None:
         if odd:
             mi &= (1 << _gpr_bits(llvm_store_value)) - 1

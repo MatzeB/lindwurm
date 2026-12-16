@@ -434,7 +434,9 @@ def _compares_offset(comparison: Operation, wide: bool, offset: int) -> bool:
         or not comparison.results[0].uses
     ):
         return False
-    immediate = cast(ImmediateSource2Properties, comparison.properties).src2
+    immediate = getattr(comparison.properties, "src2")  # noqa: B009
+    if not isinstance(immediate, int):
+        return False  # A symbol's address.
     if wide:
         # A 64-bit CMP sign-extends its 32-bit encoded immediate.
         signed = (immediate + (1 << 31)) % (1 << 32) - (1 << 31)

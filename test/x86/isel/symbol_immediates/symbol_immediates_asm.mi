@@ -1,0 +1,403 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --relocation-model=static
+// symbol_immediates.ll: cmp, test and stores, stack arguments included, take
+// a symbol's address as an immediate; offsets outside 0 to 16 MiB, i32, atomic
+// stores, TLS and preemptible symbols do not.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@g = dso_local global [100 x i8] zeroinitializer
+@alias = dso_local alias i8, ptr @g
+@big = dso_local global [16777300 x i8] zeroinitializer
+@absent = extern_weak dso_local global i8
+@preempted = external global i8
+@tls = internal thread_local global i8 0
+declare void @seven(i64, i64, i64, i64, i64, i64, ptr)
+declare dso_local void @first(ptr)
+declare dso_local void @second(ptr)
+declare i1 @is_g(ptr)
+declare i1 @below_g8(ptr)
+declare i1 @holds_alias(ptr)
+declare i1 @is_absent(ptr)
+declare i1 @last_offset(ptr)
+declare i1 @far_offset(ptr)
+declare i1 @negative_offset(ptr)
+declare i1 @is_preempted(ptr)
+declare i1 @is_tls(ptr)
+declare i1 @low_half(i32)
+declare i1 @shares_bits(i64)
+declare void @put(ptr)
+declare void @put_release(ptr)
+declare void @pass()
+declare ptr @advance(ptr)
+declare i32 @twice(ptr)
+declare void @dispatch(ptr, ptr)
+declare ptr @llvm.threadlocal.address.p0(ptr)
+}
+g = import generic
+func @is_g {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %g:llvm<ptr> = g.global [@g]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %p, %g
+    g.return
+    > ^exit %0, %c
+  ^exit(%1:state, %2:llvm<i1>):
+}
+// ```output
+// is_g:
+// 	.cfi_startproc
+// 	cmpq	$g, %rdi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @below_g8 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<ptr> = g.constant [constant="ptr getelementptr (i8, ptr @g, i64 8)"]
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %p, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// below_g8:
+// 	.cfi_startproc
+// 	cmpq	$g+8, %rdi
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @holds_alias {
+  ^entry(%0:state, %q:llvm<ptr>):
+    %p:llvm<ptr>, %1:state = g.load %q, %0
+    %alias:llvm<ptr> = g.global [@alias]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %p, %alias
+    g.return
+    > ^exit %1, %c
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// holds_alias:
+// 	.cfi_startproc
+// 	cmpq	$alias, (%rdi)
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @is_absent {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %absent:llvm<ptr> = g.global [@absent]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %p, %absent
+    g.return
+    > ^exit %0, %c
+  ^exit(%1:state, %2:llvm<i1>):
+}
+// ```output
+// is_absent:
+// 	.cfi_startproc
+// 	cmpq	$absent, %rdi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @last_offset {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<ptr> = g.constant [constant="ptr getelementptr (i8, ptr @big, i64 16777215)"]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %p, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// last_offset:
+// 	.cfi_startproc
+// 	cmpq	$big+16777215, %rdi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @far_offset {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<ptr> = g.constant [constant="ptr getelementptr (i8, ptr @big, i64 16777216)"]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %p, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// far_offset:
+// 	.cfi_startproc
+// 	leaq	big+16777216(%rip), %rax
+// 	cmpq	%rax, %rdi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @negative_offset {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<ptr> = g.constant [constant="ptr getelementptr (i8, ptr @g, i64 -8)"]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %p, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// negative_offset:
+// 	.cfi_startproc
+// 	leaq	g-8(%rip), %rax
+// 	cmpq	%rax, %rdi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @is_preempted {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %preempted:llvm<ptr> = g.global [@preempted]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %p, %preempted
+    g.return
+    > ^exit %0, %c
+  ^exit(%1:state, %2:llvm<i1>):
+}
+// ```output
+// is_preempted:
+// 	.cfi_startproc
+// 	cmpq	preempted@GOTPCREL(%rip), %rdi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @is_tls {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %tls:llvm<ptr> = g.thread_local [@tls]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %p, %tls
+    g.return
+    > ^exit %0, %c
+  ^exit(%1:state, %2:llvm<i1>):
+}
+// ```output
+// is_tls:
+// 	.cfi_startproc
+// 	movq	%fs:0, %rax
+// 	leaq	tls@TPOFF(%rax), %rax
+// 	cmpq	%rax, %rdi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @low_half {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 ptrtoint (ptr @g to i32)"]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// low_half:
+// 	.cfi_startproc
+// 	movl	$g, %eax
+// 	cmpl	%eax, %edi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @shares_bits {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.constant [constant="i64 ptrtoint (ptr @g to i64)"]
+    %m:llvm<i64> = g.and %x, %1
+    %2:llvm<i64> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %m, %2
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// shares_bits:
+// 	.cfi_startproc
+// 	testq	$g, %rdi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @put {
+  ^entry(%0:state, %q:llvm<ptr>):
+    %g:llvm<ptr> = g.global [@g]
+    %1:state = g.store %g, %q, %0
+    %2:llvm<ptr> = g.constant [constant="ptr getelementptr (i8, ptr @g, i64 8)"]
+    %3:llvm<i64> = g.iconst [8]
+    %r:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %q, %3
+    %4:state = g.store %2, %r, %1
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// put:
+// 	.cfi_startproc
+// 	movq	$g, (%rdi)
+// 	movq	$g+8, 8(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @put_release {
+  ^entry(%0:state, %q:llvm<ptr>):
+    %g:llvm<ptr> = g.global [@g]
+    %1:state = g.store [align=8, ordering=$g.ordering.release] %g, %q, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// put_release:
+// 	.cfi_startproc
+// 	movl	$g, %eax
+// 	movq	%rax, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @pass {
+  ^entry(%0:state):
+    %seven:llvm<ptr> = g.global [@seven]
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [2]
+    %3:llvm<i64> = g.iconst [3]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i64> = g.iconst [5]
+    %6:llvm<i64> = g.iconst [6]
+    %g:llvm<ptr> = g.global [@g]
+    %7:state = g.call [function_type=llvm<"void (i64, i64, i64, i64, i64, i64, ptr)">] %seven, %1, %2, %3, %4, %5, %6, %g, %0
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// pass:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	$g, (%rsp)
+// 	movl	$1, %edi
+// 	movl	$2, %esi
+// 	movl	$3, %edx
+// 	movl	$4, %ecx
+// 	movl	$5, %r8d
+// 	movl	$6, %r9d
+// 	callq	seven@PLT
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @advance {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %g:llvm<ptr> = g.global [@g]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %p, %g
+    %1:llvm<i64> = g.iconst [-8]
+    %n:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %1
+    %r:llvm<ptr> = g.select [probabilities=(0x30000000, 0x50000000)] %c, %n, %p
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<ptr>):
+}
+// ```output
+// advance:
+// 	.cfi_startproc
+// 	cmpq	$g, %rdi
+// 	leaq	-8(%rdi), %rax
+// 	cmovneq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @twice {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %g:llvm<ptr> = g.global [@g]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %p, %g
+    %first:llvm<ptr> = g.global [@first]
+    %second:llvm<ptr> = g.global [@second]
+    %1:llvm<i32> = g.iconst [1]
+    %2:llvm<i32> = g.iconst [2]
+    g.br [probabilities=(0x30000000, 0x50000000)] %c
+    > ^same %0
+    > ^other %0
+  ^same(%3:state):
+    %4:state = g.call [function_type=llvm<"void (ptr)">] %first, %p, %3
+    g.br
+    > ^other %4
+  ^other(%5:state):
+    %6:state = g.call [function_type=llvm<"void (ptr)">] %second, %p, %5
+    g.br [probabilities=(0x30000000, 0x50000000)] %c
+    > ^yes %6
+    > ^no %6
+  ^yes(%7:state):
+    g.return
+    > ^exit %7, %1
+  ^no(%8:state):
+    g.return
+    > ^exit %8, %2
+  ^exit(%9:state, %10:llvm<i32>):
+}
+// ```output
+// twice:
+// 	.cfi_startproc
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 16
+// 	cmpq	$g, %rdi
+// 	jne	.LBB15_2
+// 	callq	first
+// 	movq	(%rsp), %rdi
+// .LBB15_2:
+// 	callq	second
+// 	cmpq	$g, (%rsp)
+// 	je	.LBB15_4
+// 	movl	$2, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB15_4:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$1, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @dispatch {
+  ^entry(%0:state, %a:llvm<ptr>, %f:llvm<ptr>):
+    %first:llvm<ptr> = g.global [@first]
+    %c1:llvm<i1> = g.icmp [pred=$g.eq] %f, %first
+    %second:llvm<ptr> = g.global [@second]
+    g.br [probabilities=(0x30000000, 0x50000000)] %c1
+    > ^b1 %0
+    > ^n1 %0
+  ^b1(%1:state):
+    %2:state = g.call [function_type=llvm<"void (ptr)">, tail_kind=$g.tail_call.tail] %first, %a, %1
+    g.return
+    > ^exit %2
+  ^n1(%3:state):
+    %c2:llvm<i1> = g.icmp [pred=$g.eq] %f, %second
+    g.br [probabilities=(0x30000000, 0x50000000)] %c2
+    > ^b2 %3
+    > ^n2 %3
+  ^b2(%4:state):
+    %5:state = g.call [function_type=llvm<"void (ptr)">, tail_kind=$g.tail_call.tail] %second, %a, %4
+    g.return
+    > ^exit %5
+  ^n2(%6:state):
+    %7:state = g.call [function_type=llvm<"void (ptr)">] %f, %a, %6
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// dispatch:
+// 	.cfi_startproc
+// 	cmpq	$first, %rsi
+// 	je	.LBB16_3
+// 	cmpq	$second, %rsi
+// 	je	.LBB16_4
+// 	jmpq	*%rsi
+// .LBB16_3:
+// 	jmp	first
+// .LBB16_4:
+// 	jmp	second
+// 	.cfi_endproc
+// ```

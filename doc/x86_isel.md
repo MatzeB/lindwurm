@@ -1367,7 +1367,13 @@ or scalar legalization run from the selection worklists.
   into the displacement when the addend fits. With one unscaled address
   register, it becomes the base, which usually saves a SIB byte and
   preserves Intel micro-fusion where the instruction supports it. A memory
-  access to a symbol alone keeps RIP-relative addressing. Preemptable globals
+  access to a symbol alone keeps RIP-relative addressing. A 64-bit `cmp`,
+  `test` or store takes the address as its sign-extended 32-bit immediate
+  (`_match_symbol_immediate()`), also where other users want it in a
+  register, as LLVM does: the linker places everything below 2 GB, and an
+  offset of 0 to 16 MB stays there. The other arithmetic, 32-bit uses,
+  atomic stores and symbols of another code model keep the register; an
+  addition to memory, which LLVM folds too, also does. Preemptable globals
   use the GOT (`_isel_got_address()`). The dynamic linker fills the GOT before
   the program runs and nothing writes it afterwards, so the load takes the
   ARBITRARY state, as a pool load: placement moves it to its uses or out of

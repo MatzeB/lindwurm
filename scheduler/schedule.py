@@ -47,6 +47,7 @@ from mir.mioperation import (
     FixedRegisterResult,
     MIOperationProperties,
     RegisterClassOperand,
+    SharedProperty,
     add_mi_operand,
     clobbered_register_units,
     operand_constraints,
@@ -369,9 +370,9 @@ def _is_clonable_definition(result: Value, registers: frozenset[Register]) -> bo
 
 def _is_repeatable_link(operation: Operation) -> bool:
     """Whether `operation` can be repeated where the flags it reads, if any,
-    are still there. Only scalar properties are supported: copying richer
-    target properties needs an explicit policy, not a shallow copy of nested
-    mutable objects."""
+    are still there. Only scalar properties and those of a SharedProperty are
+    supported: copying richer target properties needs an explicit policy, not
+    a shallow copy of nested mutable objects."""
     if any(operation.has_trait(trait) for trait in (TERMINATOR, KEEP, MI_CLOBBERS)):
         return False
     properties = operation.properties
@@ -380,7 +381,8 @@ def _is_repeatable_link(operation: Operation) -> bool:
     if any(
         field.name != "operand_constraints"
         and not isinstance(
-            getattr(properties, field.name), (int, str, bool, Enum, type(None))
+            getattr(properties, field.name),
+            (int, str, bool, Enum, SharedProperty, type(None)),
         )
         for field in fields(properties)
     ):
