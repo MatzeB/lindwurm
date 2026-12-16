@@ -1085,6 +1085,18 @@ its state, as with a libcall on the arbitrary state (`_last_call()`). A
 read-modify-write takes the load among the reads its store comes right
 after (`_rmw_read_before()`), or sinks one to the store.
 
+An indirect tail jump reads its target from a register that is neither
+callee-saved, as the epilogue restores those before the jump, nor R10.
+Selection copies the target into that class (`gr64_tc`), and allocation
+coalesces the copy with the source where it can. It cannot where the jump
+passes the target on as an argument, as an interpreter that hands each
+handler its own address does: the argument's fixed register and the class
+would be two reads of one value in two registers, `movq %rsi, %rax; jmpq
+*%rax`. There `_combine_tail_target()` reads the target in the argument's
+register, `jmpq *%rsi`, which holds it at the jump however the arguments got
+there. The allocator places two operands that read one value in the same fixed
+register once (`_duplicate_fixed_operands()`).
+
 Scalar `fadd` additionally folds a sole volatile float/double read by moving
 the pure add to the read's original state position. The memory operand reads
 exactly the original width and address; the instruction consumes the original

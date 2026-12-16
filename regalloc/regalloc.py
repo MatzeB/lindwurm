@@ -33,6 +33,7 @@ from graph.dfs import postorder
 from graph.dominance import DominatorTree, compute_dominator_tree
 from graph.loops import Loop, compute_loopinfo
 from ir.ir import (
+    INVALID_VALUE,
     Block,
     BlockEdge,
     BlockEdgeOperand,
@@ -2434,6 +2435,36 @@ def _remap_operand(
     return current_value, get_register(current_value)
 
 
+def _duplicate_fixed_operands(
+    operands: list[OpOperand],
+    constraints: list[OperandConstraintType | None],
+    num_constraints: int,
+    last_uses: set[OpOperand],
+) -> list[tuple[OpOperand, OpOperand]]:
+    """The operands that read a fixed register an earlier operand reads too,
+    each with that earlier one: a tail jump whose target is also an argument.
+
+    Both read the same value, so only the earlier one is placed: the later is
+    cleared, its last use passes to the earlier, and the caller gives it the
+    value the earlier one ends up with."""
+    first: dict[Register, OpOperand] = {}
+    duplicates: list[tuple[OpOperand, OpOperand]] = []
+    for index in range(num_constraints):
+        constraint = constraints[index]
+        if not isinstance(constraint, FixedRegisterOperand):
+            continue
+        operand = operands[index]
+        earlier = first.setdefault(constraint.expected_register, operand)
+        if earlier is operand or earlier.value is not operand.value:
+            continue
+        if operand in last_uses:
+            last_uses.discard(operand)
+            last_uses.add(earlier)
+        operand.clear()
+        duplicates.append((operand, earlier))
+    return duplicates
+
+
 def _pin_fixed_and_tied(
     state: RegAllocState,
     operation: MIOperation,
@@ -2465,6 +2496,8 @@ def _pin_fixed_and_tied(
         if isinstance(constraint, StateType):
             continue
         operand_value = operand.value
+        if operand_value is INVALID_VALUE:
+            continue  # Another operand's duplicate.
         if is_arbitrary(operand_value):
             # Left to pass 2, which places a tied result.
             continue
@@ -3288,6 +3321,9 @@ def _allocate_operation(
         _assign_results(state, operation, fixed_early, pinned, [])
         pinned.update(fixed_early)
 
+    duplicates = _duplicate_fixed_operands(
+        operands, constraints, num_constraints, last_uses
+    )
     _pin_fixed_and_tied(
         state,
         operation,
@@ -3299,6 +3335,8 @@ def _allocate_operation(
         last_uses,
         early_fixed_ties,
     )
+    for duplicate, earlier in duplicates:
+        duplicate.set(earlier.value)
     exclusive_units = 0
     for register in early_fixed_ties.values():
         exclusive_units |= register.register_units

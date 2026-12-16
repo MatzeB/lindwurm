@@ -596,7 +596,9 @@ def _isel_constrained_register(
 
     Tail targets must leave callee-saved registers before the epilogue pops
     them. A class constraint alone cannot read an inline-asm result fixed in
-    such a register; the explicit copy provides that transition.
+    such a register; the explicit copy provides that transition. The combiner
+    removes it where the jump passes the target on as an argument
+    (`_combine_tail_target()`).
     """
     move = new_mi_operation(I_MOV64rr, block)
     _isel_reg_op(ctx, move, I_MOV64rr.OP_src, source)

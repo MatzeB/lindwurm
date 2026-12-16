@@ -207,8 +207,7 @@ func @indirect_musttail {
 // ```output
 // indirect_musttail:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
-// 	jmpq	*%rax
+// 	jmpq	*%rdi
 // 	.cfi_endproc
 // ```
 func @indirect_notail {

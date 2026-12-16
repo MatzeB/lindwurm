@@ -1,0 +1,272 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// tail_target.ll: a tail jump whose target is an argument as well goes through
+// that argument's register.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @touch()
+declare i64 @kept(ptr, ptr)
+declare i64 @swapped(ptr, ptr)
+declare i64 @doubled(ptr, ptr)
+declare i64 @not_passed(ptr, ptr, ptr)
+declare i64 @across_call(ptr, ptr)
+declare i64 @from_rbx(ptr, ptr)
+declare i64 @only_rbx(ptr, ptr)
+declare i64 @loaded(ptr)
+declare i64 @variadic(ptr, i64)
+declare i64 @forwarded(ptr, ...)
+declare i64 @chained(ptr nest, ptr)
+declare i64 @sixth(i64, i64, i64, i64, i64, ptr)
+declare i64 @zeroed(ptr, ptr) "zero-call-used-regs"="used-gpr"
+declare i64 @tested(ptr, i64)
+}
+g = import generic
+func @kept {
+  ^entry(%0:state, %a:llvm<ptr>, %f:llvm<ptr>):
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (ptr, ptr)">, tail_kind=$g.tail_call.musttail] %f, %a, %f, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// kept:
+// 	.cfi_startproc
+// 	jmpq	*%rsi
+// 	.cfi_endproc
+// ```
+func @swapped {
+  ^entry(%0:state, %f:llvm<ptr>, %a:llvm<ptr>):
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (ptr, ptr)">, tail_kind=$g.tail_call.tail] %f, %a, %f, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// swapped:
+// 	.cfi_startproc
+// 	movq	%rsi, %rcx
+// 	movq	%rdi, %rsi
+// 	movq	%rcx, %rdi
+// 	jmpq	*%rsi
+// 	.cfi_endproc
+// ```
+func @doubled {
+  ^entry(%0:state, %a:llvm<ptr>, %f:llvm<ptr>):
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (ptr, ptr)">, tail_kind=$g.tail_call.tail] %f, %f, %f, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// doubled:
+// 	.cfi_startproc
+// 	movq	%rsi, %rdi
+// 	jmpq	*%rdi
+// 	.cfi_endproc
+// ```
+func @not_passed {
+  ^entry(%0:state, %a:llvm<ptr>, %f:llvm<ptr>, %b:llvm<ptr>):
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (ptr, ptr)">, tail_kind=$g.tail_call.tail] %f, %b, %a, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// not_passed:
+// 	.cfi_startproc
+// 	movq	%rsi, %rax
+// 	movq	%rdi, %rcx
+// 	movq	%rdx, %rdi
+// 	movq	%rcx, %rsi
+// 	jmpq	*%rax
+// 	.cfi_endproc
+// ```
+func @across_call {
+  ^entry(%0:state, %a:llvm<ptr>, %f:llvm<ptr>):
+    %touch:llvm<ptr> = g.global [@touch]
+    %1:state = g.call [function_type=llvm<"void ()">] %touch, %0
+    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (ptr, ptr)">, tail_kind=$g.tail_call.tail] %f, %a, %f, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// across_call:
+// 	.cfi_startproc
+// 	pushq	%rsi
+// 	.cfi_def_cfa_offset 16
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 24
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 32
+// 	callq	touch@PLT
+// 	movq	16(%rsp), %rsi
+// 	movq	8(%rsp), %rdi
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	jmpq	*%rsi
+// 	.cfi_endproc
+// ```
+func @from_rbx {
+  ^entry(%0:state, %a:llvm<ptr>, %f:llvm<ptr>):
+    %held:llvm<ptr>, %1:state = g.inline_asm_call [asm_string=b"", constraints=b"={rbx},0", function_type=llvm<"ptr (ptr)">, side_effects=true] %f, %0
+    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (ptr, ptr)">, tail_kind=$g.tail_call.tail] %held, %a, %held, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// from_rbx:
+// 	.cfi_startproc
+// 	movq	%rbx, %rcx
+// 	.cfi_register %rbx, %rcx
+// 	movq	%rsi, %rbx
+// 	#APP
+// 	#NO_APP
+// 	movq	%rbx, %rsi
+// 	movq	%rcx, %rbx
+// 	.cfi_restore %rbx
+// 	jmpq	*%rsi
+// 	.cfi_endproc
+// ```
+func @only_rbx {
+  ^entry(%0:state, %a:llvm<ptr>, %f:llvm<ptr>):
+    %held:llvm<ptr>, %1:state = g.inline_asm_call [asm_string=b"", constraints=b"={rbx},0", function_type=llvm<"ptr (ptr)">, side_effects=true] %f, %0
+    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (ptr, ptr)">, tail_kind=$g.tail_call.tail] %held, %a, %a, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// only_rbx:
+// 	.cfi_startproc
+// 	movq	%rbx, %rcx
+// 	.cfi_register %rbx, %rcx
+// 	movq	%rsi, %rbx
+// 	#APP
+// 	#NO_APP
+// 	movq	%rbx, %rax
+// 	movq	%rdi, %rsi
+// 	movq	%rcx, %rbx
+// 	.cfi_restore %rbx
+// 	jmpq	*%rax
+// 	.cfi_endproc
+// ```
+func @loaded {
+  ^entry(%0:state, %slot:llvm<ptr>):
+    %f:llvm<ptr>, %1:state = g.load %slot, %0
+    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (ptr, ptr)">, tail_kind=$g.tail_call.tail] %f, %slot, %f, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// loaded:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rsi
+// 	jmpq	*%rsi
+// 	.cfi_endproc
+// ```
+func @variadic {
+  ^entry(%0:state, %f:llvm<ptr>, %a:llvm<i64>):
+    %1:llvm<double> = g.fconst [0x1p+1]
+    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (ptr, ...)">, tail_kind=$g.tail_call.tail] %f, %f, %a, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// variadic:
+// 	.cfi_startproc
+// 	movsd	.Lconst.variadic.f64.4000000000000000(%rip), %xmm0
+// 	movl	$1, %eax
+// 	jmpq	*%rdi
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.variadic.f64.4000000000000000:
+// 	.quad	4611686018427387904
+// ```
+func @forwarded {
+  ^entry(%0:state, %f:llvm<ptr>):
+    %r:llvm<i64>, %1:state = g.call [forwards_variadic_arguments=true, function_type=llvm<"i64 (ptr, ...)">, tail_kind=$g.tail_call.musttail] %f, %f, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// forwarded:
+// 	.cfi_startproc
+// 	jmpq	*%rdi
+// 	.cfi_endproc
+// ```
+func @chained {
+  ^entry(%0:state, %chain:llvm<ptr>, %f:llvm<ptr>):
+    %r:llvm<i64>, %1:state = g.call [argument_attributes=((Attribute(name="nest", argument=null, is_string=false)), ()), function_type=llvm<"i64 (ptr, ptr)">, tail_kind=$g.tail_call.tail] %f, %chain, %f, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// chained:
+// 	.cfi_startproc
+// 	jmpq	*%rdi
+// 	.cfi_endproc
+// ```
+func @sixth {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<ptr>):
+    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64, i64, i64, i64, i64, ptr)">, tail_kind=$g.tail_call.tail] %f, %a, %b, %c, %d, %e, %f, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// sixth:
+// 	.cfi_startproc
+// 	jmpq	*%r9
+// 	.cfi_endproc
+// ```
+func @zeroed {
+  attributes "zero-call-used-regs"="used-gpr"
+  ^entry(%0:state, %a:llvm<ptr>, %f:llvm<ptr>):
+    %x:llvm<i64>, %1:state = g.load [volatile=true] %a, %0
+    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (ptr, ptr)">, tail_kind=$g.tail_call.tail] %f, %a, %f, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// zeroed:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	jmpq	*%rsi
+// 	.cfi_endproc
+// ```
+func @tested {
+  ^entry(%0:state, %a:llvm<ptr>, %f:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %none:llvm<i1> = g.icmp [pred=$g.eq] %f, %1
+    %2:llvm<i64> = g.iconst [-1]
+    g.br [probabilities=(0x30000000, 0x50000000)] %none
+    > ^skip %0
+    > ^go %0
+  ^go(%3:state):
+    %p:llvm<ptr> = g.inttoptr %f
+    %r:llvm<i64>, %4:state = g.call [function_type=llvm<"i64 (ptr, i64)">, tail_kind=$g.tail_call.tail] %p, %a, %f, %3
+    g.return
+    > ^exit %4, %r
+  ^skip(%5:state):
+    g.return
+    > ^exit %5, %2
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// tested:
+// 	.cfi_startproc
+// 	testq	%rsi, %rsi
+// 	je	.LBB13_2
+// 	jmpq	*%rsi
+// .LBB13_2:
+// 	movq	$-1, %rax
+// 	retq
+// 	.cfi_endproc
+// ```

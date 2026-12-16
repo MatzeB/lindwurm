@@ -10,7 +10,8 @@ the second byte of a register as AH, BH, CH or DH where its zero extension or
 store is the only reader of a shift right by 8. Remove the ordinary stores to
 a local stack object outside its bounds. Copy a scalar or small vector that
 is loaded into an XMM register only to be stored and moved to a general
-register through the general register instead.
+register through the general register instead. Let an indirect tail jump that
+passes its target on read it in the argument's register.
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel.extensions import ExtensionKind
 from mir.mioperation import (
     AntiDependencyState,
+    FixedRegisterOperand,
     FixedRegisterResult,
     MIOperandSpec,
     MIOperationName,
@@ -100,6 +102,7 @@ from .gen.instructions import (
     I_SUB32ri,
     I_SUB32rr,
     I_SUB64ri32,
+    I_TAILJMPr64,
     I_VEXTRACTF128rri,
     I_VEXTRACTI32X4Zrri,
     I_VEXTRACTI128rri,
@@ -123,6 +126,7 @@ from .gen.instructions import (
 from .gen.registers import (
     CLS_GR64_ABCD,
     CLS_GR64_NOREX,
+    CLS_GR64_TC,
     CLS_VR128,
     CLS_VR256,
     CLS_VR512_0_15,
@@ -829,6 +833,33 @@ def _combine_xmm_copy(operation: Operation) -> bool:
     return True
 
 
+def _combine_tail_target(operation: Operation) -> None:
+    """Jump through the argument register that holds the target, if one does.
+
+    Selection copies the target into a register the epilogue does not
+    restore. Where the jump also passes the target on, as an interpreter's
+    handler gets its own address, that argument's register holds it at the
+    jump whatever happens before, and the copy would need a second one."""
+    target = operation.operands[cast(ReadRegister, I_TAILJMPr64.OP_dst).operand_index]
+    move = target.value.owner
+    if not isinstance(move, Operation) or move.name is not I_MOV64rr:
+        return
+    source = operand_value(move, I_MOV64rr.OP_src)
+    constraints = operand_constraints(operation)
+    for operand, constraint in zip(operation.operands, constraints, strict=True):
+        if (
+            operand.value is source
+            and isinstance(constraint, FixedRegisterOperand)
+            and constraint.subregister_index is None
+            and constraint.expected_register in CLS_GR64_TC
+        ):
+            constraints[target.number] = FixedRegisterOperand(
+                constraint.expected_register
+            )
+            target.set(source)
+            return
+
+
 def _combine_operation(ctx: CombineContext, operation: Operation) -> Operation | None:
     if operation.block is INVALID_BLOCK:
         # Removed by an earlier rewrite of this round.
@@ -836,6 +867,9 @@ def _combine_operation(ctx: CombineContext, operation: Operation) -> Operation |
     op = operation.name
     if op is I_SUB32rr:
         return _combine_sub32rr(ctx, operation)
+    if op is I_TAILJMPr64:
+        _combine_tail_target(operation)
+        return None
     if _combine_out_of_bounds_store(operation):
         return None
     if op is I_MOV8mr:
