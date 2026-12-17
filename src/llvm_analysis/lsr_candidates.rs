@@ -425,6 +425,14 @@ impl CandidatePlan {
         analysis: &mut LoopRecurrences<'_>,
         policy: &impl StrengthReductionPolicy,
     ) -> Result<(), GenerationError> {
+        analysis.memoize_additions(|analysis| self.generate_reuse_formulas(analysis, policy))
+    }
+
+    fn generate_reuse_formulas(
+        &mut self,
+        analysis: &mut LoopRecurrences<'_>,
+        policy: &impl StrengthReductionPolicy,
+    ) -> Result<(), GenerationError> {
         Registers::new(analysis, self.header)?;
         for use_ in &self.uses {
             Registers::new(analysis, self.header)?.check(&use_.group.expression)?;

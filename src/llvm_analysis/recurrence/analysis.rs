@@ -251,6 +251,14 @@ impl<'m> LoopRecurrences<'m> {
     pub fn loop_info(&self) -> &LoopInfo<'m> {
         &self.loops
     }
+    /// Share normalized sums for one walk over unchanged IR.
+    pub(crate) fn memoize_additions<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> T {
+        let previous = self.expressions.additions.replace(HashMap::default());
+        let result = walk(self);
+        self.expressions.additions = previous;
+        result
+    }
+
     /// Extend the shared algebra without changing cached descriptions or IR.
     pub fn expressions_mut(&mut self) -> &mut RecurrenceExpressions<'m> {
         &mut self.expressions

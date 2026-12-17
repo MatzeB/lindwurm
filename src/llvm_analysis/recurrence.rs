@@ -235,6 +235,7 @@ pub struct RecurrenceExpressions<'m> {
     layout: &'m DataLayout,
     data: ExpressionData,
     loop_forests: HashMap<FunctionId, LoopInfo<'m>>,
+    additions: Option<HashMap<(Linear, Linear, BigInt), Linear>>,
 }
 impl<'m> RecurrenceExpressions<'m> {
     pub fn module(&self) -> &'m Module {
@@ -260,6 +261,7 @@ impl<'m> RecurrenceExpressions<'m> {
                 ranges: Default::default(),
             },
             loop_forests: HashMap::default(),
+            additions: None,
         }
     }
     /// Consume the context, releasing its module/layout borrows and moving the
@@ -280,6 +282,7 @@ impl<'m> RecurrenceExpressions<'m> {
             layout,
             data,
             loop_forests: HashMap::default(),
+            additions: None,
         }
     }
     pub fn term_count(&self) -> usize {
@@ -465,6 +468,29 @@ impl<'m> RecurrenceExpressions<'m> {
         right: &Linear,
         factor: impl Into<BigInt>,
     ) -> Result<Linear, RecurrenceError> {
+        let factor = factor.into();
+        let Some(cache) = &self.additions else {
+            return self.add_uncached(left, right, factor);
+        };
+        let key = (left.clone(), right.clone(), factor);
+        if let Some(result) = cache.get(&key) {
+            return Ok(result.clone());
+        }
+        let result = self.add_uncached(left, right, key.2.clone())?;
+        let cache = self.additions.as_mut().unwrap();
+        if cache.len() == 16_384 {
+            cache.clear();
+        }
+        cache.insert(key, result.clone());
+        Ok(result)
+    }
+
+    fn add_uncached(
+        &mut self,
+        left: &Linear,
+        right: &Linear,
+        factor: BigInt,
+    ) -> Result<Linear, RecurrenceError> {
         self.check(left)?;
         self.check(right)?;
         if left.bits != right.bits {
@@ -473,7 +499,6 @@ impl<'m> RecurrenceExpressions<'m> {
                 right: right.bits,
             });
         }
-        let factor = factor.into();
         self.linear(
             left.bits,
             left.constant.to_bigint() + &factor * right.constant.to_bigint(),
