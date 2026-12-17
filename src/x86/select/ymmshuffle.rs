@@ -408,19 +408,110 @@ impl Selector<'_> {
                 )?;
                 return Ok(Selected::Value(ordered.result("dst")));
             }
-            // The upper half put into the YMM register around the lower one, whose upper bits
-            // it replaces.
-            let (first, second) = (self.vector_input(a), self.vector_input(b));
-            let both = self.build(
-                MachineBuilder::new(self.insert_half(), block)
-                    .reg("src1", first)
-                    .imm("src3", 1)
-                    .reg("src2", second),
-            )?;
-            self.read_around_first(both.op);
-            return Ok(Selected::Value(both.result("dst")));
+            return Ok(Selected::Value(self.join_halves(block, a, b)?));
         }
-        Err(format!("Unsupported 256-bit shuffle {mask:?}"))
+        self.shuffle_by_bytes(block, a, b, mask)
+    }
+
+    fn join_halves(
+        &mut self,
+        block: crate::ir::BlockId,
+        a: ValueId,
+        b: ValueId,
+    ) -> Result<ValueId> {
+        // The upper half put into the YMM register around the lower one, whose upper bits
+        // it replaces.
+        let (first, second) = (self.vector_input(a), self.vector_input(b));
+        let both = self.build(
+            MachineBuilder::new(self.insert_half(), block)
+                .reg("src1", first)
+                .imm("src3", 1)
+                .reg("src2", second),
+        )?;
+        self.read_around_first(both.op);
+        Ok(both.result("dst"))
+    }
+
+    /// Form each 128-bit part with one pshufb per contributing source part,
+    /// in first-use order. Each leaves zeros for the others to OR into.
+    pub(super) fn shuffle_by_bytes(
+        &mut self,
+        block: crate::ir::BlockId,
+        a: ValueId,
+        b: ValueId,
+        mask: &[Option<usize>],
+    ) -> Result<Selected> {
+        let ty = matchers::value_type(self.cx, a);
+        let (count, element) = vector_shape(&ty).ok_or("not a vector")?;
+        let count = count as usize;
+        let size = element_bits(element)? as usize / 8;
+        let per_part = 16 / size;
+        let bits = vector_bits(&ty)?;
+        let outer = (self.ymm, self.zmm);
+        (self.ymm, self.zmm) = (false, false);
+        let result = (|| {
+            let mut taken = crate::hash::HashMap::default();
+            let mut results = Vec::new();
+            for chunk in mask.chunks(per_part) {
+                let mut controls: Vec<((usize, usize), [u8; 16])> = Vec::new();
+                for (place, &pick) in chunk.iter().enumerate() {
+                    let Some(lane) = pick else { continue };
+                    let source = (lane / count, lane % count / per_part);
+                    if matchers::is_undef_or_poison(self.cx, [a, b][source.0]) {
+                        continue;
+                    }
+                    let index = controls
+                        .iter()
+                        .position(|(s, _)| *s == source)
+                        .unwrap_or_else(|| {
+                            controls.push((source, [0x80; 16]));
+                            controls.len() - 1
+                        });
+                    let first = lane % count % per_part * size;
+                    for byte in 0..size {
+                        controls[index].1[place * size + byte] = (first + byte) as u8;
+                    }
+                }
+                let mut part = None;
+                for (source, control) in controls {
+                    let value = if let Some(&value) = taken.get(&source) {
+                        value
+                    } else {
+                        let input = [a, b][source.0];
+                        let value = match bits {
+                            512 => self.extract_quarter(block, input, source.1 as u64)?,
+                            256 => self.extract_half(block, input, source.1 != 0)?,
+                            _ => input,
+                        };
+                        taken.insert(source, value);
+                        value
+                    };
+                    let mask = self.constant_bits(u128::from_le_bytes(control), 0, 128)?;
+                    let moved = self.vector_binary(block, PSHUFBrr, value, mask)?;
+                    part = Some(match part {
+                        None => moved,
+                        Some(old) => self.vector_binary(block, PORrr, old, moved)?,
+                    });
+                }
+                results.push(match part {
+                    Some(p) => p,
+                    None => self.constant_bits(0, 0, 128)?,
+                });
+            }
+            let value = match results[..] {
+                [one] => one,
+                [lo, hi] => self.join_halves(block, lo, hi)?,
+                [a, b, c, d] => {
+                    let lo = self.join_halves(block, a, b)?;
+                    let hi = self.join_halves(block, c, d)?;
+                    self.join_zmm_halves(block, lo, hi)?
+                }
+                _ => return Err("unexpected shuffle width".into()),
+            };
+            Ok(Selected::Value(value))
+        })();
+        (self.ymm, self.zmm) = outer;
+        result
     }
 
     /// Let operand 0 of the instruction read an XMM value as the YMM register around it.

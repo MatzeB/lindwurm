@@ -480,10 +480,18 @@ pub fn narrow_lanes(
         return None;
     }
     let vectors = vector_types(cx, operation);
-    let widest = vectors
-        .iter()
-        .map(|t| u64::from(element_bits(t)) * vector(t).unwrap().0)
-        .max()?;
+    // Legalization can widen the final piece. Count that padding too.
+    let register_bits = |ty: &LlvmType| -> u64 {
+        policy
+            .pieces(ty)
+            .iter()
+            .filter_map(|piece| {
+                let (n, _) = vector(piece)?;
+                Some(n * u64::from(element_bits(piece)))
+            })
+            .sum()
+    };
+    let widest = vectors.iter().map(register_bits).max()?;
     if vectors.iter().any(lane_only) || widest < 256 {
         return None;
     }
@@ -507,10 +515,10 @@ pub fn narrow_lanes(
         .iter()
         .map(|t| u64::from(128 / element_bits(t)))
         .min()?;
-    if vectors.iter().any(|t| {
-        let bits = u64::from(element_bits(t)) * vector(t).unwrap().0;
-        bits >= 256 && u64::from(element_bits(t)) * lanes != 128
-    }) {
+    if vectors
+        .iter()
+        .any(|t| register_bits(t) >= 256 && u64::from(element_bits(t)) * lanes != 128)
+    {
         // A chunk of a wide vector would be less than a half, which no instruction takes out of
         // a YMM register.
         return None;

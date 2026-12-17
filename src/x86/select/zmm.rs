@@ -104,25 +104,10 @@ impl Selector<'_> {
         }
         let first = match subvector {
             Some(ZmmSubvector::Join) => {
-                let (first, second) = (self.vector_input(a), self.vector_input(b));
-                let built = self.build(
-                    MachineBuilder::new(VINSERTI64X4Zrri, block)
-                        .reg("src1", first)
-                        .reg("src2", second)
-                        .imm("src3", 1),
-                )?;
-                // The lower half is the YMM register inside the result's ZMM one.
-                let properties = self
-                    .cx
-                    .properties_mut::<OperationProperties>(built.op)
-                    .expect("MIR properties");
-                let mut constraint = ClassConstraint::new(CLS_VR256X);
-                constraint.outer = Some(CLS_VR512);
-                properties.operand_constraints[0] = Some(Type::Class(constraint));
-                return Ok(Selected::Value(built.result("dst")));
+                return Ok(Selected::Value(self.join_zmm_halves(block, a, b)?));
             }
             Some(ZmmSubvector::From(first)) => first,
-            None => return Err("Unsupported shuffle of 512-bit vectors".into()),
+            None => return self.shuffle_by_bytes(block, a, b, mask),
         };
         let (_, element) = vector_shape(&ty).ok_or("not a vector")?;
         let width = element_bits(element)? as usize;
@@ -143,6 +128,30 @@ impl Selector<'_> {
         let shifted = self.shift_bytes(block, quarter, (first % part * width / 8) as u32, false);
         (self.ymm, self.zmm) = outer;
         Ok(Selected::Value(shifted?))
+    }
+
+    pub(super) fn join_zmm_halves(
+        &mut self,
+        block: BlockId,
+        a: ValueId,
+        b: ValueId,
+    ) -> Result<ValueId> {
+        let (first, second) = (self.vector_input(a), self.vector_input(b));
+        let built = self.build(
+            MachineBuilder::new(VINSERTI64X4Zrri, block)
+                .reg("src1", first)
+                .reg("src2", second)
+                .imm("src3", 1),
+        )?;
+        // The lower half is the YMM register inside the result's ZMM one.
+        let properties = self
+            .cx
+            .properties_mut::<OperationProperties>(built.op)
+            .expect("MIR properties");
+        let mut constraint = ClassConstraint::new(CLS_VR256X);
+        constraint.outer = Some(CLS_VR512);
+        properties.operand_constraints[0] = Some(Type::Class(constraint));
+        Ok(built.result("dst"))
     }
 
     /// 128 bits of the 512-bit `value`, `vextracti32x4 $part`.
