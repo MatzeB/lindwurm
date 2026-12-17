@@ -1283,8 +1283,16 @@ def model_zmm_like_ymm(data: dict) -> None:
         if not isinstance(ymm, dict):
             continue
         for key in ("Uses", "Defs", "mayLoad", "mayStore", "hasSideEffects"):
-            if key in ymm:
-                instance[key] = copy.deepcopy(ymm[key])
+            if key not in ymm:
+                continue
+            value = copy.deepcopy(ymm[key])
+            if key == "Uses" and all(
+                use["def"] != "MXCSR" for use in instance.get("Uses", ())
+            ):
+                # adjust() took it from this form and not from the 256-bit one,
+                # which no intrinsic needs.
+                value = [use for use in value if use["def"] != "MXCSR"]
+            instance[key] = value
 
 
 def _main() -> None:
