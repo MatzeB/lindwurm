@@ -185,7 +185,10 @@ def _jump_predecessors(
         if source in seen or source is block:
             continue
         seen.add(source)
-        if forward.get(source) is block:
+        # `forward` is from before the first copy, whose SSA repair can have
+        # given a jump-only block an argument that is read beyond it: a copy
+        # that went around the block would leave those reads undominated.
+        if forward.get(source) is block and _self_contained(source):
             # A jump-only block: its predecessors pass its arguments.
             values = [forwarded_value(value, source) for value in values]
             for edge in source.ins:
