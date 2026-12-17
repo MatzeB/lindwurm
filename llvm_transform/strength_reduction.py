@@ -31,6 +31,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import partial
+from heapq import heappop, heappush
 
 from graph.dominance import DominatorTree, compute_dominator_tree
 from llvm_analysis.loops import LoopBlocks, function_loops
@@ -408,6 +409,87 @@ class LSRUse:
         for reg in old:
             if reg not in self.regs:
                 reg_uses.drop(reg, index)
+
+
+type _MergeShape = tuple[
+    UseKind,
+    Type | None,
+    tuple[Register, ...],
+    Register | None,
+    GlobalValue | None,
+    int,
+    int,
+]
+
+
+def _merge_shape(use: LSRUse, formula: Formula) -> _MergeShape:
+    return (
+        use.kind,
+        use.access,
+        tuple(formula.base_regs),
+        formula.scaled_reg,
+        formula.base_global,
+        formula.scale,
+        formula.unfolded_offset,
+    )
+
+
+class _UnrolledUses:
+    """Index live zero-offset formulas by shape and current use order."""
+
+    def __init__(self, uses: list[LSRUse]) -> None:
+        self.shapes: list[set[_MergeShape]] = []
+        self.revisions = [0] * len(uses)
+        self.buckets: dict[_MergeShape, list[tuple[int, int]]] = {}
+        for index, use in enumerate(uses):
+            shapes: set[_MergeShape] = set()
+            self.shapes.append(shapes)
+            if use.kind is UseKind.ICMP_ZERO:
+                continue
+            for formula in use.formulae:
+                if formula.base_offset == 0 and formula.scale in (0, 1):
+                    shape = _merge_shape(use, formula)
+                    shapes.add(shape)
+                    self.buckets.setdefault(shape, []).append((index, 0))
+
+    def _first(self, shape: _MergeShape, bucket: list[tuple[int, int]]) -> int | None:
+        while bucket:
+            index, revision = bucket[0]
+            if (
+                index < len(self.shapes)
+                and revision == self.revisions[index]
+                and shape in self.shapes[index]
+            ):
+                return index
+            heappop(bucket)
+        return None
+
+    def find(self, index: int, use: LSRUse, formula: Formula) -> int | None:
+        shape = _merge_shape(use, formula)
+        bucket = self.buckets.get(shape)
+        if bucket is None:
+            return None
+        first = self._first(shape, bucket)
+        if first != index:
+            return first
+        own = heappop(bucket)
+        other = self._first(shape, bucket)
+        heappush(bucket, own)
+        return other
+
+    def delete_formula(self, index: int, use: LSRUse, formula: Formula) -> None:
+        if formula.base_offset == 0 and formula.scale in (0, 1):
+            self.shapes[index].discard(_merge_shape(use, formula))
+
+    def swap_remove(self, index: int) -> None:
+        moved = self.shapes.pop()
+        self.revisions.pop()
+        if index < len(self.shapes):
+            self.shapes[index] = moved
+            self.revisions[index] += 1
+            revision = self.revisions[index]
+            for shape in moved:
+                heappush(self.buckets[shape], (index, revision))
 
 
 class _RegUses:
@@ -2420,31 +2502,6 @@ class _Instance:
             if changed:
                 use.recompute_regs(index, self.reg_uses)
 
-    def _find_use_with_similar_formula(
-        self, original: Formula, original_use: LSRUse
-    ) -> LSRUse | None:
-        for use in self.uses:
-            if (
-                use is original_use
-                or use.kind is UseKind.ICMP_ZERO
-                or use.kind is not original_use.kind
-                or use.access != original_use.access
-                or not use.has_formula_with_same_regs(original)
-            ):
-                continue
-            for formula in use.formulae:
-                if (
-                    formula.base_regs == original.base_regs
-                    and formula.scaled_reg == original.scaled_reg
-                    and formula.base_global is original.base_global
-                    and formula.scale == original.scale
-                    and formula.unfolded_offset == original.unfolded_offset
-                ):
-                    if formula.base_offset == 0:
-                        return use
-                    break
-        return None
-
     def _delete_use(self, index: int) -> None:
         last = len(self.uses) - 1
         if index != last:
@@ -2455,6 +2512,7 @@ class _Instance:
     def _narrow_by_collapsing_unrolled_code(self) -> None:
         if self._complexity() < COMPLEXITY_LIMIT:
             return
+        candidates = _UnrolledUses(self.uses)
         index = 0
         while index < len(self.uses):
             use = self.uses[index]
@@ -2462,9 +2520,10 @@ class _Instance:
             for formula in use.formulae:
                 if formula.base_offset == 0 or formula.scale not in (0, 1):
                     continue
-                target = self._find_use_with_similar_formula(formula, use)
-                if target is None:
+                target_index = candidates.find(index, use, formula)
+                if target_index is None:
                     continue
+                target = self.uses[target_index]
                 if not self._reconcile_new_offset(
                     target, formula.base_offset, False, use.kind, use.access
                 ):
@@ -2473,17 +2532,19 @@ class _Instance:
                 for fixup in use.fixups:
                     fixup.offset = i64(fixup.offset + formula.base_offset)
                     target.push_fixup(fixup)
-                target_index = self.uses.index(target)
                 changed = False
                 position = 0
                 while position < len(target.formulae):
-                    if not self._legal(target, target.formulae[position]):
+                    other = target.formulae[position]
+                    if not self._legal(target, other):
+                        candidates.delete_formula(target_index, target, other)
                         target.delete_formula(position)
                         changed = True
                     else:
                         position += 1
                 if changed:
                     target.recompute_regs(target_index, self.reg_uses)
+                candidates.swap_remove(index)
                 self._delete_use(index)
                 deleted = True
                 break

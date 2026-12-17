@@ -283,6 +283,10 @@ loop; lsr_maximum_variant.ll), IV chains, fixups and uses with
 offset reconciliation, invariant fixups, all reuse-formula generators, the
 filtering and narrowing heuristics x86 enables, and the pruned search.
 
+Collapsing unrolled uses indexes each zero-offset formula by its
+address shape, use kind and access type. The index selects the earliest
+candidate in current use order and tracks deletions and swaps.
+
 `scripts/lsr_compare.py` checks the decisions: it runs an `opt` built with
 assertions under `-debug-only=loop-reduce` and compares, loop by loop, the
 cost of LLVM's solution and the uses it examines with ours. Both rewrite the
