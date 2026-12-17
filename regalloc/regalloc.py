@@ -19,7 +19,7 @@ from bisect import bisect_left
 from collections.abc import Callable, Iterable, Iterator
 from copy import copy
 from dataclasses import dataclass, field
-from itertools import chain, groupby, islice
+from itertools import chain, groupby
 
 from analysis.block_frequency import (
     BlockFrequencyInfo,
@@ -553,8 +553,6 @@ class RegAllocContext:
     # Reload/copy value -> the pre-regalloc value it stands in for. Scaffolding
     # for this pass only; nothing outside it looks at the relation.
     origin: dict[Value, Value] = field(default_factory=dict)
-    # The other way round: the reloads and copies of each value.
-    stand_ins: dict[Value, list[Value]] = field(default_factory=dict, repr=False)
     # State at each allocated block's entry and exit, so an edge can be
     # reconciled from whichever end is allocated second.
     entry_states: dict[Block, AllocState] = field(default_factory=dict)
@@ -653,29 +651,6 @@ def _origin(ctx: RegAllocContext, value: Value) -> Value:
 def _stand_in(ctx: RegAllocContext, value: Value, original: Value) -> None:
     """Note that `value`, a restore or copy, stands in for `original`."""
     ctx.origin[value] = original
-    ctx.stand_ins.setdefault(original, []).append(value)
-
-
-def _read_later(ctx: RegAllocContext, original: Value, operation: Operation) -> bool:
-    """Whether an operation after `operation` in its block reads `original`
-    or a value that stands in for it."""
-    block = operation.block
-    readers = {
-        use.owner
-        for value in (original, *ctx.stand_ins.get(original, ()))
-        if _origin(ctx, value) is original
-        for use in value.uses
-        if isinstance(use, OpOperand)
-        and use.owner is not operation
-        and use.owner.block is block
-    }
-    if not readers:
-        return False
-    operations = block.operations
-    return any(
-        later in readers
-        for later in islice(operations, operations.index(operation) + 1, None)
-    )
 
 
 def _is_rematerializable(value: Value) -> bool:
@@ -837,8 +812,10 @@ def _free_register(
         del state.current[original]
 
 
-def _compute_last_uses(block: Block, live_outs: LiveValues) -> set[OpOperand]:
-    """The operands that read their value for the last time in `block`.
+def _compute_last_uses(
+    block: Block, live_outs: LiveValues
+) -> tuple[set[OpOperand], dict[Value, Operation]]:
+    """Last uses of values that die here, and the last local read of each value.
 
     Of several operands of one operation reading the same value, the rightmost
     is marked, unless one of them is tied to a result that is not early
@@ -849,11 +826,14 @@ def _compute_last_uses(block: Block, live_outs: LiveValues) -> set[OpOperand]:
     """
     seen: ValueSet = set(live_outs)
     last_uses: set[OpOperand] = set()
+    last_local: dict[Value, Operation] = {}
     for operation in reversed(block.operations):
         dying: dict[Value, OpOperand] = {}
         repeated = False
         for operand in reversed(operation.operands):
             value = operand.value
+            if isinstance(value, Value):
+                last_local.setdefault(value, operation)
             if value in dying:
                 repeated = True
             elif value not in seen and isinstance(value, Value):
@@ -862,7 +842,7 @@ def _compute_last_uses(block: Block, live_outs: LiveValues) -> set[OpOperand]:
         if repeated:
             _prefer_tied_last_uses(operation, dying)
         last_uses.update(dying.values())
-    return last_uses
+    return last_uses, last_local
 
 
 def _prefer_tied_last_uses(operation: Operation, dying: dict[Value, OpOperand]) -> None:
@@ -6466,7 +6446,10 @@ def _check_demoted_arguments(ctx: RegAllocContext) -> None:
 
 
 def _fold_reload(
-    state: RegAllocState, last_uses: set[OpOperand], operation: MIOperation
+    state: RegAllocState,
+    last_uses: set[OpOperand],
+    operation: MIOperation,
+    later_reads: dict[Value, Operation],
 ) -> MIOperation:
     """Read an operand straight from its stack slot rather than reloading it.
 
@@ -6496,7 +6479,7 @@ def _fold_reload(
             or constraint.tied_to is not None
         ):
             continue
-        folded = _fold_operand_reload(state, last_uses, operation, index)
+        folded = _fold_operand_reload(state, last_uses, operation, index, later_reads)
         if folded is not None:
             return folded
     for commutation in state.ctx.can_commute(operation):
@@ -6518,7 +6501,9 @@ def _fold_reload(
             ):
                 continue
             _commute_reload(commutation, operation, last_uses)
-            folded = _fold_operand_reload(state, last_uses, operation, untied)
+            folded = _fold_operand_reload(
+                state, last_uses, operation, untied, later_reads
+            )
             if folded is not None:
                 return folded
             _commute_reload(commutation, operation, last_uses)
@@ -6551,6 +6536,7 @@ def _fold_operand_reload(
     last_uses: set[OpOperand],
     operation: MIOperation,
     index: int,
+    later_reads: dict[Value, Operation],
 ) -> MIOperation | None:
     """`operation` with operand `index` read from its slot, where its value
     is in memory only and nothing later in the block reads it, and the
@@ -6575,7 +6561,7 @@ def _fold_operand_reload(
         len(same_value) > 1 and not any(operand in last_uses for operand in same_value)
     ):
         return None
-    if _read_later(ctx, original, operation):
+    if original in later_reads:
         return None
     dying = [(i, operand) for i, operand in enumerate(operands) if operand in last_uses]
     folded = ctx.fold_reload(
@@ -6626,7 +6612,7 @@ def _allocate_block(
         print(f"Block {get_value_name(block)}")
 
     live_info = ctx.liveness[block]
-    last_uses: set[OpOperand] = _compute_last_uses(block, live_info.live_out)
+    last_uses, later_reads = _compute_last_uses(block, live_info.live_out)
     _inherit_tied_preferences(state, last_uses)
 
     # An argument nothing reads, such as an unused parameter or a landing
@@ -6650,8 +6636,17 @@ def _allocate_block(
     while index < num_operations:
         operation: MIOperation = operations[index]
         state.next_uses.move(operation)
+        # Allocation edits the current operation and inserts copies and
+        # reloads before it. The scheduled operands after it still name
+        # the original values. Consume this operation before its folds.
+        for operand in operation.operands:
+            value = operand.value
+            if later_reads.get(value) is operation:
+                del later_reads[value]
         # One operand at a time: a trap may read several from their slots.
-        while (folded := _fold_reload(state, last_uses, operation)) is not operation:
+        while (
+            folded := _fold_reload(state, last_uses, operation, later_reads)
+        ) is not operation:
             operation = folded
         _allocate_operation(state, last_uses, operation)
         if state.instructions_inserted:

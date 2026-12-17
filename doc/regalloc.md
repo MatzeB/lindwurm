@@ -782,6 +782,11 @@ took a copy: TSVC s232's recurrence `x = x * x + b[i]` copied twice per
 element, into the result and back to the carried register
 (test/x86/regalloc/tied_repeated_operand.mi).
 
+The last-use walk also records each value's last instruction read in
+the block, including values live out. Allocation retires that entry
+before folding the instruction. A reload fold can then query later
+reads in the scheduled suffix by the original value.
+
 A fixed early-clobber result reserves its register before the allocator
 places inputs. If the register already holds a value, the allocator moves
 or spills it and resolves the inputs from their new locations. A class
