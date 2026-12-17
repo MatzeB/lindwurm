@@ -12,15 +12,16 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With debug verification on, all 100 files of each of seeds 7074, 7075 and 7076 match exactly at the pin
-(299 distinct files from the local corpus of 14,476). With `--extra-args="--relocation-model=static"`,
-all 50 files of seed 7077 also match. All 1000 files of seed 7048 matched at `caf1b9e9`.
+With debug verification on, all 100 files of each of seeds 7078, 7079 and 7080 match exactly at the pin
+(300 distinct files from the local corpus of 14,476). With `--extra-args="--relocation-model=static"`,
+all 50 files of seed 7081 also match. All 1000 files of seed 7048 matched at `caf1b9e9`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
 the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
-Assembly, diagnostics and exit status match `8058e09b7` on every file in both runs.
+Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
+Assembly, diagnostics and exit status match `7892d3488` on every file in all three runs.
 With default relocation, only the 15 files that failed to select `VPABSDZrr` changed since
 `8c49a96fb`. All 15 now match Python's assembly exactly.
 
@@ -119,6 +120,8 @@ blob slices. Measure startup (`cg_test` on an empty module) and image size befor
 only if it shows. The generator (`scripts/generate_x86_tables.py`) is the only place to change.
 
 ## Performance
+
+- [ ] After the six compile-time pins and loop sets, reduce the roughly 20 million startup instructions on small inputs by avoiding runtime trait-set construction in `OpRegistry::install`.
 
 - [ ] **Shifting the block's operation `Vec`.** Finding an operation's position is cheap now
   (`Context::operation_index`: a hint per operation and per block), but inserting or removing
