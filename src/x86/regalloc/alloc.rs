@@ -23,7 +23,7 @@ use super::ordered::{OrderedMap, OrderedSet};
 pub use super::support::assigned_register;
 pub use super::support::operand_constraints as constraints_of;
 use crate::graph::block_frequency::BlockFrequencyInfo;
-use crate::graph::loops::{LoopId, LoopInfo, Member};
+use crate::graph::loops::{LoopId, LoopRegions, Member, loop_regions};
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{
     BlockId, EdgeId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer,
@@ -164,7 +164,7 @@ pub struct RegAllocContext {
     pub address_recreations: HashMap<ValueId, f64>,
     /// Each loop's blocks, nested loops included, in loop tree order: walks over them sum
     /// weights and emit restores.
-    pub loop_members: OrderedMap<LoopId, LoopRegion>,
+    pub loop_members: LoopRegions<BlockId>,
     pub loop_read_positions: HashMap<ValueId, Vec<usize>>,
     /// The register units some operation of the loop overwrites: calls, fixed results.
     pub loop_clobbers: HashMap<LoopId, RegisterUnits>,
@@ -263,7 +263,7 @@ impl RegAllocContext {
             evex_forms: Arc::default(),
             loop_rematerialization: OrderedMap::new(),
             address_recreations: HashMap::default(),
-            loop_members: OrderedMap::new(),
+            loop_members: LoopRegions::default(),
             loop_read_positions: HashMap::default(),
             loop_clobbers: HashMap::default(),
             allocated_blocks: HashSet::default(),
@@ -1636,87 +1636,6 @@ pub fn weight(ctx: &RegAllocContext, block: BlockId) -> f64 {
     }
 }
 
-struct LoopOrder {
-    blocks: Vec<BlockId>,
-    positions: HashMap<BlockId, usize>,
-}
-
-/// All loops share one block order. Copying a region shares the underlying blocks.
-#[derive(Clone)]
-pub struct LoopRegion {
-    order: Rc<LoopOrder>,
-    range: std::ops::Range<usize>,
-}
-
-impl LoopRegion {
-    pub fn contains(&self, block: &BlockId) -> bool {
-        self.order
-            .positions
-            .get(block)
-            .is_some_and(|pos| self.range.contains(pos))
-    }
-
-    pub fn blocks(&self) -> &[BlockId] {
-        &self.order.blocks[self.range.clone()]
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = BlockId> + '_ {
-        self.blocks().iter().copied()
-    }
-
-    pub fn occurrences<'a>(&self, sites: &'a [usize]) -> &'a [usize] {
-        let start = sites.partition_point(|&pos| pos < self.range.start);
-        let rest = &sites[start..];
-        &rest[..rest.partition_point(|&pos| pos < self.range.end)]
-    }
-
-    pub fn block_at(&self, index: usize) -> BlockId {
-        debug_assert!(self.range.contains(&index));
-        self.order.blocks[index]
-    }
-
-    pub fn has_occurrence(&self, sites: &[usize]) -> bool {
-        let start = sites.partition_point(|&pos| pos < self.range.start);
-        sites.get(start).is_some_and(|&pos| pos < self.range.end)
-    }
-}
-
-/// Flatten the loop tree once. Close regions in postorder so that child summaries
-/// are ready when the parent is visited, including siblings in their original order.
-fn loop_regions(info: &LoopInfo<BlockId>) -> OrderedMap<LoopId, LoopRegion> {
-    let mut blocks = Vec::with_capacity(info.order.len());
-    let mut positions = HashMap::default();
-    let mut intervals = Vec::with_capacity(info.loops.len());
-    let mut stack = vec![(info.root, 0, info.loops[info.root.0].members.iter())];
-    while let Some((id, start, members)) = stack.last_mut() {
-        match members.next() {
-            Some(Member::Node(block)) => {
-                positions.insert(*block, blocks.len());
-                blocks.push(*block);
-            }
-            Some(Member::Loop(child)) => {
-                stack.push((*child, blocks.len(), info.loops[child.0].members.iter()));
-            }
-            None => {
-                intervals.push((*id, *start..blocks.len()));
-                stack.pop();
-            }
-        }
-    }
-    let order = Rc::new(LoopOrder { blocks, positions });
-    let mut regions = OrderedMap::new();
-    for (id, range) in intervals {
-        regions.insert(
-            id,
-            LoopRegion {
-                order: Rc::clone(&order),
-                range,
-            },
-        );
-    }
-    regions
-}
-
 pub fn loop_reads(ctx: &RegAllocContext, id: LoopId, value: ValueId) -> bool {
     ctx.loop_read_positions
         .get(&value)
@@ -1762,7 +1681,7 @@ pub fn prepare_loop_costs(
         block_clobbers.insert(block, clobbers);
     }
 
-    for loop_id in ctx.loop_members.keys() {
+    for &loop_id in &ctx.loop_members.postorder {
         let members = &flow.loops.loops[loop_id.0].members;
         let mut clobbers = RegisterUnits::EMPTY;
         for member in members {
@@ -1792,7 +1711,7 @@ pub fn prepare_loop_costs(
     }
     // All outer summaries are available to has_room. Record rematerializations
     // innermost first, the order assign_results uses.
-    for loop_id in ctx.loop_members.keys() {
+    for &loop_id in &ctx.loop_members.postorder {
         if loop_id == root {
             continue;
         }

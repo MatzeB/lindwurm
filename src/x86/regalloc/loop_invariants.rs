@@ -19,7 +19,9 @@
 use super::ordered::OrderedMap;
 use super::support::{RegisterPressure, bounded_weight};
 use crate::graph::block_frequency::BlockFrequencyInfo;
-use crate::graph::loops::{LoopId, LoopInfo, Member};
+use crate::graph::loops::{
+    LoopId, LoopInfo, LoopRegion, LoopRegions, Member, loop_regions, loops_with_boundary_edges,
+};
 use crate::hash::{HashMap, HashSet};
 use crate::ir::ssa_construction::SSAConstruct;
 use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
@@ -36,32 +38,45 @@ pub struct CarriedValue {
     pub loop_id: LoopId,
 }
 
-fn members(
+/// Compute each loop's clobbers and bank peaks from direct members only.
+fn loop_pressure(
+    cx: &Context,
     info: &LoopInfo<BlockId>,
-    id: LoopId,
-    cache: &mut HashMap<LoopId, HashSet<BlockId>>,
-) -> HashSet<BlockId> {
-    if let Some(found) = cache.get(&id) {
-        return found.clone();
-    }
-    let mut result = HashSet::default();
-    for member in &info.loops[id.0].members {
-        match *member {
-            Member::Loop(inner) => result.extend(members(info, inner, cache)),
-            Member::Node(block) => {
-                result.insert(block);
+    regions: &LoopRegions<BlockId>,
+    pressure: &RegisterPressure,
+) -> (Vec<RegisterUnits>, Vec<Vec<i64>>) {
+    let mut clobbers = vec![RegisterUnits::EMPTY; info.loops.len()];
+    let mut peaks = vec![Vec::new(); info.loops.len()];
+    for &id in &regions.postorder {
+        if id == info.root {
+            break;
+        }
+        let mut clobbered = RegisterUnits::EMPTY;
+        let mut peak = vec![0; pressure.banks.len()];
+        for member in &info.loops[id.0].members {
+            match *member {
+                Member::Loop(child) => {
+                    clobbered.insert(&clobbers[child.0]);
+                    for (count, &inner) in peak.iter_mut().zip(&peaks[child.0]) {
+                        *count = (*count).max(inner);
+                    }
+                }
+                Member::Node(block) => {
+                    for &operation in cx.block(block).operations() {
+                        if cx.has_trait(operation, &Trait::Clobbers) {
+                            clobbered.insert(&clobbered_register_units(cx, operation));
+                        }
+                    }
+                    for (count, block_peak) in peak.iter_mut().zip(&pressure.blocks[&block]) {
+                        *count = (*count).max(block_peak.count);
+                    }
+                }
             }
         }
+        peaks[id.0] = peak;
+        clobbers[id.0] = clobbered;
     }
-    cache.insert(id, result.clone());
-    result
-}
-
-fn header_of(info: &LoopInfo<BlockId>, id: LoopId) -> BlockId {
-    match info.loops[id.0].members[0] {
-        Member::Node(block) => block,
-        Member::Loop(_) => panic!("a loop header is a block"),
-    }
+    (clobbers, peaks)
 }
 
 /// The block an operand is read in (the source block for an edge operand), if it is placed.
@@ -73,7 +88,7 @@ fn operand_block(cx: &Context, use_: OperandId) -> Option<BlockId> {
 }
 
 /// The reads of `value` inside the loop, edge operands out of it included.
-fn reads(cx: &Context, value: ValueId, members: &HashSet<BlockId>) -> Vec<OperandId> {
+fn reads(cx: &Context, value: ValueId, members: &LoopRegion<BlockId>) -> Vec<OperandId> {
     cx.value(value)
         .uses()
         .iter()
@@ -132,7 +147,19 @@ pub fn carry_loop_invariants(
     }
     let banks = &pressure.banks;
     let liveness = super::super::schedule::pressure::compute_liveness(cx, function);
-    let mut cache: HashMap<LoopId, HashSet<BlockId>> = HashMap::default();
+    let regions = loop_regions(loop_info);
+    let entered = loops_with_boundary_edges(
+        loop_info,
+        &regions,
+        |block| {
+            cx.block(block)
+                .incoming()
+                .iter()
+                .map(|&e| cx.edge(e).source)
+        },
+        true,
+    );
+    let (clobbers, peaks) = loop_pressure(cx, loop_info, &regions, pressure);
     let mut order: HashMap<ValueId, usize> = HashMap::default();
     for &block in function.blocks(cx) {
         let values = cx.block(block).arguments().iter().copied().chain(
@@ -167,22 +194,24 @@ pub fn carry_loop_invariants(
         if loop_info.loops[id.0].depth == 0 {
             continue;
         }
-        let loop_members = members(loop_info, id, &mut cache);
-        let header = header_of(loop_info, id);
-        let mut entries = Vec::new();
-        for &member in &loop_members {
-            for &edge in cx.block(member).incoming() {
-                if !loop_members.contains(&cx.edge(edge).source) {
-                    entries.push(edge);
-                }
-            }
-        }
+        let loop_members = &regions[&id];
+        let header = loop_info.header(id);
         let outer: HashSet<ValueId> = match loop_info.loops[id.0].parent {
             Some(parent) => carried_in.get(&parent).cloned().unwrap_or_default(),
             None => HashSet::default(),
         };
         carried_in.insert(id, outer.clone());
-        if entries.len() != 1 || cx.edge(entries[0]).dest != header {
+        if entered.contains(&id) {
+            continue;
+        }
+        let entries: Vec<_> = cx
+            .block(header)
+            .incoming()
+            .iter()
+            .copied()
+            .filter(|&edge| !loop_members.contains(&cx.edge(edge).source))
+            .collect();
+        if entries.len() != 1 {
             continue;
         }
         let entry_weight = bounded_weight(frequencies, cx.edge(entries[0]).source);
@@ -194,20 +223,13 @@ pub fn carry_loop_invariants(
             .iter()
             .filter(|&v| is_register_value(cx, v))
             .collect();
-        let mut clobbered = RegisterUnits::EMPTY;
-        for &block in &loop_members {
-            for &operation in cx.block(block).operations() {
-                if cx.has_trait(operation, &Trait::Clobbers) {
-                    clobbered.insert(&clobbered_register_units(cx, operation));
-                }
-            }
-        }
+        let clobbered = clobbers[id.0];
         // An inner loop leaves a constant-pool load defined outside its enclosing loop in place,
         // so entering the inner loop cannot repeat the load on every outer round.
         let enclosing = loop_info.loops[id.0]
             .parent
             .filter(|&parent| loop_info.loops[parent.0].depth > 0)
-            .map(|parent| members(loop_info, parent, &mut cache));
+            .map(|parent| &regions[&parent]);
         let mut candidates: Vec<(f64, usize, ValueId)> = Vec::new();
         for &value in &live_through {
             if outer.contains(&value) || is_arbitrary(cx, value) {
@@ -234,7 +256,7 @@ pub fn carry_loop_invariants(
                 // as does a call that clobbers only vectors.
                 continue;
             }
-            let mut value_reads = reads(cx, value, &loop_members);
+            let mut value_reads = reads(cx, value, loop_members);
             if recipe {
                 // A read in a fixed register gets a copy or its own clone either way.
                 value_reads.retain(|&u| !fixed(cx, u));
@@ -257,11 +279,7 @@ pub fn carry_loop_invariants(
                 .copied()
                 .filter(|&v| bank.domain(Some(&cx.value(v).ty)) != 0)
                 .collect();
-            let peak = loop_members
-                .iter()
-                .map(|b| pressure.blocks[b][bank_index].count)
-                .max()
-                .expect("a block");
+            let peak = peaks[id.0][bank_index];
             let mut room = bank.registers.len() as i64 - (peak - through.len() as i64);
             room -= through.iter().filter(|v| outer.contains(v)).count() as i64;
             for &(_, _, value) in &candidates {
@@ -284,24 +302,36 @@ pub fn carry_loop_invariants(
     let mut by_value: OrderedMap<ValueId, Vec<LoopId>> = OrderedMap::new();
     for &(id, value) in &chosen {
         if rematerializable(cx, value) {
-            rebuild(cx, loop_info, id, value, rematerialize);
+            rebuild(
+                cx,
+                loop_info.header(id),
+                &regions[&id],
+                value,
+                rematerialize,
+            );
         } else {
             by_value.get_or_insert_with(value, Vec::new).push(id);
         }
     }
     let mut carried = OrderedMap::new();
     for (&value, loops) in by_value.iter() {
-        for (argument, carried_value) in
-            split(cx, loop_info, value, loops, register_class, stand_in)
-        {
+        for (argument, carried_value) in split(
+            cx,
+            loop_info,
+            &regions,
+            value,
+            loops,
+            register_class,
+            stand_in,
+        ) {
             carried.insert(argument, carried_value);
         }
     }
     let mut folded = false;
     if let Some(fold_constant) = fold_constant {
         for &(id, value) in &left_out {
-            let loop_members = members(loop_info, id, &mut cache);
-            folded |= fold_reads(cx, value, &loop_members, fold_constant);
+            let loop_members = &regions[&id];
+            folded |= fold_reads(cx, value, loop_members, fold_constant);
         }
     }
     (carried, !chosen.is_empty() || folded)
@@ -312,7 +342,7 @@ pub fn carry_loop_invariants(
 fn fold_reads(
     cx: &mut Context,
     value: ValueId,
-    members: &HashSet<BlockId>,
+    members: &LoopRegion<BlockId>,
     fold_constant: &dyn Fn(&mut Context, OperationId, usize, ValueId) -> bool,
 ) -> bool {
     let mut folded = false;
@@ -341,25 +371,23 @@ fn fold_reads(
 /// Have the loop read a clone of `value`'s definition made on its way in.
 fn rebuild(
     cx: &mut Context,
-    loop_info: &LoopInfo<BlockId>,
-    id: LoopId,
+    header: BlockId,
+    loop_members: &LoopRegion<BlockId>,
     value: ValueId,
     rematerialize: &mut dyn FnMut(&mut Context, OperationId, ValueId) -> ValueId,
 ) {
-    let loop_members = members(loop_info, id, &mut HashMap::default());
-    let mut entries = Vec::new();
-    for &member in &loop_members {
-        for &edge in cx.block(member).incoming() {
-            if !loop_members.contains(&cx.edge(edge).source) {
-                entries.push(edge);
-            }
-        }
-    }
+    let entries: Vec<_> = cx
+        .block(header)
+        .incoming()
+        .iter()
+        .copied()
+        .filter(|&edge| !loop_members.contains(&cx.edge(edge).source))
+        .collect();
     assert_eq!(entries.len(), 1);
     let source = cx.edge(entries[0]).source;
     let terminator = cx.block(source).terminator().expect("a terminator");
     let clone = rematerialize(cx, terminator, value);
-    for u in reads(cx, value, &loop_members) {
+    for u in reads(cx, value, loop_members) {
         cx.set_operand(u, Some(clone));
     }
     if cx.value(value).uses().is_empty() {
@@ -376,6 +404,7 @@ fn rebuild(
 fn split(
     cx: &mut Context,
     loop_info: &LoopInfo<BlockId>,
+    regions: &LoopRegions<BlockId>,
     value: ValueId,
     loops: &[LoopId],
     register_class: &dyn Fn(&Context, ValueId) -> Option<RegisterClass>,
@@ -390,7 +419,7 @@ fn split(
     construct.write(definition, 0, value);
     let mut arguments: Vec<(LoopId, ValueId)> = Vec::new();
     for &id in loops {
-        let header = header_of(loop_info, id);
+        let header = loop_info.header(id);
         let ty = stand_in(cx, value, class);
         let argument = cx.add_argument(header, ty);
         for edge in cx.block(header).incoming().to_vec() {
@@ -414,7 +443,7 @@ fn split(
         let ValueProducer::Block(header) = cx.value(argument).owner else {
             panic!("an argument")
         };
-        let loop_members = members(loop_info, id, &mut HashMap::default());
+        let loop_members = &regions[&id];
         let mut entry: Option<ValueId> = None;
         for edge in cx.block(header).incoming().to_vec() {
             let source = cx.edge(edge).source;

@@ -6,8 +6,8 @@ use super::alloc::*;
 use super::hooks::{self, CommutationInfo};
 use super::ordered::OrderedSet;
 use super::support::fixed_early_tie;
-use crate::graph::loops::LoopId;
-use crate::ir::{EdgeId, OperandId, OperandOwner, OperationId, Trait, ValueId};
+use crate::graph::loops::{LoopId, LoopRegion};
+use crate::ir::{BlockId, EdgeId, OperandId, OperandOwner, OperationId, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, Type};
 use crate::x86::access::{block_of, value_of_operand};
@@ -1111,7 +1111,7 @@ fn stored_on(
     ctx: &RegAllocContext,
     edge: EdgeId,
     value: ValueId,
-    members: &LoopRegion,
+    members: &LoopRegion<BlockId>,
     depth: usize,
 ) -> Option<bool> {
     let dest = cx.edge(edge).dest;

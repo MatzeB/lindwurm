@@ -1199,7 +1199,7 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
         .keys()
         .filter(|value| !demoted.contains(value))
         .collect();
-    if env.ctx.loop_members.len() == 1 || spilled.is_empty() {
+    if env.ctx.loop_members.postorder.len() == 1 || spilled.is_empty() {
         return;
     }
     let mut reads: HashMap<BlockId, HashSet<ValueId>> = HashMap::default();

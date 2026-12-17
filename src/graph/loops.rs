@@ -1,7 +1,8 @@
-use super::NodeKey;
 use super::dfs::pre_and_postorder;
+use super::{NodeKey, NodeTable};
 use crate::hash::{HashMap, HashSet};
 use std::hash::Hash;
+use std::rc::Rc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct LoopId(pub usize);
@@ -44,6 +45,157 @@ impl<N: Copy> LoopInfo<N> {
         }
         out
     }
+}
+
+struct LoopOrder<N: NodeKey> {
+    blocks: Vec<N>,
+    positions: N::Table<usize>,
+}
+
+/// All loops share one block order. Copying a region shares the underlying blocks.
+#[derive(Clone)]
+pub struct LoopRegion<N: NodeKey> {
+    order: Rc<LoopOrder<N>>,
+    range: std::ops::Range<usize>,
+}
+
+impl<N: NodeKey> LoopRegion<N> {
+    pub fn contains(&self, block: &N) -> bool {
+        self.order
+            .positions
+            .get(block)
+            .is_some_and(|pos| self.range.contains(pos))
+    }
+
+    pub fn blocks(&self) -> &[N] {
+        &self.order.blocks[self.range.clone()]
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = N> + '_ {
+        self.blocks().iter().copied()
+    }
+
+    pub fn occurrences<'a>(&self, sites: &'a [usize]) -> &'a [usize] {
+        let start = sites.partition_point(|&pos| pos < self.range.start);
+        let rest = &sites[start..];
+        &rest[..rest.partition_point(|&pos| pos < self.range.end)]
+    }
+
+    pub fn block_at(&self, index: usize) -> N {
+        debug_assert!(self.range.contains(&index));
+        self.order.blocks[index]
+    }
+
+    pub fn has_occurrence(&self, sites: &[usize]) -> bool {
+        let start = sites.partition_point(|&pos| pos < self.range.start);
+        sites.get(start).is_some_and(|&pos| pos < self.range.end)
+    }
+}
+
+/// Flatten the loop tree once. Close regions in postorder so that child summaries
+/// are ready when the parent is visited, including siblings in their original order.
+pub fn loop_regions<N: NodeKey>(info: &LoopInfo<N>) -> LoopRegions<N> {
+    let mut blocks = Vec::with_capacity(info.order.len());
+    let mut positions = N::Table::default();
+    let mut intervals = vec![0..0; info.loops.len()];
+    let mut postorder = Vec::with_capacity(info.loops.len());
+    let mut stack = vec![(info.root, 0, info.loops[info.root.0].members.iter())];
+    while let Some((id, start, members)) = stack.last_mut() {
+        match members.next() {
+            Some(Member::Node(block)) => {
+                positions.insert(*block, blocks.len());
+                blocks.push(*block);
+            }
+            Some(Member::Loop(child)) => {
+                stack.push((*child, blocks.len(), info.loops[child.0].members.iter()));
+            }
+            None => {
+                intervals[id.0] = *start..blocks.len();
+                postorder.push(*id);
+                stack.pop();
+            }
+        }
+    }
+    let order = Rc::new(LoopOrder { blocks, positions });
+    let regions = intervals
+        .into_iter()
+        .map(|range| LoopRegion {
+            order: Rc::clone(&order),
+            range,
+        })
+        .collect();
+    LoopRegions { regions, postorder }
+}
+
+/// Intervals indexed by loop id, visited in postorder (root last).
+#[derive(Clone)]
+pub struct LoopRegions<N: NodeKey> {
+    regions: Vec<LoopRegion<N>>,
+    pub postorder: Vec<LoopId>,
+}
+
+impl<N: NodeKey> Default for LoopRegions<N> {
+    fn default() -> Self {
+        Self {
+            regions: Vec::new(),
+            postorder: Vec::new(),
+        }
+    }
+}
+
+impl<N: NodeKey> std::ops::Index<&LoopId> for LoopRegions<N> {
+    type Output = LoopRegion<N>;
+    fn index(&self, id: &LoopId) -> &Self::Output {
+        &self.regions[id.0]
+    }
+}
+
+/// An interval has a boundary edge if an adjacent position falls outside it.
+/// When ignoring edges at the header, still include them in the parent's bounds.
+pub fn loops_with_boundary_edges<N: NodeKey, I: IntoIterator<Item = N>>(
+    info: &LoopInfo<N>,
+    regions: &LoopRegions<N>,
+    adjacent: impl Fn(N) -> I,
+    exclude_header: bool,
+) -> HashSet<LoopId> {
+    let mut bounds = vec![(usize::MAX, 0); info.loops.len()];
+    let mut result = HashSet::default();
+    for &id in &regions.postorder {
+        let region = &regions[&id];
+        let mut low = usize::MAX;
+        let mut high = 0;
+        let include = |node, low: &mut usize, high: &mut usize| {
+            for neighbor in adjacent(node) {
+                // An unreachable predecessor is outside every interval.
+                let index = region
+                    .order
+                    .positions
+                    .get(&neighbor)
+                    .copied()
+                    .unwrap_or(usize::MAX);
+                *low = (*low).min(index);
+                *high = (*high).max(index);
+            }
+        };
+        for member in &info.loops[id.0].members[usize::from(exclude_header)..] {
+            match *member {
+                Member::Loop(child) => {
+                    let (start, end) = bounds[child.0];
+                    low = low.min(start);
+                    high = high.max(end);
+                }
+                Member::Node(node) => include(node, &mut low, &mut high),
+            }
+        }
+        if low < region.range.start || high >= region.range.end {
+            result.insert(id);
+        }
+        if exclude_header {
+            include(info.header(id), &mut low, &mut high);
+        }
+        bounds[id.0] = (low, high);
+    }
+    result
 }
 
 /// Kosaraju on an induced subgraph, returning components and members in DFS order.
@@ -350,6 +502,33 @@ mod tests {
         assert_eq!(actual.loops, expected.loops, "{graph:?}");
         assert_eq!(actual.node_to_loop, expected.node_to_loop);
         assert_eq!(actual.order, expected.order);
+        let regions = loop_regions(&actual);
+        assert_eq!(regions.postorder.last(), Some(&actual.root));
+        let open = loops_with_boundary_edges(&actual, &regions, successors, false);
+        let entered = loops_with_boundary_edges(&actual, &regions, predecessors, true);
+        let mut seen = HashSet::default();
+        for &id in &regions.postorder {
+            let nodes = expected.nodes_in(id);
+            assert_eq!(regions[&id].blocks(), nodes);
+            assert!(actual.loops[id.0].members.iter().all(|m| match m {
+                Member::Loop(child) => seen.contains(child),
+                Member::Node(_) => true,
+            }));
+            assert!(seen.insert(id));
+            assert_eq!(
+                open.contains(&id),
+                nodes
+                    .iter()
+                    .any(|&n| successors(n).any(|t| !nodes.contains(&t)))
+            );
+            assert_eq!(
+                entered.contains(&id),
+                nodes[1..]
+                    .iter()
+                    .any(|&n| predecessors(n).any(|t| !nodes.contains(&t)))
+            );
+        }
+        assert_eq!(seen.len(), actual.loops.len());
         actual
     }
 
