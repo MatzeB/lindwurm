@@ -36,9 +36,7 @@ func @call_hook {
 // 	.cfi_startproc
 // 	movq	hook@GOTPCREL(%rip), %rax
 // 	testq	%rax, %rax
-// 	je	.LBB0_2
-// 	jmp	hook@PLT
-// .LBB0_2:
+// 	jne	hook@PLT
 // 	xorl	%eax, %eax
 // 	retq
 // 	.cfi_endproc

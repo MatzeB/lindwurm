@@ -391,13 +391,9 @@ func @dispatch {
 // dispatch:
 // 	.cfi_startproc
 // 	cmpq	$first, %rsi
-// 	je	.LBB16_3
+// 	je	first
 // 	cmpq	$second, %rsi
-// 	je	.LBB16_4
+// 	je	second
 // 	jmpq	*%rsi
-// .LBB16_3:
-// 	jmp	first
-// .LBB16_4:
-// 	jmp	second
 // 	.cfi_endproc
 // ```

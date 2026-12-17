@@ -137,6 +137,9 @@ class X86Policy:
     promote_imm16_compares: bool = True
     # Turn expensive integer-conditioned FP selects into conditional work.
     select_diamonds: bool = True
+    # Whether several branches may each name the callee of one tail jump they
+    # share (x86/conditional_tails.py): longer code, fewer jumps.
+    shared_conditional_tails: bool = True
     # Divide 32-bit values by a constant whose magic number needs 33 bits,
     # or a shift in front, as the high half of a 64-bit `mulx` by that
     # magic number at the top of a register, rather than `x + 1` (or
@@ -1111,6 +1114,7 @@ def policy_from_attributes(
         promote_imm16_compares=not minimum_size
         and X86Feature.TuningFastImm16 not in features,
         select_diamonds=not optimize_for_size,
+        shared_conditional_tails=not optimize_for_size,
         high_multiply_division=not optimize_for_size
         and tune_cpu in _HIGH_MULTIPLY_DIVISION_CPUS
         and X86Feature.FeatureBMI2 in features,

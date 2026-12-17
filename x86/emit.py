@@ -31,7 +31,7 @@ from llvm_ir.target import ObjectFormat
 from llvm_ir.visibility import Visibility
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, is_arbitrary
 from mir.block_address import block_address_symbol, split_block_address_symbol
-from mir.emitted_blocks import emitted_blocks, is_empty, landing_block
+from mir.emitted_blocks import is_empty, landing_block
 from mir.jump_table import MIJumpTable, jump_tables
 from mir.mifunction import (
     BLOCKS_LAYOUTED,
@@ -41,7 +41,6 @@ from mir.mifunction import (
     MIFunction,
     block_address,
     block_alignment,
-    block_line_run,
     successor_probabilities,
 )
 from mir.mioperation import (
@@ -69,6 +68,7 @@ from mir.verify_registers import assigned_register
 from passes.version import IDENT
 
 from . import fp80_expression, fp80_regions
+from .conditional_tails import conditional_tails, names_callee
 from .division import GUARDED_DIVISIONS
 from .elf_sections import ELFSections, SectionKind
 from .gen.instructions import (
@@ -92,6 +92,7 @@ from .gen.instructions import (
     I_MULX64Hrr,
     I_SETB_C32r,
     I_SETB_C64r,
+    I_TAILJMPd64,
     I_TLS_addr64,
     I_TLS_base_addr64,
     I_TLS_desc64,
@@ -390,6 +391,8 @@ class _EmitContext:
     inline_asm_count: int = 0
     fp80_plan: fp80_regions.RegionPlan = field(default_factory=fp80_regions.RegionPlan)
     fp80_bridges: dict[BlockEdge, Block] = field(default_factory=dict)
+    # The tail jumps that branches make themselves (x86/conditional_tails.py).
+    tail_jumps: Mapping[Block, Operation] = field(default_factory=dict)
     # The least bytes a line run's fetch-line directive must be able to add
     # beyond the block's own alignment for a fall-through to jump over the
     # padding; 0 jumps wherever it pads, -1 drops the directive on a
@@ -420,6 +423,17 @@ def block_address_assembly_label(format: _AssemblyFormat, symbol: str) -> str | 
 
 def _block_label(ctx: _EmitContext, block: Block) -> str:
     return ctx.block_labels[block]
+
+
+def _jump_target(ctx: _EmitContext, block: Block) -> str:
+    """What a jump or a conditional branch to `block` names: the callee, where
+    the block is only a tail jump."""
+    jump = ctx.tail_jumps.get(block)
+    if jump is None:
+        return _block_label(ctx, block)
+    target = I_TAILJMPd64.OP_dst
+    assert isinstance(target, CallTargetOperand)
+    return _call_target_op(ctx, jump, target)
 
 
 def _jump_table_label(ctx: _EmitContext, index: int) -> str:
@@ -788,7 +802,10 @@ def _branch_target_op(
         ControlFlowShape.CONDITIONAL,
         ControlFlowShape.CONDITIONAL_FIXED,
     )
-    return _block_label(ctx, operation.block.outs[0].dest)
+    target = operation.block.outs[0].dest
+    if names_callee(operation):
+        return _jump_target(ctx, target)
+    return _block_label(ctx, target)
 
 
 def _call_target_op(
@@ -1372,19 +1389,19 @@ def _emit_conditional(
     if taken is not_taken:
         # Both edges lead to the same place, for instance after forwarding.
         if taken is not next_block:
-            out.write(f"\tjmp\t{_block_label(ctx, taken)}\n")
+            out.write(f"\tjmp\t{_jump_target(ctx, taken)}\n")
         return
     if taken is next_block or (not_taken is not next_block and prefer_not_taken):
         condition = CCODE(condition.value ^ CCODE.NEGATED.value)
         taken, not_taken = not_taken, taken
     hardware = CCODE_ASMNAME[ccode_hardware(condition)]
     if not ccode_needs_parity(condition):
-        out.write(f"\tj{hardware}\t{_block_label(ctx, taken)}\n")
+        out.write(f"\tj{hardware}\t{_jump_target(ctx, taken)}\n")
     elif condition.value & CCODE.NEGATED.value:
         # Taken for an unordered pair as well: the rest or PF=1. Test the
         # ordinary comparison first so it can bypass the parity test.
-        out.write(f"\tj{hardware}\t{_block_label(ctx, taken)}\n")
-        out.write(f"\tjp\t{_block_label(ctx, taken)}\n")
+        out.write(f"\tj{hardware}\t{_jump_target(ctx, taken)}\n")
+        out.write(f"\tjp\t{_jump_target(ctx, taken)}\n")
     else:
         # Both the ordinary comparison and PF=0 must hold. A failed
         # comparison bypasses the parity test, including for nonzero row
@@ -1392,13 +1409,13 @@ def _emit_conditional(
         opposite = CCODE_ASMNAME[
             ccode_hardware(CCODE(condition.value ^ CCODE.NEGATED.value))
         ]
-        target = "1f" if not_taken is next_block else _block_label(ctx, not_taken)
+        target = "1f" if not_taken is next_block else _jump_target(ctx, not_taken)
         out.write(f"\tj{opposite}\t{target}\n")
-        out.write(f"\tjnp\t{_block_label(ctx, taken)}\n")
+        out.write(f"\tjnp\t{_jump_target(ctx, taken)}\n")
         if not_taken is next_block:
             out.write("1:\n")
     if not_taken is not next_block:
-        out.write(f"\tjmp\t{_block_label(ctx, not_taken)}\n")
+        out.write(f"\tjmp\t{_jump_target(ctx, not_taken)}\n")
 
 
 def _emit_cfi(ctx: _EmitContext, directives: Iterable[CFIDirective]) -> None:
@@ -1540,13 +1557,14 @@ def _falls_into_line_run(ctx: _EmitContext, source: Block, dest: Block) -> bool:
 
 
 def _line_run_entries(
-    ctx: _EmitContext, layout: list[Block]
+    ctx: _EmitContext, layout: list[Block], lengths: Mapping[Block, int]
 ) -> dict[int, tuple[int, int]]:
-    """Map each emission start to the first block and length of its line run."""
+    """Map each emission start to the first block and length of its line run.
+    `lengths` has the number of blocks of `layout` in the run a block starts."""
     runs = {}
     end = 0
     for start, block in enumerate(layout):
-        if start < end or not (count := block_line_run(block)):
+        if start < end or not (count := lengths.get(block, 0)):
             continue
         entry = start
         # Let a prefix of up to three blocks share the row's fetch lines
@@ -1591,8 +1609,11 @@ def _block_address_label(ctx: _EmitContext, label: str) -> str:
     return result
 
 
-def _referenced_blocks(layout: list[Block]) -> set[Block]:
-    """The blocks some branch names, which are the ones that need a label."""
+def _referenced_blocks(
+    layout: list[Block], tail_jumps: Mapping[Block, Operation]
+) -> set[Block]:
+    """The blocks some branch names, which are the ones that need a label.
+    Branches to one of `tail_jumps` name its callee instead."""
     referenced: set[Block] = set()
     for index, block in enumerate(layout):
         next_block = layout[index + 1] if index + 1 < len(layout) else None
@@ -1605,6 +1626,10 @@ def _referenced_blocks(layout: list[Block]) -> set[Block]:
         if name.control_flow is ControlFlowShape.INDIRECT:
             referenced.update(targets)
             continue
+        if names_callee(terminator):
+            targets = [target for target in targets if target not in tail_jumps]
+            if not targets:
+                continue
         if name.control_flow in (ControlFlowShape.JUMP, ControlFlowShape.ALWAYS):
             if targets[0] is not next_block:
                 referenced.add(targets[0])
@@ -1813,10 +1838,11 @@ def x86_emit_function(
             f"\t.cfi_lsda {format.lsda_encoding}, {exception_label}\n"
         )
 
-    layout = emitted_blocks(function.blocks[:-1])
     region_plan = (
         fp80_regions.plan(function) if fp80_stack_regions else fp80_regions.RegionPlan()
     )
+    tails = conditional_tails(function, region_plan.drops)
+    layout = tails.layout
     bridges: dict[BlockEdge, Block] = {}
     for block in layout:
         dropping = [edge for edge in block.outs if edge in region_plan.drops]
@@ -1826,7 +1852,7 @@ def x86_emit_function(
         else:
             for edge in dropping:
                 bridges[edge] = Block()
-    referenced_blocks = _referenced_blocks(layout)
+    referenced_blocks = _referenced_blocks(layout, tails.jumps)
     referenced_blocks.update(edge.dest for edge in bridges)
     block_labels = {
         block: format.private_label(f"BB{function_number}_{index}")
@@ -1849,7 +1875,7 @@ def x86_emit_function(
         function_number,
         name,
         {table: index for index, (_, table) in enumerate(tables)},
-        cfi_rows(function) if unwind_table else None,
+        cfi_rows(function, layout) if unwind_table else None,
         lsda,
         gap_start=function_begin,
         globals=(
@@ -1859,9 +1885,10 @@ def x86_emit_function(
         ),
         fp80_plan=region_plan,
         fp80_bridges=bridges,
+        tail_jumps=tails.jumps,
         line_run_entry_jump=line_run_entry_jump,
     )
-    runs = _line_run_entries(ctx, layout)
+    runs = _line_run_entries(ctx, layout, tails.line_runs)
     index = 0
     while index < len(layout):
         run = runs.get(index)

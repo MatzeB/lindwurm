@@ -35,7 +35,8 @@ from .returns_twice import is_dispatch
 from .traits import NO_CODE, UNSCHEDULED
 
 
-def _no_code(operation: Operation) -> bool:
+def emits_nothing(operation: Operation) -> bool:
+    """Whether no instruction is written for `operation`."""
     return (
         operation.name in (ARBITRARY, ARBITRARY_STATE)
         or operation.has_trait(NO_CODE)
@@ -51,7 +52,7 @@ def _only_jumps(block: Block) -> bool:
     return (
         isinstance(name, MIOperationName)
         and name.control_flow is ControlFlowShape.JUMP
-        and all(_no_code(operation) for operation in body)
+        and all(emits_nothing(operation) for operation in body)
     )
 
 
@@ -76,7 +77,7 @@ def is_empty(blocks: Iterable[Block]) -> bool:
     """Whether emission writes no instruction for the laid-out blocks of a
     function: LLVM ended it in `unreachable` before anything else."""
     return all(
-        _no_code(operation)
+        emits_nothing(operation)
         for block in emitted_blocks(blocks)
         for operation in block.operations
     )

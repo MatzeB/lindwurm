@@ -316,7 +316,7 @@ func @delete_tree {
 // 	.cfi_startproc
 // 	movq	(%rdi), %rax
 // 	testq	%rax, %rax
-// 	je	.LBB3_2
+// 	je	free@PLT
 // 	pushq	%rdi
 // 	.cfi_def_cfa_offset 16
 // 	movq	%rax, %rdi
@@ -327,8 +327,6 @@ func @delete_tree {
 // 	movq	(%rsp), %rdi
 // 	popq	%rax
 // 	.cfi_def_cfa_offset 8
-// 	jmp	free@PLT
-// .LBB3_2:
 // 	jmp	free@PLT
 // 	.cfi_endproc
 // ```

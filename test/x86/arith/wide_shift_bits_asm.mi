@@ -33,10 +33,8 @@ func @high_bit {
 // high_bit:
 // 	.cfi_startproc
 // 	testb	$64, %sil
-// 	jne	.LBB0_2
+// 	jne	hit@PLT
 // 	retq
-// .LBB0_2:
-// 	jmp	hit@PLT
 // 	.cfi_endproc
 // ```
 func @low_bit {
@@ -61,10 +59,8 @@ func @low_bit {
 // low_bit:
 // 	.cfi_startproc
 // 	btq	$60, %rdi
-// 	jb	.LBB1_2
+// 	jb	hit@PLT
 // 	retq
-// .LBB1_2:
-// 	jmp	hit@PLT
 // 	.cfi_endproc
 // ```
 func @nibble {
@@ -132,10 +128,8 @@ func @later {
 // 	.cfi_startproc
 // 	movq	$0, (%rsi)
 // 	btq	$40, %rdi
-// 	jb	.LBB4_3
+// 	jb	hit@PLT
 // 	retq
-// .LBB4_3:
-// 	jmp	hit@PLT
 // 	.cfi_endproc
 // ```
 func @word_bit {
@@ -160,9 +154,7 @@ func @word_bit {
 // word_bit:
 // 	.cfi_startproc
 // 	testl	$1048576, %edi
-// 	jne	.LBB5_2
+// 	jne	hit@PLT
 // 	retq
-// .LBB5_2:
-// 	jmp	hit@PLT
 // 	.cfi_endproc
 // ```

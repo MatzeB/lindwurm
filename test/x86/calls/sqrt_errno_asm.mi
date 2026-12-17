@@ -53,11 +53,9 @@ func @sqrt_float {
 // 	.cfi_startproc
 // 	xorps	%xmm1, %xmm1
 // 	ucomiss	%xmm1, %xmm0
-// 	jb	.LBB1_2
+// 	jb	sqrtf@PLT
 // 	sqrtss	%xmm0, %xmm0
 // 	retq
-// .LBB1_2:
-// 	jmp	sqrtf@PLT
 // 	.cfi_endproc
 // ```
 func @sqrt_live {

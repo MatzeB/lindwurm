@@ -1,0 +1,468 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// conditional_tails.ll: branches name the callee of a block that holds only a
+// direct tail jump.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @one(i64, ptr)
+declare i64 @two(i64, ptr)
+declare dso_local i64 @three(i64, ptr)
+declare void @touch(i64, ptr)
+declare i64 @dispatch(i64, ptr)
+declare i64 @both(i64, ptr)
+declare i64 @shared(i64, ptr)
+declare i64 @shared_size(i64, ptr) optsize
+declare i64 @unequal(i64, ptr, double, double)
+declare i64 @equal(i64, ptr, double, double)
+declare i64 @framed(i64, ptr)
+declare i64 @table(i64, ptr, i32)
+declare i64 @zeroed(i64, ptr) "zero-call-used-regs"="used-gpr"
+declare i64 @leave_loop(i64, ptr)
+}
+g = import generic
+func @dispatch {
+  ^entry(%0:state, %a:llvm<i64>, %f:llvm<ptr>):
+    %one:llvm<ptr> = g.global [@one]
+    %c1:llvm<i1> = g.icmp [pred=$g.eq] %f, %one
+    %two:llvm<ptr> = g.global [@two]
+    g.br [probabilities=(0x4ccccccd, 0x33333333), profiled=true] %c1
+    > ^t1 %0
+    > ^n1 %0
+  ^t1(%1:state):
+    %r1:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (i64, ptr)">, tail_kind=$g.tail_call.musttail] %one, %a, %f, %1
+    g.return
+    > ^exit %2, %r1
+  ^n1(%3:state):
+    %c2:llvm<i1> = g.icmp [pred=$g.eq] %f, %two
+    g.br [probabilities=(0x0ccccccd, 0x73333333), profiled=true] %c2
+    > ^t2 %3
+    > ^n2 %3
+  ^t2(%4:state):
+    %r2:llvm<i64>, %5:state = g.call [function_type=llvm<"i64 (i64, ptr)">, tail_kind=$g.tail_call.musttail] %two, %a, %f, %4
+    g.return
+    > ^exit %5, %r2
+  ^n2(%6:state):
+    %r3:llvm<i64>, %7:state = g.call [function_type=llvm<"i64 (i64, ptr)">, tail_kind=$g.tail_call.musttail] %f, %a, %f, %6
+    g.return
+    > ^exit %7, %r3
+  ^exit(%8:state, %9:llvm<i64>):
+}
+// ```output
+// dispatch:
+// 	.cfi_startproc
+// 	cmpq	one@GOTPCREL(%rip), %rsi
+// 	je	one@PLT
+// 	cmpq	two@GOTPCREL(%rip), %rsi
+// 	je	two@PLT
+// 	jmpq	*%rsi
+// 	.cfi_endproc
+// ```
+func @both {
+  ^entry(%0:state, %a:llvm<i64>, %f:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [0]
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %1
+    %one:llvm<ptr> = g.global [@one]
+    %three:llvm<ptr> = g.global [@three]
+    g.br [probabilities=(0x30000000, 0x50000000)] %c
+    > ^t %0
+    > ^e %0
+  ^t(%2:state):
+    %r1:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (i64, ptr)">, tail_kind=$g.tail_call.tail] %one, %a, %f, %2
+    g.return
+    > ^exit %3, %r1
+  ^e(%4:state):
+    %r2:llvm<i64>, %5:state = g.call [function_type=llvm<"i64 (i64, ptr)">, tail_kind=$g.tail_call.tail] %three, %a, %f, %4
+    g.return
+    > ^exit %5, %r2
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// both:
+// 	.cfi_startproc
+// 	testq	%rdi, %rdi
+// 	jns	three
+// 	jmp	one@PLT
+// 	.cfi_endproc
+// ```
+func @shared {
+  ^entry(%0:state, %a:llvm<i64>, %f:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [10]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %a, %1
+    %2:llvm<i64> = g.iconst [7]
+    %three:llvm<ptr> = g.global [@three]
+    %3:llvm<i64> = g.iconst [-1]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^t %0
+    > ^n %0
+  ^n(%4:state):
+    %x:llvm<i64>, %5:state = g.load %f, %4
+    %d:llvm<i1> = g.icmp [pred=$g.eq] %x, %2
+    g.br [probabilities=(0x40000000, 0x40000000)] %d
+    > ^t %5
+    > ^e %5
+  ^t(%6:state):
+    %r:llvm<i64>, %7:state = g.call [function_type=llvm<"i64 (i64, ptr)">, tail_kind=$g.tail_call.tail] %three, %a, %f, %6
+    g.return
+    > ^exit %7, %r
+  ^e(%8:state):
+    g.return
+    > ^exit %8, %3
+  ^exit(%9:state, %10:llvm<i64>):
+}
+// ```output
+// shared:
+// 	.cfi_startproc
+// 	cmpq	$10, %rdi
+// 	je	three
+// 	cmpq	$7, (%rsi)
+// 	je	three
+// 	movq	$-1, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @shared_size {
+  attributes optsize
+  ^entry(%0:state, %a:llvm<i64>, %f:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [10]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %a, %1
+    %2:llvm<i64> = g.iconst [7]
+    %three:llvm<ptr> = g.global [@three]
+    %3:llvm<i64> = g.iconst [-1]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^t %0
+    > ^n %0
+  ^n(%4:state):
+    %x:llvm<i64>, %5:state = g.load %f, %4
+    %d:llvm<i1> = g.icmp [pred=$g.eq] %x, %2
+    g.br [probabilities=(0x40000000, 0x40000000)] %d
+    > ^t %5
+    > ^e %5
+  ^t(%6:state):
+    %r:llvm<i64>, %7:state = g.call [function_type=llvm<"i64 (i64, ptr)">, tail_kind=$g.tail_call.tail] %three, %a, %f, %6
+    g.return
+    > ^exit %7, %r
+  ^e(%8:state):
+    g.return
+    > ^exit %8, %3
+  ^exit(%9:state, %10:llvm<i64>):
+}
+// ```output
+// shared_size:
+// 	.cfi_startproc
+// 	cmpq	$10, %rdi
+// 	je	.LBB3_3
+// 	cmpq	$7, (%rsi)
+// 	je	.LBB3_3
+// 	movq	$-1, %rax
+// 	retq
+// .LBB3_3:
+// 	jmp	three
+// 	.cfi_endproc
+// ```
+func @unequal {
+  ^entry(%0:state, %a:llvm<i64>, %f:llvm<ptr>, %x:llvm<double>, %y:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.une] %x, %y
+    %three:llvm<ptr> = g.global [@three]
+    %1:llvm<i64> = g.iconst [-1]
+    g.br [probabilities=(0x50000000, 0x30000000)] %c
+    > ^t %0
+    > ^e %0
+  ^t(%2:state):
+    %r:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (i64, ptr)">, tail_kind=$g.tail_call.tail] %three, %a, %f, %2
+    g.return
+    > ^exit %3, %r
+  ^e(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// unequal:
+// 	.cfi_startproc
+// 	ucomisd	%xmm1, %xmm0
+// 	jne	three
+// 	jp	three
+// 	movq	$-1, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @equal {
+  ^entry(%0:state, %a:llvm<i64>, %f:llvm<ptr>, %x:llvm<double>, %y:llvm<double>):
+    %c:llvm<i1> = g.fcmp [pred=$g.oeq] %x, %y
+    %three:llvm<ptr> = g.global [@three]
+    %1:llvm<i64> = g.iconst [-1]
+    g.br [probabilities=(0x0ccccccd, 0x73333333), profiled=true] %c
+    > ^t %0
+    > ^e %0
+  ^t(%2:state):
+    %r:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (i64, ptr)">, tail_kind=$g.tail_call.tail] %three, %a, %f, %2
+    g.return
+    > ^exit %3, %r
+  ^e(%4:state):
+    g.return
+    > ^exit %4, %1
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// equal:
+// 	.cfi_startproc
+// 	ucomisd	%xmm1, %xmm0
+// 	jne	1f
+// 	jnp	three
+// 1:
+// 	movq	$-1, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @framed {
+  ^entry(%0:state, %a:llvm<i64>, %f:llvm<ptr>):
+    %1:llvm<ptr> = g.constant [constant="ptr null"]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %f, %1
+    %one:llvm<ptr> = g.global [@one]
+    %touch:llvm<ptr> = g.global [@touch]
+    %2:llvm<i64> = g.iconst [7]
+    %two:llvm<ptr> = g.global [@two]
+    g.br [probabilities=(0x30000000, 0x50000000)] %c
+    > ^t %0
+    > ^n %0
+  ^t(%3:state):
+    %r1:llvm<i64>, %4:state = g.call [function_type=llvm<"i64 (i64, ptr)">, tail_kind=$g.tail_call.tail] %one, %a, %f, %3
+    g.return
+    > ^exit %4, %r1
+  ^n(%5:state):
+    %6:state = g.call [function_type=llvm<"void (i64, ptr)">] %touch, %a, %f, %5
+    %x:llvm<i64>, %7:state = g.load %f, %6
+    %d:llvm<i1> = g.icmp [pred=$g.eq] %x, %2
+    g.br [probabilities=(0x40000000, 0x40000000)] %d
+    > ^u %7
+    > ^e %7
+  ^u(%8:state):
+    %r2:llvm<i64>, %9:state = g.call [function_type=llvm<"i64 (i64, ptr)">, tail_kind=$g.tail_call.tail] %two, %a, %f, %8
+    g.return
+    > ^exit %9, %r2
+  ^e(%10:state):
+    g.return
+    > ^exit %10, %x
+  ^exit(%11:state, %12:llvm<i64>):
+}
+// ```output
+// framed:
+// 	.cfi_startproc
+// 	testq	%rsi, %rsi
+// 	je	one@PLT
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 16
+// 	pushq	%rsi
+// 	.cfi_def_cfa_offset 24
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 32
+// 	callq	touch@PLT
+// 	movq	8(%rsp), %rax
+// 	movq	(%rax), %rcx
+// 	cmpq	$7, %rcx
+// 	je	.LBB6_3
+// 	movq	%rcx, %rax
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB6_3:
+// 	.cfi_def_cfa_offset 32
+// 	movq	16(%rsp), %rdi
+// 	movq	%rax, %rsi
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	jmp	two@PLT
+// 	.cfi_endproc
+// ```
+func @table {
+  ^entry(%0:state, %a:llvm<i64>, %f:llvm<ptr>, %s:llvm<i32>):
+    %1:llvm<ptr> = g.constant [constant="ptr null"]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %f, %1
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [1]
+    %4:llvm<i32> = g.iconst [2]
+    %5:llvm<i32> = g.iconst [3]
+    %6:llvm<i32> = g.iconst [4]
+    %7:llvm<i32> = g.iconst [5]
+    %three:llvm<ptr> = g.global [@three]
+    %8:llvm<i64> = g.iconst [3]
+    %9:llvm<i64> = g.iconst [85]
+    %10:llvm<i64> = g.iconst [1]
+    %11:llvm<i64> = g.iconst [0]
+    %12:llvm<i64> = g.iconst [-1]
+    g.br [probabilities=(0x30000000, 0x50000000)] %c
+    > ^t %0
+    > ^n %0
+  ^n(%13:state):
+    g.switch [probabilities=(0x12492492, 0x12492492, 0x12492492, 0x12492492, 0x12492492, 0x12492492, 0x12492492)] %s, %2, %3, %4, %5, %6, %7
+    > ^d %13
+    > ^t %13
+    > ^v1 %13
+    > ^v2 %13
+    > ^v3 %13
+    > ^v4 %13
+    > ^v5 %13
+  ^t(%14:state):
+    %r:llvm<i64>, %15:state = g.call [function_type=llvm<"i64 (i64, ptr)">, tail_kind=$g.tail_call.tail] %three, %a, %f, %14
+    g.return
+    > ^exit %15, %r
+  ^v1(%16:state):
+    %x1:llvm<i64> = g.mul %a, %8
+    g.return
+    > ^exit %16, %x1
+  ^v2(%17:state):
+    %x2:llvm<i64> = g.xor %a, %9
+    g.return
+    > ^exit %17, %x2
+  ^v3(%18:state):
+    %x3:llvm<i64>, %19:state = g.load %f, %18
+    g.return
+    > ^exit %19, %x3
+  ^v4(%20:state):
+    %x4:llvm<i64> = g.lshr %a, %10
+    g.return
+    > ^exit %20, %x4
+  ^v5(%21:state):
+    %x5:llvm<i64> = g.sub %11, %a
+    g.return
+    > ^exit %21, %x5
+  ^d(%22:state):
+    g.return
+    > ^exit %22, %12
+  ^exit(%23:state, %24:llvm<i64>):
+}
+// ```output
+// table:
+// 	.cfi_startproc
+// 	testq	%rsi, %rsi
+// 	je	three
+// 	cmpl	$5, %edx
+// 	ja	.LBB7_9
+// 	movl	%edx, %edx
+// 	leaq	.LJTI7_0_table(%rip), %rax
+// 	movslq	(%rax,%rdx,4), %rdx
+// 	addq	%rdx, %rax
+// 	jmpq	*%rax
+// .LBB7_3:
+// 	jmp	three
+// .LBB7_4:
+// 	leaq	(%rdi,%rdi,2), %rax
+// 	retq
+// .LBB7_5:
+// 	movq	%rdi, %rax
+// 	xorq	$85, %rax
+// 	retq
+// .LBB7_6:
+// 	movq	(%rsi), %rax
+// 	retq
+// .LBB7_7:
+// 	movq	%rdi, %rax
+// 	shrq	$1, %rax
+// 	retq
+// .LBB7_8:
+// 	movq	%rdi, %rax
+// 	negq	%rax
+// 	retq
+// .LBB7_9:
+// 	movq	$-1, %rax
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .LJTI7_0_table:
+// 	.long	.LBB7_3-.LJTI7_0_table
+// 	.long	.LBB7_4-.LJTI7_0_table
+// 	.long	.LBB7_5-.LJTI7_0_table
+// 	.long	.LBB7_6-.LJTI7_0_table
+// 	.long	.LBB7_7-.LJTI7_0_table
+// 	.long	.LBB7_8-.LJTI7_0_table
+// ```
+func @zeroed {
+  attributes "zero-call-used-regs"="used-gpr"
+  ^entry(%0:state, %a:llvm<i64>, %f:llvm<ptr>):
+    %x:llvm<i64>, %1:state = g.load %f, %0
+    %2:llvm<i64> = g.iconst [1]
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %f, %2
+    %z:llvm<i64>, %3:state = g.load [volatile=true] %q, %1
+    %4:llvm<i64> = g.iconst [7]
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %4
+    %three:llvm<ptr> = g.global [@three]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^t %3
+    > ^e %3
+  ^t(%5:state):
+    %r:llvm<i64>, %6:state = g.call [function_type=llvm<"i64 (i64, ptr)">, tail_kind=$g.tail_call.tail] %three, %a, %f, %5
+    g.return
+    > ^exit %6, %r
+  ^e(%7:state):
+    %y:llvm<i64> = g.mul %x, %z
+    %w:llvm<i64> = g.add %y, %z
+    %v:llvm<i64> = g.add %w, %a
+    g.return
+    > ^exit %7, %v
+  ^exit(%8:state, %9:llvm<i64>):
+}
+// ```output
+// zeroed:
+// 	.cfi_startproc
+// 	movq	(%rsi), %rax
+// 	movq	8(%rsi), %rcx
+// 	cmpq	$7, %rax
+// 	je	.LBB8_2
+// 	imulq	%rcx, %rax
+// 	addq	%rcx, %rax
+// 	addq	%rdi, %rax
+// 	xorl	%ecx, %ecx
+// 	retq
+// .LBB8_2:
+// 	xorl	%ecx, %ecx
+// 	jmp	three
+// 	.cfi_endproc
+// ```
+func @leave_loop {
+  ^entry(%0:state, %a:llvm<i64>, %f:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [3]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [4]
+    %three:llvm<ptr> = g.global [@three]
+    %5:llvm<i64> = g.iconst [-1]
+    g.br
+    > ^loop %0, %1
+  ^loop(%6:state, %i:llvm<i64>):
+    %lsr.shl:llvm<i64> = g.shl %i, %2
+    %scevgep:llvm<ptr> = g.ptr_add %f, %lsr.shl
+    %x:llvm<i64>, %7:state = g.load %scevgep, %6
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %x, %a
+    g.br [probabilities=(0x04000000, 0x7c000000)] %c
+    > ^t %7
+    > ^latch %7
+  ^latch(%8:state):
+    %next:llvm<i64> = g.add %i, %3
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %next, %4
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %8, %next
+    > ^e %8
+  ^t(%9:state):
+    %r:llvm<i64>, %10:state = g.call [function_type=llvm<"i64 (i64, ptr)">, tail_kind=$g.tail_call.tail] %three, %a, %f, %9
+    g.return
+    > ^exit %10, %r
+  ^e(%11:state):
+    g.return
+    > ^exit %11, %5
+  ^exit(%12:state, %13:llvm<i64>):
+}
+// ```output
+// leave_loop:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	.p2align	5
+// .LBB9_1:
+// 	cmpq	%rdi, (%rsi,%rax,8)
+// 	je	three
+// 	incq	%rax
+// 	cmpq	$4, %rax
+// 	jb	.LBB9_1
+// 	movq	$-1, %rax
+// 	retq
+// 	.cfi_endproc
+// ```

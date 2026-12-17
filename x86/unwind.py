@@ -41,7 +41,6 @@ from typing import cast
 
 from graph.dfs import postorder
 from ir.ir import TERMINATOR, Block, Operation, Value, successor_blocks
-from mir.emitted_blocks import emitted_blocks
 from mir.mifunction import BLOCKS_LAYOUTED, MIFunction
 from mir.mioperation import (
     IS_CALL,
@@ -55,6 +54,7 @@ from mir.traits import NO_CODE, UNSCHEDULED
 
 from .callee_saves import PUSH_ORDER, saved_registers
 from .combine import operand_value, result
+from .conditional_tails import conditional_tails
 from .gen.instructions import (
     I_ADD64ri32,
     I_LEA64r,
@@ -579,14 +579,15 @@ def _directives(old: _Row, new: _Row) -> list[CFIDirective]:
     return directives
 
 
-def cfi_rows(function: MIFunction) -> CFIRows:
-    """The rows of a laid-out function, in its block order: rows follow
-    addresses, so each block is reconciled with the one before it."""
+def cfi_rows(function: MIFunction, layout: list[Block]) -> CFIRows:
+    """The rows of a laid-out function whose code is that of `layout`, in this
+    order: rows follow addresses, so each block is reconciled with the one
+    before it."""
     assert function.has_property(BLOCKS_LAYOUTED)
     rows = CFIRows()
     at_entry = _states_at_entry(function)
     emitted = _INITIAL_ROW
-    for block in emitted_blocks(function.blocks[:-1]):
+    for block in layout:
         state = at_entry.get(block)
         if state is None:
             continue
@@ -625,7 +626,7 @@ def cfi_notes(function: MIFunction) -> Notes:
     notes = Notes()
     if not function_policy(function).unwind_table:
         return notes
-    rows = cfi_rows(function)
+    rows = cfi_rows(function, conditional_tails(function).layout)
     for item, directives in (*rows.at_top.items(), *rows.after.items()):
         for directive in directives:
             notes.add(item, directive.assembly())

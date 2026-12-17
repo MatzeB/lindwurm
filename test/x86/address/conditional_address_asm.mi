@@ -39,10 +39,8 @@ func @indexed_conditional_call {
 // 	leaq	(%rdi,%rsi,8), %rdi
 // 	movl	4(%rdi), %eax
 // 	cmpl	%edx, %eax
-// 	je	.LBB0_2
+// 	je	read_field@PLT
 // 	retq
-// .LBB0_2:
-// 	jmp	read_field@PLT
 // 	.cfi_endproc
 // ```
 func @byte_conditional_call {
@@ -70,10 +68,8 @@ func @byte_conditional_call {
 // 	addq	%rsi, %rdi
 // 	movzbl	(%rdi), %eax
 // 	cmpl	%edx, %eax
-// 	je	.LBB1_2
+// 	je	read_byte@PLT
 // 	retq
-// .LBB1_2:
-// 	jmp	read_byte@PLT
 // 	.cfi_endproc
 // ```
 func @indexed_covered_call {
@@ -103,10 +99,8 @@ func @indexed_covered_call {
 // 	.cfi_startproc
 // 	leaq	(%rdi,%rsi,8), %rdi
 // 	cmpl	%edx, 4(%rdi)
-// 	je	.LBB2_2
+// 	je	read_field@PLT
 // 	jmp	read_byte@PLT
-// .LBB2_2:
-// 	jmp	read_field@PLT
 // 	.cfi_endproc
 // ```
 func @indexed_escape {
@@ -170,10 +164,8 @@ func @cross_block_address {
 // 	.cfi_startproc
 // 	leaq	(%rdi,%rsi,8), %rdi
 // 	cmpl	%edx, 4(%rdi)
-// 	je	.LBB4_2
+// 	je	read_field@PLT
 // 	movl	(%rdi), %eax
 // 	retq
-// .LBB4_2:
-// 	jmp	read_field@PLT
 // 	.cfi_endproc
 // ```

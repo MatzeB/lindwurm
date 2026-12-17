@@ -310,3 +310,46 @@ and one `.loc` at the entry of a function with a subprogram, and records
 its labels and section; the module writer then writes the debug sections
 after the globals. ELF only: on Mach-O the driver writes no debug
 information yet.
+
+## Conditional tail jumps
+
+A branch to a block that holds only a direct tail jump names the callee:
+`je handler` instead of `jne .L; jmp handler`. `conditional_tails()`
+(`x86/conditional_tails.py`) finds the blocks; the emitter writes the symbol
+where it would write their label and leaves them out once nothing else needs
+them.
+
+**Where it helps.** The saved instruction is the small part. A `jmp` behind a
+branch that is not taken is a second taken branch on the way to the callee,
+with an entry of its own in the branch target buffer. In an interpreter with
+many handlers and unpredictable successors that entry is mostly missing: the
+decoder finds the jump and restarts the fetch, right after the misprediction
+that already emptied the front end. The number of mispredictions stays the
+same, each one costs less. Where everything is predicted and fits the buffers
+and the op cache, the two forms take the same time.
+
+**When.** At every optimization level and whatever the branch probabilities:
+the direct form never takes more branches on any path. `jcc symbol` always
+has a four-byte displacement, though, so in a function optimized for size a
+tail jump that several branches share keeps its block. A condition that tests
+two flags (unequal or unordered) becomes two such branches.
+
+**Why at emission.** MIR keeps the block and its two-way branch. Passes up to
+block layout move, merge and duplicate tail jumps as blocks, and a branch that
+leaves the function on one side would be a new kind of terminator for all of
+them. What makes the rewrite valid is a fact about the final code: no epilogue,
+`vzeroupper` or zeroed register in front of the jump. For the same reason the
+unwind rows cannot differ between the block and the branch; `cfi_rows()` reads
+the same list of blocks as the emitter. Layout still places the blocks as if
+they had code, and a line run counts its blocks without them.
+
+A block stays for a jump table, the normal edge of an invoke, an inline
+assembly's label or `blockaddress`; the branches to it name the callee all the
+same. On COFF nothing changes, as Windows unwinding recognizes an epilogue by
+its instructions.
+
+**LLVM** does this in branch folding (`canMakeTailCallConditional()`), not for
+conditions with two flags. It also misses the dispatch of an interpreter that
+compares an argument with a handler and passes it on: the block of the equal
+case sets that argument to the handler's address, so it holds more than the
+jump. We never replace the argument by the constant.
