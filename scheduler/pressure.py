@@ -181,8 +181,8 @@ class _BlockProblem:
     clobbered_banks: list[int]
     adjacency_predecessors: dict[int, int] = field(default_factory=dict)
     carried: tuple[_Carried, ...] = ()
-    # Footprint depends on which operands cross, not on unrelated live values.
-    footprints: dict[tuple[int, int, int], int] = field(default_factory=dict)
+    # All banks' footprints for one operation and its crossing operands.
+    footprints: dict[tuple[int, int], tuple[int, ...]] = field(default_factory=dict)
 
     def key(self, state: _State) -> tuple[int, ...]:
         """Rank partial schedules: peaks below capacity still predict the
@@ -244,18 +244,20 @@ class _BlockProblem:
                 unspillable_units |= units
                 unspillable_count += 1
         crossing_reads = through & self.uses[index]
-        pressure: list[int] = []
-        for bank_index, (bank, mask) in enumerate(
-            zip(self.banks, self.bank_values, strict=True)
-        ):
-            cache_key = (index, crossing_reads, bank_index)
-            footprint = self.footprints.get(cache_key)
-            if footprint is None:
-                crossing = [self.values[i] for i in _bits(crossing_reads)]
-                footprint = instruction_pressure(bank, self.operations[index], crossing)
-                footprint -= (crossing_reads & mask).bit_count()
-                self.footprints[cache_key] = footprint
-            pressure.append((through & mask).bit_count() + footprint)
+        cache_key = (index, crossing_reads)
+        footprints = self.footprints.get(cache_key)
+        if footprints is None:
+            crossing = [self.values[i] for i in _bits(crossing_reads)]
+            footprints = tuple(
+                instruction_pressure(bank, self.operations[index], crossing)
+                - (crossing_reads & mask).bit_count()
+                for bank, mask in zip(self.banks, self.bank_values, strict=True)
+            )
+            self.footprints[cache_key] = footprints
+        pressure = [
+            (through & mask).bit_count() + footprint
+            for mask, footprint in zip(self.bank_values, footprints, strict=True)
+        ]
         weight = 0 if self.operations[index].has_trait(NO_CODE) else 1
         # A tied input that outlives its instruction is copied first, unless
         # the allocator can commute in an input that dies here instead.
