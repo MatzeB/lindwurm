@@ -67,3 +67,10 @@ options change nothing.
   [1]
   $ "$backend" -mcmodel=small -mrelocation-model=pic -split-dwarf-file=a.dwo "$input" -o nodebug.s
   $ cmp 'with spaces.s' nodebug.s
+
+A mitigation the backend does not generate is an error, not left out.
+
+  $ sed 's/) {$/) "target-features"="+retpoline" {/' ${TESTDIR}/../calls/tail_target.ll > retpoline.ll
+  $ "$backend" -mcmodel=small -mrelocation-model=pic -S retpoline.ll -o retpoline.s
+  llpc_backend.py: @kept: unsupported hardening: target feature '+retpoline'
+  [1]

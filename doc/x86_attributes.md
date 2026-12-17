@@ -32,6 +32,25 @@ multiple of 16 that fits a signed immediate). `no-stack-arg-probe` disables
 probing. Named probe helpers still require their own calling convention
 and are refused. See [stack probes](x86_isel.md#stack-probes).
 
+## Hardening the backend does not generate
+
+Some mitigations are requested by a target feature or a module flag instead
+of an attribute. `check_hardening()` refuses a function under one that has no
+implementation here, as ignoring it would give code that passes for hardened:
+
+- target features `retpoline`, `retpoline-indirect-calls`,
+  `retpoline-indirect-branches` and `retpoline-external-thunk`
+  (`-mretpoline`), `lvi-cfi` and `lvi-load-hardening`, `seses`,
+  `harden-sls-ijmp` and `harden-sls-ret` (`-mharden-sls=`), and
+  `tagged-globals` (HWASan);
+- module flags `cf-protection-branch` and `cf-protection-return`
+  (`-fcf-protection`: ENDBR64 and the property note that turns on branch
+  tracking and shadow stacks) and `kcfi`.
+
+A feature that is turned off (`-retpoline`) or a flag of value 0 asks for
+nothing. `llpc_backend.py` reports the refusal in one line and exits with
+status 1.
+
 ## Refused attributes
 
 | Area | Attributes and the required support |

@@ -12,6 +12,8 @@ from x86.policy import (
     _HANDLED,
     _KNOWN_GAPS,
     _NO_EFFECT,
+    _UNSUPPORTED_FEATURES,
+    _UNSUPPORTED_MODULE_FLAGS,
     UnsupportedAttributeError,
     X86Policy,
     x86_policy,
@@ -80,6 +82,23 @@ def test_attributes_asking_for_other_code_are_refused() -> None:
         function = _function("#0", f"attributes #0 = {{ {attributes} }}\n")
         with pytest.raises(UnsupportedAttributeError, match="unsupported"):
             x86_policy(function)
+
+
+@pytest.mark.parametrize("feature", _UNSUPPORTED_FEATURES)
+def test_hardening_features_are_refused(feature: str) -> None:
+    with pytest.raises(UnsupportedAttributeError, match="@f: unsupported hardening"):
+        _features(f'"target-features"="+{feature}"')
+    # Clang lists what is off, too.
+    _features(f'"target-features"="-{feature}"')
+
+
+@pytest.mark.parametrize("flag", _UNSUPPORTED_MODULE_FLAGS)
+def test_hardening_module_flags_are_refused(flag: str) -> None:
+    flags = '!llvm.module.flags = !{{!0}}\n!0 = !{{i32 8, !"{}", i32 {}}}\n'
+    message = f"@f: unsupported hardening: module flag '{flag}'"
+    with pytest.raises(UnsupportedAttributeError, match=message):
+        x86_policy(_function("", flags.format(flag, 1)))
+    x86_policy(_function("", flags.format(flag, 0)))
 
 
 def _features(attributes: str) -> X86Policy:

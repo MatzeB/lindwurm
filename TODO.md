@@ -530,6 +530,9 @@ Other forms that llc takes:
   where x87 or mask registers are used, are refused; LLVM zeroes the x87
   stack with `fldz`/`fstp` and the mask registers with `kxor`.
 - `"probe-stack"` (`-fstack-clash-protection`) is still refused.
+- Retpolines, LVI, SLS and SES hardening, `-fcf-protection` and KCFI are
+  refused (doc/x86_attributes.md, "Hardening the backend does not generate").
+  ENDBR64 and the property note are the smallest of them.
 
 ## Vector legalization: what is left
 

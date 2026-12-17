@@ -14,6 +14,7 @@ from x86.codegen_options import (
     codegen_arguments,
 )
 from x86.elf_sections import SectionOptions, add_section_arguments
+from x86.policy import UnsupportedAttributeError
 
 
 class BackendArgumentParser(argparse.ArgumentParser):
@@ -69,7 +70,12 @@ def main() -> None:
     options.extend(codegen_arguments(args, include_output=True))
     try:
         codegen([*options, f"--output={args.o}", "--", args.llvm_ir])
-    except (OSError, UnicodeError, InvalidKeywordError) as error:
+    except (
+        OSError,
+        UnicodeError,
+        InvalidKeywordError,
+        UnsupportedAttributeError,
+    ) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")
 
 

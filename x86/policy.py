@@ -746,6 +746,42 @@ def subtarget_features(
     return features
 
 
+# Target features that ask for a mitigation we do not generate: thunks for
+# indirect branches, fences after loads and before returns, traps after
+# returns and indirect jumps, and addresses of globals with a tag.
+_UNSUPPORTED_FEATURES = (
+    "retpoline",
+    "retpoline-indirect-calls",
+    "retpoline-indirect-branches",
+    "retpoline-external-thunk",
+    "lvi-cfi",
+    "lvi-load-hardening",
+    "seses",
+    "harden-sls-ijmp",
+    "harden-sls-ret",
+    "tagged-globals",
+)
+
+# Module flags that do: `-fcf-protection` (ENDBR64 and the ELF property note
+# that turns on branch tracking and shadow stacks) and `-fsanitize=kcfi`.
+_UNSUPPORTED_MODULE_FLAGS = ("cf-protection-branch", "cf-protection-return", "kcfi")
+
+
+def check_hardening(name: str, features: X86Feature, module: Module | None) -> None:
+    """Refuse function `name` where `features` or a flag of `module` asks for
+    a mitigation we do not generate: code without it would pass for hardened."""
+    for feature in _UNSUPPORTED_FEATURES:
+        if FEATURE_NAMES[feature] in features:
+            raise UnsupportedAttributeError(
+                f"@{name}: unsupported hardening: target feature '+{feature}'"
+            )
+    for flag in _UNSUPPORTED_MODULE_FLAGS:
+        if module is not None and module.module_flag(flag):
+            raise UnsupportedAttributeError(
+                f"@{name}: unsupported hardening: module flag '{flag}'"
+            )
+
+
 def _is_fuchsia(triple: bytes) -> bool:
     return any(c.startswith(b"fuchsia") for c in triple.lower().split(b"-"))
 
@@ -1030,6 +1066,7 @@ def policy_from_attributes(
     if tune_cpu is None:
         tune_cpu = "generic" if target_cpu == "x86-64" else target_cpu
     features = subtarget_features(target_cpu, tune_cpu, feature_string)
+    check_hardening(name, features, module)
     function_alignment, loop_alignment = _ALIGNMENT_BY_CPU.get(
         tune_cpu, _DEFAULT_ALIGNMENT
     )
