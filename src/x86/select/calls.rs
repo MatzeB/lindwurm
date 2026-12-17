@@ -550,9 +550,9 @@ impl Selector<'_> {
             } else {
                 self.outgoing_destination(area.map(|(p, ..)| p), *offset, 8, 8)?
             };
-            let mut builder = MachineBuilder::new(opcode, block)
+            let mut builder = self
+                .store_source(block, opcode, self.input_of(*argument))
                 .state(self.input_of(state_input))
-                .reg("src", self.input_of(*argument))
                 .address("dst", address);
             if let Some(frame) = frame {
                 builder = builder.frame_state(frame);

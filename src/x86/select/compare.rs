@@ -118,7 +118,7 @@ pub struct FlagOperands {
     pub form: &'static str,
     pub first: Option<ValueId>,
     pub second: Option<ValueId>,
-    pub immediate: Option<i128>,
+    pub immediate: Option<PropValue>,
     pub load: Option<OperationId>,
     pub address: Option<AddressMatch>,
 }
@@ -208,7 +208,17 @@ impl Selector<'_> {
         fold_loads: bool,
         commutative: bool,
     ) -> Result<FlagOperands> {
-        if let Some(immediate) = self.compare_immediate(second, bits) {
+        let immediate = self
+            .compare_immediate(second, bits)
+            .map(PropValue::Int)
+            .or_else(|| {
+                if bits == 64 {
+                    self.match_symbol_immediate(second).map(PropValue::Address)
+                } else {
+                    None
+                }
+            });
+        if let Some(immediate) = immediate {
             if fold_loads
                 && let Some((load, address)) =
                     self.match_load_address_operand(first, &Fold::default())?
@@ -281,7 +291,7 @@ impl Selector<'_> {
         let opcode = flag_opcode(test, bits, operands.form)?;
         let mut builder = MachineBuilder::new(opcode, block);
         if let Some(immediate) = operands.immediate {
-            builder = builder.imm("src2", immediate);
+            builder = builder.value("src2", immediate);
         }
         if let Some(load) = operands.load {
             let state = self.state_input(load);
@@ -716,7 +726,7 @@ impl Selector<'_> {
         let (load, address) = if low == 1 { second_match } else { first_match };
         let operands = FlagOperands {
             form: "mi",
-            immediate: Some(immediate),
+            immediate: Some(PropValue::Int(immediate)),
             load: Some(load),
             address: Some(address),
             ..Default::default()
@@ -989,7 +999,7 @@ impl Selector<'_> {
             None => FlagOperands {
                 form: "ri",
                 first: Some(tested),
-                immediate: Some(immediate),
+                immediate: Some(PropValue::Int(immediate)),
                 ..Default::default()
             },
             Some((load, mut address)) => {
@@ -1004,7 +1014,7 @@ impl Selector<'_> {
                 }
                 FlagOperands {
                     form: "mi",
-                    immediate: Some(immediate),
+                    immediate: Some(PropValue::Int(immediate)),
                     load: Some(load),
                     address: Some(address),
                     ..Default::default()
@@ -1241,7 +1251,7 @@ impl Selector<'_> {
             {
                 let operands = FlagOperands {
                     form: "mi",
-                    immediate: Some(0),
+                    immediate: Some(PropValue::Int(0)),
                     load: Some(load),
                     address: Some(address),
                     ..Default::default()
@@ -1568,7 +1578,7 @@ impl Selector<'_> {
                         let operands = FlagOperands {
                             form: "ri",
                             first: Some(source),
-                            immediate: Some(1i128 << bit),
+                            immediate: Some(PropValue::Int(1i128 << bit)),
                             ..Default::default()
                         };
                         flags = Some(self.emit_flag_operation(block, true, bits, operands)?);
@@ -1586,7 +1596,7 @@ impl Selector<'_> {
             let operands = FlagOperands {
                 form: "ri",
                 first: Some(value),
-                immediate: Some(1),
+                immediate: Some(PropValue::Int(1)),
                 ..Default::default()
             };
             return Ok((

@@ -7,7 +7,7 @@ use crate::mir::generic::Predicate;
 use crate::mir::{GenericOp, GenericProps};
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::instructions::*;
-use crate::x86::operands::CondCode;
+use crate::x86::operands::{CondCode, PropValue};
 
 impl Selector<'_> {
     /// The carry out of an addition, which C computes by comparing the sum with an operand: `a +
@@ -156,7 +156,7 @@ impl Selector<'_> {
         let operands = match matched {
             Some((load, address)) => super::compare::FlagOperands {
                 form: "mi",
-                immediate: Some(next_constant),
+                immediate: Some(PropValue::Int(next_constant)),
                 load: Some(load),
                 address: Some(address),
                 ..Default::default()
@@ -164,7 +164,7 @@ impl Selector<'_> {
             None => super::compare::FlagOperands {
                 form: "ri",
                 first: Some(lhs),
-                immediate: Some(next_constant),
+                immediate: Some(PropValue::Int(next_constant)),
                 ..Default::default()
             },
         };

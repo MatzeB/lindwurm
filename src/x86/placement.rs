@@ -805,7 +805,7 @@ impl CsePolicy for X86Cse {
             set.dedup();
             return Some(format!("sub|{}|{set:?}", subtraction.0));
         }
-        let immediate = crate::x86::extension_analysis::int_property(cx, operation, "src2");
+        let immediate = crate::x86::extension_analysis::property(cx, operation, "src2");
         Some(format!(
             "sub|{}|{:?}|{immediate:?}",
             subtraction.0, values[0]

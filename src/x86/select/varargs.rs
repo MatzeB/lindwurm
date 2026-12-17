@@ -170,12 +170,11 @@ impl Selector<'_> {
         self.address_input(&found, false)
     }
 
-    fn access_begin(&mut self, access: &MemoryAccess, opcode: Opcode) -> MachineBuilder {
-        let state = match access.state {
+    fn access_state(&mut self, access: &MemoryAccess) -> Input {
+        match access.state {
             Some(state) => Input::Now(state),
             None => Input::Later(self.state_input(access.anchor)),
-        };
-        MachineBuilder::new(opcode, access.block).state(state)
+        }
     }
 
     fn memory_load(
@@ -186,7 +185,9 @@ impl Selector<'_> {
         offset: i64,
     ) -> Result<ValueId> {
         let (address, frame) = self.access_address(pointer, offset)?;
-        let mut builder = self.access_begin(access, opcode).address("src", address);
+        let mut builder = MachineBuilder::new(opcode, access.block)
+            .state(self.access_state(access))
+            .address("src", address);
         if let Some(frame) = frame {
             builder = builder.frame_state(frame);
         }
@@ -205,9 +206,10 @@ impl Selector<'_> {
     ) -> Result<()> {
         let (address, frame) = self.access_address(pointer, offset)?;
         let source = self.input_of(value);
+        let state = self.access_state(access);
         let mut builder = self
-            .access_begin(access, opcode)
-            .reg("src", source)
+            .store_source(access.block, opcode, source)
+            .state(state)
             .address("dst", address);
         if let Some(frame) = frame {
             builder = builder.frame_state(frame);
@@ -318,8 +320,8 @@ impl Selector<'_> {
                 base: Some(Input::Now(aligned)),
                 ..Address::default()
             };
-            let builder = self
-                .access_begin(&access, X87_LOAD80)
+            let builder = MachineBuilder::new(X87_LOAD80, access.block)
+                .state(self.access_state(&access))
                 .address("mem", address);
             let builder = self.with_scratch(builder, false);
             let load = self.build(builder)?;

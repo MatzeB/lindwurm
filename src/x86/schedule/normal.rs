@@ -387,7 +387,7 @@ pub fn is_clonable_definition(cx: &Context, result: ValueId, registers: &Registe
 }
 
 /// Whether `operation` can be repeated where the flags it reads, if any, are still there. Only
-/// scalar properties are supported: richer target properties need an explicit policy (Python's
+/// scalars and immutable constant addresses can be copied (Python's
 /// `_is_repeatable_link`).
 fn is_repeatable_link(cx: &Context, operation: OperationId) -> bool {
     if is_terminator(cx, operation)
@@ -402,12 +402,11 @@ fn is_repeatable_link(cx: &Context, operation: OperationId) -> bool {
     if opcode_of(cx, operation).is_none() {
         return false;
     }
-    if properties.machine.iter().any(|v| {
-        matches!(
-            v,
-            PropValue::Mem(_) | PropValue::Address(_) | PropValue::Asm(_)
-        )
-    }) {
+    if properties
+        .machine
+        .iter()
+        .any(|v| matches!(v, PropValue::Mem(_) | PropValue::Asm(_)))
+    {
         return false;
     }
     let is_state = |value: ValueId| cx.value(value).ty == Type::State;

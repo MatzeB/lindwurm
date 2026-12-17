@@ -531,9 +531,8 @@ impl Selector<'_> {
             self.with_scratch(builder, false)
         } else {
             let (_, store) = Self::member_moves(member)?;
-            MachineBuilder::new(store, block)
+            self.store_source(block, store, value)
                 .state(state)
-                .reg("src", value)
                 .address("dst", address)
         };
         if let Some(frame) = frame {

@@ -510,6 +510,65 @@ impl Selector<'_> {
             }
     }
 
+    /// The small code model leaves room for a nonnegative offset from a
+    /// link-time symbol in the sign-extended immediate of a 64-bit instruction.
+    pub(super) fn match_symbol_immediate(&self, mut value: ValueId) -> Option<ConstantAddress> {
+        use crate::llvm_ir::{CodeModel, ValueKind};
+        if !self.policy.static_relocation {
+            return None;
+        }
+        let mut offset = num_bigint::BigInt::from(0);
+        while matchers::matches(self.cx, value, &[GenericOp::PtrAdd, GenericOp::Ptrtoint]) {
+            if matchers::matches(self.cx, value, &[GenericOp::PtrAdd]) {
+                offset +=
+                    matchers::int_constant(self.cx, matchers::input_value(self.cx, value, 1))?;
+            } else if self.gpr_bits(value).ok()? != 64 {
+                return None;
+            }
+            value = matchers::input_value(self.cx, value, 0);
+        }
+        let offset = offset.to_i64()?;
+        let name = matchers::global_symbol(self.cx, value)?;
+        if !(0..SMALL_SYMBOL_OFFSET).contains(&offset) || !self.global_dso_local(value, name) {
+            return None;
+        }
+        if let Some(data) = self.data
+            && let Some(global) = data.named_global(name)
+            && let ValueKind::Global(id) = data.value(global).ok()?.kind
+        {
+            let props = data.global(id).ok()?.properties();
+            if props.thread_local.is_some()
+                || !matches!(
+                    props.code_model,
+                    None | Some(CodeModel::Tiny | CodeModel::Small)
+                )
+            {
+                return None;
+            }
+        }
+        Some(ConstantAddress {
+            offset,
+            relocation: Relocation::Absolute,
+            target: AddressTarget::Symbol(name.clone()),
+        })
+    }
+
+    /// Stack arguments and memory results use the same store forms as a plain store.
+    pub(super) fn store_source(
+        &self,
+        block: crate::ir::BlockId,
+        opcode: Opcode,
+        value: Input,
+    ) -> MachineBuilder {
+        if opcode == MOV64mr
+            && let Input::Later(source) = value
+            && let Some(symbol) = self.match_symbol_immediate(source)
+        {
+            return MachineBuilder::new(MOV64mi32, block).symbol("src", symbol);
+        }
+        MachineBuilder::new(opcode, block).reg("src", value)
+    }
+
     /// Move a locally bound symbol from a register into disp32 (Python's
     /// `_static_indexed_address`).
     fn static_indexed_address(&self, found: &AddressMatch) -> AddressMatch {
@@ -864,6 +923,21 @@ impl Selector<'_> {
         };
         let block = self.parent(store);
         let state = self.state_input(store);
+        // Keep atomic stores in registers.
+        if bits == 64
+            && !floating
+            && !vector
+            && props.ordering.is_none()
+            && let Some(symbol) = self.match_symbol_immediate(stored)
+        {
+            let builder = MachineBuilder::new(MOV64mi32, block)
+                .state(Input::Later(state))
+                .symbol("src", symbol);
+            let builder = self.with_address(builder, "dst", &found, false)?;
+            return Ok(Selected::Value(
+                self.build(builder)?.state().expect("a store's state"),
+            ));
+        }
         if let Some(mut value) = immediate {
             if odd {
                 value &= (1i128 << self.gpr_bits(stored)?) - 1;

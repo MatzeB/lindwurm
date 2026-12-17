@@ -181,7 +181,7 @@ impl OperandSpec {
 pub enum PropKind {
     /// An immediate.
     Int,
-    /// An immediate that may be the address of a symbol (`MOV32ri`, `MOV64ri`, `MOV64ri32`).
+    /// An immediate that may be the address of a symbol.
     IntOrAddress,
     Address(AddressKind),
     /// A call target.
@@ -530,6 +530,41 @@ impl Opcode {
 mod tests {
     use super::*;
     use crate::x86::registers::*;
+
+    #[test]
+    fn symbolic_immediate_forms() {
+        let mut symbolic = Vec::new();
+        for info in &INSTRUCTIONS {
+            let accepts_symbol = info
+                .operands()
+                .iter()
+                .any(|spec| matches!(spec, OperandSpec::Immediate { symbolic: true, .. }));
+            assert_eq!(
+                accepts_symbol,
+                info.properties()
+                    .iter()
+                    .any(|field| field.kind == PropKind::IntOrAddress),
+                "{}",
+                info.name
+            );
+            if accepts_symbol {
+                symbolic.push(info.name);
+            }
+        }
+        assert_eq!(
+            symbolic,
+            [
+                "CMP64mi32",
+                "CMP64ri32",
+                "MOV32ri",
+                "MOV64mi32",
+                "MOV64ri",
+                "MOV64ri32",
+                "TEST64mi32",
+                "TEST64ri32"
+            ]
+        );
+    }
 
     #[test]
     fn opcodes_are_sorted_and_found_by_name() {

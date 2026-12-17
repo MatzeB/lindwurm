@@ -335,7 +335,10 @@ def operand_types():
 
 
 OPERAND_TYPES = operand_types()
-SYMBOLIC_IMMEDIATES = {"MOV32ri", "MOV64ri", "MOV64ri32"}
+SYMBOLIC_IMMEDIATES = {
+    "MOV32ri", "MOV64ri", "MOV64ri32", "MOV64mi32",
+    "CMP64ri32", "CMP64mi32", "TEST64ri32", "TEST64mi32",
+}
 VSIB_MEMORY = ("vx32mem", "vx64mem", "vy32mem", "vy64mem", "vx32xmem", "vx64xmem", "vy32xmem",
                "vy64xmem", "vz32mem", "vz64mem")
 

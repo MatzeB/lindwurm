@@ -157,7 +157,7 @@ pub fn prepare_rematerialization(cx: &mut Context, flags: ValueId) -> Option<Val
     );
     let immediate = has_immediate(compare_opcode, "src2");
     let constant = if immediate {
-        int_property(cx, operation, "src2")
+        Some(property(cx, operation, "src2")?.clone())
     } else {
         None
     };
@@ -195,7 +195,7 @@ pub fn prepare_rematerialization(cx: &mut Context, flags: ValueId) -> Option<Val
             .reg("src2", Input::Now(loaded));
     }
     if let Some(constant) = constant {
-        builder = builder.imm("src2", constant);
+        builder = builder.value("src2", constant);
     }
     let computed = builder.build(cx).expect("a register operation");
     let new_flags = computed.result("eflags");
