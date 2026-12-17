@@ -44,6 +44,10 @@ which would go through every fused operation of the chain then.
 
 Without `latencies`, as when optimizing for size, every sum is fused.
 
+Two kinds of chains are not seen, and fused although each sum waits for the
+one before: a long one without a loop, such as the inner product of an
+unrolled loop, and one that a loop carries in memory.
+
 ## Flags
 
 The fused operation carries the flags that sum and product share, without

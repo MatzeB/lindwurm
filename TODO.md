@@ -667,6 +667,28 @@ unpaired bytes and shared intermediates retain individual inserts. Left:
   lane by lane (x86/isel/half_conversions.py); they could convert in pieces
   of 16.
 
+## Float sums and vector math: what is left
+
+Cycles are from a quiet window on a Ryzen 9 9950X with `-ffast-math`
+(doc/benchmark_log.md).
+
+1. **Long chains of sums without a loop.** Stanford/RealMM takes 19 percent
+   more cycles with products fused into their sums, with 10 percent fewer
+   instructions, and as many with llc. Its `rInnerproduct` is 39 sums in a
+   row in one block, and where the CPU fuses in 4 cycles and adds in 3,
+   each costs a cycle. `_slows_recurrence()` of isel/contraction.py only
+   looks at loops. A rule for such chains has to weigh that cycle against
+   the instruction saved: short ones hide behind out-of-order execution.
+2. **Vector `llvm.maxnum` and `llvm.minnum` with `nnan`.** They are taken
+   apart into lanes, and each lane still tests for a NaN that `nnan` rules
+   out: 21 instructions for what is one `vmaxpd`. The scalar ones test too.
+   In TSVC/Reductions-dbl `s314` and `s316` execute 15 times the
+   instructions of llc's, and the program takes 2.2 times its cycles
+   (56 percent fewer with llc than on main).
+3. **`uitofp nneg` of `<8 x i64>`.** AVX-512DQ has `vcvtqq2pd`; we convert
+   lane by lane with `vcvtsi2sd`. Misc/flops-8 for znver5 takes 59 percent
+   fewer cycles with llc than on main, 36 percent fewer with contraction.
+
 ## Switch lowering: remaining steps
 
 Scalar switch lowering is implemented in `x86/isel/_isel_switch.py`: comparisons,
