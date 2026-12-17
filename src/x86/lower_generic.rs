@@ -1534,15 +1534,14 @@ fn lower_i128_runtime(cx: &mut RewriteContext<'_, GenericExtra>, operation: Oper
         let to_float = matches!(name, GenericOp::Sitofp | GenericOp::Uitofp);
         let source = cx.value_type(arguments[0]);
         let float_type = if to_float { ty.clone() } else { source.clone() };
-        if (if to_float { source } else { ty.clone() }) != wide
-            || !matches!(float_type, LlvmType::Float | LlvmType::Double)
-        {
+        if (if to_float { source } else { ty.clone() }) != wide {
             return false;
         }
-        let suffix = if float_type == LlvmType::Float {
-            "sf"
-        } else {
-            "df"
+        let suffix = match float_type {
+            LlvmType::Float => "sf",
+            LlvmType::Double => "df",
+            LlvmType::X86Fp80 => "xf",
+            _ => return false,
         };
         if to_float {
             let prefix = if name == GenericOp::Sitofp {
