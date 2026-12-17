@@ -103,6 +103,11 @@ The trap behind the never-taken exit of an infinite loop
 exit needs. Two loops in one function have two such traps that look alike;
 neither is emitted, so there is nothing to save.
 
+## Pseudo probes
+
+Probes take no part in the comparison. A merged block or call keeps those
+that all of its copies had (`merge_block_probes()`, doc/pseudo_probes.md).
+
 ## Where it runs
 
 Once, after the late return duplication and `vzeroupper` insertion, in

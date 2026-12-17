@@ -9,7 +9,7 @@ standalone MIR input. See doc/passes.md for boundary and verification behavior.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from functools import partial
 from math import inf
@@ -36,9 +36,11 @@ from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from isel.memory_disambiguate import DisambiguationPolicy
 from isel.metadata import MetadataValueIndex
+from isel.pseudo_probes import detach_pseudo_probes
 from isel.tail_returns import duplicate_returns_for_tail_calls
 from isel.unread_loads import remove_unread_loads
 from isel.wide_integers import lower_wide_integers
+from llvm_ir.basic_block import BasicBlock
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.target import ObjectFormat
@@ -49,6 +51,7 @@ from mir.critical_edges import split_critical_edges, split_edges
 from mir.mifunction import COLD, REGISTERS_ASSIGNED, FunctionDebug, MIFunction
 from mir.mimodule import MIModule
 from mir.mioperation import IS_CALL, ControlFlowShape, MIOperationName
+from mir.pseudo_probe import PseudoProbe
 from passes.pipeline import Stage, merged, number_stages
 from passes.run import (
     PassRunContext,
@@ -482,6 +485,8 @@ class StageContext:
     # LLVM function and the transfer puts on the MIR function.
     debug: FunctionDebug | None = None
     detached_debug: bool = False
+    # The blocks' pseudo probes, which the first stage takes off the IR.
+    probes: Mapping[BasicBlock, tuple[PseudoProbe, ...]] | None = None
     metadata_index: MetadataValueIndex | None = field(default=None, repr=False)
 
     def llvm(self) -> LLVMFunction:
@@ -519,6 +524,7 @@ def _transfer(ctx: PassRunContext, state: StageContext) -> None:
             else None
         ),
         simplify=True,
+        probes=state.probes,
     )
     if state.mir().has_property(COLD):
         state.policy = cold_policy(state.policy)
@@ -537,6 +543,9 @@ def _detach_debug(ctx: PassRunContext, state: StageContext) -> None:
 
 
 def _store_debug(state: StageContext) -> None:
+    # Before the debug records: a probe's location alone does not put a
+    # function into the debug information.
+    state.probes = detach_pseudo_probes(state.llvm())
     state.debug = detach_debug_records(state.llvm())
     state.detached_debug = True
 

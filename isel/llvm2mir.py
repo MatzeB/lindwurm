@@ -19,7 +19,7 @@ adds never-taken exits so every reachable block has a path to an end
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable, Container, Iterator, Sequence
+from collections.abc import Callable, Container, Iterator, Mapping, Sequence
 from dataclasses import dataclass, fields
 from typing import Any
 
@@ -124,12 +124,19 @@ from mir.mifunction import (
 from mir.mimodule import MIModule
 from mir.mioperation import MIOperationName, MIOperationProperties
 from mir.mistate import STATE_JOIN, StateType, join_states, type_state
+from mir.pseudo_probe import (
+    PseudoProbe,
+    has_call_probe,
+    set_block_probes,
+    set_call_probe,
+)
 
 from . import generic_ops as ops
 from .call_state import CallOrder, call_order
 from .generic_build import build, build_constant, build_undef, build_values
 from .generic_ops import LLVMSourceProperties, LLVMValueType
 from .generic_print import OMIT_FIELDS, is_default_attribute
+from .pseudo_probes import CallProbes, detach_pseudo_probes, has_pseudo_probes
 from .state import (
     StateJoinRef,
     StatePlan,
@@ -1215,6 +1222,7 @@ def llvm2mir(
     kept_attribute: Callable[[str], bool] | None = None,
     section_prefix: Callable[[Function, MIFunction], str | None] | None = None,
     simplify: bool = False,
+    probes: Mapping[BasicBlock, tuple[PseudoProbe, ...]] | None = None,
 ) -> MIFunction:
     """Copy a defined LLVM function into unscheduled MIR with planned state,
     added to `module` if one is given. Of the function attributes, MIR keeps
@@ -1223,9 +1231,13 @@ def llvm2mir(
     `simplify`, which the pipeline sets, what InstSimplify's rules replace
     is not left in the MIR (`simplify_transferred()`); without it the MIR
     keeps the LLVM function's shape, as tests that build their inputs
-    with the transfer need."""
+    with the transfer need. `probes` are the blocks' pseudo probes if they
+    were taken off the function already (isel/pseudo_probes.py)."""
     if not llvm_function.basic_blocks:
         raise ValueError("Cannot transfer a function declaration")
+    if probes is None:
+        probes = detach_pseudo_probes(llvm_function)
+    call_probes = CallProbes() if has_pseudo_probes(llvm_function.parent) else None
     receivers = lower_builtin_sjlj(llvm_function)
     strictfp = _strictfp(llvm_function)
     for block in llvm_function.basic_blocks:
@@ -1293,6 +1305,7 @@ def llvm2mir(
     for index, source in enumerate(llvm_function.basic_blocks):
         block = Block(parent=function)
         set_value_name(block, source.name or ("entry" if index == 0 else f"bb{index}"))
+        set_block_probes(block, probes.get(source, ()))
         function.blocks.append(block)
         blocks[source] = block
     exit_block = Block(parent=function)
@@ -1494,6 +1507,8 @@ def llvm2mir(
             assert isinstance(properties, CallProperties)
             properties = callee_properties(target, properties)
         operation.properties = properties
+        if call_probes is not None and has_call_probe(operation):
+            set_call_probe(operation, call_probes.probe(instruction))
     if receivers:
         # A `__builtin_longjmp` jumps to the address of its receiver.
         labels = block_labels(llvm_function)

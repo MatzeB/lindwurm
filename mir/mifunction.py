@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from .jump_table import MIJumpTable
     from .mimodule import MIModule
     from .mistack import StackObject
+    from .pseudo_probe import PseudoProbe
 
 
 @dataclass(slots=True, frozen=True)
@@ -128,6 +129,8 @@ class MIBlockProperties:
     # irreducible loop, from LLVM's `!irr_loop`; None if it says nothing.
     # It stays with the block's start when the block is split.
     irr_loop_weight: int | None = None
+    # What a sampled profile counts this block by (mir/pseudo_probe.py).
+    pseudo_probes: tuple[PseudoProbe, ...] = ()
 
 
 def has_no_edge_hoist(block: Block) -> bool:

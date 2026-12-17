@@ -125,6 +125,7 @@ from mir.mioperation import (
     is_mi_operation,
     operand_constraints,
 )
+from mir.pseudo_probe import append_block_probes
 from mir.traits import NO_CODE, UNSCHEDULED
 from scheduler.block_layout import forwarded_value, forwarding_blocks
 
@@ -259,6 +260,7 @@ def _copy_into(
             add_mi_operand(
                 clone, copy(constraint), mapping.get(operand.value, operand.value)
             )
+    append_block_probes(predecessor, block)
     copy_successor_probabilities(block, predecessor)
     for edge in block.outs:
         predecessor.add_successor(

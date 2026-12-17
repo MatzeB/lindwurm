@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from llvm_ir.identity import identity_key
 from llvm_ir.names import format_name
 
@@ -168,12 +170,20 @@ def is_debug_instruction(instruction: Instruction) -> bool:
 def drop_debug_instructions(function: Function) -> None:
     """Erase the debug records and `llvm.dbg.*` calls of `function`, whose
     value arguments count as uses (doc/debug_info.md)."""
+    erase_instructions(function, is_debug_instruction)
+
+
+def erase_instructions(
+    function: Function, erased: Callable[[Instruction], bool]
+) -> None:
+    """Erase the `erased` instructions of `function`, whose results nothing
+    uses, with their uses."""
     removed: set[Instruction] = set()
     operands: set[Value] = set()
     for basic_block in function:
         kept = []
         for instruction in basic_block:
-            if not is_debug_instruction(instruction):
+            if not erased(instruction):
                 kept.append(instruction)
                 continue
             assert not instruction.uses

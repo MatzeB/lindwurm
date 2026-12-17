@@ -41,6 +41,7 @@ from llvm_print.print import print_type_and_value
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationProperties
 from mir.mistate import StateType
+from mir.pseudo_probe import PseudoProbe, probe_text
 from mir_parse.scan import (
     quote_bytes,
     quote_string,
@@ -101,6 +102,8 @@ def _format_value(value: Any) -> str:
         return quote_bytes(value)
     if isinstance(value, lt.Type):
         return llvm_type_spelling(value)
+    if isinstance(value, PseudoProbe):
+        return quote_string(probe_text(value))
     if isinstance(value, (tuple, list)):
         return "(" + ", ".join(_format_value(item) for item in value) + ")"
     if isinstance(value, (Attribute, OperandBundle, TBAATag)):

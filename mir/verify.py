@@ -108,6 +108,7 @@ from .mioperation import (
 )
 from .mistack import FRAME_SETUP, ReferencesFrame
 from .mistate import STATE_JOIN, StateType
+from .pseudo_probe import ProbeKind, block_probes, call_probe, probe_text
 from .returns_twice import is_dispatch
 from .stack_model import StackContentsType, StackModel
 from .traits import UNSCHEDULED
@@ -857,6 +858,9 @@ def _check_operation(
             clobbers = getattr(properties, "clobbers", None)
             if not isinstance(clobbers, int) or clobbers < 0:
                 ctx.error("Clobbers must be a nonnegative register-unit bitset")
+            probe = call_probe(operation)
+            if probe is not None and probe.kind is ProbeKind.BLOCK:
+                ctx.error(f"Pseudo probe {probe_text(probe)} is not a call's")
         for index in range(num_operands):
             operand = operands[index]
             check_op_operand(ctx, operation, operand, index)
@@ -1130,6 +1134,20 @@ def _check_block_addresses(ctx: MIVerifyContext, function: MIFunction) -> None:
                 ctx.error(f"Several indirect branches land on label {label}")
 
 
+def _check_pseudo_probes(ctx: MIVerifyContext, function: MIFunction) -> None:
+    """Blocks have the probes of blocks and calls those of calls."""
+    for block in function.blocks:
+        probes = block_probes(block)
+        with context_block(ctx, block):
+            if probes and block is function.exit():
+                ctx.error("The exit block has no code a pseudo probe could count")
+            for probe in probes:
+                if probe.kind is not ProbeKind.BLOCK:
+                    ctx.error(f"Pseudo probe {probe_text(probe)} is not a block's")
+                if not probe.index:
+                    ctx.error("Pseudo probes are numbered from 1")
+
+
 def _check_register_definitions(
     ctx: MIVerifyContext, block: Block, definitions: set[Value]
 ) -> None:
@@ -1394,6 +1412,7 @@ def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
             elif set(table.entries) != set(range(len(dispatch.outs))):
                 ctx.error(f"Jump table {index} does not cover every successor")
     _check_block_addresses(ctx, function)
+    _check_pseudo_probes(ctx, function)
     # Only asked for once registers are assigned.
     definitions: set[Value] = set()
     if ctx.registers_assigned:

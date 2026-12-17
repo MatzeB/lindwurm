@@ -22,6 +22,7 @@ from mir.definition_order import sort_into_definition_order
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationProperties, RegisterClassResult, new_mi_operation
 from mir.mistack import StackObject, is_frame_ready
+from mir.pseudo_probe import PseudoProbe
 from mir.registers import RegisterClass
 from x86.gen.instructions import I_LEA64r, LEA64rProperties
 from x86.operands import (
@@ -163,7 +164,8 @@ def clone_properties(operation: Operation) -> MIOperationProperties | None:
         elif isinstance(value, ConstantAddress):
             value = copy(value)
         elif not isinstance(
-            value, (int, float, str, bool, Enum, RegisterClass, type(None))
+            value,
+            (int, float, str, bool, Enum, RegisterClass, PseudoProbe, type(None)),
         ) and not (
             # A conditional move's probabilities (x86/operands.py).
             isinstance(value, tuple) and all(type(item) is int for item in value)

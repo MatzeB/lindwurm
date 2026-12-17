@@ -140,7 +140,9 @@ and loop compaction keep ordinary conditional regions and loops together.
    object's lifetime, which frame layout has consumed by then, would
    otherwise keep a block that a conditional branch then reaches only to
    jump on. A bypassing edge passes the state such an operation reads
-   (`forwarded_value()`), and the operation goes with the block. A ring of empty
+   (`forwarded_value()`), and the operation goes with the block. Its pseudo
+   probes go to a neighbour that runs as often, if one does
+   (doc/pseudo_probes.md). A ring of empty
    blocks stays, since it has nowhere else to go. After register allocation an
    edge carries no moves — every edge operand already sits in the register of
    the block argument it feeds — so such a block really does nothing.

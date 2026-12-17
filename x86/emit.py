@@ -57,6 +57,7 @@ from mir.mioperation import (
     WriteRegister,
     operand_constraints,
 )
+from mir.pseudo_probe import PseudoProbe, block_probes, call_probe, probe_text
 from mir.registers import (
     Register,
     SubRegIndex,
@@ -393,11 +394,16 @@ class _EmitContext:
     fp80_bridges: dict[BlockEdge, Block] = field(default_factory=dict)
     # The tail jumps that branches make themselves (x86/conditional_tails.py).
     tail_jumps: Mapping[Block, Operation] = field(default_factory=dict)
+    # Those of them that a conditional branch makes: it runs more often than
+    # it jumps, so no pseudo probe may count it (doc/pseudo_probes.md).
+    uncounted: frozenset[Block] = frozenset()
     # The least bytes a line run's fetch-line directive must be able to add
     # beyond the block's own alignment for a fall-through to jump over the
     # padding; 0 jumps wherever it pads, -1 drops the directive on a
     # fall-through entry (`_emit_line_run()`).
     line_run_entry_jump: int = 0
+    # The function's own symbol.
+    emitted_name: str = ""
 
 
 def _symbol_name(ctx: _EmitContext, name: str) -> str:
@@ -419,6 +425,14 @@ def block_address_assembly_label(format: _AssemblyFormat, symbol: str) -> str | 
     function, label = parts
     # The length keeps `a_b` and `c` apart from `a` and `b_c`.
     return _quoted(format.private_label(f"BA{len(function)}_{function}_{label}"))
+
+
+def _is_conditional(operation: Operation) -> bool:
+    name = operation.name
+    return (
+        isinstance(name, MIOperationName)
+        and name.control_flow is ControlFlowShape.CONDITIONAL
+    )
 
 
 def _block_label(ctx: _EmitContext, block: Block) -> str:
@@ -1097,6 +1111,15 @@ def _emit_operation(
         return
 
     _check_high_byte_encoding(operation)
+    if shape is ControlFlowShape.JUMP and targets[0] in ctx.tail_jumps:
+        # The jump is also the tail jump of the block it names.
+        if targets[0] not in ctx.uncounted:
+            for probe in block_probes(targets[0]):
+                _emit_pseudo_probe(ctx, probe)
+            if probe := call_probe(ctx.tail_jumps[targets[0]]):
+                _emit_pseudo_probe(ctx, probe)
+    elif (probe := call_probe(operation)) and operation.block not in ctx.uncounted:
+        _emit_pseudo_probe(ctx, probe)
     invoke_begin = _begin_call_site(ctx, operation)
     out.write("\t")
     template = ctx.fp80_plan.templates.get(operation)
@@ -1596,10 +1619,56 @@ def _emit_block(ctx: _EmitContext, block: Block, next_block: Block | None) -> No
     cfi = ctx.cfi
     if cfi is not None:
         _emit_cfi(ctx, cfi.at_top.get(block, ()))
+    if (probes := block_probes(block)) and block not in ctx.uncounted:
+        _emit_probed_operations(ctx, block, next_block, probes)
+    else:
+        _emit_operations(ctx, block, next_block)
+
+
+def _emit_operations(ctx: _EmitContext, block: Block, next_block: Block | None) -> None:
+    cfi = ctx.cfi
     for operation in block.operations:
         _emit_operation(ctx, operation, next_block)
         if cfi is not None:
             _emit_cfi(ctx, cfi.after.get(operation, ()))
+
+
+def _emit_probed_operations(
+    ctx: _EmitContext,
+    block: Block,
+    next_block: Block | None,
+    probes: tuple[PseudoProbe, ...],
+) -> None:
+    """The block behind its probes, which count the runs of the instruction
+    that follows them: without one they would count the next block's."""
+    out = ctx.out
+    ctx.out = io.StringIO()
+    try:
+        _emit_operations(ctx, block, next_block)
+        text = ctx.out.getvalue()
+    finally:
+        ctx.out = out
+    if _holds_instruction(text):
+        for probe in probes:
+            _emit_pseudo_probe(ctx, probe)
+    out.write(text)
+
+
+def _holds_instruction(text: str) -> bool:
+    """Whether `text` has an instruction of ours. What inline assembly holds
+    does not count, as for llc: it may be empty or another section's."""
+    assembly = False
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("#"):
+            assembly = line == "#APP" or (assembly and line != "#NO_APP")
+        elif line and not assembly and not line.startswith(".") and line[-1] != ":":
+            return True
+    return False
+
+
+def _emit_pseudo_probe(ctx: _EmitContext, probe: PseudoProbe) -> None:
+    ctx.out.write(f"\t.pseudoprobe\t{probe_text(probe)} {ctx.emitted_name}\n")
 
 
 def _block_address_label(ctx: _EmitContext, label: str) -> str:
@@ -1886,6 +1955,12 @@ def x86_emit_function(
         fp80_plan=region_plan,
         fp80_bridges=bridges,
         tail_jumps=tails.jumps,
+        uncounted=frozenset(
+            block
+            for block in tails.jumps
+            if any(_is_conditional(edge.source.terminator()) for edge in block.ins)
+        ),
+        emitted_name=emitted_name,
         line_run_entry_jump=line_run_entry_jump,
     )
     runs = _line_run_entries(ctx, layout, tails.line_runs)

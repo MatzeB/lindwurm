@@ -119,6 +119,11 @@ arguments marks the block an indirect branch lands in for one of them
 attributes, is a profile's count of entries into the block as a header of
 an irreducible loop, from LLVM's `!irr_loop` (analysis/README.md).
 
+`pseudo_probes=("11 2 0 0", "22 1 0 0 @ 11:3")` after a block's arguments are
+the pseudo probes that count it, each as the `.pseudoprobe` directive spells
+it: GUID, index, kind and attributes, then the inline stack. A call has its
+own as `pseudo_probe="11 3 2 0"` among its attributes (doc/pseudo_probes.md).
+
 `landing_pad` after a block's arguments marks where the unwinder lands
 when the invoke ending the only predecessor throws, and what the
 `landingpad` it stands for catches follows in parentheses, the type infos

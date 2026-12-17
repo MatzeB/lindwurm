@@ -110,6 +110,7 @@ from mir.mioperation import (
     ReadState,
     WriteState,
 )
+from mir.pseudo_probe import append_block_probes, block_probes
 from mir.traits import NO_CODE
 
 # The odds by which a forward edge must beat a competing predecessor of its
@@ -1646,6 +1647,7 @@ def layout_blocks(
         and any(recursive_call(operation) for operation in block.operations)
     }
     placed = _compact_loops(placed, loops, forward, frequencies, recursive)
+    _keep_forwarded_probes(forward)
     _rewrite_forwarded_edges(function, forward)
     # Each edge that took over a forwarded block's edge reads ARBITRARY bits
     # of its own (mir/arbitrary.py).
@@ -1762,6 +1764,29 @@ def _only_tests(block: Block) -> bool:
     """Whether `block` emits nothing but its branch and what decides it."""
     emitted = [op for op in block.operations if not op.has_trait(NO_CODE)]
     return len(emitted) == 2
+
+
+def _keep_forwarded_probes(forward: dict[Block, Block]) -> None:
+    """Hand the pseudo probes of forwarded blocks to a block that runs
+    exactly as often, where the jumps alone show one: the one behind, if
+    nothing else leads there, or the one in front, if it leads nowhere else.
+    The others go with their blocks (doc/pseudo_probes.md)."""
+    for block in forward:
+        if not block_probes(block):
+            continue
+        target = block
+        while target in forward and len(target.outs[0].dest.ins) == 1:
+            target = target.outs[0].dest
+        if target in forward:
+            target = block
+            while (
+                target in forward
+                and len(target.ins) == 1
+                and len(target.ins[0].source.outs) == 1
+            ):
+                target = target.ins[0].source
+        if target not in forward:
+            append_block_probes(target, block)
 
 
 def _rewrite_forwarded_edges(function: MIFunction, forward: dict[Block, Block]) -> None:

@@ -80,6 +80,28 @@ SELECT_HINT_PROPERTIES = (
     ),
 )
 
+# A call and a jump to another function may have a pseudo probe
+# (mir/pseudo_probe.py), which says nothing about the code and prints
+# behind the other fields.
+PROBED_CALLS = frozenset(
+    (
+        "CALL64pcrel32",
+        "CALL64m",
+        "CALL64r",
+        "CALL64pcrel32_INVOKE",
+        "CALL64m_INVOKE",
+        "CALL64r_INVOKE",
+        "TAILJMPd64",
+        "TAILJMPm64",
+        "TAILJMPr64",
+    )
+)
+PROBE_PROPERTY = Property(
+    "pseudo_probe",
+    "PseudoProbe | None",
+    'field(default=None, compare=False, metadata={"probe": True})',
+)
+
 # What an immediate field of the encoding holds: a number, or a symbol's
 # address that a relocation fills in. Any of them may, whatever its size
 # (R_X86_64_8, _16, _32, _32S and _64); which instructions get one is for
@@ -1101,6 +1123,8 @@ def process_operands(data: dict[str, Instance], instance: Instance) -> OperandIn
         properties.append(property)
     if instance.get("!name") in SELECT_HINTS:
         properties.extend(SELECT_HINT_PROPERTIES)
+    if instance.get("!name") in PROBED_CALLS:
+        properties.append(PROBE_PROPERTY)
 
     return OperandInfo(
         properties=properties,
@@ -1330,6 +1354,7 @@ from mir.mioperation import (
     mioperation_name,
 )
 from ir.ir import TERMINATOR
+from mir.pseudo_probe import PseudoProbe
 from mir.registers import RegisterUnits
 from mir.traits import AS_CHEAP_AS_MOVE, REMATERIALIZABLE
 from x86.traits import HAS_SIDEEFFECTS, LOCK_PREFIX, MAY_LOAD, MAY_STORE

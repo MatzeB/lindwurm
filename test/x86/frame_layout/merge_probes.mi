@@ -1,0 +1,111 @@
+// RUN: --run-pass=x86.passes.x86_merge_identical_blocks
+// Two equal blocks whose probes, and whose calls' probes, differ become one
+// without any: it would count the runs of both (doc/pseudo_probes.md).
+// Captured from @merged of test/x86/emit/pseudo_probes.ll.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @llvm.pseudoprobe(i64, i64, i32, i64)
+declare i32 @callee(i32)
+declare void @other()
+declare void @stop() noreturn
+declare i32 @diamond(i32)
+declare void @conditional_tail(i32)
+declare void @indirect_tail(ptr)
+declare void @merged(i32)
+declare i32 @forwarded(i32)
+declare void @without()
+!llvm.dbg.cu = !{!2}
+!2 = distinct !DICompileUnit(language: DW_LANG_C11, file: !3, producer: "hand", isOptimized: true, runtimeVersion: 0, emissionKind: NoDebug)
+!3 = !DIFile(filename: "p.c", directory: "/")
+!4 = !DISubroutineType(types: !5)
+!5 = !{null}
+!10 = distinct !DISubprogram(name: "diamond", scope: !3, file: !3, line: 1, type: !4, unit: !2, spFlags: DISPFlagDefinition)
+!llvm.module.flags = !{!0, !1}
+!llvm.pseudo_probe_desc = !{!20, !21, !22, !23, !24, !25}
+!0 = !{i32 2, !"Debug Info Version", i32 3}
+!1 = !{i32 7, !"Dwarf Version", i32 5}
+!20 = !{i64 11, i64 4294967295, !"diamond"}
+!21 = !{i64 22, i64 4294967295, !"inlined"}
+!22 = !{i64 33, i64 4294967295, !"conditional_tail"}
+!23 = !{i64 44, i64 4294967295, !"indirect_tail"}
+!24 = !{i64 55, i64 4294967295, !"merged"}
+!25 = !{i64 66, i64 4294967295, !"forwarded"}
+}
+g = import generic
+x = import x86
+data {
+!50 = distinct !DISubprogram(name: "merged", scope: !3, file: !3, line: 50, type: !4, unit: !2, spFlags: DISPFlagDefinition)
+}
+func @merged scheduled registers_assigned frame_layouted frame_lowered {
+  debug !50
+  ^entry(%0:state, %1:x.rdi<sub_32bit>, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15) pseudo_probes=("55 1 0 0"):
+    %9:x.gr64 = g.arbitrary [x.gr64]
+    %10:state, %11:x.rsp = x.PUSH64r %0:state, %2:x.rsp, %9:x.gr64
+    %12:x.eflags = x.CMP32ri [1] %1:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal, probabilities=(0x00000800, 0x7ffff800)] %12:x.eflags
+    > ^switch5 %0
+    > ^switch6 %0
+  ^one(%13:state) pseudo_probes=("55 2 0 0"):
+    %14:state = x.CALL64pcrel32 [@stop@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3, pseudo_probe="8219700586512989139 5 2 0"] %13:state, %10:state
+    %15:state = x.UNREACHABLE_KEEP %14:state, %4:x.gr64, %8:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %3:x.gr64
+  ^two(%16:state) pseudo_probes=("55 3 0 0"):
+    %17:state = x.CALL64pcrel32 [@stop@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3, pseudo_probe="8219700586512989139 6 2 0"] %16:state, %10:state
+    %18:state = x.UNREACHABLE_KEEP %17:state, %4:x.gr64, %8:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %3:x.gr64
+  ^end(%19:state) pseudo_probes=("55 4 0 0"):
+    %20:state, %21:x.gr64[x.rax], %22:x.rsp = x.POP64r %19:state, %11:x.rsp
+    x.RET64 %20:state
+    > ^exit %20, %22, %3, %4, %5, %6, %7, %8
+  ^switch8(%23:state):
+    x.JMP_1
+    > ^end %23
+  ^switch6(%24:state):
+    %25:x.eflags = x.CMP32ri [2] %1:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal, probabilities=(0x00000800, 0x7ffff800)] %25:x.eflags
+    > ^switch7 %24
+    > ^switch8 %24
+  ^switch7(%26:state):
+    x.JMP_1
+    > ^two %26
+  ^switch5(%27:state):
+    x.JMP_1
+    > ^one %27
+  ^exit(%28:state, %29:x.rsp, %30:x.rbx, %31:x.rbp, %32:x.r12, %33:x.r13, %34:x.r14, %35:x.r15):
+  frame {
+    size=8
+  }
+}
+// ```output
+// func @merged scheduled registers_assigned frame_layouted frame_lowered {
+//   debug !50
+//   ^entry(%0:state, %1:x.rdi<sub_32bit>, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15) pseudo_probes=("55 1 0 0"):
+//     %9:x.gr64 = g.arbitrary [x.gr64]
+//     %10:state, %11:x.rsp = x.PUSH64r %0:state, %2:x.rsp, %9:x.gr64
+//     %12:x.eflags = x.CMP32ri [1] %1:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal, probabilities=(0x00000800, 0x7ffff800)] %12:x.eflags
+//     > ^switch7 %0
+//     > ^switch6 %0
+//   ^one(%13:state):
+//     %14:state = x.CALL64pcrel32 [@stop@PLT, 0x1e7ffff0c0000000200000000ffffffff0000067ffffffffffffe001f803fef9000080003c0000c3] %13:state, %10:state
+//     %15:state = x.UNREACHABLE_KEEP %14:state, %4:x.gr64, %8:x.gr64, %7:x.gr64, %6:x.gr64, %5:x.gr64, %3:x.gr64
+//   ^end(%16:state) pseudo_probes=("55 4 0 0"):
+//     %17:state, %18:x.gr64[x.rax], %19:x.rsp = x.POP64r %16:state, %11:x.rsp
+//     x.RET64 %17:state
+//     > ^exit %17, %19, %3, %4, %5, %6, %7, %8
+//   ^switch8(%20:state):
+//     x.JMP_1
+//     > ^end %20
+//   ^switch6(%21:state):
+//     %22:x.eflags = x.CMP32ri [2] %1:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal, probabilities=(0x00000800, 0x7ffff800)] %22:x.eflags
+//     > ^switch7 %21
+//     > ^switch8 %21
+//   ^switch7(%23:state):
+//     x.JMP_1
+//     > ^one %23
+//   ^exit(%24:state, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
+//   frame {
+//     size=8
+//   }
+// }
+// ```

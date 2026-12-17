@@ -63,6 +63,7 @@ from mir.mistack import StackObject
 from mir.mistate import StateType
 from mir.mitarget import MITarget
 from mir.module_data import data_block
+from mir.pseudo_probe import block_probes, probe_text
 from mir.registers import Register, RegisterClass
 from mir.stack_model import StackContentsType, StackModel
 from mir_parse.scan import quote_name, quote_string
@@ -243,9 +244,10 @@ def print_block_attributes(out: PrintContext, block: Block) -> None:
     `line_run=N` where it starts a loop emission keeps within its lines, and
     `landing_pad` for an unwind target, `abnormal_entry` for one entered
     with every register clobbered, `no_edge_hoist` for deliberately
-    conditional computation that edge-move hoisting must preserve, and
+    conditional computation that edge-move hoisting must preserve,
     `block_address="label"` where an indirect branch lands for that label,
-    and `irr_loop_weight=N` for a profile's irreducible loop header weight."""
+    `irr_loop_weight=N` for a profile's irreducible loop header weight,
+    and `pseudo_probes=("...")` for what a sampled profile counts by."""
     alignment = block_alignment(block)
     if alignment != 1:
         out.write(f" align={alignment}")
@@ -267,6 +269,10 @@ def print_block_attributes(out: PrintContext, block: Block) -> None:
     weight = irr_loop_weight(block)
     if weight is not None:
         out.write(f" irr_loop_weight={weight}")
+    probes = block_probes(block)
+    if probes:
+        texts = ", ".join(quote_string(probe_text(probe)) for probe in probes)
+        out.write(f" pseudo_probes=({texts})")
 
 
 def print_context(out: TextIO) -> PrintContext:

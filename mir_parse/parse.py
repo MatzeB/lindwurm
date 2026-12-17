@@ -53,6 +53,7 @@ from mir.mioperation import (
 from mir.mistack import StackObject
 from mir.mistate import StateType
 from mir.mitarget import MITarget
+from mir.pseudo_probe import PseudoProbe, parse_probe, set_block_probes
 from mir.registers import Register
 from mir.stack_model import StackContentsType, StackModel
 
@@ -827,6 +828,13 @@ class Parser:
 
     # ----------------------------------------------------------------- block
 
+    def pseudo_probe(self) -> PseudoProbe:
+        """A probe in quotes, as `probe_text()` writes it."""
+        try:
+            return parse_probe(self._quoted_text("a pseudo probe"))
+        except ValueError as error:
+            raise self.fail(str(error)) from error
+
     def _parse_block(self) -> None:
         if not self.maybe(CARET):
             raise self.fail(
@@ -874,6 +882,14 @@ class Parser:
             set_irr_loop_weight(
                 block, self.expect_number("an irreducible loop header weight")
             )
+        if self.maybe_name("pseudo_probes"):
+            self.expect(EQUAL)
+            self.expect(LPAREN)
+            probes = [self.pseudo_probe()]
+            while self.maybe(COMMA):
+                probes.append(self.pseudo_probe())
+            self.expect(RPAREN)
+            set_block_probes(block, tuple(probes))
 
         if self.token is LBRACE:
             raise self.fail("block bodies no longer use braces; end the label with ':'")

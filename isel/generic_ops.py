@@ -62,6 +62,7 @@ from mir.mioperation import (
 )
 from mir.mistate import StateType
 from mir.module_data import constant_globals
+from mir.pseudo_probe import PseudoProbe
 from mir.symbol import SymbolName
 
 from .extensions import Extension, ExtensionKind, constant_extension
@@ -316,6 +317,7 @@ class CallProperties(MIOperationProperties):
     nonnull: bool = False
     range: tuple[int, ...] | None = None
     unpredictable: bool = False
+    pseudo_probe: PseudoProbe | None = field(default=None, compare=False)
 
 
 @dataclass(slots=True)

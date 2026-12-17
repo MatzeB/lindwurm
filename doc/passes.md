@@ -246,6 +246,7 @@ removed, and by the checks in the last column.
 
 | Pass | Needs | Leaves | Enforced |
 |---|---|---|---|
+| `detach_pseudo_probes` (LLVM IR), in the same stage | an LLVM function | no calls of `llvm.pseudoprobe`; the probes kept by block for the transfer | runs before anything looks at instructions, so that probes change no code (doc/pseudo_probes.md) |
 | `detach_debug_records` (LLVM IR) | an LLVM function | no debug records or `llvm.dbg.*` calls; the subprogram and their variables kept for the transfer | runs first, so no pass sees records as uses (doc/debug_info.md) |
 | `x86_protect_stack` (LLVM IR) | an LLVM function with `ssp`, `sspstrong` or `sspreq` | the guard stored into a slot through `llvm.stackprotector`, compared before returns, tail calls and throwing `noreturn` calls, with a shared `__stack_chk_fail` block (llvm_transform/stack_protector.py) | runs before the transfer, which selection's marking of the slot needs |
 | `x86_strength_reduce` (LLVM IR) | LLVM GEPs in loops | loop addresses as byte offsets | runs before the transfer |

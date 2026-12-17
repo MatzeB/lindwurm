@@ -47,6 +47,7 @@ from mir.mioperation import (
     RegisterValueType,
 )
 from mir.mistate import type_state
+from mir.pseudo_probe import block_probes, set_block_probes
 from mir.registers import Register, RegisterClass
 
 from .calling_convention import CallingConvention
@@ -151,6 +152,7 @@ def isel_begin_function[Context: ISelContext](
 
     entry = Block(parent=function)
     set_value_name(entry, "entry")
+    set_block_probes(entry, block_probes(source.entry()))
     function.blocks.append(entry)
 
     exit = Block(parent=function)
@@ -240,6 +242,7 @@ def isel_block(ctx: ISelContext, source_block: Block) -> Block:
             set_landing_pad(block, landing_pad_actions(source_block))
         if is_abnormal_entry(source_block):
             set_abnormal_entry(block)
+        set_block_probes(block, block_probes(source_block))
         ctx.function.blocks.insert(-1, block)
         value_map[source_block] = block
     else:

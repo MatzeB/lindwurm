@@ -373,6 +373,8 @@ def _parse_fields(parse: Parser, closing: Token) -> dict[str, Any]:
         result[key] = (
             parse.successor_probabilities()
             if key == "probabilities"
+            else parse.pseudo_probe()
+            if key == "pseudo_probe"
             else _parse_value(parse)
         )
         if not parse.maybe(COMMA):

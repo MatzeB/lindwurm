@@ -62,6 +62,7 @@ from enum import IntEnum
 from operator import itemgetter
 from typing import TextIO, cast
 
+from isel.pseudo_probes import PROBE_DESCRIPTORS
 from isel.vector_legalize import constant_lane
 from llvm_ir.constants import (
     CAST_OPCODES,
@@ -1049,6 +1050,54 @@ def _emit_ifunc(
     out.write(f"{symbol} = {target}\n")
 
 
+def probe_descriptors(module: Module, sections: ELFSections | None) -> list[str]:
+    """llc's `emitPseudoProbeDescMetadata()`: the GUID, the hash of the
+    control flow the probes were placed in, and the name of each function in
+    `!llvm.pseudo_probe_desc`. With function sections each is in a group of
+    its own, of which the linker keeps one."""
+    separate = sections is not None and sections.options.functions
+    lines = []
+    section = None
+    for named in module.named_metadata:
+        if named.name != PROBE_DESCRIPTORS:
+            continue
+        for node in named.operands:
+            assert isinstance(node, MDTuple)
+            guid, control_flow_hash, name = node.operands
+            assert isinstance(name, MDString)
+            group = '"",@progbits'
+            if separate:
+                symbol = name.value.decode("utf-8", "surrogateescape")
+                signature = _quoted(f".pseudo_probe_desc_{symbol}")
+                group = f'"G",@progbits,{signature},comdat'
+            if group != section:
+                section = group
+                lines.append(f"\t.section\t.pseudo_probe_desc,{group}\n")
+            lines.append(f"\t.quad\t{_metadata_integer(guid)}\n")
+            lines.append(f"\t.quad\t{_metadata_integer(control_flow_hash)}\n")
+            lines.append(_length_directive(len(name.value)))
+            lines.append(f'\t.ascii\t"{_asm_string(name.value)}"\n')
+    return lines
+
+
+def _length_directive(length: int) -> str:
+    """A ULEB128 number the way llc spells one."""
+    if length < 0x80:
+        return f"\t.byte\t{length}\n"
+    encoding = bytearray()
+    while length >= 0x80:
+        encoding.append(length & 0x7F | 0x80)
+        length >>= 7
+    encoding.append(length)
+    return f'\t.ascii\t"{_asm_string(bytes(encoding))}"\n'
+
+
+def _metadata_integer(node: object) -> int:
+    assert isinstance(node, ValueAsMetadata)
+    assert isinstance(node.value, ConstantInt)
+    return node.value.value
+
+
 def call_graph_profile(
     module: Module, symbol_names: Mapping[str, str], format: _AssemblyFormat
 ) -> list[str]:
@@ -1186,5 +1235,6 @@ def x86_emit_globals(
 
     if footer:
         if module is not None and object_format is ObjectFormat.ELF:
+            out.writelines(probe_descriptors(module, sections))
             out.writelines(call_graph_profile(module, symbol_names, format))
         x86_emit_module_footer(out, object_format, module)

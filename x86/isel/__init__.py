@@ -186,6 +186,7 @@ from mir.mistate import (
     type_state,
 )
 from mir.mistate import StateType as StateType
+from mir.pseudo_probe import call_probe, set_call_probe
 from mir.registers import Register, RegisterClass, assigned_register
 from mir.returns_twice import ABNORMAL_DISPATCH, is_dispatch
 from mir.symbol import SymbolName
@@ -2747,6 +2748,7 @@ def _isel_call(
         op = fp80_call.opcode(op, x87_results)
         properties = fp80_call.properties(op, properties)
     operation = new_mi_operation(op, block, properties)
+    set_call_probe(operation, call_probe(llvm_call))
     if stack_access.first_state is not None and not tail and area_pointer is None:
         ctx.stack_argument_starts[operation] = stack_access.first_state
     if stack_access.state is not None:

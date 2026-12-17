@@ -106,6 +106,7 @@ from mir.mioperation import (
     RegisterClassResult,
 )
 from mir.mistack import StackObject
+from mir.pseudo_probe import merge_block_probes, merge_call_probes
 from mir.registers import assigned_register
 from mir.stack_model import StackContentsType
 from mir.traits import NO_CODE, UNSCHEDULED
@@ -499,8 +500,13 @@ def _merge(
     outside: dict[Value, Value],
     duplicates: dict[BlockEdge, BlockEdge] | None = None,
     make_jump: Callable[[Block], object] | None = None,
+    head: Block | None = None,
 ) -> None:
-    """Send the predecessors of `b` to `a` and remove `b`."""
+    """Send the predecessors of `b` to `a` and remove `b`, which is the end
+    split off `head` if that is given."""
+    merge_block_probes(a, b, head)
+    for kept, removed in zip(a.operations, b.operations, strict=True):
+        merge_call_probes(kept, removed)
     # What an edge into `a` passes, per argument of `a`, as `b` names it.
     sources: list[Value] = [outside[argument] for argument in a.arguments]
     for value, partner in outside.items():
@@ -710,14 +716,16 @@ def _share_tails(function: MIFunction, known: _Known, tails: CommonTails) -> int
             for block in partners:
                 left.remove(block)
                 frequency = visits[block]
+                head = None
                 if best < len(block.operations):
+                    head = block
                     block = _split(function, block, best, tails)
                 outside = _match(keeper, block)
                 assert outside is not None
                 unread = _unread_arguments(keeper, block, outside)
                 assert unread is not None
                 outside.update(unread)
-                _merge(function, keeper, block, outside)
+                _merge(function, keeper, block, outside, head=head)
                 visits[keeper] += frequency
                 shared += 1
     return shared

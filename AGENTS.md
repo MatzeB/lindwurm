@@ -64,6 +64,8 @@ Entry points, all usable directly on `.ll` files (`--help` has the options):
   by side")
 - `scripts/dwarf_compare.py`: our DWARF against llc's, and the check that
   debug info does not change our code (doc/debug_info.md)
+- `scripts/probe_check.py`: the same for pseudo probes, after a change to a
+  pass that joins, copies or removes blocks (doc/pseudo_probes.md)
 - `scripts/determinism_check.py`: compiles inputs under several seeded hash
   orders and reports outputs that differ (doc/determinism.md)
 - `scripts/abi_fuzz.py`: links callers and callees of random signatures,

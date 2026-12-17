@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 from dataclasses import Field, dataclass, fields, replace
-from typing import Any, TextIO
+from typing import Any, TextIO, cast
 
 from ir.ir import TERMINATOR, Block, Operation, OperationName, Type
 from ir.print import format_operation_name
@@ -25,6 +25,7 @@ from mir.mioperation import (
 )
 from mir.mistack import FRAME_SETUP, StackObject
 from mir.mistate import STATE_JOIN, type_state
+from mir.pseudo_probe import ProbedProperties
 from mir.registers import Register, RegisterClass
 from mir.returns_twice import ABNORMAL_DISPATCH
 from mir.symbol import SymbolName
@@ -529,6 +530,17 @@ def _parse_select_hints(parse: Parser, properties: object) -> None:
     hints.unpredictable = True
 
 
+def _parse_call_probe(parse: Parser, properties: object) -> bool:
+    """`pseudo_probe="..."` if it is next, behind a call's other fields."""
+    if not parse.maybe_name("pseudo_probe"):
+        return False
+    if not hasattr(properties, "pseudo_probe"):
+        raise parse.fail("only a call or a jump to a function has a pseudo probe")
+    parse.expect(EQUAL)
+    cast(ProbedProperties, properties).pseudo_probe = parse.pseudo_probe()
+    return True
+
+
 def _parse_true(parse: Parser, name: str) -> None:
     """`=true` after the hint `name`."""
     parse.expect(EQUAL)
@@ -637,12 +649,15 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> Any:
     printed = [
         field
         for field in fields(properties_type)
-        if field.name != "operand_constraints" and not field.metadata.get("hint")
+        if field.name != "operand_constraints"
+        and not field.metadata.get("hint")
+        and not field.metadata.get("probe")
     ]
     if not printed:
         properties = properties_type()
         if parse.maybe(LBRACKET):
-            _parse_successor_probabilities(parse, name, block)
+            if not _parse_call_probe(parse, properties) or parse.maybe(COMMA):
+                _parse_successor_probabilities(parse, name, block)
             parse.expect(RBRACKET)
         return properties
 
@@ -669,7 +684,7 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> Any:
     if parse.maybe(COMMA):
         if select_hints(properties) is not None:
             _parse_select_hints(parse, properties)
-        else:
+        elif not _parse_call_probe(parse, properties) or parse.maybe(COMMA):
             _parse_successor_probabilities(parse, name, block)
 
     parse.expect(RBRACKET)

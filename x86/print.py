@@ -11,6 +11,7 @@ from mir.jump_table import MIJumpTable, jump_tables
 from mir.mifunction import MIFunction, operation_function
 from mir.mioperation import is_mi_operation
 from mir.mistack import StackObject
+from mir.pseudo_probe import call_probe, probe_text
 from mir.registers import RegisterClass
 from mir_parse.scan import quote_string
 from mir_print.print import (
@@ -192,9 +193,16 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
     for field in fields(properties):
         name = field.name
         # The parallel operand constraints already print next to the operands.
-        if name == "operand_constraints" or field.metadata.get("hint"):
+        if (
+            name == "operand_constraints"
+            or field.metadata.get("hint")
+            or field.metadata.get("probe")
+        ):
             continue
         parts.append(_property_str(field, getattr(properties, name), function))
+    probe = call_probe(operation)
+    if probe is not None:
+        parts.append(f"pseudo_probe={quote_string(probe_text(probe))}")
     hints = format_select_hints(properties)
     if hints is not None:
         parts.append(hints)

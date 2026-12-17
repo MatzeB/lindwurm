@@ -1715,7 +1715,9 @@ def _reached_nodes(roots: Iterable[Metadata | None]) -> list[MDNode]:
     return sorted(nodes, key=lambda node: node.number or 0)
 
 
-_MODULE_DATA_METADATA = frozenset(("llvm.module.flags", "llvm.ident"))
+_MODULE_DATA_METADATA = frozenset(
+    ("llvm.module.flags", "llvm.ident", "llvm.pseudo_probe_desc")
+)
 
 
 @dataclass(slots=True)
@@ -1725,8 +1727,9 @@ class DataPrinter:
     mir_self_contained.md).
 
     The first part has module asm, the identified struct types and the
-    module flags and identities. Every part has the comdats and attribute groups its
-    globals use and those globals in module order: functions as the symbols
+    module flags, identities and pseudo probe descriptors. Every part has
+    the comdats and attribute groups its globals use and those globals in
+    module order: functions as the symbols
     of print_function(symbol_only=True), the others without metadata
     attachments, which nothing reads from data. The target lines are the
     caller's to write.

@@ -15,6 +15,7 @@ from isel.generic_ops import CastProperties
 from isel.lower_memops import memory_intrinsic_routine
 from llvm_ir.instructions import TailCallKind
 from llvm_ir.types import FunctionType, IntegerType, PointerType
+from mir.pseudo_probe import call_probe, set_call_probe
 
 from .rewrite_utils import declare_function
 
@@ -98,5 +99,6 @@ def expand_memory_intrinsic(
             },
         ),
     )
-
+    # The middle end may have made the intrinsic of a library call.
+    set_call_probe(call, call_probe(value))
     return call

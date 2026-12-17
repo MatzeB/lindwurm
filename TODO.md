@@ -9,21 +9,7 @@
 
 ## Pseudo probes
 
-`-fpseudo-probe-for-profiling` is not supported: `llvm.pseudoprobe` fails in
-instruction selection, and `!llvm.pseudo_probe_desc` is not written. Do not
-model block probes as operations, as LLVM's `PSEUDO_PROBE` does: each pass
-would have to look past them, and their state would order memory accesses.
-
-- A block probe belongs to its block: a list on the block of function GUID,
-  index, attributes, distribution factor and inline stack, filled by
-  `llvm2mir` and written as `.pseudoprobe` where the block starts.
-- A call probe belongs to its call, whose address the profile needs. LLVM
-  passes it in the discriminator of the call's debug location.
-- What changes blocks decides about the list: joining two blocks in a row
-  concatenates, duplicating copies and splits the factor, removing a block
-  drops it.
-- Probes must not change code by accident. Where they do it to keep the
-  profile's signal, it is an explicit rule with an option.
+doc/pseudo_probes.md describes what is done.
 
 ### Tail merging and the profile's signal
 
@@ -43,14 +29,8 @@ of their own. To research, against llc:
   on and still in LLVM 24's source, so a rule in the backend protects only
   calls that SimplifyCFG left apart.
 - What we do: `merge_identical_blocks()` (`scheduler/block_merging.py`)
-  merges whole blocks and tails, and as probes are data it does not see
-  them. Measure on suites built with `-fpseudo-probe-for-profiling` how many
-  blocks and calls with different probes become one, how hot they are, and
-  the code size that comes from it.
-- What to do with the probes of merged blocks. Keeping both lists counts
-  every run for both blocks; keeping one is wrong for the other; dropping
-  both leaves the count to the profile inference. LLVM drops the probe of a
-  block that it turns into a `select` (`SimplifyCFG.cpp`) for this reason.
+  merges whole blocks and tails without looking at probes, and keeps those
+  that all copies had. The others are left to the profile inference.
 - Candidates for a rule: never merge across different probes, as llc does;
   merge cold blocks only; merge tails below the probes but not whole blocks.
   Calls need an answer of their own, as a merged call cannot be told apart

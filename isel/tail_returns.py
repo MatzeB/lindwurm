@@ -42,6 +42,7 @@ from llvm_ir.instructions import TailCallKind
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationProperties
 from mir.mistate import StateType
+from mir.pseudo_probe import append_block_probes
 
 _TAIL_KINDS = (TailCallKind.TAIL, TailCallKind.MUSTTAIL)
 
@@ -102,6 +103,7 @@ def _duplicate(edge: BlockEdge, exit_block: Block) -> None:
     values: list[Value] = [
         edge.operands[operand.value.number].value for operand in block.outs[0].operands
     ]
+    append_block_probes(source, block)
     invalidate_operation(source.terminator())
     build(source, ops.I_Return, (), copy(ret.props(MIOperationProperties)))
     set_edge_destination(edge, exit_block, values)
