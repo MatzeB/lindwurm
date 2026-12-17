@@ -26,11 +26,18 @@ from isel.generic_ops import (
     BuiltinCallProperties,
     CastProperties,
     CompareProperties,
+    GetElementPtrProperties,
     IndicesProperties,
     SelectProperties,
 )
 from isel.rewrite_utils import declare_function
-from llvm_ir.constants import Constant, ConstantExpr, ConstantExprOpcode, PoisonValue
+from llvm_ir.constants import (
+    Constant,
+    ConstantExpr,
+    ConstantExprOpcode,
+    GetElementPtrConstantExpr,
+    PoisonValue,
+)
 from llvm_ir.instructions import FLAG_NSW, FLAG_NUW, Predicate
 from llvm_ir.types import (
     FunctionType,
@@ -521,6 +528,26 @@ def _saturating(
     return _select(block, Predicate.SLT, overflow, zero, bound, result, typ)
 
 
+_CONSTANT_CASTS = {
+    ConstantExprOpcode.INTTOPTR: generic_ops.I_IntToPtr,
+    ConstantExprOpcode.PTRTOINT: generic_ops.I_PtrToInt,
+    ConstantExprOpcode.PTRTOADDR: generic_ops.I_PtrToInt,
+    ConstantExprOpcode.BITCAST: generic_ops.I_BitCast,
+    ConstantExprOpcode.ADDRSPACECAST: generic_ops.I_AddrSpaceCast,
+    ConstantExprOpcode.TRUNC: generic_ops.I_Trunc,
+}
+_CONSTANT_BINARY = {
+    ConstantExprOpcode.ADD: generic_ops.I_Add,
+    ConstantExprOpcode.SUB: generic_ops.I_Sub,
+    ConstantExprOpcode.XOR: generic_ops.I_Xor,
+}
+_CONSTANT_LANES = {
+    ConstantExprOpcode.EXTRACTELEMENT: generic_ops.I_ExtractElement,
+    ConstantExprOpcode.INSERTELEMENT: generic_ops.I_InsertElement,
+    ConstantExprOpcode.SHUFFLEVECTOR: generic_ops.I_ShuffleVector,
+}
+
+
 def expand_constant_expression(value: Operation) -> Value | None:
     """Select scalar constant casts/arithmetic using ordinary instruction rules.
 
@@ -532,41 +559,43 @@ def expand_constant_expression(value: Operation) -> Value | None:
         g.value_type(value.results[0]), VectorType
     ):
         return None
-    casts = {
-        ConstantExprOpcode.INTTOPTR: generic_ops.I_IntToPtr,
-        ConstantExprOpcode.PTRTOINT: generic_ops.I_PtrToInt,
-        ConstantExprOpcode.PTRTOADDR: generic_ops.I_PtrToInt,
-        ConstantExprOpcode.BITCAST: generic_ops.I_BitCast,
-        ConstantExprOpcode.ADDRSPACECAST: generic_ops.I_AddrSpaceCast,
-        ConstantExprOpcode.TRUNC: generic_ops.I_Trunc,
-    }
-    binary = {
-        ConstantExprOpcode.ADD: generic_ops.I_Add,
-        ConstantExprOpcode.SUB: generic_ops.I_Sub,
-        ConstantExprOpcode.XOR: generic_ops.I_Xor,
-    }
-    if constant.opcode not in casts and constant.opcode not in binary:
+    if constant.opcode not in _CONSTANT_CASTS and (
+        constant.opcode not in _CONSTANT_BINARY
+    ):
         return None
-    operands: list[Constant] = []
+    operands: list[Value] = []
     for operand in constant.operands:
         assert isinstance(operand, Constant)
-        operands.append(operand)
+        operands.append(build_constant(function_of(value), operand))
+    return build_constant_operation(value.block, constant, operands)
+
+
+def build_constant_operation(
+    block: Block, constant: ConstantExpr, operands: list[Value]
+) -> Value:
+    """The operation a constant expression stands for, on `operands`."""
     flags = (FLAG_NSW if constant.nsw else 0) | (FLAG_NUW if constant.nuw else 0)
-    if constant.opcode in casts:
-        return build_value(
-            value.block,
-            casts[constant.opcode],
-            g.value_type(value.results[0]),
-            (build_constant(function_of(value), operands[0]),),
-            CastProperties(flags=flags),
+    opcode = constant.opcode
+    properties: MIOperationProperties
+    if isinstance(constant, GetElementPtrConstantExpr):
+        assert constant.source_element_type is not None
+        name = generic_ops.I_GetElementPtr
+        properties = GetElementPtrProperties(
+            source_element_type=constant.source_element_type,
+            inbounds=constant.inbounds,
+            nusw=constant.nusw,
+            nuw=constant.nuw,
         )
-    return build_value(
-        value.block,
-        binary[constant.opcode],
-        g.value_type(value.results[0]),
-        [build_constant(function_of(value), operand) for operand in operands],
-        BinOpProperties(flags=flags),
-    )
+    elif opcode in _CONSTANT_CASTS:
+        name = _CONSTANT_CASTS[opcode]
+        properties = CastProperties(flags=flags)
+    elif opcode in _CONSTANT_BINARY:
+        name = _CONSTANT_BINARY[opcode]
+        properties = BinOpProperties(flags=flags)
+    else:
+        name = _CONSTANT_LANES[opcode]
+        properties = MIOperationProperties()
+    return build_value(block, name, constant.type, operands, properties)
 
 
 def expand_fmuladd(value: Operation) -> Value:

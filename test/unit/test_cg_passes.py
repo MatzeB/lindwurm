@@ -22,6 +22,7 @@ from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from isel.tail_returns import duplicate_returns_for_tail_calls
 from isel.unread_loads import remove_unread_loads
+from isel.vector_constants import expand_vector_constants
 from isel.wide_integers import lower_wide_integers
 from llvm_ir.function import Function
 from llvm_parse.parser import parse
@@ -251,6 +252,7 @@ def test_merged_passes_verify_once(monkeypatch: pytest.MonkeyPatch) -> None:
     cg_function(CGContext(StringIO(), {}, verify_each=False), _function(), 0)
     calls = [
         x86_rewrite_libcalls,
+        expand_vector_constants,
         duplicate_returns_for_tail_calls,
         legalize_boundary_values,
         split_aggregates,
@@ -272,9 +274,7 @@ def test_merged_pass_failure_names_its_passes(
 ) -> None:
     errors = StringIO()
     monkeypatch.setattr("ir.verify.stderr", errors)
-    _replace_pipeline_pass(
-        monkeypatch, "duplicate_returns_for_tail_calls", _break_entry
-    )
+    _replace_pipeline_pass(monkeypatch, "expand_vector_constants", _break_entry)
     with pytest.raises(SystemExit) as error:
         cg_function(CGContext(StringIO(), {}, verify_each=False), _function(), 0)
     assert error.value.code == 1
@@ -293,7 +293,7 @@ def test_verify_each_checks_every_pass(monkeypatch: pytest.MonkeyPatch) -> None:
     assert checked[:3] == [
         f"after {pass_name(llvm2mir)}",
         f"after {pass_name(x86_rewrite_libcalls)}",
-        f"after {pass_name(duplicate_returns_for_tail_calls)}",
+        f"after {pass_name(expand_vector_constants)}",
     ]
     stages = x86_passes.pipeline_stages()
     # One check per stage, where a default run checks those of
@@ -343,6 +343,7 @@ def test_transfer_reuses_pass_hooks_across_functions() -> None:
         x86_strength_reduce,
         llvm2mir,
         x86_rewrite_libcalls,
+        expand_vector_constants,
         duplicate_returns_for_tail_calls,
         legalize_boundary_values,
         split_aggregates,

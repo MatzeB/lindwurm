@@ -113,7 +113,13 @@ from isel.rewrite_utils import (
     replace_call,
     replace_pure,
 )
-from isel.vector_legalize import constant_lane
+from isel.vector_constants import (
+    build_lanes,
+    build_vector_constant,
+    is_number_vector,
+    needs_operations,
+    simplified_constant,
+)
 from isel.wide_integers import (
     expand_i128_bit_intrinsic,
     expand_wide_funnel_shift,
@@ -126,8 +132,6 @@ from llvm_ir.constants import (
     ConstantAggregateZero,
     ConstantArray,
     ConstantDataArray,
-    ConstantExpr,
-    ConstantExprOpcode,
     ConstantFP,
     ConstantInt,
     ConstantPointerNull,
@@ -800,40 +804,22 @@ def _lower_constant(ctx: RewriteContext, operation: Operation) -> bool:
     if replacement is not None:
         replace_pure(operation, replacement)
         return True
-    if isinstance(typ, VectorType) and (
-        (
-            isinstance(typ.element_type, PointerType)
-            and isinstance(constant, (ConstantVector, GetElementPtrConstantExpr))
-        )
-        or (
-            isinstance(constant, ConstantVector)
-            and any(_is_pointer_integer(lane) for lane in constant.operands)
-        )
-    ):
-        # Select symbolic lanes through scalar address lowering. Expand casts
-        # before building insertions so simplification cannot rebuild the
-        # original vector constant from its unchanged constant operands.
-        result = build_undef(function, typ)
-        for index in range(typ.num_elements):
-            element = constant_lane(constant, index)
-            lane = build_constant(function, element)
-            if _is_pointer_integer(element):
-                assert isinstance(lane.owner, Operation)
-                expanded = expand_constant_expression(lane.owner)
-                assert expanded is not None
-                lane = expanded
-            result = build_value(
-                operation.block,
-                ops.I_InsertElement,
-                typ,
-                (
-                    result,
-                    lane,
-                    build_iconst(function, IntegerType(32), index),
-                ),
-                MIOperationProperties(),
-            )
-        replace_pure(operation, result)
+    if isinstance(typ, VectorType):
+        if isinstance(constant, ConstantAggregateZero):
+            return False
+        # Lanes that hold addresses go through scalar address lowering.
+        constant = simplified_constant(constant, layout)
+        if needs_operations(constant):
+            replacement = build_vector_constant(operation.block, constant)
+        elif isinstance(typ.element_type, PointerType) or not is_number_vector(
+            constant, layout
+        ):
+            replacement = build_lanes(operation.block, constant)
+        elif constant is not g.payload(operation.results[0]):
+            replacement = build_constant(function, constant)
+        else:
+            return False
+        replace_pure(operation, replacement)
         return True
     if isinstance(constant, (PtrAddConstantExpr, GetElementPtrConstantExpr)):
         if isinstance(constant, GetElementPtrConstantExpr):
@@ -890,12 +876,6 @@ def _lower_constant(ctx: RewriteContext, operation: Operation) -> bool:
 
 
 R_LOWER_CONSTANT = RewriteRule(_lower_constant, operations=(ops.I_Constant,))
-
-
-def _is_pointer_integer(value: object) -> bool:
-    return (
-        isinstance(value, ConstantExpr) and value.opcode is ConstantExprOpcode.PTRTOINT
-    )
 
 
 def _aggregate_elements(constant: Constant) -> tuple[Constant, ...] | None:

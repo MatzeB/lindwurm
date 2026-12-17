@@ -471,6 +471,40 @@ keep theirs, as the latter take the truncations the former make:
   taken apart into its members first, as `ComputeValueVTs()` does (step 5
   has the details).
 
+### Constants that hold addresses
+
+A lane of a vector constant may be an expression on addresses, and LLVM has
+expressions on whole vectors: casts, `add`, `sub`, `xor`, GEPs, and
+`insertelement`, `extractelement` and `shufflevector`.
+`expand_vector_constants()` (isel/vector_constants.py) runs before
+legalization and leaves three kinds of vector constants:
+
+- A vector of scalar constants. An expression on whole vectors becomes one by
+  taking the same expression of the operands' lanes, so that
+
+      add (<2 x i64> ptrtoint (<2 x ptr> <ptr @a, ptr @b> to <2 x i64>),
+           <2 x i64> <i64 1, i64 2>)
+
+  is `@a + 1` and `@b + 2`, each a single address. Lanes that hold no
+  address are computed.
+- A GEP, whose base and indices the gather expansion matches. Its lanes are
+  taken where it is split or lowered.
+- A bitcast that regroups the bits of lanes with addresses, as an operation.
+  A lane of `bitcast (<2 x i64> <i64 ptrtoint (ptr @a to i64), i64 7> to
+  <4 x i32>)` is half an address, for which there is neither a constant
+  expression nor a relocation. `I_BitCast` of the vector below it is, and the
+  expressions that read it become operations too. Without an address the bits
+  are regrouped here, in the byte order of the data layout.
+
+Legalization therefore meets no bitcast inside a constant, and splits or
+unrolls the operation as any other. Masks with an address in a lane are built
+by insertions here too, as masks are legalized from the operations that make
+them. An address space cast is never computed, as its effect on a number is
+the target's. Constants in aggregates are covered; initializers of globals are
+data and go their own way (`x86/emit_data.py`). After legalization the target
+inserts the lanes that hold addresses into the vector of the others
+(`build_lanes()`; doc/x86_vectors.md).
+
 ### Saturating arithmetic
 
 `isel/vector_saturation.py`, called first in `expand_vector_operations()`,
@@ -677,7 +711,7 @@ code shows in the existing captures and is checked there.
    pieces or lanes, whichever the cut gives the vector. TSVC Searching-dbl
    and -flt (test/x86/vector/vector_variable_index.mi).
 5. **Constants and aggregates** (done). A vector constant expression is
-   taken apart lane by lane (`_constant_lane()`): a cast, `add`, `sub`,
+   taken apart lane by lane (`constant_lane()`): a cast, `add`, `sub`,
    `xor` or GEP of the lanes of its vector operands, a scalar operand
    standing for every lane; pieces of it are constant vectors of those
    lanes. JM/lencod's and football's gathers read the lanes of a GEP of a

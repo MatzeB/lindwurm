@@ -1,0 +1,398 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Vector constants with addresses in their lanes: numbers come from memory
+// and addresses go into their lanes, in front of a loop that reads the vector.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@table = external global [8 x i32]
+@other = external global i32
+declare void @cast_whole(ptr) #0
+declare void @add_whole(ptr) #0
+declare void @narrow_whole(ptr) #0
+declare void @numbers(ptr) #0
+declare void @difference(ptr) #0
+declare void @difference_narrow(ptr) #0
+declare void @regroup(ptr) #0
+declare void @regroup_wide(ptr) #0
+declare void @regroup_below(ptr) #0
+declare void @regroup_numbers(ptr) #0
+declare void @regroup_lane(ptr) #0
+declare void @member(ptr) #0
+declare void @splat_narrow(ptr) #0
+declare void @splat_pointer(ptr) #0
+declare void @in_loop(ptr, i64) #0
+attributes #0 = { "target-cpu"="haswell" }
+}
+g = import generic
+func @cast_whole {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> ptrtoint (<2 x ptr> <ptr @table, ptr @other> to <2 x i64>)"]
+    %2:state = g.store %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// cast_whole:
+// 	.cfi_startproc
+// 	movq	table@GOTPCREL(%rip), %rax
+// 	vmovq	%rax, %xmm0
+// 	movq	other@GOTPCREL(%rip), %rax
+// 	vpinsrq	$1, %rax, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_whole {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> add (<2 x i64> ptrtoint (<2 x ptr> <ptr @table, ptr @other> to <2 x i64>), <2 x i64> <i64 1, i64 -2>)"]
+    %2:state = g.store %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// add_whole:
+// 	.cfi_startproc
+// 	movq	table@GOTPCREL(%rip), %rax
+// 	incq	%rax
+// 	vmovq	%rax, %xmm0
+// 	movq	other@GOTPCREL(%rip), %rax
+// 	subq	$2, %rax
+// 	vpinsrq	$1, %rax, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @narrow_whole {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> ptrtoint (<2 x ptr> <ptr @table, ptr @other> to <2 x i32>)"]
+    %2:state = g.store %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// narrow_whole:
+// 	.cfi_startproc
+// 	movq	table@GOTPCREL(%rip), %rax
+// 	vmovd	%eax, %xmm0
+// 	movq	other@GOTPCREL(%rip), %rax
+// 	vpinsrd	$1, %eax, %xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @numbers {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<<2 x ptr>> = g.constant [constant="<2 x ptr> inttoptr (<2 x i64> add (<2 x i64> <i64 1, i64 2>, <2 x i64> <i64 4, i64 4>) to <2 x ptr>)"]
+    %2:state = g.store %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// numbers:
+// 	.cfi_startproc
+// 	vmovups	.Lconst.numbers.v128.00000000000000060000000000000005(%rip), %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.numbers.v128.00000000000000060000000000000005:
+// 	.quad	5
+// 	.quad	6
+// ```
+func @difference {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 sub (i64 ptrtoint (ptr @table to i64), i64 ptrtoint (ptr @other to i64)), i64 5>"]
+    %2:state = g.store %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// difference:
+// 	.cfi_startproc
+// 	movq	table@GOTPCREL(%rip), %rax
+// 	movq	other@GOTPCREL(%rip), %rcx
+// 	subq	%rcx, %rax
+// 	vmovups	.Lconst.difference.v128.00000000000000050000000000000000(%rip), %xmm0
+// 	vpinsrq	$0, %rax, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.difference.v128.00000000000000050000000000000000:
+// 	.zero	8
+// 	.quad	5
+// ```
+func @difference_narrow {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 trunc (i64 sub (i64 ptrtoint (ptr @table to i64), i64 ptrtoint (ptr @other to i64)) to i32), i32 2, i32 3>"]
+    %2:state = g.store %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// difference_narrow:
+// 	.cfi_startproc
+// 	movq	table@GOTPCREL(%rip), %rax
+// 	movq	other@GOTPCREL(%rip), %rcx
+// 	subq	%rcx, %rax
+// 	vmovups	.Lconst.difference_narrow.v128.00000003000000020000000000000001(%rip), %xmm0
+// 	vpinsrd	$1, %eax, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.difference_narrow.v128.00000003000000020000000000000001:
+// 	.quad	1
+// 	.quad	12884901890
+// ```
+func @regroup {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> bitcast (<2 x i64> <i64 ptrtoint (ptr @table to i64), i64 7> to <4 x i32>)"]
+    %2:state = g.store %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// regroup:
+// 	.cfi_startproc
+// 	vmovups	.Lconst.regroup.v128.00000000000000070000000000000000(%rip), %xmm0
+// 	movq	table@GOTPCREL(%rip), %rax
+// 	vpinsrq	$0, %rax, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.regroup.v128.00000000000000070000000000000000:
+// 	.zero	8
+// 	.quad	7
+// ```
+func @regroup_wide {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> bitcast (<4 x i64> <i64 ptrtoint (ptr @table to i64), i64 7, i64 0, i64 ptrtoint (ptr @other to i64)> to <8 x i32>)"]
+    %2:state = g.store %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// regroup_wide:
+// 	.cfi_startproc
+// 	vmovups	.Lconst.regroup_wide.v256.0000000000000000000000000000000000000000000000070000000000000000(%rip), %ymm0
+// 	movq	table@GOTPCREL(%rip), %rax
+// 	vpinsrq	$0, %rax, %xmm0, %xmm1
+// 	vinserti128	$0, %xmm1, %ymm0, %ymm1
+// 	vextracti128	$1, %ymm0, %xmm0
+// 	movq	other@GOTPCREL(%rip), %rax
+// 	vpinsrq	$1, %rax, %xmm0, %xmm0
+// 	vinserti128	$1, %xmm0, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.regroup_wide.v256.0000000000000000000000000000000000000000000000070000000000000000:
+// 	.zero	8
+// 	.quad	7
+// 	.zero	16
+// ```
+func @regroup_below {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> add (<4 x i32> bitcast (<2 x i64> <i64 ptrtoint (ptr @table to i64), i64 7> to <4 x i32>), <4 x i32> <i32 0, i32 1, i32 0, i32 0>)"]
+    %2:state = g.store %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// regroup_below:
+// 	.cfi_startproc
+// 	vmovups	.Lconst.regroup_below.v128.00000000000000070000000000000000(%rip), %xmm0
+// 	movq	table@GOTPCREL(%rip), %rax
+// 	vpinsrq	$0, %rax, %xmm0, %xmm0
+// 	vpaddd	.Lconst.regroup_below.v128.00000000000000000000000100000000(%rip), %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.regroup_below.v128.00000000000000000000000100000000:
+// 	.quad	4294967296
+// 	.zero	8
+// .section	.rodata
+// .Lconst.regroup_below.v128.00000000000000070000000000000000:
+// 	.zero	8
+// 	.quad	7
+// ```
+func @regroup_numbers {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> bitcast (<2 x i64> <i64 4294967298, i64 -1> to <4 x i32>)"]
+    %2:state = g.store %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// regroup_numbers:
+// 	.cfi_startproc
+// 	vmovups	.Lconst.regroup_numbers.v128.ffffffffffffffff0000000100000002(%rip), %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.regroup_numbers.v128.ffffffffffffffff0000000100000002:
+// 	.quad	4294967298
+// 	.quad	18446744073709551615
+// ```
+func @regroup_lane {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 bitcast (<2 x i32> ptrtoint (<2 x ptr> <ptr @table, ptr @other> to <2 x i32>) to i64), i64 9>"]
+    %2:state = g.store %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// regroup_lane:
+// 	.cfi_startproc
+// 	movq	table@GOTPCREL(%rip), %rax
+// 	vmovd	%eax, %xmm0
+// 	movq	other@GOTPCREL(%rip), %rax
+// 	vpinsrd	$1, %eax, %xmm0, %xmm0
+// 	vmovq	%xmm0, %rax
+// 	vmovups	.Lconst.regroup_lane.v128.00000000000000090000000000000000(%rip), %xmm0
+// 	vpinsrq	$0, %rax, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.regroup_lane.v128.00000000000000090000000000000000:
+// 	.zero	8
+// 	.quad	9
+// ```
+func @member {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<{ i64, <2 x i64> }> = g.constant [constant="{ i64, <2 x i64> } { i64 3, <2 x i64> bitcast (<4 x i32> bitcast (<2 x i64> <i64 ptrtoint (ptr @table to i64), i64 7> to <4 x i32>) to <2 x i64>) }"]
+    %2:state = g.store %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// member:
+// 	.cfi_startproc
+// 	movq	$3, (%rdi)
+// 	vmovups	.Lconst.member.v128.00000000000000070000000000000000(%rip), %xmm0
+// 	movq	table@GOTPCREL(%rip), %rax
+// 	vpinsrq	$0, %rax, %xmm0, %xmm0
+// 	vmovups	%xmm0, 16(%rdi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.member.v128.00000000000000070000000000000000:
+// 	.zero	8
+// 	.quad	7
+// ```
+func @splat_narrow {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 add (i32 ptrtoint (ptr @table to i32), i32 -3), i32 add (i32 ptrtoint (ptr @table to i32), i32 -3), i32 add (i32 ptrtoint (ptr @table to i32), i32 -3), i32 add (i32 ptrtoint (ptr @table to i32), i32 -3), i32 add (i32 ptrtoint (ptr @table to i32), i32 -3), i32 add (i32 ptrtoint (ptr @table to i32), i32 -3), i32 add (i32 ptrtoint (ptr @table to i32), i32 -3), i32 add (i32 ptrtoint (ptr @table to i32), i32 -3)>"]
+    %2:state = g.store %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// splat_narrow:
+// 	.cfi_startproc
+// 	movq	table@GOTPCREL(%rip), %rax
+// 	subl	$3, %eax
+// 	vmovd	%eax, %xmm0
+// 	vpbroadcastd	%xmm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @splat_pointer {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<<4 x ptr>> = g.constant [constant="<4 x ptr> <ptr getelementptr inbounds nuw (i8, ptr @table, i64 16), ptr getelementptr inbounds nuw (i8, ptr @table, i64 16), ptr getelementptr inbounds nuw (i8, ptr @table, i64 16), ptr getelementptr inbounds nuw (i8, ptr @table, i64 16)>"]
+    %2:state = g.store %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// splat_pointer:
+// 	.cfi_startproc
+// 	movq	table@GOTPCREL(%rip), %rax
+// 	addq	$16, %rax
+// 	vmovq	%rax, %xmm0
+// 	vpbroadcastq	%xmm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @in_loop {
+  attributes "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> bitcast (<2 x i64> <i64 ptrtoint (ptr @table to i64), i64 7> to <4 x i32>)"]
+    %2:llvm<i64> = g.iconst [-1]
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [16]
+    g.br
+    > ^loop %0, %p, %n
+  ^loop(%5:state, %lsr.iv1:llvm<ptr>, %lsr.iv:llvm<i64>):
+    %v:llvm<<4 x i32>>, %6:state = g.load %lsr.iv1, %5
+    %a:llvm<<4 x i32>> = g.add %v, %1
+    %7:state = g.store %a, %lsr.iv1, %6
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %2
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %3
+    %scevgep:llvm<ptr> = g.ptr_add %lsr.iv1, %4
+    g.br [probabilities=(0x04000000, 0x7c000000)] %c
+    > ^done %7
+    > ^loop %7, %scevgep, %lsr.iv.next
+  ^done(%8:state):
+    g.return
+    > ^exit %8
+  ^exit(%9:state):
+}
+// ```output
+// in_loop:
+// 	.cfi_startproc
+// 	vmovups	.Lconst.in_loop.v128.00000000000000070000000000000000(%rip), %xmm0
+// 	movq	table@GOTPCREL(%rip), %rax
+// 	vpinsrq	$0, %rax, %xmm0, %xmm0
+// 	.p2align	5
+// .LBB14_1:
+// 	vpaddd	(%rdi), %xmm0, %xmm1
+// 	vmovups	%xmm1, (%rdi)
+// 	addq	$16, %rdi
+// 	decq	%rsi
+// 	jne	.LBB14_1
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.in_loop.v128.00000000000000070000000000000000:
+// 	.zero	8
+// 	.quad	7
+// ```

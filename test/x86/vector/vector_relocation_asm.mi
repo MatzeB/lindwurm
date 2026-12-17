@@ -19,11 +19,14 @@ func @symbol_and_bits {
 // 	.cfi_startproc
 // 	movq	callee@GOTPCREL(%rip), %rax
 // 	movq	%rax, %xmm0
-// 	movl	$42, %eax
-// 	movq	%rax, %xmm1
-// 	shufpd	$0, %xmm1, %xmm0
+// 	movups	.Lconst.symbol_and_bits.v128.000000000000002a0000000000000000(%rip), %xmm1
+// 	shufpd	$2, %xmm1, %xmm0
 // 	retq
 // 	.cfi_endproc
+// .section	.rodata
+// .Lconst.symbol_and_bits.v128.000000000000002a0000000000000000:
+// 	.zero	8
+// 	.quad	42
 // ```
 func @bits_and_symbol {
   ^entry(%0:state):

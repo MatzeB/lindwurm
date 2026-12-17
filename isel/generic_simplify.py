@@ -44,7 +44,13 @@ from ir.ir import TERMINATOR, Block, Operation, OperationName, Value, successor_
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
 from isel.extensions import Extension, constant_extension
 from isel.generic_ext_ops import I_PtrAdd
-from llvm_ir.constants import Constant, ConstantExpr, ConstantInt, ConstantPtrAuth
+from llvm_ir.constants import (
+    Constant,
+    ConstantExpr,
+    ConstantInt,
+    ConstantPtrAuth,
+    ConstantVector,
+)
 from llvm_ir.function import Function
 from llvm_ir.types import ArrayType, IntegerType, PointerType, StructType, VectorType
 from mir.dead_code import remove_dead_code
@@ -469,11 +475,15 @@ def simplify_legalized_mir(
 
 def _selectable_constant(constant: Constant) -> bool:
     """A constant selection takes after lowering, which has expanded
-    constant expressions, aggregates and vectors of pointers by then:
-    none of those."""
+    constant expressions, aggregates, vectors of pointers and vectors with
+    an address in a lane by then: none of those."""
     typ = constant.type
     return not (
         isinstance(constant, (ConstantExpr, ConstantPtrAuth))
+        or (
+            isinstance(constant, ConstantVector)
+            and any(isinstance(lane, ConstantExpr) for lane in constant.operands)
+        )
         or isinstance(typ, (StructType, ArrayType))
         or (isinstance(typ, VectorType) and isinstance(typ.element_type, PointerType))
     )

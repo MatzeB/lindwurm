@@ -1279,7 +1279,7 @@ call; `expand_round`'s vector-legalization caller enforces the same precondition
 
 | Rule, in first-match order | Operation or callee keys | Remaining eligibility |
 |---|---|---|
-| `_lower_constant` | `I_Constant` | constant expressions, pointer vectors and structs |
+| `_lower_constant` | `I_Constant` | constant expressions, structs, and vectors of pointers or with an address in a lane |
 | `expand_round` | `llvm.round.` | SSE4.1, scalar/vector float or double, one correctly typed argument, no bundles |
 | `R_FORM_FMA` | `llvm.fma.`, scalar and vector `llvm.fmuladd` | FMA3, float or double lanes, matching prototype and no bundles |
 | `R_FOLD_FMA_NEGATIONS` | `I_FMA` | absorb eligible negations into the product and addend signs |

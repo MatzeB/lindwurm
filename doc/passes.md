@@ -138,7 +138,7 @@ name blocks, and the assembly with it. A merged pass therefore runs its
 passes one after the other, unchanged, and verifies once, after the last.
 The x86 call-preparation stages each use `isel.rewrite.rewrite_calls` to
 collect calls and dispatch registered callbacks. `x86_rewrite_libcalls`
-lowers `fp128` (isel/quad.py), then runs scalar libcalls and memcmp; `duplicate_returns_for_tail_calls` follows it, then
+lowers `fp128` (isel/quad.py), then runs scalar libcalls and memcmp; `expand_vector_constants` and `duplicate_returns_for_tail_calls` follow it, then
 `legalize_boundary_values` (x86/isel/boundary_values.py) and
 `split_aggregates` (isel/aggregates.py), which need neither;
 `x86_rewrite_memory_calls` then expands memory intrinsics and masked accesses.
@@ -188,7 +188,7 @@ share of compile time: an option for debugging, which
 `LLPARSE_VERIFY_EACH=1 scripts/test.sh` gives every `.mi` and `.t` test,
 and `-c llpc@--verify-each` of `scripts/bench.py` a benchmark compile.
 
-The merged passes are `x86_rewrite_libcalls`,
+The merged passes are `x86_rewrite_libcalls`, `expand_vector_constants`,
 `duplicate_returns_for_tail_calls`, `legalize_boundary_values`,
 `split_aggregates` and `x86_rewrite_memory_calls`, `remove_unread_loads` with `cse_constants`, the
 generic lowering (`lower_x86_mir` to `split_x86_conditions`), the ABI and
@@ -252,6 +252,7 @@ removed, and by the checks in the last column.
 | `x86_strength_reduce` (LLVM IR) | LLVM GEPs in loops | loop addresses as byte offsets | runs before the transfer |
 | `llvm2mir` | an LLVM function | unscheduled generic MIR with state and never-taken exits for infinite loops, simplified once in reverse postorder (`simplify_transferred()`); GEPs, constant expressions, memory intrinsics and `<N x i1>` masks still there | every reachable block reaches an end (doc/infinite_loops.md) |
 | `x86_rewrite_libcalls` | generic MIR from the transfer | no `fp128` values; scalar libcalls and memcmp rewritten; remaining cold libcalls retained | registry callbacks check eligibility and plan before mutation |
+| `expand_vector_constants` | generic MIR | vector constants as vectors of scalar constants or GEPs, regrouping bitcasts of addresses as operations (doc/vector_legalization.md, "Constants that hold addresses") | runs before vector legalization, which splits both |
 | `duplicate_returns_for_tail_calls` | cold sqrt calls and intact tail memory/masked calls | a `tail` call in its returning block, before its expansion | order between the two rewrite stages |
 | `legalize_boundary_values` | a tail call's result still returned as it is | arguments and results, of the function and of its calls, of the types they cross in: registers' vectors, scalars, and pieces of a result in memory, as structs of them (doc/x86_isel.md, "Calls") | runs before `split_aggregates`, which connects the conversions to the members |
 | `split_aggregates` | a returned phi of call results still whole, for the duplication of returns | no load, store, select, freeze or phi of a struct or array, but phis of what a terminator returns; members taken from where they come from | runs before vector legalization, which splits vectors that were members |

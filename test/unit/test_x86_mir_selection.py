@@ -550,8 +550,8 @@ def test_constant_rules_receive_native_operations(
 @pytest.mark.parametrize(
     "text",
     [
-        "define void @f(ptr %out) { "
-        "store <2 x ptr> <ptr null, ptr null>, ptr %out ret void }",
+        "@a = external global i8 define void @f(ptr %out) { "
+        "store <2 x ptr> <ptr @a, ptr null>, ptr %out ret void }",
         "define {ptr, i32} @f() { ret {ptr, i32} zeroinitializer }",
     ],
 )
