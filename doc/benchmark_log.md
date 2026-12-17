@@ -85,6 +85,7 @@ jemalloc) with PGO+ThinLTO, same two commits:
 |---|---:|---:|---:|---:|---:|---:|
 | znver5 | -0.25% | -0.05% | 444 | 198 | 6 | -779 |
 | haswell, tuned for znver4 | -0.25% | -0.05% | 444 | 197 | 5 | -772 |
+| skylake-avx512 | -0.24% | -0.05% | 444 | 198 | 6 | -781 |
 
 403.gcc reads 16-bit codes out of 32-bit words. No other workload moves by
 its code: jemalloc's kernels shift by up to 1.5% with timed freeing and
