@@ -631,6 +631,8 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             self.scan(before, Opcode::GetElementPtr, base, offset)?
         };
         let result = if let Some(value) = scanned {
+            // It stands right before `before`, maybe inside the loops `at` was hoisted out of.
+            at = before;
             value
         } else {
             self.emit(

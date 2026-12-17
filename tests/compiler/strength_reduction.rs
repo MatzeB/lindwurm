@@ -144,3 +144,42 @@ exit:
         "{reduced}"
     );
 }
+
+/// The inner loop's start, `%p + 4 + %base`, finds `%next` right before it and reuses it. The
+/// operands of `%next` would let a new sum stand in front of the outer loop, where `%next` is not
+/// available.
+#[test]
+fn a_reused_offset_stays_in_the_outer_loop() {
+    let input = "target triple = \"x86_64-unknown-linux-gnu\"
+define void @f(ptr %p, ptr %q, i1 %c) {
+entry:
+  br label %outer
+outer:
+  %base = load i64, ptr %q
+  %next = getelementptr i8, ptr %p, i64 4
+  br label %inner
+inner:
+  %i = phi i64 [ 0, %outer ], [ %i.next, %inner ]
+  %offset = add i64 %i, %base
+  %addr = getelementptr i8, ptr %next, i64 %offset
+  store i32 1, ptr %addr
+  %i.next = add i64 %i, 1
+  br i1 %c, label %outer, label %inner
+}
+";
+    assert_eq!(
+        code(input),
+        [
+            ".LBB0_1:",
+            "movq (%rsi), %rax",
+            "leaq (%rdi,%rax), %rax",
+            "addq $4, %rax",
+            ".LBB0_2:",
+            "movl $1, (%rax)",
+            "incq %rax",
+            "testb $1, %dl",
+            "je .LBB0_2",
+            "jmp .LBB0_1",
+        ]
+    );
+}
