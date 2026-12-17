@@ -1666,6 +1666,17 @@ impl LoopRegion {
         self.blocks().iter().copied()
     }
 
+    pub fn occurrences<'a>(&self, sites: &'a [usize]) -> &'a [usize] {
+        let start = sites.partition_point(|&pos| pos < self.range.start);
+        let rest = &sites[start..];
+        &rest[..rest.partition_point(|&pos| pos < self.range.end)]
+    }
+
+    pub fn block_at(&self, index: usize) -> BlockId {
+        debug_assert!(self.range.contains(&index));
+        self.order.blocks[index]
+    }
+
     pub fn has_occurrence(&self, sites: &[usize]) -> bool {
         let start = sites.partition_point(|&pos| pos < self.range.start);
         sites.get(start).is_some_and(|&pos| pos < self.range.end)

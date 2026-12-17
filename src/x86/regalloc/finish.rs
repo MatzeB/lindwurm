@@ -1202,6 +1202,17 @@ pub fn simplify_boundary_parameters(env: &mut Env) {
 /// use.
 pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
     let flow = env.ctx.flow.clone().expect("lookahead");
+    let root = flow.loops.root;
+    let demoted: HashSet<_> = env.ctx.demoted_arguments.iter().copied().collect();
+    let spilled: HashSet<_> = env
+        .ctx
+        .spill_infos
+        .keys()
+        .filter(|value| !demoted.contains(value))
+        .collect();
+    if env.ctx.loop_members.len() == 1 || spilled.is_empty() {
+        return;
+    }
     let mut reads: HashMap<BlockId, HashSet<ValueId>> = HashMap::default();
     for &block in env.ctx.entry_states.keys().collect::<Vec<_>>() {
         let (cx, ctx) = (&*env.cx, &env.ctx);
@@ -1227,6 +1238,26 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
             }
         }
         reads.insert(block, set);
+    }
+    // The register sites include all initial obligations. An outer loop can
+    // drop one before an inner loop sees it, so forget checks the live states.
+    let mut read_sites: HashMap<ValueId, Vec<usize>> = HashMap::default();
+    let mut register_sites: HashMap<ValueId, Vec<usize>> = HashMap::default();
+    for (index, block) in env.ctx.loop_members[&root].iter().enumerate() {
+        if flow.loops.node_to_loop[&block] == root {
+            continue;
+        }
+        for &value in reads[&block].intersection(&spilled) {
+            read_sites.entry(value).or_default().push(index);
+        }
+        let entry = &env.ctx.entry_states[&block].register;
+        let exit = &env.ctx.exit_states[&block].register;
+        let exiting = exit.keys().filter(|value| !entry.contains_key(value));
+        for value in entry.keys().chain(exiting) {
+            if spilled.contains(&value) {
+                register_sites.entry(value).or_default().push(index);
+            }
+        }
     }
     let mut propagated: Vec<(BlockId, ValueId)> = Vec::new();
     // The unresolved predecessors (by edge) of the joins with a register to drop. An absent value,
@@ -1268,8 +1299,9 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
         entered || exited
     }
 
-    let mut pending = vec![flow.loops.root];
-    let demoted: HashSet<ValueId> = env.ctx.demoted_arguments.iter().copied().collect();
+    // Slot creation order decides the order in which we forget registers.
+    let infos: Vec<_> = env.ctx.spill_infos.keys().collect();
+    let mut pending = vec![root];
     while let Some(loop_id) = pending.pop() {
         pending.extend(
             flow.loops.loops[loop_id.0]
@@ -1283,42 +1315,21 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
         if flow.loops.loops[loop_id.0].depth == 0 {
             continue;
         }
-        // In loop tree order: the entry weight is summed and the restores are made in it.
-        let member_set = env.ctx.loop_members[&loop_id].clone();
-        let members = member_set.blocks();
-        let mut used: HashSet<ValueId> = HashSet::default();
-        for block in members {
-            used.extend(reads[block].iter().copied());
-        }
-        let entry_weight = py_sum(members.iter().flat_map(|&member| {
-            let (cx, ctx, member_set) = (&*env.cx, &env.ctx, &member_set);
-            cx.block(member)
-                .incoming()
-                .iter()
-                .filter(move |&&edge| !member_set.contains(&cx.edge(edge).source))
-                .map(move |&edge| edge_weight(cx, ctx, edge))
-        }));
-        let mut register_blocks: HashMap<ValueId, Vec<BlockId>> = HashMap::default();
-        for &block in members {
-            let entry = &env.ctx.entry_states[&block].register;
-            let exit = &env.ctx.exit_states[&block].register;
-            let exiting = exit.keys().filter(|value| !entry.contains_key(value));
-            for value in entry.keys().chain(exiting) {
-                register_blocks.entry(value).or_default().push(block);
-            }
-        }
-        // Visit only actual register obligations. Other blocks cannot change for a value, and may
-        // pass thousands of unrelated spill slots.
-        let infos: Vec<ValueId> = env.ctx.spill_infos.keys().collect();
-        // (The dict order of `spill_infos` is that of creation: keep it.)
-        let infos = ordered_spill_values(&env.ctx, infos);
-        for value in infos {
-            let Some(retaining) = register_blocks.get(&value) else {
+        let region = env.ctx.loop_members[&loop_id].clone();
+        let members = region.blocks();
+        let mut entry_weight = None;
+        for &value in &infos {
+            let Some(sites) = register_sites.get(&value) else {
                 continue;
             };
-            if used.contains(&value)
-                || demoted.contains(&value)
-                || member_set.contains(&value_block(env.cx, value))
+            if region.contains(&value_block(env.cx, value)) {
+                continue;
+            }
+            let retaining = region.occurrences(sites);
+            if retaining.is_empty()
+                || read_sites
+                    .get(&value)
+                    .is_some_and(|sites| region.has_occurrence(sites))
             {
                 continue;
             }
@@ -1334,29 +1345,40 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
                 .get(&value)
                 .map(|p| {
                     p.iter()
-                        .filter(|p| member_set.contains(&p.block))
+                        .filter(|p| region.contains(&p.block))
                         .cloned()
                         .collect()
                 })
                 .unwrap_or_default();
-            if !points.is_empty()
-                && py_sum(points.iter().map(|p| weight(&env.ctx, p.block))) < entry_weight
-            {
-                // Evicted only on paths rarer than the loop's entry: the store there and the
-                // restore on the way back to the header cost less than a store on every entry and
-                // a reload after the loop.
-                continue;
+            if !points.is_empty() {
+                let entry = entry_weight.get_or_insert_with(|| {
+                    let (cx, ctx, region) = (&*env.cx, &env.ctx, &region);
+                    py_sum(members.iter().flat_map(|&member| {
+                        cx.block(member)
+                            .incoming()
+                            .iter()
+                            .filter(move |&&edge| !region.contains(&cx.edge(edge).source))
+                            .map(move |&edge| edge_weight(cx, ctx, edge))
+                    }))
+                });
+                if py_sum(points.iter().map(|p| weight(&env.ctx, p.block))) < *entry {
+                    // Evicted only on paths rarer than the loop's entry.
+                    continue;
+                }
             }
-            if members.iter().all(|b| {
-                env.ctx.entry_states[b].register.contains_key(&value)
-                    && env.ctx.exit_states[b].register.contains_key(&value)
-            }) {
+            if retaining.len() == members.len()
+                && members.iter().all(|b| {
+                    env.ctx.entry_states[b].register.contains_key(&value)
+                        && env.ctx.exit_states[b].register.contains_key(&value)
+                })
+            {
                 // Nothing in this loop took its register, so there is nothing to restore on the
                 // back edges, and forgetting it would only add a reload after the loop.
                 continue;
             }
             let mut changed = false;
-            for &block in retaining {
+            for &index in retaining {
+                let block = region.block_at(index);
                 changed |= forget(env, &mut propagated, &mut blocked, block, value);
             }
             if changed {
@@ -1423,13 +1445,6 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
         }
         forget(env, &mut propagated, &mut blocked, block, value);
     }
-}
-
-fn ordered_spill_values(ctx: &RegAllocContext, values: Vec<ValueId>) -> Vec<ValueId> {
-    // `spill_infos` is an ordered map: Python's dict iterates in creation order, which is the
-    // order the values got a slot, and that decides which loop value is forgotten first.
-    let _ = ctx;
-    values
 }
 
 /// Whether another edge out of `edge.source` leads to a block that does not expect `value` in a
