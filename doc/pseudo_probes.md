@@ -50,8 +50,11 @@ block's probes stand at its start and a call's directly before the call,
 since llvm-profgen finds the call by its address.
 
 The descriptors go to `.pseudo_probe_desc`, with function sections one
-section per function, in a COMDAT group named after it, so that the linker
-keeps one of each.
+section per function, in a COMDAT group named after it and its checksum, so
+that the linker keeps one of each. The checksum is in the name since LLVM 23:
+an inline function can have different control flow in two objects, by its
+macros for example, and both descriptors are needed then. An object of an
+older LLVM has the name alone, which at worst keeps a descriptor twice.
 
 ## Probes are data
 
@@ -148,8 +151,6 @@ twice to know what the sampling alone makes of it.
 ## Limits
 
 - ELF only, like the rest of the emission.
-- The descriptor's group is the function's name. Newer LLVM versions append
-  a hash of the checksum to it.
 
 ## Tests
 

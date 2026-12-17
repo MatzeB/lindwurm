@@ -1053,8 +1053,9 @@ def _emit_ifunc(
 def probe_descriptors(module: Module, sections: ELFSections | None) -> list[str]:
     """llc's `emitPseudoProbeDescMetadata()`: the GUID, the hash of the
     control flow the probes were placed in, and the name of each function in
-    `!llvm.pseudo_probe_desc`. With function sections each is in a group of
-    its own, of which the linker keeps one."""
+    `!llvm.pseudo_probe_desc`. With function sections each is in a group named
+    after the function and, as since LLVM 23, the hash: the linker keeps one
+    of equal descriptors, and all of those that differ."""
     separate = sections is not None and sections.options.functions
     lines = []
     section = None
@@ -1068,7 +1069,8 @@ def probe_descriptors(module: Module, sections: ELFSections | None) -> list[str]
             group = '"",@progbits'
             if separate:
                 symbol = name.value.decode("utf-8", "surrogateescape")
-                signature = _quoted(f".pseudo_probe_desc_{symbol}")
+                checksum = _metadata_integer(control_flow_hash) & (1 << 64) - 1
+                signature = _quoted(f".pseudo_probe_desc_{symbol}.{checksum:x}")
                 group = f'"G",@progbits,{signature},comdat'
             if group != section:
                 section = group

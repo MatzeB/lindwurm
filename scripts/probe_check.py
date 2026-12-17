@@ -13,8 +13,9 @@
    be lost wherever blocks go away, in either compiler; `-v` names those
    that only one of them has.
 
-Options behind `--` go to `cg_test.py`. The exit status is 1 if an input
-fails to compile or check 1 or the descriptors differ.
+Options behind `--` go to `cg_test.py`, and `-function-sections` to llc too.
+The exit status is 1 if an input fails to compile or check 1 or the
+descriptors differ.
 """
 
 from __future__ import annotations
@@ -129,7 +130,9 @@ def check(path: Path, llvm_bin: Path | None, options: list[str]) -> Outcome:
     assert all(probe.split()[2] != "0" for probe in plain_probes)
     if llvm_bin is None:
         return outcome
-    theirs, failure = _run([str(llvm_bin / "llc"), *_LLC_OPTIONS, str(path), "-o", "-"])
+    shared = [option for option in options if option == "-function-sections"]
+    llc = [str(llvm_bin / "llc"), *_LLC_OPTIONS, *shared]
+    theirs, failure = _run([*llc, str(path), "-o", "-"])
     if failure:
         outcome.failure = f"llc failed: {failure}"
         return outcome
