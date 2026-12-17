@@ -296,7 +296,7 @@ impl Selector<'_> {
         if compare_type == LlvmType::Float && !single {
             // The float comparison defines only 32 mask bits. Duplicate them before a double
             // blend (or bitwise fallback) reads all low 64 bits.
-            mask = self.vector_unary(block, PSHUFDri, "src1", mask, Some(0))?;
+            mask = self.vector_unary(block, PSHUFDri, mask, Some(0))?;
         }
         // A double mask already defines all bits a float selection reads.
         // Positive zero is all zero bits; negative zero must take the full path.

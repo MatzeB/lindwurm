@@ -446,7 +446,7 @@ impl Selector<'_> {
                     self.build(MachineBuilder::new(NEG32r, block).reg("src1", Input::Now(bit)))?;
                 let mask = negation.result("dst");
                 let mask = self.register_move(block, MOVDI2PDIrr, mask)?;
-                let mask = self.vector_unary(block, PSHUFDri, "src1", mask, Some(0))?;
+                let mask = self.vector_unary(block, PSHUFDri, mask, Some(0))?;
                 let yes = self.vector_binary(block, ANDPSrr, mask, inputs[1])?;
                 let no = self.vector_binary(block, ANDNPSrr, mask, inputs[2])?;
                 return Ok(Some(Selected::Value(

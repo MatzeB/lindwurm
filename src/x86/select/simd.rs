@@ -614,13 +614,7 @@ impl Selector<'_> {
                             .reg("src1", a);
                         return Ok(self.build(builder)?.result("dst"));
                     }
-                    return self.vector_unary(
-                        block,
-                        immediate_form(op),
-                        "src1",
-                        a,
-                        Some(immediate),
-                    );
+                    return self.vector_unary(block, immediate_form(op), a, Some(immediate));
                 }
                 let moved = self.register_move(block, MOVDI2PDIrr, count)?;
                 if evex_shift(op) {

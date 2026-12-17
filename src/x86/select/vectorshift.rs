@@ -366,24 +366,22 @@ impl Selector<'_> {
                 return Ok(Selected::Value(self.vector_unary(
                     block,
                     VPSRAQZ128ri,
-                    "src1",
                     source,
                     Some(count),
                 )?));
             }
             if count == 63 {
                 // The sign in every bit: that of the high dwords, as LLVM has it.
-                let high = self.vector_unary(block, PSHUFDri, "src1", source, Some(0xF5))?;
+                let high = self.vector_unary(block, PSHUFDri, source, Some(0xF5))?;
                 return Ok(Selected::Value(self.vector_unary(
                     block,
                     PSRADri,
-                    "src1",
                     high,
                     Some(31),
                 )?));
             }
             // No psraq: shift logically, then move the sign down with (x ^ m) - m.
-            let logical = self.vector_unary(block, PSRLQri, "src1", source, Some(count))?;
+            let logical = self.vector_unary(block, PSRLQri, source, Some(count))?;
             let lane = 1u128 << (63 - count);
             let sign = self.bits128(lane | lane << 64)?;
             let flipped = self.vector_binary(block, XORPSrr, logical, sign)?;
@@ -406,7 +404,6 @@ impl Selector<'_> {
         Ok(Selected::Value(self.vector_unary(
             block,
             opcode,
-            "src1",
             source,
             Some(count.min(i128::from(width))),
         )?))
@@ -502,14 +499,8 @@ impl Selector<'_> {
         } else {
             PSRLQri
         };
-        let low = self.vector_unary(block, opcode, "src1", source, Some(amounts[0]))?;
-        let high = self.vector_unary(
-            block,
-            opcode,
-            "src1",
-            source,
-            Some(*amounts.get(1).unwrap_or(&0)),
-        )?;
+        let low = self.vector_unary(block, opcode, source, Some(amounts[0]))?;
+        let high = self.vector_unary(block, opcode, source, Some(*amounts.get(1).unwrap_or(&0)))?;
         Ok(Selected::Value(
             self.vector_binary_imm(block, SHUFPDrri, low, high, 2)?,
         ))
@@ -645,10 +636,8 @@ impl Selector<'_> {
                         .fold(0u128, |bits, i| bits | group << i);
                     let mask_value = self.bits128(mask)?;
                     let lo = self.vector_binary(block, PANDrr, source, mask_value)?;
-                    let lo =
-                        self.vector_unary(block, PSLLQri, "src1", lo, Some(i128::from(shift)))?;
-                    let hi =
-                        self.vector_unary(block, PSRLQri, "src1", source, Some(i128::from(shift)))?;
+                    let lo = self.vector_unary(block, PSLLQri, lo, Some(i128::from(shift)))?;
+                    let hi = self.vector_unary(block, PSRLQri, source, Some(i128::from(shift)))?;
                     let mask_value = self.bits128(mask)?;
                     let hi = self.vector_binary(block, PANDrr, hi, mask_value)?;
                     source = self.vector_binary(block, PORrr, lo, hi)?;
@@ -692,7 +681,7 @@ impl Selector<'_> {
         }
         let mask = self.splat_bytes(0x0F)?;
         let lo = self.vector_binary(block, PANDrr, source, mask)?;
-        let hi = self.vector_unary(block, PSRLWri, "src1", source, Some(4))?;
+        let hi = self.vector_unary(block, PSRLWri, source, Some(4))?;
         let hi = self.vector_binary(block, PANDrr, hi, mask)?;
         let table = [0u8, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15];
         let low_table = self.bits128(u128::from_le_bytes(table))?;
@@ -747,7 +736,6 @@ impl Selector<'_> {
                 return Ok(Some(self.vector_unary(
                     block,
                     opcode,
-                    "src1",
                     first,
                     Some(amount),
                 )?));
@@ -776,8 +764,8 @@ impl Selector<'_> {
         } else {
             (i128::from(width) - amount, amount)
         };
-        let low = self.vector_unary(block, right, "src1", second, Some(right_count))?;
-        let high = self.vector_unary(block, left, "src1", first, Some(left_count))?;
+        let low = self.vector_unary(block, right, second, Some(right_count))?;
+        let high = self.vector_unary(block, left, first, Some(left_count))?;
         Ok(Some(self.vector_binary(block, PORrr, high, low)?))
     }
 
@@ -796,25 +784,25 @@ impl Selector<'_> {
             }
             let table = self.bits128(u128::from_le_bytes(table_bytes))?;
             let lo = self.vector_binary(block, PANDrr, source, mask)?;
-            let hi = self.vector_unary(block, PSRLWri, "src1", source, Some(4))?;
+            let hi = self.vector_unary(block, PSRLWri, source, Some(4))?;
             let hi = self.vector_binary(block, PANDrr, hi, mask)?;
             let lo = self.vector_binary(block, PSHUFBrr, table, lo)?;
             let hi = self.vector_binary(block, PSHUFBrr, table, hi)?;
             return self.vector_binary(block, PADDBrr, lo, hi);
         }
         // x - ((x >> 1) & 0x55): the count of each pair of bits.
-        let pairs = self.vector_unary(block, PSRLWri, "src1", source, Some(1))?;
+        let pairs = self.vector_unary(block, PSRLWri, source, Some(1))?;
         let m55 = self.splat_bytes(0x55)?;
         let pairs = self.vector_binary(block, PANDrr, pairs, m55)?;
         let value = self.vector_binary(block, PSUBBrr, source, pairs)?;
         // (x & 0x33) + ((x >> 2) & 0x33): of each nibble.
         let mask = self.splat_bytes(0x33)?;
         let low = self.vector_binary(block, PANDrr, value, mask)?;
-        let high = self.vector_unary(block, PSRLWri, "src1", value, Some(2))?;
+        let high = self.vector_unary(block, PSRLWri, value, Some(2))?;
         let high = self.vector_binary(block, PANDrr, high, mask)?;
         let value = self.vector_binary(block, PADDBrr, low, high)?;
         // (x + (x >> 4)) & 0x0F: of each byte.
-        let high = self.vector_unary(block, PSRLWri, "src1", value, Some(4))?;
+        let high = self.vector_unary(block, PSRLWri, value, Some(4))?;
         let value = self.vector_binary(block, PADDBrr, value, high)?;
         let m0f = self.splat_bytes(0x0F)?;
         self.vector_binary(block, PANDrr, value, m0f)
@@ -831,9 +819,9 @@ impl Selector<'_> {
             return Ok(counts);
         }
         if width == 16 {
-            let shifted = self.vector_unary(block, PSLLWri, "src1", counts, Some(8))?;
+            let shifted = self.vector_unary(block, PSLLWri, counts, Some(8))?;
             let sums = self.vector_binary(block, PADDBrr, shifted, counts)?;
-            return self.vector_unary(block, PSRLWri, "src1", sums, Some(8));
+            return self.vector_unary(block, PSRLWri, sums, Some(8));
         }
         let zero = self.bits128(0)?;
         if width == 64 {
@@ -857,7 +845,7 @@ impl Selector<'_> {
             4, 3, 2, 2, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0,
         ]))?;
         let zero = self.bits128(0)?;
-        let high = self.vector_unary(block, PSRLWri, "src1", source, Some(4))?;
+        let high = self.vector_unary(block, PSRLWri, source, Some(4))?;
         let m0f = self.splat_bytes(0x0F)?;
         let high = self.vector_binary(block, PANDrr, high, m0f)?;
         let low = self.vector_binary(block, PSHUFBrr, table, source)?;
@@ -878,10 +866,9 @@ impl Selector<'_> {
                 32 => PSRLDri,
                 _ => PSRLQri,
             };
-            let upper_zero =
-                self.vector_unary(block, shift, "src1", upper_zero, Some(i128::from(half)))?;
+            let upper_zero = self.vector_unary(block, shift, upper_zero, Some(i128::from(half)))?;
             let lower = self.vector_binary(block, PANDrr, upper_zero, result)?;
-            let upper = self.vector_unary(block, shift, "src1", result, Some(i128::from(half)))?;
+            let upper = self.vector_unary(block, shift, result, Some(i128::from(half)))?;
             let add = match 2 * half {
                 16 => PADDWrr,
                 32 => PADDDrr,
@@ -906,10 +893,10 @@ impl Selector<'_> {
                 32 => PSRLDri,
                 _ => PSRLQri,
             };
-            return self.vector_unary(block, opcode, "src1", value, Some(i128::from(amount)));
+            return self.vector_unary(block, opcode, value, Some(i128::from(amount)));
         }
         // No byte shift: shift words and clear what came from the byte above.
-        let shifted = self.vector_unary(block, PSRLWri, "src1", value, Some(i128::from(amount)))?;
+        let shifted = self.vector_unary(block, PSRLWri, value, Some(i128::from(amount)))?;
         let mask = self.splat_bytes(0xFFu8 >> amount)?;
         self.vector_binary(block, PANDrr, shifted, mask)
     }
@@ -1105,7 +1092,7 @@ impl Selector<'_> {
             0 => Ok(x),
             // An add runs on more ports than a shift.
             1 => self.vector_binary(block, PADDDrr, x, x),
-            _ => self.vector_unary(block, PSLLDri, "src1", x, Some(i128::from(count))),
+            _ => self.vector_unary(block, PSLLDri, x, Some(i128::from(count))),
         }
     }
 
@@ -1159,7 +1146,6 @@ impl Selector<'_> {
                 return Ok(Selected::Value(self.vector_unary(
                     block,
                     PSLLQri,
-                    "src1",
                     a,
                     Some(i128::from(f.ilog2())),
                 )?));
@@ -1200,9 +1186,9 @@ impl Selector<'_> {
         if small.is_some() {
             // No high half: the low product and one cross product.
             let even = self.vector_binary(block, PMULUDQrr, a, b)?;
-            let high_a = self.vector_unary(block, PSRLQri, "src1", a, Some(32))?;
+            let high_a = self.vector_unary(block, PSRLQri, a, Some(32))?;
             let cross = self.vector_binary(block, PMULUDQrr, high_a, b)?;
-            let cross = self.vector_unary(block, PSLLQri, "src1", cross, Some(32))?;
+            let cross = self.vector_unary(block, PSLLQri, cross, Some(32))?;
             return Ok(Selected::Value(
                 self.vector_binary(block, PADDQrr, even, cross)?,
             ));
@@ -1210,12 +1196,12 @@ impl Selector<'_> {
         // (a0 + a1*2^32)(b0 + b1*2^32) modulo 2^64 needs the low product plus both cross
         // products; the high-high term disappears.
         let even = self.vector_binary(block, PMULUDQrr, a, b)?;
-        let high_a = self.vector_unary(block, PSRLQri, "src1", a, Some(32))?;
-        let high_b = self.vector_unary(block, PSRLQri, "src1", b, Some(32))?;
+        let high_a = self.vector_unary(block, PSRLQri, a, Some(32))?;
+        let high_b = self.vector_unary(block, PSRLQri, b, Some(32))?;
         let ab = self.vector_binary(block, PMULUDQrr, a, high_b)?;
         let ba = self.vector_binary(block, PMULUDQrr, high_a, b)?;
         let cross = self.vector_binary(block, PADDQrr, ab, ba)?;
-        let cross = self.vector_unary(block, PSLLQri, "src1", cross, Some(32))?;
+        let cross = self.vector_unary(block, PSLLQri, cross, Some(32))?;
         Ok(Selected::Value(
             self.vector_binary(block, PADDQrr, even, cross)?,
         ))

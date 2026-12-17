@@ -260,3 +260,29 @@ unwind:
         .to_text();
     assert!(assembly.contains("movups\t%xmm0, (%rsp)"), "{assembly}");
 }
+
+/// The register operand is named by the selected XMM, YMM or ZMM form.
+#[test]
+fn packed_abs_uses_the_source_of_the_selected_form() {
+    for (width, register) in [(128, "xmm0"), (256, "ymm0"), (512, "zmm0")] {
+        for (bits, suffix) in [(8, "b"), (16, "w"), (32, "d"), (64, "q")] {
+            let lanes = width / bits;
+            let ty = format!("<{lanes} x i{bits}>");
+            let name = format!("llvm.abs.v{lanes}i{bits}");
+            let input = format!(
+                r#"target triple = "x86_64-unknown-linux-gnu"
+declare {ty} @{name}({ty}, i1)
+define {ty} @f({ty} %a) "target-cpu"="skylake-avx512" "min-legal-vector-width"="{width}" {{
+  %r = call {ty} @{name}({ty} %a, i1 false)
+  ret {ty} %r
+}}
+"#
+            );
+            let assembly = driver::compile_llvm(input, &Options::default())
+                .unwrap()
+                .to_text();
+            let expected = format!("vpabs{suffix}\t%{register}, %{register}");
+            assert!(assembly.contains(&expected), "{name}: {assembly}");
+        }
+    }
+}

@@ -94,9 +94,7 @@ impl Selector<'_> {
                 (64, 32) => VPMOVQDZrr,
                 _ => return Err("Unsupported truncation of a 512-bit vector".into()),
             };
-            return Ok(Selected::Value(
-                self.vector_unary(block, opcode, "src", a, None)?,
-            ));
+            return Ok(Selected::Value(self.vector_unary(block, opcode, a, None)?));
         }
         let subvector = zmm_subvector(self.cx, instruction);
         if subvector.is_none()
@@ -395,7 +393,7 @@ impl Selector<'_> {
         if let Some(clamped) = self.signed_pack_source(instruction)
             && clamped != source
         {
-            return self.vector_unary(block, VPMOVSDWZrr, "src", clamped, None);
+            return self.vector_unary(block, VPMOVSDWZrr, clamped, None);
         }
         let opcode = match (width, target_width) {
             (16, 8) => VPMOVWBZrr,
@@ -406,7 +404,7 @@ impl Selector<'_> {
             (64, 32) => VPMOVQDZrr,
             _ => return Err("Unsupported truncation of a 512-bit vector".into()),
         };
-        self.vector_unary(block, opcode, "src", source, None)
+        self.vector_unary(block, opcode, source, None)
     }
 }
 

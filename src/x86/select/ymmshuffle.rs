@@ -192,7 +192,7 @@ impl Selector<'_> {
             let outer = (self.ymm, self.zmm);
             (self.ymm, self.zmm) = (false, false);
             let moved = if width == 32 {
-                self.vector_unary(block, PSHUFDri, "src1", low, Some(lane as i128 * 0x55))
+                self.vector_unary(block, PSHUFDri, low, Some(lane as i128 * 0x55))
             } else {
                 self.shift_bytes(block, low, lane as u32 * width / 8, false)
             };

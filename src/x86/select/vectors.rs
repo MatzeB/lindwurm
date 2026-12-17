@@ -452,12 +452,12 @@ impl Selector<'_> {
             let (high, low, scale_bits);
             if double(&dst) {
                 // Signed conversion is exact. Add 2^32 for lanes whose sign bit is set.
-                high = self.vector_unary(block, PSRLDri, "src1", source, Some(31))?;
+                high = self.vector_unary(block, PSRLDri, source, Some(31))?;
                 low = source;
                 scale_bits = 0x41F0_0000_0000_0000u128;
             } else {
                 // Both halves convert exactly, as does high*2^16. Only the final addition rounds.
-                high = self.vector_unary(block, PSRLDri, "src1", source, Some(16))?;
+                high = self.vector_unary(block, PSRLDri, source, Some(16))?;
                 let mask =
                     self.bits128(0xFFFF * (0..4).fold(0u128, |bits, i| bits | 1u128 << (i * 32)))?;
                 low = self.vector_binary(block, ANDPSrr, source, mask)?;
@@ -532,16 +532,21 @@ impl Selector<'_> {
         Err("Unsupported X86 vector floating-point conversion".into())
     }
 
-    /// A vector instruction of one register operand (named `name`) and perhaps an immediate.
+    /// A vector instruction of one register operand and perhaps an immediate.
     pub(super) fn vector_unary(
         &mut self,
         block: crate::ir::BlockId,
         opcode: Opcode,
-        name: &str,
         value: ValueId,
         immediate: Option<i128>,
     ) -> Result<ValueId> {
         let opcode = self.form(opcode)?;
+        // Widening can rename the input, e.g. PABSDrr.src becomes VPABSDZrr.src1.
+        let name = if opcode.info().operands().iter().any(|o| o.name() == "src") {
+            "src"
+        } else {
+            "src1"
+        };
         let mut builder = MachineBuilder::new(opcode, block).reg(name, self.vector_input(value));
         if let Some(immediate) = immediate {
             builder = builder.imm("src2", immediate);
@@ -810,7 +815,6 @@ impl Selector<'_> {
         Ok(Some(self.vector_unary(
             block,
             PSHUFLWri,
-            "src1",
             value,
             Some(immediate as i128),
         )?))
@@ -1462,15 +1466,9 @@ impl Selector<'_> {
             let Some(opcode) = opcode else {
                 return Ok(None);
             };
-            let source = if opcode == VPABSQZ128rr {
-                "src1"
-            } else {
-                "src"
-            };
             return Ok(Some(self.vector_unary(
                 block,
                 opcode,
-                source,
                 arguments[0],
                 None,
             )?));
@@ -1554,7 +1552,6 @@ impl Selector<'_> {
             return Ok(Some(self.vector_unary(
                 block,
                 opcode,
-                "src",
                 arguments[0],
                 None,
             )?));
@@ -1588,7 +1585,6 @@ impl Selector<'_> {
             return Ok(Some(self.vector_unary(
                 block,
                 opcode,
-                "src1",
                 arguments[0],
                 Some(immediate),
             )?));
@@ -1652,7 +1648,7 @@ impl Selector<'_> {
             (64, 32) => VPMOVQDZ128rr,
             _ => return Err("Unsupported truncation".into()),
         };
-        self.vector_unary(block, opcode, "src", source, None)
+        self.vector_unary(block, opcode, source, None)
     }
 
     /// Keep each word's low byte without rounding or saturation (Python's
@@ -1667,7 +1663,7 @@ impl Selector<'_> {
             && features.contains(FeatureBWI)
             && features.contains(FeatureVLX)
         {
-            return self.vector_unary(block, VPMOVWBZ128rr, "src", source, None);
+            return self.vector_unary(block, VPMOVWBZ128rr, source, None);
         }
         // PSHUFB picks the low bytes in each 128-bit half. The high eight output bytes of each
         // half are zero, and only the low ones are used.
@@ -2074,7 +2070,7 @@ impl Selector<'_> {
             // Only the scalar low lane is demanded. MOVSHDUP copies lane 1 there without an
             // integer-domain shift or a tied destination.
             return Ok(Selected::Value(
-                self.vector_unary(block, MOVSHDUPrr, "src", source, None)?,
+                self.vector_unary(block, MOVSHDUPrr, source, None)?,
             ));
         }
         let value = match index {
@@ -2133,7 +2129,6 @@ impl Selector<'_> {
         self.vector_unary(
             block,
             if left { PSLLDQri } else { PSRLDQri },
-            "src1",
             value,
             Some(i128::from(count)),
         )
@@ -2806,17 +2801,16 @@ impl Selector<'_> {
             return if self.is_selected(source) {
                 Ok(source)
             } else {
-                self.vector_unary(block, PSRLWri, "src1", source, Some(0))
+                self.vector_unary(block, PSRLWri, source, Some(0))
             };
         }
         let splat = |this: &mut Self, byte: u32| this.splat(i128::from(byte), 8);
         if op == GenericOp::Shl {
-            let shifted =
-                self.vector_unary(block, PSLLWri, "src1", source, Some(i128::from(count)))?;
+            let shifted = self.vector_unary(block, PSLLWri, source, Some(i128::from(count)))?;
             let mask = splat(self, (0xFF << count) & 0xFF)?;
             return self.vector_binary(block, ANDPSrr, shifted, mask);
         }
-        let shifted = self.vector_unary(block, PSRLWri, "src1", source, Some(i128::from(count)))?;
+        let shifted = self.vector_unary(block, PSRLWri, source, Some(i128::from(count)))?;
         let mask = splat(self, 0xFF >> count)?;
         let logical = self.vector_binary(block, ANDPSrr, shifted, mask)?;
         if op == GenericOp::Lshr {
@@ -2838,12 +2832,12 @@ impl Selector<'_> {
             return self.vector_binary(block, PMULLDrr, a, b);
         }
         let even = self.vector_binary(block, PMULUDQrr, a, b)?;
-        let a_odd = self.vector_unary(block, PSRLDQri, "src1", a, Some(4))?;
-        let b_odd = self.vector_unary(block, PSRLDQri, "src1", b, Some(4))?;
+        let a_odd = self.vector_unary(block, PSRLDQri, a, Some(4))?;
+        let b_odd = self.vector_unary(block, PSRLDQri, b, Some(4))?;
         let odd = self.vector_binary(block, PMULUDQrr, a_odd, b_odd)?;
         // Keep the low half of each product, then interleave even and odd lanes.
-        let even = self.vector_unary(block, PSHUFDri, "src1", even, Some(0x88))?;
-        let odd = self.vector_unary(block, PSHUFDri, "src1", odd, Some(0x88))?;
+        let even = self.vector_unary(block, PSHUFDri, even, Some(0x88))?;
+        let odd = self.vector_unary(block, PSHUFDri, odd, Some(0x88))?;
         self.vector_binary(block, PUNPCKLDQrr, even, odd)
     }
 
@@ -2866,7 +2860,7 @@ impl Selector<'_> {
         if count == 0 {
             Ok(value)
         } else {
-            self.vector_unary(block, op, "src1", value, Some(i128::from(count)))
+            self.vector_unary(block, op, value, Some(i128::from(count)))
         }
     }
 
@@ -2885,7 +2879,7 @@ impl Selector<'_> {
         let factor = self.splat(magic, 32)?;
         let opcode = if signed && sse41 { PMULDQrr } else { PMULUDQrr };
         let even = self.vector_binary(block, opcode, x, factor)?;
-        let shuffled = self.vector_unary(block, PSHUFDri, "src1", x, Some(0xF5))?;
+        let shuffled = self.vector_unary(block, PSHUFDri, x, Some(0xF5))?;
         let odd = self.vector_binary(block, opcode, shuffled, factor)?;
         let high = if self.zmm {
             // Lane 2i from the even products' dword 2i + 1, lane 2i + 1 from the odd ones'
@@ -2904,15 +2898,15 @@ impl Selector<'_> {
             )?
             .result("dst")
         } else if sse41 {
-            let even = self.vector_unary(block, PSRLQri, "src1", even, Some(32))?;
+            let even = self.vector_unary(block, PSRLQri, even, Some(32))?;
             self.vector_binary_imm(block, PBLENDWrri, even, odd, 0xCC)?
         } else {
-            let even = self.vector_unary(block, PSHUFDri, "src1", even, Some(0xDD))?;
-            let odd = self.vector_unary(block, PSHUFDri, "src1", odd, Some(0xDD))?;
+            let even = self.vector_unary(block, PSHUFDri, even, Some(0xDD))?;
+            let odd = self.vector_unary(block, PSHUFDri, odd, Some(0xDD))?;
             self.vector_binary(block, PUNPCKLDQrr, even, odd)?
         };
         if signed && !sse41 {
-            let negative = self.vector_unary(block, PSRADri, "src1", x, Some(31))?;
+            let negative = self.vector_unary(block, PSRADri, x, Some(31))?;
             let correction = self.vector_binary(block, ANDPSrr, negative, factor)?;
             let mut high = self.vector_binary(block, PSUBDrr, high, correction)?;
             if magic < 0 {
@@ -2938,18 +2932,18 @@ impl Selector<'_> {
         let low_mask = (1i128 << 32) - 1;
         let lo = self.splat(magic & low_mask, 64)?;
         let hi = self.splat(magic >> 32, 64)?;
-        let xhi = self.vector_unary(block, PSRLQri, "src1", x, Some(32))?;
+        let xhi = self.vector_unary(block, PSRLQri, x, Some(32))?;
         let low = self.vector_binary(block, PMULUDQrr, x, lo)?;
         let high = self.vector_binary(block, PMULUDQrr, xhi, hi)?;
         let cross_left = self.vector_binary(block, PMULUDQrr, xhi, lo)?;
         let cross_right = self.vector_binary(block, PMULUDQrr, x, hi)?;
-        let carry = self.vector_unary(block, PSRLQri, "src1", low, Some(32))?;
+        let carry = self.vector_unary(block, PSRLQri, low, Some(32))?;
         let cross_left = self.vector_binary(block, PADDQrr, cross_left, carry)?;
-        let left_high = self.vector_unary(block, PSRLQri, "src1", cross_left, Some(32))?;
+        let left_high = self.vector_unary(block, PSRLQri, cross_left, Some(32))?;
         let mask = self.splat(low_mask, 64)?;
         let left_low = self.vector_binary(block, PANDrr, cross_left, mask)?;
         let middle = self.vector_binary(block, PADDQrr, cross_right, left_low)?;
-        let right_high = self.vector_unary(block, PSRLQri, "src1", middle, Some(32))?;
+        let right_high = self.vector_unary(block, PSRLQri, middle, Some(32))?;
         let carries = self.vector_binary(block, PADDQrr, left_high, right_high)?;
         self.vector_binary(block, PADDQrr, high, carries)
     }
@@ -2981,7 +2975,6 @@ impl Selector<'_> {
         self.vector_unary(
             block,
             if signed { PSRAWri } else { PSRLWri },
-            "src1",
             product,
             Some(8),
         )
@@ -3232,7 +3225,7 @@ impl Selector<'_> {
         for unpack in unpacks {
             let words = if signed {
                 let words = self.vector_binary(block, unpack, source, source)?;
-                self.vector_unary(block, PSRAWri, "src1", words, Some(8))?
+                self.vector_unary(block, PSRAWri, words, Some(8))?
             } else {
                 let zero = self.bits128(0)?;
                 self.vector_binary(block, unpack, source, zero)?
@@ -3378,7 +3371,7 @@ impl Selector<'_> {
                 let (first, _) = packed_extend_forms(signed, width, half).ok_or("a pmovx form")?;
                 let outer = (self.ymm, self.zmm);
                 (self.ymm, self.zmm) = (true, false);
-                let widened = self.vector_unary(block, first, "src", result, None);
+                let widened = self.vector_unary(block, first, result, None);
                 (self.ymm, self.zmm) = outer;
                 result = widened?;
                 register = packed_extend_forms(signed, half, target_width)
@@ -3386,7 +3379,7 @@ impl Selector<'_> {
                     .0;
             }
             return Ok(Selected::Value(
-                self.vector_unary(block, register, "src", result, None)?,
+                self.vector_unary(block, register, result, None)?,
             ));
         }
         while width < target_width {
@@ -3475,7 +3468,7 @@ impl Selector<'_> {
                 return Ok((value, PACKSSDWrr));
             }
             return Ok((
-                self.vector_unary(block, PSHUFDri, "src1", value, Some(0x88))?,
+                self.vector_unary(block, PSHUFDri, value, Some(0x88))?,
                 PUNPCKLQDQrr,
             ));
         }
@@ -3490,9 +3483,9 @@ impl Selector<'_> {
         if top.zero >= width / 2 && (width == 16 || self.policy.features.contains(FeatureSSE41)) {
             return Ok((value, if width == 16 { PACKUSWBrr } else { PACKUSDWrr }));
         }
-        let value = self.vector_unary(block, shift, "src1", value, Some(i128::from(width / 2)))?;
+        let value = self.vector_unary(block, shift, value, Some(i128::from(width / 2)))?;
         Ok((
-            self.vector_unary(block, sign, "src1", value, Some(i128::from(width / 2)))?,
+            self.vector_unary(block, sign, value, Some(i128::from(width / 2)))?,
             pack,
         ))
     }
@@ -4586,7 +4579,7 @@ impl Selector<'_> {
             self.foldable_vector_load_with(vectors[vectors.len() - 1], &fold)?
         else {
             if unary {
-                return self.vector_unary(block, register, "src1", vectors[0], immediate);
+                return self.vector_unary(block, register, vectors[0], immediate);
             }
             return self.vector_binary(block, register, vectors[0], vectors[1]);
         };
