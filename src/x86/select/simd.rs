@@ -188,7 +188,6 @@ impl Selector<'_> {
         op: Opcode,
         sources: &[ValueId],
     ) -> Result<ValueId> {
-        const SPECS: [&str; 3] = ["src1", "src2", "src3"];
         let block = self.parent(call);
         let (&source, registers) = sources.split_last().expect("sources");
         let mut last = source;
@@ -212,17 +211,21 @@ impl Selector<'_> {
         };
         let (Some(memory), Some((load, address))) = (memory, found) else {
             let mut builder = MachineBuilder::new(op, block);
-            for (&spec, &value) in SPECS.iter().zip(sources) {
+            let specs = source_names(op);
+            assert_eq!(specs.len(), sources.len());
+            for (&spec, &value) in specs.iter().zip(sources) {
                 builder = builder.reg(spec, self.vector_input(value));
             }
             return Ok(self.build(builder)?.result("dst"));
         };
         let state = self.state_input(load);
         let mut builder = MachineBuilder::new(memory, block).state(Input::Later(state));
-        for (&spec, &value) in SPECS.iter().zip(registers) {
+        let specs = source_names(memory);
+        assert_eq!(specs.len(), sources.len());
+        for (&spec, &value) in specs.iter().zip(registers) {
             builder = builder.reg(spec, self.vector_input(value));
         }
-        let builder = self.with_address(builder, SPECS[registers.len()], &address, false)?;
+        let builder = self.with_address(builder, specs[registers.len()], &address, false)?;
         let built = self.build(builder)?;
         self.map_state(
             load,
@@ -708,6 +711,31 @@ mod tests {
     use super::*;
     use crate::x86::instructions::OperandSpec;
     use crate::x86::simd_intrinsics::{SimdKind, simd_intrinsics};
+
+    #[test]
+    fn direct_sources_follow_the_selected_form() {
+        for intrinsic in simd_intrinsics() {
+            let count = match intrinsic.kind {
+                SimdKind::Direct => intrinsic.arguments.len(),
+                SimdKind::Rounded => intrinsic.arguments.len() - 1,
+                _ => continue,
+            };
+            let op = intrinsic.op;
+            assert_eq!(source_names(op).len(), count, "{}", op.name());
+            if let Some(memory) = memory_form(op) {
+                let names = source_names(memory);
+                assert_eq!(names.len(), count, "{}", memory.name());
+                assert!(memory.info().operands().iter().any(|spec|
+                    matches!(spec, OperandSpec::Address { name, .. } if *name == names[count - 1])
+                ), "{}", memory.name());
+            }
+            if intrinsic.kind == SimdKind::Rounded {
+                let rounded = Opcode::by_name(&format!("{}b", op.name())).unwrap();
+                assert_eq!(source_names(rounded).len(), count, "{}", rounded.name());
+                assert!(!rounds(rounded, Some(0)));
+            }
+        }
+    }
 
     /// A load folded into a conversion makes an operation with the memory form's operands: the
     /// address and state, as the register form has only its source. An implicit register use

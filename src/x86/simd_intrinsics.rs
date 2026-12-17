@@ -23,7 +23,7 @@
 //! - `TwoTables`: VPERMT2B to VPERMT2PD, lanes of two vectors by the indices between them, or
 //!   VPERMI2*, which overwrites the indices instead of the first vector.
 //! - `Direct`: the instruction `op` itself on the arguments in their order: VFMADDSUB213,
-//!   VDPBF16PS, VCVTNE2PS2BF16, the dot products of VNNI.
+//!   VDPBF16PS, VCVTNE2PS2BF16, VPMADD52LUQ, VPMULTISHIFTQB, VPCONFLICTD and VNNI dot products.
 //! - `Rounded`: the instruction of the arguments before the last, an i32 that is 4 for the current
 //!   rounding mode, or 8 or more for a form that suppresses exceptions and, where the instruction
 //!   rounds, rounds as given.
@@ -162,6 +162,8 @@ const AVX2: FeatureName = (FeatureAVX2, "avx2");
 const AVX512F: FeatureName = (FeatureAVX512, "avx512f");
 const F16C: FeatureName = (FeatureF16C, "f16c");
 const AVX512BW: FeatureName = (FeatureBWI, "avx512bw");
+const AVX512IFMA: FeatureName = (FeatureIFMA, "avx512ifma");
+const AVX512CD: FeatureName = (FeatureCDI, "avx512cd");
 const AVX512VBMI: FeatureName = (FeatureVBMI, "avx512vbmi");
 const AVX512BF16: FeatureName = (FeatureBF16, "avx512bf16");
 const AVX512FP16: FeatureName = (FeatureFP16, "avx512fp16");
@@ -302,6 +304,8 @@ impl Table {
                 "avx512f" => "avx512f and avx512vl",
                 "avx512bw" => "avx512bw and avx512vl",
                 "avx512dq" => "avx512dq and avx512vl",
+                "avx512ifma" => "avx512ifma and avx512vl",
+                "avx512cd" => "avx512cd and avx512vl",
                 "avx512vbmi" => "avx512vbmi and avx512vl",
                 "avx512bf16" => "avx512bf16 and avx512vl",
                 "avx512fp16" => "avx512fp16 and avx512vl",
@@ -774,6 +778,45 @@ fn build_table() -> Table {
         vec![vector(int(8), 512), vector(int(8), 512)],
         None,
     );
+    for bits in [128, 256] {
+        let data = vector(int(8), bits);
+        t.add_evex(
+            &format!("avx512.pmultishift.qb.{bits}"),
+            SimdKind::Direct,
+            ("VPMULTISHIFTQB", "rr"),
+            bits,
+            AVX512VBMI,
+            data.clone(),
+            vec![data.clone(), data],
+        );
+    }
+    for bits in [128, 256, 512] {
+        // Add the low or high half of each 52-bit product to the first input.
+        for half in ["l", "h"] {
+            let data = vector(int(64), bits);
+            t.add_evex(
+                &format!("avx512.vpmadd52{half}.uq.{bits}"),
+                SimdKind::Direct,
+                (&format!("VPMADD52{}UQ", half.to_uppercase()), "r"),
+                bits,
+                AVX512IFMA,
+                data.clone(),
+                vec![data; 3],
+            );
+        }
+        for letter in ["d", "q"] {
+            let data = vector(element(letter), bits);
+            t.add_evex(
+                &format!("avx512.conflict.{letter}.{bits}"),
+                SimdKind::Direct,
+                (&format!("VPCONFLICT{}", letter.to_uppercase()), "rr"),
+                bits,
+                AVX512CD,
+                data.clone(),
+                vec![data],
+            );
+        }
+    }
     // Shifts of all lanes by one count.
     for (kind, ops) in [
         (
@@ -1594,23 +1637,68 @@ impl Table {
         }
     }
 
+    /// Arithmetic and conversions with explicit rounding. The last argument selects
+    /// the current mode or the register form with embedded rounding.
+    fn rounded_arithmetic(&mut self) {
+        for (p, family, feature) in [
+            ("ps", "avx512", AVX512F),
+            ("pd", "avx512", AVX512F),
+            ("ph", "avx512fp16", AVX512FP16),
+        ] {
+            let data = vector(element(p), 512);
+            for (name, stem, form, arity) in [
+                ("add", "ADD", "rr", 2),
+                ("sub", "SUB", "rr", 2),
+                ("mul", "MUL", "rr", 2),
+                ("div", "DIV", "rr", 2),
+                ("sqrt", "SQRT", "r", 1),
+                ("vfmadd", "FMADD213", "r", 3),
+                ("vfmaddsub", "FMADDSUB213", "r", 3),
+            ] {
+                let mut arguments = vec![data.clone(); arity];
+                arguments.push(int(32));
+                self.add(
+                    &format!("{family}.{name}.{p}.512"),
+                    SimdKind::Rounded,
+                    op(&format!("V{stem}{}Z{form}", p.to_uppercase())),
+                    512,
+                    feature,
+                    data.clone(),
+                    arguments,
+                    None,
+                );
+            }
+        }
+        for (width, source, p, float, count, feature) in [
+            (32, "DQ", "ps", 32, 16, AVX512F),
+            (64, "QQ", "ps", 32, 8, AVX512DQ),
+            (64, "QQ", "pd", 64, 8, AVX512DQ),
+            (16, "W", "ph", 16, 32, AVX512FP16),
+            (32, "DQ", "ph", 16, 16, AVX512FP16),
+            (64, "QQ", "ph", 16, 8, AVX512FP16),
+        ] {
+            for (kind, unsigned) in [("sitofp", ""), ("uitofp", "U")] {
+                self.add(
+                    &format!("avx512.{kind}.round.v{count}f{float}.v{count}i{width}"),
+                    SimdKind::Rounded,
+                    op(&format!("VCVT{unsigned}{source}2{}Zrr", p.to_uppercase())),
+                    512,
+                    feature,
+                    lanes(element(p), count),
+                    vec![lanes(int(width), count), int(32)],
+                    None,
+                );
+            }
+        }
+    }
+
     /// VFIXUPIMM, VFPCLASS and the instructions that are EVEX alone: shifts of words by a count in
     /// each lane, and of qwords with the sign, the upper half of word products, and sums of absolute
     /// differences of four bytes at offsets the immediate chooses.
     fn more_evex_intrinsics(&mut self) {
+        self.rounded_arithmetic();
         for p in ["ps", "pd"] {
             let big = p.to_uppercase();
-            let v = vector(element(p), 512);
-            self.add(
-                &format!("avx512.vfmaddsub.{p}.512"),
-                SimdKind::Rounded,
-                op(&format!("VFMADDSUB213{big}Zr")),
-                512,
-                AVX512F,
-                v.clone(),
-                vec![v.clone(), v.clone(), v, int(32)],
-                None,
-            );
             for bits in [128, 256, 512] {
                 let data = vector(element(p), bits);
                 let mask = int(8.max(lane_count(&data) as u32));
@@ -2075,8 +2163,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_table_has_its_477_calls() {
-        assert_eq!(build().len(), 477);
+    fn the_table_has_its_522_calls() {
+        assert_eq!(build().len(), 522);
         assert_eq!(table().rounds.len(), 17);
         let pack = simd_intrinsic("llvm.x86.avx2.packuswb").unwrap();
         assert_eq!(
