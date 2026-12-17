@@ -104,6 +104,10 @@ const DST: Returned = Returned::Result("dst");
 const EAX: Returned = Returned::Result("eax");
 
 fn form(name: &str) -> Option<Form> {
+    // A debug trap is resumable and stays in the state chain.
+    if name == "llvm.debugtrap" {
+        return Some((INT3, None, &[], Nothing));
+    }
     Some(match name.strip_prefix("llvm.x86.")? {
         "fxsave" => (FXSAVE, FXSR, &[Address("dst", 0)], Nothing),
         "fxsave64" => (FXSAVE64, FXSR, &[Address("dst", 0)], Nothing),
