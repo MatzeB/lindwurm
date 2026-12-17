@@ -47,6 +47,52 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-17 04:37 UTC — Byte loads behind phis and selects
+
+`962c7bcc8` loads only the bytes that are read of a word that reaches its
+readers through block arguments, selects and freezes. The reason was HHVM's
+`StructDictInit::set()`: its callers store a one-byte type, `set()` loaded
+the word around it, and the store was not forwarded.
+
+Median cycles per call of the real `set()`, extracted from HHVM's ThinLTO
+module with its profile (target haswell) and called on its most frequent
+path, which makes no calls; Ryzen 9 9950X, CPU 2, 11 runs of 80 million
+calls, spread below 3%, no branch mispredictions. "Word" is a control in
+which the caller stores the type as eight bytes. Main is `c66a5a16a`, the
+change was measured as `67a7e6c2c`, llc is 23.1.0 `-O2`:
+
+| type stored as | main | change | llc |
+|---|---:|---:|---:|
+| byte | 22.82 | 10.56 | 11.63 |
+| word | 11.07 | 10.56 | 11.63 |
+
+The store that is not forwarded cost 11.8 cycles per call, and the change
+removes all of it. A first version of this driver called `set()` in a loop
+of eight; the loop's exit was mispredicted once per round in some arms and
+added 3.5 cycles per call, which looked like a second wide load. Not
+measured on Intel.
+
+Weighted by the block frequencies of that profile, a call of `set()` goes
+from 67.7 to 65.7 instructions and from 12.6 to 10.6 stack accesses. Its
+static code grows from 452 to 469 instructions, by spills around calls in
+cold blocks.
+
+Executed instructions of 238 workloads (zstd, four SPEC 2006 programs, the
+default set, Folly, image codecs, OpenSSL, CPython, zlib, bzip2, xz,
+jemalloc) with PGO+ThinLTO, same two commits:
+
+| target | 403.gcc insns | stack | changed functions | shorter | longer | static insns |
+|---|---:|---:|---:|---:|---:|---:|
+| znver5 | -0.25% | -0.05% | 444 | 198 | 6 | -779 |
+| haswell, tuned for znver4 | -0.25% | -0.05% | 444 | 197 | 5 | -772 |
+
+403.gcc reads 16-bit codes out of 32-bit words. No other workload moves by
+its code: jemalloc's kernels shift by up to 1.5% with timed freeing and
+CPython's pickle by 0.2% with heap addresses, in functions whose
+instruction count is the same or whose code did not change.
+
+
+
 ## 2026-12-17 04:37 UTC — Symbol immediates and conditional tail jumps
 
 Both come from a report on HHVM's interpreter dispatch, which compares the
@@ -103,6 +149,8 @@ Static counts over the 1745 modules of the suites:
 | Tail jumps | znver5 | 305 | -289 | 0 | -103 |
 | Tail jumps | haswell, tuned for znver4 | 305 | -289 | 0 | -17 |
 | Tail jumps | skylake-avx512 | 305 | -289 | 0 | -64 |
+
+
 
 ## 2026-12-15 12:06 UTC — Wide compares, scaled fields and page bases
 
