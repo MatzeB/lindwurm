@@ -1991,17 +1991,7 @@ fn probe_descriptors(out: &mut ByteString, ir: &IrModule, separate: bool) -> Res
             let [guid, hash, MetadataValue::String(name)] = &operands[..] else {
                 return Err("invalid probe descriptor".into());
             };
-            let group = if separate {
-                let symbol = bformat!(".pseudo_probe_desc_{}", Raw(name));
-                bformat!("\"G\",@progbits,{},comdat", quoted(&symbol))
-            } else {
-                ByteString::from("\"\",@progbits")
-            };
-            if section.as_ref() != Some(&group) {
-                bwrite!(out, "\t.section\t.pseudo_probe_desc,{}\n", group);
-                section = Some(group);
-            }
-            for field in [guid, hash] {
+            let integer = |field: &MetadataValue| -> Result<i64> {
                 let MetadataValue::TypedValue { operand, .. } = field else {
                     return Err("expected a probe descriptor integer".into());
                 };
@@ -2017,8 +2007,28 @@ fn probe_descriptors(out: &mut ByteString, ir: &IrModule, separate: bool) -> Res
                 else {
                     return Err("expected a probe descriptor integer".into());
                 };
-                out.push_str(&format!("\t.quad\t{}\n", n.to_bigint()));
+                n.to_bigint()
+                    .to_i64()
+                    .ok_or_else(|| "expected an i64 probe descriptor integer".into())
+            };
+            let guid = integer(guid)?;
+            let hash = integer(hash)?;
+            let group = if separate {
+                // LLVM 23 keeps separate descriptors for different control-flow hashes.
+                let symbol = bformat!(
+                    ".pseudo_probe_desc_{}.{}",
+                    Raw(name),
+                    format!("{:x}", hash as u64)
+                );
+                bformat!("\"G\",@progbits,{},comdat", quoted(&symbol))
+            } else {
+                ByteString::from("\"\",@progbits")
+            };
+            if section.as_ref() != Some(&group) {
+                bwrite!(out, "\t.section\t.pseudo_probe_desc,{}\n", group);
+                section = Some(group);
             }
+            out.push_str(&format!("\t.quad\t{guid}\n\t.quad\t{hash}\n"));
             let mut len = name.len();
             if len < 128 {
                 out.push_str(&format!("\t.byte\t{len}\n"));
@@ -2041,4 +2051,22 @@ fn probe_descriptors(out: &mut ByteString, ir: &IrModule, separate: bool) -> Res
         }
     }
     Ok(())
+}
+
+#[test]
+fn probe_descriptor_groups() {
+    let ir = crate::llvm_parse::parse_module(
+        r#"!llvm.pseudo_probe_desc = !{!0, !1}
+!0 = !{i64 1, i64 -2, !"negative"}
+!1 = !{i64 2, i64 10, !"small"}
+"#,
+    )
+    .unwrap();
+    let mut out = ByteString::default();
+    probe_descriptors(&mut out, &ir, true).unwrap();
+    let text = out.to_text();
+    assert!(text.contains(
+        ".pseudo_probe_desc_negative.fffffffffffffffe,comdat\n\t.quad\t1\n\t.quad\t-2\n"
+    ));
+    assert!(text.contains(".pseudo_probe_desc_small.a,comdat"));
 }

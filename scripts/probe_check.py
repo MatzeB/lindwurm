@@ -13,7 +13,8 @@
    be lost wherever blocks go away, in either compiler; `-v` names those
    that only one of them has.
 
-Options behind `--` go to the selected compiler (default target/release/cg_test). The exit status is 1 if an input
+Options behind `--` go to the selected compiler (default target/release/cg_test). The section and relocation options go to llc too.
+The exit status is 1 if an input
 fails to compile or check 1 or the descriptors differ.
 """
 
@@ -45,6 +46,8 @@ def llc_options(options: list[str]) -> list[str]:
         if option.startswith("--relocation-model="):
             relocation = option.split("=", 1)[1]
     result = ["-O3", f"-relocation-model={relocation}"]
+    if "-function-sections" in options:
+        result.append("-function-sections")
     return result
 
 
