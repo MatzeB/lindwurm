@@ -548,9 +548,14 @@ Static relocation model, small code model (doc/x86_isel.md, the matcher is
   where x87 or mask registers are used, are refused; LLVM zeroes the x87
   stack with `fldz`/`fstp` and the mask registers with `kxor`.
 - `"probe-stack"` (`-fstack-clash-protection`) is still refused.
-- Retpolines, LVI, SLS and SES hardening, `-fcf-protection` and KCFI are
-  refused (doc/x86_attributes.md, "Hardening the backend does not generate").
-  ENDBR64 and the property note are the smallest of them.
+- Retpolines, LVI, SLS and SES hardening and KCFI are refused
+  (doc/x86_attributes.md, "Hardening the backend does not generate").
+- `-fcf-protection` is ignored, which is safe but protects nothing. Real
+  support: ENDBR64 at the entry of every function whose address may be
+  taken, at landing pads, after `returns_twice` calls and at the targets of
+  indirect branches other than `notrack` jump tables; `nocf_check`; then the
+  `.note.gnu.property` that claims IBT and SHSTK. One object without the note
+  turns both off for the whole program.
 
 ## Vector legalization: what is left
 

@@ -43,9 +43,14 @@ implementation here, as ignoring it would give code that passes for hardened:
   (`-mretpoline`), `lvi-cfi` and `lvi-load-hardening`, `seses`,
   `harden-sls-ijmp` and `harden-sls-ret` (`-mharden-sls=`), and
   `tagged-globals` (HWASan);
-- module flags `cf-protection-branch` and `cf-protection-return`
-  (`-fcf-protection`: ENDBR64 and the property note that turns on branch
-  tracking and shadow stacks) and `kcfi`.
+- module flag `kcfi` (`-fsanitize=kcfi`).
+
+The module flags of `-fcf-protection`, `cf-protection-branch` and
+`cf-protection-return`, are ignored instead. The code has no ENDBR64, but the
+object has no `.note.gnu.property` that claims IBT or SHSTK either, so the
+linker leaves the marking off the program and the CPU does not enforce them.
+That is safe, and many distributions pass the option by default. Emitting the
+note without the ENDBR64 would not be.
 
 A feature that is turned off (`-retpoline`) or a flag of value 0 asks for
 nothing. `llpc_backend.py` reports the refusal in one line and exits with

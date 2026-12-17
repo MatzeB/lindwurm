@@ -762,9 +762,13 @@ _UNSUPPORTED_FEATURES = (
     "tagged-globals",
 )
 
-# Module flags that do: `-fcf-protection` (ENDBR64 and the ELF property note
-# that turns on branch tracking and shadow stacks) and `-fsanitize=kcfi`.
-_UNSUPPORTED_MODULE_FLAGS = ("cf-protection-branch", "cf-protection-return", "kcfi")
+# Module flags that do: `-fsanitize=kcfi`. `-fcf-protection` sets
+# `cf-protection-branch` and `cf-protection-return`, which are ignored: we
+# emit no ENDBR64, but no `.note.gnu.property` either that would claim IBT or
+# SHSTK for the object. The linker then leaves the marking off the program and
+# the CPU does not enforce them, so the code runs as without the option. Many
+# distributions set it by default; a refusal would refuse whole builds.
+_UNSUPPORTED_MODULE_FLAGS = ("kcfi",)
 
 
 def check_hardening(name: str, features: X86Feature, module: Module | None) -> None:

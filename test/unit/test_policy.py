@@ -101,6 +101,13 @@ def test_hardening_module_flags_are_refused(flag: str) -> None:
     x86_policy(_function("", flags.format(flag, 0)))
 
 
+def test_control_flow_protection_is_ignored() -> None:
+    # -fcf-protection: the object does not claim IBT or SHSTK, see policy.py.
+    for flag in ("cf-protection-branch", "cf-protection-return"):
+        flags = f'!llvm.module.flags = !{{!0}}\n!0 = !{{i32 8, !"{flag}", i32 1}}\n'
+        assert x86_policy(_function("", flags)) == x86_policy(_function(""))
+
+
 def _features(attributes: str) -> X86Policy:
     if not attributes:
         return x86_policy(_function(""))
