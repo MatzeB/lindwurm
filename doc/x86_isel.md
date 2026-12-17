@@ -4230,10 +4230,11 @@ original state input and replaces its state output, including when the data
 result is unused. Quotient and remainder currently use separate helper calls.
 The native scalar division-sharing rule does not apply to these calls.
 
-Conversions between i128 and float/double also use compiler runtime helpers:
-`__floattisf`/`__floattidf` for signed inputs, `__floatuntisf`/`__floatuntidf`
-for unsigned inputs, and `__fixsfti`/`__fixdfti` or
-`__fixunssfti`/`__fixunsdfti` in the other direction. Direct conversion to the
+Conversions between i128 and float, double or `x86_fp80` also use compiler
+runtime helpers: `__floattisf`, `__floattidf` and `__floattixf` for signed
+inputs, `__floatuntisf` and so on for unsigned ones, and `__fixsfti`,
+`__fixdfti`, `__fixxfti` or `__fixunssfti` and so on in the other direction.
+Direct conversion to the
 requested floating-point format avoids double rounding through an intermediate
 double. These pure conversions use an arbitrary input state, like `frem`;
 the returned data orders consumers. The runtime must supply these symbols,

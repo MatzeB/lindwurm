@@ -1,0 +1,139 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// The conversions of i128_fp80.ll, each a call of its runtime function.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare x86_fp80 @from_signed(i128)
+declare x86_fp80 @from_unsigned(i128)
+declare i128 @to_signed(x86_fp80)
+declare i128 @to_unsigned(x86_fp80)
+declare void @lanes(ptr, ptr)
+}
+g = import generic
+func @from_signed {
+  ^entry(%0:state, %x:llvm<i128>):
+    %r:llvm<x86_fp80> = g.sitofp %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<x86_fp80>):
+}
+// ```output
+// from_signed:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	callq	__floattixf@PLT
+// 	fstpt	(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	fldt	(%rsp)
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @from_unsigned {
+  ^entry(%0:state, %x:llvm<i128>):
+    %r:llvm<x86_fp80> = g.uitofp %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<x86_fp80>):
+}
+// ```output
+// from_unsigned:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	callq	__floatuntixf@PLT
+// 	fstpt	(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	fldt	(%rsp)
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @to_signed {
+  ^entry(%0:state, %x:llvm<x86_fp80>):
+    %r:llvm<i128> = g.fptosi %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+// ```output
+// to_signed:
+// 	.cfi_startproc
+// 	subq	$72, %rsp
+// 	.cfi_def_cfa_offset 80
+// 	fldt	80(%rsp)
+// 	fstpt	(%rsp)
+// 	callq	__fixxfti@PLT
+// 	addq	$72, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @to_unsigned {
+  ^entry(%0:state, %x:llvm<x86_fp80>):
+    %r:llvm<i128> = g.fptoui %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+// ```output
+// to_unsigned:
+// 	.cfi_startproc
+// 	subq	$72, %rsp
+// 	.cfi_def_cfa_offset 80
+// 	fldt	80(%rsp)
+// 	fstpt	(%rsp)
+// 	callq	__fixunsxfti@PLT
+// 	addq	$72, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @lanes {
+  ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<2 x i128>>, %1:state = g.load [align=16] %in, %0
+    %r:llvm<<2 x x86_fp80>> = g.sitofp %x
+    %2:llvm<i32> = g.iconst [0]
+    %a:llvm<x86_fp80> = g.extract_element %r, %2
+    %3:llvm<i32> = g.iconst [1]
+    %b:llvm<x86_fp80> = g.extract_element %r, %3
+    %sum:llvm<x86_fp80> = g.fadd %a, %b
+    %4:state = g.store [align=16] %sum, %out, %1
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// lanes:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	pushq	%rsi
+// 	.cfi_def_cfa_offset 16
+// 	movq	8(%rdi), %rsi
+// 	pushq	%rdi
+// 	.cfi_def_cfa_offset 24
+// 	subq	$88, %rsp
+// 	.cfi_def_cfa_offset 112
+// 	movq	%rax, %rdi
+// 	callq	__floattixf@PLT
+// 	fstpt	48(%rsp)
+// 	movq	88(%rsp), %rax
+// 	movq	16(%rax), %rdi
+// 	movq	24(%rax), %rsi
+// 	callq	__floattixf@PLT
+// 	fstpt	64(%rsp)
+// 	fldt	64(%rsp)
+// 	fldt	48(%rsp)
+// 	faddp	%st, %st(1)
+// 	movq	96(%rsp), %rax
+// 	fstpt	(%rax)
+// 	addq	$104, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

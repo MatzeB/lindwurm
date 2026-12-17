@@ -959,9 +959,16 @@ def _lower_i128_runtime(ctx: RewriteContext, operation: Operation) -> bool:
         if (source_type if to_float else typ) != wide or float_type not in (
             typ_float,
             typ_double,
+            typ_x86_fp80,
         ):
             return False
-        suffix = "sf" if float_type is typ_float else "df"
+        suffix = (
+            "sf"
+            if float_type is typ_float
+            else "df"
+            if float_type is typ_double
+            else "xf"
+        )
         if to_float:
             prefix = "float" if name is ops.I_SIToFP else "floatun"
             helper = f"__{prefix}ti{suffix}"
