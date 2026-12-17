@@ -158,6 +158,7 @@ from .operands import (
     AddressProperties,
     ConditionProperties,
     ConstantAddress,
+    ImmediateSourceProperties,
     MemorySourceProperties,
     RelocationType,
     add_address_op,
@@ -166,6 +167,7 @@ from .operands import (
     add_state_op,
     add_state_res,
     ccode_needs_parity,
+    immediate_number,
     select_hints,
 )
 from .placement import clone_properties
@@ -904,9 +906,10 @@ def register_constant(operation: Operation) -> int | None:
     if constant is None:
         if name not in (I_MOV32ri, I_MOV64ri32, I_MOV64ri):
             return None
-        # A symbol's address is no number yet.
-        constant = getattr(operation.properties, "src")  # noqa: B009
-        if not isinstance(constant, int):
+        constant = immediate_number(
+            cast(ImmediateSourceProperties, operation.properties).src
+        )
+        if constant is None:
             return None
     return constant & (_MASK64 if name in (I_MOV64ri32, I_MOV64ri) else _MASK32)
 
@@ -1733,8 +1736,10 @@ def classify_transfer(operation: Operation) -> Transfer | None:
     if op in (I_MOV32mi, I_MOV64mi32):
         assert isinstance(op, MIOperationName)
         slot = _spill_slot(operation, op.OP_dst)
-        constant = getattr(operation.properties, "src")  # noqa: B009
-        if slot is not None and isinstance(constant, int):
+        constant = immediate_number(
+            cast(ImmediateSourceProperties, operation.properties).src
+        )
+        if slot is not None and constant is not None:
             narrow = op is I_MOV32mi
             mask = _MASK32 if narrow else _MASK64
             return SlotConstant(slot, constant & mask, 32 if narrow else None)

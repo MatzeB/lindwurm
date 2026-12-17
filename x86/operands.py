@@ -338,8 +338,11 @@ CCODE_INVERTED: dict[CCODE, CCODE] = {
 
 @dataclass(slots=True, frozen=True)
 class ImmediateOperand(MIOperandSpec):
+    """An immediate field of `size` bits, whose property is a number or the
+    address of a symbol. With `rounding` it is the rounding mode in the EVEX
+    prefix instead, always a number."""
+
     size: int
-    symbolic: bool = False
     rounding: bool = False
 
 
@@ -590,12 +593,19 @@ def select_hints(properties: object) -> SelectHintProperties | None:
     return cast(SelectHintProperties, properties)
 
 
+def immediate_number(value: int | ConstantAddress) -> int | None:
+    """The number an immediate is, or None for a symbol's address, whose value
+    only the linker knows: a reader that computes with an immediate has to
+    decide what to do without one."""
+    return value if isinstance(value, int) else None
+
+
 class ImmediateSourceProperties(Protocol):
     src: int | ConstantAddress
 
 
 class ImmediateSource2Properties(Protocol):
-    src2: int
+    src2: int | ConstantAddress
 
 
 class MemorySourceProperties(Protocol):

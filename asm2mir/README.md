@@ -152,8 +152,8 @@ direct local jumps and conditional jumps, direct scalar SysV calls and tail
 calls, returns, and
 `displacement(base,index,scale)` addresses with optional components. Symbolic
 RIP-relative and GOTPCREL addresses are supported, as are absolute symbolic
-immediates (a symbol with an optional constant offset) in `movl`, `movq`, and
-`movabsq`. These remain relocations in MIR instead of becoming numeric constants.
+immediates (a symbol with an optional constant offset) of any size and
+instruction. These remain relocations in MIR instead of becoming numeric constants.
 ELF function annotations,
 CFI, debug locations, alignment, and comments are accepted. A file may contain
 multiple functions and global data; data sections and typed objects outside

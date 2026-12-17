@@ -99,7 +99,7 @@ from .gen.instructions import (
     I_VMOVUPSZrm,
 )
 from .gen.instructions import FMA_SWAPPED_FACTORS as FMA_SWAPPED_FACTORS
-from .operands import ImmediateSource2Properties
+from .operands import ImmediateSource2Properties, immediate_number
 
 # Instructions that write only the low lanes of their XMM destination and keep
 # the rest, so that they wait for its last value
@@ -324,8 +324,11 @@ def flag_producer_kind(operation: Operation) -> tuple[bool, int] | None:
     """
     width = _SHIFT_FLAG_WIDTHS.get(operation.name)
     if width is not None:
-        count = cast(ImmediateSource2Properties, operation.properties).src2
-        return (False, width) if count & (width - 1) else None
+        count = immediate_number(
+            cast(ImmediateSource2Properties, operation.properties).src2
+        )
+        # A symbol's address may be a count of zero.
+        return (False, width) if count is not None and count & (width - 1) else None
     return FLAG_PRODUCERS.get(operation.name)
 
 

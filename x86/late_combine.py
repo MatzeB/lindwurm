@@ -163,6 +163,7 @@ from .operands import (
     add_reg_res,
     add_state_op,
     add_state_res,
+    immediate_number,
 )
 from .policy import X86Policy, function_policy
 from .setcc import fixup_setcc
@@ -379,7 +380,11 @@ def _memory_incdec(operation: Operation) -> Operation:
         return operation
     # Selection represents negative immediates by their unsigned bits too.
     half = 1 << (bits - 1)
-    immediate = cast(ImmediateSource2Properties, operation.properties).src2
+    immediate = immediate_number(
+        cast(ImmediateSource2Properties, operation.properties).src2
+    )
+    if immediate is None:
+        return operation
     amount = (immediate + half) % (1 << bits) - half
     if amount not in (-1, 1):
         return operation
@@ -416,9 +421,12 @@ def _match_incdec(operation: Operation) -> Replacement | None:
     if not _carry_unread(operation.results[1]):
         return None
     # Selection represents 32-bit negative immediates by their unsigned bits.
-    amount = (
-        cast(ImmediateSource2Properties, operation.properties).src2 + (1 << 31)
-    ) % (1 << 32) - (1 << 31)
+    immediate = immediate_number(
+        cast(ImmediateSource2Properties, operation.properties).src2
+    )
+    if immediate is None:
+        return None
+    amount = (immediate + (1 << 31)) % (1 << 32) - (1 << 31)
     if name in (I_SUB32ri, I_SUB64ri32):
         amount = -amount
     if amount not in (-1, 1):
@@ -774,7 +782,10 @@ def _sum_factor(operation: Operation, policy: X86Policy) -> tuple[int, int] | No
         return None
     if X86Feature.TuningSlowLEA in policy.features or operation.results[1].uses:
         return None
-    return _SUM_FACTORS.get(cast(ImmediateSource2Properties, operation.properties).src2)
+    factor = immediate_number(
+        cast(ImmediateSource2Properties, operation.properties).src2
+    )
+    return None if factor is None else _SUM_FACTORS.get(factor)
 
 
 def _split_multiply(

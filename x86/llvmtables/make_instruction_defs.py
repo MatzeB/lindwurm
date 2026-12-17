@@ -80,21 +80,28 @@ SELECT_HINT_PROPERTIES = (
     ),
 )
 
+# What an immediate field of the encoding holds: a number, or a symbol's
+# address that a relocation fills in. Any of them may, whatever its size
+# (R_X86_64_8, _16, _32, _32S and _64); which instructions get one is for
+# selection to decide (`_match_symbol_immediate()` of x86/isel).
+IMMEDIATE = "int | ConstantAddress"
+
 OPERAND_TYPES = {
     "ccode": OperandType("CCodeOperand", None, "CCODE"),
+    # Embedded rounding is bits of the EVEX prefix, no immediate field.
     "AVX512RC": OperandType("ImmediateOperand", "2, rounding=True", "int"),
-    "i8imm": OperandType("ImmediateOperand", "8", "int"),
-    "i16imm": OperandType("ImmediateOperand", "16", "int"),
-    "i32imm": OperandType("ImmediateOperand", "32", "int"),
-    "i64imm": OperandType("ImmediateOperand", "64", "int"),
-    "u8imm": OperandType("ImmediateOperand", "8", "int"),
+    "i8imm": OperandType("ImmediateOperand", "8", IMMEDIATE),
+    "i16imm": OperandType("ImmediateOperand", "16", IMMEDIATE),
+    "i32imm": OperandType("ImmediateOperand", "32", IMMEDIATE),
+    "i64imm": OperandType("ImmediateOperand", "64", IMMEDIATE),
+    "u8imm": OperandType("ImmediateOperand", "8", IMMEDIATE),
     # An unsigned 8-bit immediate of a 16/32/64-bit instruction: the bit index
     # of `bt` and friends.
-    "i16u8imm": OperandType("ImmediateOperand", "8", "int"),
-    "i32u8imm": OperandType("ImmediateOperand", "8", "int"),
-    "i64u8imm": OperandType("ImmediateOperand", "8", "int"),
+    "i16u8imm": OperandType("ImmediateOperand", "8", IMMEDIATE),
+    "i32u8imm": OperandType("ImmediateOperand", "8", IMMEDIATE),
+    "i64u8imm": OperandType("ImmediateOperand", "8", IMMEDIATE),
     "i64i32imm_brtarget": OperandType("CallTargetOperand", None, "ConstantAddress"),
-    "i64i32imm": OperandType("ImmediateOperand", "32", "int"),
+    "i64i32imm": OperandType("ImmediateOperand", "32", IMMEDIATE),
     "brtarget": OperandType("BranchTargetOperand", "-1", None),
     "brtarget8": OperandType("BranchTargetOperand", "8", None),
     # LLVM 23 names the target of branches with only an 8-bit form (JCXZ,
@@ -226,22 +233,6 @@ NO_STATE: dict[str, str] = {
         "inserted after allocation (x86/vzeroupper.py), where positions no longer move"
     ),
 }
-
-# Instructions whose 32-bit immediate, or 64-bit one, may be a symbol's
-# address: what materializes one, and under the static relocation model what
-# selection folds one into (`_match_symbol_immediate()` of x86/isel).
-SYMBOLIC_IMMEDIATES = frozenset(
-    (
-        "MOV32ri",
-        "MOV64ri",
-        "MOV64ri32",
-        "MOV64mi32",
-        "CMP64ri32",
-        "CMP64mi32",
-        "TEST64ri32",
-        "TEST64mi32",
-    )
-)
 
 # Instructions LLVM guesses side effects for that only read memory here,
 # and why: they take a load's state, not a store's.
@@ -983,16 +974,8 @@ def process_operands(data: dict[str, Instance], instance: Instance) -> OperandIn
             extra_args = operand_type.extra_args
             if extra_args:
                 opinit += f", {extra_args}"
-            symbolic = (
-                operand_type.constructor == "ImmediateOperand"
-                and iname(instance) in SYMBOLIC_IMMEDIATES
-            )
-            if symbolic:
-                opinit += ", symbolic=True"
             opinit += ")"
             property_type = operand_type.property_type
-            if symbolic:
-                property_type = "int | ConstantAddress"
             if property_type:
                 field_spec = FIELD_SPECS.get(property_type)
                 property = Property(name, property_type, field_spec)

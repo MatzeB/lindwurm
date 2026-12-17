@@ -33,6 +33,7 @@ from x86.flags import recompute_flags, x86_prepare_flag_rematerialization
 from x86.frame import x86_layout_frame
 from x86.gen import instructions as ins
 from x86.gen.registers import R_EFLAGS, R_RDI, R_RSI, R_XMM0
+from x86.instruction_lists import flag_producer_kind
 from x86.operands import (
     CCODE,
     AddressProperties,
@@ -196,6 +197,39 @@ def test_repeated_symbol_compare_has_its_own_address() -> None:
     ]
     assert addresses[0] == addresses[1] == symbol
     assert addresses[0] is not addresses[1]
+
+
+@pytest.mark.parametrize("opcode", [ins.I_SUB64ri32, ins.I_ADD64ri32])
+def test_recomputed_flags_of_a_symbol_have_their_own_address(
+    opcode: MIOperationName,
+) -> None:
+    _, block, _, pointer, _ = _base()
+    symbol = ConstantAddress(8, symbol_or_stackaddress=SymbolName("handler"))
+    total = _new(block, opcode, src2=symbol)
+    add_reg_op(total, opcode.OP_src1, pointer)
+    result = add_reg_res(total, opcode.RES_dst)
+    flags = add_reg_res(total, opcode.RES_EFLAGS)
+    user = _new(block, ins.I_SETCCr, cond=CCODE.BELOW)
+    add_reg_op(user, ins.I_SETCCr.OP_EFLAGS, flags)
+    add_reg_res(user, ins.I_SETCCr.RES_dst)
+
+    comparison = recompute_flags(total, user)
+    assert comparison is not None
+    assert comparison.name is ins.I_CMP64ri32
+    # The borrow of the difference, and the carry as `sum < handler`.
+    assert [operand.value for operand in comparison.operands] == [
+        pointer if opcode is ins.I_SUB64ri32 else result
+    ]
+    address = cast(ImmediateSource2Properties, comparison.properties).src2
+    assert address == symbol
+    assert address is not symbol
+
+
+def test_shift_by_a_symbol_promises_no_flags() -> None:
+    _, block, _, _, _ = _base()
+    symbol = ConstantAddress(0, symbol_or_stackaddress=SymbolName("count"))
+    assert flag_producer_kind(_new(block, ins.I_SHL64ri, src2=symbol)) is None
+    assert flag_producer_kind(_new(block, ins.I_SHL64ri, src2=3)) == (False, 64)
 
 
 def test_copy_keeps_its_address_when_the_original_is_remapped() -> None:

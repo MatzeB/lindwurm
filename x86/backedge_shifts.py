@@ -22,7 +22,7 @@ from regalloc.post_regalloc_liveness import RegisterLivenessQuery
 
 from .gen import instructions as ins
 from .gen.registers import CLS_GR64, R_EFLAGS, R_RSP
-from .operands import ImmediateSource2Properties
+from .operands import ImmediateSource2Properties, immediate_number
 
 _COMPARISONS = frozenset(
     (
@@ -52,7 +52,8 @@ def _hoist_shift(
     if len(shift.operands) != 1 or len(shift.results) != 2 or shift.results[1].uses:
         return False
     width = 64 if shift.name is ins.I_SHR64ri else 32
-    if cast(ImmediateSource2Properties, shift.properties).src2 % width == 0:
+    count = immediate_number(cast(ImmediateSource2Properties, shift.properties).src2)
+    if count is None or count % width == 0:
         return False
     incoming = block.ins[0]
     source = incoming.source

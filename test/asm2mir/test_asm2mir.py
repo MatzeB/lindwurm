@@ -41,6 +41,7 @@ from x86.operands import (
     CCODE,
     ConditionProperties,
     ConstantAddress,
+    ImmediateSource2Properties,
     ImmediateSourceProperties,
     RelocationType,
 )
@@ -83,6 +84,29 @@ def _result_register(value: Value) -> Register:
 )
 def test_instruction_matching(text: str, opcode: str) -> None:
     assert match_instruction(text).opcode.name == opcode
+
+
+@pytest.mark.parametrize(
+    ("text", "opcode"),
+    [
+        ("addb $tiny, %al", "ADD8ri"),
+        ("addw $small, %ax", "ADD16ri"),
+        ("addl $object, %eax", "ADD32ri"),
+        ("addq $object+8, %rax", "ADD64ri32"),
+        ("imulq $object, %rdi, %rax", "IMUL64rri32"),
+        ("shll $tiny, %eax", "SHL32ri"),
+        ("shufps $tiny, %xmm1, %xmm0", "SHUFPSrri"),
+        ("cmpb $tiny, 4(%rdi)", "CMP8mi"),
+        ("movw $small, (%rdi)", "MOV16mi"),
+    ],
+)
+def test_symbol_as_immediate_of_any_size(text: str, opcode: str) -> None:
+    instruction = match_instruction(text)
+    assert instruction.opcode.name == opcode
+    assert any(
+        isinstance(value, ConstantAddress) and value.symbol_or_stackaddress
+        for value in instruction.bindings.values()
+    )
 
 
 def test_octal_immediate() -> None:
@@ -220,19 +244,30 @@ def test_conditional_move_dependencies(source: str) -> None:
         assert cmov.operands[0].value is function.entry().arguments[0]
 
 
+def _immediate(function: MIFunction) -> int | ConstantAddress:
+    """The immediate of the first operation of `function`."""
+    properties = function.entry().operations[0].properties
+    if hasattr(properties, "src2"):
+        return cast(ImmediateSource2Properties, properties).src2
+    return cast(ImmediateSourceProperties, properties).src
+
+
 @pytest.mark.parametrize(
     "instruction",
     [
         "movl $object+8, %eax",
         "movq $object-8, %rax",
         "movabsq $object+16, %rax",
+        "addl $object, %eax",
+        "addq $object+4, %rax",
+        "imull $object, %edi, %eax",
+        "andl $object-1, %eax",
+        "shll $object, %eax",
     ],
 )
 def test_symbolic_immediate_roundtrip(instruction: str) -> None:
     function = _parse(instruction + "\nretq")
-    value = cast(
-        ImmediateSourceProperties, function.entry().operations[0].properties
-    ).src
+    value = _immediate(function)
     assert isinstance(value, ConstantAddress)
     assert value.symbol_or_stackaddress == "object"
     out = StringIO()
@@ -245,9 +280,7 @@ def test_symbolic_immediate_roundtrip(instruction: str) -> None:
     )
     assert "$renamed" in assembly.getvalue()
     imported = parse_assembly(StringIO(assembly.getvalue()))[0]
-    immediate = cast(
-        ImmediateSourceProperties, imported.entry().operations[0].properties
-    ).src
+    immediate = _immediate(imported)
     assert isinstance(immediate, ConstantAddress)
     assert immediate.symbol_or_stackaddress == "renamed"
     assert immediate.offset == value.offset
@@ -377,7 +410,6 @@ def test_void_and_multiple_functions() -> None:
         ("movl $object@PLT, %eax\nretq", "unsupported symbolic immediate"),
         ("movl $object-other, %eax\nretq", "unsupported symbolic immediate"),
         ("movl $object(%rip), %eax\nretq", "unsupported symbolic immediate"),
-        ("addl $object, %eax\nretq", "expected integer"),
         ("movl $1, %eax\n.data\n.long 0", "unsupported directive"),
         ("jmp missing", "unknown branch target"),
         (".Lsame:\n.Lsame:\nretq", "duplicate label"),

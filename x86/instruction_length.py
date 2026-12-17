@@ -108,8 +108,9 @@ def _immediate_length(mnemonic: str, operand: str, vector: bool) -> int:
     try:
         value = int(operand[1:], 0)
     except ValueError:
-        return 4
-    if 1 << 31 <= value < 1 << 32:
+        # A symbol's address fills the field of the instruction.
+        value = None
+    if value is not None and 1 << 31 <= value < 1 << 32:
         value -= 1 << 32  # A 32-bit immediate written unsigned.
     if mnemonic.startswith("movabs"):
         return 8
@@ -118,6 +119,8 @@ def _immediate_length(mnemonic: str, operand: str, vector: bool) -> int:
     if mnemonic.endswith("b"):
         return 1
     if mnemonic.startswith(("mov", "test")):
+        return 2 if mnemonic.endswith("w") else 4
+    if value is None:
         return 2 if mnemonic.endswith("w") else 4
     return 1 if -128 <= value <= 127 else 4
 

@@ -258,8 +258,7 @@ def x86_prepare_flag_rematerialization(flags: Value) -> Value | None:
     immediate = isinstance(compare_opcode.OP_src2, ImmediateOperand)
     other: Value | None = None
     if immediate:
-        # An integer, or a symbol's address.
-        constant = getattr(operation.properties, "src2")  # noqa: B009
+        constant = cast(ImmediateSource2Properties, operation.properties).src2
         properties = compare_opcode.properties_type(src2=constant)
     else:
         other_spec = opcode.OP_src2 if memory_left else opcode.OP_src1
@@ -488,7 +487,6 @@ def _unfold_read_modify_write(operation: Operation, flags: Value) -> Value | Non
 
     if isinstance(register_opcode.OP_src2, ImmediateOperand):
         constant = cast(ImmediateSource2Properties, operation.properties).src2
-        assert isinstance(constant, int)
         compute = Operation(
             register_opcode,
             INVALID_BLOCK,
@@ -561,7 +559,7 @@ def recompute_flags(operation: Operation, before: Operation) -> Operation | None
         return _flag_of_setcc(operation, before)
     immediate = getattr(operation.properties, "src2", None)
     properties = (
-        op.properties_type(src2=immediate)
+        op.properties_type(src2=copy(immediate))
         if immediate is not None
         else op.properties_type()
     )
@@ -607,14 +605,15 @@ def _carry_of_sum(operation: Operation, before: Operation) -> Operation | None:
             continue
         if getattr(user.properties, "cond", None) not in _CARRY_CONDITIONS:
             return None
-    immediate = getattr(operation.properties, "src2", None)
-    if isinstance(immediate, int):
-        properties = op.properties_type(src2=immediate)
+    immediate = isinstance(op.OP_src2, ImmediateOperand)
+    if immediate:
+        constant = cast(ImmediateSource2Properties, operation.properties).src2
+        properties = op.properties_type(src2=copy(constant))
     else:
         properties = op.properties_type()
     comparison = Operation(name=op, block=INVALID_BLOCK, properties=properties)
     add_reg_op(comparison, op.OP_src1, flag_producer_result(operation))
-    if not isinstance(immediate, int):
+    if not immediate:
         opcode = operation.name
         assert isinstance(opcode, MIOperationName)
         first_spec = opcode.OP_src1
@@ -748,7 +747,7 @@ def _restore(
     """`op` of `value`, its flags, detached: `cmp $immediate, value`, or
     `test value, value` or `bt $immediate, value`."""
     properties = (
-        op.properties_type(src2=immediate)
+        op.properties_type(src2=copy(immediate))
         if immediate is not None
         else op.properties_type()
     )

@@ -1385,9 +1385,17 @@ or scalar legalization run from the selection worklists.
   register, as LLVM does: the linker places everything below 2 GB, and an
   offset of 0 to 16 MB stays there. The other arithmetic, 32-bit uses,
   atomic stores and symbols of another code model keep the register; an
-  addition to memory, which LLVM folds too, also does. Preemptable globals
-  use the GOT (`_isel_got_address()`). The dynamic linker fills the GOT before
-  the program runs and nothing writes it afterwards, so the load takes the
+  addition to memory, which LLVM folds too, also does. That is selection's
+  choice alone: the property of every immediate field, 8 and 16 bits
+  included, is a number or a symbol's address (`IMMEDIATE` of
+  `make_instruction_defs.py`), which MIR text, emission and asm2mir accept
+  everywhere. Only the rounding mode of an EVEX prefix is always a number.
+  What computes with an immediate asks `immediate_number()` of
+  `x86/operands.py` and gets None for an address, whose bits only the linker
+  knows: no negation, mask, count or sum of it exists as a relocation.
+  Addresses compare and hash by value, so CSE merges equal ones. Preemptable
+  globals use the GOT (`_isel_got_address()`). The dynamic linker fills the GOT
+  before the program runs and nothing writes it afterwards, so the load takes the
   ARBITRARY state, as a pool load: placement moves it to its uses or out of
   loops, CSE merges loads of one symbol, and the allocator recreates the
   address where it is needed instead of keeping it in a register through a

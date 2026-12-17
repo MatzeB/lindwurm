@@ -62,6 +62,7 @@ from .gen.instructions import (
     I_MOV64rm,
     I_MOV64rr,
     I_POP64r,
+    I_PUSH64i32,
     I_PUSH64r,
     I_SUB64ri32,
     I_XCHG64rr,
@@ -180,7 +181,7 @@ def _offset_of(register: Register | None, frame: _Frame) -> int | None:
 def _defined_offset(operation: Operation, frame: _Frame) -> int | None:
     """How far the RSP or RBP `operation` defines is from the CFA."""
     name = operation.name
-    if name is I_PUSH64r:
+    if name in (I_PUSH64r, I_PUSH64i32):
         return None if frame.rsp is None else frame.rsp - _SLOT
     if name is I_POP64r:
         return None if frame.rsp is None else frame.rsp + _SLOT
@@ -194,6 +195,7 @@ def _defined_offset(operation: Operation, frame: _Frame) -> int | None:
         if source is None:
             return None
         size = cast(ImmediateSource2Properties, operation.properties).src2
+        assert isinstance(size, int)  # Frame code moves RSP by numbers.
         return source + size if name is I_ADD64ri32 else source - size
     if name is I_LEA64r:
         return _slot(operation, "src", frame)
@@ -266,7 +268,7 @@ def _written(
     if operation.has_trait(MI_CLOBBERS):
         units |= clobbered_register_units(operation)
     name = operation.name
-    if name is I_PUSH64r:
+    if name in (I_PUSH64r, I_PUSH64i32):
         if frame.rsp is None:
             return units, None
         return units, [(frame.rsp - _SLOT, frame.rsp)]

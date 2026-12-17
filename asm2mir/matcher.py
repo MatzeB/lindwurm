@@ -87,7 +87,7 @@ class Candidate:
             elif isinstance(spec, ImmediateOperand):
                 if not text.startswith("$"):
                     raise AssemblyError("expected immediate starting with $")
-                if spec.symbolic and re.match(r"[A-Za-z_.]", text[1:]):
+                if not spec.rounding and re.match(r"[A-Za-z_.]", text[1:]):
                     value = symbolic_immediate(text[1:])
                 else:
                     value = integer(text[1:])

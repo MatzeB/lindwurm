@@ -551,10 +551,15 @@ Other forms that llc takes:
 Static relocation model, small code model (doc/x86_isel.md, the matcher is
 `_match_symbol_immediate()`).
 
-- `addq $symbol, (mem)`: llc folds it; it needs ADD64mi32 with a symbol, and
-  no suite has it.
+Every instruction can hold one (doc/x86_isel.md); what is missing is
+selection.
+
+- `addq $symbol, (mem)`: llc folds it, and no suite has it.
 - 8-bit immediates, `cmpb $symbol, mem`, for a global whose
-  `!absolute_symbol` range fits them. llc folds those under PIC too.
+  `!absolute_symbol` range fits them. llc folds those under PIC too. An
+  instruction of 16 bits or more with a sign-extended 8-bit field needs
+  `$symbol@ABS8`, which we neither model (the `ri8` forms are not generated)
+  nor write.
 
 ## Hardening attributes: what is left
 

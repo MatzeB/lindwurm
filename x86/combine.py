@@ -146,6 +146,7 @@ from .operands import (
     add_reg_res,
     add_state_op,
     add_state_res,
+    immediate_number,
 )
 
 DEBUG = False
@@ -229,9 +230,12 @@ def _extension_guarantee(operation: Operation) -> Extensions | None:
         if operation.results[1].uses:
             return None
         width = 32 if name is I_AND32ri else 64
-        mask = cast(ImmediateSource2Properties, operation.properties).src2 & (
-            (1 << width) - 1
+        mask = immediate_number(
+            cast(ImmediateSource2Properties, operation.properties).src2
         )
+        if mask is None:
+            return None
+        mask &= (1 << width) - 1
         if mask == 0 or mask & (mask + 1) or (width == 64 and mask >= 1 << 31):
             return None
         return (Extension(mask.bit_length(), ExtensionKind.ZERO),)
@@ -420,6 +424,7 @@ def _combine_compared_lea(operation: Operation) -> Operation | None:
     if comparison is None:
         return None
     immediate = cast(ImmediateSource2Properties, comparison.properties).src2
+    assert isinstance(immediate, int)  # _compares_offset() compared it.
     op = I_SUB64ri32 if wide else I_SUB32ri
     combined = new_mi_operation(op, operation.block, op.properties_type(src2=immediate))
     add_reg_op(combined, op.OP_src1, source)
@@ -438,9 +443,11 @@ def _compares_offset(comparison: Operation, wide: bool, offset: int) -> bool:
         or not comparison.results[0].uses
     ):
         return False
-    immediate = getattr(comparison.properties, "src2")  # noqa: B009
-    if not isinstance(immediate, int):
-        return False  # A symbol's address.
+    immediate = immediate_number(
+        cast(ImmediateSource2Properties, comparison.properties).src2
+    )
+    if immediate is None:
+        return False
     if wide:
         # A 64-bit CMP sign-extends its 32-bit encoded immediate.
         signed = (immediate + (1 << 31)) % (1 << 32) - (1 << 31)

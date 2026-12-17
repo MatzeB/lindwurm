@@ -777,7 +777,7 @@ def _immediate_op(
     assert isinstance(operand_name, str)
     value = getattr(operation.properties, operand_name)
     if isinstance(value, ConstantAddress):
-        assert spec.symbolic and value.relocation in _IMMEDIATE_RELOCATIONS
+        assert not spec.rounding and value.relocation in _IMMEDIATE_RELOCATIONS
         symbol = value.symbol_or_stackaddress
         assert isinstance(symbol, str)
         result = "$" + _symbol_name(ctx, symbol)

@@ -115,6 +115,7 @@ from .operands import (
     AddressProperties,
     ImmediateSource2Properties,
     MemorySourceProperties,
+    immediate_number,
 )
 
 
@@ -338,6 +339,13 @@ def _writes_32(result: Value) -> bool:
     )
 
 
+def _shift_count(properties: object, width: int) -> int | None:
+    """The count of an immediate shift as the hardware masks it, or None if
+    it is a symbol's address."""
+    count = immediate_number(cast(ImmediateSource2Properties, properties).src2)
+    return None if count is None else count % width
+
+
 def _zero_bits(
     known: KnownExtensions, operation: Value | None, width: int
 ) -> int | None:
@@ -446,19 +454,18 @@ def x86_extension_rule(result: Value, known: KnownExtensions) -> Extensions:
         if isinstance(value, int):
             facts.append(_constant(value, 32 if name is I_MOV32ri else 64))
     elif name in (I_AND32ri, I_AND64ri32) and result is operation.results[0]:
-        mask = cast(ImmediateSource2Properties, properties).src2 & (
-            (1 << (32 if name is I_AND32ri else 64)) - 1
-        )
-        if name is I_AND32ri or mask < 1 << 31:
-            facts.append(Extension(mask.bit_length(), ZERO))
+        mask = immediate_number(cast(ImmediateSource2Properties, properties).src2)
+        if mask is not None:
+            mask &= (1 << (32 if name is I_AND32ri else 64)) - 1
+            if name is I_AND32ri or mask < 1 << 31:
+                facts.append(Extension(mask.bit_length(), ZERO))
     elif name in (I_IMUL32rr, I_IMUL32rri, I_ADD32rr, I_ADD32ri) and (
         result is operation.results[0]
     ):
         left = _zero_bits(known, _operand(result, 0), 32)
         if name is I_IMUL32rri or name is I_ADD32ri:
-            right = (
-                cast(ImmediateSource2Properties, properties).src2 & 0xFFFFFFFF
-            ).bit_length()
+            number = immediate_number(cast(ImmediateSource2Properties, properties).src2)
+            right = None if number is None else (number & 0xFFFFFFFF).bit_length()
         else:
             right = _zero_bits(known, _operand(result, 1), 32)
         if left is not None and right is not None:
@@ -471,19 +478,20 @@ def x86_extension_rule(result: Value, known: KnownExtensions) -> Extensions:
                 facts.append(Extension(bits, ZERO))
     elif name in (I_SHR32ri, I_SHR64ri) and result is operation.results[0]:
         width = 32 if name is I_SHR32ri else 64
-        count = cast(ImmediateSource2Properties, properties).src2 % width
+        count = _shift_count(properties, width)
         bits = _zero_bits(known, _operand(result, 0), width)
         if bits is not None:
-            bits = max(bits - count, 0)
+            # A shift by an unknown count keeps the zeros above.
+            bits = max(bits - (count or 0), 0)
         if count and (bits is None or bits > width - count):
             bits = width - count
         if bits is not None and bits < width:
             facts.append(Extension(bits, ZERO))
     elif name in (I_SHL32ri, I_SHL64ri) and result is operation.results[0]:
         width = 32 if name is I_SHL32ri else 64
-        count = cast(ImmediateSource2Properties, properties).src2 % width
+        count = _shift_count(properties, width)
         bits = _zero_bits(known, _operand(result, 0), width)
-        if bits is not None and bits + count < width:
+        if bits is not None and count is not None and bits + count < width:
             facts.append(Extension(bits + count, ZERO))
     elif name in (I_LEA64_32r, I_LEA64r):
         address = cast(MemorySourceProperties, properties).src
@@ -499,7 +507,7 @@ def x86_extension_rule(result: Value, known: KnownExtensions) -> Extensions:
         facts.append(Extension(bits, ZERO))
     elif name in (I_SAR32ri, I_SAR64ri) and result is operation.results[0]:
         width = 32 if name is I_SAR32ri else 64
-        count = cast(ImmediateSource2Properties, properties).src2 % width
+        count = _shift_count(properties, width)
         if count:
             facts.append(Extension(width - count, SIGN, width))
     return tuple(facts)

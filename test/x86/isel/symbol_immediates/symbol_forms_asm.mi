@@ -1,0 +1,190 @@
+// RUN: --start-before=x86.combine.x86_combine --relocation-model=static --check-regalloc --asm=body
+// The functions of symbol_forms.mi and one with a push, through every later
+// pass to assembly.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+x = import x86
+func @arithmetic64 {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %v:x.gr64, %f0:x.eflags = x.ADD64ri32 [@sym +8] %a:x.gr64
+    %w:x.gr64, %f1:x.eflags = x.IMUL64rri32 [@sym] %v:x.gr64
+    %u:x.gr64, %f2:x.eflags = x.AND64ri32 [@sym -1] %w:x.gr64
+    x.RET64
+    > ^exit %s, %u
+  ^exit(%end:state, %out:x.rax):
+}
+// ```output
+// arithmetic64:
+// 	.cfi_startproc
+// 	addq	$sym+8, %rdi
+// 	imulq	$sym, %rdi, %rax
+// 	andq	$sym-1, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @arithmetic32 {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %v:x.gr64<sub_32bit>, %f0:x.eflags = x.ADD32ri [@sym] %a:x.gr64<sub_32bit>
+    %w:x.gr64<sub_32bit>, %f1:x.eflags = x.IMUL32rri [@sym +3] %v:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %s, %w
+  ^exit(%end:state, %out:x.rax):
+}
+// ```output
+// arithmetic32:
+// 	.cfi_startproc
+// 	addl	$sym, %edi
+// 	imull	$sym+3, %edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @arithmetic16 {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %v:x.gr64<sub_16bit>, %f0:x.eflags = x.ADD16ri [@small] %a:x.gr64<sub_16bit>
+    x.RET64
+    > ^exit %s, %v
+  ^exit(%end:state, %out:x.rax):
+}
+// ```output
+// arithmetic16:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	addw	$small, %ax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @arithmetic8 {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %v:x.gr64<sub_8bit>, %f0:x.eflags = x.ADD8ri [@tiny] %a:x.gr64<sub_8bit>
+    %w:x.gr64<sub_32bit>, %f1:x.eflags = x.SHL32ri [@tiny] %v:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %s, %w
+  ^exit(%end:state, %out:x.rax):
+}
+// ```output
+// arithmetic8:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	addb	$tiny, %al
+// 	shll	$tiny, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @memory {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %s1:state = x.MOV8mi [1(#1), @tiny] %s:state, %a:x.gr64
+    %s2:state = x.MOV16mi [2(#1), @small] %s1:state, %a:x.gr64
+    %s3:state = x.MOV32mi [4(#1), @sym] %s2:state, %a:x.gr64
+    %s4:state, %f0:x.eflags = x.ADD64mi32 [8(#1), @sym +8] %s3:state, %a:x.gr64
+    %s5:state, %f1:x.eflags = x.CMP8mi [16(#1), @tiny] %s4:state, %a:x.gr64
+    %z:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %f1:x.eflags
+    x.RET64
+    > ^exit %s5, %z
+  ^exit(%end:state, %out:x.rax):
+}
+// ```output
+// memory:
+// 	.cfi_startproc
+// 	movb	$tiny, 1(%rdi)
+// 	movw	$small, 2(%rdi)
+// 	movl	$sym, 4(%rdi)
+// 	addq	$sym+8, 8(%rdi)
+// 	cmpb	$tiny, 16(%rdi)
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @shuffle {
+  ^entry(%s:state, %a:x.xmm0, %b:x.xmm1):
+    %v:x.vr128 = x.SHUFPSrri [@tiny] %a:x.vr128, %b:x.vr128
+    x.RET64
+    > ^exit %s, %v
+  ^exit(%end:state, %out:x.xmm0):
+}
+// ```output
+// shuffle:
+// 	.cfi_startproc
+// 	shufps	$tiny, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @push {
+  ^entry(%s:state, %sp:x.rsp, %a:x.rdi):
+    %s1:state, %sp1:x.rsp = x.PUSH64i32 [@sym] %s:state, %sp:x.rsp
+    %s2:state, %v:x.gr64, %sp2:x.rsp = x.POP64r %s1:state, %sp1:x.rsp
+    x.RET64
+    > ^exit %s2, %sp2, %v
+  ^exit(%end:state, %out_sp:x.rsp, %out:x.rax):
+}
+// ```output
+// push:
+// 	.cfi_startproc
+// 	pushq	$sym
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+// Every pass that reads immediates meets one it knows no number for: masks and
+// shifts whose result it would call extended, a sum it would count with, one
+// that could be inc, a product it could split, and a comparison whose flags
+// are needed twice.
+func @through_passes {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %v:x.gr64<sub_32bit>, %f0:x.eflags = x.AND32ri [@sym] %a:x.gr64<sub_32bit>
+    %e:x.gr64<sub_32bit> = x.MOV32rr %v:x.gr64<sub_32bit>
+    %w:x.gr64<sub_32bit>, %f1:x.eflags = x.SHR32ri [@tiny] %e:x.gr64<sub_32bit>
+    %y:x.gr64<sub_32bit> = x.MOVZX32rr8 %w:x.gr64<sub_8bit>
+    %t:x.gr64<sub_32bit>, %f2:x.eflags = x.SAR32ri [@tiny] %y:x.gr64<sub_32bit>
+    %h:x.gr64<sub_32bit> = x.MOVZX32rr16 %t:x.gr64<sub_16bit>
+    %u:x.gr64<sub_32bit>, %f3:x.eflags = x.ADD32ri [@sym] %h:x.gr64<sub_32bit>
+    %p:x.gr64<sub_32bit>, %f4:x.eflags = x.IMUL32rri [@sym] %u:x.gr64<sub_32bit>
+    %d:x.gr64, %f5:x.eflags = x.SUB64ri32 [@sym] %b:x.gr64
+    %g:x.eflags = x.CMP64ri32 [@sym] %b:x.gr64
+    %c:x.gr64 = x.CMOV64rr [$x.below] %g:x.eflags, %p:x.gr64, %d:x.gr64
+    %q:x.gr64, %f6:x.eflags = x.ADD64rr %c:x.gr64, %d:x.gr64
+    %r:x.gr64 = x.CMOV64rr [$x.equal] %g:x.eflags, %q:x.gr64, %b:x.gr64
+    %s1:state, %f7:x.eflags = x.ADD64mi32 [(#1), @sym] %s:state, %b:x.gr64
+    x.RET64
+    > ^exit %s1, %r
+  ^exit(%end:state, %out:x.rax):
+}
+// ```output
+// through_passes:
+// 	.cfi_startproc
+// 	andl	$sym, %edi
+// 	shrl	$tiny, %edi
+// 	movzbl	%dil, %edi
+// 	sarl	$tiny, %edi
+// 	movzwl	%di, %edi
+// 	addl	$sym, %edi
+// 	imull	$sym, %edi, %eax
+// 	movq	%rsi, %rcx
+// 	subq	$sym, %rcx
+// 	cmovbq	%rcx, %rax
+// 	addq	%rcx, %rax
+// 	cmpq	$sym, %rsi
+// 	cmoveq	%rsi, %rax
+// 	addq	$sym, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @offset_of_symbol {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %v:x.gr64 = x.LEA64r [-24(#0)] %a:x.gr64
+    %f:x.eflags = x.CMP64ri32 [@sym +24] %a:x.gr64
+    %z:x.gr64 = x.CMOV64rr [$x.below] %f:x.eflags, %v:x.gr64, %b:x.gr64
+    x.RET64
+    > ^exit %s, %z
+  ^exit(%end:state, %out:x.rax):
+}
+// ```output
+// offset_of_symbol:
+// 	.cfi_startproc
+// 	cmpq	$sym+24, %rdi
+// 	leaq	-24(%rdi), %rax
+// 	cmovbq	%rsi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```

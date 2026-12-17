@@ -139,6 +139,7 @@ def test_a_wrong_constant_in_a_slot_is_reported() -> None:
         if isinstance(VALUE_FLOW_HOOKS.classify(op), SlotConstant)
     )
     properties = store.props(MOV32miProperties)
+    assert isinstance(properties.src, int)
     properties.src += 1000
     errors = check_value_flow(function, snapshot, VALUE_FLOW_HOOKS)
     assert errors
