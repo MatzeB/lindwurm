@@ -45,7 +45,7 @@ use crate::mir::{
 };
 use crate::x86::emit::unwind::{unwind_entry_states, unwind_state_after};
 use crate::x86::instructions::ControlFlow;
-use crate::x86::passes::{remove_block, self_contained, shape};
+use crate::x86::passes::{empty_block, self_contained, shape};
 use crate::x86::regalloc::support::{assigned_register, localize_unallocated_arbitrary};
 use crate::x86::registers::{Register, SubRegIndex};
 
@@ -545,8 +545,9 @@ fn coalesce_edges(
     }
 }
 
-/// Send the predecessors of `b` to `a` and remove `b`. `duplicates` are the edges into `b` that
-/// go, each with the edge into `a` from the same block that serves for it.
+/// Redirect the predecessors of `b` to `a` and empty `b`. The caller removes
+/// it from the layout. Each duplicate edge into `b` is paired with the edge
+/// into `a` from the same block that serves for it.
 fn merge(
     cx: &mut Context,
     a: BlockId,
@@ -617,7 +618,7 @@ fn merge(
     for argument in cx.block(b).arguments().to_vec().into_iter().rev() {
         cx.remove_block_argument(argument);
     }
-    remove_block(cx, b);
+    empty_block(cx, b);
 }
 
 /// The expected visits of each block per call of a function.
@@ -954,6 +955,7 @@ fn share_tails<S: PartialEq + Clone, E: FnOnce(&Context, &MIFunction) -> HashMap
                     outside.insert(argument, partner);
                 }
                 merge(cx, keeper, block, &outside, &[], None, head);
+                cx.remove_block(block);
                 *known
                     .visits
                     .as_mut()
@@ -1037,9 +1039,7 @@ fn merge_whole_blocks<S: PartialEq, E: FnOnce(&Context, &MIFunction) -> HashMap<
         return 0;
     };
     let mut removed = 0;
-    let mut changed = true;
-    while changed {
-        changed = false;
+    loop {
         let mut groups: Vec<Vec<BlockId>> = Vec::new();
         let mut keys: HashMap<Vec<Signature>, usize> = HashMap::default();
         for &block in function.blocks(cx) {
@@ -1052,6 +1052,13 @@ fn merge_whole_blocks<S: PartialEq, E: FnOnce(&Context, &MIFunction) -> HashMap<
                 groups[index].push(block);
             }
         }
+        // Groups partition the candidates. The first successful match has
+        // already computed the entry states. From then on, matching reads
+        // the updated edges and operations, and only the next round needs
+        // the layout again.
+        let mut discarded = HashSet::default();
+        #[cfg(debug_assertions)]
+        let mut expected = function.blocks(cx).to_vec();
         for group in groups {
             let mut kept: Vec<BlockId> = Vec::new();
             for block in group {
@@ -1078,8 +1085,9 @@ fn merge_whole_blocks<S: PartialEq, E: FnOnce(&Context, &MIFunction) -> HashMap<
                         _ => continue,
                     }
                     merge(cx, keeper, block, &outside, &duplicates, make_jump, None);
-                    removed += 1;
-                    changed = true;
+                    discarded.insert(block);
+                    #[cfg(debug_assertions)]
+                    expected.retain(|&b| b != block);
                     merged = true;
                     break;
                 }
@@ -1088,6 +1096,13 @@ fn merge_whole_blocks<S: PartialEq, E: FnOnce(&Context, &MIFunction) -> HashMap<
                 }
             }
         }
+        if discarded.is_empty() {
+            break;
+        }
+        removed += discarded.len();
+        cx.remove_blocks(function.body, &discarded);
+        #[cfg(debug_assertions)]
+        assert_eq!(function.blocks(cx), expected);
     }
     removed
 }

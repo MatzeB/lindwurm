@@ -402,7 +402,7 @@ pub(crate) fn remove_block(context: &mut Context, block: BlockId) {
 }
 
 /// What [`remove_block`] does before taking the block out of the order.
-fn empty_block(context: &mut Context, block: BlockId) {
+pub(super) fn empty_block(context: &mut Context, block: BlockId) {
     for edge in context.block(block).outgoing().to_vec() {
         context.remove_edge(edge);
     }
