@@ -1670,10 +1670,12 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         256 bits or more that has no 256-bit form (`_ymm_operation()`) works
         on chunks of 128 bits, which `vextracti128` takes out and
         `vinserti128` puts together, as LLVM's x86 lowering splits such
-        operations into halves. A chunk of a vector of 256 bits or more must
-        be one of its halves. With `narrow_zmm`, one on a vector of 512 bits
-        or more without a 512-bit form (`_zmm_operation()`) works on chunks
-        of 256 bits where it has a form for those, else of 128."""
+        operations into halves. A vector counts with the padding its pieces
+        have: a <14 x i16> is a YMM register as well. A chunk of a vector of
+        256 bits or more must be one of its halves. With `narrow_zmm`, one on
+        a vector of 512 bits or more without a 512-bit form
+        (`_zmm_operation()`) works on chunks of 256 bits where it has a form
+        for those, else of 128."""
         if not self.ymm:
             return None
         wide = self.zmm and _widest_bits(operation) >= 512
@@ -1706,7 +1708,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         if (
             not vectors
             or any(lane_only(t) for t in vectors)
-            or max(element_bits(t) * t.num_elements for t in vectors) < 256
+            or max(self._register_bits(t, layout) for t in vectors) < 256
         ):
             return None
         native = _ymm_operation(operation, self.features)
@@ -1722,13 +1724,22 @@ class X86VectorLegalization(VectorLegalizationPolicy):
                 return lanes
         lanes = min(128 // element_bits(t) for t in vectors)
         if any(
-            element_bits(t) * t.num_elements >= 256 and element_bits(t) * lanes != 128
+            self._register_bits(t, layout) >= 256 and element_bits(t) * lanes != 128
             for t in vectors
         ):
             # A chunk of a wide vector would be less than a half, which no
             # instruction takes out of a YMM register.
             return None
         return lanes
+
+    def _register_bits(self, typ: VectorType, layout: DataLayout) -> int:
+        """The bits of the pieces of `typ`, with the padding of a widened
+        one: the YMM register that holds <14 x i16>."""
+        return sum(
+            element_bits(t) * t.num_elements
+            for t in self.pieces(typ, layout)
+            if isinstance(t, VectorType)
+        )
 
     def interleave_lanes(self, typ: VectorType) -> int:
         """`vpunpck*` of YMM and ZMM registers interleave each 128-bit part by

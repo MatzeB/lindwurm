@@ -1,0 +1,112 @@
+// RUN: --start-before=x86.isel.lower_generic.lower_x86_mir
+// Selection takes any shuffle of YMM and ZMM registers: one that legalization
+// should have split, and that has no better form, goes byte by byte
+// (`_shuffle_by_bytes()` in x86/isel/_isel_vectors.py).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <8 x i16> @narrow_result(<16 x i16>) #0
+declare <2 x i32> @two_lanes(<8 x i32>) #0
+declare <8 x i16> @narrow_result_zmm(<32 x i16>) #1
+attributes #0 = { "target-cpu"="haswell" "tune-cpu"="znver4" }
+attributes #1 = { "target-cpu"="znver5" }
+}
+g = import generic
+func @narrow_result {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %x:llvm<<16 x i16>>):
+    %mask:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 13, i32 12, i32 9, i32 8, i32 5, i32 4, i32 1, i32 0>"]
+    %s:llvm<<8 x i16>> = g.shuffle_vector %x, %x, %mask
+    g.return
+    > ^exit %0, %s
+  ^exit(%1:state, %2:llvm<<8 x i16>>):
+}
+// ```output
+// narrow_result:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vpshufb	.Lconst.narrow_result.v128.80808080808080800100030209080b0a(%rip), %xmm1, %xmm1
+// 	vpshufb	.Lconst.narrow_result.v128.0100030209080b0a8080808080808080(%rip), %xmm0, %xmm0
+// 	vpor	%xmm0, %xmm1, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.narrow_result.v128.80808080808080800100030209080b0a:
+// 	.quad	72060901314267914
+// 	.quad	9259542123273814144
+// .section	.rodata
+// .Lconst.narrow_result.v128.0100030209080b0a8080808080808080:
+// 	.quad	9259542123273814144
+// 	.quad	72060901314267914
+// ```
+func @two_lanes {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %x:llvm<<8 x i32>>):
+    %mask:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 4>"]
+    %s:llvm<<2 x i32>> = g.shuffle_vector %x, %x, %mask
+    g.return
+    > ^exit %0, %s
+  ^exit(%1:state, %2:llvm<<2 x i32>>):
+}
+// ```output
+// two_lanes:
+// 	.cfi_startproc
+// 	vpshufb	.Lconst.two_lanes.v128.80808080808080808080808003020100(%rip), %xmm0, %xmm1
+// 	vextracti128	$1, %ymm0, %xmm0
+// 	vpshufb	.Lconst.two_lanes.v128.80808080808080800302010080808080(%rip), %xmm0, %xmm0
+// 	vpor	%xmm0, %xmm1, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.two_lanes.v128.80808080808080808080808003020100:
+// 	.quad	9259542121168371968
+// 	.quad	9259542123273814144
+// .section	.rodata
+// .Lconst.two_lanes.v128.80808080808080800302010080808080:
+// 	.quad	216736833734738048
+// 	.quad	9259542123273814144
+// ```
+func @narrow_result_zmm {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %x:llvm<<32 x i16>>):
+    %mask:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 30, i32 1, i32 9, i32 17, i32 undef, i32 4, i32 25, i32 0>"]
+    %s:llvm<<8 x i16>> = g.shuffle_vector %x, %x, %mask
+    g.return
+    > ^exit %0, %s
+  ^exit(%1:state, %2:llvm<<8 x i16>>):
+}
+// ```output
+// narrow_result_zmm:
+// 	.cfi_startproc
+// 	vextracti32x4	$3, %zmm0, %xmm1
+// 	vpshufb	.Lconst.narrow_result_zmm.v128.80800302808080808080808080800d0c(%rip), %xmm1, %xmm1
+// 	vpshufb	.Lconst.narrow_result_zmm.v128.01008080090880808080808003028080(%rip), %xmm0, %xmm2
+// 	vpor	%xmm2, %xmm1, %xmm1
+// 	vextracti32x4	$1, %zmm0, %xmm2
+// 	vpshufb	.Lconst.narrow_result_zmm.v128.80808080808080808080030280808080(%rip), %xmm2, %xmm2
+// 	vpor	%xmm2, %xmm1, %xmm1
+// 	vextracti32x4	$2, %zmm0, %xmm0
+// 	vpshufb	.Lconst.narrow_result_zmm.v128.80808080808080800302808080808080(%rip), %xmm0, %xmm0
+// 	vpor	%xmm0, %xmm1, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.narrow_result_zmm.v128.80800302808080808080808080800d0c:
+// 	.quad	9259542123273784588
+// 	.quad	9259404143154462848
+// .section	.rodata
+// .Lconst.narrow_result_zmm.v128.01008080090880808080808003028080:
+// 	.quad	9259542121168404608
+// 	.quad	72198881433649280
+// .section	.rodata
+// .Lconst.narrow_result_zmm.v128.80808080808080808080030280808080:
+// 	.quad	9259404143154462848
+// 	.quad	9259542123273814144
+// .section	.rodata
+// .Lconst.narrow_result_zmm.v128.80808080808080800302808080808080:
+// 	.quad	216877021467279488
+// 	.quad	9259542123273814144
+// ```

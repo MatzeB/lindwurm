@@ -1347,7 +1347,8 @@ def _ymm_shuffle(
     through: broadcasts of a scalar, those of two 256-bit vectors that
     `plan_shuffle()` has a plan for, the halves that piece mode takes apart
     and puts together around conversions between 128 and 256 bits, and the
-    quarters and eighths it takes out for wider extensions."""
+    quarters and eighths it takes out for wider extensions. Any other goes
+    byte by byte (`_shuffle_by_bytes()`)."""
     typ = g.value_type(a)
     assert isinstance(typ, VectorType)
     lanes = typ.num_elements
@@ -1429,13 +1430,112 @@ def _ymm_shuffle(
         # The upper half put into the YMM register around the lower one,
         # whose upper bits it replaces (LLVM: INSERT_SUBREG into an
         # undefined register, then vinserti128).
-        insert = _insert_half(ctx)
-        both = new_mi_operation(insert, block, insert.properties_type(src3=1))
-        isel._isel_reg_op(ctx, both, insert.OP_src1, a)
-        _read_around(both)
-        isel._isel_reg_op(ctx, both, insert.OP_src2, b)
-        return add_reg_res(both, insert.RES_dst)
-    raise ValueError(f"Unsupported 256-bit shuffle {mask} in {instruction.name.name}")
+        return _join_halves(ctx, block, a, b)
+    return _shuffle_by_bytes(ctx, block, a, b, mask)
+
+
+def _join_halves(ctx: X86ISel, block: Block, low: Value, high: Value) -> Value:
+    """Two XMM values as the halves of a YMM one."""
+    insert = _insert_half(ctx)
+    both = new_mi_operation(insert, block, insert.properties_type(src3=1))
+    _reg_op(ctx, both, insert.OP_src1, low)
+    _read_around(both)
+    _reg_op(ctx, both, insert.OP_src2, high)
+    return add_reg_res(both, insert.RES_dst)
+
+
+def _join_zmm_halves(ctx: X86ISel, block: Block, low: Value, high: Value) -> Value:
+    """Two YMM values as the halves of a ZMM one."""
+    op = ins.I_VINSERTI64X4Zrri
+    operation = new_mi_operation(op, block, op.properties_type(src3=1))
+    _reg_op(ctx, operation, op.OP_src1, low)
+    _reg_op(ctx, operation, op.OP_src2, high)
+    # The lower half is the YMM register inside the result's ZMM one.
+    constraint = operand_constraints(operation)[0]
+    assert isinstance(constraint, RegisterClassOperand)
+    constraint.register_class = CLS_VR256X
+    constraint.outer_class = CLS_VR512
+    return add_reg_res(operation, op.RES_dst)
+
+
+def _shuffle_by_bytes(
+    ctx: X86ISel,
+    block: Block,
+    a: Value,
+    b: Value,
+    mask: Sequence[int | None],
+) -> Value:
+    """Any shuffle of `a` and `b`, of YMM or ZMM registers or to one, for
+    those that have no better form: each 128 bits of the result from the 128
+    bits of the inputs that hold its lanes, the bytes of each moved to their
+    places with zeros around them (`vpshufb`) and or-ed together.
+
+        <8 x i16> (13, 12, 9, 8, 5, 4, 1, 0) of a YMM register %a:
+          vextracti128 $1, %a  ->  %high
+          vpshufb {10,11,8,9,2,3,0,1,-,...}, %high
+          vpshufb {-,...,10,11,8,9,2,3,0,1}, %a
+          vpor
+
+    Legalization prefers shuffles of halves where there is no plan for the
+    whole (`narrow_lanes()` in x86/isel/vector_legalize.py), so this only
+    has to work, for whatever shape gets here."""
+    typ = g.value_type(a)
+    assert isinstance(typ, VectorType)
+    size = element_bits(typ) // 8
+    count, per_part = typ.num_elements, 16 // size
+    outer = ctx.ymm, ctx.zmm
+    ctx.ymm = ctx.zmm = False
+    try:
+        taken: dict[tuple[int, int], Value] = {}
+        results: list[Value] = []
+        for start in range(0, len(mask), per_part):
+            controls: dict[tuple[int, int], list[int]] = {}
+            for place, lane in enumerate(mask[start : start + per_part]):
+                if lane is None or g.is_undef_or_poison((a, b)[lane // count]):
+                    continue
+                source = lane // count, lane % count // per_part
+                control = controls.setdefault(source, [0x80] * 16)
+                first = lane % count % per_part * size
+                for byte in range(size):
+                    control[place * size + byte] = first + byte
+            result: Value | None = None
+            for source, control in controls.items():
+                if source not in taken:
+                    value = (a, b)[source[0]]
+                    taken[source] = _part(
+                        ctx, block, value, vector_bits(typ), source[1]
+                    )
+                moved = _binary(
+                    ctx,
+                    block,
+                    ins.I_PSHUFBrr,
+                    taken[source],
+                    _bits(ctx, int.from_bytes(bytes(control), "little")),
+                )
+                result = (
+                    moved
+                    if result is None
+                    else _binary(ctx, block, ins.I_PORrr, result, moved)
+                )
+            results.append(_bits(ctx, 0) if result is None else result)
+        if len(results) == 1:
+            return results[0]
+        halves = [
+            _join_halves(ctx, block, *results[n : n + 2])
+            for n in range(0, len(results), 2)
+        ]
+        return halves[0] if len(halves) == 1 else _join_zmm_halves(ctx, block, *halves)
+    finally:
+        ctx.ymm, ctx.zmm = outer
+
+
+def _part(ctx: X86ISel, block: Block, value: Value, bits: int, part: int) -> Value:
+    """128 bits of `value`, a register of `bits` bits."""
+    if bits == 512:
+        return _extract_quarter(ctx, block, value, part)
+    if bits == 256:
+        return _extract_half(ctx, block, value, part != 0)
+    return value
 
 
 def _quarter(ctx: X86ISel, block: Block, value: Value, offset: int) -> Value:
@@ -1956,7 +2056,8 @@ def _zmm_shuffle(
     truncation of wider lanes (`zmm_truncation()`), the start of a narrow
     vector repeated (`zmm_unit_broadcast()`), another lane of one repeated
     (`zmm_lane_splat()`) and the lanes of one or two vectors that
-    `zmm_shuffle_plan()` has a plan for."""
+    `zmm_shuffle_plan()` has a plan for. Any other goes byte by byte
+    (`_shuffle_by_bytes()`)."""
     typ = g.value_type(a)
     assert isinstance(typ, VectorType)
     if (
@@ -1994,21 +2095,9 @@ def _zmm_shuffle(
     if first is None and (plan := zmm_shuffle_plan(instruction, ctx.policy.features)):
         return _emit_shuffle(ctx, block, instruction, plan, (a, b))
     if first == ZMM_JOIN:
-        op = ins.I_VINSERTI64X4Zrri
-        operation = new_mi_operation(op, block, op.properties_type(src3=1))
-        for spec, value in ((op.OP_src1, a), (op.OP_src2, b)):
-            if g.is_selected(value, ctx.function):
-                add_reg_op(operation, spec, value)
-            else:
-                isel._isel_reg_op(ctx, operation, spec, value)
-        # The lower half is the YMM register inside the result's ZMM one.
-        constraint = operand_constraints(operation)[0]
-        assert isinstance(constraint, RegisterClassOperand)
-        constraint.register_class = CLS_VR256X
-        constraint.outer_class = CLS_VR512
-        return add_reg_res(operation, op.RES_dst)
+        return _join_zmm_halves(ctx, block, a, b)
     if first is None:
-        raise ValueError("Unsupported shuffle of 512-bit vectors")
+        return _shuffle_by_bytes(ctx, block, a, b, mask)
     width = element_bits(typ)
     if width * len(mask) == 256:
         return _extract_zmm_half(ctx, block, a, first != 0)

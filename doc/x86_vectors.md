@@ -969,11 +969,19 @@ SSE2 alone has no plan for bytes or words that mix two inputs. Lanes that
 stay in place are masked and or-ed together (`_in_place_logic()`), others
 shifted and masked one by one.
 
+No shuffle of YMM or ZMM registers is refused. One without a plan or another
+form is taken by `_shuffle_by_bytes()`: for each 128 bits of the result, a
+`vpshufb` of each 128 bits of the inputs that hold lanes of it, or-ed
+together. Legalization works on halves before it comes to that, so this is
+for shapes it did not foresee (shuffle_by_bytes_asm.mi).
+
 ### The choice between YMM and XMM pieces
 
 Lane-wise operations and other shuffles without a 256-bit form work on
 the 128-bit halves of their YMM values (`narrow_lanes()`): `vextracti128`
-takes them out, `vinserti128` puts the results together. Operations that
+takes them out, `vinserti128` puts the results together. What counts
+is the width of the pieces, with the padding of a widened one: a
+`<14 x i16>` is a YMM register too (odd_shuffles.ll). Operations that
 go lane by lane do not hold a graph back either. A graph takes YMM
 registers where that is cheaper by an estimate of the instructions
 (`_cost()`): one per piece, a shuffle its plan's or, without one, what
