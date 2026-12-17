@@ -80,8 +80,7 @@ Found on corpus seed 2027 (`30a37ed4…`, `charsequence_reset`). Rust copies it 
   fails after selection ("value in XMM17 read by an operand of x.vr128"). Without verification the
   assembly is right (`vmovq %xmm17, %rax`); the Z forms take these registers.
 
-## Scalarized x86_fp80 math intrinsics
+## Scalarized x86_fp80 classification
 
-- [ ] Vectors of x86_fp80 with llvm.minimum, llvm.maximum or llvm.is.fpclass
-  reach selection as unsupported scalar builtins. Their scalar counterparts
-  lower earlier, before legalization introduces those calls.
+- [ ] Vector legalization introduces scalar `llvm.is.fpclass.f80` calls after
+  the scalar expansion has run. Selection rejects these calls.

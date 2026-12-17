@@ -1834,8 +1834,8 @@ pub const FLOAT_MINMAX_OPERATIONS: [(&str, &str); 6] = [
     ("fmaximumnum", "maximumnum"),
     ("fminimumnum", "minimumnum"),
 ];
-/// `llvm.<stem>.f32` and `.f64` of each stem of [`FLOAT_MINMAX_OPERATIONS`].
-pub const FLOAT_MINMAX_INTRINSICS: [&str; 12] = [
+/// Scalar intrinsics expanded by [`expand_float_minmax`].
+pub const FLOAT_MINMAX_INTRINSICS: [&str; 16] = [
     "llvm.maxnum.f32",
     "llvm.maxnum.f64",
     "llvm.minnum.f32",
@@ -1848,6 +1848,12 @@ pub const FLOAT_MINMAX_INTRINSICS: [&str; 12] = [
     "llvm.maximumnum.f64",
     "llvm.minimumnum.f32",
     "llvm.minimumnum.f64",
+    // Vector legalization creates these lanes after math_intrinsics expands
+    // scalar x86_fp80 calls. The maxnum and minnum lanes call the C library.
+    "llvm.maximum.f80",
+    "llvm.minimum.f80",
+    "llvm.maximumnum.f80",
+    "llvm.minimumnum.f80",
 ];
 
 /// `fcmp predicate lhs, rhs ? chosen : other`.
@@ -1972,8 +1978,7 @@ pub fn float_minmax<X>(
     float_select(cx, block, Predicate::Uno, (lhs, rhs), nan, chosen)
 }
 
-/// Expand scalar `float` and `double` `llvm.maxnum`, `llvm.minnum`, `llvm.maximum`,
-/// `llvm.minimum`, `llvm.maximumnum` and `llvm.minimumnum` ([`float_minmax`]).
+/// Expand the scalar calls in [`FLOAT_MINMAX_INTRINSICS`] with [`float_minmax`].
 pub fn expand_float_minmax<X>(
     cx: &mut RewriteContext<'_, X>,
     value: OperationId,
@@ -1989,10 +1994,11 @@ pub fn expand_float_minmax<X>(
         .trim_start_matches("llvm.")
         .rsplit_once('.')
         .expect("a suffix");
-    let ty = if suffix == "f32" {
-        LlvmType::Float
-    } else {
-        LlvmType::Double
+    let ty = match suffix {
+        "f32" => LlvmType::Float,
+        "f64" => LlvmType::Double,
+        "f80" => LlvmType::X86Fp80,
+        _ => unreachable!("suffix of FLOAT_MINMAX_INTRINSICS"),
     };
     if info.arguments.len() != 2
         || info.arguments.iter().any(|&a| cx.value_type(a) != ty)
