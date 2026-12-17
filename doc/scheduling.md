@@ -420,6 +420,10 @@ reserved stack/frame pointers. See
 [scheduling_plan.md](scheduling_plan.md) for the design and limitations.
 `--scheduler=current` stops after the order above.
 
+A candidate shares the scheduled suffix with its parent and prepends
+one operation. Search scoring reads the register-bank footprints from
+one cached record per operation and set of crossing operands.
+
 ### Adaptive pressure retry
 
 The ordinary greedy search and narrow beam run first. A block whose best

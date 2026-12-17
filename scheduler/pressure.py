@@ -130,10 +130,26 @@ def _bits(mask: int) -> list[int]:
 
 
 @dataclass(slots=True, frozen=True)
+class _Order:
+    """An operation prepended to the already scheduled suffix."""
+
+    operation: int
+    rest: _Order | None = field(repr=False)
+
+
+def _order(first: _Order | None) -> list[int]:
+    result: list[int] = []
+    while first is not None:
+        result.append(first.operation)
+        first = first.rest
+    return result
+
+
+@dataclass(slots=True, frozen=True)
 class _State:
     remaining: int
     live: int
-    reverse_order: tuple[int, ...]
+    order: _Order | None
     peaks: tuple[int, ...]
     excess_area: int = 0
     copies: int = 0
@@ -282,7 +298,7 @@ class _BlockProblem:
         return _State(
             state.remaining & ~(1 << index),
             live,
-            (*state.reverse_order, index),
+            _Order(index, state.order),
             tuple(starmap(max, zip(state.peaks, pressure, strict=True))),
             state.excess_area
             + weight
@@ -435,7 +451,7 @@ def _problem(
     initial = _State(
         (1 << len(operations)) - 1,
         live,
-        (),
+        None,
         tuple((live & mask).bit_count() for mask in bank_values),
         carried_watch=(0,) * len(carried),
     )
@@ -693,14 +709,14 @@ def _hoist_above_calls(
     `cmov` reading its flags, both behind the call, keep their two inputs
     live across it where the selected value alone would do.
     """
-    calls = [i for i in reversed(state.reverse_order) if problem.clobbered_banks[i]]
-    if not calls:
+    if not any(problem.clobbered_banks):
         return state
+    order = _order(state.order)
+    calls = [i for i in order if problem.clobbered_banks[i]]
     predecessors = [0] * len(problem.operations)
     for index, successors in enumerate(problem.successors):
         for successor in _bits(successors):
             predecessors[successor] |= 1 << index
-    order = list(reversed(state.reverse_order))
     best = state
     tries = 0
     for call in calls:
@@ -981,7 +997,7 @@ def schedule_pressure(
             continue
         unscheduled = [op for op in block.operations if op.has_trait(UNSCHEDULED)]
         block.operations[:] = unscheduled + [
-            problem.operations[i] for i in reversed(best.reverse_order)
+            problem.operations[i] for i in _order(best.order)
         ]
         statistics.blocks_changed += 1
     if should_schedule_adjacent is not None:
