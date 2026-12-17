@@ -566,6 +566,9 @@ class RegAllocContext:
     # Values feeding a block argument that was demoted to memory, per edge. The
     # edge operand is gone by then, so the store is driven from here.
     pending_transfers: dict[BlockEdge, list[Transfer]] = field(default_factory=dict)
+    successor_reads: dict[Block, _SuccessorReads] = field(
+        default_factory=dict, repr=False
+    )
     # The arguments that were demoted, to check nothing still refers to them.
     demoted_arguments: list[Value] = field(default_factory=list)
     # Values a boundary turned out of their register. Their store goes at the
@@ -3958,6 +3961,43 @@ def _edge_transfers(ctx: RegAllocContext, edge: BlockEdge) -> list[Transfer]:
     return transfers
 
 
+def _edge_operand_values(edge: BlockEdge) -> ValueSet:
+    return {operand.value for operand in edge.operands}
+
+
+@dataclass(slots=True)
+class _SuccessorReads:
+    """How many outgoing edges of one block keep each value.
+
+    An edge contributes once per value, including when its destination uses
+    the value live through and an operand also carries it. Parallel edges to
+    the same destination contribute separately.
+    """
+
+    counts: dict[Value, int] = field(default_factory=dict)
+
+    def adjust(self, values: Iterable[Value], delta: int) -> None:
+        for value in values:
+            count = self.counts.get(value, 0) + delta
+            if count:
+                self.counts[value] = count
+            else:
+                del self.counts[value]
+
+    def adjust_edge(self, ctx: RegAllocContext, edge: BlockEdge, delta: int) -> None:
+        live = ctx.liveness[edge.dest].live_in
+        self.adjust(live, delta)
+        self.adjust(
+            (value for value in _edge_operand_values(edge) if value not in live), delta
+        )
+
+    def update_operands(
+        self, live: LiveValues, before: ValueSet, after: ValueSet
+    ) -> None:
+        self.adjust((value for value in before - after if value not in live), -1)
+        self.adjust((value for value in after - before if value not in live), 1)
+
+
 def _reserved_registers(ctx: RegAllocContext, edge: BlockEdge) -> set[Register]:
     """Registers at the end of `edge.source` that `edge` may not touch.
 
@@ -3980,14 +4020,17 @@ def _reserved_registers(ctx: RegAllocContext, edge: BlockEdge) -> set[Register]:
     exit_state = ctx.exit_states.get(predecessor)
     if exit_state is None:
         return direct
-    keep: ValueSet = set()
-    for other in predecessor.outs:
-        if other is edge:
-            continue
-        keep.update(ctx.liveness[other.dest].live_in)
-        keep.update(operand.value for operand in other.operands)
+    reads = ctx.successor_reads.get(predecessor)
+    if reads is None:
+        reads = ctx.successor_reads[predecessor] = _SuccessorReads()
+        for outgoing in predecessor.outs:
+            reads.adjust_edge(ctx, outgoing, 1)
+    live = ctx.liveness[edge.dest].live_in
+    operands = _edge_operand_values(edge)
     return direct | {
-        register for value, register in exit_state.register.items() if value in keep
+        register
+        for value, register in exit_state.register.items()
+        if reads.counts.get(value, 0) > (value in live or value in operands)
     }
 
 
@@ -3997,14 +4040,23 @@ def _reconcile_from(ctx: RegAllocContext, edge: BlockEdge) -> None:
     if DEBUG:
         print(f"Reconcile {get_value_name(predecessor)} -> {get_value_name(block)}")
     source = ctx.exit_states[predecessor]
+    reserved = _reserved_registers(ctx, edge)
+    reads = ctx.successor_reads.get(predecessor)
+    operands = _edge_operand_values(edge) if reads is not None else set()
     reconcile_edge(
         ctx,
         source,
         ctx.entry_states[block],
         _edge_transfers(ctx, edge),
         predecessor.terminator(),
-        _reserved_registers(ctx, edge),
+        reserved,
     )
+    if reads is not None:
+        # Reconciliation mutates only the operands of this edge. The cached
+        # live-ins are fixed throughout reconciliation.
+        reads.update_operands(
+            ctx.liveness[block].live_in, operands, _edge_operand_values(edge)
+        )
 
     # Transfers execute before the shared branch, so a live-through restore
     # for one successor is also available to its siblings. Reuse that SSA
@@ -4122,11 +4174,16 @@ def _isolate_edge_moves(
         for operand in edge.operands:
             if _tracked(ctx, operand.value) and not is_arbitrary(operand.value):
                 live[operand.value] = None
+        reads = ctx.successor_reads.get(source)
+        if reads is not None:
+            reads.adjust_edge(ctx, edge, -1)
         block = split_edge(function, edge)
         make_jump(block)
         ctx.entry_states[block] = _snapshot(locations)
         ctx.exit_states[block] = _snapshot(locations)
         ctx.liveness[block] = BlockLiveness(dict(live), dict(live))
+        if reads is not None:
+            reads.adjust_edge(ctx, block.ins[0], 1)
         ctx.allocated_blocks.add(block)
         changed = True
     if changed:
@@ -7906,6 +7963,7 @@ def allocate_registers(
     _isolate_edge_moves(ctx, function, edges, make_jump)
     for edge in edges:
         _reconcile_from(ctx, edge)
+    ctx.successor_reads.clear()
 
     # Last, so that every eviction point is on record before the stores that
     # have to reach them are placed.

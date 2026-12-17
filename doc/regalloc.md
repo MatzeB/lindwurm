@@ -1207,7 +1207,11 @@ just like final loads. When sibling edges need the same live-through restore
 before their shared branch, the first restore updates the predecessor's
 register and representative maps. The next edge reuses that definition; two
 independent reload definitions in the same register would overlap. Registers
-needed by a previously reconciled sibling remain reserved.
+needed by a previously reconciled sibling remain reserved. Each shared
+branch counts how many outgoing edges keep a value through liveness or an
+operand. Subtracting the current edge's contribution identifies the sibling
+reads. Splitting an edge replaces its contribution, and rewriting its
+operands updates the count before the next sibling is reconciled.
 
 ## Keeping unused loop values in memory
 

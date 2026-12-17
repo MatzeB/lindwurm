@@ -13,7 +13,15 @@ from mir.mioperation import RegisterClassResult
 from mir.mistack import StackObject
 from mir.mistate import type_state
 from mir.registers import Register, RegisterClass
-from regalloc.regalloc import AllocState, RegAllocContext, Transfer, reconcile_edge
+from regalloc.liveness import BlockLiveness
+from regalloc.regalloc import (
+    AllocState,
+    RegAllocContext,
+    Transfer,
+    _reconcile_from,
+    _reserved_registers,
+    reconcile_edge,
+)
 from test.unit.test_reconcile import ALL_REGISTERS, STUB_OP
 
 
@@ -130,6 +138,37 @@ def _slot(machine: Machine, ctx: RegAllocContext, value: Value) -> StackObject:
     ctx.spill_infos[value] = slot
     machine.slots[slot] = value
     return slot
+
+
+def test_reserved_registers_follow_reconciled_parallel_edges() -> None:
+    machine = _machine()
+    ctx = machine.context()
+    r0, r1, r2, _ = ALL_REGISTERS
+    passing, original, other, representative = (
+        machine.value(r0),
+        machine.value(r1),
+        machine.value(r2),
+        machine.value(r1),
+    )
+    source, target, elsewhere = Block(), Block(), Block()
+    source.operations.append(Operation(STUB_OP, source))
+    result = target.add_argument(RegisterClassResult(machine.register_class))
+    first = source.add_successor(target, (original,))
+    source.add_successor(target, (other,))
+    third = source.add_successor(elsewhere)
+    ctx.liveness[target] = BlockLiveness({passing: None}, {})
+    ctx.liveness[elsewhere] = BlockLiveness({}, {})
+    ctx.exit_states[source] = AllocState(
+        register={passing: r0, original: r1, other: r2},
+        current={original: representative},
+    )
+    ctx.entry_states[target] = AllocState(register={result: r1, passing: r0})
+
+    assert _reserved_registers(ctx, first) == {r0, r2}
+    assert _reserved_registers(ctx, third) == {r0, r1, r2}
+    _reconcile_from(ctx, first)
+    assert first.operands[0].value is representative
+    assert _reserved_registers(ctx, third) == {r0, r2}
 
 
 @pytest.mark.parametrize("registers", [1, 2, 4])
