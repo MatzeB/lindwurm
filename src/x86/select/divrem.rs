@@ -664,6 +664,7 @@ impl Selector<'_> {
     /// Normalize a narrow value to the actual LLVM width before a native divide.
     fn divrem_operand(
         &mut self,
+        instruction: OperationId,
         block: crate::ir::BlockId,
         value: ValueId,
         bits: u32,
@@ -673,10 +674,17 @@ impl Selector<'_> {
             return Ok(value);
         }
         if (bits == 8 || bits == 16)
-            && let Some((load, address)) =
-                self.match_load_address_operand(value, &Fold::default())?
+            && let Some((load, address)) = self.match_load_address_operand(
+                value,
+                &Fold {
+                    hoist_consumer: Some(instruction),
+                    hoist_inputs: Some(vec![value]),
+                    ..Fold::default()
+                },
+            )?
         {
-            // The extension loads: `movsbl (mem)` rather than `movzbl` and `movsbl` of the register.
+            // The extending load needs only its address. Keep it at the original load's
+            // state to avoid a cycle if the division absorbed the divisor's load.
             let opcode = match (signed, bits) {
                 (true, 8) => MOVSX32rm8,
                 (true, _) => MOVSX32rm16,
@@ -790,7 +798,7 @@ impl Selector<'_> {
             if signed && divisor >> (bits - 1) != 0 {
                 divisor -= 1i128 << bits;
             }
-            let dividend = self.divrem_operand(block, lhs, bits, signed)?;
+            let dividend = self.divrem_operand(instruction, block, lhs, bits, signed)?;
             let dividend = if self.is_selected(dividend) {
                 dividend
             } else {
@@ -875,10 +883,10 @@ impl Selector<'_> {
             }
         }
         if !narrow_unsigned || bits == 8 {
-            lhs = self.divrem_operand(block, lhs, bits, signed)?;
+            lhs = self.divrem_operand(instruction, block, lhs, bits, signed)?;
         }
         if matched.is_none() && !narrow_unsigned {
-            rhs = self.divrem_operand(block, rhs, bits, signed)?;
+            rhs = self.divrem_operand(instruction, block, rhs, bits, signed)?;
         }
         if narrow_unsigned {
             // The byte division leaves quotient and remainder together in AX: a spill keeps both.
