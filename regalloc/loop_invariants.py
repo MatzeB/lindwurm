@@ -19,7 +19,13 @@ from dataclasses import dataclass
 
 from analysis.block_frequency import BlockFrequencyInfo
 from analysis.register_pressure import RegisterPressure
-from graph.loops import Loop, LoopInfo
+from graph.loops import (
+    Loop,
+    LoopInfo,
+    LoopRegion,
+    loop_regions,
+    loops_with_boundary_edges,
+)
 from ir.ir import (
     INVALID_BLOCK,
     Block,
@@ -27,6 +33,7 @@ from ir.ir import (
     Operation,
     OpOperand,
     Value,
+    predecessor_blocks,
     value_block,
 )
 from ir.mutate import invalidate_operation
@@ -61,20 +68,9 @@ class CarriedValue:
     loop: Loop[Block]
 
 
-def _members(loop: Loop[Block], cache: dict[Loop[Block], set[Block]]) -> set[Block]:
-    members = cache.get(loop)
-    if members is None:
-        members = set()
-        for member in loop.members:
-            if isinstance(member, Loop):
-                members |= _members(member, cache)
-            else:
-                members.add(member)
-        cache[loop] = members
-    return members
-
-
-def _reads(value: Value, members: set[Block]) -> list[OpOperand | BlockEdgeOperand]:
+def _reads(
+    value: Value, members: LoopRegion[Block]
+) -> list[OpOperand | BlockEdgeOperand]:
     """The reads of `value` inside the loop, edge operands out of it included."""
     reads: list[OpOperand | BlockEdgeOperand] = []
     for use in value.uses:
@@ -103,6 +99,33 @@ def _read_block(use: OpOperand | BlockEdgeOperand) -> Block:
     block = use.owner.block
     assert block is not INVALID_BLOCK
     return block
+
+
+def _loop_pressure(
+    regions: dict[Loop[Block], LoopRegion[Block]], pressure: RegisterPressure
+) -> tuple[dict[Loop[Block], int], dict[Loop[Block], dict[str, int]]]:
+    clobbers: dict[Loop[Block], int] = {}
+    peaks: dict[Loop[Block], dict[str, int]] = {}
+    for loop in regions:
+        if loop.parent is None:
+            continue
+        clobbered = 0
+        peak = dict.fromkeys((bank.name for bank in pressure.banks), 0)
+        for member in loop.members:
+            if isinstance(member, Loop):
+                clobbered |= clobbers[member]
+                counts = peaks[member]
+                for bank in peak:
+                    peak[bank] = max(peak[bank], counts[bank])
+            else:
+                for operation in member.operations:
+                    if operation.has_trait(MI_CLOBBERS):
+                        clobbered |= clobbered_register_units(operation)
+                for bank in peak:
+                    peak[bank] = max(peak[bank], pressure.blocks[member][bank].count)
+        clobbers[loop] = clobbered
+        peaks[loop] = peak
+    return clobbers, peaks
 
 
 def carry_loop_invariants(
@@ -148,13 +171,19 @@ def carry_loop_invariants(
 
     A function with abnormal edges carries nothing.
     """
+    if not any(isinstance(member, Loop) for member in loop_info.root.members):
+        return {}, False
     if dispatch_block(function) is not None:
         # A stand-in could flow along an abnormal edge into a block entered
         # with every register clobbered (doc/returns_twice.md).
         return {}, False
     banks = pressure.banks
     liveness = compute_liveness(set(), function)
-    cache: dict[Loop[Block], set[Block]] = {}
+    regions = loop_regions(loop_info.root)
+    entered = set(
+        loops_with_boundary_edges(regions, predecessor_blocks, exclude_header=True)
+    )
+    clobbers, peaks = _loop_pressure(regions, pressure)
     order: dict[Value, int] = {
         value: index
         for index, value in enumerate(
@@ -181,18 +210,15 @@ def carry_loop_invariants(
         pending.extend(reversed(loops))
         if loop.depth == 0:
             continue
-        members = _members(loop, cache)
+        members = regions[loop]
         header = loop.members[0]
         assert isinstance(header, Block)
-        entries = [
-            edge
-            for member in members
-            for edge in member.ins
-            if edge.source not in members
-        ]
         outer = carried_in.get(loop.parent, set()) if loop.parent else set()
         carried_in[loop] = set(outer)
-        if len(entries) != 1 or entries[0].dest is not header:
+        if loop in entered:
+            continue
+        entries = [edge for edge in header.ins if edge.source not in members]
+        if len(entries) != 1:
             continue
         entry_weight = frequencies.bounded_weight(entries[0].source)
         if frequencies.bounded_weight(header) <= entry_weight:
@@ -202,13 +228,9 @@ def carry_loop_invariants(
             for value in liveness[header].live_in
             if isinstance(value.type, (RegisterClassResult, FixedRegisterResult))
         ]
-        clobbered = 0
-        for block in members:
-            for operation in block.operations:
-                if operation.has_trait(MI_CLOBBERS):
-                    clobbered |= clobbered_register_units(operation)
+        clobbered = clobbers[loop]
         enclosing = (
-            _members(loop.parent, cache)
+            regions[loop.parent]
             if loop.parent is not None and loop.parent.depth > 0
             else None
         )
@@ -247,7 +269,7 @@ def carry_loop_invariants(
         candidates.sort()
         for bank in banks:
             through = [value for value in live_through if bank.domain(value.type)]
-            peak = max(pressure.blocks[block][bank.name].count for block in members)
+            peak = peaks[loop][bank.name]
             room = len(bank.registers) - (peak - len(through))
             room -= sum(1 for value in through if value in outer)
             for _, _, value in candidates:
@@ -264,22 +286,22 @@ def carry_loop_invariants(
     by_value: dict[Value, list[Loop[Block]]] = {}
     for loop, value in chosen:
         if rematerializable(value):
-            _rebuild(loop, value, rematerialize)
+            _rebuild(loop, regions[loop], value, rematerialize)
         else:
             by_value.setdefault(value, []).append(loop)
     carried: dict[Value, CarriedValue] = {}
     for value, loops in by_value.items():
-        carried.update(_split(value, loops, register_class, stand_in))
+        carried.update(_split(value, loops, regions, register_class, stand_in))
     folded = False
     if fold_constant is not None:
         for loop, value in left_out:
-            folded |= _fold_reads(value, _members(loop, cache), fold_constant)
+            folded |= _fold_reads(value, regions[loop], fold_constant)
     return carried, bool(chosen) or folded
 
 
 def _fold_reads(
     value: Value,
-    members: set[Block],
+    members: LoopRegion[Block],
     fold_constant: Callable[[Operation, int, Value], object | None],
 ) -> bool:
     """Read `value` from memory in each instruction of `members` that reads
@@ -298,14 +320,14 @@ def _fold_reads(
 
 def _rebuild(
     loop: Loop[Block],
+    members: LoopRegion[Block],
     value: Value,
     rematerialize: Callable[[Operation, Value], Value],
 ) -> None:
     """Have the loop read a clone of `value`'s definition made on its way in."""
-    members = _members(loop, {})
-    (entry,) = (
-        edge for member in members for edge in member.ins if edge.source not in members
-    )
+    header = loop.members[0]
+    assert isinstance(header, Block)
+    (entry,) = (edge for edge in header.ins if edge.source not in members)
     clone = rematerialize(entry.source.terminator(), value)
     for use in _reads(value, members):
         use.set(clone)
@@ -317,6 +339,7 @@ def _rebuild(
 def _split(
     value: Value,
     loops: list[Loop[Block]],
+    regions: dict[Loop[Block], LoopRegion[Block]],
     register_class: Callable[[Value], RegisterClass | None],
     stand_in: Callable[[Value, RegisterClass], RegisterClassResult],
 ) -> dict[Value, CarriedValue]:
@@ -358,7 +381,7 @@ def _split(
     carried: dict[Value, CarriedValue] = {}
     for loop, argument in arguments:
         assert isinstance(argument.owner, Block)
-        members = _members(loop, {})
+        members = regions[loop]
         entry: Value | None = None
         for edge in argument.owner.ins:
             incoming = read(edge.source)

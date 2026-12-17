@@ -4,8 +4,9 @@ Loop nesting analysis: Computes nested cyclic strongly connected regions called 
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 
 from graph.dfs import pre_and_postorder
@@ -53,6 +54,85 @@ class LoopInfo[NodeT]:
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__
+
+
+@dataclass(slots=True)
+class LoopRegion[NodeT]:
+    """A loop's interval in the shared block order of the loop tree."""
+
+    blocks: list[NodeT] = field(repr=False)
+    positions: dict[NodeT, int] = field(repr=False)
+    start: int
+    stop: int
+
+    def __contains__(self, block: NodeT) -> bool:
+        return self.start <= self.positions.get(block, -1) < self.stop
+
+    def __iter__(self) -> Iterator[NodeT]:
+        for index in range(self.start, self.stop):
+            yield self.blocks[index]
+
+    def has_occurrence(self, positions: list[int]) -> bool:
+        index = bisect_left(positions, self.start)
+        return index < len(positions) and positions[index] < self.stop
+
+
+def loop_regions[NodeT](root: Loop[NodeT]) -> dict[Loop[NodeT], LoopRegion[NodeT]]:
+    """Flatten the tree once, returning its intervals in loop postorder."""
+    blocks: list[NodeT] = []
+    positions: dict[NodeT, int] = {}
+    regions: dict[Loop[NodeT], LoopRegion[NodeT]] = {}
+    pending: list[tuple[Loop[NodeT], int, Iterator[NodeT | Loop[NodeT]]]] = [
+        (root, 0, iter(root.members))
+    ]
+    while pending:
+        loop, start, members = pending[-1]
+        try:
+            member = next(members)
+        except StopIteration:
+            regions[loop] = LoopRegion(blocks, positions, start, len(blocks))
+            pending.pop()
+            continue
+        if isinstance(member, Loop):
+            pending.append((member, len(blocks), iter(member.members)))
+        else:
+            positions[member] = len(blocks)
+            blocks.append(member)
+    return regions
+
+
+def loops_with_boundary_edges[NodeT](
+    regions: dict[Loop[NodeT], LoopRegion[NodeT]],
+    adjacent: Callable[[NodeT], Iterable[NodeT]],
+    *,
+    exclude_header: bool = False,
+) -> Iterator[Loop[NodeT]]:
+    """Loops with an edge between their members and the outside.
+
+    With exclude_header, ignore edges incident to the loop's own header.
+    Extremal adjacent positions suffice to test each interval. A child
+    contributes all its nodes, even its header.
+    """
+    bounds: dict[Loop[NodeT], tuple[int, int]] = {}
+    for loop, region in regions.items():
+        low, high = len(region.blocks), -1
+        header = loop.members[0]
+        assert not isinstance(header, Loop)
+        for member in loop.members[1:] if exclude_header else loop.members:
+            if isinstance(member, Loop):
+                start, end = bounds.pop(member)
+                low, high = min(low, start), max(high, end)
+            else:
+                for node in adjacent(member):
+                    index = region.positions.get(node, -1)
+                    low, high = min(low, index), max(high, index)
+        if low < region.start or high >= region.stop:
+            yield loop
+        if exclude_header:
+            for node in adjacent(header):
+                index = region.positions.get(node, -1)
+                low, high = min(low, index), max(high, index)
+        bounds[loop] = low, high
 
 
 def _tree_paths(postorder: list[int]) -> tuple[list[int], list[int]]:

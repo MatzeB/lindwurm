@@ -32,7 +32,7 @@ from analysis.register_pressure import (
 )
 from graph.dfs import postorder
 from graph.dominance import DominatorTree, compute_dominator_tree
-from graph.loops import Loop, compute_loopinfo
+from graph.loops import Loop, LoopRegion, compute_loopinfo, loop_regions
 from ir.ir import (
     INVALID_VALUE,
     Block,
@@ -523,7 +523,7 @@ class RegAllocContext:
     )
     # Each loop's blocks, nested loops included, in loop tree order: walks
     # over them sum weights and emit restores.
-    loop_members: dict[Loop[Block], _LoopRegion] = field(
+    loop_members: dict[Loop[Block], LoopRegion[Block]] = field(
         default_factory=dict, repr=False
     )
     loop_read_positions: dict[Value, list[int]] = field(
@@ -1644,47 +1644,6 @@ def _weight(ctx: RegAllocContext, block: Block) -> float:
     return 1.0 if ctx.frequencies is None else ctx.frequencies.bounded_weight(block)
 
 
-@dataclass(slots=True)
-class _LoopRegion:
-    """A loop's interval in the shared block order of the loop tree."""
-
-    blocks: list[Block] = field(repr=False)
-    positions: dict[Block, int] = field(repr=False)
-    start: int
-    stop: int
-
-    def __contains__(self, block: Block) -> bool:
-        return self.start <= self.positions.get(block, -1) < self.stop
-
-    def __iter__(self) -> Iterator[Block]:
-        for index in range(self.start, self.stop):
-            yield self.blocks[index]
-
-    def has_occurrence(self, positions: list[int]) -> bool:
-        index = bisect_left(positions, self.start)
-        return index < len(positions) and positions[index] < self.stop
-
-
-def _loop_regions(root: Loop[Block]) -> dict[Loop[Block], _LoopRegion]:
-    """Flatten the tree once, returning its intervals in loop postorder."""
-    blocks: list[Block] = []
-    positions: dict[Block, int] = {}
-    regions: dict[Loop[Block], _LoopRegion] = {}
-    pending: list[Block | Loop[Block] | tuple[Loop[Block], int]] = [root]
-    while pending:
-        member = pending.pop()
-        if isinstance(member, Loop):
-            pending.append((member, len(blocks)))
-            pending.extend(reversed(member.members))
-        elif isinstance(member, Block):
-            positions[member] = len(blocks)
-            blocks.append(member)
-        else:
-            loop, start = member
-            regions[loop] = _LoopRegion(blocks, positions, start, len(blocks))
-    return regions
-
-
 def _loop_reads(ctx: RegAllocContext, loop: Loop[Block], value: Value) -> bool:
     sites = ctx.loop_read_positions.get(value)
     return sites is not None and ctx.loop_members[loop].has_occurrence(sites)
@@ -1704,7 +1663,7 @@ def _prepare_loop_costs(
     """
     assert ctx.flow is not None
     root = ctx.flow.loops.root
-    ctx.loop_members = _loop_regions(root)
+    ctx.loop_members = loop_regions(root)
     # Index reads once. An interval query replaces a set of all values read
     # by each loop, which would repeat the inner loops' reads at every level.
     block_clobbers: dict[Block, RegisterUnits] = {}
@@ -3149,7 +3108,7 @@ def _stored_on(
     ctx: RegAllocContext,
     edge: BlockEdge,
     value: Value,
-    members: _LoopRegion,
+    members: LoopRegion[Block],
     depth: int,
 ) -> bool | None:
     """Whether `edge` and the jump-only blocks after it, at most `depth`,

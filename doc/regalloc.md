@@ -637,7 +637,10 @@ often in an outer loop, as in SIBsim4's `link_msps`. XXH64's loop multiplies fou
 instead of rebuilding it, while `best_row`'s inner loop, which needs every
 register, rebuilds it (test/x86/regalloc/xxh64_rounds_asm.mi). Loop-entry
 pressure budgets limit how many constants can remain in registers alongside
-the other live-through values.
+the other live-through values. The loop tree's block intervals
+test whether a definition or read is inside a loop. Each loop combines its
+direct blocks and children's clobber and pressure summaries, and checks the
+header's incoming edges once the non-header entry test passes.
 Their estimated recreation cost
 includes the header frequency. When it exceeds four times their definition
 frequency (the initial store/reload cost scale), they prefer registers that
