@@ -32,7 +32,7 @@ from analysis.branch_probability import (
     WEIGHT_UNWIND,
     probabilities_from_weights,
 )
-from graph.loops import Loop, LoopInfo
+from graph.loops import Loop, LoopInfo, LoopRegion, loop_regions
 from ir.ir import Block
 
 from .mifunction import (
@@ -95,7 +95,10 @@ def successor_weights(
 
 
 def zero_back_edge(
-    loops: LoopInfo[Block], block: Block, forward: Mapping[Block, Block]
+    loops: LoopInfo[Block],
+    block: Block,
+    forward: Mapping[Block, Block],
+    regions: dict[Loop[Block], LoopRegion[Block]] | None = None,
 ) -> bool:
     """Whether the probabilities of `block` give an edge back to the header
     of a loop around it zero, while another edge has some. `forward` maps a
@@ -105,17 +108,20 @@ def zero_back_edge(
     outs = block.outs
     if numerators is None or len(numerators) != len(outs) or not any(numerators):
         return False
-    headers: set[Block] = set()
-    loop: Loop[Block] | None = loops.node2loop.get(block)
-    while loop is not None and loop.depth > 0:
-        header = loop.members[0]
-        assert isinstance(header, Block)
-        headers.add(header)
-        loop = loop.parent
-    return any(
-        numerator == 0 and forward.get(edge.dest, edge.dest) in headers
-        for numerator, edge in zip(numerators, outs, strict=True)
-    )
+    for numerator, edge in zip(numerators, outs, strict=True):
+        if numerator:
+            continue
+        target = forward.get(edge.dest, edge.dest)
+        loop = loops.node2loop.get(target)
+        if loop is None or loop.depth == 0 or loop.members[0] is not target:
+            continue
+        if regions is None:
+            regions = loop_regions(loops.root)
+        elif not regions:
+            regions.update(loop_regions(loops.root))
+        if block in regions[loop]:
+            return True
+    return False
 
 
 def estimate_zero_back_edges(
@@ -131,8 +137,9 @@ def estimate_zero_back_edges(
     when nothing moves code any more, so that a wrong zero costs at most a
     jump out of the loop (doc/block_layout.md, "Joins and profile data")."""
     exit_block: Block | None = None
+    regions: dict[Loop[Block], LoopRegion[Block]] = {}
     for block in loops.node2loop:
-        if not zero_back_edge(loops, block, forward):
+        if not zero_back_edge(loops, block, forward, regions):
             continue
         if exit_block is None:
             function = block.parent

@@ -457,7 +457,8 @@ One kind of weight layout does not take as measured: a zero on a loop's
 back edge, into the header of a loop around the branch (directly or through
 a block that only jumps on), while another edge has some
 (`estimate_zero_back_edges()` in mir/branch_probability.py, which
-`layout_blocks()` calls first). The loop vectorizer writes
+`layout_blocks()` calls first). The scan tests the targets of zero-weight
+edges against the loop intervals. The loop vectorizer writes
 `!{!"branch_weights", i32 1, i32 0}` on its loops from its own estimate, not
 from what ran. For a vector loop that runs once per entry, as in fannkuch,
 the zero is right, and the passes before layout keep it: edge moves sink
