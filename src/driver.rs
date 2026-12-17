@@ -733,6 +733,7 @@ fn compile_llvm_marked(
     // What the debug records said, which the first stage takes off each LLVM function and the
     // transfer puts on its MIR function.
     let mut detached = crate::hash::HashMap::default();
+    let mut probes = crate::hash::HashMap::default();
     // Python compiles function by function: when it writes the first data block, the functions
     // to come still have their `llvm.dbg.*` calls, whose callees that block declares.
     let mut debug_callees = Vec::new();
@@ -769,6 +770,10 @@ fn compile_llvm_marked(
                 continue;
             }
             let debug = timing::time(STAGES[0], || {
+                let blocks = crate::isel::pseudo_probes::detach_pseudo_probes(&mut llvm, function)?;
+                if !blocks.is_empty() {
+                    probes.insert(function, blocks);
+                }
                 crate::isel::debug_records::detach_debug_records(&mut llvm, function)
             })
             .ctx()?;
@@ -871,6 +876,7 @@ fn compile_llvm_marked(
         targets,
         naked,
         detached,
+        probes,
         receivers,
         sections: options.selection.sections.enabled(),
     };
@@ -891,6 +897,9 @@ fn compile_llvm_marked(
 struct Transfer {
     targets: Vec<crate::llvm_ir::FunctionId>,
     naked: crate::hash::HashSet<crate::llvm_ir::FunctionId>,
+    /// Block probes detached before the debug records.
+    probes:
+        crate::hash::HashMap<crate::llvm_ir::FunctionId, crate::isel::pseudo_probes::BlockProbes>,
     /// What the debug records said, which the first stage took off each LLVM function.
     detached: crate::hash::HashMap<crate::llvm_ir::FunctionId, Option<mir::FunctionDebug>>,
     /// The receivers of `__builtin_setjmp` that lowering found in each function.
@@ -927,6 +936,7 @@ impl Transfer {
                 parallel_memory_free_intrinsics: features
                     .map(|f| crate::x86::wide_intrinsics::parallel_wide_intrinsics(&f))
                     .unwrap_or_default(),
+                probes: self.probes.remove(&function).unwrap_or_default(),
                 receivers: self.receivers.remove(&function).unwrap_or_default(),
                 ..TransferOptions::default()
             };
@@ -2627,7 +2637,12 @@ fn simplify_test_here(text: &[u8]) -> Result<ByteString> {
         .map(|(id, _)| id)
         .collect();
     let mut receivers = crate::hash::HashMap::default();
+    let mut probes = crate::hash::HashMap::default();
     for &function in &functions {
+        let blocks = crate::isel::pseudo_probes::detach_pseudo_probes(&mut llvm, function).ctx()?;
+        if !blocks.is_empty() {
+            probes.insert(function, blocks);
+        }
         receivers.insert(
             function,
             llvm_transform::returns_twice::lower_builtin_sjlj(&mut llvm, function)
@@ -2645,6 +2660,7 @@ fn simplify_test_here(text: &[u8]) -> Result<ByteString> {
                 &mut module,
                 &TransferOptions {
                     all_attributes: true,
+                    probes: probes.remove(&function).unwrap_or_default(),
                     receivers: receivers.remove(&function).unwrap_or_default(),
                     ..TransferOptions::default()
                 },

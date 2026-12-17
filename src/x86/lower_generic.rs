@@ -118,6 +118,12 @@ fn lower_memory_call(cx: &mut RewriteContext<'_, GenericExtra>, operation: Opera
             properties,
         )
         .expect("a call");
+    if let Some(probe) = crate::mir::pseudo_probe::call_probe(cx.context, operation).cloned() {
+        cx.context
+            .properties_mut::<crate::mir::OperationProperties>(call)
+            .unwrap()
+            .set_call_probe(Some(probe));
+    }
     replace_call(cx.context, operation, call);
     true
 }

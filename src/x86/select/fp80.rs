@@ -794,6 +794,10 @@ impl Selector<'_> {
             .operand_constraints
             .clone();
         let mut properties = crate::mir::OperationProperties::machine(opcode);
+        // A call draining its x87 result to a home still counts the same call site.
+        if let Some(probe) = crate::mir::pseudo_probe::call_probe(self.cx, source) {
+            properties.set_call_probe(Some(probe.clone()));
+        }
         properties.machine = machine;
         let id = crate::mir::x86_instructions::instruction_op(self.cx, opcode);
         let operation = self.cx.add_operation(block, id, properties);

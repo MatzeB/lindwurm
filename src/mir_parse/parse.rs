@@ -168,6 +168,9 @@ impl<'a> Parser<'a> {
         }
         Ok(found)
     }
+    fn pseudo_probe(&mut self) -> Result<crate::mir::pseudo_probe::PseudoProbe> {
+        crate::mir::pseudo_probe::PseudoProbe::parse(&self.quoted()?).map_err(|e| self.error(&e))
+    }
     fn quoted(&mut self) -> Result<String> {
         let t = self.bump();
         Self::text(&t)
@@ -1088,6 +1091,17 @@ impl<'a> Parser<'a> {
         if self.eat_word("irr_loop_weight") {
             self.expect('=')?;
             props.irr_loop_weight = Some(self.u64()?);
+        }
+        if self.eat_word("pseudo_probes") {
+            self.expect('=')?;
+            self.expect('(')?;
+            loop {
+                props.pseudo_probes.0.push(self.pseudo_probe()?);
+                if !self.eat(',') {
+                    break;
+                }
+            }
+            self.expect(')')?;
         }
         *self.context.block_properties_mut(block) = props;
         self.expect(':')?;

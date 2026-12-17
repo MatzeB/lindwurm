@@ -318,6 +318,7 @@ pub(crate) fn copy_into(
     predecessor: BlockId,
     values: &[Option<ValueId>],
 ) -> HashMap<ValueId, ValueId> {
+    crate::mir::pseudo_probe::append_block_probes(context, predecessor, block);
     let jump = *context
         .block(predecessor)
         .operations()

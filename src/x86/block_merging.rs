@@ -554,7 +554,16 @@ fn merge(
     outside: &Outside,
     duplicates: &[(EdgeId, EdgeId)],
     make_jump: Option<MakeJump>,
+    head: Option<BlockId>,
 ) {
+    crate::mir::pseudo_probe::merge_block_probes(cx, a, b, head);
+    for i in 0..cx.block(a).operations().len() {
+        crate::mir::pseudo_probe::merge_call_probes(
+            cx,
+            cx.block(a).operations()[i],
+            cx.block(b).operations()[i],
+        );
+    }
     // What an edge into `a` passes, per argument of `a`, as `b` names it.
     let mut sources: Vec<ValueId> = cx
         .block(a)
@@ -931,7 +940,8 @@ fn share_tails<S: PartialEq + Clone, E: FnOnce(&Context, &MIFunction) -> HashMap
                 let position = left.iter().position(|&b| b == block).expect("left");
                 left.remove(position);
                 let frequency = known.visits.as_ref().expect("known")[&block];
-                let block = if best < cx.block(block).operations().len() {
+                let head = (best < cx.block(block).operations().len()).then_some(block);
+                let block = if head.is_some() {
                     split(cx, function, block, best, tails, &mut known.labels)
                 } else {
                     block
@@ -943,7 +953,7 @@ fn share_tails<S: PartialEq + Clone, E: FnOnce(&Context, &MIFunction) -> HashMap
                 for (argument, partner) in unread {
                     outside.insert(argument, partner);
                 }
-                merge(cx, keeper, block, &outside, &[], None);
+                merge(cx, keeper, block, &outside, &[], None, head);
                 *known
                     .visits
                     .as_mut()
@@ -1067,7 +1077,7 @@ fn merge_whole_blocks<S: PartialEq, E: FnOnce(&Context, &MIFunction) -> HashMap<
                         (Some(state), Some(other)) if state == other => {}
                         _ => continue,
                     }
-                    merge(cx, keeper, block, &outside, &duplicates, make_jump);
+                    merge(cx, keeper, block, &outside, &duplicates, make_jump, None);
                     removed += 1;
                     changed = true;
                     merged = true;

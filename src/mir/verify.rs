@@ -216,6 +216,25 @@ impl MIFunction {
                     block.label.escaped()
                 )
             });
+            if !block.properties.pseudo_probes.0.is_empty() && Some(b) == self.exit(c) {
+                report(
+                    &mut errors,
+                    &ctx,
+                    "The exit block has no code a pseudo probe could count",
+                );
+            }
+            for probe in &block.properties.pseudo_probes.0 {
+                if probe.kind != super::pseudo_probe::ProbeKind::Block {
+                    report(
+                        &mut errors,
+                        &ctx,
+                        format!("Pseudo probe {} is not a block's", probe.text()),
+                    );
+                }
+                if probe.index == 0 {
+                    report(&mut errors, &ctx, "Pseudo probes are numbered from 1");
+                }
+            }
             if !labels.insert(&block.label) {
                 report(&mut errors, &ctx, "duplicate block label");
             }
@@ -315,6 +334,15 @@ impl MIFunction {
             for &o in block.operations() {
                 let op = c.operation(o);
                 let ctx = LazyStr::new(|| format!("{}, g.{}", &*ctx, c.op_name(op.name).name));
+                if let Some(probe) = super::pseudo_probe::call_probe(c, o)
+                    && probe.kind == super::pseudo_probe::ProbeKind::Block
+                {
+                    report(
+                        &mut errors,
+                        &ctx,
+                        format!("Pseudo probe {} is not a call's", probe.text()),
+                    );
+                }
                 let Some(generic_op) = GenericOp::from_id(op.name) else {
                     if let Some(opcode) = super::x86_instructions::instruction_of(c, op.name) {
                         let location = || ctx.to_string();

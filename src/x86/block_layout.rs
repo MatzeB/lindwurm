@@ -1805,6 +1805,41 @@ fn compact_loops(
 
 // ---- rewriting
 
+fn keep_forwarded_probes(
+    cx: &mut Context,
+    function: &MIFunction,
+    forward: &HashMap<BlockId, BlockId>,
+) {
+    // Visit in the order in which forwarding_blocks collected the jumps.
+    for i in 0..function.blocks(cx).len() {
+        let block = function.blocks(cx)[i];
+        if cx.block(block).properties.pseudo_probes.0.is_empty() || !forward.contains_key(&block) {
+            continue;
+        }
+        let mut target = block;
+        while forward.contains_key(&target) {
+            let dest = cx.edge(cx.block(target).outgoing()[0]).dest;
+            if cx.block(dest).incoming().len() != 1 {
+                break;
+            }
+            target = dest;
+        }
+        if forward.contains_key(&target) {
+            target = block;
+            while forward.contains_key(&target) && cx.block(target).incoming().len() == 1 {
+                let source = cx.edge(cx.block(target).incoming()[0]).source;
+                if cx.block(source).outgoing().len() != 1 {
+                    break;
+                }
+                target = source;
+            }
+        }
+        if !forward.contains_key(&target) {
+            crate::mir::pseudo_probe::append_block_probes(cx, target, block);
+        }
+    }
+}
+
 fn rewrite_forwarded_edges(
     cx: &mut Context,
     function: &MIFunction,
@@ -2358,6 +2393,7 @@ pub fn layout_blocks(
         })
         .collect();
     let placed = compact_loops(cx, &a, placed, &recursive);
+    keep_forwarded_probes(cx, function, &a.forward);
     rewrite_forwarded_edges(cx, function, &a.forward);
     // Each edge that took over a forwarded block's edge reads `arbitrary` bits of its own.
     crate::x86::regalloc::support::localize_unallocated_arbitrary(cx, function);

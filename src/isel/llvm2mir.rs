@@ -46,6 +46,7 @@ pub struct Options {
     /// The blocks where a `__builtin_longjmp` lands, which `lower_builtin_sjlj` made
     /// (`llvm_transform::returns_twice`) before the transfer: Python lowers at its start.
     pub receivers: Vec<BlockId>,
+    pub probes: super::pseudo_probes::BlockProbes,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -60,6 +61,7 @@ impl Default for Options {
             parallel_memory_free_intrinsics: Vec::new(),
             all_attributes: false,
             receivers: Vec::new(),
+            probes: HashMap::default(),
         }
     }
 }
@@ -193,7 +195,10 @@ fn effectful(opcode: Opcode) -> bool {
 }
 
 /// The literal integer constant an operand reads, if it is one.
-fn constant_integer(llvm: &LlvmModule, operand: OperandId) -> Option<num_bigint::BigInt> {
+pub(super) fn constant_integer(
+    llvm: &LlvmModule,
+    operand: OperandId,
+) -> Option<num_bigint::BigInt> {
     let value = llvm.operand(operand).ok()?.value?;
     match llvm.value(value).ok()?.constant()? {
         crate::llvm_ir::Constant::Integer(v) => Some(v.to_bigint()),
@@ -1390,10 +1395,22 @@ pub fn llvm2mir(
         &transfer.blocks,
         transfer.context,
     )?;
-    // Properties.
+    // Only modules with descriptors have call probes.
+    let mut reader = super::pseudo_probes::has_pseudo_probes(llvm)
+        .then(super::pseudo_probes::CallProbes::default);
     for (&instruction, &operation) in transfer.operations.clone().iter() {
-        let properties =
+        let mut properties =
             instruction_properties(llvm, printer, instruction, transfer.ops[&instruction])?;
+        if let Some(reader) = &mut reader
+            && matches!(
+                properties.generic,
+                GenericProps::Call(_)
+                    | GenericProps::BuiltinCall(_)
+                    | GenericProps::InlineAsmCall(_)
+            )
+        {
+            properties.set_call_probe(reader.probe(llvm, instruction));
+        }
         transfer
             .context
             .properties_mut::<OperationProperties>(operation)
@@ -1425,6 +1442,16 @@ pub fn llvm2mir(
             Some(probabilities),
             weighted.contains(&source),
         );
+    }
+    for (&source, probes) in &options.probes {
+        if let Some(&block) = transfer.blocks.get(&source) {
+            transfer
+                .context
+                .block_properties_mut(block)
+                .pseudo_probes
+                .0
+                .clone_from(probes);
+        }
     }
     for (&source, &block) in &transfer.blocks {
         let terminator = *llvm.block(source)?.instructions().last().unwrap();

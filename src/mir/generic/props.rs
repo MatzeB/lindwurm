@@ -281,6 +281,15 @@ macro_rules! init_field {
     };
 }
 macro_rules! print_field {
+    ($out:ident, $self:ident, pseudo_probe, $ty:ty, $d:expr) => {
+        // Probes compare equal to the default for code generation, but print when present.
+        if !$crate::mir::generic::Field::falsy(&$self.pseudo_probe) {
+            $out.push((
+                "pseudo_probe",
+                $crate::mir::generic::Field::to_data(&$self.pseudo_probe),
+            ));
+        }
+    };
     ($out:ident, $self:ident, $f:ident, $ty:ty) => {
         if !$crate::mir::generic::Field::falsy(&$self.$f) {
             $out.push((
@@ -440,9 +449,16 @@ impl Fields {
     }
 }
 
-/// No properties.
+/// Machine calls use the otherwise empty generic record for their optional
+/// probe, keeping the machine operand layout and operation size unchanged.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Plain;
+pub struct Plain {
+    pub pseudo_probe: crate::mir::pseudo_probe::CallProbe,
+}
+#[allow(non_upper_case_globals)] // Preserve the unit-like constructor used by generic builders.
+pub const Plain: Plain = Plain {
+    pseudo_probe: crate::mir::pseudo_probe::ProbeData(None),
+};
 impl Record for Plain {
     fn from_attributes(_: &mut Attributes) -> Result<Self, String> {
         Ok(Plain)

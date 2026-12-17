@@ -231,6 +231,8 @@ struct Emitter<'a> {
     out: ByteString,
     block_labels: HashMap<BlockId, String>,
     tail_jumps: HashMap<BlockId, OperationId>,
+    uncounted: HashSet<BlockId>,
+    emitted_name: &'a [u8],
     avx: bool,
     rtlib_use_got: bool,
     function_number: usize,
@@ -1129,6 +1131,23 @@ impl<'a> Emitter<'a> {
         }
 
         check_high_byte_encoding(cx, operation, opcode)?;
+        if shape == ControlFlow::Jump
+            && let Target::Block(target) = targets[0]
+            && let Some(&jump) = self.tail_jumps.get(&target)
+        {
+            if !self.uncounted.contains(&target) {
+                for probe in &cx.block(target).properties.pseudo_probes.0 {
+                    self.emit_pseudo_probe(probe);
+                }
+                if let Some(probe) = crate::mir::pseudo_probe::call_probe(cx, jump) {
+                    self.emit_pseudo_probe(probe);
+                }
+            }
+        } else if let Some(probe) = crate::mir::pseudo_probe::call_probe(cx, operation)
+            && !self.uncounted.contains(&block)
+        {
+            self.emit_pseudo_probe(probe);
+        }
         let invoke_begin = self.begin_call_site(operation)?;
         self.out.push('\t');
         let info = opcode.info();
@@ -1771,6 +1790,7 @@ impl<'a> Emitter<'a> {
             let top = top.clone();
             self.emit_cfi(&top);
         }
+        let start = self.out.len();
         for &operation in cx.block(block).operations() {
             self.emit_operation(operation, next_block)?;
             if let Some(after) = self.cfi.as_ref().and_then(|c| c.after.get(&operation)) {
@@ -1778,8 +1798,44 @@ impl<'a> Emitter<'a> {
                 self.emit_cfi(&after);
             }
         }
+        let probes = &cx.block(block).properties.pseudo_probes.0;
+        if !probes.is_empty()
+            && !self.uncounted.contains(&block)
+            && holds_instruction(&self.out[start..])
+        {
+            let body = self.out.split_off(start);
+            for probe in probes {
+                self.emit_pseudo_probe(probe);
+            }
+            self.out.push_bytes(&body);
+        }
         Ok(())
     }
+
+    fn emit_pseudo_probe(&mut self, probe: &crate::mir::pseudo_probe::PseudoProbe) {
+        bwrite!(
+            &mut self.out,
+            "\t.pseudoprobe\t{} {}\n",
+            probe.text(),
+            Raw(self.emitted_name)
+        );
+    }
+}
+
+/// Inline assembly might be empty or in another section. A probe with
+/// no instruction of ours behind it would count the following block.
+fn holds_instruction(text: &[u8]) -> bool {
+    let mut assembly = false;
+    for line in text.split(|&b| b == b'\n') {
+        let line = line.trim_ascii();
+        if line.starts_with(b"#") {
+            assembly = line == b"#APP" || (assembly && line != b"#NO_APP");
+        } else if !assembly && !line.is_empty() && !line.starts_with(b".") && !line.ends_with(b":")
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// The whole register an operand or result of `INLINEASM` is in (Python
@@ -2311,6 +2367,19 @@ pub fn emit_function_text(
         symbols: writer.symbols,
         out,
         block_labels,
+        // A conditional branch runs more often than it takes its tail jump.
+        uncounted: tails
+            .jumps
+            .keys()
+            .copied()
+            .filter(|&block| {
+                cx.predecessors_iter(block).any(|b| {
+                    shape_of(cx, cx.block(b).terminator().unwrap())
+                        == Some(ControlFlow::Conditional)
+                })
+            })
+            .collect(),
+        emitted_name: &emitted_name,
         tail_jumps: tails.jumps,
         avx: policy.features.contains(FeatureAVX),
         rtlib_use_got: policy.rtlib_use_got,

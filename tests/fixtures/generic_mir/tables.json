@@ -2264,6 +2264,13 @@
      "init": true,
      "kw_only": false,
      "default": false
+    },
+    {
+     "name": "pseudo_probe",
+     "type": "PseudoProbe | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
     }
    ]
   },
@@ -2398,6 +2405,13 @@
      "init": true,
      "kw_only": false,
      "default": false
+    },
+    {
+     "name": "pseudo_probe",
+     "type": "PseudoProbe | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
     },
     {
      "name": "callee_name",
@@ -2541,6 +2555,13 @@
      "init": true,
      "kw_only": false,
      "default": false
+    },
+    {
+     "name": "pseudo_probe",
+     "type": "PseudoProbe | None",
+     "init": true,
+     "kw_only": false,
+     "default": null
     },
     {
      "name": "asm_string",
@@ -3358,7 +3379,7 @@
   }
  ],
  "sources": {
-  "isel/generic_ops.py": "b03b13b782e5f8defb3e36349cdc1f25016d1fc4374ddc3730c2f1e842e6b31e",
+  "isel/generic_ops.py": "eebf6546ac3ff5dc2e12047f0c39357a6e7d75ec1e3ded094d2374dc0202b72f",
   "isel/generic_ext_ops.py": "8a1831e7c5e46b0d63639778c0acbc352746a2ee29770f2b56df1878418b8855",
   "isel/generic_symbols.py": "510840530bc5b27632912e4f8ff179dd66ba6d71fdae48dd8e8f8d7ed433ef6c",
   "mir/arbitrary.py": "9f04acf5ef151a73a09113181741719934c8284de0ceb6b3bfd61060d7aff715",

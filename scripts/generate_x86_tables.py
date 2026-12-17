@@ -780,7 +780,13 @@ def check_instructions_against_python(data, py, supported, unsupported) -> None:
         fields = instruction_properties(instance)
         mine = [PYTHON_ADDRESS_TYPES[f[1]] if isinstance(f, tuple) else PYTHON_PROPERTY_TYPES[f]
                 for f, _ in fields]
-        properties = theirs.properties
+        # Rust keeps the optional call probe outside the machine operand layout.
+        properties = [p for p in theirs.properties if p.name != "pseudo_probe"]
+        assert (len(properties) != len(theirs.properties)) == (name in {
+            "CALL64pcrel32", "CALL64m", "CALL64r",
+            "CALL64pcrel32_INVOKE", "CALL64m_INVOKE", "CALL64r_INVOKE",
+            "TAILJMPd64", "TAILJMPm64", "TAILJMPr64",
+        }), name
         assert mine == [p.python_type for p in properties], (name, mine, theirs.properties)
         assert [n for _, n in fields] == [p.name for p in properties], name
     for name, reason in unsupported:

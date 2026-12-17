@@ -433,6 +433,7 @@ RUST_TYPES = {
     # LLVM's alias metadata (llvm_ir/alias_metadata.py): a TBAATag record and (scope, domain)
     # pairs, kept as their data values.
     "TBAATag | None": "Option<DataValue>",
+    "PseudoProbe | None": "crate::mir::pseudo_probe::CallProbe",
     "Scopes | None": "Option<DataValue>",
 }
 
@@ -442,6 +443,8 @@ def rust_default(value, rust_type: str) -> str | None:
         return None
     if isinstance(value, dict) and "enum" in value:
         return f"{value['enum'].replace('DLLStorageClass', 'DllStorageClass')}::{camel(value['member'].lower())}"
+    if rust_type == "crate::mir::pseudo_probe::CallProbe":
+        return "crate::mir::pseudo_probe::ProbeData(None)"
     if rust_type == "bool":
         return "true" if value else "false"
     if value is None:

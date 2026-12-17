@@ -318,6 +318,7 @@ record!(Call {
     nonnull: bool = false,
     range: Option<Vec<i64>> = None,
     unpredictable: bool = false,
+    pseudo_probe: crate::mir::pseudo_probe::CallProbe = crate::mir::pseudo_probe::ProbeData(None),
 });
 impl Call {
     pub fn new(function_type: LlvmType) -> Self {
@@ -338,6 +339,7 @@ impl Call {
             nonnull: false,
             range: None,
             unpredictable: false,
+            pseudo_probe: crate::mir::pseudo_probe::ProbeData(None),
         }
     }
 }
@@ -358,6 +360,7 @@ record!(BuiltinCall {
     nonnull: bool = false,
     range: Option<Vec<i64>> = None,
     unpredictable: bool = false,
+    pseudo_probe: crate::mir::pseudo_probe::CallProbe = crate::mir::pseudo_probe::ProbeData(None),
     callee_name: crate::bytes::ByteString,
 });
 impl BuiltinCall {
@@ -380,6 +383,7 @@ impl BuiltinCall {
             nonnull: false,
             range: None,
             unpredictable: false,
+            pseudo_probe: crate::mir::pseudo_probe::ProbeData(None),
         }
     }
 }
@@ -400,6 +404,7 @@ record!(InlineAsmCall {
     nonnull: bool = false,
     range: Option<Vec<i64>> = None,
     unpredictable: bool = false,
+    pseudo_probe: crate::mir::pseudo_probe::CallProbe = crate::mir::pseudo_probe::ProbeData(None),
     asm_string: Bytes,
     constraints: Bytes,
     side_effects: bool = false,
@@ -428,6 +433,7 @@ impl InlineAsmCall {
             nonnull: false,
             range: None,
             unpredictable: false,
+            pseudo_probe: crate::mir::pseudo_probe::ProbeData(None),
             side_effects: false,
             align_stack: false,
             intel_dialect: false,

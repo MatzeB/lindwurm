@@ -280,6 +280,9 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
             if crate::x86::operands::unpredictable(&p.machine) {
                 attrs.push("unpredictable=true".into());
             }
+            if let Some(probe) = p.call_probe() {
+                attrs.push(format!("pseudo_probe=\"{}\"", probe.text()).into());
+            }
             return attrs;
         }
         // x86 preparation operations: no attributes, or keyed ones in key order.
@@ -560,6 +563,15 @@ pub fn print_function_with_notes(
         }
         if let Some(weight) = p.irr_loop_weight {
             write!(out, " irr_loop_weight={weight}").unwrap();
+        }
+        if !p.pseudo_probes.0.is_empty() {
+            let texts = p
+                .pseudo_probes
+                .0
+                .iter()
+                .map(|probe| format!("\"{}\"", probe.text()))
+                .collect::<Vec<_>>();
+            write!(out, " pseudo_probes=({})", texts.join(", ")).unwrap();
         }
         out.push_str(":\n");
         write_notes(&mut out, notes, NoteItem::Block(b));

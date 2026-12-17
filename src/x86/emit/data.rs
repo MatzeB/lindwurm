@@ -1810,6 +1810,14 @@ pub fn emit_globals(
     }
     if footer {
         if format.is_elf() {
+            probe_descriptors(
+                emitter.out,
+                ir,
+                emitter
+                    .sections
+                    .as_deref()
+                    .is_some_and(|s| s.options.functions),
+            )?;
             let lines = call_graph_profile(ir, names, format)?;
             emitter.out.push_bytes(&lines);
         }
@@ -1964,4 +1972,73 @@ pub fn prune_constant_pool(context: &crate::mir::Context, function: &mut crate::
     } else {
         Some(kept.join("\n"))
     };
+}
+
+/// With function sections, give each descriptor its own COMDAT group.
+fn probe_descriptors(out: &mut ByteString, ir: &IrModule, separate: bool) -> Result<()> {
+    use crate::llvm_ir::{MetadataNodeData, MetadataValue};
+    let mut section = None;
+    for (_, named) in ir.named_metadata_entries() {
+        if named.name.as_bytes() != b"llvm.pseudo_probe_desc" {
+            continue;
+        }
+        for &node in named.operands.iter() {
+            let Some(MetadataNodeData::Tuple { operands }) =
+                &ir.metadata_node(node).map_err(ir_err)?.data
+            else {
+                return Err("expected a probe descriptor".into());
+            };
+            let [guid, hash, MetadataValue::String(name)] = &operands[..] else {
+                return Err("invalid probe descriptor".into());
+            };
+            let group = if separate {
+                let symbol = bformat!(".pseudo_probe_desc_{}", Raw(name));
+                bformat!("\"G\",@progbits,{},comdat", quoted(&symbol))
+            } else {
+                ByteString::from("\"\",@progbits")
+            };
+            if section.as_ref() != Some(&group) {
+                bwrite!(out, "\t.section\t.pseudo_probe_desc,{}\n", group);
+                section = Some(group);
+            }
+            for field in [guid, hash] {
+                let MetadataValue::TypedValue { operand, .. } = field else {
+                    return Err("expected a probe descriptor integer".into());
+                };
+                let Some(Constant::Integer(n)) = ir
+                    .value(
+                        ir.operand(*operand)
+                            .map_err(ir_err)?
+                            .value
+                            .ok_or("missing operand")?,
+                    )
+                    .map_err(ir_err)?
+                    .constant()
+                else {
+                    return Err("expected a probe descriptor integer".into());
+                };
+                out.push_str(&format!("\t.quad\t{}\n", n.to_bigint()));
+            }
+            let mut len = name.len();
+            if len < 128 {
+                out.push_str(&format!("\t.byte\t{len}\n"));
+            } else {
+                let mut encoded = Vec::new();
+                while len >= 128 {
+                    encoded.push(len as u8 | 128);
+                    len >>= 7;
+                }
+                encoded.push(len as u8);
+                out.push_str(&format!(
+                    "\t.ascii\t\"{}\"\n",
+                    asm_string(&encoded, ASCII_ESCAPES)
+                ));
+            }
+            out.push_str(&format!(
+                "\t.ascii\t\"{}\"\n",
+                asm_string(name, ASCII_ESCAPES)
+            ));
+        }
+    }
+    Ok(())
 }

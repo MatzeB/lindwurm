@@ -9,6 +9,7 @@ pub mod generic;
 pub mod llvm_type;
 pub mod notes;
 pub mod output_blocks;
+pub mod pseudo_probe;
 pub mod returns_twice;
 pub mod state;
 mod verify;
@@ -349,6 +350,7 @@ pub struct BlockProperties {
     /// How often a profile saw control enter the block as a header of an irreducible loop, from
     /// LLVM's `!irr_loop`. It stays with the block's start when the block is split.
     pub irr_loop_weight: Option<u64>,
+    pub pseudo_probes: pseudo_probe::ProbeData<Vec<pseudo_probe::PseudoProbe>>,
 }
 
 /// The block's outgoing-edge probabilities, or None if unknown (Python's
@@ -417,6 +419,7 @@ impl Default for BlockProperties {
             successor_probabilities: None,
             profiled_probabilities: false,
             irr_loop_weight: None,
+            pseudo_probes: Default::default(),
         }
     }
 }
@@ -429,7 +432,7 @@ const _: () = {
     assert!(std::mem::size_of::<ir::Operation>() == 96);
     assert!(std::mem::size_of::<ir::Value<Type>>() == 128);
     assert!(std::mem::size_of::<ir::Operand>() == 40);
-    assert!(std::mem::size_of::<ir::Block<BlockProperties>>() == 264);
+    assert!(std::mem::size_of::<ir::Block<BlockProperties>>() == 288);
     assert!(std::mem::size_of::<ir::BlockEdge>() == 48);
     // The tables hold erased rows as `None`: in a niche, except for edges.
     assert!(std::mem::size_of::<Option<ir::Operation>>() == 96);

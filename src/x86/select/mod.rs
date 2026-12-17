@@ -463,6 +463,7 @@ impl<'a> Selector<'a> {
         }
         let mut block_map = HashMap::default();
         block_map.insert(source_entry, entry);
+        crate::mir::pseudo_probe::append_block_probes(cx, entry, source_entry);
         let standing = fold::standing_states(cx, source);
         let divrem_pairs = divrem::division_pairs(cx, source);
         let protected = if policy.isel_am_protect {
@@ -659,6 +660,7 @@ impl<'a> Selector<'a> {
         }
         self.block_names.insert(label.clone());
         let properties = BlockProperties {
+            pseudo_probes: source.properties.pseudo_probes.clone(),
             no_edge_hoist: source.properties.no_edge_hoist,
             block_address: source.properties.block_address.clone(),
             landing_pad: source.properties.landing_pad,

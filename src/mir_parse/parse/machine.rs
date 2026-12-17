@@ -10,6 +10,18 @@ use crate::x86::operands::{AsmOperand, AsmOperandKind, AsmOperands};
 use crate::x86::registers::{RegisterUnits, UNIT_LIMBS};
 
 impl Parser<'_> {
+    fn call_probe(&mut self, opcode: Opcode, properties: &mut OperationProperties) -> Result<bool> {
+        if !self.eat_word("pseudo_probe") {
+            return Ok(false);
+        }
+        if !crate::mir::pseudo_probe::probed_call(opcode) {
+            return Err(self.error("only a call or a jump to a function has a pseudo probe"));
+        }
+        self.expect('=')?;
+        properties.set_call_probe(Some(self.pseudo_probe()?));
+        Ok(true)
+    }
+
     /// `[value, ...]` for an instruction with properties, then optionally `probabilities=(...)`;
     /// an instruction without may still have `[probabilities=(...)]`. The successor
     /// probabilities, which are the block's, come back apart.
@@ -19,19 +31,20 @@ impl Parser<'_> {
     ) -> Result<(OperationProperties, Probabilities)> {
         let info = opcode.info();
         let layout = info.properties();
-        let properties = OperationProperties::machine(opcode);
+        let mut properties = OperationProperties::machine(opcode);
         if layout.is_empty() {
             let mut probabilities = None;
             if self.eat('[') {
-                probabilities = Some((
-                    self.machine_probabilities(opcode)?,
-                    self.machine_profiled()?,
-                ));
+                if !self.call_probe(opcode, &mut properties)? || self.eat(',') {
+                    probabilities = Some((
+                        self.machine_probabilities(opcode)?,
+                        self.machine_profiled()?,
+                    ));
+                }
                 self.expect(']')?;
             }
             return Ok((properties, probabilities));
         }
-        let mut properties = properties;
         let mut successors = None;
         if layout.iter().all(|f| f.kind == PropKind::TrapSlots) && !self.is('[') {
             // A trap with nothing folded has no brackets.
@@ -97,7 +110,7 @@ impl Parser<'_> {
                     *crate::x86::operands::unpredictable_mut(&mut properties.machine)
                         .expect("a layout with select hints") = true;
                 }
-            } else {
+            } else if !self.call_probe(opcode, &mut properties)? || self.eat(',') {
                 successors = Some((
                     self.machine_probabilities(opcode)?,
                     self.machine_profiled()?,

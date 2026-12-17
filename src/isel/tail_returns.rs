@@ -92,6 +92,7 @@ fn tail_call(context: &Context, edge: EdgeId, kinds: &[TailCallKind]) -> Option<
 fn duplicate(context: &mut Context, edge: EdgeId, exit_block: BlockId) {
     let source = context.edge(edge).source;
     let block = context.edge(edge).dest;
+    crate::mir::pseudo_probe::append_block_probes(context, source, block);
     let ret = context.block(block).operations()[0];
     let out = context.block(block).outgoing()[0];
     let values: Vec<ValueId> = (0..context.edge(out).operands().len())

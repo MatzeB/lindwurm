@@ -2464,7 +2464,10 @@ impl DataPrinter {
         for item in all.iter().filter(|_| first) {
             if let ModuleItem::NamedMetadata(index) = item {
                 let named = module.named_metadata(*index)?;
-                if named.name == "llvm.module.flags".into() || named.name == "llvm.ident".into() {
+                if named.name == "llvm.module.flags".into()
+                    || named.name == "llvm.ident".into()
+                    || named.name == "llvm.pseudo_probe_desc".into()
+                {
                     ordered.push(*item);
                     data_roots.extend(named.operands.iter().copied());
                 }
@@ -2569,6 +2572,7 @@ fn with_metadata_globals(
                 if named.name == "llvm.dbg.cu".into()
                     || named.name == "llvm.module.flags".into()
                     || named.name == "llvm.ident".into()
+                    || named.name == "llvm.pseudo_probe_desc".into()
                 {
                     roots.extend(named.operands.iter().copied());
                 }

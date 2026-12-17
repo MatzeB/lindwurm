@@ -815,6 +815,12 @@ impl Selector<'_> {
             builder = builder.extra_result("return", constraint);
         }
         let built = self.build(builder)?;
+        if let Some(probe) = crate::mir::pseudo_probe::call_probe(self.cx, call).cloned() {
+            self.cx
+                .properties_mut::<crate::mir::OperationProperties>(built.op)
+                .unwrap()
+                .set_call_probe(Some(probe));
+        }
         if let Some(first) = first_store
             && !tail
             && area.is_none()
