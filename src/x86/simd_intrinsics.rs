@@ -2128,13 +2128,7 @@ pub fn simd_intrinsic(name: &str) -> Option<&'static SimdIntrinsic> {
 
 /// The names of the `Classify` intrinsics.
 pub fn classifications() -> Vec<&'static str> {
-    let intrinsics = table().intrinsics.iter();
-    let mut names: Vec<&'static str> = intrinsics
-        .filter(|(_, intrinsic)| intrinsic.kind == SimdKind::Classify)
-        .map(|(name, _)| name.as_str())
-        .collect();
-    names.sort_unstable();
-    names
+    crate::x86::gen_tables::folds::CLASSIFICATIONS.to_vec()
 }
 
 /// Every intrinsic of the table, in no particular order.
@@ -2146,21 +2140,30 @@ pub(crate) fn simd_intrinsics() -> impl Iterator<Item = &'static SimdIntrinsic> 
 /// The names of the masked AVX-512 conversions: the `Convert` intrinsics with a pass-through and
 /// a mask after the source (Python's `_CONVERSIONS` of `x86/isel/masked_conversions.py`).
 pub fn masked_conversions() -> Vec<&'static str> {
-    let mut names: Vec<&'static str> = table()
-        .intrinsics
-        .iter()
-        .filter(|(_, intrinsic)| {
-            intrinsic.kind == SimdKind::Convert && intrinsic.arguments.len() >= 3
-        })
-        .map(|(name, _)| name.as_str())
-        .collect();
-    names.sort_unstable();
-    names
+    crate::x86::gen_tables::folds::MASKED_CONVERSIONS.to_vec()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rewrite_names_match_the_simd_table() {
+        let mut classes = Vec::new();
+        let mut conversions = Vec::new();
+        for (name, intrinsic) in &table().intrinsics {
+            if intrinsic.kind == SimdKind::Classify {
+                classes.push(name.as_str());
+            }
+            if intrinsic.kind == SimdKind::Convert && intrinsic.arguments.len() >= 3 {
+                conversions.push(name.as_str());
+            }
+        }
+        classes.sort_unstable();
+        conversions.sort_unstable();
+        assert_eq!(classifications(), classes);
+        assert_eq!(masked_conversions(), conversions);
+    }
 
     #[test]
     fn the_table_has_its_522_calls() {

@@ -1167,7 +1167,15 @@ def selection_forms() -> list[str]:
     generates (Python's `YMM_FORMS`, `ZMM_FORMS`, `PACKED_EXTEND_FORMS`, ..., `X87_CALL_NAMES`), as matches."""
     from x86.gen import instructions as gen  # noqa: PLC0415
 
+    from x86.isel.masked_conversions import _CLASSIFY, _CONVERSIONS  # noqa: PLC0415
+
+    # Register these rewrites without constructing all the SIMD intrinsics at startup.
     out: list[str] = []
+    for key, names in (("CLASSIFICATIONS", _CLASSIFY.values()), ("MASKED_CONVERSIONS", _CONVERSIONS)):
+        out.append(f"pub const {key}: &[&str] = &[")
+        out.extend(f"    {rust_str(name)}," for name in sorted(names))
+        out.append("];")
+        out.append("")
 
     def rust(value: object) -> str:
         if isinstance(value, bool):
