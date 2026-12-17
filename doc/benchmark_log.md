@@ -47,7 +47,7 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
-## 2026-12-17: products fused into sums, reductions by halving
+## 2026-12-17 22:30 UTC — Products fused into sums, reductions by halving
 
 Main 80479b6e1 against the change ("Halve float reductions and contract
 products into sums" up to "Fuse a product only if one sum reads it") and
@@ -78,7 +78,8 @@ there.
 
 Over 114 float programs the executed instructions fall by 4.8 percent with
 `-ffast-math` and 4.6 percent with `-ffp-contract=fast` (geometric mean,
-DynamoRIO, haswell/znver4). RealMM is a chain of 39 sums without a loop:
+DynamoRIO, haswell/znver4), counted while products with several readers
+were still fused; without that they move by +0.002 and -0.04 percent. RealMM is a chain of 39 sums without a loop:
 TODO.md, "Float sums and vector math".
 
 Dot products of floats with four accumulators, reduced by halving, haswell
