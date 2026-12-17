@@ -1986,7 +1986,6 @@ def _narrow_loaded_bits(ctx: GenericRewriteContext, operation: Operation) -> boo
     Keep the access at its original state position. Do not follow arithmetic:
     changing its high input bits could introduce poison through wrap flags.
     """
-    block = operation.block
     if (
         operation.name is not ops.I_Load
         or not ctx.layout.little_endian

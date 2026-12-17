@@ -51,10 +51,11 @@ def _assumptions(comparison: Operation) -> list[Operation] | None:
     anything else reads it too."""
     calls: list[Operation] = []
     for use in comparison.results[0].uses:
+        if not isinstance(use, OpOperand):
+            return None
         call = use.owner
         if (
-            not isinstance(call, Operation)
-            or call.name is not ops.I_BuiltinCall
+            call.name is not ops.I_BuiltinCall
             or call.results
             or len(g.data_inputs(call)) != 1
             or call.props(BuiltinCallProperties).callee_name != "llvm.assume"
@@ -77,10 +78,11 @@ def merged_low_bits(
     A block argument, a select's result or a freeze holds `value` or
     something else, whose bits do not matter here: if no reader looks above
     the returned bits, `value` may change there without touching the other
-    inputs. A zero extension passes the same bits on. The arguments of `exit_block` are the function's results, read
-    in full. Truncations and `and` bound the bits on the way to their own
-    users; of an `and`, the bits the other operand is known to have zero
-    do not count, without any fact about `value` itself.
+    inputs. A zero extension passes the same bits on. The arguments of
+    `exit_block` are the function's results, read in full. Truncations and
+    `and` bound the bits on the way to their own users; of an `and`, the
+    bits the other operand is known to have zero do not count, without any
+    fact about `value` itself.
 
     The caller drops the poison flags of the operations in `flagged`
     (`drop_poison_flags()`) and removes the `llvm.assume` calls in
