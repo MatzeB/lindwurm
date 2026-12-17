@@ -1100,7 +1100,7 @@ pub fn simplify_boundary_parameters(env: &mut Env) {
     // - the replacements are made at the end (`replace_block_arguments`), with the use lists kept
     //   aside.
     let mut incoming: HashMap<ValueId, HashMap<Option<ValueId>, usize>> = HashMap::default();
-    let mut feeds: HashMap<ValueId, Vec<(ValueId, usize)>> = HashMap::default();
+    let mut feeds: HashMap<ValueId, OrderedMap<ValueId, usize>> = HashMap::default();
     for &parameter in &parameters {
         let ValueProducer::Block(block) = env.cx.value(parameter).owner else {
             panic!("a block parameter")
@@ -1113,17 +1113,14 @@ pub fn simplify_boundary_parameters(env: &mut Env) {
                 *counts.entry(value).or_default() += 1;
             }
         }
-        let mut fed: Vec<(ValueId, usize)> = Vec::new();
+        let mut fed = OrderedMap::new();
         for &use_ in env.cx.value(parameter).uses() {
             if let OperandOwner::Edge(edge) = env.cx.operand(use_).owner {
                 let other =
                     env.cx.block(env.cx.edge(edge).dest).arguments()[env.cx.operand(use_).number];
                 if parameters.contains(&other) {
-                    let count = match fed.iter().position(|&(x, _)| x == other) {
-                        Some(index) => fed.remove(index).1,
-                        None => 0,
-                    };
-                    fed.push((other, count + 1));
+                    let count = fed.remove(&other).unwrap_or(0);
+                    fed.insert(other, count + 1);
                 }
             }
         }
@@ -1143,7 +1140,7 @@ pub fn simplify_boundary_parameters(env: &mut Env) {
             _ => continue,
         };
         let fed = feeds.remove(&parameter).unwrap_or_default();
-        for &(other, count) in &fed {
+        for (&other, &count) in fed.iter() {
             if !parameters.contains(&other) {
                 continue;
             }
@@ -1164,17 +1161,15 @@ pub fn simplify_boundary_parameters(env: &mut Env) {
         }
         // The uses of the parameter go behind those of its replacement.
         if let Some(into) = feeds.get_mut(&replacement) {
-            for &(other, count) in &fed {
-                if other == replacement || !parameters.contains(&other) {
+            // Ignore replaced parameters when reading each map, so a chain
+            // never has to scan the entire destination for obsolete entries.
+            for (&other, &count) in fed.iter() {
+                if other == parameter || other == replacement || !parameters.contains(&other) {
                     continue;
                 }
-                let before = match into.iter().position(|&(x, _)| x == other) {
-                    Some(index) => into.remove(index).1,
-                    None => 0,
-                };
-                into.push((other, before + count));
+                let before = into.remove(&other).unwrap_or(0);
+                into.insert(other, before + count);
             }
-            into.retain(|&(other, _)| parameters.contains(&other) && other != parameter);
         }
         steps.push((parameter, replacement));
         parameters.remove(&parameter);
