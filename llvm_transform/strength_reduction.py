@@ -2993,7 +2993,8 @@ class _Instance:
                 print(f"  {_format_use(use)}")
                 for formula in use.formulae:
                     print(f"    {formula.format(self.registers)}")
-        self._generate_all_reuse_formulae()
+        with self.recurrences.manager.memoize_additions():
+            self._generate_all_reuse_formulae()
         self._filter_out_undesirable_dedicated_registers()
         self._narrow_search_space()
         result = self._solve()

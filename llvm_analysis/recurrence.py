@@ -63,7 +63,8 @@ step never takes such a term. The design is in doc/strength_reduction.md.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from llvm_analysis.loops import LoopBlocks
@@ -839,6 +840,7 @@ class LoopRecurrences:
 
     def __init__(self, loops: Iterable[LoopBlocks]) -> None:
         self.loops: dict[BasicBlock, LoopBlocks] = {loop.header: loop for loop in loops}
+        self._additions: dict[tuple[Linear, Linear, int], Linear] | None = None
         self._ranks: dict[Term | Linear, int] = {}
         self._analyses: dict[BasicBlock, Recurrences] = {}
         self._counts: dict[BasicBlock, int | None] = {}
@@ -1290,8 +1292,31 @@ class LoopRecurrences:
             return self.linear(bits, 0, [(only, 1)])
         return self.linear(bits, 0, [(Product(bits, tuple(rest)), 1)])
 
+    @contextmanager
+    def memoize_additions(self) -> Iterator[None]:
+        """Share intermediate sums during a walk over unchanged IR."""
+        previous = self._additions
+        self._additions = {}
+        try:
+            yield
+        finally:
+            self._additions = previous
+
     def add(self, a: Linear, b: Linear, factor: int = 1) -> Linear:
         """`a + factor * b`."""
+        cache = self._additions
+        if cache is None:
+            return self._add(a, b, factor)
+        key = (a, b, factor)
+        result = cache.get(key)
+        if result is None:
+            result = self._add(a, b, factor)
+            if len(cache) == 16_384:
+                cache.clear()
+            cache[key] = result
+        return result
+
+    def _add(self, a: Linear, b: Linear, factor: int) -> Linear:
         assert a.bits == b.bits
         return self.linear(
             a.bits,
