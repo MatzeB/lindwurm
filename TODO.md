@@ -7,6 +7,32 @@
 - Support `-partition-static-data-sections` and `-function-splitting=all`.
 - Support `-call-graph-section`.
 
+## Pseudo probes
+
+`-fpseudo-probe-for-profiling` is not supported: `llvm.pseudoprobe` fails in
+instruction selection, and `!llvm.pseudo_probe_desc` is not written. Do not
+model block probes as operations, as LLVM's `PSEUDO_PROBE` does: each pass
+would have to look past them, and their state would order memory accesses.
+
+- A block probe belongs to its block: a list on the block of function GUID,
+  index, attributes, distribution factor and inline stack, filled by
+  `llvm2mir` and written as `.pseudoprobe` where the block starts.
+- A call probe belongs to its call, whose address the profile needs. LLVM
+  passes it in the discriminator of the call's debug location.
+- What changes blocks decides about the list: joining two blocks in a row
+  concatenates, duplicating copies and splits the factor, removing a block
+  drops it.
+- Probes must not change code by accident. Where they do it to keep the
+  profile's signal, it is an explicit rule with an option. Merged tails keep
+  the probes at the start of their blocks; what is lost is the direction of a
+  branch that goes away, when its targets are merged or become a `cmov`. The
+  next build cannot see that branch's bias then.
+- Open question, how much code quality that signal is worth. A start: merge
+  cold blocks freely, keep hot blocks apart where merging saves only size,
+  and still take a `cmov` that is faster. Measure over two generations:
+  build with each rule, profile that binary, rebuild and compare. Compare
+  the rules with those of LLVM's branch folding and SimplifyCFG.
+
 ## Benchmark harness: stable external PGO training keys
 
 - Keep frozen measurement campaigns on explicitly pinned original profiles;
