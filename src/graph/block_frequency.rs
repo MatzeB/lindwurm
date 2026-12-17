@@ -6,7 +6,9 @@
 //! sum follows Python's dict orders, so that the floating-point results are the same.
 
 use super::NodeKey;
-use super::loops::{LoopId, LoopInfo, Member};
+use super::loops::{
+    LoopId, LoopInfo, LoopRegion, LoopRegions, Member, loop_regions, loops_with_boundary_edges,
+};
 use crate::hash::{HashMap, HashSet};
 use std::collections::VecDeque;
 use std::hash::Hash;
@@ -189,46 +191,32 @@ struct LoopSummary<N> {
     exits: Ordered<N>,
 }
 
-fn loop_scopes<N: NodeKey>(
-    info: &LoopInfo<N>,
-    root: LoopId,
-) -> (Vec<LoopId>, HashMap<LoopId, HashSet<N>>) {
-    let mut loops = Vec::new();
-    let mut work = vec![root];
-    while let Some(id) = work.pop() {
-        loops.push(id);
-        for member in &info.loops[id.0].members {
-            if let Member::Loop(inner) = member {
-                work.push(*inner);
-            }
-        }
-    }
-    let mut scopes: HashMap<LoopId, HashSet<N>> = HashMap::default();
-    for &id in loops.iter().rev() {
-        let mut scope = HashSet::default();
-        for member in &info.loops[id.0].members {
-            match member {
-                Member::Loop(inner) => scope.extend(scopes[inner].iter().copied()),
-                Member::Node(n) => {
-                    scope.insert(*n);
-                }
-            }
-        }
-        scopes.insert(id, scope);
-    }
-    (loops, scopes)
+/// Direct members partition the scope in block order, including after flattening
+/// a child with multiple entries. The last start at or before a target owns it.
+fn member_starts<N: NodeKey>(
+    members: &[Key<N>],
+    regions: &LoopRegions<N>,
+    scope: &LoopRegion<N>,
+) -> Vec<usize> {
+    members
+        .iter()
+        .map(|member| match member {
+            Key::Node(n) => scope.position(n).expect("node inside its loop"),
+            Key::Loop(id) => regions[id].start(),
+        })
+        .collect()
 }
 
 fn owners<N: NodeKey>(
     info: &LoopInfo<N>,
     id: LoopId,
-    scopes: &HashMap<LoopId, HashSet<N>>,
+    regions: &LoopRegions<N>,
 ) -> HashMap<N, Key<N>> {
     let mut result = HashMap::default();
     for member in &info.loops[id.0].members {
         match member {
             Member::Loop(inner) => {
-                result.extend(scopes[inner].iter().map(|&n| (n, Key::Loop(*inner))));
+                result.extend(regions[inner].iter().map(|n| (n, Key::Loop(*inner))));
             }
             Member::Node(n) => {
                 result.insert(*n, Key::Node(*n));
@@ -275,7 +263,7 @@ fn topological_order<N: NodeKey>(
 fn summarize<N: NodeKey>(
     info: &LoopInfo<N>,
     id: LoopId,
-    scopes: &HashMap<LoopId, HashSet<N>>,
+    regions: &LoopRegions<N>,
     summaries: &HashMap<LoopId, LoopSummary<N>>,
     branches: &BranchProbabilityInfo<N>,
 ) -> LoopSummary<N> {
@@ -290,7 +278,8 @@ fn summarize<N: NodeKey>(
     let Key::Node(header) = members[0] else {
         unreachable!()
     };
-    let owners = owners(info, id, scopes);
+    let scope = &regions[&id];
+    let starts = member_starts(&members, regions, scope);
     let mut edges: HashMap<Key<N>, Ordered<Key<N>>> =
         members.iter().map(|&m| (m, Ordered::new())).collect();
     let mut exits: HashMap<Key<N>, Ordered<N>> = HashMap::default();
@@ -308,7 +297,8 @@ fn summarize<N: NodeKey>(
             if target == header {
                 continue; // Collect repeated iterations through the scale below.
             }
-            if let Some(&destination) = owners.get(&target) {
+            if let Some(position) = scope.position(&target) {
+                let destination = members[starts.partition_point(|&start| start <= position) - 1];
                 edges
                     .get_mut(&member)
                     .expect("a member")
@@ -494,34 +484,47 @@ fn pinned_shares(weights: &[Option<u64>], internal: &[(usize, usize, f64)]) -> V
 fn summarize_entered<N: NodeKey>(
     info: &LoopInfo<N>,
     id: LoopId,
-    scopes: &HashMap<LoopId, HashSet<N>>,
+    regions: &LoopRegions<N>,
     summaries: &mut HashMap<LoopId, LoopSummary<N>>,
     branches: &BranchProbabilityInfo<N>,
     entered: &HashSet<LoopId>,
 ) {
-    let members = flattened(info, id, entered);
-    for member in &members {
-        if let Key::Loop(l) = *member
-            && !summaries.contains_key(&l)
-        {
-            summarize_entered(info, l, scopes, summaries, branches, entered);
-        }
-    }
-    if !entered.contains(&id) {
-        let summary = summarize(info, id, scopes, summaries, branches);
-        summaries.insert(id, summary);
-        return;
-    }
-    let mut owners: HashMap<N, Key<N>> = HashMap::default();
-    for &member in &members {
-        match member {
-            Key::Loop(l) => owners.extend(scopes[&l].iter().map(|&n| (n, member))),
-            Key::Node(n) => {
-                owners.insert(n, member);
+    // Only descend into children whose summaries are missing. Keep their
+    // parent's flattened members on the stack until all children are ready.
+    let mut pending = vec![(id, None::<Vec<Key<N>>>)];
+    while let Some((id, ready)) = pending.pop() {
+        let Some(members) = ready else {
+            let members = flattened(info, id, entered);
+            let parent = pending.len();
+            pending.push((id, None));
+            for &member in members.iter().rev() {
+                if let Key::Loop(child) = member
+                    && !summaries.contains_key(&child)
+                {
+                    pending.push((child, None));
+                }
             }
-        }
+            pending[parent].1 = Some(members);
+            continue;
+        };
+        let summary = if entered.contains(&id) {
+            summarize_flattened(info, &members, regions, &regions[&id], summaries, branches)
+        } else {
+            summarize(info, id, regions, summaries, branches)
+        };
+        summaries.insert(id, summary);
     }
-    let index: HashMap<Key<N>, usize> = members.iter().enumerate().map(|(i, &m)| (m, i)).collect();
+}
+
+fn summarize_flattened<N: NodeKey>(
+    info: &LoopInfo<N>,
+    members: &[Key<N>],
+    regions: &LoopRegions<N>,
+    scope: &LoopRegion<N>,
+    summaries: &HashMap<LoopId, LoopSummary<N>>,
+    branches: &BranchProbabilityInfo<N>,
+) -> LoopSummary<N> {
+    let starts = member_starts(members, regions, scope);
     let mut internal: Vec<(usize, usize, f64)> = Vec::new();
     let mut exits: Vec<(usize, N, f64)> = Vec::new();
     for (position, &member) in members.iter().enumerate() {
@@ -534,8 +537,11 @@ fn summarize_entered<N: NodeKey>(
                 .collect(),
         };
         for (target, probability) in distribution {
-            match owners.get(&target) {
-                Some(owner) => internal.push((position, index[owner], probability)),
+            match scope.position(&target) {
+                Some(pos) => {
+                    let destination = starts.partition_point(|&start| start <= pos) - 1;
+                    internal.push((position, destination, probability));
+                }
                 None => exits.push((position, target, probability)),
             }
         }
@@ -591,13 +597,10 @@ fn summarize_entered<N: NodeKey>(
     for (target, mass) in exit_mass.items() {
         scaled_exits.set(target, mass / escape);
     }
-    summaries.insert(
-        id,
-        LoopSummary {
-            visits,
-            exits: scaled_exits,
-        },
-    );
+    LoopSummary {
+        visits,
+        exits: scaled_exits,
+    }
 }
 
 pub fn compute_block_frequencies<N: NodeKey>(
@@ -618,7 +621,7 @@ fn frequencies_with_limit<N: NodeKey>(
     let Member::Node(entry) = info.loops[root.0].members[0] else {
         unreachable!()
     };
-    let (loops, scopes) = loop_scopes(info, root);
+    let regions = loop_regions(info);
     let mut predecessors: HashMap<N, Vec<N>> =
         branches.order.iter().map(|&n| (n, Vec::new())).collect();
     for &node in &branches.order {
@@ -629,15 +632,18 @@ fn frequencies_with_limit<N: NodeKey>(
 
     let mut reducible: HashMap<LoopId, bool> = HashMap::default();
     let mut summaries: HashMap<LoopId, LoopSummary<N>> = HashMap::default();
-    let mut closed: HashSet<LoopId> = HashSet::default();
-    // Loops entered at a member other than their header.
-    let mut entered: HashSet<LoopId> = HashSet::default();
-    for &id in loops[1..].iter().rev() {
-        let scope = &scopes[&id];
-        let header = info.header(id);
-        let all_nodes_closed = scope
-            .iter()
-            .all(|&node| node == header || predecessors[&node].iter().all(|p| scope.contains(p)));
+    let open_loops = loops_with_boundary_edges(
+        info,
+        &regions,
+        |n| branches.successors[&n].iter().copied(),
+        false,
+    );
+    let entered =
+        loops_with_boundary_edges(info, &regions, |n| predecessors[&n].iter().copied(), true);
+    for &id in &regions.postorder {
+        if id == root {
+            break;
+        }
         let inner_reducible = info.loops[id.0].members.iter().all(|m| {
             if let Member::Loop(l) = m {
                 reducible[l]
@@ -645,22 +651,14 @@ fn frequencies_with_limit<N: NodeKey>(
                 true
             }
         });
-        if !all_nodes_closed {
-            entered.insert(id);
-        }
-        reducible.insert(id, all_nodes_closed && inner_reducible);
-        let leaves = scope
-            .iter()
-            .any(|node| branches.successors[node].iter().any(|t| !scope.contains(t)));
-        if !leaves {
-            closed.insert(id);
-        } else if reducible[&id] {
-            let summary = summarize(info, id, &scopes, &summaries, branches);
+        reducible.insert(id, !entered.contains(&id) && inner_reducible);
+        if open_loops.contains(&id) && reducible[&id] {
+            let summary = summarize(info, id, &regions, &summaries, branches);
             summaries.insert(id, summary);
         }
     }
 
-    let owner = owners(info, root, &scopes);
+    let owner = owners(info, root, &regions);
     let members: Vec<Key<N>> = info.loops[root.0]
         .members
         .iter()
@@ -701,7 +699,7 @@ fn frequencies_with_limit<N: NodeKey>(
             Key::Node(n) => {
                 frequencies.insert(n, incoming[&n]);
             }
-            Key::Loop(l) if closed.contains(&l) => {
+            Key::Loop(l) if !open_loops.contains(&l) => {
                 let visits = if nodes.iter().any(|n| incoming[n] > 0.0) {
                     f64::INFINITY
                 } else {
@@ -718,7 +716,7 @@ fn frequencies_with_limit<N: NodeKey>(
             }
             Key::Loop(l) => {
                 if !reducible[&l] {
-                    summarize_entered(info, l, &scopes, &mut summaries, branches, &entered);
+                    summarize_entered(info, l, &regions, &mut summaries, branches, &entered);
                 }
                 let mut worklist = vec![(l, fsum(nodes.iter().map(|n| incoming[n])))];
                 while let Some((id, count)) = worklist.pop() {

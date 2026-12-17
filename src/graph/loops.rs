@@ -60,11 +60,20 @@ pub struct LoopRegion<N: NodeKey> {
 }
 
 impl<N: NodeKey> LoopRegion<N> {
-    pub fn contains(&self, block: &N) -> bool {
+    pub fn start(&self) -> usize {
+        self.range.start
+    }
+
+    pub fn position(&self, block: &N) -> Option<usize> {
         self.order
             .positions
             .get(block)
-            .is_some_and(|pos| self.range.contains(pos))
+            .copied()
+            .filter(|pos| self.range.contains(pos))
+    }
+
+    pub fn contains(&self, block: &N) -> bool {
+        self.position(block).is_some()
     }
 
     pub fn blocks(&self) -> &[N] {
