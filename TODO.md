@@ -5,23 +5,23 @@
 The pinned revision is the submodule's (`git submodule status`); how the pin moves and what is checked is in
 [AGENTS.md](AGENTS.md).
 
-All 1,006 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
+All 1,007 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
 The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on
-1,107 test inputs. It skipped 13 inputs that Python failed to compile. With Clang's forwarded backend switches
+1,109 test inputs. It skipped 13 inputs that Python failed to compile. With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With debug verification on, all 100 files of each of seeds 7106, 7107 and 7108 match exactly at the pin
-(299 distinct files from the local corpus of 14,476). With `--extra-args="--relocation-model=static"`,
-all 50 files of seed 7109 also match. All 1000 files of seed 7048 matched at `caf1b9e9`.
+With debug verification on, all 100 files of each of seeds 7114, 7115 and 7116 match exactly at the pin
+(300 distinct files from the local corpus of 14,476). With `--extra-args="--relocation-model=static"`,
+all 50 files of seed 7117 also match. All 1000 files of seed 7048 matched at `caf1b9e9`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
 the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `8987b9740` on every file in all three runs.
+Assembly, diagnostics and exit status match `6c01664e7` on every file in all three runs.
 For the vector pins compared with `d904365c2`, assembly changed for 132 files on Haswell tuned for znver4 and
 134 files each with default and static relocation. All 400 changed outputs match Python exactly.
 
@@ -52,6 +52,31 @@ Stopping at the removed use and removing merged blocks in batches (`8987b9740` t
 fell from 84.01 to 75.32 billion at 2,048 fields and from 214.05 to 179.23 billion
 at 4,096. The cycle counts varied widely under shared load. For 50 corpus files,
 instructions fell 0.146% on Haswell tuned for znver4 and 0.126% with the original targets.
+
+On the Haswell reader, LLVM 23.1.0 llc at `-O3` and both dist builds ran on CPU 7
+with its SMT sibling idle (0% median activity, 0.139% maximum). Each size had one warmup per compiler followed by five
+runs in alternating order, all writing assembly to /dev/null. Each cell gives the
+median and the minimum–maximum range. Cycles are user cycles.
+
+| Fields | Compiler | User s | Wall s | Cycles (billions) | Peak RSS (KiB) | Page faults |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 2,048 | llc 23 | 2.15 (2.15–2.17) | 2.21 (2.21–2.22) | 12.12 (12.07–12.12) | 270,524 (270,468–272,824) | 76,819 (76,813–76,823) |
+| 2,048 | `8987b9740` | 7.02 (6.99–7.06) | 7.41 (7.40–7.46) | 39.76 (39.67–40.03) | 844,884 (837,648–852,456) | 542,011 (523,019–556,151) |
+| 2,048 | `9ba99ad2b` | 6.82 (6.76–6.82) | 7.20 (7.17–7.21) | 38.56 (38.44–38.60) | 846,672 (837,400–852,472) | 535,033 (534,439–549,002) |
+| 4,096 | llc 23 | 7.04 (6.97–7.06) | 7.18 (7.11–7.19) | 39.64 (39.27–39.68) | 468,032 (465,676–468,236) | 180,815 (174,542–181,162) |
+| 4,096 | `8987b9740` | 17.81 (17.77–17.99) | 18.71 (18.70–18.88) | 100.92 (100.74–101.81) | 1,647,712 (1,643,376–1,652,964) | 1,237,420 (1,194,983–1,263,810) |
+| 4,096 | `9ba99ad2b` | 16.96 (16.89–17.03) | 17.86 (17.81–17.92) | 96.22 (95.90–96.52) | 1,642,032 (1,623,756–1,658,104) | 1,211,780 (1,180,257–1,255,483) |
+
+At `6c01664e7`, the generated math cases gave 8,576 exact assemblies and 2,064 shared
+refusals across Haswell tuned for znver4, x86-64, znver4 and static Haswell. LLVM 23
+crashed compiling 74 cases. The other 8,502 ran against llc. Differences included
+NaN representations, signed zeros and vector frexp exponents. For the affected
+frexp shapes all 3,536 Rust lane results matched libm.
+
+After late expansion of x86_fp80 lanes, all 576 vector min/max functions matched
+Python. In 124,704 comparisons with llc, only NaN representations and zero signs
+under `nsz` differed. Both compilers still reject all 48 vector x86_fp80
+`llvm.is.fpclass` cases in the matrix.
 
 For the vector pins, all 5,120 generated shuffles and 10,240 address-vector comparisons matched
 Python on Haswell tuned for znver4, x86-64, Haswell and znver4. All 798 shuffles run against
