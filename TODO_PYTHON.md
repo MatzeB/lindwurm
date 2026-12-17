@@ -3,14 +3,6 @@
 Things the Rust port needed that belong in `~/dev/llparse` and should go to the Python agent. An entry
 is removed once Python's fix is ported.
 
-## AVX-512 arithmetic in the current rounding mode
-
-- [ ] After `adjust()` removes MXCSR, `model_zmm_like_ymm()` copies it back from narrower forms.
-  For example, a load folded into `llvm.x86.avx512.sqrt.ps.512` with rounding control 4
-  selects `VSQRTPSZm` with an unfilled MXCSR operand. The Python verifier rejects it.
-  This also affects FP16 arithmetic and conversions from integers. Apply the adjustment to
-  the final forms, including the corresponding memory forms.
-
 ## Assembly trimming (`--asm=body`)
 
 `cg_test.py` drops the framing lines (`.text`, `.globl`, `.p2align`, `.type`, `.size`,
