@@ -12,16 +12,16 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With debug verification on, all 100 files of each of seeds 7078, 7079 and 7080 match exactly at the pin
-(300 distinct files from the local corpus of 14,476). With `--extra-args="--relocation-model=static"`,
-all 50 files of seed 7081 also match. All 1000 files of seed 7048 matched at `caf1b9e9`.
+With debug verification on, all 100 files of each of seeds 7082, 7083 and 7084 match exactly at the pin
+(298 distinct files from the local corpus of 14,476). With `--extra-args="--relocation-model=static"`,
+all 50 files of seed 7085 also match. All 1000 files of seed 7048 matched at `caf1b9e9`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
 the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `7892d3488` on every file in all three runs.
+Assembly, diagnostics and exit status match `e2a86fd14` on every file in all three runs.
 With default relocation, only the 15 files that failed to select `VPABSDZrr` changed since
 `8c49a96fb`. All 15 now match Python's assembly exactly.
 
