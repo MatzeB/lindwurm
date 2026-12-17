@@ -12,16 +12,16 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With debug verification on, all 100 files of each of seeds 7098, 7099 and 7100 match exactly at the pin
-(298 distinct files from the local corpus of 14,476). With `--extra-args="--relocation-model=static"`,
-all 50 files of seed 7101 also match. All 1000 files of seed 7048 matched at `caf1b9e9`.
+With debug verification on, all 100 files of each of seeds 7102, 7103 and 7104 match exactly at the pin
+(295 distinct files from the local corpus of 14,476). With `--extra-args="--relocation-model=static"`,
+all 50 files of seed 7105 also match. All 1000 files of seed 7048 matched at `caf1b9e9`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
 the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `4410b1d52` on every file in all three runs.
+Assembly, diagnostics and exit status match `ab0554b20` on every file in all three runs.
 For the vector pins compared with `d904365c2`, assembly changed for 132 files on Haswell tuned for znver4 and
 134 files each with default and static relocation. All 400 changed outputs match Python exactly.
 
@@ -36,6 +36,16 @@ from `3259d409f` to `4410b1d52` on the Haswell thrift reader, with the SHA-256 p
 
 At 4,096 fields the live heap peaks at 2,278 MB in LLVM-to-MIR conversion. Loop scopes in
 branch probability estimation account for 1,609 MB in cached sets and vectors.
+
+The shared branch probability index replaces those sets and vectors. With the switch,
+boundary parameter, tail duplication and edge read changes, the dist build measured
+the following on the same reader from `ab0554b20` to `dac47346e`. All three hashes stayed the same.
+
+| Fields | Instructions (billions) | User seconds | Peak RSS (KiB) |
+| ---: | ---: | ---: | ---: |
+| 1,024 | 40.19 → 36.24 | 3.45 → 3.29 | 436,232 → 451,056 |
+| 2,048 | 99.77 → 83.99 | 8.22 → 8.32 | 815,340 → 840,768 |
+| 4,096 | 277.51 → 214.05 | 23.39 → 21.62 | 2,020,676 → 1,623,980 |
 
 For the vector pins, all 5,120 generated shuffles and 10,240 address-vector comparisons matched
 Python on Haswell tuned for znver4, x86-64, Haswell and znver4. All 798 shuffles run against
