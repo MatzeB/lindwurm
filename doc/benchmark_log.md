@@ -92,6 +92,33 @@ its code: jemalloc's kernels shift by up to 1.5% with timed freeing and
 CPython's pickle by 0.2% with heap addresses, in functions whose
 instruction count is the same or whose code did not change.
 
+Cycles with PGO+ThinLTO, znver5, CPU 2 of the same machine. 403.gcc
+(train.integrate) and json_dumps are the mean of the medians of three runs at
+each of eight code positions, the other two five runs at one position
+(window23-2026-12-16):
+
+| workload | main | change | |
+|---|---:|---:|---:|
+| 403.gcc | 926.5M | 926.1M | -0.05% |
+| CPython json_dumps | 1661.6M | 1671.0M | +0.57% |
+| 445.gobmk nicklas2 | 7814M | 7808M | -0.09% |
+| zstd decompress | 16336M | 16336M | +0.01% |
+
+403.gcc spends 52% of its instructions in changed functions. At one position
+it had looked 0.8% slower.
+
+json_dumps is slower by a small amount that repeats: +0.41% and +0.57% with
+ten runs at each position. Its changed functions (27% of its instructions,
+mostly `_PyEval_EvalFrameDefault` and `unicode_dealloc`) execute as many
+instructions as before, but a `movzbl` is one byte longer than the `movl` it
+replaces and moves the code behind it. A copy of the changed binary in which
+five of the eight changed loads in its three hottest changed functions are
+wide again, at the same length and address, costs the same: 60 interleaved
+runs at each of four positions give +0.46% for the change and +0.45% for the
+copy over main (95% intervals +0.25 to +0.68% and +0.22 to +0.66%). So it is
+the position of the code inside the functions, which padding in front of
+`.text` does not average out, and not the narrower loads.
+
 
 
 ## 2026-12-17 04:37 UTC — Symbol immediates and conditional tail jumps
