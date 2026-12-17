@@ -32,13 +32,6 @@ const TRAITS: [(u16, Trait); 10] = [
 /// opcodes and the x86 preparation ops, in the order of the instruction table.
 pub const INSTRUCTION_BASE: usize = GENERIC_OP_COUNT + X86_OP_COUNT;
 
-/// The names of the machine instructions, built once per process: their strings are the
-/// table's.
-fn names() -> &'static [OperationName] {
-    static NAMES: OnceLock<Vec<OperationName>> = OnceLock::new();
-    NAMES.get_or_init(|| INSTRUCTIONS.iter().map(operation_name).collect())
-}
-
 fn operation_name(info: &'static crate::x86::instructions::InstructionInfo) -> OperationName {
     let mut name = OperationName::new(info.name)
         .in_namespace(NAMESPACE)
@@ -55,7 +48,15 @@ fn operation_name(info: &'static crate::x86::instructions::InstructionInfo) -> O
 /// the program runs (`Opcode::define`).
 fn name_at(index: usize) -> &'static OperationName {
     if index < INSTRUCTION_COUNT {
-        return &names()[index];
+        // An empty OnceLock has nonzero bytes. Keep only a small directory in
+        // .data and allocate slots for the groups of instructions actually used.
+        const GROUP: usize = 64;
+        type Names = [OnceLock<OperationName>; GROUP];
+        static NAMES: [OnceLock<Box<Names>>; INSTRUCTION_COUNT.div_ceil(GROUP)] =
+            [const { OnceLock::new() }; INSTRUCTION_COUNT.div_ceil(GROUP)];
+        let names =
+            NAMES[index / GROUP].get_or_init(|| Box::new([const { OnceLock::new() }; GROUP]));
+        return names[index % GROUP].get_or_init(|| operation_name(&INSTRUCTIONS[index]));
     }
     static DEFINED_NAMES: [OnceLock<OperationName>; DYNAMIC_CAPACITY] =
         [const { OnceLock::new() }; DYNAMIC_CAPACITY];
@@ -78,7 +79,7 @@ pub fn install_x86_instructions<T, B>(context: &mut Context<T, B>) {
         INSTRUCTION_BASE,
         "the machine instructions follow the x86 preparation ops"
     );
-    context.install_static_ops(&STATIC_OPS);
+    context.install_grouped_ops(&STATIC_OPS, |index| usize::from(INSTRUCTIONS[index].traits));
 }
 
 impl Opcode {

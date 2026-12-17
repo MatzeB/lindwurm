@@ -19,7 +19,7 @@ use std::any::Any;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 pub use verify::{VerifyError, VerifyOptions};
 
 macro_rules! id {
@@ -151,7 +151,7 @@ struct Installed {
     base: usize,
     ops: &'static StaticOps,
     /// The trait mask of each opcode of the range, in this context's trait bits.
-    traits: Vec<u64>,
+    traits: Arc<[u64]>,
 }
 /// Where an opcode's entry is: registered in the context, or in an installed static range.
 enum Slot<'a> {
@@ -160,7 +160,7 @@ enum Slot<'a> {
 }
 /// The opcodes a Context knows. An opcode is registered once per (namespace, name).
 #[derive(Clone, Debug, Default)]
-struct OpRegistry {
+pub(crate) struct OpRegistry {
     /// The registered opcodes; those after an installed range have ids past it.
     entries: Vec<OpEntry>,
     by_name: HashMap<(Option<Cow<'static, str>>, Cow<'static, str>), OpId>,
@@ -237,15 +237,24 @@ impl OpRegistry {
         let offset = (installed.ops.find)(&name.name)?;
         Some(OpId::from_index(installed.base + offset))
     }
-    fn install(&mut self, ops: &'static StaticOps) -> OpId {
+    fn install(&mut self, ops: &'static StaticOps, group: impl Fn(usize) -> usize) -> OpId {
         assert!(self.installed.is_none(), "one static range per context");
         let base = self.entries.len();
+        // Equal groups have equal traits. Translate the first name in each group
+        // in opcode order, preserving the order that assigns custom trait bits.
+        let mut masks = Vec::new();
         let traits = (0..ops.dynamic_from.min(ops.len))
             .map(|offset| {
-                (ops.name)(offset)
-                    .traits
-                    .iter()
-                    .fold(0, |mask, t| mask | self.trait_bit(t))
+                let index = group(offset);
+                if index >= masks.len() {
+                    masks.resize(index + 1, None);
+                }
+                *masks[index].get_or_insert_with(|| {
+                    (ops.name)(offset)
+                        .traits
+                        .iter()
+                        .fold(0, |mask, t| mask | self.trait_bit(t))
+                })
             })
             .collect();
         self.installed = Some(Installed { base, ops, traits });
@@ -481,6 +490,23 @@ impl<T, B> Context<T, B> {
             ..Self::new()
         }
     }
+    /// Share only the opcode registry across threads. The function arenas and
+    /// their mutation are local to each context.
+    pub(crate) fn with_cached_ops(
+        cache: &OnceLock<Arc<OpRegistry>>,
+        register: impl FnOnce(&mut Self),
+    ) -> Self {
+        let ops = cache.get_or_init(|| {
+            let mut context = Self::new();
+            register(&mut context);
+            context.ops
+        });
+        Self {
+            ops: Arc::clone(ops),
+            ..Self::new()
+        }
+    }
+
     pub fn create_region(&mut self, container: Option<OperationId>) -> RegionId {
         if let Some(op) = container {
             let _ = self.operation(op);
@@ -536,7 +562,17 @@ impl<T, B> Context<T, B> {
     /// Install a dialect's static opcodes as the next ids: the first is returned, and the
     /// others follow in the range's order.
     pub fn install_static_ops(&mut self, ops: &'static StaticOps) -> OpId {
-        Arc::make_mut(&mut self.ops).install(ops)
+        self.install_grouped_ops(ops, |offset| offset)
+    }
+
+    /// Like `install_static_ops`, with a small group number shared by opcodes
+    /// with the same traits.
+    pub(crate) fn install_grouped_ops(
+        &mut self,
+        ops: &'static StaticOps,
+        group: impl Fn(usize) -> usize,
+    ) -> OpId {
+        Arc::make_mut(&mut self.ops).install(ops, group)
     }
     /// The first id of the installed static range, if any.
     pub fn static_ops_base(&self) -> Option<usize> {
@@ -1229,5 +1265,51 @@ impl<T, B> crate::graph::Graph for Context<T, B> {
     }
     fn predecessors(&self, node: BlockId) -> impl Iterator<Item = BlockId> {
         self.predecessors_iter(node)
+    }
+}
+
+#[cfg(test)]
+mod static_traits_tests {
+    use super::*;
+    use crate::mir::{generic, x86_instructions, x86_ops};
+    use crate::x86::instructions::{INSTRUCTIONS, Opcode};
+
+    #[test]
+    fn instruction_masks_follow_registration_order() {
+        for foreign in [false, true] {
+            let mut context = Context::<()>::new();
+            generic::register_generic_ops(&mut context);
+            x86_ops::register_x86_ops(&mut context);
+            if foreign {
+                Arc::make_mut(&mut context.ops).trait_bit(&Trait::Custom("foreign".into()));
+            }
+            let mut reference = (*context.ops).clone();
+            x86_instructions::install_x86_instructions(&mut context);
+            // Reconstruct the old ungrouped masks from all the names.
+            for i in 0..INSTRUCTIONS.len() {
+                let id = Opcode::from_index(i).unwrap().op_id();
+                let mask = context
+                    .op_name(id)
+                    .traits
+                    .iter()
+                    .fold(0, |bits, t| bits | reference.trait_bit(t));
+                assert_eq!(context.ops.traits(id), mask, "opcode {i}");
+            }
+            assert_eq!(context.ops.custom_traits, reference.custom_traits);
+            let traits = Trait::BUILTIN
+                .into_iter()
+                .chain(reference.custom_traits.into_iter().map(Trait::Custom))
+                .collect::<Vec<_>>();
+            for i in 0..INSTRUCTIONS.len() {
+                let id = Opcode::from_index(i).unwrap().op_id();
+                for t in &traits {
+                    assert_eq!(
+                        context.op_has_trait(id, t),
+                        context.op_name(id).has_trait(t),
+                        "opcode {i}, {t:?}"
+                    );
+                }
+            }
+        }
     }
 }

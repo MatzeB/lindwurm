@@ -445,18 +445,16 @@ const _: () = {
 };
 
 /// A context whose first registered opcodes are the generic dialect's, then the x86 ones. The
-/// opcodes are registered once per thread; the contexts share them, with the same ids.
+/// opcodes are registered once per process. Contexts share the registry until
+/// they register an opcode of their own.
 pub fn new_context() -> Context {
-    thread_local! {
-        static OPCODES: Context = {
-            let mut context = Context::new();
-            generic::register_generic_ops(&mut context);
-            x86_ops::register_x86_ops(&mut context);
-            x86_instructions::install_x86_instructions(&mut context);
-            context
-        };
-    }
-    OPCODES.with(Context::with_ops_of)
+    static OPCODES: std::sync::OnceLock<std::sync::Arc<ir::OpRegistry>> =
+        std::sync::OnceLock::new();
+    Context::with_cached_ops(&OPCODES, |context| {
+        generic::register_generic_ops(context);
+        x86_ops::register_x86_ops(context);
+        x86_instructions::install_x86_instructions(context);
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
