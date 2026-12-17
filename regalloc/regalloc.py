@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import functools
 import math
+from bisect import bisect_left
 from collections.abc import Callable, Iterable, Iterator
 from copy import copy
 from dataclasses import dataclass, field
@@ -522,10 +523,12 @@ class RegAllocContext:
     )
     # Each loop's blocks, nested loops included, in loop tree order: walks
     # over them sum weights and emit restores.
-    loop_members: dict[Loop[Block], dict[Block, None]] = field(
+    loop_members: dict[Loop[Block], _LoopRegion] = field(
         default_factory=dict, repr=False
     )
-    loop_uses: dict[Loop[Block], set[Value]] = field(default_factory=dict, repr=False)
+    loop_read_positions: dict[Value, list[int]] = field(
+        default_factory=dict, repr=False
+    )
     # The register units some operation of the loop overwrites: calls, fixed
     # results.
     loop_clobbers: dict[Loop[Block], RegisterUnits] = field(
@@ -1661,6 +1664,52 @@ def _weight(ctx: RegAllocContext, block: Block) -> float:
     return 1.0 if ctx.frequencies is None else ctx.frequencies.bounded_weight(block)
 
 
+@dataclass(slots=True)
+class _LoopRegion:
+    """A loop's interval in the shared block order of the loop tree."""
+
+    blocks: list[Block] = field(repr=False)
+    positions: dict[Block, int] = field(repr=False)
+    start: int
+    stop: int
+
+    def __contains__(self, block: Block) -> bool:
+        return self.start <= self.positions.get(block, -1) < self.stop
+
+    def __iter__(self) -> Iterator[Block]:
+        for index in range(self.start, self.stop):
+            yield self.blocks[index]
+
+    def has_occurrence(self, positions: list[int]) -> bool:
+        index = bisect_left(positions, self.start)
+        return index < len(positions) and positions[index] < self.stop
+
+
+def _loop_regions(root: Loop[Block]) -> dict[Loop[Block], _LoopRegion]:
+    """Flatten the tree once, returning its intervals in loop postorder."""
+    blocks: list[Block] = []
+    positions: dict[Block, int] = {}
+    regions: dict[Loop[Block], _LoopRegion] = {}
+    pending: list[Block | Loop[Block] | tuple[Loop[Block], int]] = [root]
+    while pending:
+        member = pending.pop()
+        if isinstance(member, Loop):
+            pending.append((member, len(blocks)))
+            pending.extend(reversed(member.members))
+        elif isinstance(member, Block):
+            positions[member] = len(blocks)
+            blocks.append(member)
+        else:
+            loop, start = member
+            regions[loop] = _LoopRegion(blocks, positions, start, len(blocks))
+    return regions
+
+
+def _loop_reads(ctx: RegAllocContext, loop: Loop[Block], value: Value) -> bool:
+    sites = ctx.loop_read_positions.get(value)
+    return sites is not None and ctx.loop_members[loop].has_occurrence(sites)
+
+
 def _prepare_loop_costs(
     ctx: RegAllocContext, pressure: RegisterPressure | None
 ) -> None:
@@ -1674,56 +1723,48 @@ def _prepare_loop_costs(
     it is (_reads_in_place()); the others are rebuilt where they are needed.
     """
     assert ctx.flow is not None
-    loops = []
-    pending = [ctx.flow.loops.root]
-    while pending:
-        loop = pending.pop()
-        loops.append(loop)
-        pending.extend(member for member in loop.members if isinstance(member, Loop))
-    for loop in reversed(loops):
-        members: dict[Block, None] = {}
+    root = ctx.flow.loops.root
+    ctx.loop_members = _loop_regions(root)
+    # Index reads once. An interval query replaces a set of all values read
+    # by each loop, which would repeat the inner loops' reads at every level.
+    block_clobbers: dict[Block, RegisterUnits] = {}
+    for index, block in enumerate(ctx.loop_members[root]):
+        clobbers = 0
+        reads: ValueSet = set()
+        for operation in block.operations:
+            clobbers |= _operation_clobbers(operation)
+            reads.update(operand.value for operand in operation.operands)
+        reads.update(operand.value for edge in block.outs for operand in edge.operands)
+        block_clobbers[block] = clobbers
+        for value in reads:
+            ctx.loop_read_positions.setdefault(value, []).append(index)
+
+    for loop in ctx.loop_members:
+        # Fold each child summary into its parent. Each operation and each
+        # block's register pressure contribute to just one direct summary.
+        clobbers = 0
         for member in loop.members:
             if isinstance(member, Loop):
-                members.update(ctx.loop_members[member])
+                clobbers |= ctx.loop_clobbers[member]
             else:
-                members[member] = None
-        ctx.loop_members[loop] = members
-        ctx.loop_uses[loop] = {
-            operand.value
-            for block in members
-            for operation in block.operations
-            for operand in operation.operands
-        } | {
-            operand.value
-            for block in members
-            for edge in block.outs
-            for operand in edge.operands
-        }
-        # A register an instruction of the loop reads or writes as a fixed
-        # operand is as lost to a value living across it as one a call
-        # clobbers: the lookahead records both as clobbers of that value.
-        clobbers = 0
-        for block in members:
-            for operation in block.operations:
-                clobbers |= _operation_clobbers(operation)
+                clobbers |= block_clobbers[member]
         ctx.loop_clobbers[loop] = clobbers
-        if loop.depth == 0:
-            continue
-        if pressure is not None:
-            # The highest of its blocks', those of nested loops included.
+        if loop is not root and pressure is not None:
             ctx.loop_pressure[loop] = {
                 bank.name: max(
-                    pressure.blocks[block][bank.name].count for block in members
+                    ctx.loop_pressure[member][bank.name]
+                    if isinstance(member, Loop)
+                    else pressure.blocks[member][bank.name].count
+                    for member in loop.members
                 )
                 for bank in ctx.pressure_banks
             }
-    # Once the outer loops' uses are known too (_has_room()), and inner
-    # loops first: a value's first loop is the innermost one around it
-    # (_assign_results()).
-    for loop in reversed(loops):
-        if loop.depth == 0:
+
+    # Once the outer loops' summaries are known too (_has_room()), and inner
+    # loops first: a value's first loop is the innermost one around it.
+    for loop, members in ctx.loop_members.items():
+        if loop is root:
             continue
-        members = ctx.loop_members[loop]
         header = loop.members[0]
         assert isinstance(header, Block)
         for value in ctx.liveness[header].live_in:
@@ -1777,7 +1818,7 @@ def _has_room(ctx: RegAllocContext, value: Value, loop: Loop[Block]) -> bool:
     passing = [
         live
         for live in ctx.liveness[header].live_in
-        if live not in ctx.loop_uses[outermost]
+        if not _loop_reads(ctx, outermost, live)
     ]
     return all(
         peak[bank.name] - sum(1 for live in passing if bank.domain(live.type))
@@ -1865,7 +1906,7 @@ def _evict_register(
         dormant = (
             loop is not None
             and loop.depth > 0
-            and occupant not in state.ctx.loop_uses[loop]
+            and not _loop_reads(state.ctx, loop, occupant)
             and occupant not in state.ctx.demoted_arguments
             and value_block(occupant) not in state.ctx.loop_members[loop]
         )
@@ -3128,7 +3169,7 @@ def _stored_on(
     ctx: RegAllocContext,
     edge: BlockEdge,
     value: Value,
-    members: dict[Block, None],
+    members: _LoopRegion,
     depth: int,
 ) -> bool | None:
     """Whether `edge` and the jump-only blocks after it, at most `depth`,
@@ -5653,7 +5694,7 @@ def _place_loop_live_in(
     assigned = state.assigned_units() | ctx.unallocatable_units
     if (
         _is_rematerializable(value)
-        and value in ctx.loop_uses[loop]
+        and _loop_reads(ctx, loop, value)
         and value_block(value) not in ctx.loop_members[loop]
         and loop not in ctx.loop_rematerialization.get(value, {})
     ):
