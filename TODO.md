@@ -679,15 +679,16 @@ Cycles are from a quiet window on a Ryzen 9 9950X with `-ffast-math`
    each costs a cycle. `_slows_recurrence()` of isel/contraction.py only
    looks at loops. A rule for such chains has to weigh that cycle against
    the instruction saved: short ones hide behind out-of-order execution.
-2. **Vector `llvm.maxnum` and `llvm.minnum` with `nnan`.** They are taken
-   apart into lanes, and each lane still tests for a NaN that `nnan` rules
-   out: 21 instructions for what is one `vmaxpd`. The scalar ones test too.
-   In TSVC/Reductions-dbl `s314` and `s316` execute 15 times the
-   instructions of llc's, and the program takes 2.2 times its cycles
-   (56 percent fewer with llc than on main).
-3. **`uitofp nneg` of `<8 x i64>`.** AVX-512DQ has `vcvtqq2pd`; we convert
+2. **`uitofp nneg` of `<8 x i64>`.** AVX-512DQ has `vcvtqq2pd`; we convert
    lane by lane with `vcvtsi2sd`. Misc/flops-8 for znver5 takes 59 percent
    fewer cycles with llc than on main, 36 percent fewer with contraction.
+3. **Signed zeros of `llvm.maxnum` and `llvm.minnum`.** Without `nsz`
+   LangRef puts -0 below +0; we give the second operand of two equal
+   zeros, llc the first (LLVM issue 174730, `float_minmax()` of isel/expand.py).
+   Ordering them as `maximum` does costs three instructions on every plain
+   `fmax()` and `fmin()`, 3 to 6 without flags and 1 to 4 with `nnan`
+   alone, so it waits until llc does it. With AVX-512DQ, VRANGEPS and
+   VRANGESD order the zeros in one instruction.
 
 ## Switch lowering: remaining steps
 

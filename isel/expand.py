@@ -1489,7 +1489,13 @@ def float_minmax(
     and zeros:
 
     - `maxnum`/`minnum`: the greater or smaller operand, the other one where
-      one is NaN; of equal ones, +0 and -0 included, either.
+      one is NaN; of equal ones, +0 and -0 included, the second. LangRef
+      asks for -0 below +0 unless the call has `nsz`; llc gives the first
+      and does not order them either (LLVM issue 174730). The step `maximum` takes for it
+      would cost a compare, a logical operation and a blend on every
+      `fmax()` and `fmin()` of C without fast math; AVX-512DQ's VRANGEPS
+      orders the zeros in one instruction, should it ever be done
+      (TODO.md, "Float sums and vector math").
     - `maximum`/`minimum`: NaN where either operand is, their sum quieting
       it; +0 is above -0, so equal operands give the AND (maximum) or the
       OR (minimum) of their bits, which is either one where they are equal
