@@ -3139,11 +3139,9 @@ pub fn x86_rewrite_policy(policy: &X86Policy) -> GenericRewritePolicy {
         cheap_factors: vec![3, 5, 9],
         free_load_extensions: true,
         fold_pointer_offsets: true,
-        // LLVM's x86 shouldFoldConstantShiftPairToMask(): unless shifts are as cheap as masks on
-        // the CPU, a shift pair becomes shift and mask.
-        shift_pair_masks: !policy
-            .features
-            .contains(super::features::TuningFastScalarShiftMasks),
+        // LLVM's SimplifyDemandedBits folds a masked field on every CPU. Fast scalar
+        // shift masks only keep a bare shift pair, which this rule never sees.
+        shift_pair_masks: true,
         index_scale_shifts: vec![1, 2, 3],
         disambiguation: policy.disambiguation,
     }
