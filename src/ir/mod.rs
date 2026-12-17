@@ -884,7 +884,15 @@ impl<T, B> Context<T, B> {
             let _ = self.value(v);
         }
         if let Some(old) = self.operand(id).value {
-            self.values[old.0].uses.retain(|u| *u != id);
+            // Each operand occurs once. Clears tend to consume earlier uses,
+            // replacements later ones. Keep all surviving uses in order.
+            let uses = &mut self.values[old.0].uses;
+            let index = if value.is_none() {
+                uses.iter().position(|&u| u == id)
+            } else {
+                uses.iter().rposition(|&u| u == id)
+            };
+            uses.remove(index.expect("operand in the old value's use list"));
         }
         self.operands[id.0].as_mut().unwrap().value = value;
         if let Some(v) = value {
