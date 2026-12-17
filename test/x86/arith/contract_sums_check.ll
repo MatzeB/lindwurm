@@ -123,14 +123,14 @@ define i32 @main() #0 {
   %r10 = call { double, double } @shared_by_sums(double 0x3FF0000000400000, double 0x3FF0000000400000, double 0xBFF0000000800000, double 0x3FF0000000800000)
   %e10 = extractvalue { double, double } %r10, 0
   %b10 = bitcast double %e10 to i64
-  %w10 = bitcast double 0x3C30000000000000 to i64
+  %w10 = bitcast double 0x0000000000000000 to i64
   %c10 = icmp eq i64 %b10, %w10
   %f10 = call i32 @check(i1 %c10, ptr @name10)
   %t11 = add i32 %t10, %f10
   %r11 = call { double, double } @shared_by_sums(double 0x3FF0000000400000, double 0x3FF0000000400000, double 0xBFF0000000800000, double 0x3FF0000000800000)
   %e11 = extractvalue { double, double } %r11, 1
   %b11 = bitcast double %e11 to i64
-  %w11 = bitcast double 0xBC30000000000000 to i64
+  %w11 = bitcast double 0x0000000000000000 to i64
   %c11 = icmp eq i64 %b11, %w11
   %f11 = call i32 @check(i1 %c11, ptr @name11)
   %t12 = add i32 %t11, %f11

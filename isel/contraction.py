@@ -13,20 +13,16 @@ target with fused multiply-adds lists both; the types must be legal by then.
 ## Which products are taken
 
 The conditions follow DAGCombiner's visitFADDForFMACombine() and
-visitFSUBForFMACombine() of LLVM, but for the last two sections:
+visitFSUBForFMACombine() of LLVM, but for the last section:
 
-- A product that only the sum reads. Of two, the one with fewer readers.
+- A product that only the sum reads. If others read it too, it has to be
+  computed anyway, and where they all could take it, the operations saved
+  are about those that keeping its factors costs.
 - `-(a * b)` as the product, if nothing else reads the negation either.
 - A product in the sum's own block. Elsewhere it may be computed less often
   than the sum, such as before a loop, and has its latency behind it.
 - With `reassoc`, `(a * b + c * d) + e`, whose inner sum is fused already,
   becomes `a * b + (c * d + e)`: the second product has a sum to fuse with.
-
-LLVM leaves a product with several readers alone on x86. Here it is taken if
-every reader is a sum that can absorb it: `a * b + c` and `a * b + d` are
-two operations then, not three, and neither waits for the product. If one
-reader needs the product itself, it stays, and fusing the others would only
-keep the factors in registers for longer.
 
 `x + x` of a product is no fused operation: the product would remain.
 
@@ -61,7 +57,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from functools import partial
 
-from ir.ir import Operation, OperationName, OpOperand, Value
+from ir.ir import Operation, OperationName, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -139,35 +135,16 @@ def _slows_recurrence(
     return max(by_addend, by_factors) + latencies.fused > separate
 
 
-def _absorbs(
-    ctx: GenericRewriteContext, user: Operation, product: Operation, target: _Target
-) -> bool:
-    """Whether `user` is a sum that could take `product`."""
-    if (
-        not _is_contractable(user, ops.I_FAdd, ops.I_FSub)
-        or user.block is not product.block
-    ):
-        return False
-    left, right = (operand.value for operand in user.operands)
-    return left is not right and not _slows_recurrence(
-        ctx,
-        user,
-        product,
-        right if left is product.results[0] else left,
-        target.latencies,
-    )
-
-
 def _product(
     ctx: GenericRewriteContext, value: Value, total: Operation, target: _Target
 ) -> tuple[Operation, bool] | None:
     """The `fmul` that `value`, an operand of `total`, is or negates, and
-    whether it is negated, if it goes when every sum takes it."""
+    whether it is negated, if the sum can take it."""
     addend = total.operands[total.operands[0].value is value].value
     negated = g.matches(value, *target.negations)
+    if len(value.uses) != 1:
+        return None
     if negated:
-        if len(value.uses) != 1:
-            return None
         value = g.input_value(value, 0)
         if len(value.uses) != 1:
             return None
@@ -176,14 +153,7 @@ def _product(
         product is None
         or not _is_contractable(product, ops.I_FMul)
         or product.block is not total.block
-    ):
-        return None
-    if negated:
-        if _slows_recurrence(ctx, total, product, addend, target.latencies):
-            return None
-    elif not all(
-        isinstance(use, OpOperand) and _absorbs(ctx, use.owner, product, target)
-        for use in value.uses
+        or _slows_recurrence(ctx, total, product, addend, target.latencies)
     ):
         return None
     return product, negated
@@ -244,7 +214,7 @@ def _contract_sum(
         return bool(_flags(total) & FLAG_REASSOC) and _contract_into_chain(
             ctx, total, target.latencies
         )
-    (product, negated), n = min(candidates, key=lambda c: len(c[0][0].results[0].uses))
+    (product, negated), n = candidates[0]
     a, b = g.data_inputs(product)
     taken = right if n else left
     replace_pure(

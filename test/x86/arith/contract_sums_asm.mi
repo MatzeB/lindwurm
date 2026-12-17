@@ -152,9 +152,10 @@ func @shared_by_sums {
 }
 // ```output
 // shared_by_sums:
-// 	vfnmadd231sd	%xmm0, %xmm1, %xmm3
-// 	vfmadd213sd	%xmm2, %xmm1, %xmm0
-// 	vmovaps	%xmm3, %xmm1
+// 	vmulsd	%xmm1, %xmm0, %xmm0
+// 	vaddsd	%xmm2, %xmm0, %xmm2
+// 	vsubsd	%xmm0, %xmm3, %xmm1
+// 	vmovaps	%xmm2, %xmm0
 // 	retq
 // ```
 func @shared_with_result {
