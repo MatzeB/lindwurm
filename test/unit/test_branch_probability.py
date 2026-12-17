@@ -210,6 +210,29 @@ def test_weight_propagates_to_post_dominated_dominators() -> None:
     assert _run(graph, facts)["entry"] == probabilities_from_weights((0xFFFF, 0xFFFFF))
 
 
+def test_loop_entry_order_can_change_the_first_propagated_weight() -> None:
+    graph = {
+        "entry": ("outer",),
+        "outer": ("probe",),
+        "probe": ("first", "outer"),
+        "first": ("inner", "cold_a", "cold_b"),
+        "inner": ("inner", "outer"),
+        "cold_a": ("second",),
+        "cold_b": ("second",),
+        "second": ("inner", "done"),
+        "done": (),
+    }
+    facts = _Facts(
+        weights={"outer": 1, "cold_a": WEIGHT_COLD, "cold_b": WEIGHT_COLD, "done": 1}
+    )
+    # Both loop-entry predecessors can propagate to probe. The last queued
+    # predecessor wins, changing the probability of probe -> first.
+    assert _run(graph, facts)["probe"] == (DENOMINATOR // 2,) * 2
+    first = graph.pop("first")
+    graph["first"] = first
+    assert _run(graph, facts)["probe"] == probabilities_from_weights((WEIGHT_COLD, 1))
+
+
 def test_loop_exit_and_loop_weight() -> None:
     # The loop's only exit leads to `unreachable`: the loop gets the lowest
     # weight for the edge entering it, and its exit stays at zero.

@@ -21,12 +21,12 @@ reasoning and what is left out.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 
 from graph.dfs import pre_and_postorder
 from graph.dominance import DominatorTree, compute_dominator_tree
-from graph.loops import Loop, LoopInfo, compute_loopinfo
+from graph.loops import Loop, LoopInfo, LoopRegion, compute_loopinfo, loop_regions
 
 # The probability 1, numerators are out of it.
 DENOMINATOR = 1 << 31
@@ -138,6 +138,66 @@ class BranchFacts[NodeT]:
         return ()
 
 
+def _scope_members[NodeT](
+    members: list[NodeT | Loop[NodeT]],
+) -> Iterator[NodeT | Loop[NodeT]]:
+    """The estimator's scope order: direct blocks, then children last first."""
+    for member in members:
+        if not isinstance(member, Loop):
+            yield member
+    for member in reversed(members):
+        if isinstance(member, Loop):
+            yield member
+
+
+class _BoundaryEdges[NodeT]:
+    """Report crossing edges by their inside block and adjacency slot.
+
+    The minimum and maximum adjacent positions in each range let a query
+    skip ranges with no crossing edge. The index is shared by all loops.
+    """
+
+    def __init__(
+        self,
+        root: LoopRegion[NodeT],
+        adjacent: dict[NodeT, tuple[NodeT, ...]],
+    ) -> None:
+        count = len(root.blocks)
+        self.size = 1 << (count - 1).bit_length()
+        self.adjacent = adjacent
+        self.bounds = [(count, -1)] * (2 * self.size)
+        for index, block in enumerate(root.blocks, self.size):
+            low, high = count, -1
+            for target in adjacent[block]:
+                position = root.positions[target]
+                low, high = min(low, position), max(high, position)
+            self.bounds[index] = low, high
+        for index in reversed(range(1, self.size)):
+            left = self.bounds[2 * index]
+            right = self.bounds[2 * index + 1]
+            self.bounds[index] = min(left[0], right[0]), max(left[1], right[1])
+
+    def outside(self, scope: LoopRegion[NodeT]) -> Iterator[NodeT]:
+        pending = [(1, 0, self.size)]
+        while pending:
+            index, start, stop = pending.pop()
+            low, high = self.bounds[index]
+            if (
+                stop <= scope.start
+                or start >= scope.stop
+                or (scope.start <= low and high < scope.stop)
+            ):
+                continue
+            if start + 1 == stop:
+                for other in self.adjacent[scope.blocks[start]]:
+                    if other not in scope:
+                        yield other
+            else:
+                middle = (start + stop) // 2
+                pending.append((2 * index + 1, middle, stop))
+                pending.append((2 * index, start, middle))
+
+
 @dataclass(slots=True)
 class _Estimate[NodeT]:
     """LLVM's BPIConstruction: the estimated weights of blocks and loops."""
@@ -149,44 +209,25 @@ class _Estimate[NodeT]:
     post_dominators: DominatorTree[NodeT | None]
     block_weights: dict[NodeT, int] = field(default_factory=dict)
     loop_weights: dict[Loop[NodeT], int] = field(default_factory=dict)
-    # The nodes of each loop, nested loops included, in a fixed order:
-    # entering_blocks() feeds the worklist of estimate() from it.
-    scopes: dict[Loop[NodeT], dict[NodeT, None]] = field(default_factory=dict)
-    exits: dict[Loop[NodeT], list[NodeT]] = field(default_factory=dict)
+    regions: dict[Loop[NodeT], LoopRegion[NodeT]] = field(init=False, repr=False)
+    incoming: _BoundaryEdges[NodeT] | None = field(default=None, init=False)
+    outgoing: _BoundaryEdges[NodeT] | None = field(default=None, init=False)
+
+    def __post_init__(self) -> None:
+        root = self.loops.root
+        self.regions = (
+            loop_regions(root, member_order=_scope_members)
+            if any(isinstance(member, Loop) for member in root.members)
+            else {}
+        )
 
     def cycle(self, node: NodeT) -> Loop[NodeT] | None:
         loop = self.loops.node2loop[node]
         return loop if loop.depth > 0 else None
 
-    def scope(self, loop: Loop[NodeT]) -> dict[NodeT, None]:
-        scope = self.scopes.get(loop)
-        if scope is None:
-            scope = {}
-            worklist = [loop]
-            while worklist:
-                for member in worklist.pop().members:
-                    if isinstance(member, Loop):
-                        worklist.append(member)
-                    else:
-                        scope[member] = None
-            self.scopes[loop] = scope
-        return scope
-
-    @staticmethod
-    def contains(outer: Loop[NodeT], inner: Loop[NodeT]) -> bool:
-        loop: Loop[NodeT] | None = inner
-        while loop is not None and loop.depth >= outer.depth:
-            if loop is outer:
-                return True
-            loop = loop.parent
-        return False
-
     def is_entering(self, source: NodeT, dest: NodeT) -> bool:
         dest_cycle = self.cycle(dest)
-        if dest_cycle is None:
-            return False
-        source_cycle = self.cycle(source)
-        return source_cycle is None or not self.contains(dest_cycle, source_cycle)
+        return dest_cycle is not None and source not in self.regions[dest_cycle]
 
     def is_exiting(self, source: NodeT, dest: NodeT) -> bool:
         return self.is_entering(dest, source)
@@ -266,29 +307,30 @@ class _Estimate[NodeT]:
                 loops.append(dominator)
             dominator = self.dominators.immediate_dominator(dominator)
 
-    def loop_exits(self, loop: Loop[NodeT]) -> list[NodeT]:
-        exits = self.exits.get(loop)
-        if exits is None:
-            scope = self.scope(loop)
-            exits = []
-            for node in scope:
-                for successor in self.successors[node]:
-                    if successor not in scope and successor not in exits:
-                        exits.append(successor)
-            self.exits[loop] = exits
-        return exits
+    def loop_exits(self, loop: Loop[NodeT]) -> Iterator[NodeT]:
+        """Distinct exit targets in scope order, evaluated lazily."""
+        if self.outgoing is None:
+            self.outgoing = _BoundaryEdges(
+                self.regions[self.loops.root], self.successors
+            )
+        seen: set[NodeT] = set()
+        for target in self.outgoing.outside(self.regions[loop]):
+            if target not in seen:
+                seen.add(target)
+                yield target
 
-    def entering_blocks(self, node: NodeT) -> list[NodeT]:
-        """The predecessors of the loop of `node` from outside it."""
-        cycle = self.cycle(node)
-        assert cycle is not None
-        scope = self.scope(cycle)
-        return [
-            predecessor
-            for member in scope
-            for predecessor in self.predecessors[member]
-            if predecessor not in scope
-        ]
+    def entering_blocks(self, cycle: Loop[NodeT]) -> Iterator[NodeT]:
+        """External predecessors in scope order, preserving parallel edges.
+
+        These edges feed a LIFO worklist whose first estimate wins. If two
+        predecessors propagate different weights to a common dominator, the
+        first one popped can decide that dominator's branch probabilities.
+        """
+        if self.incoming is None:
+            self.incoming = _BoundaryEdges(
+                self.regions[self.loops.root], self.predecessors
+            )
+        return self.incoming.outside(self.regions[cycle])
 
     def estimate(self, order: Iterable[NodeT], facts: BranchFacts[NodeT]) -> None:
         """`estimateBlockWeights()`, visiting `order` (reverse postorder)."""
@@ -308,7 +350,7 @@ class _Estimate[NodeT]:
                 if weight is not None:
                     # A loop that is never left is entered at most once.
                     self.loop_weights[cycle] = max(weight, WEIGHT_LOWEST_NON_ZERO)
-                    blocks.extend(self.entering_blocks(node))
+                    blocks.extend(self.entering_blocks(cycle))
             while blocks:
                 node = blocks.pop()
                 if node in self.block_weights:
@@ -325,7 +367,7 @@ class _Estimate[NodeT]:
         cycle = self.cycle(node)
         unlikely: Collection[NodeT] = ()
         if cycle is not None:
-            scope = self.scope(cycle)
+            scope = self.regions[cycle]
             unlikely = facts.unlikely_successors(node, scope.__contains__)
         trip_count = LBH_TAKEN_WEIGHT // LBH_NONTAKEN_WEIGHT
         found = False

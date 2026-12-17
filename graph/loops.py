@@ -77,13 +77,23 @@ class LoopRegion[NodeT]:
         return index < len(positions) and positions[index] < self.stop
 
 
-def loop_regions[NodeT](root: Loop[NodeT]) -> dict[Loop[NodeT], LoopRegion[NodeT]]:
-    """Flatten the tree once, returning its intervals in loop postorder."""
+def loop_regions[NodeT](
+    root: Loop[NodeT],
+    *,
+    member_order: Callable[
+        [list[NodeT | Loop[NodeT]]], Iterator[NodeT | Loop[NodeT]]
+    ] = iter,
+) -> dict[Loop[NodeT], LoopRegion[NodeT]]:
+    """Flatten the tree once, returning its intervals in loop postorder.
+
+    A caller that needs a different walk may reorder each loop's direct
+    members and children. Every child still occupies a contiguous interval.
+    """
     blocks: list[NodeT] = []
     positions: dict[NodeT, int] = {}
     regions: dict[Loop[NodeT], LoopRegion[NodeT]] = {}
     pending: list[tuple[Loop[NodeT], int, Iterator[NodeT | Loop[NodeT]]]] = [
-        (root, 0, iter(root.members))
+        (root, 0, member_order(root.members))
     ]
     while pending:
         loop, start, members = pending[-1]
@@ -94,7 +104,7 @@ def loop_regions[NodeT](root: Loop[NodeT]) -> dict[Loop[NodeT], LoopRegion[NodeT
             pending.pop()
             continue
         if isinstance(member, Loop):
-            pending.append((member, len(blocks), iter(member.members)))
+            pending.append((member, len(blocks), member_order(member.members)))
         else:
             positions[member] = len(blocks)
             blocks.append(member)

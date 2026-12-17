@@ -96,7 +96,12 @@ heuristics are tried in order and **the first that applies wins**:
    dominator tree to every block the weighted one post-dominates, but not
    across loop boundaries; a block whose successors all have weights takes
    their maximum, and a loop whose exits all have weights takes the maximum
-   of those as its weight for edges entering it. Then each successor's
+   of those as its weight for edges entering it.
+   Loop membership uses block intervals. Entry and exit queries share
+   adjacency bounds across the entire loop tree and skip ranges whose edges
+   stay inside the loop. Entries retain the worklist's original scope and
+   predecessor order because either of two predecessors can set a common
+   dominator's weight first. Then each successor's
    weight is that of its block (of its loop for an edge entering one); an
    edge leaving the loop has it divided by the trip count
    `LBH_TAKEN_WEIGHT / LBH_NONTAKEN_WEIGHT` = 124/4 = 31, at least 1; an
