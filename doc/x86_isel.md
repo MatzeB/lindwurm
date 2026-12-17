@@ -4182,6 +4182,21 @@ With many accumulators the chains no longer limit a loop, the ports do, and
 fusing saves operations; the rule does not consider that (TODO.md, "Carried
 sums with many accumulators"). Functions optimized for size fuse everything.
 
+### Chains of sums as trees
+
+`balance_sums()` (`isel/sum_trees.py`) runs after the lowering fixpoint, once
+products are fused. A loop with four accumulators ends in
+`((s0 + s1) + s2) + s3`, three additions one after the other; as
+`(s0 + s1) + (s2 + s3)` two are. LLVM does this in its MachineCombiner, on
+selected instructions that carry the fast-math flags. Here generic MIR is the
+place: the flags do not go beyond it, a fused operation is one operand and
+cannot be taken apart, and the latencies it needs are those that decide the
+fusion. It does not see the ports, nor the schedule.
+
+Integer chains are balanced after selection (`x86/reassociation.py`), where
+LEA and the folded loads are known. Functions optimized for size keep their
+chains: a tree needs a register or two more and saves no instruction.
+
 ### Preselection cleanup
 
 Before lowering floating-point helpers, targets with FMA enable generic MIR

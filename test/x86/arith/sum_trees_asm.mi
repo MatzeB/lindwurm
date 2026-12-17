@@ -1,0 +1,217 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Chains of `fadd` or `fmul` with `reassoc` and `nsz` become trees
+// (isel/sum_trees.py). An operand that is ready late is added last, one that
+// the loop carries at the root. Without `nsz`, over loads that fold, and at a
+// sum that is stored, the chain stays.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare float @sum4(float, float, float, float) #0
+declare double @sum8(double, double, double, double, double, double, double, double) #0
+declare <4 x double> @product5(<4 x double>, <4 x double>, <4 x double>, <4 x double>, <4 x double>) #0
+declare float @without_nsz(float, float, float, float) #0
+declare double @late_operand(double, double, double, double) #0
+declare double @loads(ptr) #0
+declare double @carried(ptr, ptr, i64) #0
+declare double @shared_link(double, double, double, double, ptr) #0
+attributes #0 = { nounwind "target-cpu"="haswell" }
+}
+g = import generic
+func @sum4 {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a0:llvm<float>, %a1:llvm<float>, %a2:llvm<float>, %a3:llvm<float>):
+    %c0:llvm<float> = g.fadd [flags=("reassoc", "nsz")] %a0, %a1
+    %c1:llvm<float> = g.fadd [flags=("reassoc", "nsz")] %c0, %a2
+    %c2:llvm<float> = g.fadd [flags=("reassoc", "nsz")] %c1, %a3
+    g.return
+    > ^exit %0, %c2
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// sum4:
+// 	vaddss	%xmm1, %xmm0, %xmm0
+// 	vaddss	%xmm3, %xmm2, %xmm2
+// 	vaddss	%xmm2, %xmm0, %xmm0
+// 	retq
+// ```
+func @sum8 {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a0:llvm<double>, %a1:llvm<double>, %a2:llvm<double>, %a3:llvm<double>, %a4:llvm<double>, %a5:llvm<double>, %a6:llvm<double>, %a7:llvm<double>):
+    %c0:llvm<double> = g.fadd [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %a0, %a1
+    %c1:llvm<double> = g.fadd [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %c0, %a2
+    %c2:llvm<double> = g.fadd [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %c1, %a3
+    %c3:llvm<double> = g.fadd [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %c2, %a4
+    %c4:llvm<double> = g.fadd [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %c3, %a5
+    %c5:llvm<double> = g.fadd [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %c4, %a6
+    %c6:llvm<double> = g.fadd [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %c5, %a7
+    g.return
+    > ^exit %0, %c6
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// sum8:
+// 	vaddsd	%xmm1, %xmm0, %xmm0
+// 	vaddsd	%xmm3, %xmm2, %xmm2
+// 	vaddsd	%xmm2, %xmm0, %xmm0
+// 	vaddsd	%xmm5, %xmm4, %xmm4
+// 	vaddsd	%xmm7, %xmm6, %xmm6
+// 	vaddsd	%xmm6, %xmm4, %xmm4
+// 	vaddsd	%xmm4, %xmm0, %xmm0
+// 	retq
+// ```
+func @product5 {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a0:llvm<<4 x double>>, %a1:llvm<<4 x double>>, %a2:llvm<<4 x double>>, %a3:llvm<<4 x double>>, %a4:llvm<<4 x double>>):
+    %c0:llvm<<4 x double>> = g.fmul [flags=("reassoc", "nsz")] %a0, %a1
+    %c1:llvm<<4 x double>> = g.fmul [flags=("reassoc", "nsz")] %c0, %a2
+    %c2:llvm<<4 x double>> = g.fmul [flags=("reassoc", "nsz")] %c1, %a3
+    %c3:llvm<<4 x double>> = g.fmul [flags=("reassoc", "nsz")] %c2, %a4
+    g.return
+    > ^exit %0, %c3
+  ^exit(%1:state, %2:llvm<<4 x double>>):
+}
+// ```output
+// product5:
+// 	vmulpd	%ymm3, %ymm2, %ymm2
+// 	vmulpd	%ymm1, %ymm0, %ymm0
+// 	vmulpd	%ymm0, %ymm4, %ymm4
+// 	vmulpd	%ymm4, %ymm2, %ymm0
+// 	retq
+// ```
+func @without_nsz {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a0:llvm<float>, %a1:llvm<float>, %a2:llvm<float>, %a3:llvm<float>):
+    %c0:llvm<float> = g.fadd [flags=("reassoc")] %a0, %a1
+    %c1:llvm<float> = g.fadd [flags=("reassoc")] %c0, %a2
+    %c2:llvm<float> = g.fadd [flags=("reassoc")] %c1, %a3
+    g.return
+    > ^exit %0, %c2
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// without_nsz:
+// 	vaddss	%xmm1, %xmm0, %xmm0
+// 	vaddss	%xmm2, %xmm0, %xmm0
+// 	vaddss	%xmm3, %xmm0, %xmm0
+// 	retq
+// ```
+func @late_operand {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a0:llvm<double>, %a1:llvm<double>, %a2:llvm<double>, %a3:llvm<double>):
+    %d:llvm<double> = g.fdiv %a0, %a1
+    %c0:llvm<double> = g.fadd [flags=("reassoc", "nsz")] %d, %a1
+    %c1:llvm<double> = g.fadd [flags=("reassoc", "nsz")] %c0, %a2
+    %c2:llvm<double> = g.fadd [flags=("reassoc", "nsz")] %c1, %a3
+    g.return
+    > ^exit %0, %c2
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// late_operand:
+// 	vaddsd	%xmm2, %xmm1, %xmm2
+// 	vaddsd	%xmm2, %xmm3, %xmm3
+// 	vdivsd	%xmm1, %xmm0, %xmm0
+// 	vaddsd	%xmm0, %xmm3, %xmm0
+// 	retq
+// ```
+func @loads {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %l0:llvm<double>, %1:state = g.load %p, %0
+    %2:llvm<i64> = g.iconst [1]
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<double>] %p, %2
+    %l1:llvm<double>, %3:state = g.load %p1, %0
+    %4:llvm<i64> = g.iconst [2]
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<double>] %p, %4
+    %l2:llvm<double>, %5:state = g.load %p2, %0
+    %6:llvm<i64> = g.iconst [3]
+    %p3:llvm<ptr> = g.gep [source_element_type=llvm<double>] %p, %6
+    %l3:llvm<double>, %7:state = g.load %p3, %0
+    %8:state = g.state_join %1:state, %3:state, %5:state, %7:state
+    %c0:llvm<double> = g.fadd [flags=("reassoc", "nsz")] %l0, %l1
+    %c1:llvm<double> = g.fadd [flags=("reassoc", "nsz")] %c0, %l2
+    %c2:llvm<double> = g.fadd [flags=("reassoc", "nsz")] %c1, %l3
+    g.return
+    > ^exit %8, %c2
+  ^exit(%9:state, %10:llvm<double>):
+}
+// ```output
+// loads:
+// 	vmovsd	(%rdi), %xmm0
+// 	vaddsd	8(%rdi), %xmm0, %xmm0
+// 	vaddsd	16(%rdi), %xmm0, %xmm0
+// 	vaddsd	24(%rdi), %xmm0, %xmm0
+// 	retq
+// ```
+func @carried {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<double> = g.fconst [0x0p+0]
+    %2:llvm<i64> = g.iconst [-1]
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [32]
+    %5:llvm<double> = g.fconst [0x1.8p+1]
+    %6:llvm<double> = g.fconst [0x1.4p+2]
+    g.br
+    > ^loop %0, %p, %n, %1
+  ^loop(%7:state, %lsr.iv1:llvm<ptr>, %lsr.iv:llvm<i64>, %s:llvm<double>):
+    %x0:llvm<double>, %8:state = g.load %lsr.iv1, %7
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %2
+    %e:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %3
+    %scevgep:llvm<ptr> = g.ptr_add %lsr.iv1, %4
+    %y0:llvm<double> = g.fdiv %x0, %5
+    %c0:llvm<double> = g.fadd [flags=("reassoc", "nsz")] %s, %y0
+    %y1:llvm<double> = g.fmul %x0, %x0
+    %c1:llvm<double> = g.fadd [flags=("reassoc", "nsz")] %c0, %y1
+    %y2:llvm<double> = g.fmul %x0, %6
+    %c2:llvm<double> = g.fadd [flags=("reassoc", "nsz")] %c1, %y2
+    g.br [probabilities=(0x04000000, 0x7c000000)] %e
+    > ^exit %8
+    > ^loop %8, %scevgep, %lsr.iv.next, %c2
+  ^exit(%9:state):
+    g.return
+    > ^abi_exit %9, %c2
+  ^abi_exit(%10:state, %11:llvm<double>):
+}
+// ```output
+// carried:
+// 	vxorps	%xmm0, %xmm0, %xmm0
+// 	.p2align	4
+// .LBB6_1:
+// 	vmovsd	(%rdi), %xmm1
+// 	vmulsd	%xmm1, %xmm1, %xmm2
+// 	vmulsd	.Lconst.carried.f64.4014000000000000(%rip), %xmm1, %xmm3
+// 	vaddsd	%xmm3, %xmm2, %xmm2
+// 	vdivsd	.Lconst.carried.f64.4008000000000000(%rip), %xmm1, %xmm1
+// 	vaddsd	%xmm1, %xmm2, %xmm2
+// 	vaddsd	%xmm0, %xmm2, %xmm0
+// 	addq	$32, %rdi
+// 	decq	%rdx
+// 	jne	.LBB6_1
+// 	retq
+// .section	.rodata
+// .Lconst.carried.f64.4014000000000000:
+// 	.quad	4617315517961601024
+// .section	.rodata
+// .Lconst.carried.f64.4008000000000000:
+// 	.quad	4613937818241073152
+// ```
+func @shared_link {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a0:llvm<double>, %a1:llvm<double>, %a2:llvm<double>, %a3:llvm<double>, %p:llvm<ptr>):
+    %c0:llvm<double> = g.fadd [flags=("reassoc", "nsz")] %a0, %a1
+    %c1:llvm<double> = g.fadd [flags=("reassoc", "nsz")] %c0, %a2
+    %1:state = g.store %c1, %p, %0
+    %c2:llvm<double> = g.fadd [flags=("reassoc", "nsz")] %c1, %a3
+    g.return
+    > ^exit %1, %c2
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// shared_link:
+// 	vaddsd	%xmm1, %xmm0, %xmm0
+// 	vaddsd	%xmm2, %xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rdi)
+// 	vaddsd	%xmm3, %xmm0, %xmm0
+// 	retq
+// ```

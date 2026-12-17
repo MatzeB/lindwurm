@@ -39,7 +39,7 @@ class FloatLatencies:
 _DIVISION = 13
 
 
-class _WalkLimitError(Exception):
+class WalkLimitError(Exception):
     """The walk met more than `_LIMIT` values."""
 
 
@@ -66,7 +66,7 @@ class _Walk:
         if key in self.longest:
             return self.longest[key]
         if len(self.longest) >= _LIMIT:
-            raise _WalkLimitError
+            raise WalkLimitError
         # Only irreducible loops come back here.
         self.longest[key] = None
         owner = value.owner
@@ -107,26 +107,33 @@ class _Walk:
         return passed
 
 
-def cycles_around_loop(
+def operation_latencies(latencies: FloatLatencies) -> dict[OperationName, int]:
+    """The cycles of the operations that take more than one, but for loads."""
+    return {
+        ops.I_FAdd: latencies.add,
+        ops.I_FSub: latencies.add,
+        ops.I_FMul: latencies.multiply,
+        I_FMA: latencies.fused,
+        ops.I_FDiv: _DIVISION,
+        ops.I_FRem: _DIVISION,
+    }
+
+
+def recurrence_cycles(
     loops: LoopInfo[Block], start: Operation, end: Value, latencies: FloatLatencies
 ) -> int | None:
+    """`cycles_around_loop()`, but raising WalkLimitError where the walk is
+    given up."""
     loop = loops.node2loop.get(start.block)
     if loop is None or loop.depth == 0:
         return None
-    walk = _Walk(
-        loops,
-        loop,
-        start,
-        {
-            ops.I_FAdd: latencies.add,
-            ops.I_FSub: latencies.add,
-            ops.I_FMul: latencies.multiply,
-            I_FMA: latencies.fused,
-            ops.I_FDiv: _DIVISION,
-            ops.I_FRem: _DIVISION,
-        },
-    )
+    return _Walk(loops, loop, start, operation_latencies(latencies)).visit(end, False)
+
+
+def cycles_around_loop(
+    loops: LoopInfo[Block], start: Operation, end: Value, latencies: FloatLatencies
+) -> int | None:
     try:
-        return walk.visit(end, False)
-    except _WalkLimitError:
+        return recurrence_cycles(loops, start, end, latencies)
+    except WalkLimitError:
         return None

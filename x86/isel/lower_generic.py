@@ -114,6 +114,7 @@ from isel.rewrite_utils import (
     replace_call,
     replace_pure,
 )
+from isel.sum_trees import balance_sums
 from isel.vector_constants import (
     build_lanes,
     build_vector_constant,
@@ -1958,6 +1959,9 @@ def lower_x86_mir(function: MIFunction, policy: X86Policy) -> bool:
     changed |= rewrite_generic_mir(
         function, rewrite_policy, rewrites=x86_rewrites(policy)
     )
+    # What is left of sums once their products are fused.
+    if policy.float_latencies is not None:
+        changed |= balance_sums(function, FloatLatencies(*policy.float_latencies))
     # Preserve complete word idioms before choosing their free-width parts.
     changed |= apply_rewrites(
         FREE_WIDTH_REWRITES,

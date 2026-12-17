@@ -1041,6 +1041,8 @@ or `fsub` that reads it, where both carry `contract`
 (`isel/contraction.py`, which has the conditions). That rounds once instead
 of twice, and it takes the target's latencies: a sum whose addend goes around
 a loop is slower fused where a fused operation takes longer than an addition.
+After that, chains of sums or products with `reassoc` and `nsz` can be
+balanced into trees by the same latencies (`isel/sum_trees.py`).
 Targets may run fixed-vector scalarization before this
 preparation so vector GEPs become
 ordinary scalar GEPs. Selection itself never changes the LLVM function.
