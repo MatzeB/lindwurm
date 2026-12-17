@@ -5,25 +5,33 @@
 The pinned revision is the submodule's (`git submodule status`); how the pin moves and what is checked is in
 [AGENTS.md](AGENTS.md).
 
-All 1,000 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
+All 1,002 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
 The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on
-1,100 test inputs. It skipped 13 inputs that Python failed to compile. With Clang's forwarded backend switches
+1,101 test inputs. It skipped 13 inputs that Python failed to compile. With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With debug verification on, all 100 files of each of seeds 7082, 7083 and 7084 match exactly at the pin
-(298 distinct files from the local corpus of 14,476). With `--extra-args="--relocation-model=static"`,
-all 50 files of seed 7085 also match. All 1000 files of seed 7048 matched at `caf1b9e9`.
+With debug verification on, all 100 files of each of seeds 7086, 7087 and 7088 match exactly at the pin
+(295 distinct files from the local corpus of 14,476). With `--extra-args="--relocation-model=static"`,
+all 50 files of seed 7089 also match. All 1000 files of seed 7048 matched at `caf1b9e9`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
 the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `e2a86fd14` on every file in all three runs.
+Assembly, diagnostics and exit status match `0d7348216` on every file in all three runs.
 With default relocation, only the 15 files that failed to select `VPABSDZrr` changed since
 `8c49a96fb`. All 15 now match Python's assembly exactly.
+
+With pseudo probes, all 1,882 assembly comparisons against Python were exact across Haswell
+tuned for znver4, default and static, each with and without function sections. The sample used
+300 C and C++ inputs plus 13 or 14 ThinLTO modules per configuration. All 1,881 MIR comparisons
+at transfer, selection and layout had identical probe fields and descriptor payloads.
+The strict LLVM 23 descriptor check differed on four inputs in each run. For a one-byte name
+LLVM prints `.byte 107` where Python and Rust print `.ascii "k"`. Assembling the descriptors
+with llvm-mc gave identical object bytes in all 24 cases.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 
