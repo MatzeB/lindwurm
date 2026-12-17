@@ -7416,6 +7416,11 @@ def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:
     loop path, and reconciliation restores them on the way to an outside use.
     """
     assert ctx.flow is not None
+    root = ctx.flow.loops.root
+    demoted = set(ctx.demoted_arguments)
+    spilled = ctx.spill_infos.keys() - demoted
+    if len(ctx.loop_members) == 1 or not spilled:
+        return
     reads = {
         block: {
             _origin(ctx, operand.value)
@@ -7434,6 +7439,21 @@ def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:
         }
         for block in ctx.entry_states
     }
+    # Nested loops share the read and register sites. The register index
+    # starts with every obligation. An outer loop can drop one, and forget
+    # checks the current boundary states before changing them.
+    read_sites: dict[Value, list[int]] = {}
+    register_sites: dict[Value, list[int]] = {}
+    for index, block in enumerate(ctx.loop_members[root]):
+        if ctx.flow.loops.node2loop[block] is root:
+            continue
+        for value in reads[block] & spilled:
+            read_sites.setdefault(value, []).append(index)
+        entry = ctx.entry_states[block].register
+        exit_registers = ctx.exit_states[block].register
+        for value in entry.keys() | exit_registers.keys():
+            if value in spilled:
+                register_sites.setdefault(value, []).append(index)
     propagated: list[tuple[Block, Value]] = []
     # Count unresolved predecessors only for joins with a register to drop.
     # An absent value can never acquire a slot during this walk.
@@ -7458,40 +7478,26 @@ def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:
                 propagated.append((edge.dest, value))
         return entered or exited
 
-    pending = [ctx.flow.loops.root]
-    demoted = set(ctx.demoted_arguments)
+    pending = [root]
     while pending:
         loop = pending.pop()
         pending.extend(member for member in loop.members if isinstance(member, Loop))
         if loop.depth == 0:
             continue
         members = ctx.loop_members[loop]
-        used = set().union(*(reads[block] for block in members))
-        entry_weight = sum(
-            _edge_weight(ctx, edge)
-            for member in members
-            for edge in member.ins
-            if edge.source not in members
-        )
-        register_blocks: dict[Value, list[Block]] = {}
-        for block in members:
-            entry = ctx.entry_states[block].register
-            exit_registers = ctx.exit_states[block].register
-            for value in entry:
-                register_blocks.setdefault(value, []).append(block)
-            for value in exit_registers:
-                if value not in entry:
-                    register_blocks.setdefault(value, []).append(block)
+        entry_weight = None
         # Visit only actual register obligations. Other blocks cannot change
         # for this value, and may pass thousands of unrelated spill slots.
         for value in ctx.spill_infos:
-            retaining = register_blocks.get(value)
-            if (
-                retaining is None
-                or value in used
-                or value in demoted
-                or value_block(value) in members
-            ):
+            retaining = register_sites.get(value)
+            if retaining is None or value_block(value) in members:
+                continue
+            start = bisect_left(retaining, members.start)
+            stop = bisect_left(retaining, members.stop, lo=start)
+            if start == stop:
+                continue
+            sites = read_sites.get(value)
+            if sites is not None and members.has_occurrence(sites):
                 continue
             if not any(value in ctx.exit_states[block].in_memory for block in members):
                 continue
@@ -7500,15 +7506,18 @@ def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:
                 for point in ctx.spill_points.get(value, [])
                 if point.block in members
             ]
-            if (
-                points
-                and sum(_weight(ctx, point.block) for point in points) < entry_weight
-            ):
-                # Evicted only on paths rarer than the loop's entry: the store
-                # there and the restore on the way back to the header cost
-                # less than a store on every entry and a reload after the loop.
-                continue
-            if all(
+            if points:
+                if entry_weight is None:
+                    entry_weight = sum(
+                        _edge_weight(ctx, edge)
+                        for member in members
+                        for edge in member.ins
+                        if edge.source not in members
+                    )
+                if sum(_weight(ctx, point.block) for point in points) < entry_weight:
+                    # Only evicted on paths rarer than the loop's entry.
+                    continue
+            if stop - start == members.stop - members.start and all(
                 value in ctx.entry_states[block].register
                 and value in ctx.exit_states[block].register
                 for block in members
@@ -7518,8 +7527,8 @@ def _keep_unused_loop_values_in_memory(ctx: RegAllocContext) -> None:
                 # add a reload after the loop.
                 continue
             changed = False
-            for block in retaining:
-                changed |= forget(block, value)
+            for index in range(start, stop):
+                changed |= forget(members.blocks[retaining[index]], value)
             if changed:
                 ctx.displaced.add(value)
 
