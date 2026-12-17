@@ -312,9 +312,10 @@ pub fn duplicate_branch_tails(
     );
     let frequencies =
         compute_block_frequencies(&loops, &mir_branch_probabilities(cx, function, &loops));
+    // Each iteration can remove only its own block. The snapshot has
+    // each block once, and shape checks the block's terminator directly.
     for block in blocks {
         if block == entry
-            || !function.blocks(cx).contains(&block)
             || cx.block(block).properties.landing_pad
             || cx.block(block).properties.abnormal_entry
             || cx.block(block).properties.block_address.is_some()
