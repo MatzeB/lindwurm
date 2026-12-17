@@ -45,7 +45,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from functools import partial
 
-from ir.ir import Block, Operation, OperationName, OpOperand, Value, ValueProducer
+from ir.ir import Block, Operation, OpOperand, Value, ValueProducer
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -81,7 +81,7 @@ from llvm_ir.instructions import (
     Predicate,
 )
 from llvm_ir.types import FunctionType, IntegerType, StructType, VectorType
-from mir.mioperation import MIOperationProperties
+from mir.mioperation import MIOperationName, MIOperationProperties
 
 from .rewrite_utils import declare_function
 from .simplify.floating import is_any_zero, is_fp_one, is_positive_zero
@@ -136,7 +136,7 @@ def _lanes(block: Block, vector: Value, first: int, count: int) -> Value:
 
 
 def _halving_reduction(
-    block: Block, step: OperationName, vector: Value, properties: BinOpProperties
+    block: Block, step: MIOperationName, vector: Value, properties: BinOpProperties
 ) -> Value:
     """The lanes of `vector` combined by `step`, the high half with the low
     half until one lane is left.
