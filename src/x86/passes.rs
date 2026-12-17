@@ -241,7 +241,10 @@ pub(crate) fn jump_predecessors(
         if !seen.insert(source) || source == block {
             continue;
         }
-        if forward.get(&source) == Some(&block) {
+        // The forwarding map predates the first copy. SSA repair may since have
+        // given this block an argument used beyond it, which must still dominate
+        // those uses after the next copy.
+        if forward.get(&source) == Some(&block) && self_contained(context, source) {
             // A jump-only block: its predecessors pass its arguments.
             let values: Vec<Option<ValueId>> = values
                 .iter()
