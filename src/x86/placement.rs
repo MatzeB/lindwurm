@@ -32,7 +32,10 @@ fn is_unspillable(ty: &Type, registers: &Registers) -> bool {
 
 /// Whether the properties of the operation can be copied: the x86 operations whose properties
 /// are plain values (Python's `clone_properties`).
-fn clone_properties(cx: &Context, operation: OperationId) -> Option<OperationProperties> {
+pub(crate) fn clone_properties(
+    cx: &Context,
+    operation: OperationId,
+) -> Option<OperationProperties> {
     let opcode = opcode_of(cx, operation)?;
     let properties = cx
         .operation(operation)

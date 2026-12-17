@@ -15,6 +15,7 @@ use crate::x86::access::{block_of, operand_values, owner_of, value_of_operand};
 use crate::x86::extension_analysis::{opcode_of, property};
 use crate::x86::instructions::traits;
 use crate::x86::operands::PropValue;
+use crate::x86::placement::clone_properties;
 use crate::x86::registers::{Register, RegisterUnits};
 use crate::x86::schedule::pressure::PressureBank;
 
@@ -369,8 +370,8 @@ pub fn check_unspillable_register_ranges(
     Ok(())
 }
 
-/// Whether the computation behind `result` can be repeated for flags: no flag inputs, no state,
-/// only scalar properties.
+/// Whether the computation behind `result` can be repeated for flags: no flag inputs or state.
+/// The target must also be able to copy its properties.
 pub fn is_clonable_definition(cx: &Context, result: ValueId, registers: &Registers) -> bool {
     let Some(operation) = owner_of(cx, result) else {
         return false;
@@ -386,9 +387,7 @@ pub fn is_clonable_definition(cx: &Context, result: ValueId, registers: &Registe
             .all(|&output| output == result || !is_unspillable_result(cx, output, registers))
 }
 
-/// Whether `operation` can be repeated where the flags it reads, if any, are still there. Only
-/// scalars and immutable constant addresses can be copied (Python's
-/// `_is_repeatable_link`).
+/// Whether `operation` can be repeated where the flags it reads, if any, are still there.
 fn is_repeatable_link(cx: &Context, operation: OperationId) -> bool {
     if is_terminator(cx, operation)
         || cx.has_trait(operation, &Trait::Keep)
@@ -396,38 +395,51 @@ fn is_repeatable_link(cx: &Context, operation: OperationId) -> bool {
     {
         return false;
     }
-    let Some(properties) = cx.operation(operation).properties::<OperationProperties>() else {
-        return false;
-    };
-    if opcode_of(cx, operation).is_none() {
-        return false;
-    }
-    if properties
-        .machine
+    cx.operation(operation).operands().iter().all(|&o| {
+        cx.operand(o)
+            .value
+            .is_some_and(|v| cx.value(v).ty != Type::State)
+    }) && cx
+        .operation(operation)
+        .results()
         .iter()
-        .any(|v| matches!(v, PropValue::Mem(_) | PropValue::Asm(_)))
-    {
-        return false;
-    }
-    let is_state = |value: ValueId| cx.value(value).ty == Type::State;
-    !operand_values(cx, operation).into_iter().any(is_state)
-        && !cx
-            .operation(operation)
-            .results()
-            .iter()
-            .any(|&output| is_state(output))
+        .all(|&v| cx.value(v).ty != Type::State)
 }
 
-/// A copy of `operation`, reading the same values, placed before `before`.
-fn clone_before(cx: &mut Context, operation: OperationId, before: OperationId) -> OperationId {
+fn definition_properties(
+    cx: &Context,
+    result: ValueId,
+    registers: &Registers,
+) -> Option<OperationProperties> {
+    if !is_clonable_definition(cx, result, registers) {
+        return None;
+    }
+    clone_properties(cx, owner_of(cx, result)?)
+}
+
+/// Prepare the whole chain before redirecting any readers.
+fn link_properties(cx: &Context, links: &[OperationId]) -> Option<Vec<OperationProperties>> {
+    links
+        .iter()
+        .map(|&link| clone_properties(cx, link))
+        .collect()
+}
+
+/// A copy of operation with the target's properties and the original operand constraints.
+fn clone_before(
+    cx: &mut Context,
+    operation: OperationId,
+    properties: OperationProperties,
+    before: OperationId,
+) -> OperationId {
     let block = block_of(cx, before);
     let name = cx.operation(operation).name;
-    let mut properties = cx
+    let constraints = cx
         .operation(operation)
         .properties::<OperationProperties>()
         .expect("properties")
+        .operand_constraints
         .clone();
-    let constraints = std::mem::take(&mut properties.operand_constraints);
     let values = operand_values(cx, operation);
     let clone = cx.add_operation(block, name, properties);
     for (value, constraint) in values.into_iter().zip(constraints) {
@@ -593,7 +605,7 @@ fn restore_flags(
                 let replacement = cx.operation(cheaper).results()[0];
                 let ok = matches!(&cx.value(replacement).ty, Type::Register(r)
                     if r.register.units().intersects(&required.register.units()))
-                    && is_clonable_definition(cx, replacement, registers)
+                    && definition_properties(cx, replacement, registers).is_some()
                     && inputs_available(cx, cheaper, block, index, tree);
                 if ok {
                     for &use_ in uses {
@@ -609,7 +621,9 @@ fn restore_flags(
             }
         }
     }
-    if !is_clonable_definition(cx, result, registers) {
+    let properties = if let Some(properties) = definition_properties(cx, result, registers) {
+        properties
+    } else {
         let Type::Register(required) = cx.value(result).ty.clone() else {
             panic!("a fixed-register flag value")
         };
@@ -637,17 +651,18 @@ fn restore_flags(
                 result,
             ));
         }
-        if !is_clonable_definition(cx, result, registers) {
+        let Some(properties) = definition_properties(cx, result, registers) else {
             return Err(fail(
                 cx,
                 "rematerialization hook returned a nonrepeatable producer",
                 result,
             ));
-        }
+        };
         if try_move(cx, block, after, result, registers) {
             return Ok(());
         }
-    }
+        properties
+    };
     let index = after.map_or(0, |a| position(cx, block, a) + 1);
     let producer = owner_of(cx, result).expect("a producer");
     if !inputs_available(cx, producer, block, index, tree) {
@@ -658,7 +673,7 @@ fn restore_flags(
         ));
     }
     let anchor = cx.block(block).operations()[index];
-    let clone = clone_before(cx, producer, anchor);
+    let clone = clone_before(cx, producer, properties, anchor);
     let clone_result = cx.operation(clone).results()[cx.value(result).number];
     cleanup.set(producer, result);
     cleanup.set(clone, clone_result);
@@ -1393,8 +1408,11 @@ fn split_flag_chains(cx: &mut Context, block: BlockId, registers: &Registers) {
             links.sort_by_cached_key(|&(_, owner)| position(cx, block, owner));
             for &(use_, owner) in &links[1..] {
                 let (mut reader, mut before) = (use_, owner);
-                for &link in &shared {
-                    let clone = clone_before(cx, link, before);
+                let Some(copies) = link_properties(cx, &shared) else {
+                    break;
+                };
+                for (&link, properties) in shared.iter().zip(copies) {
+                    let clone = clone_before(cx, link, properties, before);
                     let read = cx.operand(reader).value.expect("the flags");
                     let flags = cx.operation(clone).results()[cx.value(read).number];
                     cx.set_operand(reader, Some(flags));
@@ -1686,4 +1704,79 @@ pub fn schedule_function(
         check_unspillable_register_lifetimes(cx, function, unspillable, across_edges)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn example(body: &str) -> crate::mir::Module {
+        crate::mir_parse::parse_file(format!(r#"target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+x = import x86
+func @f {{
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    {body}
+    %t:state = x.TRAP %s:state
+    > ^exit %t
+  ^exit(%e:state):
+}}
+"#).as_str()).unwrap()
+    }
+
+    #[test]
+    fn repeated_symbol_compare_has_its_own_address() {
+        let mut module = example(
+            "%flags:x.eflags = x.CMP64ri32 [@handler+8] %a:x.gr64
+    %first:x.gr64 = x.CMOV64rr [$x.equal] %flags:x.eflags, %a:x.gr64, %b:x.gr64
+    %sum:x.gr64, %cc:x.eflags = x.ADD64rr %first:x.gr64, %b:x.gr64
+    %last:x.gr64 = x.CMOV64rr [$x.equal] %flags:x.eflags, %sum:x.gr64, %b:x.gr64",
+        );
+        let cx = &mut module.contexts[0];
+        let f = &module.functions[0];
+        let block = f.entry(cx).unwrap();
+        let original = property(cx, cx.block(block).operations()[0], "src2")
+            .unwrap()
+            .clone();
+        schedule_function(
+            cx,
+            f,
+            &crate::x86::schedule::unspillable_registers(),
+            &Registers::default(),
+            true,
+            &[],
+        )
+        .unwrap();
+        let addresses: Vec<_> = cx
+            .block(block)
+            .operations()
+            .iter()
+            .filter_map(|&op| property(cx, op, "src2"))
+            .collect();
+        assert_eq!(addresses, [&original, &original]);
+        assert!(!std::ptr::eq(addresses[0], addresses[1]));
+    }
+
+    #[test]
+    fn copy_keeps_its_address_when_the_original_is_remapped() {
+        let mut module = example("%dst:x.gr64 = x.LEA64r [13(#0,#1,2)] %a:x.gr64, %b:x.gr64");
+        let cx = &mut module.contexts[0];
+        let block = module.functions[0].entry(cx).unwrap();
+        let lea = cx.block(block).operations()[0];
+        let properties = clone_properties(cx, lea).unwrap();
+        let copy = clone_before(cx, lea, properties, lea);
+        assert_eq!(property(cx, copy, "src"), property(cx, lea, "src"));
+        cx.properties_mut::<OperationProperties>(lea)
+            .unwrap()
+            .machine[0]
+            .remap_operands(&[Some(1), Some(0)], false);
+        let indices = |op| {
+            let Some(PropValue::Mem(m)) = property(cx, op, "src") else {
+                panic!()
+            };
+            (m.base, m.index)
+        };
+        assert_eq!(indices(lea), (1, 0));
+        assert_eq!(indices(copy), (0, 1));
+    }
 }
