@@ -383,67 +383,24 @@ func @reduce_min {
 // ```output
 // reduce_min:
 // 	.cfi_startproc
-// 	vmovss	(%rdi), %xmm0
-// 	vmovss	4(%rdi), %xmm1
-// 	vminss	%xmm1, %xmm0, %xmm2
-// 	vcmpss	$3, %xmm1, %xmm1, %xmm1
-// 	vblendvps	%xmm1, %xmm0, %xmm2, %xmm2
-// 	vmovss	8(%rdi), %xmm0
-// 	vminss	%xmm0, %xmm2, %xmm1
-// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	32(%rdi), %ymm1
+// 	vminps	%ymm1, %ymm0, %ymm2
+// 	vcmpps	$3, %ymm1, %ymm1, %ymm1
+// 	vblendvps	%ymm1, %ymm0, %ymm2, %ymm2
+// 	vextracti128	$1, %ymm2, %xmm0
+// 	vminps	%xmm0, %xmm2, %xmm1
+// 	vcmpps	$3, %xmm0, %xmm0, %xmm0
 // 	vblendvps	%xmm0, %xmm2, %xmm1, %xmm1
-// 	vmovss	12(%rdi), %xmm0
-// 	vminss	%xmm0, %xmm1, %xmm2
-// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
+// 	vunpckhpd	%xmm1, %xmm1, %xmm0
+// 	vminps	%xmm0, %xmm1, %xmm2
+// 	vcmpps	$3, %xmm0, %xmm0, %xmm0
 // 	vblendvps	%xmm0, %xmm1, %xmm2, %xmm2
-// 	vmovss	16(%rdi), %xmm0
+// 	vmovshdup	%xmm2, %xmm0
 // 	vminss	%xmm0, %xmm2, %xmm1
 // 	vcmpss	$3, %xmm0, %xmm0, %xmm0
-// 	vblendvps	%xmm0, %xmm2, %xmm1, %xmm1
-// 	vmovss	20(%rdi), %xmm0
-// 	vminss	%xmm0, %xmm1, %xmm2
-// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
-// 	vblendvps	%xmm0, %xmm1, %xmm2, %xmm2
-// 	vmovss	24(%rdi), %xmm0
-// 	vminss	%xmm0, %xmm2, %xmm1
-// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
-// 	vblendvps	%xmm0, %xmm2, %xmm1, %xmm1
-// 	vmovss	28(%rdi), %xmm0
-// 	vminss	%xmm0, %xmm1, %xmm2
-// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
-// 	vblendvps	%xmm0, %xmm1, %xmm2, %xmm2
-// 	vmovss	32(%rdi), %xmm0
-// 	vminss	%xmm0, %xmm2, %xmm1
-// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
-// 	vblendvps	%xmm0, %xmm2, %xmm1, %xmm1
-// 	vmovss	36(%rdi), %xmm0
-// 	vminss	%xmm0, %xmm1, %xmm2
-// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
-// 	vblendvps	%xmm0, %xmm1, %xmm2, %xmm2
-// 	vmovss	40(%rdi), %xmm0
-// 	vminss	%xmm0, %xmm2, %xmm1
-// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
-// 	vblendvps	%xmm0, %xmm2, %xmm1, %xmm1
-// 	vmovss	44(%rdi), %xmm0
-// 	vminss	%xmm0, %xmm1, %xmm2
-// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
-// 	vblendvps	%xmm0, %xmm1, %xmm2, %xmm2
-// 	vmovss	48(%rdi), %xmm0
-// 	vminss	%xmm0, %xmm2, %xmm1
-// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
-// 	vblendvps	%xmm0, %xmm2, %xmm1, %xmm1
-// 	vmovss	52(%rdi), %xmm0
-// 	vminss	%xmm0, %xmm1, %xmm2
-// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
-// 	vblendvps	%xmm0, %xmm1, %xmm2, %xmm2
-// 	vmovss	56(%rdi), %xmm0
-// 	vminss	%xmm0, %xmm2, %xmm1
-// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
-// 	vblendvps	%xmm0, %xmm2, %xmm1, %xmm1
-// 	vmovss	60(%rdi), %xmm0
-// 	vminss	%xmm0, %xmm1, %xmm2
-// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
-// 	vblendvps	%xmm0, %xmm1, %xmm2, %xmm0
+// 	vblendvps	%xmm0, %xmm2, %xmm1, %xmm0
+// 	vzeroupper
 // 	retq
 // 	.cfi_endproc
 // ```

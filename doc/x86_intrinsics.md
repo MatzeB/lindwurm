@@ -327,8 +327,6 @@ except where noted.
 - Masked conversions whose result has another lane count than the source
   (the 128-bit `cvt(t)ps2(u)qq`, `cvt(t)pd2(u)dq`, `cvtpd2ps`,
   `cvt(u)qq2ps`) and the narrower masked `vcvtps2ph` forms.
-- A packed reduction for `llvm.vector.reduce.fmin/fmax`. These currently
-  reduce lane by lane using the scalar minimum/maximum-number lowering.
 
 ## Design for new support
 

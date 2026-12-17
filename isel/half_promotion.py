@@ -474,6 +474,9 @@ _THROUGH_FLOAT = (
     "tanh",
     "trunc",
 )
+_MINMAX = frozenset(
+    ("maximum", "maximumnum", "maxnum", "minimum", "minimumnum", "minnum")
+)
 _FORMAT_NAMES = {typ_float: "f32", typ_double: "f64"}
 
 
@@ -481,7 +484,9 @@ def _intrinsic(call: Operation) -> str:
     return call.props(BuiltinCallProperties).callee_name.split(".")[1]
 
 
-def _call(block: Block, stem: str, result: Type, arguments: list[Value]) -> Value:
+def _call(
+    block: Block, stem: str, result: Type, arguments: list[Value], flags: int = 0
+) -> Value:
     """The intrinsic `stem`, overloaded by the type of its `arguments`,
     with the arbitrary state the transfer gives such a call."""
     function = function_of(block)
@@ -500,6 +505,7 @@ def _call(block: Block, stem: str, result: Type, arguments: list[Value]) -> Valu
             {
                 "function_type": signature,
                 "num_arguments": len(arguments),
+                "flags": flags,
                 "attributes": UNORDERED_ATTRIBUTES,
             },
         ),
@@ -545,6 +551,8 @@ def _promote_math(
             build_value(block, ops.I_FPExt, wide, (value,), CastProperties())
             for value in arguments
         ],
+        # What a `half` minimum or maximum may assume holds in `float`.
+        g.call_properties(call).flags if intrinsic in _MINMAX else 0,
     )
     replace_pure(
         call, build_value(block, ops.I_FPTrunc, typ, (result,), CastProperties())
@@ -724,7 +732,8 @@ def _promote_minmax_reduction(_ctx: RewriteContext, call: Operation) -> bool:
     wide = _wide(g.value_type(source))
     extended = build_value(block, ops.I_FPExt, wide, (source,), CastProperties())
     stem = callee_name(call).rsplit(".", 1)[0]
-    result = _call(block, stem, typ_float, [extended])
+    flags = g.call_properties(call).flags
+    result = _call(block, stem, typ_float, [extended], flags)
     replace_pure(
         call, build_value(block, ops.I_FPTrunc, typ, (result,), CastProperties())
     )

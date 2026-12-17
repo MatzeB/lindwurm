@@ -8,6 +8,10 @@ LLVM expands them before type legalization:
   `reassoc` the high half of the lanes is combined with the low half until
   one is left, a chain of log2(lanes) operations, and the start value comes
   last, unless it is the operation's neutral element.
+- `llvm.vector.reduce.{fmax,fmin,fmaximum,fminimum}` halve the same way, and
+  vectors of `llvm.maxnum` and its relatives stay whole: both are the
+  compares and selects of `float_minmax()` (isel/expand.py), one of each
+  where the fast-math flags leave no NaN and no zero to care for.
 - `llvm.experimental.vector.extract.last.active` selects each lane over the
   preceding result, in increasing lane order, starting from the fallback.
   The highest active lane wins; an all-false mask returns the fallback.
@@ -50,6 +54,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import build_call, build_call_properties
+from isel.expand import FLOAT_MINMAX_OPERATIONS, float_minmax
 from isel.generic_build import (
     build_constant,
     build_iconst,
@@ -80,7 +85,15 @@ from llvm_ir.instructions import (
     FLAG_REASSOC,
     Predicate,
 )
-from llvm_ir.types import FunctionType, IntegerType, StructType, VectorType
+from llvm_ir.types import (
+    FunctionType,
+    IntegerType,
+    StructType,
+    Type,
+    VectorType,
+    typ_double,
+    typ_float,
+)
 from mir.mioperation import MIOperationName, MIOperationProperties
 
 from .rewrite_utils import declare_function
@@ -135,8 +148,18 @@ def _lanes(block: Block, vector: Value, first: int, count: int) -> Value:
     )
 
 
+def _arithmetic_step(
+    block: Block,
+    name: MIOperationName,
+    properties: BinOpProperties,
+    low: Value,
+    high: Value,
+) -> Value:
+    return build_value(block, name, g.value_type(low), (low, high), properties)
+
+
 def _halving_reduction(
-    block: Block, step: MIOperationName, vector: Value, properties: BinOpProperties
+    block: Block, step: Callable[[Value, Value], Value], vector: Value
 ) -> Value:
     """The lanes of `vector` combined by `step`, the high half with the low
     half until one lane is left.
@@ -155,11 +178,10 @@ def _halving_reduction(
     while width > 1:
         width //= 2
         low, high = (_lanes(block, result, n, width) for n in (0, width))
-        kind = g.value_type(low)
-        result = build_value(block, step, kind, (low, high), properties)
+        result = step(low, high)
         if lanes & width:
             others = _lanes(block, vector, joined, width)
-            result = build_value(block, step, kind, (result, others), properties)
+            result = step(result, others)
             joined += width
     return result
 
@@ -178,7 +200,11 @@ def expand_float_reduction(operation: Operation) -> Value:
         # What holds for the lanes and the result need not hold for the sums
         # in between.
         properties = BinOpProperties(flags=flags & ~(FLAG_NNAN | FLAG_NINF))
-        result = _halving_reduction(operation.block, step, vector, properties)
+        result = _halving_reduction(
+            operation.block,
+            partial(_arithmetic_step, operation.block, step, properties),
+            vector,
+        )
         if _is_neutral_start(name.split(".")[3], start, flags):
             return result
         return build_value(operation.block, step, element, (start, result), properties)
@@ -199,6 +225,47 @@ def expand_float_reduction(operation: Operation) -> Value:
             BinOpProperties(),
         )
     return result
+
+
+def _minmax_step(block: Block, stem: str, flags: int, low: Value, high: Value) -> Value:
+    return float_minmax(block, stem, g.value_type(low), low, high, flags)
+
+
+def _float_minmax_reduction(_ctx: RewriteContext, operation: Operation) -> bool:
+    """Halves, whatever the flags: the order shows only in which of several
+    NaNs and, without an order of the zeros, which zero is the result."""
+    (vector,) = g.call_arguments(operation)
+    if _element_type(vector) not in (typ_float, typ_double):
+        return False
+    kind = operation.props(BuiltinCallProperties).callee_name.split(".")[3]
+    step = partial(
+        _minmax_step,
+        operation.block,
+        FLOAT_MINMAX_OPERATIONS[kind],
+        g.call_properties(operation).flags,
+    )
+    replace_pure(operation, _halving_reduction(operation.block, step, vector))
+    return True
+
+
+def _float_minmax(_ctx: RewriteContext, operation: Operation) -> bool:
+    """Scalars are left to scalar legalization (`expand_float_minmax()`)."""
+    typ = g.value_type(operation.results[0])
+    if not isinstance(typ, VectorType) or typ.element_type not in (
+        typ_float,
+        typ_double,
+    ):
+        return False
+    stem = operation.props(BuiltinCallProperties).callee_name.split(".")[1]
+    lhs, rhs = g.call_arguments(operation)
+    flags = g.call_properties(operation).flags
+    replace_pure(operation, float_minmax(operation.block, stem, typ, lhs, rhs, flags))
+    return True
+
+
+def _element_type(vector: Value) -> Type | None:
+    typ = g.value_type(vector)
+    return typ.element_type if isinstance(typ, VectorType) else None
 
 
 def _first_set_lane(operation: Operation) -> Value:
@@ -728,6 +795,17 @@ R_FLOAT_REDUCTIONS = RewriteRule(
     partial(_replace_by, expand=expand_float_reduction),
     callee_prefixes=tuple(f"llvm.vector.reduce.{kind}." for kind in FLOAT_REDUCTIONS),
 )
+R_FLOAT_MINMAX_REDUCTIONS = RewriteRule(
+    _float_minmax_reduction,
+    callee_prefixes=tuple(
+        f"llvm.vector.reduce.{kind}."
+        for kind in ("fmax", "fmin", "fmaximum", "fminimum")
+    ),
+)
+R_FLOAT_MINMAX = RewriteRule(
+    _float_minmax,
+    callee_prefixes=tuple(f"llvm.{stem}." for stem in FLOAT_MINMAX_OPERATIONS.values()),
+)
 R_LAST_ACTIVE_LANE = RewriteRule(
     partial(_replace_by, expand=_last_active_lane),
     callee_prefixes=("llvm.experimental.vector.extract.last.active.",),
@@ -801,6 +879,8 @@ VECTOR_INTRINSIC_RULES = (
         _fixed_vector_splice,
         callee_prefixes=("llvm.vector.splice.", "llvm.experimental.vector.splice."),
     ),
+    R_FLOAT_MINMAX_REDUCTIONS,
+    R_FLOAT_MINMAX,
     R_LAST_ACTIVE_LANE,
     R_FIRST_SET_LANE,
     R_VECTOR_WITH_OVERFLOW,

@@ -46,7 +46,6 @@ from ir.mutate import (
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import build_call, build_call_properties
-from isel.expand import float_minmax
 from isel.gather import splat_constant
 from isel.generic_build import (
     build_constant,
@@ -252,12 +251,6 @@ _ELEMENTWISE = frozenset(
 )
 # Reductions whose step is the scalar intrinsic of the same name.
 _MINMAX_REDUCTIONS = frozenset(("smax", "smin", "umax", "umin"))
-_FLOAT_MINMAX_REDUCTIONS = {
-    "fmax": "maxnum",
-    "fmin": "minnum",
-    "fmaximum": "maximum",
-    "fminimum": "minimum",
-}
 _REDUCTIONS = {
     "add": ops.I_Add,
     "mul": ops.I_Mul,
@@ -600,11 +593,6 @@ def _problem(ctx: Context, operation: Operation, lanes: bool) -> str | None:
         if target.startswith("llvm.vector.reduce."):
             kind = target.split(".")[3]
             supported = kind in _REDUCTIONS or kind in _MINMAX_REDUCTIONS
-            if kind in _FLOAT_MINMAX_REDUCTIONS:
-                supported = g.value_type(operation.results[0]) in (
-                    typ_float,
-                    typ_double,
-                )
             if not supported or len(args) != 1:
                 return f"Cannot scalarize vector reduction {target}"
         elif lane_intrinsic(target) is not None:
@@ -2472,10 +2460,6 @@ def _rewrite(ctx: Context, operation: Operation) -> None:
                 assert isinstance(typ, IntegerType)
                 result = _scalar_call(
                     ctx, operation, f"llvm.{kind}.i{typ.bits}", typ, [result, lane]
-                )
-            elif kind in _FLOAT_MINMAX_REDUCTIONS:
-                result = float_minmax(
-                    operation.block, _FLOAT_MINMAX_REDUCTIONS[kind], typ, result, lane
                 )
             else:
                 result = build_value(

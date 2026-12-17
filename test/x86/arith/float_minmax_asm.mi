@@ -413,10 +413,7 @@ func @maximum_constant {
 // 	.cfi_startproc
 // 	xorps	%xmm1, %xmm1
 // 	movaps	%xmm0, %xmm2
-// 	cmpsd	$0, %xmm1, %xmm2
-// 	movaps	%xmm0, %xmm3
-// 	maxsd	%xmm1, %xmm3
-// 	andnps	%xmm3, %xmm2
+// 	maxsd	%xmm1, %xmm2
 // 	movaps	%xmm0, %xmm3
 // 	addsd	%xmm1, %xmm3
 // 	cmpsd	$3, %xmm1, %xmm0

@@ -426,7 +426,12 @@ def _expand_wide_minmax(_ctx: RewriteContext, call: Operation) -> bool:
     if typ not in (typ_x86_fp80, typ_fp128) or stem in ("maxnum", "minnum"):
         return False
     first, second = g.call_arguments(call)
-    replace_pure(call, float_minmax(call.block, stem, typ, first, second))
+    replace_pure(
+        call,
+        float_minmax(
+            call.block, stem, typ, first, second, g.call_properties(call).flags
+        ),
+    )
     return True
 
 

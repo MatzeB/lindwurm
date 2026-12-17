@@ -1,0 +1,2389 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <4 x float> @maxnum_v4f32(<4 x float>, <4 x float>) #0
+declare <4 x float> @maxnum_v4f32_fast(<4 x float>, <4 x float>) #0
+declare <4 x float> @maxnum_v4f32_nnan(<4 x float>, <4 x float>) #0
+declare <2 x double> @maxnum_v2f64(<2 x double>, <2 x double>) #0
+declare <2 x double> @maxnum_v2f64_fast(<2 x double>, <2 x double>) #0
+declare <2 x double> @maxnum_v2f64_nnan(<2 x double>, <2 x double>) #0
+declare <8 x float> @maxnum_v8f32(<8 x float>, <8 x float>) #0
+declare <8 x float> @maxnum_v8f32_fast(<8 x float>, <8 x float>) #0
+declare <8 x float> @maxnum_v8f32_nnan(<8 x float>, <8 x float>) #0
+declare <4 x double> @maxnum_v4f64(<4 x double>, <4 x double>) #0
+declare <4 x double> @maxnum_v4f64_fast(<4 x double>, <4 x double>) #0
+declare <4 x double> @maxnum_v4f64_nnan(<4 x double>, <4 x double>) #0
+declare <4 x float> @minnum_v4f32(<4 x float>, <4 x float>) #0
+declare <4 x float> @minnum_v4f32_fast(<4 x float>, <4 x float>) #0
+declare <4 x float> @minnum_v4f32_nnan(<4 x float>, <4 x float>) #0
+declare <2 x double> @minnum_v2f64(<2 x double>, <2 x double>) #0
+declare <2 x double> @minnum_v2f64_fast(<2 x double>, <2 x double>) #0
+declare <2 x double> @minnum_v2f64_nnan(<2 x double>, <2 x double>) #0
+declare <8 x float> @minnum_v8f32(<8 x float>, <8 x float>) #0
+declare <8 x float> @minnum_v8f32_fast(<8 x float>, <8 x float>) #0
+declare <8 x float> @minnum_v8f32_nnan(<8 x float>, <8 x float>) #0
+declare <4 x double> @minnum_v4f64(<4 x double>, <4 x double>) #0
+declare <4 x double> @minnum_v4f64_fast(<4 x double>, <4 x double>) #0
+declare <4 x double> @minnum_v4f64_nnan(<4 x double>, <4 x double>) #0
+declare <4 x float> @maximum_v4f32(<4 x float>, <4 x float>) #0
+declare <4 x float> @maximum_v4f32_fast(<4 x float>, <4 x float>) #0
+declare <4 x float> @maximum_v4f32_nnan(<4 x float>, <4 x float>) #0
+declare <2 x double> @maximum_v2f64(<2 x double>, <2 x double>) #0
+declare <2 x double> @maximum_v2f64_fast(<2 x double>, <2 x double>) #0
+declare <2 x double> @maximum_v2f64_nnan(<2 x double>, <2 x double>) #0
+declare <8 x float> @maximum_v8f32(<8 x float>, <8 x float>) #0
+declare <8 x float> @maximum_v8f32_fast(<8 x float>, <8 x float>) #0
+declare <8 x float> @maximum_v8f32_nnan(<8 x float>, <8 x float>) #0
+declare <4 x double> @maximum_v4f64(<4 x double>, <4 x double>) #0
+declare <4 x double> @maximum_v4f64_fast(<4 x double>, <4 x double>) #0
+declare <4 x double> @maximum_v4f64_nnan(<4 x double>, <4 x double>) #0
+declare <4 x float> @minimum_v4f32(<4 x float>, <4 x float>) #0
+declare <4 x float> @minimum_v4f32_fast(<4 x float>, <4 x float>) #0
+declare <4 x float> @minimum_v4f32_nnan(<4 x float>, <4 x float>) #0
+declare <2 x double> @minimum_v2f64(<2 x double>, <2 x double>) #0
+declare <2 x double> @minimum_v2f64_fast(<2 x double>, <2 x double>) #0
+declare <2 x double> @minimum_v2f64_nnan(<2 x double>, <2 x double>) #0
+declare <8 x float> @minimum_v8f32(<8 x float>, <8 x float>) #0
+declare <8 x float> @minimum_v8f32_fast(<8 x float>, <8 x float>) #0
+declare <8 x float> @minimum_v8f32_nnan(<8 x float>, <8 x float>) #0
+declare <4 x double> @minimum_v4f64(<4 x double>, <4 x double>) #0
+declare <4 x double> @minimum_v4f64_fast(<4 x double>, <4 x double>) #0
+declare <4 x double> @minimum_v4f64_nnan(<4 x double>, <4 x double>) #0
+declare <4 x float> @maximumnum_v4f32(<4 x float>, <4 x float>) #0
+declare <4 x float> @maximumnum_v4f32_fast(<4 x float>, <4 x float>) #0
+declare <4 x float> @maximumnum_v4f32_nnan(<4 x float>, <4 x float>) #0
+declare <2 x double> @maximumnum_v2f64(<2 x double>, <2 x double>) #0
+declare <2 x double> @maximumnum_v2f64_fast(<2 x double>, <2 x double>) #0
+declare <2 x double> @maximumnum_v2f64_nnan(<2 x double>, <2 x double>) #0
+declare <8 x float> @maximumnum_v8f32(<8 x float>, <8 x float>) #0
+declare <8 x float> @maximumnum_v8f32_fast(<8 x float>, <8 x float>) #0
+declare <8 x float> @maximumnum_v8f32_nnan(<8 x float>, <8 x float>) #0
+declare <4 x double> @maximumnum_v4f64(<4 x double>, <4 x double>) #0
+declare <4 x double> @maximumnum_v4f64_fast(<4 x double>, <4 x double>) #0
+declare <4 x double> @maximumnum_v4f64_nnan(<4 x double>, <4 x double>) #0
+declare <4 x float> @minimumnum_v4f32(<4 x float>, <4 x float>) #0
+declare <4 x float> @minimumnum_v4f32_fast(<4 x float>, <4 x float>) #0
+declare <4 x float> @minimumnum_v4f32_nnan(<4 x float>, <4 x float>) #0
+declare <2 x double> @minimumnum_v2f64(<2 x double>, <2 x double>) #0
+declare <2 x double> @minimumnum_v2f64_fast(<2 x double>, <2 x double>) #0
+declare <2 x double> @minimumnum_v2f64_nnan(<2 x double>, <2 x double>) #0
+declare <8 x float> @minimumnum_v8f32(<8 x float>, <8 x float>) #0
+declare <8 x float> @minimumnum_v8f32_fast(<8 x float>, <8 x float>) #0
+declare <8 x float> @minimumnum_v8f32_nnan(<8 x float>, <8 x float>) #0
+declare <4 x double> @minimumnum_v4f64(<4 x double>, <4 x double>) #0
+declare <4 x double> @minimumnum_v4f64_fast(<4 x double>, <4 x double>) #0
+declare <4 x double> @minimumnum_v4f64_nnan(<4 x double>, <4 x double>) #0
+declare float @reduce_fmax_v4f32(<4 x float>) #0
+declare float @reduce_fmax_v4f32_fast(<4 x float>) #0
+declare float @reduce_fmax_v4f32_nnan(<4 x float>) #0
+declare double @reduce_fmax_v4f64(<4 x double>) #0
+declare double @reduce_fmax_v4f64_fast(<4 x double>) #0
+declare double @reduce_fmax_v4f64_nnan(<4 x double>) #0
+declare float @reduce_fmax_v8f32(<8 x float>) #0
+declare float @reduce_fmax_v8f32_fast(<8 x float>) #0
+declare float @reduce_fmax_v8f32_nnan(<8 x float>) #0
+declare float @reduce_fmin_v4f32(<4 x float>) #0
+declare float @reduce_fmin_v4f32_fast(<4 x float>) #0
+declare float @reduce_fmin_v4f32_nnan(<4 x float>) #0
+declare double @reduce_fmin_v4f64(<4 x double>) #0
+declare double @reduce_fmin_v4f64_fast(<4 x double>) #0
+declare double @reduce_fmin_v4f64_nnan(<4 x double>) #0
+declare float @reduce_fmin_v8f32(<8 x float>) #0
+declare float @reduce_fmin_v8f32_fast(<8 x float>) #0
+declare float @reduce_fmin_v8f32_nnan(<8 x float>) #0
+declare float @reduce_fmaximum_v4f32(<4 x float>) #0
+declare float @reduce_fmaximum_v4f32_fast(<4 x float>) #0
+declare float @reduce_fmaximum_v4f32_nnan(<4 x float>) #0
+declare double @reduce_fmaximum_v4f64(<4 x double>) #0
+declare double @reduce_fmaximum_v4f64_fast(<4 x double>) #0
+declare double @reduce_fmaximum_v4f64_nnan(<4 x double>) #0
+declare float @reduce_fmaximum_v8f32(<8 x float>) #0
+declare float @reduce_fmaximum_v8f32_fast(<8 x float>) #0
+declare float @reduce_fmaximum_v8f32_nnan(<8 x float>) #0
+declare float @reduce_fminimum_v4f32(<4 x float>) #0
+declare float @reduce_fminimum_v4f32_fast(<4 x float>) #0
+declare float @reduce_fminimum_v4f32_nnan(<4 x float>) #0
+declare double @reduce_fminimum_v4f64(<4 x double>) #0
+declare double @reduce_fminimum_v4f64_fast(<4 x double>) #0
+declare double @reduce_fminimum_v4f64_nnan(<4 x double>) #0
+declare float @reduce_fminimum_v8f32(<8 x float>) #0
+declare float @reduce_fminimum_v8f32_fast(<8 x float>) #0
+declare float @reduce_fminimum_v8f32_nnan(<8 x float>) #0
+declare <4 x float> @llvm.maxnum.v4f32(<4 x float>, <4 x float>)
+declare <2 x double> @llvm.maxnum.v2f64(<2 x double>, <2 x double>)
+declare <8 x float> @llvm.maxnum.v8f32(<8 x float>, <8 x float>)
+declare <4 x double> @llvm.maxnum.v4f64(<4 x double>, <4 x double>)
+declare <4 x float> @llvm.minnum.v4f32(<4 x float>, <4 x float>)
+declare <2 x double> @llvm.minnum.v2f64(<2 x double>, <2 x double>)
+declare <8 x float> @llvm.minnum.v8f32(<8 x float>, <8 x float>)
+declare <4 x double> @llvm.minnum.v4f64(<4 x double>, <4 x double>)
+declare <4 x float> @llvm.maximum.v4f32(<4 x float>, <4 x float>)
+declare <2 x double> @llvm.maximum.v2f64(<2 x double>, <2 x double>)
+declare <8 x float> @llvm.maximum.v8f32(<8 x float>, <8 x float>)
+declare <4 x double> @llvm.maximum.v4f64(<4 x double>, <4 x double>)
+declare <4 x float> @llvm.minimum.v4f32(<4 x float>, <4 x float>)
+declare <2 x double> @llvm.minimum.v2f64(<2 x double>, <2 x double>)
+declare <8 x float> @llvm.minimum.v8f32(<8 x float>, <8 x float>)
+declare <4 x double> @llvm.minimum.v4f64(<4 x double>, <4 x double>)
+declare <4 x float> @llvm.maximumnum.v4f32(<4 x float>, <4 x float>)
+declare <2 x double> @llvm.maximumnum.v2f64(<2 x double>, <2 x double>)
+declare <8 x float> @llvm.maximumnum.v8f32(<8 x float>, <8 x float>)
+declare <4 x double> @llvm.maximumnum.v4f64(<4 x double>, <4 x double>)
+declare <4 x float> @llvm.minimumnum.v4f32(<4 x float>, <4 x float>)
+declare <2 x double> @llvm.minimumnum.v2f64(<2 x double>, <2 x double>)
+declare <8 x float> @llvm.minimumnum.v8f32(<8 x float>, <8 x float>)
+declare <4 x double> @llvm.minimumnum.v4f64(<4 x double>, <4 x double>)
+declare float @llvm.vector.reduce.fmax.v4f32(<4 x float>)
+declare double @llvm.vector.reduce.fmax.v4f64(<4 x double>)
+declare float @llvm.vector.reduce.fmax.v8f32(<8 x float>)
+declare float @llvm.vector.reduce.fmin.v4f32(<4 x float>)
+declare double @llvm.vector.reduce.fmin.v4f64(<4 x double>)
+declare float @llvm.vector.reduce.fmin.v8f32(<8 x float>)
+declare float @llvm.vector.reduce.fmaximum.v4f32(<4 x float>)
+declare double @llvm.vector.reduce.fmaximum.v4f64(<4 x double>)
+declare float @llvm.vector.reduce.fmaximum.v8f32(<8 x float>)
+declare float @llvm.vector.reduce.fminimum.v4f32(<4 x float>)
+declare double @llvm.vector.reduce.fminimum.v4f64(<4 x double>)
+declare float @llvm.vector.reduce.fminimum.v8f32(<8 x float>)
+attributes #0 = { "target-cpu"="haswell" "tune-cpu"="znver4" }
+}
+g = import generic
+func @maxnum_v4f32 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x float>>, %2:state = g.builtin_call [callee_name="llvm.maxnum.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x float>>):
+}
+// ```output
+// maxnum_v4f32:
+// 	.cfi_startproc
+// 	vmaxps	%xmm1, %xmm0, %xmm2
+// 	vcmpps	$3, %xmm1, %xmm1, %xmm1
+// 	vblendvps	%xmm1, %xmm0, %xmm2, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maxnum_v4f32_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x float>>, %2:state = g.builtin_call [callee_name="llvm.maxnum.v4f32", flags=("nnan", "nsz"), function_type=llvm<"<4 x float> (<4 x float>, <4 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x float>>):
+}
+// ```output
+// maxnum_v4f32_fast:
+// 	.cfi_startproc
+// 	vmaxps	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maxnum_v4f32_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x float>>, %2:state = g.builtin_call [callee_name="llvm.maxnum.v4f32", flags=("nnan"), function_type=llvm<"<4 x float> (<4 x float>, <4 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x float>>):
+}
+// ```output
+// maxnum_v4f32_nnan:
+// 	.cfi_startproc
+// 	vmaxps	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maxnum_v2f64 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<2 x double>>, %2:state = g.builtin_call [callee_name="llvm.maxnum.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<2 x double>>):
+}
+// ```output
+// maxnum_v2f64:
+// 	.cfi_startproc
+// 	vmaxpd	%xmm1, %xmm0, %xmm2
+// 	vcmppd	$3, %xmm1, %xmm1, %xmm1
+// 	vblendvpd	%xmm1, %xmm0, %xmm2, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maxnum_v2f64_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<2 x double>>, %2:state = g.builtin_call [callee_name="llvm.maxnum.v2f64", flags=("nnan", "nsz"), function_type=llvm<"<2 x double> (<2 x double>, <2 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<2 x double>>):
+}
+// ```output
+// maxnum_v2f64_fast:
+// 	.cfi_startproc
+// 	vmaxpd	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maxnum_v2f64_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<2 x double>>, %2:state = g.builtin_call [callee_name="llvm.maxnum.v2f64", flags=("nnan"), function_type=llvm<"<2 x double> (<2 x double>, <2 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<2 x double>>):
+}
+// ```output
+// maxnum_v2f64_nnan:
+// 	.cfi_startproc
+// 	vmaxpd	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maxnum_v8f32 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<8 x float>>, %2:state = g.builtin_call [callee_name="llvm.maxnum.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<8 x float>>):
+}
+// ```output
+// maxnum_v8f32:
+// 	.cfi_startproc
+// 	vmaxps	%ymm1, %ymm0, %ymm2
+// 	vcmpps	$3, %ymm1, %ymm1, %ymm1
+// 	vblendvps	%ymm1, %ymm0, %ymm2, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maxnum_v8f32_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<8 x float>>, %2:state = g.builtin_call [callee_name="llvm.maxnum.v8f32", flags=("nnan", "nsz"), function_type=llvm<"<8 x float> (<8 x float>, <8 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<8 x float>>):
+}
+// ```output
+// maxnum_v8f32_fast:
+// 	.cfi_startproc
+// 	vmaxps	%ymm1, %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maxnum_v8f32_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<8 x float>>, %2:state = g.builtin_call [callee_name="llvm.maxnum.v8f32", flags=("nnan"), function_type=llvm<"<8 x float> (<8 x float>, <8 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<8 x float>>):
+}
+// ```output
+// maxnum_v8f32_nnan:
+// 	.cfi_startproc
+// 	vmaxps	%ymm1, %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maxnum_v4f64 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>, %b:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x double>>, %2:state = g.builtin_call [callee_name="llvm.maxnum.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x double>>):
+}
+// ```output
+// maxnum_v4f64:
+// 	.cfi_startproc
+// 	vmaxpd	%ymm1, %ymm0, %ymm2
+// 	vcmppd	$3, %ymm1, %ymm1, %ymm1
+// 	vblendvpd	%ymm1, %ymm0, %ymm2, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maxnum_v4f64_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>, %b:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x double>>, %2:state = g.builtin_call [callee_name="llvm.maxnum.v4f64", flags=("nnan", "nsz"), function_type=llvm<"<4 x double> (<4 x double>, <4 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x double>>):
+}
+// ```output
+// maxnum_v4f64_fast:
+// 	.cfi_startproc
+// 	vmaxpd	%ymm1, %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maxnum_v4f64_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>, %b:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x double>>, %2:state = g.builtin_call [callee_name="llvm.maxnum.v4f64", flags=("nnan"), function_type=llvm<"<4 x double> (<4 x double>, <4 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x double>>):
+}
+// ```output
+// maxnum_v4f64_nnan:
+// 	.cfi_startproc
+// 	vmaxpd	%ymm1, %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minnum_v4f32 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x float>>, %2:state = g.builtin_call [callee_name="llvm.minnum.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x float>>):
+}
+// ```output
+// minnum_v4f32:
+// 	.cfi_startproc
+// 	vminps	%xmm1, %xmm0, %xmm2
+// 	vcmpps	$3, %xmm1, %xmm1, %xmm1
+// 	vblendvps	%xmm1, %xmm0, %xmm2, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minnum_v4f32_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x float>>, %2:state = g.builtin_call [callee_name="llvm.minnum.v4f32", flags=("nnan", "nsz"), function_type=llvm<"<4 x float> (<4 x float>, <4 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x float>>):
+}
+// ```output
+// minnum_v4f32_fast:
+// 	.cfi_startproc
+// 	vminps	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minnum_v4f32_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x float>>, %2:state = g.builtin_call [callee_name="llvm.minnum.v4f32", flags=("nnan"), function_type=llvm<"<4 x float> (<4 x float>, <4 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x float>>):
+}
+// ```output
+// minnum_v4f32_nnan:
+// 	.cfi_startproc
+// 	vminps	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minnum_v2f64 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<2 x double>>, %2:state = g.builtin_call [callee_name="llvm.minnum.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<2 x double>>):
+}
+// ```output
+// minnum_v2f64:
+// 	.cfi_startproc
+// 	vminpd	%xmm1, %xmm0, %xmm2
+// 	vcmppd	$3, %xmm1, %xmm1, %xmm1
+// 	vblendvpd	%xmm1, %xmm0, %xmm2, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minnum_v2f64_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<2 x double>>, %2:state = g.builtin_call [callee_name="llvm.minnum.v2f64", flags=("nnan", "nsz"), function_type=llvm<"<2 x double> (<2 x double>, <2 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<2 x double>>):
+}
+// ```output
+// minnum_v2f64_fast:
+// 	.cfi_startproc
+// 	vminpd	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minnum_v2f64_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<2 x double>>, %2:state = g.builtin_call [callee_name="llvm.minnum.v2f64", flags=("nnan"), function_type=llvm<"<2 x double> (<2 x double>, <2 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<2 x double>>):
+}
+// ```output
+// minnum_v2f64_nnan:
+// 	.cfi_startproc
+// 	vminpd	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minnum_v8f32 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<8 x float>>, %2:state = g.builtin_call [callee_name="llvm.minnum.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<8 x float>>):
+}
+// ```output
+// minnum_v8f32:
+// 	.cfi_startproc
+// 	vminps	%ymm1, %ymm0, %ymm2
+// 	vcmpps	$3, %ymm1, %ymm1, %ymm1
+// 	vblendvps	%ymm1, %ymm0, %ymm2, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minnum_v8f32_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<8 x float>>, %2:state = g.builtin_call [callee_name="llvm.minnum.v8f32", flags=("nnan", "nsz"), function_type=llvm<"<8 x float> (<8 x float>, <8 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<8 x float>>):
+}
+// ```output
+// minnum_v8f32_fast:
+// 	.cfi_startproc
+// 	vminps	%ymm1, %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minnum_v8f32_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<8 x float>>, %2:state = g.builtin_call [callee_name="llvm.minnum.v8f32", flags=("nnan"), function_type=llvm<"<8 x float> (<8 x float>, <8 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<8 x float>>):
+}
+// ```output
+// minnum_v8f32_nnan:
+// 	.cfi_startproc
+// 	vminps	%ymm1, %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minnum_v4f64 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>, %b:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x double>>, %2:state = g.builtin_call [callee_name="llvm.minnum.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x double>>):
+}
+// ```output
+// minnum_v4f64:
+// 	.cfi_startproc
+// 	vminpd	%ymm1, %ymm0, %ymm2
+// 	vcmppd	$3, %ymm1, %ymm1, %ymm1
+// 	vblendvpd	%ymm1, %ymm0, %ymm2, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minnum_v4f64_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>, %b:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x double>>, %2:state = g.builtin_call [callee_name="llvm.minnum.v4f64", flags=("nnan", "nsz"), function_type=llvm<"<4 x double> (<4 x double>, <4 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x double>>):
+}
+// ```output
+// minnum_v4f64_fast:
+// 	.cfi_startproc
+// 	vminpd	%ymm1, %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minnum_v4f64_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>, %b:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x double>>, %2:state = g.builtin_call [callee_name="llvm.minnum.v4f64", flags=("nnan"), function_type=llvm<"<4 x double> (<4 x double>, <4 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x double>>):
+}
+// ```output
+// minnum_v4f64_nnan:
+// 	.cfi_startproc
+// 	vminpd	%ymm1, %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximum_v4f32 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x float>>, %2:state = g.builtin_call [callee_name="llvm.maximum.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x float>>):
+}
+// ```output
+// maximum_v4f32:
+// 	.cfi_startproc
+// 	vmaxps	%xmm1, %xmm0, %xmm2
+// 	vandps	%xmm1, %xmm0, %xmm3
+// 	vcmpps	$0, %xmm1, %xmm0, %xmm4
+// 	vblendvps	%xmm4, %xmm3, %xmm2, %xmm2
+// 	vaddps	%xmm1, %xmm0, %xmm3
+// 	vcmpps	$3, %xmm1, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm3, %xmm2, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximum_v4f32_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x float>>, %2:state = g.builtin_call [callee_name="llvm.maximum.v4f32", flags=("nnan", "nsz"), function_type=llvm<"<4 x float> (<4 x float>, <4 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x float>>):
+}
+// ```output
+// maximum_v4f32_fast:
+// 	.cfi_startproc
+// 	vmaxps	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximum_v4f32_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x float>>, %2:state = g.builtin_call [callee_name="llvm.maximum.v4f32", flags=("nnan"), function_type=llvm<"<4 x float> (<4 x float>, <4 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x float>>):
+}
+// ```output
+// maximum_v4f32_nnan:
+// 	.cfi_startproc
+// 	vmaxps	%xmm1, %xmm0, %xmm2
+// 	vandps	%xmm1, %xmm0, %xmm3
+// 	vcmpps	$0, %xmm1, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm3, %xmm2, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximum_v2f64 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<2 x double>>, %2:state = g.builtin_call [callee_name="llvm.maximum.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<2 x double>>):
+}
+// ```output
+// maximum_v2f64:
+// 	.cfi_startproc
+// 	vmaxpd	%xmm1, %xmm0, %xmm2
+// 	vandps	%xmm1, %xmm0, %xmm3
+// 	vcmppd	$0, %xmm1, %xmm0, %xmm4
+// 	vblendvpd	%xmm4, %xmm3, %xmm2, %xmm2
+// 	vaddpd	%xmm1, %xmm0, %xmm3
+// 	vcmppd	$3, %xmm1, %xmm0, %xmm0
+// 	vblendvpd	%xmm0, %xmm3, %xmm2, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximum_v2f64_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<2 x double>>, %2:state = g.builtin_call [callee_name="llvm.maximum.v2f64", flags=("nnan", "nsz"), function_type=llvm<"<2 x double> (<2 x double>, <2 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<2 x double>>):
+}
+// ```output
+// maximum_v2f64_fast:
+// 	.cfi_startproc
+// 	vmaxpd	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximum_v2f64_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<2 x double>>, %2:state = g.builtin_call [callee_name="llvm.maximum.v2f64", flags=("nnan"), function_type=llvm<"<2 x double> (<2 x double>, <2 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<2 x double>>):
+}
+// ```output
+// maximum_v2f64_nnan:
+// 	.cfi_startproc
+// 	vmaxpd	%xmm1, %xmm0, %xmm2
+// 	vandps	%xmm1, %xmm0, %xmm3
+// 	vcmppd	$0, %xmm1, %xmm0, %xmm0
+// 	vblendvpd	%xmm0, %xmm3, %xmm2, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximum_v8f32 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<8 x float>>, %2:state = g.builtin_call [callee_name="llvm.maximum.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<8 x float>>):
+}
+// ```output
+// maximum_v8f32:
+// 	.cfi_startproc
+// 	vmaxps	%ymm1, %ymm0, %ymm2
+// 	vandps	%ymm1, %ymm0, %ymm3
+// 	vcmpps	$0, %ymm1, %ymm0, %ymm4
+// 	vblendvps	%ymm4, %ymm3, %ymm2, %ymm2
+// 	vaddps	%ymm1, %ymm0, %ymm3
+// 	vcmpps	$3, %ymm1, %ymm0, %ymm0
+// 	vblendvps	%ymm0, %ymm3, %ymm2, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximum_v8f32_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<8 x float>>, %2:state = g.builtin_call [callee_name="llvm.maximum.v8f32", flags=("nnan", "nsz"), function_type=llvm<"<8 x float> (<8 x float>, <8 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<8 x float>>):
+}
+// ```output
+// maximum_v8f32_fast:
+// 	.cfi_startproc
+// 	vmaxps	%ymm1, %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximum_v8f32_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<8 x float>>, %2:state = g.builtin_call [callee_name="llvm.maximum.v8f32", flags=("nnan"), function_type=llvm<"<8 x float> (<8 x float>, <8 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<8 x float>>):
+}
+// ```output
+// maximum_v8f32_nnan:
+// 	.cfi_startproc
+// 	vmaxps	%ymm1, %ymm0, %ymm2
+// 	vandps	%ymm1, %ymm0, %ymm3
+// 	vcmpps	$0, %ymm1, %ymm0, %ymm0
+// 	vblendvps	%ymm0, %ymm3, %ymm2, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximum_v4f64 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>, %b:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x double>>, %2:state = g.builtin_call [callee_name="llvm.maximum.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x double>>):
+}
+// ```output
+// maximum_v4f64:
+// 	.cfi_startproc
+// 	vmaxpd	%ymm1, %ymm0, %ymm2
+// 	vandps	%ymm1, %ymm0, %ymm3
+// 	vcmppd	$0, %ymm1, %ymm0, %ymm4
+// 	vblendvpd	%ymm4, %ymm3, %ymm2, %ymm2
+// 	vaddpd	%ymm1, %ymm0, %ymm3
+// 	vcmppd	$3, %ymm1, %ymm0, %ymm0
+// 	vblendvpd	%ymm0, %ymm3, %ymm2, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximum_v4f64_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>, %b:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x double>>, %2:state = g.builtin_call [callee_name="llvm.maximum.v4f64", flags=("nnan", "nsz"), function_type=llvm<"<4 x double> (<4 x double>, <4 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x double>>):
+}
+// ```output
+// maximum_v4f64_fast:
+// 	.cfi_startproc
+// 	vmaxpd	%ymm1, %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximum_v4f64_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>, %b:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x double>>, %2:state = g.builtin_call [callee_name="llvm.maximum.v4f64", flags=("nnan"), function_type=llvm<"<4 x double> (<4 x double>, <4 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x double>>):
+}
+// ```output
+// maximum_v4f64_nnan:
+// 	.cfi_startproc
+// 	vmaxpd	%ymm1, %ymm0, %ymm2
+// 	vandps	%ymm1, %ymm0, %ymm3
+// 	vcmppd	$0, %ymm1, %ymm0, %ymm0
+// 	vblendvpd	%ymm0, %ymm3, %ymm2, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimum_v4f32 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x float>>, %2:state = g.builtin_call [callee_name="llvm.minimum.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x float>>):
+}
+// ```output
+// minimum_v4f32:
+// 	.cfi_startproc
+// 	vminps	%xmm1, %xmm0, %xmm2
+// 	vorps	%xmm1, %xmm0, %xmm3
+// 	vcmpps	$0, %xmm1, %xmm0, %xmm4
+// 	vblendvps	%xmm4, %xmm3, %xmm2, %xmm2
+// 	vaddps	%xmm1, %xmm0, %xmm3
+// 	vcmpps	$3, %xmm1, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm3, %xmm2, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimum_v4f32_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x float>>, %2:state = g.builtin_call [callee_name="llvm.minimum.v4f32", flags=("nnan", "nsz"), function_type=llvm<"<4 x float> (<4 x float>, <4 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x float>>):
+}
+// ```output
+// minimum_v4f32_fast:
+// 	.cfi_startproc
+// 	vminps	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimum_v4f32_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x float>>, %2:state = g.builtin_call [callee_name="llvm.minimum.v4f32", flags=("nnan"), function_type=llvm<"<4 x float> (<4 x float>, <4 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x float>>):
+}
+// ```output
+// minimum_v4f32_nnan:
+// 	.cfi_startproc
+// 	vminps	%xmm1, %xmm0, %xmm2
+// 	vorps	%xmm1, %xmm0, %xmm3
+// 	vcmpps	$0, %xmm1, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm3, %xmm2, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimum_v2f64 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<2 x double>>, %2:state = g.builtin_call [callee_name="llvm.minimum.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<2 x double>>):
+}
+// ```output
+// minimum_v2f64:
+// 	.cfi_startproc
+// 	vminpd	%xmm1, %xmm0, %xmm2
+// 	vorps	%xmm1, %xmm0, %xmm3
+// 	vcmppd	$0, %xmm1, %xmm0, %xmm4
+// 	vblendvpd	%xmm4, %xmm3, %xmm2, %xmm2
+// 	vaddpd	%xmm1, %xmm0, %xmm3
+// 	vcmppd	$3, %xmm1, %xmm0, %xmm0
+// 	vblendvpd	%xmm0, %xmm3, %xmm2, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimum_v2f64_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<2 x double>>, %2:state = g.builtin_call [callee_name="llvm.minimum.v2f64", flags=("nnan", "nsz"), function_type=llvm<"<2 x double> (<2 x double>, <2 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<2 x double>>):
+}
+// ```output
+// minimum_v2f64_fast:
+// 	.cfi_startproc
+// 	vminpd	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimum_v2f64_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<2 x double>>, %2:state = g.builtin_call [callee_name="llvm.minimum.v2f64", flags=("nnan"), function_type=llvm<"<2 x double> (<2 x double>, <2 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<2 x double>>):
+}
+// ```output
+// minimum_v2f64_nnan:
+// 	.cfi_startproc
+// 	vminpd	%xmm1, %xmm0, %xmm2
+// 	vorps	%xmm1, %xmm0, %xmm3
+// 	vcmppd	$0, %xmm1, %xmm0, %xmm0
+// 	vblendvpd	%xmm0, %xmm3, %xmm2, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimum_v8f32 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<8 x float>>, %2:state = g.builtin_call [callee_name="llvm.minimum.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<8 x float>>):
+}
+// ```output
+// minimum_v8f32:
+// 	.cfi_startproc
+// 	vminps	%ymm1, %ymm0, %ymm2
+// 	vorps	%ymm1, %ymm0, %ymm3
+// 	vcmpps	$0, %ymm1, %ymm0, %ymm4
+// 	vblendvps	%ymm4, %ymm3, %ymm2, %ymm2
+// 	vaddps	%ymm1, %ymm0, %ymm3
+// 	vcmpps	$3, %ymm1, %ymm0, %ymm0
+// 	vblendvps	%ymm0, %ymm3, %ymm2, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimum_v8f32_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<8 x float>>, %2:state = g.builtin_call [callee_name="llvm.minimum.v8f32", flags=("nnan", "nsz"), function_type=llvm<"<8 x float> (<8 x float>, <8 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<8 x float>>):
+}
+// ```output
+// minimum_v8f32_fast:
+// 	.cfi_startproc
+// 	vminps	%ymm1, %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimum_v8f32_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<8 x float>>, %2:state = g.builtin_call [callee_name="llvm.minimum.v8f32", flags=("nnan"), function_type=llvm<"<8 x float> (<8 x float>, <8 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<8 x float>>):
+}
+// ```output
+// minimum_v8f32_nnan:
+// 	.cfi_startproc
+// 	vminps	%ymm1, %ymm0, %ymm2
+// 	vorps	%ymm1, %ymm0, %ymm3
+// 	vcmpps	$0, %ymm1, %ymm0, %ymm0
+// 	vblendvps	%ymm0, %ymm3, %ymm2, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimum_v4f64 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>, %b:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x double>>, %2:state = g.builtin_call [callee_name="llvm.minimum.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x double>>):
+}
+// ```output
+// minimum_v4f64:
+// 	.cfi_startproc
+// 	vminpd	%ymm1, %ymm0, %ymm2
+// 	vorps	%ymm1, %ymm0, %ymm3
+// 	vcmppd	$0, %ymm1, %ymm0, %ymm4
+// 	vblendvpd	%ymm4, %ymm3, %ymm2, %ymm2
+// 	vaddpd	%ymm1, %ymm0, %ymm3
+// 	vcmppd	$3, %ymm1, %ymm0, %ymm0
+// 	vblendvpd	%ymm0, %ymm3, %ymm2, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimum_v4f64_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>, %b:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x double>>, %2:state = g.builtin_call [callee_name="llvm.minimum.v4f64", flags=("nnan", "nsz"), function_type=llvm<"<4 x double> (<4 x double>, <4 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x double>>):
+}
+// ```output
+// minimum_v4f64_fast:
+// 	.cfi_startproc
+// 	vminpd	%ymm1, %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimum_v4f64_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>, %b:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x double>>, %2:state = g.builtin_call [callee_name="llvm.minimum.v4f64", flags=("nnan"), function_type=llvm<"<4 x double> (<4 x double>, <4 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x double>>):
+}
+// ```output
+// minimum_v4f64_nnan:
+// 	.cfi_startproc
+// 	vminpd	%ymm1, %ymm0, %ymm2
+// 	vorps	%ymm1, %ymm0, %ymm3
+// 	vcmppd	$0, %ymm1, %ymm0, %ymm0
+// 	vblendvpd	%ymm0, %ymm3, %ymm2, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximumnum_v4f32 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x float>>, %2:state = g.builtin_call [callee_name="llvm.maximumnum.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x float>>):
+}
+// ```output
+// maximumnum_v4f32:
+// 	.cfi_startproc
+// 	vcmpps	$3, %xmm0, %xmm0, %xmm2
+// 	vblendvps	%xmm2, %xmm1, %xmm0, %xmm0
+// 	vcmpps	$3, %xmm1, %xmm1, %xmm2
+// 	vblendvps	%xmm2, %xmm0, %xmm1, %xmm1
+// 	vcmpps	$1, %xmm0, %xmm1, %xmm2
+// 	vblendvps	%xmm2, %xmm0, %xmm1, %xmm2
+// 	vandps	%xmm1, %xmm0, %xmm3
+// 	vcmpps	$0, %xmm1, %xmm0, %xmm4
+// 	vblendvps	%xmm4, %xmm3, %xmm2, %xmm2
+// 	vaddps	%xmm1, %xmm0, %xmm3
+// 	vcmpps	$3, %xmm1, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm3, %xmm2, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximumnum_v4f32_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x float>>, %2:state = g.builtin_call [callee_name="llvm.maximumnum.v4f32", flags=("nnan", "nsz"), function_type=llvm<"<4 x float> (<4 x float>, <4 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x float>>):
+}
+// ```output
+// maximumnum_v4f32_fast:
+// 	.cfi_startproc
+// 	vmaxps	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximumnum_v4f32_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x float>>, %2:state = g.builtin_call [callee_name="llvm.maximumnum.v4f32", flags=("nnan"), function_type=llvm<"<4 x float> (<4 x float>, <4 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x float>>):
+}
+// ```output
+// maximumnum_v4f32_nnan:
+// 	.cfi_startproc
+// 	vmaxps	%xmm1, %xmm0, %xmm2
+// 	vandps	%xmm1, %xmm0, %xmm3
+// 	vcmpps	$0, %xmm1, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm3, %xmm2, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximumnum_v2f64 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<2 x double>>, %2:state = g.builtin_call [callee_name="llvm.maximumnum.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<2 x double>>):
+}
+// ```output
+// maximumnum_v2f64:
+// 	.cfi_startproc
+// 	vcmppd	$3, %xmm0, %xmm0, %xmm2
+// 	vblendvpd	%xmm2, %xmm1, %xmm0, %xmm0
+// 	vcmppd	$3, %xmm1, %xmm1, %xmm2
+// 	vblendvpd	%xmm2, %xmm0, %xmm1, %xmm1
+// 	vcmppd	$1, %xmm0, %xmm1, %xmm2
+// 	vblendvpd	%xmm2, %xmm0, %xmm1, %xmm2
+// 	vandps	%xmm1, %xmm0, %xmm3
+// 	vcmppd	$0, %xmm1, %xmm0, %xmm4
+// 	vblendvpd	%xmm4, %xmm3, %xmm2, %xmm2
+// 	vaddpd	%xmm1, %xmm0, %xmm3
+// 	vcmppd	$3, %xmm1, %xmm0, %xmm0
+// 	vblendvpd	%xmm0, %xmm3, %xmm2, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximumnum_v2f64_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<2 x double>>, %2:state = g.builtin_call [callee_name="llvm.maximumnum.v2f64", flags=("nnan", "nsz"), function_type=llvm<"<2 x double> (<2 x double>, <2 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<2 x double>>):
+}
+// ```output
+// maximumnum_v2f64_fast:
+// 	.cfi_startproc
+// 	vmaxpd	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximumnum_v2f64_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<2 x double>>, %2:state = g.builtin_call [callee_name="llvm.maximumnum.v2f64", flags=("nnan"), function_type=llvm<"<2 x double> (<2 x double>, <2 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<2 x double>>):
+}
+// ```output
+// maximumnum_v2f64_nnan:
+// 	.cfi_startproc
+// 	vmaxpd	%xmm1, %xmm0, %xmm2
+// 	vandps	%xmm1, %xmm0, %xmm3
+// 	vcmppd	$0, %xmm1, %xmm0, %xmm0
+// 	vblendvpd	%xmm0, %xmm3, %xmm2, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximumnum_v8f32 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<8 x float>>, %2:state = g.builtin_call [callee_name="llvm.maximumnum.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<8 x float>>):
+}
+// ```output
+// maximumnum_v8f32:
+// 	.cfi_startproc
+// 	vcmpps	$3, %ymm0, %ymm0, %ymm2
+// 	vblendvps	%ymm2, %ymm1, %ymm0, %ymm0
+// 	vcmpps	$3, %ymm1, %ymm1, %ymm2
+// 	vblendvps	%ymm2, %ymm0, %ymm1, %ymm1
+// 	vcmpps	$1, %ymm0, %ymm1, %ymm2
+// 	vblendvps	%ymm2, %ymm0, %ymm1, %ymm2
+// 	vandps	%ymm1, %ymm0, %ymm3
+// 	vcmpps	$0, %ymm1, %ymm0, %ymm4
+// 	vblendvps	%ymm4, %ymm3, %ymm2, %ymm2
+// 	vaddps	%ymm1, %ymm0, %ymm3
+// 	vcmpps	$3, %ymm1, %ymm0, %ymm0
+// 	vblendvps	%ymm0, %ymm3, %ymm2, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximumnum_v8f32_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<8 x float>>, %2:state = g.builtin_call [callee_name="llvm.maximumnum.v8f32", flags=("nnan", "nsz"), function_type=llvm<"<8 x float> (<8 x float>, <8 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<8 x float>>):
+}
+// ```output
+// maximumnum_v8f32_fast:
+// 	.cfi_startproc
+// 	vmaxps	%ymm1, %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximumnum_v8f32_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<8 x float>>, %2:state = g.builtin_call [callee_name="llvm.maximumnum.v8f32", flags=("nnan"), function_type=llvm<"<8 x float> (<8 x float>, <8 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<8 x float>>):
+}
+// ```output
+// maximumnum_v8f32_nnan:
+// 	.cfi_startproc
+// 	vmaxps	%ymm1, %ymm0, %ymm2
+// 	vandps	%ymm1, %ymm0, %ymm3
+// 	vcmpps	$0, %ymm1, %ymm0, %ymm0
+// 	vblendvps	%ymm0, %ymm3, %ymm2, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximumnum_v4f64 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>, %b:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x double>>, %2:state = g.builtin_call [callee_name="llvm.maximumnum.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x double>>):
+}
+// ```output
+// maximumnum_v4f64:
+// 	.cfi_startproc
+// 	vcmppd	$3, %ymm0, %ymm0, %ymm2
+// 	vblendvpd	%ymm2, %ymm1, %ymm0, %ymm0
+// 	vcmppd	$3, %ymm1, %ymm1, %ymm2
+// 	vblendvpd	%ymm2, %ymm0, %ymm1, %ymm1
+// 	vcmppd	$1, %ymm0, %ymm1, %ymm2
+// 	vblendvpd	%ymm2, %ymm0, %ymm1, %ymm2
+// 	vandps	%ymm1, %ymm0, %ymm3
+// 	vcmppd	$0, %ymm1, %ymm0, %ymm4
+// 	vblendvpd	%ymm4, %ymm3, %ymm2, %ymm2
+// 	vaddpd	%ymm1, %ymm0, %ymm3
+// 	vcmppd	$3, %ymm1, %ymm0, %ymm0
+// 	vblendvpd	%ymm0, %ymm3, %ymm2, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximumnum_v4f64_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>, %b:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x double>>, %2:state = g.builtin_call [callee_name="llvm.maximumnum.v4f64", flags=("nnan", "nsz"), function_type=llvm<"<4 x double> (<4 x double>, <4 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x double>>):
+}
+// ```output
+// maximumnum_v4f64_fast:
+// 	.cfi_startproc
+// 	vmaxpd	%ymm1, %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @maximumnum_v4f64_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>, %b:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x double>>, %2:state = g.builtin_call [callee_name="llvm.maximumnum.v4f64", flags=("nnan"), function_type=llvm<"<4 x double> (<4 x double>, <4 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x double>>):
+}
+// ```output
+// maximumnum_v4f64_nnan:
+// 	.cfi_startproc
+// 	vmaxpd	%ymm1, %ymm0, %ymm2
+// 	vandps	%ymm1, %ymm0, %ymm3
+// 	vcmppd	$0, %ymm1, %ymm0, %ymm0
+// 	vblendvpd	%ymm0, %ymm3, %ymm2, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimumnum_v4f32 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x float>>, %2:state = g.builtin_call [callee_name="llvm.minimumnum.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x float>>):
+}
+// ```output
+// minimumnum_v4f32:
+// 	.cfi_startproc
+// 	vcmpps	$3, %xmm0, %xmm0, %xmm2
+// 	vblendvps	%xmm2, %xmm1, %xmm0, %xmm0
+// 	vcmpps	$3, %xmm1, %xmm1, %xmm2
+// 	vblendvps	%xmm2, %xmm0, %xmm1, %xmm1
+// 	vcmpps	$1, %xmm1, %xmm0, %xmm2
+// 	vblendvps	%xmm2, %xmm0, %xmm1, %xmm2
+// 	vorps	%xmm1, %xmm0, %xmm3
+// 	vcmpps	$0, %xmm1, %xmm0, %xmm4
+// 	vblendvps	%xmm4, %xmm3, %xmm2, %xmm2
+// 	vaddps	%xmm1, %xmm0, %xmm3
+// 	vcmpps	$3, %xmm1, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm3, %xmm2, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimumnum_v4f32_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x float>>, %2:state = g.builtin_call [callee_name="llvm.minimumnum.v4f32", flags=("nnan", "nsz"), function_type=llvm<"<4 x float> (<4 x float>, <4 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x float>>):
+}
+// ```output
+// minimumnum_v4f32_fast:
+// 	.cfi_startproc
+// 	vminps	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimumnum_v4f32_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>, %b:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x float>>, %2:state = g.builtin_call [callee_name="llvm.minimumnum.v4f32", flags=("nnan"), function_type=llvm<"<4 x float> (<4 x float>, <4 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x float>>):
+}
+// ```output
+// minimumnum_v4f32_nnan:
+// 	.cfi_startproc
+// 	vminps	%xmm1, %xmm0, %xmm2
+// 	vorps	%xmm1, %xmm0, %xmm3
+// 	vcmpps	$0, %xmm1, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm3, %xmm2, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimumnum_v2f64 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<2 x double>>, %2:state = g.builtin_call [callee_name="llvm.minimumnum.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<2 x double>>):
+}
+// ```output
+// minimumnum_v2f64:
+// 	.cfi_startproc
+// 	vcmppd	$3, %xmm0, %xmm0, %xmm2
+// 	vblendvpd	%xmm2, %xmm1, %xmm0, %xmm0
+// 	vcmppd	$3, %xmm1, %xmm1, %xmm2
+// 	vblendvpd	%xmm2, %xmm0, %xmm1, %xmm1
+// 	vcmppd	$1, %xmm1, %xmm0, %xmm2
+// 	vblendvpd	%xmm2, %xmm0, %xmm1, %xmm2
+// 	vorps	%xmm1, %xmm0, %xmm3
+// 	vcmppd	$0, %xmm1, %xmm0, %xmm4
+// 	vblendvpd	%xmm4, %xmm3, %xmm2, %xmm2
+// 	vaddpd	%xmm1, %xmm0, %xmm3
+// 	vcmppd	$3, %xmm1, %xmm0, %xmm0
+// 	vblendvpd	%xmm0, %xmm3, %xmm2, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimumnum_v2f64_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<2 x double>>, %2:state = g.builtin_call [callee_name="llvm.minimumnum.v2f64", flags=("nnan", "nsz"), function_type=llvm<"<2 x double> (<2 x double>, <2 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<2 x double>>):
+}
+// ```output
+// minimumnum_v2f64_fast:
+// 	.cfi_startproc
+// 	vminpd	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimumnum_v2f64_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<2 x double>>, %b:llvm<<2 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<2 x double>>, %2:state = g.builtin_call [callee_name="llvm.minimumnum.v2f64", flags=("nnan"), function_type=llvm<"<2 x double> (<2 x double>, <2 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<2 x double>>):
+}
+// ```output
+// minimumnum_v2f64_nnan:
+// 	.cfi_startproc
+// 	vminpd	%xmm1, %xmm0, %xmm2
+// 	vorps	%xmm1, %xmm0, %xmm3
+// 	vcmppd	$0, %xmm1, %xmm0, %xmm0
+// 	vblendvpd	%xmm0, %xmm3, %xmm2, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimumnum_v8f32 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<8 x float>>, %2:state = g.builtin_call [callee_name="llvm.minimumnum.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<8 x float>>):
+}
+// ```output
+// minimumnum_v8f32:
+// 	.cfi_startproc
+// 	vcmpps	$3, %ymm0, %ymm0, %ymm2
+// 	vblendvps	%ymm2, %ymm1, %ymm0, %ymm0
+// 	vcmpps	$3, %ymm1, %ymm1, %ymm2
+// 	vblendvps	%ymm2, %ymm0, %ymm1, %ymm1
+// 	vcmpps	$1, %ymm1, %ymm0, %ymm2
+// 	vblendvps	%ymm2, %ymm0, %ymm1, %ymm2
+// 	vorps	%ymm1, %ymm0, %ymm3
+// 	vcmpps	$0, %ymm1, %ymm0, %ymm4
+// 	vblendvps	%ymm4, %ymm3, %ymm2, %ymm2
+// 	vaddps	%ymm1, %ymm0, %ymm3
+// 	vcmpps	$3, %ymm1, %ymm0, %ymm0
+// 	vblendvps	%ymm0, %ymm3, %ymm2, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimumnum_v8f32_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<8 x float>>, %2:state = g.builtin_call [callee_name="llvm.minimumnum.v8f32", flags=("nnan", "nsz"), function_type=llvm<"<8 x float> (<8 x float>, <8 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<8 x float>>):
+}
+// ```output
+// minimumnum_v8f32_fast:
+// 	.cfi_startproc
+// 	vminps	%ymm1, %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimumnum_v8f32_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>, %b:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<8 x float>>, %2:state = g.builtin_call [callee_name="llvm.minimumnum.v8f32", flags=("nnan"), function_type=llvm<"<8 x float> (<8 x float>, <8 x float>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<8 x float>>):
+}
+// ```output
+// minimumnum_v8f32_nnan:
+// 	.cfi_startproc
+// 	vminps	%ymm1, %ymm0, %ymm2
+// 	vorps	%ymm1, %ymm0, %ymm3
+// 	vcmpps	$0, %ymm1, %ymm0, %ymm0
+// 	vblendvps	%ymm0, %ymm3, %ymm2, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimumnum_v4f64 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>, %b:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x double>>, %2:state = g.builtin_call [callee_name="llvm.minimumnum.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x double>>):
+}
+// ```output
+// minimumnum_v4f64:
+// 	.cfi_startproc
+// 	vcmppd	$3, %ymm0, %ymm0, %ymm2
+// 	vblendvpd	%ymm2, %ymm1, %ymm0, %ymm0
+// 	vcmppd	$3, %ymm1, %ymm1, %ymm2
+// 	vblendvpd	%ymm2, %ymm0, %ymm1, %ymm1
+// 	vcmppd	$1, %ymm1, %ymm0, %ymm2
+// 	vblendvpd	%ymm2, %ymm0, %ymm1, %ymm2
+// 	vorps	%ymm1, %ymm0, %ymm3
+// 	vcmppd	$0, %ymm1, %ymm0, %ymm4
+// 	vblendvpd	%ymm4, %ymm3, %ymm2, %ymm2
+// 	vaddpd	%ymm1, %ymm0, %ymm3
+// 	vcmppd	$3, %ymm1, %ymm0, %ymm0
+// 	vblendvpd	%ymm0, %ymm3, %ymm2, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimumnum_v4f64_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>, %b:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x double>>, %2:state = g.builtin_call [callee_name="llvm.minimumnum.v4f64", flags=("nnan", "nsz"), function_type=llvm<"<4 x double> (<4 x double>, <4 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x double>>):
+}
+// ```output
+// minimumnum_v4f64_fast:
+// 	.cfi_startproc
+// 	vminpd	%ymm1, %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @minimumnum_v4f64_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>, %b:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<4 x double>>, %2:state = g.builtin_call [callee_name="llvm.minimumnum.v4f64", flags=("nnan"), function_type=llvm<"<4 x double> (<4 x double>, <4 x double>)">] %a, %b, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<4 x double>>):
+}
+// ```output
+// minimumnum_v4f64_nnan:
+// 	.cfi_startproc
+// 	vminpd	%ymm1, %ymm0, %ymm2
+// 	vorps	%ymm1, %ymm0, %ymm3
+// 	vcmppd	$0, %ymm1, %ymm0, %ymm0
+// 	vblendvpd	%ymm0, %ymm3, %ymm2, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmax_v4f32 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmax.v4f32", function_type=llvm<"float (<4 x float>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// reduce_fmax_v4f32:
+// 	.cfi_startproc
+// 	vunpckhpd	%xmm0, %xmm0, %xmm1
+// 	vmaxps	%xmm1, %xmm0, %xmm2
+// 	vcmpps	$3, %xmm1, %xmm1, %xmm1
+// 	vblendvps	%xmm1, %xmm0, %xmm2, %xmm2
+// 	vmovshdup	%xmm2, %xmm0
+// 	vmaxss	%xmm0, %xmm2, %xmm1
+// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm2, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmax_v4f32_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmax.v4f32", flags=("nnan", "nsz"), function_type=llvm<"float (<4 x float>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// reduce_fmax_v4f32_fast:
+// 	.cfi_startproc
+// 	vunpckhpd	%xmm0, %xmm0, %xmm1
+// 	vmaxps	%xmm1, %xmm0, %xmm0
+// 	vmovshdup	%xmm0, %xmm1
+// 	vmaxss	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmax_v4f32_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmax.v4f32", flags=("nnan"), function_type=llvm<"float (<4 x float>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// reduce_fmax_v4f32_nnan:
+// 	.cfi_startproc
+// 	vunpckhpd	%xmm0, %xmm0, %xmm1
+// 	vmaxps	%xmm1, %xmm0, %xmm0
+// 	vmovshdup	%xmm0, %xmm1
+// 	vmaxss	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmax_v4f64 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmax.v4f64", function_type=llvm<"double (<4 x double>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// reduce_fmax_v4f64:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vmaxpd	%xmm1, %xmm0, %xmm2
+// 	vcmppd	$3, %xmm1, %xmm1, %xmm1
+// 	vblendvpd	%xmm1, %xmm0, %xmm2, %xmm2
+// 	vunpckhpd	%xmm2, %xmm2, %xmm0
+// 	vmaxsd	%xmm0, %xmm2, %xmm1
+// 	vcmpsd	$3, %xmm0, %xmm0, %xmm0
+// 	vblendvpd	%xmm0, %xmm2, %xmm1, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmax_v4f64_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmax.v4f64", flags=("nnan", "nsz"), function_type=llvm<"double (<4 x double>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// reduce_fmax_v4f64_fast:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vmaxpd	%xmm1, %xmm0, %xmm1
+// 	vunpckhpd	%xmm1, %xmm1, %xmm0
+// 	vmaxsd	%xmm0, %xmm1, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmax_v4f64_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmax.v4f64", flags=("nnan"), function_type=llvm<"double (<4 x double>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// reduce_fmax_v4f64_nnan:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vmaxpd	%xmm1, %xmm0, %xmm1
+// 	vunpckhpd	%xmm1, %xmm1, %xmm0
+// 	vmaxsd	%xmm0, %xmm1, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmax_v8f32 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmax.v8f32", function_type=llvm<"float (<8 x float>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// reduce_fmax_v8f32:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vmaxps	%xmm1, %xmm0, %xmm2
+// 	vcmpps	$3, %xmm1, %xmm1, %xmm1
+// 	vblendvps	%xmm1, %xmm0, %xmm2, %xmm2
+// 	vunpckhpd	%xmm2, %xmm2, %xmm0
+// 	vmaxps	%xmm0, %xmm2, %xmm1
+// 	vcmpps	$3, %xmm0, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm2, %xmm1, %xmm1
+// 	vmovshdup	%xmm1, %xmm0
+// 	vmaxss	%xmm0, %xmm1, %xmm2
+// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm1, %xmm2, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmax_v8f32_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmax.v8f32", flags=("nnan", "nsz"), function_type=llvm<"float (<8 x float>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// reduce_fmax_v8f32_fast:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vmaxps	%xmm1, %xmm0, %xmm1
+// 	vunpckhpd	%xmm1, %xmm1, %xmm0
+// 	vmaxps	%xmm0, %xmm1, %xmm1
+// 	vmovshdup	%xmm1, %xmm0
+// 	vmaxss	%xmm0, %xmm1, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmax_v8f32_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmax.v8f32", flags=("nnan"), function_type=llvm<"float (<8 x float>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// reduce_fmax_v8f32_nnan:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vmaxps	%xmm1, %xmm0, %xmm1
+// 	vunpckhpd	%xmm1, %xmm1, %xmm0
+// 	vmaxps	%xmm0, %xmm1, %xmm1
+// 	vmovshdup	%xmm1, %xmm0
+// 	vmaxss	%xmm0, %xmm1, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmin_v4f32 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmin.v4f32", function_type=llvm<"float (<4 x float>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// reduce_fmin_v4f32:
+// 	.cfi_startproc
+// 	vunpckhpd	%xmm0, %xmm0, %xmm1
+// 	vminps	%xmm1, %xmm0, %xmm2
+// 	vcmpps	$3, %xmm1, %xmm1, %xmm1
+// 	vblendvps	%xmm1, %xmm0, %xmm2, %xmm2
+// 	vmovshdup	%xmm2, %xmm0
+// 	vminss	%xmm0, %xmm2, %xmm1
+// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm2, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmin_v4f32_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmin.v4f32", flags=("nnan", "nsz"), function_type=llvm<"float (<4 x float>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// reduce_fmin_v4f32_fast:
+// 	.cfi_startproc
+// 	vunpckhpd	%xmm0, %xmm0, %xmm1
+// 	vminps	%xmm1, %xmm0, %xmm0
+// 	vmovshdup	%xmm0, %xmm1
+// 	vminss	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmin_v4f32_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmin.v4f32", flags=("nnan"), function_type=llvm<"float (<4 x float>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// reduce_fmin_v4f32_nnan:
+// 	.cfi_startproc
+// 	vunpckhpd	%xmm0, %xmm0, %xmm1
+// 	vminps	%xmm1, %xmm0, %xmm0
+// 	vmovshdup	%xmm0, %xmm1
+// 	vminss	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmin_v4f64 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmin.v4f64", function_type=llvm<"double (<4 x double>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// reduce_fmin_v4f64:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vminpd	%xmm1, %xmm0, %xmm2
+// 	vcmppd	$3, %xmm1, %xmm1, %xmm1
+// 	vblendvpd	%xmm1, %xmm0, %xmm2, %xmm2
+// 	vunpckhpd	%xmm2, %xmm2, %xmm0
+// 	vminsd	%xmm0, %xmm2, %xmm1
+// 	vcmpsd	$3, %xmm0, %xmm0, %xmm0
+// 	vblendvpd	%xmm0, %xmm2, %xmm1, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmin_v4f64_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmin.v4f64", flags=("nnan", "nsz"), function_type=llvm<"double (<4 x double>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// reduce_fmin_v4f64_fast:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vminpd	%xmm1, %xmm0, %xmm1
+// 	vunpckhpd	%xmm1, %xmm1, %xmm0
+// 	vminsd	%xmm0, %xmm1, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmin_v4f64_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmin.v4f64", flags=("nnan"), function_type=llvm<"double (<4 x double>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// reduce_fmin_v4f64_nnan:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vminpd	%xmm1, %xmm0, %xmm1
+// 	vunpckhpd	%xmm1, %xmm1, %xmm0
+// 	vminsd	%xmm0, %xmm1, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmin_v8f32 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmin.v8f32", function_type=llvm<"float (<8 x float>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// reduce_fmin_v8f32:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vminps	%xmm1, %xmm0, %xmm2
+// 	vcmpps	$3, %xmm1, %xmm1, %xmm1
+// 	vblendvps	%xmm1, %xmm0, %xmm2, %xmm2
+// 	vunpckhpd	%xmm2, %xmm2, %xmm0
+// 	vminps	%xmm0, %xmm2, %xmm1
+// 	vcmpps	$3, %xmm0, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm2, %xmm1, %xmm1
+// 	vmovshdup	%xmm1, %xmm0
+// 	vminss	%xmm0, %xmm1, %xmm2
+// 	vcmpss	$3, %xmm0, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm1, %xmm2, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmin_v8f32_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmin.v8f32", flags=("nnan", "nsz"), function_type=llvm<"float (<8 x float>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// reduce_fmin_v8f32_fast:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vminps	%xmm1, %xmm0, %xmm1
+// 	vunpckhpd	%xmm1, %xmm1, %xmm0
+// 	vminps	%xmm0, %xmm1, %xmm1
+// 	vmovshdup	%xmm1, %xmm0
+// 	vminss	%xmm0, %xmm1, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmin_v8f32_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmin.v8f32", flags=("nnan"), function_type=llvm<"float (<8 x float>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// reduce_fmin_v8f32_nnan:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vminps	%xmm1, %xmm0, %xmm1
+// 	vunpckhpd	%xmm1, %xmm1, %xmm0
+// 	vminps	%xmm0, %xmm1, %xmm1
+// 	vmovshdup	%xmm1, %xmm0
+// 	vminss	%xmm0, %xmm1, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmaximum_v4f32 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmaximum.v4f32", function_type=llvm<"float (<4 x float>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// reduce_fmaximum_v4f32:
+// 	.cfi_startproc
+// 	vunpckhpd	%xmm0, %xmm0, %xmm1
+// 	vmaxps	%xmm1, %xmm0, %xmm2
+// 	vandps	%xmm1, %xmm0, %xmm3
+// 	vcmpps	$0, %xmm1, %xmm0, %xmm4
+// 	vblendvps	%xmm4, %xmm3, %xmm2, %xmm2
+// 	vaddps	%xmm1, %xmm0, %xmm3
+// 	vcmpps	$3, %xmm1, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm3, %xmm2, %xmm2
+// 	vmovshdup	%xmm2, %xmm0
+// 	vmaxss	%xmm0, %xmm2, %xmm1
+// 	vandps	%xmm0, %xmm2, %xmm3
+// 	vcmpss	$0, %xmm0, %xmm2, %xmm4
+// 	vblendvps	%xmm4, %xmm3, %xmm1, %xmm1
+// 	vaddss	%xmm0, %xmm2, %xmm3
+// 	vcmpss	$3, %xmm0, %xmm2, %xmm2
+// 	vblendvps	%xmm2, %xmm3, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmaximum_v4f32_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmaximum.v4f32", flags=("nnan", "nsz"), function_type=llvm<"float (<4 x float>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// reduce_fmaximum_v4f32_fast:
+// 	.cfi_startproc
+// 	vunpckhpd	%xmm0, %xmm0, %xmm1
+// 	vmaxps	%xmm1, %xmm0, %xmm0
+// 	vmovshdup	%xmm0, %xmm1
+// 	vmaxss	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmaximum_v4f32_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmaximum.v4f32", flags=("nnan"), function_type=llvm<"float (<4 x float>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// reduce_fmaximum_v4f32_nnan:
+// 	.cfi_startproc
+// 	vunpckhpd	%xmm0, %xmm0, %xmm1
+// 	vmaxps	%xmm1, %xmm0, %xmm2
+// 	vandps	%xmm1, %xmm0, %xmm3
+// 	vcmpps	$0, %xmm1, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm3, %xmm2, %xmm2
+// 	vmovshdup	%xmm2, %xmm0
+// 	vmaxss	%xmm0, %xmm2, %xmm1
+// 	vandps	%xmm0, %xmm2, %xmm3
+// 	vcmpss	$0, %xmm0, %xmm2, %xmm2
+// 	vblendvps	%xmm2, %xmm3, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmaximum_v4f64 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmaximum.v4f64", function_type=llvm<"double (<4 x double>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// reduce_fmaximum_v4f64:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vmaxpd	%xmm1, %xmm0, %xmm2
+// 	vandps	%xmm1, %xmm0, %xmm3
+// 	vcmppd	$0, %xmm1, %xmm0, %xmm4
+// 	vblendvpd	%xmm4, %xmm3, %xmm2, %xmm2
+// 	vaddpd	%xmm1, %xmm0, %xmm3
+// 	vcmppd	$3, %xmm1, %xmm0, %xmm1
+// 	vblendvpd	%xmm1, %xmm3, %xmm2, %xmm2
+// 	vunpckhpd	%xmm2, %xmm2, %xmm0
+// 	vmaxsd	%xmm0, %xmm2, %xmm1
+// 	vandps	%xmm0, %xmm2, %xmm3
+// 	vcmpsd	$0, %xmm0, %xmm2, %xmm4
+// 	vblendvpd	%xmm4, %xmm3, %xmm1, %xmm1
+// 	vaddsd	%xmm0, %xmm2, %xmm3
+// 	vcmpsd	$3, %xmm0, %xmm2, %xmm2
+// 	vblendvpd	%xmm2, %xmm3, %xmm1, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmaximum_v4f64_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmaximum.v4f64", flags=("nnan", "nsz"), function_type=llvm<"double (<4 x double>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// reduce_fmaximum_v4f64_fast:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vmaxpd	%xmm1, %xmm0, %xmm1
+// 	vunpckhpd	%xmm1, %xmm1, %xmm0
+// 	vmaxsd	%xmm0, %xmm1, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmaximum_v4f64_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmaximum.v4f64", flags=("nnan"), function_type=llvm<"double (<4 x double>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// reduce_fmaximum_v4f64_nnan:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vmaxpd	%xmm1, %xmm0, %xmm2
+// 	vandps	%xmm1, %xmm0, %xmm3
+// 	vcmppd	$0, %xmm1, %xmm0, %xmm1
+// 	vblendvpd	%xmm1, %xmm3, %xmm2, %xmm2
+// 	vunpckhpd	%xmm2, %xmm2, %xmm0
+// 	vmaxsd	%xmm0, %xmm2, %xmm1
+// 	vandps	%xmm0, %xmm2, %xmm3
+// 	vcmpsd	$0, %xmm0, %xmm2, %xmm2
+// 	vblendvpd	%xmm2, %xmm3, %xmm1, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmaximum_v8f32 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmaximum.v8f32", function_type=llvm<"float (<8 x float>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// reduce_fmaximum_v8f32:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vmaxps	%xmm1, %xmm0, %xmm2
+// 	vandps	%xmm1, %xmm0, %xmm3
+// 	vcmpps	$0, %xmm1, %xmm0, %xmm4
+// 	vblendvps	%xmm4, %xmm3, %xmm2, %xmm2
+// 	vaddps	%xmm1, %xmm0, %xmm3
+// 	vcmpps	$3, %xmm1, %xmm0, %xmm1
+// 	vblendvps	%xmm1, %xmm3, %xmm2, %xmm2
+// 	vunpckhpd	%xmm2, %xmm2, %xmm0
+// 	vmaxps	%xmm0, %xmm2, %xmm1
+// 	vandps	%xmm0, %xmm2, %xmm3
+// 	vcmpps	$0, %xmm0, %xmm2, %xmm4
+// 	vblendvps	%xmm4, %xmm3, %xmm1, %xmm1
+// 	vaddps	%xmm0, %xmm2, %xmm3
+// 	vcmpps	$3, %xmm0, %xmm2, %xmm2
+// 	vblendvps	%xmm2, %xmm3, %xmm1, %xmm1
+// 	vmovshdup	%xmm1, %xmm0
+// 	vmaxss	%xmm0, %xmm1, %xmm2
+// 	vandps	%xmm0, %xmm1, %xmm3
+// 	vcmpss	$0, %xmm0, %xmm1, %xmm4
+// 	vblendvps	%xmm4, %xmm3, %xmm2, %xmm2
+// 	vaddss	%xmm0, %xmm1, %xmm3
+// 	vcmpss	$3, %xmm0, %xmm1, %xmm1
+// 	vblendvps	%xmm1, %xmm3, %xmm2, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmaximum_v8f32_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmaximum.v8f32", flags=("nnan", "nsz"), function_type=llvm<"float (<8 x float>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// reduce_fmaximum_v8f32_fast:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vmaxps	%xmm1, %xmm0, %xmm1
+// 	vunpckhpd	%xmm1, %xmm1, %xmm0
+// 	vmaxps	%xmm0, %xmm1, %xmm1
+// 	vmovshdup	%xmm1, %xmm0
+// 	vmaxss	%xmm0, %xmm1, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fmaximum_v8f32_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fmaximum.v8f32", flags=("nnan"), function_type=llvm<"float (<8 x float>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// reduce_fmaximum_v8f32_nnan:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vmaxps	%xmm1, %xmm0, %xmm2
+// 	vandps	%xmm1, %xmm0, %xmm3
+// 	vcmpps	$0, %xmm1, %xmm0, %xmm1
+// 	vblendvps	%xmm1, %xmm3, %xmm2, %xmm2
+// 	vunpckhpd	%xmm2, %xmm2, %xmm0
+// 	vmaxps	%xmm0, %xmm2, %xmm1
+// 	vandps	%xmm0, %xmm2, %xmm3
+// 	vcmpps	$0, %xmm0, %xmm2, %xmm2
+// 	vblendvps	%xmm2, %xmm3, %xmm1, %xmm1
+// 	vmovshdup	%xmm1, %xmm0
+// 	vmaxss	%xmm0, %xmm1, %xmm2
+// 	vandps	%xmm0, %xmm1, %xmm3
+// 	vcmpss	$0, %xmm0, %xmm1, %xmm1
+// 	vblendvps	%xmm1, %xmm3, %xmm2, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fminimum_v4f32 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fminimum.v4f32", function_type=llvm<"float (<4 x float>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// reduce_fminimum_v4f32:
+// 	.cfi_startproc
+// 	vunpckhpd	%xmm0, %xmm0, %xmm1
+// 	vminps	%xmm1, %xmm0, %xmm2
+// 	vorps	%xmm1, %xmm0, %xmm3
+// 	vcmpps	$0, %xmm1, %xmm0, %xmm4
+// 	vblendvps	%xmm4, %xmm3, %xmm2, %xmm2
+// 	vaddps	%xmm1, %xmm0, %xmm3
+// 	vcmpps	$3, %xmm1, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm3, %xmm2, %xmm2
+// 	vmovshdup	%xmm2, %xmm0
+// 	vminss	%xmm0, %xmm2, %xmm1
+// 	vorps	%xmm0, %xmm2, %xmm3
+// 	vcmpss	$0, %xmm0, %xmm2, %xmm4
+// 	vblendvps	%xmm4, %xmm3, %xmm1, %xmm1
+// 	vaddss	%xmm0, %xmm2, %xmm3
+// 	vcmpss	$3, %xmm0, %xmm2, %xmm2
+// 	vblendvps	%xmm2, %xmm3, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fminimum_v4f32_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fminimum.v4f32", flags=("nnan", "nsz"), function_type=llvm<"float (<4 x float>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// reduce_fminimum_v4f32_fast:
+// 	.cfi_startproc
+// 	vunpckhpd	%xmm0, %xmm0, %xmm1
+// 	vminps	%xmm1, %xmm0, %xmm0
+// 	vmovshdup	%xmm0, %xmm1
+// 	vminss	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fminimum_v4f32_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fminimum.v4f32", flags=("nnan"), function_type=llvm<"float (<4 x float>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// reduce_fminimum_v4f32_nnan:
+// 	.cfi_startproc
+// 	vunpckhpd	%xmm0, %xmm0, %xmm1
+// 	vminps	%xmm1, %xmm0, %xmm2
+// 	vorps	%xmm1, %xmm0, %xmm3
+// 	vcmpps	$0, %xmm1, %xmm0, %xmm0
+// 	vblendvps	%xmm0, %xmm3, %xmm2, %xmm2
+// 	vmovshdup	%xmm2, %xmm0
+// 	vminss	%xmm0, %xmm2, %xmm1
+// 	vorps	%xmm0, %xmm2, %xmm3
+// 	vcmpss	$0, %xmm0, %xmm2, %xmm2
+// 	vblendvps	%xmm2, %xmm3, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fminimum_v4f64 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fminimum.v4f64", function_type=llvm<"double (<4 x double>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// reduce_fminimum_v4f64:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vminpd	%xmm1, %xmm0, %xmm2
+// 	vorps	%xmm1, %xmm0, %xmm3
+// 	vcmppd	$0, %xmm1, %xmm0, %xmm4
+// 	vblendvpd	%xmm4, %xmm3, %xmm2, %xmm2
+// 	vaddpd	%xmm1, %xmm0, %xmm3
+// 	vcmppd	$3, %xmm1, %xmm0, %xmm1
+// 	vblendvpd	%xmm1, %xmm3, %xmm2, %xmm2
+// 	vunpckhpd	%xmm2, %xmm2, %xmm0
+// 	vminsd	%xmm0, %xmm2, %xmm1
+// 	vorps	%xmm0, %xmm2, %xmm3
+// 	vcmpsd	$0, %xmm0, %xmm2, %xmm4
+// 	vblendvpd	%xmm4, %xmm3, %xmm1, %xmm1
+// 	vaddsd	%xmm0, %xmm2, %xmm3
+// 	vcmpsd	$3, %xmm0, %xmm2, %xmm2
+// 	vblendvpd	%xmm2, %xmm3, %xmm1, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fminimum_v4f64_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fminimum.v4f64", flags=("nnan", "nsz"), function_type=llvm<"double (<4 x double>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// reduce_fminimum_v4f64_fast:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vminpd	%xmm1, %xmm0, %xmm1
+// 	vunpckhpd	%xmm1, %xmm1, %xmm0
+// 	vminsd	%xmm0, %xmm1, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fminimum_v4f64_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fminimum.v4f64", flags=("nnan"), function_type=llvm<"double (<4 x double>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// reduce_fminimum_v4f64_nnan:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vminpd	%xmm1, %xmm0, %xmm2
+// 	vorps	%xmm1, %xmm0, %xmm3
+// 	vcmppd	$0, %xmm1, %xmm0, %xmm1
+// 	vblendvpd	%xmm1, %xmm3, %xmm2, %xmm2
+// 	vunpckhpd	%xmm2, %xmm2, %xmm0
+// 	vminsd	%xmm0, %xmm2, %xmm1
+// 	vorps	%xmm0, %xmm2, %xmm3
+// 	vcmpsd	$0, %xmm0, %xmm2, %xmm2
+// 	vblendvpd	%xmm2, %xmm3, %xmm1, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fminimum_v8f32 {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fminimum.v8f32", function_type=llvm<"float (<8 x float>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// reduce_fminimum_v8f32:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vminps	%xmm1, %xmm0, %xmm2
+// 	vorps	%xmm1, %xmm0, %xmm3
+// 	vcmpps	$0, %xmm1, %xmm0, %xmm4
+// 	vblendvps	%xmm4, %xmm3, %xmm2, %xmm2
+// 	vaddps	%xmm1, %xmm0, %xmm3
+// 	vcmpps	$3, %xmm1, %xmm0, %xmm1
+// 	vblendvps	%xmm1, %xmm3, %xmm2, %xmm2
+// 	vunpckhpd	%xmm2, %xmm2, %xmm0
+// 	vminps	%xmm0, %xmm2, %xmm1
+// 	vorps	%xmm0, %xmm2, %xmm3
+// 	vcmpps	$0, %xmm0, %xmm2, %xmm4
+// 	vblendvps	%xmm4, %xmm3, %xmm1, %xmm1
+// 	vaddps	%xmm0, %xmm2, %xmm3
+// 	vcmpps	$3, %xmm0, %xmm2, %xmm2
+// 	vblendvps	%xmm2, %xmm3, %xmm1, %xmm1
+// 	vmovshdup	%xmm1, %xmm0
+// 	vminss	%xmm0, %xmm1, %xmm2
+// 	vorps	%xmm0, %xmm1, %xmm3
+// 	vcmpss	$0, %xmm0, %xmm1, %xmm4
+// 	vblendvps	%xmm4, %xmm3, %xmm2, %xmm2
+// 	vaddss	%xmm0, %xmm1, %xmm3
+// 	vcmpss	$3, %xmm0, %xmm1, %xmm1
+// 	vblendvps	%xmm1, %xmm3, %xmm2, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fminimum_v8f32_fast {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fminimum.v8f32", flags=("nnan", "nsz"), function_type=llvm<"float (<8 x float>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// reduce_fminimum_v8f32_fast:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vminps	%xmm1, %xmm0, %xmm1
+// 	vunpckhpd	%xmm1, %xmm1, %xmm0
+// 	vminps	%xmm0, %xmm1, %xmm1
+// 	vmovshdup	%xmm1, %xmm0
+// 	vminss	%xmm0, %xmm1, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reduce_fminimum_v8f32_nnan {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x float>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.fminimum.v8f32", flags=("nnan"), function_type=llvm<"float (<8 x float>)">] %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// reduce_fminimum_v8f32_nnan:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vminps	%xmm1, %xmm0, %xmm2
+// 	vorps	%xmm1, %xmm0, %xmm3
+// 	vcmpps	$0, %xmm1, %xmm0, %xmm1
+// 	vblendvps	%xmm1, %xmm3, %xmm2, %xmm2
+// 	vunpckhpd	%xmm2, %xmm2, %xmm0
+// 	vminps	%xmm0, %xmm2, %xmm1
+// 	vorps	%xmm0, %xmm2, %xmm3
+// 	vcmpps	$0, %xmm0, %xmm2, %xmm2
+// 	vblendvps	%xmm2, %xmm3, %xmm1, %xmm1
+// 	vmovshdup	%xmm1, %xmm0
+// 	vminss	%xmm0, %xmm1, %xmm2
+// 	vorps	%xmm0, %xmm1, %xmm3
+// 	vcmpss	$0, %xmm0, %xmm1, %xmm1
+// 	vblendvps	%xmm1, %xmm3, %xmm2, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```

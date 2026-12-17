@@ -33,6 +33,8 @@ from isel.generic_ops import (
     SelectProperties,
 )
 from isel.rewrite_utils import declare_function
+from isel.simplify.floating import FC_NAN, FC_NEG_ZERO, FC_POS_ZERO, fp_class
+from isel.simplify.icmp import boolean_type
 from llvm_ir.constants import (
     Constant,
     ConstantExpr,
@@ -41,7 +43,7 @@ from llvm_ir.constants import (
     PoisonValue,
 )
 from llvm_ir.float_format import FORMATS, encode
-from llvm_ir.instructions import FLAG_NSW, FLAG_NUW, Predicate
+from llvm_ir.instructions import FLAG_NSW, FLAG_NSZ, FLAG_NUW, Predicate
 from llvm_ir.types import (
     FunctionType,
     IntegerType,
@@ -1465,7 +1467,7 @@ def _float_select(
     condition = build_value(
         block,
         generic_ops.I_FCmp,
-        IntegerType(1),
+        boolean_type(g.value_type(lhs)),
         (lhs, rhs),
         CompareProperties(pred=predicate),
     )
@@ -1478,10 +1480,13 @@ def _float_select(
     )
 
 
-def float_minmax(block: Block, stem: str, typ: Type, lhs: Value, rhs: Value) -> Value:
-    """`llvm.<stem>` of two floating-point values, in compares and
-    selects, as LLVM's expandFMINNUM_FMAXNUM() and expandFMINIMUM_FMAXIMUM()
-    compute it where nothing is known about NaNs and zeros:
+def float_minmax(
+    block: Block, stem: str, typ: Type, lhs: Value, rhs: Value, flags: int = 0
+) -> Value:
+    """`llvm.<stem>` of two floating-point values or vectors of them, in
+    compares and selects, as LLVM's expandFMINNUM_FMAXNUM() and
+    expandFMINIMUM_FMAXIMUM() compute it where nothing is known about NaNs
+    and zeros:
 
     - `maxnum`/`minnum`: the greater or smaller operand, the other one where
       one is NaN; of equal ones, +0 and -0 included, either.
@@ -1491,7 +1496,23 @@ def float_minmax(block: Block, stem: str, typ: Type, lhs: Value, rhs: Value) -> 
       bits.
     - `maximumnum`/`minimumnum`: a NaN operand first replaced by the other
       one, then `maximum`/`minimum`: NaN only where both are.
+
+    The steps for NaNs and zeros are left out where the fast-math `flags` or
+    what is known about the operands (`fp_class()`) rule them out. One
+    comparison and its select is left then, `lhs > rhs ? lhs : rhs`, which
+    gives `rhs` for a NaN on either side and for equal operands.
     """
+    maximum = stem.startswith("max")
+    numbers = stem in ("maxnum", "minnum")
+    prefers_number = numbers or stem in ("maximumnum", "minimumnum")
+    first, second = (fp_class(value, flags).classes for value in (lhs, rhs))
+    if prefers_number and second & FC_NAN and not first & FC_NAN:
+        lhs, rhs, first, second = rhs, lhs, second, first
+    # The wrong one of two zeros is `rhs`.
+    right, wrong = (FC_POS_ZERO, FC_NEG_ZERO) if maximum else (FC_NEG_ZERO, FC_POS_ZERO)
+    orders_zeros = (
+        not numbers and not flags & FLAG_NSZ and bool(first & right and second & wrong)
+    )
     operands = [
         value
         if g.float_constant_bits(value) is not None
@@ -1501,32 +1522,49 @@ def float_minmax(block: Block, stem: str, typ: Type, lhs: Value, rhs: Value) -> 
         for value in (lhs, rhs)
     ]
     lhs, rhs = operands
-    order = Predicate.OGT if stem.startswith("max") else Predicate.OLT
-    if stem in ("maxnum", "minnum"):
+    order = Predicate.OGT if maximum else Predicate.OLT
+    if numbers or (prefers_number and not orders_zeros and not second & FC_NAN):
         chosen = _float_select(block, order, lhs, rhs, lhs, rhs)
+        if not second & FC_NAN:
+            return chosen
         return _float_select(block, Predicate.UNO, rhs, rhs, lhs, chosen)
-    if stem in ("maximumnum", "minimumnum"):
-        lhs = _float_select(block, Predicate.UNO, lhs, lhs, rhs, lhs)
-        rhs = _float_select(block, Predicate.UNO, rhs, rhs, lhs, rhs)
+    if prefers_number:
+        if first & FC_NAN:
+            lhs = _float_select(block, Predicate.UNO, lhs, lhs, rhs, lhs)
+        if second & FC_NAN:
+            rhs = _float_select(block, Predicate.UNO, rhs, rhs, lhs, rhs)
     chosen = _float_select(block, order, lhs, rhs, lhs, rhs)
-    integer = IntegerType(FORMATS[typ].bits)
-    patterns = [
-        build_value(block, generic_ops.I_BitCast, integer, (value,), CastProperties())
-        for value in (lhs, rhs)
-    ]
-    merged = build_value(
-        block,
-        generic_ops.I_And if order is Predicate.OGT else generic_ops.I_Or,
-        integer,
-        patterns,
-        BinOpProperties(),
-    )
-    signed_zero = build_value(
-        block, generic_ops.I_BitCast, typ, (merged,), CastProperties()
-    )
-    chosen = _float_select(block, Predicate.OEQ, lhs, rhs, signed_zero, chosen)
+    if orders_zeros:
+        integer = _integer_lanes(typ)
+        patterns = [
+            build_value(
+                block, generic_ops.I_BitCast, integer, (value,), CastProperties()
+            )
+            for value in (lhs, rhs)
+        ]
+        merged = build_value(
+            block,
+            generic_ops.I_And if maximum else generic_ops.I_Or,
+            integer,
+            patterns,
+            BinOpProperties(),
+        )
+        signed_zero = build_value(
+            block, generic_ops.I_BitCast, typ, (merged,), CastProperties()
+        )
+        chosen = _float_select(block, Predicate.OEQ, lhs, rhs, signed_zero, chosen)
+    nans = first & second if prefers_number else first | second
+    if not nans & FC_NAN:
+        return chosen
     nan = build_value(block, generic_ops.I_FAdd, typ, (lhs, rhs), BinOpProperties())
     return _float_select(block, Predicate.UNO, lhs, rhs, nan, chosen)
+
+
+def _integer_lanes(typ: Type) -> Type:
+    """The integer type of a floating-point type's bits, lane by lane."""
+    if isinstance(typ, VectorType):
+        return VectorType(_integer_lanes(typ.element_type), typ.num_elements)
+    return IntegerType(FORMATS[typ].bits)
 
 
 def expand_float_minmax(value: Operation) -> Value | None:
@@ -1546,7 +1584,8 @@ def expand_float_minmax(value: Operation) -> Value | None:
         or g.call_properties(value).function_type.return_type is not typ
     ):
         raise ValueError(f"Invalid {name}")
-    return float_minmax(value.block, stem, typ, *arguments)
+    flags = g.call_properties(value).flags
+    return float_minmax(value.block, stem, typ, arguments[0], arguments[1], flags)
 
 
 def expand_saturating_conversion(operation: Operation) -> Value | None:
