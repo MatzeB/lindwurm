@@ -12,9 +12,11 @@
 use super::NodeKey;
 use super::dfs::pre_and_postorder;
 use super::dominance::{DominatorTree, compute_dominator_tree};
-use super::loops::{LoopId, LoopInfo, Member, compute_loopinfo};
+use super::loops::{
+    LoopId, LoopInfo, LoopRegion, LoopRegions, Member, compute_loopinfo, loop_regions_by,
+};
 use crate::hash::{HashMap, HashSet};
-use std::rc::Rc;
+use std::cell::OnceCell;
 
 /// The probability 1; numerators are out of it.
 pub const DENOMINATOR: u64 = 1 << 31;
@@ -127,8 +129,61 @@ pub trait BranchFacts<N> {
     }
 }
 
-/// The nodes of a loop in loop order, and as a set.
-type LoopNodes<N> = (Vec<N>, HashSet<N>);
+/// Minimum and maximum adjacent positions over ranges of the shared loop
+/// order. A range whose neighbors all lie inside the loop can be skipped.
+struct BoundaryEdges {
+    size: usize,
+    bounds: Vec<(usize, usize)>,
+}
+
+impl BoundaryEdges {
+    fn new<N: NodeKey>(root: &LoopRegion<N>, adjacent: &HashMap<N, Vec<N>>) -> Self {
+        let size = root.blocks().len().next_power_of_two();
+        // Half-open bounds. Empty adjacency lists fit inside every scope.
+        let mut bounds = vec![(size, 0); 2 * size];
+        for (index, block) in root.iter().enumerate() {
+            let (low, high) = &mut bounds[size + index];
+            for target in &adjacent[&block] {
+                let pos = root.position(target).expect("reachable neighbor");
+                *low = (*low).min(pos);
+                *high = (*high).max(pos + 1);
+            }
+        }
+        for index in (1..size).rev() {
+            let left = bounds[2 * index];
+            let right = bounds[2 * index + 1];
+            bounds[index] = (left.0.min(right.0), left.1.max(right.1));
+        }
+        Self { size, bounds }
+    }
+
+    fn outside<'a, N: NodeKey>(
+        &'a self,
+        scope: &'a LoopRegion<N>,
+        adjacent: &'a HashMap<N, Vec<N>>,
+    ) -> impl Iterator<Item = N> + 'a {
+        let first = scope.start();
+        let end = first + scope.blocks().len();
+        let mut pending = vec![(1, 0, self.size)];
+        std::iter::from_fn(move || {
+            while let Some((index, start, stop)) = pending.pop() {
+                let (low, high) = self.bounds[index];
+                if stop <= first || start >= end || (first <= low && high <= end) {
+                    continue;
+                }
+                if start + 1 == stop {
+                    return Some(scope.block_at(start));
+                }
+                let middle = (start + stop) / 2;
+                pending.push((2 * index + 1, middle, stop));
+                pending.push((2 * index, start, middle));
+            }
+            None
+        })
+        .flat_map(|node| adjacent[&node].iter().copied())
+        .filter(|n| !scope.contains(n))
+    }
+}
 
 struct Estimate<N: NodeKey> {
     loops: LoopInfo<N>,
@@ -138,10 +193,9 @@ struct Estimate<N: NodeKey> {
     post_dominators: DominatorTree<Option<N>>,
     block_weights: HashMap<N, u64>,
     loop_weights: HashMap<LoopId, u64>,
-    /// The nodes of each loop, nested loops included, in loop order.
-    scopes: HashMap<LoopId, Rc<LoopNodes<N>>>,
-    /// The targets of the exiting edges of the loops asked about.
-    exits: HashMap<LoopId, Rc<Vec<N>>>,
+    regions: LoopRegions<N>,
+    incoming: OnceCell<BoundaryEdges>,
+    outgoing: OnceCell<BoundaryEdges>,
 }
 
 impl<N: NodeKey> Estimate<N> {
@@ -150,49 +204,9 @@ impl<N: NodeKey> Estimate<N> {
         (self.loops.loops[id.0].depth > 0).then_some(id)
     }
 
-    fn scope(&mut self, id: LoopId) -> Rc<(Vec<N>, HashSet<N>)> {
-        if let Some(scope) = self.scopes.get(&id) {
-            return scope.clone();
-        }
-        let mut nodes = Vec::new();
-        let mut worklist = vec![id];
-        while let Some(loop_id) = worklist.pop() {
-            for member in &self.loops.loops[loop_id.0].members {
-                match *member {
-                    Member::Loop(inner) => worklist.push(inner),
-                    Member::Node(node) => nodes.push(node),
-                }
-            }
-        }
-        let set = nodes.iter().copied().collect();
-        let scope = Rc::new((nodes, set));
-        self.scopes.insert(id, scope.clone());
-        scope
-    }
-
-    fn contains(&self, outer: LoopId, inner: LoopId) -> bool {
-        let outer_depth = self.loops.loops[outer.0].depth;
-        let mut current = Some(inner);
-        while let Some(id) = current {
-            if self.loops.loops[id.0].depth < outer_depth {
-                break;
-            }
-            if id == outer {
-                return true;
-            }
-            current = self.loops.loops[id.0].parent;
-        }
-        false
-    }
-
     fn is_entering(&self, source: N, dest: N) -> bool {
-        let Some(dest_cycle) = self.cycle(dest) else {
-            return false;
-        };
-        match self.cycle(source) {
-            None => true,
-            Some(source_cycle) => !self.contains(dest_cycle, source_cycle),
-        }
+        self.cycle(dest)
+            .is_some_and(|id| !self.regions[&id].contains(&source))
     }
 
     fn is_exiting(&self, source: N, dest: N) -> bool {
@@ -209,9 +223,9 @@ impl<N: NodeKey> Estimate<N> {
     }
 
     /// None as soon as one edge has no estimate.
-    fn max_edge_weight(&self, source: N, dests: &[N]) -> Option<u64> {
+    fn max_edge_weight(&self, source: N, dests: impl Iterator<Item = N>) -> Option<u64> {
         let mut result: Option<u64> = None;
-        for &dest in dests {
+        for dest in dests {
             let weight = self.edge_weight(source, dest)?;
             result = Some(result.map_or(weight, |r| r.max(weight)));
         }
@@ -267,39 +281,23 @@ impl<N: NodeKey> Estimate<N> {
         }
     }
 
-    /// Asked for once per exiting edge until the loop has a weight, so kept.
-    fn loop_exits(&mut self, id: LoopId) -> Rc<Vec<N>> {
-        if let Some(exits) = self.exits.get(&id) {
-            return exits.clone();
-        }
-        let scope = self.scope(id);
+    fn loop_exits(&self, id: LoopId) -> impl Iterator<Item = N> + '_ {
+        let index = self
+            .outgoing
+            .get_or_init(|| BoundaryEdges::new(&self.regions[&self.loops.root], &self.successors));
         let mut seen = HashSet::default();
-        let mut exits = Vec::new();
-        for &node in &scope.0 {
-            for &successor in &self.successors[&node] {
-                if !scope.1.contains(&successor) && seen.insert(successor) {
-                    exits.push(successor);
-                }
-            }
-        }
-        let exits = Rc::new(exits);
-        self.exits.insert(id, exits.clone());
-        exits
+        index
+            .outside(&self.regions[&id], &self.successors)
+            .filter(move |n| seen.insert(*n))
     }
 
-    /// The predecessors of the loop of `node` from outside it.
-    fn entering_blocks(&mut self, node: N) -> Vec<N> {
-        let cycle = self.cycle(node).expect("node is in a loop");
-        let scope = self.scope(cycle);
-        let mut result = Vec::new();
-        for &member in &scope.0 {
-            for &predecessor in &self.predecessors[&member] {
-                if !scope.1.contains(&predecessor) {
-                    result.push(predecessor);
-                }
-            }
-        }
-        result
+    // Keep parallel edges. The last predecessor queued can be the first
+    // to propagate a weight to a common dominator.
+    fn entering_blocks(&self, id: LoopId) -> impl Iterator<Item = N> + '_ {
+        let index = self.incoming.get_or_init(|| {
+            BoundaryEdges::new(&self.regions[&self.loops.root], &self.predecessors)
+        });
+        index.outside(&self.regions[&id], &self.predecessors)
     }
 
     /// `estimateBlockWeights()`, visiting `order` (reverse postorder).
@@ -319,13 +317,11 @@ impl<N: NodeKey> Estimate<N> {
                 if self.loop_weights.contains_key(&cycle) {
                     continue;
                 }
-                let exits = self.loop_exits(cycle);
-                if let Some(weight) = self.max_edge_weight(node, &exits) {
+                if let Some(weight) = self.max_edge_weight(node, self.loop_exits(cycle)) {
                     // A loop that is never left is entered at most once.
                     self.loop_weights
                         .insert(cycle, weight.max(WEIGHT_LOWEST_NON_ZERO));
-                    let entering = self.entering_blocks(node);
-                    blocks.extend(entering);
+                    blocks.extend(self.entering_blocks(cycle));
                 }
             }
             while let Some(node) = blocks.pop() {
@@ -333,8 +329,8 @@ impl<N: NodeKey> Estimate<N> {
                     continue;
                 }
                 // The weight of the hottest path on.
-                let successors = self.successors[&node].clone();
-                if let Some(weight) = self.max_edge_weight(node, &successors) {
+                let successors = self.successors[&node].iter().copied();
+                if let Some(weight) = self.max_edge_weight(node, successors) {
                     self.propagate(node, weight, &mut blocks, &mut loops);
                 }
             }
@@ -346,8 +342,8 @@ impl<N: NodeKey> Estimate<N> {
         let cycle = self.cycle(node);
         let mut unlikely = Vec::new();
         if let Some(cycle) = cycle {
-            let scope = self.scope(cycle);
-            unlikely = facts.unlikely_successors(node, &|n| scope.1.contains(&n));
+            let scope = &self.regions[&cycle];
+            unlikely = facts.unlikely_successors(node, &|n| scope.contains(&n));
         }
         let trip_count = LBH_TAKEN_WEIGHT / LBH_NONTAKEN_WEIGHT;
         let mut found = false;
@@ -498,6 +494,22 @@ where
         |n| succs[&n].iter().copied(),
     );
     let post = post_dominators(&succs, &postorder);
+    let regions = if loops.loops.len() == 1 {
+        LoopRegions::default()
+    } else {
+        // As in a stack walk, direct nodes first, then children last first.
+        loop_regions_by(&loops, |members| {
+            members
+                .iter()
+                .filter(|m| matches!(m, Member::Node(_)))
+                .chain(
+                    members
+                        .iter()
+                        .rev()
+                        .filter(|m| matches!(m, Member::Loop(_))),
+                )
+        })
+    };
     let mut estimate = Estimate {
         loops,
         predecessors: preds,
@@ -506,8 +518,9 @@ where
         post_dominators: post,
         block_weights: HashMap::default(),
         loop_weights: HashMap::default(),
-        scopes: HashMap::default(),
-        exits: HashMap::default(),
+        regions,
+        incoming: OnceCell::new(),
+        outgoing: OnceCell::new(),
     };
     let reverse: Vec<N> = postorder.iter().rev().copied().collect();
     estimate.estimate(&reverse, facts);
@@ -534,4 +547,59 @@ where
         result.push((node, probabilities));
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loop_entry_order_can_change_the_first_propagated_weight() {
+        struct Facts;
+        impl BranchFacts<usize> for Facts {
+            fn block_weight(&self, node: usize) -> Option<u64> {
+                match node {
+                    1 | 8 => Some(1),
+                    5 | 6 => Some(WEIGHT_COLD),
+                    _ => None,
+                }
+            }
+        }
+        let graph: [&[usize]; 9] = [
+            &[1],       // entry
+            &[2],       // outer
+            &[3, 1],    // probe
+            &[4, 5, 6], // first
+            &[4, 1],    // inner
+            &[7],       // cold_a
+            &[7],       // cold_b
+            &[4, 8],    // second
+            &[],        // done
+        ];
+        let probe = |order: [usize; 9]| {
+            let mut preds = vec![Vec::new(); graph.len()];
+            for node in order {
+                for &dest in graph[node] {
+                    preds[dest].push(node);
+                }
+            }
+            compute_successor_probabilities(
+                0,
+                |n| preds[n].iter().copied(),
+                |n| graph[n].iter().copied(),
+                &Facts,
+                None,
+            )
+            .into_iter()
+            .find(|(n, _)| *n == 2)
+            .unwrap()
+            .1
+        };
+        // Either entry predecessor can propagate to probe. The last queued wins.
+        assert_eq!(probe([0, 1, 2, 3, 4, 5, 6, 7, 8]), [DENOMINATOR / 2; 2]);
+        assert_eq!(
+            probe([0, 1, 2, 4, 5, 6, 7, 8, 3]),
+            probabilities_from_weights(&[WEIGHT_COLD, 1])
+        );
+    }
 }

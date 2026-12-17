@@ -104,11 +104,19 @@ impl<N: NodeKey> LoopRegion<N> {
 /// Flatten the loop tree once. Close regions in postorder so that child summaries
 /// are ready when the parent is visited, including siblings in their original order.
 pub fn loop_regions<N: NodeKey>(info: &LoopInfo<N>) -> LoopRegions<N> {
+    loop_regions_by(info, |members| members.iter())
+}
+
+/// Reorder the direct members while keeping each child in one interval.
+pub(super) fn loop_regions_by<'a, N: NodeKey, I: Iterator<Item = &'a Member<N>>>(
+    info: &'a LoopInfo<N>,
+    member_order: impl Fn(&'a [Member<N>]) -> I,
+) -> LoopRegions<N> {
     let mut blocks = Vec::with_capacity(info.order.len());
     let mut positions = N::Table::default();
     let mut intervals = vec![0..0; info.loops.len()];
     let mut postorder = Vec::with_capacity(info.loops.len());
-    let mut stack = vec![(info.root, 0, info.loops[info.root.0].members.iter())];
+    let mut stack = vec![(info.root, 0, member_order(&info.loops[info.root.0].members))];
     while let Some((id, start, members)) = stack.last_mut() {
         match members.next() {
             Some(Member::Node(block)) => {
@@ -116,7 +124,11 @@ pub fn loop_regions<N: NodeKey>(info: &LoopInfo<N>) -> LoopRegions<N> {
                 blocks.push(*block);
             }
             Some(Member::Loop(child)) => {
-                stack.push((*child, blocks.len(), info.loops[child.0].members.iter()));
+                stack.push((
+                    *child,
+                    blocks.len(),
+                    member_order(&info.loops[child.0].members),
+                ));
             }
             None => {
                 intervals[id.0] = *start..blocks.len();
