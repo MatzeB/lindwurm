@@ -240,6 +240,9 @@ and loop compaction keep ordinary conditional regions and loops together.
 
 5. **Loop compaction.** Build scope orders from the greedy order, processing
    innermost loops first and treating each as one member of its parent scope.
+   A child contributes its first greedy position to its parent's order and
+   the first and last blocks of its chosen layout to the parent's rotation.
+   Flatten the nested orders once, after all rotations are decided.
    Keep all retained members of each loop contiguous. After a complete inner
    loop, prefer a remaining member whose first block is a fall-through successor
    of the loop's last block, unless the block greedy placement put in front of

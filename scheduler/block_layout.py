@@ -61,7 +61,7 @@ outward, and each loop is rotated to take the fewest branches within it.
 from __future__ import annotations
 
 import heapq
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Container, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from itertools import pairwise
@@ -72,7 +72,7 @@ from analysis.block_frequency import (
 )
 from graph.dfs import postorder
 from graph.dominance import compute_dominator_tree
-from graph.loops import Loop, LoopInfo, compute_loopinfo
+from graph.loops import Loop, LoopInfo, LoopRegion, compute_loopinfo, loop_regions
 from ir.ir import (
     Block,
     BlockEdgeOperand,
@@ -800,7 +800,7 @@ def _edge_weight(
 def _branch_cost(
     block: Block,
     following: Block | None,
-    inside: set[Block],
+    inside: Container[Block],
     forward: dict[Block, Block],
     frequencies: BlockFrequencyInfo[Block],
 ) -> tuple[float, float, float]:
@@ -845,7 +845,7 @@ def _branch_cost(
 
 def _exit_target(
     block: Block,
-    inside: set[Block],
+    inside: Container[Block],
     forward: dict[Block, Block],
     frequencies: BlockFrequencyInfo[Block],
 ) -> Block | None:
@@ -868,14 +868,14 @@ _EPSILON = 1e-9
 
 
 def _rotate_loop(
-    order: list[Block],
-    boundaries: list[int],
+    order: list[_LayoutPart],
+    inside: _PlacedLoop,
     preferred: int,
     fallthrough_in: dict[Block, list[tuple[Block, float]]],
     greedy_next: dict[Block, Block],
     forward: dict[Block, Block],
     frequencies: BlockFrequencyInfo[Block],
-) -> list[Block]:
+) -> list[_LayoutPart]:
     """Rotate a compacted loop to take the fewest branches.
 
     The loop's cyclic order stays, and inner loops stay whole. Every cut in
@@ -888,22 +888,21 @@ def _rotate_loop(
     frequent block first, the one loop alignment pads; on a tie the
     `preferred` cut.
     """
-    inside = set(order)
     size = len(order)
     # Only the tails of members change their successor between rotations.
     cyclic = [
         _branch_cost(
-            order[boundary - 1], order[boundary % size], inside, forward, frequencies
+            part.last, order[(index + 1) % size].first, inside, forward, frequencies
         )
-        for boundary in boundaries
+        for index, part in enumerate(order)
     ]
     base = [sum(cost[part] for cost in cyclic) for part in range(3)]
     tolerance = _EPSILON * max(1.0, sum(base))
     best: list[float] = []
     best_cut = preferred % size
-    for position, boundary in enumerate(boundaries):
-        cut = boundary % size
-        tail, first = order[cut - 1], order[cut]
+    for position, part in enumerate(order):
+        cut = (position + 1) % size
+        tail, first = part.last, order[cut].first
         outside = _exit_target(tail, inside, forward, frequencies)
         cost = _branch_cost(tail, outside, inside, forward, frequencies)
         entry = max(
@@ -927,7 +926,7 @@ def _rotate_loop(
 
 def _falls_elsewhere(
     source: Block,
-    inside: set[Block],
+    inside: Container[Block],
     greedy_next: dict[Block, Block],
     forward: dict[Block, Block],
 ) -> bool:
@@ -1055,21 +1054,20 @@ def _called_loop_iterations(
     }
     if not calls:
         return set()
-    scopes: dict[Loop[Block], set[Block]] = {loop: set() for loop in candidates}
-    for block, owner in loops.node2loop.items():
-        for loop in _ancestors(owner):
-            if loop in scopes:
-                scopes[loop].add(block)
     tree = compute_dominator_tree(placed[0], predecessor_blocks, successor_blocks)
     eligible: set[Loop[Block]] = set()
-    for loop, inside in scopes.items():
+    for loop in dict.fromkeys(loops.node2loop.values()):
+        if loop not in candidates:
+            continue
         header = loop.members[0]
         assert isinstance(header, Block)
-        if not all(tree.dominates(header, block) for block in inside):
+        blocks = [member for member in loop.members if isinstance(member, Block)]
+        inside = set(blocks)
+        if not all(tree.dominates(header, block) for block in blocks):
             continue
         boundary = [
             block
-            for block in inside
+            for block in blocks
             if not block.outs
             or any(
                 edge.dest not in inside or edge.dest is header for edge in block.outs
@@ -1080,9 +1078,25 @@ def _called_loop_iterations(
         common = boundary[0]
         for block in boundary[1:]:
             common = tree.nearest_common_dominator(common, block)
-        if any(tree.dominates(call, common) for call in calls & inside):
+        if any(block in calls and tree.dominates(block, common) for block in blocks):
             eligible.add(loop)
     return eligible
+
+
+@dataclass(slots=True)
+class _LayoutPart:
+    member: Block | Loop[Block]
+    first: Block
+    last: Block
+
+
+@dataclass(slots=True)
+class _PlacedLoop:
+    region: LoopRegion[Block]
+    positions: dict[Block | Loop[Block], int]
+
+    def __contains__(self, block: Block) -> bool:
+        return block in self.positions and block in self.region
 
 
 def _compact_loops(
@@ -1109,8 +1123,9 @@ def _compact_loops(
     # iteration. A broad policy can lengthen branches in tight arithmetic
     # loops enough to outweigh its entry-jump savings. Loop headers, even
     # when forwarded, stay with their scopes.
+    regions = loop_regions(loops.root)
     headers: set[Block] = set()
-    for loop in set(loops.node2loop.values()):
+    for loop in regions:
         header = loop.members[0]
         assert isinstance(header, Block)
         headers.add(forward.get(header, header))
@@ -1129,8 +1144,7 @@ def _compact_loops(
     eligible = _called_loop_iterations(
         placed, loops, {loops.node2loop[block] for block in placed[cut:]}
     )
-    for block in recursive:
-        eligible.difference_update(_ancestors(loops.node2loop[block]))
+    eligible.difference_update(loops.node2loop[block] for block in recursive)
     end = len(placed)
     while end > cut and loops.node2loop[placed[end - 1]] in eligible:
         end -= 1
@@ -1140,45 +1154,57 @@ def _compact_loops(
     greedy_next = dict(pairwise(placed))
     greedy_prev = {following: block for block, following in greedy_next.items()}
     fallthrough_in: dict[Block, list[tuple[Block, float]]] = {}
+    falls: dict[tuple[Block, Block], float] = {}
     for block in placed:
         for index, edge in enumerate(block.outs):
             if _can_fall_through(block, index):
                 target = forward.get(edge.dest, edge.dest)
                 weight = _edge_weight(frequencies, block, index)
                 fallthrough_in.setdefault(target, []).append((block, weight))
-    members: dict[Loop[Block], dict[Block | Loop[Block], None]] = {}
-    for block in placed:
-        scope = loops.node2loop[block]
-        member: Block | Loop[Block] = block
-        while True:
-            members.setdefault(scope, {})[member] = None
-            if scope.parent is None:
-                break
-            member, scope = scope, scope.parent
-    orders: dict[Loop[Block], list[Block]] = {}
-    for scope in sorted(members, key=lambda loop: -loop.depth):
-        pending = members[scope].copy()
+                key = (block, target)
+                falls[key] = falls.get(key, 0.0) + weight
+    first_positions: dict[Block | Loop[Block], int] = {
+        block: position for position, block in enumerate(placed)
+    }
+    parts: dict[Loop[Block], _LayoutPart] = {}
+    orders: dict[Loop[Block], list[_LayoutPart]] = {}
+    recursive_loops: set[Loop[Block]] = set()
+    for scope, region in regions.items():
+        pending = dict.fromkeys(
+            sorted(
+                (member for member in scope.members if member in first_positions),
+                key=first_positions.__getitem__,
+            )
+        )
+        if not pending:
+            continue
+        first_positions[scope] = first_positions[next(iter(pending))]
+        if any(
+            member in recursive_loops
+            if isinstance(member, Loop)
+            else member in recursive
+            for member in pending
+        ):
+            recursive_loops.add(scope)
         heads = {
-            orders[member][0] if isinstance(member, Loop) else member: member
+            parts[member].first if isinstance(member, Loop) else member: member
             for member in pending
         }
-        result: list[Block] = []
-        boundaries: list[int] = []
+        result: list[_LayoutPart] = []
         chosen: Block | Loop[Block] | None = None
         while pending:
             member = chosen if chosen is not None else next(iter(pending))
             del pending[member]
             chosen = None
             if isinstance(member, Block):
-                result.append(member)
-                boundaries.append(len(result))
+                result.append(_LayoutPart(member, member, member))
                 chosen = _fallthrough_member(
                     member, pending, heads, greedy_prev, forward, frequencies
                 )
                 continue
-            result.extend(orders[member])
-            boundaries.append(len(result))
-            tail = result[-1]
+            part = parts[member]
+            result.append(part)
+            tail = part.last
             best_frequency = -1.0
             for index, edge in enumerate(tail.outs):
                 target = forward.get(edge.dest, edge.dest)
@@ -1204,17 +1230,17 @@ def _compact_loops(
         # leaves it by falling through.
         if (
             scope.parent is not None
-            and placed[0] not in result
-            and recursive.isdisjoint(result)
+            and placed[0] not in region
+            and scope not in recursive_loops
         ):
-            _close_ring(result, boundaries, fallthrough_in, loops, scope)
+            _close_ring(result, falls)
             # Compaction can put an outlined arm after the selected exit.
             # Prefer the cut that restores the greedy fall-through exit
             # at the end where the costs are equal.
-            inside = set(result)
+            inside = _PlacedLoop(region, first_positions)
             cut, best_frequency = len(result), -1.0
-            for boundary in boundaries:
-                tail = result[boundary - 1]
+            for position, part in enumerate(result, 1):
+                tail = part.last
                 following = greedy_next.get(tail)
                 if following is None or following in inside:
                     continue
@@ -1225,37 +1251,28 @@ def _compact_loops(
                         and _can_fall_through(tail, index)
                         and frequency > best_frequency
                     ):
-                        cut, best_frequency = boundary, frequency
+                        cut, best_frequency = position, frequency
             result = _rotate_loop(
-                result,
-                boundaries,
-                cut,
-                fallthrough_in,
-                greedy_next,
-                forward,
-                frequencies,
+                result, inside, cut, fallthrough_in, greedy_next, forward, frequencies
             )
         orders[scope] = result
-    if not cold:
-        return orders[loops.root]
+        parts[scope] = _LayoutPart(scope, result[0].first, result[-1].last)
     cold_loops: dict[Loop[Block], list[Block]] = {}
     for block in cold:
         cold_loops.setdefault(loops.node2loop[block], []).append(block)
-    last: dict[Loop[Block], Block] = {}
-    for block in orders[loops.root]:
-        scope = loops.node2loop[block]
-        while scope.parent is not None:
-            if scope in cold_loops:
-                last[scope] = block
-            scope = scope.parent
     after: dict[Block, list[Block]] = {}
     for scope in sorted(cold_loops, key=lambda loop: -loop.depth):
-        after.setdefault(last[scope], []).extend(cold_loops[scope])
-    return [
-        member
-        for block in orders[loops.root]
-        for member in (block, *after.get(block, ()))
-    ]
+        after.setdefault(parts[scope].last, []).extend(cold_loops[scope])
+    result_blocks: list[Block] = []
+    stack = list(reversed(orders[loops.root]))
+    while stack:
+        part = stack.pop()
+        if isinstance(part.member, Loop):
+            stack.extend(reversed(orders[part.member]))
+        else:
+            result_blocks.append(part.member)
+            result_blocks.extend(after.get(part.member, ()))
+    return result_blocks
 
 
 def _fall(
@@ -1266,11 +1283,7 @@ def _fall(
 
 
 def _close_ring(
-    result: list[Block],
-    boundaries: list[int],
-    fallthrough_in: dict[Block, list[tuple[Block, float]]],
-    loops: LoopInfo[Block],
-    scope: Loop[Block],
+    result: list[_LayoutPart], falls: dict[tuple[Block, Block], float]
 ) -> None:
     """Move the members behind a loop's closing member to a better place.
 
@@ -1292,62 +1305,41 @@ def _close_ring(
     the latch's one branch, and in folly's gallop search and string
     construction loops that trade cost cycles.
     """
-    if len(boundaries) < 3:
+    if len(result) < 3:
         return
-    first = result[0]
-    falls: dict[tuple[Block, Block], float] = {}
-    members = set(result)
-    for block in result:
-        for source, weight in fallthrough_in.get(block, []):
-            if source in members:
-                key = (source, block)
-                falls[key] = falls.get(key, 0.0) + weight
-
+    first = result[0].first
     # The last member end that falls into the first member.
     closing = None
-    for index in range(len(boundaries) - 2, -1, -1):
-        if _fall(falls, result[boundaries[index] - 1], first):
+    for index in range(len(result) - 1, 0, -1):
+        if _fall(falls, result[index - 1].last, first):
             closing = index
             break
     if closing is None:
         return
-    end = boundaries[closing]
-    latch = result[end - 1]
-    segment = result[end:]
-    if _fall(falls, latch, segment[0]):
+    latch = result[closing - 1].last
+    segment = result[closing:]
+    if _fall(falls, latch, segment[0].first):
         return
     # An inner loop behind the latch keeps its place, laid out for itself.
-    if any(loops.node2loop.get(block) is not scope for block in segment):
+    if any(isinstance(part.member, Loop) for part in segment):
         return
     # Taking the segment out lets the latch fall into the first member.
-    removed = _fall(falls, latch, first) - _fall(falls, segment[-1], first)
+    removed = _fall(falls, latch, first) - _fall(falls, segment[-1].last, first)
     best: int | None = None
     best_gain = 0.0
-    for boundary in boundaries[:closing]:
-        before, after = result[boundary - 1], result[boundary]
+    for boundary in range(1, closing):
+        before, after = result[boundary - 1].last, result[boundary].first
         if _fall(falls, before, after):
             continue
         gain = (
             removed
-            + _fall(falls, before, segment[0])
-            + _fall(falls, segment[-1], after)
+            + _fall(falls, before, segment[0].first)
+            + _fall(falls, segment[-1].last, after)
         )
         if gain > best_gain:
             best, best_gain = boundary, gain
-    if best is None:
-        return
-    lengths = [
-        boundary - start
-        for start, boundary in zip([0, *boundaries[:-1]], boundaries, strict=True)
-    ]
-    moved = lengths[closing + 1 :]
-    index = boundaries.index(best)
-    order = [*lengths[: index + 1], *moved, *lengths[index + 1 : closing + 1]]
-    result[:] = [*result[:best], *segment, *result[best:end]]
-    total = 0
-    for position, length in enumerate(order):
-        total += length
-        boundaries[position] = total
+    if best is not None:
+        result[best:] = [*segment, *result[best:closing]]
 
 
 def layout_blocks(
