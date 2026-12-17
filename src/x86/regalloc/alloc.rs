@@ -23,7 +23,7 @@ use super::ordered::{OrderedMap, OrderedSet};
 pub use super::support::assigned_register;
 pub use super::support::operand_constraints as constraints_of;
 use crate::graph::block_frequency::BlockFrequencyInfo;
-use crate::graph::loops::{LoopId, Member};
+use crate::graph::loops::{LoopId, LoopInfo, Member};
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{
     BlockId, EdgeId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer,
@@ -164,8 +164,8 @@ pub struct RegAllocContext {
     pub address_recreations: HashMap<ValueId, f64>,
     /// Each loop's blocks, nested loops included, in loop tree order: walks over them sum
     /// weights and emit restores.
-    pub loop_members: HashMap<LoopId, OrderedSet<BlockId>>,
-    pub loop_uses: HashMap<LoopId, HashSet<ValueId>>,
+    pub loop_members: OrderedMap<LoopId, LoopRegion>,
+    pub loop_read_positions: HashMap<ValueId, Vec<usize>>,
     /// The register units some operation of the loop overwrites: calls, fixed results.
     pub loop_clobbers: HashMap<LoopId, RegisterUnits>,
 
@@ -265,8 +265,8 @@ impl RegAllocContext {
             evex_forms: Arc::default(),
             loop_rematerialization: OrderedMap::new(),
             address_recreations: HashMap::default(),
-            loop_members: HashMap::default(),
-            loop_uses: HashMap::default(),
+            loop_members: OrderedMap::new(),
+            loop_read_positions: HashMap::default(),
             loop_clobbers: HashMap::default(),
             allocated_blocks: HashSet::default(),
             spill_infos: OrderedMap::new(),
@@ -1638,6 +1638,82 @@ pub fn weight(ctx: &RegAllocContext, block: BlockId) -> f64 {
     }
 }
 
+struct LoopOrder {
+    blocks: Vec<BlockId>,
+    positions: HashMap<BlockId, usize>,
+}
+
+/// All loops share one block order. Copying a region shares the underlying blocks.
+#[derive(Clone)]
+pub struct LoopRegion {
+    order: Rc<LoopOrder>,
+    range: std::ops::Range<usize>,
+}
+
+impl LoopRegion {
+    pub fn contains(&self, block: &BlockId) -> bool {
+        self.order
+            .positions
+            .get(block)
+            .is_some_and(|pos| self.range.contains(pos))
+    }
+
+    pub fn blocks(&self) -> &[BlockId] {
+        &self.order.blocks[self.range.clone()]
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = BlockId> + '_ {
+        self.blocks().iter().copied()
+    }
+
+    pub fn has_occurrence(&self, sites: &[usize]) -> bool {
+        let start = sites.partition_point(|&pos| pos < self.range.start);
+        sites.get(start).is_some_and(|&pos| pos < self.range.end)
+    }
+}
+
+/// Flatten the loop tree once. Close regions in postorder so that child summaries
+/// are ready when the parent is visited, including siblings in their original order.
+fn loop_regions(info: &LoopInfo<BlockId>) -> OrderedMap<LoopId, LoopRegion> {
+    let mut blocks = Vec::with_capacity(info.order.len());
+    let mut positions = HashMap::default();
+    let mut intervals = Vec::with_capacity(info.loops.len());
+    let mut stack = vec![(info.root, 0, info.loops[info.root.0].members.iter())];
+    while let Some((id, start, members)) = stack.last_mut() {
+        match members.next() {
+            Some(Member::Node(block)) => {
+                positions.insert(*block, blocks.len());
+                blocks.push(*block);
+            }
+            Some(Member::Loop(child)) => {
+                stack.push((*child, blocks.len(), info.loops[child.0].members.iter()));
+            }
+            None => {
+                intervals.push((*id, *start..blocks.len()));
+                stack.pop();
+            }
+        }
+    }
+    let order = Rc::new(LoopOrder { blocks, positions });
+    let mut regions = OrderedMap::new();
+    for (id, range) in intervals {
+        regions.insert(
+            id,
+            LoopRegion {
+                order: Rc::clone(&order),
+                range,
+            },
+        );
+    }
+    regions
+}
+
+pub fn loop_reads(ctx: &RegAllocContext, id: LoopId, value: ValueId) -> bool {
+    ctx.loop_read_positions
+        .get(&value)
+        .is_some_and(|sites| ctx.loop_members[&id].has_occurrence(sites))
+}
+
 /// Cache loop regions, their peak register demand per bank, and the cost of rebuilding an
 /// invariant at entry.
 ///
@@ -1651,83 +1727,64 @@ pub fn prepare_loop_costs(
     pressure: Option<&HashMap<BlockId, Vec<i64>>>,
 ) {
     let flow = ctx.flow.clone().expect("lookahead");
-    let mut loops: Vec<LoopId> = Vec::new();
-    let mut pending = vec![flow.loops.root];
-    while let Some(loop_id) = pending.pop() {
-        loops.push(loop_id);
-        pending.extend(
-            flow.loops.loops[loop_id.0]
-                .members
-                .iter()
-                .filter_map(|m| match m {
-                    Member::Loop(l) => Some(*l),
-                    _ => None,
-                }),
-        );
-    }
-    for &loop_id in loops.iter().rev() {
-        let mut members: OrderedSet<BlockId> = OrderedSet::new();
-        for member in &flow.loops.loops[loop_id.0].members {
-            match member {
-                Member::Loop(l) => {
-                    for block in ctx.loop_members[l].iter() {
-                        members.insert(block);
-                    }
-                }
-                Member::Node(b) => {
-                    members.insert(*b);
-                }
-            }
-        }
-        let mut uses: HashSet<ValueId> = HashSet::default();
-        for block in members.iter() {
-            for &operation in cx.block(block).operations() {
-                uses.extend(operand_values(cx, operation));
-            }
-            for &edge in cx.block(block).outgoing() {
-                uses.extend(
-                    cx.edge(edge)
-                        .operands()
-                        .iter()
-                        .map(|&o| value_of_operand(cx, o)),
-                );
-            }
-        }
-        ctx.loop_uses.insert(loop_id, uses);
-        // A register an instruction of the loop reads or writes as a fixed operand is as lost to
-        // a value living across it as one a call clobbers: the lookahead records both as
-        // clobbers of that value.
+    let root = flow.loops.root;
+    ctx.loop_members = loop_regions(&flow.loops);
+    // Each read position appears once per block, including reads on outgoing edges.
+    let mut block_clobbers = HashMap::default();
+    for (index, block) in ctx.loop_members[&root].iter().enumerate() {
         let mut clobbers = RegisterUnits::EMPTY;
-        for block in members.iter() {
-            for &operation in cx.block(block).operations() {
-                clobbers.insert(&operation_clobbers(cx, operation));
+        let mut record = |value| {
+            let sites = ctx.loop_read_positions.entry(value).or_default();
+            if sites.last() != Some(&index) {
+                sites.push(index);
             }
+        };
+        for &operation in cx.block(block).operations() {
+            clobbers.insert(&operation_clobbers(cx, operation));
+            for value in operand_values(cx, operation) {
+                record(value);
+            }
+        }
+        for &edge in cx.block(block).outgoing() {
+            for &operand in cx.edge(edge).operands() {
+                record(value_of_operand(cx, operand));
+            }
+        }
+        block_clobbers.insert(block, clobbers);
+    }
+
+    for loop_id in ctx.loop_members.keys() {
+        let members = &flow.loops.loops[loop_id.0].members;
+        let mut clobbers = RegisterUnits::EMPTY;
+        for member in members {
+            clobbers.insert(match member {
+                Member::Node(block) => &block_clobbers[block],
+                Member::Loop(child) => &ctx.loop_clobbers[child],
+            });
         }
         ctx.loop_clobbers.insert(loop_id, clobbers);
-        let depth = flow.loops.loops[loop_id.0].depth;
-        ctx.loop_members.insert(loop_id, members.clone());
-        if depth == 0 {
-            continue;
-        }
-        if let Some(pressure) = pressure {
-            // The highest of its blocks', those of nested loops included.
-            let peaks: Vec<i64> = (0..ctx.pressure_banks.len())
+        if loop_id != root
+            && let Some(pressure) = pressure
+        {
+            let peaks = (0..ctx.pressure_banks.len())
                 .map(|bank| {
                     members
                         .iter()
-                        .map(|b| pressure[&b][bank])
+                        .map(|member| match member {
+                            Member::Node(block) => pressure[block][bank],
+                            Member::Loop(child) => ctx.loop_pressure[child][bank],
+                        })
                         .max()
-                        .unwrap_or(0)
+                        .unwrap()
                 })
                 .collect();
             ctx.loop_pressure.insert(loop_id, peaks);
         }
     }
-    // Once the outer loops' uses are known too (`has_room`), and inner loops first: a value's
-    // first loop is the innermost one around it (`assign_results`).
-    for &loop_id in loops.iter().rev() {
-        let depth = flow.loops.loops[loop_id.0].depth;
-        if depth == 0 {
+    // All outer summaries are available to has_room. Record rematerializations
+    // innermost first, the order assign_results uses.
+    for loop_id in ctx.loop_members.keys() {
+        if loop_id == root {
             continue;
         }
         let header = flow.loops.header(loop_id);
@@ -1801,7 +1858,7 @@ fn has_room(cx: &Context, ctx: &RegAllocContext, value: ValueId, loop_id: LoopId
     let passing: Vec<ValueId> = ctx.liveness[&header]
         .live_in
         .iter()
-        .filter(|live| !ctx.loop_uses[&outermost].contains(live))
+        .filter(|live| !loop_reads(ctx, outermost, *live))
         .collect();
     ctx.pressure_banks
         .iter()
@@ -1912,7 +1969,7 @@ pub fn evict_register(
         let dormant = match (loop_id, flow) {
             (Some(l), Some(flow)) => {
                 flow.loops.loops[l.0].depth > 0
-                    && !ctx.loop_uses[&l].contains(&occupant)
+                    && !loop_reads(ctx, l, occupant)
                     && !ctx.demoted_arguments.contains(&occupant)
                     && !ctx.loop_members[&l].contains(&value_block(cx, occupant))
             }

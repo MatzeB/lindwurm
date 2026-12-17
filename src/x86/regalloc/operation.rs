@@ -1111,7 +1111,7 @@ fn stored_on(
     ctx: &RegAllocContext,
     edge: EdgeId,
     value: ValueId,
-    members: &crate::x86::regalloc::ordered::OrderedSet<crate::ir::BlockId>,
+    members: &LoopRegion,
     depth: usize,
 ) -> Option<bool> {
     let dest = cx.edge(edge).dest;

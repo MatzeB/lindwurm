@@ -1284,10 +1284,10 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
             continue;
         }
         // In loop tree order: the entry weight is summed and the restores are made in it.
-        let members: Vec<BlockId> = env.ctx.loop_members[&loop_id].iter().collect();
-        let member_set: HashSet<BlockId> = members.iter().copied().collect();
+        let member_set = env.ctx.loop_members[&loop_id].clone();
+        let members = member_set.blocks();
         let mut used: HashSet<ValueId> = HashSet::default();
-        for block in &members {
+        for block in members {
             used.extend(reads[block].iter().copied());
         }
         let entry_weight = py_sum(members.iter().flat_map(|&member| {
@@ -1299,7 +1299,7 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
                 .map(move |&edge| edge_weight(cx, ctx, edge))
         }));
         let mut register_blocks: HashMap<ValueId, Vec<BlockId>> = HashMap::default();
-        for &block in &members {
+        for &block in members {
             let entry = &env.ctx.entry_states[&block].register;
             let exit = &env.ctx.exit_states[&block].register;
             let exiting = exit.keys().filter(|value| !entry.contains_key(value));

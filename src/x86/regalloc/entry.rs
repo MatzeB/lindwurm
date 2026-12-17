@@ -1445,7 +1445,7 @@ fn place_loop_live_in(
     let loop_id = flow.loops.node_to_loop[&block];
     let assigned = state.assigned_units().union(&env.ctx.unallocatable_units);
     if is_rematerializable(env.cx, value)
-        && env.ctx.loop_uses[&loop_id].contains(&value)
+        && loop_reads(&env.ctx, loop_id, value)
         && !env.ctx.loop_members[&loop_id].contains(&value_block(env.cx, value))
         && !env
             .ctx
