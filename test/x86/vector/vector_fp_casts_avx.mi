@@ -71,7 +71,7 @@ func @unsigned4 {
 //     %28:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %27:x.eflags
 //     %29:x.gr64<sub_32bit> = x.MOVZX32rr8 %28:x.gr64<sub_8bit>
 //     %30:x.gr64<sub_32bit>, %31:x.eflags = x.AND32rr %24:x.gr64<sub_32bit>, %29:x.gr64<sub_32bit>
-//     %32:x.vr128 = x.VUNPCKHPDrr %20:x.vr128, %20:x.vr128
+//     %32:x.vr128 = x.VPSRLDQri [8] %20:x.vr128
 //     %33:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %32:x.vr128
 //     %34:x.eflags = x.CMP32ri [1325400065] %33:x.gr64<sub_32bit>
 //     %35:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %34:x.eflags

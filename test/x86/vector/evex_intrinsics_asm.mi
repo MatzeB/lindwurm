@@ -484,7 +484,7 @@ func @half_to_wide {
 // 	shrq	$16, %rdx
 // 	orq	%rdx, %rax
 // 	movaps	%xmm0, %xmm1
-// 	unpckhpd	%xmm0, %xmm1
+// 	psrldq	$8, %xmm1
 // 	movd	%xmm1, %ecx
 // 	movzwl	%cx, %ecx
 // 	orq	%rcx, %rax
@@ -545,7 +545,7 @@ func @bfloat_to_wide {
 // 	shrq	$16, %rdx
 // 	orq	%rdx, %rax
 // 	movaps	%xmm0, %xmm1
-// 	unpckhpd	%xmm0, %xmm1
+// 	psrldq	$8, %xmm1
 // 	movd	%xmm1, %ecx
 // 	movzwl	%cx, %ecx
 // 	orq	%rcx, %rax
