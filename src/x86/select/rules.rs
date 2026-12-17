@@ -101,6 +101,7 @@ impl Selector<'_> {
             GenericOp::InlineAsmCall => self.select_inline_asm_value(operation),
             GenericOp::InlineAsmCallBr => self.asm_goto_value(operation),
             GenericOp::Icmp => self.select_icmp(operation),
+            GenericOp::WideCompare => self.select_wide_compare(operation),
             GenericOp::BitTest => self.select_bit_test(operation),
             GenericOp::Fcmp => self.select_fcmp(operation),
             GenericOp::Fpext

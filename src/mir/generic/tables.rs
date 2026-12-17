@@ -94,6 +94,7 @@ pub enum GenericOp {
     UmulHigh,
     AddCarry,
     SubBorrow,
+    WideCompare,
     ZextInReg,
     SextInReg,
     Arbitrary,
@@ -103,7 +104,7 @@ pub enum GenericOp {
     AbnormalDispatch,
     FrameSetup,
 }
-pub const GENERIC_OP_COUNT: usize = 96;
+pub const GENERIC_OP_COUNT: usize = 97;
 
 /// Which record of `GenericProps` an opcode carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -170,6 +171,7 @@ pub enum PredicateSet {
     None,
     Integer,
     Floating,
+    WideCompare,
 }
 
 /// Per-opcode data beyond the registry entry: the side table indexed by `GenericOp`.
@@ -1253,6 +1255,17 @@ pub static GENERIC_INFO: [GenericInfo; GENERIC_OP_COUNT] = [
         control_flow: ControlFlow::None,
         allowed_flags: 0,
         predicates: PredicateSet::None,
+        state_slots: &[],
+        trailing_state: None,
+    },
+    GenericInfo {
+        op: GenericOp::WideCompare,
+        spelling: "wide_compare",
+        traits: &[],
+        props: PropsKind::Compare,
+        control_flow: ControlFlow::None,
+        allowed_flags: 0,
+        predicates: PredicateSet::WideCompare,
         state_slots: &[],
         trailing_state: None,
     },

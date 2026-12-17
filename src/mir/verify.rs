@@ -455,7 +455,7 @@ impl MIFunction {
                     }
                 }
                 match generic_op {
-                    GenericOp::Icmp | GenericOp::Fcmp
+                    GenericOp::Icmp | GenericOp::Fcmp | GenericOp::WideCompare
                         if !matches!(p.generic, GenericProps::Compare(_)) =>
                     {
                         report(

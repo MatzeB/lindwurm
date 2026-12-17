@@ -1519,6 +1519,12 @@ impl Selector<'_> {
             let test = matchers::defining_op(self.cx, value).expect("a bit test");
             return Ok((CondCode::BELOW, self.bit_test_flags(test, block)?));
         }
+        if matchers::matches(self.cx, value, &[GenericOp::WideCompare])
+            && let Some(compare) = matchers::defining_op(self.cx, value)
+            && self.flags_stay_in_block(compare)
+        {
+            return self.wide_compare_flags(compare, block);
+        }
         if matchers::matches(self.cx, value, &[GenericOp::Icmp]) {
             let icmp = matchers::defining_op(self.cx, value).expect("a comparison");
             return self.icmp_flags(icmp, false);

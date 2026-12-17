@@ -220,9 +220,25 @@ impl Selector<'_> {
             return Ok(selected);
         }
         let inputs = matchers::data_inputs(self.cx, link);
-        let (mut lhs, mut rhs, carry) = (inputs[0], inputs[1], inputs[2]);
+        let (lhs, rhs, carry) = (inputs[0], inputs[1], inputs[2]);
         let subtract = GenericOp::from_id(self.cx.opcode(link)) == Some(GenericOp::SubBorrow);
         let flags = self.carry_in(link, carry)?;
+        let block = self.parent(link);
+        let selected = self.emit_carry_link(block, lhs, rhs, subtract, flags)?;
+        self.carry_links.insert(link, selected);
+        let sum = self.cx.operation(link).results()[0];
+        self.map_value(sum, selected.0);
+        Ok(selected)
+    }
+
+    fn emit_carry_link(
+        &mut self,
+        block: crate::ir::BlockId,
+        mut lhs: ValueId,
+        mut rhs: ValueId,
+        subtract: bool,
+        flags: Option<ValueId>,
+    ) -> Result<(ValueId, ValueId)> {
         let (register, memory, immediate) = match (self.gpr_bits(lhs)?, subtract, flags.is_some()) {
             (32, false, false) => (ADD32rr, ADD32rm, ADD32ri),
             (32, false, true) => (ADC32rr, ADC32rm, ADC32ri),
@@ -248,7 +264,6 @@ impl Selector<'_> {
                 }
             }
         }
-        let block = self.parent(link);
         let opcode = if imm.is_some() {
             immediate
         } else if matched.is_none() {
@@ -279,11 +294,39 @@ impl Selector<'_> {
                 Selected::Value(built.state().expect("the memory form's state")),
             );
         }
-        let selected = (built.result("dst"), built.result("eflags"));
-        self.carry_links.insert(link, selected);
-        let sum = self.cx.operation(link).results()[0];
-        self.map_value(sum, selected.0);
-        Ok(selected)
+        Ok((built.result("dst"), built.result("eflags")))
+    }
+
+    /// Compare low limbs and propagate the borrow through each higher pair.
+    /// Readers in the block share the last flags, including signed SF against OF.
+    pub(super) fn wide_compare_flags(
+        &mut self,
+        compare: OperationId,
+        block: crate::ir::BlockId,
+    ) -> Result<(CondCode, ValueId)> {
+        if let Some(&shared) = self.shared_flags.get(&compare) {
+            return Ok(shared);
+        }
+        let GenericProps::Compare(props) = matchers::generic(self.cx, compare) else {
+            return Err("expected a wide comparison".into());
+        };
+        let condition =
+            super::rmw::predicate_condition(props.pred).ok_or("not an integer predicate")?;
+        let inputs = matchers::data_inputs(self.cx, compare);
+        let (left, right) = inputs.split_at(inputs.len() / 2);
+        let operands = self.match_flag_operands(left[0], right[0], 64, true, false)?;
+        let mut flags = self.emit_flag_operation(block, false, 64, operands)?;
+        for (&lhs, &rhs) in left[1..].iter().zip(&right[1..]) {
+            flags = self.emit_carry_link(block, lhs, rhs, true, Some(flags))?.1;
+        }
+        self.shared_flags.insert(compare, (condition, flags));
+        Ok((condition, flags))
+    }
+
+    pub(super) fn select_wide_compare(&mut self, compare: OperationId) -> Result<Selected> {
+        let block = self.parent(compare);
+        let (condition, flags) = self.wide_compare_flags(compare, block)?;
+        Ok(Selected::Value(self.setcc(block, flags, condition)?))
     }
 
     /// A result of a carry chain link: its sum or difference, or its carry out as 0 or 1, for a

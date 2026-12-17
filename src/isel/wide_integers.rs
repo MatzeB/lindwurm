@@ -1477,6 +1477,7 @@ fn compare<X>(
     operation: OperationId,
     lhs: ValueId,
     rhs: ValueId,
+    carry_operations: bool,
 ) -> R<ValueId> {
     let LlvmType::Integer(bits) = cx.value_type(lhs) else {
         return Err("an integer".into());
@@ -1524,6 +1525,28 @@ fn compare<X>(
         right = signed_top(cx, operation, right, rhs)?;
     }
     use Predicate::*;
+    if carry_operations {
+        // The last borrow tests < or >=. Reverse both operands for > and <=.
+        let (borrow, swap) = match pred {
+            Ult | Uge | Slt | Sge => (pred, false),
+            Ugt => (Ult, true),
+            Ule => (Uge, true),
+            Sgt => (Slt, true),
+            Sle => (Sge, true),
+            _ => return Err("expected an ordered integer comparison".into()),
+        };
+        if swap {
+            std::mem::swap(&mut left, &mut right);
+        }
+        left.extend(right);
+        return Ok(cx.build_value(
+            cx.block_of(operation),
+            GenericOp::WideCompare,
+            &I1,
+            &left,
+            crate::mir::generic::Compare::new(borrow),
+        ));
+    }
     let strict = match pred {
         Slt | Sle => Slt,
         Sgt | Sge => Sgt,
@@ -1885,7 +1908,7 @@ fn rewrite<X>(
             if accumulate_comparison(cx, operation, inputs[0], inputs[1], carry_operations)? {
                 return Ok(());
             }
-            compare(cx, operation, inputs[0], inputs[1])?
+            compare(cx, operation, inputs[0], inputs[1], carry_operations)?
         }
         Select => {
             let (c, yes, no) = (inputs[0], inputs[1], inputs[2]);

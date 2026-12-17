@@ -76,6 +76,8 @@ fn opcode_facts_match_the_python_definition() {
     assert_eq!(Add.info().allowed_flags, 3);
     assert_eq!(Fadd.info().allowed_flags, 8128);
     assert_eq!(Icmp.info().predicates, PredicateSet::Integer);
+    assert_eq!(WideCompare.info().props, PropsKind::Compare);
+    assert_eq!(WideCompare.info().predicates, PredicateSet::WideCompare);
     assert_eq!(Fcmp.info().predicates, PredicateSet::Floating);
     assert_eq!(Icmp.info().allowed_flags, 32);
     assert_eq!(Gep.info().props, PropsKind::Gep);

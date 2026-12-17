@@ -1049,6 +1049,15 @@
    "operands_results": []
   },
   {
+   "constant": "I_WideCompare",
+   "name": "wide_compare",
+   "namespace": "generic",
+   "traits": [],
+   "properties_type": "CompareProperties",
+   "control_flow": "NONE",
+   "operands_results": []
+  },
+  {
    "constant": "I_ZExtInReg",
    "name": "zext_in_reg",
    "namespace": "generic",
@@ -2764,6 +2773,12 @@
    "ULT",
    "UNE",
    "UNO"
+  ],
+  "I_WideCompare": [
+   "SGE",
+   "SLT",
+   "UGE",
+   "ULT"
   ]
  },
  "select_allowed_flags": 8128,
@@ -3344,7 +3359,7 @@
  ],
  "sources": {
   "isel/generic_ops.py": "b03b13b782e5f8defb3e36349cdc1f25016d1fc4374ddc3730c2f1e842e6b31e",
-  "isel/generic_ext_ops.py": "c5f5c9a5763de942b8eb492da9d1d0bd53b382cf3ee7fe72c059446b5350d117",
+  "isel/generic_ext_ops.py": "8a1831e7c5e46b0d63639778c0acbc352746a2ee29770f2b56df1878418b8855",
   "isel/generic_symbols.py": "510840530bc5b27632912e4f8ff179dd66ba6d71fdae48dd8e8f8d7ed433ef6c",
   "mir/arbitrary.py": "9f04acf5ef151a73a09113181741719934c8284de0ceb6b3bfd61060d7aff715",
   "mir/mistate.py": "81d8a7c897dfee6830e65b81f1eb06f4ad6ef18945b0ef9257f0a39405dfec68",

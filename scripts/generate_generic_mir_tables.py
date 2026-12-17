@@ -282,6 +282,7 @@ def rust_tables(document: dict) -> str:
         "    None,",
         "    Integer,",
         "    Floating,",
+        "    WideCompare,",
         "}",
         "",
         "/// Per-opcode data beyond the registry entry: the side table indexed by `GenericOp`.",
@@ -326,7 +327,11 @@ def rust_tables(document: dict) -> str:
     ]
     for op in operations:
         traits = ", ".join(f"GenericTrait::{TRAITS[t]}" for t in op["traits"])
-        predicates = {"I_ICmp": "Integer", "I_FCmp": "Floating"}.get(op["constant"], "None")
+        predicates = {
+            "I_ICmp": "Integer",
+            "I_FCmp": "Floating",
+            "I_WideCompare": "WideCompare",
+        }.get(op["constant"], "None")
         slots = ", ".join(
             f"({'true' if 'result_index' in spec else 'false'}, {spec.get('result_index', spec.get('operand_index'))})"
             for spec in op["operands_results"]
