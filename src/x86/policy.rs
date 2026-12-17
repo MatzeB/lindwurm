@@ -472,6 +472,27 @@ pub const LOOP_LATENCY_ORDER_CPUS: &[&str] = &["znver5"];
 /// masked store. LLVM uses the memory form for every CPU.
 pub const COMPRESS_THROUGH_REGISTER_CPUS: &[&str] = &["znver4"];
 
+/// These target features request mitigations the backend cannot generate.
+/// Check the resolved features in Python's order, including implied ones.
+const UNSUPPORTED_FEATURES: &[(&str, super::features::Feature)] = {
+    use super::features::*;
+    &[
+        ("retpoline", FeatureRetpoline),
+        ("retpoline-indirect-calls", FeatureRetpolineIndirectCalls),
+        (
+            "retpoline-indirect-branches",
+            FeatureRetpolineIndirectBranches,
+        ),
+        ("retpoline-external-thunk", FeatureRetpolineExternalThunk),
+        ("lvi-cfi", FeatureLVIControlFlowIntegrity),
+        ("lvi-load-hardening", FeatureLVILoadHardening),
+        ("seses", FeatureSpeculativeExecutionSideEffectSuppression),
+        ("harden-sls-ijmp", FeatureHardenSlsIJmp),
+        ("harden-sls-ret", FeatureHardenSlsRet),
+        ("tagged-globals", FeatureTaggedGlobals),
+    ]
+};
+
 impl X86Policy {
     /// The policy of a function with these attributes (`MIFunction::attributes`).
     pub fn from_attributes(attributes: Option<&str>) -> Result<Self, String> {
@@ -582,6 +603,11 @@ impl X86Policy {
             (function_alignment, loop_alignment, small_loop_alignment)
         };
         let features = subtarget_features(&target_cpu, &tune_cpu, &feature_string)?;
+        for &(name, feature) in UNSUPPORTED_FEATURES {
+            if features.contains(feature) {
+                return Err(format!("unsupported hardening: target feature '+{name}'"));
+            }
+        }
         let features_fast_imm16 = features.contains(super::gen_tables::features::TuningFastImm16);
         let use_inc_dec =
             optsize || !features.contains(super::gen_tables::features::TuningSlowIncDec);
@@ -1290,9 +1316,10 @@ impl X86Policy {
     /// [`Self::from_attributes`] of `function`, whose name the refusal of a value says.
     fn from_function_attributes(function: &crate::mir::MIFunction) -> Result<Self, String> {
         Self::from_attributes(function.attributes.as_deref()).map_err(|error| {
-            if ["warn-stack-size", "probe-stack", "stack-probe-size"]
-                .iter()
-                .any(|name| error.contains(&format!("\"{name}\"=")))
+            if error.starts_with("unsupported hardening:")
+                || ["warn-stack-size", "probe-stack", "stack-probe-size"]
+                    .iter()
+                    .any(|name| error.contains(&format!("\"{name}\"=")))
             {
                 format!("@{}: {error}", function.name.escaped())
             } else {
@@ -1324,6 +1351,14 @@ impl X86Policy {
         ACTIVE_OVERRIDES.with(|active| active.borrow().apply(&mut policy));
         if let Some(data) = data {
             let flag = |key: &[u8]| module_flag(data, key).is_some_and(|value| value != 0);
+            // The cf-protection flags remain inert. The object does not
+            // advertise IBT or SHSTK to the linker.
+            if flag(b"kcfi") {
+                return Err(format!(
+                    "@{}: unsupported hardening: module flag 'kcfi'",
+                    functions[index].name.escaped()
+                ));
+            }
             policy.shared_library = flag(b"PIC Level") && !flag(b"PIE Level");
             policy.rtlib_use_got = flag(b"RtLibUseGOT");
         }
@@ -1440,6 +1475,61 @@ mod tests {
     fn policy(attributes: &str) -> Result<X86Policy, String> {
         checked("#0", &format!("attributes #0 = {{ {attributes} }}\n"))?;
         X86Policy::from_attributes(Some(attributes))
+    }
+
+    fn hardening_policy(attributes: &str, flags: &str) -> Result<X86Policy, String> {
+        use crate::mir::{MIFunction, MIRTarget, Module, new_context};
+        let mut module = Module::new(MIRTarget {
+            triple: "x86_64-unknown-linux-gnu".into(),
+            data_layout: String::new(),
+        });
+        let mut cx = new_context();
+        let mut function = MIFunction::new(&mut cx, "f");
+        function.attributes = Some(attributes.into());
+        module.push_function(cx, function);
+        module.set_data(crate::llvm_parse::parse_module(flags).unwrap());
+        X86Policy::for_function(&module, 0)
+    }
+
+    #[test]
+    fn hardening_features_are_refused() {
+        for &(name, _) in UNSUPPORTED_FEATURES {
+            let features =
+                |sign| hardening_policy(&format!(r#""target-features"="{sign}{name}""#), "");
+            assert!(
+                features('+')
+                    .unwrap_err()
+                    .starts_with("@f: unsupported hardening: target feature")
+            );
+            features('-').unwrap();
+        }
+    }
+
+    fn flag_policy(name: &str, value: u32) -> Result<X86Policy, String> {
+        hardening_policy(
+            "",
+            &format!("!llvm.module.flags = !{{!0}}\n!0 = !{{i32 8, !\"{name}\", i32 {value}}}\n"),
+        )
+    }
+
+    #[test]
+    fn hardening_module_flags_are_refused() {
+        assert_eq!(
+            flag_policy("kcfi", 1).unwrap_err(),
+            "@f: unsupported hardening: module flag 'kcfi'"
+        );
+        flag_policy("kcfi", 0).unwrap();
+    }
+
+    #[test]
+    fn control_flow_protection_is_ignored() {
+        let plain = hardening_policy("", "").unwrap();
+        for flag in ["cf-protection-branch", "cf-protection-return"] {
+            assert_eq!(
+                format!("{:?}", flag_policy(flag, 1).unwrap()),
+                format!("{plain:?}")
+            );
+        }
     }
 
     /// Python's `test_no_effect_attribute_does_not_change_policy`.

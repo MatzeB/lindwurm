@@ -278,3 +278,29 @@ fn a_frame_above_the_limit_warns() {
     );
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn unsupported_hardening_fails_before_emitting() {
+    let directory = elsewhere("hardening");
+    let tail = std::fs::read_to_string(input().with_file_name("../calls/tail_target.ll")).unwrap();
+    let text = tail.replace(") {\n", ") \"target-features\"=\"+retpoline\" {\n");
+    std::fs::write(directory.join("retpoline.ll"), text).unwrap();
+    let result = backend(
+        &directory,
+        &[
+            "-mcmodel=small",
+            "-mrelocation-model=pic",
+            "-S",
+            "retpoline.ll",
+            "-o",
+            "retpoline.s",
+        ],
+    );
+    assert_eq!(result.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8(result.stderr).unwrap(),
+        "llpc_backend: @kept: unsupported hardening: target feature '+retpoline'\n"
+    );
+    assert!(!directory.join("retpoline.s").exists());
+    std::fs::remove_dir_all(directory).unwrap();
+}
