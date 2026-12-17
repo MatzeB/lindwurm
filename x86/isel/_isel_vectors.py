@@ -392,6 +392,7 @@ def _extract(ctx: X86ISel, instruction: Operation) -> Value | Forward:
     typ = g.value_type(source)
     assert isinstance(typ, VectorType)
     index = _index(instruction)
+    bits = _read_as_bits(instruction.results[0])
     block = isel_parent(ctx, instruction)
     if vector_bits(typ) == 512:
         # From the 128 bits that hold the lane (vextracti32x4).
@@ -407,6 +408,7 @@ def _extract(ctx: X86ISel, instruction: Operation) -> Value | Forward:
                 quarter,
                 VectorType(typ.element_type, lanes),
                 None if index is None else index % lanes,
+                bits=bits,
             )
         finally:
             ctx.ymm, ctx.zmm = outer
@@ -419,16 +421,28 @@ def _extract(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         ctx.ymm = False
         try:
             return _extract_lane(
-                ctx, block, half, _half(typ), None if index is None else index % lanes
+                ctx,
+                block,
+                half,
+                _half(typ),
+                None if index is None else index % lanes,
+                bits=bits,
             )
         finally:
             ctx.ymm = outer
-    return _extract_lane(ctx, block, source, typ, index)
+    return _extract_lane(ctx, block, source, typ, index, bits=bits)
 
 
 def _extract_lane(
-    ctx: X86ISel, block: Block, source: Value, typ: VectorType, index: int | None
+    ctx: X86ISel,
+    block: Block,
+    source: Value,
+    typ: VectorType,
+    index: int | None,
+    *,
+    bits: bool = False,
 ) -> Value | Forward:
+    """Lane `index`; `bits` if its readers are integer operations."""
     width = element_bits(typ)
     floating = typ.element_type in (*HALF_TYPES, typ_float, typ_double)
     if index and not floating:
@@ -454,7 +468,9 @@ def _extract_lane(
     value = (
         _bits(ctx, 0)
         if index is None
-        else _shift_down(ctx, block, source, index * width // 8, floating=floating)
+        else _shift_down(
+            ctx, block, source, index * width // 8, floating=floating and not bits
+        )
     )
     if floating:
         return value if g.is_selected(value, ctx.function) else Forward(value)
@@ -1215,7 +1231,8 @@ def _shuffle(ctx: X86ISel, instruction: Operation) -> Value | Forward:
                 block,
                 source,
                 first * width // 8,
-                floating=typ.element_type in (typ_float, typ_double),
+                floating=typ.element_type in (typ_float, typ_double)
+                and not _read_as_bits(instruction.results[0]),
             )
             return moved if g.is_selected(moved, ctx.function) else Forward(moved)
     half = len(mask) // 2
@@ -1544,12 +1561,31 @@ def _part(ctx: X86ISel, block: Block, value: Value, bits: int, part: int) -> Val
     return value
 
 
+def _read_as_bits(value: Value) -> bool:
+    """Whether every reader of a float or a vector of floats takes its bits
+    as integers."""
+    return bool(value.uses) and all(
+        isinstance(use, OpOperand)
+        and use.owner.name is generic_ops.I_BitCast
+        and _integer_lanes(use.owner.results[0])
+        for use in value.uses
+    )
+
+
+def _integer_lanes(value: Value) -> bool:
+    typ = g.value_type(value)
+    return isinstance(
+        typ.element_type if isinstance(typ, VectorType) else typ, IntegerType
+    )
+
+
 def _shift_down(
     ctx: X86ISel, block: Block, value: Value, count: int, *, floating: bool
 ) -> Value:
     """`value` moved down by `count` bytes, with unspecified bits above.
     Floating-point readers get the upper half from `unpckhpd`, in their own
-    domain and a byte shorter than the shift."""
+    domain and a byte shorter than the shift; a value only read as integers
+    (`_read_as_bits()`) stays with the shift."""
     if floating and count == 8:
         return _binary(ctx, block, ins.I_UNPCKHPDrr, value, value)
     return _shift(ctx, block, value, count)

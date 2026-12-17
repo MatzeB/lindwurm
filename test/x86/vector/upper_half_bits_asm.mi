@@ -1,0 +1,102 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Upper halves of float vectors: read by float operations they come down with
+// unpckhpd, read as integers with a shift, each in the domain of the reader
+// (`_shift_down()` in x86/isel/_isel_vectors.py).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @lane_bits(<2 x double>, <2 x double>) #0
+declare <4 x i32> @upper_bits(<4 x float>, <4 x i32>) #0
+declare <2 x i32> @upper_bits_narrow(<4 x float>, <2 x i32>) #0
+declare double @lane_value(<2 x double>, <2 x double>) #0
+attributes #0 = { "target-cpu"="haswell" "tune-cpu"="znver4" }
+}
+g = import generic
+func @lane_bits {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %x:llvm<<2 x double>>, %y:llvm<<2 x double>>):
+    %s:llvm<<2 x double>> = g.fadd %x, %y
+    %1:llvm<i32> = g.iconst [1]
+    %e:llvm<double> = g.extract_element %s, %1
+    %b:llvm<i64> = g.bitcast %e
+    g.return
+    > ^exit %0, %b
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// lane_bits:
+// 	.cfi_startproc
+// 	vaddpd	%xmm1, %xmm0, %xmm0
+// 	vpsrldq	$8, %xmm0, %xmm0
+// 	vmovq	%xmm0, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @upper_bits {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %x:llvm<<4 x float>>, %y:llvm<<4 x i32>>):
+    %1:llvm<<4 x float>> = g.poison
+    %2:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 2, i32 3>"]
+    %s:llvm<<2 x float>> = g.shuffle_vector %x, %1, %2
+    %b:llvm<<2 x i32>> = g.bitcast %s
+    %3:llvm<<2 x i32>> = g.poison
+    %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 0, i32 1>"]
+    %w:llvm<<4 x i32>> = g.shuffle_vector %b, %3, %4
+    %a:llvm<<4 x i32>> = g.add %w, %y
+    g.return
+    > ^exit %0, %a
+  ^exit(%5:state, %6:llvm<<4 x i32>>):
+}
+// ```output
+// upper_bits:
+// 	.cfi_startproc
+// 	vpsrldq	$8, %xmm0, %xmm0
+// 	vmovddup	%xmm0, %xmm0
+// 	vpaddd	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @upper_bits_narrow {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %x:llvm<<4 x float>>, %y:llvm<<2 x i32>>):
+    %1:llvm<<4 x float>> = g.poison
+    %2:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 2, i32 3>"]
+    %s:llvm<<2 x float>> = g.shuffle_vector %x, %1, %2
+    %b:llvm<<2 x i32>> = g.bitcast %s
+    %a:llvm<<2 x i32>> = g.add %b, %y
+    g.return
+    > ^exit %0, %a
+  ^exit(%3:state, %4:llvm<<2 x i32>>):
+}
+// ```output
+// upper_bits_narrow:
+// 	.cfi_startproc
+// 	vpsrldq	$8, %xmm0, %xmm0
+// 	vpaddd	%xmm1, %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @lane_value {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %x:llvm<<2 x double>>, %y:llvm<<2 x double>>):
+    %s:llvm<<2 x double>> = g.fadd %x, %y
+    %1:llvm<i32> = g.iconst [1]
+    %e:llvm<double> = g.extract_element %s, %1
+    %2:llvm<double> = g.fconst [0x1.8p+1]
+    %r:llvm<double> = g.fmul %e, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// lane_value:
+// 	.cfi_startproc
+// 	vaddpd	%xmm1, %xmm0, %xmm0
+// 	vunpckhpd	%xmm0, %xmm0, %xmm0
+// 	vmulsd	.Lconst.lane_value.f64.4008000000000000(%rip), %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.lane_value.f64.4008000000000000:
+// 	.quad	4613937818241073152
+// ```
