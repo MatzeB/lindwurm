@@ -851,8 +851,8 @@ pub mod branch_probability {
         LBH_NONTAKEN_WEIGHT, LBH_TAKEN_WEIGHT, WEIGHT_DEFAULT, WEIGHT_LOWEST_NON_ZERO,
         WEIGHT_NORETURN, WEIGHT_UNWIND,
     };
-    use crate::graph::loops::{LoopId, LoopInfo};
-    use crate::hash::{HashMap, HashSet};
+    use crate::graph::loops::{LoopId, LoopInfo, LoopRegions, loop_regions};
+    use crate::hash::HashMap;
     use crate::ir::BlockId;
 
     const TRIP_COUNT: u64 = LBH_TAKEN_WEIGHT / LBH_NONTAKEN_WEIGHT;
@@ -939,6 +939,16 @@ pub mod branch_probability {
         block: BlockId,
         forward: &HashMap<BlockId, BlockId>,
     ) -> bool {
+        zero_back_edge_in(context, loops, block, forward, &mut None)
+    }
+
+    fn zero_back_edge_in(
+        context: &Context,
+        loops: &LoopInfo<BlockId>,
+        block: BlockId,
+        forward: &HashMap<BlockId, BlockId>,
+        regions: &mut Option<LoopRegions<BlockId>>,
+    ) -> bool {
         let Some(numerators) = super::successor_probabilities(context, block) else {
             return false;
         };
@@ -946,17 +956,18 @@ pub mod branch_probability {
         if numerators.len() != outs.len() || numerators.iter().all(|&n| n == 0) {
             return false;
         }
-        let mut headers: HashSet<BlockId> = HashSet::default();
-        let mut current = loops.node_to_loop.get(&block).copied();
-        while let Some(id) = current
-            && loops.loops[id.0].depth > 0
-        {
-            headers.insert(loops.header(id));
-            current = loops.loops[id.0].parent;
-        }
         numerators.iter().zip(outs).any(|(&numerator, &edge)| {
+            if numerator != 0 {
+                return false;
+            }
             let dest = context.edge(edge).dest;
-            numerator == 0 && headers.contains(forward.get(&dest).unwrap_or(&dest))
+            let target = *forward.get(&dest).unwrap_or(&dest);
+            let Some(id) = loops.node_to_loop.get(&target) else {
+                return false;
+            };
+            loops.loops[id.0].depth > 0
+                && loops.header(*id) == target
+                && regions.get_or_insert_with(|| loop_regions(loops))[id].contains(&block)
         })
     }
 
@@ -973,8 +984,9 @@ pub mod branch_probability {
         loops: &LoopInfo<BlockId>,
         forward: &HashMap<BlockId, BlockId>,
     ) {
+        let mut regions = None;
         for &block in &loops.order {
-            if !zero_back_edge(context, loops, block, forward) {
+            if !zero_back_edge_in(context, loops, block, forward, &mut regions) {
                 continue;
             }
             let exit = function.exit(context).expect("an exit block");
