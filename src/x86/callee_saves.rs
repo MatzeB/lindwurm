@@ -116,15 +116,20 @@ pub fn overlaps(cx: &Context, value: ValueId, register: Register) -> bool {
         .is_some_and(|assigned| assigned.units().intersects(&register.units()))
 }
 
-/// The values each copy-like value takes its bits from: a copy its source, a block argument what
-/// each incoming edge feeds it, a reload whatever is stored to its slot. None stands for an edge
-/// lacking the operand. In the order Python's dict has them.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum CopyNode {
+    Value(ValueId),
+    Slot(usize),
+}
+
+/// Each reload depends on one slot, which in turn depends on all its stores.
+/// A missing edge operand is represented by None.
 fn value_inputs(
     cx: &Context,
     function: &MIFunction,
     slots: &OrderedMap<usize, SpillSlot>,
-) -> OrderedMap<ValueId, Vec<Option<ValueId>>> {
-    let mut inputs: OrderedMap<ValueId, Vec<Option<ValueId>>> = OrderedMap::new();
+) -> OrderedMap<CopyNode, Vec<Option<CopyNode>>> {
+    let mut inputs: OrderedMap<CopyNode, Vec<Option<CopyNode>>> = OrderedMap::new();
     let entry = function.entry(cx).expect("an entry block");
     for &block in function.blocks(cx) {
         if block != entry {
@@ -138,10 +143,10 @@ fn value_inputs(
                             cx.edge(edge)
                                 .operands()
                                 .get(number)
-                                .map(|&o| value_of_operand(cx, o))
+                                .map(|&o| CopyNode::Value(value_of_operand(cx, o)))
                         })
                         .collect();
-                    inputs.insert(argument, sources);
+                    inputs.insert(CopyNode::Value(argument), sources);
                 }
             }
         }
@@ -150,20 +155,25 @@ fn value_inputs(
                 && whole_register(cx, cx.operation(operation).results()[0])
             {
                 inputs.insert(
-                    cx.operation(operation).results()[0],
-                    vec![Some(operand_value(cx, operation, 0))],
+                    CopyNode::Value(cx.operation(operation).results()[0]),
+                    vec![Some(CopyNode::Value(operand_value(cx, operation, 0)))],
                 );
             }
         }
     }
-    for (_, slot) in slots.iter() {
-        let sources: Vec<Option<ValueId>> = slot
+    for (&index, slot) in slots.iter() {
+        if slot.loads.is_empty() {
+            continue;
+        }
+        let node = CopyNode::Slot(index);
+        let sources = slot
             .stores
             .iter()
-            .map(|&store| Some(stored_value(cx, store)))
+            .map(|&store| Some(CopyNode::Value(stored_value(cx, store))))
             .collect();
+        inputs.insert(node, sources);
         for &load in &slot.loads {
-            inputs.insert(reloaded_value(cx, load), sources.clone());
+            inputs.insert(CopyNode::Value(reloaded_value(cx, load)), vec![Some(node)]);
         }
     }
     inputs
@@ -200,7 +210,7 @@ pub fn incoming_values(
     slots: &OrderedMap<usize, SpillSlot>,
 ) -> Vec<(Register, HashSet<ValueId>)> {
     let inputs = value_inputs(cx, function, slots);
-    let mut users: HashMap<ValueId, Vec<ValueId>> = HashMap::default();
+    let mut users: HashMap<CopyNode, Vec<CopyNode>> = HashMap::default();
     for (&value, sources) in inputs.iter() {
         for source in sources.iter().flatten() {
             users.entry(*source).or_default().push(value);
@@ -217,9 +227,9 @@ pub fn incoming_values(
             continue;
         }
         // Every copy-like value starts in, whichever register it is in.
-        let mut members: HashSet<ValueId> = inputs.keys().collect();
-        members.insert(argument);
-        let mut worklist: Vec<ValueId> = inputs
+        let mut members: HashSet<CopyNode> = inputs.keys().collect();
+        members.insert(CopyNode::Value(argument));
+        let mut worklist: Vec<CopyNode> = inputs
             .iter()
             .filter(|(_, sources)| {
                 sources.is_empty()
@@ -237,6 +247,13 @@ pub fn incoming_values(
                 worklist.extend(dependents.iter().copied());
             }
         }
+        let members = members
+            .into_iter()
+            .filter_map(|node| match node {
+                CopyNode::Value(value) => Some(value),
+                CopyNode::Slot(_) => None,
+            })
+            .collect();
         match result.iter_mut().find(|(r, _)| *r == register) {
             Some(entry) => entry.1 = members,
             None => result.push((register, members)),
