@@ -10,6 +10,7 @@ context and so one block-name allocator.
 from __future__ import annotations
 
 from isel.masked_memory import masked_memory_rules
+from isel.math_intrinsics import math_intrinsic_rules
 from isel.memcmp import memcmp_rules
 from isel.partial_libcalls import partial_libcall_rule
 from isel.quad import lower_fp128
@@ -40,9 +41,15 @@ from x86.policy import X86Policy
 
 
 def x86_rewrite_libcalls(function: MIFunction, policy: X86Policy) -> bool:
-    """Rewrite `fp128` arithmetic into libcalls (isel/quad.py), scalar
-    libcalls, then memcmp, before duplicating tail returns."""
-    changed = lower_fp128(function)
+    """Rewrite the math intrinsics that change while their types are whole
+    (isel/math_intrinsics.py), `fp128` arithmetic into libcalls
+    (isel/quad.py), scalar libcalls, then memcmp, before duplicating tail
+    returns."""
+    changed = _rewrite_families(
+        function,
+        rewrites_of(*math_intrinsic_rules(for_size=not policy.long_powi_products)),
+    )
+    changed = lower_fp128(function) or changed
     return (
         _rewrite_families(
             function,

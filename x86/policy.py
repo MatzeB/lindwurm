@@ -131,6 +131,9 @@ class X86Policy:
     # Expand constant-size memcmp/bcmp calls (isel/memcmp.py); off with
     # `minsize`, as LLVM's ExpandMemCmp.
     expand_memcmp: bool = True
+    # Multiply out `llvm.powi` of every constant exponent; else of those that
+    # take a few products only, as with `optsize`, and call for the others.
+    long_powi_products: bool = True
     # Compare 16-bit values with an immediate beyond a byte as extended 32-bit
     # ones, avoiding the length-changing prefix of the 16-bit immediate; off
     # with `minsize` or where 16-bit immediates are fast, as LLVM's EmitCmp.
@@ -1111,6 +1114,7 @@ def policy_from_attributes(
         memory_inline_max_stores=4 if optimize_for_size else 8,
         memset_inline_max_stores=8 if optimize_for_size else 16,
         expand_memcmp=not minimum_size,
+        long_powi_products=not optimize_for_size,
         promote_imm16_compares=not minimum_size
         and X86Feature.TuningFastImm16 not in features,
         select_diamonds=not optimize_for_size,

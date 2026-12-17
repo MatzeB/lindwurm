@@ -1,0 +1,270 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @llvm.powi.f64.i32(double, i32)
+declare <4 x double> @llvm.powi.v4f64.i32(<4 x double>, i32)
+declare float @llvm.ldexp.f32.i32(float, i32)
+declare double @llvm.atan2.f64(double, double)
+declare <2 x double> @llvm.tanh.v2f64(<2 x double>)
+declare { double, double } @llvm.sincos.f64(double)
+declare double @llvm.canonicalize.f64(double)
+declare double @llvm.arithmetic.fence.f64(double)
+declare x86_fp80 @llvm.maxnum.f80(x86_fp80, x86_fp80)
+declare fp128 @llvm.ldexp.f128.i32(fp128, i32)
+declare double @powi_variable(double, i16) #0
+declare double @powi_minus_six(double) #0
+declare <4 x double> @powi_vector(<4 x double>) #0
+declare double @powi_short_optsize(double) #1
+declare double @powi_long_optsize(double) #1
+declare float @ldexp_float(float, i32) #0
+declare double @atan2_twice(double, double, ptr) #0
+declare <2 x double> @tanh_lanes(<2 x double>) #0
+declare double @sincos_sum(double) #0
+declare double @canonical(double) #0
+declare double @fenced(double, double) #0
+declare x86_fp80 @maxnum_fp80(x86_fp80, x86_fp80) #0
+declare fp128 @ldexp_fp128(fp128, i32) #0
+attributes #0 = { nounwind "target-cpu"="haswell" "tune-cpu"="znver4" }
+attributes #1 = { nounwind optsize "target-cpu"="haswell" "tune-cpu"="znver4" }
+}
+g = import generic
+func @powi_variable {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %x:llvm<double>, %n:llvm<i16>):
+    %1:state = g.arbitrary_state
+    %exponent:llvm<i32> = g.sext %n
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.powi.f64.i32", function_type=llvm<"double (double, i32)">, tail_kind=$g.tail_call.tail] %x, %exponent, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// powi_variable:
+// 	movswl	%di, %edi
+// 	jmp	__powidf2@PLT
+// ```
+func @powi_minus_six {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %x:llvm<double>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [-6]
+    %r:llvm<double>, %3:state = g.builtin_call [callee_name="llvm.powi.f64.i32", function_type=llvm<"double (double, i32)">] %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<double>):
+}
+// ```output
+// powi_minus_six:
+// 	vmulsd	%xmm0, %xmm0, %xmm0
+// 	vmulsd	%xmm0, %xmm0, %xmm1
+// 	vmulsd	%xmm1, %xmm0, %xmm0
+// 	vmovsd	.Lconst.powi_minus_six.f64.3ff0000000000000(%rip), %xmm1
+// 	vdivsd	%xmm0, %xmm1, %xmm0
+// 	retq
+// .section	.rodata
+// .Lconst.powi_minus_six.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// ```
+func @powi_vector {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %x:llvm<<4 x double>>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [5]
+    %r:llvm<<4 x double>>, %3:state = g.builtin_call [callee_name="llvm.powi.v4f64.i32", function_type=llvm<"<4 x double> (<4 x double>, i32)">] %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<<4 x double>>):
+}
+// ```output
+// powi_vector:
+// 	vmulpd	%ymm0, %ymm0, %ymm1
+// 	vmulpd	%ymm1, %ymm1, %ymm1
+// 	vmulpd	%ymm1, %ymm0, %ymm0
+// 	retq
+// ```
+func @powi_short_optsize {
+  attributes nounwind optsize "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %x:llvm<double>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [7]
+    %r:llvm<double>, %3:state = g.builtin_call [callee_name="llvm.powi.f64.i32", function_type=llvm<"double (double, i32)">] %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<double>):
+}
+// ```output
+// powi_short_optsize:
+// 	vmulsd	%xmm0, %xmm0, %xmm1
+// 	vmulsd	%xmm1, %xmm0, %xmm0
+// 	vmulsd	%xmm1, %xmm1, %xmm1
+// 	vmulsd	%xmm1, %xmm0, %xmm0
+// 	retq
+// ```
+func @powi_long_optsize {
+  attributes nounwind optsize "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %x:llvm<double>):
+    %1:state = g.arbitrary_state
+    %2:llvm<i32> = g.iconst [255]
+    %r:llvm<double>, %3:state = g.builtin_call [callee_name="llvm.powi.f64.i32", function_type=llvm<"double (double, i32)">] %x, %2, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<double>):
+}
+// ```output
+// powi_long_optsize:
+// 	movl	$255, %edi
+// 	jmp	__powidf2@PLT
+// ```
+func @ldexp_float {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %x:llvm<float>, %n:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.ldexp.f32.i32", function_type=llvm<"float (float, i32)">, tail_kind=$g.tail_call.tail] %x, %n, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// ldexp_float:
+// 	jmp	ldexpf@PLT
+// ```
+func @atan2_twice {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %y:llvm<double>, %x:llvm<double>, %p:llvm<ptr>):
+    %1:state = g.store %x, %p, %0
+    %2:state = g.arbitrary_state
+    %a:llvm<double>, %3:state = g.builtin_call [callee_name="llvm.atan2.f64", function_type=llvm<"double (double, double)">] %y, %x, %2
+    %b:llvm<double>, %4:state = g.builtin_call [callee_name="llvm.atan2.f64", function_type=llvm<"double (double, double)">] %y, %x, %2
+    %r:llvm<double> = g.fadd %a, %b
+    g.return
+    > ^exit %1, %r
+  ^exit(%5:state, %6:llvm<double>):
+}
+// ```output
+// atan2_twice:
+// 	pushq	%rax
+// 	vmovsd	%xmm1, (%rdi)
+// 	callq	atan2@PLT
+// 	vaddsd	%xmm0, %xmm0, %xmm0
+// 	popq	%rax
+// 	retq
+// ```
+func @tanh_lanes {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %x:llvm<<2 x double>>):
+    %1:state = g.arbitrary_state
+    %r:llvm<<2 x double>>, %2:state = g.builtin_call [callee_name="llvm.tanh.v2f64", function_type=llvm<"<2 x double> (<2 x double>)">] %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<2 x double>>):
+}
+// ```output
+// tanh_lanes:
+// 	subq	$24, %rsp
+// 	vmovups	%xmm0, (%rsp)
+// 	callq	tanh@PLT
+// 	vmovups	(%rsp), %xmm1
+// 	vmovups	%xmm0, (%rsp)
+// 	vpsrldq	$8, %xmm1, %xmm0
+// 	callq	tanh@PLT
+// 	vmovups	(%rsp), %xmm1
+// 	vshufpd	$0, %xmm0, %xmm1, %xmm0
+// 	addq	$24, %rsp
+// 	retq
+// ```
+func @sincos_sum {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %x:llvm<double>):
+    %1:state = g.arbitrary_state
+    %pair:llvm<{ double, double }>, %2:state = g.builtin_call [callee_name="llvm.sincos.f64", function_type=llvm<"{ double, double } (double)">] %x, %1
+    %s:llvm<double> = g.extract_value [indices=(0)] %pair
+    %c:llvm<double> = g.extract_value [indices=(1)] %pair
+    %r:llvm<double> = g.fadd %s, %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// sincos_sum:
+// 	subq	$24, %rsp
+// 	movq	%rsp, %rdi
+// 	leaq	8(%rsp), %rsi
+// 	callq	sincos@PLT
+// 	vmovsd	(%rsp), %xmm0
+// 	vmovsd	8(%rsp), %xmm1
+// 	vaddsd	%xmm1, %xmm0, %xmm0
+// 	addq	$24, %rsp
+// 	retq
+// ```
+func @canonical {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %x:llvm<double>):
+    %1:state = g.arbitrary_state
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.canonicalize.f64", function_type=llvm<"double (double)">] %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// canonical:
+// 	vmulsd	.Lconst.canonical.f64.3ff0000000000000(%rip), %xmm0, %xmm0
+// 	retq
+// .section	.rodata
+// .Lconst.canonical.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// ```
+func @fenced {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %x:llvm<double>, %y:llvm<double>):
+    %1:state = g.arbitrary_state
+    %sum:llvm<double> = g.fadd [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %x, %y
+    %kept:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.arithmetic.fence.f64", flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn"), function_type=llvm<"double (double)">] %sum, %1
+    %r:llvm<double> = g.fsub [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %kept, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// fenced:
+// 	vaddsd	%xmm1, %xmm0, %xmm0
+// 	vsubsd	%xmm1, %xmm0, %xmm0
+// 	retq
+// ```
+func @maxnum_fp80 {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %x:llvm<x86_fp80>, %y:llvm<x86_fp80>):
+    %1:state = g.arbitrary_state
+    %r:llvm<x86_fp80>, %2:state = g.builtin_call [callee_name="llvm.maxnum.f80", function_type=llvm<"x86_fp80 (x86_fp80, x86_fp80)">] %x, %y, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<x86_fp80>):
+}
+// ```output
+// maxnum_fp80:
+// 	subq	$88, %rsp
+// 	fldt	96(%rsp)
+// 	fstpt	(%rsp)
+// 	fldt	112(%rsp)
+// 	fstpt	16(%rsp)
+// 	callq	fmaxl@PLT
+// 	fstpt	32(%rsp)
+// 	movups	32(%rsp), %xmm0
+// 	movups	%xmm0, 32(%rsp)
+// 	fldt	32(%rsp)
+// 	addq	$88, %rsp
+// 	retq
+// ```
+func @ldexp_fp128 {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %x:llvm<fp128>, %n:llvm<i32>):
+    %1:state = g.arbitrary_state
+    %r:llvm<fp128>, %2:state = g.builtin_call [callee_name="llvm.ldexp.f128.i32", function_type=llvm<"fp128 (fp128, i32)">] %x, %n, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<fp128>):
+}
+// ```output
+// ldexp_fp128:
+// 	jmp	ldexpf128@PLT
+// ```

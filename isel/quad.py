@@ -456,8 +456,19 @@ def _lower_intrinsic(call: Operation) -> None:
     elif name == "fmuladd":
         product = _call(block, "__multf3", typ_fp128, arguments[:2])
         result = _call(block, "__addtf3", typ_fp128, [product, arguments[2]])
+    elif name in ("ldexp", "powi"):
+        function = "ldexpf128" if name == "ldexp" else "__powitf2"
+        if g.value_type(arguments[1]) != _I32:
+            raise ValueError(f"Unsupported fp128 intrinsic {full}")
+        result = _call(block, function, typ_fp128, arguments)
     elif name in _TO_INTEGER:
         typ = g.value_type(call.results[0])
+        if typ == _I32 and name in ("lrint", "lround"):
+            # The C function returns a long.
+            wide = _call(block, f"{name}f128", _I64, arguments)
+            result = build_value(block, ops.I_Trunc, typ, (wide,), CastProperties())
+            replace_pure(call, result)
+            return
         if typ != _I64:
             raise ValueError(f"Unsupported fp128 intrinsic {full}")
         result = _call(block, f"{name}f128", typ, arguments)

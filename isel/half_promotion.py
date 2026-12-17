@@ -28,6 +28,7 @@ block arguments keep their type.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
@@ -672,17 +673,77 @@ def _fold_bits(_ctx: RewriteContext, bitcast: Operation) -> bool:
     return True
 
 
+def _float_name(name: str) -> str:
+    """The name of an intrinsic overloaded by `half` or `bfloat`, for
+    `float`: `llvm.ldexp.v4f16.v4i32` gives `llvm.ldexp.v4f32.v4i32`."""
+    return re.sub(r"\.(v\d+)?b?f16(?=\.|$)", r".\1f32", name)
+
+
+def _promote_scaling(_ctx: RewriteContext, call: Operation) -> bool:
+    """`llvm.ldexp` and `llvm.powi`, with an integer besides the `half`, in
+    `float`."""
+    typ = g.value_type(call.results[0])
+    if not _is_half(typ) or g.call_properties(call).bundles:
+        return False
+    block = call.block
+    function = function_of(block)
+    source, integer = g.call_arguments(call)
+    wide = _wide(typ)
+    signature = FunctionType(wide, (wide, g.value_type(integer)), False)
+    callee = declare_function(function, _float_name(callee_name(call)), signature)
+    extended = build_value(block, ops.I_FPExt, wide, (source,), CastProperties())
+    promoted = build_call(
+        block,
+        wide,
+        (build_constant(function, callee), extended, integer),
+        build_call_properties(
+            ops.I_BuiltinCall,
+            {
+                "function_type": signature,
+                "num_arguments": 2,
+                "attributes": UNORDERED_ATTRIBUTES,
+            },
+        ),
+    )
+    promoted.add_operand(arbitrary_state(function))
+    promoted.add_result(type_state)
+    result = build_value(
+        block, ops.I_FPTrunc, typ, (promoted.results[0],), CastProperties()
+    )
+    replace_pure(call, result)
+    return True
+
+
+def _promote_minmax_reduction(_ctx: RewriteContext, call: Operation) -> bool:
+    """A minimum or maximum of `half` lanes, which `float` holds exactly."""
+    typ = g.value_type(call.results[0])
+    if typ not in HALF_TYPES:
+        return False
+    (source,) = g.call_arguments(call)
+    block = call.block
+    wide = _wide(g.value_type(source))
+    extended = build_value(block, ops.I_FPExt, wide, (source,), CastProperties())
+    stem = callee_name(call).rsplit(".", 1)[0]
+    result = _call(block, stem, typ_float, [extended])
+    replace_pure(
+        call, build_value(block, ops.I_FPTrunc, typ, (result,), CastProperties())
+    )
+    return True
+
+
 def _promote_integer_conversion_intrinsic(
     _ctx: RewriteContext, operation: Operation
 ) -> bool:
     props = operation.props(BuiltinCallProperties)
     (source,) = g.call_arguments(operation)
-    if g.value_type(source) not in HALF_TYPES or props.bundles:
+    typ = g.value_type(source)
+    if not _is_half(typ) or props.bundles:
         return False
     block = operation.block
-    extended = build_value(block, ops.I_FPExt, typ_float, (source,), CastProperties())
-    name = callee_name(operation).rsplit(".", 1)[0] + ".f32"
-    signature = FunctionType(props.function_type.return_type, (typ_float,), False)
+    wide = _wide(typ)
+    extended = build_value(block, ops.I_FPExt, wide, (source,), CastProperties())
+    name = _float_name(callee_name(operation))
+    signature = FunctionType(props.function_type.return_type, (wide,), False)
     target = declare_function(function_of(block), name, signature)
     operation.properties = callee_properties(target, props)
     operation.operands[0].set(extended)
@@ -741,6 +802,14 @@ def half_promotion_rules(
             partial(_promote_math, conversions),
             callee_prefixes=tuple(
                 f"llvm.{name}." for name in (*_THROUGH_FLOAT, "fma", "fmuladd")
+            ),
+        ),
+        RewriteRule(_promote_scaling, callee_prefixes=("llvm.ldexp.", "llvm.powi.")),
+        RewriteRule(
+            _promote_minmax_reduction,
+            callee_prefixes=tuple(
+                f"llvm.vector.reduce.{kind}."
+                for kind in ("fmax", "fmin", "fmaximum", "fminimum")
             ),
         ),
         RewriteRule(_promote_sign, callee_prefixes=("llvm.fabs.", "llvm.copysign.")),

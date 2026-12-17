@@ -1284,6 +1284,7 @@ call; `expand_round`'s vector-legalization caller enforces the same precondition
 | `R_FORM_FMA` | `llvm.fma.`, scalar and vector `llvm.fmuladd` | FMA3, float or double lanes, matching prototype and no bundles |
 | `R_FOLD_FMA_NEGATIONS` | `I_FMA` | absorb eligible negations into the product and addend signs |
 | `_lower_libm_call` | libm prefixes below and `llvm.fma.` (after `R_FORM_FMA`) | scalar float, double or extended precision, SSE4.1 roundings stay native, prototype checks, no bundles |
+| `_lower_runtime_function` | exact `llvm.ldexp`, `llvm.powi` of f32/f64/f80 with an i32; `llvm.maxnum.f80`, `llvm.minnum.f80` | prototype checks, no bundles |
 | `_lower_memory_call` | `llvm.memcpy.`, `llvm.memmove.`, `llvm.memset.` | the memory matcher's checks, no bundles |
 | `_lower_fmuladd` | scalar and vector `llvm.fmuladd` | extended precision or no FMA3, no bundles |
 | `_lower_minmax` | `llvm.smin.`, `llvm.smax.`, `llvm.umin.`, `llvm.umax.` | vectors shed call state; scalar widths 1-64; no bundles |
@@ -1297,13 +1298,16 @@ call; `expand_round`'s vector-legalization caller enforces the same precondition
 | `_float_logic` | `I_BitCast` | float/double of an `and` or `or`, read only there, of two bitcasts from that type: `x86.float_and`/`float_or`, ANDPS/ORPS in XMM registers (the signed zeros of `float_minmax()`) |
 | `_lower_resume` | `I_Resume` | explicit exception/state replacement |
 | `_lower_type_id` | `llvm.eh.typeid.for` prefix | landing-pad type table and constant type info |
-| `_lower_float_pair` | f32/f64 `llvm.modf`; f32/f64/f80 `llvm.frexp` with an i32 exponent | libm pair, frame slot and state chain |
+| `_lower_float_pair` | f32/f64/f80 `llvm.modf`, `llvm.sincos`, and `llvm.frexp` with an i32 exponent | libm pair, frame slots and state chain (isel/math_intrinsics.py) |
 | `_widen_overflow_arithmetic` | `llvm.{s,u}{add,sub,mul}.with.overflow.` prefixes | scalar widths without an instruction whose flags report the overflow (not 8, 16, 32 or 64; `smul` of 8, `umul` of 8 and 16): the arithmetic in a wider type, overflow where extending the narrow result again differs |
 | `_lower_frem` | `I_FRem` | float, double or extended precision |
 | `_split_odd_memory` | `I_Load`, `I_Store` | odd integer accesses; volatile/atomic forms rejected |
 
-`_lower_libm_call` recognizes libm's ceil, cos, exp, exp2, floor, log, log10, log2,
-nearbyint, pow, rint, round, sin, tan and trunc intrinsics. The SSE4.1 rounding
+`_lower_libm_call` recognizes the intrinsics of libm's elementary functions and
+roundings (`_LIBM`). `_lower_runtime_function` calls `ldexp`, for
+extended precision `fmaxl` and `fminl` and, for an `llvm.powi` that was not
+multiplied out (doc/intrinsic_lowering.md), the runtime's `__powisf2`,
+`__powidf2` or `__powixf2`. The SSE4.1 rounding
 immediates stay native; strict `llvm.fma` uses libm without FMA3 and always for
 extended precision, while scalar `llvm.fmuladd` may split into multiply/add.
 Integer families are `llvm.bitreverse.`, `llvm.ctpop.`, signed/unsigned
@@ -3277,11 +3281,12 @@ this hook.
   (`expand_round()` in x86/isel/lower_generic.py). One half exactly would
   round 0.49999999999999994 up, whose sum with 0.5 rounds to 1. Vectors
   of it expand before vector legalization, with integer `and`/`or`, and
-  stay packed. `llvm.modf` calls `modf`
-  or `modff` with a frame slot for the integral part, read back after the
+  stay packed. `llvm.modf` calls `modff`, `modf`
+  or `modfl` with a frame slot for the integral part, read back after the
   call, and rebuilds its pair with `insertvalue`. Scalar `llvm.frexp` with an
   i32 exponent follows the same path with `frexpf`, `frexp` or `frexpl`,
-  and the slot holds the exponent (`_lower_float_pair()`).
+  and the slot holds the exponent; `llvm.sincos` calls glibc's `sincos`,
+  which writes both results (`_lower_float_pair()`).
   A scalar `frem` calls `fmodf`, `fmod` or `fmodl` by type (`_lower_frem()`),
   which computes the same remainder, and a vector `frem` unrolls into them
   lane by lane. Like LLVM's libcall, which hangs off the entry chain, the

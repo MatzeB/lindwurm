@@ -9,6 +9,7 @@ that precondition. Callee/type checks still select among the expansion families.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from fractions import Fraction
 
 from ir.ir import Block, Operation, Value
 from isel import generic_ops
@@ -16,6 +17,7 @@ from isel import matchers as g
 from isel.calls import build_call, build_call_properties
 from isel.generic_build import (
     build_constant,
+    build_fconst,
     build_iconst,
     build_value,
     build_values,
@@ -38,6 +40,7 @@ from llvm_ir.constants import (
     GetElementPtrConstantExpr,
     PoisonValue,
 )
+from llvm_ir.float_format import FORMATS, encode
 from llvm_ir.instructions import FLAG_NSW, FLAG_NUW, Predicate
 from llvm_ir.types import (
     FunctionType,
@@ -45,8 +48,11 @@ from llvm_ir.types import (
     StructType,
     Type,
     VectorType,
+    typ_bfloat,
     typ_double,
     typ_float,
+    typ_fp128,
+    typ_half,
     typ_i1,
     typ_x86_fp80,
 )
@@ -1048,24 +1054,38 @@ def _in_range(block: Block, value: Value, low: int, high: int) -> Value:
     return _compare(block, Predicate.ULT, shifted, high - low)
 
 
+_CLASS_TEST_TYPES: dict[str, Type] = {
+    "llvm.is.fpclass.f16": typ_half,
+    "llvm.is.fpclass.bf16": typ_bfloat,
+    "llvm.is.fpclass.f32": typ_float,
+    "llvm.is.fpclass.f64": typ_double,
+    "llvm.is.fpclass.f128": typ_fp128,
+}
+
+
 def expand_is_fpclass(value: Operation) -> Value | None:
-    """Expand scalar `llvm.is.fpclass` of a `float` or `double` into integer
-    tests of its bits, as LLVM's expandIS_FPCLASS() does: the magnitude
-    compared with the bit patterns that bound zero, the subnormals, the
-    normals, infinity and the NaNs, quiet ones from the quiet bit on, and the
-    sign bit where a class is tested for one sign only."""
-    block = value.block
-    function = function_of(block)
+    """Expand scalar `llvm.is.fpclass`, but for `x86_fp80`
+    (`float_class_test()`)."""
     name = value.props(BuiltinCallProperties).callee_name
-    if name not in ("llvm.is.fpclass.f32", "llvm.is.fpclass.f64"):
+    typ = _CLASS_TEST_TYPES.get(name)
+    if typ is None:
         return None
     arguments = g.call_arguments(value)
-    typ = typ_float if name.endswith("f32") else typ_double
     mask = g.int_constant(arguments[1]) if len(arguments) == 2 else None
     if mask is None or g.value_type(arguments[0]) is not typ:
         raise ValueError(f"Invalid {name}")
-    bits = 32 if typ is typ_float else 64
-    mantissa = 23 if bits == 32 else 52
+    return float_class_test(value.block, typ, arguments[0], mask)
+
+
+def float_class_test(block: Block, typ: Type, source: Value, mask: int) -> Value:
+    """Whether `source` is in one of the classes of `mask`, in integer tests
+    of its bits, as LLVM's expandIS_FPCLASS() does: the magnitude compared
+    with the bit patterns that bound zero, the subnormals, the normals,
+    infinity and the NaNs, quiet ones from the quiet bit on, and the sign bit
+    where a class is tested for one sign only."""
+    function = function_of(block)
+    fmt = FORMATS[typ]
+    bits, mantissa = fmt.bits, fmt.fraction_bits
     integer = IntegerType(bits)
     boolean = IntegerType(1)
     infinity = ((1 << (bits - mantissa - 1)) - 1) << mantissa
@@ -1075,7 +1095,7 @@ def expand_is_fpclass(value: Operation) -> Value | None:
         block,
         generic_ops.I_BitCast,
         integer,
-        (arguments[0],),
+        (source,),
         CastProperties(),
     )
     magnitude = build_value(
@@ -1453,7 +1473,7 @@ def _float_select(
 
 
 def float_minmax(block: Block, stem: str, typ: Type, lhs: Value, rhs: Value) -> Value:
-    """`llvm.<stem>` of two `float` or `double` values, in compares and
+    """`llvm.<stem>` of two floating-point values, in compares and
     selects, as LLVM's expandFMINNUM_FMAXNUM() and expandFMINIMUM_FMAXIMUM()
     compute it where nothing is known about NaNs and zeros:
 
@@ -1483,7 +1503,7 @@ def float_minmax(block: Block, stem: str, typ: Type, lhs: Value, rhs: Value) -> 
         lhs = _float_select(block, Predicate.UNO, lhs, lhs, rhs, lhs)
         rhs = _float_select(block, Predicate.UNO, rhs, rhs, lhs, rhs)
     chosen = _float_select(block, order, lhs, rhs, lhs, rhs)
-    integer = IntegerType(32 if typ is typ_float else 64)
+    integer = IntegerType(FORMATS[typ].bits)
     patterns = [
         build_value(block, generic_ops.I_BitCast, integer, (value,), CastProperties())
         for value in (lhs, rhs)
@@ -1520,3 +1540,80 @@ def expand_float_minmax(value: Operation) -> Value | None:
     ):
         raise ValueError(f"Invalid {name}")
     return float_minmax(value.block, stem, typ, *arguments)
+
+
+def expand_saturating_conversion(operation: Operation) -> Value | None:
+    """Use a truncating conversion for in-range values and select endpoints.
+
+    The exclusive upper bound is a power of two, so rounding an integer
+    maximum to the source format cannot move the saturation boundary; one
+    beyond the format is infinity, which nothing finite reaches.
+    An ordered lower-bound test also selects zero for NaN.
+    """
+    signed = operation.props(BuiltinCallProperties).callee_name.startswith(
+        "llvm.fptosi.sat."
+    )
+    typ = g.value_type(operation.results[0])
+    (source,) = g.call_arguments(operation)
+    source_type = g.value_type(source)
+    if (
+        not isinstance(typ, IntegerType)
+        or not 1 <= typ.bits <= 128
+        or source_type not in (typ_float, typ_double, typ_x86_fp80, typ_fp128)
+    ):
+        return None
+    block = operation.block
+    function = function_of(block)
+    limit = 1 << (typ.bits - signed)
+    fmt = FORMATS[source_type]
+    upper_bits, _ = encode(fmt, False, Fraction(limit))
+    lower_bits, _ = encode(fmt, signed, Fraction(limit if signed else 0))
+    lower = build_fconst(function, source_type, lower_bits)
+    upper = build_fconst(function, source_type, upper_bits)
+    zero = build_iconst(function, typ, 0)
+    maximum = build_iconst(function, typ, limit - 1)
+    converted = build_value(
+        block,
+        generic_ops.I_FPToSI if signed else generic_ops.I_FPToUI,
+        typ,
+        (source,),
+        CastProperties(),
+    )
+    high = build_value(
+        block,
+        generic_ops.I_FCmp,
+        IntegerType(1),
+        (source, upper),
+        CompareProperties(pred=Predicate.OGE),
+    )
+    enough = build_value(
+        block,
+        generic_ops.I_FCmp,
+        IntegerType(1),
+        (source, lower),
+        CompareProperties(pred=Predicate.OGE),
+    )
+    if signed:
+        ordered = build_value(
+            block,
+            generic_ops.I_FCmp,
+            IntegerType(1),
+            (source, source),
+            CompareProperties(pred=Predicate.ORD),
+        )
+        minimum = build_iconst(function, typ, -limit)
+        below = build_value(
+            block,
+            generic_ops.I_Select,
+            typ,
+            (ordered, minimum, zero),
+            SelectProperties(),
+        )
+    else:
+        below = zero
+    clamped = build_value(
+        block, generic_ops.I_Select, typ, (high, maximum, converted), SelectProperties()
+    )
+    return build_value(
+        block, generic_ops.I_Select, typ, (enough, clamped, below), SelectProperties()
+    )

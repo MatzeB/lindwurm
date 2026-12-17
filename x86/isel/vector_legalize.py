@@ -252,7 +252,7 @@ def _expanded_abs(operation: Operation, features: X86Feature) -> bool:
 
 def _native_intrinsic(operation: Operation, name: str, features: X86Feature) -> bool:
     """Whether vector selection has a packed form of element-wise intrinsic
-    `name` (`select_intrinsic()`): floating sqrt/fabs/fmuladd, fma with
+    `name` (`select_intrinsic()`): floating sqrt/fabs/fmuladd, a fence, fma with
     FMA3 (without, its lanes call `fma()` or `fmaf()`), with SSE4.1
     the floating roundings of `ROUNDING_IMMEDIATES`, integer bitreverse
     with GFNI or SSSE3, integer ctpop, ctlz and cttz, integer abs and
@@ -307,7 +307,7 @@ def _native_intrinsic(operation: Operation, name: str, features: X86Feature) -> 
         isinstance(typ, VectorType)
         and typ.element_type in (typ_float, typ_double)
         and (
-            base in ("sqrt", "fabs", "fmuladd")
+            base in ("sqrt", "fabs", "fmuladd", "arithmetic")
             or (base == "fma" and X86Feature.FeatureFMA in features)
             or (base in ROUNDING_IMMEDIATES and X86Feature.FeatureSSE41 in features)
         )
@@ -842,7 +842,8 @@ def _avx_operation(operation: Operation, features: X86Feature) -> bool:
         target = operation.props(BuiltinCallProperties).callee_name
         return _intrinsic_needs(operation, features) == 256 or (
             floating
-            and target.removeprefix("llvm.").split(".")[0] in ("sqrt", "fabs")
+            and target.removeprefix("llvm.").split(".")[0]
+            in ("sqrt", "fabs", "arithmetic")
             and _ymm_operation(operation, features)
         )
     return False
@@ -876,6 +877,7 @@ _ZMM_INTRINSICS = frozenset(
         "fma",
         "sqrt",
         "fabs",
+        "arithmetic",
         "smax",
         "smin",
         "umax",

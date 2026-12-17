@@ -82,12 +82,12 @@ _WITH_OVERFLOW = [
 ]
 
 # Floating-point reductions with a start value, by the step of each lane.
-_ORDERED_REDUCTIONS = {"fadd": ops.I_FAdd, "fmul": ops.I_FMul}
+ORDERED_REDUCTIONS = {"fadd": ops.I_FAdd, "fmul": ops.I_FMul}
 
 
-def _ordered_reduction(operation: Operation) -> Value:
+def expand_ordered_reduction(operation: Operation) -> Value:
     name = operation.props(BuiltinCallProperties).callee_name
-    step = _ORDERED_REDUCTIONS[name.split(".")[3]]
+    step = ORDERED_REDUCTIONS[name.split(".")[3]]
     arguments = g.call_arguments(operation)
     vector_type = g.value_type(arguments[1]) if len(arguments) == 2 else None
     if not isinstance(vector_type, VectorType) or vector_type.scalable:
@@ -636,11 +636,9 @@ def _vector_with_overflow(_ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
-R_ORDERED_REDUCTIONS = RewriteRule(
-    partial(_replace_by, expand=_ordered_reduction),
-    callee_prefixes=tuple(
-        f"llvm.vector.reduce.{kind}." for kind in _ORDERED_REDUCTIONS
-    ),
+RORDERED_REDUCTIONS = RewriteRule(
+    partial(_replace_by, expand=expand_ordered_reduction),
+    callee_prefixes=tuple(f"llvm.vector.reduce.{kind}." for kind in ORDERED_REDUCTIONS),
 )
 R_LAST_ACTIVE_LANE = RewriteRule(
     partial(_replace_by, expand=_last_active_lane),
@@ -715,7 +713,7 @@ VECTOR_INTRINSIC_RULES = (
         _fixed_vector_splice,
         callee_prefixes=("llvm.vector.splice.", "llvm.experimental.vector.splice."),
     ),
-    R_ORDERED_REDUCTIONS,
+    RORDERED_REDUCTIONS,
     R_LAST_ACTIVE_LANE,
     R_FIRST_SET_LANE,
     R_VECTOR_WITH_OVERFLOW,

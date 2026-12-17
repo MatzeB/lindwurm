@@ -11,9 +11,10 @@ state dependencies. See `isel.md` for the phase contract.
 |---|---|
 | `expand_minmax()` | Scalar signed/unsigned min/max, `i1` through `i64`; scalar legalization handles widths before comparison/select selection. |
 | `expand_integer_intrinsic()` | Scalar `llvm.ctpop` without POPCNT, and with it at the odd widths, which count at the next byte width; and the four saturating additions and subtractions at any width up to 64 bits: wrap, then select the bound on overflow, as LLVM's `expandAddSubSat()`. |
-| `expand_is_fpclass()` | Scalar `llvm.is.fpclass` of `float`/`double`: integer tests of the bit pattern, as LLVM's `expandIS_FPCLASS()`. |
+| `expand_is_fpclass()` | Scalar `llvm.is.fpclass` of every format but `x86_fp80`, which has `expand_is_fpclass_f80()`: integer tests of the bit pattern, as LLVM's `expandIS_FPCLASS()`. |
 | `expand_infinity_compare()` | `fcmp oeq`/`une`/`ueq`/`one` of `fabs(x)` with +infinity, `float` or `double` (C's `isinf()`, `isfinite()`): an integer comparison of x's bits without the sign with infinity's, as LLVM's SimplifySetCC() makes it an IS_FPCLASS test. It spares the floating-point comparison its parity test and `fabs` its constant; a branch on it alone is a `cmp`, which the branch split can separate from other parts. x86 matches its `I_FloatAbs` as the `fabs`. |
 | `expand_float_minmax()` | Scalar `float`/`double` `llvm.maxnum`/`minnum`, `llvm.maximum`/`minimum` and `llvm.maximumnum`/`minimumnum` through `float_minmax()`: compares and selects as LLVM's `expandFMINNUM_FMAXNUM()` and `expandFMINIMUM_FMAXIMUM()`, the AND or OR of the bits of equal operands ordering the zeros, which x86 keeps in XMM registers as ANDPS or ORPS (`_float_logic()` of x86/isel/lower_generic.py). `isel/atomic_expand.py` uses it for the floating-point `atomicrmw` minimums and maximums. |
+| `expand_saturating_conversion()` | Scalar `llvm.fptosi.sat`/`fptoui.sat` up to 128 bits: a conversion, and selects of the bounds and of zero for NaN. |
 | `expand_byte_funnel_shift()` | `llvm.fshl.i8`/`fshr.i8` of two values, which have no instruction. |
 | `expand_three_way_compare()` | Scalar `llvm.scmp`/`llvm.ucmp`: `zext(a > b) - zext(a < b)` in the result type, as LLVM's `expandCMP()`. The unsigned form selects to `seta; sbb $0`. |
 | `expand_abs_difference()` | `abs(sub nsw a, b)` before width legalization; ordinary SUB/CMOV matching and MIR CSE handle the expanded differences. |
@@ -58,6 +59,40 @@ The semantic screening follows LLVM's language reference:
 [is.constant](https://llvm.org/docs/LangRef.html#llvm-is-constant-intrinsic),
 [ptrmask](https://llvm.org/docs/LangRef.html#llvm-ptrmask-intrinsic), and
 [saturation](https://llvm.org/docs/LangRef.html#saturation-arithmetic-intrinsics).
+
+## Math intrinsics of whole types
+
+`isel/math_intrinsics.py` has the rules for the floating-point intrinsics
+that cannot wait for the lowering of their type. They run with the library
+calls, first of all rewrites after the transfer: later `fp128` is two
+integer lanes, `half` its bits and a vector its lanes.
+
+- **`llvm.powi` with a constant exponent** is multiplied out, for a vector
+  in whole vectors, by the binary digits of the exponent. LLVM
+  (`ExpandPowI()`) asks for no fast-math flag: the products are those that
+  the runtime's `__powidf2` computes, in its order, so the result is the
+  same. Only a function optimized for size keeps the call, unless the
+  exponent's digits plus its ones stay below LLVM's limit. LLVM makes that
+  test on the unsigned exponent, which a negative one never passes; we test
+  the magnitude. Products of `fp128` are calls, so more than two of them are
+  not worth it.
+- **`llvm.sincos`, `llvm.modf`, `llvm.frexp`** return structures, which
+  neither the promotion of `half` nor vector legalization takes apart. The
+  rule does both: one scalar intrinsic for each lane, computed in `float`
+  for `half`. The target makes each one a call that writes into a frame slot
+  (`call_float_pair()`). That call writes memory, so it cannot read the
+  arbitrary state as `sin` does: it starts from the state of its block, and
+  no state after it waits for it.
+- **`llvm.canonicalize`** is a product with one. The simplifier would drop
+  it, so the one is hidden in an `llvm.arithmetic.fence`.
+- **`llvm.arithmetic.fence`** stays an intrinsic, which no pattern looks
+  through, until selection forwards its operand: nothing after that regroups
+  floating-point arithmetic. A pass that does will need a machine operation
+  for it, as LLVM's `ARITH_FENCE`.
+
+A call of an intrinsic in the very function it would call, `llvm.atan` in a
+C library's `atan()`, calls itself, as with LLVM: such a library is compiled
+so that Clang does not make the intrinsic.
 
 ## Memory-call boundary
 

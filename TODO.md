@@ -340,8 +340,12 @@ multiply-subtract) would let the sharing logic, now x86-specific, serve future
 backends and the i128 helper calls too.
 
 **4. Calling-convention boundaries.**
-`fp128` (isel/quad.py) has no vectors, no `llvm.is.fpclass`, saturating
-conversions or `frexp` and `ldexp`, and no atomic accesses.
+`fp128` (isel/quad.py) has no vectors and no atomic accesses. Vectors of
+`x86_fp80` and of `fp128` are refused altogether, at calls as in
+arithmetic and in every intrinsic, as are vectors of i24 and i128 as
+arguments and results, so the saturating conversions to them; llc takes
+them lane by lane. `llvm.lrint` of `x86_fp80` calls `lrintl`, where llc
+uses `fistp`. `llvm.sincospi` is refused, as by llc.
 `x86/calling_convention.py:aggregate_members()` does not accept members of
 more than 128 bits. Scalar fp80 arguments, ST0/ST1
 results and third/fourth float/double result members now have explicit

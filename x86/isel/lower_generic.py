@@ -18,7 +18,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
-from fractions import Fraction
 from functools import partial
 from math import gcd
 
@@ -47,6 +46,7 @@ from isel.expand import (
     expand_non_native_funnel_shift,
     expand_odd_bit_count,
     expand_odd_bitreverse,
+    expand_saturating_conversion,
     expand_three_way_compare,
     fabs_source,
 )
@@ -72,7 +72,6 @@ from isel.generic_ext_ops import (
     I_SubBorrow,
 )
 from isel.generic_ops import (
-    AllocaProperties,
     BinOpProperties,
     BuiltinCallProperties,
     CastProperties,
@@ -81,7 +80,6 @@ from isel.generic_ops import (
     IndicesProperties,
     LoadProperties,
     MemoryAccessProperties,
-    SelectProperties,
     StoreProperties,
 )
 from isel.generic_rewrite import (
@@ -100,6 +98,7 @@ from isel.generic_rewrite import (
 )
 from isel.libcalls import expand_memory_intrinsic
 from isel.lower_memops import is_volatile_memcpy
+from isel.math_intrinsics import build_pair, call_float_pair
 from isel.rewrite import (
     RewriteContext,
     RewriteRule,
@@ -140,7 +139,7 @@ from llvm_ir.constants import (
     GetElementPtrConstantExpr,
     PtrAddConstantExpr,
 )
-from llvm_ir.float_format import FORMATS, FloatClass, decode, encode
+from llvm_ir.float_format import FORMATS, FloatClass, decode
 from llvm_ir.gep import decompose_gep
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import Predicate, TailCallKind
@@ -154,7 +153,6 @@ from llvm_ir.types import (
     VectorType,
     typ_double,
     typ_float,
-    typ_i1,
     typ_void,
     typ_x86_fp80,
 )
@@ -202,9 +200,15 @@ from x86.policy import X86Policy
 
 _LIBM = frozenset(
     (
+        "acos",
+        "asin",
+        "atan",
+        "atan2",
         "ceil",
         "cos",
+        "cosh",
         "exp",
+        "exp10",
         "exp2",
         "floor",
         "log",
@@ -214,8 +218,11 @@ _LIBM = frozenset(
         "pow",
         "rint",
         "round",
+        "roundeven",
         "sin",
+        "sinh",
         "tan",
+        "tanh",
         "trunc",
     )
 )
@@ -347,7 +354,6 @@ def _lower_libm_call(
         return False
     if not (
         parts[1] in _LIBM
-        or (rounding and parts[2] == "f80")
         or (
             # fma rounds once: without FMA3, fma(), fmaf() or fmal(),
             # never a product and a sum.
@@ -360,7 +366,8 @@ def _lower_libm_call(
     arguments = g.call_arguments(operation)
     if (
         g.call_properties(operation).function_type.return_type is not typ
-        or len(arguments) != (3 if parts[1] == "fma" else 2 if parts[1] == "pow" else 1)
+        or len(arguments)
+        != (3 if parts[1] == "fma" else 2 if parts[1] in ("atan2", "pow") else 1)
         or any(g.value_type(arg) is not typ for arg in arguments)
     ):
         raise ValueError(f"Invalid floating-point intrinsic {name}")
@@ -374,6 +381,46 @@ def _lower_libm_call(
     )
     replace_call(operation, call)
     return True
+
+
+# Intrinsics called by another name or with other arguments than `_LIBM`'s.
+_RUNTIME_FUNCTIONS: dict[str, tuple[str, tuple[Type, ...]]] = {
+    "llvm.ldexp.f32.i32": ("ldexpf", (typ_float, IntegerType(32))),
+    "llvm.ldexp.f64.i32": ("ldexp", (typ_double, IntegerType(32))),
+    "llvm.ldexp.f80.i32": ("ldexpl", (typ_x86_fp80, IntegerType(32))),
+    "llvm.powi.f32.i32": ("__powisf2", (typ_float, IntegerType(32))),
+    "llvm.powi.f64.i32": ("__powidf2", (typ_double, IntegerType(32))),
+    "llvm.powi.f80.i32": ("__powixf2", (typ_x86_fp80, IntegerType(32))),
+    "llvm.maxnum.f80": ("fmaxl", (typ_x86_fp80, typ_x86_fp80)),
+    "llvm.minnum.f80": ("fminl", (typ_x86_fp80, typ_x86_fp80)),
+}
+
+
+def _lower_runtime_function(_ctx: RewriteContext, operation: Operation) -> bool:
+    """The calls of `_RUNTIME_FUNCTIONS`, whose result has the type of the
+    first argument: `ldexp`, `fmaxl` and `fminl` of the C library and the
+    `powi` functions of compiler-rt and libgcc."""
+    if g.call_properties(operation).bundles:
+        return False
+    name = callee_name(operation)
+    function, types = _RUNTIME_FUNCTIONS[name]
+    arguments = tuple(g.call_arguments(operation))
+    if tuple(map(g.value_type, arguments)) != types:
+        raise ValueError(f"Invalid floating-point intrinsic {name}")
+    call = build_runtime_call(
+        operation.block,
+        function,
+        types[0],
+        arguments,
+        unordered=_reads_no_order(operation),
+    )
+    replace_call(operation, call)
+    return True
+
+
+R_LOWER_RUNTIME_FUNCTION = RewriteRule(
+    _lower_runtime_function, callees=tuple(_RUNTIME_FUNCTIONS)
+)
 
 
 def _lower_fmuladd(
@@ -469,78 +516,8 @@ def _expand_intrinsic(
     return True
 
 
-def _expand_saturating_conversion(operation: Operation) -> Value | None:
-    """Use a truncating conversion for in-range values and select endpoints.
-
-    The exclusive upper bound is a power of two, so rounding an integer
-    maximum to the source format cannot move the saturation boundary.
-    An ordered lower-bound test also selects zero for NaN.
-    """
-    signed = callee_name(operation).startswith("llvm.fptosi.sat.")
-    typ = g.value_type(operation.results[0])
-    (source,) = g.call_arguments(operation)
-    source_type = g.value_type(source)
-    if (
-        not isinstance(typ, IntegerType)
-        or not 1 <= typ.bits <= 64
-        or source_type not in (typ_float, typ_double, typ_x86_fp80)
-    ):
-        return None
-    block = operation.block
-    function = function_of(block)
-    limit = 1 << (typ.bits - signed)
-    fmt = FORMATS[source_type]
-    upper_bits, _ = encode(fmt, False, Fraction(limit))
-    lower_bits, _ = encode(fmt, signed, Fraction(limit if signed else 0))
-    lower = build_fconst(function, source_type, lower_bits)
-    upper = build_fconst(function, source_type, upper_bits)
-    zero = build_iconst(function, typ, 0)
-    maximum = build_iconst(function, typ, limit - 1)
-    converted = build_value(
-        block,
-        ops.I_FPToSI if signed else ops.I_FPToUI,
-        typ,
-        (source,),
-        CastProperties(),
-    )
-    high = build_value(
-        block,
-        ops.I_FCmp,
-        typ_i1,
-        (source, upper),
-        CompareProperties(pred=Predicate.OGE),
-    )
-    enough = build_value(
-        block,
-        ops.I_FCmp,
-        typ_i1,
-        (source, lower),
-        CompareProperties(pred=Predicate.OGE),
-    )
-    if signed:
-        ordered = build_value(
-            block,
-            ops.I_FCmp,
-            typ_i1,
-            (source, source),
-            CompareProperties(pred=Predicate.ORD),
-        )
-        minimum = build_iconst(function, typ, -limit)
-        below = build_value(
-            block, ops.I_Select, typ, (ordered, minimum, zero), SelectProperties()
-        )
-    else:
-        below = zero
-    clamped = build_value(
-        block, ops.I_Select, typ, (high, maximum, converted), SelectProperties()
-    )
-    return build_value(
-        block, ops.I_Select, typ, (enough, clamped, below), SelectProperties()
-    )
-
-
 R_EXPAND_SATURATING_CONVERSION = RewriteRule(
-    partial(_expand_intrinsic, expand=_expand_saturating_conversion),
+    partial(_expand_intrinsic, expand=expand_saturating_conversion),
     callee_prefixes=("llvm.fptosi.sat.", "llvm.fptoui.sat."),
 )
 
@@ -1128,75 +1105,36 @@ def _lower_type_id(ctx: RewriteContext, operation: Operation) -> bool:
 R_LOWER_TYPE_ID = RewriteRule(_lower_type_id, callee_prefixes=("llvm.eh.typeid.for",))
 
 
-_FLOAT_PAIR_LIBCALLS = {
-    "llvm.modf.f32": ("modff", typ_float, typ_float),
-    "llvm.modf.f64": ("modf", typ_double, typ_double),
-    "llvm.frexp.f32.i32": ("frexpf", typ_float, IntegerType(32)),
-    "llvm.frexp.f64.i32": ("frexp", typ_double, IntegerType(32)),
-    "llvm.frexp.f80.i32": ("frexpl", typ_x86_fp80, IntegerType(32)),
-}
+_FLOAT_PAIRS = tuple(
+    f"llvm.{stem}.{suffix}"
+    for stem, exponent in (("frexp", ".i32"), ("modf", ""), ("sincos", ""))
+    for suffix in (f"f32{exponent}", f"f64{exponent}", f"f80{exponent}")
+)
 
 
-def _lower_float_pair(ctx: RewriteContext, operation: Operation) -> bool:
-    """Return libm's result together with the value it wrote to its private slot."""
-    block = operation.block
-    function = ctx.function
-    symbol, typ, stored_type = _FLOAT_PAIR_LIBCALLS[callee_name(operation)]
+def _lower_float_pair(_ctx: RewriteContext, operation: Operation) -> bool:
+    """`llvm.frexp`, `llvm.modf` and `llvm.sincos` as calls of the C
+    library's functions (`call_float_pair()` in isel/math_intrinsics.py)."""
+    name = callee_name(operation)
     (argument,) = g.call_arguments(operation)
     pair_type = g.call_properties(operation).function_type.return_type
-    if pair_type != StructType((typ, stored_type)) or g.value_type(argument) is not typ:
-        raise ValueError(f"Invalid signature for {callee_name(operation)}")
-    entry = function.entry()
-    slot = build_value(
-        entry,
-        ops.I_Alloca,
-        PointerType(0),
-        (build_iconst(function_of(entry), IntegerType(32), 1),),
-        AllocaProperties(allocated_type=stored_type, align=0),
-    )
-    call = build_runtime_call(block, symbol, typ, (argument, slot))
-    # The call writes the slot, which is its own: where the intrinsic orders
-    # against nothing, call and load go in a chain of their own from the
-    # block's state rather than from the arbitrary one, which a call that
-    # writes memory may not read (isel/call_state.py).
     state = input_state(operation)
-    if is_arbitrary(state):
-        state = block.arguments[0]
-    call.add_operand(state)
-    state = call.add_result(type_state)
-    stored, after = build_values(
-        block,
-        ops.I_Load,
-        (stored_type, type_state),
-        (slot, state),
-        LoadProperties(
-            align=function.data_layout.abi_alignment(stored_type),
-            volatile=False,
-            ordering=None,
-            elementwise=False,
-        ),
+    first, second, after = call_float_pair(
+        operation.block,
+        name.split(".")[1],
+        argument,
+        None if is_arbitrary(state) else state,
     )
-    pair = build_value(
-        block,
-        ops.I_InsertValue,
-        pair_type,
-        (build_poison(function_of(operation), pair_type), call.results[0]),
-        IndicesProperties(indices=(0,)),
-    )
-    pair = build_value(
-        block,
-        ops.I_InsertValue,
-        pair_type,
-        (pair, stored),
-        IndicesProperties(indices=(1,)),
-    )
+    if pair_type != StructType((g.value_type(first), g.value_type(second))):
+        raise ValueError(f"Invalid signature for {name}")
+    pair = build_pair(operation.block, pair_type, first, second)
     for result in operation.results:
         replace_uses_with(result, after if result.type is type_state else pair)
     invalidate_operation(operation)
     return True
 
 
-R_LOWER_FLOAT_PAIR = RewriteRule(_lower_float_pair, callees=tuple(_FLOAT_PAIR_LIBCALLS))
+R_LOWER_FLOAT_PAIR = RewriteRule(_lower_float_pair, callees=_FLOAT_PAIRS)
 
 
 _X86_CARRY = {
@@ -1863,13 +1801,11 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
         RewriteRule(
             partial(_lower_libm_call, policy=policy),
             callee_prefixes=(
-                *(
-                    f"llvm.{name}."
-                    for name in sorted(_LIBM | ROUNDING_IMMEDIATES.keys())
-                ),
+                *(f"llvm.{name}." for name in sorted(_LIBM)),
                 "llvm.fma.",
             ),
         ),
+        R_LOWER_RUNTIME_FUNCTION,
         R_LOWER_MEMORY_CALL,
         RewriteRule(
             partial(_lower_fmuladd, policy=policy),

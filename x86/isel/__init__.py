@@ -2158,6 +2158,12 @@ def _isel_builtin(
         if loaded is not None:
             isel_map_value(ctx, llvm_call, loaded)
         return state, loaded
+    if target_name.startswith("llvm.arithmetic.fence."):
+        # Its work is done: no later pass regroups floating-point arithmetic.
+        result = _isel_value_now(ctx, g.call_arguments(llvm_call)[0])
+        assert result is not None
+        isel_map_value(ctx, llvm_call, result)
+        return _isel_builtin_state(ctx, llvm_call), result
     if target_name is not None:
         extended = _isel_fp80.intrinsic(ctx, llvm_call, target_name)
         if extended is not None:

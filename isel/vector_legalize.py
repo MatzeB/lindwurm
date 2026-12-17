@@ -185,12 +185,18 @@ _LANEWISE = {
 _ELEMENTWISE = frozenset(
     (
         "abs",
+        "acos",
+        "arithmetic.fence",
+        "asin",
+        "atan",
+        "atan2",
         "bitreverse",
         "bswap",
         "canonicalize",
         "ceil",
         "copysign",
         "cos",
+        "cosh",
         "ctlz",
         "ctpop",
         "cttz",
@@ -228,12 +234,14 @@ _ELEMENTWISE = frozenset(
         "roundeven",
         "sadd.sat",
         "sin",
+        "sinh",
         "smax",
         "smin",
         "sqrt",
         "sshl.sat",
         "ssub.sat",
         "tan",
+        "tanh",
         "trunc",
         "uadd.sat",
         "umax",
@@ -244,7 +252,12 @@ _ELEMENTWISE = frozenset(
 )
 # Reductions whose step is the scalar intrinsic of the same name.
 _MINMAX_REDUCTIONS = frozenset(("smax", "smin", "umax", "umin"))
-_FLOAT_MINMAX_REDUCTIONS = {"fmax": "maxnum", "fmin": "minnum"}
+_FLOAT_MINMAX_REDUCTIONS = {
+    "fmax": "maxnum",
+    "fmin": "minnum",
+    "fmaximum": "maximum",
+    "fminimum": "minimum",
+}
 _REDUCTIONS = {
     "add": ops.I_Add,
     "mul": ops.I_Mul,

@@ -138,7 +138,8 @@ name blocks, and the assembly with it. A merged pass therefore runs its
 passes one after the other, unchanged, and verifies once, after the last.
 The x86 call-preparation stages each use `isel.rewrite.rewrite_calls` to
 collect calls and dispatch registered callbacks. `x86_rewrite_libcalls`
-lowers `fp128` (isel/quad.py), then runs scalar libcalls and memcmp; `expand_vector_constants` and `duplicate_returns_for_tail_calls` follow it, then
+rewrites the math intrinsics that change while their types are whole
+(isel/math_intrinsics.py), lowers `fp128` (isel/quad.py), then runs scalar libcalls and memcmp; `expand_vector_constants` and `duplicate_returns_for_tail_calls` follow it, then
 `legalize_boundary_values` (x86/isel/boundary_values.py) and
 `split_aggregates` (isel/aggregates.py), which need neither;
 `x86_rewrite_memory_calls` then expands memory intrinsics and masked accesses.
