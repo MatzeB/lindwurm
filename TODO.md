@@ -23,15 +23,35 @@ would have to look past them, and their state would order memory accesses.
   concatenates, duplicating copies and splits the factor, removing a block
   drops it.
 - Probes must not change code by accident. Where they do it to keep the
-  profile's signal, it is an explicit rule with an option. Merged tails keep
-  the probes at the start of their blocks; what is lost is the direction of a
-  branch that goes away, when its targets are merged or become a `cmov`. The
-  next build cannot see that branch's bias then.
-- Open question, how much code quality that signal is worth. A start: merge
-  cold blocks freely, keep hot blocks apart where merging saves only size,
-  and still take a `cmov` that is faster. Measure over two generations:
-  build with each rule, profile that binary, rebuild and compare. Compare
-  the rules with those of LLVM's branch folding and SimplifyCFG.
+  profile's signal, it is an explicit rule with an option.
+
+### Tail merging and the profile's signal
+
+Merging tails is the one place in the backend where it may make sense to
+hold back for probes: it makes one block of code out of several with counts
+of their own. To research, against llc:
+
+- What llc does (`BranchFolding.cpp`). Its probes are instructions, so a
+  common tail ends at a block probe with another GUID or index: the
+  instructions below the probes are still shared, whole blocks are not.
+  Probes that differ only in their inline stack, and calls with different
+  call probes, did merge and lost their context, until LLVM e022499fdf1e
+  (#219502, September 2026, LLVM 24) stopped the tail there as well.
+- What we do: `merge_identical_blocks()` (`scheduler/block_merging.py`)
+  merges whole blocks and tails, and as probes are data it does not see
+  them. Measure on suites built with `-fpseudo-probe-for-profiling` how many
+  blocks and calls with different probes become one, how hot they are, and
+  the code size that comes from it.
+- What to do with the probes of merged blocks. Keeping both lists counts
+  every run for both blocks; keeping one is wrong for the other; dropping
+  both leaves the count to the profile inference. LLVM drops the probe of a
+  block that it turns into a `select` (`SimplifyCFG.cpp`) for this reason.
+- Candidates for a rule: never merge across different probes, as llc does;
+  merge cold blocks only; merge tails below the probes but not whole blocks.
+  Calls need an answer of their own, as a merged call cannot be told apart
+  by its address.
+- Judge by two generations: build with each rule, profile that binary,
+  rebuild with the profile, and compare speed, size and block counts.
 
 ## Benchmark harness: stable external PGO training keys
 
