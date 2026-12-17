@@ -2279,6 +2279,7 @@ fn resolve_operands(
             text_order::set_line(line);
             begun.insert(graph.instruction(id).unwrap().parent);
             let slots: SmallVec<[_; 4]> = graph.instruction(id).unwrap().operands().into();
+            let mut cases = HashSet::default();
             for (slot, &(expected, ref spelling)) in
                 slots.into_iter().zip(pending.operands(&operands))
             {
@@ -2355,7 +2356,7 @@ fn resolve_operands(
                     continue;
                 }
                 graph
-                    .set_operand(slot, value)
+                    .set_initial_operand(slot, value, &mut cases)
                     .map_err(|err| error(line, format!("{err:?}")))?;
             }
             defined.insert(id);

@@ -4081,6 +4081,11 @@ fn switch_cases_are_linked_cfg_edges() {
     assert_eq!(module.predecessors(one).unwrap(), vec![entry]);
     let terminator = module.block(entry).unwrap().instructions()[0];
     let slots = module.instruction(terminator).unwrap().operands().to_vec();
+    let wrong_type = module.add_integer_constant(Type::Integer(16), 7).unwrap();
+    assert_eq!(
+        module.set_operand(slots[2], wrong_type),
+        Err(IrError::TypeMismatch)
+    );
     let duplicate_case = module.operand(slots[4]).unwrap().value.unwrap();
     assert_eq!(
         module.set_operand(slots[2], duplicate_case),
@@ -4104,6 +4109,8 @@ fn switch_cases_are_linked_cfg_edges() {
     assert!(llvm_parse::parse_module(&invalid_case).is_err());
     let repeated_case = source.replace("i32 1, label %one", "i32 0, label %one");
     assert!(llvm_parse::parse_module(&repeated_case).is_err());
+    let wrong_type = source.replace("i32 1, label %one", "i16 7, label %one");
+    assert!(llvm_parse::parse_module(&wrong_type).is_err());
 }
 
 #[test]

@@ -8028,7 +8028,12 @@ impl Module {
         }
     }
 
-    fn check_operand_type(&self, id: OperandId, value: ValueId) -> Result<(), IrError> {
+    fn check_operand_type(
+        &self,
+        id: OperandId,
+        value: ValueId,
+        cases: Option<&mut HashSet<IntegerValue>>,
+    ) -> Result<(), IrError> {
         let operand = self.operand(id)?;
         let OperandOwner::Instruction(owner) = operand.owner else {
             return Err(IrError::BrokenLink);
@@ -8083,12 +8088,19 @@ impl Module {
                         .map(|value| self.value(value).map(|value| &self.types[value.ty]))
                         .transpose()?;
                     let candidate_integer = self.switch_case_integer(value)?;
-                    for &case_slot in instruction.operands().iter().skip(2).step_by(2) {
-                        if case_slot != id
-                            && let Some(other) = self.operand(case_slot)?.value
-                            && self.switch_case_integer(other)? == candidate_integer
-                        {
+                    if let Some(seen) = cases {
+                        if !seen.insert(candidate_integer) {
                             return Err(IrError::InvalidSwitch);
+                        }
+                    } else {
+                        // An edit can replace any case, including one before a duplicate.
+                        for &case_slot in instruction.operands().iter().skip(2).step_by(2) {
+                            if case_slot != id
+                                && let Some(other) = self.operand(case_slot)?.value
+                                && self.switch_case_integer(other)? == candidate_integer
+                            {
+                                return Err(IrError::InvalidSwitch);
+                            }
                         }
                     }
                     condition_type.unwrap_or(candidate_type)
@@ -8745,7 +8757,7 @@ impl Module {
     }
 
     fn check_operand_assignment(&self, id: OperandId, value: ValueId) -> Result<(), IrError> {
-        self.check_operand_assignment_impl(id, value, true, false)
+        self.check_operand_assignment_impl(id, value, true, false, None)
     }
 
     /// An operand as verification finds it: its value is already installed. Verification checks
@@ -8754,12 +8766,12 @@ impl Module {
     /// in the instructions scanned for each metadata operand. Mutation paths still check the
     /// hypothetical replacement's consumers.
     fn check_installed_operand(&self, id: OperandId, value: ValueId) -> Result<(), IrError> {
-        self.check_operand_assignment_impl(id, value, false, false)
+        self.check_operand_assignment_impl(id, value, false, false, None)
     }
 
     fn check_installed_constant_operand(&self, id: OperandId) -> Result<(), IrError> {
         let value = self.operand(id)?.value.ok_or(IrError::BrokenLink)?;
-        self.check_operand_assignment_impl(id, value, false, false)
+        self.check_operand_assignment_impl(id, value, false, false, None)
     }
 
     fn check_operand_assignment_impl(
@@ -8768,6 +8780,7 @@ impl Module {
         value: ValueId,
         check_consumers: bool,
         scope_preserved: bool,
+        cases: Option<&mut HashSet<IntegerValue>>,
     ) -> Result<(), IrError> {
         let operand = self.operand(id)?;
         let candidate = self.value(value)?;
@@ -8781,7 +8794,7 @@ impl Module {
                 {
                     return Err(IrError::CrossFunction);
                 }
-                self.check_operand_type(id, value)?;
+                self.check_operand_type(id, value, cases)?;
                 if !self.defer_instruction_metadata_contracts {
                     self.check_swift_error_operand(
                         id,
@@ -9192,6 +9205,28 @@ impl Module {
     }
 
     pub fn set_operand(&mut self, id: OperandId, value: ValueId) -> Result<(), IrError> {
+        self.set_operand_impl(id, value, None)
+    }
+
+    /// The parser fills a fresh instruction in order. Its set contains every
+    /// case already installed on this switch. Forward references cannot be
+    /// integer constants and go through the ordinary setter later.
+    pub(crate) fn set_initial_operand(
+        &mut self,
+        id: OperandId,
+        value: ValueId,
+        cases: &mut HashSet<IntegerValue>,
+    ) -> Result<(), IrError> {
+        debug_assert!(self.operand(id)?.value.is_none());
+        self.set_operand_impl(id, value, Some(cases))
+    }
+
+    fn set_operand_impl(
+        &mut self,
+        id: OperandId,
+        value: ValueId,
+        cases: Option<&mut HashSet<IntegerValue>>,
+    ) -> Result<(), IrError> {
         let old = self.operand(id)?;
         if old.value != Some(value)
             && !self.defer_instruction_metadata_contracts
@@ -9209,7 +9244,7 @@ impl Module {
         {
             return self.set_operands(&[(id, value)]);
         }
-        self.check_operand_assignment(id, value)?;
+        self.check_operand_assignment_impl(id, value, true, false, cases)?;
         if old.value == Some(value) {
             return Ok(());
         }
@@ -9504,7 +9539,7 @@ impl Module {
                             self.value_function(value).ok().flatten() == Some(function)
                         })
                 });
-                self.check_operand_assignment_impl(slot, value, true, scope_preserved)?;
+                self.check_operand_assignment_impl(slot, value, true, scope_preserved, None)?;
                 if !self.defer_instruction_metadata_contracts
                     && self.is_storage_pointer(value)?
                     && let OperandOwner::Instruction(id) = self.operand(slot)?.owner
@@ -9568,7 +9603,7 @@ impl Module {
                 continue;
             }
             for slot in self.uses(value)? {
-                self.check_operand_assignment_impl(slot, value, true, scope_preserved)?;
+                self.check_operand_assignment_impl(slot, value, true, scope_preserved, None)?;
                 match self.operand(slot)?.owner {
                     OperandOwner::Constant(owner) => pending.push(owner),
                     OperandOwner::IndirectSymbol(owner) => {
@@ -10706,10 +10741,12 @@ impl Module {
         if matches!(form, InstructionForm::ReturnVoid) && function.return_type != TypeRef::VOID {
             return Err(IrError::TypeMismatch);
         }
+        let mut cases = HashSet::default();
         for &operand in instruction.operands() {
             self.check_operand_type(
                 operand,
                 self.operand(operand)?.value.ok_or(IrError::BrokenLink)?,
+                Some(&mut cases),
             )?;
         }
         Ok(())
