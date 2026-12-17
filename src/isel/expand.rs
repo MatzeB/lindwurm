@@ -1975,3 +1975,51 @@ pub fn expand_float_minmax<X>(
         info.arguments[1],
     )))
 }
+
+/// The operation of a constant expression, with its operands expanded.
+pub fn build_constant_operation<X>(
+    cx: &mut RewriteContext<'_, X>,
+    block: BlockId,
+    e: &super::simplify::constant::ConstExpr,
+    operands: &[ValueId],
+) -> ValueId {
+    use super::simplify::constant::ExprOpcode as O;
+    use crate::mir::generic::{BinOp, Cast, Gep, Plain};
+    use GenericOp as G;
+    let flags = Flags(u32::from(e.nsw) | u32::from(e.nuw) << 1);
+    let op = match e.opcode {
+        O::GetElementPtr => G::Gep,
+        O::IntToPtr => G::Inttoptr,
+        O::PtrToInt | O::PtrToAddr => G::Ptrtoint,
+        O::Trunc => G::Trunc,
+        O::AddrSpaceCast => G::AddrSpaceCast,
+        O::BitCast => G::Bitcast,
+        O::Add => G::Add,
+        O::Sub => G::Sub,
+        O::Xor => G::Xor,
+        O::InsertElement => G::InsertElement,
+        O::ExtractElement => G::ExtractElement,
+        O::ShuffleVector => G::ShuffleVector,
+    };
+    let properties: GenericProps = match e.opcode {
+        O::GetElementPtr => Gep {
+            source_element_type: e.source_element_type.as_ref().unwrap().result_type(),
+            inbounds: e.inbounds,
+            nusw: e.nusw,
+            nuw: e.nuw,
+        }
+        .into(),
+        O::Add | O::Sub | O::Xor => BinOp {
+            flags,
+            ..BinOp::new()
+        }
+        .into(),
+        O::InsertElement | O::ExtractElement | O::ShuffleVector => Plain.into(),
+        _ => Cast {
+            flags,
+            ..Cast::new()
+        }
+        .into(),
+    };
+    cx.build_value(block, op, &e.ty, operands, properties)
+}

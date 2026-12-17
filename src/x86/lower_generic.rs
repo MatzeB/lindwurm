@@ -148,37 +148,6 @@ fn constant_text(context: &crate::mir::Context, value: crate::ir::ValueId) -> Op
     }
 }
 
-/// The lanes of a vector constant written `<type> <lane type value, ...>`.
-fn vector_lanes(ty: &LlvmType, count: usize, element: &LlvmType, text: &str) -> Option<Vec<Const>> {
-    let value = text.strip_prefix(&ty.mir_text())?.trim();
-    let inner = value.strip_prefix('<')?.strip_suffix('>')?;
-    let (mut parts, mut depth, mut start) = (Vec::new(), 0i32, 0);
-    for (i, c) in inner.char_indices() {
-        match c {
-            '{' | '[' | '<' | '(' => depth += 1,
-            '}' | ']' | '>' | ')' => depth -= 1,
-            ',' if depth == 0 => {
-                parts.push(&inner[start..i]);
-                start = i + 1;
-            }
-            _ => {}
-        }
-    }
-    parts.push(&inner[start..]);
-    if parts.len() != count {
-        return None;
-    }
-    parts
-        .iter()
-        .map(|part| {
-            operand_const(
-                element,
-                part.trim().strip_prefix(&element.mir_text())?.trim(),
-            )
-        })
-        .collect()
-}
-
 /// The lanes of a `getelementptr` of vectors: the scalar `getelementptr` of each lane's operands,
 /// a scalar operand serving all lanes.
 pub fn gep_lanes(count: usize, element: &LlvmType, text: &str) -> Option<Vec<Const>> {
@@ -315,11 +284,6 @@ fn struct_elements(ty: &LlvmType, fields: &[LlvmType], text: &str) -> Option<Vec
         .collect()
 }
 
-/// Whether a lane is a `ptrtoint` constant expression.
-fn is_pointer_integer(lane: &Const) -> bool {
-    matches!(lane, Const::Text(_, text) if text.starts_with("ptrtoint "))
-}
-
 fn flag_bits(flags: &[String]) -> u32 {
     (if flags.iter().any(|f| f == "nsw") {
         1
@@ -403,38 +367,32 @@ fn lower_constant(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operatio
         return true;
     }
     if let LlvmType::Vector {
-        count,
-        scalable: false,
         element,
+        scalable: false,
+        ..
     } = &ty
     {
-        // Select symbolic lanes through scalar address lowering: the lanes of a vector of
-        // pointers, and the `ptrtoint` lanes of an integer vector. Expand casts before building
-        // insertions so simplification cannot rebuild the original vector constant from its
-        // unchanged constant operands.
-        let lanes = if matches!(**element, LlvmType::Pointer { .. }) {
-            vector_lanes(&ty, *count as usize, element, &text)
-                .or_else(|| gep_lanes(*count as usize, element, &text))
-        } else {
-            vector_lanes(&ty, *count as usize, element, &text)
-                .filter(|lanes| lanes.iter().any(is_pointer_integer))
-        };
-        let Some(lanes) = lanes else {
+        use crate::isel::{simplify::constant::Const as C, vector_constants::*};
+        let Some(original) = C::parse_typed(&text) else {
             return false;
         };
-        let mut result = build_undef(cx.context, cx.function, &ty);
-        for (index, element) in lanes.into_iter().enumerate() {
-            let mut lane = build_constant(cx.context, cx.function, &element);
-            if is_pointer_integer(&element) {
-                let owner = matchers::defining_op(cx.context, lane).expect("a constant");
-                lane = expand_constant_expression(cx, owner).expect("an expanded cast");
-            }
-            let position = build_iconst(cx.context, cx.function, LlvmType::Integer(32), index);
-            let block = cx.block_of(operation);
-            result = cx.build_value(block, InsertElement, &ty, &[result, lane, position], Plain);
+        if matches!(*original, C::Zero { .. }) {
+            return false;
         }
-        let result = result;
-        replace_pure(cx.context, operation, result);
+        let constant = simplified_constant(&original, &cx.layout);
+        let block = cx.block_of(operation);
+        let replacement = if needs_operations(&constant) {
+            build_vector_constant(cx, block, &constant)
+        } else if matches!(**element, LlvmType::Pointer { .. })
+            || !is_number_vector(&constant, &cx.layout)
+        {
+            build_lanes(cx, block, &constant)
+        } else if !std::rc::Rc::ptr_eq(&original, &constant) {
+            materialize(cx, &constant)
+        } else {
+            return false;
+        };
+        replace_pure(cx.context, operation, replacement);
         return true;
     }
     if matches!(ty, LlvmType::Vector { .. }) {

@@ -611,6 +611,7 @@ pub fn simplify_legalized_mir(
 fn selectable_constant(constant: &Const) -> bool {
     let ty = constant.ty();
     !(matches!(constant, Const::Expr(_))
+        || matches!(constant, Const::Vector { lanes, .. } if lanes.iter().any(|c| matches!(**c, Const::Expr(_))))
         || matches!(constant, Const::Other { text, .. } if text.starts_with("ptrauth"))
         || matches!(
             ty,
