@@ -36,7 +36,7 @@ use crate::mir::{
 };
 use crate::x86::access::{block_of, operand_value, operand_values, owner_of};
 use crate::x86::builder::{Address, Input, MachineBuilder, operand_constraint, result_constraint};
-use crate::x86::extension_analysis::{memory_property, opcode_of, property};
+use crate::x86::extension_analysis::{immediate_number, memory_property, opcode_of, property};
 use crate::x86::gen_tables::folds::{COMMUTATIONS, CONDITIONAL_MOVES, FMA_COMMUTED, RELOAD_FOLDS};
 use crate::x86::instructions::*;
 use crate::x86::operands::{
@@ -1757,11 +1757,7 @@ fn register_constant(cx: &Context, operation: OperationId) -> Option<u64> {
     let constant = match flag_clobbering_constant(opcode) {
         Some(constant) => constant,
         None if matches!(opcode, MOV32ri | MOV64ri32 | MOV64ri) => {
-            // A symbol's address is no number yet.
-            let Some(PropValue::Int(constant)) = property(cx, operation, "src") else {
-                return None;
-            };
-            *constant
+            immediate_number(cx, operation, "src")?
         }
         None => return None,
     };
@@ -1874,16 +1870,14 @@ pub fn classify_transfer(
     }
     if matches!(opcode, MOV32mi | MOV64mi32) {
         let slot = spill_slot(cx, operation, "dst", slots)?;
-        let Some(PropValue::Int(constant)) = property(cx, operation, "src") else {
-            return None;
-        };
+        let constant = immediate_number(cx, operation, "src")?;
         let narrow = opcode == MOV32mi;
         return Some(Transfer::SlotConstant {
             slot,
             constant: if narrow {
-                u64::from(*constant as u32)
+                u64::from(constant as u32)
             } else {
-                *constant as u64
+                constant as u64
             },
             bits: narrow.then_some(32),
         });

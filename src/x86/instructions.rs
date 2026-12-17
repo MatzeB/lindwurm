@@ -125,12 +125,11 @@ pub enum OperandSpec {
         /// describes (Python's `OMITTED_RESULTS`); the verifier requires every other result.
         omissible: bool,
     },
-    /// An immediate of `bits` bits; a symbolic one may be the address of a symbol instead, and a
-    /// `rounding` one is an embedded rounding mode (`{rn-sae}`).
+    /// An immediate holds a number or symbol address. Embedded rounding modes
+    /// (`{rn-sae}` and friends) are always numeric.
     Immediate {
         name: &'static str,
         bits: u8,
-        symbolic: bool,
         rounding: bool,
     },
     /// A memory address of `bits` bits accessed, -1 for any size.
@@ -179,7 +178,7 @@ impl OperandSpec {
 /// The kind of one field of an instruction's properties (Python's properties dataclass fields).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PropKind {
-    /// An immediate.
+    /// An embedded rounding mode or a stack probe parameter.
     Int,
     /// An immediate that may be the address of a symbol.
     IntOrAddress,
@@ -376,7 +375,6 @@ pub mod spec {
         OperandSpec::Immediate {
             name,
             bits,
-            symbolic: false,
             rounding: false,
         }
     }
@@ -384,16 +382,7 @@ pub mod spec {
         OperandSpec::Immediate {
             name,
             bits: 2,
-            symbolic: false,
             rounding: true,
-        }
-    }
-    pub const fn sym(name: &'static str, bits: u8) -> OperandSpec {
-        OperandSpec::Immediate {
-            name,
-            bits,
-            symbolic: true,
-            rounding: false,
         }
     }
     pub const fn mem(name: &'static str, bits: i16) -> OperandSpec {
@@ -532,38 +521,28 @@ mod tests {
     use crate::x86::registers::*;
 
     #[test]
-    fn symbolic_immediate_forms() {
-        let mut symbolic = Vec::new();
+    fn immediate_property_kinds() {
         for info in &INSTRUCTIONS {
-            let accepts_symbol = info
-                .operands()
-                .iter()
-                .any(|spec| matches!(spec, OperandSpec::Immediate { symbolic: true, .. }));
-            assert_eq!(
-                accepts_symbol,
-                info.properties()
-                    .iter()
-                    .any(|field| field.kind == PropKind::IntOrAddress),
-                "{}",
-                info.name
-            );
-            if accepts_symbol {
-                symbolic.push(info.name);
+            for spec in info.operands() {
+                let OperandSpec::Immediate { name, rounding, .. } = spec else {
+                    continue;
+                };
+                let field = info.properties().iter().find(|f| f.name == *name).unwrap();
+                // Stack probe parameters describe the pseudo-instruction itself.
+                let numeric =
+                    *rounding || matches!(info.name, "STACK_PROBE_FIXED" | "STACK_PROBE_DYNAMIC");
+                assert_eq!(
+                    field.kind,
+                    if numeric {
+                        PropKind::Int
+                    } else {
+                        PropKind::IntOrAddress
+                    },
+                    "{}.{name}",
+                    info.name
+                );
             }
         }
-        assert_eq!(
-            symbolic,
-            [
-                "CMP64mi32",
-                "CMP64ri32",
-                "MOV32ri",
-                "MOV64mi32",
-                "MOV64ri",
-                "MOV64ri32",
-                "TEST64mi32",
-                "TEST64ri32"
-            ]
-        );
     }
 
     #[test]

@@ -175,9 +175,7 @@ fn flag_opcode(test: bool, bits: u32, form: &str) -> Result<Opcode> {
 /// `test` of it (Python's `flag_producer_kind`).
 pub fn flag_producer_kind(opcode: Opcode, machine: &[PropValue]) -> Option<(bool, u32)> {
     if let Some(&(_, width)) = SHIFT_FLAG_WIDTHS.iter().find(|(n, _)| *n == opcode) {
-        let PropValue::Int(count) = machine.first()? else {
-            return None;
-        };
+        let count = machine.first().expect("shift count").immediate_number()?;
         return (count & i128::from(width - 1) != 0).then_some((false, width));
     }
     FLAG_PRODUCERS

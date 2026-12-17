@@ -23,10 +23,10 @@ use crate::mir::notes::{NoteItem, Notes};
 use crate::mir::{Context, FunctionProperty, MIFunction, Type};
 use crate::x86::access::operand_value;
 use crate::x86::callee_saves::{PUSH_ORDER, register_operand, register_result};
-use crate::x86::extension_analysis::{int_property, memory_property, opcode_of};
+use crate::x86::extension_analysis::{immediate_number, memory_property, opcode_of};
 use crate::x86::instructions::{
-    ADD64ri32, LEA64r, MOV64mr, MOV64rm, MOV64rr, OperandSpec, POP64r, PUSH64r, STACK_PROBE_FIXED,
-    SUB64ri32, XCHG64rr, traits,
+    ADD64ri32, LEA64r, MOV64mr, MOV64rm, MOV64rr, OperandSpec, POP64r, PUSH64i32, PUSH64r,
+    STACK_PROBE_FIXED, SUB64ri32, XCHG64rr, traits,
 };
 use crate::x86::regalloc::support::assigned_register;
 use crate::x86::registers::{CLS_GR64, R_RBP, R_RSP, Register};
@@ -196,14 +196,15 @@ fn offset_of(register: Option<Register>, frame: &Frame) -> Option<i64> {
 
 fn defined_offset(cx: &Context, operation: OperationId, frame: &Frame) -> Option<i64> {
     let opcode = opcode_of(cx, operation)?;
-    if opcode == PUSH64r {
+    if matches!(opcode, PUSH64r | PUSH64i32) {
         return frame.rsp.map(|rsp| rsp - SLOT);
     }
     if opcode == POP64r {
         return frame.rsp.map(|rsp| rsp + SLOT);
     }
     if opcode == STACK_PROBE_FIXED {
-        let size = int_property(cx, operation, "size")? as i64;
+        let size =
+            immediate_number(cx, operation, "size").expect("numeric stack probe size") as i64;
         return frame.rsp.map(|rsp| rsp - size);
     }
     if opcode == ADD64ri32 || opcode == SUB64ri32 {
@@ -214,7 +215,8 @@ fn defined_offset(cx: &Context, operation: OperationId, frame: &Frame) -> Option
             ),
             frame,
         )?;
-        let size = int_property(cx, operation, "src2")? as i64;
+        let size = immediate_number(cx, operation, "src2").expect("frame code moves RSP by numbers")
+            as i64;
         return Some(if opcode == ADD64ri32 {
             source + size
         } else {
@@ -306,7 +308,7 @@ fn written(
     let Some(opcode) = opcode_of(cx, operation) else {
         return (units, Some(Vec::new()));
     };
-    if opcode == PUSH64r {
+    if matches!(opcode, PUSH64r | PUSH64i32) {
         return (units, frame.rsp.map(|rsp| vec![(rsp - SLOT, rsp)]));
     }
     let mut ranges = Vec::new();

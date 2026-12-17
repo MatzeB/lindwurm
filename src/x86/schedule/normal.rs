@@ -1758,6 +1758,57 @@ func @f {{
     }
 
     #[test]
+    fn recomputed_flags_of_a_symbol_have_their_own_address() {
+        for op in ["SUB64ri32", "ADD64ri32"] {
+            let mut module = example(&format!(
+                "%v:x.gr64, %flags:x.eflags = x.{op} [@handler +8] %a:x.gr64
+    %byte:x.gr8 = x.SETCCr [$x.below] %flags:x.eflags"
+            ));
+            let cx = &mut module.contexts[0];
+            let block = module.functions[0].entry(cx).unwrap();
+            let total = cx.block(block).operations()[0];
+            let user = cx.block(block).operations()[1];
+            let compare = recompute_flags(cx, total, user).unwrap();
+            assert_eq!(
+                opcode_of(cx, compare),
+                Some(crate::x86::instructions::CMP64ri32)
+            );
+            let source = if op == "SUB64ri32" {
+                operand_values(cx, total)[0]
+            } else {
+                cx.operation(total).results()[0]
+            };
+            assert_eq!(operand_values(cx, compare), [source]);
+            let address = |op| property(cx, op, "src2").unwrap();
+            assert_eq!(address(compare), address(total));
+            assert!(!std::ptr::eq(address(compare), address(total)));
+        }
+    }
+
+    #[test]
+    fn shift_by_a_symbol_promises_no_flags() {
+        use crate::x86::select::compare::flag_producer_kind;
+        for (count, kind) in [("@count", None), ("3", Some((false, 64)))] {
+            let module = example(&format!(
+                "%v:x.gr64, %flags:x.eflags = x.SHL64ri [{count}] %a:x.gr64"
+            ));
+            let cx = &module.contexts[0];
+            let block = module.functions[0].entry(cx).unwrap();
+            let shift = cx.block(block).operations()[0];
+            assert_eq!(
+                flag_producer_kind(
+                    opcode_of(cx, shift).unwrap(),
+                    &cx.operation(shift)
+                        .properties::<OperationProperties>()
+                        .unwrap()
+                        .machine
+                ),
+                kind
+            );
+        }
+    }
+
+    #[test]
     fn copy_keeps_its_address_when_the_original_is_remapped() {
         let mut module = example("%dst:x.gr64 = x.LEA64r [13(#0,#1,2)] %a:x.gr64, %b:x.gr64");
         let cx = &mut module.contexts[0];

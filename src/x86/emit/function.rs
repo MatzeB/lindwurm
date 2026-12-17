@@ -863,18 +863,11 @@ impl<'a> Emitter<'a> {
 
     // ---- operand text
 
-    fn immediate_op(
-        &self,
-        operation: OperationId,
-        opcode: Opcode,
-        name: &str,
-        symbolic: bool,
-    ) -> Res<ByteString> {
+    fn immediate_op(&self, operation: OperationId, opcode: Opcode, name: &str) -> Res<ByteString> {
         match field(self.cx, operation, opcode, name)? {
             PropValue::Address(constant) => {
-                let suffix = immediate_suffix(constant.relocation)
-                    .filter(|_| symbolic)
-                    .ok_or("an immediate relocation")?;
+                let suffix =
+                    immediate_suffix(constant.relocation).ok_or("an immediate relocation")?;
                 let AddressTarget::Symbol(symbol) = &constant.target else {
                     return Err("an immediate that is not a symbol".into());
                 };
@@ -1199,9 +1192,7 @@ impl<'a> Emitter<'a> {
                         _ => return Err(format!("{} without a rounding mode", opcode.name())),
                     }
                 }
-                OperandSpec::Immediate { symbolic, .. } => {
-                    self.immediate_op(operation, opcode, name, *symbolic)?
-                }
+                OperandSpec::Immediate { .. } => self.immediate_op(operation, opcode, name)?,
                 OperandSpec::ConditionCode { .. } => {
                     let PropValue::Cond(condition) = field(cx, operation, opcode, name)? else {
                         return Err("a condition code operand without condition".into());

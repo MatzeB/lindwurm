@@ -10,7 +10,7 @@ use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use crate::ir::{BlockId, Trait, ValueProducer};
 use crate::mir::{Context, MIFunction};
 use crate::x86::access::value_of_operand;
-use crate::x86::extension_analysis::{int_property, opcode_of};
+use crate::x86::extension_analysis::{immediate_number, opcode_of};
 use crate::x86::instructions::*;
 use crate::x86::post_regalloc_liveness::RegisterLivenessQuery;
 use crate::x86::regalloc::alloc::assigned_register;
@@ -48,11 +48,7 @@ fn hoist_shift(cx: &mut Context, block: BlockId, dominators: &DominatorTree<Bloc
     } else {
         32
     };
-    if int_property(cx, shift, "src2")
-        .unwrap_or(0)
-        .rem_euclid(width)
-        == 0
-    {
+    if immediate_number(cx, shift, "src2").is_none_or(|n| n.rem_euclid(width) == 0) {
         return false;
     }
     let incoming = cx.block(block).incoming()[0];

@@ -335,10 +335,6 @@ def operand_types():
 
 
 OPERAND_TYPES = operand_types()
-SYMBOLIC_IMMEDIATES = {
-    "MOV32ri", "MOV64ri", "MOV64ri32", "MOV64mi32",
-    "CMP64ri32", "CMP64mi32", "TEST64ri32", "TEST64mi32",
-}
 VSIB_MEMORY = ("vx32mem", "vx64mem", "vy32mem", "vy64mem", "vx32xmem", "vx64xmem", "vy32xmem",
                "vy64xmem", "vz32mem", "vz64mem")
 
@@ -363,7 +359,7 @@ def instruction_operands(data, instance, omitted=None):
     """The operands and results of an instruction in Python's order (`operands_results`) as
     (key, spec) pairs, with the reasons it is unsupported. A spec is a tuple:
     ("rs", i), ("ws", i), ("ad", i), ("rr", name, i, constraint), ("wr", name, i, constraint, tied),
-    ("imm", name, bits, symbolic), ("address", name, bits, kind), ("br", name, bits),
+    ("imm", name, bits), ("address", name, bits, kind), ("br", name, bits),
     ("call", name), ("cc", name); a constraint is ("reg", name) or ("cls", name)."""
     result: list = []
     unsupported: list[str] = []
@@ -416,7 +412,7 @@ def instruction_operands(data, instance, omitted=None):
             operand_index += 1
         elif (kind := OPERAND_TYPES.get(arg_def)) is not None:
             if kind[0] == "imm":
-                spec = ("imm", name, kind[1], instance["!name"] in SYMBOLIC_IMMEDIATES)
+                spec = ("imm", name, kind[1])
             elif kind[0] == "address":
                 spec = ("address", name, kind[1], kind[2])
             elif kind[0] == "br":
@@ -485,7 +481,7 @@ def instruction_properties(instance):
         if name is None or kind is None:
             continue
         if kind[0] == "imm":
-            fields.append(("sym" if instance["!name"] in SYMBOLIC_IMMEDIATES else "int", name))
+            fields.append(("int" if arg["def"] == "AVX512RC" else "sym", name))
         elif kind[0] == "address":
             fields.append((("address", kind[2]), name))
         elif kind[0] in ("cc", "call"):
@@ -545,7 +541,7 @@ def spec_to_python(spec) -> str:
             tied += ", omissible=True"
         return f"WriteRegister({name(spec[1])}, {spec[2]}, {constraint(spec[3])}{tied})"
     if kind == "imm":
-        flag = ", symbolic=True" if spec[3] else ", rounding=True" if spec[2] == 2 else ""
+        flag = ", rounding=True" if spec[2] == 2 else ""
         return f"ImmediateOperand({py_str(spec[1])}, {spec[2]}{flag})"
     if kind == "address":
         cls = {"plain": "AddressOperand"}.get(spec[3], "AddressOperand")
@@ -650,13 +646,13 @@ def extra_instructions():
     rsp, eflags = ("reg", "RSP"), ("reg", "EFLAGS")
     probe_layout = (("int", "step"), ("int", "size"))
     probe_fixed = [("OP_RSP", ("rr", "", 0, rsp)), ("OP_state", ("rs", 1)),
-                   ("OP_step", ("imm", "step", 32, False)), ("OP_size", ("imm", "size", 32, False)),
+                   ("OP_step", ("imm", "step", 32)), ("OP_size", ("imm", "size", 32)),
                    ("RES_RSP", ("wr", "", 0, rsp, None)),
                    ("RES_scratch", ("wr", "scratch", 1, ("reg", "R11"), None)),
                    ("RES_EFLAGS", ("wr", "", 2, eflags, None)), ("RES_state", ("ws", 3))]
     nosp = ("cls", "GR64_NOSP")
     probe_dynamic = [("OP_RSP", ("rr", "", 0, rsp)), reg("target", 1, nosp), ("OP_state", ("rs", 2)),
-                     ("OP_step", ("imm", "step", 32, False)),
+                     ("OP_step", ("imm", "step", 32)),
                      ("RES_RSP", ("wr", "", 0, rsp, None)),
                      ("RES_scratch", ("wr", "scratch", 1, nosp, None, True)),
                      ("RES_EFLAGS", ("wr", "", 2, eflags, None)), ("RES_state", ("ws", 3))]
@@ -823,7 +819,7 @@ def rust_spec(spec) -> str:
     if kind == "imm":
         if spec[2] == 2:
             return f"spec::rounding({rust_str(spec[1])})"
-        return f"spec::{'sym' if spec[3] else 'imm'}({rust_str(spec[1])}, {spec[2]})"
+        return f"spec::imm({rust_str(spec[1])}, {spec[2]})"
     if kind == "address":
         if spec[3] == "plain":
             return f"spec::mem({rust_str(spec[1])}, {spec[2]})"

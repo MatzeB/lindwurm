@@ -475,25 +475,9 @@ impl Selector<'_> {
             .operand(self.cx.operation(operation).operands()[0])
             .value
             .ok_or("an empty operand")?;
-        let old = super::memory_opcode(self.cx, operation).ok_or("not a machine instruction")?;
-        // The rounding immediate, the legacy form's second operand, is the VEX form's third.
-        let immediate = old
-            .info()
-            .properties()
-            .iter()
-            .position(|f| f.name == "src2")
-            .and_then(|position| {
-                match self
-                    .cx
-                    .operation(operation)
-                    .properties::<OperationProperties>()?
-                    .machine
-                    .get(position)?
-                {
-                    PropValue::Int(value) => Some(*value),
-                    _ => None,
-                }
-            });
+        // The legacy form's second operand becomes the VEX form's third.
+        let immediate =
+            crate::x86::extension_analysis::property(self.cx, operation, "src2").cloned();
         let inputs: Vec<&'static str> = vex
             .info()
             .operands()
@@ -516,7 +500,7 @@ impl Selector<'_> {
             .reg(inputs[0], upper)
             .reg(inputs[1], source);
         if let Some(immediate) = immediate {
-            builder = builder.imm("src3", immediate);
+            builder = builder.value("src3", immediate);
         }
         let built = builder.build(self.cx)?;
         let old_result = self.cx.operation(operation).results()[0];

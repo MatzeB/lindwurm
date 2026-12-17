@@ -13,7 +13,7 @@ use crate::x86::access::{block_of, operand_value, owner_of, value_of_operand};
 use crate::x86::builder::{Built, MachineBuilder};
 use crate::x86::extension_analysis::{ExtensionKind, KnownExtensions};
 use crate::x86::extension_analysis::{
-    int_property, memory_property, opcode_of, property, x86_extension_rule,
+    immediate_number, memory_property, opcode_of, property, x86_extension_rule,
 };
 use crate::x86::flags_late::reuse_surviving_comparisons;
 use crate::x86::instructions::AddressKind;
@@ -394,7 +394,7 @@ fn memory_incdec(cx: &mut Context, operation: OperationId) -> OperationId {
     }
     // Selection represents negative immediates by their unsigned bits too.
     let half = 1i128 << (bits - 1);
-    let Some(immediate) = int_property(cx, operation, "src2") else {
+    let Some(immediate) = immediate_number(cx, operation, "src2") else {
         return operation;
     };
     let amount = (immediate + half).rem_euclid(1i128 << bits) - half;
@@ -452,7 +452,7 @@ fn match_incdec(cx: &Context, operation: OperationId) -> Option<Replacement> {
         return None;
     }
     // Selection represents 32-bit negative immediates by their unsigned bits.
-    let src2 = int_property(cx, operation, "src2")?;
+    let src2 = immediate_number(cx, operation, "src2")?;
     let mut amount = (src2 + (1 << 31)).rem_euclid(1 << 32) - (1 << 31);
     if opcode == SUB32ri || opcode == SUB64ri32 {
         amount = -amount;
@@ -835,7 +835,9 @@ fn match_zero(
     operation: OperationId,
     flags: &mut RegisterLivenessQuery,
 ) -> Option<Replacement> {
-    if opcode_of(cx, operation) != Some(MOV32ri) || int_property(cx, operation, "src") != Some(0) {
+    if opcode_of(cx, operation) != Some(MOV32ri)
+        || immediate_number(cx, operation, "src") != Some(0)
+    {
         return None;
     }
     let mut live = flags.live_after(cx, operation);
@@ -898,7 +900,7 @@ fn slot_adjustment(cx: &Context, operation: OperationId) -> i64 {
             if results.len() != 3 {
                 return 0;
             }
-            if int_property(cx, operation, "src2") != Some(SLOT_SIZE as i128)
+            if immediate_number(cx, operation, "src2") != Some(SLOT_SIZE as i128)
                 || !cx.value(results[1]).uses().is_empty()
             {
                 return 0;
@@ -1020,7 +1022,7 @@ fn sum_factor(cx: &Context, operation: OperationId, policy: &X86Policy) -> Optio
     {
         return None;
     }
-    sum_factor_shifts(int_property(cx, operation, "src2")?)
+    sum_factor_shifts(immediate_number(cx, operation, "src2")?)
 }
 
 /// Replace `imul $c, %x, %r` by `lea (x,x,f-1), scratch` and `lea (x,scratch,2**s), r`.
@@ -1152,10 +1154,10 @@ fn constant_contents(cx: &Context, operation: OperationId) -> Option<(Opcode, u6
         return Some((MOV32ri, 0));
     }
     if opcode == MOV32ri {
-        return int_property(cx, operation, "src").map(|s| (MOV32ri, (s as u64) & 0xFFFF_FFFF));
+        return immediate_number(cx, operation, "src").map(|s| (MOV32ri, (s as u64) & 0xFFFF_FFFF));
     }
     if opcode == MOV64ri32 || opcode == MOV64ri {
-        return int_property(cx, operation, "src").map(|s| (opcode, s as u64));
+        return immediate_number(cx, operation, "src").map(|s| (opcode, s as u64));
     }
     None
 }

@@ -269,12 +269,6 @@ fn memory_length(operand: &str) -> usize {
 }
 
 fn immediate_length(mnemonic: &str, operand: &str, vector: bool) -> usize {
-    let Some(mut value) = python_int(&operand[1..]) else {
-        return 4;
-    };
-    if (1i128 << 31..1i128 << 32).contains(&value) {
-        value -= 1i128 << 32; // A 32-bit immediate written unsigned.
-    }
     if mnemonic.starts_with("movabs") {
         return 8;
     }
@@ -287,6 +281,13 @@ fn immediate_length(mnemonic: &str, operand: &str, vector: bool) -> usize {
     }
     if mnemonic.ends_with('b') {
         return 1;
+    }
+    // Symbols occupy the entire immediate field.
+    let Some(mut value) = python_int(&operand[1..]) else {
+        return if mnemonic.ends_with('w') { 2 } else { 4 };
+    };
+    if (1i128 << 31..1i128 << 32).contains(&value) {
+        value -= 1i128 << 32;
     }
     if mnemonic.starts_with("mov") || mnemonic.starts_with("test") {
         return if mnemonic.ends_with('w') { 2 } else { 4 };
@@ -493,6 +494,19 @@ mod tests {
         ("leaq\t(%rbp), %rax", 4),
         ("lock\tcmpxchgq\t%rcx, (%rdi)", 5),
     ];
+
+    #[test]
+    fn symbols_fill_the_immediate_field() {
+        for (mnemonic, bytes) in [
+            ("addb", 1),
+            ("shlq", 1),
+            ("addw", 2),
+            ("addq", 4),
+            ("movabsq", 8),
+        ] {
+            assert_eq!(immediate_length(mnemonic, "$symbol", false), bytes);
+        }
+    }
 
     #[test]
     fn lengths_match_the_assembler() {

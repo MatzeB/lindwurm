@@ -419,6 +419,23 @@ pub struct AsmOperands {
 }
 
 impl PropValue {
+    /// A symbol's address becomes a number only at link time.
+    pub fn immediate_number(&self) -> Option<i128> {
+        match self {
+            Self::Int(value) => Some(*value),
+            Self::Address(_) => None,
+            Self::Mem(_)
+            | Self::Cond(_)
+            | Self::Clobbers(_)
+            | Self::Template(_)
+            | Self::Asm(_)
+            | Self::TrapSlots(_)
+            | Self::Probabilities(_)
+            | Self::Profiled(_)
+            | Self::Unpredictable(_) => panic!("expected an immediate, got {self:?}"),
+        }
+    }
+
     /// Follow a change of the operand list (Python's `remap_operands` of the properties that name
     /// operands): `mapping` has the new number of each operand, none for one that is gone. `program`
     /// says that a template is the program of an x87 expression.

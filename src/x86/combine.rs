@@ -15,7 +15,8 @@ use crate::x86::access::{operand_value, owner_of};
 use crate::x86::builder::{Address, Input, MachineBuilder};
 use crate::x86::extension_analysis::{Extension, ExtensionKind, KnownExtensions, implies_all};
 use crate::x86::extension_analysis::{
-    int_property, memory_property, opcode_of, property, register_extension_of, x86_extension_rule,
+    immediate_number, memory_property, opcode_of, property, register_extension_of,
+    x86_extension_rule,
 };
 use crate::x86::gen_tables::folds::is_full_store;
 use crate::x86::instructions::*;
@@ -65,7 +66,7 @@ fn combine_sub32rr(ctx: &CombineContext, cx: &mut Context, operation: OperationI
     let Some(zero) = owner_of(cx, src1) else {
         return;
     };
-    if opcode_of(cx, zero) != Some(MOV32ri) || int_property(cx, zero, "src") != Some(0) {
+    if opcode_of(cx, zero) != Some(MOV32ri) || immediate_number(cx, zero, "src") != Some(0) {
         return;
     }
     let src2 = operand_value(cx, operation, 1);
@@ -106,7 +107,7 @@ fn extension_guarantee(cx: &Context, operation: OperationId) -> Option<Vec<Exten
             return None;
         }
         let width = if opcode == AND32ri { 32 } else { 64 };
-        let mask = int_property(cx, operation, "src2")? & ((1i128 << width) - 1);
+        let mask = immediate_number(cx, operation, "src2")? & ((1i128 << width) - 1);
         if mask == 0 || mask & (mask + 1) != 0 || (width == 64 && mask >= 1 << 31) {
             return None;
         }
@@ -153,22 +154,19 @@ fn combine_mask(cx: &mut Context, operation: OperationId) -> bool {
     let mut source = operand_value(cx, operation, 0);
     let mask: Option<i128>;
     if matches!(opcode, AND32ri | AND64ri32) {
-        mask = int_property(cx, operation, "src2");
+        mask = immediate_number(cx, operation, "src2");
     } else {
         let mut found = None;
         for index in [1usize, 0] {
             if let Some(constant) = owner_of(cx, operand_value(cx, operation, index))
                 && matches!(opcode_of(cx, constant), Some(MOV32ri | MOV64ri | MOV64ri32))
             {
-                found = Some(match property(cx, constant, "src") {
-                    Some(PropValue::Int(n)) => Some(*n),
-                    _ => None,
-                });
+                found = immediate_number(cx, constant, "src");
                 source = operand_value(cx, operation, 1 - index);
                 break;
             }
         }
-        mask = found.flatten();
+        mask = found;
     }
     let new_opcode = match mask {
         Some(255) => MOVZX32rr8,
@@ -193,7 +191,7 @@ fn high_byte_source(cx: &Context, value: ValueId) -> Option<ValueId> {
     if !matches!(
         opcode_of(cx, shift),
         Some(SHR32ri | SHR64ri | SAR32ri | SAR64ri)
-    ) || int_property(cx, shift, "src2") != Some(8)
+    ) || immediate_number(cx, shift, "src2") != Some(8)
         || cx.value(value).uses().len() != 1
         || has_uses(cx, result(cx, shift, 1))
     {
@@ -384,7 +382,7 @@ fn combine_compared_lea(cx: &mut Context, operation: OperationId) -> bool {
     let Some(comparison) = offset_comparison(cx, source, block, wide, constant.offset) else {
         return false;
     };
-    let immediate = int_property(cx, comparison, "src2").expect("an immediate");
+    let immediate = immediate_number(cx, comparison, "src2").expect("an immediate");
     let built = MachineBuilder::new(if wide { SUB64ri32 } else { SUB32ri }, block)
         .imm("src2", immediate)
         .reg("src1", Input::Now(source))
@@ -404,7 +402,7 @@ fn compares_offset(cx: &Context, comparison: OperationId, wide: bool, offset: i6
     {
         return false;
     }
-    let Some(immediate) = int_property(cx, comparison, "src2") else {
+    let Some(immediate) = immediate_number(cx, comparison, "src2") else {
         return false;
     };
     if wide {
@@ -651,7 +649,7 @@ fn combine_low_half(cx: &mut Context, operation: OperationId) {
         return;
     };
     if [VEXTRACTI128rri, VEXTRACTF128rri].contains(&opcode)
-        && int_property(cx, operation, "src2") == Some(0)
+        && immediate_number(cx, operation, "src2") == Some(0)
     {
         let source = operand_value(cx, operation, 0);
         for use_ in cx.value(result(cx, operation, 0)).uses().to_vec() {
@@ -661,7 +659,7 @@ fn combine_low_half(cx: &mut Context, operation: OperationId) {
         }
         return;
     }
-    if opcode == VEXTRACTI32X4Zrri && int_property(cx, operation, "idx") == Some(0) {
+    if opcode == VEXTRACTI32X4Zrri && immediate_number(cx, operation, "idx") == Some(0) {
         // The low quarter of a ZMM register, read in place from zmm0 to zmm15
         // (`x86/regalloc/evex.rs` admits the others where it can).
         let source = operand_value(cx, operation, 0);
@@ -672,13 +670,13 @@ fn combine_low_half(cx: &mut Context, operation: OperationId) {
         }
         return;
     }
-    if opcode == VINSERTI128rri && int_property(cx, operation, "src3") == Some(1) {
+    if opcode == VINSERTI128rri && immediate_number(cx, operation, "src3") == Some(1) {
         // The upper half put back where it came from.
         let whole = operand_value(cx, operation, 0);
         let half = owner_of(cx, operand_value(cx, operation, 1));
         if let Some(half) = half
             && opcode_of(cx, half) == Some(VEXTRACTI128rri)
-            && int_property(cx, half, "src2") == Some(1)
+            && immediate_number(cx, half, "src2") == Some(1)
             && operand_value(cx, half, 0) == whole
             && whole_operand(cx, operation, 0)
         {
@@ -689,9 +687,9 @@ fn combine_low_half(cx: &mut Context, operation: OperationId) {
         return;
     }
     let (zero_op, wide_class) =
-        if opcode == VINSERTI128rri && int_property(cx, operation, "src3") == Some(0) {
+        if opcode == VINSERTI128rri && immediate_number(cx, operation, "src3") == Some(0) {
             (AVX_SET0, CLS_VR256)
-        } else if opcode == VINSERTI32X4Zrri && int_property(cx, operation, "src3") == Some(0) {
+        } else if opcode == VINSERTI32X4Zrri && immediate_number(cx, operation, "src3") == Some(0) {
             // The same of a ZMM register: a VEX instruction zeroes all of it above its XMM
             // result. Its XMM register is one of xmm0 to xmm15.
             (AVX512_512_SET0, CLS_VR512_0_15)

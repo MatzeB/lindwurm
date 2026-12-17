@@ -7,7 +7,7 @@ use crate::mir::{Context, OperationProperties};
 use crate::x86::access::{block_of, owner_of, value_of_operand as value_of};
 use crate::x86::builder::{Address, Input, MachineBuilder};
 use crate::x86::combine::frame_state_of;
-use crate::x86::extension_analysis::{int_property, memory_property, opcode_of, property};
+use crate::x86::extension_analysis::{immediate_number, memory_property, opcode_of, property};
 use crate::x86::gen_tables::folds::{
     COMPARISON_OF_SUBTRACTION, UNFOLD_COMPARISON, UNFOLD_READ_MODIFY_WRITE, is_carry_flag_user,
 };
@@ -246,7 +246,10 @@ fn unfold_read_modify_write(
         .before(operation)
         .reg("src1", Input::Now(loaded));
     if has_immediate(register_opcode, "src2") {
-        builder = builder.imm("src2", int_property(cx, operation, "src2")?);
+        builder = builder.value(
+            "src2",
+            property(cx, operation, "src2").expect("immediate").clone(),
+        );
     } else {
         let other = value_of(
             cx,
@@ -317,7 +320,7 @@ pub fn recompute_flags(
         return flag_of_setcc(cx, operation, before);
     };
     let block = block_of(cx, before);
-    let immediate = int_property(cx, operation, "src2");
+    let immediate = has_immediate(compare, "src2");
     let values: Vec<ValueId> = cx
         .operation(operation)
         .operands()
@@ -327,11 +330,13 @@ pub fn recompute_flags(
     let mut builder = MachineBuilder::new(compare, block)
         .before(before)
         .reg("src1", Input::Now(values[0]));
-    if values.len() > 1 {
+    if immediate {
+        builder = builder.value(
+            "src2",
+            property(cx, operation, "src2").expect("immediate").clone(),
+        );
+    } else {
         builder = builder.reg("src2", Input::Now(values[1]));
-    }
-    if let Some(immediate) = immediate {
-        builder = builder.imm("src2", immediate);
     }
     Some(builder.build(cx).expect("a comparison").op)
 }
@@ -360,20 +365,21 @@ fn carry_of_sum(
         }
     }
     let block = block_of(cx, before);
-    let immediate = int_property(cx, operation, "src2");
     let sum = flag_producer_result(cx, operation);
     let mut builder = MachineBuilder::new(compare, block)
         .before(before)
         .reg("src1", Input::Now(sum));
-    match immediate {
-        Some(immediate) => builder = builder.imm("src2", immediate),
-        None => {
-            let first = value_of(
-                cx,
-                cx.operation(operation).operands()[register_operand(opcode, "src1")?],
-            );
-            builder = builder.reg("src2", Input::Now(first));
-        }
+    if has_immediate(compare, "src2") {
+        builder = builder.value(
+            "src2",
+            property(cx, operation, "src2").expect("immediate").clone(),
+        );
+    } else {
+        let first = value_of(
+            cx,
+            cx.operation(operation).operands()[register_operand(opcode, "src1")?],
+        );
+        builder = builder.reg("src2", Input::Now(first));
     }
     Some(builder.build(cx).expect("a comparison").op)
 }
@@ -670,12 +676,13 @@ pub(crate) fn restored_flags(cx: &Context, operation: OperationId) -> Option<Val
     } else {
         byte_restore(condition)
     };
-    if form
-        != Some((
-            opcode_of(cx, operation)?,
-            int_property(cx, operation, "src2"),
-        ))
-    {
+    let opcode = opcode_of(cx, operation)?;
+    let immediate = if has_immediate(opcode, "src2") {
+        Some(immediate_number(cx, operation, "src2")?)
+    } else {
+        None
+    };
+    if form != Some((opcode, immediate)) {
         return None;
     }
     let flags = value_of(cx, cx.operation(setcc).operands()[0]);

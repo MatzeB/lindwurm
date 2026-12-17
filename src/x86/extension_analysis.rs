@@ -361,11 +361,14 @@ pub fn property<'a>(cx: &'a Context, operation: OperationId, field: &str) -> Opt
         .get(position)
 }
 
-pub fn int_property(cx: &Context, operation: OperationId, field: &str) -> Option<i128> {
-    match property(cx, operation, field)? {
-        PropValue::Int(n) => Some(*n),
-        _ => None,
-    }
+pub fn immediate_number(cx: &Context, operation: OperationId, field: &str) -> Option<i128> {
+    property(cx, operation, field)
+        .expect("missing immediate field")
+        .immediate_number()
+}
+
+fn shift_count(cx: &Context, operation: OperationId, width: u32) -> Option<u32> {
+    immediate_number(cx, operation, "src2").map(|n| n.rem_euclid(i128::from(width)) as u32)
 }
 
 /// The address properties of the first address of an instruction.
@@ -531,7 +534,7 @@ pub fn x86_extension_rule(
         if let Some(control) = operand(cx, result, 1)
             && let Some(owner) = crate::x86::access::owner_of(cx, control)
             && matches!(opcode_of(cx, owner), Some(MOV32ri | MOV64ri32 | MOV64ri))
-            && let Some(value) = int_property(cx, owner, "src")
+            && let Some(value) = immediate_number(cx, owner, "src")
         {
             let start = (value & 255) as u32;
             let length = ((value >> 8) & 255) as u32;
@@ -545,20 +548,21 @@ pub fn x86_extension_rule(
             }
         }
     } else if matches!(opcode, MOV32ri | MOV64ri32 | MOV64ri) {
-        if let Some(PropValue::Int(value)) = property(cx, operation, "src") {
-            facts.push(constant(*value, if opcode == MOV32ri { 32 } else { 64 }));
+        if let Some(value) = immediate_number(cx, operation, "src") {
+            facts.push(constant(value, if opcode == MOV32ri { 32 } else { 64 }));
         }
     } else if matches!(opcode, AND32ri | AND64ri32) && first_result {
         let width = if opcode == AND32ri { 32 } else { 64 };
-        let mask = int_property(cx, operation, "src2").unwrap_or(0) & ((1i128 << width) - 1);
-        if opcode == AND32ri || mask < 1 << 31 {
+        if let Some(mask) =
+            immediate_number(cx, operation, "src2").map(|n| n & ((1i128 << width) - 1))
+            && (opcode == AND32ri || mask < 1 << 31)
+        {
             facts.push(Extension::new(128 - mask.leading_zeros(), Zero, 64));
         }
     } else if matches!(opcode, IMUL32rr | IMUL32rri | ADD32rr | ADD32ri) && first_result {
         let left = zero_bits(cx, known, operand(cx, result, 0), 32);
         let right = if matches!(opcode, IMUL32rri | ADD32ri) {
-            let immediate = int_property(cx, operation, "src2").unwrap_or(0) & 0xFFFF_FFFF;
-            Some(128 - immediate.leading_zeros())
+            immediate_number(cx, operation, "src2").map(|n| 128 - (n & 0xFFFF_FFFF).leading_zeros())
         } else {
             zero_bits(cx, known, operand(cx, result, 1), 32)
         };
@@ -574,9 +578,8 @@ pub fn x86_extension_rule(
         }
     } else if matches!(opcode, SHR32ri | SHR64ri) && first_result {
         let width = if opcode == SHR32ri { 32 } else { 64 };
-        let count = (int_property(cx, operation, "src2")
-            .unwrap_or(0)
-            .rem_euclid(i128::from(width))) as u32;
+        // An unknown logical right shift preserves the high zeros.
+        let count = shift_count(cx, operation, width).unwrap_or(0);
         let mut bits = zero_bits(cx, known, operand(cx, result, 0), width);
         if let Some(b) = bits {
             bits = Some(b.saturating_sub(count));
@@ -591,10 +594,8 @@ pub fn x86_extension_rule(
         }
     } else if matches!(opcode, SHL32ri | SHL64ri) && first_result {
         let width = if opcode == SHL32ri { 32 } else { 64 };
-        let count = (int_property(cx, operation, "src2")
-            .unwrap_or(0)
-            .rem_euclid(i128::from(width))) as u32;
-        if let Some(b) = zero_bits(cx, known, operand(cx, result, 0), width)
+        if let Some(count) = shift_count(cx, operation, width)
+            && let Some(b) = zero_bits(cx, known, operand(cx, result, 0), width)
             && b + count < width
         {
             facts.push(Extension::new(b + count, Zero, 64));
@@ -619,10 +620,9 @@ pub fn x86_extension_rule(
         facts.push(Extension::new(bits, Zero, 64));
     } else if matches!(opcode, SAR32ri | SAR64ri) && first_result {
         let width = if opcode == SAR32ri { 32 } else { 64 };
-        let count = (int_property(cx, operation, "src2")
-            .unwrap_or(0)
-            .rem_euclid(i128::from(width))) as u32;
-        if count != 0 {
+        if let Some(count) = shift_count(cx, operation, width)
+            && count != 0
+        {
             facts.push(Extension::new(width - count, Sign, width));
         }
     }
