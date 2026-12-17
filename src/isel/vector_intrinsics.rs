@@ -105,7 +105,7 @@ pub fn builtin_with(
     )
 }
 
-fn ordered_reduction(cx: Cx<'_, '_>, operation: OperationId) -> Option<ValueId> {
+pub fn expand_ordered_reduction(cx: Cx<'_, '_>, operation: OperationId) -> ValueId {
     let name = cx.callee_name(operation).unwrap_or_default();
     let step = if name.split('.').nth(3) == Some("fadd") {
         GenericOp::Fadd
@@ -119,7 +119,7 @@ fn ordered_reduction(cx: Cx<'_, '_>, operation: OperationId) -> Option<ValueId> 
     let LlvmType::Vector { count, element, .. } = ty else {
         panic!("Invalid vector reduction {name}")
     };
-    let mut result: Option<ValueId> = None;
+    let mut result = start;
     for n in 0..count {
         let constant = crate::isel::generic_build::build_iconst(
             cx.context,
@@ -134,19 +134,12 @@ fn ordered_reduction(cx: Cx<'_, '_>, operation: OperationId) -> Option<ValueId> 
             &[vector, constant],
             crate::mir::generic::Plain,
         );
-        let first = match result {
-            None => start,
-            Some(r) => r,
-        };
-        result = Some(
-            cx.build_value(
-                cx.block_of(operation),
-                step,
-                &element,
-                &[first, lane],
-                crate::mir::generic::generic_properties(step, Fields::new())
-                    .expect("a well-formed record"),
-            ),
+        result = cx.build_value(
+            cx.block_of(operation),
+            step,
+            &element,
+            &[result, lane],
+            crate::mir::generic::BinOp::new(),
         );
     }
     result
@@ -840,8 +833,8 @@ pub fn vector_intrinsic_rules() -> Vec<RewriteRule<()>> {
             .on_callee_prefixes(&["llvm.scmp.", "llvm.ucmp."]),
         RewriteRule::new("_fixed_vector_splice", fixed_vector_splice)
             .on_callee_prefixes(&["llvm.vector.splice.", "llvm.experimental.vector.splice."]),
-        RewriteRule::new("R_ORDERED_REDUCTIONS", |cx, op| {
-            let replacement = ordered_reduction(cx, op).expect("a reduction");
+        RewriteRule::new("replace_by", |cx, op| {
+            let replacement = expand_ordered_reduction(cx, op);
             replace_pure(cx.context, op, replacement);
             true
         })

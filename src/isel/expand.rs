@@ -1419,7 +1419,7 @@ fn compare_bound<X>(
     anchor: OperationId,
     predicate: Predicate,
     lhs: ValueId,
-    bound: i64,
+    bound: impl Into<BigInt>,
 ) -> R<ValueId> {
     let ty = cx.value_type(lhs);
     let constant = build_iconst(cx.context, cx.function, &ty, bound);
@@ -1512,8 +1512,8 @@ fn in_range<X>(
     cx: &mut RewriteContext<'_, X>,
     anchor: OperationId,
     value: ValueId,
-    low: i64,
-    high: i64,
+    low: i128,
+    high: i128,
 ) -> R<ValueId> {
     let ty = cx.value_type(value);
     let constant = build_iconst(cx.context, cx.function, &ty, low);
@@ -1527,7 +1527,7 @@ fn in_range<X>(
     compare_bound(cx, anchor, Predicate::Ult, shifted, high - low)
 }
 
-/// Expand scalar `llvm.is.fpclass` of a `float` or `double` into integer tests of its bits, as
+/// Expand scalar `llvm.is.fpclass` for IEEE formats into integer tests of its bits, as
 /// LLVM's expandIS_FPCLASS() does: the magnitude compared with the bit patterns that bound zero,
 /// the subnormals, the normals, infinity and the NaNs, quiet ones from the quiet bit on, and the
 /// sign bit where a class is tested for one sign only.
@@ -1538,9 +1538,12 @@ pub fn expand_is_fpclass<X>(
     let Some(info) = call_info(cx, value) else {
         return Ok(None);
     };
-    let (ty, bits, mantissa) = match info.name.as_str() {
-        "llvm.is.fpclass.f32" => (LlvmType::Float, 32u32, 23u32),
-        "llvm.is.fpclass.f64" => (LlvmType::Double, 64, 52),
+    let ty = match info.name.as_str() {
+        "llvm.is.fpclass.f16" => LlvmType::Half,
+        "llvm.is.fpclass.bf16" => LlvmType::BFloat,
+        "llvm.is.fpclass.f32" => LlvmType::Float,
+        "llvm.is.fpclass.f64" => LlvmType::Double,
+        "llvm.is.fpclass.f128" => LlvmType::Fp128,
         _ => return Ok(None),
     };
     let mask = if info.arguments.len() == 2 {
@@ -1552,16 +1555,35 @@ pub fn expand_is_fpclass<X>(
         return Err(format!("Invalid {}", info.name));
     };
     let mask: u64 = u64::try_from(&mask).map_err(|_| format!("Invalid {}", info.name))?;
+    float_class_test(cx, value, &ty, info.arguments[0], mask).map(Some)
+}
+
+/// Test an IEEE value by magnitude, quiet bit and sign.
+pub fn float_class_test<X>(
+    cx: &mut RewriteContext<'_, X>,
+    value: OperationId,
+    ty: &LlvmType,
+    source: ValueId,
+    mask: u64,
+) -> R<ValueId> {
+    let (bits, mantissa) = match ty {
+        LlvmType::Half => (16, 10),
+        LlvmType::BFloat => (16, 7),
+        LlvmType::Float => (32, 23),
+        LlvmType::Double => (64, 52),
+        LlvmType::Fp128 => (128, 112),
+        _ => unreachable!("an IEEE format"),
+    };
     let integer = LlvmType::Integer(bits);
     let boolean = i1();
-    let infinity: i64 = ((1i64 << (bits - mantissa - 1)) - 1) << mantissa;
-    let quiet: i64 = 1 << (mantissa - 1);
-    let smallest_normal: i64 = 1 << mantissa;
+    let infinity: i128 = ((1i128 << (bits - mantissa - 1)) - 1) << mantissa;
+    let quiet: i128 = 1 << (mantissa - 1);
+    let smallest_normal: i128 = 1 << mantissa;
     let pattern = cx.build_value(
         cx.block_of(value),
         GenericOp::Bitcast,
         &integer,
-        &[info.arguments[0]],
+        &[source],
         crate::mir::generic::Cast::new(),
     );
     let constant = build_iconst(cx.context, cx.function, &integer, (1u128 << (bits - 1)) - 1);
@@ -1637,13 +1659,13 @@ pub fn expand_is_fpclass<X>(
     }
     if tests.is_empty() {
         let constant = build_iconst(cx.context, cx.function, &boolean, 0);
-        return Ok(Some(cx.build_value(
+        return Ok(cx.build_value(
             cx.block_of(value),
             GenericOp::Freeze,
             &boolean,
             &[constant],
             crate::mir::generic::Plain,
-        )));
+        ));
     }
     let mut result = tests[0];
     for &test in &tests[1..] {
@@ -1655,7 +1677,7 @@ pub fn expand_is_fpclass<X>(
             crate::mir::generic::BinOp::new(),
         );
     }
-    Ok(Some(result))
+    Ok(result)
 }
 
 /// The tests of `first` and `second` in `anchor`'s block, both of which hold.
@@ -1738,7 +1760,13 @@ pub fn expand_is_fpclass_f80<X>(
         let test = if nans == quiet_nan {
             compare_bound(cx, value, Predicate::Uge, significand, quiet)?
         } else {
-            in_range(cx, value, significand, integer_bit + 1, quiet)?
+            in_range(
+                cx,
+                value,
+                significand,
+                (integer_bit + 1).into(),
+                quiet.into(),
+            )?
         };
         let special = compare_bound(cx, value, Predicate::Eq, exponent, largest)?;
         tests.push(both(cx, value, special, test));
@@ -1895,7 +1923,14 @@ pub fn float_minmax<X>(
         rhs = float_select(cx, block, Predicate::Uno, (rhs, rhs), lhs, rhs);
     }
     let chosen = float_select(cx, block, order, (lhs, rhs), lhs, rhs);
-    let integer = LlvmType::Integer(if *ty == LlvmType::Float { 32 } else { 64 });
+    let integer = LlvmType::Integer(match ty {
+        LlvmType::Half | LlvmType::BFloat => 16,
+        LlvmType::Float => 32,
+        LlvmType::Double => 64,
+        LlvmType::X86Fp80 => 80,
+        LlvmType::Fp128 => 128,
+        _ => unreachable!("a float"),
+    });
     let patterns: Vec<ValueId> = [lhs, rhs]
         .into_iter()
         .map(|value| {
@@ -2022,4 +2057,97 @@ pub fn build_constant_operation<X>(
         .into(),
     };
     cx.build_value(block, op, &e.ty, operands, properties)
+}
+
+/// Use a truncating conversion for in-range values and select endpoints.
+///
+/// The exclusive upper bound is a power of two, so rounding an integer maximum to the source format
+/// cannot move the saturation boundary. An ordered lower-bound test also selects zero for NaN.
+pub fn expand_saturating_conversion<X>(
+    cx: &mut RewriteContext<'_, X>,
+    operation: OperationId,
+) -> Result<Option<ValueId>, String> {
+    use crate::mir::generic::{Cast, Compare, Select};
+    let name = cx.callee_name(operation).unwrap_or_default();
+    let signed = name.starts_with("llvm.fptosi.sat.");
+    let ty = cx.value_type(cx.result(operation));
+    let source = cx.call_arguments(operation)[0];
+    let source_type = cx.value_type(source);
+    let LlvmType::Integer(bits @ 1..=128) = ty else {
+        return Ok(None);
+    };
+    if !matches!(
+        source_type,
+        LlvmType::Float | LlvmType::Double | LlvmType::X86Fp80 | LlvmType::Fp128
+    ) {
+        return Ok(None);
+    }
+    let block = cx.block_of(operation);
+    let limit = BigInt::from(1) << (bits - u32::from(signed));
+    let bound = |cx: &mut RewriteContext<'_, X>, value: BigInt| {
+        let llvm = source_type.to_llvm().expect("a float type");
+        let bits =
+            crate::llvm_ir::floating::exact_integer_bits(llvm.get(), &value).unwrap_or_else(|| {
+                // The only bound beyond its format is 2^128 in float.
+                assert_eq!(source_type, LlvmType::Float);
+                u128::from(f32::INFINITY.to_bits())
+            });
+        build_constant(
+            cx.context,
+            cx.function,
+            &Const::Float(
+                source_type.clone(),
+                crate::llvm_print::format_value_literal(llvm.get(), bits).expect("a float literal"),
+            ),
+        )
+    };
+    let lower = bound(cx, if signed { -&limit } else { 0.into() });
+    let upper = bound(cx, limit.clone());
+    let zero = build_iconst(cx.context, cx.function, &ty, 0);
+    let maximum = build_iconst(cx.context, cx.function, &ty, &limit - 1);
+    let conversion = if signed {
+        GenericOp::Fptosi
+    } else {
+        GenericOp::Fptoui
+    };
+    let converted = cx.build_value(block, conversion, &ty, &[source], Cast::new());
+    let flag = LlvmType::Integer(1);
+    let test = |cx: &mut RewriteContext<'_, X>, other, predicate| {
+        cx.build_value(
+            block,
+            GenericOp::Fcmp,
+            &flag,
+            &[source, other],
+            Compare::new(predicate),
+        )
+    };
+    let high = test(cx, upper, Predicate::Oge);
+    let enough = test(cx, lower, Predicate::Oge);
+    let below = if signed {
+        let ordered = test(cx, source, Predicate::Ord);
+        let minimum = build_iconst(cx.context, cx.function, &ty, -&limit);
+        cx.build_value(
+            block,
+            GenericOp::Select,
+            &ty,
+            &[ordered, minimum, zero],
+            Select::new(),
+        )
+    } else {
+        zero
+    };
+    let clamped = cx.build_value(
+        block,
+        GenericOp::Select,
+        &ty,
+        &[high, maximum, converted],
+        Select::new(),
+    );
+    Ok(Some(cx.build_value(
+        block,
+        GenericOp::Select,
+        &ty,
+        &[enough, clamped, below],
+        Select::new(),
+    )))
 }

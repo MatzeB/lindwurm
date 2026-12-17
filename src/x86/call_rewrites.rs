@@ -500,12 +500,16 @@ fn unaligned_load_rule(
     .on_callees(&names)
 }
 
-/// Rewrite `fp128` arithmetic into libcalls (`isel/quad.rs`), scalar libcalls, then memcmp, before
+/// Rewrite math intrinsics while their types are whole, then `fp128` arithmetic into libcalls (`isel/quad.rs`), scalar libcalls, then memcmp, before
 /// duplicating tail returns.
 pub fn x86_rewrite_libcalls(module: &mut Module, function: usize) -> Result<bool, String> {
     let policy = X86Policy::of_function(&module.functions[function])?;
     let sqrt = rewrites_of(vec![partial_libcall_rule(x86_fast_sqrt)]);
     let memcmp = rewrites_of(memcmp_rules(memcmp_policy(&policy)));
-    let changed = with_context(module, function, crate::isel::quad::lower_fp128)?;
+    let math = rewrites_of(crate::isel::math_intrinsics::math_intrinsic_rules(
+        !policy.long_powi_products,
+    ));
+    let mut changed = rewrite_families(module, function, &[math])?;
+    changed |= with_context(module, function, crate::isel::quad::lower_fp128)?;
     Ok(rewrite_families(module, function, &[sqrt, memcmp])? || changed)
 }

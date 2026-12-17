@@ -485,6 +485,11 @@ impl Selector<'_> {
             return self.compress_expand_call(call, &parts, Some(result));
         }
         let name = matchers::callee_name(self.cx, call).unwrap_or_default();
+        if name.starts_with("llvm.arithmetic.fence.") {
+            let value = self.selected(matchers::call_arguments(self.cx, call)[0])?;
+            self.map_value(result, value);
+            return Ok((self.builtin_state(call)?, Some(value)));
+        }
         if super::dynamic_stack::stack_intrinsic(self.cx, call) == Some("stacksave") {
             let state = self
                 .thread_stack_state(call)?

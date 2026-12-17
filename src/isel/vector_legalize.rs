@@ -201,7 +201,15 @@ pub fn is_lanewise(op: GenericOp) -> bool {
 }
 
 /// Intrinsics that apply to each lane on its own (LangRef's "element-wise").
-const ELEMENTWISE: [&str; 51] = [
+const ELEMENTWISE: [&str; 59] = [
+    "acos",
+    "arithmetic.fence",
+    "asin",
+    "atan",
+    "atan2",
+    "cosh",
+    "sinh",
+    "tanh",
     "abs",
     "bitreverse",
     "bswap",
@@ -3481,6 +3489,8 @@ fn float_minmax_reduction(kind: &str) -> Option<&'static str> {
     match kind {
         "fmax" => Some("maxnum"),
         "fmin" => Some("minnum"),
+        "fmaximum" => Some("maximum"),
+        "fminimum" => Some("minimum"),
         _ => None,
     }
 }

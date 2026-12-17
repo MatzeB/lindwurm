@@ -793,6 +793,70 @@ fn fold_bits(cx: &mut RewriteContext<'_, ()>, bitcast: OperationId) -> bool {
     true
 }
 
+/// Replace only a half or bfloat overload, keeping any integer suffix.
+fn float_name(name: &str) -> String {
+    name.split('.')
+        .map(|part| {
+            for suffix in ["bf16", "f16"] {
+                if let Some(prefix) = part.strip_suffix(suffix)
+                    && (prefix.is_empty()
+                        || prefix.strip_prefix('v').is_some_and(|n| {
+                            !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
+                        }))
+                {
+                    return format!("{prefix}f32");
+                }
+            }
+            part.to_owned()
+        })
+        .collect::<Vec<_>>()
+        .join(".")
+}
+
+fn promote_scaling(cx: &mut RewriteContext<'_, ()>, op: OperationId) -> bool {
+    let ty = cx.value_type(cx.result(op));
+    if !is_half(&ty)
+        || !matchers::call_view(cx.context, op)
+            .unwrap()
+            .bundles
+            .is_empty()
+    {
+        return false;
+    }
+    let args = cx.call_arguments(op);
+    let block = cx.block_of(op);
+    let wide = float_type(&ty);
+    let name = float_name(&cx.callee_name(op).unwrap());
+    let extended = cx.build_value(block, GenericOp::Fpext, &wide, &[args[0]], Cast::new());
+    let promoted =
+        super::math_intrinsics::build_math_call(cx, block, &name, &wide, &[extended, args[1]]);
+    let result = cx.build_value(block, GenericOp::Fptrunc, &ty, &[promoted], Cast::new());
+    replace_pure(cx.context, op, result);
+    true
+}
+
+fn promote_minmax_reduction(cx: &mut RewriteContext<'_, ()>, op: OperationId) -> bool {
+    let ty = cx.value_type(cx.result(op));
+    if !is_half_type(&ty) {
+        return false;
+    }
+    let source = cx.call_arguments(op)[0];
+    let block = cx.block_of(op);
+    let wide = float_type(&cx.value_type(source));
+    let extended = cx.build_value(block, GenericOp::Fpext, &wide, &[source], Cast::new());
+    let name = cx.callee_name(op).unwrap();
+    let promoted = call(
+        cx,
+        block,
+        name.rsplit_once('.').unwrap().0,
+        &LlvmType::Float,
+        &[extended],
+    );
+    let result = cx.build_value(block, GenericOp::Fptrunc, &ty, &[promoted], Cast::new());
+    replace_pure(cx.context, op, result);
+    true
+}
+
 /// A conversion to an integer by an intrinsic, of the source extended to `float`, which is exact.
 fn promote_integer_conversion_intrinsic(
     cx: &mut RewriteContext<'_, ()>,
@@ -800,15 +864,13 @@ fn promote_integer_conversion_intrinsic(
 ) -> bool {
     let source = cx.call_arguments(operation)[0];
     let view = matchers::call_view(cx.context, operation).expect("a call");
-    if !is_half_type(&cx.value_type(source)) || !view.bundles.is_empty() {
+    if !is_half(&cx.value_type(source)) || !view.bundles.is_empty() {
         return false;
     }
     let block = cx.block_of(operation);
-    let float = LlvmType::Float;
+    let float = float_type(&cx.value_type(source));
     let extended = cx.build_value(block, GenericOp::Fpext, &float, &[source], Cast::new());
-    let name = cx.callee_name(operation).expect("an intrinsic");
-    let (stem, _) = name.rsplit_once('.').expect("an intrinsic's types");
-    let name = format!("{stem}.f32");
+    let name = float_name(&cx.callee_name(operation).expect("an intrinsic"));
     let signature = LlvmType::Function {
         result: Box::new(cx.value_type(cx.result(operation))),
         parameters: vec![float],
@@ -901,13 +963,23 @@ pub fn half_promotion_rules(conversions: HalfConversions) -> Vec<RewriteRule<()>
             .on_operations(&[GenericOp::Sitofp, GenericOp::Uitofp]),
         RewriteRule::new("_promote_math", move |cx, op| promote_math(&math, cx, op))
             .on_callee_prefixes(&math_names),
+        RewriteRule::new("promote_scaling", promote_scaling)
+            .on_callee_prefixes(&["llvm.ldexp.", "llvm.powi."]),
+        RewriteRule::new("promote_minmax_reduction", promote_minmax_reduction).on_callee_prefixes(
+            &[
+                "llvm.vector.reduce.fmax.",
+                "llvm.vector.reduce.fmin.",
+                "llvm.vector.reduce.fmaximum.",
+                "llvm.vector.reduce.fminimum.",
+            ],
+        ),
         RewriteRule::new("_promote_sign", promote_sign)
             .on_callee_prefixes(&["llvm.fabs.", "llvm.copysign."]),
         RewriteRule::new("_promote_fneg", promote_fneg).on_operations(&[GenericOp::Fneg]),
         RewriteRule::new("promote_select", promote_select).on_operations(&[GenericOp::Select]),
         RewriteRule::new("_fold_bits", fold_bits).on_operations(&[GenericOp::Bitcast]),
         RewriteRule::new(
-            "_promote_integer_conversion_intrinsic",
+            "promote_integer_conversion_intrinsic",
             promote_integer_conversion_intrinsic,
         )
         .on_callee_prefixes(&[

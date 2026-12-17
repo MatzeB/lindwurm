@@ -289,7 +289,7 @@ pub(super) fn native_intrinsic(
             || has_minmax_opcode(kind, bits, features);
     }
     matches!(ty.as_ref().and_then(vector), Some((_, e)) if matches!(e, LlvmType::Float | LlvmType::Double))
-        && (["sqrt", "fabs", "fmuladd"].contains(&kind)
+        && (["sqrt", "fabs", "fmuladd", "arithmetic"].contains(&kind)
             || (kind == "fma" && features.contains(FeatureFMA))
             || (ROUNDINGS.contains(&kind) && features.contains(FeatureSSE41)))
 }

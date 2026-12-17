@@ -361,7 +361,7 @@ pub(super) fn avx_operation(
             let stem = target.strip_prefix("llvm.").unwrap_or(&target);
             intrinsic_needs(cx, operation, features) == 256
                 || (floating()
-                    && matches!(stem.split('.').next(), Some("sqrt" | "fabs"))
+                    && matches!(stem.split('.').next(), Some("sqrt" | "fabs" | "arithmetic"))
                     && ymm_operation(cx, operation, features))
         }
         _ => false,

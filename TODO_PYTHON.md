@@ -79,3 +79,9 @@ Found on corpus seed 2027 (`30a37ed4…`, `charsequence_reset`). Rust copies it 
   result with `VMOVPQIto64rr` or `VMOVPDI2DIrr`, whose operand class is `vr128`, so the verifier
   fails after selection ("value in XMM17 read by an operand of x.vr128"). Without verification the
   assembly is right (`vmovq %xmm17, %rax`); the Z forms take these registers.
+
+## Scalarized x86_fp80 math intrinsics
+
+- [ ] Vectors of x86_fp80 with llvm.minimum, llvm.maximum or llvm.is.fpclass
+  reach selection as unsupported scalar builtins. Their scalar counterparts
+  lower earlier, before legalization introduces those calls.

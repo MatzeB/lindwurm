@@ -555,8 +555,25 @@ fn lower_intrinsic(cx: Cx<'_, '_>, operation: OperationId) -> R<()> {
             let product = call(cx, block, "__multf3", &QUAD, &arguments[..2]);
             call(cx, block, "__addtf3", &QUAD, &[product, arguments[2]])
         }
+        "ldexp" | "powi" => {
+            if cx.value_type(arguments[1]) != I32 {
+                return Err(unsupported());
+            }
+            let function = if name == "ldexp" {
+                "ldexpf128"
+            } else {
+                "__powitf2"
+            };
+            call(cx, block, function, &QUAD, &arguments)
+        }
         "lrint" | "llrint" | "lround" | "llround" => {
             let ty = cx.value_type(cx.result(operation));
+            if ty == I32 && matches!(name, "lrint" | "lround") {
+                let wide = call(cx, block, &format!("{name}f128"), &I64, &arguments);
+                let result = cx.build_value(block, GenericOp::Trunc, &ty, &[wide], Cast::new());
+                replace_pure(cx.context, operation, result);
+                return Ok(());
+            }
             if ty != I64 {
                 return Err(unsupported());
             }

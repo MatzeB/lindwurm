@@ -50,9 +50,21 @@ const ZMM_LANEWISE: [GenericOp; 13] = [
 
 /// The lane-wise intrinsics that have such a form: floating-point ones, and integer ones whose
 /// 128-bit form is one instruction.
-const ZMM_INTRINSICS: [&str; 13] = [
-    "fmuladd", "fma", "sqrt", "fabs", "smax", "smin", "umax", "umin", "abs", "sadd", "uadd",
-    "ssub", "usub",
+const ZMM_INTRINSICS: [&str; 14] = [
+    "arithmetic",
+    "fmuladd",
+    "fma",
+    "sqrt",
+    "fabs",
+    "smax",
+    "smin",
+    "umax",
+    "umin",
+    "abs",
+    "sadd",
+    "uadd",
+    "ssub",
+    "usub",
 ];
 
 /// Conversions between a vector of at most 256 bits and one of 512.

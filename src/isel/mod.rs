@@ -39,6 +39,7 @@ pub mod lower_selects;
 pub mod lower_switch;
 pub mod magic_division;
 pub mod masked_memory;
+pub mod math_intrinsics;
 pub mod memcmp;
 pub mod memory_disambiguate;
 pub mod memory_effects;

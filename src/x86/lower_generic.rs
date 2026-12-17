@@ -15,7 +15,7 @@ use crate::isel::constant_expr::{operand_const, parse_constant_expr};
 use crate::isel::expand::{
     expand_abs_difference, expand_byte_funnel_shift, expand_deposit_extract, expand_fmuladd,
     expand_integer_intrinsic, expand_is_fpclass, expand_minmax, expand_odd_bitreverse,
-    expand_three_way_compare,
+    expand_saturating_conversion, expand_three_way_compare,
 };
 use crate::isel::generic_build::{ResultType, build, build_values};
 use crate::isel::generic_build::{build_constant, build_iconst, build_poison, build_undef};
@@ -37,9 +37,7 @@ use crate::isel::rewrite::{RewriteContext, Rewrites, apply_rewrites, module_layo
 use crate::isel::rewrite::{RewriteRule, matchers};
 use crate::mir::DataValue;
 use crate::mir::generic::Fields;
-use crate::mir::generic::{
-    BinOp, Cast, Compare, FMA, GenericProps, Indices, Load, Plain, Predicate, Select,
-};
+use crate::mir::generic::{BinOp, Cast, FMA, GenericProps, Indices, Load, Plain};
 use crate::mir::x86_ops::X86Op;
 use crate::mir::{GenericOp, LlvmType, Module};
 use num_bigint::BigInt;
@@ -764,91 +762,6 @@ fn narrow_overflow_result(
     (narrow, lost)
 }
 
-/// Use a truncating conversion for in-range values and select endpoints.
-///
-/// The exclusive upper bound is a power of two, so rounding an integer maximum to the source format
-/// cannot move the saturation boundary. An ordered lower-bound test also selects zero for NaN.
-fn expand_saturating_conversion(
-    cx: &mut RewriteContext<'_, GenericExtra>,
-    operation: OperationId,
-) -> Result<Option<ValueId>, String> {
-    let name = cx.callee_name(operation).unwrap_or_default();
-    let signed = name.starts_with("llvm.fptosi.sat.");
-    let ty = cx.value_type(cx.result(operation));
-    let source = cx.call_arguments(operation)[0];
-    let source_type = cx.value_type(source);
-    let LlvmType::Integer(bits @ 1..=64) = ty else {
-        return Ok(None);
-    };
-    if !matches!(
-        source_type,
-        LlvmType::Float | LlvmType::Double | LlvmType::X86Fp80
-    ) {
-        return Ok(None);
-    }
-    let block = cx.block_of(operation);
-    let limit = BigInt::from(1) << (bits - u32::from(signed));
-    let bound = |cx: &mut RewriteContext<'_, GenericExtra>, value: BigInt| {
-        let llvm = source_type.to_llvm().expect("a float type");
-        let bits = crate::llvm_ir::floating::exact_integer_bits(llvm.get(), &value)
-            .expect("a power of two");
-        build_constant(
-            cx.context,
-            cx.function,
-            &float_const(&source_type, bits.into()),
-        )
-    };
-    let lower = bound(cx, if signed { -&limit } else { 0.into() });
-    let upper = bound(cx, limit.clone());
-    let zero = build_iconst(cx.context, cx.function, &ty, 0);
-    let maximum = build_iconst(cx.context, cx.function, &ty, &limit - 1);
-    let conversion = if signed {
-        GenericOp::Fptosi
-    } else {
-        GenericOp::Fptoui
-    };
-    let converted = cx.build_value(block, conversion, &ty, &[source], Cast::new());
-    let flag = LlvmType::Integer(1);
-    let test = |cx: &mut RewriteContext<'_, GenericExtra>, other, predicate| {
-        cx.build_value(
-            block,
-            GenericOp::Fcmp,
-            &flag,
-            &[source, other],
-            Compare::new(predicate),
-        )
-    };
-    let high = test(cx, upper, Predicate::Oge);
-    let enough = test(cx, lower, Predicate::Oge);
-    let below = if signed {
-        let ordered = test(cx, source, Predicate::Ord);
-        let minimum = build_iconst(cx.context, cx.function, &ty, -&limit);
-        cx.build_value(
-            block,
-            GenericOp::Select,
-            &ty,
-            &[ordered, minimum, zero],
-            Select::new(),
-        )
-    } else {
-        zero
-    };
-    let clamped = cx.build_value(
-        block,
-        GenericOp::Select,
-        &ty,
-        &[high, maximum, converted],
-        Select::new(),
-    );
-    Ok(Some(cx.build_value(
-        block,
-        GenericOp::Select,
-        &ty,
-        &[enough, clamped, below],
-        Select::new(),
-    )))
-}
-
 /// `lrint`, `llrint`, `lround` and `llround` as calls of libm's functions, but for the rounding
 /// conversions x86 has instructions for.
 fn lower_integer_rounding(
@@ -1043,7 +956,16 @@ fn lower_fmuladd(
     true
 }
 
-const LIBM: [&str; 15] = [
+const LIBM: [&str; 24] = [
+    "acos",
+    "asin",
+    "atan",
+    "atan2",
+    "cosh",
+    "exp10",
+    "roundeven",
+    "sinh",
+    "tanh",
     "ceil",
     "cos",
     "exp",
@@ -1088,7 +1010,6 @@ fn lower_libm_call(
     }
     let is_fma = parts[1] == "fma";
     if !(LIBM.contains(&parts[1])
-        || (rounding && parts[2] == "f80")
         || (is_fma && (parts[2] == "f80" || !policy.features.contains(FeatureFMA))))
         || !["f32", "f64", "f80"].contains(&parts[2])
     {
@@ -1103,7 +1024,7 @@ fn lower_libm_call(
     let result = cx.value_type(cx.result(operation));
     let expected = if is_fma {
         3
-    } else if parts[1] == "pow" {
+    } else if matches!(parts[1], "atan2" | "pow") {
         2
     } else {
         1
@@ -1122,35 +1043,7 @@ fn lower_libm_call(
     let function = format!("{}{suffix}", parts[1]);
     // It says it orders against nothing only where it read no state or the arbitrary one.
     let unordered = reads_no_order(cx, operation);
-    let function_type = LlvmType::Function {
-        result: Box::new(ty.clone()),
-        parameters: arguments.iter().map(|&a| cx.value_type(a)).collect(),
-        variadic: false,
-    };
-    cx.declare_function(&function, &function_type);
-    let callee = build_constant(
-        cx.context,
-        cx.function,
-        &Const::Global(LlvmType::Pointer { address_space: 0 }, function),
-    );
-    let mut fields = Fields::new()
-        .function_type(&function_type)
-        .num_arguments(arguments.len())
-        .runtime_call(true);
-    if unordered {
-        fields.set(
-            "attributes",
-            crate::isel::call_state::unordered_attributes(),
-        );
-    }
-    let properties = build_call_properties(GenericOp::Call, fields, None).expect("a call");
-    let block = cx.block_of(operation);
-    let operands: Vec<ValueId> = std::iter::once(callee)
-        .chain(arguments.iter().copied())
-        .collect();
-    let call = cx
-        .build_call(block, &ty, &operands, properties)
-        .expect("a call");
+    let call = emit_runtime_call(cx, operation, &function, &ty, &arguments, None, unordered);
     replace_call(cx.context, operation, call);
     true
 }
@@ -1550,126 +1443,73 @@ fn rule_lower_i128_runtime() -> RewriteRule<GenericExtra> {
     ])
 }
 
-/// The libm function of each floating-pair intrinsic, with the type of the value it returns and of
-/// the one it stores through its pointer argument.
-const FLOAT_PAIR_LIBCALLS: [(&str, &str, LlvmType, LlvmType); 5] = [
-    ("llvm.modf.f32", "modff", LlvmType::Float, LlvmType::Float),
-    ("llvm.modf.f64", "modf", LlvmType::Double, LlvmType::Double),
-    (
-        "llvm.frexp.f32.i32",
-        "frexpf",
-        LlvmType::Float,
-        LlvmType::Integer(32),
-    ),
-    (
-        "llvm.frexp.f64.i32",
-        "frexp",
-        LlvmType::Double,
-        LlvmType::Integer(32),
-    ),
-    (
-        "llvm.frexp.f80.i32",
-        "frexpl",
-        LlvmType::X86Fp80,
-        LlvmType::Integer(32),
-    ),
-];
+const RUNTIME_FUNCTIONS: [(&str, &str, LlvmType, LlvmType); 8] = {
+    use LlvmType::*;
+    [
+        ("llvm.ldexp.f32.i32", "ldexpf", Float, Integer(32)),
+        ("llvm.ldexp.f64.i32", "ldexp", Double, Integer(32)),
+        ("llvm.ldexp.f80.i32", "ldexpl", X86Fp80, Integer(32)),
+        ("llvm.powi.f32.i32", "__powisf2", Float, Integer(32)),
+        ("llvm.powi.f64.i32", "__powidf2", Double, Integer(32)),
+        ("llvm.powi.f80.i32", "__powixf2", X86Fp80, Integer(32)),
+        ("llvm.maxnum.f80", "fmaxl", X86Fp80, X86Fp80),
+        ("llvm.minnum.f80", "fminl", X86Fp80, X86Fp80),
+    ]
+};
 
-/// Return libm's result together with the value it wrote to its private slot: `llvm.modf` calls
-/// `modf` (`modff` for float), which returns the fractional part and stores the integral one,
-/// `llvm.frexp` calls `frexp` (`frexpf`, `frexpl`), which returns the fraction and stores the exponent. The
-/// slot is in the frame, read back after the call. The pair is built with insertvalue, which
-/// simplification folds into the extractvalues that read it.
-fn lower_float_pair(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
-    let name = cx.callee_name(operation).unwrap_or_default();
-    let (_, symbol, ty, stored_type) = FLOAT_PAIR_LIBCALLS
-        .iter()
-        .find(|(callee, ..)| *callee == name)
-        .expect("a floating-pair intrinsic")
-        .clone();
-    let argument = cx.call_arguments(operation)[0];
-    let pair_type = match matchers::call_view(cx.context, operation).map(|view| view.function_type)
+fn lower_runtime_function(
+    cx: &mut RewriteContext<'_, GenericExtra>,
+    operation: OperationId,
+) -> bool {
+    if !matchers::call_view(cx.context, operation)
+        .expect("a call")
+        .bundles
+        .is_empty()
     {
-        Some(crate::mir::Type::Llvm(text)) => match LlvmType::from_mir_text(text) {
-            LlvmType::Function { result, .. } => Some(*result),
-            _ => None,
-        },
-        _ => None,
-    };
-    let expected = LlvmType::Struct {
-        fields: vec![ty.clone(), stored_type.clone()],
-        packed: false,
-    };
-    if pair_type.as_ref() != Some(&expected) || cx.value_type(argument) != ty {
-        panic!("Invalid signature for {name}");
+        return false;
     }
-    let pair_type = expected;
-    let entry = cx.function.entry(cx.context).expect("an entry block");
-    let pointer = LlvmType::Pointer { address_space: 0 };
-    let one = build_iconst(cx.context, cx.function, LlvmType::Integer(32), 1);
-    let [slot_value] = build_values(
-        cx.context,
-        entry,
-        GenericOp::Alloca,
-        [&pointer],
-        &[one],
-        crate::mir::generic::Alloca::new((&stored_type).result_type()),
-    )[..] else {
-        unreachable!("an alloca's address")
-    };
-    // The call writes the slot, which is its own: where the intrinsic orders against nothing,
-    // call and load go in a chain of their own from the block's state rather than from the
-    // arbitrary one, which a call that writes memory may not read (`isel::call_state`).
-    let mut input = crate::mir::state::input_state(cx.context, operation);
-    if crate::mir::state::is_arbitrary(cx.context, input) {
-        let block = cx.block_of(operation);
-        input = cx.context.block(block).arguments()[0];
-    }
+    let name = cx.callee_name(operation).expect("a runtime intrinsic");
+    let (_, function, first, second) = RUNTIME_FUNCTIONS
+        .into_iter()
+        .find(|(n, ..)| *n == name)
+        .unwrap();
+    let args = cx.call_arguments(operation);
+    assert!(
+        args.len() == 2 && cx.value_type(args[0]) == first && cx.value_type(args[1]) == second,
+        "Invalid floating-point intrinsic {name}"
+    );
     let call = emit_runtime_call(
         cx,
         operation,
-        symbol,
-        &ty,
-        &[argument, slot_value],
-        Some(input),
-        false,
+        function,
+        &first,
+        &args,
+        None,
+        reads_no_order(cx, operation),
     );
-    let call_value = cx.result(call);
-    let state = *cx.context.operation(call).results().last().unwrap();
+    replace_call(cx.context, operation, call);
+    true
+}
+
+fn lower_float_pair(cx: &mut RewriteContext<'_, GenericExtra>, operation: OperationId) -> bool {
+    use crate::isel::math_intrinsics::{build_pair, call_float_pair};
+    let name = cx.callee_name(operation).expect("an intrinsic");
+    let argument = cx.call_arguments(operation)[0];
+    let state = crate::mir::state::input_state(cx.context, operation);
+    let input = (!crate::mir::state::is_arbitrary(cx.context, state)).then_some(state);
     let block = cx.block_of(operation);
-    let [loaded, after] = build_values(
-        cx.context,
-        block,
-        GenericOp::Load,
-        [(&stored_type).result_type(), crate::mir::Type::State],
-        &[slot_value, state],
-        Load {
-            align: {
-                let llvm = stored_type.to_llvm().expect("a data type");
-                cx.layout
-                    .abi_alignment(&llvm.types, llvm.get())
-                    .expect("an alignment") as i64
+    let [first, second, after] =
+        call_float_pair(cx, block, name.split('.').nth(1).unwrap(), argument, input);
+    let pair_type = cx.value_type(cx.result(operation));
+    assert!(
+        pair_type
+            == LlvmType::Struct {
+                fields: vec![cx.value_type(first), cx.value_type(second)],
+                packed: false
             },
-            ..Load::new()
-        },
-    )[..] else {
-        unreachable!("a load's value and state")
-    };
-    let poison = build_poison(cx.context, cx.function, &pair_type);
-    let pair = cx.build_value(
-        block,
-        GenericOp::InsertValue,
-        &pair_type,
-        &[poison, call_value],
-        Indices::new(vec![0]),
+        "Invalid signature for {name}"
     );
-    let pair_value = cx.build_value(
-        block,
-        GenericOp::InsertValue,
-        &pair_type,
-        &[pair, loaded],
-        Indices::new(vec![1]),
-    );
+    let pair_value = build_pair(cx, block, &pair_type, [first, second]);
     let results = cx.context.operation(operation).results().to_vec();
     for result in results {
         let replacement = if cx.context.value(result).ty == crate::mir::Type::State {
@@ -1684,11 +1524,17 @@ fn lower_float_pair(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operat
 }
 
 fn rule_lower_float_pair() -> RewriteRule<GenericExtra> {
-    let callees: Vec<&str> = FLOAT_PAIR_LIBCALLS
-        .iter()
-        .map(|(callee, ..)| *callee)
-        .collect();
-    RewriteRule::new("R_LOWER_FLOAT_PAIR", lower_float_pair).on_callees(&callees)
+    RewriteRule::new("R_LOWER_FLOAT_PAIR", lower_float_pair).on_callees(&[
+        "llvm.frexp.f32.i32",
+        "llvm.frexp.f64.i32",
+        "llvm.frexp.f80.i32",
+        "llvm.modf.f32",
+        "llvm.modf.f64",
+        "llvm.modf.f80",
+        "llvm.sincos.f32",
+        "llvm.sincos.f64",
+        "llvm.sincos.f80",
+    ])
 }
 
 /// `llvm.x86.addcarry.{32,64}` and `llvm.x86.subborrow.{32,64}`: the generic carry operation,
@@ -2732,9 +2578,8 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
     let fma = policy.features.contains(FeatureFMA);
     let libm_policy = policy.clone();
     let libm_prefixes: Vec<String> = {
-        let mut names: Vec<&str> = LIBM.iter().chain(ROUNDING.iter()).copied().collect();
+        let mut names: Vec<&str> = LIBM.to_vec();
         names.sort();
-        names.dedup();
         names
             .iter()
             .map(|n| format!("llvm.{n}."))
@@ -2764,6 +2609,8 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
             lower_libm_call(cx, op, &libm_policy)
         })
         .on_callee_prefixes(&libm_prefix_refs),
+        RewriteRule::new("R_LOWER_RUNTIME_FUNCTION", lower_runtime_function)
+            .on_callees(&RUNTIME_FUNCTIONS.map(|(n, ..)| n)),
         rule_lower_memory_call(),
         RewriteRule::new("lower_fmuladd", move |cx, op| lower_fmuladd(cx, op, fma))
             .on_callees(&["llvm.fmuladd.f32", "llvm.fmuladd.f64", "llvm.fmuladd.f80"])
