@@ -542,6 +542,11 @@ fn noalias_call(cx: &impl MemoryCx, operation: OperationId) -> bool {
     }
 }
 
+/// Whether replacing the pointer with an integer would lose a known object.
+pub(super) fn has_underlying_object(cx: &impl MemoryCx, base: ValueId) -> bool {
+    underlying_object(cx, base).is_some()
+}
+
 /// The kind and identity of the object an address base points into, if LLVM's alias rules name
 /// one; none for a pointer from anywhere (Python `underlying_object`).
 fn underlying_object(cx: &impl MemoryCx, base: ValueId) -> Option<(ObjectKind, ObjectId)> {

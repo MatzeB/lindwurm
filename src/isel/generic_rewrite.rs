@@ -2862,6 +2862,120 @@ pub fn rule_complement_subtraction() -> RewriteRule<GenericExtra> {
         .on_operations(&[GenericOp::Sub])
 }
 
+/// Match x & m, including a mask narrowed to zext ((trunc x) & m).
+fn masked_low_bits(
+    cx: &RewriteContext<'_, GenericExtra>,
+    value: ValueId,
+) -> Option<(ValueId, BigInt)> {
+    let extended = matchers::matches(cx.context, value, &[GenericOp::Zext]);
+    let masked = if extended { cx.input(value, 0) } else { value };
+    if !matchers::matches(cx.context, masked, &[GenericOp::And]) {
+        return None;
+    }
+    let LlvmType::Integer(bits) = cx.value_type(masked) else {
+        return None;
+    };
+    let mask =
+        matchers::int_constant(cx.context, cx.input(masked, 1))? & ((BigInt::from(1) << bits) - 1);
+    let mut source = cx.input(masked, 0);
+    if extended {
+        if !matchers::matches(cx.context, source, &[GenericOp::Trunc]) {
+            return None;
+        }
+        source = cx.input(source, 0);
+        if cx.value_type(source) != cx.value_type(value) {
+            return None;
+        }
+    }
+    Some((source, mask))
+}
+
+fn clear_masked_bits(
+    cx: Cx<'_, '_>,
+    operation: OperationId,
+    value: ValueId,
+    mask: BigInt,
+    bits: u32,
+) -> ValueId {
+    let ty = LlvmType::Integer(bits);
+    let keep = build_iconst(cx.context, cx.function, &ty, signed_low_bits(&!mask, bits));
+    cx.build_value(
+        cx.block_of(operation),
+        GenericOp::And,
+        &ty,
+        &[value, keep],
+        crate::mir::generic::BinOp::new(),
+    )
+}
+
+/// x - (x & m) clears exactly the selected bits.
+fn masked_subtraction(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let LlvmType::Integer(bits) = cx.value_type(cx.result(operation)) else {
+        return false;
+    };
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let Some((source, mask)) = masked_low_bits(cx, inputs[1]) else {
+        return false;
+    };
+    if source != inputs[0] {
+        return false;
+    }
+    let result = clear_masked_bits(cx, operation, source, mask, bits);
+    replace(cx, operation, result);
+    true
+}
+
+pub fn rule_masked_subtraction() -> RewriteRule<GenericExtra> {
+    RewriteRule::new("R_MASKED_SUBTRACTION", masked_subtraction).on_operations(&[GenericOp::Sub])
+}
+
+/// Fold p + (0 - (ptrtoint p & m)) only where alias analysis cannot name the
+/// base object. The integer round trip would otherwise lose that information.
+fn aligned_pointer(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    let inputs = matchers::data_inputs(cx.context, operation);
+    let (pointer, offset) = (inputs[0], inputs[1]);
+    let ty = cx.value_type(pointer);
+    if !matches!(ty, LlvmType::Pointer { .. })
+        || !matchers::matches(cx.context, offset, &[GenericOp::Sub])
+        || matchers::int_constant(cx.context, cx.input(offset, 0)) != Some(&BigInt::from(0))
+    {
+        return false;
+    }
+    let Some((integer, mask)) = masked_low_bits(cx, cx.input(offset, 1)) else {
+        return false;
+    };
+    if !matchers::matches(cx.context, integer, &[GenericOp::Ptrtoint])
+        || cx.input(integer, 0) != pointer
+        || cx.value_type(offset) != cx.value_type(integer)
+    {
+        return false;
+    }
+    let LlvmType::Integer(bits) = cx.value_type(integer) else {
+        return false;
+    };
+    let mut base = pointer;
+    while matchers::matches(cx.context, base, &[GenericOp::PtrAdd, GenericOp::Gep]) {
+        base = cx.input(base, 0);
+    }
+    if super::memory_disambiguate::has_underlying_object(cx, base) {
+        return false;
+    }
+    let aligned = clear_masked_bits(cx, operation, integer, mask, bits);
+    let result = cx.build_value(
+        cx.block_of(operation),
+        GenericOp::Inttoptr,
+        &ty,
+        &[aligned],
+        Cast::new(),
+    );
+    replace(cx, operation, result);
+    true
+}
+
+pub fn rule_aligned_pointer() -> RewriteRule<GenericExtra> {
+    RewriteRule::new("R_ALIGNED_POINTER", aligned_pointer).on_operations(&[GenericOp::PtrAdd])
+}
+
 const FLAG_NNEG: u32 = 16;
 
 /// `ashr (shl x, c), c` keeps the low bits of `x` and extends their sign. Where those are 8, 16 or
