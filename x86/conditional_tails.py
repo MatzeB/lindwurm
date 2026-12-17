@@ -45,7 +45,7 @@ from mir.mifunction import (
 from mir.mioperation import ControlFlowShape, MIOperationName
 
 from .gen.instructions import I_TAILJMPd64
-from .policy import function_policy
+from .policy import X86Policy
 
 
 @dataclass(slots=True)
@@ -97,9 +97,13 @@ def conditional_tails(
     """The tail jumps that branches of the laid-out `function` make
     themselves. `kept_edges` hold code, so they lead to their block."""
     layout = emitted_blocks(function.blocks[:-1])
-    policy = function_policy(function)
-    if policy.object_format is ObjectFormat.COFF:
+    policy = function.policy
+    if (
+        # Imported assembly (asm2mir) has no policy and keeps its jumps.
+        not isinstance(policy, X86Policy)
         # Windows unwinding finds an epilogue by its instructions.
+        or policy.object_format is ObjectFormat.COFF
+    ):
         return ConditionalTails(layout, _line_runs(layout, set()))
     emitted = set(layout)
     kept = {block for edge in kept_edges for block in (edge.source, edge.dest)}
