@@ -520,6 +520,24 @@ Other forms that llc takes:
   after selection, as the reader of the result takes a `vr128` or `vr256`,
   which these registers are not in. Inputs in them work.
 
+## Symbol addresses as immediates: what is left
+
+Static relocation model, small code model (doc/x86_isel.md, the matcher is
+`_match_symbol_immediate()`).
+
+- **Conditional tail jump, `je first`.** HHVM's dispatch ends in exactly this
+  shape: `cmpq $first, %rsi; je first; cmpq $second, %rsi; je second; jmpq
+  *%rsi`, with nothing to restore before the jump. llc emits it; we emit `je
+  .L` to a block that holds only `jmp first`. It needs a block without frame
+  teardown that holds only a direct tail jump, and a conditional branch with
+  an exit as its target (`dispatch` in
+  `test/x86/isel/symbol_immediates/symbol_immediates.ll`). It does not depend
+  on the relocation model.
+- `addq $symbol, (mem)`: llc folds it; it needs ADD64mi32 with a symbol, and
+  no suite has it.
+- 8-bit immediates, `cmpb $symbol, mem`, for a global whose
+  `!absolute_symbol` range fits them. llc folds those under PIC too.
+
 ## Hardening attributes: what is left
 
 - Stack protector (llvm_transform/stack_protector.py): LLVM orders large
