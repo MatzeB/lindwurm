@@ -240,6 +240,9 @@ loop counters, rotation or unrolling.
   definition-before-use order; it has no explicit cycle check for unscheduled
   MIR. Treat block arguments as boundary inputs so legal CFG backedges and
   loop-carried values are not mistaken for operation cycles.
+  The place to start is right after `x86_select_instructions`, under
+  `--verify-each`: folding the load of a division's dividend made such a
+  cycle, and only the scheduler noticed.
 
 ## Excluded: what not to do
 
