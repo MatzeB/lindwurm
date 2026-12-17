@@ -47,6 +47,63 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-17 04:37 UTC — Symbol immediates and conditional tail jumps
+
+Both come from a report on HHVM's interpreter dispatch, which compares the
+next handler's address with likely ones and jumps to it. `03847f5c1` uses the
+address of a symbol as an immediate in 64-bit compares, tests and stores
+(static relocation model only), `2ff43647d` writes `je handler` instead of
+`jne .L; jmp handler`. znver5, Ryzen 9 9950X, CPU 2, 8 code positions.
+
+Two generated interpreters with this dispatch, static and not PIE, median of
+the positions, best of five runs each. "Small" has 24 handlers and a
+predictable program, "large" 600 handlers and a random one. The immediates
+were timed against `c66a5a16a` (window21-2026-12-16), the tail jumps against
+`53630b0e7`, which has the immediates (window22-2026-12-16). llc is 23.1.0.
+
+| Interpreter | Immediates: cycles | Tail jumps: cycles | instructions | llc to the same main: cycles | Cycles per bytecode, before and after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| small | 0.973 | 0.999 | 0.903 | 0.999 | 2.00, 2.00 |
+| large | 0.980 | 0.741 | 0.903 | 0.720 | 34.46, 25.55 |
+
+Counters of the large one per bytecode, before and after the tail jumps, on
+CPU 10 outside a window: taken branches 1.58 and 1.00, decoder redirects
+(`bp_de_redirect`) 0.72 and 0.00, op cache misses 11.0 and 5.3, mispredictions
+0.66 and 0.69. llc stays 3% ahead there with the same number of instructions;
+the cause is not known.
+
+Symbol immediates in the suites, PGO+ThinLTO, static and not PIE, three runs,
+to main `c7b45c5a9`: the workloads with the largest gain in counts and the two
+whose stack accesses rise most, gobmk train.blunder (5.6%) and generators
+(3.0%).
+
+| Program | Cycles | Instructions | llc: cycles |
+| --- | ---: | ---: | ---: |
+| cpython pickle | 0.97 | 0.99 | 0.97 |
+| cpython richards | 0.98 | 0.98 | 1.00 |
+| cpython json_dumps | 1.00 | 0.98 | 1.07 |
+| cpython generators | 1.00 | 0.99 | 1.01 |
+| gobmk train.blunder | 1.00 | 1.00 | 1.01 |
+
+Executed instructions over 51 workloads built the same way: CPython -1.44%
+(geometric mean, -3.70% to -0.16%), 403.gcc -0.25% and -0.35%, gobmk -0.08%
+to -0.28%, the rest level; none executes more.
+
+Conditional tail jumps in jemalloc, PGO+ThinLTO, position independent, three
+runs, to main `53630b0e7`: kernels-ref, kernels-train and replay-python-ref
+are all at 1.00 in cycles and instructions. `je_free` is 11 bytes longer there,
+as four branches share one tail jump.
+
+Static counts over the 1745 modules of the suites:
+
+| Change | CPU | Functions changed | Instructions | Stack accesses | Code bytes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Immediates, static | znver5 | 2743 | -14824 | -649 | |
+| Immediates, static | haswell, tuned for znver4 | 2743 | -14837 | -653 | |
+| Tail jumps | znver5 | 305 | -289 | 0 | -103 |
+| Tail jumps | haswell, tuned for znver4 | 305 | -289 | 0 | -17 |
+| Tail jumps | skylake-avx512 | 305 | -289 | 0 | -64 |
+
 ## 2026-12-15 12:06 UTC — Wide compares, scaled fields and page bases
 
 Three changes found on jemalloc's kernels-ref: `54dddfdde` compares wide
