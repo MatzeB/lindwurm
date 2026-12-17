@@ -394,6 +394,31 @@ DAGCombiner makes a sign_extend_inreg of it: one `movsx` instead of two
 shifts, and where `x` is a load, the narrowing of loads below lets the
 extension read the low bytes from memory (`movsbl (mem)`).
 
+A load whose readers only truncate or mask it loads just the bytes they
+need (`R_NARROW_LOADED_BITS`). Often they read a merge of the load and
+something else: a struct with a one-byte type is passed by value as two
+words, and where the type is unset, a constant takes the word's place.
+`R_NARROW_MERGED_LOAD` (isel/merged_loads.py) follows the loaded word
+through block arguments, loops included, selects, freezes, truncations,
+zero extensions and `and`, where the bits the other operand is known to have zero do not
+count. If no reader looks above the low 8, 16 or 32 bits, the load becomes
+`zext (load iN)`. Nothing else changes: the merged values may differ above
+those bits, which nobody reads, so the other inputs need not narrow and no
+edge gets a truncation. LLVM does the same in CodeGenPrepare
+(`optimizeLoadExt()`), through phis only and only where a mask of exactly
+the demanded width is among the readers. The gain is less in the bytes
+than in the store before: a word of which the program has just stored one
+byte waits for that store to reach the cache.
+
+Three things keep it valid and cheap. Truncations on the way lose their
+`nuw` and `nsw`, which speak of the bits that change. An `llvm.assume`
+whose comparison reads the whole word is removed with the narrowing, as
+it need not hold for the narrowed one; LLVM has dropped it by then too.
+And a load stays as it is where its one reader is an `and` of its block
+with a variable, which takes it as a memory operand, or where an equal load
+of the same state would no longer be shared. The rule runs after the
+whole-word idioms are recognized, with the free-width rules.
+
 The extension moves through an `add nsw` of a constant where `sext(x)` is
 already at hand, as CodeGenPrepare's type promotion does: `sext(x + c)` is
 `sext(x) + c`, and the narrow sum's other users read that truncated. A

@@ -94,6 +94,7 @@ from .memory_disambiguate import (
     stored_load_value,
     underlying_object,
 )
+from .merged_loads import load_low_bits, narrow_merged_load
 from .relative_loads import rewrite_relative_load
 from .rewrite import RewriteContext, RewriteRule, Rewrites, apply_rewrites, rewrites_of
 from .rewrite_utils import replace_pure
@@ -2012,21 +2013,24 @@ def _narrow_loaded_bits(ctx: GenericRewriteContext, operation: Operation) -> boo
     # become poison just because the restored value is now positive.
     # Dropping the truncation's wrap promises is a valid refinement.
     drop_poison_flags(flagged)
-    value, state = build_values(
-        block,
-        ops.I_Load,
-        (LLVMValueType(IntegerType(bits)), type_state),
-        (operand.value for operand in operation.operands),
-        ops.LoadProperties(align=operation.props(ops.LoadProperties).align),
-    )
-    extended = build_value(block, ops.I_ZExt, typ, (value,), CastProperties())
-    replace_uses_with(loaded, extended)
-    replace_uses_with(operation.results[1], state)
-    invalidate_operation(operation)
+    load_low_bits(operation, bits)
     return True
 
 
 R_NARROW_LOADED_BITS = RewriteRule(_narrow_loaded_bits, operations=(ops.I_Load,))
+
+
+def _narrow_merged_load(ctx: GenericRewriteContext, operation: Operation) -> bool:
+    """A load read only in its low bytes through block arguments, selects
+    and freezes (isel/merged_loads.py)."""
+    return (
+        operation.name is ops.I_Load
+        and ctx.layout.little_endian
+        and narrow_merged_load(operation, ctx.function.exit())
+    )
+
+
+R_NARROW_MERGED_LOAD = RewriteRule(_narrow_merged_load, operations=(ops.I_Load,))
 
 
 def _narrow_shifted_load(ctx: GenericRewriteContext, operation: Operation) -> bool:
@@ -3268,6 +3272,7 @@ FREE_WIDTH_REWRITES = rewrites_of(
     R_FOLD_MASKED_EXTENSION,
     R_NARROW_EXTENDED_COMPARISON,
     R_NARROW_LOADED_BITS,
+    R_NARROW_MERGED_LOAD,
 )
 
 

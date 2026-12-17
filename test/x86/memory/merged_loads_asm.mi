@@ -1,0 +1,474 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc --asm=body
+// Words read only in their low bytes behind phis, selects and freezes (merged_loads.ll).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @touch(ptr)
+declare void @llvm.assume(i1)
+declare i8 @phi(ptr, ptr)
+declare void @select(ptr, ptr, i1)
+declare i8 @select_value(ptr, i64, i1)
+declare i8 @two_loads(ptr, ptr, i1)
+declare i32 @loop(ptr, ptr)
+declare i8 @swap(ptr, i64, i32)
+declare i8 @frozen(ptr)
+declare i1 @mask(ptr, ptr, i8)
+declare i8 @assumed(ptr)
+declare i32 @signed_trunc(ptr, i1)
+declare i16 @half(ptr, i1)
+declare i64 @returned(ptr, i1, ptr)
+declare i1 @compared(ptr, ptr, i1)
+declare i8 @ordered(ptr, i1)
+declare i1 @folded(ptr, i8)
+}
+g = import generic
+func @phi {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [8]
+    %a:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %1
+    %x:llvm<i64>, %2:state = g.load [align=8] %a, %0
+    %3:llvm<i64> = g.iconst [255]
+    %low:llvm<i64> = g.and %x, %3
+    %4:llvm<i64> = g.iconst [32]
+    %uninit:llvm<i1> = g.icmp [pred=$g.eq] %low, %4
+    %5:llvm<i64> = g.iconst [34]
+    %touch:llvm<ptr> = g.global [@touch]
+    g.br [probabilities=(0x40000000, 0x40000000)] %uninit
+    > ^join %2, %5
+    > ^other %2
+  ^other(%6:state):
+    %7:state = g.call [function_type=llvm<"void (ptr)">] %touch, %q, %6
+    g.br
+    > ^join %7, %x
+  ^join(%8:state, %word:llvm<i64>):
+    %t:llvm<i8> = g.trunc %word
+    g.return
+    > ^exit %8, %t
+  ^exit(%9:state, %10:llvm<i8>):
+}
+// ```output
+// phi:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	movzbl	8(%rdi), %ebx
+// 	cmpl	$32, %ebx
+// 	je	.LBB0_2
+// 	movq	%rsi, %rdi
+// 	callq	touch@PLT
+// 	movl	%ebx, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_2:
+// 	.cfi_def_cfa_offset 16
+// 	movl	$34, %eax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @select {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %c:llvm<i1>):
+    %1:llvm<i64> = g.iconst [8]
+    %a:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %1
+    %x:llvm<i64>, %2:state = g.load [align=8] %a, %0
+    %3:llvm<i64> = g.iconst [255]
+    %low:llvm<i64> = g.and %x, %3
+    %4:llvm<i64> = g.iconst [32]
+    %uninit:llvm<i1> = g.icmp [pred=$g.eq] %low, %4
+    %5:llvm<i64> = g.iconst [34]
+    %word:llvm<i64> = g.select %uninit, %5, %x
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^byte %2
+    > ^bit %2
+  ^byte(%6:state):
+    %t:llvm<i8> = g.trunc %word
+    %7:state = g.store %t, %q, %6
+    g.return
+    > ^exit %7
+  ^bit(%8:state):
+    %b:llvm<i1> = g.trunc %word
+    %9:state = g.store %b, %q, %8
+    g.return
+    > ^exit %9
+  ^exit(%10:state):
+}
+// ```output
+// select:
+// 	.cfi_startproc
+// 	movzbl	8(%rdi), %edi
+// 	cmpl	$32, %edi
+// 	movl	$34, %eax
+// 	cmoveq	%rax, %rdi
+// 	testb	$1, %dl
+// 	jne	.LBB1_2
+// 	andl	$1, %edi
+// 	movb	%dil, (%rsi)
+// 	retq
+// .LBB1_2:
+// 	movb	%dil, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @select_value {
+  ^entry(%0:state, %p:llvm<ptr>, %y:llvm<i64>, %c:llvm<i1>):
+    %1:llvm<i64> = g.iconst [8]
+    %a:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %1
+    %x:llvm<i64>, %2:state = g.load [align=8] %a, %0
+    %word:llvm<i64> = g.select %c, %y, %x
+    %t:llvm<i8> = g.trunc %word
+    g.return
+    > ^exit %2, %t
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// select_value:
+// 	.cfi_startproc
+// 	testb	$1, %dl
+// 	movzbl	8(%rdi), %eax
+// 	cmovneq	%rsi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_loads {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %c:llvm<i1>):
+    %1:llvm<i64> = g.iconst [8]
+    %a:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %1
+    %x:llvm<i64>, %2:state = g.load [align=8] %a, %0
+    %y:llvm<i64>, %3:state = g.load [align=8] %q, %0
+    %4:state = g.state_join %2:state, %3:state
+    %word:llvm<i64> = g.select %c, %y, %x
+    %t:llvm<i8> = g.trunc %word
+    g.return
+    > ^exit %4, %t
+  ^exit(%5:state, %6:llvm<i8>):
+}
+// ```output
+// two_loads:
+// 	.cfi_startproc
+// 	testb	$1, %dl
+// 	movzbl	8(%rdi), %eax
+// 	movzbl	(%rsi), %esi
+// 	cmovneq	%rsi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @loop {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [8]
+    %a:llvm<ptr> = g.ptr_add %p, %1
+    %x:llvm<i64>, %2:state = g.load [align=8] %a, %0
+    %3:llvm<i32> = g.iconst [0]
+    g.br
+    > ^body %2, %q, %x, %3
+  ^body(%4:state, %lsr.iv:llvm<ptr>, %word:llvm<i64>, %sum:llvm<i32>):
+    %next:llvm<i64>, %5:state = g.load [align=8] %lsr.iv, %4
+    %b:llvm<i1> = g.trunc %next
+    %scevgep:llvm<ptr> = g.ptr_add %lsr.iv, %1
+    %t:llvm<i8> = g.trunc %word
+    %z:llvm<i32> = g.zext %t
+    %more:llvm<i32> = g.add %sum, %z
+    g.br [probabilities=(0x7c000000, 0x04000000)] %b
+    > ^body %5, %scevgep, %next, %more
+    > ^done %5
+  ^done(%6:state):
+    g.return
+    > ^exit %6, %more
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// loop:
+// 	.cfi_startproc
+// 	movzbl	8(%rdi), %edi
+// 	xorl	%eax, %eax
+// 	.p2align	5
+// .LBB4_1:
+// 	addl	%edi, %eax
+// 	movzbl	(%rsi), %edi
+// 	addq	$8, %rsi
+// 	testb	$1, %dil
+// 	jne	.LBB4_1
+// 	retq
+// 	.cfi_endproc
+// ```
+func @swap {
+  ^entry(%0:state, %p:llvm<ptr>, %y:llvm<i64>, %n:llvm<i32>):
+    %1:llvm<i64> = g.iconst [8]
+    %a:llvm<ptr> = g.ptr_add %p, %1
+    %x:llvm<i64>, %2:state = g.load [align=8] %a, %0
+    %3:llvm<i32> = g.iconst [-1]
+    %4:llvm<i32> = g.iconst [0]
+    g.br
+    > ^body %2, %x, %y, %n
+  ^body(%5:state, %v:llvm<i64>, %w:llvm<i64>, %i:llvm<i32>):
+    %j:llvm<i32> = g.add %i, %3
+    %e:llvm<i1> = g.icmp [pred=$g.eq] %j, %4
+    g.br [probabilities=(0x04000000, 0x7c000000)] %e
+    > ^done %5
+    > ^body %5, %w, %v, %j
+  ^done(%6:state):
+    %t:llvm<i8> = g.trunc %v
+    g.return
+    > ^exit %6, %t
+  ^exit(%7:state, %8:llvm<i8>):
+}
+// ```output
+// swap:
+// 	.cfi_startproc
+// 	movzbl	8(%rdi), %eax
+// 	jmp	.LBB5_2
+// 	.p2align	5
+// .LBB5_1:
+// 	movq	%rsi, %rcx
+// 	movq	%rax, %rsi
+// 	movq	%rcx, %rax
+// .LBB5_2:
+// 	decl	%edx
+// 	jne	.LBB5_1
+// 	retq
+// 	.cfi_endproc
+// ```
+func @frozen {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [8]
+    %a:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %1
+    %x:llvm<i64>, %2:state = g.load [align=8] %a, %0
+    %f:llvm<i64> = g.freeze %x
+    %3:llvm<i64> = g.iconst [255]
+    %low:llvm<i64> = g.and %f, %3
+    %4:llvm<i64> = g.iconst [32]
+    %uninit:llvm<i1> = g.icmp [pred=$g.eq] %low, %4
+    %5:llvm<i8> = g.iconst [34]
+    %t:llvm<i8> = g.trunc %f
+    %r:llvm<i8> = g.select %uninit, %5, %t
+    g.return
+    > ^exit %2, %r
+  ^exit(%6:state, %7:llvm<i8>):
+}
+// ```output
+// frozen:
+// 	.cfi_startproc
+// 	movzbl	8(%rdi), %eax
+// 	cmpl	$32, %eax
+// 	movl	$34, %ecx
+// 	cmovel	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %m:llvm<i8>):
+    %1:llvm<i64> = g.iconst [8]
+    %a:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %1
+    %x:llvm<i64>, %2:state = g.load [align=8] %a, %0
+    %t:llvm<i8> = g.trunc %x
+    %3:state = g.store %t, %q, %2
+    %h:llvm<i32> = g.trunc %x
+    %wide:llvm<i32> = g.zext %m
+    %k:llvm<i32> = g.and %h, %wide
+    %4:llvm<i32> = g.iconst [0]
+    %r:llvm<i1> = g.icmp [pred=$g.eq] %k, %4
+    g.return
+    > ^exit %3, %r
+  ^exit(%5:state, %6:llvm<i1>):
+}
+// ```output
+// mask:
+// 	.cfi_startproc
+// 	movzbl	8(%rdi), %edi
+// 	movb	%dil, (%rsi)
+// 	movzbl	%dl, %edx
+// 	testl	%edx, %edi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @assumed {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [8]
+    %a:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %1
+    %x:llvm<i64>, %2:state = g.load [align=8] %a, %0
+    %t:llvm<i8> = g.trunc %x
+    %3:llvm<i64> = g.iconst [4096]
+    %large:llvm<i1> = g.icmp [pred=$g.ugt] %x, %3
+    g.builtin_call [callee_name="llvm.assume", function_type=llvm<"void (i1)">] %large
+    g.return
+    > ^exit %2, %t
+  ^exit(%4:state, %5:llvm<i8>):
+}
+// ```output
+// assumed:
+// 	.cfi_startproc
+// 	movzbl	8(%rdi), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @signed_trunc {
+  ^entry(%0:state, %p:llvm<ptr>, %c:llvm<i1>):
+    %1:llvm<i64> = g.iconst [8]
+    %a:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %1
+    %x:llvm<i64>, %2:state = g.load [align=8] %a, %0
+    %3:llvm<i64> = g.iconst [1]
+    %word:llvm<i64> = g.select %c, %3, %x
+    %t:llvm<i8> = g.trunc [flags=("nsw")] %word
+    %r:llvm<i32> = g.sext %t
+    g.return
+    > ^exit %2, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// signed_trunc:
+// 	.cfi_startproc
+// 	testb	$1, %sil
+// 	movzbl	8(%rdi), %edi
+// 	movl	$1, %eax
+// 	cmovneq	%rax, %rdi
+// 	movsbl	%dil, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @half {
+  ^entry(%0:state, %p:llvm<ptr>, %c:llvm<i1>):
+    %1:llvm<i64> = g.iconst [8]
+    %a:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %1
+    %x:llvm<i32>, %2:state = g.load [align=4] %a, %0
+    %3:llvm<i32> = g.iconst [70000]
+    %word:llvm<i32> = g.select %c, %3, %x
+    %t:llvm<i16> = g.trunc %word
+    g.return
+    > ^exit %2, %t
+  ^exit(%4:state, %5:llvm<i16>):
+}
+// ```output
+// half:
+// 	.cfi_startproc
+// 	testb	$1, %sil
+// 	movzwl	8(%rdi), %eax
+// 	movl	$70000, %ecx
+// 	cmovnel	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @returned {
+  ^entry(%0:state, %p:llvm<ptr>, %c:llvm<i1>, %q:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [8]
+    %a:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %1
+    %x:llvm<i64>, %2:state = g.load [align=8] %a, %0
+    %3:llvm<i64> = g.iconst [34]
+    %word:llvm<i64> = g.select %c, %3, %x
+    %t:llvm<i8> = g.trunc %word
+    %4:state = g.store %t, %q, %2
+    g.return
+    > ^exit %4, %word
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// returned:
+// 	.cfi_startproc
+// 	testb	$1, %sil
+// 	jne	.LBB11_2
+// 	movq	8(%rdi), %rax
+// 	movb	%al, (%rdx)
+// 	retq
+// .LBB11_2:
+// 	movl	$34, %eax
+// 	movb	%al, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @compared {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %c:llvm<i1>):
+    %1:llvm<i64> = g.iconst [8]
+    %a:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %1
+    %x:llvm<i64>, %2:state = g.load [align=8] %a, %0
+    %3:llvm<i64> = g.iconst [34]
+    %touch:llvm<ptr> = g.global [@touch]
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^join %2, %3
+    > ^other %2
+  ^other(%4:state):
+    %5:state = g.call [function_type=llvm<"void (ptr)">] %touch, %q, %4
+    g.br
+    > ^join %5, %x
+  ^join(%6:state, %word:llvm<i64>):
+    %t:llvm<i8> = g.trunc %word
+    %7:state = g.store %t, %q, %6
+    %r:llvm<i1> = g.icmp [pred=$g.eq] %word, %3
+    g.return
+    > ^exit %7, %r
+  ^exit(%8:state, %9:llvm<i1>):
+}
+// ```output
+// compared:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	subq	$16, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movq	8(%rdi), %rbx
+// 	testb	$1, %dl
+// 	je	.LBB12_2
+// 	movl	$34, %ebx
+// 	jmp	.LBB12_3
+// .LBB12_2:
+// 	movq	%rsi, %rdi
+// 	movq	%rsi, (%rsp)
+// 	callq	touch@PLT
+// 	movq	(%rsp), %rsi
+// .LBB12_3:
+// 	movb	%bl, (%rsi)
+// 	cmpq	$34, %rbx
+// 	sete	%al
+// 	addq	$16, %rsp
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ordered {
+  ^entry(%0:state, %p:llvm<ptr>, %c:llvm<i1>):
+    %1:llvm<i64> = g.iconst [8]
+    %a:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %1
+    %x:llvm<i64>, %2:state = g.load [align=8, volatile=true] %a, %0
+    %y:llvm<i64>, %3:state = g.load [align=8, ordering=$g.ordering.acquire] %p, %2
+    %word:llvm<i64> = g.select %c, %y, %x
+    %t:llvm<i8> = g.trunc %word
+    g.return
+    > ^exit %3, %t
+  ^exit(%4:state, %5:llvm<i8>):
+}
+// ```output
+// ordered:
+// 	.cfi_startproc
+// 	testb	$1, %sil
+// 	movq	8(%rdi), %rax
+// 	movq	(%rdi), %rdi
+// 	cmovneq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @folded {
+  ^entry(%0:state, %p:llvm<ptr>, %m:llvm<i8>):
+    %1:llvm<i64> = g.iconst [8]
+    %a:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %1
+    %x:llvm<i64>, %2:state = g.load [align=8] %a, %0
+    %wide:llvm<i64> = g.zext %m
+    %k:llvm<i64> = g.and %x, %wide
+    %3:llvm<i64> = g.iconst [0]
+    %r:llvm<i1> = g.icmp [pred=$g.eq] %k, %3
+    g.return
+    > ^exit %2, %r
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// folded:
+// 	.cfi_startproc
+// 	movzbl	%sil, %esi
+// 	testl	%esi, 8(%rdi)
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
