@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, field
+from copy import copy
+from dataclasses import dataclass, field, fields
 from enum import Enum, auto
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
@@ -349,12 +350,30 @@ def operand_constraints(
     return []
 
 
-class SharedProperty:
-    """A value of an operation's properties, such as a symbol's address as an
-    immediate, that nothing changes once the operation is made: copies of the
-    operation share it."""
+type CloneProperties = Callable[[Operation], MIOperationProperties | None]
+"""A target's copy of an operation's properties for a copy of the operation,
+which shares nothing with the original that a pass changes in place, such as
+an address; None where the operation is not to be copied."""
 
-    __slots__ = ()
+
+def clone_scalar_properties(operation: Operation) -> MIOperationProperties | None:
+    """Copy scalar properties; targets supply a hook for richer properties.
+
+    Returning None declines duplication. The hook must not mutate the original;
+    the caller replaces operand_constraints with independent copies afterwards.
+    """
+    properties = operation.properties
+    if not isinstance(properties, MIOperationProperties):
+        return None
+    if any(
+        field.name != "operand_constraints"
+        and not isinstance(
+            getattr(properties, field.name), (int, float, str, bool, Enum, type(None))
+        )
+        for field in fields(properties)
+    ):
+        return None
+    return copy(properties)
 
 
 class ClobberProperties(Protocol):

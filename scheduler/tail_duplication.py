@@ -73,7 +73,7 @@ Why, where it runs, and the limits: doc/tail_duplication.md.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from copy import copy
 from itertools import pairwise
 
@@ -118,17 +118,15 @@ from mir.mifunction import (
 )
 from mir.mioperation import (
     IS_CALL,
+    CloneProperties,
     ControlFlowShape,
     MIOperationName,
-    MIOperationProperties,
     add_mi_operand,
     is_mi_operation,
     operand_constraints,
 )
 from mir.traits import NO_CODE, UNSCHEDULED
 from scheduler.block_layout import forwarded_value, forwarding_blocks
-
-CloneProperties = Callable[[Operation], MIOperationProperties | None]
 
 
 def instruction_count(block: Block) -> int:

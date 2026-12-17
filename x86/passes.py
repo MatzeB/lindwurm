@@ -349,6 +349,7 @@ def x86_schedule(
         should_schedule_adjacent=adjacency if scheduler == "current" else None,
         pressure_banks=banks,
         carried_readers_unreached=carried_readers_unreached,
+        clone_properties=clone_properties,
     )
     if scheduler == "pressure":
         schedule_pressure(

@@ -37,7 +37,6 @@ from mir.mioperation import (
     RegisterClassOperand,
     RegisterClassResult,
     ResultConstraintType,
-    SharedProperty,
     WriteRegister,
     WriteState,
     add_mi_operand,
@@ -109,7 +108,7 @@ SEGMENT_ADDRESS_SPACES = {256: Segment.GS, 257: Segment.FS, 258: Segment.SS}
 
 
 @dataclass(slots=True, unsafe_hash=True)
-class ConstantAddress(SharedProperty):
+class ConstantAddress:
     offset: int
     relocation: RelocationType = RelocationType.ABSOLUTE
     symbol_or_stackaddress: SymbolName | StackObject | MIJumpTable | None = None

@@ -29,6 +29,7 @@ def schedule_function(
     recompute_unspillable: RecomputeUnspillable | None = None,
     *,
     prepare_rematerialization: PrepareRematerialization | None = None,
+    clone_properties: CloneProperties = clone_scalar_properties,
 ) -> None: ...
 ```
 
@@ -210,8 +211,15 @@ handles it without scheduler-specific spill machinery.
 
 The clone helper copies each mutable operand constraint and result constraint
 independently, including ties and subregister indices. It rebuilds the
-properties' constraint list. Only scalar properties are accepted; richer
-properties require an explicit target normalization or copy policy.
+properties' constraint list. The properties themselves come from the target's
+`clone_properties()`, the hook that placement, tail duplication and the
+allocator's rematerialization use as well (`CloneProperties`,
+`mir/mioperation.py`). It copies what passes change in place, above all
+addresses, whose operand indices `remap_operands()` rewrites: an address
+shared by two operations would follow the operands of either. An operation it
+returns None for is not repeated; without a target's hook that is every one
+with more than scalar properties. The scheduler itself checks traits, clobbers
+and state, and then asks the hook once per copy.
 
 A clone preserves the original operation's computation. Other results of an
 arithmetic producer can remain live on the original while the clone's ordinary

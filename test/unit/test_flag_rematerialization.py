@@ -22,9 +22,10 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.mistate import type_state
+from mir.symbol import SymbolName
 from mir.verify import MIVerifyContext, check_function
 from scheduler.block_layout import layout_blocks
-from scheduler.schedule import schedule_function
+from scheduler.schedule import _clone_before, schedule_function
 from test.mir.fixtures import parse_mir_fragment
 from x86.calling_convention import decide_calling_conv
 from x86.emit import x86_emit_function
@@ -46,6 +47,7 @@ from x86.operands import (
     add_state_op,
     add_state_res,
 )
+from x86.placement import clone_properties
 from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
 
@@ -89,6 +91,14 @@ def _memory_compare(
     add_state_res(operation, opcode.RES_state)
     add_reg_res(operation, opcode.RES_EFLAGS)
     return operation
+
+
+def _cmov(block: Block, flags: Value, old: Value, new: Value) -> Value:
+    move = _new(block, ins.I_CMOV64rr, cond=CCODE.EQUAL)
+    add_reg_op(move, ins.I_CMOV64rr.OP_EFLAGS, flags)
+    add_reg_op(move, ins.I_CMOV64rr.OP_src1, old)
+    add_reg_op(move, ins.I_CMOV64rr.OP_src2, new)
+    return add_reg_res(move, ins.I_CMOV64rr.RES_dst)
 
 
 def _setcc(block: Block, flags: Value) -> Operation:
@@ -154,8 +164,56 @@ def _schedule(function: MIFunction) -> None:
         function,
         UNSPILLABLE_REGISTERS,
         prepare_rematerialization=x86_prepare_flag_rematerialization,
+        clone_properties=clone_properties,
     )
     _verify(function)
+
+
+def test_repeated_symbol_compare_has_its_own_address() -> None:
+    function, block, state, pointer, other = _base()
+    symbol = ConstantAddress(8, symbol_or_stackaddress=SymbolName("handler"))
+    compare = _new(block, ins.I_CMP64ri32, src2=symbol)
+    add_reg_op(compare, ins.I_CMP64ri32.OP_src1, pointer)
+    flags = add_reg_res(compare, ins.I_CMP64ri32.RES_EFLAGS)
+    # The sum overwrites the flags between two moves that both read them.
+    first = _cmov(block, flags, pointer, other)
+    total = _new(block, ins.I_ADD64rr)
+    add_reg_op(total, ins.I_ADD64rr.OP_src1, first)
+    add_reg_op(total, ins.I_ADD64rr.OP_src2, other)
+    summed = add_reg_res(total, ins.I_ADD64rr.RES_dst)
+    add_reg_res(total, ins.I_ADD64rr.RES_EFLAGS)
+    _cmov(block, flags, summed, other)
+    trap = _new(block, ins.I_TRAP)
+    add_state_op(trap, ins.I_TRAP.OP_state, state)
+    add_state_res(trap, ins.I_TRAP.RES_state)
+
+    _schedule(function)
+
+    compares = [op for op in block.operations if op.name is ins.I_CMP64ri32]
+    assert len(compares) == 2
+    addresses = [
+        cast(ImmediateSource2Properties, op.properties).src2 for op in compares
+    ]
+    assert addresses[0] == addresses[1] == symbol
+    assert addresses[0] is not addresses[1]
+
+
+def test_copy_keeps_its_address_when_the_original_is_remapped() -> None:
+    _, block, _, pointer, other = _base()
+    lea = _new(block, ins.I_LEA64r)
+    add_address_op(lea, ins.I_LEA64r.OP_src, ConstantAddress(13), pointer, other, 2)
+    add_reg_res(lea, ins.I_LEA64r.RES_dst)
+    properties = clone_properties(lea)
+    assert properties is not None
+    copied = _clone_before(lea, properties, lea)
+
+    original = cast(MemorySourceProperties, lea.properties).src
+    address = cast(MemorySourceProperties, copied.properties).src
+    assert address == original
+    original.remap_operands([1, 0])
+    assert (original.base, original.index) == (1, 0)
+    assert (address.base, address.index) == (0, 1)
+    assert address.address is not original.address
 
 
 @pytest.mark.parametrize("bits", [8, 16, 32, 64])

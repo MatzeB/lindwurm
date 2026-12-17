@@ -14,8 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from copy import copy
-from dataclasses import dataclass, field, fields
-from enum import Enum
+from dataclasses import dataclass, field
 from operator import attrgetter
 from typing import Never
 
@@ -43,13 +42,14 @@ from mir.mifunction import SCHEDULED, MIFunction, get_value_name
 from mir.mioperation import (
     IS_CALL,
     MI_CLOBBERS,
+    CloneProperties,
     FixedRegisterOperand,
     FixedRegisterResult,
     MIOperationProperties,
     RegisterClassOperand,
-    SharedProperty,
     add_mi_operand,
     clobbered_register_units,
+    clone_scalar_properties,
     operand_constraints,
 )
 from mir.mistate import AntiDependencyType, StateType, type_state
@@ -348,7 +348,8 @@ def _check_unspillable_register_ranges(
 
 
 def _is_clonable_definition(result: Value, registers: frozenset[Register]) -> bool:
-    """Conservatively recognize computations that can be repeated for flags.
+    """Conservatively recognize computations that can be repeated for flags,
+    if the target can copy their properties (_definition_properties()).
 
     Ordinary outputs may still be live on the original. Flag inputs would
     require recursively repairing the copy, which this pass does not support.
@@ -370,28 +371,42 @@ def _is_clonable_definition(result: Value, registers: frozenset[Register]) -> bo
 
 def _is_repeatable_link(operation: Operation) -> bool:
     """Whether `operation` can be repeated where the flags it reads, if any,
-    are still there. Only scalar properties and those of a SharedProperty are
-    supported: copying richer target properties needs an explicit policy, not
-    a shallow copy of nested mutable objects."""
+    are still there: it has no effect and takes no part in the state chain.
+    Whether its properties can be copied is for the target's CloneProperties
+    to say, which is asked when the copy is made."""
     if any(operation.has_trait(trait) for trait in (TERMINATOR, KEEP, MI_CLOBBERS)):
-        return False
-    properties = operation.properties
-    if not isinstance(properties, MIOperationProperties):
-        return False
-    if any(
-        field.name != "operand_constraints"
-        and not isinstance(
-            getattr(properties, field.name),
-            (int, str, bool, Enum, SharedProperty, type(None)),
-        )
-        for field in fields(properties)
-    ):
         return False
     for operand in operation.operands:
         value = operand.value
         if not isinstance(value, Value) or value.type is type_state:
             return False
     return all(output.type is not type_state for output in operation.results)
+
+
+def _definition_properties(
+    result: Value, registers: frozenset[Register], clone_properties: CloneProperties
+) -> MIOperationProperties | None:
+    """The properties for one copy of the operation that defines `result`, or
+    None if it cannot be repeated."""
+    operation = result.owner
+    if not _is_clonable_definition(result, registers):
+        return None
+    assert isinstance(operation, Operation)
+    return clone_properties(operation)
+
+
+def _link_properties(
+    links: list[Operation], clone_properties: CloneProperties
+) -> list[MIOperationProperties] | None:
+    """The properties for one copy of each of `links`, or None if the target
+    declines one of them."""
+    copies: list[MIOperationProperties] = []
+    for link in links:
+        properties = clone_properties(link)
+        if properties is None:
+            return None
+        copies.append(properties)
+    return copies
 
 
 def _insert_before(before: Operation, insert: Operation) -> None:
@@ -402,10 +417,11 @@ def _insert_before(before: Operation, insert: Operation) -> None:
     block.operations.insert(block.operations.index(before), insert)
 
 
-def _clone_before(operation: Operation, before: Operation) -> Operation:
-    """A copy of `operation`, reading the same values, placed before `before`."""
-    properties = copy(operation.properties)
-    assert isinstance(properties, MIOperationProperties)
+def _clone_before(
+    operation: Operation, properties: MIOperationProperties, before: Operation
+) -> Operation:
+    """A copy of `operation`, reading the same values, placed before `before`.
+    It takes over `properties`, a target's copy of the original's made for it."""
     properties.operand_constraints = []
     clone = Operation(name=operation.name, block=INVALID_BLOCK, properties=properties)
     for operand, constraint in zip(
@@ -461,6 +477,7 @@ def _restore_flags(
     registers: frozenset[Register],
     prepare: PrepareRematerialization | None,
     recompute: RecomputeUnspillable | None,
+    clone_properties: CloneProperties,
     dominates: Dominates,
     cleanup: dict[Operation, Value],
 ) -> None:
@@ -521,7 +538,8 @@ def _restore_flags(
                     isinstance(replacement_type, FixedRegisterResult)
                     and replacement_type.register.register_units
                     & required_type.register.register_units
-                    and _is_clonable_definition(replacement, registers)
+                    and _definition_properties(replacement, registers, clone_properties)
+                    is not None
                     and _inputs_available(cheaper, block, index, dominates)
                 ):
                     for use in uses:
@@ -533,7 +551,8 @@ def _restore_flags(
                 # original operands would work. Discard the proposal and try
                 # the normal preparation/cloning path.
                 invalidate_operation(cheaper)
-    if not _is_clonable_definition(result, registers):
+    properties = _definition_properties(result, registers, clone_properties)
+    if properties is None:
         required_type = result.type
         assert isinstance(required_type, FixedRegisterResult)
         replacement = prepare(result) if prepare is not None else None
@@ -546,7 +565,8 @@ def _restore_flags(
             fail("rematerialization hook returned the wrong register family")
         if any(use.value is not result for use in uses):
             fail("rematerialization hook did not redirect existing uses")
-        if not _is_clonable_definition(result, registers):
+        properties = _definition_properties(result, registers, clone_properties)
+        if properties is None:
             fail("rematerialization hook returned a nonrepeatable producer")
         if try_move():
             return
@@ -555,7 +575,7 @@ def _restore_flags(
     assert isinstance(result.owner, Operation)
     if not _inputs_available(result.owner, block, index, dominates):
         fail("producer operands do not dominate the restoration point")
-    clone = _clone_before(result.owner, block.operations[index])
+    clone = _clone_before(result.owner, properties, block.operations[index])
     clone_result = clone.results[result.number]
     cleanup[result.owner] = result
     cleanup[clone] = clone_result
@@ -568,6 +588,7 @@ def _repair_unspillable_registers(
     registers: frozenset[Register],
     prepare: PrepareRematerialization | None,
     recompute: RecomputeUnspillable | None,
+    clone_properties: CloneProperties,
     dominates: Dominates,
     cleanup: dict[Operation, Value],
     deferred: list[tuple[Block, list[OpOperand]]] | None = None,
@@ -602,6 +623,7 @@ def _repair_unspillable_registers(
                         registers,
                         prepare,
                         recompute,
+                        clone_properties,
                         dominates,
                         cleanup,
                     )
@@ -634,6 +656,7 @@ def _repair_unspillable_registers(
                         registers,
                         prepare,
                         recompute,
+                        clone_properties,
                         dominates,
                         cleanup,
                     )
@@ -651,6 +674,7 @@ def _repair_unspillable_registers(
                     registers,
                     prepare,
                     recompute,
+                    clone_properties,
                     dominates,
                     cleanup,
                 )
@@ -710,6 +734,7 @@ def _restore_or_keep_across_edges(
     registers: frozenset[Register],
     prepare: PrepareRematerialization | None,
     recompute: RecomputeUnspillable | None,
+    clone_properties: CloneProperties,
     dominates: Dominates,
     cleanup: dict[Operation, Value],
 ) -> None:
@@ -718,7 +743,15 @@ def _restore_or_keep_across_edges(
     for block, pending in deferred:
         if not _survives_edge(pending[0].value, block, registers):
             _restore_flags(
-                pending, block, None, registers, prepare, recompute, dominates, cleanup
+                pending,
+                block,
+                None,
+                registers,
+                prepare,
+                recompute,
+                clone_properties,
+                dominates,
+                cleanup,
             )
 
 
@@ -1123,7 +1156,9 @@ def _flag_input(
     return None
 
 
-def _split_flag_chains(block: Block, registers: frozenset[Register]) -> None:
+def _split_flag_chains(
+    block: Block, registers: frozenset[Register], clone_properties: CloneProperties
+) -> None:
     """Give every chain of flags (_add_flag_chain_order()) links of its own.
     Two chains that start alike share their first links once CSE has run, as
     the sums of `x` with two wide constants that agree in their low limbs. The
@@ -1158,9 +1193,12 @@ def _split_flag_chains(block: Block, registers: frozenset[Register]) -> None:
             }
             links.sort(key=lambda use: positions[use.owner])
             for use in links[1:]:
+                copies = _link_properties(shared, clone_properties)
+                if copies is None:
+                    break
                 reader = use
-                for link in shared:
-                    clone = _clone_before(link, reader.owner)
+                for link, properties in zip(shared, copies, strict=True):
+                    clone = _clone_before(link, properties, reader.owner)
                     reader.set(clone.results[reader.value.number])
                     reader = next(
                         (
@@ -1332,6 +1370,7 @@ def schedule_function(
     should_schedule_adjacent: ShouldScheduleAdjacent | None = None,
     pressure_banks: tuple[PressureBank, ...] = (),
     carried_readers_unreached: bool = True,
+    clone_properties: CloneProperties = clone_scalar_properties,
 ) -> None:
     """`single_registers` are registers the allocator does not assign, such as
     the stack pointer, whose values may pass between blocks but, like those of
@@ -1348,6 +1387,9 @@ def schedule_function(
     first would leave more values waiting than a bank of `pressure_banks`
     holds (_add_loop_carried_order()).
 
+    `clone_properties` copies the properties of a flag definition that is
+    repeated; one it returns None for is not repeated.
+
     Ties between operations go by their place in the definition order of
     the function (mir/definition_order.py), which the lists are put into first:
     where a pass left an operation in its block says nothing, and a dump
@@ -1355,7 +1397,7 @@ def schedule_function(
     sort_into_definition_order(function.blocks)
     for block in function.blocks:
         if unspillable_registers:
-            _split_flag_chains(block, unspillable_registers)
+            _split_flag_chains(block, unspillable_registers, clone_properties)
         _schedule_dependencies(
             block,
             unspillable_registers,
@@ -1376,6 +1418,7 @@ def schedule_function(
                 unspillable_registers,
                 prepare_rematerialization,
                 recompute_unspillable,
+                clone_properties,
                 dominates,
                 cleanup,
                 deferred,
@@ -1386,6 +1429,7 @@ def schedule_function(
                 unspillable_registers,
                 prepare_rematerialization,
                 recompute_unspillable,
+                clone_properties,
                 dominates,
                 cleanup,
             )

@@ -23,8 +23,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Hashable, Iterable, Iterator
 from copy import copy
-from dataclasses import dataclass, field, fields
-from enum import Enum
+from dataclasses import dataclass, field
 from functools import partial
 from math import inf, isfinite, isnan
 
@@ -65,10 +64,12 @@ from mir.mifunction import MIFunction, get_value_name, is_abnormal_entry, is_lan
 from mir.mioperation import (
     IS_CALL,
     MI_CLOBBERS,
+    CloneProperties,
     FixedRegisterResult,
     MIOperationProperties,
     RegisterClassResult,
     add_mi_operand,
+    clone_scalar_properties,
     is_mi_operation,
     operand_constraints,
 )
@@ -79,28 +80,6 @@ from mir.returns_twice import dispatch_block
 from mir.traits import DISTINCT, UNSCHEDULED
 
 DEBUG = False
-
-type CloneProperties = Callable[[Operation], MIOperationProperties | None]
-
-
-def clone_scalar_properties(operation: Operation) -> MIOperationProperties | None:
-    """Copy scalar properties; targets supply a hook for richer properties.
-
-    Returning None declines duplication. The hook must not mutate the original;
-    the caller replaces operand_constraints with independent copies afterwards.
-    """
-    properties = operation.properties
-    if not isinstance(properties, MIOperationProperties):
-        return None
-    if any(
-        field.name != "operand_constraints"
-        and not isinstance(
-            getattr(properties, field.name), (int, float, str, bool, Enum, type(None))
-        )
-        for field in fields(properties)
-    ):
-        return None
-    return copy(properties)
 
 
 def _is_unspillable(value_type: object, registers: frozenset[Register]) -> bool:
