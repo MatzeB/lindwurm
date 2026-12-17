@@ -11,3 +11,12 @@ Probes change no code, and a function's descriptor goes with its section:
   \t.section\t.pseudo_probe_desc,"G",@progbits,.pseudo_probe_desc_indirect_tail.ffffffff,comdat (esc)
   \t.section\t.pseudo_probe_desc,"G",@progbits,.pseudo_probe_desc_merged.ffffffff,comdat (esc)
   \t.section\t.pseudo_probe_desc,"G",@progbits,.pseudo_probe_desc_forwarded.ffffffff,comdat (esc)
+
+A name of one byte is spelled as llc does:
+
+  $ cg_test.py "${TESTDIR}/pseudo_probes_short_name.ll" | grep -A4 'section.*probe_desc'
+  \t.section\t.pseudo_probe_desc,"",@progbits (esc)
+  \t.quad\t11 (esc)
+  \t.quad\t4294967295 (esc)
+  \t.byte\t1 (esc)
+  \t.byte\t107 (esc)

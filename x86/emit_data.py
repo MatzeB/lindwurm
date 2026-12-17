@@ -1078,7 +1078,10 @@ def probe_descriptors(module: Module, sections: ELFSections | None) -> list[str]
             lines.append(f"\t.quad\t{_metadata_integer(guid)}\n")
             lines.append(f"\t.quad\t{_metadata_integer(control_flow_hash)}\n")
             lines.append(_length_directive(len(name.value)))
-            lines.append(f'\t.ascii\t"{_asm_string(name.value)}"\n')
+            if len(name.value) == 1:  # as llc writes any string of one byte
+                lines.append(f"\t.byte\t{name.value[0]}\n")
+            else:
+                lines.append(f'\t.ascii\t"{_asm_string(name.value)}"\n')
     return lines
 
 
