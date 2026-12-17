@@ -2423,7 +2423,6 @@ fn narrow_loaded_bits(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     if !cx.layout.little_endian() || record.volatile || record.ordering.is_some() {
         return false;
     }
-    let align = record.align;
     let loaded = cx.result(operation);
     let LlvmType::Integer(width) = cx.value_type(loaded) else {
         return false;
@@ -2470,40 +2469,22 @@ fn narrow_loaded_bits(cx: Cx<'_, '_>, operation: OperationId) -> bool {
     // originally negative, representable value must not become poison. Dropping the truncation's
     // wrap promises is a valid refinement.
     super::generic_analysis::demanded_bits::drop_poison_flags(cx.context, &flagged);
-    let operands = cx.context.operation(operation).operands().to_vec();
-    let address = matchers::operand_value(cx.context, operands[0]);
-    let state = matchers::operand_value(cx.context, operands[1]);
-    let narrow_type = LlvmType::Integer(bits);
-    let block = cx.block_of(operation);
-    let [value, new_state] = build_values(
-        cx.context,
-        block,
-        GenericOp::Load,
-        [Type::Llvm(narrow_type.mir_text()), Type::State],
-        &[address, state],
-        Load {
-            align,
-            ..Load::new()
-        },
-    )[..] else {
-        unreachable!("a load's value and state")
-    };
-    let extended = cx.build_value(
-        cx.block_of(operation),
-        GenericOp::Zext,
-        LlvmType::Integer(width),
-        &[value],
-        crate::mir::generic::Cast::new(),
-    );
-    let old_state = cx.context.operation(operation).results()[1];
-    cx.context.replace_uses_with(loaded, Some(extended));
-    cx.context.replace_uses_with(old_state, Some(new_state));
-    cx.context.invalidate_operation(operation);
+    super::merged_loads::load_low_bits(cx, operation, bits);
     true
 }
 
 pub fn rule_narrow_loaded_bits() -> RewriteRule<GenericExtra> {
     RewriteRule::new("R_NARROW_LOADED_BITS", narrow_loaded_bits).on_operations(&[GenericOp::Load])
+}
+
+fn narrow_merged_load(cx: Cx<'_, '_>, operation: OperationId) -> bool {
+    cx.context.opcode(operation) == GenericOp::Load.id()
+        && cx.layout.little_endian()
+        && super::merged_loads::narrow_merged_load(cx, operation)
+}
+
+pub fn rule_narrow_merged_load() -> RewriteRule<GenericExtra> {
+    RewriteRule::new("R_NARROW_MERGED_LOAD", narrow_merged_load).on_operations(&[GenericOp::Load])
 }
 
 /// Load just the bytes a right shift of a load by whole bytes brings down, where its users read no
@@ -4609,5 +4590,6 @@ pub fn free_width_rules() -> Vec<RewriteRule<GenericExtra>> {
         rule_fold_masked_extension(),
         rule_narrow_extended_comparison(),
         rule_narrow_loaded_bits(),
+        rule_narrow_merged_load(),
     ]
 }

@@ -24,7 +24,7 @@ pub const DEMAND_DEPTH: u32 = 4;
 pub const POISON_FLAGS: u32 = 1 | 2 | 4 | 8;
 
 /// Logical integer width, or the legalized carrier width.
-fn value_bits(context: &Context, value: ValueId) -> u32 {
+pub(crate) fn value_bits(context: &Context, value: ValueId) -> u32 {
     if let LlvmType::Integer(bits) = matchers::value_type(context, value) {
         return bits;
     }

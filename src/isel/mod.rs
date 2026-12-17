@@ -42,6 +42,7 @@ pub mod masked_memory;
 pub mod memcmp;
 pub mod memory_disambiguate;
 pub mod memory_effects;
+pub mod merged_loads;
 pub mod mir_state;
 pub mod partial_libcalls;
 pub mod permuted_reductions;
