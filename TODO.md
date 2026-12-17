@@ -37,6 +37,11 @@ of their own. To research, against llc:
   Probes that differ only in their inline stack, and calls with different
   call probes, did merge and lost their context, until LLVM e022499fdf1e
   (#219502, September 2026, LLVM 24) stopped the tail there as well.
+  Checked with 23.1: three `g(7); h(8)` with call probes of their own become
+  one copy without any, the block probes above stay. The middle end does the
+  same before llc: SimplifyCFG sinks and hoists such calls, also with probes
+  on and still in LLVM 24's source, so a rule in the backend protects only
+  calls that SimplifyCFG left apart.
 - What we do: `merge_identical_blocks()` (`scheduler/block_merging.py`)
   merges whole blocks and tails, and as probes are data it does not see
   them. Measure on suites built with `-fpseudo-probe-for-profiling` how many
