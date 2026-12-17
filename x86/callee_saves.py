@@ -93,13 +93,17 @@ def overlaps(value: Value, register: Register) -> bool:
     )
 
 
+type _CopyNode = Value | StackObject
+
+
 def _value_inputs(
     function: MIFunction, slots: dict[StackObject, SpillSlot]
-) -> dict[Value, list[Value | None]]:
+) -> dict[_CopyNode, list[_CopyNode | None]]:
     """The values each copy-like value takes its bits from: a copy its source,
-    a block argument what each incoming edge feeds it, a reload whatever is
-    stored to its slot. None stands for an edge lacking the operand."""
-    inputs: dict[Value, list[Value | None]] = {}
+    a block argument what each incoming edge feeds it, and a reload its
+    slot. Each slot takes its bits from all its stores. None stands for
+    an edge lacking the operand."""
+    inputs: dict[_CopyNode, list[_CopyNode | None]] = {}
     entry = function.entry()
     for block in function.blocks:
         if block is not entry:
@@ -114,10 +118,12 @@ def _value_inputs(
         for operation in block.operations:
             if operation.name is I_MOV64rr and _whole_register(operation.results[0]):
                 inputs[operation.results[0]] = [operation.operands[0].value]
-    for slot in slots.values():
-        sources: list[Value | None] = [stored_value(store) for store in slot.stores]
-        for load in slot.loads:
-            inputs[_reloaded_value(load)] = sources
+    for object_, spill in slots.items():
+        if not spill.loads:
+            continue
+        inputs[object_] = [stored_value(store) for store in spill.stores]
+        for load in spill.loads:
+            inputs[_reloaded_value(load)] = [object_]
     return inputs
 
 
@@ -133,7 +139,7 @@ def incoming_values(
     the back edge feeds itself, qualifies too.
     """
     inputs = _value_inputs(function, slots)
-    users: dict[Value, list[Value]] = defaultdict(list)
+    users: dict[_CopyNode, list[_CopyNode]] = defaultdict(list)
     for value, sources in inputs.items():
         for source in sources:
             if source is not None:
@@ -145,7 +151,7 @@ def incoming_values(
         if register not in saved:
             continue
         # Every copy-like value starts in, whichever register it is in.
-        members: set[Value] = set(inputs)
+        members = set(inputs)
         members.add(argument)
         worklist = [
             value
@@ -157,9 +163,9 @@ def incoming_values(
             if value not in members:
                 continue
             members.discard(value)
-            worklist.extend(users[value])
+            worklist.extend(users.get(value, ()))
         assert register is not None
-        result[register] = members
+        result[register] = {member for member in members if isinstance(member, Value)}
     return result
 
 

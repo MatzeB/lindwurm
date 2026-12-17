@@ -3880,7 +3880,9 @@ every incoming edge feeds one, and reloads of slots that nothing but such
 values is stored to. Loops carry the value through block arguments that the
 back edges feed from each other, so the set is found optimistically, as
 the greatest fixed point: every copy-like value belongs until one of its
-inputs does not. A slot all of whose stores store members is that register's
+inputs does not. A spill slot is one node in that dependency graph. Its
+stores feed it and its reloads read it. A slot all of whose stores store
+members is that register's
 save slot. When no other access uses the slot, frame layout
 (`_pushes()` in `x86/frame.py`) pushes the register, and places the slots
 at the top of the frame, below a frame record if present and otherwise below
