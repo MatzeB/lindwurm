@@ -112,12 +112,26 @@ probe that both had, as copies of a return block do, counts right. If a
 whole block is the end of another, that other one gives up the probes it has
 in common, as its runs are now counted in the shared block.
 
-llc differs here in both directions. Its probes are instructions, so a
-common tail ends at a probe with another GUID or index and whole blocks with
-different probes stay apart. But up to LLVM 23 it merges blocks and calls
-that differ only in their inline stack, and then writes the probe with a
-call index of 0 or without the stack. LLVM 24 keeps those apart too.
-Whether our merging should stop at probes is open; see TODO.md.
+llc loses the same probes. Its probes are instructions, so a common tail
+ends at one, and only the instructions behind it are shared. But the block
+left in front then holds nothing except its probe, counts as empty
+(`IsEmptyBlock()` of `BranchFolding.cpp` skips probes), and is removed with
+it. Two equal blocks with different probes become one without any, and a
+block that is as a whole the end of another loses its own. Only a probe with
+instructions of its own behind it, in front of the tail, stays, as here.
+
+The differences are in what else is merged and in the details:
+
+- llc shares a tail wherever that saves code; here the blocks that get a
+  jump have to run rarely (doc/block_merging.md).
+- Where a whole block is the end of another and both have the same probe, we
+  keep it in the shared block, which counts both. llc keeps it in the block
+  in front, which misses the runs of the other.
+- Up to LLVM 23, llc merges blocks and calls that differ only in their
+  inline stack and then writes the probe with a call index of 0 or without
+  the stack; we drop such a probe. LLVM 24 ends the tail there.
+
+TODO.md has two rules that would keep more probes, at a cost in size.
 
 **Conditional tail calls.** `je callee` is the jump of one block and the tail
 call of another that held nothing else. Its address stands for both, and

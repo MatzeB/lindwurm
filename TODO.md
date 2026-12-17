@@ -13,30 +13,24 @@ doc/pseudo_probes.md describes what is done.
 
 ### Tail merging and the profile's signal
 
-Merging tails is the one place in the backend where it may make sense to
-hold back for probes: it makes one block of code out of several with counts
-of their own. To research, against llc:
+`merge_identical_blocks()` (`scheduler/block_merging.py`) makes one block out
+of several without looking at their probes, and those that not all had are
+dropped. llc loses the same kind of probes, about as many of them
+(doc/pseudo_probes.md, "Merged code"), so nothing has to change to match it.
+Two rules would keep more counts. Both concern whole blocks with different
+block probes, and blocks that are the tail of others; a tail with the probes
+in front of it loses none.
 
-- What llc does (`BranchFolding.cpp`). Its probes are instructions, so a
-  common tail ends at a block probe with another GUID or index: the
-  instructions below the probes are still shared, whole blocks are not.
-  Probes that differ only in their inline stack, and calls with different
-  call probes, did merge and lost their context, until LLVM e022499fdf1e
-  (#219502, September 2026, LLVM 24) stopped the tail there as well.
-  Checked with 23.1: three `g(7); h(8)` with call probes of their own become
-  one copy without any, the block probes above stay. The middle end does the
-  same before llc: SimplifyCFG sinks and hoists such calls, also with probes
-  on and still in LLVM 24's source, so a rule in the backend protects only
-  calls that SimplifyCFG left apart.
-- What we do: `merge_identical_blocks()` (`scheduler/block_merging.py`)
-  merges whole blocks and tails without looking at probes, and keeps those
-  that all copies had. The others are left to the profile inference.
-- Candidates for a rule: never merge across different probes, as llc does;
-  merge cold blocks only; merge tails below the probes but not whole blocks.
-  Calls need an answer of their own, as a merged call cannot be told apart
-  by its address.
-- Judge by two generations: build with each rule, profile that binary,
-  rebuild with the profile, and compare speed, size and block counts.
+- Keep them all apart: about 1.1% more code. Keeping calls with different
+  call probes apart too makes it 1.2%, for calls that hardly ever run.
+- Keep them apart only where both copies run often, at least every second
+  time the function is entered: nearly all the runs that merging takes the
+  counts of, for an estimated 0.04% more code. Not built.
+
+SimplifyCFG sinks and hoists equal calls with different probes before the
+backend sees them, so a rule here protects only what it left apart. Judge one
+by two generations: build with it, profile that binary, rebuild with the
+profile, and compare speed, size and block counts.
 
 ## Benchmark harness: stable external PGO training keys
 
