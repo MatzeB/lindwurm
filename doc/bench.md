@@ -707,7 +707,9 @@ run time (`DYNAMIC_BMI2`), so both compile options run BMI2 code on such a
 machine, through different code. llc uses GFNI where the CPU has it.
 DynamoRIO supports that code on capable hardware. For explicit
 `--profiler callgrind` runs, Valgrind may lack those instructions;
-`--march x86-64-v3` gives both compilers code it can count.
+`--march x86-64-v3` gives both compilers code it can count. Options after the CPU
+reach the compilers on their own: `--march "haswell -mtune=znver4"` builds
+with `-march=haswell -mtune=znver4`.
 
 ### zlib on the shared compression corpora
 

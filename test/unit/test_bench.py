@@ -424,6 +424,23 @@ def _fake_gcc(
     return commands
 
 
+def test_march_options_reach_the_compiler_separately() -> None:
+    assert bench.march_flags("") == []
+    assert bench.march_flags("znver5") == ["-march=znver5"]
+    assert bench.march_flags("haswell -mtune=znver4") == [
+        "-march=haswell",
+        "-mtune=znver4",
+    ]
+    unit = bench.Unit(Path("p.cpp"), ())
+    command = bench.gcc_command(
+        unit, "haswell -mtune=znver4", bench.parse_config("gcc@-O2")
+    )
+    assert command[-3:] == ["-march=haswell", "-mtune=znver4", "-O2"]
+    # Tuning does not make a named CPU the host's.
+    assert bench.native_cpu("haswell -mtune=znver4") == ""
+    assert bench.native_cpu("native -mtune=znver4") == bench.native_cpu("native")
+
+
 def test_gcc_compiles_the_sources_with_their_flags(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

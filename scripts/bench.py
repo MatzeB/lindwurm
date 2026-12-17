@@ -1050,9 +1050,19 @@ def host_tool_version(tool: str) -> dict[str, str]:
     }
 
 
+def march_flags(march: str) -> list[str]:
+    """The compiler options of --march: `-march=` its first word, then the
+    options that follow it, as `haswell -mtune=znver4` gives
+    `-march=haswell -mtune=znver4`; none for ''."""
+    if not march.split():
+        return []
+    cpu, *options = march.split()
+    return [f"-march={cpu}", *options]
+
+
 def native_cpu(march: str) -> str:
     # -march=native changes IR across hosts with the same compiler version.
-    if march != "native":
+    if march.split()[:1] != ["native"]:
         return ""
     return cpu_identity()
 
@@ -2407,7 +2417,7 @@ def external_source_key(units: tuple[Unit, ...], march: str) -> list[object]:
             command = [
                 "clang++" if unit.is_cxx else "clang",
                 *SUITE_FLAGS,
-                *([f"-march={march}"] if march else []),
+                *march_flags(march),
                 *unit.flags,
                 "-M",
                 "-MT",
@@ -2863,7 +2873,7 @@ def _unit_ir(unit: Unit, ll: Path, march: str) -> Path:
     command = [
         "clang++" if unit.is_cxx else "clang",
         *SUITE_FLAGS,
-        *([f"-march={march}"] if march else []),
+        *march_flags(march),
         *unit.flags,
         "-S",
         "-emit-llvm",
@@ -2953,7 +2963,7 @@ def _lto_ir(
             command = [
                 "clang++" if unit.is_cxx else "clang",
                 *(SUITE_FLAGS if profile is None else PGO_SUITE_FLAGS),
-                *([f"-march={march}"] if march else []),
+                *march_flags(march),
                 *unit.flags,
                 *([] if profile is None else [f"-fprofile-use={profile}"]),
                 "-flto=thin" if mode == "thin" else "-flto",
@@ -3307,7 +3317,7 @@ def _pgo_unit_ir(unit: Unit, ll: Path, march: str, profile: Path) -> None:
     command = [
         "clang++" if unit.is_cxx else "clang",
         *PGO_SUITE_FLAGS,
-        *([f"-march={march}"] if march else []),
+        *march_flags(march),
         *unit.flags,
         f"-fprofile-use={profile}",
         "-S",
@@ -3616,7 +3626,7 @@ def _pgo_train(
         command = [
             "clang++" if unit.is_cxx else "clang",
             *SUITE_FLAGS,
-            *([f"-march={march}"] if march else []),
+            *march_flags(march),
             *unit.flags,
             *PGO_INSTRUMENT,
             "-c",
@@ -3701,7 +3711,7 @@ def _pgo_lto_instrumented(
         command = [
             "clang++" if unit.is_cxx else "clang",
             *SUITE_FLAGS,
-            *([f"-march={march}"] if march else []),
+            *march_flags(march),
             *unit.flags,
             *PGO_INSTRUMENT,
             "-flto=thin" if mode == "thin" else "-flto",
@@ -3763,7 +3773,7 @@ def _pgo_instrumented(benchmark: Benchmark, mode: str, march: str, work: Path) -
         command = [
             "clang++" if unit.is_cxx else "clang",
             *SUITE_FLAGS,
-            *([f"-march={march}"] if march else []),
+            *march_flags(march),
             *unit.flags,
             *PGO_INSTRUMENT,
             "-c",
@@ -4431,7 +4441,7 @@ def gcc_command(unit: Unit, march: str, config: Config) -> list[str]:
         gcc_tool("g++" if unit.is_cxx else "gcc"),
         *SUITE_FLAGS,
         *([] if unit.is_cxx else [GCC_C_STANDARD]),
-        *([f"-march={march}"] if march else []),
+        *march_flags(march),
         *(flag for flag in unit.flags if flag not in CLANG_ONLY_FLAGS),
         *config.args,
     ]
@@ -7804,7 +7814,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--march",
         default="native",
-        help="-march for building the IR, '' for none (default: %(default)s)",
+        help="-march for building the IR, '' for none, and options that "
+        "follow it, as 'haswell -mtune=znver4' (default: %(default)s)",
     )
     parser.add_argument(
         "--set", type=Path, help="benchmark list (default: scripts/benchmarks.toml)"
