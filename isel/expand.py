@@ -1444,7 +1444,13 @@ FLOAT_MINMAX_INTRINSICS = tuple(
     f"llvm.{stem}.{suffix}"
     for stem in FLOAT_MINMAX_OPERATIONS.values()
     for suffix in ("f32", "f64")
+) + tuple(
+    # Lanes of `x86_fp80` vectors, made after isel/math_intrinsics.py has
+    # expanded the scalars; `maxnum` and `minnum` call the C library.
+    f"llvm.{stem}.f80"
+    for stem in ("maximum", "minimum", "maximumnum", "minimumnum")
 )
+_MINMAX_TYPES = {"f32": typ_float, "f64": typ_double, "f80": typ_x86_fp80}
 
 
 def _float_select(
@@ -1524,14 +1530,15 @@ def float_minmax(block: Block, stem: str, typ: Type, lhs: Value, rhs: Value) -> 
 
 
 def expand_float_minmax(value: Operation) -> Value | None:
-    """Expand scalar `float` and `double` `llvm.maxnum`, `llvm.minnum`,
+    """Expand scalar `float` and `double` (and the `x86_fp80` ones of
+    `FLOAT_MINMAX_INTRINSICS`) `llvm.maxnum`, `llvm.minnum`,
     `llvm.maximum`, `llvm.minimum`, `llvm.maximumnum` and
     `llvm.minimumnum` (`float_minmax()`)."""
     name = value.props(BuiltinCallProperties).callee_name
     if name not in FLOAT_MINMAX_INTRINSICS:
         return None
     stem, suffix = name.removeprefix("llvm.").rsplit(".", 1)
-    typ = typ_float if suffix == "f32" else typ_double
+    typ = _MINMAX_TYPES[suffix]
     arguments = g.call_arguments(value)
     if (
         len(arguments) != 2

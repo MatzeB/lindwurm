@@ -12,6 +12,7 @@ declare double @llvm.canonicalize.f64(double)
 declare double @llvm.arithmetic.fence.f64(double)
 declare x86_fp80 @llvm.maxnum.f80(x86_fp80, x86_fp80)
 declare fp128 @llvm.ldexp.f128.i32(fp128, i32)
+declare <2 x x86_fp80> @llvm.maximum.v2f80(<2 x x86_fp80>, <2 x x86_fp80>)
 declare double @powi_variable(double, i16) #0
 declare double @powi_minus_six(double) #0
 declare <4 x double> @powi_vector(<4 x double>) #0
@@ -25,6 +26,7 @@ declare double @canonical(double) #0
 declare double @fenced(double, double) #0
 declare x86_fp80 @maxnum_fp80(x86_fp80, x86_fp80) #0
 declare fp128 @ldexp_fp128(fp128, i32) #0
+declare void @maximum_fp80_lanes(ptr, ptr) #0
 attributes #0 = { nounwind "target-cpu"="haswell" "tune-cpu"="znver4" }
 attributes #1 = { nounwind optsize "target-cpu"="haswell" "tune-cpu"="znver4" }
 }
@@ -267,4 +269,175 @@ func @ldexp_fp128 {
 // ```output
 // ldexp_fp128:
 // 	jmp	ldexpf128@PLT
+// ```
+func @maximum_fp80_lanes {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<2 x x86_fp80>>, %1:state = g.load %p, %0
+    %b:llvm<<2 x x86_fp80>>, %2:state = g.load %q, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.arbitrary_state
+    %r:llvm<<2 x x86_fp80>>, %5:state = g.builtin_call [callee_name="llvm.maximum.v2f80", function_type=llvm<"<2 x x86_fp80> (<2 x x86_fp80>, <2 x x86_fp80>)">] %a, %b, %4
+    %6:state = g.store %r, %q, %3
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// maximum_fp80_lanes:
+// 	subq	$56, %rsp
+// 	fldt	(%rdi)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	vmovq	%xmm0, %rax
+// 	fldt	(%rsi)
+// 	fstp	%st(1)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm1
+// 	vmovq	%xmm1, %rcx
+// 	andq	%rcx, %rax
+// 	vmovq	%rax, %xmm2
+// 	vpextrw	$4, %xmm0, %eax
+// 	vpextrw	$4, %xmm1, %ecx
+// 	andq	%rcx, %rax
+// 	vpinsrw	$4, %eax, %xmm2, %xmm2
+// 	fld	%st(0)
+// 	movups	%xmm0, (%rsp)
+// 	fldt	(%rsp)
+// 	fucomip	%st(1), %st
+// 	fstp	%st(0)
+// 	sete	(%rsp)
+// 	movzbl	(%rsp), %eax
+// 	movl	$0, 16(%rsp)
+// 	setnp	16(%rsp)
+// 	andl	16(%rsp), %eax
+// 	xorl	%ecx, %ecx
+// 	testb	%al, %al
+// 	setne	%cl
+// 	negl	%ecx
+// 	vmovd	%ecx, %xmm3
+// 	vpshufd	$0, %xmm3, %xmm3
+// 	vandps	%xmm2, %xmm3, %xmm2
+// 	fld	%st(0)
+// 	movups	%xmm0, (%rsp)
+// 	fldt	(%rsp)
+// 	fucomip	%st(1), %st
+// 	fstp	%st(0)
+// 	seta	(%rsp)
+// 	movzbl	(%rsp), %eax
+// 	xorl	%ecx, %ecx
+// 	testb	%al, %al
+// 	setne	%cl
+// 	negl	%ecx
+// 	vmovd	%ecx, %xmm4
+// 	vpshufd	$0, %xmm4, %xmm4
+// 	vandps	%xmm0, %xmm4, %xmm5
+// 	vandnps	%xmm1, %xmm4, %xmm4
+// 	vorps	%xmm4, %xmm5, %xmm5
+// 	vandnps	%xmm5, %xmm3, %xmm3
+// 	vorps	%xmm3, %xmm2, %xmm2
+// 	fld	%st(0)
+// 	movups	%xmm0, (%rsp)
+// 	fldt	(%rsp)
+// 	fucomip	%st(1), %st
+// 	fstp	%st(0)
+// 	setp	(%rsp)
+// 	movzbl	(%rsp), %eax
+// 	xorl	%ecx, %ecx
+// 	testb	%al, %al
+// 	setne	%cl
+// 	negl	%ecx
+// 	vmovd	%ecx, %xmm3
+// 	vpshufd	$0, %xmm3, %xmm3
+// 	vandnps	%xmm2, %xmm3, %xmm2
+// 	movups	%xmm0, (%rsp)
+// 	fldt	(%rsp)
+// 	faddp	%st, %st(1)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	vandps	%xmm0, %xmm3, %xmm3
+// 	vorps	%xmm2, %xmm3, %xmm3
+// 	fldt	10(%rdi)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	fldt	10(%rsi)
+// 	fstp	%st(1)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm1
+// 	movups	%xmm3, (%rsp)
+// 	fldt	(%rsp)
+// 	fstpt	(%rsi)
+// 	vmovq	%xmm0, %rax
+// 	vmovq	%xmm1, %rcx
+// 	andq	%rcx, %rax
+// 	vmovq	%rax, %xmm2
+// 	vpextrw	$4, %xmm0, %eax
+// 	vpextrw	$4, %xmm1, %ecx
+// 	andq	%rcx, %rax
+// 	vpinsrw	$4, %eax, %xmm2, %xmm2
+// 	fld	%st(0)
+// 	movups	%xmm0, (%rsp)
+// 	fldt	(%rsp)
+// 	fucomip	%st(1), %st
+// 	fstp	%st(0)
+// 	sete	(%rsp)
+// 	movzbl	(%rsp), %eax
+// 	movl	$0, 16(%rsp)
+// 	setnp	16(%rsp)
+// 	andl	16(%rsp), %eax
+// 	xorl	%ecx, %ecx
+// 	testb	%al, %al
+// 	setne	%cl
+// 	negl	%ecx
+// 	vmovd	%ecx, %xmm3
+// 	vpshufd	$0, %xmm3, %xmm3
+// 	vandps	%xmm2, %xmm3, %xmm2
+// 	fld	%st(0)
+// 	movups	%xmm0, (%rsp)
+// 	fldt	(%rsp)
+// 	fucomip	%st(1), %st
+// 	fstp	%st(0)
+// 	seta	(%rsp)
+// 	movzbl	(%rsp), %eax
+// 	xorl	%ecx, %ecx
+// 	testb	%al, %al
+// 	setne	%cl
+// 	negl	%ecx
+// 	vmovd	%ecx, %xmm4
+// 	vpshufd	$0, %xmm4, %xmm4
+// 	vandps	%xmm0, %xmm4, %xmm5
+// 	vandnps	%xmm1, %xmm4, %xmm4
+// 	vorps	%xmm4, %xmm5, %xmm5
+// 	vandnps	%xmm5, %xmm3, %xmm3
+// 	vorps	%xmm3, %xmm2, %xmm2
+// 	fld	%st(0)
+// 	movups	%xmm0, (%rsp)
+// 	fldt	(%rsp)
+// 	fucomip	%st(1), %st
+// 	fstp	%st(0)
+// 	setp	(%rsp)
+// 	movzbl	(%rsp), %eax
+// 	xorl	%ecx, %ecx
+// 	testb	%al, %al
+// 	setne	%cl
+// 	negl	%ecx
+// 	vmovd	%ecx, %xmm3
+// 	vpshufd	$0, %xmm3, %xmm3
+// 	vandnps	%xmm2, %xmm3, %xmm2
+// 	movups	%xmm0, (%rsp)
+// 	fldt	(%rsp)
+// 	faddp	%st, %st(1)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	vandps	%xmm0, %xmm3, %xmm3
+// 	vorps	%xmm2, %xmm3, %xmm3
+// 	movups	%xmm3, (%rsp)
+// 	fldt	(%rsp)
+// 	fstpt	10(%rsi)
+// 	addq	$56, %rsp
+// 	retq
 // ```

@@ -345,7 +345,10 @@ backends and the i128 helper calls too.
 arithmetic and in every intrinsic, as are vectors of i24 and i128 as
 arguments and results, so the saturating conversions to them; llc takes
 them lane by lane. `llvm.lrint` of `x86_fp80` calls `lrintl`, where llc
-uses `fistp`. `llvm.sincospi` is refused, as by llc.
+uses `fistp`. `llvm.sincospi` is refused, as by llc. llc 23.1 itself crashes on `llvm.frexp`
+of `<2 x half>` for haswell (and of other vectors of `half`, `float` and
+`double`), so the checker of test/x86/arith/math_intrinsics.ll leaves those
+out of its comparison with llc.
 `x86/calling_convention.py:aggregate_members()` does not accept members of
 more than 128 bits. Scalar fp80 arguments, ST0/ST1
 results and third/fourth float/double result members now have explicit
