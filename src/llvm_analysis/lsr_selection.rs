@@ -535,43 +535,125 @@ fn narrow_by_detecting_supersets(
     }
     Ok(())
 }
-/// Python's `_find_use_with_similar_formula`: another use of the same kind and access
-/// that has `original`'s registers, with a formula like it at offset zero.
-fn find_use_with_similar_formula(
-    plan: &CandidatePlan,
-    problem: &Problem,
-    original: &Formula,
-    original_use: usize,
-) -> Option<usize> {
-    let own = problem.uses[original_use].group(plan);
-    for (index, use_) in problem.uses.iter().enumerate() {
-        let group = use_.group(plan);
-        if index == original_use
-            || group.kind == UseKind::IcmpZero
-            || group.kind != own.kind
-            || group.access != own.access
-            || !use_.has_formula_with_same_regs(plan, original)
-        {
-            continue;
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct MergeShape {
+    kind: UseKind,
+    access: Option<Type>,
+    bases: Vec<Register>,
+    scaled: Option<Register>,
+    global: Option<crate::llvm_ir::ValueId>,
+    scale: i64,
+    unfolded_offset: i64,
+}
+
+impl MergeShape {
+    fn new(kind: UseKind, access: &Option<Type>, formula: &Formula) -> Self {
+        Self {
+            kind,
+            access: access.clone(),
+            bases: formula.base_regs.clone(),
+            scaled: formula.scaled.as_ref().map(|s| s.register.clone()),
+            global: formula.base_global,
+            scale: formula.scale(),
+            unfolded_offset: formula.unfolded_offset,
         }
-        for position in 0..use_.formulas.len() {
-            let formula = use_.formula(plan, position);
-            if formula.base_regs == original.base_regs
-                && formula.scaled.as_ref().map(|s| &s.register)
-                    == original.scaled.as_ref().map(|s| &s.register)
-                && formula.base_global == original.base_global
-                && formula.scale() == original.scale()
-                && formula.unfolded_offset == original.unfolded_offset
-            {
-                if formula.base_offset == 0 {
-                    return Some(index);
+    }
+}
+
+/// Zero-offset candidates in current use order. Ordered sets let us remove an
+/// index immediately when a formula disappears or the last use moves into it.
+struct UnrolledUses {
+    shapes: Vec<HashSet<MergeShape>>,
+    buckets: HashMap<MergeShape, std::collections::BTreeSet<usize>>,
+}
+
+impl UnrolledUses {
+    fn new(plan: &CandidatePlan, problem: &Problem) -> Self {
+        let mut result = Self {
+            shapes: vec![HashSet::default(); problem.uses.len()],
+            buckets: HashMap::default(),
+        };
+        for (index, use_) in problem.uses.iter().enumerate() {
+            let group = use_.group(plan);
+            if group.kind == UseKind::IcmpZero {
+                continue;
+            }
+            for position in 0..use_.formulas.len() {
+                let formula = use_.formula(plan, position);
+                if formula.base_offset == 0 && matches!(formula.scale(), 0 | 1) {
+                    result.insert(index, MergeShape::new(group.kind, &group.access, formula));
                 }
-                break;
+            }
+        }
+        result
+    }
+
+    fn insert(&mut self, index: usize, shape: MergeShape) {
+        self.shapes[index].insert(shape.clone());
+        self.buckets.entry(shape).or_default().insert(index);
+    }
+
+    fn find(&self, index: usize, shape: &MergeShape) -> Option<usize> {
+        self.buckets
+            .get(shape)?
+            .iter()
+            .copied()
+            .find(|&i| i != index)
+    }
+
+    fn delete_formula(&mut self, index: usize, shape: &MergeShape) {
+        if self.shapes[index].remove(shape) {
+            self.buckets.get_mut(shape).unwrap().remove(&index);
+        }
+    }
+
+    fn swap_remove(&mut self, index: usize) {
+        for shape in self.shapes.swap_remove(index) {
+            self.buckets.get_mut(&shape).unwrap().remove(&index);
+        }
+        let last = self.shapes.len();
+        if index < last {
+            for shape in &self.shapes[index] {
+                let bucket = self.buckets.get_mut(shape).unwrap();
+                bucket.remove(&last);
+                bucket.insert(index);
             }
         }
     }
-    None
 }
+
+#[test]
+fn unrolled_uses_track_formula_deletion_and_swap_removal() {
+    let matching = MergeShape::new(
+        UseKind::Address,
+        &Some(Type::Integer(32)),
+        &Formula::default(),
+    );
+    let distinct = MergeShape {
+        unfolded_offset: 1,
+        ..matching.clone()
+    };
+    let mut candidates = UnrolledUses {
+        shapes: vec![HashSet::default(); 4],
+        buckets: HashMap::default(),
+    };
+    for (index, shape) in [&matching, &matching, &distinct, &matching]
+        .into_iter()
+        .enumerate()
+    {
+        candidates.insert(index, shape.clone());
+    }
+    assert_eq!(candidates.find(0, &matching), Some(1));
+    assert_eq!(candidates.find(3, &matching), Some(0));
+    candidates.swap_remove(0);
+    assert_eq!(candidates.find(1, &matching), Some(0));
+    candidates.delete_formula(0, &matching);
+    assert_eq!(candidates.find(0, &matching), Some(1));
+    candidates.swap_remove(1);
+    assert_eq!(candidates.find(0, &matching), None);
+    assert_eq!(candidates.find(0, &distinct), Some(1));
+}
+
 /// `NarrowSearchSpaceByCollapsingUnrolledCode`: a use whose formula is that of another
 /// use plus a constant becomes fixups of that use at the constant's offset, as the
 /// accesses of an unrolled loop body are.
@@ -581,6 +663,7 @@ fn narrow_by_collapsing_unrolled_code(
     policy: &impl StrengthReductionPolicy,
     problem: &mut Problem,
 ) -> Result<(), SelectionError> {
+    let mut candidates = UnrolledUses::new(plan, problem);
     let mut index = 0;
     while index < problem.uses.len() {
         let mut deleted = false;
@@ -589,10 +672,13 @@ fn narrow_by_collapsing_unrolled_code(
             if formula.base_offset == 0 || !matches!(formula.scale(), 0 | 1) {
                 continue;
             }
-            let Some(target) = find_use_with_similar_formula(plan, problem, formula, index) else {
+            let own = problem.uses[index].group(plan);
+            let Some(target) =
+                candidates.find(index, &MergeShape::new(own.kind, &own.access, formula))
+            else {
                 continue;
             };
-            let own = problem.uses[index].group(plan).clone();
+            let own = own.clone();
             let mut group = problem.uses[target].group(plan).clone();
             if group.kind != own.kind
                 || !super::lsr_fixups::reconcile(
@@ -624,6 +710,13 @@ fn narrow_by_collapsing_unrolled_code(
                 {
                     kept += 1;
                 } else {
+                    let other = use_.formula(plan, kept);
+                    if other.base_offset == 0 && matches!(other.scale(), 0 | 1) {
+                        candidates.delete_formula(
+                            target,
+                            &MergeShape::new(group.kind, &group.access, other),
+                        );
+                    }
                     use_.swap_remove(kept);
                     changed = true;
                 }
@@ -633,6 +726,7 @@ fn narrow_by_collapsing_unrolled_code(
             }
             use_.group = Some(group);
             rerate(analysis, plan, policy, use_)?;
+            candidates.swap_remove(index);
             delete_use(problem, index);
             deleted = true;
             break;
