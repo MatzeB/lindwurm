@@ -871,8 +871,8 @@ pub fn half_promotion_rules(conversions: HalfConversions) -> Vec<RewriteRule<()>
     vec![
         RewriteRule::new("_upgrade_fp16_conversion", upgrade_fp16_conversion)
             .on_callee_prefixes(&["llvm.convert.from.fp16.", "llvm.convert.to.fp16."]),
-        RewriteRule::new("_promote_load", promote_load).on_operations(&[GenericOp::Load]),
-        RewriteRule::new("_promote_store", promote_store).on_operations(&[GenericOp::Store]),
+        RewriteRule::new("promote_load", promote_load).on_operations(&[GenericOp::Load]),
+        RewriteRule::new("promote_store", promote_store).on_operations(&[GenericOp::Store]),
         RewriteRule::new("_promote_fpext", move |cx, op| {
             promote_fpext(&extend, cx, op)
         })
@@ -904,7 +904,7 @@ pub fn half_promotion_rules(conversions: HalfConversions) -> Vec<RewriteRule<()>
         RewriteRule::new("_promote_sign", promote_sign)
             .on_callee_prefixes(&["llvm.fabs.", "llvm.copysign."]),
         RewriteRule::new("_promote_fneg", promote_fneg).on_operations(&[GenericOp::Fneg]),
-        RewriteRule::new("_promote_select", promote_select).on_operations(&[GenericOp::Select]),
+        RewriteRule::new("promote_select", promote_select).on_operations(&[GenericOp::Select]),
         RewriteRule::new("_fold_bits", fold_bits).on_operations(&[GenericOp::Bitcast]),
         RewriteRule::new(
             "_promote_integer_conversion_intrinsic",
