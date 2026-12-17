@@ -568,7 +568,7 @@ pub fn copy_into_class(
         let remaining: Vec<OperandId> = operands
             .iter()
             .copied()
-            .filter(|&o| o != operand && value_of_operand(env.cx, o) == value)
+            .filter(|&o| o != operand && env.cx.operand(o).value == Some(value))
             .collect();
         if let Some(&last) = remaining.last() {
             // Another operand still reads the value; it dies there instead.

@@ -199,6 +199,7 @@ impl Selector<'_> {
     /// A copy of `source` in GR64_TC (Python `_isel_constrained_register`): tail targets must leave
     /// callee-saved registers before the epilogue pops them. A class constraint alone cannot read
     /// an inline-asm result fixed in such a register; the explicit copy provides that transition.
+    /// The combiner bypasses the copy when the target is also an argument.
     fn tail_call_register(&mut self, block: crate::ir::BlockId, source: Input) -> Result<ValueId> {
         let built = self.build(MachineBuilder::new(MOV64rr, block).reg("src", source))?;
         let copy = built.result("dst");

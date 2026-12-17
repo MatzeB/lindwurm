@@ -10,7 +10,7 @@ use crate::graph::loops::LoopId;
 use crate::ir::{EdgeId, OperandId, OperandOwner, OperationId, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, Type};
-use crate::x86::access::{block_of, operand_values, value_of_operand};
+use crate::x86::access::{block_of, value_of_operand};
 use crate::x86::registers::{Register, RegisterUnits};
 use crate::x86::schedule::normal::clobbered_register_units;
 
@@ -44,8 +44,13 @@ pub fn try_preserve(
             forbidden.insert(&fixed.register.units());
         }
     }
-    let mut values = operand_values(env.cx, before);
-    values.extend(env.cx.operation(before).results().iter().copied());
+    let values = env
+        .cx
+        .operation(before)
+        .operands()
+        .iter()
+        .filter_map(|&o| env.cx.operand(o).value)
+        .chain(env.cx.operation(before).results().iter().copied());
     for value in values {
         if let Some(register) = assigned_register(env.cx, value) {
             forbidden.insert(&register.units());
@@ -237,6 +242,34 @@ fn exclusive_units(early_fixed_ties: &[(usize, Register)]) -> RegisterUnits {
     units
 }
 
+/// Place a repeated fixed-register read just once. For a tail jump that
+/// passes its target as an argument the two operands must follow the same
+/// copy or reload. Restore the later read after pinning the earlier one.
+fn duplicate_fixed_operands(
+    cx: &mut Context,
+    operands: &[OperandId],
+    constraints: &[Option<Type>],
+    last_uses: &mut OrderedSet<OperandId>,
+) -> Vec<(OperandId, OperandId)> {
+    let mut first = crate::hash::HashMap::default();
+    let mut duplicates = Vec::new();
+    for (&operand, constraint) in operands.iter().zip(constraints) {
+        let Some(Type::Register(fixed)) = constraint else {
+            continue;
+        };
+        let earlier = *first.entry(fixed.register).or_insert(operand);
+        if earlier == operand || cx.operand(earlier).value != cx.operand(operand).value {
+            continue;
+        }
+        if last_uses.remove(&operand) {
+            last_uses.insert(earlier);
+        }
+        cx.set_operand(operand, None);
+        duplicates.push((operand, earlier));
+    }
+    duplicates
+}
+
 /// Pass 1: Pin fixed registers and tied operands.
 #[allow(clippy::too_many_arguments)]
 pub fn pin_fixed_and_tied(
@@ -266,7 +299,9 @@ pub fn pin_fixed_and_tied(
         if matches!(constraint, Some(Type::State)) {
             continue;
         }
-        let mut operand_value = value_of_operand(env.cx, operand);
+        let Some(mut operand_value) = env.cx.operand(operand).value else {
+            continue; // A duplicate cleared until its fixed register is pinned.
+        };
         if is_arbitrary(env.cx, operand_value) {
             // Left to pass 2, which places a tied result.
             continue;
@@ -316,7 +351,7 @@ pub fn pin_fixed_and_tied(
                     .iter()
                     .copied()
                     .filter(|&other| {
-                        other != operand && value_of_operand(env.cx, other) == current_value
+                        other != operand && env.cx.operand(other).value == Some(current_value)
                     })
                     .collect();
                 if let Some(&last) = remaining.last() {
@@ -376,7 +411,9 @@ pub fn pin_fixed_and_tied(
                 };
                 let Some(other) = other else { continue };
                 let other_operand = operands[other];
-                let other_value = value_of_operand(env.cx, other_operand);
+                let Some(other_value) = env.cx.operand(other_operand).value else {
+                    continue;
+                };
                 let other_current = current_value_of(&env.ctx, state, other_value);
                 let other_register = other_current.map(|v| get_register(env.cx, v));
                 // Both operands the same value: there is nothing to swap.
@@ -463,8 +500,9 @@ pub fn pin_fixed_and_tied(
                             constraints[env.cx.operand(other).number],
                             Some(Type::Class(_) | Type::Register(_))
                         )
-                        && origin(&env.ctx, value_of_operand(env.cx, other))
-                            == origin(&env.ctx, operand_value)
+                        && env.cx.operand(other).value.is_some_and(|other| {
+                            origin(&env.ctx, other) == origin(&env.ctx, operand_value)
+                        })
                 })
                 .collect();
             if tied_constraint.early_clobber && !shared.is_empty() && last_use {
@@ -533,7 +571,9 @@ pub fn pin_fixed_and_tied(
             if let Some(register) = desired {
                 let mut keep = pinned.clone();
                 for &other in operands.iter() {
-                    keep.insert(origin(&env.ctx, value_of_operand(env.cx, other)));
+                    if let Some(value) = env.cx.operand(other).value {
+                        keep.insert(origin(&env.ctx, value));
+                    }
                 }
                 claim_desired(env, state, operation, tied_result, register, &keep);
             }
@@ -1341,6 +1381,12 @@ pub fn allocate_operation(
         }
     }
 
+    let duplicates = duplicate_fixed_operands(
+        env.cx,
+        &operands,
+        &constraints[..num_constraints],
+        last_uses,
+    );
     pin_fixed_and_tied(
         env,
         state,
@@ -1353,6 +1399,9 @@ pub fn allocate_operation(
         last_uses,
         &early_fixed_ties,
     );
+    for (duplicate, earlier) in duplicates {
+        env.cx.set_operand(duplicate, env.cx.operand(earlier).value);
+    }
     // A commutation or a copy of part of a value changed the constraints in place.
     let constraints = constraints_of(env.cx, operation);
     let vacated = resolve_operands(

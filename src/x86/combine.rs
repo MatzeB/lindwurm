@@ -860,6 +860,44 @@ fn combine_xmm_copy(cx: &mut Context, operation: OperationId) -> bool {
     true
 }
 
+/// A tail call that passes its own target as an argument already has the
+/// address in a register the epilogue leaves alone. Bypass the target copy.
+fn combine_tail_target(cx: &mut Context, operation: OperationId) {
+    let index = register_operand(TAILJMPr64, "dst").expect("a jump target");
+    let operands = cx.operation(operation).operands();
+    let target = operands[index];
+    let Some(copy) = owner_of(cx, operand_value(cx, operation, index)) else {
+        return;
+    };
+    if opcode_of(cx, copy) != Some(MOV64rr) {
+        return;
+    }
+    let source = operand_value(cx, copy, 0);
+    let constraints = &cx
+        .operation(operation)
+        .properties::<OperationProperties>()
+        .expect("a tail jump")
+        .operand_constraints;
+    let fixed = operands
+        .iter()
+        .zip(constraints)
+        .find_map(|(&operand, constraint)| {
+            let Some(Type::Register(fixed)) = constraint else {
+                return None;
+            };
+            (cx.operand(operand).value == Some(source)
+                && fixed.subregister.is_none()
+                && crate::x86::registers::CLS_GR64_TC.contains(fixed.register))
+            .then_some(*fixed)
+        });
+    if let Some(fixed) = fixed {
+        cx.properties_mut::<OperationProperties>(operation)
+            .expect("a tail jump")
+            .operand_constraints[index] = Some(Type::Register(fixed));
+        cx.set_operand(target, Some(source));
+    }
+}
+
 fn combine_operation(
     ctx: &mut CombineContext,
     cx: &mut Context,
@@ -873,6 +911,10 @@ fn combine_operation(
     let opcode = opcode_of(cx, operation);
     if opcode == Some(SUB32rr) {
         combine_sub32rr(ctx, cx, operation);
+        return;
+    }
+    if opcode == Some(TAILJMPr64) {
+        combine_tail_target(cx, operation);
         return;
     }
     if combine_out_of_bounds_store(cx, function, operation) {
