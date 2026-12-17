@@ -168,7 +168,7 @@ func @tanh_lanes {
 // 	callq	tanh@PLT
 // 	vmovups	(%rsp), %xmm1
 // 	vmovups	%xmm0, (%rsp)
-// 	vpsrldq	$8, %xmm1, %xmm0
+// 	vunpckhpd	%xmm1, %xmm1, %xmm0
 // 	callq	tanh@PLT
 // 	vmovups	(%rsp), %xmm1
 // 	vshufpd	$0, %xmm0, %xmm1, %xmm0
