@@ -239,7 +239,7 @@ struct BlockProblem {
     clobbered_banks: Vec<u32>,
     adjacency_predecessors: HashMap<usize, usize>,
     carried: Vec<Carried>,
-    footprints: RefCell<HashMap<(usize, Bits, usize), i64>>,
+    footprints: RefCell<HashMap<(usize, Bits), Vec<i64>>>,
 }
 
 impl BlockProblem {
@@ -316,27 +316,31 @@ impl BlockProblem {
             }
         }
         let crossing_reads = through.and(&self.uses[index]);
-        let mut pressure: Vec<i64> = Vec::new();
-        for (bank_index, (bank, mask)) in self.banks.iter().zip(&self.bank_values).enumerate() {
-            let cache_key = (index, crossing_reads.clone(), bank_index);
-            let cached = self.footprints.borrow().get(&cache_key).copied();
-            let footprint = match cached {
-                Some(footprint) => footprint,
-                None => {
-                    let crossing: Vec<ValueId> = crossing_reads
+        let pressure: Vec<i64> = {
+            let mut cache = self.footprints.borrow_mut();
+            let footprints = cache
+                .entry((index, crossing_reads.clone()))
+                .or_insert_with(|| {
+                    let crossing: Vec<_> = crossing_reads
                         .members()
                         .into_iter()
                         .map(|i| self.values[i])
                         .collect();
-                    let footprint =
-                        instruction_pressure(cx, bank, self.operations[index], &crossing)
-                            - crossing_reads.count_and(mask);
-                    self.footprints.borrow_mut().insert(cache_key, footprint);
-                    footprint
-                }
-            };
-            pressure.push(through.count_and(mask) + footprint);
-        }
+                    self.banks
+                        .iter()
+                        .zip(&self.bank_values)
+                        .map(|(bank, mask)| {
+                            instruction_pressure(cx, bank, self.operations[index], &crossing)
+                                - crossing_reads.count_and(mask)
+                        })
+                        .collect()
+                });
+            self.bank_values
+                .iter()
+                .zip(footprints.iter())
+                .map(|(mask, footprint)| through.count_and(mask) + footprint)
+                .collect()
+        };
         let weight = i64::from(!cx.has_trait(self.operations[index], &Trait::NoCode));
         // A tied input that outlives its instruction is copied first, unless the allocator can
         // commute in an input that dies here instead.
