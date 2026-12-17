@@ -47,6 +47,50 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-12-17: products fused into sums, reductions by halving
+
+Main 80479b6e1 against the change ("Halve float reductions and contract
+products into sums" up to "Fuse a product only if one sum reads it") and
+llc -O3 (LLVM 23.1.0), all from the same IR: clang 23.1.0 with `-ffast-math`,
+once with `-march=haswell -mtune=znver4` and once with `-march=znver5`. Float
+programs of llvm-test-suite on CPU 2 of a Ryzen 9 9950X, otherwise idle;
+user-mode cycles, the median of 7 rounds (SciMark2: 3) in mixed order.
+Percent against main. Main linked at another place differed by at most 0.2
+percent in the three programs tried. The same assembly of oourafft differed
+by up to 2.8 percent between its binaries, so less than that says little
+there.
+
+| Program | cycles, haswell/znver4 | llc | instructions | cycles, znver5 | llc | instructions |
+|---|---|---|---|---|---|---|
+| flops-3 | -29.5 | -35.9 | -27.7 | -28.6 | -37.4 | -30.0 |
+| flops-8 | -39.2 | -30.2 | -23.8 | -35.6 | -58.8 | -18.4 |
+| himenobmtxpa | -2.2 | -8.3 | -9.7 | -1.0 | -7.0 | -9.8 |
+| hotspot | -4.4 | -3.7 | -17.3 | -0.3 | -2.4 | -15.5 |
+| LoopRestructuring-dbl | -1.1 | -1.1 | -6.3 | -0.4 | -1.8 | -6.3 |
+| miniFE | +0.3 | -2.7 | -2.0 | -2.3 | -4.9 | -4.2 |
+| n-body | -4.5 | -5.0 | -15.5 | -4.6 | -5.4 | -15.5 |
+| oourafft | -7.6 | -7.8 | -4.3 | -8.2 | -4.6 | -5.1 |
+| pifft | -2.3 | -4.0 | -5.1 | -2.9 | -4.1 | -5.1 |
+| RealMM | +19.4 | +18.8 | -10.4 | +17.3 | +19.2 | -10.4 |
+| Reductions-dbl | -2.5 | -56.1 | -1.0 | -3.5 | -58.9 | -1.2 |
+| scimark2 | -6.4 | -6.3 | -5.6 | -6.1 | -2.8 | -3.9 |
+| geometric mean | -7.9 | -14.3 | | -7.4 | -18.2 | |
+
+Over 114 float programs the executed instructions fall by 4.8 percent with
+`-ffast-math` and 4.6 percent with `-ffp-contract=fast` (geometric mean,
+DynamoRIO, haswell/znver4). RealMM is a chain of 39 sums without a loop:
+TODO.md, "Float sums and vector math".
+
+Dot products of floats with four accumulators, reduced by halving, haswell
+tuned for znver4, where the carried sums are not fused: cycles per call for
+32, 64, 128, 256 and 1024 floats, median over 8 code positions.
+
+| | 32 | 64 | 128 | 256 | 1024 |
+|---|---|---|---|---|---|
+| main | 42.3 | 45.1 | 50.3 | 62.3 | 147.5 |
+| change | 41.0 | 43.7 | 49.3 | 59.2 | 146.5 |
+| llc | 38.8 | 44.2 | 53.0 | 69.0 | 165.0 |
+
 ## 2026-12-17 04:37 UTC — Byte loads behind phis and selects
 
 `962c7bcc8` loads only the bytes that are read of a word that reaches its
