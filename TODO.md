@@ -7,21 +7,21 @@ The pinned revision is the submodule's (`git submodule status`); how the pin mov
 
 All 1,006 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
 The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on
-1,106 test inputs. It skipped 13 inputs that Python failed to compile. With Clang's forwarded backend switches
+1,107 test inputs. It skipped 13 inputs that Python failed to compile. With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With debug verification on, all 100 files of each of seeds 7094, 7095 and 7096 match exactly at the pin
+With debug verification on, all 100 files of each of seeds 7098, 7099 and 7100 match exactly at the pin
 (298 distinct files from the local corpus of 14,476). With `--extra-args="--relocation-model=static"`,
-all 50 files of seed 7097 also match. All 1000 files of seed 7048 matched at `caf1b9e9`.
+all 50 files of seed 7101 also match. All 1000 files of seed 7048 matched at `caf1b9e9`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
 the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `3259d409f` on every file in all three runs.
+Assembly, diagnostics and exit status match `4410b1d52` on every file in all three runs.
 For the vector pins compared with `d904365c2`, assembly changed for 132 files on Haswell tuned for znver4 and
 134 files each with default and static relocation. All 400 changed outputs match Python exactly.
 
@@ -45,9 +45,13 @@ At `d904365c2`, with pseudo probes, all 1,882 assembly comparisons against Pytho
 tuned for znver4, default and static, each with and without function sections. The sample used
 300 C and C++ inputs plus 13 or 14 ThinLTO modules per configuration. All 1,881 MIR comparisons
 at transfer, selection and layout had identical probe fields and descriptor payloads.
-The strict LLVM 23 descriptor check differed on four inputs in each run. For a one-byte name
-LLVM prints `.byte 107` where Python and Rust print `.ascii "k"`. Assembling the descriptors
-with llvm-mc gave identical object bytes in all 24 cases.
+After the one-byte name fix, all 1,882 strict descriptor comparisons with LLVM 23 pass.
+
+Sharing opcode masks, initializing names on demand and generating the SIMD rewrite lists
+reduced the instructions for a minimal function from 22.60 M to 5.72 M in release and
+from 19.29 M to 5.23 M in dist. An empty module still takes 2.18 M and 1.95 M respectively.
+With Haswell tuned for znver4, dist instructions fell 36.0% over 15 small files and 0.20%
+over the full 50-file sample.
 
 The `--dwarf-dump` tests need GNU as or `llvm-mc` (AGENTS.md).
 
@@ -145,7 +149,6 @@ only if it shows. The generator (`scripts/generate_x86_tables.py`) is the only p
 
 ## Performance
 
-- [ ] After the six compile-time pins and loop sets, reduce the roughly 20 million startup instructions on small inputs by avoiding runtime trait-set construction in `OpRegistry::install`.
 
 - [ ] **Shifting the block's operation `Vec`.** Finding an operation's position is cheap now
   (`Context::operation_index`: a hint per operation and per block), but inserting or removing
