@@ -149,7 +149,9 @@ fn registers_to_zero(
                 cx.edge(edge)
                     .operands()
                     .iter()
-                    .map(|&operand| value_of_operand(cx, operand)),
+                    .map(|&operand| value_of_operand(cx, operand))
+                    // The callee writes a tail call's result.
+                    .filter(|&value| crate::x86::access::owner_of(cx, value) != Some(exit)),
             );
         }
         passed.insert(&units(values.iter().map(|&v| assigned_register(cx, v))));
@@ -179,9 +181,18 @@ fn registers_to_zero(
 fn used_units(cx: &Context, function: &MIFunction) -> RegisterUnits {
     let mut values: Vec<ValueId> = Vec::new();
     for &block in function.blocks(cx) {
+        // The empty exit block receives the return values, including those
+        // defined by a tail call beyond this function's own register uses.
+        if cx.block(block).operations().is_empty() {
+            continue;
+        }
         values.extend_from_slice(cx.block(block).arguments());
         for &operation in cx.block(block).operations() {
-            values.extend_from_slice(cx.operation(operation).results());
+            if !opcode_of(cx, operation)
+                .is_some_and(|op| op.info().control_flow == ControlFlow::Exit)
+            {
+                values.extend_from_slice(cx.operation(operation).results());
+            }
         }
     }
     units(values.iter().map(|&v| assigned_register(cx, v)))
