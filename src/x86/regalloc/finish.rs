@@ -1866,8 +1866,8 @@ pub fn coalesce_header_registers(env: &mut Env, state: &mut RegAllocState, block
 ///
 /// Include homes of values not resident at the branch: two successors can otherwise both fill
 /// the same previously free register with different bits.
-fn can_share_restore(env: &Env, edge: EdgeId, value: ValueId, register: Register) -> bool {
-    if reserved_registers(env.cx, &env.ctx, edge)
+fn can_share_restore(env: &mut Env, edge: EdgeId, value: ValueId, register: Register) -> bool {
+    if reserved_registers(env.cx, &mut env.ctx, edge)
         .iter()
         .any(|reserved| register.units().intersects(&reserved.units()))
     {
@@ -1895,16 +1895,12 @@ fn can_share_restore(env: &Env, edge: EdgeId, value: ValueId, register: Register
 /// live-through value can stay without either location; a displaced value without a register has
 /// an earlier spill point already. Do not allocate slots merely to test whether their contents
 /// already agree.
-fn edge_needs_private_block(
-    env: &Env,
-    source: &AllocState,
-    target: &AllocState,
-    edge: EdgeId,
-) -> bool {
+fn edge_needs_private_block(env: &mut Env, source: &AllocState, edge: EdgeId) -> bool {
+    let dest = env.cx.edge(edge).dest;
     for transfer in edge_transfers(env.cx, &env.ctx, edge) {
         let (value, argument) = (transfer.source, transfer.target);
         let incoming = source.register.get(&value).copied();
-        let wanted = target.register.get(&argument).copied();
+        let wanted = env.ctx.entry_states[&dest].register.get(&argument).copied();
         if let Some(wanted_register) = wanted
             && wanted != incoming
             && !(value == argument
@@ -1913,7 +1909,7 @@ fn edge_needs_private_block(
         {
             return true;
         }
-        if wanted.is_some() && !target.in_memory.contains(&argument) {
+        if wanted.is_some() && !env.ctx.entry_states[&dest].in_memory.contains(&argument) {
             continue;
         }
         let leader = |v: ValueId| env.ctx.spill_leader.get(&v).copied().unwrap_or(v);
@@ -1960,7 +1956,7 @@ fn isolate_edge_moves(env: &mut Env, edges: &[EdgeId]) {
             continue;
         }
         let locations = env.ctx.exit_states[&source].clone();
-        if !edge_needs_private_block(env, &locations, &env.ctx.entry_states[&dest], edge) {
+        if !edge_needs_private_block(env, &locations, edge) {
             continue;
         }
         let mut live = env.ctx.liveness[&dest].live_in.clone();
@@ -1971,6 +1967,10 @@ fn isolate_edge_moves(env: &mut Env, edges: &[EdgeId]) {
             {
                 live.insert(value);
             }
+        }
+        let mut reads = env.ctx.successor_reads.get_mut(&source);
+        if let Some(reads) = reads.as_deref_mut() {
+            reads.adjust_edge(env.cx, &env.ctx.liveness, edge, false);
         }
         let block = crate::x86::passes::split_edge(env.cx, env.function, edge);
         crate::x86::builder::MachineBuilder::new(crate::x86::instructions::JMP_1, block)
@@ -1985,6 +1985,14 @@ fn isolate_edge_moves(env: &mut Env, edges: &[EdgeId]) {
                 live_out: live,
             },
         );
+        if let Some(reads) = reads {
+            reads.adjust_edge(
+                env.cx,
+                &env.ctx.liveness,
+                env.cx.block(block).incoming()[0],
+                true,
+            );
+        }
         env.ctx.allocated_blocks.insert(block);
         changed = true;
     }
@@ -2127,6 +2135,7 @@ pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
     for edge in edges {
         reconcile_from(env, edge);
     }
+    env.ctx.successor_reads.clear();
     // Nothing looks ahead any more. The analysis is among the largest things in memory here, and
     // the peak of a large function is in `simplify_boundary_parameters`.
     env.ctx.flow = None;

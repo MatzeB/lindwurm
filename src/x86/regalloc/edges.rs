@@ -13,6 +13,7 @@ use crate::x86::access::{block_of, owner_of, value_of_operand};
 use crate::x86::extension_analysis::opcode_of;
 use crate::x86::instructions::{Constraint, OperandSpec};
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
+use crate::x86::schedule::pressure::{LiveValues, Liveness};
 
 /// Store `value`'s register into `target`'s slot, creating it if needed.
 ///
@@ -792,11 +793,76 @@ pub fn edge_transfers(cx: &Context, ctx: &RegAllocContext, edge: EdgeId) -> Vec<
     transfers
 }
 
+fn edge_operand_values(cx: &Context, edge: EdgeId) -> HashSet<ValueId> {
+    // An allocator-added parameter may not have an incoming value yet.
+    cx.edge(edge)
+        .operands()
+        .iter()
+        .filter_map(|&op| cx.operand(op).value)
+        .collect()
+}
+
+/// Number of outgoing edges reading each value. Parallel edges count
+/// separately, but an operand that is also live through counts only once.
+#[derive(Default)]
+pub struct SuccessorReads {
+    counts: HashMap<ValueId, usize>,
+}
+
+impl SuccessorReads {
+    fn adjust(&mut self, values: impl Iterator<Item = ValueId>, add: bool) {
+        for value in values {
+            if add {
+                *self.counts.entry(value).or_default() += 1;
+            } else {
+                let count = self.counts.get_mut(&value).expect("counted edge read");
+                *count -= 1;
+                if *count == 0 {
+                    self.counts.remove(&value);
+                }
+            }
+        }
+    }
+
+    pub fn adjust_edge(&mut self, cx: &Context, liveness: &Liveness, edge: EdgeId, add: bool) {
+        let live = &liveness[&cx.edge(edge).dest].live_in;
+        self.adjust(live.iter(), add);
+        self.adjust(
+            edge_operand_values(cx, edge)
+                .into_iter()
+                .filter(|v| !live.contains(*v)),
+            add,
+        );
+    }
+
+    fn update_operands(
+        &mut self,
+        live: &LiveValues,
+        before: &HashSet<ValueId>,
+        after: &HashSet<ValueId>,
+    ) {
+        self.adjust(
+            before
+                .difference(after)
+                .copied()
+                .filter(|v| !live.contains(*v)),
+            false,
+        );
+        self.adjust(
+            after
+                .difference(before)
+                .copied()
+                .filter(|v| !live.contains(*v)),
+            true,
+        );
+    }
+}
+
 /// Registers at the end of `edge.source` that `edge` may not touch.
 ///
 /// Edge moves run before the terminator, so its direct inputs (including tail call arguments) must
 /// survive. A branch with two successors also has to keep the other successor's values intact.
-pub fn reserved_registers(cx: &Context, ctx: &RegAllocContext, edge: EdgeId) -> Vec<Register> {
+pub fn reserved_registers(cx: &Context, ctx: &mut RegAllocContext, edge: EdgeId) -> Vec<Register> {
     let predecessor = cx.edge(edge).source;
     let terminator = cx.block(predecessor).terminator().expect("a terminator");
     // A read of an ARBITRARY value takes any bits, those of an edge move too.
@@ -818,23 +884,30 @@ pub fn reserved_registers(cx: &Context, ctx: &RegAllocContext, edge: EdgeId) -> 
     let Some(exit_state) = ctx.exit_states.get(&predecessor) else {
         return direct;
     };
-    let mut keep: ValueSet = ValueSet::new();
-    for &other in cx.block(predecessor).outgoing() {
-        if other == edge {
-            continue;
+    let reads = ctx.successor_reads.entry(predecessor).or_insert_with(|| {
+        let mut reads = SuccessorReads::default();
+        for &outgoing in cx.block(predecessor).outgoing() {
+            reads.adjust_edge(cx, &ctx.liveness, outgoing, true);
         }
-        for value in ctx.liveness[&cx.edge(other).dest].live_in.iter() {
-            keep.insert(value);
-        }
-        for &operand in cx.edge(other).operands() {
-            // (An operand for an allocator-added parameter has no value yet.)
-            if let Some(value) = cx.operand(operand).value {
-                keep.insert(value);
+        reads
+    });
+    #[cfg(debug_assertions)]
+    {
+        let mut counts = HashMap::default();
+        for &outgoing in cx.block(predecessor).outgoing() {
+            let mut values = edge_operand_values(cx, outgoing);
+            values.extend(ctx.liveness[&cx.edge(outgoing).dest].live_in.iter());
+            for v in values {
+                *counts.entry(v).or_insert(0usize) += 1;
             }
         }
+        debug_assert_eq!(counts, reads.counts);
     }
+    let live = &ctx.liveness[&cx.edge(edge).dest].live_in;
+    let operands = edge_operand_values(cx, edge);
     for (value, register) in exit_state.register.iter() {
-        if keep.contains(value) && !direct.contains(register) {
+        let own = usize::from(live.contains(*value) || operands.contains(value));
+        if reads.counts.get(value).copied().unwrap_or(0) > own && !direct.contains(register) {
             direct.push(*register);
         }
     }
@@ -852,8 +925,26 @@ pub fn reconcile_from(env: &mut Env, edge: EdgeId) {
         .block(predecessor)
         .terminator()
         .expect("a terminator");
-    let reserved = reserved_registers(env.cx, &env.ctx, edge);
+    let reserved = reserved_registers(env.cx, &mut env.ctx, edge);
+    let before = env
+        .ctx
+        .successor_reads
+        .contains_key(&predecessor)
+        .then(|| edge_operand_values(env.cx, edge));
     reconcile_edge(env, &source, &target, transfers, terminator, &reserved);
+
+    if let Some(before) = before {
+        let reads = env
+            .ctx
+            .successor_reads
+            .get_mut(&predecessor)
+            .expect("counted branch");
+        reads.update_operands(
+            &env.ctx.liveness[&block].live_in,
+            &before,
+            &edge_operand_values(env.cx, edge),
+        );
+    }
 
     // Transfers execute before the shared branch, so a live-through restore for one successor is
     // also available to its siblings. Reuse that SSA definition instead of defining the same
@@ -1175,4 +1266,76 @@ fn voted_model_edge(
 
 fn edge_weight_of(cx: &Context, ctx: &RegAllocContext, edge: EdgeId) -> f64 {
     super::operation::edge_weight(cx, ctx, edge)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mir::{ClassConstraint, MIFunction, new_context};
+    use crate::x86::registers::CLS_GR64;
+
+    #[test]
+    fn reserved_registers_follow_reconciled_parallel_edges() {
+        let mut cx = new_context();
+        let mut function = MIFunction::new(&mut cx, "parallel");
+        let [source, target, elsewhere] = ["source", "target", "elsewhere"]
+            .map(|label| cx.add_block(function.body, label, Default::default()));
+        let mut registers = CLS_GR64.members();
+        let [r0, r1, r2] = [(); 3].map(|_| registers.next().unwrap());
+        let [passing, original, other, representative] = [r0, r1, r2, r1].map(|register| {
+            let mut constraint = ClassConstraint::new(CLS_GR64);
+            constraint.assigned = Some(register);
+            cx.add_argument(source, Type::Class(constraint))
+        });
+        crate::x86::builder::MachineBuilder::new(crate::x86::instructions::JMP_1, source)
+            .build(&mut cx)
+            .unwrap();
+        let result = cx.add_argument(target, Type::Class(ClassConstraint::new(CLS_GR64)));
+        let first = cx.add_successor(source, target, &[original]);
+        cx.add_successor(source, target, &[other]);
+        let third = cx.add_successor(source, elsewhere, &[]);
+        let mut live = Liveness::default();
+        live.insert(target, Default::default());
+        live.get_mut(&target).unwrap().live_in.insert(passing);
+        live.insert(elsewhere, Default::default());
+        let mut ctx = RegAllocContext::new(
+            live,
+            RegisterUnits::EMPTY,
+            vec![],
+            Moves::default(),
+            HashMap::default(),
+            vec![],
+            false,
+        );
+        ctx.exit_states.insert(
+            source,
+            AllocState {
+                register: [(passing, r0), (original, r1), (other, r2)]
+                    .into_iter()
+                    .collect(),
+                current: [(original, representative)].into_iter().collect(),
+                ..Default::default()
+            },
+        );
+        ctx.entry_states.insert(
+            target,
+            AllocState {
+                register: [(result, r1), (passing, r0)].into_iter().collect(),
+                ..Default::default()
+            },
+        );
+        assert_eq!(reserved_registers(&cx, &mut ctx, first), [r0, r2]);
+        assert_eq!(reserved_registers(&cx, &mut ctx, third), [r0, r1, r2]);
+        let mut env = Env {
+            cx: &mut cx,
+            function: &mut function,
+            ctx,
+        };
+        reconcile_from(&mut env, first);
+        assert_eq!(
+            value_of_operand(env.cx, env.cx.edge(first).operands()[0]),
+            representative
+        );
+        assert_eq!(reserved_registers(env.cx, &mut env.ctx, third), [r0, r2]);
+    }
 }

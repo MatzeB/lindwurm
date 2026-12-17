@@ -193,6 +193,7 @@ pub struct RegAllocContext {
     /// Values feeding a block argument that was demoted to memory, per edge. The edge operand is
     /// gone by then, so the store is driven from here.
     pub pending_transfers: OrderedMap<EdgeId, Vec<Transfer>>,
+    pub successor_reads: HashMap<BlockId, super::edges::SuccessorReads>,
     /// The arguments that were demoted, to check nothing still refers to them.
     pub demoted_arguments: Vec<ValueId>,
     /// Values a boundary turned out of their register. Their store goes at the definition.
@@ -276,6 +277,7 @@ impl RegAllocContext {
             entry_states: HashMap::default(),
             exit_states: HashMap::default(),
             join_preferences: OrderedMap::new(),
+            successor_reads: HashMap::default(),
             pending_transfers: OrderedMap::new(),
             demoted_arguments: Vec::new(),
             displaced: ValueSet::new(),
