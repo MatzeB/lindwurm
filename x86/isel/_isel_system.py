@@ -16,6 +16,8 @@ each operand takes, and what the call returns:
   `xsaves`, `xrstor` and `xrstors` families, whose mask is in EDX:EAX. A
   restore changes the x87, SSE and AVX registers without saying so, as with
   llc: code that keeps values there across one is the program's fault.
+- `llvm.debugtrap`, which is target-independent: `int3`. Unlike `llvm.trap` it
+  returns, so it stands anywhere in a block.
 - segment bases (`rdfsbase`, ...), protection keys (`rdpkru`, `wrpkru`),
   PTWRITE, INVPCID, `int`, user-level model-specific registers and
   interrupts.
@@ -163,6 +165,7 @@ _FORMS: dict[str, _Form] = {
     "llvm.x86.invpcid": _Form(
         insn.I_INVPCID64, X86Feature.FeatureINVPCID, (("src1", 0), ("src2", 1))
     ),
+    "llvm.debugtrap": _Form(insn.I_INT3, None),
     "llvm.x86.int": _Form(insn.I_INT, None, (("trap", 0),)),
     "llvm.x86.urdmsr": _Form(insn.I_URDMSRrr, _USERMSR, (("src", 0),), "dst"),
     "llvm.x86.uwrmsr": _Form(insn.I_UWRMSRrr, _USERMSR, (("src1", 0), ("src2", 1))),

@@ -25,6 +25,7 @@ declare void @llvm.x86.wrpkru(i32)
 declare void @llvm.x86.ptwrite32(i32)
 declare void @llvm.x86.ptwrite64(i64)
 declare void @llvm.x86.invpcid(i32, ptr)
+declare void @llvm.debugtrap()
 declare void @llvm.x86.int(i8 immarg)
 declare i64 @llvm.x86.urdmsr(i64)
 declare void @llvm.x86.uwrmsr(i64, i64)
@@ -358,6 +359,26 @@ func @invalidate {
 // 	retq
 // 	.cfi_endproc
 // ```
+func @breakpoint {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [1]
+    %2:state = g.store %1, %p, %0
+    %3:state = g.builtin_call [callee_name="llvm.debugtrap", function_type=llvm<"void ()">] %2
+    %4:llvm<i32> = g.iconst [2]
+    %5:state = g.store %4, %p, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// breakpoint:
+// 	.cfi_startproc
+// 	movl	$1, (%rdi)
+// 	int3
+// 	movl	$2, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
 func @interrupts {
   ^entry(%0:state):
     %1:llvm<i8> = g.iconst [3]
@@ -454,16 +475,16 @@ func @transaction {
 // 	xbegin	1f
 // 1:
 // 	cmpl	$4294967295, %eax
-// 	je	.LBB16_2
+// 	je	.LBB17_2
 // 	retq
-// .LBB16_2:
+// .LBB17_2:
 // 	cmpl	$0, (%rdi)
-// 	je	.LBB16_4
+// 	je	.LBB17_4
 // 	xabort	$-1
 // 	movl	%esi, (%rdi)
 // 	xend
 // 	retq
-// .LBB16_4:
+// .LBB17_4:
 // 	movl	%esi, (%rdi)
 // 	xend
 // 	retq

@@ -25,6 +25,7 @@ declare void @llvm.x86.wrpkru(i32)
 declare void @llvm.x86.ptwrite32(i32)
 declare void @llvm.x86.ptwrite64(i64)
 declare void @llvm.x86.invpcid(i32, ptr)
+declare void @llvm.debugtrap()
 declare void @llvm.x86.int(i8 immarg)
 declare i64 @llvm.x86.urdmsr(i64)
 declare void @llvm.x86.uwrmsr(i64, i64)
@@ -149,6 +150,14 @@ define void @trace(i32 %narrow, i64 %wide) "target-features"="+ptwrite" {
 define void @invalidate(i32 %kind, ptr %p) "target-features"="+invpcid" {
   %descriptor = getelementptr i8, ptr %p, i64 16
   call void @llvm.x86.invpcid(i32 %kind, ptr %descriptor)
+  ret void
+}
+
+; A breakpoint, which returns: the stores stay on their sides of it.
+define void @breakpoint(ptr %p) {
+  store i32 1, ptr %p
+  call void @llvm.debugtrap()
+  store i32 2, ptr %p
   ret void
 }
 

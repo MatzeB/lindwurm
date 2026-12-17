@@ -266,7 +266,8 @@ groups address reported inputs. Before selection, the reader upgrades older
 - The other processor state is one instruction each in
   `x86/isel/_isel_system.py`, from one table of opcode, feature, operands
   and result: the FXSAVE and XSAVE families, the FS and GS bases,
-  protection keys, PTWRITE, INVPCID, INT, user-level model-specific
+  protection keys, PTWRITE, INVPCID, INT, `llvm.debugtrap` (`int3`, which
+  returns and so ends no block), user-level model-specific
   registers, user interrupts, RTM and TSXLDTRK, the shadow stack, the flags
   register, MOVDIRI, MOVDIR64B, ENQCMD, the scalar MOVRS loads, RAO-INT and
   CMPccXADD. As in llc, protection keys and the shadow stack need no target
