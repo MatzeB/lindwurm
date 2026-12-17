@@ -21,6 +21,10 @@ after both opcodes have been defined. Only predicates the EVEX consumer
 supports (AVX-512F, VL, BW and DQ) are admitted; other predicates, including
 size and execution-mode conditions, conservatively exclude a form.
 
+make_feature_defs.py also takes the latencies of floating-point additions,
+multiplications and fused multiply-adds from the scheduling model of each
+CPU (FLOAT_LATENCIES).
+
 instruction_groups.py expands backend prefix rules into opcode-keyed fusion,
 flag-user, native x87 stack-barrier and approximate-latency tables in
 instructions.py. It also emits

@@ -1036,7 +1036,12 @@ and follows products and splats to signs that the fused operation can absorb
 (`isel/fma_negation.py`). Every use of a changed product or splat must reach an
 absorbable operand. Independently observed values retain their sign. The
 transform preserves the original rounding points without reassociating
-arithmetic. Targets may run fixed-vector scalarization before this
+arithmetic. Such a target can also form `g.fma` from an `fmul` and the `fadd`
+or `fsub` that reads it, where both carry `contract`
+(`isel/contraction.py`, which has the conditions). That rounds once instead
+of twice, and it takes the target's latencies: a sum whose addend goes around
+a loop is slower fused where a fused operation takes longer than an addition.
+Targets may run fixed-vector scalarization before this
 preparation so vector GEPs become
 ordinary scalar GEPs. Selection itself never changes the LLVM function.
 

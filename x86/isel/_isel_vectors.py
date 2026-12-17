@@ -454,9 +454,7 @@ def _extract_lane(
     value = (
         _bits(ctx, 0)
         if index is None
-        else _shift_down(
-            ctx, block, source, index * width // 8, floating=floating
-        )
+        else _shift_down(ctx, block, source, index * width // 8, floating=floating)
     )
     if floating:
         return value if g.is_selected(value, ctx.function) else Forward(value)

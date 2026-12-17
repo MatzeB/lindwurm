@@ -1700,10 +1700,11 @@ divisor in all lanes now.
 Some vector intrinsics expand into other vector operations before any of
 this, as LLVM expands them before type legalization
 (`isel/vector_intrinsics.py`): floating-point `llvm.vector.reduce.fadd`
-and `fmul`, which take a start value, into one `extractelement` and step per
-lane in lane order, as ExpandReductions' ordered reduction does, right
-whatever their fast-math flags allow (with `reassoc`, a tree over the halves
-would take fewer dependent steps); and `llvm.experimental.cttz.elts`, the
+and `fmul`, which take a start value, with `reassoc` by adding the upper half
+of the vector to the lower until one lane is left, and the start value last
+unless it is neutral (-0.0, or +0.0 with `nsz`, and 1.0 for a product);
+without, into one `extractelement` and step per lane in lane order, as
+ExpandReductions' ordered reduction does; and `llvm.experimental.cttz.elts`, the
 vectorizer's search for the first lane of a compare that holds
 (Stanford/Puzzle, TSVC's Searching), into `llvm.cttz` of the mask's bits:
 the mask bitcast to one bit per lane, zero-extended to 32 bits with the bit

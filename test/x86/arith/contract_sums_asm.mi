@@ -1,0 +1,378 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Sums of products with `contract` become fused multiply-adds in every sign
+// form, with loads folded; a product that something else reads, a flag that is
+// missing, `half`, x87 and a CPU without FMA keep them apart
+// (isel/contraction.py).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare float @sum(float, float, float) #0
+declare float @minus_addend(float, float, float) #0
+declare <4 x double> @minus_product_v4f64(<4 x double>, <4 x double>, <4 x double>) #0
+declare double @minus_both(double, double, double) #0
+declare double @negated(double, double, double) #0
+declare double @negated_signed_zero(double, double, double) #0
+declare double @product_without_contract(double, double, double) #0
+declare { double, double } @shared_by_sums(double, double, double, double) #0
+declare { double, double } @shared_with_result(double, double, double) #0
+declare double @chain(double, double, double, double, double) #0
+declare double @chain_subtracted(double, double, double, double, double) #0
+declare <2 x float> @sum_v2f32(<2 x float>, <2 x float>, <2 x float>) #0
+declare <16 x float> @sum_v16f32(<16 x float>, <16 x float>, <16 x float>) #0
+declare float @memory(ptr, float, ptr) #0
+declare half @sum_half(half, half, half) #0
+declare x86_fp80 @sum_fp80(x86_fp80, x86_fp80, x86_fp80) #0
+declare double @without_fma(double, double, double) #1
+declare double @sum_without_contract(double, double, double) #0
+declare double @chain_signed_zero(double, double, double, double, double) #0
+declare double @doubled(double, double) #0
+attributes #0 = { nounwind "target-cpu"="haswell" }
+attributes #1 = { nounwind "target-cpu"="x86-64" }
+}
+g = import generic
+func @sum {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>, %c:llvm<float>):
+    %m:llvm<float> = g.fmul [flags=("contract")] %a, %b
+    %r:llvm<float> = g.fadd [flags=("contract")] %m, %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// sum:
+// 	vfmadd213ss	%xmm2, %xmm1, %xmm0
+// 	retq
+// ```
+func @minus_addend {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>, %c:llvm<float>):
+    %m:llvm<float> = g.fmul [flags=("contract")] %a, %b
+    %r:llvm<float> = g.fsub [flags=("contract")] %m, %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// minus_addend:
+// 	vfmsub213ss	%xmm2, %xmm1, %xmm0
+// 	retq
+// ```
+func @minus_product_v4f64 {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<<4 x double>>, %b:llvm<<4 x double>>, %c:llvm<<4 x double>>):
+    %m:llvm<<4 x double>> = g.fmul [flags=("contract")] %a, %b
+    %r:llvm<<4 x double>> = g.fsub [flags=("contract")] %c, %m
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<4 x double>>):
+}
+// ```output
+// minus_product_v4f64:
+// 	vfnmadd213pd	%ymm2, %ymm1, %ymm0
+// 	retq
+// ```
+func @minus_both {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
+    %m:llvm<double> = g.fmul [flags=("contract")] %a, %b
+    %n:llvm<double> = g.fneg %m
+    %r:llvm<double> = g.fsub [flags=("contract")] %n, %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// minus_both:
+// 	vfnmsub213sd	%xmm2, %xmm1, %xmm0
+// 	retq
+// ```
+func @negated {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
+    %m:llvm<double> = g.fmul [flags=("contract")] %a, %b
+    %r:llvm<double> = g.fadd [flags=("nsz", "contract")] %m, %c
+    %n:llvm<double> = g.fneg [flags=("nsz")] %r
+    g.return
+    > ^exit %0, %n
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// negated:
+// 	vfnmsub213sd	%xmm2, %xmm1, %xmm0
+// 	retq
+// ```
+func @negated_signed_zero {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
+    %m:llvm<double> = g.fmul [flags=("contract")] %a, %b
+    %r:llvm<double> = g.fadd [flags=("contract")] %m, %c
+    %n:llvm<double> = g.fneg %r
+    g.return
+    > ^exit %0, %n
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// negated_signed_zero:
+// 	vfmadd213sd	%xmm2, %xmm1, %xmm0
+// 	vmovsd	.Lconst.negated_signed_zero.f64.8000000000000000(%rip), %xmm1
+// 	vxorps	%xmm1, %xmm0, %xmm0
+// 	retq
+// .section	.rodata
+// .Lconst.negated_signed_zero.f64.8000000000000000:
+// 	.quad	9223372036854775808
+// ```
+func @product_without_contract {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
+    %m:llvm<double> = g.fmul %a, %b
+    %r:llvm<double> = g.fadd [flags=("contract")] %m, %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// product_without_contract:
+// 	vmulsd	%xmm1, %xmm0, %xmm0
+// 	vaddsd	%xmm2, %xmm0, %xmm0
+// 	retq
+// ```
+func @shared_by_sums {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>, %d:llvm<double>):
+    %1:llvm<{ double, double }> = g.poison
+    %m:llvm<double> = g.fmul [flags=("contract")] %a, %b
+    %r:llvm<double> = g.fadd [flags=("contract")] %m, %c
+    %x:llvm<{ double, double }> = g.insert_value [indices=(0)] %1, %r
+    %s:llvm<double> = g.fsub [flags=("contract")] %d, %m
+    %y:llvm<{ double, double }> = g.insert_value [indices=(1)] %x, %s
+    g.return
+    > ^exit %0, %y
+  ^exit(%2:state, %3:llvm<{ double, double }>):
+}
+// ```output
+// shared_by_sums:
+// 	vfnmadd231sd	%xmm0, %xmm1, %xmm3
+// 	vfmadd213sd	%xmm2, %xmm1, %xmm0
+// 	vmovaps	%xmm3, %xmm1
+// 	retq
+// ```
+func @shared_with_result {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
+    %1:llvm<{ double, double }> = g.poison
+    %m:llvm<double> = g.fmul [flags=("contract")] %a, %b
+    %r:llvm<double> = g.fadd [flags=("contract")] %m, %c
+    %x:llvm<{ double, double }> = g.insert_value [indices=(0)] %1, %r
+    %y:llvm<{ double, double }> = g.insert_value [indices=(1)] %x, %m
+    g.return
+    > ^exit %0, %y
+  ^exit(%2:state, %3:llvm<{ double, double }>):
+}
+// ```output
+// shared_with_result:
+// 	vmulsd	%xmm1, %xmm0, %xmm1
+// 	vaddsd	%xmm2, %xmm1, %xmm0
+// 	retq
+// ```
+func @chain {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>, %d:llvm<double>, %e:llvm<double>):
+    %m:llvm<double> = g.fmul [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %a, %b
+    %n:llvm<double> = g.fmul [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %c, %d
+    %s:llvm<double> = g.fadd [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %m, %n
+    %r:llvm<double> = g.fadd [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %s, %e
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// chain:
+// 	vfmadd213sd	%xmm4, %xmm3, %xmm2
+// 	vfmadd213sd	%xmm2, %xmm1, %xmm0
+// 	retq
+// ```
+func @chain_subtracted {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>, %d:llvm<double>, %e:llvm<double>):
+    %m:llvm<double> = g.fmul [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %a, %b
+    %n:llvm<double> = g.fmul [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %c, %d
+    %s:llvm<double> = g.fsub [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %m, %n
+    %r:llvm<double> = g.fsub [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %e, %s
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// chain_subtracted:
+// 	vfmadd213sd	%xmm4, %xmm3, %xmm2
+// 	vfnmadd213sd	%xmm2, %xmm1, %xmm0
+// 	retq
+// ```
+func @sum_v2f32 {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<<2 x float>>, %b:llvm<<2 x float>>, %c:llvm<<2 x float>>):
+    %m:llvm<<2 x float>> = g.fmul [flags=("contract")] %a, %b
+    %r:llvm<<2 x float>> = g.fadd [flags=("contract")] %m, %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<2 x float>>):
+}
+// ```output
+// sum_v2f32:
+// 	vfmadd213ps	%xmm2, %xmm1, %xmm0
+// 	retq
+// ```
+func @sum_v16f32 {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<<16 x float>>, %b:llvm<<16 x float>>, %c:llvm<<16 x float>>):
+    %m:llvm<<16 x float>> = g.fmul [flags=("contract")] %a, %b
+    %r:llvm<<16 x float>> = g.fadd [flags=("contract")] %m, %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<16 x float>>):
+}
+// ```output
+// sum_v16f32:
+// 	vfmadd213ps	%ymm4, %ymm2, %ymm0
+// 	vfmadd213ps	%ymm5, %ymm3, %ymm1
+// 	retq
+// ```
+func @memory {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<float>, %c:llvm<ptr>):
+    %x:llvm<float>, %1:state = g.load %a, %0
+    %z:llvm<float>, %2:state = g.load %c, %0
+    %3:state = g.state_join %1:state, %2:state
+    %m:llvm<float> = g.fmul [flags=("contract")] %x, %b
+    %r:llvm<float> = g.fadd [flags=("contract")] %m, %z
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<float>):
+}
+// ```output
+// memory:
+// 	vmovss	(%rdi), %xmm1
+// 	vfmadd213ss	(%rsi), %xmm1, %xmm0
+// 	retq
+// ```
+func @sum_half {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<half>, %b:llvm<half>, %c:llvm<half>):
+    %m:llvm<half> = g.fmul [flags=("contract")] %a, %b
+    %r:llvm<half> = g.fadd [flags=("contract")] %m, %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<half>):
+}
+// ```output
+// sum_half:
+// 	vcvtph2ps	%xmm0, %xmm0
+// 	vcvtph2ps	%xmm1, %xmm1
+// 	vmulss	%xmm1, %xmm0, %xmm0
+// 	vcvtps2ph	$4, %xmm0, %xmm0
+// 	vcvtph2ps	%xmm0, %xmm0
+// 	vcvtph2ps	%xmm2, %xmm2
+// 	vaddss	%xmm2, %xmm0, %xmm0
+// 	vcvtps2ph	$4, %xmm0, %xmm0
+// 	retq
+// ```
+func @sum_fp80 {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<x86_fp80>, %b:llvm<x86_fp80>, %c:llvm<x86_fp80>):
+    %m:llvm<x86_fp80> = g.fmul [flags=("contract")] %a, %b
+    %r:llvm<x86_fp80> = g.fadd [flags=("contract")] %m, %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<x86_fp80>):
+}
+// ```output
+// sum_fp80:
+// 	subq	$56, %rsp
+// 	fldt	64(%rsp)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	fldt	80(%rsp)
+// 	fstp	%st(1)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm1
+// 	fldt	96(%rsp)
+// 	fstp	%st(1)
+// 	movups	%xmm1, (%rsp)
+// 	fldt	(%rsp)
+// 	movups	%xmm0, (%rsp)
+// 	fldt	(%rsp)
+// 	fmulp	%st, %st(1)
+// 	faddp	%st, %st(1)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm2
+// 	movups	%xmm2, (%rsp)
+// 	fldt	(%rsp)
+// 	addq	$56, %rsp
+// 	retq
+// ```
+func @without_fma {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
+    %m:llvm<double> = g.fmul [flags=("contract")] %a, %b
+    %r:llvm<double> = g.fadd [flags=("contract")] %m, %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// without_fma:
+// 	mulsd	%xmm1, %xmm0
+// 	addsd	%xmm2, %xmm0
+// 	retq
+// ```
+func @sum_without_contract {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
+    %m:llvm<double> = g.fmul [flags=("contract")] %a, %b
+    %r:llvm<double> = g.fadd [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "afn")] %m, %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// sum_without_contract:
+// 	vmulsd	%xmm1, %xmm0, %xmm0
+// 	vaddsd	%xmm2, %xmm0, %xmm0
+// 	retq
+// ```
+func @chain_signed_zero {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>, %d:llvm<double>, %e:llvm<double>):
+    %m:llvm<double> = g.fmul [flags=("reassoc", "contract")] %a, %b
+    %n:llvm<double> = g.fmul [flags=("reassoc", "contract")] %c, %d
+    %s:llvm<double> = g.fadd [flags=("reassoc", "contract")] %m, %n
+    %r:llvm<double> = g.fsub [flags=("reassoc", "contract")] %e, %s
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// chain_signed_zero:
+// 	vmulsd	%xmm3, %xmm2, %xmm2
+// 	vfmadd213sd	%xmm2, %xmm1, %xmm0
+// 	vsubsd	%xmm0, %xmm4, %xmm0
+// 	retq
+// ```
+func @doubled {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %m:llvm<double> = g.fmul [flags=("contract")] %a, %b
+    %r:llvm<double> = g.fadd [flags=("contract")] %m, %m
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// doubled:
+// 	vmulsd	%xmm1, %xmm0, %xmm0
+// 	vaddsd	%xmm0, %xmm0, %xmm0
+// 	retq
+// ```

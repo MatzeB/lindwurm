@@ -38,7 +38,13 @@ from llvm_ir.types import (
 from mir.mifunction import COLD, DYNAMIC_STACK, FRAME_ADDRESS_TAKEN, MIFunction
 from mir.mioperation import IS_CALL
 from scheduler.block_layout import LayoutTies
-from x86.gen.features import CPUS, FEATURE_NAMES, IMPLIES, X86Feature
+from x86.gen.features import (
+    CPUS,
+    FEATURE_NAMES,
+    FLOAT_LATENCIES,
+    IMPLIES,
+    X86Feature,
+)
 
 
 class FramePointerKind(Enum):
@@ -168,6 +174,11 @@ class X86Policy:
     # Order the bodies of innermost one-block loops by earliest start after
     # allocation (x86/loop_order.py), for CPUs in _LOOP_LATENCY_ORDER_CPUS.
     loop_latency_order: bool = False
+    # The cycles of a floating-point addition, multiplication and fused
+    # multiply-add of the tuning CPU, from its scheduling model; None when
+    # optimizing for size. They decide which sums of products a loop carries
+    # are fused (isel/contraction.py).
+    float_latencies: tuple[int, int, int] | None = None
     # Call through a loaded pointer with the load folded in, `call *mem`;
     # off where that slows the loads and stores of stack slots around it
     # (tuning CPUs in _REGISTER_CALL_TARGET_CPUS), unless for size.
@@ -1128,6 +1139,9 @@ def policy_from_attributes(
         and X86Feature.FeatureBMI2 in features,
         widen_through_ymm=not optimize_for_size and tune_cpu in _WIDEN_THROUGH_YMM_CPUS,
         integer_scalar_evex_loads=tune_cpu in _SLOW_SCALAR_EVEX_LOAD_CPUS,
+        float_latencies=None
+        if optimize_for_size
+        else FLOAT_LATENCIES.get(tune_cpu, FLOAT_LATENCIES["generic"]),
         loop_latency_order=tune_cpu in _LOOP_LATENCY_ORDER_CPUS,
         fold_call_target_loads=optimize_for_size
         or tune_cpu not in _REGISTER_CALL_TARGET_CPUS,

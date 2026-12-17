@@ -446,8 +446,12 @@ keep theirs, as the latter take the truncations the former make:
   into calls on the pieces of its data and mask, each in the state chain
   after the one before (`_masked_part()`), and has no lane form: it never
   unrolls, and a neighbor that does hands it its lanes put together.
-- `VECTOR_INTRINSIC_RULES` (`isel/vector_intrinsics.py`): ordered
-  `llvm.vector.reduce.fadd`/`fmul`, `llvm.experimental.cttz.elts`, and
+- `R_FLOAT_REDUCTIONS` (`isel/vector_intrinsics.py`):
+  `llvm.vector.reduce.fadd`/`fmul`, by halving with `reassoc`, otherwise in
+  lane order. It runs with the half promotion, which takes the operations on
+  `half` it makes.
+- `VECTOR_INTRINSIC_RULES` (`isel/vector_intrinsics.py`):
+  `llvm.experimental.cttz.elts`, and
   `llvm.experimental.vector.extract.last.active`. Last-active extraction
   selects each lane over the previous result in increasing lane order,
   starting from the supplied fallback. This keeps the highest active lane,

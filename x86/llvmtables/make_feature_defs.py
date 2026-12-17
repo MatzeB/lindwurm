@@ -11,7 +11,10 @@ The generated module has
   spells them (`"avx2"`, `"macrofusion"`) to members;
 - `IMPLIES`, each member to everything it implies, transitively;
 - `CPUS`, each processor name (`"raptorlake"`, `"x86-64-v3"`) to its ISA
-  features, closed under implication, and its tuning flags.
+  features, closed under implication, and its tuning flags;
+- `FLOAT_LATENCIES`, each processor name whose scheduling model has them to
+  the cycles of a floating-point addition, multiplication and fused
+  multiply-add.
 """
 
 from __future__ import annotations
@@ -52,6 +55,33 @@ def _union(names: list[str], indent: str) -> str:
         return "X86Feature(0)"
     joined = f"\n{indent}| ".join(f"X86Feature.{name}" for name in names)
     return f"(\n{indent}{joined}\n{indent[:-4]})"
+
+
+def _float_latencies(data: dict[str, Record], processors: list[Record]) -> list[str]:
+    """`FLOAT_LATENCIES`, from the `WriteRes` of each scheduling model."""
+    writes = ("WriteFAdd", "WriteFMul", "WriteFMA")
+    cycles: dict[tuple[str, str], int] = {}
+    for record in data.values():
+        if "WriteRes" in record["!superclasses"]:
+            write = _def_name(record["WriteType"])
+            if write in writes:
+                cycles[_def_name(record["SchedModel"]), write] = record["Latency"]
+    out = [
+        "",
+        "# Processor name to the cycles of a scalar floating-point addition,",
+        "# multiplication and fused multiply-add in its scheduling model.",
+        "FLOAT_LATENCIES: frozendict[str, tuple[int, int, int]] = frozendict({",
+    ]
+    seen: set[str] = set()
+    for record in processors:
+        cpu, model = record["Name"], _def_name(record["SchedModel"])
+        if cpu in seen or any((model, write) not in cycles for write in writes):
+            continue
+        seen.add(cpu)
+        add, multiply, fused = (cycles[model, write] for write in writes)
+        out.append(f'    "{cpu}": ({add}, {multiply}, {fused}),')
+    out.append("})")
+    return out
 
 
 def generate(data: dict[str, Record]) -> str:
@@ -119,6 +149,7 @@ def generate(data: dict[str, Record]) -> str:
         out.append(f"        {_union(tuning, ' ' * 12)},")
         out.append("    ),")
     out.append("})")
+    out += _float_latencies(data, processors)
     return "\n".join(out) + "\n"
 
 

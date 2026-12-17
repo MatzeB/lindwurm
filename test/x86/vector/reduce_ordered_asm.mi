@@ -2,8 +2,8 @@
 // `llvm.vector.reduce.fadd` and `fmul` take a start value. They expand before
 // vector legalization into one extractelement and step per lane, in lane
 // order from the start value, as LLVM's ExpandReductions does for an ordered
-// reduction (isel/vector_intrinsics.py), which is right whatever fast-math
-// flags the call has.
+// reduction (isel/vector_intrinsics.py), unless the call has `reassoc`:
+// `product2` takes its two lanes in any order.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {

@@ -75,7 +75,7 @@ from isel.generic_ops import (
 from isel.half_bits import HALF_TYPES
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import declare_function, replace_pure
-from isel.vector_intrinsics import ORDERED_REDUCTIONS, expand_ordered_reduction
+from isel.vector_intrinsics import FLOAT_REDUCTIONS, expand_float_reduction
 from llvm_ir.constants import ConstantFP, ConstantVector
 from llvm_ir.float_format import FORMATS, encode
 from llvm_ir.types import (
@@ -480,7 +480,7 @@ def _expand_quad_saturation(_ctx: RewriteContext, call: Operation) -> bool:
 def _expand_half_reduction(_ctx: RewriteContext, call: Operation) -> bool:
     if g.value_type(call.results[0]) not in HALF_TYPES:
         return False
-    replace_pure(call, expand_ordered_reduction(call))
+    replace_pure(call, expand_float_reduction(call))
     return True
 
 
@@ -508,7 +508,7 @@ def math_intrinsic_rules(*, for_size: bool) -> tuple[RewriteRule[RewriteContext]
         RewriteRule(
             _expand_half_reduction,
             callee_prefixes=tuple(
-                f"llvm.vector.reduce.{kind}." for kind in ORDERED_REDUCTIONS
+                f"llvm.vector.reduce.{kind}." for kind in FLOAT_REDUCTIONS
             ),
         ),
     )

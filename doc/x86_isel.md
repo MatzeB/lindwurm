@@ -1282,6 +1282,7 @@ call; `expand_round`'s vector-legalization caller enforces the same precondition
 | `_lower_constant` | `I_Constant` | constant expressions, structs, and vectors of pointers or with an address in a lane |
 | `expand_round` | `llvm.round.` | SSE4.1, scalar/vector float or double, one correctly typed argument, no bundles |
 | `R_FORM_FMA` | `llvm.fma.`, scalar and vector `llvm.fmuladd` | FMA3, float or double lanes, matching prototype and no bundles |
+| `contract_sum_rule()`, `R_NEGATE_FUSED`, before all others | `I_FAdd`, `I_FSub`; `I_FNeg` | FMA3, float or double lanes, `contract` on sum and product, no longer recurrence |
 | `R_FOLD_FMA_NEGATIONS` | `I_FMA` | absorb eligible negations into the product and addend signs |
 | `_lower_libm_call` | libm prefixes below and `llvm.fma.` (after `R_FORM_FMA`) | scalar float, double or extended precision, SSE4.1 roundings stay native, prototype checks, no bundles |
 | `_lower_runtime_function` | exact `llvm.ldexp`, `llvm.powi` of f32/f64/f80 with an i32; `llvm.maxnum.f80`, `llvm.minnum.f80` | prototype checks, no bundles |
@@ -4150,6 +4151,37 @@ value, address spaces other than 0 and the segments' 256 to 258 for
 benchmarks run into.
 
 
+### Products and sums that may be contracted
+
+With FMA, an `fmul` and the `fadd` or `fsub` that reads it become one `g.fma`
+where both carry `contract` (`isel/contraction.py`), as clang's
+`-ffp-contract=fast` and `-Ofast` mark them. LLVM does the same, but also for
+sums that a loop carries, and that is slower on many CPUs: in
+`sum += a[i] * b[i]` each iteration then waits for the fused operation of the
+one before, not for an addition. The rule therefore compares the recurrences
+with and without the fusion by the latencies of the CPU the function is tuned
+for. They come from LLVM's scheduling models (`FLOAT_LATENCIES` in
+`x86/gen/features.py`, for `WriteFAdd`, `WriteFMul` and `WriteFMA`):
+
+| Tuned for | Addition | Fused | A carried sum |
+|---|---|---|---|
+| Haswell, Broadwell, Zen 1 and 2 | 3 | 5 | stays apart |
+| Zen 3 to 5, Alder Lake, Sapphire Rapids | 3 | 4 | stays apart |
+| Skylake, Ice Lake | 4 | 4 | is fused |
+
+The model is LLVM's: it has Zen 5 like Zen 4, whose addition takes 3 cycles;
+on Zen 5 an addition can take 2, which only widens the difference.
+
+Code built with `-march=haswell` and no `-mtune` counts as tuned for Haswell
+and keeps such a sum apart. That is also the safe choice for what such code
+usually runs on: newer Zen gains by it, and on Skylake, where both take
+4 cycles, the chain is as long either way and the loop has one more operation
+per product. Fusing there would cost Zen the difference in every iteration.
+
+With many accumulators the chains no longer limit a loop, the ports do, and
+fusing saves operations; the rule does not consider that (TODO.md, "Carried
+sums with many accumulators"). Functions optimized for size fuse everything.
+
 ### Preselection cleanup
 
 Before lowering floating-point helpers, targets with FMA enable generic MIR
@@ -4160,7 +4192,8 @@ original sign flip. A negation on a factor of an ordinary multiply can move to t
 multiply's result, then be absorbed as the subtraction of an FMA addend:
 `fmuladd(a, b, (-c) * d)` becomes `fmsub(a, b, c * d)`. The intervening
 multiply still rounds at the same point; this does not combine two
-multiplies into one FMA or reassociate arithmetic. Product flags are
+multiplies into one FMA or reassociate arithmetic, which only flags allow
+("Products and sums that may be contracted" below). Product flags are
 preserved, and the new result negation receives no copied `nnan`/`ninf`
 promises: a product can become NaN or overflow even if its input did not.
 

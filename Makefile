@@ -62,7 +62,7 @@ build/instruction_flags.json: $(X86_DUMP) $(X86_INSTR_INFO) x86/llvmtables/instr
 
 build/features.json: $(X86_DUMP) x86/llvmtables/filter.py Makefile
 	mkdir -p build
-	$(PYTHON) -m x86.llvmtables.filter SubtargetFeature Processor < $(X86_JSON) > $@.tmp
+	$(PYTHON) -m x86.llvmtables.filter SubtargetFeature Processor WriteRes < $(X86_JSON) > $@.tmp
 	mv $@.tmp $@
 
 build/intrinsics.json: $(X86_DUMP) x86/llvmtables/filter.py Makefile

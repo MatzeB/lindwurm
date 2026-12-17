@@ -1,0 +1,144 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Addition and fused operation take 4 cycles: `dot` is fused too
+// (isel/contraction.py).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @dot(ptr, ptr, i64) #0
+declare double @horner(ptr, double, i64) #0
+declare double @dot_pairs(ptr, ptr, i64) #0
+attributes #0 = { nounwind "target-cpu"="skylake" }
+}
+g = import generic
+func @dot {
+  attributes nounwind "target-cpu"="skylake"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<double> = g.fconst [0x0p+0]
+    %3:llvm<i64> = g.iconst [3]
+    %4:llvm<i64> = g.iconst [1]
+    g.br
+    > ^loop %0, %1, %2
+  ^loop(%5:state, %i:llvm<i64>, %s:llvm<double>):
+    %lsr.shl1:llvm<i64> = g.shl %i, %3
+    %scevgep1:llvm<ptr> = g.ptr_add %p, %lsr.shl1
+    %x:llvm<double>, %6:state = g.load %scevgep1, %5
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %q, %lsr.shl
+    %y:llvm<double>, %7:state = g.load %scevgep, %5
+    %8:state = g.state_join %6:state, %7:state
+    %j:llvm<i64> = g.add %i, %4
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %n, %j
+    %m:llvm<double> = g.fmul [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %x, %y
+    %t:llvm<double> = g.fadd [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %s, %m
+    g.br [probabilities=(0x04000000, 0x7c000000)] %c
+    > ^exit %8
+    > ^loop %8, %j, %t
+  ^exit(%9:state):
+    g.return
+    > ^abi_exit %9, %t
+  ^abi_exit(%10:state, %11:llvm<double>):
+}
+// ```output
+// dot:
+// 	xorl	%eax, %eax
+// 	vxorps	%xmm0, %xmm0, %xmm0
+// 	.p2align	5
+// .LBB0_1:
+// 	vmovsd	(%rdi,%rax,8), %xmm1
+// 	vfmadd231sd	(%rsi,%rax,8), %xmm1, %xmm0
+// 	incq	%rax
+// 	cmpq	%rax, %rdx
+// 	jne	.LBB0_1
+// 	retq
+// ```
+func @horner {
+  attributes nounwind "target-cpu"="skylake"
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<double>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<double> = g.fconst [0x0p+0]
+    %3:llvm<i64> = g.iconst [3]
+    %4:llvm<i64> = g.iconst [1]
+    g.br
+    > ^loop %0, %1, %2
+  ^loop(%5:state, %i:llvm<i64>, %s:llvm<double>):
+    %lsr.shl:llvm<i64> = g.shl %i, %3
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %y:llvm<double>, %6:state = g.load %scevgep, %5
+    %j:llvm<i64> = g.add %i, %4
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %n, %j
+    %m:llvm<double> = g.fmul [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %s, %x
+    %t:llvm<double> = g.fadd [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %y, %m
+    g.br [probabilities=(0x04000000, 0x7c000000)] %c
+    > ^exit %6
+    > ^loop %6, %j, %t
+  ^exit(%7:state):
+    g.return
+    > ^abi_exit %7, %t
+  ^abi_exit(%8:state, %9:llvm<double>):
+}
+// ```output
+// horner:
+// 	xorl	%eax, %eax
+// 	vmovaps	%xmm0, %xmm1
+// 	vxorps	%xmm0, %xmm0, %xmm0
+// 	.p2align	5
+// .LBB1_1:
+// 	vfmadd213sd	(%rdi,%rax,8), %xmm1, %xmm0
+// 	incq	%rax
+// 	cmpq	%rax, %rsi
+// 	jne	.LBB1_1
+// 	retq
+// ```
+func @dot_pairs {
+  attributes nounwind "target-cpu"="skylake"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [8]
+    %2:llvm<double> = g.fconst [0x0p+0]
+    %3:llvm<i64> = g.iconst [-8]
+    %4:llvm<i64> = g.iconst [-1]
+    %5:llvm<i64> = g.iconst [0]
+    %6:llvm<i64> = g.iconst [16]
+    g.br
+    > ^loop %0, %1, %n, %2
+  ^loop(%7:state, %lsr.iv1:llvm<i64>, %lsr.iv:llvm<i64>, %s:llvm<double>):
+    %scevgep2:llvm<ptr> = g.ptr_add %p, %lsr.iv1
+    %scevgep3:llvm<ptr> = g.ptr_add %scevgep2, %3
+    %x:llvm<double>, %8:state = g.load %scevgep3, %7
+    %scevgep:llvm<ptr> = g.ptr_add %q, %lsr.iv1
+    %scevgep1:llvm<ptr> = g.ptr_add %scevgep, %3
+    %y:llvm<double>, %9:state = g.load %scevgep1, %7
+    %x1:llvm<double>, %10:state = g.load %scevgep2, %7
+    %y1:llvm<double>, %11:state = g.load %scevgep, %7
+    %12:state = g.state_join %8:state, %9:state, %10:state, %11:state
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %4
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %5
+    %lsr.iv.next1:llvm<i64> = g.add %lsr.iv1, %6
+    %m1:llvm<double> = g.fmul [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %x1, %y1
+    %m:llvm<double> = g.fmul [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %x, %y
+    %u:llvm<double> = g.fadd [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %m1, %m
+    %t:llvm<double> = g.fadd [flags=("reassoc", "nnan", "ninf", "nsz", "arcp", "contract", "afn")] %u, %s
+    g.br [probabilities=(0x04000000, 0x7c000000)] %c
+    > ^exit %12
+    > ^loop %12, %lsr.iv.next1, %lsr.iv.next, %t
+  ^exit(%13:state):
+    g.return
+    > ^abi_exit %13, %t
+  ^abi_exit(%14:state, %15:llvm<double>):
+}
+// ```output
+// dot_pairs:
+// 	movl	$8, %eax
+// 	vxorps	%xmm0, %xmm0, %xmm0
+// 	.p2align	4
+// .LBB2_1:
+// 	vmovsd	-8(%rdi,%rax), %xmm1
+// 	vmulsd	-8(%rsi,%rax), %xmm1, %xmm1
+// 	vmovsd	(%rdi,%rax), %xmm2
+// 	vfmadd132sd	(%rsi,%rax), %xmm1, %xmm2
+// 	vaddsd	%xmm0, %xmm2, %xmm0
+// 	addq	$16, %rax
+// 	decq	%rdx
+// 	jne	.LBB2_1
+// 	retq
+// ```

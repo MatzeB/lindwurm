@@ -4,8 +4,10 @@ LLVM expands them before type legalization:
 
 - `llvm.vector.reduce.fadd` and `fmul` take a start value and become one
   `extractelement` and one `fadd` or `fmul` per lane, in lane order from
-  the start value, as ExpandReductions' ordered reduction does. That is
-  right whatever fast-math flags the call has.
+  the start value, as ExpandReductions' ordered reduction does. With
+  `reassoc` the high half of the lanes is combined with the low half until
+  one is left, a chain of log2(lanes) operations, and the start value comes
+  last, unless it is the operation's neutral element.
 - `llvm.experimental.vector.extract.last.active` selects each lane over the
   preceding result, in increasing lane order, starting from the fallback.
   The highest active lane wins; an all-false mask returns the fallback.
@@ -33,7 +35,9 @@ LLVM expands them before type legalization:
   `insertvalue`, whose `extractvalue`s read the two vectors.
 
 `VECTOR_INTRINSIC_RULES` holds a rewrite rule for each, keyed by the
-intrinsics it expands; the caller replaces nothing else.
+intrinsics it expands; the caller replaces nothing else. The reductions'
+rule, `R_FLOAT_REDUCTIONS`, stands alone: it runs with the promotion of
+`half` (isel/half_promotion.py), which takes their arithmetic, not them.
 """
 
 from __future__ import annotations
@@ -41,7 +45,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from functools import partial
 
-from ir.ir import Block, Operation, OpOperand, Value, ValueProducer
+from ir.ir import Block, Operation, OperationName, OpOperand, Value, ValueProducer
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -69,11 +73,18 @@ from llvm_ir.constants import (
     ConstantInt,
     ConstantVector,
 )
-from llvm_ir.instructions import Predicate
+from llvm_ir.instructions import (
+    FLAG_NINF,
+    FLAG_NNAN,
+    FLAG_NSZ,
+    FLAG_REASSOC,
+    Predicate,
+)
 from llvm_ir.types import FunctionType, IntegerType, StructType, VectorType
 from mir.mioperation import MIOperationProperties
 
 from .rewrite_utils import declare_function
+from .simplify.floating import is_any_zero, is_fp_one, is_positive_zero
 
 # The name parts of the arithmetic intrinsics with an overflow flag.
 _WITH_OVERFLOW = [
@@ -82,18 +93,95 @@ _WITH_OVERFLOW = [
 ]
 
 # Floating-point reductions with a start value, by the step of each lane.
-ORDERED_REDUCTIONS = {"fadd": ops.I_FAdd, "fmul": ops.I_FMul}
+FLOAT_REDUCTIONS = {"fadd": ops.I_FAdd, "fmul": ops.I_FMul}
 
 
-def expand_ordered_reduction(operation: Operation) -> Value:
+def _is_neutral_start(kind: str, start: Value, flags: int) -> bool:
+    """Whether a reduction by `kind` that starts from `start` has the result
+    of one without it: 1.0 for `fmul`, -0.0 for `fadd`, and 0.0 as well where
+    the sign of a zero does not matter."""
+    if kind == "fmul":
+        return is_fp_one(start)
+    return is_any_zero(start) and (
+        bool(flags & FLAG_NSZ) or not is_positive_zero(start)
+    )
+
+
+def _lanes(block: Block, vector: Value, first: int, count: int) -> Value:
+    """`count` lanes of `vector` from `first` on, a single one as a scalar."""
+    function = function_of(block)
+    typ = g.value_type(vector)
+    assert isinstance(typ, VectorType)
+    if count == 1:
+        return build_value(
+            block,
+            ops.I_ExtractElement,
+            typ.element_type,
+            (vector, build_iconst(function, IntegerType(64), first)),
+            MIOperationProperties(),
+        )
+    if count == typ.num_elements:
+        return vector
+    i32 = IntegerType(32)
+    mask = ConstantVector(
+        VectorType(i32, count), [ConstantInt(i32, first + n) for n in range(count)]
+    )
+    return build_value(
+        block,
+        ops.I_ShuffleVector,
+        VectorType(typ.element_type, count),
+        (vector, build_poison(function, typ), build_constant(function, mask)),
+        MIOperationProperties(),
+    )
+
+
+def _halving_reduction(
+    block: Block, step: OperationName, vector: Value, properties: BinOpProperties
+) -> Value:
+    """The lanes of `vector` combined by `step`, the high half with the low
+    half until one lane is left.
+
+    Lanes behind the highest power of two join in groups of one, once the
+    others are down to that many: twelve lanes are 8, then 4 and the last 4,
+    seven are 4, 2 and lanes 4 and 5, 1 and lane 6. Every group starts at a
+    multiple of its size, so that taking it apart crosses no register.
+    """
+    typ = g.value_type(vector)
+    assert isinstance(typ, VectorType)
+    lanes = typ.num_elements
+    width = 1 << (lanes.bit_length() - 1)
+    joined = width
+    result = _lanes(block, vector, 0, width)
+    while width > 1:
+        width //= 2
+        low, high = (_lanes(block, result, n, width) for n in (0, width))
+        kind = g.value_type(low)
+        result = build_value(block, step, kind, (low, high), properties)
+        if lanes & width:
+            others = _lanes(block, vector, joined, width)
+            result = build_value(block, step, kind, (result, others), properties)
+            joined += width
+    return result
+
+
+def expand_float_reduction(operation: Operation) -> Value:
     name = operation.props(BuiltinCallProperties).callee_name
-    step = ORDERED_REDUCTIONS[name.split(".")[3]]
+    step = FLOAT_REDUCTIONS[name.split(".")[3]]
     arguments = g.call_arguments(operation)
     vector_type = g.value_type(arguments[1]) if len(arguments) == 2 else None
     if not isinstance(vector_type, VectorType) or vector_type.scalable:
         raise ValueError(f"Invalid vector reduction {name}")
     start, vector = arguments
     element = vector_type.element_type
+    flags = g.call_properties(operation).flags
+    if flags & FLAG_REASSOC:
+        # What holds for the lanes and the result need not hold for the sums
+        # in between.
+        properties = BinOpProperties(flags=flags & ~(FLAG_NNAN | FLAG_NINF))
+        result = _halving_reduction(operation.block, step, vector, properties)
+        if _is_neutral_start(name.split(".")[3], start, flags):
+            return result
+        return build_value(operation.block, step, element, (start, result), properties)
     result = start
     for n in range(vector_type.num_elements):
         lane = build_value(
@@ -636,9 +724,9 @@ def _vector_with_overflow(_ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
-RORDERED_REDUCTIONS = RewriteRule(
-    partial(_replace_by, expand=expand_ordered_reduction),
-    callee_prefixes=tuple(f"llvm.vector.reduce.{kind}." for kind in ORDERED_REDUCTIONS),
+R_FLOAT_REDUCTIONS = RewriteRule(
+    partial(_replace_by, expand=expand_float_reduction),
+    callee_prefixes=tuple(f"llvm.vector.reduce.{kind}." for kind in FLOAT_REDUCTIONS),
 )
 R_LAST_ACTIVE_LANE = RewriteRule(
     partial(_replace_by, expand=_last_active_lane),
@@ -713,7 +801,6 @@ VECTOR_INTRINSIC_RULES = (
         _fixed_vector_splice,
         callee_prefixes=("llvm.vector.splice.", "llvm.experimental.vector.splice."),
     ),
-    RORDERED_REDUCTIONS,
     R_LAST_ACTIVE_LANE,
     R_FIRST_SET_LANE,
     R_VECTOR_WITH_OVERFLOW,

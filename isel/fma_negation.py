@@ -209,7 +209,8 @@ def fold_fma_negations(operation: Operation, *lowered_negations: OperationName) 
     if all(old is new for old, new in zip(arguments, values, strict=True)):
         return changed
     props = operation.props(FMAProperties)
-    operation.properties = FMAProperties(
+    operation.properties = replace(
+        props,
         negate_product=props.negate_product != signs.negate_product,
         negate_addend=props.negate_addend != signs.negate_addend,
     )

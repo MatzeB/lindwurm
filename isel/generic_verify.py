@@ -48,6 +48,7 @@ from llvm_ir.constants import ConstantFP, ConstantInt, UndefValue
 from llvm_ir.function import Argument
 from llvm_ir.instructions import (
     ATOMIC_RMW_OPERATIONS,
+    FAST_MATH_FLAGS,
     AtomicOrdering,
     Predicate,
 )
@@ -295,6 +296,10 @@ def check_generic_properties(ctx: VerifyContext, operation: Operation) -> bool:
         or type(properties.negate_addend) is not bool
     ):
         ctx.error("FMA signs must be boolean")
+    if isinstance(properties, FMAProperties) and (
+        type(properties.flags) is not int or properties.flags & ~FAST_MATH_FLAGS
+    ):
+        ctx.error("FMA flags must be fast-math flags")
 
     if isinstance(properties, LoadProperties) and properties.extension is not None:
         if properties.extension not in (ExtensionKind.SIGN, ExtensionKind.ZERO):

@@ -51,7 +51,7 @@ from isel.rewrite_utils import append_operation, declare_function, replace_pure
 from isel.shuffle_chains import R_COMPOSE_SHUFFLE_CHAINS
 from isel.truncated_lanes import R_EXTRACT_TRUNCATED_LANE
 from isel.vector_cuts import GraphCuts, cut_graph
-from isel.vector_intrinsics import VECTOR_INTRINSIC_RULES
+from isel.vector_intrinsics import R_FLOAT_REDUCTIONS, VECTOR_INTRINSIC_RULES
 from isel.vector_legalize import (
     OperationAction,
     TypeAction,
@@ -2783,7 +2783,10 @@ def legalize_x86_vectors(
     # `half` and `bfloat` as their bits, before the check meets vectors of
     # them; a comparison's extensions convert in a later scan.
     expanded = apply_rewrites(
-        rewrites_of(*half_promotion_rules(x86_half_conversions(policy.features))),
+        rewrites_of(
+            R_FLOAT_REDUCTIONS,
+            *half_promotion_rules(x86_half_conversions(policy.features)),
+        ),
         ctx,
         fixpoint=True,
     )

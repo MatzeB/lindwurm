@@ -154,7 +154,7 @@ extensions in `isel/generic_ext_ops.py`. The latter defines `add_carry`,
 the base/index/scale `gather` form, and `fma` with three same-type
 floating-point operands and a result of that type. On `fma`, the optional
 boolean `negate_product` and `negate_addend` fields set the signs before
-the single rounding.
+the single rounding, and `flags` holds fast-math flags.
 They share the same `generic` dialect, aliases and property syntax; there is
 no separate extension dialect or import directive.
 

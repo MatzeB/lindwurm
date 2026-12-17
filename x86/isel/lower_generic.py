@@ -28,6 +28,7 @@ from isel import matchers as g
 from isel.atomic_expand import atomic_rmw_rule
 from isel.call_state import UNORDERED_ATTRIBUTES
 from isel.calls import build_call, build_call_properties, callee_name, callee_properties
+from isel.contraction import R_NEGATE_FUSED, contract_sum_rule
 from isel.divisibility import R_DIVISIBILITY_TEST
 from isel.expand import (
     FLOAT_MINMAX_INTRINSICS,
@@ -99,6 +100,7 @@ from isel.generic_rewrite import (
 from isel.libcalls import expand_memory_intrinsic
 from isel.lower_memops import is_volatile_memcpy
 from isel.math_intrinsics import build_pair, call_float_pair
+from isel.recurrences import FloatLatencies
 from isel.rewrite import (
     RewriteContext,
     RewriteRule,
@@ -142,7 +144,7 @@ from llvm_ir.constants import (
 from llvm_ir.float_format import FORMATS, FloatClass, decode
 from llvm_ir.gep import decompose_gep
 from llvm_ir.globals import GlobalValue
-from llvm_ir.instructions import Predicate, TailCallKind
+from llvm_ir.instructions import FLAG_NINF, FLAG_NNAN, Predicate, TailCallKind
 from llvm_ir.types import (
     ArrayType,
     FunctionType,
@@ -318,7 +320,13 @@ def _form_native_fma(_ctx: RewriteContext, operation: Operation) -> bool:
         raise ValueError(f"Invalid floating-point intrinsic {name}")
     replace_pure(
         operation,
-        build_value(operation.block, I_FMA, typ, arguments, FMAProperties()),
+        build_value(
+            operation.block,
+            I_FMA,
+            typ,
+            arguments,
+            FMAProperties(flags=call.flags & ~(FLAG_NNAN | FLAG_NINF)),
+        ),
     )
     return True
 
@@ -1868,7 +1876,21 @@ def x86_rewrites(policy: X86Policy) -> Rewrites[GenericRewriteContext]:
     expressions the lowering rules expand may hold, the generic rules and
     selects of two constants as arithmetic on the condition, which x86
     computes with SETcc, LEA and shifts."""
+    latencies = policy.float_latencies
     return rewrites_of(
+        # Before `fneg` is lowered. Sums of products that llvm.fmuladd does
+        # not name, by their `contract` flags.
+        *(
+            (
+                R_NEGATE_FUSED,
+                contract_sum_rule(
+                    None if latencies is None else FloatLatencies(*latencies),
+                    I_FloatNeg,
+                ),
+            )
+            if X86Feature.FeatureFMA in policy.features
+            else ()
+        ),
         *x86_lowering_rules(policy),
         thread_local_rule(policy),
         thread_pointer_rule(policy),

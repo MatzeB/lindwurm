@@ -51,10 +51,12 @@ class ScatterProperties(GatherProperties):
 
 @dataclass(slots=True)
 class FMAProperties(MIOperationProperties):
-    """Signs of the product and addend, applied before the single rounding."""
+    """Signs of the product and addend, applied before the single rounding,
+    and fast-math flags (`FLAG_REASSOC`, ...)."""
 
     negate_product: bool = False
     negate_addend: bool = False
+    flags: int = 0
 
 
 # Round ((-1)^negate_product * a * b + (-1)^negate_addend * c) once.

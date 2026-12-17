@@ -1525,6 +1525,20 @@ for the truncation. llc keeps it in the XMM register with
 the two loops after that: llpc groups the loop's divisions, which leaves
 more of them waiting for the divider.
 
+## Carried sums with many accumulators
+
+`isel/contraction.py` keeps a product out of the sum that a loop carries where
+a fused operation takes longer than an addition. With enough accumulators the
+ports limit such a loop rather than its chains, and fusing would save an
+operation per product: Haswell adds on one port and fuses on two. Not
+measured on an Intel CPU, so there is no rule for it. A rule would compare
+the recurrence with the operations per iteration over the ports. With four
+accumulators on Zen 5 the unfused loop is still the faster one.
+
+Also left out there, with LLVM doing both: `x * (y + 1)` as `x * y + x`
+(`visitFMULForFMADistributiveCombine()`, needs `contract` and `ninf`), and
+`-(a * b)` with `nsz` as a fused operation with a zero, which saves nothing.
+
 ## Loop order after allocation: loops through a back-edge block
 
 `scheduler/loop_order.py` reorders only blocks that branch to themselves.
