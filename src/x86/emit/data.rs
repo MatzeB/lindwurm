@@ -2044,10 +2044,14 @@ fn probe_descriptors(out: &mut ByteString, ir: &IrModule, separate: bool) -> Res
                     asm_string(&encoded, ASCII_ESCAPES)
                 ));
             }
-            out.push_str(&format!(
-                "\t.ascii\t\"{}\"\n",
-                asm_string(name, ASCII_ESCAPES)
-            ));
+            if name.len() == 1 {
+                out.push_str(&format!("\t.byte\t{}\n", name[0]));
+            } else {
+                out.push_str(&format!(
+                    "\t.ascii\t\"{}\"\n",
+                    asm_string(name, ASCII_ESCAPES)
+                ));
+            }
         }
     }
     Ok(())
@@ -2056,9 +2060,10 @@ fn probe_descriptors(out: &mut ByteString, ir: &IrModule, separate: bool) -> Res
 #[test]
 fn probe_descriptor_groups() {
     let ir = crate::llvm_parse::parse_module(
-        r#"!llvm.pseudo_probe_desc = !{!0, !1}
+        r#"!llvm.pseudo_probe_desc = !{!0, !1, !2}
 !0 = !{i64 1, i64 -2, !"negative"}
 !1 = !{i64 2, i64 10, !"small"}
+!2 = !{i64 3, i64 11, !"k"}
 "#,
     )
     .unwrap();
@@ -2069,4 +2074,5 @@ fn probe_descriptor_groups() {
         ".pseudo_probe_desc_negative.fffffffffffffffe,comdat\n\t.quad\t1\n\t.quad\t-2\n"
     ));
     assert!(text.contains(".pseudo_probe_desc_small.a,comdat"));
+    assert!(text.ends_with("\t.byte\t1\n\t.byte\t107\n"));
 }
