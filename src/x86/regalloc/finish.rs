@@ -49,6 +49,7 @@ pub fn fold_reload(
     state: &mut RegAllocState,
     last_uses: &mut OrderedSet<OperandId>,
     operation: OperationId,
+    later_reads: &HashMap<ValueId, OperationId>,
 ) -> OperationId {
     if env.cx.has_trait(operation, &Trait::Unscheduled)
         || env.cx.opcode(operation) == crate::mir::GenericOp::Arbitrary.id()
@@ -62,7 +63,9 @@ pub fn fold_reload(
         {
             continue;
         }
-        if let Some(folded) = fold_operand_reload(env, state, last_uses, operation, index) {
+        if let Some(folded) =
+            fold_operand_reload(env, state, last_uses, operation, index, later_reads)
+        {
             return folded;
         }
     }
@@ -85,38 +88,15 @@ pub fn fold_reload(
                 continue;
             }
             commute_reload(env.cx, &commutation, operation, last_uses);
-            if let Some(folded) = fold_operand_reload(env, state, last_uses, operation, untied) {
+            if let Some(folded) =
+                fold_operand_reload(env, state, last_uses, operation, untied, later_reads)
+            {
                 return folded;
             }
             commute_reload(env.cx, &commutation, operation, last_uses);
         }
     }
     operation
-}
-
-/// Whether an operation after `operation` in its block reads `original` or a value that stands in
-/// for it.
-fn read_later(env: &Env, original: ValueId, operation: OperationId) -> bool {
-    let block = block_of(env.cx, operation);
-    let stand_ins = env.ctx.stand_ins.get(&original);
-    let readers: HashSet<OperationId> = std::iter::once(&original)
-        .chain(stand_ins.into_iter().flatten())
-        .filter(|&&value| origin(&env.ctx, value) == original)
-        .flat_map(|&value| env.cx.value(value).uses())
-        .filter_map(|&use_| match env.cx.operand(use_).owner {
-            OperandOwner::Operation(reader) => Some(reader),
-            OperandOwner::Edge(_) => None,
-        })
-        .filter(|&reader| reader != operation && env.cx.operation(reader).block == Some(block))
-        .collect();
-    if readers.is_empty() {
-        return false;
-    }
-    // Only where another operation of the block reads it does its position matter.
-    let operations = env.cx.block(block).operations().iter().rev();
-    operations
-        .take_while(|&&later| later != operation)
-        .any(|later| readers.contains(later))
 }
 
 /// Swap the operands of `commutation`; whether an operand is a value's last use goes with the
@@ -151,6 +131,7 @@ fn fold_operand_reload(
     last_uses: &mut OrderedSet<OperandId>,
     operation: OperationId,
     index: usize,
+    later_reads: &HashMap<ValueId, OperationId>,
 ) -> Option<OperationId> {
     let operands = env.cx.operation(operation).operands().to_vec();
     let value = value_of_operand(env.cx, operands[index]);
@@ -177,7 +158,7 @@ fn fold_operand_reload(
     {
         return None;
     }
-    if read_later(env, original, operation) {
+    if later_reads.contains_key(&original) {
         return None;
     }
     let dying: Vec<(usize, OperandId)> = operands
@@ -355,7 +336,7 @@ fn turn_out_unread(env: &mut Env, state: &mut RegAllocState, block: BlockId) {
 
 pub fn allocate_block(env: &mut Env, state: &mut RegAllocState, block: BlockId) {
     let live_out: Vec<ValueId> = env.ctx.liveness[&block].live_out.iter().collect();
-    let mut last_uses = compute_last_uses(env.cx, block, &live_out);
+    let (mut last_uses, mut later_reads) = compute_last_uses(env.cx, block, &live_out);
     inherit_tied_preferences(env.cx, &env.ctx, state, &last_uses);
 
     // An argument nothing reads, such as an unused parameter or a landing pad's selector, would
@@ -379,9 +360,17 @@ pub fn allocate_block(env: &mut Env, state: &mut RegAllocState, block: BlockId) 
     while index < count {
         let mut operation = env.cx.block(block).operations()[index];
         state.next_uses.move_to(operation);
+        // Folds edit this operation and insert instructions before it. The untouched
+        // suffix still reads the scheduled values, so consume this operation first.
+        for &operand in env.cx.operation(operation).operands() {
+            let value = value_of_operand(env.cx, operand);
+            if later_reads.get(&value) == Some(&operation) {
+                later_reads.remove(&value);
+            }
+        }
         // One operand at a time: a trap may read several from their slots.
         loop {
-            let folded = fold_reload(env, state, &mut last_uses, operation);
+            let folded = fold_reload(env, state, &mut last_uses, operation, &later_reads);
             if folded == operation {
                 break;
             }

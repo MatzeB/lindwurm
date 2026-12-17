@@ -185,8 +185,6 @@ pub struct RegAllocContext {
     pub local_reloads: OrderedMap<ValueId, SlotId>,
     /// Reload/copy value -> the pre-regalloc value it stands in for.
     pub origin: HashMap<ValueId, ValueId>,
-    /// The other way round: the reloads and copies of each value.
-    pub stand_ins: HashMap<ValueId, Vec<ValueId>>,
     /// State at each allocated block's entry and exit, so an edge can be reconciled from
     /// whichever end is allocated second.
     pub entry_states: HashMap<BlockId, AllocState>,
@@ -275,7 +273,6 @@ impl RegAllocContext {
             spill_points: OrderedMap::new(),
             local_reloads: OrderedMap::new(),
             origin: HashMap::default(),
-            stand_ins: HashMap::default(),
             entry_states: HashMap::default(),
             exit_states: HashMap::default(),
             join_preferences: OrderedMap::new(),
@@ -417,7 +414,6 @@ pub fn origin(ctx: &RegAllocContext, value: ValueId) -> ValueId {
 /// Note that `value`, a restore or copy, stands in for `original`.
 pub fn stand_in(ctx: &mut RegAllocContext, value: ValueId, original: ValueId) {
     ctx.origin.insert(value, original);
-    ctx.stand_ins.entry(original).or_default().push(value);
 }
 
 /// The constraint of operand `number` of `operation`.
@@ -606,7 +602,7 @@ pub fn free_register(
     }
 }
 
-/// The operands that read their value for the last time in `block`.
+/// Last uses of values that die here and the last local read of each value.
 ///
 /// Of several operands of one operation reading the same value, the rightmost is marked, unless
 /// one of them is tied to a result that is not early clobber: then that one is, so the result may
@@ -617,7 +613,8 @@ pub fn compute_last_uses(
     cx: &Context,
     block: BlockId,
     live_outs: &[ValueId],
-) -> OrderedSet<OperandId> {
+) -> (OrderedSet<OperandId>, HashMap<ValueId, OperationId>) {
+    let mut last_local = HashMap::default();
     let mut seen: ValueSet = live_outs.iter().copied().collect();
     let mut last_uses = OrderedSet::new();
     for &operation in cx.block(block).operations().iter().rev() {
@@ -625,6 +622,7 @@ pub fn compute_last_uses(
         let mut repeated = false;
         for &operand in cx.operation(operation).operands().iter().rev() {
             let value = value_of_operand(cx, operand);
+            last_local.entry(value).or_insert(operation);
             if dying.iter().any(|&(v, _)| v == value) {
                 repeated = true;
             } else if !seen.contains(&value) {
@@ -639,7 +637,7 @@ pub fn compute_last_uses(
             last_uses.insert(operand);
         }
     }
-    last_uses
+    (last_uses, last_local)
 }
 
 /// Move each marker in `dying` to a tied operand reading the same value.
