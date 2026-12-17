@@ -1,0 +1,78 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc --asm=body
+// An 8-bit division of two loads with a store of another byte between them.
+// The divisor's load folds into the division. The dividend's extending load
+// stays in front of the store: moved to the division it would wait for the
+// divisor's load, which the division made its own, a cycle.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+g = import generic
+func @udiv8 {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<i8>, %1:state = g.load %p, %0
+    %one:llvm<i8> = g.iconst [1]
+    %offset:llvm<i64> = g.iconst [1]
+    %next:llvm<ptr> = g.ptr_add %p, %offset
+    %2:state = g.store %one, %next, %1
+    %b:llvm<i8>, %3:state = g.load %q, %2
+    %c:llvm<i8>, %4:state = g.udiv %a, %b, %3
+    g.return
+    > ^exit %4, %c
+  ^exit(%5:state, %6:llvm<i8>):
+}
+// ```output
+// udiv8:
+// 	.cfi_startproc
+// 	movzbl	(%rdi), %eax
+// 	movb	$1, 1(%rdi)
+// 	divb	(%rsi)
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @urem8 {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<i8>, %1:state = g.load %p, %0
+    %one:llvm<i8> = g.iconst [1]
+    %offset:llvm<i64> = g.iconst [1]
+    %next:llvm<ptr> = g.ptr_add %p, %offset
+    %2:state = g.store %one, %next, %1
+    %b:llvm<i8>, %3:state = g.load %q, %2
+    %c:llvm<i8>, %4:state = g.urem %a, %b, %3
+    g.return
+    > ^exit %4, %c
+  ^exit(%5:state, %6:llvm<i8>):
+}
+// ```output
+// urem8:
+// 	.cfi_startproc
+// 	movzbl	(%rdi), %eax
+// 	movb	$1, 1(%rdi)
+// 	divb	(%rsi)
+// 	movzbl	%ah, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sdiv8 {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<i8>, %1:state = g.load %p, %0
+    %one:llvm<i8> = g.iconst [1]
+    %offset:llvm<i64> = g.iconst [1]
+    %next:llvm<ptr> = g.ptr_add %p, %offset
+    %2:state = g.store %one, %next, %1
+    %b:llvm<i8>, %3:state = g.load %q, %2
+    %c:llvm<i8>, %4:state = g.sdiv %a, %b, %3
+    g.return
+    > ^exit %4, %c
+  ^exit(%5:state, %6:llvm<i8>):
+}
+// ```output
+// sdiv8:
+// 	.cfi_startproc
+// 	movsbl	(%rdi), %eax
+// 	movb	$1, 1(%rdi)
+// 	movsbl	(%rsi), %esi
+// 	cltd
+// 	idivl	%esi
+// 	retq
+// 	.cfi_endproc
+// ```

@@ -8255,10 +8255,18 @@ def _isel_divrem(
             return value
         if (
             bits in (8, 16)
-            and (match := _match_load_address_operand(ctx, value)) is not None
+            and (
+                match := _match_load_address_operand(
+                    ctx, value, hoist_consumer=instruction, hoist_inputs=(value,)
+                )
+            )
+            is not None
         ):
             # The extension loads: `movsbl (mem)` rather than `movzbl` and
-            # `movsbl` of the register.
+            # `movsbl` of the register. It is an instruction of its own that
+            # reads nothing else, so it loads where the load stands. Moving
+            # the load to the division would put it behind the divisor's
+            # load, which the division may have taken in: a cycle.
             llvm_load, address = match
             if signed:
                 op = I_MOVSX32rm8 if bits == 8 else I_MOVSX32rm16

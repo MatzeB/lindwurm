@@ -253,55 +253,40 @@ func @join_v16i8 {
 //     %42:state = g.state_join %10:state, %12:state, %14:state, %16:state, %18:state, %20:state, %22:state, %24:state, %26:state, %28:state, %30:state, %32:state, %34:state, %36:state, %38:state, %40:state
 //     %43:x.gr64<sub_32bit> = x.MOV32ri [0]
 //     %44:x.gr64, %45:x.eflags = x.OR64rr %43:x.gr64, %11:x.gr64
-//     %46:x.gr64<sub_32bit> = x.MOVZX32rr8 %13:x.gr64<sub_8bit>
-//     %47:x.gr64, %48:x.eflags = x.SHL64ri [8] %46:x.gr64
-//     %49:x.gr64, %50:x.eflags = x.OR64rr %44:x.gr64, %47:x.gr64
-//     %51:x.gr64<sub_32bit> = x.MOVZX32rr8 %15:x.gr64<sub_8bit>
-//     %52:x.gr64, %53:x.eflags = x.SHL64ri [16] %51:x.gr64
-//     %54:x.gr64, %55:x.eflags = x.OR64rr %49:x.gr64, %52:x.gr64
-//     %56:x.gr64<sub_32bit> = x.MOVZX32rr8 %17:x.gr64<sub_8bit>
-//     %57:x.gr64, %58:x.eflags = x.SHL64ri [24] %56:x.gr64
-//     %59:x.gr64, %60:x.eflags = x.OR64rr %54:x.gr64, %57:x.gr64
-//     %61:x.gr64<sub_32bit> = x.MOVZX32rr8 %19:x.gr64<sub_8bit>
-//     %62:x.gr64, %63:x.eflags = x.SHL64ri [32] %61:x.gr64
-//     %64:x.gr64, %65:x.eflags = x.OR64rr %59:x.gr64, %62:x.gr64
-//     %66:x.gr64<sub_32bit> = x.MOVZX32rr8 %21:x.gr64<sub_8bit>
-//     %67:x.gr64, %68:x.eflags = x.SHL64ri [40] %66:x.gr64
-//     %69:x.gr64, %70:x.eflags = x.OR64rr %64:x.gr64, %67:x.gr64
-//     %71:x.gr64<sub_32bit> = x.MOVZX32rr8 %23:x.gr64<sub_8bit>
-//     %72:x.gr64, %73:x.eflags = x.SHL64ri [48] %71:x.gr64
-//     %74:x.gr64, %75:x.eflags = x.OR64rr %69:x.gr64, %72:x.gr64
-//     %76:x.gr64<sub_32bit> = x.MOVZX32rr8 %25:x.gr64<sub_8bit>
-//     %77:x.gr64, %78:x.eflags = x.SHL64ri [56] %76:x.gr64
-//     %79:x.gr64, %80:x.eflags = x.OR64rr %74:x.gr64, %77:x.gr64
-//     %81:state = x.MOV64mr [(#2)] %42:state, %79:x.gr64, %2:x.gr64
-//     %82:x.gr64<sub_32bit> = x.MOVZX32rr8 %27:x.gr64<sub_8bit>
-//     %83:x.gr64, %84:x.eflags = x.OR64rr %43:x.gr64, %82:x.gr64
-//     %85:x.gr64<sub_32bit> = x.MOVZX32rr8 %29:x.gr64<sub_8bit>
-//     %86:x.gr64, %87:x.eflags = x.SHL64ri [8] %85:x.gr64
-//     %88:x.gr64, %89:x.eflags = x.OR64rr %83:x.gr64, %86:x.gr64
-//     %90:x.gr64<sub_32bit> = x.MOVZX32rr8 %31:x.gr64<sub_8bit>
-//     %91:x.gr64, %92:x.eflags = x.SHL64ri [16] %90:x.gr64
-//     %93:x.gr64, %94:x.eflags = x.OR64rr %88:x.gr64, %91:x.gr64
-//     %95:x.gr64<sub_32bit> = x.MOVZX32rr8 %33:x.gr64<sub_8bit>
-//     %96:x.gr64, %97:x.eflags = x.SHL64ri [24] %95:x.gr64
-//     %98:x.gr64, %99:x.eflags = x.OR64rr %93:x.gr64, %96:x.gr64
-//     %100:x.gr64<sub_32bit> = x.MOVZX32rr8 %35:x.gr64<sub_8bit>
-//     %101:x.gr64, %102:x.eflags = x.SHL64ri [32] %100:x.gr64
-//     %103:x.gr64, %104:x.eflags = x.OR64rr %98:x.gr64, %101:x.gr64
-//     %105:x.gr64<sub_32bit> = x.MOVZX32rr8 %37:x.gr64<sub_8bit>
-//     %106:x.gr64, %107:x.eflags = x.SHL64ri [40] %105:x.gr64
-//     %108:x.gr64, %109:x.eflags = x.OR64rr %103:x.gr64, %106:x.gr64
-//     %110:x.gr64<sub_32bit> = x.MOVZX32rr8 %39:x.gr64<sub_8bit>
-//     %111:x.gr64, %112:x.eflags = x.SHL64ri [48] %110:x.gr64
-//     %113:x.gr64, %114:x.eflags = x.OR64rr %108:x.gr64, %111:x.gr64
-//     %115:x.gr64<sub_32bit> = x.MOVZX32rr8 %41:x.gr64<sub_8bit>
-//     %116:x.gr64, %117:x.eflags = x.SHL64ri [56] %115:x.gr64
-//     %118:x.gr64, %119:x.eflags = x.OR64rr %113:x.gr64, %116:x.gr64
-//     %120:state = x.MOV64mr [8(#2)] %81:state, %118:x.gr64, %2:x.gr64
+//     %46:x.gr64, %47:x.eflags = x.SHL64ri [8] %13:x.gr64
+//     %48:x.gr64, %49:x.eflags = x.OR64rr %44:x.gr64, %46:x.gr64
+//     %50:x.gr64, %51:x.eflags = x.SHL64ri [16] %15:x.gr64
+//     %52:x.gr64, %53:x.eflags = x.OR64rr %48:x.gr64, %50:x.gr64
+//     %54:x.gr64, %55:x.eflags = x.SHL64ri [24] %17:x.gr64
+//     %56:x.gr64, %57:x.eflags = x.OR64rr %52:x.gr64, %54:x.gr64
+//     %58:x.gr64, %59:x.eflags = x.SHL64ri [32] %19:x.gr64
+//     %60:x.gr64, %61:x.eflags = x.OR64rr %56:x.gr64, %58:x.gr64
+//     %62:x.gr64, %63:x.eflags = x.SHL64ri [40] %21:x.gr64
+//     %64:x.gr64, %65:x.eflags = x.OR64rr %60:x.gr64, %62:x.gr64
+//     %66:x.gr64, %67:x.eflags = x.SHL64ri [48] %23:x.gr64
+//     %68:x.gr64, %69:x.eflags = x.OR64rr %64:x.gr64, %66:x.gr64
+//     %70:x.gr64, %71:x.eflags = x.SHL64ri [56] %25:x.gr64
+//     %72:x.gr64, %73:x.eflags = x.OR64rr %68:x.gr64, %70:x.gr64
+//     %74:state = x.MOV64mr [(#2)] %42:state, %72:x.gr64, %2:x.gr64
+//     %75:x.gr64, %76:x.eflags = x.OR64rr %43:x.gr64, %27:x.gr64
+//     %77:x.gr64, %78:x.eflags = x.SHL64ri [8] %29:x.gr64
+//     %79:x.gr64, %80:x.eflags = x.OR64rr %75:x.gr64, %77:x.gr64
+//     %81:x.gr64, %82:x.eflags = x.SHL64ri [16] %31:x.gr64
+//     %83:x.gr64, %84:x.eflags = x.OR64rr %79:x.gr64, %81:x.gr64
+//     %85:x.gr64, %86:x.eflags = x.SHL64ri [24] %33:x.gr64
+//     %87:x.gr64, %88:x.eflags = x.OR64rr %83:x.gr64, %85:x.gr64
+//     %89:x.gr64, %90:x.eflags = x.SHL64ri [32] %35:x.gr64
+//     %91:x.gr64, %92:x.eflags = x.OR64rr %87:x.gr64, %89:x.gr64
+//     %93:x.gr64, %94:x.eflags = x.SHL64ri [40] %37:x.gr64
+//     %95:x.gr64, %96:x.eflags = x.OR64rr %91:x.gr64, %93:x.gr64
+//     %97:x.gr64, %98:x.eflags = x.SHL64ri [48] %39:x.gr64
+//     %99:x.gr64, %100:x.eflags = x.OR64rr %95:x.gr64, %97:x.gr64
+//     %101:x.gr64, %102:x.eflags = x.SHL64ri [56] %41:x.gr64
+//     %103:x.gr64, %104:x.eflags = x.OR64rr %99:x.gr64, %101:x.gr64
+//     %105:state = x.MOV64mr [8(#2)] %74:state, %103:x.gr64, %2:x.gr64
 //     x.RET64
-//     > ^exit %120, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%121:state, %122:x.rsp, %123:x.rbx, %124:x.rbp, %125:x.r12, %126:x.r13, %127:x.r14, %128:x.r15):
+//     > ^exit %105, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%106:state, %107:x.rsp, %108:x.rbx, %109:x.rbp, %110:x.r12, %111:x.r13, %112:x.r14, %113:x.r15):
 // }
 // ```
 // A scalar source is one lane.
