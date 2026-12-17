@@ -1,0 +1,971 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// The operations of rounded_arithmetic.ll, each the instruction llc takes.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @add_ps(ptr, ptr, ptr) #0
+declare void @add_pd(ptr, ptr, ptr) #0
+declare void @sub_ps(ptr, ptr, ptr) #0
+declare void @sub_pd(ptr, ptr, ptr) #0
+declare void @mul_ps(ptr, ptr, ptr) #0
+declare void @mul_pd(ptr, ptr, ptr) #0
+declare void @div_ps(ptr, ptr, ptr) #0
+declare void @div_pd(ptr, ptr, ptr) #0
+declare void @mul_current(ptr, ptr, ptr) #0
+declare void @sqrt_ps(ptr, ptr) #0
+declare void @sqrt_pd(ptr, ptr) #0
+declare void @fma_ps(ptr, ptr, ptr, ptr) #0
+declare void @fma_pd(ptr, ptr, ptr, ptr) #0
+declare void @sitofp_v16i32_v16f32(ptr, ptr) #0
+declare void @sitofp_v8i64_v8f32(ptr, ptr) #0
+declare void @sitofp_v8i64_v8f64(ptr, ptr) #0
+declare void @uitofp_v16i32_v16f32(ptr, ptr) #0
+declare void @uitofp_v8i64_v8f32(ptr, ptr) #0
+declare void @uitofp_v8i64_v8f64(ptr, ptr) #0
+declare void @multishift_128(ptr, ptr, ptr) #0
+declare void @madd52l_128(ptr, ptr, ptr, ptr) #0
+declare void @madd52h_128(ptr, ptr, ptr, ptr) #0
+declare void @conflict_d_128(ptr, ptr) #0
+declare void @conflict_q_128(ptr, ptr) #0
+declare void @multishift_256(ptr, ptr, ptr) #0
+declare void @madd52l_256(ptr, ptr, ptr, ptr) #0
+declare void @madd52h_256(ptr, ptr, ptr, ptr) #0
+declare void @conflict_d_256(ptr, ptr) #0
+declare void @conflict_q_256(ptr, ptr) #0
+declare void @multishift_512(ptr, ptr, ptr) #0
+declare void @madd52l_512(ptr, ptr, ptr, ptr) #0
+declare void @madd52h_512(ptr, ptr, ptr, ptr) #0
+declare void @conflict_d_512(ptr, ptr) #0
+declare void @conflict_q_512(ptr, ptr) #0
+declare <16 x i32> @conflict_register(<16 x i32>) #0
+declare <8 x double> @sqrt_register(<8 x double>) #0
+declare void @mul_masked(ptr, ptr, ptr) #0
+declare <32 x half> @add_ph(<32 x half>, <32 x half>) #1
+declare <32 x half> @sqrt_ph(<32 x half>) #1
+declare <32 x half> @vfmadd_ph(<32 x half>, <32 x half>, <32 x half>) #1
+declare <32 x half> @uitofp_ph(<32 x i16>) #1
+declare <8 x double> @llvm.x86.avx512.add.pd.512(<8 x double>, <8 x double>, i32 immarg)
+declare <16 x float> @llvm.x86.avx512.sub.ps.512(<16 x float>, <16 x float>, i32 immarg)
+declare <8 x double> @llvm.x86.avx512.sub.pd.512(<8 x double>, <8 x double>, i32 immarg)
+declare <16 x float> @llvm.x86.avx512.mul.ps.512(<16 x float>, <16 x float>, i32 immarg)
+declare <8 x double> @llvm.x86.avx512.mul.pd.512(<8 x double>, <8 x double>, i32 immarg)
+declare <16 x float> @llvm.x86.avx512.div.ps.512(<16 x float>, <16 x float>, i32 immarg)
+declare <8 x double> @llvm.x86.avx512.div.pd.512(<8 x double>, <8 x double>, i32 immarg)
+declare <16 x float> @llvm.x86.avx512.sqrt.ps.512(<16 x float>, i32 immarg)
+declare <8 x double> @llvm.x86.avx512.sqrt.pd.512(<8 x double>, i32 immarg)
+declare <16 x float> @llvm.x86.avx512.vfmadd.ps.512(<16 x float>, <16 x float>, <16 x float>, i32 immarg)
+declare <8 x double> @llvm.x86.avx512.vfmadd.pd.512(<8 x double>, <8 x double>, <8 x double>, i32 immarg)
+declare <16 x float> @llvm.x86.avx512.sitofp.round.v16f32.v16i32(<16 x i32>, i32 immarg)
+declare <8 x float> @llvm.x86.avx512.sitofp.round.v8f32.v8i64(<8 x i64>, i32 immarg)
+declare <8 x double> @llvm.x86.avx512.sitofp.round.v8f64.v8i64(<8 x i64>, i32 immarg)
+declare <16 x float> @llvm.x86.avx512.uitofp.round.v16f32.v16i32(<16 x i32>, i32 immarg)
+declare <8 x float> @llvm.x86.avx512.uitofp.round.v8f32.v8i64(<8 x i64>, i32 immarg)
+declare <8 x double> @llvm.x86.avx512.uitofp.round.v8f64.v8i64(<8 x i64>, i32 immarg)
+declare <16 x i8> @llvm.x86.avx512.pmultishift.qb.128(<16 x i8>, <16 x i8>)
+declare <2 x i64> @llvm.x86.avx512.vpmadd52l.uq.128(<2 x i64>, <2 x i64>, <2 x i64>)
+declare <2 x i64> @llvm.x86.avx512.vpmadd52h.uq.128(<2 x i64>, <2 x i64>, <2 x i64>)
+declare <4 x i32> @llvm.x86.avx512.conflict.d.128(<4 x i32>)
+declare <2 x i64> @llvm.x86.avx512.conflict.q.128(<2 x i64>)
+declare <32 x i8> @llvm.x86.avx512.pmultishift.qb.256(<32 x i8>, <32 x i8>)
+declare <4 x i64> @llvm.x86.avx512.vpmadd52l.uq.256(<4 x i64>, <4 x i64>, <4 x i64>)
+declare <4 x i64> @llvm.x86.avx512.vpmadd52h.uq.256(<4 x i64>, <4 x i64>, <4 x i64>)
+declare <8 x i32> @llvm.x86.avx512.conflict.d.256(<8 x i32>)
+declare <4 x i64> @llvm.x86.avx512.conflict.q.256(<4 x i64>)
+declare <64 x i8> @llvm.x86.avx512.pmultishift.qb.512(<64 x i8>, <64 x i8>)
+declare <8 x i64> @llvm.x86.avx512.vpmadd52l.uq.512(<8 x i64>, <8 x i64>, <8 x i64>)
+declare <8 x i64> @llvm.x86.avx512.vpmadd52h.uq.512(<8 x i64>, <8 x i64>, <8 x i64>)
+declare <16 x i32> @llvm.x86.avx512.conflict.d.512(<16 x i32>)
+declare <8 x i64> @llvm.x86.avx512.conflict.q.512(<8 x i64>)
+declare <32 x half> @llvm.x86.avx512fp16.add.ph.512(<32 x half>, <32 x half>, i32 immarg)
+declare <32 x half> @llvm.x86.avx512fp16.sqrt.ph.512(<32 x half>, i32 immarg)
+declare <32 x half> @llvm.x86.avx512fp16.vfmadd.ph.512(<32 x half>, <32 x half>, <32 x half>, i32 immarg)
+declare <32 x half> @llvm.x86.avx512.uitofp.round.v32f16.v32i16(<32 x i16>, i32 immarg)
+attributes #0 = { "target-cpu"="znver4" }
+attributes #1 = { "target-cpu"="sapphirerapids" }
+}
+g = import generic
+func @add_ps {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>, %p1:llvm<ptr>):
+    %a0:llvm<<16 x float>>, %1:state = g.load [align=1] %p0, %0
+    %a1:llvm<<16 x float>>, %2:state = g.load [align=1] %p1, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<i32> = g.iconst [9]
+    %r:llvm<<16 x float>>, %5:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.add.ps.512", function_type=llvm<"<16 x float> (<16 x float>, <16 x float>, i32)">] %a0, %a1, %4, %3
+    %6:state = g.store [align=1] %r, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// add_ps:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vmovups	(%rdx), %zmm1
+// 	vaddps	{rd-sae}, %zmm1, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_pd {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>, %p1:llvm<ptr>):
+    %a0:llvm<<8 x double>>, %1:state = g.load [align=1] %p0, %0
+    %a1:llvm<<8 x double>>, %2:state = g.load [align=1] %p1, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<i32> = g.iconst [9]
+    %r:llvm<<8 x double>>, %5:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.add.pd.512", function_type=llvm<"<8 x double> (<8 x double>, <8 x double>, i32)">] %a0, %a1, %4, %3
+    %6:state = g.store [align=1] %r, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// add_pd:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vmovups	(%rdx), %zmm1
+// 	vaddpd	{rd-sae}, %zmm1, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_ps {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>, %p1:llvm<ptr>):
+    %a0:llvm<<16 x float>>, %1:state = g.load [align=1] %p0, %0
+    %a1:llvm<<16 x float>>, %2:state = g.load [align=1] %p1, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<i32> = g.iconst [10]
+    %r:llvm<<16 x float>>, %5:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.sub.ps.512", function_type=llvm<"<16 x float> (<16 x float>, <16 x float>, i32)">] %a0, %a1, %4, %3
+    %6:state = g.store [align=1] %r, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// sub_ps:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vmovups	(%rdx), %zmm1
+// 	vsubps	{ru-sae}, %zmm1, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_pd {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>, %p1:llvm<ptr>):
+    %a0:llvm<<8 x double>>, %1:state = g.load [align=1] %p0, %0
+    %a1:llvm<<8 x double>>, %2:state = g.load [align=1] %p1, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<i32> = g.iconst [10]
+    %r:llvm<<8 x double>>, %5:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.sub.pd.512", function_type=llvm<"<8 x double> (<8 x double>, <8 x double>, i32)">] %a0, %a1, %4, %3
+    %6:state = g.store [align=1] %r, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// sub_pd:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vmovups	(%rdx), %zmm1
+// 	vsubpd	{ru-sae}, %zmm1, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mul_ps {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>, %p1:llvm<ptr>):
+    %a0:llvm<<16 x float>>, %1:state = g.load [align=1] %p0, %0
+    %a1:llvm<<16 x float>>, %2:state = g.load [align=1] %p1, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<i32> = g.iconst [11]
+    %r:llvm<<16 x float>>, %5:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.mul.ps.512", function_type=llvm<"<16 x float> (<16 x float>, <16 x float>, i32)">] %a0, %a1, %4, %3
+    %6:state = g.store [align=1] %r, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// mul_ps:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vmovups	(%rdx), %zmm1
+// 	vmulps	{rz-sae}, %zmm1, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mul_pd {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>, %p1:llvm<ptr>):
+    %a0:llvm<<8 x double>>, %1:state = g.load [align=1] %p0, %0
+    %a1:llvm<<8 x double>>, %2:state = g.load [align=1] %p1, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<i32> = g.iconst [11]
+    %r:llvm<<8 x double>>, %5:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.mul.pd.512", function_type=llvm<"<8 x double> (<8 x double>, <8 x double>, i32)">] %a0, %a1, %4, %3
+    %6:state = g.store [align=1] %r, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// mul_pd:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vmovups	(%rdx), %zmm1
+// 	vmulpd	{rz-sae}, %zmm1, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @div_ps {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>, %p1:llvm<ptr>):
+    %a0:llvm<<16 x float>>, %1:state = g.load [align=1] %p0, %0
+    %a1:llvm<<16 x float>>, %2:state = g.load [align=1] %p1, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<i32> = g.iconst [8]
+    %r:llvm<<16 x float>>, %5:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.div.ps.512", function_type=llvm<"<16 x float> (<16 x float>, <16 x float>, i32)">] %a0, %a1, %4, %3
+    %6:state = g.store [align=1] %r, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// div_ps:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vmovups	(%rdx), %zmm1
+// 	vdivps	{rn-sae}, %zmm1, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @div_pd {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>, %p1:llvm<ptr>):
+    %a0:llvm<<8 x double>>, %1:state = g.load [align=1] %p0, %0
+    %a1:llvm<<8 x double>>, %2:state = g.load [align=1] %p1, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<i32> = g.iconst [8]
+    %r:llvm<<8 x double>>, %5:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.div.pd.512", function_type=llvm<"<8 x double> (<8 x double>, <8 x double>, i32)">] %a0, %a1, %4, %3
+    %6:state = g.store [align=1] %r, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// div_pd:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vmovups	(%rdx), %zmm1
+// 	vdivpd	{rn-sae}, %zmm1, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mul_current {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>, %p1:llvm<ptr>):
+    %a0:llvm<<16 x float>>, %1:state = g.load [align=1] %p0, %0
+    %a1:llvm<<16 x float>>, %2:state = g.load [align=1] %p1, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<i32> = g.iconst [4]
+    %r:llvm<<16 x float>>, %5:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.mul.ps.512", function_type=llvm<"<16 x float> (<16 x float>, <16 x float>, i32)">] %a0, %a1, %4, %3
+    %6:state = g.store [align=1] %r, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// mul_current:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vmulps	(%rdx), %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sqrt_ps {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>):
+    %a0:llvm<<16 x float>>, %1:state = g.load [align=1] %p0, %0
+    %2:llvm<i32> = g.iconst [10]
+    %r:llvm<<16 x float>>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.sqrt.ps.512", function_type=llvm<"<16 x float> (<16 x float>, i32)">] %a0, %2, %1
+    %4:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// sqrt_ps:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vsqrtps	{ru-sae}, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sqrt_pd {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>):
+    %a0:llvm<<8 x double>>, %1:state = g.load [align=1] %p0, %0
+    %2:llvm<i32> = g.iconst [9]
+    %r:llvm<<8 x double>>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.sqrt.pd.512", function_type=llvm<"<8 x double> (<8 x double>, i32)">] %a0, %2, %1
+    %4:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// sqrt_pd:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vsqrtpd	{rd-sae}, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @fma_ps {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>, %p1:llvm<ptr>, %p2:llvm<ptr>):
+    %a0:llvm<<16 x float>>, %1:state = g.load [align=1] %p0, %0
+    %a1:llvm<<16 x float>>, %2:state = g.load [align=1] %p1, %0
+    %a2:llvm<<16 x float>>, %3:state = g.load [align=1] %p2, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %5:llvm<i32> = g.iconst [9]
+    %r:llvm<<16 x float>>, %6:state = g.builtin_call [callee_argument_attributes=((), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.vfmadd.ps.512", function_type=llvm<"<16 x float> (<16 x float>, <16 x float>, <16 x float>, i32)">] %a0, %a1, %a2, %5, %4
+    %7:state = g.store [align=1] %r, %out, %6
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// fma_ps:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vmovups	(%rdx), %zmm1
+// 	vmovups	(%rcx), %zmm2
+// 	vfmadd213ps	{rd-sae}, %zmm2, %zmm1, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @fma_pd {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>, %p1:llvm<ptr>, %p2:llvm<ptr>):
+    %a0:llvm<<8 x double>>, %1:state = g.load [align=1] %p0, %0
+    %a1:llvm<<8 x double>>, %2:state = g.load [align=1] %p1, %0
+    %a2:llvm<<8 x double>>, %3:state = g.load [align=1] %p2, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %5:llvm<i32> = g.iconst [10]
+    %r:llvm<<8 x double>>, %6:state = g.builtin_call [callee_argument_attributes=((), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.vfmadd.pd.512", function_type=llvm<"<8 x double> (<8 x double>, <8 x double>, <8 x double>, i32)">] %a0, %a1, %a2, %5, %4
+    %7:state = g.store [align=1] %r, %out, %6
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// fma_pd:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vmovups	(%rdx), %zmm1
+// 	vmovups	(%rcx), %zmm2
+// 	vfmadd213pd	{ru-sae}, %zmm2, %zmm1, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sitofp_v16i32_v16f32 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>):
+    %a0:llvm<<16 x i32>>, %1:state = g.load [align=1] %p0, %0
+    %2:llvm<i32> = g.iconst [10]
+    %r:llvm<<16 x float>>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.sitofp.round.v16f32.v16i32", function_type=llvm<"<16 x float> (<16 x i32>, i32)">] %a0, %2, %1
+    %4:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// sitofp_v16i32_v16f32:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vcvtdq2ps	{ru-sae}, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sitofp_v8i64_v8f32 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>):
+    %a0:llvm<<8 x i64>>, %1:state = g.load [align=1] %p0, %0
+    %2:llvm<i32> = g.iconst [10]
+    %r:llvm<<8 x float>>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.sitofp.round.v8f32.v8i64", function_type=llvm<"<8 x float> (<8 x i64>, i32)">] %a0, %2, %1
+    %4:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// sitofp_v8i64_v8f32:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vcvtqq2ps	{ru-sae}, %zmm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sitofp_v8i64_v8f64 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>):
+    %a0:llvm<<8 x i64>>, %1:state = g.load [align=1] %p0, %0
+    %2:llvm<i32> = g.iconst [10]
+    %r:llvm<<8 x double>>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.sitofp.round.v8f64.v8i64", function_type=llvm<"<8 x double> (<8 x i64>, i32)">] %a0, %2, %1
+    %4:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// sitofp_v8i64_v8f64:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vcvtqq2pd	{ru-sae}, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @uitofp_v16i32_v16f32 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>):
+    %a0:llvm<<16 x i32>>, %1:state = g.load [align=1] %p0, %0
+    %2:llvm<i32> = g.iconst [10]
+    %r:llvm<<16 x float>>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.uitofp.round.v16f32.v16i32", function_type=llvm<"<16 x float> (<16 x i32>, i32)">] %a0, %2, %1
+    %4:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// uitofp_v16i32_v16f32:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vcvtudq2ps	{ru-sae}, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @uitofp_v8i64_v8f32 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>):
+    %a0:llvm<<8 x i64>>, %1:state = g.load [align=1] %p0, %0
+    %2:llvm<i32> = g.iconst [10]
+    %r:llvm<<8 x float>>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.uitofp.round.v8f32.v8i64", function_type=llvm<"<8 x float> (<8 x i64>, i32)">] %a0, %2, %1
+    %4:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// uitofp_v8i64_v8f32:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vcvtuqq2ps	{ru-sae}, %zmm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @uitofp_v8i64_v8f64 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>):
+    %a0:llvm<<8 x i64>>, %1:state = g.load [align=1] %p0, %0
+    %2:llvm<i32> = g.iconst [10]
+    %r:llvm<<8 x double>>, %3:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.uitofp.round.v8f64.v8i64", function_type=llvm<"<8 x double> (<8 x i64>, i32)">] %a0, %2, %1
+    %4:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// uitofp_v8i64_v8f64:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vcvtuqq2pd	{ru-sae}, %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @multishift_128 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>, %p1:llvm<ptr>):
+    %a0:llvm<<16 x i8>>, %1:state = g.load [align=1] %p0, %0
+    %a1:llvm<<16 x i8>>, %2:state = g.load [align=1] %p1, %0
+    %3:state = g.state_join %1:state, %2:state
+    %r:llvm<<16 x i8>>, %4:state = g.builtin_call [callee_name="llvm.x86.avx512.pmultishift.qb.128", function_type=llvm<"<16 x i8> (<16 x i8>, <16 x i8>)">] %a0, %a1, %3
+    %5:state = g.store [align=1] %r, %out, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// multishift_128:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %xmm0
+// 	vpmultishiftqb	(%rdx), %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @madd52l_128 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>, %p1:llvm<ptr>, %p2:llvm<ptr>):
+    %a0:llvm<<2 x i64>>, %1:state = g.load [align=1] %p0, %0
+    %a1:llvm<<2 x i64>>, %2:state = g.load [align=1] %p1, %0
+    %a2:llvm<<2 x i64>>, %3:state = g.load [align=1] %p2, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %r:llvm<<2 x i64>>, %5:state = g.builtin_call [callee_name="llvm.x86.avx512.vpmadd52l.uq.128", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>, <2 x i64>)">] %a0, %a1, %a2, %4
+    %6:state = g.store [align=1] %r, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// madd52l_128:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %xmm0
+// 	vmovups	(%rdx), %xmm1
+// 	vpmadd52luq	(%rcx), %xmm1, %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @madd52h_128 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>, %p1:llvm<ptr>, %p2:llvm<ptr>):
+    %a0:llvm<<2 x i64>>, %1:state = g.load [align=1] %p0, %0
+    %a1:llvm<<2 x i64>>, %2:state = g.load [align=1] %p1, %0
+    %a2:llvm<<2 x i64>>, %3:state = g.load [align=1] %p2, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %r:llvm<<2 x i64>>, %5:state = g.builtin_call [callee_name="llvm.x86.avx512.vpmadd52h.uq.128", function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>, <2 x i64>)">] %a0, %a1, %a2, %4
+    %6:state = g.store [align=1] %r, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// madd52h_128:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %xmm0
+// 	vmovups	(%rdx), %xmm1
+// 	vpmadd52huq	(%rcx), %xmm1, %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @conflict_d_128 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>):
+    %a0:llvm<<4 x i32>>, %1:state = g.load [align=1] %p0, %0
+    %r:llvm<<4 x i32>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512.conflict.d.128", function_type=llvm<"<4 x i32> (<4 x i32>)">] %a0, %1
+    %3:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// conflict_d_128:
+// 	.cfi_startproc
+// 	vpconflictd	(%rsi), %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @conflict_q_128 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>):
+    %a0:llvm<<2 x i64>>, %1:state = g.load [align=1] %p0, %0
+    %r:llvm<<2 x i64>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512.conflict.q.128", function_type=llvm<"<2 x i64> (<2 x i64>)">] %a0, %1
+    %3:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// conflict_q_128:
+// 	.cfi_startproc
+// 	vpconflictq	(%rsi), %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @multishift_256 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>, %p1:llvm<ptr>):
+    %a0:llvm<<32 x i8>>, %1:state = g.load [align=1] %p0, %0
+    %a1:llvm<<32 x i8>>, %2:state = g.load [align=1] %p1, %0
+    %3:state = g.state_join %1:state, %2:state
+    %r:llvm<<32 x i8>>, %4:state = g.builtin_call [callee_name="llvm.x86.avx512.pmultishift.qb.256", function_type=llvm<"<32 x i8> (<32 x i8>, <32 x i8>)">] %a0, %a1, %3
+    %5:state = g.store [align=1] %r, %out, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// multishift_256:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %ymm0
+// 	vpmultishiftqb	(%rdx), %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @madd52l_256 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>, %p1:llvm<ptr>, %p2:llvm<ptr>):
+    %a0:llvm<<4 x i64>>, %1:state = g.load [align=1] %p0, %0
+    %a1:llvm<<4 x i64>>, %2:state = g.load [align=1] %p1, %0
+    %a2:llvm<<4 x i64>>, %3:state = g.load [align=1] %p2, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %r:llvm<<4 x i64>>, %5:state = g.builtin_call [callee_name="llvm.x86.avx512.vpmadd52l.uq.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>, <4 x i64>)">] %a0, %a1, %a2, %4
+    %6:state = g.store [align=1] %r, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// madd52l_256:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	(%rdx), %ymm1
+// 	vpmadd52luq	(%rcx), %ymm1, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @madd52h_256 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>, %p1:llvm<ptr>, %p2:llvm<ptr>):
+    %a0:llvm<<4 x i64>>, %1:state = g.load [align=1] %p0, %0
+    %a1:llvm<<4 x i64>>, %2:state = g.load [align=1] %p1, %0
+    %a2:llvm<<4 x i64>>, %3:state = g.load [align=1] %p2, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %r:llvm<<4 x i64>>, %5:state = g.builtin_call [callee_name="llvm.x86.avx512.vpmadd52h.uq.256", function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>, <4 x i64>)">] %a0, %a1, %a2, %4
+    %6:state = g.store [align=1] %r, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// madd52h_256:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	(%rdx), %ymm1
+// 	vpmadd52huq	(%rcx), %ymm1, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @conflict_d_256 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>):
+    %a0:llvm<<8 x i32>>, %1:state = g.load [align=1] %p0, %0
+    %r:llvm<<8 x i32>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512.conflict.d.256", function_type=llvm<"<8 x i32> (<8 x i32>)">] %a0, %1
+    %3:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// conflict_d_256:
+// 	.cfi_startproc
+// 	vpconflictd	(%rsi), %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @conflict_q_256 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>):
+    %a0:llvm<<4 x i64>>, %1:state = g.load [align=1] %p0, %0
+    %r:llvm<<4 x i64>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512.conflict.q.256", function_type=llvm<"<4 x i64> (<4 x i64>)">] %a0, %1
+    %3:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// conflict_q_256:
+// 	.cfi_startproc
+// 	vpconflictq	(%rsi), %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @multishift_512 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>, %p1:llvm<ptr>):
+    %a0:llvm<<64 x i8>>, %1:state = g.load [align=1] %p0, %0
+    %a1:llvm<<64 x i8>>, %2:state = g.load [align=1] %p1, %0
+    %3:state = g.state_join %1:state, %2:state
+    %r:llvm<<64 x i8>>, %4:state = g.builtin_call [callee_name="llvm.x86.avx512.pmultishift.qb.512", function_type=llvm<"<64 x i8> (<64 x i8>, <64 x i8>)">] %a0, %a1, %3
+    %5:state = g.store [align=1] %r, %out, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// multishift_512:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vpmultishiftqb	(%rdx), %zmm0, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @madd52l_512 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>, %p1:llvm<ptr>, %p2:llvm<ptr>):
+    %a0:llvm<<8 x i64>>, %1:state = g.load [align=1] %p0, %0
+    %a1:llvm<<8 x i64>>, %2:state = g.load [align=1] %p1, %0
+    %a2:llvm<<8 x i64>>, %3:state = g.load [align=1] %p2, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %r:llvm<<8 x i64>>, %5:state = g.builtin_call [callee_name="llvm.x86.avx512.vpmadd52l.uq.512", function_type=llvm<"<8 x i64> (<8 x i64>, <8 x i64>, <8 x i64>)">] %a0, %a1, %a2, %4
+    %6:state = g.store [align=1] %r, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// madd52l_512:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vmovups	(%rdx), %zmm1
+// 	vpmadd52luq	(%rcx), %zmm1, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @madd52h_512 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>, %p1:llvm<ptr>, %p2:llvm<ptr>):
+    %a0:llvm<<8 x i64>>, %1:state = g.load [align=1] %p0, %0
+    %a1:llvm<<8 x i64>>, %2:state = g.load [align=1] %p1, %0
+    %a2:llvm<<8 x i64>>, %3:state = g.load [align=1] %p2, %0
+    %4:state = g.state_join %1:state, %2:state, %3:state
+    %r:llvm<<8 x i64>>, %5:state = g.builtin_call [callee_name="llvm.x86.avx512.vpmadd52h.uq.512", function_type=llvm<"<8 x i64> (<8 x i64>, <8 x i64>, <8 x i64>)">] %a0, %a1, %a2, %4
+    %6:state = g.store [align=1] %r, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// madd52h_512:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vmovups	(%rdx), %zmm1
+// 	vpmadd52huq	(%rcx), %zmm1, %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @conflict_d_512 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>):
+    %a0:llvm<<16 x i32>>, %1:state = g.load [align=1] %p0, %0
+    %r:llvm<<16 x i32>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512.conflict.d.512", function_type=llvm<"<16 x i32> (<16 x i32>)">] %a0, %1
+    %3:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// conflict_d_512:
+// 	.cfi_startproc
+// 	vpconflictd	(%rsi), %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @conflict_q_512 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>):
+    %a0:llvm<<8 x i64>>, %1:state = g.load [align=1] %p0, %0
+    %r:llvm<<8 x i64>>, %2:state = g.builtin_call [callee_name="llvm.x86.avx512.conflict.q.512", function_type=llvm<"<8 x i64> (<8 x i64>)">] %a0, %1
+    %3:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// conflict_q_512:
+// 	.cfi_startproc
+// 	vpconflictq	(%rsi), %zmm0
+// 	vmovups	%zmm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @conflict_register {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<16 x i32>>):
+    %r:llvm<<16 x i32>>, %1:state = g.builtin_call [callee_name="llvm.x86.avx512.conflict.d.512", function_type=llvm<"<16 x i32> (<16 x i32>)">] %a, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<16 x i32>>):
+}
+// ```output
+// conflict_register:
+// 	.cfi_startproc
+// 	vpconflictd	%zmm0, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sqrt_register {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<8 x double>>):
+    %1:llvm<i32> = g.iconst [11]
+    %r:llvm<<8 x double>>, %2:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.sqrt.pd.512", function_type=llvm<"<8 x double> (<8 x double>, i32)">] %a, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<8 x double>>):
+}
+// ```output
+// sqrt_register:
+// 	.cfi_startproc
+// 	vsqrtpd	{rz-sae}, %zmm0, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mul_masked {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %out:llvm<ptr>, %p0:llvm<ptr>, %p1:llvm<ptr>):
+    %a0:llvm<<16 x float>>, %1:state = g.load [align=1] %p0, %0
+    %a1:llvm<<16 x float>>, %2:state = g.load [align=1] %p1, %0
+    %3:state = g.state_join %1:state, %2:state
+    %4:llvm<i32> = g.iconst [9]
+    %r:llvm<<16 x float>>, %5:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.mul.ps.512", function_type=llvm<"<16 x float> (<16 x float>, <16 x float>, i32)">] %a0, %a1, %4, %3
+    %6:llvm<<16 x i1>> = g.constant [constant="<16 x i1> <i1 true, i1 false, i1 true, i1 false, i1 true, i1 false, i1 true, i1 false, i1 true, i1 false, i1 true, i1 false, i1 true, i1 false, i1 true, i1 false>"]
+    %s:llvm<<16 x float>> = g.select %6, %r, %a0
+    %7:state = g.store [align=1] %s, %out, %5
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// mul_masked:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %zmm0
+// 	vmovups	(%rdx), %zmm1
+// 	vmulps	{rd-sae}, %zmm1, %zmm0, %zmm1
+// 	vpbroadcastq	.Lconst.mul_masked.f64.ffffffff00000000(%rip), %zmm2
+// 	vandps	%zmm0, %zmm2, %zmm2
+// 	vpbroadcastq	.Lconst.mul_masked.f64.00000000ffffffff(%rip), %zmm0
+// 	vpternlogd	$234, %zmm2, %zmm0, %zmm1
+// 	vmovups	%zmm1, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.mul_masked.f64.ffffffff00000000:
+// 	.quad	18446744069414584320
+// .section	.rodata
+// .Lconst.mul_masked.f64.00000000ffffffff:
+// 	.quad	4294967295
+// ```
+func @add_ph {
+  attributes "target-cpu"="sapphirerapids"
+  ^entry(%0:state, %a0:llvm<<32 x half>>, %a1:llvm<<32 x half>>):
+    %1:llvm<i32> = g.iconst [11]
+    %r:llvm<<32 x half>>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512fp16.add.ph.512", function_type=llvm<"<32 x half> (<32 x half>, <32 x half>, i32)">] %a0, %a1, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<32 x half>>):
+}
+// ```output
+// add_ph:
+// 	.cfi_startproc
+// 	vaddph	{rz-sae}, %zmm1, %zmm0, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sqrt_ph {
+  attributes "target-cpu"="sapphirerapids"
+  ^entry(%0:state, %a0:llvm<<32 x half>>):
+    %1:llvm<i32> = g.iconst [11]
+    %r:llvm<<32 x half>>, %2:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512fp16.sqrt.ph.512", function_type=llvm<"<32 x half> (<32 x half>, i32)">] %a0, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<32 x half>>):
+}
+// ```output
+// sqrt_ph:
+// 	.cfi_startproc
+// 	vsqrtph	{rz-sae}, %zmm0, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @vfmadd_ph {
+  attributes "target-cpu"="sapphirerapids"
+  ^entry(%0:state, %a0:llvm<<32 x half>>, %a1:llvm<<32 x half>>, %a2:llvm<<32 x half>>):
+    %1:llvm<i32> = g.iconst [11]
+    %r:llvm<<32 x half>>, %2:state = g.builtin_call [callee_argument_attributes=((), (), (), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512fp16.vfmadd.ph.512", function_type=llvm<"<32 x half> (<32 x half>, <32 x half>, <32 x half>, i32)">] %a0, %a1, %a2, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<32 x half>>):
+}
+// ```output
+// vfmadd_ph:
+// 	.cfi_startproc
+// 	vfmadd213ph	{rz-sae}, %zmm2, %zmm1, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @uitofp_ph {
+  attributes "target-cpu"="sapphirerapids"
+  ^entry(%0:state, %a0:llvm<<32 x i16>>):
+    %1:llvm<i32> = g.iconst [8]
+    %r:llvm<<32 x half>>, %2:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.x86.avx512.uitofp.round.v32f16.v32i16", function_type=llvm<"<32 x half> (<32 x i16>, i32)">] %a0, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<<32 x half>>):
+}
+// ```output
+// uitofp_ph:
+// 	.cfi_startproc
+// 	vcvtuw2ph	{rn-sae}, %zmm0, %zmm0
+// 	retq
+// 	.cfi_endproc
+// ```

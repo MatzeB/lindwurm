@@ -425,7 +425,7 @@ def _direct(
     if match is not None:
         op = _DIRECT_MEMORY[op]
     operation = new_mi_operation(op, block)
-    specs = (op.OP_src1, op.OP_src2, *((op.OP_src3,) if len(sources) == 3 else ()))
+    specs = _source_specs(op)
     if match is None:
         for spec, value in zip(specs, sources, strict=True):
             if g.is_selected(value, ctx.function):

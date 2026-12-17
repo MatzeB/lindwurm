@@ -616,6 +616,29 @@ def adjust(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
         for stem in ("MIN", "MAX")
         for form in ("rr", "rrk", "rrb", "rrbk")
     ]
+    # 512-bit arithmetic and conversions with a rounding of their own, and the
+    # plain and memory forms their intrinsics take for the current mode.
+    intrinsic_fp += [
+        f"V{stem}Z{form}"
+        for stem, forms in (
+            *(
+                (f"{operation}{precision}", ("rr", "rm", "rrb"))
+                for operation in ("ADD", "SUB", "MUL", "DIV")
+                for precision in ("PS", "PD", "PH")
+            ),
+            *(
+                (f"{operation}{precision}", ("r", "m", "rb"))
+                for operation in ("SQRT", "FMADD213", "FMADDSUB213")
+                for precision in ("PS", "PD", "PH")
+            ),
+            *(
+                (f"CVT{unsigned}{conversion}", ("rr", "rm", "rrb"))
+                for unsigned in ("", "U")
+                for conversion in ("DQ2PS", "QQ2PS", "QQ2PD", "W2PH", "DQ2PH", "QQ2PH")
+            ),
+        )
+        for form in forms
+    ]
     intrinsic_fp = [name for name in dict.fromkeys(intrinsic_fp) if name in data]
     for name in scalar_fp + packed_fp + vex_fp + ymm_fp + evex_fp + intrinsic_fp:
         instance = data[name]

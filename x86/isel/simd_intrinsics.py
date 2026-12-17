@@ -19,7 +19,8 @@ arguments `<16 x i16>`. The kinds:
   between them, or VPERMI2*, which overwrites the indices instead of the
   first vector.
 - `DIRECT`: the instruction `op` itself on the arguments in their order:
-  VFMADDSUB213, VDPBF16PS, VCVTNE2PS2BF16.
+  VFMADDSUB213, VDPBF16PS, VCVTNE2PS2BF16, VPMADD52LUQ, VPMULTISHIFTQB,
+  VPCONFLICTD.
 - `SHIFT`: a shift of all lanes by the count in the low quadword of an XMM
   register; the 256-bit forms take their count in an XMM register too.
 - `SHIFT_IMMEDIATE`: the same by an i32: a constant is the immediate, any
@@ -146,6 +147,7 @@ _FP16_VL = (X86Feature.FeatureFP16 | X86Feature.FeatureVLX, "avx512fp16 and avx5
 _F16C = (X86Feature.FeatureF16C, "f16c")
 _AVX512BW = (X86Feature.FeatureBWI, "avx512bw")
 _VBMI = (X86Feature.FeatureVBMI, "avx512vbmi")
+_IFMA = (X86Feature.FeatureIFMA, "avx512ifma")
 _SSE = (X86Feature.FeatureSSE1, "sse")
 _FLOAT4 = VectorType(typ_float, 4)
 _DOUBLE2 = VectorType(typ_double, 2)
@@ -1043,6 +1045,46 @@ _add(
     _vector(_I8, 512),
     _vector(_I8, 512),
 )
+for _bits in (128, 256):
+    _v = _vector(_I8, _bits)
+    _add(
+        f"avx512.pmultishift.qb.{_bits}",
+        SimdKind.DIRECT,
+        getattr(ins, f"I_VPMULTISHIFTQB{_WIDTHS[_bits]}rr"),
+        _bits,
+        _evex_feature(_VBMI, _bits),
+        _v,
+        _v,
+        _v,
+    )
+for _bits in (128, 256, 512):
+    _w = _WIDTHS[_bits]
+    # The low or high half of 52-bit products added to the first operand.
+    _v = _vector(_I64, _bits)
+    for _half_name in "lh":
+        _add(
+            f"avx512.vpmadd52{_half_name}.uq.{_bits}",
+            SimdKind.DIRECT,
+            getattr(ins, f"I_VPMADD52{_half_name.upper()}UQ{_w}r"),
+            _bits,
+            _evex_feature(_IFMA, _bits),
+            _v,
+            _v,
+            _v,
+            _v,
+        )
+    # For each lane, which of those below it hold the same value.
+    for _letter in "dq":
+        _v = _vector(_ELEMENTS[_letter], _bits)
+        _add(
+            f"avx512.conflict.{_letter}.{_bits}",
+            SimdKind.DIRECT,
+            getattr(ins, f"I_VPCONFLICT{_letter.upper()}{_w}rr"),
+            _bits,
+            _evex_feature((X86Feature.FeatureCDI, "avx512cd"), _bits),
+            _v,
+            _v,
+        )
 # Shifts of all lanes by one count.
 for _kind, _letters, _ops in (
     ("psll", "wdq", (ins.I_PSLLWrr, ins.I_PSLLDrr, ins.I_PSLLQrr)),
@@ -1156,16 +1198,56 @@ def _rounded(
     )
 
 
-for _p, _element in (("ps", typ_float), ("pd", typ_double)):
-    _v = _vector(_element, 512)
-    _rounded(
-        f"avx512.vfmaddsub.{_p}.512",
-        f"VFMADDSUB213{_p.upper()}Zr",
-        _v,
-        _v,
-        _v,
-        feature=_AVX512F,
-    )
+# Arithmetic with a rounding of its own; that in the current mode is generic
+# IR.
+for _p, _family, _feature in (
+    ("ps", "avx512", _AVX512F),
+    ("pd", "avx512", _AVX512F),
+    ("ph", "avx512fp16", _FP16),
+):
+    _v = _vector(_FLOATS[_p], 512)
+    for _name in ("add", "sub", "mul", "div"):
+        _rounded(
+            f"{_family}.{_name}.{_p}.512",
+            f"V{_name.upper()}{_p.upper()}Zrr",
+            _v,
+            _v,
+            feature=_feature,
+        )
+    _rounded(f"{_family}.sqrt.{_p}.512", f"VSQRT{_p.upper()}Zr", _v, feature=_feature)
+    for _name in ("vfmadd", "vfmaddsub"):
+        _rounded(
+            f"{_family}.{_name}.{_p}.512",
+            f"{_name.upper()}213{_p.upper()}Zr",
+            _v,
+            _v,
+            _v,
+            feature=_feature,
+        )
+for _from, _p, _lanes, _feature in (
+    ("d", "ps", 16, _AVX512F),
+    ("q", "ps", 8, _AVX512DQ),
+    ("q", "pd", 8, _AVX512DQ),
+    ("w", "ph", 32, _FP16),
+    ("d", "ph", 16, _FP16),
+    ("q", "ph", 8, _FP16),
+):
+    _integer = _ELEMENTS[_from]
+    _integers = VectorType(_integer, _lanes)
+    _converted = VectorType(_FLOATS[_p], _lanes)
+    _source_name = {"w": "W", "d": "DQ", "q": "QQ"}[_from]
+    _float_name = {"ps": "f32", "pd": "f64", "ph": "f16"}[_p]
+    for _kind, _u in (("sitofp", ""), ("uitofp", "U")):
+        _add(
+            f"avx512.{_kind}.round.v{_lanes}{_float_name}.v{_lanes}i{_integer.bits}",
+            SimdKind.ROUNDED,
+            getattr(ins, f"I_VCVT{_u}{_source_name}2{_p.upper()}Zrr"),
+            512,
+            _feature,
+            _converted,
+            _integers,
+            _I32,
+        )
 
 
 def _evex_forms(
