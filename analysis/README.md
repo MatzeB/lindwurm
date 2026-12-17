@@ -153,9 +153,11 @@ entry edges; when a top-level SCC or one of its descendants has non-header
 entries, that entire top-level SCC uses a local solve of `(I - P.T) f = input`.
 Dense Gaussian elimination with partial pivoting preserves the actual incoming
 distribution among entry nodes. It is restricted to these irreducible regions;
-the ordinary path uses DAG propagation. Loop-scope construction/inspection costs
-up to `O(depth * (V + E))`; the solve on `n` nodes uses `O(n^3)` time and
-`O(n^2)` space.
+the ordinary path uses DAG propagation. A shared block order gives each loop
+an interval. Entry and exit tests fold the extremal adjacent positions of
+each direct member into its parent, in `O(V + E)` total time. Propagation
+through a collapsed layer finds the destination member by its interval.
+The solve on `n` nodes uses `O(n^3)` time and `O(n^2)` space.
 
 A top-level SCC of more than `EXACT_IRREDUCIBLE_LIMIT` (2,000) blocks is
 approximated instead, as LLVM's BlockFrequencyInfo does since upstream

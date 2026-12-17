@@ -10,12 +10,19 @@ limitations.
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections import deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from math import fsum, inf, isfinite
 
-from graph.loops import Loop, LoopInfo
+from graph.loops import (
+    Loop,
+    LoopInfo,
+    LoopRegion,
+    loop_regions,
+    loops_with_boundary_edges,
+)
 
 DEFAULT_MAX_FREQUENCY = 1_000_000.0
 
@@ -137,37 +144,16 @@ class _LoopSummary[NodeT]:
     exits: dict[NodeT, float]
 
 
-def _loop_scopes[NodeT](
-    root: Loop[NodeT],
-) -> tuple[list[Loop[NodeT]], dict[Loop[NodeT], set[NodeT]]]:
-    loops = []
-    worklist = [root]
-    while worklist:
-        loop = worklist.pop()
-        loops.append(loop)
-        worklist.extend(member for member in loop.members if isinstance(member, Loop))
-    scopes: dict[Loop[NodeT], set[NodeT]] = {}
-    for loop in reversed(loops):
-        scope: set[NodeT] = set()
-        for member in loop.members:
-            if isinstance(member, Loop):
-                scope.update(scopes[member])
-            else:
-                scope.add(member)
-        scopes[loop] = scope
-    return loops, scopes
-
-
-def _owners[NodeT](
-    loop: Loop[NodeT], scopes: dict[Loop[NodeT], set[NodeT]]
-) -> dict[NodeT, NodeT | Loop[NodeT]]:
-    result: dict[NodeT, NodeT | Loop[NodeT]] = {}
-    for member in loop.members:
-        if isinstance(member, Loop):
-            result.update((node, member) for node in scopes[member])
-        else:
-            result[member] = member
-    return result
+def _member_starts[NodeT](
+    members: list[NodeT | Loop[NodeT]],
+    regions: dict[Loop[NodeT], LoopRegion[NodeT]],
+    scope: LoopRegion[NodeT],
+) -> list[int]:
+    """Start of each direct member or packaged loop in scope order."""
+    return [
+        regions[member].start if isinstance(member, Loop) else scope.positions[member]
+        for member in members
+    ]
 
 
 def _topological_order[NodeT](
@@ -192,13 +178,14 @@ def _topological_order[NodeT](
 
 def _summarize[NodeT](
     loop: Loop[NodeT],
-    scopes: dict[Loop[NodeT], set[NodeT]],
+    regions: dict[Loop[NodeT], LoopRegion[NodeT]],
     summaries: dict[Loop[NodeT], _LoopSummary[NodeT]],
     branches: BranchProbabilityInfo[NodeT],
 ) -> _LoopSummary[NodeT]:
     header = loop.members[0]
     assert not isinstance(header, Loop)
-    owners = _owners(loop, scopes)
+    scope = regions[loop]
+    starts = _member_starts(loop.members, regions, scope)
     edges: dict[NodeT | Loop[NodeT], dict[NodeT | Loop[NodeT], float]] = {
         member: {} for member in loop.members
     }
@@ -215,8 +202,10 @@ def _summarize[NodeT](
         for target, probability in distribution:
             if target == header:
                 continue  # Collect repeated iterations through the scale below.
-            if target in owners:
-                destination = owners[target]
+            if target in scope:
+                destination = loop.members[
+                    bisect_right(starts, scope.positions[target]) - 1
+                ]
                 edges[member][destination] = (
                     edges[member].get(destination, 0.0) + probability
                 )
@@ -353,7 +342,7 @@ def _pinned_shares(
 
 def _summarize_entered[NodeT](
     loop: Loop[NodeT],
-    scopes: dict[Loop[NodeT], set[NodeT]],
+    regions: dict[Loop[NodeT], LoopRegion[NodeT]],
     summaries: dict[Loop[NodeT], _LoopSummary[NodeT]],
     branches: BranchProbabilityInfo[NodeT],
     entered: set[Loop[NodeT]],
@@ -368,17 +357,12 @@ def _summarize_entered[NodeT](
     members = _flattened(loop, entered)
     for member in members:
         if isinstance(member, Loop) and member not in summaries:
-            _summarize_entered(member, scopes, summaries, branches, entered)
+            _summarize_entered(member, regions, summaries, branches, entered)
     if loop not in entered:
-        summaries[loop] = _summarize(loop, scopes, summaries, branches)
+        summaries[loop] = _summarize(loop, regions, summaries, branches)
         return
-    owners: dict[NodeT, NodeT | Loop[NodeT]] = {}
-    for member in members:
-        if isinstance(member, Loop):
-            owners.update((node, member) for node in scopes[member])
-        else:
-            owners[member] = member
-    index = {member: position for position, member in enumerate(members)}
+    scope = regions[loop]
+    starts = _member_starts(members, regions, scope)
     internal: list[tuple[int, int, float]] = []
     exits: list[tuple[int, NodeT, float]] = []
     for position, member in enumerate(members):
@@ -390,8 +374,9 @@ def _summarize_entered[NodeT](
             )
         )
         for target, probability in distribution:
-            if target in owners:
-                internal.append((position, index[owners[target]], probability))
+            if target in scope:
+                destination = bisect_right(starts, scope.positions[target]) - 1
+                internal.append((position, destination, probability))
             else:
                 exits.append((position, target, probability))
     weights = [
@@ -426,7 +411,7 @@ def _summarize_entered[NodeT](
     if escape <= 0:
         raise ArithmeticError("loop exit probability underflowed")
     summaries[loop] = _LoopSummary(
-        {member: shares[position] / escape for member, position in index.items()},
+        {member: share / escape for member, share in zip(members, shares, strict=True)},
         {target: mass / escape for target, mass in exit_mass.items()},
     )
 
@@ -444,7 +429,7 @@ def compute_block_frequencies[NodeT](
     entry = root.members[0]
     assert not isinstance(entry, Loop)
     assert branches.successors.keys() == loop_info.node2loop.keys()
-    loops, scopes = _loop_scopes(root)
+    regions = loop_regions(root)
     predecessors: dict[NodeT, list[NodeT]] = {node: [] for node in branches.successors}
     for node, targets in branches.successors.items():
         for target in targets:
@@ -452,29 +437,29 @@ def compute_block_frequencies[NodeT](
 
     reducible: dict[Loop[NodeT], bool] = {}
     summaries: dict[Loop[NodeT], _LoopSummary[NodeT]] = {}
-    closed: set[Loop[NodeT]] = set()
-    # Loops entered at a member other than their header.
-    entered: set[Loop[NodeT]] = set()
-    for loop in reversed(loops[1:]):
-        scope = scopes[loop]
-        if not all(
-            node == loop.members[0] or all(pred in scope for pred in predecessors[node])
-            for node in scope
-        ):
-            entered.add(loop)
+    open_loops = set(
+        loops_with_boundary_edges(regions, branches.successors.__getitem__)
+    )
+    entered = set(
+        loops_with_boundary_edges(
+            regions, predecessors.__getitem__, exclude_header=True
+        )
+    )
+    for loop in regions:
+        if loop is root:
+            break
         reducible[loop] = loop not in entered and all(
             reducible[member] for member in loop.members if isinstance(member, Loop)
         )
-        if not any(
-            target not in scope
-            for node in scope
-            for target in branches.successors[node]
-        ):
-            closed.add(loop)
-        elif reducible[loop]:
-            summaries[loop] = _summarize(loop, scopes, summaries, branches)
+        if loop in open_loops and reducible[loop]:
+            summaries[loop] = _summarize(loop, regions, summaries, branches)
 
-    owners = _owners(root, scopes)
+    owners: dict[NodeT, NodeT | Loop[NodeT]] = {}
+    for member in root.members:
+        if isinstance(member, Loop):
+            owners.update((node, member) for node in regions[member])
+        else:
+            owners[member] = member
     edges: dict[NodeT | Loop[NodeT], dict[NodeT | Loop[NodeT], float]] = {
         member: {} for member in root.members
     }
@@ -497,14 +482,14 @@ def compute_block_frequencies[NodeT](
         nodes = component_nodes[member]
         if not isinstance(member, Loop):
             frequencies[member] = incoming[member]
-        elif member in closed:
+        elif member not in open_loops:
             visits = inf if any(incoming[node] > 0 for node in nodes) else 0.0
             frequencies.update((node, visits) for node in nodes)
         elif not reducible[member] and len(nodes) <= EXACT_IRREDUCIBLE_LIMIT:
             frequencies.update(_solve_irreducible(nodes, branches, incoming))
         else:
             if not reducible[member]:
-                _summarize_entered(member, scopes, summaries, branches, entered)
+                _summarize_entered(member, regions, summaries, branches, entered)
             worklist = [(member, fsum(incoming[node] for node in nodes))]
             while worklist:
                 loop, count = worklist.pop()
