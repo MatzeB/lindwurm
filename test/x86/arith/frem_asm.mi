@@ -83,9 +83,9 @@ func @frem_v2f64 {
 // 	callq	fmod@PLT
 // 	movsd	%xmm0, (%rbx)
 // 	movups	(%rsp), %xmm0
-// 	psrldq	$8, %xmm0
+// 	unpckhpd	%xmm0, %xmm0
 // 	movups	16(%rsp), %xmm1
-// 	psrldq	$8, %xmm1
+// 	unpckhpd	%xmm1, %xmm1
 // 	callq	fmod@PLT
 // 	movsd	%xmm0, 8(%rbx)
 // 	addq	$32, %rsp
@@ -123,9 +123,9 @@ func @frem_v4f32 {
 // 	callq	fmodf@PLT
 // 	movss	%xmm0, 4(%rbx)
 // 	movups	(%rsp), %xmm0
-// 	psrldq	$8, %xmm0
+// 	unpckhpd	%xmm0, %xmm0
 // 	movups	16(%rsp), %xmm1
-// 	psrldq	$8, %xmm1
+// 	unpckhpd	%xmm1, %xmm1
 // 	callq	fmodf@PLT
 // 	movss	%xmm0, 8(%rbx)
 // 	movups	(%rsp), %xmm0

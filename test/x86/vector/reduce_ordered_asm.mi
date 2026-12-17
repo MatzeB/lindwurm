@@ -49,7 +49,7 @@ func @product2 {
 // 	.cfi_startproc
 // 	movups	(%rdi), %xmm0
 // 	movaps	%xmm0, %xmm1
-// 	psrldq	$8, %xmm1
+// 	unpckhpd	%xmm0, %xmm1
 // 	mulsd	%xmm1, %xmm0
 // 	retq
 // 	.cfi_endproc

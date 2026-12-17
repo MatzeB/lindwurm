@@ -1770,7 +1770,7 @@ func @extract_v4f64 {
 //     %11:state, %12:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
 //     %13:x.vr256 = x.VMULPDYrr %12:x.vr256, %12:x.vr256
 //     %14:x.vr128 = x.VEXTRACTI128rri [1] %13:x.vr256
-//     %15:x.vr128 = x.VPSRLDQri [8] %14:x.vr128
+//     %15:x.vr128 = x.VUNPCKHPDrr %14:x.vr128, %14:x.vr128
 //     %16:x.vr128 = x.VEXTRACTI128rri [0] %13:x.vr256
 //     %17:x.vr128 = x.VADDSDrr %15:x.vr128, %16:x.vr128
 //     %18:state = x.VMOVSDmr [(#2)] %11:state, %17:x.vr128, %3:x.gr64

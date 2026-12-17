@@ -68,7 +68,7 @@ func @mixed {
 // 	vaddsd	%xmm1, %xmm0, %xmm0
 // 	vcvtsi2sd	%esi, %xmm15, %xmm1
 // 	vaddsd	%xmm1, %xmm0, %xmm0
-// 	vpsrldq	$8, %xmm2, %xmm2
+// 	vunpckhpd	%xmm2, %xmm2, %xmm2
 // 	vcvtss2sd	%xmm2, %xmm2, %xmm2
 // 	vaddsd	%xmm2, %xmm0, %xmm0
 // 	vzeroupper

@@ -493,7 +493,7 @@ func @signed4 {
 //     %19:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %18:x.eflags
 //     %20:x.gr64<sub_32bit> = x.MOVZX32rr8 %19:x.gr64<sub_8bit>
 //     %21:x.gr64<sub_32bit>, %22:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %20:x.gr64<sub_32bit>
-//     %23:x.vr128 = x.PSRLDQri [8] %11:x.vr128
+//     %23:x.vr128 = x.UNPCKHPDrr %11:x.vr128, %11:x.vr128
 //     %24:x.gr64<sub_32bit> = x.MOVPDI2DIrr %23:x.vr128
 //     %25:x.eflags = x.CMP32ri [1266679808] %24:x.gr64<sub_32bit>
 //     %26:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %25:x.eflags
@@ -573,7 +573,7 @@ func @unsigned4 {
 //     %28:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %27:x.eflags
 //     %29:x.gr64<sub_32bit> = x.MOVZX32rr8 %28:x.gr64<sub_8bit>
 //     %30:x.gr64<sub_32bit>, %31:x.eflags = x.AND32rr %24:x.gr64<sub_32bit>, %29:x.gr64<sub_32bit>
-//     %32:x.vr128 = x.PSRLDQri [8] %20:x.vr128
+//     %32:x.vr128 = x.UNPCKHPDrr %20:x.vr128, %20:x.vr128
 //     %33:x.gr64<sub_32bit> = x.MOVPDI2DIrr %32:x.vr128
 //     %34:x.eflags = x.CMP32ri [1325400065] %33:x.gr64<sub_32bit>
 //     %35:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %34:x.eflags
@@ -642,7 +642,7 @@ func @nneg4 {
 //     %19:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %18:x.eflags
 //     %20:x.gr64<sub_32bit> = x.MOVZX32rr8 %19:x.gr64<sub_8bit>
 //     %21:x.gr64<sub_32bit>, %22:x.eflags = x.AND32rr %15:x.gr64<sub_32bit>, %20:x.gr64<sub_32bit>
-//     %23:x.vr128 = x.PSRLDQri [8] %11:x.vr128
+//     %23:x.vr128 = x.UNPCKHPDrr %11:x.vr128, %11:x.vr128
 //     %24:x.gr64<sub_32bit> = x.MOVPDI2DIrr %23:x.vr128
 //     %25:x.eflags = x.CMP32ri [1266679808] %24:x.gr64<sub_32bit>
 //     %26:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %25:x.eflags
@@ -1043,7 +1043,7 @@ func @unsigned_double2 {
 //     %20:x.eflags = x.CMP64rr %18:x.gr64, %19:x.gr64
 //     %21:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %20:x.eflags
 //     %22:x.gr64<sub_32bit> = x.MOVZX32rr8 %21:x.gr64<sub_8bit>
-//     %23:x.vr128 = x.PSRLDQri [8] %17:x.vr128
+//     %23:x.vr128 = x.UNPCKHPDrr %17:x.vr128, %17:x.vr128
 //     %24:x.gr64 = x.MOVPQIto64rr %23:x.vr128
 //     %25:x.gr64 = x.MOV64ri [4746794007248502784]
 //     %26:x.eflags = x.CMP64rr %24:x.gr64, %25:x.gr64
@@ -1194,7 +1194,7 @@ func @extend2 {
 //     %14:x.eflags = x.CMP64rr %12:x.gr64, %13:x.gr64
 //     %15:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %14:x.eflags
 //     %16:x.gr64<sub_32bit> = x.MOVZX32rr8 %15:x.gr64<sub_8bit>
-//     %17:x.vr128 = x.PSRLDQri [8] %11:x.vr128
+//     %17:x.vr128 = x.UNPCKHPDrr %11:x.vr128, %11:x.vr128
 //     %18:x.gr64 = x.MOVPQIto64rr %17:x.vr128
 //     %19:x.gr64 = x.MOV64ri [3936146074321813504]
 //     %20:x.eflags = x.CMP64rr %18:x.gr64, %19:x.gr64
@@ -1405,7 +1405,7 @@ func @unsigned_low {
 //     %28:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %27:x.eflags
 //     %29:x.gr64<sub_32bit> = x.MOVZX32rr8 %28:x.gr64<sub_8bit>
 //     %30:x.gr64<sub_32bit>, %31:x.eflags = x.AND32rr %24:x.gr64<sub_32bit>, %29:x.gr64<sub_32bit>
-//     %32:x.vr128 = x.PSRLDQri [8] %20:x.vr128
+//     %32:x.vr128 = x.UNPCKHPDrr %20:x.vr128, %20:x.vr128
 //     %33:x.gr64<sub_32bit> = x.MOVPDI2DIrr %32:x.vr128
 //     %34:x.eflags = x.CMP32ri [1199570944] %33:x.gr64<sub_32bit>
 //     %35:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %34:x.eflags

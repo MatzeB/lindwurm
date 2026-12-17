@@ -1811,12 +1811,12 @@ func @fpext_v8float_double {
 //     %15:state = g.state_join %11:state, %13:state
 //     %16:x.vr128 = x.CVTPS2PDrr %12:x.vr128
 //     %17:state = x.MOVUPSmr [(#2)] %15:state, %16:x.vr128, %3:x.gr64
-//     %18:x.vr128 = x.PSRLDQri [8] %12:x.vr128
+//     %18:x.vr128 = x.UNPCKHPDrr %12:x.vr128, %12:x.vr128
 //     %19:x.vr128 = x.CVTPS2PDrr %18:x.vr128
 //     %20:state = x.MOVUPSmr [16(#2)] %17:state, %19:x.vr128, %3:x.gr64
 //     %21:x.vr128 = x.CVTPS2PDrr %14:x.vr128
 //     %22:state = x.MOVUPSmr [32(#2)] %20:state, %21:x.vr128, %3:x.gr64
-//     %23:x.vr128 = x.PSRLDQri [8] %14:x.vr128
+//     %23:x.vr128 = x.UNPCKHPDrr %14:x.vr128, %14:x.vr128
 //     %24:x.vr128 = x.CVTPS2PDrr %23:x.vr128
 //     %25:state = x.MOVUPSmr [48(#2)] %22:state, %24:x.vr128, %3:x.gr64
 //     x.RET64

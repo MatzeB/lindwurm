@@ -54,7 +54,7 @@ func @sum {
 // 	movsd	.Lconst.sum.f64.4000000000000000(%rip), %xmm1
 // 	callq	pair@PLT
 // 	movaps	%xmm0, %xmm1
-// 	psrldq	$8, %xmm1
+// 	unpckhpd	%xmm0, %xmm1
 // 	addsd	%xmm1, %xmm0
 // 	popq	%rax
 // 	.cfi_def_cfa_offset 8
@@ -107,7 +107,7 @@ func @takes {
 // ```output
 // takes:
 // 	.cfi_startproc
-// 	psrldq	$8, %xmm0
+// 	unpckhpd	%xmm0, %xmm0
 // 	retq
 // 	.cfi_endproc
 // ```

@@ -163,7 +163,7 @@ func @f32_shared {
 // ```output
 // f32_shared:
 // 	.cfi_startproc
-// 	vpsrldq	$8, %xmm0, %xmm0
+// 	vunpckhpd	%xmm0, %xmm0, %xmm0
 // 	vmovss	%xmm0, (%rdi)
 // 	vaddss	.Lconst.f32_shared.f32.3f800000(%rip), %xmm0, %xmm0
 // 	retq

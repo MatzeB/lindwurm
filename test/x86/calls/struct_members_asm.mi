@@ -425,7 +425,7 @@ func @on_stack {
 // on_stack:
 // 	.cfi_startproc
 // 	movups	8(%rsp), %xmm0
-// 	psrldq	$8, %xmm0
+// 	unpckhpd	%xmm0, %xmm0
 // 	movups	24(%rsp), %xmm1
 // 	subsd	%xmm1, %xmm0
 // 	retq

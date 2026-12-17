@@ -557,8 +557,8 @@ func @maxnum_half_8 {
 // 	vcmpss	$3, %xmm4, %xmm4, %xmm4
 // 	vblendvps	%xmm4, %xmm3, %xmm5, %xmm5
 // 	vinsertps	$16, %xmm5, %xmm2, %xmm2
-// 	vpsrldq	$8, %xmm0, %xmm3
-// 	vpsrldq	$8, %xmm1, %xmm4
+// 	vunpckhpd	%xmm0, %xmm0, %xmm3
+// 	vunpckhpd	%xmm1, %xmm1, %xmm4
 // 	vmaxss	%xmm4, %xmm3, %xmm5
 // 	vcmpss	$3, %xmm4, %xmm4, %xmm4
 // 	vblendvps	%xmm4, %xmm3, %xmm5, %xmm5
@@ -580,8 +580,8 @@ func @maxnum_half_8 {
 // 	vcmpss	$3, %xmm5, %xmm5, %xmm5
 // 	vblendvps	%xmm5, %xmm4, %xmm6, %xmm6
 // 	vinsertps	$16, %xmm6, %xmm3, %xmm3
-// 	vpsrldq	$8, %xmm0, %xmm4
-// 	vpsrldq	$8, %xmm1, %xmm5
+// 	vunpckhpd	%xmm0, %xmm0, %xmm4
+// 	vunpckhpd	%xmm1, %xmm1, %xmm5
 // 	vmaxss	%xmm5, %xmm4, %xmm6
 // 	vcmpss	$3, %xmm5, %xmm5, %xmm5
 // 	vblendvps	%xmm5, %xmm4, %xmm6, %xmm6
@@ -1199,7 +1199,7 @@ func @sqrt_bfloat_8 {
 // 	cmpl	$2139095040, %eax
 // 	cmoval	%ecx, %edx
 // 	vpinsrw	$1, %edx, %xmm0, %xmm0
-// 	vpsrldq	$8, %xmm1, %xmm2
+// 	vunpckhpd	%xmm1, %xmm1, %xmm2
 // 	vmovd	%xmm2, %eax
 // 	movl	%eax, %ecx
 // 	shrl	$16, %ecx
@@ -1255,7 +1255,7 @@ func @sqrt_bfloat_8 {
 // 	cmpl	$2139095040, %eax
 // 	cmoval	%ecx, %edx
 // 	vpinsrw	$5, %edx, %xmm0, %xmm0
-// 	vpsrldq	$8, %xmm1, %xmm2
+// 	vunpckhpd	%xmm1, %xmm1, %xmm2
 // 	vmovd	%xmm2, %eax
 // 	movl	%eax, %ecx
 // 	shrl	$16, %ecx
@@ -1615,7 +1615,7 @@ func @fmuladd_bfloat_8 {
 // 	shll	$16, %edx
 // 	vmovd	%edx, %xmm1
 // 	vinsertps	$16, %xmm1, %xmm0, %xmm0
-// 	vpsrldq	$8, %xmm3, %xmm1
+// 	vunpckhpd	%xmm3, %xmm3, %xmm1
 // 	vmovd	%xmm1, %eax
 // 	movl	%eax, %ecx
 // 	shrl	$16, %ecx
@@ -1678,7 +1678,7 @@ func @fmuladd_bfloat_8 {
 // 	shll	$16, %edx
 // 	vmovd	%edx, %xmm4
 // 	vinsertps	$16, %xmm4, %xmm3, %xmm3
-// 	vpsrldq	$8, %xmm1, %xmm4
+// 	vunpckhpd	%xmm1, %xmm1, %xmm4
 // 	vmovd	%xmm4, %eax
 // 	movl	%eax, %ecx
 // 	shrl	$16, %ecx
@@ -1770,7 +1770,7 @@ func @fmuladd_bfloat_8 {
 // 	cmpl	$2139095040, %eax
 // 	cmoval	%ecx, %edx
 // 	vpinsrw	$1, %edx, %xmm1, %xmm1
-// 	vpsrldq	$8, %xmm0, %xmm2
+// 	vunpckhpd	%xmm0, %xmm0, %xmm2
 // 	vmovd	%xmm2, %eax
 // 	movl	%eax, %ecx
 // 	shrl	$16, %ecx
@@ -1826,7 +1826,7 @@ func @fmuladd_bfloat_8 {
 // 	cmpl	$2139095040, %eax
 // 	cmoval	%ecx, %edx
 // 	vpinsrw	$5, %edx, %xmm1, %xmm1
-// 	vpsrldq	$8, %xmm0, %xmm2
+// 	vunpckhpd	%xmm0, %xmm0, %xmm2
 // 	vmovd	%xmm2, %eax
 // 	movl	%eax, %ecx
 // 	shrl	$16, %ecx
@@ -1926,7 +1926,7 @@ func @uitofp_bfloat_8_i16 {
 // 	cmpl	$2139095040, %eax
 // 	cmoval	%ecx, %edx
 // 	vpinsrw	$1, %edx, %xmm1, %xmm1
-// 	vpsrldq	$8, %xmm0, %xmm2
+// 	vunpckhpd	%xmm0, %xmm0, %xmm2
 // 	vmovd	%xmm2, %eax
 // 	movl	%eax, %ecx
 // 	shrl	$16, %ecx
@@ -1982,7 +1982,7 @@ func @uitofp_bfloat_8_i16 {
 // 	cmpl	$2139095040, %eax
 // 	cmoval	%ecx, %edx
 // 	vpinsrw	$5, %edx, %xmm1, %xmm1
-// 	vpsrldq	$8, %xmm0, %xmm2
+// 	vunpckhpd	%xmm0, %xmm0, %xmm2
 // 	vmovd	%xmm2, %eax
 // 	movl	%eax, %ecx
 // 	shrl	$16, %ecx
@@ -2119,7 +2119,7 @@ func @fma_half_8 {
 // 	callq	__truncdfhf2@PLT
 // 	vmovups	(%rsp), %ymm1
 // 	vmovups	%xmm0, 64(%rsp)
-// 	vpsrldq	$8, %xmm1, %xmm0
+// 	vunpckhpd	%xmm1, %xmm1, %xmm0
 // 	vzeroupper
 // 	callq	__truncdfhf2@PLT
 // 	vmovd	%xmm0, %eax
@@ -2137,7 +2137,7 @@ func @fma_half_8 {
 // 	vpinsrw	$2, %eax, %xmm0, %xmm0
 // 	vmovups	64(%rsp), %xmm1
 // 	vmovups	%xmm0, (%rsp)
-// 	vpsrldq	$8, %xmm1, %xmm0
+// 	vunpckhpd	%xmm1, %xmm1, %xmm0
 // 	callq	__truncdfhf2@PLT
 // 	vmovd	%xmm0, %eax
 // 	vmovups	(%rsp), %xmm0
@@ -2152,7 +2152,7 @@ func @fma_half_8 {
 // 	vpinsrw	$4, %eax, %xmm0, %xmm0
 // 	vmovups	32(%rsp), %ymm1
 // 	vmovups	%xmm0, (%rsp)
-// 	vpsrldq	$8, %xmm1, %xmm0
+// 	vunpckhpd	%xmm1, %xmm1, %xmm0
 // 	vzeroupper
 // 	callq	__truncdfhf2@PLT
 // 	vmovd	%xmm0, %eax
@@ -2170,7 +2170,7 @@ func @fma_half_8 {
 // 	vpinsrw	$6, %eax, %xmm0, %xmm0
 // 	vmovups	(%rsp), %xmm1
 // 	vmovups	%xmm0, 32(%rsp)
-// 	vpsrldq	$8, %xmm1, %xmm0
+// 	vunpckhpd	%xmm1, %xmm1, %xmm0
 // 	callq	__truncdfhf2@PLT
 // 	vmovd	%xmm0, %eax
 // 	vmovups	32(%rsp), %xmm0

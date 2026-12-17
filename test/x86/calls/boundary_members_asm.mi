@@ -64,7 +64,7 @@ func @odd_pieces {
 // 	shrl	$16, %esi
 // 	movb	%sil, 38(%rdi)
 // 	movsd	%xmm1, 48(%rdi)
-// 	psrldq	$8, %xmm1
+// 	unpckhpd	%xmm1, %xmm1
 // 	movss	%xmm1, 56(%rdi)
 // 	movq	%rdi, %rax
 // 	retq

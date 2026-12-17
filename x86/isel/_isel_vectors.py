@@ -454,7 +454,9 @@ def _extract_lane(
     value = (
         _bits(ctx, 0)
         if index is None
-        else _shift(ctx, block, source, index * width // 8)
+        else _shift_down(
+            ctx, block, source, index * width // 8, floating=floating
+        )
     )
     if floating:
         return value if g.is_selected(value, ctx.function) else Forward(value)
@@ -1210,7 +1212,13 @@ def _shuffle(ctx: X86ISel, instruction: Operation) -> Value | Forward:
             first + len(mask) <= typ.num_elements
             or (first == 0 and defined[-1][0] < typ.num_elements)
         ):
-            moved = _shift(ctx, block, source, first * width // 8)
+            moved = _shift_down(
+                ctx,
+                block,
+                source,
+                first * width // 8,
+                floating=typ.element_type in (typ_float, typ_double),
+            )
             return moved if g.is_selected(moved, ctx.function) else Forward(moved)
     half = len(mask) // 2
     if (
@@ -1536,6 +1544,17 @@ def _part(ctx: X86ISel, block: Block, value: Value, bits: int, part: int) -> Val
     if bits == 256:
         return _extract_half(ctx, block, value, part != 0)
     return value
+
+
+def _shift_down(
+    ctx: X86ISel, block: Block, value: Value, count: int, *, floating: bool
+) -> Value:
+    """`value` moved down by `count` bytes, with unspecified bits above.
+    Floating-point readers get the upper half from `unpckhpd`, in their own
+    domain and a byte shorter than the shift."""
+    if floating and count == 8:
+        return _binary(ctx, block, ins.I_UNPCKHPDrr, value, value)
+    return _shift(ctx, block, value, count)
 
 
 def _quarter(ctx: X86ISel, block: Block, value: Value, offset: int) -> Value:
