@@ -18,6 +18,7 @@ use crate::x86::extension_analysis::property;
 use crate::x86::operands::PropValue;
 use crate::x86::registers::RegisterUnits;
 use std::cell::RefCell;
+use std::rc::Rc;
 
 pub type Policy<'a> = &'a dyn Fn(&Context, OperationId, OperationId) -> bool;
 /// Make the first operation of a pair read the result of `mover`, an instruction between the pair,
@@ -192,11 +193,18 @@ impl Bits {
     }
 }
 
+/// One operation prepended to an already scheduled suffix.
+#[derive(Debug)]
+struct Order {
+    operation: usize,
+    rest: Option<Rc<Order>>,
+}
+
 #[derive(Clone, Debug)]
 struct State {
     remaining: Bits,
     live: Bits,
-    reverse_order: Vec<usize>,
+    order: Option<Rc<Order>>,
     peaks: Vec<i64>,
     excess_area: i64,
     copies: i64,
@@ -210,6 +218,13 @@ struct State {
     /// defined, while the old value's last read is still to come above; empty once decided.
     carried_watch: Vec<Bits>,
     carried_copies: i64,
+}
+
+impl State {
+    fn order(&self) -> impl Iterator<Item = usize> + '_ {
+        std::iter::successors(self.order.as_deref(), |node| node.rest.as_deref())
+            .map(|node| node.operation)
+    }
 }
 
 /// A value of the block that an edge passes back as the next value of an argument the block
@@ -373,11 +388,10 @@ impl BlockProblem {
         Some(State {
             remaining: state.remaining.without(index),
             live: live.clone(),
-            reverse_order: {
-                let mut order = state.reverse_order.clone();
-                order.push(index);
-                order
-            },
+            order: Some(Rc::new(Order {
+                operation: index,
+                rest: state.order.clone(),
+            })),
             peaks: state
                 .peaks
                 .iter()
@@ -724,7 +738,7 @@ fn build_problem(
     let initial = State {
         remaining: Bits::full(problem.operations.len()),
         live: live.clone(),
-        reverse_order: Vec::new(),
+        order: None,
         peaks: problem
             .bank_values
             .iter()
@@ -967,15 +981,15 @@ fn hoist_above_calls(
     options: &Options,
     statistics: &mut Statistics,
 ) -> State {
-    let natural: Vec<usize> = state.reverse_order.iter().rev().copied().collect();
-    let calls: Vec<usize> = natural
+    if problem.clobbered_banks.iter().all(|&banks| banks == 0) {
+        return state;
+    }
+    let natural: Vec<_> = state.order().collect();
+    let calls: Vec<_> = natural
         .iter()
         .copied()
         .filter(|&i| problem.clobbered_banks[i] != 0)
         .collect();
-    if calls.is_empty() {
-        return state;
-    }
     let mut predecessors = vec![Bits::default(); problem.operations.len()];
     for (index, successors) in problem.successors.iter().enumerate() {
         for successor in successors.members() {
@@ -1310,7 +1324,7 @@ pub fn schedule_pressure(
         }
         best = retry_pressure(cx, &problem, &initial, best, options, &mut statistics);
         best = hoist_above_calls(cx, &problem, &initial, best, options, &mut statistics);
-        if best.reverse_order == baseline.reverse_order {
+        if best.order().eq(0..size) {
             continue;
         }
         let mut order: Vec<OperationId> = cx
@@ -1320,12 +1334,7 @@ pub fn schedule_pressure(
             .copied()
             .filter(|&o| cx.has_trait(o, &Trait::Unscheduled))
             .collect();
-        order.extend(
-            best.reverse_order
-                .iter()
-                .rev()
-                .map(|&i| problem.operations[i]),
-        );
+        order.extend(best.order().map(|i| problem.operations[i]));
         cx.reorder_operations(block, order);
         statistics.blocks_changed += 1;
     }
