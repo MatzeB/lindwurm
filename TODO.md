@@ -12,18 +12,30 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With debug verification on, all 100 files of each of seeds 7090, 7091 and 7092 match exactly at the pin
-(299 distinct files from the local corpus of 14,476). With `--extra-args="--relocation-model=static"`,
-all 50 files of seed 7093 also match. All 1000 files of seed 7048 matched at `caf1b9e9`.
+With debug verification on, all 100 files of each of seeds 7094, 7095 and 7096 match exactly at the pin
+(298 distinct files from the local corpus of 14,476). With `--extra-args="--relocation-model=static"`,
+all 50 files of seed 7097 also match. All 1000 files of seed 7048 matched at `caf1b9e9`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
 the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Compared with `d904365c2`, assembly changed for 132 files on Haswell tuned for znver4 and
+Assembly, diagnostics and exit status match `3259d409f` on every file in all three runs.
+For the vector pins compared with `d904365c2`, assembly changed for 132 files on Haswell tuned for znver4 and
 134 files each with default and static relocation. All 400 changed outputs match Python exactly.
-Diagnostics and exit status are unchanged in all three runs.
+
+The three loop pins changed no assembly in the generated reader either. Release results
+from `3259d409f` to `4410b1d52` on the Haswell thrift reader, with the SHA-256 prefix of each output:
+
+| Fields | Instructions (billions) | User seconds | Peak RSS (KiB) | SHA-256 |
+| ---: | ---: | ---: | ---: | --- |
+| 1,024 | 53.07 → 41.77 | 4.36 → 3.75 | 460,112 → 450,140 | `e3482709` |
+| 2,048 | 154.95 → 102.67 | 12.96 → 9.15 | 1,068,372 → 850,404 | `b4f45de1` |
+| 4,096 | 517.15 → 281.79 | 45.18 → 25.93 | 3,074,848 → 2,032,880 | `8d85bb77` |
+
+At 4,096 fields the live heap peaks at 2,278 MB in LLVM-to-MIR conversion. Loop scopes in
+branch probability estimation account for 1,609 MB in cached sets and vectors.
 
 For the vector pins, all 5,120 generated shuffles and 10,240 address-vector comparisons matched
 Python on Haswell tuned for znver4, x86-64, Haswell and znver4. All 798 shuffles run against
