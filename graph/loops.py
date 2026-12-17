@@ -4,6 +4,7 @@ Loop nesting analysis: Computes nested cyclic strongly connected regions called 
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
@@ -54,39 +55,88 @@ class LoopInfo[NodeT]:
     __hash__ = object.__hash__
 
 
-def _components[NodeT](
-    nodes: list[NodeT],
-    predecessors: dict[NodeT, tuple[NodeT, ...]],
-    successors: dict[NodeT, tuple[NodeT, ...]],
-) -> list[list[NodeT]]:
-    """Find induced SCCs with Kosaraju's algorithm, preserving nodes' order."""
-    allowed = set(nodes)
-    _, postorder = pre_and_postorder(
-        nodes, lambda node: (succ for succ in successors[node] if succ in allowed)
-    )
-    node2component: dict[NodeT, list[NodeT]] = {}
-    for node in reversed(postorder):
-        if node in node2component:
-            continue
-        component: list[NodeT] = []
-        node2component[node] = component
-        worklist = [node]
-        while worklist:
-            current = worklist.pop()
-            for pred in predecessors[current]:
-                if pred in allowed and pred not in node2component:
-                    node2component[pred] = component
-                    worklist.append(pred)
+def _tree_paths(postorder: list[int]) -> tuple[list[int], list[int]]:
+    """Parents and heavy-path heads for a DFS tree, in preorder."""
+    parents = [-1] * len(postorder)
+    stack = [0]
+    for node in range(1, len(postorder)):
+        while postorder[stack[-1]] < postorder[node]:
+            stack.pop()
+        parents[node] = stack[-1]
+        stack.append(node)
 
-    # Populate the components in the original DFS preorder. The first node of
-    # each component is its header; component order is deterministic as well.
-    components: list[list[NodeT]] = []
-    for node in nodes:
-        component = node2component[node]
-        if not component:
-            components.append(component)
-        component.append(node)
-    return components
+    largest = [-1] * len(postorder)
+    sizes = [1] * len(postorder)
+    for node in reversed(range(1, len(postorder))):
+        parent = parents[node]
+        sizes[parent] += sizes[node]
+        child = largest[parent]
+        if child < 0 or sizes[child] < sizes[node]:
+            largest[parent] = node
+    heads = list(range(len(postorder)))
+    for node in range(1, len(postorder)):
+        parent = parents[node]
+        if largest[parent] == node:
+            heads[node] = heads[parent]
+    return parents, heads
+
+
+def _common_ancestor(a: int, b: int, parents: list[int], heads: list[int]) -> int:
+    while heads[a] != heads[b]:
+        # The later head in preorder cannot be an ancestor of the earlier.
+        if heads[a] > heads[b]:
+            a = parents[heads[a]]
+        else:
+            b = parents[heads[b]]
+    return min(a, b)
+
+
+def _component(representative: list[int], node: int) -> int:
+    while (parent := representative[node]) != node:
+        representative[node] = representative[parent]
+        node = parent
+    return node
+
+
+def _loop_headers(
+    successors: list[list[int]], postorder: list[int]
+) -> tuple[list[int], list[bool]]:
+    """Find each node's enclosing header and mark the cyclic components."""
+    parents, heads = _tree_paths(postorder)
+    edges: list[list[tuple[int, int]]] = [[] for _ in successors]
+    is_header = [False] * len(successors)
+    for source, targets in enumerate(successors):
+        for dest in targets:
+            if source == dest:
+                is_header[source] = True
+            else:
+                ancestor = _common_ancestor(source, dest, parents, heads)
+                edges[ancestor].append((source, dest))
+
+    enclosing = [-1] * len(successors)
+    representative = list(range(len(successors)))
+    incoming: list[list[int]] = [[] for _ in successors]
+    for header in reversed(range(len(successors))):
+        # The DFS subtree becomes available together at its root. Edges
+        # between different child subtrees first become internal here.
+        for source, dest in edges[header]:
+            incoming[_component(representative, dest)].append(source)
+
+        # Tree edges already reach every descendant from the header. A
+        # reverse walk therefore finds exactly its SCC. Once a component
+        # joins it, all its active incoming edges are consumed here. Edges
+        # from outside this subtree will be added by a later ancestor.
+        pending = incoming[header]
+        while pending:
+            source = _component(representative, pending.pop())
+            if source == header:
+                continue
+            is_header[header] = True
+            enclosing[source] = header
+            representative[source] = header
+            pending.extend(incoming[source])
+            incoming[source].clear()
+    return enclosing, is_header
 
 
 def verify_loop_tree[NodeT](
@@ -185,30 +235,50 @@ def compute_loopinfo[NodeT](
     cycles; their nesting can depend on successor iteration order. Each loop's
     first member is its header, and other members follow DFS preorder.
 
-    Traversal and decomposition are iterative. Repeated SCC decomposition costs
-    O(D * (V + E)) time for maximum nesting depth D (at least one), rather than
-    using a more complex near-linear loop recognition algorithm.
+    A DFS subtree contains everything its root can reach after removing
+    earlier nodes. Process subtrees from the leaves up and merge the
+    components that can reach the root. Assigning edges to their nearest
+    common ancestor keeps each reverse walk from revisiting edges consumed
+    by an inner component. Heavy paths find that ancestor in O(log V) time,
+    and the component lookups compress their paths. Space is O(V + E).
     """
     assert not tuple(predecessors(entry)), "Entry must not have predecessors"
-    nodes, _ = pre_and_postorder((entry,), successors)
+    nodes, postorder = pre_and_postorder((entry,), successors)
     assert all(not isinstance(node, Loop) for node in nodes), (
         "Graph nodes cannot be Loops"
     )
-    preds = {node: tuple(predecessors(node)) for node in nodes}
-    succs = {node: tuple(successors(node)) for node in nodes}
+    number = {node: index for index, node in enumerate(nodes)}
+    targets = [[number[succ] for succ in successors(node)] for node in nodes]
+    post = [0] * len(nodes)
+    for index, node in enumerate(postorder):
+        post[number[node]] = index
     root: Loop[NodeT] = Loop(depth=0)
+    if all(
+        post[dest] < post[src] for src, edges in enumerate(targets) for dest in edges
+    ):
+        # In a DAG the DFS postorder is already a reverse topological order.
+        root.members.extend(nodes)
+        return LoopInfo(root, dict.fromkeys(nodes, root))
+
+    enclosing, is_header = _loop_headers(targets, post)
+    members: dict[int, list[int]] = defaultdict(list)
+    for node, parent in enumerate(enclosing):
+        members[parent].append(node)
+
+    # Build direct members in DFS order. Visit nested scopes from last to
+    # first, preserving the insertion order of the node-to-loop map too.
     result = LoopInfo(root=root)
-    worklist = [(root, nodes)]
+    worklist = [(root, -1)]
     while worklist:
-        parent, remaining = worklist.pop()
-        for component in _components(remaining, preds, succs):
-            header = component[0]
-            if len(component) == 1 and header not in succs[header]:
-                parent.members.append(header)
-                result.node2loop[header] = parent
-                continue
-            loop = Loop(depth=parent.depth + 1, parent=parent, members=[header])
-            parent.members.append(loop)
-            result.node2loop[header] = loop
-            worklist.append((loop, component[1:]))
+        parent, header = worklist.pop()
+        for index in members.get(header, ()):
+            node = nodes[index]
+            loop = parent
+            if is_header[index]:
+                loop = Loop(depth=parent.depth + 1, parent=parent, members=[node])
+                parent.members.append(loop)
+                worklist.append((loop, index))
+            else:
+                parent.members.append(node)
+            result.node2loop[node] = loop
     return result

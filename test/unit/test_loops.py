@@ -116,6 +116,26 @@ def test_deep_graph() -> None:
     assert all(info.node2loop[node] is loop for node in range(1, 1501))
 
 
+def test_nested_irreducible_components_follow_dfs_order() -> None:
+    # A dispatcher can enter each part of one cyclic region. Removing each
+    # successive header leaves another cyclic region inside it.
+    size = 128
+    graph = {0: tuple(range(1, size + 1))}
+    graph[1] = (2,)
+    for node in range(2, size):
+        graph[node] = (node - 1, node + 1)
+    graph[size] = (size - 1,)
+    predecessors = _predecessors(graph)
+    info = compute_loopinfo(0, predecessors.__getitem__, graph.__getitem__)
+    assert list(info.node2loop) == list(range(size + 1))
+    for node in range(1, size - 1):
+        loop = info.node2loop[node]
+        assert loop.depth == node
+        assert loop.members == [node, info.node2loop[node + 1]]
+    assert info.node2loop[size - 1].members == [size - 1, size]
+    assert info.node2loop[size] is info.node2loop[size - 1]
+
+
 @pytest.mark.parametrize(
     ("graph", "message"),
     [
