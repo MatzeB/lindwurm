@@ -768,7 +768,11 @@ fn directives(old: &Row, new: &Row) -> Vec<CfiDirective> {
 /// The rows of a laid-out function, in its block order: rows follow addresses, so each block is
 /// reconciled with the one before it. An error says the frame cannot be described (Python's
 /// ValueError).
-pub fn cfi_rows(cx: &Context, function: &MIFunction) -> Result<CfiRows, String> {
+pub fn cfi_rows(
+    cx: &Context,
+    function: &MIFunction,
+    layout: &[BlockId],
+) -> Result<CfiRows, String> {
     if !function
         .properties
         .contains(&FunctionProperty::BlocksLayouted)
@@ -785,7 +789,7 @@ pub fn cfi_rows(cx: &Context, function: &MIFunction) -> Result<CfiRows, String> 
     });
     let mut emitted = initial_row();
     let kept = crate::x86::callee_saves::saved_registers(cx, function);
-    for block in crate::mir::emitted_blocks::emitted_blocks(cx, function) {
+    for &block in layout {
         let Some(state) = at_entry.get(&block) else {
             continue;
         };
@@ -834,7 +838,8 @@ pub fn cfi_notes(cx: &Context, function: &MIFunction) -> Result<Notes, String> {
     if !has_unwind_table(function) {
         return Ok(notes);
     }
-    let rows = cfi_rows(cx, function)?;
+    let tails = crate::x86::conditional_tails::conditional_tails(cx, function, []);
+    let rows = cfi_rows(cx, function, &tails.layout)?;
     for (&block, directives) in &rows.at_top {
         for directive in directives {
             notes.add(NoteItem::Block(block), directive.assembly());

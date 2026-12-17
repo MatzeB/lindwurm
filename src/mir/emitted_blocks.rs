@@ -40,7 +40,8 @@ pub fn never_reached(cx: &Context, block: BlockId) -> bool {
         && source.outgoing().get(1) == Some(&edge)
 }
 
-fn no_code(cx: &Context, operation: OperationId) -> bool {
+/// Whether emission writes no instruction for this operation.
+pub fn emits_nothing(cx: &Context, operation: OperationId) -> bool {
     let name = cx.operation(operation).name;
     name == GenericOp::Arbitrary.id()
         || name == GenericOp::ArbitraryState.id()
@@ -53,7 +54,7 @@ fn only_jumps(cx: &Context, block: BlockId) -> bool {
         return false;
     };
     opcode_of(cx, terminator).is_some_and(|o| o.info().control_flow == ControlFlow::Jump)
-        && body.iter().all(|&operation| no_code(cx, operation))
+        && body.iter().all(|&operation| emits_nothing(cx, operation))
 }
 
 /// Where the unwinder lands for `pad`, a landing pad: the pad, or the block it jumps to if it holds
@@ -85,5 +86,5 @@ pub fn is_empty(cx: &Context, function: &MIFunction) -> bool {
     emitted_blocks(cx, function)
         .iter()
         .flat_map(|&block| cx.block(block).operations())
-        .all(|&operation| no_code(cx, operation))
+        .all(|&operation| emits_nothing(cx, operation))
 }

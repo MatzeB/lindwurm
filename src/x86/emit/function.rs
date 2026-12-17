@@ -19,9 +19,10 @@ use super::lsda::{
 use super::unwind::{CfiDirective, CfiRows, cfi_rows, has_unwind_table};
 use crate::ir::{BlockId, EdgeId, OperationId, Trait, ValueId};
 use crate::llvm_ir::{Linkage, Visibility};
-use crate::mir::emitted_blocks::{emitted_blocks, is_empty, landing_block};
+use crate::mir::emitted_blocks::{is_empty, landing_block};
 use crate::mir::generic::GenericOp;
 use crate::mir::{Context, FunctionProperty, MIFunction, Module, OperationProperties, Type};
+use crate::x86::conditional_tails::{conditional_tails, names_callee};
 use crate::x86::features::FeatureAVX;
 use crate::x86::instructions::*;
 use crate::x86::operands::{
@@ -229,6 +230,7 @@ struct Emitter<'a> {
     symbols: &'a SymbolNames,
     out: ByteString,
     block_labels: HashMap<BlockId, String>,
+    tail_jumps: HashMap<BlockId, OperationId>,
     avx: bool,
     rtlib_use_got: bool,
     function_number: usize,
@@ -594,15 +596,25 @@ fn block_targets(cx: &Context, block: BlockId) -> Vec<BlockId> {
 
 /// The blocks some branch names, which are the ones that need a label (Python
 /// `_referenced_blocks`).
-fn referenced_blocks(cx: &Context, layout: &[BlockId]) -> HashSet<BlockId> {
+fn referenced_blocks(
+    cx: &Context,
+    layout: &[BlockId],
+    tail_jumps: &HashMap<BlockId, OperationId>,
+) -> HashSet<BlockId> {
     let mut referenced = HashSet::default();
     for (index, &block) in layout.iter().enumerate() {
         let next = layout.get(index + 1).copied();
-        let targets = block_targets(cx, block);
+        let mut targets = block_targets(cx, block);
         if targets.is_empty() {
             continue;
         }
         let flow = shape_of(cx, *cx.block(block).operations().last().unwrap()).unwrap();
+        if names_callee(flow) {
+            targets.retain(|target| !tail_jumps.contains_key(target));
+            if targets.is_empty() {
+                continue;
+            }
+        }
         match flow {
             ControlFlow::Indirect => {
                 referenced.extend(targets);
@@ -819,6 +831,16 @@ impl<'a> Emitter<'a> {
             Target::Block(block) => self.block_label(block),
             Target::Bridge(index) => Ok(&self.bridges[index].1),
         }
+    }
+
+    /// A branch to a tail jump spells the callee exactly as the jump does.
+    fn jump_target(&self, target: Target) -> Res<ByteString> {
+        if let Target::Block(block) = target
+            && let Some(&jump) = self.tail_jumps.get(&block)
+        {
+            return self.call_target_op(jump, TAILJMPd64, "dst");
+        }
+        Ok(self.target_label(target)?.into())
     }
 
     fn jump_table_label(&self, number: usize) -> ByteString {
@@ -1161,7 +1183,11 @@ impl<'a> Emitter<'a> {
                             opcode.name()
                         ));
                     }
-                    self.block_label(outs[0])?.into()
+                    if names_callee(shape) {
+                        self.jump_target(Target::Block(outs[0]))?
+                    } else {
+                        self.block_label(outs[0])?.into()
+                    }
                 }
                 OperandSpec::CallTarget { .. } => self.call_target_op(operation, opcode, name)?,
                 OperandSpec::Immediate { rounding: true, .. } => {
@@ -1486,8 +1512,8 @@ impl<'a> Emitter<'a> {
         if taken == not_taken {
             // Both edges lead to the same place, for instance after forwarding.
             if !taken.is(next_block) {
-                let label = self.target_label(taken)?;
-                self.out.push_str(&format!("\tjmp\t{label}\n"));
+                let label = self.jump_target(taken)?;
+                bwrite!(&mut self.out, "\tjmp\t{}\n", label);
             }
             return Ok(());
         }
@@ -1498,14 +1524,19 @@ impl<'a> Emitter<'a> {
         }
         let hardware = ccode_asmname(condition.hardware());
         if !condition.needs_parity() {
-            let label = self.target_label(taken)?;
-            self.out.push_str(&format!("\tj{hardware}\t{label}\n"));
+            let label = self.jump_target(taken)?;
+            bwrite!(&mut self.out, "\tj{}\t{}\n", hardware, label);
         } else if condition.is_negated() {
             // Taken for an unordered pair as well: the rest or PF=1. Test the ordinary
             // comparison first so it can bypass the parity test.
-            let label = self.target_label(taken)?;
-            self.out
-                .push_str(&format!("\tj{hardware}\t{label}\n\tjp\t{label}\n"));
+            let label = self.jump_target(taken)?;
+            bwrite!(
+                &mut self.out,
+                "\tj{}\t{}\n\tjp\t{}\n",
+                hardware,
+                label,
+                label
+            );
         } else {
             // Both the ordinary comparison and PF=0 must hold. A failed comparison bypasses the
             // parity test, including for nonzero row guards. The fall-through target may have
@@ -1513,20 +1544,25 @@ impl<'a> Emitter<'a> {
             let opposite = ccode_asmname(CondCode(condition.0 ^ CondCode::NEGATED).hardware());
             let falls = not_taken.is(next_block);
             let target = if falls {
-                "1f"
+                "1f".into()
             } else {
-                self.target_label(not_taken)?
+                self.jump_target(not_taken)?
             };
-            let label = self.target_label(taken)?;
-            self.out
-                .push_str(&format!("\tj{opposite}\t{target}\n\tjnp\t{label}\n"));
+            let label = self.jump_target(taken)?;
+            bwrite!(
+                &mut self.out,
+                "\tj{}\t{}\n\tjnp\t{}\n",
+                opposite,
+                target,
+                label
+            );
             if falls {
                 self.out.push_str("1:\n");
             }
         }
         if !not_taken.is(next_block) {
-            let label = self.target_label(not_taken)?;
-            self.out.push_str(&format!("\tjmp\t{label}\n"));
+            let label = self.jump_target(not_taken)?;
+            bwrite!(&mut self.out, "\tjmp\t{}\n", label);
         }
         Ok(())
     }
@@ -1675,11 +1711,15 @@ impl<'a> Emitter<'a> {
 
     /// Map each emission start to the first block and length of its line run (Python
     /// `_line_run_entries`).
-    fn line_run_entries(&self, layout: &[BlockId]) -> HashMap<usize, (usize, usize)> {
+    fn line_run_entries(
+        &self,
+        layout: &[BlockId],
+        lengths: &HashMap<BlockId, usize>,
+    ) -> HashMap<usize, (usize, usize)> {
         let mut runs = HashMap::default();
         let mut end = 0;
         for (start, &block) in layout.iter().enumerate() {
-            let count = self.cx.block(block).properties.line_run as usize;
+            let count = lengths.get(&block).copied().unwrap_or(0);
             if start < end || count == 0 {
                 continue;
             }
@@ -2217,12 +2257,13 @@ pub fn emit_function_text(
     }
 
     let blocks = function.blocks(cx);
-    let layout = emitted_blocks(cx, function);
     let mut region_plan = if writer.fp80_stack_regions {
         fp80_plan(cx, function)?
     } else {
         RegionPlan::default()
     };
+    let tails = conditional_tails(cx, function, region_plan.drops.iter().copied());
+    let layout = tails.layout;
     // Where the stack still holds a mirror on the way out: the block pops it in front of its
     // terminator, or a block of its own does on the edges that leave the region.
     let mut bridge_edges: Vec<EdgeId> = Vec::new();
@@ -2246,7 +2287,7 @@ pub fn emit_function_text(
             bridge_edges.extend(dropping);
         }
     }
-    let mut referenced = referenced_blocks(cx, &layout);
+    let mut referenced = referenced_blocks(cx, &layout, &tails.jumps);
     referenced.extend(bridge_edges.iter().map(|&e| cx.edge(e).dest));
     let block_labels: HashMap<BlockId, String> = layout
         .iter()
@@ -2265,7 +2306,7 @@ pub fn emit_function_text(
         .filter(|&b| cx.block(b).properties.jump_table.is_some())
         .collect();
     let cfi = if unwind_table {
-        Some(cfi_rows(cx, function)?)
+        Some(cfi_rows(cx, function, &layout)?)
     } else {
         None
     };
@@ -2279,6 +2320,7 @@ pub fn emit_function_text(
         symbols: writer.symbols,
         out,
         block_labels,
+        tail_jumps: tails.jumps,
         avx: policy.features.contains(FeatureAVX),
         rtlib_use_got: policy.rtlib_use_got,
         function_number: number,
@@ -2298,7 +2340,7 @@ pub fn emit_function_text(
         labels: 0,
         inline_asm_count: 0,
     };
-    let runs = emitter.line_run_entries(&layout);
+    let runs = emitter.line_run_entries(&layout, &tails.line_runs);
     let mut index = 0;
     while index < layout.len() {
         if let Some(&(start, count)) = runs.get(&index) {

@@ -17,6 +17,7 @@ pub mod callee_saves;
 pub mod cmov_conversion;
 pub mod combine;
 pub mod compress_expand;
+pub mod conditional_tails;
 pub mod constant_broadcasts;
 pub mod debug_info;
 pub mod edge_moves;

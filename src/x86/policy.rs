@@ -48,6 +48,8 @@ pub struct X86Policy {
     pub memset_inline_max_stores: usize,
     /// Turn expensive integer-conditioned FP selects into conditional work; off for size.
     pub select_diamonds: bool,
+    /// Allow several branches to name the callee of one shared tail jump.
+    pub shared_conditional_tails: bool,
     /// Divide 32-bit values by a constant whose magic number needs 33 bits, or a shift in front,
     /// as the high half of a 64-bit `mulx` by that magic number at the top of a register, rather
     /// than `x + 1` (or `x >> k`), a 64-bit `imul` and a shift: where the high half is as quick as
@@ -633,6 +635,7 @@ impl X86Policy {
             memory_inline_max_stores: if optsize { 4 } else { 8 },
             memset_inline_max_stores: if optsize { 8 } else { 16 },
             select_diamonds: !optsize,
+            shared_conditional_tails: !optsize,
             high_multiply_division,
             split_serial_multiply: !optsize && tune_cpu == "znver5",
             compress_through_register,
