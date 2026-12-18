@@ -5,23 +5,31 @@
 The pinned revision is the submodule's (`git submodule status`); how the pin moves and what is checked is in
 [AGENTS.md](AGENTS.md).
 
-All 1,007 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
+All 1,015 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
 The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on
-1,109 test inputs. It skipped 13 inputs that Python failed to compile. With Clang's forwarded backend switches
+1,114 test inputs. It skipped 13 inputs that Python failed to compile. With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With debug verification on, all 100 files of each of seeds 7114, 7115 and 7116 match exactly at the pin
-(300 distinct files from the local corpus of 14,476). With `--extra-args="--relocation-model=static"`,
-all 50 files of seed 7117 also match. All 1000 files of seed 7048 matched at `caf1b9e9`.
+With debug verification on, all 100 files of each of seeds 7122, 7123 and 7124 match exactly at the pin
+(297 distinct files from the local corpus of 14,476). With `--extra-args="--relocation-model=static"`,
+all 50 files of seed 7125 also match. All 1000 files of seed 7048 matched at `caf1b9e9`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
 the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `6c01664e7` on every file in all three runs.
+Compared with `711423822`, assembly changed for the same 202 files in each run.
+All 606 changed outputs match Python exactly. Diagnostics and exit status stayed the same.
+
+For the floating-point contraction and reduction pin, 5,184 generated functions matched
+Python across Haswell tuned for znver4, default x86-64 and znver4. Against llc 23,
+all 172,800 strict executions matched bit for bit. Of 331,776 executions in total,
+31,170 differed with contraction or reassociation allowed. Both results were within
+the rounding bound based on the operation count and absolute terms of a long double reference.
+
 For the vector pins compared with `d904365c2`, assembly changed for 132 files on Haswell tuned for znver4 and
 134 files each with default and static relocation. All 400 changed outputs match Python exactly.
 
