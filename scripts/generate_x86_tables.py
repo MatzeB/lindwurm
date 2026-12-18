@@ -103,17 +103,43 @@ def features(data: dict[str, Record]) -> str:
     out.append("];")
     # The same three WriteRes entries as make_feature_defs._float_latencies.
     writes = ("WriteFAdd", "WriteFMul", "WriteFMA")
+
+    def units(name: str) -> list[str]:
+        resource = data[name]
+        if is_a(resource, "ProcResGroup"):
+            return [u for member in resource["Resources"] for u in units(def_name(member))]
+        return [f"{name}.{i}" for i in range(resource["NumUnits"])]
+
+    uses = {}
     cycles = {}
     for record in data.values():
         if is_a(record, "WriteRes"):
             write = def_name(record["WriteType"])
             if write in writes:
-                cycles[def_name(record["SchedModel"]), write] = record["Latency"]
+                key = def_name(record["SchedModel"]), write
+                cycles[key] = record["Latency"]
+                resources = record["ProcResources"]
+                held = record["ReleaseAtCycles"] or [1] * len(resources)
+                uses[key] = [(units(def_name(r)), n) for r, n in zip(resources, held, strict=True)]
     out.append("pub const FLOAT_LATENCIES: &[(&str, [u32; 3])] = &[")
     for cpu, record in sorted(processors.items()):
         model = def_name(record["SchedModel"])
         if all((model, write) in cycles for write in writes):
             out.append(f'    ("{cpu}", {[cycles[model, write] for write in writes]}),')
+    out.append("];")
+    out.append("pub const FLOAT_PORTS: &[(&str, crate::isel::sum_trees::Ports)] = &[")
+    for cpu, record in sorted(processors.items()):
+        model = def_name(record["SchedModel"])
+        if not all((model, write) in uses for write in writes):
+            continue
+        groups = [uses[model, write] for write in writes]
+        names = sorted({unit for group in groups for pipes, _ in group for unit in pipes})
+        bit = {name: 1 << i for i, name in enumerate(names)}
+        ports = [
+            [(sum(bit[u] for u in pipes), n) for pipes, n in group if pipes]
+            for group in groups
+        ]
+        out.append(f'    ("{cpu}", [&{ports[0]}, &{ports[1]}, &{ports[2]}]),')
     out.append("];")
     return "\n".join(out) + "\n"
 

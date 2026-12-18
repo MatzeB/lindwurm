@@ -3012,6 +3012,23 @@ pub fn lower_x86_mir(module: &mut Module, function: usize) -> Result<bool, Strin
         )?;
     fold_subtracted_constant_divisions(&mut cx);
     let mut changed = rewrite_generic_mir(&mut cx, &x86_rewrites(&policy))? | saved;
+    // Balance what remains of sums after product contraction.
+    if let Some([add, multiply, fused]) = policy.float_latencies {
+        changed |= crate::isel::sum_trees::balance_sums(
+            &mut cx,
+            crate::isel::recurrences::FloatLatencies {
+                add,
+                multiply,
+                fused,
+            },
+            policy.float_ports,
+            if policy.features.contains(super::features::FeatureVLX) {
+                32
+            } else {
+                16
+            },
+        );
+    }
     // Preserve complete word idioms before choosing their free-width parts.
     let mut cx = generic_rewrite_context(
         context,

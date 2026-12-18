@@ -58,6 +58,7 @@ pub mod shuffle_chains;
 pub mod simplify;
 pub mod state;
 pub mod store_merging;
+pub mod sum_trees;
 pub mod switch;
 pub mod tail_returns;
 pub mod truncated_lanes;

@@ -77,6 +77,8 @@ pub struct X86Policy {
     pub loop_latency_order: bool,
     /// Add, multiply and FMA cycles of the tuning CPU, omitted for size.
     pub float_latencies: Option<[u32; 3]>,
+    /// Resources occupied by a floating-point add, multiply and fused multiply-add.
+    pub float_ports: crate::isel::sum_trees::Ports,
     /// A 64-bit divide of operands not known to fit 32 bits tests at run time whether they do and
     /// divides with DIV32 then (`select/divrem.rs`), as LLVM's BypassSlowDivision does on CPUs
     /// with TuningSlowDivide64, unless the function is optimized for size.
@@ -646,6 +648,17 @@ impl X86Policy {
             compress_through_register,
             widen_through_ymm: !optsize && WIDEN_THROUGH_YMM_CPUS.contains(&tune_cpu.as_str()),
             integer_scalar_evex_loads: SLOW_SCALAR_EVEX_LOAD_CPUS.contains(&tune_cpu.as_str()),
+            float_ports: {
+                let lookup = |cpu: &str| {
+                    super::features::FLOAT_PORTS
+                        .iter()
+                        .find(|(name, _)| *name == cpu)
+                        .map(|&(_, ports)| ports)
+                };
+                lookup(&tune_cpu)
+                    .or_else(|| lookup("generic"))
+                    .expect("generic float ports")
+            },
             float_latencies: (!optsize).then(|| {
                 let lookup = |cpu: &str| {
                     super::features::FLOAT_LATENCIES

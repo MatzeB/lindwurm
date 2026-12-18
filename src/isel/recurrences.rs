@@ -11,6 +11,23 @@ pub struct FloatLatencies {
     pub fused: u32,
 }
 
+pub fn operation_latency(code: crate::ir::OpId, latencies: FloatLatencies) -> u32 {
+    if code == GenericOp::Fadd.id() || code == GenericOp::Fsub.id() {
+        latencies.add
+    } else if code == GenericOp::Fmul.id() {
+        latencies.multiply
+    } else if code == GenericOp::Fma.id() {
+        latencies.fused
+    } else if code == GenericOp::Fdiv.id() || code == GenericOp::Frem.id() {
+        13
+    } else {
+        1
+    }
+}
+
+#[derive(Debug)]
+pub struct WalkLimitError;
+
 struct Walk<'a> {
     context: &'a Context,
     loops: &'a LoopInfo<BlockId>,
@@ -49,7 +66,7 @@ impl Walk<'_> {
         Some(passed)
     }
 
-    fn visit(&mut self, value: ValueId, passed: bool) -> Result<Option<u32>, ()> {
+    fn visit(&mut self, value: ValueId, passed: bool) -> Result<Option<u32>, WalkLimitError> {
         let c = self.context;
         let v = c.value(value);
         if v.owner == ValueProducer::Operation(self.start) {
@@ -60,7 +77,7 @@ impl Walk<'_> {
             return Ok(n);
         }
         if self.longest.len() >= 400 {
-            return Err(());
+            return Err(WalkLimitError);
         }
         // Break cycles in irreducible loops.
         self.longest.insert(key, None);
@@ -81,17 +98,7 @@ impl Walk<'_> {
                     && self.in_loop(block, self.region)
                 {
                     let code = c.opcode(op);
-                    let delay = if code == GenericOp::Fadd.id() || code == GenericOp::Fsub.id() {
-                        self.latencies.add
-                    } else if code == GenericOp::Fmul.id() {
-                        self.latencies.multiply
-                    } else if code == GenericOp::Fma.id() {
-                        self.latencies.fused
-                    } else if code == GenericOp::Fdiv.id() || code == GenericOp::Frem.id() {
-                        13
-                    } else {
-                        1
-                    };
+                    let delay = operation_latency(code, self.latencies);
                     for &operand in c.operation(op).operands() {
                         if let Some(input) = c.operand(operand).value
                             && c.value(input).ty != Type::State
@@ -115,9 +122,28 @@ pub fn cycles_around_loop(
     end: ValueId,
     latencies: FloatLatencies,
 ) -> Option<u32> {
-    let region = *loops.node_to_loop.get(&context.operation(start).block?)?;
+    recurrence_cycles(context, loops, start, end, latencies)
+        .ok()
+        .flatten()
+}
+
+/// Distinguish a walk past the limit from an operand without a recurrence.
+pub fn recurrence_cycles(
+    context: &Context,
+    loops: &LoopInfo<BlockId>,
+    start: OperationId,
+    end: ValueId,
+    latencies: FloatLatencies,
+) -> Result<Option<u32>, WalkLimitError> {
+    let Some(&region) = context
+        .operation(start)
+        .block
+        .and_then(|b| loops.node_to_loop.get(&b))
+    else {
+        return Ok(None);
+    };
     if loops.loops[region.0].depth == 0 {
-        return None;
+        return Ok(None);
     }
     Walk {
         context,
@@ -128,6 +154,4 @@ pub fn cycles_around_loop(
         longest: HashMap::default(),
     }
     .visit(end, false)
-    .ok()
-    .flatten()
 }
