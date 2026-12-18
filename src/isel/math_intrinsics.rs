@@ -434,7 +434,7 @@ fn expand_half_reduction(cx: Cx<'_, '_>, call: OperationId) -> bool {
     if !is_half_type(&cx.value_type(cx.result(call))) {
         return false;
     }
-    let result = super::vector_intrinsics::expand_ordered_reduction(cx, call);
+    let result = super::vector_intrinsics::expand_float_reduction(cx, call);
     replace_pure(cx.context, call, result);
     true
 }

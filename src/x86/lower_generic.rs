@@ -929,7 +929,18 @@ fn form_native_fma(cx: &mut RewriteContext<'_, GenericExtra>, operation: Operati
         panic!("Invalid floating-point intrinsic {name}");
     }
     let block = cx.block_of(operation);
-    let fused = cx.build_value(block, GenericOp::Fma, &*ty, &arguments, FMA::new());
+    use crate::isel::simplify::context::{FLAG_NINF, FLAG_NNAN};
+    let flags = crate::mir::generic::Flags(view.flags.0 & !(FLAG_NNAN | FLAG_NINF));
+    let fused = cx.build_value(
+        block,
+        GenericOp::Fma,
+        &*ty,
+        &arguments,
+        FMA {
+            flags,
+            ..FMA::new()
+        },
+    );
     replace_pure(cx.context, operation, fused);
     true
 }
@@ -2591,7 +2602,14 @@ pub fn x86_rewrites(policy: &X86Policy) -> Rewrites<GenericExtra> {
         Default::default();
     let thread_policy = policy.clone();
     let pointer_policy = policy.clone();
-    let mut rules = vec![rule_lower_constant()];
+    let mut rules = Vec::new();
+    if fma {
+        rules.extend(crate::isel::contraction::rules(
+            policy.float_latencies,
+            X86Op::FloatNeg.id(),
+        ));
+    }
+    rules.push(rule_lower_constant());
     if fma {
         rules.push(
             RewriteRule::new("R_FORM_FMA", form_native_fma)

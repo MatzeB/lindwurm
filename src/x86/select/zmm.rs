@@ -521,6 +521,7 @@ impl Selector<'_> {
         source: ValueId,
         ty: &LlvmType,
         index: Option<u64>,
+        bits: bool,
     ) -> Result<Selected> {
         let (count, _) = vector_shape(ty).ok_or("not a vector")?;
         let lanes = count / 4;
@@ -528,7 +529,7 @@ impl Selector<'_> {
         let quarter = self.extract_quarter(block, source, part)?;
         let outer = (self.ymm, self.zmm);
         (self.ymm, self.zmm) = (false, false);
-        let result = self.extract_lane(block, quarter, ty, lanes, index.map(|i| i % lanes));
+        let result = self.extract_lane(block, quarter, ty, lanes, index.map(|i| i % lanes), bits);
         (self.ymm, self.zmm) = outer;
         result
     }

@@ -47,6 +47,7 @@ pub fn fma_operands(
         FMA {
             negate_product: neg_a != neg_b,
             negate_addend: neg_c,
+            ..FMA::new()
         },
     )
 }
@@ -142,6 +143,7 @@ fn fma_record(context: &crate::mir::Context, operation: OperationId) -> FMA {
         _ => FMA {
             negate_product: false,
             negate_addend: false,
+            ..FMA::new()
         },
     }
 }
@@ -294,6 +296,7 @@ pub fn fold_fma_negations<X>(
         GenericProps::FMA(FMA {
             negate_product: record.negate_product != signs.negate_product,
             negate_addend: record.negate_addend != signs.negate_addend,
+            ..record
         }),
     );
     for (&operand, &value) in operands.iter().zip(&values) {

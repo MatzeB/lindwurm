@@ -1034,8 +1034,13 @@ impl Selector<'_> {
                 && (first as usize + mask.len() <= count
                     || (first == 0 && defined.last().expect("a lane").0 < count))
             {
-                let moved =
-                    self.shift_bytes(block, first_source, first as u32 * width / 8, false)?;
+                let moved = self.shift_down(
+                    block,
+                    first_source,
+                    first as u32 * width / 8,
+                    matches!(element, LlvmType::Float | LlvmType::Double)
+                        && !self.read_as_bits(result),
+                )?;
                 return Ok(self.selected_or_forward(moved));
             }
         }
@@ -1997,15 +2002,48 @@ impl Selector<'_> {
         )))
     }
 
+    /// Every reader takes the bits as integers.
+    fn read_as_bits(&self, value: ValueId) -> bool {
+        let uses = self.cx.value(value).uses();
+        !uses.is_empty()
+            && uses.iter().all(|&operand| {
+                let crate::ir::OperandOwner::Operation(op) = self.cx.operand(operand).owner else {
+                    return false;
+                };
+                if self.cx.opcode(op) != GenericOp::Bitcast.id() {
+                    return false;
+                }
+                let ty = matchers::value_type(self.cx, matchers::result_value(self.cx, op));
+                let lane = vector_shape(&ty).map_or(&ty, |(_, element)| element);
+                matches!(lane, LlvmType::Integer(_))
+            })
+    }
+
+    /// Move the upper half down in the floating-point domain when possible.
+    fn shift_down(
+        &mut self,
+        block: crate::ir::BlockId,
+        value: ValueId,
+        count: u32,
+        floating: bool,
+    ) -> Result<ValueId> {
+        if floating && count == 8 {
+            self.vector_binary(block, UNPCKHPDrr, value, value)
+        } else {
+            self.shift_bytes(block, value, count, false)
+        }
+    }
+
     fn vector_extract(&mut self, instruction: OperationId) -> Result<Selected> {
         let source = matchers::data_inputs(self.cx, instruction)[0];
         let ty = matchers::value_type(self.cx, source);
         let (count, _) = vector_shape(&ty).ok_or("not a vector")?;
         let index = self.lane_index(instruction)?;
+        let bits = self.read_as_bits(matchers::result_value(self.cx, instruction));
         let block = self.parent(instruction);
         if vector_bits(&ty)? == 512 {
             // From the 128 bits that hold the lane (vextracti32x4).
-            return self.extract_zmm(block, source, &ty, index);
+            return self.extract_zmm(block, source, &ty, index, bits);
         }
         if vector_bits(&ty)? == 256 {
             // From the 128-bit half that holds the lane (vextracti128).
@@ -2014,11 +2052,12 @@ impl Selector<'_> {
             let half = self.extract_half(block, source, upper)?;
             let outer = self.ymm;
             self.ymm = false;
-            let result = self.extract_lane(block, half, &ty, count / 2, index.map(|i| i % lanes));
+            let result =
+                self.extract_lane(block, half, &ty, count / 2, index.map(|i| i % lanes), bits);
             self.ymm = outer;
             return result;
         }
-        self.extract_lane(block, source, &ty, count, index)
+        self.extract_lane(block, source, &ty, count, index, bits)
     }
 
     pub(super) fn extract_lane(
@@ -2028,6 +2067,7 @@ impl Selector<'_> {
         ty: &LlvmType,
         _lanes: u64,
         index: Option<u64>,
+        bits: bool,
     ) -> Result<Selected> {
         let (_, element) = vector_shape(ty).ok_or("not a vector")?;
         let width = element_bits(element)?;
@@ -2075,7 +2115,9 @@ impl Selector<'_> {
         }
         let value = match index {
             None => self.bits128(0)?,
-            Some(index) => self.shift_bytes(block, source, index as u32 * width / 8, false)?,
+            Some(index) => {
+                self.shift_down(block, source, index as u32 * width / 8, floating && !bits)?
+            }
         };
         if floating {
             return Ok(self.selected_or_forward(value));

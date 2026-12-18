@@ -467,12 +467,14 @@ impl Scatter {
 record!(FMA {
     negate_product: bool = false,
     negate_addend: bool = false,
+    flags: Flags = Flags(0),
 });
 impl FMA {
     pub fn new() -> Self {
         Self {
             negate_product: false,
             negate_addend: false,
+            flags: Flags(0),
         }
     }
 }

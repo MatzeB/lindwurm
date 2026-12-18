@@ -75,6 +75,8 @@ pub struct X86Policy {
     /// Order the bodies of innermost one-block loops by earliest start after allocation
     /// (`x86/loop_order.rs`), for tuning CPUs in [`LOOP_LATENCY_ORDER_CPUS`].
     pub loop_latency_order: bool,
+    /// Add, multiply and FMA cycles of the tuning CPU, omitted for size.
+    pub float_latencies: Option<[u32; 3]>,
     /// A 64-bit divide of operands not known to fit 32 bits tests at run time whether they do and
     /// divides with DIV32 then (`select/divrem.rs`), as LLVM's BypassSlowDivision does on CPUs
     /// with TuningSlowDivide64, unless the function is optimized for size.
@@ -644,6 +646,17 @@ impl X86Policy {
             compress_through_register,
             widen_through_ymm: !optsize && WIDEN_THROUGH_YMM_CPUS.contains(&tune_cpu.as_str()),
             integer_scalar_evex_loads: SLOW_SCALAR_EVEX_LOAD_CPUS.contains(&tune_cpu.as_str()),
+            float_latencies: (!optsize).then(|| {
+                let lookup = |cpu: &str| {
+                    super::features::FLOAT_LATENCIES
+                        .iter()
+                        .find(|(name, _)| *name == cpu)
+                        .map(|&(_, cycles)| cycles)
+                };
+                lookup(&tune_cpu)
+                    .or_else(|| lookup("generic"))
+                    .expect("generic float latencies")
+            }),
             loop_latency_order: LOOP_LATENCY_ORDER_CPUS.contains(&tune_cpu.as_str()),
             guard_wide_divisions,
             fold_call_target_loads: optsize

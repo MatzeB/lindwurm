@@ -101,6 +101,20 @@ def features(data: dict[str, Record]) -> str:
         tuning = {def_name(v) for v in record["TuneFeatures"]}
         out.append(f'    ("{cpu}", {indices(closed)}, {indices(tuning)}),')
     out.append("];")
+    # The same three WriteRes entries as make_feature_defs._float_latencies.
+    writes = ("WriteFAdd", "WriteFMul", "WriteFMA")
+    cycles = {}
+    for record in data.values():
+        if is_a(record, "WriteRes"):
+            write = def_name(record["WriteType"])
+            if write in writes:
+                cycles[def_name(record["SchedModel"]), write] = record["Latency"]
+    out.append("pub const FLOAT_LATENCIES: &[(&str, [u32; 3])] = &[")
+    for cpu, record in sorted(processors.items()):
+        model = def_name(record["SchedModel"])
+        if all((model, write) in cycles for write in writes):
+            out.append(f'    ("{cpu}", {[cycles[model, write] for write in writes]}),')
+    out.append("];")
     return "\n".join(out) + "\n"
 
 

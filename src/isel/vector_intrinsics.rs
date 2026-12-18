@@ -1,5 +1,5 @@
 //! Expand vector intrinsics into other vector operations before vector legalization (Python's
-//! `isel/vector_intrinsics.py`): ordered `fadd`/`fmul` reductions, the last active lane, the first
+//! `isel/vector_intrinsics.py`): `fadd`/`fmul` reductions, the last active lane, the first
 //! set lane of a mask (`cttz.elts`) and vector arithmetic with overflow.
 use super::rewrite::builder::{Const, replace_pure};
 use super::rewrite::{RewriteContext, RewriteRule, matchers};
@@ -105,7 +105,94 @@ pub fn builtin_with(
     )
 }
 
-pub fn expand_ordered_reduction(cx: Cx<'_, '_>, operation: OperationId) -> ValueId {
+fn reduction_lanes(
+    cx: Cx<'_, '_>,
+    block: crate::ir::BlockId,
+    vector: ValueId,
+    first: u64,
+    count: u64,
+) -> ValueId {
+    let ty = cx.value_type(vector);
+    let LlvmType::Vector {
+        count: n,
+        ref element,
+        ..
+    } = ty
+    else {
+        unreachable!()
+    };
+    if count == 1 {
+        let i = crate::isel::generic_build::build_iconst(
+            cx.context,
+            cx.function,
+            LlvmType::Integer(64),
+            first,
+        );
+        return cx.build_value(
+            block,
+            GenericOp::ExtractElement,
+            element,
+            &[vector, i],
+            crate::mir::generic::Plain,
+        );
+    }
+    if count == n {
+        return vector;
+    }
+    let indices = (first..first + count)
+        .map(|i| format!("i32 {i}"))
+        .collect::<Vec<_>>();
+    let poison = build_poison(cx.context, cx.function, &ty);
+    let mask = build_constant(
+        cx.context,
+        cx.function,
+        &Const::Text(
+            vector_of(count, &LlvmType::Integer(32)),
+            format!("<{}>", indices.join(", ")),
+        ),
+    );
+    cx.build_value(
+        block,
+        GenericOp::ShuffleVector,
+        vector_of(count, element),
+        &[vector, poison, mask],
+        crate::mir::generic::Plain,
+    )
+}
+
+/// Join the high half to the low half, folding the remaining groups of
+/// a non-power-of-two vector when their widths match.
+fn halving_reduction(
+    cx: Cx<'_, '_>,
+    block: crate::ir::BlockId,
+    step: GenericOp,
+    vector: ValueId,
+    flags: u32,
+) -> ValueId {
+    let count = lanes(&cx.value_type(vector));
+    let props = crate::mir::generic::BinOp {
+        flags: crate::mir::generic::Flags(flags),
+        ..Default::default()
+    };
+    let mut width = 1 << count.ilog2();
+    let mut joined = width;
+    let mut result = reduction_lanes(cx, block, vector, 0, width);
+    while width > 1 {
+        width /= 2;
+        let low = reduction_lanes(cx, block, result, 0, width);
+        let high = reduction_lanes(cx, block, result, width, width);
+        let ty = cx.value_type(low);
+        result = cx.build_value(block, step, &ty, &[low, high], props.clone());
+        if count & width != 0 {
+            let others = reduction_lanes(cx, block, vector, joined, width);
+            result = cx.build_value(block, step, &ty, &[result, others], props.clone());
+            joined += width;
+        }
+    }
+    result
+}
+
+pub fn expand_float_reduction(cx: Cx<'_, '_>, operation: OperationId) -> ValueId {
     let name = cx.callee_name(operation).unwrap_or_default();
     let step = if name.split('.').nth(3) == Some("fadd") {
         GenericOp::Fadd
@@ -116,9 +203,46 @@ pub fn expand_ordered_reduction(cx: Cx<'_, '_>, operation: OperationId) -> Value
     assert!(arguments.len() == 2, "Invalid vector reduction {name}");
     let (start, vector) = (arguments[0], arguments[1]);
     let ty = cx.value_type(vector);
-    let LlvmType::Vector { count, element, .. } = ty else {
+    let LlvmType::Vector {
+        count,
+        element,
+        scalable: false,
+    } = ty
+    else {
         panic!("Invalid vector reduction {name}")
     };
+    use super::simplify::context::{
+        FLAG_NINF, FLAG_NNAN, FLAG_NSZ, FLAG_REASSOC, SimplifyState, Term,
+    };
+    use super::simplify::floating::{is_any_zero, is_fp_one, is_positive_zero};
+    let flags = matchers::call_view(cx.context, operation).unwrap().flags.0;
+    if flags & FLAG_REASSOC != 0 {
+        let flags = flags & !(FLAG_NNAN | FLAG_NINF);
+        let block = cx.block_of(operation);
+        let result = halving_reduction(cx, block, step, vector, flags);
+        let env = super::generic_simplify::SimplifyEnv::new(cx.function, cx.data.as_ref(), false);
+        let state = SimplifyState::sharing(cx.initializers.as_ref());
+        let sx = env.context(cx, &state);
+        let term = Term::Value(start);
+        let neutral = if step == GenericOp::Fmul {
+            is_fp_one(&sx, &term)
+        } else {
+            is_any_zero(&sx, &term) && (flags & FLAG_NSZ != 0 || !is_positive_zero(&sx, &term))
+        };
+        if neutral {
+            return result;
+        }
+        return cx.build_value(
+            block,
+            step,
+            &element,
+            &[start, result],
+            crate::mir::generic::BinOp {
+                flags: crate::mir::generic::Flags(flags),
+                ..Default::default()
+            },
+        );
+    }
     let mut result = start;
     for n in 0..count {
         let constant = crate::isel::generic_build::build_iconst(
@@ -827,18 +951,21 @@ fn three_way_compare(cx: Cx<'_, '_>, call: OperationId) -> bool {
     true
 }
 
+pub fn float_reductions() -> RewriteRule<()> {
+    RewriteRule::new("R_FLOAT_REDUCTIONS", |cx, op| {
+        let replacement = expand_float_reduction(cx, op);
+        replace_pure(cx.context, op, replacement);
+        true
+    })
+    .on_callee_prefixes(&["llvm.vector.reduce.fadd.", "llvm.vector.reduce.fmul."])
+}
+
 pub fn vector_intrinsic_rules() -> Vec<RewriteRule<()>> {
     vec![
         RewriteRule::new("_three_way_compare", three_way_compare)
             .on_callee_prefixes(&["llvm.scmp.", "llvm.ucmp."]),
         RewriteRule::new("_fixed_vector_splice", fixed_vector_splice)
             .on_callee_prefixes(&["llvm.vector.splice.", "llvm.experimental.vector.splice."]),
-        RewriteRule::new("replace_by", |cx, op| {
-            let replacement = expand_ordered_reduction(cx, op);
-            replace_pure(cx.context, op, replacement);
-            true
-        })
-        .on_callee_prefixes(&["llvm.vector.reduce.fadd.", "llvm.vector.reduce.fmul."]),
         RewriteRule::new("R_LAST_ACTIVE_LANE", |cx, op| {
             let replacement = last_active_lane(cx, op).expect("lanes");
             replace_pure(cx.context, op, replacement);

@@ -715,6 +715,15 @@ fn check_pointer_add(c: &Context, operation: OperationId, errors: &mut Vec<Strin
 }
 
 fn check_fma(c: &Context, operation: OperationId, errors: &mut Vec<String>) {
+    use super::simplify::context::*;
+    let allowed =
+        FLAG_REASSOC | FLAG_NNAN | FLAG_NINF | FLAG_NSZ | FLAG_ARCP | FLAG_CONTRACT | FLAG_AFN;
+    if let crate::mir::generic::GenericProps::FMA(record) =
+        super::rewrite::matchers::generic(c, operation)
+        && record.flags.0 & !allowed != 0
+    {
+        errors.push("FMA flags must be fast-math flags".into());
+    }
     let shape = Shape::new(c, operation);
     let Some((operands, results)) = shape.arity(errors, 3, 1) else {
         return;
