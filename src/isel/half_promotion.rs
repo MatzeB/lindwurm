@@ -578,17 +578,19 @@ fn call(
     stem: &str,
     ty: &LlvmType,
     arguments: &[ValueId],
+    flags: crate::mir::generic::Flags,
 ) -> ValueId {
+    let arg = cx.value_type(arguments[0]);
     let signature = LlvmType::Function {
         result: Box::new(ty.clone()),
-        parameters: vec![ty.clone(); arguments.len()],
+        parameters: vec![arg.clone(); arguments.len()],
         variadic: false,
     };
-    let lanes = match ty {
+    let lanes = match &arg {
         LlvmType::Vector { count, .. } => format!("v{count}"),
         _ => String::new(),
     };
-    let format = match element(ty) {
+    let format = match element(&arg) {
         LlvmType::Float => "f32",
         LlvmType::Double => "f64",
         other => unreachable!("a promotion to {other}"),
@@ -603,6 +605,13 @@ fn call(
         Some(state),
         Some(crate::isel::call_state::unordered_attributes()),
     );
+    if let Some(props) = cx
+        .context
+        .properties_mut::<crate::mir::OperationProperties>(operation)
+        && let crate::mir::GenericProps::BuiltinCall(record) = &mut props.generic
+    {
+        record.flags = flags;
+    }
     cx.result(operation)
 }
 
@@ -652,7 +661,24 @@ fn promote_math(
         .iter()
         .map(|&value| cx.build_value(block, GenericOp::Fpext, &wide, &[value], Cast::new()))
         .collect();
-    let result = call(cx, block, &format!("llvm.{intrinsic}"), &wide, &extended);
+    let flags = if super::expand::FLOAT_MINMAX_OPERATIONS
+        .iter()
+        .any(|&(_, stem)| stem == intrinsic)
+    {
+        super::rewrite::matchers::call_view(cx.context, operation)
+            .unwrap()
+            .flags
+    } else {
+        crate::mir::generic::Flags(0)
+    };
+    let result = call(
+        cx,
+        block,
+        &format!("llvm.{intrinsic}"),
+        &wide,
+        &extended,
+        flags,
+    );
     let value = cx.build_value(block, GenericOp::Fptrunc, &ty, &[result], Cast::new());
     replace_pure(cx.context, operation, value);
     true
@@ -851,6 +877,9 @@ fn promote_minmax_reduction(cx: &mut RewriteContext<'_, ()>, op: OperationId) ->
         name.rsplit_once('.').unwrap().0,
         &LlvmType::Float,
         &[extended],
+        super::rewrite::matchers::call_view(cx.context, op)
+            .unwrap()
+            .flags,
     );
     let result = cx.build_value(block, GenericOp::Fptrunc, &ty, &[promoted], Cast::new());
     replace_pure(cx.context, op, result);

@@ -371,7 +371,18 @@ fn expand_wide_minmax(cx: Cx<'_, '_>, call: OperationId) -> bool {
         return false;
     }
     let args = cx.call_arguments(call);
-    let result = super::expand::float_minmax(cx, cx.block_of(call), stem, &ty, args[0], args[1]);
+    let result = super::expand::float_minmax(
+        cx,
+        cx.block_of(call),
+        stem,
+        &ty,
+        args[0],
+        args[1],
+        super::rewrite::matchers::call_view(cx.context, call)
+            .unwrap()
+            .flags
+            .0,
+    );
     replace_pure(cx.context, call, result);
     true
 }

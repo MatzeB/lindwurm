@@ -1868,7 +1868,7 @@ fn float_select<X>(
     let condition = cx.build_value(
         block,
         GenericOp::Fcmp,
-        i1(),
+        super::simplify::icmp::boolean_type(&cx.value_type(lhs)),
         &[lhs, rhs],
         crate::mir::generic::Compare::new(predicate),
     );
@@ -1882,12 +1882,13 @@ fn float_select<X>(
     )
 }
 
-/// `llvm.<stem>` of two `float` or `double` values, in compares and selects, as LLVM's
+/// Scalar or vector floating-point min/max in compares and selects, as LLVM's
 /// expandFMINNUM_FMAXNUM() and expandFMINIMUM_FMAXIMUM() compute it where nothing is known about
 /// NaNs and zeros:
 ///
 /// - `maxnum`/`minnum`: the greater or smaller operand, the other one where one is NaN; of equal
-///   ones, +0 and -0 included, either.
+///   ones, including mixed zeros, the second. This follows Python even without
+///   nsz (LLVM issue 174730).
 /// - `maximum`/`minimum`: NaN where either operand is, their sum quieting it; +0 is above -0, so
 ///   equal operands give the AND (maximum) or the OR (minimum) of their bits, which is either one
 ///   where they are equal bits.
@@ -1900,8 +1901,31 @@ pub fn float_minmax<X>(
     ty: &LlvmType,
     lhs: ValueId,
     rhs: ValueId,
+    flags: u32,
 ) -> ValueId {
+    use super::simplify::context::{FLAG_NSZ, SimplifyState, Term};
+    use super::simplify::floating::{FC_NAN, FC_NEG_ZERO, FC_POS_ZERO, fp_class};
+    let maximum = stem.starts_with("max");
+    let numbers = matches!(stem, "maxnum" | "minnum");
+    let prefers_number = numbers || matches!(stem, "maximumnum" | "minimumnum");
+    let env = super::generic_simplify::SimplifyEnv::new(cx.function, cx.data.as_ref(), false);
+    let state = SimplifyState::sharing(cx.initializers.as_ref());
+    let sx = env.context(cx, &state);
     let mut operands = [lhs, rhs];
+    let mut classes = operands.map(|v| fp_class(&sx, &Term::Value(v), flags, 0, false).classes);
+    if prefers_number && classes[1] & FC_NAN != 0 && classes[0] & FC_NAN == 0 {
+        operands.swap(0, 1);
+        classes.swap(0, 1);
+    }
+    let [first, second] = classes;
+    // A simple ordered comparison chooses the right operand on a tie.
+    let (right, wrong) = if maximum {
+        (FC_POS_ZERO, FC_NEG_ZERO)
+    } else {
+        (FC_NEG_ZERO, FC_POS_ZERO)
+    };
+    let orders_zeros =
+        !numbers && flags & FLAG_NSZ == 0 && first & right != 0 && second & wrong != 0;
     for operand in &mut operands {
         if matchers::float_constant(cx.context, *operand).is_none() {
             *operand = cx.build_value(
@@ -1914,60 +1938,69 @@ pub fn float_minmax<X>(
         }
     }
     let [mut lhs, mut rhs] = operands;
-    let maximum = stem.starts_with("max");
     let order = if maximum {
         Predicate::Ogt
     } else {
         Predicate::Olt
     };
-    if stem == "maxnum" || stem == "minnum" {
+    if numbers || (prefers_number && !orders_zeros && second & FC_NAN == 0) {
         let chosen = float_select(cx, block, order, (lhs, rhs), lhs, rhs);
+        if second & FC_NAN == 0 {
+            return chosen;
+        }
         return float_select(cx, block, Predicate::Uno, (rhs, rhs), lhs, chosen);
     }
-    if stem == "maximumnum" || stem == "minimumnum" {
-        lhs = float_select(cx, block, Predicate::Uno, (lhs, lhs), rhs, lhs);
-        rhs = float_select(cx, block, Predicate::Uno, (rhs, rhs), lhs, rhs);
+    if prefers_number {
+        if first & FC_NAN != 0 {
+            lhs = float_select(cx, block, Predicate::Uno, (lhs, lhs), rhs, lhs);
+        }
+        if second & FC_NAN != 0 {
+            rhs = float_select(cx, block, Predicate::Uno, (rhs, rhs), lhs, rhs);
+        }
     }
-    let chosen = float_select(cx, block, order, (lhs, rhs), lhs, rhs);
-    let integer = LlvmType::Integer(match ty {
-        LlvmType::Half | LlvmType::BFloat => 16,
-        LlvmType::Float => 32,
-        LlvmType::Double => 64,
-        LlvmType::X86Fp80 => 80,
-        LlvmType::Fp128 => 128,
-        _ => unreachable!("a float"),
-    });
-    let patterns: Vec<ValueId> = [lhs, rhs]
-        .into_iter()
-        .map(|value| {
-            cx.build_value(
-                block,
-                GenericOp::Bitcast,
-                &integer,
-                &[value],
-                crate::mir::generic::Cast::new(),
-            )
-        })
-        .collect();
-    let merged = cx.build_value(
-        block,
-        if maximum {
-            GenericOp::And
-        } else {
-            GenericOp::Or
-        },
-        &integer,
-        &patterns,
-        crate::mir::generic::BinOp::new(),
-    );
-    let signed_zero = cx.build_value(
-        block,
-        GenericOp::Bitcast,
-        ty,
-        &[merged],
-        crate::mir::generic::Cast::new(),
-    );
-    let chosen = float_select(cx, block, Predicate::Oeq, (lhs, rhs), signed_zero, chosen);
+    let mut chosen = float_select(cx, block, order, (lhs, rhs), lhs, rhs);
+    if orders_zeros {
+        let integer = integer_lanes(ty);
+        let patterns: Vec<ValueId> = [lhs, rhs]
+            .into_iter()
+            .map(|value| {
+                cx.build_value(
+                    block,
+                    GenericOp::Bitcast,
+                    &integer,
+                    &[value],
+                    crate::mir::generic::Cast::new(),
+                )
+            })
+            .collect();
+        let merged = cx.build_value(
+            block,
+            if maximum {
+                GenericOp::And
+            } else {
+                GenericOp::Or
+            },
+            &integer,
+            &patterns,
+            crate::mir::generic::BinOp::new(),
+        );
+        let signed_zero = cx.build_value(
+            block,
+            GenericOp::Bitcast,
+            ty,
+            &[merged],
+            crate::mir::generic::Cast::new(),
+        );
+        chosen = float_select(cx, block, Predicate::Oeq, (lhs, rhs), signed_zero, chosen);
+    }
+    let nans = if prefers_number {
+        first & second
+    } else {
+        first | second
+    };
+    if nans & FC_NAN == 0 {
+        return chosen;
+    }
     let nan = cx.build_value(
         block,
         GenericOp::Fadd,
@@ -1976,6 +2009,21 @@ pub fn float_minmax<X>(
         crate::mir::generic::BinOp::new(),
     );
     float_select(cx, block, Predicate::Uno, (lhs, rhs), nan, chosen)
+}
+
+fn integer_lanes(ty: &LlvmType) -> LlvmType {
+    match ty {
+        LlvmType::Vector { count, element, .. } => LlvmType::Vector {
+            count: *count,
+            element: Box::new(integer_lanes(element)),
+            scalable: false,
+        },
+        _ => LlvmType::Integer(
+            super::simplify::floating::float_format(ty)
+                .expect("a floating-point lane")
+                .bits(),
+        ),
+    }
 }
 
 /// Expand the scalar calls in [`FLOAT_MINMAX_INTRINSICS`] with [`float_minmax`].
@@ -2014,6 +2062,7 @@ pub fn expand_float_minmax<X>(
         &ty,
         info.arguments[0],
         info.arguments[1],
+        matchers::call_view(cx.context, value).unwrap().flags.0,
     )))
 }
 

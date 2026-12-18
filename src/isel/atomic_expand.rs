@@ -247,7 +247,7 @@ fn float_operation<X>(
         return binary(cx, block, op, ty, old, value);
     }
     let stem = lookup(&FLOAT_MINMAX_OPERATIONS, kind).expect("a floating-point loop");
-    float_minmax(cx, block, stem, ty, old, value)
+    float_minmax(cx, block, stem, ty, old, value, 0)
 }
 
 /// The bits of the floating-point `value`: those of a constant, the integer a bitcast made it of,

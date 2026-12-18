@@ -165,15 +165,10 @@ fn reduction_lanes(
 fn halving_reduction(
     cx: Cx<'_, '_>,
     block: crate::ir::BlockId,
-    step: GenericOp,
+    mut step: impl FnMut(Cx<'_, '_>, ValueId, ValueId) -> ValueId,
     vector: ValueId,
-    flags: u32,
 ) -> ValueId {
     let count = lanes(&cx.value_type(vector));
-    let props = crate::mir::generic::BinOp {
-        flags: crate::mir::generic::Flags(flags),
-        ..Default::default()
-    };
     let mut width = 1 << count.ilog2();
     let mut joined = width;
     let mut result = reduction_lanes(cx, block, vector, 0, width);
@@ -181,11 +176,10 @@ fn halving_reduction(
         width /= 2;
         let low = reduction_lanes(cx, block, result, 0, width);
         let high = reduction_lanes(cx, block, result, width, width);
-        let ty = cx.value_type(low);
-        result = cx.build_value(block, step, &ty, &[low, high], props.clone());
+        result = step(cx, low, high);
         if count & width != 0 {
             let others = reduction_lanes(cx, block, vector, joined, width);
-            result = cx.build_value(block, step, &ty, &[result, others], props.clone());
+            result = step(cx, result, others);
             joined += width;
         }
     }
@@ -219,7 +213,18 @@ pub fn expand_float_reduction(cx: Cx<'_, '_>, operation: OperationId) -> ValueId
     if flags & FLAG_REASSOC != 0 {
         let flags = flags & !(FLAG_NNAN | FLAG_NINF);
         let block = cx.block_of(operation);
-        let result = halving_reduction(cx, block, step, vector, flags);
+        let props = crate::mir::generic::BinOp {
+            flags: crate::mir::generic::Flags(flags),
+            ..Default::default()
+        };
+        let result = halving_reduction(
+            cx,
+            block,
+            |cx, low, high| {
+                cx.build_value(block, step, cx.value_type(low), &[low, high], props.clone())
+            },
+            vector,
+        );
         let env = super::generic_simplify::SimplifyEnv::new(cx.function, cx.data.as_ref(), false);
         let state = SimplifyState::sharing(cx.initializers.as_ref());
         let sx = env.context(cx, &state);
@@ -232,16 +237,7 @@ pub fn expand_float_reduction(cx: Cx<'_, '_>, operation: OperationId) -> ValueId
         if neutral {
             return result;
         }
-        return cx.build_value(
-            block,
-            step,
-            &element,
-            &[start, result],
-            crate::mir::generic::BinOp {
-                flags: crate::mir::generic::Flags(flags),
-                ..Default::default()
-            },
-        );
+        return cx.build_value(block, step, &element, &[start, result], props);
     }
     let mut result = start;
     for n in 0..count {
@@ -267,6 +263,50 @@ pub fn expand_float_reduction(cx: Cx<'_, '_>, operation: OperationId) -> ValueId
         );
     }
     result
+}
+
+fn minmax_vector(ty: &LlvmType) -> bool {
+    matches!(ty, LlvmType::Vector { element, .. } if matches!(**element, LlvmType::Float | LlvmType::Double))
+}
+
+fn float_minmax_reduction(cx: Cx<'_, '_>, op: OperationId) -> bool {
+    let vector = cx.call_arguments(op)[0];
+    if !minmax_vector(&cx.value_type(vector)) {
+        return false;
+    }
+    let name = cx.callee_name(op).unwrap();
+    let kind = name.split('.').nth(3).unwrap();
+    let &(_, stem) = super::expand::FLOAT_MINMAX_OPERATIONS
+        .iter()
+        .find(|(k, _)| *k == kind)
+        .unwrap();
+    let block = cx.block_of(op);
+    let flags = matchers::call_view(cx.context, op).unwrap().flags.0;
+    let result = halving_reduction(
+        cx,
+        block,
+        |cx, low, high| {
+            super::expand::float_minmax(cx, block, stem, &cx.value_type(low), low, high, flags)
+        },
+        vector,
+    );
+    replace_pure(cx.context, op, result);
+    true
+}
+
+fn float_minmax(cx: Cx<'_, '_>, op: OperationId) -> bool {
+    let ty = cx.value_type(cx.result(op));
+    if !minmax_vector(&ty) {
+        return false;
+    }
+    let name = cx.callee_name(op).unwrap();
+    let stem = name.split('.').nth(1).unwrap();
+    let args = cx.call_arguments(op);
+    let flags = matchers::call_view(cx.context, op).unwrap().flags.0;
+    let result =
+        super::expand::float_minmax(cx, cx.block_of(op), stem, &ty, args[0], args[1], flags);
+    replace_pure(cx.context, op, result);
+    true
 }
 
 fn count_mask_bits(
@@ -966,6 +1006,22 @@ pub fn vector_intrinsic_rules() -> Vec<RewriteRule<()>> {
             .on_callee_prefixes(&["llvm.scmp.", "llvm.ucmp."]),
         RewriteRule::new("_fixed_vector_splice", fixed_vector_splice)
             .on_callee_prefixes(&["llvm.vector.splice.", "llvm.experimental.vector.splice."]),
+        RewriteRule::new("R_FLOAT_MINMAX_REDUCTIONS", float_minmax_reduction).on_callee_prefixes(
+            &[
+                "llvm.vector.reduce.fmax.",
+                "llvm.vector.reduce.fmin.",
+                "llvm.vector.reduce.fmaximum.",
+                "llvm.vector.reduce.fminimum.",
+            ],
+        ),
+        RewriteRule::new("R_FLOAT_MINMAX", float_minmax).on_callee_prefixes(&[
+            "llvm.maxnum.",
+            "llvm.minnum.",
+            "llvm.maximum.",
+            "llvm.minimum.",
+            "llvm.maximumnum.",
+            "llvm.minimumnum.",
+        ]),
         RewriteRule::new("R_LAST_ACTIVE_LANE", |cx, op| {
             let replacement = last_active_lane(cx, op).expect("lanes");
             replace_pure(cx.context, op, replacement);

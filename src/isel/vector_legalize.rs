@@ -532,17 +532,10 @@ impl<'p> Legalizer<'p> {
                 let args = cx.call_arguments(operation);
                 if target.starts_with("llvm.vector.reduce.") {
                     let kind = target.split('.').nth(3).unwrap_or("");
-                    let supported = if float_minmax_reduction(kind).is_some() {
-                        matches!(
-                            cx.value_type(cx.result(operation)),
-                            LlvmType::Float | LlvmType::Double
-                        )
-                    } else {
-                        [
-                            "add", "mul", "and", "or", "xor", "smax", "smin", "umax", "umin",
-                        ]
-                        .contains(&kind)
-                    };
+                    let supported = [
+                        "add", "mul", "and", "or", "xor", "smax", "smin", "umax", "umin",
+                    ]
+                    .contains(&kind);
                     if !supported || args.len() != 1 {
                         return Some(format!("Cannot scalarize vector reduction {target}"));
                     }
@@ -2961,10 +2954,6 @@ impl Legalizer<'_> {
                         &[accumulated, lane],
                         false,
                     );
-                } else if let Some(stem) = float_minmax_reduction(&kind) {
-                    let block = cx.block_of(operation);
-                    accumulated =
-                        super::expand::float_minmax(cx, block, stem, &ty, accumulated, lane);
                 } else {
                     let op = match kind.as_str() {
                         "add" => GenericOp::Add,
@@ -3480,18 +3469,6 @@ impl Legalizer<'_> {
                 cx.context.invalidate_operation(load);
             }
         }
-    }
-}
-
-/// The scalar operation of a floating-point minimum or maximum reduction (Python's
-/// `_FLOAT_MINMAX_REDUCTIONS`).
-fn float_minmax_reduction(kind: &str) -> Option<&'static str> {
-    match kind {
-        "fmax" => Some("maxnum"),
-        "fmin" => Some("minnum"),
-        "fmaximum" => Some("maximum"),
-        "fminimum" => Some("minimum"),
-        _ => None,
     }
 }
 
