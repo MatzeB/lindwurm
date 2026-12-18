@@ -285,6 +285,18 @@ impl LlvmType {
         Self::from_llvm_naming(types, ty, &|_| None)
     }
 
+    /// Expose one struct body before descending into a GEP field. Keep the
+    /// names of identified fields so the next index can resolve them too.
+    pub fn resolve_named_in_layout(&mut self, layout: &crate::llvm_ir::DataLayout) {
+        if let Self::Named(_) = self
+            && let Some(llvm) = self.to_llvm()
+            && let Ok((types, resolved)) = layout.resolve_named(&llvm.types, llvm.get())
+            && let Some(body) = Self::from_llvm_in_layout(layout, types, resolved)
+        {
+            *self = body;
+        }
+    }
+
     /// [`from_llvm`](Self::from_llvm), with each identified type by the name `layout` knows
     /// it by.
     pub fn from_llvm_in_layout(

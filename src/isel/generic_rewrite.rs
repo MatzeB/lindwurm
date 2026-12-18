@@ -290,15 +290,8 @@ pub fn decompose_indices(
     let mut constant = 0i128;
     for (position, index) in indices.iter().enumerate() {
         let stride;
-        if position > 0
-            && let LlvmType::Named(_) = &current
-            && let Some(llvm) = current.to_llvm()
-            && let Ok((types, resolved)) = layout.resolve_named(&llvm.types, llvm.get())
-            // A member that is itself an identified structure goes by its name.
-            && let Some(body) = LlvmType::from_llvm_in_layout(layout, types, resolved)
-        {
-            // The member types of a named structure, which may name others.
-            current = body;
+        if position > 0 {
+            current.resolve_named_in_layout(layout);
         }
         if position == 0 {
             stride = size_of(&current, false)?;

@@ -1069,3 +1069,17 @@ define <{ i32, double }> @z() {
         .unwrap();
     assert!(asm.contains("movl\t$7, %eax"), "{asm}");
 }
+
+#[test]
+fn vector_gep_named_fields() {
+    let input = include_str!("../fixtures/vector_gep_named_fields.ll");
+    // Every path must compute the same offsets as for a literal aggregate.
+    let literal = input.replace("%Grid,", "{ i32, { i64, [7 x { i16, i32 }] } },");
+    let compile = |ir| {
+        driver::compile_llvm(ir, &Options::default())
+            .unwrap()
+            .into_utf8()
+            .unwrap()
+    };
+    assert_eq!(compile(input), compile(&literal));
+}

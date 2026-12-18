@@ -2323,13 +2323,7 @@ impl Legalizer<'_> {
             if position == 0 {
                 stride = size_of(cx, &current, false);
             } else {
-                if let LlvmType::Named(_) = &current
-                    && let Some(llvm) = current.to_llvm()
-                    && let Ok((types, resolved)) = cx.layout.resolve_named(&llvm.types, llvm.get())
-                    && let Some(body) = LlvmType::from_llvm(types, resolved)
-                {
-                    current = body;
-                }
+                current.resolve_named_in_layout(&cx.layout);
                 match current.clone() {
                     LlvmType::Struct { fields, .. } => {
                         let field = usize::try_from(

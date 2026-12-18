@@ -284,6 +284,9 @@ fn add_gep<X>(
     for (position, &index) in indices.iter().enumerate() {
         let vector = matches!(cx.value_type(index), LlvmType::Vector { .. });
         let stride;
+        if position > 0 {
+            current.resolve_named_in_layout(layout);
+        }
         if position == 0 {
             stride = size_of(&current, false)?;
         } else if let LlvmType::Struct { fields, .. } = &current {
