@@ -62,6 +62,7 @@ from llvm_ir.instructions import Predicate
 from llvm_ir.types import ArrayType, IntegerType, PointerType, StructType, VectorType
 from llvm_ir.types import Type as LLVMType
 from mir.arbitrary import ARBITRARY
+from mir.invoke_results import invoke_result_reaches, is_invoke_result
 from mir.mifunction import MIFunction, operation_function
 
 if TYPE_CHECKING:
@@ -524,7 +525,8 @@ def incoming(argument: Term) -> list[tuple[Block, Value]]:
 def dominates_phi(ctx: SimplifyContext, term: Term, phi: Value) -> bool:
     """LLVM's valueDominatesPHI: constants and function arguments dominate
     everything, other values if their block dominates the PHI's, or if they
-    are earlier arguments of the same block."""
+    are earlier arguments of the same block. An invoke's result dominates
+    where its normal edge does (mir/invoke_results.py)."""
     if isinstance(term, Constant) or as_constant(term) is not None:
         return True
     phi_owner = phi.owner
@@ -545,6 +547,9 @@ def dominates_phi(ctx: SimplifyContext, term: Term, phi: Value) -> bool:
     tree = dominator_tree(ctx)
     if tree is None or not tree.is_reachable(block) or not tree.is_reachable(phi_owner):
         return False
+    if is_invoke_result(term):
+        # Defined on the normal edge only, not in the invoke's block.
+        return invoke_result_reaches(tree, block, phi_owner)
     return tree.dominates(block, phi_owner)
 
 

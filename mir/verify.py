@@ -70,6 +70,7 @@ from mir.registers import (
 
 from .arbitrary import ARBITRARY, is_arbitrary, is_arbitrary_instance
 from .block_address import is_block_address_branch
+from .invoke_results import invoke_result_reaches, is_invoke_result
 from .jump_table import JUMP_TABLE_DISPATCH, jump_table_users, jump_tables
 from .mifunction import (
     FRAME_LAYOUTED,
@@ -1188,17 +1189,6 @@ def _check_register_definitions(
                         ctx.error(message)
 
 
-def _is_invoke_result(value: object) -> bool:
-    """A register result of an invoke: only the normal edge has it."""
-    if not isinstance(value, Value) or isinstance(value.type, StateType):
-        return False
-    name = value.owner.name
-    return (
-        isinstance(name, MIOperationName)
-        and name.control_flow is ControlFlowShape.INVOKE
-    )
-
-
 def _check_dominance(ctx: MIVerifyContext, function: MIFunction) -> None:
     """Every use has to be dominated by its definition.
 
@@ -1217,9 +1207,9 @@ def _check_dominance(ctx: MIVerifyContext, function: MIFunction) -> None:
             return
         definition_block = value_block(value)
         if (
-            _is_invoke_result(value)
+            is_invoke_result(value)
             and definition_block is not block
-            and not tree.dominates(definition_block.outs[0].dest, block)
+            and not invoke_result_reaches(tree, definition_block, block)
         ):
             ctx.error("An invoke's results exist only on its normal edge")
         if not tree.is_reachable(definition_block):
@@ -1258,7 +1248,7 @@ def _check_dominance(ctx: MIVerifyContext, function: MIFunction) -> None:
                         check(value, block, len(block.operations))
                         if (
                             index != 0
-                            and _is_invoke_result(value)
+                            and is_invoke_result(value)
                             and value_block(value) is block
                         ):
                             ctx.error(

@@ -43,6 +43,7 @@ from ir.ir import (
     Value,
 )
 from ir.verify import VerifyContext, in_uses
+from isel.generic_ops import I_Invoke
 from isel.generic_type_verify import check_edge_type
 from isel.generic_verify import check_generic_properties, has_field_checks
 from mir.registers import (
@@ -834,7 +835,7 @@ def branch_holds(links: FunctionLinks, block: Block, terminator: Operation) -> b
 
 def _is_invoke(operation: Operation) -> bool:
     name = operation.name
-    return (
+    return name is I_Invoke or (
         isinstance(name, MIOperationName)
         and name.control_flow is ControlFlowShape.INVOKE
     )
