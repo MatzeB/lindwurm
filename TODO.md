@@ -729,6 +729,11 @@ one dispatch in `llvm2mir`, and the target read folds into
 - The entry of indirectbr_multi.ll's `run` materializes the table twice
   and shuffles three registers before its first dispatch, where llc does
   one `lea`.
+- `_repair_dominance()` in `isel/llvm2mir.py`, after merging dispatches,
+  judges an invoke's result by its block's dominance and defines it again
+  there, so a path through the landing pad could pass it on; it should
+  use `invoke_result_reaches()` (`mir/invoke_results.py`). Needs
+  `indirectbr` and `invoke` in one function.
 
 ## Debug information: what is left
 
