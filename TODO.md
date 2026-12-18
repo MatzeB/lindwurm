@@ -5,23 +5,31 @@
 The pinned revision is the submodule's (`git submodule status`); how the pin moves and what is checked is in
 [AGENTS.md](AGENTS.md).
 
-All 1,017 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
+All 1,019 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
 The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on
-1,117 test inputs. It skipped 13 inputs that Python failed to compile. With Clang's forwarded backend switches
+1,120 test inputs. It skipped 13 inputs that Python failed to compile. With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With debug verification on, all 100 files of each of seeds 7126, 7127 and 7128 match exactly at the pin
-(298 distinct files from the local corpus of 14,476). With `--extra-args="--relocation-model=static"`,
-all 50 files of seed 7129 also match. All 1000 files of seed 7048 matched at `caf1b9e9`.
+With debug verification on, all 100 files of each of seeds 7130, 7131 and 7132 match exactly at the pin
+(297 distinct files from the local corpus of 14,476). With `--extra-args="--relocation-model=static"`,
+all 50 files of seed 7133 also match. All 1000 files of seed 7048 matched at `caf1b9e9`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
 the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `5b35d318f` for every file in all three runs.
+Assembly, diagnostics and exit status match `59b6d361f` for every file in all three runs.
+
+For sum trees, all 89 CPU entries in `FLOAT_PORTS` matched Python. All 22,320 generated
+functions matched Python across Haswell tuned for znver4, default x86-64, znver4,
+Skylake and Haswell. Assembly changed from `59b6d361f` for 8,630 of them, all with
+`reassoc`. A separate loop that exceeded the recurrence walk limit before a second
+chain also matched. Against llc 23, all 3,082,240 strict lane comparisons matched
+bit for bit. Of 9,246,720 comparisons in total, 2,148,499 differed with reassociation
+allowed. Both results stayed within the contraction tests' rounding bound.
 
 For floating-point min/max, 21,120 generated functions matched Python across Haswell
 tuned for znver4, default x86-64 and znver4. Of 34,897,920 output lanes compared
