@@ -372,6 +372,30 @@ impl LlvmType {
     }
     /// The type of a `Type::Llvm` text, which quotes function and target types.
     pub fn from_mir_text(text: &str) -> Self {
+        // Avoid hashing and cloning the common scalar types. Only match the
+        // printer's exact spellings so all other text still goes to the parser.
+        let ty = match text {
+            "ptr" => Self::Pointer { address_space: 0 },
+            "i1" => Self::Integer(1),
+            "i8" => Self::Integer(8),
+            "i16" => Self::Integer(16),
+            "i32" => Self::Integer(32),
+            "i64" => Self::Integer(64),
+            "i128" => Self::Integer(128),
+            "half" => Self::Half,
+            "bfloat" => Self::BFloat,
+            "float" => Self::Float,
+            "double" => Self::Double,
+            "x86_fp80" => Self::X86Fp80,
+            "fp128" => Self::Fp128,
+            "ppc_fp128" => Self::PpcFp128,
+            _ => return Self::from_mir_text_cached(text),
+        };
+        debug_assert_eq!(ty, Self::from_mir_text_uncached(text));
+        ty
+    }
+
+    fn from_mir_text_cached(text: &str) -> Self {
         // The passes ask for the same few types over and over.
         std::thread_local! {
             static PARSED: std::cell::RefCell<crate::hash::HashMap<String, LlvmType>> =
@@ -674,6 +698,22 @@ impl Parser<'_> {
 #[cfg(test)]
 mod tests {
     use super::LlvmType;
+
+    #[test]
+    fn scalar_lookups_agree_with_the_parser() {
+        let scalars =
+            "ptr i1 i8 i16 i32 i64 i128 half bfloat float double x86_fp80 fp128 ppc_fp128";
+        for text in scalars
+            .split_whitespace()
+            .chain(["i7", "i032", "\"i32\"", "ptr addrspace(1)"])
+        {
+            assert_eq!(
+                LlvmType::from_mir_text(text),
+                LlvmType::from_mir_text_uncached(text),
+                "{text}"
+            );
+        }
+    }
 
     #[test]
     fn the_types_the_printer_writes_round_trip() {
