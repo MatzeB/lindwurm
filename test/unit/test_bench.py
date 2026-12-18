@@ -424,6 +424,18 @@ def _fake_gcc(
     return commands
 
 
+def test_cflags_join_the_march() -> None:
+    assert bench.build_march("native", "") == "native"
+    march = bench.build_march("haswell -mtune=znver4", "-ffast-math")
+    assert bench.march_flags(march) == [
+        "-march=haswell",
+        "-mtune=znver4",
+        "-ffast-math",
+    ]
+    assert bench.march_flags(bench.build_march("", "-ffast-math")) == ["-ffast-math"]
+    assert bench.native_cpu(march) == bench.native_cpu("haswell")
+
+
 def test_march_options_reach_the_compiler_separately() -> None:
     assert bench.march_flags("") == []
     assert bench.march_flags("znver5") == ["-march=znver5"]

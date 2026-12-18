@@ -709,7 +709,9 @@ DynamoRIO supports that code on capable hardware. For explicit
 `--profiler callgrind` runs, Valgrind may lack those instructions;
 `--march x86-64-v3` gives both compilers code it can count. Options after the CPU
 reach the compilers on their own: `--march "haswell -mtune=znver4"` builds
-with `-march=haswell -mtune=znver4`.
+with `-march=haswell -mtune=znver4`. `--cflags="-ffast-math -ffp-contract=fast"` adds
+further options to every compiler command, and its IR and code are cached
+apart from builds without them.
 
 ### zlib on the shared compression corpora
 

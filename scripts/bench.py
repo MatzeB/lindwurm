@@ -1053,11 +1053,18 @@ def host_tool_version(tool: str) -> dict[str, str]:
 def march_flags(march: str) -> list[str]:
     """The compiler options of --march: `-march=` its first word, then the
     options that follow it, as `haswell -mtune=znver4` gives
-    `-march=haswell -mtune=znver4`; none for ''."""
-    if not march.split():
-        return []
+    `-march=haswell -mtune=znver4`; just the options when the first word
+    is one, as build_march() makes of `--march ''` with --cflags."""
+    if not march.split() or march.startswith("-"):
+        return march.split()
     cpu, *options = march.split()
     return [f"-march={cpu}", *options]
+
+
+def build_march(march: str, cflags: str) -> str:
+    """--march with --cflags appended: march_flags() gives both to every
+    compiler command, and every cache key that holds the march holds them."""
+    return " ".join([*march.split(), *cflags.split()])
 
 
 def native_cpu(march: str) -> str:
@@ -7818,6 +7825,13 @@ def build_parser() -> argparse.ArgumentParser:
         "follow it, as 'haswell -mtune=znver4' (default: %(default)s)",
     )
     parser.add_argument(
+        "--cflags",
+        default="",
+        help="further compiler options for building the IR and GCC's code, "
+        "as '-ffast-math -ffp-contract=fast'; cached apart from runs "
+        "without them",
+    )
+    parser.add_argument(
         "--set", type=Path, help="benchmark list (default: scripts/benchmarks.toml)"
     )
     parser.add_argument(
@@ -8037,6 +8051,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main() -> None:
     args = build_parser().parse_args()
+    args.march = build_march(args.march, args.cflags)
     global QUIET
     QUIET = args.quiet
     if args.from_json:
