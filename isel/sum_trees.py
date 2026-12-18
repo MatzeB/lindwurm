@@ -2,7 +2,7 @@
 
 ## Interface
 
-`balance_sums(function, latencies)` turns a chain such as
+`balance_sums(function, latencies, ports, registers)` turns a chain such as
 `((s0 + s1) + s2) + s3` into the tree `(s0 + s1) + (s2 + s3)` where its
 result is there earlier by the latencies of the CPU. It returns whether it
 changed anything. A chain is made of `fadd`s, or of `fmul`s, of one block
@@ -34,6 +34,14 @@ iteration then takes longer, or if it stays and the result is ready earlier.
 - One that reads the result of a call of its block, which a tree would keep
   in a register across other calls.
 - One of more than `_MAX_OPERANDS` operands, for the registers.
+- One whose tree would shorten a recurrence that is no longer than the
+  cycles the pipes of the CPU take for the additions, multiplications and
+  fused operations of its block (`busy_cycles()`, from `ports`, the
+  resources of the scheduling model): the loop waits for the pipes then,
+  not for the chain, and the tree only needs more registers.
+- One whose tree would only end earlier, without a shorter recurrence,
+  where `registers` floating-point values or more are alive at once from
+  its first operand to its root.
 
 The new operations have the flags that all of the chain share, without
 `nnan` and `ninf`, which were stated for sums that are gone.
@@ -57,7 +65,8 @@ from ir.ir import (
 from ir.mutate import invalidate_operation
 from isel import matchers as g
 from isel.generic_build import build_value
-from isel.generic_ops import BinOpProperties, I_FAdd, I_FMul, I_Load
+from isel.generic_ext_ops import I_FMA
+from isel.generic_ops import BinOpProperties, I_FAdd, I_FMul, I_FSub, I_Load
 from isel.recurrences import (
     FloatLatencies,
     WalkLimitError,
@@ -73,8 +82,14 @@ from mir.mioperation import MIOperationName
 from mir.mistate import type_state
 
 _MAX_OPERANDS = 16
+# For additions, multiplications and fused operations, the pipes each holds
+# and for how many cycles: FLOAT_PORTS of x86/gen/features.py.
+type Ports = tuple[tuple[tuple[int, int], ...], ...]
 _NEEDED_FLAGS = FLAG_REASSOC | FLAG_NSZ
 _LOAD = 5
+# Which of the pipes of a CPU's ports (additions, multiplications, fused
+# operations) each operation takes.
+_PIPES = {I_FAdd: 0, I_FSub: 0, I_FMul: 1, I_FMA: 2}
 
 
 def _is_balanceable(operation: Operation) -> bool:
@@ -135,6 +150,8 @@ def _collect(root: Operation) -> _Chain:
 class _Balancer:
     function: MIFunction
     latencies: FloatLatencies
+    ports: Ports
+    registers: int
     loops: LoopInfo[Block] | None = None
     # When each value of the current block is ready.
     ready: dict[Value, int] = field(default_factory=dict)
@@ -224,8 +241,69 @@ class _Balancer:
         old_end = self.ready_at(root.results[0], root.block)
         if (recurrence, end) >= (old_recurrence, old_end):
             return False
+        if recurrence < old_recurrence:
+            if self._busy_cycles(root.block) >= old_recurrence:
+                return False
+        elif self._pressure(chain) >= self.registers:
+            return False
         self._rebuild(chain, joins)
         return True
+
+    def _busy_cycles(self, block: Block) -> int:
+        """The cycles that the pipes take for the sums and products of
+        `block`, however short its recurrences are."""
+        counts = [0] * 3
+        for operation in block.operations:
+            kind = _PIPES.get(operation.name)
+            if kind is not None:
+                counts[kind] += 1
+        return busy_cycles(self.ports, counts)
+
+    def _pressure(self, chain: _Chain) -> int:
+        """The most floating-point values alive at once from the first
+        operand of `chain` on to its root, in definition order."""
+        block = chain.root.block
+        position = {operation: n for n, operation in enumerate(block.operations)}
+        last = position[chain.root]
+        first = min(
+            (
+                position[value.owner]
+                for value, _ in chain.operands
+                if isinstance(value.owner, Operation) and value.owner.block is block
+            ),
+            default=0,
+        )
+        change = [0] * (len(position) + 2)
+        values = dict.fromkeys(
+            value
+            for operation in block.operations
+            for value in (
+                *(operand.value for operand in operation.operands),
+                *operation.results,
+            )
+            if _is_float(value)
+        )
+        for value in values:
+            owner = value.owner
+            start = (
+                position[owner]
+                if isinstance(owner, Operation) and owner.block is block
+                else 0
+            )
+            end = start
+            for use in value.uses:
+                if isinstance(use, OpOperand) and use.owner.block is block:
+                    end = max(end, position[use.owner])
+                else:
+                    end = len(position)
+            change[start] += 1
+            change[end] -= 1
+        alive = most = 0
+        for n in range(last + 1):
+            alive += change[n]
+            if n >= first:
+                most = max(most, alive)
+        return most
 
     def _rebuild(self, chain: _Chain, joins: Sequence[tuple[int, int]]) -> None:
         root = chain.root
@@ -252,6 +330,14 @@ class _Balancer:
         self.ready.clear()
 
 
+def _is_float(value: Value) -> bool:
+    if value.type is type_state:
+        return False
+    typ = g.value_type(value)
+    element = typ.element_type if isinstance(typ, VectorType) else typ
+    return element is typ_float or element is typ_double
+
+
 def _stays_at_its_reader(value: Value, block: Block) -> bool:
     """Whether `value` is a load that its reader may fold, or the result of
     another operation of `block` with side effects, such as a call."""
@@ -263,7 +349,35 @@ def _stays_at_its_reader(value: Value, block: Block) -> bool:
     return any(operand.value.type is type_state for operand in owner.operands)
 
 
-def balance_sums(function: MIFunction, latencies: FloatLatencies) -> bool:
+def busy_cycles(ports: Ports, counts: Sequence[int]) -> int:
+    """The fewest cycles in which the pipes of `ports` run `counts[k]`
+    operations of each kind `k`: the most that any set of pipes has to do
+    for the operations that can use only them, by its number of pipes."""
+    if not ports:
+        return 0
+    work: dict[int, int] = {}
+    for uses, count in zip(ports, counts, strict=True):
+        if count:
+            for mask, cycles in uses:
+                work[mask] = work.get(mask, 0) + count * cycles
+    masks = list(work)
+    unions = {0}
+    for mask in masks:
+        unions |= {union | mask for union in unions}
+    most = 0
+    for union in unions:
+        if union:
+            total = sum(work[mask] for mask in masks if mask & ~union == 0)
+            most = max(most, -(-total // union.bit_count()))
+    return most
+
+
+def balance_sums(
+    function: MIFunction,
+    latencies: FloatLatencies,
+    ports: Ports,
+    registers: int,
+) -> bool:
     if not any(
         _is_balanceable(operation)
         for block in function.blocks
@@ -271,7 +385,7 @@ def balance_sums(function: MIFunction, latencies: FloatLatencies) -> bool:
     ):
         return False
     sort_into_definition_order(function.blocks)
-    balancer = _Balancer(function, latencies)
+    balancer = _Balancer(function, latencies, ports, registers)
     changed = False
     for block in function.blocks:
         roots = [

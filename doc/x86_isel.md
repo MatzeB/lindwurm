@@ -4191,7 +4191,16 @@ products are fused. A loop with four accumulators ends in
 selected instructions that carry the fast-math flags. Here generic MIR is the
 place: the flags do not go beyond it, a fused operation is one operand and
 cannot be taken apart, and the latencies it needs are those that decide the
-fusion. It does not see the ports, nor the schedule.
+fusion. It does not see the schedule. It sees the ports only as a bound: the
+cycles the pipes of the tuning CPU need for the additions, multiplications
+and fused operations of a block, at least, taken from the resources of the
+`WriteFAdd`, `WriteFMul` and `WriteFMA` records of its scheduling model
+(`FLOAT_PORTS`). A recurrence no longer than that does not limit the loop,
+and its chain stays. Haswell adds on one pipe, Zen 4 on two, and their
+multiplications share two; on Zen 4 a fused operation holds its pipe for
+two cycles. A vector counts as one operation, whatever its width.
+A tree that only makes a result ready earlier is not built where as many
+floating-point values are alive at once as there are registers.
 
 Integer chains are balanced after selection (`x86/reassociation.py`), where
 LEA and the folded loads are known. Functions optimized for size keep their

@@ -42,6 +42,7 @@ from x86.gen.features import (
     CPUS,
     FEATURE_NAMES,
     FLOAT_LATENCIES,
+    FLOAT_PORTS,
     IMPLIES,
     X86Feature,
 )
@@ -179,6 +180,10 @@ class X86Policy:
     # optimizing for size. They decide which sums of products a loop carries
     # are fused (isel/contraction.py).
     float_latencies: tuple[int, int, int] | None = None
+    # The pipes the same three hold, as FLOAT_PORTS of x86/gen/features.py
+    # has them: how many cycles the sums of a block take at least
+    # (isel/sum_trees.py).
+    float_ports: tuple[tuple[tuple[int, int], ...], ...] = ()
     # Call through a loaded pointer with the load folded in, `call *mem`;
     # off where that slows the loads and stores of stack slots around it
     # (tuning CPUs in _REGISTER_CALL_TARGET_CPUS), unless for size.
@@ -1142,6 +1147,7 @@ def policy_from_attributes(
         float_latencies=None
         if optimize_for_size
         else FLOAT_LATENCIES.get(tune_cpu, FLOAT_LATENCIES["generic"]),
+        float_ports=FLOAT_PORTS.get(tune_cpu, FLOAT_PORTS["generic"]),
         loop_latency_order=tune_cpu in _LOOP_LATENCY_ORDER_CPUS,
         fold_call_target_loads=optimize_for_size
         or tune_cpu not in _REGISTER_CALL_TARGET_CPUS,

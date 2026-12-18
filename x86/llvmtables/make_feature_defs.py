@@ -14,7 +14,11 @@ The generated module has
   features, closed under implication, and its tuning flags;
 - `FLOAT_LATENCIES`, each processor name whose scheduling model has them to
   the cycles of a floating-point addition, multiplication and fused
-  multiply-add.
+  multiply-add;
+- `FLOAT_PORTS`, each such processor name to the pipes that the three use:
+  per operation, each resource it holds as a mask of pipes and the cycles it
+  holds it. A resource of several units, or a group of resources, has one
+  bit per unit, numbered per scheduling model.
 """
 
 from __future__ import annotations
@@ -80,6 +84,71 @@ def _float_latencies(data: dict[str, Record], processors: list[Record]) -> list[
         seen.add(cpu)
         add, multiply, fused = (cycles[model, write] for write in writes)
         out.append(f'    "{cpu}": ({add}, {multiply}, {fused}),')
+    out.append("})")
+    return out
+
+
+def _units(name: str, data: dict[str, Record]) -> list[str]:
+    """The units of a resource or a group of resources, one entry each."""
+    record = data[name]
+    if "ProcResGroup" in record["!superclasses"]:
+        return [
+            unit
+            for member in record["Resources"]
+            for unit in _units(_def_name(member), data)
+        ]
+    return [f"{name}.{n}" for n in range(record["NumUnits"])]
+
+
+def _float_ports(data: dict[str, Record], processors: list[Record]) -> list[str]:
+    """`FLOAT_PORTS`, from the resources of the same `WriteRes` records."""
+    writes = ("WriteFAdd", "WriteFMul", "WriteFMA")
+    uses: dict[tuple[str, str], list[tuple[list[str], int]]] = {}
+    for record in data.values():
+        if "WriteRes" not in record["!superclasses"]:
+            continue
+        write = _def_name(record["WriteType"])
+        if write not in writes:
+            continue
+        resources = [_def_name(resource) for resource in record["ProcResources"]]
+        cycles = record["ReleaseAtCycles"] or [1] * len(resources)
+        uses[_def_name(record["SchedModel"]), write] = [
+            (_units(resource, data), held)
+            for resource, held in zip(resources, cycles, strict=True)
+        ]
+    out = [
+        "",
+        "# Processor name to the pipes of a scalar floating-point addition,",
+        "# multiplication and fused multiply-add: for each, the resources it",
+        "# holds as (mask of pipes, cycles).",
+        "FLOAT_PORTS: frozendict[",
+        "    str, tuple[tuple[tuple[int, int], ...], ...]",
+        "] = frozendict({",
+    ]
+    seen: set[str] = set()
+    for record in processors:
+        cpu, model = record["Name"], _def_name(record["SchedModel"])
+        if cpu in seen or any((model, write) not in uses for write in writes):
+            continue
+        seen.add(cpu)
+        names = sorted(
+            {
+                unit
+                for write in writes
+                for units, _ in uses[model, write]
+                for unit in units
+            }
+        )
+        bit = {name: 1 << n for n, name in enumerate(names)}
+        per_write = [
+            tuple(
+                (sum(bit[unit] for unit in units), held)
+                for units, held in uses[model, write]
+                if units
+            )
+            for write in writes
+        ]
+        out.append(f'    "{cpu}": {tuple(per_write)!r},')
     out.append("})")
     return out
 
@@ -150,6 +219,7 @@ def generate(data: dict[str, Record]) -> str:
         out.append("    ),")
     out.append("})")
     out += _float_latencies(data, processors)
+    out += _float_ports(data, processors)
     return "\n".join(out) + "\n"
 
 

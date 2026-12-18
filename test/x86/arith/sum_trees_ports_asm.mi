@@ -1,0 +1,169 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// A carried chain of sums stays where the additions of its block take as long
+// on the pipes of the tuning CPU (isel/sum_trees.py): Haswell adds on one
+// pipe, Zen 4 on two.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @one_pipe(ptr, ptr, ptr, i64) #0
+declare void @two_pipes(ptr, ptr, ptr, i64) #1
+attributes #0 = { nounwind "target-cpu"="haswell" }
+attributes #1 = { nounwind "target-cpu"="haswell" "tune-cpu"="znver4" }
+}
+g = import generic
+func @one_pipe {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %r:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [16]
+    %scevgep1:llvm<ptr> = g.ptr_add %p, %1
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<double> = g.fconst [0x0p+0]
+    %4:llvm<i64> = g.iconst [-16]
+    %5:llvm<i64> = g.iconst [-8]
+    %6:llvm<i64> = g.iconst [3]
+    %7:llvm<i64> = g.iconst [1]
+    %8:llvm<i64> = g.iconst [24]
+    g.br
+    > ^loop %0, %scevgep1, %2, %3
+  ^loop(%9:state, %lsr.iv:llvm<ptr>, %i:llvm<i64>, %s:llvm<double>):
+    %scevgep3:llvm<ptr> = g.ptr_add %lsr.iv, %4
+    %x0:llvm<double>, %10:state = g.load %scevgep3, %9
+    %scevgep4:llvm<ptr> = g.ptr_add %lsr.iv, %5
+    %x1:llvm<double>, %11:state = g.load %scevgep4, %9
+    %x2:llvm<double>, %12:state = g.load %lsr.iv, %9
+    %13:state = g.state_join %10:state, %11:state, %12:state
+    %u0:llvm<double> = g.fadd %x0, %x1
+    %u1:llvm<double> = g.fadd %u0, %x2
+    %y0:llvm<double> = g.fmul %x0, %x0
+    %u2:llvm<double> = g.fadd %u1, %y0
+    %y1:llvm<double> = g.fmul %x1, %x1
+    %u3:llvm<double> = g.fadd %u2, %y1
+    %y2:llvm<double> = g.fmul %x2, %x2
+    %u4:llvm<double> = g.fadd %u3, %y2
+    %u5:llvm<double> = g.fadd %u4, %x0
+    %lsr.shl:llvm<i64> = g.shl %i, %6
+    %scevgep:llvm<ptr> = g.ptr_add %q, %lsr.shl
+    %14:state = g.store %u5, %scevgep, %13
+    %j:llvm<i64> = g.add %i, %7
+    %e:llvm<i1> = g.icmp [pred=$g.eq] %n, %j
+    %scevgep2:llvm<ptr> = g.ptr_add %lsr.iv, %8
+    %c0:llvm<double> = g.fadd [flags=("reassoc", "nsz")] %s, %y0
+    %c1:llvm<double> = g.fadd [flags=("reassoc", "nsz")] %c0, %y1
+    %c2:llvm<double> = g.fadd [flags=("reassoc", "nsz")] %c1, %y2
+    g.br [probabilities=(0x04000000, 0x7c000000)] %e
+    > ^exit %14
+    > ^loop %14, %scevgep2, %j, %c2
+  ^exit(%15:state):
+    %16:state = g.store %c2, %r, %15
+    g.return
+    > ^abi_exit %16
+  ^abi_exit(%17:state):
+}
+// ```output
+// one_pipe:
+// 	addq	$16, %rdi
+// 	xorl	%eax, %eax
+// 	vxorps	%xmm0, %xmm0, %xmm0
+// 	.p2align	4
+// .LBB0_1:
+// 	vmovsd	-16(%rdi), %xmm1
+// 	vmulsd	%xmm1, %xmm1, %xmm2
+// 	vaddsd	%xmm2, %xmm0, %xmm0
+// 	vmovsd	-8(%rdi), %xmm3
+// 	vmovsd	(%rdi), %xmm4
+// 	vaddsd	%xmm3, %xmm1, %xmm5
+// 	vaddsd	%xmm4, %xmm5, %xmm5
+// 	vaddsd	%xmm2, %xmm5, %xmm5
+// 	vmulsd	%xmm3, %xmm3, %xmm3
+// 	vaddsd	%xmm3, %xmm0, %xmm0
+// 	vaddsd	%xmm3, %xmm5, %xmm5
+// 	vmulsd	%xmm4, %xmm4, %xmm4
+// 	vaddsd	%xmm4, %xmm5, %xmm5
+// 	vaddsd	%xmm1, %xmm5, %xmm5
+// 	vmovsd	%xmm5, (%rsi,%rax,8)
+// 	vaddsd	%xmm4, %xmm0, %xmm0
+// 	incq	%rax
+// 	addq	$24, %rdi
+// 	cmpq	%rax, %rcx
+// 	jne	.LBB0_1
+// 	vmovsd	%xmm0, (%rdx)
+// 	retq
+// ```
+func @two_pipes {
+  attributes nounwind "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %r:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [16]
+    %scevgep1:llvm<ptr> = g.ptr_add %p, %1
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<double> = g.fconst [0x0p+0]
+    %4:llvm<i64> = g.iconst [-16]
+    %5:llvm<i64> = g.iconst [-8]
+    %6:llvm<i64> = g.iconst [3]
+    %7:llvm<i64> = g.iconst [1]
+    %8:llvm<i64> = g.iconst [24]
+    g.br
+    > ^loop %0, %scevgep1, %2, %3
+  ^loop(%9:state, %lsr.iv:llvm<ptr>, %i:llvm<i64>, %s:llvm<double>):
+    %scevgep3:llvm<ptr> = g.ptr_add %lsr.iv, %4
+    %x0:llvm<double>, %10:state = g.load %scevgep3, %9
+    %scevgep4:llvm<ptr> = g.ptr_add %lsr.iv, %5
+    %x1:llvm<double>, %11:state = g.load %scevgep4, %9
+    %x2:llvm<double>, %12:state = g.load %lsr.iv, %9
+    %13:state = g.state_join %10:state, %11:state, %12:state
+    %u0:llvm<double> = g.fadd %x0, %x1
+    %u1:llvm<double> = g.fadd %u0, %x2
+    %y0:llvm<double> = g.fmul %x0, %x0
+    %u2:llvm<double> = g.fadd %u1, %y0
+    %y1:llvm<double> = g.fmul %x1, %x1
+    %u3:llvm<double> = g.fadd %u2, %y1
+    %y2:llvm<double> = g.fmul %x2, %x2
+    %u4:llvm<double> = g.fadd %u3, %y2
+    %u5:llvm<double> = g.fadd %u4, %x0
+    %lsr.shl:llvm<i64> = g.shl %i, %6
+    %scevgep:llvm<ptr> = g.ptr_add %q, %lsr.shl
+    %14:state = g.store %u5, %scevgep, %13
+    %j:llvm<i64> = g.add %i, %7
+    %e:llvm<i1> = g.icmp [pred=$g.eq] %n, %j
+    %scevgep2:llvm<ptr> = g.ptr_add %lsr.iv, %8
+    %c0:llvm<double> = g.fadd [flags=("reassoc", "nsz")] %s, %y0
+    %c1:llvm<double> = g.fadd [flags=("reassoc", "nsz")] %c0, %y1
+    %c2:llvm<double> = g.fadd [flags=("reassoc", "nsz")] %c1, %y2
+    g.br [probabilities=(0x04000000, 0x7c000000)] %e
+    > ^exit %14
+    > ^loop %14, %scevgep2, %j, %c2
+  ^exit(%15:state):
+    %16:state = g.store %c2, %r, %15
+    g.return
+    > ^abi_exit %16
+  ^abi_exit(%17:state):
+}
+// ```output
+// two_pipes:
+// 	addq	$16, %rdi
+// 	xorl	%eax, %eax
+// 	vxorps	%xmm0, %xmm0, %xmm0
+// 	.p2align	4
+// .LBB1_1:
+// 	vmovsd	-16(%rdi), %xmm1
+// 	vmovsd	-8(%rdi), %xmm2
+// 	vmulsd	%xmm2, %xmm2, %xmm3
+// 	vaddsd	%xmm2, %xmm1, %xmm2
+// 	vmovsd	(%rdi), %xmm4
+// 	vaddsd	%xmm4, %xmm2, %xmm2
+// 	vmulsd	%xmm4, %xmm4, %xmm4
+// 	vmulsd	%xmm1, %xmm1, %xmm5
+// 	vaddsd	%xmm5, %xmm2, %xmm2
+// 	vaddsd	%xmm5, %xmm4, %xmm5
+// 	vaddsd	%xmm5, %xmm3, %xmm5
+// 	vaddsd	%xmm0, %xmm5, %xmm0
+// 	vaddsd	%xmm3, %xmm2, %xmm2
+// 	vaddsd	%xmm4, %xmm2, %xmm2
+// 	vaddsd	%xmm1, %xmm2, %xmm2
+// 	vmovsd	%xmm2, (%rsi,%rax,8)
+// 	incq	%rax
+// 	addq	$24, %rdi
+// 	cmpq	%rax, %rcx
+// 	jne	.LBB1_1
+// 	vmovsd	%xmm0, (%rdx)
+// 	retq
+// ```

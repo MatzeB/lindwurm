@@ -23,7 +23,9 @@ size and execution-mode conditions, conservatively exclude a form.
 
 make_feature_defs.py also takes the latencies of floating-point additions,
 multiplications and fused multiply-adds from the scheduling model of each
-CPU (FLOAT_LATENCIES).
+CPU (FLOAT_LATENCIES), and the pipes they hold (FLOAT_PORTS): the units of
+the resources and resource groups of their WriteRes records, as bit masks
+numbered per model, with the cycles each is held.
 
 instruction_groups.py expands backend prefix rules into opcode-keyed fusion,
 flag-user, native x87 stack-barrier and approximate-latency tables in

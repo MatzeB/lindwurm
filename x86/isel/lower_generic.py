@@ -1961,7 +1961,12 @@ def lower_x86_mir(function: MIFunction, policy: X86Policy) -> bool:
     )
     # What is left of sums once their products are fused.
     if policy.float_latencies is not None:
-        changed |= balance_sums(function, FloatLatencies(*policy.float_latencies))
+        changed |= balance_sums(
+            function,
+            FloatLatencies(*policy.float_latencies),
+            policy.float_ports,
+            32 if X86Feature.FeatureVLX in policy.features else 16,
+        )
     # Preserve complete word idioms before choosing their free-width parts.
     changed |= apply_rewrites(
         FREE_WIDTH_REWRITES,
