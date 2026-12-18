@@ -1,5 +1,5 @@
 use super::*;
-use crate::graph::dominance::compute_dominator_tree;
+use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use std::fmt;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,6 +43,23 @@ impl<T, B> Context<T, B> {
     /// Checks structure, def/use links, edge arity, terminators and SSA dominance.
     /// Dialects additionally check types and opcode-specific constraints.
     pub fn verify_region(&self, region: RegionId, options: VerifyOptions) -> Vec<VerifyError> {
+        self.verify_region_with_dominance(region, options, |_, _, _, _, _| None)
+    }
+
+    /// A dialect can restrict the edges on which a result is available.
+    /// Check this per use, even when block dominance is already known.
+    pub(crate) fn verify_region_with_dominance(
+        &self,
+        region: RegionId,
+        options: VerifyOptions,
+        check: impl Fn(
+            &DominatorTree<BlockId>,
+            BlockId,
+            BlockId,
+            ValueId,
+            OperandOwner,
+        ) -> Option<&'static str>,
+    ) -> Vec<VerifyError> {
         let blocks = self.region(region).blocks();
         let mut errors = Vec::new();
         // Values, operands and operations by their number in the context.
@@ -241,6 +258,9 @@ impl<T, B> Context<T, B> {
                         operand.number
                     )
                 });
+                if let Some(message) = check(&dom, def, b, v, operand.owner) {
+                    error(&mut errors, &ctx, message);
+                }
                 if def != b && shown[def.0] != Some(b) {
                     if !dom.is_reachable(def) || !dom.dominates(def, b) {
                         error(&mut errors, &ctx, "definition does not dominate use");

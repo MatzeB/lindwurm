@@ -244,3 +244,51 @@ fn damaged_mir_gives_the_errors_of_the_checks_alone() {
         assert!(messages.contains(expected), "no damage gave {expected:?}");
     }
 }
+
+#[test]
+fn invoke_result_needs_the_normal_edge() {
+    let input = include_str!("../../python/test/simplify/simplify.invoke_undef_phi.ll");
+    for stage in ["isel.llvm2mir.llvm2mir", "x86.isel.x86_select_instructions"] {
+        let options = Options {
+            selection: Selection {
+                stop_after: Some(stage.into()),
+                ..Selection::default()
+            },
+            ..Options::default()
+        };
+        let text = driver::compile_llvm(input, &options).unwrap();
+        let mut module = llparse::mir_parse::parse_file(text.into_utf8().unwrap()).unwrap();
+        let function = &module.functions[0];
+        let c = &mut module.contexts[0];
+        let entry = c.block(function.entry(c).unwrap());
+        let invoke = *entry.operations().last().unwrap();
+        let result = *c
+            .operation(invoke)
+            .results()
+            .iter()
+            .find(|&&v| c.value(v).ty != Type::State)
+            .unwrap();
+        let unwind = entry.outgoing()[1];
+        let exit = c.block(function.exit(c).unwrap()).incoming()[0];
+        let errors = |c: &Context, ask| {
+            function.verify_asking(c, None, &[], &RegisterUnits::EMPTY, false, ask)
+        };
+        assert_eq!(errors(c, true), []);
+        // Read the result directly on the unwind edge, then at the join
+        // where the normal destination also has an incoming path from the pad.
+        for edge in [unwind, exit] {
+            let operand = c.edge(edge).operands()[1];
+            let saved = c.operand(operand).value;
+            c.set_operand(operand, Some(result));
+            let found = errors(c, true);
+            assert_eq!(found, errors(c, false));
+            assert!(
+                found
+                    .iter()
+                    .any(|e| e.message == "An invoke's results exist only on its normal edge"),
+                "{stage}: {found:?}"
+            );
+            c.set_operand(operand, saved);
+        }
+    }
+}

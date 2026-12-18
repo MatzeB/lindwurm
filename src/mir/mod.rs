@@ -6,6 +6,7 @@ pub mod definition_order;
 pub mod emitted_blocks;
 pub mod equal_arguments;
 pub mod generic;
+pub mod invoke_results;
 pub mod llvm_type;
 pub mod notes;
 pub mod output_blocks;

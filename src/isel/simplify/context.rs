@@ -12,6 +12,7 @@ use crate::hash::HashMap;
 use crate::ir::{BlockId, OperationId, ValueId, ValueProducer};
 use crate::isel::rewrite::matchers;
 use crate::mir::generic::{GenericProps, Predicate};
+use crate::mir::invoke_results::{invoke_result_reaches, is_invoke_result};
 use crate::mir::{Context, DataValue, GenericOp, LlvmType, MIFunction, Type};
 use num_bigint::BigInt;
 use num_traits::{One, Signed, Zero};
@@ -913,6 +914,9 @@ pub fn dominates_phi(sx: &Sx<'_>, term: &Term, phi: ValueId) -> bool {
     };
     if !tree.is_reachable(block) || !tree.is_reachable(phi_owner) {
         return false;
+    }
+    if is_invoke_result(sx.mir, *value) {
+        return invoke_result_reaches(sx.mir, &tree, block, phi_owner);
     }
     tree.dominates(block, phi_owner)
 }

@@ -1,3 +1,4 @@
+use super::invoke_results::{invoke_result_reaches, is_invoke_result};
 use super::*;
 use crate::ir::{FastMap as HashMap, FastSet as HashSet};
 use crate::ir::{LazyStr, ValueProducer, VerifyError, VerifyOptions};
@@ -185,7 +186,17 @@ impl MIFunction {
         let registers_assigned = self
             .properties
             .contains(&FunctionProperty::RegistersAssigned);
-        let mut errors = c.verify_region(self.body, options);
+        let mut errors =
+            c.verify_region_with_dominance(self.body, options, |tree, def, block, value, owner| {
+                let available = if def != block {
+                    !is_invoke_result(c, value) || invoke_result_reaches(c, tree, def, block)
+                } else if let OperandOwner::Edge(edge) = owner {
+                    c.block(block).outgoing().first() == Some(&edge) || !is_invoke_result(c, value)
+                } else {
+                    true
+                };
+                (!available).then_some("An invoke's results exist only on its normal edge")
+            });
         let well_formed = errors.is_empty();
         let mut order = super::verify_quick::DefinitionOrder::new(c);
         let mut labels = HashSet::default();
