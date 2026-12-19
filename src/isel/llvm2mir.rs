@@ -1399,8 +1399,13 @@ pub fn llvm2mir(
     let mut reader = super::pseudo_probes::has_pseudo_probes(llvm)
         .then(super::pseudo_probes::CallProbes::default);
     for (&instruction, &operation) in transfer.operations.clone().iter() {
-        let mut properties =
-            instruction_properties(llvm, printer, instruction, transfer.ops[&instruction])?;
+        let mut properties = instruction_properties(
+            llvm,
+            printer,
+            instruction,
+            transfer.ops[&instruction],
+            &mut module.alias_fact_pool,
+        )?;
         if let Some(reader) = &mut reader
             && matches!(
                 properties.generic,
@@ -1619,11 +1624,13 @@ fn sync_scope_bytes(llvm: &LlvmModule, scope: Option<crate::llvm_ir::SyncScopeId
 /// `!range` as `range`, and the alias facts of `!tbaa`, `!alias.scope` and `!noalias`, for the
 /// records that have them.
 fn metadata_fields(
+    pool: &mut super::alias_metadata::AliasFactPool,
     llvm: &LlvmModule,
     instruction: InstructionId,
     kind: PropsKind,
     fields: &mut Fields,
-) -> Result<(), Error> {
+) -> Result<super::alias_metadata::AliasFacts, Error> {
+    let mut facts = super::alias_metadata::AliasFacts::default();
     let has_value_fields = matches!(
         kind,
         PropsKind::Cast
@@ -1648,22 +1655,12 @@ fn metadata_fields(
             b"nonnull" if has_value_fields => {
                 fields.0.insert("nonnull".into(), DataValue::Bool(true));
             }
-            b"tbaa" if memory_access => {
-                if let Some(tag) = super::alias_metadata::tbaa_tag(llvm, attachment.node) {
-                    fields.0.insert("tbaa".into(), tag.to_data());
-                }
+            b"tbaa" if memory_access => facts.tbaa = pool.tag_from_node(llvm, attachment.node),
+            b"alias.scope" if memory_access => {
+                facts.alias_scopes = pool.scopes_from_node(llvm, attachment.node)
             }
-            b"alias.scope" | b"noalias" if memory_access => {
-                if let Some(scopes) = super::alias_metadata::alias_scopes(llvm, attachment.node) {
-                    let name = if attachment.kind.as_bytes() == b"noalias" {
-                        "noalias_scopes"
-                    } else {
-                        "alias_scopes"
-                    };
-                    fields
-                        .0
-                        .insert(name.into(), super::alias_metadata::scopes_to_data(&scopes));
-                }
+            b"noalias" if memory_access => {
+                facts.noalias_scopes = pool.scopes_from_node(llvm, attachment.node)
             }
             b"range" if has_value_fields => {
                 if let Some(pairs) = range_pairs(llvm, attachment.node) {
@@ -1673,7 +1670,7 @@ fn metadata_fields(
             _ => {}
         }
     }
-    Ok(())
+    Ok(facts)
 }
 
 /// The bounds of `!range !{iN lower, iN upper, ...}`, in order.
@@ -1868,6 +1865,7 @@ fn instruction_properties(
     printer: &ValuePrinter<'_>,
     instruction: InstructionId,
     op: GenericOp,
+    pool: &mut super::alias_metadata::AliasFactPool,
 ) -> Result<OperationProperties, Error> {
     let data = llvm.instruction(instruction)?;
     let flags = data.small_data().map_or(Flags(0), |data| flags_of(&data));
@@ -2022,9 +2020,10 @@ fn instruction_properties(
         }
         other => return unsupported(format!("properties of {other:?}")),
     }
-    metadata_fields(llvm, instruction, op.info().props, &mut fields)?;
-    let generic =
+    let facts = metadata_fields(pool, llvm, instruction, op.info().props, &mut fields)?;
+    let mut generic =
         GenericProps::from_attributes(op.info().props, fields.0).map_err(Error::Unsupported)?;
+    facts.apply(&mut generic);
     Ok(OperationProperties::new(generic))
 }
 

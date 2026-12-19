@@ -615,20 +615,16 @@ fn alias_facts(
     cx: &impl MemoryCx,
     access: OperationId,
 ) -> Option<(
-    Option<alias_metadata::TbaaTag>,
-    Option<alias_metadata::Scopes>,
-    Option<alias_metadata::Scopes>,
+    Option<&alias_metadata::TbaaTag>,
+    Option<&alias_metadata::Scopes>,
+    Option<&alias_metadata::Scopes>,
 )> {
     let (tbaa, scopes, noalias) = match matchers::generic(cx.context(), access) {
         GenericProps::Load(record) => (&record.tbaa, &record.alias_scopes, &record.noalias_scopes),
         GenericProps::Store(record) => (&record.tbaa, &record.alias_scopes, &record.noalias_scopes),
         _ => return None,
     };
-    Some((
-        tbaa.as_ref().and_then(alias_metadata::TbaaTag::from_data),
-        scopes.as_ref().and_then(alias_metadata::scopes_from_data),
-        noalias.as_ref().and_then(alias_metadata::scopes_from_data),
-    ))
+    Some((tbaa.as_deref(), scopes.as_deref(), noalias.as_deref()))
 }
 
 /// Whether LLVM's alias metadata of the two accesses keeps them apart, by the proofs the policy
@@ -639,13 +635,12 @@ fn metadata_disjoint(cx: &impl MemoryCx, first: OperationId, second: OperationId
     };
     let policy = cx.policy();
     if policy.tbaa
-        && let (Some(x), Some(y)) = (&a.0, &b.0)
+        && let (Some(x), Some(y)) = (a.0, b.0)
         && alias_metadata::tbaa_disjoint(x, y)
     {
         return true;
     }
-    policy.scopes
-        && alias_metadata::scopes_disjoint(a.1.as_ref(), a.2.as_ref(), b.1.as_ref(), b.2.as_ref())
+    policy.scopes && alias_metadata::scopes_disjoint(a.1, a.2, b.1, b.2)
 }
 
 /// Whether accesses of these sizes at two pointers never share a byte (Python

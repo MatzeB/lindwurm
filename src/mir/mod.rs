@@ -696,6 +696,7 @@ pub struct DataBlock {
 }
 #[derive(Debug)]
 pub struct Module {
+    pub alias_fact_pool: crate::isel::alias_metadata::AliasFactPool,
     pub target: MIRTarget,
     /// The arena of each function, by the function's index: a function's blocks, operations
     /// and values are numbered within its function. The contexts share their opcodes.
@@ -743,6 +744,7 @@ impl Module {
     pub fn new(target: MIRTarget) -> Self {
         Self {
             target,
+            alias_fact_pool: Default::default(),
             contexts: Vec::new(),
             data_blocks: Vec::new(),
             data: None,

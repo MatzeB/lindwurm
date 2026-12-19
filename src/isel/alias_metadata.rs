@@ -18,16 +18,18 @@
 //! In generic MIR the facts are the `tbaa`, `alias_scopes` and `noalias_scopes` fields of loads
 //! and stores: a `TBAATag(access=..., chain=(...), path=((n, offset), ...))` record and tuples of
 //! (scope, domain) pairs.
-use crate::hash::HashSet;
+use crate::hash::{HashMap, HashSet};
 use crate::llvm_ir::{
     IntegerConstantFold, MetadataId, MetadataNodeData, MetadataValue, Module as LlvmModule,
 };
 use crate::mir::DataValue;
+use crate::mir::{GenericProps, generic};
 use num_traits::ToPrimitive;
+use std::sync::Arc;
 
 /// A struct-path TBAA tag: the access type, its ancestors from itself to the root, and the types
 /// from the base at the access's offset down to the root with the offset into each, as `!N`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct TbaaTag {
     pub access: u64,
     pub chain: Vec<u64>,
@@ -357,4 +359,282 @@ pub fn scopes_disjoint(
 ) -> bool {
     !may_alias_in_scopes(first_scopes, second_noalias)
         || !may_alias_in_scopes(second_scopes, first_noalias)
+}
+
+pub type SharedTag = Arc<TbaaTag>;
+pub type SharedScopes = Arc<Scopes>;
+
+impl generic::Field for SharedTag {
+    fn from_data(value: &DataValue) -> Result<Self, String> {
+        TbaaTag::from_data(value)
+            .map(Arc::new)
+            .ok_or_else(|| "expected a TBAATag".into())
+    }
+    fn to_data(&self) -> DataValue {
+        self.as_ref().to_data()
+    }
+}
+impl generic::Field for SharedScopes {
+    fn from_data(value: &DataValue) -> Result<Self, String> {
+        scopes_from_data(value)
+            .map(Arc::new)
+            .ok_or_else(|| "expected alias scopes".into())
+    }
+    fn to_data(&self) -> DataValue {
+        scopes_to_data(self)
+    }
+}
+
+/// Node identity avoids repeated decoding, including nodes that give no fact.
+/// Value equality also shares facts from different nodes and from MIR text.
+#[derive(Default, Debug)]
+pub struct AliasFactPool {
+    tags: HashSet<SharedTag>,
+    scopes: HashSet<SharedScopes>,
+    tag_nodes: HashMap<MetadataId, Option<SharedTag>>,
+    scope_nodes: HashMap<MetadataId, Option<SharedScopes>>,
+}
+
+fn intern<T: Eq + std::hash::Hash>(set: &mut HashSet<Arc<T>>, value: Arc<T>) -> Arc<T> {
+    if let Some(existing) = set.get(&value) {
+        return existing.clone();
+    }
+    set.insert(value.clone());
+    value
+}
+
+impl AliasFactPool {
+    pub fn intern_tag(&mut self, tag: SharedTag) -> SharedTag {
+        intern(&mut self.tags, tag)
+    }
+    pub fn intern_scopes(&mut self, scopes: SharedScopes) -> SharedScopes {
+        intern(&mut self.scopes, scopes)
+    }
+
+    pub fn tag_from_node(&mut self, llvm: &LlvmModule, node: MetadataId) -> Option<SharedTag> {
+        self.tag_nodes
+            .entry(node)
+            .or_insert_with(|| tbaa_tag(llvm, node).map(|t| intern(&mut self.tags, Arc::new(t))))
+            .clone()
+    }
+    pub fn scopes_from_node(
+        &mut self,
+        llvm: &LlvmModule,
+        node: MetadataId,
+    ) -> Option<SharedScopes> {
+        self.scope_nodes
+            .entry(node)
+            .or_insert_with(|| {
+                alias_scopes(llvm, node).map(|s| intern(&mut self.scopes, Arc::new(s)))
+            })
+            .clone()
+    }
+    pub fn intern_record(&mut self, record: &mut GenericProps) {
+        if let Some((tag, scopes, noalias)) = memory_fields(record) {
+            *tag = tag.take().map(|t| self.intern_tag(t));
+            *scopes = scopes.take().map(|s| self.intern_scopes(s));
+            *noalias = noalias.take().map(|s| self.intern_scopes(s));
+        }
+    }
+}
+
+fn memory_fields(
+    record: &mut GenericProps,
+) -> Option<(
+    &mut Option<SharedTag>,
+    &mut Option<SharedScopes>,
+    &mut Option<SharedScopes>,
+)> {
+    match record {
+        GenericProps::Load(r) => Some((&mut r.tbaa, &mut r.alias_scopes, &mut r.noalias_scopes)),
+        GenericProps::Store(r) => Some((&mut r.tbaa, &mut r.alias_scopes, &mut r.noalias_scopes)),
+        _ => None,
+    }
+}
+
+#[derive(Default, Debug, Clone, PartialEq, Eq)]
+pub struct AliasFacts {
+    pub tbaa: Option<SharedTag>,
+    pub alias_scopes: Option<SharedScopes>,
+    pub noalias_scopes: Option<SharedScopes>,
+}
+
+impl AliasFacts {
+    pub fn apply(self, record: &mut GenericProps) {
+        if let Some((tag, scopes, noalias)) = memory_fields(record) {
+            *tag = self.tbaa;
+            *scopes = self.alias_scopes;
+            *noalias = self.noalias_scopes;
+        }
+    }
+}
+
+/// A merged access keeps the union of scopes in common domains, but only
+/// the noalias scopes that every access excludes.
+pub fn merged_alias_facts(parts: &[AliasFacts], pool: &mut AliasFactPool) -> AliasFacts {
+    let Some(first) = parts.first() else {
+        return AliasFacts::default();
+    };
+    let tbaa = first
+        .tbaa
+        .as_ref()
+        .filter(|_| parts.iter().all(|p| p.tbaa == first.tbaa))
+        .map(|t| pool.intern_tag(t.clone()));
+    let mut domains = HashSet::default();
+    let mut common = HashSet::default();
+    if let Some(scopes) = &first.alias_scopes {
+        domains.extend(scopes.iter().map(|&(_, d)| d));
+    }
+    if let Some(scopes) = &first.noalias_scopes {
+        common.extend(scopes.iter().copied());
+    }
+    for part in &parts[1..] {
+        let here: HashSet<_> = part
+            .alias_scopes
+            .iter()
+            .flat_map(|s| s.iter().map(|&(_, d)| d))
+            .collect();
+        domains.retain(|d| here.contains(d));
+        let here: HashSet<_> = part
+            .noalias_scopes
+            .iter()
+            .flat_map(|s| s.iter().copied())
+            .collect();
+        common.retain(|pair| here.contains(pair));
+    }
+    let merged = parts
+        .iter()
+        .filter_map(|p| p.alias_scopes.as_ref())
+        .flat_map(|s| s.iter().copied())
+        .filter(|(_, d)| domains.contains(d))
+        .collect();
+    let mut sorted = |pairs: HashSet<_>| {
+        if pairs.is_empty() {
+            return None;
+        }
+        let mut result: Scopes = pairs.into_iter().collect();
+        result.sort_unstable();
+        Some(pool.intern_scopes(Arc::new(result)))
+    };
+    AliasFacts {
+        tbaa,
+        alias_scopes: sorted(merged),
+        noalias_scopes: sorted(common),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        isel::{llvm2mir, rewrite::matchers},
+        llvm_parse,
+        llvm_print::ValuePrinter,
+        mir, mir_parse, mir_print,
+    };
+
+    #[test]
+    fn merged_facts() {
+        let tag = Arc::new(TbaaTag {
+            access: 1,
+            chain: vec![1],
+            path: vec![(1, 0)],
+        });
+        let a = AliasFacts {
+            tbaa: Some(tag.clone()),
+            alias_scopes: Some(Arc::new(vec![(1, 9), (2, 9), (5, 7)])),
+            noalias_scopes: Some(Arc::new(vec![(3, 9), (4, 9)])),
+        };
+        let b = AliasFacts {
+            tbaa: Some(tag.clone()),
+            alias_scopes: Some(Arc::new(vec![(2, 9), (6, 9)])),
+            noalias_scopes: Some(Arc::new(vec![(4, 9)])),
+        };
+        let mut pool = AliasFactPool::default();
+        let merged = merged_alias_facts(&[a.clone(), b.clone()], &mut pool);
+        let other = merged_alias_facts(&[b, a.clone()], &mut pool);
+        assert!(Arc::ptr_eq(
+            merged.tbaa.as_ref().unwrap(),
+            other.tbaa.as_ref().unwrap()
+        ));
+        assert_eq!(merged.tbaa, Some(tag));
+        for (x, y, expected) in [
+            (
+                merged.alias_scopes,
+                other.alias_scopes,
+                vec![(1, 9), (2, 9), (6, 9)],
+            ),
+            (merged.noalias_scopes, other.noalias_scopes, vec![(4, 9)]),
+        ] {
+            let x = x.unwrap();
+            assert!(Arc::ptr_eq(&x, &y.unwrap()));
+            assert_eq!(*x, expected);
+        }
+        assert_eq!(
+            merged_alias_facts(&[a, AliasFacts::default()], &mut pool),
+            AliasFacts::default()
+        );
+    }
+
+    #[test]
+    fn module_uniques_facts_during_transfer_and_mir_parse() {
+        let llvm = llvm_parse::parse_module(
+            r#"
+    define i32 @f(ptr %p) {
+      %x = load i32, ptr %p, !tbaa !3, !alias.scope !6
+      ret i32 %x
+    }
+    define i32 @g(ptr %p) {
+      %x = load i32, ptr %p, !tbaa !4, !noalias !7
+      ret i32 %x
+    }
+    !0 = !{!"root"}
+    !1 = !{!"char", !0, i64 0}
+    !2 = !{!"int", !1, i64 0}
+    !3 = !{!2, !2, i64 0}
+    !4 = !{!2, !2, i64 0}
+    !5 = distinct !{!5}
+    !6 = !{!8}
+    !7 = !{!8}
+    !8 = distinct !{!8, !5}
+        "#,
+        )
+        .unwrap();
+        let printer = ValuePrinter::new(&llvm).unwrap();
+        let mut module = mir::Module::new(mir::MIRTarget {
+            triple: "x86_64-unknown-linux-gnu".into(),
+            data_layout: "e".into(),
+        });
+        for (id, _) in llvm.functions() {
+            llvm2mir::llvm2mir(&llvm, &printer, id, &mut module, &Default::default()).unwrap();
+        }
+        let text = mir_print::print_file(&module);
+        let parsed = mir_parse::parse_file(text.as_bytes()).unwrap();
+        let other = mir_parse::parse_file(text.as_bytes()).unwrap();
+        assert_eq!(text, mir_print::print_file(&parsed));
+        let tags = [&module, &parsed, &other].map(|m| {
+            let [a, b] = [0, 1].map(|i| {
+                let cx = &m.contexts[i];
+                cx.block(m.functions[i].entry(cx).unwrap())
+                    .operations()
+                    .iter()
+                    .find_map(|&op| match matchers::generic(cx, op) {
+                        GenericProps::Load(r) => Some(r),
+                        _ => None,
+                    })
+                    .unwrap()
+            });
+            let tag = a.tbaa.as_ref().unwrap();
+            assert!(Arc::ptr_eq(tag, b.tbaa.as_ref().unwrap()));
+            assert!(Arc::ptr_eq(
+                a.alias_scopes.as_ref().unwrap(),
+                b.noalias_scopes.as_ref().unwrap()
+            ));
+            tag.clone()
+        });
+        for pair in tags.windows(2) {
+            assert_eq!(pair[0], pair[1]);
+            assert!(!Arc::ptr_eq(&pair[0], &pair[1]));
+        }
+    }
 }

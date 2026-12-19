@@ -6,6 +6,7 @@
 //! as Python's generic printer.
 use super::symbols::Symbol;
 pub use super::symbols::*;
+pub use crate::isel::alias_metadata::{SharedScopes, SharedTag};
 use crate::mir::{DataValue, Type};
 use num_bigint::BigInt;
 use std::collections::BTreeMap;

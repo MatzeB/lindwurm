@@ -849,7 +849,9 @@ impl<'a> Parser<'a> {
                 if payload.is_some() {
                     return Err(fail(format!("g.{} takes no payload", op.spelling())));
                 }
-                GenericProps::from_attributes(kind, map).map_err(fail)?
+                let mut record = GenericProps::from_attributes(kind, map).map_err(fail)?;
+                self.module.alias_fact_pool.intern_record(&mut record);
+                record
             }
         };
         if profiled && probabilities.is_none() {
