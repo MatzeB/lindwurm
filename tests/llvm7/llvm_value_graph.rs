@@ -1456,11 +1456,15 @@ fn metadata_names_preserve_escaped_byte_identity() {
     let (_, function) = module.functions().next().unwrap();
     let ret = module.block(function.blocks()[0]).unwrap().instructions()[0];
     let attachments = module.instruction(ret).unwrap().metadata();
-    assert_eq!(attachments[0].kind.as_bytes(), b"42abc");
-    assert_eq!(attachments[1].kind.as_bytes(), b"\xff.kind");
-    let node = attachments[0].node;
+    assert_eq!(module.metadata_kinds.name(attachments[0].kind), b"42abc");
     assert_eq!(
-        module.attach_instruction_metadata(ret, "42abc".into(), node),
+        module.metadata_kinds.name(attachments[1].kind),
+        b"\xff.kind"
+    );
+    let node = attachments[0].node;
+    let md_42abc = module.metadata_kinds.register("42abc");
+    assert_eq!(
+        module.attach_instruction_metadata(ret, md_42abc, node),
         Err(IrError::InvalidMetadata)
     );
     assert_eq!(
@@ -2209,8 +2213,9 @@ fn metadata_rejects_cross_function_local_values() {
         .map(|(_, function)| module.block(function.blocks()[0]).unwrap().instructions()[0])
         .collect();
     let node = module.instruction(instructions[0]).unwrap().metadata()[0].node;
+    let md_trace = module.metadata_kinds.register("trace");
     assert_eq!(
-        module.attach_instruction_metadata(instructions[1], "trace".into(), node),
+        module.attach_instruction_metadata(instructions[1], md_trace, node),
         Err(IrError::CrossFunction)
     );
     assert_eq!(

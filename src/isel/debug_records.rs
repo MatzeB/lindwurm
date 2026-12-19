@@ -10,6 +10,7 @@ use crate::debuginfo::metadata::{
     DI, attachment, is_definition, is_kind, scope_subprogram, subprogram_of,
 };
 use crate::hash::{HashMap, HashSet};
+use crate::llvm_ir::metadata_kinds::MD_DBG;
 use crate::llvm_ir::{
     BlockItem, DebugNodeKind, FunctionId, InstructionId, IrError, MetadataAsValueData, MetadataId,
     Module, Opcode, OperandId, ValueKind,
@@ -96,7 +97,7 @@ pub fn function_debug(
                 }
                 BlockItem::Instruction(instruction) => {
                     let data = llvm.instruction(instruction)?;
-                    if let Some(location) = attachment(data.metadata(), "dbg") {
+                    if let Some(location) = attachment(data.metadata(), MD_DBG) {
                         add_inlined(llvm, location, &mut inlined, &mut locations, &mut scopes);
                     }
                     if describes_calls
@@ -211,7 +212,7 @@ pub fn strip_debug_info(llvm: &mut Module) -> Result<(), IrError> {
     let not_dbg = |attachments: &[crate::llvm_ir::MetadataAttachment]| -> Vec<_> {
         attachments
             .iter()
-            .filter(|a| a.kind.as_bytes() != b"dbg")
+            .filter(|a| a.kind != MD_DBG)
             .cloned()
             .collect()
     };
@@ -228,7 +229,7 @@ pub fn strip_debug_info(llvm: &mut Module) -> Result<(), IrError> {
         for block in llvm.function(function)?.blocks().to_vec() {
             for instruction in llvm.block(block)?.instructions().to_vec() {
                 let metadata = llvm.instruction(instruction)?.metadata();
-                if metadata.iter().any(|a| a.kind.as_bytes() == b"dbg") {
+                if metadata.iter().any(|a| a.kind == MD_DBG) {
                     let kept = not_dbg(metadata);
                     llvm.set_instruction_metadata(instruction, kept)?;
                 }

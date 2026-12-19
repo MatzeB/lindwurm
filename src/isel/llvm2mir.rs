@@ -12,6 +12,9 @@ use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId as MirBlock, OperationId, ValueId as MirValue};
 use crate::llvm_analysis::branch_probability::{llvm_branch_probabilities, select_probabilities};
 use crate::llvm_ir::DataLayout;
+use crate::llvm_ir::metadata_kinds::{
+    MD_ALIAS_SCOPE, MD_NOALIAS, MD_NONNULL, MD_RANGE, MD_TBAA, MD_UNPREDICTABLE,
+};
 use crate::llvm_ir::{
     Attribute, BlockId, Constant, FunctionId, InstructionData, InstructionId, Module as LlvmModule,
     Opcode, OperandId, Type as LlvmType, ValueId as LlvmValueId, ValueKind,
@@ -1646,23 +1649,23 @@ fn metadata_fields(
     // LLVM's alias metadata on loads and stores (`alias_metadata`).
     let memory_access = matches!(kind, PropsKind::Load | PropsKind::Store);
     for attachment in llvm.instruction(instruction)?.metadata() {
-        match attachment.kind.as_bytes() {
-            b"unpredictable" if has_unpredictable => {
+        match attachment.kind {
+            MD_UNPREDICTABLE if has_unpredictable => {
                 fields
                     .0
                     .insert("unpredictable".into(), DataValue::Bool(true));
             }
-            b"nonnull" if has_value_fields => {
+            MD_NONNULL if has_value_fields => {
                 fields.0.insert("nonnull".into(), DataValue::Bool(true));
             }
-            b"tbaa" if memory_access => facts.tbaa = pool.tag_from_node(llvm, attachment.node),
-            b"alias.scope" if memory_access => {
+            MD_TBAA if memory_access => facts.tbaa = pool.tag_from_node(llvm, attachment.node),
+            MD_ALIAS_SCOPE if memory_access => {
                 facts.alias_scopes = pool.scopes_from_node(llvm, attachment.node)
             }
-            b"noalias" if memory_access => {
+            MD_NOALIAS if memory_access => {
                 facts.noalias_scopes = pool.scopes_from_node(llvm, attachment.node)
             }
-            b"range" if has_value_fields => {
+            MD_RANGE if has_value_fields => {
                 if let Some(pairs) = range_pairs(llvm, attachment.node) {
                     fields.set("range", pairs);
                 }

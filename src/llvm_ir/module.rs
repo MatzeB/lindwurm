@@ -1,4 +1,5 @@
 //! Module-owned LLVM values and reciprocal operand/use links.
+use crate::llvm_ir::metadata_kinds::*;
 mod alias_queries;
 mod alias_scope_cloning;
 mod alias_scopes;
@@ -628,7 +629,7 @@ pub struct MetadataNode {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MetadataAttachment {
-    pub kind: MetadataName,
+    pub kind: MetadataKind,
     pub node: MetadataId,
 }
 
@@ -2685,6 +2686,7 @@ pub struct Module {
     names: HashMap<ValueId, super::ValueName>,
     global_names: HashMap<Vec<u8>, ValueId>,
     operands: UsePool,
+    pub metadata_kinds: MetadataKinds,
     metadata_nodes: Vec<MetadataNode>,
     metadata_numbers: HashMap<u64, MetadataId>,
     named_metadata: Vec<Option<NamedMetadata>>,
@@ -2754,6 +2756,7 @@ impl Module {
             names: HashMap::default(),
             global_names: HashMap::default(),
             operands: UsePool::new(id),
+            metadata_kinds: MetadataKinds::default(),
             metadata_nodes: Vec::new(),
             metadata_numbers: HashMap::default(),
             named_metadata: Vec::new(),
@@ -3224,10 +3227,10 @@ impl Module {
     pub fn attach_global_metadata(
         &mut self,
         global: GlobalId,
-        kind: MetadataName,
+        kind: MetadataKind,
         node: MetadataId,
     ) -> Result<(), IrError> {
-        if kind.is_empty() {
+        if !self.metadata_kinds.valid(kind) {
             return Err(IrError::InvalidMetadata);
         }
         self.check_metadata_node_class(node, true)?;
@@ -3245,7 +3248,7 @@ impl Module {
     pub fn attach_instruction_metadata(
         &mut self,
         instruction: InstructionId,
-        kind: MetadataName,
+        kind: MetadataKind,
         node: MetadataId,
     ) -> Result<(), IrError> {
         let present = &self.instruction(instruction)?.metadata;
@@ -3267,11 +3270,7 @@ impl Module {
         let function = self.block(self.instruction(instruction)?.parent)?.parent;
         let source = self.instruction(source)?;
         if self.block(source.parent)?.parent != function || !source.metadata.contains(attachment) {
-            return self.attach_instruction_metadata(
-                instruction,
-                attachment.kind.clone(),
-                attachment.node,
-            );
+            return self.attach_instruction_metadata(instruction, attachment.kind, attachment.node);
         }
         let present = &self.instruction(instruction)?.metadata;
         let mut metadata = Vec::with_capacity(present.len() + 1);
@@ -3697,10 +3696,10 @@ impl Module {
     pub fn attach_function_metadata(
         &mut self,
         function: FunctionId,
-        kind: MetadataName,
+        kind: MetadataKind,
         node: MetadataId,
     ) -> Result<(), IrError> {
-        if kind.is_empty() {
+        if !self.metadata_kinds.valid(kind) {
             return Err(IrError::InvalidMetadata);
         }
         self.function(function)?;
@@ -3991,10 +3990,10 @@ impl Module {
     pub fn attach_indirect_symbol_metadata(
         &mut self,
         symbol: IndirectSymbolId,
-        kind: MetadataName,
+        kind: MetadataKind,
         node: MetadataId,
     ) -> Result<(), IrError> {
-        if kind.is_empty() {
+        if !self.metadata_kinds.valid(kind) {
             return Err(IrError::InvalidMetadata);
         }
         self.check_metadata_node_class(node, true)?;
@@ -6655,7 +6654,7 @@ impl Module {
         let debug: Vec<_> = instruction
             .metadata()
             .iter()
-            .filter(|attachment| attachment.kind.as_bytes() == b"dbg")
+            .filter(|attachment| attachment.kind == MD_DBG)
             .cloned()
             .collect();
         let mut phi_labels = Vec::new();

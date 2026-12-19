@@ -282,7 +282,7 @@ fn transitive_constant_edits_and_clone_attachment_overrides_cannot_break_ranges(
             None,
             &[],
             vec![MetadataAttachment {
-                kind: "range".into(),
+                kind: llparse::llvm_ir::metadata_kinds::MD_RANGE,
                 node
             }]
         ),

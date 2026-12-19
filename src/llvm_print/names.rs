@@ -22,7 +22,14 @@ impl std::fmt::Display for ValueName {
 
 impl std::fmt::Display for MetadataName {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        for (index, &byte) in self.as_bytes().iter().enumerate() {
+        AttachmentName(self.as_bytes()).fmt(out)
+    }
+}
+
+pub(super) struct AttachmentName<'a>(pub &'a [u8]);
+impl std::fmt::Display for AttachmentName<'_> {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (index, &byte) in self.0.iter().enumerate() {
             if byte.is_ascii_alphanumeric() && (index > 0 || !byte.is_ascii_digit())
                 || matches!(byte, b'-' | b'$' | b'.' | b'_')
             {

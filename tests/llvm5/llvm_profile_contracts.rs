@@ -149,7 +149,11 @@ fn attachment_reference_edits_cannot_install_wrong_counts_even_on_one_shared_con
     assert_eq!(uses.len(), 2);
     let before = format!("{module:?}");
     assert_eq!(
-        module.set_instruction_metadata_attachment(ids[0], "prof".into(), Some(wrong)),
+        module.set_instruction_metadata_attachment(
+            ids[0],
+            llparse::llvm_ir::metadata_kinds::MD_PROF,
+            Some(wrong)
+        ),
         Err(IrError::InvalidBranchWeights)
     );
     assert_eq!(format!("{module:?}"), before);
@@ -174,7 +178,11 @@ fn forward_nodes_and_weight_inputs_are_staged_but_definite_shape_errors_are_reje
     let id = instructions(&module)[0];
     let node = module.reserve_inline_metadata(false);
     module
-        .set_instruction_metadata_attachment(id, "prof".into(), Some(node))
+        .set_instruction_metadata_attachment(
+            id,
+            llparse::llvm_ir::metadata_kinds::MD_PROF,
+            Some(node),
+        )
         .unwrap();
     assert_eq!(
         module.instruction_branch_weights(id),
@@ -268,7 +276,7 @@ fn transitive_constant_changes_cloning_and_instruction_rewrites_observe_profile_
             None,
             &[],
             vec![MetadataAttachment {
-                kind: "prof".into(),
+                kind: llparse::llvm_ir::metadata_kinds::MD_PROF,
                 node
             }]
         ),

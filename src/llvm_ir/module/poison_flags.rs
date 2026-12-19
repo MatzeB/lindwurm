@@ -1,8 +1,8 @@
 //! Poison-generating instruction promises, independently of source spelling.
 use super::*;
 
-fn poison_metadata(kind: &MetadataName) -> bool {
-    matches!(kind.as_bytes(), b"range" | b"nonnull" | b"align")
+fn poison_metadata(kind: MetadataKind) -> bool {
+    matches!(kind, MD_RANGE | MD_NONNULL | MD_ALIGN)
 }
 
 fn ub_implying_attribute(attribute: &Attribute) -> bool {
@@ -24,7 +24,7 @@ impl<'a> InstructionRef<'a> {
         self.instruction
             .metadata
             .iter()
-            .any(|entry| poison_metadata(&entry.kind))
+            .any(|entry| poison_metadata(entry.kind))
     }
 
     pub fn has_poison_generating_flags_or_metadata(self) -> bool {
@@ -69,7 +69,7 @@ impl Module {
             .as_mut()
             .unwrap()
             .metadata
-            .retain(|entry| !poison_metadata(&entry.kind));
+            .retain(|entry| !poison_metadata(entry.kind));
         self.discard_use_list_orders();
         Ok(true)
     }
@@ -94,14 +94,14 @@ impl Module {
     pub fn drop_ub_implying_attributes_and_unknown_metadata(
         &mut self,
         id: InstructionId,
-        known: &[MetadataName],
+        known: &[MetadataKind],
     ) -> Result<bool, IrError> {
         self.instruction(id)?;
         let instruction = self.instructions[id.slot()].as_mut().unwrap();
         let mut changed = false;
         instruction.metadata.retain(|entry| {
-            let retain = matches!(entry.kind.as_bytes(), b"dbg" | b"DIAssignID")
-                || known.contains(&entry.kind);
+            let retain =
+                matches!(entry.kind, MD_DBG | MD_DIASSIGNID) || known.contains(&entry.kind);
             changed |= !retain;
             retain
         });
@@ -132,12 +132,7 @@ impl Module {
     ) -> Result<bool, IrError> {
         self.drop_ub_implying_attributes_and_unknown_metadata(
             id,
-            &[
-                "annotation".into(),
-                "range".into(),
-                "nonnull".into(),
-                "align".into(),
-            ],
+            &[MD_ANNOTATION, MD_RANGE, MD_NONNULL, MD_ALIGN],
         )
     }
 

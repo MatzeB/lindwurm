@@ -310,7 +310,7 @@ mod tests {
                 },
             )
             .unwrap();
-        m.attach_instruction_metadata(call, "annotation".into(), annotation)
+        m.attach_instruction_metadata(call, MD_ANNOTATION, annotation)
             .unwrap();
         let operands = m.instruction(call).unwrap().call_operands().unwrap();
         let (callee, argument, bundle) = (
@@ -326,7 +326,7 @@ mod tests {
         assert_eq!(
             instruction.metadata(),
             &[MetadataAttachment {
-                kind: "annotation".into(),
+                kind: MD_ANNOTATION,
                 node: annotation
             }]
         );

@@ -251,12 +251,9 @@ fn joint_graph_edits_can_move_local_scopes_when_individual_edits_cannot() {
             },
         )
         .unwrap();
-    module
-        .attach_function_metadata(f, "test".into(), a)
-        .unwrap();
-    module
-        .attach_function_metadata(g, "test".into(), b)
-        .unwrap();
+    let md_test = module.metadata_kinds.register("test");
+    module.attach_function_metadata(f, md_test, a).unwrap();
+    module.attach_function_metadata(g, md_test, b).unwrap();
     assert_eq!(module.verify(), Err(IrError::InvalidMetadata));
     let a_use = module.metadata_uses(xf).unwrap()[0];
     let b_use = module.metadata_uses(yg).unwrap()[0];
@@ -305,9 +302,8 @@ fn global_publication_shared_roots_and_cross_function_wrappers_roll_back() {
             },
         )
         .unwrap();
-    module
-        .attach_function_metadata(f, "test".into(), parent)
-        .unwrap();
+    let md_test = module.metadata_kinds.register("test");
+    module.attach_function_metadata(f, md_test, parent).unwrap();
     let root = module
         .add_named_metadata("global".into(), vec![parent])
         .unwrap();

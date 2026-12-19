@@ -71,15 +71,11 @@ impl Module {
     }
 }
 
-fn metadata(instruction: InstructionRef<'_>) -> HashMap<(&[u8], MetadataId), usize> {
+fn metadata(instruction: InstructionRef<'_>) -> HashMap<(MetadataKind, MetadataId), usize> {
     let mut entries = HashMap::default();
-    for attachment in instruction
-        .metadata()
-        .iter()
-        .filter(|m| m.kind.as_bytes() != b"dbg")
-    {
+    for attachment in instruction.metadata().iter().filter(|m| m.kind != MD_DBG) {
         *entries
-            .entry((attachment.kind.as_bytes(), attachment.node))
+            .entry((attachment.kind, attachment.node))
             .or_default() += 1;
     }
     entries

@@ -2,6 +2,7 @@
 //! debug locations during the transfer to MIR.
 use crate::debuginfo::metadata::{DI, attachment, is_kind, scope_subprogram};
 use crate::hash::HashMap;
+use crate::llvm_ir::metadata_kinds::MD_DBG;
 use crate::llvm_ir::{
     BlockId, BlockItem, DebugNodeKind, FunctionId, InstructionId, IrError, MetadataId, Module,
 };
@@ -86,7 +87,7 @@ impl CallProbes {
     }
 
     pub fn probe(&mut self, module: &Module, call: InstructionId) -> Option<PseudoProbe> {
-        let node = attachment(module.instruction(call).ok()?.metadata(), "dbg")?;
+        let node = attachment(module.instruction(call).ok()?.metadata(), MD_DBG)?;
         let location = DI::new(module, node);
         let (index, kind, attributes) = discriminator_probe(discriminator(location))?;
         if kind == ProbeKind::Block {
@@ -128,7 +129,7 @@ pub fn detach_pseudo_probes(
             let Some(reader) = reader.as_mut() else {
                 continue;
             };
-            let site = attachment(data.metadata(), "dbg")
+            let site = attachment(data.metadata(), MD_DBG)
                 .and_then(|node| DI::new(module, node).node("inlinedAt"));
             let operand = |index: usize| {
                 super::llvm2mir::constant_integer(module, call.arguments[index])

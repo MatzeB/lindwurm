@@ -142,17 +142,22 @@ fn metadata_order_and_debug_locations_are_ignored_but_other_node_identities_are_
     let mut metadata = m.instruction(copy).unwrap().metadata().to_vec();
     metadata.reverse();
     m.set_instruction_metadata(copy, metadata).unwrap();
-    m.set_instruction_metadata_attachment(copy, "dbg".into(), None)
+    m.set_instruction_metadata_attachment(copy, llparse::llvm_ir::metadata_kinds::MD_DBG, None)
         .unwrap();
     assert!(m.instructions_are_identical(original, copy).unwrap());
-    m.set_instruction_metadata_attachment(copy, "annotation".into(), None)
-        .unwrap();
+    m.set_instruction_metadata_attachment(
+        copy,
+        llparse::llvm_ir::metadata_kinds::MD_ANNOTATION,
+        None,
+    )
+    .unwrap();
     assert!(m.instructions_have_same_operation(original, copy).unwrap());
     assert!(!m.instructions_are_identical(original, copy).unwrap());
     let original_metadata = m.instruction(original).unwrap().metadata().to_vec();
     m.set_instruction_metadata(copy, original_metadata).unwrap();
     let distinct = m.metadata_reference(12);
-    m.set_instruction_metadata_attachment(copy, "custom".into(), Some(distinct))
+    let md_custom = m.metadata_kinds.register("custom");
+    m.set_instruction_metadata_attachment(copy, md_custom, Some(distinct))
         .unwrap();
     assert!(!m.instructions_are_identical(original, copy).unwrap());
     stable(&m);

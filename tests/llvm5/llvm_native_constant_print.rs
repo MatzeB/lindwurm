@@ -322,9 +322,8 @@ fn unverified_printing_retains_numbered_metadata_references_during_staging() {
         .add_global_declaration("g", Type::Integer(8), false)
         .unwrap();
     let pending = module.metadata_reference(42);
-    module
-        .attach_global_metadata(g, "tag".into(), pending)
-        .unwrap();
+    let md_tag = module.metadata_kinds.register("tag");
+    module.attach_global_metadata(g, md_tag, pending).unwrap();
     module.verify_links().unwrap();
     assert_eq!(
         llvm_print::print_module(&module),
@@ -351,8 +350,9 @@ fn unverified_printing_retains_numbered_metadata_references_during_staging() {
         .add_global_declaration("g", Type::Integer(8), false)
         .unwrap();
     let pending = anonymous.reserve_inline_metadata(false);
+    let md_tag = anonymous.metadata_kinds.register("tag");
     anonymous
-        .attach_global_metadata(g, "tag".into(), pending)
+        .attach_global_metadata(g, md_tag, pending)
         .unwrap();
     assert_eq!(
         llvm_print::print_module_unverified(&anonymous),

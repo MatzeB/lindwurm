@@ -54,6 +54,7 @@ mod integer_value;
 mod intrinsic_attributes;
 mod intrinsic_immargs;
 pub mod keywords;
+pub mod metadata_kinds;
 mod module;
 pub mod names;
 mod opcode;

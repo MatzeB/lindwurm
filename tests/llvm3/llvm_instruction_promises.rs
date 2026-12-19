@@ -16,7 +16,7 @@ fn kinds(module: &Module, id: InstructionId) -> Vec<Vec<u8>> {
         .unwrap()
         .metadata()
         .iter()
-        .map(|a| a.kind.as_bytes().to_vec())
+        .map(|a| module.metadata_kinds.name(a.kind).to_vec())
         .collect()
 }
 fn stable(module: &Module) {
@@ -205,6 +205,7 @@ fn custom_retention_is_exact_and_noops_and_invalid_handles_preserve_hints() {
     let id = instructions(&module)[0];
     let mut foreign = llvm_parse::parse_module(SOURCE).unwrap();
     let other = instructions(&foreign)[0];
+    let md_custom = module.metadata_kinds.register("custom");
     let before = format!("{module:?}");
     assert_eq!(
         module.drop_poison_generating_flags_and_metadata(id),
@@ -213,7 +214,7 @@ fn custom_retention_is_exact_and_noops_and_invalid_handles_preserve_hints() {
     assert_eq!(
         module.drop_ub_implying_attributes_and_unknown_metadata(
             id,
-            &["custom".into(), "annotation".into()]
+            &[md_custom, llparse::llvm_ir::metadata_kinds::MD_ANNOTATION]
         ),
         Ok(false)
     );
@@ -228,14 +229,14 @@ fn custom_retention_is_exact_and_noops_and_invalid_handles_preserve_hints() {
     assert_eq!(format!("{module:?}"), before);
     assert!(module.use_list_order_is_active(hint).unwrap());
     assert_eq!(
-        module.drop_ub_implying_attributes_and_unknown_metadata(id, &["custom".into()]),
+        module.drop_ub_implying_attributes_and_unknown_metadata(id, &[md_custom]),
         Ok(true)
     );
     assert_eq!(kinds(&module, id), vec![b"custom".to_vec()]);
     assert!(!module.use_list_order_is_active(hint).unwrap());
     let before = format!("{module:?}");
     assert_eq!(
-        module.drop_ub_implying_attributes_and_unknown_metadata(id, &["custom".into()]),
+        module.drop_ub_implying_attributes_and_unknown_metadata(id, &[md_custom]),
         Ok(false)
     );
     assert_eq!(format!("{module:?}"), before);
@@ -289,7 +290,7 @@ fn native_construction_and_incomplete_calls_need_no_source_or_resolved_propertie
         .add_inline_metadata(false, MetadataNodeData::Tuple { operands: vec![] })
         .unwrap();
     module
-        .attach_instruction_metadata(load, "nonnull".into(), empty)
+        .attach_instruction_metadata(load, llparse::llvm_ir::metadata_kinds::MD_NONNULL, empty)
         .unwrap();
     module
         .append_instruction_with_operands(

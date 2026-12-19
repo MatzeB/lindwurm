@@ -228,9 +228,9 @@ impl Module {
     ) -> Result<AliasScopeAttachments, IrError> {
         let mut result = AliasScopeAttachments::default();
         for attachment in self.instruction(id)?.metadata() {
-            let target = match attachment.kind.as_bytes() {
-                b"alias.scope" => &mut result.alias_scope,
-                b"noalias" => &mut result.noalias,
+            let target = match attachment.kind {
+                MD_ALIAS_SCOPE => &mut result.alias_scope,
+                MD_NOALIAS => &mut result.noalias,
                 _ => continue,
             };
             if target.is_some() {
@@ -259,11 +259,11 @@ impl Module {
         if self.instruction_alias_scopes(id).ok().as_ref() == Some(&scopes) {
             return Ok(());
         }
-        let is_scope = |name: &[u8]| matches!(name, b"alias.scope" | b"noalias");
+        let is_scope = |name: MetadataKind| matches!(name, MD_ALIAS_SCOPE | MD_NOALIAS);
         let others: Vec<_> = instruction
             .metadata()
             .iter()
-            .filter(|a| !is_scope(a.kind.as_bytes()))
+            .filter(|a| !is_scope(a.kind))
             .cloned()
             .collect();
         let function = self.block(instruction.parent)?.parent;
@@ -272,15 +272,15 @@ impl Module {
         let mut planned = vec![];
         let mut seen = HashSet::default();
         for attachment in instruction.metadata() {
-            let desired = match attachment.kind.as_bytes() {
-                b"alias.scope" => &scopes.alias_scope,
-                b"noalias" => &scopes.noalias,
+            let desired = match attachment.kind {
+                MD_ALIAS_SCOPE => &scopes.alias_scope,
+                MD_NOALIAS => &scopes.noalias,
                 _ => {
                     planned.push((attachment.clone(), None));
                     continue;
                 }
             };
-            if !seen.insert(attachment.kind.clone()) {
+            if !seen.insert(attachment.kind) {
                 return Err(IrError::InvalidMetadata);
             }
             if let Some(desired) = desired {
@@ -301,14 +301,14 @@ impl Module {
             metadata.push(attachment);
         }
         for (name, desired) in [
-            ("alias.scope", scopes.alias_scope),
-            ("noalias", scopes.noalias),
+            (MD_ALIAS_SCOPE, scopes.alias_scope),
+            (MD_NOALIAS, scopes.noalias),
         ] {
             if let Some(list) = desired
-                && !seen.contains(&MetadataName::from(name))
+                && !seen.contains(&name)
             {
                 metadata.push(MetadataAttachment {
-                    kind: name.into(),
+                    kind: name,
                     node: self.add_alias_scope_list(&list)?,
                 });
             }
@@ -322,7 +322,7 @@ impl Module {
         allow_pending: bool,
     ) -> Result<(), IrError> {
         for attachment in metadata {
-            if matches!(attachment.kind.as_bytes(), b"alias.scope" | b"noalias") {
+            if matches!(attachment.kind, MD_ALIAS_SCOPE | MD_NOALIAS) {
                 self.read_alias_scope_list(attachment.node, allow_pending)?;
             }
         }
@@ -365,7 +365,7 @@ impl Module {
             .map(|i| self.instruction_ref(i))
         {
             for attachment in instruction.metadata() {
-                if matches!(attachment.kind.as_bytes(), b"alias.scope" | b"noalias")
+                if matches!(attachment.kind, MD_ALIAS_SCOPE | MD_NOALIAS)
                     && self.alias_scope_list_depends_on(attachment.node, changed)?
                 {
                     self.read_alias_scope_list(attachment.node, true)?;

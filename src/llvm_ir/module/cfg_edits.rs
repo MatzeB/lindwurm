@@ -3,6 +3,7 @@ use super::{
     IrError, Module, Opcode, Operand, OperandId, OperandOwner, Type, ValueId, ValueKind,
 };
 use crate::hash::{HashMap, HashSet};
+use crate::llvm_ir::metadata_kinds::{MD_ANNOTATION, MD_DBG, MD_LLVM_LOOP, MD_PROF};
 
 struct PhiPlan {
     instruction: InstructionId,
@@ -51,12 +52,9 @@ impl Module {
         let old = self.replace_instruction_operands(terminator, &[edge])?;
         let instruction = self.instructions[terminator.slot()].as_mut().unwrap();
         instruction.opcode = Opcode::Br;
-        instruction.metadata.retain(|attachment| {
-            matches!(
-                attachment.kind.as_bytes(),
-                b"dbg" | b"llvm.loop" | b"annotation"
-            )
-        });
+        instruction
+            .metadata
+            .retain(|attachment| matches!(attachment.kind, MD_DBG | MD_LLVM_LOOP | MD_ANNOTATION));
         for slot in old.into_iter().filter(|&slot| slot != edge) {
             self.retire_cfg_operand(slot);
         }
@@ -374,7 +372,7 @@ impl Module {
             .as_mut()
             .unwrap()
             .metadata
-            .retain(|attachment| attachment.kind.as_bytes() != b"prof");
+            .retain(|attachment| attachment.kind != MD_PROF);
     }
 
     fn plan_phi_edge_retention(

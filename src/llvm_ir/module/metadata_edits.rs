@@ -80,10 +80,10 @@ impl Module {
     pub fn set_instruction_metadata_attachment(
         &mut self,
         instruction: InstructionId,
-        kind: MetadataName,
+        kind: MetadataKind,
         node: Option<MetadataId>,
     ) -> Result<(), IrError> {
-        if kind.is_empty() {
+        if !self.metadata_kinds.valid(kind) {
             return Err(IrError::InvalidMetadata);
         }
         let mut metadata = self.instruction(instruction)?.metadata.clone();
@@ -117,7 +117,8 @@ impl Module {
         for (index, attachment) in metadata.iter().enumerate() {
             // An instruction has few attachments.
             let repeated = |earlier: &MetadataAttachment| earlier.kind == attachment.kind;
-            if attachment.kind.is_empty() || metadata[..index].iter().any(repeated) {
+            if !self.metadata_kinds.valid(attachment.kind) || metadata[..index].iter().any(repeated)
+            {
                 return Err(IrError::InvalidMetadata);
             }
             self.check_metadata_node_class(attachment.node, true)?;
@@ -140,7 +141,7 @@ impl Module {
     ) -> Result<(), IrError> {
         self.function(function)?;
         for attachment in &metadata {
-            if attachment.kind.is_empty() {
+            if !self.metadata_kinds.valid(attachment.kind) {
                 return Err(IrError::InvalidMetadata);
             }
             self.check_metadata_node_class(attachment.node, true)?;
@@ -163,7 +164,7 @@ impl Module {
     ) -> Result<(), IrError> {
         self.global(global)?;
         for attachment in &metadata {
-            if attachment.kind.is_empty() {
+            if !self.metadata_kinds.valid(attachment.kind) {
                 return Err(IrError::InvalidMetadata);
             }
             self.check_metadata_node_class(attachment.node, true)?;

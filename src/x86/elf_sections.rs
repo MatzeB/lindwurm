@@ -8,6 +8,7 @@ use crate::graph::loops::compute_loopinfo;
 use crate::hash::{HashMap, HashSet};
 use crate::llvm_analysis::branch_probability::{function_entry_count, tuple_of};
 use crate::llvm_analysis::profile_summary::{ProfileThresholds, profile_thresholds, sampled_calls};
+use crate::llvm_ir::metadata_kinds::MD_SECTION_PREFIX;
 use crate::llvm_ir::{
     Attribute, ComdatId, ComdatSelectionKind, Constant, FunctionId, Linkage, MetadataValue,
     Module as IrModule, ValueId, ValueKind,
@@ -488,7 +489,7 @@ fn attribute_names(module: &IrModule, function: FunctionId) -> Vec<String> {
 
 fn recorded_section_prefix(module: &IrModule, function: FunctionId) -> Option<ByteString> {
     for attachment in module.function(function).ok()?.metadata() {
-        if attachment.kind.as_bytes() != b"section_prefix" {
+        if attachment.kind != MD_SECTION_PREFIX {
             continue;
         }
         if let Some([_, MetadataValue::String(prefix)]) = tuple_of(module, attachment.node) {

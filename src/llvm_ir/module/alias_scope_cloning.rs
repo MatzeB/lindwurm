@@ -141,7 +141,7 @@ impl Module {
             self.instruction_alias_scopes(id)?;
             let mut lists = vec![];
             for (index, attachment) in instruction.metadata().iter().enumerate() {
-                if matches!(attachment.kind.as_bytes(), b"alias.scope" | b"noalias") {
+                if matches!(attachment.kind, MD_ALIAS_SCOPE | MD_NOALIAS) {
                     let old = self.alias_scope_list(attachment.node)?;
                     let new: Vec<_> = old.iter().copied().map(remap).collect::<Result<_, _>>()?;
                     if old != new {

@@ -86,10 +86,7 @@ impl Module {
         function: FunctionId,
     ) -> Result<Option<FunctionEntryProfile>, IrError> {
         let data = self.function(function)?;
-        let mut profiles = data
-            .metadata()
-            .iter()
-            .filter(|a| a.kind.as_bytes() == b"prof");
+        let mut profiles = data.metadata().iter().filter(|a| a.kind == MD_PROF);
         let Some(profile) = profiles.next() else {
             return Ok(None);
         };
@@ -248,21 +245,18 @@ impl Module {
             {
                 return Ok(());
             }
-        } else if !data.metadata().iter().any(|a| a.kind.as_bytes() == b"prof") {
+        } else if !data.metadata().iter().any(|a| a.kind == MD_PROF) {
             return Ok(());
         }
-        let position = data
-            .metadata()
-            .iter()
-            .position(|a| a.kind.as_bytes() == b"prof");
+        let position = data.metadata().iter().position(|a| a.kind == MD_PROF);
         let mut metadata: Vec<_> = data
             .metadata()
             .iter()
-            .filter(|a| a.kind.as_bytes() != b"prof")
+            .filter(|a| a.kind != MD_PROF)
             .cloned()
             .collect();
         for attachment in &metadata {
-            if attachment.kind.is_empty() {
+            if !self.metadata_kinds.valid(attachment.kind) {
                 return Err(IrError::InvalidMetadata);
             }
             self.check_metadata_node_class(attachment.node, true)?;
@@ -274,7 +268,7 @@ impl Module {
                 metadata.insert(
                     position.unwrap_or(metadata.len()),
                     MetadataAttachment {
-                        kind: "prof".into(),
+                        kind: MD_PROF,
                         node,
                     },
                 );

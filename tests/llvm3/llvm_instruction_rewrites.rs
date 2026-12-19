@@ -66,7 +66,7 @@ fn arithmetic_rewrite_keeps_result_debug_records_slots_and_position() {
             .unwrap()
             .metadata()
             .iter()
-            .map(|a| a.kind.as_bytes())
+            .map(|a| module.metadata_kinds.name(a.kind))
             .collect::<Vec<_>>(),
         vec![b"dbg".as_slice(), b"annotation".as_slice()]
     );

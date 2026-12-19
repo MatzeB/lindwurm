@@ -159,7 +159,7 @@ fn rewrites_drop_samesign_and_stale_metadata_but_preserve_annotations_and_other_
         .unwrap()
         .metadata()
         .iter()
-        .filter(|attachment| attachment.kind.as_bytes() == b"annotation")
+        .filter(|attachment| attachment.kind == llparse::llvm_ir::metadata_kinds::MD_ANNOTATION)
         .cloned()
         .collect();
     llvm_transform::simplify_lsr_maximum_bounds(

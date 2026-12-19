@@ -716,7 +716,7 @@ pub(super) fn parse_instruction_tokens<'a>(
         let Token::MetadataName(kind) = &p.t else {
             return Err(p.error(format!("Expected MetadataName, got '{}'", p.t)));
         };
-        let kind = MetadataName::from(kind.to_vec());
+        let kind = graph.metadata_kinds.register(kind);
         p.next()?;
         let start = p.start;
         p.skip_metadata()?;

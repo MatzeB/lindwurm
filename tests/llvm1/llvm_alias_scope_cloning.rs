@@ -377,7 +377,11 @@ fn native_cross_function_clone_updates_declaration_and_attachments_together() {
     // Share exactly the declaration's list with the attachment, exercising the
     // cache across the argument and attachment consumer categories.
     module
-        .set_instruction_metadata_attachment(original, "alias.scope".into(), Some(list))
+        .set_instruction_metadata_attachment(
+            original,
+            llparse::llvm_ir::metadata_kinds::MD_ALIAS_SCOPE,
+            Some(list),
+        )
         .unwrap();
     module
         .append_instruction_with_operands(first, Opcode::Ret, None, InstructionData::Plain, &[])

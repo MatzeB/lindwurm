@@ -6,6 +6,7 @@ use super::front::{
     is_word, parameter_attributes, word,
 };
 use super::*;
+use crate::llvm_ir::metadata_kinds::MetadataKind;
 use crate::llvm_parse::parser::{PResult, Parser};
 use crate::llvm_parse::scanner::Token;
 
@@ -147,11 +148,11 @@ fn comdat_reference(p: &mut Parser<'_>, name: &ValueName) -> PResult<ComdatName>
 }
 
 /// `!kind !node`: an attachment, its node as a spelling.
-fn attachment(p: &mut Parser<'_>) -> PResult<(MetadataName, Vec<u8>)> {
+fn attachment(p: &mut Parser<'_>, graph: &mut Module) -> PResult<(MetadataKind, Vec<u8>)> {
     let Token::MetadataName(kind) = &p.t else {
         return Err(p.error(format!("Expected MetadataName, got '{}'", p.t)));
     };
-    let kind = MetadataName::from(kind.to_vec());
+    let kind = graph.metadata_kinds.register(kind);
     p.next()?;
     let start = p.start;
     p.skip_metadata()?;
@@ -255,7 +256,7 @@ fn parse_global(
         } else if is_word(p, "comdat") {
             comdat = Some(comdat_reference(p, &name)?);
         } else if let Token::MetadataName(_) = p.t {
-            metadata.push(attachment(p)?);
+            metadata.push(attachment(p, graph)?);
         } else {
             let flag = match word(p) {
                 Some("no_sanitize_address") => GlobalSanitizer::NoAddress,
@@ -390,7 +391,7 @@ fn parse_alias_or_ifunc(
         if eat_word(p, "partition")? {
             properties.partition = Some(string(p)?);
         } else if let Token::MetadataName(_) = p.t {
-            metadata.push(attachment(p)?);
+            metadata.push(attachment(p, graph)?);
         } else {
             let kind = if kind == IndirectSymbolKind::Alias {
                 "alias"
@@ -426,7 +427,7 @@ pub(super) fn parse_function_header(
     // A declaration takes its metadata attachments in front, a definition behind the header.
     if declaration {
         while let Token::MetadataName(_) = p.t {
-            metadata.push(attachment(p)?);
+            metadata.push(attachment(p, graph)?);
         }
     }
     let mut properties = FunctionProperties {
@@ -536,7 +537,7 @@ pub(super) fn parse_function_header(
     }
     if !declaration {
         while let Token::MetadataName(_) = p.t {
-            metadata.push(attachment(p)?);
+            metadata.push(attachment(p, graph)?);
         }
     }
     // LLVM supplies intrinsic parameter contracts even when the declaration omits them. Keep

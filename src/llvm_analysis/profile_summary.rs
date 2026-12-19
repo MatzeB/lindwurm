@@ -25,6 +25,7 @@ use crate::llvm_analysis::branch_probability::{
     COLD_CUTOFF, HOT_CUTOFF, branch_weights, metadata_int, profile_count_at_cutoff,
     profile_summary, profile_total_count, tuple_of, tuple_operands,
 };
+use crate::llvm_ir::metadata_kinds::MD_PROF;
 use crate::llvm_ir::{FunctionId, MetadataValue, Module, Opcode};
 
 /// The cutoffs of a detailed summary are millionths of all executions.
@@ -104,7 +105,7 @@ pub fn sampled_calls(module: &Module, function: FunctionId) -> u128 {
                 continue;
             }
             for attachment in data.metadata() {
-                if attachment.kind.as_bytes() != b"prof" {
+                if attachment.kind != MD_PROF {
                     continue;
                 }
                 let Some(operands) = tuple_of(module, attachment.node) else {

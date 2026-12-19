@@ -271,8 +271,7 @@ impl Module {
                 .metadata
                 .iter()
                 .filter(|attachment| {
-                    !drop_unknown_metadata
-                        || matches!(attachment.kind.as_bytes(), b"dbg" | b"annotation")
+                    !drop_unknown_metadata || matches!(attachment.kind, MD_DBG | MD_ANNOTATION)
                 })
                 .cloned()
                 .collect(),

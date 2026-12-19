@@ -12,6 +12,7 @@ use crate::graph::branch_probability::{
     WEIGHT_UNREACHABLE, WEIGHT_UNWIND, ZH_NONTAKEN_WEIGHT, ZH_TAKEN_WEIGHT,
     compute_successor_probabilities, probabilities_from_weights, taken_probabilities,
 };
+use crate::llvm_ir::metadata_kinds::{MD_IRR_LOOP, MD_PROF};
 use crate::llvm_ir::{
     Attribute, AttributeKind, BlockId, FunctionId, InstructionId, IntegerConstantFold, IrError,
     MetadataId, MetadataNodeData, MetadataValue, Module, Opcode, Type, ValueId, ValueKind,
@@ -111,7 +112,7 @@ pub fn call_has_function_attribute(
 /// `BasicBlock::getIrrLoopHeaderWeight()` reads it.
 pub fn irr_loop_header_weight(module: &Module, instruction: InstructionId) -> Option<u64> {
     for attachment in module.instruction(instruction).ok()?.metadata() {
-        if attachment.kind.as_bytes() != b"irr_loop" {
+        if attachment.kind != MD_IRR_LOOP {
             continue;
         }
         let Some(crate::llvm_ir::MetadataNodeData::Tuple { operands }) =
@@ -145,7 +146,7 @@ pub fn irr_loop_header_weight(module: &Module, instruction: InstructionId) -> Op
 /// profiles say they saw nothing. A synthetic count is no profile.
 pub fn function_entry_count(module: &Module, function: crate::llvm_ir::FunctionId) -> Option<u64> {
     for attachment in module.function(function).ok()?.metadata() {
-        if attachment.kind.as_bytes() != b"prof" {
+        if attachment.kind != MD_PROF {
             continue;
         }
         let Some(crate::llvm_ir::MetadataNodeData::Tuple { operands }) =

@@ -1,4 +1,5 @@
 //! LLVM text generated from linked values rather than retained instruction text.
+use crate::llvm_ir::metadata_kinds::MD_DBG;
 mod constant_plan;
 mod global_summary;
 mod metadata_slots;
@@ -992,12 +993,12 @@ fn print_items_in(
                 for attachment in global
                     .metadata()
                     .iter()
-                    .filter(|a| !symbol_only || a.kind.as_bytes() == b"dbg")
+                    .filter(|a| !symbol_only || a.kind == MD_DBG)
                 {
                     write!(
                         out,
                         ", !{} {}",
-                        attachment.kind,
+                        super::names::AttachmentName(module.metadata_kinds.name(attachment.kind)),
                         print_metadata_node(context, attachment.node, false)?
                     )
                     .unwrap();
@@ -1097,7 +1098,7 @@ fn print_items_in(
                     write!(
                         out,
                         ", !{} {}",
-                        attachment.kind,
+                        super::names::AttachmentName(module.metadata_kinds.name(attachment.kind)),
                         print_metadata_node(context, attachment.node, false)?
                     )
                     .unwrap();
@@ -1115,7 +1116,7 @@ fn print_items_in(
                 write!(
                     out,
                     "!{} {} ",
-                    attachment.kind,
+                    super::names::AttachmentName(module.metadata_kinds.name(attachment.kind)),
                     print_metadata_node(context, attachment.node, false)?
                 )
                 .unwrap();
@@ -1268,7 +1269,7 @@ fn print_items_in(
             write!(
                 out,
                 " !{} {}",
-                attachment.kind,
+                super::names::AttachmentName(module.metadata_kinds.name(attachment.kind)),
                 print_metadata_node(context, attachment.node, false)?
             )
             .unwrap();
@@ -2147,7 +2148,7 @@ fn print_items_in(
                     write!(
                         out,
                         ", !{} {}",
-                        attachment.kind,
+                        super::names::AttachmentName(module.metadata_kinds.name(attachment.kind)),
                         print_metadata_node(context, attachment.node, false)?
                     )
                     .unwrap();
@@ -2399,7 +2400,7 @@ impl DataPrinter {
                         .global(id)?
                         .metadata()
                         .iter()
-                        .filter(|a| a.kind.as_bytes() == b"dbg")
+                        .filter(|a| a.kind == MD_DBG)
                         .map(|a| a.node),
                 );
             }
@@ -2591,7 +2592,7 @@ fn with_metadata_globals(
                         .global(id)?
                         .metadata()
                         .iter()
-                        .filter(|a| a.kind.as_bytes() == b"dbg")
+                        .filter(|a| a.kind == MD_DBG)
                         .map(|a| a.node),
                 );
             }

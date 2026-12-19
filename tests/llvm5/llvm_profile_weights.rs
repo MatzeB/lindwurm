@@ -354,7 +354,11 @@ fn forward_weight_links_and_removal_allow_native_completion_and_repair() {
     assert_eq!(module.branch_weights(node).unwrap(), Some(vec![value]));
     let before = format!("{module:?}");
     assert_eq!(
-        module.set_instruction_metadata_attachment(ret, "prof".into(), Some(node)),
+        module.set_instruction_metadata_attachment(
+            ret,
+            llparse::llvm_ir::metadata_kinds::MD_PROF,
+            Some(node)
+        ),
         Err(IrError::InvalidBranchWeights)
     );
     assert_eq!(format!("{module:?}"), before);

@@ -6,6 +6,7 @@ use super::{
 };
 use crate::bytes::ByteStrExt;
 use crate::hash::{HashMap, HashSet};
+use crate::llvm_ir::metadata_kinds::MetadataKind;
 use crate::llvm_ir::{
     AllocaProperties, AsmDialect, AtomicAccess, AtomicOrdering, AtomicRmwOperation,
     AtomicRmwProperties, Attribute, AttributeKind, CallProperties, CallingConvention, CastFlags,
@@ -159,7 +160,7 @@ struct ParsedHeader {
     properties: FunctionProperties,
     comdat: Option<ComdatName>,
     data: Vec<(FunctionDataKind, TypeRef, Vec<u8>)>,
-    metadata: Vec<(MetadataName, Vec<u8>)>,
+    metadata: Vec<(MetadataKind, Vec<u8>)>,
     attributes: Vec<Attribute>,
     return_attributes: Vec<Attribute>,
     attribute_groups: Vec<u64>,
@@ -187,7 +188,7 @@ struct ParsedInstruction<'a> {
     alloca_properties: Option<AllocaProperties>,
     call_properties: Option<CallProperties>,
     call_attribute_groups: Vec<u64>,
-    metadata: SmallVec<[(MetadataName, Spelling<'a>); 2]>,
+    metadata: SmallVec<[(MetadataKind, Spelling<'a>); 2]>,
 }
 
 struct PendingInstruction {
@@ -528,7 +529,7 @@ struct ParsedIndirectSymbol {
     target_type: TypeRef,
     target: Vec<u8>,
     properties: IndirectSymbolProperties,
-    metadata: Vec<(MetadataName, Vec<u8>)>,
+    metadata: Vec<(MetadataKind, Vec<u8>)>,
 }
 
 struct ParsedGlobal {
@@ -539,7 +540,7 @@ struct ParsedGlobal {
     alignment: Option<u64>,
     properties: GlobalProperties,
     comdat: Option<ComdatName>,
-    metadata: Vec<(MetadataName, Vec<u8>)>,
+    metadata: Vec<(MetadataKind, Vec<u8>)>,
     attribute_groups: Vec<u64>,
     attributes: Vec<Attribute>,
 }

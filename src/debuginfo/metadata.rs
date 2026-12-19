@@ -8,6 +8,7 @@
 //!
 //! [`debug_units`] gives the compile units of a module, [`dwarf_version`] the version its
 //! module flag asks for, and [`subprogram_of`] the subprogram attached to a function.
+use crate::llvm_ir::metadata_kinds::{MD_DBG, MetadataKind};
 use crate::llvm_ir::{
     Constant, DebugNodeKind, DebugSymbol, IntegerValue, MetadataAttachment, MetadataId,
     MetadataNodeData, MetadataValue, Module,
@@ -228,11 +229,8 @@ pub fn dwarf_version(module: &Module) -> i128 {
     module_flag(module, b"Dwarf Version").unwrap_or(4)
 }
 
-pub fn attachment(metadata: &[MetadataAttachment], kind: &str) -> Option<MetadataId> {
-    metadata
-        .iter()
-        .find(|a| a.kind.as_bytes() == kind.as_bytes())
-        .map(|a| a.node)
+pub fn attachment(metadata: &[MetadataAttachment], kind: MetadataKind) -> Option<MetadataId> {
+    metadata.iter().find(|a| a.kind == kind).map(|a| a.node)
 }
 
 pub fn is_definition(module: &Module, subprogram: MetadataId) -> bool {
@@ -251,6 +249,6 @@ pub fn scope_subprogram(module: &Module, mut scope: Option<MetadataId>) -> Optio
 
 /// The `DISubprogram` attached to a function as `!dbg`, if any.
 pub fn subprogram_of(module: &Module, function: crate::llvm_ir::FunctionId) -> Option<MetadataId> {
-    let node = attachment(module.function(function).ok()?.metadata(), "dbg")?;
+    let node = attachment(module.function(function).ok()?.metadata(), MD_DBG)?;
     is_kind(module, Some(node), DebugNodeKind::Subprogram).then_some(node)
 }

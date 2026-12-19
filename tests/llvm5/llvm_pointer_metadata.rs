@@ -112,7 +112,10 @@ fn native_construction_and_joint_edits_preserve_unchanged_nodes_and_other_attach
     let metadata = module.instruction(id).unwrap().metadata();
     for (old, new) in original.iter().zip(metadata) {
         assert_eq!(old.kind, new.kind);
-        assert_eq!(old.node == new.node, old.kind.as_bytes() != b"align");
+        assert_eq!(
+            old.node == new.node,
+            module.metadata_kinds.name(old.kind) != b"align"
+        );
     }
     assert_eq!(module.instruction_pointer_metadata(id), Ok(edited));
     let old_slot = module
@@ -293,7 +296,11 @@ fn forward_construction_and_operandless_specialized_nodes_follow_metadata_contra
     let id = load(&module);
     let node = module.reserve_inline_metadata(false);
     module
-        .set_instruction_metadata_attachment(id, "align".into(), Some(node))
+        .set_instruction_metadata_attachment(
+            id,
+            llparse::llvm_ir::metadata_kinds::MD_ALIGN,
+            Some(node),
+        )
         .unwrap();
     assert_eq!(
         module.instruction_pointer_metadata(id),
@@ -422,10 +429,8 @@ fn cloning_and_rewriting_check_final_metadata_without_losing_failure_state() {
         Ok(PointerResultMetadata::default())
     );
     assert_eq!(
-        module.instruction(id).unwrap().metadata()[0]
-            .kind
-            .as_bytes(),
-        b"annotation"
+        module.instruction(id).unwrap().metadata()[0].kind,
+        llparse::llvm_ir::metadata_kinds::MD_ANNOTATION
     );
     stable(&module);
 }
@@ -453,7 +458,11 @@ fn unverified_reading_preserves_invalid_contracts_and_restores_checked_native_ed
         .unwrap();
     let before = format!("{module:?}");
     assert_eq!(
-        module.set_instruction_metadata_attachment(id, "nonnull".into(), Some(old)),
+        module.set_instruction_metadata_attachment(
+            id,
+            llparse::llvm_ir::metadata_kinds::MD_NONNULL,
+            Some(old)
+        ),
         Err(IrError::InvalidPointerMetadata)
     );
     assert_eq!(format!("{module:?}"), before);

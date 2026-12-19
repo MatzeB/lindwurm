@@ -258,10 +258,11 @@ fn graph_publication_checks_descendants_and_shared_ancestors_not_just_changed_in
     assert_eq!(module.operand(f_slot).unwrap().value, Some(x));
     assert_eq!(staged_roundtrip(&module), before);
     let bridge = module.add_inline_metadata(false, tuple(vec![])).unwrap();
+    let md_shared = module.metadata_kinds.register("shared");
     for name in ["f", "g"] {
         let instruction = first(&module, name);
         module
-            .set_instruction_metadata_attachment(instruction, "shared".into(), Some(bridge))
+            .set_instruction_metadata_attachment(instruction, md_shared, Some(bridge))
             .unwrap();
     }
     let before = staged_roundtrip(&module);
@@ -272,7 +273,7 @@ fn graph_publication_checks_descendants_and_shared_ancestors_not_just_changed_in
     assert_eq!(staged_roundtrip(&module), before);
     let instruction = first(&module, "g");
     module
-        .set_instruction_metadata_attachment(instruction, "shared".into(), None)
+        .set_instruction_metadata_attachment(instruction, md_shared, None)
         .unwrap();
     module
         .set_metadata_data(bridge, false, tuple(vec![V::Node(f_node)]))
@@ -449,8 +450,9 @@ fn unrelated_forward_ifunc_metadata_does_not_block_local_payload_edits() {
     let mut module = llvm_parse::parse_module_unverified(&source).unwrap();
     let symbol = module.indirect_symbols().next().unwrap().0;
     let future = module.metadata_reference(99);
+    let md_future = module.metadata_kinds.register("future");
     module
-        .attach_indirect_symbol_metadata(symbol, "future".into(), future)
+        .attach_indirect_symbol_metadata(symbol, md_future, future)
         .unwrap();
     let node = attached(&module, "f");
     let slot = slots(&module, node)[0];

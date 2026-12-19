@@ -55,16 +55,17 @@ fn replacement_removal_and_noops_preserve_order_nodes_and_instruction_identity()
     module
         .set_instruction_metadata(id, original.clone())
         .unwrap();
+    let md_missing = module.metadata_kinds.register("missing");
     module
-        .set_instruction_metadata_attachment(id, "missing".into(), None)
+        .set_instruction_metadata_attachment(id, md_missing, None)
         .unwrap();
     module
-        .set_instruction_metadata_attachment(id, original[2].kind.clone(), Some(original[2].node))
+        .set_instruction_metadata_attachment(id, original[2].kind, Some(original[2].node))
         .unwrap();
     assert!(module.use_list_order_is_active(hint).unwrap());
     assert_eq!(stable(&module), before);
     module
-        .set_instruction_metadata_attachment(id, original[2].kind.clone(), Some(original[1].node))
+        .set_instruction_metadata_attachment(id, original[2].kind, Some(original[1].node))
         .unwrap();
     assert_eq!(
         module.instruction(id).unwrap().metadata()[2].node,
@@ -81,14 +82,15 @@ fn replacement_removal_and_noops_preserve_order_nodes_and_instruction_identity()
         original.iter().map(|entry| &entry.kind).collect::<Vec<_>>()
     );
     module
-        .set_instruction_metadata_attachment(id, original[0].kind.clone(), None)
+        .set_instruction_metadata_attachment(id, original[0].kind, None)
         .unwrap();
     assert_eq!(module.metadata_node(original[0].node).unwrap(), &old_node);
     assert!(!module.use_list_order_is_active(hint).unwrap());
     module.set_instruction_metadata(id, vec![]).unwrap();
     assert!(module.instruction(id).unwrap().metadata().is_empty());
+    let md_new = module.metadata_kinds.register("new");
     module
-        .attach_instruction_metadata(id, "new".into(), original[1].node)
+        .attach_instruction_metadata(id, md_new, original[1].node)
         .unwrap();
     assert_eq!(module.instruction(id).unwrap().result, result);
     assert_eq!(module.instruction(id).unwrap().data(), data);
@@ -113,20 +115,21 @@ fn failed_lists_leave_all_attachments_hints_and_links_unchanged() {
         Err(IrError::InvalidMetadata)
     );
     assert_eq!(
-        module.set_instruction_metadata_attachment(id, "".into(), None),
+        module.set_instruction_metadata_attachment(id, u32::MAX, None),
         Err(IrError::InvalidMetadata)
     );
     let other =
         llvm_parse::parse_module(include_str!("../fixtures/value_graph_rewrite.ll")).unwrap();
     let foreign_id = first(&other, "scale");
     let foreign = other.instruction(foreign_id).unwrap().metadata()[0].node;
+    let md_foreign = module.metadata_kinds.register("foreign");
     assert_eq!(
         module.set_instruction_metadata(
             id,
             vec![
                 original[0].clone(),
                 MetadataAttachment {
-                    kind: "foreign".into(),
+                    kind: md_foreign,
                     node: foreign
                 }
             ]
@@ -138,7 +141,7 @@ fn failed_lists_leave_all_attachments_hints_and_links_unchanged() {
         Err(IrError::ForeignHandle)
     );
     assert_eq!(
-        module.attach_instruction_metadata(id, original[0].kind.clone(), original[0].node),
+        module.attach_instruction_metadata(id, original[0].kind, original[0].node),
         Err(IrError::InvalidMetadata)
     );
     assert_eq!(module.instruction(id).unwrap().metadata(), original);
@@ -158,22 +161,18 @@ fn detached_provisional_local_nodes_keep_scope_and_fail_final_verification() {
     assert_eq!(module.value_uses(x).unwrap(), uses); // stored node operands persist
     assert!(module.metadata_node(node).unwrap().data.is_some());
     staged_roundtrip(&module);
+    let md_bad = module.metadata_kinds.register("bad");
     assert_eq!(
-        module.set_instruction_metadata(
-            other,
-            vec![MetadataAttachment {
-                kind: "bad".into(),
-                node
-            }]
-        ),
+        module.set_instruction_metadata(other, vec![MetadataAttachment { kind: md_bad, node }]),
         Err(IrError::CrossFunction)
     );
     assert_eq!(
         module.add_named_metadata("bad".into(), vec![node]),
         Err(IrError::CrossFunction)
     );
+    let md_custom = module.metadata_kinds.register("custom");
     module
-        .set_instruction_metadata_attachment(id, "custom".into(), Some(node))
+        .set_instruction_metadata_attachment(id, md_custom, Some(node))
         .unwrap();
     staged_roundtrip(&module);
 }
@@ -197,11 +196,12 @@ fn numbered_metadata_definitions_cannot_publish_local_values_even_with_a_local_a
             },
         )
         .unwrap();
+    let md_numbered = module.metadata_kinds.register("numbered");
     module
         .set_instruction_metadata(
             id,
             vec![MetadataAttachment {
-                kind: "numbered".into(),
+                kind: md_numbered,
                 node,
             }],
         )
@@ -277,8 +277,9 @@ fn forward_attachment_nodes_can_be_defined_after_the_list_is_installed() {
     let mut module = llvm_parse::parse_module_unverified(LOCAL).unwrap();
     let id = first(&module, "f");
     let node = module.metadata_reference(500);
+    let md_future = module.metadata_kinds.register("future");
     module
-        .set_instruction_metadata_attachment(id, "future".into(), Some(node))
+        .set_instruction_metadata_attachment(id, md_future, Some(node))
         .unwrap();
     assert_eq!(module.verify(), Err(IrError::InvalidMetadata));
     module

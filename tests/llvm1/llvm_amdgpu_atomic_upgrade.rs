@@ -140,7 +140,10 @@ fn metadata_symbol_references_are_repaired_and_result_users_keep_the_rmw_definit
             .all(|&slot| module.operand(slot).unwrap().value == Some(result))
     );
     assert_eq!(rmw.metadata().len(), 1);
-    assert_eq!(rmw.metadata()[0].kind.as_bytes(), b"annotation");
+    assert_eq!(
+        module.metadata_kinds.name(rmw.metadata()[0].kind),
+        b"annotation"
+    );
     assert!(text.contains("!2 = !{null}"));
 }
 

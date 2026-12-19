@@ -474,7 +474,7 @@ impl Module {
                     .metadata
                     .iter()
                     .map(|attachment| MetadataAttachment {
-                        kind: attachment.kind.clone(),
+                        kind: attachment.kind,
                         node: metadata_map[&attachment.node],
                     })
                     .collect();

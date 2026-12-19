@@ -167,7 +167,7 @@ impl Module {
         metadata: &[MetadataAttachment],
         allow_pending: bool,
     ) -> Result<(), IrError> {
-        for attachment in metadata.iter().filter(|a| a.kind.as_bytes() == b"prof") {
+        for attachment in metadata.iter().filter(|a| a.kind == MD_PROF) {
             self.check_profile_metadata_data(
                 instruction,
                 attachment.node,
@@ -225,10 +225,7 @@ impl Module {
         id: InstructionId,
     ) -> Result<Option<BranchWeightProfile>, IrError> {
         let instruction = self.instruction(id)?;
-        let mut profiles = instruction
-            .metadata()
-            .iter()
-            .filter(|a| a.kind.as_bytes() == b"prof");
+        let mut profiles = instruction.metadata().iter().filter(|a| a.kind == MD_PROF);
         let Some(profile) = profiles.next() else {
             return Ok(None);
         };
@@ -367,19 +364,16 @@ impl Module {
                 return Ok(());
             }
         } else {
-            let known = if let Some(profile) = instruction
-                .metadata()
-                .iter()
-                .find(|a| a.kind.as_bytes() == b"prof")
-            {
-                match &self.metadata_node(profile.node)?.data {
-                    Some(MetadataNodeData::Tuple { operands }) => matches!(operands.first(),
+            let known =
+                if let Some(profile) = instruction.metadata().iter().find(|a| a.kind == MD_PROF) {
+                    match &self.metadata_node(profile.node)?.data {
+                        Some(MetadataNodeData::Tuple { operands }) => matches!(operands.first(),
                         Some(MetadataValue::String(kind)) if **kind == *b"branch_weights"),
-                    _ => false,
-                }
-            } else {
-                false
-            };
+                        _ => false,
+                    }
+                } else {
+                    false
+                };
             if !known {
                 // Unknown named families stay intact. Malformed/pending roots
                 // that cannot be classified still report the query's error.
@@ -389,18 +383,13 @@ impl Module {
         }
         let function = self.block(instruction.parent)?.parent;
         let mut metadata = instruction.metadata.clone();
-        let position = metadata.iter().position(|a| a.kind.as_bytes() == b"prof");
-        if metadata
-            .iter()
-            .filter(|a| a.kind.as_bytes() == b"prof")
-            .count()
-            > 1
-        {
+        let position = metadata.iter().position(|a| a.kind == MD_PROF);
+        if metadata.iter().filter(|a| a.kind == MD_PROF).count() > 1 {
             return Err(IrError::InvalidMetadata);
         }
         let others: Vec<_> = metadata
             .iter()
-            .filter(|a| a.kind.as_bytes() != b"prof")
+            .filter(|a| a.kind != MD_PROF)
             .cloned()
             .collect();
         self.check_instruction_metadata_for_function(function, &others)?;
@@ -412,7 +401,7 @@ impl Module {
                     metadata[index].node = node;
                 } else {
                     metadata.push(MetadataAttachment {
-                        kind: "prof".into(),
+                        kind: MD_PROF,
                         node,
                     });
                 }
@@ -470,7 +459,7 @@ impl Module {
                     let node = module.build_branch_weights(reversed.as_ref().unwrap())?;
                     metadata
                         .iter_mut()
-                        .find(|a| a.kind.as_bytes() == b"prof")
+                        .find(|a| a.kind == MD_PROF)
                         .unwrap()
                         .node = node;
                 }

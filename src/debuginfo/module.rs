@@ -26,6 +26,7 @@ use super::metadata::{DI, debug_units, dwarf_version, is_kind};
 use super::target::DebugTarget;
 use crate::bytes::ByteString;
 use crate::hash::HashMap;
+use crate::llvm_ir::metadata_kinds::MD_DBG;
 use crate::llvm_ir::{DebugNodeKind as K, GlobalId, MetadataId, Module};
 use std::cell::RefCell;
 use std::fmt::Write;
@@ -565,7 +566,7 @@ fn debug_roots(module: &Module) -> Vec<MetadataId> {
     let dbg = |attachments: &[crate::llvm_ir::MetadataAttachment]| -> Vec<MetadataId> {
         attachments
             .iter()
-            .filter(|a| a.kind.as_bytes() == b"dbg")
+            .filter(|a| a.kind == MD_DBG)
             .map(|a| a.node)
             .collect()
     };
@@ -709,7 +710,7 @@ fn global_locations(module: &Module) -> Locations {
     let mut result: Locations = HashMap::default();
     for (id, global) in module.globals() {
         for attachment in global.metadata() {
-            if attachment.kind.as_bytes() != b"dbg"
+            if attachment.kind != MD_DBG
                 || !is_kind(module, Some(attachment.node), K::GlobalVariableExpression)
             {
                 continue;

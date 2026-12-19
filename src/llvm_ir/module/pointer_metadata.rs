@@ -22,21 +22,21 @@ enum Kind {
 }
 
 impl Kind {
-    fn from_bytes(bytes: &[u8]) -> Option<Self> {
-        Some(match bytes {
-            b"nonnull" => Self::NonNull,
-            b"align" => Self::Alignment,
-            b"dereferenceable" => Self::Dereferenceable,
-            b"dereferenceable_or_null" => Self::DereferenceableOrNull,
+    fn from_id(id: MetadataKind) -> Option<Self> {
+        Some(match id {
+            MD_NONNULL => Self::NonNull,
+            MD_ALIGN => Self::Alignment,
+            MD_DEREFERENCEABLE => Self::Dereferenceable,
+            MD_DEREFERENCEABLE_OR_NULL => Self::DereferenceableOrNull,
             _ => return None,
         })
     }
-    fn name(self) -> &'static str {
+    fn id(self) -> MetadataKind {
         match self {
-            Self::NonNull => "nonnull",
-            Self::Alignment => "align",
-            Self::Dereferenceable => "dereferenceable",
-            Self::DereferenceableOrNull => "dereferenceable_or_null",
+            Self::NonNull => MD_NONNULL,
+            Self::Alignment => MD_ALIGN,
+            Self::Dereferenceable => MD_DEREFERENCEABLE,
+            Self::DereferenceableOrNull => MD_DEREFERENCEABLE_OR_NULL,
         }
     }
 }
@@ -200,7 +200,7 @@ impl Module {
         let mut result = PointerResultMetadata::default();
         let mut seen = HashSet::default();
         for attachment in instruction.metadata() {
-            let Some(kind) = Kind::from_bytes(attachment.kind.as_bytes()) else {
+            let Some(kind) = Kind::from_id(attachment.kind) else {
                 continue;
             };
             if !seen.insert(kind) {
@@ -272,7 +272,7 @@ impl Module {
         let others: Vec<_> = instruction
             .metadata()
             .iter()
-            .filter(|a| Kind::from_bytes(a.kind.as_bytes()).is_none())
+            .filter(|a| Kind::from_id(a.kind).is_none())
             .cloned()
             .collect();
         self.check_instruction_metadata_for_function(function, &others)?;
@@ -284,7 +284,7 @@ impl Module {
         let mut planned = vec![];
         let mut seen = HashSet::default();
         for attachment in instruction.metadata() {
-            let Some(kind) = Kind::from_bytes(attachment.kind.as_bytes()) else {
+            let Some(kind) = Kind::from_id(attachment.kind) else {
                 planned.push(Planned::Existing(attachment.clone()));
                 continue;
             };
@@ -315,7 +315,7 @@ impl Module {
             metadata.push(match attachment {
                 Planned::Existing(attachment) => attachment,
                 Planned::New(fact) => MetadataAttachment {
-                    kind: fact.kind().name().into(),
+                    kind: fact.kind().id(),
                     node: self.add_pointer_fact_metadata(fact)?,
                 },
             });
@@ -330,7 +330,7 @@ impl Module {
         allow_pending: bool,
     ) -> Result<(), IrError> {
         for attachment in metadata {
-            if let Some(kind) = Kind::from_bytes(attachment.kind.as_bytes()) {
+            if let Some(kind) = Kind::from_id(attachment.kind) {
                 self.read_pointer_fact(
                     instruction,
                     kind,
@@ -347,12 +347,12 @@ impl Module {
     pub(super) fn check_pointer_metadata_data(
         &self,
         instruction: InstructionRef<'_>,
-        name: &[u8],
+        id: MetadataKind,
         node: MetadataId,
         data: Option<&MetadataNodeData>,
         replacement: Option<(OperandId, ValueId)>,
     ) -> Result<(), IrError> {
-        if let Some(kind) = Kind::from_bytes(name) {
+        if let Some(kind) = Kind::from_id(id) {
             self.read_pointer_fact(instruction, kind, node, data, true, replacement)?;
         }
         Ok(())

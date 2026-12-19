@@ -245,7 +245,8 @@ fn single_predecessor_keeps_catch_filter_clauses_and_valid_attachment_facts() {
     );
     assert_eq!(m.instruction(pad).unwrap().metadata().len(), 1);
     assert_eq!(
-        m.instruction(pad).unwrap().metadata()[0].kind.as_bytes(),
+        m.metadata_kinds
+            .name(m.instruction(pad).unwrap().metadata()[0].kind),
         b"annotation"
     );
     assert_eq!(

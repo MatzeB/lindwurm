@@ -53,14 +53,14 @@ impl Module {
             .map(|i| self.instruction_ref(i))
         {
             for attachment in instruction.metadata().iter().filter(|a| a.node == node) {
-                if attachment.kind.as_bytes() == b"range" {
+                if attachment.kind == MD_RANGE {
                     self.check_range_metadata_data(instruction, node, data, replacement)?;
-                } else if attachment.kind.as_bytes() == b"prof" {
+                } else if attachment.kind == MD_PROF {
                     self.check_profile_metadata_data(instruction, node, data, true, replacement)?;
                 } else {
                     self.check_pointer_metadata_data(
                         instruction,
-                        attachment.kind.as_bytes(),
+                        attachment.kind,
                         node,
                         data,
                         replacement,

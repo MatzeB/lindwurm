@@ -56,7 +56,7 @@ fn selecting_a_branch_preserves_handles_metadata_and_side_effecting_conditions()
         .unwrap()
         .metadata()
         .iter()
-        .map(|attachment| attachment.kind.as_bytes())
+        .map(|attachment| module.metadata_kinds.name(attachment.kind))
         .collect();
     assert_eq!(
         metadata,

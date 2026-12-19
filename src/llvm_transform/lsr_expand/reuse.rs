@@ -4,6 +4,7 @@ use super::*;
 use crate::bytes::ByteStrExt;
 use crate::llvm_analysis::recurrence::{Expression, ExpressionData, LoopRecurrences};
 use crate::llvm_ir::TypeRef;
+use crate::llvm_ir::metadata_kinds::{MD_ANNOTATION, MD_DBG};
 use crate::llvm_ir::{Attribute, AttributeKind, InstructionRef};
 
 pub(super) struct Candidate {
@@ -673,7 +674,7 @@ fn structurally_congruent(module: &Module, left: ValueId, right: ValueId) -> Res
         let metadata = |i: InstructionRef<'_>| {
             i.metadata()
                 .iter()
-                .filter(|m| !matches!(m.kind.as_bytes(), b"dbg" | b"annotation"))
+                .filter(|m| !matches!(m.kind, MD_DBG | MD_ANNOTATION))
                 .cloned()
                 .collect::<Vec<_>>()
         };

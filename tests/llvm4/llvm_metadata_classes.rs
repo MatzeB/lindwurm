@@ -203,15 +203,17 @@ fn argument_lists_cannot_be_numbered_nested_or_attached_and_replacement_rolls_ba
     let root = module
         .add_named_metadata("root".into(), vec![node])
         .unwrap();
+    let md_test = module.metadata_kinds.register("test");
     module
-        .attach_function_metadata(function, "test".into(), node)
+        .attach_function_metadata(function, md_test, node)
         .unwrap();
     module
-        .attach_instruction_metadata(ret, "test".into(), node)
+        .attach_instruction_metadata(ret, md_test, node)
         .unwrap();
     let wrapper = module
         .add_metadata_as_value(Some(function), MetadataAsValueData::Node(node))
         .unwrap();
+    let md_bad = module.metadata_kinds.register("bad");
     let before = format!("{module:?}");
     assert_eq!(
         module.add_named_metadata("bad".into(), vec![list]),
@@ -238,11 +240,11 @@ fn argument_lists_cannot_be_numbered_nested_or_attached_and_replacement_rolls_ba
         Err(IrError::InvalidMetadata)
     );
     assert_eq!(
-        module.attach_function_metadata(function, "bad".into(), list),
+        module.attach_function_metadata(function, md_bad, list),
         Err(IrError::InvalidMetadata)
     );
     assert_eq!(
-        module.attach_instruction_metadata(ret, "bad".into(), list),
+        module.attach_instruction_metadata(ret, md_bad, list),
         Err(IrError::InvalidMetadata)
     );
     assert_eq!(

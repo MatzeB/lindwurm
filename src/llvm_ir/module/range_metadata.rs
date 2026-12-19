@@ -117,11 +117,7 @@ impl Module {
     /// None means no attachment. This does not infer range return attributes.
     pub fn instruction_range(&self, id: InstructionId) -> Result<Option<IntegerRangeSet>, IrError> {
         let instruction = self.instruction(id)?;
-        let Some(attachment) = instruction
-            .metadata()
-            .iter()
-            .find(|a| a.kind.as_bytes() == b"range")
-        else {
+        let Some(attachment) = instruction.metadata().iter().find(|a| a.kind == MD_RANGE) else {
             return Ok(None);
         };
         let bits = self.range_result_bits(instruction)?;
@@ -167,27 +163,18 @@ impl Module {
             if self.instruction_range(id).ok().flatten().as_ref() == Some(range) {
                 return Ok(());
             }
-        } else if !instruction
-            .metadata()
-            .iter()
-            .any(|a| a.kind.as_bytes() == b"range")
-        {
+        } else if !instruction.metadata().iter().any(|a| a.kind == MD_RANGE) {
             return Ok(());
         }
         let function = self.block(instruction.parent)?.parent;
         let mut metadata = instruction.metadata().to_vec();
-        let position = metadata.iter().position(|a| a.kind.as_bytes() == b"range");
-        if metadata
-            .iter()
-            .filter(|a| a.kind.as_bytes() == b"range")
-            .count()
-            > 1
-        {
+        let position = metadata.iter().position(|a| a.kind == MD_RANGE);
+        if metadata.iter().filter(|a| a.kind == MD_RANGE).count() > 1 {
             return Err(IrError::InvalidMetadata);
         }
         let others: Vec<_> = metadata
             .iter()
-            .filter(|a| a.kind.as_bytes() != b"range")
+            .filter(|a| a.kind != MD_RANGE)
             .cloned()
             .collect();
         self.check_instruction_metadata_for_function(function, &others)?;
@@ -199,7 +186,7 @@ impl Module {
                     metadata[position].node = node;
                 } else {
                     metadata.push(MetadataAttachment {
-                        kind: "range".into(),
+                        kind: MD_RANGE,
                         node,
                     });
                 }
@@ -217,7 +204,7 @@ impl Module {
         metadata: &[MetadataAttachment],
         allow_pending: bool,
     ) -> Result<(), IrError> {
-        for attachment in metadata.iter().filter(|a| a.kind.as_bytes() == b"range") {
+        for attachment in metadata.iter().filter(|a| a.kind == MD_RANGE) {
             let bits = self.range_result_bits(instruction)?;
             self.read_range_metadata(
                 attachment.node,

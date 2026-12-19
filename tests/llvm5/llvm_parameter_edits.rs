@@ -313,6 +313,8 @@ fn function_metadata_lists_allow_repeated_type_kinds_and_check_scope_atomically(
     let hint = module.function(f).unwrap().use_list_orders()[0];
     module.verify_links().unwrap();
     assert_eq!(module.verify(), Err(IrError::InvalidMetadata));
+    let md_foreign = module.metadata_kinds.register("foreign");
+    let md_local = module.metadata_kinds.register("local");
     let before = format!("{module:?}");
     module
         .set_function_metadata(f, attachments.clone())
@@ -328,7 +330,7 @@ fn function_metadata_lists_allow_repeated_type_kinds_and_check_scope_atomically(
         module.set_function_metadata(
             f,
             vec![MetadataAttachment {
-                kind: "local".into(),
+                kind: md_local,
                 node: other_scope
             }]
         ),
@@ -338,7 +340,7 @@ fn function_metadata_lists_allow_repeated_type_kinds_and_check_scope_atomically(
         module.set_function_metadata(
             f,
             vec![MetadataAttachment {
-                kind: "".into(),
+                kind: u32::MAX,
                 node: attachments[0].node
             }]
         ),
@@ -350,7 +352,7 @@ fn function_metadata_lists_allow_repeated_type_kinds_and_check_scope_atomically(
         module.set_function_metadata(
             f,
             vec![MetadataAttachment {
-                kind: "foreign".into(),
+                kind: md_foreign,
                 node: foreign
             }]
         ),

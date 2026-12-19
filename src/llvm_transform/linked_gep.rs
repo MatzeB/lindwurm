@@ -1,5 +1,6 @@
 //! Scalar GEP lowering over linked LLVM values.
 use crate::hash::{HashMap, HashSet};
+use crate::llvm_ir::metadata_kinds::MD_DBG;
 use crate::llvm_ir::{
     CastProperties, Constant, DataLayout, FunctionId, GepError, GepOffset, GepProperties,
     InstructionData, InstructionId, IntegerFlags, IrError, MetadataAttachment, Module, Opcode,
@@ -265,7 +266,7 @@ fn apply(module: &mut Module, plan: Plan) -> Result<bool, GepPreparationError> {
             && instruction
                 .metadata()
                 .iter()
-                .all(|attachment| attachment.kind.as_bytes() == b"dbg")
+                .all(|attachment| attachment.kind == MD_DBG)
             && instruction.operands().len() == 2
             && *module.value_type(module.operand(instruction.operands()[1])?.value.unwrap())?
                 == Type::Integer(offset.index_bits)
@@ -293,7 +294,7 @@ fn apply(module: &mut Module, plan: Plan) -> Result<bool, GepPreparationError> {
         let debug: Vec<_> = instruction
             .metadata()
             .iter()
-            .filter(|attachment| attachment.kind.as_bytes() == b"dbg")
+            .filter(|attachment| attachment.kind == MD_DBG)
             .cloned()
             .collect();
         let index_type = module.intern(Type::Integer(offset.index_bits));

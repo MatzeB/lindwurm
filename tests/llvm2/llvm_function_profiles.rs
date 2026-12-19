@@ -169,7 +169,7 @@ fn forward_nodes_and_inputs_can_be_completed_without_source_reconstruction() {
         .set_function_metadata(
             f,
             vec![MetadataAttachment {
-                kind: "prof".into(),
+                kind: llparse::llvm_ir::metadata_kinds::MD_PROF,
                 node,
             }],
         )
@@ -270,9 +270,9 @@ fn duplicate_profiles_and_declaration_profiles_can_be_repaired_atomically() {
         .unwrap();
     let attachments = module.function(f).unwrap().metadata();
     assert_eq!(attachments.len(), 3);
-    assert_eq!(attachments[0].kind.as_bytes(), b"type");
-    assert_eq!(attachments[1].kind.as_bytes(), b"prof");
-    assert_eq!(attachments[2].kind.as_bytes(), b"type");
+    assert_eq!(module.metadata_kinds.name(attachments[0].kind), b"type");
+    assert_eq!(module.metadata_kinds.name(attachments[1].kind), b"prof");
+    assert_eq!(module.metadata_kinds.name(attachments[2].kind), b"type");
     stable(&module);
 }
 
