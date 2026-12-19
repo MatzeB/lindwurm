@@ -424,9 +424,8 @@ fn value_names_in(
                 .iter()
                 .flat_map(|&o| context.operation(o).results()),
         ) {
-            let value = context.value(v);
-            let name = match (&value.name, value.numbered) {
-                (Some(s), false) => format!("%{}", format_name(s)),
+            let name = match context.value_name(v) {
+                Some((s, false)) => format!("%{}", format_name(s)),
                 _ => {
                     let s = format!("%{number}");
                     number += 1;

@@ -528,7 +528,7 @@ pub type Context = ir::Context<Type, BlockProperties>;
 #[cfg(not(debug_assertions))]
 const _: () = {
     assert!(std::mem::size_of::<ir::Operation>() == 72);
-    assert!(std::mem::size_of::<ir::Value<Type>>() == 72);
+    assert!(std::mem::size_of::<ir::Value<Type>>() == 48);
     assert!(std::mem::size_of::<ir::Operand>() == 16);
     assert!(std::mem::size_of::<ir::Block<BlockProperties>>() == 288);
     assert!(std::mem::size_of::<ir::BlockEdge>() == 32);

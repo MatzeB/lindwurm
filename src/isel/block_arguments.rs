@@ -438,19 +438,9 @@ fn duplicate_over_invariant_phi(cx: Cx<'_, '_>, operation: OperationId) -> bool 
         cx.context.set_operand(slot, Some(copied));
     }
     // The argument carries the operation's value now, and its name.
-    let (value_name, numbered) = {
-        let value = cx.context.value(result);
-        (value.name.clone(), value.numbered)
-    };
+    cx.context.copy_value_name(result, argument);
     cx.context.replace_uses_with(result, Some(argument));
     cx.context.invalidate_operation(operation);
-    if let Some(value_name) = value_name {
-        if numbered {
-            cx.context.set_numbered_value_name(argument, value_name);
-        } else {
-            cx.context.set_value_name(argument, value_name);
-        }
-    }
     // An argument that an earlier copy made for the other operand goes once these copies take
     // over its last use.
     let mut seen: Vec<ValueId> = Vec::new();

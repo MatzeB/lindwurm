@@ -483,17 +483,7 @@ fn lower<X>(
             crate::mir::GenericProps::Select(s) if s.profiled);
     crate::mir::set_successor_probabilities(cx.context, block, probabilities, profiled);
     cx.context.replace_uses_with(select_result, Some(result));
-    let (name, numbered) = {
-        let old = cx.context.value(select_result);
-        (old.name.clone(), old.numbered)
-    };
-    if let Some(name) = name {
-        if numbered {
-            cx.context.set_numbered_value_name(result, name);
-        } else {
-            cx.context.set_value_name(result, name);
-        }
-    }
+    cx.context.copy_value_name(select_result, result);
     cx.context.invalidate_operation(select);
     let mut previous = block;
     for new in arms.into_iter().chain([merge]) {

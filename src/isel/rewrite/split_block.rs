@@ -24,13 +24,16 @@ impl BlockNames {
         for &block in function.blocks(context) {
             let data = context.block(block);
             taken.insert(data.label.clone());
+            if !context.has_value_names() {
+                continue;
+            }
             let values = data.arguments().iter().copied().chain(
                 data.operations()
                     .iter()
                     .flat_map(|&op| context.operation(op).results().iter().copied()),
             );
             for value in values {
-                if let Some(name) = &context.value(value).name {
+                if let Some((name, _)) = context.value_name(value) {
                     taken.insert(name.clone());
                 }
             }

@@ -278,8 +278,8 @@ impl MIFunction {
                     .flat_map(|&o| c.operation(o).results()),
             ) {
                 let value = c.value(v);
-                if let Some(name) = &value.name
-                    && !names.insert((value.numbered, name))
+                if let Some(name) = c.value_name(v)
+                    && !names.insert(name)
                 {
                     report(&mut errors, &ctx, "duplicate SSA name");
                 }

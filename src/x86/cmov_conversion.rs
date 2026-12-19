@@ -916,13 +916,7 @@ fn convert(
     for (&cmov, &result) in cmovs.iter().zip(&results) {
         let old = cx.operation(cmov).results()[0];
         cx.replace_uses_with(old, Some(result));
-        if let Some(name) = cx.value(old).name.clone() {
-            if cx.value(old).numbered {
-                cx.set_numbered_value_name(result, name);
-            } else {
-                cx.set_value_name(result, name);
-            }
-        }
+        cx.copy_value_name(old, result);
     }
     for &cmov in cmovs.iter().rev() {
         cx.invalidate_operation(cmov);

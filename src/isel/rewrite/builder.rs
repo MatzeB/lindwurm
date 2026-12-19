@@ -24,21 +24,11 @@ pub(crate) fn call_record(op: GenericOp) -> bool {
 /// (Python `inherit_value_name`). A number is not a name: definitions are numbered anew whenever
 /// the function is printed.
 pub fn inherit_value_name(context: &mut Context, old: ValueId, new: ValueId) {
-    let (name, numbered) = {
-        let value = context.value(old);
-        (value.name.clone(), value.numbered)
-    };
-    let Some(name) = name else {
-        return;
-    };
-    if numbered {
-        return;
+    if let Some((name, false)) = context.value_name(old)
+        && !matches!(context.value_name(new), Some((_, false)))
+    {
+        context.set_value_name(new, name.clone());
     }
-    let value = context.value(new);
-    if value.name.is_some() && !value.numbered {
-        return;
-    }
-    context.set_value_name(new, name);
 }
 
 /// Replace one data result and bypass any state on the old operation. The replacement takes the

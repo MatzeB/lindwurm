@@ -147,9 +147,8 @@ impl Selector<'_> {
             return Err("Alloca size exceeds the supported signed 32-bit frame size".into());
         }
         // A named definition keeps its name; a numbered one gets the default.
-        let value = self.cx.value(result);
-        let base_name = match (&value.name, value.numbered) {
-            (Some(name), false) => name.clone(),
+        let base_name = match self.cx.value_name(result) {
+            Some((name, false)) => name.clone(),
             _ => "stack".into(),
         };
         let (scoped, does_not_escape) = self.scoped_lifetime(result, i128::from(size));

@@ -22,6 +22,8 @@ the measurements.
 - Each value holds a shared handle to its type. A module interns types with their exact LLVM
   spelling and extension promises. The compiler thread shares common exact types through
   fixed slots initialized on first use. Constraints still own their types.
+- Value names and the marker for numbered definitions live in a sparse per-function table.
+  It allocates on the first name. The printer still numbers unnamed definitions in print order.
 
 ## Baseline
 

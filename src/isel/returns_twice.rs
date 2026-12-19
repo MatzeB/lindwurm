@@ -757,9 +757,8 @@ impl Repair<'_> {
             },
         )[0];
         let name = context
-            .value(self.value)
-            .name
-            .clone()
+            .value_name(self.value)
+            .map(|(name, _)| name.clone())
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| "value".into());
         context.set_value_name(slot, name.with_suffix(".slot"));

@@ -377,8 +377,6 @@ impl<T> std::ops::Deref for Value<T> {
 #[derive(Debug)]
 pub struct Value<T> {
     value_type: Rc<ValueType<T>>,
-    pub name: Option<crate::bytes::ByteString>,
-    pub numbered: bool,
     pub owner: ValueProducer,
     number: u32,
     uses: SmallVec<[OperandId; 2]>,
@@ -507,6 +505,9 @@ pub struct Context<T, B = ()> {
     cursors: Vec<std::cell::Cell<u32>>,
     pub(crate) type_pool: Option<Rc<dyn TypePool<T>>>,
     values: Vec<Value<T>>,
+    /// Sparse SSA names, including whether a decimal spelling was numbered.
+    /// Empty until the first named definition. Numbering follows print order.
+    value_names: HashMap<ValueId, (crate::bytes::ByteString, bool)>,
     operands: Vec<Option<Operand>>,
     edges: Vec<Option<BlockEdge>>,
 }
@@ -526,6 +527,7 @@ impl<T, B> Context<T, B> {
             cursors: Vec::new(),
             type_pool: None,
             values: Vec::new(),
+            value_names: HashMap::default(),
             operands: Vec::new(),
             edges: Vec::new(),
         }
@@ -730,9 +732,23 @@ impl<T, B> Context<T, B> {
     pub fn set_properties<P: Any>(&mut self, id: OperationId, properties: P) {
         self.operations[id.index()].as_mut().unwrap().properties = Box::new(properties);
     }
+    pub(crate) fn has_value_names(&self) -> bool {
+        !self.value_names.is_empty()
+    }
+    pub fn value_name(&self, id: ValueId) -> Option<(&crate::bytes::ByteString, bool)> {
+        self.value_names
+            .get(&id)
+            .map(|(name, numbered)| (name, *numbered))
+    }
+
+    pub fn copy_value_name(&mut self, from: ValueId, to: ValueId) {
+        if let Some(name) = self.value_names.get(&from).cloned() {
+            self.value_names.insert(to, name);
+        }
+    }
+
     pub fn set_value_name(&mut self, id: ValueId, name: impl Into<crate::bytes::ByteString>) {
-        self.values[id.index()].name = Some(name.into());
-        self.values[id.index()].numbered = false;
+        self.value_names.insert(id, (name.into(), false));
     }
     pub fn set_numbered_value_name(
         &mut self,
@@ -741,8 +757,7 @@ impl<T, B> Context<T, B> {
     ) {
         let name = name.into();
         assert!(!name.is_empty() && name.iter().all(u8::is_ascii_digit));
-        self.values[id.index()].name = Some(name);
-        self.values[id.index()].numbered = true;
+        self.value_names.insert(id, (name, true));
     }
     fn intern_type(&self, ty: T) -> Rc<ValueType<T>> {
         match &self.type_pool {
@@ -820,8 +835,6 @@ impl<T, B> Context<T, B> {
         let id = ValueId::new(self.values.len());
         self.values.push(Value {
             value_type: self.intern_type(ty),
-            name: None,
-            numbered: false,
             owner,
             number: position(number),
             uses: SmallVec::new(),
@@ -1429,5 +1442,25 @@ mod compact_id_tests {
     #[should_panic(expected = "MIR position exceeds 32-bit limit")]
     fn position_overflow() {
         position(1usize << 32);
+    }
+}
+
+#[cfg(test)]
+mod value_name_tests {
+    use super::*;
+    #[test]
+    fn empty_function_storage_and_numbered_names() {
+        let mut cx = Context::<()>::new();
+        let region = cx.create_region(None);
+        let block = cx.add_block(region, "entry", ());
+        let a = cx.add_argument(block, ());
+        let b = cx.add_argument(block, ());
+        assert_eq!(cx.value_names.capacity(), 0);
+        assert!(cx.value_name(a).is_none());
+        cx.set_numbered_value_name(a, "7");
+        cx.copy_value_name(a, b);
+        cx.set_value_name(a, "7");
+        assert!(matches!(cx.value_name(a), Some((_, false))));
+        assert!(matches!(cx.value_name(b), Some((_, true))));
     }
 }

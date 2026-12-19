@@ -878,7 +878,7 @@ func @f scheduled registers_assigned {{
             for &operation in cx.block(block).operations() {
                 if let Some(Transfer::SlotStore { operand, .. }) = classify(cx, operation) {
                     let value = operand_value(cx, operation, operand);
-                    stores.push(cx.value(value).name.as_ref().unwrap().to_text().to_string());
+                    stores.push(cx.value_name(value).unwrap().0.to_text().to_string());
                 }
             }
         }
