@@ -270,29 +270,107 @@ impl DataValue {
         Self::Number(value.to_string())
     }
 }
-/// What a MIR operation carries beyond its opcode and SSA operands: its typed generic
-/// record, the operand constraints (target dialects) and an x86 instruction's fields.
+/// The opcode selects either generic properties or the machine layout.
+/// A machine call may also have a probe, ignored by equality like a generic call's.
+#[derive(Clone, Debug, PartialEq)]
+enum Payload {
+    Generic(GenericProps),
+    Machine {
+        fields: Box<[crate::x86::operands::PropValue]>,
+        probe: pseudo_probe::CallProbe,
+    },
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct OperationProperties {
-    pub generic: GenericProps,
+    payload: Payload,
     pub operand_constraints: OperandConstraints,
-    /// The properties fields of an x86 machine instruction, in the order of its layout
-    /// (`InstructionInfo::properties`); empty for every other operation.
-    pub machine: Vec<crate::x86::operands::PropValue>,
 }
+
 impl OperationProperties {
     pub fn new(generic: impl Into<GenericProps>) -> Self {
         Self {
-            generic: generic.into(),
+            payload: Payload::Generic(generic.into()),
             operand_constraints: Default::default(),
-            machine: Vec::new(),
         }
     }
+
+    pub fn generic(&self) -> &GenericProps {
+        match &self.payload {
+            Payload::Generic(record) => record,
+            Payload::Machine { .. } => {
+                static PLAIN: GenericProps = GenericProps::Plain(generic::Plain);
+                &PLAIN
+            }
+        }
+    }
+
+    pub fn set_generic(&mut self, record: GenericProps) {
+        *self.generic_mut() = record;
+    }
+
+    pub fn into_generic(self) -> GenericProps {
+        let Payload::Generic(record) = self.payload else {
+            panic!("machine instruction has no generic record")
+        };
+        record
+    }
+
+    pub fn generic_mut(&mut self) -> &mut GenericProps {
+        match &mut self.payload {
+            Payload::Generic(record) => record,
+            Payload::Machine { .. } => panic!("machine instruction has no generic record"),
+        }
+    }
+
     /// The properties of a machine instruction: its layout's defaults.
     pub fn machine(opcode: crate::x86::instructions::Opcode) -> Self {
         let mut properties = Self::default();
-        properties.machine = crate::x86::operands::default_properties(opcode.info().properties());
+        properties.set_fields(crate::x86::operands::default_properties(
+            opcode.info().properties(),
+        ));
         properties
+    }
+
+    pub fn fields(&self) -> &[crate::x86::operands::PropValue] {
+        match &self.payload {
+            Payload::Machine { fields, .. } => fields,
+            Payload::Generic(_) => &[],
+        }
+    }
+
+    pub fn fields_mut(&mut self) -> &mut [crate::x86::operands::PropValue] {
+        self.fields_and_constraints().0
+    }
+
+    pub(crate) fn fields_and_constraints(
+        &mut self,
+    ) -> (&mut [crate::x86::operands::PropValue], &OperandConstraints) {
+        let fields: &mut [_] = match &mut self.payload {
+            Payload::Machine { fields, .. } => fields,
+            Payload::Generic(_) => &mut [],
+        };
+        (fields, &self.operand_constraints)
+    }
+
+    pub fn set_fields(&mut self, fields: Vec<crate::x86::operands::PropValue>) {
+        let probe = match &mut self.payload {
+            Payload::Machine { probe, .. } => std::mem::take(probe),
+            Payload::Generic(GenericProps::Plain(record)) => {
+                std::mem::take(&mut record.pseudo_probe)
+            }
+            _ => panic!("a generic record cannot have machine fields"),
+        };
+        self.payload = if fields.is_empty() {
+            Payload::Generic(GenericProps::Plain(generic::Plain {
+                pseudo_probe: probe,
+            }))
+        } else {
+            Payload::Machine {
+                fields: fields.into_boxed_slice(),
+                probe,
+            }
+        };
     }
 }
 impl Default for OperationProperties {
@@ -460,9 +538,9 @@ const _: () = {
     assert!(std::mem::size_of::<Option<ir::BlockEdge>>() == 32);
     assert!(std::mem::size_of::<std::rc::Rc<ir::ValueType<Type>>>() == 8);
     assert!(std::mem::size_of::<Type>() == 48);
-    assert!(std::mem::size_of::<OperandConstraints>() == 24);
-    assert!(std::mem::size_of::<OperationProperties>() == 128);
-    assert!(std::mem::size_of::<GenericProps>() == 80);
+    assert!(std::mem::size_of::<OperandConstraints>() == 16);
+    assert!(std::mem::size_of::<OperationProperties>() == 48);
+    assert!(std::mem::size_of::<GenericProps>() == 32);
     assert!(std::mem::size_of::<crate::x86::operands::PropValue>() == 64);
 };
 
@@ -849,7 +927,7 @@ pub fn remove_mi_operands(context: &mut Context, op: OperationId, start: usize, 
     let properties = context
         .properties_mut::<OperationProperties>(op)
         .expect("MIR properties");
-    for value in &mut properties.machine {
+    for value in properties.fields_mut() {
         value.remap_operands(&mapping, program);
     }
     properties.operand_constraints.remap(&mapping);
@@ -1110,7 +1188,7 @@ pub fn finalize_frame_names(context: &mut Context, function: &mut MIFunction) {
             else {
                 continue;
             };
-            for value in &properties.machine {
+            for value in properties.fields() {
                 if let PropValue::TrapSlots(slots) = value {
                     for (_, name) in slots {
                         reach(name);
@@ -1191,7 +1269,7 @@ pub fn finalize_frame_names(context: &mut Context, function: &mut MIFunction) {
                     *name = final_name.clone();
                 }
             }
-            for value in &mut properties.machine {
+            for value in properties.fields_mut() {
                 if let PropValue::TrapSlots(slots) = value {
                     for (_, name) in slots.iter_mut() {
                         if let Some(final_name) = names.get(name) {
@@ -1215,4 +1293,29 @@ pub fn finalize_frame_names(context: &mut Context, function: &mut MIFunction) {
         }
     }
     function.slots_named = true;
+}
+
+#[cfg(test)]
+mod operation_payload_tests {
+    use super::*;
+    use crate::x86::operands::PropValue;
+
+    #[test]
+    fn changing_machine_layout_preserves_probe_and_constraint() {
+        let mut p = OperationProperties::default();
+        p.operand_constraints.push(Some(Type::State));
+        let probe = pseudo_probe::PseudoProbe::parse("7 1 0 0").unwrap();
+        p.set_call_probe(Some(probe.clone()));
+        p.set_fields(vec![PropValue::Int(2)]);
+        assert_eq!(p.call_probe(), Some(&probe));
+        let mut copy = p.clone();
+        copy.set_call_probe(None);
+        assert_eq!(copy, p);
+        copy.fields_mut()[0] = PropValue::Int(3);
+        assert_ne!(copy, p);
+        p.set_fields(Vec::new());
+        assert_eq!(p.call_probe(), Some(&probe));
+        assert_eq!(p.operand_constraints[0], Some(Type::State));
+        assert!(p.fields().is_empty());
+    }
 }

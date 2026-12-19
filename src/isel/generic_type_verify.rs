@@ -216,7 +216,7 @@ fn operation_bits(c: &Context, operation: OperationId) -> Option<u32> {
     let own = c
         .operation(operation)
         .properties::<OperationProperties>()
-        .and_then(|properties| match &properties.generic {
+        .and_then(|properties| match properties.generic() {
             GenericProps::BinOp(record) => record.operation_bits,
             GenericProps::Compare(record) => record.operation_bits,
             GenericProps::Cast(record) => record.operation_bits,
@@ -459,7 +459,7 @@ fn check_compared_extensions(
     let signed = matches!(
         c.operation(operation)
             .properties::<OperationProperties>()
-            .map(|properties| &properties.generic),
+            .map(|properties| properties.generic()),
         Some(GenericProps::Compare(record))
             if matches!(record.pred, Predicate::Slt | Predicate::Sle | Predicate::Sgt | Predicate::Sge)
     );
@@ -491,7 +491,7 @@ fn check_store(c: &Context, operation: OperationId, errors: &mut Vec<String>) {
     let width = match c
         .operation(operation)
         .properties::<OperationProperties>()
-        .map(|properties| &properties.generic)
+        .map(|properties| properties.generic())
     {
         Some(GenericProps::Store(record)) => record.memory_bits,
         _ => None,
@@ -645,7 +645,7 @@ fn indices(c: &Context, operation: OperationId) -> Vec<i64> {
     match c
         .operation(operation)
         .properties::<OperationProperties>()
-        .map(|properties| &properties.generic)
+        .map(|properties| properties.generic())
     {
         Some(GenericProps::Indices(Indices { indices })) => indices.clone(),
         _ => Vec::new(),

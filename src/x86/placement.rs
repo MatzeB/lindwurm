@@ -41,7 +41,7 @@ pub(crate) fn clone_properties(
         .operation(operation)
         .properties::<OperationProperties>()?;
     if properties
-        .machine
+        .fields()
         .iter()
         .any(|v| matches!(v, PropValue::Asm(_)))
         || opcode
@@ -639,12 +639,12 @@ fn structural_key(cx: &Context, operation: OperationId) -> Option<String> {
     let properties = op.properties::<OperationProperties>().map(|p| {
         let mut p = p.clone();
         if let Some((probabilities, profiled)) =
-            crate::x86::operands::select_hints_mut(&mut p.machine)
+            crate::x86::operands::select_hints_mut(p.fields_mut())
         {
             *probabilities = None;
             *profiled = false;
         }
-        if let Some(unpredictable) = crate::x86::operands::unpredictable_mut(&mut p.machine) {
+        if let Some(unpredictable) = crate::x86::operands::unpredictable_mut(p.fields_mut()) {
             *unpredictable = false;
         }
         p
@@ -716,7 +716,7 @@ fn invert_ccode_uses(cx: &mut Context, value: ValueId) {
             .expect("a condition");
         cx.properties_mut::<OperationProperties>(user)
             .expect("properties")
-            .machine[position] = PropValue::Cond(inverted);
+            .fields_mut()[position] = PropValue::Cond(inverted);
     }
 }
 

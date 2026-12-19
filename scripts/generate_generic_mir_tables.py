@@ -491,7 +491,11 @@ def record_constructor(name: str, fields: list[str]) -> list[str]:
 
 
 # The records GenericProps boxes: the large ones, which would give every operation their size.
-BOXED_RECORDS = ("Load", "Store", "Call", "BuiltinCall", "InlineAsmCall")
+BOXED_RECORDS = (
+    "IConst", "LlvmSource", "Cast", "BinOp", "Compare", "Select", "Gep", "Alloca",
+    "Load", "Store", "AtomicCmpXchg", "AtomicRmw", "Fence", "Call", "BuiltinCall",
+    "InlineAsmCall", "Gather", "Scatter",
+)
 
 def rust_records(document: dict) -> str:
     out = [

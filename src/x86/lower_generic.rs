@@ -1989,7 +1989,7 @@ pub fn expand_round<X>(
     if let Some(props) = cx
         .context
         .properties_mut::<crate::mir::OperationProperties>(operation)
-        && let GenericProps::BuiltinCall(call) = &mut props.generic
+        && let GenericProps::BuiltinCall(call) = props.generic_mut()
     {
         call.callee_name = target.into();
     }

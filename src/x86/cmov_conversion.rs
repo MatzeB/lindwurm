@@ -183,7 +183,7 @@ fn group_supported(cx: &Context, flags: ValueId, cmovs: &[OperationId], p: &Posi
     if cmovs.iter().any(|&cmov| {
         cx.operation(cmov)
             .properties::<OperationProperties>()
-            .is_some_and(|properties| crate::x86::operands::unpredictable(&properties.machine))
+            .is_some_and(|properties| crate::x86::operands::unpredictable(properties.fields()))
     }) {
         // The source said the condition follows no pattern: a branch on it would be
         // mispredicted half the time (LLVM skips these too).
@@ -412,7 +412,7 @@ fn address_operands(cx: &Context, operation: OperationId) -> Vec<usize> {
         return Vec::new();
     };
     properties
-        .machine
+        .fields()
         .iter()
         .filter_map(|value| match value {
             PropValue::Mem(address) => Some([address.base, address.index]),
@@ -783,7 +783,7 @@ fn group_probabilities(cx: &Context, group: &Group) -> Option<(Vec<u32>, bool)> 
             continue;
         };
         let Some((Some(probabilities), profiled)) =
-            crate::x86::operands::select_hints(&properties.machine)
+            crate::x86::operands::select_hints(properties.fields())
         else {
             continue;
         };

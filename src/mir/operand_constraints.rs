@@ -7,7 +7,7 @@ use std::ops::{Index, IndexMut};
 #[derive(Clone, Debug)]
 pub enum OperandConstraints {
     Unconstrained(usize),
-    Dense(Vec<Option<Type>>),
+    Dense(Box<[Option<Type>]>),
 }
 
 impl Default for OperandConstraints {
@@ -50,16 +50,20 @@ impl OperandConstraints {
                 let mut v = Vec::with_capacity(*n + 1);
                 v.resize(*n, None);
                 v.push(slot);
-                *self = Self::Dense(v);
+                *self = Self::Dense(v.into_boxed_slice());
             }
-            Self::Dense(v) => v.push(slot),
+            Self::Dense(v) => {
+                let mut slots = std::mem::take(v).into_vec();
+                slots.push(slot);
+                *v = slots.into_boxed_slice();
+            }
         }
     }
 
     pub(crate) fn to_vec(&self) -> Vec<Option<Type>> {
         match self {
             Self::Unconstrained(n) => vec![None; *n],
-            Self::Dense(v) => v.clone(),
+            Self::Dense(v) => v.to_vec(),
         }
     }
 
@@ -101,7 +105,7 @@ impl Index<usize> for OperandConstraints {
 impl IndexMut<usize> for OperandConstraints {
     fn index_mut(&mut self, index: usize) -> &mut Self::Output {
         if let Self::Unconstrained(n) = self {
-            *self = Self::Dense(vec![None; *n]);
+            *self = Self::Dense(vec![None; *n].into_boxed_slice());
         }
         &mut self.stored_mut()[index]
     }
@@ -126,7 +130,7 @@ impl IntoIterator for OperandConstraints {
         std::iter::Chain<std::vec::IntoIter<Self::Item>, std::iter::RepeatN<Self::Item>>;
     fn into_iter(self) -> Self::IntoIter {
         let (stored, n) = match self {
-            Self::Dense(v) => (v, 0),
+            Self::Dense(v) => (v.into_vec(), 0),
             Self::Unconstrained(n) => (Vec::new(), n),
         };
         stored.into_iter().chain(std::iter::repeat_n(None, n))

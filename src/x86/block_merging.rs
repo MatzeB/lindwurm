@@ -89,8 +89,8 @@ fn same_properties(cx: &Context, x: OperationId, y: OperationId) -> bool {
     let (Some(a), Some(b)) = (a, b) else {
         return a.is_none() && b.is_none();
     };
-    a.generic == b.generic
-        && a.machine == b.machine
+    a.generic() == b.generic()
+        && a.fields() == b.fields()
         && a.operand_constraints.len() == b.operand_constraints.len()
         && a.operand_constraints
             .iter()

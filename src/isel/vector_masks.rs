@@ -1910,7 +1910,7 @@ pub fn set_mask_argument<X>(
     if let Some(props) = cx
         .context
         .properties_mut::<crate::mir::OperationProperties>(call)
-        && let crate::mir::generic::GenericProps::BuiltinCall(record) = &mut props.generic
+        && let crate::mir::generic::GenericProps::BuiltinCall(record) = props.generic_mut()
     {
         record.function_type = Type::Llvm(function_type.mir_text());
     }

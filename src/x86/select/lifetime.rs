@@ -418,7 +418,7 @@ impl Selector<'_> {
                 else {
                     continue;
                 };
-                for value in &properties.machine {
+                for value in properties.fields() {
                     let constant = match value {
                         PropValue::Mem(address) => address.address.as_ref(),
                         PropValue::Address(constant) => Some(constant),

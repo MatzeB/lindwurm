@@ -292,7 +292,7 @@ pub fn constant_definition(
                 } else {
                     GenericOp::Global
                 },
-                GenericProps::LlvmSource(LlvmSource {
+                GenericProps::from(LlvmSource {
                     payload,
                     attributes: Default::default(),
                 }),
@@ -300,7 +300,7 @@ pub fn constant_definition(
         }
         Const::Int { value, .. } => (
             GenericOp::Iconst,
-            GenericProps::IConst(IConst {
+            GenericProps::from(IConst {
                 value: value.clone(),
             }),
         ),
@@ -317,7 +317,7 @@ pub fn constant_definition(
         ),
         _ => (
             GenericOp::Constant,
-            GenericProps::LlvmSource(LlvmSource {
+            GenericProps::from(LlvmSource {
                 payload: DataValue::Null,
                 attributes: [(
                     "constant".to_string(),

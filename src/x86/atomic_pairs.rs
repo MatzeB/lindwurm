@@ -396,7 +396,7 @@ fn lower_cmpxchg_pair(
         pointer,
         (expected_low, expected_high),
         (new_low, new_high),
-        properties,
+        *properties,
     );
     replace_cas_readers(cx, result, (old, success), None).unwrap_or_else(|e| panic!("{e}"));
     let cmpxchg_state = state_result(cx.context, cmpxchg);

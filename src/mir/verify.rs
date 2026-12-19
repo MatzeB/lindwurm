@@ -433,7 +433,7 @@ impl MIFunction {
                         report(&mut errors, &ctx, message);
                     }
                 }
-                if let GenericProps::Load(load) = &p.generic
+                if let GenericProps::Load(load) = p.generic()
                     && load.extension.is_some()
                 {
                     if load.extension == Some(generic::ExtensionKind::Both) {
@@ -495,7 +495,7 @@ impl MIFunction {
                 }
                 match generic_op {
                     GenericOp::Icmp | GenericOp::Fcmp | GenericOp::WideCompare
-                        if !matches!(p.generic, GenericProps::Compare(_)) =>
+                        if !matches!(p.generic(), GenericProps::Compare(_)) =>
                     {
                         report(
                             &mut errors,
@@ -508,7 +508,7 @@ impl MIFunction {
                     | GenericOp::Constant
                     | GenericOp::Global
                     | GenericOp::ThreadLocal => {
-                        let has_payload = match &p.generic {
+                        let has_payload = match p.generic() {
                             GenericProps::IConst(_) | GenericProps::FConst(_) => true,
                             GenericProps::LlvmSource(source) => {
                                 source.payload != DataValue::Null
@@ -524,7 +524,7 @@ impl MIFunction {
                             );
                         }
                         if generic_op == GenericOp::Iconst
-                            && !matches!(p.generic, GenericProps::IConst(_))
+                            && !matches!(p.generic(), GenericProps::IConst(_))
                         {
                             report(&mut errors, &ctx, "iconst payload must be an integer");
                         }
@@ -533,7 +533,7 @@ impl MIFunction {
                         if (!inputs.is_empty()
                             || outputs.len() != 1
                             || !matches!(
-                                p.generic,
+                                p.generic(),
                                 GenericProps::Plain(_) | GenericProps::Arbitrary(_)
                             )) =>
                     {

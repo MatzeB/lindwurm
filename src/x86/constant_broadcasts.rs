@@ -253,7 +253,7 @@ fn broadcast(
         .expect("the address");
     cx.properties_mut::<OperationProperties>(operation)
         .expect("MIR properties")
-        .machine[position] = PropValue::Mem(source);
+        .fields_mut()[position] = PropValue::Mem(source);
     true
 }
 

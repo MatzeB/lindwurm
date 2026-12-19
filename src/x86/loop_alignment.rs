@@ -55,7 +55,7 @@ fn memory_extra(cx: &Context, operation: OperationId) -> Option<u32> {
     let machine = &cx
         .operation(operation)
         .properties::<OperationProperties>()?
-        .machine;
+        .fields();
     let addresses: Vec<_> = machine
         .iter()
         .filter_map(|v| match v {

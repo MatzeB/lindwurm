@@ -798,7 +798,7 @@ impl Selector<'_> {
         if let Some(probe) = crate::mir::pseudo_probe::call_probe(self.cx, source) {
             properties.set_call_probe(Some(probe.clone()));
         }
-        properties.machine = machine;
+        properties.set_fields(machine);
         let id = crate::mir::x86_instructions::instruction_op(self.cx, opcode);
         let operation = self.cx.add_operation(block, id, properties);
         // `new_mi_operation`: in front of the block's terminator.
@@ -864,8 +864,8 @@ impl Selector<'_> {
             .operation(operation)
             .properties::<crate::mir::OperationProperties>()
             .expect("MIR properties")
-            .machine
-            .clone();
+            .fields()
+            .to_vec();
         let layout = opcode.info().properties();
         let mut machine = crate::x86::operands::default_properties(layout);
         for (field, slot) in layout.iter().zip(machine.iter_mut()) {
@@ -895,7 +895,7 @@ impl Selector<'_> {
             self.cx
                 .properties_mut::<crate::mir::OperationProperties>(reader)
                 .expect("MIR properties")
-                .machine[position] = PropValue::Mem(props);
+                .fields_mut()[position] = PropValue::Mem(props);
             if address.relocation == Relocation::StackAddress {
                 let frame = self.frame_setup();
                 crate::mir::add_mi_operand(self.cx, reader, Some(frame), Some(Type::State));
@@ -995,8 +995,8 @@ impl Selector<'_> {
                     .operation(call)
                     .properties::<crate::mir::OperationProperties>()
                     .expect("MIR properties")
-                    .machine
-                    .clone();
+                    .fields()
+                    .to_vec();
                 let a = fields
                     .iter()
                     .position(|field| field.name == "a")

@@ -493,7 +493,7 @@ impl MachineBuilder {
                 .iter()
                 .position(|field| field.name == key)
                 .expect("checked");
-            properties.machine[position] = value;
+            properties.fields_mut()[position] = value;
         }
         let id = instruction_op(context, opcode);
         let op = context.add_operation(block, id, properties);
@@ -633,7 +633,7 @@ impl MachineBuilder {
                 context
                     .properties_mut::<OperationProperties>(op)
                     .expect("MIR properties")
-                    .machine[position] = PropValue::Mem(props);
+                    .fields_mut()[position] = PropValue::Mem(props);
             }
         }
         // Results.

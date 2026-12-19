@@ -67,13 +67,13 @@ pub fn fold_trap(
     let mut folded = match cx
         .operation(operation)
         .properties::<OperationProperties>()
-        .and_then(|p| p.machine.first())
+        .and_then(|p| p.fields().first())
     {
         Some(PropValue::TrapSlots(slots)) => slots.clone(),
         _ => Vec::new(),
     };
     folded.push((index, function.stack_objects[slot.0].name.clone()));
-    properties.machine[0] = PropValue::TrapSlots(folded);
+    properties.fields_mut()[0] = PropValue::TrapSlots(folded);
     let replacement = cx.add_operation(block, name, properties);
     let constraints = cx
         .operation(operation)

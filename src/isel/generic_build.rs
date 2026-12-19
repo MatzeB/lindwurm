@@ -102,7 +102,7 @@ pub(crate) fn build_constant_of(
 /// The definition of `constant`: its opcode, MIR type and properties.
 fn definition(constant: &Const) -> (GenericOp, &LlvmType, GenericProps) {
     let opaque = |ty: &LlvmType, text: String| {
-        GenericProps::LlvmSource(LlvmSource {
+        GenericProps::from(LlvmSource {
             payload: DataValue::Null,
             attributes: [(
                 "constant".to_string(),
@@ -115,7 +115,7 @@ fn definition(constant: &Const) -> (GenericOp, &LlvmType, GenericProps) {
         Const::Int(ty, value) => (
             GenericOp::Iconst,
             ty,
-            GenericProps::IConst(IConst {
+            GenericProps::from(IConst {
                 value: value.clone(),
             }),
         ),
@@ -130,7 +130,7 @@ fn definition(constant: &Const) -> (GenericOp, &LlvmType, GenericProps) {
         Const::Global(ty, name) => (
             GenericOp::Global,
             ty,
-            GenericProps::LlvmSource(LlvmSource {
+            GenericProps::from(LlvmSource {
                 payload: match ty.address_space() {
                     Some(0) | None => DataValue::Symbol(name.clone().into()),
                     Some(_) => DataValue::TypedSymbol(ty.to_string(), name.clone().into()),
@@ -173,7 +173,7 @@ pub fn build_iconst(
         entry,
         GenericOp::Iconst,
         ty.result_type(),
-        GenericProps::IConst(IConst {
+        GenericProps::from(IConst {
             value: value.into(),
         }),
     )
@@ -504,7 +504,7 @@ fn construction_simplified(
                 context,
                 entry,
                 GenericOp::Iconst,
-                OperationProperties::new(GenericProps::IConst(IConst { value })),
+                OperationProperties::new(GenericProps::from(IConst { value })),
             );
             return Some(context.add_result(iconst, ty.unconstrained().clone()));
         }

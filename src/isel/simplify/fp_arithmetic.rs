@@ -525,14 +525,15 @@ binary_rules! {
 fn metadata_string(sx: &Sx<'_>, term: &Term, what: &str) -> Option<String> {
     let operation = producer(sx, term, GenericOp::MetadataAsValue)?;
     match crate::isel::rewrite::matchers::generic(sx.mir, operation) {
-        crate::mir::generic::GenericProps::LlvmSource(crate::mir::generic::LlvmSource {
-            payload: crate::mir::DataValue::String(text),
-            ..
-        }) => Some(
-            crate::llvm_ir::keywords::decode_keyword(text, what)
-                .unwrap_or_else(|error| crate::llvm_ir::keywords::raise(error))
-                .to_string(),
-        ),
+        crate::mir::generic::GenericProps::LlvmSource(source)
+            if let crate::mir::DataValue::String(text) = &source.payload =>
+        {
+            Some(
+                crate::llvm_ir::keywords::decode_keyword(text, what)
+                    .unwrap_or_else(|error| crate::llvm_ir::keywords::raise(error))
+                    .to_string(),
+            )
+        }
         _ => None,
     }
 }

@@ -417,7 +417,7 @@ fn memory_incdec(cx: &mut Context, operation: OperationId) -> OperationId {
         .iter()
         .position(|field| field.name == "src1")
         .expect("INC/DEC have a memory operand");
-    properties.machine[position] = source;
+    properties.fields_mut()[position] = source;
     let block = block_of(cx, operation);
     let id = crate::mir::x86_instructions::instruction_op(cx, opcode);
     let replacement = cx.add_operation(block, id, properties);
@@ -1296,7 +1296,7 @@ fn fold_shared_lea(cx: &mut Context, operation: OperationId) -> bool {
             .operation(user)
             .properties::<OperationProperties>()
             .expect("MIR properties")
-            .machine;
+            .fields();
         let mut found = None;
         for (field, _) in layout.iter().enumerate() {
             if let Some(PropValue::Mem(memory)) = machine.get(field)
@@ -1343,7 +1343,7 @@ fn fold_shared_lea(cx: &mut Context, operation: OperationId) -> bool {
         memory.scale = address.scale;
         cx.properties_mut::<OperationProperties>(user)
             .expect("MIR properties")
-            .machine[field] = PropValue::Mem(memory);
+            .fields_mut()[field] = PropValue::Mem(memory);
     }
     cx.invalidate_operation(operation);
     true

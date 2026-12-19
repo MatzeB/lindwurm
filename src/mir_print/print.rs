@@ -252,7 +252,7 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
             // A jump table is written with its number in block order, not its key.
             let region = op.block.map(|block| context.block(block).parent);
             let mut attrs: Vec<ByteString> = p
-                .machine
+                .fields()
                 .iter()
                 .filter(|v| {
                     !matches!(
@@ -270,14 +270,14 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
             // A conditional move's select hints, by name after the other fields, in the
             // spelling of successor probabilities.
             if let Some((Some(probabilities), profiled)) =
-                crate::x86::operands::select_hints(&p.machine)
+                crate::x86::operands::select_hints(p.fields())
             {
                 attrs.push(probabilities_text(probabilities));
                 if profiled {
                     attrs.push("profiled=true".into());
                 }
             }
-            if crate::x86::operands::unpredictable(&p.machine) {
+            if crate::x86::operands::unpredictable(p.fields()) {
                 attrs.push("unpredictable=true".into());
             }
             if let Some(probe) = p.call_probe() {
@@ -286,7 +286,7 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
             return attrs;
         }
         // x86 preparation operations: no attributes, or keyed ones in key order.
-        return match &p.generic {
+        return match p.generic() {
             GenericProps::LlvmSource(source) => source
                 .attributes
                 .iter()
@@ -303,7 +303,7 @@ fn attribute_texts(context: &Context, o: OperationId, p: &OperationProperties) -
     };
     let result_type = || op.results().first().map(|&v| &context.value(v).ty);
     let mut attrs = Vec::new();
-    match &p.generic {
+    match p.generic() {
         GenericProps::IConst(c) => return vec![c.value.to_string().into()],
         GenericProps::FConst(c) => return vec![c.text.as_str().into()],
         GenericProps::LlvmSource(source) => {
@@ -945,7 +945,7 @@ pub fn function_references(
                 continue;
             };
             // A machine instruction names its symbols in its properties.
-            for value in &properties.machine {
+            for value in properties.fields() {
                 use crate::x86::operands::{AddressTarget, PropValue};
                 let constant = match value {
                     PropValue::Mem(address) => address.address.as_ref(),
@@ -966,7 +966,7 @@ pub fn function_references(
                     }
                 }
             }
-            if let GenericProps::LlvmSource(source) = &properties.generic {
+            if let GenericProps::LlvmSource(source) = properties.generic() {
                 if let DataValue::Symbol(name) | DataValue::TypedSymbol(_, name) = &source.payload {
                     add(name, &mut roots);
                 }

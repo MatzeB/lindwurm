@@ -75,7 +75,7 @@ fn parts(c: &Context, function: &MIFunction) -> Parts {
             parts.operands.extend(c.operation(operation).operands());
             let properties = c.operation(operation).properties::<OperationProperties>();
             if properties.is_some_and(|properties| {
-                let mut fields = properties.machine.iter();
+                let mut fields = properties.fields().iter();
                 fields.any(|field| matches!(field, PropValue::Clobbers(_)))
             }) {
                 parts.clobbers.push(operation);
@@ -139,7 +139,7 @@ fn damage(c: &mut Context, parts: &Parts, random: &mut Random) -> Option<Undo> {
             let units = register(c, value)?.units();
             let properties = c.properties_mut::<OperationProperties>(operation)?;
             let before = properties.clone();
-            for field in &mut properties.machine {
+            for field in properties.fields_mut() {
                 if let PropValue::Clobbers(clobbers) = field {
                     clobbers.insert(&units);
                 }

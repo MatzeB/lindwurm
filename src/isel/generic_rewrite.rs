@@ -742,7 +742,7 @@ fn mark_disjoint_or(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         .context
         .properties_mut::<crate::mir::OperationProperties>(operation)
         .expect("MIR properties");
-    if let GenericProps::BinOp(record) = &mut properties.generic {
+    if let GenericProps::BinOp(record) = properties.generic_mut() {
         record.flags.0 |= FLAG_DISJOINT;
     }
     true

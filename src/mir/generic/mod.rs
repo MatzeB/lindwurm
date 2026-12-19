@@ -147,7 +147,7 @@ pub fn piece_properties(
             .operation(source)
             .properties::<crate::mir::OperationProperties>()
             .expect("MIR properties")
-            .generic;
+            .generic();
         let memory_access = matches!(record.kind(), PropsKind::Load | PropsKind::Store);
         for (name, value) in record.to_attributes() {
             if memory_access && matches!(name, "tbaa" | "alias_scopes" | "noalias_scopes") {

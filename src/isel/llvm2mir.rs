@@ -762,7 +762,7 @@ impl Transfer<'_> {
             self.entry,
             GenericOp::Iconst,
             ty,
-            GenericProps::IConst(IConst {
+            GenericProps::from(IConst {
                 value: value.into(),
             }),
         );
@@ -796,7 +796,7 @@ impl Transfer<'_> {
             }
             _ => DataValue::Null,
         };
-        let properties = OperationProperties::new(GenericProps::LlvmSource(LlvmSource {
+        let properties = OperationProperties::new(GenericProps::from(LlvmSource {
             payload,
             attributes: Default::default(),
         }));
@@ -844,7 +844,7 @@ impl Transfer<'_> {
                     } else {
                         GenericOp::Global
                     },
-                    GenericProps::LlvmSource(LlvmSource {
+                    GenericProps::from(LlvmSource {
                         payload,
                         attributes: Default::default(),
                     }),
@@ -869,13 +869,13 @@ impl Transfer<'_> {
             C::Poison => (GenericOp::Poison, GenericProps::Plain(Plain)),
             C::Integer(value) => (
                 GenericOp::Iconst,
-                GenericProps::IConst(IConst {
+                GenericProps::from(IConst {
                     value: value.to_bigint(),
                 }),
             ),
             C::Bool(value) => (
                 GenericOp::Iconst,
-                GenericProps::IConst(IConst {
+                GenericProps::from(IConst {
                     value: u8::from(*value).into(),
                 }),
             ),
@@ -889,7 +889,7 @@ impl Transfer<'_> {
             ),
             _ => (
                 GenericOp::Constant,
-                GenericProps::LlvmSource(LlvmSource {
+                GenericProps::from(LlvmSource {
                     payload: DataValue::Null,
                     attributes: [(
                         "constant".to_string(),
@@ -1411,10 +1411,10 @@ pub fn llvm2mir(
         )?;
         module
             .call_attribute_pool
-            .intern_record(&mut properties.generic);
+            .intern_record(properties.generic_mut());
         if let Some(reader) = &mut reader
             && matches!(
-                properties.generic,
+                properties.generic(),
                 GenericProps::Call(_)
                     | GenericProps::BuiltinCall(_)
                     | GenericProps::InlineAsmCall(_)
@@ -1426,7 +1426,7 @@ pub fn llvm2mir(
             .context
             .properties_mut::<OperationProperties>(operation)
             .expect("MIR properties")
-            .generic = properties.generic;
+            .set_generic(properties.into_generic());
     }
     // The successors in the order of the IR's, which the edges keep.
     let mut weighted = HashSet::default();

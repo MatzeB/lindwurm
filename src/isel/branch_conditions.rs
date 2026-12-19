@@ -157,7 +157,7 @@ fn split_select_hints(context: &mut Context, outer: OperationId, inner: Operatio
         context
             .properties_mut::<OperationProperties>(operation)
             .expect("MIR properties")
-            .generic = GenericProps::Select(record);
+            .set_generic(GenericProps::Select(record));
     }
 }
 

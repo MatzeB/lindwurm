@@ -608,7 +608,7 @@ fn call(
     if let Some(props) = cx
         .context
         .properties_mut::<crate::mir::OperationProperties>(operation)
-        && let crate::mir::GenericProps::BuiltinCall(record) = &mut props.generic
+        && let crate::mir::GenericProps::BuiltinCall(record) = props.generic_mut()
     {
         record.flags = flags;
     }
@@ -909,7 +909,7 @@ fn promote_integer_conversion_intrinsic(
     let properties = cx
         .context
         .properties_mut::<crate::mir::OperationProperties>(operation);
-    let Some(GenericProps::BuiltinCall(call)) = properties.map(|p| &mut p.generic) else {
+    let Some(GenericProps::BuiltinCall(call)) = properties.map(|p| p.generic_mut()) else {
         panic!("an intrinsic's properties");
     };
     call.callee_name = name.into();

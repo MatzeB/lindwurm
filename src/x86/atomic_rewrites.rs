@@ -330,7 +330,7 @@ fn rewrite_atomic_sign_xor(cx: &mut RewriteContext<'_, GenericExtra>, rmw: Opera
         return false;
     }
     if let Some(props) = cx.context.properties_mut::<OperationProperties>(rmw)
-        && let GenericProps::AtomicRmw(rmw) = &mut props.generic
+        && let GenericProps::AtomicRmw(rmw) = props.generic_mut()
     {
         rmw.operation = "add".into();
     }
@@ -649,7 +649,7 @@ fn rewrite_atomic_flag_test(cx: &mut RewriteContext<'_, GenericExtra>, rmw: Oper
             Predicate::Eq
         };
         if let Some(props) = cx.context.properties_mut::<OperationProperties>(test)
-            && let GenericProps::Compare(compare) = &mut props.generic
+            && let GenericProps::Compare(compare) = props.generic_mut()
         {
             compare.pred = predicate;
         }

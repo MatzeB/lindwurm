@@ -718,7 +718,7 @@ impl<'a> Parser<'a> {
             }
             self.skip_lines();
         }
-        Ok(OperationProperties::new(GenericProps::LlvmSource(
+        Ok(OperationProperties::new(GenericProps::from(
             generic::LlvmSource {
                 payload: DataValue::Null,
                 attributes: map,
@@ -828,7 +828,7 @@ impl<'a> Parser<'a> {
             PropsKind::IConst => match payload {
                 Some(DataValue::Number(text)) if map.is_empty() => text
                     .parse()
-                    .map(|value| GenericProps::IConst(generic::IConst { value }))
+                    .map(|value| GenericProps::from(generic::IConst { value }))
                     .map_err(|_| fail("g.iconst takes an integer".into()))?,
                 _ => return Err(fail("g.iconst takes an integer".into())),
             },
@@ -838,7 +838,7 @@ impl<'a> Parser<'a> {
                 }
                 _ => return Err(fail("g.fconst takes a floating-point value".into())),
             },
-            PropsKind::LlvmSource => GenericProps::LlvmSource(generic::LlvmSource {
+            PropsKind::LlvmSource => GenericProps::from(generic::LlvmSource {
                 payload: payload.unwrap_or(DataValue::Null),
                 attributes: map,
             }),
@@ -929,7 +929,7 @@ impl<'a> Parser<'a> {
             );
         }
         if let Some(properties) = self.context.properties_mut::<OperationProperties>(op)
-            && properties.generic.num_arguments() == Some(-1)
+            && properties.generic().num_arguments() == Some(-1)
         {
             s.calls.push(op);
         }
@@ -1403,7 +1403,7 @@ impl<'a> Parser<'a> {
             if let Some(count) = self
                 .context
                 .properties_mut::<OperationProperties>(call)
-                .and_then(|p| p.generic.num_arguments_mut())
+                .and_then(|p| p.generic_mut().num_arguments_mut())
             {
                 *count = arguments;
             }

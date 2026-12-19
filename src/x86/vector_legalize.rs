@@ -1336,7 +1336,7 @@ fn step_casts(cx: &mut RewriteContext<'_, ()>, features: &Features) {
         };
         let properties = Cast {
             flags: crate::mir::generic::Flags(0),
-            ..record.clone()
+            ..(**record).clone()
         };
         let middle = build(cx.context, block, name, &[input], properties);
         let result = cx.context.add_result(middle, (&middle_type).result_type());

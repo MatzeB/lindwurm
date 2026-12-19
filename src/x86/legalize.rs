@@ -171,7 +171,7 @@ fn pooled_load(cx: Scx<'_, '_>, operation: OperationId, name: &[u8], width: usiz
     let address = cx.context.add_operation(
         block,
         GenericOp::Global.id(),
-        OperationProperties::new(GenericProps::LlvmSource(crate::mir::generic::LlvmSource {
+        OperationProperties::new(GenericProps::from(crate::mir::generic::LlvmSource {
             payload: crate::mir::DataValue::Symbol(name.into()),
             attributes: Default::default(),
         })),

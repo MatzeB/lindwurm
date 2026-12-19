@@ -413,7 +413,7 @@ mod watched {
             .context
             .properties_mut::<llparse::mir::OperationProperties>(op)
             .unwrap();
-        let llparse::mir::generic::GenericProps::BinOp(record) = &mut properties.generic else {
+        let llparse::mir::generic::GenericProps::BinOp(record) = properties.generic_mut() else {
             panic!("a binary operation");
         };
         record.unpredictable = true;

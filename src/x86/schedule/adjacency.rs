@@ -229,7 +229,7 @@ fn set_address(
 ) {
     cx.properties_mut::<crate::mir::OperationProperties>(operation)
         .expect("MIR properties")
-        .machine[field] = PropValue::Mem(address);
+        .fields_mut()[field] = PropValue::Mem(address);
 }
 
 /// The one address operand of `operation`: its properties field and value.
@@ -240,7 +240,7 @@ fn single_address(
     let machine = &cx
         .operation(operation)
         .properties::<crate::mir::OperationProperties>()?
-        .machine;
+        .fields();
     let mut found = None;
     for (field, value) in machine.iter().enumerate() {
         if let PropValue::Mem(address) = value {

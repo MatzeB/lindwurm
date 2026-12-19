@@ -378,9 +378,9 @@ impl MachineCheck<'_> {
             return;
         };
         let layout = info.properties();
-        if properties.machine.len() != layout.len()
+        if properties.fields().len() != layout.len()
             || !properties
-                .machine
+                .fields()
                 .iter()
                 .zip(layout)
                 .all(|(value, field)| value.fits(field.kind))
@@ -507,7 +507,7 @@ impl MachineCheck<'_> {
                     }
                 }
                 OperandSpec::Address { name, kind, .. } => {
-                    let Some(address) = Self::nth_address(&properties.machine, address_number)
+                    let Some(address) = Self::nth_address(properties.fields(), address_number)
                     else {
                         continue;
                     };
@@ -544,7 +544,7 @@ impl MachineCheck<'_> {
             }
         }
         // The register inputs an x87 expression program names (`f64:1`, `s32:2`).
-        for (field, value) in info.properties().iter().zip(&properties.machine) {
+        for (field, value) in info.properties().iter().zip(properties.fields()) {
             if let (true, PropValue::Template(program)) = (field.name == "program", value) {
                 // A direct input (`fldt:1`) is a state dependency its own spec describes.
                 for word in program.to_text().split_whitespace() {
@@ -569,7 +569,7 @@ impl MachineCheck<'_> {
             }
         }
         // The register operands an inline assembly template refers to.
-        for value in &properties.machine {
+        for value in properties.fields() {
             if let PropValue::Asm(asm) = value {
                 for entry in &asm.entries {
                     if entry.names_operand() {
@@ -601,7 +601,7 @@ impl MachineCheck<'_> {
             }
         }
         // Referenced operands and frame slots.
-        for value in &properties.machine {
+        for value in properties.fields() {
             if let PropValue::Asm(asm) = value {
                 for error in asm.reference_errors(&results, constraints, edges) {
                     self.error(error);

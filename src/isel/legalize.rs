@@ -137,7 +137,7 @@ fn legalize_null_pointer(cx: Scx<'_, '_>, operation: OperationId) -> bool {
     set_generic(
         cx,
         operation,
-        GenericProps::IConst(crate::mir::generic::IConst {
+        GenericProps::from(crate::mir::generic::IConst {
             value: BigInt::from(0),
         }),
     );
@@ -148,7 +148,7 @@ pub(crate) fn set_generic(cx: Scx<'_, '_>, operation: OperationId, generic: Gene
     cx.context
         .properties_mut::<OperationProperties>(operation)
         .expect("MIR properties")
-        .generic = generic;
+        .set_generic(generic);
 }
 
 fn legalize_undefined(cx: Scx<'_, '_>, operation: OperationId) -> bool {
@@ -296,7 +296,7 @@ fn masked_value(cx: Scx<'_, '_>, anchor: OperationId, value: ValueId) -> ValueId
         let folded = cx.context.add_operation(
             block,
             GenericOp::Iconst.id(),
-            OperationProperties::new(GenericProps::IConst(crate::mir::generic::IConst {
+            OperationProperties::new(GenericProps::from(crate::mir::generic::IConst {
                 value: masked,
             })),
         );
@@ -320,7 +320,7 @@ fn masked_value(cx: Scx<'_, '_>, anchor: OperationId, value: ValueId) -> ValueId
     let mask = cx.context.add_operation(
         block,
         GenericOp::Iconst.id(),
-        OperationProperties::new(GenericProps::IConst(crate::mir::generic::IConst {
+        OperationProperties::new(GenericProps::from(crate::mir::generic::IConst {
             value: low_bits,
         })),
     );

@@ -702,8 +702,8 @@ fn test_result(
     let machine = cx
         .operation(operation)
         .properties::<OperationProperties>()?
-        .machine
-        .clone();
+        .fields()
+        .to_vec();
     let (logic, width) = flag_producer_kind(opcode, &machine)?;
     let flags = *cx.operation(operation).results().last()?;
     if !logic {

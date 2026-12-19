@@ -278,8 +278,8 @@ pub fn retarget_opcode(cx: &mut Context, operation: OperationId, new: Opcode) {
         .operation(operation)
         .properties::<OperationProperties>()
         .expect("MIR properties")
-        .machine
-        .clone();
+        .fields()
+        .to_vec();
     let mut machine = default_properties(new_layout);
     for (field, value) in old_layout.iter().zip(values) {
         let at = new_layout
@@ -290,7 +290,7 @@ pub fn retarget_opcode(cx: &mut Context, operation: OperationId, new: Opcode) {
     }
     cx.properties_mut::<OperationProperties>(operation)
         .expect("MIR properties")
-        .machine = machine;
+        .set_fields(machine);
     let op = crate::mir::x86_instructions::instruction_op(cx, new);
     cx.set_operation_name(operation, op);
 }

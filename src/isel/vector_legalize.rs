@@ -2837,10 +2837,7 @@ impl Legalizer<'_> {
                         GenericOp::Scatter,
                         [Type::State],
                         &[base, index_part, stored_part, state],
-                        crate::mir::generic::Scatter {
-                            mask,
-                            ..props.clone()
-                        },
+                        crate::mir::generic::Scatter { mask, ..*props },
                     )[0]
                 };
                 self.record_split_state(operation, state);

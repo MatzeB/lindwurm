@@ -100,7 +100,7 @@ fn set_property(
         .expect("a property");
     cx.properties_mut::<OperationProperties>(operation)
         .expect("MIR properties")
-        .machine[position] = value;
+        .fields_mut()[position] = value;
 }
 
 /// The constraint of operand `index` of `operation`.
@@ -213,7 +213,7 @@ impl CommutationInfo {
                 // The probabilities follow the sources.
                 if let Some((Some(probabilities), _)) = cx
                     .properties_mut::<crate::mir::OperationProperties>(operation)
-                    .and_then(|p| crate::x86::operands::select_hints_mut(&mut p.machine))
+                    .and_then(|p| crate::x86::operands::select_hints_mut(p.fields_mut()))
                 {
                     probabilities.reverse();
                 }
@@ -1630,7 +1630,7 @@ fn fold_operand(
                 .operation(operation)
                 .properties::<OperationProperties>()
                 .expect("MIR properties")
-                .machine[position]
+                .fields()[position]
                 .clone();
             set_property(cx, replacement, memory, field.name, value);
         }

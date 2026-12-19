@@ -444,8 +444,8 @@ impl Selector<'_> {
             .properties::<OperationProperties>()
             .cloned()
             .ok_or("no properties")?;
-        let values = std::mem::take(&mut properties.machine);
-        properties.machine = vex
+        let values = properties.fields();
+        let fields = vex
             .info()
             .properties()
             .iter()
@@ -456,6 +456,7 @@ impl Selector<'_> {
                 },
             )
             .collect();
+        properties.set_fields(fields);
         let id = crate::mir::x86_instructions::instruction_op(self.cx, vex);
         self.cx.set_properties(operation, properties);
         self.cx.set_operation_name(operation, id);

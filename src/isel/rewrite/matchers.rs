@@ -19,7 +19,7 @@ pub fn properties(context: &Context, op: OperationId) -> &OperationProperties {
 }
 
 pub fn generic(context: &Context, op: OperationId) -> &GenericProps {
-    &properties(context, op).generic
+    properties(context, op).generic()
 }
 
 /// The operation that defines a value, `None` for a block argument.

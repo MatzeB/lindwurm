@@ -82,7 +82,7 @@ fn family(cx: &Context, operation: OperationId) -> Option<Family> {
     let properties = cx
         .operation(operation)
         .properties::<crate::mir::OperationProperties>()?;
-    let Some(PropValue::Mem(lea)) = properties.machine.first() else {
+    let Some(PropValue::Mem(lea)) = properties.fields().first() else {
         return None;
     };
     if lea.base < 0

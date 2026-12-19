@@ -65,7 +65,7 @@ impl Parser<'_> {
             if position != 0 {
                 self.expect(',')?;
             }
-            properties.machine[position] = self.property_value(field.kind)?;
+            properties.fields_mut()[position] = self.property_value(field.kind)?;
         }
         if self.eat(',') {
             if layout.iter().any(|field| field.kind.is_hint()) {
@@ -100,14 +100,14 @@ impl Parser<'_> {
                         }
                     }
                     let (hint, hint_profiled) =
-                        crate::x86::operands::select_hints_mut(&mut properties.machine)
+                        crate::x86::operands::select_hints_mut(properties.fields_mut())
                             .expect("a layout with select hints");
                     *hint = Some(probabilities);
                     *hint_profiled = profiled;
                 }
                 if unpredictable {
                     self.expect_true("unpredictable")?;
-                    *crate::x86::operands::unpredictable_mut(&mut properties.machine)
+                    *crate::x86::operands::unpredictable_mut(properties.fields_mut())
                         .expect("a layout with select hints") = true;
                 }
             } else if !self.call_probe(opcode, &mut properties)? || self.eat(',') {

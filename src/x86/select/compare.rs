@@ -351,7 +351,7 @@ impl Selector<'_> {
             .properties::<crate::mir::OperationProperties>()
             .cloned()
             .ok_or("no properties")?;
-        let Some(PropValue::Mem(address)) = properties.machine.first().cloned() else {
+        let Some(PropValue::Mem(address)) = properties.fields().first().cloned() else {
             return Ok(None);
         };
         let operands = self.cx.operation(lea).operands().to_vec();
@@ -453,7 +453,7 @@ impl Selector<'_> {
             .cx
             .operation(producer)
             .properties::<crate::mir::OperationProperties>()
-            .map(|p| p.machine.clone())
+            .map(|p| p.fields().to_vec())
             .unwrap_or_default();
         let Some((logic, width)) = flag_producer_kind(opcode, &machine) else {
             return Ok(None);
@@ -1817,13 +1817,13 @@ impl Selector<'_> {
                     .properties_mut::<crate::mir::OperationProperties>(move_)
                     .expect("MIR properties");
                 let (probabilities, profiled) =
-                    crate::x86::operands::select_hints_mut(&mut properties.machine)
+                    crate::x86::operands::select_hints_mut(properties.fields_mut())
                         .expect("a conditional move has select hints");
                 *profiled = hints.profiled && hints.probabilities.is_some();
                 *probabilities = hints
                     .probabilities
                     .map(|p| p.iter().map(|&x| x as u32).collect());
-                *crate::x86::operands::unpredictable_mut(&mut properties.machine)
+                *crate::x86::operands::unpredictable_mut(properties.fields_mut())
                     .expect("a conditional move has select hints") = hints.unpredictable;
             }
             built.result("dst")

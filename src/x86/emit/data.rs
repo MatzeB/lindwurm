@@ -1940,7 +1940,7 @@ pub fn prune_constant_pool(context: &crate::mir::Context, function: &mut crate::
             else {
                 continue;
             };
-            for value in &properties.machine {
+            for value in properties.fields() {
                 let constant = match value {
                     PropValue::Mem(address) => address.address.as_ref(),
                     PropValue::Address(constant) => Some(constant),

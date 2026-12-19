@@ -355,8 +355,8 @@ pub(crate) fn drop_implied_spellings(cx: &mut Context, operation: OperationId) {
         return;
     };
     let results: Vec<&Type> = results.iter().collect();
-    let operands = &properties.operand_constraints;
-    for value in &mut properties.machine {
+    let (fields, operands) = properties.fields_and_constraints();
+    for value in fields {
         let PropValue::Asm(asm) = value else { continue };
         for entry in &mut asm.entries {
             if entry.spelling.is_none() {

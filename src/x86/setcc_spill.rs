@@ -56,7 +56,7 @@ pub fn store_spilled_setcc(cx: &mut Context, function: &mut MIFunction) -> Resul
             else {
                 continue;
             };
-            for value in &properties.machine {
+            for value in properties.fields() {
                 if let PropValue::TrapSlots(slots) = value {
                     for (_, name) in slots {
                         if let Some(&slot) = names.get(name.as_bytes()) {

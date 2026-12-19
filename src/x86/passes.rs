@@ -298,7 +298,7 @@ pub(crate) fn clonable(context: &Context, block: BlockId) -> bool {
             .is_some_and(|p| {
                 // The operand lists of inline assembly and the programs of x87 expressions are
                 // objects the copy of properties does not know.
-                !p.machine.iter().any(|v| matches!(v, PropValue::Asm(_)))
+                !p.fields().iter().any(|v| matches!(v, PropValue::Asm(_)))
                     && !opcode_of(context, o).is_some_and(|opcode| {
                         opcode
                             .info()

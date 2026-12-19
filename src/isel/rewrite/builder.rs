@@ -135,6 +135,6 @@ pub fn update_fields(
     context
         .properties_mut::<OperationProperties>(operation)
         .expect("MIR properties")
-        .generic = rebuilt;
+        .set_generic(rebuilt);
     Ok(())
 }

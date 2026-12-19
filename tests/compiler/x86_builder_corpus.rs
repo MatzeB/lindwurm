@@ -55,7 +55,7 @@ fn rebuild(
     let mut inputs = Vec::new();
     let mut addresses = layout
         .iter()
-        .zip(&properties.machine)
+        .zip(properties.fields())
         .filter(|(f, _)| matches!(f.kind, PropKind::Address(_)));
     for spec in info.operands() {
         match *spec {
@@ -103,7 +103,7 @@ fn rebuild(
             _ => {}
         }
     }
-    for (field, v) in layout.iter().zip(&properties.machine) {
+    for (field, v) in layout.iter().zip(properties.fields()) {
         match field.kind {
             PropKind::Address(_) => {}
             PropKind::Clobbers => inputs.push(Item::Clobbers(v.clone())),
@@ -169,8 +169,8 @@ fn difference(
             return Some(format!("result {i}: {x} vs {y}"));
         }
     }
-    if pa.machine != pb.machine {
-        return Some(format!("properties {:?} vs {:?}", pa.machine, pb.machine));
+    if pa.fields() != pb.fields() {
+        return Some(format!("properties {:?} vs {:?}", pa.fields(), pb.fields()));
     }
     None
 }

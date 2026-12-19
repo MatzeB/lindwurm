@@ -611,7 +611,7 @@ pub fn specialize_call(
         let properties = context
             .properties_mut::<OperationProperties>(operation)
             .expect("MIR properties");
-        properties.generic = rebuilt;
+        properties.set_generic(rebuilt);
         context.set_operation_name(operation, GenericOp::BuiltinCall.id());
         crate::mir::remove_mi_operands(context, operation, 0, 1);
     }
@@ -627,7 +627,7 @@ pub fn specialize_call(
         .properties_mut::<OperationProperties>(operation)
         .expect("MIR properties");
     let _ = op;
-    match &mut properties.generic {
+    match properties.generic_mut() {
         GenericProps::Call(c) if c.num_arguments < 0 => c.num_arguments = arguments as i64,
         GenericProps::BuiltinCall(c) if c.num_arguments < 0 => c.num_arguments = arguments as i64,
         GenericProps::InlineAsmCall(c) if c.num_arguments < 0 => c.num_arguments = arguments as i64,

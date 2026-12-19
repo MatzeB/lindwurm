@@ -271,7 +271,7 @@ fn field<'a>(
         .position(|f| f.name == name)
         .ok_or_else(|| format!("{} has no property {name}", opcode.name()))?;
     properties_of(cx, operation)?
-        .machine
+        .fields()
         .get(position)
         .ok_or_else(|| format!("{} lacks its property {name}", opcode.name()))
 }
@@ -338,7 +338,7 @@ fn tied_result(
     index: usize,
 ) -> Res<Option<usize>> {
     if opcode == INLINEASM || opcode == INLINEASM_BR {
-        for value in &properties_of(cx, operation)?.machine {
+        for value in properties_of(cx, operation)?.fields() {
             if let PropValue::Asm(asm) = value {
                 return Ok(asm
                     .ties
@@ -1344,7 +1344,7 @@ impl<'a> Emitter<'a> {
         let cx = self.cx;
         let mut template = None;
         let mut asm = None;
-        for value in &properties_of(cx, operation)?.machine {
+        for value in properties_of(cx, operation)?.fields() {
             match value {
                 PropValue::Template(t) => template = Some(t),
                 PropValue::Asm(a) => asm = Some(a),

@@ -151,7 +151,7 @@ pub fn drop_poison_flags(context: &mut Context, users: &[OperationId]) {
         let properties = context
             .properties_mut::<crate::mir::OperationProperties>(user)
             .expect("MIR properties");
-        match &mut properties.generic {
+        match properties.generic_mut() {
             GenericProps::BinOp(record) => record.flags.0 &= !POISON_FLAGS,
             GenericProps::Cast(record) => record.flags.0 &= !POISON_FLAGS,
             _ => unreachable!("a flagged binary operation or cast"),

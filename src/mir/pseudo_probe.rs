@@ -129,7 +129,10 @@ pub fn probed_call(opcode: Opcode) -> bool {
 
 impl OperationProperties {
     pub fn call_probe(&self) -> Option<&PseudoProbe> {
-        match &self.generic {
+        if let super::Payload::Machine { probe, .. } = &self.payload {
+            return probe.0.as_deref();
+        }
+        match self.generic() {
             GenericProps::Call(v) => v.pseudo_probe.0.as_deref(),
             GenericProps::BuiltinCall(v) => v.pseudo_probe.0.as_deref(),
             GenericProps::InlineAsmCall(v) => v.pseudo_probe.0.as_deref(),
@@ -138,7 +141,11 @@ impl OperationProperties {
         }
     }
     pub fn set_call_probe(&mut self, probe: Option<PseudoProbe>) {
-        let field = match &mut self.generic {
+        if let super::Payload::Machine { probe: field, .. } = &mut self.payload {
+            field.0 = probe.map(Box::new);
+            return;
+        }
+        let field = match self.generic_mut() {
             GenericProps::Call(v) => &mut v.pseudo_probe,
             GenericProps::BuiltinCall(v) => &mut v.pseudo_probe,
             GenericProps::InlineAsmCall(v) => &mut v.pseudo_probe,

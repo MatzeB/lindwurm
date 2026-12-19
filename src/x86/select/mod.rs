@@ -577,7 +577,7 @@ impl<'a> Selector<'a> {
                 else {
                     continue;
                 };
-                for value in &properties.machine {
+                for value in properties.fields() {
                     use crate::x86::operands::{AddressTarget, PropValue};
                     let constant = match value {
                         PropValue::Mem(address) => address.address.as_ref(),

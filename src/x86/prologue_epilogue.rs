@@ -567,7 +567,7 @@ fn resolve_frame_addresses(
         };
         cx.properties_mut::<OperationProperties>(reference.operation)
             .expect("MIR properties")
-            .machine[position] = PropValue::Mem(replaced);
+            .fields_mut()[position] = PropValue::Mem(replaced);
     }
     Ok(())
 }

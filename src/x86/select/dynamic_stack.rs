@@ -570,8 +570,8 @@ impl Selector<'_> {
         step: i64,
     ) -> OperationId {
         let mut properties = crate::mir::OperationProperties::machine(STACK_PROBE_DYNAMIC);
-        properties.machine[0] = PropValue::Int(step.into());
-        properties.machine[1] = PropValue::Int(0);
+        properties.fields_mut()[0] = PropValue::Int(step.into());
+        properties.fields_mut()[1] = PropValue::Int(0);
         let id = crate::mir::x86_instructions::instruction_op(self.cx, STACK_PROBE_DYNAMIC);
         let terminator = self
             .cx

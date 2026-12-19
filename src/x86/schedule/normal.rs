@@ -1799,10 +1799,10 @@ func @f {{
             assert_eq!(
                 flag_producer_kind(
                     opcode_of(cx, shift).unwrap(),
-                    &cx.operation(shift)
+                    cx.operation(shift)
                         .properties::<OperationProperties>()
                         .unwrap()
-                        .machine
+                        .fields()
                 ),
                 kind
             );
@@ -1820,7 +1820,7 @@ func @f {{
         assert_eq!(property(cx, copy, "src"), property(cx, lea, "src"));
         cx.properties_mut::<OperationProperties>(lea)
             .unwrap()
-            .machine[0]
+            .fields_mut()[0]
             .remap_operands(&[Some(1), Some(0)], false);
         let indices = |op| {
             let Some(PropValue::Mem(m)) = property(cx, op, "src") else {

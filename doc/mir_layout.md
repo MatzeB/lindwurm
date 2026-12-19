@@ -11,10 +11,11 @@ the measurements.
 - MIR arena IDs store the zero-based index plus one in a nonzero 32-bit integer. Optional IDs
   use zero for absence. Positions are checked 32-bit integers. Hashing, display and indexing
   use the original zero-based index.
-- An operation's `Box<dyn Any>` holds `mir::OperationProperties` with a generic record
-  (`GenericProps`), `OperandConstraints` and a `Vec<PropValue>` of machine fields. Until the first
-  constraint, only the number of operand slots is stored. A constrained operation has a
-  `Vec<Option<Type>>` indexed by operand number.
+- An operation's `Box<dyn Any>` holds `mir::OperationProperties`. Its payload is the generic
+  record (`GenericProps`) or the machine fields in layout order with an optional call probe.
+  A machine instruction without fields uses the plain record. Larger generic records live
+  out of line. The constraint slots store their length until the first constraint, then a
+  boxed slice indexed by operand number.
 - The module interns TBAA tags, alias scopes and the five ordered attribute lists of each generic
   call. Calls share the lists as one copy-on-write bundle. A call with empty lists needs no
   allocation for them. Operand bundles and probes remain on the individual call.

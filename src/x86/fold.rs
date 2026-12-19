@@ -141,7 +141,7 @@ fn fold_operand(
             let value = cx
                 .operation(operation)
                 .properties::<OperationProperties>()?
-                .machine[position]
+                .fields()[position]
                 .clone();
             builder = builder.value(field.name, value);
         }
@@ -248,7 +248,7 @@ fn clobbering_loop_blocks(cx: &Context, function: &MIFunction) -> HashSet<BlockI
                 .position(|f| f.name == "clobbers")?;
             cx.operation(operation)
                 .properties::<OperationProperties>()?
-                .machine
+                .fields()
                 .get(position)
         }) {
             units.insert(mask);

@@ -134,7 +134,7 @@ fn set_generic(context: &mut crate::mir::Context, operation: OperationId, generi
     context
         .properties_mut::<OperationProperties>(operation)
         .expect("MIR properties")
-        .generic = generic;
+        .set_generic(generic);
 }
 
 fn fma_record(context: &crate::mir::Context, operation: OperationId) -> FMA {

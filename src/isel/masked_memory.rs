@@ -793,7 +793,7 @@ pub fn set_masked_mask<X>(cx: &mut RewriteContext<'_, X>, call: OperationId, mas
     if let Some(props) = cx
         .context
         .properties_mut::<crate::mir::OperationProperties>(call)
-        && let crate::mir::generic::GenericProps::BuiltinCall(record) = &mut props.generic
+        && let crate::mir::generic::GenericProps::BuiltinCall(record) = props.generic_mut()
     {
         record.callee_name = name.into();
         record.function_type = Type::Llvm(function_type.mir_text());

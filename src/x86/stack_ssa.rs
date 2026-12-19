@@ -85,7 +85,7 @@ fn addresses_of(
         let Some(position) = layout.iter().position(|f| f.name == *name) else {
             continue;
         };
-        let Some(PropValue::Mem(address)) = properties.machine.get(position) else {
+        let Some(PropValue::Mem(address)) = properties.fields().get(position) else {
             continue;
         };
         let Some(constant) = &address.address else {
@@ -276,7 +276,7 @@ fn with_trap_reads(
             else {
                 continue;
             };
-            for value in &properties.machine {
+            for value in properties.fields() {
                 let PropValue::TrapSlots(trap_slots) = value else {
                     continue;
                 };
