@@ -15,6 +15,7 @@ from llvm_ir.function import Function
 from llvm_ir.globals import Comdat, ComdatSelectionKind, GlobalValue
 from llvm_ir.linkage import Linkage
 from llvm_ir.metadata import MDString, MDTuple
+from llvm_ir.metadata_kinds import MD_SECTION_PREFIX
 from llvm_ir.module import Module
 from llvm_ir.values import Value
 from mir.branch_probability import mir_branch_probabilities
@@ -263,7 +264,7 @@ class ELFSections:
 def _recorded_section_prefix(function: Function) -> str | None:
     for key, node in function.metadata:
         if (
-            key == "section_prefix"
+            key == MD_SECTION_PREFIX
             and isinstance(node, MDTuple)
             and len(node.operands) == 2
             and isinstance(node.operands[1], MDString)

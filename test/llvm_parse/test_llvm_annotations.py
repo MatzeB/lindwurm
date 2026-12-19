@@ -7,6 +7,7 @@ import pytest
 from llvm_ir.attributes import Attribute
 from llvm_ir.function import Function
 from llvm_ir.instructions import Call
+from llvm_ir.metadata_kinds import FIXED_METADATA_KIND_NAMES, MD_TBAA
 from llvm_parse.parser import parse
 from llvm_print.print import print_context, print_module
 
@@ -46,14 +47,16 @@ def test_function_and_instruction_annotations_roundtrip() -> None:
         Attribute("align", 4),
     )
     assert function.attribute_groups == [module.attribute_groups[0]]
-    assert function.metadata == [("custom", module.metadata_nodes[0])]
+    assert function.metadata == [
+        (len(FIXED_METADATA_KIND_NAMES), module.metadata_nodes[0])
+    ]
     load, call, store, ret = function.basic_blocks[0].instructions
     assert load.metadata == [
-        ("tbaa", module.metadata_nodes[0]),
-        ("custom", module.metadata_nodes[1]),
+        (MD_TBAA, module.metadata_nodes[0]),
+        (len(FIXED_METADATA_KIND_NAMES), module.metadata_nodes[1]),
     ]
-    assert store.metadata == [("tbaa", module.metadata_nodes[0])]
-    assert ret.metadata == [("custom", module.metadata_nodes[1])]
+    assert store.metadata == [(MD_TBAA, module.metadata_nodes[0])]
+    assert ret.metadata == [(len(FIXED_METADATA_KIND_NAMES), module.metadata_nodes[1])]
     assert isinstance(call, Call)
     assert call.return_attributes == function.return_attributes
     assert call.argument_attributes == ((Attribute("align", 4),),)
@@ -94,9 +97,15 @@ def test_metadata_after_variable_length_operands() -> None:
     function = module.functions[0]
     for block in function:
         for instruction in block:
-            assert instruction.metadata[0] == ("custom", module.metadata_nodes[0])
+            assert instruction.metadata[0] == (
+                len(FIXED_METADATA_KIND_NAMES),
+                module.metadata_nodes[0],
+            )
             if not instruction.is_terminator:
-                assert instruction.metadata[1] == ("other", module.metadata_nodes[0])
+                assert instruction.metadata[1] == (
+                    len(FIXED_METADATA_KIND_NAMES) + 1,
+                    module.metadata_nodes[0],
+                )
     output = StringIO()
     print_module(print_context(output, module), module)
     assert parse(StringIO(output.getvalue())) is not None
@@ -130,3 +139,31 @@ def test_undefined_attribute_group_is_an_empty_one(source: str) -> None:
     print_module(print_context(output, module), module)
     assert "#7" not in output.getvalue()
     assert parse(StringIO(output.getvalue())) is not None
+
+
+def test_custom_kinds_follow_the_order_of_each_module() -> None:
+    first = len(FIXED_METADATA_KIND_NAMES)
+    for names in (("zeta", "alpha"), ("alpha", "zeta")):
+        early, late = names
+        module = parse(
+            StringIO(f"""
+            declare !{early} !0 void @f()
+            define void @g() !{late} !0 {{
+              ret void, !{early} !0
+            }}
+            !0 = !{{}}
+        """)
+        )
+        assert module is not None
+        declaration, definition = module.functions
+        node = module.metadata_nodes[0]
+        assert declaration.metadata == [(first, node)]
+        assert definition.metadata == [(first + 1, node)]
+        assert definition.basic_blocks[0].terminator().metadata == [(first, node)]
+        assert module.metadata_kinds.name(first) == early
+        assert module.metadata_kinds.name(first + 1) == late
+        assert module.metadata_kinds.register("tbaa") == MD_TBAA == 1
+        output = StringIO()
+        print_module(print_context(output, module), module)
+        assert f"!{early} !0" in output.getvalue()
+        assert f"!{late} !0" in output.getvalue()

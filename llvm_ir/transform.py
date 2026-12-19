@@ -9,6 +9,7 @@ from .basic_block import BasicBlock, Instruction
 from .constants import BlockAddress, BlockLabel
 from .function import Function
 from .instructions import Call, CallBase, DbgRecord, MetadataAsValue
+from .metadata_kinds import MD_DBG
 from .module import Module
 from .types import typ_label, typ_void
 from .values import Use, User, Value
@@ -142,7 +143,7 @@ def strip_debug_info(module: Module) -> None:
     for global_value in module.globals:
         metadata = getattr(global_value, "metadata", None)
         if metadata:
-            metadata[:] = [(kind, node) for kind, node in metadata if kind != "dbg"]
+            metadata[:] = [(kind, node) for kind, node in metadata if kind != MD_DBG]
         if not isinstance(global_value, Function):
             continue
         drop_debug_instructions(global_value)
@@ -152,7 +153,7 @@ def strip_debug_info(module: Module) -> None:
                     instruction.metadata = [
                         (kind, node)
                         for kind, node in instruction.metadata
-                        if kind != "dbg"
+                        if kind != MD_DBG
                     ]
 
 

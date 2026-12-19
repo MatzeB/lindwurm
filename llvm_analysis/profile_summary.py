@@ -38,6 +38,7 @@ from llvm_ir.constants import ConstantInt
 from llvm_ir.function import Function
 from llvm_ir.instructions import Call, Invoke
 from llvm_ir.metadata import MDString, MDTuple, ValueAsMetadata
+from llvm_ir.metadata_kinds import MD_PROF
 from llvm_ir.module import Module
 
 # The cutoffs of a detailed summary are millionths of all executions.
@@ -103,7 +104,7 @@ def sampled_calls(function: Function) -> int:
                 continue
             for key, node in instruction.metadata:
                 if (
-                    key == "prof"
+                    key == MD_PROF
                     and isinstance(node, MDTuple)
                     and len(node.operands) > 3
                 ):

@@ -68,6 +68,7 @@ from llvm_ir.instructions import (
 from llvm_ir.intrinsics import intrinsic_attributes
 from llvm_ir.linkage import Linkage
 from llvm_ir.metadata import MDString, MDTuple, ValueAsMetadata
+from llvm_ir.metadata_kinds import MD_PROF
 from llvm_ir.names import Namer
 from llvm_ir.transform import insert_before, set_operand
 from llvm_ir.types import (
@@ -468,7 +469,7 @@ def _insert_check(
         for weight in (_LIKELY_WEIGHT, _UNLIKELY_WEIGHT)
     ]
     branch.metadata.append(
-        ("prof", MDTuple(operands=[MDString(b"branch_weights"), *weights]))
+        (MD_PROF, MDTuple(operands=[MDString(b"branch_weights"), *weights]))
     )
     _append(block, branch)
 

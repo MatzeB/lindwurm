@@ -17,6 +17,7 @@ from debuginfo.metadata import DI, is_definition, scope_subprogram, subprogram_o
 from llvm_ir.function import Function
 from llvm_ir.instructions import CallBase
 from llvm_ir.metadata import MDNode, MDSpecializedNode
+from llvm_ir.metadata_kinds import MD_DBG
 from llvm_ir.transform import drop_debug_instructions, is_debug_instruction
 from mir.mifunction import FunctionDebug
 
@@ -46,7 +47,7 @@ def function_debug(llvm_function: Function) -> FunctionDebug | None:
                         variables.setdefault(metadata, None)
                 continue
             for kind, node in instruction.metadata or ():
-                if kind == "dbg" and isinstance(node, MDNode):
+                if kind == MD_DBG and isinstance(node, MDNode):
                     _add_inlined(node, inlined, locations, scopes)
             if describes_calls and isinstance(instruction, CallBase):
                 target = instruction.operands[CallBase.OP_target]

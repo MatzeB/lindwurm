@@ -39,7 +39,14 @@ from llvm_ir.constants import ConstantInt
 from llvm_ir.function import Function
 from llvm_ir.instructions import Predicate
 from llvm_ir.intrinsics import function_attributes
-from llvm_ir.metadata import MDString, MDTuple, Metadata, ValueAsMetadata
+from llvm_ir.metadata import (
+    MDString,
+    MDTuple,
+    Metadata,
+    MetadataAttachment,
+    ValueAsMetadata,
+)
+from llvm_ir.metadata_kinds import MD_IRR_LOOP, MD_PROF
 from llvm_ir.types import IntegerType, PointerType
 from llvm_ir.values import Value
 
@@ -77,12 +84,12 @@ def has_function_attribute(call: ins.CallBase, name: str) -> bool:
     )
 
 
-def branch_weights(metadata: Iterable[tuple[str, Metadata]]) -> list[int] | None:
+def branch_weights(metadata: Iterable[MetadataAttachment]) -> list[int] | None:
     """The `!prof !{!"branch_weights", [!"expected",] i32 ...}` among an
     instruction's metadata attachments, as 32-bit weights. An explicit
     `!"unknown"` profile has no branch weights."""
     for kind, node in metadata:
-        if kind != "prof" or not isinstance(node, MDTuple) or not node.operands:
+        if kind != MD_PROF or not isinstance(node, MDTuple) or not node.operands:
             continue
         name = node.operands[0]
         if not isinstance(name, MDString) or name.value != b"branch_weights":
@@ -101,13 +108,13 @@ def branch_weights(metadata: Iterable[tuple[str, Metadata]]) -> list[int] | None
     return None
 
 
-def function_entry_count(metadata: Iterable[tuple[str, Metadata]]) -> int | None:
+def function_entry_count(metadata: Iterable[MetadataAttachment]) -> int | None:
     """The `!prof !{!"function_entry_count", i64 N}` among a function's
     metadata attachments, as `Function::getEntryCount()` reads it: None
     without one, and for the count -1 by which sample profiles say they saw
     nothing. A synthetic count is no profile."""
     for kind, node in metadata:
-        if kind != "prof" or not isinstance(node, MDTuple) or len(node.operands) < 2:
+        if kind != MD_PROF or not isinstance(node, MDTuple) or len(node.operands) < 2:
             continue
         name, count = node.operands[:2]
         if not isinstance(name, MDString) or name.value != b"function_entry_count":
@@ -184,13 +191,13 @@ def profile_total_count(summary: MDTuple) -> int | None:
     return None
 
 
-def irr_loop_header_weight(metadata: Iterable[tuple[str, Metadata]]) -> int | None:
+def irr_loop_header_weight(metadata: Iterable[MetadataAttachment]) -> int | None:
     """The `!irr_loop !{!"loop_header_weight", i64 N}` among a terminator's
     metadata attachments: how often a profile saw control enter the block
     as a header of an irreducible loop, as LLVM's
     BasicBlock::getIrrLoopHeaderWeight() reads it."""
     for kind, node in metadata:
-        if kind != "irr_loop" or not isinstance(node, MDTuple):
+        if kind != MD_IRR_LOOP or not isinstance(node, MDTuple):
             continue
         if len(node.operands) != 2:
             continue

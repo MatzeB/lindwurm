@@ -29,6 +29,7 @@ from llvm_ir.metadata import (
     Metadata,
     ValueAsMetadata,
 )
+from llvm_ir.metadata_kinds import MD_DBG
 from llvm_ir.module import Module
 
 
@@ -122,7 +123,7 @@ def dwarf_version(module: Module) -> int:
     return 4 if version is None else version
 
 
-def attachment(value: GlobalObject, kind: str = "dbg") -> MDNode | None:
+def attachment(value: GlobalObject, kind: int = MD_DBG) -> MDNode | None:
     for name, node in value.metadata:
         if name == kind and isinstance(node, MDNode):
             return node

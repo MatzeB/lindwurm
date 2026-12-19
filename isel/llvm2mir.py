@@ -98,6 +98,14 @@ from llvm_ir.instructions import (
 from llvm_ir.instructions import LandingPadClause as LLVMLandingPadClause
 from llvm_ir.intrinsics import function_attributes
 from llvm_ir.metadata import MDTuple, ValueAsMetadata
+from llvm_ir.metadata_kinds import (
+    MD_ALIAS_SCOPE,
+    MD_NOALIAS,
+    MD_NONNULL,
+    MD_RANGE,
+    MD_TBAA,
+    MD_UNPREDICTABLE,
+)
 from llvm_ir.module import Module
 from llvm_ir.transform import block_labels, is_debug_instruction
 from llvm_ir.types import FunctionType, IntegerType, PointerType, VectorType, typ_void
@@ -1170,15 +1178,17 @@ def instruction_attributes(
         operation.name.properties_type, ops.MemoryAccessProperties
     )
     for kind, node in instruction.metadata:
-        if kind in ("unpredictable", "nonnull"):
-            result[kind] = True
-        elif kind == "range" and (pairs := _range_pairs(node)) is not None:
+        if kind == MD_UNPREDICTABLE:
+            result["unpredictable"] = True
+        elif kind == MD_NONNULL:
+            result["nonnull"] = True
+        elif kind == MD_RANGE and (pairs := _range_pairs(node)) is not None:
             result["range"] = pairs
-        elif memory_access and kind == "tbaa":
+        elif memory_access and kind == MD_TBAA:
             result["tbaa"] = alias_facts.tag_from_node(node)
-        elif memory_access and kind == "alias.scope":
+        elif memory_access and kind == MD_ALIAS_SCOPE:
             result["alias_scopes"] = alias_facts.scopes_from_node(node)
-        elif memory_access and kind == "noalias":
+        elif memory_access and kind == MD_NOALIAS:
             result["noalias_scopes"] = alias_facts.scopes_from_node(node)
     if (
         isinstance(operation.name, MIOperationName)

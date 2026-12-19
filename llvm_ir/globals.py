@@ -15,7 +15,7 @@ from .values import User, Value
 from .visibility import Visibility
 
 if TYPE_CHECKING:
-    from .metadata import Metadata
+    from .metadata import MetadataAttachment
 
 
 def is_local_linkage(linkage: Linkage) -> bool:
@@ -129,7 +129,7 @@ class GlobalObject(GlobalValue):
     partition: bytes | None = field(init=False, default=None)
     comdat: Comdat | None = field(init=False, default=None)
     # `!kind !node` attachments, in source order. A kind may repeat.
-    metadata: list[tuple[str, Metadata]] = field(init=False, default_factory=list)
+    metadata: list[MetadataAttachment] = field(init=False, default_factory=list)
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__

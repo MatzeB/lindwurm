@@ -3,7 +3,8 @@
 Nothing here interprets debug info: a specialized node such as
 `!DIGlobalVariable(name: "x", line: 3)` is its name and its fields. That is
 enough to carry metadata through the parser and print it back. Globals,
-functions, and instructions carry metadata attachments.
+functions, and instructions carry attachments as integer kind IDs and nodes.
+The module registers the names of custom kinds in textual order.
 
 Metadata objects compare and hash by identity and use `object.__repr__`;
 compare their explicit fields when content matters. The identity checks of
@@ -27,6 +28,9 @@ class Metadata:
     """
 
     __slots__ = ()
+
+
+type MetadataAttachment = tuple[int, Metadata]
 
 
 @dataclass(slots=True, eq=False, repr=False)

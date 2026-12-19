@@ -152,6 +152,7 @@ from llvm_ir.metadata import (
     Metadata,
     ValueAsMetadata,
 )
+from llvm_ir.metadata_kinds import FIXED_METADATA_KIND_NAMES, MD_DBG, MetadataKinds
 from llvm_ir.module import DefaultAddressSpaces, Module, default_address_spaces
 from llvm_ir.names import format_name as format_name
 from llvm_ir.names import format_string as format_string
@@ -320,6 +321,13 @@ class _PrintContext:
         init=False, default_factory=BlockLabelCache, repr=False
     )
 
+    metadata_kinds: MetadataKinds | None = None
+
+    def metadata_kind_name(self, kind: int) -> str:
+        if self.metadata_kinds is not None:
+            return self.metadata_kinds.name(kind)
+        return FIXED_METADATA_KIND_NAMES[kind]
+
     def write(self, string: str) -> None:
         self.out.write(string)
 
@@ -333,6 +341,7 @@ def print_context(out: TextIO, module: Module | None = None) -> _PrintContext:
     """
     ctx = _PrintContext(out)
     if module is not None:
+        ctx.metadata_kinds = module.metadata_kinds
         ctx.address_spaces = default_address_spaces(module.data_layout)
         for global_value in module.globals:
             if not global_value.name:
@@ -1199,7 +1208,7 @@ def print_instruction(out: _PrintContext, instruction: Instruction) -> None:
             print_type_and_value(out, operand)
 
     for kind, metadata in instruction.metadata:
-        out.write(f", !{format_metadata_name(kind)} ")
+        out.write(f", !{format_metadata_name(out.metadata_kind_name(kind))} ")
         print_metadata(out, metadata)
 
 
@@ -1261,7 +1270,7 @@ def print_function(
     if is_declaration and not symbol_only:
         # A declaration has its attachments in front.
         for kind, metadata in function.metadata:
-            out.write(f"!{format_metadata_name(kind)} ")
+            out.write(f"!{format_metadata_name(out.metadata_kind_name(kind))} ")
             print_metadata(out, metadata)
             out.write(" ")
     print_linkage(out, function.linkage)
@@ -1339,7 +1348,7 @@ def print_function(
         out.write("\n")
         return
     for kind, metadata in function.metadata:
-        out.write(f" !{format_metadata_name(kind)} ")
+        out.write(f" !{format_metadata_name(out.metadata_kind_name(kind))} ")
         print_metadata(out, metadata)
 
     out.write(" {\n")
@@ -1418,14 +1427,14 @@ def print_metadata_node(out: _PrintContext, node: MDNode) -> None:
 def print_global_object_metadata(
     out: _PrintContext,
     global_object: GlobalObject,
-    kinds: Collection[str] | None = None,
+    kinds: Collection[int] | None = None,
 ) -> None:
     """The attachments of `global_object`, those of `kinds` if given."""
     for kind, node in global_object.metadata:
         assert isinstance(node, MDNode)
         if kinds is not None and kind not in kinds:
             continue
-        out.write(f", !{format_metadata_name(kind)} ")
+        out.write(f", !{format_metadata_name(out.metadata_kind_name(kind))} ")
         print_metadata_node_or_reference(out, node)
 
 
@@ -1447,7 +1456,7 @@ def print_global_variable(
     out: _PrintContext,
     variable: GlobalVariable,
     *,
-    attachments: bool | Collection[str] = True,
+    attachments: bool | Collection[int] = True,
 ) -> None:
     """Print `variable`, with its metadata attachments, none, or those of
     the kinds `attachments` names."""
@@ -1659,7 +1668,7 @@ def _with_metadata_globals(
         for global_value in result - attached:
             attached.add(global_value)
             if isinstance(global_value, GlobalVariable):
-                roots.extend(n for kind, n in global_value.metadata if kind == "dbg")
+                roots.extend(n for kind, n in global_value.metadata if kind == MD_DBG)
         named = _metadata_globals(roots, seen)
         roots.clear()
         added = data_closure(named) - result
@@ -1754,7 +1763,7 @@ class DataPrinter:
         `metadata` (the functions' debug nodes) and `!llvm.dbg.cu` reach
         that no earlier part printed (doc/debug_info.md)."""
         module = self.module
-        ctx = _PrintContext(out)
+        ctx = _PrintContext(out, metadata_kinds=module.metadata_kinds)
         ctx.address_spaces = default_address_spaces(module.data_layout)
         ctx.global_numbers = self.global_numbers
         for struct_type in module.struct_types:
@@ -1803,7 +1812,7 @@ class DataPrinter:
                 print_function(ctx, global_value, symbol_only=True)
                 groups.update(map(identity_key, global_value.attribute_groups))
             elif isinstance(global_value, GlobalVariable):
-                print_global_variable(ctx, global_value, attachments=("dbg",))
+                print_global_variable(ctx, global_value, attachments=(MD_DBG,))
                 groups.update(map(identity_key, global_value.attribute_groups))
             elif isinstance(global_value, (GlobalAlias, GlobalIFunc)):
                 print_alias_or_ifunc(ctx, global_value, attachments=False)
@@ -1820,7 +1829,7 @@ class DataPrinter:
             for global_value in selected
             if isinstance(global_value, GlobalVariable)
             for kind, node in global_value.metadata
-            if kind == "dbg"
+            if kind == MD_DBG
         )
         if first:
             for named in module.named_metadata:

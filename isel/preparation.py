@@ -30,6 +30,7 @@ from llvm_ir.instructions import (
     SExt,
     Trunc,
 )
+from llvm_ir.metadata_kinds import MD_DBG
 from llvm_ir.transform import (
     erase_instruction,
     insert_before,
@@ -133,7 +134,7 @@ def lower_geps(
         serial += 1
         names.add(name)
         new.name = name
-        new.metadata = [(kind, md) for kind, md in anchor.metadata if kind == "dbg"]
+        new.metadata = [(kind, md) for kind, md in anchor.metadata if kind == MD_DBG]
         insert_before(anchor, new)
         return new
 

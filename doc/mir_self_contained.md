@@ -151,7 +151,9 @@ checks through `isinstance` on property classes.
 Opcode-specific tables supply predicate and flag restrictions where their
 meaning differs between instructions. `doc/isel.md` specifies each schema.
 
-Metadata interpreted by a pass is represented explicitly:
+LLVM attachments carry kind IDs in LLVM's fixed order. The source module
+registers custom names on first use, and the LLVM printer writes those names.
+Metadata interpreted by a pass is represented explicitly in MIR:
 
 - `!unpredictable` becomes a boolean property on branches and selects.
 - `!prof` branch weights on a select become its `probabilities`, marked
@@ -161,8 +163,9 @@ Metadata interpreted by a pass is represented explicitly:
   `tbaa`, `alias_scopes` and `noalias_scopes` fields of
   `MemoryAccessProperties` (`llvm_ir/alias_metadata.py`). A tag holds the
   type path that LLVM's rules look at, and a scope list holds (scope,
-  domain) pairs, each type, scope and domain named by its `!N`. Neither
-  needs the metadata nodes again (doc/memory_disambiguation.md).
+  domain) pairs, each type, scope and domain named by its `!N`. A module
+  shares equal facts across operations and prints them inline
+  (doc/memory_disambiguation.md).
 - `!prof` and static estimates for a select become its true/false
   `probabilities`, computed during transfer while its LLVM condition is
   available. Actual edge probabilities belong to the block's

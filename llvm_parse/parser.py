@@ -168,6 +168,7 @@ from llvm_ir.metadata import (
     MDString,
     MDTuple,
     Metadata,
+    MetadataAttachment,
     NamedMetadata,
     ValueAsMetadata,
 )
@@ -1724,7 +1725,7 @@ class Parser:
         A declaration takes its metadata attachments in front, a definition
         behind the header.
         """
-        leading_metadata: list[tuple[str, Metadata]] = []
+        leading_metadata: list[MetadataAttachment] = []
         if not define:
             while self._t.__class__ is MetadataName:
                 self._parse_metadata_attachment(leading_metadata)
@@ -2518,7 +2519,7 @@ class Parser:
         array_size: Value = self._module.constants.integer(IntegerType(32), 1)
         align = 0
         address_space_id = 0
-        metadata: list[tuple[str, Metadata]] = []
+        metadata: list[MetadataAttachment] = []
         first = True
         while self._maybe_eat(comma) is not None:
             if self._maybe_eat(id_align) is not None:
@@ -2790,7 +2791,7 @@ class Parser:
         flags = self._maybe_parse_instruction_flags(keyword, Phi)
         value_type = self._parse_type()
         operands: list[Value] = []
-        metadata: list[tuple[str, Metadata]] = []
+        metadata: list[MetadataAttachment] = []
 
         # A phi in a block without predecessors has no inputs.
         while self._t is lbracket:
@@ -2834,7 +2835,7 @@ class Parser:
         self._expect(comma)
         base = self._parse_type_and_value()
         operands = [base]
-        metadata: list[tuple[str, Metadata]] = []
+        metadata: list[MetadataAttachment] = []
         while self._maybe_eat(comma):
             if self._error_on_eos():
                 break
@@ -3833,14 +3834,12 @@ class Parser:
             return
         self._type_aliases[key] = aliased
 
-    def _parse_metadata_attachment(
-        self, attachments: list[tuple[str, Metadata]]
-    ) -> None:
+    def _parse_metadata_attachment(self, attachments: list[MetadataAttachment]) -> None:
         """`!kind !N`"""
         name = self._expect_cls(MetadataName)
         if name is None:
             return
-        kind = cast(str, name.value)
+        kind = self._module.metadata_kinds.register(cast(str, name.value))
         index = len(attachments)
 
         def patch(node: MDNode) -> None:

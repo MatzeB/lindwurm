@@ -22,6 +22,7 @@ from typing import TextIO
 
 from llvm_ir.globals import GlobalObject, GlobalVariable
 from llvm_ir.metadata import MDNode, MDSpecializedNode, MDTuple, Metadata
+from llvm_ir.metadata_kinds import MD_DBG
 from llvm_ir.module import Module
 from llvm_ir.transform import is_debug_instruction
 from passes.version import IDENT
@@ -370,12 +371,12 @@ def _debug_roots(module: Module) -> Iterable[Metadata]:
     for global_ in module.globals:
         if isinstance(global_, GlobalObject):
             for name, node in global_.metadata:
-                if name == "dbg":
+                if name == MD_DBG:
                     yield node
     # The writer also uses parameters named by debug records, which may
     # spell a variable's metadata inline rather than by number.
     for function in module.functions:
-        if not any(name == "dbg" for name, _ in function.metadata):
+        if not any(name == MD_DBG for name, _ in function.metadata):
             continue
         for block in function:
             for instruction in block:
@@ -460,7 +461,7 @@ def _global_locations(
             continue
         for kind, node in global_value.metadata:
             if (
-                kind != "dbg"
+                kind != MD_DBG
                 or not isinstance(node, MDNode)
                 or not is_kind(node, "DIGlobalVariableExpression")
             ):

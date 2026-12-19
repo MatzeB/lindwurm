@@ -21,6 +21,7 @@ from isel.generic_rewrite import (
 from isel.rewrite import Rewrites, rewrites_of
 from llvm_ir.instructions import FLAG_NSW, Predicate
 from llvm_ir.metadata import MDTuple
+from llvm_ir.metadata_kinds import MD_DBG
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
 from mir.definition_order import sort_into_definition_order
@@ -196,7 +197,9 @@ def test_relative_load_uses_current_operands_and_preserves_state(
     original = tuple(source.basic_blocks[0].instructions)
     llvm_call = original[1]
     marker = MDTuple(operands=[])
-    llvm_call.metadata.extend((("dbg", marker), ("custom", marker)))
+    llvm_call.metadata.extend(
+        ((MD_DBG, marker), (module.metadata_kinds.register("custom"), marker))
+    )
     function = llvm2mir(source)
     block = function.entry()
     call = next(op for op in block if op.name is ops.I_BuiltinCall)

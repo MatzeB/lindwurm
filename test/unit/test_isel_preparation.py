@@ -209,7 +209,9 @@ def test_metadata_and_name_collision() -> None:
     function = module.functions[0]
     gep, ret = function.basic_blocks[0].instructions
     reference = ValueAsMetadata(gep)
-    ret.metadata.append(("custom", MDTuple(operands=[reference])))
+    ret.metadata.append(
+        (module.metadata_kinds.register("custom"), MDTuple(operands=[reference]))
+    )
     isel_preparation(function)
     assert reference.value is ret.operands[0]
     names = [a.name for a in function.arguments] + [

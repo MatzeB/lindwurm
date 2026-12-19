@@ -20,6 +20,7 @@ from llvm_ir.alias_metadata import (
     tbaa_disjoint,
     tbaa_tag,
 )
+from llvm_ir.metadata_kinds import MD_ALIAS_SCOPE, MD_NOALIAS, MD_TBAA
 from llvm_parse.parser import parse
 from mir_print.print import print_file
 from test.mir.fixtures import transfer_to_mir
@@ -100,7 +101,7 @@ def tags() -> dict[str, TBAATag | None]:
         "s",
     ]
     return {
-        name: tbaa_tag(dict(load.metadata)["tbaa"])
+        name: tbaa_tag(dict(load.metadata)[MD_TBAA])
         for name, load in zip(names, loads, strict=False)
     }
 
@@ -158,8 +159,8 @@ def test_scopes() -> None:
     facts = []
     for load in loads:
         metadata = dict(load.metadata)
-        scopes = alias_scopes(metadata["alias.scope"])
-        noalias = alias_scopes(metadata["noalias"]) if "noalias" in metadata else None
+        scopes = alias_scopes(metadata[MD_ALIAS_SCOPE])
+        noalias = alias_scopes(metadata[MD_NOALIAS]) if MD_NOALIAS in metadata else None
         facts.append((scopes, noalias))
     (s0, n0), (s1, n1), (s2, n2) = facts
     assert s0 == ((32, 34),) and n0 == ((33, 34),)

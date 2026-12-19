@@ -9,13 +9,13 @@ from .values import User, Value
 
 if TYPE_CHECKING:
     from .function import Function
-    from .metadata import Metadata
+    from .metadata import MetadataAttachment
 
 
 @dataclass(slots=True)
 class Instruction(User):
     _parent: BasicBlock | None = field(repr=False)
-    metadata: list[tuple[str, Metadata]] = field(
+    metadata: list[MetadataAttachment] = field(
         init=False, default_factory=list, repr=False
     )
     # The FLAG_* bits of llvm_ir.instructions: `nsw`, `exact`, `fast`, ...

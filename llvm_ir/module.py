@@ -18,6 +18,7 @@ from .data_layout import DataLayout
 from .function import Function
 from .globals import Comdat, GlobalValue
 from .metadata import MDNode, MDString, MDTuple, NamedMetadata, ValueAsMetadata
+from .metadata_kinds import MetadataKinds
 from .types import IdentifiedStructType
 
 
@@ -62,6 +63,9 @@ class Module:
     )
     alias_fact_pool: AliasFactPool = field(
         init=False, default_factory=AliasFactPool, repr=False
+    )
+    metadata_kinds: MetadataKinds = field(
+        init=False, default_factory=MetadataKinds, repr=False
     )
     metadata_nodes: dict[int, MDNode] = field(init=False, default_factory=dict)
     named_metadata: list[NamedMetadata] = field(init=False, default_factory=list)

@@ -27,6 +27,7 @@ from isel.lower_memops import (
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from llvm_ir.metadata import MDTuple
+from llvm_ir.metadata_kinds import MD_DBG, MD_TBAA_STRUCT
 from llvm_ir.module import Module
 from llvm_ir.types import IntegerType, VectorType
 from llvm_parse.parser import parse
@@ -288,7 +289,7 @@ def test_metadata_alignment_and_name_collisions() -> None:
     module = _module(source)
     call = _function(module).basic_blocks[0].instructions[0]
     debug, alias = MDTuple(), MDTuple()
-    call.metadata = [("dbg", debug), ("tbaa.struct", alias)]
+    call.metadata = [(MD_DBG, debug), (MD_TBAA_STRUCT, alias)]
     function = llvm2mir(_function(module))
     assert lower_memory_intrinsics(function, MemoryLoweringPolicy())
     instructions = [

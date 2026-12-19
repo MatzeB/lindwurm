@@ -28,6 +28,7 @@ from llvm_ir.constants import ConstantInt
 from llvm_ir.function import Function
 from llvm_ir.instructions import CallBase, Instruction
 from llvm_ir.metadata import MDNode
+from llvm_ir.metadata_kinds import MD_DBG
 from llvm_ir.module import Module
 from llvm_ir.transform import erase_instructions
 from mir.pseudo_probe import ProbeKind, PseudoProbe
@@ -134,7 +135,7 @@ class CallProbes:
 
 def _location(instruction: Instruction) -> MDNode | None:
     for kind, node in instruction.metadata or ():
-        if kind == "dbg" and isinstance(node, MDNode):
+        if kind == MD_DBG and isinstance(node, MDNode):
             return node
     return None
 
