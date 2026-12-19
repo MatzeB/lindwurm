@@ -127,3 +127,51 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod call_attribute_tests {
+    use std::sync::Arc;
+
+    #[test]
+    fn identical_groups_share_until_an_edit_and_distinct_groups_stay_distinct() {
+        let module = crate::llvm_parse::parse_module(
+            r#"
+declare void @g(i32, ptr)
+define void @f(ptr %p) {
+  call void @g(i32 1, ptr nonnull %p) #0
+  call void @g(i32 2, ptr nonnull %p) #0
+  call void @g(i32 3, ptr nonnull %p) #1
+  ret void
+}
+attributes #0 = { nounwind }
+attributes #1 = { nounwind }
+"#,
+        )
+        .unwrap();
+        let (_, f) = module
+            .functions()
+            .find(|(_, f)| !f.blocks().is_empty())
+            .unwrap();
+        let ids = module.block(f.blocks()[0]).unwrap().instructions();
+        let call = |index: usize| {
+            module
+                .instruction(ids[index])
+                .unwrap()
+                .call_properties()
+                .unwrap()
+        };
+        let mut changed = call(0).clone();
+        assert!(Arc::ptr_eq(
+            &changed.call_attributes,
+            &call(1).call_attributes
+        ));
+        assert_ne!(changed.attribute_groups, call(2).attribute_groups);
+        changed.argument_attributes[1].clear();
+        assert!(call(1).argument_attributes[0].is_empty());
+        assert_eq!(call(1).argument_attributes[1].len(), 1);
+        assert!(!Arc::ptr_eq(
+            &changed.call_attributes,
+            &call(1).call_attributes
+        ));
+    }
+}

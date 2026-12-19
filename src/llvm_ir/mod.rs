@@ -104,8 +104,8 @@ pub(crate) use module::valid_alignment;
 pub use module::{AliasScope, AliasScopeAttachments, AliasScopeDomain, AliasScopeIdentity};
 pub use module::{
     AllocaProperties, ArrayConstantForm, AsmDialect, AtomicAccess, AtomicRmwProperties, Attribute,
-    AttributeGroup, AttributeGroupId, Block, BlockId, BlockItem, BranchOperands, CallBehavior,
-    CallGraphProfileEntry, CallOperands, CallProperties, CastFlags, CastProperties,
+    AttributeGroup, AttributeGroupId, Block, BlockId, BlockItem, BranchOperands, CallAttributes,
+    CallBehavior, CallGraphProfileEntry, CallOperands, CallProperties, CastFlags, CastProperties,
     CatchSwitchProperties, CmpXchgProperties, CodeModel, ComdatId, ComdatSelectionKind, Constant,
     ConstantPredicate, ControlFlowGraph, ConvergenceControlKind, Cycle, CycleInfo, DebugRecord,
     DebugRecordId, DllStorage, DominanceInfo, FastMathFlags, FcmpProperties, FenceProperties,

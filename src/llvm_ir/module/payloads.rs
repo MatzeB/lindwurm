@@ -146,6 +146,18 @@ impl MetadataRange {
 }
 
 impl Payloads {
+    pub(super) fn share_call_attributes(&mut self) {
+        let mut pool = crate::hash::HashSet::default();
+        for call in self.calls.iter_mut().flatten() {
+            let attrs = &mut call.call_attributes;
+            if let Some(shared) = pool.get(attrs) {
+                *attrs = std::sync::Arc::clone(shared);
+            } else {
+                pool.insert(attrs.clone());
+            }
+        }
+    }
+
     pub(super) fn metadata(&self, range: MetadataRange) -> &[MetadataAttachment] {
         &self.attachments[range.indices()]
     }

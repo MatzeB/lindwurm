@@ -105,6 +105,7 @@ impl Module {
                 retain
             });
         if let Some(properties) = self.payloads.call_mut(&instruction.data) {
+            let properties = &mut **properties;
             for attributes in std::iter::once(&mut properties.return_attributes)
                 .chain(properties.argument_attributes.iter_mut())
             {

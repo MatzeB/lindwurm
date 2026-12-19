@@ -2588,6 +2588,7 @@ fn finish_module(
             .map_err(|err| error(1, format!("{err:?}")))?;
         graph.defer_instruction_metadata_contracts(false);
     }
+    graph.share_call_attributes();
     graph.discard_source_numbers();
     Ok(graph)
 }

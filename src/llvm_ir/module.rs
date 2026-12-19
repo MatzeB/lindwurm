@@ -163,6 +163,8 @@ pub(crate) fn valid_alignment(value: u64) -> bool {
 // (doc/llvm_ir_layout.md). Debug builds add a module tag to every handle.
 #[cfg(not(debug_assertions))]
 const _: () = {
+    assert!(std::mem::size_of::<CallAttributes>() == 96);
+    assert!(std::mem::size_of::<CallProperties>() == 88);
     assert!(std::mem::size_of::<Instruction>() == 48);
     assert!(std::mem::size_of::<MetadataRange>() == 8);
     assert!(std::mem::size_of::<Value>() == 32);
@@ -351,7 +353,7 @@ pub struct InlineAsm {
     pub properties: InlineAsmProperties,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Attribute {
     Flag(AttributeKind),
     String {
@@ -1210,8 +1212,6 @@ pub enum InstructionData {
 pub struct CallProperties {
     pub return_type: TypeRef,
     pub argument_types: Vec<TypeRef>,
-    pub return_attributes: Vec<Attribute>,
-    pub argument_attributes: Vec<Vec<Attribute>>,
     pub fast_math: FastMathFlags,
     pub tail_kind: TailCallKind,
     pub calling_convention: CallingConvention,
@@ -1219,8 +1219,29 @@ pub struct CallProperties {
     pub function_type: Option<TypeRef>,
     pub forward_varargs: bool,
     pub operand_bundles: Vec<OperandBundle>,
+    pub call_attributes: std::sync::Arc<CallAttributes>,
+}
+
+/// Ordered call-site attributes. A group reference stays a reference, and
+/// an empty list for an argument still occupies its position.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct CallAttributes {
+    pub return_attributes: Vec<Attribute>,
+    pub argument_attributes: Vec<Vec<Attribute>>,
     pub attributes: Vec<Attribute>,
     pub attribute_groups: Vec<AttributeGroupId>,
+}
+
+impl std::ops::Deref for CallProperties {
+    type Target = CallAttributes;
+    fn deref(&self) -> &Self::Target {
+        &self.call_attributes
+    }
+}
+impl std::ops::DerefMut for CallProperties {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        std::sync::Arc::make_mut(&mut self.call_attributes)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1254,8 +1275,11 @@ impl CallProperties {
         Self {
             return_type,
             argument_types,
-            return_attributes: Vec::new(),
-            argument_attributes,
+            call_attributes: CallAttributes {
+                argument_attributes,
+                ..Default::default()
+            }
+            .into(),
             fast_math: FastMathFlags::default(),
             tail_kind: TailCallKind::None,
             calling_convention: CallingConvention::C,
@@ -1263,8 +1287,6 @@ impl CallProperties {
             function_type: None,
             forward_varargs: false,
             operand_bundles: Vec::new(),
-            attributes: Vec::new(),
-            attribute_groups: Vec::new(),
         }
     }
 
@@ -7729,6 +7751,12 @@ impl Module {
         }
         self.atomic_access_size_bits(ty, properties.atomic.elementwise)?;
         Ok(())
+    }
+
+    /// Intern only after type binding and intrinsic upgrades. The parser's
+    /// pool can then be dropped, leaving just the calls owning the entries.
+    pub(crate) fn share_call_attributes(&mut self) {
+        self.payloads.share_call_attributes();
     }
 
     pub fn set_call_properties(

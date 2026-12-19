@@ -134,10 +134,12 @@ impl Module {
                 .map(|ty| self.prepare_type(ty))
                 .collect::<Result<_, _>>()?;
         }
-        properties.attributes = self.prepare_attributes(properties.attributes)?;
-        properties.return_attributes = self.prepare_attributes(properties.return_attributes)?;
-        properties.argument_attributes = properties
-            .argument_attributes
+        let attributes = &mut *properties;
+        attributes.attributes =
+            self.prepare_attributes(std::mem::take(&mut attributes.attributes))?;
+        attributes.return_attributes =
+            self.prepare_attributes(std::mem::take(&mut attributes.return_attributes))?;
+        attributes.argument_attributes = std::mem::take(&mut attributes.argument_attributes)
             .into_iter()
             .map(|list| self.prepare_attributes(list))
             .collect::<Result<_, _>>()?;
@@ -411,6 +413,7 @@ impl Module {
                 for bundle in &mut properties.operand_bundles {
                     out.extend(&mut bundle.input_types);
                 }
+                let properties = std::sync::Arc::make_mut(&mut properties.call_attributes);
                 attributes(&mut out, &mut properties.attributes);
                 attributes(&mut out, &mut properties.return_attributes);
                 for list in &mut properties.argument_attributes {

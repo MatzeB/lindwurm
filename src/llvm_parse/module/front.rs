@@ -355,8 +355,7 @@ fn call_site<'a>(
         CallProperties {
             return_type,
             argument_types,
-            return_attributes,
-            argument_attributes: exact_list(argument_attributes),
+
             fast_math,
             tail_kind,
             calling_convention,
@@ -364,8 +363,13 @@ fn call_site<'a>(
             function_type,
             forward_varargs,
             operand_bundles,
-            attributes,
-            attribute_groups: Vec::new(),
+            call_attributes: crate::llvm_ir::CallAttributes {
+                return_attributes,
+                argument_attributes: exact_list(argument_attributes),
+                attributes,
+                attribute_groups: Vec::new(),
+            }
+            .into(),
         },
         operands,
         attribute_groups,

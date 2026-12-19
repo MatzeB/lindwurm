@@ -134,7 +134,7 @@ impl std::ops::BitOr for FpClassMask {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct MemoryEffects {
     pub default: MemoryAccess,
     pub locations: Vec<(MemoryLocation, MemoryAccess)>,
@@ -211,20 +211,20 @@ impl MemoryEffects {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CaptureLocation {
     Other,
     Return,
 }
 
 /// A capture component list, scoped to ordinary locations or the return value.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct CaptureClause {
     pub location: CaptureLocation,
     pub components: Vec<CaptureComponent>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct InitializationRange {
     pub lower: i64,
     pub upper: i64,

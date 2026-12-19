@@ -142,6 +142,10 @@ Sources:
    `Payloads`. The two 32-bit indices bring `Instruction` from 64 to 48 bytes. Replacing a list
    appends a new range. A failed edit restores the old range and truncates the pool. Clones
    have separate ranges so editing a reference in one leaves the other intact.
+7. **Shared call attributes.** After type binding the parser interns the ordered return, argument,
+   call and group lists together, then drops the temporary pool. Group references retain their
+   identity. Edits copy a shared bundle on first write. `CallProperties` is 88 bytes, down
+   from 176, plus a 96-byte record and reference counts for each distinct bundle.
 
 ## Measurements
 
