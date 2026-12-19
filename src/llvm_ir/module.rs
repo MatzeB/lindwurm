@@ -4666,6 +4666,9 @@ impl Module {
     pub(crate) fn discard_source_numbers(&mut self) {
         self.names
             .retain(|_, name| matches!(name, super::ValueName::Named(_)));
+        // Numeric slots can account for nearly every entry in a large module.
+        // The remaining names stay with the module through code generation.
+        self.names.shrink_to_fit();
     }
 
     pub fn set_name(&mut self, id: ValueId, name: Option<String>) -> Result<(), IrError> {
