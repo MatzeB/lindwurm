@@ -2589,6 +2589,6 @@ fn finish_module(
         graph.defer_instruction_metadata_contracts(false);
     }
     graph.share_call_attributes();
-    graph.discard_source_numbers();
+    graph.discard_source_numbers(options.detached_block_labels);
     Ok(graph)
 }

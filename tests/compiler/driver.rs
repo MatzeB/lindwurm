@@ -961,9 +961,55 @@ fn mir_keeps_bytes_that_are_no_utf8() {
 }
 
 #[test]
+fn block_address_labels_are_independent_of_local_names() {
+    let named = include_str!("../../python/test/x86/conditions/indirectbr_names.ll");
+    let stripped = include_str!("../../python/test/x86/conditions/indirectbr_names_stripped.ll");
+    let assembly = |llvm: &str| {
+        driver::compile_llvm(llvm, &Options::default())
+            .unwrap()
+            .into_utf8()
+            .unwrap()
+    };
+    let asm = assembly(named);
+    assert_eq!(asm, assembly(stripped));
+    let labels: std::collections::BTreeSet<_> = asm
+        .match_indices(".LBA")
+        .map(|(at, _)| {
+            asm[at..]
+                .split(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '.')
+                .next()
+                .unwrap()
+        })
+        .collect();
+    assert_eq!(labels, [".LBA8_dispatch_1", ".LBA8_dispatch_2"].into());
+    let mir = driver::compile_llvm(
+        named,
+        &Options {
+            selection: Selection {
+                stop_after: Some("isel.llvm2mir.llvm2mir".into()),
+                ..Selection::default()
+            },
+            ..Options::default()
+        },
+    )
+    .unwrap()
+    .into_utf8()
+    .unwrap();
+    assert!(mir.contains("blockaddress(@dispatch, %1)"), "{mir}");
+    assert!(mir.contains("blockaddress(@dispatch, %2)"), "{mir}");
+    assert_eq!(
+        driver::compile("dispatch.mi", &mir, &Options::default())
+            .unwrap()
+            .into_utf8()
+            .unwrap(),
+        mir
+    );
+}
+
+#[test]
 fn data_names_the_blocks_of_stripped_definitions() {
     // The data is written after every function: by then each definition has been stripped,
-    // and a `blockaddress` names a label that keeps the name or number the block had.
+    // and a `blockaddress` names a label that keeps the original block position.
     let llvm = include_str!("../fixtures/llvm2mir/stripped_block_labels.ll");
     let asm = driver::compile_llvm(llvm, &Options::default())
         .unwrap()
@@ -972,19 +1018,16 @@ fn data_names_the_blocks_of_stripped_definitions() {
     let table = &asm[asm.find("\ntable:\n").expect("the table")..];
     assert!(
         table.starts_with(
-            "\ntable:\n\t.quad\t.LBA8_dispatch_one\n\t.quad\t.LBA8_dispatch_2\n\
-             \t.quad\t\".LBA8_dispatch_\\\"two words\\\"\"\n"
+            "\ntable:\n\t.quad\t.LBA8_dispatch_1\n\t.quad\t.LBA8_dispatch_2\n\
+             \t.quad\t.LBA8_dispatch_3\n"
         ),
         "{asm}"
     );
-    assert!(
-        asm.contains("\nlater:\n\t.quad\t.LBA5_after_target\n"),
-        "{asm}"
-    );
+    assert!(asm.contains("\nlater:\n\t.quad\t.LBA5_after_1\n"), "{asm}");
     for label in [
-        "\n.LBA8_dispatch_one:\n",
+        "\n.LBA8_dispatch_1:\n",
         "\n.LBA8_dispatch_2:\n",
-        "\n.LBA5_after_target:\n",
+        "\n.LBA5_after_1:\n",
     ] {
         assert!(asm.contains(label), "{asm}");
     }

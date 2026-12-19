@@ -2562,6 +2562,14 @@ impl Function {
     pub fn blocks(&self) -> &[BlockId] {
         &self.blocks
     }
+
+    /// The position used in a blockaddress symbol, independent of all local names.
+    pub(crate) fn block_address_labels(&self) -> impl Iterator<Item = (BlockId, u64)> + '_ {
+        self.blocks
+            .iter()
+            .enumerate()
+            .map(|(index, &block)| (block, index as u64))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -4680,9 +4688,15 @@ impl Module {
         self.global_names.get(name).copied()
     }
 
-    pub(crate) fn discard_source_numbers(&mut self) {
-        self.names
-            .retain(|_, name| matches!(name, super::ValueName::Named(_)));
+    pub(crate) fn discard_source_numbers(&mut self, detached_block_labels: bool) {
+        self.names.retain(|id, name| {
+            // In MIR data a detached block's number is its address label.
+            matches!(name, super::ValueName::Named(_))
+                || (detached_block_labels
+                    && matches!(self.values[id.slot()].kind, ValueKind::Block(b)
+                        if self.functions[self.blocks[b.slot()].as_ref().unwrap().parent.slot()]
+                            .as_ref().unwrap().declaration))
+        });
         // Numeric slots can account for nearly every entry in a large module.
         // The remaining names stay with the module through code generation.
         self.names.shrink_to_fit();

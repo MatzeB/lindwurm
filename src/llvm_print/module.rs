@@ -59,7 +59,7 @@ impl<'a> ValuePrintContext<'a> {
 
     /// The naming of a module's values. Without `bodies`, the locals of functions are left
     /// unnamed, for printing declarations alone.
-    fn new(module: &'a Module, bodies: bool) -> Result<Self, IrError> {
+    fn new(module: &'a Module, bodies: bool, block_positions: bool) -> Result<Self, IrError> {
         let metadata = metadata_slots::MetadataSlots::new(module)?;
         let mut context = Self {
             module,
@@ -122,7 +122,7 @@ impl<'a> ValuePrintContext<'a> {
                     context.assign(argument, &mut number)?;
                 }
             }
-            for &block in function.blocks() {
+            for (block, position) in function.block_address_labels() {
                 let block = module.block(block)?;
                 // The labels of a declaration keep the number they were given: a stripped
                 // definition's (Python's `BlockLabel`).
@@ -132,7 +132,19 @@ impl<'a> ValuePrintContext<'a> {
                     context.names.insert(block.value, name.clone());
                     continue;
                 }
-                context.assign(block.value, &mut number)?;
+                // MIR uses this table for blockaddress constants, indirect branches
+                // and longjmp receivers. Only LLVM text uses the local spelling.
+                if block_positions && !function.declaration {
+                    if context
+                        .names
+                        .insert(block.value, ValueName::Number(position))
+                        .is_none()
+                    {
+                        number += 1;
+                    }
+                } else {
+                    context.assign(block.value, &mut number)?;
+                }
                 for &instruction in block.instructions() {
                     if let Some(value) = module.instruction(instruction)?.result {
                         context.assign(value, &mut number)?;
@@ -758,7 +770,7 @@ fn print_items(
 ) -> Result<String, IrError> {
     // The labels of blocks a `blockaddress` names are the one thing of a body that data prints.
     let bodies = !symbol_only || has_block_address(module, &items)?;
-    let context = ValuePrintContext::new(module, bodies)?;
+    let context = ValuePrintContext::new(module, bodies, symbol_only)?;
     print_items_in(&context, items, symbol_only)
 }
 
@@ -2176,7 +2188,7 @@ fn print_items_in(
 }
 
 /// Spells types and values the way the module printer does, for text kept elsewhere (MIR
-/// payloads). Builds the module's naming and constant plan once.
+/// payloads), with block addresses numbered by position. Builds the module's naming and constant plan once.
 pub struct ValuePrinter<'a> {
     context: ValuePrintContext<'a>,
 }
@@ -2198,7 +2210,7 @@ impl std::fmt::Debug for PrintState {
 
 impl<'a> ValuePrinter<'a> {
     pub fn new(module: &'a Module) -> Result<Self, IrError> {
-        let mut context = ValuePrintContext::new(module, true)?;
+        let mut context = ValuePrintContext::new(module, true, true)?;
         context.use_lists = false;
         Ok(Self { context })
     }
@@ -2493,11 +2505,11 @@ impl DataPrinter {
         let key = module.arena_lengths();
         let context = match self.naming[usize::from(bodies)].take() {
             Some((kept, state)) if kept == key => ValuePrintContext::resume(module, state),
-            _ => ValuePrintContext::new(module, bodies)?,
+            _ => ValuePrintContext::new(module, bodies, true)?,
         };
         #[cfg(debug_assertions)]
         {
-            let fresh = ValuePrintContext::new(module, bodies)?;
+            let fresh = ValuePrintContext::new(module, bodies, true)?;
             assert!(
                 fresh.names == context.names && fresh.metadata == context.metadata,
                 "the kept naming of the data is the module's"

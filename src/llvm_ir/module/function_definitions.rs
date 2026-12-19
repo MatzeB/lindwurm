@@ -61,7 +61,7 @@ impl Module {
     /// and prologue, with the uses they made of other values. The properties and attributes
     /// stay, as a declaration has them for its callers. A block that a `blockaddress` names
     /// stays, empty, as a label of the declaration (as [`Self::add_detached_block_label`]
-    /// makes one), named by the label it had, so that the constant keeps its spelling: Python's
+    /// makes one), numbered by its position before stripping, like Python's
     /// `BlockLabel`.
     pub fn strip_definition(&mut self, function: FunctionId) -> Result<(), IrError> {
         let data = self.function(function)?;
@@ -70,8 +70,7 @@ impl Module {
         }
         let mut labels = HashSet::default();
         let mut names = Vec::new();
-        let mut numbering = None;
-        for &block in data.blocks() {
+        for (block, position) in data.block_address_labels() {
             let value = self.block(block)?.value;
             let addressed = self.uses(value)?.any(|slot| {
                 self.operand(slot)
@@ -81,17 +80,7 @@ impl Module {
                 continue;
             }
             labels.insert(block);
-            if !matches!(
-                self.value_name(value)?,
-                Some(super::super::ValueName::Named(_))
-            ) {
-                if numbering.is_none() {
-                    numbering = Some(super::super::verify::block_labels(self, function)?);
-                }
-                let label = &numbering.as_ref().unwrap()[&block];
-                let number = label.parse().map_err(|_| IrError::BrokenLink)?;
-                names.push((value, super::super::ValueName::Number(number)));
-            }
+            names.push((value, super::super::ValueName::Number(position)));
         }
         // Metadata that names a value of the body (an argument list of a debug record) is
         // function-local and nothing reads it after the transfer: it lets go of the value, where

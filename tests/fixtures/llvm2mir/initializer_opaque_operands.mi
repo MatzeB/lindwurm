@@ -1,12 +1,12 @@
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
-@first = internal constant { ptr, ptr, i64 } { ptr blockaddress(@f, %b), ptr @g, i64 7 }
+@first = internal constant { ptr, ptr, i64 } { ptr blockaddress(@f, %1), ptr @g, i64 7 }
 @middle = internal constant { i64, ptr, ptr } { i64 3, ptr dso_local_equivalent @h, ptr @g }
 @last = internal constant { ptr, i32, ptr } { ptr @g, i32 5, ptr no_cfi @h }
-@array = internal constant [3 x ptr] [ptr @g, ptr blockaddress(@f, %b), ptr @h]
-@nested = internal constant [2 x { ptr, ptr }] [{ ptr, ptr } { ptr blockaddress(@f, %b), ptr @g }, { ptr, ptr } { ptr ptrauth (ptr @h, i32 1), ptr @h }]
-@cast = internal constant { i64, ptr } { i64 ptrtoint (ptr blockaddress(@f, %b) to i64), ptr @g }
+@array = internal constant [3 x ptr] [ptr @g, ptr blockaddress(@f, %1), ptr @h]
+@nested = internal constant [2 x { ptr, ptr }] [{ ptr, ptr } { ptr blockaddress(@f, %1), ptr @g }, { ptr, ptr } { ptr ptrauth (ptr @h, i32 1), ptr @h }]
+@cast = internal constant { i64, ptr } { i64 ptrtoint (ptr blockaddress(@f, %1) to i64), ptr @g }
 @g = global i32 1
 declare void @h()
 declare void @f(ptr)
@@ -28,11 +28,11 @@ declare i64 @cast_opaque()
 }
 g = import generic
 func @f {
-  block_addresses ["b"]
+  block_addresses ["1"]
   ^entry(%0:state, %p:llvm<ptr>):
     g.indirect_br %p
     > ^b %0
-  ^b(%1:state) block_address="b":
+  ^b(%1:state) block_address="1":
     g.return
     > ^exit %1
   ^exit(%2:state):
@@ -112,7 +112,7 @@ func @array_after {
 }
 func @array_opaque {
   ^entry(%0:state):
-    %1:llvm<ptr> = g.constant [constant="ptr blockaddress(@f, %b)"]
+    %1:llvm<ptr> = g.constant [constant="ptr blockaddress(@f, %1)"]
     %2:state = g.arbitrary_state
     g.return
     > ^exit %0, %1
