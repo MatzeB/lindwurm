@@ -314,6 +314,15 @@ fn reusable_extensions_do_not_depend_on_the_use_entry_guard() {
 
 #[test]
 fn deep_extension_dags_are_not_recursively_expanded_by_any_extend() {
+    check_deep_extensions(8192, false);
+}
+
+#[test]
+fn loop_invariance_walks_deep_extensions_without_recursion() {
+    check_deep_extensions(131_073, true);
+}
+
+fn check_deep_extensions(depth: u32, check_invariance: bool) {
     let module = llvm_parse::parse_module(include_str!("fixtures/lsr_extensions.ll")).unwrap();
     let f = function(&module, "extensions");
     let mut analysis =
@@ -323,7 +332,7 @@ fn deep_extension_dags_are_not_recursively_expanded_by_any_extend() {
         .describe_any(header, named(&module, f, "input"))
         .unwrap()
         .unwrap();
-    for extra in 1..=8192 {
+    for extra in 1..=depth {
         value.start = analysis
             .expressions_mut()
             .extend(&value.start, extra % 2 == 0, 8 + extra)
@@ -332,6 +341,10 @@ fn deep_extension_dags_are_not_recursively_expanded_by_any_extend() {
     let bits = value.start.bits();
     value.ty = Type::Integer(bits);
     value.step = analysis.expressions_mut().constant(bits, 0).unwrap();
+    if check_invariance {
+        assert!(!analysis.has_variant_terms(header, &value).unwrap());
+        return;
+    }
     let before = analysis.expressions().term_count();
     let extended = Registers::new(&mut analysis, header)
         .unwrap()

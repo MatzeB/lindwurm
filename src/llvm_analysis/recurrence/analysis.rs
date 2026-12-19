@@ -322,41 +322,63 @@ impl<'m> LoopRecurrences<'m> {
     /// The answer is kept with the descriptions: a cached one may read an instruction that was
     /// deleted since, whose place nothing tells any more.
     fn invariant_in(&self, term: TermId, header: BlockId) -> Result<bool, RecurrenceError> {
-        if let Some(&known) = self.invariant.borrow().get(&(term, header)) {
-            return Ok(known);
+        enum Work {
+            Visit(TermId),
+            Finish(TermId),
         }
-        let invariant = match self.expressions.term(term)? {
-            Term::Value(value) => !self.local(header, *value)?,
-            Term::Recurrence { header: outer, .. } => self.encloses(*outer, header)?,
-            Term::MinMax { operands, .. } => self.all_invariant(header, operands)?,
-            Term::Quotient { numerator, .. } => self.terms_invariant(header, numerator)?,
-            Term::Product { factors, .. } => {
-                let mut invariant = true;
-                for factor in factors {
-                    invariant = match factor {
-                        Factor::Term(term) => self.invariant_in(*term, header)?,
-                        Factor::Sum(value) => self.terms_invariant(header, value)?,
-                    };
-                    if !invariant {
-                        break;
+        use Work::{Finish, Visit};
+        let mut pending = SmallVec::<[Work; 8]>::new();
+        pending.push(Visit(term));
+        let mut invariant = true;
+        while let Some(work) = pending.pop() {
+            // All composite terms are conjunctions. Once a child varies, skip the
+            // remaining siblings and finish only its open ancestors, all false.
+            let term = match work {
+                Finish(term) => {
+                    self.invariant
+                        .borrow_mut()
+                        .insert((term, header), invariant);
+                    continue;
+                }
+                Visit(_) if !invariant => continue,
+                Visit(term) => term,
+            };
+            if let Some(&known) = self.invariant.borrow().get(&(term, header)) {
+                invariant = known;
+                continue;
+            }
+            // Schedule in reverse so lookup, errors and cache writes keep DFS order.
+            pending.push(Finish(term));
+            let children = |pending: &mut SmallVec<[Work; 8]>, form: &Linear| {
+                pending.extend(form.terms.iter().rev().map(|&(id, _)| Visit(id)));
+            };
+            match self.expressions.term(term)? {
+                Term::Value(value) => invariant = !self.local(header, *value)?,
+                Term::Recurrence { header: outer, .. } => {
+                    invariant = self.encloses(*outer, header)?
+                }
+                Term::MinMax { operands, .. } => {
+                    for form in operands.iter().rev() {
+                        children(&mut pending, form);
                     }
                 }
-                invariant
-            }
-            Term::Extended { value, .. } => self.terms_invariant(header, value)?,
-        };
-        self.invariant
-            .borrow_mut()
-            .insert((term, header), invariant);
-        Ok(invariant)
-    }
-    fn all_invariant(&self, header: BlockId, forms: &[Linear]) -> Result<bool, RecurrenceError> {
-        for form in forms {
-            if !self.terms_invariant(header, form)? {
-                return Ok(false);
+                Term::Quotient {
+                    numerator: value, ..
+                }
+                | Term::Extended { value, .. } => {
+                    children(&mut pending, value);
+                }
+                Term::Product { factors, .. } => {
+                    for factor in factors.iter().rev() {
+                        match factor {
+                            Factor::Term(id) => pending.push(Visit(*id)),
+                            Factor::Sum(value) => children(&mut pending, value),
+                        }
+                    }
+                }
             }
         }
-        Ok(true)
+        Ok(invariant)
     }
     /// Whether `expression` adds values that vary in the loop, other than by its step
     /// (Python's `varies`).
