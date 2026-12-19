@@ -117,7 +117,7 @@ pub fn split_after(
     for edge in context.block(block).outgoing().to_vec() {
         context.set_edge_source(edge, final_block);
     }
-    if let Some(table) = context.block_properties_mut(block).jump_table.take() {
+    if let Some(table) = context.block_properties_mut(block).take_jump_table() {
         context.block_properties_mut(final_block).jump_table = Some(table);
     }
     // States the moved operations read that `operation` does not produce come from effects the

@@ -660,11 +660,9 @@ impl<'a> Selector<'a> {
         }
         self.block_names.insert(label.clone());
         let properties = BlockProperties {
-            pseudo_probes: source.properties.pseudo_probes.clone(),
+            cold: source.properties.selected_details(),
             no_edge_hoist: source.properties.no_edge_hoist,
-            block_address: source.properties.block_address.clone(),
             landing_pad: source.properties.landing_pad,
-            landing_pad_actions: source.properties.landing_pad_actions.clone(),
             abnormal_entry: source.properties.abnormal_entry,
             ..BlockProperties::default()
         };

@@ -398,7 +398,13 @@ pub fn remap_jump_table_edges(
     block: ir::BlockId,
     mapping: &[Option<usize>],
 ) {
-    let Some(table) = context.block_properties_mut(block).jump_table.as_mut() else {
+    let Some(table) = context
+        .block_properties_mut(block)
+        .cold
+        .0
+        .as_deref_mut()
+        .and_then(|d| d.jump_table.as_mut())
+    else {
         return;
     };
     for entry in &mut table.entries {
@@ -424,27 +430,99 @@ pub struct BlockProperties {
     /// more; 0 for none. Block layout sets it (Python `MIBlockProperties.line_run`).
     pub line_run: u32,
     pub landing_pad: bool,
-    /// The actions of a landing pad, as written in `landing_pad(...)`.
-    pub landing_pad_actions: Option<String>,
     pub no_edge_hoist: bool,
     /// Entered by a second return of a returns-twice call or through the dispatch block of the
     /// abnormal edges that lead there, with every register clobbered: what lives into the block
     /// other than its fixed arguments is in memory (doc/returns_twice.md).
     pub abnormal_entry: bool,
-    /// The label an indirect branch lands on this block for.
-    pub block_address: Option<String>,
-    /// The jump table the block's dispatch (`g.jump_table`) indexes.
-    pub jump_table: Option<JumpTable>,
     /// One numerator over 2^31 per outgoing edge slot; None if unknown.
     pub successor_probabilities: Option<Vec<u32>>,
     /// The probabilities are the branch's own `!prof` weights, from a profile or
     /// `__builtin_expect`, or follow from such weights where a pass split the branch; false for
     /// the static estimate. Only with probabilities.
     pub profiled_probabilities: bool,
+    pub cold: ColdBlockProperties,
+}
+
+/// Rarely used data. A missing record and an allocated default record have
+/// the same meaning, including when the only difference is a probe.
+#[derive(Clone, Default)]
+pub struct ColdBlockProperties(Option<Box<BlockDetails>>);
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BlockDetails {
+    /// The actions of a landing pad, as written in `landing_pad(...)`.
+    pub landing_pad_actions: Option<String>,
+    /// The label an indirect branch lands on this block for.
+    pub block_address: Option<String>,
+    /// The jump table the block's dispatch (`g.jump_table`) indexes.
+    pub jump_table: Option<JumpTable>,
     /// How often a profile saw control enter the block as a header of an irreducible loop, from
     /// LLVM's `!irr_loop`. It stays with the block's start when the block is split.
     pub irr_loop_weight: Option<u64>,
     pub pseudo_probes: pseudo_probe::ProbeData<Vec<pseudo_probe::PseudoProbe>>,
+}
+
+impl BlockDetails {
+    const EMPTY: Self = Self {
+        landing_pad_actions: None,
+        block_address: None,
+        jump_table: None,
+        irr_loop_weight: None,
+        pseudo_probes: pseudo_probe::ProbeData(Vec::new()),
+    };
+}
+impl ColdBlockProperties {
+    fn get(&self) -> &BlockDetails {
+        static EMPTY: BlockDetails = BlockDetails::EMPTY;
+        self.0.as_deref().unwrap_or(&EMPTY)
+    }
+}
+impl fmt::Debug for ColdBlockProperties {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.get().fmt(f)
+    }
+}
+impl PartialEq for ColdBlockProperties {
+    fn eq(&self, other: &Self) -> bool {
+        self.get() == other.get()
+    }
+}
+impl Eq for ColdBlockProperties {}
+
+impl std::ops::Deref for BlockProperties {
+    type Target = BlockDetails;
+    fn deref(&self) -> &Self::Target {
+        self.cold.get()
+    }
+}
+impl std::ops::DerefMut for BlockProperties {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.cold.0.get_or_insert_default()
+    }
+}
+impl BlockProperties {
+    pub(crate) fn take_jump_table(&mut self) -> Option<JumpTable> {
+        self.cold.0.as_deref_mut()?.jump_table.take()
+    }
+
+    /// Selection transfers these fields only. A jump table or a loop
+    /// weight alone does not require storage in the new block.
+    pub(crate) fn selected_details(&self) -> ColdBlockProperties {
+        if self.cold.0.is_none()
+            || (self.landing_pad_actions.is_none()
+                && self.block_address.is_none()
+                && self.pseudo_probes.0.is_empty())
+        {
+            return ColdBlockProperties::default();
+        }
+        ColdBlockProperties(Some(Box::new(BlockDetails {
+            landing_pad_actions: self.landing_pad_actions.clone(),
+            block_address: self.block_address.clone(),
+            pseudo_probes: self.pseudo_probes.clone(),
+            ..BlockDetails::default()
+        })))
+    }
 }
 
 /// The block's outgoing-edge probabilities, or None if unknown (Python's
@@ -503,17 +581,13 @@ impl Default for BlockProperties {
     fn default() -> Self {
         Self {
             alignment: 1,
+            cold: Default::default(),
             line_run: 0,
             landing_pad: false,
-            landing_pad_actions: None,
             no_edge_hoist: false,
             abnormal_entry: false,
-            block_address: None,
-            jump_table: None,
             successor_probabilities: None,
             profiled_probabilities: false,
-            irr_loop_weight: None,
-            pseudo_probes: Default::default(),
         }
     }
 }
@@ -530,7 +604,9 @@ const _: () = {
     assert!(std::mem::size_of::<ir::Operation>() == 72);
     assert!(std::mem::size_of::<ir::Value<Type>>() == 48);
     assert!(std::mem::size_of::<ir::Operand>() == 16);
-    assert!(std::mem::size_of::<ir::Block<BlockProperties>>() == 288);
+    assert!(std::mem::size_of::<BlockProperties>() == 48);
+    assert!(std::mem::size_of::<BlockDetails>() == 120);
+    assert!(std::mem::size_of::<ir::Block<BlockProperties>>() == 176);
     assert!(std::mem::size_of::<ir::BlockEdge>() == 32);
     // The tables hold erased rows as `None`: in a niche.
     assert!(std::mem::size_of::<Option<ir::Operation>>() == 72);
@@ -1317,5 +1393,32 @@ mod operation_payload_tests {
         assert_eq!(p.call_probe(), Some(&probe));
         assert_eq!(p.operand_constraints[0], Some(Type::State));
         assert!(p.fields().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod block_property_tests {
+    use super::*;
+    #[test]
+    fn probe_only_storage_keeps_block_identity_and_clones_independently() {
+        let empty = BlockProperties::default();
+        let mut source = empty.clone();
+        assert_eq!(source.take_jump_table(), None);
+        assert!(source.cold.0.is_none());
+        source
+            .pseudo_probes
+            .0
+            .push(pseudo_probe::PseudoProbe::parse("7 1 0 0").unwrap());
+        assert_eq!(source, empty);
+        assert_eq!(format!("{source:?}"), format!("{empty:?}"));
+        let selected = BlockProperties {
+            cold: source.selected_details(),
+            ..Default::default()
+        };
+        source.pseudo_probes.0.clear();
+        assert_eq!(selected.pseudo_probes.0.len(), 1);
+        source.irr_loop_weight = Some(4);
+        assert_ne!(source, empty);
+        assert!(source.selected_details().0.is_none());
     }
 }

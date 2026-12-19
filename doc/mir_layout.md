@@ -24,6 +24,8 @@ the measurements.
   fixed slots initialized on first use. Constraints still own their types.
 - Value names and the marker for numbered definitions live in a sparse per-function table.
   It allocates on the first name. The printer still numbers unnamed definitions in print order.
+- Uncommon block properties share one optional allocation for landing pad actions, a block
+  address, a jump table, an irreducible loop weight or pseudo probes.
 
 ## Baseline
 

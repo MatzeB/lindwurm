@@ -1330,15 +1330,14 @@ pub fn llvm2mir(
                 &mut block_names,
                 transfer.context.block(landing).label.with_suffix(".pad"),
             );
-            let pad = transfer.context.add_block(
-                mir_function.body,
-                label,
-                BlockProperties {
-                    landing_pad: true,
-                    landing_pad_actions: Some(landing_pad_actions(llvm, landing_pad)?),
-                    ..BlockProperties::default()
-                },
-            );
+            let mut properties = BlockProperties {
+                landing_pad: true,
+                ..Default::default()
+            };
+            properties.landing_pad_actions = Some(landing_pad_actions(llvm, landing_pad)?);
+            let pad = transfer
+                .context
+                .add_block(mir_function.body, label, properties);
             unwind_pads.entry(landing).or_default().push(pad);
             let state = transfer.context.add_argument(pad, Type::State);
             let result = llvm
@@ -1466,8 +1465,11 @@ pub fn llvm2mir(
     }
     for (&source, &block) in &transfer.blocks {
         let terminator = *llvm.block(source)?.instructions().last().unwrap();
-        transfer.context.block_properties_mut(block).irr_loop_weight =
-            crate::llvm_analysis::branch_probability::irr_loop_header_weight(llvm, terminator);
+        if let Some(weight) =
+            crate::llvm_analysis::branch_probability::irr_loop_header_weight(llvm, terminator)
+        {
+            transfer.context.block_properties_mut(block).irr_loop_weight = Some(weight);
+        }
     }
     if !options.receivers.is_empty() {
         // A `__builtin_longjmp` jumps to the address of its receiver.

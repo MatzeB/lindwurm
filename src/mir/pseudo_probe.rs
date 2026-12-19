@@ -247,14 +247,9 @@ func @f scheduled {
         let one = PseudoProbe::parse("7 1 0 0").unwrap();
         let two = PseudoProbe::parse("7 2 0 0").unwrap();
         let mut block = |label: &str, pseudo_probes| {
-            cx.add_block(
-                region,
-                label,
-                BlockProperties {
-                    pseudo_probes: ProbeData(pseudo_probes),
-                    ..Default::default()
-                },
-            )
+            let mut properties = BlockProperties::default();
+            properties.pseudo_probes.0.extend(pseudo_probes);
+            cx.add_block(region, label, properties)
         };
         let joined = block("joined", vec![one.clone()]);
         let pair = block("pair", vec![two.clone(), one.clone()]);

@@ -838,7 +838,7 @@ fn convert(
     for edge in cx.block(block).outgoing().to_vec() {
         cx.set_edge_source(edge, merge);
     }
-    if let Some(table) = cx.block_properties_mut(block).jump_table.take() {
+    if let Some(table) = cx.block_properties_mut(block).take_jump_table() {
         cx.block_properties_mut(merge).jump_table = Some(table);
     }
     let keep: HashSet<OperationId> = cmovs.iter().copied().collect();
