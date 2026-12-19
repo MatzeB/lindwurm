@@ -76,14 +76,31 @@ def block_labels(function: Function) -> dict[BasicBlock, str]:
     return labels
 
 
+def block_address_labels(function: Function) -> dict[BasicBlock, str]:
+    """The label of each block in the symbol of its `blockaddress`: its
+    position in the function's block order. Names, of the block or of any
+    other value, are a help for reading and never enter the output."""
+    return {basic_block: str(index) for index, basic_block in enumerate(function)}
+
+
 class BlockLabelCache:
     """`block_labels()` of each function asked about, computed once: for one
     printing or emission, during which no function changes."""
 
-    __slots__ = ("_labels",)
+    __slots__ = ("_address_labels", "_labels")
 
     def __init__(self) -> None:
         self._labels: dict[object, dict[BasicBlock, str]] = {}
+        self._address_labels: dict[object, dict[BasicBlock, str]] = {}
+
+    def address_label(self, function: Function, basic_block: BasicBlock) -> str:
+        """The block's `block_address_labels()` entry."""
+        key = identity_key(function)
+        labels = self._address_labels.get(key)
+        if labels is None:
+            labels = block_address_labels(function)
+            self._address_labels[key] = labels
+        return labels[basic_block]
 
     def label(self, function: Function, basic_block: BasicBlock) -> str | None:
         """The block's label, None for a block not in `function`."""
@@ -107,7 +124,7 @@ def strip_definition(function: Function) -> None:
         if not uses:
             continue
         if labels is None:
-            labels = block_labels(function)
+            labels = block_address_labels(function)
         label = BlockLabel(typ_label, labels[basic_block])
         for use in uses:
             use.user.operands[use.index] = label

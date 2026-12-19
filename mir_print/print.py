@@ -396,7 +396,9 @@ def print_function(out: PrintContext, function: MIFunction) -> None:
         for entry in function.constant_pool:
             assert isinstance(entry, GlobalVariable)
             text = StringIO()
-            print_global_variable(llvm_print_context(text), entry, attachments=False)
+            context = llvm_print_context(text)
+            context.block_positions = True
+            print_global_variable(context, entry, attachments=False)
             out.write(f"    {text.getvalue()}")
         out.write("  }\n")
     for block in function:

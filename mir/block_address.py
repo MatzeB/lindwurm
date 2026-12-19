@@ -1,8 +1,10 @@
 """`blockaddress` in MIR: the labels that indirect branches land on.
 
 LLVM's `blockaddress(@function, %label)` is the address of a block, which
-only an `indirectbr` of that function may jump to. MIR keeps the label as
-the text LLVM writes behind `%` (doc/x86_isel.md):
+only an `indirectbr` of that function may jump to. MIR labels it by the
+block's position in the LLVM function (`block_address_labels()`), never by
+a name: names are a help for reading and must not change the output
+(doc/x86_isel.md):
 
 - The block an `indirectbr` edge enters carries it as
   `MIBlockProperties.block_address`. Splitting that edge moves it to the
@@ -24,10 +26,10 @@ import re
 
 from ir.ir import Block, Trait
 from ir.print import format_name
-from llvm_ir.constants import BlockAddress
+from llvm_ir.basic_block import BasicBlock
+from llvm_ir.constants import BlockAddress, BlockLabel
 from llvm_ir.function import Function
 from llvm_ir.transform import BlockLabelCache
-from llvm_print.print import block_address_label
 
 from .jump_table import block_jump_table
 from .mifunction import block_address, set_block_address
@@ -45,11 +47,17 @@ def block_address_symbol(function: str, label: str) -> SymbolName:
 def constant_block_address_symbol(
     constant: BlockAddress, cache: BlockLabelCache | None = None
 ) -> SymbolName:
-    """The symbol of a `blockaddress` constant; a caller that asks for many
-    passes a `cache` of block numberings (`block_name_in()`)."""
-    function = constant.operands[BlockAddress.OP_function]
+    """The symbol of a `blockaddress` constant, labelled by the block's
+    position (`block_address_labels()`); a caller that asks for many passes
+    a `cache` of the numberings."""
+    function, basic_block = constant.operands
     assert isinstance(function, Function)
-    return block_address_symbol(function.name, block_address_label(constant, cache))
+    if isinstance(basic_block, BlockLabel):
+        label = basic_block.label
+    else:
+        assert isinstance(basic_block, BasicBlock)
+        label = (cache or BlockLabelCache()).address_label(function, basic_block)
+    return block_address_symbol(function.name, label)
 
 
 def split_block_address_symbol(symbol: str) -> tuple[str, str] | None:

@@ -754,8 +754,10 @@ general-purpose register, which needs a move into an XMM register.
 An `indirectbr` jumps to a `blockaddress(@function, %label)`, the address
 of one of its function's blocks; selection makes it an indirect jump with an edge
 to each block it lists, a block listed twice getting a single edge. Where
-the address lands is a label, which MIR keeps as the text LLVM writes behind
-`%` (`mir/block_address.py`):
+the address lands is a label, which MIR writes as the block's position in
+its LLVM function, never its name or a number that counts named values, as
+names must not change the output (`block_address_labels()`,
+`mir/block_address.py`):
 
 - `llvm2mir` marks the block an `indirectbr` edge enters with its label
   (`MIBlockProperties.block_address`, printed `block_address="label"` after

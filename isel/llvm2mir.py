@@ -107,7 +107,7 @@ from llvm_ir.metadata_kinds import (
     MD_UNPREDICTABLE,
 )
 from llvm_ir.module import Module
-from llvm_ir.transform import block_labels, is_debug_instruction
+from llvm_ir.transform import block_address_labels, is_debug_instruction
 from llvm_ir.types import FunctionType, IntegerType, PointerType, VectorType, typ_void
 from llvm_ir.values import Value as LLVMValue
 from llvm_transform.returns_twice import lower_builtin_sjlj
@@ -775,7 +775,7 @@ def _transfer_block_addresses(
     ]
     if not taken:
         return
-    labels = block_labels(llvm_function)
+    labels = block_address_labels(llvm_function)
     function.block_addresses = tuple(labels[source] for source in taken)
     for source in llvm_function.basic_blocks:
         terminator = source.terminator()
@@ -1526,7 +1526,7 @@ def llvm2mir(
             set_call_probe(operation, call_probes.probe(instruction))
     if receivers:
         # A `__builtin_longjmp` jumps to the address of its receiver.
-        labels = block_labels(llvm_function)
+        labels = block_address_labels(llvm_function)
         for receiver in receivers:
             set_block_address(blocks[receiver], labels[receiver])
     add_abnormal_edges(function, [blocks[receiver] for receiver in receivers])

@@ -320,6 +320,10 @@ class _PrintContext:
     block_labels: BlockLabelCache = field(
         init=False, default_factory=BlockLabelCache, repr=False
     )
+    # Whether a `blockaddress` names its block by position, as MIR's data
+    # does, which prints functions without their blocks
+    # (`block_address_labels()`).
+    block_positions: bool = False
 
     metadata_kinds: MetadataKinds | None = None
 
@@ -552,7 +556,11 @@ def print_constant(out: _PrintContext, value: Value) -> None:
         else:
             print_constant(out, function)
             out.write(", ")
-            out.write(f"%{block_address_label(value, out.block_labels)}")
+            if out.block_positions and isinstance(basic_block, BasicBlock):
+                label = out.block_labels.address_label(function, basic_block)
+            else:
+                label = block_address_label(value, out.block_labels)
+            out.write(f"%{label}")
         out.write(")")
     elif isinstance(value, (DSOLocalEquivalent, NoCFIValue)):
         keyword = "no_cfi" if isinstance(value, NoCFIValue) else "dso_local_equivalent"
@@ -1764,6 +1772,7 @@ class DataPrinter:
         that no earlier part printed (doc/debug_info.md)."""
         module = self.module
         ctx = _PrintContext(out, metadata_kinds=module.metadata_kinds)
+        ctx.block_positions = True
         ctx.address_spaces = default_address_spaces(module.data_layout)
         ctx.global_numbers = self.global_numbers
         for struct_type in module.struct_types:

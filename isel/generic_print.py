@@ -244,7 +244,10 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
         source.value, (Constant, InlineAsm)
     ):
         text = StringIO()
-        print_type_and_value(llvm_context(text), source.value)
+        context = llvm_context(text)
+        # MIR's data has the functions without blocks (llvm_print.print).
+        context.block_positions = True
+        print_type_and_value(context, source.value)
         if isinstance(source.value, GlobalValue):
             # The symbol comes first without a key, and its type only when it
             # is not plain `ptr`.
