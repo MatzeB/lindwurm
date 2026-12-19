@@ -219,7 +219,7 @@ fn low_byte_read(cx: &Context, reload: OperationId) -> bool {
         let OperandOwner::Operation(owner) = cx.operand(use_).owner else {
             return false;
         };
-        let number = cx.operand(use_).number;
+        let number = cx.operand(use_).number();
         match operand_bits(cx, owner, number) {
             Some(bits) if bits <= 8 => {}
             _ => return false,

@@ -159,7 +159,7 @@ fn reads_upper_bits(cx: &Context, value: ValueId) -> bool {
         let OperandOwner::Operation(owner) = cx.operand(use_).owner else {
             return true;
         };
-        let number = cx.operand(use_).number;
+        let number = cx.operand(use_).number();
         let constraint = cx
             .operation(owner)
             .properties::<OperationProperties>()

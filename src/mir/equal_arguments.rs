@@ -41,7 +41,7 @@ fn edge_value(cx: &Context, edge: crate::ir::EdgeId, position: usize) -> ValueId
 }
 
 fn takes_part(cx: &Context, argument: ValueId, block: BlockId) -> bool {
-    let position = cx.value(argument).number;
+    let position = cx.value(argument).number();
     matches!(cx.value(argument).ty, Type::Class(_))
         && !cx
             .block(block)
@@ -99,7 +99,7 @@ pub fn equal_arguments(
             // receive it.
             let mut joins: Vec<(Vec<Option<ValueId>>, Vec<ValueId>)> = Vec::new();
             for &argument in arguments {
-                let position = cx.value(argument).number;
+                let position = cx.value(argument).number();
                 let mut incoming: Vec<Option<ValueId>> = Vec::new();
                 let mut first: Option<ValueId> = None;
                 let mut agree = true;

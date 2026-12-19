@@ -188,7 +188,7 @@ pub fn sink_guarded_loads(cx: &mut RewriteContext<'_, ()>) -> bool {
                 else {
                     continue;
                 };
-                let number = cx.context.value(target_entry).number;
+                let number = cx.context.value(target_entry).number();
                 let incoming = cx
                     .context
                     .operand(cx.context.edge(edge).operands()[number])

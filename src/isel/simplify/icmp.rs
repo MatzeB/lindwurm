@@ -1477,7 +1477,7 @@ fn captured(sx: &Sx<'_>, allocation: &Term) -> bool {
         if sx.opcode(user) != GenericOp::Icmp.id() {
             return true;
         }
-        let other = operand(sx, user, 1 - use_.number);
+        let other = operand(sx, user, 1 - use_.number());
         let Some(load) = producer(sx, &other, GenericOp::Load) else {
             return true;
         };

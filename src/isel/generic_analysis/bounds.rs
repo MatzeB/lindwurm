@@ -148,7 +148,7 @@ fn bound(
     let result = (|| {
         let operation = match context.value(value).owner {
             ValueProducer::Block(block) => {
-                let number = context.value(value).number;
+                let number = context.value(value).number();
                 let incoming: Vec<ValueId> = context
                     .block(block)
                     .incoming()

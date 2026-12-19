@@ -242,7 +242,7 @@ impl Numbering<'_> {
         for &block in blocks {
             let edges = &all_edges[&block];
             for argument in self.arguments.get(&block).cloned().unwrap_or_default() {
-                let position = cx.value(argument).number;
+                let position = cx.value(argument).number();
                 let incoming: Vec<Number> = edges
                     .iter()
                     .map(|&edge| {
@@ -349,7 +349,7 @@ impl Numbering<'_> {
                 .map(|&source| self.slot_number(source))
                 .collect(),
             Key::Value(value) => {
-                let position = cx.value(value).number;
+                let position = cx.value(value).number();
                 edges[&block]
                     .iter()
                     .map(|&edge| {
@@ -747,7 +747,7 @@ pub fn remove_filled_stores(
             .iter()
             .copied()
             .filter(|&argument| {
-                let position = cx.value(argument).number;
+                let position = cx.value(argument).number();
                 matches!(cx.value(argument).ty, Type::Class(_) | Type::Register(_))
                     && !incoming.iter().any(|&edge| {
                         let value = value_of_operand(cx, cx.edge(edge).operands()[position]);

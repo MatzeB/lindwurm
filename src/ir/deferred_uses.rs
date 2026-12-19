@@ -131,7 +131,7 @@ pub fn replace_block_arguments<T, B>(cx: &mut Context<T, B>, steps: &[(ValueId, 
         let ValueProducer::Block(block) = cx.value(argument).owner else {
             panic!("a block argument")
         };
-        let number = cx.value(argument).number;
+        let number = cx.value(argument).number();
         for &edge in cx.block(block).incoming() {
             uses.remove(cx.edge(edge).operands()[number]);
         }

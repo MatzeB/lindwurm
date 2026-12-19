@@ -1038,7 +1038,7 @@ impl PlacementCse<'_> {
                 for &use_ in cx.value(result).uses() {
                     if let OperandOwner::Edge(edge) = cx.operand(use_).owner {
                         carried.insert(
-                            cx.block(cx.edge(edge).dest).arguments()[cx.operand(use_).number],
+                            cx.block(cx.edge(edge).dest).arguments()[cx.operand(use_).number()],
                         );
                     }
                 }

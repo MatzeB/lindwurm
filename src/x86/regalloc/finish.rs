@@ -984,7 +984,7 @@ fn fold_allocated_reloads(env: &mut Env) {
         let OperandOwner::Operation(operation) = operand.owner else {
             continue;
         };
-        let number = operand.number;
+        let number = operand.number();
         let Some(block) = env.cx.operation(operation).block else {
             continue;
         };
@@ -1105,7 +1105,7 @@ pub fn simplify_boundary_parameters(env: &mut Env) {
         let ValueProducer::Block(block) = env.cx.value(parameter).owner else {
             panic!("a block parameter")
         };
-        let number = env.cx.value(parameter).number;
+        let number = env.cx.value(parameter).number();
         let counts = incoming.entry(parameter).or_default();
         for &edge in env.cx.block(block).incoming() {
             let value = env.cx.operand(env.cx.edge(edge).operands()[number]).value;
@@ -1117,7 +1117,7 @@ pub fn simplify_boundary_parameters(env: &mut Env) {
         for &use_ in env.cx.value(parameter).uses() {
             if let OperandOwner::Edge(edge) = env.cx.operand(use_).owner {
                 let other =
-                    env.cx.block(env.cx.edge(edge).dest).arguments()[env.cx.operand(use_).number];
+                    env.cx.block(env.cx.edge(edge).dest).arguments()[env.cx.operand(use_).number()];
                 if parameters.contains(&other) {
                     let count = fed.remove(&other).unwrap_or(0);
                     fed.insert(other, count + 1);
@@ -1512,7 +1512,7 @@ fn restore_at_entry(
         while let Some(&use_) = env.cx.value(parameter).uses().first() {
             let operand = env.cx.operand(use_);
             assert_eq!(operand.owner, OperandOwner::Operation(terminator));
-            let index = operand.number;
+            let index = operand.number();
             (terminator, _) = hooks::fold_reload_or_trap(
                 env.cx,
                 env.function,
@@ -1678,7 +1678,7 @@ pub fn record_join_preferences(env: &mut Env, block: BlockId, joins: &HashSet<Bl
         for (operand, argument) in operands.into_iter().zip(arguments) {
             let mut value = value_of_operand(env.cx, operand);
             if edge != outgoing && env.cx.value(value).owner == ValueProducer::Block(bypass) {
-                let number = env.cx.value(value).number;
+                let number = env.cx.value(value).number();
                 value = value_of_operand(env.cx, env.cx.edge(outgoing).operands()[number]);
             }
             // A fixed-register argument, such as a return value at the exit, is at home in its
@@ -1702,7 +1702,7 @@ fn untied_read_classes(cx: &Context, reads: &[OperandId]) -> Option<Vec<Register
         let OperandOwner::Operation(owner) = cx.operand(use_).owner else {
             return None;
         };
-        let number = cx.operand(use_).number;
+        let number = cx.operand(use_).number();
         let Some(Type::Class(required)) = operand_constraint_of(cx, owner, number) else {
             return None;
         };
@@ -1782,7 +1782,7 @@ pub fn coalesce_header_registers(env: &mut Env, state: &mut RegAllocState, block
         let Some(classes) = untied_read_classes(env.cx, &reads) else {
             continue;
         };
-        let number = env.cx.value(argument).number;
+        let number = env.cx.value(argument).number();
         let mut sources: Vec<ValueId> = Vec::new();
         for &edge in &backedges {
             let value = value_of_operand(env.cx, env.cx.edge(edge).operands()[number]);
@@ -1808,7 +1808,7 @@ pub fn coalesce_header_registers(env: &mut Env, state: &mut RegAllocState, block
             })
             .max()
             .unwrap();
-        let source_result = env.cx.value(source).number;
+        let source_result = env.cx.value(source).number();
         if moved_sources.contains(&source)
             || block_of(env.cx, source_owner) != block
             || positions[&source_owner] <= max_read
@@ -2214,7 +2214,7 @@ fn fold_allocated_constants(env: &mut Env) -> bool {
                     && env.cx.operation(owner).block == Some(block)
                     && is_rematerializable(env.cx, value)
                 {
-                    found = Some((value, owner, env.cx.operand(uses[0]).number));
+                    found = Some((value, owner, env.cx.operand(uses[0]).number()));
                     break;
                 }
             }

@@ -85,7 +85,7 @@ fn registers_elsewhere(cx: &Context, value: ValueId, load: OperationId) -> bool 
         if cx.operation(user).block != Some(block) {
             continue;
         }
-        let number = cx.operand(use_).number;
+        let number = cx.operand(use_).number();
         let name = opcode(cx, user);
         if (name == Some(GenericOp::Load) && number == 0)
             || (name == Some(GenericOp::Store) && number == 1)
@@ -136,7 +136,7 @@ pub(super) fn selected_displacement_base(
         let readers = cx.value(result).uses();
         if !readers.is_empty()
             && readers.iter().all(|&reader| {
-                let number = cx.operand(reader).number;
+                let number = cx.operand(reader).number();
                 matches!(cx.operand(reader).owner, OperandOwner::Operation(user)
                     if cx.operation(user).block == block
                         && (number == 1 || number == 2)
@@ -228,7 +228,7 @@ fn passes_to(
                 continue;
             };
             let dest = cx.edge(edge).dest;
-            let argument = cx.block(dest).arguments()[cx.operand(use_).number];
+            let argument = cx.block(dest).arguments()[cx.operand(use_).number()];
             if arguments.contains(&argument) {
                 return true;
             }
@@ -301,7 +301,7 @@ fn feeds_critical_use(
                     if headers.contains(&dest) {
                         return true;
                     }
-                    let argument = cx.block(dest).arguments()[cx.operand(use_).number];
+                    let argument = cx.block(dest).arguments()[cx.operand(use_).number()];
                     if !visited.contains(&argument) && in_loop(loops, Some(dest), loop_id) {
                         if visited.len() >= CRITICAL_SEARCH_LIMIT {
                             return false;

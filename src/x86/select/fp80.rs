@@ -973,11 +973,11 @@ impl Selector<'_> {
                     let Some(program) = program_of(self.cx, owner) else {
                         break;
                     };
-                    let word = format!("f80:{}", operand.number);
+                    let word = format!("f80:{}", operand.number());
                     if !program.split_whitespace().any(|w| w == word) {
                         break;
                     }
-                    taken.push((owner, operand.number));
+                    taken.push((owner, operand.number()));
                     programs.insert(owner, program);
                 }
                 if taken.is_empty() || taken.len() != uses.len() {
@@ -1030,7 +1030,7 @@ impl Selector<'_> {
                 let OperandOwner::Operation(reader) = operand.owner else {
                     continue;
                 };
-                let number = operand.number;
+                let number = operand.number();
                 let mut program = program_of(self.cx, reader);
                 if opcode_of(self.cx, reader) == Some(X87_TO_ABI80) {
                     program = Some("f80:1 outst0".to_string());

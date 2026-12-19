@@ -462,13 +462,13 @@ fn argument_attribute_names(cx: &impl MemoryCx, argument: ValueId) -> Option<Vec
     let declaration = data.function(id).ok()?;
     let entry = cx.function().entry(cx.context())?;
     let value = cx.context().value(argument);
-    if value.owner != ValueProducer::Block(entry) || value.number == 0 {
+    if value.owner != ValueProducer::Block(entry) || value.number() == 0 {
         return None;
     }
     if cx.context().block(entry).arguments().len() - 1 != declaration.arguments().len() {
         return None;
     }
-    let source = declaration.arguments()[value.number - 1];
+    let source = declaration.arguments()[value.number() - 1];
     if !matches!(
         data.resolve_type(data.value_type(source).ok()?).ok()?,
         crate::llvm_ir::Type::Pointer { .. }
@@ -477,7 +477,7 @@ fn argument_attribute_names(cx: &impl MemoryCx, argument: ValueId) -> Option<Vec
     }
     Some(
         declaration
-            .argument_attributes(value.number - 1)
+            .argument_attributes(value.number() - 1)
             .unwrap_or(&[])
             .iter()
             .filter_map(|a| a.kind().map(|k| k.to_string()))
@@ -792,12 +792,12 @@ pub fn never_escapes(cx: &impl MemoryCx, base: ValueId) -> bool {
                 return false;
             };
             let opcode = context.opcode(owner);
-            if (opcode == GenericOp::Load.id() && operand.number == 0)
-                || (opcode == GenericOp::Store.id() && operand.number == 1)
+            if (opcode == GenericOp::Load.id() && operand.number() == 0)
+                || (opcode == GenericOp::Store.id() && operand.number() == 1)
             {
                 continue;
             }
-            if opcode == GenericOp::PtrAdd.id() && operand.number == 0 {
+            if opcode == GenericOp::PtrAdd.id() && operand.number() == 0 {
                 pending.push(context.operation(owner).results()[0]);
                 continue;
             }
@@ -1167,8 +1167,8 @@ pub fn pointer_difference(cx: &impl MemoryCx, first: ValueId, second: ValueId) -
         return None;
     }
     let (first_number, second_number) = (
-        cx.context().value(first_base).number,
-        cx.context().value(second_base).number,
+        cx.context().value(first_base).number(),
+        cx.context().value(second_base).number(),
     );
     let mut displacement: Option<BigInt> = None;
     let modulus = (BigInt::from(1) << a.bits) - 1;

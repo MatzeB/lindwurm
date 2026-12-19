@@ -61,7 +61,7 @@ fn merged_low_bits(
                 OperandOwner::Edge(edge) => {
                     let dest = ctx.edge(edge).dest;
                     if Some(dest) != exit {
-                        pending.push((ctx.block(dest).arguments()[operand.number], bits));
+                        pending.push((ctx.block(dest).arguments()[operand.number()], bits));
                     } else if bits > limit {
                         return None;
                     } else {
@@ -77,7 +77,7 @@ fn merged_low_bits(
                     pending.push((result(), bits));
                     continue;
                 }
-                Some(GenericOp::Select) if operand.number != 0 => {
+                Some(GenericOp::Select) if operand.number() != 0 => {
                     pending.push((result(), bits));
                     continue;
                 }
@@ -91,7 +91,7 @@ fn merged_low_bits(
                 Some(GenericOp::And) => {
                     let other = matchers::operand_value(
                         ctx,
-                        ctx.operation(user).operands()[1 - operand.number],
+                        ctx.operation(user).operands()[1 - operand.number()],
                     );
                     value_known_bits_without(ctx, Some(function), other, value)
                         .map_or(bits, |known| bits.min(known.count_max_active_bits()))
@@ -173,7 +173,7 @@ fn folds_into_and(ctx: &Context, load: OperationId) -> bool {
         && ctx.operation(user).block == ctx.operation(load).block
         && matchers::int_constant(
             ctx,
-            matchers::operand_value(ctx, ctx.operation(user).operands()[1 - operand.number]),
+            matchers::operand_value(ctx, ctx.operation(user).operands()[1 - operand.number()]),
         )
         .is_none()
 }

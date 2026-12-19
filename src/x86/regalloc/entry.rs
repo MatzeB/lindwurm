@@ -258,7 +258,7 @@ pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> All
         if carried.is_none()
             && let Type::Class(class) = env.cx.value(argument).ty.clone()
         {
-            let number = env.cx.value(argument).number;
+            let number = env.cx.value(argument).number();
             let operand = env.cx.edge(model_edge).operands()[number];
             let incoming = origin(
                 &env.ctx,
@@ -790,7 +790,7 @@ pub fn arrives_in_memory(
         let Some(exit_state) = ctx.exit_states.get(&cx.edge(edge).source) else {
             continue;
         };
-        let incoming = value_of_operand(cx, cx.edge(edge).operands()[cx.value(value).number]);
+        let incoming = value_of_operand(cx, cx.edge(edge).operands()[cx.value(value).number()]);
         let w = weight(ctx, cx.edge(edge).source);
         if exit_state.register.contains_key(&incoming) {
             in_register += w;
@@ -944,7 +944,7 @@ fn loop_entry_locations(
                 continue;
             };
             let incoming = if owner_block(cx, value) == Some(block) {
-                value_of_operand(cx, cx.edge(edge).operands()[cx.value(value).number])
+                value_of_operand(cx, cx.edge(edge).operands()[cx.value(value).number()])
             } else {
                 value
             };
@@ -1189,7 +1189,7 @@ fn incoming_units(
             continue;
         }
         let incoming = if owner_block(cx, value) == Some(block) {
-            value_of_operand(cx, cx.edge(edge).operands()[cx.value(value).number])
+            value_of_operand(cx, cx.edge(edge).operands()[cx.value(value).number()])
         } else {
             value
         };
@@ -1785,7 +1785,7 @@ fn memory_writes(
     {
         let mut writes = 0.0;
         for &edge in cx.block(owner).incoming() {
-            let incoming = value_of_operand(cx, cx.edge(edge).operands()[cx.value(value).number]);
+            let incoming = value_of_operand(cx, cx.edge(edge).operands()[cx.value(value).number()]);
             writes += memory_writes(
                 cx,
                 ctx,
@@ -1814,7 +1814,7 @@ fn argument_memory_cost(
     let mut writes = 0.0;
     for &edge in cx.block(block).incoming() {
         let operand_value =
-            value_of_operand(cx, cx.edge(edge).operands()[cx.value(argument).number]);
+            value_of_operand(cx, cx.edge(edge).operands()[cx.value(argument).number()]);
         if is_arbitrary(cx, operand_value) {
             continue;
         }
@@ -1966,7 +1966,7 @@ pub fn carried_preferences(
         if allocated.contains(&cx.edge(edge).source) {
             continue;
         }
-        let value = value_of_operand(cx, cx.edge(edge).operands()[cx.value(argument).number]);
+        let value = value_of_operand(cx, cx.edge(edge).operands()[cx.value(argument).number()]);
         let w = edge_weight(cx, ctx, edge);
         for (register, share) in defined_registers(cx, value, &ctx.allocated_blocks) {
             hints.push(Hint {
@@ -2023,7 +2023,7 @@ fn defined_registers(
         return Vec::new();
     };
     let arguments = cx.block(owner).arguments();
-    let number = cx.value(value).number;
+    let number = cx.value(value).number();
     if number >= arguments.len() || arguments[number] != value {
         return Vec::new();
     }
@@ -2201,7 +2201,7 @@ fn header_registers(
         {
             continue;
         }
-        let target = cx.block(dest).arguments()[cx.operand(use_).number];
+        let target = cx.block(dest).arguments()[cx.operand(use_).number()];
         if let Some(&register) = boundary.register.get(&target) {
             found.push((register, edge_weight(cx, ctx, edge)));
         }
@@ -2263,7 +2263,7 @@ fn argument_register(
             continue;
         }
         let operand_value =
-            value_of_operand(cx, cx.edge(edge).operands()[cx.value(argument).number]);
+            value_of_operand(cx, cx.edge(edge).operands()[cx.value(argument).number()]);
         let Some(&register) = ctx.exit_states[&predecessor].register.get(&operand_value) else {
             continue;
         };
@@ -2366,7 +2366,7 @@ fn rematerialized_on_every_edge(
 ) -> bool {
     let mut found = false;
     for &edge in cx.block(block).incoming() {
-        let value = value_of_operand(cx, cx.edge(edge).operands()[cx.value(argument).number]);
+        let value = value_of_operand(cx, cx.edge(edge).operands()[cx.value(argument).number()]);
         if is_arbitrary(cx, value) {
             continue;
         }
@@ -2393,7 +2393,7 @@ fn stored_on_some_edge(
         if !allocated.contains(&source) {
             continue;
         }
-        let value = value_of_operand(cx, cx.edge(edge).operands()[cx.value(argument).number]);
+        let value = value_of_operand(cx, cx.edge(edge).operands()[cx.value(argument).number()]);
         if is_arbitrary(cx, value) {
             continue;
         }
@@ -2437,7 +2437,7 @@ fn join_keeps_slot(cx: &Context, ctx: &RegAllocContext, block: BlockId, argument
         return false;
     }
     let (mut filled, mut unfilled) = (0.0, 0.0);
-    let number = cx.value(argument).number;
+    let number = cx.value(argument).number();
     for &edge in cx.block(block).incoming() {
         let source = cx.edge(edge).source;
         if !ctx.allocated_blocks.contains(&source) {
@@ -2525,7 +2525,7 @@ fn slot_needed_after(
             let OperandOwner::Edge(edge) = cx.operand(use_).owner else {
                 continue;
             };
-            let target = cx.block(cx.edge(edge).dest).arguments()[cx.operand(use_).number];
+            let target = cx.block(cx.edge(edge).dest).arguments()[cx.operand(use_).number()];
             if leader_of(target) != leader {
                 continue;
             }
@@ -2591,7 +2591,7 @@ fn chain_join_cost(
 ) -> f64 {
     let leader_of = |v: ValueId| ctx.spill_leader.get(&v).copied().unwrap_or(v);
     let join = value_block(cx, target);
-    let number = cx.value(target).number;
+    let number = cx.value(target).number();
     let mut cost = 0.0;
     for &edge in cx.block(join).incoming() {
         let source = cx.edge(edge).source;

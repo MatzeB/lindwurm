@@ -257,7 +257,7 @@ fn replace_cas_readers(
     let uses = cx.context.value(value).uses().to_vec();
     for use_ in uses {
         let operand = cx.context.operand(use_);
-        let number = operand.number;
+        let number = operand.number();
         match operand.owner {
             OperandOwner::Edge(edge) => {
                 if let Some(old) = old_arguments {
@@ -324,7 +324,7 @@ pub fn split_cmpxchg_arguments(cx: &mut RewriteContext<'_, GenericExtra>) -> Res
         let ValueProducer::Block(block) = cx.context.value(argument).owner else {
             unreachable!("a block argument")
         };
-        let number = cx.context.value(argument).number;
+        let number = cx.context.value(argument).number();
         for edge in cx.context.block(block).incoming().to_vec() {
             let operand = cx.context.edge(edge).operands()[number];
             let incoming = matchers::operand_value(cx.context, operand);

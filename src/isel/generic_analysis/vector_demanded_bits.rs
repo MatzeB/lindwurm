@@ -61,7 +61,7 @@ pub fn demanded_lane_bits(
             Some(name @ (Add | Sub | Mul | And | Or | Xor)) => {
                 let read = output();
                 match name {
-                    And | Or => match known(input(1 - operand.number)) {
+                    And | Or => match known(input(1 - operand.number())) {
                         Some(known) => {
                             let fixed = if name == And { known.zero } else { known.one };
                             &read ^ (&read & fixed)
@@ -73,7 +73,7 @@ pub fn demanded_lane_bits(
                     _ => read,
                 }
             }
-            Some(name @ (Shl | Lshr)) if operand.number == 0 => {
+            Some(name @ (Shl | Lshr)) if operand.number() == 0 => {
                 let amount = known(input(1))
                     .filter(|amount| amount.is_constant())
                     .and_then(|amount| amount.one.to_u32())

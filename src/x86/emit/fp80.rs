@@ -415,7 +415,7 @@ fn peak(code: &str) -> usize {
 
 fn incoming(cx: &Context, edge: EdgeId, wanted: ValueId) -> ValueId {
     if cx.value(wanted).owner == ValueProducer::Block(cx.edge(edge).dest) {
-        let operand = cx.edge(edge).operands()[cx.value(wanted).number];
+        let operand = cx.edge(edge).operands()[cx.value(wanted).number()];
         return root(
             cx,
             cx.operand(operand).value.expect("a resolved edge operand"),

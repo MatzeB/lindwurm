@@ -68,7 +68,11 @@ impl<T, B> Context<T, B> {
         let mut attached_operands: Vec<OperandId> = Vec::new();
         let mut positions = vec![0; self.operations.len()];
         let links = options.ask_first.then(|| self.edge_links(blocks));
-        let linked = |e: EdgeId| links.as_ref().is_some_and(|links| links[e.0] == (1, 1));
+        let linked = |e: EdgeId| {
+            links
+                .as_ref()
+                .is_some_and(|links| links[e.index()] == (1, 1))
+        };
         for (bi, &b) in blocks.iter().enumerate() {
             let block = self.block(b);
             if block.parent != region {
@@ -77,10 +81,10 @@ impl<T, B> Context<T, B> {
             let ctx = LazyStr::new(|| format!("block ^{}", block.label.escaped()));
             for (i, &v) in block.arguments.iter().enumerate() {
                 let value = self.value(v);
-                if !std::mem::replace(&mut attached_values[v.0], true) {
+                if !std::mem::replace(&mut attached_values[v.index()], true) {
                     attached_list.push(v);
                 }
-                if value.owner != ValueProducer::Block(b) || value.number != i {
+                if value.owner != ValueProducer::Block(b) || value.number() != i {
                     error(&mut errors, &ctx, "bad block argument owner or number");
                 }
             }
@@ -108,7 +112,7 @@ impl<T, B> Context<T, B> {
                 let op = self.operation(o);
                 let ctx =
                     LazyStr::new(|| format!("{}, operation {}", &*ctx, self.op_name(op.name).name));
-                positions[o.0] = oi;
+                positions[o.index()] = oi;
                 if op.block != Some(b) {
                     error(&mut errors, &ctx, "bad operation block link");
                 }
@@ -122,11 +126,11 @@ impl<T, B> Context<T, B> {
                     );
                 }
                 for (i, &v) in op.results.iter().enumerate() {
-                    if !std::mem::replace(&mut attached_values[v.0], true) {
+                    if !std::mem::replace(&mut attached_values[v.index()], true) {
                         attached_list.push(v);
                     }
                     let value = self.value(v);
-                    if value.owner != ValueProducer::Operation(o) || value.number != i {
+                    if value.owner != ValueProducer::Operation(o) || value.number() != i {
                         error(&mut errors, &ctx, "bad result owner or number");
                     }
                 }
@@ -186,14 +190,14 @@ impl<T, B> Context<T, B> {
         // is a distinct operand of its value, and every operand of an attached value is listed.
         let mut listed = vec![false; self.operands.len()];
         for &id in &attached_list {
-            let (i, v) = (id.0, self.value(id));
+            let (i, v) = (id.index(), self.value(id));
             for &u in &v.uses {
                 if listed
-                    .get_mut(u.0)
+                    .get_mut(u.index())
                     .is_none_or(|listed| std::mem::replace(listed, true))
                     || self
                         .operands
-                        .get(u.0)
+                        .get(u.index())
                         .and_then(Option::as_ref)
                         .is_none_or(|op| op.value != Some(id))
                 {
@@ -206,19 +210,19 @@ impl<T, B> Context<T, B> {
             }
         }
         for &id in &attached_operands {
-            if self.operand(id).value.is_some() && !listed[id.0] {
+            if self.operand(id).value.is_some() && !listed[id.index()] {
                 error(
                     &mut errors,
-                    &format!("operand {}", id.0),
+                    &format!("operand {}", id.index()),
                     "operand missing or repeated in use list",
                 );
             }
             if let Some(v) = self.operand(id).value
-                && !attached_values[v.0]
+                && !attached_values[v.index()]
             {
                 error(
                     &mut errors,
-                    &format!("operand {}", id.0),
+                    &format!("operand {}", id.index()),
                     "definition is detached",
                 );
             }
@@ -255,24 +259,24 @@ impl<T, B> Context<T, B> {
                     format!(
                         "block ^{}, operand {}",
                         block.label.escaped(),
-                        operand.number
+                        operand.number()
                     )
                 });
                 if let Some(message) = check(&dom, def, b, v, operand.owner) {
                     error(&mut errors, &ctx, message);
                 }
-                if def != b && shown[def.0] != Some(b) {
+                if def != b && shown[def.index()] != Some(b) {
                     if !dom.is_reachable(def) || !dom.dominates(def, b) {
                         error(&mut errors, &ctx, "definition does not dominate use");
                         continue;
                     }
-                    shown[def.0] = Some(b);
+                    shown[def.index()] = Some(b);
                 }
                 if options.scheduled
                     && def == b
                     && let (ValueProducer::Operation(producer), OperandOwner::Operation(user)) =
                         (self.value(v).owner, operand.owner)
-                    && positions[producer.0] >= positions[user.0]
+                    && positions[producer.index()] >= positions[user.index()]
                 {
                     error(&mut errors, &ctx, "scheduled use precedes definition");
                 }
@@ -289,12 +293,12 @@ impl<T, B> Context<T, B> {
             let block = self.block(b);
             for &e in &block.outs {
                 if self.edge(e).source == b {
-                    links[e.0].0 += 1;
+                    links[e.index()].0 += 1;
                 }
             }
             for &e in &block.ins {
                 if self.edge(e).dest == b {
-                    links[e.0].1 += 1;
+                    links[e.index()].1 += 1;
                 }
             }
         }
@@ -309,7 +313,7 @@ impl<T, B> Context<T, B> {
         errors: &mut Vec<VerifyError>,
     ) {
         let operand = self.operand(id);
-        if operand.owner != owner || operand.number != number {
+        if operand.owner != owner || operand.number() != number {
             error(errors, ctx, "bad operand owner or number");
         }
         if operand.value.is_none() {

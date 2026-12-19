@@ -67,7 +67,7 @@ pub fn narrow_to_use_classes(cx: &mut Context, function: &MIFunction, forms: &Ev
             continue;
         }
         let uses = cx.value(value).uses().to_vec();
-        let number = cx.value(value).number;
+        let number = cx.value(value).number();
         let incoming: Vec<ValueId> = match cx.value(value).owner {
             ValueProducer::Block(block) if is_wide_argument(cx, value) => cx
                 .block(block)
@@ -94,7 +94,7 @@ pub fn narrow_to_use_classes(cx: &mut Context, function: &MIFunction, forms: &Ev
         for &use_ in &uses {
             let operand = cx.operand(use_);
             if let OperandOwner::Edge(edge) = operand.owner {
-                let argument = cx.block(cx.edge(edge).dest).arguments()[operand.number];
+                let argument = cx.block(cx.edge(edge).dest).arguments()[operand.number()];
                 if is_wide_argument(cx, argument) {
                     pending.push(argument);
                 }
@@ -137,7 +137,7 @@ pub fn use_class(
         match operand.owner {
             OperandOwner::Edge(edge) => {
                 let dest = cx.edge(edge).dest;
-                let argument = cx.block(dest).arguments()[operand.number];
+                let argument = cx.block(dest).arguments()[operand.number()];
                 if let Type::Class(class) = &cx.value(argument).ty
                     && class.subregister.is_none()
                 {
@@ -145,7 +145,7 @@ pub fn use_class(
                 }
             }
             OperandOwner::Operation(owner) => {
-                if let Some(Type::Class(class)) = &operand_constraints(cx, owner)[operand.number]
+                if let Some(Type::Class(class)) = &operand_constraints(cx, owner)[operand.number()]
                     && class.outer.is_none()
                     // A part of a value in xmm0 to xmm15, such as VPINSRQ's source in a YMM
                     // register, counts too.

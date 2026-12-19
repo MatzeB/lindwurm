@@ -440,7 +440,7 @@ fn incoming_value(cx: &Context, edge: EdgeId, block: BlockId, source: ValueId) -
     if !is_argument_of(cx, source, block) {
         return source;
     }
-    let slot = cx.edge(edge).operands()[cx.value(source).number];
+    let slot = cx.edge(edge).operands()[cx.value(source).number()];
     cx.operand(slot)
         .value
         .expect("an edge passes every argument")

@@ -24,14 +24,14 @@ fn operand_mutations_keep_use_lists_and_numbers() {
     let b = c.add_operand(OperandOwner::Operation(o), Some(x));
     let d = c.insert_operand(OperandOwner::Operation(o), 1, Some(y));
     assert_eq!(c.value(x).uses(), [a, b]);
-    assert_eq!(c.operand(b).number, 2);
+    assert_eq!(c.operand(b).number(), 2);
     c.set_operand(a, Some(y));
     c.replace_uses_with(x, Some(y));
     assert!(c.value(x).uses().is_empty());
     assert_eq!(c.value(y).uses().len(), 3);
     let mapping = c.remove_operands(OperandOwner::Operation(o), 0, 2);
     assert_eq!(mapping, [None, None, Some(0)]);
-    assert_eq!(c.operand(b).number, 0);
+    assert_eq!(c.operand(b).number(), 0);
     assert_eq!(c.value(y).uses(), [b]);
     let _ = d;
     assert!(c.verify_region(r, VerifyOptions::default()).is_empty());
@@ -50,9 +50,9 @@ fn removing_block_arguments_detaches_incoming_operands() {
     let e = c.add_successor(a, exit, &[x, y]);
     c.remove_block_argument(old);
     assert!(c.value(x).uses().is_empty());
-    assert_eq!(c.value(kept).number, 0);
+    assert_eq!(c.value(kept).number(), 0);
     assert_eq!(c.edge(e).operands().len(), 1);
-    assert_eq!(c.operand(c.edge(e).operands()[0]).number, 0);
+    assert_eq!(c.operand(c.edge(e).operands()[0]).number(), 0);
     assert!(c.verify_region(r, VerifyOptions::default()).is_empty());
     c.remove_edge(e);
     assert!(c.block(a).outgoing().is_empty());
@@ -500,12 +500,12 @@ fn use_lists(
                         OperandOwner::Edge(edge) => {
                             let source = c.edge(edge).source;
                             let out = c.block(source).outgoing().iter().position(|&e| e == edge);
-                            (number(source), out, operand.number)
+                            (number(source), out, operand.number())
                         }
                         OperandOwner::Operation(operation) => (
                             number(c.operation(operation).block.unwrap()),
                             None,
-                            operand.number,
+                            operand.number(),
                         ),
                     }
                 })
@@ -523,12 +523,12 @@ fn replace_block_arguments_as_one_by_one() {
             c.remove_block_argument(values[argument]);
         }
         let expected = use_lists(&c, r, &values);
-        let expected_numbers: Vec<usize> = values.iter().map(|&v| c.value(v).number).collect();
+        let expected_numbers: Vec<usize> = values.iter().map(|&v| c.value(v).number()).collect();
         let (mut c, r2, values, steps) = argument_web(seed);
         let pairs: Vec<_> = steps.iter().map(|&(a, v)| (values[a], values[v])).collect();
         llparse::ir::deferred_uses::replace_block_arguments(&mut c, &pairs);
         assert_eq!(use_lists(&c, r2, &values), expected, "seed {seed}");
-        let numbers: Vec<usize> = values.iter().map(|&v| c.value(v).number).collect();
+        let numbers: Vec<usize> = values.iter().map(|&v| c.value(v).number()).collect();
         assert_eq!(numbers, expected_numbers, "seed {seed}");
         // The web is random: its definitions need not dominate their uses.
         let options = VerifyOptions {

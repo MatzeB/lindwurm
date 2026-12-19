@@ -157,7 +157,7 @@ pub fn factor_address_arguments(cx: Cx<'_, '_>) -> bool {
             {
                 continue;
             }
-            let number = cx.context.value(argument).number;
+            let number = cx.context.value(argument).number();
             let incoming: Vec<Option<(ValueId, i64)>> = edges
                 .iter()
                 .map(|&e| {

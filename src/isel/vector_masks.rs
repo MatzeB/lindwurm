@@ -341,7 +341,7 @@ fn groups<X>(cx: &RewriteContext<'_, X>) -> Vec<Vec<ValueId>> {
     for &value in &masks {
         let sources: Vec<ValueId> = match context.value(value).owner {
             ValueProducer::Block(block) => {
-                let number = context.value(value).number;
+                let number = context.value(value).number();
                 context
                     .block(block)
                     .incoming()
@@ -403,7 +403,7 @@ fn supported<X, T: MaskTarget>(
     for &value in group {
         match context.value(value).owner {
             ValueProducer::Block(block) => {
-                let number = context.value(value).number;
+                let number = context.value(value).number();
                 for &edge in context.block(block).incoming() {
                     let passed =
                         matchers::operand_value(context, context.edge(edge).operands()[number]);
@@ -577,7 +577,7 @@ fn widths<X, T: MaskTarget>(
             }
             let sources: Vec<ValueId> = match context.value(value).owner {
                 ValueProducer::Block(block) => {
-                    let number = context.value(value).number;
+                    let number = context.value(value).number();
                     context
                         .block(block)
                         .incoming()
@@ -613,7 +613,7 @@ fn mask_sources<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> Vec<ValueId> {
     let context = &*cx.context;
     match context.value(value).owner {
         ValueProducer::Block(block) => {
-            let number = context.value(value).number;
+            let number = context.value(value).number();
             context
                 .block(block)
                 .incoming()
@@ -1753,7 +1753,7 @@ pub fn lower_vector_masks<X, T: MaskTarget>(
         let ValueProducer::Block(block) = cx.context.value(argument).owner else {
             unreachable!()
         };
-        let number = cx.context.value(argument).number;
+        let number = cx.context.value(argument).number();
         let width = state.width[&argument];
         for edge in cx.context.block(block).incoming().to_vec() {
             let passed =

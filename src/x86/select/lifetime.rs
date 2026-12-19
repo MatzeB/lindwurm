@@ -21,7 +21,7 @@ enum Event {
 fn next_states(cx: &Context, use_: OperandId) -> Vec<ValueId> {
     match cx.operand(use_).owner {
         OperandOwner::Edge(edge) => {
-            vec![cx.block(cx.edge(edge).dest).arguments()[cx.operand(use_).number]]
+            vec![cx.block(cx.edge(edge).dest).arguments()[cx.operand(use_).number()]]
         }
         OperandOwner::Operation(operation) => cx
             .operation(operation)
@@ -116,7 +116,7 @@ fn is_dead_at(
         seen.insert(state);
         match cx.value(state).owner {
             ValueProducer::Block(block) => {
-                let number = cx.value(state).number;
+                let number = cx.value(state).number();
                 for &edge in cx.block(block).incoming() {
                     pending.extend(cx.operand(cx.edge(edge).operands()[number]).value);
                 }
@@ -181,7 +181,7 @@ impl Selector<'_> {
                 let operation = match self.cx.operand(use_).owner {
                     OperandOwner::Edge(edge) => {
                         let dest = self.cx.edge(edge).dest;
-                        let number = self.cx.operand(use_).number;
+                        let number = self.cx.operand(use_).number();
                         pending.push(self.cx.block(dest).arguments()[number]);
                         continue;
                     }

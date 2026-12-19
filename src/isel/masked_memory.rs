@@ -417,7 +417,7 @@ fn compact_load<X>(
     let OperandOwner::Operation(shuffle) = cx.context.operand(use_).owner else {
         return false;
     };
-    if cx.context.operand(use_).number != 0
+    if cx.context.operand(use_).number() != 0
         || cx.context.opcode(shuffle) != GenericOp::ShuffleVector.id()
     {
         return false;

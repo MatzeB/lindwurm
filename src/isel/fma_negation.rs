@@ -60,7 +60,7 @@ fn user_of<X>(
     let OperandOwner::Operation(user) = cx.context.operand(use_).owner else {
         return None;
     };
-    Some((user, cx.context.operand(use_).number))
+    Some((user, cx.context.operand(use_).number()))
 }
 
 fn is_fmuladd_operand<X>(cx: &RewriteContext<'_, X>, user: OperationId, index: usize) -> bool {
@@ -162,7 +162,7 @@ fn negate_result<X>(cx: &mut RewriteContext<'_, X>, operation: OperationId) -> O
             }
         };
         let mut record = fma_record(cx.context, fused);
-        if cx.context.operand(use_).number < 2 {
+        if cx.context.operand(use_).number() < 2 {
             record.negate_product = !record.negate_product;
         } else {
             record.negate_addend = !record.negate_addend;

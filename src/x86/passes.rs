@@ -261,7 +261,7 @@ pub(crate) fn jump_predecessors(
                     .iter()
                     .map(|v| match v {
                         Some(v) if context.value(*v).owner == ValueProducer::Block(source) => {
-                            passed[context.value(*v).number]
+                            passed[context.value(*v).number()]
                         }
                         other => *other,
                     })

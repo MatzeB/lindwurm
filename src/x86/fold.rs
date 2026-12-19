@@ -315,7 +315,7 @@ fn scalar_pool_users(
         {
             return None;
         }
-        let number = cx.operand(use_).number;
+        let number = cx.operand(use_).number();
         let register = named_registers(opcode)
             .into_iter()
             .find(|&(_, at)| at == number)
@@ -467,7 +467,7 @@ pub fn fold_constant_loads(
                     let OperandOwner::Operation(user) = cx.operand(use_).owner else {
                         continue;
                     };
-                    let number = cx.operand(use_).number;
+                    let number = cx.operand(use_).number();
                     fold_operand(cx, user, number, &constant, state).expect("a fold");
                 }
             } else {
@@ -483,7 +483,7 @@ pub fn fold_constant_loads(
                 {
                     continue;
                 }
-                let number = cx.operand(use_).number;
+                let number = cx.operand(use_).number();
                 if fold_operand(cx, user, number, &constant, state).is_none() {
                     continue;
                 }

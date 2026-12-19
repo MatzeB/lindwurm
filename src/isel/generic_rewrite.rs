@@ -1723,7 +1723,7 @@ fn noundef_argument<X>(cx: &RewriteContext<'_, X>, value: ValueId) -> bool {
     if cx.function.entry(cx.context) != Some(block) {
         return false;
     }
-    let number = cx.context.value(value).number;
+    let number = cx.context.value(value).number();
     let Some(index) = number.checked_sub(1) else {
         return false;
     };
@@ -4361,7 +4361,7 @@ fn folds_shift_pair(
         || !cx.context.value(result).uses().iter().all(|&u| {
             let operand = cx.context.operand(u);
             matches!(operand.owner, crate::ir::OperandOwner::Operation(owner)
-                if cx.context.opcode(owner) == GenericOp::PtrAdd.id() && operand.number == 1)
+                if cx.context.opcode(owner) == GenericOp::PtrAdd.id() && operand.number() == 1)
         })
 }
 

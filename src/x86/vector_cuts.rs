@@ -232,7 +232,7 @@ fn passed(cx: &RewriteContext<'_, ()>, argument: ValueId) -> Vec<ValueId> {
         .incoming()
         .iter()
         .map(|&edge| {
-            let operand = cx.context.edge(edge).operands()[data.number];
+            let operand = cx.context.edge(edge).operands()[data.number()];
             matchers::operand_value(cx.context, operand)
         })
         .filter(|&value| shared_vector(cx, value))

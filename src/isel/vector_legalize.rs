@@ -94,7 +94,7 @@ fn counts_by_constant(cx: &RewriteContext<'_, ()>, facts: &LoopFacts, argument: 
     let ValueProducer::Block(header) = cx.context.value(argument).owner else {
         unreachable!("a block argument")
     };
-    let number = cx.context.value(argument).number;
+    let number = cx.context.value(argument).number();
     let the_loop = facts.loop_of[&header];
     let constant = |value: ValueId| {
         matchers::defining_op(cx.context, value)
@@ -794,7 +794,7 @@ impl<'p> Legalizer<'p> {
                     let ValueProducer::Block(b) = cx.context.value(*a).owner else {
                         unreachable!()
                     };
-                    let index = cx.context.value(*a).number;
+                    let index = cx.context.value(*a).number();
                     cx.context
                         .block(b)
                         .incoming()
@@ -3150,7 +3150,7 @@ impl Legalizer<'_> {
             };
             let ty = cx.value_type(argument);
             let lanes = self.lane_arguments.contains(&argument);
-            let number = cx.context.value(argument).number;
+            let number = cx.context.value(argument).number();
             for edge in cx.context.block(b).incoming().to_vec() {
                 let old =
                     matchers::operand_value(cx.context, cx.context.edge(edge).operands()[number]);

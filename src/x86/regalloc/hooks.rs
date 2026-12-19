@@ -933,7 +933,7 @@ pub fn narrow_reads(cx: &Context, function: &MIFunction) -> HashSet<ValueId> {
             continue;
         }
         if let ValueProducer::Block(block) = cx.value(value).owner {
-            let number = cx.value(value).number;
+            let number = cx.value(value).number();
             for &edge in cx.block(block).incoming() {
                 let incoming = cx
                     .operand(cx.edge(edge).operands()[number])
@@ -964,12 +964,12 @@ fn read_narrow(cx: &Context, value: ValueId, candidates: &HashSet<ValueId>) -> b
         let operand = cx.operand(use_);
         match operand.owner {
             OperandOwner::Operation(owner) => {
-                if operand_bits(cx, owner, operand.number).is_none() {
+                if operand_bits(cx, owner, operand.number()).is_none() {
                     return false;
                 }
             }
             OperandOwner::Edge(edge) => {
-                let argument = cx.block(cx.edge(edge).dest).arguments()[operand.number];
+                let argument = cx.block(cx.edge(edge).dest).arguments()[operand.number()];
                 if !is_narrow(cx, argument) && !candidates.contains(&argument) {
                     return false;
                 }

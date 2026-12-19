@@ -372,8 +372,8 @@ pub fn remove_unused(cx: &mut Context, function: &MIFunction, values: &HashSet<V
                 }
                 OperandOwner::Edge(edge) => {
                     let arguments = cx.block(cx.edge(edge).dest).arguments();
-                    if operand.number >= arguments.len()
-                        || !removable.contains(&arguments[operand.number])
+                    if operand.number() >= arguments.len()
+                        || !removable.contains(&arguments[operand.number()])
                     {
                         need(value, &mut needed, &mut worklist);
                     }
@@ -385,7 +385,7 @@ pub fn remove_unused(cx: &mut Context, function: &MIFunction, values: &HashSet<V
         match cx.value(value).owner {
             ValueProducer::Block(block) => {
                 for &edge in cx.block(block).incoming() {
-                    let operand = cx.edge(edge).operands()[cx.value(value).number];
+                    let operand = cx.edge(edge).operands()[cx.value(value).number()];
                     need(value_of_operand(cx, operand), &mut needed, &mut worklist);
                 }
             }

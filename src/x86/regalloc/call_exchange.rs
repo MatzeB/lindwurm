@@ -372,7 +372,7 @@ fn reads_before_call(
         for &operand in cx.operation(operation).operands() {
             let value = value_of_operand(cx, operand);
             table.read(value);
-            let number = cx.operand(operand).number;
+            let number = cx.operand(operand).number();
             if matches!(
                 constraints.get(number),
                 Some(Some(crate::mir::Type::Class(_)))

@@ -618,7 +618,7 @@ fn fold_unchanged_private_reload(
     if opcode == MOV32rm
         && !(cx.value(result).uses().iter().all(|&use_| {
             matches!(cx.operand(use_).owner, OperandOwner::Operation(user)
-                if operand_bits(cx, user, cx.operand(use_).number).is_some())
+                if operand_bits(cx, user, cx.operand(use_).number()).is_some())
         }) || extensions.is_extended(cx, source, 32, ExtensionKind::Zero, 64))
     {
         return;
@@ -1290,7 +1290,7 @@ fn fold_shared_lea(cx: &mut Context, operation: OperationId) -> bool {
                 return false;
             }
         }
-        let number = cx.operand(use_).number as i32;
+        let number = cx.operand(use_).number() as i32;
         let layout = user_opcode.expect("an x86 instruction").info().properties();
         let machine = &cx
             .operation(user)
@@ -1339,7 +1339,7 @@ fn fold_shared_lea(cx: &mut Context, operation: OperationId) -> bool {
             Some(index),
             Some(Type::Class(ClassConstraint::new(CLS_GR64))),
         );
-        memory.index = cx.operand(added).number as i32;
+        memory.index = cx.operand(added).number() as i32;
         memory.scale = address.scale;
         cx.properties_mut::<OperationProperties>(user)
             .expect("MIR properties")
@@ -1370,7 +1370,7 @@ fn identity_copy(cx: &Context, operation: OperationId, extensions: &mut KnownExt
     }
     cx.value(cx.operation(operation).results()[0]).uses().iter().all(|&use_| {
         let operand = cx.operand(use_);
-        matches!(operand.owner, OperandOwner::Operation(owner) if operand_bits(cx, owner, operand.number).is_some())
+        matches!(operand.owner, OperandOwner::Operation(owner) if operand_bits(cx, owner, operand.number()).is_some())
     }) || extensions.is_extended(cx, source, 32, ExtensionKind::Zero, 64)
 }
 

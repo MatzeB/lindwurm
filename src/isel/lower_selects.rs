@@ -134,7 +134,7 @@ pub fn arm_slice(
                 .all(|&u| match context.operand(u).owner {
                     OperandOwner::Operation(owner) => {
                         selected.contains(&owner)
-                            || (owner == select && context.operand(u).number == arm)
+                            || (owner == select && context.operand(u).number() == arm)
                     }
                     OperandOwner::Edge(_) => false,
                 });

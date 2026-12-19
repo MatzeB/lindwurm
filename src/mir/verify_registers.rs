@@ -232,14 +232,14 @@ impl Checker<'_> {
                     crate::x86::regalloc::support::fixed_early_tie(
                         c,
                         operation,
-                        c.value(result).number,
+                        c.value(result).number(),
                     )
                 }
                 Type::Class(class) if class.early_clobber => {
                     crate::x86::regalloc::support::result_tied_operand(
                         c,
                         operation,
-                        c.value(result).number,
+                        c.value(result).number(),
                     )
                 }
                 _ => continue,

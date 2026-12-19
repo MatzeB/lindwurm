@@ -8,6 +8,9 @@ the measurements.
 
 - `ir::Context<T, B>` owns the tables of regions, blocks, operations, values, operands and edges;
   `mir::Context` is the one for MIR, one per function.
+- MIR arena IDs store the zero-based index plus one in a nonzero 32-bit integer. Optional IDs
+  use zero for absence. Positions are checked 32-bit integers. Hashing, display and indexing
+  use the original zero-based index.
 - An operation's `Box<dyn Any>` holds `mir::OperationProperties` with a generic record
   (`GenericProps`), `OperandConstraints` and a `Vec<PropValue>` of machine fields. Until the first
   constraint, only the number of operand slots is stored. A constrained operation has a

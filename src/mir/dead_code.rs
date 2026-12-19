@@ -158,11 +158,9 @@ pub fn remove_dead_code_with(
             },
             ValueProducer::Block(b) => {
                 if live_args.insert(v) {
-                    pending.extend(
-                        c.block(b).incoming().iter().filter_map(|&e| {
-                            c.operand(c.edge(e).operands()[c.value(v).number]).value
-                        }),
-                    );
+                    pending.extend(c.block(b).incoming().iter().filter_map(|&e| {
+                        c.operand(c.edge(e).operands()[c.value(v).number()]).value
+                    }));
                 }
             }
         }
@@ -179,7 +177,7 @@ pub fn remove_dead_code_with(
         .flat_map(|&b| c.block(b).operations().iter().copied())
         .filter(|o| !live_ops.contains(o))
         .collect();
-    dead_args.sort_by_key(|&v| std::cmp::Reverse(c.value(v).number));
+    dead_args.sort_by_key(|&v| std::cmp::Reverse(c.value(v).number()));
     for &v in &dead_args {
         c.remove_block_argument(v);
     }
@@ -234,7 +232,7 @@ pub fn remove_unused_block_arguments(c: &mut Context, f: &MIFunction) -> bool {
         c.block(b).parent == f.body
             && Some(b) != entry
             && Some(b) != exit
-            && c.block(b).arguments().get(c.value(v).number) == Some(&v)
+            && c.block(b).arguments().get(c.value(v).number()) == Some(&v)
             && c.value(v).ty != Type::State
             && c.value(v).uses().is_empty()
     };
@@ -252,7 +250,7 @@ pub fn remove_unused_block_arguments(c: &mut Context, f: &MIFunction) -> bool {
         let ValueProducer::Block(b) = c.value(v).owner else {
             unreachable!()
         };
-        let number = c.value(v).number;
+        let number = c.value(v).number();
         let fed: Vec<ValueId> = c
             .block(b)
             .incoming()

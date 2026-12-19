@@ -101,7 +101,7 @@ pub fn gathered_shuffles<X>(
         let OperandOwner::Operation(reader) = operand.owner else {
             return None;
         };
-        if operand.number != 0
+        if operand.number() != 0
             || cx.context.opcode(reader) != GenericOp::ShuffleVector.id()
             || !matchers::is_undef_or_poison(
                 cx.context,

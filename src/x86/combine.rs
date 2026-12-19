@@ -580,7 +580,7 @@ fn reads_low_half(cx: &Context, use_: crate::ir::OperandId) -> bool {
     let Some(opcode) = opcode_of(cx, owner) else {
         return false;
     };
-    let number = cx.operand(use_).number;
+    let number = cx.operand(use_).number();
     constraint_of(cx, owner, number).is_some_and(|c| {
         c.class == CLS_VR128 && c.subregister.is_none() && !operand_is_tied(opcode, number)
     })
@@ -598,7 +598,7 @@ fn read_low_half(
     let OperandOwner::Operation(owner) = cx.operand(use_).owner else {
         return;
     };
-    let number = cx.operand(use_).number;
+    let number = cx.operand(use_).number();
     if let Some(properties) = cx.properties_mut::<OperationProperties>(owner)
         && let Some(Some(Type::Class(class))) =
             properties.operand_constraints.stored_mut().get_mut(number)

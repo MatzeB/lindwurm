@@ -208,7 +208,7 @@ pub fn wider_result(cx: &Context, value: ValueId, forms: &EvexForms) -> Option<R
     }
     // The allocator's XMM moves are SSE ones until `use_vex_moves()`.
     let evex = forms.get(&vex_move(opcode).unwrap_or(opcode))?;
-    let number = cx.value(value).number;
+    let number = cx.value(value).number();
     evex.info().operands().iter().find_map(|spec| match *spec {
         OperandSpec::WriteRegister {
             result, constraint, ..

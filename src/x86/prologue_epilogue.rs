@@ -592,7 +592,7 @@ fn insert_epilogues(
         .find(|&a| assigned_register(cx, a) == Some(R_RSP));
     let mut exit_indices: HashMap<Option<Register>, usize> = HashMap::default();
     for argument in arguments(cx) {
-        exit_indices.insert(assigned_register(cx, argument), cx.value(argument).number);
+        exit_indices.insert(assigned_register(cx, argument), cx.value(argument).number());
     }
     // Hand-written MIR may omit the ABI's stack-pointer argument. Keep the restored value live
     // through the exit in that case too.
@@ -624,7 +624,7 @@ fn insert_epilogues(
             return Err("an edge into the exit that no exit instruction leaves".into());
         }
         let rsp_argument = rsp_argument.ok_or("an exit without a stack pointer argument")?;
-        let rsp_index = cx.value(rsp_argument).number;
+        let rsp_index = cx.value(rsp_argument).number();
         let edge_operands = |cx: &Context| cx.edge(edge).operands().to_vec();
         let mut incoming_rsp = match edge_operands(cx).get(rsp_index) {
             Some(&operand) => value_of_operand(cx, operand),
@@ -651,7 +651,7 @@ fn insert_epilogues(
         let mut teardown_size = frame_size;
         if let Some(rbp_argument) = rbp_argument {
             let frame_pointer = frame_pointer.expect("a frame pointer");
-            let rbp_index = cx.value(rbp_argument).number;
+            let rbp_index = cx.value(rbp_argument).number();
             let incoming_rbp = match edge_operands(cx).get(rbp_index) {
                 Some(&operand) => value_of_operand(cx, operand),
                 None => frame_pointer,
@@ -685,7 +685,7 @@ fn insert_epilogues(
             restored_rsp = new_rsp;
             restored_state = new_state;
             restored_rbp = Some(restored);
-            if let Some(&operand) = edge_operands(cx).get(cx.value(rbp_argument).number) {
+            if let Some(&operand) = edge_operands(cx).get(cx.value(rbp_argument).number()) {
                 cx.set_operand(operand, Some(restored));
             }
         }
@@ -703,7 +703,7 @@ fn insert_epilogues(
             }
         }
         if let Some(rbp_argument) = rbp_argument
-            && cx.value(rbp_argument).number == edge_operands(cx).len()
+            && cx.value(rbp_argument).number() == edge_operands(cx).len()
         {
             cx.add_operand(OperandOwner::Edge(edge), restored_rbp);
         }

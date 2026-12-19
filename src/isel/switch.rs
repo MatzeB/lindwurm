@@ -394,7 +394,7 @@ fn transfer(context: &Context, edge: crate::ir::EdgeId) -> Action {
         .map(|&argument| {
             let value = matchers::operand_value(
                 context,
-                context.edge(edge).operands()[context.value(argument).number],
+                context.edge(edge).operands()[context.value(argument).number()],
             );
             (argument, value)
         })

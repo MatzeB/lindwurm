@@ -238,7 +238,7 @@ fn incoming_values(mir: &Context, argument: ValueId) -> Vec<ValueId> {
     let ValueProducer::Block(block) = mir.value(argument).owner else {
         return Vec::new();
     };
-    let number = mir.value(argument).number;
+    let number = mir.value(argument).number();
     mir.block(block)
         .incoming()
         .iter()

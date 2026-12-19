@@ -497,7 +497,7 @@ pub fn pin_fixed_and_tied(
                 .filter(|&other| {
                     other != operand
                         && matches!(
-                            constraints[env.cx.operand(other).number],
+                            constraints[env.cx.operand(other).number()],
                             Some(Type::Class(_) | Type::Register(_))
                         )
                         && env.cx.operand(other).value.is_some_and(|other| {
@@ -924,7 +924,7 @@ pub fn carried_back(
             if !members.contains(&dest) {
                 continue;
             }
-            let target = cx.block(dest).arguments()[cx.operand(use_).number];
+            let target = cx.block(dest).arguments()[cx.operand(use_).number()];
             if target == argument {
                 return true;
             }
@@ -988,7 +988,7 @@ pub fn move_carried_value(
         {
             continue;
         }
-        let number = env.cx.operand(use_).number;
+        let number = env.cx.operand(use_).number();
         let argument_here = env.cx.block(dest).arguments()[number];
         let Some(boundary) = env.ctx.entry_states.get(&dest) else {
             continue;
@@ -1190,7 +1190,7 @@ pub fn assign_results(
                 pinned.insert(result);
             }
             Type::Class(result_type) => {
-                let result_index = env.cx.value(result).number;
+                let result_index = env.cx.value(result).number();
                 if tied_operand_of(env.cx, operation, result_index).is_some() {
                     // Should already be assigned.
                     let register = result_type.assigned.expect("a tied result was assigned");
@@ -1353,7 +1353,7 @@ pub fn allocate_operation(
     for &result in &results {
         match &env.cx.value(result).ty {
             Type::Register(fixed) if fixed.early_clobber => {
-                match fixed_early_tie(env.cx, operation, env.cx.value(result).number) {
+                match fixed_early_tie(env.cx, operation, env.cx.value(result).number()) {
                     Some(tied)
                         if !is_arbitrary(env.cx, value_of_operand(env.cx, operands[tied])) =>
                     {
@@ -1364,7 +1364,7 @@ pub fn allocate_operation(
             }
             Type::Class(class)
                 if class.early_clobber
-                    && tied_operand_of(env.cx, operation, env.cx.value(result).number)
+                    && tied_operand_of(env.cx, operation, env.cx.value(result).number())
                         .is_none() =>
             {
                 early.push(result);

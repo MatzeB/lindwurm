@@ -389,7 +389,7 @@ fn zero_comparison<X>(
     let OperandOwner::Operation(user) = cx.context.operand(operand).owner else {
         return None;
     };
-    let number = cx.context.operand(operand).number;
+    let number = cx.context.operand(operand).number();
     if cx.context.opcode(user) != GenericOp::Icmp.id()
         || cx.context.operation(user).operands().len() != 2
     {
@@ -515,7 +515,7 @@ fn user_predicate<X>(
     let OperandOwner::Operation(user) = cx.context.operand(*operand).owner else {
         return None;
     };
-    if cx.context.operand(*operand).number != 0 {
+    if cx.context.operand(*operand).number() != 0 {
         return None;
     }
     let operands = cx.context.operation(user).operands();

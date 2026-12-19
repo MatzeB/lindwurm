@@ -54,7 +54,7 @@ fn tail_call(context: &Context, edge: EdgeId, kinds: &[TailCallKind]) -> Option<
     let state_argument = context
         .operand(context.edge(exit_edge).operands()[0])
         .value?;
-    let state = edge_value(context, edge, context.value(state_argument).number);
+    let state = edge_value(context, edge, context.value(state_argument).number());
     let ValueProducer::Operation(call) = context.value(state).owner else {
         return None;
     };
@@ -81,7 +81,7 @@ fn tail_call(context: &Context, edge: EdgeId, kinds: &[TailCallKind]) -> Option<
     let returned = &context.edge(exit_edge).operands()[1..];
     for &operand in returned {
         let argument = context.operand(operand).value?;
-        let incoming = edge_value(context, edge, context.value(argument).number);
+        let incoming = edge_value(context, edge, context.value(argument).number());
         if !results.contains(&incoming) {
             return None;
         }
@@ -101,7 +101,7 @@ fn duplicate(context: &mut Context, edge: EdgeId, exit_block: BlockId) {
                 .operand(context.edge(out).operands()[i])
                 .value
                 .unwrap();
-            edge_value(context, edge, context.value(argument).number)
+            edge_value(context, edge, context.value(argument).number())
         })
         .collect();
     let properties = context
@@ -125,7 +125,7 @@ fn forward_arguments(context: &mut Context, block: BlockId) {
         if context.value(argument).ty == Type::State {
             continue;
         }
-        let incoming = edge_value(context, edge, context.value(argument).number);
+        let incoming = edge_value(context, edge, context.value(argument).number());
         context.replace_uses_with(argument, Some(incoming));
         context.remove_block_argument(argument);
     }

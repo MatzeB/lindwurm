@@ -87,7 +87,7 @@ impl Walk<'_> {
                 for &edge in c.block(block).incoming() {
                     let edge = c.edge(edge);
                     if let Some(after) = self.follow(edge.source, edge.dest, passed)
-                        && let Some(arg) = c.operand(edge.operands()[v.number]).value
+                        && let Some(arg) = c.operand(edge.operands()[v.number()]).value
                     {
                         best = best.max(self.visit(arg, after)?);
                     }

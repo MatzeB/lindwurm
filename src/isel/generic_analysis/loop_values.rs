@@ -35,7 +35,7 @@ pub fn is_tested_carried_add(cx: &Context, value: ValueId) -> bool {
         match operand.owner {
             OperandOwner::Edge(edge) => {
                 let dest = cx.edge(edge).dest;
-                carried |= cx.block(dest).arguments().get(operand.number) == Some(&left);
+                carried |= cx.block(dest).arguments().get(operand.number()) == Some(&left);
             }
             OperandOwner::Operation(user) => {
                 if cx.opcode(user) == GenericOp::Icmp.id() && cx.operation(user).block == block {

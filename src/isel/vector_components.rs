@@ -58,7 +58,7 @@ pub fn vector_components<X>(
                 continue;
             }
             arguments.push(argument);
-            let number = context.value(argument).number;
+            let number = context.value(argument).number();
             for &edge in context.block(block).incoming() {
                 let passed =
                     matchers::operand_value(context, context.edge(edge).operands()[number]);

@@ -40,7 +40,7 @@ fn likely_wide(cx: &crate::mir::Context, value: ValueId, visited: &mut HashSet<V
                 return false;
             }
             visited.insert(value);
-            let number = data.number;
+            let number = data.number();
             let incoming: Vec<ValueId> = block
                 .incoming()
                 .iter()

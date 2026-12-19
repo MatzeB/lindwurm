@@ -137,7 +137,7 @@ impl Selector<'_> {
             }
             match self.cx.value(value).owner {
                 ValueProducer::Block(owner) if owner == block => {
-                    let number = self.cx.value(value).number;
+                    let number = self.cx.value(value).number();
                     let edges = self.cx.block(block).incoming().to_vec();
                     let info = &self.loops.as_ref().expect("loops").info;
                     for edge in edges {
@@ -228,7 +228,7 @@ impl Selector<'_> {
             match self.cx.operand(use_).owner {
                 OperandOwner::Operation(user) => {
                     if self.cx.opcode(user) != GenericOp::Load.id()
-                        || self.cx.operand(use_).number != 0
+                        || self.cx.operand(use_).number() != 0
                         || self.cx.operation(user).block != Some(block)
                     {
                         return false;

@@ -100,9 +100,10 @@ fn hoist_shift(cx: &mut Context, block: BlockId, dominators: &DominatorTree<Bloc
     let units = register.units();
     let old_input = value_of_operand(cx, cx.operation(shift).operands()[0]);
     let value = match cx.value(old_input).owner {
-        ValueProducer::Block(owner) if owner == block => {
-            value_of_operand(cx, cx.edge(incoming).operands()[cx.value(old_input).number])
-        }
+        ValueProducer::Block(owner) if owner == block => value_of_operand(
+            cx,
+            cx.edge(incoming).operands()[cx.value(old_input).number()],
+        ),
         _ => old_input,
     };
     if matches!(cx.value(value).owner, ValueProducer::Operation(o) if cx.operation(o).block == Some(block))

@@ -315,7 +315,7 @@ fn inputs(context: &Context, node: Node) -> Vec<ValueId> {
             let ValueProducer::Block(block) = context.value(value).owner else {
                 unreachable!("a block argument")
             };
-            let number = context.value(value).number;
+            let number = context.value(value).number();
             context
                 .block(block)
                 .incoming()
@@ -352,7 +352,7 @@ fn users(context: &Context, node: Node) -> Vec<Option<Node>> {
             OperandOwner::Edge(edge) => {
                 let dest = context.edge(edge).dest;
                 Some(Node::Arg(
-                    context.block(dest).arguments()[context.operand(u).number],
+                    context.block(dest).arguments()[context.operand(u).number()],
                 ))
             }
         })

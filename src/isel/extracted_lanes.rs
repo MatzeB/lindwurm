@@ -41,7 +41,7 @@ fn lane(cx: &RewriteContext<'_, ()>, use_: OperandId, count: u64) -> Option<u64>
     let OperandOwner::Operation(owner) = operand.owner else {
         return None;
     };
-    if operand.number != 0 || cx.context.opcode(owner) != GenericOp::ExtractElement.id() {
+    if operand.number() != 0 || cx.context.opcode(owner) != GenericOp::ExtractElement.id() {
         return None;
     }
     let index = matchers::int_constant(cx.context, matchers::data_inputs(cx.context, owner)[1])?;

@@ -831,7 +831,7 @@ pub fn phi_block_in(mir: &Context, function: Option<&MIFunction>, term: &Term) -
     let ValueProducer::Block(block) = data.owner else {
         return None;
     };
-    if data.number == 0 || mir.block(block).incoming().is_empty() {
+    if data.number() == 0 || mir.block(block).incoming().is_empty() {
         return None;
     }
     if let Some(function) = function
@@ -843,7 +843,7 @@ pub fn phi_block_in(mir: &Context, function: Option<&MIFunction>, term: &Term) -
     // the simplifier in the middle of a pass.
     for &edge in mir.block(block).incoming() {
         let operands = mir.edge(edge).operands();
-        if operands.len() <= data.number || mir.operand(operands[data.number]).value.is_none() {
+        if operands.len() <= data.number() || mir.operand(operands[data.number()]).value.is_none() {
             return None;
         }
     }
@@ -864,7 +864,7 @@ pub fn incoming(sx: &Sx<'_>, argument: ValueId) -> Vec<(BlockId, ValueId)> {
             let edge = sx.mir.edge(edge);
             (
                 edge.source,
-                matchers::operand_value(sx.mir, edge.operands()[data.number]),
+                matchers::operand_value(sx.mir, edge.operands()[data.number()]),
             )
         })
         .collect()
@@ -897,7 +897,7 @@ pub fn dominates_phi(sx: &Sx<'_>, term: &Term, phi: ValueId) -> bool {
                 return true;
             }
             if owner == phi_owner {
-                return sx.mir.value(*value).number < sx.mir.value(phi).number;
+                return sx.mir.value(*value).number() < sx.mir.value(phi).number();
             }
             owner
         }
@@ -987,7 +987,7 @@ pub fn entry_argument(sx: &Sx<'_>, term: &Term) -> Option<usize> {
     let data = sx.data?;
     let entry = function.entry(sx.mir)?;
     let info = sx.mir.value(value);
-    if info.owner != ValueProducer::Block(entry) || info.number == 0 {
+    if info.owner != ValueProducer::Block(entry) || info.number() == 0 {
         return None;
     }
     let declaration = data.function(source.function).ok()?;
@@ -995,7 +995,7 @@ pub fn entry_argument(sx: &Sx<'_>, term: &Term) -> Option<usize> {
     if sx.mir.block(entry).arguments().len() - 1 != arguments.len() {
         return None;
     }
-    let index = info.number - 1;
+    let index = info.number() - 1;
     let argument_type = data.value(arguments[index]).ok()?.ty;
     let argument_type = LlvmType::from_llvm(data.types(), data.resolve_type(&argument_type).ok()?)?;
     (value_type(sx, value)? == argument_type).then_some(index)
@@ -1076,7 +1076,7 @@ pub fn noundef_argument(sx: &Sx<'_>, value: ValueId) -> bool {
     if function.entry(sx.mir) != Some(block) {
         return false;
     }
-    let Some(index) = info.number.checked_sub(1) else {
+    let Some(index) = info.number().checked_sub(1) else {
         return false;
     };
     let (Some(data), Some(source)) = (sx.data, sx.home_source) else {

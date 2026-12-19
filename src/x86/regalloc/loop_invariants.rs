@@ -102,7 +102,7 @@ fn fixed(cx: &Context, use_: OperandId) -> bool {
     let operand = cx.operand(use_);
     match operand.owner {
         OperandOwner::Edge(e) => {
-            let destination = cx.block(cx.edge(e).dest).arguments()[operand.number];
+            let destination = cx.block(cx.edge(e).dest).arguments()[operand.number()];
             matches!(cx.value(destination).ty, Type::Register(_))
         }
         OperandOwner::Operation(o) => {
@@ -111,7 +111,7 @@ fn fixed(cx: &Context, use_: OperandId) -> bool {
                 .properties::<OperationProperties>()
                 .expect("constraints");
             matches!(
-                properties.operand_constraints[operand.number],
+                properties.operand_constraints[operand.number()],
                 Some(Type::Register(_))
             )
         }
@@ -355,7 +355,7 @@ fn fold_reads(
         let OperandOwner::Operation(owner) = operand.owner else {
             continue;
         };
-        let number = operand.number;
+        let number = operand.number();
         if cx
             .operation(owner)
             .block
@@ -423,7 +423,7 @@ fn split(
         let ty = stand_in(cx, value, class);
         let argument = cx.add_argument(header, ty);
         for edge in cx.block(header).incoming().to_vec() {
-            assert_eq!(cx.edge(edge).operands().len(), cx.value(argument).number);
+            assert_eq!(cx.edge(edge).operands().len(), cx.value(argument).number());
             cx.add_operand(OperandOwner::Edge(edge), None);
         }
         construct.write(header, 0, argument);
@@ -448,7 +448,7 @@ fn split(
         for edge in cx.block(header).incoming().to_vec() {
             let source = cx.edge(edge).source;
             let incoming = read(&mut construct, cx, source);
-            let operand = cx.edge(edge).operands()[cx.value(argument).number];
+            let operand = cx.edge(edge).operands()[cx.value(argument).number()];
             cx.set_operand(operand, Some(incoming));
             if incoming != argument && !loop_members.contains(&source) {
                 entry = Some(incoming);

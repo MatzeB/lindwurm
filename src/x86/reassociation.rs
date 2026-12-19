@@ -320,7 +320,7 @@ fn carried_chain(cx: &Context, block: BlockId) -> HashMap<ValueId, ValueId> {
                     .map(|&operand| {
                         let value = value_of(operand);
                         if cx.value(value).owner == ValueProducer::Block(latch) {
-                            value_of(cx.edge(edge).operands()[cx.value(value).number])
+                            value_of(cx.edge(edge).operands()[cx.value(value).number()])
                         } else {
                             value
                         }

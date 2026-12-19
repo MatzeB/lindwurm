@@ -328,7 +328,7 @@ pub fn incoming_value(context: &Context, argument: ValueId, predecessor: BlockId
     let ValueProducer::Block(block) = context.value(argument).owner else {
         panic!("a block argument");
     };
-    let number = context.value(argument).number;
+    let number = context.value(argument).number();
     let mut found = None;
     for &edge in context.block(block).incoming() {
         let edge = context.edge(edge);

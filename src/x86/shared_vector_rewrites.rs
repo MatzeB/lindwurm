@@ -113,7 +113,7 @@ fn shared_ymm_interleaves(cx: Cx<'_, '_>, operation: OperationId) -> bool {
         let OperandOwner::Operation(candidate) = operand.owner else {
             continue;
         };
-        if operand.number != 0 {
+        if operand.number() != 0 {
             continue;
         }
         if cx.context.opcode(candidate) == GenericOp::ShuffleVector.id()
@@ -218,7 +218,7 @@ fn shared_packed_signed_extracts(cx: Cx<'_, '_>, operation: OperationId) -> bool
         let OperandOwner::Operation(extract) = operand.owner else {
             continue;
         };
-        if operand.number != 0 || cx.context.opcode(extract) != GenericOp::ExtractElement.id() {
+        if operand.number() != 0 || cx.context.opcode(extract) != GenericOp::ExtractElement.id() {
             continue;
         }
         let lane = cx.result(extract);

@@ -64,7 +64,7 @@ pub fn set_register(env: &mut Env, value: ValueId, register: Register) {
 fn written_class(cx: &Context, value: ValueId) -> RegisterClass {
     let operation = owner_of(cx, value).expect("a value the edge code made");
     let opcode = opcode_of(cx, operation).expect("a machine instruction");
-    let number = cx.value(value).number;
+    let number = cx.value(value).number();
     opcode
         .info()
         .operands()
@@ -740,7 +740,7 @@ pub fn tracked(cx: &Context, ctx: &RegAllocContext, value: ValueId) -> bool {
 
 /// The block's arguments that need a place.
 ///
-/// Read `argument.number` rather than the position in this list to find the operand feeding one:
+/// Read `argument.number()` rather than the position in this list to find the operand feeding one:
 /// demoting an argument renumbers the rest.
 pub fn block_arguments(cx: &Context, ctx: &RegAllocContext, block: BlockId) -> Vec<ValueId> {
     cx.block(block)
@@ -769,7 +769,7 @@ pub fn edge_transfers(cx: &Context, ctx: &RegAllocContext, edge: EdgeId) -> Vec<
                 .boundary_parameters
                 .get(&block)
                 .and_then(|m| m.get(&value))
-                .map(|parameter| cx.edge(edge).operands()[cx.value(*parameter).number]);
+                .map(|parameter| cx.edge(edge).operands()[cx.value(*parameter).number()]);
             transfers.push(Transfer {
                 source: value,
                 target: value,
@@ -778,7 +778,7 @@ pub fn edge_transfers(cx: &Context, ctx: &RegAllocContext, edge: EdgeId) -> Vec<
         }
     }
     for argument in block_arguments(cx, ctx, block) {
-        let operand = cx.edge(edge).operands()[cx.value(argument).number];
+        let operand = cx.edge(edge).operands()[cx.value(argument).number()];
         let operand_value = value_of_operand(cx, operand);
         if is_arbitrary(cx, operand_value) {
             // Any bits will do: the argument keeps what its register holds.
@@ -968,7 +968,7 @@ pub fn reconcile_from(env: &mut Env, edge: EdgeId) {
                 && !exit.register.contains_key(&value)
             {
                 exit.register.insert(value, register);
-                let number = env.cx.value(parameter).number;
+                let number = env.cx.value(parameter).number();
                 let operand = env.cx.edge(edge).operands()[number];
                 let incoming = value_of_operand(env.cx, operand);
                 env.ctx
@@ -994,7 +994,7 @@ pub fn reconcile_from(env: &mut Env, edge: EdgeId) {
 /// `spill_infos` long after it has left the IR.
 pub fn demote_argument(env: &mut Env, block: BlockId, argument: ValueId) {
     stack_object(env, argument);
-    let index = env.cx.value(argument).number;
+    let index = env.cx.value(argument).number();
     let edges: Vec<EdgeId> = env.cx.block(block).incoming().to_vec();
     for edge in edges {
         let operand = env.cx.edge(edge).operands()[index];

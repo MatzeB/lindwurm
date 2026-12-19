@@ -674,7 +674,7 @@ fn restore_flags(
     }
     let anchor = cx.block(block).operations()[index];
     let clone = clone_before(cx, producer, properties, anchor);
-    let clone_result = cx.operation(clone).results()[cx.value(result).number];
+    let clone_result = cx.operation(clone).results()[cx.value(result).number()];
     cleanup.set(producer, result);
     cleanup.set(clone, clone_result);
     for &use_ in uses {
@@ -1324,7 +1324,7 @@ fn add_loop_carried_order(
                 let OperandOwner::Edge(edge) = cx.operand(use_).owner else {
                     continue;
                 };
-                let argument = cx.block(cx.edge(edge).dest).arguments()[cx.operand(use_).number];
+                let argument = cx.block(cx.edge(edge).dest).arguments()[cx.operand(use_).number()];
                 if arguments.contains(&argument) {
                     for reader in readers(cx, argument, index) {
                         if reads_first(cx, reader, definition, before)
@@ -1414,7 +1414,7 @@ fn split_flag_chains(cx: &mut Context, block: BlockId, registers: &Registers) {
                 for (&link, properties) in shared.iter().zip(copies) {
                     let clone = clone_before(cx, link, properties, before);
                     let read = cx.operand(reader).value.expect("the flags");
-                    let flags = cx.operation(clone).results()[cx.value(read).number];
+                    let flags = cx.operation(clone).results()[cx.value(read).number()];
                     cx.set_operand(reader, Some(flags));
                     let next = cx
                         .operation(clone)

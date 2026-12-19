@@ -273,7 +273,7 @@ impl SSAConstruct {
             let mut scanned: HashMap<ValueId, usize> = HashMap::default();
             for &e in context.block(block).incoming() {
                 let value = context
-                    .operand(context.edge(e).operands()[context.value(arg).number])
+                    .operand(context.edge(e).operands()[context.value(arg).number()])
                     .value
                     .unwrap();
                 if value != arg {
@@ -304,7 +304,7 @@ impl SSAConstruct {
                 let pred = context.edge(e).source;
                 let ty = context.value(arg).ty.clone();
                 let value = self.read_inner(context, pred, index, ty);
-                let operand = context.edge(e).operands()[context.value(arg).number];
+                let operand = context.edge(e).operands()[context.value(arg).number()];
                 let uses = self.uses.as_mut().unwrap();
                 if uses.keeps(value) {
                     uses.push(value, operand);
@@ -364,7 +364,7 @@ impl SSAConstruct {
             let ValueProducer::Block(block) = context.value(arg).owner else {
                 unreachable!()
             };
-            let number = context.value(arg).number;
+            let number = context.value(arg).number();
             for &e in context.block(block).incoming() {
                 uses.remove(context.edge(e).operands()[number]);
             }

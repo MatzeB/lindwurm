@@ -1854,7 +1854,7 @@ fn rewrite_forwarded_edges(
                     .iter()
                     .map(|&value| match cx.value(value).owner {
                         ValueProducer::Block(owner) if owner == dest => {
-                            arguments[cx.value(value).number]
+                            arguments[cx.value(value).number()]
                         }
                         _ => value,
                     })
@@ -1876,7 +1876,7 @@ fn rewrite_forwarded_edges(
                 .iter()
                 .map(|&value| match cx.value(value).owner {
                     ValueProducer::Block(owner) if owner == dest => {
-                        value_of_operand(cx, cx.edge(edge).operands()[cx.value(value).number])
+                        value_of_operand(cx, cx.edge(edge).operands()[cx.value(value).number()])
                     }
                     _ => value,
                 })

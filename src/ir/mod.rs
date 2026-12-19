@@ -22,21 +22,51 @@ use std::fmt;
 use std::sync::{Arc, OnceLock};
 pub use verify::{VerifyError, VerifyOptions};
 
+// Store index + 1 so Option<Id> has the same size as Id. Debug and
+// hashing still expose the original zero-based usize index.
 macro_rules! id {
     ($name:ident) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-        pub struct $name(usize);
+        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+        pub struct $name(std::num::NonZeroU32);
+        const _: () = assert!(std::mem::size_of::<Option<$name>>() == 4);
         impl $name {
+            fn new(index: usize) -> Self {
+                let raw = index
+                    .checked_add(1)
+                    .and_then(|n| u32::try_from(n).ok())
+                    .and_then(std::num::NonZeroU32::new)
+                    .expect(concat!(
+                        "MIR ",
+                        stringify!($name),
+                        " exceeds 32-bit arena limit"
+                    ));
+                Self(raw)
+            }
             pub fn index(self) -> usize {
-                self.0
+                (self.0.get() - 1) as usize
+            }
+        }
+        impl fmt::Debug for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.debug_tuple(stringify!($name))
+                    .field(&self.index())
+                    .finish()
+            }
+        }
+        impl std::hash::Hash for $name {
+            fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+                state.write_usize(self.index());
             }
         }
         impl dense::DenseId for $name {
             fn index(self) -> usize {
-                self.0
+                self.index()
             }
         }
     };
+}
+fn position(n: usize) -> u32 {
+    u32::try_from(n).expect("MIR position exceeds 32-bit limit")
 }
 id!(RegionId);
 id!(BlockId);
@@ -331,10 +361,13 @@ pub struct Value<T> {
     pub name: Option<crate::bytes::ByteString>,
     pub numbered: bool,
     pub owner: ValueProducer,
-    pub number: usize,
+    number: u32,
     uses: SmallVec<[OperandId; 2]>,
 }
 impl<T> Value<T> {
+    pub fn number(&self) -> usize {
+        self.number as usize
+    }
     pub fn uses(&self) -> &[OperandId] {
         &self.uses
     }
@@ -342,8 +375,13 @@ impl<T> Value<T> {
 #[derive(Debug)]
 pub struct Operand {
     pub owner: OperandOwner,
-    pub number: usize,
+    number: u32,
     pub value: Option<ValueId>,
+}
+impl Operand {
+    pub fn number(&self) -> usize {
+        self.number as usize
+    }
 }
 /// Fixed-layout instruction. Its opcode id selects a registry entry holding its
 /// identity and traits; its owned property box may contain a different concrete type for
@@ -444,10 +482,10 @@ pub struct Context<T, B = ()> {
     operations: Vec<Option<Operation>>,
     /// Where each operation was last seen in its block's list: a hint, checked before use, so
     /// that finding an operation's position costs what it moved since, not the block's length.
-    positions: Vec<std::cell::Cell<usize>>,
+    positions: Vec<std::cell::Cell<u32>>,
     /// Per block, the position last found in it: passes walk a block forwards, so the next
     /// operation asked for is usually just after it.
-    cursors: Vec<std::cell::Cell<usize>>,
+    cursors: Vec<std::cell::Cell<u32>>,
     values: Vec<Value<T>>,
     operands: Vec<Option<Operand>>,
     edges: Vec<Option<BlockEdge>>,
@@ -511,7 +549,7 @@ impl<T, B> Context<T, B> {
         if let Some(op) = container {
             let _ = self.operation(op);
         }
-        let id = RegionId(self.regions.len());
+        let id = RegionId::new(self.regions.len());
         self.regions.push(Region {
             blocks: Vec::new(),
             container,
@@ -519,32 +557,34 @@ impl<T, B> Context<T, B> {
         id
     }
     pub fn region(&self, id: RegionId) -> &Region {
-        &self.regions[id.0]
+        &self.regions[id.index()]
     }
     pub fn block(&self, id: BlockId) -> &Block<B> {
-        &self.block_data[id.0]
+        &self.block_data[id.index()]
     }
     /// Whether the operation has not been deleted.
     pub fn operation_exists(&self, id: OperationId) -> bool {
-        self.operations[id.0].is_some()
+        self.operations[id.index()].is_some()
     }
     pub fn operation(&self, id: OperationId) -> &Operation {
-        self.operations[id.0].as_ref().expect("deleted operation")
+        self.operations[id.index()]
+            .as_ref()
+            .expect("deleted operation")
     }
     pub fn value(&self, id: ValueId) -> &Value<T> {
-        &self.values[id.0]
+        &self.values[id.index()]
     }
     pub fn operand(&self, id: OperandId) -> &Operand {
-        self.operands[id.0].as_ref().expect("deleted operand")
+        self.operands[id.index()].as_ref().expect("deleted operand")
     }
     pub fn edge(&self, id: EdgeId) -> &BlockEdge {
-        self.edges[id.0].as_ref().expect("deleted edge")
+        self.edges[id.index()].as_ref().expect("deleted edge")
     }
     pub fn block_properties_mut(&mut self, id: BlockId) -> &mut B {
-        &mut self.block_data[id.0].properties
+        &mut self.block_data[id.index()].properties
     }
     pub fn properties_mut<P: Any>(&mut self, id: OperationId) -> Option<&mut P> {
-        self.operations[id.0]
+        self.operations[id.index()]
             .as_mut()
             .unwrap()
             .properties
@@ -552,7 +592,7 @@ impl<T, B> Context<T, B> {
     }
     pub fn set_operation_name(&mut self, id: OperationId, name: impl IntoOp) {
         let name = name.into_op(self);
-        self.operations[id.0].as_mut().unwrap().name = name;
+        self.operations[id.index()].as_mut().unwrap().name = name;
     }
     /// Register an opcode, or find it if its (namespace, name) is known. Dialects register
     /// theirs in a fixed order to give them stable ids.
@@ -607,11 +647,11 @@ impl<T, B> Context<T, B> {
     }
     /// The opcode of an operation that has not been invalidated.
     pub fn try_opcode(&self, op: OperationId) -> Option<OpId> {
-        self.operations[op.0].as_ref().map(|o| o.name)
+        self.operations[op.index()].as_ref().map(|o| o.name)
     }
     /// Whether the operation has not been invalidated.
     pub fn is_live(&self, op: OperationId) -> bool {
-        self.operations[op.0].is_some()
+        self.operations[op.index()].is_some()
     }
     /// Move the operations of `from` for which `moved` holds to the end of `to`, keeping their
     /// order, in one pass over the block.
@@ -623,20 +663,20 @@ impl<T, B> Context<T, B> {
     ) {
         assert_eq!(self.block(from).parent, self.block(to).parent);
         let (taken, kept): (Vec<_>, Vec<_>) =
-            std::mem::take(&mut self.block_data[from.0].operations)
+            std::mem::take(&mut self.block_data[from.index()].operations)
                 .into_iter()
                 .partition(|&op| moved(op));
-        self.block_data[from.0].operations = kept;
+        self.block_data[from.index()].operations = kept;
         for &op in &taken {
-            self.operations[op.0].as_mut().unwrap().block = Some(to);
+            self.operations[op.index()].as_mut().unwrap().block = Some(to);
         }
-        self.block_data[to.0].operations.extend(taken);
+        self.block_data[to.index()].operations.extend(taken);
     }
     /// Put `block` of a region directly after `after`.
     pub fn move_block_after(&mut self, block: BlockId, after: BlockId) {
         let region = self.block(after).parent;
         assert_eq!(self.block(block).parent, region);
-        let blocks = &mut self.regions[region.0].blocks;
+        let blocks = &mut self.regions[region.index()].blocks;
         blocks.retain(|&b| b != block);
         let position = blocks
             .iter()
@@ -648,7 +688,7 @@ impl<T, B> Context<T, B> {
     pub fn move_block_before(&mut self, block: BlockId, before: BlockId) {
         let region = self.block(before).parent;
         assert_eq!(self.block(block).parent, region);
-        let blocks = &mut self.regions[region.0].blocks;
+        let blocks = &mut self.regions[region.index()].blocks;
         blocks.retain(|&b| b != block);
         let position = blocks
             .iter()
@@ -667,11 +707,11 @@ impl<T, B> Context<T, B> {
         self.op_has_trait(self.opcode(op), t)
     }
     pub fn set_properties<P: Any>(&mut self, id: OperationId, properties: P) {
-        self.operations[id.0].as_mut().unwrap().properties = Box::new(properties);
+        self.operations[id.index()].as_mut().unwrap().properties = Box::new(properties);
     }
     pub fn set_value_name(&mut self, id: ValueId, name: impl Into<crate::bytes::ByteString>) {
-        self.values[id.0].name = Some(name.into());
-        self.values[id.0].numbered = false;
+        self.values[id.index()].name = Some(name.into());
+        self.values[id.index()].numbered = false;
     }
     pub fn set_numbered_value_name(
         &mut self,
@@ -680,14 +720,14 @@ impl<T, B> Context<T, B> {
     ) {
         let name = name.into();
         assert!(!name.is_empty() && name.iter().all(u8::is_ascii_digit));
-        self.values[id.0].name = Some(name);
-        self.values[id.0].numbered = true;
+        self.values[id.index()].name = Some(name);
+        self.values[id.index()].numbered = true;
     }
     pub fn set_value_type(&mut self, id: ValueId, ty: T) {
-        self.values[id.0].ty = ty;
+        self.values[id.index()].ty = ty;
     }
     pub fn set_block_label(&mut self, id: BlockId, label: impl Into<crate::bytes::ByteString>) {
-        self.block_data[id.0].label = label.into();
+        self.block_data[id.index()].label = label.into();
     }
     pub fn add_block(
         &mut self,
@@ -696,7 +736,7 @@ impl<T, B> Context<T, B> {
         properties: B,
     ) -> BlockId {
         let _ = self.region(region);
-        let id = BlockId(self.block_data.len());
+        let id = BlockId::new(self.block_data.len());
         self.cursors.push(std::cell::Cell::new(0));
         self.block_data.push(Block {
             label: label.into(),
@@ -707,7 +747,7 @@ impl<T, B> Context<T, B> {
             ins: SmallVec::new(),
             outs: SmallVec::new(),
         });
-        self.regions[region.0].blocks.push(id);
+        self.regions[region.index()].blocks.push(id);
         id
     }
     /// Reorder blocks; the list must contain every block exactly once.
@@ -715,28 +755,28 @@ impl<T, B> Context<T, B> {
     pub fn reorder_operations(&mut self, block: BlockId, order: Vec<OperationId>) {
         assert_eq!(
             order.len(),
-            self.block_data[block.0].operations.len(),
+            self.block_data[block.index()].operations.len(),
             "the same operations"
         );
-        self.block_data[block.0].operations = order;
+        self.block_data[block.index()].operations = order;
     }
     /// Order the incoming edges of each of `blocks` by their sources, in the order of `blocks`, and
     /// by their place there. All their edges must come from `blocks`.
     pub fn sort_incoming_edges(&mut self, blocks: &[BlockId]) {
         for &block in blocks {
-            self.block_data[block.0].ins.clear();
+            self.block_data[block.index()].ins.clear();
         }
         for &block in blocks {
-            for index in 0..self.block_data[block.0].outs.len() {
-                let edge = self.block_data[block.0].outs[index];
+            for index in 0..self.block_data[block.index()].outs.len() {
+                let edge = self.block_data[block.index()].outs[index];
                 let dest = self.edge(edge).dest;
-                self.block_data[dest.0].ins.push(edge);
+                self.block_data[dest.index()].ins.push(edge);
             }
         }
     }
     /// Put `block`, the last block of `region`, in front of the block before it.
     pub fn move_last_block_back(&mut self, region: RegionId, block: BlockId) {
-        let blocks = &mut self.regions[region.0].blocks;
+        let blocks = &mut self.regions[region.index()].blocks;
         let last = blocks.len() - 1;
         assert_eq!(blocks[last], block, "the last block");
         blocks.swap(last - 1, last);
@@ -747,16 +787,16 @@ impl<T, B> Context<T, B> {
         assert_eq!(set.len(), blocks.len());
         assert_eq!(order.len(), blocks.len());
         assert_eq!(set, blocks.iter().copied().collect());
-        self.regions[region.0].blocks = order;
+        self.regions[region.index()].blocks = order;
     }
     fn add_value(&mut self, owner: ValueProducer, number: usize, ty: T) -> ValueId {
-        let id = ValueId(self.values.len());
+        let id = ValueId::new(self.values.len());
         self.values.push(Value {
             ty,
             name: None,
             numbered: false,
             owner,
-            number,
+            number: position(number),
             uses: SmallVec::new(),
         });
         id
@@ -767,7 +807,7 @@ impl<T, B> Context<T, B> {
             self.block(block).arguments.len(),
             ty,
         );
-        self.block_data[block.0].arguments.push(id);
+        self.block_data[block.index()].arguments.push(id);
         id
     }
     pub fn add_operation<P: Any>(
@@ -777,7 +817,7 @@ impl<T, B> Context<T, B> {
         properties: P,
     ) -> OperationId {
         let name = name.into_op(self);
-        let id = OperationId(self.operations.len());
+        let id = OperationId::new(self.operations.len());
         self.operations.push(Some(Operation {
             name,
             properties: Box::new(properties),
@@ -785,10 +825,10 @@ impl<T, B> Context<T, B> {
             operands: SmallVec::new(),
             results: SmallVec::new(),
         }));
-        self.positions.push(std::cell::Cell::new(
-            self.block_data[block.0].operations.len(),
-        ));
-        self.block_data[block.0].operations.push(id);
+        self.positions.push(std::cell::Cell::new(position(
+            self.block_data[block.index()].operations.len(),
+        )));
+        self.block_data[block.index()].operations.push(id);
         id
     }
     /// The position of the placed operation `op` in its block's list. The position it had when
@@ -796,12 +836,12 @@ impl<T, B> Context<T, B> {
     /// shift it by little.
     pub fn operation_index(&self, op: OperationId) -> usize {
         let block = self.operation(op).block.expect("a placed operation");
-        let operations = &self.block_data[block.0].operations;
+        let operations = &self.block_data[block.index()].operations;
         let at = |i: usize| operations.get(i) == Some(&op);
         // Near the operation's own hint, then near the block's cursor, then the whole block.
         // The hints may lie beyond the end of a block that has shrunk since.
-        let own = self.positions[op.0].get();
-        let cursor = self.cursors[block.0].get();
+        let own = self.positions[op.index()].get() as usize;
+        let cursor = self.cursors[block.index()].get() as usize;
         let near = |hint: usize| {
             (0..=4)
                 .flat_map(move |distance| [hint + distance, hint.wrapping_sub(distance)])
@@ -811,8 +851,8 @@ impl<T, B> Context<T, B> {
             .or_else(|| near(cursor))
             .or_else(|| operations.iter().position(|&o| o == op))
             .expect("the operation is in its block");
-        self.positions[op.0].set(index);
-        self.cursors[block.0].set(index);
+        self.positions[op.index()].set(position(index));
+        self.cursors[block.index()].set(position(index));
         index
     }
     pub fn add_result(&mut self, op: OperationId, ty: T) -> ValueId {
@@ -821,7 +861,11 @@ impl<T, B> Context<T, B> {
             self.operation(op).results.len(),
             ty,
         );
-        self.operations[op.0].as_mut().unwrap().results.push(id);
+        self.operations[op.index()]
+            .as_mut()
+            .unwrap()
+            .results
+            .push(id);
         id
     }
     /// Python's `operation.results.pop()`: drops the last result, which nothing may use.
@@ -831,7 +875,7 @@ impl<T, B> Context<T, B> {
             self.value(id).uses.is_empty(),
             "a popped result is still used"
         );
-        self.operations[op.0].as_mut().unwrap().results.pop();
+        self.operations[op.index()].as_mut().unwrap().results.pop();
         id
     }
     fn operand_list(&self, owner: OperandOwner) -> &[OperandId] {
@@ -842,8 +886,10 @@ impl<T, B> Context<T, B> {
     }
     fn operand_list_mut(&mut self, owner: OperandOwner) -> &mut OperandList {
         match owner {
-            OperandOwner::Operation(o) => &mut self.operations[o.0].as_mut().unwrap().operands,
-            OperandOwner::Edge(e) => &mut self.edges[e.0].as_mut().unwrap().operands,
+            OperandOwner::Operation(o) => {
+                &mut self.operations[o.index()].as_mut().unwrap().operands
+            }
+            OperandOwner::Edge(e) => &mut self.edges[e.index()].as_mut().unwrap().operands,
         }
     }
     pub fn add_operand(&mut self, owner: OperandOwner, value: Option<ValueId>) -> OperandId {
@@ -859,16 +905,16 @@ impl<T, B> Context<T, B> {
         if let Some(v) = value {
             let _ = self.value(v);
         }
-        let id = OperandId(self.operands.len());
+        let id = OperandId::new(self.operands.len());
         self.operands.push(Some(Operand {
             owner,
-            number: index,
+            number: position(index),
             value,
         }));
         self.operand_list_mut(owner).insert(index, id);
         self.renumber_operands(owner, index + 1);
         if let Some(v) = value {
-            self.values[v.0].uses.push(id);
+            self.values[v.index()].uses.push(id);
         }
         id
     }
@@ -876,7 +922,7 @@ impl<T, B> Context<T, B> {
     fn renumber_operands(&mut self, owner: OperandOwner, start: usize) {
         for i in start..self.operand_list(owner).len() {
             let id = self.operand_list(owner)[i];
-            self.operands[id.0].as_mut().unwrap().number = i;
+            self.operands[id.index()].as_mut().unwrap().number = position(i);
         }
     }
     pub fn set_operand(&mut self, id: OperandId, value: Option<ValueId>) {
@@ -886,7 +932,7 @@ impl<T, B> Context<T, B> {
         if let Some(old) = self.operand(id).value {
             // Each operand occurs once. Clears tend to consume earlier uses,
             // replacements later ones. Keep all surviving uses in order.
-            let uses = &mut self.values[old.0].uses;
+            let uses = &mut self.values[old.index()].uses;
             let index = if value.is_none() {
                 uses.iter().position(|&u| u == id)
             } else {
@@ -894,18 +940,18 @@ impl<T, B> Context<T, B> {
             };
             uses.remove(index.expect("operand in the old value's use list"));
         }
-        self.operands[id.0].as_mut().unwrap().value = value;
+        self.operands[id.index()].as_mut().unwrap().value = value;
         if let Some(v) = value {
-            self.values[v.0].uses.push(id);
+            self.values[v.index()].uses.push(id);
         }
     }
     /// Make `uses` the use list of `value`, and `value` what each of them reads: for a pass that
     /// kept the lists aside (`deferred_uses`).
     pub(crate) fn set_use_list(&mut self, value: ValueId, uses: Vec<OperandId>) {
         for &id in &uses {
-            self.operands[id.0].as_mut().unwrap().value = Some(value);
+            self.operands[id.index()].as_mut().unwrap().value = Some(value);
         }
-        self.values[value.0].uses = uses.into();
+        self.values[value.index()].uses = uses.into();
     }
     pub fn replace_uses_with(&mut self, old: ValueId, new: Option<ValueId>) {
         if new == Some(old) {
@@ -914,12 +960,12 @@ impl<T, B> Context<T, B> {
         if let Some(v) = new {
             let _ = self.value(v);
         }
-        let uses = std::mem::take(&mut self.values[old.0].uses);
+        let uses = std::mem::take(&mut self.values[old.index()].uses);
         for &id in &uses {
-            self.operands[id.0].as_mut().unwrap().value = new;
+            self.operands[id.index()].as_mut().unwrap().value = new;
         }
         if let Some(v) = new {
-            self.values[v.0].uses.extend(uses);
+            self.values[v.index()].uses.extend(uses);
         }
     }
     /// Returns old-index -> new-index mapping for dialect side tables.
@@ -953,7 +999,7 @@ impl<T, B> Context<T, B> {
             .collect();
         for id in removed {
             self.set_operand(id, None);
-            self.operands[id.0] = None;
+            self.operands[id.index()] = None;
         }
         self.renumber_operands(owner, start);
     }
@@ -962,21 +1008,21 @@ impl<T, B> Context<T, B> {
         let ValueProducer::Block(b) = self.value(arg).owner else {
             panic!("expected block argument")
         };
-        let index = self.value(arg).number;
+        let index = self.value(arg).number();
         assert_eq!(self.block(b).arguments[index], arg);
         for e in self.block(b).ins.clone() {
             self.drop_operands(OperandOwner::Edge(e), index, 1);
         }
-        self.block_data[b.0].arguments.remove(index);
-        for (i, v) in self.block_data[b.0].arguments.iter().enumerate() {
-            self.values[v.0].number = i;
+        self.block_data[b.index()].arguments.remove(index);
+        for (i, v) in self.block_data[b.index()].arguments.iter().enumerate() {
+            self.values[v.index()].number = position(i);
         }
     }
     /// Take an empty block with no edges out of its region; nothing may use its arguments.
     pub fn remove_block(&mut self, block: BlockId) {
         self.check_removable(block);
         let region = self.block(block).parent;
-        self.regions[region.0].blocks.retain(|&b| b != block);
+        self.regions[region.index()].blocks.retain(|&b| b != block);
     }
 
     /// [`Self::remove_block`] of several blocks of `region`, with one pass over its blocks.
@@ -985,7 +1031,7 @@ impl<T, B> Context<T, B> {
             self.check_removable(block);
             assert_eq!(self.block(block).parent, region, "a block of the region");
         }
-        self.regions[region.0]
+        self.regions[region.index()]
             .blocks
             .retain(|b| !blocks.contains(b));
     }
@@ -1010,7 +1056,7 @@ impl<T, B> Context<T, B> {
         let mut current = self.block(block).outs.clone();
         current.sort_by_key(|e| e.0);
         assert_eq!(sorted[..], current[..], "the same edges in another order");
-        self.block_data[block.0].outs = order.into();
+        self.block_data[block.index()].outs = order.into();
     }
     pub fn add_successor(&mut self, source: BlockId, dest: BlockId, values: &[ValueId]) -> EdgeId {
         self.insert_successor(source, self.block(source).outs.len(), dest, values)
@@ -1031,14 +1077,14 @@ impl<T, B> Context<T, B> {
         for &v in values {
             let _ = self.value(v);
         }
-        let id = EdgeId(self.edges.len());
+        let id = EdgeId::new(self.edges.len());
         self.edges.push(Some(BlockEdge {
             source,
             dest,
             operands: SmallVec::new(),
         }));
-        self.block_data[source.0].outs.insert(index, id);
-        self.block_data[dest.0].ins.push(id);
+        self.block_data[source.index()].outs.insert(index, id);
+        self.block_data[dest.index()].ins.push(id);
         for &v in values {
             self.add_operand(OperandOwner::Edge(id), Some(v));
         }
@@ -1054,9 +1100,9 @@ impl<T, B> Context<T, B> {
         if old == source {
             return;
         }
-        self.block_data[old.0].outs.retain(|id| *id != e);
-        self.block_data[source.0].outs.push(e);
-        self.edges[e.0].as_mut().unwrap().source = source;
+        self.block_data[old.index()].outs.retain(|id| *id != e);
+        self.block_data[source.index()].outs.push(e);
+        self.edges[e.index()].as_mut().unwrap().source = source;
     }
     pub fn set_edge_destination(&mut self, e: EdgeId, dest: BlockId, values: Option<&[ValueId]>) {
         assert_eq!(
@@ -1071,9 +1117,9 @@ impl<T, B> Context<T, B> {
         }
         let old = self.edge(e).dest;
         if old != dest {
-            self.block_data[old.0].ins.retain(|id| *id != e);
-            self.block_data[dest.0].ins.push(e);
-            self.edges[e.0].as_mut().unwrap().dest = dest;
+            self.block_data[old.index()].ins.retain(|id| *id != e);
+            self.block_data[dest.index()].ins.push(e);
+            self.edges[e.index()].as_mut().unwrap().dest = dest;
         }
         if let Some(values) = values {
             self.drop_operands(OperandOwner::Edge(e), 0, self.edge(e).operands.len());
@@ -1084,10 +1130,10 @@ impl<T, B> Context<T, B> {
     }
     pub fn remove_edge(&mut self, e: EdgeId) {
         let (s, d) = (self.edge(e).source, self.edge(e).dest);
-        self.block_data[s.0].outs.retain(|id| *id != e);
-        self.block_data[d.0].ins.retain(|id| *id != e);
+        self.block_data[s.index()].outs.retain(|id| *id != e);
+        self.block_data[d.index()].ins.retain(|id| *id != e);
         self.drop_operands(OperandOwner::Edge(e), 0, self.edge(e).operands.len());
-        self.edges[e.0] = None;
+        self.edges[e.index()] = None;
     }
     pub fn move_operation(&mut self, op: OperationId, block: BlockId, index: usize) {
         let _ = self.block(block);
@@ -1101,26 +1147,30 @@ impl<T, B> Context<T, B> {
             let remaining = self.block(block).operations.len() - usize::from(b == block);
             assert!(index <= remaining);
             let old_index = self.operation_index(op);
-            self.block_data[b.0].operations.remove(old_index);
+            self.block_data[b.index()].operations.remove(old_index);
         }
-        self.block_data[block.0].operations.insert(index, op);
-        self.positions[op.0].set(index);
-        self.operations[op.0].as_mut().unwrap().block = Some(block);
+        self.block_data[block.index()].operations.insert(index, op);
+        self.positions[op.index()].set(position(index));
+        self.operations[op.index()].as_mut().unwrap().block = Some(block);
     }
     /// Make the result `value` of one operation the next result of `op` instead.
     pub fn transfer_result(&mut self, value: ValueId, op: OperationId) {
         let ValueProducer::Operation(old) = self.value(value).owner else {
             panic!("a result")
         };
-        self.operations[old.0]
+        self.operations[old.index()]
             .as_mut()
             .unwrap()
             .results
             .retain(|r| *r != value);
         let number = self.operation(op).results.len();
-        self.operations[op.0].as_mut().unwrap().results.push(value);
-        self.values[value.0].owner = ValueProducer::Operation(op);
-        self.values[value.0].number = number;
+        self.operations[op.index()]
+            .as_mut()
+            .unwrap()
+            .results
+            .push(value);
+        self.values[value.index()].owner = ValueProducer::Operation(op);
+        self.values[value.index()].number = position(number);
     }
     pub fn invalidate_operation(&mut self, op: OperationId) {
         assert!(
@@ -1136,19 +1186,21 @@ impl<T, B> Context<T, B> {
         );
         if let Some(b) = self.operation(op).block {
             let index = self.operation_index(op);
-            self.block_data[b.0].operations.remove(index);
+            self.block_data[b.index()].operations.remove(index);
         }
         self.drop_operands(
             OperandOwner::Operation(op),
             0,
             self.operation(op).operands.len(),
         );
-        self.operations[op.0] = None;
+        self.operations[op.index()] = None;
     }
     pub fn value_block(&self, v: ValueId) -> Option<BlockId> {
         match self.value(v).owner {
             ValueProducer::Block(b) => Some(b),
-            ValueProducer::Operation(o) => self.operations[o.0].as_ref().and_then(|op| op.block),
+            ValueProducer::Operation(o) => {
+                self.operations[o.index()].as_ref().and_then(|op| op.block)
+            }
         }
     }
     pub fn successors(&self, b: BlockId) -> Vec<BlockId> {
@@ -1195,14 +1247,14 @@ impl<T, B> Context<T, B> {
         let source = self.edge(e).source;
         let region = self.block(source).parent;
         let b = self.split_edge_unplaced(e, label, properties);
-        self.regions[region.0].blocks.pop();
+        self.regions[region.index()].blocks.pop();
         let pos = self
             .region(region)
             .blocks
             .iter()
             .position(|&id| id == source)
             .unwrap();
-        self.regions[region.0].blocks.insert(pos + 1, b);
+        self.regions[region.index()].blocks.insert(pos + 1, b);
         b
     }
 
@@ -1240,7 +1292,7 @@ impl<T, B> Context<T, B> {
         for &(source, block) in splits {
             after.entry(source).or_default().push(block);
         }
-        let blocks = &mut self.regions[region.0].blocks;
+        let blocks = &mut self.regions[region.index()].blocks;
         let kept = blocks.len() - splits.len();
         debug_assert!(
             blocks[kept..]
@@ -1319,5 +1371,36 @@ mod static_traits_tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod compact_id_tests {
+    use super::*;
+    use std::hash::{BuildHasher, RandomState};
+
+    #[test]
+    fn handles_expose_the_original_index() {
+        let state = RandomState::new();
+        for i in [0, 1, u32::MAX as usize - 1] {
+            let id = ValueId::new(i);
+            assert_eq!(id.index(), i);
+            assert_eq!(format!("{id:?}"), format!("ValueId({i})"));
+            assert_eq!(state.hash_one(id), state.hash_one(i));
+        }
+        assert_eq!(position(u32::MAX as usize), u32::MAX);
+    }
+
+    #[test]
+    #[should_panic(expected = "MIR ValueId exceeds 32-bit arena limit")]
+    fn handle_overflow() {
+        ValueId::new(u32::MAX as usize);
+    }
+
+    #[test]
+    #[cfg(target_pointer_width = "64")]
+    #[should_panic(expected = "MIR position exceeds 32-bit limit")]
+    fn position_overflow() {
+        position(1usize << 32);
     }
 }

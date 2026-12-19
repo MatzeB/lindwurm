@@ -836,7 +836,7 @@ pub fn declare_argument_extensions(
                 let operand = context.operand(use_);
                 if let crate::ir::OperandOwner::Edge(edge) = operand.owner {
                     let dest = context.edge(edge).dest;
-                    if let Some(&target) = context.block(dest).arguments().get(operand.number)
+                    if let Some(&target) = context.block(dest).arguments().get(operand.number())
                         && solved.contains_key(&target)
                     {
                         pending.push(target);

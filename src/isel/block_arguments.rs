@@ -64,8 +64,8 @@ fn offset(
     bits: u32,
 ) -> Option<BigInt> {
     let (first_number, second_number) = (
-        cx.context.value(first).number,
-        cx.context.value(second).number,
+        cx.context.value(first).number(),
+        cx.context.value(second).number(),
     );
     let mut result: Option<BigInt> = None;
     for &edge in cx.context.block(block).incoming() {
@@ -138,7 +138,7 @@ pub fn merge_offset_arguments(cx: Cx<'_, '_>) -> bool {
                     &[first, number],
                     crate::mir::generic::BinOp::new(),
                 );
-                let argument_number = cx.context.value(argument).number;
+                let argument_number = cx.context.value(argument).number();
                 let updates: Vec<ValueId> = cx
                     .context
                     .block(block)
@@ -182,8 +182,8 @@ fn covers(
     replaced: ValueId,
 ) -> bool {
     let (kept_number, replaced_number) = (
-        cx.context.value(kept).number,
-        cx.context.value(replaced).number,
+        cx.context.value(kept).number(),
+        cx.context.value(replaced).number(),
     );
     cx.context.block(block).incoming().iter().all(|&edge| {
         let value = edge_value(cx, edge, replaced_number);
@@ -304,7 +304,7 @@ fn invariant_argument(
         {
             continue;
         }
-        let number = cx.context.value(argument).number;
+        let number = cx.context.value(argument).number();
         let mut incoming: Vec<ValueId> = Vec::new();
         for &edge in cx.context.block(block).incoming() {
             let value = edge_value(cx, edge, number);
@@ -349,7 +349,7 @@ fn available(
         for &value in &operands {
             let mut value = value;
             if cx.context.value(value).owner == ValueProducer::Block(block) {
-                value = edge_value(cx, edge, cx.context.value(value).number);
+                value = edge_value(cx, edge, cx.context.value(value).number());
             }
             if terminator
                 .is_some_and(|t| cx.context.value(value).owner == ValueProducer::Operation(t))
@@ -396,14 +396,14 @@ fn duplicate_over_invariant_phi(cx: Cx<'_, '_>, operation: OperationId) -> bool 
         .collect();
     let result = cx.result(operation);
     let result_type = cx.value_type(result);
-    let argument_number = cx.context.value(argument).number;
+    let argument_number = cx.context.value(argument).number();
     for edge in cx.context.block(block).incoming().to_vec() {
         let source = cx.context.edge(edge).source;
         let operands: Vec<ValueId> = inputs
             .iter()
             .map(|&value| {
                 if cx.context.value(value).owner == ValueProducer::Block(block) {
-                    edge_value(cx, edge, cx.context.value(value).number)
+                    edge_value(cx, edge, cx.context.value(value).number())
                 } else {
                     value
                 }
@@ -542,7 +542,7 @@ fn vector_recurrence(
     argument: ValueId,
     block: BlockId,
 ) -> Option<Vec<(Option<Vec<BigInt>>, ValueId)>> {
-    let number = cx.context.value(argument).number;
+    let number = cx.context.value(argument).number();
     let mut incoming = Vec::new();
     for &edge in cx.context.block(block).incoming() {
         let value = edge_value(cx, edge, number);

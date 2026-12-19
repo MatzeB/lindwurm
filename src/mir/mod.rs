@@ -448,15 +448,15 @@ pub type Context = ir::Context<Type, BlockProperties>;
 // (doc/mir_layout.md).
 #[cfg(not(debug_assertions))]
 const _: () = {
-    assert!(std::mem::size_of::<ir::Operation>() == 96);
-    assert!(std::mem::size_of::<ir::Value<Type>>() == 128);
-    assert!(std::mem::size_of::<ir::Operand>() == 40);
+    assert!(std::mem::size_of::<ir::Operation>() == 72);
+    assert!(std::mem::size_of::<ir::Value<Type>>() == 112);
+    assert!(std::mem::size_of::<ir::Operand>() == 16);
     assert!(std::mem::size_of::<ir::Block<BlockProperties>>() == 288);
-    assert!(std::mem::size_of::<ir::BlockEdge>() == 48);
-    // The tables hold erased rows as `None`: in a niche, except for edges.
-    assert!(std::mem::size_of::<Option<ir::Operation>>() == 96);
-    assert!(std::mem::size_of::<Option<ir::Operand>>() == 40);
-    assert!(std::mem::size_of::<Option<ir::BlockEdge>>() == 56);
+    assert!(std::mem::size_of::<ir::BlockEdge>() == 32);
+    // The tables hold erased rows as `None`: in a niche.
+    assert!(std::mem::size_of::<Option<ir::Operation>>() == 72);
+    assert!(std::mem::size_of::<Option<ir::Operand>>() == 16);
+    assert!(std::mem::size_of::<Option<ir::BlockEdge>>() == 32);
     assert!(std::mem::size_of::<Type>() == 48);
     assert!(std::mem::size_of::<OperandConstraints>() == 24);
     assert!(std::mem::size_of::<OperationProperties>() == 128);

@@ -111,7 +111,7 @@ fn profitable(
             && context.block(owner).incoming().iter().any(|&edge| {
                 matchers::operand_value(
                     context,
-                    context.edge(edge).operands()[context.value(other).number],
+                    context.edge(edge).operands()[context.value(other).number()],
                 ) == result
             })
             && arithmetic

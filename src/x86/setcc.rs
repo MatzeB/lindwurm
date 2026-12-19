@@ -52,11 +52,11 @@ fn fixed_use(cx: &Context, use_: crate::ir::OperandId) -> bool {
     let operand = cx.operand(use_);
     match operand.owner {
         OperandOwner::Operation(owner) => matches!(
-            constraint_of(cx, owner, operand.number),
+            constraint_of(cx, owner, operand.number()),
             Some(Type::Register(_))
         ),
         OperandOwner::Edge(edge) => {
-            let argument = cx.block(cx.edge(edge).dest).arguments()[operand.number];
+            let argument = cx.block(cx.edge(edge).dest).arguments()[operand.number()];
             matches!(cx.value(argument).ty, Type::Register(_))
         }
     }
@@ -184,10 +184,10 @@ fn rename_candidates(cx: &Context, value: ValueId, mut candidates: Vec<Register>
             // retain a real move and cancel the saving.
             return Vec::new();
         }
-        match operand_constraints(cx, user)[operand.number].clone() {
+        match operand_constraints(cx, user)[operand.number()].clone() {
             Some(Type::Register(fixed)) => candidates.retain(|&r| r == fixed.register),
             Some(Type::Class(class)) => {
-                if operand_is_tied(cx, user, operand.number) {
+                if operand_is_tied(cx, user, operand.number()) {
                     return Vec::new();
                 }
                 candidates.retain(|&r| class.class.contains(r));

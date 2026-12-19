@@ -698,7 +698,7 @@ pub fn desire(
                     continue;
                 };
                 let dest = cx.edge(edge).dest;
-                let target = cx.block(dest).arguments()[cx.operand(use_).number];
+                let target = cx.block(dest).arguments()[cx.operand(use_).number()];
                 let target_register = match ctx.entry_states.get(&dest) {
                     Some(boundary) => boundary.register.get(&target).copied(),
                     None => ctx.join_preferences.get(&target).copied(),
@@ -1114,7 +1114,7 @@ pub fn tied_chain_avoid_units(
                 break;
             }
             if last.is_none_or(|(last_owner, _)| positions[&owner] > positions[&last_owner]) {
-                last = Some((owner, operand.number));
+                last = Some((owner, operand.number()));
             }
         }
         let Some((operation, number)) = last else {
@@ -1131,7 +1131,7 @@ pub fn tied_chain_avoid_units(
         };
         if cx.value(current).uses().iter().any(|&use_| {
             let operand = cx.operand(use_);
-            operand.owner == OperandOwner::Operation(operation) && operand.number != number
+            operand.owner == OperandOwner::Operation(operation) && operand.number() != number
         }) {
             break;
         }
@@ -1229,12 +1229,17 @@ pub fn argument_units(cx: &Context, ctx: &RegAllocContext, result: ValueId) -> R
         let dest = cx.edge(edge).dest;
         let Some(boundary) = ctx.entry_states.get(&dest) else {
             if joins && cx.block(dest).incoming().len() > 1 {
-                units.insert(&join_argument_units(cx, ctx, dest, cx.operand(use_).number));
+                units.insert(&join_argument_units(
+                    cx,
+                    ctx,
+                    dest,
+                    cx.operand(use_).number(),
+                ));
             }
             continue;
         };
         for (number, &argument) in cx.block(dest).arguments().iter().enumerate() {
-            if number == cx.operand(use_).number {
+            if number == cx.operand(use_).number() {
                 continue;
             }
             if let Some(register) = boundary.register.get(&argument) {
@@ -1456,7 +1461,7 @@ pub fn read_copy_whole(
     operand: OperandId,
     copy: ValueId,
 ) {
-    let number = cx.operand(operand).number;
+    let number = cx.operand(operand).number();
     let Some(Type::Class(mut constraint)) =
         super::support::operand_constraints(cx, operation)[number].clone()
     else {
@@ -1758,7 +1763,7 @@ pub fn reads_in_place(
         if !members.contains(&block_of(cx, owner)) {
             continue;
         }
-        let number = cx.operand(use_).number;
+        let number = cx.operand(use_).number();
         if let Some(Type::Class(_)) = operand_constraint_of(cx, owner, number)
             && (tied_result_of(cx, owner, number).is_none() || cheaper)
         {

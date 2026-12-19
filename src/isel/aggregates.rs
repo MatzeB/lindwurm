@@ -527,8 +527,8 @@ impl Splitter<'_, '_> {
                     .context
                     .add_operand(OperandOwner::Edge(edge), Some(made));
                 assert_eq!(
-                    self.cx.context.operand(operand).number,
-                    self.cx.context.value(part).number
+                    self.cx.context.operand(operand).number(),
+                    self.cx.context.value(part).number()
                 );
             }
         }
@@ -537,7 +537,7 @@ impl Splitter<'_, '_> {
     }
 
     fn passed(&self, edge: crate::ir::EdgeId, argument: ValueId) -> ValueId {
-        let number = self.cx.context.value(argument).number;
+        let number = self.cx.context.value(argument).number();
         let operand = self.cx.context.edge(edge).operands()[number];
         matchers::operand_value(self.cx.context, operand)
     }
