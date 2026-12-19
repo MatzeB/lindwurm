@@ -673,7 +673,8 @@ impl Transfer<'_> {
     }
 
     fn name_value(&mut self, value: MirValue, source: LlvmValueId) -> Result<(), Error> {
-        if let Some(name) = self.llvm.name(source)?
+        if !self.llvm.discard_value_names
+            && let Some(name) = self.llvm.name(source)?
             && !name.is_empty()
         {
             let name = unique_name(&mut self.value_names, name);
@@ -1047,6 +1048,7 @@ pub fn llvm2mir(
     let name = ByteString::from(llvm.name(function.value)?.unwrap_or_default());
     // The function's own arena; it joins the module with the function.
     let mut function_context = module.new_context();
+    function_context.discard_value_names = llvm.discard_value_names;
     let mut mir_function = MIFunction::new(&mut function_context, name);
     mir_function.attributes = kept_attributes(llvm, printer, function_id, options.all_attributes)?;
     mir_function.debug = crate::isel::debug_records::function_debug(llvm, function_id)?;

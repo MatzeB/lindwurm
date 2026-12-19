@@ -507,6 +507,7 @@ pub struct Context<T, B = ()> {
     values: Vec<Value<T>>,
     /// Sparse SSA names, including whether a decimal spelling was numbered.
     /// Empty until the first named definition. Numbering follows print order.
+    pub(crate) discard_value_names: bool,
     value_names: HashMap<ValueId, (crate::bytes::ByteString, bool)>,
     operands: Vec<Option<Operand>>,
     edges: Vec<Option<BlockEdge>>,
@@ -527,6 +528,7 @@ impl<T, B> Context<T, B> {
             cursors: Vec::new(),
             type_pool: None,
             values: Vec::new(),
+            discard_value_names: false,
             value_names: HashMap::default(),
             operands: Vec::new(),
             edges: Vec::new(),
@@ -748,7 +750,9 @@ impl<T, B> Context<T, B> {
     }
 
     pub fn set_value_name(&mut self, id: ValueId, name: impl Into<crate::bytes::ByteString>) {
-        self.value_names.insert(id, (name.into(), false));
+        if !self.discard_value_names {
+            self.value_names.insert(id, (name.into(), false));
+        }
     }
     pub fn set_numbered_value_name(
         &mut self,
@@ -757,7 +761,9 @@ impl<T, B> Context<T, B> {
     ) {
         let name = name.into();
         assert!(!name.is_empty() && name.iter().all(u8::is_ascii_digit));
-        self.value_names.insert(id, (name, true));
+        if !self.discard_value_names {
+            self.value_names.insert(id, (name, true));
+        }
     }
     fn intern_type(&self, ty: T) -> Rc<ValueType<T>> {
         match &self.type_pool {

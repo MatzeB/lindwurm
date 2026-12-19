@@ -56,6 +56,7 @@ fn text_value(name: &str, inline: Option<&str>, rest: &mut impl Iterator<Item = 
 }
 
 struct Arguments {
+    keep_value_names: Option<bool>,
     tls_descriptors: bool,
     static_relocation: bool,
     /// Split DWARF: the `.dwo` file's name as the skeleton records it.
@@ -84,6 +85,9 @@ fn parse(args: impl IntoIterator<Item = String>) -> Arguments {
             _ => (driver::single_dash(&arg).to_string(), None),
         };
         match name.as_str() {
+            "--keep-value-names" | "--discard-value-names" if inline.is_none() => {
+                codegen_args.push(name)
+            }
             "-mcmodel" => {
                 choice("-mcmodel", inline, &mut args, &["small"]);
             }
@@ -183,6 +187,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Arguments {
         static_relocation: relocation_model.as_deref() == Some("static"),
         split_dwarf_file,
         sections,
+        keep_value_names: selection.keep_value_names,
         codegen: selection.codegen,
         input: input.expect("checked above"),
         output: output.expect("checked above"),
@@ -194,6 +199,7 @@ fn main() {
     let text = std::fs::read(&arguments.input)
         .unwrap_or_else(|error| fail(&format!("{}: {error}", arguments.input)));
     let mut options = Options::default();
+    options.selection.keep_value_names = arguments.keep_value_names;
     // `cg_test --enable-tlsdesc` for `-mtls-dialect=gnu2`.
     options.selection.policy.tls_descriptors = arguments.tls_descriptors;
     // `cg_test --relocation-model=` for `-mrelocation-model`; TLS policy also reads the IR's

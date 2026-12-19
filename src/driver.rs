@@ -107,6 +107,8 @@ fn parse_error(error: llvm_parse::ParseError) -> DriverError {
 /// Which stages run, as the options of `cg_test.py` choose them.
 #[derive(Clone, Debug, Default)]
 pub struct Selection {
+    /// Explicit preference for assembly output. IR output always keeps names.
+    pub keep_value_names: Option<bool>,
     /// `--reparse-after`: the stages after which the function is printed and read back, `all`
     /// for every stage (Python `_maybe_reparse`).
     pub reparse_after: Option<Vec<String>>,
@@ -141,6 +143,17 @@ pub struct Selection {
     pub sections: crate::x86::elf_sections::SectionOptions,
     /// The other LLVM backend switches Clang's external code generator forwards.
     pub codegen: CodegenOptions,
+}
+
+impl Selection {
+    fn keep_names(&self) -> bool {
+        self.keep_value_names.unwrap_or(false)
+            || self.stop_before.is_some()
+            || self.stop_after.is_some()
+            || self.reparse_after.is_some()
+            || !self.analyses.is_empty()
+            || self.dwarf_dump
+    }
 }
 
 /// LLVM's backend switches beyond the section layout (Python `x86/codegen_options.py`), in
@@ -336,6 +349,9 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
             }
         };
         match name {
+            "--keep-value-names" | "--discard-value-names" if inline.is_none() => {
+                selection.keep_value_names = Some(name == "--keep-value-names");
+            }
             "--reparse-after" => {
                 let list = value(&mut iter)?;
                 selection.reparse_after = Some(if list == "all" {
@@ -667,6 +683,7 @@ fn compile_llvm_marked(
             (*text).as_ref(),
             // Python keeps intrinsic declarations as written.
             llvm_parse::ParseOptions {
+                discard_value_names: !selection.keep_names(),
                 llvm_intrinsic_attributes: false,
                 python_declarations: true,
                 python_constant_pooling: true,
@@ -2801,5 +2818,58 @@ mod verification_tests {
         let both = follows(AllocationAndFinal);
         assert_eq!((both.len(), both[0]), (2, allocation));
         assert_eq!(follows(EachPass), super::STAGES);
+    }
+}
+
+#[cfg(test)]
+mod value_name_tests {
+    use super::*;
+
+    #[test]
+    fn discard_releases_only_local_ssa_names() {
+        let input = "define i32 @plus(i32 %input) {\nentry:\n  %sum = add i32 %input, 1\n  ret i32 %sum\n}\n";
+        let mut module = llvm_parse::parse_module_with_options(
+            input,
+            llvm_parse::ParseOptions {
+                discard_value_names: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let (_, f) = module.functions().next().unwrap();
+        let b = module.block(f.blocks()[0]).unwrap();
+        assert_eq!(module.name_str(f.value).unwrap(), Some("plus"));
+        assert_eq!(module.name_str(b.value).unwrap(), Some("entry"));
+        assert!(module.value_name(f.arguments()[0]).unwrap().is_none());
+        let result = module
+            .instruction(b.instructions()[0])
+            .unwrap()
+            .result
+            .unwrap();
+        assert!(module.value_name(result).unwrap().is_none());
+        module.set_name(result, Some("later".into())).unwrap();
+        assert!(module.value_name(result).unwrap().is_none());
+    }
+
+    #[test]
+    fn ir_output_always_keeps_names() {
+        let input = "define i32 @plus(i32 %input) {\nentry:\n  %sum = add i32 %input, 1\n  ret i32 %sum\n}\n";
+        let mut opts = Options::default();
+        assert!(!opts.selection.keep_names());
+        let asm = compile_llvm(input, &opts).unwrap();
+        parse_selection(&["--keep-value-names".into()], &mut opts.selection).unwrap();
+        assert!(opts.selection.keep_names());
+        assert_eq!(compile_llvm(input, &opts).unwrap(), asm);
+        parse_selection(&["--discard-value-names".into()], &mut opts.selection).unwrap();
+        assert!(!opts.selection.keep_names());
+        for option in ["--stop-before=llvm2mir", "--stop-after=llvm2mir"] {
+            let mut show = opts.clone();
+            parse_selection(&[option.into()], &mut show.selection).unwrap();
+            assert!(show.selection.keep_names());
+            let text = compile_llvm(input, &show).unwrap();
+            for name in ["%input", "%sum"] {
+                assert!(text.to_text().contains(name), "{text:?}");
+            }
+        }
     }
 }

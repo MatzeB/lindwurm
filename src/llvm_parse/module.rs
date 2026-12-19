@@ -2138,6 +2138,8 @@ pub fn parse_module(input: impl AsRef<[u8]>) -> Result<Module, ParseError> {
 /// Reader switches. They change what the module says, not what is accepted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ParseOptions {
+    /// Release argument and instruction names after linking and verification.
+    pub discard_value_names: bool,
     /// Replace the attributes of every known intrinsic declaration with
     /// LLVM's (function, return and parameter attributes), as LLVM's reader
     /// does and Python's `parse(llvm_intrinsic_attributes=True)` does for the
@@ -2166,6 +2168,7 @@ thread_local! {
 impl Default for ParseOptions {
     fn default() -> Self {
         Self {
+            discard_value_names: false,
             llvm_intrinsic_attributes: true,
             python_declarations: false,
             detached_block_labels: false,
@@ -2589,6 +2592,6 @@ fn finish_module(
         graph.defer_instruction_metadata_contracts(false);
     }
     graph.share_call_attributes();
-    graph.discard_source_numbers(options.detached_block_labels);
+    graph.finish_value_names(options.discard_value_names, options.detached_block_labels);
     Ok(graph)
 }

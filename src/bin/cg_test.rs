@@ -181,6 +181,9 @@ fn parse_arguments(
         .split_dwarf_file
         .clone()
         .or_else(|| selection.split_dwarf_file.clone());
+    let keep_value_names = explicit_selection
+        .keep_value_names
+        .or(selection.keep_value_names);
     let verify_each = selection.verify_each || explicit_selection.verify_each;
     let (header_codegen, explicit_codegen) = (
         selection.codegen.clone(),
@@ -217,6 +220,7 @@ fn parse_arguments(
     options.selection.strip_debug_info = strip_debug_info;
     options.selection.dwarf_dump = dwarf_dump;
     options.selection.split_dwarf_file = split_dwarf_file;
+    options.selection.keep_value_names = keep_value_names;
     options.selection.verify_each = verify_each;
     options.selection.sections = sections;
     options.selection.codegen = driver::CodegenOptions::after(&header_codegen, &explicit_codegen);

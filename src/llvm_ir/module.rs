@@ -2709,6 +2709,7 @@ pub struct Module {
     constants: Vec<Option<Constant>>,
     literal_constants: HashMap<(TypeRef, LiteralConstantKey), ValueId>,
     names: HashMap<ValueId, super::ValueName>,
+    pub(crate) discard_value_names: bool,
     global_names: HashMap<Vec<u8>, ValueId>,
     operands: UsePool,
     pub metadata_kinds: MetadataKinds,
@@ -2779,6 +2780,7 @@ impl Module {
             constants: Vec::new(),
             literal_constants: HashMap::default(),
             names: HashMap::default(),
+            discard_value_names: false,
             global_names: HashMap::default(),
             operands: UsePool::new(id),
             metadata_kinds: MetadataKinds::default(),
@@ -4688,14 +4690,23 @@ impl Module {
         self.global_names.get(name).copied()
     }
 
-    pub(crate) fn discard_source_numbers(&mut self, detached_block_labels: bool) {
-        self.names.retain(|id, name| {
+    pub(crate) fn finish_value_names(&mut self, discard: bool, detached_block_labels: bool) {
+        self.discard_value_names = discard;
+        self.names.retain(|id, name| match name {
+            super::ValueName::Named(_) => {
+                !discard
+                    || !matches!(
+                        self.values[id.slot()].kind,
+                        ValueKind::Argument { .. } | ValueKind::Instruction(_)
+                    )
+            }
             // In MIR data a detached block's number is its address label.
-            matches!(name, super::ValueName::Named(_))
-                || (detached_block_labels
+            super::ValueName::Number(_) => {
+                detached_block_labels
                     && matches!(self.values[id.slot()].kind, ValueKind::Block(b)
-                        if self.functions[self.blocks[b.slot()].as_ref().unwrap().parent.slot()]
-                            .as_ref().unwrap().declaration))
+                    if self.functions[self.blocks[b.slot()].as_ref().unwrap().parent.slot()]
+                        .as_ref().unwrap().declaration)
+            }
         });
         // Numeric slots can account for nearly every entry in a large module.
         // The remaining names stay with the module through code generation.
@@ -4715,8 +4726,14 @@ impl Module {
         id: ValueId,
         name: Option<super::ValueName>,
     ) -> Result<(), IrError> {
+        let kind = self.value(id)?.kind;
+        if self.discard_value_names
+            && matches!(kind, ValueKind::Argument { .. } | ValueKind::Instruction(_))
+        {
+            return Ok(());
+        }
         let symbol = matches!(
-            self.value(id)?.kind,
+            kind,
             ValueKind::Global(_) | ValueKind::Function(_) | ValueKind::IndirectSymbol(_)
         );
         let mut name = name.filter(|name| name.as_bytes() != Some(&[][..]));

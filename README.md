@@ -22,6 +22,12 @@ verify the IR after each pass, release builds the MIR after register allocation 
 turns it off, `LLPARSE_VERIFY=2` verifies once more before emission, then also that each register is in
 the class of the final opcode, `LLPARSE_VERIFY=1` after each pass, in any build).
 
+When compiling LLVM input to assembly, both `cg_test` and `llpc_backend` discard local argument
+and instruction names after parsing and verification. Use `--keep-value-names` to keep them or
+`--discard-value-names` to restore the default. Symbols and block labels stay intact. MIR input,
+stopping before or after a pass, printing analyses, reparsing MIR and dumping DWARF always keep
+names, even with `--discard-value-names`.
+
 The first build also generates the x86 tables (`build.rs`: the LLVM TableGen dump from Nix, then the pinned Python
 repository in `python/`, which needs `git submodule update --init`); see [doc/x86_tables.md](doc/x86_tables.md).
 
