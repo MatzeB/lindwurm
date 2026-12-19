@@ -1244,7 +1244,7 @@ impl<'a> Parser<'a> {
         }
         self.expect('@')?;
         let name = self.name_bytes()?;
-        self.context = crate::mir::new_context();
+        self.context = self.module.new_context();
         let function = MIFunction::new(&mut self.context, name);
         let mut s = FunctionState {
             function,

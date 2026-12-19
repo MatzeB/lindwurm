@@ -1046,7 +1046,7 @@ pub fn llvm2mir(
     let plan = compute_state_plan(llvm, &layout_blocks, &policy)?;
     let name = ByteString::from(llvm.name(function.value)?.unwrap_or_default());
     // The function's own arena; it joins the module with the function.
-    let mut function_context = crate::mir::new_context();
+    let mut function_context = module.new_context();
     let mut mir_function = MIFunction::new(&mut function_context, name);
     mir_function.attributes = kept_attributes(llvm, printer, function_id, options.all_attributes)?;
     mir_function.debug = crate::isel::debug_records::function_debug(llvm, function_id)?;

@@ -442,6 +442,7 @@ impl Default for BlockProperties {
 mod operand_constraints;
 pub use operand_constraints::OperandConstraints;
 
+mod type_pool;
 pub type Context = ir::Context<Type, BlockProperties>;
 
 // The sizes of the most numerous nodes, pinned so that a change that grows them is noticed
@@ -449,7 +450,7 @@ pub type Context = ir::Context<Type, BlockProperties>;
 #[cfg(not(debug_assertions))]
 const _: () = {
     assert!(std::mem::size_of::<ir::Operation>() == 72);
-    assert!(std::mem::size_of::<ir::Value<Type>>() == 112);
+    assert!(std::mem::size_of::<ir::Value<Type>>() == 72);
     assert!(std::mem::size_of::<ir::Operand>() == 16);
     assert!(std::mem::size_of::<ir::Block<BlockProperties>>() == 288);
     assert!(std::mem::size_of::<ir::BlockEdge>() == 32);
@@ -457,6 +458,7 @@ const _: () = {
     assert!(std::mem::size_of::<Option<ir::Operation>>() == 72);
     assert!(std::mem::size_of::<Option<ir::Operand>>() == 16);
     assert!(std::mem::size_of::<Option<ir::BlockEdge>>() == 32);
+    assert!(std::mem::size_of::<std::rc::Rc<ir::ValueType<Type>>>() == 8);
     assert!(std::mem::size_of::<Type>() == 48);
     assert!(std::mem::size_of::<OperandConstraints>() == 24);
     assert!(std::mem::size_of::<OperationProperties>() == 128);
@@ -468,13 +470,19 @@ const _: () = {
 /// opcodes are registered once per process. Contexts share the registry until
 /// they register an opcode of their own.
 pub fn new_context() -> Context {
+    context_with_types(Default::default())
+}
+
+fn context_with_types(pool: std::rc::Rc<type_pool::TypePool>) -> Context {
     static OPCODES: std::sync::OnceLock<std::sync::Arc<ir::OpRegistry>> =
         std::sync::OnceLock::new();
-    Context::with_cached_ops(&OPCODES, |context| {
+    let mut context = Context::with_cached_ops(&OPCODES, |context| {
         generic::register_generic_ops(context);
         x86_ops::register_x86_ops(context);
         x86_instructions::install_x86_instructions(context);
-    })
+    });
+    context.type_pool = Some(pool);
+    context
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -715,6 +723,7 @@ pub struct DataBlock {
 }
 #[derive(Debug)]
 pub struct Module {
+    pub(crate) type_pool: std::rc::Rc<type_pool::TypePool>,
     pub call_attribute_pool: generic::CallAttributePool,
     pub alias_fact_pool: crate::isel::alias_metadata::AliasFactPool,
     pub target: MIRTarget,
@@ -761,9 +770,13 @@ impl Module {
     }
 }
 impl Module {
+    pub(crate) fn new_context(&self) -> Context {
+        context_with_types(self.type_pool.clone())
+    }
     pub fn new(target: MIRTarget) -> Self {
         Self {
             target,
+            type_pool: Default::default(),
             call_attribute_pool: Default::default(),
             alias_fact_pool: Default::default(),
             contexts: Vec::new(),

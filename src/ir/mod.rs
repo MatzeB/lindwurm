@@ -19,6 +19,7 @@ use std::any::Any;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::fmt;
+use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 pub use verify::{VerifyError, VerifyOptions};
 
@@ -355,9 +356,27 @@ pub enum OperandOwner {
     Operation(OperationId),
     Edge(EdgeId),
 }
+/// Immutable type data shared by values. Field access through Value stays
+/// read-only, including for dialects whose equality ignores some annotations.
+#[derive(Debug)]
+pub struct ValueType<T> {
+    pub ty: T,
+}
+
+pub(crate) trait TypePool<T>: fmt::Debug {
+    fn intern(&self, ty: T) -> Rc<ValueType<T>>;
+}
+
+impl<T> std::ops::Deref for Value<T> {
+    type Target = ValueType<T>;
+    fn deref(&self) -> &Self::Target {
+        &self.value_type
+    }
+}
+
 #[derive(Debug)]
 pub struct Value<T> {
-    pub ty: T,
+    value_type: Rc<ValueType<T>>,
     pub name: Option<crate::bytes::ByteString>,
     pub numbered: bool,
     pub owner: ValueProducer,
@@ -486,6 +505,7 @@ pub struct Context<T, B = ()> {
     /// Per block, the position last found in it: passes walk a block forwards, so the next
     /// operation asked for is usually just after it.
     cursors: Vec<std::cell::Cell<u32>>,
+    pub(crate) type_pool: Option<Rc<dyn TypePool<T>>>,
     values: Vec<Value<T>>,
     operands: Vec<Option<Operand>>,
     edges: Vec<Option<BlockEdge>>,
@@ -504,6 +524,7 @@ impl<T, B> Context<T, B> {
             operations: Vec::new(),
             positions: Vec::new(),
             cursors: Vec::new(),
+            type_pool: None,
             values: Vec::new(),
             operands: Vec::new(),
             edges: Vec::new(),
@@ -723,8 +744,14 @@ impl<T, B> Context<T, B> {
         self.values[id.index()].name = Some(name);
         self.values[id.index()].numbered = true;
     }
+    fn intern_type(&self, ty: T) -> Rc<ValueType<T>> {
+        match &self.type_pool {
+            Some(pool) => pool.intern(ty),
+            None => Rc::new(ValueType { ty }),
+        }
+    }
     pub fn set_value_type(&mut self, id: ValueId, ty: T) {
-        self.values[id.index()].ty = ty;
+        self.values[id.index()].value_type = self.intern_type(ty);
     }
     pub fn set_block_label(&mut self, id: BlockId, label: impl Into<crate::bytes::ByteString>) {
         self.block_data[id.index()].label = label.into();
@@ -792,7 +819,7 @@ impl<T, B> Context<T, B> {
     fn add_value(&mut self, owner: ValueProducer, number: usize, ty: T) -> ValueId {
         let id = ValueId::new(self.values.len());
         self.values.push(Value {
-            ty,
+            value_type: self.intern_type(ty),
             name: None,
             numbered: false,
             owner,

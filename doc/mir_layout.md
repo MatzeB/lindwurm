@@ -18,7 +18,9 @@ the measurements.
 - The module interns TBAA tags, alias scopes and the five ordered attribute lists of each generic
   call. Calls share the lists as one copy-on-write bundle. A call with empty lists needs no
   allocation for them. Operand bundles and probes remain on the individual call.
-- `mir::Type` keeps the LLVM spelling as a string, cloned into every value and constraint.
+- Each value holds a shared handle to its type. A module interns types with their exact LLVM
+  spelling and extension promises. The compiler thread shares common exact types through
+  fixed slots initialized on first use. Constraints still own their types.
 
 ## Baseline
 
