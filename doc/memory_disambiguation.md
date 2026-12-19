@@ -183,13 +183,15 @@ This lets each proof be measured on its own.
   block twice. A pass that does, or a query across a back edge, must
   rename the copy's scopes first.
 
-The facts need no metadata nodes after the transfer, and the MIR text
-prints and parses them (mir_syntax.md). They describe the bytes of their
+Memory properties reference immutable facts interned within the MIR module.
+The transfer decodes each attached metadata node once and shares equal
+facts. MIR prints the facts inline and interns them as it reads them back
+(mir_syntax.md). The facts describe the bytes of their
 own access. A copy of the properties through `generic_properties()`
 therefore leaves them out unless the caller passes them: a merged access
 may not keep one part's facts, while a piece of one access could keep all
 of them. `merged_alias_facts()` gives what a merged access may keep, by
-LLVM's `combineMetadata()`:
+LLVM's `combineMetadata()`, and interns the result in the caller's pool:
 - a TBAA tag all parts share;
 - the scopes of the domains every part has scopes in;
 - the `!noalias` scopes every part lists.

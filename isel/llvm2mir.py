@@ -61,7 +61,7 @@ from llvm_analysis.branch_probability import (
 )
 from llvm_analysis.profile_summary import profile_thresholds, sampled_calls
 from llvm_ir import instructions as llvm_instructions
-from llvm_ir.alias_metadata import alias_scopes, tbaa_tag
+from llvm_ir.alias_metadata import AliasFactPool
 from llvm_ir.attributes import Attribute, AttributeGroup
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.constant_bytes import constant_global_address
@@ -1142,7 +1142,7 @@ def _phi_input(phi: Phi, matches: Sequence[LLVMValue], occurrence: int) -> LLVMV
 
 
 def instruction_attributes(
-    operation: Operation, instruction: Instruction
+    operation: Operation, instruction: Instruction, alias_facts: AliasFactPool
 ) -> dict[str, Any]:
     """What MIR keeps of the fields of `instruction`, which llvm2mir made
     `operation` from: what the parser reads back from their printed form.
@@ -1175,11 +1175,11 @@ def instruction_attributes(
         elif kind == "range" and (pairs := _range_pairs(node)) is not None:
             result["range"] = pairs
         elif memory_access and kind == "tbaa":
-            result["tbaa"] = tbaa_tag(node)
+            result["tbaa"] = alias_facts.tag_from_node(node)
         elif memory_access and kind == "alias.scope":
-            result["alias_scopes"] = alias_scopes(node)
+            result["alias_scopes"] = alias_facts.scopes_from_node(node)
         elif memory_access and kind == "noalias":
-            result["noalias_scopes"] = alias_scopes(node)
+            result["noalias_scopes"] = alias_facts.scopes_from_node(node)
     if (
         isinstance(operation.name, MIOperationName)
         and issubclass(operation.name.properties_type, CallProperties)
@@ -1484,10 +1484,15 @@ def llvm2mir(
     # What MIR keeps of each instruction is a copy of its fields, never the
     # instruction itself: the attributes the parser reads back from their
     # printed form (doc/mir_self_contained.md).
+    alias_facts = (
+        module.alias_fact_pool
+        if module is not None
+        else llvm_function.parent.alias_fact_pool
+    )
     for instruction, operation in operations.items():
         source = operation.properties
         assert isinstance(source, LLVMSourceProperties)
-        attributes = instruction_attributes(operation, instruction)
+        attributes = instruction_attributes(operation, instruction, alias_facts)
         properties = (
             build_call_properties(operation.name, attributes)
             if isinstance(operation.name, MIOperationName)

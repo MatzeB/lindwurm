@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from .alias_metadata import AliasFactPool
 from .attributes import AttributeGroup
 from .constant_pool import ConstantPool
 from .constants import ConstantInt
@@ -58,6 +59,9 @@ class Module:
     comdats: dict[str, Comdat] = field(init=False, default_factory=dict)
     attribute_groups: dict[int, AttributeGroup] = field(
         init=False, default_factory=dict
+    )
+    alias_fact_pool: AliasFactPool = field(
+        init=False, default_factory=AliasFactPool, repr=False
     )
     metadata_nodes: dict[int, MDNode] = field(init=False, default_factory=dict)
     named_metadata: list[NamedMetadata] = field(init=False, default_factory=list)

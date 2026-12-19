@@ -28,7 +28,7 @@ part of one access may keep its facts; leaving any out is always correct.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .constants import ConstantInt
 from .metadata import MDString, MDTuple, Metadata, ValueAsMetadata
@@ -222,7 +222,33 @@ class AliasFacts:
     noalias_scopes: Scopes | None = None
 
 
-def merged_alias_facts(parts: list[AliasFacts]) -> AliasFacts:
+@dataclass(slots=True)
+class AliasFactPool:
+    """Canonical alias facts within one module, including decoded LLVM nodes."""
+
+    _tags: dict[TBAATag, TBAATag] = field(default_factory=dict)
+    _scopes: dict[Scopes, Scopes] = field(default_factory=dict)
+    _tag_nodes: dict[Metadata, TBAATag | None] = field(default_factory=dict)
+    _scope_nodes: dict[Metadata, Scopes | None] = field(default_factory=dict)
+
+    def intern_tag(self, tag: TBAATag | None) -> TBAATag | None:
+        return self._tags.setdefault(tag, tag) if tag is not None else None
+
+    def intern_scopes(self, scopes: Scopes | None) -> Scopes | None:
+        return self._scopes.setdefault(scopes, scopes) if scopes is not None else None
+
+    def tag_from_node(self, node: Metadata) -> TBAATag | None:
+        if node not in self._tag_nodes:
+            self._tag_nodes[node] = self.intern_tag(tbaa_tag(node))
+        return self._tag_nodes[node]
+
+    def scopes_from_node(self, node: Metadata) -> Scopes | None:
+        if node not in self._scope_nodes:
+            self._scope_nodes[node] = self.intern_scopes(alias_scopes(node))
+        return self._scope_nodes[node]
+
+
+def merged_alias_facts(parts: list[AliasFacts], pool: AliasFactPool) -> AliasFacts:
     """The facts an access made of `parts` may keep."""
     if not parts:
         return AliasFacts()
@@ -244,4 +270,6 @@ def merged_alias_facts(parts: list[AliasFacts]) -> AliasFacts:
     if all(part.noalias_scopes for part in parts):
         common = set.intersection(*(set(part.noalias_scopes or ()) for part in parts))
         noalias = tuple(sorted(common)) or None
-    return AliasFacts(tbaa, scopes, noalias)
+    return AliasFacts(
+        pool.intern_tag(tbaa), pool.intern_scopes(scopes), pool.intern_scopes(noalias)
+    )

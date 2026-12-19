@@ -11,6 +11,7 @@ from isel import matchers as g
 from isel.generic_build import build
 from isel.generic_ops import LLVMValueType, LoadProperties
 from llvm_ir.alias_metadata import (
+    AliasFactPool,
     AliasFacts,
     TBAATag,
     alias_scopes,
@@ -20,7 +21,10 @@ from llvm_ir.alias_metadata import (
     tbaa_tag,
 )
 from llvm_parse.parser import parse
+from mir_print.print import print_file
 from test.mir.fixtures import transfer_to_mir
+from x86.parse import parse_mir
+from x86.print import print_context
 
 # struct S { int a; int b; float c; struct T { int x; short y; } t; };
 # as clang writes it, plus a second type tree under another root.
@@ -171,13 +175,18 @@ def test_scopes() -> None:
 def test_merged_facts(tags: dict[str, TBAATag | None]) -> None:
     a = AliasFacts(tags["int"], ((1, 9), (2, 9), (5, 7)), ((3, 9), (4, 9)))
     b = AliasFacts(tags["int"], ((2, 9), (6, 9)), ((4, 9),))
-    merged = merged_alias_facts([a, b])
+    pool = AliasFactPool()
+    merged = merged_alias_facts([a, b], pool)
+    repeated = merged_alias_facts([b, a], pool)
+    assert repeated.tbaa is merged.tbaa
+    assert repeated.alias_scopes is merged.alias_scopes
+    assert repeated.noalias_scopes is merged.noalias_scopes
     assert merged.tbaa == tags["int"]
     # The domains both have scopes in, all their scopes there.
     assert merged.alias_scopes == ((1, 9), (2, 9), (6, 9))
     assert merged.noalias_scopes == ((4, 9),)
     c = AliasFacts(tags["float"])
-    assert merged_alias_facts([a, c]) == AliasFacts()
+    assert merged_alias_facts([a, c], pool) == AliasFacts()
 
 
 def test_copies_leave_the_facts_out() -> None:
@@ -207,3 +216,50 @@ def test_copies_leave_the_facts_out() -> None:
     )
     kept.add_result(LLVMValueType(g.value_type(load.results[0])))
     assert kept.props(ops.MemoryAccessProperties).tbaa == original.tbaa
+
+
+def test_module_uniques_facts_during_transfer_and_mir_parse() -> None:
+    source = """
+    define i32 @f(ptr %p) {
+      %x = load i32, ptr %p, !tbaa !3, !alias.scope !6
+      ret i32 %x
+    }
+    define i32 @g(ptr %p) {
+      %x = load i32, ptr %p, !tbaa !4, !noalias !7
+      ret i32 %x
+    }
+    !0 = !{!"root"}
+    !1 = !{!"char", !0, i64 0}
+    !2 = !{!"int", !1, i64 0}
+    !3 = !{!2, !2, i64 0}
+    !4 = !{!2, !2, i64 0}
+    !5 = distinct !{!5}
+    !6 = !{!8}
+    !7 = !{!8}
+    !8 = distinct !{!8, !5}
+    """
+    llvm = parse(StringIO(source))
+    assert llvm is not None
+    first = transfer_to_mir(llvm.functions[0])
+    mir = first.module
+    assert mir is not None
+    transfer_to_mir(llvm.functions[1], module=mir)
+    printed = StringIO()
+    print_file(print_context(printed), mir)
+    text = printed.getvalue()
+    parsed = parse_mir(StringIO(text))
+    other = parse_mir(StringIO(text))
+    roundtrip = StringIO()
+    print_file(print_context(roundtrip), parsed)
+    assert roundtrip.getvalue() == text
+    tags = []
+    for module in (mir, parsed, other):
+        a, b = [
+            next(op.props(LoadProperties) for op in fn.entry() if op.name is ops.I_Load)
+            for fn in module.functions
+        ]
+        assert a.tbaa is not None and a.tbaa is b.tbaa
+        assert a.alias_scopes is not None and a.alias_scopes is b.noalias_scopes
+        tags.append(a.tbaa)
+    assert tags[0] == tags[1] == tags[2]
+    assert tags[0] is not tags[1] and tags[1] is not tags[2]

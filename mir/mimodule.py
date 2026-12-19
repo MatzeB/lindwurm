@@ -16,6 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from llvm_ir.alias_metadata import AliasFactPool
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from llvm_ir.module import Module
@@ -32,6 +33,9 @@ class MIModule:
     functions: list[MIFunction] = field(default_factory=list, repr=False)
     # The LLVM module the data is in; None for MIR that refers to no data.
     data: Module | None = field(default=None, repr=False)
+    alias_fact_pool: AliasFactPool = field(
+        init=False, default_factory=AliasFactPool, repr=False
+    )
     # The LLVM use-list snapshot for ELF address-significance emission.
     addrsig: tuple[str, ...] | None = None
     # The declared MIR target is authoritative. Reuse the LLVM module's
