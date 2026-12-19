@@ -51,7 +51,7 @@ pub enum Type {
 }
 
 /// A fixed register, or a part of it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct FixedRegister {
     pub register: crate::x86::registers::Register,
     pub subregister: Option<crate::x86::registers::SubRegIndex>,
@@ -62,7 +62,7 @@ pub struct FixedRegister {
 
 /// A register class constraint (Python's `RegisterClassOperand` and `RegisterClassResult`).
 /// `outer` is only for operands, `early_clobber` and `assigned` only for results.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ClassConstraint {
     pub class: crate::x86::registers::RegisterClass,
     pub subregister: Option<crate::x86::registers::SubRegIndex>,
@@ -230,7 +230,22 @@ impl fmt::Display for Type {
         }
     }
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
+impl std::hash::Hash for Type {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        // As in equality, ignore extension promises.
+        std::mem::discriminant(self).hash(state);
+        match self {
+            Self::State | Self::AntiDependency | Self::StackAddress => {}
+            Self::Scalar { bits, source, .. } => (bits, source).hash(state),
+            Self::Fixed(ty, constraint) => (ty, &constraint.register).hash(state),
+            Self::StackContents(name) => name.hash(state),
+            Self::Llvm(text) => text.hash(state),
+            Self::Register(r) => r.hash(state),
+            Self::Class(c) => c.hash(state),
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum DataValue {
     Null,
     Bool(bool),
@@ -700,6 +715,7 @@ pub struct DataBlock {
 }
 #[derive(Debug)]
 pub struct Module {
+    pub call_attribute_pool: generic::CallAttributePool,
     pub alias_fact_pool: crate::isel::alias_metadata::AliasFactPool,
     pub target: MIRTarget,
     /// The arena of each function, by the function's index: a function's blocks, operations
@@ -748,6 +764,7 @@ impl Module {
     pub fn new(target: MIRTarget) -> Self {
         Self {
             target,
+            call_attribute_pool: Default::default(),
             alias_fact_pool: Default::default(),
             contexts: Vec::new(),
             data_blocks: Vec::new(),

@@ -12,8 +12,9 @@ the measurements.
   (`GenericProps`), `OperandConstraints` and a `Vec<PropValue>` of machine fields. Until the first
   constraint, only the number of operand slots is stored. A constrained operation has a
   `Vec<Option<Type>>` indexed by operand number.
-- The generic records hold data derived from LLVM IR by value: TBAA tags and alias scopes as
-  `DataValue` trees, the attribute lists of calls, an `LlvmType` in GEPs and allocas.
+- The module interns TBAA tags, alias scopes and the five ordered attribute lists of each generic
+  call. Calls share the lists as one copy-on-write bundle. A call with empty lists needs no
+  allocation for them. Operand bundles and probes remain on the individual call.
 - `mir::Type` keeps the LLVM spelling as a string, cloned into every value and constraint.
 
 ## Baseline

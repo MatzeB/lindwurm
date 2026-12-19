@@ -301,17 +301,36 @@ impl Fence {
         }
     }
 }
+record!(CallAttributes {
+    attributes: Vec<DataValue> = Vec::new(),
+    argument_attributes: Vec<Vec<DataValue>> = Vec::new(),
+    return_attributes: Vec<DataValue> = Vec::new(),
+    callee_return_attributes: Vec<DataValue> = Vec::new(),
+    callee_argument_attributes: Vec<Vec<DataValue>> = Vec::new(),
+});
+impl CallAttributes {
+    pub fn new() -> Self {
+        Self {
+            attributes: Vec::new(),
+            argument_attributes: Vec::new(),
+            return_attributes: Vec::new(),
+            callee_return_attributes: Vec::new(),
+            callee_argument_attributes: Vec::new(),
+        }
+    }
+}
+impl Default for CallAttributes {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 record!(Call {
     function_type: LlvmType,
     num_arguments: i64 = -1,
     calling_convention: i64 = 0,
     tail_kind: TailCallKind = TailCallKind::None,
     flags: Flags = Flags(0),
-    attributes: Vec<DataValue> = Vec::new(),
-    argument_attributes: Vec<Vec<DataValue>> = Vec::new(),
-    return_attributes: Vec<DataValue> = Vec::new(),
-    callee_return_attributes: Vec<DataValue> = Vec::new(),
-    callee_argument_attributes: Vec<Vec<DataValue>> = Vec::new(),
+    call_attributes: super::call_attributes::SharedCallAttributes = Default::default(),
     bundles: Vec<DataValue> = Vec::new(),
     forwards_variadic_arguments: bool = false,
     runtime_call: bool = false,
@@ -328,11 +347,7 @@ impl Call {
             calling_convention: 0,
             tail_kind: TailCallKind::None,
             flags: Flags(0),
-            attributes: Vec::new(),
-            argument_attributes: Vec::new(),
-            return_attributes: Vec::new(),
-            callee_return_attributes: Vec::new(),
-            callee_argument_attributes: Vec::new(),
+            call_attributes: Default::default(),
             bundles: Vec::new(),
             forwards_variadic_arguments: false,
             runtime_call: false,
@@ -349,11 +364,7 @@ record!(BuiltinCall {
     calling_convention: i64 = 0,
     tail_kind: TailCallKind = TailCallKind::None,
     flags: Flags = Flags(0),
-    attributes: Vec<DataValue> = Vec::new(),
-    argument_attributes: Vec<Vec<DataValue>> = Vec::new(),
-    return_attributes: Vec<DataValue> = Vec::new(),
-    callee_return_attributes: Vec<DataValue> = Vec::new(),
-    callee_argument_attributes: Vec<Vec<DataValue>> = Vec::new(),
+    call_attributes: super::call_attributes::SharedCallAttributes = Default::default(),
     bundles: Vec<DataValue> = Vec::new(),
     forwards_variadic_arguments: bool = false,
     runtime_call: bool = false,
@@ -372,11 +383,7 @@ impl BuiltinCall {
             calling_convention: 0,
             tail_kind: TailCallKind::None,
             flags: Flags(0),
-            attributes: Vec::new(),
-            argument_attributes: Vec::new(),
-            return_attributes: Vec::new(),
-            callee_return_attributes: Vec::new(),
-            callee_argument_attributes: Vec::new(),
+            call_attributes: Default::default(),
             bundles: Vec::new(),
             forwards_variadic_arguments: false,
             runtime_call: false,
@@ -393,11 +400,7 @@ record!(InlineAsmCall {
     calling_convention: i64 = 0,
     tail_kind: TailCallKind = TailCallKind::None,
     flags: Flags = Flags(0),
-    attributes: Vec<DataValue> = Vec::new(),
-    argument_attributes: Vec<Vec<DataValue>> = Vec::new(),
-    return_attributes: Vec<DataValue> = Vec::new(),
-    callee_return_attributes: Vec<DataValue> = Vec::new(),
-    callee_argument_attributes: Vec<Vec<DataValue>> = Vec::new(),
+    call_attributes: super::call_attributes::SharedCallAttributes = Default::default(),
     bundles: Vec<DataValue> = Vec::new(),
     forwards_variadic_arguments: bool = false,
     runtime_call: bool = false,
@@ -422,11 +425,7 @@ impl InlineAsmCall {
             calling_convention: 0,
             tail_kind: TailCallKind::None,
             flags: Flags(0),
-            attributes: Vec::new(),
-            argument_attributes: Vec::new(),
-            return_attributes: Vec::new(),
-            callee_return_attributes: Vec::new(),
-            callee_argument_attributes: Vec::new(),
+            call_attributes: Default::default(),
             bundles: Vec::new(),
             forwards_variadic_arguments: false,
             runtime_call: false,

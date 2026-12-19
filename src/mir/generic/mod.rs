@@ -3,6 +3,8 @@
 //!
 //! A MIR `Context` registers the generic opcodes first and in the generated order, so an
 //! opcode's `OpId` is `GenericOp as usize`, and matching on `GenericOp` is exhaustive.
+mod call_attributes;
+pub use call_attributes::CallAttributePool;
 mod props;
 mod records;
 mod symbols;

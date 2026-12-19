@@ -851,6 +851,7 @@ impl<'a> Parser<'a> {
                 }
                 let mut record = GenericProps::from_attributes(kind, map).map_err(fail)?;
                 self.module.alias_fact_pool.intern_record(&mut record);
+                self.module.call_attribute_pool.intern_record(&mut record);
                 record
             }
         };

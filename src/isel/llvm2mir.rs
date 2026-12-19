@@ -1409,6 +1409,9 @@ pub fn llvm2mir(
             transfer.ops[&instruction],
             &mut module.alias_fact_pool,
         )?;
+        module
+            .call_attribute_pool
+            .intern_record(&mut properties.generic);
         if let Some(reader) = &mut reader
             && matches!(
                 properties.generic,

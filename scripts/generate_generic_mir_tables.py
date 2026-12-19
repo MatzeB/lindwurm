@@ -502,11 +502,13 @@ def rust_records(document: dict) -> str:
         "",
     ]
     used = {op["properties_type"] for op in document["operations"]}
+    call_fields = []
     for cls in document["properties"]:
         name = cls["name"]
         if name not in used or name in CUSTOM_RECORDS or name == "MIOperationProperties":
             continue
         fields = []
+        shared = []
         for field in cls["fields"]:
             if not field["init"] or field["name"] == "operand_constraints":
                 continue
@@ -520,7 +522,22 @@ def rust_records(document: dict) -> str:
             if field["name"] == "flags":
                 default = "Flags(0)"
             suffix = f" = {default}" if default is not None else ""
-            fields.append(f"    {field['name']}: {rust_type}{suffix},")
+            line = f"    {field['name']}: {rust_type}{suffix},"
+            if props_variant(name) in ("Call", "BuiltinCall", "InlineAsmCall") and field["name"] in (
+                "attributes", "argument_attributes", "return_attributes",
+                "callee_return_attributes", "callee_argument_attributes",
+            ):
+                if not shared:
+                    fields.append("    call_attributes: super::call_attributes::SharedCallAttributes = Default::default(),")
+                shared.append(line)
+            else:
+                fields.append(line)
+        if shared:
+            if not call_fields:
+                out += ["record!(CallAttributes {", *shared, "});"]
+                out += record_constructor("CallAttributes", shared)
+                call_fields = shared
+            assert shared == call_fields
         out.append(f"record!({props_variant(name)} {{")
         out += fields
         out.append("});")

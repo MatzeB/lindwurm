@@ -34,6 +34,10 @@ pub type LlvmType = Type;
 /// A value of a record field, in the text format's data syntax.
 pub trait Field: Sized + PartialEq {
     fn from_data(value: &DataValue) -> Result<Self, String>;
+    /// Move nested call attributes from the input map into their shared record.
+    fn from_owned(value: DataValue) -> Result<Self, String> {
+        Self::from_data(&value)
+    }
     fn to_data(&self) -> DataValue;
     /// Python prints nothing for `None` and `False`.
     fn falsy(&self) -> bool {
@@ -154,6 +158,9 @@ impl Field for Type {
     }
 }
 impl Field for DataValue {
+    fn from_owned(value: DataValue) -> Result<Self, String> {
+        Ok(value)
+    }
     fn from_data(value: &DataValue) -> Result<Self, String> {
         Ok(value.clone())
     }
@@ -179,6 +186,12 @@ impl<T: Field> Field for Option<T> {
     }
 }
 impl<T: Field> Field for Vec<T> {
+    fn from_owned(value: DataValue) -> Result<Self, String> {
+        match value {
+            DataValue::Tuple(items) => items.into_iter().map(T::from_owned).collect(),
+            _ => Err("expected a tuple".into()),
+        }
+    }
     fn from_data(value: &DataValue) -> Result<Self, String> {
         match value {
             DataValue::Tuple(items) => items.iter().map(T::from_data).collect(),
@@ -248,13 +261,13 @@ impl Attributes {
     }
     pub fn require<T: Field>(&mut self, name: &str) -> Result<T, String> {
         match self.0.remove(name) {
-            Some(value) => T::from_data(&value).map_err(|e| format!("attribute '{name}': {e}")),
+            Some(value) => T::from_owned(value).map_err(|e| format!("attribute '{name}': {e}")),
             None => Err(format!("missing required attribute '{name}'")),
         }
     }
     pub fn optional<T: Field>(&mut self, name: &str, default: T) -> Result<T, String> {
         match self.0.remove(name) {
-            Some(value) => T::from_data(&value).map_err(|e| format!("attribute '{name}': {e}")),
+            Some(value) => T::from_owned(value).map_err(|e| format!("attribute '{name}': {e}")),
             None => Ok(default),
         }
     }
@@ -274,6 +287,9 @@ pub trait Record: Sized {
 }
 
 macro_rules! init_field {
+    ($a:ident, call_attributes, $ty:ty, $d:expr) => {
+        super::call_attributes::SharedCallAttributes::read($a)?
+    };
     ($a:ident, $f:ident, $ty:ty) => {
         $a.require::<$ty>(stringify!($f))?
     };
@@ -282,6 +298,11 @@ macro_rules! init_field {
     };
 }
 macro_rules! print_field {
+    ($out:ident, $self:ident, call_attributes, $ty:ty, $d:expr) => {
+        if let Some(attributes) = &$self.call_attributes.0 {
+            $out.extend(attributes.to_attributes());
+        }
+    };
     ($out:ident, $self:ident, pseudo_probe, $ty:ty, $d:expr) => {
         // Probes compare equal to the default for code generation, but print when present.
         if !$crate::mir::generic::Field::falsy(&$self.pseudo_probe) {
