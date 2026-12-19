@@ -53,7 +53,7 @@ pub(crate) fn clone_properties(
         return None;
     }
     let mut copy = properties.clone();
-    copy.operand_constraints = Vec::new();
+    copy.operand_constraints = Default::default();
     Some(copy)
 }
 

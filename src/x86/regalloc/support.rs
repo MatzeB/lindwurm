@@ -211,12 +211,14 @@ pub fn assigned_register(cx: &Context, value: ValueId) -> Option<Register> {
 }
 
 /// The operand constraints of `operation`, one per operand (Python's `operand_constraints`).
-pub fn operand_constraints(cx: &Context, operation: OperationId) -> Vec<Option<Type>> {
-    cx.operation(operation)
+pub fn operand_constraints(
+    cx: &Context,
+    operation: OperationId,
+) -> &crate::mir::OperandConstraints {
+    &cx.operation(operation)
         .properties::<OperationProperties>()
         .expect("MIR properties")
         .operand_constraints
-        .clone()
 }
 
 /// Replace the constraint of operand `number` of `operation`.

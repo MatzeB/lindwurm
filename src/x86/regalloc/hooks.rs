@@ -430,10 +430,11 @@ fn widen_moved(cx: &mut Context, operation: OperationId, register_class: Option<
     let Some(register_class) = register_class else {
         return;
     };
-    for constraint in &mut cx
+    for constraint in cx
         .properties_mut::<OperationProperties>(operation)
         .expect("MIR properties")
         .operand_constraints
+        .stored_mut()
     {
         if let Some(Type::Class(class)) = constraint {
             class.class = register_class;
@@ -719,7 +720,7 @@ pub fn rematerialize(cx: &mut Context, before: OperationId, value: ValueId) -> V
         .properties::<OperationProperties>()
         .expect("MIR properties")
         .clone();
-    properties.operand_constraints = Vec::new();
+    properties.operand_constraints = Default::default();
     let name = cx.operation(defining).name;
     let operation = cx.add_operation(block, name, properties);
     for operand in cx.operation(defining).operands().to_vec() {
@@ -1541,7 +1542,8 @@ fn keep_low_half(cx: &mut Context, operation: OperationId, number: usize, old: O
     let properties = cx
         .properties_mut::<OperationProperties>(operation)
         .expect("MIR properties");
-    let Some(Some(Type::Class(new))) = properties.operand_constraints.get_mut(number) else {
+    let Some(Some(Type::Class(new))) = properties.operand_constraints.stored_mut().get_mut(number)
+    else {
         panic!("a register class operand")
     };
     new.class = old.class;

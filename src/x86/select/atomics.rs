@@ -112,7 +112,7 @@ impl Selector<'_> {
             .cx
             .properties_mut::<OperationProperties>(built.op)
             .expect("MIR properties");
-        for slot in properties.operand_constraints.iter_mut() {
+        for slot in properties.operand_constraints.stored_mut() {
             if matches!(slot, Some(Type::Register(r)) if r.register.name().eq_ignore_ascii_case(register))
             {
                 *slot = Some(constraint.clone());

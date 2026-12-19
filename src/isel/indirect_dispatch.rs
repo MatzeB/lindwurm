@@ -318,7 +318,7 @@ fn build_sunk(
     }
     let mut properties = node.properties.clone().expect("properties");
     // The operands are added again, each with its constraint.
-    properties.operand_constraints = Vec::new();
+    properties.operand_constraints = Default::default();
     let operation = cx.add_operation(dispatch, name, properties);
     for input in inputs {
         crate::mir::add_mi_operand(cx, operation, Some(input), None);

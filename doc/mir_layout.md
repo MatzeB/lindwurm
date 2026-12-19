@@ -8,9 +8,10 @@ the measurements.
 
 - `ir::Context<T, B>` owns the tables of regions, blocks, operations, values, operands and edges;
   `mir::Context` is the one for MIR, one per function.
-- An operation's properties are a `Box<dyn Any>` that always holds `mir::OperationProperties`: the
-  record of a generic operation (`GenericProps`), a `Vec<Option<Type>>` of operand constraints and
-  a `Vec<PropValue>` of machine fields.
+- An operation's `Box<dyn Any>` holds `mir::OperationProperties` with a generic record
+  (`GenericProps`), `OperandConstraints` and a `Vec<PropValue>` of machine fields. Until the first
+  constraint, only the number of operand slots is stored. A constrained operation has a
+  `Vec<Option<Type>>` indexed by operand number.
 - The generic records hold data derived from LLVM IR by value: TBAA tags and alias scopes as
   `DataValue` trees, the attribute lists of calls, an `LlvmType` in GEPs and allocas.
 - `mir::Type` keeps the LLVM spelling as a string, cloned into every value and constraint.

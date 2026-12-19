@@ -600,7 +600,8 @@ fn read_low_half(
     };
     let number = cx.operand(use_).number;
     if let Some(properties) = cx.properties_mut::<OperationProperties>(owner)
-        && let Some(Some(Type::Class(class))) = properties.operand_constraints.get_mut(number)
+        && let Some(Some(Type::Class(class))) =
+            properties.operand_constraints.stored_mut().get_mut(number)
     {
         class.class = wide_class;
         if class.outer.is_none() {

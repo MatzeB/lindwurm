@@ -189,7 +189,8 @@ fn fold_operand(
         {
             let op = built.op;
             if let Some(properties) = cx.properties_mut::<OperationProperties>(op)
-                && let Some(Some(Type::Class(new))) = properties.operand_constraints.get_mut(target)
+                && let Some(Some(Type::Class(new))) =
+                    properties.operand_constraints.stored_mut().get_mut(target)
             {
                 new.class = old.class;
                 new.subregister = old.subregister;

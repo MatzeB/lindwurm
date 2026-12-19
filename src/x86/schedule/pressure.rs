@@ -219,14 +219,15 @@ pub fn instruction_pressure(
     let constraints = cx
         .operation(operation)
         .properties::<OperationProperties>()
-        .map(|p| p.operand_constraints.clone())
-        .unwrap_or_default();
+        .map_or(&crate::mir::OperandConstraints::Unconstrained(0), |p| {
+            &p.operand_constraints
+        });
     let mut reads: Vec<Read> = Vec::new();
     for (number, (&operand, constraint)) in cx
         .operation(operation)
         .operands()
         .iter()
-        .zip(&constraints)
+        .zip(constraints)
         .enumerate()
     {
         let value = value_of(cx, operand);

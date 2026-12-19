@@ -351,7 +351,7 @@ pub(crate) fn copy_into(
             .properties::<OperationProperties>()
             .expect("properties")
             .clone();
-        properties.operand_constraints = Vec::new();
+        properties.operand_constraints = Default::default();
         let name = context.operation(operation).name;
         let clone = context.add_operation(predecessor, name, properties);
         for result in context.operation(operation).results().to_vec() {

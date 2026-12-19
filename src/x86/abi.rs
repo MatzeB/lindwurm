@@ -1394,7 +1394,7 @@ pub fn materialize_x86_abi(module: &mut Module, index: usize) -> Result<(), Stri
                 context
                     .properties_mut::<crate::mir::OperationProperties>(call)
                     .unwrap()
-                    .operand_constraints = vec![None; count];
+                    .operand_constraints = crate::mir::OperandConstraints::Unconstrained(count);
             }
         }
         for (position, location) in convention.argument_locations.iter().enumerate() {

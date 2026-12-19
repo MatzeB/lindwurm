@@ -240,7 +240,7 @@ pub fn recreated_low(cx: &Context, value: ValueId, forms: &EvexForms) -> Option<
 }
 
 fn widen(cx: &mut Context, operation: OperationId, evex: Opcode) {
-    let constraints = operand_constraints(cx, operation);
+    let constraints = operand_constraints(cx, operation).clone();
     for spec in evex.info().operands() {
         match *spec {
             OperandSpec::ReadRegister {
@@ -349,7 +349,7 @@ fn outside_class(cx: &Context, operation: OperationId, extended: &RegisterUnits)
     let operands = op
         .operands()
         .iter()
-        .zip(&constraints)
+        .zip(constraints)
         .map(|(&o, c)| (cx.operand(o).value.expect("a value"), c.clone()));
     let results = op
         .results()

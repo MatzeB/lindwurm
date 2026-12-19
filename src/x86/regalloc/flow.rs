@@ -506,10 +506,11 @@ fn block_events(
         let constraints = cx
             .operation(operation)
             .properties::<OperationProperties>()
-            .map(|p| p.operand_constraints.clone())
-            .unwrap_or_default();
+            .map_or(&crate::mir::OperandConstraints::Unconstrained(0), |p| {
+                &p.operand_constraints
+            });
         assert_eq!(operands.len(), constraints.len());
-        for (number, (&operand, constraint)) in operands.iter().zip(&constraints).enumerate() {
+        for (number, (&operand, constraint)) in operands.iter().zip(constraints).enumerate() {
             let value = value_of_operand(cx, operand);
             let Some(units) = nonzero(value) else {
                 continue;

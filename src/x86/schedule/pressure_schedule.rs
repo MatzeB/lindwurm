@@ -526,8 +526,9 @@ fn ties_of(
     let constraints = cx
         .operation(operation)
         .properties::<OperationProperties>()
-        .map(|p| p.operand_constraints.clone())
-        .unwrap_or_default();
+        .map_or(&crate::mir::OperandConstraints::Unconstrained(0), |p| {
+            &p.operand_constraints
+        });
     let mut ties = Vec::new();
     for (index, constraint) in constraints.iter().enumerate() {
         if !matches!(constraint, Some(Type::Class(_)))

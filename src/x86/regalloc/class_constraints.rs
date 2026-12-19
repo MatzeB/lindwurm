@@ -167,7 +167,7 @@ pub fn constrain_operand_classes(
         let block_end = 2 * operations.len() as i64;
         let mut ranges: Ranges = Vec::new();
         for &operation in &operations {
-            let constraints = operand_constraints(cx, operation);
+            let constraints = operand_constraints(cx, operation).clone();
             let operands = cx.operation(operation).operands().to_vec();
             assert_eq!(operands.len(), constraints.len());
             for (&operand, constraint) in operands.iter().zip(&constraints) {

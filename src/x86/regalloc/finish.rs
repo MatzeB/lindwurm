@@ -56,7 +56,7 @@ pub fn fold_reload(
     {
         return operation;
     }
-    let constraints = constraints_of(env.cx, operation);
+    let constraints = constraints_of(env.cx, operation).to_vec();
     for (index, constraint) in constraints.iter().enumerate() {
         if !matches!(constraint, Some(Type::Class(_)))
             || tied_result_of(env.cx, operation, index).is_some()

@@ -1325,7 +1325,7 @@ pub fn allocate_operation(
 ) {
     let operands: Vec<OperandId> = env.cx.operation(operation).operands().to_vec();
     let mut results: Vec<ValueId> = env.cx.operation(operation).results().to_vec();
-    let constraints = constraints_of(env.cx, operation);
+    let constraints = constraints_of(env.cx, operation).to_vec();
     let num_constraints = constraints.len();
     assert!(num_constraints <= operands.len());
 
@@ -1403,7 +1403,7 @@ pub fn allocate_operation(
         env.cx.set_operand(duplicate, env.cx.operand(earlier).value);
     }
     // A commutation or a copy of part of a value changed the constraints in place.
-    let constraints = constraints_of(env.cx, operation);
+    let constraints = constraints_of(env.cx, operation).to_vec();
     let vacated = resolve_operands(
         env,
         state,

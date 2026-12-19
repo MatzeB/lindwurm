@@ -406,7 +406,7 @@ fn comparison_of_exchange(
         .find(|(exchange, _)| *exchange == opcode)?;
     let constraints = crate::x86::regalloc::support::operand_constraints(cx, operation);
     let mut expected = None;
-    for (&operand, constraint) in cx.operation(operation).operands().iter().zip(&constraints) {
+    for (&operand, constraint) in cx.operation(operation).operands().iter().zip(constraints) {
         if matches!(constraint, Some(crate::mir::Type::Register(_))) {
             expected = cx.operand(operand).value;
         }

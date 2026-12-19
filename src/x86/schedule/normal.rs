@@ -1192,7 +1192,7 @@ fn tied_input(cx: &Context, operation: OperationId) -> Option<ValueId> {
         .operation(operation)
         .operands()
         .iter()
-        .zip(&constraints)
+        .zip(constraints)
         .enumerate()
     {
         if matches!(constraint, Some(Type::Class(_)))
@@ -1563,13 +1563,14 @@ fn schedule_dependencies(
             let constraints = cx
                 .operation(operation)
                 .properties::<OperationProperties>()
-                .map(|p| p.operand_constraints.clone())
-                .unwrap_or_default();
+                .map_or(&crate::mir::OperandConstraints::Unconstrained(0), |p| {
+                    &p.operand_constraints
+                });
             for (number, (&operand, constraint)) in cx
                 .operation(operation)
                 .operands()
                 .iter()
-                .zip(&constraints)
+                .zip(constraints)
                 .enumerate()
             {
                 let definition = owner_of(cx, value_of_operand(cx, operand));

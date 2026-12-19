@@ -226,7 +226,7 @@ fn mi_operand_removal_follows_constraints_and_use_lists() {
         .operation(op)
         .properties::<OperationProperties>()
         .unwrap();
-    assert_eq!(props.operand_constraints, [Some(Type::State)]);
+    assert!(props.operand_constraints.iter().eq(&[Some(Type::State)]));
     assert_valid(&module);
 }
 

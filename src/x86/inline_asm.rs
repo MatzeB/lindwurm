@@ -271,7 +271,7 @@ impl AsmOperand {
     fn constraint<'a>(
         &self,
         results: &[&'a Type],
-        operands: &'a [Option<Type>],
+        operands: &'a crate::mir::OperandConstraints,
     ) -> Option<&'a Type> {
         let index = usize::try_from(self.index).ok()?;
         let constraint = match self.kind {
@@ -289,7 +289,7 @@ impl AsmOperands {
     pub fn reference_errors(
         &self,
         results: &[&Type],
-        operands: &[Option<Type>],
+        operands: &crate::mir::OperandConstraints,
         edges: usize,
     ) -> Vec<String> {
         let mut errors = Vec::new();

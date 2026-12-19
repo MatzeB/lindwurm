@@ -260,7 +260,7 @@ impl DataValue {
 #[derive(Clone, Debug, PartialEq)]
 pub struct OperationProperties {
     pub generic: GenericProps,
-    pub operand_constraints: Vec<Option<Type>>,
+    pub operand_constraints: OperandConstraints,
     /// The properties fields of an x86 machine instruction, in the order of its layout
     /// (`InstructionInfo::properties`); empty for every other operation.
     pub machine: Vec<crate::x86::operands::PropValue>,
@@ -269,7 +269,7 @@ impl OperationProperties {
     pub fn new(generic: impl Into<GenericProps>) -> Self {
         Self {
             generic: generic.into(),
-            operand_constraints: Vec::new(),
+            operand_constraints: Default::default(),
             machine: Vec::new(),
         }
     }
@@ -424,6 +424,9 @@ impl Default for BlockProperties {
         }
     }
 }
+mod operand_constraints;
+pub use operand_constraints::OperandConstraints;
+
 pub type Context = ir::Context<Type, BlockProperties>;
 
 // The sizes of the most numerous nodes, pinned so that a change that grows them is noticed
@@ -440,6 +443,7 @@ const _: () = {
     assert!(std::mem::size_of::<Option<ir::Operand>>() == 40);
     assert!(std::mem::size_of::<Option<ir::BlockEdge>>() == 56);
     assert!(std::mem::size_of::<Type>() == 48);
+    assert!(std::mem::size_of::<OperandConstraints>() == 24);
     assert!(std::mem::size_of::<OperationProperties>() == 128);
     assert!(std::mem::size_of::<GenericProps>() == 80);
     assert!(std::mem::size_of::<crate::x86::operands::PropValue>() == 64);
@@ -818,13 +822,7 @@ pub fn remove_mi_operands(context: &mut Context, op: OperationId, start: usize, 
     for value in &mut properties.machine {
         value.remap_operands(&mapping, program);
     }
-    let mut next = vec![None; mapping.iter().flatten().count()];
-    for (old, new) in mapping.into_iter().enumerate() {
-        if let Some(new) = new {
-            next[new] = properties.operand_constraints[old].clone();
-        }
-    }
-    properties.operand_constraints = next;
+    properties.operand_constraints.remap(&mapping);
 }
 /// Insert before an existing terminator, as the Python MIR builder does.
 pub fn new_mi_operation(
@@ -1156,7 +1154,7 @@ pub fn finalize_frame_names(context: &mut Context, function: &mut MIFunction) {
             let Some(properties) = context.properties_mut::<OperationProperties>(operation) else {
                 continue;
             };
-            for constraint in &mut properties.operand_constraints {
+            for constraint in properties.operand_constraints.stored_mut() {
                 if let Some(Type::StackContents(name)) = constraint
                     && let Some(final_name) = names.get(name)
                 {
