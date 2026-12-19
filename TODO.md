@@ -214,6 +214,17 @@ bytes to about 16 and `OperandSpec` from 40 to about 16. The `by_name` binary se
 blob slices. Measure startup (`cg_test` on an empty module) and image size before and after; do it
 only if it shows. The generator (`scripts/generate_x86_tables.py`) is the only place to change.
 
+## Recurrence analysis
+
+- [ ] Make `LoopRecurrences::invariant_in` iterative in `src/llvm_analysis/recurrence/analysis.rs`.
+  The 8,192 nested extensions in `deep_extension_dags_are_not_recursively_expanded_by_any_extend`
+  overflow a 2 MiB debug test stack during `Registers::check`, before expansion. Release skips
+  that check, but LSR also calls `has_variant_terms` directly. On an 8 MiB main stack the direct
+  release call passed at 65,312 extensions and overflowed at 65,372. The driver uses a 256 MiB
+  worker. Use an explicit depth-first stack for composite terms, preserving child order, early
+  exit on the first variant child and caching completed results by term and header. Test the
+  direct call on the same deep expression in both builds.
+
 ## Performance
 
 
