@@ -198,7 +198,7 @@ impl Module {
                             result,
                             data: data.data(),
                             inputs,
-                            metadata: data.metadata.clone(),
+                            metadata: data.metadata().to_vec(),
                         });
                     }
                     BlockItem::DebugRecord(id) => {
@@ -478,7 +478,8 @@ impl Module {
                         node: metadata_map[&attachment.node],
                     })
                     .collect();
-                self.instructions[id.slot()].as_mut().unwrap().metadata = metadata;
+                self.instructions[id.slot()].as_mut().unwrap().metadata =
+                    self.payloads.store_metadata(metadata);
                 operand_assignments.extend(
                     self.instruction(id)?.operands().iter().copied().zip(
                         plan.inputs

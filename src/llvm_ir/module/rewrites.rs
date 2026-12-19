@@ -267,14 +267,18 @@ impl Module {
             operands,
             result: original.result,
             parent: original.parent,
-            metadata: original
-                .metadata
-                .iter()
-                .filter(|attachment| {
-                    !drop_unknown_metadata || matches!(attachment.kind, MD_DBG | MD_ANNOTATION)
-                })
-                .cloned()
-                .collect(),
+            metadata: if drop_unknown_metadata {
+                let kept = self
+                    .payloads
+                    .metadata(original.metadata)
+                    .iter()
+                    .filter(|a| matches!(a.kind, MD_DBG | MD_ANNOTATION))
+                    .cloned()
+                    .collect();
+                self.payloads.store_metadata(kept)
+            } else {
+                original.metadata
+            },
         });
         if let Err(error) = self.check_linked_instruction_impl(id, true) {
             // Undo the links in reverse: the new uses come off the tails, then the old ones

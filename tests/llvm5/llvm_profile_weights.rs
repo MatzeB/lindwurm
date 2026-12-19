@@ -209,7 +209,25 @@ fn swapping_shared_weights_leaves_other_consumers_and_phi_inputs_unchanged() {
     let branch = module.block(blocks[0]).unwrap().instructions()[0];
     let other = module.block(blocks[1]).unwrap().instructions()[0];
     let phi = module.block(blocks[2]).unwrap().instructions()[0];
-    let phi_before = format!("{:?}", module.instruction(phi).unwrap());
+    // InstructionRef's Debug includes other instructions' payloads, including
+    // the branch metadata that this edit changes. Snapshot the PHI itself.
+    let snapshot = |module: &Module| {
+        let inst = module.instruction(phi).unwrap();
+        let inputs = inst
+            .operands()
+            .iter()
+            .map(|&id| (id, module.operand(id).unwrap()))
+            .collect::<Vec<_>>();
+        (
+            inst.opcode,
+            inst.parent,
+            inst.result,
+            inst.data(),
+            inst.metadata().to_vec(),
+            inputs,
+        )
+    };
+    let phi_before = snapshot(&module);
     let shared = module.instruction(branch).unwrap().metadata()[0].node;
     let annotation = module.instruction(branch).unwrap().metadata()[1].clone();
     let old = module.instruction_branch_weights(branch).unwrap().unwrap();
@@ -230,20 +248,14 @@ fn swapping_shared_weights_leaves_other_consumers_and_phi_inputs_unchanged() {
         module.instruction(branch).unwrap().metadata()[1],
         annotation
     );
-    assert_eq!(
-        format!("{:?}", module.instruction(phi).unwrap()),
-        phi_before
-    );
+    assert_eq!(snapshot(&module), phi_before);
     // Even identical destinations need a weight swap; PHIs remain unchanged.
     module.swap_branch_successors(other).unwrap();
     assert_eq!(
         module.instruction_branch_weights(other).unwrap(),
         Some(vec![old[1], old[0]])
     );
-    assert_eq!(
-        format!("{:?}", module.instruction(phi).unwrap()),
-        phi_before
-    );
+    assert_eq!(snapshot(&module), phi_before);
     stable(&module);
 }
 

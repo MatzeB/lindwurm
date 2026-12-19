@@ -30,7 +30,7 @@ impl Module {
         name: Option<super::super::ValueName>,
         remap: &[(ValueId, ValueId)],
     ) -> Result<InstructionId, IrError> {
-        let metadata = self.instruction(source)?.metadata.clone();
+        let metadata = self.instruction(source)?.metadata().to_vec();
         self.clone_instruction_before_with_metadata(source, anchor, name, remap, metadata)
     }
 
@@ -54,7 +54,8 @@ impl Module {
             plan.data,
             &plan.values,
         )?;
-        self.instructions[id.slot()].as_mut().unwrap().metadata = plan.metadata;
+        self.instructions[id.slot()].as_mut().unwrap().metadata =
+            self.payloads.store_metadata(plan.metadata);
         Ok(id)
     }
 
@@ -67,7 +68,7 @@ impl Module {
         name: Option<super::super::ValueName>,
         remap: &[(ValueId, ValueId)],
     ) -> Result<InstructionId, IrError> {
-        let metadata = self.instruction(source)?.metadata.clone();
+        let metadata = self.instruction(source)?.metadata().to_vec();
         self.clone_instruction_to_end_with_metadata(source, block, name, remap, metadata)
     }
 
@@ -89,7 +90,8 @@ impl Module {
             plan.data,
             &plan.values,
         )?;
-        self.instructions[id.slot()].as_mut().unwrap().metadata = plan.metadata;
+        self.instructions[id.slot()].as_mut().unwrap().metadata =
+            self.payloads.store_metadata(plan.metadata);
         Ok(id)
     }
 

@@ -70,7 +70,7 @@ impl Module {
         self.instructions[instruction.slot()]
             .as_mut()
             .unwrap()
-            .metadata = metadata;
+            .metadata = self.payloads.store_metadata(metadata);
         Ok(())
     }
 
@@ -86,7 +86,7 @@ impl Module {
         if !self.metadata_kinds.valid(kind) {
             return Err(IrError::InvalidMetadata);
         }
-        let mut metadata = self.instruction(instruction)?.metadata.clone();
+        let mut metadata = self.instruction(instruction)?.metadata().to_vec();
         match (metadata.iter().position(|entry| entry.kind == kind), node) {
             (Some(position), Some(node)) => metadata[position].node = node,
             (Some(position), None) => {
@@ -176,5 +176,41 @@ impl Module {
         self.discard_use_list_orders();
         self.globals[global.slot()].as_mut().unwrap().metadata = metadata;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod attachment_tests {
+    #[test]
+    fn replacing_a_list_keeps_the_marked_range_and_other_instructions_intact() {
+        let mut module = crate::llvm_parse::parse_module(
+            r#"
+define void @f(ptr %p) {
+  store i32 0, ptr %p, !first !0, !second !1
+  store i32 1, ptr %p, !first !0, !second !1
+  ret void
+}
+!0 = !{i32 0}
+!1 = !{i32 1}
+"#,
+        )
+        .unwrap();
+        let (_, f) = module.functions().next().unwrap();
+        let ids = module.block(f.blocks()[0]).unwrap().instructions();
+        let (a, b) = (ids[0], ids[1]);
+        let original = module.instruction(a).unwrap().metadata().to_vec();
+        let saved = module.instruction(a).unwrap().metadata;
+        let marks = module.payloads.marks();
+        let mut reversed = original.clone();
+        reversed.reverse();
+        module
+            .set_instruction_metadata(a, reversed.clone())
+            .unwrap();
+        assert_eq!(module.instruction(a).unwrap().metadata(), reversed);
+        assert_eq!(module.instruction(b).unwrap().metadata(), original);
+        assert_eq!(module.payloads.metadata(saved), original);
+        module.instructions[a.slot()].as_mut().unwrap().metadata = saved;
+        module.payloads.truncate(marks);
+        assert_eq!(module.instruction(a).unwrap().metadata(), original);
     }
 }

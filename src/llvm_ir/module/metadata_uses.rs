@@ -71,7 +71,12 @@ impl Module {
         }
         for (slot, instruction) in self.instructions.iter().enumerate() {
             if let Some(instruction) = instruction {
-                for (index, attachment) in instruction.metadata.iter().enumerate() {
+                for (index, attachment) in self
+                    .payloads
+                    .metadata(instruction.metadata)
+                    .iter()
+                    .enumerate()
+                {
                     add(
                         MetadataUseOwner::Instruction(InstructionId::new(self.id, slot)),
                         index,
@@ -157,7 +162,7 @@ impl Module {
             MetadataUseOwner::Global(id) => &self.global(id)?.metadata,
             MetadataUseOwner::IndirectSymbol(id) => &self.indirect_symbol(id)?.metadata,
             MetadataUseOwner::Function(id) => &self.function(id)?.metadata,
-            MetadataUseOwner::Instruction(id) => &self.instruction(id)?.metadata,
+            MetadataUseOwner::Instruction(id) => self.instruction(id)?.metadata(),
         };
         attachments
             .get(use_.index)
@@ -195,9 +200,9 @@ impl Module {
             MetadataUseOwner::Function(id) => {
                 &mut self.functions[id.slot()].as_mut().unwrap().metadata
             }
-            MetadataUseOwner::Instruction(id) => {
-                &mut self.instructions[id.slot()].as_mut().unwrap().metadata
-            }
+            MetadataUseOwner::Instruction(id) => self
+                .payloads
+                .metadata_mut(self.instructions[id.slot()].as_ref().unwrap().metadata),
         };
         &mut attachments[use_.index].node
     }

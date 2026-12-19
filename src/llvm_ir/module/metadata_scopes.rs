@@ -54,7 +54,12 @@ impl Module {
             .map(|i| self.instruction_ref(i))
         {
             let function = Reach::Function(self.block(instruction.parent)?.parent);
-            pending.extend(instruction.metadata.iter().map(|a| (a.node, function)));
+            pending.extend(
+                self.payloads
+                    .metadata(instruction.metadata)
+                    .iter()
+                    .map(|a| (a.node, function)),
+            );
         }
         // A node's reach only rises (none, one function, the module), so each node is entered at
         // most twice.

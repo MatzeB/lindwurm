@@ -138,6 +138,10 @@ Sources:
    `BigInt` for a number that does not fit one; each number has one representation, so equality
    and hashing compare it directly. Strings and symbol lists of metadata are boxed slices.
    `MetadataValue` is 24 bytes, `Constant` 64, as the bounds of a GEP's `inrange` are integers.
+6. **Instruction metadata in a pool.** Each instruction owns an ordered range of attachments in
+   `Payloads`. The two 32-bit indices bring `Instruction` from 64 to 48 bytes. Replacing a list
+   appends a new range. A failed edit restores the old range and truncates the pool. Clones
+   have separate ranges so editing a reference in one leaves the other intact.
 
 ## Measurements
 

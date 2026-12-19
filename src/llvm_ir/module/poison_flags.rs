@@ -21,8 +21,7 @@ impl<'a> InstructionRef<'a> {
     /// Matches LLVM's range, nonnull and align metadata classification; this
     /// does not inspect call attributes or immediate-UB metadata such as noundef.
     pub fn has_poison_generating_metadata(self) -> bool {
-        self.instruction
-            .metadata
+        self.metadata()
             .iter()
             .any(|entry| poison_metadata(entry.kind))
     }
@@ -65,11 +64,10 @@ impl Module {
         if !self.instruction(id)?.has_poison_generating_metadata() {
             return Ok(false);
         }
-        self.instructions[id.slot()]
-            .as_mut()
-            .unwrap()
-            .metadata
-            .retain(|entry| !poison_metadata(entry.kind));
+        self.payloads.retain_metadata(
+            &mut self.instructions[id.slot()].as_mut().unwrap().metadata,
+            |entry| !poison_metadata(entry.kind),
+        );
         self.discard_use_list_orders();
         Ok(true)
     }
@@ -99,12 +97,13 @@ impl Module {
         self.instruction(id)?;
         let instruction = self.instructions[id.slot()].as_mut().unwrap();
         let mut changed = false;
-        instruction.metadata.retain(|entry| {
-            let retain =
-                matches!(entry.kind, MD_DBG | MD_DIASSIGNID) || known.contains(&entry.kind);
-            changed |= !retain;
-            retain
-        });
+        self.payloads
+            .retain_metadata(&mut instruction.metadata, |entry| {
+                let retain =
+                    matches!(entry.kind, MD_DBG | MD_DIASSIGNID) || known.contains(&entry.kind);
+                changed |= !retain;
+                retain
+            });
         if let Some(properties) = self.payloads.call_mut(&instruction.data) {
             for attributes in std::iter::once(&mut properties.return_attributes)
                 .chain(properties.argument_attributes.iter_mut())

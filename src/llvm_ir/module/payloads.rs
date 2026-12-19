@@ -6,7 +6,7 @@ use super::{
     AllocaProperties, AtomicRmwProperties, CallProperties, CastProperties, CatchSwitchProperties,
     CmpXchgProperties, FastMathFlags, FcmpProperties, FenceProperties, GepProperties,
     IcmpProperties, Index, InstructionData, IntegerFlags, LandingPadProperties, MemoryProperties,
-    OperandId,
+    MetadataAttachment, OperandId,
 };
 
 /// An instruction's data as it is stored: small kinds inline, the others a row of their table
@@ -52,6 +52,9 @@ pub(crate) struct Payloads {
     /// the list it read then; only a list that ends the pool and starts at or after
     /// `operand_floor` grows in place.
     operand_lists: Vec<OperandId>,
+    /// Each instruction owns a separate ordered slice. Replacement appends a
+    /// new slice, so rollback can restore the old range and truncate the pool.
+    attachments: Vec<MetadataAttachment>,
     /// The length of `operand_lists` at the last `marks`. A list from before the marks never
     /// grows in place, so that `truncate` leaves no list reaching past the end, whatever list
     /// the failed edit grew and did not restore.
@@ -130,7 +133,51 @@ impl Payload {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct MetadataRange {
+    start: Index,
+    len: Index,
+}
+
+impl MetadataRange {
+    fn indices(self) -> std::ops::Range<usize> {
+        row(self.start)..row(self.start) + row(self.len)
+    }
+}
+
 impl Payloads {
+    pub(super) fn metadata(&self, range: MetadataRange) -> &[MetadataAttachment] {
+        &self.attachments[range.indices()]
+    }
+
+    pub(super) fn metadata_mut(&mut self, range: MetadataRange) -> &mut [MetadataAttachment] {
+        &mut self.attachments[range.indices()]
+    }
+
+    pub(super) fn store_metadata(&mut self, entries: Vec<MetadataAttachment>) -> MetadataRange {
+        let range = MetadataRange {
+            start: index(self.attachments.len()),
+            len: index(entries.len()),
+        };
+        self.attachments.extend(entries);
+        range
+    }
+
+    pub(super) fn retain_metadata(
+        &mut self,
+        range: &mut MetadataRange,
+        mut keep: impl FnMut(&MetadataAttachment) -> bool,
+    ) {
+        let mut n = 0;
+        for i in range.indices() {
+            if keep(&self.attachments[i]) {
+                self.attachments.swap(row(range.start) + n, i);
+                n += 1;
+            }
+        }
+        range.len = index(n);
+    }
+
     /// Give back spare room, as [`super::Module::shrink_tables`] does.
     pub(super) fn shrink(&mut self) {
         macro_rules! shrink {
@@ -145,6 +192,7 @@ impl Payloads {
             atomic_rmw,
             landing_pads,
             calls,
+            attachments,
             operand_lists
         );
     }
@@ -221,9 +269,10 @@ impl Payloads {
     }
 
     /// The lengths of the tables, for [`Self::truncate`] to undo what was stored since.
-    pub(crate) fn marks(&mut self) -> [usize; 9] {
+    pub(crate) fn marks(&mut self) -> [usize; 10] {
         self.operand_floor.0 = self.operand_lists.len();
         [
+            self.attachments.len(),
             self.operand_lists.len(),
             self.geps.len(),
             self.aggregate_indices.len(),
@@ -237,8 +286,9 @@ impl Payloads {
     }
 
     /// Drop the rows stored since `marks` were taken; a failed edit leaves no trace.
-    pub(crate) fn truncate(&mut self, marks: [usize; 9]) {
+    pub(crate) fn truncate(&mut self, marks: [usize; 10]) {
         let [
+            attachments,
             operand_lists,
             geps,
             aggregate_indices,
@@ -249,6 +299,7 @@ impl Payloads {
             landing_pads,
             calls,
         ] = marks;
+        self.attachments.truncate(attachments);
         self.operand_lists.truncate(operand_lists);
         self.geps.truncate(geps);
         self.aggregate_indices.truncate(aggregate_indices);

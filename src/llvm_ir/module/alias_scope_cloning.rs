@@ -167,7 +167,7 @@ impl Module {
             self.check_instruction_metadata_contracts(instruction, instruction.metadata(), false)?;
             plans.push(ScopeRemap {
                 instruction: id,
-                metadata: instruction.metadata.clone(),
+                metadata: instruction.metadata().to_vec(),
                 lists,
                 declaration,
             });
@@ -242,7 +242,7 @@ impl Module {
             self.instructions[plan.instruction.slot()]
                 .as_mut()
                 .unwrap()
-                .metadata = plan.metadata;
+                .metadata = self.payloads.store_metadata(plan.metadata);
         }
         Ok(changed)
     }

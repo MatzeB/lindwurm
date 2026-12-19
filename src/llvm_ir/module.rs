@@ -136,7 +136,7 @@ pub use operand_views::{
     BranchOperands, CallOperands, GepOperands, InstructionOperands, PhiIncoming, PhiOperands,
     SwitchCase, SwitchOperands,
 };
-use payloads::{OperandRange, Payload, Payloads};
+use payloads::{MetadataRange, OperandRange, Payload, Payloads};
 pub use pointer_facts::{PointerDereferenceability, PointerQueryError};
 pub use pointer_metadata::PointerResultMetadata;
 pub use post_dominance::PostDominanceInfo;
@@ -163,7 +163,8 @@ pub(crate) fn valid_alignment(value: u64) -> bool {
 // (doc/llvm_ir_layout.md). Debug builds add a module tag to every handle.
 #[cfg(not(debug_assertions))]
 const _: () = {
-    assert!(std::mem::size_of::<Instruction>() == 64);
+    assert!(std::mem::size_of::<Instruction>() == 48);
+    assert!(std::mem::size_of::<MetadataRange>() == 8);
     assert!(std::mem::size_of::<Value>() == 32);
     assert!(std::mem::size_of::<MetadataValue>() == 24);
     assert!(std::mem::size_of::<IntegerValue>() == 16);
@@ -1137,13 +1138,7 @@ pub struct Instruction {
     operands: OperandRange,
     pub result: Option<ValueId>,
     data: Payload,
-    metadata: Vec<MetadataAttachment>,
-}
-
-impl Instruction {
-    pub fn metadata(&self) -> &[MetadataAttachment] {
-        &self.metadata
-    }
+    metadata: MetadataRange,
 }
 
 /// An instruction together with the module tables its data may live in: what
@@ -1173,7 +1168,7 @@ impl<'a> InstructionRef<'a> {
     }
 
     pub fn metadata(self) -> &'a [MetadataAttachment] {
-        &self.instruction.metadata
+        self.payloads.metadata(self.instruction.metadata)
     }
 
     pub fn bundle_inputs(self, index: usize) -> Option<&'a [OperandId]> {
@@ -3251,7 +3246,7 @@ impl Module {
         kind: MetadataKind,
         node: MetadataId,
     ) -> Result<(), IrError> {
-        let present = &self.instruction(instruction)?.metadata;
+        let present = self.instruction(instruction)?.metadata();
         let mut metadata = Vec::with_capacity(present.len() + 1);
         metadata.extend_from_slice(present);
         metadata.push(MetadataAttachment { kind, node });
@@ -3269,10 +3264,11 @@ impl Module {
     ) -> Result<(), IrError> {
         let function = self.block(self.instruction(instruction)?.parent)?.parent;
         let source = self.instruction(source)?;
-        if self.block(source.parent)?.parent != function || !source.metadata.contains(attachment) {
+        if self.block(source.parent)?.parent != function || !source.metadata().contains(attachment)
+        {
             return self.attach_instruction_metadata(instruction, attachment.kind, attachment.node);
         }
-        let present = &self.instruction(instruction)?.metadata;
+        let present = self.instruction(instruction)?.metadata();
         let mut metadata = Vec::with_capacity(present.len() + 1);
         metadata.extend_from_slice(present);
         metadata.push(attachment.clone());
@@ -6752,7 +6748,7 @@ impl Module {
             operands,
             result,
             data,
-            metadata: Vec::new(),
+            metadata: MetadataRange::default(),
         }));
         let block = self.blocks[block.slot()].as_mut().unwrap();
         block.instructions.insert(position, id);
@@ -8689,7 +8685,7 @@ impl Module {
             .flatten()
             .map(|i| self.instruction_ref(i))
         {
-            for attachment in &instruction.metadata {
+            for attachment in self.payloads.metadata(instruction.metadata) {
                 if self.block(instruction.parent)?.parent != function
                     && self.metadata_reaches(attachment.node, target, seen)?
                 {
@@ -9438,7 +9434,7 @@ impl Module {
             if let Some(properties) = instruction.call_properties() {
                 self.check_call_attributes(properties, None)?;
             }
-            for attachment in &instruction.metadata {
+            for attachment in self.payloads.metadata(instruction.metadata) {
                 self.metadata_node(attachment.node)?
                     .data
                     .as_ref()
@@ -10397,7 +10393,7 @@ impl Module {
             .flatten()
             .map(|i| self.instruction_ref(i))
         {
-            for attachment in &instruction.metadata {
+            for attachment in self.payloads.metadata(instruction.metadata) {
                 self.metadata_node(attachment.node)?
                     .data
                     .as_ref()
@@ -10851,7 +10847,7 @@ impl Module {
                         if let Some(properties) = instruction.call_properties() {
                             self.check_call_attributes(properties, None)?;
                         }
-                        for attachment in &instruction.metadata {
+                        for attachment in self.payloads.metadata(instruction.metadata) {
                             self.metadata_node(attachment.node)?
                                 .data
                                 .as_ref()

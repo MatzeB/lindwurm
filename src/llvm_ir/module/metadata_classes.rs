@@ -83,7 +83,12 @@ impl Module {
             .flatten()
             .map(|i| self.instruction_ref(i))
         {
-            roots.extend(instruction.metadata.iter().map(|a| a.node));
+            roots.extend(
+                self.payloads
+                    .metadata(instruction.metadata)
+                    .iter()
+                    .map(|a| a.node),
+            );
         }
         for node in roots {
             if argument_list(node)? {
@@ -148,7 +153,7 @@ impl Module {
             .flatten()
             .map(|i| self.instruction_ref(i))
         {
-            for attachment in &instruction.metadata {
+            for attachment in self.payloads.metadata(instruction.metadata) {
                 self.check_metadata_node_class(attachment.node, false)?;
             }
         }

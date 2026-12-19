@@ -166,7 +166,7 @@ impl Module {
             pad.opcode,
             self.payloads.save(&pad.data),
             pad.operands,
-            pad.metadata.clone(),
+            pad.metadata,
         );
         let mut touched: Vec<_> = plan
             .edges

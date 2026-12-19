@@ -88,7 +88,7 @@ mod tests {
             let original = module.instruction(id).unwrap();
             let slots = original.operands().to_vec();
             let mut properties = original.call_properties().unwrap().clone();
-            let metadata = original.metadata.clone();
+            let metadata = original.metadata().to_vec();
             let operands = module.operands.clone();
             let uses: Vec<_> = module
                 .values
@@ -120,7 +120,7 @@ mod tests {
                 uses
             );
             assert_eq!(module.instruction(id).unwrap().operands(), slots);
-            assert_eq!(module.instruction(id).unwrap().metadata, metadata);
+            assert_eq!(module.instruction(id).unwrap().metadata(), metadata);
             assert!(module.use_list_order_is_active(hint).unwrap());
             assert_eq!(module.function(function).unwrap().blocks().len(), 1);
             assert_eq!(crate::llvm_print::print_module(&module).unwrap(), before);

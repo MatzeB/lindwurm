@@ -382,7 +382,7 @@ impl Module {
             }
         }
         let function = self.block(instruction.parent)?.parent;
-        let mut metadata = instruction.metadata.clone();
+        let mut metadata = instruction.metadata().to_vec();
         let position = metadata.iter().position(|a| a.kind == MD_PROF);
         if metadata.iter().filter(|a| a.kind == MD_PROF).count() > 1 {
             return Err(IrError::InvalidMetadata);
@@ -445,7 +445,7 @@ impl Module {
             expected: profile.expected,
         });
         let changed_weights = reversed.as_ref() != weights.as_ref();
-        let mut metadata = instruction.metadata.clone();
+        let mut metadata = instruction.metadata().to_vec();
         let function = self.block(instruction.parent)?.parent;
         self.check_instruction_metadata_for_function(function, &metadata)?;
         self.check_instruction_metadata_contracts(instruction, &metadata, true)?;
@@ -466,7 +466,8 @@ impl Module {
                 // Last fallible operation; it restores slots/reverse uses on error.
                 module.set_operands(&[(true_destination, right), (false_destination, left)])?;
                 if changed_weights {
-                    module.instructions[id.slot()].as_mut().unwrap().metadata = metadata;
+                    module.instructions[id.slot()].as_mut().unwrap().metadata =
+                        module.payloads.store_metadata(metadata);
                     module.discard_use_list_orders();
                 }
                 Ok(())
