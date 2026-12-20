@@ -1421,6 +1421,7 @@ pub fn x86_late_combine(
     function: &mut MIFunction,
     data: Option<&crate::llvm_ir::Module>,
     policy: &X86Policy,
+    am: &mut crate::mir::analyses::Manager<'_>,
 ) -> Result<(), String> {
     let use_inc_dec = policy.use_inc_dec;
     crate::x86::flags_late::reuse_surviving_memory_comparisons(cx, function);
@@ -1444,7 +1445,7 @@ pub fn x86_late_combine(
             }
         }
     }
-    crate::x86::backedge_shifts::hoist_hot_backedge_shifts(cx, function);
+    crate::x86::backedge_shifts::hoist_hot_backedge_shifts(cx, function, am);
     for &block in &blocks {
         for operation in cx.block(block).operations().to_vec() {
             place_multiply_constant(cx, operation);

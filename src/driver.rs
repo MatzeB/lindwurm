@@ -2130,6 +2130,7 @@ fn run_stage(
                     &mut functions[function],
                     data.as_ref(),
                     &policy,
+                    am,
                 )
                 .map_err(Message)?;
                 crate::mir::analyses::preserve_flow(am);

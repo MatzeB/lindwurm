@@ -137,3 +137,37 @@ fn unmarked_and_replaced() {
     run.forget();
     assert!(run.analyses().get_cached_analysis(Size).is_none());
 }
+
+#[test]
+fn failed_pass_drops_marked_results() {
+    let mut run = PassRunContext::<Ir>::default();
+    let mut ir = vec![1];
+    run.analyses().get_analysis(&ir, Size);
+    let failed: Result<(), _> = run.managed_pass(|am| {
+        am.mark_all_analyses_preserved();
+        ir.push(1);
+        Err("failed pass")
+    });
+    assert_eq!(failed, Err("failed pass"));
+    assert!(run.analyses().get_cached_analysis(Size).is_none());
+}
+
+#[test]
+fn audit_replays_parameters_and_keeps_the_live_cache() {
+    let mut ir = vec![1];
+    let mut run = PassRunContext::<Ir>::default();
+    let mut am = run.analyses();
+    am.get_analysis(&ir, Other);
+    am.get_analysis(&ir, Scaled(3));
+    let mut scratch = Default::default();
+    let mut fresh = Manager::new(&mut scratch);
+    assert_eq!(am.audit(&ir, &mut fresh), None);
+    assert_eq!(*fresh.get_cached_analysis(Other).unwrap(), 2);
+    assert_eq!(*fresh.get_cached_analysis(Scaled(3)).unwrap(), 3);
+    ir.push(2);
+    assert!(
+        am.audit(&ir, &mut Manager::new(&mut Default::default()))
+            .is_some()
+    );
+    assert_eq!(*am.get_cached_analysis(Size).unwrap(), 1);
+}

@@ -6,7 +6,7 @@
 //! comparison the latch. The exit may execute one additional shift, so this requires a strongly
 //! biased back edge and proves that the shifted register is dead on the other path. Every query
 //! uses the existing physical assignments.
-use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
+use crate::graph::dominance::DominatorTree;
 use crate::ir::{BlockId, Trait, ValueProducer};
 use crate::mir::{Context, MIFunction};
 use crate::x86::access::value_of_operand;
@@ -171,7 +171,11 @@ fn hoist_shift(cx: &mut Context, block: BlockId, dominators: &DominatorTree<Bloc
 
 /// Hoist only guarded edge shifts, before cached liveness is constructed (Python
 /// `hoist_hot_backedge_shifts`).
-pub fn hoist_hot_backedge_shifts(cx: &mut Context, function: &MIFunction) {
+pub fn hoist_hot_backedge_shifts(
+    cx: &mut Context,
+    function: &MIFunction,
+    am: &mut crate::mir::analyses::Manager<'_>,
+) {
     let blocks = function.blocks(cx).to_vec();
     if !blocks.iter().any(|&b| {
         cx.block(b).incoming().len() == 1
@@ -184,14 +188,7 @@ pub fn hoist_hot_backedge_shifts(cx: &mut Context, function: &MIFunction) {
     }) {
         return;
     }
-    let Some(entry) = function.entry(cx) else {
-        return;
-    };
-    let dominators = compute_dominator_tree(
-        entry,
-        |b| cx.predecessors_iter(b),
-        |b| cx.successors_iter(b),
-    );
+    let dominators = am.get_analysis((cx, function), crate::mir::analyses::dominators);
     for block in blocks {
         hoist_shift(cx, block, &dominators);
     }

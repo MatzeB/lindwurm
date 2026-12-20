@@ -10,7 +10,6 @@ use std::collections::BinaryHeap;
 
 use crate::graph::block_frequency::{BlockFrequencyInfo, BranchProbabilityInfo};
 use crate::graph::dfs::postorder;
-use crate::graph::dominance::compute_dominator_tree;
 use crate::graph::loops::{LoopId, LoopInfo, LoopRegion, Member, loop_regions};
 use crate::ir::{BlockId, IdMap, OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::mir::branch_probability::estimate_zero_back_edges;
@@ -1429,6 +1428,8 @@ fn called_loop_iterations(
     a: &Analysis,
     placed: &[BlockId],
     candidates: HashSet<LoopId>,
+    function: &MIFunction,
+    am: &mut crate::mir::analyses::Manager<'_>,
 ) -> HashSet<LoopId> {
     let candidates: HashSet<LoopId> = candidates.into_iter().filter(|&l| a.innermost(l)).collect();
     if candidates.is_empty() {
@@ -1446,11 +1447,7 @@ fn called_loop_iterations(
     if calls.is_empty() {
         return HashSet::default();
     }
-    let tree = compute_dominator_tree(
-        placed[0],
-        |b| cx.predecessors_iter(b),
-        |b| cx.successors_iter(b),
-    );
+    let tree = am.get_analysis((cx, function), crate::mir::analyses::dominators);
     let mut eligible = HashSet::default();
     for &block in &a.loops.order {
         let l = a.loop_of(block);
@@ -1566,6 +1563,8 @@ fn compact_loops(
     a: &Analysis,
     placed: Vec<BlockId>,
     recursive: &HashSet<BlockId>,
+    function: &MIFunction,
+    am: &mut crate::mir::analyses::Manager<'_>,
 ) -> Vec<BlockId> {
     // Greedy placement has already put exceptionally cold arms at the end. Pulling them back
     // into a loop can separate its entry from its hot body and make every entry jump over a
@@ -1592,7 +1591,7 @@ fn compact_loops(
         cut -= 1;
     }
     let candidates: HashSet<LoopId> = placed[cut..].iter().map(|&b| a.loop_of(b)).collect();
-    let mut eligible = called_loop_iterations(cx, a, &placed, candidates);
+    let mut eligible = called_loop_iterations(cx, a, &placed, candidates, function, am);
     for &block in recursive {
         eligible.remove(&a.loop_of(block));
     }
@@ -2366,7 +2365,7 @@ pub fn layout_blocks(
                 .any(|&o| calls_itself(cx, &name, o))
         })
         .collect();
-    let placed = compact_loops(cx, &a, placed, &recursive);
+    let placed = compact_loops(cx, &a, placed, &recursive, function, am);
     keep_forwarded_probes(cx, function, &a.forward);
     rewrite_forwarded_edges(cx, function, &a.forward);
     // Each edge that took over a forwarded block's edge reads `arbitrary` bits of its own.
