@@ -126,8 +126,10 @@ def zero_back_edge(
 
 def estimate_zero_back_edges(
     loops: LoopInfo[Block], forward: Mapping[Block, Block]
-) -> None:
-    """Give every block for which `zero_back_edge()` holds the estimate
+) -> bool:
+    """Return whether any probability changed.
+
+    Give every block for which `zero_back_edge()` holds the estimate
     instead of its probabilities, which are then no longer profiled. The
     loop vectorizer gives its loops `!{i32 1, i32 0}` from its own estimate,
     not from what ran: a vector loop that runs once per entry is right to
@@ -136,6 +138,7 @@ def estimate_zero_back_edges(
     it would branch out and jump back each time. Block layout calls this
     when nothing moves code any more, so that a wrong zero costs at most a
     jump out of the loop (doc/block_layout.md, "Joins and profile data")."""
+    changed = False
     exit_block: Block | None = None
     regions: dict[Loop[Block], LoopRegion[Block]] = {}
     for block in loops.node2loop:
@@ -147,6 +150,8 @@ def estimate_zero_back_edges(
             exit_block = function.exit()
         weights = estimated_weights(loops, block, exit_block)
         set_successor_probabilities(block, probabilities_from_weights(weights))
+        changed = True
+    return changed
 
 
 def mir_branch_probabilities(loops: LoopInfo[Block]) -> BranchProbabilityInfo[Block]:

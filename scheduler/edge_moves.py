@@ -61,11 +61,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from heapq import heappop, heappush
 
-from analysis.block_frequency import (
-    BlockFrequencyInfo,
-    compute_block_frequencies,
-)
-from graph.loops import compute_loopinfo
+from analysis.block_frequency import BlockFrequencyInfo
 from ir.ir import (
     KEEP,
     Block,
@@ -73,12 +69,10 @@ from ir.ir import (
     Operation,
     OpOperand,
     Value,
-    predecessor_blocks,
-    successor_blocks,
 )
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
+from mir import analyses
 from mir.arbitrary import is_arbitrary, localize_unallocated_arbitrary
-from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import (
     REGISTERS_ASSIGNED,
     SCHEDULED,
@@ -95,6 +89,8 @@ from mir.mioperation import (
 from mir.mistate import StateType
 from mir.registers import RegisterUnits, assigned_register, step_backward
 from mir.traits import DISTINCT, NO_CODE, UNSCHEDULED
+from passes.analysis import AnalysisManager
+from passes.run import managed_pass
 from scheduler.adjacency import ShouldScheduleAdjacent, adjacent, requested_pairs
 
 DEBUG = False
@@ -728,19 +724,17 @@ def _insertion_point(
     return producer
 
 
+@managed_pass
 def hoist_edge_moves(
     function: MIFunction,
     *,
     should_schedule_adjacent: ShouldScheduleAdjacent | None = None,
+    am: AnalysisManager[MIFunction] | None = None,
 ) -> None:
+    analyses.preserve_flow(am)
     assert function.has_property(SCHEDULED)
     assert function.has_property(REGISTERS_ASSIGNED)
-    entry = function.entry()
-    loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
-    frequencies = compute_block_frequencies(
-        loops,
-        mir_branch_probabilities(loops),
-    )
+    frequencies = (am or AnalysisManager(function)).get_analysis(analyses.frequencies)
     _sink_constants(function, frequencies)
     transfers = {block: _register_transfer(block) for block in function.blocks}
     live_in = _live_in_units(function, transfers)

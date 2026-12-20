@@ -66,13 +66,10 @@ from dataclasses import dataclass
 from enum import Enum
 from itertools import pairwise
 
-from analysis.block_frequency import (
-    BlockFrequencyInfo,
-    compute_block_frequencies,
-)
+from analysis.block_frequency import BlockFrequencyInfo
 from graph.dfs import postorder
 from graph.dominance import compute_dominator_tree
-from graph.loops import Loop, LoopInfo, LoopRegion, compute_loopinfo, loop_regions
+from graph.loops import Loop, LoopInfo, LoopRegion, loop_regions
 from ir.ir import (
     Block,
     BlockEdgeOperand,
@@ -85,8 +82,9 @@ from ir.ir import (
 )
 from ir.mutate import invalidate_operation, remove_edge, set_edge_destination
 from llvm_ir.identity import IdentityKey, identity_key
+from mir import analyses
 from mir.arbitrary import ARBITRARY, is_arbitrary, localize_unallocated_arbitrary
-from mir.branch_probability import estimate_zero_back_edges, mir_branch_probabilities
+from mir.branch_probability import estimate_zero_back_edges
 from mir.cold_blocks import is_cold_frequency
 from mir.mifunction import (
     BLOCKS_LAYOUTED,
@@ -112,6 +110,8 @@ from mir.mioperation import (
 )
 from mir.pseudo_probe import append_block_probes, block_probes
 from mir.traits import NO_CODE
+from passes.analysis import AnalysisManager
+from passes.run import managed_pass
 
 # The odds by which a forward edge must beat a competing predecessor of its
 # target before layout breaks CFG order for it, LLVM's MachineBlockPlacement
@@ -1342,6 +1342,7 @@ def _close_ring(
         result[best:] = [*segment, *result[best:closing]]
 
 
+@managed_pass
 def layout_blocks(
     function: MIFunction,
     loop_alignment: int = 1,
@@ -1352,6 +1353,8 @@ def layout_blocks(
     tested_value: Callable[[Block], Value | None] | None = None,
     line_runs: bool = False,
     line_run_rounds: int = _LINE_RUN_ROUNDS,
+    *,
+    am: AnalysisManager[MIFunction] | None = None,
 ) -> None:
     """Rewrite forwarding edges and put blocks in emission order in place.
 
@@ -1379,10 +1382,11 @@ def layout_blocks(
     exit_block = function.exit()
     forward = forwarding_blocks(function)
 
-    loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
-    estimate_zero_back_edges(loops, forward)
-    probabilities = mir_branch_probabilities(loops)
-    frequencies = compute_block_frequencies(loops, probabilities)
+    am = am or AnalysisManager(function)
+    loops = am.get_analysis(analyses.loops)
+    if estimate_zero_back_edges(loops, forward):
+        am.invalidate_all()
+    frequencies = am.get_analysis(analyses.frequencies)
 
     order = postorder((entry,), successors=successor_blocks)
     order.reverse()

@@ -14,21 +14,16 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import cast
 
-from analysis.block_frequency import (
-    BlockFrequencyInfo,
-    compute_block_frequencies,
-)
 from graph.demand_placement import DemandPlacementIndex, PlacementBudget
-from graph.loops import Loop, LoopInfo, compute_loopinfo
+from graph.loops import Loop, LoopInfo
 from ir.ir import (
     INVALID_BLOCK,
     Block,
     Operation,
     Value,
-    predecessor_blocks,
     successor_blocks,
 )
-from mir.branch_probability import mir_branch_probabilities
+from mir import analyses
 from mir.mifunction import (
     REGISTERS_ASSIGNED,
     SCHEDULED,
@@ -44,6 +39,8 @@ from mir.mioperation import (
     RegisterClassResult,
     is_mi_operation,
 )
+from passes.analysis import AnalysisManager
+from passes.run import managed_pass
 from regalloc.liveness import LivenessInfo, compute_liveness
 
 from .gen.instructions import (
@@ -57,15 +54,19 @@ from .gen.registers import CLS_VR256, CLS_VR256X, CLS_VR512, CLS_VR512_0_15
 from .mutate import insert_before
 
 
-def x86_insert_vzeroupper(function: MIFunction) -> None:
+@managed_pass
+def x86_insert_vzeroupper(
+    function: MIFunction, *, am: AnalysisManager[MIFunction] | None = None
+) -> None:
     """Put a `VZEROUPPER` in front of each operation
     `_vzeroupper_points()` names. It goes without the YMM results its
     instruction description lists: it keeps the low halves, and nothing in
     a YMM register class is live where it goes, so it changes no value the
     MIR describes."""
+    analyses.preserve_flow(am)
     assert function.has_property(REGISTERS_ASSIGNED)
     assert function.has_property(SCHEDULED)
-    for point in _vzeroupper_points(function):
+    for point in _vzeroupper_points(function, am or AnalysisManager(function)):
         insert_before(
             point,
             Operation(
@@ -184,7 +185,9 @@ def _dirty_points(
     return tuple(points)
 
 
-def _vzeroupper_points(function: MIFunction) -> tuple[Operation, ...]:
+def _vzeroupper_points(
+    function: MIFunction, am: AnalysisManager[MIFunction]
+) -> tuple[Operation, ...]:
     """The operations `vzeroupper` goes in front of: legacy SSE code that
     runs while an upper half is dirty pays for it, with a state transition
     on older cores and a false dependency on the upper halves on newer ones.
@@ -201,9 +204,9 @@ def _vzeroupper_points(function: MIFunction) -> tuple[Operation, ...]:
     points = _dirty_points(blocks, frozenset())
     if not points:
         return points
-    sites = _loop_entry_sites(function, points)
+    sites = _loop_entry_sites(am, function, points)
     points = _dirty_points(blocks, sites) if sites else points
-    sites |= _join_entry_sites(function, blocks, points, sites)
+    sites |= _join_entry_sites(am, function, blocks, points, sites)
     return _dirty_points(blocks, sites) if sites else points
 
 
@@ -253,6 +256,7 @@ def _dirty_states(blocks: list[Block], sites: frozenset[Operation]) -> dict[Bloc
 
 
 def _join_entry_sites(
+    am: AnalysisManager[MIFunction],
     function: MIFunction,
     blocks: list[Block],
     points: tuple[Operation, ...],
@@ -269,8 +273,8 @@ def _join_entry_sites(
         point not in sites and 2 <= len(point.block.ins) <= 8 for point in points
     ):
         return frozenset()
-    loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
-    frequencies = _block_frequencies(loops)
+    loops = am.get_analysis(analyses.loops)
+    frequencies = am.get_analysis(analyses.frequencies)
     states = _dirty_states(blocks, sites)
     liveness: LivenessInfo | None = None
     selected: set[Operation] = set()
@@ -328,7 +332,7 @@ def _loop_blocks(loop: Loop[Block]) -> list[Block]:
 
 
 def _loop_entry_sites(
-    function: MIFunction, points: Iterable[Operation]
+    am: AnalysisManager[MIFunction], function: MIFunction, points: Iterable[Operation]
 ) -> frozenset[Operation]:
     """Each call reached dirty that is in a loop writing no YMM register is
     a demand of the outermost such loop. Its scope is the loop around it,
@@ -336,8 +340,7 @@ def _loop_entry_sites(
     for one iteration of that scope, puts sites on the edges into the loop
     (doc/demand_placement.md). The plan is taken when no YMM value is live
     at any site and the sites run less often than the calls."""
-    entry = function.entry()
-    loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
+    loops = am.get_analysis(analyses.loops)
     dirtying: set[Loop[Block]] = set()
     for block in function.blocks:
         if any(_dirties_ymm(op) for op in block.operations if is_mi_operation(op)):
@@ -359,7 +362,7 @@ def _loop_entry_sites(
     if not groups:
         return frozenset()
 
-    frequencies = _block_frequencies(loops)
+    frequencies = am.get_analysis(analyses.frequencies)
     liveness: LivenessInfo | None = None
     indices: dict[Loop[Block], DemandPlacementIndex[Block] | None] = {}
     budget = PlacementBudget()
@@ -391,13 +394,6 @@ def _loop_entry_sites(
         if all(operation is not None for operation in placed):
             sites.update(operation for operation in placed if operation is not None)
     return frozenset(sites)
-
-
-def _block_frequencies(loops: LoopInfo[Block]) -> BlockFrequencyInfo[Block]:
-    return compute_block_frequencies(
-        loops,
-        mir_branch_probabilities(loops),
-    )
 
 
 def _scope_index(

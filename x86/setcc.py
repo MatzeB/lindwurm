@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from ir.ir import INVALID_BLOCK, BlockEdgeOperand, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
+from mir import analyses
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     FixedRegisterOperand,
@@ -24,6 +25,8 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.registers import Register, assigned_register
+from passes.analysis import AnalysisManager
+from passes.run import managed_pass
 from regalloc.post_regalloc_liveness import RegisterLivenessQuery
 
 from .gen.instructions import (
@@ -220,7 +223,10 @@ def fixup_setcc(function: MIFunction) -> None:
                 _fixup(operation, liveness)
 
 
-def widen_setcc(function: MIFunction) -> bool:
+@managed_pass
+def widen_setcc(
+    function: MIFunction, *, am: AnalysisManager[MIFunction] | None = None
+) -> bool:
     """After scheduling and before allocation, let each SETCC whose byte is
     only zero-extended write a register zeroed for it instead, as LLVM's
     X86FixupSetCC does before allocation: the `xor` goes right in front of
@@ -228,6 +234,7 @@ def widen_setcc(function: MIFunction) -> bool:
     and allocation picks a register that is free across the comparison where
     `fixup_setcc` finds none after the fact. Placement and CSE have run, so
     no zero is shared or hoisted, which would cost a copy for the tie."""
+    analyses.preserve_flow(am)
     changed = False
     for block in function:
         for extension in tuple(block.operations):

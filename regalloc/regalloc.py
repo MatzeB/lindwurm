@@ -21,18 +21,15 @@ from copy import copy
 from dataclasses import dataclass, field
 from itertools import chain, groupby
 
-from analysis.block_frequency import (
-    BlockFrequencyInfo,
-    compute_block_frequencies,
-)
+from analysis.block_frequency import BlockFrequencyInfo
 from analysis.register_pressure import (
     PressureBank,
     RegisterPressure,
     compute_register_pressure,
 )
 from graph.dfs import postorder
-from graph.dominance import DominatorTree, compute_dominator_tree
-from graph.loops import Loop, LoopRegion, compute_loopinfo, loop_regions
+from graph.dominance import DominatorTree
+from graph.loops import Loop, LoopRegion, loop_regions
 from ir.ir import (
     INVALID_VALUE,
     Block,
@@ -50,8 +47,8 @@ from ir.mutate import (
     replace_block_arguments,
     replace_uses_with,
 )
+from mir import analyses
 from mir.arbitrary import ARBITRARY, is_arbitrary
-from mir.branch_probability import mir_branch_probabilities
 from mir.critical_edges import split_edge
 from mir.dead_code import remove_dead_code
 from mir.infinite_loops import never_reached
@@ -90,6 +87,7 @@ from mir.registers import (
 )
 from mir.returns_twice import is_abnormal_edge
 from mir.traits import AS_CHEAP_AS_MOVE, DISTINCT, REMATERIALIZABLE, UNSCHEDULED
+from passes.analysis import AnalysisManager
 
 from .check import Transfer as ValueTransfer
 from .class_constraints import subclass_of
@@ -2149,15 +2147,15 @@ def _later_call_reloads(
     return total
 
 
-def _call_reloads(ctx: RegAllocContext, function: MIFunction) -> None:
+def _call_reloads(
+    tree: DominatorTree[Block], ctx: RegAllocContext, function: MIFunction
+) -> None:
     """For the exchange at calls: record, for every value, the calls it
     lives across and is read after before any other call, on some path,
     which a spilled value would be reloaded after. Edge operands are reads
     at the end of their block. Also note the blocks a call follows, found
     back from the calls."""
-    ctx.dominators = compute_dominator_tree(
-        function.entry(), predecessor_blocks, successor_blocks
-    )
+    ctx.dominators = tree
     blocks = list(function.blocks)
     if not any(
         operation.name.has_trait(IS_CALL)
@@ -4150,6 +4148,7 @@ def _edge_needs_private_block(
 
 
 def _isolate_edge_moves(
+    am: AnalysisManager[MIFunction],
     ctx: RegAllocContext,
     function: MIFunction,
     edges: list[BlockEdge],
@@ -4200,10 +4199,8 @@ def _isolate_edge_moves(
         ctx.allocated_blocks.add(block)
         changed = True
     if changed:
-        loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
-        ctx.frequencies = compute_block_frequencies(
-            loops, mir_branch_probabilities(loops)
-        )
+        am.invalidate_all()
+        ctx.frequencies = am.get_analysis(analyses.frequencies)
 
 
 def _demote_argument(ctx: RegAllocContext, block: Block, argument: Value) -> None:
@@ -6898,7 +6895,12 @@ def _first_needs(
     ]
 
 
-def _emit_deferred_spills(ctx: RegAllocContext, function: MIFunction) -> None:
+def _emit_deferred_spills(
+    ctx: RegAllocContext,
+    function: MIFunction,
+    *,
+    am: AnalysisManager[MIFunction] | None = None,
+) -> None:
     """Fill the slot of every value that was evicted, now that all points known.
 
     The definition and recorded eviction points each retain a valid SSA
@@ -6944,9 +6946,7 @@ def _emit_deferred_spills(ctx: RegAllocContext, function: MIFunction) -> None:
     only the definition and the dominating top remain: Lua's dispatch
     stored its frame base every round that way, for handlers that call.
     """
-    dominators = compute_dominator_tree(
-        function.entry(), predecessor_blocks, successor_blocks
-    )
+    dominators = (am or AnalysisManager(function)).get_analysis(analyses.dominators)
     # Sorted, because `displaced` is a set of values: iterating it directly would
     # emit these in a different order from one run to the next.
     displaced_only = sorted(
@@ -7686,7 +7686,7 @@ def _restore_at_entry(
     return parameter_users
 
 
-def _hammock_joins(entry: Block) -> set[Block]:
+def _hammock_joins(entry: Block, dominators: DominatorTree[Block]) -> set[Block]:
     """Small if regions whose only exit is their join.
 
     Include nested conditionals, split edges and whole loops inside an arm,
@@ -7701,7 +7701,6 @@ def _hammock_joins(entry: Block) -> set[Block]:
     """
     order = _cfg_rpo(entry)
     positions = {block: index for index, block in enumerate(order)}
-    dominators = compute_dominator_tree(entry, predecessor_blocks, successor_blocks)
     joins: set[Block] = set()
     for join in order:
         if not 2 <= len(join.ins) <= 8:
@@ -7900,16 +7899,16 @@ def allocate_registers(
     ctx: RegAllocContext,
     function: MIFunction,
     make_jump: Callable[[Block], Operation],
+    *,
+    am: AnalysisManager[MIFunction] | None = None,
 ) -> None:
     assert function.has_property(SCHEDULED)
     if DEBUG:
         print_liveness(function, ctx.liveness)
 
-    loop_info = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
-    ctx.frequencies = compute_block_frequencies(
-        loop_info,
-        mir_branch_probabilities(loop_info),
-    )
+    am = am or AnalysisManager(function)
+    loop_info = am.get_analysis(analyses.loops)
+    ctx.frequencies = am.get_analysis(analyses.frequencies)
     # Only loops ask for the pressure, of their own blocks; it stays valid
     # until carrying invariants changes the function.
     pressure = None
@@ -7940,12 +7939,12 @@ def allocate_registers(
     if "keep-addresses" in ctx.experiments:
         _prepare_address_recreations(ctx, function)
     if "no-call-exchange" not in ctx.experiments:
-        _call_reloads(ctx, function)
+        _call_reloads(am.get_analysis(analyses.dominators), ctx, function)
     _coalesce_spill_slots(ctx, function)
 
     entry = function.entry()
     edges: list[BlockEdge] = []
-    joins = _hammock_joins(entry)
+    joins = _hammock_joins(entry, am.get_analysis(analyses.dominators))
     for block in _cfg_rpo(entry):
         next_uses = ctx.flow.cursor(block)
 
@@ -7973,14 +7972,14 @@ def allocate_registers(
                 edges.append(edge)
 
     _keep_unused_loop_values_in_memory(ctx)
-    _isolate_edge_moves(ctx, function, edges, make_jump)
+    _isolate_edge_moves(am, ctx, function, edges, make_jump)
     for edge in edges:
         _reconcile_from(ctx, edge)
     ctx.successor_reads.clear()
 
     # Last, so that every eviction point is on record before the stores that
     # have to reach them are placed.
-    _emit_deferred_spills(ctx, function)
+    _emit_deferred_spills(ctx, function, am=am)
     _check_demoted_arguments(ctx)
     for block, parameters in ctx.boundary_parameters.items():
         for value, parameter in parameters.items():

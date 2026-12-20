@@ -26,10 +26,13 @@ from typing import cast
 
 from ir.ir import INVALID_BLOCK, Operation, OpOperand
 from ir.mutate import invalidate_operation, replace_uses_with
+from mir import analyses
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperation, MIOperationProperties
 from mir.mistack import StackObject
 from mir.stack_model import StackContentsType
+from passes.analysis import AnalysisManager
+from passes.run import managed_pass
 
 from .combine import operand_value, result
 from .frame import stack_addresses
@@ -61,8 +64,12 @@ from .trap import TrapProperties
 _SPILL_STORES = (I_MOV32mr, I_MOV64mr)
 
 
-def store_spilled_setcc(function: MIFunction) -> None:
+@managed_pass
+def store_spilled_setcc(
+    function: MIFunction, *, am: AnalysisManager[MIFunction] | None = None
+) -> None:
     """Fold each SETCC spill the module docstring describes."""
+    analyses.preserve_flow(am)
     accesses: dict[StackObject, list[tuple[Operation, AddressProperties]]] = {}
     for operation, _, properties in stack_addresses(function):
         address = properties.address

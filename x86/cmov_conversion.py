@@ -28,7 +28,7 @@ import math
 from dataclasses import dataclass, field, fields
 from typing import cast
 
-from graph.loops import Loop, compute_loopinfo
+from graph.loops import Loop
 from ir.ir import (
     TERMINATOR,
     Block,
@@ -36,10 +36,9 @@ from ir.ir import (
     Operation,
     OpOperand,
     Value,
-    predecessor_blocks,
-    successor_blocks,
 )
 from ir.mutate import invalidate_operation, replace_uses_with, set_edge_source
+from mir import analyses
 from mir.arbitrary import is_arbitrary
 from mir.jump_table import block_jump_table, set_block_jump_table
 from mir.mifunction import (
@@ -59,6 +58,8 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.mistate import StateType, join_states, type_state
+from passes.analysis import AnalysisManager
+from passes.run import managed_pass
 
 from .gen.instructions import (
     I_JCC_1,
@@ -750,8 +751,8 @@ def _dependence_order(groups: list[_Group]) -> list[_Group]:
     return sorted(groups, key=lambda group: position[group.cmovs[0]])
 
 
-def _innermost_loops(function: MIFunction) -> list[Loop[Block]]:
-    info = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
+def _innermost_loops(am: AnalysisManager[MIFunction]) -> list[Loop[Block]]:
+    info = am.get_analysis(analyses.loops)
     loops: list[Loop[Block]] = []
     pending = [info.root]
     while pending:
@@ -763,12 +764,20 @@ def _innermost_loops(function: MIFunction) -> list[Loop[Block]]:
     return loops
 
 
-def x86_convert_cmovs(function: MIFunction, enabled: bool = True) -> bool:
+@managed_pass
+def x86_convert_cmovs(
+    function: MIFunction,
+    enabled: bool = True,
+    *,
+    am: AnalysisManager[MIFunction] | None = None,
+) -> bool:
     """Convert profitable CMOV groups of innermost loops into branches."""
+    am = am or AnalysisManager(function)
     if not enabled:
+        am.mark_all_analyses_preserved()
         return False
     candidates: list[tuple[Loop[Block], list[_Group]]] = []
-    for loop in _innermost_loops(function):
+    for loop in _innermost_loops(am):
         blocks = [member for member in loop.members if isinstance(member, Block)]
         groups = _collect_groups(blocks)
         if groups:
@@ -784,4 +793,6 @@ def x86_convert_cmovs(function: MIFunction, enabled: bool = True) -> bool:
         if _still_convertible(group, split):
             split.add(group.block)
             _convert(function, group)
+    if not split:
+        analyses.preserve_flow(am)
     return bool(split)

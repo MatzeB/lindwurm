@@ -75,6 +75,11 @@ class PassRunContext:
         default_factory=list
     )
 
+    # Prepare a report on the input, finish it after verification. Only
+    # the running call retains the snapshot, even on a failure or stop.
+    measurements: dict[
+        Callable[..., object], Callable[[PassRunContext, object], Callable[[], None]]
+    ] = field(default_factory=dict, repr=False)
     _analyses: dict[object, AnalysisCache] = field(default_factory=dict, repr=False)
 
     def analyses[F](self, function: F) -> AnalysisManager[F]:
@@ -141,9 +146,17 @@ def _before_pass[TArg](
     return name
 
 
-def _after_pass(ctx: PassRunContext, index: int, pass_name: str, value: object) -> None:
+def _after_pass(
+    ctx: PassRunContext,
+    index: int,
+    pass_name: str,
+    value: object,
+    report: Callable[[], None] | None,
+) -> None:
     for hook in ctx.hooks_after:
         hook(ctx, pass_name, value)
+    if report is not None:
+        report()
     if _prints(ctx, index, pass_name, True):
         _print_value(ctx, index, "After", pass_name, value)
     if _stops(ctx, index, pass_name, True):
@@ -163,6 +176,8 @@ def _invoke[T](
     index = ctx.pass_index
     try:
         name = _before_pass(ctx, index, named, arg)
+        prepare = ctx.measurements.get(named) if ctx.measurements else None
+        report = prepare(ctx, arg) if prepare is not None else None
         am = ctx.analyses(arg)
         if getattr(named, "_managed_pass", False):
             kwargs = {**kwargs, "am": am}
@@ -174,7 +189,7 @@ def _invoke[T](
         if value is not arg:
             ctx.forget(arg)
             ctx.forget(value)
-        _after_pass(ctx, index, name, value)
+        _after_pass(ctx, index, name, value, report)
         return result
     except BaseException:
         ctx.clear_analyses()

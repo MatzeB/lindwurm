@@ -102,6 +102,7 @@ from ir.ssa_construction import (
     ssa_values,
     ssa_write,
 )
+from mir import analyses
 from mir.block_address import is_block_address_branch
 from mir.branch_probability import mir_branch_probabilities
 from mir.definition_order import sort_incoming_edges
@@ -127,6 +128,7 @@ from mir.mioperation import (
 )
 from mir.pseudo_probe import append_block_probes
 from mir.traits import NO_CODE, UNSCHEDULED
+from passes.analysis import AnalysisManager
 from scheduler.block_layout import forwarded_value, forwarding_blocks
 
 
@@ -351,7 +353,7 @@ def _repair_tail_uses(
 
 def duplicate_indirect_branches(
     function: MIFunction, clone_properties: CloneProperties, limit: int = 10
-) -> None:
+) -> bool:
     """Unfactor computed-goto tails after allocation, repairing their SSA.
 
     Copies retain assigned registers and the shared landing labels. Calls
@@ -360,7 +362,8 @@ def duplicate_indirect_branches(
     """
     assert function.has_property(REGISTERS_ASSIGNED)
     if limit <= 0:
-        return
+        return False
+    changed = False
     # The order of the copies.
     sort_incoming_edges(function.blocks)
     pending = [block for block in function if is_block_address_branch(block)]
@@ -380,6 +383,7 @@ def duplicate_indirect_branches(
         predecessors = _jump_predecessors(block, {})
         if not predecessors:
             continue
+        changed = True
         copies = [
             (predecessor, _copy_into(block, predecessor, values, clone_properties))
             for predecessor, values in predecessors
@@ -388,6 +392,7 @@ def duplicate_indirect_branches(
         pending.extend(predecessor for predecessor, _ in copies)
         if not block.ins and block_address(block) is None:
             _remove_block(function, block)
+    return changed
 
 
 def _remove_block(function: MIFunction, block: Block) -> None:
@@ -414,11 +419,13 @@ def duplicate_return_blocks(
     min_predecessors: int = 1,
     min_frequency: float = 0.0,
     calls: bool = True,
-) -> None:
+    am: AnalysisManager[MIFunction] | None = None,
+) -> bool:
     """Copy each small block that leaves the function into the predecessors
     that jump to it (see the module documentation)."""
     if limit <= 0:
-        return
+        return False
+    changed = False
     # The order of the copies.
     sort_incoming_edges(function.blocks)
     entry = function.entry()
@@ -426,11 +433,11 @@ def duplicate_return_blocks(
     forward = forwarding_blocks(function) if allocated else {}
     frequency = None
     if min_frequency > 0:
-        loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
-        frequency = compute_block_frequencies(
-            loops,
-            mir_branch_probabilities(loops),
-        ).frequency
+        frequency = (
+            (am or AnalysisManager(function))
+            .get_analysis(analyses.frequencies)
+            .frequency
+        )
     for block in list(function.blocks):
         if (
             block is entry
@@ -458,10 +465,12 @@ def duplicate_return_blocks(
             continue
         if not _self_contained(block) or not _clonable(block, clone_properties):
             continue
+        changed = True
         for predecessor, values in predecessors:
             _copy_into(block, predecessor, values, clone_properties)
         if not block.ins:
             _remove_block(function, block)
+    return changed
 
 
 def duplicate_branch_tails(

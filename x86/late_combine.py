@@ -50,6 +50,7 @@ from typing import cast
 from ir.ir import INVALID_BLOCK, Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel.extensions import ExtensionKind
+from mir import analyses
 from mir.arbitrary import new_arbitrary
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import (
@@ -64,6 +65,8 @@ from mir.mioperation import (
 from mir.mistate import StateType, input_state
 from mir.registers import Register, assigned_register, step_backward
 from mir.stack_model import StackContentsType
+from passes.analysis import AnalysisManager
+from passes.run import managed_pass
 from regalloc.post_regalloc_liveness import RegisterLivenessQuery
 
 from .backedge_shifts import hoist_hot_backedge_shifts
@@ -1231,11 +1234,18 @@ def _copy_lea(operation: Operation) -> Operation:
     return replacement
 
 
-def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> None:
+@managed_pass
+def x86_late_combine(
+    function: MIFunction,
+    policy: X86Policy | None = None,
+    *,
+    am: AnalysisManager[MIFunction] | None = None,
+) -> None:
     """Simplify allocated arithmetic, preserving dependencies and assignments.
 
     `policy` defaults to the function's own (function_policy()).
     """
+    analyses.preserve_flow(am)
     if policy is None:
         policy = function_policy(function)
     if not function.has_property(SCHEDULED) or not function.has_property(

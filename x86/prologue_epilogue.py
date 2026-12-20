@@ -27,7 +27,6 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 
-from graph.dominance import compute_dominator_tree
 from ir.ir import (
     INVALID_BLOCK,
     Block,
@@ -36,10 +35,9 @@ from ir.ir import (
     Operation,
     OpOperand,
     Value,
-    predecessor_blocks,
-    successor_blocks,
 )
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
+from mir import analyses
 from mir.mifunction import (
     DYNAMIC_STACK,
     FRAME_LAYOUTED,
@@ -63,6 +61,8 @@ from mir.registers import Register
 from mir.stack_model import StackContentsType, StackModel
 from mir.traits import UNSCHEDULED
 from mir.verify_registers import assigned_register
+from passes.analysis import AnalysisManager
+from passes.run import managed_pass
 from regalloc.liveness import compute_liveness
 
 from .callee_saves import (
@@ -553,6 +553,7 @@ def _insert_epilogues(
 
 
 def _shrink_wrapped_frame(
+    am: AnalysisManager[MIFunction],
     function: MIFunction,
     setup: Operation,
     save: Block,
@@ -577,9 +578,7 @@ def _shrink_wrapped_frame(
     frame pointer inside, the caller's value or its pop outside.
     """
     size = function.frame_size
-    dominators = compute_dominator_tree(
-        function.entry(), predecessor_blocks, successor_blocks
-    )
+    dominators = am.get_analysis(analyses.dominators)
     region = set(dominated(function, dominators, save))
     exit_block = function.exit()
     old_uses = list(entry_rsp.uses)
@@ -868,18 +867,24 @@ def _pushed_stores(
     return stores
 
 
+@managed_pass
 def x86_prologue_epilogue(
-    function: MIFunction, policy: X86Policy | None = None
+    function: MIFunction,
+    policy: X86Policy | None = None,
+    *,
+    am: AnalysisManager[MIFunction] | None = None,
 ) -> None:
     """Replace FrameSetup and insert epilogues, preserving allocated SSA.
 
     Requires SCHEDULED, REGISTERS_ASSIGNED and FRAME_LAYOUTED; sets FRAME_LOWERED.
     A zero-sized frame forwards its setup state without emitting adjustments.
     """
+    analyses.preserve_flow(am)
     assert function.has_property(SCHEDULED)
     assert function.has_property(REGISTERS_ASSIGNED)
     assert function.has_property(FRAME_LAYOUTED)
     assert not function.has_property(FRAME_LOWERED), "Frame is already lowered"
+    am = am or AnalysisManager(function)
     discard_lifetimes(function)
     if policy is None:
         policy = function_policy(function)
@@ -906,7 +911,7 @@ def x86_prologue_epilogue(
         (setup,) = setups
         state = setup.operands[0].value
         save = (
-            save_point(function, setup, pushes)
+            save_point(function, setup, pushes, analysis=am)
             if function.frame_size and may_shrink_wrap(function, policy)
             else None
         )
@@ -918,6 +923,7 @@ def x86_prologue_epilogue(
         if save is not None:
             assert body_rsp is not None
             _shrink_wrapped_frame(
+                am,
                 function,
                 setup,
                 save,

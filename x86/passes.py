@@ -46,6 +46,7 @@ from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.target import ObjectFormat
 from llvm_ir.transform import strip_definition
+from mir import analyses
 from mir.arbitrary import localize_unallocated_arbitrary
 from mir.branch_probability import mir_branch_probabilities
 from mir.critical_edges import split_critical_edges, split_edges
@@ -164,15 +165,21 @@ def x86_split_critical_edges(function: MIFunction) -> None:
         make_jump(block)
 
 
+@managed_pass
 def x86_duplicate_return_blocks(
-    function: MIFunction, limit: int, frame_frequency: float = 0.0
+    function: MIFunction,
+    limit: int,
+    frame_frequency: float = 0.0,
+    *,
+    am: AnalysisManager[MIFunction] | None = None,
 ) -> None:
     """Copy small blocks that leave the function into the predecessors that
     jump to them: before register allocation those with several such
     predecessors, whose copies return what each path brings in place; after
     it any, through the jump-only blocks that layout forwards."""
     if function.has_property(REGISTERS_ASSIGNED):
-        duplicate_return_blocks(function, clone_properties, limit)
+        if not duplicate_return_blocks(function, clone_properties, limit, am=am):
+            analyses.preserve_flow(am)
         localize_unallocated_arbitrary(function)
         return
     # A function with calls most likely saves registers, and each copy of
@@ -182,14 +189,17 @@ def x86_duplicate_return_blocks(
         for block in function.blocks
         for operation in block.operations
     )
-    duplicate_return_blocks(
+    changed = duplicate_return_blocks(
         function,
         clone_properties,
         limit,
         min_predecessors=2,
         min_frequency=frame_frequency if calls else 0.0,
         calls=False,
+        am=am,
     )
+    if not changed:
+        analyses.preserve_flow(am)
 
 
 def _visits(
@@ -210,11 +220,14 @@ def _block_visits(function: MIFunction) -> Callable[[Block], float]:
     return partial(_visits, loops, frequencies)
 
 
+@managed_pass
 def x86_merge_identical_blocks(
     function: MIFunction,
     enabled: bool = True,
     common_tails: int = 0,
     common_tail_frequency: float = 0.0,
+    *,
+    am: AnalysisManager[MIFunction] | None = None,
 ) -> None:
     """Keep one copy of the blocks that emit the same instructions, lead to
     the same blocks and are described the same to the unwinder; of blocks
@@ -222,6 +235,8 @@ def x86_merge_identical_blocks(
     instructions for those that run at most `common_tail_frequency` times
     per call."""
     if not enabled:
+        if am is not None:
+            am.mark_all_analyses_preserved()
         return
     tails = None
     if common_tails > 0:
@@ -232,9 +247,11 @@ def x86_merge_identical_blocks(
             unwind_state_after,
             make_jump,
         )
-    merge_identical_blocks(
+    removed = merge_identical_blocks(
         function, partial(unwind_entry_states, function), tails, make_jump=make_jump
     )
+    if not removed:
+        analyses.preserve_flow(am)
 
 
 def x86_duplicate_branch_tails(function: MIFunction, limit: int, share: float) -> None:
@@ -258,9 +275,16 @@ def x86_duplicate_jump_targets(function: MIFunction, limit: int) -> None:
     localize_unallocated_arbitrary(function)
 
 
-def x86_duplicate_indirect_branches(function: MIFunction, limit: int = 10) -> None:
+@managed_pass
+def x86_duplicate_indirect_branches(
+    function: MIFunction,
+    limit: int = 10,
+    *,
+    am: AnalysisManager[MIFunction] | None = None,
+) -> None:
     """Copy computed-goto tails once their register and frame work is fixed."""
-    duplicate_indirect_branches(function, clone_properties, limit)
+    if not duplicate_indirect_branches(function, clone_properties, limit):
+        analyses.preserve_flow(am)
     localize_unallocated_arbitrary(function)
 
 
@@ -290,21 +314,26 @@ def _is_long_latency(operation: Operation) -> bool:
     return instruction_latency(operation) >= _LONG_LATENCY
 
 
+@managed_pass
 def x86_place_operations(
     function: MIFunction,
     demand_placement: bool = False,
     disabled_folds: frozenset[str] = frozenset(),
     merge_arguments: bool = False,
+    *,
+    am: AnalysisManager[MIFunction] | None = None,
 ) -> None:
     """Place operations (ir_transform/placement.py), then fold the vector
     constants that ended up next to their only user into it
     (`fold_constant_loads()`, doc/x86_placement.md), and the loads whose
     only reader is a comparison there (`fold_compared_loads()`).
     `disabled_folds` names those of `PLACE_FOLDS` not to make."""
+    analyses.preserve_flow(am)
     place_operations(
         function,
         UNSPILLABLE_REGISTERS,
         X86CSE(),
+        am=am,
         demand_placement=demand_placement,
         clone_properties=clone_properties,
         reconsider=_is_sign_extension,
@@ -378,8 +407,7 @@ def x86_schedule(
         check_unspillable_register_lifetimes(
             function, UNSPILLABLE_REGISTERS, across_edges=True
         )
-    if am is not None:
-        am.mark_cfg_analyses_preserved()
+    analyses.preserve_flow(am)
 
 
 def x86_calls_itself(function: MIFunction, operation: Operation) -> bool:

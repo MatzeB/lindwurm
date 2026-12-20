@@ -27,13 +27,9 @@ from dataclasses import dataclass, field
 from functools import partial
 from math import inf, isfinite, isnan
 
-from analysis.block_frequency import (
-    BlockFrequencyInfo,
-    compute_block_frequencies,
-)
+from analysis.block_frequency import BlockFrequencyInfo
 from graph.demand_placement import DemandPlacementIndex, PlacementBudget
-from graph.dominance import DominatorTree, compute_dominator_tree
-from graph.loops import compute_loopinfo
+from graph.dominance import DominatorTree
 from ir.ir import (
     INVALID_BLOCK,
     KEEP,
@@ -44,7 +40,6 @@ from ir.ir import (
     Operation,
     OpOperand,
     Value,
-    predecessor_blocks,
     successor_blocks,
     value_block,
 )
@@ -57,8 +52,8 @@ from ir.ssa_construction import (
     ssa_write,
 )
 from ir_transform.cse import CSEPolicy, StructuralCSE, cse_function
+from mir import analyses
 from mir.arbitrary import ARBITRARY, is_arbitrary
-from mir.branch_probability import mir_branch_probabilities
 from mir.equal_arguments import merge_equal_arguments
 from mir.mifunction import MIFunction, get_value_name, is_abnormal_entry, is_landing_pad
 from mir.mioperation import (
@@ -78,6 +73,7 @@ from mir.mistate import AntiDependencyType, StateType
 from mir.registers import Register
 from mir.returns_twice import dispatch_block
 from mir.traits import DISTINCT, UNSCHEDULED
+from passes.analysis import AnalysisManager
 
 DEBUG = False
 
@@ -1271,6 +1267,7 @@ def place_operations(
     split_constants: bool = True,
     merge_arguments: bool = False,
     long_latency: Callable[[Operation], bool] | None = None,
+    am: AnalysisManager[MIFunction] | None = None,
 ) -> None:
     """Put every operation that is free to move into the block that suits it.
 
@@ -1297,20 +1294,23 @@ def place_operations(
     """
     if not isfinite(cse_frequency_factor) or cse_frequency_factor < 1.0:
         raise ValueError("cse_frequency_factor must be finite and at least 1.0")
-    entry = function.entry()
+    am = am or AnalysisManager(function)
     original = {block: list(block.operations) for block in function.blocks}
     # In function order: unparking appends to the readers' blocks.
     parked_order = _park_uncommitted(function)
     parked = frozenset(parked_order)
-    tree = compute_dominator_tree(entry, predecessor_blocks, successor_blocks)
+    tree = am.get_analysis(analyses.dominators)
     _hoist(function, tree, unspillable_registers, parked)
-    loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
-    probabilities = mir_branch_probabilities(loops)
-    frequencies = compute_block_frequencies(loops, probabilities)
+    loops = am.get_analysis(analyses.loops)
+    frequencies = am.get_analysis(analyses.frequencies)
     dispatch = dispatch_block(function)
     if dispatch is not None:
         # Nothing is emitted for it, so it is never the place for code, as
         # rare as it is (doc/returns_twice.md).
+        # Keep this local penalty out of other consumers' cached weights.
+        frequencies = BlockFrequencyInfo(
+            frequencies.branches, dict(frequencies.frequencies)
+        )
         frequencies.frequencies[dispatch] = inf
     path_minimum = _DominatorPathMinimum(tree, frequencies)
     policy = cse_policy if cse_policy is not None else StructuralCSE()

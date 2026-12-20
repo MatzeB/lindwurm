@@ -5,16 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from math import isfinite
 
-from analysis.block_frequency import (
-    compute_block_frequencies,
-)
 from analysis.function_cost import BlockCost, FunctionCost, estimate_function_cost
-from graph.loops import compute_loopinfo
-from ir.ir import Block, Operation, OperationName, predecessor_blocks, successor_blocks
-from mir.branch_probability import mir_branch_probabilities
+from ir.ir import Block, Operation, OperationName
+from mir import analyses
 from mir.mifunction import BLOCKS_LAYOUTED, MIFunction, operation_function
 from mir.mioperation import MI_OPERATION, ControlFlowShape, MIOperationName
 from mir.traits import NO_CODE, UNSCHEDULED
+from passes.analysis import AnalysisManager
 
 from . import fp80, fp80_call, fp80_expression, fp80_regions
 from .gen.instructions import I_JMP_1
@@ -122,6 +119,7 @@ def estimate_layout_cost(
     model: X86CostModel | None = None,
     *,
     fp80_stack_regions: bool = True,
+    am: AnalysisManager[MIFunction] | None = None,
 ) -> FunctionCost:
     """Cost laid-out MIR using frequencies recomputed after layout's CFG edits.
 
@@ -131,8 +129,7 @@ def estimate_layout_cost(
     assert function.has_property(BLOCKS_LAYOUTED)
     if model is None:
         model = X86CostModel()
-    loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
-    frequencies = compute_block_frequencies(loops, mir_branch_probabilities(loops))
+    frequencies = (am or AnalysisManager(function)).get_analysis(analyses.frequencies)
     cost = estimate_function_cost(function, frequencies, model)
     blocks = {block: cost.blocks[block] for block in function.blocks[:-1]}
     if fp80_stack_regions:

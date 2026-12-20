@@ -21,7 +21,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -31,10 +31,7 @@ from sys import stderr
 from typing import TextIO
 
 import x86.isel as x86_isel
-from analysis.block_frequency import (
-    BlockFrequencyInfo,
-    compute_block_frequencies,
-)
+from analysis.block_frequency import BlockFrequencyInfo
 from analysis.function_cost import (
     FunctionCost,
     estimate_function_cost,
@@ -43,8 +40,7 @@ from analysis.function_cost import (
 from analysis.register_pressure import RegisterPressure, print_register_pressure
 from debuginfo.module import ModuleDebug, UnsupportedDebugInfoError
 from debuginfo.verify import dump_object
-from graph.loops import compute_loopinfo
-from ir.ir import Block, predecessor_blocks, successor_blocks
+from ir.ir import Block
 from ir.verify import context_str, print_verify_errors
 from isel.llvm2mir import llvm2mir
 from isel.memory_disambiguate import DISAMBIGUATION_CHOICES
@@ -65,7 +61,7 @@ from llvm_ir.transform import strip_debug_info
 from llvm_parse.parser import parse
 from llvm_print.print import DataPrinter
 from llvm_print.print import setup_dunder_str as llvm_setup_dunder_str
-from mir.branch_probability import mir_branch_probabilities
+from mir import analyses
 from mir.cfg_analyses import dominator_notes, frequency_notes, postdominator_notes
 from mir.mifunction import MIFunction
 from mir.mimodule import MIModule
@@ -250,9 +246,9 @@ class CGContext(X86PipelineOptions):
             ctx.hooks_before.append(partial(before_value_flow, self))
             ctx.hooks_after.insert(1, partial(after_value_flow, self))
         if self.regalloc_cost_out is not None:
-            cost_ctx = _RegallocCostContext(self, X86CostModel())
-            ctx.hooks_before.append(partial(before_regalloc, cost_ctx))
-            ctx.hooks_after.append(partial(after_regalloc, cost_ctx))
+            ctx.measurements[x86_allocate_registers] = partial(
+                measure_allocation, self.regalloc_cost_out, X86CostModel()
+            )
         if self.emit_cost_out is not None:
             ctx.hooks_after.append(partial(after_block_layout, self))
         if (
@@ -369,56 +365,38 @@ def after_value_flow(
         sys.exit(1)
 
 
-@dataclass(slots=True)
-class _RegallocCostContext:
-    """Reusable reporting state holding a snapshot across one allocation pass."""
-
-    codegen: CGContext = field(repr=False)
-    cost_model: X86CostModel
-    before_cost: FunctionCost | None = field(default=None, repr=False)
-    frequencies: BlockFrequencyInfo[Block] | None = field(default=None, repr=False)
-
-
-def before_regalloc(
-    ctx: _RegallocCostContext, _run_ctx: PassRunContext, name: str, value: object
-) -> None:
-    if name != pass_name(x86_allocate_registers):
-        return
+def measure_allocation(
+    out: TextIO, model: X86CostModel, run: PassRunContext, value: object
+) -> Callable[[], None]:
+    """Use the same input weights on both sides, even when allocation splits edges."""
     assert isinstance(value, MIFunction)
-    loops = compute_loopinfo(value.entry(), predecessor_blocks, successor_blocks)
-    probabilities = mir_branch_probabilities(loops)
-    ctx.frequencies = compute_block_frequencies(loops, probabilities)
-    ctx.before_cost = estimate_function_cost(value, ctx.frequencies, ctx.cost_model)
+    weights = run.analyses(value).get_analysis(analyses.frequencies)
+    before = estimate_function_cost(value, weights, model)
+    return partial(_report_allocation, out, model, value, weights, before)
 
 
-def after_regalloc(
-    ctx: _RegallocCostContext, _run_ctx: PassRunContext, name: str, value: object
+def _report_allocation(
+    out: TextIO,
+    model: X86CostModel,
+    function: MIFunction,
+    weights: BlockFrequencyInfo[Block],
+    before: FunctionCost,
 ) -> None:
-    if name != pass_name(x86_allocate_registers):
-        return
-    assert isinstance(value, MIFunction)
-    assert ctx.frequencies is not None and ctx.before_cost is not None
-    after_cost = estimate_function_cost(value, ctx.frequencies, ctx.cost_model)
-    if ctx.codegen.regalloc_cost_out is not None:
-        print_cost_comparison(
-            value.name,
-            ctx.before_cost,
-            after_cost,
-            ctx.codegen.regalloc_cost_out,
-        )
-    ctx.before_cost = None
-    ctx.frequencies = None
+    after = estimate_function_cost(function, weights, model)
+    print_cost_comparison(function.name, before, after, out)
 
 
 def after_block_layout(
-    ctx: CGContext, _run_ctx: PassRunContext, name: str, value: object
+    ctx: CGContext, run_ctx: PassRunContext, name: str, value: object
 ) -> None:
     if name != pass_name(layout_blocks):
         return
     assert isinstance(value, MIFunction)
     out = ctx.emit_cost_out
     assert out is not None
-    cost = estimate_layout_cost(value, fp80_stack_regions=ctx.fp80_stack_regions)
+    cost = estimate_layout_cost(
+        value, am=run_ctx.analyses(value), fp80_stack_regions=ctx.fp80_stack_regions
+    )
     out.write(f"Function cost after block layout for {value.name} (heuristic units):\n")
     out.write(f"  static: {cost.static:.3f}\n")
     out.write(f"  weighted per entry: {cost.weighted:.3f}\n")

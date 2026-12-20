@@ -64,9 +64,12 @@ from ir.ir import (
     predecessor_blocks,
     successor_blocks,
 )
+from mir import analyses
 from mir.mifunction import SCHEDULED, MIFunction
 from mir.mioperation import MI_CLOBBERS, RegisterClassOperand, operand_constraints
 from mir.mistate import StateType
+from passes.analysis import AnalysisManager
+from passes.run import managed_pass
 from regalloc.liveness import LivenessInfo, compute_liveness
 
 Family = tuple[Hashable, int, int]
@@ -85,16 +88,20 @@ class ReassociationTarget:
     banks: Callable[[MIFunction], tuple[PressureBank, ...]]
 
 
+@managed_pass
 def reassociate_scheduled(
     function: MIFunction,
     target: ReassociationTarget,
     enabled: bool = True,
     lengthen: bool = False,
+    *,
+    am: AnalysisManager[MIFunction] | None = None,
 ) -> bool:
     """Reassociate the sums of every block (see the module docstring);
     return whether any changed. With `lengthen`, a block may also take
     swaps that keep a register busy longer where its pressure still fits
     the registers afterwards."""
+    analyses.preserve_flow(am)
     if not enabled:
         return False
     assert function.has_property(SCHEDULED)

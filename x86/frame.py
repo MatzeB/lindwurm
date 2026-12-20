@@ -10,24 +10,16 @@ up in the block `save_point()` chooses.
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass
 
-from analysis.block_frequency import (
-    BlockFrequencyInfo,
-    compute_block_frequencies,
-)
-from graph.dominance import DominatorTree, compute_dominator_tree
-from graph.loops import LoopInfo, compute_loopinfo
+from graph.dominance import DominatorTree
 from ir.ir import (
     TERMINATOR,
     Block,
     Operation,
     OpOperand,
     Value,
-    predecessor_blocks,
-    successor_blocks,
 )
-from mir.branch_probability import mir_branch_probabilities
+from mir import analyses
 from mir.mifunction import (
     DYNAMIC_STACK,
     FRAME_LAYOUTED,
@@ -44,6 +36,8 @@ from mir.mistate import StateType
 from mir.registers import assigned_register
 from mir.stack_model import StackModel
 from mir.traits import UNSCHEDULED
+from passes.analysis import AnalysisManager
+from passes.run import managed_pass
 from regalloc.liveness import compute_liveness
 from regalloc.stack_coloring import StackColor, color_stack_objects
 from regalloc.stack_lifetimes import LifetimeEvent, color_lifetime_regions
@@ -207,7 +201,7 @@ def setup_block(
     policy: X86Policy,
     setup: Operation,
     pushes: Sequence[CalleeSave],
-    analysis: _FrameAnalysis,
+    analysis: AnalysisManager[MIFunction],
 ) -> Block:
     """The block prologue lowering sets a nonempty frame up in."""
     if not may_shrink_wrap(function, policy):
@@ -226,7 +220,7 @@ def _spill_pushes(
     function: MIFunction,
     policy: X86Policy,
     pushes: Sequence[CalleeSave],
-    analysis: _FrameAnalysis,
+    analysis: AnalysisManager[MIFunction],
 ) -> list[StackObject]:
     """The slots frame setup pushes a store into (`setup_stores()`), in
     push order."""
@@ -296,48 +290,12 @@ def dominated(
     ]
 
 
-@dataclass(slots=True)
-class _FrameAnalysis:
-    """Lazy results shared only within a frame-layout pass.
-
-    Choosing pushes and assigning offsets leaves the CFG and branch weights
-    intact. Prologue/epilogue lowering computes its own results.
-    """
-
-    entry: Block
-    _dominators: DominatorTree[Block] | None = None
-    _loops: LoopInfo[Block] | None = None
-    _frequencies: BlockFrequencyInfo[Block] | None = None
-
-    def dominators(self) -> DominatorTree[Block]:
-        if self._dominators is None:
-            self._dominators = compute_dominator_tree(
-                self.entry, predecessor_blocks, successor_blocks
-            )
-        return self._dominators
-
-    def loops(self) -> LoopInfo[Block]:
-        if self._loops is None:
-            self._loops = compute_loopinfo(
-                self.entry, predecessor_blocks, successor_blocks
-            )
-        return self._loops
-
-    def frequencies(self) -> BlockFrequencyInfo[Block]:
-        if self._frequencies is None:
-            loops = self.loops()
-            self._frequencies = compute_block_frequencies(
-                loops, mir_branch_probabilities(loops)
-            )
-        return self._frequencies
-
-
 def save_point(
     function: MIFunction,
     setup: Operation,
     pushes: Sequence[CalleeSave] = (),
     *,
-    analysis: _FrameAnalysis | None = None,
+    analysis: AnalysisManager[MIFunction] | None = None,
 ) -> Block | None:
     """Where to set the frame up instead of the entry, or None for the entry.
 
@@ -353,14 +311,14 @@ def save_point(
     if not users:
         return None
     if analysis is None:
-        analysis = _FrameAnalysis(entry)
-    dominators = analysis.dominators()
+        analysis = AnalysisManager(function)
+    dominators = analysis.get_analysis(analyses.dominators)
     if not all(dominators.is_reachable(block) for block in users):
         return None
     save = users[0]
     for block in users[1:]:
         save = dominators.nearest_common_dominator(save, block)
-    loops = analysis.loops()
+    loops = analysis.get_analysis(analyses.loops)
     loop = loops.node2loop[save]
     while loop.parent is not None:
         header = loop.members[0]
@@ -372,7 +330,7 @@ def save_point(
         loop = loops.node2loop[save]
     if save is entry:
         return None
-    frequencies = analysis.frequencies()
+    frequencies = analysis.get_analysis(analyses.frequencies)
     if frequencies.bounded_weight(save) >= frequencies.bounded_weight(entry):
         return None
     exit_block = function.exit()
@@ -426,7 +384,7 @@ def _pushes_fit(
 
 
 def _pushes(
-    function: MIFunction, policy: X86Policy, analysis: _FrameAnalysis
+    function: MIFunction, policy: X86Policy, analysis: AnalysisManager[MIFunction]
 ) -> list[CalleeSave]:
     """The callee-saved registers the prologue pushes, in push order.
 
@@ -446,7 +404,7 @@ def _pushes(
     setup_state = frame_setup(function)
     assert isinstance(setup_state.owner, Operation)
     at = setup_block(function, policy, setup_state.owner, saves, analysis)
-    frequencies = analysis.frequencies()
+    frequencies = analysis.get_analysis(analyses.frequencies)
     setup_weight = frequencies.bounded_weight(at)
     return [
         save
@@ -526,7 +484,7 @@ def _by_density(
     units: list[StackColor | StackObject],
     colors: dict[StackObject, StackColor],
     from_top: bool,
-    analysis: _FrameAnalysis,
+    analysis: AnalysisManager[MIFunction],
 ) -> list[StackColor | StackObject]:
     """`units` in allocation order, starting at the bottom of the frame: the
     most frequently accessed bytes first, nearest the stack pointer, so that
@@ -536,7 +494,7 @@ def _by_density(
     `units`, first reference first."""
     if len(units) < 2:
         return units
-    frequencies = analysis.frequencies()
+    frequencies = analysis.get_analysis(analyses.frequencies)
     weights: dict[StackColor | StackObject, float] = dict.fromkeys(units, 0.0)
     for operation, _, properties in stack_addresses(function):
         address = properties.address
@@ -554,11 +512,13 @@ def _by_density(
     return sorted(units, key=keys.__getitem__)
 
 
+@managed_pass
 def x86_layout_frame(
     function: MIFunction,
     policy: X86Policy | None = None,
     *,
     stack_coloring: bool = True,
+    am: AnalysisManager[MIFunction] | None = None,
 ) -> None:
     """Assign rsp-relative offsets to all stack objects.
 
@@ -575,10 +535,11 @@ def x86_layout_frame(
     share separate region colors. stack_coloring=False disables both forms
     of sharing.
     """
+    analyses.preserve_flow(am)
     assert not function.has_property(FRAME_LAYOUTED), "Frame is already laid out"
     if policy is None:
         policy = function_policy(function)
-    analysis = _FrameAnalysis(function.entry())
+    analysis = am or AnalysisManager(function)
     pushes = _pushes(function, policy, analysis)
     spill_pushes = _spill_pushes(function, policy, pushes, analysis)
     address_properties = [props for _, _, props in stack_addresses(function)]
@@ -685,7 +646,7 @@ def _profitable_spill_pushes(
     pushes: Sequence[CalleeSave],
     candidates: list[StackObject],
     dense: dict[StackObject, int],
-    analysis: _FrameAnalysis,
+    analysis: AnalysisManager[MIFunction],
 ) -> list[StackObject]:
     """The `candidates` whose push saves bytes: not one whose reloads would
     need a 32-bit displacement at the top of the frame where they have an
@@ -788,7 +749,7 @@ def _offsets(
     colors: dict[StackObject, StackColor],
     pushes: Sequence[CalleeSave],
     spill_pushes: Sequence[StackObject],
-    analysis: _FrameAnalysis,
+    analysis: AnalysisManager[MIFunction],
 ) -> tuple[dict[StackObject, int], int]:
     """The offset of every stack object but the incoming ones, and the frame
     size, with `pushes` and `spill_pushes` at the top. Changes nothing."""

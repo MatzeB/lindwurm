@@ -9,10 +9,13 @@ address materialization prevents promotion. No offsets are changed.
 from __future__ import annotations
 
 from ir.ir import Operation
+from mir import analyses
 from mir.mifunction import FRAME_LOWERED, MIFunction
 from mir.mioperation import MIOperationName
 from mir.mistack import StackObject
 from mir.stack_model import StackModel
+from passes.analysis import AnalysisManager
+from passes.run import managed_pass
 from regalloc.stack_ssa import (
     StackAccess,
     reconstruct_stack_contents,
@@ -400,8 +403,12 @@ def _with_trap_reads(
     return sorted([*accesses, *reads], key=lambda access: position[access.operation])
 
 
-def x86_reconstruct_stack_contents(function: MIFunction) -> None:
+@managed_pass
+def x86_reconstruct_stack_contents(
+    function: MIFunction, *, am: AnalysisManager[MIFunction] | None = None
+) -> None:
     """Rebuild contents SSA after all allocator transfers/folds are finalized."""
+    analyses.preserve_flow(am)
     if function.has_property(FRAME_LOWERED):
         raise ValueError("Stack SSA reconstruction requires symbolic frame addresses")
     remove_stack_contents(function)

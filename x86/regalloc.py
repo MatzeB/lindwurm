@@ -8,6 +8,7 @@ from typing import cast
 from analysis.register_pressure import PressureBank
 from ir.ir import Block, BlockEdgeOperand, Operation, OperationName, OpOperand, Value
 from isel.extensions import ExtensionKind
+from mir import analyses
 from mir.definition_order import sort_incoming_edges
 from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
 from mir.mioperation import (
@@ -21,6 +22,8 @@ from mir.mioperation import (
 )
 from mir.mistack import StackObject
 from mir.registers import Register, RegisterClass
+from passes.analysis import AnalysisManager
+from passes.run import managed_pass
 from regalloc.check import OperandSource, ValueFlowHooks
 from regalloc.class_constraints import constrain_operand_classes
 from regalloc.liveness import compute_liveness
@@ -382,11 +385,14 @@ def _cheaper_registers(
     }
 
 
+@managed_pass
 def x86_allocate_registers(
     function: MIFunction,
     policy: X86Policy | None = None,
     carry_loop_invariants: bool = True,
     experiments: frozenset[str] = frozenset(),
+    *,
+    am: AnalysisManager[MIFunction] | None = None,
 ) -> None:
     unallocatable_units = 0
     for register in RESERVED:
@@ -452,7 +458,9 @@ def x86_allocate_registers(
         carry_loop_invariants=carry_loop_invariants,
         experiments=experiments,
     )
-    allocate_registers(ctx, function, make_jump)
+    allocate_registers(ctx, function, make_jump, am=am)
     use_vex_moves(function, policy)
     admit_extended_registers(function, policy)
     function.add_property(REGISTERS_ASSIGNED)
+    # Allocation clears old entries before rebuilding after edge splits.
+    analyses.preserve_flow(am)

@@ -23,13 +23,13 @@ after its recursive call 11 instructions, gets `prefalign(64)`.
 
 from __future__ import annotations
 
-from analysis.block_frequency import compute_block_frequencies
-from graph.loops import compute_loopinfo
-from ir.ir import Block, predecessor_blocks, successor_blocks
-from mir.branch_probability import mir_branch_probabilities
+from ir.ir import Block
+from mir import analyses
 from mir.mifunction import HOT_ENTRY, MIFunction, block_alignment
 from mir.mioperation import ControlFlowShape, MIOperationName
 from mir.traits import NO_CODE
+from passes.analysis import AnalysisManager
+from passes.run import managed_pass
 
 # A block runs on the hot path when it runs at least this share of entries.
 _HOT_SHARE = 0.5
@@ -59,13 +59,14 @@ def _emitted_instructions(block: Block, next_block: Block | None) -> int:
     return count
 
 
-def hot_entry_alignment(function: MIFunction) -> int | None:
+def hot_entry_alignment(
+    function: MIFunction, *, am: AnalysisManager[MIFunction] | None = None
+) -> int | None:
     """The alignment that keeps the code `function`'s entries run within
     one line, or None where that code is too large or holds an aligned
     block."""
     blocks = [block for block in function.blocks if block is not function.exit()]
-    loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
-    frequencies = compute_block_frequencies(loops, mir_branch_probabilities(loops))
+    frequencies = (am or AnalysisManager(function)).get_analysis(analyses.frequencies)
     entry = frequencies.frequency(blocks[0])
     hot = [
         index
@@ -87,9 +88,13 @@ def hot_entry_alignment(function: MIFunction) -> int | None:
     return None
 
 
-def x86_align_hot_entry(function: MIFunction, default: int) -> None:
+@managed_pass
+def x86_align_hot_entry(
+    function: MIFunction, default: int, *, am: AnalysisManager[MIFunction] | None = None
+) -> None:
     """Raise the preferred alignment of a small `HOT_ENTRY` function to keep
     the code its entries run within a 64-byte line."""
+    analyses.preserve_flow(am)
     declaration = function.declaration
     if (
         not function.has_property(HOT_ENTRY)
@@ -98,6 +103,6 @@ def x86_align_hot_entry(function: MIFunction, default: int) -> None:
         or declaration.preferred_alignment
     ):
         return
-    alignment = hot_entry_alignment(function)
+    alignment = hot_entry_alignment(function, am=am)
     if alignment is not None and alignment > max(default, declaration.alignment):
         declaration.preferred_alignment = alignment
