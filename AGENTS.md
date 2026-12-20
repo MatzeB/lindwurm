@@ -42,9 +42,10 @@ MIR → `x86_select_instructions` → combine, critical edge splitting, placemen
 with CSE, cmov conversion → scheduling, reassociation → register
 allocation → frame layout, prologue/epilogue → late combine, tail
 duplication, block merging, block layout, false dependencies → emission.
-`check_function()` of `mir/verify.py` checks the result of every MIR pass,
-of merged passes once after the last (each of those with `--verify-each`,
-for debugging).
+`check_function()` of `mir/verify.py` checks the CFG after every MIR pass
+and the entire IR and analysis cache at phase boundaries (after every
+pass with `--verify-each`). See doc/analysis_manager.md for sharing analyses
+and marking preservation. Unmarked results are discarded.
 doc/passes.md says what each pass needs, leaves and is for.
 
 Entry points, all usable directly on `.ll` files (`--help` has the options):

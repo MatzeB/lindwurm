@@ -1266,7 +1266,7 @@ def x86_late_combine(
         for operation in reversed(block.operations.copy()):
             if operation.block is block:
                 _fold_unchanged_private_reload(operation, reload_extensions)
-    hoist_hot_backedge_shifts(function)
+    hoist_hot_backedge_shifts(function, am)
     for block in function.blocks:
         for operation in block.operations.copy():
             _place_multiply_constant(operation)

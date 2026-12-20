@@ -20,7 +20,7 @@ numbering stays the same as in a full compile. The filter also applies to pass
 printing, stop points, and cost reports.
 
 `run_pass(ctx, function, arg)` is for in-place passes. It ignores the return
-value, which may be a change flag or preservation information, and uses the
+value, which may be a change flag, and uses the
 mutated input for after-hooks, printing, and stopping. It returns `None`.
 `run_pass_transform(ctx, function, arg)` returns the pass result and uses that
 result for its after-boundary, including when it has a different type or is
@@ -64,9 +64,11 @@ Each invocation proceeds in this order:
 1. Print the input if requested by `print_before` or `print_before_index`.
 2. Honor `stop_before` or `stop_before_index`, raising `PassPipelineStopped`
    with the input.
-3. Run `hooks_before` in registration order.
-4. Execute the pass.
-5. Run `hooks_after` in registration order with the resulting IR.
+3. Run `hooks_before` in registration order and prepare any measurement.
+4. Execute the pass and invalidate unpreserved analyses and their dependents
+   (see [analysis_manager.md](analysis_manager.md)).
+5. Run `hooks_after` in registration order on the result, starting with
+   verification, then finish the measurement.
 6. Print the resulting IR if requested by `print_after` or `print_after_index`.
 7. Honor `stop_after` or `stop_after_index`, raising `PassPipelineStopped`
    with the resulting IR.
@@ -84,8 +86,10 @@ Hooks belong to the `PassRunContext` and apply to every pass run through it,
 across functions or IR types. `CGContext` owns one such context and registers
 verification and optional cost reporting once. The after-layout hook reports
 final costs before emission, including a stop immediately after layout.
-Each allocation's before-hook
-captures its input costs; the after-hook reports them and clears the snapshot.
+For `--regalloc-cost`, the allocation measurement keeps its original
+frequency table and cost just for this invocation. The cost model
+compares the two sides using the same weights and
+rejects a comparison if the CFG changed.
 
 `PassPipelineStopped.value` is the actual object at the boundary. Callers may
 print it to a separate output stream and end the current pipeline, while still

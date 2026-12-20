@@ -1,16 +1,18 @@
 # Sharing function analyses across passes
 
-Proposal for review. A function pipeline owns an `AnalysisManager`. Each
-pass asks it for results on demand and marks what survives the pass. Silence
-drops everything. Light verification checks the IR after every MIR stage.
+Each IR function has its own cache. Every pass invocation gets a fresh
+view of it through `AnalysisManager` in `passes/analysis.py`. The pass
+asks for results on demand and marks what survives. Silence drops
+everything. Light verification checks the IR after every MIR stage.
 Full verification also checks global invariants and independently rebuilds
 every surviving analysis. `--verify-each` makes every boundary full.
 
-The first clients are dominance in the verifier and the loop, probability
-and frequency computations shared by placement, allocation and later
-passes. Solving one large irreducible component again can cost more than
-the pass that asks for its frequencies. A CFG change, a probability change
-and an instruction rewrite have different effects on this work.
+The verifier, scheduling and allocation share dominance information.
+Placement, allocation, edge moves, frame layout, `vzeroupper` insertion
+and block layout can share loop, probability and frequency information.
+Solving a large irreducible component again can cost more than the
+pass asking for its frequencies. A CFG change, a probability change and
+an instruction rewrite have different effects on this work.
 
 ## Interface
 
@@ -19,7 +21,7 @@ gives the running pass analysis queries and preservation marks.
 [LLVM's new pass manager](https://llvm.org/docs/NewPassManager.html)
 uses `getResult` and `getCachedResult`, with a returned `PreservedAnalyses`
 that can name individual analyses or sets like `CFGAnalyses`. Both allow
-dependencies to affect invalidation. Use MLIR's convention here. Our passes
+dependencies to affect invalidation. We use MLIR's convention. Our passes
 are functions, so the runner supplies the methods on a short-lived argument
 to each call. This leaves change flags and the result of
 `run_pass_transform` available to their existing callers.
@@ -30,7 +32,7 @@ returns the original callable. This is all the registration needed.
 The comparator takes the IR function, cached result and rebuilt result
 and returns the first difference as text or `None` for a match.
 
-Proposed signatures for `passes/analysis.py`. The runner binds the IR
+The public methods below omit the runner machinery. The runner binds the IR
 function of type `F`. The caller supplies any remaining positional arguments
 `Args` and receives a result of type `R`.
 
@@ -71,7 +73,7 @@ def frequencies(
 Within one IR function the key is `(build, args)`. Python functions have
 identity equality. Use qualified names for diagnostics only. Arguments
 must be immutable and hashable, and equal arguments must be interchangeable
-for that analysis. Give each option a single positional spelling. A named
+for that analysis. Use a single positional spelling for each option. A named
 preservation mark covers all cached argument tuples for that function.
 
 ### Discovering dependencies
@@ -81,7 +83,7 @@ On a miss, `get_analysis` pushes a construction frame for the key, calls
 direct dependencies into a Python dict. Reserve `None` for a cache miss.
 Reject a request to build an active key with a diagnostic showing the
 cycle. Pop the frame even on failure and never publish partial results.
-Use slotted dataclasses for frames and entries.
+The active keys and their ordered dependency dictionaries form the stack.
 
 Every successful query made by a builder records the returned key in
 the caller's frame, including hits on entries built by an earlier pass.
@@ -97,10 +99,16 @@ records its dependency on `loops`. Building `branch_probabilities` can
 query `loops` again. Each consumer records its own direct dependencies.
 A conditional query adds a dependency only on the path that used it.
 
-A pass receives the manager bound to its input, for example,
+A pass that needs results or marks preservation uses `@managed_pass`.
+The runner supplies the manager by keyword. A pass that also has direct
+callers can default `am` to `None` and create a local manager on demand.
 
 ```python
-def rewrite(function: MIFunction, am: AnalysisManager[MIFunction]) -> None:
+@managed_pass
+def rewrite(
+    function: MIFunction, *, am: AnalysisManager[MIFunction] | None = None
+) -> None:
+    am = am or AnalysisManager(function)
     tree = am.get_analysis(dominators)
     if not rewrite_instructions(function, tree):
         am.mark_all_analyses_preserved()
@@ -112,7 +120,8 @@ def rewrite(function: MIFunction, am: AnalysisManager[MIFunction]) -> None:
 Here the rewrite changes only ordinary instructions and leaves all inputs
 to branch estimation intact. Marks accumulate within this invocation only.
 No result object or explicit return is required. An unmarked early return
-costs the next lookup a rebuild. Remove the unused `PreservedKind` literal.
+costs the next lookup a rebuild. The same conservative rule applies to
+passes without the decorator.
 
 ## What survives
 
@@ -122,10 +131,9 @@ costs the next lookup a rebuild. Remove the unused `PreservedKind` literal.
 | `loops` | none | Same graph and traversal order, including irreducible regions |
 | `branch_probabilities` | `loops` | Successor slots, explicit probabilities, irreducible header weights and heuristic inputs |
 | `frequencies` | `loops`, `branch_probabilities` | Same loop decomposition and branch information |
-| Future SSA liveness | as required by its solver | Definitions, uses including edge arguments, and CFG, plus order for positional results |
 
-Only the first two belong to the initial CFG group. Define the group
-conservatively by unchanged entry, exit, block identities and order, and
+Only the first two belong to the CFG group. A CFG mark promises unchanged
+entry, exit, block identities and order, and
 each ordered sequence of successor destinations, including parallel edges.
 Predecessors come from these edges. No analysis may rely on incidental
 `Block.ins` order. Edge objects, operand contents and probabilities are
@@ -142,7 +150,7 @@ already present and a miss completes before its caller. Keep this order
 on hits. MLIR lets an analysis check its dependencies in `isInvalidated`.
 Here the manager already knows the dependencies from construction.
 
-At the end of **each** invocation, even inside `merged(...)`, filter the
+At the end of each invocation the manager filters the
 cache in one forward walk. A function is covered if the pass marked all,
 named that function or marked any of its preservation groups.
 
@@ -159,7 +167,7 @@ Thus marking CFG and `frequencies` while dropping `branch_probabilities`
 also drops `frequencies`. This handles transitive dependencies without
 a reverse index or a separate sort. Compute no new results during
 invalidation. The same rule covers analyses first requested inside the
-pass. Use sets only for membership. Query and function order determine
+pass. Sets serve only for membership. Query and function order determine
 walks and diagnostics.
 
 Treat shared results as read-only, including their nested lists and maps.
@@ -168,68 +176,65 @@ that can invalidate them, call `invalidate_all()`, which immediately clears
 this function's entries and pending marks. Drop local references to invalid
 results too. For example, once allocation has split edges, fetch fresh loop
 and frequency information for subsequent decisions. A preservation mark
-at return cannot fix a stale read inside the pass. Start with whole-cache
-clearing for such edits. Passes that update private copies can continue
-to do so.
+at return cannot fix a stale read inside the pass.
+
+The allocation cost report holds a historical snapshot across
+this invalidation. Placement makes a private frequency table when it
+penalizes the dispatch block. Layout invalidates after substituting
+estimates for zero back edges. `mir.analyses.preserve_flow` marks the
+CFG, branch probabilities and frequencies together for rewrites that
+leave all these inputs intact.
 
 ## Ownership and boundaries
 
 `PassRunContext` owns one cache per active IR function, with one result
 per analysis and argument tuple. Both LLVM `Function` and
-`MIFunction` hash by identity. Use them directly as cache owners.
-Use `identity_key` for a future value-equal owner.
+`MIFunction` hash by identity. The generic runner uses `identity_key` so
+it can also run on unhashable and value-equal inputs.
 Names, stage numbers and addresses cannot identify a function. Keep the
 cache outside the IR and out of captures. Release it in the function
 driver's `finally`, including stops and errors, even if the module keeps
 the function. A later pipeline starts cold.
 
-Extend the three runners in `passes/run.py` and the custom stage adapters
-in `x86/passes.py` together. Keep the callable name, occurrence and
-invocation index as in [passes.md](passes.md).
+The three runners in `passes/run.py` and the adapters in `x86/passes.py`
+keep the callable name, occurrence and invocation index described in
+[passes.md](passes.md).
 
-1. Finish any required input verification before printing or stopping
-   before a pass. A stop here never opens an invocation. Run before-hooks
-   with read-only queries for the current function.
-2. Give the pass a fresh manager view with empty marks over that cache.
-   Close the view on return. On failure clear the cache and discard any
-   pending report, propagate the exception and skip after-hooks.
-3. Apply invalidation before the verifier or any other consumer sees the
-   result. For a transform use object identity to distinguish an in-place
-   result from replacement. Retire the input and start cold on replacement,
-   including `llvm2mir` and capture reparsing. A result of `None` has no
-   function cache. Put analysis-visible adapter edits inside the boundary,
-   or clear affected entries before the next query. This includes ABI
-   planning on a resumed input. Evict the old function before
-   `_maybe_reparse` removes it.
-4. Verify, finish reports and run remaining read-only after-hooks, then
-   print and honor stop-after. Advance the index once even on exceptions.
-   A stop-after carries the checked result. Emission uses the named runner.
-   Its adapter prunes the constant pool, so do not assume it preserves all.
+1. The driver completes input verification before printing or stopping.
+   A stop-before runs neither the before-hooks nor the measurement.
+2. Before-hooks and measurement preparation see the input. A fresh
+   manager starts with empty marks. On return, `finish()` closes this
+   view and filters the cache before any after-hook runs. On failure
+   the runner clears the caches and propagates the exception.
+3. A transform returning a different object retires the old cache and
+   starts cold. This includes `llvm2mir`. A result of `None` has no
+   function cache. Capture reparsing evicts the old function before
+   removing it and verifies the reconstructed one with its own cache.
+4. The verifier runs first among the after-hooks. The runner then
+   finishes the optional measurement before printing or stopping.
+   The index advances once even on exceptions. The emission adapter
+   prunes the constant pool, so it drops analyses by default.
 
-A function pass owns only its input. A driver or module pass creating a
-function starts it cold, even for a clone. Evict a deleted function before
-unlinking it and discard any outstanding views. A module edit that affects
-other functions clears their caches before they can be queried again.
-Clear all active caches when the affected functions are unknown. Schedule
-new definitions in explicit module order. Defer cross-function analysis
-dependencies until a module client needs them.
+A new function, including a clone, starts cold. Call
+`PassRunContext.forget(function)` before unlinking a function, and
+`clear_analyses()` for module edits whose effects cannot be localized.
+There are no cross-function dependencies. The driver processes one
+function at a time and clears caches on the way out.
 
-Function properties stay on `MIFunction`. Passes set and clear them as
-today and verification reads the resulting state, including on parsed
-MIR. A stage can declare required, established and cleared properties as
-ordered tuples checked on entry and exit. Conditional changes remain
-explicit in the pass. Clearing analyses never clears `SCHEDULED` or
-`REGISTERS_ASSIGNED`. A change to one of these facts invalidates any
-analysis relying on it unless the pass can prove the result unchanged.
+Properties such as `SCHEDULED` and `REGISTERS_ASSIGNED` stay on
+`MIFunction`. Passes set and clear them directly. Verification reads
+the resulting state, including on parsed MIR. A cache flush leaves
+properties alone. Preserve an analysis relying on a changed property
+only when the result demonstrably stays valid.
 
 ## Two levels of MIR verification
 
 ### Light checks the graph
 
-After every MIR pass, including each member of a merged group, check the
-current function directly. Walk blocks and edges, even when the pass marked
-CFG preserved. The verifier must be able to find a broken edge despite that
-claim. Bound the normal path by the number of blocks and edges.
+The verifier checks blocks and edges after every MIR pass, including
+those that mark CFG preserved. The ordinary path is linear in blocks and
+edges. Special terminators such as dispatch can require additional checks
+on instructions in the affected block.
 
 * Check for a nonempty function, property implications such as the ones
   for `FRAME_LOWERED`, a valid entry and empty exit, unique blocks with
@@ -247,12 +252,12 @@ claim. Bound the normal path by the number of blocks and edges.
 This avoids the dominant cost of the current verifier, walking every
 operation and its links. Calling only `mir/verify_quick.py` still pays
 that cost and a false answer there means a diagnostic check is required.
-Factor out the constant-time part of `check_block_structure`, leaving
-its set of operations for full verification. Likewise leave `edges_hold`'s
-per-value walk to full. A malformed shape can fall back to richer diagnostics
-on the error path. Light never asks the analysis manager for results.
+Light calls `check_block_structure` with
+`check_duplicates=False`, leaving its set of operations and
+`edges_hold`'s per-value walk for full verification.
+Light never asks the analysis manager for results.
 
-Start without dirty-block tracking. Passes can edit lists and properties
+Light checks every block. Passes can edit lists and properties
 directly, and changing a definition can invalidate users in distant blocks.
 A preservation mark says nothing about which operations changed. Narrow
 the walk further only if mutation helpers can supply complete edit records,
@@ -282,26 +287,18 @@ Standalone callers of `check_function` default to full with an empty cache.
 | After `x86_prologue_epilogue` | Check the lowered frame |
 | After `x86_align_hot_entry`, before emission | Check final code including final register classes |
 
-On a sliced pipeline also require full before emission. Retain the final
-register class requirement from `x86_use_evex_forms` through the final
-check, including a stop immediately after that pass. Promote a boundary
-to full for a print, capture, stop, reparse or end of an IR-producing
-sequence. Reuse a completed full check at the same unchanged boundary.
-With `--verify-each`, promote every stage, including every member of a
-merged group. Preserve the existing verification enable switch and the
-standalone parser's entry check. LLVM-only stages have no MIR checks.
-If LLVM analyses are added, audit those at the last LLVM boundary before
-transfer and with `--verify-each` after each LLVM pass.
+`Stage.full_before` and `Stage.full_after` select full points. Slicing
+the pipeline keeps the check before emission. From `x86_use_evex_forms`
+onward the verifier checks final register classes at full points. The
+driver promotes a boundary to full for a print, capture, stop, reparse
+or end of an IR-producing sequence. It reuses an already completed full
+check at the same boundary. LLVM-only stages have no MIR checks.
 
-Use explicit full-before and full-after flags on stages in place of the current
-`Stage.verified` grouping decision. Keep the names and indexes since the
-last full check for errors. Light failures name their own pass. An
-invalid operand or cycle may now reach a later pass before detection.
-Conversely, light may expose malformed intermediate CFGs previously
-hidden in a merged group. Exercise those boundaries before enabling
-the split. A stale result can be used before a full point or evicted
-before one sees it. Run
-`--verify-each` to localize such a claim to its producer.
+A light error names its stage. A full failure names the stages since the
+last full check. An invalid operand or cycle can reach a later pass before
+detection. A stale result may be used or evicted before the next full check.
+Use `--verify-each` to check every result, including emission, and catch
+a broken preservation claim immediately.
 
 ### Full cache audit
 
@@ -325,8 +322,8 @@ solve if frequencies are still cached. It never warms unrelated analyses.
 Compare observable results on the **same IR**. Use block identity and
 stable traversal order, with `get_value_name` for diagnostics. Compare
 domains before looking up values, including missing and stale blocks.
-Use function order for current blocks and stored traversal order for
-removed ones. Do not compare freshly allocated wrapper objects by identity.
+Walk ordered mappings and traversals, including stale blocks. Compare
+freshly allocated wrappers by their contents.
 
 * For dominance compare root block, reachable domain, immediate dominator
   block (none at the root), depth, ordered children, preorder and each
@@ -345,47 +342,20 @@ removed ones. Do not compare freshly allocated wrapper objects by identity.
 
 ## Allocation reporting
 
-Replace `before_regalloc`, `after_regalloc` and their shared mutable
-context with an optional invocation-local measurement in the allocation
-adapter. Let the runner invoke its prepare and finish methods inside the
-normal boundaries, with state scoped to that call. After stop-before
-and before allocation, request `frequencies` and save the immutable input
-table and estimated input cost. After
-invalidation and verification, estimate the output with **that same input
-table**, print the comparison and release the snapshot even on failure.
-This preserves today's weighting of new split blocks. The snapshot is
-historical data and cannot answer a query about the current function.
-Keep the separate `--check-regalloc` value-flow snapshot through edge
-hoisting, as its check spans two passes.
+When `--regalloc-cost` is enabled, `cg_test.measure_allocation` runs
+after the before-hooks. It queries the input frequencies and returns
+a callable holding that snapshot and the estimated input cost. The
+runner calls it once after verification and before printing or stopping.
+The output cost uses the same input table. As before,
+`estimate_function_cost` rejects a comparison if allocation changed a
+successor, for example by splitting an edge. The snapshot lives only in
+this invocation and never answers a
+query about the new CFG. The separate `--check-regalloc` value-flow
+snapshot lasts through edge hoisting.
 
-## Rollout and acceptance
+## Remaining work
 
-1. Add the runner protocol and a legacy stage adapter that calls the old
-   signature and marks nothing. Use explicit opt-in during conversion.
-   Keep the original callable for selectors and avoid retrying a pass on
-   `TypeError`. Test cache hits and misses, transitive eviction, forgotten
-   marks, two functions with the same name, replacements, errors and stops.
-   Cover distinct arguments, conditional queries, nested cached hits and
-   misses, cycle detection and unwinding after a failed build.
-2. Add the dominance adapter and route the verifier and first consumers through
-   it. Add full comparison before changing verification frequency. Test a
-   falsely preserved tree after retargeting an edge, unreachable blocks,
-   self-loops and a changed sibling order. Then enable the proposed light
-   and full boundaries, checking merged stages and sliced pipelines.
-   Test a broken edge at a light boundary, a bad interior operand at full,
-   and a cycle caught before scheduling. Update `passes.md` and
-   `mir_verify.md` with the new verification points when they land.
-3. Add adapters for loops, probabilities and frequencies. Migrate placement,
-   allocation and its report, edge moves, frame layout, `vzeroupper` and
-   layout individually. Audit intervening passes for marks. Test changing
-   only weights, parallel successors, split edges, closed cycles and an
-   irreducible component. A deliberately stale result must fail at the
-   next full point while resident and immediately with `--verify-each`.
-4. Count builds, hits and scratch rebuilds separately per function.
-   Count block, edge and operation visits by level. Compare repeated
-   frequency solves and verifier time on large functions
-   under both verification levels. Require unchanged assembly, captures,
-   cost output and seeded determinism with sharing enabled or disabled.
-   Run the full suite normally and with `LLPARSE_VERIFY_EACH=1`. Migrate
-   further clients only with a comparator and clear input contract.
-   Remove the legacy adapter once all stages take the manager.
+SSA liveness has several clients with different register exclusions and
+private updates. Share a read-only result only once its parameters, mutation
+rules and comparison are defined. The allocator and verifier continue to
+compute their own lifetime information.

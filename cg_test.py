@@ -368,7 +368,7 @@ def after_value_flow(
 def measure_allocation(
     out: TextIO, model: X86CostModel, run: PassRunContext, value: object
 ) -> Callable[[], None]:
-    """Use the same input weights on both sides, even when allocation splits edges."""
+    """Compare against input weights with the cost model's CFG consistency check."""
     assert isinstance(value, MIFunction)
     weights = run.analyses(value).get_analysis(analyses.frequencies)
     before = estimate_function_cost(value, weights, model)

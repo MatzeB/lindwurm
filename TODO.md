@@ -1868,31 +1868,6 @@ open are duplicating small blocks with successors or indirect branches, which
 requires SSA repair, and choosing only hot predecessors using profile
 frequencies rather than duplicating into every eligible predecessor.
 
-## Analysis manager and pass results
-
-Design an analysis manager to compute and cache analyses on demand. Have passes
-report which IR properties and analyses they preserve and which properties they
-establish, change or invalidate. Integrate these reports with `passes/run.py` so
-the manager can reuse valid results and invalidate affected analyses, including
-their dependents, after each pass. This should also supersede the
-`before_regalloc` / `after_regalloc` callbacks in `cg_test.py`.
-
-The case that makes this urgent is block frequencies. Placement, register
-allocation, edge-move hoisting, frame layout, `vzeroupper` insertion and
-block layout each compute them afresh (`compute_block_frequencies()`), even
-where the CFG did not change in between. CPython's `_PyEval_EvalFrameDefault`
-(`Python/ceval.c`) dispatches by computed gotos, so most of the function is
-one irreducible SCC of thousands of blocks, solved again at each of the
-about eight computations. Under `--pgo train --lto thin` the profile inlines
-far more into it. Exact dense elimination of such an SCC made the unit miss
-bench.py's `COMPILE_TIMEOUT`; an SCC above `EXACT_IRREDUCIBLE_LIMIT` blocks
-is now approximated by bounded power iteration as LLVM's upstream main does,
-with `!irr_loop` header weights pinned where a profile supplies them
-(doc/branch_probability.md). The approximation still runs at every
-computation, and the rest of the unit's time is spread over passes that
-recompute other analyses too. Retaining the frequencies until a pass changes
-the CFG or the branch probabilities would remove the repeats.
-
 ## Moves on control-flow edges cost a jump each
 
 Critical edge splitting gives an edge its own block for the moves it needs;

@@ -68,7 +68,6 @@ from itertools import pairwise
 
 from analysis.block_frequency import BlockFrequencyInfo
 from graph.dfs import postorder
-from graph.dominance import compute_dominator_tree
 from graph.loops import Loop, LoopInfo, LoopRegion, loop_regions
 from ir.ir import (
     Block,
@@ -77,7 +76,6 @@ from ir.ir import (
     Operation,
     OpOperand,
     Value,
-    predecessor_blocks,
     successor_blocks,
 )
 from ir.mutate import invalidate_operation, remove_edge, set_edge_destination
@@ -1033,7 +1031,10 @@ def _fallthrough_member(
 
 
 def _called_loop_iterations(
-    placed: list[Block], loops: LoopInfo[Block], candidates: set[Loop[Block]]
+    am: AnalysisManager[MIFunction],
+    placed: list[Block],
+    loops: LoopInfo[Block],
+    candidates: set[Loop[Block]],
 ) -> set[Loop[Block]]:
     """Natural innermost loops with a call on every completed iteration.
 
@@ -1054,7 +1055,7 @@ def _called_loop_iterations(
     }
     if not calls:
         return set()
-    tree = compute_dominator_tree(placed[0], predecessor_blocks, successor_blocks)
+    tree = am.get_analysis(analyses.dominators)
     eligible: set[Loop[Block]] = set()
     for loop in dict.fromkeys(loops.node2loop.values()):
         if loop not in candidates:
@@ -1100,6 +1101,7 @@ class _PlacedLoop:
 
 
 def _compact_loops(
+    am: AnalysisManager[MIFunction],
     placed: list[Block],
     loops: LoopInfo[Block],
     forward: dict[Block, Block],
@@ -1142,7 +1144,7 @@ def _compact_loops(
             break
         cut -= 1
     eligible = _called_loop_iterations(
-        placed, loops, {loops.node2loop[block] for block in placed[cut:]}
+        am, placed, loops, {loops.node2loop[block] for block in placed[cut:]}
     )
     eligible.difference_update(loops.node2loop[block] for block in recursive)
     end = len(placed)
@@ -1642,7 +1644,7 @@ def layout_blocks(
         if recursive_call is not None
         and any(recursive_call(operation) for operation in block.operations)
     }
-    placed = _compact_loops(placed, loops, forward, frequencies, recursive)
+    placed = _compact_loops(am, placed, loops, forward, frequencies, recursive)
     _keep_forwarded_probes(forward)
     _rewrite_forwarded_edges(function, forward)
     # Each edge that took over a forwarded block's edge reads ARBITRARY bits

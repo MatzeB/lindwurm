@@ -12,12 +12,14 @@ from __future__ import annotations
 
 from typing import cast
 
-from graph.dominance import DominatorTree, compute_dominator_tree
-from ir.ir import Block, Operation, predecessor_blocks, successor_blocks
+from graph.dominance import DominatorTree
+from ir.ir import Block, Operation
 from ir.mutate import remove_block_argument
+from mir import analyses
 from mir.mifunction import MIFunction, successor_probabilities
 from mir.registers import assigned_register, step_backward
 from mir.traits import UNSCHEDULED
+from passes.analysis import AnalysisManager
 from regalloc.post_regalloc_liveness import RegisterLivenessQuery
 
 from .gen import instructions as ins
@@ -133,7 +135,9 @@ def _hoist_shift(
     return True
 
 
-def hoist_hot_backedge_shifts(function: MIFunction) -> None:
+def hoist_hot_backedge_shifts(
+    function: MIFunction, am: AnalysisManager[MIFunction] | None = None
+) -> None:
     """Hoist only guarded edge shifts, before cached liveness is constructed."""
     if not any(
         len(block.ins) == len(block.outs) == 1
@@ -141,8 +145,6 @@ def hoist_hot_backedge_shifts(function: MIFunction) -> None:
         for block in function.blocks
     ):
         return
-    dominators = compute_dominator_tree(
-        function.entry(), predecessor_blocks, successor_blocks
-    )
+    dominators = (am or AnalysisManager(function)).get_analysis(analyses.dominators)
     for block in function.blocks:
         _hoist_shift(function, block, dominators)

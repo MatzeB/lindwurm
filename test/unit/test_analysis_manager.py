@@ -104,3 +104,34 @@ def test_unmarked_and_replaced() -> None:
     result = run_pass_transform(ctx, _copy, function)
     assert ctx.analyses(result).get_cached_analysis(_size) is None
     assert ctx.analyses(function).get_cached_analysis(_size) is None
+
+
+@managed_pass
+def _fail(function: IR, *, am: Manager | None = None) -> None:
+    assert am is not None
+    am.mark_all_analyses_preserved()
+    function.append(1)
+    raise ValueError("failed pass")
+
+
+def test_failed_pass_drops_marked_results() -> None:
+    ctx = PassRunContext()
+    function = [1]
+    ctx.analyses(function).get_analysis(_size)
+    with pytest.raises(ValueError, match="failed pass"):
+        run_pass(ctx, _fail, function)
+    assert ctx.analyses(function).get_cached_analysis(_size) is None
+
+
+def test_audit_replays_parameters_and_keeps_the_live_cache() -> None:
+    function = [1]
+    am = AnalysisManager(function)
+    am.get_analysis(_other)
+    am.get_analysis(_scaled, 3)
+    fresh = AnalysisManager(function)
+    assert am.audit(fresh) is None
+    assert fresh.get_cached_analysis(_other) == 2
+    assert fresh.get_cached_analysis(_scaled, 3) == 3
+    function.append(2)
+    assert am.audit(AnalysisManager(function)) is not None
+    assert am.get_cached_analysis(_size) == 1
