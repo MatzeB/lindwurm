@@ -3,8 +3,10 @@ from __future__ import annotations
 from io import StringIO
 
 from ir_transform.placement import place_operations
+from mir.analyses import dominators
 from mir.mifunction import SCHEDULED, MIFunction
 from mir.verify import MIVerifyContext, check_function
+from passes.run import PassRunContext
 from scheduler.schedule import schedule_function
 from test.mir.fixtures import parse_mir_fragment
 from x86.regalloc import UNSPILLABLE_REGISTERS
@@ -94,3 +96,30 @@ def test_placement_and_scheduling_keep_dominance() -> None:
     assert _errors(function) == []
     schedule_function(function, UNSPILLABLE_REGISTERS)
     assert _errors(function) == []
+
+
+def test_audit_checks_sibling_order_after_false_preservation() -> None:
+    function = _parse(DIAMOND.replace("VALUE", "%v.0:x.gr64"))
+    run = PassRunContext()
+    am = run.analyses(function)
+    tree = am.get_analysis(dominators)
+    assert tree.root.children
+    function.entry().outs.reverse()
+    am.mark_cfg_analyses_preserved()
+    am.finish()
+    ctx = MIVerifyContext()
+    check_function(ctx, function, full=False)
+    assert not ctx.errors
+    check_function(ctx, function, am=run.analyses(function))
+    assert "Stale analysis dominators" in ctx.errors[0]
+    assert "preorder" in ctx.errors[0]
+
+
+def test_light_checks_edges_but_leaves_uses_to_full() -> None:
+    function = _parse(DIAMOND.replace("VALUE", "%v.4:x.gr64"))
+    ctx = MIVerifyContext()
+    check_function(ctx, function, full=False)
+    assert not ctx.errors
+    function.entry().outs[0].dest.ins.clear()
+    check_function(ctx, function, full=False)
+    assert any("Inconsistent incoming" in error for error in ctx.errors)

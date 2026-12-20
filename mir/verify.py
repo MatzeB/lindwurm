@@ -1,6 +1,8 @@
 """Verify MIR: the walk over a function, with the machine checks.
 
-Verification is two layers. `ir/verify.py` checks structure only (links,
+A light check walks the CFG without descending into ordinary instructions.
+Full checks also audit the analysis cache and check every operation.
+`ir/verify.py` checks structure only (links,
 numbering, use lists, terminator placement) and knows nothing about
 machines. This module owns the walk and interleaves the MIR checks (register
 constraints, ties, state types) with the generic ones. It also checks that
@@ -22,7 +24,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from graph.dominance import compute_dominator_tree
+from graph.dominance import DominatorTree
 from ir.ir import (
     INVALID_VALUE,
     TERMINATOR,
@@ -32,8 +34,6 @@ from ir.ir import (
     OpOperand,
     Type,
     Value,
-    predecessor_blocks,
-    successor_blocks,
     value_block,
 )
 from ir.verify import (
@@ -67,7 +67,9 @@ from mir.registers import (
     SubRegIndex,
     get_recursive_sub_register,
 )
+from passes.analysis import AnalysisManager
 
+from .analyses import dominators
 from .arbitrary import ARBITRARY, is_arbitrary, is_arbitrary_instance
 from .block_address import is_block_address_branch
 from .invoke_results import invoke_result_reaches, is_invoke_result
@@ -1085,6 +1087,7 @@ def _check_block(
     links: FunctionLinks,
     block: Block,
     is_end: bool,
+    full: bool,
 ) -> None:
     with context_block(ctx, block):
         if block.properties is not None and not isinstance(
@@ -1094,19 +1097,39 @@ def _check_block(
                 f"Wrong block properties type: got {type(block.properties)} "
                 f"expected {MIBlockProperties} or None"
             )
-        if not edges_hold(ctx, links, block, is_end):
+        if not full:
+            # The index also proves both endpoint links and multiplicity.
+            for edge in block.outs:
+                if edge not in links.edges:
+                    ctx.error("Inconsistent incoming and outgoing edges")
+                    break
+                if len(edge.operands) != len(edge.dest.arguments):
+                    ctx.error("Edge operand count differs from destination arity")
+            if any(edge not in links.edges for edge in block.ins):
+                ctx.error("Inconsistent incoming and outgoing edges")
+            if is_end and block.outs:
+                ctx.error("End block has outgoing edges")
+        elif not edges_hold(ctx, links, block, is_end):
             _check_block_edges(ctx, block, is_end)
 
-        if is_landing_pad(block):
+        if full and is_landing_pad(block):
             _check_landing_pad(ctx, block)
         _check_successor_probabilities(ctx, block)
-        if not check_block_structure(ctx, function, block, is_end):
+        if not check_block_structure(
+            ctx, function, block, is_end, check_duplicates=full
+        ):
             return
 
         operations = block.operations
         last = operations[-1]
+        if not full:
+            check_operation_structure(ctx, block, last, True)
+            if not is_end and not last.has_trait(TERMINATOR):
+                return
         if not branch_holds(links, block, last):
             _check_control_flow(ctx, function, block, last)
+        if not full:
+            return
         for operation in operations:
             _check_operation(ctx, block, operation, is_last=operation is last)
 
@@ -1189,7 +1212,9 @@ def _check_register_definitions(
                         ctx.error(message)
 
 
-def _check_dominance(ctx: MIVerifyContext, function: MIFunction) -> None:
+def _check_dominance(
+    ctx: MIVerifyContext, function: MIFunction, tree: DominatorTree[Block]
+) -> None:
     """Every use has to be dominated by its definition.
 
     Across blocks that is a matter of the dominator tree. Within a block it is
@@ -1197,9 +1222,6 @@ def _check_dominance(ctx: MIVerifyContext, function: MIFunction) -> None:
     use on an edge sits at the end of the edge's source. Blocks the entry does
     not reach are left out: nothing dominates code that never runs.
     """
-    tree = compute_dominator_tree(
-        function.entry(), predecessor_blocks, successor_blocks
-    )
     scheduled = function.has_property(SCHEDULED)
 
     def check(value: object, block: Block, position: int) -> None:
@@ -1393,7 +1415,14 @@ def _describe_definition(operation: Operation) -> str:
     return f"{name} ({results})" if results else name
 
 
-def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
+def check_function(
+    ctx: MIVerifyContext,
+    function: MIFunction,
+    *,
+    full: bool = True,
+    am: AnalysisManager[MIFunction] | None = None,
+) -> None:
+    """Light checks the CFG. Full checks operations, cached analyses and SSA."""
     ctx.registers_assigned = function.has_property(REGISTERS_ASSIGNED)
     if not function.blocks:
         ctx.error("Function has no blocks")
@@ -1405,6 +1434,59 @@ def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
         for required in (SCHEDULED, REGISTERS_ASSIGNED, FRAME_LAYOUTED):
             if not function.has_property(required):
                 ctx.error(f"FRAME_LOWERED requires {required.name}")
+    exit_block = function.exit()
+    blocks = set(function.blocks)
+    if len(blocks) != len(function.blocks):
+        ctx.error("Function lists a block more than once")
+    if full:
+        _check_function_records(ctx, function)
+    # Only asked for once registers are assigned.
+    definitions: set[Value] = set()
+    if full and ctx.registers_assigned:
+        for block in function.blocks:
+            definitions.update(block.arguments)
+            for operation in block.operations:
+                definitions.update(operation.results)
+    # Nothing changes the function during the walk: index long use lists.
+    links = function_links(function)
+    ctx.use_sets = {}
+    try:
+        for block in function.blocks:
+            _check_block(
+                ctx, function, links, block, is_end=block is exit_block, full=full
+            )
+            for edge in block.outs:
+                if edge.dest not in blocks:
+                    with context_block(ctx, block):
+                        ctx.error("Successor is outside the function")
+            if full and ctx.registers_assigned:
+                _check_register_definitions(ctx, block, definitions)
+    finally:
+        ctx.use_sets = None
+    if not full or len(ctx.errors) != initial_errors:
+        return
+    fresh = AnalysisManager(function)
+    if am is not None and (difference := am.audit(fresh)):
+        ctx.error(f"{function.name}: {difference}")
+        return
+    tree = fresh.get_cached_analysis(dominators)
+    if tree is None:
+        tree = (am or fresh).get_analysis(dominators)
+    _check_dominance(ctx, function, tree)
+    if not function.has_property(SCHEDULED) and len(ctx.errors) == initial_errors:
+        _check_cycles(ctx, function)
+    if (
+        ctx.unspillable
+        and not ctx.registers_assigned
+        and function.has_property(SCHEDULED)
+        and len(ctx.errors) == initial_errors
+    ):
+        _check_unspillable_lifetimes(ctx, function)
+    if ctx.registers_assigned and len(ctx.errors) == initial_errors:
+        check_register_lifetimes(ctx, function)
+
+
+def _check_function_records(ctx: MIVerifyContext, function: MIFunction) -> None:
     setups = [
         op
         for block in function.blocks
@@ -1433,8 +1515,6 @@ def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
                     source.type, StateType
                 ):
                     ctx.error("g.frame_setup requires a state operand")
-    exit_block = function.exit()
-    blocks = set(function.blocks)
     tables = list(jump_tables(function))
     owned_tables = {table for _, table in tables}
     if len(owned_tables) != len(tables):
@@ -1462,38 +1542,3 @@ def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
                 ctx.error(f"Jump table {index} does not cover every successor")
     _check_block_addresses(ctx, function)
     _check_pseudo_probes(ctx, function)
-    # Only asked for once registers are assigned.
-    definitions: set[Value] = set()
-    if ctx.registers_assigned:
-        for block in function.blocks:
-            definitions.update(block.arguments)
-            for operation in block.operations:
-                definitions.update(operation.results)
-    # Nothing changes the function during the walk: index long use lists.
-    links = function_links(function)
-    ctx.use_sets = {}
-    try:
-        for block in function.blocks:
-            _check_block(ctx, function, links, block, is_end=block is exit_block)
-            for edge in block.outs:
-                if edge.dest not in blocks:
-                    with context_block(ctx, block):
-                        ctx.error("Successor is outside the function")
-            if ctx.registers_assigned:
-                _check_register_definitions(ctx, block, definitions)
-    finally:
-        ctx.use_sets = None
-    if len(ctx.errors) == initial_errors:
-        # Only what is well formed has a dominator tree worth asking.
-        _check_dominance(ctx, function)
-    if not function.has_property(SCHEDULED) and len(ctx.errors) == initial_errors:
-        _check_cycles(ctx, function)
-    if (
-        ctx.unspillable
-        and not ctx.registers_assigned
-        and function.has_property(SCHEDULED)
-        and len(ctx.errors) == initial_errors
-    ):
-        _check_unspillable_lifetimes(ctx, function)
-    if ctx.registers_assigned and len(ctx.errors) == initial_errors:
-        check_register_lifetimes(ctx, function)

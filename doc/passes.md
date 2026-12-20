@@ -125,17 +125,24 @@ Printing uses `str(value)`, so the caller installs the relevant IR printers.
 The runner preserves a printer's trailing newline without adding a blank line.
 Printing goes to `print_out` (stderr by default); the caller owns the stream.
 
-## Merged passes
+## Verification points
 
-`cg_test.py` verifies every MIR result (`verify_mir()`, the first after-hook),
-and `llpc` and `scripts/bench.py` compile through it. For the small passes of
-the pipeline, verifying a result is a larger walk than the pass itself, and
-most passes' own walks have nothing to share: each collects the operations it
-rewrites, iterates to a fixpoint, or walks in an order of its own (postorder,
-the dominator tree, uses backwards), and each needs what the one before it
-left. Fusing their loops would change the order in which they create and
-name blocks, and the assembly with it. A merged pass therefore runs its
-passes one after the other, unchanged, and verifies once, after the last.
+The driver runs light graph verification after each MIR pass. Full
+verification includes all operation checks and a fresh computation of
+every cached analysis, as described in [analysis_manager.md](analysis_manager.md).
+`Stage.full_before` and `Stage.full_after` select full boundaries. The
+driver also checks observed MIR before printing, stopping or reparsing,
+and at the end of a selected IR pipeline. A full failure names the stages
+since the last full check. A light failure names its stage.
+
+Use `cg_test.py --verify-each` or `LLPARSE_VERIFY_EACH=1` to run full
+verification at every stage. This catches invalid intermediate operations
+and false preservation claims before a later pass can hide them.
+Stage names, occurrences, indexes and capture points are independent of
+verification levels.
+
+## Call preparation and generic lowering
+
 The x86 call-preparation stages each use `isel.rewrite.rewrite_calls` to
 collect calls and dispatch registered callbacks. `x86_rewrite_libcalls`
 rewrites the math intrinsics that change while their types are whole
@@ -158,53 +165,6 @@ generic rules, to one fixpoint; there is no separate generic rewrite stage.
 Where both sets have rules for a key, the lowering rules come first, as
 when they ran to their own fixpoint before (doc/x86_isel.md).
 
-`merged(*stages)` from `passes/pipeline.py` builds one: every stage but the
-last has `Stage.verified` False. While such a stage runs, `verify_mir()`
-leaves its result to the next one and remembers the pass in
-`CGContext.unverified`, so a failure names every pass since the last check
-(`Function check failed: after a, b, c`). What a debugging run looks at is
-still verified first:
-
-- An after-boundary that prints or stops (`boundary_selected()` in
-  `passes/run.py`) verifies there.
-- A pass that prints its input verifies the waiting result before it runs
-  (`verify_before_printing()`).
-- `_run_stages()`, the stage loop of both the LLVM and the MIR driver,
-  verifies what is left when the stages end (`--run-pass` of one stage of
-  a merged pass) or stop before the next pass.
-
-Every pass keeps its own stage, name and index, so `--run-pass`,
-`--start-*`, `--stop-*`, `--print-*` and captures are unchanged.
-
-What a merged pass leaves between its passes is not checked in a default
-run, and a later pass of it can hide what an earlier one broke: the
-undefined source that `x86_break_false_dependencies` put into xmm31 was
-outside its VEX opcode's class until `x86_use_evex_forms` gave the
-instruction its EVEX one, and the check after that saw nothing wrong.
-`cg_test.py --verify-each` (`CGContext.verify_each`, by default on when
-`LLPARSE_VERIFY_EACH` is set and not `0`) verifies every pass result
-again, and a failure names its one pass. It is off by default, in the
-test suite and benchmark compiles as well, since it doubles the verifier's
-share of compile time: an option for debugging, which
-`LLPARSE_VERIFY_EACH=1 scripts/test.sh` gives every `.mi` and `.t` test,
-and `-c llpc@--verify-each` of `scripts/bench.py` a benchmark compile.
-
-The merged passes are `x86_rewrite_libcalls`, `expand_vector_constants`,
-`duplicate_returns_for_tail_calls`, `legalize_boundary_values`,
-`split_aggregates` and `x86_rewrite_memory_calls`, `remove_unread_loads` with `cse_constants`, the
-generic lowering (`lower_x86_mir` to `split_x86_conditions`), the ABI and
-scalar legalization and guarded-load sinking (`plan_x86_abi` to
-`sink_guarded_loads`),
-`x86_layout_frame` with `x86_prologue_epilogue`, and what runs after the
-frame is lowered (`x86_duplicate_indirect_branches` to
-`x86_align_hot_entry`), whose check is the last before emission.
-Vector legalization, switch lowering, the late simplification and every
-pass from instruction selection to `hoist_edge_moves` stay verified on
-their own: they are large,
-and each is the boundary where a failure is easiest to place. Generic
-lowering and legalization are verified apart for the same reason, the
-change of types between them.
-
 `llvm2mir` includes infinite-loop normalization before its after-hooks and
 verification run. There is no separate `end_infinite_loops` stage: a capture
 stopped after transfer already contains the never-taken exits and resumes at
@@ -214,11 +174,9 @@ written.
 ## The x86 pipeline
 
 `_PIPELINE` in `x86/passes.py` is the list of passes, in order, and
-`cg_test.py --list-passes` prints it. A `merged(...)` group there is a merged
-pass, whose result is checked once, after the last of its passes (above);
-every other MIR pass result is checked by `check_function()` from
-`mir/verify.py`. "Order before selection" below goes through the passes on
-generic MIR one by one, "After selection" through the rest.
+`cg_test.py --list-passes` prints it. "Order before selection" below goes
+through the passes on generic MIR one by one, "After selection" through
+the rest.
 
 `llvm2mir` separates ordinary, builtin and inline-assembly calls (including
 explicit builtin/assembly branch-call kinds), and normalizes infinite loops

@@ -242,34 +242,38 @@ def _transfer_index(stages: tuple[Stage[StageContext], ...]) -> int:
     return [stage.function for stage in stages].index(llvm2mir)
 
 
-def test_merged_passes_verify_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    checked: list[str] = []
-    monkeypatch.setattr(
-        cg_test, "check_mir", lambda _f, where, **_kwargs: checked.append(where)
-    )
-    # Merged passes as a default run has them, whatever LLPARSE_VERIFY_EACH
-    # the suite runs with.
+def test_light_and_full_points(monkeypatch: pytest.MonkeyPatch) -> None:
+    checks: list[tuple[str, bool]] = []
+
+    def record(
+        _function: MIFunction, where: str, *, full: bool = True, **_kwargs: object
+    ) -> None:
+        checks.append((where, full))
+
+    monkeypatch.setattr(cg_test, "check_mir", record)
     cg_function(CGContext(StringIO(), {}, verify_each=False), _function(), 0)
-    calls = [
-        x86_rewrite_libcalls,
-        expand_vector_constants,
-        duplicate_returns_for_tail_calls,
-        legalize_boundary_values,
-        split_aggregates,
-        x86_rewrite_memory_calls,
+    assert checks[:3] == [
+        (f"after {pass_name(llvm2mir)}", True),
+        (f"after {pass_name(x86_rewrite_libcalls)}", False),
+        (f"after {pass_name(expand_vector_constants)}", False),
     ]
-    assert checked[:3] == [
-        f"after {pass_name(llvm2mir)}",
-        f"after {', '.join(pass_name(phase) for phase in calls)}",
-        f"after {pass_name(legalize_x86_vectors)}",
+    full_points = [
+        where.split(", ")[-1].removeprefix("after ").split(".")[-1]
+        for where, full in checks
+        if full
     ]
-    stages = x86_passes.pipeline_stages()
-    # The stages before the transfer work on LLVM IR.
-    mir_stages = stages[_transfer_index(stages) :]
-    assert len(checked) == sum(stage.verified for stage in mir_stages)
+    assert full_points == [
+        "llvm2mir",
+        "x86_select_instructions",
+        "x86_convert_cmovs",
+        "x86_schedule",
+        "x86_allocate_registers",
+        "x86_prologue_epilogue",
+        "x86_align_hot_entry",
+    ]
 
 
-def test_merged_pass_failure_names_its_passes(
+def test_light_failure_names_its_pass(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     errors = StringIO()
@@ -278,10 +282,7 @@ def test_merged_pass_failure_names_its_passes(
     with pytest.raises(SystemExit) as error:
         cg_function(CGContext(StringIO(), {}, verify_each=False), _function(), 0)
     assert error.value.code == 1
-    assert (
-        f"after {pass_name(x86_rewrite_libcalls)}, {pass_name(_break_entry)}"
-        in errors.getvalue()
-    )
+    assert f"after {pass_name(_break_entry)}" in errors.getvalue()
 
 
 def test_verify_each_checks_every_pass(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -296,8 +297,6 @@ def test_verify_each_checks_every_pass(monkeypatch: pytest.MonkeyPatch) -> None:
         f"after {pass_name(expand_vector_constants)}",
     ]
     stages = x86_passes.pipeline_stages()
-    # One check per stage, where a default run checks those of
-    # test_merged_passes_verify_once().
     assert len(checked) == len(stages[_transfer_index(stages) :])
 
 
@@ -312,7 +311,7 @@ def test_verify_each_names_the_failing_pass(monkeypatch: pytest.MonkeyPatch) -> 
     assert f"  after {pass_name(_break_entry)}: " in errors.getvalue()
 
 
-def test_stop_inside_merged_pass_verifies(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_stop_after_light_stage_verifies(monkeypatch: pytest.MonkeyPatch) -> None:
     _replace_pipeline_pass(monkeypatch, "x86_rewrite_libcalls", _break_entry)
     output = StringIO()
     run_ctx = PassRunContext(stop_after=pass_name(_break_entry))

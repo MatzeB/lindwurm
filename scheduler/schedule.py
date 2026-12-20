@@ -20,7 +20,6 @@ from typing import Never
 
 from analysis.register_pressure import PressureBank
 from graph.dfs import postorder
-from graph.dominance import compute_dominator_tree
 from ir.ir import (
     INVALID_BLOCK,
     KEEP,
@@ -31,12 +30,11 @@ from ir.ir import (
     Operation,
     OpOperand,
     Value,
-    predecessor_blocks,
-    successor_blocks,
     value_block,
 )
 from ir.mutate import invalidate_operation
 from ir.verify import describe_operation
+from mir.analyses import dominators
 from mir.definition_order import sort_into_definition_order
 from mir.mifunction import SCHEDULED, MIFunction, get_value_name
 from mir.mioperation import (
@@ -55,6 +53,7 @@ from mir.mioperation import (
 from mir.mistate import AntiDependencyType, StateType, type_state
 from mir.registers import Register
 from mir.traits import UNSCHEDULED
+from passes.analysis import AnalysisManager
 from scheduler.adjacency import ShouldScheduleAdjacent
 from scheduler.pressure import schedule_adjacent
 
@@ -437,10 +436,8 @@ def _clone_before(
     return clone
 
 
-def _dominance_query(function: MIFunction) -> Dominates:
-    tree = compute_dominator_tree(
-        function.entry(), predecessor_blocks, successor_blocks
-    )
+def _dominance_query(am: AnalysisManager[MIFunction]) -> Dominates:
+    tree = am.get_analysis(dominators)
 
     def dominates(definition: Block, destination: Block) -> bool:
         if definition is destination:
@@ -1364,6 +1361,7 @@ def schedule_function(
     unspillable_registers: frozenset[Register] = frozenset(),
     recompute_unspillable: RecomputeUnspillable | None = None,
     *,
+    am: AnalysisManager[MIFunction] | None = None,
     prepare_rematerialization: PrepareRematerialization | None = None,
     across_edges: bool = False,
     single_registers: frozenset[Register] = frozenset(),
@@ -1407,7 +1405,7 @@ def schedule_function(
         _fix_unspillable_register_ranges(block, single_registers)
         _check_unspillable_register_ranges(block, single_registers)
     if unspillable_registers and function.blocks:
-        dominates = _dominance_query(function)
+        dominates = _dominance_query(am or AnalysisManager(function))
         cleanup: dict[Operation, Value] = {}
         deferred: list[tuple[Block, list[OpOperand]]] | None = (
             [] if across_edges else None

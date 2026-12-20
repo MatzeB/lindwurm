@@ -293,7 +293,12 @@ def check_block_argument(
 
 
 def check_block_structure(
-    ctx: VerifyContext, region: Region, block: Block, is_end: bool
+    ctx: VerifyContext,
+    region: Region,
+    block: Block,
+    is_end: bool,
+    *,
+    check_duplicates: bool = True,
 ) -> bool:
     """Parent link and emptiness. False means do not descend into the block."""
     if block is INVALID_BLOCK:
@@ -314,7 +319,7 @@ def check_block_structure(
         ctx.error("Block should not be empty")
         return False
     # Compared by identity; looked for only when the block has one.
-    if len(set(operations)) != len(operations):
+    if check_duplicates and len(set(operations)) != len(operations):
         for operation, count in Counter(operations).items():
             if count > 1:
                 ctx.error(

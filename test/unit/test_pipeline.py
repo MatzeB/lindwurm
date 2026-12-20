@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from io import StringIO
 
-from passes.pipeline import Stage, merged, number_stages, stage_specifiers
+from passes.pipeline import Stage, number_stages, stage_specifiers
 from passes.run import PassRunContext, pass_name, run_pass_transform
 
 
@@ -67,16 +67,21 @@ def test_custom_transform_reports_replacement_at_same_boundary() -> None:
 
 def test_reordered_stages_retain_occurrences_and_distinct_bindings() -> None:
     first, second = number_stages(
-        merged(
+        (
             Stage(_append, lambda state: state.value, arguments=lambda _s: ("early",)),
-            Stage(_append, lambda state: state.value, arguments=lambda _s: ("late",)),
+            Stage(
+                _append,
+                lambda state: state.value,
+                arguments=lambda _s: ("late",),
+                full_after=True,
+            ),
         )
     )
     selected = (second, first)
     name = pass_name(_append)
     assert stage_specifiers(selected) == (f"{name}@2", name)
-    assert not first.verified
-    assert second.verified
+    assert not first.full_after
+    assert second.full_after
     state = PipelineState()
     ctx = PassRunContext()
     for stage in selected:

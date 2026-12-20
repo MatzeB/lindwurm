@@ -280,7 +280,9 @@ def test_same_errors_as_the_checks_alone(
     rng = random.Random(0)  # noqa: S311
     found: Counter[Damage] = Counter()
 
-    def compare(_context: MIVerifyContext, function: MIFunction) -> None:
+    def compare(
+        _context: MIVerifyContext, function: MIFunction, **_options: object
+    ) -> None:
         assert _errors(function) == (True, ())
         for damage in DAMAGES * 6:
             undo = damage(function, rng)

@@ -86,6 +86,7 @@ from mir_print.print import function_dialects, print_addrsig, print_target
 from mir_print.print import print_file as print_mir_file
 from mir_print.print import print_function as print_mir_function
 from mir_print.print import setup_dunder_str as mir_setup_dunder_str
+from passes.analysis import AnalysisManager
 from passes.pipeline import Stage, stage_specifiers
 from passes.run import (
     PassPipelineStopped,
@@ -213,13 +214,11 @@ class CGContext(X86PipelineOptions):
     # Whether every MIR pass result is verified; a test that verifies the
     # same compilation another way may save the time.
     verify: bool = True
-    # Whether the passes of a merged pass are verified one by one as well
-    # (--verify-each, or LLPARSE_VERIFY_EACH=1): for debugging, as it about
-    # doubles the time verification takes.
+    # Promote light CFG verification to a full check after every stage.
     verify_each: bool = field(default_factory=verify_each_default)
-    # Whether the running stage's result is verified with the next one's
-    # (`Stage.verified`), and the passes whose results wait for that.
-    defer_verification: bool = field(default=False, init=False)
+    full_after: bool = field(default=False, init=False)
+    final_classes: bool = field(default=False, init=False)
+    # Stages since the last full check, in diagnostic order.
     unverified: list[str] = field(default_factory=list, init=False, repr=False)
     # Whether the first data block holds all of the module's globals rather
     # than those its functions refer to (--capture-data=all).
@@ -246,7 +245,6 @@ class CGContext(X86PipelineOptions):
     def __post_init__(self) -> None:
         ctx = self.pass_context
         if self.verify:
-            ctx.hooks_before.append(partial(verify_before_printing, self))
             ctx.hooks_after.insert(0, partial(verify_mir, self))
         if self.check_regalloc:
             ctx.hooks_before.append(partial(before_value_flow, self))
@@ -284,7 +282,12 @@ def after_schedule_pressure(
 
 
 def check_mir(
-    function: MIFunction, where: str, *, final_register_classes: bool = False
+    function: MIFunction,
+    where: str,
+    *,
+    final_register_classes: bool = False,
+    full: bool = True,
+    am: AnalysisManager[MIFunction] | None = None,
 ) -> None:
     """Verify `function`, and exit with the errors if it fails."""
     verify_ctx = MIVerifyContext(
@@ -295,7 +298,7 @@ def check_mir(
         features = function_policy(function).features
         verify_ctx.unavailable = missing_register_units(features)
     with context_str(verify_ctx, where):
-        check_function(verify_ctx, function)
+        check_function(verify_ctx, function, full=full, am=am)
     if print_verify_errors(verify_ctx, "Function check failed:"):
         sys.exit(1)
 
@@ -303,42 +306,35 @@ def check_mir(
 def verify_mir(
     ctx: CGContext, run_ctx: PassRunContext, name: str, value: object
 ) -> None:
-    """Verify a MIR pass result before printing or honoring a stop request.
-    Within a merged pass, leave it to the result of the last stage unless
-    this boundary prints or stops."""
+    """Check the graph at every stage and audit analyses at full points."""
     if not isinstance(value, MIFunction):
         return
-    if (
-        ctx.defer_verification
-        and not ctx.verify_each
-        and not boundary_selected(run_ctx, run_ctx.pass_index, name, after=True)
-    ):
-        ctx.unverified.append(name)
-        return
     ctx.unverified.append(name)
-    verify_deferred(ctx, value)
+    if name == pass_name(x86_use_evex_forms):
+        ctx.final_classes = True
+    if (
+        ctx.full_after
+        or ctx.verify_each
+        or boundary_selected(run_ctx, run_ctx.pass_index, name, after=True)
+    ):
+        verify_deferred(ctx, value)
+    else:
+        check_mir(value, f"after {name}", full=False)
 
 
 def verify_deferred(ctx: CGContext, value: object) -> None:
-    """Verify the result that the passes of `ctx.unverified` left."""
+    """Promote the latest boundary once, naming all stages since the last full check."""
     if not ctx.unverified:
         return
     where = f"after {', '.join(ctx.unverified)}"
-    final_register_classes = pass_name(x86_use_evex_forms) in ctx.unverified
     ctx.unverified.clear()
     if isinstance(value, MIFunction):
-        check_mir(value, where, final_register_classes=final_register_classes)
-
-
-def verify_before_printing(
-    ctx: CGContext, run_ctx: PassRunContext, name: str, value: object
-) -> None:
-    """Verify a result left for later before the next pass runs on it, if
-    that pass printed it first."""
-    if ctx.unverified and boundary_selected(
-        run_ctx, run_ctx.pass_index, name, after=False
-    ):
-        verify_deferred(ctx, value)
+        check_mir(
+            value,
+            where,
+            final_register_classes=ctx.final_classes,
+            am=ctx.pass_context.analyses(value),
+        )
 
 
 # The passes whose results preserve the value flow from before allocation.
@@ -496,6 +492,7 @@ def _maybe_reparse(
     assert selectors is not None
     if "all" not in selectors and stage_specifiers(pipeline)[index] not in selectors:
         return
+    verify_deferred(ctx, state.value)
     text = StringIO()
     print_mir_file(print_context(text), state.module)
     parsed = parse_mir(StringIO(text.getvalue()))
@@ -529,6 +526,13 @@ def _maybe_reparse(
     )
     function.policy = state.policy
     state.value = function
+    if ctx.verify:
+        check_mir(
+            function,
+            "after reparsing",
+            final_register_classes=ctx.final_classes,
+            am=ctx.pass_context.analyses(function),
+        )
 
 
 def _run_stages(
@@ -538,13 +542,14 @@ def _run_stages(
         return _execute_stages(ctx, state, stages)
     finally:
         ctx.pass_context.clear_analyses()
+        ctx.final_classes = ctx.full_after = False
+        ctx.unverified.clear()
 
 
 def _execute_stages(
     ctx: CGContext, state: StageContext, stages: tuple[Stage[StageContext], ...]
 ) -> bool:
-    """Run `stages`, and verify what a merged pass ended them with; write
-    the IR and return False if the pipeline stopped."""
+    """Check observed boundaries before printing, including stop-before."""
     if state.policy.naked:
         stages = tuple(
             stage
@@ -555,7 +560,19 @@ def _execute_stages(
     try:
         for current_index, stage in enumerate(stages):
             last_index = current_index
-            ctx.defer_verification = not stage.verified
+            run = state.pass_context
+            if stage.full_before or boundary_selected(
+                run, run.pass_index, stage.name, after=False
+            ):
+                verify_deferred(ctx, state.value)
+            # Check the last unscheduled result before any scheduler
+            # consumer, sharing the walk with the stage's after-check.
+            last = current_index == len(stages) - 1
+            ctx.full_after = stage.full_after or (
+                stage.function is not x86_emit_function
+                if last
+                else stages[current_index + 1].full_before
+            )
             stage.run(state.pass_context, state)
             if ctx.reparse_after is not None and isinstance(state.value, MIFunction):
                 _maybe_reparse(ctx, state, stage)
@@ -563,12 +580,6 @@ def _execute_stages(
         verify_deferred(ctx, stopped.value)
         write_stopped(ctx, state, stopped.value, stages, last_index)
         return False
-    except BaseException:
-        ctx.unverified.clear()
-        raise
-    finally:
-        ctx.defer_verification = False
-    verify_deferred(ctx, state.value)
     return True
 
 
@@ -1247,8 +1258,8 @@ def main(argv: list[str] | None = None) -> None:
         "--verify-each",
         default=verify_each_default(),
         action="store_true",
-        help="verify the result of every MIR pass, also within a merged pass "
-        "(default with LLPARSE_VERIFY_EACH=1; doc/passes.md, 'Merged passes')",
+        help="fully verify MIR and cached analyses after every pass "
+        "(default with LLPARSE_VERIFY_EACH=1)",
     )
     parser.add_argument(
         "--check-regalloc",

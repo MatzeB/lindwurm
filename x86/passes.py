@@ -53,9 +53,11 @@ from mir.mifunction import COLD, REGISTERS_ASSIGNED, FunctionDebug, MIFunction
 from mir.mimodule import MIModule
 from mir.mioperation import IS_CALL, ControlFlowShape, MIOperationName
 from mir.pseudo_probe import PseudoProbe
-from passes.pipeline import Stage, merged, number_stages
+from passes.analysis import AnalysisManager
+from passes.pipeline import Stage, number_stages
 from passes.run import (
     PassRunContext,
+    managed_pass,
     run_named_pass,
     run_pass_transform,
 )
@@ -320,12 +322,15 @@ def x86_place_operations(
     localize_fixed_addresses(function)
 
 
+@managed_pass
 def x86_schedule(
     function: MIFunction,
     scheduler: Literal["current", "pressure"] = "pressure",
     policy: X86Policy | None = None,
     statistics: PressureScheduleStatistics | None = None,
     carried_readers_unreached: bool = True,
+    *,
+    am: AnalysisManager[MIFunction] | None = None,
 ) -> None:
     """Schedule each block: libfirm's normal scheduler, then, by default, the
     pressure scheduler on its result (doc/scheduling.md); what that did is
@@ -345,6 +350,7 @@ def x86_schedule(
         function,
         UNSPILLABLE_REGISTERS,
         recompute_flags,
+        am=am,
         prepare_rematerialization=x86_prepare_flag_rematerialization,
         across_edges=True,
         single_registers=reserved,
@@ -372,6 +378,8 @@ def x86_schedule(
         check_unspillable_register_lifetimes(
             function, UNSPILLABLE_REGISTERS, across_edges=True
         )
+    if am is not None:
+        am.mark_cfg_analyses_preserved()
 
 
 def x86_calls_itself(function: MIFunction, operation: Operation) -> bool:
@@ -575,8 +583,18 @@ def _mir_stage(
     function: Callable[..., object],
     arguments: Callable[[StageContext], tuple[object, ...]] | None = None,
     keywords: Callable[[StageContext], dict[str, object]] | None = None,
+    *,
+    full_before: bool = False,
+    full_after: bool = False,
 ) -> Stage[StageContext]:
-    return Stage(function, StageContext.mir, arguments=arguments, keywords=keywords)
+    return Stage(
+        function,
+        StageContext.mir,
+        arguments=arguments,
+        keywords=keywords,
+        full_before=full_before,
+        full_after=full_after,
+    )
 
 
 def pipeline_stages() -> tuple[Stage[StageContext], ...]:
@@ -593,64 +611,59 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
             StageContext.llvm,
             arguments=lambda state: (state.policy, state.metadata_index),
         ),
-        Stage(llvm2mir, StageContext.llvm, execute=_transfer),
-        *merged(
-            _mir_stage(
-                x86_rewrite_libcalls,
-                arguments=lambda state: (state.policy,),
-            ),
-            _mir_stage(expand_vector_constants),
-            _mir_stage(duplicate_returns_for_tail_calls),
-            _mir_stage(
-                legalize_boundary_values, arguments=lambda state: (state.policy,)
-            ),
-            _mir_stage(
-                split_aggregates,
-                keywords=lambda state: {"parallel_loads": state.options.parallel_loads},
-            ),
-            _mir_stage(
-                x86_rewrite_memory_calls,
-                arguments=lambda state: (state.policy, state.options.parallel_loads),
-            ),
+        Stage(llvm2mir, StageContext.llvm, execute=_transfer, full_after=True),
+        _mir_stage(
+            x86_rewrite_libcalls,
+            arguments=lambda state: (state.policy,),
+        ),
+        _mir_stage(expand_vector_constants),
+        _mir_stage(duplicate_returns_for_tail_calls),
+        _mir_stage(legalize_boundary_values, arguments=lambda state: (state.policy,)),
+        _mir_stage(
+            split_aggregates,
+            keywords=lambda state: {"parallel_loads": state.options.parallel_loads},
+        ),
+        _mir_stage(
+            x86_rewrite_memory_calls,
+            arguments=lambda state: (state.policy, state.options.parallel_loads),
         ),
         _mir_stage(
             legalize_x86_vectors,
             arguments=lambda state: (state.policy,),
             keywords=lambda state: {"parallel_loads": state.options.parallel_loads},
         ),
-        *merged(_mir_stage(remove_unread_loads), _mir_stage(cse_constants)),
+        _mir_stage(remove_unread_loads),
+        _mir_stage(cse_constants),
         _mir_stage(lower_x86_switches, arguments=lambda state: (state.policy,)),
-        *merged(
-            _mir_stage(lower_x86_mir, arguments=lambda state: (state.policy,)),
-            _mir_stage(
-                lower_wide_integers,
-                arguments=lambda _state: (X86_WIDE_INTEGERS,),
-                keywords=lambda state: {"parallel_loads": state.options.parallel_loads},
-            ),
-            _mir_stage(lower_x86_selects, arguments=lambda state: (state.policy,)),
-            _mir_stage(split_x86_conditions),
+        _mir_stage(lower_x86_mir, arguments=lambda state: (state.policy,)),
+        _mir_stage(
+            lower_wide_integers,
+            arguments=lambda _state: (X86_WIDE_INTEGERS,),
+            keywords=lambda state: {"parallel_loads": state.options.parallel_loads},
         ),
-        *merged(
-            _mir_stage(plan_x86_abi),
-            _mir_stage(
-                legalize_scalar_types,
-                arguments=lambda _state: (X86_SCALAR_LEGALIZATION,),
-            ),
-            _mir_stage(materialize_x86_abi),
-            _mir_stage(
-                legalize_scalar_operations,
-                arguments=lambda _state: (X86_SCALAR_LEGALIZATION,),
-            ),
-            _mir_stage(
-                sink_guarded_loads,
-                arguments=lambda state: (state.policy.disambiguation,),
-            ),
+        _mir_stage(lower_x86_selects, arguments=lambda state: (state.policy,)),
+        _mir_stage(split_x86_conditions),
+        _mir_stage(plan_x86_abi),
+        _mir_stage(
+            legalize_scalar_types,
+            arguments=lambda _state: (X86_SCALAR_LEGALIZATION,),
+        ),
+        _mir_stage(materialize_x86_abi),
+        _mir_stage(
+            legalize_scalar_operations,
+            arguments=lambda _state: (X86_SCALAR_LEGALIZATION,),
+        ),
+        _mir_stage(
+            sink_guarded_loads,
+            arguments=lambda state: (state.policy.disambiguation,),
         ),
         _mir_stage(
             simplify_legalized_mir,
             arguments=lambda _state: (X86_SCALAR_LEGALIZATION,),
         ),
-        Stage(x86_select_instructions, StageContext.mir, execute=_select),
+        Stage(
+            x86_select_instructions, StageContext.mir, execute=_select, full_after=True
+        ),
         _mir_stage(x86_combine),
         _mir_stage(x86_split_critical_edges),
         _mir_stage(
@@ -674,6 +687,8 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
         ),
         _mir_stage(
             x86_schedule,
+            full_before=True,
+            full_after=True,
             arguments=lambda state: (
                 state.options.scheduler,
                 state.policy,
@@ -692,6 +707,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
         _mir_stage(widen_setcc),
         _mir_stage(
             x86_allocate_registers,
+            full_after=True,
             arguments=lambda state: (
                 state.policy,
                 state.options.carry_loop_invariants,
@@ -701,67 +717,68 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
         _mir_stage(x86_reconstruct_stack_contents),
         _mir_stage(hoist_edge_moves, keywords=_edge_move_keywords),
         _mir_stage(store_spilled_setcc),
-        *merged(
-            _mir_stage(
-                x86_layout_frame,
-                arguments=lambda state: (state.policy,),
-                keywords=lambda state: {"stack_coloring": state.options.stack_coloring},
-            ),
-            _mir_stage(x86_prologue_epilogue, arguments=lambda state: (state.policy,)),
+        _mir_stage(
+            x86_layout_frame,
+            arguments=lambda state: (state.policy,),
+            keywords=lambda state: {"stack_coloring": state.options.stack_coloring},
         ),
-        *merged(
-            _mir_stage(
-                x86_duplicate_indirect_branches,
-                arguments=lambda state: (state.policy.indirect_tail_duplication,),
-            ),
-            _mir_stage(x86_late_combine, arguments=lambda state: (state.policy,)),
-            _mir_stage(
-                x86_duplicate_return_blocks,
-                arguments=lambda state: (state.policy.tail_duplication,),
-            ),
-            _mir_stage(x86_insert_vzeroupper),
-            _mir_stage(
-                x86_merge_identical_blocks,
-                arguments=lambda state: (
-                    state.policy.merge_blocks,
-                    state.policy.common_tails,
-                    state.policy.common_tail_frequency,
-                ),
-            ),
-            _mir_stage(
-                layout_blocks,
-                arguments=lambda state: (
-                    state.policy.loop_alignment,
-                    partial(x86_calls_itself, state.mir()),
-                    state.policy.small_loop_alignment,
-                    small_loop_size,
-                    state.policy.layout_ties,
-                    x86_tested_value,
-                    state.policy.line_runs,
-                    state.policy.line_run_rounds,
-                ),
-            ),
-            _mir_stage(
-                x86_duplicate_branch_tails,
-                arguments=lambda state: (
-                    state.policy.branch_tail_duplication,
-                    state.policy.branch_tail_share,
-                ),
-            ),
-            _mir_stage(
-                x86_duplicate_jump_targets,
-                arguments=lambda state: (state.policy.tail_duplication,),
-            ),
-            _mir_stage(x86_order_loop_bodies, arguments=lambda state: (state.policy,)),
-            _mir_stage(x86_break_false_dependencies),
-            _mir_stage(x86_zero_call_used_registers),
-            _mir_stage(x86_use_evex_forms, arguments=lambda state: (state.policy,)),
-            _mir_stage(
-                x86_align_hot_entry,
-                arguments=lambda state: (state.policy.function_alignment,),
+        _mir_stage(
+            x86_prologue_epilogue,
+            full_after=True,
+            arguments=lambda state: (state.policy,),
+        ),
+        _mir_stage(
+            x86_duplicate_indirect_branches,
+            arguments=lambda state: (state.policy.indirect_tail_duplication,),
+        ),
+        _mir_stage(x86_late_combine, arguments=lambda state: (state.policy,)),
+        _mir_stage(
+            x86_duplicate_return_blocks,
+            arguments=lambda state: (state.policy.tail_duplication,),
+        ),
+        _mir_stage(x86_insert_vzeroupper),
+        _mir_stage(
+            x86_merge_identical_blocks,
+            arguments=lambda state: (
+                state.policy.merge_blocks,
+                state.policy.common_tails,
+                state.policy.common_tail_frequency,
             ),
         ),
-        Stage(x86_emit_function, StageContext.mir, execute=_emit),
+        _mir_stage(
+            layout_blocks,
+            arguments=lambda state: (
+                state.policy.loop_alignment,
+                partial(x86_calls_itself, state.mir()),
+                state.policy.small_loop_alignment,
+                small_loop_size,
+                state.policy.layout_ties,
+                x86_tested_value,
+                state.policy.line_runs,
+                state.policy.line_run_rounds,
+            ),
+        ),
+        _mir_stage(
+            x86_duplicate_branch_tails,
+            arguments=lambda state: (
+                state.policy.branch_tail_duplication,
+                state.policy.branch_tail_share,
+            ),
+        ),
+        _mir_stage(
+            x86_duplicate_jump_targets,
+            arguments=lambda state: (state.policy.tail_duplication,),
+        ),
+        _mir_stage(x86_order_loop_bodies, arguments=lambda state: (state.policy,)),
+        _mir_stage(x86_break_false_dependencies),
+        _mir_stage(x86_zero_call_used_registers),
+        _mir_stage(x86_use_evex_forms, arguments=lambda state: (state.policy,)),
+        _mir_stage(
+            x86_align_hot_entry,
+            full_after=True,
+            arguments=lambda state: (state.policy.function_alignment,),
+        ),
+        Stage(x86_emit_function, StageContext.mir, execute=_emit, full_before=True),
     )
 )
 

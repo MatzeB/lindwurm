@@ -5,11 +5,17 @@ When `REGISTERS_ASSIGNED` is set, it also runs `check_register_lifetimes()` from
 `mir/verify_registers.py`. The x86 allocator sets this property before returning;
 the normal compilation pipeline verifies the function immediately afterwards.
 MIR text preserves the property as `registers_assigned`, so a parsed allocation
-gets the same checks. `cg_test.py` verifies every pass result, the small
-passes of a merged pass together after the last of them, or one by one with
-`--verify-each` for debugging (doc/passes.md, "Merged passes").
+gets the same checks.
 
-## What runs when
+`check_function` defaults to full verification. The driver can request
+a light walk of blocks, terminators, successor probabilities, edge links
+and arities without visiting every instruction. At a full point, once
+structure is sound, it also audits all cached analyses against the IR
+and uses the freshly built dominator tree for SSA. See
+[analysis_manager.md](analysis_manager.md) for the checkpoints and
+comparison rules. `--verify-each` makes every point full.
+
+## Full checks by property
 
 The checks follow the function's properties, so MIR read from text gets
 the same ones as the pipeline's result at that point:
@@ -146,9 +152,8 @@ its first operation with every operation on it and the values they define,
 
 It runs once the rest has found nothing, as it needs well-formed operands,
 and has no question in `mir/verify_quick.py`: the walk is as cheap as asking
-would be, and prepares a message only for a cycle. Its cost is a small part
-of the verifier's, so it runs at every verification before scheduling, not
-only at chosen points.
+would be, and prepares a message only for a cycle. It runs at every full check of unscheduled
+MIR, including the last boundary before scheduling.
 
 ## State
 

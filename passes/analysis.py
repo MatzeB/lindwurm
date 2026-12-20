@@ -153,3 +153,20 @@ class AnalysisManager[F]:
             ) and all(dep in surviving for dep in entry.dependencies):
                 surviving[key] = entry
         self._cache.entries = surviving
+
+    def audit(self, fresh: AnalysisManager[F]) -> str | None:
+        """Rebuild the whole cache, sharing only fresh dependencies."""
+        self._check()
+        if (
+            fresh.function is not self.function
+            or fresh._cache is self._cache
+            or fresh._cache.entries
+        ):
+            raise ValueError("Audit requires a fresh manager for the same function")
+        for key, entry in self._cache.entries.items():
+            build, args = key
+            result = fresh._query(key, False)
+            diff = _spec(build).compare(self.function, entry.result, result)
+            if diff is not None:
+                return f"Stale analysis {_name(build)}{args!r}: {diff}"
+        return None

@@ -4,7 +4,7 @@ Stages bind an IR input and configuration to a pass, then delegate execution
 to passes.run. Custom adapters handle transforms and other bookkeeping through
 the same runners. number_stages() assigns stable occurrence selectors before
 selection, so slicing or reordering a pipeline preserves capture resume points.
-The caller owns verification; merged() only marks its deferred boundaries.
+The caller owns verification. Stages identify full verification boundaries.
 """
 
 from __future__ import annotations
@@ -28,7 +28,8 @@ class Stage[TState]:
     execute: Callable[[PassRunContext, TState], None] | None = field(
         default=None, compare=False, repr=False
     )
-    verified: bool = True
+    full_before: bool = False
+    full_after: bool = False
     occurrence: int = 1
 
     @property
@@ -46,11 +47,6 @@ class Stage[TState]:
         args = self.arguments(state) if self.arguments is not None else ()
         kwargs = self.keywords(state) if self.keywords is not None else {}
         run_pass(ctx, self.function, self.input(state), *args, **kwargs)
-
-
-def merged[TState](*stages: Stage[TState]) -> tuple[Stage[TState], ...]:
-    """Defer verification until the last stage, unless a boundary is observed."""
-    return (*(replace(stage, verified=False) for stage in stages[:-1]), stages[-1])
 
 
 def number_stages[TState](
