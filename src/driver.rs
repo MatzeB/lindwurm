@@ -1505,6 +1505,7 @@ fn run_stages(
     // Naked bodies go from generic MIR directly to assembly, without ABI materialization, frame
     // construction, or compiler-generated CFI.
     let naked = crate::x86::naked::is_naked(&module.functions[index]);
+    let mut run = crate::passes::run::PassRunContext::default();
     for stage in stages {
         if naked
             && !matches!(
@@ -1514,7 +1515,9 @@ fn run_stages(
         {
             continue;
         }
-        timing::time(STAGES[stage], || run_stage(stage, module, index, overrides))?;
+        timing::time(STAGES[stage], || {
+            run.run_pass(|| run_stage(stage, module, index, overrides))
+        })?;
         maybe_reparse(module, index, stage, reparse_after)?;
         if !Verification::current().follows(STAGES[stage], STAGES.get(stage + 1).copied()) {
             continue;
