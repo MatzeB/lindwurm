@@ -604,12 +604,6 @@ unpaired bytes and shared intermediates retain individual inserts. Left:
   converts XMM0 directly. The atomics of
   `half` keep the integer conversions where F16C has instructions
   (x86_half_conversions()).
-- A bitcast of a mask to a floating type is refused ("Cannot scalarize this
-  vector-to-scalar bitcast"): `<64 x i1>` to `double`, `<32 x i1>` to
-  `float`, `<16 x i1>` to `half`. The opposite direction works. Clang emits
-  the first for C functions returning a bool vector of 64 lanes
-  (`ext_vector_type`), which x86-64 passes as a `double`. Idea: bitcast to
-  the integer of that width first, then to the floating type.
 - A widened load of an odd lane count on SSE2 puts its last lanes in with
   constant masks, a shift and an `or` (`<3 x i32>`: `movsd`, `movd`, two
   `andps`, `pslldq`, `orps`; test/x86/vector/odd_masks_asm.mi) where LLVM

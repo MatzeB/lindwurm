@@ -1,0 +1,139 @@
+// A mask bitcast to a floating type goes through the integer of its bits
+// (pmovmskb, kmov): clang returns a bool vector of 64 lanes as a double.
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @mask64_haswell(<64 x i8>, <64 x i8>) #0
+declare float @mask32_haswell(<32 x i8>, <32 x i8>) #0
+declare half @mask16_haswell(<16 x i8>, <16 x i8>) #0
+declare double @mask64_znver5(<64 x i8>, <64 x i8>) #1
+declare half @mask16_x86_64(<16 x i8>, <16 x i8>)
+attributes #0 = { "target-cpu"="haswell" "tune-cpu"="znver4" }
+attributes #1 = { "target-cpu"="znver5" }
+}
+g = import generic
+func @mask64_haswell {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<64 x i8>>, %b:llvm<<64 x i8>>):
+    %c:llvm<<64 x i1>> = g.icmp [pred=$g.ult] %a, %b
+    %r:llvm<double> = g.bitcast %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// mask64_haswell:
+// 	.cfi_startproc
+// 	vpbroadcastd	.Lconst.mask64_haswell.f32.80808080(%rip), %ymm4
+// 	vxorps	%ymm4, %ymm2, %ymm2
+// 	vxorps	%ymm4, %ymm0, %ymm0
+// 	vpcmpgtb	%ymm0, %ymm2, %ymm2
+// 	vxorps	%ymm4, %ymm3, %ymm3
+// 	vxorps	%ymm4, %ymm1, %ymm1
+// 	vpcmpgtb	%ymm1, %ymm3, %ymm3
+// 	vpmovmskb	%ymm2, %eax
+// 	vpmovmskb	%ymm3, %ecx
+// 	shlq	$32, %rcx
+// 	addq	%rcx, %rax
+// 	vmovq	%rax, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.mask64_haswell.f32.80808080:
+// 	.long	2155905152
+// ```
+func @mask32_haswell {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<32 x i8>>, %b:llvm<<32 x i8>>):
+    %c:llvm<<32 x i1>> = g.icmp [pred=$g.ult] %a, %b
+    %r:llvm<float> = g.bitcast %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// mask32_haswell:
+// 	.cfi_startproc
+// 	vpbroadcastd	.Lconst.mask32_haswell.f32.80808080(%rip), %ymm2
+// 	vxorps	%ymm2, %ymm1, %ymm1
+// 	vxorps	%ymm2, %ymm0, %ymm0
+// 	vpcmpgtb	%ymm0, %ymm1, %ymm1
+// 	vpmovmskb	%ymm1, %eax
+// 	vmovd	%eax, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.mask32_haswell.f32.80808080:
+// 	.long	2155905152
+// ```
+func @mask16_haswell {
+  attributes "target-cpu"="haswell" "tune-cpu"="znver4"
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %b:llvm<<16 x i8>>):
+    %c:llvm<<16 x i1>> = g.icmp [pred=$g.ult] %a, %b
+    %r:llvm<half> = g.bitcast %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<half>):
+}
+// ```output
+// mask16_haswell:
+// 	.cfi_startproc
+// 	vmovups	.Lconst.mask16_haswell.v128.80808080808080808080808080808080(%rip), %xmm2
+// 	vxorps	%xmm2, %xmm1, %xmm1
+// 	vxorps	%xmm2, %xmm0, %xmm0
+// 	vpcmpgtb	%xmm0, %xmm1, %xmm1
+// 	vpmovmskb	%xmm1, %eax
+// 	vmovd	%eax, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.mask16_haswell.v128.80808080808080808080808080808080:
+// 	.quad	9259542123273814144
+// 	.quad	9259542123273814144
+// ```
+func @mask64_znver5 {
+  attributes "target-cpu"="znver5"
+  ^entry(%0:state, %a:llvm<<64 x i8>>, %b:llvm<<64 x i8>>):
+    %c:llvm<<64 x i1>> = g.icmp [pred=$g.ult] %a, %b
+    %r:llvm<double> = g.bitcast %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// mask64_znver5:
+// 	.cfi_startproc
+// 	vpcmpub	$1, %zmm1, %zmm0, %k0
+// 	kmovq	%k0, %rax
+// 	vmovq	%rax, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask16_x86_64 {
+  ^entry(%0:state, %a:llvm<<16 x i8>>, %b:llvm<<16 x i8>>):
+    %c:llvm<<16 x i1>> = g.icmp [pred=$g.ult] %a, %b
+    %r:llvm<half> = g.bitcast %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<half>):
+}
+// ```output
+// mask16_x86_64:
+// 	.cfi_startproc
+// 	movups	.Lconst.mask16_x86_64.v128.80808080808080808080808080808080(%rip), %xmm2
+// 	xorps	%xmm2, %xmm1
+// 	xorps	%xmm2, %xmm0
+// 	pcmpgtb	%xmm0, %xmm1
+// 	pmovmskb	%xmm1, %eax
+// 	movd	%eax, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.mask16_x86_64.v128.80808080808080808080808080808080:
+// 	.quad	9259542123273814144
+// 	.quad	9259542123273814144
+// ```

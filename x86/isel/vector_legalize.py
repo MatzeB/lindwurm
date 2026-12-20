@@ -2885,19 +2885,23 @@ R_ADD_VECTOR_MASK = RewriteRule(_add_vector_mask, operations=(ops.I_Add,))
 
 
 def _mask_bits_as_lanes(_ctx: RewriteContext, operation: Operation) -> bool:
-    """`bitcast <16 x i1> %m to <2 x i8>`, or back, through the integer of
-    the bits, which `pmovmskb` and its kin make."""
+    """`bitcast <16 x i1> %m to <2 x i8>`, or to `half`, or back, through
+    the integer of the bits, which `pmovmskb` and its kin make. Clang
+    returns a bool vector of 64 lanes as a `double`."""
     (source,) = g.data_inputs(operation)
     typ, result = g.value_type(source), g.value_type(operation.results[0])
-    if not isinstance(typ, VectorType) or not isinstance(result, VectorType):
+    if isinstance(typ, VectorType) and typ.element_type == typ_i1:
+        mask, other = typ, result
+    elif isinstance(result, VectorType) and result.element_type == typ_i1:
+        mask, other = result, typ
+    else:
         return False
-    mask, lanes = (typ, result) if typ.element_type == typ_i1 else (result, typ)
-    if (
-        mask.element_type != typ_i1
-        or lanes.element_type == typ_i1
-        or lane_only(lanes)
-        or mask.num_elements not in (8, 16, 32, 64)
-    ):
+    if isinstance(other, VectorType):
+        if other.element_type == typ_i1 or lane_only(other):
+            return False
+    elif not is_floating_point_type(other):
+        return False
+    if mask.num_elements not in (8, 16, 32, 64):
         return False
     block = operation.block
     bits = build_value(
