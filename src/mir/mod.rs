@@ -1169,7 +1169,8 @@ pub mod branch_probability {
         function: &MIFunction,
         loops: &LoopInfo<BlockId>,
         forward: &HashMap<BlockId, BlockId>,
-    ) {
+    ) -> bool {
+        let mut changed = false;
         let mut regions = None;
         for &block in &loops.order {
             if !zero_back_edge_in(context, loops, block, forward, &mut regions) {
@@ -1183,7 +1184,9 @@ pub mod branch_probability {
                     .map(|p| u32::try_from(p).expect("a 31-bit numerator"))
                     .collect();
             super::set_successor_probabilities(context, block, Some(probabilities), false);
+            changed = true;
         }
+        changed
     }
 
     /// The probabilities of the successor slots of every block in `loops`, which must describe

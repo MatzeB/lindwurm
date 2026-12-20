@@ -13,10 +13,7 @@
 //! attribute, stays, and so does a default of 1 (optimizing for size). Runs last before emission,
 //! after every pass that adds or removes code.
 
-use crate::graph::block_frequency::compute_block_frequencies;
-use crate::graph::loops::compute_loopinfo;
 use crate::ir::BlockId;
-use crate::mir::branch_probability::mir_branch_probabilities;
 use crate::mir::generic::{GenericOp, GenericTrait};
 use crate::mir::{Context, FunctionProperty, MIFunction};
 use crate::x86::extension_analysis::opcode_of;
@@ -78,7 +75,11 @@ fn emitted_instructions(cx: &Context, block: BlockId, next_block: Option<BlockId
 
 /// The alignment that keeps the code `function`'s entries run within one line, or None where that
 /// code is too large or holds an aligned block (Python `hot_entry_alignment`).
-pub fn hot_entry_alignment(cx: &Context, function: &MIFunction) -> Option<u64> {
+pub fn hot_entry_alignment(
+    cx: &Context,
+    function: &MIFunction,
+    am: &mut crate::mir::analyses::Manager<'_>,
+) -> Option<u64> {
     let exit = function.exit(cx);
     let blocks: Vec<BlockId> = function
         .blocks(cx)
@@ -86,14 +87,7 @@ pub fn hot_entry_alignment(cx: &Context, function: &MIFunction) -> Option<u64> {
         .copied()
         .filter(|&block| Some(block) != exit)
         .collect();
-    let entry_block = function.entry(cx).expect("an entry block");
-    let loops = compute_loopinfo(
-        entry_block,
-        |b| cx.predecessors_iter(b),
-        |b| cx.successors_iter(b),
-    );
-    let frequencies =
-        compute_block_frequencies(&loops, &mir_branch_probabilities(cx, function, &loops));
+    let frequencies = am.get_analysis((cx, function), crate::mir::analyses::frequencies);
     let entry = frequencies.frequency(blocks[0]);
     let last = (0..blocks.len())
         .rev()
@@ -120,6 +114,7 @@ pub fn x86_align_hot_entry(
     module: &mut crate::mir::Module,
     function: usize,
     default: u64,
+    am: &mut crate::mir::analyses::Manager<'_>,
 ) -> Result<(), String> {
     let (cx, mir_function) = (&module.contexts[function], &module.functions[function]);
     if !mir_function
@@ -149,7 +144,7 @@ pub fn x86_align_hot_entry(
     if properties.preferred_alignment.is_some_and(|p| p != 0) {
         return Ok(());
     }
-    if let Some(alignment) = hot_entry_alignment(cx, mir_function)
+    if let Some(alignment) = hot_entry_alignment(cx, mir_function, am)
         && alignment > default.max(properties.alignment.unwrap_or(0))
     {
         properties.preferred_alignment = Some(alignment);

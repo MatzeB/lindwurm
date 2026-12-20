@@ -96,6 +96,170 @@ impl Analysis<MIFunction> for Dominators {
     }
 }
 
+use crate::graph::block_frequency::{
+    BlockFrequencyInfo, BranchProbabilityInfo, compute_block_frequencies,
+};
+use crate::graph::loops::{LoopInfo, Member, compute_loopinfo};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Loops;
+pub const loops: Loops = Loops;
+
+impl Analysis<MIFunction> for Loops {
+    type Result = LoopInfo<BlockId>;
+    const NAME: &'static str = "loops";
+    const CFG: bool = true;
+    fn build(self, (c, f): View<'_>, _: &mut Manager<'_>) -> Self::Result {
+        compute_loopinfo(
+            f.entry(c).expect("an entry block"),
+            |b| c.predecessors_iter(b),
+            |b| c.successors_iter(b),
+        )
+    }
+    fn compare((c, _): View<'_>, old: &Self::Result, new: &Self::Result) -> Option<String> {
+        if old.loops[old.root.0].parent.is_some() {
+            return Some("loop root has a parent".into());
+        }
+        if let Some(diff) = blocks(c, "loop blocks", &old.order, &new.order) {
+            return Some(diff);
+        }
+        let mut pending = vec![(old.root, new.root)];
+        while let Some((a, b)) = pending.pop() {
+            let (x, y) = (&old.loops[a.0], &new.loops[b.0]);
+            if x.depth != y.depth {
+                return Some(format!("loop depth {} != {}", x.depth, y.depth));
+            }
+            if x.members.len() != y.members.len() {
+                return Some(format!(
+                    "loop size {} != {}",
+                    x.members.len(),
+                    y.members.len()
+                ));
+            }
+            for (&l, &r) in x.members.iter().zip(&y.members) {
+                match (l, r) {
+                    (Member::Loop(i), Member::Loop(j)) => {
+                        if old.loops[i.0].parent != Some(a) || new.loops[j.0].parent != Some(b) {
+                            return Some("inconsistent loop parent".into());
+                        }
+                        pending.push((i, j));
+                    }
+                    (Member::Node(i), Member::Node(j)) => {
+                        if i != j {
+                            return Some(format!(
+                                "loop member {} != {}",
+                                label(c, Some(i)),
+                                label(c, Some(j))
+                            ));
+                        }
+                        if old.node_to_loop.get(&i) != Some(&a)
+                            || new.node_to_loop.get(&j) != Some(&b)
+                        {
+                            return Some(format!(
+                                "{} has a different loop owner",
+                                label(c, Some(i))
+                            ));
+                        }
+                    }
+                    _ => return Some("loop nesting differs".into()),
+                }
+            }
+        }
+        None
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct BranchProbabilities;
+pub const branch_probabilities: BranchProbabilities = BranchProbabilities;
+
+impl Analysis<MIFunction> for BranchProbabilities {
+    type Result = BranchProbabilityInfo<BlockId>;
+    const NAME: &'static str = "branch_probabilities";
+    fn build(self, view: View<'_>, am: &mut Manager<'_>) -> Self::Result {
+        super::branch_probability::mir_branch_probabilities(
+            view.0,
+            view.1,
+            &am.get_analysis(view, loops),
+        )
+    }
+    fn compare((c, _): View<'_>, old: &Self::Result, new: &Self::Result) -> Option<String> {
+        if let Some(diff) = blocks(c, "successors", &old.order, &new.order) {
+            return Some(diff);
+        }
+        for &b in &new.order {
+            let name = || label(c, Some(b));
+            if let Some(diff) = blocks(c, "successors", &old.successors[&b], &new.successors[&b]) {
+                return Some(format!("{} {diff}", name()));
+            }
+            let (x, y) = (&old.probabilities[&b], &new.probabilities[&b]);
+            if x.len() != y.len() {
+                return Some(format!(
+                    "{} probability count {} != {}",
+                    name(),
+                    x.len(),
+                    y.len()
+                ));
+            }
+            for (i, (p, q)) in x.iter().zip(y).enumerate() {
+                if p.to_bits() != q.to_bits() {
+                    return Some(format!("{} probability[{i}] {p} != {q}", name()));
+                }
+            }
+            let (x, y) = (old.header_weights.get(&b), new.header_weights.get(&b));
+            if x != y {
+                return Some(format!("{} header weight {x:?} != {y:?}", name()));
+            }
+        }
+        None
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Frequencies;
+pub const frequencies: Frequencies = Frequencies;
+
+impl Analysis<MIFunction> for Frequencies {
+    type Result = BlockFrequencyInfo<BlockId>;
+    const NAME: &'static str = "frequencies";
+    fn build(self, view: View<'_>, am: &mut Manager<'_>) -> Self::Result {
+        compute_block_frequencies(
+            &am.get_analysis(view, loops),
+            &am.get_analysis(view, branch_probabilities),
+        )
+    }
+    fn compare((c, f): View<'_>, old: &Self::Result, new: &Self::Result) -> Option<String> {
+        // Rust stores branch information separately. Its dependency has
+        // already been compared. Walk block order for stable diagnostics.
+        if old.frequencies.len() != new.frequencies.len() {
+            return Some(format!(
+                "frequencies length {} != {}",
+                old.frequencies.len(),
+                new.frequencies.len()
+            ));
+        }
+        for &b in f.blocks(c) {
+            let (x, y) = (old.frequencies.get(&b), new.frequencies.get(&b));
+            if x.map(|v| v.to_bits()) != y.map(|v| v.to_bits()) {
+                return Some(format!("{} frequency {x:?} != {y:?}", label(c, Some(b))));
+            }
+        }
+        if old.largest.to_bits() != new.largest.to_bits() {
+            return Some(format!(
+                "largest frequency {} != {}",
+                old.largest, new.largest
+            ));
+        }
+        None
+    }
+}
+
+pub fn preserve_flow(am: &mut Manager<'_>) {
+    am.mark_cfg_analyses_preserved();
+    am.mark_analyses_preserved(branch_probabilities);
+    am.mark_analyses_preserved(frequencies);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,5 +354,110 @@ mod tests {
                 .iter()
                 .any(|e| e.message.contains("arity"))
         );
+    }
+
+    fn graph(edges: &[&[usize]]) -> (Context, MIFunction) {
+        let mut c = Context::default();
+        let f = MIFunction::new(&mut c, "f");
+        let ids: Vec<_> = (0..edges.len())
+            .map(|i| c.add_block(f.body, i.to_string(), Default::default()))
+            .collect();
+        for (&b, targets) in ids.iter().zip(edges) {
+            for &i in *targets {
+                c.add_successor(b, ids[i], &[]);
+            }
+        }
+        (c, f)
+    }
+
+    #[test]
+    fn audit_graphs() {
+        for edges in [
+            &[&[1, 1][..], &[2], &[]][..],
+            &[&[1, 2], &[2, 3], &[1, 3], &[]],
+            &[&[1], &[1], &[]],
+        ] {
+            let (mut c, f) = graph(edges);
+            let mut run: PassRunContext = Default::default();
+            let mut am = run.analyses();
+            let result = am.get_analysis((&c, &f), frequencies);
+            preserve_flow(&mut am);
+            am.finish();
+            let mut am = run.analyses();
+            assert!(std::rc::Rc::ptr_eq(
+                &am.get_cached_analysis(frequencies).unwrap(),
+                &result
+            ));
+            assert_eq!(
+                am.audit((&c, &f), &mut Manager::new(&mut Default::default())),
+                None
+            );
+            let first = c.block(f.entry(&c).unwrap()).outgoing()[0];
+            c.split_edge(first, "split", Default::default());
+            assert!(
+                am.audit((&c, &f), &mut Manager::new(&mut Default::default()))
+                    .unwrap()
+                    .contains("loops")
+            );
+        }
+    }
+
+    #[test]
+    fn profile_edit_keeps_only_cfg() {
+        let (mut c, f) = graph(&[&[1, 2], &[2], &[]]);
+        let mut run: PassRunContext = Default::default();
+        let mut am = run.analyses();
+        am.get_analysis((&c, &f), frequencies);
+        let entry = f.entry(&c).unwrap();
+        crate::mir::set_successor_probabilities(
+            &mut c,
+            entry,
+            Some(vec![0x60000000, 0x20000000]),
+            false,
+        );
+        assert!(
+            am.audit((&c, &f), &mut Manager::new(&mut Default::default()))
+                .unwrap()
+                .contains("probability[0]")
+        );
+        am.mark_cfg_analyses_preserved();
+        am.mark_analyses_preserved(frequencies);
+        am.finish();
+        let mut am = run.analyses();
+        assert!(am.get_cached_analysis(loops).is_some());
+        assert!(am.get_cached_analysis(branch_probabilities).is_none());
+        assert!(am.get_cached_analysis(frequencies).is_none());
+        assert_eq!(
+            am.get_analysis((&c, &f), frequencies)
+                .frequency(f.blocks(&c)[1]),
+            0.75
+        );
+    }
+
+    #[test]
+    fn raw_float_and_domain() {
+        let (c, f) = graph(&[&[1], &[], &[]]);
+        let view = (&c, &f);
+        let mut run: PassRunContext = Default::default();
+        let fresh = run.analyses().get_analysis(view, frequencies);
+        let mut old = (*fresh).clone();
+        let entry = f.entry(&c).unwrap();
+        old.frequencies.insert(entry, 1.0000000000000002);
+        assert!(
+            Frequencies::compare(view, &old, &fresh)
+                .unwrap()
+                .contains("frequency")
+        );
+        old.frequencies.insert(entry, 1.);
+        old.frequencies.insert(f.exit(&c).unwrap(), 0.);
+        assert!(
+            Frequencies::compare(view, &old, &fresh)
+                .unwrap()
+                .contains("length")
+        );
+        old.frequencies.insert(entry, -0.0);
+        let mut other = old.clone();
+        other.frequencies.insert(entry, 0.0);
+        assert!(Frequencies::compare(view, &old, &other).is_some());
     }
 }

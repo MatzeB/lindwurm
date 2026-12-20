@@ -441,6 +441,7 @@ pub fn duplicate_return_blocks(
     function: &MIFunction,
     limit: usize,
     frame_frequency: f64,
+    am: &mut crate::mir::analyses::Manager<'_>,
 ) {
     // A function with calls most likely saves registers, and each copy of a return gets its own
     // epilogue then.
@@ -455,7 +456,9 @@ pub fn duplicate_return_blocks(
         forward: HashMap::default(),
         min_frequency: if calls { frame_frequency } else { 0.0 },
     };
-    duplicate_return_blocks_with(context, function, limit, &options);
+    if !duplicate_return_blocks_with(context, function, limit, &options, am) {
+        crate::mir::analyses::preserve_flow(am);
+    }
 }
 
 pub fn duplicate_return_blocks_with(
@@ -463,23 +466,17 @@ pub fn duplicate_return_blocks_with(
     function: &MIFunction,
     limit: usize,
     options: &DuplicateOptions,
-) {
+    am: &mut crate::mir::analyses::Manager<'_>,
+) -> bool {
     if limit == 0 {
-        return;
+        return false;
     }
     // The order of the copies.
     crate::mir::definition_order::sort_incoming_edges(context, function);
     let entry = function.entry(context).expect("an entry block");
-    let frequencies = (options.min_frequency > 0.0).then(|| {
-        let loops = crate::graph::loops::compute_loopinfo(
-            entry,
-            |b| context.predecessors_iter(b),
-            |b| context.successors_iter(b),
-        );
-        let probabilities =
-            crate::mir::branch_probability::mir_branch_probabilities(context, function, &loops);
-        crate::graph::block_frequency::compute_block_frequencies(&loops, &probabilities)
-    });
+    let frequencies = (options.min_frequency > 0.)
+        .then(|| am.get_analysis((context, function), crate::mir::analyses::frequencies));
+    let mut changed = false;
     // Only the block at hand goes, and goes from the order at the end: a block left in the
     // order may be empty and unconnected meanwhile.
     let mut removed: crate::hash::HashSet<BlockId> = Default::default();
@@ -516,6 +513,7 @@ pub fn duplicate_return_blocks_with(
         if !self_contained(context, block) || !clonable(context, block) {
             continue;
         }
+        changed = true;
         for (predecessor, values) in &predecessors {
             copy_into(context, block, *predecessor, values);
         }
@@ -525,4 +523,5 @@ pub fn duplicate_return_blocks_with(
         }
     }
     context.remove_blocks(function.body, &removed);
+    changed
 }

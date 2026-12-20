@@ -5,10 +5,7 @@ use crate::hash::{HashMap, HashSet};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};
 
-use crate::graph::block_frequency::compute_block_frequencies;
-use crate::graph::loops::compute_loopinfo;
 use crate::ir::{BlockId, EdgeId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
-use crate::mir::branch_probability::mir_branch_probabilities;
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
 use crate::x86::access::{owner_of, value_of_operand};
@@ -921,15 +918,10 @@ pub fn hoist_edge_moves(
     cx: &mut Context,
     function: &MIFunction,
     adjacency: Adjacency,
+    am: &mut crate::mir::analyses::Manager<'_>,
 ) -> Result<(), String> {
-    let entry = function.entry(cx).ok_or("a function without blocks")?;
-    let loops = compute_loopinfo(
-        entry,
-        |b| cx.predecessors_iter(b),
-        |b| cx.successors_iter(b),
-    );
-    let probabilities = mir_branch_probabilities(cx, function, &loops);
-    let frequencies = compute_block_frequencies(&loops, &probabilities);
+    function.entry(cx).ok_or("a function without blocks")?;
+    let frequencies = am.get_analysis((cx, function), crate::mir::analyses::frequencies);
     let blocks: Vec<BlockId> = function.blocks(cx).to_vec();
     sink_constants(cx, &blocks, &frequencies);
     let mut transfers: HashMap<BlockId, Transfer> = blocks

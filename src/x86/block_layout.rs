@@ -8,14 +8,12 @@ use crate::hash::{HashMap, HashSet};
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
-use crate::graph::block_frequency::{
-    BlockFrequencyInfo, BranchProbabilityInfo, compute_block_frequencies,
-};
+use crate::graph::block_frequency::{BlockFrequencyInfo, BranchProbabilityInfo};
 use crate::graph::dfs::postorder;
 use crate::graph::dominance::compute_dominator_tree;
-use crate::graph::loops::{LoopId, LoopInfo, LoopRegion, Member, compute_loopinfo, loop_regions};
+use crate::graph::loops::{LoopId, LoopInfo, LoopRegion, Member, loop_regions};
 use crate::ir::{BlockId, IdMap, OperandOwner, OperationId, ValueId, ValueProducer};
-use crate::mir::branch_probability::{estimate_zero_back_edges, mir_branch_probabilities};
+use crate::mir::branch_probability::estimate_zero_back_edges;
 use crate::mir::cold_blocks::is_cold_frequency;
 use crate::mir::generic::{ControlFlow as GenericFlow, GenericOp, GenericTrait};
 use crate::mir::{Context, FunctionProperty, MIFunction};
@@ -45,9 +43,9 @@ const EPSILON: f64 = 1e-9;
 
 /// What the placement reads of the function besides the IR.
 struct Analysis {
-    loops: LoopInfo<BlockId>,
-    branches: BranchProbabilityInfo<BlockId>,
-    frequencies: BlockFrequencyInfo<BlockId>,
+    loops: std::rc::Rc<LoopInfo<BlockId>>,
+    branches: std::rc::Rc<BranchProbabilityInfo<BlockId>>,
+    frequencies: std::rc::Rc<BlockFrequencyInfo<BlockId>>,
     /// Blocks that hold nothing but a jump, each mapped to where following such jumps ends up.
     forward: HashMap<BlockId, BlockId>,
 }
@@ -1983,6 +1981,7 @@ pub fn layout_blocks(
     cx: &mut Context,
     function: &mut MIFunction,
     policy: &X86Policy,
+    am: &mut crate::mir::analyses::Manager<'_>,
 ) -> Result<(), String> {
     if !function.properties.contains(&FunctionProperty::Scheduled)
         || !function
@@ -2001,14 +2000,12 @@ pub fn layout_blocks(
     let exit_block = function.exit(cx).expect("an exit block");
     let forward = forwarding_blocks(cx, function);
 
-    let loops = compute_loopinfo(
-        entry,
-        |b| cx.predecessors_iter(b),
-        |b| cx.successors_iter(b),
-    );
-    estimate_zero_back_edges(cx, function, &loops, &forward);
-    let branches = mir_branch_probabilities(cx, function, &loops);
-    let frequencies = compute_block_frequencies(&loops, &branches);
+    let loops = am.get_analysis((cx, function), crate::mir::analyses::loops);
+    if estimate_zero_back_edges(cx, function, &loops, &forward) {
+        am.invalidate_all();
+    }
+    let frequencies = am.get_analysis((cx, function), crate::mir::analyses::frequencies);
+    let branches = am.get_analysis((cx, function), crate::mir::analyses::branch_probabilities);
     let a = Analysis {
         loops,
         branches,

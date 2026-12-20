@@ -7,15 +7,14 @@
 //! constant, an operation without operands, gets a copy for each group of uses below the common
 //! dominator of its uses where no path runs two copies before reaching that dominator again.
 
-use crate::graph::block_frequency::{BlockFrequencyInfo, compute_block_frequencies};
+use crate::graph::block_frequency::BlockFrequencyInfo;
 use crate::graph::demand_placement::{DemandPlacementIndex, PlacementBudget};
-use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
+use crate::graph::dominance::DominatorTree;
 use crate::graph::loops::compute_loopinfo;
 use crate::hash::{HashMap, HashSet};
 use crate::ir::ssa_construction::SSAConstruct;
 use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::isel::cse::block_rpo;
-use crate::mir::branch_probability::mir_branch_probabilities;
 use crate::mir::equal_arguments::merge_equal_arguments;
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, GenericOp, MIFunction, OperationProperties, Type, add_mi_operand};
@@ -1763,9 +1762,9 @@ pub fn place_operations(
     function: &MIFunction,
     demand_placement: bool,
     merge_arguments: bool,
+    am: &mut crate::mir::analyses::Manager<'_>,
 ) {
     let registers = [R_EFLAGS];
-    let entry = function.entry(cx).expect("an entry block");
     let original: Vec<(BlockId, Vec<OperationId>)> = function
         .blocks(cx)
         .iter()
@@ -1773,23 +1772,16 @@ pub fn place_operations(
         .collect();
     let parked_order = park_uncommitted(cx, function);
     let parked: HashSet<OperationId> = parked_order.iter().copied().collect();
-    let tree = compute_dominator_tree(
-        entry,
-        |b| cx.predecessors_iter(b),
-        |b| cx.successors_iter(b),
-    );
+    let tree = am.get_analysis((cx, function), crate::mir::analyses::dominators);
     hoist(cx, function, &tree, &registers, &parked);
-    let loops = compute_loopinfo(
-        entry,
-        |b| cx.predecessors_iter(b),
-        |b| cx.successors_iter(b),
-    );
-    let probabilities = mir_branch_probabilities(cx, function, &loops);
-    let mut frequencies = compute_block_frequencies(&loops, &probabilities);
+    let loops = am.get_analysis((cx, function), crate::mir::analyses::loops);
+    let mut frequencies = am.get_analysis((cx, function), crate::mir::analyses::frequencies);
     if let Some(dispatch) = crate::mir::returns_twice::dispatch_block(cx, function) {
         // Nothing is emitted for it, so it is never the place for code, as rare as it is
         // (doc/returns_twice.md).
-        frequencies.frequencies.insert(dispatch, f64::INFINITY);
+        std::rc::Rc::make_mut(&mut frequencies)
+            .frequencies
+            .insert(dispatch, f64::INFINITY);
     }
     let path_minimum = DominatorPathMinimum::new(&tree, &frequencies);
     let mut rounds = 0;

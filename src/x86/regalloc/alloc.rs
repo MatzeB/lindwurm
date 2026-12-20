@@ -230,7 +230,7 @@ pub struct RegAllocContext {
     pub reachable: crate::ir::IdMap<BlockId, crate::ir::IdSet<BlockId>>,
     /// Under call-exchange: the blocks with a call or from which one is reachable.
     pub calls_ahead: HashSet<BlockId>,
-    pub dominators: Option<crate::graph::dominance::DominatorTree<BlockId>>,
+    pub dominators: Option<std::rc::Rc<crate::graph::dominance::DominatorTree<BlockId>>>,
     /// For joins without a call ahead: the blocks from which a call or a loop is reachable, made when
     /// first asked for (`reaches_call_or_loop`).
     pub reaching_calls: std::cell::RefCell<Option<HashSet<BlockId>>>,

@@ -8,7 +8,7 @@
 //! CMOV results. Everything in the block that depends on a CMOV result moves behind the branch.
 
 use crate::bytes::{ByteStrExt, ByteString};
-use crate::graph::loops::{LoopId, LoopInfo, Member, compute_loopinfo};
+use crate::graph::loops::{LoopId, LoopInfo, Member};
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::state::{is_arbitrary, join_states};
@@ -978,17 +978,18 @@ fn innermost_loops(info: &LoopInfo<BlockId>) -> Vec<LoopId> {
 }
 
 /// Convert profitable CMOV groups of innermost loops into branches.
-pub fn x86_convert_cmovs(cx: &mut Context, function: &MIFunction, enabled: bool) -> bool {
+pub fn x86_convert_cmovs(
+    cx: &mut Context,
+    function: &MIFunction,
+    enabled: bool,
+    am: &mut crate::mir::analyses::Manager<'_>,
+) -> bool {
     if !enabled {
+        am.mark_all_analyses_preserved();
         return false;
     }
     let p = positions();
-    let entry = function.entry(cx).expect("an entry block");
-    let info = compute_loopinfo(
-        entry,
-        |b| cx.predecessors_iter(b),
-        |b| cx.successors_iter(b),
-    );
+    let info = am.get_analysis((cx, function), crate::mir::analyses::loops);
     let mut chosen: Vec<Group> = Vec::new();
     let mut candidates: Vec<(LoopId, Vec<Group>)> = Vec::new();
     for id in innermost_loops(&info) {
@@ -1026,6 +1027,9 @@ pub fn x86_convert_cmovs(cx: &mut Context, function: &MIFunction, enabled: bool)
             let labels = labels.get_or_insert_with(|| Labels::new(cx, function));
             convert(cx, function, labels, &group, &p);
         }
+    }
+    if split.is_empty() {
+        crate::mir::analyses::preserve_flow(am);
     }
     !split.is_empty()
 }

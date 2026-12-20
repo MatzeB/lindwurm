@@ -15,7 +15,6 @@
 //! Symbolic frame addresses become numeric displacements with explicit RSP/RBP bases.
 use crate::hash::{HashMap, HashSet};
 
-use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
 use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, Trait, ValueId};
 use crate::mir::generic::GenericOp;
 use crate::mir::{
@@ -61,18 +60,11 @@ fn save_point(
     function: &MIFunction,
     setup: OperationId,
     pushes: &[CalleeSave],
+    am: &mut crate::mir::analyses::Manager<'_>,
 ) -> Result<Option<BlockId>> {
     Ok(crate::x86::frame::save_point(
-        cx, function, setup, pushes, None,
+        cx, function, setup, pushes, am,
     ))
-}
-
-fn dominator_tree(cx: &Context, entry: BlockId) -> DominatorTree<BlockId> {
-    compute_dominator_tree(
-        entry,
-        |b| cx.predecessors_iter(b),
-        |b| cx.successors_iter(b),
-    )
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -883,10 +875,11 @@ fn shrink_wrapped_frame(
     stores: &[OperationId],
     frame_pointer: bool,
     probe_size: Option<i64>,
+    am: &mut crate::mir::analyses::Manager<'_>,
 ) -> Result<()> {
     let size = function.frame_size as i64;
-    let entry = function.entry(cx).ok_or("a function without blocks")?;
-    let dominators = dominator_tree(cx, entry);
+    function.entry(cx).ok_or("a function without blocks")?;
+    let dominators = am.get_analysis((cx, function), crate::mir::analyses::dominators);
     let region_blocks = dominated(cx, function, &dominators, save);
     let region: HashSet<BlockId> = region_blocks.iter().copied().collect();
     let exit_block = function.exit(cx).ok_or("a function without blocks")?;
@@ -1135,8 +1128,9 @@ pub fn x86_prologue_epilogue(
     cx: &mut Context,
     function: &mut MIFunction,
     policy: &X86Policy,
+    am: &mut crate::mir::analyses::Manager<'_>,
 ) -> Result<()> {
-    lower_frame(cx, function, policy)?;
+    lower_frame(cx, function, policy, am)?;
     function.properties.insert(FunctionProperty::FrameLowered);
     Ok(())
 }
@@ -1180,7 +1174,12 @@ fn discard_lifetimes(cx: &mut Context, function: &MIFunction) {
     }
 }
 
-fn lower_frame(cx: &mut Context, function: &MIFunction, policy: &X86Policy) -> Result<()> {
+fn lower_frame(
+    cx: &mut Context,
+    function: &MIFunction,
+    policy: &X86Policy,
+    am: &mut crate::mir::analyses::Manager<'_>,
+) -> Result<()> {
     let has = |function: &MIFunction, property| function.properties.contains(&property);
     if !has(function, FunctionProperty::Scheduled)
         || !has(function, FunctionProperty::RegistersAssigned)
@@ -1226,7 +1225,7 @@ fn lower_frame(cx: &mut Context, function: &MIFunction, policy: &X86Policy) -> R
     if let Some(&setup) = setups.first() {
         let state = operand_value(cx, setup, 0);
         let save = if frame_size != 0 && crate::x86::frame::may_shrink_wrap(cx, function, policy) {
-            save_point(cx, function, setup, &pushes)?
+            save_point(cx, function, setup, &pushes, am)?
         } else {
             None
         };
@@ -1247,6 +1246,7 @@ fn lower_frame(cx: &mut Context, function: &MIFunction, policy: &X86Policy) -> R
                 &stores,
                 use_frame_pointer,
                 policy.stack_probe_size,
+                am,
             )?;
         } else if frame_size != 0 {
             let rsp = body_rsp.ok_or("no stack pointer")?;

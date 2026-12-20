@@ -12,15 +12,14 @@ use super::loop_invariants::carry_loop_invariants;
 use super::operation::{allocate_operation, edge_weight};
 use super::ordered::{OrderedMap, OrderedSet};
 use super::support::compute_register_pressure;
-use crate::graph::block_frequency::{compute_block_frequencies, py_sum};
+use crate::graph::block_frequency::py_sum;
 use crate::graph::dfs::postorder;
-use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
-use crate::graph::loops::{LoopId, Member, compute_loopinfo};
+use crate::graph::dominance::DominatorTree;
+use crate::graph::loops::{LoopId, Member};
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{
     BlockId, EdgeId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer,
 };
-use crate::mir::branch_probability::mir_branch_probabilities;
 use crate::mir::emitted_blocks::never_reached;
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, Type};
@@ -560,13 +559,8 @@ fn first_needs(dominators: &DominatorTree<BlockId>, needs: &[SpillPoint]) -> Vec
 /// store and drops out (`entered_filled`), and the stores below the definition remain choices,
 /// then only where strictly cheaper. Otherwise only the definition and the dominating top remain:
 /// Lua's dispatch stored its frame base every round that way, for handlers that call.
-pub fn emit_deferred_spills(env: &mut Env) {
-    let entry = env.function.entry(env.cx).expect("an entry block");
-    let dominators = compute_dominator_tree(
-        entry,
-        |b| env.cx.predecessors_iter(b),
-        |b| env.cx.successors_iter(b),
-    );
+pub fn emit_deferred_spills(env: &mut Env, am: &mut crate::mir::analyses::Manager<'_>) {
+    let dominators = am.get_analysis((env.cx, env.function), crate::mir::analyses::dominators);
     // Sorted, because `displaced` is a set of values.
     let mut displaced_only: Vec<ValueId> = env
         .ctx
@@ -1569,15 +1563,14 @@ pub fn cfg_rpo(cx: &Context, entry: BlockId) -> Vec<BlockId> {
 /// edge back to the head or a block without successors rejects the join, as does a join that is a
 /// loop header itself; its back edges are not allocated when its arguments are. The walk is
 /// bounded to 32 blocks.
-pub fn hammock_joins(cx: &Context, entry: BlockId) -> HashSet<BlockId> {
+pub fn hammock_joins(
+    cx: &Context,
+    entry: BlockId,
+    dominators: &DominatorTree<BlockId>,
+) -> HashSet<BlockId> {
     let order = cfg_rpo(cx, entry);
     let positions: HashMap<BlockId, usize> =
         order.iter().enumerate().map(|(i, &b)| (b, i)).collect();
-    let dominators = compute_dominator_tree(
-        entry,
-        |b| cx.predecessors_iter(b),
-        |b| cx.successors_iter(b),
-    );
     let mut joins: HashSet<BlockId> = HashSet::default();
     for &join in &order {
         let ins = cx.block(join).incoming().len();
@@ -1935,7 +1928,7 @@ fn edge_needs_private_block(env: &mut Env, source: &AllocState, edge: EdgeId) ->
 /// source's snapshots. Allocation is complete, so immutable lookahead need not be rebuilt; only
 /// the spill-placement frequencies and the added blocks' liveness are needed (Python
 /// `_isolate_edge_moves`).
-fn isolate_edge_moves(env: &mut Env, edges: &[EdgeId]) {
+fn isolate_edge_moves(env: &mut Env, edges: &[EdgeId], am: &mut crate::mir::analyses::Manager<'_>) {
     let mut changed = false;
     for &edge in edges {
         let (source, dest) = (env.cx.edge(edge).source, env.cx.edge(edge).dest);
@@ -1997,30 +1990,27 @@ fn isolate_edge_moves(env: &mut Env, edges: &[EdgeId]) {
         changed = true;
     }
     if changed {
-        let entry = env.function.entry(env.cx).expect("an entry block");
-        let loops = compute_loopinfo(
-            entry,
-            |b| env.cx.predecessors_iter(b),
-            |b| env.cx.successors_iter(b),
-        );
-        let probabilities = mir_branch_probabilities(env.cx, env.function, &loops);
-        env.ctx.frequencies = Some(Rc::new(compute_block_frequencies(&loops, &probabilities)));
+        am.invalidate_all();
+        env.ctx.frequencies =
+            Some(am.get_analysis((env.cx, env.function), crate::mir::analyses::frequencies));
     }
 }
 
 /// Allocate registers for the scheduled function (Python `allocate_registers`).
-pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
+pub fn allocate_registers(
+    env: &mut Env,
+    am: &mut crate::mir::analyses::Manager<'_>,
+) -> Result<(), String> {
     let entry = env
         .function
         .entry(env.cx)
         .ok_or("a function without blocks")?;
-    let loop_info = Rc::new(compute_loopinfo(
-        entry,
-        |b| env.cx.predecessors_iter(b),
-        |b| env.cx.successors_iter(b),
-    ));
-    let probabilities = mir_branch_probabilities(env.cx, env.function, &loop_info);
-    let frequencies = Rc::new(compute_block_frequencies(&loop_info, &probabilities));
+    let loop_info = am.get_analysis((env.cx, env.function), crate::mir::analyses::loops);
+    let frequencies = am.get_analysis((env.cx, env.function), crate::mir::analyses::frequencies);
+    let probabilities = am.get_analysis(
+        (env.cx, env.function),
+        crate::mir::analyses::branch_probabilities,
+    );
     env.ctx.probabilities = probabilities.probabilities.clone();
     env.ctx.frequencies = Some(frequencies.clone());
     // Only loops ask for the pressure, of their own blocks; it stays valid until carrying
@@ -2093,13 +2083,20 @@ pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
         super::alloc::prepare_address_recreations(env.cx, &mut env.ctx, env.function);
     }
     if !env.ctx.experiments.iter().any(|e| e == "no-call-exchange") {
-        super::call_exchange::call_reloads(env);
+        super::call_exchange::call_reloads(
+            env,
+            am.get_analysis((env.cx, env.function), crate::mir::analyses::dominators),
+        );
     }
     let (cx, function) = (&*env.cx, &*env.function);
     coalesce_spill_slots(cx, function, &mut env.ctx);
 
     let mut edges: Vec<EdgeId> = Vec::new();
-    let joins = hammock_joins(env.cx, entry);
+    let joins = hammock_joins(
+        env.cx,
+        entry,
+        &am.get_analysis((env.cx, env.function), crate::mir::analyses::dominators),
+    );
     for block in cfg_rpo(env.cx, entry) {
         let next_uses = flow.cursor(block);
 
@@ -2131,7 +2128,7 @@ pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
     }
 
     keep_unused_loop_values_in_memory(env);
-    isolate_edge_moves(env, &edges);
+    isolate_edge_moves(env, &edges, am);
     for edge in edges {
         reconcile_from(env, edge);
     }
@@ -2143,7 +2140,7 @@ pub fn allocate_registers(env: &mut Env) -> Result<(), String> {
 
     // Last, so that every eviction point is on record before the stores that have to reach them
     // are placed.
-    emit_deferred_spills(env);
+    emit_deferred_spills(env, am);
     check_demoted_arguments(env.cx, &env.ctx);
     let parameters: Vec<(BlockId, ValueId, ValueId)> = env
         .ctx

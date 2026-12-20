@@ -7,7 +7,6 @@
 use super::alloc::*;
 use super::finish::cfg_rpo;
 use super::ordered::OrderedMap;
-use crate::graph::dominance::compute_dominator_tree;
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, IdMap, IdSet, OperationId, ValueId};
 use crate::mir::{Context, MIFunction};
@@ -131,15 +130,14 @@ fn later_call_reloads(
 
 /// Record, for every value, the calls it lives across and is read after before any other call,
 /// on some path, which a spilled value would be reloaded after.
-pub fn call_reloads(env: &mut Env) {
+pub fn call_reloads(
+    env: &mut Env,
+    tree: std::rc::Rc<crate::graph::dominance::DominatorTree<BlockId>>,
+) {
     let cx = &*env.cx;
     let function: &MIFunction = &*env.function;
     let entry = function.entry(cx).expect("an entry block");
-    env.ctx.dominators = Some(compute_dominator_tree(
-        entry,
-        |b| cx.predecessors_iter(b),
-        |b| cx.successors_iter(b),
-    ));
+    env.ctx.dominators = Some(tree);
     let is_call = |operation: OperationId| {
         opcode_of(cx, operation).is_some_and(|opcode| opcode.info().has_trait(traits::IS_CALL))
     };

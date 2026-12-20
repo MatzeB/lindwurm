@@ -130,6 +130,6 @@ pub fn x86_schedule(
     if pressure {
         check_unspillable_register_lifetimes(context, function, &unspillable, true)?;
     }
-    am.mark_cfg_analyses_preserved();
+    crate::mir::analyses::preserve_flow(am);
     Ok(())
 }

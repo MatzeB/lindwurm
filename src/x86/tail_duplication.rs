@@ -24,6 +24,7 @@ pub fn duplicate_return_blocks_allocated(
     cx: &mut Context,
     function: &mut MIFunction,
     limit: usize,
+    am: &mut crate::mir::analyses::Manager<'_>,
 ) -> Result<(), String> {
     if !function
         .properties
@@ -37,7 +38,9 @@ pub fn duplicate_return_blocks_allocated(
         forward: forwarding_blocks(cx, function),
         min_frequency: 0.0,
     };
-    duplicate_return_blocks_with(cx, function, limit, &options);
+    if !duplicate_return_blocks_with(cx, function, limit, &options, am) {
+        crate::mir::analyses::preserve_flow(am);
+    }
     crate::x86::regalloc::support::localize_unallocated_arbitrary(cx, function);
     Ok(())
 }
@@ -224,6 +227,7 @@ pub fn duplicate_indirect_branches(
     cx: &mut Context,
     function: &mut MIFunction,
     limit: usize,
+    am: &mut crate::mir::analyses::Manager<'_>,
 ) -> Result<(), String> {
     if !function
         .properties
@@ -232,6 +236,7 @@ pub fn duplicate_indirect_branches(
         return Err("x86_duplicate_indirect_branches needs registers_assigned".into());
     }
     if limit == 0 {
+        crate::mir::analyses::preserve_flow(am);
         return Ok(());
     }
     // The order of the copies.
@@ -242,6 +247,7 @@ pub fn duplicate_indirect_branches(
         .copied()
         .filter(|&b| is_block_address_branch(cx, b))
         .collect();
+    let mut changed = false;
     while let Some(block) = pending.pop() {
         let entry = function.entry(cx).expect("an entry block");
         if !function.blocks(cx).contains(&block)
@@ -259,6 +265,7 @@ pub fn duplicate_indirect_branches(
         if predecessors.is_empty() {
             continue;
         }
+        changed = true;
         let copies: Vec<(BlockId, HashMap<ValueId, ValueId>)> = predecessors
             .iter()
             .map(|(predecessor, values)| (*predecessor, copy_into(cx, block, *predecessor, values)))
@@ -270,6 +277,9 @@ pub fn duplicate_indirect_branches(
         {
             remove_block(cx, block);
         }
+    }
+    if !changed {
+        crate::mir::analyses::preserve_flow(am);
     }
     crate::x86::regalloc::support::localize_unallocated_arbitrary(cx, function);
     Ok(())

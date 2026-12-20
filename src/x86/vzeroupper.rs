@@ -3,11 +3,9 @@
 //! a loop that writes none; at acyclic clean/dirty joins it can clean only the dirty paths.
 use crate::hash::{HashMap, HashSet};
 
-use crate::graph::block_frequency::compute_block_frequencies;
 use crate::graph::demand_placement::{DemandPlacementIndex, PlacementBudget};
-use crate::graph::loops::{LoopId, LoopInfo, compute_loopinfo};
+use crate::graph::loops::{LoopId, LoopInfo};
 use crate::ir::{BlockId, OperationId, ValueId};
-use crate::mir::branch_probability::mir_branch_probabilities;
 use crate::mir::{Context, FunctionProperty, MIFunction, OperationProperties, Type};
 use crate::x86::extension_analysis::{opcode_of, property};
 use crate::x86::instructions::{
@@ -196,25 +194,6 @@ fn dirty_states(
     outgoing
 }
 
-fn block_frequencies(
-    cx: &Context,
-    function: &MIFunction,
-    loops: &LoopInfo<BlockId>,
-) -> crate::graph::block_frequency::BlockFrequencyInfo<BlockId> {
-    compute_block_frequencies(loops, &mir_branch_probabilities(cx, function, loops))
-}
-
-fn loops_of(cx: &Context, function: &MIFunction) -> LoopInfo<BlockId> {
-    let entry = function.entry(cx).expect("an entry block");
-    compute_loopinfo(
-        entry,
-        |b| cx.predecessors_iter(b),
-        |b| cx.successors_iter(b),
-    )
-}
-
-/// The operation `vzeroupper` goes in front of for a site: the start of a block inside the loop,
-/// or the end of one leaving towards it. None where a YMM value is live there.
 fn site(
     cx: &Context,
     block: BlockId,
@@ -263,6 +242,7 @@ fn join_entry_sites(
     blocks: &[BlockId],
     points: &[OperationId],
     sites: &HashSet<OperationId>,
+    am: &mut crate::mir::analyses::Manager<'_>,
 ) -> Vec<OperationId> {
     let block_of = |op: OperationId| cx.operation(op).block.expect("a block");
     if !points
@@ -271,8 +251,8 @@ fn join_entry_sites(
     {
         return Vec::new();
     }
-    let loops = loops_of(cx, function);
-    let frequencies = block_frequencies(cx, function, &loops);
+    let loops = am.get_analysis((cx, function), crate::mir::analyses::loops);
+    let frequencies = am.get_analysis((cx, function), crate::mir::analyses::frequencies);
     let states = dirty_states(cx, function, blocks, sites);
     let mut liveness: Option<crate::x86::schedule::pressure::Liveness> = None;
     let mut selected: Vec<OperationId> = Vec::new();
@@ -381,8 +361,9 @@ fn loop_entry_sites(
     cx: &Context,
     function: &MIFunction,
     points: &[OperationId],
+    am: &mut crate::mir::analyses::Manager<'_>,
 ) -> Vec<OperationId> {
-    let loops = loops_of(cx, function);
+    let loops = am.get_analysis((cx, function), crate::mir::analyses::loops);
     let mut dirtying: HashSet<LoopId> = HashSet::default();
     for &block in function.blocks(cx) {
         if cx
@@ -421,7 +402,7 @@ fn loop_entry_sites(
     if groups.is_empty() {
         return Vec::new();
     }
-    let frequencies = block_frequencies(cx, function, &loops);
+    let frequencies = am.get_analysis((cx, function), crate::mir::analyses::frequencies);
     let mut liveness: Option<crate::x86::schedule::pressure::Liveness> = None;
     let mut indices: HashMap<LoopId, Option<DemandPlacementIndex<BlockId>>> = HashMap::default();
     let mut budget = PlacementBudget::default();
@@ -467,7 +448,11 @@ fn loop_entry_sites(
 }
 
 /// The operations `vzeroupper` goes in front of.
-fn vzeroupper_points(cx: &Context, function: &MIFunction) -> Vec<OperationId> {
+fn vzeroupper_points(
+    cx: &Context,
+    function: &MIFunction,
+    am: &mut crate::mir::analyses::Manager<'_>,
+) -> Vec<OperationId> {
     let blocks: Vec<BlockId> = function
         .blocks(cx)
         .iter()
@@ -478,13 +463,13 @@ fn vzeroupper_points(cx: &Context, function: &MIFunction) -> Vec<OperationId> {
     if points.is_empty() {
         return points;
     }
-    let mut sites: HashSet<OperationId> = loop_entry_sites(cx, function, &points)
+    let mut sites: HashSet<OperationId> = loop_entry_sites(cx, function, &points, am)
         .into_iter()
         .collect();
     if !sites.is_empty() {
         points = dirty_points(cx, function, &blocks, &sites);
     }
-    sites.extend(join_entry_sites(cx, function, &blocks, &points, &sites));
+    sites.extend(join_entry_sites(cx, function, &blocks, &points, &sites, am));
     if sites.is_empty() {
         points
     } else {
@@ -495,7 +480,11 @@ fn vzeroupper_points(cx: &Context, function: &MIFunction) -> Vec<OperationId> {
 /// Put a `VZEROUPPER` in front of each operation `vzeroupper_points` names. It goes without the
 /// YMM results its description lists: it keeps the low halves, and nothing in a YMM register
 /// class is live where it goes.
-pub fn x86_insert_vzeroupper(cx: &mut Context, function: &mut MIFunction) -> Result<(), String> {
+pub fn x86_insert_vzeroupper(
+    cx: &mut Context,
+    function: &mut MIFunction,
+    am: &mut crate::mir::analyses::Manager<'_>,
+) -> Result<(), String> {
     if !function
         .properties
         .contains(&FunctionProperty::RegistersAssigned)
@@ -503,7 +492,7 @@ pub fn x86_insert_vzeroupper(cx: &mut Context, function: &mut MIFunction) -> Res
     {
         return Err("x86_insert_vzeroupper needs registers_assigned and scheduled".into());
     }
-    for point in vzeroupper_points(cx, function) {
+    for point in vzeroupper_points(cx, function, am) {
         let block = cx.operation(point).block.expect("a block");
         let index = cx
             .block(block)

@@ -1838,66 +1838,79 @@ fn run_stage(
             crate::x86::combine::x86_combine(context, &functions[function]);
         }
         "x86.passes.x86_duplicate_return_blocks" => {
-            let mir::Module {
-                contexts,
-                functions,
-                ..
-            } = module;
-            let context = &mut contexts[function];
-            let mut policy = crate::x86::policy::X86Policy::of_function(&functions[function])
-                .map_err(Message)?;
-            overrides.apply(&mut policy);
-            crate::x86::passes::duplicate_return_blocks(
-                context,
-                &functions[function],
-                policy.early_tail_duplication,
-                policy.early_tail_duplication_frame_frequency,
-            );
+            return run.managed_pass(|am| {
+                let mir::Module {
+                    contexts,
+                    functions,
+                    ..
+                } = module;
+                let context = &mut contexts[function];
+                let mut policy = crate::x86::policy::X86Policy::of_function(&functions[function])
+                    .map_err(Message)?;
+                overrides.apply(&mut policy);
+                crate::x86::passes::duplicate_return_blocks(
+                    context,
+                    &functions[function],
+                    policy.early_tail_duplication,
+                    policy.early_tail_duplication_frame_frequency,
+                    am,
+                );
+                Ok(())
+            });
         }
         "x86.passes.x86_place_operations" => {
-            let mir::Module {
-                contexts,
-                functions,
-                ..
-            } = module;
-            let context = &mut contexts[function];
-            crate::x86::placement::place_operations(
-                context,
-                &functions[function],
-                overrides.demand_placement,
-                overrides.merge_equal_arguments.unwrap_or(true),
-            );
-            let disabled = &overrides.disabled_place_folds;
-            let enabled = |fold: &str| !disabled.iter().any(|d| d == fold);
-            crate::x86::fold::fold_constant_loads(
-                context,
-                &functions[function],
-                crate::x86::fold::ConstantLoadFolds {
-                    vector: enabled("vector"),
-                    scalar_local: enabled("scalar-local"),
-                    scalar_loop: enabled("scalar-loop"),
-                },
-            );
-            if enabled("compare") {
-                crate::x86::fold::fold_compared_loads(context, &functions[function]);
-            }
-            crate::x86::placement::localize_fixed_addresses(context, &functions[function]);
+            return run.managed_pass(|am| {
+                let mir::Module {
+                    contexts,
+                    functions,
+                    ..
+                } = module;
+                let context = &mut contexts[function];
+                crate::x86::placement::place_operations(
+                    context,
+                    &functions[function],
+                    overrides.demand_placement,
+                    overrides.merge_equal_arguments.unwrap_or(true),
+                    am,
+                );
+                let disabled = &overrides.disabled_place_folds;
+                let enabled = |fold: &str| !disabled.iter().any(|d| d == fold);
+                crate::x86::fold::fold_constant_loads(
+                    context,
+                    &functions[function],
+                    crate::x86::fold::ConstantLoadFolds {
+                        vector: enabled("vector"),
+                        scalar_local: enabled("scalar-local"),
+                        scalar_loop: enabled("scalar-loop"),
+                    },
+                );
+                if enabled("compare") {
+                    crate::x86::fold::fold_compared_loads(context, &functions[function]);
+                }
+                crate::x86::placement::localize_fixed_addresses(context, &functions[function]);
+                crate::mir::analyses::preserve_flow(am);
+                Ok(())
+            });
         }
         "x86.cmov_conversion.x86_convert_cmovs" => {
-            let mir::Module {
-                contexts,
-                functions,
-                ..
-            } = module;
-            let context = &mut contexts[function];
-            let mut policy = crate::x86::policy::X86Policy::of_function(&functions[function])
-                .map_err(Message)?;
-            overrides.apply(&mut policy);
-            crate::x86::cmov_conversion::x86_convert_cmovs(
-                context,
-                &functions[function],
-                policy.cmov_conversion,
-            );
+            return run.managed_pass(|am| {
+                let mir::Module {
+                    contexts,
+                    functions,
+                    ..
+                } = module;
+                let context = &mut contexts[function];
+                let mut policy = crate::x86::policy::X86Policy::of_function(&functions[function])
+                    .map_err(Message)?;
+                overrides.apply(&mut policy);
+                crate::x86::cmov_conversion::x86_convert_cmovs(
+                    context,
+                    &functions[function],
+                    policy.cmov_conversion,
+                    am,
+                );
+                Ok(())
+            });
         }
         "x86.passes.x86_schedule" => {
             let mut policy =
@@ -1923,222 +1936,293 @@ fn run_stage(
             });
         }
         "ir_transform.reassociate.reassociate_scheduled" => {
-            let mir::Module {
-                contexts,
-                functions,
-                ..
-            } = module;
-            let context = &mut contexts[function];
-            let policy = crate::x86::policy::X86Policy::of_function(&functions[function])
-                .map_err(Message)?;
-            crate::x86::reassociation::reassociate_scheduled(
-                context,
-                &functions[function],
-                overrides.reassociate.unwrap_or(true),
-                overrides.reassociate_lengthen.unwrap_or(true),
-                &policy,
-            );
+            return run.managed_pass(|am| {
+                let mir::Module {
+                    contexts,
+                    functions,
+                    ..
+                } = module;
+                let context = &mut contexts[function];
+                let policy = crate::x86::policy::X86Policy::of_function(&functions[function])
+                    .map_err(Message)?;
+                crate::x86::reassociation::reassociate_scheduled(
+                    context,
+                    &functions[function],
+                    overrides.reassociate.unwrap_or(true),
+                    overrides.reassociate_lengthen.unwrap_or(true),
+                    &policy,
+                );
+                crate::mir::analyses::preserve_flow(am);
+                Ok(())
+            });
         }
         "x86.setcc.widen_setcc" => {
-            let mir::Module {
-                contexts,
-                functions,
-                ..
-            } = module;
-            let context = &mut contexts[function];
-            crate::x86::setcc::widen_setcc(context, &functions[function]);
+            return run.managed_pass(|am| {
+                let mir::Module {
+                    contexts,
+                    functions,
+                    ..
+                } = module;
+                let context = &mut contexts[function];
+                crate::x86::setcc::widen_setcc(context, &functions[function]);
+                crate::mir::analyses::preserve_flow(am);
+                Ok(())
+            });
         }
         "x86.regalloc.x86_allocate_registers" => {
-            let mut policy =
-                crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                    .map_err(Message)?;
-            overrides.apply(&mut policy);
-            let mir::Module {
-                contexts,
-                functions,
-                ..
-            } = module;
-            let context = &mut contexts[function];
-            crate::x86::regalloc::x86_allocate_registers(
-                context,
-                &mut functions[function],
-                &policy,
-                overrides.carry_loop_invariants.unwrap_or(true),
-                &policy.regalloc_experiments,
-            )
-            .map_err(Message)?;
-        }
-        "x86.stack_ssa.x86_reconstruct_stack_contents" => {
-            let mir::Module {
-                contexts,
-                functions,
-                ..
-            } = module;
-            let context = &mut contexts[function];
-            crate::x86::stack_ssa::x86_reconstruct_stack_contents(
-                context,
-                &mut functions[function],
-            )
-            .map_err(Message)?;
-        }
-        "scheduler.edge_moves.hoist_edge_moves" => {
-            let policy = crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                .map_err(Message)?;
-            let fusion = crate::x86::schedule::MacroFusion {
-                features: policy.features.clone(),
-            };
-            let fused = |cx: &mir::Context,
-                         first: crate::ir::OperationId,
-                         second: crate::ir::OperationId| {
-                fusion.should_schedule_adjacent(cx, first, second)
-            };
-            let adjacency: crate::x86::edge_moves::Adjacency =
-                if fusion.enabled() { Some(&fused) } else { None };
-            let mir::Module {
-                contexts,
-                functions,
-                ..
-            } = module;
-            let context = &mut contexts[function];
-            crate::x86::edge_moves::hoist_edge_moves(context, &functions[function], adjacency)
-                .map_err(Message)?;
-        }
-        "x86.frame.x86_layout_frame" => {
-            let mut policy =
-                crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                    .map_err(Message)?;
-            overrides.apply(&mut policy);
-            let mir::Module {
-                contexts,
-                functions,
-                ..
-            } = module;
-            let context = &mut contexts[function];
-            crate::x86::frame::x86_layout_frame(
-                context,
-                &mut functions[function],
-                &policy,
-                overrides.stack_coloring.unwrap_or(true),
-            )
-            .map_err(Message)?;
-        }
-        "x86.prologue_epilogue.x86_prologue_epilogue" => {
-            let mut policy =
-                crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                    .map_err(Message)?;
-            overrides.apply(&mut policy);
-            let mir::Module {
-                contexts,
-                functions,
-                ..
-            } = module;
-            let context = &mut contexts[function];
-            crate::x86::prologue_epilogue::x86_prologue_epilogue(
-                context,
-                &mut functions[function],
-                &policy,
-            )
-            .map_err(Message)?;
-        }
-        "x86.passes.x86_duplicate_indirect_branches" => {
-            let mut policy =
-                crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                    .map_err(Message)?;
-            overrides.apply(&mut policy);
-            let mir::Module {
-                contexts,
-                functions,
-                ..
-            } = module;
-            let context = &mut contexts[function];
-            crate::x86::tail_duplication::duplicate_indirect_branches(
-                context,
-                &mut functions[function],
-                policy.indirect_tail_duplication,
-            )
-            .map_err(Message)?;
-        }
-        "x86.late_combine.x86_late_combine" => {
-            let mut policy =
-                crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                    .map_err(Message)?;
-            overrides.apply(&mut policy);
-            let mir::Module {
-                contexts,
-                functions,
-                data,
-                ..
-            } = module;
-            let context = &mut contexts[function];
-            crate::x86::late_combine::x86_late_combine(
-                context,
-                &mut functions[function],
-                data.as_ref(),
-                &policy,
-            )
-            .map_err(Message)?;
-        }
-        "x86.passes.x86_duplicate_return_blocks@2" => {
-            let mut policy =
-                crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                    .map_err(Message)?;
-            overrides.apply(&mut policy);
-            let mir::Module {
-                contexts,
-                functions,
-                ..
-            } = module;
-            let context = &mut contexts[function];
-            crate::x86::tail_duplication::duplicate_return_blocks_allocated(
-                context,
-                &mut functions[function],
-                policy.tail_duplication,
-            )
-            .map_err(Message)?;
-        }
-        "x86.vzeroupper.x86_insert_vzeroupper" => {
-            let mir::Module {
-                contexts,
-                functions,
-                ..
-            } = module;
-            let context = &mut contexts[function];
-            crate::x86::vzeroupper::x86_insert_vzeroupper(context, &mut functions[function])
-                .map_err(Message)?;
-        }
-        "x86.passes.x86_merge_identical_blocks" => {
-            let mut policy =
-                crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                    .map_err(Message)?;
-            overrides.apply(&mut policy);
-            let mir::Module {
-                contexts,
-                functions,
-                ..
-            } = module;
-            if policy.merge_blocks {
-                crate::x86::block_merging::x86_merge_identical_blocks(
-                    &mut contexts[function],
+            return run.managed_pass(|am| {
+                let mut policy =
+                    crate::x86::policy::X86Policy::of_function(&module.functions[function])
+                        .map_err(Message)?;
+                overrides.apply(&mut policy);
+                let mir::Module {
+                    contexts,
+                    functions,
+                    ..
+                } = module;
+                let context = &mut contexts[function];
+                crate::x86::regalloc::x86_allocate_registers(
+                    context,
                     &mut functions[function],
-                    policy.common_tails,
-                    policy.common_tail_frequency,
+                    &policy,
+                    overrides.carry_loop_invariants.unwrap_or(true),
+                    &policy.regalloc_experiments,
+                    am,
                 )
                 .map_err(Message)?;
-            }
+                crate::mir::analyses::preserve_flow(am);
+                Ok(())
+            });
+        }
+        "x86.stack_ssa.x86_reconstruct_stack_contents" => {
+            return run.managed_pass(|am| {
+                let mir::Module {
+                    contexts,
+                    functions,
+                    ..
+                } = module;
+                let context = &mut contexts[function];
+                crate::x86::stack_ssa::x86_reconstruct_stack_contents(
+                    context,
+                    &mut functions[function],
+                )
+                .map_err(Message)?;
+                crate::mir::analyses::preserve_flow(am);
+                Ok(())
+            });
+        }
+        "scheduler.edge_moves.hoist_edge_moves" => {
+            return run.managed_pass(|am| {
+                let policy =
+                    crate::x86::policy::X86Policy::of_function(&module.functions[function])
+                        .map_err(Message)?;
+                let fusion = crate::x86::schedule::MacroFusion {
+                    features: policy.features.clone(),
+                };
+                let fused = |cx: &mir::Context,
+                             first: crate::ir::OperationId,
+                             second: crate::ir::OperationId| {
+                    fusion.should_schedule_adjacent(cx, first, second)
+                };
+                let adjacency: crate::x86::edge_moves::Adjacency =
+                    if fusion.enabled() { Some(&fused) } else { None };
+                let mir::Module {
+                    contexts,
+                    functions,
+                    ..
+                } = module;
+                let context = &mut contexts[function];
+                crate::x86::edge_moves::hoist_edge_moves(
+                    context,
+                    &functions[function],
+                    adjacency,
+                    am,
+                )
+                .map_err(Message)?;
+                crate::mir::analyses::preserve_flow(am);
+                Ok(())
+            });
+        }
+        "x86.frame.x86_layout_frame" => {
+            return run.managed_pass(|am| {
+                let mut policy =
+                    crate::x86::policy::X86Policy::of_function(&module.functions[function])
+                        .map_err(Message)?;
+                overrides.apply(&mut policy);
+                let mir::Module {
+                    contexts,
+                    functions,
+                    ..
+                } = module;
+                let context = &mut contexts[function];
+                crate::x86::frame::x86_layout_frame(
+                    context,
+                    &mut functions[function],
+                    &policy,
+                    overrides.stack_coloring.unwrap_or(true),
+                    am,
+                )
+                .map_err(Message)?;
+                crate::mir::analyses::preserve_flow(am);
+                Ok(())
+            });
+        }
+        "x86.prologue_epilogue.x86_prologue_epilogue" => {
+            return run.managed_pass(|am| {
+                let mut policy =
+                    crate::x86::policy::X86Policy::of_function(&module.functions[function])
+                        .map_err(Message)?;
+                overrides.apply(&mut policy);
+                let mir::Module {
+                    contexts,
+                    functions,
+                    ..
+                } = module;
+                let context = &mut contexts[function];
+                crate::x86::prologue_epilogue::x86_prologue_epilogue(
+                    context,
+                    &mut functions[function],
+                    &policy,
+                    am,
+                )
+                .map_err(Message)?;
+                crate::mir::analyses::preserve_flow(am);
+                Ok(())
+            });
+        }
+        "x86.passes.x86_duplicate_indirect_branches" => {
+            return run.managed_pass(|am| {
+                let mut policy =
+                    crate::x86::policy::X86Policy::of_function(&module.functions[function])
+                        .map_err(Message)?;
+                overrides.apply(&mut policy);
+                let mir::Module {
+                    contexts,
+                    functions,
+                    ..
+                } = module;
+                let context = &mut contexts[function];
+                crate::x86::tail_duplication::duplicate_indirect_branches(
+                    context,
+                    &mut functions[function],
+                    policy.indirect_tail_duplication,
+                    am,
+                )
+                .map_err(Message)?;
+                Ok(())
+            });
+        }
+        "x86.late_combine.x86_late_combine" => {
+            return run.managed_pass(|am| {
+                let mut policy =
+                    crate::x86::policy::X86Policy::of_function(&module.functions[function])
+                        .map_err(Message)?;
+                overrides.apply(&mut policy);
+                let mir::Module {
+                    contexts,
+                    functions,
+                    data,
+                    ..
+                } = module;
+                let context = &mut contexts[function];
+                crate::x86::late_combine::x86_late_combine(
+                    context,
+                    &mut functions[function],
+                    data.as_ref(),
+                    &policy,
+                )
+                .map_err(Message)?;
+                crate::mir::analyses::preserve_flow(am);
+                Ok(())
+            });
+        }
+        "x86.passes.x86_duplicate_return_blocks@2" => {
+            return run.managed_pass(|am| {
+                let mut policy =
+                    crate::x86::policy::X86Policy::of_function(&module.functions[function])
+                        .map_err(Message)?;
+                overrides.apply(&mut policy);
+                let mir::Module {
+                    contexts,
+                    functions,
+                    ..
+                } = module;
+                let context = &mut contexts[function];
+                crate::x86::tail_duplication::duplicate_return_blocks_allocated(
+                    context,
+                    &mut functions[function],
+                    policy.tail_duplication,
+                    am,
+                )
+                .map_err(Message)?;
+                Ok(())
+            });
+        }
+        "x86.vzeroupper.x86_insert_vzeroupper" => {
+            return run.managed_pass(|am| {
+                let mir::Module {
+                    contexts,
+                    functions,
+                    ..
+                } = module;
+                let context = &mut contexts[function];
+                crate::x86::vzeroupper::x86_insert_vzeroupper(
+                    context,
+                    &mut functions[function],
+                    am,
+                )
+                .map_err(Message)?;
+                crate::mir::analyses::preserve_flow(am);
+                Ok(())
+            });
+        }
+        "x86.passes.x86_merge_identical_blocks" => {
+            return run.managed_pass(|am| {
+                let mut policy =
+                    crate::x86::policy::X86Policy::of_function(&module.functions[function])
+                        .map_err(Message)?;
+                overrides.apply(&mut policy);
+                let mir::Module {
+                    contexts,
+                    functions,
+                    ..
+                } = module;
+                if policy.merge_blocks {
+                    crate::x86::block_merging::x86_merge_identical_blocks(
+                        &mut contexts[function],
+                        &mut functions[function],
+                        policy.common_tails,
+                        policy.common_tail_frequency,
+                        am,
+                    )
+                    .map_err(Message)?;
+                } else {
+                    am.mark_all_analyses_preserved();
+                }
+                Ok(())
+            });
         }
         "scheduler.block_layout.layout_blocks" => {
-            let mut policy =
-                crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                    .map_err(Message)?;
-            overrides.apply(&mut policy);
-            let mir::Module {
-                contexts,
-                functions,
-                ..
-            } = module;
-            let context = &mut contexts[function];
-            crate::x86::block_layout::layout_blocks(context, &mut functions[function], &policy)
+            return run.managed_pass(|am| {
+                let mut policy =
+                    crate::x86::policy::X86Policy::of_function(&module.functions[function])
+                        .map_err(Message)?;
+                overrides.apply(&mut policy);
+                let mir::Module {
+                    contexts,
+                    functions,
+                    ..
+                } = module;
+                let context = &mut contexts[function];
+                crate::x86::block_layout::layout_blocks(
+                    context,
+                    &mut functions[function],
+                    &policy,
+                    am,
+                )
                 .map_err(Message)?;
+                Ok(())
+            });
         }
         "x86.passes.x86_duplicate_branch_tails" => {
             let mut policy =
@@ -2237,28 +2321,37 @@ fn run_stage(
             crate::x86::regalloc::evex::x86_use_evex_forms(context, &functions[function], &policy);
         }
         "x86.setcc_spill.store_spilled_setcc" => {
-            let mir::Module {
-                contexts,
-                functions,
-                ..
-            } = module;
-            crate::x86::setcc_spill::store_spilled_setcc(
-                &mut contexts[function],
-                &mut functions[function],
-            )
-            .map_err(Message)?;
+            return run.managed_pass(|am| {
+                let mir::Module {
+                    contexts,
+                    functions,
+                    ..
+                } = module;
+                crate::x86::setcc_spill::store_spilled_setcc(
+                    &mut contexts[function],
+                    &mut functions[function],
+                )
+                .map_err(Message)?;
+                crate::mir::analyses::preserve_flow(am);
+                Ok(())
+            });
         }
         "x86.entry_alignment.x86_align_hot_entry" => {
-            let mut policy =
-                crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                    .map_err(Message)?;
-            overrides.apply(&mut policy);
-            crate::x86::entry_alignment::x86_align_hot_entry(
-                module,
-                function,
-                policy.function_alignment as u64,
-            )
-            .map_err(Message)?;
+            return run.managed_pass(|am| {
+                let mut policy =
+                    crate::x86::policy::X86Policy::of_function(&module.functions[function])
+                        .map_err(Message)?;
+                overrides.apply(&mut policy);
+                crate::x86::entry_alignment::x86_align_hot_entry(
+                    module,
+                    function,
+                    policy.function_alignment as u64,
+                    am,
+                )
+                .map_err(Message)?;
+                crate::mir::analyses::preserve_flow(am);
+                Ok(())
+            });
         }
         // The assembly is written by `write_functions` after the passes.
         "x86.emit.x86_emit_function" => {}

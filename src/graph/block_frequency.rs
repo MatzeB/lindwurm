@@ -24,6 +24,7 @@ pub struct BranchProbabilityInfo<N> {
     pub header_weights: HashMap<N, u64>,
 }
 
+#[derive(Clone)]
 pub struct BlockFrequencyInfo<N> {
     pub frequencies: HashMap<N, f64>,
     /// The largest finite frequency, by which `scaled_weight` scales.

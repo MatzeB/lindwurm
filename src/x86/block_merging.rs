@@ -1150,6 +1150,7 @@ pub fn x86_merge_identical_blocks(
     function: &mut MIFunction,
     common_tails: usize,
     common_tail_frequency: f64,
+    am: &mut crate::mir::analyses::Manager<'_>,
 ) -> Result<(), String> {
     if !function
         .properties
@@ -1164,12 +1165,15 @@ pub fn x86_merge_identical_blocks(
         state_after: unwind_state_after,
         make_jump,
     });
-    merge_identical_blocks(
+    let removed = merge_identical_blocks(
         cx,
         function,
         unwind_entry_states,
         tails.as_ref(),
         Some(make_jump),
     );
+    if removed == 0 {
+        crate::mir::analyses::preserve_flow(am);
+    }
     Ok(())
 }
