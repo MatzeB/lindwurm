@@ -37,9 +37,14 @@ verified once when it is parsed.
 
 The verifier is cheap enough to stay on in dev builds: contexts for diagnostics are formatted only
 when an error is reported (`ir::LazyStr`), tables go by the numbers of values, operands and edges,
-and the checks of register lifetimes and of cycles in a block run only where a quick question
+and the checks of register lifetimes run only where a quick question
 cannot say that the block is right (`mir/verify_quick.rs`). The questions report nothing, so
 messages do not depend on them; `tests/compiler/verify_quick.rs` compares the two on damaged MIR.
+
+Before scheduling, the verifier checks for dependency cycles once all other checks pass.
+It walks from operations to their operands’ definitions across the whole function, using an
+explicit stack. Block arguments stop the walk, so a loop may carry values over back edges.
+After scheduling, dominance and definition order cover this check.
 
 ## Per-pass timing
 

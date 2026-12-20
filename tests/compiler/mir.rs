@@ -174,8 +174,8 @@ fn verifier_reports_type_arity_probability_and_dependency_errors() {
             "Expected an i1 condition",
         ),
         (
-            "func @f {\n^a:\n %x:i32 = g.add %y, %y\n %y:i32 = g.add %x, %x\n g.unreachable\n}\n",
-            "cyclic operation",
+            "func @f {\n^a(%s:state):\n %x:i32 = g.add %y, %y\n %y:i32 = g.add %x, %x\n g.unreachable %s\n}\n",
+            "Dependency cycle: g.add (%x) reads g.add (%y) reads g.add (%x)",
         ),
         (
             "func @f {\n^a:\n g.br [probabilities=(1)]\n > ^exit\n^exit:\n}\n",

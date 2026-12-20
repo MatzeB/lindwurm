@@ -15,38 +15,8 @@
 //! alone ([`MIFunction::verify_asking`]).
 use super::verify_registers::RegisterValues;
 use super::*;
-use crate::ir::{Trait, ValueProducer};
+use crate::ir::Trait;
 use crate::x86::registers::RegisterUnits;
-
-/// The order in which a walk over the blocks meets the operations.
-pub(super) struct DefinitionOrder(Vec<bool>);
-
-impl DefinitionOrder {
-    pub(super) fn new(c: &Context) -> Self {
-        DefinitionOrder(vec![false; c.operation_bound()])
-    }
-
-    /// Whether every operation of `block` follows those of the block it reads, so that none of them
-    /// depends on itself. Asked once per block of a function whose links are right.
-    pub(super) fn holds(&mut self, c: &Context, block: BlockId) -> bool {
-        c.block(block).operations().iter().all(|&operation| {
-            let reads = c.operation(operation).operands();
-            let holds = reads.iter().all(|&id| {
-                let Some(value) = c.operand(id).value else {
-                    return false;
-                };
-                match c.value(value).owner {
-                    ValueProducer::Operation(producer) => {
-                        self.0[producer.index()] || c.operation(producer).block != Some(block)
-                    }
-                    _ => true,
-                }
-            });
-            // One listed twice fails the check, too.
-            !std::mem::replace(&mut self.0[operation.index()], true) && holds
-        })
-    }
-}
 
 /// The values live at a point of a block and the union of their units: as long as no two share a
 /// unit, it says whether another one fits, and a value that dies only leaves its units.

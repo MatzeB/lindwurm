@@ -238,7 +238,6 @@ fn damaged_mir_gives_the_errors_of_the_checks_alone() {
         "Register overlap at block entry",
         "Clobber overwrites live value",
         "Early-clobber result",
-        "cyclic operation dependencies within block",
         "is listed 2 times",
     ] {
         assert!(messages.contains(expected), "no damage gave {expected:?}");
@@ -291,4 +290,66 @@ fn invoke_result_needs_the_normal_edge() {
             c.set_operand(operand, saved);
         }
     }
+}
+
+const CYCLES: &str = include_str!("../../python/test/mir/verify_cycles.mi");
+
+#[test]
+fn unscheduled_cycles_report_the_operations_and_their_results() {
+    let check = |text: &str| driver::compile("cycles.mi", text, &Options::default());
+    check(CYCLES).unwrap();
+    for (before, after, expected) in [
+        (
+            "g.add %a, %b",
+            "g.add %a, %next",
+            "g.add: Dependency cycle: g.add (%sum) reads g.add (%next) reads g.add (%sum)",
+        ),
+        (
+            "g.state_join %s1:state, %s2:state",
+            "g.state_join %s1:state, %s3:state",
+            "g.state_join: Dependency cycle: g.state_join (%joined) reads g.store (%s3) reads g.state_join (%joined)",
+        ),
+        (
+            "g.load [align=4] %q, %s",
+            "g.load [align=4] %q, %s3",
+            "g.load: Dependency cycle: g.load (%b, %s2) reads g.store (%s3) reads g.add (%next) reads g.add (%sum) reads g.load (%b, %s2)",
+        ),
+    ] {
+        let text = CYCLES.replace(before, after);
+        let module = llparse::mir_parse::parse_file(&text).unwrap();
+        let errors = |ask| {
+            module.functions[0].verify_asking(
+                &module.contexts[0],
+                None,
+                &[],
+                &RegisterUnits::EMPTY,
+                false,
+                ask,
+            )
+        };
+        assert_eq!(errors(true), errors(false));
+        let error = check(&text).unwrap_err();
+        assert_eq!(
+            error.0,
+            format!("Function check failed:\n  after parsing: Block ^loop: Operation {expected}")
+        );
+    }
+}
+
+#[test]
+fn unscheduled_dependencies_can_be_deeper_than_the_call_stack() {
+    use std::fmt::Write;
+    let mut chain = String::new();
+    for i in (1..=16_384).rev() {
+        writeln!(chain, "%t{i}:llvm<i32> = g.add %t{}, %a", i - 1).unwrap();
+    }
+    chain.push_str("%t0:llvm<i32> = g.add %a, %b");
+    let text = CYCLES
+        .replace("%sum:llvm<i32> = g.add %a, %b", &chain)
+        .replace(
+            "%next:llvm<i32> = g.add %i, %sum",
+            "%next:llvm<i32> = g.add %i, %t16384",
+        );
+    let module = llparse::mir_parse::parse_file(text).unwrap();
+    assert!(module.verify().is_empty());
 }

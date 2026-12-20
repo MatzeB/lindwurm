@@ -2265,18 +2265,26 @@ fn run_mir_marked(text: InputText<'_>, options: &Options) -> Result<(ByteString,
     }
     let mut module = crate::mir_parse::parse_file((*text).as_ref()).ctx()?;
     drop(text);
-    if let Some(error) = module
-        .verify_with(
-            &crate::x86::regalloc::prelude::UNSPILLABLE_REGISTERS,
-            |function| {
-                crate::x86::policy::X86Policy::from_attributes(function.attributes.as_deref())
-                    .map_or(RegisterUnits::EMPTY, |policy| {
-                        missing_register_units(&policy.features)
-                    })
-            },
-        )
-        .first()
-    {
+    let errors = module.verify_with(
+        &crate::x86::regalloc::prelude::UNSPILLABLE_REGISTERS,
+        |function| {
+            crate::x86::policy::X86Policy::from_attributes(function.attributes.as_deref())
+                .map_or(RegisterUnits::EMPTY, |policy| {
+                    missing_register_units(&policy.features)
+                })
+        },
+    );
+    if let Some(error) = errors.first() {
+        if error.message.starts_with("Dependency cycle:") {
+            let mut message = String::from("Function check failed:");
+            for error in errors {
+                message.push_str(&format!(
+                    "\n  after parsing: {}: {}",
+                    error.context, error.message
+                ));
+            }
+            return fail(message);
+        }
         return fail(format!("verification failed: {}", error.message));
     }
     let mut numbers: Vec<usize> = (0..module.functions.len()).collect();

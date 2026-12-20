@@ -455,7 +455,11 @@ fn main() {
             }
         },
         (Err(error), _) => {
-            eprintln!("cg_test: {error}");
+            if error.0.starts_with("Function check failed:") {
+                eprintln!("{error}");
+            } else {
+                eprintln!("cg_test: {error}");
+            }
             std::process::exit(1);
         }
     }

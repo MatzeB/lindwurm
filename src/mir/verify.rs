@@ -3,7 +3,6 @@ use super::*;
 use crate::ir::{FastMap as HashMap, FastSet as HashSet};
 use crate::ir::{LazyStr, ValueProducer, VerifyError, VerifyOptions};
 use crate::x86::registers::RegisterUnits;
-use std::collections::VecDeque;
 
 fn report(errors: &mut Vec<VerifyError>, context: &str, message: impl Into<String>) {
     errors.push(VerifyError {
@@ -197,8 +196,6 @@ impl MIFunction {
                 };
                 (!available).then_some("An invoke's results exist only on its normal edge")
             });
-        let well_formed = errors.is_empty();
-        let mut order = super::verify_quick::DefinitionOrder::new(c);
         let mut labels = HashSet::default();
         let mut names = HashSet::default();
         let mut stack_names = HashSet::default();
@@ -566,9 +563,9 @@ impl MIFunction {
                     _ => {}
                 }
             }
-            if !(ask_first && well_formed && order.holds(c, b)) {
-                check_cycles(c, b, &ctx, &mut errors);
-            }
+        }
+        if !options.scheduled && errors.is_empty() {
+            check_cycles(c, self, &mut errors);
         }
         if !unspillable.is_empty() && options.scheduled && !registers_assigned && errors.is_empty()
         {
@@ -580,49 +577,101 @@ impl MIFunction {
         errors
     }
 }
-fn check_cycles(
-    c: &Context,
-    b: BlockId,
-    ctx: &LazyStr<impl Fn() -> String>,
-    errors: &mut Vec<VerifyError>,
-) {
-    // One listed twice is an error of its own (`ir/verify.rs`) and no cycle.
-    let mut seen = HashSet::default();
-    let mut operations = c.block(b).operations().to_vec();
-    operations.retain(|&o| seen.insert(o));
-    let mut degree: HashMap<_, usize> = operations.iter().map(|&o| (o, 0)).collect();
-    let mut users: HashMap<_, Vec<_>> = HashMap::default();
-    for &o in &operations {
-        for &id in c.operation(o).operands() {
-            if let Some(v) = c.operand(id).value
-                && let ValueProducer::Operation(p) = c.value(v).owner
-                && degree.contains_key(&p)
-            {
-                *degree.get_mut(&o).unwrap() += 1;
-                users.entry(p).or_default().push(o);
+
+/// Follow operands to their defining operations, in operand order. Block arguments
+/// terminate the walk, even when a loop carries a value around its back edge.
+fn check_cycles(c: &Context, function: &MIFunction, errors: &mut Vec<VerifyError>) {
+    // Every other entry indexes the active path. Operation IDs are dense arena slots.
+    const UNSEEN: usize = usize::MAX;
+    const FINISHED: usize = usize::MAX - 1;
+    let mut position = vec![UNSEEN; c.operation_bound()];
+    let mut path = Vec::new();
+    let names = std::cell::OnceCell::new();
+    for &block in function.blocks(c) {
+        for &root in c.block(block).operations() {
+            if position[root.index()] == FINISHED {
+                continue;
             }
-        }
-    }
-    let mut queue: VecDeque<_> = operations
-        .iter()
-        .copied()
-        .filter(|o| degree[o] == 0)
-        .collect();
-    let mut count = 0;
-    while let Some(o) = queue.pop_front() {
-        count += 1;
-        if let Some(users) = users.get(&o) {
-            for u in users {
-                let d = degree.get_mut(u).unwrap();
-                *d -= 1;
-                if *d == 0 {
-                    queue.push_back(*u);
+            position[root.index()] = 0;
+            path.push((root, 0));
+            while let Some((op, next)) = path.last_mut() {
+                let Some(&operand) = c.operation(*op).operands().get(*next) else {
+                    position[op.index()] = FINISHED;
+                    path.pop();
+                    continue;
+                };
+                *next += 1;
+                let value = c.operand(operand).value.expect("verified operand");
+                let ValueProducer::Operation(owner) = c.value(value).owner else {
+                    continue;
+                };
+                match position[owner.index()] {
+                    FINISHED => {}
+                    UNSEEN => {
+                        position[owner.index()] = path.len();
+                        path.push((owner, 0));
+                    }
+                    start => {
+                        let reads = path[start..]
+                            .iter()
+                            .map(|&(id, _)| describe_definition(c, function, id, &names))
+                            .collect::<Vec<_>>();
+                        let first = c.operation(owner).block.expect("verified definition");
+                        report(
+                            errors,
+                            &format!(
+                                "Block ^{}: Operation {}",
+                                c.block(first).label.to_text(),
+                                cycle_operation_name(c, owner)
+                            ),
+                            format!(
+                                "Dependency cycle: {} reads {}",
+                                reads.join(" reads "),
+                                reads[0]
+                            ),
+                        );
+                        // Only the cycle is finished. Earlier readers may still
+                        // reach a different cycle when visited as roots.
+                        for (i, (id, _)) in path.drain(..).enumerate() {
+                            position[id.index()] = if i < start { UNSEEN } else { FINISHED };
+                        }
+                        break;
+                    }
                 }
             }
         }
     }
-    if count != operations.len() {
-        report(errors, ctx, "cyclic operation dependencies within block");
+}
+
+/// Format only on a cycle. Preserve explicit names, even numeric ones. For
+/// unnamed results use the numbering of a dump, computed once per function.
+fn describe_definition(
+    c: &Context,
+    function: &MIFunction,
+    id: OperationId,
+    names: &std::cell::OnceCell<crate::hash::HashMap<ValueId, String>>,
+) -> String {
+    let name = cycle_operation_name(c, id);
+    let results = c.operation(id).results();
+    if results.is_empty() {
+        return name;
+    }
+    let values = results
+        .iter()
+        .map(|&v| match c.value_name(v) {
+            Some((label, _)) => format!("%{}", label.to_text()),
+            None => names.get_or_init(|| crate::mir_print::value_names(c, function))[&v].clone(),
+        })
+        .collect::<Vec<_>>();
+    format!("{name} ({})", values.join(", "))
+}
+
+fn cycle_operation_name(c: &Context, operation: OperationId) -> String {
+    let name = c.operation_name(operation);
+    match name.namespace.as_deref() {
+        Some(generic::NAMESPACE) => format!("g.{}", name.name),
+        Some(x86_ops::NAMESPACE) => format!("x.{}", name.name),
+        _ => name.name.to_string(),
     }
 }
 
