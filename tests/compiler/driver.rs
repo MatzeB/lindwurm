@@ -1126,3 +1126,19 @@ fn vector_gep_named_fields() {
     };
     assert_eq!(compile(input), compile(&literal));
 }
+
+#[test]
+fn indirect_dispatch_keeps_invoke_results_off_unwind_paths() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_cg_test"))
+        .args([
+            "--verify-each",
+            "python/test/x86/conditions/indirectbr_invoke.ll",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

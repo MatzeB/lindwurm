@@ -22,6 +22,7 @@ use crate::hash::HashMap;
 use crate::ir::ssa_construction::SSAConstruct;
 use crate::ir::{BlockId, OpId, OperandId, OperandOwner, OperationId, ValueId, ValueProducer};
 use crate::isel::rewrite::matchers;
+use crate::mir::invoke_results::{invoke_result_reaches, is_invoke_result};
 use crate::mir::{BlockProperties, Context, GenericOp, MIFunction, OperationProperties, Type};
 use std::collections::BTreeMap;
 
@@ -155,7 +156,7 @@ fn repair_dominance(cx: &mut Context, function: &MIFunction) {
         let ty = cx.value(value).ty.clone();
         let undef = undefined(cx, function, &ty);
         construct.write(entry, index, undef);
-        let defining = cx.value_block(value).expect("a placed value");
+        let defining = defining_block(cx, function, value);
         construct.write(defining, index, value);
     }
     for block in function.blocks(cx).to_vec() {
@@ -168,6 +169,23 @@ fn repair_dominance(cx: &mut Context, function: &MIFunction) {
             cx.set_operand(operand, Some(read));
         }
     }
+}
+
+/// An invoke defines its result only on the normal edge. Give that edge
+/// its own block if another edge also enters the normal destination.
+fn defining_block(cx: &mut Context, function: &MIFunction, value: ValueId) -> BlockId {
+    let block = cx.value_block(value).expect("a placed value");
+    if !is_invoke_result(cx, value) {
+        return block;
+    }
+    let edge = cx.block(block).outgoing()[0];
+    let dest = cx.edge(edge).dest;
+    if cx.block(dest).incoming().len() == 1 {
+        return dest;
+    }
+    let normal = crate::x86::passes::split_edge(cx, function, edge);
+    cx.add_operation(normal, GenericOp::Br.id(), plain(GenericOp::Br));
+    normal
 }
 
 /// Whether `value` is available in `block`: defined there or in a block that dominates it.
@@ -183,6 +201,9 @@ fn dominates_use(
     };
     if defining == block || !tree.is_reachable(defining) || !tree.is_reachable(block) {
         return true;
+    }
+    if is_invoke_result(cx, value) {
+        return invoke_result_reaches(cx, tree, defining, block);
     }
     tree.dominates(defining, block)
 }
