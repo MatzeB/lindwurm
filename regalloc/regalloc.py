@@ -2463,6 +2463,9 @@ def _pin_fixed_and_tied(
     next_uses = state.next_uses
     fixed_units = 0
     exclusive_units = 0
+    # The copies this pass makes into fixed registers: values of their own,
+    # which read no other operand's register.
+    fixed_copies: set[Value] = set()
     for register in early_fixed_ties.values():
         exclusive_units |= register.register_units
     indices: Iterable[int] = range(num_constraints)
@@ -2520,21 +2523,31 @@ def _pin_fixed_and_tied(
                 continue
             copy = _copy_value(state, current_value, insert_before=operation)
             if operand in last_uses:
+                # By origin: an operand not visited yet, as one ahead of an
+                # early fixed tie that went first, still names the value as
+                # it was before a rename.
+                origin = _origin(state.ctx, current_value)
                 remaining = [
                     other
                     for other in operands
-                    if other is not operand and other.value is current_value
+                    if other is not operand
+                    and other.value is not INVALID_VALUE
+                    and other.value not in fixed_copies
+                    and other.value.type is not type_state
+                    and _origin(state.ctx, other.value) is origin
                 ]
                 if remaining:
-                    # Duplicated arguments can leave the original in an
-                    # earlier fixed operand. It dies at the instruction, not
-                    # at this copy; transfer its last-use marker there.
+                    # Another operand reads the value too: duplicated
+                    # arguments, or a register operand. It dies at the
+                    # instruction, not at this copy; transfer its last-use
+                    # marker there, so its register stays until then.
                     last_uses.add(remaining[-1])
                 else:
                     _free_register(
                         state, current_value, current_register, " (last use)"
                     )
             operand.set(copy)
+            fixed_copies.add(copy)
             _assign_register(state, copy, expected_register)
             # A value of its own, so a later operand's reload must not
             # turn it out (DIV's divisor, reloaded next to its RDX input).

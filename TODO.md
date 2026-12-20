@@ -2683,11 +2683,6 @@ investigation in doc/benchmark_log.md.
   and invokes. Local callees keep direct branches (doc/x86_isel.md).
 - Associate `subregister_index: SubRegIndex | None` with each `BlockEdgeOperand`.
   Decide where to store this metadata while keeping MIR layered on top of IR.
-- The register allocator freed a last-use operand's register before the
-  operation's other operands were resolved, so a reload for a later operand
-  could land in it (found by the register verifier once LEA read two dying
-  values). Fixed by deferring the frees; the same pattern may still lurk in
-  `_pin_fixed_and_tied()`, whose copies free registers mid-operation.
 
 ## Narrow copies and spills: what is left
 
