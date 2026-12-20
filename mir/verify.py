@@ -1381,8 +1381,7 @@ def _check_cycles(ctx: MIVerifyContext, function: MIFunction) -> None:
             with context_block(ctx, cycle[0].block), context_operation(ctx, cycle[0]):
                 reads = " reads ".join(_describe_definition(op) for op in cycle)
                 ctx.error(
-                    f"Dependency cycle: {reads} reads "
-                    f"{_describe_definition(cycle[0])}"
+                    f"Dependency cycle: {reads} reads {_describe_definition(cycle[0])}"
                 )
 
 
@@ -1390,9 +1389,8 @@ def _describe_definition(operation: Operation) -> str:
     """An operation and the values it defines, to tell apart those of one
     opcode."""
     results = ", ".join(f"%{get_value_name(value)}" for value in operation.results)
-    return f"{describe_operation(operation)} ({results})" if results else (
-        describe_operation(operation)
-    )
+    name = describe_operation(operation)
+    return f"{name} ({results})" if results else name
 
 
 def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
