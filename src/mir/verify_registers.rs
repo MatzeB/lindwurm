@@ -283,17 +283,10 @@ impl Checker<'_> {
     fn check_block(&mut self, block: BlockId, mut live: BTreeSet<u32>) {
         let c = self.context;
         let values = self.values;
-        let location = format!(
-            "func @{}, block ^{}",
-            self.function.name.escaped(),
-            c.block(block).label.escaped()
-        );
+        let location = format!("Block ^{}", c.block(block).label.to_text());
         self.check_overlap(&location, &live, "at block exit");
         for &operation in c.block(block).operations().iter().rev() {
-            let at = format!(
-                "{location}, x.{}",
-                c.op_name(c.operation(operation).name).name
-            );
+            let at = format!("{location}: Operation {}", c.operation_name(operation));
             self.check_early_clobbers(&at, operation);
             let results = c.operation(operation).results();
             let defined = results.iter().filter_map(|&result| values.find(result));

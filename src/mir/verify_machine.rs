@@ -48,6 +48,15 @@ fn share_members(first: RegisterClass, second: RegisterClass) -> bool {
 }
 
 impl MachineCheck<'_> {
+    /// Attach the operand or result number only to errors of that constraint.
+    fn at(&mut self, kind: &str, index: usize, check: impl FnOnce(&mut Self)) {
+        let start = self.errors.len();
+        check(self);
+        for error in &mut self.errors[start..] {
+            error.context.push_str(&format!(": {kind} {index}"));
+        }
+    }
+
     fn error(&mut self, message: impl Into<String>) {
         self.errors.push(VerifyError {
             context: (self.location)(),
@@ -400,14 +409,17 @@ impl MachineCheck<'_> {
         }
         // Results.
         for (index, &result) in results.iter().enumerate() {
-            self.check_result_constraint(result);
-            let _ = index;
+            self.at("Result", index, |check| {
+                check.check_result_constraint(result)
+            });
         }
         // Operands.
         for (index, value_type) in operand_values.iter().enumerate() {
             if let (Some(Some(constraint)), Some(value_type)) = (constraints.get(index), value_type)
             {
-                self.check_operand_constraint(constraint, value_type);
+                self.at("OpOperand", index, |check| {
+                    check.check_operand_constraint(constraint, value_type)
+                });
             }
         }
         // Ties, from the opcode's description.
@@ -425,7 +437,9 @@ impl MachineCheck<'_> {
                 ) else {
                     continue;
                 };
-                self.check_tie(value_type, constraint, result_type);
+                self.at("OpOperand", usize::from(tied), |check| {
+                    check.check_tie(value_type, constraint, result_type)
+                });
             }
         }
         // Operands and results against the description.

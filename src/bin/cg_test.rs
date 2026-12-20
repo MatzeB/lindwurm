@@ -455,7 +455,7 @@ fn main() {
             }
         },
         (Err(error), _) => {
-            if error.0.starts_with("Function check failed:") {
+            if matches!(error, driver::DriverError::FunctionCheck(_)) {
                 eprintln!("{error}");
             } else {
                 eprintln!("cg_test: {error}");

@@ -118,6 +118,15 @@ pub struct OperationName {
     pub name: Cow<'static, str>,
     pub traits: BTreeSet<Trait>,
 }
+impl fmt::Display for OperationName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.namespace.as_deref() {
+            Some("generic") => write!(f, "g.{}", self.name),
+            Some("x86") => write!(f, "x.{}", self.name),
+            _ => f.write_str(&self.name),
+        }
+    }
+}
 impl OperationName {
     pub fn new(name: impl Into<Cow<'static, str>>) -> Self {
         Self {

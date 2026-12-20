@@ -78,7 +78,7 @@ impl<T, B> Context<T, B> {
             if block.parent != region {
                 error(&mut errors, "region", "block has wrong parent");
             }
-            let ctx = LazyStr::new(|| format!("block ^{}", block.label.escaped()));
+            let ctx = LazyStr::new(|| format!("Block ^{}", block.label.to_text()));
             for (i, &v) in block.arguments.iter().enumerate() {
                 let value = self.value(v);
                 if !std::mem::replace(&mut attached_values[v.index()], true) {
@@ -111,7 +111,7 @@ impl<T, B> Context<T, B> {
             for (oi, &o) in block.operations.iter().enumerate() {
                 let op = self.operation(o);
                 let ctx =
-                    LazyStr::new(|| format!("{}, operation {}", &*ctx, self.op_name(op.name).name));
+                    LazyStr::new(|| format!("{}: Operation {}", &*ctx, self.op_name(op.name)));
                 positions[o.index()] = oi;
                 if op.block != Some(b) {
                     error(&mut errors, &ctx, "bad operation block link");
@@ -256,11 +256,17 @@ impl<T, B> Context<T, B> {
                 let v = operand.value.unwrap();
                 let def = self.value_block(v).unwrap();
                 let ctx = LazyStr::new(|| {
-                    format!(
-                        "block ^{}, operand {}",
-                        block.label.escaped(),
-                        operand.number()
-                    )
+                    let label = block.label.to_text();
+                    match operand.owner {
+                        OperandOwner::Operation(op) => format!(
+                            "Block ^{label}: Operation {}: OpOperand {}",
+                            self.operation_name(op),
+                            operand.number()
+                        ),
+                        OperandOwner::Edge(_) => {
+                            format!("Block ^{label}: BlockEdge operand {}", operand.number())
+                        }
+                    }
                 });
                 if let Some(message) = check(&dom, def, b, v, operand.owner) {
                     error(&mut errors, &ctx, message);

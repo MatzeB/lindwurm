@@ -330,7 +330,7 @@ fn unscheduled_cycles_report_the_operations_and_their_results() {
         assert_eq!(errors(true), errors(false));
         let error = check(&text).unwrap_err();
         assert_eq!(
-            error.0,
+            error.to_string(),
             format!("Function check failed:\n  after parsing: Block ^loop: Operation {expected}")
         );
     }
@@ -352,4 +352,20 @@ fn unscheduled_dependencies_can_be_deeper_than_the_call_stack() {
         );
     let module = llparse::mir_parse::parse_file(text).unwrap();
     assert!(module.verify().is_empty());
+}
+
+#[test]
+fn parsed_mir_reports_each_error_of_the_first_bad_function() {
+    let text = CYCLES.replace("g.add %a, %b", "g.add %a, %p");
+    let error = |input: &str| {
+        driver::compile("bad.mi", input, &Options::default())
+            .unwrap_err()
+            .to_string()
+    };
+    let line = "\n  after parsing: Block ^loop: Operation g.add: Operands and result need one type, got i32, ptr -> i32";
+    assert_eq!(error(&text), format!("Function check failed:{line}"));
+    let mut two = text.replace("g.add %i, %sum", "g.add %i, %q");
+    let second = two[two.find("func @cycles").unwrap()..].replace("@cycles", "@another");
+    two.push_str(&second);
+    assert_eq!(error(&two), format!("Function check failed:{line}{line}"));
 }

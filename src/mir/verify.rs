@@ -108,6 +108,25 @@ impl Module {
         unspillable: &[crate::x86::registers::Register],
         unavailable: impl Fn(&MIFunction) -> RegisterUnits,
     ) -> Vec<VerifyError> {
+        self.verify_functions(unspillable, unavailable, false)
+    }
+
+    /// The driver checks parsed MIR one function at a time, stopping after the
+    /// first function with errors (Python's cg_mir).
+    pub(crate) fn verify_parsed(
+        &self,
+        unspillable: &[crate::x86::registers::Register],
+        unavailable: impl Fn(&MIFunction) -> RegisterUnits,
+    ) -> Vec<VerifyError> {
+        self.verify_functions(unspillable, unavailable, true)
+    }
+
+    fn verify_functions(
+        &self,
+        unspillable: &[crate::x86::registers::Register],
+        unavailable: impl Fn(&MIFunction) -> RegisterUnits,
+        stop_on_error: bool,
+    ) -> Vec<VerifyError> {
         let mut errors = Vec::new();
         // What a call's callee says of it is in the module's data, which parsed MIR has in its
         // `data` blocks until the driver reads them.
@@ -127,6 +146,9 @@ impl Module {
             );
         }
         for (context, function) in self.contexts.iter().zip(&self.functions) {
+            if stop_on_error && !errors.is_empty() {
+                break;
+            }
             errors.extend(function.verify_with(
                 context,
                 data,
@@ -217,13 +239,7 @@ impl MIFunction {
         }
         for &b in self.blocks(c) {
             let block = c.block(b);
-            let ctx = LazyStr::new(|| {
-                format!(
-                    "func @{}, block ^{}",
-                    self.name.escaped(),
-                    block.label.escaped()
-                )
-            });
+            let ctx = LazyStr::new(|| format!("Block ^{}", block.label.to_text()));
             if !block.properties.pseudo_probes.0.is_empty() && Some(b) == self.exit(c) {
                 report(
                     &mut errors,
@@ -256,7 +272,8 @@ impl MIFunction {
             // The register of each argument, as of a result (Python's `_check_result_constraint`
             // of `check_block`).
             for &argument in block.arguments() {
-                let location = || ctx.to_string();
+                let location =
+                    || format!("{}: Block argument {}", &*ctx, c.value(argument).number());
                 super::verify_machine::MachineCheck {
                     context: c,
                     function: self,
@@ -298,6 +315,13 @@ impl MIFunction {
             for &e in block.outgoing() {
                 let edge = c.edge(e);
                 for (&operand, &arg) in edge.operands().iter().zip(c.block(edge.dest).arguments()) {
+                    let ctx = LazyStr::new(|| {
+                        format!(
+                            "{}: BlockEdge operand {}",
+                            &*ctx,
+                            c.operand(operand).number()
+                        )
+                    });
                     let machine = |ty: &Type| matches!(ty, Type::Register(_) | Type::Class(_));
                     let operand_machine = c
                         .operand(operand)
@@ -341,7 +365,7 @@ impl MIFunction {
             }
             for &o in block.operations() {
                 let op = c.operation(o);
-                let ctx = LazyStr::new(|| format!("{}, g.{}", &*ctx, c.op_name(op.name).name));
+                let ctx = LazyStr::new(|| format!("{}: Operation {}", &*ctx, c.operation_name(o)));
                 if let Some(probe) = super::pseudo_probe::call_probe(c, o)
                     && probe.kind == super::pseudo_probe::ProbeKind::Block
                 {
@@ -622,7 +646,7 @@ fn check_cycles(c: &Context, function: &MIFunction, errors: &mut Vec<VerifyError
                             &format!(
                                 "Block ^{}: Operation {}",
                                 c.block(first).label.to_text(),
-                                cycle_operation_name(c, owner)
+                                c.operation_name(owner)
                             ),
                             format!(
                                 "Dependency cycle: {} reads {}",
@@ -651,7 +675,7 @@ fn describe_definition(
     id: OperationId,
     names: &std::cell::OnceCell<crate::hash::HashMap<ValueId, String>>,
 ) -> String {
-    let name = cycle_operation_name(c, id);
+    let name = c.operation_name(id).to_string();
     let results = c.operation(id).results();
     if results.is_empty() {
         return name;
@@ -664,15 +688,6 @@ fn describe_definition(
         })
         .collect::<Vec<_>>();
     format!("{name} ({})", values.join(", "))
-}
-
-fn cycle_operation_name(c: &Context, operation: OperationId) -> String {
-    let name = c.operation_name(operation);
-    match name.namespace.as_deref() {
-        Some(generic::NAMESPACE) => format!("g.{}", name.name),
-        Some(x86_ops::NAMESPACE) => format!("x.{}", name.name),
-        _ => name.name.to_string(),
-    }
 }
 
 /// What an opcode that declares no state is held to.
@@ -1102,11 +1117,7 @@ impl MIFunction {
             if live.is_empty() && !defined.contains_key(&block) {
                 continue;
             }
-            let ctx = format!(
-                "func @{}, block ^{}",
-                self.name.escaped(),
-                c.block(block).label.escaped()
-            );
+            let ctx = format!("Block ^{}", c.block(block).label.to_text());
             for &operation in c.block(block).operations().iter().rev() {
                 let results = c.operation(operation).results();
                 let clobbers =
@@ -1134,7 +1145,7 @@ impl MIFunction {
                     for value in overwritten {
                         report(
                             errors,
-                            &format!("{ctx}, x.{}", c.op_name(c.operation(operation).name).name),
+                            &format!("{ctx}: Operation {}", c.operation_name(operation)),
                             format!(
                                 "Overwrites {}, which cannot be copied and is still read",
                                 names.get(&value).map_or("?", String::as_str)

@@ -74,21 +74,35 @@ const DEFAULT_DATA_LAYOUT: &str =
 
 /// Why a run failed.
 #[derive(Debug)]
-pub struct DriverError(pub String);
+pub enum DriverError {
+    Message(String),
+    /// Python's check_mir prints all errors of the first invalid input function.
+    FunctionCheck(Vec<crate::ir::VerifyError>),
+}
+use DriverError::Message;
 impl std::fmt::Display for DriverError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        match self {
+            Message(text) => f.write_str(text),
+            Self::FunctionCheck(errors) => {
+                f.write_str("Function check failed:")?;
+                for error in errors {
+                    write!(f, "\n  after parsing: {error}")?;
+                }
+                Ok(())
+            }
+        }
     }
 }
 impl std::error::Error for DriverError {}
 type Result<T> = std::result::Result<T, DriverError>;
 fn fail<T>(message: impl Into<String>) -> Result<T> {
-    Err(DriverError(message.into()))
+    Err(Message(message.into()))
 }
 /// Run `work`, reporting an error [raised](crate::raise) in it as its error: Python's drivers
 /// catch `InvalidKeywordError` around `main`, and fail with any other exception.
 fn catching_raised<T>(work: impl FnOnce() -> Result<T>) -> Result<T> {
-    crate::raise::catch(work).unwrap_or_else(|error| Err(DriverError(error.to_string())))
+    crate::raise::catch(work).unwrap_or_else(|error| Err(Message(error.to_string())))
 }
 /// Any error of the stages, by its message.
 trait Context<T> {
@@ -96,12 +110,12 @@ trait Context<T> {
 }
 impl<T, E: std::fmt::Debug> Context<T> for std::result::Result<T, E> {
     fn ctx(self) -> Result<T> {
-        self.map_err(|error| DriverError(format!("{error:?}")))
+        self.map_err(|error| Message(format!("{error:?}")))
     }
 }
 /// A parse error of LLVM IR as Python's `cg_test.py` reports its first: `line L: MSG`.
 fn parse_error(error: llvm_parse::ParseError) -> DriverError {
-    DriverError(error.to_string())
+    Message(error.to_string())
 }
 
 /// Which stages run, as the options of `cg_test.py` choose them.
@@ -453,7 +467,7 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                 let text = value(&mut iter)?;
                 let policy = crate::isel::memory_disambiguate::DisambiguationPolicy::named(&text)
                     .ok_or_else(|| {
-                    DriverError(format!(
+                    Message(format!(
                         "{name}: '{text}' is not one of all, same-base, objects, none"
                     ))
                 })?;
@@ -463,7 +477,7 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                 let text = value(&mut iter)?;
                 let limit = text
                     .parse()
-                    .map_err(|_| DriverError(format!("{name}: '{text}' is not a number")))?;
+                    .map_err(|_| Message(format!("{name}: '{text}' is not a number")))?;
                 if name == "--tail-duplication" {
                     selection.policy.tail_duplication = Some(limit);
                 } else {
@@ -543,7 +557,7 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                 let text = value(&mut iter)?;
                 let frequency = text
                     .parse()
-                    .map_err(|_| DriverError(format!("{name}: '{text}' is not a number")))?;
+                    .map_err(|_| Message(format!("{name}: '{text}' is not a number")))?;
                 selection.policy.early_tail_duplication_frame_frequency = Some(frequency);
             }
             "-nozero-initialized-in-bss" => selection.sections.nozero_bss = true,
@@ -555,7 +569,7 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
             "-align-loops" => {
                 let text = value(&mut iter)?;
                 let alignment: i64 = text.parse().map_err(|_| {
-                    DriverError(format!(
+                    Message(format!(
                         "argument -align-loops: invalid int value: '{text}'"
                     ))
                 })?;
@@ -593,7 +607,7 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
             "--layout-ties" => {
                 let text = value(&mut iter)?;
                 let ties = crate::x86::block_layout::LayoutTies::named(&text).ok_or_else(|| {
-                    DriverError(format!(
+                    Message(format!(
                         "{name}: '{text}' is not one of not-taken, taken, taken-diamonds, ladders"
                     ))
                 })?;
@@ -603,7 +617,7 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                 let text = value(&mut iter)?;
                 let number = text
                     .parse()
-                    .map_err(|_| DriverError(format!("{name}: '{text}' is not a number")))?;
+                    .map_err(|_| Message(format!("{name}: '{text}' is not a number")))?;
                 if name == "--line-run-rounds" {
                     selection.policy.line_run_rounds = Some(number);
                 } else {
@@ -614,21 +628,21 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                 let text = value(&mut iter)?;
                 let count = text
                     .parse()
-                    .map_err(|_| DriverError(format!("{name}: '{text}' is not a number")))?;
+                    .map_err(|_| Message(format!("{name}: '{text}' is not a number")))?;
                 selection.policy.common_tails = Some(count);
             }
             "--common-tail-frequency" => {
                 let text = value(&mut iter)?;
                 let frequency = text
                     .parse()
-                    .map_err(|_| DriverError(format!("{name}: '{text}' is not a number")))?;
+                    .map_err(|_| Message(format!("{name}: '{text}' is not a number")))?;
                 selection.policy.common_tail_frequency = Some(frequency);
             }
             "--early-tail-duplication" => {
                 let text = value(&mut iter)?;
                 let limit = text
                     .parse()
-                    .map_err(|_| DriverError(format!("{name}: '{text}' is not a number")))?;
+                    .map_err(|_| Message(format!("{name}: '{text}' is not a number")))?;
                 selection.policy.early_tail_duplication = Some(limit);
             }
             _ => rest.push(argument.clone()),
@@ -806,7 +820,7 @@ fn compile_llvm_marked(
             timing::time(STAGES[1], || {
                 crate::x86::stack_protector::x86_protect_stack(&mut llvm, function)
             })
-            .map_err(DriverError)?;
+            .map_err(Message)?;
         }
         llvm_transform::verify_module_between_passes(&llvm).ctx()?;
     }
@@ -858,7 +872,7 @@ fn compile_llvm_marked(
         receivers.insert(
             function,
             llvm_transform::returns_twice::lower_builtin_sjlj(&mut llvm, function)
-                .map_err(DriverError)?,
+                .map_err(Message)?,
         );
     }
     let mut module = mir::Module::new(mir::MIRTarget {
@@ -965,7 +979,7 @@ impl Transfer {
             result
         };
         module.data = Some(llvm);
-        transferred.map_err(|error| DriverError(error.to_string()))?;
+        transferred.map_err(|error| Message(error.to_string()))?;
         debug_assert_eq!(module.functions.len(), index + 1);
         if let Some(debug) = self.detached.remove(&function) {
             module.functions[index].debug = debug;
@@ -1017,10 +1031,10 @@ fn check_function(
     function: crate::llvm_ir::FunctionId,
     naked: bool,
 ) -> Result<()> {
-    crate::x86::policy::check_attributes(llvm, function).map_err(DriverError)?;
-    crate::x86::policy::check_llvm_parameters(llvm, function).map_err(DriverError)?;
+    crate::x86::policy::check_attributes(llvm, function).map_err(Message)?;
+    crate::x86::policy::check_llvm_parameters(llvm, function).map_err(Message)?;
     if naked {
-        crate::x86::naked::check_naked_body(llvm, function).map_err(DriverError)?;
+        crate::x86::naked::check_naked_body(llvm, function).map_err(Message)?;
     }
     Ok(())
 }
@@ -1173,7 +1187,7 @@ fn write_functions(
                     .any(|&o| mir::GenericOp::from_id(context.operation(o).name).is_some())
             });
             if generic {
-                crate::x86::abi::plan_x86_abi(module, index).map_err(DriverError)?;
+                crate::x86::abi::plan_x86_abi(module, index).map_err(Message)?;
             }
         }
         // Decided once, as Python's `function.policy`; an attribute it cannot take fails the
@@ -1215,7 +1229,7 @@ fn write_functions(
         if emitting {
             if let Err(error) = crate::x86::emit::emit_function(module, index, &mut writer) {
                 if !keep_going {
-                    return Err(DriverError(error));
+                    return Err(Message(error));
                 }
                 eprintln!(
                     "unsupported @{}: {error}",
@@ -1252,7 +1266,7 @@ fn write_functions(
             && selection.stop_before.is_none()
             && selection.stop_after.is_none());
     if emitting && finish {
-        crate::x86::emit::finish_module(module, &mut writer).map_err(DriverError)?;
+        crate::x86::emit::finish_module(module, &mut writer).map_err(Message)?;
         if selection.dwarf_dump {
             let dumped = with_dwarf_dump(&writer.out, &writer.marks)?;
             if asm_body {
@@ -1276,7 +1290,7 @@ fn analysis_notes(
     if analyses.is_empty() {
         return Ok(result);
     }
-    let policy = crate::x86::policy::X86Policy::of_function(function).map_err(DriverError)?;
+    let policy = crate::x86::policy::X86Policy::of_function(function).map_err(Message)?;
     for name in analyses {
         let notes = one_analysis(name, &module.contexts[index], function, &policy)?;
         result.push((name.rsplit('.').next().unwrap_or(name).to_string(), notes));
@@ -1324,11 +1338,9 @@ fn one_analysis(
             crate::x86::emit::lsda::exception_table_notes(context, function)
         }
         "regalloc.liveness" => liveness_notes(context, function),
-        "regalloc.pressure" => {
-            x86_pressure_notes(context, function, policy).map_err(DriverError)?
-        }
+        "regalloc.pressure" => x86_pressure_notes(context, function, policy).map_err(Message)?,
         "regalloc.loops" => loops_notes(context, function),
-        "regalloc.flow" => x86_flow_notes(context, function).map_err(DriverError)?,
+        "regalloc.flow" => x86_flow_notes(context, function).map_err(Message)?,
         "regalloc.state" => state_notes(context, function),
         "cfg.frequency" => frequency_notes(context, function),
         "cfg.dominators" => dominator_notes(context, function),
@@ -1557,7 +1569,7 @@ fn maybe_reparse(
     let (mut printer, mut text) = crate::mir_print::FilePrinter::new(module, Vec::new());
     text.push_bytes(&printer.function(module, index));
     let mut parsed = crate::mir_parse::parse_file(&text).map_err(|error| {
-        DriverError(format!(
+        Message(format!(
             "MIR after {} does not read back: {error:?}",
             STAGES[stage]
         ))
@@ -1595,7 +1607,7 @@ fn maybe_reparse(
                     .any(|&o| mir::GenericOp::from_id(context.operation(o).name).is_some())
             });
         if generic {
-            crate::x86::abi::plan_x86_abi(module, index).map_err(DriverError)?;
+            crate::x86::abi::plan_x86_abi(module, index).map_err(Message)?;
         }
     }
     Ok(())
@@ -1610,8 +1622,7 @@ fn run_stage(
 ) -> Result<()> {
     match STAGES[stage] {
         "x86.isel.call_rewrites.x86_rewrite_libcalls" => {
-            crate::x86::call_rewrites::x86_rewrite_libcalls(module, function)
-                .map_err(DriverError)?;
+            crate::x86::call_rewrites::x86_rewrite_libcalls(module, function).map_err(Message)?;
         }
         "isel.vector_constants.expand_vector_constants" => {
             crate::isel::vector_constants::expand_vector_constants(module, function);
@@ -1626,14 +1637,14 @@ fn run_stage(
             crate::isel::unread_loads::remove_unread_loads(context, &functions[function]);
         }
         "x86.isel.abi_phases.plan_x86_abi" => {
-            crate::x86::abi::plan_x86_abi(module, function).map_err(DriverError)?;
+            crate::x86::abi::plan_x86_abi(module, function).map_err(Message)?;
         }
         "x86.isel.x86_select_instructions" => {
             crate::x86::select::select_x86_instructions(module, function, overrides)
-                .map_err(DriverError)?;
+                .map_err(Message)?;
         }
         "x86.isel.abi_phases.materialize_x86_abi" => {
-            crate::x86::abi::materialize_x86_abi(module, function).map_err(DriverError)?;
+            crate::x86::abi::materialize_x86_abi(module, function).map_err(Message)?;
         }
         "isel.legalize.legalize_scalar_types" | "isel.legalize.legalize_scalar_operations" => {
             let operations = STAGES[stage] == "isel.legalize.legalize_scalar_operations";
@@ -1654,7 +1665,7 @@ fn run_stage(
             )
             .with_layout(layout);
             if operations {
-                crate::isel::legalize::legalize_scalar_operations(&mut cx).map_err(DriverError)?;
+                crate::isel::legalize::legalize_scalar_operations(&mut cx).map_err(Message)?;
             } else {
                 crate::isel::legalize::legalize_scalar_types(&mut cx);
             }
@@ -1662,8 +1673,8 @@ fn run_stage(
             append_pool_entries(&mut functions[function], entries);
         }
         "isel.guarded_loads.sink_guarded_loads" => {
-            let policy = crate::x86::policy::X86Policy::for_function(module, function)
-                .map_err(DriverError)?;
+            let policy =
+                crate::x86::policy::X86Policy::for_function(module, function).map_err(Message)?;
             let mir::Module {
                 contexts,
                 functions,
@@ -1699,16 +1710,15 @@ fn run_stage(
             .with_layout(layout);
             cx.initializers = Some(initializers.clone());
             crate::isel::generic_simplify::simplify_legalized_mir(&mut cx, true)
-                .map_err(DriverError)?;
+                .map_err(Message)?;
             let entries = std::mem::take(&mut cx.new_pool_entries);
             append_pool_entries(&mut functions[function], entries);
         }
         "x86.isel.lower_switch.lower_x86_switches" => {
-            crate::x86::branch_conditions::lower_x86_switches(module, function)
-                .map_err(DriverError)?;
+            crate::x86::branch_conditions::lower_x86_switches(module, function).map_err(Message)?;
         }
         "x86.isel.lower_generic.lower_x86_mir" => {
-            crate::x86::lower_generic::lower_x86_mir(module, function).map_err(DriverError)?;
+            crate::x86::lower_generic::lower_x86_mir(module, function).map_err(Message)?;
         }
         "isel.wide_integers.lower_wide_integers" => {
             let mir::Module {
@@ -1724,15 +1734,14 @@ fn run_stage(
                 crate::isel::rewrite::RewriteContext::new(context, &functions[function], data, ())
                     .with_layout(layout);
             crate::isel::wide_integers::lower_wide_integers(&mut cx, true, true)
-                .map_err(DriverError)?;
+                .map_err(Message)?;
         }
         "x86.isel.lower_selects.lower_x86_selects" => {
-            crate::x86::branch_conditions::lower_x86_selects(module, function)
-                .map_err(DriverError)?;
+            crate::x86::branch_conditions::lower_x86_selects(module, function).map_err(Message)?;
         }
         "x86.isel.branch_conditions.split_x86_conditions" => {
             crate::x86::branch_conditions::split_x86_conditions(module, function)
-                .map_err(DriverError)?;
+                .map_err(Message)?;
         }
         "isel.cse.cse_constants" => {
             let mir::Module {
@@ -1745,7 +1754,7 @@ fn run_stage(
         }
         "x86.isel.boundary_values.legalize_boundary_values" => {
             crate::x86::boundary_values::legalize_boundary_values(module, function)
-                .map_err(DriverError)?;
+                .map_err(Message)?;
         }
         "isel.aggregates.split_aggregates" => {
             let mir::Module {
@@ -1760,15 +1769,15 @@ fn run_stage(
             let mut cx =
                 crate::isel::rewrite::RewriteContext::new(context, &functions[function], data, ())
                     .with_layout(layout);
-            crate::isel::aggregates::split_aggregates(&mut cx, true).map_err(DriverError)?;
+            crate::isel::aggregates::split_aggregates(&mut cx, true).map_err(Message)?;
         }
         "x86.isel.call_rewrites.x86_rewrite_memory_calls" => {
             crate::x86::call_rewrites::x86_rewrite_memory_calls(module, function)
-                .map_err(DriverError)?;
+                .map_err(Message)?;
         }
         "isel.tail_returns.duplicate_returns_for_tail_calls" => {
             let policy = crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                .map_err(DriverError)?;
+                .map_err(Message)?;
             let mir::Module {
                 contexts,
                 functions,
@@ -1798,7 +1807,7 @@ fn run_stage(
             } = module;
             let context = &mut contexts[function];
             let mut policy = crate::x86::policy::X86Policy::of_function(&functions[function])
-                .map_err(DriverError)?;
+                .map_err(Message)?;
             overrides.apply(&mut policy);
             crate::x86::passes::duplicate_return_blocks(
                 context,
@@ -1844,7 +1853,7 @@ fn run_stage(
             } = module;
             let context = &mut contexts[function];
             let mut policy = crate::x86::policy::X86Policy::of_function(&functions[function])
-                .map_err(DriverError)?;
+                .map_err(Message)?;
             overrides.apply(&mut policy);
             crate::x86::cmov_conversion::x86_convert_cmovs(
                 context,
@@ -1855,7 +1864,7 @@ fn run_stage(
         "x86.passes.x86_schedule" => {
             let mut policy =
                 crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                    .map_err(DriverError)?;
+                    .map_err(Message)?;
             overrides.apply(&mut policy);
             let mir::Module {
                 contexts,
@@ -1870,7 +1879,7 @@ fn run_stage(
                 overrides.pressure_scheduler.unwrap_or(true),
                 overrides.carried_readers_unreached.unwrap_or(true),
             )
-            .map_err(DriverError)?;
+            .map_err(Message)?;
         }
         "ir_transform.reassociate.reassociate_scheduled" => {
             let mir::Module {
@@ -1880,7 +1889,7 @@ fn run_stage(
             } = module;
             let context = &mut contexts[function];
             let policy = crate::x86::policy::X86Policy::of_function(&functions[function])
-                .map_err(DriverError)?;
+                .map_err(Message)?;
             crate::x86::reassociation::reassociate_scheduled(
                 context,
                 &functions[function],
@@ -1901,7 +1910,7 @@ fn run_stage(
         "x86.regalloc.x86_allocate_registers" => {
             let mut policy =
                 crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                    .map_err(DriverError)?;
+                    .map_err(Message)?;
             overrides.apply(&mut policy);
             let mir::Module {
                 contexts,
@@ -1916,7 +1925,7 @@ fn run_stage(
                 overrides.carry_loop_invariants.unwrap_or(true),
                 &policy.regalloc_experiments,
             )
-            .map_err(DriverError)?;
+            .map_err(Message)?;
         }
         "x86.stack_ssa.x86_reconstruct_stack_contents" => {
             let mir::Module {
@@ -1929,11 +1938,11 @@ fn run_stage(
                 context,
                 &mut functions[function],
             )
-            .map_err(DriverError)?;
+            .map_err(Message)?;
         }
         "scheduler.edge_moves.hoist_edge_moves" => {
             let policy = crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                .map_err(DriverError)?;
+                .map_err(Message)?;
             let fusion = crate::x86::schedule::MacroFusion {
                 features: policy.features.clone(),
             };
@@ -1951,12 +1960,12 @@ fn run_stage(
             } = module;
             let context = &mut contexts[function];
             crate::x86::edge_moves::hoist_edge_moves(context, &functions[function], adjacency)
-                .map_err(DriverError)?;
+                .map_err(Message)?;
         }
         "x86.frame.x86_layout_frame" => {
             let mut policy =
                 crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                    .map_err(DriverError)?;
+                    .map_err(Message)?;
             overrides.apply(&mut policy);
             let mir::Module {
                 contexts,
@@ -1970,12 +1979,12 @@ fn run_stage(
                 &policy,
                 overrides.stack_coloring.unwrap_or(true),
             )
-            .map_err(DriverError)?;
+            .map_err(Message)?;
         }
         "x86.prologue_epilogue.x86_prologue_epilogue" => {
             let mut policy =
                 crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                    .map_err(DriverError)?;
+                    .map_err(Message)?;
             overrides.apply(&mut policy);
             let mir::Module {
                 contexts,
@@ -1988,12 +1997,12 @@ fn run_stage(
                 &mut functions[function],
                 &policy,
             )
-            .map_err(DriverError)?;
+            .map_err(Message)?;
         }
         "x86.passes.x86_duplicate_indirect_branches" => {
             let mut policy =
                 crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                    .map_err(DriverError)?;
+                    .map_err(Message)?;
             overrides.apply(&mut policy);
             let mir::Module {
                 contexts,
@@ -2006,12 +2015,12 @@ fn run_stage(
                 &mut functions[function],
                 policy.indirect_tail_duplication,
             )
-            .map_err(DriverError)?;
+            .map_err(Message)?;
         }
         "x86.late_combine.x86_late_combine" => {
             let mut policy =
                 crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                    .map_err(DriverError)?;
+                    .map_err(Message)?;
             overrides.apply(&mut policy);
             let mir::Module {
                 contexts,
@@ -2026,12 +2035,12 @@ fn run_stage(
                 data.as_ref(),
                 &policy,
             )
-            .map_err(DriverError)?;
+            .map_err(Message)?;
         }
         "x86.passes.x86_duplicate_return_blocks@2" => {
             let mut policy =
                 crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                    .map_err(DriverError)?;
+                    .map_err(Message)?;
             overrides.apply(&mut policy);
             let mir::Module {
                 contexts,
@@ -2044,7 +2053,7 @@ fn run_stage(
                 &mut functions[function],
                 policy.tail_duplication,
             )
-            .map_err(DriverError)?;
+            .map_err(Message)?;
         }
         "x86.vzeroupper.x86_insert_vzeroupper" => {
             let mir::Module {
@@ -2054,12 +2063,12 @@ fn run_stage(
             } = module;
             let context = &mut contexts[function];
             crate::x86::vzeroupper::x86_insert_vzeroupper(context, &mut functions[function])
-                .map_err(DriverError)?;
+                .map_err(Message)?;
         }
         "x86.passes.x86_merge_identical_blocks" => {
             let mut policy =
                 crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                    .map_err(DriverError)?;
+                    .map_err(Message)?;
             overrides.apply(&mut policy);
             let mir::Module {
                 contexts,
@@ -2073,13 +2082,13 @@ fn run_stage(
                     policy.common_tails,
                     policy.common_tail_frequency,
                 )
-                .map_err(DriverError)?;
+                .map_err(Message)?;
             }
         }
         "scheduler.block_layout.layout_blocks" => {
             let mut policy =
                 crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                    .map_err(DriverError)?;
+                    .map_err(Message)?;
             overrides.apply(&mut policy);
             let mir::Module {
                 contexts,
@@ -2088,12 +2097,12 @@ fn run_stage(
             } = module;
             let context = &mut contexts[function];
             crate::x86::block_layout::layout_blocks(context, &mut functions[function], &policy)
-                .map_err(DriverError)?;
+                .map_err(Message)?;
         }
         "x86.passes.x86_duplicate_branch_tails" => {
             let mut policy =
                 crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                    .map_err(DriverError)?;
+                    .map_err(Message)?;
             overrides.apply(&mut policy);
             let mir::Module {
                 contexts,
@@ -2107,12 +2116,12 @@ fn run_stage(
                 policy.branch_tail_duplication,
                 policy.branch_tail_share,
             )
-            .map_err(DriverError)?;
+            .map_err(Message)?;
         }
         "x86.passes.x86_duplicate_jump_targets" => {
             let mut policy =
                 crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                    .map_err(DriverError)?;
+                    .map_err(Message)?;
             overrides.apply(&mut policy);
             let mir::Module {
                 contexts,
@@ -2125,12 +2134,12 @@ fn run_stage(
                 &mut functions[function],
                 policy.tail_duplication,
             )
-            .map_err(DriverError)?;
+            .map_err(Message)?;
         }
         "x86.loop_order.x86_order_loop_bodies" => {
             let mut policy =
                 crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                    .map_err(DriverError)?;
+                    .map_err(Message)?;
             overrides.apply(&mut policy);
             let mir::Module {
                 contexts,
@@ -2154,12 +2163,12 @@ fn run_stage(
                 context,
                 &mut functions[function],
             )
-            .map_err(DriverError)?;
+            .map_err(Message)?;
         }
         "x86.zero_call_used_regs.x86_zero_call_used_registers" => {
             let mut policy =
                 crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                    .map_err(DriverError)?;
+                    .map_err(Message)?;
             overrides.apply(&mut policy);
             let mir::Module {
                 contexts,
@@ -2171,12 +2180,12 @@ fn run_stage(
                 &functions[function],
                 &policy,
             )
-            .map_err(DriverError)?;
+            .map_err(Message)?;
         }
         "x86.evex.x86_use_evex_forms" => {
             let mut policy =
                 crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                    .map_err(DriverError)?;
+                    .map_err(Message)?;
             overrides.apply(&mut policy);
             let mir::Module {
                 contexts,
@@ -2196,19 +2205,19 @@ fn run_stage(
                 &mut contexts[function],
                 &mut functions[function],
             )
-            .map_err(DriverError)?;
+            .map_err(Message)?;
         }
         "x86.entry_alignment.x86_align_hot_entry" => {
             let mut policy =
                 crate::x86::policy::X86Policy::of_function(&module.functions[function])
-                    .map_err(DriverError)?;
+                    .map_err(Message)?;
             overrides.apply(&mut policy);
             crate::x86::entry_alignment::x86_align_hot_entry(
                 module,
                 function,
                 policy.function_alignment as u64,
             )
-            .map_err(DriverError)?;
+            .map_err(Message)?;
         }
         // The assembly is written by `write_functions` after the passes.
         "x86.emit.x86_emit_function" => {}
@@ -2222,8 +2231,7 @@ fn run_stage(
             crate::x86::passes::split_critical_edges(context, &functions[function]);
         }
         "x86.isel.vector_legalize.legalize_x86_vectors" => {
-            crate::x86::vector_legalize::legalize_x86_vectors(module, function)
-                .map_err(DriverError)?;
+            crate::x86::vector_legalize::legalize_x86_vectors(module, function).map_err(Message)?;
         }
         other => return fail(format!("{other} is not a MIR pass")),
     }
@@ -2265,7 +2273,7 @@ fn run_mir_marked(text: InputText<'_>, options: &Options) -> Result<(ByteString,
     }
     let mut module = crate::mir_parse::parse_file((*text).as_ref()).ctx()?;
     drop(text);
-    let errors = module.verify_with(
+    let errors = module.verify_parsed(
         &crate::x86::regalloc::prelude::UNSPILLABLE_REGISTERS,
         |function| {
             crate::x86::policy::X86Policy::from_attributes(function.attributes.as_deref())
@@ -2274,18 +2282,8 @@ fn run_mir_marked(text: InputText<'_>, options: &Options) -> Result<(ByteString,
                 })
         },
     );
-    if let Some(error) = errors.first() {
-        if error.message.starts_with("Dependency cycle:") {
-            let mut message = String::from("Function check failed:");
-            for error in errors {
-                message.push_str(&format!(
-                    "\n  after parsing: {}: {}",
-                    error.context, error.message
-                ));
-            }
-            return fail(message);
-        }
-        return fail(format!("verification failed: {}", error.message));
+    if !errors.is_empty() {
+        return Err(DriverError::FunctionCheck(errors));
     }
     let mut numbers: Vec<usize> = (0..module.functions.len()).collect();
     if !options.functions.is_empty() {
@@ -2331,7 +2329,7 @@ fn run_mir_marked(text: InputText<'_>, options: &Options) -> Result<(ByteString,
             for node in debug.nodes_mut() {
                 let number = node.number.unwrap_or_default();
                 node.id = Some(data.numbered_metadata(number).ok_or_else(|| {
-                    DriverError(format!("metadata !{number} is not in the module's data"))
+                    Message(format!("metadata !{number} is not in the module's data"))
                 })?);
             }
         }
@@ -2343,7 +2341,7 @@ fn run_mir_marked(text: InputText<'_>, options: &Options) -> Result<(ByteString,
             .blocks(&module.contexts[index])
             .is_empty()
         {
-            crate::x86::policy::check_mir_parameters(&module, index).map_err(DriverError)?;
+            crate::x86::policy::check_mir_parameters(&module, index).map_err(Message)?;
         }
     }
     // The first data block holds what all functions need, the later ones as they are before
@@ -2412,9 +2410,8 @@ fn compile_marked_here(
         && let Some(file) = &options.selection.codegen.stack_usage_file
     {
         let rows = STACK_USAGE.with(|usage| std::mem::take(&mut usage.borrow_mut().1));
-        std::fs::write(file, &rows).map_err(|error| {
-            DriverError(format!("error: cannot write stack usage file: {error}"))
-        })?;
+        std::fs::write(file, &rows)
+            .map_err(|error| Message(format!("error: cannot write stack usage file: {error}")))?;
     }
     result
 }
@@ -2455,9 +2452,7 @@ fn with_dwarf_dump(output: &[u8], marks: &OutputMarks) -> Result<ByteString> {
             .arg(&target)
             .arg(&source)
             .output()
-            .map_err(|error| {
-                DriverError(format!("--dwarf-dump: cannot run {assembler}: {error}"))
-            })?;
+            .map_err(|error| Message(format!("--dwarf-dump: cannot run {assembler}: {error}")))?;
         if !result.status.success() {
             return fail(format!(
                 "--dwarf-dump: as failed:\n{}",
@@ -2595,7 +2590,7 @@ fn target_triple(llvm: &crate::llvm_ir::Module, default: &str) -> Result<String>
         None => Ok(default.to_string()),
         Some(triple) => std::str::from_utf8(triple)
             .map(str::to_string)
-            .map_err(|_| DriverError("invalid target triple: expected UTF-8".into())),
+            .map_err(|_| Message("invalid target triple: expected UTF-8".into())),
     }
 }
 
@@ -2675,7 +2670,7 @@ fn simplify_test_here(text: &[u8]) -> Result<ByteString> {
         receivers.insert(
             function,
             llvm_transform::returns_twice::lower_builtin_sjlj(&mut llvm, function)
-                .map_err(DriverError)?,
+                .map_err(Message)?,
         );
     }
     {
@@ -2694,7 +2689,7 @@ fn simplify_test_here(text: &[u8]) -> Result<ByteString> {
                     ..TransferOptions::default()
                 },
             )
-            .map_err(|error| DriverError(error.to_string()))?;
+            .map_err(|error| Message(error.to_string()))?;
             llvm2mir::record_profile_counts(
                 &llvm,
                 function,
@@ -2721,7 +2716,7 @@ fn simplify_test_here(text: &[u8]) -> Result<ByteString> {
             )
             .with_layout(layout.clone());
             let env = SimplifyEnv::new(&mir_function, cx.data.as_ref(), false);
-            simplify_generic_mir(&mut cx, env, None, &Filters::default()).map_err(DriverError)?;
+            simplify_generic_mir(&mut cx, env, None, &Filters::default()).map_err(Message)?;
         }
         mir::dead_code::remove_dead_code(&mut context, &mir_function);
         // Python prints with the generic printer, which has no register class for `ARBITRARY`.
@@ -2764,7 +2759,7 @@ fn simplify_transferred(module: &mut mir::Module, index: usize) -> Result<()> {
     )
     .with_layout(layout);
     cx.initializers = Some(initializers.clone());
-    crate::isel::generic_simplify::simplify_transferred(&mut cx).map_err(DriverError)?;
+    crate::isel::generic_simplify::simplify_transferred(&mut cx).map_err(Message)?;
     Ok(())
 }
 
