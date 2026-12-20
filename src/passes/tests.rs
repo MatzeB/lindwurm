@@ -12,6 +12,9 @@ type Manager<'a> = AnalysisManager<'a, Ir>;
 struct Size;
 impl Analysis<Ir> for Size {
     type Result = usize;
+    fn compare(_: &[i32], old: &usize, new: &usize) -> Option<String> {
+        (old != new).then(|| "changed".into())
+    }
     const NAME: &'static str = "size";
     const CFG: bool = true;
     fn build(self, ir: &[i32], _: &mut Manager<'_>) -> usize {
@@ -23,7 +26,13 @@ impl Analysis<Ir> for Size {
 struct Scaled(usize);
 impl Analysis<Ir> for Scaled {
     type Result = usize;
+    fn compare(_: &[i32], old: &usize, new: &usize) -> Option<String> {
+        (old != new).then(|| "changed".into())
+    }
     const NAME: &'static str = "scaled";
+    fn arguments(self) -> String {
+        format!("({},)", self.0)
+    }
     fn build(self, ir: &[i32], am: &mut Manager<'_>) -> usize {
         if self.0 == 0 {
             return 0;
@@ -39,6 +48,9 @@ impl Analysis<Ir> for Scaled {
 struct Other;
 impl Analysis<Ir> for Other {
     type Result = usize;
+    fn compare(_: &[i32], old: &usize, new: &usize) -> Option<String> {
+        (old != new).then(|| "changed".into())
+    }
     const NAME: &'static str = "other";
     fn build(self, ir: &[i32], am: &mut Manager<'_>) -> usize {
         *am.get_analysis(ir, Scaled(2))
@@ -49,6 +61,9 @@ impl Analysis<Ir> for Other {
 struct Cycle;
 impl Analysis<Ir> for Cycle {
     type Result = usize;
+    fn compare(_: &[i32], old: &usize, new: &usize) -> Option<String> {
+        (old != new).then(|| "changed".into())
+    }
     const NAME: &'static str = "cycle";
     fn build(self, ir: &[i32], am: &mut Manager<'_>) -> usize {
         *am.get_analysis(ir, Cycle)
@@ -57,17 +72,17 @@ impl Analysis<Ir> for Cycle {
 
 #[test]
 fn nested_queries() {
-    let mut run = PassRunContext::default();
+    let mut run = PassRunContext::<Ir>::default();
     let mut ir = vec![1];
-    let mut am = run.analyses::<Ir>();
+    let mut am = run.analyses();
     assert!(am.get_cached_analysis(Scaled(0)).is_none());
     assert_eq!(*am.get_analysis(&ir, Size), 1);
     assert_eq!(*am.get_analysis(&ir, Scaled(0)), 0);
     assert_eq!(*am.get_analysis(&ir, Other), 2);
     assert_eq!(*am.get_cached_analysis(Scaled(2)).unwrap(), 2);
     assert!(
-        PassRunContext::default()
-            .analyses::<Ir>()
+        PassRunContext::<Ir>::default()
+            .analyses()
             .get_cached_analysis(Size)
             .is_none()
     );
@@ -78,7 +93,7 @@ fn nested_queries() {
         Ok::<_, ()>(())
     })
     .unwrap();
-    assert_eq!(*run.analyses::<Ir>().get_cached_analysis(Other).unwrap(), 2);
+    assert_eq!(*run.analyses().get_cached_analysis(Other).unwrap(), 2);
     run.managed_pass(|am: &mut Manager<'_>| {
         ir.push(1);
         am.mark_analyses_preserved(Scaled(0));
@@ -86,7 +101,7 @@ fn nested_queries() {
         Ok::<_, ()>(())
     })
     .unwrap();
-    let mut am = run.analyses::<Ir>();
+    let mut am = run.analyses();
     assert!(am.get_cached_analysis(Other).is_none());
     assert!(am.get_cached_analysis(Scaled(2)).is_none());
     assert_eq!(*am.get_cached_analysis(Scaled(0)).unwrap(), 0);
@@ -95,8 +110,8 @@ fn nested_queries() {
 
 #[test]
 fn failure_and_invalidation() {
-    let mut run = PassRunContext::default();
-    let mut am = run.analyses::<Ir>();
+    let mut run = PassRunContext::<Ir>::default();
+    let mut am = run.analyses();
     let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         am.get_analysis(&[1], Cycle)
     }));
@@ -114,11 +129,11 @@ fn failure_and_invalidation() {
 
 #[test]
 fn unmarked_and_replaced() {
-    let mut run = PassRunContext::default();
-    run.analyses::<Ir>().get_analysis(&[1], Size);
+    let mut run = PassRunContext::<Ir>::default();
+    run.analyses().get_analysis(&[1], Size);
     run.run_pass(|| ());
-    assert!(run.analyses::<Ir>().get_cached_analysis(Size).is_none());
-    run.analyses::<Ir>().get_analysis(&[1], Size);
+    assert!(run.analyses().get_cached_analysis(Size).is_none());
+    run.analyses().get_analysis(&[1], Size);
     run.forget();
-    assert!(run.analyses::<Ir>().get_cached_analysis(Size).is_none());
+    assert!(run.analyses().get_cached_analysis(Size).is_none());
 }

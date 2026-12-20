@@ -916,7 +916,7 @@ fn compile_llvm_marked(
     let extra = roots;
     write_functions(
         &mut module,
-        4..last,
+        3..last,
         extra,
         &options.selection,
         false,
@@ -1433,6 +1433,8 @@ enum Verification {
     Allocation,
     /// After register allocation and once more before emission, for mistakes of the passes between.
     AllocationAndFinal,
+    /// Light at ordinary MIR boundaries, full at phase boundaries.
+    Boundaries,
     EachPass,
 }
 
@@ -1444,10 +1446,10 @@ impl Verification {
     fn choose(each: Option<&str>, verify: Option<&str>, debug: bool) -> Self {
         match (each, verify) {
             (Some(each), _) if !matches!(each, "" | "0") => Self::EachPass,
-            (_, Some("1")) => Self::EachPass,
+            (_, Some("1")) => Self::Boundaries,
             (_, Some("2")) => Self::AllocationAndFinal,
             (_, Some("0")) => Self::Never,
-            _ if debug => Self::EachPass,
+            _ if debug => Self::Boundaries,
             _ => Self::Allocation,
         }
     }
@@ -1476,7 +1478,7 @@ impl Verification {
             Self::Never => false,
             Self::Allocation => allocation,
             Self::AllocationAndFinal => allocation || next == Some("x86.emit.x86_emit_function"),
-            Self::EachPass => true,
+            Self::EachPass | Self::Boundaries => true,
         }
     }
 }
@@ -1489,11 +1491,31 @@ fn encodings_are_final(stage: usize) -> bool {
 
 /// Whether the LLVM module and the MIR are verified after each pass.
 pub(crate) fn verify_between_passes() -> bool {
-    Verification::current() == Verification::EachPass
+    matches!(
+        Verification::current(),
+        Verification::EachPass | Verification::Boundaries
+    )
 }
 
 /// `--verify-each`: verify between passes from now on.
 static VERIFY_EACH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The full_after and full_before flags of Python's MIR pipeline. The
+/// last IR-producing pass also covers sliced runs and printing.
+fn full_boundary(stage: &str, next: Option<&str>) -> bool {
+    matches!(
+        stage,
+        "isel.llvm2mir.llvm2mir"
+            | "x86.isel.x86_select_instructions"
+            | "x86.passes.x86_schedule"
+            | "x86.regalloc.x86_allocate_registers"
+            | "x86.prologue_epilogue.x86_prologue_epilogue"
+            | "x86.entry_alignment.x86_align_hot_entry"
+    ) || matches!(
+        next,
+        Some("x86.passes.x86_schedule" | "x86.emit.x86_emit_function")
+    ) || (next.is_none() && stage != "x86.emit.x86_emit_function")
+}
 
 fn run_stages(
     module: &mut mir::Module,
@@ -1506,47 +1528,72 @@ fn run_stages(
     // construction, or compiler-generated CFI.
     let naked = crate::x86::naked::is_naked(&module.functions[index]);
     let mut run = crate::passes::run::PassRunContext::default();
-    for stage in stages {
-        if naked
-            && !matches!(
-                STAGES[stage],
-                "isel.llvm2mir.llvm2mir" | "x86.emit.x86_emit_function"
-            )
-        {
-            continue;
+    let verification = Verification::current();
+    let mut pending = Vec::new();
+    let mut stages = stages
+        .filter(|&stage| {
+            !naked
+                || matches!(
+                    STAGES[stage],
+                    "isel.llvm2mir.llvm2mir" | "x86.emit.x86_emit_function"
+                )
+        })
+        .peekable();
+    while let Some(stage) = stages.next() {
+        let name = STAGES[stage];
+        // Transfer::next has already produced this function.
+        if name != "isel.llvm2mir.llvm2mir" {
+            timing::time(name, || {
+                run_stage(stage, module, index, overrides, &mut run)
+            })?;
         }
-        timing::time(STAGES[stage], || {
-            run.run_pass(|| run_stage(stage, module, index, overrides))
-        })?;
-        maybe_reparse(module, index, stage, reparse_after)?;
-        if !Verification::current().follows(STAGES[stage], STAGES.get(stage + 1).copied()) {
-            continue;
-        }
-        if let Some(error) = timing::time("(verify)", || {
-            let unavailable = module.functions[index]
-                .policy
-                .as_ref()
-                .map_or(RegisterUnits::EMPTY, |policy| {
+        let reparse = name != "x86.emit.x86_emit_function"
+            && reparse_after.is_some_and(|names| names.iter().any(|s| s == "all" || s == name));
+        if verification.follows(name, STAGES.get(stage + 1).copied()) {
+            let full = verification != Verification::Boundaries
+                || reparse
+                || full_boundary(name, stages.peek().map(|&i| STAGES[i]));
+            if verification == Verification::Boundaries {
+                pending.push(name);
+            }
+            let errors = timing::time("(verify)", || {
+                let f = &module.functions[index];
+                let c = &module.contexts[index];
+                if !full {
+                    return f.verify_light(c);
+                }
+                let unavailable = f.policy.as_ref().map_or(RegisterUnits::EMPTY, |policy| {
                     missing_register_units(&policy.features)
                 });
-            module.functions[index]
-                .verify_with(
-                    &module.contexts[index],
+                f.verify_full(
+                    c,
                     module.data.as_ref(),
                     &crate::x86::regalloc::prelude::UNSPILLABLE_REGISTERS,
                     &unavailable,
                     encodings_are_final(stage),
+                    true,
+                    &mut run.analyses(),
                 )
-                .into_iter()
-                .next()
-        })
-        .as_ref()
-        {
-            return fail(verifier_failure(
-                STAGES[stage],
-                &module.functions[index].name,
-                error,
-            ));
+            });
+            if let Some(error) = errors.first() {
+                let where_ = if full && !pending.is_empty() {
+                    pending.join(", ")
+                } else {
+                    name.to_owned()
+                };
+                return fail(verifier_failure(
+                    &where_,
+                    &module.functions[index].name,
+                    error,
+                ));
+            }
+            if full {
+                pending.clear();
+            }
+        }
+        if reparse {
+            run.forget();
+            maybe_reparse(module, index, stage)?;
         }
     }
     Ok(())
@@ -1555,20 +1602,7 @@ fn run_stages(
 /// Go on with the function as its MIR text reads back, where `--reparse-after` asks for it
 /// after `stage` (Python `_maybe_reparse`): the check that MIR holds what the remaining passes
 /// need. The function keeps the module's data, which all its functions share.
-fn maybe_reparse(
-    module: &mut mir::Module,
-    index: usize,
-    stage: usize,
-    reparse_after: Option<&[String]>,
-) -> Result<()> {
-    let Some(selected) = reparse_after else {
-        return Ok(());
-    };
-    if STAGES[stage] == "x86.emit.x86_emit_function"
-        || !selected.iter().any(|s| s == "all" || s == STAGES[stage])
-    {
-        return Ok(());
-    }
+fn maybe_reparse(module: &mut mir::Module, index: usize, stage: usize) -> Result<()> {
     let (mut printer, mut text) = crate::mir_print::FilePrinter::new(module, Vec::new());
     text.push_bytes(&printer.function(module, index));
     let mut parsed = crate::mir_parse::parse_file(&text).map_err(|error| {
@@ -1622,6 +1656,7 @@ fn run_stage(
     module: &mut mir::Module,
     function: usize,
     overrides: &crate::x86::policy::PolicyOverrides,
+    run: &mut crate::passes::run::PassRunContext,
 ) -> Result<()> {
     match STAGES[stage] {
         "x86.isel.call_rewrites.x86_rewrite_libcalls" => {
@@ -1875,14 +1910,17 @@ fn run_stage(
                 ..
             } = module;
             let context = &mut contexts[function];
-            crate::x86::schedule::x86_schedule(
-                context,
-                &mut functions[function],
-                &policy,
-                overrides.pressure_scheduler.unwrap_or(true),
-                overrides.carried_readers_unreached.unwrap_or(true),
-            )
-            .map_err(Message)?;
+            return run.managed_pass(|am| {
+                crate::x86::schedule::x86_schedule(
+                    context,
+                    &mut functions[function],
+                    &policy,
+                    overrides.pressure_scheduler.unwrap_or(true),
+                    overrides.carried_readers_unreached.unwrap_or(true),
+                    am,
+                )
+                .map_err(Message)
+            });
         }
         "ir_transform.reassociate.reassociate_scheduled" => {
             let mir::Module {
@@ -2238,6 +2276,8 @@ fn run_stage(
         }
         other => return fail(format!("{other} is not a MIR pass")),
     }
+    // No preservation claim from an unmanaged pass.
+    run.forget();
     Ok(())
 }
 
@@ -2789,13 +2829,42 @@ mod verification_tests {
     }
 
     #[test]
+    fn full_mir_boundaries() {
+        let stages = &super::STAGES[3..];
+        let full: Vec<_> = stages
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &name)| {
+                super::full_boundary(name, stages.get(i + 1).copied()).then_some(name)
+            })
+            .collect();
+        assert_eq!(
+            full,
+            [
+                "isel.llvm2mir.llvm2mir",
+                "x86.isel.x86_select_instructions",
+                "x86.cmov_conversion.x86_convert_cmovs",
+                "x86.passes.x86_schedule",
+                "x86.regalloc.x86_allocate_registers",
+                "x86.prologue_epilogue.x86_prologue_epilogue",
+                "x86.entry_alignment.x86_align_hot_entry"
+            ]
+        );
+        assert!(super::full_boundary("x86.combine.x86_combine", None));
+        assert!(super::full_boundary(
+            "x86.combine.x86_combine",
+            Some("x86.emit.x86_emit_function")
+        ));
+    }
+
+    #[test]
     fn release_builds_verify_the_register_allocation() {
         for (each, verify, debug, expected) in [
             (None, None, false, Allocation),
-            (None, None, true, EachPass),
+            (None, None, true, Boundaries),
             (None, Some("0"), false, Never),
             (None, Some("0"), true, Never),
-            (None, Some("1"), false, EachPass),
+            (None, Some("1"), false, Boundaries),
             (None, Some("2"), false, AllocationAndFinal),
             (None, Some("2"), true, AllocationAndFinal),
             (None, Some(""), false, Allocation),

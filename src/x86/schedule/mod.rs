@@ -18,7 +18,7 @@ use crate::x86::placement::can_invert_ccode_uses;
 use crate::x86::policy::X86Policy;
 use crate::x86::registers::{R_EFLAGS, R_RBP, R_RSP};
 pub use adjacency::MacroFusion;
-use normal::{Registers, check_unspillable_register_lifetimes, schedule_function};
+use normal::{Registers, check_unspillable_register_lifetimes, schedule_function_with_analyses};
 use pressure::x86_pressure_banks;
 use pressure_schedule::{DEFAULT_OPTIONS, schedule_adjacent, schedule_pressure};
 
@@ -69,6 +69,7 @@ pub fn x86_schedule(
     policy: &X86Policy,
     pressure: bool,
     carried_readers_unreached: bool,
+    am: &mut crate::mir::analyses::Manager<'_>,
 ) -> Result<(), String> {
     // The stack and frame pointers are not allocated: their values must not overlap, as those of
     // EFLAGS.
@@ -90,7 +91,7 @@ pub fn x86_schedule(
     };
     let banks = x86_pressure_banks(context, function, policy);
 
-    schedule_function(
+    schedule_function_with_analyses(
         context,
         function,
         &unspillable,
@@ -101,6 +102,7 @@ pub fn x86_schedule(
         } else {
             &[]
         },
+        am,
     )?;
     function
         .properties
@@ -128,5 +130,6 @@ pub fn x86_schedule(
     if pressure {
         check_unspillable_register_lifetimes(context, function, &unspillable, true)?;
     }
+    am.mark_cfg_analyses_preserved();
     Ok(())
 }

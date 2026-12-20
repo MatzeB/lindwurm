@@ -18,9 +18,10 @@ target/release/cg_test --asm=full input.ll
 `cg_test` is the counterpart of Python's `cg_test.py` and takes its options: `--stop-after=PASS`,
 `--start-after=PASS` and `--run-pass=PASS` (pass names from `--list-passes`), `--function=NAME`,
 `--print-analysis=NAME`, and `--check` for the `// RUN:` / `// CHECK` tests of `.mi` files. Debug builds
-verify the IR after each pass, release builds the MIR after register allocation (`LLPARSE_VERIFY=0`
-turns it off, `LLPARSE_VERIFY=2` verifies once more before emission, then also that each register is in
-the class of the final opcode, `LLPARSE_VERIFY=1` after each pass, in any build).
+check the MIR control-flow graph after each pass and run full verification, including an independent
+analysis cache audit, at seven pipeline boundaries. Release builds keep full verification after
+register allocation. Use `--verify-each` or `LLPARSE_VERIFY_EACH=1` for full checks after every pass.
+[Build modes](doc/rust_build.md) describes the boundaries and `LLPARSE_VERIFY` settings.
 
 When compiling LLVM input to assembly, both `cg_test` and `llpc_backend` discard local argument
 and instruction names after parsing and verification. Use `--keep-value-names` to keep them or

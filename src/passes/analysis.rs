@@ -19,21 +19,48 @@ pub trait Analysis<F: Function>: Copy + Eq + 'static {
     type Result: 'static;
     const NAME: &'static str;
     const CFG: bool = false;
+    fn compare(function: F::View<'_>, old: &Self::Result, new: &Self::Result) -> Option<String>;
+    fn arguments(self) -> String {
+        "()".into()
+    }
     fn build(self, function: F::View<'_>, am: &mut AnalysisManager<'_, F>) -> Self::Result;
 }
 
-struct Entry {
+type Replay<F> =
+    fn(&Entry<F>, <F as Function>::View<'_>, &mut AnalysisManager<'_, F>) -> Option<String>;
+
+fn replay<F: Function, A: Analysis<F>>(
+    entry: &Entry<F>,
+    function: F::View<'_>,
+    fresh: &mut AnalysisManager<'_, F>,
+) -> Option<String> {
+    let build = *entry.key.downcast_ref::<A>().unwrap();
+    let old = entry.result.downcast_ref::<A::Result>().unwrap();
+    let new = fresh.get_analysis(function, build);
+    A::compare(function, old, &new)
+        .map(|diff| format!("Stale analysis {}{}: {diff}", A::NAME, build.arguments()))
+}
+
+struct Entry<F: Function> {
+    replay: Replay<F>,
     key: Rc<dyn Any>,
     cfg: bool,
     result: Rc<dyn Any>,
     dependencies: Vec<Rc<dyn Any>>,
 }
 
-#[derive(Default)]
-pub struct AnalysisCache {
+impl<F: Function> Default for AnalysisCache<F> {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+        }
+    }
+}
+
+pub struct AnalysisCache<F: Function> {
     // Completion order puts dependencies before their users. There are only
     // four parameterless analyses in the machine pipeline.
-    entries: Vec<Entry>,
+    entries: Vec<Entry<F>>,
 }
 
 struct Frame {
@@ -43,23 +70,21 @@ struct Frame {
 }
 
 pub struct AnalysisManager<'a, F: Function> {
-    cache: &'a mut AnalysisCache,
+    cache: &'a mut AnalysisCache<F>,
     active: Vec<Frame>,
     all: bool,
     cfg: bool,
     named: Vec<TypeId>,
-    function: std::marker::PhantomData<F>,
 }
 
 impl<'a, F: Function> AnalysisManager<'a, F> {
-    pub fn new(cache: &'a mut AnalysisCache) -> Self {
+    pub fn new(cache: &'a mut AnalysisCache<F>) -> Self {
         Self {
             cache,
             active: Vec::new(),
             all: false,
             cfg: false,
             named: Vec::new(),
-            function: std::marker::PhantomData,
         }
     }
 
@@ -91,6 +116,7 @@ impl<'a, F: Function> AnalysisManager<'a, F> {
         let frame = self.active.pop().unwrap();
         let result = Rc::new(result.unwrap_or_else(|error| std::panic::resume_unwind(error)));
         self.cache.entries.push(Entry {
+            replay: replay::<F, A>,
             key: frame.key,
             cfg: A::CFG,
             dependencies: frame.dependencies,
@@ -125,6 +151,23 @@ impl<'a, F: Function> AnalysisManager<'a, F> {
                 .downcast()
                 .expect("analysis result type"),
         )
+    }
+
+    /// Replay in insertion order. All nested lookups use the same fresh
+    /// cache, never a surviving result of this pass.
+    pub fn audit(
+        &self,
+        function: F::View<'_>,
+        fresh: &mut AnalysisManager<'_, F>,
+    ) -> Option<String> {
+        assert!(
+            fresh.cache.entries.is_empty(),
+            "Audit requires a fresh manager"
+        );
+        self.cache
+            .entries
+            .iter()
+            .find_map(|entry| (entry.replay)(entry, function, fresh))
     }
 
     fn check_writing(&self) {

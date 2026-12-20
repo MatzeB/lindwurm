@@ -188,6 +188,116 @@ impl MIFunction {
             true,
         )
     }
+    fn check_function_structure(&self, c: &Context, errors: &mut Vec<VerifyError>) {
+        use FunctionProperty::*;
+        let blocks = self.blocks(c);
+        let mut seen = vec![false; c.block_bound()];
+        if blocks.is_empty() {
+            report(errors, "function", "Function has no blocks");
+        }
+        if self.properties.contains(&FrameLowered) {
+            for property in [Scheduled, RegistersAssigned, FrameLayouted] {
+                if !self.properties.contains(&property) {
+                    report(
+                        errors,
+                        "function",
+                        format!(
+                            "FRAME_LOWERED requires {}",
+                            property.keyword().to_uppercase()
+                        ),
+                    );
+                }
+            }
+        }
+        if blocks
+            .iter()
+            .any(|b| std::mem::replace(&mut seen[b.index()], true))
+        {
+            report(errors, "function", "Function lists a block more than once");
+        }
+    }
+
+    /// Check the CFG after a pass without walking ordinary instructions, use
+    /// lists or analysis results. Both endpoints are counted once per edge.
+    pub fn verify_light(&self, c: &Context) -> Vec<VerifyError> {
+        let mut errors = Vec::new();
+        self.check_function_structure(c, &mut errors);
+        let blocks = self.blocks(c);
+        let links = c.edge_links(blocks);
+        for &b in blocks {
+            let block = c.block(b);
+            let ctx = LazyStr::new(|| format!("Block ^{}", block.label.to_text()));
+            if block.parent != self.body {
+                report(
+                    &mut errors,
+                    &ctx,
+                    "Block parent is not the region being checked",
+                );
+            }
+            if block
+                .incoming()
+                .iter()
+                .chain(block.outgoing())
+                .any(|e| links[e.index()] != (1, 1))
+            {
+                report(
+                    &mut errors,
+                    &ctx,
+                    "Inconsistent incoming and outgoing edges",
+                );
+            }
+            for &e in block.outgoing() {
+                let edge = c.edge(e);
+                if edge.operands().len() != c.block(edge.dest).arguments().len() {
+                    report(
+                        &mut errors,
+                        &ctx,
+                        "Edge operand count differs from destination arity",
+                    );
+                }
+            }
+            check_successor_probabilities(c, b, &ctx, &mut errors);
+            if Some(b) == self.exit(c) {
+                if !block.outgoing().is_empty() {
+                    report(&mut errors, &ctx, "End block has outgoing edges");
+                }
+                if !block.operations().is_empty() {
+                    report(&mut errors, &ctx, "End block must be empty");
+                }
+                continue;
+            }
+            let Some(&last) = block.operations().last() else {
+                report(&mut errors, &ctx, "Block should not be empty");
+                continue;
+            };
+            let op = c.operation(last);
+            if op.block != Some(b) {
+                report(&mut errors, &ctx, "bad operation block link");
+            }
+            if !c.op_has_trait(op.name, &crate::ir::Trait::Terminator) {
+                report(&mut errors, &ctx, "last operation must terminate");
+                continue;
+            }
+            if let Some(generic) = GenericOp::from_id(op.name) {
+                for message in self.generic_control_flow_errors(c, b, last, generic) {
+                    report(&mut errors, &ctx, message);
+                }
+            } else if let Some(opcode) = super::x86_instructions::instruction_of(c, op.name) {
+                super::verify_machine::MachineCheck {
+                    context: c,
+                    function: self,
+                    registers_assigned: false,
+                    final_register_classes: false,
+                    unavailable: &RegisterUnits::EMPTY,
+                    errors: &mut errors,
+                    location: &|| ctx.to_string(),
+                }
+                .check_control_flow(op, opcode, block.outgoing().len());
+            }
+        }
+        errors
+    }
+
     /// [`MIFunction::verify_with`]; without `ask_first` the checks run for everything
     /// (`verify_quick.rs`), and give the same errors.
     pub fn verify_asking(
@@ -199,6 +309,29 @@ impl MIFunction {
         final_register_classes: bool,
         ask_first: bool,
     ) -> Vec<VerifyError> {
+        self.verify_full(
+            c,
+            data,
+            unspillable,
+            unavailable,
+            final_register_classes,
+            ask_first,
+            &mut analyses::Manager::new(&mut Default::default()),
+        )
+    }
+
+    /// The pipeline supplies its live cache. Standalone callers start cold.
+    #[allow(clippy::too_many_arguments)] // The target checks and the cache are independent.
+    pub(crate) fn verify_full(
+        &self,
+        c: &Context,
+        data: Option<&crate::llvm_ir::Module>,
+        unspillable: &[crate::x86::registers::Register],
+        unavailable: &RegisterUnits,
+        final_register_classes: bool,
+        ask_first: bool,
+        am: &mut analyses::Manager<'_>,
+    ) -> Vec<VerifyError> {
         let options = VerifyOptions {
             scheduled: self.properties.contains(&FunctionProperty::Scheduled),
             ask_first,
@@ -207,8 +340,21 @@ impl MIFunction {
         let registers_assigned = self
             .properties
             .contains(&FunctionProperty::RegistersAssigned);
-        let mut errors =
-            c.verify_region_with_dominance(self.body, options, |tree, def, block, value, owner| {
+        let mut errors = c.verify_region_with_dominance(
+            self.body,
+            options,
+            || {
+                let view = (c, self);
+                let mut cache = Default::default();
+                let mut fresh = analyses::Manager::new(&mut cache);
+                if let Some(diff) = am.audit(view, &mut fresh) {
+                    return Err(diff);
+                }
+                Ok(fresh
+                    .get_cached_analysis(analyses::dominators)
+                    .unwrap_or_else(|| am.get_analysis(view, analyses::dominators)))
+            },
+            |tree, def, block, value, owner| {
                 let available = if def != block {
                     !is_invoke_result(c, value) || invoke_result_reaches(c, tree, def, block)
                 } else if let OperandOwner::Edge(edge) = owner {
@@ -217,7 +363,9 @@ impl MIFunction {
                     true
                 };
                 (!available).then_some("An invoke's results exist only on its normal edge")
-            });
+            },
+        );
+        self.check_function_structure(c, &mut errors);
         let mut labels = HashSet::default();
         let mut names = HashSet::default();
         let mut stack_names = HashSet::default();

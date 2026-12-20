@@ -1,4 +1,5 @@
 //! Target-neutral machine IR on the shared Context, with llparse `.mi` text support.
+pub mod analyses;
 pub mod cfg_analyses;
 pub mod cold_blocks;
 pub mod dead_code;

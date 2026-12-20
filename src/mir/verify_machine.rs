@@ -650,7 +650,16 @@ impl MachineCheck<'_> {
                 ));
             }
         }
-        // Control flow.
+        self.check_control_flow(op, opcode, edges);
+    }
+
+    pub(super) fn check_control_flow(
+        &mut self,
+        op: &crate::ir::Operation,
+        opcode: Opcode,
+        edges: usize,
+    ) {
+        let info = opcode.info();
         let expected = match info.control_flow {
             ControlFlow::None => None,
             ControlFlow::Jump | ControlFlow::Exit => Some(1),

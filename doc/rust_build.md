@@ -23,17 +23,25 @@ once the function is written.
 
 ## The verifier
 
-`MIFunction::verify` checks the structure, types, def/use links and dominance of the MIR. The
-driver runs it after every pass when `cfg!(debug_assertions)` holds, that is in dev builds and
-under `cargo test`. Release builds run it once per function, after register allocation, whose
-mistakes would otherwise give wrong code without another sign; it takes about 1% of the compile
-time. A failure is an error as any other: `llpc_backend` names the function, the values and their
-registers on standard error, writes no output and exits with status 1. Set `LLPARSE_VERIFY=1` to
-verify after every pass in any build, `LLPARSE_VERIFY=2` after register allocation and once more before
-emission, which also finds mistakes of the passes between, or `LLPARSE_VERIFY=0` for none. The input module of a run from
-MIR text is always verified once. Where every pass is verified, so is the LLVM module between the
-steps of the strength-reduction pipeline (`llvm_transform::verify_between_passes`); the LLVM module is
-verified once when it is parsed.
+In debug builds and with `LLPARSE_VERIFY=1`, each MIR pass ends with at least a light check.
+It checks block structure, terminators, successor probabilities, edge links and edge arity.
+Ordinary instructions and use lists wait for full verification. Full checks run after
+`llvm2mir` or MIR parsing, after instruction selection, immediately before and after scheduling,
+after register allocation, after prologue and epilogue insertion and before emission after entry
+alignment. Printing the final MIR of a sliced pipeline or reparsing also requires a full check.
+Use `--verify-each` or `LLPARSE_VERIFY_EACH=1` to force a full check after every pass.
+
+`PassRunContext` owns the cache for one function. A pass opts in with `managed_pass` and uses
+`AnalysisManager` to query analyses and mark what survives. A full check independently replays
+all surviving queries in a fresh cache. A stale result fails verification. The SSA check uses
+the fresh dominator tree. Full checks also cover types, def/use links, dependency cycles before
+scheduling, definition order after scheduling and register lifetimes. A failure identifies the
+stages since the previous full check.
+
+Release builds run the full verifier after register allocation. Set `LLPARSE_VERIFY=2` to check
+again before emission, including final register classes, or `LLPARSE_VERIFY=0` to skip pass checks.
+Standalone MIR input always receives a full check. LLVM input is verified on parsing and, when
+checking every pass, between the steps of strength reduction.
 
 The verifier is cheap enough to stay on in dev builds: contexts for diagnostics are formatted only
 when an error is reported (`ir::LazyStr`), tables go by the numbers of values, operands and edges,

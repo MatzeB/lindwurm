@@ -43,7 +43,19 @@ impl<T, B> Context<T, B> {
     /// Checks structure, def/use links, edge arity, terminators and SSA dominance.
     /// Dialects additionally check types and opcode-specific constraints.
     pub fn verify_region(&self, region: RegionId, options: VerifyOptions) -> Vec<VerifyError> {
-        self.verify_region_with_dominance(region, options, |_, _, _, _, _| None)
+        self.verify_region_with_dominance(
+            region,
+            options,
+            || {
+                let entry = self.region(region).blocks()[0];
+                Ok(std::rc::Rc::new(compute_dominator_tree(
+                    entry,
+                    |b| self.predecessors(b),
+                    |b| self.successors(b),
+                )))
+            },
+            |_, _, _, _, _| None,
+        )
     }
 
     /// A dialect can restrict the edges on which a result is available.
@@ -52,6 +64,7 @@ impl<T, B> Context<T, B> {
         &self,
         region: RegionId,
         options: VerifyOptions,
+        dominance: impl FnOnce() -> Result<std::rc::Rc<DominatorTree<BlockId>>, String>,
         check: impl Fn(
             &DominatorTree<BlockId>,
             BlockId,
@@ -230,8 +243,13 @@ impl<T, B> Context<T, B> {
         if !options.check_dominance || !errors.is_empty() || blocks.is_empty() {
             return errors;
         }
-        let dom =
-            compute_dominator_tree(blocks[0], |b| self.predecessors(b), |b| self.successors(b));
+        let dom = match dominance() {
+            Ok(tree) => tree,
+            Err(message) => {
+                error(&mut errors, "function", message);
+                return errors;
+            }
+        };
         // Per block, the last one whose reads it was shown to dominate: a block reads many values
         // of few others.
         let mut shown = vec![None; self.block_data.len()];
@@ -293,7 +311,7 @@ impl<T, B> Context<T, B> {
     /// Per edge, how often the region has it among the outgoing edges of its source and among the
     /// incoming ones of its destination. To look for each edge in both lists takes n^2 steps for a
     /// switch with n edges.
-    fn edge_links(&self, blocks: &[BlockId]) -> Vec<(u32, u32)> {
+    pub(crate) fn edge_links(&self, blocks: &[BlockId]) -> Vec<(u32, u32)> {
         let mut links = vec![(0, 0); self.edges.len()];
         for &b in blocks {
             let block = self.block(b);

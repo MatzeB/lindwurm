@@ -7,7 +7,7 @@
 
 use super::flags::{prepare_rematerialization, recompute_flags};
 use crate::graph::dfs::postorder;
-use crate::graph::dominance::{DominatorTree, compute_dominator_tree};
+use crate::graph::dominance::DominatorTree;
 use crate::hash::{HashMap, HashSet};
 use crate::ir::{BlockId, OperandId, OperandOwner, OperationId, Trait, ValueId, ValueProducer};
 use crate::mir::{Context, MIFunction, OperationProperties, Type, add_mi_operand};
@@ -455,14 +455,6 @@ fn clone_before(
 }
 
 type Dominates<'a> = &'a DominatorTree<BlockId>;
-
-fn dominance(cx: &Context, function: &MIFunction) -> DominatorTree<BlockId> {
-    compute_dominator_tree(
-        function.entry(cx).expect("an entry block"),
-        |b| cx.predecessors_iter(b),
-        |b| cx.successors_iter(b),
-    )
-}
 
 fn dominates(tree: Dominates, definition: BlockId, destination: BlockId) -> bool {
     definition == destination
@@ -1667,6 +1659,26 @@ pub fn schedule_function(
     across_edges: bool,
     reached_reader_banks: &[PressureBank],
 ) -> Result<(), Failure> {
+    schedule_function_with_analyses(
+        cx,
+        function,
+        unspillable,
+        single,
+        across_edges,
+        reached_reader_banks,
+        &mut crate::mir::analyses::Manager::new(&mut Default::default()),
+    )
+}
+
+pub(super) fn schedule_function_with_analyses(
+    cx: &mut Context,
+    function: &MIFunction,
+    unspillable: &Registers,
+    single: &Registers,
+    across_edges: bool,
+    reached_reader_banks: &[PressureBank],
+    am: &mut crate::mir::analyses::Manager<'_>,
+) -> Result<(), Failure> {
     // Ties between operations go by their place in the definition order of the function, which
     // the lists are put into first: where a pass left an operation in its block says nothing,
     // and a dump does not keep it.
@@ -1681,7 +1693,7 @@ pub fn schedule_function(
         check_unspillable_register_ranges(cx, block, single)?;
     }
     if !unspillable.is_empty() && !function.blocks(cx).is_empty() {
-        let tree = dominance(cx, function);
+        let tree = am.get_analysis((cx, function), crate::mir::analyses::dominators);
         let mut cleanup = Cleanup::default();
         let mut deferred: Deferred = Vec::new();
         for block in function.blocks(cx).to_vec() {
