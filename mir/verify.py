@@ -1334,6 +1334,67 @@ def _check_unspillable_lifetimes(ctx: MIVerifyContext, function: MIFunction) -> 
                 live.update(op.value for op in operation.operands if op.value in values)
 
 
+def _cycle_from(root: Operation, finished: set[Operation]) -> list[Operation]:
+    """The operations of a dependency cycle reached from `root` by following
+    operands to the operations that define them, each reading the next and
+    the last reading the first; empty if there is none. Block arguments end
+    the walk: what reaches one comes over an edge, at most from the previous
+    round of a loop. Every operation the walk finishes goes into
+    `finished`."""
+    path = [root]
+    on_path = {root: 0}
+    pending = [iter(root.operands)]
+    while pending:
+        for operand in pending[-1]:
+            owner = operand.value.owner
+            if not isinstance(owner, Operation) or owner in finished:
+                continue
+            start = on_path.get(owner)
+            if start is not None:
+                return path[start:]
+            on_path[owner] = len(path)
+            path.append(owner)
+            pending.append(iter(owner.operands))
+            break
+        else:
+            pending.pop()
+            done = path.pop()
+            del on_path[done]
+            finished.add(done)
+    return []
+
+
+def _check_cycles(ctx: MIVerifyContext, function: MIFunction) -> None:
+    """No operation may depend on itself through its operands, by data or
+    by state. Once scheduled, definition before use says so; before, the
+    order of a block means nothing and only this check finds a cycle, which
+    the scheduler would meet as a block it cannot order."""
+    finished: set[Operation] = set()
+    for block in function.blocks:
+        for root in block.operations:
+            if root in finished:
+                continue
+            cycle = _cycle_from(root, finished)
+            if not cycle:
+                continue
+            finished.update(cycle)
+            with context_block(ctx, cycle[0].block), context_operation(ctx, cycle[0]):
+                reads = " reads ".join(_describe_definition(op) for op in cycle)
+                ctx.error(
+                    f"Dependency cycle: {reads} reads "
+                    f"{_describe_definition(cycle[0])}"
+                )
+
+
+def _describe_definition(operation: Operation) -> str:
+    """An operation and the values it defines, to tell apart those of one
+    opcode."""
+    results = ", ".join(f"%{get_value_name(value)}" for value in operation.results)
+    return f"{describe_operation(operation)} ({results})" if results else (
+        describe_operation(operation)
+    )
+
+
 def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
     ctx.registers_assigned = function.has_property(REGISTERS_ASSIGNED)
     if not function.blocks:
@@ -1427,6 +1488,8 @@ def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
     if len(ctx.errors) == initial_errors:
         # Only what is well formed has a dominator tree worth asking.
         _check_dominance(ctx, function)
+    if not function.has_property(SCHEDULED) and len(ctx.errors) == initial_errors:
+        _check_cycles(ctx, function)
     if (
         ctx.unspillable
         and not ctx.registers_assigned

@@ -18,6 +18,7 @@ the same ones as the pipeline's result at that point:
   dominance, typed properties, the state an opcode declares, the types of
   generic operations, terminator shapes, block arguments and their edges,
   frames and jump tables as their properties say.
+- Before `SCHEDULED`: no dependency cycle among operations (below).
 - Before `REGISTERS_ASSIGNED`: a value fits its operand's register class,
   and an edge passes no value of another register bank.
 - `SCHEDULED` without `REGISTERS_ASSIGNED`, where the caller names the
@@ -126,6 +127,28 @@ it. `test/unit/test_verify_quick.py` damages MIR after every pass in eleven
 ways and compares the errors with those of the checks alone. It finds a
 missing part only if a kind of damage reaches the check, so a new check needs
 its kind of damage there as well.
+
+## Dependency cycles
+
+Once scheduled, every operand of a block is defined before its reader, and
+the dominance check says so. Before, the order of a block means nothing,
+and an operation could read, through others, its own result: a data
+operand, a state, a join of states, any mixture. Only the scheduler would
+meet that, as a block it cannot order, far from the pass that made it
+(folding the load of a division's dividend after selection did). So
+`_check_cycles()` follows the operands of every operation to the operations
+that define them, across blocks, with one walk over the function that
+visits each operation once. Block arguments end the walk: what reaches one
+comes over an edge, at most from the previous round of a loop, so back
+edges and the values a loop carries are no cycles. A cycle is reported at
+its first operation with every operation on it and the values they define,
+`g.load (%b, %s2) reads g.store (%s3) reads ... reads g.load (%b, %s2)`.
+
+It runs once the rest has found nothing, as it needs well-formed operands,
+and has no question in `mir/verify_quick.py`: the walk is as cheap as asking
+would be, and prepares a message only for a cycle. Its cost is a small part
+of the verifier's, so it runs at every verification before scheduling, not
+only at chosen points.
 
 ## State
 

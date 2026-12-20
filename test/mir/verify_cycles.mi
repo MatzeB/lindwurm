@@ -1,0 +1,28 @@
+// Input of verify.cycles.t: a loop that carries a sum and a state around its
+// back edge, and loads and stores ordered by a state join. Block arguments
+// are where a value enters from the previous round, so none of this is a
+// dependency cycle; the test edits it into some.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+g = import generic
+func @cycles {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %n:llvm<i32>):
+    %zero:llvm<i32> = g.iconst [0]
+    g.br
+    > ^loop %0, %zero
+  ^loop(%s:state, %i:llvm<i32>):
+    %a:llvm<i32>, %s1:state = g.load [align=4] %p, %s
+    %b:llvm<i32>, %s2:state = g.load [align=4] %q, %s
+    %joined:state = g.state_join %s1:state, %s2:state
+    %sum:llvm<i32> = g.add %a, %b
+    %next:llvm<i32> = g.add %i, %sum
+    %s3:state = g.store [align=4] %next, %p, %joined
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %next, %n
+    g.br %done
+    > ^out %s3
+    > ^loop %s3, %next
+  ^out(%s4:state):
+    g.return
+    > ^exit %s4, %next
+  ^exit(%5:state, %6:llvm<i32>):
+}

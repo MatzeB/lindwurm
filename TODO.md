@@ -226,18 +226,6 @@ loop counters, rotation or unrolling.
   with `tied_to`, and at what the verifier and allocator do with a result
   narrower than its tied input. Then `SETCC32r` could be generated `SETCCr`.
 
-## MIR verification
-
-- Detect operation dependency cycles before scheduling, including state joins,
-  data edges and mixtures of both, and report the operations in the cycle.
-  The current verifier checks cross-block dominance and, after `SCHEDULED`,
-  definition-before-use order; it has no explicit cycle check for unscheduled
-  MIR. Treat block arguments as boundary inputs so legal CFG backedges and
-  loop-carried values are not mistaken for operation cycles.
-  The place to start is right after `x86_select_instructions`, under
-  `--verify-each`: folding the load of a division's dividend made such a
-  cycle, and only the scheduler noticed.
-
 ## Excluded: what not to do
 
 Nobody works on these unless the user lifts the exclusion.
