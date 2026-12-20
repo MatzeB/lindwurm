@@ -113,7 +113,9 @@ from llvm_ir.values import Value as LLVMValue
 from llvm_transform.returns_twice import lower_builtin_sjlj
 from mir.arbitrary import ARBITRARY, ARBITRARY_STATE, ArbitraryProperties
 from mir.cold_blocks import cold_blocks
+from mir.critical_edges import split_edge
 from mir.exceptions import ClauseKind, LandingPadActions, LandingPadClause
+from mir.invoke_results import invoke_result_reaches, is_invoke_result
 from mir.mifunction import (
     COLD,
     HOT_ENTRY,
@@ -839,7 +841,8 @@ def _repair_dominance(function: MIFunction) -> None:
     other sources reach too, that definition may no longer dominate it.
     Every such value is defined again, as undefined, at the start of the
     entry block: a path that did not pass its definition is one the
-    program never took to that use."""
+    program never took to that use. An invoke's result is available only
+    behind its normal edge (`_defining_block()`)."""
     tree = compute_dominator_tree(
         function.blocks[0], predecessor_blocks, successor_blocks
     )
@@ -861,12 +864,28 @@ def _repair_dominance(function: MIFunction) -> None:
     entry = function.blocks[0]
     for index, value in enumerate(uses):
         ssa_write(ssa_values(construct, entry), index, _undefined(function, value.type))
-        ssa_write(ssa_values(construct, value_block(value)), index, value)
+        ssa_write(ssa_values(construct, _defining_block(function, value)), index, value)
     for block in function.blocks:
         ssa_seal_predecessors(ssa_values(construct, block))
     for index, (value, places) in enumerate(uses.items()):
         for block, operand in places:
             operand.set(ssa_read(ssa_values(construct, block), index, value.type))
+
+
+def _defining_block(function: MIFunction, value: Value) -> Block:
+    """The block at whose end `value` exists: its definition's, or for an
+    invoke's result the normal destination, which gets a block of its own
+    on the normal edge where other edges enter it: the result does not
+    exist on the unwind edge (mir/invoke_results.py)."""
+    block = value_block(value)
+    if not is_invoke_result(value):
+        return block
+    edge = block.outs[0]
+    if len(edge.dest.ins) == 1:
+        return edge.dest
+    normal = split_edge(function, edge)
+    build(normal, ops.I_Br, (), ops.BranchProperties())
+    return normal
 
 
 def _undefined(function: MIFunction, typ: Type) -> Value:
@@ -881,6 +900,8 @@ def _dominates_use(tree: DominatorTree[Block], value: Value, block: Block) -> bo
     defining = value_block(value)
     if defining is block or defining not in tree.nodes or block not in tree.nodes:
         return True
+    if is_invoke_result(value):
+        return invoke_result_reaches(tree, defining, block)
     return tree.dominates(defining, block)
 
 
