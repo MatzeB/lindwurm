@@ -4,6 +4,8 @@ run_pass() runs an in-place pass and prints or stops with its mutated input;
 run_pass_transform() uses the returned value instead. Both print before stopping
 when printing and stopping are requested at the same boundary. Printing uses
 str(), so callers should install the appropriate IR string printers first.
+Managed passes receive am as a keyword. Each invocation closes its view
+and drops unpreserved results before the first after-hook.
 hooks_before run only if the pass will execute; hooks_after run before printing
 or stopping, so verification and reporting complete even at a stop-after point.
 Hooks receive (context, pass_name, value) in registration order; an exception
@@ -15,13 +17,19 @@ stops and failures. See doc/passes.md for boundary ordering and usage.
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Concatenate, Literal, TextIO
+from typing import Concatenate, TextIO
 
+from llvm_ir.identity import identity_key
 from mir.mifunction import MIFunction
+from passes.analysis import AnalysisCache, AnalysisManager
 
-type PreservedKind = Literal["All", "CFG"]
+
+def managed_pass[T: Callable[..., object]](function: T) -> T:
+    """Opt in to the runner supplying the keyword argument am."""
+    function.__dict__["_managed_pass"] = True
+    return function
 
 
 class PassPipelineStopped(Exception):  # noqa: N818
@@ -66,6 +74,22 @@ class PassRunContext:
     hooks_after: list[Callable[[PassRunContext, str, object], None]] = field(
         default_factory=list
     )
+
+    _analyses: dict[object, AnalysisCache] = field(default_factory=dict, repr=False)
+
+    def analyses[F](self, function: F) -> AnalysisManager[F]:
+        """Open a view for this invocation or a read-only boundary consumer."""
+        key = identity_key(function)
+        cache = self._analyses.get(key)
+        if cache is None:
+            cache = self._analyses[key] = AnalysisCache()
+        return AnalysisManager(function, cache)
+
+    def forget(self, function: object) -> None:
+        self._analyses.pop(identity_key(function), None)
+
+    def clear_analyses(self) -> None:
+        self._analyses.clear()
 
 
 def _print_value(
@@ -126,6 +150,39 @@ def _after_pass(ctx: PassRunContext, index: int, pass_name: str, value: object) 
         raise PassPipelineStopped(value=value)
 
 
+def _invoke[T](
+    ctx: PassRunContext,
+    named: Callable[..., object],
+    arg: object,
+    body: Callable[..., T],
+    args: tuple[object, ...],
+    kwargs: Mapping[str, object],
+    *,
+    transform: bool = False,
+) -> T:
+    index = ctx.pass_index
+    try:
+        name = _before_pass(ctx, index, named, arg)
+        am = ctx.analyses(arg)
+        if getattr(named, "_managed_pass", False):
+            kwargs = {**kwargs, "am": am}
+        try:
+            result = body(*args, **kwargs)
+        finally:
+            am.finish()
+        value = result if transform else arg
+        if value is not arg:
+            ctx.forget(arg)
+            ctx.forget(value)
+        _after_pass(ctx, index, name, value)
+        return result
+    except BaseException:
+        ctx.clear_analyses()
+        raise
+    finally:
+        ctx.pass_index += 1
+
+
 def run_pass[TArg, **P](
     ctx: PassRunContext,
     function: Callable[Concatenate[TArg, P], object],
@@ -138,13 +195,7 @@ def run_pass[TArg, **P](
     After-pass printing and stopping use arg, including the pass's mutations.
     Extra arguments configure the pass without changing its name or hooked IR.
     """
-    index = ctx.pass_index
-    try:
-        pass_name = _before_pass(ctx, index, function, arg)
-        function(arg, *args, **kwargs)
-        _after_pass(ctx, index, pass_name, arg)
-    finally:
-        ctx.pass_index += 1
+    _invoke(ctx, function, arg, function, (arg, *args), kwargs)
 
 
 def run_named_pass(
@@ -156,13 +207,7 @@ def run_named_pass(
     """Run `body` as the pass that `named` names, on `arg`, with its hooks
     and stop points: for a pass whose work is no call of `named` on `arg`,
     such as emission, which writes `arg` out."""
-    index = ctx.pass_index
-    try:
-        pass_name = _before_pass(ctx, index, named, arg)
-        body()
-        _after_pass(ctx, index, pass_name, arg)
-    finally:
-        ctx.pass_index += 1
+    _invoke(ctx, named, arg, body, (), {})
 
 
 def run_pass_transform[TArg, TResult, **P](
@@ -176,11 +221,4 @@ def run_pass_transform[TArg, TResult, **P](
 
     After-pass printing and stopping use the result, even when it is None.
     """
-    index = ctx.pass_index
-    try:
-        pass_name = _before_pass(ctx, index, function, arg)
-        result = function(arg, *args, **kwargs)
-        _after_pass(ctx, index, pass_name, result)
-        return result
-    finally:
-        ctx.pass_index += 1
+    return _invoke(ctx, function, arg, function, (arg, *args), kwargs, transform=True)

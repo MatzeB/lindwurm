@@ -518,6 +518,7 @@ def _maybe_reparse(
         plan_x86_abi(function)
     old = state.mir()
     assert old.module is not None
+    ctx.pass_context.forget(old)
     old.module.remove(old)
     # The function goes on in the module it was read into, with the data
     # that module read.
@@ -531,6 +532,15 @@ def _maybe_reparse(
 
 
 def _run_stages(
+    ctx: CGContext, state: StageContext, stages: tuple[Stage[StageContext], ...]
+) -> bool:
+    try:
+        return _execute_stages(ctx, state, stages)
+    finally:
+        ctx.pass_context.clear_analyses()
+
+
+def _execute_stages(
     ctx: CGContext, state: StageContext, stages: tuple[Stage[StageContext], ...]
 ) -> bool:
     """Run `stages`, and verify what a merged pass ended them with; write
