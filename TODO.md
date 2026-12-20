@@ -2673,9 +2673,6 @@ investigation in doc/benchmark_log.md.
   folds its shared LEA into local memory addresses once physical source
   registers are proved unchanged (doc/regalloc.md, doc/x86_isel.md).
 
-- Have `make generated` run `ruff format` on what the generators write
-  (`x86/gen/`, `asm2mir/gen/`), so that formatting the tree does not change
-  generated files and they come out the same way every time.
 - Let targets register their MIR printers and have `mir_print/print.py`
   select one through a target reference on each `MIFunction` or a future
   `MIModule`. Functions for different targets should coexist and print

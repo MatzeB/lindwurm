@@ -19,6 +19,12 @@ X86_DUMP := build/x86-tables.stamp
 X86_INSTR_INFO := build/gen/X86GenInstrInfo.inc
 endif
 
+# What the generators write is formatted as `ruff format` formats the tree,
+# by the same ruff as scripts/lint.sh, so formatting never changes it.
+RUFF ?= uv run ruff
+# Format the generator output $@.tmp into $@.
+FORMAT_GENERATED = $(RUFF) format --no-force-exclude --stdin-filename $@ - < $@.tmp > $@.fmt && rm $@.tmp && mv $@.fmt $@
+
 GENERATED := x86/gen/registers.py x86/gen/instructions.py x86/gen/features.py \
 	asm2mir/gen/table.json llvm_ir/gen/intrinsics.py
 
@@ -73,22 +79,22 @@ build/intrinsics.json: $(X86_DUMP) x86/llvmtables/filter.py Makefile
 llvm_ir/gen/intrinsics.py: build/intrinsics.json x86/llvmtables/make_intrinsic_defs.py Makefile
 	mkdir -p $(@D)
 	$(PYTHON) -m x86.llvmtables.make_intrinsic_defs < $< > $@.tmp
-	mv $@.tmp $@
+	$(FORMAT_GENERATED)
 
 x86/gen/features.py: build/features.json x86/llvmtables/make_feature_defs.py Makefile
 	mkdir -p $(@D)
 	$(PYTHON) -m x86.llvmtables.make_feature_defs < $< > $@.tmp
-	mv $@.tmp $@
+	$(FORMAT_GENERATED)
 
 x86/gen/registers.py: build/registers.json x86/llvmtables/make_register_defs.py Makefile
 	mkdir -p $(@D)
 	$(PYTHON) -m x86.llvmtables.make_register_defs < $< > $@.tmp
-	mv $@.tmp $@
+	$(FORMAT_GENERATED)
 
 x86/gen/instructions.py: build/instructions.json build/instruction_flags.json x86/llvmtables/make_instruction_defs.py x86/llvmtables/instruction_groups.py Makefile
 	mkdir -p $(@D)
 	$(PYTHON) -m x86.llvmtables.make_instruction_defs build/instruction_flags.json < $< > $@.tmp
-	mv $@.tmp $@
+	$(FORMAT_GENERATED)
 
 # Running asm2mir.generate imports the asm2mir package, which imports the
 # generated x86 modules.

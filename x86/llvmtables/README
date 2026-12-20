@@ -11,7 +11,9 @@ target-independent and x86 intrinsic, for those declared without them
 (llvm_ir/intrinsics.py). These
 directories are generated entirely and gitignored; x86/gen and llvm_ir/gen
 have no __init__.py, so Python imports them as namespace packages. Make rebuilds a table only
-when its input or its generator changed.
+when its input or its generator changed. The Python modules are formatted
+by `uv run ruff format` as they are written (RUFF overrides the command),
+so formatting the tree never changes them.
 
 The generated feature tables and EVEX_FORMS use Python 3.15's builtin
 frozendict, with dict compatibility for older supported interpreters from
