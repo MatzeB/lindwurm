@@ -2681,7 +2681,6 @@ investigation in doc/benchmark_log.md.
 - ELF `-fno-plt` now covers `nonlazybind` declarations and, with
   "RtLibUseGOT", library calls introduced by lowering, including tail jumps
   and invokes. Local callees keep direct branches (doc/x86_isel.md).
-- Consider moving `split_edge()` from `ir/critical_edges.py` to `ir/mutate.py`.
 - Associate `subregister_index: SubRegIndex | None` with each `BlockEdgeOperand`.
   Decide where to store this metadata while keeping MIR layered on top of IR.
 - The register allocator freed a last-use operand's register before the

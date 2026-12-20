@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from ir.critical_edges import critical_edges, is_critical_edge, split_edge
+from ir.critical_edges import critical_edges, is_critical_edge
 from ir.ir import (
     TERMINATOR,
     Block,
@@ -14,6 +14,7 @@ from ir.ir import (
     predecessor_blocks,
     successor_blocks,
 )
+from ir.mutate import split_edge
 from ir.tests.helpers import make_block, verify_region
 from ir.verify import VerifyContext, check_block
 

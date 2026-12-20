@@ -288,8 +288,9 @@ The surrounding passes and callee-save value model make allocation tractable:
 - **Critical edge splitting** gives each critical edge its own block. A
   terminator with two targets otherwise has to set up both targets' block
   arguments before branching, and those copies collide. It runs before placement, so a value
-  used on one edge only can sink into that edge's block. The algorithm is in
-  `ir/critical_edges.py`; `mir/critical_edges.py` supplies block naming, and
+  used on one edge only can sink into that edge's block. Which edges are critical is in
+  `ir/critical_edges.py`, the splitting in `ir/mutate.py` (`split_edge()`,
+  `split_edges()`); `mir/critical_edges.py` supplies block naming, and
   callers add jump instructions to the returned blocks. The pass splits
   edges in discovery order and inserts the new blocks in a linear pass over
   the function's block order.

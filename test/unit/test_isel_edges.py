@@ -5,7 +5,6 @@ from typing import cast
 
 import pytest
 
-from ir.critical_edges import split_edge
 from ir.ir import (
     Block,
     BlockEdge,
@@ -13,6 +12,7 @@ from ir.ir import (
     Operation,
     OpOperand,
 )
+from ir.mutate import split_edge
 from ir.verify import VerifyContext, check_block
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction, get_value_name

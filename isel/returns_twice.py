@@ -53,7 +53,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from graph.dominance import DominatorTree, compute_dominator_tree, dominance_frontiers
-from ir.critical_edges import split_edge
 from ir.ir import (
     Block,
     BlockEdgeOperand,
@@ -64,7 +63,12 @@ from ir.ir import (
     predecessor_blocks,
     successor_blocks,
 )
-from ir.mutate import invalidate_operation, remove_edge, replace_uses_with
+from ir.mutate import (
+    invalidate_operation,
+    remove_edge,
+    replace_uses_with,
+    split_edge,
+)
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_build import build, build_iconst, build_values

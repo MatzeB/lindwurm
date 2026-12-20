@@ -3,9 +3,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ir.critical_edges import critical_edges as ir_critical_edges
-from ir.critical_edges import split_edge as ir_split_edge
-from ir.critical_edges import split_edges as ir_split_edges
 from ir.ir import Block, BlockEdge
+from ir.mutate import split_edge as ir_split_edge
+from ir.mutate import split_edges as ir_split_edges
 
 from .arbitrary import carry_edge_arbitrary
 from .block_address import move_block_address
@@ -14,7 +14,7 @@ from .returns_twice import is_abnormal_edge
 
 
 def split_edge(function: MIFunction, edge: BlockEdge) -> Block:
-    """`ir.critical_edges.split_edge()` with MIR block naming."""
+    """`ir.mutate.split_edge()` with MIR block naming."""
     source, target = edge.source, edge.dest
     new_block = ir_split_edge(function, edge)
     _finish_split(source, target, new_block)
