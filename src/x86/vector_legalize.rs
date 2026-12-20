@@ -280,22 +280,28 @@ fn lanes_of(ty: &LlvmType) -> u64 {
     *count
 }
 
-/// `bitcast <16 x i1> %m to <2 x i8>`, or back, through the integer of the bits, which `pmovmskb`
-/// and its kin make.
+/// Bitcast a mask to lanes or a floating type, or back, through the integer
+/// of its bits. Clang returns a 64-lane bool vector as a double.
 fn mask_bits_as_lanes(cx: &mut RewriteContext<'_, ()>, operation: OperationId) -> bool {
     let source = matchers::data_inputs(cx.context, operation)[0];
     let ty = cx.value_type(source);
     let result = cx.value_type(cx.result(operation));
-    if !matches!(ty, LlvmType::Vector { .. }) || !matches!(result, LlvmType::Vector { .. }) {
+    let (mask, other) = if is_mask(&ty) {
+        (&ty, &result)
+    } else if is_mask(&result) {
+        (&result, &ty)
+    } else {
+        return false;
+    };
+    if matches!(other, LlvmType::Vector { .. }) {
+        if is_mask(other) || lane_only(other) {
+            return false;
+        }
+    } else if !other.is_float() {
         return false;
     }
-    let (mask, lanes) = if is_mask(&ty) {
-        (&ty, &result)
-    } else {
-        (&result, &ty)
-    };
     let count = lanes_of(mask);
-    if !is_mask(mask) || is_mask(lanes) || lane_only(lanes) || ![8, 16, 32, 64].contains(&count) {
+    if ![8, 16, 32, 64].contains(&count) {
         return false;
     }
     let block = cx.block_of(operation);
