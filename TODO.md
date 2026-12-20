@@ -12,19 +12,20 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With debug verification on, all 100 files of each of seeds 7170, 7171 and 7172 match exactly at the pin
-(296 distinct files from the local corpus of 14,476). With `--extra-args="--relocation-model=static"`,
-all 50 files of seed 7173 also match. All 1000 files of seed 7048 matched at `caf1b9e9`.
+With the default debug verification levels and again with `LLPARSE_VERIFY_EACH=1`, all 100
+files of each of seeds 7174, 7175 and 7176 match exactly at the pin (299 distinct files from
+the local corpus of 14,476). Both runs also match all 50 files of seed 7177 with
+`--extra-args="--relocation-model=static"`. All 1000 files of seed 7048 matched at `caf1b9e9`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
 the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Against `c2d29adf8`, diagnostics and exit status match in all 43,428 comparisons.
-Assembly is unchanged for Haswell tuned for znver4. With default and static relocation,
-only `7451fb29` and `9b234ecc` changed. Each avoids a reload before an indirect call,
-and all four assemblies match Python.
+Assembly, diagnostics and exit status match `a2dd4b374` in all 43,428 comparisons.
+The analysis manager and verification changes reduced dist user instructions by 0.48% on
+the minimal function, 1.51% across the 15 small inputs and 1.68% on the 4096-field reader
+with Haswell tuned for znver4. Release builds still run full verification after allocation.
 At `f43f55f81`, keeping or discarding local SSA names gave identical results in all three modes. Compared with `866b0bc6c`, only the 25 files with block
 addresses changed in each run. Only the `.LBA` labels changed, and all 75 assemblies match Python.
 
