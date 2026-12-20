@@ -24,75 +24,89 @@ are functions, so the runner supplies the methods on a short-lived argument
 to each call. This leaves change flags and the result of
 `run_pass_transform` available to their existing callers.
 
-Proposed signatures for `passes/analysis.py`, with the type of the function
-as `F` and the result as `R`. The sketch omits imports and private fields.
+An analysis is a module-level function. The `@analysis` decorator attaches
+its preservation groups (empty by default) and comparison function and
+returns the original callable. This is all the registration needed.
+The comparator takes the IR function, cached result and rebuilt result
+and returns the first difference as text or `None` for a match.
+
+Proposed signatures for `passes/analysis.py`. The runner binds the IR
+function of type `F`. The caller supplies any remaining positional arguments
+`Args` and receives a result of type `R`.
 
 ```python
-@dataclass(slots=True, frozen=True, eq=False)
-class Analysis[F, R]:
-    name: str
-
-class AnalysisQueries[F]:
-    def get_analysis[R](self, key: Analysis[F, R]) -> R: ...
-    def get_cached_analysis[R](self, key: Analysis[F, R]) -> R | None: ...
-
-class AnalysisManager[F](AnalysisQueries[F]):
+class AnalysisManager[F]:
+    def get_analysis[R, *Args](
+        self, build: Callable[[F, AnalysisManager[F], *Args], R], /, *args: *Args
+    ) -> R: ...
+    def get_cached_analysis[R, *Args](
+        self, build: Callable[[F, AnalysisManager[F], *Args], R], /, *args: *Args
+    ) -> R | None: ...
     def mark_all_analyses_preserved(self) -> None: ...
     def mark_cfg_analyses_preserved(self) -> None: ...
-    def mark_analyses_preserved(self, *keys: Analysis[F, object]) -> None: ...
+    def mark_analyses_preserved(self, *analyses: Callable[..., object]) -> None: ...
     def invalidate_all(self) -> None: ...
-
-class AnalysisRegistry[F]:
-    def register[R](
-        self,
-        key: Analysis[F, R],
-        build: Callable[[F, AnalysisQueries[F]], R],
-        difference: Callable[[F, R, R], str | None],
-        *,
-        requires: tuple[Analysis[F, object], ...] = (),
-        cfg: bool = False,
-    ) -> None: ...
 ```
 
-Declare keys once next to the MIR analysis adapters. Build a registry in
-pipeline setup, register prerequisites first, then freeze it. For example,
-after registering `LOOPS` and `BRANCH_PROBABILITIES`,
+For example, the MIR adapters can use the existing graph algorithms.
 
 ```python
-FREQUENCIES = Analysis[MIFunction, BlockFrequencyInfo[Block]]("frequencies")
-
-def build_frequencies(
-    function: MIFunction, am: AnalysisQueries[MIFunction]
-) -> BlockFrequencyInfo[Block]:
-    return compute_block_frequencies(
-        am.get_analysis(LOOPS), am.get_analysis(BRANCH_PROBABILITIES)
+@analysis(preserved_by=(CFG,), compare=compare_dominators)
+def dominators(
+    function: MIFunction, am: AnalysisManager[MIFunction]
+) -> DominatorTree[Block]:
+    return compute_dominator_tree(
+        function.entry(), predecessor_blocks, successor_blocks
     )
 
-registry.register(
-    FREQUENCIES, build_frequencies, frequency_difference,
-    requires=(LOOPS, BRANCH_PROBABILITIES),
-)
+@analysis(compare=compare_frequencies)
+def frequencies(
+    function: MIFunction, am: AnalysisManager[MIFunction]
+) -> BlockFrequencyInfo[Block]:
+    return compute_block_frequencies(
+        am.get_analysis(loops), am.get_analysis(branch_probabilities)
+    )
 ```
 
-Reject duplicate keys or diagnostic names, unknown prerequisites and
-forward references. This gives a topological order and rules out cycles.
-Build all declared prerequisites on a miss, then call the builder with
-queries restricted to those keys. Reject undeclared queries even on hits.
-Only publish successful, non-`None` results. A cached query never builds
-anything. Availability may save work but must never affect generated code.
-Builders read the function and fixed configuration only. Different graph
-views or analysis options need distinct keys. Keep ad hoc variants local.
+Within one IR function the key is `(build, args)`. Python functions have
+identity equality. Use qualified names for diagnostics only. Arguments
+must be immutable and hashable, and equal arguments must be interchangeable
+for that analysis. Give each option a single positional spelling. A named
+preservation mark covers all cached argument tuples for that function.
+
+### Discovering dependencies
+
+On a miss, `get_analysis` pushes a construction frame for the key, calls
+`build(function, am, *args)` and inserts the completed result with its
+direct dependencies into a Python dict. Reserve `None` for a cache miss.
+Reject a request to build an active key with a diagnostic showing the
+cycle. Pop the frame even on failure and never publish partial results.
+Use slotted dataclasses for frames and entries.
+
+Every successful query made by a builder records the returned key in
+the caller's frame, including hits on entries built by an earlier pass.
+Record each key once in first-query order. `get_cached_analysis` records
+a hit the same way and returns `None` without building on a miss.
+A builder must route nested analyses through the manager. It may use a
+cached result to save work only if the answer is independent of cache
+availability. Builders read the IR and fixed configuration and may
+neither change the IR nor mark preservation or invalidate results.
+
+For example, if `loops` is already cached, building `frequencies` still
+records its dependency on `loops`. Building `branch_probabilities` can
+query `loops` again. Each consumer records its own direct dependencies.
+A conditional query adds a dependency only on the path that used it.
 
 A pass receives the manager bound to its input, for example,
 
 ```python
 def rewrite(function: MIFunction, am: AnalysisManager[MIFunction]) -> None:
-    tree = am.get_analysis(DOMINATORS)
+    tree = am.get_analysis(dominators)
     if not rewrite_instructions(function, tree):
         am.mark_all_analyses_preserved()
         return
     am.mark_cfg_analyses_preserved()
-    am.mark_analyses_preserved(BRANCH_PROBABILITIES, FREQUENCIES)
+    am.mark_analyses_preserved(branch_probabilities, frequencies)
 ```
 
 Here the rewrite changes only ordinary instructions and leaves all inputs
@@ -102,12 +116,12 @@ costs the next lookup a rebuild. Remove the unused `PreservedKind` literal.
 
 ## What survives
 
-| Key | Requires | What must stay the same |
+| Analysis | Queries | What must stay the same |
 | --- | --- | --- |
-| `DOMINATORS` | none | Reachable ordered CFG from the entry |
-| `LOOPS` | none | Same graph and traversal order, including irreducible regions |
-| `BRANCH_PROBABILITIES` | `LOOPS` | Successor slots, explicit probabilities, irreducible header weights and heuristic inputs |
-| `FREQUENCIES` | `LOOPS`, `BRANCH_PROBABILITIES` | Same loop decomposition and branch information |
+| `dominators` | none | Reachable ordered CFG from the entry |
+| `loops` | none | Same graph and traversal order, including irreducible regions |
+| `branch_probabilities` | `loops` | Successor slots, explicit probabilities, irreducible header weights and heuristic inputs |
+| `frequencies` | `loops`, `branch_probabilities` | Same loop decomposition and branch information |
 | Future SSA liveness | as required by its solver | Definitions, uses including edge arguments, and CFG, plus order for positional results |
 
 Only the first two belong to the initial CFG group. Define the group
@@ -122,14 +136,31 @@ returns-twice dispatch status and distinguishes dead ends from the exit.
 Check those before marking probabilities. Keep allocator worklists and
 mutable liveness updates private.
 
-At the end of **each** invocation, even inside `merged(...)`, visit occupied
-keys in registry order. Keep a key if covered by all, its group or its
-individual mark **and** every prerequisite survived. Discard it otherwise.
-Thus naming frequencies alone saves nothing. Marking CFG and frequencies
-while dropping probabilities also drops frequencies. Compute no new
-results during invalidation. The same rule covers analyses first requested
-inside the pass. Sets serve only for membership. Registry, dependency and
-function order determine walks and diagnostics.
+As in [MLIR's AnalysisManager](https://mlir.llvm.org/doxygen/AnalysisManager_8h_source.html),
+insertion order puts dependencies before their consumers. A hit was
+already present and a miss completes before its caller. Keep this order
+on hits. MLIR lets an analysis check its dependencies in `isInvalidated`.
+Here the manager already knows the dependencies from construction.
+
+At the end of **each** invocation, even inside `merged(...)`, filter the
+cache in one forward walk. A function is covered if the pass marked all,
+named that function or marked any of its preservation groups.
+
+```python
+surviving = {}
+for key, entry in cache.items():
+    build, args = key
+    if covered(build) and all(dep in surviving for dep in entry.dependencies):
+        surviving[key] = entry
+cache = surviving
+```
+
+Thus marking CFG and `frequencies` while dropping `branch_probabilities`
+also drops `frequencies`. This handles transitive dependencies without
+a reverse index or a separate sort. Compute no new results during
+invalidation. The same rule covers analyses first requested inside the
+pass. Use sets only for membership. Query and function order determine
+walks and diagnostics.
 
 Treat shared results as read-only, including their nested lists and maps.
 A pass may query while its inputs are valid. Before querying after an edit
@@ -143,10 +174,10 @@ to do so.
 
 ## Ownership and boundaries
 
-`PassRunContext` owns the registry and active function caches. One cache
-per function object, one result per key object. Both LLVM `Function` and
-`MIFunction` hash by identity. Use them directly, with separate registries
-for the two IR types. Use `identity_key` for a future value-equal owner.
+`PassRunContext` owns one cache per active IR function, with one result
+per analysis and argument tuple. Both LLVM `Function` and
+`MIFunction` hash by identity. Use them directly as cache owners.
+Use `identity_key` for a future value-equal owner.
 Names, stage numbers and addresses cannot identify a function. Keep the
 cache outside the IR and out of captures. Release it in the function
 driver's `finally`, including stops and errors, even if the module keeps
@@ -275,9 +306,10 @@ before one sees it. Run
 ### Full cache audit
 
 After the structural checks succeed, enumerate the current function's live
-entries in registry order. Use one empty scratch cache for the whole
-audit, with the same IR and configuration. Resolve every dependency through that cache,
-once per key. Compare with the registered `difference` function. Abort on
+entries in insertion order. Replay each query with its original arguments
+in one initially empty scratch cache on the same IR and configuration.
+Resolve nested queries through that cache, once per key. Compare each
+result with the analysis function's `compare` callback. Abort on
 the first mismatch, reporting function, stages since the last full point,
 key, first differing field, block or successor slot and both values.
 Never repair a mismatch silently. No separate debug switch is needed.
@@ -317,7 +349,7 @@ Replace `before_regalloc`, `after_regalloc` and their shared mutable
 context with an optional invocation-local measurement in the allocation
 adapter. Let the runner invoke its prepare and finish methods inside the
 normal boundaries, with state scoped to that call. After stop-before
-and before allocation, request `FREQUENCIES` and save the immutable input
+and before allocation, request `frequencies` and save the immutable input
 table and estimated input cost. After
 invalidation and verification, estimate the output with **that same input
 table**, print the comparison and release the snapshot even on failure.
@@ -333,7 +365,9 @@ hoisting, as its check spans two passes.
    Keep the original callable for selectors and avoid retrying a pass on
    `TypeError`. Test cache hits and misses, transitive eviction, forgotten
    marks, two functions with the same name, replacements, errors and stops.
-2. Register dominance and route the verifier and first consumers through
+   Cover distinct arguments, conditional queries, nested cached hits and
+   misses, cycle detection and unwinding after a failed build.
+2. Add the dominance adapter and route the verifier and first consumers through
    it. Add full comparison before changing verification frequency. Test a
    falsely preserved tree after retargeting an edge, unreachable blocks,
    self-loops and a changed sibling order. Then enable the proposed light
@@ -341,7 +375,7 @@ hoisting, as its check spans two passes.
    Test a broken edge at a light boundary, a bad interior operand at full,
    and a cycle caught before scheduling. Update `passes.md` and
    `mir_verify.md` with the new verification points when they land.
-3. Register loops, probabilities and frequencies. Migrate placement,
+3. Add adapters for loops, probabilities and frequencies. Migrate placement,
    allocation and its report, edge moves, frame layout, `vzeroupper` and
    layout individually. Audit intervening passes for marks. Test changing
    only weights, parallel successors, split edges, closed cycles and an
