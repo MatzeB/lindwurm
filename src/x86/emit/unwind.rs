@@ -18,7 +18,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use crate::graph::dfs::postorder;
-use crate::ir::{BlockId, OperationId, Trait, ValueId};
+use crate::ir::{BlockId, IdMap, OperationId, Trait, ValueId};
 use crate::mir::notes::{NoteItem, Notes};
 use crate::mir::{Context, FunctionProperty, MIFunction, Type};
 use crate::x86::access::operand_value;
@@ -150,7 +150,7 @@ struct State {
 struct Row {
     register: Register,
     offset: i64,
-    saved: Vec<Option<Location>>,
+    saved: [Option<Location>; PUSH_ORDER.len()],
 }
 
 fn entry_state() -> State {
@@ -172,10 +172,7 @@ fn initial_row() -> Row {
     Row {
         register: R_RSP,
         offset: -ENTRY_OFFSET,
-        saved: PUSH_ORDER
-            .iter()
-            .map(|&r| Some(Location::Register(r)))
-            .collect(),
+        saved: PUSH_ORDER.map(|r| Some(Location::Register(r))),
     }
 }
 
@@ -311,12 +308,6 @@ fn whole(cx: &Context, value: ValueId) -> Option<Register> {
 type Ranges = Option<Vec<(i64, i64)>>;
 
 type Held = Rc<Vec<Rc<Locations>>>;
-type Write = (
-    OperationId,
-    crate::x86::registers::RegisterUnits,
-    Option<FrameChange>,
-);
-
 struct Step {
     operation: OperationId,
     after: Frame,
@@ -326,7 +317,7 @@ struct Step {
     call: bool,
 }
 
-fn written(cx: &Context, operation: OperationId) -> Write {
+fn written(cx: &Context, operation: OperationId) -> (Step, Option<FrameChange>) {
     let mut units = clobbered_register_units(cx, operation);
     for &value in cx.operation(operation).results() {
         if let Some(register) = assigned_register(cx, value) {
@@ -338,7 +329,21 @@ fn written(cx: &Context, operation: OperationId) -> Write {
     } else {
         None
     };
-    (operation, units, change)
+    (
+        Step {
+            operation,
+            units,
+            // Filled in by resolve once the incoming frame is known.
+            after: Frame {
+                rsp: None,
+                rbp: None,
+            },
+            ranges: None,
+            copies: Vec::new(),
+            call: false,
+        },
+        change,
+    )
 }
 
 fn stores(cx: &Context, operation: OperationId, frame: &Frame) -> Ranges {
@@ -468,19 +473,12 @@ fn copied_one(
     })
 }
 
-fn resolve(cx: &Context, frame: Frame, (operation, units, change): Write) -> Step {
-    let after = change.map_or(frame, |c| step_frame(c, frame));
-    let ranges = stores(cx, operation, &frame);
-    let copies = copies(cx, operation, &frame, &ranges);
-    let call = opcode_of(cx, operation).is_some_and(|o| o.info().has_trait(traits::IS_CALL));
-    Step {
-        operation,
-        after,
-        units,
-        ranges,
-        copies,
-        call,
-    }
+fn resolve(cx: &Context, frame: Frame, effect: &mut Step, change: Option<FrameChange>) {
+    let operation = effect.operation;
+    effect.after = change.map_or(frame, |c| step_frame(c, frame));
+    effect.ranges = stores(cx, operation, &frame);
+    effect.copies = copies(cx, operation, &frame, &effect.ranges);
+    effect.call = opcode_of(cx, operation).is_some_and(|o| o.info().has_trait(traits::IS_CALL));
 }
 
 fn step(effect: &Step, before: &Held) -> Held {
@@ -525,31 +523,47 @@ fn step(effect: &Step, before: &Held) -> Held {
     locations.map_or_else(|| Rc::clone(before), Rc::new)
 }
 
-/// A forward data flow's value at the top of each block reachable from the entry, starting
-/// optimistically from what the first path brings.
+/// Both fixed points visit reachable blocks in reverse postorder. The
+/// emitted layout can have a different order and include unreachable blocks.
+struct Order {
+    blocks: Vec<BlockId>,
+    index: IdMap<BlockId, usize>,
+}
+
+impl Order {
+    fn new(cx: &Context, entry: BlockId) -> Self {
+        let mut blocks = postorder([entry], |b| cx.successors_iter(b));
+        blocks.reverse();
+        let index = blocks.iter().enumerate().map(|(i, &b)| (b, i)).collect();
+        Self { blocks, index }
+    }
+}
+
+/// Start optimistically from what the first path brings. None means no
+/// path has reached this block yet, distinct from a frame of unknown offsets.
 fn solve<T: Clone + PartialEq>(
     cx: &Context,
-    order: &[BlockId],
+    order: &Order,
     entry: T,
-    step: impl Fn(BlockId, &T) -> T,
+    step: impl Fn(usize, &T) -> T,
     meet: impl Fn(&T, &T) -> T,
-) -> HashMap<BlockId, T> {
-    let mut at_entry: HashMap<BlockId, T> = HashMap::from_iter([(order[0], entry)]);
+) -> Vec<Option<T>> {
+    let mut at_entry = vec![None; order.blocks.len()];
+    at_entry[0] = Some(entry);
     let mut changed = true;
     while changed {
         changed = false;
-        for &block in order {
-            let Some(value) = at_entry.get(&block) else {
-                continue;
-            };
-            let value = step(block, value);
-            for successor in cx.successors(block) {
-                let merged = match at_entry.get(&successor) {
+        for (i, &block) in order.blocks.iter().enumerate() {
+            let Some(value) = &at_entry[i] else { continue };
+            let value = step(i, value);
+            for successor in cx.successors_iter(block) {
+                let slot = &mut at_entry[order.index[&successor]];
+                let merged = match slot.as_ref() {
                     None => value.clone(),
                     Some(known) => meet(known, &value),
                 };
-                if at_entry.get(&successor) != Some(&merged) {
-                    at_entry.insert(successor, merged);
+                if slot.as_ref() != Some(&merged) {
+                    *slot = Some(merged);
                     changed = true;
                 }
             }
@@ -594,78 +608,91 @@ fn meet_frames(a: &Frame, b: &Frame) -> Frame {
     }
 }
 
-type Steps = HashMap<BlockId, Vec<Step>>;
+struct Steps {
+    effects: Vec<Step>,
+    starts: Vec<usize>,
+}
 
-/// Solve the sparse frame changes first, then resolve each instruction for both walks.
-fn steps(cx: &Context, order: &[BlockId]) -> (HashMap<BlockId, Frame>, Steps) {
-    let mut writes = HashMap::default();
-    let mut changes = HashMap::default();
-    for &block in order {
-        let block_writes: Vec<_> = instructions(cx, block).map(|op| written(cx, op)).collect();
-        changes.insert(
-            block,
-            block_writes.iter().filter_map(|w| w.2).collect::<Vec<_>>(),
-        );
-        writes.insert(block, block_writes);
+impl Steps {
+    fn block(&self, index: usize) -> &[Step] {
+        &self.effects[self.starts[index]..self.starts[index + 1]]
     }
+}
+
+/// Keep sparse frame changes separately for the first solve. A back edge
+/// can invalidate a provisional stack address, so resolve transfers in
+/// place only after convergence.
+fn steps(cx: &Context, order: &Order, entry: Frame) -> (Vec<Option<Frame>>, Steps) {
+    let count = order
+        .blocks
+        .iter()
+        .map(|&b| cx.block(b).operations().len())
+        .sum();
+    let mut effects = Vec::with_capacity(count);
+    let mut starts = Vec::with_capacity(order.blocks.len() + 1);
+    let mut changes = Vec::new();
+    let mut first = Vec::with_capacity(order.blocks.len() + 1);
+    for &block in &order.blocks {
+        starts.push(effects.len());
+        first.push(changes.len());
+        for operation in instructions(cx, block) {
+            let (effect, change) = written(cx, operation);
+            if let Some(change) = change {
+                changes.push((effects.len(), change));
+            }
+            effects.push(effect);
+        }
+    }
+    starts.push(effects.len());
+    first.push(changes.len());
     let frames = solve(
         cx,
         order,
-        entry_state().frame,
-        |b, f| {
-            changes[&b]
+        entry,
+        |i, f| {
+            changes[first[i]..first[i + 1]]
                 .iter()
-                .fold(*f, |frame, &c| step_frame(c, frame))
+                .fold(*f, |frame, &(_, c)| step_frame(c, frame))
         },
         meet_frames,
     );
-    // A back edge may invalidate a provisional stack address. Resolve stores
-    // and transfers only once the incoming frames have converged.
-    let mut steps = HashMap::default();
-    for &block in order {
-        let mut frame = frames[&block];
-        let resolved = writes
-            .remove(&block)
-            .unwrap()
-            .into_iter()
-            .map(|write| {
-                let effect = resolve(cx, frame, write);
-                frame = effect.after;
-                effect
-            })
-            .collect();
-        steps.insert(block, resolved);
+    let mut changes = changes.into_iter().peekable();
+    for (i, bounds) in starts.windows(2).enumerate() {
+        let mut frame = frames[i].expect("reachable block");
+        for (offset, effect) in effects[bounds[0]..bounds[1]].iter_mut().enumerate() {
+            let change = changes
+                .next_if(|&(position, _)| position == bounds[0] + offset)
+                .map(|(_, c)| c);
+            resolve(cx, frame, effect, change);
+            frame = effect.after;
+        }
     }
-    (frames, steps)
+    debug_assert!(changes.next().is_none());
+    (frames, Steps { effects, starts })
 }
 
-/// The state at the top of each block reachable from the entry. The frame comes first, to its
-/// fixed point: which stores reach which slots depends on it.
-fn states_at_entry(cx: &Context, entry: BlockId) -> (HashMap<BlockId, State>, Steps) {
-    let mut order = postorder([entry], |b| cx.successors_iter(b));
-    order.reverse();
-    let (frames, steps) = steps(cx, &order);
+/// The state at the top of each reachable block, in solve order.
+fn states_at_entry(cx: &Context, order: &Order) -> (Vec<State>, Steps) {
+    let entry = entry_state();
+    let (frames, steps) = steps(cx, order, entry.frame);
     let locations = solve(
         cx,
-        &order,
-        entry_state().locations,
-        |b, held| {
-            steps[&b]
+        order,
+        entry.locations,
+        |i, held| {
+            steps
+                .block(i)
                 .iter()
                 .fold(held.clone(), |before, effect| step(effect, &before))
         },
         meet_locations,
     );
-    let states = locations
+    let states = frames
         .into_iter()
-        .map(|(b, locations)| {
-            (
-                b,
-                State {
-                    frame: frames[&b],
-                    locations,
-                },
-            )
+        .zip(locations)
+        .map(|(frame, locations)| State {
+            frame: frame.expect("reachable block"),
+            locations: locations.expect("reachable block"),
         })
         .collect();
     (states, steps)
@@ -688,7 +715,8 @@ pub fn unwind_state_after(
     let mut state = state.0.clone();
     for &operation in operations {
         if !cx.has_trait(operation, &Trait::Unscheduled) {
-            let effect = resolve(cx, state.frame, written(cx, operation));
+            let (mut effect, change) = written(cx, operation);
+            resolve(cx, state.frame, &mut effect, change);
             state = State {
                 frame: effect.after,
                 locations: step(&effect, &state.locations),
@@ -703,9 +731,12 @@ pub fn unwind_entry_states(cx: &Context, function: &MIFunction) -> HashMap<Block
     let Some(entry) = function.entry(cx) else {
         return HashMap::default();
     };
-    states_at_entry(cx, entry)
-        .0
+    let order = Order::new(cx, entry);
+    let (states, _) = states_at_entry(cx, &order);
+    order
+        .blocks
         .into_iter()
+        .zip(states)
         .map(|(block, state)| (block, EntryState(state)))
         .collect()
 }
@@ -765,12 +796,11 @@ fn row(
             function.name.escaped()
         ));
     };
-    let mut saved = Vec::new();
+    let mut saved = current.saved;
     for (index, &register_saved) in PUSH_ORDER.iter().enumerate() {
         if !kept.contains(&register_saved) {
             // The caller does not expect it back (preserve_none): the rows keep the CIE's rule,
             // as llc's do.
-            saved.push(current.saved[index]);
             continue;
         }
         let held = &state.locations[index];
@@ -791,7 +821,7 @@ fn row(
                 register_saved.name()
             ));
         }
-        saved.push(location);
+        saved[index] = location;
     }
     Ok(Row {
         register,
@@ -851,19 +881,20 @@ pub fn cfi_rows(
     let Some(entry) = function.entry(cx) else {
         return Ok(rows);
     };
-    let (at_entry, steps) = states_at_entry(cx, entry);
+    let order = Order::new(cx, entry);
+    let (at_entry, steps) = states_at_entry(cx, &order);
     let frame_pointer = crate::x86::policy::X86Policy::of_function(function).is_ok_and(|policy| {
         policy.decide_frame_pointer(cx, function) == crate::x86::policy::FramePointerKind::All
     });
     let mut emitted = initial_row();
     let kept = crate::x86::callee_saves::saved_registers(cx, function);
     for &block in layout {
-        let Some(state) = at_entry.get(&block) else {
+        let Some(&index) = order.index.get(&block) else {
             continue;
         };
-        let mut state = state.clone();
+        let mut state = at_entry[index].clone();
         let mut previous: Option<OperationId> = None;
-        for effect in &steps[&block] {
+        for effect in steps.block(index) {
             let operation = effect.operation;
             let terminator = cx.has_trait(operation, &Trait::Terminator);
             if terminator && cx.has_trait(operation, &Trait::NoCode) {
@@ -922,4 +953,85 @@ pub fn cfi_notes(cx: &Context, function: &MIFunction) -> Result<Notes, String> {
         }
     }
     Ok(notes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn example(back_edge: bool) -> crate::mir::Module {
+        let destination = if back_edge { "save" } else { "done" };
+        crate::mir_parse::parse_file(format!(
+            r#"target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+x = import x86
+func @f scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {{
+  ^entry(%s:state, %p:x.rsp, %b:x.rbx):
+    x.JMP_1
+    > ^save %s, %p
+  ^save(%t:state, %q:x.rsp):
+    %u:state, %r:x.rsp = x.PUSH64r %t:state, %q:x.rsp, %b:x.gr64
+    x.JMP_1
+    > ^{destination} %u, %r
+  ^dead(%v:state, %a:x.rsp):
+    x.JMP_1
+    > ^done %v, %a
+  ^done(%w:state, %d:x.rsp):
+    x.RET64
+    > ^exit %w
+  ^exit(%e:state):
+}}
+"#
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn back_edge_invalidates_the_first_push_address() {
+        let module = example(true);
+        let cx = &module.contexts[0];
+        let blocks = module.functions[0].blocks(cx);
+        let order = Order::new(cx, blocks[0]);
+        let (states, steps) = states_at_entry(cx, &order);
+        let save = order.index[&blocks[1]];
+        let push = &steps.block(save)[0];
+        // The first path would save RBX at CFA - 16. Each trip pushes
+        // again, so no fixed slot describes the transfer after the meet.
+        assert_eq!(
+            stores(cx, push.operation, &entry_state().frame),
+            Some(vec![(-16, -8)])
+        );
+        assert_eq!(states[save].frame.rsp, None);
+        assert_eq!(push.ranges, None);
+        assert!(push.copies.is_empty());
+    }
+
+    #[test]
+    fn cfi_follows_addresses_even_when_a_successor_is_emitted_first() {
+        let module = example(false);
+        let cx = &module.contexts[0];
+        let f = &module.functions[0];
+        let &[entry, save, _, done, _] = f.blocks(cx) else {
+            panic!()
+        };
+        let rows = cfi_rows(cx, f, &[entry, done, save]).unwrap();
+        assert_eq!(rows.at_top[&done][0].kind, CfiKind::DefCfaOffset);
+        assert_eq!(rows.at_top[&done][0].offset, 16);
+        assert_eq!(rows.at_top[&save][0].offset, 8);
+    }
+
+    #[test]
+    fn unreachable_layout_block_does_not_change_rows() {
+        let module = example(false);
+        let cx = &module.contexts[0];
+        let f = &module.functions[0];
+        let &[entry, save, dead, done, _] = f.blocks(cx) else {
+            panic!()
+        };
+        let with = cfi_rows(cx, f, &[entry, save, dead, done]).unwrap();
+        let without = cfi_rows(cx, f, &[entry, save, done]).unwrap();
+        assert!(!unwind_entry_states(cx, f).contains_key(&dead));
+        assert_eq!(with.at_top, without.at_top);
+        assert_eq!(with.after, without.after);
+    }
 }
