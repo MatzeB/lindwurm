@@ -178,3 +178,20 @@ fn ascii_runs_end_at_the_same_byte_as_unicode_names_and_label_suffixes() {
     assert_eq!(scanner.scan(), Token::INumber("32"));
     assert_eq!(scanner.diagnostics, ["line 3: Unexpected char '\\udcff'"]);
 }
+
+#[test]
+fn valid_and_byte_input_give_the_same_unicode_token_boundaries() {
+    let input = "ret.α: %β 123 4.5 ;";
+    let mut raw = input.as_bytes().to_vec();
+    raw.push(0xff);
+    let mut valid = Scanner::new(input);
+    let mut bytes = Scanner::new(&raw);
+    for _ in 0..4 {
+        assert_eq!(valid.scan(), bytes.scan());
+        assert_eq!(valid.position(), bytes.position());
+    }
+    assert_eq!(valid.scan(), Token::Eos);
+    assert_eq!(bytes.scan(), Token::Eos);
+    assert!(valid.diagnostics.is_empty());
+    assert!(bytes.diagnostics.is_empty());
+}

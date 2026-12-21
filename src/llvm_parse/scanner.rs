@@ -265,6 +265,9 @@ const NOT_UTF8: char = char::REPLACEMENT_CHARACTER;
 /// The scanner over one text, its bytes: Python reads the file as `str` with `surrogateescape`.
 pub struct Scanner<'a> {
     text: &'a [u8],
+    // Only a shortcut for spans scanned as characters. Comments and quoted
+    // strings can contain arbitrary bytes, so failure is not a diagnostic.
+    validated: Option<&'a str>,
     /// The position of the current character.
     position: usize,
     line: usize,
@@ -279,8 +282,10 @@ pub struct Scanner<'a> {
 
 impl<'a> Scanner<'a> {
     pub fn new(text: &'a (impl AsRef<[u8]> + ?Sized)) -> Self {
+        let text = text.as_ref();
         Scanner {
-            text: text.as_ref(),
+            text,
+            validated: std::str::from_utf8(text).ok(),
             position: 0,
             line: 1,
             error: false,
@@ -306,7 +311,10 @@ impl<'a> Scanner<'a> {
 
     /// The text from `start` to `end`, which the scanner read as characters.
     fn str(&self, start: usize, end: usize) -> &'a str {
-        std::str::from_utf8(&self.text[start..end]).expect("scanned characters")
+        match self.validated {
+            Some(text) => &text[start..end],
+            None => std::str::from_utf8(&self.text[start..end]).expect("scanned characters"),
+        }
     }
 
     /// The character at `position` and its length in bytes; a byte that is no UTF-8 is
