@@ -12,12 +12,12 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With the default debug verification levels, all 100 files of each of seeds 7186, 7187
-and 7188 match exactly (299 distinct files from the local corpus of 14,476), as do all 50
-files of seed 7189 with `--extra-args="--relocation-model=static"`. On these 350 runs and
-seven Haswell inputs tuned for znver4, the previous and current allocator lookahead
-agree at every block entry, exit and suffix position after converting block positions
-to distances from the query. At `ca884c9d9`, seeds 7174–7176 and 7177 static also
+With the default debug verification levels, all 100 files of each of seeds 7190, 7191
+and 7192 match exactly (300 distinct files from the local corpus of 14,476), as do all 50
+files of seed 7193 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
+old and new allocator lookahead agreed at every block entry, exit and suffix position
+on seeds 7186–7188, 7189 static and seven Haswell inputs tuned for znver4 after
+converting block positions to distances from the query. At `ca884c9d9`, seeds 7174–7176 and 7177 static also
 matched with `LLPARSE_VERIFY_EACH=1`. All 1000 files of seed 7048 matched at `caf1b9e9`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
@@ -25,7 +25,7 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `5a94a563b` in all 43,428 comparisons.
+Assembly, diagnostics and exit status match `7a3af7f30` in all 43,428 comparisons.
 
 On the 4096-field reader with Haswell tuned for znver4 and static relocation, six
 interleaved dist runs per version gave median peak RSS of 1,051 MiB at `5a94a563b`,
@@ -245,10 +245,12 @@ Reprofile after the recent lookahead, unwind and vector GEP changes.
   structural keys. Compare the old and new equivalence classes directly, including
   commutative operands, result classes and the select hints excluded from equality.
   Keep candidate order and the choice of representative.
-- [ ] **Rank 7, pressure scheduling.** Wait for the Python scheduler pin before changing
-  `x86/schedule/pressure_schedule.rs`. Then remeasure `build_problem` and ready-list
-  construction. Look for buffers to reuse and input clones made only to enumerate
-  dependencies. Preserve reverse ready order, stable ties and search budgets.
+- [x] **Rank 7, pressure scheduling.** `58ed3234e` shares liveness, skips blocks with
+  one legal order and builds adjacency problems only for separated pairs. Search
+  evaluates the baseline once and updates ready sets only for surviving states,
+  preserving reverse trial order, exact ties and budgets. Dist user instructions
+  fell 8.18% across the seven inputs and 5.00% across the 15 small inputs with
+  Haswell tuned for znver4 and static relocation (sums of paired-run medians).
 
 ### Larger gaps without a small fix
 
@@ -258,9 +260,10 @@ Reprofile after the recent lookahead, unwind and vector GEP changes.
   reconstructing parameters and applying deferred `replace_block_arguments` edits.
 - [ ] In vector legalization, separate `component_policy` and `Legalizer::piece` from
   the constant GEP decoding already addressed.
-- [ ] Measure pressure scheduler beam search separately from problem construction,
-  especially copying pressure state and evaluating candidate suffixes. Changes to
-  search width, pruning or allocation decisions need a Python change first.
+- [ ] Reduce pressure state copies without changing candidate order. On `c3c4c4e3`
+  after rank 7, beam search accounted for 9.2% of sampled user cycles and
+  `build_problem` for 0.7%. Changes to search width, pruning or allocation
+  decisions need a Python change first.
 
 ### Tables still using the previous hash
 
