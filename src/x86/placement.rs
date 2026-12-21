@@ -21,7 +21,9 @@ use crate::mir::{Context, GenericOp, MIFunction, OperationProperties, Type, add_
 use crate::x86::extension_analysis::{opcode_of, register_extension_of};
 use crate::x86::instructions::*;
 use crate::x86::operands::PropValue;
-use crate::x86::registers::{R_EFLAGS, Register};
+use crate::x86::registers::{R_EFLAGS, Register, RegisterClass, SubRegIndex};
+use smallvec::SmallVec;
+use std::hash::{BuildHasher, Hash, Hasher};
 
 type Registers = [Register];
 
@@ -595,7 +597,7 @@ fn speculates(
 // Common subexpression elimination.
 
 trait CsePolicy {
-    fn key(&self, cx: &Context, operation: OperationId) -> Option<String>;
+    fn key(&self, cx: &Context, operation: OperationId) -> Option<Key>;
     fn merge(
         &mut self,
         cx: &mut Context,
@@ -623,32 +625,79 @@ fn replace_operation_with(cx: &mut Context, operation: OperationId, replacement:
     cx.invalidate_operation(operation);
 }
 
-/// Operations with the same opcode, operand values and properties are the same.
-fn structural_key(cx: &Context, operation: OperationId) -> Option<String> {
-    if cx.has_trait(operation, &Trait::Terminator)
-        || cx.has_trait(operation, &Trait::Keep)
-        || cx.has_trait(operation, &Trait::Distinct)
-    {
-        return None;
+type Results = SmallVec<[Option<(RegisterClass, Option<SubRegIndex>)>; 2]>;
+type Read = (
+    Option<ValueId>,
+    RegisterClass,
+    Option<SubRegIndex>,
+    Option<RegisterClass>,
+);
+
+/// Operand identities are captured when the operation is visited. Keep the
+/// large property records in the IR, checking equality on a live representative
+/// of each class in the bucket. A hash match alone never permits a merge.
+#[derive(PartialEq, Eq, Hash)]
+enum Key {
+    Structural(
+        crate::ir::OpId,
+        SmallVec<[Option<ValueId>; 3]>,
+        u64,
+        Results,
+    ),
+    Commutative(Opcode, SmallVec<[Read; 3]>, Results),
+    SubRegisters(Opcode, SmallVec<[ValueId; 2]>),
+    SubImmediate(Opcode, Option<ValueId>, u64),
+}
+
+/// `invert_ccode_uses` can change a keyed user's properties, but it also
+/// redirects its flags operand to the survivor. No later key can name the
+/// dropped flags and reach that user's old bucket.
+#[derive(Clone, Copy)]
+enum Compare {
+    Properties,
+    Immediate,
+    None,
+}
+
+impl Compare {
+    fn equal(self, cx: &Context, a: OperationId, b: OperationId) -> bool {
+        match self {
+            Self::Properties => {
+                cx.operation(a).properties::<OperationProperties>()
+                    == cx.operation(b).properties::<OperationProperties>()
+            }
+            Self::Immediate => {
+                crate::x86::extension_analysis::property(cx, a, "src2")
+                    == crate::x86::extension_analysis::property(cx, b, "src2")
+            }
+            Self::None => true,
+        }
     }
+}
+
+fn property_hash(properties: Option<&OperationProperties>) -> u64 {
+    let mut h = crate::hash::IdHasher::default();
+    if let Some(p) = properties {
+        // Hint and ProbeData compare equal regardless of their contents.
+        p.fields().hash(&mut h);
+        for constraint in &p.operand_constraints {
+            constraint.hash(&mut h);
+        }
+        // Most records here are machine fields or Plain. For generic records
+        // use the kind as a bucket and compare the full record on a hit.
+        std::mem::discriminant(p.generic()).hash(&mut h);
+    }
+    h.finish()
+}
+
+fn structural_key(cx: &Context, operation: OperationId) -> Key {
     let op = cx.operation(operation);
-    let operands: Vec<Option<ValueId>> =
-        op.operands().iter().map(|&o| cx.operand(o).value).collect();
-    // A conditional move's select hints take no part in equality.
-    let properties = op.properties::<OperationProperties>().map(|p| {
-        let mut p = p.clone();
-        if let Some((probabilities, profiled)) =
-            crate::x86::operands::select_hints_mut(p.fields_mut())
-        {
-            *probabilities = None;
-            *profiled = false;
-        }
-        if let Some(unpredictable) = crate::x86::operands::unpredictable_mut(p.fields_mut()) {
-            *unpredictable = false;
-        }
-        p
-    });
-    Some(format!("{:?}|{:?}|{:?}", op.name, operands, properties))
+    Key::Structural(
+        op.name,
+        op.operands().iter().map(|&o| cx.operand(o).value).collect(),
+        property_hash(op.properties::<OperationProperties>()),
+        X86Cse::result_classes(cx, operation),
+    )
 }
 
 fn subtraction_of(opcode: Opcode) -> Option<Opcode> {
@@ -722,15 +771,7 @@ fn invert_ccode_uses(cx: &mut Context, value: ValueId) {
 struct X86Cse;
 
 impl X86Cse {
-    fn result_classes(
-        cx: &Context,
-        operation: OperationId,
-    ) -> Vec<
-        Option<(
-            crate::x86::registers::RegisterClass,
-            Option<crate::x86::registers::SubRegIndex>,
-        )>,
-    > {
+    fn result_classes(cx: &Context, operation: OperationId) -> Results {
         cx.operation(operation)
             .results()
             .iter()
@@ -745,7 +786,7 @@ impl X86Cse {
     /// each with the part of its value it reads but not the tie, which belongs to the position;
     /// none where its properties hold more than operand constraints, which the key would leave
     /// out, or an operand is not a register of a class (Python `_commutative_key`).
-    fn commutative_key(cx: &Context, operation: OperationId) -> Option<String> {
+    fn commutative_key(cx: &Context, operation: OperationId) -> Option<Key> {
         let opcode = opcode_of(cx, operation)?;
         if !crate::x86::gen_tables::folds::COMMUTATIVE.contains(&opcode)
             || !opcode.info().properties().is_empty()
@@ -753,31 +794,23 @@ impl X86Cse {
             return None;
         }
         let constraints = crate::x86::regalloc::support::operand_constraints(cx, operation);
-        let mut reads = Vec::new();
+        let mut reads = SmallVec::new();
         for (index, constraint) in constraints.iter().enumerate() {
             let Some(Type::Class(class)) = constraint else {
                 return None;
             };
             let value = cx.operand(cx.operation(operation).operands()[index]).value;
-            reads.push(format!(
-                "{value:?}/{:?}/{:?}/{:?}",
-                class.class, class.subregister, class.outer
-            ));
+            reads.push((value, class.class, class.subregister, class.outer));
         }
         let first = crate::x86::callee_saves::register_operand(opcode, "src1");
         let second = crate::x86::callee_saves::register_operand(opcode, "src2");
-        let mut swappable = [reads[first].clone(), reads[second].clone()];
-        swappable.sort();
-        let others: Vec<&String> = reads
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| *index != first && *index != second)
-            .map(|(_, read)| read)
-            .collect();
-        Some(format!(
-            "commutative|{}|{swappable:?}|{others:?}|{:?}",
-            opcode.0,
-            Self::result_classes(cx, operation)
+        if reads[first] > reads[second] {
+            reads.swap(first, second);
+        }
+        Some(Key::Commutative(
+            opcode,
+            reads,
+            Self::result_classes(cx, operation),
         ))
     }
 
@@ -787,30 +820,35 @@ impl X86Cse {
 }
 
 impl CsePolicy for X86Cse {
-    fn key(&self, cx: &Context, operation: OperationId) -> Option<String> {
+    fn key(&self, cx: &Context, operation: OperationId) -> Option<Key> {
         let Some(subtraction) = opcode_of(cx, operation).and_then(subtraction_of) else {
-            let key = structural_key(cx, operation)?;
-            if let Some(commutative) = Self::commutative_key(cx, operation) {
-                return Some(commutative);
+            if cx.has_trait(operation, &Trait::Terminator)
+                || cx.has_trait(operation, &Trait::Keep)
+                || cx.has_trait(operation, &Trait::Distinct)
+            {
+                return None;
             }
-            return Some(format!("{key}|{:?}", Self::result_classes(cx, operation)));
+            return Some(
+                Self::commutative_key(cx, operation)
+                    .unwrap_or_else(|| structural_key(cx, operation)),
+            );
         };
-        let values: Vec<Option<ValueId>> = cx
+        let mut values = cx
             .operation(operation)
             .operands()
             .iter()
-            .map(|&o| cx.operand(o).value)
-            .collect();
+            .map(|&o| cx.operand(o).value);
         if matches!(subtraction, SUB32rr | SUB64rr) {
-            let mut set: Vec<usize> = values.iter().flatten().map(|v| v.index()).collect();
+            let mut set: SmallVec<[ValueId; 2]> = values.flatten().collect();
             set.sort_unstable();
             set.dedup();
-            return Some(format!("sub|{}|{set:?}", subtraction.0));
+            return Some(Key::SubRegisters(subtraction, set));
         }
         let immediate = crate::x86::extension_analysis::property(cx, operation, "src2");
-        Some(format!(
-            "sub|{}|{:?}|{immediate:?}",
-            subtraction.0, values[0]
+        Some(Key::SubImmediate(
+            subtraction,
+            values.next().expect("a register"),
+            crate::hash::FastBuild::default().hash_one(immediate),
         ))
     }
 
@@ -866,7 +904,7 @@ fn cse_function<P: CsePolicy>(
     tree: &DominatorTree<BlockId>,
     reconsider: bool,
 ) {
-    let mut table: HashMap<String, Vec<OperationId>> = HashMap::default();
+    let mut table: HashMap<Key, SmallVec<[Vec<OperationId>; 1]>> = HashMap::default();
     for &block in &tree.preorder {
         let roots = cx.block(block).operations().to_vec();
         for operation in block_rpo(cx, &roots) {
@@ -877,7 +915,19 @@ fn cse_function<P: CsePolicy>(
             let Some(key) = policy.key(cx, operation) else {
                 continue;
             };
-            let mut candidates = table.remove(&key).unwrap_or_default();
+            let compare = match key {
+                Key::Structural(..) => Compare::Properties,
+                Key::SubImmediate(..) => Compare::Immediate,
+                _ => Compare::None,
+            };
+            let bucket = table.entry(key).or_default();
+            let Some(candidates) = bucket
+                .iter_mut()
+                .find(|group| compare.equal(cx, group[0], operation))
+            else {
+                bucket.push(vec![operation]);
+                continue;
+            };
             let mut merged = false;
             for index in 0..candidates.len() {
                 let existing = candidates[index];
@@ -888,7 +938,7 @@ fn cse_function<P: CsePolicy>(
                 if let Some(survivor) = policy.merge(cx, existing, operation) {
                     candidates[index] = survivor;
                     if reconsider && policy.moved(cx, survivor) {
-                        merge_declined(policy, cx, tree, &mut candidates, index);
+                        merge_declined(policy, cx, tree, candidates, index);
                     }
                     merged = true;
                     break;
@@ -897,7 +947,6 @@ fn cse_function<P: CsePolicy>(
             if !merged {
                 candidates.push(operation);
             }
-            table.insert(key, candidates);
         }
     }
 }
@@ -1087,7 +1136,7 @@ impl PlacementCse<'_> {
 }
 
 impl CsePolicy for PlacementCse<'_> {
-    fn key(&self, cx: &Context, operation: OperationId) -> Option<String> {
+    fn key(&self, cx: &Context, operation: OperationId) -> Option<Key> {
         self.policy.key(cx, operation)
     }
 
@@ -2019,5 +2068,55 @@ pub fn localize_fixed_addresses_with_budget(
             };
             cx.invalidate_operation(definition);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mir::{generic::FConst, new_context, x86_instructions::instruction_op};
+    use crate::x86::operands::{select_hints_mut, unpredictable_mut};
+
+    #[test]
+    fn placement_keys_ignore_select_hints() {
+        let mut cx = new_context();
+        let function = MIFunction::new(&mut cx, "hints");
+        let block = cx.add_block(function.body, "entry", Default::default());
+        let name = instruction_op(&mut cx, CMOV64rr);
+        let a = cx.add_operation(block, name, OperationProperties::machine(CMOV64rr));
+        let mut props = OperationProperties::machine(CMOV64rr);
+        let (probabilities, profiled) = select_hints_mut(props.fields_mut()).unwrap();
+        *probabilities = Some(vec![35, 65]);
+        *profiled = true;
+        *unpredictable_mut(props.fields_mut()).unwrap() = true;
+        let b = cx.add_operation(block, name, props);
+        assert!(structural_key(&cx, a) == structural_key(&cx, b));
+        assert!(Compare::Properties.equal(&cx, a, b));
+    }
+
+    #[test]
+    fn placement_checks_the_record_on_a_property_hash_collision() {
+        let mut cx = new_context();
+        let function = MIFunction::new(&mut cx, "collision");
+        let block = cx.add_block(function.body, "entry", Default::default());
+        // Generic records of one kind share a property hash. Distinct
+        // floating-point encodings in that bucket must still compare unequal.
+        let [a, b, c] = [
+            "0x7ff8000000000001",
+            "0x7ff8000000000002",
+            "0x7ff8000000000001",
+        ]
+        .map(|text| {
+            cx.add_operation(
+                block,
+                GenericOp::Fconst.id(),
+                OperationProperties::new(FConst {
+                    text: text.to_owned(),
+                }),
+            )
+        });
+        assert!(structural_key(&cx, a) == structural_key(&cx, b));
+        assert!(!Compare::Properties.equal(&cx, a, b));
+        assert!(Compare::Properties.equal(&cx, a, c));
     }
 }

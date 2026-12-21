@@ -254,7 +254,7 @@ impl AddressProps {
 }
 
 /// The value of one field of an instruction's properties.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum PropValue {
     Int(i128),
     /// An immediate that is the address of a symbol.
@@ -290,9 +290,12 @@ impl<T> PartialEq for Hint<T> {
     }
 }
 impl<T> Eq for Hint<T> {}
+impl<T> std::hash::Hash for Hint<T> {
+    fn hash<H: std::hash::Hasher>(&self, _: &mut H) {}
+}
 
 /// What `$N` of an inline assembly template stands for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum AsmOperandKind {
     /// A result of the operation, by its index.
     Result,
@@ -343,7 +346,7 @@ impl AsmOperandKind {
 /// One entry of [`AsmOperands`]: the index of a result or operand, or the immediate. Registers use
 /// their MIR constraint for the default spelling. A mixed-width tie can name a narrower part than
 /// the register allocation needs to preserve.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct AsmOperand {
     pub kind: AsmOperandKind,
     pub index: i64,
@@ -409,7 +412,7 @@ impl AsmOperand {
 
 /// The template's operands in order, and the ties of inputs to outputs: an operand index and the
 /// result it shares a register with.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct AsmOperands {
     pub entries: Vec<AsmOperand>,
     pub ties: Vec<(i64, i64)>,
