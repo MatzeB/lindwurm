@@ -12,9 +12,9 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With the default debug verification levels, all 100 files of each of seeds 7214, 7215
-and 7216 match exactly (296 distinct files from the local corpus of 14,476), as do all 50
-files of seed 7217 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
+With the default debug verification levels, all 100 files of each of seeds 7218, 7219
+and 7220 match exactly (297 distinct files from the local corpus of 14,476), as do all 50
+files of seed 7221 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
 old and new allocator lookahead agreed at every block entry, exit and suffix position
 on seeds 7186–7188, 7189 static and seven Haswell inputs tuned for znver4 after
 converting block positions to distances from the query. At `ca884c9d9`, seeds 7174–7176 and 7177 static also
@@ -25,7 +25,7 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `0e1e8b792` in all 43,428 comparisons.
+Assembly, diagnostics and exit status match `8633ce7f5` in all 43,428 comparisons.
 
 On the 4096-field reader with Haswell tuned for znver4 and static relocation, six
 interleaved dist runs per version gave median peak RSS of 1,051 MiB at `5a94a563b`,
@@ -332,9 +332,15 @@ below are from the [original timer comparison](doc/pass_costs.md).
 - [x] **10. Swift error values.** `ca83768b3` tracks `swifterror` conservatively
   alongside `inalloca`. Calls and stores keep the full check even in its
   absence because the walk can report other errors there.
-- [ ] **5. Unwind rows.** Evaluate dense block indices and flat effect storage
-  separately. Compare all unwind rows before adopting a layout. Row construction
-  accounted for about 262 ms, including 177 ms for entry states.
+- [x] **5. Unwind rows.** `e3484892d` indexes reachable blocks in reverse
+  postorder and fills one effect buffer after frame convergence. Saved
+  locations in each row use a fixed array. Across the three corpus modes
+  the two implementations agreed on 39,418,452 block entry states,
+  98,033,895 rows (including unchanged ones) and 6,484,810 directives.
+  Against `8633ce7f5`, five alternating dist pairs per input reduced total
+  emission on the nine inputs from 571.9 to 511.2 ms, user instructions by
+  0.37% and cycles by 0.75%. Requested heap peaks stayed at 838.075 MB on
+  the reader and 261.845 MB on ceval.
 
 ### Larger gaps without a small fix
 
