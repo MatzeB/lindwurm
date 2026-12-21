@@ -241,10 +241,15 @@ fn apply(module: &mut Module, plan: Plan) -> Result<bool, GepPreparationError> {
                 Ok((slot, *replacements.get(&value).unwrap_or(&value)))
             })
             .collect::<Result<Vec<_>, IrError>>()?;
-        changed |= operands
+        // This pass starts with valid IR. Do not revalidate an unchanged
+        // operand list (in particular, every case of a large switch).
+        if operands
             .iter()
-            .any(|&(slot, value)| module.operand(slot).unwrap().value != Some(value));
-        module.set_operands(&operands)?;
+            .any(|&(slot, value)| module.operand(slot).unwrap().value != Some(value))
+        {
+            module.set_operands(&operands)?;
+            changed = true;
+        }
         let Some(offset) = plan.geps.get(&id) else {
             continue;
         };

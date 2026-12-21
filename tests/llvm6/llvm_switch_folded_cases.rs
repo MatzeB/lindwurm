@@ -178,3 +178,33 @@ fn adding_cases_checks_folded_duplicates_before_changing_cfg() {
     );
     stable(&module);
 }
+
+#[test]
+fn batch_checks_final_cases_in_assignment_order() {
+    let mut module = llvm_parse::parse_module(SOURCE).unwrap();
+    let id = switch(&module);
+    let cases: Vec<_> = module
+        .instruction(id)
+        .unwrap()
+        .switch_operands()
+        .unwrap()
+        .cases()
+        .map(|case| case.value)
+        .collect();
+    let before = stable(&module);
+    let previous = |slot| module.operand(slot).unwrap().value.unwrap();
+    let (first, second) = (previous(cases[0]), previous(cases[1]));
+    let duplicate = module.add_integer_constant(Type::Integer(8), 2).unwrap();
+    let wrong = module.add_integer_constant(Type::Integer(16), 7).unwrap();
+    // The unedited third case folds to 2. Seeing a later duplicate while
+    // indexing the switch must not mask the first case's type error.
+    let a = (cases[0], wrong);
+    let b = (cases[1], duplicate);
+    assert_eq!(module.set_operands(&[a, b]), Err(IrError::TypeMismatch));
+    assert_eq!(module.set_operands(&[b, a]), Err(IrError::InvalidSwitch));
+    assert_eq!(stable(&module), before);
+    module
+        .set_operands(&[(cases[1], first), (cases[0], second)])
+        .unwrap();
+    module.verify().unwrap();
+}

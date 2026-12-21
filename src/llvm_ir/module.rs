@@ -2739,6 +2739,14 @@ impl Default for Module {
     }
 }
 
+enum SwitchCases<'a> {
+    Single,
+    InOrder(&'a mut HashSet<IntegerValue>),
+    // A batch can visit any subset in any order. Count all installed cases
+    // once per switch, but report a duplicate only at a visited case.
+    Batch(&'a mut HashMap<InstructionId, HashMap<IntegerValue, usize>>),
+}
+
 impl Module {
     pub fn new() -> Self {
         let id = NEXT_MODULE.fetch_add(1, Ordering::Relaxed);
@@ -8090,7 +8098,7 @@ impl Module {
         &self,
         id: OperandId,
         value: ValueId,
-        cases: Option<&mut HashSet<IntegerValue>>,
+        cases: SwitchCases<'_>,
     ) -> Result<(), IrError> {
         let operand = self.operand(id)?;
         let OperandOwner::Instruction(owner) = operand.owner else {
@@ -8146,18 +8154,41 @@ impl Module {
                         .map(|value| self.value(value).map(|value| &self.types[value.ty]))
                         .transpose()?;
                     let candidate_integer = self.switch_case_integer(value)?;
-                    if let Some(seen) = cases {
-                        if !seen.insert(candidate_integer) {
-                            return Err(IrError::InvalidSwitch);
-                        }
-                    } else {
-                        // An edit can replace any case, including one before a duplicate.
-                        for &case_slot in instruction.operands().iter().skip(2).step_by(2) {
-                            if case_slot != id
-                                && let Some(other) = self.operand(case_slot)?.value
-                                && self.switch_case_integer(other)? == candidate_integer
-                            {
+                    match cases {
+                        SwitchCases::InOrder(seen) => {
+                            if !seen.insert(candidate_integer) {
                                 return Err(IrError::InvalidSwitch);
+                            }
+                        }
+                        SwitchCases::Batch(cache) => {
+                            use std::collections::hash_map::Entry;
+                            let counts = match cache.entry(owner) {
+                                Entry::Occupied(entry) => entry.into_mut(),
+                                Entry::Vacant(entry) => {
+                                    let mut counts = HashMap::default();
+                                    for &slot in instruction.operands().iter().skip(2).step_by(2) {
+                                        if let Some(other) = self.operand(slot)?.value {
+                                            *counts
+                                                .entry(self.switch_case_integer(other)?)
+                                                .or_default() += 1;
+                                        }
+                                    }
+                                    entry.insert(counts)
+                                }
+                            };
+                            if counts[&candidate_integer] > 1 {
+                                return Err(IrError::InvalidSwitch);
+                            }
+                        }
+                        SwitchCases::Single => {
+                            // An edit can replace any case, including one before a duplicate.
+                            for &case_slot in instruction.operands().iter().skip(2).step_by(2) {
+                                if case_slot != id
+                                    && let Some(other) = self.operand(case_slot)?.value
+                                    && self.switch_case_integer(other)? == candidate_integer
+                                {
+                                    return Err(IrError::InvalidSwitch);
+                                }
                             }
                         }
                     }
@@ -8815,7 +8846,7 @@ impl Module {
     }
 
     fn check_operand_assignment(&self, id: OperandId, value: ValueId) -> Result<(), IrError> {
-        self.check_operand_assignment_impl(id, value, true, false, None)
+        self.check_operand_assignment_impl(id, value, true, false, SwitchCases::Single)
     }
 
     /// An operand as verification finds it: its value is already installed. Verification checks
@@ -8824,12 +8855,12 @@ impl Module {
     /// in the instructions scanned for each metadata operand. Mutation paths still check the
     /// hypothetical replacement's consumers.
     fn check_installed_operand(&self, id: OperandId, value: ValueId) -> Result<(), IrError> {
-        self.check_operand_assignment_impl(id, value, false, false, None)
+        self.check_operand_assignment_impl(id, value, false, false, SwitchCases::Single)
     }
 
     fn check_installed_constant_operand(&self, id: OperandId) -> Result<(), IrError> {
         let value = self.operand(id)?.value.ok_or(IrError::BrokenLink)?;
-        self.check_operand_assignment_impl(id, value, false, false, None)
+        self.check_operand_assignment_impl(id, value, false, false, SwitchCases::Single)
     }
 
     fn check_operand_assignment_impl(
@@ -8838,7 +8869,7 @@ impl Module {
         value: ValueId,
         check_consumers: bool,
         scope_preserved: bool,
-        cases: Option<&mut HashSet<IntegerValue>>,
+        cases: SwitchCases<'_>,
     ) -> Result<(), IrError> {
         let operand = self.operand(id)?;
         let candidate = self.value(value)?;
@@ -9302,7 +9333,13 @@ impl Module {
         {
             return self.set_operands(&[(id, value)]);
         }
-        self.check_operand_assignment_impl(id, value, true, false, cases)?;
+        self.check_operand_assignment_impl(
+            id,
+            value,
+            true,
+            false,
+            cases.map_or(SwitchCases::Single, SwitchCases::InOrder),
+        )?;
         if old.value == Some(value) {
             return Ok(());
         }
@@ -9588,6 +9625,7 @@ impl Module {
             .collect();
         let validation = (|| {
             let mut instructions = HashSet::default();
+            let mut switches = HashMap::default();
             for &(slot, value) in &normalized {
                 let scope_preserved = previous.get(&slot).copied().flatten().is_some_and(|old| {
                     self.value_function(old)
@@ -9597,7 +9635,13 @@ impl Module {
                             self.value_function(value).ok().flatten() == Some(function)
                         })
                 });
-                self.check_operand_assignment_impl(slot, value, true, scope_preserved, None)?;
+                self.check_operand_assignment_impl(
+                    slot,
+                    value,
+                    true,
+                    scope_preserved,
+                    SwitchCases::Batch(&mut switches),
+                )?;
                 if !self.defer_instruction_metadata_contracts
                     && self.is_storage_pointer(value)?
                     && let OperandOwner::Instruction(id) = self.operand(slot)?.owner
@@ -9661,7 +9705,13 @@ impl Module {
                 continue;
             }
             for slot in self.uses(value)? {
-                self.check_operand_assignment_impl(slot, value, true, scope_preserved, None)?;
+                self.check_operand_assignment_impl(
+                    slot,
+                    value,
+                    true,
+                    scope_preserved,
+                    SwitchCases::Single,
+                )?;
                 match self.operand(slot)?.owner {
                     OperandOwner::Constant(owner) => pending.push(owner),
                     OperandOwner::IndirectSymbol(owner) => {
@@ -10804,7 +10854,7 @@ impl Module {
             self.check_operand_type(
                 operand,
                 self.operand(operand)?.value.ok_or(IrError::BrokenLink)?,
-                Some(&mut cases),
+                SwitchCases::InOrder(&mut cases),
             )?;
         }
         Ok(())
