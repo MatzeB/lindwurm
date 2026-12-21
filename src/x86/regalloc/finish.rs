@@ -1069,6 +1069,101 @@ fn registers_live_after(
     after
 }
 
+/// Counts at a boundary usually have just one distinct key. Keep promoted
+/// maps out of line so even the outer table's empty buckets stay small.
+#[derive(Default)]
+enum Counts<K, M> {
+    #[default]
+    Empty,
+    One(K, usize),
+    Many(Box<M>),
+}
+
+type Incoming = Counts<Option<ValueId>, HashMap<Option<ValueId>, usize>>;
+type Feeds = Counts<ValueId, OrderedMap<ValueId, usize>>;
+
+const _: () = {
+    assert!(size_of::<Incoming>() <= size_of::<HashMap<Option<ValueId>, usize>>());
+    assert!(size_of::<Feeds>() <= size_of::<OrderedMap<ValueId, usize>>());
+};
+
+impl Incoming {
+    fn add(&mut self, key: Option<ValueId>, count: usize) {
+        match self {
+            Self::Empty => *self = Self::One(key, count),
+            Self::One(old, n) if *old == key => *n += count,
+            Self::One(old, n) => {
+                let mut map = HashMap::default();
+                map.insert(*old, *n);
+                map.insert(key, count);
+                *self = Self::Many(Box::new(map));
+            }
+            Self::Many(map) => *map.entry(key).or_default() += count,
+        }
+    }
+
+    fn subtract(&mut self, key: ValueId, count: usize) {
+        match self {
+            Self::Empty => unreachable!("counted"),
+            Self::One(old, n) => {
+                assert_eq!(*old, Some(key));
+                *n -= count;
+                if *n == 0 {
+                    *self = Self::Empty;
+                }
+            }
+            Self::Many(map) => {
+                let n = map.get_mut(&Some(key)).expect("counted");
+                *n -= count;
+                if *n == 0 {
+                    map.remove(&Some(key));
+                }
+            }
+        }
+    }
+
+    fn replacement(&self) -> Option<ValueId> {
+        let only = match self {
+            Self::One(value, _) => *value,
+            Self::Many(map) if map.len() == 1 => *map.keys().next().unwrap(),
+            _ => return None,
+        };
+        Some(only.expect("a resolved operand"))
+    }
+}
+
+impl Feeds {
+    /// Move a repeated key to the end, the position of its last use.
+    fn append(&mut self, key: ValueId, count: usize) {
+        match self {
+            Self::Empty => *self = Self::One(key, count),
+            Self::One(old, n) if *old == key => *n += count,
+            Self::One(old, n) => {
+                let mut map = OrderedMap::new();
+                map.insert(*old, *n);
+                map.insert(key, count);
+                *self = Self::Many(Box::new(map));
+            }
+            Self::Many(map) => {
+                let before = map.remove(&key).unwrap_or(0);
+                map.insert(key, before + count);
+            }
+        }
+    }
+
+    fn iter(&self) -> impl Iterator<Item = (ValueId, usize)> + '_ {
+        let (one, many) = match self {
+            Self::Empty => (None, None),
+            Self::One(key, count) => (Some((*key, *count)), None),
+            Self::Many(map) => (None, Some(map)),
+        };
+        one.into_iter().chain(
+            many.into_iter()
+                .flat_map(|m| m.iter().map(|(&k, &n)| (k, n))),
+        )
+    }
+}
+
 pub fn simplify_boundary_parameters(env: &mut Env) {
     let mut pending: Vec<ValueId> = Vec::new();
     for (block, values) in env.ctx.boundary_parameters.iter() {
@@ -1093,8 +1188,8 @@ pub fn simplify_boundary_parameters(env: &mut Env) {
     //   after it, when the parameter has not changed since);
     // - the replacements are made at the end (`replace_block_arguments`), with the use lists kept
     //   aside.
-    let mut incoming: HashMap<ValueId, HashMap<Option<ValueId>, usize>> = HashMap::default();
-    let mut feeds: HashMap<ValueId, OrderedMap<ValueId, usize>> = HashMap::default();
+    let mut incoming: HashMap<ValueId, Incoming> = HashMap::default();
+    let mut feeds: HashMap<ValueId, Feeds> = HashMap::default();
     for &parameter in &parameters {
         let ValueProducer::Block(block) = env.cx.value(parameter).owner else {
             panic!("a block parameter")
@@ -1104,17 +1199,16 @@ pub fn simplify_boundary_parameters(env: &mut Env) {
         for &edge in env.cx.block(block).incoming() {
             let value = env.cx.operand(env.cx.edge(edge).operands()[number]).value;
             if value != Some(parameter) {
-                *counts.entry(value).or_default() += 1;
+                counts.add(value, 1);
             }
         }
-        let mut fed = OrderedMap::new();
+        let mut fed = Feeds::default();
         for &use_ in env.cx.value(parameter).uses() {
             if let OperandOwner::Edge(edge) = env.cx.operand(use_).owner {
                 let other =
                     env.cx.block(env.cx.edge(edge).dest).arguments()[env.cx.operand(use_).number()];
                 if parameters.contains(&other) {
-                    let count = fed.remove(&other).unwrap_or(0);
-                    fed.insert(other, count + 1);
+                    fed.append(other, 1);
                 }
             }
         }
@@ -1128,13 +1222,11 @@ pub fn simplify_boundary_parameters(env: &mut Env) {
         if !parameters.contains(&parameter) || !changed.remove(&parameter) {
             continue;
         }
-        let counts = &incoming[&parameter];
-        let replacement = match counts.keys().next() {
-            Some(&value) if counts.len() == 1 => value.expect("a resolved operand"),
-            _ => continue,
+        let Some(replacement) = incoming[&parameter].replacement() else {
+            continue;
         };
         let fed = feeds.remove(&parameter).unwrap_or_default();
-        for (&other, &count) in fed.iter() {
+        for (other, count) in fed.iter() {
             if !parameters.contains(&other) {
                 continue;
             }
@@ -1144,25 +1236,20 @@ pub fn simplify_boundary_parameters(env: &mut Env) {
                 continue;
             }
             let counts = incoming.get_mut(&other).expect("counted");
-            let left = counts.get_mut(&Some(parameter)).expect("counted");
-            *left -= count;
-            if *left == 0 {
-                counts.remove(&Some(parameter));
-            }
+            counts.subtract(parameter, count);
             if replacement != other {
-                *counts.entry(Some(replacement)).or_default() += count;
+                counts.add(Some(replacement), count);
             }
         }
         // The uses of the parameter go behind those of its replacement.
         if let Some(into) = feeds.get_mut(&replacement) {
             // Ignore replaced parameters when reading each map, so a chain
             // never has to scan the entire destination for obsolete entries.
-            for (&other, &count) in fed.iter() {
+            for (other, count) in fed.iter() {
                 if other == parameter || other == replacement || !parameters.contains(&other) {
                     continue;
                 }
-                let before = into.remove(&other).unwrap_or(0);
-                into.insert(other, before + count);
+                into.append(other, count);
             }
         }
         steps.push((parameter, replacement));
@@ -2234,4 +2321,38 @@ fn fold_allocated_constants(env: &mut Env) -> bool {
         }
     }
     folded
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Feeds, Incoming};
+    use crate::mir::{MIFunction, Type, new_context};
+
+    #[test]
+    fn boundary_counts_promote_on_a_distinct_key_and_keep_last_use_order() {
+        let mut cx = new_context();
+        let function = MIFunction::new(&mut cx, "counts");
+        let block = cx.add_block(function.body, "entry", Default::default());
+        let a = cx.add_argument(block, Type::State);
+        let b = cx.add_argument(block, Type::State);
+        let mut feeds = Feeds::default();
+        feeds.append(a, 2);
+        feeds.append(a, 1);
+        assert!(matches!(feeds, Feeds::One(_, 3)));
+        feeds.append(b, 4);
+        feeds.append(a, 2);
+        assert_eq!(feeds.iter().collect::<Vec<_>>(), [(b, 4), (a, 5)]);
+
+        let mut counts = Incoming::default();
+        counts.add(Some(a), 2);
+        counts.add(Some(a), 3);
+        counts.subtract(a, 4);
+        assert_eq!(counts.replacement(), Some(a));
+        counts.add(Some(b), 1);
+        assert_eq!(counts.replacement(), None);
+        counts.subtract(a, 1);
+        assert_eq!(counts.replacement(), Some(b));
+        counts.subtract(b, 1);
+        assert_eq!(counts.replacement(), None);
+    }
 }
