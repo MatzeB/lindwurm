@@ -12,9 +12,9 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With the default debug verification levels, all 100 files of each of seeds 7210, 7211
-and 7212 match exactly (298 distinct files from the local corpus of 14,476), as do all 50
-files of seed 7213 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
+With the default debug verification levels, all 100 files of each of seeds 7214, 7215
+and 7216 match exactly (296 distinct files from the local corpus of 14,476), as do all 50
+files of seed 7217 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
 old and new allocator lookahead agreed at every block entry, exit and suffix position
 on seeds 7186–7188, 7189 static and seven Haswell inputs tuned for znver4 after
 converting block positions to distances from the query. At `ca884c9d9`, seeds 7174–7176 and 7177 static also
@@ -25,7 +25,7 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `7cc8d1192` in all 43,428 comparisons.
+Assembly, diagnostics and exit status match `0e1e8b792` in all 43,428 comparisons.
 
 On the 4096-field reader with Haswell tuned for znver4 and static relocation, six
 interleaved dist runs per version gave median peak RSS of 1,051 MiB at `5a94a563b`,
@@ -314,24 +314,24 @@ Total user instructions changed by -1.903% and cycles by -1.225%.
   With all four changes the bytes emitted per operation matched the baseline
   for 2,025,363 operations in each of the AT&T and Intel syntax runs.
 
-Keep the first diagnostic and its location unchanged. The counts below are
-for the nine inputs at `7cc8d1192`. See [the timer comparison](doc/pass_costs.md)
-for the work included in parsing and assembly output.
+The next five-pair comparison against `0e1e8b792` used the same nine inputs.
+Parsing took 1,049.5 ms against 1,118.3 ms. User instructions fell 0.79% and
+cycles 0.44%. On 1,189 additional parser cases the output, first diagnostic,
+location and exit status matched (1,105 refusals and 84 successes). Counts
+below are from the [original timer comparison](doc/pass_costs.md).
 
-- [ ] **1. Attribute group users.** For 201 definitions the parser visited
-  22,365,215 instruction slots to check 18,959 calls. Index users in global,
-  function and call slot order. Preserve repeated references within a user
-  and fall back to the scan when an edit could invalidate the index.
-- [ ] **6. Instruction forms.** Reuse the checked `InstructionForm` during
-  operand validation when the opcode, result, arity, named types and signature
-  are unchanged (4,112,045 form queries). Keep each operand check in place.
-- [ ] **9. Primitive types.** Use `prepare_checked_type` for primitive handles
-  the parser already validated (4,729,032 type structure checks overall).
-  Keep nominal and foreign handle checks.
-- [ ] **10. Swift error values.** Skip the extra verifier walk only when a
-  conservative marker rules out `swifterror` across all edits and group uses,
-  as for `inalloca`. The nine inputs have 816,416 instructions and 1,645,385
-  operands.
+- [x] **1. Attribute group users.** For 201 definitions the parser visited
+  22,365,215 instruction slots to check 18,959 calls. `88c8a8a37` indexes
+  users in global, function and call slot order. Native edits keep the full
+  scan. `cf54f04a6` also handles extensions before the first reference.
+- [x] **6. Instruction forms.** `cf54f04a6` reuses the checked form for one
+  instruction during initial operand assignment and verification (originally
+  4,112,045 queries). The first check stays at its original operand.
+- [x] **9. Primitive types.** `ed9b60cc9` accepts the type table's 17 fixed
+  handles directly. All others keep their structure and ownership checks.
+- [x] **10. Swift error values.** `ca83768b3` tracks `swifterror` conservatively
+  alongside `inalloca`. Calls and stores keep the full check even in its
+  absence because the walk can report other errors there.
 - [ ] **5. Unwind rows.** Evaluate dense block indices and flat effect storage
   separately. Compare all unwind rows before adopting a layout. Row construction
   accounted for about 262 ms, including 177 ms for entry states.
