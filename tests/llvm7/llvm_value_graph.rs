@@ -4901,3 +4901,17 @@ fn flag_attributes_end_before_the_next_attribute_or_operand() {
         "InvalidAttribute: expected attribute argument"
     );
 }
+
+#[test]
+fn local_slot_errors_keep_the_spelling_and_wait_for_resolution() {
+    for name in ["0", "000", "4294967296"] {
+        let source = format!("define i64 @f(i32 %{name}) {{\n ret i64 %{name}\n}}\n");
+        let error = llvm_parse::parse_module(&source).unwrap_err();
+        assert_eq!(error.line, 2);
+        assert_eq!(error.message, format!("operand %{name} has the wrong type"));
+        let earlier = llvm_parse::parse_module(format!("{source}invalid!")).unwrap_err();
+        assert_eq!(earlier.line, 4);
+    }
+    let error = llvm_parse::parse_module("define i32 @f() { ret i32 %4294967295 }").unwrap_err();
+    assert_eq!(error.message, "unknown value %4294967295");
+}

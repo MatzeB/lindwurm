@@ -555,7 +555,9 @@ pub(super) fn parse_module_tokens(
                 }
                 p.expect("{")?;
                 let mut pending = Vec::new();
+                let mut direct_calls = Vec::new();
                 let mut pending_operands = Vec::new();
+                let mut spellings = Vec::new();
                 let mut pending_debug_records = Vec::new();
                 let metadata_start = pending_metadata_values.len();
                 let use_order_start = pending_use_list_orders.len();
@@ -774,14 +776,34 @@ pub(super) fn parse_module_tokens(
                             return Err(error(line, format!("duplicate local %{name}")));
                         }
                     }
-                    let first_operand = pending_operands.len();
-                    pending_operands.extend(parsed.operands);
+                    if parsed.opcode.is_call_like()
+                        && parsed
+                            .operands
+                            .first()
+                            .is_some_and(|(_, s)| s.starts_with(b"@"))
+                    {
+                        direct_calls.push(pool_index(pending.len()));
+                    }
                     pending.push(PendingInstruction {
                         id,
-                        first_operand: pool_index(first_operand),
-                        operand_count: pool_index(pending_operands.len() - first_operand),
+                        first_operand: pool_index(pending_operands.len()),
                         line,
                     });
+                    pending_operands.extend(parsed.operands.into_iter().map(|(ty, spelling)| {
+                        let source = if ty != TypeRef::METADATA
+                            && let Some(digits) = spelling.strip_prefix(b"%")
+                            && digits.first().is_some_and(u8::is_ascii_digit)
+                            && (digits.len() == 1 || !digits.starts_with(b"0"))
+                            && let Ok(number) = digits.parse_ascii::<u32>()
+                        {
+                            OperandSource::Number(number)
+                        } else {
+                            let index = pool_index(spellings.len());
+                            spellings.push(spelling);
+                            OperandSource::Text(index)
+                        };
+                        (ty, source)
+                    }));
                     if graph.instruction(id).unwrap().opcode.is_terminator() {
                         current_block = None;
                     }
@@ -796,10 +818,13 @@ pub(super) fn parse_module_tokens(
                 // They stay until the whole text is read.
                 pending.shrink_to_fit();
                 pending_operands.shrink_to_fit();
+                spellings.shrink_to_fit();
                 pending_functions.push(PendingFunction {
                     named,
                     instructions: pending,
                     operands: pending_operands,
+                    spellings,
+                    direct_calls,
                     debug_records: pending_debug_records,
                     types: graph.named_types().len(),
                 });

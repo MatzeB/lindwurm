@@ -193,9 +193,8 @@ struct ParsedInstruction<'a> {
 
 struct PendingInstruction {
     id: InstructionId,
-    /// Where its operands start in [`PendingFunction::operands`], and how many there are.
+    /// Start in [`PendingFunction::operands`]. The instruction holds the count.
     first_operand: u32,
-    operand_count: u32,
     line: usize,
 }
 
@@ -234,17 +233,22 @@ impl LocalTable {
     }
 }
 
-impl PendingInstruction {
-    fn operands<'f, 'a>(&self, function: &'f [TypedOperand<'a>]) -> &'f [TypedOperand<'a>] {
-        &function[self.first_operand as usize..][..self.operand_count as usize]
-    }
+/// Decode the common local slot once. Keep the spelling for everything
+/// else, including leading zeros needed in a wrong-type diagnostic. Errors
+/// and all lookups still happen in operand order after type binding.
+#[derive(Clone, Copy)]
+enum OperandSource {
+    Number(u32),
+    Text(u32),
 }
 
 struct PendingFunction<'a> {
     named: Locals,
     instructions: Vec<PendingInstruction>,
-    /// The operands of all instructions, one after the other.
-    operands: Vec<TypedOperand<'a>>,
+    /// Indices into instructions in encounter order, for intrinsic inference.
+    direct_calls: Vec<u32>,
+    operands: Vec<(TypeRef, OperandSource)>,
+    spellings: Vec<Spelling<'a>>,
     debug_records: Vec<PendingDebugRecord<'a>>,
     /// The named types defined when it was read (`text_order`).
     types: usize,
@@ -390,17 +394,18 @@ fn infer_intrinsic_declarations(
     }
     let mut groups: Vec<(Vec<u8>, Vec<Signature>)> = Vec::new();
     for function in functions {
-        for pending in &function.instructions {
-            let instruction = graph.instruction(pending.id).unwrap();
-            let Some(properties) = instruction.call_properties() else {
-                continue;
+        for &index in &function.direct_calls {
+            let pending = &function.instructions[index as usize];
+            let properties = graph
+                .instruction(pending.id)
+                .unwrap()
+                .call_properties()
+                .unwrap();
+            let OperandSource::Text(text) = function.operands[pending.first_operand as usize].1
+            else {
+                unreachable!("a direct callee has a global name")
             };
-            let Some((_, spelling)) = pending.operands(&function.operands).first() else {
-                continue;
-            };
-            let Some(name) = spelling.strip_prefix(b"@") else {
-                continue;
-            };
+            let name = &function.spellings[text as usize][1..];
             let source_name = parsed_value_name(name, pending.line, "intrinsic", false)?;
             let Some(name) = source_name
                 .as_bytes()
@@ -2297,6 +2302,8 @@ fn resolve_operands(
         named,
         instructions,
         operands,
+        spellings,
+        direct_calls: _,
         debug_records,
         types,
     } in pending_functions
@@ -2311,74 +2318,92 @@ fn resolve_operands(
         for pending in instructions {
             let PendingInstruction { id, line, .. } = pending;
             text_order::set_line(line);
-            let slots: SmallVec<[_; 4]> = graph.instruction(id).unwrap().operands().into();
             let mut checks = crate::llvm_ir::InstructionChecks::default();
-            for (slot, &(expected, ref spelling)) in
-                slots.into_iter().zip(pending.operands(&operands))
-            {
+            let start = pending.first_operand as usize;
+            let count = graph.instruction(id).unwrap().operands().len();
+            for (index, &(expected, source)) in operands[start..start + count].iter().enumerate() {
+                let slot = graph.instruction(id).unwrap().operands()[index];
                 let expected = graph
                     .prepare_parsed_type(expected)
                     .map_err(|err| error(line, format!("{err:?}")))?;
-                let value = if graph.operand(slot).unwrap().index == 0
-                    && let Some(&value) = inferred_targets.get(&id)
-                {
-                    value
-                } else if graph.operand(slot).unwrap().index == 0
-                    && spelling.starts_with(b"asm ")
-                    && matches!(
-                        graph.instruction(id).unwrap().opcode,
-                        Opcode::Call | Opcode::Invoke | Opcode::CallBr
-                    )
-                {
-                    let properties = graph
-                        .instruction(id)
-                        .unwrap()
-                        .call_properties()
-                        .unwrap()
-                        .clone();
-                    let function_type = properties.function_type.unwrap_or_else(|| {
-                        graph.intern(Type::Function {
-                            result: properties.return_type,
-                            parameters: properties.argument_types,
-                            variadic: false,
-                        })
-                    });
-                    let assembly = parse_inline_asm(spelling, line)?;
-                    let asm = graph
-                        .add_inline_asm(function_type, properties.address_space, assembly)
-                        .map_err(|err| error(line, format!("{err:?}")))?;
-                    graph.inline_asm(asm).unwrap().value
-                } else if expected == TypeRef::METADATA {
-                    let scope = graph
-                        .block(graph.instruction(id).unwrap().parent)
-                        .unwrap()
-                        .parent;
-                    resolve_metadata_operand(
-                        graph,
-                        global_names,
-                        &named,
-                        scope,
-                        spelling,
-                        line,
-                        &mut pending_metadata_values,
-                        &mut wrappers,
-                    )?
-                } else if let Some(name) = spelling.strip_prefix(b"%") {
-                    let name = parsed_value_name(name, line, "local", false)?;
-                    *named
-                        .get(&name)
-                        .ok_or_else(|| error(line, format!("unknown value %{name}")))?
-                } else if expected == TypeRef::LABEL {
-                    return Err(error(line, "block operand must name a block"));
-                } else {
-                    resolve_constant(graph, global_names, expected, spelling, line)?
+                let value = match source {
+                    OperandSource::Number(number) => {
+                        let value = *named
+                            .get(&ValueName::Number(u64::from(number)))
+                            .ok_or_else(|| error(line, format!("unknown value %{number}")))?;
+                        if graph.value(value).unwrap().ty != expected {
+                            return Err(error(
+                                line,
+                                format!("operand %{number} has the wrong type"),
+                            ));
+                        }
+                        value
+                    }
+                    OperandSource::Text(text) => {
+                        let spelling = &spellings[text as usize];
+                        let value = if index == 0
+                            && let Some(&value) = inferred_targets.get(&id)
+                        {
+                            value
+                        } else if index == 0
+                            && spelling.starts_with(b"asm ")
+                            && matches!(
+                                graph.instruction(id).unwrap().opcode,
+                                Opcode::Call | Opcode::Invoke | Opcode::CallBr
+                            )
+                        {
+                            let properties = graph
+                                .instruction(id)
+                                .unwrap()
+                                .call_properties()
+                                .unwrap()
+                                .clone();
+                            let function_type = properties.function_type.unwrap_or_else(|| {
+                                graph.intern(Type::Function {
+                                    result: properties.return_type,
+                                    parameters: properties.argument_types,
+                                    variadic: false,
+                                })
+                            });
+                            let assembly = parse_inline_asm(spelling, line)?;
+                            let asm = graph
+                                .add_inline_asm(function_type, properties.address_space, assembly)
+                                .map_err(|err| error(line, format!("{err:?}")))?;
+                            graph.inline_asm(asm).unwrap().value
+                        } else if expected == TypeRef::METADATA {
+                            let scope = graph
+                                .block(graph.instruction(id).unwrap().parent)
+                                .unwrap()
+                                .parent;
+                            resolve_metadata_operand(
+                                graph,
+                                global_names,
+                                &named,
+                                scope,
+                                spelling,
+                                line,
+                                &mut pending_metadata_values,
+                                &mut wrappers,
+                            )?
+                        } else if let Some(name) = spelling.strip_prefix(b"%") {
+                            let name = parsed_value_name(name, line, "local", false)?;
+                            *named
+                                .get(&name)
+                                .ok_or_else(|| error(line, format!("unknown value %{name}")))?
+                        } else if expected == TypeRef::LABEL {
+                            return Err(error(line, "block operand must name a block"));
+                        } else {
+                            resolve_constant(graph, global_names, expected, spelling, line)?
+                        };
+                        if graph.value(value).unwrap().ty != expected {
+                            return Err(error(
+                                line,
+                                format!("operand {} has the wrong type", spelling.escaped()),
+                            ));
+                        }
+                        value
+                    }
                 };
-                if graph.value(value).unwrap().ty != expected {
-                    return Err(error(
-                        line,
-                        format!("operand {} has the wrong type", spelling.escaped()),
-                    ));
-                }
                 // Before upgrades the parser has appended instruction slots in text
                 // order. The current block has begun, but this result is not defined
                 // yet. An empty block never entered the instruction walk.
