@@ -220,11 +220,11 @@ pub struct RegAllocContext {
     pub filled_on_entry: ValueSet,
     /// Names from REGALLOC_EXPERIMENTS that are enabled (`legacy-evict` is ported).
     pub experiments: Vec<String>,
+    /// Indexed by loop number, including the root.
+    pub outermost_loops: Vec<LoopId>,
     /// Under call-exchange: the calls and their positions in their blocks.
     pub call_positions: HashMap<OperationId, usize>,
-    /// Under call-exchange: per value, the calls after which it is reloaded: block, index,
-    /// weight, and how often a reload for a read that needs the value in a register runs after.
-    pub call_reloads: OrderedMap<ValueId, Vec<(BlockId, usize, f64, f64)>>,
+    pub call_reloads: super::call_exchange::CallReloads,
     /// Under the call-exchange experiments that count later calls: the blocks reachable from
     /// each block (a set as large as the function for each block, so made for them only).
     pub reachable: crate::ir::IdMap<BlockId, crate::ir::IdSet<BlockId>>,
@@ -294,7 +294,8 @@ impl RegAllocContext {
             filled_on_entry: ValueSet::new(),
             experiments: Vec::new(),
             call_positions: HashMap::default(),
-            call_reloads: OrderedMap::new(),
+            call_reloads: Default::default(),
+            outermost_loops: Vec::new(),
             reachable: crate::ir::IdMap::default(),
             calls_ahead: HashSet::default(),
             dominators: None,
@@ -1782,13 +1783,7 @@ fn has_room(cx: &Context, ctx: &RegAllocContext, value: ValueId, loop_id: LoopId
         return false;
     };
     let flow = ctx.flow.as_ref().expect("lookahead");
-    let mut outermost = loop_id;
-    while let Some(parent) = flow.loops.loops[outermost.0].parent {
-        if flow.loops.loops[parent.0].depth == 0 {
-            break;
-        }
-        outermost = parent;
-    }
+    let outermost = ctx.outermost_loops[loop_id.0];
     let header = flow.loops.header(loop_id);
     let passing: Vec<ValueId> = ctx.liveness[&header]
         .live_in

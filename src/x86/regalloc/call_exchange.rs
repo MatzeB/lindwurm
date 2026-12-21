@@ -87,18 +87,42 @@ fn save_block(
             block = dominators.nearest_common_dominator(block, point.block);
         }
     }
-    let mut loop_id = flow.loops.node_to_loop[&block];
+    let loop_id = flow.loops.node_to_loop[&block];
     if flow.loops.loops[loop_id.0].depth == 0 {
         return block;
     }
-    while let Some(parent) = flow.loops.loops[loop_id.0].parent {
-        if flow.loops.loops[parent.0].depth == 0 {
-            break;
-        }
-        loop_id = parent;
-    }
-    let header = flow.loops.header(loop_id);
+    let header = flow.loops.header(ctx.outermost_loops[loop_id.0]);
     dominators.immediate_dominator(header).unwrap_or(header)
+}
+
+/// Nonempty blocks in function order. Within a block, each value's list
+/// occupies one contiguous run, from the last call back to the first.
+/// The flat storage avoids allocating a map and lists for each switch arm.
+#[derive(Default)]
+pub struct CallReloads {
+    blocks: OrderedMap<BlockId, std::ops::Range<usize>>,
+    records: Vec<Reload>,
+}
+
+struct Reload {
+    value: ValueId,
+    index: u32,
+    weight: f64,
+    in_register: f64,
+}
+
+impl CallReloads {
+    fn for_value(
+        &self,
+        range: &std::ops::Range<usize>,
+        value: ValueId,
+    ) -> impl Iterator<Item = &Reload> {
+        let records = &self.records[range.clone()];
+        let start = records.partition_point(|r| r.value < value);
+        records[start..]
+            .iter()
+            .take_while(move |r| r.value == value)
+    }
 }
 
 /// The weights of the calls from `before` on, in its block and the blocks reachable from it,
@@ -115,13 +139,29 @@ fn later_call_reloads(
     local: bool,
 ) -> f64 {
     let position = ctx.call_positions[&before];
+    let origin = origin(ctx, value);
+    let reloads = &ctx.call_reloads;
     let mut total = 0.0;
-    if let Some(reloads) = ctx.call_reloads.get(&origin(ctx, value)) {
-        for &(block, index, weight, in_register) in reloads {
-            if (block == state.block && index >= position)
-                || (!local && ctx.reachable[&state.block].contains(&block))
-            {
-                total += if local { in_register } else { weight };
+    if local {
+        if let Some(range) = reloads.blocks.get(&state.block) {
+            for record in reloads.for_value(range, origin) {
+                if (record.index as usize) < position {
+                    break;
+                }
+                total += record.in_register;
+            }
+        }
+        return total;
+    }
+    let reachable = &ctx.reachable[&state.block];
+    for (block, range) in reloads.blocks.iter() {
+        let follows = reachable.contains(block);
+        if !follows && *block != state.block {
+            continue;
+        }
+        for record in reloads.for_value(range, origin) {
+            if follows || record.index as usize >= position {
+                total += record.weight;
             }
         }
     }
@@ -207,9 +247,10 @@ pub fn call_reloads(
             break;
         }
     }
-    let mut reloads: OrderedMap<ValueId, Vec<(BlockId, usize, f64, f64)>> = OrderedMap::new();
+    let mut reloads = CallReloads::default();
     let mut positions: HashMap<OperationId, usize> = HashMap::default();
     for &block in &blocks {
+        let start = reloads.records.len();
         reads_before_call(
             cx,
             &env.ctx,
@@ -218,6 +259,12 @@ pub fn call_reloads(
             &mut table,
             Some((&mut reloads, &mut positions)),
         );
+        if reloads.records.len() != start {
+            // Each call contributes at most one record per value.
+            reloads.records[start..]
+                .sort_unstable_by_key(|r| (r.value, std::cmp::Reverse(r.index)));
+            reloads.blocks.insert(block, start..reloads.records.len());
+        }
     }
     // The blocks with a call, and those a call follows on some path: back from the calls.
     let mut calls_ahead: HashSet<BlockId> = positions.keys().map(|&o| block_of(cx, o)).collect();
@@ -321,18 +368,13 @@ fn reachable_blocks(
 /// which take a copy where they do not take the reload, or an operand the target folds a reload
 /// into (`folds_reload`). The reload runs at the first such read on each path: in this block at
 /// its weight, after it as often as the successors' reloads run through the edges from here.
-// The two optional outputs of Python's `record`.
-#[allow(clippy::type_complexity)]
 fn reads_before_call(
     cx: &Context,
     ctx: &RegAllocContext,
     block: BlockId,
     entries: &IdMap<BlockId, Reads>,
     table: &mut ReadTable,
-    mut record: Option<(
-        &mut OrderedMap<ValueId, Vec<(BlockId, usize, f64, f64)>>,
-        &mut HashMap<OperationId, usize>,
-    )>,
+    mut record: Option<(&mut CallReloads, &mut HashMap<OperationId, usize>)>,
 ) -> Reads {
     successor_reload_reads(cx, ctx, block, entries, table);
     let w = weight(ctx, block);
@@ -352,12 +394,13 @@ fn reads_before_call(
                 positions.insert(operation, index);
                 // Value order of Python's set iteration is irrelevant: only the totals are used.
                 for (value, in_register) in table.reads() {
-                    reloads.get_or_insert_with(value, Vec::new).push((
-                        block,
-                        index,
-                        w,
-                        in_register.unwrap_or(0.0),
-                    ));
+                    reloads.records.push(Reload {
+                        value,
+                        index: u32::try_from(index)
+                            .expect("MIR call position exceeds 32-bit limit"),
+                        weight: w,
+                        in_register: in_register.unwrap_or(0.0),
+                    });
                 }
             }
             table.clear();

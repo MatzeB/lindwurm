@@ -47,6 +47,26 @@ impl<N: Copy> LoopInfo<N> {
     }
 }
 
+/// The ancestor immediately below the root for every loop. The root maps
+/// to itself. Fill parents before children without recursing on loop depth.
+pub fn outermost_loops<N>(info: &LoopInfo<N>) -> Vec<LoopId> {
+    let mut result = vec![info.root; info.loops.len()];
+    let mut worklist = vec![info.root];
+    while let Some(parent) = worklist.pop() {
+        for member in &info.loops[parent.0].members {
+            if let Member::Loop(child) = *member {
+                result[child.0] = if parent == info.root {
+                    child
+                } else {
+                    result[parent.0]
+                };
+                worklist.push(child);
+            }
+        }
+    }
+    result
+}
+
 struct LoopOrder<N: NodeKey> {
     blocks: Vec<N>,
     positions: N::Table<usize>,
@@ -570,6 +590,29 @@ mod tests {
             assert_eq!(info.header(id), node);
         }
         assert_eq!(info.node_to_loop[&size], info.node_to_loop[&(size - 1)]);
+    }
+
+    #[test]
+    fn outermost_loops_of_siblings_and_a_nest() {
+        let info = check(&[
+            vec![1],
+            vec![2],
+            vec![3],
+            vec![3, 4],
+            vec![4, 5],
+            vec![2, 6],
+            vec![1, 7],
+            vec![7, 8],
+            vec![],
+        ]);
+        let loops = &info.node_to_loop;
+        let depths: Vec<_> = (0..9).map(|n| info.loops[loops[&n].0].depth).collect();
+        assert_eq!(depths, [0, 1, 2, 3, 3, 2, 1, 1, 0]);
+        let outer = outermost_loops(&info);
+        assert_eq!(outer.len(), info.loops.len());
+        assert_eq!(outer[info.root.0], info.root);
+        assert!((1..7).all(|n| outer[loops[&n].0] == loops[&1]));
+        assert_eq!(outer[loops[&7].0], loops[&7]);
     }
 
     #[test]

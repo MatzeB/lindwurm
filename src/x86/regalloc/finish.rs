@@ -2071,6 +2071,7 @@ pub fn allocate_registers(
     );
     let flow = Rc::new(flow);
     env.ctx.flow = Some(flow.clone());
+    env.ctx.outermost_loops = crate::graph::loops::outermost_loops(&loop_info);
     env.ctx.value_order = value_order(env.cx, env.function);
     let peaks: Option<HashMap<BlockId, Vec<i64>>> = pressure.as_ref().map(|p| {
         p.blocks
@@ -2127,6 +2128,10 @@ pub fn allocate_registers(
         }
     }
 
+    // Exchange queries end with the block walk. Release the indexes before
+    // edge reconciliation and boundary simplification.
+    env.ctx.call_reloads = Default::default();
+    env.ctx.outermost_loops = Vec::new();
     keep_unused_loop_values_in_memory(env);
     isolate_edge_moves(env, &edges, am);
     for edge in edges {
