@@ -4841,3 +4841,50 @@ fn dense_slots_sparse_numbers_and_quoted_digits_remain_distinct() {
     // already be in the sparse table when the prefix reaches its number.
     assert!(llvm_parse::parse_module("declare void @d(i8 %2, i8 %0, i8 %1, i8 %2)").is_err());
 }
+
+#[test]
+fn forward_uses_follow_ordinary_uses_in_text_order() {
+    let module = llvm_parse::parse_module(
+        "define i32 @f(i1 %c) {
+entry:
+  br label %loop
+loop:
+  %a = phi i32 [0, %entry], [%b, %loop]
+  %b = phi i32 [1, %entry], [%b, %loop]
+  %sum = add i32 %b, %b
+  br i1 %c, label %loop, label %exit
+exit:
+  ret i32 %sum
+}",
+    )
+    .unwrap();
+    let function = module.functions().next().unwrap().1;
+    let block = module.block(function.blocks()[1]).unwrap();
+    let [a, b, sum, branch] = block.instructions() else {
+        panic!()
+    };
+    let a = module.instruction(*a).unwrap();
+    let b = module.instruction(*b).unwrap();
+    let sum = module.instruction(*sum).unwrap();
+    let branch = module.instruction(*branch).unwrap();
+    let entry = module.block(function.blocks()[0]).unwrap();
+    let jump = module.instruction(entry.instructions()[0]).unwrap();
+    assert_eq!(
+        module.uses(b.result.unwrap()).unwrap(),
+        &[
+            sum.operands()[0],
+            sum.operands()[1],
+            a.operands()[2],
+            b.operands()[2]
+        ]
+    );
+    assert_eq!(
+        module.uses(block.value).unwrap(),
+        &[
+            a.operands()[3],
+            b.operands()[3],
+            branch.operands()[1],
+            jump.operands()[0]
+        ]
+    );
+}

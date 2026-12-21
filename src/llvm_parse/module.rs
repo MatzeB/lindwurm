@@ -2306,14 +2306,11 @@ fn resolve_operands(
         // a value not defined by then (a forward reference: an instruction further down or
         // the reading one itself, a block whose label comes later) when the function ends.
         // Those come last in the use list, in the order they were read.
-        let mut defined = HashSet::default();
-        let mut begun = HashSet::default();
         let mut forward = Vec::new();
         let mut wrappers = MetadataWrappers::default();
         for pending in instructions {
             let PendingInstruction { id, line, .. } = pending;
             text_order::set_line(line);
-            begun.insert(graph.instruction(id).unwrap().parent);
             let slots: SmallVec<[_; 4]> = graph.instruction(id).unwrap().operands().into();
             let mut checks = crate::llvm_ir::InstructionChecks::default();
             for (slot, &(expected, ref spelling)) in
@@ -2382,9 +2379,17 @@ fn resolve_operands(
                         format!("operand {} has the wrong type", spelling.escaped()),
                     ));
                 }
+                // Before upgrades the parser has appended instruction slots in text
+                // order. The current block has begun, but this result is not defined
+                // yet. An empty block never entered the instruction walk.
                 let ahead = match graph.value(value).unwrap().kind {
-                    ValueKind::Instruction(definition) => !defined.contains(&definition),
-                    ValueKind::Block(block) => !begun.contains(&block),
+                    ValueKind::Instruction(definition) => definition.slot() >= id.slot(),
+                    ValueKind::Block(block) => graph
+                        .block(block)
+                        .unwrap()
+                        .instructions()
+                        .first()
+                        .is_none_or(|first| first.slot() > id.slot()),
                     _ => false,
                 };
                 if ahead {
@@ -2395,7 +2400,6 @@ fn resolve_operands(
                     .set_initial_operand(slot, value, &mut checks)
                     .map_err(|err| error(line, format!("{err:?}")))?;
             }
-            defined.insert(id);
         }
         for (slot, value, line) in forward {
             graph
