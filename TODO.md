@@ -12,9 +12,9 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With the default debug verification levels, all 100 files of each of seeds 7202, 7203
-and 7204 match exactly (299 distinct files from the local corpus of 14,476), as do all 50
-files of seed 7205 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
+With the default debug verification levels, all 100 files of each of seeds 7206, 7207
+and 7208 match exactly (298 distinct files from the local corpus of 14,476), as do all 50
+files of seed 7209 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
 old and new allocator lookahead agreed at every block entry, exit and suffix position
 on seeds 7186–7188, 7189 static and seven Haswell inputs tuned for znver4 after
 converting block positions to distances from the query. At `ca884c9d9`, seeds 7174–7176 and 7177 static also
@@ -25,7 +25,7 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `14e4c5ee7` in all 43,428 comparisons.
+Assembly, diagnostics and exit status match `0e47ff12e` in all 43,428 comparisons.
 
 On the 4096-field reader with Haswell tuned for znver4 and static relocation, six
 interleaved dist runs per version gave median peak RSS of 1,051 MiB at `5a94a563b`,
@@ -266,19 +266,25 @@ change (`doc/pass_costs.md` describes the mapping). The counts refer to that bui
   sibling-demand filter skipped 8,386,064. The ordered trace of 62,050 accepted
   merges, including survivors and reoffers, matched on all nine inputs and
   350 corpus runs. Reader dist instructions fell 9.24% and cycles 6.97%.
-- [ ] **5. Pointer provenance.** On ceval, 12,296 `check_inalloca_users` walks
-  in strength reduction checked 6,951,378 instructions (about 161 ms). Prove
-  absence of consumers before lowering scalar GEPs, accounting for attribute
-  groups, callees and edits. Keep the checks when uncertain.
-- [ ] **6. Boundary simplification.** In `simplify_boundary_parameters` on the
-  reader, 676,310 of 848,422 incoming maps had one distinct key. Feed maps
-  included 131,304 empty and 430,293 singleton maps. On ceval 39,306 of 47,131
-  incoming maps had one key. Store a single key and count inline, promoting on
-  a second key. Preserve multiplicities, last-use feed order, worklist order
-  and deferred replacements.
-- [ ] **7. Pressure analysis.** Scanning `through` for duplicates took 247 of
-  3,538 allocator samples on ceval (about 50 ms). Avoid that scan for inputs
-  known to be unique, assert uniqueness in debug and test the general case.
+- [x] **5. Pointer provenance.** On ceval, 12,296 `check_inalloca_users` walks
+  in strength reduction checked 6,951,378 instructions. A module flag records
+  even proposed `inalloca` markers (`3637f2ccb`). Debug builds check skipped
+  walks. Ceval dist instructions fell 9.73% and cycles 9.29%.
+- [x] **6. Boundary simplification.** On the reader 676,310 of 848,422 incoming
+  maps had one key, 131,304 feed maps were empty and 430,293 had one key.
+  Storing single entries inline (`d3d90b0e6`) preserved counts, last-use order
+  and deferred replacements across all nine inputs and 350 corpus runs, with
+  4,116 feed promotions during the reader worklist. Requested peaks stayed at
+  838.075 MB on the reader and 261.845 MB on ceval. In 11 alternating dist
+  pairs, reader median cycles fell from 65.887 to 64.681 billion (1.83%,
+  faster in 9 pairs), peak RSS fell 5.86% and SQLite median cycles fell 0.39%.
+  Separate profiles with `simplify_boundary_parameters` kept out of line
+  estimated 6.10 to 4.80 billion cycles there on the reader and 490 to 404
+  million on SQLite (means of two runs per build).
+- [x] **7. Pressure analysis.** Checking `through` for duplicates took 247 of
+  3,538 allocator samples on ceval. The liveness sets and scheduler bitsets
+  already supply unique values (`9ee1df94a`). Debug builds check that premise.
+  Ceval dist instructions fell 8.30% and cycles 5.61%.
 - [ ] **8. Beam copies.** Two redundant copies accounted for 253 of 3,447
   search samples on `c3c4c4e3` (at most 21 ms). Compute the live area before
   moving the live list into the state and update the candidate's private watch
