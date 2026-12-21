@@ -48,12 +48,50 @@ pub fn prepare_lsr_phi_edges_reading(
             Ok((phi, module.phi_incoming_edge(slot)?.source))
         })
         .collect::<Result<Vec<_>, IrError>>()?;
-    let mut added = Vec::new();
-    if !pending.is_empty() {
-        // Python makes its dominators anew for each edge it splits.
-        super::loop_analysis::graph_changed();
+    if pending.is_empty() {
+        return Ok(Vec::new());
     }
-    for (phi, source) in pending {
+    super::loop_analysis::graph_changed();
+    // One preparation call is one batch. Other LSR edits can intervene
+    // between calls, so each checks its input independently. On failure,
+    // roll back and replay checked edits for the first error and the same
+    // successfully committed prefix as a series of single splits.
+    if !cfg!(debug_assertions)
+        && !crate::driver::verify_between_passes()
+        && let Ok(added) = prepare_batch(module, function, &pending)
+    {
+        return Ok(added);
+    }
+    split_edges(module, function, &pending, true)
+}
+
+type Pending = (crate::llvm_ir::InstructionId, BlockId);
+
+fn prepare_batch(
+    module: &mut Module,
+    function: FunctionId,
+    pending: &[Pending],
+) -> Result<Vec<BlockId>, IrError> {
+    module.verify_function(function)?;
+    let edges = pending
+        .iter()
+        .map(|&(phi, source)| module.phi_incoming_edge(first_incoming_from(module, phi, source)?))
+        .collect::<Result<Vec<_>, _>>()?;
+    module.phi_edges_transaction(&edges, |module| {
+        let added = split_edges(module, function, pending, false)?;
+        module.verify_function(function)?;
+        Ok(added)
+    })
+}
+
+fn split_edges(
+    module: &mut Module,
+    function: FunctionId,
+    pending: &[Pending],
+    check_each: bool,
+) -> Result<Vec<BlockId>, IrError> {
+    let mut added = Vec::new();
+    for &(phi, source) in pending {
         // The first entry from the source is the one that stays, in its place.
         let slot = first_incoming_from(module, phi, source)?;
         let edge = module.phi_incoming_edge(slot)?;
@@ -76,12 +114,17 @@ pub fn prepare_lsr_phi_edges_reading(
             serial += 1;
             split_name = [&wanted[..], serial.to_string().as_bytes()].concat();
         }
-        let block =
-            module.split_phi_incoming_edge_and_verify_function(slot, Some(split_name.into()))?;
+        let block = if check_each {
+            module.split_phi_incoming_edge_and_verify_function(slot, Some(split_name.into()))?
+        } else {
+            module.split_edge(edge.source, edge.successor_index, Some(split_name.into()))?
+        };
         // Python inserts the split block in front of its target.
         module.move_block_before(block, target)?;
         module.forget_graph();
-        merge_parallel_edges(module, function, edge.source, target, block)?;
+        if merge_parallel_edges(module, edge.source, target, block)? && check_each {
+            module.verify_function(function)?;
+        }
         added.push(block);
     }
     Ok(added)
@@ -112,11 +155,10 @@ fn first_incoming_from(
 /// moving the last entry into its place (Python's `_redirect_incoming`).
 fn merge_parallel_edges(
     module: &mut Module,
-    function: FunctionId,
     source: BlockId,
     target: BlockId,
     block: BlockId,
-) -> Result<(), IrError> {
+) -> Result<bool, IrError> {
     let terminator = *module
         .block(source)?
         .instructions()
@@ -128,7 +170,7 @@ fn merge_parallel_edges(
         module.instruction(terminator)?.opcode,
         Opcode::Br | Opcode::Switch
     ) {
-        return Ok(());
+        return Ok(false);
     }
     let (source_value, target_value, block_value) = (
         module.block(source)?.value,
@@ -148,7 +190,7 @@ fn merge_parallel_edges(
         .map(|slot| (slot, block_value))
         .collect();
     if labels.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     let phis: Vec<_> = module
         .block(target)?
@@ -192,7 +234,7 @@ fn merge_parallel_edges(
     }
     module.set_operands(&labels)?;
     module.forget_graph();
-    module.verify_function(function)
+    Ok(true)
 }
 
 /// `reads_invoke` holds the phi slots whose formula reads the result of the invoke that ends
@@ -258,4 +300,45 @@ fn is_landing_block(module: &Module, block: BlockId) -> Result<bool, IrError> {
         }
     }
     Ok(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_batch_restores_parallel_phi_slots_before_checked_replay() {
+        let mut module = crate::llvm_parse::parse_module(
+            r#"define i32 @batch(i32 %tag, i32 %x) {
+entry:
+  switch i32 %tag, label %join [i32 0, label %join i32 1, label %other]
+other:
+  br label %join
+join:
+  %p = phi i32 [%x, %entry], [%x, %entry], [0, %other]
+  ret i32 %p
+}"#,
+        )
+        .unwrap();
+        let (function, data) = module.functions().next().unwrap();
+        let source = data.blocks()[0];
+        let phi = module.block(data.blocks()[2]).unwrap().instructions()[0];
+        let slots = module.instruction(phi).unwrap().operands().to_vec();
+        // A deliberately repeated request fails only after the first split
+        // retires two slots and moves the last incoming into their place.
+        let pending = [(phi, source); 2];
+        let before = module.state_text();
+        assert_eq!(
+            prepare_batch(&mut module, function, &pending),
+            Err(IrError::InvalidPhi)
+        );
+        assert_eq!(module.state_text(), before);
+        module.verify().unwrap();
+        assert_eq!(
+            split_edges(&mut module, function, &pending, true),
+            Err(IrError::InvalidPhi)
+        );
+        assert_eq!(module.instruction(phi).unwrap().operands(), &slots[..4]);
+        module.verify().unwrap();
+    }
 }

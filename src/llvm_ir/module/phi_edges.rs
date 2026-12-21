@@ -100,43 +100,59 @@ impl Module {
         })
     }
 
-    // This rollback is specific to split_edge: it allocates one branch block
-    // and changes existing CFG/PHI labels, without changing old instruction
-    // properties or allocating constants/metadata. Do not use for other edits.
     fn phi_edge_transaction<T>(
         &mut self,
         edge: PhiIncomingEdge,
         edit: impl FnOnce(&mut Self) -> Result<T, IrError>,
     ) -> Result<T, IrError> {
-        let function = self.block(edge.source)?.parent;
+        self.phi_edges_transaction(&[edge], edit)
+    }
+
+    /// Log only the edits of split_edge, block reordering and parallel-edge
+    /// coalescing. The latter can reorder all PHI inputs and retire slots.
+    /// PHI data, metadata and instruction positions stay unchanged.
+    pub(crate) fn phi_edges_transaction<T>(
+        &mut self,
+        edges: &[PhiIncomingEdge],
+        edit: impl FnOnce(&mut Self) -> Result<T, IrError>,
+    ) -> Result<T, IrError> {
+        let function = self.block(edges[0].source)?.parent;
         let layout = self.function(function)?.blocks.clone();
-        let source_value = self.block(edge.source)?.value;
-        let destination_value = self.block(edge.destination)?.value;
-        let uses = [source_value, destination_value]
-            .into_iter()
-            .map(|value| self.value(value).map(|_| self.save_uses(value)))
-            .collect::<Result<Vec<_>, _>>()?;
-        let terminator = *self
-            .block(edge.source)?
-            .instructions
-            .last()
-            .ok_or(IrError::BrokenLink)?;
-        let mut slots = self.instruction(terminator)?.operands().to_vec();
-        for &id in self.block(edge.destination)?.instructions() {
-            let phi = self.instruction(id)?;
-            if phi.opcode != Opcode::Phi {
-                break;
+        let mut sources = HashSet::default();
+        let mut targets = HashSet::default();
+        let mut values = HashSet::default();
+        let mut operands = Vec::new();
+        let mut phis = Vec::new();
+        for edge in edges {
+            let source = self.block(edge.source)?;
+            let target = self.block(edge.destination)?;
+            if source.parent != function || target.parent != function {
+                return Err(IrError::CrossFunction);
             }
-            slots.extend(
-                phi.phi_incomings()
-                    .ok_or(IrError::InvalidPhi)?
-                    .map(|p| p.predecessor),
-            );
+            if sources.insert(edge.source) {
+                values.insert(source.value);
+                let terminator = *source.instructions.last().ok_or(IrError::BrokenLink)?;
+                for &slot in self.instruction(terminator)?.operands() {
+                    operands.push((slot, self.operand(slot)?));
+                }
+            }
+            if targets.insert(edge.destination) {
+                values.insert(target.value);
+                for &id in target.instructions() {
+                    let phi = self.instruction(id)?;
+                    if phi.opcode != Opcode::Phi {
+                        break;
+                    }
+                    phis.push((id, phi.operands));
+                    for &slot in phi.operands() {
+                        let operand = self.operand(slot)?;
+                        values.extend(operand.value);
+                        operands.push((slot, operand));
+                    }
+                }
+            }
         }
-        let operands = slots
-            .into_iter()
-            .map(|slot| self.operand(slot).map(|o| (slot, o.value)))
-            .collect::<Result<Vec<_>, _>>()?;
+        let uses: Vec<_> = values.into_iter().map(|v| self.save_uses(v)).collect();
         let payload_marks = self.payloads.marks();
         let counts = (
             self.blocks.len(),
@@ -151,8 +167,11 @@ impl Module {
             .collect();
         let result = edit(self);
         if result.is_err() {
-            for (slot, value) in operands {
-                self.operands.set_value(slot.slot(), value);
+            for (id, range) in phis {
+                self.instructions[id.slot()].as_mut().unwrap().operands = range;
+            }
+            for (slot, operand) in operands {
+                self.operands.set(slot.slot(), Some(operand));
             }
             self.functions[function.slot()].as_mut().unwrap().blocks = layout;
             self.blocks.truncate(counts.0);
@@ -162,6 +181,7 @@ impl Module {
             self.operands.truncate(counts.3);
             // The edit names only values it adds.
             self.names.retain(|value, _| value.slot() < counts.2);
+            self.forget_graph();
             for uses in uses {
                 self.restore_uses(uses);
             }
