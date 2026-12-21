@@ -6,6 +6,7 @@
 use crate::bytes::{ByteStrExt, ByteString, Raw};
 use crate::hash::{HashMap, HashSet};
 use crate::{bformat, bwrite};
+use smallvec::SmallVec;
 
 use super::format::{
     AssemblyFormat, SymbolNames, assembly_format, begin_function, block_address_assembly_label,
@@ -467,8 +468,8 @@ fn operand_register(
 }
 
 /// The registers the instruction names, as it names them (Python `_named_registers`).
-fn named_registers(cx: &Context, operation: OperationId) -> Res<Vec<Register>> {
-    let mut registers = Vec::new();
+fn named_registers(cx: &Context, operation: OperationId) -> Res<SmallVec<[Register; 4]>> {
+    let mut registers = SmallVec::new();
     let properties = properties_of(cx, operation)?;
     for (index, &operand) in cx.operation(operation).operands().iter().enumerate() {
         let Some(Type::Register(_) | Type::Class(_)) = properties
