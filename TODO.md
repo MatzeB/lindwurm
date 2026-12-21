@@ -12,9 +12,9 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With the default debug verification levels, all 100 files of each of seeds 7198, 7199
-and 7200 match exactly (300 distinct files from the local corpus of 14,476), as do all 50
-files of seed 7201 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
+With the default debug verification levels, all 100 files of each of seeds 7202, 7203
+and 7204 match exactly (299 distinct files from the local corpus of 14,476), as do all 50
+files of seed 7205 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
 old and new allocator lookahead agreed at every block entry, exit and suffix position
 on seeds 7186–7188, 7189 static and seven Haswell inputs tuned for znver4 after
 converting block positions to distances from the query. At `ca884c9d9`, seeds 7174–7176 and 7177 static also
@@ -25,7 +25,7 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `f8d608a4b` in all 43,428 comparisons.
+Assembly, diagnostics and exit status match `14e4c5ee7` in all 43,428 comparisons.
 
 On the 4096-field reader with Haswell tuned for znver4 and static relocation, six
 interleaved dist runs per version gave median peak RSS of 1,051 MiB at `5a94a563b`,
@@ -253,10 +253,15 @@ change (`doc/pass_costs.md` describes the mapping). The counts refer to that bui
 - [x] **2. Placement CSE.** Use structural keys, comparing properties on a hash hit.
   An oracle compared the old and new equivalence classes on 1,288,507 keys across
   350 corpus runs and the nine inputs, including 4,867 operations with select hints.
-- [ ] **3. Allocation scans (Python first).** On the reader, `save_block` climbed
-  134,234,112 loop parent links in 65,548 queries. `later_call_reloads` inspected
-  335,646,769 tuples for 32,801 matches. Cache outermost loops and index local
-  reloads while keeping accumulation order.
+- [x] **3. Allocation scans.** On the reader, `save_block` climbed 134,234,112
+  loop parent links and `later_call_reloads` inspected 335,646,769 tuples for
+  32,801 matches. Indexing outermost loops and reloads by block and value
+  (`b7c35481d`) cut reader dist instructions by 2.49%, cycles by 2.29% and
+  peak RSS by 0.51%. Requested peak heap fell from 844.367 to 838.075 MB on
+  the reader and stayed at 261.845 MB on ceval. Old and new queries agreed
+  on the nine inputs and 350 corpus runs, including 65,976 bit-identical
+  local sums. The two nonlocal experiments also matched on 50 inputs each
+  (10,714 and 8,928 sums).
 - [x] **4. Placement pairs.** Of the reader's 8,394,768 pair attempts the
   sibling-demand filter skipped 8,386,064. The ordered trace of 62,050 accepted
   merges, including survivors and reoffers, matched on all nine inputs and
