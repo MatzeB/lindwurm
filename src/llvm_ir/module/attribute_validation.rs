@@ -4,6 +4,26 @@ use crate::llvm_ir::attributes::AttributeKindSet;
 
 type GroupReplacement<'a> = Option<(AttributeGroupId, &'a [Attribute])>;
 
+/// The token reader only appends references until it finishes the module.
+/// Keep distinct users in slot order, even when a declaration is revisited.
+/// Attribute lists themselves retain every occurrence of a group.
+#[derive(Default)]
+pub(crate) struct GroupUsers {
+    pub(crate) globals: Vec<usize>,
+    pub(crate) functions: Vec<usize>,
+    pub(crate) calls: Vec<usize>,
+}
+
+fn rows<'a, T>(
+    table: &'a [Option<T>],
+    slots: Option<&'a [usize]>,
+) -> impl Iterator<Item = (usize, &'a T)> {
+    (0..slots.map_or(table.len(), <[_]>::len)).filter_map(move |index| {
+        let slot = slots.map_or(index, |slots| slots[index]);
+        Some((slot, table[slot].as_ref()?))
+    })
+}
+
 impl Module {
     pub(super) fn effective_attributes<'a>(
         &'a self,
@@ -338,21 +358,19 @@ impl Module {
         Ok(())
     }
 
-    /// Check an existing group's proposed contents at every affected use before
-    /// modifying its definition. Forward references need the same checks.
-    pub(super) fn check_attribute_group_uses(
-        &self,
-        id: AttributeGroupId,
-        attributes: &[Attribute],
-    ) -> Result<(), IrError> {
-        self.check_attribute_uses(Some((id, attributes)))
-    }
-
     pub(super) fn check_attribute_uses(
         &self,
         replacement: GroupReplacement<'_>,
     ) -> Result<(), IrError> {
-        for global in self.globals.iter().flatten() {
+        self.check_indexed_attribute_uses(replacement, None)
+    }
+
+    pub(super) fn check_indexed_attribute_uses(
+        &self,
+        replacement: GroupReplacement<'_>,
+        users: Option<&GroupUsers>,
+    ) -> Result<(), IrError> {
+        for (_, global) in rows(&self.globals, users.map(|u| u.globals.as_slice())) {
             if replacement.is_none_or(|(id, _)| global.attribute_groups.contains(&id)) {
                 self.check_global_attribute_set(
                     &global.attributes,
@@ -361,7 +379,8 @@ impl Module {
                 )?;
             }
         }
-        for (id, function) in self.functions() {
+        for (slot, function) in rows(&self.functions, users.map(|u| u.functions.as_slice())) {
+            let id = FunctionId::new(self.id, slot);
             if replacement.is_none_or(|(id, _)| function.attribute_groups.contains(&id)) {
                 let parameters = self.function_parameter_refs(id)?;
                 self.check_function_signature_attributes(id, None)?;
@@ -386,14 +405,7 @@ impl Module {
                 }
             }
         }
-        for (slot, instruction) in
-            self.instructions
-                .iter()
-                .enumerate()
-                .filter_map(|(slot, instruction)| {
-                    instruction.as_ref().map(|instruction| (slot, instruction))
-                })
-        {
+        for (slot, instruction) in rows(&self.instructions, users.map(|u| u.calls.as_slice())) {
             if let Some(properties) = self.instruction_ref(instruction).call_properties()
                 && replacement.is_none_or(|(id, _)| properties.attribute_groups.contains(&id))
             {

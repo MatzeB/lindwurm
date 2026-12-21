@@ -7,7 +7,7 @@ use super::front::{
 };
 use super::globals::{GlobalDefinition, parse_function_header, parse_global_definition};
 use super::*;
-use crate::llvm_ir::MetadataAttachment;
+use crate::llvm_ir::{GroupUsers, MetadataAttachment};
 use crate::llvm_parse::parser::{PResult, Parser};
 use crate::llvm_parse::scanner::Token;
 
@@ -35,6 +35,23 @@ fn pool_index(index: usize) -> u32 {
     u32::try_from(index).expect("fewer than 2^32 operands in a function")
 }
 
+fn record_user(
+    users: &mut Vec<GroupUsers>,
+    group: usize,
+    list: impl FnOnce(&mut GroupUsers) -> &mut Vec<usize>,
+    slot: usize,
+) {
+    if users.len() <= group {
+        users.resize_with(group + 1, GroupUsers::default);
+    }
+    let slots = list(&mut users[group]);
+    if slots.last().is_none_or(|&last| last < slot) {
+        slots.push(slot);
+    } else if let Err(place) = slots.binary_search(&slot) {
+        slots.insert(place, slot);
+    }
+}
+
 /// Read `input` into a module, statement by statement.
 pub(super) fn parse_module_tokens(
     input: &[u8],
@@ -45,6 +62,7 @@ pub(super) fn parse_module_tokens(
     let _recording = text_order::Recording::start();
     DETACHED_BLOCK_LABELS.with(|flag| flag.set(options.detached_block_labels));
     let mut graph = Module::new();
+    let mut group_users = Vec::new();
     graph.set_python_constant_pooling(options.python_constant_pooling);
     graph.defer_type_names();
     graph.defer_instruction_metadata_contracts(true);
@@ -306,7 +324,7 @@ pub(super) fn parse_module_tokens(
                     return Err(error(line, "attribute group cannot reference a group"));
                 }
                 graph
-                    .define_attribute_group(number, attributes)
+                    .define_attribute_group_with_users(number, attributes, Some(&group_users))
                     .map_err(|err| error(line, format!("{err:?}")))?;
             }
             Token::Symbol(_) | Token::SymbolId(_) => {
@@ -405,6 +423,12 @@ pub(super) fn parse_module_tokens(
                             graph
                                 .add_global_attribute_group(id, group)
                                 .map_err(|err| error(line, format!("{err:?}")))?;
+                            record_user(
+                                &mut group_users,
+                                group.slot(),
+                                |u| &mut u.globals,
+                                id.slot(),
+                            );
                         }
                         for attribute in attributes {
                             graph
@@ -472,6 +496,12 @@ pub(super) fn parse_module_tokens(
                     graph
                         .add_function_attribute_group(function, group)
                         .map_err(|err| error(line, format!("{err:?}")))?;
+                    record_user(
+                        &mut group_users,
+                        group.slot(),
+                        |u| &mut u.functions,
+                        function.slot(),
+                    );
                 }
                 for (kind, ty, spelling) in data {
                     let slot = graph
@@ -725,9 +755,14 @@ pub(super) fn parse_module_tokens(
                     }
                     if let Some(mut properties) = parsed.call_properties {
                         for number in parsed.call_attribute_groups {
-                            properties
-                                .attribute_groups
-                                .push(graph.attribute_group_reference(number));
+                            let group = graph.attribute_group_reference(number);
+                            properties.attribute_groups.push(group);
+                            record_user(
+                                &mut group_users,
+                                group.slot(),
+                                |u| &mut u.calls,
+                                id.slot(),
+                            );
                         }
                         graph
                             .set_call_properties(id, properties)
@@ -772,6 +807,7 @@ pub(super) fn parse_module_tokens(
             _ => return Err(p.error(format!("Expected global, got '{}'", p.t))),
         }
     }
+    drop(group_users);
     finish_module(
         graph,
         global_names,

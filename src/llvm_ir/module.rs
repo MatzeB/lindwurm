@@ -7,6 +7,7 @@ mod alignment_queries;
 mod amdgpu_upgrade;
 mod assumptions;
 mod attribute_validation;
+pub(crate) use attribute_validation::GroupUsers;
 mod block_address_targets;
 mod block_cloning;
 mod block_erasure;
@@ -3056,6 +3057,15 @@ impl Module {
         number: u64,
         attributes: Vec<Attribute>,
     ) -> Result<AttributeGroupId, IrError> {
+        self.define_attribute_group_with_users(number, attributes, None)
+    }
+
+    pub(crate) fn define_attribute_group_with_users(
+        &mut self,
+        number: u64,
+        attributes: Vec<Attribute>,
+        users: Option<&[GroupUsers]>,
+    ) -> Result<AttributeGroupId, IrError> {
         let attributes = self.prepare_attributes(attributes)?;
         if attributes.is_empty()
             || attributes
@@ -3070,7 +3080,11 @@ impl Module {
                 .clone()
                 .unwrap_or_default();
             proposed.extend(attributes);
-            self.check_attribute_group_uses(id, &proposed)?;
+            let replacement = Some((id, proposed.as_slice()));
+            let checked = self
+                .check_indexed_attribute_uses(replacement, users.and_then(|u| u.get(id.slot())));
+            debug_assert_eq!(checked, self.check_attribute_uses(replacement));
+            checked?;
             if !self.items.contains(&ModuleItem::AttributeGroup(id)) {
                 self.items.push(ModuleItem::AttributeGroup(id));
             }

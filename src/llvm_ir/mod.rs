@@ -100,7 +100,6 @@ pub use module::PYTHON_DECLARATIONS;
 pub use module::PointerResultMetadata;
 pub use module::PostDominanceInfo;
 pub use module::RegionClone;
-pub(crate) use module::valid_alignment;
 pub use module::{AliasScope, AliasScopeAttachments, AliasScopeDomain, AliasScopeIdentity};
 pub use module::{
     AllocaProperties, ArrayConstantForm, AsmDialect, AtomicAccess, AtomicRmwProperties, Attribute,
@@ -127,6 +126,7 @@ pub use module::{
 };
 pub use module::{AssumeFact, AssumeStringAttribute};
 pub use module::{CycleLoops, KeptGraph};
+pub(crate) use module::{GroupUsers, valid_alignment};
 pub use module::{LandingPadSplit, PhiIncomingEdge};
 pub use module::{MetadataClass, MetadataUse, MetadataUseOwner};
 pub use module::{PointerDereferenceability, PointerQueryError};

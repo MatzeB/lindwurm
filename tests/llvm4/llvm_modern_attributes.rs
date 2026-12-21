@@ -231,3 +231,26 @@ fn block_comments_are_skipped_where_llvm_prints_them() {
         llvm_parse::parse_module("define void @f() {\n  ret void /* unterminated\n}\n").is_err()
     );
 }
+
+#[test]
+fn group_completion_checks_each_kind_of_user_before_reading_the_next_item() {
+    for user in [
+        "@g = global i8 0 #1 #2",
+        "declare void @f() #1 #2",
+        "declare void @c()\ndefine void @f() { call void @c() #1 #2\n ret void }",
+    ] {
+        let text = format!(
+            "attributes #1 = {{ sanitize_realtime }}\n{user}\nattributes #2 = {{ sanitize_realtime_blocking }}\nbad!\n"
+        );
+        let error = llvm_parse::parse_module(text).unwrap_err();
+        assert_eq!(error.line, user.lines().count() + 2);
+        assert_eq!(error.message, "InvalidAttribute");
+    }
+    let module = llvm_parse::parse_module(
+        "declare void @f() #8 #8\nattributes #8 = { nounwind }\nattributes #8 = { nosync }\n",
+    )
+    .unwrap();
+    let groups = module.functions().next().unwrap().1.attribute_groups();
+    assert_eq!(groups.len(), 2);
+    assert_eq!(groups[0], groups[1]);
+}
