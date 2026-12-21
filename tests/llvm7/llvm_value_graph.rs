@@ -4888,3 +4888,16 @@ exit:
         ]
     );
 }
+
+#[test]
+fn flag_attributes_end_before_the_next_attribute_or_operand() {
+    let source = "declare noundef i32 @g(ptr nonnull align 8) nounwind uwtable\n";
+    let module = llvm_parse::parse_module(source).unwrap();
+    assert_eq!(llvm_print::print_module(&module).unwrap(), source);
+    let error = llvm_parse::parse_module("declare void @bad(ptr align)\ninvalid!").unwrap_err();
+    assert_eq!(error.line, 1);
+    assert_eq!(
+        error.message,
+        "InvalidAttribute: expected attribute argument"
+    );
+}

@@ -433,104 +433,103 @@ pub(super) fn calling_convention(p: &mut Parser<'_>) -> PResult<CallingConventio
     Ok(CallingConvention::C)
 }
 
-const ATTRIBUTES: [&str; 90] = [
-    "allocalign",
-    "allocptr",
-    "alwaysinline",
-    "builtin",
-    "cold",
-    "convergent",
-    "coro_only_destroy_when_complete",
-    "dead_on_unwind",
-    "disable_sanitizer_instrumentation",
-    "fn_ret_thunk_extern",
-    "hot",
-    "immarg",
-    "inreg",
-    "inlinehint",
-    "jumptable",
-    "minsize",
-    "mustprogress",
-    "naked",
-    "nest",
-    "noalias",
-    "nobuiltin",
-    "nocallback",
-    "nocapture",
-    "nocf_check",
-    "noduplicate",
-    "nofree",
-    "noimplicitfloat",
-    "noinline",
-    "nomerge",
-    "noprofile",
-    "norecurse",
-    "noredzone",
-    "noreturn",
-    "nosanitize_bounds",
-    "nosanitize_coverage",
-    "nosync",
-    "noundef",
-    "nounwind",
-    "nonlazybind",
-    "nonnull",
-    "null_pointer_is_valid",
-    "optforfuzzing",
-    "optdebug",
-    "optsize",
-    "optnone",
-    "presplitcoroutine",
-    "readnone",
-    "readonly",
-    "returned",
-    "returns_twice",
-    "signext",
-    "safestack",
-    "sanitize_address",
-    "sanitize_hwaddress",
-    "sanitize_memtag",
-    "sanitize_memory",
-    "sanitize_thread",
-    "shadowcallstack",
-    "skipprofile",
-    "speculatable",
-    "speculative_load_hardening",
-    "ssp",
-    "sspreq",
-    "sspstrong",
-    "strictfp",
-    "swiftasync",
-    "swifterror",
-    "swiftself",
-    "willreturn",
-    "writable",
-    "writeonly",
-    "zeroext",
-    "byref",
-    "byval",
-    "elementtype",
-    "inalloca",
-    "preallocated",
-    "sret",
-    "align",
-    "allockind",
-    "allocsize",
-    "dereferenceable",
-    "dereferenceable_or_null",
-    "memory",
-    "nofpclass",
-    "alignstack",
-    "uwtable",
-    "vscale_range",
-    "range",
-    "captures",
-];
-
 /// Whether the token under the cursor names an attribute (Python's `ATTRIBUTES` and
 /// `_is_attribute_word`).
 fn at_attribute_word(p: &Parser<'_>) -> bool {
     match p.t {
-        Token::Keyword(w) => ATTRIBUTES.contains(&w),
+        Token::Keyword(w) => matches!(
+            w,
+            "allocalign"
+                | "allocptr"
+                | "alwaysinline"
+                | "builtin"
+                | "cold"
+                | "convergent"
+                | "coro_only_destroy_when_complete"
+                | "dead_on_unwind"
+                | "disable_sanitizer_instrumentation"
+                | "fn_ret_thunk_extern"
+                | "hot"
+                | "immarg"
+                | "inreg"
+                | "inlinehint"
+                | "jumptable"
+                | "minsize"
+                | "mustprogress"
+                | "naked"
+                | "nest"
+                | "noalias"
+                | "nobuiltin"
+                | "nocallback"
+                | "nocapture"
+                | "nocf_check"
+                | "noduplicate"
+                | "nofree"
+                | "noimplicitfloat"
+                | "noinline"
+                | "nomerge"
+                | "noprofile"
+                | "norecurse"
+                | "noredzone"
+                | "noreturn"
+                | "nosanitize_bounds"
+                | "nosanitize_coverage"
+                | "nosync"
+                | "noundef"
+                | "nounwind"
+                | "nonlazybind"
+                | "nonnull"
+                | "null_pointer_is_valid"
+                | "optforfuzzing"
+                | "optdebug"
+                | "optsize"
+                | "optnone"
+                | "presplitcoroutine"
+                | "readnone"
+                | "readonly"
+                | "returned"
+                | "returns_twice"
+                | "signext"
+                | "safestack"
+                | "sanitize_address"
+                | "sanitize_hwaddress"
+                | "sanitize_memtag"
+                | "sanitize_memory"
+                | "sanitize_thread"
+                | "shadowcallstack"
+                | "skipprofile"
+                | "speculatable"
+                | "speculative_load_hardening"
+                | "ssp"
+                | "sspreq"
+                | "sspstrong"
+                | "strictfp"
+                | "swiftasync"
+                | "swifterror"
+                | "swiftself"
+                | "willreturn"
+                | "writable"
+                | "writeonly"
+                | "zeroext"
+                | "byref"
+                | "byval"
+                | "elementtype"
+                | "inalloca"
+                | "preallocated"
+                | "sret"
+                | "align"
+                | "allockind"
+                | "allocsize"
+                | "dereferenceable"
+                | "dereferenceable_or_null"
+                | "memory"
+                | "nofpclass"
+                | "alignstack"
+                | "uwtable"
+                | "vscale_range"
+                | "range"
+                | "captures"
+        ),
         Token::Identifier(w) => ATTRIBUTE_WORDS.contains(&w),
         _ => false,
     }
@@ -564,6 +563,41 @@ fn exact_list<const N: usize, T>(list: SmallVec<[T; N]>) -> Vec<T> {
     exact
 }
 
+/// Read one attribute common to parameter and function lists.
+fn read_attribute(p: &mut Parser<'_>, types: &mut TypeTable) -> PResult<Option<Attribute>> {
+    let start = p.start;
+    let line = p.line;
+    if let Token::StringLiteral(_) = p.t {
+        p.next()?;
+        if p.eat_punct("=")? {
+            let Token::StringLiteral(_) = p.t else {
+                return Err(p.error(format!("Expected StringLiteral, got '{}'", p.t)));
+            };
+            p.next()?;
+        }
+    } else if at_attribute_word(p) {
+        let name = word(p).unwrap_or_default();
+        p.next()?;
+        if matches!(name, "align" | "alignstack") && matches!(p.t, Token::Integer(_)) {
+            p.next()?;
+        } else if p.is_punct("(") {
+            p.skip_group()?;
+        } else if name != "uwtable"
+            && let Ok(kind) = name.parse::<AttributeKind>()
+            && Attribute::Flag(kind).is_well_formed()
+        {
+            // A bare flag already has its complete spelling. Keep the
+            // lookahead above for arguments and the general reader for
+            // implicit defaults, legacy spellings and malformed flags.
+            return Ok(Some(Attribute::Flag(kind)));
+        }
+    } else {
+        return Ok(None);
+    }
+    let spelling = p.spelling(start);
+    attribute_from(p, types, &spelling, line).map(Some)
+}
+
 /// The attributes of a parameter, an argument or a return value (Python's
 /// `_maybe_parse_argument_attrs`).
 pub(super) fn parameter_attributes(
@@ -573,29 +607,10 @@ pub(super) fn parameter_attributes(
     // Collected aside, so that the list kept has no room to spare.
     let mut attributes = SmallVec::<[Attribute; 4]>::new();
     loop {
-        let start = p.start;
-        let line = p.line;
-        if let Token::StringLiteral(_) = p.t {
-            p.next()?;
-            if p.eat_punct("=")? {
-                let Token::StringLiteral(_) = p.t else {
-                    return Err(p.error(format!("Expected StringLiteral, got '{}'", p.t)));
-                };
-                p.next()?;
-            }
-        } else if at_attribute_word(p) {
-            let name = word(p).unwrap_or_default();
-            p.next()?;
-            if matches!(name, "align" | "alignstack") && matches!(p.t, Token::Integer(_)) {
-                p.next()?;
-            } else if p.is_punct("(") {
-                p.skip_group()?;
-            }
-        } else {
+        let Some(attribute) = read_attribute(p, types)? else {
             return Ok(exact_list(attributes));
-        }
-        let spelling = p.spelling(start);
-        attributes.push(attribute_from(p, types, &spelling, line)?);
+        };
+        attributes.push(attribute);
     }
 }
 
@@ -622,29 +637,10 @@ pub(super) fn function_attributes(
             p.next()?;
             continue;
         }
-        let start = p.start;
-        let line = p.line;
-        if let Token::StringLiteral(_) = p.t {
-            p.next()?;
-            if p.eat_punct("=")? {
-                let Token::StringLiteral(_) = p.t else {
-                    return Err(p.error(format!("Expected StringLiteral, got '{}'", p.t)));
-                };
-                p.next()?;
-            }
-        } else if at_attribute_word(p) {
-            let name = word(p).unwrap_or_default();
-            p.next()?;
-            if matches!(name, "align" | "alignstack") && matches!(p.t, Token::Integer(_)) {
-                p.next()?;
-            } else if p.is_punct("(") {
-                p.skip_group()?;
-            }
-        } else {
+        let Some(attribute) = read_attribute(p, types)? else {
             return Ok(exact_list(attributes));
-        }
-        let spelling = p.spelling(start);
-        attributes.push(attribute_from(p, types, &spelling, line)?);
+        };
+        attributes.push(attribute);
     }
 }
 
