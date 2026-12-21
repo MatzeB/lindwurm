@@ -57,7 +57,8 @@ impl Module {
                 InstructionData::GetElementPtr(Some(properties))
             }
             InstructionData::Alloca(Some(mut properties)) => {
-                self.inalloca.0 |= properties.inalloca;
+                self.storage_seen.inalloca |= properties.inalloca;
+                self.storage_seen.swift_error |= properties.swifterror;
                 properties.allocated_type = self.prepare_type(properties.allocated_type)?;
                 InstructionData::Alloca(Some(properties))
             }

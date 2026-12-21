@@ -2655,6 +2655,30 @@ impl std::fmt::Display for IrError {
 
 impl std::error::Error for IrError {}
 
+/// Conservative markers for storage contracts. Failed edits can set them,
+/// so comparisons of the graph across rollback must ignore their values.
+#[derive(Default)]
+struct StorageSeen {
+    inalloca: bool,
+    swift_error: bool,
+}
+
+impl std::fmt::Debug for StorageSeen {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("StorageSeen")
+    }
+}
+
+impl StorageSeen {
+    fn record(&mut self, attribute: &Attribute) {
+        match attribute.kind() {
+            Some(AttributeKind::InAlloca) => self.inalloca = true,
+            Some(AttributeKind::SwiftError) => self.swift_error = true,
+            _ => {}
+        }
+    }
+}
+
 /// The semantic value graph for one LLVM module. Handles from another graph
 /// are rejected, including when their slot numbers happen to match.
 #[derive(Debug)]
@@ -2677,7 +2701,7 @@ pub struct Module {
     type_indices: HashMap<TypeName, usize>,
     /// Every type of the module, once each; the module's records hold refs into it.
     types: TypeTable,
-    inalloca: inalloca::InAllocaSeen,
+    storage_seen: StorageSeen,
     defer_type_binding: bool,
     defer_instruction_metadata_contracts: bool,
     /// While recording, the values that lost a read, in order (`record_released_values`).
@@ -2775,7 +2799,7 @@ impl Module {
             named_types_version: 0,
             type_indices: HashMap::default(),
             types: TypeTable::new(),
-            inalloca: Default::default(),
+            storage_seen: Default::default(),
             defer_type_binding: false,
             defer_instruction_metadata_contracts: false,
             released_values: None,
@@ -7526,7 +7550,8 @@ impl Module {
         id: InstructionId,
         properties: AllocaProperties,
     ) -> Result<(), IrError> {
-        self.inalloca.0 |= properties.inalloca;
+        self.storage_seen.inalloca |= properties.inalloca;
+        self.storage_seen.swift_error |= properties.swifterror;
         let mut properties = properties;
         properties.allocated_type = self.prepare_type(properties.allocated_type)?;
         self.types[properties.allocated_type]
@@ -10882,7 +10907,20 @@ impl Module {
         let form = self.instruction_form(id)?;
         self.verify_instruction_sizedness(instruction)?;
         self.verify_instruction_data(instruction, false)?;
-        self.check_swift_error_instruction(id, StorageContractView::default(), false)?;
+        // Calls also inspect the callee and stores check for a missing
+        // address. Keep these errors at the same point even in a module
+        // without swifterror. Hypothetical edits always run the full check.
+        if self.storage_seen.swift_error
+            || instruction.opcode.is_call_like()
+            || instruction.opcode == Opcode::Store
+        {
+            self.check_swift_error_instruction(id, StorageContractView::default(), false)?;
+        } else {
+            debug_assert_eq!(
+                self.check_swift_error_instruction(id, StorageContractView::default(), false),
+                Ok(())
+            );
+        }
         self.check_inalloca_call(id, StorageContractView::default(), false)?;
         self.check_preallocated_call(id, StorageContractView::default(), false)?;
         if instruction.parent != block_id

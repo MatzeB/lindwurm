@@ -1,17 +1,6 @@
 //! Conservative inalloca call provenance and checks of affected pointer users.
 use super::*;
 
-/// A monotone cache, not part of the IR. Even a failed edit can set it, so
-/// its state must not affect comparisons of the graph before and after rollback.
-#[derive(Default)]
-pub(super) struct InAllocaSeen(pub(super) bool);
-
-impl std::fmt::Debug for InAllocaSeen {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("InAllocaSeen")
-    }
-}
-
 impl Module {
     pub(super) fn check_inalloca_call(
         &self,
@@ -84,7 +73,7 @@ impl Module {
         // before even a proposed edit is checked. Intrinsic resets also record
         // their generated parameters. Cloning and signature edits within this
         // module can only copy previously recorded markers.
-        if !self.inalloca.0
+        if !self.storage_seen.inalloca
             && !self.defer_type_binding
             && !self.defer_instruction_metadata_contracts
         {
