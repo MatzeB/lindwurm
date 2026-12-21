@@ -12,17 +12,27 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With the default debug verification levels and again with `LLPARSE_VERIFY_EACH=1`, all 100
-files of each of seeds 7174, 7175 and 7176 match exactly at the pin (299 distinct files from
-the local corpus of 14,476). Both runs also match all 50 files of seed 7177 with
-`--extra-args="--relocation-model=static"`. All 1000 files of seed 7048 matched at `caf1b9e9`.
+With the default debug verification levels, all 100 files of each of seeds 7186, 7187
+and 7188 match exactly (299 distinct files from the local corpus of 14,476), as do all 50
+files of seed 7189 with `--extra-args="--relocation-model=static"`. On these 350 runs and
+seven Haswell inputs tuned for znver4, the previous and current allocator lookahead
+agree at every block entry, exit and suffix position after converting block positions
+to distances from the query. At `ca884c9d9`, seeds 7174–7176 and 7177 static also
+matched with `LLPARSE_VERIFY_EACH=1`. All 1000 files of seed 7048 matched at `caf1b9e9`.
 The whole corpus (14,935 files, slices 0-14 of `--sample 1000 --seed 1`) was last compared
 at Python `1f4ac4ee` and is exact there, and the 5763 AVX and AVX-512 files with vector types at `9e0d6b7c`;
 the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `a2dd4b374` in all 43,428 comparisons.
+Assembly, diagnostics and exit status match `5a94a563b` in all 43,428 comparisons.
+
+On the 4096-field reader with Haswell tuned for znver4 and static relocation, six
+interleaved dist runs per version gave median peak RSS of 1,051 MiB at `5a94a563b`,
+1,047 MiB after unwind and 1,010 MiB after lookahead. The two changes reduced
+user instructions by 1.14% and a further 0.79% respectively. Lookahead alone
+reduced instructions by 13.23% on ceval and 2.62% on sqlite3 (five pairs each).
+
 The analysis manager and verification changes reduced dist user instructions by 0.48% on
 the minimal function, 1.51% across the 15 small inputs and 1.68% on the 4096-field reader
 with Haswell tuned for znver4. Release builds still run full verification after allocation.
