@@ -31,15 +31,18 @@ ROOT = Path(__file__).resolve().parent.parent
 
 @dataclass(slots=True, frozen=True)
 class Outcome:
-    """What one compile printed: its assembly and how it ended."""
+    """What one compile printed: its assembly and how it ended. In bytes, as
+    names and strings in assembly need not be UTF-8."""
 
     status: int
-    output: str
-    error: str
+    output: bytes
+    error: bytes
 
     def digest(self) -> str:
-        text = f"{self.status}\n{self.error}\n{self.output}"
-        return hashlib.sha256(text.encode()).hexdigest()
+        return hashlib.sha256(self.text()).hexdigest()
+
+    def text(self) -> bytes:
+        return b"; %d %b\n%b" % (self.status, self.error, self.output)
 
 
 def compile_once(path: Path, seed: int | None, options: list[str]) -> Outcome:
@@ -51,12 +54,11 @@ def compile_once(path: Path, seed: int | None, options: list[str]) -> Outcome:
     result = subprocess.run(
         [sys.executable, str(ROOT / "cg_test.py"), str(path), *options],
         capture_output=True,
-        text=True,
         env=env,
         check=False,
     )
     lines = result.stderr.strip().splitlines()
-    return Outcome(result.returncode, result.stdout, lines[-1] if lines else "")
+    return Outcome(result.returncode, result.stdout, lines[-1] if lines else b"")
 
 
 def inputs(arguments: list[str], corpus: Path | None, sample: int) -> list[Path]:
@@ -85,7 +87,7 @@ def check(path: Path, seeds: int, options: list[str], keep: Path | None) -> bool
             keep.mkdir(parents=True, exist_ok=True)
             for name, kept in (("0", baseline), (str(seed), outcome)):
                 target = keep / f"{path.stem}.{name}.s"
-                target.write_text(f"; {kept.status} {kept.error}\n{kept.output}")
+                target.write_bytes(kept.text())
     if differing:
         print(f"{path}: differs with seeds {differing}", flush=True)
     return not differing
