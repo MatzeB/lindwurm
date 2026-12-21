@@ -2741,9 +2741,17 @@ impl Default for Module {
     }
 }
 
-enum SwitchCases<'a> {
+/// Shared only while filling or verifying a single instruction in operand
+/// order. Neither operation changes the opcode, result type or arity.
+#[derive(Default)]
+pub(crate) struct InstructionChecks {
+    form: Option<(InstructionId, InstructionForm)>,
+    cases: HashSet<IntegerValue>,
+}
+
+enum OperandChecks<'a> {
     Single,
-    InOrder(&'a mut HashSet<IntegerValue>),
+    InOrder(&'a mut InstructionChecks),
     // A batch can visit any subset in any order. Count all installed cases
     // once per switch, but report a duplicate only at a visited case.
     Batch(&'a mut HashMap<InstructionId, HashMap<IntegerValue, usize>>),
@@ -3081,8 +3089,11 @@ impl Module {
                 .unwrap_or_default();
             proposed.extend(attributes);
             let replacement = Some((id, proposed.as_slice()));
-            let checked = self
-                .check_indexed_attribute_uses(replacement, users.and_then(|u| u.get(id.slot())));
+            // An existing group can be extended before its first use.
+            // Only native edits without the parser index require a full scan.
+            let empty = GroupUsers::default();
+            let indexed = users.map(|u| u.get(id.slot()).unwrap_or(&empty));
+            let checked = self.check_indexed_attribute_uses(replacement, indexed);
             debug_assert_eq!(checked, self.check_attribute_uses(replacement));
             checked?;
             if !self.items.contains(&ModuleItem::AttributeGroup(id)) {
@@ -8115,7 +8126,7 @@ impl Module {
         &self,
         id: OperandId,
         value: ValueId,
-        cases: SwitchCases<'_>,
+        mut checks: OperandChecks<'_>,
     ) -> Result<(), IrError> {
         let operand = self.operand(id)?;
         let OperandOwner::Instruction(owner) = operand.owner else {
@@ -8136,7 +8147,23 @@ impl Module {
             .result
             .map(|result| self.value(result).map(|value| &self.types[value.ty]))
             .transpose()?;
-        let expected = match self.instruction_form(owner)? {
+        // Ask at the original check point on the first operand. Earlier
+        // errors (including a bad inline assembly use) still take precedence.
+        let form = match &mut checks {
+            OperandChecks::InOrder(state) => match state.form {
+                Some((id, form)) if id == owner => {
+                    debug_assert_eq!(self.instruction_form(owner), Ok(form));
+                    form
+                }
+                _ => {
+                    let form = self.instruction_form(owner)?;
+                    state.form = Some((owner, form));
+                    form
+                }
+            },
+            _ => self.instruction_form(owner)?,
+        };
+        let expected = match form {
             InstructionForm::ReturnVoid | InstructionForm::Unreachable | InstructionForm::Fence => {
                 return Err(IrError::InvalidOperandCount);
             }
@@ -8171,13 +8198,13 @@ impl Module {
                         .map(|value| self.value(value).map(|value| &self.types[value.ty]))
                         .transpose()?;
                     let candidate_integer = self.switch_case_integer(value)?;
-                    match cases {
-                        SwitchCases::InOrder(seen) => {
-                            if !seen.insert(candidate_integer) {
+                    match checks {
+                        OperandChecks::InOrder(state) => {
+                            if !state.cases.insert(candidate_integer) {
                                 return Err(IrError::InvalidSwitch);
                             }
                         }
-                        SwitchCases::Batch(cache) => {
+                        OperandChecks::Batch(cache) => {
                             use std::collections::hash_map::Entry;
                             let counts = match cache.entry(owner) {
                                 Entry::Occupied(entry) => entry.into_mut(),
@@ -8197,7 +8224,7 @@ impl Module {
                                 return Err(IrError::InvalidSwitch);
                             }
                         }
-                        SwitchCases::Single => {
+                        OperandChecks::Single => {
                             // An edit can replace any case, including one before a duplicate.
                             for &case_slot in instruction.operands().iter().skip(2).step_by(2) {
                                 if case_slot != id
@@ -8863,7 +8890,7 @@ impl Module {
     }
 
     fn check_operand_assignment(&self, id: OperandId, value: ValueId) -> Result<(), IrError> {
-        self.check_operand_assignment_impl(id, value, true, false, SwitchCases::Single)
+        self.check_operand_assignment_impl(id, value, true, false, OperandChecks::Single)
     }
 
     /// An operand as verification finds it: its value is already installed. Verification checks
@@ -8872,12 +8899,12 @@ impl Module {
     /// in the instructions scanned for each metadata operand. Mutation paths still check the
     /// hypothetical replacement's consumers.
     fn check_installed_operand(&self, id: OperandId, value: ValueId) -> Result<(), IrError> {
-        self.check_operand_assignment_impl(id, value, false, false, SwitchCases::Single)
+        self.check_operand_assignment_impl(id, value, false, false, OperandChecks::Single)
     }
 
     fn check_installed_constant_operand(&self, id: OperandId) -> Result<(), IrError> {
         let value = self.operand(id)?.value.ok_or(IrError::BrokenLink)?;
-        self.check_operand_assignment_impl(id, value, false, false, SwitchCases::Single)
+        self.check_operand_assignment_impl(id, value, false, false, OperandChecks::Single)
     }
 
     fn check_operand_assignment_impl(
@@ -8886,7 +8913,7 @@ impl Module {
         value: ValueId,
         check_consumers: bool,
         scope_preserved: bool,
-        cases: SwitchCases<'_>,
+        checks: OperandChecks<'_>,
     ) -> Result<(), IrError> {
         let operand = self.operand(id)?;
         let candidate = self.value(value)?;
@@ -8900,7 +8927,7 @@ impl Module {
                 {
                     return Err(IrError::CrossFunction);
                 }
-                self.check_operand_type(id, value, cases)?;
+                self.check_operand_type(id, value, checks)?;
                 if !self.defer_instruction_metadata_contracts {
                     self.check_swift_error_operand(
                         id,
@@ -9321,17 +9348,17 @@ impl Module {
         &mut self,
         id: OperandId,
         value: ValueId,
-        cases: &mut HashSet<IntegerValue>,
+        checks: &mut InstructionChecks,
     ) -> Result<(), IrError> {
         debug_assert!(self.operand(id)?.value.is_none());
-        self.set_operand_impl(id, value, Some(cases))
+        self.set_operand_impl(id, value, Some(checks))
     }
 
     fn set_operand_impl(
         &mut self,
         id: OperandId,
         value: ValueId,
-        cases: Option<&mut HashSet<IntegerValue>>,
+        checks: Option<&mut InstructionChecks>,
     ) -> Result<(), IrError> {
         let old = self.operand(id)?;
         if old.value != Some(value)
@@ -9355,7 +9382,7 @@ impl Module {
             value,
             true,
             false,
-            cases.map_or(SwitchCases::Single, SwitchCases::InOrder),
+            checks.map_or(OperandChecks::Single, OperandChecks::InOrder),
         )?;
         if old.value == Some(value) {
             return Ok(());
@@ -9657,7 +9684,7 @@ impl Module {
                     value,
                     true,
                     scope_preserved,
-                    SwitchCases::Batch(&mut switches),
+                    OperandChecks::Batch(&mut switches),
                 )?;
                 if !self.defer_instruction_metadata_contracts
                     && self.is_storage_pointer(value)?
@@ -9727,7 +9754,7 @@ impl Module {
                     value,
                     true,
                     scope_preserved,
-                    SwitchCases::Single,
+                    OperandChecks::Single,
                 )?;
                 match self.operand(slot)?.owner {
                     OperandOwner::Constant(owner) => pending.push(owner),
@@ -10866,12 +10893,15 @@ impl Module {
         if matches!(form, InstructionForm::ReturnVoid) && function.return_type != TypeRef::VOID {
             return Err(IrError::TypeMismatch);
         }
-        let mut cases = HashSet::default();
+        let mut checks = InstructionChecks {
+            form: Some((id, form)),
+            ..Default::default()
+        };
         for &operand in instruction.operands() {
             self.check_operand_type(
                 operand,
                 self.operand(operand)?.value.ok_or(IrError::BrokenLink)?,
-                SwitchCases::InOrder(&mut cases),
+                OperandChecks::InOrder(&mut checks),
             )?;
         }
         Ok(())

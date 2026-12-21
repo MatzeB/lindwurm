@@ -126,7 +126,7 @@ pub use module::{
 };
 pub use module::{AssumeFact, AssumeStringAttribute};
 pub use module::{CycleLoops, KeptGraph};
-pub(crate) use module::{GroupUsers, valid_alignment};
+pub(crate) use module::{GroupUsers, InstructionChecks, valid_alignment};
 pub use module::{LandingPadSplit, PhiIncomingEdge};
 pub use module::{MetadataClass, MetadataUse, MetadataUseOwner};
 pub use module::{PointerDereferenceability, PointerQueryError};
