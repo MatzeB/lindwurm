@@ -11,6 +11,7 @@ use crate::isel::generic_build::{ResultType, build};
 use crate::mir::generic::piece_properties;
 use crate::mir::generic::{Fields, GenericProps};
 use crate::mir::{GenericOp, LlvmType, Type};
+use crate::x86::lower_generic::GepLanes;
 use num_bigint::BigInt;
 
 pub use crate::x86::vector_policy::TypeAction;
@@ -357,6 +358,8 @@ pub struct Legalizer<'p> {
     pub parallel_loads: bool,
     /// Parts of a value in its own form, by (value, number, lanes).
     pub cache: HashMap<(ValueId, i64, bool), ValueId>,
+    // Decoded GEP expressions for immutable vector constants in this graph.
+    gep_lanes: HashMap<ValueId, GepLanes>,
     /// The states the operations made for an original operation, in order.
     pub states: HashMap<OperationId, Vec<ValueId>>,
     /// Lanes put together into a vector for a reader of pieces, by (value, first lane, lanes).
@@ -382,6 +385,7 @@ impl<'p> Legalizer<'p> {
             stacked: HashSet::default(),
             parallel_loads: true,
             cache: HashMap::default(),
+            gep_lanes: HashMap::default(),
             states: HashMap::default(),
             built: HashMap::default(),
             chunks: HashMap::default(),
@@ -1413,6 +1417,15 @@ fn zero_of(ty: &LlvmType) -> Const {
 /// Lane `number` of the vector constant `value` (a lane past the last, padding of a widened piece,
 /// is the last lane again, which keeps a splat a splat).
 pub fn constant_lane(cx: &RewriteContext<'_, ()>, value: ValueId, number: u64) -> Const {
+    read_constant_lane(cx, value, number, None)
+}
+
+fn read_constant_lane(
+    cx: &RewriteContext<'_, ()>,
+    value: ValueId,
+    number: u64,
+    geps: Option<&mut HashMap<ValueId, GepLanes>>,
+) -> Const {
     let ty = cx.value_type(value);
     let number = number.min(lanes_of_vector(&ty) - 1);
     let element = element_type_of(&ty);
@@ -1435,13 +1448,18 @@ pub fn constant_lane(cx: &RewriteContext<'_, ()>, value: ValueId, number: u64) -
         let Some(crate::mir::DataValue::String(text)) = source.attributes.get("constant") else {
             panic!("Cannot take apart vector constant")
         };
-        let lanes = crate::x86::lower_generic::gep_lanes(
-            lanes_of_vector(&ty) as usize,
-            &element,
-            text.to_str().unwrap_or_default(),
-        )
-        .unwrap_or_else(|| panic!("Cannot take apart vector constant"));
-        return lanes[number as usize].clone();
+        let decode = || {
+            GepLanes::decode(text.to_str().unwrap_or_default())
+                .unwrap_or_else(|| panic!("Cannot take apart vector constant"))
+        };
+        let lane = match geps {
+            Some(cache) => cache
+                .entry(value)
+                .or_insert_with(decode)
+                .lane(number as usize),
+            None => decode().lane(number as usize),
+        };
+        return Const::Text(element, lane.expect("Cannot take apart vector constant"));
     };
     super::constant_expr::operand_const(&element, &text).expect("a lane constant")
 }
@@ -1699,7 +1717,12 @@ impl Legalizer<'_> {
         if matchers::matches(cx.context, value, &[GenericOp::Constant]) {
             let element = element_type_of(&ty);
             let text: Vec<String> = (0..lanes)
-                .map(|n| const_text(&constant_lane(cx, value, start + n), &element))
+                .map(|n| {
+                    const_text(
+                        &read_constant_lane(cx, value, start + n, Some(&mut self.gep_lanes)),
+                        &element,
+                    )
+                })
                 .collect();
             return constant(
                 cx,
@@ -1875,12 +1898,17 @@ impl Legalizer<'_> {
             constant(cx, anchor, zero_of(&part_type))
         } else if matchers::matches(cx.context, value, &[GenericOp::Constant]) {
             if lanes {
-                let c = constant_lane(cx, value, start);
+                let c = read_constant_lane(cx, value, start, Some(&mut self.gep_lanes));
                 constant(cx, anchor, c)
             } else {
                 let element = element_type_of(&part_type);
                 let text: Vec<String> = (0..lanes_of_vector(&part_type))
-                    .map(|n| const_text(&constant_lane(cx, value, start + n), &element))
+                    .map(|n| {
+                        const_text(
+                            &read_constant_lane(cx, value, start + n, Some(&mut self.gep_lanes)),
+                            &element,
+                        )
+                    })
                     .collect();
                 constant(
                     cx,
@@ -4107,4 +4135,49 @@ fn scaled_lanes(cx: Cx<'_, '_>, anchor: OperationId, index: ValueId) -> Option<V
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mir::{MIFunction, new_context};
+
+    #[test]
+    fn nested_gep_only_checks_the_requested_lane() {
+        let expr = GepLanes::decode("<2 x ptr> getelementptr (i8, <2 x ptr> getelementptr inbounds (i32, ptr @a, <2 x i64> <i64 7, i32 3>), i64 4)").unwrap();
+        assert_eq!(
+            expr.lane(0).unwrap(),
+            "getelementptr (i8, ptr getelementptr inbounds (i32, ptr @a, i64 7), i64 4)"
+        );
+        assert_eq!(expr.lane(1), None);
+    }
+
+    #[test]
+    fn constant_gep_lanes_are_shared_and_padding_repeats_the_last_lane() {
+        let mut context = new_context();
+        let function = MIFunction::new(&mut context, "f");
+        context.add_block(function.body, "entry", Default::default());
+        let mut data = None;
+        let cx = RewriteContext::new(&mut context, &function, &mut data, ());
+        let ty = vector_of(2, &LlvmType::Pointer { address_space: 0 });
+        let mut cache = HashMap::default();
+        for base in ["@a", "@b"] {
+            let gep = Const::Text(
+                ty.clone(),
+                format!("getelementptr (i32, ptr {base}, <2 x i64> <i64 7, i64 -3>)"),
+            );
+            let value = crate::isel::generic_build::build_constant(cx.context, cx.function, &gep);
+            for (lane, index) in [(1, -3), (0, 7), (2, -3)] {
+                let Const::Text(_, text) = read_constant_lane(&cx, value, lane, Some(&mut cache))
+                else {
+                    panic!("a scalar GEP")
+                };
+                assert_eq!(
+                    text,
+                    format!("getelementptr (i32, ptr {base}, i64 {index})")
+                );
+            }
+        }
+        assert_eq!(cache.len(), 2);
+    }
 }

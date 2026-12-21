@@ -146,66 +146,85 @@ fn constant_text(context: &crate::mir::Context, value: crate::ir::ValueId) -> Op
     }
 }
 
-/// The lanes of a `getelementptr` of vectors: the scalar `getelementptr` of each lane's operands,
-/// a scalar operand serving all lanes.
-pub fn gep_lanes(count: usize, element: &LlvmType, text: &str) -> Option<Vec<Const>> {
-    let expr = parse_constant_expr(text).filter(|e| e.opcode == "getelementptr")?;
-    let source = expr.source_type.as_ref()?;
-    let mut lanes = Vec::new();
-    for lane in 0..count {
+/// A vector GEP with its operands split once, including nested GEPs.
+/// Only the requested lane is checked and rendered.
+pub(crate) struct GepLanes {
+    prefix: String,
+    operands: Vec<GepOperand>,
+}
+
+enum GepOperand {
+    Splat(String),
+    Vector(String, Vec<String>),
+    Nested(String, GepLanes),
+}
+
+impl GepLanes {
+    pub(crate) fn decode(text: &str) -> Option<Self> {
+        let expr = parse_constant_expr(text).filter(|e| e.opcode == "getelementptr")?;
+        let source = expr.source_type.as_ref()?;
+        let mut prefix = String::from("getelementptr ");
+        for flag in expr.flags {
+            prefix.push_str(&flag);
+            prefix.push(' ');
+        }
+        prefix.push('(');
+        prefix.push_str(&source.mir_text());
         let mut operands = Vec::new();
-        for (operand_type, value) in &expr.operands {
-            match operand_type {
-                LlvmType::Vector { element: inner, .. } if value.starts_with("getelementptr") => {
-                    // A vector GEP as operand: the lane of its lanes.
-                    let nested = gep_lanes(
-                        count,
-                        inner,
-                        &format!("{} {value}", operand_type.mir_text()),
-                    )?;
-                    let Const::Text(_, text) = nested.get(lane)? else {
-                        return None;
+        for (ty, value) in &expr.operands {
+            operands.push(match ty {
+                LlvmType::Vector { element, .. } if value.starts_with("getelementptr") => {
+                    GepOperand::Nested(
+                        element.mir_text(),
+                        Self::decode(&format!("{} {value}", ty.mir_text()))?,
+                    )
+                }
+                LlvmType::Vector { element, .. } if value == "zeroinitializer" => {
+                    let zero = if matches!(**element, LlvmType::Pointer { .. }) {
+                        "null"
+                    } else {
+                        "0"
                     };
-                    operands.push(format!("{} {text}", inner.mir_text()));
+                    GepOperand::Splat(format!("{} {zero}", element.mir_text()))
                 }
-                LlvmType::Vector { element: inner, .. } if value == "zeroinitializer" => {
-                    operands.push(format!(
-                        "{} {}",
-                        inner.mir_text(),
-                        if matches!(**inner, LlvmType::Pointer { .. }) {
-                            "null"
-                        } else {
-                            "0"
-                        }
-                    ));
-                }
-                LlvmType::Vector { element: inner, .. } => {
+                LlvmType::Vector { element, .. } => {
                     let items = value.strip_prefix('<')?.strip_suffix('>')?;
-                    let item = crate::isel::constant_expr::split_top_level(items)
-                        .get(lane)?
-                        .trim()
-                        .to_string();
-                    let item = item.strip_prefix(&inner.mir_text())?.trim().to_string();
-                    operands.push(format!("{} {item}", inner.mir_text()));
+                    GepOperand::Vector(
+                        element.mir_text(),
+                        crate::isel::constant_expr::split_top_level(items)
+                            .into_iter()
+                            .map(str::to_owned)
+                            .collect(),
+                    )
                 }
-                other => operands.push(format!("{} {value}", other.mir_text())),
+                _ => GepOperand::Splat(format!("{} {value}", ty.mir_text())),
+            });
+        }
+        Some(Self { prefix, operands })
+    }
+
+    pub(crate) fn lane(&self, lane: usize) -> Option<String> {
+        let mut text = self.prefix.clone();
+        for operand in &self.operands {
+            text.push_str(", ");
+            match operand {
+                GepOperand::Splat(value) => text.push_str(value),
+                GepOperand::Vector(ty, items) => {
+                    let value = items.get(lane)?.trim().strip_prefix(ty)?.trim();
+                    text.push_str(ty);
+                    text.push(' ');
+                    text.push_str(value);
+                }
+                GepOperand::Nested(ty, inner) => {
+                    text.push_str(ty);
+                    text.push(' ');
+                    text.push_str(&inner.lane(lane)?);
+                }
             }
         }
-        let flags = if expr.flags.is_empty() {
-            String::new()
-        } else {
-            format!("{} ", expr.flags.join(" "))
-        };
-        lanes.push(Const::Text(
-            element.clone(),
-            format!(
-                "getelementptr {flags}({}, {})",
-                source.mir_text(),
-                operands.join(", ")
-            ),
-        ));
+        text.push(')');
+        Some(text)
     }
-    Some(lanes)
 }
 
 /// The members of a struct constant, `zeroinitializer` or `{ type value, ... }`.
