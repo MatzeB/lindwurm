@@ -530,7 +530,7 @@ pub(super) fn parse_module_tokens(
                 let function_value = graph.function(function).unwrap().value;
                 let symbol_name = graph.value_name(function_value).unwrap().unwrap().clone();
                 global_names.insert(symbol_name, function_value);
-                let mut named: HashMap<ValueName, ValueId> = HashMap::default();
+                let mut named = LocalTable::default();
                 let mut next_number = 0_u64;
                 for (index, (ty, name, attributes)) in parameters.into_iter().enumerate() {
                     let name = if declaration {

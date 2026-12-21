@@ -4818,3 +4818,26 @@ fn instruction_contracts_reject_invalid_edits_without_changing_links() {
     module.set_operand(target, label).unwrap();
     assert_eq!(module.verify_links(), Ok(()));
 }
+
+#[test]
+fn dense_slots_sparse_numbers_and_quoted_digits_remain_distinct() {
+    let source = r#"define i32 @f(i32, i32 %"0") {
+  %2 = add i32 %00, %"0"
+  %18446744073709551614 = add i32 %2, %0
+  ret i32 %18446744073709551614
+}
+"#;
+    let module = llvm_parse::parse_module(source).unwrap();
+    let function = module.functions().next().unwrap().1;
+    let instructions = module.block(function.blocks()[0]).unwrap().instructions();
+    let first = module.instruction(instructions[0]).unwrap().operands();
+    let second = module.instruction(instructions[1]).unwrap().operands();
+    assert_eq!(
+        module.uses(function.arguments()[0]).unwrap(),
+        &[first[0], second[1]]
+    );
+    assert_eq!(module.uses(function.arguments()[1]).unwrap(), &[first[1]]);
+    // Parameter IDs on a declaration need not increase. A duplicate may
+    // already be in the sparse table when the prefix reaches its number.
+    assert!(llvm_parse::parse_module("declare void @d(i8 %2, i8 %0, i8 %1, i8 %2)").is_err());
+}

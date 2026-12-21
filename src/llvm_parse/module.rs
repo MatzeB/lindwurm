@@ -200,7 +200,39 @@ struct PendingInstruction {
 }
 
 /// The local names of a function, shared by what refers to them until the module is complete.
-type Locals = std::rc::Rc<HashMap<ValueName, ValueId>>;
+type Locals = std::rc::Rc<LocalTable>;
+
+/// Numbered arguments, blocks and results usually form one dense prefix.
+/// A gap costs one map entry, regardless of the source number.
+#[derive(Default)]
+struct LocalTable {
+    numbered: Vec<ValueId>,
+    other: HashMap<ValueName, ValueId>,
+}
+
+impl LocalTable {
+    fn insert(&mut self, name: ValueName, value: ValueId) -> Option<ValueId> {
+        if let ValueName::Number(n) = name {
+            if n < self.numbered.len() as u64 {
+                return Some(std::mem::replace(&mut self.numbered[n as usize], value));
+            }
+            if n == self.numbered.len() as u64 && !self.other.contains_key(&name) {
+                self.numbered.push(value);
+                return None;
+            }
+        }
+        self.other.insert(name, value)
+    }
+
+    fn get(&self, name: &ValueName) -> Option<&ValueId> {
+        if let ValueName::Number(n) = *name
+            && n < self.numbered.len() as u64
+        {
+            return self.numbered.get(n as usize);
+        }
+        self.other.get(name)
+    }
+}
 
 impl PendingInstruction {
     fn operands<'f, 'a>(&self, function: &'f [TypedOperand<'a>]) -> &'f [TypedOperand<'a>] {
