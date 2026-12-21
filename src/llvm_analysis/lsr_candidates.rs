@@ -258,7 +258,8 @@ pub struct CandidatePlan {
     inputs: CandidateInputs,
     uses: Vec<UseCandidates>,
     register_uses: RegisterUses,
-    chain_registers: HashSet<Register>,
+    // Register validation visits these in table order and can fail.
+    chain_registers: crate::hash::PreviousSet<Register>,
     /// The recurrences an `nsw` address computation vouches for, found on first use (Python's
     /// `_nsw`, kept by its instance).
     no_signed_wrap: Option<std::rc::Rc<HashSet<Register>>>,
@@ -290,7 +291,7 @@ impl CandidatePlan {
         self.chain_registers = registers.iter().cloned().collect();
         Ok(())
     }
-    pub fn chain_registers(&self) -> &HashSet<Register> {
+    pub fn chain_registers(&self) -> &crate::hash::PreviousSet<Register> {
         &self.chain_registers
     }
     pub fn inputs(&self) -> &CandidateInputs {
@@ -378,7 +379,7 @@ impl CandidatePlan {
             inputs,
             uses,
             register_uses,
-            chain_registers: HashSet::default(),
+            chain_registers: Default::default(),
             no_signed_wrap: None,
             next_stage: 0,
             options,

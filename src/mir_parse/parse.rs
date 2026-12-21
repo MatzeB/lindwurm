@@ -31,7 +31,8 @@ struct ValueName {
 struct FunctionState {
     function: MIFunction,
     values: HashMap<ValueName, ValueId>,
-    blocks: HashMap<ByteString, (BlockId, bool, Token)>,
+    // The first undefined block in table order determines the diagnostic.
+    blocks: crate::hash::PreviousMap<ByteString, (BlockId, bool, Token)>,
     order: Vec<BlockId>,
     deferred: Vec<(OperandId, ValueName, Token)>,
     has_context: bool,
@@ -1249,7 +1250,7 @@ impl<'a> Parser<'a> {
         let mut s = FunctionState {
             function,
             values: HashMap::default(),
-            blocks: HashMap::default(),
+            blocks: Default::default(),
             order: Vec::new(),
             deferred: Vec::new(),
             has_context: false,

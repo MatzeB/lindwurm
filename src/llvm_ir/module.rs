@@ -2707,7 +2707,8 @@ pub struct Module {
     values: Vec<Value>,
     /// What the constants among the values stand for; `None` for an erased one.
     constants: Vec<Option<Constant>>,
-    literal_constants: HashMap<(TypeRef, LiteralConstantKey), ValueId>,
+    // Type binding reinserts these in table order when aliases collapse.
+    literal_constants: crate::hash::PreviousMap<(TypeRef, LiteralConstantKey), ValueId>,
     names: HashMap<ValueId, super::ValueName>,
     pub(crate) discard_value_names: bool,
     global_names: HashMap<Vec<u8>, ValueId>,
@@ -2778,7 +2779,7 @@ impl Module {
             payloads: Payloads::default(),
             values: Vec::new(),
             constants: Vec::new(),
-            literal_constants: HashMap::default(),
+            literal_constants: Default::default(),
             names: HashMap::default(),
             discard_value_names: false,
             global_names: HashMap::default(),

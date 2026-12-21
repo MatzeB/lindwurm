@@ -378,7 +378,8 @@ type Chain<X> = Rc<[Rc<RewriteRule<X>>]>;
 pub struct Rewrites<X = ()> {
     /// The chain of each opcode, by opcode index.
     operations: Vec<Option<Chain<X>>>,
-    exact: HashMap<String, Chain<X>>,
+    // An overlapping prefix reports the first matching exact key.
+    exact: crate::hash::PreviousMap<String, Chain<X>>,
     prefix: Vec<(String, Chain<X>)>,
     cache: RefCell<HashMap<String, Option<Chain<X>>>>,
 }
@@ -407,7 +408,7 @@ impl<X> Rewrites<X> {
     pub fn new() -> Self {
         Self {
             operations: Vec::new(),
-            exact: HashMap::default(),
+            exact: Default::default(),
             prefix: Vec::new(),
             cache: RefCell::default(),
         }
