@@ -376,6 +376,7 @@ impl BlockProblem {
             let footprints = cache
                 .entry((index, crossing_reads.clone()))
                 .or_insert_with(|| {
+                    // value_bit assigns one bit per value, and members visits each bit once.
                     let crossing: Vec<_> = crossing_reads
                         .members()
                         .into_iter()
@@ -385,8 +386,12 @@ impl BlockProblem {
                         .iter()
                         .zip(&self.bank_values)
                         .map(|(bank, mask)| {
-                            instruction_pressure(cx, bank, self.operations[index], &crossing)
-                                - crossing_reads.count_and(mask)
+                            instruction_pressure::<true>(
+                                cx,
+                                bank,
+                                self.operations[index],
+                                &crossing,
+                            ) - crossing_reads.count_and(mask)
                         })
                         .collect()
                 });

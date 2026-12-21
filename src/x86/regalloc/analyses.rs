@@ -70,7 +70,7 @@ pub fn pressure_notes(
                         format!(
                             "{}={}",
                             bank.name,
-                            instruction_pressure(context, bank, operation, &live.order)
+                            instruction_pressure::<true>(context, bank, operation, &live.order)
                         )
                     })
                     .collect();

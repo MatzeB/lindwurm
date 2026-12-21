@@ -367,7 +367,7 @@ pub fn block_pressure(
         let operation = operations[index];
         if !cx.has_trait(operation, &Trait::Unscheduled) {
             for (bank, peak) in banks.iter().zip(peaks.iter_mut()) {
-                let count = instruction_pressure(cx, bank, operation, &live.order);
+                let count = instruction_pressure::<true>(cx, bank, operation, &live.order);
                 if count >= peak.count {
                     *peak = PressurePeak {
                         count,

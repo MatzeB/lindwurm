@@ -181,18 +181,26 @@ fn match_count(reads: &[u64], writes: &[u64]) -> i64 {
 }
 
 /// Demand at one instruction, including its footprint and crossing values.
-pub fn instruction_pressure(
+/// With `UNIQUE`, the caller supplies a set in iteration order. For an
+/// arbitrary slice count only the first occurrence of each crossing value.
+pub fn instruction_pressure<const UNIQUE: bool>(
     cx: &Context,
     bank: &PressureBank,
     operation: OperationId,
     live_after: &[ValueId],
 ) -> i64 {
+    debug_assert!(
+        !UNIQUE || {
+            let mut seen = HashSet::default();
+            live_after.iter().all(|&v| seen.insert(v))
+        }
+    );
     let results = cx.operation(operation).results();
     let mut through: Vec<ValueId> = Vec::new();
     for &value in live_after {
         if !results.contains(&value)
             && bank.domain(Some(&cx.value(value).ty)) != 0
-            && !through.contains(&value)
+            && (UNIQUE || !through.contains(&value))
         {
             through.push(value);
         }
@@ -661,4 +669,29 @@ pub fn compute_liveness(cx: &Context, function: &MIFunction) -> Liveness {
         liveness.insert(b, BlockLiveness { live_in, live_out });
     }
     liveness
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mir::{ClassConstraint, new_context, x86_instructions::instruction_op};
+    use crate::x86::instructions::JMP_1;
+
+    #[test]
+    fn crossing_values_count_once_even_with_duplicate_inputs() {
+        let mut cx = new_context();
+        let function = MIFunction::new(&mut cx, "crossing");
+        let block = cx.add_block(function.body, "entry", Default::default());
+        let ty = Type::Class(ClassConstraint::new(CLS_GR64));
+        let a = cx.add_argument(block, ty.clone());
+        let b = cx.add_argument(block, ty);
+        let name = instruction_op(&mut cx, JMP_1);
+        let op = cx.add_operation(block, name, OperationProperties::machine(JMP_1));
+        let bank = PressureBank::new("GPR", CLS_GR64.members().collect());
+        assert_eq!(
+            instruction_pressure::<false>(&cx, &bank, op, &[a, b, a, b]),
+            2
+        );
+        assert_eq!(instruction_pressure::<true>(&cx, &bank, op, &[a, b]), 2);
+    }
 }
