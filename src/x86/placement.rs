@@ -604,6 +604,16 @@ trait CsePolicy {
         existing: OperationId,
         new: OperationId,
     ) -> Option<OperationId>;
+    /// True if the entire ordered scan would decline without side effects.
+    /// Reoffers after motion always go through the pairwise scan.
+    fn decline_all(
+        &mut self,
+        _cx: &Context,
+        _candidates: &[OperationId],
+        _new: OperationId,
+    ) -> bool {
+        false
+    }
     /// Whether the last merge changed its survivor enough to offer it to declined candidates.
     fn moved(&mut self, _cx: &Context, _survivor: OperationId) -> bool {
         false
@@ -928,6 +938,10 @@ fn cse_function<P: CsePolicy>(
                 bucket.push(vec![operation]);
                 continue;
             };
+            if policy.decline_all(cx, candidates, operation) {
+                candidates.push(operation);
+                continue;
+            }
             let mut merged = false;
             for index in 0..candidates.len() {
                 let existing = candidates[index];
@@ -994,6 +1008,38 @@ fn merge_declined<P: CsePolicy>(
 
 // Placement with prices.
 
+/// One class of unspillable demands in sibling blocks (Python doc/cse.md).
+struct SiblingDemands {
+    early: BlockId,
+    parent: BlockId,
+    representatives: HashSet<OperationId>,
+    children: HashSet<BlockId>,
+    maximum: f64,
+}
+
+impl SiblingDemands {
+    fn add(&mut self, cx: &Context, policy: &PlacementCse<'_>, operation: OperationId) -> bool {
+        let Some(&Some(late)) = policy.blocks.get(&operation) else {
+            return false;
+        };
+        if cx.operation(operation).block != Some(self.early)
+            || policy.lates.get(&operation) != Some(&(late, true))
+            || policy.tree.immediate_dominator(late) != Some(self.parent)
+            || is_constant(cx, operation)
+        {
+            return false;
+        }
+        let cost = policy.frequencies.frequency(late);
+        if !cost.is_finite() {
+            return false;
+        }
+        self.representatives.insert(operation);
+        self.children.insert(late);
+        self.maximum = self.maximum.max(cost);
+        true
+    }
+}
+
 struct PlacementCse<'a> {
     policy: X86Cse,
     tree: &'a DominatorTree<BlockId>,
@@ -1006,6 +1052,7 @@ struct PlacementCse<'a> {
     lates: HashMap<OperationId, (BlockId, bool)>,
     search_budget: i64,
     survivor_moved: bool,
+    siblings: Option<Box<SiblingDemands>>,
 }
 
 impl PlacementCse<'_> {
@@ -1125,6 +1172,13 @@ impl PlacementCse<'_> {
             if self.blocks.remove(&operation).is_none() {
                 continue;
             }
+            if self
+                .siblings
+                .as_ref()
+                .is_some_and(|group| group.representatives.contains(&operation))
+            {
+                self.siblings = None;
+            }
             self.lates.remove(&operation);
             // A cached movable definition has cached its users too, so reaching an uncached
             // operation ends this branch of invalidation.
@@ -1138,6 +1192,67 @@ impl PlacementCse<'_> {
 impl CsePolicy for PlacementCse<'_> {
     fn key(&self, cx: &Context, operation: OperationId) -> Option<Key> {
         self.policy.key(cx, operation)
+    }
+
+    fn decline_all(&mut self, cx: &Context, candidates: &[OperationId], new: OperationId) -> bool {
+        let count = candidates.len();
+        if count < 32 {
+            return false;
+        }
+        let early = cx.operation(new).block.expect("placed");
+        // Take the active group before any fallback that could change its members.
+        let mut group = if self
+            .siblings
+            .as_ref()
+            .is_some_and(|g| g.representatives.contains(&candidates[0]))
+        {
+            self.siblings.take().unwrap()
+        } else {
+            // Bound unsuccessful builds. Only use predictions already cached.
+            if !count.is_power_of_two() {
+                return false;
+            }
+            let Some(&Some(first)) = self.blocks.get(&candidates[0]) else {
+                return false;
+            };
+            let Some(parent) = self.tree.immediate_dominator(first) else {
+                return false;
+            };
+            let mut group = Box::new(SiblingDemands {
+                early,
+                parent,
+                representatives: HashSet::default(),
+                children: HashSet::default(),
+                maximum: 0.0,
+            });
+            for &operation in candidates {
+                if !group.add(cx, self, operation) {
+                    return false;
+                }
+            }
+            self.siblings = None;
+            group
+        };
+        if count != group.representatives.len() || early != group.early || is_constant(cx, new) {
+            return false;
+        }
+        // The first ordinary pair would make this prediction too.
+        let Some(late) = self.predict(cx, new) else {
+            return false;
+        };
+        let maximum = group.maximum;
+        if group.children.contains(&late) || !group.add(cx, self, new) {
+            return false;
+        }
+        let bound = (maximum + self.frequencies.frequency(late)) * 1.0 * (1.0 + 1e-9);
+        if [group.parent, group.early].into_iter().all(|block| {
+            let cost = self.frequencies.frequency(block);
+            cost.is_finite() && cost > bound
+        }) {
+            self.siblings = Some(group);
+            return true;
+        }
+        false
     }
 
     fn moved(&mut self, cx: &Context, survivor: OperationId) -> bool {
@@ -1847,6 +1962,7 @@ pub fn place_operations(
             lates: HashMap::default(),
             search_budget: SPECULATION_SEARCH_BUDGET,
             survivor_moved: false,
+            siblings: None,
         };
         cse_function(cx, &mut policy, &tree, true);
         // Operations merged into one make the arguments they were passed to equal, and an
@@ -2118,5 +2234,164 @@ mod tests {
         assert!(structural_key(&cx, a) == structural_key(&cx, b));
         assert!(!Compare::Properties.equal(&cx, a, b));
         assert!(Compare::Properties.equal(&cx, a, c));
+    }
+
+    #[derive(Default)]
+    struct Trace {
+        accepted: Vec<(OperationId, OperationId, OperationId)>,
+        attempts: usize,
+        invalidated: bool,
+    }
+
+    struct TracingCse<'a> {
+        inner: PlacementCse<'a>,
+        filtered: bool,
+        trace: Trace,
+    }
+
+    impl CsePolicy for TracingCse<'_> {
+        fn key(&self, cx: &Context, op: OperationId) -> Option<Key> {
+            self.inner.key(cx, op)
+        }
+
+        fn decline_all(
+            &mut self,
+            cx: &Context,
+            candidates: &[OperationId],
+            new: OperationId,
+        ) -> bool {
+            self.filtered && self.inner.decline_all(cx, candidates, new)
+        }
+
+        fn moved(&mut self, cx: &Context, survivor: OperationId) -> bool {
+            self.inner.moved(cx, survivor)
+        }
+
+        fn merge(
+            &mut self,
+            cx: &mut Context,
+            existing: OperationId,
+            new: OperationId,
+        ) -> Option<OperationId> {
+            self.trace.attempts += 1;
+            let tracked = self.inner.siblings.is_some() && opcode_of(cx, existing) == Some(SETCCr);
+            let survivor = self.inner.merge(cx, existing, new)?;
+            self.trace.accepted.push((existing, new, survivor));
+            if tracked {
+                self.trace.invalidated = self.inner.siblings.is_none();
+            }
+            Some(survivor)
+        }
+    }
+
+    // The comparisons in the entry are demanded by pinned SETCCs in
+    // individual switch arms. Arm zero is a demand in the entry itself.
+    fn sibling_trace(arms: &[usize], duplicate: Option<usize>, filtered: bool) -> Trace {
+        use crate::graph::dominance::compute_dominator_tree;
+        use crate::mir::ClassConstraint;
+        use crate::x86::{builder::MachineBuilder, operands::CondCode, registers::CLS_GR8};
+        let mut cx = new_context();
+        let function = MIFunction::new(&mut cx, "siblings");
+        let blocks: Vec<_> = (0..=*arms.iter().max().unwrap())
+            .map(|_| cx.add_block(function.body, "", Default::default()))
+            .collect();
+        let entry = blocks[0];
+        for &block in &blocks[1..] {
+            cx.add_successor(entry, block, &[]);
+        }
+        let arg = cx.add_argument(entry, Type::Class(ClassConstraint::new(CLS_GR8)));
+        // block_rpo visits independent roots in reverse list order.
+        for &arm in arms.iter().rev() {
+            let flags = MachineBuilder::new(CMP8ri, entry)
+                .reg("src1", arg)
+                .imm("src2", 10)
+                .build(&mut cx)
+                .unwrap()
+                .result("eflags");
+            for _ in 0..=usize::from(duplicate == Some(arm)) {
+                MachineBuilder::new(SETCCr, blocks[arm])
+                    .reg("eflags", flags)
+                    .cond("cond", CondCode::EQUAL)
+                    .build(&mut cx)
+                    .unwrap();
+            }
+        }
+        let tree = compute_dominator_tree(
+            entry,
+            |b| (b != entry).then_some(entry),
+            |b| {
+                if b == entry {
+                    blocks[1..].to_vec()
+                } else {
+                    vec![]
+                }
+            },
+        );
+        let mut weights: HashMap<_, _> = blocks
+            .iter()
+            .map(|&block| (block, 1.0 / (blocks.len() - 1) as f64))
+            .collect();
+        weights.insert(entry, 1.0);
+        let frequencies = BlockFrequencyInfo::new(weights);
+        let mut policy = TracingCse {
+            inner: PlacementCse {
+                policy: X86Cse,
+                tree: &tree,
+                frequencies: &frequencies,
+                path_minimum: &DominatorPathMinimum::new(&tree, &frequencies),
+                registers: &[R_EFLAGS],
+                parked: &HashSet::default(),
+                reconsider: Some(|_, _| true),
+                blocks: HashMap::default(),
+                lates: HashMap::default(),
+                search_budget: SPECULATION_SEARCH_BUDGET,
+                survivor_moved: false,
+                siblings: None,
+            },
+            filtered,
+            trace: Trace::default(),
+        };
+        cse_function(&mut cx, &mut policy, &tree, true);
+        policy.trace
+    }
+
+    #[test]
+    fn sibling_demands_invalidation_and_order() {
+        let mut seed = 461u32;
+        let mut pick = |n| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            seed as usize % n
+        };
+        for _ in 0..25 {
+            let mut arms: Vec<_> = (1..36 + pick(34)).collect();
+            for i in (1..arms.len()).rev() {
+                arms.swap(i, pick(i + 1));
+            }
+            // Merging the two SETCCs invalidates the comparison in another class.
+            let duplicate = Some(arms[pick(arms.len())]);
+            let expected = sibling_trace(&arms, duplicate, false);
+            let actual = sibling_trace(&arms, duplicate, true);
+            assert!(actual.invalidated && actual.attempts < expected.attempts);
+            assert_eq!(actual.accepted, expected.accepted);
+            let n = arms.len();
+            for _ in 0..8 {
+                arms.push(arms[pick(n)]);
+            }
+            assert_eq!(
+                sibling_trace(&arms, None, true).accepted,
+                sibling_trace(&arms, None, false).accepted
+            );
+        }
+    }
+
+    #[test]
+    fn late_entry_demand_reoffers_the_moved_survivor() {
+        let mut arms: Vec<_> = (1..=40).collect();
+        arms.push(0);
+        let expected = sibling_trace(&arms, None, false);
+        let actual = sibling_trace(&arms, None, true);
+        assert!(actual.attempts < expected.attempts);
+        assert_eq!(actual.accepted, expected.accepted);
+        assert_eq!(actual.accepted.len(), 80);
     }
 }
