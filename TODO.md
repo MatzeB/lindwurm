@@ -233,6 +233,58 @@ only if it shows. The generator (`scripts/generate_x86_tables.py`) is the only p
 ## Performance
 
 
+Open items from the pass comparison (`doc/pass_costs.md` describes the mapping).
+Reprofile after the recent lookahead, unwind and vector GEP changes.
+
+- [ ] **Rank 4, boundary simplification.** Measure how often a parameter has only one
+  distinct incoming value or feeds only one other parameter in
+  `x86/regalloc/finish.rs::simplify_boundary_parameters`. Store a single key and count
+  inline in each case and promote to the existing maps on a second key. Keep edge
+  multiplicities, feed order by last use, worklist order and deferred replacement order.
+- [ ] **Rank 5, placement CSE.** Replace the `Debug` strings in `x86/placement.rs` with
+  structural keys. Compare the old and new equivalence classes directly, including
+  commutative operands, result classes and the select hints excluded from equality.
+  Keep candidate order and the choice of representative.
+- [ ] **Rank 7, pressure scheduling.** Wait for the Python scheduler pin before changing
+  `x86/schedule/pressure_schedule.rs`. Then remeasure `build_problem` and ready-list
+  construction. Look for buffers to reuse and input clones made only to enumerate
+  dependencies. Preserve reverse ready order, stable ties and search budgets.
+
+### Larger gaps without a small fix
+
+- [ ] Profile the allocator's block walk, especially `allocate_operation` and
+  `pin_fixed_and_tied`, separately from lookahead.
+- [ ] Measure the remaining boundary cleanup after rank 4, including the cost of
+  reconstructing parameters and applying deferred `replace_block_arguments` edits.
+- [ ] In vector legalization, separate `component_policy` and `Legalizer::piece` from
+  the constant GEP decoding already addressed.
+- [ ] Measure pressure scheduler beam search separately from problem construction,
+  especially copying pressure state and evaluating candidate suffixes. Changes to
+  search width, pruning or allocation decisions need a Python change first.
+
+### Tables still using the previous hash
+
+`PreviousMap` and `PreviousSet` in `src/hash.rs` preserve the old Rust bucket order.
+Before removing each exception, test the observable choice against Python.
+
+- [ ] `mir_parse/parse.rs`, `FunctionState.blocks` — Python's `mir_parse/parse.py`
+  checks blocks in order of first mention, including forward references. Report the
+  first still undefined block at its first mention.
+- [ ] `isel/rewrite/mod.rs`, `Rewrites.exact` — for a new prefix, Python's
+  `Rewrites._check_overlap` in `isel/rewrite.py` checks exact names in registration
+  order, then prefixes in registration order. The first clash determines the error.
+- [ ] `llvm_ir/module.rs`, `Module.literal_constants` — Python's
+  `llvm_ir/constant_pool.py` reuses the first literal interned for a key. It has no
+  corresponding table rebuild. Rust's `llvm_ir/module/type_binding.rs` normalizes
+  types and reinserts keys. Check which error comes first and which value survives
+  when distinct keys become equal.
+- [ ] `llvm_analysis/lsr_candidates.rs`, `CandidatePlan.chain_registers` — Python's
+  `llvm_transform/strength_reduction.py` uses a set for membership only. It specifies
+  no traversal order. Rust's `llvm_analysis/lsr_selection.rs::problem` validates the
+  registers in set order. Check whether multiple failures can change the first error.
+
+### Other performance work
+
 - [ ] **Shifting the block's operation `Vec`.** Finding an operation's position is cheap now
   (`Context::operation_index`: a hint per operation and per block), but inserting or removing
   still shifts the rest of the block: a memmove per edit, O(block) in principle. Not visible in
