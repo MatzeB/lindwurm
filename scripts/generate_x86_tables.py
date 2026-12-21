@@ -310,6 +310,10 @@ def registers(model: RegisterModel) -> str:
     out.append("];\n\n// Registers, sub-registers before the registers they make up.")
     for i, r in enumerate(model.registers):
         out.append(f"pub const R_{r.name}: Register = Register({i});")
+    out.append("\npub(crate) const ATT_NAMES: &[&str] = &[")
+    out += [f'    "%{r.record["AsmName"]}",' if r.record["AsmName"] else '    "",'
+            for r in model.registers]
+    out.append("];")
     out.append("\npub const REGISTERS: &[RegisterInfo] = &[")
     sub_index = {n: i for i, n in enumerate(model.subreg_indices)}
     for r in model.registers:

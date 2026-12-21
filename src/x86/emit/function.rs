@@ -95,12 +95,13 @@ fn avx_pseudo_template(opcode: Opcode) -> Option<&'static str> {
 /// LLVM's `FlattenAsmStringVariants()` takes it: a brace after `$` or `\` opens no variants, and
 /// braces nest within them, so that a masked instruction's `${dst} {${mask}}` keeps its literal
 /// braces.
-fn att_asmstring(template: &str) -> String {
+fn att_asmstring(template: &str, result: &mut ByteString) {
     if !template.contains('{') {
-        return template.to_string();
+        result.push_str(template);
+        return;
     }
     let bytes = template.as_bytes();
-    let mut result = String::with_capacity(template.len());
+
     let mut rest = 0;
     while rest < bytes.len() {
         let start = (rest..bytes.len())
@@ -126,7 +127,43 @@ fn att_asmstring(template: &str) -> String {
         result.push_str(group.split('|').next().unwrap_or(""));
         rest = end + 1;
     }
-    result
+}
+
+/// Replace one spelling at a time, in operand order. Only write to the spare
+/// buffer on a hit. In particular, a bare name can be a prefix of another,
+/// and a dollar in inserted text can be read by a later substitution.
+fn substitute(text: &mut ByteString, spare: &mut ByteString, name: &[u8], value: &[u8]) {
+    for braced in [true, false] {
+        let mut rest = text.as_bytes();
+        let mut start = 0;
+        let mut changed = false;
+        while let Some(pos) = rest[start..].iter().position(|&b| b == b'$') {
+            let at = start + pos;
+            start = at + 1;
+            let tail = &rest[start..];
+            let matched = if braced {
+                tail.strip_prefix(b"{")
+                    .and_then(|s| s.strip_prefix(name))
+                    .and_then(|s| s.strip_prefix(b"}"))
+            } else {
+                tail.strip_prefix(name)
+            };
+            if let Some(after) = matched {
+                if !changed {
+                    spare.clear();
+                    changed = true;
+                }
+                spare.push_bytes(&rest[..at]);
+                spare.push_bytes(value);
+                rest = after;
+                start = 0;
+            }
+        }
+        if changed {
+            spare.push_bytes(rest);
+            std::mem::swap(text, spare);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -216,6 +253,9 @@ fn cycle_text<'t>(text: &'t [u8], label: Option<&str>) -> &'t [u8] {
 }
 
 struct Emitter<'a> {
+    instruction: ByteString,
+    spare: ByteString,
+    immediate: ByteString,
     /// The least bytes a line run's fetch-line directive must be able to add beyond the block's
     /// own alignment for a fall-through to jump over the padding; 0 jumps wherever it pads, -1
     /// drops the directive on a fall-through entry (`emit_line_run`).
@@ -291,12 +331,12 @@ fn assigned(cx: &Context, value: ValueId) -> Option<(Register, Option<SubRegInde
     }
 }
 
-fn att_register(register: Register) -> Res<String> {
-    let name = register.info().asm_name;
+fn att_register(register: Register) -> Res<&'static str> {
+    let name = ATT_NAMES[usize::from(register.0)];
     if name.is_empty() {
         return Err(format!("register {} has no assembly name", register.name()));
     }
-    Ok(format!("%{name}"))
+    Ok(name)
 }
 
 fn selected(register: Register, index: Option<SubRegIndex>) -> Res<Register> {
@@ -495,7 +535,7 @@ fn write_register(
     operation: OperationId,
     opcode: Opcode,
     result: usize,
-) -> Res<String> {
+) -> Res<&'static str> {
     let value = *cx
         .operation(operation)
         .results()
@@ -865,7 +905,15 @@ impl<'a> Emitter<'a> {
 
     // ---- operand text
 
-    fn immediate_op(&self, operation: OperationId, opcode: Opcode, name: &str) -> Res<ByteString> {
+    fn immediate_op(
+        &self,
+        operation: OperationId,
+        opcode: Opcode,
+        name: &str,
+        result: &mut ByteString,
+    ) -> Res<()> {
+        use std::fmt::Write;
+        result.clear();
         match field(self.cx, operation, opcode, name)? {
             PropValue::Address(constant) => {
                 let suffix =
@@ -873,13 +921,16 @@ impl<'a> Emitter<'a> {
                 let AddressTarget::Symbol(symbol) = &constant.target else {
                     return Err("an immediate that is not a symbol".into());
                 };
-                let mut result = bformat!("${}{}", self.symbol_name(symbol), suffix);
+                bwrite!(result, "${}{}", self.symbol_name(symbol), suffix);
                 if constant.offset != 0 {
                     result.push_str(&signed(constant.offset));
                 }
-                Ok(result)
+                Ok(())
             }
-            PropValue::Int(value) => Ok(format!("${value}").into()),
+            PropValue::Int(value) => {
+                write!(result, "${value}").unwrap();
+                Ok(())
+            }
             _ => Err(format!(
                 "immediate {name} of {} is not a number",
                 opcode.name()
@@ -1005,7 +1056,7 @@ impl<'a> Emitter<'a> {
             }
             result.push_str(reg);
         } else if base >= 0 {
-            result.push_str(&att_register(operand_register(
+            result.push_str(att_register(operand_register(
                 self.cx,
                 operation,
                 opcode,
@@ -1015,7 +1066,7 @@ impl<'a> Emitter<'a> {
         }
         if index >= 0 {
             result.push(',');
-            result.push_str(&att_register(operand_register(
+            result.push_str(att_register(operand_register(
                 self.cx,
                 operation,
                 opcode,
@@ -1152,10 +1203,12 @@ impl<'a> Emitter<'a> {
         self.out.push('\t');
         let info = opcode.info();
         let planned = self.plan.templates.contains_key(&operation);
-        let template: String = if let Some(template) = self.plan.templates.get(&operation) {
-            template.clone()
+        let program_text;
+        let template: &str = if let Some(template) = self.plan.templates.get(&operation) {
+            template
         } else if let Some(program) = self.expression_program(operation, opcode)? {
-            super::fp80::expression_assembly(&program, None, false, false)?
+            program_text = super::fp80::expression_assembly(&program, None, false, false)?;
+            &program_text
         } else {
             let mut template = (!info.asm.is_empty()).then_some(info.asm);
             if template.is_none() && self.avx {
@@ -1167,22 +1220,28 @@ impl<'a> Emitter<'a> {
             if template.is_none() {
                 template = pseudo_template(opcode);
             }
-            template
-                .ok_or_else(|| format!("Unlowered operation: {}", opcode.name()))?
-                .to_string()
+            template.ok_or_else(|| format!("Unlowered operation: {}", opcode.name()))?
         };
-        let mut asmstring: ByteString = att_asmstring(&template).into();
+        let mut asmstring = std::mem::take(&mut self.instruction);
+        let mut spare = std::mem::take(&mut self.spare);
+        let mut immediate = std::mem::take(&mut self.immediate);
+        asmstring.clear();
         if info.has_trait(traits::LOCK_PREFIX) {
-            asmstring = bformat!("lock\t{}", asmstring);
+            asmstring.push_str("lock\t");
         }
+        att_asmstring(template, &mut asmstring);
         // Build the operand representations.
         for spec in info.operands() {
             let name = spec.name();
             if name.is_empty() {
                 continue;
             }
-            let text = match spec {
-                OperandSpec::Address { .. } => self.address_op(operation, opcode, name)?,
+            let owned;
+            let text: &[u8] = match spec {
+                OperandSpec::Address { .. } => {
+                    owned = self.address_op(operation, opcode, name)?;
+                    &owned
+                }
                 OperandSpec::BranchTarget { .. } => {
                     if !matches!(
                         shape,
@@ -1196,22 +1255,29 @@ impl<'a> Emitter<'a> {
                         ));
                     }
                     if names_callee(shape) {
-                        self.jump_target(Target::Block(outs[0]))?
+                        owned = self.jump_target(Target::Block(outs[0]))?;
+                        &owned
                     } else {
-                        self.block_label(outs[0])?.into()
+                        self.block_label(outs[0])?.as_bytes()
                     }
                 }
-                OperandSpec::CallTarget { .. } => self.call_target_op(operation, opcode, name)?,
+                OperandSpec::CallTarget { .. } => {
+                    owned = self.call_target_op(operation, opcode, name)?;
+                    &owned
+                }
                 OperandSpec::Immediate { rounding: true, .. } => {
                     match field(cx, operation, opcode, name)? {
-                        PropValue::Int(0) => "{rn-sae}".into(),
-                        PropValue::Int(1) => "{rd-sae}".into(),
-                        PropValue::Int(2) => "{ru-sae}".into(),
-                        PropValue::Int(3) => "{rz-sae}".into(),
+                        PropValue::Int(0) => b"{rn-sae}",
+                        PropValue::Int(1) => b"{rd-sae}",
+                        PropValue::Int(2) => b"{ru-sae}",
+                        PropValue::Int(3) => b"{rz-sae}",
                         _ => return Err(format!("{} without a rounding mode", opcode.name())),
                     }
                 }
-                OperandSpec::Immediate { .. } => self.immediate_op(operation, opcode, name)?,
+                OperandSpec::Immediate { .. } => {
+                    self.immediate_op(operation, opcode, name, &mut immediate)?;
+                    &immediate
+                }
                 OperandSpec::ConditionCode { .. } => {
                     let PropValue::Cond(condition) = field(cx, operation, opcode, name)? else {
                         return Err("a condition code operand without condition".into());
@@ -1224,7 +1290,7 @@ impl<'a> Emitter<'a> {
                             condition.name().unwrap_or("a condition")
                         ));
                     }
-                    ccode_asmname(condition.hardware()).into()
+                    ccode_asmname(condition.hardware()).as_bytes()
                 }
                 OperandSpec::ReadRegister { operand, .. } => att_register(operand_register(
                     cx,
@@ -1233,9 +1299,9 @@ impl<'a> Emitter<'a> {
                     usize::from(*operand),
                     None,
                 )?)?
-                .into(),
+                .as_bytes(),
                 OperandSpec::WriteRegister { result, .. } => {
-                    write_register(cx, operation, opcode, usize::from(*result))?.into()
+                    write_register(cx, operation, opcode, usize::from(*result))?.as_bytes()
                 }
                 _ => {
                     return Err(format!(
@@ -1244,9 +1310,10 @@ impl<'a> Emitter<'a> {
                     ));
                 }
             };
-            asmstring = asmstring.replace_bytes(format!("${{{name}}}").as_bytes(), &text);
-            asmstring = asmstring.replace_bytes(format!("${name}").as_bytes(), &text);
+            substitute(&mut asmstring, &mut spare, name.as_bytes(), text);
         }
+        self.spare = spare;
+        self.immediate = immediate;
         if crate::x86::fp80_opcodes::is_expression(opcode) || planned {
             // Input registers are variadic; addresses append only state operands. Descending
             // indices avoid replacing input1 inside input10.
@@ -1309,6 +1376,7 @@ impl<'a> Emitter<'a> {
             asmstring = asmstring.replace_bytes(b"$tlscall", &tlscall);
         }
         self.out.push_bytes(&asmstring);
+        self.instruction = asmstring;
         self.out.push('\n');
         if let Some(begin) = invoke_begin {
             self.end_call_site(operation, &begin)?;
@@ -2358,6 +2426,9 @@ pub fn emit_function_text(
         None
     };
     let mut emitter = Emitter {
+        instruction: ByteString::new(),
+        spare: ByteString::new(),
+        immediate: ByteString::new(),
         line_run_entry_jump: policy.line_run_entry_jump,
         plan: region_plan,
         bridges,
@@ -2541,4 +2612,36 @@ pub fn emit_function_text(
     }
     let _ = emitter.function;
     Ok(emitter.out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn substitutions_follow_the_two_replacements_in_operand_order() {
+        let mut text = ByteString::from("$1 $10 ${1} ${10} $1");
+        let mut spare = ByteString::new();
+        substitute(&mut text, &mut spare, b"missing", b"unused");
+        assert!(spare.is_empty());
+        for (name, value) in [("1", "$1$10"), ("10", "X"), ("X", "ignored")] {
+            let expected = text
+                .replace_bytes(format!("${{{name}}}").as_bytes(), value.as_bytes())
+                .replace_bytes(format!("${name}").as_bytes(), value.as_bytes());
+            substitute(&mut text, &mut spare, name.as_bytes(), value.as_bytes());
+            assert_eq!(text, expected);
+        }
+    }
+
+    #[test]
+    fn att_register_spellings() {
+        for (i, info) in REGISTERS.iter().enumerate() {
+            let name = att_register(Register(i as u16));
+            if info.asm_name.is_empty() {
+                assert!(name.is_err());
+            } else {
+                assert_eq!(name.unwrap(), format!("%{}", info.asm_name));
+            }
+        }
+    }
 }
