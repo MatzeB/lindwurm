@@ -112,7 +112,7 @@ pub fn x86_schedule(
     if let Some(policy) = adjacency
         && !pressure
     {
-        schedule_adjacent(context, function, &banks, &everything, policy, None)?;
+        schedule_adjacent(context, function, &banks, &everything, policy, None, None)?;
     }
     if pressure {
         schedule_pressure(

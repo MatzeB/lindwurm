@@ -151,6 +151,9 @@ struct Read {
 
 /// Maximum compatible read/write pairs, using augmenting paths.
 fn match_count(reads: &[u64], writes: &[u64]) -> i64 {
+    if reads.is_empty() || writes.is_empty() {
+        return 0;
+    }
     fn augment(
         read: usize,
         reads: &[u64],
@@ -277,6 +280,9 @@ pub fn instruction_pressure(
                 tied_to: tied,
             });
         }
+    }
+    if reads.is_empty() && writes.is_empty() && clobbers == 0 {
+        return through.len() as i64;
     }
     // Ties force a particular reuse; they cannot be consumed by the general matching below. The
     // resulting write still occupies one register.

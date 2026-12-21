@@ -8,9 +8,11 @@
 
 use super::adjacency::{adjacent, clustered_order, emits_instruction, requested_pairs};
 use super::normal::{Registers, clobbered_register_units};
-use super::pressure::{PressureBank, compute_liveness, instruction_pressure, operand_tied_result};
+use super::pressure::{
+    Liveness, PressureBank, compute_liveness, instruction_pressure, operand_tied_result,
+};
 use crate::hash::HashMap;
-use crate::ir::{BlockId, OperationId, Trait, ValueId};
+use crate::ir::{BlockId, EdgeId, OperandOwner, OperationId, Trait, ValueId};
 use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, MIFunction, OperationProperties, Type};
 use crate::x86::access::{owner_of, value_of_operand as value_of};
@@ -134,6 +136,20 @@ impl Bits {
     pub fn intersects(&self, other: &Self) -> bool {
         self.0.iter().zip(&other.0).any(|(a, b)| a & b != 0)
     }
+    /// Try the original suffix first on exact ties.
+    fn descending(&self) -> impl Iterator<Item = usize> + '_ {
+        self.0.iter().enumerate().rev().flat_map(|(i, &limb)| {
+            let mut rest = limb;
+            std::iter::from_fn(move || {
+                if rest == 0 {
+                    return None;
+                }
+                let bit = 63 - rest.leading_zeros() as usize;
+                rest ^= 1 << bit;
+                Some(i * 64 + bit)
+            })
+        })
+    }
     /// The members, ascending.
     pub fn members(&self) -> Vec<usize> {
         let mut result = Vec::new();
@@ -247,6 +263,7 @@ struct BlockProblem {
     uses: Vec<Bits>,
     definitions: Vec<Bits>,
     successors: Vec<Bits>,
+    predecessors: Vec<Bits>,
     clobbers: Vec<RegisterUnits>,
     /// Per operation: each tied input's bit and the bits of the inputs it can be commuted with.
     ties: Vec<Vec<(Bits, Bits)>>,
@@ -258,6 +275,29 @@ struct BlockProblem {
 }
 
 impl BlockProblem {
+    /// The first ready set in the bottom-up walk.
+    fn sources(&self) -> Bits {
+        let mut ready = Bits::default();
+        for (index, successors) in self.successors.iter().enumerate() {
+            if successors.is_zero() {
+                ready.set(index);
+            }
+        }
+        ready
+    }
+
+    /// Only a predecessor of the operation just placed can become ready.
+    fn ready_after(&self, ready: &Bits, state: &State) -> Bits {
+        let index = state.order.as_ref().expect("placed operation").operation;
+        let mut ready = ready.without(index);
+        for pred in self.predecessors[index].iter() {
+            if !self.successors[pred].intersects(&state.remaining) {
+                ready.set(pred);
+            }
+        }
+        ready
+    }
+
     fn excess(&self, state: &State) -> i64 {
         state
             .peaks
@@ -561,70 +601,62 @@ fn ties_of(
 fn carried_values(
     cx: &Context,
     block: BlockId,
-    positions: &HashMap<OperationId, usize>,
+    operations: &[OperationId],
     builder: &Builder,
     live_out: &Bits,
 ) -> Vec<Carried> {
-    let mut edges = cx.block(block).outgoing().to_vec();
-    for &edge in cx.block(block).outgoing() {
-        let dest = cx.edge(edge).dest;
-        if cx.block(dest).incoming().len() == 1 && dest != block {
-            edges.extend(cx.block(dest).outgoing().iter().copied());
-        }
-    }
-    for &edge in cx.block(block).incoming() {
-        if !edges.contains(&edge) {
-            edges.push(edge);
-        }
-    }
     let bit_of = |v: ValueId| builder.value_bits.get(&v).copied().flatten();
     let mut carried = Vec::new();
-    for edge in edges {
-        let dest = cx.edge(edge).dest;
-        for (number, &edge_operand) in cx.edge(edge).operands().iter().enumerate() {
-            let value = value_of(cx, edge_operand);
-            let Some(definition) = owner_of(cx, value) else {
-                continue;
-            };
-            let Some(&position) = positions.get(&definition) else {
-                continue;
-            };
-            let (Some(new), Some(old)) =
-                (bit_of(value), bit_of(cx.block(dest).arguments()[number]))
-            else {
-                continue;
-            };
-            if live_out.get(old) {
-                continue;
-            }
-            let mut bank = Bits::default();
-            for mask in &builder.bank_values {
-                if mask.get(new) {
-                    bank = bank.or(mask);
+    // A dispatch loop may have thousands of edges but few uses of its results.
+    for (definition, &operation) in operations.iter().enumerate() {
+        for &value in cx.operation(operation).results() {
+            let Some(new) = bit_of(value) else { continue };
+            for &u in cx.value(value).uses() {
+                let operand = cx.operand(u);
+                let OperandOwner::Edge(edge) = operand.owner else {
+                    continue;
+                };
+                let dest = cx.edge(edge).dest;
+                let Some(old) = bit_of(cx.block(dest).arguments()[operand.number()]) else {
+                    continue;
+                };
+                if live_out.get(old) || !passes_on(cx, block, edge) {
+                    continue;
                 }
+                let mut bank = Bits::default();
+                for mask in &builder.bank_values {
+                    if mask.get(new) {
+                        bank.or_assign(mask);
+                    }
+                }
+                carried.push(Carried {
+                    definition,
+                    old: Bits::single(old),
+                    bank,
+                });
             }
-            carried.push(Carried {
-                definition: position,
-                old: Bits::single(old),
-                bank,
-            });
         }
     }
     carried
+}
+
+fn passes_on(cx: &Context, block: BlockId, edge: EdgeId) -> bool {
+    let source = cx.edge(edge).source;
+    source == block
+        || cx.edge(edge).dest == block
+        || matches!(cx.block(source).incoming(), [incoming] if cx.edge(*incoming).source==block)
 }
 
 fn is_unspillable_value(cx: &Context, value: ValueId, units: &RegisterUnits) -> bool {
     matches!(&cx.value(value).ty, Type::Register(f) if f.register.units().intersects(units))
 }
 
-#[allow(clippy::too_many_arguments)]
 fn build_problem(
     cx: &Context,
     block: BlockId,
     live_out: &[ValueId],
     banks: &[PressureBank],
     unspillable: &Registers,
-    policy: Option<Policy>,
     can_commute: Option<CanCommute>,
 ) -> (BlockProblem, State) {
     let operations: Vec<OperationId> = cx
@@ -649,6 +681,7 @@ fn build_problem(
         unspillable_units: unspillable.units,
     };
     let mut successors = vec![Bits::default(); operations.len()];
+    let mut predecessors = vec![Bits::default(); operations.len()];
     let mut uses = Vec::new();
     let mut definitions = Vec::new();
     let mut clobbers = Vec::new();
@@ -673,6 +706,7 @@ fn build_problem(
             for (j, successor) in successors.iter_mut().enumerate() {
                 if j != i {
                     successor.set(i);
+                    predecessors[i].set(j);
                 }
             }
         }
@@ -682,6 +716,7 @@ fn build_problem(
                 && predecessor != i
             {
                 successors[predecessor].set(i);
+                predecessors[i].set(predecessor);
             }
         }
         let mut read_bits = Bits::default();
@@ -719,8 +754,8 @@ fn build_problem(
             live = live.or(&builder.bits(value));
         }
     }
-    let carried = carried_values(cx, block, &positions, &builder, &live);
-    let mut problem = BlockProblem {
+    let carried = carried_values(cx, block, &operations, &builder, &live);
+    let problem = BlockProblem {
         operations,
         banks: banks.to_vec(),
         values: builder.values,
@@ -729,6 +764,7 @@ fn build_problem(
         uses,
         definitions,
         successors,
+        predecessors,
         clobbers,
         ties,
         clobbered_banks,
@@ -755,40 +791,43 @@ fn build_problem(
         carried_watch: vec![Bits::default(); problem.carried.len()],
         carried_copies: 0,
     };
-    if let Some(policy) = policy {
-        let pairs = requested_pairs(cx, &problem.operations, policy);
-        problem.adjacency_predecessors = pairs
+    (problem, initial)
+}
+
+/// Within capacity, preserve adjacent pairs with hard edges following the incumbent.
+/// An overfull block may split a pair to reduce spill demand.
+fn keep_clusters(
+    cx: &Context,
+    problem: &mut BlockProblem,
+    baseline: &State,
+    pairs: &[(OperationId, OperationId)],
+) {
+    if problem.excess(baseline) != 0 {
+        return;
+    }
+    for &(first, second) in pairs {
+        if !adjacent(cx, &problem.operations, first, second) {
+            continue;
+        }
+        let b = problem
+            .operations
             .iter()
-            .map(|&(first, second)| (positions[&second], positions[&first]))
-            .collect();
-        let baseline = evaluate_order(cx, &problem, &initial, &problem.operations);
-        let fits = baseline.as_ref().is_some_and(|b| {
-            b.peaks
-                .iter()
-                .zip(banks)
-                .all(|(&peak, bank)| peak <= bank.registers.len() as i64)
-        });
-        for (first, second) in pairs {
-            if !fits || !adjacent(cx, &problem.operations, first, second) {
+            .position(|&o| o == second)
+            .unwrap();
+        let a = problem.adjacency_predecessors[&b];
+        for (index, &operation) in problem.operations.iter().enumerate() {
+            if !emits_instruction(cx, operation) {
                 continue;
             }
-            let (a, b) = (positions[&first], positions[&second]);
-            // Preserve accepted clusters within capacity. Overfull blocks keep a soft
-            // preference, allowing the search to split a pair to reduce spill demand. All hard
-            // edges follow the valid incumbent.
-            for (index, &operation) in problem.operations.clone().iter().enumerate() {
-                if !emits_instruction(cx, operation) {
-                    continue;
-                }
-                if index < a {
-                    problem.successors[index].set(a);
-                } else if index > b {
-                    problem.successors[b].set(index);
-                }
+            if index < a {
+                problem.successors[index].set(a);
+                problem.predecessors[a].set(index);
+            } else if index > b {
+                problem.successors[b].set(index);
+                problem.predecessors[index].set(b);
             }
         }
     }
-    (problem, initial)
 }
 
 fn evaluate_order(
@@ -827,17 +866,20 @@ pub fn schedule_adjacent(
     unspillable: &Registers,
     policy: Policy,
     rebase: Option<Rebase>,
+    liveness: Option<&Liveness>,
 ) -> Result<(), String> {
-    let liveness = compute_liveness(cx, function);
+    let mut computed = None;
     for &block in function.blocks(cx).to_vec().iter() {
         let operations = cx.block(block).operations().to_vec();
         let pairs = requested_pairs(cx, &operations, policy);
-        if pairs.is_empty() {
+        if pairs.iter().all(|&(a, b)| adjacent(cx, &operations, a, b)) {
             continue;
         }
-        let live_out = liveness[&block].live_out.order.clone();
+        let liveness = liveness
+            .unwrap_or_else(|| computed.get_or_insert_with(|| compute_liveness(cx, function)));
+        let live_out = &liveness[&block].live_out.order;
         let (mut problem, mut initial) =
-            build_problem(cx, block, &live_out, banks, unspillable, None, None);
+            build_problem(cx, block, live_out, banks, unspillable, None);
         let Some(mut baseline) = evaluate_order(cx, &problem, &initial, &operations) else {
             return Err("adjacency scheduling requires repaired unspillable lifetimes".into());
         };
@@ -873,7 +915,7 @@ pub fn schedule_adjacent(
                 first,
                 second,
                 rebase,
-                (&live_out, banks, unspillable),
+                (live_out, banks, unspillable),
                 &baseline,
                 &limits,
             ) {
@@ -929,8 +971,7 @@ fn rebased_order(
         };
         if let Some(candidate) = clustered_order(cx, &operations, first, second) {
             cx.reorder_operations(block, candidate.clone());
-            let (problem, initial) =
-                build_problem(cx, block, live_out, banks, unspillable, None, None);
+            let (problem, initial) = build_problem(cx, block, live_out, banks, unspillable, None);
             let score = evaluate_order(cx, &problem, &initial, &candidate);
             if acceptable(score.as_ref(), baseline, limits) {
                 return Some((problem, initial, score.expect("accepted")));
@@ -991,12 +1032,7 @@ fn hoist_above_calls(
         .copied()
         .filter(|&i| problem.clobbered_banks[i] != 0)
         .collect();
-    let mut predecessors = vec![Bits::default(); problem.operations.len()];
-    for (index, successors) in problem.successors.iter().enumerate() {
-        for successor in successors.members() {
-            predecessors[successor].set(index);
-        }
-    }
+    let predecessors = &problem.predecessors;
     let mut order = natural;
     let mut best = state;
     let mut tries = 0;
@@ -1174,6 +1210,7 @@ fn search(
     max_evaluations: Option<usize>,
 ) -> State {
     let mut beam = vec![initial.clone()];
+    let mut ready_sets = vec![problem.sources()];
     let mut evaluations = 0;
     let budget = max_evaluations.unwrap_or(options.max_evaluations);
     // No bank's peak goes beyond the baseline's, but for one that fits and stays within capacity:
@@ -1185,19 +1222,10 @@ fn search(
         .map(|(&peak, bank)| peak.max(bank.registers.len() as i64))
         .collect();
     for _ in 0..problem.operations.len() {
-        let mut candidates: Vec<State> = Vec::new();
-        for state in &beam {
-            // Prefer the original suffix on exact ties; the choice is stable across processes
-            // and independent of object hashes.
-            let ready: Vec<usize> = state
-                .remaining
-                .members()
-                .into_iter()
-                .rev()
-                .filter(|&i| !problem.successors[i].intersects(&state.remaining))
-                .collect();
+        let mut candidates = Vec::new();
+        for (state, ready) in beam.iter().zip(&ready_sets) {
             let mut legal = 0;
-            for index in ready {
+            for index in ready.descending() {
                 if evaluations >= budget {
                     statistics.budget_exhaustions += 1;
                     statistics.candidate_evaluations += evaluations;
@@ -1210,7 +1238,7 @@ fn search(
                 if candidate.peaks.iter().zip(&bound).any(|(a, b)| a > b) {
                     continue;
                 }
-                candidates.push(candidate);
+                candidates.push((problem.key(&candidate), candidates.len(), candidate, ready));
                 legal += 1;
                 if legal >= options.ready_limit {
                     break;
@@ -1222,17 +1250,21 @@ fn search(
             statistics.candidate_evaluations += evaluations;
             return baseline.clone();
         }
-        candidates.sort_by_key(|c| problem.key(c));
-        beam = Vec::new();
-        for candidate in candidates {
+        // Trial number breaks exact ties. Only survivors get a new ready set.
+        candidates.sort_unstable_by_key(|&(key, number, ..)| (key, number));
+        beam.clear();
+        let mut next_ready = Vec::new();
+        for (_, _, candidate, ready) in candidates {
             if beam.iter().any(|other| dominates(other, &candidate)) {
                 continue;
             }
+            next_ready.push(problem.ready_after(ready, &candidate));
             beam.push(candidate);
             if beam.len() == width {
                 break;
             }
         }
+        ready_sets = next_ready;
     }
     statistics.candidate_evaluations += evaluations;
     let best = beam
@@ -1244,6 +1276,28 @@ fn search(
     } else {
         baseline.clone()
     }
+}
+
+/// Each scheduled operation reads its immediate predecessor or is the terminator.
+fn single_order(cx: &Context, operations: &[OperationId]) -> bool {
+    let mut previous = None;
+    for &operation in operations {
+        if cx.has_trait(operation, &Trait::Unscheduled) {
+            continue;
+        }
+        if previous.is_some()
+            && !cx.has_trait(operation, &Trait::Terminator)
+            && !cx
+                .operation(operation)
+                .operands()
+                .iter()
+                .any(|&operand| owner_of(cx, value_of(cx, operand)) == previous)
+        {
+            return false;
+        }
+        previous = Some(operation);
+    }
+    true
 }
 
 /// Improve block orders after flag normalization, with bounded search. Input order is always a
@@ -1264,10 +1318,19 @@ pub fn schedule_pressure(
     rebase: Option<Rebase>,
 ) -> Result<Statistics, String> {
     let mut statistics = Statistics::default();
-    if let Some(policy) = policy {
-        schedule_adjacent(cx, function, banks, unspillable, policy, rebase)?;
-    }
+    // Neither reordering nor rebasing changes the block boundaries.
     let liveness = compute_liveness(cx, function);
+    if let Some(policy) = policy {
+        schedule_adjacent(
+            cx,
+            function,
+            banks,
+            unspillable,
+            policy,
+            rebase,
+            Some(&liveness),
+        )?;
+    }
     for &block in function.blocks(cx).to_vec().iter() {
         let size = cx
             .block(block)
@@ -1282,22 +1345,30 @@ pub fn schedule_pressure(
             statistics.oversized_blocks += 1;
             continue;
         }
+        if single_order(cx, cx.block(block).operations()) {
+            continue;
+        }
         statistics.blocks_considered += 1;
-        let (problem, initial) = build_problem(
+        let (mut problem, initial) = build_problem(
             cx,
             block,
             &liveness[&block].live_out.order,
             banks,
             unspillable,
-            policy,
             can_commute,
         );
-        let mut baseline = initial.clone();
-        for index in (0..size).rev() {
-            baseline = problem
-                .step(cx, &baseline, index)
-                .ok_or("pressure scheduling requires repaired unspillable lifetimes")?;
+        let pairs = policy
+            .map(|p| requested_pairs(cx, &problem.operations, p))
+            .unwrap_or_default();
+        for &(first, second) in &pairs {
+            let index = |op| problem.operations.iter().position(|&o| o == op).unwrap();
+            problem
+                .adjacency_predecessors
+                .insert(index(second), index(first));
         }
+        let baseline = evaluate_indices(cx, &problem, &initial, &(0..size).collect::<Vec<_>>())
+            .ok_or("pressure scheduling requires repaired unspillable lifetimes")?;
+        keep_clusters(cx, &mut problem, &baseline, &pairs);
         let mut best = search(
             cx,
             &problem,
@@ -1340,7 +1411,111 @@ pub fn schedule_pressure(
         statistics.blocks_changed += 1;
     }
     if let Some(policy) = policy {
-        schedule_adjacent(cx, function, banks, unspillable, policy, rebase)?;
+        schedule_adjacent(
+            cx,
+            function,
+            banks,
+            unspillable,
+            policy,
+            rebase,
+            Some(&liveness),
+        )?;
     }
     Ok(statistics)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mir::{ClassConstraint, new_context, x86_instructions::instruction_op};
+    use crate::x86::{
+        instructions::{JMP_1, MOV64rr},
+        registers::CLS_GR64,
+    };
+    fn op(cx: &mut Context, block: BlockId, inputs: &[ValueId]) -> ValueId {
+        // Only the data dependencies matter in these synthetic DAGs.
+        let name = instruction_op(cx, MOV64rr);
+        let operation = cx.add_operation(block, name, OperationProperties::machine(MOV64rr));
+        for &input in inputs {
+            cx.add_operand(OperandOwner::Operation(operation), Some(input));
+        }
+        cx.add_result(operation, Type::Class(ClassConstraint::new(CLS_GR64)))
+    }
+    #[test]
+    fn ready_sets_follow_the_placed_operation() {
+        let mut seed = 311u32;
+        let mut next = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            seed
+        };
+        let mut cx = new_context();
+        for size in std::iter::repeat_n(12, 20).chain([64, 129]) {
+            let function = MIFunction::new(&mut cx, "dag");
+            let block = cx.add_block(function.body, "entry", Default::default());
+            let mut values = Vec::new();
+            for _ in 0..size {
+                let inputs: Vec<_> = values
+                    .iter()
+                    .copied()
+                    .filter(|_| next() >> 30 == 0)
+                    .collect();
+                values.push(op(&mut cx, block, &inputs));
+            }
+            crate::x86::builder::MachineBuilder::new(JMP_1, block)
+                .build(&mut cx)
+                .unwrap();
+            let (problem, mut state) =
+                build_problem(&cx, block, &[], &[], &Registers::new(&[]), None);
+            let mut ready = problem.sources();
+            while !state.remaining.is_zero() {
+                let expected: Vec<_> = state
+                    .remaining
+                    .members()
+                    .into_iter()
+                    .rev()
+                    .filter(|&i| !problem.successors[i].intersects(&state.remaining))
+                    .collect();
+                assert!(ready.descending().eq(expected.iter().copied()));
+                let index = expected[next() as usize % expected.len()];
+                state = problem.step(&cx, &state, index).unwrap();
+                ready = problem.ready_after(&ready, &state);
+            }
+            assert!(ready.is_zero());
+        }
+    }
+
+    #[test]
+    fn blocks_with_a_single_order_are_not_searched() {
+        let mut cx = new_context();
+        let function = MIFunction::new(&mut cx, "chain");
+        let block = cx.add_block(function.body, "entry", Default::default());
+        let first = op(&mut cx, block, &[]);
+        op(&mut cx, block, &[first]);
+        crate::x86::builder::MachineBuilder::new(JMP_1, block)
+            .build(&mut cx)
+            .unwrap();
+        let run = |cx: &mut Context| {
+            schedule_pressure(
+                cx,
+                &function,
+                &[],
+                &Registers::new(&[]),
+                &DEFAULT_OPTIONS,
+                None,
+                None,
+                None,
+            )
+            .unwrap()
+        };
+        let stats = run(&mut cx);
+        assert_eq!(
+            (stats.blocks_considered, stats.candidate_evaluations),
+            (0, 0)
+        );
+        op(&mut cx, block, &[first]);
+        let mut order = cx.block(block).operations().to_vec();
+        order.swap(2, 3);
+        cx.reorder_operations(block, order);
+        assert_eq!(run(&mut cx).blocks_considered, 1);
+    }
 }
