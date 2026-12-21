@@ -231,10 +231,6 @@ fn is_name_start(c: char) -> bool {
     c.is_alphabetic() || matches!(c, '.' | '_' | '$' | '-')
 }
 
-fn is_space(c: char) -> bool {
-    matches!(c, ' ' | '\t' | '\n' | '\r' | '\0')
-}
-
 const HEX_FLOAT_PREFIXES: [(char, &str, u32); 5] = [
     ('K', "0xK", 80),
     ('L', "0xL", 128),
@@ -371,11 +367,21 @@ impl<'a> Scanner<'a> {
     /// The characters `accept` takes, from here on; it stops at a byte that is no UTF-8.
     fn scan_while(&mut self, accept: impl Fn(char) -> bool) -> &'a str {
         let start = self.position;
-        while let Some((c, length)) = self.char_at(self.position) {
-            if !accept(c) || (c == NOT_UTF8 && length == 1) {
-                break;
+        // No run accepted here includes a newline. Decode individual
+        // characters only where a non-ASCII byte actually occurs.
+        while let Some(&byte) = self.text.get(self.position) {
+            if byte.is_ascii() {
+                if !accept(byte as char) {
+                    break;
+                }
+                self.position += 1;
+            } else {
+                let (c, length) = self.char_at(self.position).unwrap();
+                if (c == NOT_UTF8 && length == 1) || !accept(c) {
+                    break;
+                }
+                self.position += length;
             }
-            self.next();
         }
         self.str(start, self.position)
     }
@@ -758,24 +764,23 @@ impl<'a> Scanner<'a> {
         // A label may hold more than a keyword does, so whether this is one only shows at its
         // end.
         let start = self.position;
-        let chars = self.scan_while(is_name_char);
-        if self.is(':') {
-            self.next();
-            return Token::Label(Cow::Borrowed(chars.as_bytes()));
+        let word = self.scan_while(|c| c.is_alphanumeric() || c == '_');
+        if matches!(self.text.get(self.position), Some(b'.' | b'$' | b'-')) {
+            self.scan_while(is_name_char);
         }
-        let word_length = chars
-            .char_indices()
-            .find(|&(_, c)| !(c.is_alphanumeric() || c == '_'))
-            .map_or(chars.len(), |(i, _)| i);
-        if word_length == 0 {
-            // Something like `.x` or `-x` that did not turn out to be a label.
-            let first = chars.chars().next().expect("a name character");
+        if self.is(':') {
+            let name = &self.text[start..self.position];
+            self.next();
+            return Token::Label(Cow::Borrowed(name));
+        }
+        if word.is_empty() {
+            // Only ASCII label punctuation can start an empty word.
+            let first = self.text[start] as char;
             self.report(format_args!("Unexpected char '{first}'"));
-            self.back_to(start + first.len_utf8());
+            self.back_to(start + 1);
             return Token::Error;
         }
-        self.back_to(start + word_length);
-        let word = &chars[..word_length];
+        self.back_to(start + word.len());
         if let Some(keyword) = keyword(word) {
             return Token::Keyword(keyword);
         }
@@ -812,9 +817,8 @@ impl<'a> Scanner<'a> {
     }
 
     fn skip_line_comment(&mut self) {
-        self.next();
-        while self.c().is_some_and(|c| c != '\n') {
-            self.next();
+        while self.text.get(self.position).is_some_and(|&b| b != b'\n') {
+            self.position += 1;
         }
     }
 
@@ -843,15 +847,19 @@ impl<'a> Scanner<'a> {
     /// The next token.
     pub fn scan(&mut self) -> Token<'a> {
         loop {
+            while let Some(&b) = self.text.get(self.position) {
+                match b {
+                    b' ' | b'\t' | b'\r' | 0 => {}
+                    b'\n' => self.line += 1,
+                    _ => break,
+                }
+                self.position += 1;
+            }
             let Some(c) = self.c() else {
                 self.token_line = self.line;
                 self.token_start = self.position;
                 return Token::Eos;
             };
-            if is_space(c) {
-                self.next();
-                continue;
-            }
             if c == ';' {
                 self.skip_line_comment();
                 continue;

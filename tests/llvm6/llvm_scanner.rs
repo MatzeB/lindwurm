@@ -154,3 +154,27 @@ fn bytes_that_are_no_utf8_stay_bytes() {
     assert_eq!(scanner.scan(), Token::Eos);
     assert_eq!(scanner.diagnostics, ["line 1: Unexpected char '\\udcfd'"]);
 }
+
+#[test]
+fn ascii_runs_end_at_the_same_byte_as_unicode_names_and_label_suffixes() {
+    let mut scanner = Scanner::new(&b"\0\t;\xff\nret.\xce\xb1-2: %x\xce\xb2 \nret\xff i32"[..]);
+    assert_eq!(
+        scanner.scan(),
+        Token::Label(Cow::Borrowed("ret.α-2".as_bytes()))
+    );
+    assert_eq!(
+        (scanner.token_line, scanner.token_start, scanner.position()),
+        (2, 5, 14)
+    );
+    assert_eq!(
+        scanner.scan(),
+        Token::ValueName(Cow::Borrowed("xβ".as_bytes()))
+    );
+    assert_eq!(scanner.scan(), Token::Keyword("ret"));
+    assert_eq!(
+        (scanner.token_line, scanner.token_start, scanner.position()),
+        (3, 21, 24)
+    );
+    assert_eq!(scanner.scan(), Token::INumber("32"));
+    assert_eq!(scanner.diagnostics, ["line 3: Unexpected char '\\udcff'"]);
+}
