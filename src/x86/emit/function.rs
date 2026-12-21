@@ -869,6 +869,13 @@ impl<'a> Emitter<'a> {
             })
     }
 
+    fn edge_target(&self, edge: EdgeId) -> Target {
+        match self.bridges.iter().position(|&(e, _)| e == edge) {
+            Some(index) => Target::Bridge(index),
+            None => Target::Block(self.cx.edge(edge).dest),
+        }
+    }
+
     fn target_label(&self, target: Target) -> Res<&str> {
         match target {
             Target::Block(block) => self.block_label(block),
@@ -1109,37 +1116,27 @@ impl<'a> Emitter<'a> {
             .operation(operation)
             .block
             .expect("an operation in a block");
-        let edges: Vec<EdgeId> = cx.block(block).outgoing().to_vec();
-        let outs: Vec<BlockId> = edges.iter().map(|&e| cx.edge(e).dest).collect();
+        let edges = cx.block(block).outgoing();
         if let Some(prefix) = self.plan.before.get(&operation) {
             self.out.push_str(&format!("\t{prefix}\n"));
         }
         if cx.block(block).operations().last() == Some(&operation) {
-            for edge in &edges {
+            for edge in edges {
                 if self.bridges.iter().any(|(e, _)| e == edge) && self.cfi.is_some() {
                     self.out.push_str("\t.cfi_remember_state\n");
                 }
             }
         }
-        let targets: Vec<Target> = edges
-            .iter()
-            .zip(&outs)
-            .map(
-                |(edge, &dest)| match self.bridges.iter().position(|(e, _)| e == edge) {
-                    Some(index) => Target::Bridge(index),
-                    None => Target::Block(dest),
-                },
-            )
-            .collect();
-        let targets = &targets;
         // An unconditional jump to the block we are about to emit is a no-op.
-        if shape == ControlFlow::Jump && targets[0].is(next_block) {
+        let jump = (shape == ControlFlow::Jump).then(|| self.edge_target(edges[0]));
+        if jump.is_some_and(|target| target.is(next_block)) {
             return Ok(());
         }
         // A loop's way out that is never taken is only the jump onwards.
         if shape == ControlFlow::Always {
-            if !targets[0].is(next_block) {
-                let label = self.target_label(targets[0])?;
+            let target = self.edge_target(edges[0]);
+            if !target.is(next_block) {
+                let label = self.target_label(target)?;
                 self.out.push_str(&format!("\tjmp\t{label}\n"));
             }
             return Ok(());
@@ -1154,8 +1151,8 @@ impl<'a> Emitter<'a> {
             let prefer_not_taken = probabilities.is_some_and(|p| p.len() > 1 && p[1] > p[0]);
             return self.emit_conditional(
                 *condition,
-                targets[0],
-                targets[1],
+                self.edge_target(edges[0]),
+                self.edge_target(edges[1]),
                 next_block,
                 prefer_not_taken,
             );
@@ -1169,22 +1166,26 @@ impl<'a> Emitter<'a> {
         }
         if opcode == INLINEASM_BR {
             // A fall-through target may have no label.
-            let labels: Vec<Option<String>> = targets
+            let labels: Vec<Option<String>> = edges
                 .iter()
-                .map(|&target| self.target_label(target).ok().map(str::to_string))
+                .map(|&edge| {
+                    self.target_label(self.edge_target(edge))
+                        .ok()
+                        .map(str::to_string)
+                })
                 .collect();
             self.emit_inline_asm(operation, &labels)?;
             // Running to its end, the template continues at its default target.
-            if !targets[0].is(next_block) {
-                let label = self.target_label(targets[0])?;
+            let target = self.edge_target(edges[0]);
+            if !target.is(next_block) {
+                let label = self.target_label(target)?;
                 self.out.push_str(&format!("\tjmp\t{label}\n"));
             }
             return Ok(());
         }
 
         check_high_byte_encoding(cx, operation, opcode)?;
-        if shape == ControlFlow::Jump
-            && let Target::Block(target) = targets[0]
+        if let Some(Target::Block(target)) = jump
             && let Some(&jump) = self.tail_jumps.get(&target)
         {
             if !self.uncounted.contains(&target) {
@@ -1256,10 +1257,10 @@ impl<'a> Emitter<'a> {
                         ));
                     }
                     if names_callee(shape) {
-                        owned = self.jump_target(Target::Block(outs[0]))?;
+                        owned = self.jump_target(Target::Block(cx.edge(edges[0]).dest))?;
                         &owned
                     } else {
-                        self.block_label(outs[0])?.as_bytes()
+                        self.block_label(cx.edge(edges[0]).dest)?.as_bytes()
                     }
                 }
                 OperandSpec::CallTarget { .. } => {
@@ -1385,14 +1386,20 @@ impl<'a> Emitter<'a> {
 
         // An invoke continues at its normal successor; nothing jumps to the landing pad, the
         // unwinder lands there.
-        if shape == ControlFlow::Invoke && !targets[0].is(next_block) {
-            let label = self.target_label(targets[0])?;
-            self.out.push_str(&format!("\tjmp\t{label}\n"));
+        if shape == ControlFlow::Invoke {
+            let target = self.edge_target(edges[0]);
+            if !target.is(next_block) {
+                let label = self.target_label(target)?;
+                self.out.push_str(&format!("\tjmp\t{label}\n"));
+            }
         }
         // Conditional branches encode the taken target; the other edge falls through.
-        if shape == ControlFlow::ConditionalFixed && !targets[1].is(next_block) {
-            let label = self.target_label(targets[1])?;
-            self.out.push_str(&format!("\tjmp\t{label}\n"));
+        if shape == ControlFlow::ConditionalFixed {
+            let target = self.edge_target(edges[1]);
+            if !target.is(next_block) {
+                let label = self.target_label(target)?;
+                self.out.push_str(&format!("\tjmp\t{label}\n"));
+            }
         }
         Ok(())
     }
