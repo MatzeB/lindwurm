@@ -69,6 +69,10 @@ impl Module {
         let data = self.functions[function.slot()].as_mut().unwrap();
         data.attributes = attributes;
         data.return_attributes = returns;
+        self.inalloca.0 |= arguments
+            .iter()
+            .flatten()
+            .any(|a| a.kind() == Some(AttributeKind::InAlloca));
         data.argument_attributes = arguments;
         data.attribute_groups.clear();
         Ok(true)

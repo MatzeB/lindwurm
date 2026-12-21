@@ -57,6 +57,7 @@ impl Module {
                 InstructionData::GetElementPtr(Some(properties))
             }
             InstructionData::Alloca(Some(mut properties)) => {
+                self.inalloca.0 |= properties.inalloca;
                 properties.allocated_type = self.prepare_type(properties.allocated_type)?;
                 InstructionData::Alloca(Some(properties))
             }

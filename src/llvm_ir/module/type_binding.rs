@@ -2,7 +2,7 @@
 use super::Handle;
 use super::type_aliases::AliasResolver;
 use super::{
-    Attribute, CallProperties, Constant, IntoTypeRef, IrError, MetadataAsValueData,
+    Attribute, AttributeKind, CallProperties, Constant, IntoTypeRef, IrError, MetadataAsValueData,
     MetadataNodeData, MetadataValue, Module, NamedTypeId, Type, TypeName, TypeRef, TypeTable,
     ValueKind,
 };
@@ -96,6 +96,9 @@ impl Module {
         &mut self,
         mut attribute: Attribute,
     ) -> Result<Attribute, IrError> {
+        // Includes attribute groups and every call-like opcode, even while
+        // the parser defers checking the contracts.
+        self.inalloca.0 |= attribute.kind() == Some(AttributeKind::InAlloca);
         if let Attribute::Type { ty, .. } = &mut attribute {
             *ty = self.prepare_type(*ty).map_err(|error| match error {
                 IrError::InvalidType => IrError::InvalidAttribute,

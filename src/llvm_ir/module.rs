@@ -2676,6 +2676,7 @@ pub struct Module {
     type_indices: HashMap<TypeName, usize>,
     /// Every type of the module, once each; the module's records hold refs into it.
     types: TypeTable,
+    inalloca: inalloca::InAllocaSeen,
     defer_type_binding: bool,
     defer_instruction_metadata_contracts: bool,
     /// While recording, the values that lost a read, in order (`record_released_values`).
@@ -2765,6 +2766,7 @@ impl Module {
             named_types_version: 0,
             type_indices: HashMap::default(),
             types: TypeTable::new(),
+            inalloca: Default::default(),
             defer_type_binding: false,
             defer_instruction_metadata_contracts: false,
             released_values: None,
@@ -7499,6 +7501,7 @@ impl Module {
         id: InstructionId,
         properties: AllocaProperties,
     ) -> Result<(), IrError> {
+        self.inalloca.0 |= properties.inalloca;
         let mut properties = properties;
         properties.allocated_type = self.prepare_type(properties.allocated_type)?;
         self.types[properties.allocated_type]

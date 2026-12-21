@@ -322,3 +322,97 @@ fn native_creation_rejects_a_bad_frame_and_supports_staged_reconfiguration() {
         .unwrap();
     stable(&module);
 }
+
+#[test]
+fn first_inalloca_after_parsing_rechecks_the_earlier_pointer_chain() {
+    for indirect in [false, true] {
+        let callee = if indirect { "%fn" } else { "@take" };
+        let mut module = llvm_parse::parse_module(format!(
+            "declare void @take(ptr)\ndefine void @f(ptr %fn) {{
+             %a = alloca i8
+             %p = getelementptr i8, ptr %a, i64 0
+             call void {callee}(ptr %p)
+             ret void
+             }}"
+        ))
+        .unwrap();
+        let gep = instruction(&module, "p");
+        let mut properties = module
+            .instruction(gep)
+            .unwrap()
+            .gep_properties()
+            .unwrap()
+            .clone();
+        properties.inbounds = true;
+        module.set_gep_properties(gep, properties.clone()).unwrap();
+        properties.inbounds = false;
+        module.set_gep_properties(gep, properties.clone()).unwrap();
+        let marker = Attribute::Type {
+            kind: AttributeKind::InAlloca,
+            ty: TypeRef::I8,
+        };
+        if indirect {
+            let call = calls(&module)[0];
+            let mut data = module
+                .instruction(call)
+                .unwrap()
+                .call_properties()
+                .unwrap()
+                .clone();
+            data.argument_attributes[0].push(marker);
+            module.set_call_properties(call, data).unwrap();
+        } else {
+            let ValueKind::Function(take) = module.value(named(&module, "take")).unwrap().kind
+            else {
+                panic!()
+            };
+            module
+                .set_argument_attributes(take, 0, vec![marker])
+                .unwrap();
+        }
+        properties.inbounds = true;
+        assert_eq!(
+            module.set_gep_properties(gep, properties),
+            Err(IrError::InvalidInAlloca)
+        );
+        stable(&module);
+    }
+}
+
+#[test]
+fn a_first_proposed_marker_checks_existing_calls_before_publication() {
+    let mut module = llvm_parse::parse_module(
+        "declare void @take(ptr)\ndefine void @f() {
+         %a = alloca i8
+         %p = getelementptr inbounds i8, ptr %a, i64 0
+         call void @take(ptr %p)
+         ret void
+         }",
+    )
+    .unwrap();
+    let ValueKind::Function(take) = module.value(named(&module, "take")).unwrap().kind else {
+        panic!()
+    };
+    let before = format!("{module:?}");
+    assert_eq!(
+        module.set_argument_attributes(take, 0, vec![Attribute::Flag(AttributeKind::InAlloca)]),
+        Err(IrError::InvalidInAlloca)
+    );
+    assert_eq!(format!("{module:?}"), before);
+    stable(&module);
+}
+
+#[test]
+fn invalid_inalloca_precedes_a_later_return_type_error() {
+    let bad = "declare void @consume(ptr inalloca(i8))
+define i32 @bad() {
+  %ptr = alloca i8
+  %arg = getelementptr inbounds i8, ptr %ptr, i64 0
+  call void @consume(ptr %arg)
+  ret void
+}";
+    assert_eq!(
+        llvm_parse::parse_module(bad).unwrap_err().to_string(),
+        "line 1: InvalidInAlloca"
+    );
+}
