@@ -12,9 +12,9 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With the default debug verification levels, all 100 files of each of seeds 7218, 7219
-and 7220 match exactly (297 distinct files from the local corpus of 14,476), as do all 50
-files of seed 7221 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
+With the default debug verification levels, all 100 files of each of seeds 7222, 7223
+and 7224 match exactly (295 distinct files from the local corpus of 14,476), as do all 50
+files of seed 7225 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
 old and new allocator lookahead agreed at every block entry, exit and suffix position
 on seeds 7186–7188, 7189 static and seven Haswell inputs tuned for znver4 after
 converting block positions to distances from the query. At `ca884c9d9`, seeds 7174–7176 and 7177 static also
@@ -25,7 +25,7 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `8633ce7f5` in all 43,428 comparisons.
+Assembly, diagnostics and exit status match `9efba8f40` in all 43,428 comparisons.
 
 On the 4096-field reader with Haswell tuned for znver4 and static relocation, six
 interleaved dist runs per version gave median peak RSS of 1,051 MiB at `5a94a563b`,
@@ -341,6 +341,51 @@ below are from the [original timer comparison](doc/pass_costs.md).
   emission on the nine inputs from 571.9 to 511.2 ms, user instructions by
   0.37% and cycles by 0.75%. Requested heap peaks stayed at 838.075 MB on
   the reader and 261.845 MB on ceval.
+
+### LLVM reader construction
+
+At `342b4220b`, five alternating dist pairs per input against `9efba8f40`
+(Haswell tuned for znver4, static) reduced the sum of the nine file medians
+for parsing and shrinking from 1,232.7 to 1,055.7 ms. Whole-run instructions
+fell 0.38%, cycles rose 0.64% on the shared machine.
+
+- [x] `3131b4562` gives consecutive local numbers a dense table. Gaps and
+  byte names still use the map. `2cad5e57a` classifies forward references by
+  instruction position. Both position tests agreed with the old sets on
+  3,362,705 operands, including 390,229 forward references.
+- [x] `70278e17a` reuses a validated view of the input when available.
+  Token spans and diagnostics matched on 2,689 originals and 88,737 variants.
+- [x] `b0818e4eb` reads flag attributes directly after lookahead. The
+  attribute results and cursor positions agreed at 869,515 reads.
+- [x] `342b4220b` stores canonical 32-bit numeric operand slots directly and
+  lists direct callees for inference. The ordered linking trace, use lists
+  before and after explicit permutations and after upgrades, inferred
+  signatures, printed modules and errors agreed on 6,423 inputs.
+
+In 11 further pairs on CPU 7 with its sibling nearly idle, median paired
+whole-run cycles fell 0.20% on ceval, 0.53% on 29fc463b and 0.59% on the
+reader. On the reader, parsing saved 87.3 ms and later passes took 20.3 ms
+more. The scheduling penalty fell from 41.8 to 2.8 million cycles when both
+parsers ran in one binary with the same backend, consistent with code layout.
+
+The reader's requested heap peak during parsing fell from 228.8 to 193.0 MB.
+Both versions retained 86,520,456 bytes after shrinking and peaked at
+838,076,233 bytes during register allocation in the counted build. Full-run
+peak RSS rose by 14.7 MiB in the pinned pairs. With jemalloc decay disabled,
+the difference fell to 0.52 MiB over five pairs, but absolute peaks
+rose from roughly 934 and 949 MiB to 1,173 MiB each.
+The default allocator settings stay in place.
+
+Two measured alternatives were left out.
+
+- **6. Early linking.** Requiring a whole function of simple fixed-type
+  local operands, allowing returns and delaying block uses, left just 1 of
+  1,645,385 operands on the nine inputs and 14 of 1,300,696 on the 350
+  corpus runs. Even the initial eligible runs covered only 7 and 86 operands.
+- **7. Verification by construction.** Fixed simple forms covered 613,081
+  operands on the nine. Omitting the final operand checks on all 631,648
+  simple-form operands in a scratch build saved 7.8 ms inside verification
+  before accounting for tracking and invalidating proofs. Keep the full check.
 
 ### Larger gaps without a small fix
 

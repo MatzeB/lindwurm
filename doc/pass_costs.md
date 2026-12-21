@@ -78,6 +78,18 @@ against 248 ms. The timers cover different work.
 These narrower comparisons both give about 2.07 times llc. They describe
 the timer boundaries only. Keep the full costs in the additive breakdown.
 
+The fourth comparison at `9efba8f40` measured 1,054.5 ms for parsing
+against 435.6 ms in llc. LLVM's separate direct verifier estimate was
+160.1 ms and its timed verifier passes took 235.8 ms. Including both gives
+831.5 ms on the LLVM side, though the checks and their frequency differ.
+
+The reader changes through `342b4220b` preserve those boundaries. Scanning,
+local slot decoding, ordinary links, ordered forward fixups, intrinsic
+inference and full module verification all run under `(parse LLVM)`.
+Dropping the input buffer is outside the timer. The parsing row then adds
+`(shrink LLVM tables)`. For paired comparisons, keep the verification work
+in the total and remeasure it before estimating a parsing-only subtotal.
+
 ## Pass names
 
 | Group | llc | Lindwurm |
