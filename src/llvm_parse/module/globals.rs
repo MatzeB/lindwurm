@@ -333,7 +333,7 @@ fn parse_alias_or_ifunc(
         }
         let pointee = Type::into_opaque_pointers(graph.types_mut(), pointee);
         let value_type = graph
-            .prepare_type(pointee)
+            .prepare_parsed_type(pointee)
             .map_err(|err| error(line, format!("{err:?}")))?;
         let target = p.skip_value()?.into_owned();
         let target_type = graph.intern(Type::Pointer { address_space });
@@ -342,7 +342,7 @@ fn parse_alias_or_ifunc(
         p.expect(",")?;
         let source_type = Type::into_opaque_pointers(graph.types_mut(), source_type);
         let value_type = graph
-            .prepare_type(source_type)
+            .prepare_parsed_type(source_type)
             .map_err(|err| error(line, format!("{err:?}")))?;
         let opcode = word(p).and_then(Opcode::from_keyword);
         let (target_type, target) = match opcode {

@@ -69,6 +69,19 @@ impl Module {
         self.prepare_checked_type(ty)
     }
 
+    /// The fixed scalar handles denote the same validated types in every
+    /// table. Widths and address spaces outside that set, composite types
+    /// and all references to declarations still need full validation.
+    pub(crate) fn prepare_parsed_type(&mut self, ty: impl IntoTypeRef) -> Result<TypeRef, IrError> {
+        let ty = ty.into_type_ref(&mut self.types);
+        if ty.is_fixed() {
+            debug_assert_eq!(self.prepare_type(ty), Ok(ty));
+            Ok(ty)
+        } else {
+            self.prepare_type(ty)
+        }
+    }
+
     /// [`Module::prepare_type`] of a type that passed [`Type::validate`] (or
     /// `check_type_structure`) already, as the reader's types have: only a type that names
     /// another needs its names bound and checking again; the others stay as they are.

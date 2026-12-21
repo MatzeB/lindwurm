@@ -66,7 +66,7 @@ fn parse_context_type(
     graph: &mut Module,
 ) -> Result<(TypeRef, usize), TypeError> {
     let (ty, consumed) = parse_graph_type(graph.types_mut(), text, spaces)?;
-    let ty = graph.prepare_type(ty).map_err(|err| TypeError {
+    let ty = graph.prepare_parsed_type(ty).map_err(|err| TypeError {
         offset: 0,
         message: format!("{err:?}"),
     })?;
@@ -1444,7 +1444,7 @@ fn resolve_constant_inner(
     line: usize,
 ) -> Result<ValueId, ParseError> {
     let ty = graph
-        .prepare_type(ty)
+        .prepare_parsed_type(ty)
         .map_err(|err| error(line, format!("{err:?}")))?;
     let spaces = module_address_spaces(graph);
     let spelling = spelling.trim_ascii();
@@ -1662,7 +1662,7 @@ fn resolve_constant_inner(
         let ((source_type, source), destination_type) =
             parse_constant_cast_parts(graph.types_mut(), arguments, line, spaces)?;
         let destination_type = graph
-            .prepare_type(destination_type)
+            .prepare_parsed_type(destination_type)
             .map_err(|err| error(line, format!("{err:?}")))?;
         if destination_type != ty {
             return Err(error(line, "cast destination type mismatch"));
@@ -2236,7 +2236,7 @@ fn resolve_operands(
         // Python's `_parse_global` asks for a sized type once it has read the initializer.
         if definition {
             let ty = graph
-                .prepare_type(ty)
+                .prepare_parsed_type(ty)
                 .map_err(|err| error(line, format!("{err:?}")))?;
             if text_order::is_sized_global_type(graph, graph.ty(ty)) == Some(false) {
                 return Err(error(line, text_order::UNSIZED_GLOBAL));
@@ -2288,7 +2288,7 @@ fn resolve_operands(
                 slots.into_iter().zip(pending.operands(&operands))
             {
                 let expected = graph
-                    .prepare_type(expected)
+                    .prepare_parsed_type(expected)
                     .map_err(|err| error(line, format!("{err:?}")))?;
                 let value = if graph.operand(slot).unwrap().index == 0
                     && let Some(&value) = inferred_targets.get(&id)
@@ -2418,7 +2418,7 @@ fn resolve_operands(
             resolve_constant(graph, global_names, ty, &spelling, line)?
         };
         let ty = graph
-            .prepare_type(ty)
+            .prepare_parsed_type(ty)
             .map_err(|err| error(line, format!("{err:?}")))?;
         if graph.value(value).unwrap().ty != ty {
             return Err(error(line, "metadata value has the wrong type"));
@@ -2494,7 +2494,7 @@ fn finish_module(
         let target = match target {
             ParsedUseListTarget::Value(ty, spelling) => {
                 let ty = graph
-                    .prepare_type(ty)
+                    .prepare_parsed_type(ty)
                     .map_err(|err| error(line, format!("{err:?}")))?;
                 let value = if let Some(name) = spelling.strip_prefix(b"%") {
                     let name = parsed_value_name(name, line, "use-list value", false)?;

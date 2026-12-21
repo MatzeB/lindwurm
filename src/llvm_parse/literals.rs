@@ -103,7 +103,7 @@ pub fn add_literal_constant(
 ) -> Result<ValueId, IrError> {
     let text = text.as_ref();
 
-    let ty = module.prepare_type(ty)?;
+    let ty = module.prepare_parsed_type(ty)?;
     module.validate_type_structure(module.ty(ty))?;
     let constant = parse_literal_constant(module.types(), module.ty(ty), text)
         .ok_or(IrError::InvalidConstant)?;
