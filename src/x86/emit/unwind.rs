@@ -194,66 +194,82 @@ fn offset_of(register: Option<Register>, frame: &Frame) -> Option<i64> {
     }
 }
 
-fn defined_offset(cx: &Context, operation: OperationId, frame: &Frame) -> Option<i64> {
-    let opcode = opcode_of(cx, operation)?;
-    if matches!(opcode, PUSH64r | PUSH64i32) {
-        return frame.rsp.map(|rsp| rsp - SLOT);
+#[derive(Clone, Copy)]
+struct FrameChange {
+    rsp: bool,
+    rbp: bool,
+    base: Option<Register>,
+    offset: Option<i64>,
+    pop: bool,
+}
+
+fn frame_change(cx: &Context, operation: OperationId) -> Option<FrameChange> {
+    let rsp = defines(cx, operation, R_RSP);
+    let rbp = defines(cx, operation, R_RBP);
+    // A mask alone kills locations but does not define a frame register.
+    if !rsp && !rbp {
+        return None;
     }
-    if opcode == POP64r {
-        return frame.rsp.map(|rsp| rsp + SLOT);
-    }
-    if opcode == STACK_PROBE_FIXED {
-        let size =
-            immediate_number(cx, operation, "size").expect("numeric stack probe size") as i64;
-        return frame.rsp.map(|rsp| rsp - size);
-    }
-    if opcode == ADD64ri32 || opcode == SUB64ri32 {
-        let source = offset_of(
-            assigned_register(
+    let opcode = opcode_of(cx, operation);
+    let (base, offset) = match opcode {
+        Some(PUSH64r | PUSH64i32) => (Some(R_RSP), Some(-SLOT)),
+        Some(POP64r) => (Some(R_RSP), Some(SLOT)),
+        Some(STACK_PROBE_FIXED) => (
+            Some(R_RSP),
+            Some(
+                -(immediate_number(cx, operation, "size").expect("numeric stack probe size")
+                    as i64),
+            ),
+        ),
+        Some(ADD64ri32 | SUB64ri32) => {
+            let source = assigned_register(
                 cx,
                 operand_value(cx, operation, register_operand(ADD64ri32, "src1")),
-            ),
-            frame,
-        )?;
-        let size = immediate_number(cx, operation, "src2").expect("frame code moves RSP by numbers")
-            as i64;
-        return Some(if opcode == ADD64ri32 {
-            source + size
-        } else {
-            source - size
-        });
-    }
-    if opcode == LEA64r {
-        return slot(cx, operation, "src", frame);
-    }
-    if opcode == MOV64rr {
-        return offset_of(
+            );
+            let offset = immediate_number(cx, operation, "src2").map(|n| {
+                if opcode == Some(SUB64ri32) {
+                    -(n as i64)
+                } else {
+                    n as i64
+                }
+            });
+            (source, offset)
+        }
+        Some(LEA64r) => {
+            address(cx, operation, "src").map_or((None, Some(0)), |(r, d)| (Some(r), Some(d)))
+        }
+        Some(MOV64rr) => (
             assigned_register(cx, operand_value(cx, operation, 0)),
-            frame,
-        );
-    }
-    None
+            Some(0),
+        ),
+        _ => (None, Some(0)),
+    };
+    Some(FrameChange {
+        rsp,
+        rbp,
+        base,
+        offset,
+        pop: opcode == Some(POP64r),
+    })
 }
 
-fn step_frame(cx: &Context, operation: OperationId, frame: &Frame) -> Frame {
-    let (mut rsp, mut rbp) = (frame.rsp, frame.rbp);
-    if defines(cx, operation, R_RSP) {
-        rsp = defined_offset(cx, operation, frame);
-    }
-    if defines(cx, operation, R_RBP) {
-        // A pop into RBP defines RSP too; only the RSP result moves by 8.
-        rbp = if opcode_of(cx, operation) == Some(POP64r) {
+fn step_frame(change: FrameChange, frame: Frame) -> Frame {
+    // When used as an ordinary register, RBP can be adjusted by a symbol.
+    let value = offset_of(change.base, &frame)
+        .map(|base| base + change.offset.expect("frame code moves RSP by numbers"));
+    Frame {
+        rsp: if change.rsp { value } else { frame.rsp },
+        rbp: if !change.rbp {
+            frame.rbp
+        } else if change.pop {
             None
         } else {
-            defined_offset(cx, operation, frame)
-        };
+            value
+        },
     }
-    Frame { rsp, rbp }
 }
 
-/// The offset from the CFA that the address `name` of `operation` names, if it is a constant
-/// distance from RSP or RBP and that one's is known.
-fn slot(cx: &Context, operation: OperationId, name: &str, frame: &Frame) -> Option<i64> {
+fn address(cx: &Context, operation: OperationId, name: &str) -> Option<(Register, i64)> {
     let address = memory_property(cx, operation, name).expect("an address property");
     let displacement = address.address.as_ref();
     if address.base < 0
@@ -263,11 +279,13 @@ fn slot(cx: &Context, operation: OperationId, name: &str, frame: &Frame) -> Opti
     {
         return None;
     }
-    let base = offset_of(
-        assigned_register(cx, operand_value(cx, operation, address.base as usize)),
-        frame,
-    )?;
-    Some(base + displacement.map_or(0, |d| d.offset))
+    let base = assigned_register(cx, operand_value(cx, operation, address.base as usize))?;
+    Some((base, displacement.map_or(0, |d| d.offset)))
+}
+
+fn slot(cx: &Context, operation: OperationId, name: &str, frame: &Frame) -> Option<i64> {
+    let (base, d) = address(cx, operation, name)?;
+    Some(offset_of(Some(base), frame)? + d)
 }
 
 /// A full 64-bit general purpose register, which can hold a caller's value.
@@ -292,28 +310,47 @@ fn whole(cx: &Context, value: ValueId) -> Option<Register> {
 /// relative to RSP at an unknown distance.
 type Ranges = Option<Vec<(i64, i64)>>;
 
-/// The register units `operation` writes, and the frame ranges it stores to. A store through any
-/// other pointer, or with an index, cannot reach a slot holding a caller's value.
-fn written(
-    cx: &Context,
+type Held = Rc<Vec<Rc<Locations>>>;
+type Write = (
+    OperationId,
+    crate::x86::registers::RegisterUnits,
+    Option<FrameChange>,
+);
+
+struct Step {
     operation: OperationId,
-    frame: &Frame,
-) -> (crate::x86::registers::RegisterUnits, Ranges) {
+    after: Frame,
+    units: crate::x86::registers::RegisterUnits,
+    ranges: Ranges,
+    copies: Vec<(Location, Location)>,
+    call: bool,
+}
+
+fn written(cx: &Context, operation: OperationId) -> Write {
     let mut units = clobbered_register_units(cx, operation);
     for &value in cx.operation(operation).results() {
         if let Some(register) = assigned_register(cx, value) {
             units.insert(&register.units());
         }
     }
+    let change = if units.intersects(&R_RSP.units()) || units.intersects(&R_RBP.units()) {
+        frame_change(cx, operation)
+    } else {
+        None
+    };
+    (operation, units, change)
+}
+
+fn stores(cx: &Context, operation: OperationId, frame: &Frame) -> Ranges {
     let Some(opcode) = opcode_of(cx, operation) else {
-        return (units, Some(Vec::new()));
+        return Some(Vec::new());
     };
     if matches!(opcode, PUSH64r | PUSH64i32) {
-        return (units, frame.rsp.map(|rsp| vec![(rsp - SLOT, rsp)]));
+        return frame.rsp.map(|rsp| vec![(rsp - SLOT, rsp)]);
     }
     let mut ranges = Vec::new();
     if !opcode.info().has_trait(traits::MAY_STORE) {
-        return (units, Some(ranges));
+        return Some(ranges);
     }
     for spec in opcode.info().operands() {
         let OperandSpec::Address { name, bits, .. } = spec else {
@@ -338,12 +375,10 @@ fn written(
             // a call's stack argument.
             continue;
         }
-        let Some(start) = slot(cx, operation, name, frame) else {
-            return (units, None);
-        };
+        let start = slot(cx, operation, name, frame)?;
         ranges.push((start, start + i64::from(*bits).div_euclid(8).max(1)));
     }
-    (units, Some(ranges))
+    Some(ranges)
 }
 
 fn kept(
@@ -371,13 +406,12 @@ fn kept(
     slot >= if call { rsp } else { rsp - RED_ZONE }
 }
 
-/// Where `operation` copies a caller's value held in `locations`.
-fn copied(
+fn copies(
     cx: &Context,
     operation: OperationId,
     frame: &Frame,
-    locations: &Locations,
-) -> Vec<Location> {
+    ranges: &Ranges,
+) -> Vec<(Location, Location)> {
     if opcode_of(cx, operation) == Some(XCHG64rr) {
         // Parallel-copy resolution can exchange two full registers. Both old contents move, even
         // though each operand is tied to its own overwritten physical register.
@@ -391,126 +425,120 @@ fn copied(
                 cx,
                 cx.operation(operation).results()[register_result(XCHG64rr, destination)],
             ));
-            if let (Some(source), Some(destination)) = (source, destination)
-                && locations.contains(&Location::Register(source))
-            {
-                copied.push(Location::Register(destination));
+            if let (Some(source), Some(destination)) = (source, destination) {
+                copied.push((Location::Register(source), Location::Register(destination)));
             }
         }
         return copied;
     }
-    copied_one(cx, operation, frame, locations)
+    copied_one(cx, operation, frame, ranges)
         .into_iter()
         .collect()
 }
 
-/// [`copied`] of an instruction copying one register or slot.
 fn copied_one(
     cx: &Context,
     operation: OperationId,
     frame: &Frame,
-    locations: &Locations,
-) -> Option<Location> {
+    ranges: &Ranges,
+) -> Option<(Location, Location)> {
     let opcode = opcode_of(cx, operation)?;
-    if opcode == MOV64rr {
-        let source = whole(cx, operand_value(cx, operation, 0))?;
-        let destination = gr64(assigned_register(cx, cx.operation(operation).results()[0]))?;
-        if locations.contains(&Location::Register(source)) {
-            return Some(Location::Register(destination));
+    let src = |n| whole(cx, operand_value(cx, operation, n)).map(Location::Register);
+    let dst = |n: usize| {
+        gr64(assigned_register(cx, cx.operation(operation).results()[n])).map(Location::Register)
+    };
+    Some(match opcode {
+        MOV64rr => (src(0)?, dst(0)?),
+        PUSH64r | MOV64mr => {
+            let name = if opcode == PUSH64r { "reg" } else { "src" };
+            (
+                src(register_operand(opcode, name))?,
+                Location::Slot(ranges.as_ref()?.first()?.0),
+            )
         }
-    } else if opcode == PUSH64r {
-        let source = whole(
-            cx,
-            operand_value(cx, operation, register_operand(PUSH64r, "reg")),
-        )?;
-        let rsp = frame.rsp?;
-        if locations.contains(&Location::Register(source)) {
-            return Some(Location::Slot(rsp - SLOT));
-        }
-    } else if opcode == POP64r {
-        let destination = gr64(assigned_register(
-            cx,
-            cx.operation(operation).results()[register_result(POP64r, "reg")],
-        ))?;
-        if locations.contains(&Location::Slot(frame.rsp?)) {
-            return Some(Location::Register(destination));
-        }
-    } else if opcode == MOV64mr {
-        let source = whole(
-            cx,
-            operand_value(cx, operation, register_operand(MOV64mr, "src")),
-        )?;
-        if locations.contains(&Location::Register(source)) {
-            return slot(cx, operation, "dst", frame).map(Location::Slot);
-        }
-    } else if opcode == MOV64rm {
-        let slot = slot(cx, operation, "src", frame)?;
-        let destination = gr64(assigned_register(
-            cx,
-            cx.operation(operation).results()[register_result(MOV64rm, "dst")],
-        ))?;
-        if locations.contains(&Location::Slot(slot)) {
-            return Some(Location::Register(destination));
-        }
-    }
-    None
+        POP64r => (
+            Location::Slot(frame.rsp?),
+            dst(register_result(opcode, "reg"))?,
+        ),
+        MOV64rm => (
+            Location::Slot(slot(cx, operation, "src", frame)?),
+            dst(register_result(opcode, "dst"))?,
+        ),
+        _ => return None,
+    })
 }
 
-/// The state after `operation`.
-fn step(cx: &Context, operation: OperationId, state: &State) -> State {
-    let frame = state.frame;
-    let after = step_frame(cx, operation, &frame);
-    let (units, ranges) = written(cx, operation, &frame);
+fn resolve(cx: &Context, frame: Frame, (operation, units, change): Write) -> Step {
+    let after = change.map_or(frame, |c| step_frame(c, frame));
+    let ranges = stores(cx, operation, &frame);
+    let copies = copies(cx, operation, &frame, &ranges);
     let call = opcode_of(cx, operation).is_some_and(|o| o.info().has_trait(traits::IS_CALL));
+    Step {
+        operation,
+        after,
+        units,
+        ranges,
+        copies,
+        call,
+    }
+}
+
+fn step(effect: &Step, before: &Held) -> Held {
     // Most instructions neither overwrite a location nor copy a value to a new one: then the
     // state keeps the sets, and the list too if none changes.
     let mut locations: Option<Vec<Rc<Locations>>> = None;
-    for (index, held) in state.locations.iter().enumerate() {
-        let copies = copied(cx, operation, &frame, held);
-        if held
+    for (index, held) in before.iter().enumerate() {
+        let copies = effect
+            .copies
             .iter()
-            .all(|&l| kept(l, &units, &ranges, after.rsp, call))
-            && copies.iter().all(|new| held.contains(new))
+            .filter_map(|(src, dst)| held.contains(src).then_some(*dst));
+        if held.iter().all(|&l| {
+            kept(
+                l,
+                &effect.units,
+                &effect.ranges,
+                effect.after.rsp,
+                effect.call,
+            )
+        }) && copies.clone().all(|new| held.contains(&new))
         {
             continue;
         }
         let mut kept_locations: Locations = held
             .iter()
             .copied()
-            .filter(|&l| kept(l, &units, &ranges, after.rsp, call))
+            .filter(|&l| {
+                kept(
+                    l,
+                    &effect.units,
+                    &effect.ranges,
+                    effect.after.rsp,
+                    effect.call,
+                )
+            })
             .collect();
         kept_locations.extend(copies);
         if kept_locations != **held {
-            locations.get_or_insert_with(|| state.locations.to_vec())[index] =
-                Rc::new(kept_locations);
+            locations.get_or_insert_with(|| before.to_vec())[index] = Rc::new(kept_locations);
         }
     }
-    let locations = match locations {
-        Some(locations) => Rc::new(locations),
-        None => Rc::clone(&state.locations),
-    };
-    State {
-        frame: after,
-        locations,
-    }
+    locations.map_or_else(|| Rc::clone(before), Rc::new)
 }
 
 /// A forward data flow's value at the top of each block reachable from the entry, starting
 /// optimistically from what the first path brings.
 fn solve<T: Clone + PartialEq>(
     cx: &Context,
-    entry_block: BlockId,
+    order: &[BlockId],
     entry: T,
     step: impl Fn(BlockId, &T) -> T,
     meet: impl Fn(&T, &T) -> T,
 ) -> HashMap<BlockId, T> {
-    let mut order = postorder([entry_block], |b| cx.successors_iter(b));
-    order.reverse();
-    let mut at_entry: HashMap<BlockId, T> = HashMap::from_iter([(entry_block, entry)]);
+    let mut at_entry: HashMap<BlockId, T> = HashMap::from_iter([(order[0], entry)]);
     let mut changed = true;
     while changed {
         changed = false;
-        for &block in &order {
+        for &block in order {
             let Some(value) = at_entry.get(&block) else {
                 continue;
             };
@@ -539,20 +567,16 @@ fn instructions(cx: &Context, block: BlockId) -> impl Iterator<Item = OperationI
 }
 
 /// Both states enter one block, whose frame is already known.
-fn meet_locations(a: &State, b: &State) -> State {
-    if Rc::ptr_eq(&a.locations, &b.locations) {
+fn meet_locations(a: &Held, b: &Held) -> Held {
+    if Rc::ptr_eq(a, b) {
         return a.clone();
     }
-    State {
-        frame: a.frame,
-        locations: Rc::new(
-            a.locations
-                .iter()
-                .zip(b.locations.iter())
-                .map(|(x, y)| common_locations(x, y))
-                .collect(),
-        ),
-    }
+    Rc::new(
+        a.iter()
+            .zip(b.iter())
+            .map(|(x, y)| common_locations(x, y))
+            .collect(),
+    )
 }
 
 fn common_locations(a: &Rc<Locations>, b: &Rc<Locations>) -> Rc<Locations> {
@@ -570,47 +594,81 @@ fn meet_frames(a: &Frame, b: &Frame) -> Frame {
     }
 }
 
-/// The state at the top of each block reachable from the entry. The frame comes first, to its
-/// fixed point: which stores reach which slots depends on it.
-fn states_at_entry(cx: &Context, entry: BlockId) -> HashMap<BlockId, State> {
-    let initial = entry_state();
+type Steps = HashMap<BlockId, Vec<Step>>;
+
+/// Solve the sparse frame changes first, then resolve each instruction for both walks.
+fn steps(cx: &Context, order: &[BlockId]) -> (HashMap<BlockId, Frame>, Steps) {
+    let mut writes = HashMap::default();
+    let mut changes = HashMap::default();
+    for &block in order {
+        let block_writes: Vec<_> = instructions(cx, block).map(|op| written(cx, op)).collect();
+        changes.insert(
+            block,
+            block_writes.iter().filter_map(|w| w.2).collect::<Vec<_>>(),
+        );
+        writes.insert(block, block_writes);
+    }
     let frames = solve(
         cx,
-        entry,
-        initial.frame,
-        |block, frame: &Frame| {
-            instructions(cx, block).fold(*frame, |frame, op| step_frame(cx, op, &frame))
+        order,
+        entry_state().frame,
+        |b, f| {
+            changes[&b]
+                .iter()
+                .fold(*f, |frame, &c| step_frame(c, frame))
         },
         meet_frames,
     );
-    let states = solve(
+    // A back edge may invalidate a provisional stack address. Resolve stores
+    // and transfers only once the incoming frames have converged.
+    let mut steps = HashMap::default();
+    for &block in order {
+        let mut frame = frames[&block];
+        let resolved = writes
+            .remove(&block)
+            .unwrap()
+            .into_iter()
+            .map(|write| {
+                let effect = resolve(cx, frame, write);
+                frame = effect.after;
+                effect
+            })
+            .collect();
+        steps.insert(block, resolved);
+    }
+    (frames, steps)
+}
+
+/// The state at the top of each block reachable from the entry. The frame comes first, to its
+/// fixed point: which stores reach which slots depends on it.
+fn states_at_entry(cx: &Context, entry: BlockId) -> (HashMap<BlockId, State>, Steps) {
+    let mut order = postorder([entry], |b| cx.successors_iter(b));
+    order.reverse();
+    let (frames, steps) = steps(cx, &order);
+    let locations = solve(
         cx,
-        entry,
-        initial,
-        |block, state: &State| {
-            let mut state = State {
-                frame: frames[&block],
-                locations: state.locations.clone(),
-            };
-            for operation in instructions(cx, block) {
-                state = step(cx, operation, &state);
-            }
-            state
+        &order,
+        entry_state().locations,
+        |b, held| {
+            steps[&b]
+                .iter()
+                .fold(held.clone(), |before, effect| step(effect, &before))
         },
         meet_locations,
     );
-    states
+    let states = locations
         .into_iter()
-        .map(|(block, state)| {
+        .map(|(b, locations)| {
             (
-                block,
+                b,
                 State {
-                    frame: frames[&block],
-                    locations: state.locations,
+                    frame: frames[&b],
+                    locations,
                 },
             )
         })
-        .collect()
+        .collect();
+    (states, steps)
 }
 
 /// What `cfi_rows` starts from at the top of a block (Python's `unwind_entry_states`): how far
@@ -630,7 +688,11 @@ pub fn unwind_state_after(
     let mut state = state.0.clone();
     for &operation in operations {
         if !cx.has_trait(operation, &Trait::Unscheduled) {
-            state = step(cx, operation, &state);
+            let effect = resolve(cx, state.frame, written(cx, operation));
+            state = State {
+                frame: effect.after,
+                locations: step(&effect, &state.locations),
+            };
         }
     }
     EntryState(state)
@@ -642,6 +704,7 @@ pub fn unwind_entry_states(cx: &Context, function: &MIFunction) -> HashMap<Block
         return HashMap::default();
     };
     states_at_entry(cx, entry)
+        .0
         .into_iter()
         .map(|(block, state)| (block, EntryState(state)))
         .collect()
@@ -670,6 +733,9 @@ fn choose(
     candidates: &Locations,
     current: Option<Location>,
 ) -> Option<Location> {
+    if candidates.len() <= 1 {
+        return candidates.iter().next().copied();
+    }
     candidates
         .iter()
         .copied()
@@ -785,7 +851,7 @@ pub fn cfi_rows(
     let Some(entry) = function.entry(cx) else {
         return Ok(rows);
     };
-    let at_entry = states_at_entry(cx, entry);
+    let (at_entry, steps) = states_at_entry(cx, entry);
     let frame_pointer = crate::x86::policy::X86Policy::of_function(function).is_ok_and(|policy| {
         policy.decide_frame_pointer(cx, function) == crate::x86::policy::FramePointerKind::All
     });
@@ -797,15 +863,18 @@ pub fn cfi_rows(
         };
         let mut state = state.clone();
         let mut previous: Option<OperationId> = None;
-        for operation in instructions(cx, block) {
-            let after = step(cx, operation, &state);
+        for effect in &steps[&block] {
+            let operation = effect.operation;
             let terminator = cx.has_trait(operation, &Trait::Terminator);
             if terminator && cx.has_trait(operation, &Trait::NoCode) {
                 // An `unreachable` without an instruction to describe.
                 break;
             }
-            let call =
-                opcode_of(cx, operation).is_some_and(|o| o.info().has_trait(traits::IS_CALL));
+            let after = State {
+                frame: effect.after,
+                locations: step(effect, &state.locations),
+            };
+            let call = effect.call;
             let new = row(
                 &state,
                 if terminator { None } else { Some(&after) },
