@@ -4369,19 +4369,18 @@ LoopSimplify's predecessor order (2026-10-21), merged passes verified once
    only when an error is reported (check first, describe on failure), and
    share the dominator tree between verifications of a function whose CFG
    did not change.
-2. **Register allocation, about 25% (constant).** `compute_flow()` is the
-   largest part (about 12% of all time): `_exit()` builds each successor's
-   live-in summaries with `_shift()`, `dataclasses.replace()` and
-   `_merge()`, a new frozen `Summary` per step, two or three per value and
-   edge. Fusing the shift with the edge adjustments and constructing
-   `Summary` directly instead of `replace()` keeps the algorithm. Register
-   pressure of loop blocks remains about 6% on loop-heavy units, most of it
-   `_match_count()`'s bipartite matching and `instruction_pressure()` per
-   instruction; their results depend only on the instruction's constraints,
-   clobbers and which operands cross, so they can be cached by that
-   signature. Also: when `carry_loop_invariants()` changes the function,
-   the pressure is measured again in full, though only the entering blocks
-   and headers changed.
+2. **Register allocation, about 25% (constant).** `compute_flow()` was the
+   largest part (about 12% of all time). Since 2026-12-21 its worklist
+   carries only the values that changed and its summaries hold positions, so
+   nothing is shifted per event (doc/regalloc.md, "Lookahead before
+   mutation"); most of what is left builds one `Summary` per event and
+   changed exit. Register pressure of loop blocks remains about 6% on
+   loop-heavy units, most of it `_match_count()`'s bipartite matching and
+   `instruction_pressure()` per instruction; their results depend only on
+   the instruction's constraints, clobbers and which operands cross, so they
+   can be cached by that signature. Also: when `carry_loop_invariants()`
+   changes the function, the pressure is measured again in full, though only
+   the entering blocks and headers changed.
 3. **Strength reduction, about 14%, most of it gobmk `readconnect.c`
    (algorithmic).** Recurrence description (`_merge`, `_warm_up`, `linear`)
    dominates `compute_connection_distances`; `_merge` drops provisional
@@ -4428,9 +4427,12 @@ compile time of a real input we have, so each waits for one that needs it.
   `_fold_unchanged_private_reload()` and `invalidate_operation()` walk the
   block for each inserted, folded or removed instruction. It takes block
   lists that know the position of an operation.
-- **Allocator summaries.** `_shift()` and `_merge()` of `regalloc/flow.py`
-  and the liveness sets touch every live value in every block: values times
-  blocks where many values live through a long function.
+- **Allocator summaries.** `compute_flow()` of `regalloc/flow.py` and the
+  liveness sets touch every live value in every block at least once: values
+  times blocks where many values live through a long function. In a block
+  without an event for the value the entry and exit summary are one object;
+  going further means passing over such blocks, with one summary for a chain
+  of them and the distance to its end.
 
 ## LLVM benchmarking-only coverage follow-up (2026-10-29)
 

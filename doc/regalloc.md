@@ -20,7 +20,8 @@ The allocator advances a cursor by original operation identity; inserted
 copies and reloads cannot change its position. Restored values query through
 the allocator's original-value map.
 
-A reverse walk computes per-value suffix summaries, including preferences
+A reverse walk over the events of one value (its reads, clobbers and
+definition in a block) computes its suffix summaries, including preferences
 inherited from tied results. A CFG worklist propagates summaries across edges,
 translating destination arguments to their incoming values. Both computations
 are iterative, including for long tied chains and cyclic control flow. Queries
@@ -33,6 +34,30 @@ predecessors on acyclic paths instead of depending on the block list's storage
 order. Changed entries still requeue predecessors until the same summary
 equations converge; the initial traversal changes neither the transfer
 functions nor allocation costs.
+
+Three choices keep this work proportional to what changes:
+
+- *Positions, not distances, inside a block.* Summaries count from the start
+  of their block, so passing an instruction does not change them, and a value
+  without an event in the block has one summary for its entry and its exit.
+  Distances move to another origin only on an edge, where the length of the
+  predecessor and the penalty of a loop exit are added, and in a query, which
+  subtracts the cursor's position. A tied operand takes its result's hints as
+  they are.
+- *The worklist carries values.* Every field of a summary only grows toward
+  its result: distances are minima, weights maxima, clobbers unions, and of
+  the hints for one register the heaviest, then nearest stays. A block hands
+  the entry summaries that changed to its predecessors, which add them to
+  their exit summaries without asking their other successors again, and only
+  the values whose exit summary changed by that are walked on the next visit.
+  The result is the least solution and the same for every visiting order.
+- *Ties extend a visit.* Where the changed value is a result that a tied
+  operand prefers, the values read there are walked too, and theirs in turn,
+  the last definition in the block first.
+
+What the edges themselves say, that a value is transferred there or read by
+an argument in a fixed register, enters the exit summaries once, before the
+worklist starts. Parallel edges between two blocks are handled as one.
 
 Summaries distinguish:
 

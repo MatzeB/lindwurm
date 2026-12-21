@@ -31,6 +31,7 @@ from mir.mioperation import (
 from mir.registers import Register, RegisterClass, RegisterUnits
 from regalloc.flow import FlowInfo, compute_flow
 from regalloc.liveness import compute_liveness
+from regalloc.nextuse import LOOP_EXIT_PENALTY
 from regalloc.regalloc import (
     AllocState,
     Transfer,
@@ -306,6 +307,48 @@ def test_long_tied_chain_is_iterative() -> None:
         cursor.move(operation)
         for result in operation.results:
             assert cursor.lookahead(result).desired_register is R3
+
+
+def test_changed_exit_reaches_the_values_tied_to_it() -> None:
+    fn, blocks = _function({"entry": ("loop",), "loop": ("loop", "exit"), "exit": ()})
+    loop = blocks["loop"]
+    wanted, tied = _argument(loop), _argument(loop)
+    blocks["entry"].outs[0].add_operand(_argument(blocks["entry"]))
+    blocks["entry"].outs[0].add_operand(_argument(blocks["entry"]))
+    _use(blocks["exit"], wanted, fixed=R2)
+    value = tied
+    for _ in range(2):
+        operation = _use(loop, value)
+        operand_constraints(operation)[0] = RegisterClassOperand(CLS, tied_to=0)
+        value = operation.add_result(RegisterClassResult(CLS, tied_to=0))
+    # Only the back edge says that the tied chain ends in R2, after the
+    # first visit of the loop.
+    loop.outs[0].add_operand(value)
+    loop.outs[0].add_operand(tied)
+    flow = _flow(fn)
+    ahead = flow.cursor(loop).lookahead(tied)
+    assert ahead.desired_register is R2
+    # Two rounds of two uses and the branch, then the read past the loop.
+    assert ahead.hints[0].distance == 2 * 3 * 4 + 4 * LOOP_EXIT_PENALTY + 1
+    assert ahead.distance == 0
+
+
+def test_parallel_edges_pass_their_own_values() -> None:
+    fn, blocks = _function({"entry": ("exit", "exit"), "exit": ()})
+    entry, exit_block = blocks["entry"], blocks["exit"]
+    first, second, through = _argument(entry), _argument(entry), _argument(entry)
+    target = _argument(exit_block)
+    entry.outs[0].add_operand(first)
+    entry.outs[1].add_operand(second)
+    _use(exit_block, through)
+    _call(exit_block, R0)
+    _use(exit_block, target, fixed=R1)
+    cursor = _flow(fn).cursor(entry)
+    ahead = cursor.lookahead(first)
+    assert ahead == cursor.lookahead(second)
+    assert ahead.desired_register is R1
+    assert ahead.transfer == 4
+    assert cursor.lookahead(through).distance == 1
 
 
 def test_closed_cycle_converges_and_liveness_reaches_its_predecessor() -> None:

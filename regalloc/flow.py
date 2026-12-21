@@ -5,10 +5,14 @@ Instruction reads precede writes and results; edge transfers follow the
 terminator's results. Block arguments are translated on each incoming edge.
 Transfer obligations and subsequent instruction uses have separate distances.
 
-The CFG worklist computes entry summaries. A reverse instruction walk also
-computes every local suffix, including tied-result preferences, without
-recursion. Cursors use the original operation identities and binary searches
-in immutable event lists; inserted copies do not change their positions.
+Summaries inside a block hold positions counted from its start, so the summary
+of a value without an event in the block is the same at its entry and its exit.
+Events are grouped by value: a reverse walk over the events of one value
+computes its suffixes, including tied-result preferences, without recursion.
+The CFG worklist carries the values whose exit summary changed, and only those
+and the values that inherit their preferences are walked again.
+Cursors use the original operation identities and binary searches in the
+suffixes; inserted copies do not change their positions.
 Dependency-only NO_CODE operations occupy zero distance.
 Pass the target's copy-register-class hook when fixed results can move: their
 clobber summaries must cover every legal representative, not just the definition.
@@ -23,14 +27,14 @@ from __future__ import annotations
 
 from bisect import bisect_left
 from collections import deque
-from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
 from enum import Enum, auto
 
 from analysis.block_frequency import BlockFrequencyInfo
 from graph.dfs import postorder
 from graph.loops import LoopInfo
-from ir.ir import Block, Operation, Value, predecessor_blocks, successor_blocks
+from ir.ir import Block, Operation, Value, successor_blocks
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction
 from mir.mioperation import (
@@ -48,10 +52,13 @@ from .liveness import LivenessInfo
 from .nextuse import LOOP_EXIT_PENALTY, NO_NEXT_USE
 
 # Four positions per instruction: fixed-input conflicts, reads, writes, defs.
+# `_NEVER` is no position: moving a summary to another origin leaves it alone.
 _NEVER = 4 * NO_NEXT_USE
 
 
-@dataclass(slots=True, frozen=True)
+# Hints and summaries are shared and never modified. They are not frozen, as
+# building them is most of the work here and a frozen class builds slower.
+@dataclass(slots=True)
 class Hint:
     register: Register
     distance: int
@@ -71,9 +78,12 @@ def _hints(*groups: tuple[Hint, ...]) -> tuple[Hint, ...]:
     return tuple(sorted(choices.values(), key=lambda hint: hint.register.name))
 
 
-@dataclass(slots=True, frozen=True)
+@dataclass(slots=True)
 class Summary:
-    # Distances are in quarter-instruction positions internally.
+    """What lies ahead of a value. `next_use`, `transfer` and the distances of
+    the hints are quarter instructions, counted from the query in what a
+    cursor returns and from the start of the block inside `_BlockFlow`."""
+
     next_use: int = _NEVER
     transfer: int = _NEVER
     use_weight: float = 0.0
@@ -100,38 +110,75 @@ class Summary:
 EMPTY = Summary()
 
 
-def _shift(summary: Summary, distance: int) -> Summary:
-    if distance == 0 or summary is EMPTY:
+def _moved(position: int, distance: int) -> int:
+    return position if position == _NEVER else min(position + distance, _NEVER)
+
+
+def _move_hints(hints: tuple[Hint, ...], distance: int) -> tuple[Hint, ...]:
+    if distance == 0 or not hints:
+        return hints
+    return tuple(
+        Hint(hint.register, _moved(hint.distance, distance), hint.weight)
+        for hint in hints
+    )
+
+
+def _seen_from(summary: Summary, position: int) -> Summary:
+    """The summary of a block with distances counted from `position`."""
+    if position == 0 or summary is EMPTY:
         return summary
     return Summary(
-        min(summary.next_use + distance, _NEVER),
-        min(summary.transfer + distance, _NEVER),
+        _moved(summary.next_use, -position),
+        _moved(summary.transfer, -position),
         summary.use_weight,
         summary.may_clobber,
         summary.affinity_clobbers,
         summary.local_before_use,
-        tuple(
-            Hint(h.register, min(h.distance + distance, _NEVER), h.weight)
-            for h in summary.hints
-        ),
+        _move_hints(summary.hints, -position),
     )
 
 
-def _merge(first: Summary, second: Summary) -> Summary:
-    nearest = min((first, second), key=lambda s: (s.next_use, -s.use_weight))
+def _merged(
+    old: Summary,
+    next_use: int,
+    transfer: int,
+    use_weight: float,
+    may_clobber: RegisterUnits,
+    affinity_clobbers: RegisterUnits,
+    hints: tuple[Hint, ...],
+) -> Summary:
+    """The summary `old` of an exit with what lies ahead on another path; `old`
+    itself if that adds nothing."""
+    # Losing the register costs a restore before the first use on every
+    # path, so the weight is that of the hottest of them, not that of the
+    # nearest: a loop invariant read on the next round as well as by a
+    # rare opcode right away is hot (SQLite's sqlite3VdbeExec). A sum
+    # would count a use twice where the paths join before it.
+    if use_weight < old.use_weight:
+        use_weight = old.use_weight
+    if next_use > old.next_use:
+        next_use = old.next_use
+    if transfer > old.transfer:
+        transfer = old.transfer
+    may_clobber |= old.may_clobber
+    affinity_clobbers |= old.affinity_clobbers
+    if not hints or hints == old.hints:
+        hints = old.hints
+    elif old.hints:
+        hints = _hints(old.hints, hints)
+    if (
+        next_use == old.next_use
+        and transfer == old.transfer
+        and use_weight == old.use_weight
+        and may_clobber == old.may_clobber
+        and affinity_clobbers == old.affinity_clobbers
+        and (hints is old.hints or hints == old.hints)
+    ):
+        return old
+    # A union across successors is not an unavoidable clobber, so
+    # `local_before_use` stays 0 at every exit.
     return Summary(
-        next_use=nearest.next_use,
-        transfer=min(first.transfer, second.transfer),
-        # Losing the register costs a restore before the first use on every
-        # path, so the weight is that of the hottest of them, not that of the
-        # nearest: a loop invariant read on the next round as well as by a
-        # rare opcode right away is hot (SQLite's sqlite3VdbeExec). A sum
-        # would count a use twice where the paths join before it.
-        use_weight=max(first.use_weight, second.use_weight),
-        may_clobber=first.may_clobber | second.may_clobber,
-        affinity_clobbers=first.affinity_clobbers | second.affinity_clobbers,
-        # A union across successors is not an unavoidable clobber.
-        hints=_hints(first.hints, second.hints),
+        next_use, transfer, use_weight, may_clobber, affinity_clobbers, 0, hints
     )
 
 
@@ -141,9 +188,8 @@ class _Kind(Enum):
     CLOBBER = auto()
 
 
-@dataclass(slots=True, frozen=True)
+@dataclass(slots=True)
 class _Event:
-    value: Value = field(repr=False)
     position: int
     kind: _Kind
     units: RegisterUnits = 0
@@ -169,17 +215,125 @@ def _units(
 @dataclass(slots=True)
 class _BlockFlow:
     block: Block = field(repr=False)
+    weight: float
     positions: dict[Operation, int] = field(repr=False)
-    events: list[_Event]
     end: int
+    # The events of each value, last position first.
+    events: dict[Value, list[_Event]] = field(repr=False)
+    # Results of the block, last definition first.
+    results: list[Value] = field(repr=False)
+    # For a result, the values that a tied operand makes inherit its hints.
+    inheritors: dict[Value, list[Value]] = field(repr=False)
     # Edges and constraints are captured before argument demotion renumbers them.
     outgoing: list[tuple[Block, tuple[tuple[Value, Value], ...]]] = field(repr=False)
-    live_in: tuple[Value, ...] = field(repr=False)
-    arguments: tuple[Value, ...] = field(repr=False)
+    live_in: dict[Value, None] = field(repr=False)
+    arguments: dict[Value, None] = field(repr=False)
+    incoming: list[_Incoming] = field(default_factory=list, repr=False)
     suffixes: dict[Value, tuple[list[int], list[Summary]]] = field(
         default_factory=dict, repr=False
     )
+    # The hints of each result with inheritors at its definition.
+    defined_hints: dict[Value, tuple[Hint, ...]] = field(
+        default_factory=dict, repr=False
+    )
     at_exit: dict[Value, Summary] = field(default_factory=dict, repr=False)
+
+    def walk(self, value: Value) -> Summary:
+        """Compute the suffixes of `value`, which has events; returns the
+        first of them."""
+        summary = self.at_exit.get(value, EMPTY)
+        next_use = summary.next_use
+        transfer = summary.transfer
+        use_weight = summary.use_weight
+        may_clobber = summary.may_clobber
+        affinity_clobbers = summary.affinity_clobbers
+        local_before_use = 0
+        hints = summary.hints
+        positions: list[int] = []
+        summaries: list[Summary] = []
+        for event in self.events[value]:
+            position = event.position
+            if event.kind is _Kind.CLOBBER:
+                units = event.units
+                may_clobber |= units
+                affinity_clobbers |= units
+                local_before_use |= units
+                if hints:
+                    hints = tuple(
+                        hint
+                        for hint in hints
+                        if not hint.register.register_units & units
+                    )
+            elif event.kind is _Kind.USE:
+                next_use = position
+                use_weight = self.weight
+                local_before_use = 0
+                if event.fixed is not None:
+                    hints = _hints(hints, (Hint(event.fixed, position, self.weight),))
+                if event.tied is not None:
+                    inherited = self.defined_hints[event.tied]
+                    if inherited:
+                        hints = _hints(hints, inherited)
+            elif value in self.inheritors:
+                self.defined_hints[value] = hints
+            summary = Summary(
+                next_use,
+                transfer,
+                use_weight,
+                may_clobber,
+                affinity_clobbers,
+                local_before_use,
+                hints,
+            )
+            # Merge repeated operands at one phase into one cursor answer.
+            if positions and positions[-1] == position:
+                summaries[-1] = summary
+            else:
+                positions.append(position)
+                summaries.append(summary)
+        positions.reverse()
+        summaries.reverse()
+        self.suffixes[value] = positions, summaries
+        return summary
+
+    def walk_order(self, changed: dict[Value, None]) -> Iterable[Value]:
+        """`changed` and what inherits hints from it, a result before its
+        inheritors."""
+        if not self.inheritors:
+            return changed
+        pending = [value for value in changed if value in self.inheritors]
+        if not pending:
+            return changed
+        affected = dict(changed)
+        while pending:
+            for value in self.inheritors[pending.pop()]:
+                if value not in affected:
+                    affected[value] = None
+                    if value in self.inheritors:
+                        pending.append(value)
+        return self.results_first(affected)
+
+    def results_first(self, values: Iterable[Value]) -> Iterable[Value]:
+        """`values` with the results of the block before the others, the last
+        definition first: an inheritor is defined before what it inherits
+        from, or not in the block."""
+        ordered = dict.fromkeys(values)
+        results = [value for value in self.results if value in ordered]
+        for value in results:
+            del ordered[value]
+        return (*results, *ordered)
+
+
+@dataclass(slots=True)
+class _Incoming:
+    """All edges from one predecessor."""
+
+    source: _BlockFlow = field(repr=False)
+    # From the end of the predecessor's block to its start, and the penalty
+    # of a loop exit.
+    distance: int
+    # What the edges pass to each argument.
+    transfers: dict[Value, list[Value]] = field(default_factory=dict, repr=False)
 
 
 @dataclass(slots=True)
@@ -187,7 +341,7 @@ class _LiveClobbers:
     """During the reverse walk, keep the last clobber of each unit before a use."""
 
     domains: dict[Value, RegisterUnits] = field(repr=False)
-    events: list[_Event] = field(repr=False)
+    events: dict[Value, list[_Event]] = field(repr=False)
     covered: dict[Value, RegisterUnits] = field(default_factory=dict, repr=False)
     groups: dict[tuple[RegisterUnits, RegisterUnits], set[Value]] = field(
         default_factory=dict, repr=False
@@ -234,13 +388,20 @@ class _LiveClobbers:
                 self.covered[value] = updated
                 # Keep the entire write mask: a fixed value may be copied
                 # elsewhere to survive this instruction.
-                self.events.append(_Event(value, position, _Kind.CLOBBER, units))
+                self.events.setdefault(value, []).append(
+                    _Event(position, _Kind.CLOBBER, units)
+                )
 
 
 def _events(
-    block: Block, liveness: LivenessInfo, possible_units: dict[Value, RegisterUnits]
+    block: Block,
+    liveness: LivenessInfo,
+    possible_units: dict[Value, RegisterUnits],
+    weight: float,
 ) -> _BlockFlow:
-    events: list[_Event] = []
+    events: dict[Value, list[_Event]] = {}
+    results: list[Value] = []
+    inheritors: dict[Value, list[Value]] = {}
     live = _LiveClobbers(possible_units, events)
 
     for value in liveness[block].live_out:
@@ -257,7 +418,8 @@ def _events(
             units = possible_units.get(result, 0)
             if units:
                 live.discard(result)
-                events.append(_Event(result, position + 3, _Kind.DEFINE))
+                results.append(result)
+                events.setdefault(result, []).append(_Event(position + 3, _Kind.DEFINE))
         live.clobber(position + 2, clobbered_register_units(operation))
         fixed_reads: list[tuple[Value, Register]] = []
         for operand, constraint in zip(
@@ -279,8 +441,9 @@ def _events(
                 and constraint.tied_to is not None
             ):
                 tied = operation.results[constraint.tied_to]
-            events.append(
-                _Event(value, position + 1, _Kind.USE, fixed=fixed, tied=tied)
+                inheritors.setdefault(tied, []).append(value)
+            events.setdefault(value, []).append(
+                _Event(position + 1, _Kind.USE, fixed=fixed, tied=tied)
             )
         for reader, register in fixed_reads:
             live.clobber(position, register.register_units, reader)
@@ -292,7 +455,9 @@ def _events(
                 live.clobber(position, constraint.register.register_units)
     # Stable order at equal positions; folds are commutative for repeated reads
     # and clobbers. No operand/constraint is read again after this snapshot.
-    events.sort(key=lambda event: event.position, reverse=True)
+    if end != 4 * len(positions):
+        for of_value in events.values():
+            of_value.sort(key=lambda event: event.position, reverse=True)
     outgoing: list[tuple[Block, tuple[tuple[Value, Value], ...]]] = [
         (
             edge.dest,
@@ -308,12 +473,19 @@ def _events(
     ]
     return _BlockFlow(
         block,
+        weight,
         positions,
-        events,
         end,
+        events,
+        results,
+        inheritors,
         outgoing,
-        tuple(value for value in liveness[block].live_in if possible_units.get(value)),
-        tuple(argument for argument in block.arguments if possible_units.get(argument)),
+        {value: None for value in liveness[block].live_in if possible_units.get(value)},
+        {
+            argument: None
+            for argument in block.arguments
+            if possible_units.get(argument)
+        },
     )
 
 
@@ -322,12 +494,6 @@ class FlowInfo:
     blocks: dict[Block, _BlockFlow] = field(repr=False)
     entries: dict[Block, dict[Value, Summary]] = field(repr=False)
     loops: LoopInfo[Block] = field(repr=False)
-    frequencies: BlockFrequencyInfo[Block] | None = field(default=None, repr=False)
-
-    def weight(self, block: Block) -> float:
-        return (
-            1.0 if self.frequencies is None else self.frequencies.bounded_weight(block)
-        )
 
     def _penalty(self, source: Block, target: Block) -> int:
         loop = self.loops.node2loop.get(source, self.loops.root)
@@ -337,98 +503,101 @@ class FlowInfo:
             other = other.parent
         return 0 if other is loop else 4 * LOOP_EXIT_PENALTY
 
-    def _exit(self, block: _BlockFlow) -> dict[Value, Summary]:
-        result: dict[Value, Summary] = {}
-        for target, transfers in block.outgoing:
-            penalty = self._penalty(block.block, target)
-            incoming = self.entries[target]
-            pairs = [(value, value, False) for value in self.blocks[target].live_in]
-            pairs.extend(
-                (source, destination, True) for source, destination in transfers
-            )
-            for source, destination, is_transfer in pairs:
-                summary = _shift(incoming.get(destination, EMPTY), penalty)
-                summary = replace(summary, local_before_use=0)
-                if is_transfer:
-                    # Reconciliation may change the register at a phi. A
-                    # clobber of the destination's later lifetime therefore
-                    # does not constrain the source's current register.
-                    summary = replace(summary, transfer=0, may_clobber=0)
-                constraint = destination.type
-                if is_transfer and isinstance(constraint, FixedRegisterResult):
-                    summary = replace(
-                        summary,
-                        next_use=0,
-                        use_weight=self.weight(block.block),
-                        hints=_hints(
-                            summary.hints,
-                            (Hint(constraint.register, 0, self.weight(block.block)),),
-                        ),
+    def connect(self) -> None:
+        """Link each block to its predecessors, and start each exit with what
+        the edge itself says about the values it passes."""
+        for source in self.blocks.values():
+            by_target: dict[Block, _Incoming] = {}
+            for target, transfers in source.outgoing:
+                incoming = by_target.get(target)
+                if incoming is None:
+                    incoming = by_target[target] = _Incoming(
+                        source, source.end + self._penalty(source.block, target)
                     )
-                result[source] = _merge(result.get(source, EMPTY), summary)
-        return result
+                    self.blocks[target].incoming.append(incoming)
+                for value, argument in transfers:
+                    values = incoming.transfers.setdefault(argument, [])
+                    if value not in values:
+                        values.append(value)
+                    old = source.at_exit.get(value, EMPTY)
+                    constraint = argument.type
+                    if isinstance(constraint, FixedRegisterResult):
+                        hint = Hint(constraint.register, source.end, source.weight)
+                        new = _merged(
+                            old, source.end, source.end, source.weight, 0, 0, (hint,)
+                        )
+                    else:
+                        new = _merged(old, _NEVER, source.end, 0.0, 0, 0, ())
+                    source.at_exit[value] = new
 
-    def _summarize(self, block: _BlockFlow) -> dict[Value, Summary]:
-        at_exit = self._exit(block)
-        current = {value: (summary, block.end) for value, summary in at_exit.items()}
-        definitions: dict[Value, Summary] = {}
-        suffixes: dict[Value, tuple[list[int], list[Summary]]] = {}
-        for event in block.events:
-            value, position = event.value, event.position
-            later, anchor = current.get(value, (EMPTY, block.end))
-            summary = _shift(later, anchor - position)
-            if event.kind is _Kind.CLOBBER:
-                summary = replace(
-                    summary,
-                    may_clobber=summary.may_clobber | event.units,
-                    affinity_clobbers=summary.affinity_clobbers | event.units,
-                    local_before_use=summary.local_before_use | event.units,
-                    hints=tuple(
-                        h
-                        for h in summary.hints
-                        if not h.register.register_units & event.units
-                    ),
-                )
-            elif event.kind is _Kind.USE:
-                hints = summary.hints
-                if event.fixed is not None:
-                    hints = _hints(
-                        hints, (Hint(event.fixed, 0, self.weight(block.block)),)
-                    )
-                if event.tied is not None:
-                    # Its DEFINE was visited earlier in this reverse walk.
-                    inherited = _shift(definitions[event.tied], 2)
-                    hints = _hints(hints, inherited.hints)
-                summary = replace(
-                    summary,
-                    next_use=0,
-                    use_weight=self.weight(block.block),
-                    local_before_use=0,
-                    hints=hints,
-                )
+    def _walk(
+        self, block: _BlockFlow, values: Iterable[Value]
+    ) -> list[tuple[Value, Summary]]:
+        """Walk `values` and return the entry summaries that changed. Without
+        an event in the block, the exit summary is that of the entry."""
+        entry = self.entries[block.block]
+        changed: list[tuple[Value, Summary]] = []
+        events, at_exit = block.events, block.at_exit
+        for value in values:
+            if value in events:
+                summary = block.walk(value)
             else:
-                assert isinstance(value.owner, Operation)
-                definitions[value] = summary
-            current[value] = summary, position
-            positions, summaries = suffixes.setdefault(value, ([], []))
-            # Merge repeated operands at one phase into one cursor answer.
-            if positions and positions[-1] == position:
-                summaries[-1] = summary
-            else:
-                positions.append(position)
-                summaries.append(summary)
-        for positions, summaries in suffixes.values():
-            positions.reverse()
-            summaries.reverse()
-        block.suffixes, block.at_exit = suffixes, at_exit
-        entry = {}
-        for value in (*block.live_in, *block.arguments):
-            summary, anchor = current.get(value, (EMPTY, block.end))
-            entry[value] = _shift(summary, anchor)
-        return entry
+                summary = at_exit.get(value, EMPTY)
+            if summary is EMPTY or (
+                value not in block.live_in and value not in block.arguments
+            ):
+                continue
+            if entry.get(value, EMPTY) != summary:
+                entry[value] = summary
+                changed.append((value, summary))
+        return changed
 
     def cursor(self, block: Block) -> FlowCursor:
         return FlowCursor(self.blocks[block])
+
+
+def _pass_back(
+    block: _BlockFlow, incoming: _Incoming, entries: list[tuple[Value, Summary]]
+) -> list[Value]:
+    """Add changed entry summaries of `block` to the exit of a predecessor;
+    returns the values whose exit summary changed there."""
+    distance = incoming.distance
+    at_exit = incoming.source.at_exit
+    changed: list[Value] = []
+    for value, summary in entries:
+        next_use = _moved(summary.next_use, distance)
+        use_weight = summary.use_weight
+        if value in block.live_in:
+            sources = (value,)
+            transfer = _moved(summary.transfer, distance)
+            may_clobber = summary.may_clobber
+        else:
+            sources = incoming.transfers.get(value)
+            if sources is None:
+                continue
+            # Reconciliation may change the register at a phi. A clobber of
+            # the destination's later lifetime therefore does not constrain
+            # the source's current register. `connect()` entered the transfer
+            # and the use by an argument in a fixed register.
+            transfer, may_clobber = _NEVER, 0
+            if isinstance(value.type, FixedRegisterResult):
+                next_use, use_weight = _NEVER, 0.0
+        hints = _move_hints(summary.hints, distance)
+        for source in sources:
+            old = at_exit.get(source, EMPTY)
+            new = _merged(
+                old,
+                next_use,
+                transfer,
+                use_weight,
+                may_clobber,
+                summary.affinity_clobbers,
+                hints,
+            )
+            if new is not old:
+                at_exit[source] = new
+                changed.append(source)
+    return changed
 
 
 @dataclass(slots=True)
@@ -448,10 +617,8 @@ class FlowCursor:
             positions, summaries = suffix
             index = bisect_left(positions, self.position)
             if index < len(positions):
-                return _shift(summaries[index], positions[index] - self.position)
-        return _shift(
-            self.block.at_exit.get(value, EMPTY), self.block.end - self.position
-        )
+                return _seen_from(summaries[index], self.position)
+        return _seen_from(self.block.at_exit.get(value, EMPTY), self.position)
 
 
 def compute_flow(
@@ -474,24 +641,53 @@ def compute_flow(
         )
     }
     flow = FlowInfo(
-        {block: _events(block, liveness, possible_units) for block in function.blocks},
+        {
+            block: _events(
+                block,
+                liveness,
+                possible_units,
+                1.0 if frequencies is None else frequencies.bounded_weight(block),
+            )
+            for block in function.blocks
+        },
         {block: {} for block in function.blocks},
         loops,
-        frequencies,
     )
+    flow.connect()
     # This is a backward analysis: visit successors before predecessors on
     # the first sweep, independently of the function's storage order. Include
     # disconnected blocks too, just as the original all-block worklist did.
+    # Every summary only grows, by minima, maxima and unions, so an exit takes
+    # in the changed summaries of a successor without asking the others, and
+    # the result does not depend on the order of the visits.
     worklist = deque(postorder(function.blocks, successor_blocks))
     pending = set(function.blocks)
+    # The values whose exit summary changed since the last visit of a block;
+    # a block without an entry has not been visited.
+    changed: dict[Block, dict[Value, None]] = {}
     while worklist:
         block = worklist.popleft()
         pending.remove(block)
-        entry = flow._summarize(flow.blocks[block])
-        if entry == flow.entries[block]:
+        block_flow = flow.blocks[block]
+        if block in changed:
+            values = block_flow.walk_order(changed[block])
+        else:
+            values = dict.fromkeys(
+                (*block_flow.events, *block_flow.live_in, *block_flow.arguments)
+            )
+            if block_flow.inheritors:
+                values = block_flow.results_first(values)
+        changed[block] = {}
+        entries = flow._walk(block_flow, values)
+        if not entries:
             continue
-        flow.entries[block] = entry
-        for predecessor in predecessor_blocks(block):
+        for incoming in block_flow.incoming:
+            sources = _pass_back(block_flow, incoming, entries)
+            predecessor = incoming.source.block
+            if not sources or predecessor not in changed:
+                # The first visit walks every value.
+                continue
+            changed[predecessor].update(dict.fromkeys(sources))
             if predecessor not in pending:
                 pending.add(predecessor)
                 worklist.append(predecessor)
