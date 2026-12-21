@@ -158,6 +158,44 @@ A rejected pair stays available as separate representatives, allowing later
 profitable merges within either cold region. Standalone `cse_function()` keeps
 its target-neutral behavior; this cost policy belongs to placement.
 
+### Declining a whole class
+
+After a switch, each arm may compare the same argument with the same
+immediate. Hoisting brings all comparisons together. Their flags have to
+stay with their individual branches, and merging any two would execute the
+comparison above both arms. Trying every pair takes quadratic time.
+
+Placement supplies an optional `decline_all` hook to the ordinary scan.
+It keeps one summary for a large class whose representatives share an
+early block. Each must have both a cached prediction and a cached live
+unspillable demand at that predicted block. All those blocks must have
+the same immediate dominator. Constants are excluded by the same test as
+in the merge policy. Building the summary makes no new predictions.
+
+For a new nonconstant in the same early block, the first pair would predict
+the new operation anyway. If its unspillable demand is in another child
+of that parent, its nearest common dominator with **every** old demand is
+the parent. The combined demand is unspillable, so sinking selects that
+parent directly. A pinned pair would select the early block instead.
+The largest separate cost is bounded by the maximum old frequency plus
+the new one. Use the same sum, factor and rounding tolerance as the
+pairwise test. Only if both the parent and the early block cost strictly
+more can the whole scan be skipped. Nonfinite frequencies disable the
+shortcut. Each skipped pair would have returned before spending any
+speculation budget, calling the target policy or changing the motion flag.
+
+On success the new representative extends the summary and joins the list
+in the usual order. Otherwise the original scan chooses the first accepted
+representative. A fallback for the tracked list discards its summary, and
+reoffers after motion always use the original loop. Invalidating a tracked
+prediction also discards the summary, even when a merge in another class
+changed a transitive user's demands. Each placement round starts afresh.
+To limit the cost of unsuccessful builds on growing lists, try building
+only at powers of two starting at 32. Once built, the summary uses sets
+only for membership and takes constant time per additional sibling.
+
+### Cost of the preview
+
 The cache uses linear space in operations. Between invalidations the preview
 visits each demanded operation and use once, plus dominator-path searches.
 Repeated successful merges can revisit operand chains, producing quadratic
@@ -165,8 +203,8 @@ traversal work in the worst case, plus the dominator searches. Searching many
 representatives after declined merges can also take quadratic work: TSVC's
 `init`, a sequence of hundreds of loops sharing constants, tries 450,000
 merges for 14,000 that succeed, each climbing the dominator path between the
-two blocks. Trying the most recent dominating representative first, or a
-cheapest-ancestor table over the dominator tree, would bound that. The
+two blocks. The sibling shortcut covers only the case above. Changing the
+order of representatives could change the first accepted merge. The
 preview is iterative and does not consume Python recursion depth.
 
 This is a greedy comparison of the candidate instruction's execution count,

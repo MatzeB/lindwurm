@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from io import StringIO
 from itertools import pairwise
+from random import Random
 
 import pytest
 
@@ -14,6 +16,7 @@ from analysis.block_frequency import (
 from graph.dominance import compute_dominator_tree
 from graph.loops import compute_loopinfo
 from ir.ir import Block, Operation, predecessor_blocks, successor_blocks
+from ir_transform.cse import cse_function
 from ir_transform.placement import (
     _SITE_TOLERANCE,
     _DominatorPathMinimum,
@@ -23,9 +26,13 @@ from ir_transform.placement import (
 )
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction, get_value_name
+from mir.mioperation import RegisterClassResult
 from mir.verify import MIVerifyContext, check_function
 from x86.cse import X86CSE
+from x86.gen.instructions import CMP8riProperties, I_CMP8ri, I_SETCCr, SETCCrProperties
+from x86.gen.registers import CLS_GR8
 from x86.isel.lowering import lower_to_x86
+from x86.operands import CCODE, add_reg_op, add_reg_res
 from x86.passes import x86_schedule, x86_split_critical_edges
 from x86.policy import x86_policy
 from x86.regalloc import UNSPILLABLE_REGISTERS, x86_allocate_registers
@@ -288,3 +295,93 @@ def test_dead_computation_chain_does_not_hold_a_candidate_at_entry() -> None:
         "first",
         "second",
     }
+
+
+@dataclass(slots=True)
+class _TracingCSE(_PlacementCSE):
+    accepted: list[tuple[Operation, Operation, Operation]] = field(default_factory=list)
+    attempts: int = 0
+    invalidated: bool = False
+
+    def merge(self, existing: Operation, new: Operation) -> Operation | None:
+        self.attempts += 1
+        tracked = self.siblings is not None
+        survivor = _PlacementCSE.merge(self, existing, new)
+        if survivor is not None:
+            self.accepted.append((existing, new, survivor))
+            if tracked and existing.name is I_SETCCr:
+                self.invalidated = self.siblings is None
+        return survivor
+
+
+def _sibling_trace(
+    arms: list[int], duplicate: int | None, filtered: bool
+) -> tuple[list[tuple[int, int, int]], int, bool]:
+    """Equal comparisons in the entry, demanded by pinned SETCC users
+    in the switch arms. Arm zero is a use in the entry itself."""
+    function = MIFunction(None)
+    blocks = [Block(parent=function) for _ in range(max(arms) + 1)]
+    function.blocks.extend(blocks)
+    entry = blocks[0]
+    for block in blocks[1:]:
+        entry.add_successor(block)
+    arg = entry.add_argument(RegisterClassResult(CLS_GR8))
+    # Independent roots are visited in reverse list order by block_rpo.
+    for arm in reversed(arms):
+        compare = Operation(I_CMP8ri, entry, CMP8riProperties(src2=10))
+        entry.operations.append(compare)
+        add_reg_op(compare, I_CMP8ri.OP_src1, arg)
+        flags = add_reg_res(compare, I_CMP8ri.RES_EFLAGS)
+        for _ in range(2 if arm == duplicate else 1):
+            use = Operation(I_SETCCr, blocks[arm], SETCCrProperties(cond=CCODE.EQUAL))
+            blocks[arm].operations.append(use)
+            add_reg_op(use, I_SETCCr.OP_EFLAGS, flags)
+            add_reg_res(use, I_SETCCr.RES_dst)
+    numbers = {op: i for i, op in enumerate(op for b in blocks for op in b.operations)}
+    tree = compute_dominator_tree(entry, predecessor_blocks, successor_blocks)
+    weights = dict.fromkeys(blocks, 1.0 / (len(blocks) - 1))
+    weights[entry] = 1.0
+    frequencies = BlockFrequencyInfo(BranchProbabilityInfo({}, {}), weights)
+    policy = _TracingCSE(
+        X86CSE(),
+        tree,
+        frequencies,
+        UNSPILLABLE_REGISTERS,
+        1.0,
+        _DominatorPathMinimum(tree, frequencies),
+        reconsider=lambda _: True,
+    )
+    cse_function(
+        function, policy, tree, policy.moved, policy.decline_all if filtered else None
+    )
+    trace = [(numbers[a], numbers[b], numbers[c]) for a, b, c in policy.accepted]
+    return trace, policy.attempts, policy.invalidated
+
+
+def test_sibling_demands_invalidation_and_order() -> None:
+    rng = Random(461)  # noqa: S311 -- reproducible demand orders
+    for _ in range(25):
+        arms = list(range(1, rng.randrange(36, 70)))
+        rng.shuffle(arms)
+        # Merging the two SETCC users invalidates the comparison that
+        # feeds them, even though it belongs to another class.
+        duplicate = rng.choice(arms)
+        expected, attempts, _ = _sibling_trace(arms, duplicate, False)
+        actual, filtered, invalidated = _sibling_trace(arms, duplicate, True)
+        assert invalidated and filtered < attempts
+        assert actual == expected
+        # Repeated demands must find their original representatives.
+        arms.extend(rng.choices(arms, k=8))
+        assert (
+            _sibling_trace(arms, None, True)[0] == _sibling_trace(arms, None, False)[0]
+        )
+
+
+def test_late_entry_demand_reoffers_the_moved_survivor() -> None:
+    arms = [*range(1, 41), 0]
+    expected, attempts, _ = _sibling_trace(arms, None, False)
+    actual, filtered, _ = _sibling_trace(arms, None, True)
+    assert filtered < attempts
+    assert actual == expected
+    # The 40 comparison merges expose 40 more merges with the entry SETCC.
+    assert len(actual) == 80

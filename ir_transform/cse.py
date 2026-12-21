@@ -102,11 +102,14 @@ def cse_function(
     policy: CSEPolicy | None = None,
     tree: DominatorTree[Block] | None = None,
     reconsider: Callable[[Operation], bool] | None = None,
+    decline_all: Callable[[list[Operation], Operation], bool] | None = None,
 ) -> None:
     """Merge the operations of `function` that `policy` finds equal; see the
     module documentation. `tree` is the dominator tree, if already at hand.
     `reconsider(survivor)` says whether a merge has changed its survivor
-    enough to offer it to the operations `policy` declined before."""
+    enough to offer it to the operations `policy` declined before.
+    `decline_all` may prove that the whole ordered scan would decline
+    without side effects. Reoffers always use the original scan."""
     if policy is None:
         policy = StructuralCSE()
     if tree is None:
@@ -123,6 +126,13 @@ def cse_function(
             if key is None:
                 continue
             candidates = table.setdefault(key, [])
+            if (
+                candidates
+                and decline_all is not None
+                and decline_all(candidates, operation)
+            ):
+                candidates.append(operation)
+                continue
             for index, existing in enumerate(candidates):
                 if existing.block is not block and not tree.dominates(
                     existing.block, block

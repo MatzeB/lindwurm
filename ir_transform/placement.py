@@ -502,6 +502,38 @@ def _speculates(
 
 
 @dataclass(slots=True)
+class _SiblingDemands:
+    """One class of unspillable demands in sibling blocks (doc/cse.md)."""
+
+    early: Block
+    parent: Block
+    representatives: set[Operation] = field(default_factory=set)
+    children: set[Block] = field(default_factory=set)
+    maximum: float = 0.0
+
+    def add(self, policy: _PlacementCSE, operation: Operation) -> bool:
+        late = policy.blocks.get(operation)
+        demand = policy.lates.get(operation)
+        if (
+            operation.block is not self.early
+            or late is None
+            or demand is None
+            or demand[0] is not late
+            or not demand[1]
+            or policy.tree.immediate_dominator(late) is not self.parent
+            or _is_constant(operation)
+        ):
+            return False
+        cost = policy.frequencies.frequency(late)
+        if not isfinite(cost):
+            return False
+        self.representatives.add(operation)
+        self.children.add(late)
+        self.maximum = max(self.maximum, cost)
+        return True
+
+
+@dataclass(slots=True)
 class _PlacementCSE:
     """Price merges using a lazy preview of single-definition sinking.
 
@@ -538,9 +570,55 @@ class _PlacementCSE:
     # Whether the last merge placed its survivor elsewhere than `existing`
     # was predicted to go (`moved()`).
     survivor_moved: bool = False
+    siblings: _SiblingDemands | None = field(default=None, repr=False)
 
     def key(self, operation: Operation) -> Hashable | None:
         return self.policy.key(operation)
+
+    def decline_all(self, candidates: list[Operation], new: Operation) -> bool:
+        """Prove a frequency rejection for the entire list before any
+        speculation search, target policy call or change to the survivor."""
+        count = len(candidates)
+        if count < 32:
+            return False
+        group = self.siblings
+        if group is None or candidates[0] not in group.representatives:
+            # Bound unsuccessful builds even when the list keeps growing.
+            if count & (count - 1):
+                return False
+            first = self.blocks.get(candidates[0])
+            if (
+                first is None
+                or (parent := self.tree.immediate_dominator(first)) is None
+            ):
+                return False
+            group = _SiblingDemands(new.block, parent)
+            for operation in candidates:
+                if not group.add(self, operation):
+                    return False
+        # On a fallback the ordinary scan may replace or remove members.
+        self.siblings = None
+        if (
+            count != len(group.representatives)
+            or new.block is not group.early
+            or _is_constant(new)
+        ):
+            return False
+        # The first ordinary pair would make this prediction too.
+        late = self._predict(new)
+        if late is None or late in group.children:
+            return False
+        maximum = group.maximum
+        if not group.add(self, new):
+            return False
+        frequency = self.frequencies.frequency
+        bound = sum((maximum, frequency(late))) * self.factor * (1.0 + 1e-9)
+        for block in (group.parent, group.early):
+            cost = frequency(block)
+            if not isfinite(cost) or not cost > bound:
+                return False
+        self.siblings = group
+        return True
 
     def moved(self, survivor: Operation) -> bool:
         """Whether the last merge placed its survivor elsewhere than its
@@ -602,6 +680,8 @@ class _PlacementCSE:
             operation = operations.pop()
             if operation not in self.blocks:
                 continue
+            if self.siblings is not None and operation in self.siblings.representatives:
+                self.siblings = None
             del self.blocks[operation]
             self.lates.pop(operation, None)
             # A cached movable definition has cached its users too, so reaching
@@ -1332,6 +1412,7 @@ def place_operations(
             placement_cse,
             tree,
             placement_cse.moved if reconsider is not None else None,
+            placement_cse.decline_all,
         )
         # Operations merged into one make the arguments they were passed
         # to equal, and an argument replaced by what it holds lets its
