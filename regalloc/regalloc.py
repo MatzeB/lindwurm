@@ -29,7 +29,7 @@ from analysis.register_pressure import (
 )
 from graph.dfs import postorder
 from graph.dominance import DominatorTree
-from graph.loops import Loop, LoopRegion, loop_regions
+from graph.loops import Loop, LoopRegion, loop_regions, outermost_loops
 from ir.ir import (
     INVALID_VALUE,
     Block,
@@ -610,11 +610,17 @@ class RegAllocContext:
     )
     # Names from REGALLOC_EXPERIMENTS that are enabled.
     experiments: frozenset[str] = frozenset()
-    # Unless no-call-exchange: the calls after which each value is read before
-    # the next call, with their position in their block, their weight and
-    # how often a reload for a read that needs the value in a register runs
-    # after them, and the original positions of the calls (_call_reloads()).
-    call_reloads: dict[Value, list[tuple[Block, int, float, float]]] = field(
+    # The outermost loop around each loop (graph.loops.outermost_loops()).
+    outermost_loops: dict[Loop[Block], Loop[Block]] = field(
+        default_factory=dict, repr=False
+    )
+    # Unless no-call-exchange: for each block with a call, in function order,
+    # the values read after one of its calls before the next call, with those
+    # calls from the last to the first: their position in the block, their
+    # weight and how often a reload for a read that needs the value in a
+    # register runs after them. Also the original positions of the calls
+    # (_call_reloads()).
+    call_reloads: dict[Block, dict[Value, list[tuple[int, float, float]]]] = field(
         default_factory=dict, repr=False
     )
     call_positions: dict[Operation, int] = field(default_factory=dict, repr=False)
@@ -1750,9 +1756,7 @@ def _has_room(ctx: RegAllocContext, value: Value, loop: Loop[Block]) -> bool:
     peak = ctx.loop_pressure.get(loop)
     if peak is None:
         return False
-    outermost = loop
-    while outermost.parent is not None and outermost.parent.depth > 0:
-        outermost = outermost.parent
+    outermost = ctx.outermost_loops[loop]
     header = loop.members[0]
     assert isinstance(header, Block)
     passing = [
@@ -2114,9 +2118,7 @@ def _save_block(state: RegAllocState, victim: Value) -> Block:
     loop = ctx.flow.loops.node2loop[block]
     if loop.depth == 0:
         return block
-    while loop.parent is not None and loop.parent.depth > 0:
-        loop = loop.parent
-    header = loop.members[0]
+    header = ctx.outermost_loops[loop].members[0]
     assert isinstance(header, Block)
     above = ctx.dominators.immediate_dominator(header)
     return header if above is None else above
@@ -2135,15 +2137,23 @@ def _later_call_reloads(
     (_reads_before_call())."""
     ctx = state.ctx
     position = ctx.call_positions[before]
-    reachable = 0 if local else ctx.reachable[state.block]
+    origin = _origin(ctx, value)
     total = 0.0
-    for block, index, weight, in_register in ctx.call_reloads.get(
-        _origin(ctx, value), ()
-    ):
-        if (block is state.block and index >= position) or (
-            reachable and reachable >> ctx.block_indices[block] & 1
-        ):
-            total += in_register if local else weight
+    if local:
+        records = ctx.call_reloads.get(state.block, {}).get(origin, ())
+        for index, _, in_register in records:
+            if index < position:
+                break
+            total += in_register
+        return total
+    reachable = ctx.reachable[state.block]
+    for block, values in ctx.call_reloads.items():
+        follows = reachable >> ctx.block_indices[block] & 1
+        if not follows and block is not state.block:
+            continue
+        for index, weight, _ in values.get(origin, ()):
+            if follows or index >= position:
+                total += weight
     return total
 
 
@@ -2210,7 +2220,10 @@ def _call_reloads(
         if not changed:
             break
     for block in blocks:
-        _reads_before_call(ctx, block, entries, ctx.call_reloads)
+        records: dict[Value, list[tuple[int, float, float]]] = {}
+        _reads_before_call(ctx, block, entries, records)
+        if records:
+            ctx.call_reloads[block] = records
     calls_ahead = {operation.block for operation in ctx.call_positions}
     pending = list(calls_ahead)
     while pending:
@@ -2272,7 +2285,7 @@ def _reads_before_call(
     ctx: RegAllocContext,
     block: Block,
     entries: dict[Block, tuple[set[Value], dict[Value, float]]],
-    record: dict[Value, list[tuple[Block, int, float, float]]] | None,
+    record: dict[Value, list[tuple[int, float, float]]] | None,
 ) -> tuple[set[Value], dict[Value, float]]:
     """The values read in `block`, or in a block after it, before any call,
     from the block's start, and for those with a read that needs the value
@@ -2302,7 +2315,7 @@ def _reads_before_call(
                 ctx.call_positions[operation] = index
                 for value in reads:
                     record.setdefault(value, []).append(
-                        (block, index, weight, in_register.get(value, 0.0))
+                        (index, weight, in_register.get(value, 0.0))
                     )
             reads = set()
             in_register = {}
@@ -7934,6 +7947,7 @@ def allocate_registers(
     ctx.flow = compute_flow(
         function, ctx.liveness, loop_info, ctx.frequencies, ctx.copy_register_class
     )
+    ctx.outermost_loops = outermost_loops(loop_info.root)
     ctx.value_order = _value_order(function)
     _prepare_loop_costs(ctx, pressure)
     if "keep-addresses" in ctx.experiments:

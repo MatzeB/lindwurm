@@ -4,7 +4,7 @@ from collections.abc import Mapping
 
 import pytest
 
-from graph.loops import Loop, compute_loopinfo, verify_loop_tree
+from graph.loops import Loop, compute_loopinfo, outermost_loops, verify_loop_tree
 
 
 def _predecessors[NodeT](
@@ -114,6 +114,30 @@ def test_deep_graph() -> None:
     assert loop.parent is info.root
     assert loop.depth == 1
     assert all(info.node2loop[node] is loop for node in range(1, 1501))
+
+
+def test_outermost_loops() -> None:
+    # A nest of three loops with two loops inside its middle one, and a loop
+    # next to the nest.
+    graph = {
+        0: (1,),
+        1: (2,),
+        2: (3,),
+        3: (3, 4),
+        4: (4, 5),
+        5: (2, 6),
+        6: (1, 7),
+        7: (7, 8),
+        8: (),
+    }
+    info = compute_loopinfo(0, _predecessors(graph).__getitem__, graph.__getitem__)
+    loops = info.node2loop
+    assert [loops[node].depth for node in range(9)] == [0, 1, 2, 3, 3, 2, 1, 1, 0]
+    outermost = outermost_loops(info.root)
+    assert outermost.keys() == set(loops.values())
+    assert outermost[info.root] is info.root
+    assert all(outermost[loops[node]] is loops[1] for node in range(1, 7))
+    assert outermost[loops[7]] is loops[7]
 
 
 def test_nested_irreducible_components_follow_dfs_order() -> None:

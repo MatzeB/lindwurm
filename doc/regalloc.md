@@ -1017,25 +1017,29 @@ register (target hook `folds_reload`), so a read on a path that seldom
 follows the call counts little. Calls of later blocks do not count: not
 every path through the call runs them. `_call_reloads()` finds those calls
 and reads once per function with a backward pass over the reads before a
-call, edge operands included, and records the dominator tree for the
-pricing, and the blocks that a call follows, by one walk back from the
-blocks with calls, for the joins below. The experiments that count later
-blocks' calls also get, for each block, the set of blocks reachable from
-it: quadratic in time and memory, so only for them. The exchange costs the
-copy at this block's weight, and the entry value's save and restore at the
-weight of the block the save lands in, its store only if the value has no
-valid slot yet.
+call, edge operands included, and records them by block and, within the
+block, by value, from the last call to the first: a query reads the records
+of one value in its own block, and none of the value's other calls, however
+many there are. It also records the dominator tree for the pricing, and the
+blocks that a call follows, by one walk back from the blocks with calls, for
+the joins below. The experiments that count later blocks' calls also get, for
+each block, the set of blocks reachable from it: quadratic in time and memory,
+so only for them. The exchange costs the copy at this block's weight, and the
+entry value's save and restore at the weight of the block the save lands in,
+its store only if the value has no valid slot yet.
 `_save_block()` takes that block as the nearest common dominator of this
 block and the entry value's other spill points, and above the outermost loop
 around it, since stores go above their points and shrink-wrapping keeps the
-frame setup out of loops. A tie goes to the exchange. Of the registers that
-pay, the first in the class's order goes, the order in which free registers
-are taken: on x86 that leaves RBP and R13, which need a displacement byte as
-address bases, for last. `call-exchange-bytes` prices a store or reload as
-five bytes, a copy as three and a push or pop as one and a half instead of
-one instruction each. Both experiments, and `call-exchange`, count the
-reloads after every later call reachable from this one, whatever reads the
-value, as the first version of the exchange did.
+frame setup out of loops. That loop comes from a table over the loop tree
+(`outermost_loops()`), filled from the root down once per function, as every
+query would otherwise climb the whole nest. A tie goes to the exchange. Of the
+registers that pay, the first in the class's order goes, the order in which
+free registers are taken: on x86 that leaves RBP and R13, which need a
+displacement byte as address bases, for last. `call-exchange-bytes` prices a
+store or reload as five bytes, a copy as three and a push or pop as one and a
+half instead of one instruction each. Both experiments, and `call-exchange`,
+count the reloads after every later call reachable from this one, whatever
+reads the value, as the first version of the exchange did.
 
 **Joins.** After an exchange on one path, a join would otherwise restore the
 entry value from whichever predecessor brings it in its register, and the

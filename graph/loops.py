@@ -111,6 +111,21 @@ def loop_regions[NodeT](
     return regions
 
 
+def outermost_loops[NodeT](root: Loop[NodeT]) -> dict[Loop[NodeT], Loop[NodeT]]:
+    """The outermost loop around each loop of the tree: the ancestor right
+    below the root, which is the loop itself if it is not nested. The root
+    maps to itself. Filled from the root down, in one pass over the tree."""
+    result = {root: root}
+    worklist = [root]
+    while worklist:
+        loop = worklist.pop()
+        for member in loop.members:
+            if isinstance(member, Loop):
+                result[member] = member if loop is root else result[loop]
+                worklist.append(member)
+    return result
+
+
 def loops_with_boundary_edges[NodeT](
     regions: dict[Loop[NodeT], LoopRegion[NodeT]],
     adjacent: Callable[[NodeT], Iterable[NodeT]],
