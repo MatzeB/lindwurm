@@ -12,9 +12,9 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With the default debug verification levels, all 100 files of each of seeds 7194, 7195
-and 7196 match exactly (298 distinct files from the local corpus of 14,476), as do all 50
-files of seed 7197 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
+With the default debug verification levels, all 100 files of each of seeds 7198, 7199
+and 7200 match exactly (300 distinct files from the local corpus of 14,476), as do all 50
+files of seed 7201 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
 old and new allocator lookahead agreed at every block entry, exit and suffix position
 on seeds 7186–7188, 7189 static and seven Haswell inputs tuned for znver4 after
 converting block positions to distances from the query. At `ca884c9d9`, seeds 7174–7176 and 7177 static also
@@ -25,7 +25,7 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `969c64db5` in all 43,428 comparisons.
+Assembly, diagnostics and exit status match `f8d608a4b` in all 43,428 comparisons.
 
 On the 4096-field reader with Haswell tuned for znver4 and static relocation, six
 interleaved dist runs per version gave median peak RSS of 1,051 MiB at `5a94a563b`,
@@ -241,6 +241,8 @@ build. The LSR peak stayed at 13.690 MB and allocations fell from 3,334,648 to
 379,104 KiB over four pairs. The evidence points to less time for decay before
 the peak. Allocator settings are unchanged. The reader had identical requested
 peaks (844.367 MB) and allocation counts (157,957,022) on both paths.
+With the sibling-demand filter (`52e97c860`), reader RSS rose 1.21% while
+requested peaks stayed at 424.431 MB in placement and 844.367 MB overall.
 
 The ranks below refer to the nine-input pass comparison after the pressure scheduler
 change (`doc/pass_costs.md` describes the mapping). The counts refer to that build.
@@ -255,9 +257,10 @@ change (`doc/pass_costs.md` describes the mapping). The counts refer to that bui
   134,234,112 loop parent links in 65,548 queries. `later_call_reloads` inspected
   335,646,769 tuples for 32,801 matches. Cache outermost loops and index local
   reloads while keeping accumulation order.
-- [ ] **4. Placement pairs (Python first).** The reader made 8,394,768 merge
-  attempts and 16,789,534 prediction calls for 348,792 key queries. Preserve the
-  first accepted representative and reoffers after motion.
+- [x] **4. Placement pairs.** Of the reader's 8,394,768 pair attempts the
+  sibling-demand filter skipped 8,386,064. The ordered trace of 62,050 accepted
+  merges, including survivors and reoffers, matched on all nine inputs and
+  350 corpus runs. Reader dist instructions fell 9.24% and cycles 6.97%.
 - [ ] **5. Pointer provenance.** On ceval, 12,296 `check_inalloca_users` walks
   in strength reduction checked 6,951,378 instructions (about 161 ms). Prove
   absence of consumers before lowering scalar GEPs, accounting for attribute
