@@ -56,6 +56,28 @@ An empty cell means the compiler exposes no separate matching timer.
   Emission includes module data. Debug records and probe processing also
   run inside other passes, especially the assembly writers.
 
+## Comparing the work inside the timers
+
+In the nine-input comparison at `7cc8d1192` (Haswell tuned for znver4,
+static relocation), the sums of five-run median wall times were 1,196 ms
+for parsing against 435 ms in llc, and 779 ms for assembly and module data
+against 248 ms. The timers cover different work.
+
+* Both parsers start after obtaining the input buffer. Lindwurm checks the
+  whole module inside the parser. Its verifier accounted for about 296 ms
+  by cycle sampling. LLVM reports its pipeline verifiers separately and
+  calls `verifyModule` outside the timers. Removing the sampled verifier
+  from Lindwurm's parsing row leaves about 900 ms against 435 ms.
+* Lindwurm computes unwind rows during emission (about 262 ms). LLVM
+  prepares CFI instructions in earlier passes. LLVM's printer timer also
+  excludes module finalization. Removing unwind row construction and the
+  3 ms module data timer leaves about 513 ms against 248 ms. Lindwurm
+  writes the completed buffer outside its timer. LLVM streams assembly
+  during printing.
+
+These narrower comparisons both give about 2.07 times llc. They describe
+the timer boundaries only. Keep the full costs in the additive breakdown.
+
 ## Pass names
 
 | Group | llc | Lindwurm |

@@ -12,9 +12,9 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With the default debug verification levels, all 100 files of each of seeds 7206, 7207
-and 7208 match exactly (298 distinct files from the local corpus of 14,476), as do all 50
-files of seed 7209 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
+With the default debug verification levels, all 100 files of each of seeds 7210, 7211
+and 7212 match exactly (298 distinct files from the local corpus of 14,476), as do all 50
+files of seed 7213 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
 old and new allocator lookahead agreed at every block entry, exit and suffix position
 on seeds 7186–7188, 7189 static and seven Haswell inputs tuned for znver4 after
 converting block positions to distances from the query. At `ca884c9d9`, seeds 7174–7176 and 7177 static also
@@ -25,7 +25,7 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `0e47ff12e` in all 43,428 comparisons.
+Assembly, diagnostics and exit status match `7cc8d1192` in all 43,428 comparisons.
 
 On the 4096-field reader with Haswell tuned for znver4 and static relocation, six
 interleaved dist runs per version gave median peak RSS of 1,051 MiB at `5a94a563b`,
@@ -296,6 +296,45 @@ change (`doc/pass_costs.md` describes the mapping). The counts refer to that bui
   preserving reverse trial order, exact ties and budgets. Dist user instructions
   fell 8.18% across the seven inputs and 5.00% across the 15 small inputs with
   Haswell tuned for znver4 and static relocation (sums of paired-run medians).
+
+### Parsing and assembly
+
+Five alternating dist pairs per input, Haswell tuned for znver4, static
+relocation. Sums of nine file medians against `7cc8d1192` gave parsing
+1181.5 to 1118.3 ms and emission 786.0 to 572.1 ms.
+Total user instructions changed by -1.903% and cycles by -1.225%.
+
+- [x] **3 and 7. Templates and operands.** `9546fdd94` reuses buffers for
+  ordered substitutions and integers, and borrows register spellings.
+- [x] **4. Scanner.** `a9a6a7b27` scans ASCII runs and records the word
+  boundary while recognizing labels. Tokens, positions and errors matched
+  on 1,580 inputs and 52,140 mutations and truncations.
+- [x] **8. High-byte registers.** `cbf04add7` keeps up to four registers inline.
+- [x] **2. Branch targets.** `9829b1708` reads the outgoing edges on demand.
+  With all four changes the bytes emitted per operation matched the baseline
+  for 2,025,363 operations in each of the AT&T and Intel syntax runs.
+
+Keep the first diagnostic and its location unchanged. The counts below are
+for the nine inputs at `7cc8d1192`. See [the timer comparison](doc/pass_costs.md)
+for the work included in parsing and assembly output.
+
+- [ ] **1. Attribute group users.** For 201 definitions the parser visited
+  22,365,215 instruction slots to check 18,959 calls. Index users in global,
+  function and call slot order. Preserve repeated references within a user
+  and fall back to the scan when an edit could invalidate the index.
+- [ ] **6. Instruction forms.** Reuse the checked `InstructionForm` during
+  operand validation when the opcode, result, arity, named types and signature
+  are unchanged (4,112,045 form queries). Keep each operand check in place.
+- [ ] **9. Primitive types.** Use `prepare_checked_type` for primitive handles
+  the parser already validated (4,729,032 type structure checks overall).
+  Keep nominal and foreign handle checks.
+- [ ] **10. Swift error values.** Skip the extra verifier walk only when a
+  conservative marker rules out `swifterror` across all edits and group uses,
+  as for `inalloca`. The nine inputs have 816,416 instructions and 1,645,385
+  operands.
+- [ ] **5. Unwind rows.** Evaluate dense block indices and flat effect storage
+  separately. Compare all unwind rows before adopting a layout. Row construction
+  accounted for about 262 ms, including 177 ms for entry states.
 
 ### Larger gaps without a small fix
 
