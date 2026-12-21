@@ -248,6 +248,29 @@ The analysis needs the final instruction order, after block layout and
 everything else that moves or inserts instructions, and it reads the
 layout as the order of addresses.
 
+### Instruction effects
+
+Both forward analyses use the same reverse postorder of reachable blocks.
+For each instruction, `_written()` collects the register units of all its
+results (including implicit definitions) and its clobber mask. Only writes
+overlapping RSP or RBP need inspection for a frame change. An actual
+definition gives a base and a constant adjustment, or an unknown value.
+A mask alone kills register locations without defining a new stack depth.
+The frame solver replays just the frame changes in each block, in order.
+
+Once the incoming frames have converged, `_steps()` walks each block from
+its final frame. It records each instruction's outgoing frame, written
+units, CFA-relative store ranges, full-width transfers and call flag. A
+back edge can disprove an apparent frame base on the first visit, so no
+slot is resolved on that visit. The location solver and the layout walk
+reuse these records. Both sides of an exchange read the incoming locations.
+Only the layout walk chooses rows, in address order.
+
+The records live for one analysis of the function. Block merging also
+asks for entry states, but can change the code before emission. Its
+queries about a prefix of a block resolve the instructions from the
+state supplied with that query.
+
 ### Rows
 
 A directive after instruction I describes the frame from the next

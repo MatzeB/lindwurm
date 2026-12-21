@@ -21,6 +21,10 @@ and pops move, what
 writes and call clobbers destroy, a slot left below RSP lost too, and where
 paths meet, what all of them agree on.
 
+Only frame changes participate in the first fixed point. With the frame
+known, each instruction becomes a step with concrete slots and transfers
+that the second fixed point and the layout walk can both use.
+
 Each row names one location per register, a slot in preference, then the
 register itself, then another register, keeping the location it named
 before while that stays valid. The row at an instruction has to hold after
@@ -68,7 +72,12 @@ from .gen.instructions import (
     I_XCHG64rr,
 )
 from .gen.registers import CLS_GR64, R_RBP, R_RSP
-from .operands import AddressOperand, AddressProperties, ImmediateSource2Properties
+from .operands import (
+    AddressOperand,
+    AddressProperties,
+    ImmediateSource2Properties,
+    immediate_number,
+)
 from .policy import function_policy
 from .stack_probe import I_STACK_PROBE_FIXED, StackProbeProperties
 from .traits import MAY_STORE
@@ -178,47 +187,69 @@ def _offset_of(register: Register | None, frame: _Frame) -> int | None:
     return None
 
 
-def _defined_offset(operation: Operation, frame: _Frame) -> int | None:
-    """How far the RSP or RBP `operation` defines is from the CFA."""
+@dataclass(slots=True)
+class _FrameChange:
+    """The frame registers defined and their new value as base + offset.
+    A pop restoring RBP adjusts only RSP and loses RBP's known offset."""
+
+    rsp: bool
+    rbp: bool
+    base: Register | None
+    offset: int | None
+    pop: bool = False
+
+
+def _frame_change(operation: Operation) -> _FrameChange | None:
+    rsp = _defines(operation, R_RSP)
+    rbp = _defines(operation, R_RBP)
+    if not rsp and not rbp:
+        # A mask-only clobber kills saved locations without defining a
+        # new stack or frame pointer in MIR.
+        return None
     name = operation.name
     if name in (I_PUSH64r, I_PUSH64i32):
-        return None if frame.rsp is None else frame.rsp - _SLOT
+        return _FrameChange(rsp, rbp, R_RSP, -_SLOT)
     if name is I_POP64r:
-        return None if frame.rsp is None else frame.rsp + _SLOT
+        return _FrameChange(rsp, rbp, R_RSP, _SLOT, pop=True)
     if name is I_STACK_PROBE_FIXED:
-        size = operation.props(StackProbeProperties).size
-        return None if frame.rsp is None else frame.rsp - size
-    if name in (I_ADD64ri32, I_SUB64ri32):
-        source = _offset_of(
-            assigned_register(operand_value(operation, I_ADD64ri32.OP_src1)), frame
+        return _FrameChange(
+            rsp, rbp, R_RSP, -operation.props(StackProbeProperties).size
         )
-        if source is None:
-            return None
-        size = cast(ImmediateSource2Properties, operation.properties).src2
-        assert isinstance(size, int)  # Frame code moves RSP by numbers.
-        return source + size if name is I_ADD64ri32 else source - size
+    if name in (I_ADD64ri32, I_SUB64ri32):
+        source = assigned_register(operand_value(operation, I_ADD64ri32.OP_src1))
+        size = immediate_number(
+            cast(ImmediateSource2Properties, operation.properties).src2
+        )
+        if size is not None and name is I_SUB64ri32:
+            size = -size
+        return _FrameChange(rsp, rbp, source, size)
     if name is I_LEA64r:
-        return _slot(operation, "src", frame)
+        base, offset = _address(operation, "src")
+        return _FrameChange(rsp, rbp, base, offset)
     if name is I_MOV64rr:
-        return _offset_of(assigned_register(operation.operands[0].value), frame)
-    return None
+        return _FrameChange(rsp, rbp, assigned_register(operation.operands[0].value), 0)
+    return _FrameChange(rsp, rbp, None, 0)
 
 
-def _step_frame(operation: Operation, frame: _Frame) -> _Frame:
-    rsp, rbp = frame.rsp, frame.rbp
-    if _defines(operation, R_RSP):
-        rsp = _defined_offset(operation, frame)
-    if _defines(operation, R_RBP):
-        # A pop into RBP defines RSP too; only the RSP result moves by 8.
-        rbp = None if operation.name is I_POP64r else _defined_offset(operation, frame)
+def _step_frame(change: _FrameChange, frame: _Frame) -> _Frame:
+    base = _offset_of(change.base, frame)
+    value = None
+    if base is not None:
+        # Only a known frame base makes this a frame adjustment. Ordinary
+        # arithmetic using RBP as a general register can have a symbol.
+        assert change.offset is not None
+        value = base + change.offset
+    rsp = value if change.rsp else frame.rsp
+    rbp = frame.rbp
+    if change.rbp:
+        rbp = None if change.pop else value
     if rsp == frame.rsp and rbp == frame.rbp:
         return frame
     return _Frame(rsp, rbp)
 
 
-def _slot(operation: Operation, name: str, frame: _Frame) -> int | None:
-    """The offset from the CFA that the address `name` of `operation` names,
-    if it is a constant distance from RSP or RBP and that one's is known."""
+def _address(operation: Operation, name: str) -> tuple[Register | None, int]:
+    """A base and constant displacement, or no known base."""
     address = getattr(operation.properties, name)
     assert isinstance(address, AddressProperties)
     displacement = address.address
@@ -230,11 +261,16 @@ def _slot(operation: Operation, name: str, frame: _Frame) -> int | None:
             displacement is not None and displacement.symbol_or_stackaddress is not None
         )
     ):
-        return None
-    base = _offset_of(assigned_register(operation.operands[address.base].value), frame)
-    if base is None:
-        return None
-    return base + (0 if displacement is None else displacement.offset)
+        return None, 0
+    base = assigned_register(operation.operands[address.base].value)
+    return base, 0 if displacement is None else displacement.offset
+
+
+def _slot(operation: Operation, name: str, frame: _Frame) -> int | None:
+    """The offset from the CFA of a direct frame access, where known."""
+    register, offset = _address(operation, name)
+    base = _offset_of(register, frame)
+    return None if base is None else base + offset
 
 
 def _register(value_register: Register | None) -> Register | None:
@@ -251,15 +287,25 @@ def _whole(value: Value) -> Register | None:
     return _register(assigned_register(value))
 
 
-def _written(
-    operation: Operation, frame: _Frame
-) -> tuple[int, list[tuple[int, int]] | None]:
-    """The register units `operation` writes, and the frame byte ranges it
-    stores to, as offsets from the CFA: None where it stores relative to RSP
-    at an unknown distance. A store through any other pointer, or
-    with an index, cannot reach a slot holding a caller's value: those
-    slots never escape, and only direct accesses share their offsets
-    (x86/stack_ssa.py)."""
+_FRAME_UNITS = R_RSP.register_units | R_RBP.register_units
+type Ranges = tuple[tuple[int, int], ...] | None
+type Copies = tuple[tuple[Location, Location], ...]
+
+
+@dataclass(slots=True)
+class _Step:
+    """One instruction resolved against its final incoming frame."""
+
+    operation: Operation
+    after: _Frame
+    units: int
+    ranges: Ranges
+    copies: Copies
+    call: bool
+
+
+def _written(operation: Operation) -> tuple[Operation, int, _FrameChange | None]:
+    """All written units, including implicit results and clobber masks."""
     units = 0
     for value in operation.results:
         register = assigned_register(value)
@@ -267,14 +313,20 @@ def _written(
             units |= register.register_units
     if operation.has_trait(MI_CLOBBERS):
         units |= clobbered_register_units(operation)
+    return operation, units, _frame_change(operation) if units & _FRAME_UNITS else None
+
+
+def _stores(operation: Operation, frame: _Frame) -> Ranges:
+    """Written byte ranges relative to the CFA, None for a possible
+    frame write at an unknown offset."""
     name = operation.name
     if name in (I_PUSH64r, I_PUSH64i32):
         if frame.rsp is None:
-            return units, None
-        return units, [(frame.rsp - _SLOT, frame.rsp)]
-    ranges: list[tuple[int, int]] = []
+            return None
+        return ((frame.rsp - _SLOT, frame.rsp),)
     if not operation.has_trait(MAY_STORE) or not isinstance(name, MIOperationName):
-        return units, ranges
+        return ()
+    ranges: list[tuple[int, int]] = []
     for spec in name.operands_results:
         if not isinstance(spec, AddressOperand) or spec.name is None:
             continue
@@ -300,48 +352,42 @@ def _written(
             continue
         start = _slot(operation, spec.name, frame)
         if start is None:
-            return units, None
+            return None
         ranges.append((start, start + max(spec.size // 8, 1)))
-    return units, ranges
+    return tuple(ranges)
 
 
-def _kept(
-    location: Location,
-    units: int,
-    ranges: list[tuple[int, int]] | None,
-    rsp: int | None,
-    call: bool,
-) -> bool:
+def _kept(location: Location, step: _Step) -> bool:
     if isinstance(location, Register):
-        return not location.register_units & units
-    if ranges is None:
+        return not location.register_units & step.units
+    if step.ranges is None:
         return False
-    if any(start < location + _SLOT and location < end for start, end in ranges):
-        return False
+    for start, end in step.ranges:
+        if start < location + _SLOT and location < end:
+            return False
+    rsp = step.after.rsp
     # Where RSP's distance is unknown, a dynamic alloca has moved it below
     # the frame. Below RSP, a call's return address and the callee's frame
     # overwrite a slot; a signal handler's frame does only beyond the red
     # zone, as the System V ABI promises, so a pop leaves its slot valid.
     if rsp is None:
         return True
-    return location >= (rsp if call else rsp - _RED_ZONE)
+    return location >= (rsp if step.call else rsp - _RED_ZONE)
 
 
-def _copied(
-    operation: Operation, frame: _Frame, locations: frozenset[Location]
-) -> tuple[Location, ...]:
-    """Where `operation` copies a caller's value held in `locations`."""
+def _copies(operation: Operation, frame: _Frame, ranges: Ranges) -> Copies:
+    """Full-width transfers, all reading the old locations."""
     name = operation.name
+    source: Location | None
+    destination: Location | None
     if name is I_MOV64rr:
         source = _whole(operation.operands[0].value)
         destination = _register(assigned_register(operation.results[0]))
-        if source in locations and destination is not None:
-            return (destination,)
     elif name is I_XCHG64rr:
         # Parallel-copy resolution can exchange two full registers. Both
         # old contents move, even though each operand is tied to its own
         # overwritten physical register.
-        copied: list[Location] = []
+        copied: list[tuple[Location, Location]] = []
         for source_spec, destination_spec in (
             (I_XCHG64rr.OP_src1, I_XCHG64rr.RES_dst2),
             (I_XCHG64rr.OP_src2, I_XCHG64rr.RES_dst1),
@@ -350,65 +396,72 @@ def _copied(
             destination = _register(
                 assigned_register(result(operation, destination_spec))
             )
-            if source in locations and destination is not None:
-                copied.append(destination)
+            if source is not None and destination is not None:
+                copied.append((source, destination))
         return tuple(copied)
-    elif name is I_PUSH64r:
-        if _whole(operand_value(operation, I_PUSH64r.OP_reg)) in locations and (
-            frame.rsp is not None
-        ):
-            return (frame.rsp - _SLOT,)
+    elif name is I_PUSH64r or name is I_MOV64mr:
+        if not ranges:
+            return ()
+        source = _whole(
+            operand_value(
+                operation, I_PUSH64r.OP_reg if name is I_PUSH64r else I_MOV64mr.OP_src
+            )
+        )
+        # Both write exactly one full slot.
+        destination = ranges[0][0]
     elif name is I_POP64r:
+        source = frame.rsp
         destination = _register(assigned_register(result(operation, I_POP64r.RES_reg)))
-        if frame.rsp in locations and destination is not None:
-            return (destination,)
-    elif name is I_MOV64mr:
-        if _whole(operand_value(operation, I_MOV64mr.OP_src)) in locations:
-            slot = _slot(operation, "dst", frame)
-            if slot is not None:
-                return (slot,)
     elif name is I_MOV64rm:
-        slot = _slot(operation, "src", frame)
+        source = _slot(operation, "src", frame)
         destination = _register(assigned_register(result(operation, I_MOV64rm.RES_dst)))
-        if slot is not None and slot in locations and destination is not None:
-            return (destination,)
-    return ()
+    else:
+        return ()
+    return () if source is None or destination is None else ((source, destination),)
 
 
-def _step(operation: Operation, state: _State) -> _State:
-    """The state after `operation`."""
-    frame = state.frame
-    after = _step_frame(operation, frame)
-    units, ranges = _written(operation, frame)
-    call = operation.has_trait(IS_CALL)
+def _resolve(
+    frame: _Frame, operation: Operation, units: int, change: _FrameChange | None
+) -> _Step:
+    after = frame if change is None else _step_frame(change, frame)
+    ranges = _stores(operation, frame)
+    return _Step(
+        operation,
+        after,
+        units,
+        ranges,
+        _copies(operation, frame, ranges),
+        operation.has_trait(IS_CALL),
+    )
+
+
+def _step(step: _Step, before: Locations) -> Locations:
+    """Apply the resolved transfers to one incoming set of locations."""
     locations: list[frozenset[Location]] | None = None
-    for index, held in enumerate(state.locations):
+    for index, held in enumerate(before):
         kept = held
         for location in held:
-            if not _kept(location, units, ranges, after.rsp, call):
+            if not _kept(location, step):
                 kept = kept.difference((location,))
-        for location in _copied(operation, frame, held):
-            if location not in kept:
+        for source, location in step.copies:
+            if source in held and location not in kept:
                 kept = kept.union((location,))
         if kept is not held and kept != held:
             if locations is None:
-                locations = list(state.locations)
+                locations = list(before)
             locations[index] = kept
-    if locations is not None:
-        return _State(after, tuple(locations))
-    return state if after is frame else _State(after, state.locations)
+    return before if locations is None else tuple(locations)
 
 
 def _solve[T](
-    function: MIFunction,
+    order: list[Block],
     entry: T,
     step: Callable[[Block, T], T],
     meet: Callable[[T, T], T],
 ) -> dict[Block, T]:
     """A forward data flow's value at the top of each block reachable from
     the entry, starting optimistically from what the first path brings."""
-    order = list(reversed(postorder((function.entry(),), successor_blocks)))
-    at_entry: dict[Block, T] = {function.entry(): entry}
+    at_entry: dict[Block, T] = {order[0]: entry}
     changed = True
     while changed:
         changed = False
@@ -426,9 +479,11 @@ def _solve[T](
     return at_entry
 
 
-def _frame_through(block: Block, frame: _Frame) -> _Frame:
-    for operation in _instructions(block):
-        frame = _step_frame(operation, frame)
+def _frame_through(
+    changes: dict[Block, list[_FrameChange]], block: Block, frame: _Frame
+) -> _Frame:
+    for change in changes[block]:
+        frame = _step_frame(change, frame)
     return frame
 
 
@@ -437,23 +492,17 @@ def _meet_frames(a: _Frame, b: _Frame) -> _Frame:
 
 
 def _locations_through(
-    frames: dict[Block, _Frame], block: Block, state: _State
-) -> _State:
-    """Through `block`, from its frame as `frames` has it."""
-    state = _State(frames[block], state.locations)
-    for operation in _instructions(block):
-        state = _step(operation, state)
-    return state
+    steps: dict[Block, list[_Step]], block: Block, locations: Locations
+) -> Locations:
+    for step in steps[block]:
+        locations = _step(step, locations)
+    return locations
 
 
-def _meet_locations(a: _State, b: _State) -> _State:
-    """Both states enter one block, whose frame is already known."""
-    if a.locations is b.locations:
+def _meet_locations(a: Locations, b: Locations) -> Locations:
+    if a is b:
         return a
-    return _State(
-        a.frame,
-        tuple(starmap(_common_locations, zip(a.locations, b.locations, strict=True))),
-    )
+    return tuple(starmap(_common_locations, zip(a, b, strict=True)))
 
 
 def _common_locations(
@@ -462,18 +511,38 @@ def _common_locations(
     return a if a is b else a & b
 
 
-def _states_at_entry(function: MIFunction) -> dict[Block, _State]:
-    """The state at the top of each block reachable from the entry. The
-    frame comes first, to its fixed point: which stores reach which slots
-    depends on it, and a location removed by a frame a later path disproves
-    would not come back."""
-    frames = _solve(function, _ENTRY.frame, _frame_through, _meet_frames)
-    states = _solve(
-        function, _ENTRY, partial(_locations_through, frames), _meet_locations
+def _steps(order: list[Block]) -> tuple[dict[Block, _Frame], dict[Block, list[_Step]]]:
+    """Resolve slots only after every incoming frame has converged. A
+    location removed for a frame a later path disproves would not come back."""
+    writes = {block: [_written(op) for op in _instructions(block)] for block in order}
+    changes = {
+        block: [change for _, _, change in block_writes if change is not None]
+        for block, block_writes in writes.items()
+    }
+    frames = _solve(order, _ENTRY.frame, partial(_frame_through, changes), _meet_frames)
+    steps: dict[Block, list[_Step]] = {}
+    for block in order:
+        frame = frames[block]
+        resolved: list[_Step] = []
+        for operation, units, change in writes.pop(block):
+            step = _resolve(frame, operation, units, change)
+            resolved.append(step)
+            frame = step.after
+        steps[block] = resolved
+    return frames, steps
+
+
+def _states_at_entry(
+    function: MIFunction,
+) -> tuple[dict[Block, _State], dict[Block, list[_Step]]]:
+    order = list(reversed(postorder((function.entry(),), successor_blocks)))
+    frames, steps = _steps(order)
+    locations = _solve(
+        order, _ENTRY.locations, partial(_locations_through, steps), _meet_locations
     )
     return {
-        block: _State(frames[block], state.locations) for block, state in states.items()
-    }
+        block: _State(frames[block], held) for block, held in locations.items()
+    }, steps
 
 
 def unwind_entry_states(function: MIFunction) -> dict[Block, object]:
@@ -482,7 +551,8 @@ def unwind_entry_states(function: MIFunction) -> dict[Block, object]:
     where the callers' values of the callee-saved registers are. Blocks
     with equal states and equal instructions have the same rows, so one can
     stand for the other (scheduler/block_merging.py)."""
-    return dict(_states_at_entry(function))
+    states, _ = _states_at_entry(function)
+    return dict(states)
 
 
 def unwind_state_after(state: object, operations: Iterable[Operation]) -> object:
@@ -491,7 +561,8 @@ def unwind_state_after(state: object, operations: Iterable[Operation]) -> object
     assert isinstance(state, _State)
     for operation in operations:
         if not operation.has_trait(UNSCHEDULED):
-            state = _step(operation, state)
+            step = _resolve(state.frame, *_written(operation))
+            state = _State(step.after, _step(step, state.locations))
     return state
 
 
@@ -516,11 +587,18 @@ def _choose(
     """The location to name for `register`'s caller's value."""
     if not candidates:
         return None
+    if len(candidates) == 1:
+        return next(iter(candidates))
     return min(candidates, key=partial(_rank, register=register, current=current))
 
 
 def _row(
-    state: _State, after: _State | None, call: bool, current: _Row, function: MIFunction
+    state: _State,
+    after: _State | None,
+    call: bool,
+    current: _Row,
+    function: MIFunction,
+    kept: frozenset[Register],
 ) -> _Row:
     frame = state.frame
     if frame.rbp is not None and function_policy(function).has_frame_pointer:
@@ -534,7 +612,6 @@ def _row(
             f"@{function.name}: the CFA is neither RSP- nor RBP-relative here"
         )
     saved: list[Location | None] = []
-    kept = saved_registers(function)
     for index, register_saved in enumerate(PUSH_ORDER):
         if register_saved not in kept:
             # The caller does not expect it back (preserve_none): the rows
@@ -587,25 +664,28 @@ def cfi_rows(function: MIFunction, layout: list[Block]) -> CFIRows:
     before it."""
     assert function.has_property(BLOCKS_LAYOUTED)
     rows = CFIRows()
-    at_entry = _states_at_entry(function)
+    at_entry, steps = _states_at_entry(function)
+    kept = saved_registers(function)
     emitted = _INITIAL_ROW
     for block in layout:
         state = at_entry.get(block)
         if state is None:
             continue
         previous: Operation | None = None
-        for operation in _instructions(block):
-            after = _step(operation, state)
+        for step in steps[block]:
+            operation = step.operation
             terminator = operation.has_trait(TERMINATOR)
             if terminator and operation.has_trait(NO_CODE):
                 # An `unreachable` without an instruction to describe.
                 break
+            after = _State(step.after, _step(step, state.locations))
             row = _row(
                 state,
                 None if terminator else after,
-                operation.has_trait(IS_CALL),
+                step.call,
                 emitted,
                 function,
+                kept,
             )
             if row != emitted:
                 directives = _directives(emitted, row)
