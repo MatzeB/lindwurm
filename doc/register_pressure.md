@@ -10,7 +10,8 @@ uv run python cg_test.py --register-pressure test/inputs/euclid.ll
 The after-scheduling hook runs before stop requests, including
 `--stop-after=x86.passes.x86_schedule` and a stop before allocation. Assembly
 or MIR stays on stdout; the pressure report goes to stderr, followed per
-function by a line on what the pressure scheduler did: blocks searched,
+function by a line on what the pressure scheduler did: blocks searched
+(those with a single legal order are not),
 reordered and too large, searches that ran into a dead end or out of budget,
 retries, and candidate evaluations (`PressureScheduleStatistics`). Without the option,
 normal compilation does not compute pressure. `CGContext.register_pressures`

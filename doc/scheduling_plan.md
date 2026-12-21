@@ -78,7 +78,9 @@ preferences for phi and copy affinities remain a possible improvement.
 
 Compute function-wide SSA liveness once on the valid input order. Reordering
 inside blocks preserves the block definitions, external uses and CFG, so these
-boundary facts stay valid throughout search.
+boundary facts stay valid throughout search, and for the clustering of
+requested pairs before and after it: rebasing a read (`RebaseRead`) swaps two
+values of the same block and changes no boundary either.
 
 Initialize each block from `live_out`, which includes outgoing edge values and
 values demanded by successors. Values merely passing through a block, which
@@ -246,7 +248,18 @@ area-only, capacity-threshold and latency-aware variants on identical input DAGs
 
 ## Search and effort limits
 
-A ready node has no unscheduled successors. For each candidate, compute legality,
+A block in which every operation reads a result of the one in front of it, or
+is the terminator, has one legal order and is not searched; no dependency
+graph is built for it. Nor is one built to cluster the requested pairs of a
+block that has them adjacent already.
+
+A ready node has no unscheduled successors. The graph has its edges in both
+directions, as a bitset of successors and one of predecessors per node. The
+ready set, also a bitset, starts with the nodes without successors; placing a
+node takes it out and adds those of its predecessors that have no other
+unscheduled successor. Only the states kept in the beam get their new ready
+set, the candidates that drop out never do. Ready nodes are tried from the
+last of the input order to the first. For each candidate, compute legality,
 the next live frontier, and cumulative objective. Start with the incumbent as a
 complete valid answer. Perform a width-one greedy run, then a beam run when the
 block is small enough. Compare their complete answers against the incumbent.
@@ -293,11 +306,12 @@ current scalar scores tie: future maxima can erase a current peak advantage.
 Beam-width and ready-list truncation are heuristic pruning and make no
 optimality claim.
 
-Ready-list scanning and tuple history copying are presently quadratic in block
-size in the worst case even with fixed beam width. Bitsets and cached footprints
-reduce constants; the size/work caps bound pathological effort. A production
-replacement should add incremental ready sets and value-to-user updates after
-profiling shows where time goes. Reports from `schedule_pressure()` include
+The work of a step is a pass over the ready nodes and the predecessors of the
+placed one; histories are shared lists (`_Order`). Bitsets and cached footprints
+reduce constants; the size/work caps bound pathological effort. Loop-carried
+values are found from the uses of the block's results, not from its edges: the
+header of a large dispatch loop has thousands of edges and few such values.
+Reports from `schedule_pressure()` include
 changed/considered blocks, candidate evaluations and fallback counts (dead
 ends, exhausted budgets, oversized blocks); `cg_test.py --register-pressure`
 prints them per function.

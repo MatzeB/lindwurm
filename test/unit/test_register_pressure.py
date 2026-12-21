@@ -276,8 +276,9 @@ def test_codegen_report_at_schedule_stop_and_numeric_snapshot() -> None:
         StringIO("""
         declare double @callee()
         define double @f(double %x) {
+          %w = fmul double %x, %x
           %y = call double @callee()
-          %z = fadd double %x, %y
+          %z = fadd double %w, %y
           ret double %z
         }
     """)

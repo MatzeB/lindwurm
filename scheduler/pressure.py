@@ -18,7 +18,14 @@ from itertools import starmap
 from typing import TYPE_CHECKING, TextIO, cast
 
 from analysis.register_pressure import PressureBank, instruction_pressure
-from ir.ir import TERMINATOR, Block, BlockEdge, Operation, Value
+from ir.ir import (
+    TERMINATOR,
+    Block,
+    BlockEdge,
+    BlockEdgeOperand,
+    Operation,
+    Value,
+)
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import (
@@ -31,7 +38,7 @@ from mir.mioperation import (
 )
 from mir.registers import Register
 from mir.traits import NO_CODE, UNSCHEDULED
-from regalloc.liveness import compute_liveness
+from regalloc.liveness import LivenessInfo, compute_liveness
 from scheduler.adjacency import (
     RebaseRead,
     ShouldScheduleAdjacent,
@@ -187,7 +194,10 @@ class _BlockProblem:
     unspillable_values: dict[int, int]
     uses: list[int]
     definitions: list[int]
+    # The dependencies in both directions: what must follow each operation,
+    # and what must precede it.
     successors: list[int]
+    predecessors: list[int]
     clobbers: list[int]
     # Per operation: each tied input's bit and the bits of the inputs it can
     # be commuted with.
@@ -242,6 +252,26 @@ class _BlockProblem:
             max(0, peak - len(bank.registers))
             for peak, bank in zip(state.peaks, self.banks, strict=True)
         )
+
+    def sources(self) -> int:
+        """The operations nothing has to follow: the first ready set."""
+        ready = 0
+        for index, successors in enumerate(self.successors):
+            if not successors:
+                ready |= 1 << index
+        return ready
+
+    def ready_after(self, ready: int, state: _State) -> int:
+        """The ready set of `state`, given that of the state it was stepped
+        from: only a predecessor of the operation placed last can have
+        become ready."""
+        assert state.order is not None
+        index = state.order.operation
+        ready ^= 1 << index
+        for predecessor in _bits(self.predecessors[index]):
+            if not self.successors[predecessor] & state.remaining:
+                ready |= 1 << predecessor
+        return ready
 
     def step(self, state: _State, index: int) -> _State | None:
         through = state.live & ~self.definitions[index]
@@ -352,7 +382,6 @@ def _problem(
     live_out: dict[Value, None],
     banks: tuple[PressureBank, ...],
     unspillable: frozenset[Register],
-    should_schedule_adjacent: ShouldScheduleAdjacent | None = None,
     can_commute: CanCommute | None = None,
 ) -> tuple[_BlockProblem, _State]:
     operations = tuple(op for op in block.operations if not op.has_trait(UNSCHEDULED))
@@ -388,6 +417,7 @@ def _problem(
         return bit
 
     successors = [0] * len(operations)
+    predecessors = [0] * len(operations)
     uses: list[int] = []
     definitions: list[int] = []
     clobbers: list[int] = []
@@ -405,11 +435,13 @@ def _problem(
             for j in range(len(operations)):
                 if j != i:
                     successors[j] |= 1 << i
+                    predecessors[i] |= 1 << j
         for value in dependencies:
             if isinstance(value.owner, Operation) and value.owner in positions:
                 predecessor = positions[value.owner]
                 if predecessor != i:
                     successors[predecessor] |= 1 << i
+                    predecessors[i] |= 1 << predecessor
         read_bits = 0
         for value in inputs:
             read_bits |= value_bit(value)
@@ -433,7 +465,7 @@ def _problem(
         # so it is the first to go. Only unspillable ones stay in the model.
         if value in value_bits or _unspillable(value, unspillable_units):
             live |= value_bit(value)
-    carried = _carried(block, positions, value_bits, live, bank_values)
+    carried = _carried(block, operations, value_bits, live, bank_values)
     problem = _BlockProblem(
         operations,
         banks,
@@ -443,6 +475,7 @@ def _problem(
         uses,
         definitions,
         successors,
+        predecessors,
         clobbers,
         ties,
         clobbered_banks,
@@ -455,31 +488,34 @@ def _problem(
         tuple((live & mask).bit_count() for mask in bank_values),
         carried_watch=(0,) * len(carried),
     )
-    if should_schedule_adjacent is not None:
-        pairs = requested_pairs(operations, should_schedule_adjacent)
-        problem.adjacency_predecessors = {
-            positions[second]: positions[first] for first, second in pairs
-        }
-        baseline = _evaluate_order(problem, initial, list(operations))
-        fits = baseline is not None and all(
-            peak <= len(bank.registers)
-            for peak, bank in zip(baseline.peaks, banks, strict=True)
-        )
-        for first, second in pairs:
-            if not fits or not adjacent(operations, first, second):
-                continue
-            a, b = positions[first], positions[second]
-            # Preserve accepted clusters within capacity. Overfull blocks keep
-            # a soft preference, allowing the search to split a pair to reduce
-            # spill demand. All hard edges follow the valid incumbent.
-            for index, operation in enumerate(operations):
-                if not emits_instruction(operation):
-                    continue
-                if index < a:
-                    successors[index] |= 1 << a
-                elif index > b:
-                    successors[b] |= 1 << index
     return problem, initial
+
+
+def _keep_clusters(
+    problem: _BlockProblem,
+    baseline: _State,
+    pairs: list[tuple[Operation, Operation]],
+) -> None:
+    """Make the requested pairs `baseline`, the input order, has adjacent hard
+    constraints if it is within capacity. Overfull blocks keep a soft
+    preference, allowing the search to split a pair to reduce spill demand.
+    All hard edges follow the valid incumbent."""
+    if problem._excess(baseline):
+        return
+    operations = problem.operations
+    for first, second in pairs:
+        if not adjacent(operations, first, second):
+            continue
+        a, b = operations.index(first), operations.index(second)
+        for index, operation in enumerate(operations):
+            if not emits_instruction(operation):
+                continue
+            if index < a:
+                problem.successors[index] |= 1 << a
+                problem.predecessors[a] |= 1 << index
+            elif index > b:
+                problem.successors[b] |= 1 << index
+                problem.predecessors[index] |= 1 << b
 
 
 def _unspillable(value: Value, unspillable_units: int) -> bool:
@@ -490,7 +526,7 @@ def _unspillable(value: Value, unspillable_units: int) -> bool:
 
 def _carried(
     block: Block,
-    positions: dict[Operation, int],
+    operations: tuple[Operation, ...],
     value_bits: dict[Value, int],
     live_out: int,
     bank_values: list[int],
@@ -503,32 +539,41 @@ def _carried(
     leaves the operands of a split edge there. So do the edges into the
     block from elsewhere, for a loop header that computes a next value the
     rest of the loop carries to its back edge.
+
+    Found from the uses of the block's results, as a block can have far more
+    edges than its values have uses. Their order, that of the use lists, does
+    not matter: `_carry()` follows each value on its own and adds up copies.
     """
-    edges: list[BlockEdge] = list(block.outs)
-    for edge in block.outs:
-        if len(edge.dest.ins) == 1 and edge.dest is not block:
-            edges.extend(edge.dest.outs)
-    for edge in block.ins:
-        if not any(edge is seen for seen in edges):
-            edges.append(edge)
     carried: list[_Carried] = []
-    for edge in edges:
-        arguments = edge.dest.arguments
-        for edge_operand in edge.operands:
-            value = edge_operand.value
-            definition = value.owner
-            if not isinstance(definition, Operation) or definition not in positions:
-                continue
+    for definition, operation in enumerate(operations):
+        for value in operation.results:
             new = value_bits.get(value, 0)
-            old = value_bits.get(arguments[edge_operand.number], 0)
-            if not new or not old or old & live_out:
+            if not new:
                 continue
-            bank = 0
-            for mask in bank_values:
-                if mask & new:
-                    bank |= mask
-            carried.append(_Carried(positions[definition], new, old, bank))
+            for use in value.uses:
+                if not isinstance(use, BlockEdgeOperand):
+                    continue
+                edge = use.owner
+                old = value_bits.get(edge.dest.arguments[use.number], 0)
+                if not old or old & live_out or not _passes_on(block, edge):
+                    continue
+                bank = 0
+                for mask in bank_values:
+                    if mask & new:
+                        bank |= mask
+                carried.append(_Carried(definition, new, old, bank))
     return tuple(carried)
+
+
+def _passes_on(block: Block, edge: BlockEdge) -> bool:
+    """Whether `edge` leaves or enters `block`, or leaves a successor that
+    only `block` reaches."""
+    source = edge.source
+    return (
+        source is block
+        or edge.dest is block
+        or (len(source.ins) == 1 and source.ins[0].source is block)
+    )
 
 
 def _ties(
@@ -579,6 +624,7 @@ def schedule_adjacent(
     unspillable_registers: frozenset[Register],
     policy: ShouldScheduleAdjacent,
     rebase: RebaseRead | None = None,
+    liveness: LivenessInfo | None = None,
 ) -> None:
     """Cluster requested pairs after flag repair, within a pressure budget.
 
@@ -593,12 +639,17 @@ def schedule_adjacent(
     instead of that instruction's input: a compare that reads a loop index
     before its increment then moves after it without keeping both indices
     live (doc/scheduling.md, "Loop-carried values").
+
+    `liveness` is that of the function, computed when first needed if not
+    given; only its block boundaries are read, which neither an order nor
+    `rebase` changes.
     """
-    liveness = compute_liveness(set(), function)
     for block in function.blocks:
         pairs = requested_pairs(block.operations, policy)
-        if not pairs:
+        if all(adjacent(block.operations, first, second) for first, second in pairs):
             continue
+        if liveness is None:
+            liveness = compute_liveness(set(), function)
         live_out = liveness[block].live_out
         problem, initial = _problem(block, live_out, banks, unspillable_registers)
         baseline = _evaluate_order(problem, initial, block.operations)
@@ -713,10 +764,7 @@ def _hoist_above_calls(
         return state
     order = _order(state.order)
     calls = [i for i in order if problem.clobbered_banks[i]]
-    predecessors = [0] * len(problem.operations)
-    for index, successors in enumerate(problem.successors):
-        for successor in _bits(successors):
-            predecessors[successor] |= 1 << index
+    predecessors = problem.predecessors
     best = state
     tries = 0
     for call in calls:
@@ -803,6 +851,8 @@ def _search(
     max_evaluations: int | None = None,
 ) -> _State:
     beam = [initial]
+    # Of each state in the beam: the operations it can place next, as bits.
+    ready_sets = [problem.sources()]
     evaluations = 0
     budget = options.max_evaluations if max_evaluations is None else max_evaluations
     # No bank's peak goes beyond the baseline's, but for one that fits and
@@ -812,17 +862,17 @@ def _search(
         for peak, bank in zip(baseline.peaks, problem.banks, strict=True)
     )
     for _ in problem.operations:
-        candidates: list[_State] = []
-        for state in beam:
+        # Each with its key, its number, which keeps the order of exact ties,
+        # and the ready set of the state it continues.
+        candidates: list[tuple[tuple[int, ...], int, _State, int]] = []
+        for state, ready in zip(beam, ready_sets, strict=True):
             # Prefer the original suffix on exact ties; the choice is stable
             # across processes and independent of object hashes.
-            ready = [
-                i
-                for i in reversed(_bits(state.remaining))
-                if not problem.successors[i] & state.remaining
-            ]
+            pending = ready
             legal = 0
-            for index in ready:
+            while pending:
+                index = pending.bit_length() - 1
+                pending ^= 1 << index
                 if evaluations >= budget:
                     statistics.budget_exhaustions += 1
                     statistics.candidate_evaluations += evaluations
@@ -833,7 +883,9 @@ def _search(
                     continue
                 if any(a > b for a, b in zip(candidate.peaks, bound, strict=True)):
                     continue
-                candidates.append(candidate)
+                candidates.append(
+                    (problem.key(candidate), len(candidates), candidate, ready)
+                )
                 legal += 1
                 if legal >= options.ready_limit:
                     break
@@ -841,12 +893,15 @@ def _search(
             statistics.dead_ends += 1
             statistics.candidate_evaluations += evaluations
             return baseline
-        candidates.sort(key=problem.key)
+        candidates.sort()
         beam = []
-        for candidate in candidates:
+        ready_sets = []
+        for _key, _number, candidate, ready in candidates:
             if any(_dominates(other, candidate) for other in beam):
                 continue
             beam.append(candidate)
+            # Only the states that go on need their ready sets.
+            ready_sets.append(problem.ready_after(ready, candidate))
             if len(beam) == width:
                 break
     statistics.candidate_evaluations += evaluations
@@ -919,6 +974,25 @@ def _retry_pressure(
     return incumbent
 
 
+def _single_order(operations: list[Operation]) -> bool:
+    """Whether each scheduled operation reads a result of the one before it,
+    or is the terminator, so that no other order is legal."""
+    previous: Operation | None = None
+    for operation in operations:
+        if operation.has_trait(UNSCHEDULED):
+            continue
+        if (
+            previous is not None
+            and not operation.has_trait(TERMINATOR)
+            and not any(
+                operand.value.owner is previous for operand in operation.operands
+            )
+        ):
+            return False
+        previous = operation
+    return True
+
+
 def schedule_pressure(
     function: MIFunction,
     banks: tuple[PressureBank, ...],
@@ -951,6 +1025,8 @@ def schedule_pressure(
         raise ValueError("pressure scheduling requires scheduled MIR before allocation")
     if statistics is None:
         statistics = PressureScheduleStatistics()
+    # Nothing here moves an operation to another block, so this stays valid.
+    liveness = compute_liveness(set(), function)
     if should_schedule_adjacent is not None:
         schedule_adjacent(
             function,
@@ -958,8 +1034,8 @@ def schedule_pressure(
             unspillable_registers,
             should_schedule_adjacent,
             rebase_read,
+            liveness,
         )
-    liveness = compute_liveness(set(), function)
     for block in function.blocks:
         size = sum(not op.has_trait(UNSCHEDULED) for op in block.operations)
         if size < 2:
@@ -967,23 +1043,31 @@ def schedule_pressure(
         if size > options.max_operations:
             statistics.oversized_blocks += 1
             continue
+        if _single_order(block.operations):
+            continue
         statistics.blocks_considered += 1
         problem, initial = _problem(
             block,
             liveness[block].live_out,
             banks,
             unspillable_registers,
-            should_schedule_adjacent,
             can_commute,
         )
-        baseline = initial
-        for index in reversed(range(size)):
-            next_state = problem.step(baseline, index)
-            if next_state is None:
-                raise ValueError(
-                    "pressure scheduling requires repaired unspillable lifetimes"
-                )
-            baseline = next_state
+        pairs = (
+            requested_pairs(problem.operations, should_schedule_adjacent)
+            if should_schedule_adjacent is not None
+            else []
+        )
+        problem.adjacency_predecessors = {
+            problem.operations.index(second): problem.operations.index(first)
+            for first, second in pairs
+        }
+        baseline = _evaluate_indices(problem, initial, list(range(size)))
+        if baseline is None:
+            raise ValueError(
+                "pressure scheduling requires repaired unspillable lifetimes"
+            )
+        _keep_clusters(problem, baseline, pairs)
         best = _search(problem, initial, baseline, options, statistics, 1)
         if size <= options.beam_max_operations and options.beam_width > 1:
             alternative = _search(
@@ -1007,5 +1091,6 @@ def schedule_pressure(
             unspillable_registers,
             should_schedule_adjacent,
             rebase_read,
+            liveness,
         )
     return statistics

@@ -89,6 +89,8 @@ class _Read:
 
 def _match_count(reads: Sequence[int], writes: Sequence[int]) -> int:
     """Maximum compatible read/write pairs, using augmenting paths."""
+    if not reads or not writes:
+        return 0
     owners: dict[int, int] = {}
 
     def augment(read: int, seen: set[int]) -> bool:
@@ -161,6 +163,8 @@ def instruction_pressure(
                 break
         else:
             reads.append(_Read(value, domain, tied))
+    if not reads and not writes and not clobbers:
+        return len(through)
 
     # Ties force a particular reuse; they cannot be consumed by the general
     # matching below. The resulting write still occupies one register.

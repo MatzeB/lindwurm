@@ -29,6 +29,7 @@ from mir.registers import Register, RegisterClass
 from scheduler.pressure import (
     PressureScheduleOptions,
     PressureScheduleStatistics,
+    _problem,
     schedule_pressure,
 )
 from x86.gen.registers import CLS_GR64, CLS_VR128, R_EFLAGS, R_RAX, R_RDX
@@ -145,6 +146,46 @@ def test_search_budget_and_large_block_fallback_preserve_input() -> None:
         stats = schedule_pressure(fn, x86_pressure_banks(fn), options=options)
         assert block.operations == original
         assert stats.budget_exhaustions or stats.oversized_blocks
+
+
+def test_ready_sets_follow_the_placed_operation() -> None:
+    random = Random(311)  # noqa: S311 -- deterministic test graphs
+    for _ in range(20):
+        fn, block = _block()
+        ops: list[Operation] = []
+        for _ in range(12):
+            inputs = [op.results[0] for op in ops if random.random() < 0.25]
+            ops.append(_op(block, *inputs))
+        block.operations.append(Operation(JUMP, block, MIOperationProperties()))
+        problem, state = _problem(block, {}, x86_pressure_banks(fn), frozenset())
+        ready = problem.sources()
+        while state.remaining:
+            expected = [
+                i
+                for i, successors in enumerate(problem.successors)
+                if state.remaining >> i & 1 and not successors & state.remaining
+            ]
+            assert ready == sum(1 << i for i in expected)
+            following = problem.step(state, random.choice(expected))
+            assert following is not None
+            state = following
+            ready = problem.ready_after(ready, state)
+        assert ready == 0
+
+
+def test_blocks_with_a_single_order_are_not_searched() -> None:
+    fn, block = _block()
+    first = _op(block)
+    second = _op(block, first.results[0])
+    block.operations.append(Operation(JUMP, block, MIOperationProperties()))
+    stats = schedule_pressure(fn, x86_pressure_banks(fn))
+    assert stats.blocks_considered == stats.candidate_evaluations == 0
+    # A second reader of the first value can go in front of the other one.
+    block.operations.insert(2, _op(block, first.results[0]))
+    block.operations.remove(block.operations[-1])
+    stats = schedule_pressure(fn, x86_pressure_banks(fn))
+    assert stats.blocks_considered == 1
+    assert block.operations[0] is first and second in block.operations
 
 
 def _retry_graph(
