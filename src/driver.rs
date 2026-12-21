@@ -829,31 +829,32 @@ fn compile_llvm_marked(
             if naked.contains(&function) {
                 continue;
             }
-            // A function without loops needs no LLVM preparation.
-            // (Loops through an indirect branch are not found by the loop analysis here.)
-            let indirect = llvm.function(function).ctx()?.blocks().iter().any(|&b| {
-                llvm.block(b)
-                    .ok()
-                    .and_then(|b| b.instructions().last().copied())
-                    .is_some_and(|i| {
-                        llvm.instruction(i)
-                            .is_ok_and(|i| i.opcode == crate::llvm_ir::Opcode::IndirectBr)
-                    })
-            });
-            // Python asks `function_loops`: its natural loops, as LLVM's LoopInfo.
-            let loop_free = {
-                let _loops = crate::llvm_ir::CycleLoops::enable();
-                llvm.loop_info(function).ctx()?.loops().is_empty()
-            };
-            if !indirect && loop_free {
-                continue;
-            }
-            let before = llvm_transform::snapshot_values(&llvm, function).ctx()?;
-            timing::time(STAGES[2], || {
+            timing::time(STAGES[2], || -> Result<()> {
+                // A function without loops needs no LLVM preparation.
+                // (Loops through an indirect branch are not found by the loop analysis here.)
+                let indirect = llvm.function(function).ctx()?.blocks().iter().any(|&b| {
+                    llvm.block(b)
+                        .ok()
+                        .and_then(|b| b.instructions().last().copied())
+                        .is_some_and(|i| {
+                            llvm.instruction(i)
+                                .is_ok_and(|i| i.opcode == crate::llvm_ir::Opcode::IndirectBr)
+                        })
+                });
+                // Python asks `function_loops`: its natural loops, as LLVM's LoopInfo.
+                let loop_free = {
+                    let _loops = crate::llvm_ir::CycleLoops::enable();
+                    llvm.loop_info(function).ctx()?.loops().is_empty()
+                };
+                if !indirect && loop_free {
+                    return Ok(());
+                }
+                let before = llvm_transform::snapshot_values(&llvm, function).ctx()?;
                 llvm_transform::x86_strength_reduce_with_layout(&mut llvm, function, &layout)
-            })
-            .ctx()?;
-            llvm_transform::uniquify_new_names(&mut llvm, function, &before).ctx()?;
+                    .ctx()?;
+                llvm_transform::uniquify_new_names(&mut llvm, function, &before).ctx()?;
+                Ok(())
+            })?;
         }
         llvm_transform::verify_module_between_passes(&llvm).ctx()?;
     }
@@ -972,9 +973,7 @@ impl Transfer {
                 receivers: self.receivers.remove(&function).unwrap_or_default(),
                 ..TransferOptions::default()
             };
-            let result = timing::time(STAGES[3], || {
-                llvm2mir::llvm2mir(&llvm, &printer, function, module, &options)
-            });
+            let result = llvm2mir::llvm2mir(&llvm, &printer, function, module, &options);
             module.initializers.borrow_mut().printing = Some(printer.into_state());
             result
         };
@@ -984,17 +983,14 @@ impl Transfer {
         if let Some(debug) = self.detached.remove(&function) {
             module.functions[index].debug = debug;
         }
-        timing::time(STAGES[3], || {
-            simplify_transferred(module, index)?;
-            let data = module.data.as_ref().expect("the module's data");
-            llvm2mir::record_profile_counts(
-                data,
-                function,
-                &module.contexts[index],
-                &mut module.functions[index],
-            );
-            Ok(())
-        })?;
+        simplify_transferred(module, index)?;
+        let data = module.data.as_ref().expect("the module's data");
+        llvm2mir::record_profile_counts(
+            data,
+            function,
+            &module.contexts[index],
+            &mut module.functions[index],
+        );
         if self.sections {
             let mir::Module {
                 contexts,
@@ -1012,14 +1008,12 @@ impl Transfer {
         }
         // What follows reads MIR: whatever still reaches the LLVM function finds a declaration,
         // whose body is given back (Python's `strip_definition`).
-        timing::time(STAGES[3], || {
-            module
-                .data
-                .as_mut()
-                .expect("the module's data")
-                .strip_definition(function)
-        })
-        .ctx()?;
+        module
+            .data
+            .as_mut()
+            .expect("the module's data")
+            .strip_definition(function)
+            .ctx()?;
         Ok(())
     }
 }
@@ -1174,7 +1168,7 @@ fn write_functions(
     };
     for index in 0..count {
         if let Some(transfer) = transfer.as_deref_mut() {
-            transfer.next(module, index)?;
+            timing::time(STAGES[3], || transfer.next(module, index))?;
         }
         if plan_first && module.functions[index].abi_plan.is_none() {
             let function = &module.functions[index];
@@ -1227,7 +1221,9 @@ fn write_functions(
             mir::finalize_frame_names(context, &mut functions[index]);
         }
         if emitting {
-            if let Err(error) = crate::x86::emit::emit_function(module, index, &mut writer) {
+            if let Err(error) = timing::time("x86.emit.x86_emit_function", || {
+                crate::x86::emit::emit_function(module, index, &mut writer)
+            }) {
                 if !keep_going {
                     return Err(Message(error));
                 }
@@ -1266,7 +1262,10 @@ fn write_functions(
             && selection.stop_before.is_none()
             && selection.stop_after.is_none());
     if emitting && finish {
-        crate::x86::emit::finish_module(module, &mut writer).map_err(Message)?;
+        timing::time("(emit module data)", || {
+            crate::x86::emit::finish_module(module, &mut writer)
+        })
+        .map_err(Message)?;
         if selection.dwarf_dump {
             let dumped = with_dwarf_dump(&writer.out, &writer.marks)?;
             if asm_body {
@@ -1542,7 +1541,10 @@ fn run_stages(
     while let Some(stage) = stages.next() {
         let name = STAGES[stage];
         // Transfer::next has already produced this function.
-        if name != "isel.llvm2mir.llvm2mir" {
+        if name == "x86.emit.x86_emit_function" {
+            // The real emission is timed in write_functions after frame naming.
+            run.forget();
+        } else if name != "isel.llvm2mir.llvm2mir" {
             timing::time(name, || {
                 run_stage(stage, module, index, overrides, &mut run)
             })?;
@@ -2354,8 +2356,6 @@ fn run_stage(
                 Ok(())
             });
         }
-        // The assembly is written by `write_functions` after the passes.
-        "x86.emit.x86_emit_function" => {}
         "x86.passes.x86_split_critical_edges" => {
             let mir::Module {
                 contexts,

@@ -59,6 +59,9 @@ After scheduling, dominance and definition order cover this check.
 `LLPARSE_TIMING=1 cg_test FILE.ll` prints, to standard error, the time of each pass summed over the
 functions it ran on (`ms`, the number of runs, the pass), slowest first, with the time of
 verification, LLVM parsing and MIR printing as `(verify)`, `(parse LLVM)` and `(print MIR)`.
+The emission timer covers writing each function, with module output in `(emit module data)`.
+The `(stack coloring)` detail is included in `x86.frame.x86_layout_frame`. Subtract it from
+frame layout if listing both in an additive breakdown.
 
 Printing MIR and parsing LLVM only serve development; they are not part of what a pass costs.
 

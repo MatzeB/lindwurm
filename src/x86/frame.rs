@@ -764,9 +764,12 @@ fn colors(
     excluded: &HashSet<usize>,
     stack_coloring: bool,
 ) -> Result<Coloring, String> {
-    let mut colors = Coloring::default();
-    if stack_coloring {
-        colors = color_stack_objects(cx, function, stack_objects, excluded)?;
+    if !stack_coloring {
+        return Ok(Coloring::default());
+    }
+    // A sub-timer of x86_layout_frame, including any recoloring for pushes.
+    crate::driver::timing::time("(stack coloring)", || {
+        let mut colors = color_stack_objects(cx, function, stack_objects, excluded)?;
         let events = lifetime_events(cx, function, references, stack_objects, excluded);
         let regions = color_lifetime_regions(cx, function, stack_objects, &events)?;
         let base = colors.colors.len();
@@ -774,8 +777,8 @@ fn colors(
         for (slot, color) in regions.of {
             colors.of.insert(slot, base + color);
         }
-    }
-    Ok(colors)
+        Ok(colors)
+    })
 }
 
 /// Whether the push of the one member of `color` among `pushed` can be the slot of all its
