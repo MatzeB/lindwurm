@@ -12,9 +12,9 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With the default debug verification levels, all 100 files of each of seeds 7190, 7191
-and 7192 match exactly (300 distinct files from the local corpus of 14,476), as do all 50
-files of seed 7193 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
+With the default debug verification levels, all 100 files of each of seeds 7194, 7195
+and 7196 match exactly (298 distinct files from the local corpus of 14,476), as do all 50
+files of seed 7197 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
 old and new allocator lookahead agreed at every block entry, exit and suffix position
 on seeds 7186–7188, 7189 static and seven Haswell inputs tuned for znver4 after
 converting block positions to distances from the query. At `ca884c9d9`, seeds 7174–7176 and 7177 static also
@@ -25,7 +25,7 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `7a3af7f30` in all 43,428 comparisons.
+Assembly, diagnostics and exit status match `969c64db5` in all 43,428 comparisons.
 
 On the 4096-field reader with Haswell tuned for znver4 and static relocation, six
 interleaved dist runs per version gave median peak RSS of 1,051 MiB at `5a94a563b`,
@@ -232,20 +232,51 @@ only if it shows. The generator (`scripts/generate_x86_tables.py`) is the only p
 
 ## Performance
 
+On ceval with Haswell tuned for znver4 and static relocation, batching LSR checks
+(`a61f68366`) reduced dist instructions by 14.06%. Median peak RSS in 11 more
+alternating pairs rose from 333,300 to 344,288 KiB (+3.30%). The requested heap
+peak was 261.845 MB in register allocation with either path in a single metered
+build. The LSR peak stayed at 13.690 MB and allocations fell from 3,334,648 to
+2,303,083. With jemalloc decay disabled for diagnosis, RSS fell from 386,136 to
+379,104 KiB over four pairs. The evidence points to less time for decay before
+the peak. Allocator settings are unchanged. The reader had identical requested
+peaks (844.367 MB) and allocation counts (157,957,022) on both paths.
 
-Open items from the pass comparison (`doc/pass_costs.md` describes the mapping).
-Reprofile after the recent lookahead, unwind and vector GEP changes.
+The ranks below refer to the nine-input pass comparison after the pressure scheduler
+change (`doc/pass_costs.md` describes the mapping). The counts refer to that build.
 
-- [ ] **Rank 4, boundary simplification.** Measure how often a parameter has only one
-  distinct incoming value or feeds only one other parameter in
-  `x86/regalloc/finish.rs::simplify_boundary_parameters`. Store a single key and count
-  inline in each case and promote to the existing maps on a second key. Keep edge
-  multiplicities, feed order by last use, worklist order and deferred replacement order.
-- [ ] **Rank 5, placement CSE.** Replace the `Debug` strings in `x86/placement.rs` with
-  structural keys. Compare the old and new equivalence classes directly, including
-  commutative operands, result classes and the select hints excluded from equality.
-  Keep candidate order and the choice of representative.
-- [x] **Rank 7, pressure scheduling.** `58ed3234e` shares liveness, skips blocks with
+- [x] **1. LSR verification.** Check the function at entry and exit of each nonempty
+  PHI-edge preparation call. Debug builds and explicit verification check each edit.
+  Failed batches roll back and replay the checked edits in order.
+- [x] **2. Placement CSE.** Use structural keys, comparing properties on a hash hit.
+  An oracle compared the old and new equivalence classes on 1,288,507 keys across
+  350 corpus runs and the nine inputs, including 4,867 operations with select hints.
+- [ ] **3. Allocation scans (Python first).** On the reader, `save_block` climbed
+  134,234,112 loop parent links in 65,548 queries. `later_call_reloads` inspected
+  335,646,769 tuples for 32,801 matches. Cache outermost loops and index local
+  reloads while keeping accumulation order.
+- [ ] **4. Placement pairs (Python first).** The reader made 8,394,768 merge
+  attempts and 16,789,534 prediction calls for 348,792 key queries. Preserve the
+  first accepted representative and reoffers after motion.
+- [ ] **5. Pointer provenance.** On ceval, 12,296 `check_inalloca_users` walks
+  in strength reduction checked 6,951,378 instructions (about 161 ms). Prove
+  absence of consumers before lowering scalar GEPs, accounting for attribute
+  groups, callees and edits. Keep the checks when uncertain.
+- [ ] **6. Boundary simplification.** In `simplify_boundary_parameters` on the
+  reader, 676,310 of 848,422 incoming maps had one distinct key. Feed maps
+  included 131,304 empty and 430,293 singleton maps. On ceval 39,306 of 47,131
+  incoming maps had one key. Store a single key and count inline, promoting on
+  a second key. Preserve multiplicities, last-use feed order, worklist order
+  and deferred replacements.
+- [ ] **7. Pressure analysis.** Scanning `through` for duplicates took 247 of
+  3,538 allocator samples on ceval (about 50 ms). Avoid that scan for inputs
+  known to be unique, assert uniqueness in debug and test the general case.
+- [ ] **8. Beam copies.** Two redundant copies accounted for 253 of 3,447
+  search samples on `c3c4c4e3` (at most 21 ms). Compute the live area before
+  moving the live list into the state and update the candidate's private watch
+  copy in place. Check trial counts, budgets, ordering, cycles and peak RSS.
+
+- [x] **Pressure scheduling.** `58ed3234e` shares liveness, skips blocks with
   one legal order and builds adjacency problems only for separated pairs. Search
   evaluates the baseline once and updates ready sets only for surviving states,
   preserving reverse trial order, exact ties and budgets. Dist user instructions
@@ -256,12 +287,12 @@ Reprofile after the recent lookahead, unwind and vector GEP changes.
 
 - [ ] Profile the allocator's block walk, especially `allocate_operation` and
   `pin_fixed_and_tied`, separately from lookahead.
-- [ ] Measure the remaining boundary cleanup after rank 4, including the cost of
+- [ ] Measure the remaining boundary cleanup after rank 6, including the cost of
   reconstructing parameters and applying deferred `replace_block_arguments` edits.
 - [ ] In vector legalization, separate `component_policy` and `Legalizer::piece` from
   the constant GEP decoding already addressed.
 - [ ] Reduce pressure state copies without changing candidate order. On `c3c4c4e3`
-  after rank 7, beam search accounted for 9.2% of sampled user cycles and
+  after the scheduler pin, beam search accounted for 9.2% of sampled user cycles and
   `build_problem` for 0.7%. Changes to search width, pruning or allocation
   decisions need a Python change first.
 
