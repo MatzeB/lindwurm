@@ -43,6 +43,8 @@ UNSUPPORTED = frozenset(
         "globals",
         "function_headers",
         "heapsort",
+        # Its second function is refused, by design (cg.inline_asm_registers.t).
+        "inline_asm_registers_reject",
         "instruction_flags",
         "instruction_types",
         "memory_ops",
