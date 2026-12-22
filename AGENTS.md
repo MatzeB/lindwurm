@@ -72,6 +72,10 @@ Entry points, all usable directly on `.ll` files (`--help` has the options):
 - `scripts/abi_fuzz.py`: links callers and callees of random signatures,
   compiled by us and by llc, in all four ways (doc/abi_fuzz.md); run it
   after a change to calling conventions, calls or argument legalization
+- `scripts/regalloc_fuzz.py`: random functions full of inline assembly,
+  crossing joins, irreducible loops and calls, compiled with
+  `--check-regalloc` and run against llc (doc/regalloc_fuzz.md); run it
+  after a change to register allocation, edge copies or inline assembly
 - `scripts/lsr_compare.py`: our strength reduction decisions against those
   of an `opt` built with assertions (`LSR_OPT=...`)
 

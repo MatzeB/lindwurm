@@ -989,7 +989,7 @@ class Finding:
     signature: str
 
 
-def compile_here(source: Path, output: Path) -> str | None:
+def compile_here(source: Path, output: Path, options: Sequence[str] = ()) -> str | None:
     """Compile with this repository's compiler in a child process; return the
     error, if any."""
     log = output.with_suffix(".log")
@@ -1001,7 +1001,7 @@ def compile_here(source: Path, output: Path) -> str | None:
             os.dup2(out.fileno(), 1)
             with contextlib.suppress(BaseException):
                 signal.alarm(COMPILE_SECONDS)
-                status = _run_driver([str(source), "-o", str(output)])
+                status = _run_driver([str(source), "-o", str(output), *options])
             sys.stderr.flush()
             sys.stdout.flush()
         os._exit(status)

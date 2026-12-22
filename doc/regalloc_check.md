@@ -217,6 +217,10 @@ nothing into the slot. That path is usually the missing spill.
 - The cost is a dataflow over all live values and slots, which is fine for a
   debugging option but not for the default pipeline.
 
+`scripts/regalloc_fuzz.py` runs the check on random functions and also
+compares what they compute with llc's code, which catches what the shared
+model of an instruction hides from it (doc/regalloc_fuzz.md).
+
 ## Future work
 
 The same snapshot would carry over to later passes that keep instruction
