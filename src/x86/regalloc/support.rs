@@ -14,7 +14,7 @@ use crate::x86::instructions::{Opcode, OperandSpec};
 use crate::x86::operands::{PropValue, default_properties};
 use crate::x86::registers::{Register, RegisterClass};
 use crate::x86::schedule::pressure::{
-    LiveValues, PressureBank, compute_liveness, instruction_pressure,
+    LiveValues, Liveness, PressureBank, compute_liveness, pressure,
 };
 use std::hash::Hash;
 
@@ -329,7 +329,7 @@ pub fn liveness_step_backward(cx: &Context, operation: OperationId, live: &mut L
     }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PressurePeak {
     pub count: i64,
     /// None denotes the block-exit boundary (including an empty block).
@@ -344,6 +344,82 @@ pub struct RegisterPressure {
     pub maximum: Vec<i64>,
 }
 
+impl RegisterPressure {
+    /// Carrying preserves the CFG and existing types. The walk depends only on
+    /// local operations and live-out membership, not discovery order.
+    pub fn refresh(
+        &mut self,
+        cx: &Context,
+        changed: &HashSet<BlockId>,
+        before: &Liveness,
+        after: &Liveness,
+    ) {
+        self.maximum.fill(0);
+        for (&block, peaks) in &mut self.blocks {
+            let old = &before[&block].live_out;
+            let live = &after[&block].live_out;
+            if changed.contains(&block)
+                || old.order.len() != live.order.len()
+                || !live.iter().all(|v| old.contains(v))
+            {
+                *peaks = block_pressure(cx, block, &self.banks, live);
+            }
+            for (max, peak) in self.maximum.iter_mut().zip(peaks) {
+                *max = (*max).max(peak.count);
+            }
+        }
+    }
+}
+
+/// Visit the exit boundary, then each scheduled instruction in reverse order.
+/// Unscheduled operations contribute to liveness but have no peak of their own.
+pub fn pressure_steps(
+    cx: &Context,
+    block: BlockId,
+    banks: &[PressureBank],
+    live_out: &LiveValues,
+    mut visit: impl FnMut(usize, &[i64]),
+) {
+    let operations = cx.block(block).operations();
+    let mut live = smallvec::SmallVec::<[HashSet<ValueId>; 2]>::new();
+    let mut counts = smallvec::SmallVec::<[i64; 2]>::new();
+    for bank in banks {
+        let values: HashSet<_> = live_out
+            .iter()
+            .filter(|&v| bank.domain(Some(&cx.value(v).ty)) != 0)
+            .collect();
+        counts.push(values.len() as i64);
+        live.push(values);
+    }
+    visit(operations.len(), &counts);
+    for (index, &operation) in operations.iter().enumerate().rev() {
+        let op = cx.operation(operation);
+        for values in &mut live {
+            for result in op.results() {
+                values.remove(result);
+            }
+        }
+        if !cx.has_trait(operation, &Trait::Unscheduled) {
+            for ((bank, values), count) in banks.iter().zip(&live).zip(&mut counts) {
+                *count = pressure(cx, bank, operation, values.len(), |v| values.contains(&v));
+            }
+            visit(index, &counts);
+        }
+        for &operand in op.operands() {
+            let Some(value) = cx.operand(operand).value else {
+                continue;
+            };
+            if !is_arbitrary(cx, value) {
+                for (bank, values) in banks.iter().zip(&mut live) {
+                    if bank.domain(Some(&cx.value(value).ty)) != 0 {
+                        values.insert(value);
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Demand of a scheduled block with a known set of live-out values (indexed like `banks`).
 pub fn block_pressure(
     cx: &Context,
@@ -351,34 +427,21 @@ pub fn block_pressure(
     banks: &[PressureBank],
     live_out: &LiveValues,
 ) -> Vec<PressurePeak> {
-    let mut live = live_out.clone();
-    let mut peaks: Vec<PressurePeak> = banks
-        .iter()
-        .map(|bank| PressurePeak {
-            count: live
-                .iter()
-                .filter(|&v| bank.domain(Some(&cx.value(v).ty)) != 0)
-                .count() as i64,
-            ..Default::default()
-        })
-        .collect();
+    let mut peaks = vec![PressurePeak::default(); banks.len()];
     let operations = cx.block(block).operations();
-    for index in (0..operations.len()).rev() {
-        let operation = operations[index];
-        if !cx.has_trait(operation, &Trait::Unscheduled) {
-            for (bank, peak) in banks.iter().zip(peaks.iter_mut()) {
-                let count = instruction_pressure::<true>(cx, bank, operation, &live.order);
-                if count >= peak.count {
-                    *peak = PressurePeak {
-                        count,
-                        operation: Some(operation),
-                        operation_index: Some(index),
-                    };
-                }
+    pressure_steps(cx, block, banks, live_out, |index, counts| {
+        for (peak, &count) in peaks.iter_mut().zip(counts) {
+            // Backwards, the last equal count is the earliest instruction.
+            if count >= peak.count {
+                let operation = operations.get(index).copied();
+                *peak = PressurePeak {
+                    count,
+                    operation,
+                    operation_index: operation.map(|_| index),
+                };
             }
         }
-        liveness_step_backward(cx, operation, &mut live);
-    }
+    });
     peaks
 }
 

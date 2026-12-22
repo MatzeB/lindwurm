@@ -6,7 +6,7 @@
 //! - `CarriedValue { value, loop_id }` (Python `CarriedValue.value` / `.loop`)
 //! - `carry_loop_invariants(cx, function, &pressure, &loop_info, &frequencies, register_class,
 //!   stand_in, rematerializable, rematerialize, is_constant_pool_load, fold_constant)
-//!   -> (OrderedMap<ValueId, CarriedValue>, bool)`
+//!   -> (OrderedMap<ValueId, CarriedValue>, HashSet<BlockId>)`
 //!   with `pressure` from `support::compute_register_pressure` (all blocks, or at least
 //!   all loop blocks), and the callbacks
 //!   `register_class: &dyn Fn(&Context, ValueId) -> Option<RegisterClass>`,
@@ -122,8 +122,8 @@ fn is_register_value(cx: &Context, value: ValueId) -> bool {
     matches!(cx.value(value).ty, Type::Register(_) | Type::Class(_))
 }
 
-/// Split chosen invariants at their loop headers. Return the new header arguments, and whether
-/// the function changed at all. See the Python docstring for the selection policy.
+/// Split chosen invariants at their loop headers. Return the new header arguments, and the blocks
+/// whose arguments or instructions changed. See the Python docstring for the selection policy.
 #[allow(clippy::too_many_arguments)]
 // The callback's signature is its documentation.
 #[allow(clippy::type_complexity)]
@@ -139,11 +139,11 @@ pub fn carry_loop_invariants(
     rematerialize: &mut dyn FnMut(&mut Context, OperationId, ValueId) -> ValueId,
     is_constant_pool_load: &dyn Fn(&Context, OperationId) -> bool,
     fold_constant: Option<&dyn Fn(&mut Context, OperationId, usize, ValueId) -> bool>,
-) -> (OrderedMap<ValueId, CarriedValue>, bool) {
+) -> (OrderedMap<ValueId, CarriedValue>, HashSet<BlockId>) {
     if crate::mir::returns_twice::dispatch_block(cx, function).is_some() {
         // A stand-in could flow along an abnormal edge into a block entered with every register
         // clobbered (doc/returns_twice.md).
-        return (OrderedMap::default(), false);
+        return (OrderedMap::default(), HashSet::default());
     }
     let banks = &pressure.banks;
     let liveness = super::super::schedule::pressure::compute_liveness(cx, function);
@@ -299,6 +299,7 @@ pub fn carry_loop_invariants(
         }
     }
 
+    let mut changed = HashSet::default();
     let mut by_value: OrderedMap<ValueId, Vec<LoopId>> = OrderedMap::new();
     for &(id, value) in &chosen {
         if rematerializable(cx, value) {
@@ -308,6 +309,7 @@ pub fn carry_loop_invariants(
                 &regions[&id],
                 value,
                 rematerialize,
+                &mut changed,
             );
         } else {
             by_value.get_or_insert_with(value, Vec::new).push(id);
@@ -323,29 +325,29 @@ pub fn carry_loop_invariants(
             loops,
             register_class,
             stand_in,
+            &mut changed,
         ) {
             carried.insert(argument, carried_value);
         }
     }
-    let mut folded = false;
     if let Some(fold_constant) = fold_constant {
         for &(id, value) in &left_out {
             let loop_members = &regions[&id];
-            folded |= fold_reads(cx, value, loop_members, fold_constant);
+            fold_reads(cx, value, loop_members, fold_constant, &mut changed);
         }
     }
-    (carried, !chosen.is_empty() || folded)
+    (carried, changed)
 }
 
 /// Read `value` from memory in each instruction of `members` that reads it and has a memory form
-/// for it; whether any did.
+/// for it.
 fn fold_reads(
     cx: &mut Context,
     value: ValueId,
     members: &LoopRegion<BlockId>,
     fold_constant: &dyn Fn(&mut Context, OperationId, usize, ValueId) -> bool,
-) -> bool {
-    let mut folded = false;
+    changed: &mut HashSet<BlockId>,
+) {
     for use_ in cx.value(value).uses().to_vec() {
         // An earlier fold may have replaced the reader, and its operands with it.
         if !cx.value(value).uses().contains(&use_) {
@@ -356,16 +358,13 @@ fn fold_reads(
             continue;
         };
         let number = operand.number();
-        if cx
-            .operation(owner)
-            .block
-            .is_some_and(|block| members.contains(&block))
+        if let Some(block) = cx.operation(owner).block
+            && members.contains(&block)
             && fold_constant(cx, owner, number, value)
         {
-            folded = true;
+            changed.insert(block);
         }
     }
-    folded
 }
 
 /// Have the loop read a clone of `value`'s definition made on its way in.
@@ -375,6 +374,7 @@ fn rebuild(
     loop_members: &LoopRegion<BlockId>,
     value: ValueId,
     rematerialize: &mut dyn FnMut(&mut Context, OperationId, ValueId) -> ValueId,
+    changed: &mut HashSet<BlockId>,
 ) {
     let entries: Vec<_> = cx
         .block(header)
@@ -386,14 +386,17 @@ fn rebuild(
     assert_eq!(entries.len(), 1);
     let source = cx.edge(entries[0]).source;
     let terminator = cx.block(source).terminator().expect("a terminator");
+    changed.insert(source);
     let clone = rematerialize(cx, terminator, value);
     for u in reads(cx, value, loop_members) {
+        changed.insert(operand_block(cx, u).expect("a placed read"));
         cx.set_operand(u, Some(clone));
     }
     if cx.value(value).uses().is_empty() {
         let ValueProducer::Operation(operation) = cx.value(value).owner else {
             panic!("a result")
         };
+        changed.insert(cx.operation(operation).block.expect("a placed definition"));
         cx.invalidate_operation(operation);
     }
 }
@@ -401,6 +404,7 @@ fn rebuild(
 /// Give `value` a new definition at each loop header and rebuild SSA. Every read takes the
 /// nearest definition, so after a loop the argument carries on where the loop exits, joined with
 /// the value by a new argument where a path around the loop meets it.
+#[allow(clippy::too_many_arguments)] // The SSA callbacks and edited blocks follow Python.
 fn split(
     cx: &mut Context,
     loop_info: &LoopInfo<BlockId>,
@@ -409,6 +413,7 @@ fn split(
     loops: &[LoopId],
     register_class: &dyn Fn(&Context, ValueId) -> Option<RegisterClass>,
     stand_in: &dyn Fn(&Context, ValueId, RegisterClass) -> Type,
+    changed: &mut HashSet<BlockId>,
 ) -> Vec<(ValueId, CarriedValue)> {
     let class = register_class(cx, value).expect("a register class");
     let uses: Vec<OperandId> = cx.value(value).uses().to_vec();
@@ -421,6 +426,7 @@ fn split(
     for &id in loops {
         let header = loop_info.header(id);
         let ty = stand_in(cx, value, class);
+        changed.insert(header);
         let argument = cx.add_argument(header, ty);
         for edge in cx.block(header).incoming().to_vec() {
             assert_eq!(cx.edge(edge).operands().len(), cx.value(argument).number());
@@ -436,6 +442,9 @@ fn split(
     for u in uses {
         let block = operand_block(cx, u).expect("a placed read");
         let replacement = read(&mut construct, cx, block);
+        if cx.operand(u).value != Some(replacement) {
+            changed.insert(block);
+        }
         cx.set_operand(u, Some(replacement));
     }
     let mut carried = Vec::new();

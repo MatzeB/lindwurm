@@ -2119,7 +2119,7 @@ pub fn allocate_registers(
             Some(&in_loops),
         ));
     }
-    if let Some(initial) = &pressure
+    if let Some(initial) = &mut pressure
         && env.ctx.carry_loop_invariants
     {
         let moves = &env.ctx.moves;
@@ -2140,14 +2140,10 @@ pub fn allocate_registers(
             }),
         );
         env.ctx.carried = carried;
-        if changed {
-            env.ctx.liveness = compute_liveness(env.cx, env.function);
-            pressure = Some(compute_register_pressure(
-                env.cx,
-                env.function,
-                &env.ctx.pressure_banks,
-                Some(&in_loops),
-            ));
+        if !changed.is_empty() {
+            let updated = compute_liveness(env.cx, env.function);
+            initial.refresh(env.cx, &changed, &env.ctx.liveness, &updated);
+            env.ctx.liveness = updated;
         }
     }
     let flow = compute_flow(

@@ -4,15 +4,13 @@
 //! by analysis. They are target-neutral: the target's pressure banks and copy classes come as
 //! arguments (`x86::regalloc_analyses`).
 
-use crate::ir::{Trait, ValueId};
+use super::support::pressure_steps;
+use crate::ir::ValueId;
 use crate::mir::notes::{NoteItem, Notes};
-use crate::mir::state::is_arbitrary;
 use crate::mir::{Context, FunctionProperty, MIFunction};
 use crate::mir_print::value_names;
 use crate::x86::registers::RegisterClass;
-use crate::x86::schedule::pressure::{
-    LiveValues, PressureBank, compute_liveness, instruction_pressure,
-};
+use crate::x86::schedule::pressure::{LiveValues, PressureBank, compute_liveness};
 
 fn names_of(
     names: &crate::hash::HashMap<crate::ir::ValueId, String>,
@@ -61,39 +59,26 @@ pub fn pressure_notes(
     let mut notes = Notes::default();
     let liveness = compute_liveness(context, function);
     for &block in function.blocks(context) {
-        let mut live = liveness[&block].live_out.clone();
-        for &operation in context.block(block).operations().iter().rev() {
-            if !context.has_trait(operation, &Trait::Unscheduled) {
-                let counts: Vec<String> = banks
-                    .iter()
-                    .map(|bank| {
-                        format!(
-                            "{}={}",
-                            bank.name,
-                            instruction_pressure::<true>(context, bank, operation, &live.order)
-                        )
-                    })
-                    .collect();
-                notes.add(NoteItem::Operation(operation), counts.join(" "));
-            }
-            step_backward(context, operation, &mut live);
-        }
+        let operations = context.block(block).operations();
+        pressure_steps(
+            context,
+            block,
+            banks,
+            &liveness[&block].live_out,
+            |index, counts| {
+                if let Some(&operation) = operations.get(index) {
+                    let text = banks
+                        .iter()
+                        .zip(counts)
+                        .map(|(bank, count)| format!("{}={count}", bank.name))
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    notes.add(NoteItem::Operation(operation), text);
+                }
+            },
+        );
     }
     Ok(notes)
-}
-
-/// What is live before `operation` given what is live after it.
-fn step_backward(context: &Context, operation: crate::ir::OperationId, live: &mut LiveValues) {
-    for &result in context.operation(operation).results() {
-        live.remove(result);
-    }
-    for &operand in context.operation(operation).operands() {
-        let value = crate::x86::access::value_of_operand(context, operand);
-        // An ARBITRARY value is never live.
-        if !is_arbitrary(context, value) {
-            live.insert(value);
-        }
-    }
 }
 
 fn units_text(units: &crate::x86::registers::RegisterUnits) -> String {

@@ -205,6 +205,19 @@ pub fn instruction_pressure<const UNIQUE: bool>(
             through.push(value);
         }
     }
+    pressure(cx, bank, operation, through.len(), |v| through.contains(&v))
+}
+
+/// Charge the instruction footprint against a bank's crossing values.
+/// The scheduler supplies a short list, the backwards walk an incremental set.
+pub(crate) fn pressure(
+    cx: &Context,
+    bank: &PressureBank,
+    operation: OperationId,
+    count: usize,
+    crosses: impl Fn(ValueId) -> bool,
+) -> i64 {
+    let results = cx.operation(operation).results();
     // The writes in the order of the results: (result index, domain).
     let mut writes: Vec<(usize, u64)> = Vec::new();
     for (i, &result) in results.iter().enumerate() {
@@ -264,7 +277,7 @@ pub fn instruction_pressure<const UNIQUE: bool>(
         // A crossing value already pays for its read, unless that read must use a location
         // destroyed by the instruction. Then retain the value elsewhere and count a transient
         // copy as well.
-        if through.contains(&value) && tied.is_none() && domain & !destroyed != 0 {
+        if crosses(value) && tied.is_none() && domain & !destroyed != 0 {
             continue;
         }
         let mut merged = false;
@@ -290,7 +303,7 @@ pub fn instruction_pressure<const UNIQUE: bool>(
         }
     }
     if reads.is_empty() && writes.is_empty() && clobbers == 0 {
-        return through.len() as i64;
+        return count as i64;
     }
     // Ties force a particular reuse; they cannot be consumed by the general matching below. The
     // resulting write still occupies one register.
@@ -353,7 +366,7 @@ pub fn instruction_pressure<const UNIQUE: bool>(
             .filter(|&&d| d & fixed_results != 0)
             .count() as i64
         - write_count;
-    through.len() as i64
+    count as i64
         + (reads.len() as i64)
             .max(write_count)
             .max(footprint - flexible_overlap)
@@ -693,5 +706,54 @@ mod tests {
             2
         );
         assert_eq!(instruction_pressure::<true>(&cx, &bank, op, &[a, b]), 2);
+    }
+
+    #[test]
+    fn incremental_pressure_matches_independent_steps() {
+        use crate::mir::add_mi_operand;
+        use crate::x86::regalloc::support::{
+            block_pressure, liveness_step_backward, pressure_steps,
+        };
+        let mut cx = new_context();
+        let function = MIFunction::new(&mut cx, "pressure");
+        let block = cx.add_block(function.body, "entry", Default::default());
+        let ty = |class| Type::Class(ClassConstraint::new(class));
+        let x = cx.add_argument(block, ty(CLS_GR64));
+        let y = cx.add_argument(block, ty(CLS_FR32));
+        let name = instruction_op(&mut cx, JMP_1);
+        let def = cx.add_operation(block, name, OperationProperties::machine(JMP_1));
+        let z = cx.add_result(def, ty(CLS_GR32));
+        for inputs in [&[x, y, x, z][..], &[y, z]] {
+            let op = cx.add_operation(block, name, OperationProperties::machine(JMP_1));
+            for &input in inputs {
+                let constraint = cx.value(input).ty.clone();
+                add_mi_operand(&mut cx, op, Some(input), Some(constraint));
+            }
+        }
+        let banks = [
+            PressureBank::new("GPR", CLS_GR64.members().collect()),
+            PressureBank::new("XMM", CLS_VR128.members().collect()),
+        ];
+        let exit = LiveValues::from_order(vec![x, z]);
+        let mut live = exit.clone();
+        pressure_steps(&cx, block, &banks, &exit, |index, counts| {
+            if index == 3 {
+                assert_eq!(counts, [2, 0]);
+                return;
+            }
+            let op = cx.block(block).operations()[index];
+            assert_eq!(
+                counts,
+                banks.each_ref().map(|bank| instruction_pressure::<true>(
+                    &cx,
+                    bank,
+                    op,
+                    &live.order
+                ))
+            );
+            liveness_step_backward(&cx, op, &mut live);
+        });
+        let peaks = block_pressure(&cx, block, &banks, &exit);
+        assert_eq!(peaks[0].operation_index, Some(0));
     }
 }

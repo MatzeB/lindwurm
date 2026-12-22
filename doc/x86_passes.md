@@ -70,3 +70,10 @@ python3 scripts/llvm2mir_compare.py WORKDIR --stop-after= \
 ```
 
 Small fixtures: `tests/fixtures/mir_passes/analyses/` (`mir_passes.rs`).
+
+The allocator and the pressure notes use the same backwards walk. Each bank starts
+with its live-out values. Removing results gives the values that cross an instruction.
+Their count and membership determine its pressure together with its register constraints.
+Adding operands prepares the next step, even for an unscheduled operation. Equal peaks
+keep the earliest scheduled instruction. After carrying loop invariants, only edited
+blocks and blocks with different live-out membership need another pressure walk.
