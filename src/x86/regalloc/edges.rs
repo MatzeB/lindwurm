@@ -17,7 +17,7 @@ use crate::x86::schedule::pressure::{LiveValues, Liveness};
 
 #[cold]
 pub(super) fn refuse_edge(env: &Env, message: String) -> ! {
-    crate::raise::raise(crate::raise::Raised::AllocationEdge(format!(
+    crate::raise::raise(crate::raise::Raised::RefusedInput(format!(
         "@{}: {message}",
         env.function.name.escaped()
     )))
@@ -1442,7 +1442,7 @@ mod tests {
         let check = |env: &Env, stored, edge| {
             crate::raise::catch(|| check_shared_branch_store(env, source, stored, value, edge))
         };
-        let conflict = crate::raise::Raised::AllocationEdge(format!(
+        let conflict = crate::raise::Raised::RefusedInput(format!(
             "@shared: source: storing other into the slot of value in front of the shared branch overwrites value, which right reads from it; {SPLIT_EDGE}"
         ));
         assert_eq!(check(&env, value, Some(to_left)), Ok(()));

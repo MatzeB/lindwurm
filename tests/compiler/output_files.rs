@@ -82,6 +82,24 @@ fn output_files() {
         failure(run(&dir, bin, "bad.ll", "new.s", &[]));
         assert!(!dir.join("new.s").exists());
         assert_eq!(fs::read(&usage).unwrap(), b"previous");
+        // cg.inline_asm_qr.t fails during emission. Keep both files even then.
+        fs::copy(emit.join("isel/inline_asm_qr_reject.ll"), dir.join("qr.ll")).unwrap();
+        let prefix = if bin == env!("CARGO_BIN_EXE_cg_test") {
+            "error"
+        } else {
+            "llpc_backend"
+        };
+        let message =
+            format!("{prefix}: @no_high_byte: invalid operand in inline asm: '# ${{0:h}}'\n");
+        for output in ["out.s", "new.s"] {
+            let result = run(&dir, bin, "qr.ll", output, &["-stack-usage-file=out.su"]);
+            assert_eq!(result.stderr, message.as_bytes());
+            assert!(result.stdout.is_empty());
+            failure(result);
+            assert!(!dir.join("new.s").exists());
+            assert_eq!(fs::read(&file).unwrap(), b"old");
+            assert_eq!(fs::read(&usage).unwrap(), b"previous");
+        }
         // An actual write failure after opening the replacement.
         failure(shell(r#"trap '' XFSZ; ulimit -f 0; "$1" ok.ll -o out.s"#));
         assert_eq!(fs::read(&file).unwrap(), b"old");

@@ -6,8 +6,8 @@
 
 use super::operands::{AsmOperand, AsmOperandKind, AsmOperands, CondCode, PropValue};
 use super::registers::{
-    CLS_GR64, R_DF, R_EFLAGS, R_FPSW, Register, RegisterUnits, SubRegIndex, sub_8bit, sub_8bit_hi,
-    sub_16bit, sub_32bit,
+    CLS_GR64, CLS_GR64_ABCD, CLS_GR64_NOREX, R_DF, R_EFLAGS, R_FPSW, Register, RegisterClass,
+    RegisterUnits, SubRegIndex, sub_8bit, sub_8bit_hi, sub_16bit, sub_32bit,
 };
 use crate::ir::OperationId;
 use crate::mir::{Context, OperationProperties, Type};
@@ -248,11 +248,24 @@ pub fn gpr_part_bits(part: Option<SubRegIndex>) -> u32 {
     }
 }
 
+pub(crate) const GPR_CLASSES: [RegisterClass; 3] = [CLS_GR64, CLS_GR64_NOREX, CLS_GR64_ABCD];
+
+/// The widest class among the codes. At eight bits R needs a low byte without REX.
+pub(crate) fn gpr_class(codes: &str, bits: u32) -> RegisterClass {
+    if codes.contains(['r', 'q', 'l', 'g']) {
+        CLS_GR64
+    } else if codes.contains('R') && bits != 8 {
+        CLS_GR64_NOREX
+    } else {
+        CLS_GR64_ABCD
+    }
+}
+
 /// Whether a register constraint is a general-purpose register or their class.
 fn uses_gpr(constraint: &Type) -> bool {
     match constraint {
         Type::Register(fixed) => CLS_GR64.contains(fixed.register),
-        Type::Class(class) => class.class == CLS_GR64,
+        Type::Class(class) => GPR_CLASSES.contains(&class.class),
         _ => false,
     }
 }

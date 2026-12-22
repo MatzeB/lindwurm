@@ -287,6 +287,40 @@ define {ty} @f({ty} %a) "target-cpu"="skylake-avx512" "min-legal-vector-width"="
     }
 }
 
+/// Python's cg.inline_asm_qr.t.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn inline_asm_qr() {
+    let input = include_str!("../../python/test/x86/isel/inline_asm_qr.ll");
+    let output = driver::compile_llvm(input, &Options::default())
+        .unwrap()
+        .into_utf8()
+        .unwrap();
+    let templates: Vec<_> = output
+        .split("#APP\n")
+        .skip(1)
+        .map(|asm| asm.lines().next().unwrap().trim())
+        .collect();
+    assert_eq!(
+        templates,
+        [
+            "movb %dh, %dl",
+            "movb %cl, %dh",
+            "leaq 1(%rbp), %rbp",
+            "addw %cx, %dx",
+            "movzbl %dl, %edx",
+            "movzwl %dx, %edx",
+            "movl %edx, %edx",
+            "movzbl %dl, %edx",
+            "movzbl %sil, %esi",
+            "movzwl %si, %esi",
+            "movl %esi, %esi",
+            "movzbl %sil, %esi",
+        ]
+    );
+    super::run_with_checker("x86/isel/inline_asm_qr", &["--check-regalloc"]);
+}
+
 /// Python's cg.inline_asm_clobbers.t.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]

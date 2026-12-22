@@ -1458,6 +1458,7 @@ impl<'a> Emitter<'a> {
                 modifier,
                 &|name| symbols.symbol_name(format, name),
                 asm.intel_dialect,
+                (self.function_name, template),
             )
         };
         for line in format_inline_asm(template, &mut render, unique, asm.intel_dialect)? {
@@ -1974,6 +1975,7 @@ fn inline_asm_operand(
     modifier: Option<&str>,
     symbol_name: &dyn Fn(&[u8]) -> ByteString,
     intel: bool,
+    (function, template): (&[u8], &[u8]),
 ) -> Res<ByteString> {
     if entry.kind == AsmOperandKind::FlagOutput {
         return Err(format!(
@@ -2028,9 +2030,14 @@ fn inline_asm_operand(
     if CLS_GR64.contains(register) {
         let default = default_sub_register(cx, operation, entry)?;
         if let Some(sub) = operand_sub_register(default, modifier)? {
-            register = register
-                .recursive_sub_register(sub)
-                .ok_or("no such sub-register")?;
+            register = register.recursive_sub_register(sub).unwrap_or_else(|| {
+                // A high byte requested from a register without one.
+                crate::raise::raise(crate::raise::Raised::RefusedInput(format!(
+                    "@{}: invalid operand in inline asm: {}",
+                    function.escaped(),
+                    crate::bytes::python_repr(template, false)
+                )))
+            });
         }
     } else if let Some(modifier) = modifier {
         register = vector_register_width(register, modifier)?;

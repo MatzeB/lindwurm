@@ -2142,7 +2142,7 @@ fn no_register(env: &Env, register_class: RegisterClass, before: OperationId) ->
         let Some(PropValue::Template(template)) = property(env.cx, before, "template") else {
             panic!("inline assembly without a template")
         };
-        crate::raise::raise(crate::raise::Raised::InlineAsmRegisters(format!(
+        crate::raise::raise(crate::raise::Raised::RefusedInput(format!(
             "@{}: inline assembly requires more registers than available: {}",
             env.function.name.escaped(),
             crate::bytes::python_repr(template, false),

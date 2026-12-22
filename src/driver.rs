@@ -75,8 +75,7 @@ const DEFAULT_DATA_LAYOUT: &str =
 /// Why a run failed.
 #[derive(Debug)]
 pub enum DriverError {
-    InlineAsmRegisters(String),
-    AllocationEdge(String),
+    RefusedInput(String),
     Message(String),
     /// Python's check_mir prints all errors of the first invalid input function.
     FunctionCheck(Vec<crate::ir::VerifyError>),
@@ -85,9 +84,7 @@ use DriverError::Message;
 impl std::fmt::Display for DriverError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::InlineAsmRegisters(text) | Self::AllocationEdge(text) | Message(text) => {
-                f.write_str(text)
-            }
+            Self::RefusedInput(text) | Message(text) => f.write_str(text),
             Self::FunctionCheck(errors) => {
                 f.write_str("Function check failed:")?;
                 for error in errors {
@@ -104,12 +101,11 @@ fn fail<T>(message: impl Into<String>) -> Result<T> {
     Err(Message(message.into()))
 }
 /// Run `work`, reporting an error [raised](crate::raise) in it as its error: Python's drivers
-/// catch `InvalidKeywordError` and `InlineAsmRegistersError` around `main`.
+/// catch `InvalidKeywordError` and `InlineAsmRefusedError` around `main`.
 fn catching_raised<T>(work: impl FnOnce() -> Result<T>) -> Result<T> {
     crate::raise::catch(work).unwrap_or_else(|error| {
         Err(match error {
-            crate::raise::Raised::InlineAsmRegisters(text) => DriverError::InlineAsmRegisters(text),
-            crate::raise::Raised::AllocationEdge(text) => DriverError::AllocationEdge(text),
+            crate::raise::Raised::RefusedInput(text) => DriverError::RefusedInput(text),
             other => Message(other.to_string()),
         })
     })

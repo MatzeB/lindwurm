@@ -16,7 +16,9 @@ use crate::mir::{ClassConstraint, DataValue, FixedRegister, LlvmType, Type};
 use crate::x86::available_registers::missing_register_units;
 use crate::x86::builder::{Input, MachineBuilder};
 use crate::x86::features::{FeatureAVX512, FeatureBWI, FeatureEGPR, Features};
-use crate::x86::inline_asm::{Constraint, gpr_subregister, parse_constraints};
+use crate::x86::inline_asm::{
+    Constraint, GPR_CLASSES, gpr_class, gpr_subregister, parse_constraints,
+};
 use crate::x86::instructions::{
     INLINEASM, INLINEASM_BR, KMOVDkr, KMOVDrk, KMOVQkr, KMOVQrk, KMOVWkr, KMOVWrk, MOV64toPQIrr,
     MOVDI2PDIrr, MOVPDI2DIrr, MOVPQIto64rr, Opcode, SHL32ri, SHR32ri,
@@ -147,7 +149,7 @@ fn fixed(register: Register, ty: &LlvmType, bits: u32) -> Result<(Register, Opti
     Ok((full, index))
 }
 
-fn register_class(constraint: &Constraint, ty: &LlvmType) -> Result<RegisterClass> {
+fn register_class(constraint: &Constraint, ty: &LlvmType, bits: u32) -> Result<RegisterClass> {
     if is_vector(ty) && constraint.allows_vector() {
         return Ok(match vector_bits(ty) {
             256 => CLS_VR256,
@@ -156,7 +158,7 @@ fn register_class(constraint: &Constraint, ty: &LlvmType) -> Result<RegisterClas
         });
     }
     if constraint.allows_register() {
-        return Ok(CLS_GR64);
+        return Ok(gpr_class(&constraint.codes, bits));
     }
     Err(format!(
         "inline asm constraint '{}' for a value of type {ty}",
@@ -175,7 +177,8 @@ enum Deferred {
     /// fixed register copy all of it, and no `movb` to AH can read a register that needs REX.
     HighByte(ValueId),
     /// An integer zero-extended from the first width to the second, for a wider tied register.
-    Extended(ValueId, u32, u32),
+    Extended(ValueId, u32, u32, Option<RegisterClass>),
+    Constrained(ValueId, RegisterClass),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -206,7 +209,7 @@ impl RegisterBinding {
     ) -> Result<Self> {
         let gpr = match location {
             Location::Register(register) => CLS_GR64.contains(register),
-            Location::Class(class) => class == CLS_GR64,
+            Location::Class(class) => GPR_CLASSES.contains(&class),
         };
         let moves = if part == Some(sub_8bit_hi) {
             Some((SHL32ri, SHR32ri))
@@ -276,8 +279,8 @@ impl RegisterBinding {
             let (location, part) = fixed(register, ty, bits)?;
             return Self::new(Location::Register(location), part, ty, bits);
         }
-        let class = register_class(constraint, ty)?;
-        let part = if class == CLS_GR64 {
+        let class = register_class(constraint, ty, bits)?;
+        let part = if GPR_CLASSES.contains(&class) {
             gpr_subregister(bits)
         } else {
             None
@@ -285,10 +288,19 @@ impl RegisterBinding {
         Self::new(Location::Class(class), part, ty, bits)
     }
 
+    fn narrow_gpr(&self) -> Option<RegisterClass> {
+        match self.location {
+            Location::Class(class) if class != CLS_GR64 && GPR_CLASSES.contains(&class) => {
+                Some(class)
+            }
+            _ => None,
+        }
+    }
+
     fn is_gpr(&self) -> bool {
         match self.location {
             Location::Register(register) => CLS_GR64.contains(register),
-            Location::Class(class) => class == CLS_GR64,
+            Location::Class(class) => GPR_CLASSES.contains(&class),
         }
     }
 
@@ -329,7 +341,10 @@ impl Selector<'_> {
             Some(SHL32ri) => Deferred::HighByte(argument),
             read if binding.ty == LlvmType::Integer(1) => Deferred::Boolean(argument, read),
             Some(opcode) => Deferred::Move(opcode, argument),
-            None => return self.input_of(argument),
+            None => match binding.narrow_gpr() {
+                Some(class) => Deferred::Constrained(argument, class),
+                None => return self.input_of(argument),
+            },
         });
         Input::Empty
     }
@@ -386,6 +401,7 @@ impl Selector<'_> {
                 argument,
                 from_bits,
                 binding.bits.max(32),
+                input_binding.narrow_gpr(),
             ));
             Input::Empty
         } else {
@@ -811,8 +827,20 @@ impl Selector<'_> {
                 }
                 Deferred::Move(opcode, argument) => self.register_move(block, opcode, argument)?,
                 Deferred::HighByte(argument) => self.shift_high_byte(block, SHL32ri, argument)?,
-                Deferred::Extended(argument, from_bits, to_bits) => {
-                    self.extended(block, argument, from_bits, to_bits, false)?
+                Deferred::Constrained(argument, class) => {
+                    self.constrained_register(block, self.input_of(argument), class)?
+                }
+                Deferred::Extended(argument, from_bits, to_bits, class) => {
+                    let value = self.extended(block, argument, from_bits, to_bits, false)?;
+                    // Already selected. Only a fixed result outside the class needs a copy.
+                    if let Some(class) = class
+                        && let Type::Register(fixed) = &self.cx.value(value).ty
+                        && !class.contains(fixed.register)
+                    {
+                        self.constrained_register(block, Input::Now(value), class)?
+                    } else {
+                        value
+                    }
                 }
             };
             self.cx.set_operand(operand, Some(value));

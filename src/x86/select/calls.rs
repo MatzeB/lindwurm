@@ -196,19 +196,19 @@ impl Selector<'_> {
         self.call_or_invoke(call, tail, false)
     }
 
-    /// A copy of `source` in GR64_TC (Python `_isel_constrained_register`): tail targets must leave
-    /// callee-saved registers before the epilogue pops them. A class constraint alone cannot read
-    /// an inline-asm result fixed in such a register; the explicit copy provides that transition.
-    /// The combiner bypasses the copy when the target is also an argument.
-    fn tail_call_register(&mut self, block: crate::ir::BlockId, source: Input) -> Result<ValueId> {
+    /// Copy into a class that may exclude the source's fixed register. Tail targets must
+    /// leave callee-saved registers before the epilogue pops them. Inline assembly with Q
+    /// or R can also require an argument outside its incoming register.
+    pub(super) fn constrained_register(
+        &mut self,
+        block: crate::ir::BlockId,
+        source: Input,
+        class: RegisterClass,
+    ) -> Result<ValueId> {
         let built = self.build(MachineBuilder::new(MOV64rr, block).reg("src", source))?;
         let copy = built.result("dst");
-        self.cx.set_value_type(
-            copy,
-            Type::Class(crate::mir::ClassConstraint::new(
-                crate::x86::registers::CLS_GR64_TC,
-            )),
-        );
+        self.cx
+            .set_value_type(copy, Type::Class(crate::mir::ClassConstraint::new(class)));
         Ok(copy)
     }
 
@@ -826,7 +826,7 @@ impl Selector<'_> {
         }
         let mut empties = built.empty.iter();
         for source in tail_copies {
-            let copy = self.tail_call_register(block, source)?;
+            let copy = self.constrained_register(block, source, CLS_GR64_TC)?;
             self.cx
                 .set_operand(*empties.next().expect("a tail target operand"), Some(copy));
         }
