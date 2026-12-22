@@ -128,7 +128,7 @@ from mir.mioperation import (
 )
 from mir.pseudo_probe import append_block_probes
 from mir.traits import NO_CODE, UNSCHEDULED
-from mir.unreachable import remove_blocks
+from mir.unreachable import remove_blocks, remove_unreachable_blocks
 from passes.analysis import AnalysisManager
 from scheduler.block_layout import forwarded_value, forwarding_blocks
 
@@ -455,6 +455,10 @@ def duplicate_return_blocks(
             _copy_into(block, predecessor, values, clone_properties)
         if not block.ins:
             remove_blocks(function, [block])
+    if changed and forward:
+        # A forwarded jump-only block whose predecessors all took copies
+        # has none left, and keeps the block it jumps to (mir/unreachable.py).
+        remove_unreachable_blocks(function)
     return changed
 
 
@@ -480,6 +484,7 @@ def duplicate_branch_tails(
     frequency = compute_block_frequencies(
         loops, mir_branch_probabilities(loops)
     ).frequency
+    changed = False
     for block in list(function.blocks):
         if (
             block is entry
@@ -509,6 +514,7 @@ def duplicate_branch_tails(
         if not _clonable(block, clone_properties):
             continue
         contained = _self_contained(block)
+        changed = True
         copies = [
             (predecessor, _copy_into(block, predecessor, values, clone_properties))
             for predecessor, values in predecessors
@@ -517,6 +523,9 @@ def duplicate_branch_tails(
             _repair_tail_uses(block, copies)
         if not block.ins:
             remove_blocks(function, [block])
+    if changed and forward:
+        # As in duplicate_return_blocks().
+        remove_unreachable_blocks(function)
 
 
 def _jumps(block: Block) -> bool:

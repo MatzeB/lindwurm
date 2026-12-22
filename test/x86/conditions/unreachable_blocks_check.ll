@@ -9,6 +9,7 @@ declare i64 @dead_phi_input(i64, i64)
 declare i64 @dead_loop(i64, i64)
 declare ptr @dead_address(i64)
 declare i64 @dead_terminators(i64)
+declare i64 @forwarded_return(i64)
 
 define i64 @twice(i64 %x) {
   %r = shl i64 %x, 1
@@ -36,6 +37,7 @@ done:
 @n2 = private constant [10 x i8] c"dead_loop\00"
 @n3 = private constant [13 x i8] c"dead_address\00"
 @n4 = private constant [17 x i8] c"dead_terminators\00"
+@n5 = private constant [17 x i8] c"forwarded_return\00"
 
 define i32 @main() {
   %r1 = call i64 @dead_phi_input(i64 5, i64 100)
@@ -50,6 +52,9 @@ define i32 @main() {
   %r4 = call i64 @dead_terminators(i64 21)
   %c4 = icmp eq i64 %r4, 42
   call void @check(i1 %c4, ptr @n4)
+  %r5 = call i64 @forwarded_return(i64 77)
+  %c5 = icmp eq i64 %r5, 77
+  call void @check(i1 %c5, ptr @n5)
   %f = load i32, ptr @failures
   ret i32 %f
 }

@@ -70,4 +70,15 @@ join:
   ret i64 %p
 }
 
+; After allocation, a copy of the return goes into the entry through the
+; jump-only block between them, which tail duplication then removes too.
+define i64 @forwarded_return(i64 %a) #0 {
+entry:
+  br label %middle
+middle:
+  br label %done
+done:
+  ret i64 %a
+}
+
 attributes #0 = { nounwind "target-cpu"="haswell" "tune-cpu"="znver4" }

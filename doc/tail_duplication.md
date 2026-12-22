@@ -248,7 +248,9 @@ emits it, at the cost of the bytes of the copy where the jump was free;
 that is the case LLVM's layout-time duplication decides by block
 frequencies, and the small late limit keeps it cheap. Jump-only blocks that
 an edge passes through stay for their other predecessors; layout forwards
-or removes them as before.
+them as before. One whose predecessors all took copies has none left, and
+the pass removes it with what only it reached (mir/unreachable.py), as
+`duplicate_branch_tails()` does.
 
 ## Conditional tails after layout
 

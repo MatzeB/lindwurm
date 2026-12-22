@@ -81,5 +81,8 @@ def remove_blocks(function: MIFunction, blocks: list[Block]) -> None:
             function.value_names.pop(argument, None)
         block.arguments.clear()
         block.parent = None
+    if len(blocks) == 1:
+        function.blocks.remove(blocks[0])
+        return
     removed = set(blocks)
     function.blocks[:] = [block for block in function.blocks if block not in removed]
