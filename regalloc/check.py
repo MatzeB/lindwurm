@@ -515,6 +515,11 @@ class _Checker:
     slots: set[object] = field(default_factory=set)
     # The widths of the narrow transfers that left a `Truncated` value.
     truncations: set[int] = field(default_factory=set)
+    # What any location of the block being transferred held at its entry or
+    # was given since: a value outside it is nowhere for `kill()` to find.
+    present: set[Value | Truncated] = field(default_factory=set)
+    # The values that each inserted operation's register results recreate.
+    recreated: dict[Operation, tuple[Contents, ...]] = field(default_factory=dict)
 
     def name(self, value: Value | Truncated) -> str:
         if isinstance(value, Truncated):
@@ -597,6 +602,8 @@ class _Checker:
         if value in self.snapshot.invariant_values:
             return
         stale = {value, *(Truncated(value, bits) for bits in self.truncations)}
+        if stale.isdisjoint(self.present):
+            return
         for location, contents in state.items():
             if not stale.isdisjoint(contents):
                 state[location] = contents - stale
@@ -699,6 +706,7 @@ class _Checker:
 
     def transfer(self, block: Block, state: FlowState, check: bool) -> None:
         snapshot = self.snapshot
+        self.present = set().union(*state.values())
         for operation in block.operations:
             expected = snapshot.operands.get(operation)
             if expected is not None:
@@ -717,8 +725,10 @@ class _Checker:
                     # beside it, reads it.
                     if result in snapshot.definitions:
                         self.kill(state, result)
-                        state[result] = snapshot.twins.get(result) or frozenset(
-                            (result,)
+                        self.put(
+                            state,
+                            result,
+                            snapshot.twins.get(result) or frozenset((result,)),
                         )
                 continue
             replaced = next(
@@ -736,7 +746,7 @@ class _Checker:
                 for result in operation.results:
                     if result in snapshot.definitions:
                         self.kill(state, result)
-                        state[result] = frozenset((result,))
+                        self.put(state, result, frozenset((result,)))
                 continue
             kind = self.hooks.classify(operation)
             if isinstance(kind, Move):
@@ -750,19 +760,33 @@ class _Checker:
                 for (operand, _), (result, contents) in zip(
                     kind.pairs, moved, strict=True
                 ):
-                    state[result] = self._narrow_moved(
-                        self.truncate(contents, kind.bits), kind.bits, operation.name
+                    self.put(
+                        state,
+                        result,
+                        self._narrow_moved(
+                            self.truncate(contents, kind.bits),
+                            kind.bits,
+                            operation.name,
+                        ),
                     )
                     self.origins[result] = describe_operation(operation)
                     self.sources[result] = _Moved(operation.operands[operand].value)
             elif isinstance(kind, SlotStore):
                 value = operation.operands[kind.operand].value
-                state[kind.slot] = self.truncate(state.get(value, _UNKNOWN), kind.bits)
+                self.put(
+                    state,
+                    kind.slot,
+                    self.truncate(state.get(value, _UNKNOWN), kind.bits),
+                )
             elif isinstance(kind, SlotConstant):
-                state[kind.slot] = self.stored_constant(kind)
+                self.put(state, kind.slot, self.stored_constant(kind))
             elif isinstance(kind, SlotLoad):
                 result = operation.results[kind.result]
-                state[result] = self.truncate(state.get(kind.slot, _UNKNOWN), kind.bits)
+                self.put(
+                    state,
+                    result,
+                    self.truncate(state.get(kind.slot, _UNKNOWN), kind.bits),
+                )
                 self.origins[result] = f"reload by {describe_operation(operation)}"
                 self.sources[result] = _Loaded(kind.slot, block)
             else:
@@ -781,7 +805,22 @@ class _Checker:
         )
         return self.truncate(values, bits)
 
+    def put(self, state: FlowState, location: Location, contents: Contents) -> None:
+        state[location] = contents
+        self.present.update(contents)
+
     def rematerialized(self, operation: Operation, state: FlowState) -> None:
+        recreated = self.recreated.get(operation)
+        if recreated is None:
+            recreated = self.recreated[operation] = self._recreated(operation)
+        for number, result in enumerate(operation.results):
+            if _is_register_value(result):
+                self.put(state, result, recreated[number])
+                self.origins[result] = f"inserted {describe_operation(operation)}"
+
+    def _recreated(self, operation: Operation) -> tuple[Contents, ...]:
+        """For each result of an inserted operation, the original values its
+        register holds: those of the invariant operations it recreates."""
         candidates = []
         if _is_invariant(operation):
             candidates = [
@@ -792,11 +831,10 @@ class _Checker:
             ]
             for name in self.hooks.recreates(operation):
                 candidates.extend(self.snapshot.invariant.get(name, ()))
-        for number, result in enumerate(operation.results):
-            if not _is_register_value(result):
-                continue
-            state[result] = frozenset(recipe.results[number] for recipe in candidates)
-            self.origins[result] = f"inserted {describe_operation(operation)}"
+        return tuple(
+            frozenset(recipe.results[number] for recipe in candidates)
+            for number in range(len(operation.results))
+        )
 
     def check_operation(
         self,
