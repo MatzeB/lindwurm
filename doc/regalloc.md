@@ -1405,10 +1405,12 @@ unused values carried through an inner loop to a later use, within the budget.
 
 Before allocation, `_prepare_loop_costs()` records each loop's peak demand
 per bank, including nested loops, from the pressure of the loops' blocks that
-carrying invariants measured, measured again only if it changed the function.
+carrying invariants measured and refreshed for affected blocks.
 The loop regions are intervals in one block order. Read positions index that
-order, and child summaries supply the clobbers and peak demand of nested
-loops. Deeply nested regions share the block and read indexes.
+order, and child summaries supply clobbers, peak demand and the presence
+of calls in nested loops. Record calls separately because a clobber mask
+alone does not imply a call. Allocation preserves the calls in each loop.
+Deeply nested regions share the block and read indexes.
 Values whose next-use distance is below the
 loop-exit penalty compete for compatible free registers without a pressure cap.
 Subtracting incoming values from peak demand estimates the space needed by

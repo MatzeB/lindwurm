@@ -561,6 +561,8 @@ class RegAllocContext:
         default_factory=dict, repr=False
     )
 
+    calling_loops: set[Loop[Block]] = field(default_factory=set)
+
     allocated_blocks: set[Block] = field(default_factory=set)
     # One slot per pre-regalloc value, for the whole function.
     spill_infos: dict[Value, StackObject] = field(default_factory=dict)
@@ -1724,11 +1726,14 @@ def _prepare_loop_costs(
     # Index reads once. An interval query replaces a set of all values read
     # by each loop, which would repeat the inner loops' reads at every level.
     block_clobbers: dict[Block, RegisterUnits] = {}
+    calling_blocks: set[Block] = set()
     for index, block in enumerate(ctx.loop_members[root]):
         clobbers = 0
         reads: ValueSet = set()
         for operation in block.operations:
             clobbers |= _operation_clobbers(operation)
+            if operation.name.has_trait(IS_CALL):
+                calling_blocks.add(block)
             reads.update(operand.value for operand in operation.operands)
         reads.update(operand.value for edge in block.outs for operand in edge.operands)
         block_clobbers[block] = clobbers
@@ -1742,8 +1747,12 @@ def _prepare_loop_costs(
         for member in loop.members:
             if isinstance(member, Loop):
                 clobbers |= ctx.loop_clobbers[member]
+                if member in ctx.calling_loops:
+                    ctx.calling_loops.add(loop)
             else:
                 clobbers |= block_clobbers[member]
+                if member in calling_blocks:
+                    ctx.calling_loops.add(loop)
         ctx.loop_clobbers[loop] = clobbers
         if loop is not root and pressure is not None:
             ctx.loop_pressure[loop] = {
@@ -5193,15 +5202,6 @@ def _lost_before_use(
     )
 
 
-def _loop_calls(ctx: RegAllocContext, loop: Loop[Block]) -> bool:
-    """Whether a block of `loop`, nested loops included, calls."""
-    return any(
-        operation.name.has_trait(IS_CALL)
-        for member in ctx.loop_members[loop]
-        for operation in member.operations
-    )
-
-
 # Blocks _header_keeps() walks from a join to its loop's header at most.
 _HEADER_WALK_BLOCKS = 32
 
@@ -5244,7 +5244,7 @@ def _header_keeps(
     if recipe and "no-header-keeps-recipes" in ctx.experiments:
         # Recreated where it is needed, at no restore's cost.
         return False
-    if not recipe and not _loop_calls(ctx, loop):
+    if not recipe and loop not in ctx.calling_loops:
         return False
     if recipe and any(
         incoming.register.get(value) is not register
@@ -5382,7 +5382,7 @@ def _takes_pending_home(
         return False
     assert ctx.flow is not None
     loop = ctx.flow.loops.node2loop[block]
-    if not _loop_calls(ctx, loop):
+    if loop not in ctx.calling_loops:
         # Without a call, the values the loop has no room for can go to
         # memory instead; nothing says a resident has to.
         return False
