@@ -12,9 +12,9 @@ The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --a
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With the default debug verification levels, all 100 files of each of seeds 7242, 7243
-and 7244 match exactly (297 distinct files from the local corpus of 14,476), as do all 50
-files of seed 7245 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
+With the default debug verification levels, all 100 files of each of seeds 7246, 7247
+and 7248 match exactly (298 distinct files from the local corpus of 14,476), as do all 50
+files of seed 7249 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
 old and new allocator lookahead agreed at every block entry, exit and suffix position
 on seeds 7186–7188, 7189 static and seven Haswell inputs tuned for znver4 after
 converting block positions to distances from the query. At `ca884c9d9`, seeds 7174–7176 and 7177 static also
@@ -25,12 +25,23 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `dd08fe145` in all 43,428 comparisons.
+Assembly, diagnostics and exit status match `adb7561d3` in all 43,428 comparisons.
+
+Across nine Haswell inputs tuned for znver4 with static relocation, the four
+selection changes through `ba29fb03e` reduced dist instructions in selection
+by 3.48% and overall by 1.23% relative to `adb7561d3`. The lookahead change
+at `e72aef107` reduced allocation instructions by a further 1.18% (ceval
+3.33%, sqlite3 1.02%, reader 0.98%). Together they saved 1.52% overall
+and 0.99% on the 15 small inputs. On the nine inputs and 350 samples above,
+the definition-order comparison matched all 40,480 walks, including order
+within each block. The printed `regalloc.flow` matched before and after
+the lookahead change. Moving and copying cursor hints cost about 0.05%
+of total instructions, so the cursor API is unchanged.
 
 The allocator changes through `f2b023c48` reduced dist user instructions by 2.72% over nine
 Haswell inputs tuned for znver4 with static relocation, relative to `dd08fe145`. Allocation alone
 used 7.95% fewer instructions (ceval 14.55%, sqlite3 8.00%, reader 4.35%). On those nine inputs
-and the 350 corpus samples above, a scratch build compared the pressure peaks and their
+and the 350 corpus samples from seeds 7242–7245, a scratch build compared the pressure peaks and their
 locations, ordered live-ins and live-outs, loop calls and clobbers, and spill-slot costs
 against the old computations. All matched, including the bits of all 6,166 cost queries.
 
@@ -305,6 +316,26 @@ change (`doc/pass_costs.md` describes the mapping). The counts refer to that bui
   preserving reverse trial order, exact ties and budgets. Dist user instructions
   fell 8.18% across the seven inputs and 5.00% across the 15 small inputs with
   Haswell tuned for znver4 and static relocation (sums of paired-run medians).
+
+### Instruction selection
+
+These candidates from the nine-input profile at `adb7561d3` are still open.
+Times are inclusive and overlap. The ranks refer to that profile.
+
+* 4. Share immutable rewrite rule chains across functions (109 ms in
+  `rewrites_of`). Preserve rule order, overlap errors, statistics and limits.
+  Keep closures and caches that depend on the function separate.
+* 5. Of 16.39 million `data_inputs` queries (197 ms), let read-only callers
+  iterate in operand order. Keep snapshots across mutations.
+* 6. Reuse borrowed vector shape information in `vector_ymm::cost` and
+  `vector_legalize::rejects` (195 ms in vector-stage type lookups). A value ID
+  alone cannot identify a type across rewrites.
+* 7. Avoid constructing one lane and masking an already normalized scalar in
+  splat queries (128 ms, 2.11 million `int_lanes` calls). Check poison, undef,
+  negative integers, i1 and wide integers.
+* 10. Share immutable callee attribute pairs during transfer (70 ms, including
+  43 ms on the reader). Keep call and group attributes in order and invalidate
+  on edits.
 
 ### Parsing and assembly
 
