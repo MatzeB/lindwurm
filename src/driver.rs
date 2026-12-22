@@ -415,8 +415,8 @@ pub fn parse_selection(arguments: &[String], selection: &mut Selection) -> Resul
                     selection.analyses.push(analysis.to_string());
                 }
             }
-            // Python's value-flow verifier and its cost report on standard error: no effect on the output.
-            "--check-regalloc" | "--emit" | "--emit-cost" => {}
+            "--check-regalloc" => selection.policy.check_regalloc = true,
+            "--emit" | "--emit-cost" => {}
             "--asm" => {
                 selection.asm_body = Some(match value(&mut iter)?.as_str() {
                     "body" => true,
@@ -1995,6 +1995,8 @@ fn run_stage(
                     &policy,
                     overrides.carry_loop_invariants.unwrap_or(true),
                     &policy.regalloc_experiments,
+                    overrides.check_regalloc
+                        || matches!(Verification::current(), Verification::EachPass),
                     am,
                 )
                 .map_err(Message)?;

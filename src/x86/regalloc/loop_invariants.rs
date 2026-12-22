@@ -4,7 +4,7 @@
 //!
 //! Public API:
 //! - `CarriedValue { value, loop_id }` (Python `CarriedValue.value` / `.loop`)
-//! - `carry_loop_invariants(cx, function, &pressure, &loop_info, &frequencies, register_class,
+//! - `carry_loop_invariants(cx, function, &pressure, &liveness, &loop_info, &frequencies, register_class,
 //!   stand_in, rematerializable, rematerialize, is_constant_pool_load, fold_constant)
 //!   -> (OrderedMap<ValueId, CarriedValue>, HashSet<BlockId>)`
 //!   with `pressure` from `support::compute_register_pressure` (all blocks, or at least
@@ -131,6 +131,7 @@ pub fn carry_loop_invariants(
     cx: &mut Context,
     function: &MIFunction,
     pressure: &RegisterPressure,
+    liveness: &crate::x86::schedule::pressure::Liveness,
     loop_info: &LoopInfo<BlockId>,
     frequencies: &BlockFrequencyInfo<BlockId>,
     register_class: &dyn Fn(&Context, ValueId) -> Option<RegisterClass>,
@@ -146,7 +147,6 @@ pub fn carry_loop_invariants(
         return (OrderedMap::default(), HashSet::default());
     }
     let banks = &pressure.banks;
-    let liveness = super::super::schedule::pressure::compute_liveness(cx, function);
     let regions = loop_regions(loop_info);
     let entered = loops_with_boundary_edges(
         loop_info,

@@ -226,6 +226,7 @@ fn parse_arguments(
     options.selection.codegen = driver::CodegenOptions::after(&header_codegen, &explicit_codegen);
     // Policy choices combine: an explicit one replaces the header's.
     options.selection.policy = header_policy;
+    options.selection.policy.check_regalloc |= explicit_policy.check_regalloc;
     options.selection.policy.tls_descriptors |= explicit_policy.tls_descriptors;
     options.selection.policy.static_relocation |= explicit_policy.static_relocation;
     if explicit_policy.object_format.is_some() {

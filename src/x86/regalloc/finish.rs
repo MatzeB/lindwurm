@@ -2089,6 +2089,7 @@ fn isolate_edge_moves(env: &mut Env, edges: &[EdgeId], am: &mut crate::mir::anal
 pub fn allocate_registers(
     env: &mut Env,
     am: &mut crate::mir::analyses::Manager<'_>,
+    check_liveness: bool,
 ) -> Result<(), String> {
     let entry = env
         .function
@@ -2117,6 +2118,7 @@ pub fn allocate_registers(
             env.function,
             &env.ctx.pressure_banks,
             Some(&in_loops),
+            Some(&env.ctx.liveness),
         ));
     }
     if let Some(initial) = &mut pressure
@@ -2128,6 +2130,7 @@ pub fn allocate_registers(
             env.cx,
             env.function,
             initial,
+            &env.ctx.liveness,
             &loop_info,
             &frequencies,
             &|cx, v| hooks::copy_register_class(cx, v),
@@ -2144,6 +2147,31 @@ pub fn allocate_registers(
             let updated = compute_liveness(env.cx, env.function);
             initial.refresh(env.cx, &changed, &env.ctx.liveness, &updated);
             env.ctx.liveness = updated;
+        }
+        if check_liveness {
+            // Block order is the function's. Discovery order within each block breaks ties.
+            let fresh = compute_liveness(env.cx, env.function);
+            assert_eq!(env.ctx.liveness.len(), fresh.len());
+            for block in env.function.blocks(env.cx) {
+                let (cached, actual) = (&env.ctx.liveness[block], &fresh[block]);
+                assert_eq!(
+                    cached.live_in.order, actual.live_in.order,
+                    "live-in at {block:?}"
+                );
+                assert_eq!(
+                    cached.live_out.order, actual.live_out.order,
+                    "live-out at {block:?}"
+                );
+            }
+            let full = compute_register_pressure(
+                env.cx,
+                env.function,
+                &env.ctx.pressure_banks,
+                Some(&in_loops),
+                Some(&fresh),
+            );
+            assert_eq!(initial.blocks, full.blocks);
+            assert_eq!(initial.maximum, full.maximum);
         }
     }
     let flow = compute_flow(

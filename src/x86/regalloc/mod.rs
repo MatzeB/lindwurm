@@ -40,6 +40,7 @@ pub fn x86_allocate_registers(
     policy: &X86Policy,
     carry_loop_invariants: bool,
     experiments: &[String],
+    check_liveness: bool,
     am: &mut crate::mir::analyses::Manager<'_>,
 ) -> Result<(), String> {
     let mut unallocatable_units = prelude::reserved_units();
@@ -93,7 +94,7 @@ pub fn x86_allocate_registers(
     ctx.experiments = experiments.to_vec();
     ctx.evex_forms = forms;
     let mut env = Env { cx, function, ctx };
-    finish::allocate_registers(&mut env, am)?;
+    finish::allocate_registers(&mut env, am, check_liveness)?;
     vex::use_vex_moves(cx, function, policy);
     evex::admit_extended_registers(cx, function, policy);
     function

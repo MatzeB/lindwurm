@@ -451,8 +451,16 @@ pub fn compute_register_pressure(
     function: &MIFunction,
     banks: &[PressureBank],
     only: Option<&HashSet<BlockId>>,
+    liveness: Option<&Liveness>,
 ) -> RegisterPressure {
-    let liveness = compute_liveness(cx, function);
+    let owned;
+    let liveness = match liveness {
+        Some(info) => info,
+        None => {
+            owned = compute_liveness(cx, function);
+            &owned
+        }
+    };
     let mut blocks = HashMap::default();
     let mut maximum = vec![0i64; banks.len()];
     for &block in function.blocks(cx) {

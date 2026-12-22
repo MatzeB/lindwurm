@@ -272,6 +272,8 @@ pub struct PolicyOverrides {
     pub demand_placement: bool,
     /// `--no-carry-loop-invariants`: Some(false) turns off carrying loop invariants in the allocator.
     pub carry_loop_invariants: Option<bool>,
+    /// Check the private allocation snapshot after carrying loop invariants.
+    pub check_regalloc: bool,
     /// `--reassociate` / `--no-reassociate` (default on): reassociate scheduled integer sums for
     /// the critical path.
     pub reassociate: Option<bool>,

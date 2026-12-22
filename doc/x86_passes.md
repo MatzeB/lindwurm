@@ -77,3 +77,10 @@ Their count and membership determine its pressure together with its register con
 Adding operands prepares the next step, even for an unscheduled operation. Equal peaks
 keep the earliest scheduled instruction. After carrying loop invariants, only edited
 blocks and blocks with different live-out membership need another pressure walk.
+
+After operand classes are constrained, allocation owns one liveness snapshot for
+pressure, invariant selection and flow. Carrying can change discovery order, which
+breaks ties in allocation. If carrying edits MIR, allocation rebuilds the snapshot
+once. With `--check-regalloc` or `--verify-each`, it checks the ordered live-ins and
+live-outs and every loop block's pressure peaks against a fresh computation.
+Later edge splits update this private snapshot. The MIR verifier computes its own.
