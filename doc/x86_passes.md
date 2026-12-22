@@ -89,3 +89,10 @@ When collecting register clobbers, allocation also records which blocks contain
 calls. Each loop combines the flags and clobbers of its own blocks and its children
 in postorder. A join can then ask whether a loop calls without scanning the loop
 or inferring calls from register clobbers.
+
+When a header argument moves to memory, allocation indexes its pending back-edge
+transfers by spill-slot leader. A join needs the transfers for one slot in loops
+that contain the join. For each source it adds edge weights in the order edges
+first acquired pending transfers across all slots. An earlier argument may have
+skipped an arbitrary input, so the order for one slot alone can give a different
+floating-point sum.

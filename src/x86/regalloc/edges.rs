@@ -994,6 +994,10 @@ pub fn reconcile_from(env: &mut Env, edge: EdgeId) {
 /// `spill_infos` long after it has left the IR.
 pub fn demote_argument(env: &mut Env, block: BlockId, argument: ValueId) {
     stack_object(env, argument);
+    let header = env.ctx.flow.as_ref().and_then(|flow| {
+        let id = *flow.loops.node_to_loop.get(&block)?;
+        (flow.loops.loops[id.0].depth != 0 && flow.loops.header(id) == block).then_some(id)
+    });
     let index = env.cx.value(argument).number();
     let edges: Vec<EdgeId> = env.cx.block(block).incoming().to_vec();
     for edge in edges {
@@ -1010,6 +1014,23 @@ pub fn demote_argument(env: &mut Env, block: BlockId, argument: ValueId) {
                 target: argument,
                 operand: None,
             });
+        if let Some(id) = header
+            && env.ctx.loop_members[&id].contains(&env.cx.edge(edge).source)
+        {
+            let leader = env
+                .ctx
+                .spill_leader
+                .get(&argument)
+                .copied()
+                .unwrap_or(argument);
+            let order = env.ctx.back_edge_order.len();
+            env.ctx.back_edge_order.entry(edge).or_insert(order);
+            env.ctx
+                .slot_back_edges
+                .entry(leader)
+                .or_default()
+                .push((id, edge, operand_value));
+        }
     }
     env.cx.remove_block_argument(argument);
     env.ctx.demoted_arguments.push(argument);

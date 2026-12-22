@@ -2475,27 +2475,11 @@ fn slot_needed_after(
     argument: ValueId,
     leader: ValueId,
 ) -> (f64, f64) {
-    let Some(flow) = ctx.flow.as_ref() else {
-        return (0.0, 0.0);
-    };
     let leader_of = |v: ValueId| ctx.spill_leader.get(&v).copied().unwrap_or(v);
     let mut demoted: HashMap<ValueId, Vec<EdgeId>> = HashMap::default();
-    for (&edge, transfers) in ctx.pending_transfers.iter() {
-        let (source, dest) = (cx.edge(edge).source, cx.edge(edge).dest);
-        let Some(&loop_id) = flow.loops.node_to_loop.get(&dest) else {
-            continue;
-        };
-        if flow.loops.loops[loop_id.0].depth == 0
-            || flow.loops.header(loop_id) != dest
-            || !ctx.loop_members[&loop_id].contains(&block)
-            || !ctx.loop_members[&loop_id].contains(&source)
-        {
-            continue;
-        }
-        for transfer in transfers {
-            if leader_of(transfer.target) == leader {
-                demoted.entry(transfer.source).or_default().push(edge);
-            }
+    for &(id, edge, source) in ctx.slot_back_edges.get(&leader).into_iter().flatten() {
+        if ctx.loop_members[&id].contains(&block) {
+            demoted.entry(source).or_default().push(edge);
         }
     }
     if demoted.is_empty() {
@@ -2506,8 +2490,13 @@ fn slot_needed_after(
     let mut feeders: HashMap<ValueId, Vec<ValueId>> = HashMap::default();
     let mut work = vec![argument];
     while let Some(value) = work.pop() {
-        for &edge in demoted.get(&value).into_iter().flatten() {
-            need += edge_weight(cx, ctx, edge);
+        // A previous argument may have skipped an ARBITRARY input. Restore
+        // first-pending order before adding floating-point weights.
+        if let Some(edges) = demoted.get_mut(&value) {
+            edges.sort_by_key(|e| ctx.back_edge_order[e]);
+            for &edge in edges.iter() {
+                need += edge_weight(cx, ctx, edge);
+            }
         }
         for &use_ in cx.value(value).uses() {
             let OperandOwner::Edge(edge) = cx.operand(use_).owner else {
@@ -2598,4 +2587,78 @@ fn chain_join_cost(
         cost += store_weight(cx, edge, edge_weight(cx, ctx, edge));
     }
     cost
+}
+
+#[test]
+fn slot_cost_keeps_first_pending_edge_order() {
+    use crate::graph::block_frequency::BlockFrequencyInfo;
+    use crate::graph::loops::{compute_loopinfo, loop_regions};
+    use crate::mir::{ClassConstraint, MIFunction, new_context};
+    use crate::x86::registers::CLS_GR64;
+    use crate::x86::schedule::pressure::compute_liveness;
+    use std::rc::Rc;
+
+    let mut cx = new_context();
+    let mut function = MIFunction::new(&mut cx, "pending");
+    let [entry, head, big, a, b] = ["entry", "head", "big", "a", "b"]
+        .map(|name| cx.add_block(function.body, name, Default::default()));
+    let [source, first, second] = [entry, head, head]
+        .map(|block| cx.add_argument(block, Type::Class(ClassConstraint::new(CLS_GR64))));
+    let unused = super::support::new_arbitrary(&mut cx, big, CLS_GR64, None);
+    for block in [big, a, b] {
+        cx.add_successor(head, block, &[]);
+    }
+    for block in [entry, big, a, b] {
+        cx.add_successor(
+            block,
+            head,
+            &[if block == big { unused } else { source }, source],
+        );
+    }
+    let loops = Rc::new(compute_loopinfo(
+        entry,
+        |b| cx.predecessors_iter(b),
+        |b| cx.successors_iter(b),
+    ));
+    let live = compute_liveness(&cx, &function);
+    let mut ctx = RegAllocContext::new(
+        live,
+        RegisterUnits::EMPTY,
+        vec![],
+        Moves::default(),
+        HashMap::default(),
+        vec![],
+        false,
+    );
+    ctx.loop_members = loop_regions(&loops);
+    ctx.flow = Some(Rc::new(super::flow::compute_flow(
+        &cx,
+        &function,
+        &ctx.liveness,
+        loops,
+        None,
+        None,
+    )));
+    let mut env = Env {
+        cx: &mut cx,
+        function: &mut function,
+        ctx,
+    };
+    demote_argument(&mut env, head, first);
+    demote_argument(&mut env, head, second);
+    // Scale Python's weights by 2^-53 to stay below the frequency cap.
+    // The first demotion skipped big, so the two small terms add first.
+    let tiny = f64::EPSILON / 2.0;
+    env.ctx.frequencies = Some(Rc::new(BlockFrequencyInfo::new(
+        [(entry, 1.), (big, 1.), (a, tiny), (b, tiny)]
+            .into_iter()
+            .collect(),
+    )));
+    for block in [entry, big, a, b] {
+        env.ctx.probabilities.insert(block, vec![1.]);
+    }
+    assert_eq!(
+        slot_needed_after(env.cx, &env.ctx, head, source, second),
+        (1. + f64::EPSILON, 0.)
+    );
 }

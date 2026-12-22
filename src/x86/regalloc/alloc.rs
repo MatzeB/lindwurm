@@ -202,6 +202,10 @@ pub struct RegAllocContext {
     /// Values feeding a block argument that was demoted to memory, per edge. The edge operand is
     /// gone by then, so the store is driven from here.
     pub pending_transfers: OrderedMap<EdgeId, Vec<Transfer>>,
+    /// Loop-header transfers by spill leader, in demotion order. A source's
+    /// weights are summed in first-pending edge order across all leaders.
+    pub slot_back_edges: HashMap<ValueId, Vec<(LoopId, EdgeId, ValueId)>>,
+    pub back_edge_order: HashMap<EdgeId, usize>,
     pub successor_reads: HashMap<BlockId, super::edges::SuccessorReads>,
     /// The arguments that were demoted, to check nothing still refers to them.
     pub demoted_arguments: Vec<ValueId>,
@@ -289,6 +293,8 @@ impl RegAllocContext {
             join_preferences: OrderedMap::new(),
             successor_reads: HashMap::default(),
             pending_transfers: OrderedMap::new(),
+            slot_back_edges: HashMap::default(),
+            back_edge_order: HashMap::default(),
             demoted_arguments: Vec::new(),
             displaced: ValueSet::new(),
             displaced_edges: OrderedMap::new(),
