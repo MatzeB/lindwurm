@@ -18,6 +18,7 @@ use crate::ir::{BlockId, OperationId, Trait, ValueId};
 use crate::isel::rewrite::{RewriteContext, Rewrites, rewrite_operation, rewrites_of};
 use crate::mir::generic::{FConst, GenericProps, IConst, LlvmSource, Plain};
 use crate::mir::{Context, DataValue, GenericOp, LlvmType, MIFunction, OperationProperties, Type};
+use smallvec::SmallVec;
 
 /// The rule simplifying an operation, if it has one (Python's `SIMPLIFY_RULES`).
 pub fn rule(name: GenericOp) -> Option<SimplifyRule> {
@@ -209,6 +210,17 @@ pub fn simplify(
     block: Option<BlockId>,
 ) -> Option<Simplified> {
     let rule = (sx.rules)(name)?;
+    apply_rule(sx, rule, operands, result_type, properties, block)
+}
+
+fn apply_rule(
+    sx: &mut Sx<'_>,
+    rule: SimplifyRule,
+    operands: &[Term],
+    result_type: &Type,
+    properties: Props,
+    block: Option<BlockId>,
+) -> Option<Simplified> {
     let ty = logical_type(result_type)?;
     (sx.recurse, sx.block, sx.use_undef) = (RECURSION_LIMIT, block, true);
     let result = rule(sx, operands, &ty, properties);
@@ -351,16 +363,6 @@ pub fn materialize_constant<X>(
     Ok(result)
 }
 
-/// The data results of an operation.
-fn data_results(mir: &Context, operation: OperationId) -> Vec<ValueId> {
-    mir.operation(operation)
-        .results()
-        .iter()
-        .copied()
-        .filter(|&r| mir.value(r).ty != Type::State)
-        .collect()
-}
-
 /// Which operations to leave alone.
 pub type SkipFilter<'a> = &'a dyn Fn(&Context, OperationId) -> bool;
 
@@ -388,51 +390,57 @@ fn simplify_operation<X>(
     operation: OperationId,
 ) -> Result<bool, String> {
     let mir = &*cx.context;
-    let data = data_results(mir, operation);
-    if data.len() != 1
+    let op = mir.operation(operation);
+    let mut data = op
+        .results()
+        .iter()
+        .copied()
+        .filter(|&r| mir.value(r).ty != Type::State);
+    let Some(result) = data.next() else {
+        return Ok(false);
+    };
+    if data.next().is_some()
         || mir.has_trait(operation, &Trait::Terminator)
         || pass.filters.skip.is_some_and(|skip| skip(mir, operation))
     {
         return Ok(false);
     }
-    let result = data[0];
     // A call kept for its effects once its result was replaced.
     if mir.value(result).uses().is_empty() {
         return Ok(false);
     }
-    let result_type = mir.value(result).ty.clone();
-    if !is_register_value_type(&result_type) {
+    let result_type = &mir.value(result).ty;
+    if !is_register_value_type(result_type) {
         return Ok(false);
     }
     let Some(name) = GenericOp::from_id(mir.opcode(operation)) else {
         return Ok(false);
     };
-    let operands: Vec<ValueId> = mir
-        .operation(operation)
-        .operands()
-        .iter()
-        .map(|&o| mir.operand(o).value.expect("an operand with a value"))
-        .collect();
-    let states: Vec<ValueId> = operands
-        .iter()
-        .copied()
-        .filter(|&v| mir.value(v).ty == Type::State)
-        .collect();
-    if states.len() > 1 || (mir.operation(operation).results().len() > 1 && states.is_empty()) {
+    let mut sx = pass.env.context(cx, &pass.state);
+    let Some(rule) = (sx.rules)(name) else {
+        return Ok(false);
+    };
+    let mut state = None;
+    let mut terms = SmallVec::<[Term; 4]>::new();
+    for &operand in op.operands() {
+        let value = mir.operand(operand).value.expect("an operand with a value");
+        if mir.value(value).ty == Type::State && state.replace(value).is_some() {
+            return Ok(false);
+        }
+        terms.push(Term::Value(value));
+    }
+    if op.results().len() > 1 && state.is_none() {
         return Ok(false);
     }
-    let block = mir.operation(operation).block;
     let (simplified, keeps) = {
-        let mut sx = pass.env.context(cx, &pass.state);
         sx.position = Some(operation);
-        let terms: Vec<Term> = operands.iter().map(|&v| Term::Value(v)).collect();
-        let simplified = simplify(
+        let simplified = apply_rule(
             &mut sx,
-            name,
+            rule,
             &terms,
-            &result_type,
+            result_type,
             Props::Op(operation),
-            block,
+            op.block,
         );
         let keeps = simplified.is_some() && super::simplify::calls::keeps_operation(&sx, operation);
         (simplified, keeps)
@@ -450,7 +458,8 @@ fn simplify_operation<X>(
             {
                 return Ok(false);
             }
-            materialize_constant(cx, &constant, &result_type, pass.legalization)?
+            let ty = result_type.clone();
+            materialize_constant(cx, &constant, &ty, pass.legalization)?
         }
     };
     if keeps {
@@ -460,7 +469,7 @@ fn simplify_operation<X>(
     }
     for old in cx.context.operation(operation).results().to_vec() {
         let new = if cx.context.value(old).ty == Type::State {
-            states[0]
+            state.expect("a state result needs a state input")
         } else {
             simplified
         };
