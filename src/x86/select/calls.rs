@@ -222,12 +222,8 @@ impl Selector<'_> {
         result: &LlvmType,
         tail: bool,
     ) -> Result<crate::x86::abi::CallingConvention> {
-        let plan = self.source.abi_plan.as_ref();
-        let planned = plan
-            .and_then(|plan| plan.calls.iter().find(|(op, _)| *op == call))
-            .map(|(_, plan)| plan.convention.clone());
-        Ok(match planned {
-            Some(convention) => convention,
+        Ok(match self.call_conventions.get(&call) {
+            Some(&convention) => convention.clone(),
             None => decided_call_convention(
                 self.cx,
                 self.data,

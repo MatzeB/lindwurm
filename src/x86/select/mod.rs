@@ -112,6 +112,8 @@ pub struct CalleeSaved {
 pub struct Selector<'a> {
     pub cx: &'a mut Context,
     pub source: &'a MIFunction,
+    /// Lookup only. ABI materialization visits the calls in the plan's original order.
+    call_conventions: HashMap<OperationId, &'a CallingConvention>,
     pub function: MIFunction,
     pub policy: X86Policy,
     pub layout: crate::llvm_ir::DataLayout,
@@ -364,6 +366,18 @@ pub fn select_x86_instructions(
     // blocks it makes.
     crate::mir::definition_order::sort_incoming_edges(context, source);
     let mut selector = Selector::begin(context, source, policy, convention, layout, data.as_ref());
+    selector.call_conventions.reserve(plan.calls.len());
+    for (call, planned) in &plan.calls {
+        selector
+            .call_conventions
+            .entry(*call)
+            .or_insert(&planned.convention);
+    }
+    debug_assert_eq!(
+        selector.call_conventions.len(),
+        plan.calls.len(),
+        "duplicate ABI call plan"
+    );
     if selector.policy.isel_am_latency_folds {
         selector.latency_folds = selector.latency_address_folds();
     }
@@ -478,6 +492,7 @@ impl<'a> Selector<'a> {
             policy,
             layout,
             data,
+            call_conventions: HashMap::default(),
             protected,
             latency_folds: HashMap::default(),
             alloca_slots: HashMap::default(),
