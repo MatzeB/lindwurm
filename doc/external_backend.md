@@ -9,6 +9,11 @@ The input is a whole optimized textual LLVM module. The entry point calls
 the regular `cg_test.py` assembly driver. Each invocation is independent,
 including invocations for LTO. The module supplies the target triple, data
 layout, and function attributes. The output file always contains assembly.
+It and the stack-usage report replace an earlier file only once a compile
+has succeeded: they are written to temporary files beside it and renamed at
+the end, and a failed compile leaves no new file (`replaced_file()` in
+cg_test.py); a target that is no regular file, such as /dev/null, is written
+directly.
 Clang or LLD assembles it for object output.
 
 The IR's `"warn-stack-size"` attribute compares the fixed frame against its

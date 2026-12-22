@@ -18,6 +18,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -28,7 +29,7 @@ from functools import partial
 from io import StringIO, TextIOWrapper
 from pathlib import Path
 from sys import stderr
-from typing import TextIO
+from typing import BinaryIO, TextIO
 
 import x86.isel as x86_isel
 from analysis.block_frequency import BlockFrequencyInfo
@@ -1053,6 +1054,62 @@ def _with_dwarf_dump(output: str, marks: list[tuple[str | None, int]]) -> str:
     return output[:start] + dump
 
 
+@contextmanager
+def _replacement(path: str) -> Iterator[int | str]:
+    """Where to write what replaces the file at `path`: a descriptor of a
+    temporary file in the target's directory, renamed over the target once
+    the block completes and removed if it raises, `SystemExit` too; or
+    `path` itself if the target is no regular file (/dev/stdout, /dev/null,
+    a pipe). The temporary file gets the mode a plain open() would give,
+    and a symbolic link keeps pointing at the new file."""
+    target = os.path.realpath(path)
+    try:
+        status: os.stat_result | None = os.stat(target)
+    except FileNotFoundError:
+        status = None
+    if status is not None and not stat.S_ISREG(status.st_mode):
+        yield path
+        return
+    directory, name = os.path.split(target)
+    descriptor, temporary = tempfile.mkstemp(
+        dir=directory, prefix=f".{name}.", suffix=".tmp"
+    )
+    try:
+        if status is not None:
+            os.fchmod(descriptor, stat.S_IMODE(status.st_mode))
+        else:
+            umask = os.umask(0)
+            os.umask(umask)
+            os.fchmod(descriptor, 0o666 & ~umask)
+        yield descriptor
+        os.replace(temporary, target)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+
+
+@contextmanager
+def replaced_file(path: str) -> Iterator[TextIO]:
+    """A text stream that replaces the file at `path` only once the block
+    completes (`_replacement()`), in UTF-8 with surrogate escapes for the
+    bytes LLVM names carry."""
+    with (
+        _replacement(path) as file,
+        open(
+            file, "w", encoding="utf-8", errors="surrogateescape", newline="\n"
+        ) as stream,
+    ):
+        yield stream
+
+
+@contextmanager
+def replaced_binary_file(path: str) -> Iterator[BinaryIO]:
+    """A binary stream that replaces the file at `path` only once the block
+    completes (`_replacement()`)."""
+    with _replacement(path) as file, open(file, "wb") as stream:
+        yield stream
+
+
 def _write_output(
     ctx: CGContext, args: argparse.Namespace, path: Path, text: str, asm_lines: str
 ) -> None:
@@ -1063,7 +1120,8 @@ def _write_output(
     if args.stack_usage_file is not None:
         assert ctx.stack_usage is not None
         try:
-            Path(args.stack_usage_file).write_bytes(b"".join(ctx.stack_usage))
+            with replaced_binary_file(args.stack_usage_file) as stream:
+                stream.write(b"".join(ctx.stack_usage))
         except OSError as error:
             sys.exit(f"error: cannot write stack usage file: {error}")
     if not isinstance(ctx.asm_out, StringIO):
@@ -1078,9 +1136,8 @@ def _write_output(
     elif args.output == "-":
         sys.stdout.write(output)
     else:
-        Path(args.output).write_text(
-            output, encoding="utf-8", errors="surrogateescape", newline="\n"
-        )
+        with replaced_file(args.output) as stream:
+            stream.write(output)
 
 
 def _rewrite_limit_argument(text: str) -> tuple[str, int]:
@@ -1716,12 +1773,14 @@ def main(argv: list[str] | None = None) -> None:
     elif args.output == "-":
         asm_out = sys.stdout
     else:
-        asm_out = open(  # noqa: SIM115
-            args.output, "w", encoding="utf-8", errors="surrogateescape", newline="\n"
-        )
+        asm_out = None
 
     print_after = ["*"] if args.verbose else args.print_after
-    with asm_out, _watched_rewrites(args):
+    # Streamed function by function, and in place only once all is written.
+    with (
+        replaced_file(args.output) if asm_out is None else asm_out as asm_out,
+        _watched_rewrites(args),
+    ):
         object_format = (
             recommended_object_format(llvm_module.target_triple)
             if args.object_format == "auto"
