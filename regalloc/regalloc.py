@@ -1,7 +1,8 @@
 """Allocate scheduled MIR using immutable lookahead and local spill
 decisions.
 
-Requires split critical edges and repaired unspillable register lifetimes.
+Requires split critical edges, repaired unspillable register lifetimes and
+every block but the exit reachable from the entry (mir/unreachable.py).
 Target hooks create copies and stack operations. An optional copy-register
 class hook enables preservation before spilling; boundary arguments and
 edge reconciliation make every register transfer explicit in SSA. The jump
@@ -204,6 +205,9 @@ DEBUG = False
 #   stays in memory, rather than taking that of a value living through the
 #   join whose next read comes later (_displaced_live_in()), as at a loop
 #   entry.
+# - keep-addresses: the address of a symbol, which a target's
+#   `long_recreation` hook names, keeps a register that calls leave rather
+#   than being recreated after each call.
 # Successors from which a block counts as a dispatch.
 DISPATCH_SUCCESSORS = 8
 
@@ -1240,7 +1244,7 @@ _TIED_CHAIN_DEPTH = 4
 def _tied_chain_avoid_units(state: RegAllocState, value: Value) -> RegisterUnits:
     """What the results `value` hands its register to must avoid.
 
-    A value read once, by a tied operand of an operation of this block,
+    A value whose last read in this block, of any number, is a tied operand
     passes its register to that operation's result, and that one perhaps on
     to the next: the chain shares one register only if none of its values
     is clobbered there. bigfib's quotient from MULX is shifted, then the
@@ -2054,7 +2058,9 @@ def _try_preserve(
 ) -> bool:
     """Move a live value to a surviving register at an actual conflict.
 
-    Only free registers are candidates. The new representative can cross blocks.
+    Free registers are the candidates; only at a call, `_exchange_entry_value()`
+    may spill a caller's value waiting in a surviving register for the return
+    to make room. The new representative can cross blocks.
     Operand locations remain intact for this instruction; future uses remap
     through `current`. Include dead inputs and unused outputs in the exclusion
     mask: they can have been freed in the allocation state already.
@@ -2941,6 +2947,9 @@ def _resolve_operands(
     frees are collected and done after the loop, once nothing else is placed.
     A tied operand is the exception, its register passes straight to the result
     -- which is then pinned, so that a later reload cannot turn it out either.
+    So is a value copied into another register for its operand
+    (`_copy_into_class()` and the copies out of `exclusive_units`): it is
+    freed at once, as the operation reads the copy, and the copy is pinned.
 
     Returns the dying operands with the registers they gave up, in operand
     order, for the results to prefer. With `keep_dying` the caller frees
@@ -4570,7 +4579,9 @@ def _entry_state(
 ) -> AllocState:
     """Where every live value is when `block` starts.
 
-    Live-ins inherit the most frequent complete incoming location bundle.
+    Live-ins inherit a complete incoming location bundle: the cheapest to
+    reconcile at a join outside loops with neither a call nor a loop ahead
+    (`_call_free_join_model()`), the most frequent elsewhere.
     Block arguments inherit incoming registers where available, without
     evicting live-ins or filling values that arrive only in memory. Other edges
     reconcile both register and memory requirements using their own actual
@@ -4580,7 +4591,9 @@ def _entry_state(
 
     With an unallocated predecessor, rank arguments and live-through values
     together by next use. The pressure budget limits only values needed after
-    the loop. Body preferences take priority over entry-edge locations.
+    the loop. A resident value keeps the register it arrives in over body
+    preferences unless another loop value claims it; the others follow the
+    body's preferences before entry-edge locations.
     Single-predecessor blocks keep inherited locations until pressure or an
     instruction constraint requires a change.
     """
@@ -5809,7 +5822,10 @@ def _place_loop_live_in(
     the loop's clobbers and no other loop value claims it; otherwise it
     chooses like an argument among the unclaimed registers, leaving those
     other resident values arrive in (`reserved_homes`) alone: with none
-    left, a resident value goes to memory rather than displacing another.
+    left, a resident value goes to memory rather than displacing another,
+    except in a loop of this block alone (and jump-only blocks), where a
+    value read in the loop turns out one needed only after it
+    (`_displaced_live_in()`).
     """
     if (
         "dispatch-keeps-rare-reads" not in ctx.experiments

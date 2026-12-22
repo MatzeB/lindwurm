@@ -813,8 +813,10 @@ the tied operand: of the operands reading a value for the last time,
 `_compute_last_uses()` marks a tied one, not the rightmost, unless its
 result is early clobber. The operation reads all its operands before it
 writes, so the result overwrites the value in place, as LLVM's
-two-address pass does when the tied operand is a kill. The other operands
-read the register the result has just taken over (`_resolve_operands()`).
+two-address pass does when the tied operand is a kill. The other class
+operands read the register the result has just taken over
+(`_resolve_operands()`); a fixed operand does if that is its register, and
+otherwise gets a copy in its own.
 Before, they kept the value alive past the operation and the tied operand
 took a copy: TSVC s232's recurrence `x = x * x + b[i]` copied twice per
 element, into the result and back to the carried register
@@ -1540,7 +1542,11 @@ registers its comparison reads.
 A resident value whose own register is claimed chooses another, as an
 argument would, among the unclaimed registers, but never one another
 resident value arrives in -- that would only move the cost to that value
--- and goes to memory when none remains. An argument that finds no free
+-- and goes to memory when none remains. The registers residents arrive in
+are collected before any is placed and stay blocked when their owner has
+left them, for a claim, memory or the dispatch rule: a later resident then
+goes to memory while an argument placed afterwards takes the free register,
+against the order above. An argument that finds no free
 surviving register turns out the
 resident value needed furthest away, preferring among the values needed
 only after the loop the one holding a register the argument arrives in:
@@ -1985,6 +1991,9 @@ fills the registers of a dispatch with values few of its successors read;
 its paths, `dispatch-keeps-recipes` lets values with a recipe compete for
 a dispatch's registers, and `dispatch-nearest-reader` judges an argument
 of a dispatch by its nearest reader ("Choosing locations").
+`defer-guarded-recipes` leaves a rematerializable value out of a loop
+header where a rare successor dominates its reads (doc/regalloc_ideas.md,
+"Guarded rematerialization at loop headers").
 `keep-filled-stores` keeps the stores that write what their slot holds
 ("Stores into a filled slot"), and `store-on-edges` stores a value an edge
 brings in its register into a block that has it in memory on that edge,

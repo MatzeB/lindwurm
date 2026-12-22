@@ -711,6 +711,9 @@ the register, `${N:x}`, `${N:t}` and `${N:g}` the XMM, YMM or ZMM register
 of a vector operand's number, `${N:c}` an immediate without `$`, `${:uid}` a number unique
 to the instance. Clobbers name registers in any width, `cc`/`flags`
 (EFLAGS), `dirflag`, `fpsr` and `memory`, which the state already covers.
+No operand or result of a register class, nor an address register of a
+memory operand, may lie in a clobbered register; one fixed to a register
+(`{eax}`, `a`) may, as llc accepts it (doc/mir_verify.md).
 
 xz's default x86 range decoder (`range_decoder.h`) has asm with up to ten
 early-clobber outputs, most tied to their inputs (`+&r`), and immediates.
