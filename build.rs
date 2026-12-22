@@ -52,6 +52,13 @@ fn main() {
         fail("the Python repository is not checked out: run `git submodule update --init`");
     }
 
+    // Python str.__repr__ uses its Unicode database for non-ASCII characters.
+    // Store just the boundaries at which printability changes, starting at U+0000.
+    let printable = out.with_file_name("printable.rs");
+    run(Command::new(&python)
+        .args(["-c", "print([i for i in range(1, 0x110000) if chr(i).isprintable() != chr(i-1).isprintable()])"])
+        .stdout(std::fs::File::create(printable).expect("create printable.rs")));
+
     let dump = match std::env::var_os("LLPARSE_X86_DUMP") {
         Some(dir) => PathBuf::from(dir),
         None => root.join("build/gen"),

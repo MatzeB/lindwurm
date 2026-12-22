@@ -543,6 +543,12 @@ impl fmt::Debug for Escaped<'_> {
     }
 }
 
+fn python_printable(c: char) -> bool {
+    // U+0000 is not printable. Every boundary toggles the answer.
+    const BOUNDARIES: &[u32] = &include!(concat!(env!("OUT_DIR"), "/printable.rs"));
+    BOUNDARIES.partition_point(|&n| n <= c as u32) % 2 == 1
+}
+
 /// Python's `repr()` of a `bytes` (`is_bytes`, with its `b` prefix) or of a `str` whose bytes
 /// that are no UTF-8 are surrogates.
 pub fn python_repr(text: &[u8], is_bytes: bool) -> String {
@@ -569,8 +575,14 @@ pub fn python_repr(text: &[u8], is_bytes: bool) -> String {
         c if (c as u32) < 0x20 || c as u32 == 0x7F || (is_bytes && c as u32 >= 0x80) => {
             write!(out, "\\x{:02x}", c as u32).unwrap();
         }
-        c if (0x80..=0xA0).contains(&(c as u32)) || c as u32 == 0xAD => {
-            write!(out, "\\x{:02x}", c as u32).unwrap();
+        c if !c.is_ascii() && !python_printable(c) => {
+            let n = c as u32;
+            match n {
+                ..=0xff => write!(out, "\\x{n:02x}"),
+                0x100..=0xffff => write!(out, "\\u{n:04x}"),
+                _ => write!(out, "\\U{n:08x}"),
+            }
+            .unwrap();
         }
         c => out.push(c),
     };

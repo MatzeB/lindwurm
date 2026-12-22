@@ -16,6 +16,8 @@ use crate::llvm_ir::keywords::InvalidKeywordError;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Raised {
     InvalidKeyword(InvalidKeywordError),
+    /// Python's InlineAsmRegistersError, reported as rejected input by both drivers.
+    InlineAsmRegisters(String),
     /// A `ValueError` and its message.
     Value(String),
     /// A plain `Exception`, such as a `TODO`, and its message.
@@ -26,7 +28,9 @@ impl fmt::Display for Raised {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Raised::InvalidKeyword(error) => error.fmt(f),
-            Raised::Value(message) | Raised::Exception(message) => f.write_str(message),
+            Raised::InlineAsmRegisters(message)
+            | Raised::Value(message)
+            | Raised::Exception(message) => f.write_str(message),
         }
     }
 }

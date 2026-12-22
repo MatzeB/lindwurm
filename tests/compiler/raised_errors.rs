@@ -203,3 +203,40 @@ fn compress_without_an_instruction() {
         assert_eq!(error.to_string(), message);
     }
 }
+
+/// Python's cg.inline_asm_registers.t. Even the first (successful) function must
+/// leave no assembly behind when the second one runs out of registers.
+#[test]
+fn inline_asm_registers_reject() {
+    let directory = std::env::temp_dir().join(format!("asm_registers_{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("input.ll");
+    let out = directory.join("out.s");
+    let input = include_str!("../../python/test/x86/isel/inline_asm_registers_reject.ll");
+    for (template, repr) in [
+        ("mov $$1, $0", "'mov $$1, $0'"),
+        (r"hello\27\0A", r#""hello'\n""#),
+        (r"\22\27\0A\FF\C3\A9\E2\80\8B", r#"'"\'\n\udcffé\u200b'"#),
+    ] {
+        std::fs::write(&path, input.replace("mov $$1, $0", template)).unwrap();
+        for (prefix, binary) in [
+            ("error", env!("CARGO_BIN_EXE_cg_test")),
+            ("llpc_backend", env!("CARGO_BIN_EXE_llpc_backend")),
+        ] {
+            let result = Command::new(binary)
+                .arg(&path)
+                .arg("-o")
+                .arg(&out)
+                .output()
+                .unwrap();
+            let message = format!(
+                "{prefix}: @too_many: inline assembly requires more registers than available: {repr}\n"
+            );
+            assert_eq!(result.stderr, message.as_bytes());
+            assert_eq!(result.status.code(), Some(1));
+            assert!(result.stdout.is_empty());
+            assert!(!out.exists());
+        }
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}

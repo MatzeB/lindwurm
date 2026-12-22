@@ -2095,10 +2095,29 @@ pub fn take_register(
             None,
         );
     }
-    register.unwrap_or_else(|| {
-        panic!(
-            "No register in x.{} can be freed",
-            register_class.name().to_lowercase()
-        )
-    })
+    register.unwrap_or_else(|| no_register(env, register_class, before))
+}
+
+/// Python's NoRegisterError is rejected input only for inline assembly.
+/// Here the x86 allocator has both the operation and the function at the failure site.
+#[cold]
+fn no_register(env: &Env, register_class: RegisterClass, before: OperationId) -> ! {
+    use crate::x86::extension_analysis::{opcode_of, property};
+    use crate::x86::instructions::{INLINEASM, INLINEASM_BR};
+    use crate::x86::operands::PropValue;
+
+    if matches!(opcode_of(env.cx, before), Some(INLINEASM | INLINEASM_BR)) {
+        let Some(PropValue::Template(template)) = property(env.cx, before, "template") else {
+            panic!("inline assembly without a template")
+        };
+        crate::raise::raise(crate::raise::Raised::InlineAsmRegisters(format!(
+            "@{}: inline assembly requires more registers than available: {}",
+            env.function.name.escaped(),
+            crate::bytes::python_repr(template, false),
+        )));
+    }
+    panic!(
+        "No register in x.{} can be freed",
+        register_class.name().to_lowercase()
+    )
 }
