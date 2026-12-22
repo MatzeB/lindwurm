@@ -294,3 +294,17 @@ fn a_critical_edge_must_be_split_before_allocation() {
     std::fs::remove_file(output).unwrap();
     std::fs::remove_file(input).unwrap();
 }
+
+#[test]
+fn inline_asm_qr_first_reject() {
+    let run = Command::new(env!("CARGO_BIN_EXE_cg_test"))
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/python/test/x86/isel/inline_asm_qr_first_reject.ll"
+        ))
+        .output()
+        .unwrap();
+    assert_eq!(run.status.code(), Some(1));
+    assert_eq!(run.stderr, b"error: @first_code_full: inline assembly requires more registers than available: '# $0'\n");
+    assert!(run.stdout.is_empty());
+}

@@ -316,9 +316,35 @@ fn inline_asm_qr() {
             "movzwl %si, %esi",
             "movl %esi, %esi",
             "movzbl %sil, %esi",
+            "movb %dh, %dl",
         ]
     );
     super::run_with_checker("x86/isel/inline_asm_qr", &["--check-regalloc"]);
+}
+
+#[test]
+fn inline_asm_first_register_code() {
+    let input = include_str!("../../python/test/x86/isel/inline_asm_qr_first_reject.ll");
+    // All four high-byte registers are clobbered. Only Q's class is exhausted.
+    for codes in ["Qr", "QR", "gQ", "Qg"] {
+        let err = driver::compile_llvm(
+            input.replace("=Qr", &format!("={codes}")),
+            &Options::default(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "@first_code_full: inline assembly requires more registers than available: '# $0'",
+            "{codes}"
+        );
+    }
+    for codes in ["rQ", "RQ", "g"] {
+        driver::compile_llvm(
+            input.replace("=Qr", &format!("={codes}")),
+            &Options::default(),
+        )
+        .unwrap();
+    }
 }
 
 /// Python's cg.inline_asm_clobbers.t.

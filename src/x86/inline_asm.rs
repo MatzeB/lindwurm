@@ -250,15 +250,18 @@ pub fn gpr_part_bits(part: Option<SubRegIndex>) -> u32 {
 
 pub(crate) const GPR_CLASSES: [RegisterClass; 3] = [CLS_GR64, CLS_GR64_NOREX, CLS_GR64_ABCD];
 
-/// The widest class among the codes. At eight bits R needs a low byte without REX.
+/// The first of r, q, l, Q and R decides. A lone g takes any general register.
+/// At eight bits R needs a low byte without REX.
 pub(crate) fn gpr_class(codes: &str, bits: u32) -> RegisterClass {
-    if codes.contains(['r', 'q', 'l', 'g']) {
-        CLS_GR64
-    } else if codes.contains('R') && bits != 8 {
-        CLS_GR64_NOREX
-    } else {
-        CLS_GR64_ABCD
+    for code in codes.bytes() {
+        match code {
+            b'r' | b'q' | b'l' => return CLS_GR64,
+            b'R' if bits != 8 => return CLS_GR64_NOREX,
+            b'Q' | b'R' => return CLS_GR64_ABCD,
+            _ => {}
+        }
     }
+    CLS_GR64
 }
 
 /// Whether a register constraint is a general-purpose register or their class.

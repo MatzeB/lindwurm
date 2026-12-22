@@ -3,12 +3,6 @@
 Things the Rust port needed that belong in `~/dev/llparse` and should go to the Python agent. An entry
 is removed once Python's fix is ported.
 
-## Mixed inline assembly constraints
-
-- [ ] Match llc's choice of register class for combined codes. With RAX, RBX,
-  RCX and RDX clobbered, llc 23 refuses `Qr` and `QR` but accepts `rQ` and
-  `RQ`. Python and Rust currently choose the widest class in either order.
-
 ## Implicit intrinsic signatures
 
 - [ ] Handle mismatched implicit intrinsic declarations before lowering.
