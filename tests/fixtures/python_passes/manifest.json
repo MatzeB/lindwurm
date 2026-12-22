@@ -124,7 +124,6 @@
     "regalloc/flow.py": "cedd27dd452ec48eb02d218ab1483cd595a156a555a8fa5686cb29c49d55f229",
     "regalloc/liveness.py": "cf9e1a7af19aadd8ca135644db45fc1d4493e75dabf1d75568abae19672d497c",
     "regalloc/loop_invariants.py": "b8c82205e3ba8edddfdcf71a418a32bd288c12c427c906c833813ac75a58fe51",
-    "regalloc/nextuse.py": "7df3d3e42ac54d439f5ac56aacf4d3a6ca903ebb6242193ad7d323e4900b6fe9",
     "regalloc/post_regalloc_liveness.py": "625ca837c076427f92801deea281ddb828476c8e2c09b50b53a591fbe796628a",
     "regalloc/regalloc.py": "a4c9174da92ec635e8282d539164f6d342113f4622eb6e712ff8e1dc53c81af0",
     "scheduler/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",

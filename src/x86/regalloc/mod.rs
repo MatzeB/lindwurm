@@ -16,7 +16,6 @@ pub mod finish;
 pub mod flow;
 pub mod hooks;
 pub mod loop_invariants;
-pub mod nextuse;
 pub mod operation;
 pub mod ordered;
 pub mod prelude;

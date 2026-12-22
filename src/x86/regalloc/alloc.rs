@@ -16,10 +16,9 @@
 
 use super::class_constraints::subclass_of;
 use super::evex::EvexForms;
-use super::flow::{FlowCursor, FlowInfo};
+use super::flow::{FlowCursor, FlowInfo, LOOP_EXIT_PENALTY, NO_NEXT_USE};
 use super::hooks::{self, SlotId};
 use super::loop_invariants::CarriedValue;
-use super::nextuse::{LOOP_EXIT_PENALTY, NO_NEXT_USE};
 use super::ordered::{OrderedMap, OrderedSet};
 pub use super::support::assigned_register;
 pub use super::support::operand_constraints as constraints_of;

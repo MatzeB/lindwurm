@@ -6,9 +6,8 @@
 
 use super::alloc::*;
 use super::edges::{block_arguments, demote_argument, join_model_edge, tracked};
-use super::flow::{FlowCursor, Hint};
+use super::flow::{FlowCursor, Hint, LOOP_EXIT_PENALTY};
 use super::hooks;
-use super::nextuse::LOOP_EXIT_PENALTY;
 use super::operation::edge_weight;
 use crate::graph::loops::{LoopId, Member};
 use crate::hash::{HashMap, HashSet};

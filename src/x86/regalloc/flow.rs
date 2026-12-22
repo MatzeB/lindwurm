@@ -15,7 +15,6 @@
 //!   built by `lookahead` from the analysis's `Packed` summaries, which share their `Shape`,
 //!   `Hint { register, distance, weight }`, `EMPTY` via `Summary::empty()`.
 
-use super::nextuse::{LOOP_EXIT_PENALTY, NO_NEXT_USE};
 use super::support::bounded_weight;
 use crate::graph::block_frequency::BlockFrequencyInfo;
 use crate::graph::dfs::postorder;
@@ -30,6 +29,12 @@ use crate::x86::schedule::normal::clobbered_register_units;
 use crate::x86::schedule::pressure::operand_tied_result;
 use std::collections::VecDeque;
 use std::rc::Rc;
+
+/// Distance for a value with no further use. Saturation bounds distances around cycles.
+pub const NO_NEXT_USE: i64 = 1 << 30;
+
+/// Charge once per exit edge, even when it leaves several nested loops.
+pub const LOOP_EXIT_PENALTY: i64 = 1 << 20;
 
 /// Four positions per instruction: fixed-input conflicts, reads, writes, defs.
 const NEVER: i64 = 4 * NO_NEXT_USE;
