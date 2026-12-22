@@ -1054,14 +1054,67 @@ def _with_dwarf_dump(output: str, marks: list[tuple[str | None, int]]) -> str:
     return output[:start] + dump
 
 
+# Names that stand for an open descriptor rather than a file: following
+# them leads to whatever the descriptor has open, which must be written
+# through the descriptor, not replaced by name.
+_DESCRIPTOR_PATH = re.compile(
+    r"/dev/(?:std(?P<std>in|out|err)|fd/(?P<fd>\d+))"
+    r"|/proc/(?P<process>self|thread-self|\d+)(?:/task/\d+)?/fd/(?P<number>\d+)"
+)
+_STANDARD_DESCRIPTORS = {"in": 0, "out": 1, "err": 2}
+
+# As many links as the kernel follows in one lookup.
+_MAX_LINKS = 40
+
+
+def _through_descriptor(path: str) -> int | str | None:
+    """The descriptor `path` names, directly or through symbolic links:
+    its number if it is one of this process's, which is written through so
+    that what others write to it stays in order (a group of commands
+    redirected to one file); the path for another process's; None if
+    `path` names no descriptor. Decided link by link before realpath()
+    would follow one into the file behind the descriptor. Directories along
+    the way are resolved first: none of them stands for a descriptor."""
+    current = os.path.abspath(path)
+    for _ in range(_MAX_LINKS):
+        directory, name = os.path.split(current)
+        current = os.path.join(os.path.realpath(directory), name)
+        match = _DESCRIPTOR_PATH.fullmatch(current)
+        if match is not None:
+            if match["std"] is not None:
+                return _STANDARD_DESCRIPTORS[match["std"]]
+            if match["fd"] is not None:
+                return int(match["fd"])
+            if match["process"] not in ("self", "thread-self", str(os.getpid())):
+                return path
+            return int(match["number"])
+        if not os.path.islink(current):
+            return None
+        current = os.path.join(os.path.dirname(current), os.readlink(current))
+        current = os.path.normpath(current)
+    return None
+
+
 @contextmanager
 def _replacement(path: str) -> Iterator[int | str]:
     """Where to write what replaces the file at `path`: a descriptor of a
     temporary file in the target's directory, renamed over the target once
     the block completes and removed if it raises, `SystemExit` too; or
-    `path` itself if the target is no regular file (/dev/stdout, /dev/null,
-    a pipe). The temporary file gets the mode a plain open() would give,
-    and a symbolic link keeps pointing at the new file."""
+    `path` itself if the target is no regular file (/dev/null, a pipe) or
+    is reached through a descriptor (/dev/stdout, /dev/fd/1, also through a
+    link to one): that writes to what the descriptor has open, even a
+    regular file behind a redirect, and through a duplicate of the
+    descriptor where it is this process's, at its offset. The temporary file
+    gets the mode a plain open() would give, and a symbolic link keeps
+    pointing at the new file."""
+    descriptor = _through_descriptor(path)
+    if isinstance(descriptor, int):
+        # A duplicate, which closing the stream leaves the original open.
+        yield os.dup(descriptor)
+        return
+    if descriptor is not None:
+        yield descriptor
+        return
     target = os.path.realpath(path)
     try:
         status: os.stat_result | None = os.stat(target)

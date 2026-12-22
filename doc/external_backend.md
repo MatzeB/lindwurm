@@ -12,8 +12,11 @@ layout, and function attributes. The output file always contains assembly.
 It and the stack-usage report replace an earlier file only once a compile
 has succeeded: they are written to temporary files beside it and renamed at
 the end, and a failed compile leaves no new file (`replaced_file()` in
-cg_test.py); a target that is no regular file, such as /dev/null, is written
-directly.
+cg_test.py). A target that is no regular file, such as /dev/null, is written
+directly, and so is one named through a descriptor (/dev/stdout,
+/dev/fd/N, a link to one) whatever it has open: through the descriptor
+itself where it is the compiler's own, so that a redirect of several
+commands into one file keeps their output in order.
 Clang or LLD assembles it for object output.
 
 The IR's `"warn-stack-size"` attribute compares the fixed frame against its

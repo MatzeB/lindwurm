@@ -45,3 +45,27 @@ keeps pointing at the new file.
   $ test -L link.s && cmp link.s good.s
   $ cg_test.py --function=fits "$input" -o /dev/null
   $ cg_test.py --function=fits "$input" -o - > piped.s; cmp piped.s good.s
+
+A name that stands for a descriptor is written through it, even with a
+regular file behind it: /dev/stdout, /dev/fd/1 and a link to /dev/stdout
+into an anonymous temporary file, and /dev/stdout inside a group of
+commands redirected to one file, where the other output stays in order.
+
+  $ python3 - "$input" <<'EOF'
+  > import subprocess, sys, tempfile
+  > for target in ("/dev/stdout", "/dev/fd/1", "/proc/self/fd/1"):
+  >     with tempfile.TemporaryFile() as file:
+  >         subprocess.run(["cg_test.py", "--function=fits", sys.argv[1], "-o", target], stdout=file, check=True)
+  >         file.seek(0)
+  >         print(target, file.read() == open("good.s", "rb").read())
+  > EOF
+  /dev/stdout True
+  /dev/fd/1 True
+  /proc/self/fd/1 True
+  $ ln -s /dev/stdout stdout-link
+  $ cg_test.py --function=fits "$input" -o stdout-link > via-link.s; cmp via-link.s good.s
+  $ { echo before; cg_test.py --function=fits "$input" -o /dev/stdout; echo after; } > group.s
+  $ (echo before; cat good.s; echo after) | cmp - group.s
+  $ ls -A | grep -c tmp
+  0
+  [1]
