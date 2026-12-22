@@ -1140,6 +1140,8 @@ fn pool_read(cx: &Context, load: OperationId) -> Option<(ConstantAddress, i16, V
 /// The address, access size and frame-ready state of a load of an argument from its incoming
 /// stack slot that depends on the frame alone (`X86Policy::stack_argument_homes`); none for any
 /// other operation (Python `_argument_read`).
+/// Selection makes these loads only if the function forwards no stack arguments
+/// to a tail call, so no tail-call store can overwrite an incoming slot.
 fn argument_read(
     cx: &Context,
     function: &MIFunction,

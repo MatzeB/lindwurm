@@ -85,6 +85,16 @@ pub fn entry_state(env: &mut Env, block: BlockId, next_uses: &FlowCursor) -> All
     let model_edge = join_model_edge(env.cx, &env.ctx, block, &live_ins, next_uses);
     let model = env.ctx.exit_states[&env.cx.edge(model_edge).source].clone();
     let loop_entry = allocated.len() < predecessors.len();
+    // For irreducible loops the successor order shared by CFG RPO and
+    // loop discovery determines which block is the header.
+    debug_assert!(
+        !loop_entry || {
+            let loops = &env.ctx.flow.as_ref().expect("lookahead").loops;
+            let id = loops.node_to_loop[&block];
+            loops.loops[id.0].depth != 0 && loops.header(id) == block
+        },
+        "{block:?} is entered before its predecessors but does not head its loop"
+    );
     let incoming_count = env.cx.block(block).incoming().len();
     for &value in &live_ins {
         assert!(

@@ -756,7 +756,7 @@ pub fn resolve_operands(
             if !class.class.contains(register) {
                 // A copy in front of the operation, which still reads the register before the
                 // result overwrites it.
-                dying.push(copy_into_class(
+                let copy = copy_into_class(
                     env,
                     state,
                     operation,
@@ -767,7 +767,9 @@ pub fn resolve_operands(
                     class.class,
                     pinned,
                     last_uses,
-                ));
+                    &mut dying,
+                );
+                dying.push(copy);
             }
             continue;
         }
@@ -855,6 +857,7 @@ pub fn resolve_operands(
                         register_class,
                         pinned,
                         last_uses,
+                        &mut dying,
                     );
                     current_value = value;
                     current_register = Some(register);
@@ -897,6 +900,7 @@ pub fn resolve_operands(
                     tied_constraint.class,
                     pinned,
                     last_uses,
+                    &mut dying,
                 );
                 current_value = value;
                 register = copied;

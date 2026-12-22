@@ -2229,6 +2229,13 @@ pub fn allocate_registers(
         // `seed_state` records the representatives in the entry state.
         env.ctx.entry_states.insert(block, entry_copy);
         allocate_block(env, &mut state, block);
+        debug_assert!(
+            state
+                .register
+                .keys()
+                .all(|v| env.ctx.liveness[&block].live_out.contains(v)),
+            "a register holds a value that dies in {block:?}"
+        );
         coalesce_header_registers(env, &mut state, block);
 
         let exit_state = snapshot(&state);

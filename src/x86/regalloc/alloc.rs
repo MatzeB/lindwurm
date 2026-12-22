@@ -566,6 +566,7 @@ pub fn copy_into_class(
     register_class: RegisterClass,
     pinned: &mut ValueSet,
     last_uses: &mut OrderedSet<OperandId>,
+    dying: &mut Vec<(ValueId, Register)>,
 ) -> (ValueId, Register) {
     let target = take_register(
         env,
@@ -579,14 +580,26 @@ pub fn copy_into_class(
     );
     let copy = copy_value(env, state, value, operation, Some(register_class));
     if last_uses.contains(&operand) {
-        let remaining: Vec<OperandId> = operands
+        // An unvisited reader may still name the value from before a reload.
+        // Earlier readers are already placed and need the register until all are.
+        let original = origin(&env.ctx, value);
+        let readers: Vec<_> = operands
             .iter()
             .copied()
-            .filter(|&o| o != operand && env.cx.operand(o).value == Some(value))
+            .filter(|&other| {
+                env.cx.operand(other).value.is_some_and(|v| {
+                    !matches!(env.cx.value(v).ty, Type::State) && origin(&env.ctx, v) == original
+                })
+            })
             .collect();
-        if let Some(&last) = remaining.last() {
-            // Another operand still reads the value; it dies there instead.
-            last_uses.insert(last);
+        let position = readers
+            .iter()
+            .position(|&o| o == operand)
+            .expect("a reader");
+        if position + 1 < readers.len() {
+            last_uses.insert(*readers.last().unwrap());
+        } else if position != 0 {
+            dying.push((value, register));
         } else {
             free_register(&env.ctx, state, value, register);
         }
@@ -616,10 +629,13 @@ pub fn free_register(
     let kept = units.intersection(&state.held_units);
     state.assigned_units = state.assigned_units.without(&units).union(&kept);
     state.held_free.insert(&kept);
-    if state.register.get(&original) == Some(&register) {
-        state.register.remove(&original);
-        state.current.remove(&original);
-    }
+    let assigned = state.register.remove(&original);
+    assert_eq!(
+        assigned,
+        Some(register),
+        "{original:?} is not in {register:?}"
+    );
+    state.current.remove(&original);
 }
 
 /// Last uses of values that die here and the last local read of each value.
