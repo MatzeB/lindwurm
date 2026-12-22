@@ -240,3 +240,57 @@ fn inline_asm_registers_reject() {
     }
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn unsplit_edge_copy_cannot_overwrite_a_siblings_register() {
+    let input = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("python/test/x86/regalloc/noncritical_edge_copies_unsplit.mi");
+    let output = std::env::temp_dir().join(format!("unsplit-{}.s", std::process::id()));
+    std::fs::write(&output, b"old").unwrap();
+    let run = Command::new(env!("CARGO_BIN_EXE_cg_test"))
+        .arg("--start-before=x86.regalloc.x86_allocate_registers")
+        .arg(input)
+        .arg("-o")
+        .arg(&output)
+        .output()
+        .unwrap();
+    assert_eq!(run.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8(run.stderr).unwrap(),
+        "error: @edge_copy: entry: $RSI is reserved at the terminator (read by it or by another successor); the edge needs a block of its own, split before allocation (doc/regalloc.md, \"Edge reconciliation\")\n"
+    );
+    assert_eq!(std::fs::read(&output).unwrap(), b"old");
+    std::fs::remove_file(output).unwrap();
+}
+
+#[test]
+fn a_critical_edge_must_be_split_before_allocation() {
+    // The two edges of the same branch both enter left.
+    let original =
+        include_str!("../../python/test/x86/regalloc/noncritical_edge_copies_unsplit.mi");
+    let (through_left, right) = original.split_once("  ^right(").unwrap();
+    let (_, exit) = right.split_once("  ^exit(").unwrap();
+    let text = format!(
+        "{}  ^exit({exit}",
+        through_left.replace("> ^right ", "> ^left ")
+    );
+    let input = std::env::temp_dir().join(format!("critical-edge-{}.mi", std::process::id()));
+    let output = input.with_extension("s");
+    std::fs::write(&input, text).unwrap();
+    std::fs::write(&output, b"old").unwrap();
+    let run = Command::new(env!("CARGO_BIN_EXE_cg_test"))
+        .arg("--start-before=x86.regalloc.x86_allocate_registers")
+        .arg(&input)
+        .arg("-o")
+        .arg(&output)
+        .output()
+        .unwrap();
+    assert_eq!(run.status.code(), Some(1));
+    assert_eq!(
+        run.stderr,
+        b"error: @edge_copy: critical edge entry -> left reaches register allocation\n"
+    );
+    assert_eq!(std::fs::read(&output).unwrap(), b"old");
+    std::fs::remove_file(output).unwrap();
+    std::fs::remove_file(input).unwrap();
+}

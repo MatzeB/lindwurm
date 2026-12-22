@@ -3,7 +3,8 @@
 
 use super::alloc::*;
 use super::edges::{
-    block_arguments, edge_transfers, emit_restore, reconcile_from, reserved_registers, tracked,
+    block_arguments, check_shared_branch_store, emit_restore, reconcile_from, refuse_edge,
+    terminator_registers,
 };
 use super::entry::{check_demoted_arguments, entry_state};
 use super::flow::{FlowCursor, compute_flow};
@@ -694,6 +695,12 @@ pub fn emit_deferred_spills(env: &mut Env, am: &mut crate::mir::analyses::Manage
         let positions = choices.swap_remove(best).2;
         let slot = env.ctx.spill_infos[&value];
         for (at, representative) in positions {
+            let block = block_of(env.cx, at);
+            if env.cx.block(block).outgoing().len() > 1
+                && env.cx.block(block).operations().last() == Some(&at)
+            {
+                check_shared_branch_store(env, block, value, value, None);
+            }
             hooks::spill(env.cx, env.function, at, representative, slot);
         }
     }
@@ -718,8 +725,7 @@ fn point_available(
 }
 
 /// Whether every edge into `block` brings `value` with its slot filled: from a predecessor that
-/// has it in memory, or across an edge whose need deferred placement serves (`edges`). Edge blocks
-/// made after the walk stand for their one predecessor.
+/// has it in memory, or across an edge whose need deferred placement serves (`edges`).
 fn entered_filled(
     cx: &Context,
     ctx: &RegAllocContext,
@@ -729,22 +735,7 @@ fn entered_filled(
 ) -> bool {
     let needs: HashSet<BlockId> = edges.iter().map(|need| need.block).collect();
     for &edge in cx.block(block).incoming() {
-        let mut source = cx.edge(edge).source;
-        if !ctx.exit_states.contains_key(&source) {
-            let predecessors: Vec<BlockId> = cx
-                .block(source)
-                .incoming()
-                .iter()
-                .map(|&incoming| cx.edge(incoming).source)
-                .collect();
-            if predecessors.len() != 1 {
-                return false;
-            }
-            if needs.contains(&source) {
-                continue;
-            }
-            source = predecessors[0];
-        }
+        let source = cx.edge(edge).source;
         let Some(exit_state) = ctx.exit_states.get(&source) else {
             return false;
         };
@@ -1478,7 +1469,9 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
                     continue;
                 }
                 if reads[&block].contains(&value) {
-                    if sibling_edge_lacks(env.cx, &env.ctx, edge, value) {
+                    if sibling_edge_lacks(env.cx, &env.ctx, edge, value)
+                        || sibling_needs_register(env.cx, &env.ctx, edge, value)
+                    {
                         restore_at_entry(env, block, value, &mut parameter_users);
                     }
                     continue;
@@ -1512,6 +1505,37 @@ pub fn keep_unused_loop_values_in_memory(env: &mut Env) {
         }
         forget(env, &mut propagated, &mut blocked, block, value);
     }
+}
+
+/// A reload at the branch would overwrite an input of the terminator or
+/// a different value another successor expects in the same register.
+fn sibling_needs_register(
+    cx: &Context,
+    ctx: &RegAllocContext,
+    edge: EdgeId,
+    value: ValueId,
+) -> bool {
+    let source = cx.edge(edge).source;
+    let Some(register) = ctx.entry_states[&cx.edge(edge).dest].register.get(&value) else {
+        return false;
+    };
+    let units = register.units();
+    if terminator_registers(cx, source).any(|r| r.units().intersects(&units)) {
+        return true;
+    }
+    let original = origin(ctx, value);
+    for &other in cx.block(source).outgoing() {
+        if other != edge
+            && let Some(state) = ctx.entry_states.get(&cx.edge(other).dest)
+            && state
+                .register
+                .iter()
+                .any(|(&held, r)| r.units().intersects(&units) && origin(ctx, held) != original)
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// Whether another edge out of `edge.source` leads to a block that does not expect `value` in a
@@ -1944,144 +1968,29 @@ pub fn coalesce_header_registers(env: &mut Env, state: &mut RegAllocState, block
     }
 }
 
-/// A live-through reload may precede the branch if every edge agrees.
-///
-/// Include homes of values not resident at the branch: two successors can otherwise both fill
-/// the same previously free register with different bits.
-fn can_share_restore(env: &mut Env, edge: EdgeId, value: ValueId, register: Register) -> bool {
-    if reserved_registers(env.cx, &mut env.ctx, edge)
-        .iter()
-        .any(|reserved| register.units().intersects(&reserved.units()))
-    {
-        return false;
-    }
-    let source = env.cx.edge(edge).source;
-    for &other in env.cx.block(source).outgoing() {
-        let target = &env.ctx.entry_states[&env.cx.edge(other).dest];
-        for transfer in edge_transfers(env.cx, &env.ctx, other) {
-            if let Some(wanted) = target.register.get(&transfer.target)
-                && register.units().intersects(&wanted.units())
-                && transfer.source != value
+/// Every edge out of a shared branch must enter a single-predecessor
+/// block. Abnormal edges carry only state.
+fn check_split_edges(env: &Env) {
+    for &block in env.function.blocks(env.cx) {
+        let outs = env.cx.block(block).outgoing();
+        if outs.len() < 2 {
+            continue;
+        }
+        for &edge in outs {
+            let dest = env.cx.edge(edge).dest;
+            if env.cx.block(dest).incoming().len() > 1
+                && !crate::mir::returns_twice::is_abnormal_edge(env.cx, block, dest)
             {
-                return false;
+                refuse_edge(
+                    env,
+                    format!(
+                        "critical edge {} -> {} reaches register allocation",
+                        env.cx.block(block).label.escaped(),
+                        env.cx.block(dest).label.escaped()
+                    ),
+                );
             }
         }
-    }
-    true
-}
-
-/// Whether this edge needs transfers that cannot share its source branch.
-///
-/// Identity bindings and compatible live-through restores need no private block. Matching
-/// registers still need a store if the target promises a stack copy. A rematerializable
-/// live-through value can stay without either location; a displaced value without a register has
-/// an earlier spill point already. Do not allocate slots merely to test whether their contents
-/// already agree.
-fn edge_needs_private_block(env: &mut Env, source: &AllocState, edge: EdgeId) -> bool {
-    let dest = env.cx.edge(edge).dest;
-    for transfer in edge_transfers(env.cx, &env.ctx, edge) {
-        let (value, argument) = (transfer.source, transfer.target);
-        let incoming = source.register.get(&value).copied();
-        let wanted = env.ctx.entry_states[&dest].register.get(&argument).copied();
-        if let Some(wanted_register) = wanted
-            && wanted != incoming
-            && !(value == argument
-                && incoming.is_none()
-                && can_share_restore(env, edge, value, wanted_register))
-        {
-            return true;
-        }
-        if wanted.is_some() && !env.ctx.entry_states[&dest].in_memory.contains(&argument) {
-            continue;
-        }
-        let leader = |v: ValueId| env.ctx.spill_leader.get(&v).copied().unwrap_or(v);
-        if source.in_memory.contains(&value) && leader(value) == leader(argument) {
-            continue;
-        }
-        if value == argument
-            && (is_rematerializable(env.cx, value)
-                || (env.ctx.displaced.contains(&value) && incoming.is_none()))
-        {
-            continue;
-        }
-        return true;
-    }
-    false
-}
-
-/// Give shared-branch transfers a position after the branch.
-///
-/// Critical-edge splitting alone is insufficient: even a successor with one predecessor can
-/// choose registers that its sibling needs for other values. Keep the original edge (and its
-/// phi/checker identity), inserting an argument-free block whose boundary locations are the
-/// source's snapshots. Allocation is complete, so immutable lookahead need not be rebuilt; only
-/// the spill-placement frequencies and the added blocks' liveness are needed (Python
-/// `_isolate_edge_moves`).
-fn isolate_edge_moves(env: &mut Env, edges: &[EdgeId], am: &mut crate::mir::analyses::Manager<'_>) {
-    let mut changed = false;
-    for &edge in edges {
-        let (source, dest) = (env.cx.edge(edge).source, env.cx.edge(edge).dest);
-        if env.cx.block(source).outgoing().len() <= 1
-            || env.cx.block(dest).properties.landing_pad
-            || crate::mir::returns_twice::is_abnormal_edge(env.cx, source, dest)
-        {
-            continue;
-        }
-        let terminator = env.cx.block(source).terminator().expect("a terminator");
-        let always =
-            crate::mir::x86_instructions::instruction_of(env.cx, env.cx.operation(terminator).name)
-                .is_some_and(|o| {
-                    o.info().control_flow == crate::x86::instructions::ControlFlow::Always
-                });
-        if always && env.cx.block(source).outgoing()[1] == edge {
-            // The synthetic never-taken successor must remain a trap-only block.
-            continue;
-        }
-        let locations = env.ctx.exit_states[&source].clone();
-        if !edge_needs_private_block(env, &locations, edge) {
-            continue;
-        }
-        let mut live = env.ctx.liveness[&dest].live_in.clone();
-        for &operand in env.cx.edge(edge).operands() {
-            if let Some(value) = env.cx.operand(operand).value
-                && tracked(env.cx, &env.ctx, value)
-                && !is_arbitrary(env.cx, value)
-            {
-                live.insert(value);
-            }
-        }
-        let mut reads = env.ctx.successor_reads.get_mut(&source);
-        if let Some(reads) = reads.as_deref_mut() {
-            reads.adjust_edge(env.cx, &env.ctx.liveness, edge, false);
-        }
-        let block = crate::x86::passes::split_edge(env.cx, env.function, edge);
-        crate::x86::builder::MachineBuilder::new(crate::x86::instructions::JMP_1, block)
-            .build(env.cx)
-            .expect("a jump");
-        env.ctx.entry_states.insert(block, locations.clone());
-        env.ctx.exit_states.insert(block, locations);
-        env.ctx.liveness.insert(
-            block,
-            crate::x86::schedule::pressure::BlockLiveness {
-                live_in: live.clone(),
-                live_out: live,
-            },
-        );
-        if let Some(reads) = reads {
-            reads.adjust_edge(
-                env.cx,
-                &env.ctx.liveness,
-                env.cx.block(block).incoming()[0],
-                true,
-            );
-        }
-        env.ctx.allocated_blocks.insert(block);
-        changed = true;
-    }
-    if changed {
-        am.invalidate_all();
-        env.ctx.frequencies =
-            Some(am.get_analysis((env.cx, env.function), crate::mir::analyses::frequencies));
     }
 }
 
@@ -2091,6 +2000,7 @@ pub fn allocate_registers(
     am: &mut crate::mir::analyses::Manager<'_>,
     check_liveness: bool,
 ) -> Result<(), String> {
+    check_split_edges(env);
     let entry = env
         .function
         .entry(env.cx)
@@ -2253,7 +2163,6 @@ pub fn allocate_registers(
     env.ctx.call_reloads = Default::default();
     env.ctx.outermost_loops = Vec::new();
     keep_unused_loop_values_in_memory(env);
-    isolate_edge_moves(env, &edges, am);
     for edge in edges {
         reconcile_from(env, edge);
     }

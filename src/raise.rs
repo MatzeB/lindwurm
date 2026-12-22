@@ -18,6 +18,7 @@ pub enum Raised {
     InvalidKeyword(InvalidKeywordError),
     /// Python's InlineAsmRegistersError, reported as rejected input by both drivers.
     InlineAsmRegisters(String),
+    AllocationEdge(String),
     /// A `ValueError` and its message.
     Value(String),
     /// A plain `Exception`, such as a `TODO`, and its message.
@@ -29,6 +30,7 @@ impl fmt::Display for Raised {
         match self {
             Raised::InvalidKeyword(error) => error.fmt(f),
             Raised::InlineAsmRegisters(message)
+            | Raised::AllocationEdge(message)
             | Raised::Value(message)
             | Raised::Exception(message) => f.write_str(message),
         }

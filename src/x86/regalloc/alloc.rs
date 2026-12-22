@@ -152,7 +152,7 @@ pub struct Transfer {
 
 pub struct RegAllocContext {
     /// Private to allocation. Pressure, invariant selection and flow share it.
-    /// Carrying rebuilds it once after edits, then edge splits update it in place.
+    /// Carrying rebuilds it once after edits. Allocation adds no blocks.
     pub liveness: crate::x86::schedule::pressure::Liveness,
     pub unallocatable_units: RegisterUnits,
     pub unallocatable_modeled: Vec<Register>,

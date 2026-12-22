@@ -448,7 +448,8 @@ fn main() {
         (Err(error), _) => {
             match error {
                 driver::DriverError::FunctionCheck(_) => eprintln!("{error}"),
-                driver::DriverError::InlineAsmRegisters(_) => eprintln!("error: {error}"),
+                driver::DriverError::InlineAsmRegisters(_)
+                | driver::DriverError::AllocationEdge(_) => eprintln!("error: {error}"),
                 driver::DriverError::Message(_) => eprintln!("cg_test: {error}"),
             }
             std::process::exit(1);

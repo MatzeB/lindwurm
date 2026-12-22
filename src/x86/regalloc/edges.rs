@@ -15,11 +15,88 @@ use crate::x86::instructions::{Constraint, OperandSpec};
 use crate::x86::registers::{Register, RegisterClass, RegisterUnits};
 use crate::x86::schedule::pressure::{LiveValues, Liveness};
 
+#[cold]
+pub(super) fn refuse_edge(env: &Env, message: String) -> ! {
+    crate::raise::raise(crate::raise::Raised::AllocationEdge(format!(
+        "@{}: {message}",
+        env.function.name.escaped()
+    )))
+}
+
+const SPLIT_EDGE: &str = r#"the edge needs a block of its own, split before allocation (doc/regalloc.md, "Edge reconciliation")"#;
+
+/// A deferred spill is visible to every successor. An edge transfer must
+/// preserve what every other successor reads, including coalesced phi slots.
+pub(super) fn check_shared_branch_store(
+    env: &Env,
+    block: BlockId,
+    stored: ValueId,
+    slot_value: ValueId,
+    edge: Option<EdgeId>,
+) {
+    let (cx, ctx) = (&*env.cx, &env.ctx);
+    let leader = |v| ctx.spill_leader.get(&v).copied().unwrap_or(v);
+    let slot = leader(slot_value);
+    let stored = origin(ctx, stored);
+    for &out in cx.block(block).outgoing() {
+        if Some(out) == edge {
+            continue;
+        }
+        let dest = cx.edge(out).dest;
+        let Some(state) = ctx.entry_states.get(&dest) else {
+            continue;
+        };
+        let mut expected = None;
+        for value in state.in_memory.iter() {
+            if leader(value) != slot {
+                continue;
+            }
+            let transfers = expected.get_or_insert_with(|| {
+                edge_transfers(cx, ctx, out)
+                    .into_iter()
+                    .map(|t| (t.target, t.source))
+                    .collect::<HashMap<_, _>>()
+            });
+            let wanted = origin(ctx, transfers.get(&value).copied().unwrap_or(value));
+            if wanted != stored {
+                let names = crate::mir_print::value_names(cx, env.function);
+                let name = |v| {
+                    cx.value_name(v)
+                        .map(|(name, _)| name.escaped().to_string())
+                        .or_else(|| names.get(&v).map(|s| s.trim_start_matches('%').to_string()))
+                        .unwrap_or_else(|| format!("{v:?}"))
+                };
+                refuse_edge(
+                    env,
+                    format!(
+                        "{}: storing {} into the slot of {} in front of the shared branch overwrites {}, which {} reads from it; {SPLIT_EDGE}",
+                        cx.block(block).label.escaped(),
+                        name(stored),
+                        name(slot),
+                        name(wanted),
+                        cx.block(dest).label.escaped()
+                    ),
+                );
+            }
+        }
+    }
+}
+
 /// Store `value`'s register into `target`'s slot, creating it if needed.
 ///
 /// Unlike an eviction this store cannot move: it belongs to one edge, and the loads that read it
 /// may sit on that same edge.
-pub fn emit_store(env: &mut Env, at: OperationId, value: ValueId, target: ValueId) {
+fn emit_store(
+    env: &mut Env,
+    at: OperationId,
+    value: ValueId,
+    target: ValueId,
+    shared_edge: Option<EdgeId>,
+    original: ValueId,
+) {
+    if let Some(edge) = shared_edge {
+        check_shared_branch_store(env, env.cx.edge(edge).source, original, target, Some(edge));
+    }
     let slot = stack_object(env, target);
     hooks::spill(env.cx, env.function, at, value, slot);
 }
@@ -485,6 +562,7 @@ pub fn reconcile_edge(
     transfers: Vec<Transfer>,
     at: OperationId,
     reserved: &[Register],
+    shared_edge: Option<EdgeId>,
 ) {
     let mut reserved_units = RegisterUnits::EMPTY;
     for register in reserved {
@@ -537,11 +615,17 @@ pub fn reconcile_edge(
             r.in_place.insert(target_register, transfer.clone());
             continue;
         }
-        assert!(
-            !clobbered(&r.reserved_units, target_register),
-            "${} is reserved at the terminator",
-            target_register.name()
-        );
+        if clobbered(&r.reserved_units, target_register) {
+            let block = block_of(r.env.cx, at);
+            refuse_edge(
+                r.env,
+                format!(
+                    "{}: ${} is reserved at the terminator (read by it or by another successor); {SPLIT_EDGE}",
+                    r.env.cx.block(block).label.escaped(),
+                    target_register.name()
+                ),
+            );
+        }
         match source_register {
             None => r.loads.push((transfer.clone(), target_register)),
             Some(_) => {
@@ -595,6 +679,8 @@ pub fn reconcile_edge(
                 at,
                 source.representative(transfer.source),
                 transfer.target,
+                shared_edge,
+                transfer.source,
             );
             continue;
         }
@@ -613,6 +699,15 @@ pub fn reconcile_edge(
             if Some(slot) == r.read_slot(transfer.source) {
                 continue;
             }
+            if let Some(edge) = shared_edge {
+                check_shared_branch_store(
+                    r.env,
+                    r.env.cx.edge(edge).source,
+                    transfer.source,
+                    transfer.target,
+                    Some(edge),
+                );
+            }
             if is_rematerializable(r.env.cx, transfer.source)
                 && hooks::spill_constant(r.env.cx, r.env.function, at, transfer.source, slot)
             {
@@ -620,7 +715,7 @@ pub fn reconcile_edge(
             }
             let scratch = r.scratch_register(&transfer);
             let loaded = r.restore(transfer.source, scratch);
-            emit_store(r.env, at, loaded, transfer.target);
+            hooks::spill(r.env.cx, r.env.function, at, loaded, slot);
             continue;
         }
         // A final load may be the last reader blocking a stack write. Loading early costs nothing
@@ -793,7 +888,7 @@ pub fn edge_transfers(cx: &Context, ctx: &RegAllocContext, edge: EdgeId) -> Vec<
     transfers
 }
 
-fn edge_operand_values(cx: &Context, edge: EdgeId) -> HashSet<ValueId> {
+pub(super) fn edge_operand_values(cx: &Context, edge: EdgeId) -> HashSet<ValueId> {
     // An allocator-added parameter may not have an incoming value yet.
     cx.edge(edge)
         .operands()
@@ -858,24 +953,32 @@ impl SuccessorReads {
     }
 }
 
+pub(super) fn terminator_registers(
+    cx: &Context,
+    block: BlockId,
+) -> impl Iterator<Item = Register> + '_ {
+    let terminator = cx.block(block).terminator().expect("a terminator");
+    cx.operation(terminator)
+        .operands()
+        .iter()
+        .filter_map(move |&operand| {
+            let value = value_of_operand(cx, operand);
+            (matches!(cx.value(value).ty, Type::Register(_) | Type::Class(_))
+                && !is_arbitrary(cx, value))
+            .then(|| get_register(cx, value))
+        })
+}
+
 /// Registers at the end of `edge.source` that `edge` may not touch.
 ///
 /// Edge moves run before the terminator, so its direct inputs (including tail call arguments) must
 /// survive. A branch with two successors also has to keep the other successor's values intact.
 pub fn reserved_registers(cx: &Context, ctx: &mut RegAllocContext, edge: EdgeId) -> Vec<Register> {
     let predecessor = cx.edge(edge).source;
-    let terminator = cx.block(predecessor).terminator().expect("a terminator");
-    // A read of an ARBITRARY value takes any bits, those of an edge move too.
-    let mut direct: Vec<Register> = Vec::new();
-    for &operand in cx.operation(terminator).operands() {
-        let value = value_of_operand(cx, operand);
-        if matches!(cx.value(value).ty, Type::Register(_) | Type::Class(_))
-            && !is_arbitrary(cx, value)
-        {
-            let register = get_register(cx, value);
-            if !direct.contains(&register) {
-                direct.push(register);
-            }
+    let mut direct = Vec::new();
+    for register in terminator_registers(cx, predecessor) {
+        if !direct.contains(&register) {
+            direct.push(register);
         }
     }
     if cx.block(predecessor).outgoing().len() <= 1 {
@@ -931,7 +1034,16 @@ pub fn reconcile_from(env: &mut Env, edge: EdgeId) {
         .successor_reads
         .contains_key(&predecessor)
         .then(|| edge_operand_values(env.cx, edge));
-    reconcile_edge(env, &source, &target, transfers, terminator, &reserved);
+    let shared_edge = (env.cx.block(predecessor).outgoing().len() > 1).then_some(edge);
+    reconcile_edge(
+        env,
+        &source,
+        &target,
+        transfers,
+        terminator,
+        &reserved,
+        shared_edge,
+    );
 
     if let Some(before) = before {
         let reads = env
@@ -1294,6 +1406,55 @@ mod tests {
     use super::*;
     use crate::mir::{ClassConstraint, MIFunction, new_context};
     use crate::x86::registers::CLS_GR64;
+
+    #[test]
+    fn store_in_front_of_a_shared_branch_must_not_reach_a_sibling() {
+        let mut cx = new_context();
+        let mut function = MIFunction::new(&mut cx, "shared");
+        let [source, left, right] = ["source", "left", "right"]
+            .map(|label| cx.add_block(function.body, label, Default::default()));
+        let [value, other, copy, argument] = [source, source, source, right]
+            .map(|b| cx.add_argument(b, Type::Class(ClassConstraint::new(CLS_GR64))));
+        cx.set_value_name(value, "value");
+        cx.set_value_name(other, "other");
+        let to_left = cx.add_successor(source, left, &[]);
+        let to_right = cx.add_successor(source, right, &[value]);
+        let mut live = Liveness::default();
+        live.insert(right, Default::default());
+        let mut ctx = RegAllocContext::new(
+            live,
+            RegisterUnits::EMPTY,
+            vec![],
+            Moves::default(),
+            HashMap::default(),
+            vec![],
+            false,
+        );
+        stand_in(&mut ctx, copy, value);
+        let mut state = AllocState::default();
+        state.in_memory.insert(value);
+        ctx.entry_states.insert(right, state);
+        let mut env = Env {
+            cx: &mut cx,
+            function: &mut function,
+            ctx,
+        };
+        let check = |env: &Env, stored, edge| {
+            crate::raise::catch(|| check_shared_branch_store(env, source, stored, value, edge))
+        };
+        let conflict = crate::raise::Raised::AllocationEdge(format!(
+            "@shared: source: storing other into the slot of value in front of the shared branch overwrites value, which right reads from it; {SPLIT_EDGE}"
+        ));
+        assert_eq!(check(&env, value, Some(to_left)), Ok(()));
+        assert_eq!(check(&env, other, Some(to_left)), Err(conflict.clone()));
+        assert_eq!(check(&env, other, None), Err(conflict.clone()));
+        assert_eq!(check(&env, other, Some(to_right)), Ok(()));
+        // The argument shares a slot with the value its edge passes.
+        env.ctx.entry_states.get_mut(&right).unwrap().in_memory = [argument].into_iter().collect();
+        env.ctx.spill_leader.insert(argument, value);
+        assert_eq!(check(&env, copy, Some(to_left)), Ok(()));
+        assert_eq!(check(&env, other, Some(to_left)), Err(conflict));
+    }
 
     #[test]
     fn reserved_registers_follow_reconciled_parallel_edges() {

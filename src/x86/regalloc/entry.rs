@@ -2303,7 +2303,7 @@ fn argument_register(
             // Each edge recreates its constant in a register as cheaply as it would for a store
             // into the slot, which then needs a reload.
             return available_from_class(
-                assigned_units,
+                &assigned_units.union(&shared_branch_units(cx, ctx, block)),
                 argument_type.class,
                 &RegisterUnits::EMPTY,
                 None,
@@ -2346,11 +2346,50 @@ fn argument_register(
     // may use the same register for different values. Preserve residency with a copy if a
     // compatible register remains free.
     available_from_class(
-        assigned_units,
+        &assigned_units.union(&shared_branch_units(cx, ctx, block)),
         argument_type.class,
         &RegisterUnits::EMPTY,
         None,
     )
+}
+
+/// A copy or rematerialization before a shared branch cannot write registers
+/// read by the terminator or held or expected by a sibling. Keeping the
+/// incoming register needs no code, so that choice precedes this check.
+fn shared_branch_units(cx: &Context, ctx: &RegAllocContext, block: BlockId) -> RegisterUnits {
+    let &[edge] = cx.block(block).incoming() else {
+        return RegisterUnits::EMPTY;
+    };
+    let source = cx.edge(edge).source;
+    let outs = cx.block(source).outgoing();
+    if outs.len() < 2 {
+        return RegisterUnits::EMPTY;
+    }
+    let mut units = RegisterUnits::EMPTY;
+    for register in super::edges::terminator_registers(cx, source) {
+        units.insert(&register.units());
+    }
+    let exit = &ctx.exit_states[&source];
+    for &other in outs {
+        if other == edge {
+            continue;
+        }
+        let dest = cx.edge(other).dest;
+        if let Some(state) = ctx.entry_states.get(&dest) {
+            for (_, register) in state.register.iter() {
+                units.insert(&register.units());
+            }
+        } else {
+            let live = &ctx.liveness[&dest].live_in;
+            let passed = super::edges::edge_operand_values(cx, other);
+            for (&value, register) in exit.register.iter() {
+                if live.contains(value) || passed.contains(&value) {
+                    units.insert(&register.units());
+                }
+            }
+        }
+    }
+    units
 }
 
 /// Whether every defined value flowing into `argument` is rematerializable, such as the constants

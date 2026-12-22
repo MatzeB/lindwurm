@@ -5,16 +5,16 @@
 The pinned revision is the submodule's (`git submodule status`); how the pin moves and what is checked is in
 [AGENTS.md](AGENTS.md).
 
-All 1,024 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
+All 1,025 `.mi` tests with a RUN line pass `target/debug/cg_test --check` at the pin.
 The whole-pipeline assembly comparison (`scripts/llvm2mir_compare.py WORKDIR --asm`) is exact on
 1,132 test inputs. It skipped 14 inputs that Python failed to compile. With Clang's forwarded backend switches
 (`--extra-args="-x86-asm-syntax=intel -addrsig -stack-size-section -function-sections -data-sections -separate-named-sections
 -nozero-initialized-in-bss -use-ctors -align-loops=64"`, and with `-unique-section-names=false` added) 991
 of 995 each were exact when last compared, at an earlier pin; the 4 more skipped are Mach-O inputs, which these switches refuse.
 
-With the default debug verification levels, all 100 files of each of seeds 7250, 7251
-and 7252 match exactly (297 distinct files from the local corpus of 14,476), as do all 50
-files of seed 7253 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
+With the default debug verification levels, all 100 files of each of seeds 7256, 7257
+and 7258 match exactly (297 distinct files from the local corpus of 14,476), as do all 50
+files of seed 7259 with `--extra-args="--relocation-model=static"`. At `7a3af7f30`, the
 old and new allocator lookahead agreed at every block entry, exit and suffix position
 on seeds 7186–7188, 7189 static and seven Haswell inputs tuned for znver4 after
 converting block positions to distances from the query. At `ca884c9d9`, seeds 7174–7176 and 7177 static also
@@ -25,7 +25,15 @@ the files over the time limit were compared with `--python-timeout 3600`.
 
 The release compiler builds all 14,476 local corpus files with both default and static relocation.
 Retargeting to Haswell tuned for znver4 builds 14,464 and rejects 12 for missing AES or AVX-512F.
-Assembly, diagnostics and exit status match `69041d523` in all 43,428 comparisons.
+Assembly, diagnostics and exit status match `ca0d23646` in all 43,428 comparisons.
+Forcing `LLPARSE_VERIFY_EACH=1` on all 14,476 retargeted files also gave identical results.
+
+After removing private edge blocks, the allocator fuzzer matched llc 23 on
+all 8,000 debug cases (seed 7256) and 1,000 dist cases (seed 7257) with Haswell
+tuned for znver4. Neither side refused a case. Across the nine inputs with
+static relocation, dist instructions fell by 2.43% in register allocation
+and 0.62% overall relative to `ca0d23646`. The 15 small files used 0.24%
+fewer instructions overall and the minimal function used 0.22% more.
 
 At `431c6733c`, the allocator fuzzer (seed 7255, Haswell tuned for znver4)
 matched llc 23 on all 4,000 debug cases and 1,000 dist cases
