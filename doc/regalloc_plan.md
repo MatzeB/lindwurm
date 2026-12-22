@@ -12,8 +12,8 @@ repairs fixed and tied operands, reconciles edges, and rebuilds SSA links for
 restored values. It supports the current block-edge representation, GPR and
 XMM spills, and independent verification of allocated register lifetimes.
 
-`regalloc/nextuse.py` already computes global next-use distances with loop-exit
-penalties. But `_compute_next_use_infos()` builds one set of distances from
+`regalloc/nextuse.py`, since removed, computed global next-use distances with
+loop-exit penalties. But `_compute_next_use_infos()` builds one set of distances from
 the start of each block; allocation does not advance those facts past each
 use. A value's earliest use can therefore keep affecting victim selection
 after that use has passed. Fixed-register hints have the same limited view.

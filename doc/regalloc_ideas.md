@@ -119,8 +119,8 @@ three table bases into R12 before every one of their eight accesses. llc
 loads each base once per round there and spills decoded fields instead.
 
 **Mechanism.** The allocator records, before it changes anything, the
-weighted reads of every value in every loop (`RegAllocContext.loop_read_weights`,
-`regalloc/loop_reads.py`, shared with the boundary experiments). A read is
+weighted reads of every value in every loop (a helper module that went
+when the experiment did not become the default). A read is
 what a reload would serve: each operation that reads the value counts once,
 however many of its operands name it (an address's base and index,
 `xor %x, %x`), and so does each edge passing it to block arguments, however

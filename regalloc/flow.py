@@ -49,7 +49,16 @@ from mir.registers import Register, RegisterClass, RegisterUnits
 from mir.traits import NO_CODE
 
 from .liveness import LivenessInfo
-from .nextuse import LOOP_EXIT_PENALTY, NO_NEXT_USE
+
+# Stands in for "never used again". Distances saturate here rather than growing
+# without bound, which is what makes a loop that never uses a value terminate:
+# each trip round would otherwise add the loop body's length again.
+NO_NEXT_USE = 1 << 30
+
+# Treat a loop exit as much farther away than ordinary instructions, while
+# keeping the distance finite. Applied once per exit edge, even if it leaves
+# multiple nested loops.
+LOOP_EXIT_PENALTY = 1 << 20
 
 # Four positions per instruction: fixed-input conflicts, reads, writes, defs.
 # `_NEVER` is no position: moving a summary to another origin leaves it alone.

@@ -31,7 +31,6 @@ from mir.verify import MIVerifyContext, check_function
 from mir_print.print import print_function
 from regalloc.flow import compute_flow
 from regalloc.liveness import compute_liveness
-from regalloc.nextuse import compute_next_uses
 from scheduler.block_layout import layout_blocks
 from scheduler.false_dependencies import distance_to_last_write
 from scheduler.pressure import _problem
@@ -296,14 +295,12 @@ def test_instruction_distances_ignore_joins() -> None:
     end = block.terminator()
     loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
 
-    def distances() -> tuple[int, int, int]:
+    def distances() -> tuple[int, int]:
         flow = compute_flow(function, compute_liveness(set(), function), loops)
         cursor = flow.cursor(block)
         distance = cursor.lookahead(a).next_use
-        next_use = compute_next_uses(function, loops)
         return (
             distance,
-            next_use.block_entry_distances[block][a],
             distance_to_last_write(function, end, R_RAX.register_units, 64),
         )
 

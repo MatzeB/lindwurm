@@ -16,7 +16,6 @@ from mir.mistack import StackObject
 from mir.stack_model import StackContentsType, StackModel
 from mir.verify import MIVerifyContext, check_function
 from mir_print.print import print_function
-from regalloc.liveness_query import SSALivenessQuery
 from regalloc.stack_ssa import reconstruct_stack_contents, remove_stack_contents
 from test.mir.fixtures import parse_mir_fragment
 from x86.frame import x86_layout_frame
@@ -79,7 +78,6 @@ def test_full_store_defines_contents_without_reading_old_version() -> None:
     assert not any(isinstance(o.value.type, StackContentsType) for o in last.operands)
     assert load.operands[-1].value is _contents(last)
     assert not _contents(first).uses
-    assert not SSALivenessQuery(function).interferes(_contents(first), _contents(last))
     for operation, operands in zip(function.entry().operations, original, strict=True):
         assert tuple(operation.operands[: len(operands)]) == operands
     assert function.stack_objects[0].model is StackModel.CONTENTS_SSA
@@ -220,7 +218,6 @@ def test_loop_contents_refer_to_entry_and_backedge_definitions(
     assert contents.owner is loop
     incoming = _contents(entry.operations[1]) if initialized else entry.arguments[-1]
     assert entry.outs[0].operands[contents.number].value is incoming
-    assert SSALivenessQuery(function).live_out(incoming, entry)
     assert loop.outs[0].operands[contents.number].value is _contents(loop.operations[1])
     assert _text(_parse(_text(function))) == _text(function)
 
@@ -251,7 +248,6 @@ def test_read_before_store_preserves_incoming_contents_and_liveness() -> None:
     initial = entry.arguments[-1]
     assert isinstance(initial.type, StackContentsType)
     assert entry.operations[1].operands[-1].value is initial
-    assert SSALivenessQuery(function).live_before(initial, entry.operations[1])
     assert _text(_parse(_text(function))) == _text(function)
     remove_stack_contents(function)
     assert _text(function) == before

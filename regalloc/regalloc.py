@@ -95,7 +95,15 @@ from passes.analysis import AnalysisManager
 from .check import Transfer as ValueTransfer
 from .class_constraints import subclass_of
 from .filled_stores import remove_filled_stores
-from .flow import FlowCursor, FlowInfo, Hint, Summary, compute_flow
+from .flow import (
+    LOOP_EXIT_PENALTY,
+    NO_NEXT_USE,
+    FlowCursor,
+    FlowInfo,
+    Hint,
+    Summary,
+    compute_flow,
+)
 from .liveness import (
     BlockLiveness,
     LivenessInfo,
@@ -105,7 +113,6 @@ from .liveness import (
     print_liveness,
 )
 from .loop_invariants import CarriedValue, carry_loop_invariants
-from .nextuse import LOOP_EXIT_PENALTY, NO_NEXT_USE
 
 DEBUG = False
 

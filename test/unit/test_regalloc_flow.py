@@ -30,9 +30,8 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.registers import Register, RegisterClass, RegisterUnits
-from regalloc.flow import FlowInfo, compute_flow
+from regalloc.flow import LOOP_EXIT_PENALTY, FlowInfo, compute_flow
 from regalloc.liveness import compute_liveness
-from regalloc.nextuse import LOOP_EXIT_PENALTY
 from regalloc.regalloc import (
     AllocState,
     Transfer,
