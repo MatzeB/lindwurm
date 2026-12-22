@@ -312,13 +312,15 @@ impl ConstantPlan {
 
     fn canonical(&mut self, module: &Module, value: ValueId) -> Result<CanonicalValue, IrError> {
         let mut current = value;
-        let mut path = Vec::new();
+        let mut path = smallvec::SmallVec::<[ValueId; 1]>::new();
         let mut seen = HashSet::default();
         let key = loop {
             if let Some(key) = self.keys.get(&current) {
                 break key.clone();
             }
-            if !seen.insert(current) {
+            // The first value is already known. Only a fold to a different
+            // value needs a visited set for the rest of the path.
+            if !path.is_empty() && (current == value || !seen.insert(current)) {
                 return Err(IrError::InvalidConstant);
             }
             path.push(current);
