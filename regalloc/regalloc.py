@@ -821,21 +821,34 @@ def _copy_into_class(
     register_class: RegisterClass,
     pinned: ValueSet,
     last_uses: set[OpOperand],
+    dying: list[tuple[Value, Register]],
 ) -> tuple[Value, Register]:
     """Copy `value` from `register`, outside the class an operand asks
     for, into a register inside it, in front of the operation. Narrowing
     keeps values in the classes their operands need; a value restored into
     a fixed register, or one of a class two operands ask differently of,
-    arrives elsewhere. The copy lives for this operand only."""
+    arrives elsewhere. The copy lives for this operand only.
+
+    At the operand's last use, the value dies at a later operand that reads
+    it, by origin: one not visited yet may still name it as it was before a
+    reload. If only earlier operands read it, which pass 2 has placed, its
+    register goes into `dying`, to be freed once every operand is."""
     target = _take_register(state, register_class, operation, pinned)
     copy = _copy_value(state, value, operation, register_class)
     if operand in last_uses:
-        remaining = [
-            other for other in operands if other is not operand and other.value is value
+        origin = _origin(state.ctx, value)
+        readers = [
+            other
+            for other in operands
+            if other.value is not INVALID_VALUE
+            and other.value.type is not type_state
+            and _origin(state.ctx, other.value) is origin
         ]
-        if remaining:
-            # Another operand still reads the value; it dies there instead.
-            last_uses.add(remaining[-1])
+        position = next(i for i, other in enumerate(readers) if other is operand)
+        if position + 1 < len(readers):
+            last_uses.add(readers[-1])
+        elif position:
+            dying.append((value, register))
         else:
             _free_register(state, value, register, " (last use)")
     operand.set(copy)
@@ -863,9 +876,9 @@ def _free_register(
     kept = register_units & state.held_units
     state.assigned_units = (assigned_units & ~register_units) | kept
     state.held_free |= kept
-    if state.register.get(original) is register:
-        del state.register[original]
-        del state.current[original]
+    assert state.register.get(original) is register, f"{original} is not in ${register}"
+    del state.register[original]
+    del state.current[original]
 
 
 def _compute_last_uses(
@@ -2991,6 +3004,7 @@ def _resolve_operands(
                             constraint.register_class,
                             pinned,
                             last_uses,
+                            dying,
                         )
                     )
                 continue
@@ -3059,6 +3073,7 @@ def _resolve_operands(
                     register_class,
                     pinned,
                     last_uses,
+                    dying,
                 )
             if held is not None:
                 _release(state, held)
@@ -3090,6 +3105,7 @@ def _resolve_operands(
                     tied_constraint.register_class,
                     pinned,
                     last_uses,
+                    dying,
                 )
             if operand in last_uses:
                 _free_register(state, current_value, current_register, " (last use)")
@@ -4637,6 +4653,16 @@ def _entry_state(
     model_edge = _join_model_edge(ctx, block, live_ins, next_uses)
     model = ctx.exit_states[model_edge.source]
     loop_entry = len(allocated) < len(predecessors)
+    if loop_entry:
+        # What follows treats the block as its loop's header, which it is
+        # while graph/loops.py and _cfg_rpo walk successors in one order: of
+        # an irreducible loop, that order picks the header.
+        assert ctx.flow is not None
+        loop = ctx.flow.loops.node2loop[block]
+        assert loop.depth and loop.members[0] is block, (
+            f"{get_value_name(block)} is entered before its predecessors "
+            "but does not head its loop"
+        )
     for value in live_ins:
         assert (
             value in model.register
@@ -8134,6 +8160,10 @@ def allocate_registers(
 
         state = _seed_state(ctx, block, entry_state, next_uses)
         _allocate_block(ctx, state, block)
+        live_out = ctx.liveness[block].live_out
+        assert all(value in live_out for value in state.register), (
+            f"a register holds a value that dies in {get_value_name(block)}"
+        )
         _coalesce_header_registers(ctx, state, block)
 
         exit_state = _snapshot(state)

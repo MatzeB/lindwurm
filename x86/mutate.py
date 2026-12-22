@@ -1334,7 +1334,10 @@ _ARGUMENT_LOADS = frozenset(
 def _argument_read(load: Operation) -> tuple[ConstantAddress, int, Value] | None:
     """The address, access size and frame-ready state of a load of an
     argument from its incoming stack slot that depends on the frame alone
-    (X86Policy.stack_argument_homes); None for any other operation."""
+    (X86Policy.stack_argument_homes); None for any other operation.
+    Nothing writes such a slot: selection makes these loads only in a
+    function that forwards no stack arguments to a tail call, whose stores
+    would (`_forwards_stack_arguments()` in x86/isel/__init__.py)."""
     name = load.name
     if name not in _ARGUMENT_LOADS or not load.operands:
         return None

@@ -202,13 +202,17 @@ changes to boundary liveness still require a fresh query object.
 
 ## Choosing locations
 
-A result takes its register from its own class; nothing copies a value
-into an operand's narrower class. x86 therefore narrows a result's class to
-the one all its operand uses accept before allocation, where that lies
-within its own (`_narrow_to_use_classes()` in x86/regalloc.py, after LLVM's
-constrainRegClass()): an EVEX-only instruction such as `vpsravw` defines a
-value of `x.vr128x`, xmm0 to xmm31, which VEX instructions read only from
-xmm0 to xmm15.
+A result takes its register from its own class. x86 therefore narrows a
+result's class to the one all its operand uses accept before allocation,
+where that lies within its own (`_narrow_to_use_classes()` in
+x86/regalloc.py, after LLVM's constrainRegClass()): an EVEX-only instruction
+such as `vpsravw` defines a value of `x.vr128x`, xmm0 to xmm31, which VEX
+instructions read only from xmm0 to xmm15. A value that still arrives
+outside an operand's class, restored into a fixed register for an earlier
+instruction, is copied into the class in front of the instruction, for that
+operand alone (`_copy_into_class()`). Where another operand of the
+instruction reads the value in its own register, the value dies only once
+every operand is in place, as for any last use.
 
 At ordinary joins, block arguments choose existing incoming registers by
 incoming-edge frequency. A value held only in memory on every predecessor
