@@ -140,18 +140,22 @@ _ADDRESS_KINDS = (AsmOperandKind.MEMORY, AsmOperandKind.ADDRESS)
 # The classes general-purpose constraints select, as llc does in 64-bit mode:
 # any register for `r`, `q`, `l` and `g`; the eight legacy registers for `R`
 # (at 8 bits only those with a low byte without REX, as for `Q`); RAX, RBX,
-# RCX and RDX, which have a high byte, for `Q`.
+# RCX and RDX, which have a high byte, for `Q` (gpr_class()).
 GPR_CLASSES = (CLS_GR64, CLS_GR64_NOREX, CLS_GR64_ABCD)
 
 
 def gpr_class(codes: str, bits: int) -> RegisterClass:
-    """The class of a general-purpose register constraint of `bits` bits;
-    with several codes, the widest of theirs."""
-    if any(code in codes for code in "rqlg"):
-        return CLS_GR64
-    if "R" in codes and bits != 8:
-        return CLS_GR64_NOREX
-    return CLS_GR64_ABCD
+    """The class of a general-purpose register constraint of `bits` bits.
+    With several codes llc takes the class of the first of `r`, `q`, `l`,
+    `Q` and `R` (`Qr` is Q, `rQ` any register); `g` counts only alone."""
+    for code in codes:
+        if code in "rql":
+            return CLS_GR64
+        if code == "Q":
+            return CLS_GR64_ABCD
+        if code == "R":
+            return CLS_GR64_ABCD if bits == 8 else CLS_GR64_NOREX
+    return CLS_GR64
 
 
 def uses_gpr(constraint: AsmRegisterConstraint) -> bool:

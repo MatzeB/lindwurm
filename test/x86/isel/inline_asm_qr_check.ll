@@ -16,12 +16,14 @@ target datalayout = "e-m:e-p:64:64-i64:64-n8:16:32:64-S128"
 @tie_r_16_64_name = private constant [12 x i8] c"tie_r_16_64\00"
 @tie_r_32_64_name = private constant [12 x i8] c"tie_r_32_64\00"
 @tie_r_8_32_name = private constant [11 x i8] c"tie_r_8_32\00"
+@first_name = private constant [11 x i8] c"first_code\00"
 
 declare i32 @puts(ptr)
 declare i8 @high_byte(i64)
 declare i64 @set_high_byte(i64, i8)
 declare i64 @legacy(i64)
 declare i16 @tied_sum(i16, i16)
+declare i8 @first_code(i64, i64)
 declare i64 @tie_q_8_64(i64, i8)
 declare i64 @tie_q_16_64(i64, i16)
 declare i64 @tie_q_32_64(i64, i32)
@@ -81,6 +83,9 @@ define i32 @main() {
   %tie_r_8_32 = call i32 @tie_r_8_32(i64 -1, i8 -16)
   %tie_r_8_32_ok = icmp eq i32 %tie_r_8_32, 240
   call void @check(i1 %tie_r_8_32_ok, ptr @tie_r_8_32_name)
+  %first = call i8 @first_code(i64 -1, i64 u0x1122334455667788)
+  %first_ok = icmp eq i8 %first, u0x77
+  call void @check(i1 %first_ok, ptr @first_name)
   %n = load i32, ptr @failures
   ret i32 %n
 }

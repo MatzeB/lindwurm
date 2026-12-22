@@ -47,6 +47,8 @@ UNSUPPORTED = frozenset(
         "inline_asm_registers_reject",
         # Refused at emission, by design (cg.inline_asm_qr.t).
         "inline_asm_qr_reject",
+        # Refused by allocation, by design (cg.inline_asm_qr.t).
+        "inline_asm_qr_first_reject",
         "instruction_flags",
         "instruction_types",
         "memory_ops",

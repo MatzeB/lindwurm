@@ -71,3 +71,10 @@ define i32 @tie_r_8_32(i64 %x, i8 %a) {
   %v = call i32 asm "movzbl ${0:b}, $0", "=R,0,~{rax},~{rbx},~{rcx},~{rdx},~{rdi}"(i8 %a)
   ret i32 %v
 }
+
+; With several codes the first decides, as in llc: Qr is Q, so ${1:h} has a
+; high byte to name, though %a arrives in RSI.
+define i8 @first_code(i64 %x, i64 %a) {
+  %v = call i8 asm "movb ${1:h}, $0", "=r,Qr,~{rax},~{rbx},~{rcx}"(i64 %a)
+  ret i8 %v
+}

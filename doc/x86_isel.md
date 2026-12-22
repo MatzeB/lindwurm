@@ -678,7 +678,9 @@ the call's arguments in order:
 | `*m` (`=*m`) | memory at the argument's address, which goes in a register: `(%rax)` |
 
 These are llc's classes in 64-bit mode, where `q` and `l` mean any
-general register. An input in one of the narrower classes goes in through
+general register. With several of these codes the first of `r`, `q`, `l`,
+`Q` and `R` decides, as in llc: `Qr` is Q, so `${N:h}` works with it, and
+`rQ` any register; `g` counts only alone. An input in one of the narrower classes goes in through
 a copy into the class (`_isel_constrained_register()`), since the value may
 be fixed in a register outside it, an argument in RSI. `${N:h}` of an
 operand that got a register without a high byte is refused input, as llc
