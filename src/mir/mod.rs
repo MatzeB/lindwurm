@@ -14,6 +14,7 @@ pub mod output_blocks;
 pub mod pseudo_probe;
 pub mod returns_twice;
 pub mod state;
+pub mod unreachable;
 mod verify;
 mod verify_machine;
 mod verify_quick;

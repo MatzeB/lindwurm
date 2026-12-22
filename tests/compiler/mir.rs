@@ -948,3 +948,29 @@ fn final_opcodes_name_their_registers() {
         ["result 1 (dst) uses $YMM17, which is not in the final opcode class vr256"]
     );
 }
+
+#[test]
+fn unreachable_blocks_are_rejected() {
+    let module = parse(
+        "func @f {
+  ^entry(%s:state):
+    g.return
+    > ^exit %s
+  ^dead(%t:state):
+    g.br
+    > ^dead %t
+  ^exit(%u:state):
+}
+",
+    );
+    let f = &module.functions[0];
+    let c = &module.contexts[0];
+    for errors in [f.verify_light(c), f.verify(c)] {
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].context, "Block ^dead");
+        assert_eq!(
+            errors[0].message,
+            "Not reachable from the entry (mir/unreachable.py)"
+        );
+    }
+}

@@ -217,6 +217,18 @@ impl MIFunction {
         }
     }
 
+    fn check_reachability(&self, c: &Context, errors: &mut Vec<VerifyError>) {
+        if errors.is_empty() {
+            for block in super::unreachable::unreachable_blocks(c, self) {
+                report(
+                    errors,
+                    &format!("Block ^{}", c.block(block).label.to_text()),
+                    "Not reachable from the entry (mir/unreachable.py)",
+                );
+            }
+        }
+    }
+
     /// Check the CFG after a pass without walking ordinary instructions, use
     /// lists or analysis results. Both endpoints are counted once per edge.
     pub fn verify_light(&self, c: &Context) -> Vec<VerifyError> {
@@ -295,6 +307,7 @@ impl MIFunction {
                 .check_control_flow(op, opcode, block.outgoing().len());
             }
         }
+        self.check_reachability(c, &mut errors);
         errors
     }
 
@@ -736,6 +749,7 @@ impl MIFunction {
                 }
             }
         }
+        self.check_reachability(c, &mut errors);
         if !options.scheduled && errors.is_empty() {
             check_cycles(c, self, &mut errors);
         }

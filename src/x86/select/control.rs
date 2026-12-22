@@ -22,10 +22,12 @@ impl Selector<'_> {
             return Err("a branch has one successor or a condition and two".into());
         }
         let (ccode, eflags) = self.condition(inputs[0], block)?;
-        // The taken edge first and the fallthrough edge second.
-        let (taken, fallthrough) = (self.cx.edge(edges[0]).dest, self.cx.edge(edges[1]).dest);
-        self.jump_target(source_block, taken)?;
-        self.jump_target(source_block, fallthrough)?;
+        // Taken edge first. Even when both lead to the same block, each
+        // passes its own values.
+        for edge in edges {
+            let values = self.edge_operand_values(edge)?;
+            self.jump_target_values(source_block, self.cx.edge(edge).dest, &values)?;
+        }
         // The edges are in the generic branch's order.
         let probabilities = self.source_probabilities(branch);
         let mut jcc = MachineBuilder::new(JCC_1, block)

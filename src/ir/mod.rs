@@ -753,6 +753,10 @@ impl<T, B> Context<T, B> {
             .map(|(name, numbered)| (name, *numbered))
     }
 
+    pub(crate) fn clear_value_name(&mut self, id: ValueId) {
+        self.value_names.remove(&id);
+    }
+
     pub fn copy_value_name(&mut self, from: ValueId, to: ValueId) {
         if let Some(name) = self.value_names.get(&from).cloned() {
             self.value_names.insert(to, name);
@@ -1074,6 +1078,14 @@ impl<T, B> Context<T, B> {
             self.values[v.index()].number = position(i);
         }
     }
+    /// Discard the arguments of a disconnected block without renumbering them.
+    pub(crate) fn clear_block_arguments(&mut self, block: BlockId) {
+        self.check_removable(block);
+        for argument in self.block_data[block.index()].arguments.drain(..) {
+            self.value_names.remove(&argument);
+        }
+    }
+
     /// Take an empty block with no edges out of its region; nothing may use its arguments.
     pub fn remove_block(&mut self, block: BlockId) {
         self.check_removable(block);

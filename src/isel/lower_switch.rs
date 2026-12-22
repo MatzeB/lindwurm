@@ -782,40 +782,6 @@ fn zero_extend_selector<X>(
     Ok(cases)
 }
 
-fn remove_unreachable<X>(cx: &mut RewriteContext<'_, X>) {
-    let mut reachable: HashSet<BlockId> = HashSet::default();
-    let mut pending: Vec<BlockId> = cx.function.entry(cx.context).into_iter().collect();
-    while let Some(block) = pending.pop() {
-        if !reachable.insert(block) {
-            continue;
-        }
-        pending.extend(cx.context.successors(block));
-    }
-    reachable.extend(cx.function.exit(cx.context));
-    let dead: Vec<BlockId> = cx
-        .blocks()
-        .into_iter()
-        .filter(|b| !reachable.contains(b))
-        .collect();
-    // Detach all uses in the dead subgraph before dropping its definitions.
-    for &block in &dead {
-        for edge in cx.context.block(block).outgoing().to_vec() {
-            cx.context.remove_edge(edge);
-        }
-        for operation in cx.context.block(block).operations().to_vec() {
-            for operand in cx.context.operation(operation).operands().to_vec() {
-                cx.context.set_operand(operand, None);
-            }
-        }
-    }
-    for &block in &dead {
-        for operation in cx.context.block(block).operations().to_vec() {
-            cx.context.invalidate_operation(operation);
-        }
-        cx.context.remove_block(block);
-    }
-}
-
 /// Expand each switch immediately; leave only the actual, reachable CFG.
 pub fn lower_switches<X>(cx: &mut RewriteContext<'_, X>, policy: &SwitchLoweringPolicy) -> R<bool> {
     let switches: Vec<OperationId> = cx
@@ -918,7 +884,7 @@ pub fn lower_switches<X>(cx: &mut RewriteContext<'_, X>, policy: &SwitchLowering
         names = ctx.names;
     }
     if !switches.is_empty() {
-        remove_unreachable(cx);
+        crate::mir::unreachable::remove_unreachable_blocks(cx.context, cx.function);
         crate::isel::infinite_loops::end_infinite_loops(cx.context, cx.function);
     }
     Ok(!switches.is_empty())

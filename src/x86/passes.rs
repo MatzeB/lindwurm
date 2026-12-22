@@ -396,27 +396,6 @@ pub(crate) fn copy_into(
     mapping
 }
 
-pub(crate) fn remove_block(context: &mut Context, block: BlockId) {
-    empty_block(context, block);
-    context.remove_block(block);
-}
-
-/// What [`remove_block`] does before taking the block out of the order.
-pub(super) fn empty_block(context: &mut Context, block: BlockId) {
-    for edge in context.block(block).outgoing().to_vec() {
-        context.remove_edge(edge);
-    }
-    let operations = context.block(block).operations().to_vec();
-    for &operation in &operations {
-        for operand in context.operation(operation).operands().to_vec() {
-            context.set_operand(operand, None);
-        }
-    }
-    for operation in operations {
-        context.invalidate_operation(operation);
-    }
-}
-
 /// What `duplicate_return_blocks` copies (the keyword arguments of Python's pass).
 /// The load folds after placement that `--no-place-fold` can leave out.
 pub const PLACE_FOLDS: [&str; 4] = ["vector", "scalar-local", "scalar-loop", "compare"];
@@ -518,7 +497,7 @@ pub fn duplicate_return_blocks_with(
             copy_into(context, block, *predecessor, values);
         }
         if context.block(block).incoming().is_empty() {
-            empty_block(context, block);
+            crate::mir::unreachable::empty_blocks(context, &[block]);
             removed.insert(block);
         }
     }

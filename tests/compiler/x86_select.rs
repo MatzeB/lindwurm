@@ -293,3 +293,16 @@ define {ty} @f({ty} %a) "target-cpu"="skylake-avx512" "min-legal-vector-width"="
 fn inline_asm_clobbers() {
     super::run_with_checker("x86/isel/inline_asm_clobbers", &["--check-regalloc"]);
 }
+
+/// Python's cg.unreachable_blocks.t.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn unreachable_blocks() {
+    super::run_with_checker("x86/conditions/unreachable_blocks", &["--check-regalloc"]);
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn duplicate_targets() {
+    super::run_with_checker("x86/conditions/duplicate_targets", &["--check-regalloc"]);
+}

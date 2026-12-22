@@ -1514,6 +1514,8 @@ pub fn llvm2mir(
         &mut block_names,
         unique_name,
     );
+    // Abnormal edges and merged indirect branches can also reach blocks.
+    crate::mir::unreachable::remove_unreachable_blocks(&mut function_context, &mir_function);
     super::infinite_loops::end_infinite_loops(&mut function_context, &mir_function);
     module.push_function(function_context, mir_function);
     Ok(())

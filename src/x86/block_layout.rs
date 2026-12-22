@@ -1883,38 +1883,6 @@ fn rewrite_forwarded_edges(
     }
 }
 
-fn remove_blocks(cx: &mut Context, blocks: &[BlockId]) -> Result<(), String> {
-    // Disconnect all uses first, including cycles among unreachable blocks.
-    for &block in blocks {
-        for edge in cx.block(block).outgoing().to_vec() {
-            cx.remove_edge(edge);
-        }
-        for &operation in cx.block(block).operations().to_vec().iter() {
-            for operand in cx.operation(operation).operands().to_vec() {
-                cx.set_operand(operand, None);
-            }
-        }
-    }
-    // By region, out of each with one pass over its blocks.
-    let mut regions: HashMap<crate::ir::RegionId, HashSet<BlockId>> = HashMap::default();
-    for &block in blocks {
-        if !cx.block(block).incoming().is_empty() {
-            return Err("layout_blocks: a removed block is still entered".into());
-        }
-        for operation in cx.block(block).operations().to_vec() {
-            cx.invalidate_operation(operation);
-        }
-        regions
-            .entry(cx.block(block).parent)
-            .or_default()
-            .insert(block);
-    }
-    for (region, blocks) in regions {
-        cx.remove_blocks(region, &blocks);
-    }
-    Ok(())
-}
-
 /// Whether `block` emits nothing but its branch and what decides it.
 fn only_tests(cx: &Context, block: BlockId) -> bool {
     let emitted = cx
@@ -2377,7 +2345,7 @@ pub fn layout_blocks(
         .copied()
         .filter(|b| !retained.contains(b))
         .collect();
-    remove_blocks(cx, &removed)?;
+    crate::mir::unreachable::remove_blocks(cx, function, &removed);
     let mut final_order = placed.clone();
     final_order.push(exit_block);
     cx.reorder_blocks(function.body, final_order);

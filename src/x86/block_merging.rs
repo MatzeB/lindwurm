@@ -45,7 +45,7 @@ use crate::mir::{
 };
 use crate::x86::emit::unwind::{unwind_entry_states, unwind_state_after};
 use crate::x86::instructions::ControlFlow;
-use crate::x86::passes::{empty_block, self_contained, shape};
+use crate::x86::passes::{self_contained, shape};
 use crate::x86::regalloc::support::{assigned_register, localize_unallocated_arbitrary};
 use crate::x86::registers::{Register, SubRegIndex};
 
@@ -615,10 +615,7 @@ fn merge(
     for (source, coalesced) in by_source {
         coalesce_edges(cx, source, &coalesced, make_jump);
     }
-    for argument in cx.block(b).arguments().to_vec().into_iter().rev() {
-        cx.remove_block_argument(argument);
-    }
-    empty_block(cx, b);
+    crate::mir::unreachable::empty_blocks(cx, &[b]);
 }
 
 /// The expected visits of each block per call of a function.

@@ -16,7 +16,7 @@ use crate::x86::block_layout::forwarding_blocks;
 use crate::x86::instructions::ControlFlow;
 use crate::x86::passes::{
     DuplicateOptions, clonable, copy_into, duplicate_return_blocks_with, instruction_count,
-    is_block_address_branch, jump_predecessors, remove_block, self_contained, shape,
+    is_block_address_branch, jump_predecessors, self_contained, shape,
 };
 use crate::x86::stack_ssa::remove_stack_contents;
 
@@ -109,7 +109,7 @@ pub fn duplicate_jump_targets(
     }
     for target in targets {
         if function.blocks(cx).contains(&target) && cx.block(target).incoming().is_empty() {
-            remove_block(cx, target);
+            crate::mir::unreachable::remove_blocks(cx, function, &[target]);
         }
     }
     crate::x86::regalloc::support::localize_unallocated_arbitrary(cx, function);
@@ -272,10 +272,8 @@ pub fn duplicate_indirect_branches(
             .collect();
         repair_tail_uses(cx, block, &copies);
         pending.extend(copies.iter().map(|(predecessor, _)| *predecessor));
-        if cx.block(block).incoming().is_empty()
-            && cx.block(block).properties.block_address.is_none()
-        {
-            remove_block(cx, block);
+        if cx.block(block).incoming().is_empty() {
+            crate::mir::unreachable::remove_blocks(cx, function, &[block]);
         }
     }
     if !changed {
@@ -370,7 +368,7 @@ pub fn duplicate_branch_tails(
             repair_tail_uses(cx, block, &copies);
         }
         if cx.block(block).incoming().is_empty() {
-            remove_block(cx, block);
+            crate::mir::unreachable::remove_blocks(cx, function, &[block]);
         }
     }
     crate::x86::regalloc::support::localize_unallocated_arbitrary(cx, function);
